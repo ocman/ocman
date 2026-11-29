@@ -2,12 +2,10 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { makeSession, makeSessionDetail, renderSessionPage } from './harness';
-import { useUiStore } from '../../../lib/uiStore';
 import { __handleSessionChangedForTests } from '../../../lib/useGlobalEvents';
 import { visibleSidebarSessions } from '../../../lib/sidebarHelpers';
 
 beforeEach(() => {
-  useUiStore.getState().setSidebarView('recent');
   Element.prototype.scrollIntoView = vi.fn();
   Element.prototype.scrollTo = vi.fn();
 });

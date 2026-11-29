@@ -15,7 +15,7 @@ const session = {
 
 function row(overrides: Partial<SidebarSessionRowProps> = {}) {
   return <MemoryRouter><SidebarSessionRow
-    session={session} inGroup={false} active={false} activeId="other"
+    session={session} active={false} activeId="other"
     activeDisplayStatus="done" archiving={false} draft={false} debugMode={false}
     gitInfo={undefined} onNavigateToSession={vi.fn()} onArchiveSession={vi.fn()}
     onPinSession={vi.fn()} {...overrides}
@@ -24,8 +24,8 @@ function row(overrides: Partial<SidebarSessionRowProps> = {}) {
 
 beforeEach(() => { queryClient.removeQueries({ queryKey: SIDEBAR_SESSIONS_KEY }); });
 
-it.each([false, true])('shows a slow spinner for finite tasks on a seen session with flat=%s', (flat) => {
-  render(row({ flat, inGroup: !flat }));
+it('shows a slow spinner for finite tasks on a seen session', () => {
+  render(row());
   expect(screen.getByLabelText('Session status: Waiting for 2 background tasks')).toHaveAttribute('data-state', 'background');
 });
 

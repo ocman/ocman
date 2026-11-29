@@ -73,8 +73,7 @@ const archive: SlashCommand = {
     // Same choice as the sidebar's archive button, among the rows it shows.
     const nextSession = pickNextSessionAfterArchive(
       sidebarNavigableSessions(recentSessionsRef.current),
-      session,
-      useUiStore.getState().sidebarView,
+      session.id,
     );
     try {
       await archiveSession(session.platform, session.id, session.timeUpdated, true);

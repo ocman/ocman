@@ -1726,15 +1726,9 @@ flowchart LR
     Text --> Speech[Browser speech synthesis]
 ```
 
-- **Session attention.** The app badge and the grouped sidebar's Needs attention group
-  share the notify snapshot and one owner-qualified eligibility rule. Notification
-  metadata renders directly without loading individual conversations.
-  The sidebar query includes unarchived and resurfaced sessions outside the
-  history window. The flat view renders all origins as normal session rows and
-  never injects notification-only rows. Attention rows in grouped view bypass history filters and collapsed
-  projects. Sessions already visible in ordinary rows are not repeated; hidden
-  rows leave the group when the shared snapshot acknowledges or resolves them.
-  In recent view, desktop and phone Home badges intersect that snapshot with
+- **Session attention.** The sidebar query includes unarchived and resurfaced
+  sessions outside the history window but never injects notification-only rows.
+  Desktop and phone Home badges intersect the notify snapshot with
   the current owner-qualified sidebar rows and shared visibility filters. Missing,
   hidden, viewed or now-running rows cannot leave an orphaned completion count.
   Finite background tasks defer completion counts; declared services do not.
@@ -1974,7 +1968,7 @@ flowchart LR
   at the input gesture. A composer that is still empty shows text restored later,
   such as a failed start recovered by another tab; a user edit always wins.
   `SidebarConversationDrafts` lists these prepared
-  conversations in both sidebar views, including empty drafts, and lets the user
+  conversations in the sidebar, including empty drafts, and lets the user
   reopen or discard one. Opening another new conversation allocates another
   draft id; switching machines retains the current id.
   The first submission claims the draft in one transaction: a pending or

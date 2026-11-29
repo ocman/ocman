@@ -146,11 +146,10 @@ it('uses the selected session row as the only navigation control', () => {
   expect(screen.getAllByRole('button', { name: /Discard draft/ })).toHaveLength(1);
 });
 
-it.each(['Enter', ' '])('opens a grouped draft with %j without discarding it', (key) => {
+it.each(['Enter', ' '])('opens a draft with %j without discarding it', (key) => {
   rememberConversationDraft({ draftId: 'a', directory: '/repo', title: 'Draft title' });
-  render(<MemoryRouter><SidebarConversationDrafts searchQuery="" inGroup /><Location /></MemoryRouter>);
+  render(<MemoryRouter><SidebarConversationDrafts searchQuery="" /><Location /></MemoryRouter>);
   const row = screen.getByRole('button', { name: /Draft title/ });
-  expect(row).toHaveClass('in-group');
   expect(row).toHaveAttribute('tabindex', '0');
   fireEvent.keyDown(row, { key });
   expect(screen.getByTestId('location')).toHaveTextContent('draftId=a');

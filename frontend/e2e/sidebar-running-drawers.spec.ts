@@ -36,29 +36,26 @@ for (const [label, origin] of [
   ['Factory', { factoryAttemptId: 'attempt' }],
   ['Plugins', { origin: 'plugin' }],
 ] as const) {
-  for (const view of ['recent', 'projects'] as const) {
-    test(`selected and pinned ${label} sessions stay in their highlighted category in ${view} view`, async ({ mockedPage: page }) => {
-      const selected = { ...MOCK_SESSION, ...origin, title: 'Selected automated work', backgroundTaskCount: 1 };
-      const pinned = { ...MOCK_SESSION, id: 'pinned-child', parentId: selected.id, title: 'Pinned automated child', pinned: true, status: 'busy' };
-      await page.route('/api/sessions*', route => route.fulfill({ json: [selected, pinned] }));
-      await page.goto(`/session/${selected.id}`);
-      if (view === 'projects') await page.getByRole('button', { name: 'Group sessions by project', exact: true }).click();
-      const sidebar = page.getByTestId('session-sidebar');
-      const toggle = sidebar.getByRole('button', { name: `${label} 2`, exact: true });
-      await expect(toggle).toHaveAttribute('aria-current', 'true');
-      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-      const category = sidebar.getByRole('region', { name: `${label} 2`, exact: true });
-      await expect(category.getByText(selected.title)).toBeVisible();
-      await expect(category.getByText(pinned.title)).toBeVisible();
-      await expect(category.locator('[aria-selected="true"]')).toHaveCount(1);
-      await expect(sidebar.getByText(selected.title)).toHaveCount(1);
-      await expect(sidebar.getByText(pinned.title)).toHaveCount(1);
-      await toggle.click();
-      await expect(toggle).toHaveAttribute('aria-current', 'true');
-      await expect(sidebar.getByText(selected.title)).toHaveCount(0);
-      await expect(sidebar.getByText(pinned.title)).toHaveCount(0);
-    });
-  }
+  test(`selected and pinned ${label} sessions stay in their highlighted category`, async ({ mockedPage: page }) => {
+    const selected = { ...MOCK_SESSION, ...origin, title: 'Selected automated work', backgroundTaskCount: 1 };
+    const pinned = { ...MOCK_SESSION, id: 'pinned-child', parentId: selected.id, title: 'Pinned automated child', pinned: true, status: 'busy' };
+    await page.route('/api/sessions*', route => route.fulfill({ json: [selected, pinned] }));
+    await page.goto(`/session/${selected.id}`);
+    const sidebar = page.getByTestId('session-sidebar');
+    const toggle = sidebar.getByRole('button', { name: `${label} 2`, exact: true });
+    await expect(toggle).toHaveAttribute('aria-current', 'true');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const category = sidebar.getByRole('region', { name: `${label} 2`, exact: true });
+    await expect(category.getByText(selected.title)).toBeVisible();
+    await expect(category.getByText(pinned.title)).toBeVisible();
+    await expect(category.locator('[aria-selected="true"]')).toHaveCount(1);
+    await expect(sidebar.getByText(selected.title)).toHaveCount(1);
+    await expect(sidebar.getByText(pinned.title)).toHaveCount(1);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-current', 'true');
+    await expect(sidebar.getByText(selected.title)).toHaveCount(0);
+    await expect(sidebar.getByText(pinned.title)).toHaveCount(0);
+  });
 }
 
 const rows = [
@@ -71,32 +68,28 @@ const rows = [
   { ...MOCK_SESSION, id: 'snoozed', status: 'done', archived: true, snoozedUntil: 9999999999999, title: 'Resume tomorrow' },
 ];
 
-for (const view of ['recent', 'projects'] as const) {
-  test(`automated sessions stay in their drawers in ${view} view`, async ({ mockedPage: page }) => {
-    const automated = [
-      rows[3], rows[4],
-      { ...MOCK_SESSION, id: 'factory', status: 'busy', factoryAttemptId: 'attempt', title: 'Factory implementation' },
-    ];
-    await page.route('/api/sessions*', route => route.fulfill({ json: [rows[0], ...automated] }));
-    await page.goto(`/session/${MOCK_SESSION.id}`);
-    if (view === 'projects') await page.getByRole('button', { name: 'Group sessions by project', exact: true }).click();
-    const sidebar = page.getByTestId('session-sidebar');
-    await expect(sidebar.getByText(rows[0].title)).toBeVisible();
-    const drawers = sidebar.getByRole('group', { name: 'Session drawers' });
-    for (const [index, label] of ['Routines', 'Plugins', 'Factory'].entries()) {
-      const title = automated[index].title;
-      await expect(sidebar.getByText(title)).toHaveCount(0);
-      await drawers.getByRole('button', { name: `${label} 1`, exact: true }).click();
-      await expect(drawers.getByText(title)).toBeVisible();
-      await expect(sidebar.getByText(title)).toHaveCount(1);
-    }
-  });
-}
+test('automated sessions stay in their drawers', async ({ mockedPage: page }) => {
+  const automated = [
+    rows[3], rows[4],
+    { ...MOCK_SESSION, id: 'factory', status: 'busy', factoryAttemptId: 'attempt', title: 'Factory implementation' },
+  ];
+  await page.route('/api/sessions*', route => route.fulfill({ json: [rows[0], ...automated] }));
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+  const sidebar = page.getByTestId('session-sidebar');
+  await expect(sidebar.getByText(rows[0].title)).toBeVisible();
+  const drawers = sidebar.getByRole('group', { name: 'Session drawers' });
+  for (const [index, label] of ['Routines', 'Plugins', 'Factory'].entries()) {
+    const title = automated[index].title;
+    await expect(sidebar.getByText(title)).toHaveCount(0);
+    await drawers.getByRole('button', { name: `${label} 1`, exact: true }).click();
+    await expect(drawers.getByText(title)).toBeVisible();
+    await expect(sidebar.getByText(title)).toHaveCount(1);
+  }
+});
 
 test('muted drawers share search, open independently and keep rows unindented', async ({ mockedPage: page }, testInfo) => {
   await page.route('/api/sessions*', route => route.fulfill({ json: rows }));
   await page.goto(`/session/${MOCK_SESSION.id}`);
-  await page.getByRole('button', { name: 'Group sessions by project', exact: true }).click();
   const sidebar = page.getByTestId('session-sidebar');
   const drawers = sidebar.getByRole('group', { name: 'Session drawers' });
   const archive = drawers.getByRole('button', { name: 'Background 2', exact: true });
@@ -140,7 +133,6 @@ test('expanded drawers stay scrollable and within the phone sidebar', async ({ m
   await page.goto(`/session/${MOCK_SESSION.id}`);
   await page.getByRole('button', { name: 'Open session details', exact: true }).click();
   await page.getByRole('button', { name: 'Open session list', exact: true }).click();
-  await page.getByRole('button', { name: 'Group sessions by project', exact: true }).click();
   const sidebar = page.getByTestId('session-sidebar');
   const drawers = sidebar.getByRole('group', { name: 'Session drawers' });
   await drawers.getByRole('button', { name: 'Background 25', exact: true }).click();

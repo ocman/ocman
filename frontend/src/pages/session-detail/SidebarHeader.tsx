@@ -19,8 +19,6 @@ export interface SidebarHeaderProps {
   setShowChildren: (show: boolean) => void;
   alwaysShowPrompts: boolean;
   setAlwaysShowPrompts: (show: boolean) => void;
-  sidebarView: 'recent' | 'projects';
-  setSidebarView: (view: 'recent' | 'projects') => void;
   onNewSession: () => void;
 }
 
@@ -37,8 +35,6 @@ export function SidebarHeader({
   setShowChildren,
   alwaysShowPrompts,
   setAlwaysShowPrompts,
-  sidebarView,
-  setSidebarView,
   onNewSession,
 }: SidebarHeaderProps) {
   const filterRef = useRef<HTMLDivElement>(null);
@@ -63,15 +59,6 @@ export function SidebarHeader({
         />
       </label>
       <div className="session-sidebar-header-actions" ref={filterRef}>
-        <button
-          type="button"
-          className="session-sidebar-new"
-          onClick={() => setSidebarView(sidebarView === 'recent' ? 'projects' : 'recent')}
-          title={sidebarView === 'recent' ? 'Group sessions by project' : 'Show flat session list'}
-          aria-label={sidebarView === 'recent' ? 'Group sessions by project' : 'Show flat session list'}
-        >
-          <i className={`bi ${sidebarView === 'recent' ? 'bi-folder2' : 'bi-list-ul'}`} aria-hidden="true" />
-        </button>
         <button
           type="button"
           className="session-sidebar-new"

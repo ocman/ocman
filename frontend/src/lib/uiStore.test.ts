@@ -25,13 +25,21 @@ describe('uiStore session history', () => {
   });
 });
 
-describe('uiStore sidebar view', () => {
-  it('switches between recent and project sessions', () => {
-    initial.setSidebarView('projects');
-    expect(useUiStore.getState().sidebarView).toBe('projects');
-
-    initial.setSidebarView('recent');
-    expect(useUiStore.getState().sidebarView).toBe('recent');
+describe('uiStore sidebar preferences', () => {
+  it('drops old grouped view preferences without losing the sidebar width', async () => {
+    localStorage.setItem('ocman:ui', JSON.stringify({ version: 7, state: {
+      sidebarView: 'projects', collapsedProjects: ['/repo'], projectOrder: ['/repo'], sidebarWidth: 320,
+    } }));
+    try {
+      await useUiStore.persist.rehydrate();
+      expect(useUiStore.getState().sidebarWidth).toBe(320);
+      for (const key of ['sidebarView', 'collapsedProjects', 'projectOrder']) {
+        expect(useUiStore.getState()).not.toHaveProperty(key);
+        expect(JSON.parse(localStorage.getItem('ocman:ui')!).state).not.toHaveProperty(key);
+      }
+    } finally {
+      useUiStore.setState({ sidebarWidth: initial.sidebarWidth });
+    }
   });
 });
 

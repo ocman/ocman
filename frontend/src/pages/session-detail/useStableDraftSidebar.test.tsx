@@ -14,7 +14,7 @@ vi.mock('../../lib/useProjectIdentityIndex', () => ({ useProjectIdentityIndex: (
 const id = 'ocm_01234567-89ab-4cde-8fab-0123456789ab';
 const meta = { draftId: id, directory: '/repo', platform: 'opencode', remoteId: 'local', createdAt: 100 };
 const ready = { [id]: { id, metadata: meta, phase: 'ready' as const, createdAt: 100, steps: {} } };
-const group: SidebarProjectGroup = { key: 'project', directory: '/repo', sessions: [], lastUpdated: 0, aggregate: { kind: 'none' } };
+const group: SidebarProjectGroup = { key: 'project', directory: '/repo', sessions: [], };
 
 beforeEach(() => {
   vi.mocked(postJSON).mockReset().mockResolvedValue(undefined);

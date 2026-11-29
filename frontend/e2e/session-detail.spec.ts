@@ -575,7 +575,10 @@ test('Option+N and Option+Shift+N open and focus the project picker', async ({ m
   await expect(picker).toBeFocused();
 });
 
-test('pinned session aligns with grouped session rows', async ({ mockedPage: page }) => {
+test('pinned and recent rows align after upgrading from grouped mode', async ({ mockedPage: page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('ocman:ui', JSON.stringify({ version: 7, state: { sidebarView: 'projects' } }));
+  });
   await page.route('/api/sessions*', (route) =>
     route.fulfill({
       status: 200,
@@ -585,13 +588,16 @@ test('pinned session aligns with grouped session rows', async ({ mockedPage: pag
   );
 
   await page.goto(SESSION_URL);
+  const sidebar = page.getByTestId('session-sidebar');
+  await expect(sidebar.getByRole('button', { name: /Group sessions by project|Show flat session list/ })).toHaveCount(0);
+  await expect(sidebar.getByTestId('flat-pinned-divider')).toBeVisible();
   const pinnedStatus = page.getByRole('button', { name: /Fix the login bug/ }).getByLabel(/^Session status:/);
-  const groupedStatus = page.getByRole('button', { name: /Refactor auth module/ }).getByLabel(/^Session status:/);
+  const recentStatus = page.getByRole('button', { name: /Refactor auth module/ }).getByLabel(/^Session status:/);
   await expect(pinnedStatus).toBeVisible({ timeout: 5_000 });
-  await expect(groupedStatus).toBeVisible({ timeout: 5_000 });
+  await expect(recentStatus).toBeVisible({ timeout: 5_000 });
 
-  const [pinnedBox, groupedBox] = await Promise.all([pinnedStatus.boundingBox(), groupedStatus.boundingBox()]);
-  expect(pinnedBox?.x).toBe(groupedBox?.x);
+  const [pinnedBox, recentBox] = await Promise.all([pinnedStatus.boundingBox(), recentStatus.boundingBox()]);
+  expect(pinnedBox?.x).toBe(recentBox?.x);
 });
 
 test('active session sidebar item is aria-selected', async ({ mockedPage: page }) => {

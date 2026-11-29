@@ -2,7 +2,6 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { makeSession, makeSessionDetail, renderSessionPage } from './harness';
-import { useUiStore } from '../../../lib/uiStore';
 
 beforeEach(() => {
   HTMLElement.prototype.scrollTo = vi.fn(function (this: HTMLElement, options: ScrollToOptions) {
@@ -11,7 +10,6 @@ beforeEach(() => {
   HTMLElement.prototype.scrollIntoView = vi.fn();
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(2000);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
-  useUiStore.setState({ sidebarView: 'recent' });
 });
 
 afterEach(() => vi.restoreAllMocks());

@@ -67,9 +67,9 @@ export function useStableDraftSidebar(recent: Session[], groups: SidebarProjectG
     const result = groups.map((group) => ({ ...group, sessions: group.sessions.filter((session) => !ids.has(session.id)) }));
     for (const row of synthetic) {
       const identity = project(row.directory, row.remoteId);
-      let group = result.find((group) => !group.isPinned && (group.key ?? group.directory) === identity.key);
+      let group = result.find((group) => (group.key ?? group.directory) === identity.key);
       if (!group) {
-        group = { ...identity, sessions: [], lastUpdated: row.timeUpdated, aggregate: { kind: 'none' } };
+        group = { ...identity, sessions: [] };
         result.push(group);
       }
       group.sessions = merge(group.sessions, [row, ...group.sessions.filter((session) => ids.has(session.id) && session.id !== row.id)]);

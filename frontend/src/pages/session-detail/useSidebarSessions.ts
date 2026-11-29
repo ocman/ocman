@@ -5,7 +5,6 @@ import { useApiStore } from '../../lib/apiStore';
 import { useUiStore } from '../../lib/uiStore';
 import { hasBackgroundWork, hasPendingPrompt } from '../../lib/sessionVisibility';
 import { filterInactiveChildren, mergeSidebarSessions, pickNextSessionAfterArchive, resolveOpenSession, sidebarNavigableSessions } from '../../lib/sidebarHelpers';
-import { projectRootForDirectory } from '../../lib/worktrees';
 import { remoteLog } from '../../lib/remoteLog';
 import { useActivityScope } from '../../lib/activityScopes';
 import { useSessionFilterPreference } from '../../lib/useSessionFilterPreference';
@@ -39,12 +38,6 @@ export interface UseSidebarSessionsOptions {
   id: string | undefined;
   /** Resolved session id once the page has loaded the detail. */
   sessionId: string | undefined;
-  /** Persisted collapsed project keys. */
-  collapsedProjects: Iterable<string>;
-  /** Current sidebar view. When 'projects', archiving the active
-   *  session navigates to the most recent sibling in the same project
-   *  rather than the adjacent row in the flat list. */
-  sidebarView: 'recent' | 'projects';
   /** Abort signal that fires on session change / unmount. */
   abortSignalRef: MutableRefObject<AbortController | null>;
   /** Navigate handler, used after archiving the current session.
@@ -65,9 +58,6 @@ export interface UseSidebarSessionsResult {
   loadRecentSessions: (signal?: AbortSignal, force?: boolean) => Promise<void>;
   handleArchiveSession: (e: React.MouseEvent, target: Session) => void;
   handlePinSession: (e: React.MouseEvent, target: Session) => void;
-  /** Set of collapsed project keys with the current session's group
-   *  forcibly removed so the user always sees where they are. */
-  collapsedProjectSet: Set<string>;
 }
 
 /**
@@ -82,9 +72,7 @@ export interface UseSidebarSessionsResult {
  *   - the archived-session toggle and its ref-mirror;
  *   - the optimistic archive flow, hiding rows immediately until the
  *     server confirms the archive or an error restores them;
- *   - the optimistic pin toggle with revert-on-failure;
- *   - the collapsed-projects set, with the current session's group
- *     forcibly expanded.
+ *   - the optimistic pin toggle with revert-on-failure.
  *
  * Cross-cutting writes (status mirror, permission/question mirror,
  * seen mirror) go directly to the cache via patchSessionLists so
@@ -94,8 +82,6 @@ export function useSidebarSessions({
   enabled = true,
   id,
   sessionId,
-  collapsedProjects,
-  sidebarView,
   abortSignalRef,
   navigate,
 }: UseSidebarSessionsOptions): UseSidebarSessionsResult {
@@ -105,7 +91,6 @@ export function useSidebarSessions({
   const { sessions: getSessions, session: getSession, archiveSession, pinSession } = api;
   const cachedSessions = useSidebarSessionList();
   const sidebarRecentHours = useUiStore((s) => s.sidebarRecentHours);
-  const expandProjects = useUiStore((s) => s.expandProjects);
 
   // Mirror the configured window into a ref so refresh callbacks read
   // the latest value without re-creating loadRecentSessions.
@@ -267,14 +252,10 @@ export function useSidebarSessions({
   const handleArchiveSession = useCallback((e: React.MouseEvent, target: Session) => {
     e.stopPropagation();
     if (archivingSessionIds.has(target.id)) return;
-    // Capture the next session to navigate to synchronously at click
-    // time. In the flat 'recent' view we pick the adjacent row; in the
-    // grouped 'projects' view we stay within the same project (most
-    // recent remaining sibling) so closing a session keeps the user
-    // where they were working. See pickNextSessionAfterArchive.
+    // Capture the adjacent visible session before the archived row disappears.
     const isCurrent = target.id === id;
     const nextSession = isCurrent
-      ? pickNextSessionAfterArchive(sidebarNavigableSessions(recentSessions), target, sidebarView)
+      ? pickNextSessionAfterArchive(sidebarNavigableSessions(recentSessions), target.id)
       : undefined;
     setArchiveError(null);
     setArchivingSessionIds((prev) => new Set(prev).add(target.id));
@@ -308,7 +289,7 @@ export function useSidebarSessions({
           return next;
         });
       });
-  }, [archiveSession, archivingSessionIds, id, navigate, recentSessions, sidebarView]);
+  }, [archiveSession, archivingSessionIds, id, navigate, recentSessions]);
 
   const handlePinSession = useCallback((e: React.MouseEvent, target: Session) => {
     e.stopPropagation();
@@ -323,31 +304,6 @@ export function useSidebarSessions({
     });
   }, [pinSession]);
 
-  // Opening a session expands its project group for good. This used to be
-  // derived per-render and never persisted, so navigating to another
-  // project re-collapsed the group and the session the user had just been
-  // working in vanished from the sidebar (it survived a reload, because the
-  // collapse is persisted). Expanding once per opened session keeps
-  // collapsing a deliberate user action: it is not re-applied on later
-  // sidebar updates, so the user can still collapse the project they are in.
-  const expandedForRef = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (!id || expandedForRef.current === id) return;
-    const currentDir = recentSessions.find((s) => s.id === id)?.directory;
-    // The list may not have loaded yet; retry when it changes.
-    if (!currentDir) return;
-    expandedForRef.current = id;
-    // Both keys: the raw directory (legacy entries persisted before the
-    // worktree fold) and the folded project root.
-    expandProjects([currentDir, projectRootForDirectory(currentDir)]);
-  }, [id, recentSessions, expandProjects]);
-
-  // Collapsed state as a Set for O(1) membership checks in render.
-  const collapsedProjectSet = useMemo(
-    () => new Set(collapsedProjects),
-    [collapsedProjects],
-  );
-
   return {
     recentSessions,
     recentSessionsRef,
@@ -359,6 +315,5 @@ export function useSidebarSessions({
     loadRecentSessions,
     handleArchiveSession,
     handlePinSession,
-    collapsedProjectSet,
   };
 }

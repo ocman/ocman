@@ -3,10 +3,10 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { SidebarRow } from './SidebarRow';
 
-it('shares selected, grouped, flat and archiving presentation', () => {
-  const view = render(<SidebarRow active inGroup flat archiving className="child" data-session-key="session">Title</SidebarRow>);
+it('shares selected, flat and archiving presentation', () => {
+  const view = render(<SidebarRow active flat archiving className="child" data-session-key="session">Title</SidebarRow>);
   const row = screen.getByRole('button');
-  expect(row).toHaveClass('session-sidebar-item', 'active', 'in-group', 'flat', 'archiving', 'child');
+  expect(row).toHaveClass('session-sidebar-item', 'active', 'flat', 'archiving', 'child');
   expect(row).toHaveAttribute('data-session-key', 'session');
   expect(row).toHaveAttribute('aria-selected', 'true');
   view.rerender(<SidebarRow active={false}>Title</SidebarRow>);

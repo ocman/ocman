@@ -6,7 +6,7 @@ import { hasPendingPrompt } from '../../lib/sessionVisibility';
 
 export function useSidebarProjectFilter(sessions: Session[], groups: SidebarProjectGroup[], alwaysShowPrompts = false) {
   const [projectFilter, setProjectFilter] = useState('');
-  const projects = groups.filter((group) => !group.isPinned);
+  const projects = groups;
   if (!projectFilter) return { recentSessions: sessions, sidebarProjectGroups: groups, projects, projectFilter, setProjectFilter };
   const scope = projectFilter.startsWith('scope:') ? projectFilter.slice(6) : null;
   const selected = scope === null ? projects.find((group) => (group.key ?? group.directory) === projectFilter) : undefined;

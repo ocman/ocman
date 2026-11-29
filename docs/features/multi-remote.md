@@ -201,8 +201,7 @@ flowchart LR
     Owner -->|Background watch polling| Forge
 ```
 
-New conversations appear alongside sessions in the sidebar immediately, at the
-top of their project in grouped view. You can prepare several, switch between
+New conversations appear above unpinned sessions in the sidebar. You can prepare several, switch between
 them, and discard one with its archive-style button, a middle-click on its
 sidebar row, or `/archive` in its composer.
 Their text, machine, target, model and agent selections are saved separately in

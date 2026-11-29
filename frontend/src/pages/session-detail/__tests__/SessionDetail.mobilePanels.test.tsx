@@ -46,8 +46,7 @@ afterEach(() => {
 });
 
 describe('SessionDetail — phone overlay panels', () => {
-  it.each(['recent', 'projects'] as const)('uses the %s sidebar order for Option+J/K', async (sidebarView) => {
-    useUiStore.setState({ sidebarView });
+  it('uses the sidebar order for Option+J/K', async () => {
     const previous = makeSession({ id: 'previous', title: 'Previous pinned', pinned: true, pinnedAt: 20, timeUpdated: 100 });
     const current = makeSession({ id: 'sess_1', title: 'Current pinned', pinned: true, pinnedAt: 10, timeUpdated: 200 });
     const next = makeSession({ id: 'next', title: 'Next unpinned', timeUpdated: 300 });
@@ -113,7 +112,6 @@ describe('SessionDetail — phone overlay panels', () => {
   });
   it('keeps branch-only search and archive candidates when the mobile drawer closes', async () => {
     vi.stubGlobal('innerWidth', 390);
-    useUiStore.setState({ sidebarView: 'recent' });
     vi.spyOn(gitInfoHook, 'useCheckoutGitInfos').mockImplementation((checkouts) =>
       checkouts.some(({ directory }) => directory === '/branch') ? { [checkoutKey('/branch', 'local')]: { branch: 'feature-only' } as never } : {});
     const current = makeSession({ id: 'sess_1', directory: '/current', title: 'Current', timeCreated: 300, timeUpdated: 300 });
@@ -135,7 +133,6 @@ describe('SessionDetail — phone overlay panels', () => {
     } finally { vi.unstubAllGlobals(); }
   });
   it('keeps branch labels for every machine when the active session changes owner', async () => {
-    useUiStore.setState({ sidebarView: 'recent' });
     vi.spyOn(gitInfoHook, 'useCheckoutGitInfos').mockImplementation((checkouts) => Object.fromEntries(
       checkouts.map(({ directory, remoteId }) => [checkoutKey(directory, remoteId || 'local'), { branch: `${remoteId || 'local'}-branch` } as never]),
     ));
@@ -189,7 +186,6 @@ describe('SessionDetail — phone overlay panels', () => {
   });
   it.each(['archive', 'next'] as const)('loads cold-mobile navigation candidates on demand for %s', async (action) => {
     vi.stubGlobal('innerWidth', 390);
-    useUiStore.setState({ sidebarView: 'recent' });
     try {
       const current = makeSession({ id: 'sess_1', title: 'Current', timeCreated: 200, timeUpdated: 200 });
       const next = makeSession({ id: 'sess_next', title: 'Next', timeCreated: 100, timeUpdated: 100 });

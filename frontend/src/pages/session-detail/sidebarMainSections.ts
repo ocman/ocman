@@ -1,16 +1,12 @@
 import type { GitInfo, Session } from '../../lib/api';
-import { fuzzyMatch } from '../../lib/format';
 import { nestSessions } from '../../lib/nestSessions';
 import { checkoutKey } from '../../lib/projectIdentity';
 import { sessionAttentionKey } from '../../lib/sessionAttention';
 import { matchesSessionListFilters, type SessionListFilters } from '../../lib/sessionListFilters';
-import type { SidebarProjectGroup } from './SessionSidebar';
 import { matchesSessionSearch } from './sidebarSessionSearch';
 
-export function sidebarMainSections({ view, recent, groups, query, gitInfos, filters, hidden, drawerKeys, activeId, activePlatform }: {
-  view: 'recent' | 'projects';
+export function sidebarMainSections({ recent, query, gitInfos, filters, hidden, drawerKeys, activeId, activePlatform }: {
   recent: Session[];
-  groups: SidebarProjectGroup[];
   query: string;
   gitInfos: Record<string, GitInfo>;
   filters: SessionListFilters;
@@ -19,21 +15,17 @@ export function sidebarMainSections({ view, recent, groups, query, gitInfos, fil
   activeId?: string;
   activePlatform?: string;
 }) {
-  const matches = (session: Session, projectMatches = false) =>
+  const matches = (session: Session) =>
     !session.pinned && !drawerKeys.has(sessionAttentionKey(session)) &&
     matchesSessionListFilters(session, filters, hidden,
-      !query || projectMatches || matchesSessionSearch(query, session, gitInfos[checkoutKey(session.directory, session.remoteId)] ?? gitInfos[session.directory]),
+      !query || matchesSessionSearch(query, session, gitInfos[checkoutKey(session.directory, session.remoteId)] ?? gitInfos[session.directory]),
       activePlatform && session.platform !== activePlatform ? undefined : activeId);
   const pins = recent.filter((session) => session.pinned && !session.snoozedUntil && !drawerKeys.has(sessionAttentionKey(session)))
     .sort((a, b) => b.pinnedAt - a.pinnedAt);
-  const flat = view === 'recent' ? recent.filter((session) => matches(session)) : [];
-  const projects = view === 'projects' ? groups.filter((group) => !group.isPinned).map((group) => {
-    const projectMatches = !!query && fuzzyMatch(query, group.directory);
-    return { group, projectMatches, sessions: group.sessions.filter((session) => matches(session, projectMatches)) };
-  }) : [];
+  const flat = recent.filter(matches);
 
   // Move visible descendants with their pinned ancestor, even across projects.
-  const candidates = pins.length ? [...pins, ...flat, ...projects.flatMap(({ sessions }) => sessions)] : [];
+  const candidates = pins.length ? [...pins, ...flat] : [];
   const pinnedKeys = new Set<string>();
   let pinnedDepth: number | undefined;
   for (const { session, depth } of nestSessions(candidates)) {
@@ -45,10 +37,5 @@ export function sidebarMainSections({ view, recent, groups, query, gitInfos, fil
   return {
     pinned: candidates.filter(isInPinned),
     flat: flat.filter((session) => !isInPinned(session)),
-    projects: projects.flatMap(({ group, projectMatches, sessions }) => {
-      const remaining = sessions.filter((session) => !isInPinned(session));
-      return query && !projectMatches && remaining.length === 0 && !group.drafts?.length
-        ? [] : [{ ...group, sessions: remaining }];
-    }),
   };
 }

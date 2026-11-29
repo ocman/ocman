@@ -15,7 +15,6 @@ export type BuiltinSidebarTab = 'info' | 'session' | 'working-tree' | 'bookmarks
 export type ChangesSidebarTab = BuiltinSidebarTab | `plugin:${string}/${string}`;
 export type ChangesSidebarTabSizes = Partial<Record<ChangesSidebarTab, number>>;
 export type ArtifactsSidebarScope = 'session' | 'project';
-export type SidebarView = 'recent' | 'projects';
 export type PaletteMode = 'command' | 'search' | 'project' | 'project-session';
 export type PaletteCommand =
   | { kind: 'nav'; id: string; label: string; path: string }
@@ -23,18 +22,22 @@ export type PaletteCommand =
 
 export const uiStorePersistence: PersistOptions<UiStore, Partial<UiStore>> = {
   name: 'ocman:ui',
-  version: 7,
+  version: 8,
   migrate: (persisted, version) => {
     if (!persisted || typeof persisted !== 'object') return persisted as Partial<UiStore>;
     const next = persisted as Record<string, unknown>;
     if (version < 4) next.changesSidebarTabOrder = ['info', 'session', 'working-tree', 'bookmarks', 'upstream'];
+    if (version < 8) {
+      delete next.sidebarView;
+      delete next.collapsedProjects;
+      delete next.projectOrder;
+    }
     return next as Partial<UiStore>;
   },
   partialize: (s) => ({
     mainNavCollapsed: s.mainNavCollapsed,
     lastOpenedSessionId: s.lastOpenedSessionId,
     sidebarWidth: s.sidebarWidth,
-    sidebarView: s.sidebarView,
     bellEnabled: s.bellEnabled,
     showToolDetails: s.showToolDetails,
     compactToolCalls: s.compactToolCalls,
@@ -45,8 +48,6 @@ export const uiStorePersistence: PersistOptions<UiStore, Partial<UiStore>> = {
     speechVoiceURI: s.speechVoiceURI,
     speechRate: s.speechRate,
     notificationsEnabled: s.notificationsEnabled,
-    collapsedProjects: s.collapsedProjects,
-    projectOrder: s.projectOrder,
     changesSidebarWidth: s.changesSidebarWidth,
     changesSidebarOpenTabs: s.changesSidebarOpenTabs,
     changesSidebarTabOrder: s.changesSidebarTabOrder,

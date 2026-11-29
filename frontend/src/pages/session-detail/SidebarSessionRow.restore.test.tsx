@@ -12,7 +12,7 @@ function setup(snoozedUntil = 0) {
   const archive = vi.fn();
   const session = { id: 's1', platform: 'r-box:work', title: 'Hidden work', directory: '/repo',
     timeUpdated: 42, status: 'busy', archived: true, snoozedUntil } as Session;
-  render(<MemoryRouter><SidebarSessionRow session={session} flat inGroup={false}
+  render(<MemoryRouter><SidebarSessionRow session={session}
     active={false} activeId="other" activeDisplayStatus="busy" archiving={false} draft={false} debugMode={false}
     gitInfo={undefined} onNavigateToSession={navigate} onArchiveSession={archive} onPinSession={vi.fn()} /></MemoryRouter>);
   return { navigate, archive };

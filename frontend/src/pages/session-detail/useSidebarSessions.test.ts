@@ -37,7 +37,6 @@ const useApiStore = {
     store.setState(state);
   },
 };
-import { useUiStore } from '../../lib/uiStore';
 import { visibleSidebarSessions } from '../../lib/sidebarHelpers';
 
 let sessionChanged: ((sessionId: string, session?: Session, patch?: Partial<Session>, platform?: string) => void) | undefined;
@@ -76,8 +75,8 @@ describe('useSidebarSessions project visibility', () => {
     const getSessions = vi.fn().mockImplementation(() => new Promise<Session[]>(resolve => { finish = resolve; }));
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [row]);
     useApiStore.setState({ getSessions });
-    const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined, collapsedProjects: [],
-      sidebarView: 'recent', abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
+    const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined,
+      abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
     try {
       let loading!: Promise<void>;
       act(() => { loading = view.result.current.loadRecentSessions(); });
@@ -95,8 +94,8 @@ describe('useSidebarSessions project visibility', () => {
 	   const getSession = vi.fn().mockResolvedValue({ session: next });
 	   queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [row]);
 	   useApiStore.setState({ getSessions, getSession });
-	   const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined, collapsedProjects: [],
-	     sidebarView: 'recent', abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
+	   const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined,
+	     abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
 	   try {
 	     await act(async () => { await view.result.current.loadRecentSessions(); });
 	     getSessions.mockClear(); getSession.mockClear();
@@ -113,8 +112,8 @@ describe('useSidebarSessions project visibility', () => {
     const getSessions = vi.fn().mockResolvedValue(rows);
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({ getSessions });
-    const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined, collapsedProjects: [],
-      sidebarView: 'recent', abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
+    const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined,
+      abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
     await act(async () => { await view.result.current.loadRecentSessions(); });
     expect(view.result.current.recentSessions).toEqual(rows);
     getSessions.mockResolvedValue(rows.map(row => ({ ...row, [field]: 0 })));
@@ -128,8 +127,8 @@ describe('useSidebarSessions project visibility', () => {
     const getSessions = vi.fn().mockResolvedValue([row]);
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({ getSessions });
-    const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined, collapsedProjects: [],
-      sidebarView: 'recent', abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
+    const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined,
+      abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
     await act(async () => { await view.result.current.loadRecentSessions(); });
     expect(view.result.current.showArchivedRecent).toBe(false);
     expect(view.result.current.recentSessions).toEqual([row]);
@@ -146,8 +145,8 @@ describe('useSidebarSessions project visibility', () => {
     const getSessions = vi.fn().mockResolvedValue([row]);
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [row]);
     useApiStore.setState({getSessions });
-    const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined, collapsedProjects: [],
-      sidebarView: 'recent', abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
+    const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined,
+      abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
     try {
       await act(async () => { await view.result.current.loadRecentSessions(); });
       expect(getSessions).toHaveBeenCalledWith(expect.objectContaining({ view: 'sidebar', limit: 500, sticky: 1 }), expect.any(AbortSignal));
@@ -167,8 +166,8 @@ describe('useSidebarSessions project visibility', () => {
     const row = { id: 'nap', platform: 'opencode', archived: true, parentId, status: 'done', snoozedUntil: Date.now() + 60_000, timeUpdated: Date.now() } as Session;
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({getSessions: vi.fn().mockResolvedValue([row]) });
-    const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined, collapsedProjects: [],
-      sidebarView: 'recent', abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
+    const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined,
+      abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
     await act(async () => { await view.result.current.loadRecentSessions(); });
     expect(view.result.current.showArchivedRecent).toBe(false);
     expect(view.result.current.recentSessions).toEqual([row]);
@@ -186,8 +185,8 @@ describe('useSidebarSessions project visibility', () => {
       .mockResolvedValue([localResponse, middle]);
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [local, row]);
     useApiStore.setState({getSessions });
-    const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined, collapsedProjects: [],
-      sidebarView: 'recent', abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
+    const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined,
+      abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
     const read = view.result.current.loadRecentSessions();
     act(() => {
       patchSessionLists(row.id, { status: middle.status }, row.platform);
@@ -208,8 +207,8 @@ describe('useSidebarSessions project visibility', () => {
       .mockResolvedValue([row]);
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [row]);
     useApiStore.setState({getSessions });
-    const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined, collapsedProjects: [],
-      sidebarView: 'recent', abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
+    const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined,
+      abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
     const read = view.result.current.loadRecentSessions();
     act(() => patchSessionLists(row.id, { status }, row.platform));
     await act(async () => { finish([row]); await read; });
@@ -224,7 +223,7 @@ describe('useSidebarSessions project visibility', () => {
     const getSessions = vi.fn().mockReturnValueOnce(new Promise(() => {})).mockResolvedValue([row]);
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({getSessions });
-    const options = { id: undefined, sessionId: 'open', collapsedProjects: [], sidebarView: 'recent' as const,
+    const options = { id: undefined, sessionId: 'open',
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn() };
     const view = renderHook(({ enabled }) => useSidebarSessions({ ...options, enabled }), { initialProps: { enabled: true } });
     try {
@@ -243,7 +242,7 @@ describe('useSidebarSessions project visibility', () => {
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({getSessions, getSession });
     const view = renderHook(() => useSidebarSessions({ enabled: false, id: read === 'fallback' ? 'outside' : undefined, sessionId: undefined,
-      collapsedProjects: [], sidebarView: 'recent', abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
+      abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
     try {
       const pending = view.result.current.loadRecentSessions(undefined, true);
       const rejected = expect(pending).rejects.toMatchObject({ name: 'TimeoutError' });
@@ -259,7 +258,7 @@ describe('useSidebarSessions project visibility', () => {
     const getSession = vi.fn().mockResolvedValue({ session: { id: 'outside' } });
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({getSessions, getSession });
-    const options = { id: 'outside', sessionId: 'outside', collapsedProjects: [], sidebarView: 'recent' as const,
+    const options = { id: 'outside', sessionId: 'outside',
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn() };
     const { rerender } = renderHook(({ enabled }) => useSidebarSessions({ ...options, enabled }), { initialProps: { enabled: true } });
     rerender({ enabled: false });
@@ -273,7 +272,7 @@ describe('useSidebarSessions project visibility', () => {
     const getSessions = vi.fn().mockReturnValueOnce(new Promise<Session[]>((resolve) => { finish = resolve; })).mockResolvedValue([fresh]);
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({getSessions });
-    const options = { id: undefined, sessionId: 'open', collapsedProjects: [], sidebarView: 'recent' as const,
+    const options = { id: undefined, sessionId: 'open',
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn() };
     const { result, rerender } = renderHook(({ enabled }) => useSidebarSessions({ ...options, enabled }), { initialProps: { enabled: true } });
     rerender({ enabled: false });
@@ -288,8 +287,8 @@ describe('useSidebarSessions project visibility', () => {
     const getSessions = vi.fn().mockResolvedValue([row]);
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({getSessions });
-    const { result } = renderHook(() => useSidebarSessions({ id: 'factory', sessionId: 'factory', collapsedProjects: [],
-      sidebarView: 'recent', abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
+    const { result } = renderHook(() => useSidebarSessions({ id: 'factory', sessionId: 'factory',
+      abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
     await waitFor(() => expect(result.current.recentSessions).toHaveLength(1));
     getSessions.mockResolvedValue([{ ...row, factoryAttemptId: 'attempt' }]);
     await act(async () => { await result.current.loadRecentSessions(); });
@@ -301,7 +300,7 @@ describe('useSidebarSessions project visibility', () => {
     const peekSession = vi.fn();
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({getSessions, peekSession });
-    const options = { id: row.id, sessionId: row.id, collapsedProjects: [], sidebarView: 'recent' as const,
+    const options = { id: row.id, sessionId: row.id,
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn() };
     const { rerender, result } = renderHook(({ enabled }) => useSidebarSessions({ ...options, enabled }), { initialProps: { enabled: false } });
     await act(async () => { await result.current.loadRecentSessions(); });
@@ -324,7 +323,7 @@ describe('useSidebarSessions project visibility', () => {
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({getSessions });
     const { result } = renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: undefined, sessionId: undefined,
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
     }));
     let loading!: Promise<void>;
@@ -346,7 +345,7 @@ describe('useSidebarSessions project visibility', () => {
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({getSessions, getSession });
     const { result } = renderHook(() => useSidebarSessions({
-      id: open.id, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: open.id, sessionId: undefined,
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
     }));
     try {
@@ -367,7 +366,7 @@ describe('useSidebarSessions project visibility', () => {
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({getSessions });
     const { unmount } = renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: undefined, sessionId: undefined,
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
     }));
     try {
@@ -396,7 +395,7 @@ describe('useSidebarSessions project visibility', () => {
     useApiStore.setState({getSessions: vi.fn().mockResolvedValue([]), getSession });
     const abortSignalRef = { current: new AbortController() };
     const { result } = renderHook(() => useSidebarSessions({
-      id: row.id, sessionId: row.id, collapsedProjects: [], sidebarView: 'recent', abortSignalRef, navigate: vi.fn(),
+      id: row.id, sessionId: row.id, abortSignalRef, navigate: vi.fn(),
     }));
     try {
       await waitFor(() => expect(result.current.recentSessions[0]?.id).toBe(row.id));
@@ -430,14 +429,14 @@ describe('useSidebarSessions project visibility', () => {
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({getSessions: vi.fn().mockResolvedValue(rows) });
     const { result } = renderHook(() => useSidebarSessions({
-      id: 'open', sessionId: 'open', collapsedProjects: [], sidebarView: 'recent',
+      id: 'open', sessionId: 'open',
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
     }));
     await act(async () => { await result.current.loadRecentSessions(); });
     expect(result.current.recentSessions.map((row) => row.id)).toEqual(['archived-permission', 'archived-question', 'open', 'pin-archived', 'pin-child', 'subsession']);
   });
 
-  it('keeps a quiet project after newer sessions, including when switching views', async () => {
+  it('keeps a quiet project after newer sessions', async () => {
     const sessions = Array.from({ length: 25 }, (_, i) => ({
       id: `session-${i}`, platform: 'opencode', directory: '/repo/busy',
       title: `Work ${i}`, status: 'waiting', timeCreated: Date.now() - i * 1000, timeUpdated: Date.now() - i * 1000,
@@ -449,18 +448,15 @@ describe('useSidebarSessions project visibility', () => {
       all.slice(0, limit === 0 ? undefined : (limit ?? 500)));
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({getSessions });
-    const { result, rerender } = renderHook(({ sidebarView }: { sidebarView: 'recent' | 'projects' }) =>
-      useSidebarSessions({
-        id: sessions[0].id, sessionId: sessions[0].id, collapsedProjects: [], sidebarView,
+    const { result } = renderHook(() => useSidebarSessions({
+        id: sessions[0].id, sessionId: sessions[0].id,
         abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
-      }), { initialProps: { sidebarView: 'recent' } });
+      }));
 
     await act(async () => { await result.current.loadRecentSessions(); });
     expect(result.current.recentSessions.map((s) => s.id)).toEqual(all.map((s) => s.id));
-    await act(async () => { rerender({ sidebarView: 'projects' }); });
     expect(result.current.recentSessions).toContainEqual(quiet);
     expect(result.current.recentSessions).toHaveLength(all.length);
-    await act(async () => { rerender({ sidebarView: 'recent' }); });
     expect(result.current.recentSessions.map((s) => s.id)).toEqual(all.map((s) => s.id));
   });
 
@@ -475,7 +471,7 @@ describe('useSidebarSessions project visibility', () => {
     useApiStore.setState({getSessions: vi.fn().mockResolvedValue(sessions),
       getSession: vi.fn().mockResolvedValue({ session: open }) });
     const { result } = renderHook(() => useSidebarSessions({
-      id: open.id, sessionId: open.id, collapsedProjects: [], sidebarView: 'projects',
+      id: open.id, sessionId: open.id,
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
     }));
     await act(async () => { await result.current.loadRecentSessions(); });
@@ -496,7 +492,7 @@ describe('useSidebarSessions project visibility', () => {
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({getSessions });
     const { result } = renderHook(() => useSidebarSessions({
-      id: sessions[0].id, sessionId: sessions[0].id, collapsedProjects: [], sidebarView: 'recent',
+      id: sessions[0].id, sessionId: sessions[0].id,
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
     }));
 
@@ -525,7 +521,7 @@ describe('useSidebarSessions live refresh', () => {
     useApiStore.setState({peekSession: vi.fn().mockResolvedValue({ session: interrupted })});
     const abortSignalRef = { current: new AbortController() };
     renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: undefined, sessionId: undefined,
       abortSignalRef, navigate: vi.fn(),
     }));
     await act(async () => sessionChanged?.('crashed', undefined, { status: 'interrupted' }, 'opencode'));
@@ -541,7 +537,7 @@ describe('useSidebarSessions live refresh', () => {
     useApiStore.setState({peekSession});
     const abortSignalRef = { current: new AbortController() };
     renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: undefined, sessionId: undefined,
       abortSignalRef, navigate: vi.fn(),
     }));
     act(() => sessionChanged?.('crashed', undefined, { status: 'interrupted' }, 'opencode'));
@@ -562,7 +558,7 @@ describe('useSidebarSessions live refresh', () => {
     useApiStore.setState({peekSession});
     const abortSignalRef = { current: new AbortController() };
     renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: undefined, sessionId: undefined,
       abortSignalRef, navigate: vi.fn(),
     }));
     act(() => sessionChanged?.(row.id, undefined, { status: 'interrupted' }, row.platform));
@@ -578,7 +574,7 @@ describe('useSidebarSessions live refresh', () => {
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [row]);
     const abortSignalRef = { current: new AbortController() };
     const { result } = renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: undefined, sessionId: undefined,
       abortSignalRef, navigate: vi.fn(),
     }));
     let loading!: Promise<void>;
@@ -597,7 +593,7 @@ describe('useSidebarSessions live refresh', () => {
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [row]);
     const abortSignalRef = { current: new AbortController() };
     const { result } = renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: undefined, sessionId: undefined,
       abortSignalRef, navigate: vi.fn(),
     }));
     try {
@@ -628,7 +624,7 @@ describe('useSidebarSessions live refresh', () => {
     useApiStore.setState({pendingInterruptionReads: {}});
     const abortSignalRef = { current: new AbortController() };
     const { result } = renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent', abortSignalRef, navigate: vi.fn(),
+      id: undefined, sessionId: undefined, abortSignalRef, navigate: vi.fn(),
     }));
     try {
       let loading!: Promise<void>;
@@ -659,7 +655,7 @@ describe('useSidebarSessions live refresh', () => {
     useApiStore.setState({peekSession});
     const abortSignalRef = { current: new AbortController() };
     const { result } = renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: undefined, sessionId: undefined,
       abortSignalRef, navigate: vi.fn(),
     }));
     let loading!: Promise<void>;
@@ -676,7 +672,7 @@ describe('useSidebarSessions live refresh', () => {
       { id: 'background', timeCreated: 1, lastTurnCompletedAt: 60_000, timeUpdated: 60_000 },
     ] as Session[]);
     const { unmount } = renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: undefined, sessionId: undefined,
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
     }));
     act(() => sessionActivity?.('background', 180_000));
@@ -693,8 +689,8 @@ describe('useSidebarSessions live refresh', () => {
     const background = { ...first, id: 'background', lastTurnCompletedAt: 60_000 };
     const otherOwner = { ...background, platform: 'r-owner:opencode' };
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [first, background, otherOwner]);
-    renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined, collapsedProjects: [],
-      sidebarView: 'recent', abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
+    renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined,
+      abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
     act(() => sessionChanged?.('background', undefined, { lastUserPromptAt: 120_003 }, background.platform));
     expect(getSidebarSessions()[0]).toMatchObject({ id: 'background', platform: 'opencode', lastUserPromptAt: 120_003 });
     act(() => sessionChanged?.('background', undefined, { lastUserPromptAt: 120_000 }, background.platform));
@@ -706,7 +702,7 @@ describe('useSidebarSessions live refresh', () => {
   it('ignores per-token activity that stays within the same minute bucket', () => {
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [{ id: 'streaming', timeUpdated: 120_000 }] as Session[]);
     renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: undefined, sessionId: undefined,
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
     }));
     const before = getSidebarSessions();
@@ -722,7 +718,7 @@ describe('useSidebarSessions live refresh', () => {
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({peekSession: peekSession as never });
     renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: undefined, sessionId: undefined,
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
     }));
     act(() => { sessionActivity?.('old', 180_000); sessionActivity?.('old', 180_001); });
@@ -738,7 +734,7 @@ describe('useSidebarSessions live refresh', () => {
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({peekSession: vi.fn().mockResolvedValue({ session: row }) });
     renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: undefined, sessionId: undefined,
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
     }));
     await act(async () => { sessionActivity?.('pin', Date.now()); });
@@ -752,7 +748,7 @@ describe('useSidebarSessions live refresh', () => {
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({peekSession });
     const view = renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: undefined, sessionId: undefined,
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
     }));
     expect(view.result.current.showArchivedRecent).toBe(false);
@@ -768,7 +764,7 @@ describe('useSidebarSessions live refresh', () => {
     const getSessions = vi.fn().mockResolvedValue([row]);
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({peekSession: vi.fn().mockResolvedValue({ session: row }), getSessions });
-    const options = { id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent' as const,
+    const options = { id: undefined, sessionId: undefined,
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn() };
     const first = renderHook(() => useSidebarSessions(options));
     await act(async () => { sessionActivity?.(row.id, Date.now()); });
@@ -794,7 +790,7 @@ describe('useSidebarSessions live refresh', () => {
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({peekSession });
     renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: undefined, sessionId: undefined,
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
     }));
     await act(async () => { sessionActivity?.('stale', Date.now()); });
@@ -809,7 +805,7 @@ describe('useSidebarSessions live refresh', () => {
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({peekSession });
     renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: undefined, sessionId: undefined,
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
     }));
     await act(async () => { sessionActivity?.('archived', Date.now()); });
@@ -824,8 +820,6 @@ describe('useSidebarSessions live refresh', () => {
     renderHook(() => useSidebarSessions({
       id: undefined,
       sessionId: 'session-1',
-      collapsedProjects: [],
-      sidebarView: 'recent',
       abortSignalRef: { current: abortController },
       navigate: vi.fn(),
     }));
@@ -853,7 +847,7 @@ describe('useSidebarSessions live refresh', () => {
     useApiStore.setState({peekSession });
     const abortSignalRef = { current: new AbortController() };
     renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: undefined, sessionId: undefined,
       abortSignalRef, navigate: vi.fn(),
     }));
     await act(async () => { sessionChanged?.('background', undefined, { status }); });
@@ -874,7 +868,7 @@ describe('useSidebarSessions live refresh', () => {
     useApiStore.setState({peekSession });
     const abortSignalRef = { current: new AbortController() };
     renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent', abortSignalRef, navigate: vi.fn(),
+      id: undefined, sessionId: undefined, abortSignalRef, navigate: vi.fn(),
     }));
     await act(async () => { sessionChanged?.('shared', undefined, { status: 'waiting' }, remote.platform); });
     expect(peekSession).toHaveBeenCalledWith('shared', expect.anything(), remote.platform);
@@ -893,7 +887,7 @@ describe('useSidebarSessions live refresh', () => {
     useApiStore.setState({peekSession });
     const abortSignalRef = { current: new AbortController() };
     renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent', abortSignalRef, navigate: vi.fn(),
+      id: undefined, sessionId: undefined, abortSignalRef, navigate: vi.fn(),
     }));
     await act(async () => { sessionChanged?.('shared', undefined, { status: 'waiting' }); });
     expect(peekSession).not.toHaveBeenCalled();
@@ -910,7 +904,7 @@ describe('useSidebarSessions live refresh', () => {
       useApiStore.setState({peekSession: vi.fn().mockResolvedValue({ session: { ...row, ...identity, lastTurnCompletedAt: 999 } })});
       const abortSignalRef = { current: new AbortController() };
       renderHook(() => useSidebarSessions({
-        id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent', abortSignalRef, navigate: vi.fn(),
+        id: undefined, sessionId: undefined, abortSignalRef, navigate: vi.fn(),
       }));
       await act(async () => { sessionChanged?.(row.id, undefined, { status: 'waiting' }, row.platform); });
       expect(getSidebarSessions()[0].lastTurnCompletedAt).toBe(100);
@@ -927,7 +921,7 @@ describe('useSidebarSessions live refresh', () => {
     useApiStore.setState({peekSession: peekSession as never});
     const abortSignalRef = { current: new AbortController() };
     renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent', abortSignalRef, navigate: vi.fn(),
+      id: undefined, sessionId: undefined, abortSignalRef, navigate: vi.fn(),
     }));
     await act(async () => { sessionChanged?.(row.id, undefined, { status: 'waiting' }, row.platform); });
     act(() => { sessionChanged?.(row.id, undefined, { status: 'busy' }, row.platform); });
@@ -945,7 +939,7 @@ describe('useSidebarSessions live refresh', () => {
       queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
       useApiStore.setState({peekSession });
       renderHook(() => useSidebarSessions({
-        id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+        id: undefined, sessionId: undefined,
         abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
       }));
       await act(async () => { sessionActivity?.('internal', 180_000); });
@@ -954,57 +948,6 @@ describe('useSidebarSessions live refresh', () => {
       expect(peekSession).toHaveBeenCalledOnce();
     },
   );
-});
-
-describe('useSidebarSessions project collapse', () => {
-  const DIR = '/repo/aspect-infra';
-  const open = { id: 'session-1', status: 'done', directory: DIR } as Session;
-  const getSessions = vi.fn().mockResolvedValue([open]);
-
-  // Mirrors how SessionDetail wires it: uiStore selector -> prop.
-  const mount = () => renderHook(() => {
-    const collapsedProjects = useUiStore((s) => s.collapsedProjects);
-    return useSidebarSessions({
-      id: 'session-1',
-      sessionId: 'session-1',
-      collapsedProjects,
-      sidebarView: 'projects',
-      abortSignalRef: { current: new AbortController() },
-      navigate: vi.fn(),
-    });
-  });
-
-  beforeEach(() => {
-    getSessions.mockClear();
-    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [open]);
-    useApiStore.setState({getSessions });
-    useUiStore.setState({ collapsedProjects: [DIR] });
-  });
-
-  it('persists the expansion so the group does not re-collapse on navigation', async () => {
-    const { result } = mount();
-    await waitFor(() =>
-      expect(useUiStore.getState().collapsedProjects).not.toContain(DIR),
-    );
-    expect(result.current.collapsedProjectSet.has(DIR)).toBe(false);
-  });
-
-  it('keeps a user-initiated collapse of the open project collapsed', async () => {
-    mount();
-    await waitFor(() =>
-      expect(useUiStore.getState().collapsedProjects).not.toContain(DIR),
-    );
-
-    // The user deliberately collapses the project they are working in.
-    act(() => { useUiStore.setState({ collapsedProjects: [DIR] }); });
-
-    // A later sidebar update (SSE status patch, reconciliation) must not
-    // silently undo that choice.
-    await act(async () => {
-      patchSessionLists('session-1', { status: 'busy' });
-    });
-    expect(useUiStore.getState().collapsedProjects).toContain(DIR);
-  });
 });
 
 describe('useSidebarSessions archive navigation', () => {
@@ -1017,7 +960,7 @@ describe('useSidebarSessions archive navigation', () => {
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [target]);
     useApiStore.setState({ getSessions, archiveSession });
     const view = renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: undefined, sessionId: undefined,
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
     }));
     try {
@@ -1043,7 +986,7 @@ describe('useSidebarSessions archive navigation', () => {
     useApiStore.setState({ getSessions, peekSession, archiveSession: vi.fn().mockResolvedValue(undefined) });
     const abortSignalRef = { current: new AbortController() };
     const view = renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: undefined, sessionId: undefined,
       abortSignalRef, navigate: vi.fn(),
     }));
     try {
@@ -1071,7 +1014,7 @@ describe('useSidebarSessions archive navigation', () => {
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [target]);
     useApiStore.setState({ getSessions, archiveSession: vi.fn().mockResolvedValue(undefined) });
     const view = renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: undefined, sessionId: undefined,
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
     }));
     try {
@@ -1094,7 +1037,7 @@ describe('useSidebarSessions archive navigation', () => {
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [target]);
     useApiStore.setState({ archiveSession });
     const view = renderHook(() => useSidebarSessions({
-      id: 'current', sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+      id: 'current', sessionId: undefined,
       abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
     }));
     try {
@@ -1118,7 +1061,7 @@ describe('useSidebarSessions archive navigation', () => {
     useApiStore.setState({getSessions: vi.fn().mockResolvedValue([archived]), archiveSession: vi.fn().mockResolvedValue(undefined)});
     try {
       const { result } = renderHook(() => useSidebarSessions({
-        id: undefined, sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+        id: undefined, sessionId: undefined,
         abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
       }));
       act(() => result.current.handleArchiveSession({ stopPropagation: vi.fn() } as never, pinned));
@@ -1140,7 +1083,7 @@ describe('useSidebarSessions archive navigation', () => {
     const navigate = vi.fn();
     try {
       const { result } = renderHook(() => useSidebarSessions({
-        id: 'cur', sessionId: undefined, collapsedProjects: [], sidebarView: 'recent',
+        id: 'cur', sessionId: undefined,
         abortSignalRef: { current: new AbortController() }, navigate,
       }));
       act(() => result.current.handleArchiveSession({ stopPropagation: vi.fn() } as never, sessions[0]));

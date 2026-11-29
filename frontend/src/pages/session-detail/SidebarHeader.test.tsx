@@ -10,7 +10,7 @@ it('keeps the filter button neutral with every filter changed and the menu open'
     showArchivedRecent setShowArchivedRecent={vi.fn()}
     showChildren={false} setShowChildren={vi.fn()}
     alwaysShowPrompts setAlwaysShowPrompts={vi.fn()}
-    sidebarView="recent" setSidebarView={vi.fn()} onNewSession={vi.fn()}
+    onNewSession={vi.fn()}
   />);
   const button = screen.getByRole('button', { name: 'Filter sessions' });
   expect(button).not.toHaveClass('active');
@@ -24,13 +24,13 @@ it('keeps the filter button neutral with every filter changed and the menu open'
 
 it('represents a removed project selection and lets the user clear it', () => {
   const props: SidebarHeaderProps = {
-    projects: [{ directory: '/repo', sessions: [], lastUpdated: 0, aggregate: { kind: 'none' } }],
+    projects: [{ directory: '/repo', sessions: [], }],
     projectFilter: '/repo', setProjectFilter: vi.fn(),
     searchQuery: '', setSearchQuery: vi.fn(),
     showArchivedRecent: false, setShowArchivedRecent: vi.fn(),
     showChildren: true, setShowChildren: vi.fn(),
     alwaysShowPrompts: true, setAlwaysShowPrompts: vi.fn(),
-    sidebarView: 'recent', setSidebarView: vi.fn(), onNewSession: vi.fn(),
+    onNewSession: vi.fn(),
   };
   const { rerender } = render(<SidebarHeader {...props} />);
   fireEvent.click(screen.getByRole('button', { name: 'Filter sessions' }));
@@ -50,13 +50,13 @@ it('searches projects and selects an organization prefix', () => {
   const setProjectFilter = vi.fn();
   const scope = '/src/github.com/nousefreak';
   render(<SidebarHeader
-    projects={[`${scope}/ocman`, `${scope}/other`, '/src/github.com/another/repo'].map((directory) => ({ directory, sessions: [], lastUpdated: 0, aggregate: { kind: 'none' } }))}
+    projects={[`${scope}/ocman`, `${scope}/other`, '/src/github.com/another/repo'].map((directory) => ({ directory, sessions: [], }))}
     projectFilter="" setProjectFilter={setProjectFilter}
     searchQuery="" setSearchQuery={vi.fn()}
     showArchivedRecent={false} setShowArchivedRecent={vi.fn()}
     showChildren setShowChildren={vi.fn()}
     alwaysShowPrompts setAlwaysShowPrompts={vi.fn()}
-    sidebarView="recent" setSidebarView={vi.fn()} onNewSession={vi.fn()}
+    onNewSession={vi.fn()}
   />);
   fireEvent.click(screen.getByRole('button', { name: 'Filter sessions' }));
   fireEvent.click(screen.getByRole('combobox', { name: 'Project' }));

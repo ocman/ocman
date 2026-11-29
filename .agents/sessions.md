@@ -38,7 +38,7 @@ Read `internal/sessionlifecycle` for prepare/start and first delivery, and
   remote-tracking bases must still exist locally when refreshing fails.
 - Machine selection changes the route only. Each draft retains its `draftId`
   query parameter and `draftKey`. Prepared local conversations appear in the
-  sidebar, first within their project in grouped view, before sessions exist.
+   sidebar before sessions exist.
 - IndexedDB `ocman.drafts.v1` is the offline composer cache and owns legacy
   start receipts. New draft lifecycle, accepted initial payloads, setup progress
   and delivery outcomes live in `sessionlifecycle`'s `conversation_draft` table.

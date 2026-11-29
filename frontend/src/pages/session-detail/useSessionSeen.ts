@@ -40,7 +40,6 @@ export function useSessionSeen({ session, patchSession }: UseSessionSeenOptions)
   const sessionSeenPlatform = session?.platform;
   const sessionSeenUpdated = session?.timeUpdated || 0;
   const sessionSeenInterrupted = session?.status === 'interrupted';
-  const sessionDirectory = session?.directory;
   const lastMarked = useRef(0);
   const knownArchived = useRef(false);
   useEffect(() => {
@@ -51,14 +50,14 @@ export function useSessionSeen({ session, patchSession }: UseSessionSeenOptions)
     if (!sessionSeenId || !sessionSeenPlatform) return;
     const store = useApiStore.getState();
     const candidates = sidebarNavigableSessions(getSidebarSessions()).filter((row) => !row.archived || row.id === sessionSeenId);
-    const next = pickNextSessionAfterArchive(candidates, { id: sessionSeenId, directory: sessionDirectory ?? '' }, useUiStore.getState().sidebarView);
+    const next = pickNextSessionAfterArchive(candidates, sessionSeenId);
     const patch = { archived: true, ...(snoozedUntil ? { snoozedUntil } : {}) };
     knownArchived.current = true;
     patchSession(patch);
     patchSessionLists(sessionSeenId, patch, sessionSeenPlatform);
     store.updateCachedSession(sessionSeenId, (cached) => ({ ...cached, session: { ...cached.session, ...patch } }));
     navigate(next ? `/session/${next.id}` : '/session/new', { replace: true });
-  }, [sessionSeenId, sessionSeenPlatform, sessionDirectory, patchSession, navigate]);
+  }, [sessionSeenId, sessionSeenPlatform, patchSession, navigate]);
   const markSeen = useCallback((platform: string, id: string, updated: number) => {
     if (document.hidden) return;
     lastMarked.current = updated;

@@ -297,10 +297,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
   const { taskLiveOutput } = useSubagentTracking(parts, id);
   useSessionSeen({ session, patchSession });
 
-  // Sidebar state, archive/pin handlers, archived toggle, collapsed groups.
-  const collapsedProjects = useUiStore((state) => state.collapsedProjects);
-  const sidebarView = useUiStore((state) => state.sidebarView);
-  const setSidebarView = useUiStore((state) => state.setSidebarView);
+  // Sidebar state, archive/pin handlers and archived toggle.
   const openProjectSessionPalette = useUiStore((state) => state.openProjectSessionPalette);
   const abortControllerRef = useRef<AbortController | null>(null);
   const resetSessionIdRef = useRef<string | undefined>(undefined);
@@ -315,7 +312,6 @@ export function SessionDetail({ id }: SessionDetailProps) {
     setShowArchivedRecent,
     handleArchiveSession,
     handlePinSession,
-    collapsedProjectSet,
   } = useSidebarSessions({
     enabled: sidebarVisible,
     id: newConversation ? undefined : id,
@@ -323,8 +319,6 @@ export function SessionDetail({ id }: SessionDetailProps) {
     // when no session resolves (the `new` sentinel after archiving the
     // last one) — session?.id would be undefined and skip the load.
     sessionId: session?.id ?? id,
-    collapsedProjects,
-    sidebarView,
     abortSignalRef: abortControllerRef,
     navigate,
   });
@@ -429,7 +423,6 @@ export function SessionDetail({ id }: SessionDetailProps) {
     const shortcut = state.shortcuts.get('site.command-palette');
     return shortcut ? shortcutLabel(shortcut) : '';
   });
-  const toggleCollapsedProject = useUiStore((state) => state.toggleCollapsedProject);
 
   // Per-session-change side effects: rehydrate failed sends and reset
   // model/agent selection.
@@ -507,7 +500,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
     setSelectedReasoning,
   });
 
-  const { handleNewSessionInDirectory, handleNewSession, handleCompact } = useSessionCreation({
+  const { handleNewSession, handleCompact } = useSessionCreation({
     session,
     newConversation,
     portAvailable,
@@ -711,13 +704,11 @@ export function SessionDetail({ id }: SessionDetailProps) {
   const launchHintActive = !portAvailable && !hasPendingPrompt && tmux.available
     && !!caps.liveConnectionHint && !!session?.directory;
 
-  // Sidebar project groupings + project reorder/archive handlers.
+  // Project membership for the sidebar filter and move dialog.
   const {
     allProjects,
     sidebarProjectGroups,
-    handleReorderProjects,
-    handleArchiveProjectFromSidebar,
-  } = useSidebarProjectGroups({ id, activeProject: newConversation ?? undefined, recentSessions, displayStatus, enabled: sidebarVisible || (openModal === 'move' && documentVisible) });
+  } = useSidebarProjectGroups({ activeProject: newConversation ?? undefined, recentSessions, enabled: sidebarVisible || (openModal === 'move' && documentVisible) });
 
   const newSessionDirectory = session?.directory ?? newConversation?.directory ?? '';
   const newSessionOwner = session?.remoteId ?? newConversation?.remoteId;
@@ -742,18 +733,13 @@ export function SessionDetail({ id }: SessionDetailProps) {
           activeId={id}
           activePlatform={searchParams.get('platform') || (session?.id === id ? session?.platform : undefined)}
           sidebarWidth={sidebarWidth}
-          sidebarView={sidebarView}
-          setSidebarView={setSidebarView}
           showArchivedRecent={showArchivedRecent}
           setShowArchivedRecent={setShowArchivedRecent}
           loadingRecentSessions={loadingRecentSessions}
           recentSessions={recentSessions}
           sidebarProjectGroups={sidebarProjectGroups}
-          onReorderProjects={handleReorderProjects}
           archivingSessionIds={archivingSessionIds}
           archiveError={archiveError}
-          collapsedProjectSet={collapsedProjectSet}
-          toggleCollapsedProject={toggleCollapsedProject}
           siblingGitInfos={siblingGitInfos}
           activeDisplayStatus={displayStatus}
           debugMode={debugMode}
@@ -766,8 +752,6 @@ export function SessionDetail({ id }: SessionDetailProps) {
           onPinSession={handlePinSession}
           onNewSession={newFromSidebar}
           onClientSelect={handleClientSelect}
-          onNewSessionInDirectory={handleNewSessionInDirectory}
-          onArchiveProject={handleArchiveProjectFromSidebar}
         />
         </PerfProfiler>
         <div className="session-main" data-testid="session-main">

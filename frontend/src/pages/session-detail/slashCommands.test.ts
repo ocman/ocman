@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { runSlashCommand, SLASH_COMMANDS, type CommandContext } from './slashCommands';
 import { visibleSidebarSessions } from '../../lib/sidebarHelpers';
 import type { Session } from '../../lib/api';
-import { useUiStore } from '../../lib/uiStore';
 import { act, renderHook } from '@testing-library/react';
 import { usePendingSend } from './usePendingSend';
 import type { OceEnvelope } from '../../lib/conversation/events';
@@ -106,12 +105,7 @@ describe('runSlashCommand', () => {
     expect(c.navigate).toHaveBeenCalledWith(expect.stringMatching(/^\/session\/(ocm_[0-9a-f-]{36})\?dir=%2Frepo&platform=opencode&draftId=\1$/));
   });
 
-  it.each([
-    ['recent', 's2'],
-    // Grouped view: no sibling in /a, so the newest visible session wins.
-    ['projects', 's3'],
-  ] as const)('/archive picks among the rows the sidebar shows in the %s view', async (view, expected) => {
-    useUiStore.setState({ sidebarView: view });
+  it('/archive opens the adjacent visible row', async () => {
     visibleSidebarSessions.current = [
       { id: 's1', directory: '/a', timeUpdated: 1000, lastUserPromptAt: 1000 },
       { id: 's2', directory: '/b', timeUpdated: 100, lastHaltAt: 100 },
@@ -120,14 +114,13 @@ describe('runSlashCommand', () => {
     try {
       const c = ctx({ recentSessionsRef: { current: [{ id: 's1' }, { id: 'hidden' }] as Session[] } });
       await runSlashCommand(c, 'archive', '');
-      expect(c.navigateToSession).toHaveBeenCalledWith(expected);
+      expect(c.navigateToSession).toHaveBeenCalledWith('s2');
     } finally {
       visibleSidebarSessions.current = null;
     }
   });
 
   it('/archive opens a visible session when a filter hides the archived one', async () => {
-    useUiStore.setState({ sidebarView: 'projects' });
     visibleSidebarSessions.current = [{ id: 'other', directory: '/b', timeUpdated: 5 }] as Session[];
     try {
       const c = ctx();
@@ -151,7 +144,6 @@ describe('runSlashCommand', () => {
   });
 
   it('/archive falls back to the recent list while the sidebar is not mounted', async () => {
-    useUiStore.setState({ sidebarView: 'recent' });
     const c = ctx({ recentSessionsRef: { current: [{ id: 's1' }, { id: 's2' }] as Session[] } });
     await runSlashCommand(c, 'archive', '');
     expect(c.navigateToSession).toHaveBeenCalledWith('s2');

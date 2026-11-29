@@ -11,13 +11,13 @@ import './SidebarConversationDrafts.css';
 import { SidebarRow } from './SidebarRow';
 import { navigateAfterDraftDiscard } from './navigateAfterDraftDiscard';
 
-export function SidebarConversationDrafts({ searchQuery, drafts: supplied, inGroup = false }: { searchQuery: string; drafts?: ConversationDraft[]; inGroup?: boolean }) {
+export function SidebarConversationDrafts({ searchQuery, drafts: supplied }: { searchQuery: string; drafts?: ConversationDraft[] }) {
   const stored = useNewConversationDrafts((state) => state.drafts);
   const drafts = supplied ?? stored;
-  return drafts.length ? <DraftRows drafts={drafts} searchQuery={supplied ? '' : searchQuery} inGroup={inGroup} /> : null;
+  return drafts.length ? <DraftRows drafts={drafts} searchQuery={supplied ? '' : searchQuery} /> : null;
 }
 
-function DraftRows({ drafts, searchQuery, inGroup }: { drafts: ConversationDraft[]; searchQuery: string; inGroup: boolean }) {
+function DraftRows({ drafts, searchQuery }: { drafts: ConversationDraft[]; searchQuery: string }) {
   const navigate = useNavigate();
   const location = useLocation();
   const currentLocation = useRef<typeof location | undefined>(location);
@@ -46,7 +46,7 @@ function DraftRows({ drafts, searchQuery, inGroup }: { drafts: ConversationDraft
     {visible.map((draft) => {
       const title = draft.title || `New session ${useNewConversationDrafts.getState().drafts.findIndex((entry) => entry.draftId === draft.draftId) + 1}`;
       return <SidebarRow key={draft.draftId} data-testid="conversation-draft" active={draft.draftId === activeId} aria-label={title}
-      inGroup={inGroup} flat={!inGroup} className="session-sidebar-draft" aria-current={draft.draftId === activeId ? 'page' : undefined}
+      flat className="session-sidebar-draft" aria-current={draft.draftId === activeId ? 'page' : undefined}
       onClick={() => navigate(newSessionPath(draft))}
       onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
       onAuxClick={(event) => {
@@ -54,17 +54,15 @@ function DraftRows({ drafts, searchQuery, inGroup }: { drafts: ConversationDraft
         event.preventDefault();
         void discard(draft);
       }}>
-      {inGroup && <StatusBadge status="done" compact draft seen />}
       <span className="session-sidebar-item-body">
-        {!inGroup && <span className="session-sidebar-project"><StatusBadge status="done" compact draft seen />
+        <span className="session-sidebar-project"><StatusBadge status="done" compact draft seen />
           <span className="session-sidebar-project-path">{shortPath(draft.directory)}{draft.remoteId && draft.remoteId !== 'local' ? ` · ${draft.remoteId}` : ''}</span>
           {draft.createdAt && <span className="session-sidebar-time">{relativeTime(draft.createdAt).replace('just now', 'now').replace(' ago', '')}</span>}
-        </span>}
+        </span>
         <span className="session-sidebar-title">{title}</span>
-        {!inGroup && <span className="session-sidebar-git-slot" />}
+        <span className="session-sidebar-git-slot" />
       </span>
       <span className="session-sidebar-meta">
-        {inGroup && draft.createdAt && <span className="session-sidebar-time">{relativeTime(draft.createdAt).replace('just now', 'now').replace(' ago', '')}</span>}
         <span className="session-sidebar-actions">
         <ArchiveButton className="session-sidebar-archive-btn" label="Discard draft" disabled={discarding === draft.draftId} onClick={(event) => { event.stopPropagation(); void discard(draft); }} />
       </span></span>

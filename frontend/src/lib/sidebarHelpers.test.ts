@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Session } from './api';
-import { compareSidebarCompletion, computeSidebarHash, filterInactiveChildren, pickNextSessionAfterArchive, mergeSidebarSessions, resolveOpenSession, rollupGroupStatus } from './sidebarHelpers';
+import { compareSidebarCompletion, computeSidebarHash, filterInactiveChildren, pickNextSessionAfterArchive, mergeSidebarSessions, resolveOpenSession } from './sidebarHelpers';
 import { vi } from 'vitest';
 
 it('changes the sidebar hash when only the Factory association changes', () => {
@@ -80,10 +80,6 @@ describe('filterInactiveChildren', () => {
     expect(mergeSidebarSessions(next, current)[0].seen).toBe(false);
   });
 
-  it('includes unseen interruptions in the project attention indicator', () => {
-    expect(rollupGroupStatus([makeSession({ status: 'interrupted', seen: false })])).toEqual({ kind: 'error', count: 1 });
-    expect(rollupGroupStatus([makeSession({ status: 'interrupted', seen: true })])).toEqual({ kind: 'none' });
-  });
 
   it('scopes pending interruption reads to their owner and activity watermark', () => {
     const read = makeSession({ id: 'a', status: 'interrupted', seen: true, timeUpdated: 100, seenTimeUpdated: 100 });
@@ -209,9 +205,6 @@ describe('computeSidebarHash', () => {
 });
 
 describe('pickNextSessionAfterArchive', () => {
-  const pick = (sessions: Session[], id: string, view: 'recent' | 'projects', directory = '') =>
-    pickNextSessionAfterArchive(sessions, sessions.find((s) => s.id === id) ?? makeSession({ id, directory }), view);
-
   describe('recent (flat) view', () => {
     it('picks the row directly below the archived session', () => {
       const sessions = [
@@ -219,7 +212,7 @@ describe('pickNextSessionAfterArchive', () => {
         makeSession({ id: 'b' }),
         makeSession({ id: 'c' }),
       ];
-      expect(pick(sessions, 'b', 'recent')?.id).toBe('c');
+      expect(pickNextSessionAfterArchive(sessions, 'b')?.id).toBe('c');
     });
 
     it('falls back to the row above when the archived session is last', () => {
@@ -228,133 +221,20 @@ describe('pickNextSessionAfterArchive', () => {
         makeSession({ id: 'b' }),
         makeSession({ id: 'c' }),
       ];
-      expect(pick(sessions, 'c', 'recent')?.id).toBe('b');
+      expect(pickNextSessionAfterArchive(sessions, 'c')?.id).toBe('b');
     });
 
     it('returns undefined when the archived session is the only one', () => {
       const sessions = [makeSession({ id: 'a' })];
-      expect(pick(sessions, 'a', 'recent')).toBeUndefined();
+      expect(pickNextSessionAfterArchive(sessions, 'a')).toBeUndefined();
     });
 
     it('opens the first row when a filter hides the archived session', () => {
       const sessions = [makeSession({ id: 'a' }), makeSession({ id: 'b' })];
-      expect(pick(sessions, 'hidden', 'recent')?.id).toBe('a');
+      expect(pickNextSessionAfterArchive(sessions, 'hidden')?.id).toBe('a');
     });
   });
 
-  describe('projects (grouped) view', () => {
-    it('picks the most recent remaining session in the same project', () => {
-      const sessions = [
-        makeSession({ id: 'cur', directory: '/src/foo', timeUpdated: 500 }),
-        makeSession({ id: 'foo-old', directory: '/src/foo', timeUpdated: 100 }),
-        makeSession({ id: 'foo-new', directory: '/src/foo', timeUpdated: 300 }),
-        makeSession({ id: 'bar', directory: '/src/bar', timeUpdated: 999 }),
-      ];
-      // Even though 'bar' is the most recent overall, we stay in /src/foo
-      // and pick its newest remaining sibling.
-      expect(pick(sessions, 'cur', 'projects')?.id).toBe('foo-new');
-    });
-
-    it('treats worktrees as part of the same project', () => {
-      const sessions = [
-        makeSession({ id: 'cur', directory: '/src/foo', timeUpdated: 500 }),
-        makeSession({
-          id: 'wt',
-          directory: '/src/.worktrees/foo/feature-a',
-          timeUpdated: 300,
-        }),
-        makeSession({ id: 'bar', directory: '/src/bar', timeUpdated: 999 }),
-      ];
-      expect(pick(sessions, 'cur', 'projects')?.id).toBe('wt');
-    });
-
-    it('falls back to the newest remaining session when the project has no other sessions', () => {
-      const sessions = [
-        makeSession({ id: 'cur', directory: '/src/foo', timeUpdated: 500 }),
-        makeSession({ id: 'bar-old', directory: '/src/bar', timeUpdated: 100 }),
-        makeSession({ id: 'bar-new', directory: '/src/bar', timeUpdated: 300 }),
-      ];
-      expect(pick(sessions, 'cur', 'projects')?.id).toBe('bar-new');
-    });
-
-    it('still prefers the project of an archived session a filter hides', () => {
-      const sessions = [
-        makeSession({ id: 'bar', directory: '/src/bar', timeUpdated: 999 }),
-        makeSession({ id: 'foo', directory: '/src/foo', timeUpdated: 100 }),
-      ];
-      expect(pick(sessions, 'hidden', 'projects', '/src/foo')?.id).toBe('foo');
-    });
-  });
-});
-
-describe('rollupGroupStatus', () => {
-  it('returns { kind: "none" } for an empty group', () => {
-    expect(rollupGroupStatus([])).toEqual({ kind: 'none' });
-  });
-
-  it('elevates pending above every other state', () => {
-    const sessions = [
-      makeSession({ status: 'busy' }),
-      makeSession({ status: 'error', seen: false }),
-      makeSession({ pendingPermission: true }),
-    ];
-    expect(rollupGroupStatus(sessions)).toEqual({ kind: 'pending', count: 1 });
-  });
-
-  it('elevates error above busy/waiting when seen=false', () => {
-    const sessions = [
-      makeSession({ status: 'busy' }),
-      makeSession({ status: 'error', seen: false }),
-    ];
-    expect(rollupGroupStatus(sessions)).toEqual({ kind: 'error', count: 1 });
-  });
-
-  it('ignores already-seen errors', () => {
-    const sessions = [
-      makeSession({ status: 'busy' }),
-      makeSession({ status: 'error', seen: true }),
-    ];
-    expect(rollupGroupStatus(sessions)).toEqual({ kind: 'busy', count: 1 });
-  });
-
-  it('reports busy ahead of waiting', () => {
-    const sessions = [
-      makeSession({ status: 'busy' }),
-      makeSession({ status: 'waiting', seen: false }),
-    ];
-    expect(rollupGroupStatus(sessions)).toEqual({ kind: 'busy', count: 1 });
-  });
-
-  it('reports waiting only when sessions are unseen', () => {
-    const seen = [makeSession({ status: 'waiting', seen: true })];
-    expect(rollupGroupStatus(seen)).toEqual({ kind: 'none' });
-    const unseen = [makeSession({ status: 'waiting', seen: false })];
-    expect(rollupGroupStatus(unseen)).toEqual({ kind: 'waiting', count: 1 });
-  });
-
-  it('counts every session contributing to the chosen kind', () => {
-    const sessions = [
-      makeSession({ pendingQuestion: true }),
-      makeSession({ pendingPermission: true }),
-      makeSession({ status: 'busy' }),
-    ];
-    expect(rollupGroupStatus(sessions)).toEqual({ kind: 'pending', count: 2 });
-  });
-
-  it('uses effectiveStatusOf to override the recorded status', () => {
-    const target = makeSession({ id: 'x', status: 'done' });
-    const other = makeSession({ id: 'y', status: 'done' });
-    const overridden = rollupGroupStatus([target, other], (s) =>
-      s.id === 'x' ? 'busy' : s.status,
-    );
-    expect(overridden).toEqual({ kind: 'busy', count: 1 });
-  });
-
-  it('does not override pending — pending check is independent of status', () => {
-    // Even when effectiveStatusOf forces 'busy', the pending flag still wins.
-    const session = makeSession({ status: 'done', pendingQuestion: true });
-    expect(rollupGroupStatus([session], () => 'busy')).toEqual({ kind: 'pending', count: 1 });
-  });
 });
 
 describe('resolveOpenSession', () => {

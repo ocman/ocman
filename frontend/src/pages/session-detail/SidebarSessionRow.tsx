@@ -19,10 +19,6 @@ import '../../components/SessionSwipe.css';
 
 export interface SidebarSessionRowProps {
   session: Session;
-  /** Rendered under a directory sub-header (no own project/git line). */
-  inGroup: boolean;
-  /** Flat recent rows carry their own project and branch context. */
-  flat?: boolean;
   /** Nesting depth for child sessions. */
   depth?: number;
   active: boolean;
@@ -38,11 +34,9 @@ export interface SidebarSessionRowProps {
   onPinSession: (e: React.MouseEvent, session: Session) => void;
 }
 
-/** One session row in the sidebar (flat, pinned or grouped view). */
+/** Sidebar card, compact for nested native agents. */
 export const SidebarSessionRow = memo(function SidebarSessionRow({
   session: sib,
-  inGroup,
-  flat: requestedFlat = false,
   depth = 0,
   active,
   activeId,
@@ -60,7 +54,7 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
   const activityAt = sib.lastMessageAt || sib.timeUpdated;
   // Independent subsessions keep their own project/branch card. Native agents
   // remain compact. Keep nesting inside SidebarRow so selection covers the gutter.
-  const flat = requestedFlat && (depth === 0 || !sib.sourceChild);
+  const flat = depth === 0 || !sib.sourceChild;
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [snoozing, setSnoozing] = useState(false);
   const swipe = useSessionSwipe({ disabled: archiving || snoozeOpen || snoozing,
@@ -71,10 +65,6 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
   // after the composer has already gone idle).
   const displayStatus = active ? activeDisplayStatus : sib.status;
   const prefetch = useHoverPrefetch(sib.id, sib.platform);
-  // Grouped rows no longer carry their own git line — the directory
-  // sub-header above them shows the branch/worktree once for all
-  // siblings. Ungrouped rows (the pinned group) keep the project
-  // path + git line since they have no directory sub-header.
   const projectRoot = projectRootForDirectory(sib.directory || '');
   const isWorktree = !!sib.directory && sib.directory !== projectRoot;
   const statusBadge = (
@@ -94,10 +84,9 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
       {...swipe}
       aria-busy={archiving || snoozing}
       data-perf="session-row"
-      data-session-key={`${inGroup ? 'group' : 'recent'}:${sib.platform}:${sib.id}`}
+      data-session-key={`recent:${sib.platform}:${sib.id}`}
       active={active}
       archiving={archiving}
-      inGroup={inGroup}
       flat={flat}
       className={`session-swipe-row${depth > 0 ? ' session-sidebar-item-child' : ''}`}
       {...(active ? {} : prefetch)}
@@ -160,16 +149,6 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
         <span className="session-sidebar-title">
           {cleanTitle(sib.title) || 'Untitled'}
         </span>
-        {!inGroup && !flat && depth === 0 && (
-          <>
-            <span className="session-sidebar-project">
-              <span className="session-sidebar-project-path">
-                <ShortPath path={isWorktree ? projectRoot : sib.directory} />
-              </span>
-            </span>
-            <GitStatusLine info={gitInfo} icon={isWorktree ? 'worktree' : 'branch'} />
-          </>
-        )}
         {flat && (
           <span className="session-sidebar-git-slot">
             <GitStatusLine info={gitInfo} icon={isWorktree ? 'worktree' : 'branch'} pending={{ stale: !!sib.stale }} />

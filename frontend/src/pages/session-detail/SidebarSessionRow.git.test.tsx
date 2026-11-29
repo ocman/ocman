@@ -9,11 +9,11 @@ vi.mock('../../lib/useCapabilities', () => ({ useMultiHost: () => false }));
 
 const clean = { branch: 'feature', dirty: false, ahead: 0, behind: 0 };
 
-function renderRow(gitInfo?: GitInfo, stale = false, flat = true) {
+function renderRow(gitInfo?: GitInfo, stale = false) {
   const session = { id: 'git-session', platform: 'opencode', directory: '/repo',
     title: 'Review sidebar', status: 'done', timeCreated: 1, timeUpdated: 1, stale } as Session;
   const navigate = vi.fn();
-  render(<MemoryRouter><SidebarSessionRow session={session} flat={flat} inGroup={!flat}
+  render(<MemoryRouter><SidebarSessionRow session={session}
     active={false} activeId={undefined} activeDisplayStatus="done" archiving={false}
     draft={false} debugMode={false} gitInfo={gitInfo} onNavigateToSession={navigate}
     onArchiveSession={vi.fn()} onPinSession={vi.fn()} /></MemoryRouter>);
@@ -42,11 +42,10 @@ it.each([
 });
 
 it.each([
-  ['clean', clean, true],
-  ['unknown', undefined, true],
-  ['non-Git', { ...clean, branch: '' }, true],
-  ['grouped', { ...clean, dirty: true, ahead: 3 }, false],
-] as const)('does not show an indicator for %s sessions', (_name, info, flat) => {
-  renderRow(info, false, flat);
+  ['clean', clean],
+  ['unknown', undefined],
+  ['non-Git', { ...clean, branch: '' }],
+] as const)('does not show an indicator for %s sessions', (_name, info) => {
+  renderRow(info);
   expect(screen.queryByRole('img', { name: /uncommitted|unpushed/i })).not.toBeInTheDocument();
 });

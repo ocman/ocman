@@ -4,9 +4,9 @@ import { render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useSidebarReorder } from './useSidebarReorder';
 
-function List({ ids, view = 'recent' }: { ids: string[]; view?: string }) {
+function List({ ids }: { ids: string[] }) {
   const ref = useRef<HTMLDivElement>(null);
-  useSidebarReorder(ref, view);
+  useSidebarReorder(ref);
   return <div ref={ref}>{ids.map((id) => <div key={id} data-session-key={id}>{id}</div>)}</div>;
 }
 
@@ -40,12 +40,9 @@ it('animates moved rows, leaves token-only updates alone, and cancels on unmount
   expect(cancel).toHaveBeenCalledTimes(2);
 });
 
-it('respects reduced motion and does not animate view switches', () => {
+it('respects reduced motion', () => {
   const { animate } = setup(true);
   const { rerender } = render(<List ids={['a', 'b']} />);
   rerender(<List ids={['b', 'a']} />);
-  expect(animate).not.toHaveBeenCalled();
-  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })));
-  rerender(<List ids={['a', 'b']} view="projects" />);
   expect(animate).not.toHaveBeenCalled();
 });

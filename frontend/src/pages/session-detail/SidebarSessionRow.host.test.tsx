@@ -11,7 +11,7 @@ function renderRow(remoteId: string, stale = false, onNavigateToSession = vi.fn(
   const session = { id: 'remote-session', platform: 'opencode', directory: '/projects/repo',
     title: 'Remote work', status: 'done', timeCreated: 1, timeUpdated: 1,
     remoteId, remoteName: 'Build host', stale } as Session;
-  return render(<MemoryRouter><SidebarSessionRow session={session} flat inGroup={false}
+  return render(<MemoryRouter><SidebarSessionRow session={session}
     active={false} activeId={undefined} activeDisplayStatus="done" archiving={false}
     draft={false} debugMode={false} gitInfo={undefined} onNavigateToSession={onNavigateToSession}
     onArchiveSession={vi.fn()} onPinSession={vi.fn()} /></MemoryRouter>);

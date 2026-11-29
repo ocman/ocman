@@ -17,9 +17,9 @@ task-specific instructions, choose a guide below.
 
 ## Sessions
 
-**Session browser.** List, search, archive and replay every session. Sessions
-are grouped by project with status indicators and a `+` button to start new
-ones. Sessions and projects with no activity for seven days are archived by
+**Session browser.** List, search, archive and replay sessions. The sidebar shows
+recent sessions with status indicators and a `+` button to start a new session.
+Sessions and projects with no activity for seven days are archived by
 default. The delay and auto-archive toggle are available in Settings.
 On a platform's first import on each machine, Ocman keeps sessions active in
 the last 24 hours and the 20 most recently active sessions, even if older.
@@ -64,15 +64,14 @@ Use **Filter sessions → Project** to select a project or return to **All proje
 Search the picker for a directory prefix such as `github.com/nousefreak`, then
 select its parent entry to include all projects beneath it. A project that also
 contains other projects has separate individual-project and subtree entries.
-The selection filters flat and grouped views, including opened and pinned sessions,
+The selection filters the sidebar list, including opened and pinned sessions,
 and includes matching projects' worktrees, prepared drafts and grouped remote checkouts.
 If the selected project disappears, the selector shows **Unavailable project**;
 choose **All projects** to clear it.
 
 **Always show prompts** is enabled by default under **Filter sessions**.
 Sessions awaiting permission or an answer bypass the project, search, archived,
-child, Factory and routine filters in both sidebar views. Their project groups
-stay expanded while input is pending. Once answered, normal filtering resumes.
+child, Factory and routine filters. Once answered, normal filtering resumes.
 The toggle is remembered across reloads.
 
 The session sidebar orders rows by their last completed assistant turn,

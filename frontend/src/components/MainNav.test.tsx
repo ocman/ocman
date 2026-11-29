@@ -29,7 +29,7 @@ function mount(onMobileClose?: () => void) {
 }
 beforeEach(() => {
   vi.mocked(useInbox).mockReturnValue({ data: { items: [{ id: 'new' }], unreadTotal: 7 } } as never);
-  useUiStore.setState({ mainNavCollapsed: false, sidebarView: 'projects' });
+  useUiStore.setState({ mainNavCollapsed: false });
   vi.mocked(useSidebarSessionList).mockReturnValue([]);
   snapshot([]);
 });
@@ -76,13 +76,15 @@ it.each([undefined, []])('hides the Home badge with no unread snapshot: %j', (en
 });
 
 it('counts distinct attention sessions across owners and phone navigation', () => {
-  snapshot([
+  const entries = [
     unread, unread, { ...unread, platform: 'r-box:opencode' },
     { ...unread, id: 'read', seen: true },
     { ...unread, id: 'suppressed', suppressTerminal: true },
     { ...unread, id: 'question', seen: true, pendingQuestion: true },
     { ...unread, id: 'permission', seen: true, pendingPermission: true },
-  ]);
+  ];
+  snapshot(entries);
+  vi.mocked(useSidebarSessionList).mockReturnValue(entries as Session[]);
   mount();
   const home = screen.getByRole('link', { name: 'Home, 4 unread sessions' });
   expect(home).toHaveTextContent('4');
@@ -92,7 +94,9 @@ it('counts distinct attention sessions across owners and phone navigation', () =
 
 it('caps the visible badge but announces the full count when collapsed', () => {
   useUiStore.setState({ mainNavCollapsed: true });
-  snapshot(Array.from({ length: 120 }, (_, id) => ({ ...unread, id: String(id) })));
+  const entries = Array.from({ length: 120 }, (_, id) => ({ ...unread, id: String(id) }));
+  snapshot(entries);
+  vi.mocked(useSidebarSessionList).mockReturnValue(entries as Session[]);
   mount();
   const home = screen.getByRole('link', { name: 'Home, 120 unread sessions' });
   expect(home).toHaveTextContent('99+');
@@ -101,6 +105,7 @@ it('caps the visible badge but announces the full count when collapsed', () => {
 
 it('updates and clears the badge when sessions are acknowledged, preserving Home navigation', () => {
   snapshot([unread]);
+  vi.mocked(useSidebarSessionList).mockReturnValue([unread] as Session[]);
   const close = vi.fn();
   const page = mount(close);
   const home = screen.getByRole('link', { name: 'Home, 1 unread sessions' });
@@ -113,7 +118,6 @@ it('updates and clears the badge when sessions are acknowledged, preserving Home
 });
 
 it('does not count notification-only history hidden from the recent sidebar', () => {
-  useUiStore.setState({ sidebarView: 'recent' });
   snapshot([{ ...unread, id: 'old-factory', status: 'interrupted' }]);
   vi.mocked(useSidebarSessionList).mockReturnValue([
     { ...unread, id: 'running', status: 'busy' },
@@ -125,7 +129,6 @@ it('does not count notification-only history hidden from the recent sidebar', ()
 });
 
 it('counts only actionable recent sidebar rows using their current state', () => {
-  useUiStore.setState({ sidebarView: 'recent' });
   snapshot([unread, ...['stale', 'viewed', 'factory', 'child', 'routine', 'plugin', 'archive', 'sleeping']
     .map(id => ({ ...unread, id, status: 'interrupted' })),
   { ...unread, id: 'prompt', seen: true, pendingQuestion: true }]);
@@ -147,7 +150,6 @@ it('counts only actionable recent sidebar rows using their current state', () =>
 });
 
 it('clears recent badges on a sidebar update without waiting for the notify poll', () => {
-  useUiStore.setState({ sidebarView: 'recent' });
   snapshot([unread]);
   vi.mocked(useSidebarSessionList).mockReturnValue([unread] as Session[]);
   const page = mount();

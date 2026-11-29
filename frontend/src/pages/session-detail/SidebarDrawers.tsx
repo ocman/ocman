@@ -9,7 +9,7 @@ interface Props {
   drawers: SidebarDrawer[];
   expanded: ReadonlySet<SidebarDrawerId>;
   onToggle: (id: SidebarDrawerId) => void;
-  renderRow: (session: Session, inGroup: boolean, depth?: number, flat?: boolean) => ReactNode;
+  renderRow: (session: Session, depth: number) => ReactNode;
 }
 
 export function SidebarDrawers({ drawers, expanded, onToggle, renderRow }: Props) {
@@ -31,7 +31,7 @@ export function SidebarDrawers({ drawers, expanded, onToggle, renderRow }: Props
               <span className="session-sidebar-drawer-count">{drawer.sessions.length}</span>
             </Button>
             <div id={id} role="region" aria-labelledby={`${id}-toggle`} hidden={!open}>
-              {open && nestSessions(drawer.sessions).map(({ session, depth }) => renderRow(session, false, depth, true))}
+              {open && nestSessions(drawer.sessions).map(({ session, depth }) => renderRow(session, depth))}
             </div>
           </section>
         );
