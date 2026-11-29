@@ -89,9 +89,9 @@ The macOS DMG is not signed or notarized. Right-click `ocman.app` and choose
 
 ## Your first session
 
-Existing sessions show up immediately, grouped by project, searchable and
-replayable. To get an *interactive* session (composer, permission replies,
-abort), let ocman launch it:
+The sidebar shows recent sessions. You can search them, filter by project, and
+open them to replay the conversation. To get an *interactive* session (composer,
+permission replies, abort), let ocman launch it:
 
 1. Press <kbd>⌘K</kbd> to open the command palette.
 2. Run `/wt` to create a git worktree session, or use the project's

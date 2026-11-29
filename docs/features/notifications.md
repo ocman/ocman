@@ -37,16 +37,10 @@ routine sessions are excluded even when scheduled independently on a remote.
 Reading, resolving or archiving items clears their attention state when the app
 refreshes. Inbox permission requests are represented by session attention.
 
-The grouped session sidebar shows a **Needs attention** group for sessions
-that are missing from the normal list, including sessions hidden by Factory,
-child, project or search
-filters. Sessions already visible in the list are not repeated. Opening an item
-uses its owning machine; acknowledging it removes it from the group on refresh.
-
-The flat list has no separate attention group. It shows unarchived sessions of
-every origin as ordinary rows, even outside the recent-history window. Reading
-a result does not remove its row; archiving or snoozing does. Search, project
-and child filters still apply, with the existing always-show-prompts option.
+The Home unread count only includes eligible sessions in the recent-session
+sidebar. Reading a result clears its unread state without removing its row.
+Search, project and child filters still apply to the list. With **Always show
+prompts** enabled, sessions awaiting input remain visible despite those filters.
 
 Archived sessions, including sessions in archived projects, do not enable the badge or
 generate alerts until new activity resurfaces them under your archive settings.

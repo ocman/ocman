@@ -1660,7 +1660,6 @@ flowchart TD
     Comp -->|first execution: resolve workspace, then dispatch on same owner| API
     Stores -->|visible pane reads; session rows carry Factory tags| API[lib/ API client]
     Stores --> SSE[SSE subscription]
-    Stores -->|shared notify snapshot: badge + grouped-view attention| Comp
     Stores -->|recent Home badge: intersect notify with current eligible sidebar rows| Shell
     Pages --> Scopes[Ref-counted activity scopes]
     Comp --> Scopes
