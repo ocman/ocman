@@ -26,8 +26,8 @@ func TestMain(m *testing.M) {
 		requireFakeStoredAccount()
 		acptest.Serve(os.Stdin, os.Stdout, acptest.Config{State: fakeAccountState(), Permission: os.Getenv("FAKE_CODEX_APPROVAL") != ""})
 	case len(os.Args) > 1 && os.Args[1] == "--version":
-		if os.Getenv("FAKE_CODEX_INSPECTION") != "" {
-			fmt.Println("codex-cli 0.164.0")
+		if version := os.Getenv("FAKE_CODEX_INSPECTION"); version != "" {
+			fmt.Println("codex-cli " + version)
 		} else {
 			fmt.Println("codex-cli 9.9.9")
 		}

@@ -73,13 +73,13 @@ does not acquire the removed connection's conversations.
 
 ## Supported separate configurations
 
-Isolation support is checked on the owning machine. Unknown versions or
+Isolation support is checked on the owning machine. Incompatible versions or
 authentication overrides are rejected rather than borrowing another account.
 
 | Tool | Currently verified named-account mode |
 | --- | --- |
 | Claude Code | 2.1.268+ within the 2.1 series, initialized configuration and subscription login |
-| Codex | 0.164.x or 0.165.x, native file-stored ChatGPT login |
+| Codex | 0.164.0 or newer stable release that passes account inspection, native file-stored ChatGPT login |
 | OpenCode | Verified 2.1.x API, saved API key or OAuth credential |
 
 Named Claude sessions use user-only native settings. Authentication helpers and

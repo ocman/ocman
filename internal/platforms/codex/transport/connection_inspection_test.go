@@ -31,7 +31,10 @@ func TestCodexNativeConnectionInspection(t *testing.T) {
 		{"subscription", "0.164.0", "chatgpt", defaults, nil, true, true, true},
 		{"logged-out", "0.164.0", "chatgpt", defaults, nil, false, false, true},
 		{"unsupported", "0.163.0", "chatgpt", defaults, nil, true, false, false},
-		{"unknown-version", "0.166.0", "chatgpt", defaults, nil, true, false, false},
+		{"previously-supported", "0.165.1", "chatgpt", defaults, nil, true, true, true},
+		{"newer-minor", "0.166.0", "chatgpt", defaults, nil, true, true, true},
+		{"future-major", "1.0.0", "chatgpt", defaults, nil, true, true, true},
+		{"malformed-version", "0.166", "chatgpt", defaults, nil, true, false, false},
 		{"keyring", "0.164.0", "chatgpt", map[string]any{"cli_auth_credentials_store": "keyring"}, nil, true, false, false},
 		{"profile", "0.164.0", "chatgpt", map[string]any{"profile": "owner"}, nil, true, false, false},
 		{"provider", "0.164.0", "chatgpt", map[string]any{"model_provider": "other"}, nil, true, false, false},
@@ -125,14 +128,14 @@ func TestCodexStandaloneInspectionUsesFilteredNativeAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("FAKE_CODEX_INSPECTION", "1")
+	t.Setenv("FAKE_CODEX_INSPECTION", "0.166.0")
 	t.Setenv("FAKE_CODEX_CONNECTION_ACCOUNT", "1")
 	t.Setenv("CODEX_HOME", "/inherited-owner")
 	t.Setenv("OPENAI_API_KEY", "owner-secret")
 	t.Setenv("CODEX_ACCESS_TOKEN", "owner-secret")
 	home, _ := filepath.EvalSymlinks(t.TempDir())
 	got, err := InspectConfiguration(t.Context(), home)
-	if err != nil || !got.Ready || !got.IsolationSupported || got.AccountLabel != "person@example.invalid" {
+	if err != nil || !got.Ready || !got.IsolationSupported || got.AccountLabel != "person@example.invalid" || got.NativeVersion != "0.166.0" {
 		t.Fatalf("standalone inspection: %+v %v", got, err)
 	}
 }

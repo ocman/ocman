@@ -233,8 +233,9 @@ commands displayed in the browser fixture are examples, not executable setup.
   read real credentials or establish compatibility with every installed Codex
   version or credential-store configuration.
 - Supported named inspection is deliberately narrower than upstream capability:
-  Codex 0.164.x/0.165.x with native file-stored ChatGPT authentication. Unknown
-  versions/layers, profiles, custom providers and keyring storage are unsupported.
+  Codex 0.164.0 or newer stable releases with native file-stored ChatGPT authentication.
+  Newer releases still have to pass native home, configuration and account checks.
+  Unknown config layers, profiles, custom providers and keyring storage are unsupported.
   Inspection reads effective configuration and account metadata without refreshing
   tokens. Actual project `.codex/config.toml` overrides are rejected at backend
   create/resume/send, not merely during setup.

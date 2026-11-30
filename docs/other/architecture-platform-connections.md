@@ -127,7 +127,7 @@ execution, helper commands and recovery use the selected account consistently.
 | Native tool | Named configuration | Verified inspection modes |
 | --- | --- | --- |
 | Claude Code | Explicit canonical `CLAUDE_CONFIG_DIR`; scoped index, rules, ownership, usage, launch file and plugin marketplace | Claude 2.1.268+ within the 2.1 series; initialized native configuration and subscription login |
-| Codex | Explicit canonical `CODEX_HOME`; scoped rules and supervisor state | Codex 0.164.x/0.165.x; file-stored native ChatGPT login |
+| Codex | Explicit canonical `CODEX_HOME`; scoped rules and supervisor state | Codex 0.164.0 or newer stable release that passes account inspection; file-stored native ChatGPT login |
 | OpenCode | Explicit database and separate config/data/state/cache/runtime paths; private native server and API authentication | Verified OpenCode 2.1.x active saved key/OAuth metadata |
 
 Unknown versions, authentication modes and effective configuration overrides fail

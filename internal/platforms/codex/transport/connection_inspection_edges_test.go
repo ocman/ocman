@@ -75,7 +75,7 @@ func TestCodexInspectionRejectsMalformedNativeResponses(t *testing.T) {
 				return map[string]any{"config": map[string]any{}, "layers": []any{}}, nil
 			})
 			s.Handle("account/read", func(json.RawMessage) (any, error) { return json.RawMessage(tc.account), nil })
-			got, err := inspectCodexConnection(t.Context(), home, "codex-cli 0.165.1", func(ctx context.Context, _ string) (*codexappserver.Client, error) {
+			got, err := inspectCodexConnection(t.Context(), home, "codex-cli 0.166.0", func(ctx context.Context, _ string) (*codexappserver.Client, error) {
 				return codexappserver.Attach(ctx, pipes.Reader, pipes.Writer, codexappserver.Options{})
 			})
 			if err != nil || got.Ready || got.IsolationSupported != tc.supported || !strings.Contains(got.Message, tc.message) {

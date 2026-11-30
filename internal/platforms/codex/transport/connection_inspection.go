@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 	codexappserver "github.com/ocman/ocman/internal/platforms/codex/appserver"
 )
 
-var codexInspectionVersion = regexp.MustCompile(`^codex-cli (0\.(?:164|165)\.[0-9]+)$`)
+var codexInspectionVersion = regexp.MustCompile(`^codex-cli ((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.[0-9]+)$`)
 
 // InspectConfiguration checks a prepared account without persisted connections
 // or a supervisor. Only initialize, config/read and account/read are used.
@@ -55,9 +56,16 @@ func (p *Platform) InspectConnection(ctx context.Context) (platforms.ConnectionI
 func inspectCodexConnection(ctx context.Context, home, nativeVersion string, start func(context.Context, string) (*codexappserver.Client, error)) (platforms.ConnectionInspection, error) {
 	out := platforms.ConnectionInspection{}
 	version := codexInspectionVersion.FindStringSubmatch(nativeVersion)
-	if len(version) != 2 {
-		out.Message = "Unsupported Codex CLI version. Named accounts currently require Codex 0.164.x or 0.165.x."
+	if version == nil {
+		out.Message = "Could not recognize the Codex CLI version. Named accounts require a Codex release at or above 0.164.0."
 		return out, nil
+	}
+	if version[2] == "0" {
+		minor, err := strconv.Atoi(version[3])
+		if err != nil || minor < 164 {
+			out.Message = "Unsupported Codex CLI version. Named accounts require Codex 0.164.0 or newer."
+			return out, nil
+		}
 	}
 	out.NativeVersion = version[1]
 	canonical, err := local.CanonicalProviderRoot(home)
@@ -88,7 +96,7 @@ func inspectCodexConnection(ctx context.Context, home, nativeVersion string, sta
 	}
 	defer func() { _ = c.Close() }()
 	if c.Info.CodexHome != home {
-		out.Message = "Unsupported Codex account protocol or account directory. Named accounts currently require Codex 0.164.x or 0.165.x with native home verification."
+		out.Message = "Unsupported Codex account protocol or account directory. Codex must report the selected account directory as its home."
 		return out, nil
 	}
 	var config codexInspectionConfig
