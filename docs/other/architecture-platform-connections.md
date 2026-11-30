@@ -130,9 +130,10 @@ execution, helper commands and recovery use the selected account consistently.
 | Codex | Explicit canonical `CODEX_HOME`; scoped rules and supervisor state | Codex 0.164.0 or newer stable release that passes account inspection; file-stored native ChatGPT login |
 | OpenCode | Explicit database and separate config/data/state/cache/runtime paths; private native server and API authentication | Verified OpenCode 2.1.x active saved key/OAuth metadata |
 
-Unknown versions, authentication modes and effective configuration overrides fail
-closed. These version ranges are conservative validation gates, not statements
-that other native versions cannot support isolation.
+Unrecognized version strings, versions outside the listed ranges, and
+unsupported authentication modes or configuration overrides fail closed. A
+newer stable Codex release can proceed to inspection without being on a version
+allowlist, but it still must pass the native home, configuration and account checks.
 
 ### Claude Code
 
