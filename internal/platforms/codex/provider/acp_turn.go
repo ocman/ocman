@@ -32,7 +32,7 @@ func (a *acpExecution) send(ctx context.Context, id string, req platforms.SendMe
 	directory := s.dir
 	a.b.mu.Unlock()
 	if directory != "" {
-		if err := a.checkConnectionProject(directory); err != nil {
+		if err := a.checkConnectionProject(ctx, directory); err != nil {
 			return err
 		}
 	}

@@ -177,7 +177,7 @@ func (a *acpExecution) create(ctx context.Context, req platforms.CreateSessionRe
 	if err := absoluteACPDirectory(req.Directory); err != nil {
 		return nil, errors.Join(platforms.ErrCreationRejected, providersupervisor.WithStatus(http.StatusBadRequest, err))
 	}
-	if err := a.checkConnectionProject(req.Directory); err != nil {
+	if err := a.checkConnectionProject(ctx, req.Directory); err != nil {
 		return nil, errors.Join(platforms.ErrCreationRejected, err)
 	}
 	c, err := a.conn(ctx)
@@ -241,7 +241,7 @@ func (a *acpExecution) resume(ctx context.Context, c *acpexec.Client, id string)
 		a.b.mu.Lock()
 		dir := s.dir
 		a.b.mu.Unlock()
-		return a.checkConnectionProject(dir)
+		return a.checkConnectionProject(ctx, dir)
 	}
 	native, _, err := a.b.conn(ctx)
 	if err != nil {
@@ -257,7 +257,7 @@ func (a *acpExecution) resume(ctx context.Context, c *acpexec.Client, id string)
 	if thread.ParentThreadID != "" {
 		return platforms.ErrUnsupported
 	}
-	if err := a.checkConnectionProject(thread.Cwd); err != nil {
+	if err := a.checkConnectionProject(ctx, thread.Cwd); err != nil {
 		return err
 	}
 	if a.b.opts.ConnectionAccount && thread.ModelProvider != "" && thread.ModelProvider != "openai" {

@@ -157,7 +157,9 @@ checkout and are rejected if retargeted before ensure/recovery.
 Inspection uses effective native configuration layers and account metadata with
 token refresh disabled. Profiles, custom providers, keyring storage and unknown
 layers are unsupported. Actual project `.codex/config.toml` overrides are rejected
-before backend create, resume or send. Named runtime identities replace older
+before backend create, resume or send. Outside Git, if only an ancestor has
+`.codex/config.toml`, the account-pinned Codex reader must confirm that the
+working directory has no project config layer. Named runtime identities replace older
 supervisors that lack this policy.
 
 ### OpenCode
