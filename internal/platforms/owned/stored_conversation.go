@@ -46,6 +46,16 @@ func (a *Adapter) storedConversation(ctx context.Context, id string, limit, offs
 	page, err := a.readStoredConversation(ctx, id, limit, offset)
 	if errors.Is(err, platforms.ErrHistoryUnavailable) && a.waitStored(ctx, id) {
 		page, err = a.readStoredConversation(ctx, id, limit, offset)
+	} else if err == nil && offset == 0 && limit > 0 && a.conversationBehindSource(ctx, page) {
+		refreshErr := a.refreshStored(ctx, id)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if refreshErr == nil {
+			page, err = a.readStoredConversation(ctx, id, limit, offset)
+		} else if page.TotalMessages == 0 {
+			return nil, fmt.Errorf("%w: history is still syncing; retry to load this conversation", platforms.ErrHistoryUnavailable)
+		}
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -89,6 +99,23 @@ func (a *Adapter) storedConversation(ctx context.Context, id string, limit, offs
 		a.overlayStoredObservation(&detail.SessionTree[i], observations)
 	}
 	return detail, nil
+}
+
+// Compare the cheap native sequence with the receipt from the same stored
+// snapshot. A readable header alone does not mean history has caught up.
+// Ingestion still owns the repair; browsing never reads native transcripts.
+func (a *Adapter) conversationBehindSource(ctx context.Context, page *statev2.Detail) bool {
+	if a.historyRefresh == nil || a.unavailable != nil || page.Session.SourceDeleted {
+		return false
+	}
+	// Do not perform a source-wide inventory on the conversation read path.
+	if _, ok := a.native.(platforms.HistorySequenceReader); !ok {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, platforms.StoredHistoryWait)
+	defer cancel()
+	seq, found, err := a.HistorySequence(ctx, page.Session.SessionID)
+	return err == nil && found && page.ReadyVersion != db.SequenceVersion(seq, true)
 }
 
 // The conversation already contains totals and hierarchy. Its header needs

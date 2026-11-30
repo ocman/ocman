@@ -51,7 +51,7 @@ flowchart LR
     Archive -->|archive rows + host/platform receipt atomically| State[(state.db)]
     History --> Reader[conversationread<br/>read-only WAL snapshots]
     Adapters -->|indexed metadata, status inputs,<br/>bounded lifecycle and version| Reader
-    Reader -->|bounded wait for initial import or stale snapshot| Import
+    Reader -->|bounded wait for initial import or a stale sequence| Import
     Reader -->|active sessions only| Live[Platform live transcript]
     History -->|owner-scoped metadata, affected facts<br/>and UTC-hour summaries| Analytics[Projects, text search,<br/>analytics and telemetry]
     History --> Changes[Change outbox revision<br/>cache invalidation only]
@@ -154,6 +154,12 @@ flowchart LR
   same comparison repeats while the firehose is unavailable. Stored-history
   readiness uses the durable sequence (`seq:N`), not session timestamps, which
   OpenCode v2 does not advance on every message change.
+  The newest conversation page checks that one indexed sequence against the
+  receipt stored with its messages. If the source is ahead, the page requests
+  a targeted import and rereads stored history. A failed repair keeps any
+  stored messages readable and reports a retryable error instead of showing
+  a known-stale empty conversation. Older pages and retained deleted sessions
+  do not trigger this check.
   Targeted hints are deduplicated and bounded; overflow requests durable
   sequence catch-up. Failed and deferred repairs remain pending even when
   their sequence did not change, and retry with a backoff timer independent of
