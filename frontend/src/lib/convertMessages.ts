@@ -11,12 +11,11 @@ import { matchCompoundShellApproval, partStartedAt } from './matchCompoundShellA
 export { parsePart } from './parsePart';
 import { extractTaskId, isTaskTool } from './taskId';
 import type { ToolApproval } from './threadHelpers';
+import { createMessageContent } from './messageContent';
 import {
   convertToolPart,
   convertUnknownPart,
   USER_TOOL_EXECUTION_NOTICE,
-  type ImageItem,
-  type ToolCallItem,
   type ToolPartContext,
 } from './convertToolPart';
 
@@ -557,13 +556,8 @@ export function createConvertMessages(): ConvertMessagesFn {
 
     const msgParts = msgPartsRaw.map(parsePart);
 
-    // Build content as string | content array. Using string for
-    // simple text, and the full content array format for messages
-    // with tool calls or images.
-    const textPieces: string[] = [];
     const inlineText = new Set<number>();
-    const imageParts: ImageItem[] = [];
-    const toolCalls: ToolCallItem[] = [];
+    const { textPieces, imageParts, toolCalls, flushPart, finish } = createMessageContent(role);
 
     const toolCtx: ToolPartContext = {
       messageId: m.id,
@@ -644,6 +638,7 @@ export function createConvertMessages(): ConvertMessagesFn {
           toolCalls[i].artifact = { ...toolCalls[i].artifact, ocmanApprovals: approvals };
         }
       }
+      flushPart();
     });
 
     // Show stored errors in the conversation, including aborted turns.
@@ -654,9 +649,6 @@ export function createConvertMessages(): ConvertMessagesFn {
       inlineText.add(textPieces.length);
       textPieces.push(`**${errName}:** ${errMessage}`);
     }
-
-    // User messages cannot contain tool-call parts in assistant-ui.
-    const visibleToolCalls = role === 'assistant' ? toolCalls : [];
 
     const synthesizedTerminal = role === 'assistant' && isSynthesizedTerminal(msgPartsRaw);
     const msgStatus = role === 'assistant'
@@ -687,41 +679,14 @@ export function createConvertMessages(): ConvertMessagesFn {
     };
     const metadata = Object.keys(customMeta).length > 0 ? { custom: customMeta } : undefined;
 
-    // Build the final ThreadMessageLike result.
-    let result: ThreadMessageLike;
-
-    // If only text (no tool calls or images), use simple string content.
-    if (visibleToolCalls.length === 0 && imageParts.length === 0) {
-      result = {
-        role,
-        id: m.id,
-        content: textPieces.join('\n\n') || '',
-        createdAt: new Date(m.timeCreated),
-        status: msgStatus,
-        ...(metadata ? { metadata } : {}),
-      };
-    } else {
-      // Mix of text, images, and tool calls.
-      const content: ThreadMessageLike['content'] = [];
-      if (textPieces.length > 0) {
-        (content as Array<{ type: 'text'; text: string }>).push({ type: 'text', text: textPieces.join('\n\n') });
-      }
-      imageParts.forEach((img) => {
-        (content as Array<unknown>).push(img);
-      });
-      visibleToolCalls.forEach((tc) => {
-        (content as Array<unknown>).push(tc);
-      });
-
-      result = {
-        role,
-        id: m.id,
-        content,
-        createdAt: new Date(m.timeCreated),
-        status: msgStatus,
-        ...(metadata ? { metadata } : {}),
-      };
-    }
+    const result: ThreadMessageLike = {
+      role,
+      id: m.id,
+      content: finish(),
+      createdAt: new Date(m.timeCreated),
+      status: msgStatus,
+      ...(metadata ? { metadata } : {}),
+    };
 
     // Store in per-message cache.
     convertedMessageCache.set(m, {

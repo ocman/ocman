@@ -37,6 +37,24 @@ function asContentArray(content: ThreadMessageLike['content']): ContentItem[] {
   return content as ContentItem[];
 }
 
+it('keeps assistant tool calls between the surrounding text', () => {
+  const message = makeMessage('mixed', { role: 'assistant', finish: 'stop' });
+  const parts = [
+    makePart('mixed', { type: 'text', text: 'I will inspect the files.' }, 'intro'),
+    makePart('mixed', { type: 'tool', tool: 'read', state: { status: 'completed' } }, 'read'),
+    makePart('mixed', { type: 'text', text: 'I found the relevant code.' }, 'update'),
+    makePart('mixed', { type: 'tool', tool: 'grep', state: { status: 'completed' } }, 'grep'),
+    makePart('mixed', { type: 'text', text: 'Done.' }, 'answer'),
+  ];
+  expect(asContentArray(convertMessages([message], parts)[0].content)).toMatchObject([
+    { type: 'text', text: 'I will inspect the files.' },
+    { type: 'tool-call', toolCallId: 'read' },
+    { type: 'text', text: 'I found the relevant code.' },
+    { type: 'tool-call', toolCallId: 'grep' },
+    { type: 'text', text: 'Done.' },
+  ]);
+});
+
 describe('message throughput metadata', () => {
   it('passes tool-adjusted throughput through message metadata', () => {
     const message = makeMessage('tps', {
