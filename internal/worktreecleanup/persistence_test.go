@@ -62,6 +62,8 @@ func TestSeenPinAndQueueActionsCountButReadsDoNot(t *testing.T) {
 			if _, err := f.store.SQL().Exec(`DELETE FROM worktree_cleanup_activity`); err != nil {
 				t.Fatal(err)
 			}
+			// Some triggers record SQLite's wall time at whole-second precision.
+			started := time.Now().Truncate(time.Second).UnixMilli()
 			switch action {
 			case "seen":
 				err := f.store.MarkSessionSeen(ctx, "fake", "s1", 100)
@@ -92,12 +94,13 @@ func TestSeenPinAndQueueActionsCountButReadsDoNot(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			finished := time.Now().UnixMilli()
 			var before, after int64
 			if err := f.store.SQL().QueryRow(`SELECT activity_at FROM worktree_cleanup_activity WHERE session_id='s1'`).Scan(&before); err != nil {
 				t.Fatal(err)
 			}
-			if time.Since(time.UnixMilli(before)) > time.Second {
-				t.Fatalf("activity missing: %d", before)
+			if before < started || before > finished {
+				t.Fatalf("activity timestamp %d outside action range [%d, %d]", before, started, finished)
 			}
 			if _, err := f.store.ArchivedSessions(ctx); err != nil {
 				t.Fatal(err)
