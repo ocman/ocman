@@ -190,7 +190,9 @@
   overflow: hidden;
   white-space: nowrap;
   margin-top: 0;
-  padding-right: 14px;
+}
+.session-sidebar-item.flat .git-status-pending {
+  margin-inline-start: auto;
 }
 .session-sidebar-item.flat .session-sidebar-git-slot {
   display: block;

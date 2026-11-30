@@ -20,11 +20,11 @@ function renderRow(gitInfo?: GitInfo, stale = false) {
   return navigate;
 }
 
-it('shows both Git reasons next to the branch in one keyboard-accessible tooltip', async () => {
+it('shows both Git reasons at the end of the line in one keyboard-accessible tooltip', async () => {
   const navigate = renderRow({ ...clean, dirty: true, ahead: 3 });
   const label = 'Uncommitted changes · 3 unpushed commits';
   const indicator = screen.getByRole('img', { name: label });
-  expect(indicator.previousElementSibling).toHaveTextContent('feature');
+  expect(indicator.nextElementSibling).toBeNull();
   expect(indicator).toHaveAttribute('tabindex', '0');
   fireEvent.focus(indicator);
   expect(await screen.findByRole('tooltip')).toHaveTextContent(label);
