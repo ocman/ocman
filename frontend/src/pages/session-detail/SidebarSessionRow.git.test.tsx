@@ -25,6 +25,7 @@ it('shows both Git reasons at the end of the line in one keyboard-accessible too
   const label = 'Uncommitted changes · 3 unpushed commits';
   const indicator = screen.getByRole('img', { name: label });
   expect(indicator.nextElementSibling).toBeNull();
+  expect(indicator.lastElementChild).toHaveClass('bi-pencil');
   expect(indicator).toHaveAttribute('tabindex', '0');
   fireEvent.focus(indicator);
   expect(await screen.findByRole('tooltip')).toHaveTextContent(label);
