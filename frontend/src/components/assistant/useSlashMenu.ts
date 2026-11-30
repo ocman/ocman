@@ -18,18 +18,11 @@ export function reloadSlashCommands(sessionId: string, platform?: string) {
   window.dispatchEvent(new CustomEvent('oc-slash-commands-reload', { detail: { sessionId, platform } }));
 }
 
-/**
- * The `/` autocomplete menu: fetches the session's command catalog
- * (built-ins merged with what the platform reports), tracks the open/
- * filter/highlight state driven by the textarea, and hides commands
- * whose feature isn't available on this session.
- */
-export function useSlashMenu(sessionId: string | undefined, vis: SlashMenuVisibility, provided?: SlashCommand[], platform?: string) {
-  const [fetched, setFetched] = useState<SlashCommand[]>([]);
-  const [open, setOpen] = useState(false);
-  const [filter, setFilter] = useState('');
-  const [index, setIndex] = useState(0);
-  const menuRef = useRef<HTMLDivElement>(null);
+const NO_COMMANDS: SlashCommand[] = [];
+
+export function useSessionCommands(sessionId: string | undefined, platform?: string) {
+  const [fetched, setFetched] = useState<{ key: string; commands: SlashCommand[] }>();
+  const key = JSON.stringify([sessionId, platform]);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -37,9 +30,9 @@ export function useSlashMenu(sessionId: string | undefined, vis: SlashMenuVisibi
     const load = () => {
       const current = ++generation;
       api.commands(sessionId, undefined, platform).then((cmds) => {
-        if (current === generation) setFetched(cmds || []);
+        if (current === generation) setFetched({ key, commands: cmds || NO_COMMANDS });
       }).catch(() => {
-        if (current === generation) setFetched([]);
+        if (current === generation) setFetched({ key, commands: NO_COMMANDS });
       });
     };
     const reload = (event: Event) => {
@@ -52,7 +45,17 @@ export function useSlashMenu(sessionId: string | undefined, vis: SlashMenuVisibi
       generation++;
       window.removeEventListener('oc-slash-commands-reload', reload);
     };
-  }, [sessionId, platform]);
+  }, [sessionId, platform, key]);
+  return fetched?.key === key ? fetched.commands : NO_COMMANDS;
+}
+
+/** The `/` autocomplete menu, merging built-ins with the owner's command catalog. */
+export function useSlashMenu(sessionId: string | undefined, vis: SlashMenuVisibility, provided?: SlashCommand[], platform?: string) {
+  const fetched = useSessionCommands(provided === undefined ? sessionId : undefined, platform);
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState('');
+  const [index, setIndex] = useState(0);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   // A platform may advertise commands only after its first turn starts.
   // Refresh on opening the menu, not on every keystroke or via polling.

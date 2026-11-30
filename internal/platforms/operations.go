@@ -259,7 +259,9 @@ type SlashCommandEntry struct {
 	Template    string `json:"template,omitempty"`
 	// Source is the OpenCode command origin: "command", "mcp", or
 	// "skill". Skills (source == "skill") back the /skills picker.
-	Source string `json:"source,omitempty"`
+	Source        string `json:"source,omitempty"`
+	HasSkillFiles bool   `json:"hasSkillFiles,omitempty"`
+	SkillPath     string `json:"-"` // Owner-local path from the trusted catalog, never a client input.
 }
 
 // SessionModel represents one selectable model for a session.

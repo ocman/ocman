@@ -42,6 +42,7 @@ import { ContextCompactionDivider, ModelChangeDivider } from './assistant/Conver
 import { TurnSpeechContext } from '../lib/turnSpeech';
 import { TimelineMarker } from './assistant/TimelineMarker';
 import { ConversationLaunchContext } from './assistant/ConversationLaunchContext';
+import { SkillMentionText } from './assistant/SkillMention';
 
 interface MessageBookmarkContextValue {
   bookmarkedIds: Set<string>;
@@ -144,7 +145,7 @@ const UserTextPart: FC<{ text: string }> = ({ text }) => {
   }
   return (
     <>
-      <span style={{ whiteSpace: 'pre-wrap' }}>{text}</span>
+      <SkillMentionText text={text} />
       <LinkPreviewStrip text={text} />
     </>
   );

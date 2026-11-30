@@ -100,6 +100,8 @@ import { useAutoApprove } from '../../lib/useAutoApprove';
 import { SkeletonLines } from '../../components/Skeleton';
 import { PreviewOwnerContext, PreviewSessionContext } from '../../lib/previews';
 import { ExploreLinksContext } from '../../lib/exploreLinks';
+import { SkillMentions } from '../../components/assistant/SkillMention';
+import { useSessionCommands } from '../../components/assistant/useSlashMenu';
 import { LinkedFileExplorer } from '../../components/LinkedFileExplorer';
 import { countRender, markSessionSwitchRendered, markSessionSwitchStart } from '../../lib/perfMonitor';
 import { PerfProfiler } from '../../components/PerfProfiler';
@@ -254,6 +256,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
 
   // Capability flags for the owning platform.
   const caps = usePlatformCapabilities(session?.platform);
+  const commands = useSessionCommands(session?.id, session?.platform);
   const platformName = usePlatformName(session?.platform);
 
   // Per-session capability state — port availability, agent
@@ -824,6 +827,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                 <PreviewOwnerContext.Provider value={session.remoteId || 'local'}>
                 <PreviewSessionContext.Provider value={session.id}>
                 <ExploreLinksContext.Provider value={Boolean(session.directory)}>
+                <SkillMentions key={`${session.platform}:${session.id}`} sessionId={session.id} platform={session.platform} commands={commands}>
                 <ConversationLaunchContext.Provider value={launchTimeline?.context ?? null}>
                 <AssistantThread
                   activityPromptAliases={pending.acknowledgedIds}
@@ -913,6 +917,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                         timeCreated: session.timeCreated,
                         durationMs: session.durationMs,
                         sessionId: session.id,
+                        commands,
                         tokensPerSecond: liveTokensPerSecond ?? undefined,
                         tokenStats,
                         estimatedCost: sessionTree.find((item) => item.id === session.id && item.platform === session.platform)?.totalEstCost ?? session.totalEstCost,
@@ -976,6 +981,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                   ) : undefined}
                 />
                 </ConversationLaunchContext.Provider>
+                </SkillMentions>
                 </ExploreLinksContext.Provider>
                 </PreviewSessionContext.Provider>
                 </PreviewOwnerContext.Provider>

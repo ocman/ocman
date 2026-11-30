@@ -1446,6 +1446,7 @@ export interface SlashCommand {
   // OpenCode command origin: "command", "mcp", or "skill". The /skills
   // picker lists entries where source === "skill".
   source?: string;
+  hasSkillFiles?: boolean;
 }
 
 // SessionModelEntry mirrors internal/server/handlers.go:sessionModelEntry —

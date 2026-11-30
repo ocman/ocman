@@ -176,6 +176,11 @@ func ReadFile(ctx context.Context, dir, path string, ignored bool) (*FileContent
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
+	return ReadPreview(f, path)
+}
+
+// ReadPreview returns a bounded preview of an already confined file.
+func ReadPreview(f *os.File, path string) (*FileContent, error) {
 	info, err := f.Stat()
 	if err != nil {
 		return nil, err

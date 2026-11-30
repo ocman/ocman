@@ -355,7 +355,7 @@ func TestCompatCommandsIncludeSkills(t *testing.T) {
 		{"id":"review","name":"review","description":"shadowed","path":"/s/review/SKILL.md","content":"x"}]}`)
 	cmpJSON(t, "commands", cmpOK(t, http.MethodGet, f.URL+"/command?directory=/d", ""), `[
 		{"name":"review","description":"R","template":"","source":"command"},
-		{"name":"review-pr","description":"Review a PR","template":"","source":"skill"}]`)
+		{"name":"review-pr","description":"Review a PR","template":"","source":"skill","skillPath":"/s/review-pr/SKILL.md"}]`)
 	cmpLoc(t, f.one("GET /api/skill"), "/d")
 }
 

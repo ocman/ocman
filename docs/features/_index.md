@@ -113,6 +113,19 @@ by title or directory only.
 `/new [title]`, `/clear` and `/wt` cover the common actions, and renaming is
 keyboard-driven.
 
+When OpenCode shows a file-backed skill command as a mention such as `@review-pr`,
+click it to open `SKILL.md` and browse the skill's supporting files. The explorer
+is read-only and stays inside that skill folder on the session's machine.
+
+```mermaid
+flowchart LR
+  Mention[Skill mention] --> Explorer[Read-only explorer]
+  Explorer -->|Skill ID and relative path| Hub[Session API]
+  Hub --> Owner[Session owner]
+  Owner --> Catalog[Command catalog resolves folder]
+  Catalog --> Files[Host reads within skill folder]
+```
+
 Use [`/permissions`](session-permissions.md) to review requested permissions and
 create session-scoped allow, ask or deny rules, including editable command
 wildcards. These rules control Ocman's approvals without changing native agent

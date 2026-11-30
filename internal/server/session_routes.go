@@ -18,6 +18,7 @@ func (s *Server) mountSessionRoutes(mux *http.ServeMux) {
 		{"GET /api/session/{id}", s.handleSession},
 		{"GET /api/session/{id}/agents", s.handleSessionAgents},
 		{"GET /api/session/{id}/commands", s.handleSessionCommands},
+		{"GET /api/session/{id}/skill-files", s.handleSessionSkillFiles},
 		{"GET /api/session/{id}/models", s.handleSessionModels},
 		{"GET /api/session/{id}/changes", s.handleSessionChanges},
 		{"GET /api/session/{id}/info", s.handleSessionInfo},

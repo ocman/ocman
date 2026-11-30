@@ -795,7 +795,8 @@ func TestSlashCommands_ParsesSource(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`[
 			{"name":"init","description":"setup","source":"command"},
-			{"name":"pr-review","description":"review a PR","source":"skill"},
+			{"name":"pr-review","description":"review a PR","source":"skill","skillPath":"/skills/pr-review/SKILL.md"},
+			{"name":"virtual","source":"skill","skillPath":"skill://virtual"},
 			{"name":"codegraph:map","description":"mcp tool","source":"mcp"}
 		]`))
 	}))
@@ -810,6 +811,12 @@ func TestSlashCommands_ParsesSource(t *testing.T) {
 	bySource := map[string]string{}
 	for _, e := range entries {
 		bySource[e.Name] = e.Source
+		if e.HasSkillFiles != (e.Name == "pr-review") {
+			t.Errorf("%s: HasSkillFiles = %v", e.Name, e.HasSkillFiles)
+		}
+		if e.Name == "pr-review" && e.SkillPath != "/skills/pr-review/SKILL.md" {
+			t.Errorf("skill path = %q", e.SkillPath)
+		}
 	}
 	if bySource["init"] != "command" {
 		t.Errorf("init source = %q, want command", bySource["init"])

@@ -27,6 +27,7 @@ var callHandlers = map[string]callHandler{
 	"SessionInfo":             (*Server).SessionInfo,
 	"AgentCatalog":            (*Server).AgentCatalog,
 	"SlashCommands":           (*Server).SlashCommands,
+	"SkillFiles":              (*Server).SkillFiles,
 	"SessionModels":           (*Server).SessionModels,
 	"DirectoryCatalog":        (*Server).DirectoryCatalog,
 	"ListPermissions":         (*Server).ListPermissions,

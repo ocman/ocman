@@ -62,7 +62,11 @@ func V1Commands(cmds, skills []any) []map[string]any {
 		m, _ := s.(map[string]any)
 		if id := str(m, "id"); id != "" && !names[id] {
 			names[id] = true
-			out = append(out, map[string]any{"name": id, "description": str(m, "description"), "template": "", "source": "skill"})
+			entry := map[string]any{"name": id, "description": str(m, "description"), "template": "", "source": "skill"}
+			if path := str(m, "path"); path != "" {
+				entry["skillPath"] = path
+			}
+			out = append(out, entry)
 		}
 	}
 	return out

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"sort"
 
@@ -152,9 +153,11 @@ func (h *httpState) readSlashCommands(ctx context.Context, port, sessionID, dire
 	}
 	entries := make([]platforms.SlashCommandEntry, 0, len(raw))
 	for _, r := range raw {
+		source, skillPath := stringField(r, "source"), stringField(r, "skillPath")
 		entries = append(entries, platforms.SlashCommandEntry{
 			Name: stringField(r, "name"), Description: stringField(r, "description"),
-			Template: stringField(r, "template"), Source: stringField(r, "source"),
+			Template: stringField(r, "template"), Source: source,
+			SkillPath: skillPath, HasSkillFiles: source == "skill" && filepath.IsAbs(skillPath) && filepath.Base(skillPath) == "SKILL.md" && filepath.Dir(skillPath) != string(filepath.Separator),
 		})
 	}
 	return entries, nil
