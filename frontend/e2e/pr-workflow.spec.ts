@@ -1,6 +1,6 @@
 import { test, expect, MOCK_SESSION } from './fixtures';
 
-test('PR metadata stays readable in a narrow sidebar', async ({ mockedPage: page }, info) => {
+for (const sidebarWidth of [320, 360, 720]) test(`PR metadata stays readable in a ${sidebarWidth}px sidebar`, async ({ mockedPage: page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const upstream = { remote: 'origin', host: 'code.example.com', type: 'forgejo', repo: 'example/project' };
   await page.route('/api/git/info*', (route) => route.fulfill({ json: {
@@ -10,17 +10,18 @@ test('PR metadata stays readable in a narrow sidebar', async ({ mockedPage: page
   await page.route('/api/project/prs*', (route) => route.fulfill({ json: {
     prs: [{
       ...upstream, number: 42, title: 'Update the upload flow', status: 'open', branch: 'main',
-      author: 'a-long-project-contributor-name', updatedAt: new Date().toISOString(),
+      author: 'a-long-project-contributor-name', updatedAt: new Date(Date.now() - 12 * 60_000).toISOString(),
       url: 'https://code.example.com/example/project/pulls/42',
       sessions: [{ platform: 'opencode', sessionId: MOCK_SESSION.id }],
       labels: [{ name: 'Review effort 2/5', color: 'ececec' }, { name: 'needs review', color: 'ededed' }],
+      assignees: [{ login: 'alice' }, { login: 'bob' }, { login: 'carol' }],
     }],
     pagination: { page: 1, perPage: 30, hasMore: false },
   } }));
   await page.route('/api/project/forge-user*', (route) => route.fulfill({ json: { login: 'dries', host: upstream.host } }));
-  await page.addInitScript(() => {
-    localStorage.setItem('ocman:ui', JSON.stringify({ state: { changesSidebarOpenTabs: ['upstream'], changesSidebarWidth: 320 }, version: 7 }));
-  });
+  await page.addInitScript((width) => {
+    localStorage.setItem('ocman:ui', JSON.stringify({ state: { changesSidebarOpenTabs: ['upstream'], changesSidebarWidth: width }, version: 7 }));
+  }, sidebarWidth);
   await page.goto(`/session/${MOCK_SESSION.id}`);
 
   const row = page.getByTestId('pr-row-42');
@@ -35,6 +36,18 @@ test('PR metadata stays readable in a narrow sidebar', async ({ mockedPage: page
   expect(author.y).toBeGreaterThanOrEqual(label.y + label.height);
   expect(author.y).toBe(timestamp.y);
   const rowBounds = (await row.boundingBox())!;
+  expect(author.width).toBeGreaterThan(40);
+  for (const login of ['alice', 'bob', 'carol']) {
+    const chip = row.getByTitle(login, { exact: true });
+    await expect(chip).toBeVisible();
+    const bounds = (await chip.boundingBox())!;
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(rowBounds.x + rowBounds.width);
+  }
+  if (sidebarWidth < 720) {
+    expect(author.y).toBeGreaterThanOrEqual(sessionLink.y + sessionLink.height);
+  } else {
+    expect(author.y).toBe(sessionLink.y);
+  }
   for (const item of [row.getByRole('link', { name: 'Open session' }), row.getByText('Review effort 2/5', { exact: true })]) {
     await expect(item).toBeVisible();
     const textRects = await item.evaluate((element) => {

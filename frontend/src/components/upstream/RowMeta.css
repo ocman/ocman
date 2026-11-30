@@ -1,5 +1,5 @@
 .oc-upstream-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; font-family: 'SF Mono', Consolas, monospace; font-size: 11px; color: var(--text-dim); }
-.oc-upstream-row-attribution { display: flex; flex: 1 1 15ch; align-items: center; gap: 8px; min-width: 0; }
+.oc-upstream-row-attribution { display: flex; flex: 1 1 auto; align-items: center; gap: 8px; min-width: 0; }
 .oc-upstream-row-author { color: var(--subtext0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .oc-upstream-row-time { margin-left: auto; white-space: nowrap; flex-shrink: 0; }
 .oc-upstream-row-labels { display: flex; flex: 0 0 100%; flex-wrap: wrap; gap: 4px; min-width: 0; }
