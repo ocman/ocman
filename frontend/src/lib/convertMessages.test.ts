@@ -37,11 +37,14 @@ function asContentArray(content: ThreadMessageLike['content']): ContentItem[] {
   return content as ContentItem[];
 }
 
-it('keeps assistant tool calls between the surrounding text', () => {
+it('keeps assistant tool calls and their images between the surrounding text', () => {
   const message = makeMessage('mixed', { role: 'assistant', finish: 'stop' });
+  const image = 'https://example.test/tool-output.png';
   const parts = [
     makePart('mixed', { type: 'text', text: 'I will inspect the files.' }, 'intro'),
-    makePart('mixed', { type: 'tool', tool: 'read', state: { status: 'completed' } }, 'read'),
+    makePart('mixed', { type: 'tool', tool: 'read', state: {
+      status: 'completed', attachments: [{ type: 'file', mime: 'image/png', url: image }],
+    } }, 'read'),
     makePart('mixed', { type: 'text', text: 'I found the relevant code.' }, 'update'),
     makePart('mixed', { type: 'tool', tool: 'grep', state: { status: 'completed' } }, 'grep'),
     makePart('mixed', { type: 'text', text: 'Done.' }, 'answer'),
@@ -49,6 +52,7 @@ it('keeps assistant tool calls between the surrounding text', () => {
   expect(asContentArray(convertMessages([message], parts)[0].content)).toMatchObject([
     { type: 'text', text: 'I will inspect the files.' },
     { type: 'tool-call', toolCallId: 'read' },
+    { type: 'image', image },
     { type: 'text', text: 'I found the relevant code.' },
     { type: 'tool-call', toolCallId: 'grep' },
     { type: 'text', text: 'Done.' },
