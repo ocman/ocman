@@ -1,5 +1,54 @@
 import { test, expect, MOCK_SESSION } from './fixtures';
 
+test('PR metadata stays readable in a narrow sidebar', async ({ mockedPage: page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const upstream = { remote: 'origin', host: 'code.example.com', type: 'forgejo', repo: 'example/project' };
+  await page.route('/api/git/info*', (route) => route.fulfill({ json: {
+    [MOCK_SESSION.directory]: { branch: 'main', ahead: 0, behind: 0, dirty: false },
+  } }));
+  await page.route('/api/project/upstreams*', (route) => route.fulfill({ json: { upstreams: [upstream] } }));
+  await page.route('/api/project/prs*', (route) => route.fulfill({ json: {
+    prs: [{
+      ...upstream, number: 42, title: 'Update the upload flow', status: 'open', branch: 'main',
+      author: 'a-long-project-contributor-name', updatedAt: new Date().toISOString(),
+      url: 'https://code.example.com/example/project/pulls/42',
+      sessions: [{ platform: 'opencode', sessionId: MOCK_SESSION.id }],
+      labels: [{ name: 'Review effort 2/5', color: 'ececec' }, { name: 'needs review', color: 'ededed' }],
+    }],
+    pagination: { page: 1, perPage: 30, hasMore: false },
+  } }));
+  await page.route('/api/project/forge-user*', (route) => route.fulfill({ json: { login: 'dries', host: upstream.host } }));
+  await page.addInitScript(() => {
+    localStorage.setItem('ocman:ui', JSON.stringify({ state: { changesSidebarOpenTabs: ['upstream'], changesSidebarWidth: 320 }, version: 7 }));
+  });
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+
+  const row = page.getByTestId('pr-row-42');
+  await expect(row.getByText('current', { exact: true })).toBeVisible();
+  const title = (await row.getByRole('button', { name: /Update the upload flow/ }).boundingBox())!;
+  const label = (await row.getByText('Review effort 2/5', { exact: true }).boundingBox())!;
+  const sessionLink = (await row.getByRole('link', { name: 'Open session' }).boundingBox())!;
+  const author = (await row.getByText('by a-long-project-contributor-name', { exact: true }).boundingBox())!;
+  const timestamp = (await row.getByText(/ago$/).boundingBox())!;
+  expect(label.y).toBeGreaterThanOrEqual(title.y + title.height);
+  expect(sessionLink.y).toBeGreaterThanOrEqual(label.y + label.height);
+  expect(author.y).toBeGreaterThanOrEqual(label.y + label.height);
+  expect(author.y).toBe(timestamp.y);
+  const rowBounds = (await row.boundingBox())!;
+  for (const item of [row.getByRole('link', { name: 'Open session' }), row.getByText('Review effort 2/5', { exact: true })]) {
+    await expect(item).toBeVisible();
+    const textRects = await item.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return Array.from(range.getClientRects(), ({ left, right }) => ({ left, right }));
+    });
+    expect(textRects).toHaveLength(1);
+    expect(textRects[0].left).toBeGreaterThanOrEqual(rowBounds.x);
+    expect(textRects[0].right).toBeLessThanOrEqual(rowBounds.x + rowBounds.width);
+  }
+  await row.screenshot({ path: info.outputPath('pr-sidebar-labels.png') });
+});
+
 test('source-control setup explains hub credentials and verifies tokens', async ({ mockedPage: page }, info) => {
   await page.setViewportSize({ width: 1440, height: 1100 });
   let saved = false;

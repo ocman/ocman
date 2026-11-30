@@ -13,15 +13,12 @@ interface RowMetaProps {
 }
 
 /**
- * RowMeta renders the subtitle line of a PR/Issue row: author,
- * relative timestamp, label chips, and assignee initials. Kept
- * separate from the row components so PR and Issue share the same
- * pixel layout without code duplication.
+ * Shared metadata for PR and issue rows, with forge labels directly
+ * below the title and author and timestamp kept together.
  */
 export function RowMeta({ author, updatedAt, labels, assignees, badges }: RowMetaProps) {
   return (
     <div className="oc-upstream-row-meta">
-      {badges}
       {labels && labels.length > 0 ? (
         <span className="oc-upstream-row-labels">
           {labels.map((l) => (
@@ -36,20 +33,23 @@ export function RowMeta({ author, updatedAt, labels, assignees, badges }: RowMet
           ))}
         </span>
       ) : null}
-      <span className="oc-upstream-row-author">by {author}</span>
-      <span className="oc-upstream-row-time"><RelativeTime iso={updatedAt} /></span>
-      {assignees && assignees.length > 0 ? (
-        <span className="oc-upstream-row-assignees">
-          {assignees.slice(0, 3).map((u) => (
-            <span key={u.login} className="oc-upstream-row-assignee" title={u.login}>
-              {initials(u.login)}
-            </span>
-          ))}
-          {assignees.length > 3 && (
-            <span className="oc-upstream-row-assignee-more">+{assignees.length - 3}</span>
-          )}
-        </span>
-      ) : null}
+      {badges}
+      <span className="oc-upstream-row-attribution">
+        <span className="oc-upstream-row-author">by {author}</span>
+        <span className="oc-upstream-row-time"><RelativeTime iso={updatedAt} /></span>
+        {assignees && assignees.length > 0 ? (
+          <span className="oc-upstream-row-assignees">
+            {assignees.slice(0, 3).map((u) => (
+              <span key={u.login} className="oc-upstream-row-assignee" title={u.login}>
+                {initials(u.login)}
+              </span>
+            ))}
+            {assignees.length > 3 && (
+              <span className="oc-upstream-row-assignee-more">+{assignees.length - 3}</span>
+            )}
+          </span>
+        ) : null}
+      </span>
     </div>
   );
 }
