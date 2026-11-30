@@ -2,6 +2,7 @@ package codextransport
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/ocman/ocman/internal/platforms"
@@ -41,5 +42,18 @@ func TestConfiguredCodexSessionPersistsPermissionsBeforePublication(t *testing.T
 	}
 	if got, err := adapter.PermissionRules(ctx, created.ID); !reflect.DeepEqual(got, rules) || err != nil {
 		t.Fatalf("published rules = %+v, %v; want %+v", got, err, rules)
+	}
+}
+
+func TestCodexDisposeSessionReportsProviderCleanupFailure(t *testing.T) {
+	ctx := t.Context()
+	p := newRig(t).platform(ctx)
+	created, err := p.CreateSession(ctx, platforms.CreateSessionRequest{Directory: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = p.DisposeSession(ctx, platforms.DisposeSessionRequest{SessionID: created.ID})
+	if err == nil || !strings.Contains(err.Error(), "provider sessions cannot be deleted") {
+		t.Fatalf("dispose Codex session = %v; want provider cleanup failure", err)
 	}
 }
