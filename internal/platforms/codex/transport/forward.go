@@ -149,6 +149,13 @@ func (p *Platform) SetPermissionRules(ctx context.Context, req platforms.SetPerm
 	return p.do(ctx, func(a *provider.Adapter) error { return a.SetPermissionRules(ctx, req) })
 }
 
+// DisposeSession forwards the provider's cleanup result for a failed configured
+// create. If the provider cannot delete the session, report the failure rather
+// than treating the unconfigured session as safe to publish.
+func (p *Platform) DisposeSession(ctx context.Context, req platforms.DisposeSessionRequest) error {
+	return p.do(ctx, func(a *provider.Adapter) error { return a.DisposeSession(ctx, req) })
+}
+
 func (p *Platform) Compact(ctx context.Context, req platforms.CompactRequest) error {
 	return p.do(ctx, func(a *provider.Adapter) error { return a.Compact(ctx, req) })
 }
