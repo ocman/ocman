@@ -71,12 +71,11 @@ function FileBody({ file }: { file: RepoFileContent }) {
   );
 }
 
-function ExplorerPreview({ file, list, initialFile, selection, showIgnored, onRetry }: {
+function ExplorerPreview({ file, list, initialFile, selection, onRetry }: {
   file: Load<RepoFileContent> & { loading: boolean };
   list: Load<RepoFileList> & { loading: boolean };
   initialFile?: string;
   selection?: string | null;
-  showIgnored: boolean;
   onRetry: () => void;
 }) {
   if (file.data) return <FileBody key={file.data.path} file={file.data} />;
@@ -85,7 +84,7 @@ function ExplorerPreview({ file, list, initialFile, selection, showIgnored, onRe
   if (!initialFile || selection !== undefined) return <EmptyState>Select a file to view it.</EmptyState>;
   if (list.loading) return <LoadingState>Finding linked file…</LoadingState>;
   if (list.error) return null;
-  return <EmptyState>{showIgnored ? 'The linked file is not listed in this checkout.' : 'SKILL.md is not listed in this folder.'}</EmptyState>;
+  return <EmptyState>The linked file is not listed in this checkout.</EmptyState>;
 }
 
 // ExploreModal browses every non-ignored file of the repository that
@@ -97,8 +96,9 @@ export function ExploreModal({ dir, remoteId, initialFile, onClose }: { dir: str
     loadFile={(path, signal, ignored) => api.repoFile(dir, path, remoteId, signal, ignored)} />;
 }
 
-export function FileExplorerModal({ title, scope, initialFile, onClose, showIgnored = false, loadList, loadFile }: {
+export function FileExplorerModal({ title, scope, initialFile, onClose, showIgnored = false, loadInitialWithoutList = false, loadList, loadFile }: {
   title: string; scope: string; initialFile?: string; onClose: () => void; showIgnored?: boolean;
+  loadInitialWithoutList?: boolean;
   loadList: (signal: AbortSignal, ignored: boolean) => Promise<RepoFileList>;
   loadFile: (path: string, signal: AbortSignal, ignored: boolean) => Promise<RepoFileContent>;
 }) {
@@ -108,9 +108,8 @@ export function FileExplorerModal({ title, scope, initialFile, onClose, showIgno
   const listKey = JSON.stringify([scope, ignored, listAttempt]);
   const list = useLoad<RepoFileList>(listKey, (signal) => loadList(signal, ignored));
   const [selection, setSelected] = useState<string | null | undefined>();
-  const selected = selection === undefined
-    ? initialFile && list.data?.files.includes(initialFile) ? initialFile : null
-    : selection;
+  const defaultFile = initialFile && (loadInitialWithoutList || list.data?.files.includes(initialFile)) ? initialFile : null;
+  const selected = selection === undefined ? defaultFile : selection;
   const file = useLoad<RepoFileContent>(selected ? JSON.stringify([scope, ignored, selected, fileAttempt]) : null,
     (signal) => loadFile(selected ?? '', signal, ignored));
   const toggleIgnored = () => { setIgnored((v) => !v); setSelected(null); };
@@ -128,7 +127,7 @@ export function FileExplorerModal({ title, scope, initialFile, onClose, showIgno
             : <LoadingState className={styles.tree}>Loading files…</LoadingState>}
         </div>
       }>
-      <ExplorerPreview file={file} list={list} initialFile={initialFile} selection={selection} showIgnored={showIgnored} onRetry={() => setFileAttempt(n => n + 1)} />
+      <ExplorerPreview file={file} list={list} initialFile={initialFile} selection={selection} onRetry={() => setFileAttempt(n => n + 1)} />
     </FileBrowserModal>
   );
 }

@@ -7,7 +7,7 @@ export function SkillExplorer({ sessionId, platform, name, onClose }: {
 }) {
   return (
     <ExploreLinksContext.Provider value={false}>
-      <FileExplorerModal title={`@${name}`} scope={JSON.stringify([sessionId, platform, name])} initialFile="SKILL.md" onClose={onClose}
+      <FileExplorerModal title={`@${name}`} scope={JSON.stringify([sessionId, platform, name])} initialFile="SKILL.md" onClose={onClose} loadInitialWithoutList
         loadList={async signal => {
           const { list } = await sessionSkillFiles(sessionId, platform, name, undefined, signal);
           if (!list) throw new Error('Skill files are unavailable.');

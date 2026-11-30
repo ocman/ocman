@@ -6,9 +6,23 @@ import type { SlashCommand } from '../../lib/api';
 const commands = vi.fn<(sid: string, signal?: AbortSignal, platform?: string) => Promise<SlashCommand[]>>();
 vi.mock('../../lib/api', () => ({ api: { commands: (sid: string, signal?: AbortSignal, platform?: string) => commands(sid, signal, platform) } }));
 
-import { useSlashMenu } from './useSlashMenu';
+import { useSessionCommands, useSlashMenu } from './useSlashMenu';
 
 const vis = { hasModels: true, hasAgents: true, activeAgent: 'build', hasVariants: false };
+
+it('reloads the skill catalog when the runtime becomes available for the same session', async () => {
+  const skill: SlashCommand = { name: 'review-pr', source: 'skill', hasSkillFiles: true };
+  commands.mockReset().mockResolvedValueOnce([]).mockResolvedValue([skill]);
+  const { result, rerender } = renderHook(
+    ({ live }) => useSessionCommands('same-session', 'r-box:opencode', live),
+    { initialProps: { live: false } },
+  );
+  await waitFor(() => expect(commands).toHaveBeenCalledTimes(1));
+  expect(result.current).toEqual([]);
+  rerender({ live: true });
+  await waitFor(() => expect(result.current).toEqual([skill]));
+  expect(commands).toHaveBeenLastCalledWith('same-session', undefined, 'r-box:opencode');
+});
 
 describe('useSlashMenu', () => {
   it('lists /undo, /redo and /restart-opencode only where the platform supports them', () => {

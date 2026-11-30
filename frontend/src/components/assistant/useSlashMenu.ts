@@ -20,7 +20,7 @@ export function reloadSlashCommands(sessionId: string, platform?: string) {
 
 const NO_COMMANDS: SlashCommand[] = [];
 
-export function useSessionCommands(sessionId: string | undefined, platform?: string) {
+export function useSessionCommands(sessionId: string | undefined, platform?: string, runtimeAvailable?: boolean) {
   const [fetched, setFetched] = useState<{ key: string; commands: SlashCommand[] }>();
   const key = JSON.stringify([sessionId, platform]);
 
@@ -45,7 +45,7 @@ export function useSessionCommands(sessionId: string | undefined, platform?: str
       generation++;
       window.removeEventListener('oc-slash-commands-reload', reload);
     };
-  }, [sessionId, platform, key]);
+  }, [sessionId, platform, key, runtimeAvailable]);
   return fetched?.key === key ? fetched.commands : NO_COMMANDS;
 }
 

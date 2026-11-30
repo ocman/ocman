@@ -13,6 +13,7 @@ vi.mock('@pierre/diffs/react', () => ({
 
 it('opens the skill on its session owner and browses its supporting files', async () => {
   const fetchSkill = vi.mocked(sessionSkillFiles);
+  fetchSkill.mockClear();
   fetchSkill.mockImplementation(async (_id, _owner, _name, path) => path
     ? { file: { path, size: 10, content: path === 'SKILL.md' ? '# Review instructions' : 'Supporting notes' } }
     : { list: { root: '', files: ['SKILL.md', 'references/notes.md'] } });
@@ -39,8 +40,8 @@ it('opens the skill on its session owner and browses its supporting files', asyn
   await user.keyboard('{Enter}');
   const dialog = await screen.findByRole('dialog', { name: '@review-pr' });
   expect(await within(dialog).findByRole('heading', { name: 'Review instructions' })).toBeInTheDocument();
-  expect(fetchSkill).toHaveBeenNthCalledWith(1, 'sess-1', 'r-machine:opencode', 'review-pr', undefined, expect.any(AbortSignal));
-  expect(fetchSkill).toHaveBeenNthCalledWith(2, 'sess-1', 'r-machine:opencode', 'review-pr', 'SKILL.md', expect.any(AbortSignal));
+  expect(fetchSkill).toHaveBeenCalledWith('sess-1', 'r-machine:opencode', 'review-pr', undefined, expect.any(AbortSignal));
+  expect(fetchSkill).toHaveBeenCalledWith('sess-1', 'r-machine:opencode', 'review-pr', 'SKILL.md', expect.any(AbortSignal));
   expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument();
 
   const tree = within(screen.getByTestId('explore-tree').shadowRoot as unknown as HTMLElement);
@@ -51,4 +52,34 @@ it('opens the skill on its session owner and browses its supporting files', asyn
   expect(fetchSkill).toHaveBeenLastCalledWith('sess-1', 'r-machine:opencode', 'review-pr', 'references/notes.md', expect.any(AbortSignal));
   await user.keyboard('{Escape}');
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+it('shows the definition while the tree is unavailable and retries each failure separately', async () => {
+  const fetchSkill = vi.mocked(sessionSkillFiles).mockClear();
+  let listAttempts = 0;
+  let noteAttempts = 0;
+  fetchSkill.mockImplementation(async (_id, _owner, _name, path) => {
+    if (!path) {
+      if (listAttempts++ === 0) throw new Error('Could not list files');
+      return { list: { root: '', files: ['SKILL.md', 'notes.md'] } };
+    }
+    if (path === 'notes.md' && noteAttempts++ === 0) throw new Error('Could not read notes');
+    return { file: { path, size: 10, content: path === 'SKILL.md' ? '# Review instructions' : 'Supporting notes' } };
+  });
+  const user = userEvent.setup();
+  render(<MemoryRouter>
+    <SkillMentions sessionId="sess-1" platform="opencode" commands={[{ name: 'review-pr', source: 'skill', hasSkillFiles: true }]}>
+      <SkillMentionText text="@review-pr" />
+    </SkillMentions>
+  </MemoryRouter>);
+  await user.click(screen.getByRole('button', { name: '@review-pr' }));
+  const dialog = await screen.findByRole('dialog', { name: '@review-pr' });
+  expect(await within(dialog).findByText('Could not list files')).toBeInTheDocument();
+  expect(await within(dialog).findByRole('heading', { name: 'Review instructions' })).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Retry' }));
+  const tree = within((await screen.findByTestId('explore-tree')).shadowRoot as unknown as HTMLElement);
+  await user.click(await tree.findByRole('treeitem', { name: 'notes.md' }));
+  expect(await within(dialog).findByText('Could not read notes')).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Retry' }));
+  expect(await within(dialog).findByText('Supporting notes')).toBeInTheDocument();
 });

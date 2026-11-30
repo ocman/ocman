@@ -256,8 +256,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
 
   // Capability flags for the owning platform.
   const caps = usePlatformCapabilities(session?.platform);
-  const commands = useSessionCommands(session?.id, session?.platform);
   const platformName = usePlatformName(session?.platform);
+  const commands = useSessionCommands(session?.id, session?.platform, session?.liveConnection);
 
   // Per-session capability state — port availability, agent
   // catalog, model picker, selected model/agent/reasoning.
