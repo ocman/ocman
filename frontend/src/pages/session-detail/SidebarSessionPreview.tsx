@@ -25,10 +25,11 @@ interface Props {
   status: Session['status'];
   activityAt: number;
   draft: boolean;
+  syntheticDraft?: boolean;
   children: ReactElement;
 }
 
-function PreviewContent({ session, title, projectRoot, branch, status, activityAt, draft }: Omit<Props, 'children'>) {
+function PreviewContent({ session, title, projectRoot, branch, status, activityAt, draft, syntheticDraft }: Omit<Props, 'children'>) {
   const project = projectRoot.split('/').filter(Boolean).at(-1);
   const host = session.remoteName || (session.remoteId && session.remoteId !== 'local' ? 'Remote' : 'Local');
 
@@ -42,7 +43,7 @@ function PreviewContent({ session, title, projectRoot, branch, status, activityA
       <dt>Project</dt><dd>{project || '—'}</dd>
       <dt>Branch</dt><dd>{branch || '—'}</dd>
       <dt>Host</dt><dd>{host}{session.stale ? ' (offline)' : ''}</dd>
-      <dt>Started</dt><dd><PreviewTime value={session.timeCreated} /></dd>
+      <dt>{syntheticDraft ? 'Draft created' : 'Started'}</dt><dd><PreviewTime value={session.timeCreated} /></dd>
       <dt>Last active</dt><dd><PreviewTime value={activityAt} relative /></dd>
     </dl>
   </>;

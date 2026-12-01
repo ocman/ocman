@@ -28,6 +28,7 @@ export interface SidebarSessionRowProps {
   activeDisplayStatus: Session['status'];
   archiving: boolean;
   draft: boolean;
+  syntheticDraft?: boolean;
   debugMode: boolean;
   gitInfo: GitInfo | undefined;
   onNavigateToSession: (id: string, platform?: string) => void;
@@ -44,6 +45,7 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
   activeDisplayStatus,
   archiving,
   draft,
+  syntheticDraft,
   debugMode,
   gitInfo: currentGitInfo,
   onNavigateToSession,
@@ -92,7 +94,9 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
       archiving={archiving}
       flat={flat}
       className={`session-swipe-row${depth > 0 ? ' session-sidebar-item-child' : ''}`}
-      {...(active ? {} : prefetch)}
+      onPointerEnter={active ? undefined : prefetch.onPointerEnter}
+      onRowPointerLeave={active ? undefined : prefetch.onPointerLeave}
+      onBlur={active ? undefined : prefetch.onBlur}
       onFocus={(event) => {
         // Nested pin/snooze/archive controls and git hints keep their own focus behavior.
         if (event.target !== event.currentTarget) event.preventDefault();
@@ -188,7 +192,7 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
     </SidebarRow>
   );
   return <SidebarSessionPreview session={sib} title={title} projectRoot={projectRoot}
-    branch={gitInfo?.branch} status={displayStatus} activityAt={activityAt} draft={draft}>
+    branch={gitInfo?.branch} status={displayStatus} activityAt={activityAt} draft={draft} syntheticDraft={syntheticDraft}>
     {row}
   </SidebarSessionPreview>;
 });

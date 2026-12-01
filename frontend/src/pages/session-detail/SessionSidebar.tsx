@@ -161,6 +161,7 @@ export const SessionSidebar = memo(function SessionSidebar({
       activeDisplayStatus={stableDrafts.ids.has(sib.id) || sib.id !== activeId ? sib.status : activeDisplayStatus}
       archiving={archivingSessionIds.has(sib.id) || stableDrafts.discarding.has(sib.id)}
       draft={draftSessionIds.has(sib.id) || stableDrafts.ids.has(sib.id)}
+      syntheticDraft={stableDrafts.ids.has(sib.id)}
       debugMode={debugMode}
       gitInfo={siblingGitInfos[checkoutKey(sib.directory, sib.remoteId)] ?? siblingGitInfos[sib.directory]}
       onNavigateToSession={navigateRow}
