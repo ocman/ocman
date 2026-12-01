@@ -15,7 +15,8 @@ type SessionCaller struct {
 	SessionID string
 }
 
-func sessionCaller(req mcplib.CallToolRequest) (*SessionCaller, error) {
+// SessionCallerFromRequest extracts correlation for catalogue validation by the caller.
+func SessionCallerFromRequest(req mcplib.CallToolRequest) (*SessionCaller, error) {
 	kind, id := req.Header.Get(mcpauth.CallerPlatformHeader), req.Header.Get(mcpauth.CallerSessionHeader)
 	var caller *SessionCaller
 	if kind != "" || id != "" {

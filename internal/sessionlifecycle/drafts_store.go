@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/ocman/ocman/internal/state"
 )
 
@@ -31,6 +32,10 @@ var Schema = state.ModuleSchema{
 		}
 		// Existing rows have no edit timestamp. Give them the full grace period.
 		_, err := tx.Exec(`UPDATE conversation_draft SET updated_at=? WHERE phase='draft'`, time.Now().UnixMilli())
+		return err
+	}, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`ALTER TABLE conversation_draft ADD COLUMN parent_platform TEXT NOT NULL DEFAULT '';
+			ALTER TABLE conversation_draft ADD COLUMN parent_session_id TEXT NOT NULL DEFAULT ''`)
 		return err
 	}},
 }
@@ -105,6 +110,26 @@ func (s draftStore) list(ctx context.Context) ([]ConversationDraft, error) {
 		out = append(out, d)
 	}
 	return out, rows.Err()
+}
+
+// DraftParent keeps lineage separate from browser-editable draft metadata.
+type DraftParent struct{ Platform, SessionID string }
+
+func (s draftStore) create(ctx context.Context, metadata json.RawMessage, parent DraftParent) (string, error) {
+	id := "ocm_" + uuid.NewString()
+	now := time.Now().UnixMilli()
+	_, err := s.db.ExecContext(ctx, `INSERT INTO conversation_draft(id,metadata,created_at,updated_at,parent_platform,parent_session_id) VALUES(?,?,?,?,?,?)`,
+		id, string(metadata), now, now, parent.Platform, parent.SessionID)
+	return id, err
+}
+
+func (s draftStore) parent(ctx context.Context, id string) (DraftParent, error) {
+	var parent DraftParent
+	err := s.db.QueryRowContext(ctx, `SELECT parent_platform,parent_session_id FROM conversation_draft WHERE id=?`, id).Scan(&parent.Platform, &parent.SessionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return DraftParent{}, nil
+	}
+	return parent, err
 }
 
 func (s draftStore) save(ctx context.Context, id string, metadata json.RawMessage) error {

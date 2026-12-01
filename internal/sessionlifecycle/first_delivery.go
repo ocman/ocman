@@ -2,13 +2,22 @@ package sessionlifecycle
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
+	log "github.com/sirupsen/logrus"
 )
 
 func (m *Module) deliverFirst(ctx context.Context, req startRequest, platform, sessionID string) error {
 	hostsvc.ReportProgress(ctx, hostsvc.StepPrompt, hostsvc.StepActive)
+	if req.DraftID != "" && m.d.DB != nil && m.d.RecordDraftCreator != nil {
+		if err := m.recordDraftCreator(ctx, platform, sessionID); err != nil {
+			hostsvc.FinishStep(ctx, hostsvc.StepPrompt, err)
+			return err
+		}
+	}
 	var err error
 	switch {
 	case req.Command != nil:
@@ -25,4 +34,18 @@ func (m *Module) deliverFirst(ctx context.Context, req startRequest, platform, s
 	}
 	hostsvc.FinishStep(ctx, hostsvc.StepPrompt, err)
 	return err
+}
+
+func (m *Module) recordDraftCreator(ctx context.Context, platform, sessionID string) error {
+	write, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	parent, err := (draftStore{m.d.DB}).parent(write, sessionID)
+	if err == nil && parent.SessionID != "" {
+		err = m.d.RecordDraftCreator(write, platform, sessionID, parent)
+	}
+	if err != nil {
+		log.WithContext(ctx).WithFields(log.Fields{"session_id": sessionID, "platform": platform}).WithError(err).Error("recording investigation session lineage")
+		return errors.New("could not record investigation session lineage; retry first delivery")
+	}
+	return nil
 }

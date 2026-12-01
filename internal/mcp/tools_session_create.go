@@ -99,7 +99,7 @@ func (t *sessionTools) create(ctx context.Context, req mcplib.CallToolRequest) *
 		Platform:  strings.TrimSpace(req.GetString("platform", "")), SessionID: strings.TrimSpace(req.GetString("session_id", "")),
 	}
 	var err error
-	in.Caller, err = sessionCaller(req)
+	in.Caller, err = SessionCallerFromRequest(req)
 	if err != nil {
 		return mcplib.NewToolResultError(err.Error())
 	}

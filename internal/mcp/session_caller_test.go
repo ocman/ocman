@@ -38,7 +38,7 @@ func TestSessionCallerTransportContext(t *testing.T) {
 			}
 			r.Header.Set(mcpauth.CallerPlatformHeader, tc.kind)
 			r.Header.Set(mcpauth.CallerSessionHeader, tc.id)
-			got, err := sessionCaller(r)
+			got, err := SessionCallerFromRequest(r)
 			if (err != nil) != tc.invalid || (got == nil) != (tc.want == nil) || got != nil && *got != *tc.want {
 				t.Fatalf("caller = %+v, %v; want %+v, invalid=%v", got, err, tc.want, tc.invalid)
 			}

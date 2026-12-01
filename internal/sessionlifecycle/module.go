@@ -9,7 +9,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/hostsvc"
+	internalmcp "github.com/ocman/ocman/internal/mcp"
 	"github.com/ocman/ocman/internal/module"
 	"github.com/ocman/ocman/internal/platforms"
 )
@@ -49,6 +51,9 @@ type Deps struct {
 	CreatePlatform      func(context.Context, hostsvc.Host, string, string) (string, string, error)
 	PermissionDefaults  func(context.Context, string, string) ([]platforms.PermissionRule, error)
 	ProjectDefaultModel func(context.Context, string) string
+	Projects            func(context.Context) ([]db.ProjectStats, error)
+	InvestigationParent func(ctx context.Context, id, project string, caller *internalmcp.SessionCaller) (DraftParent, error)
+	RecordDraftCreator  func(ctx context.Context, platform, id string, parent DraftParent) error
 	Platforms           func() []platforms.Platform
 	SendNow             func(context.Context, string, platforms.SendMessageRequest) error
 	Broadcast           func(string, []byte)

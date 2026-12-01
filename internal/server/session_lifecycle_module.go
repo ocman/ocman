@@ -2,11 +2,15 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
+	"github.com/ocman/ocman/internal/db"
+	internalmcp "github.com/ocman/ocman/internal/mcp"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/projectsmod"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/sessionlifecycle"
 )
 
@@ -14,6 +18,7 @@ import (
 // current owner and adapters at call time.
 func (s *Server) sessionLifecycleModule() *sessionlifecycle.Module {
 	return s.sessionLifecycle.get(func() *sessionlifecycle.Module {
+		mcpSessions := sessionMCPService{s}
 		d := sessionlifecycle.Deps{
 			Archive:          s.setSessionArchived,
 			ArchiveWatermark: s.setupArchiveWatermark,
@@ -28,6 +33,21 @@ func (s *Server) sessionLifecycleModule() *sessionlifecycle.Module {
 				return defaults.PermissionRules()
 			},
 			ProjectDefaultModel: s.projectDefaultModel,
+			Projects:            s.listProjects,
+			InvestigationParent: func(ctx context.Context, id, project string, caller *internalmcp.SessionCaller) (sessionlifecycle.DraftParent, error) {
+				if caller == nil && !sessioncatalog.IsID(id) {
+					return sessionlifecycle.DraftParent{}, errors.New("parent_session_id must be an Ocman session ID without MCP caller context")
+				}
+				parent, err := mcpSessions.createCaller(ctx, internalmcp.CreateSessionRequest{SessionID: id, Caller: caller, Directory: project})
+				if err != nil {
+					return sessionlifecycle.DraftParent{}, err
+				}
+				return sessionlifecycle.DraftParent{Platform: parent.Session.Platform, SessionID: parent.Session.ID}, nil
+			},
+			RecordDraftCreator: func(ctx context.Context, platform, id string, parent sessionlifecycle.DraftParent) error {
+				_, err := mcpSessions.recordCreator(ctx, internalmcp.CreatedSession{Platform: platform, SessionID: id}, &db.Session{ID: parent.SessionID, Platform: parent.Platform})
+				return err
+			},
 			Platforms: func() []platforms.Platform {
 				if s.registry == nil {
 					return nil

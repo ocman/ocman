@@ -147,6 +147,7 @@ in `tools.ocman` calls; variables and computed values are not evaluated for disp
 | `webhooks` | Create and inspect owner-local webhook inboxes, subscribe or unsubscribe routines, inspect recent deliveries, and redeliver a stored delivery by ID to the current subscribers. Actions `help`, `list`, `get`, `create`, `subscribe`, `unsubscribe`, `deliveries`, `redeliver`. Uses the saved relay settings. Ingestion URLs are credentials; shared secrets and relay management credentials are omitted. |
 | `pull_requests` | Browse project PRs, checks and mergeability; launch PR sessions or worktrees; link/unlink PRs to sessions; start/stop persistent watches; prepare unsent feedback, checks and conflict task prompts. Use `action: "help"` for required inputs and examples. Project actions require an absolute `directory` and explicit `remote_id`; session actions accept `session_id` and `platform`, or an absolute `directory` for automatic unique-session lookup. Optional `platform` and `remote_id` narrow lookup; ambiguity returns candidates without performing the action. `checks` also accepts a linked PR's `host`, `repo` and `number` and reads its head commit; `linked` is compact by default and filters by `number`. Does not create or merge PRs, change credentials, or approve cross-fork fetches. See [Pull requests](../pull-requests/#mcp-tool). |
 | `sessions` | Session listing, search, detail inspection, creation, messaging, and archiving. Use `action: "help"` for schemas and examples. `list`, `search`, and `get` are read-only; search matches all available session IDs, titles, directories, platforms, and host names. With `content: true` it also scans user and assistant message text (not tool output) from the last `since_days` (default 7). Each hit returns up to five `{partId, messageId, role, snippet}` matches. Content search reads this machine's retained conversation history across platforms and never covers remote owners. Results depend on history ingestion progress. `get` and `send` need the recipient's `session_id`; pass `platform` when that ID is ambiguous. `create` starts a new session. `send` delivers `prompt` to an existing session. `archive` and `unarchive` take a `session_id` and optional `platform` and resolve the session's update time on the server. An idle session is archived immediately. A busy session on this machine, including one archiving itself, returns `deferred: true` and is archived when its current turn finishes, because activity after the archive time would resurface it; a restart before then drops the deferred archive. A busy remote session is rejected. The tool cannot cancel sessions. |
+| `investigate_link` | Prepare an [Investigate this link](#investigate-this-links). Requires `problem`, `project` (an absolute project directory), and `parent_session_id`. Optional `platform`, `model`, and `remote_id`. Returns `url` and `markdown`. |
 | `models` | Read the model catalog for an absolute `directory`, with optional `platform`. Pass the target's compound platform ID for a remote machine; omit it only when one platform is available. Returns `platform`, `models`, defaults, `hasProviders`, and `liveConnection`. Each model includes `provider`, `model`, `isAvailable`, and any reasoning variants. Use `provider/model` with `sessions` creation. Reads an existing instance without launching one; historical entries remain visible when live provider data is unavailable. |
 | `embed_file` | Make a file on disk viewable to the user in the ocman UI. Takes an absolute `path` (plus an optional `label`) and returns a signed URL and a markdown snippet the agent pastes into its reply. Images and SVGs render inline in the conversation; PDFs and other types open or download in the browser. See [Embedding generated assets](#embedding-generated-assets). |
 | `render_ui` | Render a structured result directly below the tool call using A2UI v0.9.1 and Ocman's custom catalog. Call `action: "help"` for the catalog, schemas and examples, then `action: "render"` with `title`, `summary` and `messages`. Supports text, layouts, sortable tables, charts, stat tiles, text fields, checkboxes and buttons. See [Agent-generated results](#agent-generated-results). |
@@ -602,6 +603,42 @@ delegation. A configured
 subagent model overrides the caller's model; otherwise the subagent inherits
 the invoking primary agent's model. The installed `ocman-sessions` skill also
 documents one-off Task model selection.
+
+## Investigate this links
+
+Use `investigate_link` to offer a follow-up instead of starting it immediately:
+
+```json
+{"problem":"The sidebar sometimes shows archived sessions after a refresh.","project":"/absolute/project/path","parent_session_id":"ocm_492cde6e-4332-487c-883d-51bba224dba8","platform":"opencode","model":"openai/gpt-5.3-codex","intent":"Offer to investigate stale sidebar results"}
+```
+
+Paste the returned `markdown` into the reply and keep the link relative. It
+opens a new conversation draft in the selected project, with the problem ready
+to edit or send. The tool stores the prompt in the draft, not in the URL.
+Neither creating nor opening the link launches an agent or creates a worktree.
+Sending the prompt starts the session through the usual composer flow. If more
+than one machine has the project directory, specify `remote_id` (`local` for
+the dashboard machine) or use a compound `platform` ID. Reopening the link uses
+the same conversation ID. Pass the current `platform` or connection ID and
+`model` (`provider/model`) to prefill the composer. Both presets are optional
+and the user can change them before sending.
+
+Use the calling session's ID for `parent_session_id`. When the transport
+supplies caller context, a native ID is also accepted and must resolve to that
+caller. Other clients must use an Ocman session ID. Ocman saves the verified
+parent separately from editable draft settings and records it as the new
+session's `creator` before first prompt delivery. This is lineage only; it
+does not inherit the parent's permissions or create a native subagent.
+
+```mermaid
+flowchart LR
+    Agent -->|investigate_link| Tool[Session lifecycle]
+    Tool -->|validate project and parent, save draft| Draft[Conversation draft]
+    Tool -->|relative link| User
+    Draft -->|recover editable prompt| Composer
+    User -->|open link| Composer
+    Composer -->|user sends prompt| Session[New session with creator lineage]
+```
 
 ## Embedding generated assets
 

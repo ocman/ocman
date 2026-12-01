@@ -82,8 +82,13 @@ func TestMainMuxMCPListsInboxRoutineAndSessionTools(t *testing.T) {
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"inbox"`) || !strings.Contains(rec.Body.String(), `"name":"routines"`) || !strings.Contains(rec.Body.String(), `"name":"sessions"`) || !strings.Contains(rec.Body.String(), `"name":"pull_requests"`) {
+	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	for _, name := range []string{"inbox", "routines", "sessions", "pull_requests", "investigate_link"} {
+		if !strings.Contains(rec.Body.String(), `"name":"`+name+`"`) {
+			t.Errorf("missing tool %s", name)
+		}
 	}
 }
 
