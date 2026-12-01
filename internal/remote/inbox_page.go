@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"time"
 
 	pb "github.com/ocman/ocman/internal/remote/proto"
 	"github.com/ocman/ocman/internal/state"
@@ -9,7 +10,11 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-const inboxPageSize = 100
+const (
+	inboxPageSize           = 100
+	inboxSingleReplyTimeout = 2 * time.Second
+	inboxPagingTimeout      = 12 * time.Second
+)
 
 type inboxPageRequest struct {
 	Archived bool               `json:"archived"`
@@ -45,14 +50,27 @@ func (s *Server) InboxItemPage(ctx context.Context, req *pb.CallReq) (*pb.JsonRe
 }
 
 func (c *RemoteConn) listInboxItems(ctx context.Context, archived bool, legacyMethod string) ([]state.InboxItem, error) {
+	fastCtx, cancel := context.WithTimeout(ctx, inboxSingleReplyTimeout)
+	items, err := hostCall[[]state.InboxItem](fastCtx, c, legacyMethod, nil)
+	cancel()
+	if status.Code(err) != codes.ResourceExhausted {
+		return items, err
+	}
+	pageCtx, cancel := context.WithTimeout(ctx, inboxPagingTimeout)
+	defer cancel()
+	items, pageErr := c.readInboxPages(pageCtx, archived)
+	if status.Code(pageErr) == codes.Unimplemented {
+		return nil, err // The old owner cannot serve the oversized list in pages.
+	}
+	return items, pageErr
+}
+
+func (c *RemoteConn) readInboxPages(ctx context.Context, archived bool) ([]state.InboxItem, error) {
 	request := inboxPageRequest{Archived: archived, Limit: inboxPageSize}
 	var items []state.InboxItem
 	for {
 		page, err := hostCall[inboxPage](ctx, c, "InboxItemPage", request)
 		switch {
-		case status.Code(err) == codes.Unimplemented && request.Before == nil:
-			// Older owners ignore paging; keep their original list operation working.
-			return hostCall[[]state.InboxItem](ctx, c, legacyMethod, nil)
 		case status.Code(err) == codes.ResourceExhausted && request.Limit > 1:
 			// A page with unusually long messages may still exceed the gRPC cap.
 			// Retry from the same cursor without truncating message bodies.
@@ -70,7 +88,8 @@ func (c *RemoteConn) listInboxItems(ctx context.Context, archived bool, legacyMe
 		}
 		last := page.Items[len(page.Items)-1]
 		next := state.InboxCursor{CreatedAt: last.CreatedAt, ID: last.ID}
-		if request.Before != nil && *request.Before == next {
+		if request.Before != nil && (next.CreatedAt > request.Before.CreatedAt ||
+			next.CreatedAt == request.Before.CreatedAt && next.ID >= request.Before.ID) {
 			return nil, status.Error(codes.Internal, "remote Inbox page did not advance")
 		}
 		request.Before = &next

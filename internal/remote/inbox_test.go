@@ -3,16 +3,22 @@ package remote
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"github.com/ocman/ocman/internal/hostsvc"
+	"github.com/ocman/ocman/internal/inbox"
+	"github.com/ocman/ocman/internal/module/moduletest"
 	"github.com/ocman/ocman/internal/platforms"
 	pb "github.com/ocman/ocman/internal/remote/proto"
 	"github.com/ocman/ocman/internal/state"
@@ -141,6 +147,63 @@ func TestRemoteInboxLargeArchive(t *testing.T) {
 	}
 }
 
+type delayedInboxClient struct {
+	pb.OcmanClient
+	pageCalls int
+}
+
+func (c *delayedInboxClient) Call(ctx context.Context, req *pb.CallReq, opts ...grpc.CallOption) (*pb.JsonResp, error) {
+	if req.Method == "InboxItemPage" {
+		c.pageCalls++
+	}
+	if req.Method == "InboxItemPage" || req.Method == "ArchivedInboxItems" {
+		select {
+		case <-time.After(140 * time.Millisecond):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return c.OcmanClient.Call(ctx, req, opts...)
+}
+
+func TestRemoteInboxHTTPLatency(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		body  string
+		paged bool
+	}{
+		{"short messages", "result", false},
+		{"oversized list", strings.Repeat("x", 3<<10), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, local := openInboxStore(t), openInboxStore(t)
+			_, err := store.raw.ExecContext(t.Context(), `WITH RECURSIVE seq(n) AS (
+				SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 1501
+			) INSERT INTO inbox_item (id, title, body, created_at, archived_at)
+			SELECT printf('%04d', n), 'Archived result', ?, 1, 2 FROM seq`, tc.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner := connectInboxRemote(t, "remote-1", store.DB)
+			client := &delayedInboxClient{OcmanClient: owner.Client()}
+			conn := &RemoteConn{client: client, remoteID: "remote-1"}
+			mgr := NewManager(platforms.NewRegistry(), hostsvc.NewRouter(localStubHost{}), local.DB, "opencode")
+			t.Cleanup(mgr.Stop)
+			mgr.remotes[1] = &managedRemote{localID: 1, conn: conn, host: newRemoteHost(conn)}
+			mux := moduletest.Mount(inbox.NewModule(inbox.Deps{Store: local.DB, Remotes: func() inbox.Remotes { return mgr }}))
+			r := httptest.NewRecorder()
+			mux.ServeHTTP(r, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/inbox?archived=true", nil))
+			var response struct{ Items []inbox.ItemView }
+			if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &response) != nil || len(response.Items) != 1501 {
+				t.Fatalf("archive status %d, got %d items, want 1501", r.Code, len(response.Items))
+			}
+			if (client.pageCalls > 0) != tc.paged {
+				t.Fatalf("paged calls = %d, want paging: %v", client.pageCalls, tc.paged)
+			}
+		})
+	}
+}
+
 func TestRemoteInboxLargeMessages(t *testing.T) {
 	store := openInboxStore(t)
 	body := strings.Repeat("x", 2<<20)
@@ -181,6 +244,52 @@ func TestRemoteInboxLegacyOwner(t *testing.T) {
 	items, err := conn.ArchivedInboxItems(t.Context())
 	if err != nil || len(items) != 1 || items[0].ID != archived.ID {
 		t.Fatalf("legacy archive returned %d items, error %v", len(items), err)
+	}
+}
+
+type scriptedInboxClient struct {
+	pb.OcmanClient
+	page func(*pb.CallReq) (*pb.JsonResp, error)
+}
+
+func (c scriptedInboxClient) Call(_ context.Context, req *pb.CallReq, _ ...grpc.CallOption) (*pb.JsonResp, error) {
+	if req.Method == "InboxItemPage" {
+		return c.page(req)
+	}
+	return nil, status.Error(codes.ResourceExhausted, "oversized legacy list")
+}
+
+func TestRemoteInboxDoesNotReturnPartialPages(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  codes.Code
+		page inboxPage
+		want codes.Code
+	}{
+		{name: "older owner", err: codes.Unimplemented, want: codes.ResourceExhausted},
+		{name: "late error", err: codes.Unavailable, want: codes.Unavailable},
+		{name: "empty continuation", page: inboxPage{More: true}, want: codes.Internal},
+		{name: "repeated cursor", page: inboxPage{Items: []state.InboxItem{{ID: "a", CreatedAt: 1}}, More: true}, want: codes.Internal},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conn := &RemoteConn{client: scriptedInboxClient{page: func(req *pb.CallReq) (*pb.JsonResp, error) {
+				var page inboxPageRequest
+				if err := unmarshalJSON(req.Payload, &page); err != nil {
+					t.Fatal(err)
+				}
+				if tc.err != codes.Unimplemented && page.Before == nil {
+					return jsonResp(inboxPage{Items: []state.InboxItem{{ID: "a", CreatedAt: 1}}, More: true}, nil)
+				}
+				if tc.err != codes.OK {
+					return nil, status.Error(tc.err, "page failed")
+				}
+				return jsonResp(tc.page, nil)
+			}}}
+			items, err := conn.ArchivedInboxItems(t.Context())
+			if len(items) != 0 || status.Code(err) != tc.want {
+				t.Fatalf("got %d items, %v; want no items and %s", len(items), err, tc.want)
+			}
+		})
 	}
 }
 

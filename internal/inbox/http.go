@@ -2,10 +2,16 @@ package inbox
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sort"
 	"strings"
 	"sync"
+	"time"
+
+	log "github.com/sirupsen/logrus"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
@@ -71,6 +77,11 @@ func (m *Module) inboxItems(ctx context.Context, source string, archived bool) (
 
 func (m *Module) handleInboxList(w http.ResponseWriter, r *http.Request) {
 	sources := m.inboxSources()
+	// Share one remote budget across fan-out waves. Oversized replies can take
+	// multiple RPCs, but cannot keep the HTTP list open past the browser deadline.
+	remoteCtx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	archived := r.URL.Query().Get("archived") == "true"
 	type result struct {
 		source string
 		items  []state.InboxItem
@@ -87,11 +98,9 @@ func (m *Module) handleInboxList(w http.ResponseWriter, r *http.Request) {
 			defer func() { <-sem }()
 			ctx := r.Context()
 			if source != "local" {
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, remoteTimeout)
-				defer cancel()
+				ctx = remoteCtx
 			}
-			items, err := m.inboxItems(ctx, source, r.URL.Query().Get("archived") == "true")
+			items, err := m.inboxItems(ctx, source, archived)
 			if err == nil {
 				items = m.inboxSessionContext(ctx, source, items)
 			}
@@ -110,6 +119,14 @@ func (m *Module) handleInboxList(w http.ResponseWriter, r *http.Request) {
 			if result.source == "local" {
 				httpx.ServerError(w, "listing Inbox items", result.err)
 				return
+			}
+			st, ok := status.FromError(result.err)
+			if !ok {
+				st = status.FromContextError(result.err)
+			}
+			if r.Context().Err() == nil && !errors.Is(result.err, platforms.ErrRemoteOffline) && st.Code() != codes.Canceled {
+				log.WithFields(log.Fields{"remote_id": result.source, "archived": archived,
+					"code": st.Code()}).Warn("omitting remote from Inbox list")
 			}
 			continue
 		}
