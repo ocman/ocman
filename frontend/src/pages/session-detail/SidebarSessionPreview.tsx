@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import { createContext, useContext, useEffect, useId, useMemo, useState, type Dispatch, type ReactElement, type ReactNode, type SetStateAction } from 'react';
 import { RelativeTime } from '../../components/RelativeTime';
 import { StatusBadge } from '../../components/StatusBadge';
 import { Tooltip } from '../../components/Tooltip';
@@ -6,7 +6,17 @@ import type { Session } from '../../lib/api';
 import { formatExactDate } from '../../lib/format';
 import './SidebarSessionPreview.css';
 
-const PREVIEW_DELAY_MS = 450;
+const PREVIEW_DELAY_MS = 350;
+const PreviewGroup = createContext<{
+  openId: string | null;
+  setOpenId: Dispatch<SetStateAction<string | null>>;
+} | null>(null);
+
+export function SidebarSessionPreviewGroup({ children }: { children: ReactNode }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const group = useMemo(() => ({ openId, setOpenId }), [openId]);
+  return <PreviewGroup.Provider value={group}>{children}</PreviewGroup.Provider>;
+}
 
 function PreviewTime({ value, relative }: { value: number; relative?: boolean }) {
   const iso = value > 0 && new Date(value).toJSON();
@@ -50,8 +60,26 @@ function PreviewContent({ session, title, projectRoot, branch, status, activityA
 }
 
 export function SidebarSessionPreview({ children, ...details }: Props) {
-  return <Tooltip side="right" delayDuration={PREVIEW_DELAY_MS} contentClassName="session-preview" arrow
-    contentTestId="sidebar-session-preview" content={<PreviewContent {...details} />}>
+  const id = useId();
+  const group = useContext(PreviewGroup);
+  const setOpenId = group?.setOpenId;
+  useEffect(() => () => {
+    setOpenId?.(current => current === id ? null : current);
+  }, [id, setOpenId]);
+
+  // Keep each tooltip's own pointer grace area so entering a sibling row
+  // doesn't get mistaken for a move toward the previous card.
+  return <Tooltip
+    side="right"
+    delayDuration={PREVIEW_DELAY_MS}
+    contentClassName="session-preview"
+    arrow
+    open={group ? group.openId === id : undefined}
+    instantHover={!!group?.openId && group.openId !== id}
+    onOpenChange={setOpenId && (open => setOpenId(current => open ? id : current === id ? null : current))}
+    contentTestId="sidebar-session-preview"
+    content={<PreviewContent {...details} />}
+  >
     {children}
   </Tooltip>;
 }

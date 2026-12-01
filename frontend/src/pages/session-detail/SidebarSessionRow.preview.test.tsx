@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, type Session } from '../../lib/api';
 import { SidebarSessionRow } from './SidebarSessionRow';
+import { SidebarSessionPreview, SidebarSessionPreviewGroup } from './SidebarSessionPreview';
 
 vi.mock('../../lib/useCapabilities', () => ({ useMultiHost: () => false }));
 
@@ -28,23 +29,50 @@ function renderRow(overrides: Partial<Session> = {}, { dirty = false, draft = fa
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
-it('waits for a 450 ms dwell and cancels short or touch hovers', () => {
+it('hands off an open preview instantly and restores the dwell after dismissal', () => {
+  vi.useFakeTimers();
+  const session = { timeCreated: created } as Session;
+  const details = { session, projectRoot: '/projects/ocman', status: 'done' as const, activityAt: updated, draft: false };
+  render(<SidebarSessionPreviewGroup>
+    <SidebarSessionPreview {...details} title="First session"><button>First row</button></SidebarSessionPreview>
+    <SidebarSessionPreview {...details} title="Second session"><button>Second row</button></SidebarSessionPreview>
+  </SidebarSessionPreviewGroup>);
+  const first = screen.getByRole('button', { name: 'First row' });
+  const second = screen.getByRole('button', { name: 'Second row' });
+  act(() => first.focus());
+  expect(screen.getByRole('tooltip')).toHaveTextContent('First session');
+
+  fireEvent.pointerMove(second, { pointerType: 'touch' });
+  expect(screen.getByRole('tooltip')).toHaveTextContent('First session');
+  fireEvent.pointerMove(second, { pointerType: 'mouse' });
+  expect(screen.getByRole('tooltip')).toHaveTextContent('Second session');
+
+  fireEvent.keyDown(first, { key: 'Escape' });
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  fireEvent.pointerMove(first, { pointerType: 'mouse' });
+  act(() => vi.advanceTimersByTime(349));
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  act(() => vi.advanceTimersByTime(1));
+  expect(screen.getByRole('tooltip')).toHaveTextContent('First session');
+});
+
+it('waits for a 350 ms dwell and cancels short or touch hovers', () => {
   vi.useFakeTimers();
   vi.setSystemTime(updated);
   const row = renderRow();
   fireEvent.pointerMove(row, { pointerType: 'touch' });
-  act(() => vi.advanceTimersByTime(450));
+  act(() => vi.advanceTimersByTime(350));
   expect(screen.queryByRole('tooltip')).toBeNull();
 
   fireEvent.pointerMove(row, { pointerType: 'mouse' });
-  act(() => vi.advanceTimersByTime(449));
+  act(() => vi.advanceTimersByTime(349));
   expect(screen.queryByRole('tooltip')).toBeNull();
   fireEvent.pointerLeave(row);
   act(() => vi.advanceTimersByTime(1));
   expect(screen.queryByRole('tooltip')).toBeNull();
 
   fireEvent.pointerMove(row, { pointerType: 'mouse' });
-  act(() => vi.advanceTimersByTime(450));
+  act(() => vi.advanceTimersByTime(350));
   const card = within(screen.getByRole('tooltip'));
   expect(card.getByText(title)).toBeVisible();
   expect(card.getByText('Busy')).toBeVisible();
@@ -64,7 +92,7 @@ it.each([false, true])('keeps the Git hint after the row dwell (previous row hov
   fireEvent.pointerMove(gitStatus, { pointerType: 'mouse' });
   act(() => vi.advanceTimersByTime(300));
   expect(screen.getByRole('tooltip')).toHaveTextContent('Uncommitted changes');
-  act(() => vi.advanceTimersByTime(150));
+  act(() => vi.advanceTimersByTime(50));
   expect(screen.getByRole('tooltip')).toHaveTextContent('Uncommitted changes');
 });
 

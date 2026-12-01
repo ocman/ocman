@@ -11,6 +11,7 @@ import { setVisibleSidebarSessions } from '../../lib/sidebarHelpers';
 import { nestSessions } from '../../lib/nestSessions';
 import { useDraftSessionIds } from '../../lib/composerDraft';
 import { SidebarSessionRow } from './SidebarSessionRow';
+import { SidebarSessionPreviewGroup } from './SidebarSessionPreview';
 import { useSidebarReorder } from './useSidebarReorder';
 import { SidebarHeader } from './SidebarHeader';
 import { useSessionListFilters } from '../../lib/useSessionListFilters';
@@ -222,7 +223,7 @@ export const SessionSidebar = memo(function SessionSidebar({
   };
 
   return (
-    <div className="session-sidebar" data-testid="session-sidebar" style={{ width: sidebarWidth }}>
+    <SidebarSessionPreviewGroup><div className="session-sidebar" data-testid="session-sidebar" style={{ width: sidebarWidth }}>
       <Resizer
         width={sidebarWidth}
         setWidth={setSidebarWidth}
@@ -261,6 +262,6 @@ export const SessionSidebar = memo(function SessionSidebar({
       </div>
       {!loadingRecentSessions && <SidebarDrawers drawers={runningDrawers.drawers} expanded={runningDrawers.expanded}
         onToggle={runningDrawers.toggle} renderRow={renderRow} />}
-    </div>
+    </div></SidebarSessionPreviewGroup>
   );
 });

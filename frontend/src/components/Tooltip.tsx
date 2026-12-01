@@ -13,6 +13,9 @@ interface TooltipProps {
   contentClassName?: string;
   contentTestId?: string;
   arrow?: boolean;
+  open?: boolean;
+  instantHover?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 /**
@@ -20,12 +23,22 @@ interface TooltipProps {
  * ref (it becomes the trigger via `asChild`).
  */
 export const Tooltip: FC<TooltipProps> = ({
-  content, children, delayDuration, side, contentClassName, contentTestId, arrow,
+  content, children, delayDuration, side, contentClassName, contentTestId, arrow, open, instantHover, onOpenChange,
 }) => (
   <RadixTooltip.Provider delayDuration={delayDuration ?? TOOLTIP_DELAY_MS}
     skipDelayDuration={delayDuration === undefined ? undefined : 0}>
-    <RadixTooltip.Root>
-      <RadixTooltip.Trigger asChild data-tooltip-trigger="">{children}</RadixTooltip.Trigger>
+    <RadixTooltip.Root open={open} onOpenChange={onOpenChange}>
+      <RadixTooltip.Trigger
+        asChild
+        data-tooltip-trigger=""
+        onPointerMove={instantHover ? (event) => {
+          if (event.pointerType === 'touch') return;
+          event.preventDefault();
+          onOpenChange?.(true);
+        } : undefined}
+      >
+        {children}
+      </RadixTooltip.Trigger>
       <RadixTooltip.Portal>
         <RadixTooltip.Content
           className={contentClassName ? `oc-tooltip ${contentClassName}` : 'oc-tooltip'}
