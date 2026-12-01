@@ -107,6 +107,18 @@ func (a *acpExecution) send(ctx context.Context, id string, req platforms.SendMe
 	return nil
 }
 
+// Reconciliation only calls this after awaitSeed, so the two writes cannot race.
+func (turn *acpTurn) persistTitle(ctx context.Context, native *codexappserver.Client, id string) error {
+	if turn.title == "" {
+		return nil
+	}
+	if err := native.SetThreadName(ctx, id, turn.title); err != nil {
+		return fmt.Errorf("persisting Codex session title: %w", err)
+	}
+	turn.title = ""
+	return nil
+}
+
 func (a *acpExecution) run(c *acpexec.Client, id string, input []acp.ContentBlock, turn *acpTurn) {
 	response, err := c.Prompt(a.b.ctx, acp.PromptRequest{SessionId: acp.SessionId(id), Prompt: input})
 	if a.b.ctx.Err() != nil {

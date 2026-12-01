@@ -248,6 +248,9 @@ func (a *acpExecution) seedUser(ctx context.Context, id string, turn *acpTurn) e
 			}
 		}
 		if index >= 0 && entries[index].Item.ID != turn.baseUser {
+			// The thread is now readable. Save its name before publishing messages;
+			// if the write fails, reconciliation retries it after the turn.
+			_ = turn.persistTitle(ctx, native, id)
 			turn.mu.Lock()
 			defer turn.mu.Unlock()
 			turn.nativeID = entries[index].TurnID
@@ -338,10 +341,8 @@ func (a *acpExecution) reconcile(parent context.Context, id string, turn *acpTur
 		conv.defaults(thread)
 		conv.Usage, _ = a.usage.read(thread.Path)
 	}
-	if turn.title != "" {
-		if err := native.SetThreadName(ctx, id, turn.title); err != nil {
-			return fmt.Errorf("persisting Codex session title: %w", err)
-		}
+	if err := turn.persistTitle(ctx, native, id); err != nil {
+		return err
 	}
 	conv.AddTurn(last)
 	for _, message := range conv.Messages {

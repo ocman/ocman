@@ -9,12 +9,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	"github.com/ocman/ocman/internal/platforms/codex/acptest"
+	codexappserver "github.com/ocman/ocman/internal/platforms/codex/appserver"
 	"github.com/ocman/ocman/internal/platforms/codex/appserver/codextest"
 )
 
@@ -47,6 +49,82 @@ func sendACP(t *testing.T, h *harness, req platforms.SendMessageRequest) {
 	var response any
 	if code := h.call("POST", "/sessions/thr/send", req, &response); code != http.StatusNoContent {
 		t.Fatalf("send = %d %+v", code, response)
+	}
+}
+
+func TestACPPluginRootKeepsTitleWhileFirstTurnIsRunning(t *testing.T) {
+	t.Run("first write succeeds", func(t *testing.T) { checkACPPluginRootTitle(t, 0) })
+	t.Run("first write fails", func(t *testing.T) { checkACPPluginRootTitle(t, 1) })
+	t.Run("both writes fail", func(t *testing.T) { checkACPPluginRootTitle(t, 2) })
+}
+
+func checkACPPluginRootTitle(t *testing.T, failedWrites int32) {
+	t.Helper()
+	t.Setenv("FAKE_CODEX_ACP_HANG", "1")
+	h, _ := acpHarness(t)
+	if _, _, err := h.b.conn(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var name atomic.Pointer[string]
+	var writes atomic.Int32
+	h.fake().Handle(codexappserver.MethodThreadRead, func(json.RawMessage) (any, error) {
+		thread := codexappserver.Thread{ID: "thr", Cwd: "/repo", Preview: "Static pull request code review"}
+		if n := name.Load(); n != nil {
+			thread.Name = *n
+		}
+		return map[string]any{"thread": thread}, nil
+	})
+	h.fake().Handle(codexappserver.MethodThreadNameSet, func(raw json.RawMessage) (any, error) {
+		var req codexappserver.ThreadNameSetParams
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, err
+		}
+		if req.ThreadID != "thr" {
+			return nil, errors.New("wrong root thread")
+		}
+		if writes.Add(1) <= failedWrites {
+			return nil, errors.New("thread not ready for rename")
+		}
+		name.Store(&req.Name)
+		return map[string]any{}, nil
+	})
+	const title = "plugin:be.nousefreak.prreview:review:ocman/ocman:42:1:abcdef"
+	if code := h.call("POST", "/sessions", platforms.CreateSessionRequest{Directory: "/repo", Title: title}, nil); code != http.StatusOK {
+		t.Fatalf("create = %d", code)
+	}
+	sendACP(t, h, platforms.SendMessageRequest{Message: "Static pull request code review"})
+	h.next("message.part.updated", func(p map[string]any) bool { return part(p)["id"] == "prt_a1" })
+	assertTitle := func() {
+		t.Helper()
+		snap, err := h.b.history(t.Context(), "thr")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := snap.Session.Title; got != title {
+			t.Fatalf("review root title = %q, want %q", got, title)
+		}
+	}
+	if failedWrites == 0 {
+		assertTitle()
+	}
+	if code := h.call("POST", "/sessions/thr/abort", nil, nil); code != http.StatusNoContent {
+		t.Fatalf("abort = %d", code)
+	}
+	if failedWrites == 2 {
+		h.next("message.updated", func(p map[string]any) bool {
+			failure, _ := info(p)["error"].(map[string]any)
+			data, _ := failure["data"].(map[string]any)
+			message, _ := data["message"].(string)
+			return strings.Contains(message, "persisting Codex session title")
+		})
+	}
+	h.next("session.idle", nil)
+	if failedWrites < 2 {
+		assertTitle()
+	}
+	wantWrites := min(failedWrites+1, 2)
+	if got := writes.Load(); got != wantWrites {
+		t.Fatalf("title writes = %d, want %d", got, wantWrites)
 	}
 }
 
