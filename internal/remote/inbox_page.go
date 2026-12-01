@@ -3,10 +3,13 @@ package remote
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"time"
 
 	pb "github.com/ocman/ocman/internal/remote/proto"
 	"github.com/ocman/ocman/internal/state"
+	log "github.com/sirupsen/logrus"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -44,7 +47,7 @@ func (s *Server) InboxItemPage(ctx context.Context, req *pb.CallReq) (*pb.JsonRe
 	}
 	items, err := s.inboxStore.ListInboxItemPage(ctx, page.Archived, page.Before, page.Limit+1)
 	if err != nil {
-		return nil, inboxReadError(err)
+		return nil, inboxReadError("page", err)
 	}
 	more := len(items) > page.Limit
 	if more {
@@ -60,7 +63,7 @@ func (s *Server) boundedInboxReply(ctx context.Context, archived bool) (*pb.Json
 	for {
 		items, err := s.inboxStore.ListInboxItemPage(ctx, archived, before, inboxPageSize)
 		if err != nil {
-			return nil, inboxReadError(err)
+			return nil, inboxReadError("probe", err)
 		}
 		items = s.enrichInboxTitles(ctx, items, titles)
 		for _, item := range items {
@@ -84,10 +87,21 @@ func (s *Server) boundedInboxReply(ctx context.Context, archived bool) (*pb.Json
 	}
 }
 
-func inboxReadError(err error) error {
+func inboxReadError(operation string, err error) error {
 	if st := status.FromContextError(err); st.Code() != codes.Unknown {
 		return st.Err()
 	}
+	// Error messages can contain stored data; log only the cause type and code.
+	cause := err
+	for errors.Unwrap(cause) != nil {
+		cause = errors.Unwrap(cause)
+	}
+	fields := log.Fields{"operation": operation, "cause_type": fmt.Sprintf("%T", cause)}
+	var coded interface{ Code() int }
+	if errors.As(err, &coded) {
+		fields["sqlite_code"] = coded.Code()
+	}
+	log.WithFields(fields).Warn("could not read owner Inbox storage")
 	return status.Error(codes.Internal, "could not read Inbox storage")
 }
 

@@ -165,6 +165,10 @@ func TestBoundedInboxProbeStopsBeforeReadingTheWholeArchive(t *testing.T) {
 	if _, err := srv.ArchivedInboxItems(t.Context(), &pb.CallReq{}); err == nil {
 		t.Fatal("legacy request did not reach the malformed oldest row")
 	}
+	_, err = srv.InboxItemPage(t.Context(), &pb.CallReq{Payload: []byte(`{"archived":true,"limit":100}`)})
+	if status.Code(err) != codes.Internal || status.Convert(err).Message() != "could not read Inbox storage" {
+		t.Fatalf("expected a generic storage error for the malformed row, got %v", err)
+	}
 }
 
 type delayedInboxClient struct {
@@ -227,14 +231,23 @@ func TestRemoteInboxHTTPLatency(t *testing.T) {
 type contendedInboxClient struct {
 	pb.OcmanClient
 	fastOwner bool
-	fastReply *atomic.Bool
+	fastReply chan struct{}
+	pageStart chan struct{}
+	started   *atomic.Int32
 }
 
 func (c contendedInboxClient) Call(ctx context.Context, req *pb.CallReq, _ ...grpc.CallOption) (*pb.JsonResp, error) {
 	item := state.InboxItem{ID: "archive", ArchivedAt: 2}
 	if req.Method == "InboxItemPage" {
-		if !c.fastReply.Load() {
-			return nil, status.Error(codes.DeadlineExceeded, "pages started before the other owner's reply")
+		// Fill the paging pool before letting the fitting reply finish. A
+		// shared pool or a barrier between phases cannot meet both conditions.
+		if c.started.Add(1) == 8 {
+			close(c.pageStart)
+		}
+		select {
+		case <-c.fastReply:
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		}
 		return jsonResp(inboxPage{Items: []state.InboxItem{item}}, nil)
 	}
@@ -242,26 +255,29 @@ func (c contendedInboxClient) Call(ctx context.Context, req *pb.CallReq, _ ...gr
 		return nil, status.Error(codes.ResourceExhausted, "oversized list")
 	}
 	select {
-	case <-time.After(100 * time.Millisecond):
+	case <-c.pageStart:
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	c.fastReply.Store(true)
+	close(c.fastReply)
 	return jsonResp([]state.InboxItem{item}, nil)
 }
 
-func TestRemoteInboxHTTPProbesBeforePaging(t *testing.T) {
+func TestRemoteInboxHTTPProbesAndPagingDoNotBlockEachOther(t *testing.T) {
 	store := openInboxStore(t)
 	mgr := NewManager(platforms.NewRegistry(), hostsvc.NewRouter(localStubHost{}), nil, "opencode")
 	t.Cleanup(mgr.Stop)
-	var fastReply atomic.Bool
+	fastReply, pageStart := make(chan struct{}), make(chan struct{})
+	var started atomic.Int32
 	for i, source := range []string{"big-a", "big-b", "big-c", "big-d", "big-e", "big-f", "big-g", "big-h", "fits"} {
-		conn := &RemoteConn{client: contendedInboxClient{fastOwner: source == "fits", fastReply: &fastReply}, remoteID: source}
+		conn := &RemoteConn{client: contendedInboxClient{fastOwner: source == "fits", fastReply: fastReply, pageStart: pageStart, started: &started}, remoteID: source}
 		mgr.remotes[int64(i+1)] = &managedRemote{conn: conn, host: newRemoteHost(conn)}
 	}
 	mux := moduletest.Mount(inbox.NewModule(inbox.Deps{Store: store.DB, Remotes: func() inbox.Remotes { return mgr }}))
 	r := httptest.NewRecorder()
-	mux.ServeHTTP(r, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/inbox?archived=true", nil))
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	mux.ServeHTTP(r, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/inbox?archived=true", nil))
 	var response struct{ Items []inbox.ItemView }
 	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &response) != nil || len(response.Items) != 9 {
 		t.Fatalf("archive status %d, got %d owners' messages, want 9", r.Code, len(response.Items))

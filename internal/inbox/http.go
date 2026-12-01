@@ -87,7 +87,10 @@ func (m *Module) handleInboxList(w http.ResponseWriter, r *http.Request) {
 		paged  bool
 	}
 	results := make([]result, len(sources))
-	sem := make(chan struct{}, fanoutLimit)
+	// Keep the initial-read capacity available even when archives are paging.
+	// The combined fan-out stays bounded without a barrier between the reads.
+	probes := make(chan struct{}, fanoutLimit)
+	pages := make(chan struct{}, fanoutLimit)
 	var wg sync.WaitGroup
 	remote := m.remotes()
 	for i, source := range sources {
@@ -96,15 +99,13 @@ func (m *Module) handleInboxList(w http.ResponseWriter, r *http.Request) {
 			if source == "local" {
 				ctx = r.Context()
 			}
-			if !acquireInboxSlot(ctx, sem) {
+			if !acquireInboxSlot(ctx, probes) {
 				results[i] = result{source: source, err: ctx.Err()}
 				return
 			}
-			defer func() { <-sem }()
+			var stop context.CancelFunc = func() {}
 			if source != "local" {
-				var stop context.CancelFunc
 				ctx, stop = context.WithTimeout(ctx, remoteTimeout)
-				defer stop()
 			}
 			var items []state.InboxItem
 			var err error
@@ -116,27 +117,22 @@ func (m *Module) handleInboxList(w http.ResponseWriter, r *http.Request) {
 			if err == nil {
 				items = m.inboxSessionContext(ctx, source, items)
 			}
-			results[i] = result{source: source, items: items, err: err}
-		})
-	}
-	// Give every owner its first attempt before any oversized owner can take
-	// a slot for multiple RPCs. Both phases share the request's remote budget.
-	wg.Wait()
-	for i, probe := range results {
-		if remote == nil || probe.source == "local" || status.Code(probe.err) != codes.ResourceExhausted {
-			continue
-		}
-		wg.Go(func() {
-			if !acquireInboxSlot(remoteCtx, sem) {
-				results[i] = result{source: probe.source, err: remoteCtx.Err(), paged: true}
+			stop()
+			<-probes
+			if remote == nil || source == "local" || status.Code(err) != codes.ResourceExhausted {
+				results[i] = result{source: source, items: items, err: err}
 				return
 			}
-			defer func() { <-sem }()
-			items, err := remote.PageInboxItems(remoteCtx, probe.source, archived)
-			if err == nil {
-				items = m.inboxSessionContext(remoteCtx, probe.source, items)
+			if !acquireInboxSlot(remoteCtx, pages) {
+				results[i] = result{source: source, err: remoteCtx.Err(), paged: true}
+				return
 			}
-			results[i] = result{source: probe.source, items: items, err: err, paged: true}
+			defer func() { <-pages }()
+			items, err = remote.PageInboxItems(remoteCtx, source, archived)
+			if err == nil {
+				items = m.inboxSessionContext(remoteCtx, source, items)
+			}
+			results[i] = result{source: source, items: items, err: err, paged: true}
 		})
 	}
 	wg.Wait()
