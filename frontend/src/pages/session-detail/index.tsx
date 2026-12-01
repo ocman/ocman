@@ -20,11 +20,15 @@
 //
 // Tests for SessionDetail's internals import the inner component
 // directly via `./SessionDetail` and pass `id` as a prop.
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
+import { isBackendDraft } from '../../lib/backendConversationDrafts';
+import { SavedDraftLink } from './SavedDraftLink';
 import { SessionDetail as SessionDetailInner } from './SessionDetail';
 import { SessionIdentityRoute } from './SessionIdentityRoute';
 
 export function SessionDetail() {
   const { id } = useParams<{ id: string }>();
+  const [query] = useSearchParams();
+  if (id && isBackendDraft(id) && query.get('openDraft') === '1') return <SavedDraftLink key={id} id={id} />;
   return <SessionIdentityRoute id={id}><SessionDetailInner id={id} /></SessionIdentityRoute>;
 }

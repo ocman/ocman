@@ -619,7 +619,8 @@ Neither creating nor opening the link launches an agent or creates a worktree.
 Sending the prompt starts the session through the usual composer flow. If more
 than one machine has the project directory, specify `remote_id` (`local` for
 the dashboard machine) or use a compound `platform` ID. Reopening the link uses
-the same conversation ID. Pass the current `platform` or connection ID and
+the same conversation ID and the latest saved target, not the original presets.
+Pass the current `platform` or connection ID and
 `model` (`provider/model`) to prefill the composer. Both presets are optional
 and the user can change them before sending.
 
@@ -634,9 +635,10 @@ does not inherit the parent's permissions or create a native subagent.
 flowchart LR
     Agent -->|investigate_link| Tool[Session lifecycle]
     Tool -->|validate project and parent, save draft| Draft[Conversation draft]
-    Tool -->|relative link| User
-    Draft -->|recover editable prompt| Composer
-    User -->|open link| Composer
+    Tool -->|relative link with draft ID| User
+    User -->|open link| Resolve[Load saved draft]
+    Draft -->|latest target and prompt| Resolve
+    Resolve --> Composer
     Composer -->|user sends prompt| Session[New session with creator lineage]
 ```
 

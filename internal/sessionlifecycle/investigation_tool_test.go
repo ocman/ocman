@@ -115,12 +115,9 @@ func TestInvestigationLinkOpensUnsentDraft(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			id := u.Query().Get("draftId")
-			if !sessioncatalog.IsID(id) || u.IsAbs() || u.Host != "" || u.Fragment != "" || u.Path != "/session/"+id || u.Query().Get("dir") != project || strings.Contains(link.URL, "slow") || link.Markdown != "[Investigate this]("+link.URL+")" {
+			id := strings.TrimPrefix(u.Path, "/session/")
+			if !sessioncatalog.IsID(id) || u.IsAbs() || u.Host != "" || u.Fragment != "" || u.Path != "/session/"+id || u.RawQuery != "openDraft=1" || link.Markdown != "[Investigate this]("+link.URL+")" {
 				t.Fatalf("invalid draft link: %+v", link)
-			}
-			if remote := u.Query().Get("remoteId"); (tc.owner == "local" && remote != "") || (tc.owner != "local" && remote != tc.owner) {
-				t.Fatalf("link points to machine %q, want %q", remote, tc.owner)
 			}
 			w := moduletest.Do(moduletest.Mount(m), http.MethodGet, "/api/session-drafts/"+id, "", "")
 			var draft struct {
@@ -135,7 +132,7 @@ func TestInvestigationLinkOpensUnsentDraft(t *testing.T) {
 			if draft.ID != id || draft.Phase != "draft" || len(draft.Request) != 0 || draft.Metadata.Directory != project || draft.Metadata.RemoteID != tc.owner || !strings.HasPrefix(draft.Metadata.Text, "Investigate this problem") || !strings.HasSuffix(draft.Metadata.Text, problem) {
 				t.Fatalf("want an unsent investigation draft: %+v", draft)
 			}
-			if draft.Metadata.Platform != wantPlatform || u.Query().Get("platform") != wantPlatform || draft.Metadata.Model != wantModel {
+			if draft.Metadata.Platform != wantPlatform || draft.Metadata.Model != wantModel {
 				t.Fatalf("unexpected presets for link %s: %+v", u, draft.Metadata)
 			}
 			if sent != 0 {

@@ -3,7 +3,6 @@ package sessionlifecycle
 import (
 	"context"
 	"encoding/json"
-	"net/url"
 	"path/filepath"
 	"strings"
 	"unicode"
@@ -149,15 +148,8 @@ func (m *Module) investigateLink(ctx context.Context, req mcplib.CallToolRequest
 		log.WithContext(ctx).WithField("session_id", id).WithError(err).Error("save investigation draft")
 		return mcplib.NewToolResultError("could not save the investigation draft; retry later"), nil
 	}
-	query := url.Values{"dir": {project}, "draftId": {id}}
-	if owner != "local" {
-		query.Set("remoteId", owner)
-	}
-	if platform != "" {
-		query.Set("platform", platform)
-	}
 	m.draftChanged()
-	link := "/session/" + id + "?" + query.Encode()
+	link := "/session/" + id + "?openDraft=1"
 	return internalmcp.ToolResultJSON(map[string]string{"url": link, "markdown": "[Investigate this](" + link + ")"}), nil
 }
 
