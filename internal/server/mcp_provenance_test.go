@@ -114,6 +114,50 @@ func TestMCPNamedCallerReferenceRetainsRoutingKey(t *testing.T) {
 	}
 }
 
+type investigationMCPHost struct{ *mcpCreateHost }
+
+func (investigationMCPHost) Projects(context.Context) ([]db.ProjectStats, error) {
+	return []db.ProjectStats{{Directory: "/another/project"}}, nil
+}
+
+func TestMCPInvestigationLinkValidatesParent(t *testing.T) {
+	s, parent, host := provenanceFixture(t)
+	s.hostRouter = hostsvc.NewRouter(investigationMCPHost{host})
+	mux := mustRoutes(t, s)
+	for _, tc := range []struct {
+		name, id, caller string
+		invalid          bool
+	}{
+		{"canonical parent", parent, "", false},
+		{"native parent with context", "native-caller", "native-caller", false},
+		{"native parent without context", "native-caller", "", true},
+		{"conflicting parent", "other-native", "native-caller", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			params := map[string]any{"name": "investigate_link", "arguments": map[string]any{
+				"parent_session_id": tc.id, "project": "/another/project", "problem": "Build is slow",
+			}}
+			if tc.caller != "" {
+				params["_meta"] = map[string]string{"ai.opencode/sessionID": tc.caller}
+			}
+			body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(string(body)))
+			r.RemoteAddr = "127.0.0.1:1"
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Accept", "application/json, text/event-stream")
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, r)
+			text := w.Body.String()
+			if w.Code != http.StatusOK || strings.Contains(text, `"isError":true`) != tc.invalid || strings.Contains(text, "?openDraft=1") == tc.invalid {
+				t.Fatalf("investigate_link = %d %s", w.Code, text)
+			}
+		})
+	}
+}
+
 func TestMCPCreateRejectsUnresolvedHiddenCallerBeforeLaunch(t *testing.T) {
 	for _, scenario := range []string{"unknown", "malformed", "conflicting argument", "disconnected", "storage failure"} {
 		t.Run(scenario, func(t *testing.T) {

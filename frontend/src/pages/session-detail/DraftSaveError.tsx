@@ -35,26 +35,28 @@ export function DraftSaveError({ id, error, retry, navigate, getLocalText }: Pro
   </>;
 }
 
-function DraftConflict({ id, onClose, navigate }: Pick<Props, 'id' | 'navigate'> & { onClose: () => void }) {
+export function DraftConflict({ id, onClose, navigate, initialServer }: Pick<Props, 'id' | 'navigate'> & { onClose: () => void; initialServer?: BackendConversationDraft }) {
   const [local] = useState(() => getConversationDraft(id));
   const text = useSyncExternalStore(subscribeDraftTexts, () => getDraft(id));
-  const [server, setServer] = useState<BackendConversationDraft>();
+  const [server, setServer] = useState(initialServer);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    if (initialServer && attempt === 0) return;
     let active = true;
     void loadBackendDraftConflict(id).then((draft) => { if (active) setServer(draft); }).catch((cause) => {
       if (active) setError(cause instanceof Error ? cause.message : String(cause));
     });
     return () => { active = false; };
-  }, [id, attempt]);
+  }, [id, attempt, initialServer]);
   async function choose(choice: 'local' | 'server') {
     if (!server) return;
     setBusy(true);
     try {
       await resolveBackendDraftConflict(id, server, choice);
       if (choice === 'server') navigate(newSessionPath({ ...server.metadata, draftId: id }), { replace: true });
+      else if (initialServer) navigate(newSessionPath({ ...(getConversationDraft(id) ?? server.metadata), draftId: id }), { replace: true });
       onClose();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));

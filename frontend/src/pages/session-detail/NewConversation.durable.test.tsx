@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
+import { MemoryRouter, Route, Routes, useSearchParams } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { NewConversation } from './NewConversation';
 import { api, fetchJSON } from '../../lib/api';
 import { persistBackendDraft, subscribeBackendDraftSync, useBackendConversationDrafts, type BackendConversationDraft } from '../../lib/backendConversationDrafts';
-import { getConversationDraft, useNewConversationDrafts } from '../../lib/newConversationDrafts';
+import { getConversationDraft, seedConversationDraft, useNewConversationDrafts } from '../../lib/newConversationDrafts';
 import { resetDraftTextsForTests } from '../../lib/composerDraft';
+import { parseNewSessionParams } from '../../lib/newSessionPath';
+import { SavedDraftLink } from './SavedDraftLink';
 import { clearSettingsCache } from '../../lib/projectSettingsCache';
 import { useApiStore } from '../../lib/apiStore';
 import { startModels } from './startHandoffs';
@@ -65,6 +68,31 @@ beforeEach(() => {
   }));
 });
 afterEach(() => { startModels.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+it.each([true, false])('requires a choice before opening mismatched investigation drafts (use server: %s)', async (useServer) => {
+  record = { ...record, metadata: { ...record.metadata, text: 'Newer saved investigation' }, revision: 'newer' };
+  await seedConversationDraft({ ...record.metadata, platform: 'old-connection' }, 'Older cached investigation');
+  const stop = subscribeBackendDraftSync();
+  function DraftRoute() {
+    const [query] = useSearchParams();
+    if (query.has('openDraft')) return <SavedDraftLink id={id} />;
+    return <NewConversation params={parseNewSessionParams(query)!} composerRef={null} navigate={vi.fn()} navigateToSession={vi.fn()} />;
+  }
+  try {
+    render(<MemoryRouter initialEntries={[`/session/${id}?openDraft=1`]}><Routes><Route path="/session/:id" element={<DraftRoute />} /></Routes></MemoryRouter>);
+    expect(await screen.findByRole('dialog', { name: 'Resolve draft conflict' })).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'My version' })).toHaveValue('Older cached investigation');
+    expect(screen.getByRole('textbox', { name: 'Server version' })).toHaveValue('Newer saved investigation');
+    expect(screen.queryByTestId('conversation-composer')).toBeNull();
+    expect(vi.mocked(fetch).mock.calls.some(([, options]) => options?.method === 'PUT')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: useServer ? 'Use server version' : 'Keep my edits' }));
+    const composer = await screen.findByTestId('conversation-composer');
+    const text = useServer ? 'Newer saved investigation' : 'Older cached investigation';
+    expect(within(composer).getByRole('textbox')).toHaveValue(text);
+    expect(getConversationDraft(id)?.platform).toBe(useServer ? 'opencode' : 'old-connection');
+    expect(record.metadata.text).toBe(text);
+  } finally { stop(); }
+});
 
 it.each([false, true])('restores the admitted model as the draft becomes a session (later pick: %s)', async (laterPick) => {
   const platform = 'cnx_work';

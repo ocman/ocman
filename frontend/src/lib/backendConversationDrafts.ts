@@ -2,7 +2,8 @@ import { create } from 'zustand';
 import { APIError, fetchJSON, postJSON } from './api.requests';
 import type { StartSessionResponse } from './api.types';
 import type { DurableStartRequest } from '../pages/session-detail/newConversationSubmission';
-import { forgetConversationDraft, getConversationDraft, rememberConversationDraft, useNewConversationDrafts, type ConversationDraft } from './newConversationDrafts';
+import { forgetConversationDraft, getConversationDraft, rememberConversationDraft, selectionsKey, useNewConversationDrafts, type ConversationDraft } from './newConversationDrafts';
+import { newSessionPath } from './newSessionPath';
 import { discardDraft, getDraft, saveDraft, subscribeDraftTexts } from './composerDraft';
 import { publishDraftChange, transact } from './draftDb';
 import { remoteLog } from './remoteLog';
@@ -97,9 +98,26 @@ async function writeBackendDraft(id: string, snapshot: ConversationDraft & { tex
 }
 
 /** Inspect without adopting the peer revision or mutating the local editor. */
-export async function loadBackendDraftConflict(id: string) {
+export async function loadBackendDraftConflict(id: string, signal?: AbortSignal) {
   await saves.get(id)?.catch(() => {});
-  return fetchJSON<BackendConversationDraft>(`/api/session-drafts/${encodeURIComponent(id)}`);
+  return fetchJSON<BackendConversationDraft>(`/api/session-drafts/${encodeURIComponent(id)}`, signal);
+}
+
+/** Restore a link's saved snapshot only when there are no divergent browser edits. */
+export async function recoverLinkedDraft(server: BackendConversationDraft): Promise<boolean> {
+  const { id, metadata } = server;
+  const local = getConversationDraft(id);
+  const text = getDraft(id);
+  if ((local || text) && text !== (metadata.text ?? '')) return false;
+  if (local && !sameDraftSettings(local, { ...metadata, draftId: id })) return false;
+  await resolveBackendDraftConflict(id, server, 'server');
+  return true;
+}
+
+function sameDraftSettings(a: ConversationDraft, b: ConversationDraft) {
+  return newSessionPath(a) === newSessionPath(b) && selectionsKey(a) === selectionsKey(b)
+    && a.clone?.url === b.clone?.url && a.clone?.source.directory === b.clone?.source.directory
+    && a.clone?.source.remoteId === b.clone?.source.remoteId;
 }
 
 export async function resolveBackendDraftConflict(id: string, server: BackendConversationDraft, choice: 'local' | 'server') {
@@ -119,6 +137,9 @@ export async function resolveBackendDraftConflict(id: string, server: BackendCon
       discardDraft(id);
       saveDraft(id, server.metadata.text ?? '');
       useBackendConversationDrafts.setState((state) => ({ recovered: { ...state.recovered, [id]: (state.recovered[id] ?? 0) + 1 } }));
+    } else if (!getConversationDraft(id)) {
+      // Text recovered independently of its metadata keeps the saved target.
+      rememberConversationDraft({ ...server.metadata, draftId: id, createdAt: server.createdAt });
     }
   } finally { syncing = false; }
   if (choice === 'local') await persistBackendDraft(id);

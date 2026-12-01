@@ -620,6 +620,8 @@ Sending the prompt starts the session through the usual composer flow. If more
 than one machine has the project directory, specify `remote_id` (`local` for
 the dashboard machine) or use a compound `platform` ID. Reopening the link uses
 the same conversation ID and the latest saved target, not the original presets.
+If the browser has a different cached prompt or settings, choose which version
+to keep before opening the composer.
 Pass the current `platform` or connection ID and
 `model` (`provider/model`) to prefill the composer. Both presets are optional
 and the user can change them before sending.
