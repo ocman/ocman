@@ -481,15 +481,17 @@ diagnostics. It is enabled by default when a relay is configured. Opt out under
 **Settings → Privacy & usage**, or set `settings.usage.collection_enabled: false`
 in the configuration file. Relay controls live under **Settings → Relay**.
 
-Pass `--otel=<endpoint>` (or set `OTEL_EXPORTER_OTLP_ENDPOINT`) to ship traces, metrics, and logs to
-an OTLP collector. Empty or unset disables telemetry export.
+To ship traces, metrics, and logs to an OTLP collector, pass `--otel=<endpoint>`,
+set `startup.otel` in the [configuration file](file.md), or set
+`OTEL_EXPORTER_OTLP_ENDPOINT`. With no endpoint configured, Ocman does not export diagnostics.
 
 To stop diagnostic export even when a collector is configured, turn off
 **Allow OpenTelemetry export** under **Settings → Privacy & usage**, then
 restart Ocman. Ocman saves the preference in `state.db` for this instance. It
-does not change usage reporting. Older versions ignore the switch. Before
-downgrading to a version without it, remove `--otel` and unset
-`OTEL_EXPORTER_OTLP_ENDPOINT` to keep export off.
+does not change usage reporting. Older versions ignore the switch. To keep
+export off after downgrading, remove `--otel` from the launch command, remove
+`startup.otel` from the active configuration file, and unset
+`OTEL_EXPORTER_OTLP_ENDPOINT` in the service environment before starting the older version.
 
 ocman exports OTLP/HTTP only; use an `http://` or `https://` endpoint, normally on
 port 4318. OTLP/gRPC is not supported. A `grpc(s)://` or bare `host:port` endpoint,
