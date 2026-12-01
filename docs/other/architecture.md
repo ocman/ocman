@@ -64,7 +64,7 @@ flowchart LR
     Ocman -->|bounded HTTP + Web Push| Services[Forge, preview, reviewer<br/>and notification services]
     Ocman <-->|authenticated gRPC:<br/>sessions, PR workflows, tasks and resource streams| Remotes[Remote ocman instances]
     Ocman -->|encrypted shares + webhook poll| Relay[ocman-relay]
-    Ocman -.->|optional OTLP| Otel[Telemetry collector]
+    Ocman -.->|OTLP when configured and allowed at startup| Otel[Telemetry collector]
 ```
 
 - MCP session creation resolves hidden per-call caller context from the local
@@ -207,7 +207,9 @@ flowchart LR
   Push alerts even with the page closed. The browser service worker displays
   session-context notifications and opens an owner-qualified session route on click.
 - **Telemetry collector.** Optional OTLP/HTTP export of traces, metrics,
-  and batched Logrus logs through `internal/telemetry`. Logs retain structured
+  and batched Logrus logs through `internal/telemetry`. The Privacy & usage
+  settings page saves the export preference through `internal/otelsettings`.
+  Startup reads it before creating exporters. Logs retain structured
   fields and span context, console output stays enabled, and shutdown flushes
   all three signals. The bundled LGTM stack routes logs to Loki. SQLite handles
   opened after startup explicitly disables telemetry use the unwrapped driver.

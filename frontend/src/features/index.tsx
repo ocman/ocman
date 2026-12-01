@@ -48,6 +48,7 @@ const SourceControlSettings = lazyComponent<SectionProps>(() => import('../compo
 const PluginSettings = lazyComponent<SectionProps>(() => import('../components/PluginSettings').then((m) => m.PluginSettings));
 const SharingSettings = lazyComponent<SectionProps>(() => import('../components/SharingSettings').then((m) => m.SharingSettings));
 const UsageCollectionSettings = lazyComponent<SectionProps>(() => import('../components/UsageCollectionSettings').then((m) => m.UsageCollectionSettings));
+const OpenTelemetrySettings = lazyComponent<SectionProps>(() => import('../components/OpenTelemetrySettings').then((m) => m.OpenTelemetrySettings));
 const WebhookRelaySettings = lazyComponent<SectionProps>(() => import('../components/WebhookRelaySettings').then((m) => m.WebhookRelaySettings));
 const IdleProjectSettings = lazyComponent<SectionProps>(() => import('../components/IdleProjectSettings').then((m) => m.IdleProjectSettings));
 const ApplicationHealthSettings = lazyComponent<SectionProps>(() => import('../components/ApplicationHealthSettings').then((m) => m.ApplicationHealthSettings));
@@ -154,6 +155,7 @@ export const FEATURES: Feature[] = [
   { id: 'sharing', settings: { id: 'sharing', category: 'relay', label: 'Public sharing', mount: 'always', Section: SharingSettings } },
   { id: 'webhooks', settings: { id: 'webhooks', category: 'relay', label: 'Webhooks', mount: 'active', Section: WebhookRelaySettings } },
   { id: 'usage-collection', settings: { id: 'usage-collection', category: 'privacy', label: 'Usage collection', mount: 'active', Section: UsageCollectionSettings } },
+  { id: 'otel-export', settings: { id: 'otel-export', category: 'privacy', label: 'Diagnostics', mount: 'active', Section: OpenTelemetrySettings } },
   { id: 'idle-projects', settings: { id: 'idle-projects', category: 'system', label: 'Resource management', mount: 'active', Section: IdleProjectSettings } },
   { id: 'application-health', settings: { id: 'application-health', category: 'system', label: 'Application health', mount: 'active', Section: ApplicationHealthSettings } },
 ];

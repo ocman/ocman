@@ -18,6 +18,7 @@ import (
 	"github.com/ocman/ocman/internal/keybindings"
 	"github.com/ocman/ocman/internal/module"
 	"github.com/ocman/ocman/internal/notifications"
+	"github.com/ocman/ocman/internal/otelsettings"
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/opencode/api"
@@ -54,7 +55,7 @@ func (s *Server) modules() []module.Module {
 	})
 	mods = append(mods, &keybindings.Module{}, s.sourceControlModule(), s.prWorkflowModule(), connectionsmod.NewModule(connectionsmod.Deps{ResolveOwner: s.resolveConnectionOwner}))
 	mods = append(mods, s.worktreeCleanupModule())
-	mods = append(mods, s.usageCollectionModule())
+	mods = append(mods, s.usageCollectionModule(), &otelsettings.Module{Store: s.stateDB})
 	mods = append(mods, s.sidebarModules()...)
 	mods = append(mods, s.sessionUpdatesModule())
 	if s.historyIngest != nil {

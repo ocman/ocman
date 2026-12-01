@@ -13,6 +13,12 @@ export const RELAY_SETTINGS = {
     example: 'Turn it on, then use Share on a session to send a read-only link to a colleague.',
     keywords: 'share link public',
   },
+  'otel-export': {
+    group: 'privacy', title: 'Allow OpenTelemetry export',
+    description: 'Send diagnostic traces, metrics and logs only if an OpenTelemetry collector is configured. This does not control product usage reports.',
+    example: 'Turn this off and restart Ocman to stop diagnostic export for this instance.',
+    keywords: 'disable telemetry diagnostics OTLP traces logs metrics opt out',
+  },
   'share-relay': {
     group: 'relay', title: 'Share relay',
     description: 'The relay that stores encrypted shared conversations so links open from another machine. Set with -relay-url or OCMAN_RELAY_URL; restart ocman to change it. Usage reports use this relay too, independently of the sharing toggle.',

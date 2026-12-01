@@ -28,6 +28,28 @@ type ShutdownFunc func(context.Context) error
 // noop is the shutdown returned when telemetry is disabled.
 var noop ShutdownFunc = func(context.Context) error { return nil }
 
+// PrepareStartup resolves the collector before the bootstrap database opens.
+// Starting the exporters waits until the stored preference is available.
+func PrepareStartup(endpoint, version string) func(context.Context, bool) (ShutdownFunc, error) {
+	endpoint = resolveEndpoint(endpoint)
+	if endpoint == "" {
+		sqlInstrumentationDisabled.Store(true)
+	}
+	return func(ctx context.Context, allowed bool) (ShutdownFunc, error) {
+		if !allowed {
+			return initResolved(ctx, "", version)
+		}
+		return initResolved(ctx, endpoint, version)
+	}
+}
+
+func resolveEndpoint(endpoint string) string {
+	if endpoint == "" {
+		return os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+	}
+	return endpoint
+}
+
 // Init wires up the OTel SDK against endpoint and registers the
 // resulting providers as the OTel globals. version is folded into
 // the resource as service.version (overridden if the operator sets
@@ -45,9 +67,10 @@ var noop ShutdownFunc = func(context.Context) error { return nil }
 // If endpoint is empty but OTEL_EXPORTER_OTLP_ENDPOINT is set,
 // the env var wins and telemetry is enabled.
 func Init(ctx context.Context, endpoint, version string) (ShutdownFunc, error) {
-	if endpoint == "" {
-		endpoint = os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
-	}
+	return initResolved(ctx, resolveEndpoint(endpoint), version)
+}
+
+func initResolved(ctx context.Context, endpoint, version string) (ShutdownFunc, error) {
 	if endpoint == "" {
 		sqlInstrumentationDisabled.Store(true)
 		return noop, nil

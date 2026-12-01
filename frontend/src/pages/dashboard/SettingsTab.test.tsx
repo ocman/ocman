@@ -27,6 +27,7 @@ vi.mock('../../components/SharingSettings', () => ({ SharingSettings: () => <p>S
 vi.mock('../../components/PluginSettings', () => ({ PluginSettings: () => <p>Plugin management</p> }));
 vi.mock('../../components/WebhookRelaySettings', () => ({ WebhookRelaySettings: () => null }));
 vi.mock('../../components/UsageCollectionSettings', () => ({ UsageCollectionSettings: () => <p>Usage opt-out controls</p> }));
+vi.mock('../../components/OpenTelemetrySettings', () => ({ OpenTelemetrySettings: () => <p>Diagnostics export controls</p> }));
 vi.mock('../../components/HookPluginSettings', () => ({ HookPluginSettings: () => null }));
 vi.mock('../../components/PlatformSettings', () => ({ PlatformSettings: () => null }));
 vi.mock('../../components/IdleProjectSettings', () => ({ IdleProjectSettings: () => null }));
@@ -100,7 +101,7 @@ describe('SettingsTab actions', () => {
     expect(screen.getByRole('heading', { name: 'Application health', level: 3 })).toBeVisible();
     expect(await screen.findByText('Application health controls')).toBeVisible();
   });
-  it('separates relay and privacy settings from connections', () => {
+  it('separates relay and privacy settings from connections', async () => {
     render(<SettingsTab />);
     const navigation = screen.getByRole('navigation', { name: 'Settings groups' });
     expect([...navigation.querySelectorAll('button')].map((button) => button.textContent)).toEqual([
@@ -117,6 +118,8 @@ describe('SettingsTab actions', () => {
     for (const name of ['Public sharing', 'Webhooks']) expect(screen.getByRole('heading', { name, level: 3 })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Privacy & usage' }));
     expect(screen.getByRole('heading', { name: 'Usage collection', level: 3 })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Diagnostics', level: 3 })).toBeVisible();
+    expect(await screen.findByText('Diagnostics export controls')).toBeVisible();
   });
   it('restores the selected group and search from the URL after remounting', () => {
     const { router, unmount } = render(<SettingsTab />, '/settings?dir=project');

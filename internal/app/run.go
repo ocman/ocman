@@ -163,20 +163,10 @@ func run() {
 			Info("share relay configured")
 	}
 
-	// Initialise telemetry before opening either database.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	shutdownTel, err := telemetry.Init(ctx, *otelEndpoint, version)
-	if err != nil {
-		fatal("Failed to initialise telemetry: %v", err)
-	}
-	defer func() {
-		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := shutdownTel(sctx); err != nil {
-			log.WithError(err).Warn("OTel shutdown error")
-		}
-	}()
+	diagnostics := telemetryStartup{start: telemetry.PrepareStartup(*otelEndpoint, version)}
+	defer diagnostics.close()
 
 	startupPassword, err := resolveOpenCodePassword(*opencodePasswordFile, *opencodeGeneratePassword)
 	if err != nil {
@@ -198,6 +188,10 @@ func run() {
 		if err := stateDB.EnableFileConfig(ctx, resolvedConfigPath); err != nil {
 			cancel()
 			return fmt.Errorf("loading file configuration: %w", err)
+		}
+		if err := diagnostics.init(ctx, stateDB); err != nil {
+			cancel()
+			return err
 		}
 		historyDB, err := openApplicationHistory(ctx, stateDB, stateDBPath, *historyPath, os.Getenv)
 		if err != nil {
