@@ -1,5 +1,5 @@
 import * as RadixTooltip from '@radix-ui/react-tooltip';
-import type { FC, ReactElement, ReactNode } from 'react';
+import { useRef, type FC, type ReactElement, type ReactNode } from 'react';
 import './Tooltip.css';
 
 /** Default hover delay for tooltips. */
@@ -24,18 +24,26 @@ interface TooltipProps {
  */
 export const Tooltip: FC<TooltipProps> = ({
   content, children, delayDuration, side, contentClassName, contentTestId, arrow, open, instantHover, onOpenChange,
-}) => (
-  <RadixTooltip.Provider delayDuration={delayDuration ?? TOOLTIP_DELAY_MS}
+}) => {
+  const handedOff = useRef(false);
+  return <RadixTooltip.Provider delayDuration={delayDuration ?? TOOLTIP_DELAY_MS}
     skipDelayDuration={delayDuration === undefined ? undefined : 0}>
     <RadixTooltip.Root open={open} onOpenChange={onOpenChange}>
       <RadixTooltip.Trigger
         asChild
         data-tooltip-trigger=""
-        onPointerMove={instantHover ? (event) => {
+        onPointerLeave={() => { handedOff.current = false; }}
+        onPointerMove={(event) => {
           if (event.pointerType === 'touch') return;
+          // Radix normally remembers that the pointer already triggered this
+          // hover. An instant handoff bypasses that bookkeeping.
+          if (!instantHover && !handedOff.current) return;
           event.preventDefault();
-          onOpenChange?.(true);
-        } : undefined}
+          if (!handedOff.current) {
+            handedOff.current = true;
+            onOpenChange?.(true);
+          }
+        }}
       >
         {children}
       </RadixTooltip.Trigger>
@@ -50,5 +58,5 @@ export const Tooltip: FC<TooltipProps> = ({
         </RadixTooltip.Content>
       </RadixTooltip.Portal>
     </RadixTooltip.Root>
-  </RadixTooltip.Provider>
-);
+  </RadixTooltip.Provider>;
+};

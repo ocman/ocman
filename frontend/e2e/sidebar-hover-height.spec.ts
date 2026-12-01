@@ -60,7 +60,20 @@ test('switches between open session previews without another dwell', async ({ mo
   await second.hover();
   await expect(preview).toHaveText(/Refactor auth module/, { timeout: 1000 });
 
-  // Let the new card position itself before testing its pointer grace area.
+  await page.keyboard.press('Escape');
+  await expect(preview).toBeHidden();
+  await second.hover({ position: { x: 24, y: 12 } });
+  await page.clock.runFor(350);
+  await expect(preview).toBeHidden();
+
+  await page.mouse.move(1000, 0);
+  await second.hover();
+  await page.clock.runFor(349);
+  await expect(preview).toBeHidden();
+  await page.clock.runFor(1);
+  await expect(preview).toHaveText(/Refactor auth module/);
+
+  // Let the card position itself before testing its pointer grace area.
   await page.clock.runFor(32);
   await page.mouse.move(1000, 0, { steps: 4 });
   await expect(preview).toBeHidden();
