@@ -110,6 +110,12 @@ export async function recoverLinkedDraft(server: BackendConversationDraft): Prom
   const text = getDraft(id);
   if ((local || text) && text !== (metadata.text ?? '')) return false;
   if (local && !sameDraftSettings(local, { ...metadata, draftId: id })) return false;
+  if (local) {
+    // The browser already has this snapshot. Adopting its backend revision
+    // is a read, not a local discard that invalidates a peer's pending save.
+    useBackendConversationDrafts.setState((state) => ({ drafts: { ...state.drafts, [id]: server } }));
+    return true;
+  }
   await resolveBackendDraftConflict(id, server, 'server');
   return true;
 }

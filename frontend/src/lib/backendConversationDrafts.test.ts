@@ -1,8 +1,9 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { applyBackendStartProgress, archiveBackendDraft, discardBackendDraft, fetchBackendDraft, loadBackendDraftConflict, resolveBackendDraftConflict, persistBackendDraft, queueBackendDraft, refreshBackendDrafts, retireBackendDraft, subscribeBackendDraftSync, useBackendConversationDrafts } from './backendConversationDrafts';
+import { applyBackendStartProgress, archiveBackendDraft, discardBackendDraft, fetchBackendDraft, loadBackendDraftConflict, recoverLinkedDraft, resolveBackendDraftConflict, persistBackendDraft, queueBackendDraft, refreshBackendDrafts, retireBackendDraft, subscribeBackendDraftSync, useBackendConversationDrafts } from './backendConversationDrafts';
 import { APIError, fetchJSON, postJSON } from './api.requests';
 import { rememberConversationDraft, useNewConversationDrafts } from './newConversationDrafts';
-import { applyTexts, getDraft, saveDraft } from './composerDraft';
+import { applyTexts, getDraft, getDraftVersion, saveDraft, type TextRecord } from './composerDraft';
+import { transact } from './draftDb';
 
 vi.mock('./api.requests', async (original) => ({ ...await original<typeof import('./api.requests')>(), fetchJSON: vi.fn(), postJSON: vi.fn() }));
 const id = 'ocm_01234567-89ab-4cde-8fab-0123456789ab';
@@ -206,6 +207,20 @@ it('retains follow-up text under the same composer key when draft metadata retir
   await retireBackendDraft(id);
   expect(useNewConversationDrafts.getState().drafts).toEqual([]);
   expect(getDraft(id)).toBe('unsent follow-up');
+});
+
+it('allows a pending peer save after opening a link whose browser copy matches the server', async () => {
+  rememberConversationDraft(metadata);
+  saveDraft(id, 'matching draft');
+  const peerRevision = getDraftVersion(id);
+  const server = { id, metadata: { ...metadata, text: 'matching draft' }, phase: 'draft' as const, createdAt: 1, steps: {}, revision: 'saved' };
+
+  expect(await recoverLinkedDraft(server)).toBe(true);
+  expect(useBackendConversationDrafts.getState().drafts[id].revision).toBe('saved');
+  saveDraft(id, 'pending peer edit', peerRevision);
+  const stored = await transact(['texts'], 'readonly', (tx) => tx.get<TextRecord>('texts', id));
+  expect(stored).toEqual({ text: 'pending peer edit', revision: peerRevision });
+  expect(postJSON).not.toHaveBeenCalled();
 });
 
 it('does not discard local recovery until backend discard succeeds', async () => {
