@@ -72,11 +72,11 @@ func (s *Server) MarkInboxItemUnread(ctx context.Context, req *pb.CallReq) (*pb.
 }
 
 func (c *RemoteConn) InboxItems(ctx context.Context) ([]state.InboxItem, error) {
-	return hostCall[[]state.InboxItem](ctx, c, "InboxItems", nil)
+	return c.listInboxItems(ctx, false, "InboxItems")
 }
 
 func (c *RemoteConn) ArchivedInboxItems(ctx context.Context) ([]state.InboxItem, error) {
-	return hostCall[[]state.InboxItem](ctx, c, "ArchivedInboxItems", nil)
+	return c.listInboxItems(ctx, true, "ArchivedInboxItems")
 }
 
 func (c *RemoteConn) MarkInboxItemRead(ctx context.Context, id string) error {

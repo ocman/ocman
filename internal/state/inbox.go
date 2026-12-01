@@ -199,11 +199,28 @@ func (d *DB) ListArchivedInboxItems(ctx context.Context) ([]InboxItem, error) {
 }
 
 func (d *DB) listInboxItems(ctx context.Context, archived bool) ([]InboxItem, error) {
+	return d.ListInboxItemPage(ctx, archived, nil, -1)
+}
+
+type InboxCursor struct {
+	CreatedAt int64  `json:"createdAt"`
+	ID        string `json:"id"`
+}
+
+// ListInboxItemPage returns up to limit items after the given cursor, newest first.
+// A negative limit returns all remaining items.
+func (d *DB) ListInboxItemPage(ctx context.Context, archived bool, before *InboxCursor, limit int) ([]InboxItem, error) {
 	condition := "archived_at IS NULL"
 	if archived {
 		condition = "archived_at IS NOT NULL"
 	}
-	rows, err := d.reader().QueryContext(ctx, `SELECT `+inboxItemColumns+` FROM inbox_item WHERE `+condition+` ORDER BY created_at DESC, id DESC`)
+	var args []any
+	if before != nil {
+		condition += " AND (created_at, id) < (?, ?)"
+		args = append(args, before.CreatedAt, before.ID)
+	}
+	args = append(args, limit)
+	rows, err := d.reader().QueryContext(ctx, `SELECT `+inboxItemColumns+` FROM inbox_item WHERE `+condition+` ORDER BY created_at DESC, id DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("listing Inbox items: %w", err)
 	}

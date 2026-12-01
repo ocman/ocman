@@ -1,11 +1,14 @@
 package remote
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -113,6 +116,74 @@ func TestRemoteInboxPermissionRoundTrip(t *testing.T) {
 	}
 }
 
+func TestRemoteInboxLargeArchive(t *testing.T) {
+	store := openInboxStore(t)
+	// Identical timestamps also exercise the item ID tie-breaker between pages.
+	_, err := store.raw.ExecContext(t.Context(), `WITH RECURSIVE seq(n) AS (
+		SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 257
+	) INSERT INTO inbox_item (id, title, body, created_at, archived_at)
+	SELECT printf('%03d', n), 'Archived result', ?, 1, 2 FROM seq`, strings.Repeat("x", 16<<10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := connectInboxRemote(t, "remote-1", store.DB)
+	items, err := conn.ArchivedInboxItems(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 257 || items[0].ID != "257" || items[256].ID != "001" || len(items[256].Body) != 16<<10 {
+		t.Fatalf("archive returned %d items with missing or out-of-order data", len(items))
+	}
+	for i := 1; i < len(items); i++ {
+		if items[i].ID >= items[i-1].ID || items[i].ArchivedAt != 2 {
+			t.Fatalf("archive row %d not in order or not archived: %s", i, items[i].ID)
+		}
+	}
+}
+
+func TestRemoteInboxLargeMessages(t *testing.T) {
+	store := openInboxStore(t)
+	body := strings.Repeat("x", 2<<20)
+	for _, title := range []string{"first", "second"} {
+		if _, err := store.CreateSessionInboxItem(t.Context(), title, body, state.InboxGeneral, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	conn := connectInboxRemote(t, "remote-1", store.DB)
+	items, err := conn.InboxItems(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 2 || items[0].ID == items[1].ID || items[0].Body != body || items[1].Body != body {
+		t.Fatalf("active Inbox returned %d items with missing or truncated data", len(items))
+	}
+}
+
+type legacyInboxClient struct{ pb.OcmanClient }
+
+func (c legacyInboxClient) Call(ctx context.Context, req *pb.CallReq, opts ...grpc.CallOption) (*pb.JsonResp, error) {
+	if req.Method == "InboxItemPage" {
+		return nil, status.Error(codes.Unimplemented, "old remote")
+	}
+	return c.OcmanClient.Call(ctx, req, opts...)
+}
+
+func TestRemoteInboxLegacyOwner(t *testing.T) {
+	store := openInboxStore(t)
+	archived, err := store.CreateSessionInboxItem(t.Context(), "old", "body", state.InboxGeneral, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ArchiveInboxItems(t.Context(), []string{archived.ID}); err != nil {
+		t.Fatal(err)
+	}
+	conn := &RemoteConn{client: legacyInboxClient{connectInboxRemote(t, "remote-1", store.DB).Client()}}
+	items, err := conn.ArchivedInboxItems(t.Context())
+	if err != nil || len(items) != 1 || items[0].ID != archived.ID {
+		t.Fatalf("legacy archive returned %d items, error %v", len(items), err)
+	}
+}
+
 func TestServerInboxRejectsMissingStoreAndMalformedJSON(t *testing.T) {
 	server := NewServer(platforms.NewRegistry(), localStubHost{}, "remote-1", "v-test")
 	if _, err := server.InboxItems(t.Context(), &pb.CallReq{}); status.Code(err) != codes.FailedPrecondition {
@@ -120,6 +191,9 @@ func TestServerInboxRejectsMissingStoreAndMalformedJSON(t *testing.T) {
 	}
 	if _, err := server.ArchivedInboxItems(t.Context(), &pb.CallReq{}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("ArchivedInboxItems without store = %v", err)
+	}
+	if _, err := server.InboxItemPage(t.Context(), &pb.CallReq{}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("InboxItemPage without store = %v", err)
 	}
 	if _, err := server.MarkInboxItemRead(t.Context(), &pb.CallReq{}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("MarkInboxItemRead without store = %v", err)
@@ -132,6 +206,11 @@ func TestServerInboxRejectsMissingStoreAndMalformedJSON(t *testing.T) {
 	}
 
 	server.UseInboxStore(openInboxStore(t).DB)
+	for _, payload := range []string{"{", `{}`, `{"limit":101}`} {
+		if _, err := server.InboxItemPage(t.Context(), &pb.CallReq{Payload: []byte(payload)}); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("InboxItemPage accepted invalid payload %q: %v", payload, err)
+		}
+	}
 	bad := &pb.CallReq{Payload: []byte("{")}
 	if _, err := server.MarkInboxItemRead(t.Context(), bad); err == nil {
 		t.Fatal("MarkInboxItemRead accepted malformed JSON")

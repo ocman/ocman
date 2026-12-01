@@ -88,6 +88,7 @@ var callHandlers = map[string]callHandler{
 	"HostCapabilities":        (*Server).HostCapabilities,
 	"InboxItems":              (*Server).InboxItems,
 	"ArchivedInboxItems":      (*Server).ArchivedInboxItems,
+	"InboxItemPage":           (*Server).InboxItemPage,
 	"MarkInboxItemRead":       (*Server).MarkInboxItemRead,
 	"MarkInboxItemUnread":     (*Server).MarkInboxItemUnread,
 	"ArchiveInboxItems":       (*Server).ArchiveInboxItems,

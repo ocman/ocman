@@ -33,6 +33,11 @@ filter. Every detail header includes the originating session link, or
 Archived messages remain readable, but opening them does not mark them read or
 change the navigation's unread indicator. Resolved permission actions are hidden.
 
+The hub fetches active and archived messages from connected machines in batches
+so large inboxes do not exceed the per-response size limit. Both the hub and the
+connected machine need to support batching. Older versions can still connect,
+but their inbox lists remain subject to the single-response limit.
+
 ## Permission requests
 
 Every observed permission request creates one durable Inbox message on its owning
