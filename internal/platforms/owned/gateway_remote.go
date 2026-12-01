@@ -15,23 +15,55 @@ import (
 func (g *IdentityGateway) lookupColdRemote(ctx context.Context, req platforms.SessionIdentityRequest) (*platforms.SessionIdentity, error) {
 	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+	adapters := g.registry().Platforms()
+	jobs := make(chan platforms.Platform, len(adapters))
+	for _, p := range adapters {
+		if owner, _ := platforms.SplitPlatformID(string(p.ID())); owner != "" && CanonicalSessionIDs(p) {
+			jobs <- p
+		}
+	}
+	count := len(jobs)
+	close(jobs)
+	type result struct {
+		platform platforms.Platform
+		identity *platforms.SessionIdentity
+		err      error
+	}
+	// Each job publishes at most once, so workers never wait on a caller
+	// that has already found the owner or hit the deadline.
+	results := make(chan result, count)
+	const maxParallelProbes = 8
+	for range min(count, maxParallelProbes) {
+		go func() {
+			for p := range jobs {
+				if probe.Err() != nil {
+					return
+				}
+				if !p.Available(probe) {
+					results <- result{err: platforms.ErrNotFound}
+					continue
+				}
+				info, err := g.readRemoteIdentity(probe, p, req)
+				results <- result{p, info, err}
+			}
+		}()
+	}
 	var firstErr error
-	for _, p := range g.registry().Platforms() {
-		if probe.Err() != nil {
+	for range count {
+		select {
+		case <-probe.Done():
 			return nil, platforms.ErrPlatformUnreachable
-		}
-		if owner, _ := platforms.SplitPlatformID(string(p.ID())); owner == "" || !CanonicalSessionIDs(p) || !p.Available(probe) {
-			continue
-		}
-		info, err := g.readRemoteIdentity(probe, p, req)
-		if err == nil {
-			return g.mirrorRemoteIdentity(ctx, p, info)
-		}
-		if errors.Is(err, sessioncatalog.ErrBindingConflict) {
-			return nil, err
-		}
-		if !errors.Is(err, platforms.ErrNotFound) && firstErr == nil {
-			firstErr = err
+		case answer := <-results:
+			if probe.Err() != nil {
+				return nil, platforms.ErrPlatformUnreachable
+			}
+			if answer.err == nil {
+				cancel()
+				return g.mirrorRemoteIdentity(ctx, answer.platform, answer.identity)
+			}
+			if !errors.Is(answer.err, platforms.ErrNotFound) && (firstErr == nil || errors.Is(answer.err, sessioncatalog.ErrBindingConflict)) {
+				firstErr = answer.err
+			}
 		}
 	}
 	if firstErr != nil {

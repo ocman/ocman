@@ -17,6 +17,32 @@ type taskIdentityPlatform struct {
 	info platforms.SessionIdentity
 }
 
+type slowIdentityPlatform struct {
+	*taskIdentityPlatform
+	started, stopped chan struct{}
+}
+
+func (p *slowIdentityPlatform) SessionIdentity(ctx context.Context, _ platforms.SessionIdentityRequest) (*platforms.SessionIdentity, error) {
+	close(p.started)
+	<-ctx.Done()
+	close(p.stopped)
+	return nil, ctx.Err()
+}
+
+type waitingIdentityPlatform struct {
+	*taskIdentityPlatform
+	started <-chan struct{}
+}
+
+func (p *waitingIdentityPlatform) SessionIdentity(ctx context.Context, req platforms.SessionIdentityRequest) (*platforms.SessionIdentity, error) {
+	select {
+	case <-p.started:
+		return p.taskIdentityPlatform.SessionIdentity(ctx, req)
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 func (*taskIdentityPlatform) SessionOwnerID() string    { return "remote" }
 func (*taskIdentityPlatform) CanonicalSessionIDs() bool { return true }
 func (p *taskIdentityPlatform) SessionIdentity(context.Context, platforms.SessionIdentityRequest) (*platforms.SessionIdentity, error) {
@@ -54,7 +80,9 @@ func TestCanonicalTaskReadIgnoresOppositeOwnerNativeCache(t *testing.T) {
 func TestCanonicalSessionLinkResolvesOnHubWithoutOwnerLocalPlatform(t *testing.T) {
 	s, _, _ := identityHTTPFixture(t)
 	id := "ocm_" + uuid.NewString()
-	remote := &taskIdentityPlatform{fakePlatform: &fakePlatform{PlatformID: "r-remote:test"}, info: platforms.SessionIdentity{ID: id, OwnerID: "remote", Platform: "test", SourceKey: "remote-source", Origin: "external", CreationState: "ready"}}
+	slow := &slowIdentityPlatform{taskIdentityPlatform: &taskIdentityPlatform{fakePlatform: &fakePlatform{PlatformID: "r-slow:test"}}, started: make(chan struct{}), stopped: make(chan struct{})}
+	s.registry.Register(slow)
+	remote := &waitingIdentityPlatform{started: slow.started, taskIdentityPlatform: &taskIdentityPlatform{fakePlatform: &fakePlatform{PlatformID: "r-remote:test"}, info: platforms.SessionIdentity{ID: id, OwnerID: "remote", Platform: "test", SourceKey: "remote-source", Origin: "external", CreationState: "ready"}}}
 	s.registry.Register(remote)
 	req := httptest.NewRequest(http.MethodGet, "/api/session/"+id+"/info", nil)
 	req.SetPathValue("id", id)
@@ -67,5 +95,10 @@ func TestCanonicalSessionLinkResolvesOnHubWithoutOwnerLocalPlatform(t *testing.T
 	})(w, req)
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("session link did not resolve: %d %s", w.Code, w.Body.String())
+	}
+	select {
+	case <-slow.stopped:
+	case <-t.Context().Done():
+		t.Fatal("losing probe was not canceled")
 	}
 }
