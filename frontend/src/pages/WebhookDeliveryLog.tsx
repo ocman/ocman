@@ -27,11 +27,12 @@ export function WebhookDeliveryLog({ inboxId, deliveryId, routineName }: { inbox
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [redelivering, setRedelivering] = useState('');
+  const [replayId, setReplayId] = useState('');
   const [redelivered, setRedelivered] = useState(false);
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
-    try { setDeliveries(await (deliveryId ? api.webhookInboxes.deliveries(inboxId, undefined, deliveryId) : api.webhookInboxes.deliveries(inboxId))); } catch (err) { setError(err instanceof Error ? err.message : 'Could not load deliveries.'); } finally { setLoading(false); }
+    try { setDeliveries(await api.webhookInboxes.deliveries(inboxId, undefined, deliveryId)); } catch (err) { setError(err instanceof Error ? err.message : 'Could not load deliveries.'); } finally { setLoading(false); }
   }, [inboxId, deliveryId]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount/inbox change; load() sets its loading flag before the request
   useEffect(() => { void load(); }, [load]);
@@ -40,7 +41,8 @@ export function WebhookDeliveryLog({ inboxId, deliveryId, routineName }: { inbox
     setRedelivering(deliveryId);
     setError('');
     try {
-      await api.webhookInboxes.redeliver(inboxId, deliveryId);
+      const replay = await api.webhookInboxes.redeliver(inboxId, deliveryId);
+      setReplayId(replay.deliveryId);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not redeliver.');
       return;
@@ -55,6 +57,7 @@ export function WebhookDeliveryLog({ inboxId, deliveryId, routineName }: { inbox
     <section className={styles.deliveries} aria-labelledby="webhook-deliveries-heading">
       <header><h3 id="webhook-deliveries-heading">{deliveryId ? 'Webhook delivery' : 'Recent deliveries'}</h3><RefreshButton loading={loading} label="Refresh deliveries" onClick={() => void load()} />{deliveryId && <Link to={deliveryLink()}>Recent deliveries</Link>}</header>
       {error && <p role="alert" className={styles.error}>{error}</p>}
+      {replayId && <Link to={deliveryLink(replayId)}>View replay</Link>}
       {deliveries?.length === 0 && <EmptyState>{deliveryId ? 'This delivery is unavailable.' : 'No deliveries received yet.'}</EmptyState>}
       {deliveries?.map((d) => {
         const hint = deliveryHint(d);

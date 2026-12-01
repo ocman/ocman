@@ -11,6 +11,7 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 )
 
 type sessionService interface {
@@ -29,7 +30,11 @@ type sessionLookupResult struct {
 }
 
 func sessionDashboardURL(id, platform string) string {
-	return "/session/" + url.PathEscape(id) + "?platform=" + url.QueryEscape(platform)
+	path := "/session/" + url.PathEscape(id)
+	if sessioncatalog.IsID(id) {
+		return path // Canonical identity lets the viewer resolve its own route key.
+	}
+	return path + "?platform=" + url.QueryEscape(platform)
 }
 
 const maxMatchesPerSession = 5

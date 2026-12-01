@@ -191,7 +191,11 @@ func (m *Module) handleInboxList(w http.ResponseWriter, r *http.Request) {
 		}
 		return items[i].RemoteID > items[j].RemoteID
 	})
-	httpx.WriteJSON(w, map[string]any{"items": items, "unreadTotal": 0}) // Deprecated numeric field.
+	response := map[string]any{"items": items, "unreadTotal": 0} // Deprecated numeric field.
+	if m.InstanceID != nil {
+		response["localInstanceId"] = m.InstanceID()
+	}
+	httpx.WriteJSON(w, response)
 }
 
 func acquireInboxSlot(ctx context.Context, sem chan struct{}) bool {

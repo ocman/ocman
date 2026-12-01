@@ -169,6 +169,7 @@ export const api = {
   hourlyTokens: (params?: { days?: number; model?: string; dir?: string }, signal?: AbortSignal) => fetchJSON<HourlyTokensByModel[]>(`/api/hourly-tokens${queryString(params)}`, signal),
   capabilities: (signal?: AbortSignal) => fetchJSON<CapabilitiesResponse>('/api/capabilities', signal),
   routines: {
+    get: (id: string, signal?: AbortSignal) => fetchJSON<Routine>(`/api/routines/${encodeURIComponent(id)}`, signal),
     stats: (id: string, signal?: AbortSignal) => fetchJSON<RoutineStatsData>(`/api/routines/${encodeURIComponent(id)}/stats`, signal),
     list: (signal?: AbortSignal) => fetchJSON<Routine[]>('/api/routines', signal),
     create: (input: RoutineInput) => postJSON<Routine, RoutineInput>('/api/routines', input),

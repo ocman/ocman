@@ -226,6 +226,7 @@ func (s *Server) inboxModule() *inbox.Module {
 func (s *Server) newInboxModule(remotes func() inbox.Remotes) *inbox.Module {
 	return inbox.NewModule(inbox.Deps{
 		FactoryEnabled: s.factoryBetaEnabled,
+		InstanceID:     func() string { return s.remoteAccess.InstanceID },
 		Store:          s.stateDB,
 		Remotes:        remotes,
 		Platform:       s.registry.PermissionPlatform,

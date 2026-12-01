@@ -17,7 +17,7 @@ import { ConfirmProvider } from '../components/ConfirmDialog';
 
 vi.mock('../lib/headerContext', () => ({ usePageTitle: vi.fn() }));
 vi.mock('../lib/useCapabilities', () => ({ useMachinePlatforms: vi.fn(() => []) }));
-vi.mock('../lib/api', () => ({ api: { projects: vi.fn(), sessions: vi.fn(), agents: vi.fn(), sessionModels: vi.fn(), prepareSession: vi.fn(), routines: { list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), run: vi.fn(), history: vi.fn(), stats: vi.fn() }, webhookInboxes: { list: vi.fn(), deliveries: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn() } } }));
+vi.mock('../lib/api', () => ({ api: { projects: vi.fn(), sessions: vi.fn(), agents: vi.fn(), sessionModels: vi.fn(), prepareSession: vi.fn(), routines: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), run: vi.fn(), history: vi.fn(), stats: vi.fn() }, webhookInboxes: { list: vi.fn(), deliveries: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn() } } }));
 
 const routine: Routine = {
   id: 'routine-1', name: 'Morning check', prompt: 'Inspect the build', directory: '/repo', remoteId: 'local',
@@ -195,9 +195,18 @@ describe('Routines', () => {
   });
 
   it('reports an unavailable routine link', async () => {
+    vi.mocked(api.routines.get).mockRejectedValueOnce(new Error('not found'));
     renderWithQuery(<MemoryRouter initialEntries={['/routines?routine=missing']}><Routines /></MemoryRouter>);
     expect(await screen.findByRole('alert')).toHaveTextContent('This routine is unavailable.');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+  it('opens retained history for a deleted routine without exposing settings', async () => {
+    vi.mocked(api.routines.list).mockResolvedValue([]);
+    vi.mocked(api.routines.get).mockResolvedValueOnce({ ...routine, deleted: true });
+    renderWithQuery(<MemoryRouter initialEntries={['/routines?routine=routine-1&view=settings']}><Routines /></MemoryRouter>);
+    const drawer = await screen.findByRole('dialog', { name: routine.name });
+    expect(await within(drawer).findByText('agent stopped')).toBeVisible();
+    expect(within(drawer).queryByRole('tab', { name: 'Settings' })).not.toBeInTheDocument();
   });
   it('keeps settings edits when switching between drawer tabs', async () => {
     const user = userEvent.setup();

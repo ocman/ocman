@@ -36,6 +36,15 @@ const EMPTY_INBOXES: WebhookInbox[] = [];
 const EMPTY_PROJECTS: Project[] = [];
 const EMPTY_SESSIONS: Session[] = [];
 
+export function useRoutineByID(id?: string) {
+  return useQuery({
+    queryKey: ['routine', id],
+    queryFn: ({ signal }) => api.routines.get(id!, signal),
+    enabled: !!id,
+    retry: false,
+  });
+}
+
 /** The Routines page's two polled lists, read and reloaded together. */
 export function useRoutineLists() {
   const routinesQ = useRoutines();

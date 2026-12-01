@@ -23,6 +23,7 @@ const inboxToolName = "inbox"
 type inboxTools struct {
 	store          inboxStore
 	factoryEnabled func(context.Context) bool
+	instanceID     func() string
 }
 
 func inboxServerTools(tools *inboxTools) []server.ServerTool {
@@ -88,7 +89,13 @@ func (t *inboxTools) handle(ctx context.Context, req mcplib.CallToolRequest) (*m
 		if err != nil {
 			return mcplib.NewToolResultError("inbox request failed"), nil
 		}
-		return internalmcp.ToolResultJSON(map[string]string{"id": item.ID, "url": "/inbox?item=" + url.QueryEscape("local:"+item.ID)}), nil
+		owner := "local"
+		if t.instanceID != nil {
+			if id := t.instanceID(); id != "" {
+				owner = id
+			}
+		}
+		return internalmcp.ToolResultJSON(map[string]string{"id": item.ID, "url": "/inbox?item=" + url.QueryEscape(owner+":"+item.ID)}), nil
 	case "recall":
 		id := strings.TrimSpace(req.GetString("item_id", ""))
 		if id == "" {

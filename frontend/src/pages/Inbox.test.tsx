@@ -70,6 +70,13 @@ describe('Inbox', () => {
     expect(api.markInboxItemRead).not.toHaveBeenCalledWith('1', 'local');
   });
 
+  it('resolves an owner-qualified MCP link on the emitting dashboard', async () => {
+    vi.mocked(api.inbox).mockResolvedValue({ items: [items[0], { ...items[1], id: '1' }], localInstanceId: 'owner-box', unreadTotal: 1 });
+    renderInbox('/inbox?item=owner-box%3A1');
+    expect(await screen.findByRole('heading', { name: /Build/ })).toBeVisible();
+    await waitFor(() => expect(api.markInboxItemRead).toHaveBeenCalledWith('1', 'local'));
+  });
+
   it('updates the item URL, restores it on reload, and supports browser history', async () => {
     const view = renderInbox('/inbox?category=all');
     await screen.findByRole('heading', { name: 'Build finished' });

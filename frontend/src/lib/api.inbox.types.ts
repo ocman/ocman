@@ -27,6 +27,7 @@ export interface InboxItem {
 
 export interface InboxResponse {
   items: InboxItem[];
+  localInstanceId?: string;
   /** @deprecated Always zero. Read state lives on each item. */
   unreadTotal: number;
 }

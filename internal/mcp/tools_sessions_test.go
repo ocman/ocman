@@ -133,6 +133,15 @@ func TestSessionLookupDashboardLinks(t *testing.T) {
 	})
 }
 
+func TestCanonicalSessionDashboardLinkDoesNotPinViewerPlatform(t *testing.T) {
+	const id = "ocm_7bb9c9eb-1b80-4be1-933a-c4cb0e45564a"
+	srv := sessionServer(t, &fakeSessionService{sessions: []db.Session{{ID: id, Platform: "cnx_owner_local"}}})
+	result := testutil.CallTool(t, srv, "sessions", map[string]any{"action": "list"})
+	if text := testutil.ResultText(result); result.IsError || !strings.Contains(text, `"url": "/session/`+id+`"`) {
+		t.Fatalf("expected a canonical link without a viewer-specific platform: %s", text)
+	}
+}
+
 func TestSessionToolContentSearch(t *testing.T) {
 	hit := func(platform, session, part string) db.TextMatch {
 		return db.TextMatch{Platform: platform, SessionID: session, PartID: part, Role: "user", Snippet: "run weave-cli now"}

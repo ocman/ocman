@@ -102,6 +102,18 @@ func TestWebhookToolRoutes(t *testing.T) {
 			if err != nil || result.IsError || strings.Contains(string(mustJSON(t, result)), "hidden") {
 				t.Fatalf("result: %+v, %v", result, err)
 			}
+			wantURL := map[string]string{
+				"subscribe":   "/routines?inbox=inbox&tab=inboxes",
+				"unsubscribe": "/routines?inbox=inbox&tab=inboxes",
+				"redeliver":   "/routines?delivery=d1-redelivery-1&inbox=inbox&tab=inboxes",
+			}[tc.action]
+			if wantURL != "" {
+				var payload map[string]string
+				text, ok := mcplib.AsTextContent(result.Content[0])
+				if !ok || json.Unmarshal([]byte(text.Text), &payload) != nil || payload["url"] != wantURL {
+					t.Fatalf("want dashboard link %s, got %+v", wantURL, result)
+				}
+			}
 		})
 	}
 }

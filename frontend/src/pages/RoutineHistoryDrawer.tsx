@@ -67,7 +67,7 @@ type Props = {
 // Mount with key={routine.id} so switching routines starts a fresh history.
 export function RoutineHistoryDrawer({ routine, refreshKey, onClose, inboxes = [], activeTab, onTabChange, onRefresh = async () => {}, onSaved = onClose }: Props) {
   const [localTab, setLocalTab] = useState('history');
-  const tab = activeTab ?? localTab;
+  const tab = routine.deleted ? 'history' : activeTab ?? localTab;
   const [settingsOpened, setSettingsOpened] = useState(tab === 'settings');
   if (tab === 'settings' && !settingsOpened) setSettingsOpened(true);
   const [busy, setBusy] = useState(false);
@@ -135,10 +135,10 @@ export function RoutineHistoryDrawer({ routine, refreshKey, onClose, inboxes = [
   return (
     <Drawer title={routine.name} onClose={() => void requestClose()} canClose={!busy} closeLabel="Close routine history" backdropTestId="routine-drawer-backdrop">
       <Tabs value={tab} onValueChange={(value) => { setLocalTab(value); onTabChange?.(value); }}>
-        <TabsList aria-label="Routine details"><TabsTrigger value="history" disabled={busy}>History</TabsTrigger><TabsTrigger value="settings" disabled={busy}>Settings</TabsTrigger><TabsTrigger value="stats" disabled={busy}>Stats</TabsTrigger></TabsList>
+        {!routine.deleted && <TabsList aria-label="Routine details"><TabsTrigger value="history" disabled={busy}>History</TabsTrigger><TabsTrigger value="settings" disabled={busy}>Settings</TabsTrigger><TabsTrigger value="stats" disabled={busy}>Stats</TabsTrigger></TabsList>}
         <TabsContent value="history">
           <div className={styles.content}>
-            <p className={styles.next}>Next run: {routine.nextDueAt ? formatDateTimeShort(routine.nextDueAt) : '-'}</p>
+            <p className={styles.next}>{routine.deleted ? 'This routine was deleted. Its run history is retained.' : `Next run: ${routine.nextDueAt ? formatDateTimeShort(routine.nextDueAt) : '-'}`}</p>
             {error && <p role="alert" className={styles.error}>{error}</p>}
             <section className={styles.history} aria-labelledby="routine-history-heading">
               <h3 id="routine-history-heading">History</h3>
@@ -150,7 +150,7 @@ export function RoutineHistoryDrawer({ routine, refreshKey, onClose, inboxes = [
           </div>
         </TabsContent>
         <TabsContent value="settings" forceMount hidden={tab !== 'settings'}>
-          {(settingsOpened || tab === 'settings') && <RoutineEditorForm routine={routine} inboxes={inboxes} onClose={() => void requestClose()} onBusyChange={setBusy} onDirtyChange={setDirty} onRefresh={onRefresh} onSaved={saved} />}
+          {!routine.deleted && (settingsOpened || tab === 'settings') && <RoutineEditorForm routine={routine} inboxes={inboxes} onClose={() => void requestClose()} onBusyChange={setBusy} onDirtyChange={setDirty} onRefresh={onRefresh} onSaved={saved} />}
         </TabsContent>
         <TabsContent value="stats"><RoutineStats routineId={routine.id} refreshKey={refreshKey} /></TabsContent>
       </Tabs>

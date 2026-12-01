@@ -9,7 +9,7 @@ import { DataTable } from '../components/DataTable';
 import { RoutineStateBadge } from '../components/RoutineStateBadge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/Tabs';
 import { api, type Routine } from '../lib/api';
-import { useRoutineLists } from '../lib/routineQueries';
+import { useRoutineByID, useRoutineLists } from '../lib/routineQueries';
 import { RoutineHistoryDrawer } from './RoutineHistoryDrawer';
 import { RoutineEditorDrawer } from './RoutineEditorDrawer';
 import { RoutineRunDialog } from './RoutineRunDialog';
@@ -98,7 +98,9 @@ export function Routines() {
       destructive: true,
     })) await act(() => api.routines.remove(routine.id));
   };
-  const historyRoutine = routines.find((routine) => routine.id === historyId);
+  const listedRoutine = routines.find((routine) => routine.id === historyId);
+  const retainedRoutine = useRoutineByID(!listedRoutine && routineList.data !== undefined ? historyId : undefined);
+  const historyRoutine = listedRoutine ?? retainedRoutine.data;
 
   return <main className={styles.page}>
     <Tabs value={tab} onValueChange={selectTab} className={styles.tabs}>
@@ -106,8 +108,8 @@ export function Routines() {
       {error && !showForm && !unavailable && <InlineAlert onRetry={retry} retrying={routineList.isFetching || inboxList.isFetching}>{error}</InlineAlert>}
       {showForm && <RoutineEditorDrawer inboxes={inboxes} onClose={() => setShowForm(false)} onSaved={saved} onRefresh={refreshAfterSave} />}
       {runRoutine && <RoutineRunDialog routine={runRoutine} onClose={() => setRunRoutine(undefined)} onStarted={() => { setRunRoutine(undefined); void refreshAfterSave(); }} />}
-      {historyRoutine && ready && <RoutineHistoryDrawer key={historyRoutine.id} routine={historyRoutine} inboxes={inboxes} activeTab={detailTab} onTabChange={(view) => selectRoutine(historyRoutine.id, view)} refreshKey={refreshKey} onRefresh={refreshAfterSave} onSaved={saved} onClose={() => selectRoutine()} />}
-      {historyId && !historyRoutine && !loading && !error && <p role="alert">This routine is unavailable.</p>}
+      {historyRoutine && (ready || historyRoutine.deleted) && <RoutineHistoryDrawer key={historyRoutine.id} routine={historyRoutine} inboxes={inboxes} activeTab={detailTab} onTabChange={(view) => selectRoutine(historyRoutine.id, view)} refreshKey={refreshKey} onRefresh={refreshAfterSave} onSaved={saved} onClose={() => selectRoutine()} />}
+      {historyId && !historyRoutine && !loading && !error && retainedRoutine.isError && <p role="alert">This routine is unavailable.</p>}
       {tab === 'inboxes' && (selectedInbox || creatingInbox) && <WebhookInboxDrawer key={selectedInbox?.id ?? 'new'} inbox={selectedInbox ?? null} deliveryId={deliveryId} routines={routines} onClose={() => selectedInbox ? selectInbox() : setCreatingInbox(false)} onChange={() => void load().catch((err: Error) => setError(err.message))} onEditRoutine={openSettings} />}
       {inboxId && !selectedInbox && inboxList.isSuccess && <p role="alert">This webhook inbox is unavailable.</p>}
 

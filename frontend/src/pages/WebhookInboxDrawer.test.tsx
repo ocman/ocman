@@ -183,6 +183,7 @@ describe('WebhookInboxDrawer', () => {
     expect(api.webhookInboxes.redeliver).toHaveBeenCalledWith('inbox-1', 'd1');
     await waitFor(() => expect(api.webhookInboxes.deliveries).toHaveBeenCalledTimes(2));
     expect((await screen.findAllByText('Webhook redelivered.')).length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: 'View replay' })).toHaveAttribute('href', '/?delivery=d1-redelivery-1');
     await user.click(await screen.findByRole('button', { name: 'Redeliver' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('relay gone');
     confirm.mockRestore();

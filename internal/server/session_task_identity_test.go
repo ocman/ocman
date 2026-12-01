@@ -50,3 +50,23 @@ func TestCanonicalTaskReadIgnoresOppositeOwnerNativeCache(t *testing.T) {
 		}
 	}
 }
+
+func TestCanonicalSessionLinkResolvesOnHubWithoutOwnerLocalPlatform(t *testing.T) {
+	s, _, _ := identityHTTPFixture(t)
+	id := "ocm_" + uuid.NewString()
+	remote := &taskIdentityPlatform{fakePlatform: &fakePlatform{PlatformID: "r-remote:test"}, info: platforms.SessionIdentity{ID: id, OwnerID: "remote", Platform: "test", SourceKey: "remote-source", Origin: "external", CreationState: "ready"}}
+	s.registry.Register(remote)
+	s.registry.RememberSessions(remote.ID(), []db.Session{{ID: id}})
+	req := httptest.NewRequest(http.MethodGet, "/api/session/"+id+"/info", nil)
+	req.SetPathValue("id", id)
+	w := httptest.NewRecorder()
+	s.withOwnedSessionPath(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("platform") != string(remote.ID()) || r.PathValue("id") != id {
+			t.Fatalf("resolved to %s, %s", r.URL.Query().Get("platform"), r.PathValue("id"))
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})(w, req)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("session link did not resolve: %d %s", w.Code, w.Body.String())
+	}
+}

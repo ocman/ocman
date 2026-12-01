@@ -41,6 +41,7 @@ type Remotes interface {
 
 type Deps struct {
 	FactoryEnabled func(context.Context) bool
+	InstanceID     func() string
 	Store          *state.DB
 	// Remotes is nil on a single-host install; the Inbox is then local only.
 	Remotes func() Remotes
@@ -90,7 +91,7 @@ func (m *Module) Run(ctx context.Context) {
 }
 
 func (m *Module) Tools() []mcpserver.ServerTool {
-	return inboxServerTools(&inboxTools{store: m.Store, factoryEnabled: m.FactoryEnabled})
+	return inboxServerTools(&inboxTools{store: m.Store, factoryEnabled: m.FactoryEnabled, instanceID: m.InstanceID})
 }
 
 // FilterTools drops the factory category from the inbox schema while

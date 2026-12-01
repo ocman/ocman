@@ -81,7 +81,11 @@ export function Inbox() {
   const fromInboxList = useLocation().state?.fromInboxList === true;
   const [searchParams, setSearchParams] = useSearchParams();
   const filter = filters.find(({ id }) => id === searchParams.get('status'))?.id ?? 'all';
-  const activeKey = searchParams.get('item');
+  const inbox = useInbox(filter === 'archived');
+  const requestedItem = searchParams.get('item');
+  const localInstance = inbox.data?.localInstanceId;
+  const activeKey = localInstance && requestedItem?.startsWith(`${localInstance}:`)
+    ? `local:${requestedItem.slice(localInstance.length + 1)}` : requestedItem;
   const setActiveKey = (key: string | null, options?: NavigateOptions) => {
     setSearchParams((params) => {
       if (key) params.set('item', key); else params.delete('item');
@@ -94,7 +98,6 @@ export function Inbox() {
     else setActiveKey(null, { replace: true });
   };
   const archived = filter === 'archived';
-  const inbox = useInbox(archived);
   const archive = useArchiveInboxItems();
   const markRead = useMarkInboxItemRead();
   const markUnread = useMarkInboxItemUnread();
