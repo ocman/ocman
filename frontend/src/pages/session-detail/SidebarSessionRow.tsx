@@ -88,6 +88,7 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
       data-perf="session-row"
       data-session-key={`recent:${sib.platform}:${sib.id}`}
       active={active}
+      ignoreNestedTooltipHover
       archiving={archiving}
       flat={flat}
       className={`session-swipe-row${depth > 0 ? ' session-sidebar-item-child' : ''}`}
@@ -187,7 +188,7 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
     </SidebarRow>
   );
   return <SidebarSessionPreview session={sib} title={title} projectRoot={projectRoot}
-    branch={gitInfo?.branch} status={displayStatus} activityAt={activityAt}>
+    branch={gitInfo?.branch} status={displayStatus} activityAt={activityAt} draft={draft}>
     {row}
   </SidebarSessionPreview>;
 });

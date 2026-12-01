@@ -12,8 +12,8 @@ function PreviewTime({ value, relative }: { value: number; relative?: boolean })
   const iso = value > 0 && new Date(value).toJSON();
   if (!iso) return '—';
   const exact = formatExactDate(value);
-  return <time dateTime={iso} title={relative ? exact : undefined}>
-    {relative ? <RelativeTime iso={iso} /> : exact}
+  return <time dateTime={iso}>
+    {relative ? <><RelativeTime iso={iso} /> <span className="session-preview-exact">({exact})</span></> : exact}
   </time>;
 }
 
@@ -24,16 +24,17 @@ interface Props {
   branch?: string;
   status: Session['status'];
   activityAt: number;
+  draft: boolean;
   children: ReactElement;
 }
 
-function PreviewContent({ session, title, projectRoot, branch, status, activityAt }: Omit<Props, 'children'>) {
+function PreviewContent({ session, title, projectRoot, branch, status, activityAt, draft }: Omit<Props, 'children'>) {
   const project = projectRoot.split('/').filter(Boolean).at(-1);
   const host = session.remoteName || (session.remoteId && session.remoteId !== 'local' ? 'Remote' : 'Local');
 
   return <>
     <div className="session-preview-header">
-      <span className="session-preview-label">Session details</span>
+      <span className="session-preview-label">{draft ? 'Unsent draft' : 'Session details'}</span>
       <StatusBadge status={status} pending={session.pendingPermission || session.pendingQuestion} resetsAt={session.resetsAt} />
     </div>
     <div className="session-preview-title">{title}</div>
@@ -49,7 +50,7 @@ function PreviewContent({ session, title, projectRoot, branch, status, activityA
 
 export function SidebarSessionPreview({ children, ...details }: Props) {
   return <Tooltip side="right" delayDuration={PREVIEW_DELAY_MS} contentClassName="session-preview" arrow
-    content={<PreviewContent {...details} />}>
+    contentTestId="sidebar-session-preview" content={<PreviewContent {...details} />}>
     {children}
   </Tooltip>;
 }

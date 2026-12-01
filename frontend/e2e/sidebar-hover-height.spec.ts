@@ -31,7 +31,7 @@ test('session preview sits beside the sidebar and stays open when hovered', asyn
   const sidebar = page.getByTestId('session-sidebar');
   const row = sidebar.getByRole('button', { name: /Refactor auth module/ });
   await row.hover();
-  const preview = page.getByRole('tooltip').filter({ hasText: 'Session details' });
+  const preview = page.getByTestId('sidebar-session-preview');
   await expect(preview).toBeVisible();
   const sidebarBounds = (await sidebar.boundingBox())!;
   const cardBounds = (await preview.boundingBox())!;

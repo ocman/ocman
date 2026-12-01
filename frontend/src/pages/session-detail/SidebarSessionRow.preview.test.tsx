@@ -12,15 +12,16 @@ const created = new Date(2026, 11, 1, 14, 32).getTime();
 const updated = new Date(2026, 11, 1, 14, 53).getTime();
 const lastMessage = updated - 240_000;
 
-function renderRow(overrides: Partial<Session> = {}) {
+function renderRow(overrides: Partial<Session> = {}, { dirty = false, draft = false } = {}) {
   const session: Partial<Session> = {
     id: 'preview', platform: 'opencode', directory: '/projects/.worktrees/ocman/sync',
     title, status: 'done', timeCreated: created, timeUpdated: updated, lastMessageAt: lastMessage,
     branch: 'feat/session-sync', remoteId: 'r1', remoteName: 'studio-mini', stale: true, ...overrides,
   };
   render(<MemoryRouter><SidebarSessionRow session={session as Session} active activeId="preview"
-    activeDisplayStatus="busy" archiving={false} draft={false} debugMode={false}
-    gitInfo={undefined} onNavigateToSession={vi.fn()} onArchiveSession={vi.fn()} onPinSession={vi.fn()} />
+    activeDisplayStatus="busy" archiving={false} draft={draft} debugMode={false}
+    gitInfo={dirty ? { branch: 'feat/session-sync', dirty, ahead: 1, behind: 0 } : undefined}
+    onNavigateToSession={vi.fn()} onArchiveSession={vi.fn()} onPinSession={vi.fn()} />
   </MemoryRouter>);
   return screen.getByRole('button', { name: /Refactor session sync/ });
 }
@@ -52,13 +53,27 @@ it('waits for a 450 ms dwell and cancels short or touch hovers', () => {
   expect(card.getByText('studio-mini (offline)')).toBeVisible();
   expect(card.getByText('Dec 1, 14:32')).toHaveAttribute('datetime', new Date(created).toISOString());
   expect(card.getByText('4m ago')).toHaveAttribute('datetime', new Date(lastMessage).toISOString());
+  expect(card.getByText('(Dec 1, 14:49)')).toBeVisible();
+});
+
+it.each([false, true])('keeps the Git hint after the row dwell (previous row hover: %s)', (previousHover) => {
+  vi.useFakeTimers();
+  const row = renderRow({}, { dirty: true });
+  if (previousHover) fireEvent.pointerMove(row, { pointerType: 'mouse' });
+  const gitStatus = screen.getByRole('img', { name: /Uncommitted changes/ });
+  fireEvent.pointerMove(gitStatus, { pointerType: 'mouse' });
+  act(() => vi.advanceTimersByTime(300));
+  expect(screen.getByRole('tooltip')).toHaveTextContent('Uncommitted changes');
+  act(() => vi.advanceTimersByTime(150));
+  expect(screen.getByRole('tooltip')).toHaveTextContent('Uncommitted changes');
 });
 
 it('opens immediately on row focus and dismisses on Escape without moving focus', () => {
-  const row = renderRow({ directory: '', branch: undefined, timeCreated: 0, remoteId: 'local', remoteName: undefined, stale: false });
+  const row = renderRow({ directory: '', branch: undefined, timeCreated: 0, remoteId: 'local', remoteName: undefined, stale: false }, { draft: true });
   act(() => row.focus());
   const card = within(screen.getByRole('tooltip'));
   expect(card.getByText('Local')).toBeVisible();
+  expect(card.getByText('Unsent draft')).toBeVisible();
   expect(card.getAllByText('—')).toHaveLength(3);
   fireEvent.keyDown(row, { key: 'Escape' });
   expect(screen.queryByRole('tooltip')).toBeNull();

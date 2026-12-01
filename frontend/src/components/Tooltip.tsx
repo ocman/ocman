@@ -11,6 +11,7 @@ interface TooltipProps {
   delayDuration?: number;
   side?: RadixTooltip.TooltipContentProps['side'];
   contentClassName?: string;
+  contentTestId?: string;
   arrow?: boolean;
 }
 
@@ -19,15 +20,16 @@ interface TooltipProps {
  * ref (it becomes the trigger via `asChild`).
  */
 export const Tooltip: FC<TooltipProps> = ({
-  content, children, delayDuration, side, contentClassName, arrow,
+  content, children, delayDuration, side, contentClassName, contentTestId, arrow,
 }) => (
   <RadixTooltip.Provider delayDuration={delayDuration ?? TOOLTIP_DELAY_MS}
     skipDelayDuration={delayDuration === undefined ? undefined : 0}>
     <RadixTooltip.Root>
-      <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
+      <RadixTooltip.Trigger asChild data-tooltip-trigger="">{children}</RadixTooltip.Trigger>
       <RadixTooltip.Portal>
         <RadixTooltip.Content
           className={contentClassName ? `oc-tooltip ${contentClassName}` : 'oc-tooltip'}
+          data-testid={contentTestId}
           side={side} sideOffset={4}
         >
           {content}
