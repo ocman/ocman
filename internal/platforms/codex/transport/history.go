@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -29,7 +30,7 @@ type history struct {
 	readerCache   *codexprovider.HistoryReader
 	models        cached[*platforms.DirectoryCatalog]
 	commands      map[string]cached[[]platforms.SlashCommandEntry] // by directory
-	pendingTitles map[string]string                                // by native ID, until a persisted name is observed
+	pendingTitles map[string]cached[string]                        // by native ID, until a native name or expiry
 }
 
 // cached is a value read at a time, served until catalogTTL has passed.
@@ -145,21 +146,39 @@ func (h *history) reader(ctx context.Context) (*codexprovider.HistoryReader, err
 }
 
 func (h *history) rememberTitle(id, title string) {
+	h.rememberTitleAt(id, title, time.Now())
+}
+
+const pendingTitleTTL = 24 * time.Hour
+
+func (h *history) rememberTitleAt(id, title string, now time.Time) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.pendingTitles == nil {
-		h.pendingTitles = make(map[string]string)
+		h.pendingTitles = make(map[string]cached[string])
 	}
-	h.pendingTitles[id] = title
+	maps.DeleteFunc(h.pendingTitles, func(_ string, title cached[string]) bool {
+		return now.Sub(title.at) >= pendingTitleTTL
+	})
+	h.pendingTitles[id] = cached[string]{value: title, at: now}
 }
 
 func (h *history) sessionTitle(thread *codexappserver.Thread) string {
+	return h.sessionTitleAt(thread, time.Now())
+}
+
+func (h *history) sessionTitleAt(thread *codexappserver.Thread, now time.Time) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if thread.Name != "" {
 		delete(h.pendingTitles, thread.ID)
-	} else if title := h.pendingTitles[thread.ID]; title != "" {
-		return title
+	} else if title, ok := h.pendingTitles[thread.ID]; ok {
+		if now.Sub(title.at) < pendingTitleTTL {
+			title.at = now
+			h.pendingTitles[thread.ID] = title
+			return title.value
+		}
+		delete(h.pendingTitles, thread.ID)
 	}
 	return codexprovider.Title(thread)
 }
