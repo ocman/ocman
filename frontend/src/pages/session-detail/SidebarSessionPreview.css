@@ -1,0 +1,59 @@
+.oc-tooltip.session-preview {
+  width: 320px;
+  max-width: min(calc(100vw - 16px), var(--radix-tooltip-content-available-width));
+  box-sizing: border-box;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.session-preview-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 6px;
+}
+
+.session-preview-label {
+  color: var(--subtext0);
+  font: 600 10px var(--font-conversation-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.session-preview-header .status-indicator {
+  padding: 0;
+  background: none;
+  font-size: 10px;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: normal;
+}
+
+.session-preview-title {
+  margin-top: 3px;
+  color: var(--text-bright);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.session-preview-properties {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 1px 6px;
+  margin: 5px 0 0;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.session-preview-properties dt {
+  color: var(--subtext0);
+}
+
+.session-preview-properties dd {
+  margin: 0;
+  font-family: var(--font-conversation-mono);
+}

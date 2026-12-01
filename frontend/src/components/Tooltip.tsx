@@ -2,20 +2,36 @@ import * as RadixTooltip from '@radix-ui/react-tooltip';
 import type { FC, ReactElement, ReactNode } from 'react';
 import './Tooltip.css';
 
-/** One hover delay for every tooltip in the app. */
+/** Default hover delay for tooltips. */
 export const TOOLTIP_DELAY_MS = 300;
+
+interface TooltipProps {
+  content: ReactNode;
+  children: ReactElement;
+  delayDuration?: number;
+  side?: RadixTooltip.TooltipContentProps['side'];
+  contentClassName?: string;
+  arrow?: boolean;
+}
 
 /**
  * Hover/focus tooltip. `children` must be a single element that accepts a
  * ref (it becomes the trigger via `asChild`).
  */
-export const Tooltip: FC<{ content: ReactNode; children: ReactElement }> = ({ content, children }) => (
-  <RadixTooltip.Provider delayDuration={TOOLTIP_DELAY_MS}>
+export const Tooltip: FC<TooltipProps> = ({
+  content, children, delayDuration, side, contentClassName, arrow,
+}) => (
+  <RadixTooltip.Provider delayDuration={delayDuration ?? TOOLTIP_DELAY_MS}
+    skipDelayDuration={delayDuration === undefined ? undefined : 0}>
     <RadixTooltip.Root>
       <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
       <RadixTooltip.Portal>
-        <RadixTooltip.Content className="oc-tooltip" sideOffset={4}>
+        <RadixTooltip.Content
+          className={contentClassName ? `oc-tooltip ${contentClassName}` : 'oc-tooltip'}
+          side={side} sideOffset={4}
+        >
           {content}
+          {arrow && <RadixTooltip.Arrow className="oc-tooltip-arrow" />}
         </RadixTooltip.Content>
       </RadixTooltip.Portal>
     </RadixTooltip.Root>

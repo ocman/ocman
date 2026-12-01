@@ -25,3 +25,19 @@ test('child session keeps its height and following rows in place on hover and fo
   expect((await row.boundingBox())!.height).toBe(before.height);
   expect((await following.boundingBox())!.y).toBe(followingBefore.y);
 });
+
+test('session preview sits beside the sidebar and stays open when hovered', async ({ mockedPage: page }) => {
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+  const sidebar = page.getByTestId('session-sidebar');
+  const row = sidebar.getByRole('button', { name: /Refactor auth module/ });
+  await row.hover();
+  const preview = page.getByRole('tooltip').filter({ hasText: 'Session details' });
+  await expect(preview).toBeVisible();
+  const sidebarBounds = (await sidebar.boundingBox())!;
+  const cardBounds = (await preview.boundingBox())!;
+  expect(cardBounds.x).toBeGreaterThanOrEqual(sidebarBounds.x + sidebarBounds.width);
+  await preview.hover();
+  await expect(preview).toBeVisible();
+  await page.mouse.move(1000, 0);
+  await expect(preview).toBeHidden();
+});

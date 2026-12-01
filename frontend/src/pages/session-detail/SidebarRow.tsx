@@ -1,6 +1,6 @@
-import type { HTMLAttributes } from 'react';
+import type { ComponentPropsWithRef } from 'react';
 
-type Props = HTMLAttributes<HTMLDivElement> & {
+type Props = ComponentPropsWithRef<'div'> & {
   active: boolean;
   flat?: boolean;
   archiving?: boolean;

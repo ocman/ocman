@@ -8,3 +8,7 @@
   font-size: 12px;
   white-space: nowrap;
 }
+
+.oc-tooltip-arrow {
+  fill: var(--surface0);
+}

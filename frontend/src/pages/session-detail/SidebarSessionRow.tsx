@@ -12,6 +12,7 @@ import { SidebarRestoreButton } from './SidebarRestoreButton';
 import { HostBadge } from '../../components/HostBadge';
 import { useHoverPrefetch } from './sessionPrefetch';
 import { SidebarRow } from './SidebarRow';
+import { SidebarSessionPreview } from './SidebarSessionPreview';
 import { useSessionSwipe } from '../../lib/useSessionSwipe';
 import { countRender } from '../../lib/perfMonitor';
 import { RelativeTime } from '../../components/RelativeTime';
@@ -66,6 +67,7 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
   const displayStatus = active ? activeDisplayStatus : sib.status;
   const prefetch = useHoverPrefetch(sib.id, sib.platform);
   const projectRoot = projectRootForDirectory(sib.directory || '');
+  const title = cleanTitle(sib.title) || 'Untitled';
   const isWorktree = !!sib.directory && sib.directory !== projectRoot;
   const statusBadge = (
     <StatusBadge
@@ -79,7 +81,7 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
       titleOverride={sib.notice?.message}
     />
   );
-  return (
+  const row = (
     <SidebarRow
       {...swipe}
       aria-busy={archiving || snoozing}
@@ -90,6 +92,11 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
       flat={flat}
       className={`session-swipe-row${depth > 0 ? ' session-sidebar-item-child' : ''}`}
       {...(active ? {} : prefetch)}
+      onFocus={(event) => {
+        // Nested pin/snooze/archive controls and git hints keep their own focus behavior.
+        if (event.target !== event.currentTarget) event.preventDefault();
+        if (!active) prefetch.onFocus();
+      }}
       onClick={() => {
         if (debugMode) {
           remoteLog.info('[ocman:nav] sidebar click', {
@@ -147,7 +154,7 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
           </span>
         )}
         <span className="session-sidebar-title">
-          {cleanTitle(sib.title) || 'Untitled'}
+          {title}
         </span>
         {flat && (
           <span className="session-sidebar-git-slot">
@@ -179,4 +186,8 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
       </span>
     </SidebarRow>
   );
+  return <SidebarSessionPreview session={sib} title={title} projectRoot={projectRoot}
+    branch={gitInfo?.branch} status={displayStatus} activityAt={activityAt}>
+    {row}
+  </SidebarSessionPreview>;
 });
