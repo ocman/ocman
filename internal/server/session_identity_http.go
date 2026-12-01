@@ -26,12 +26,31 @@ func writeIdentityError(w http.ResponseWriter, err error) {
 
 func (s *Server) handleSessionIdentity(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	info, err := s.sessions.LookupSessionIdentity(r.Context(), q.Get("platform"), platforms.SessionIdentityRequest{ID: q.Get("id"), NativeID: q.Get("nativeId")})
+	scope := q.Get("platform")
+	if linkScope := q.Get("ownerPlatform"); linkScope != "" {
+		owner, key := platforms.SplitPlatformID(linkScope)
+		if owner == "" || key == "" || q.Get("id") == "" || scope != "" {
+			http.Error(w, "invalid session link scope", http.StatusBadRequest)
+			return
+		}
+		scope = linkScope
+		if owner == s.historyOwner {
+			scope = key
+		}
+		if _, ok := s.registry.Get(platforms.ID(scope)); !ok {
+			writeIdentityError(w, platforms.ErrPlatformUnreachable)
+			return
+		}
+	}
+	info, err := s.sessions.LookupSessionIdentity(r.Context(), scope, platforms.SessionIdentityRequest{ID: q.Get("id"), NativeID: q.Get("nativeId")})
 	if err != nil {
 		writeIdentityError(w, err)
 		return
 	}
 	public := *info
+	if q.Get("ownerPlatform") != "" {
+		public.Platform = scope
+	}
 	public.SourceKey = ""
 	httpx.WriteJSON(w, public)
 }

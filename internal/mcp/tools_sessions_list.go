@@ -112,10 +112,10 @@ type compactSession struct {
 	RemoteID    string           `json:"remoteId,omitempty"`
 }
 
-func compactSessions(sessions []db.Session) []compactSession {
+func (t *sessionTools) compactSessions(sessions []db.Session) []compactSession {
 	out := make([]compactSession, 0, len(sessions))
 	for _, s := range sessions {
-		out = append(out, compactSession{ID: s.ID, Platform: s.Platform, URL: sessionDashboardURL(s.ID, s.Platform), Title: s.Title, Directory: s.Directory, Branch: s.Branch, Status: s.Status, Origin: sessionOrigin(s), RoutineID: s.RoutineID, ParentID: s.ParentID, TimeCreated: s.TimeCreated, TimeUpdated: s.TimeUpdated, Archived: s.Archived, RemoteID: s.RemoteID})
+		out = append(out, compactSession{ID: s.ID, Platform: s.Platform, URL: t.sessionDashboardURL(s.ID, s.Platform), Title: s.Title, Directory: s.Directory, Branch: s.Branch, Status: s.Status, Origin: sessionOrigin(s), RoutineID: s.RoutineID, ParentID: s.ParentID, TimeCreated: s.TimeCreated, TimeUpdated: s.TimeUpdated, Archived: s.Archived, RemoteID: s.RemoteID})
 	}
 	return out
 }

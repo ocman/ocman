@@ -46,7 +46,7 @@ func (g *IdentityGateway) Lookup(ctx context.Context, platformID string, req pla
 		if platformID == "" && err != nil {
 			candidate, ok := g.registry().PlatformForSession(ctx, req.ID)
 			if !ok || !CanonicalSessionIDs(candidate) {
-				return g.lookupColdRemote(ctx, req)
+				return nil, platforms.ErrNotFound
 			}
 			// The cache supplies only a routing candidate. Its owner must
 			// authenticate this canonical identity below before it is mirrored.
@@ -77,11 +77,24 @@ func (g *IdentityGateway) Lookup(ctx context.Context, platformID string, req pla
 		return nil, platforms.ErrUnsupported
 	}
 	if remote, _ := platforms.SplitPlatformID(string(p.ID())); remote != "" {
-		info, err := g.readRemoteIdentity(ctx, p, req)
+		base := nativePlatformKind(p)
+		resolver, ok := p.(platforms.SessionIdentityResolver)
+		if !ok {
+			return nil, platforms.ErrUnsupported
+		}
+		info, err := resolver.SessionIdentity(ctx, req)
 		if err != nil {
 			return nil, err
 		}
-		return g.mirrorRemoteIdentity(ctx, p, info)
+		if info == nil || info.OwnerID != resolver.SessionOwnerID() || info.OwnerID != remote || info.Platform != base || info.OwnerID == g.owner || (req.ID != "" && info.ID != req.ID) || info.NativeID != "" || info.NativeParentID != "" {
+			return nil, sessioncatalog.ErrBindingConflict
+		}
+		if err := g.store.MirrorCanonical(ctx, identityRecord(info)); err != nil {
+			return nil, err
+		}
+		copy := *info
+		copy.Platform = string(p.ID())
+		return &copy, nil
 	}
 	if req.ID != "" {
 		if record.ID == "" || record.OwnerID != g.owner || record.Platform != string(p.ID()) {

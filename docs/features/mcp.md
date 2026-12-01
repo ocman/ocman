@@ -181,8 +181,9 @@ Each `list` and `search` row includes a dashboard `url`. Session `get` returns
 the `url` at the top level, alongside the session and its messages. Session
 creation returns `platform`, `session_id`, `directory`, and `url`.
 When presenting a session, render its `url` as a clickable Markdown link for the
-user. Canonical sessions use their Ocman ID so either dashboard can resolve
-the owning connection. Legacy links include the platform. Internal MCP links
+user. Canonical session links identify the session and its owning connection,
+so the owner dashboard or a connected hub can open them without scanning
+other machines. Legacy links include the platform. Internal MCP links
 are root-relative, such as `/session/…?platform=…`, so opening them keeps the
 viewer's current dashboard domain and port. Keep them relative in Markdown.
 External links, such as forge and relay URLs, remain absolute.

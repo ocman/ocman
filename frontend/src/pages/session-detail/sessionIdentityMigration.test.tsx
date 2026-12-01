@@ -1,23 +1,37 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest';
-import { act, render, renderHook, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { useEffect } from 'react';
 import { SessionIdentityRoute } from './SessionIdentityRoute';
-import { lookupSessionIdentity } from '../../lib/sessionIdentity';
+import { lookupSessionIdentity, resolveSessionLink } from '../../lib/sessionIdentity';
 import { useMessageBookmarks } from './useMessageBookmarks';
 import { getFirstSubmission, reconcileFirstSubmission, useFirstSubmission } from './firstSubmission';
 import { migrateSessionBrowserState, resetSessionIdentityStateForTests } from '../../lib/sessionIdentityState';
 import { transact } from '../../lib/draftDb';
 
 const identity = { id: 'ocm_migrated', nativeId: 'native', platform: 'test', ownerId: 'owner' };
-vi.mock('../../lib/sessionIdentity', () => ({ lookupSessionIdentity: vi.fn(async () => ({ id: 'ocm_migrated', nativeId: 'native', platform: 'test', ownerId: 'owner' })) }));
+vi.mock('../../lib/sessionIdentity', () => ({
+  lookupSessionIdentity: vi.fn(async () => ({ id: 'ocm_migrated', nativeId: 'native', platform: 'test', ownerId: 'owner' })),
+  resolveSessionLink: vi.fn(async () => ({ id: 'ocm_migrated', nativeId: '', platform: 'r-owner:test', ownerId: 'owner' })),
+}));
 vi.mock('../../lib/useCapabilities', () => ({ useCapabilities: () => ({ ownedSessionIds: true }) }));
 
 beforeEach(() => {
   localStorage.clear(); resetSessionIdentityStateForTests();
   useFirstSubmission.setState({ entries: {}, ready: {} });
   vi.mocked(lookupSessionIdentity).mockClear();
+});
+
+it('resolves an owner-qualified link before mounting the conversation', async () => {
+  function Conversation() {
+    const location = useLocation();
+    return <p>Conversation {location.search}</p>;
+  }
+  render(<MemoryRouter initialEntries={['/session/ocm_migrated?ownerPlatform=r-owner%3Atest&tag=keep']}><SessionIdentityRoute id={identity.id}><Conversation /></SessionIdentityRoute></MemoryRouter>);
+  expect(screen.queryByText(/^Conversation/)).not.toBeInTheDocument();
+  expect(await screen.findByText('Conversation ?tag=keep&platform=r-owner%3Atest')).toBeVisible();
+  expect(resolveSessionLink).toHaveBeenCalledWith(identity.id, 'r-owner:test', expect.any(AbortSignal));
 });
 
 it('shares canonical identity resolution between the route and first-delivery readiness', async () => {

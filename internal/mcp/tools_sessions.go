@@ -29,10 +29,16 @@ type sessionLookupResult struct {
 	Matches []db.TextMatch `json:"matches,omitempty"`
 }
 
-func sessionDashboardURL(id, platform string) string {
+func (t *sessionTools) sessionDashboardURL(id, platform string) string {
 	path := "/session/" + url.PathEscape(id)
 	if sessioncatalog.IsID(id) {
-		return path // Canonical identity lets the viewer resolve its own route key.
+		if owner, _ := platforms.SplitPlatformID(platform); owner == "" {
+			if t.ownerID == "" || platform == "" {
+				return path
+			}
+			platform = platforms.CompoundPlatformID(t.ownerID, platform)
+		}
+		return path + "?ownerPlatform=" + url.QueryEscape(platform)
 	}
 	return path + "?platform=" + url.QueryEscape(platform)
 }
@@ -48,7 +54,8 @@ func (e AmbiguousSessionError) Error() string {
 }
 
 type sessionTools struct {
-	svc sessionService
+	svc     sessionService
+	ownerID string
 }
 
 type sessionAction struct {
@@ -138,7 +145,7 @@ func (t *sessionTools) handle(ctx context.Context, req mcplib.CallToolRequest) (
 				results = results[:limit]
 			}
 			for i := range results {
-				results[i].URL = sessionDashboardURL(results[i].ID, results[i].Platform)
+				results[i].URL = t.sessionDashboardURL(results[i].ID, results[i].Platform)
 			}
 			return toolResultJSON(results), nil
 		}
@@ -151,11 +158,11 @@ func (t *sessionTools) handle(ctx context.Context, req mcplib.CallToolRequest) (
 			sessions = sessions[:limit]
 		}
 		if action == "list" && !filter.detail {
-			return toolResultJSON(compactSessions(sessions)), nil
+			return toolResultJSON(t.compactSessions(sessions)), nil
 		}
 		results := make([]sessionLookupResult, 0, len(sessions))
 		for _, s := range sessions {
-			results = append(results, sessionLookupResult{Session: s, URL: sessionDashboardURL(s.ID, s.Platform)})
+			results = append(results, sessionLookupResult{Session: s, URL: t.sessionDashboardURL(s.ID, s.Platform)})
 		}
 		return toolResultJSON(results), nil
 	case "get":
@@ -177,7 +184,7 @@ func (t *sessionTools) handle(ctx context.Context, req mcplib.CallToolRequest) (
 		return toolResultJSON(struct {
 			*platforms.SessionDetail
 			URL string `json:"url"`
-		}{detail, sessionDashboardURL(detail.Session.ID, detail.Session.Platform)}), nil
+		}{detail, t.sessionDashboardURL(detail.Session.ID, detail.Session.Platform)}), nil
 	case "create":
 		return t.create(ctx, req), nil
 	case "send":

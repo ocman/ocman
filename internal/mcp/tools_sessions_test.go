@@ -133,12 +133,19 @@ func TestSessionLookupDashboardLinks(t *testing.T) {
 	})
 }
 
-func TestCanonicalSessionDashboardLinkDoesNotPinViewerPlatform(t *testing.T) {
+func TestCanonicalSessionDashboardLinkQualifiesOwner(t *testing.T) {
 	const id = "ocm_7bb9c9eb-1b80-4be1-933a-c4cb0e45564a"
-	srv := sessionServer(t, &fakeSessionService{sessions: []db.Session{{ID: id, Platform: "cnx_owner_local"}}})
+	svc := &fakeSessionService{sessions: []db.Session{{ID: id, Platform: "cnx_owner_local"}, {ID: id, Platform: "r-box:cnx_remote"}}}
+	srv, err := mcptest.NewServer(t, internalmcp.ServerTools(internalmcp.Deps{SessionService: svc, SessionOwnerID: "owner"})...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
 	result := testutil.CallTool(t, srv, "sessions", map[string]any{"action": "list"})
-	if text := testutil.ResultText(result); result.IsError || !strings.Contains(text, `"url": "/session/`+id+`"`) {
-		t.Fatalf("expected a canonical link without a viewer-specific platform: %s", text)
+	for _, scope := range []string{"r-owner%3Acnx_owner_local", "r-box%3Acnx_remote"} {
+		if text := testutil.ResultText(result); result.IsError || !strings.Contains(text, `"url": "/session/`+id+`?ownerPlatform=`+scope+`"`) {
+			t.Fatalf("expected an owner-qualified link: %s", text)
+		}
 	}
 }
 

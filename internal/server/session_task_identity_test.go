@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,32 +16,6 @@ import (
 type taskIdentityPlatform struct {
 	*fakePlatform
 	info platforms.SessionIdentity
-}
-
-type slowIdentityPlatform struct {
-	*taskIdentityPlatform
-	started, stopped chan struct{}
-}
-
-func (p *slowIdentityPlatform) SessionIdentity(ctx context.Context, _ platforms.SessionIdentityRequest) (*platforms.SessionIdentity, error) {
-	close(p.started)
-	<-ctx.Done()
-	close(p.stopped)
-	return nil, ctx.Err()
-}
-
-type waitingIdentityPlatform struct {
-	*taskIdentityPlatform
-	started <-chan struct{}
-}
-
-func (p *waitingIdentityPlatform) SessionIdentity(ctx context.Context, req platforms.SessionIdentityRequest) (*platforms.SessionIdentity, error) {
-	select {
-	case <-p.started:
-		return p.taskIdentityPlatform.SessionIdentity(ctx, req)
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
 }
 
 func (*taskIdentityPlatform) SessionOwnerID() string    { return "remote" }
@@ -77,28 +52,35 @@ func TestCanonicalTaskReadIgnoresOppositeOwnerNativeCache(t *testing.T) {
 	}
 }
 
-func TestCanonicalSessionLinkResolvesOnHubWithoutOwnerLocalPlatform(t *testing.T) {
+func TestCanonicalSessionLinkResolvesOnColdHub(t *testing.T) {
 	s, _, _ := identityHTTPFixture(t)
 	id := "ocm_" + uuid.NewString()
-	slow := &slowIdentityPlatform{taskIdentityPlatform: &taskIdentityPlatform{fakePlatform: &fakePlatform{PlatformID: "r-slow:test"}}, started: make(chan struct{}), stopped: make(chan struct{})}
-	s.registry.Register(slow)
-	remote := &waitingIdentityPlatform{started: slow.started, taskIdentityPlatform: &taskIdentityPlatform{fakePlatform: &fakePlatform{PlatformID: "r-remote:test"}, info: platforms.SessionIdentity{ID: id, OwnerID: "remote", Platform: "test", SourceKey: "remote-source", Origin: "external", CreationState: "ready"}}}
+	remote := &taskIdentityPlatform{fakePlatform: &fakePlatform{PlatformID: "r-remote:test"}, info: platforms.SessionIdentity{ID: id, OwnerID: "remote", Platform: "test", SourceKey: "remote-source", Origin: "external", CreationState: "ready"}}
 	s.registry.Register(remote)
-	req := httptest.NewRequest(http.MethodGet, "/api/session/"+id+"/info", nil)
-	req.SetPathValue("id", id)
+	req := httptest.NewRequest(http.MethodGet, "/api/session-identity?id="+id+"&ownerPlatform=r-remote%3Atest", nil)
 	w := httptest.NewRecorder()
-	s.withOwnedSessionPath(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("platform") != string(remote.ID()) || r.PathValue("id") != id {
-			t.Fatalf("resolved to %s, %s", r.URL.Query().Get("platform"), r.PathValue("id"))
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})(w, req)
-	if w.Code != http.StatusNoContent {
+	s.handleSessionIdentity(w, req)
+	var info platforms.SessionIdentity
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &info) != nil || info.ID != id || info.Platform != string(remote.ID()) {
 		t.Fatalf("session link did not resolve: %d %s", w.Code, w.Body.String())
 	}
-	select {
-	case <-slow.stopped:
-	case <-t.Context().Done():
-		t.Fatal("losing probe was not canceled")
+}
+
+func TestCanonicalSessionLinkResolvesOnOwnerAndRejectsOtherOwner(t *testing.T) {
+	s, id := canonicalHTTPFixture(t)
+	s.historyOwner = "owner"
+	for _, tc := range []struct {
+		scope string
+		code  int
+	}{
+		{"r-owner%3Atest", http.StatusOK},
+		{"r-offline%3Atest", http.StatusServiceUnavailable},
+		{"test", http.StatusBadRequest},
+	} {
+		w := httptest.NewRecorder()
+		s.handleSessionIdentity(w, httptest.NewRequest(http.MethodGet, "/api/session-identity?id="+id+"&ownerPlatform="+tc.scope, nil))
+		if w.Code != tc.code || (tc.code == http.StatusOK && !strings.Contains(w.Body.String(), `"platform":"test"`)) {
+			t.Errorf("scope %s: %d %s", tc.scope, w.Code, w.Body.String())
+		}
 	}
 }

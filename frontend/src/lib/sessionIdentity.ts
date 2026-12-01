@@ -14,3 +14,7 @@ export function resolveLegacySession(nativeId: string, platform?: string, signal
 export function lookupSessionIdentity(id: string, platform?: string, signal?: AbortSignal) {
   return fetchJSON<SessionIdentity>(`/api/session-identity${queryString({ id, platform })}`, signal);
 }
+
+export function resolveSessionLink(id: string, ownerPlatform: string, signal: AbortSignal) {
+  return fetchJSON<SessionIdentity>(`/api/session-identity${queryString({ id, ownerPlatform })}`, signal);
+}

@@ -126,7 +126,7 @@ func (t *sessionTools) create(ctx context.Context, req mcplib.CallToolRequest) *
 	created, err := creator.CreateSession(ctx, in)
 	link := ""
 	if created.SessionID != "" {
-		link = sessionDashboardURL(created.SessionID, created.Platform)
+		link = t.sessionDashboardURL(created.SessionID, created.Platform)
 	}
 	switch {
 	case err != nil && created.SessionID != "":
