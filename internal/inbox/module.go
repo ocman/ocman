@@ -32,6 +32,8 @@ type Remotes interface {
 	InboxSources() []string
 	InboxItems(ctx context.Context, source string) ([]state.InboxItem, error)
 	ArchivedInboxItems(ctx context.Context, source string) ([]state.InboxItem, error)
+	ProbeInboxItems(ctx context.Context, source string, archived bool) ([]state.InboxItem, error)
+	PageInboxItems(ctx context.Context, source string, archived bool) ([]state.InboxItem, error)
 	MarkInboxItemRead(ctx context.Context, source, id string) error
 	MarkInboxItemUnread(ctx context.Context, source, id string) error
 	ArchiveInboxItems(ctx context.Context, source string, ids []string) error

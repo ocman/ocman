@@ -19,17 +19,23 @@ type inboxMutation struct {
 	AllRead bool `json:"allRead,omitempty"`
 }
 
-func (s *Server) InboxItems(ctx context.Context, _ *pb.CallReq) (*pb.JsonResp, error) {
+func (s *Server) InboxItems(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
 	if s.inboxStore == nil {
 		return nil, status.Error(codes.FailedPrecondition, "Inbox store is unavailable")
+	}
+	if string(req.GetPayload()) == boundedInboxProbe {
+		return s.boundedInboxReply(ctx, false)
 	}
 	items, err := s.inboxStore.ListInboxItems(ctx)
 	return jsonResp(s.inboxSessionTitles(ctx, items), err)
 }
 
-func (s *Server) ArchivedInboxItems(ctx context.Context, _ *pb.CallReq) (*pb.JsonResp, error) {
+func (s *Server) ArchivedInboxItems(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
 	if s.inboxStore == nil {
 		return nil, status.Error(codes.FailedPrecondition, "Inbox store is unavailable")
+	}
+	if string(req.GetPayload()) == boundedInboxProbe {
+		return s.boundedInboxReply(ctx, true)
 	}
 	items, err := s.inboxStore.ListArchivedInboxItems(ctx)
 	return jsonResp(s.inboxSessionTitles(ctx, items), err)
@@ -128,6 +134,34 @@ func (m *Manager) ArchivedInboxItems(ctx context.Context, source string) ([]stat
 		return store.ListArchivedInboxItems(ctx)
 	}
 	return conn.ArchivedInboxItems(ctx)
+}
+
+// ProbeInboxItems attempts only the single-reply read, without taking a paging slot.
+func (m *Manager) ProbeInboxItems(ctx context.Context, source string, archived bool) ([]state.InboxItem, error) {
+	store, conn, err := m.inboxOwner(source)
+	if err != nil {
+		return nil, err
+	}
+	if store != nil {
+		return store.ListInboxItemPage(ctx, archived, nil, -1)
+	}
+	method := "InboxItems"
+	if archived {
+		method = "ArchivedInboxItems"
+	}
+	return conn.probeInboxItems(ctx, method)
+}
+
+// PageInboxItems reads a remote that could not fit its list in one reply.
+func (m *Manager) PageInboxItems(ctx context.Context, source string, archived bool) ([]state.InboxItem, error) {
+	_, conn, err := m.inboxOwner(source)
+	if err != nil {
+		return nil, err
+	}
+	if conn == nil {
+		return nil, platforms.ErrRemoteOffline
+	}
+	return conn.readInboxPages(ctx, archived)
 }
 
 // InboxSources returns the local owner and currently connected remote owners.

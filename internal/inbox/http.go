@@ -77,8 +77,6 @@ func (m *Module) inboxItems(ctx context.Context, source string, archived bool) (
 
 func (m *Module) handleInboxList(w http.ResponseWriter, r *http.Request) {
 	sources := m.inboxSources()
-	// Share one remote budget across fan-out waves. Oversized replies can take
-	// multiple RPCs, but cannot keep the HTTP list open past the browser deadline.
 	remoteCtx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	archived := r.URL.Query().Get("archived") == "true"
@@ -86,26 +84,60 @@ func (m *Module) handleInboxList(w http.ResponseWriter, r *http.Request) {
 		source string
 		items  []state.InboxItem
 		err    error
+		paged  bool
 	}
 	results := make([]result, len(sources))
 	sem := make(chan struct{}, fanoutLimit)
 	var wg sync.WaitGroup
+	remote := m.remotes()
 	for i, source := range sources {
-		wg.Add(1)
-		go func(i int, source string) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			ctx := r.Context()
-			if source != "local" {
-				ctx = remoteCtx
+		wg.Go(func() {
+			ctx := remoteCtx
+			if source == "local" {
+				ctx = r.Context()
 			}
-			items, err := m.inboxItems(ctx, source, archived)
+			if !acquireInboxSlot(ctx, sem) {
+				results[i] = result{source: source, err: ctx.Err()}
+				return
+			}
+			defer func() { <-sem }()
+			if source != "local" {
+				var stop context.CancelFunc
+				ctx, stop = context.WithTimeout(ctx, remoteTimeout)
+				defer stop()
+			}
+			var items []state.InboxItem
+			var err error
+			if remote == nil {
+				items, err = m.inboxItems(ctx, source, archived)
+			} else {
+				items, err = remote.ProbeInboxItems(ctx, source, archived)
+			}
 			if err == nil {
 				items = m.inboxSessionContext(ctx, source, items)
 			}
-			results[i] = result{source, items, err}
-		}(i, source)
+			results[i] = result{source: source, items: items, err: err}
+		})
+	}
+	// Give every owner its first attempt before any oversized owner can take
+	// a slot for multiple RPCs. Both phases share the request's remote budget.
+	wg.Wait()
+	for i, probe := range results {
+		if remote == nil || probe.source == "local" || status.Code(probe.err) != codes.ResourceExhausted {
+			continue
+		}
+		wg.Go(func() {
+			if !acquireInboxSlot(remoteCtx, sem) {
+				results[i] = result{source: probe.source, err: remoteCtx.Err(), paged: true}
+				return
+			}
+			defer func() { <-sem }()
+			items, err := remote.PageInboxItems(remoteCtx, probe.source, archived)
+			if err == nil {
+				items = m.inboxSessionContext(remoteCtx, probe.source, items)
+			}
+			results[i] = result{source: probe.source, items: items, err: err, paged: true}
+		})
 	}
 	wg.Wait()
 	items := []ItemView{}
@@ -126,7 +158,7 @@ func (m *Module) handleInboxList(w http.ResponseWriter, r *http.Request) {
 			}
 			if r.Context().Err() == nil && !errors.Is(result.err, platforms.ErrRemoteOffline) && st.Code() != codes.Canceled {
 				log.WithFields(log.Fields{"remote_id": result.source, "archived": archived,
-					"code": st.Code()}).Warn("omitting remote from Inbox list")
+					"code": st.Code(), "paged": result.paged}).Warn("omitting remote from Inbox list")
 			}
 			continue
 		}
@@ -164,6 +196,15 @@ func (m *Module) handleInboxList(w http.ResponseWriter, r *http.Request) {
 		return items[i].RemoteID > items[j].RemoteID
 	})
 	httpx.WriteJSON(w, map[string]any{"items": items, "unreadTotal": 0}) // Deprecated numeric field.
+}
+
+func acquireInboxSlot(ctx context.Context, sem chan struct{}) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case sem <- struct{}{}:
+		return true
+	}
 }
 
 func (m *Module) handleInboxPin(w http.ResponseWriter, r *http.Request) {

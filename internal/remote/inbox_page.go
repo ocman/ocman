@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	pb "github.com/ocman/ocman/internal/remote/proto"
@@ -14,6 +15,9 @@ const (
 	inboxPageSize           = 100
 	inboxSingleReplyTimeout = 2 * time.Second
 	inboxPagingTimeout      = 12 * time.Second
+	boundedInboxProbe       = `{"bounded":true}`
+	// Leave room for the protobuf JsonResp field that wraps the JSON array.
+	inboxProbePayloadLimit = (4 << 20) - 16
 )
 
 type inboxPageRequest struct {
@@ -40,7 +44,7 @@ func (s *Server) InboxItemPage(ctx context.Context, req *pb.CallReq) (*pb.JsonRe
 	}
 	items, err := s.inboxStore.ListInboxItemPage(ctx, page.Archived, page.Before, page.Limit+1)
 	if err != nil {
-		return nil, err
+		return nil, inboxReadError(err)
 	}
 	more := len(items) > page.Limit
 	if more {
@@ -49,27 +53,69 @@ func (s *Server) InboxItemPage(ctx context.Context, req *pb.CallReq) (*pb.JsonRe
 	return jsonResp(inboxPage{Items: s.inboxSessionTitles(ctx, items), More: more}, nil)
 }
 
+func (s *Server) boundedInboxReply(ctx context.Context, archived bool) (*pb.JsonResp, error) {
+	var before *state.InboxCursor
+	titles := map[[2]string]string{}
+	payload := []byte{'['}
+	for {
+		items, err := s.inboxStore.ListInboxItemPage(ctx, archived, before, inboxPageSize)
+		if err != nil {
+			return nil, inboxReadError(err)
+		}
+		items = s.enrichInboxTitles(ctx, items, titles)
+		for _, item := range items {
+			encoded, err := marshalJSON(item)
+			if err != nil {
+				return nil, status.Error(codes.DataLoss, "could not encode an Inbox item")
+			}
+			if len(payload)+1+len(encoded)+1 > inboxProbePayloadLimit {
+				return nil, status.Error(codes.ResourceExhausted, "Inbox list requires paging")
+			}
+			if len(payload) > 1 {
+				payload = append(payload, ',')
+			}
+			payload = append(payload, encoded...)
+		}
+		if len(items) < inboxPageSize {
+			return &pb.JsonResp{Payload: append(payload, ']')}, nil
+		}
+		last := items[len(items)-1]
+		before = &state.InboxCursor{CreatedAt: last.CreatedAt, ID: last.ID}
+	}
+}
+
+func inboxReadError(err error) error {
+	if st := status.FromContextError(err); st.Code() != codes.Unknown {
+		return st.Err()
+	}
+	return status.Error(codes.Internal, "could not read Inbox storage")
+}
+
 func (c *RemoteConn) listInboxItems(ctx context.Context, archived bool, legacyMethod string) ([]state.InboxItem, error) {
-	fastCtx, cancel := context.WithTimeout(ctx, inboxSingleReplyTimeout)
-	items, err := hostCall[[]state.InboxItem](fastCtx, c, legacyMethod, nil)
-	cancel()
+	items, err := c.probeInboxItems(ctx, legacyMethod)
 	if status.Code(err) != codes.ResourceExhausted {
 		return items, err
 	}
-	pageCtx, cancel := context.WithTimeout(ctx, inboxPagingTimeout)
-	defer cancel()
-	items, pageErr := c.readInboxPages(pageCtx, archived)
+	items, pageErr := c.readInboxPages(ctx, archived)
 	if status.Code(pageErr) == codes.Unimplemented {
 		return nil, err // The old owner cannot serve the oversized list in pages.
 	}
 	return items, pageErr
 }
 
+func (c *RemoteConn) probeInboxItems(ctx context.Context, method string) ([]state.InboxItem, error) {
+	ctx, cancel := context.WithTimeout(ctx, inboxSingleReplyTimeout)
+	defer cancel()
+	return inboxCall[[]state.InboxItem](ctx, c, method, json.RawMessage(boundedInboxProbe))
+}
+
 func (c *RemoteConn) readInboxPages(ctx context.Context, archived bool) ([]state.InboxItem, error) {
+	ctx, cancel := context.WithTimeout(ctx, inboxPagingTimeout)
+	defer cancel()
 	request := inboxPageRequest{Archived: archived, Limit: inboxPageSize}
 	var items []state.InboxItem
 	for {
-		page, err := hostCall[inboxPage](ctx, c, "InboxItemPage", request)
+		page, err := inboxCall[inboxPage](ctx, c, "InboxItemPage", request)
 		switch {
 		case status.Code(err) == codes.ResourceExhausted && request.Limit > 1:
 			// A page with unusually long messages may still exceed the gRPC cap.
@@ -94,4 +140,17 @@ func (c *RemoteConn) readInboxPages(ctx context.Context, archived bool) ([]state
 		}
 		request.Before = &next
 	}
+}
+
+func inboxCall[T any](ctx context.Context, c *RemoteConn, method string, args any) (T, error) {
+	var out T
+	payload, err := c.call(ctx, &pb.CallReq{Method: method}, args)
+	if err != nil {
+		return out, err
+	}
+	if err := unmarshalJSON(payload, &out); err != nil {
+		var zero T
+		return zero, status.Error(codes.DataLoss, "invalid remote Inbox reply")
+	}
+	return out, nil
 }

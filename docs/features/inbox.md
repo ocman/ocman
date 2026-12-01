@@ -35,7 +35,9 @@ change the navigation's unread indicator. Resolved permission actions are hidden
 
 The hub fetches active and archived messages from each connected machine in one
 request when they fit. If the reply exceeds the size limit, an updated hub and
-machine can retry in batches. A single message that exceeds the limit on its
+machine can retry in batches. The hub attempts the initial reads before any
+batch retries, so a large archive can't hold up another machine's first read.
+A single message that exceeds the limit on its
 own can still prevent that machine's list from loading. Older versions can
 still connect, but their lists remain subject to the single-response limit.
 
@@ -44,7 +46,8 @@ flowchart LR
     Browser[Inbox page] --> Hub[Hub HTTP list]
     Hub --> Reply[Owner single reply]
     Reply -->|Fits| Hub
-    Reply -->|Too large| Pages[Owner indexed pages]
+    Reply -->|Too large| Queue[Wait for initial reads]
+    Queue --> Pages[Owner indexed pages]
     Pages -->|Complete list| Hub
 ```
 

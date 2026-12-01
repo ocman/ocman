@@ -11,7 +11,10 @@ import (
 // Enrich the existing inbox response on its owner. The hub must not download
 // a session inventory or transcript just to label an inbox item.
 func (s *Server) inboxSessionTitles(ctx context.Context, items []state.InboxItem) []state.InboxItem {
-	titles := map[[2]string]string{}
+	return s.enrichInboxTitles(ctx, items, map[[2]string]string{})
+}
+
+func (s *Server) enrichInboxTitles(ctx context.Context, items []state.InboxItem, titles map[[2]string]string) []state.InboxItem {
 	for i := range items {
 		var session state.InboxSession
 		if items[i].Session != nil {

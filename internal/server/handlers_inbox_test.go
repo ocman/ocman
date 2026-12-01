@@ -254,6 +254,15 @@ func (f *fakeInboxRemotes) InboxItems(ctx context.Context, source string) ([]sta
 func (f *fakeInboxRemotes) ArchivedInboxItems(ctx context.Context, _ string) ([]state.InboxItem, error) {
 	return f.store.ListArchivedInboxItems(ctx)
 }
+func (f *fakeInboxRemotes) ProbeInboxItems(ctx context.Context, source string, archived bool) ([]state.InboxItem, error) {
+	if archived {
+		return f.ArchivedInboxItems(ctx, source)
+	}
+	return f.InboxItems(ctx, source)
+}
+func (f *fakeInboxRemotes) PageInboxItems(ctx context.Context, source string, archived bool) ([]state.InboxItem, error) {
+	return f.ProbeInboxItems(ctx, source, archived)
+}
 func (f *fakeInboxRemotes) MarkInboxItemRead(ctx context.Context, _, id string) error {
 	return f.store.MarkInboxItemRead(ctx, id)
 }

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -147,6 +148,25 @@ func TestRemoteInboxLargeArchive(t *testing.T) {
 	}
 }
 
+func TestBoundedInboxProbeStopsBeforeReadingTheWholeArchive(t *testing.T) {
+	store := openInboxStore(t)
+	_, err := store.raw.ExecContext(t.Context(), `WITH RECURSIVE seq(n) AS (
+		SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 101
+	) INSERT INTO inbox_item (id, title, body, created_at, archived_at, session_json)
+	SELECT printf('%03d', n), 'Archived result', ?, 1, 2, CASE WHEN n = 1 THEN '{' ELSE '' END FROM seq`, strings.Repeat("x", 64<<10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(platforms.NewRegistry(), localStubHost{}, "remote-1", "v-test").UseInboxStore(store.DB)
+	_, err = srv.ArchivedInboxItems(t.Context(), &pb.CallReq{Payload: []byte(boundedInboxProbe)})
+	if status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("bounded probe should stop before the malformed oldest row: %v", err)
+	}
+	if _, err := srv.ArchivedInboxItems(t.Context(), &pb.CallReq{}); err == nil {
+		t.Fatal("legacy request did not reach the malformed oldest row")
+	}
+}
+
 type delayedInboxClient struct {
 	pb.OcmanClient
 	pageCalls int
@@ -201,6 +221,50 @@ func TestRemoteInboxHTTPLatency(t *testing.T) {
 				t.Fatalf("paged calls = %d, want paging: %v", client.pageCalls, tc.paged)
 			}
 		})
+	}
+}
+
+type contendedInboxClient struct {
+	pb.OcmanClient
+	fastOwner bool
+	fastReply *atomic.Bool
+}
+
+func (c contendedInboxClient) Call(ctx context.Context, req *pb.CallReq, _ ...grpc.CallOption) (*pb.JsonResp, error) {
+	item := state.InboxItem{ID: "archive", ArchivedAt: 2}
+	if req.Method == "InboxItemPage" {
+		if !c.fastReply.Load() {
+			return nil, status.Error(codes.DeadlineExceeded, "pages started before the other owner's reply")
+		}
+		return jsonResp(inboxPage{Items: []state.InboxItem{item}}, nil)
+	}
+	if !c.fastOwner {
+		return nil, status.Error(codes.ResourceExhausted, "oversized list")
+	}
+	select {
+	case <-time.After(100 * time.Millisecond):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	c.fastReply.Store(true)
+	return jsonResp([]state.InboxItem{item}, nil)
+}
+
+func TestRemoteInboxHTTPProbesBeforePaging(t *testing.T) {
+	store := openInboxStore(t)
+	mgr := NewManager(platforms.NewRegistry(), hostsvc.NewRouter(localStubHost{}), nil, "opencode")
+	t.Cleanup(mgr.Stop)
+	var fastReply atomic.Bool
+	for i, source := range []string{"big-a", "big-b", "big-c", "big-d", "big-e", "big-f", "big-g", "big-h", "fits"} {
+		conn := &RemoteConn{client: contendedInboxClient{fastOwner: source == "fits", fastReply: &fastReply}, remoteID: source}
+		mgr.remotes[int64(i+1)] = &managedRemote{conn: conn, host: newRemoteHost(conn)}
+	}
+	mux := moduletest.Mount(inbox.NewModule(inbox.Deps{Store: store.DB, Remotes: func() inbox.Remotes { return mgr }}))
+	r := httptest.NewRecorder()
+	mux.ServeHTTP(r, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/inbox?archived=true", nil))
+	var response struct{ Items []inbox.ItemView }
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &response) != nil || len(response.Items) != 9 {
+		t.Fatalf("archive status %d, got %d owners' messages, want 9", r.Code, len(response.Items))
 	}
 }
 
