@@ -15,15 +15,15 @@ off **Send usage reports**. You can also [opt out before first use](#opt-out).
 
 | Report | What it contains |
 | --- | --- |
-| Daily activity | A randomly generated installation ID, the UTC date, and the Ocman version. It indicates that someone used the foreground UI that day, not how long they used it. |
+| Daily activity | A weekly installation ID, the UTC date, and the Ocman version. It indicates that someone used the foreground UI that day, not how long they used it. |
 | Daily model usage | The same installation ID, UTC date, and version, plus the total session count and session, input-token, and output-token counts by model. Only known public model names are sent. All others are grouped as `other`. The report has no separate platform field. |
-| Daily health | UTC date, Ocman version, and counts by platform for session creation, turn outcomes, and time to first visible assistant text. Health uses a random batch ID for retries, not the persistent installation ID. |
+| Daily health | UTC date, Ocman version, and counts by platform for session creation, turn outcomes, and time to first visible assistant text. Health uses a random batch ID for retries, not the weekly installation ID. |
 
 Usage reports do not include prompts, responses, source code, file paths,
 repository names, account IDs, or session IDs. Raw UI activity intervals stay
-on your machine. The installation ID stays the same across days, so reports
-from one installation can be linked over time. The reports are pseudonymous,
-not anonymous.
+on your machine. The installation ID changes every Monday at 00:00 UTC, so the
+ID links reports only within the same Monday–Sunday week. The reports are
+pseudonymous, not anonymous.
 
 ## Where reports go
 
@@ -70,8 +70,10 @@ After newly credited foreground UI time, the ordinary activity report sends only
 }
 ```
 
-The random installation UUID persists in state.db. It is not derived from an
-account, credential, hostname or hardware identifier. The date is a UTC day.
+Ocman derives the weekly ID from the Monday of the report's UTC date and a
+random secret that stays in `state.db`. The ID is not derived from an account,
+credential, hostname or hardware identifier. Sunday model summaries sent on
+Monday still use Sunday's weekly ID.
 Release versions retain supported prerelease suffixes; custom builds, commit
 hashes, branch names and build metadata become `dev`.
 
@@ -196,10 +198,13 @@ installation, date and model for model totals. Summing counts across models
 can count the same session twice. Summing daily counts yields session-days.
 
 Filter `ocman.usage.active` over the chosen UTC activity dates, deduplicate
-installation/date pairs, then count distinct installation IDs for daily, weekly
-or monthly active installations. Do not sum daily uniques into weekly uniques or
-count raw events as people. Use each installation's latest report in the period
-for version breakdowns that must sum to the total.
+installation/date pairs, then count distinct IDs per day or per Monday–Sunday
+UTC week. Do not sum daily uniques into weekly uniques or count raw events as
+people. The same installation has a different ID in each week, so monthly unique
+installations and cross-week retention cannot be measured from these IDs. Use
+each ID's latest report within the day or week for version breakdowns that must
+sum to the total. An upgrade from a version that sent a persistent ID can count
+the same installation twice in the upgrade week.
 
 Keep installation IDs and IPs as log attributes or structured metadata, not
 indexed Loki labels, OTEL resource attributes or Prometheus metric labels.
@@ -213,7 +218,7 @@ flowchart LR
     UI[Foreground UI time] --> Local[Local activity accounting]
     Local --> Worker[usagecollection worker]
     Settings[Instance opt-out] --> Worker
-    Worker -->|ID, UTC date, version| Relay[Relay usage routes]
+    Worker -->|Weekly ID, UTC date, version| Relay[Relay usage routes]
     Summary[Owner-local analytics summaries] -->|Closed UTC day; usage reporting enabled| Worker
     Worker -->|Daily session counts and tokens by model| Relay
     Lifecycle[Session creation and live turns] -->|Daily counters and timing buckets| Worker
@@ -221,7 +226,7 @@ flowchart LR
     Forward --> Backend[Operator's logs backend]
 ```
 
-`internal/usagecollection` owns the setting, ID, pending date and checkpoint.
+`internal/usagecollection` owns the setting, local ID seed, pending date and checkpoint.
 `internal/analytics` signals ordinary reporting after newly credited foreground time.
 `internal/usagewire` defines the report and strict decoder. `internal/relay`
 validates/rate-limits intake. `internal/usageforward` exports SDK-created log

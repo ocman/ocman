@@ -25,7 +25,7 @@ it('documents collection and saves an instance-wide opt-out', async () => {
   mount();
   const toggle = screen.getByRole('checkbox', { name: 'Send usage reports' });
   await waitFor(() => expect(toggle).toBeChecked());
-  expect(screen.getByText(/persistent random installation ID/)).toBeVisible();
+  expect(screen.getByText(/installation ID that changes every Monday at 00:00 UTC/)).toBeVisible();
   expect(screen.getByText(/daily totals for active sessions and input\/output tokens by model/)).toBeVisible();
   expect(screen.getByText(/source-IP security events/)).toBeVisible();
   expect(screen.getByText('0.275.0')).toBeVisible();

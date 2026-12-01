@@ -2,6 +2,7 @@ package usagecollection
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"time"
@@ -14,7 +15,7 @@ import (
 const EnabledSetting = "usage.collection_enabled"
 
 var Schema = state.ModuleSchema{
-	Module: "usage-collection", Tables: []string{"usage_collection"},
+	Module: "usage-collection", Tables: []string{"usage_collection", "usage_identity"},
 	Migrations: []func(*sql.Tx) error{func(tx *sql.Tx) error {
 		_, err := tx.Exec(`CREATE TABLE usage_collection (
 		 id INTEGER PRIMARY KEY CHECK(id=1), installation_id TEXT NOT NULL,
@@ -23,6 +24,13 @@ var Schema = state.ModuleSchema{
 	}, func(tx *sql.Tx) error {
 		_, err := tx.Exec(`ALTER TABLE usage_collection ADD COLUMN daily_from TEXT NOT NULL DEFAULT '';
 		 ALTER TABLE usage_collection ADD COLUMN daily_sent TEXT NOT NULL DEFAULT '';`)
+		return err
+	}, func(tx *sql.Tx) error {
+		// Keep the new key separate from the legacy ID, which has already been sent.
+		if _, err := tx.Exec(`CREATE TABLE usage_identity (id INTEGER PRIMARY KEY CHECK(id=1), seed TEXT NOT NULL)`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`INSERT INTO usage_identity(id,seed) VALUES(1,?)`, rand.Text())
 		return err
 	}},
 }
@@ -36,7 +44,9 @@ func (m *Module) record(ctx context.Context, day string) error {
 
 func (m *Module) pending(ctx context.Context, now time.Time) (*usagewire.Report, error) {
 	var report usagewire.Report
-	err := m.deps.Store.SQL().QueryRowContext(ctx, `SELECT installation_id,pending_date FROM usage_collection WHERE id=1`).Scan(&report.InstallationID, &report.Date)
+	var seed string
+	err := m.deps.Store.SQL().QueryRowContext(ctx, `SELECT seed,pending_date FROM usage_collection
+	 CROSS JOIN usage_identity WHERE usage_collection.id=1 AND usage_identity.id=1`).Scan(&seed, &report.Date)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -49,6 +59,7 @@ func (m *Module) pending(ctx context.Context, now time.Time) (*usagewire.Report,
 	if report.Date != now.UTC().Format(time.DateOnly) {
 		return nil, m.clearPending(ctx) // Do not replay offline activity or obsolete dates.
 	}
+	report.InstallationID = weeklyUsageID(seed, now)
 	report.Version = usagewire.NormalizeVersion(m.deps.Version())
 	return &report, nil
 }

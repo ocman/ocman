@@ -65,9 +65,11 @@ func (m *Module) dailyReport(ctx context.Context, day time.Time) (*usagewire.Rep
 		return nil, ""
 	}
 	report := &usagewire.Report{Date: day.Format(time.DateOnly), Version: usagewire.NormalizeVersion(m.deps.Version())}
-	var from, sent string
-	if err := db.QueryRowContext(ctx, `SELECT installation_id,daily_from,daily_sent FROM usage_collection WHERE id=1`).Scan(&report.InstallationID, &from, &sent); err != nil || report.Date < from || report.Date <= sent {
+	var seed, from, sent string
+	if err := db.QueryRowContext(ctx, `SELECT seed,daily_from,daily_sent FROM usage_collection
+	 CROSS JOIN usage_identity WHERE usage_collection.id=1 AND usage_identity.id=1`).Scan(&seed, &from, &sent); err != nil || report.Date < from || report.Date <= sent {
 		return nil, ""
 	}
+	report.InstallationID = weeklyUsageID(seed, day)
 	return report, url + "/daily"
 }

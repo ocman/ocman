@@ -5,11 +5,89 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/usagewire"
 )
+
+func TestUsageIdentityRotatesByMondayUTCOfReportDate(t *testing.T) {
+	const legacyID = "3f70f326-5593-4b78-a31f-c67a23920334"
+	path := filepath.Join(t.TempDir(), "state.db")
+	legacy := Schema
+	legacy.Tables = []string{"usage_collection"}
+	legacy.Migrations = legacy.Migrations[:2]
+	db, err := state.Open(path, legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.SQL().ExecContext(t.Context(), `INSERT INTO usage_collection(id,installation_id,daily_from)
+		VALUES(1,?,'2026-12-01')`, legacyID)
+	if closeErr := db.Close(); err != nil || closeErr != nil {
+		t.Fatalf("seed pre-upgrade state: insert=%v, close=%v", err, closeErr)
+	}
+	db, err = state.Open(path, Schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	reports := make(chan usagewire.Report, 5)
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var report usagewire.Report
+		if err := json.NewDecoder(r.Body).Decode(&report); err != nil {
+			t.Error(err)
+		}
+		reports <- report
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(relay.Close)
+	deps := Deps{Store: db, RelayURL: func() string { return relay.URL }, Daily: func(context.Context, time.Time) (usagewire.Daily, error) {
+		return usagewire.Daily{Sessions: 1, Models: []usagewire.ModelUsage{{Model: "gpt-5.4", Sessions: 1}}}, nil
+	}}
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC) // Monday
+	m := NewModule(deps)
+	m.now = func() time.Time { return now }
+	activity := func() {
+		m.RecordActivity(t.Context())
+		m.sendPending(t.Context())
+	}
+	activity()
+	m = NewModule(deps) // Same state across a restart.
+	m.now = func() time.Time { return now }
+	now = time.Date(2027, 1, 4, 0, 45, 0, 0, time.FixedZone("UTC+1", 3600)) // Still Sunday UTC.
+	activity()
+	now = now.Add(15 * time.Minute) // Monday 00:00 UTC, after the send backoff.
+	activity()
+	m.sendDaily(t.Context()) // Sunday's summary must use Sunday's ID.
+	now = now.AddDate(0, 0, 1)
+	m.sendDaily(t.Context())
+
+	wantDates := []string{"2026-12-28", "2027-01-03", "2027-01-04", "2027-01-03", "2027-01-04"}
+	if len(reports) != len(wantDates) {
+		t.Fatalf("got %d reports, want %d", len(reports), len(wantDates))
+	}
+	var ids []string
+	for i, date := range wantDates {
+		report := <-reports
+		day, err := time.Parse(time.DateOnly, date)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.Date != date || (report.Daily != nil) != (i >= 3) || !report.Valid(day.AddDate(0, 0, 1)) {
+			t.Fatalf("unexpected report %d: %+v", i, report)
+		}
+		ids = append(ids, report.InstallationID)
+	}
+	if ids[0] != ids[1] || ids[1] != ids[3] || ids[2] != ids[4] || ids[1] == ids[2] {
+		t.Errorf("usage IDs do not match the report weeks: %v", ids)
+	}
+	if ids[0] == legacyID || ids[2] == legacyID {
+		t.Error("an upgraded client still sent its old persistent ID")
+	}
+}
 
 func TestStaleActivityDoesNotResetDailyEligibilityOnRestart(t *testing.T) {
 	m, _ := fixture(t)
