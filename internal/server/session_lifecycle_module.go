@@ -45,7 +45,7 @@ func (s *Server) sessionLifecycleModule() *sessionlifecycle.Module {
 				return sessionlifecycle.DraftParent{Platform: parent.Session.Platform, SessionID: parent.Session.ID}, nil
 			},
 			RecordDraftCreator: func(ctx context.Context, platform, id string, parent sessionlifecycle.DraftParent) error {
-				_, err := mcpSessions.recordCreator(ctx, internalmcp.CreatedSession{Platform: platform, SessionID: id}, &db.Session{ID: parent.SessionID, Platform: parent.Platform})
+				_, err := mcpSessions.finalizeCreatedSession(ctx, internalmcp.CreatedSession{Platform: platform, SessionID: id}, &db.Session{ID: parent.SessionID, Platform: parent.Platform})
 				return err
 			},
 			Platforms: func() []platforms.Platform {
