@@ -18,6 +18,9 @@ func TestPendingCodexTitleExpiresAfterInactivity(t *testing.T) {
 		t.Fatalf("active title = %q", got)
 	}
 	h.rememberTitleAt("new", "New review", now.Add(25*time.Hour))
+	if _, exists := h.pendingTitles["abandoned"]; exists {
+		t.Fatal("creation did not prune the abandoned title before it was read")
+	}
 	abandoned := &codexappserver.Thread{ID: "abandoned", Preview: "Abandoned prompt"}
 	if got := h.sessionTitleAt(abandoned, now.Add(25*time.Hour)); got != "Abandoned prompt" {
 		t.Fatalf("expired title = %q", got)
