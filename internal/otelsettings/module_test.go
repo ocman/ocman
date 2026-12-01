@@ -3,9 +3,12 @@ package otelsettings
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/ocman/ocman/internal/module/moduletest"
+	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/state/statetest"
 )
 
@@ -42,5 +45,40 @@ func TestExportSetting(t *testing.T) {
 	mux = moduletest.Mount(&Module{})
 	if r := moduletest.Do(mux, http.MethodGet, "/api/settings/otel-export", "", ""); r.Code != http.StatusServiceUnavailable {
 		t.Fatalf("no state database: got %d", r.Code)
+	}
+}
+
+func TestExportOptOutDoesNotChangeConfigOnDisk(t *testing.T) {
+	path := statetest.Path(t)
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	config := []byte("version: 1\nsettings:\n  sharing_enabled: false\n")
+	if err := os.WriteFile(configPath, config, 0600); err != nil {
+		t.Fatal(err)
+	}
+	open := func() *state.DB {
+		t.Helper()
+		db, err := state.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		if err := db.EnableFileConfig(t.Context(), configPath); err != nil {
+			t.Fatal(err)
+		}
+		return db
+	}
+	db := open()
+	res := moduletest.Do(moduletest.Mount(&Module{Store: db}), http.MethodPost, "/api/settings/otel-export", `{"allowed":false}`, "")
+	if res.Code != http.StatusOK {
+		t.Fatalf("save failed: %s", res.Body.String())
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(configPath); err != nil || string(got) != string(config) {
+		t.Fatalf("save changed downgrade-compatible config: %q, err=%v", got, err)
+	}
+	if allowed, err := Allowed(t.Context(), open()); err != nil || allowed {
+		t.Fatalf("reopened preference: allowed=%v, err=%v", allowed, err)
 	}
 }

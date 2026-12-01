@@ -8,9 +8,17 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"github.com/ocman/ocman/internal/otelsettings"
+	"github.com/ocman/ocman/internal/startup"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/telemetry"
 )
+
+func telemetryStartupError(err error, guiMode bool) error {
+	if guiMode {
+		return err
+	}
+	return &startup.ExitError{Err: err}
+}
 
 type telemetryStartup struct {
 	start    func(context.Context, bool) (telemetry.ShutdownFunc, error)

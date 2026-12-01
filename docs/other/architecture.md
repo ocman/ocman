@@ -208,7 +208,7 @@ flowchart LR
   session-context notifications and opens an owner-qualified session route on click.
 - **Telemetry collector.** Optional OTLP/HTTP export of traces, metrics,
   and batched Logrus logs through `internal/telemetry`. The Privacy & usage
-  settings page saves the export preference through `internal/otelsettings`.
+  settings page saves the export preference to `state.db` through `internal/otelsettings`.
   Startup reads it before creating exporters. Logs retain structured
   fields and span context, console output stays enabled, and shutdown flushes
   all three signals. The bundled LGTM stack routes logs to Loki. SQLite handles

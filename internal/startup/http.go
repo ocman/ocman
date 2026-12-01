@@ -15,6 +15,13 @@ import (
 
 type httpKey struct{}
 
+// ExitError tells Run to close the startup gateway and return the error
+// immediately rather than serving diagnostics until canceled.
+type ExitError struct{ Err error }
+
+func (e *ExitError) Error() string { return e.Err.Error() }
+func (e *ExitError) Unwrap() error { return e.Err }
+
 // OwnsListener reports whether Run owns the listener across application startup
 // failures. Only standalone application servers may close it themselves.
 func OwnsListener(ctx context.Context) bool {
@@ -61,7 +68,8 @@ func Run(ctx context.Context, ln net.Listener, assets fs.FS, compose func(contex
 	}()
 	Report(ctx, "Opening databases", 0, 0)
 	err := compose(ctx)
-	if err != nil && ctx.Err() == nil && p.Snapshot().State != "ready" {
+	var exit *ExitError
+	if err != nil && ctx.Err() == nil && p.Snapshot().State != "ready" && !errors.As(err, &exit) {
 		log.WithError(err).Error("startup failed; application remains unavailable")
 		p.finish("failed", "Startup failed. Check the server logs before restarting.")
 		<-ctx.Done()

@@ -24,7 +24,6 @@ var fileSettingKeys = map[string]bool{
 	"projects.idle_timeout_minutes": true,
 	"sharing_enabled":               true,
 	"usage.collection_enabled":      true,
-	"telemetry.export_allowed":      true,
 	"beta.factory":                  true,
 	"pr_prompt_template":            true,
 	"issue_prompt_template":         true,

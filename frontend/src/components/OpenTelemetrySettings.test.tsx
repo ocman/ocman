@@ -9,9 +9,13 @@ vi.mock('../lib/api.requests', () => ({ fetchJSON: vi.fn(), postJSON: vi.fn() })
 beforeEach(() => vi.resetAllMocks());
 
 function mount() {
+  return mountWithClient().toggle;
+}
+
+function mountWithClient() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   render(<QueryClientProvider client={client}><OpenTelemetrySettings /></QueryClientProvider>);
-  return screen.getByRole('checkbox', { name: 'Allow OpenTelemetry export' });
+  return { client, toggle: screen.getByRole('checkbox', { name: 'Allow OpenTelemetry export' }) };
 }
 
 it('saves the opt-out without claiming export has stopped before restart', async () => {
@@ -47,4 +51,17 @@ it('offers a retry if loading fails', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   await waitFor(() => expect(toggle).toBeEnabled());
   expect(toggle).not.toBeChecked();
+});
+
+it('retries the original choice after a save commits but its response is lost', async () => {
+  vi.mocked(fetchJSON).mockResolvedValueOnce({ allowed: true, active: true }).mockResolvedValue({ allowed: false, active: true });
+  vi.mocked(postJSON).mockRejectedValueOnce(new Error('response lost')).mockResolvedValue({ allowed: false, active: true });
+  const { client, toggle } = mountWithClient();
+  await waitFor(() => expect(toggle).toBeChecked());
+  fireEvent.click(toggle);
+  const retry = await screen.findByRole('button', { name: 'Retry' });
+  await client.refetchQueries();
+  await waitFor(() => expect(toggle).not.toBeChecked());
+  fireEvent.click(retry);
+  expect(postJSON).toHaveBeenNthCalledWith(2, '/api/settings/otel-export', { allowed: false });
 });

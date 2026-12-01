@@ -191,7 +191,7 @@ func run() {
 		}
 		if err := diagnostics.init(ctx, stateDB); err != nil {
 			cancel()
-			return err
+			return telemetryStartupError(err, *guiMode)
 		}
 		historyDB, err := openApplicationHistory(ctx, stateDB, stateDBPath, *historyPath, os.Getenv)
 		if err != nil {

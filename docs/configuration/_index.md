@@ -486,9 +486,10 @@ an OTLP collector. Empty or unset disables telemetry export.
 
 To stop diagnostic export even when a collector is configured, turn off
 **Allow OpenTelemetry export** under **Settings → Privacy & usage**, then
-restart Ocman. To disable it before startup, set
-`settings.telemetry.export_allowed: false` in the configuration file. This
-setting applies to the current instance and does not change usage reporting.
+restart Ocman. Ocman saves the preference in `state.db` for this instance. It
+does not change usage reporting. Older versions ignore the switch. Before
+downgrading to a version without it, remove `--otel` and unset
+`OTEL_EXPORTER_OTLP_ENDPOINT` to keep export off.
 
 ocman exports OTLP/HTTP only; use an `http://` or `https://` endpoint, normally on
 port 4318. OTLP/gRPC is not supported. A `grpc(s)://` or bare `host:port` endpoint,
