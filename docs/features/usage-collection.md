@@ -73,7 +73,10 @@ After newly credited foreground UI time, the ordinary activity report sends only
 Ocman derives the weekly ID from the Monday of the report's UTC date and a
 random secret that stays in `state.db`. The ID is not derived from an account,
 credential, hostname or hardware identifier. Sunday model summaries sent on
-Monday still use Sunday's weekly ID.
+Monday still use Sunday's weekly ID. After an upgrade from a version that sent
+a persistent ID, eligible model summaries still go out, but use the weekly ID
+even if the matching activity report used the old ID. Those reports cannot be
+joined by ID and date. The new version never sends the old ID.
 Release versions retain supported prerelease suffixes; custom builds, commit
 hashes, branch names and build metadata become `dev`.
 
@@ -204,7 +207,10 @@ people. The same installation has a different ID in each week, so monthly unique
 installations and cross-week retention cannot be measured from these IDs. Use
 each ID's latest report within the day or week for version breakdowns that must
 sum to the total. An upgrade from a version that sent a persistent ID can count
-the same installation twice in the upgrade week.
+the same installation twice in the upgrade week. If a relay accepted a report
+but its acknowledgement was lost just before an upgrade, a retry can also send
+the same date under the new ID. Deduplicating by ID and date won't catch that
+duplicate, so daily activity counts or model totals can be inflated.
 
 Keep installation IDs and IPs as log attributes or structured metadata, not
 indexed Loki labels, OTEL resource attributes or Prometheus metric labels.

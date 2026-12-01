@@ -23,8 +23,10 @@ func TestUsageIdentityRotatesByMondayUTCOfReportDate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.SQL().ExecContext(t.Context(), `INSERT INTO usage_collection(id,installation_id,daily_from)
-		VALUES(1,?,'2026-12-01')`, legacyID)
+	// The old client acknowledged Sunday's activity before upgrading. Its model
+	// summary is still eligible, but must not be sent with the legacy public ID.
+	_, err = db.SQL().ExecContext(t.Context(), `INSERT INTO usage_collection(id,installation_id,daily_from,sent_date)
+		VALUES(1,?,'2026-12-01','2026-12-27')`, legacyID)
 	if closeErr := db.Close(); err != nil || closeErr != nil {
 		t.Fatalf("seed pre-upgrade state: insert=%v, close=%v", err, closeErr)
 	}
@@ -50,6 +52,14 @@ func TestUsageIdentityRotatesByMondayUTCOfReportDate(t *testing.T) {
 	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC) // Monday
 	m := NewModule(deps)
 	m.now = func() time.Time { return now }
+	m.sendDaily(t.Context()) // First send after upgrade: keep Sunday's summary under a weekly ID.
+	if len(reports) != 1 {
+		t.Fatalf("got %d reports after upgrade, want Sunday's summary", len(reports))
+	}
+	summary := <-reports
+	if summary.Date != "2026-12-27" || summary.Daily == nil || !summary.Valid(now) || summary.InstallationID == legacyID {
+		t.Fatalf("unexpected Sunday summary after upgrade: %+v", summary)
+	}
 	activity := func() {
 		m.RecordActivity(t.Context())
 		m.sendPending(t.Context())
@@ -86,6 +96,9 @@ func TestUsageIdentityRotatesByMondayUTCOfReportDate(t *testing.T) {
 	}
 	if ids[0] == legacyID || ids[2] == legacyID {
 		t.Error("an upgraded client still sent its old persistent ID")
+	}
+	if summary.InstallationID == ids[0] {
+		t.Error("pre-upgrade Sunday summary used the new Monday's ID")
 	}
 }
 
