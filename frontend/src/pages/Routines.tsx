@@ -9,6 +9,7 @@ import { DataTable } from '../components/DataTable';
 import { RoutineStateBadge } from '../components/RoutineStateBadge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/Tabs';
 import { api, type Routine } from '../lib/api';
+import { APIError } from '../lib/api.requests';
 import { useRoutineByID, useRoutineLists } from '../lib/routineQueries';
 import { RoutineHistoryDrawer } from './RoutineHistoryDrawer';
 import { RoutineEditorDrawer } from './RoutineEditorDrawer';
@@ -26,7 +27,7 @@ export function Routines() {
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get('tab') === 'inboxes' ? 'inboxes' : 'routines';
   // Both lists poll while the page is visible (react-query pauses hidden tabs).
-  const { routines, inboxes, routineList, inboxList, loading, ready, loadError, refreshKey, reload: load } = useRoutineLists();
+  const { routines, inboxes, routineList, inboxList, ready, loadError, refreshKey, reload: load } = useRoutineLists();
   const historyId = tab === 'routines' ? searchParams.get('routine') ?? undefined : undefined;
   const inboxId = tab === 'inboxes' ? searchParams.get('inbox') : null;
   const deliveryId = inboxId ? searchParams.get('delivery') ?? undefined : undefined;
@@ -108,9 +109,11 @@ export function Routines() {
       {error && !showForm && !unavailable && <InlineAlert onRetry={retry} retrying={routineList.isFetching || inboxList.isFetching}>{error}</InlineAlert>}
       {showForm && <RoutineEditorDrawer inboxes={inboxes} onClose={() => setShowForm(false)} onSaved={saved} onRefresh={refreshAfterSave} />}
       {runRoutine && <RoutineRunDialog routine={runRoutine} onClose={() => setRunRoutine(undefined)} onStarted={() => { setRunRoutine(undefined); void refreshAfterSave(); }} />}
-      {historyRoutine && (ready || historyRoutine.deleted) && <RoutineHistoryDrawer key={historyRoutine.id} routine={historyRoutine} inboxes={inboxes} activeTab={detailTab} onTabChange={(view) => selectRoutine(historyRoutine.id, view)} refreshKey={refreshKey} onRefresh={refreshAfterSave} onSaved={saved} onClose={() => selectRoutine()} />}
-      {historyId && !historyRoutine && !loading && !error && retainedRoutine.isError && <p role="alert">This routine is unavailable.</p>}
-      {tab === 'inboxes' && (selectedInbox || creatingInbox) && <WebhookInboxDrawer key={selectedInbox?.id ?? 'new'} inbox={selectedInbox ?? null} deliveryId={deliveryId} routines={routines} onClose={() => selectedInbox ? selectInbox() : setCreatingInbox(false)} onChange={() => void load().catch((err: Error) => setError(err.message))} onEditRoutine={openSettings} />}
+      {!creatingInbox && historyRoutine && (ready || historyRoutine.deleted) && <RoutineHistoryDrawer key={historyRoutine.id} routine={historyRoutine} inboxes={inboxes} activeTab={detailTab} onTabChange={(view) => selectRoutine(historyRoutine.id, view)} refreshKey={refreshKey} onRefresh={refreshAfterSave} onSaved={saved} onClose={() => selectRoutine()} />}
+      {historyId && !historyRoutine && retainedRoutine.isError && (retainedRoutine.error instanceof APIError && retainedRoutine.error.status === 404
+        ? <p role="alert">This routine is unavailable.</p>
+        : <InlineAlert onRetry={() => void retainedRoutine.refetch()} retrying={retainedRoutine.isFetching}>{retainedRoutine.error.message}</InlineAlert>)}
+      {(creatingInbox || selectedInbox) && <WebhookInboxDrawer key={creatingInbox ? 'new' : selectedInbox?.id} inbox={creatingInbox ? null : selectedInbox ?? null} deliveryId={deliveryId} routines={routines} onClose={() => creatingInbox ? setCreatingInbox(false) : selectInbox()} onChange={() => void load().catch((err: Error) => setError(err.message))} onEditRoutine={openSettings} />}
       {inboxId && !selectedInbox && inboxList.isSuccess && <p role="alert">This webhook inbox is unavailable.</p>}
 
       <TabsContent value="routines" className={styles.panel}>

@@ -56,7 +56,6 @@ func TestCanonicalSessionLinkResolvesOnHubWithoutOwnerLocalPlatform(t *testing.T
 	id := "ocm_" + uuid.NewString()
 	remote := &taskIdentityPlatform{fakePlatform: &fakePlatform{PlatformID: "r-remote:test"}, info: platforms.SessionIdentity{ID: id, OwnerID: "remote", Platform: "test", SourceKey: "remote-source", Origin: "external", CreationState: "ready"}}
 	s.registry.Register(remote)
-	s.registry.RememberSessions(remote.ID(), []db.Session{{ID: id}})
 	req := httptest.NewRequest(http.MethodGet, "/api/session/"+id+"/info", nil)
 	req.SetPathValue("id", id)
 	w := httptest.NewRecorder()

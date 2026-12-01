@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { api, type Routine } from '../lib/api';
 import type { WebhookDelivery, WebhookInbox } from '../lib/api.types';
 import { WebhookInboxDrawer } from './WebhookInboxDrawer';
+import { ConfirmProvider } from '../components/ConfirmDialog';
 import { decodeFilters, deliveryHint, describeFilters, encodeFilters, outcomes, triggerFor, triggerLabel } from '../lib/webhookFilters';
 
 vi.mock('../lib/api', () => ({ api: { getWebhookRelay: vi.fn(), webhookInboxes: { create: vi.fn(), update: vi.fn(), rotate: vi.fn(), revoke: vi.fn(), deliveries: vi.fn(), redeliver: vi.fn() } } }));
@@ -110,7 +111,7 @@ describe('delivery log helpers', () => {
 
 function renderDrawer(props: Partial<Parameters<typeof WebhookInboxDrawer>[0]> = {}) {
   const all = { inbox, routines: [routine], onClose: vi.fn(), onChange: vi.fn(), onEditRoutine: vi.fn(), ...props };
-  render(<MemoryRouter><WebhookInboxDrawer {...all} /></MemoryRouter>);
+  render(<MemoryRouter><ConfirmProvider><WebhookInboxDrawer {...all} /></ConfirmProvider></MemoryRouter>);
   return all;
 }
 

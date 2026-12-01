@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button, ButtonGroup } from '../components/Control';
 import { EmptyState } from '../components/EmptyState';
@@ -23,19 +23,33 @@ export function WebhookDeliveryLog({ inboxId, deliveryId, routineName }: { inbox
     if (id) params.set('delivery', id); else params.delete('delivery');
     return `?${params}`;
   };
-  const [deliveries, setDeliveries] = useState<WebhookDelivery[]>();
+  const [result, setResult] = useState<{ deliveryId?: string; rows: WebhookDelivery[] }>();
+  const deliveries = result?.deliveryId === deliveryId ? result?.rows : undefined;
+  const request = useRef<AbortController | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [redelivering, setRedelivering] = useState('');
   const [replayId, setReplayId] = useState('');
   const [redelivered, setRedelivered] = useState(false);
   const load = useCallback(async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
     setError('');
-    try { setDeliveries(await api.webhookInboxes.deliveries(inboxId, undefined, deliveryId)); } catch (err) { setError(err instanceof Error ? err.message : 'Could not load deliveries.'); } finally { setLoading(false); }
+    try {
+      const rows = await api.webhookInboxes.deliveries(inboxId, controller.signal, deliveryId);
+      if (!controller.signal.aborted) setResult({ deliveryId, rows });
+    } catch (err) {
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Could not load deliveries.');
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
   }, [inboxId, deliveryId]);
+  const latestLoad = useRef(load);
+  useEffect(() => { latestLoad.current = load; }, [load]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount/inbox change; load() sets its loading flag before the request
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); return () => request.current?.abort(); }, [load]);
   const redeliver = async (deliveryId: string) => {
     if (!window.confirm('Redeliver this webhook? Every matching routine runs again.')) return;
     setRedelivering(deliveryId);
@@ -50,7 +64,7 @@ export function WebhookDeliveryLog({ inboxId, deliveryId, routineName }: { inbox
       setRedelivering('');
     }
     setRedelivered(true);
-    await load();
+    if (!request.current?.signal.aborted) await latestLoad.current();
   };
 
   return (

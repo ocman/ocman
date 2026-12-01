@@ -87,6 +87,9 @@ func TestRoutineToolActions(t *testing.T) {
 	if !strings.Contains(testutil.ResultText(created), `"url": "/routines?routine=routine-1\u0026view=settings"`) {
 		t.Fatalf("create missing settings link: %s", testutil.ResultText(created))
 	}
+	if !strings.Contains(testutil.ResultText(created), `"url_scope": "serving_dashboard"`) {
+		t.Fatalf("create missing dashboard scope: %s", testutil.ResultText(created))
+	}
 
 	for _, action := range []string{"get", "run", "history", "delete"} {
 		result := testutil.CallTool(t, srv, "routines", map[string]any{"action": action, "routine_id": "routine-1"})

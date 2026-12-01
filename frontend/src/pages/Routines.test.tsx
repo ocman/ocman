@@ -14,10 +14,11 @@ import type { PlatformCapabilityEntry, RoutineRun, WebhookInbox } from '../lib/a
 import { useMachinePlatforms } from '../lib/useCapabilities';
 import { ROUTINES_POLL_MS } from '../lib/routineQueries';
 import { ConfirmProvider } from '../components/ConfirmDialog';
+import { APIError } from '../lib/api.requests';
 
 vi.mock('../lib/headerContext', () => ({ usePageTitle: vi.fn() }));
 vi.mock('../lib/useCapabilities', () => ({ useMachinePlatforms: vi.fn(() => []) }));
-vi.mock('../lib/api', () => ({ api: { projects: vi.fn(), sessions: vi.fn(), agents: vi.fn(), sessionModels: vi.fn(), prepareSession: vi.fn(), routines: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), run: vi.fn(), history: vi.fn(), stats: vi.fn() }, webhookInboxes: { list: vi.fn(), deliveries: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn() } } }));
+vi.mock('../lib/api', () => ({ api: { projects: vi.fn(), sessions: vi.fn(), agents: vi.fn(), sessionModels: vi.fn(), prepareSession: vi.fn(), getWebhookRelay: vi.fn().mockResolvedValue({ relayUrl: 'https://relay', hasEnrollmentToken: true }), routines: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), run: vi.fn(), history: vi.fn(), stats: vi.fn() }, webhookInboxes: { list: vi.fn(), deliveries: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn(), redeliver: vi.fn() } } }));
 
 const routine: Routine = {
   id: 'routine-1', name: 'Morning check', prompt: 'Inspect the build', directory: '/repo', remoteId: 'local',
@@ -35,7 +36,7 @@ const inbox: WebhookInbox = {
 function LocationProbe() {
   const location = useLocation();
   const navigate = useNavigate();
-  return <><output data-testid="location">{location.pathname}{location.search}</output><button onClick={() => navigate(-1)}>Back</button></>;
+  return <><output data-testid="location">{location.pathname}{location.search}</output><button onClick={() => navigate(-1)}>Back</button><button onClick={() => navigate(1)}>Forward</button></>;
 }
 
 function withConfirm(ui: ReactElement) {
@@ -195,7 +196,7 @@ describe('Routines', () => {
   });
 
   it('reports an unavailable routine link', async () => {
-    vi.mocked(api.routines.get).mockRejectedValueOnce(new Error('not found'));
+    vi.mocked(api.routines.get).mockRejectedValueOnce(new APIError('not found', 404));
     renderWithQuery(<MemoryRouter initialEntries={['/routines?routine=missing']}><Routines /></MemoryRouter>);
     expect(await screen.findByRole('alert')).toHaveTextContent('This routine is unavailable.');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -207,6 +208,15 @@ describe('Routines', () => {
     const drawer = await screen.findByRole('dialog', { name: routine.name });
     expect(await within(drawer).findByText('agent stopped')).toBeVisible();
     expect(within(drawer).queryByRole('tab', { name: 'Settings' })).not.toBeInTheDocument();
+  });
+  it('retries the detail lookup when retained history cannot load', async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.routines.list).mockResolvedValue([]);
+    vi.mocked(api.routines.get).mockRejectedValueOnce(new Error('Connection lost')).mockResolvedValueOnce({ ...routine, deleted: true });
+    renderWithQuery(<MemoryRouter initialEntries={['/routines?routine=routine-1']}><Routines /></MemoryRouter>);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Connection lost');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('dialog', { name: routine.name })).toBeVisible();
   });
   it('keeps settings edits when switching between drawer tabs', async () => {
     const user = userEvent.setup();
@@ -630,10 +640,45 @@ describe('Routines', () => {
 
     const drawer = await screen.findByRole('dialog', { name: 'Inbox: forgejo' });
     expect(await within(drawer).findByText('Old payload')).toBeVisible();
-    expect(api.webhookInboxes.deliveries).toHaveBeenCalledWith('inbox-1', undefined, 'old/1');
+    expect(api.webhookInboxes.deliveries).toHaveBeenCalledWith('inbox-1', expect.any(AbortSignal), 'old/1');
     await user.click(within(drawer).getByRole('button', { name: 'Close webhook drawer' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent('/routines?tab=inboxes&remoteId=local');
+  });
+
+  it('keeps a new inbox draft when browser history opens an existing inbox', async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.webhookInboxes.list).mockResolvedValue([inbox]);
+    renderWithQuery(<MemoryRouter initialEntries={['/routines?tab=inboxes', '/routines?tab=inboxes&inbox=inbox-1']} initialIndex={0}><LocationProbe /><Routines /></MemoryRouter>);
+    await user.click(await screen.findByRole('button', { name: 'New inbox' }));
+    const form = await screen.findByRole('dialog', { name: 'New webhook inbox' });
+    await user.type(within(form).getByLabelText('Name'), 'Draft name');
+    fireEvent.click(screen.getByText('Forward'));
+    expect(screen.getByTestId('location')).toHaveTextContent('inbox=inbox-1');
+    expect(within(form).getByLabelText('Name')).toHaveValue('Draft name');
+    await user.click(within(form).getByRole('button', { name: 'Close webhook drawer' }));
+    await user.click(await screen.findByRole('button', { name: 'Discard changes' }));
+    expect(await screen.findByRole('dialog', { name: 'Inbox: forgejo' })).toBeVisible();
+  });
+
+  it('keeps a pending replay locked across delivery navigation', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(true);
+    vi.mocked(api.webhookInboxes.list).mockResolvedValue([inbox]);
+    vi.mocked(api.webhookInboxes.deliveries).mockImplementation(async (_id, _signal, deliveryId) => [{
+      deliveryId: deliveryId ?? 'd1', accepted: true, acceptedAt: 1, attempts: 1, lastError: '', headers: '{}', body: 'payload', dispatches: [],
+    }]);
+    let finish!: (value: { deliveryId: string }) => void;
+    vi.mocked(api.webhookInboxes.redeliver).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    renderWithQuery(<MemoryRouter initialEntries={['/routines?tab=inboxes&inbox=inbox-1&delivery=d1']}><Routines /></MemoryRouter>);
+    const drawer = await screen.findByRole('dialog', { name: 'Inbox: forgejo' });
+    await user.click(await within(drawer).findByRole('button', { name: 'Redeliver' }));
+    await user.click(within(drawer).getByRole('link', { name: 'Recent deliveries' }));
+    await user.click(await within(drawer).findByText('received'));
+    expect(await within(drawer).findByRole('button', { name: 'Redeliver' })).toBeDisabled();
+    expect(api.webhookInboxes.redeliver).toHaveBeenCalledTimes(1);
+    finish({ deliveryId: 'replay-1' });
+    expect(await within(drawer).findByRole('link', { name: 'View replay' })).toHaveAttribute('href', '/routines?tab=inboxes&inbox=inbox-1&delivery=replay-1');
   });
 
   it('does not open a creation form for an unavailable webhook inbox link', async () => {

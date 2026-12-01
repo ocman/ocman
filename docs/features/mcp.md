@@ -190,7 +190,9 @@ If creation succeeds but setup or prompt delivery fails, the error also includes
 a link to the created session.
 
 Routine results link to the run history drawer, or to settings after creating
-or editing a routine. Artifact list rows, Factory epics and issues, and newly
+or editing a routine. Their `url_scope: "serving_dashboard"` means the path
+only works on the dashboard of the instance that served the MCP call, not on
+the hub for routines defined on a remote instance. Artifact list rows, Factory epics and issues, and newly
 sent Inbox items also include a dashboard `url`. Webhook inbox and delivery
 links open the corresponding drawer, even for deliveries outside the recent
 list while they are retained. For a dashboard link, use `url`, not the webhook's

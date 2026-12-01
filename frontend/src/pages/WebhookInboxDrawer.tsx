@@ -13,6 +13,7 @@ import type { WebhookInbox, WebhookRelaySettings } from '../lib/api.types';
 import { WebhookDeliveryLog } from './WebhookDeliveryLog';
 import { WebhookInboxSettings } from './WebhookInboxSettings';
 import { describeFilters } from '../lib/webhookFilters';
+import { useUnsavedChangesGuard } from '../lib/useUnsavedChangesGuard';
 import styles from './WebhookInboxDrawer.module.css';
 import { WebhookRelayConnect } from '../components/WebhookRelayConnect';
 
@@ -34,6 +35,8 @@ export function WebhookInboxDrawer({ inbox, deliveryId, routines, onClose, onCha
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [relay, setRelay] = useState<WebhookRelaySettings>();
+  const { confirmDiscard } = useUnsavedChangesGuard(!inbox && !!(name || enrollmentToken || secret || secretHeader !== 'Authorization'));
+  const close = async () => { if (!busy && await confirmDiscard()) onClose(); };
   useEffect(() => {
     if (!inbox) api.getWebhookRelay().then(setRelay, () => setRelay(undefined));
   }, [inbox]);
@@ -59,7 +62,7 @@ export function WebhookInboxDrawer({ inbox, deliveryId, routines, onClose, onCha
   const ingestionUrl = inbox ? new URL(inbox.ingestionUrl, inbox.relayUrl).href : '';
   const subscribers = inbox?.subscriptions.flatMap((sub) => { const routine = routines.find((r) => r.id === sub.routineId); return routine ? [{ routine, sub }] : []; }) ?? [];
   return (
-    <Drawer title={title} onClose={onClose} canClose={!busy} closeLabel="Close webhook drawer" backdropTestId="webhook-drawer-backdrop">
+    <Drawer title={title} onClose={() => void close()} canClose={!busy} closeLabel="Close webhook drawer" backdropTestId="webhook-drawer-backdrop">
       <form className={styles.form} onSubmit={create}>
         {error && <p role="alert" className={styles.error}>{error}</p>}
         {inbox ? <>
@@ -85,7 +88,7 @@ export function WebhookInboxDrawer({ inbox, deliveryId, routines, onClose, onCha
               </tbody></DataTable>
             )}
           </section>
-          <WebhookDeliveryLog key={deliveryId ? `delivery:${deliveryId}` : 'recent'} inboxId={inbox.id} deliveryId={deliveryId} routineName={routineName} />
+          <WebhookDeliveryLog inboxId={inbox.id} deliveryId={deliveryId} routineName={routineName} />
         </> : <>
           <p>An inbox captures deliveries from a provider. Routines subscribe to it and filter which deliveries run them.</p>
           <label className={styles.field}>Name<TextField required value={name} placeholder="forgejo" onChange={(e) => setName(e.target.value)} /></label>
@@ -94,7 +97,7 @@ export function WebhookInboxDrawer({ inbox, deliveryId, routines, onClose, onCha
           {!storedToken && <details><summary>Manual enrollment</summary><label className={styles.field}>Relay enrollment token<SecretField autoComplete="off" value={enrollmentToken} onChange={(e) => setEnrollmentToken(e.target.value)} /></label></details>}
           <label className={styles.field}>Shared secret<SecretField value={secret} onChange={(e) => setSecret(e.target.value)} /><small>Optional. The relay rejects requests whose header doesn&apos;t carry this exact value. Leave blank to rely on the URL alone.</small></label>
           {secret && <label className={styles.field}>Secret header<TextField required value={secretHeader} onChange={(e) => setSecretHeader(e.target.value)} /><small>For Forgejo, keep Authorization and use a &quot;Bearer …&quot; secret. Use another header name for providers that send one.</small></label>}
-          <ModalFooter label="Webhook inbox actions"><Button type="submit" variant="accent" disabled={busy || !name.trim() || (!storedToken && !enrollmentToken)}>Create inbox</Button><Button type="button" disabled={busy} onClick={onClose}>Cancel</Button></ModalFooter>
+          <ModalFooter label="Webhook inbox actions"><Button type="submit" variant="accent" disabled={busy || !name.trim() || (!storedToken && !enrollmentToken)}>Create inbox</Button><Button type="button" disabled={busy} onClick={() => void close()}>Cancel</Button></ModalFooter>
         </>}
       </form>
     </Drawer>
