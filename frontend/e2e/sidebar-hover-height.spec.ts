@@ -43,12 +43,17 @@ test('session preview sits beside the sidebar and stays open when hovered', asyn
 });
 
 test('switches between open session previews without another dwell', async ({ mockedPage: page }) => {
+  await page.route('/api/git/info*', route => route.fulfill({ json: {
+    [MOCK_SESSION_2.directory]: { branch: 'main', dirty: true, ahead: 1, behind: 0 },
+  } }));
   await page.goto(`/session/${MOCK_SESSION.id}`);
   const sidebar = page.getByTestId('session-sidebar');
   const first = sidebar.getByRole('button', { name: /Fix the login bug/ });
   const second = sidebar.getByRole('button', { name: /Refactor auth module/ });
+  const secondTitle = second.getByText('Refactor auth module', { exact: true });
+  const gitStatus = second.getByRole('img', { name: 'Uncommitted changes · 1 unpushed commit' });
   const preview = page.getByTestId('sidebar-session-preview');
-  await expect(second).toBeVisible();
+  await expect(gitStatus).toBeVisible();
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 100));
 
@@ -66,6 +71,13 @@ test('switches between open session previews without another dwell', async ({ mo
   await page.clock.runFor(350);
   await expect(preview).toBeHidden();
 
+  await gitStatus.hover();
+  await page.clock.runFor(300);
+  await expect(page.getByRole('tooltip').filter({ hasText: 'Uncommitted changes' })).toBeVisible();
+  await secondTitle.hover();
+  await page.clock.runFor(350);
+  await expect(preview).toBeHidden();
+
   await page.mouse.move(1000, 0);
   await second.hover();
   await page.clock.runFor(349);
@@ -73,8 +85,12 @@ test('switches between open session previews without another dwell', async ({ mo
   await page.clock.runFor(1);
   await expect(preview).toHaveText(/Refactor auth module/);
 
-  // Let the card position itself before testing its pointer grace area.
+  await first.hover();
+  await expect(preview).toHaveText(/Fix the login bug/);
+  // Let the instantly opened card position itself before crossing the gap.
   await page.clock.runFor(32);
+  await preview.hover();
+  await expect(preview).toHaveText(/Fix the login bug/);
   await page.mouse.move(1000, 0, { steps: 4 });
   await expect(preview).toBeHidden();
   await first.hover();

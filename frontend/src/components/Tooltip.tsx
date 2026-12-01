@@ -32,7 +32,11 @@ export const Tooltip: FC<TooltipProps> = ({
       <RadixTooltip.Trigger
         asChild
         data-tooltip-trigger=""
-        onPointerLeave={() => { handedOff.current = false; }}
+        onPointerLeave={(event) => {
+          // A nested tooltip can cancel the dwell with a forwarded pointer move.
+          // Only a real exit should rearm an instant handoff.
+          if (event.type === 'pointerleave') handedOff.current = false;
+        }}
         onPointerMove={(event) => {
           if (event.pointerType === 'touch') return;
           // Radix normally remembers that the pointer already triggered this
