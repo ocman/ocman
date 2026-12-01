@@ -133,8 +133,17 @@ func WebhookOccurrence(inboxID, deliveryID string) int64 {
 // ListWebhookDeliveries returns the newest deliveries for an inbox with their
 // body and per-routine dispatch outcomes.
 func (d *DB) ListWebhookDeliveries(ctx context.Context, inboxID string, limit int) ([]WebhookDelivery, error) {
-	rows, err := d.db.QueryContext(ctx, `SELECT w.delivery_id, w.item_id != '', w.accepted_at, w.attempts, w.last_error, w.headers_json, w.body
-		FROM webhook_delivery w WHERE w.inbox_id=? ORDER BY w.accepted_at DESC, w.delivery_id DESC LIMIT ?`, inboxID, limit)
+	return d.readWebhookDeliveries(ctx, inboxID, `ORDER BY accepted_at DESC, delivery_id DESC LIMIT ?`, limit)
+}
+
+// FindWebhookDelivery includes failed deliveries and those outside the recent log.
+func (d *DB) FindWebhookDelivery(ctx context.Context, inboxID, deliveryID string) ([]WebhookDelivery, error) {
+	return d.readWebhookDeliveries(ctx, inboxID, `AND delivery_id=?`, deliveryID)
+}
+
+func (d *DB) readWebhookDeliveries(ctx context.Context, inboxID, clause string, arg any) ([]WebhookDelivery, error) {
+	rows, err := d.db.QueryContext(ctx, `SELECT delivery_id, item_id != '', accepted_at, attempts, last_error, headers_json, body
+		FROM webhook_delivery WHERE inbox_id=? `+clause, inboxID, arg)
 	if err != nil {
 		return nil, err
 	}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"time"
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
@@ -26,6 +27,24 @@ type routineService interface {
 }
 
 type routineTools struct{ svc routineService }
+
+type routineLink struct {
+	state.Routine
+	URL string `json:"url"`
+}
+
+type routineRunLink struct {
+	state.RoutineRun
+	URL string `json:"url"`
+}
+
+func routinePageURL(id, view string) string {
+	q := url.Values{"routine": {id}}
+	if view != "" {
+		q.Set("view", view)
+	}
+	return "/routines?" + q.Encode()
+}
 
 type routineAction struct {
 	name, description, example string
@@ -53,7 +72,7 @@ func routineServerTools(tools *routineTools) []server.ServerTool {
 		return nil
 	}
 	return []server.ServerTool{{Tool: mcplib.NewTool("routines",
-		mcplib.WithDescription("Create, inspect, run, and manage routines. Use action help for schemas and examples."),
+		mcplib.WithDescription("Create, inspect, run, and manage routines. Use the returned url as a clickable dashboard link when presenting a routine or its run history. Use action help for schemas and examples."),
 		mcplib.WithString("platform"),
 		mcplib.WithString("project"),
 		mcplib.WithString("action", mcplib.Required()), mcplib.WithString("routine_id"), mcplib.WithString("name"), mcplib.WithString("prompt"),
@@ -90,16 +109,17 @@ func (t *routineTools) handle(ctx context.Context, req mcplib.CallToolRequest) (
 		if err != nil {
 			return routineToolError(err), nil
 		}
-		if items == nil {
-			items = []state.Routine{}
+		views := make([]routineLink, 0, len(items))
+		for _, item := range items {
+			views = append(views, routineLink{item, routinePageURL(item.ID, "")})
 		}
-		return internalmcp.ToolResultJSON(items), nil
+		return internalmcp.ToolResultJSON(views), nil
 	case "get":
 		item, err := t.svc.Get(ctx, req.GetString("routine_id", ""))
 		if err != nil {
 			return routineToolError(err), nil
 		}
-		return internalmcp.ToolResultJSON(item), nil
+		return internalmcp.ToolResultJSON(routineLink{item, routinePageURL(item.ID, "")}), nil
 	case "create", "update":
 		input, err := routineInput(req, arguments)
 		if err != nil {
@@ -114,7 +134,7 @@ func (t *routineTools) handle(ctx context.Context, req mcplib.CallToolRequest) (
 		if err != nil {
 			return routineToolError(err), nil
 		}
-		return internalmcp.ToolResultJSON(item), nil
+		return internalmcp.ToolResultJSON(routineLink{item, routinePageURL(item.ID, "settings")}), nil
 	case "patch":
 		id := req.GetString("routine_id", "")
 		existing, err := t.svc.Get(ctx, id)
@@ -129,7 +149,7 @@ func (t *routineTools) handle(ctx context.Context, req mcplib.CallToolRequest) (
 		if err != nil {
 			return routineToolError(err), nil
 		}
-		return internalmcp.ToolResultJSON(item), nil
+		return internalmcp.ToolResultJSON(routineLink{item, routinePageURL(item.ID, "settings")}), nil
 	case "delete":
 		if err := t.svc.Delete(ctx, req.GetString("routine_id", "")); err != nil {
 			return routineToolError(err), nil
@@ -140,16 +160,18 @@ func (t *routineTools) handle(ctx context.Context, req mcplib.CallToolRequest) (
 		if err != nil {
 			return routineToolError(err), nil
 		}
-		return internalmcp.ToolResultJSON(run), nil
+		return internalmcp.ToolResultJSON(routineRunLink{run, routinePageURL(req.GetString("routine_id", ""), "")}), nil
 	case "history":
 		runs, err := t.svc.History(ctx, req.GetString("routine_id", ""))
 		if err != nil {
 			return routineToolError(err), nil
 		}
-		if runs == nil {
-			runs = []state.RoutineRun{}
+		views := make([]routineRunLink, 0, len(runs))
+		link := routinePageURL(req.GetString("routine_id", ""), "")
+		for _, run := range runs {
+			views = append(views, routineRunLink{run, link})
 		}
-		return internalmcp.ToolResultJSON(runs), nil
+		return internalmcp.ToolResultJSON(views), nil
 	}
 	return mcplib.NewToolResultError("unknown action"), nil
 }
@@ -171,6 +193,7 @@ func routineHelp() map[string]any {
 		help[action.name] = map[string]any{"required": append([]string{}, action.required...), "optional": append([]string{}, action.optional...), "action": action.description, "example": action.example, "output_schema": action.output}
 	}
 	help["actions"] = actions
+	help["links"] = "Routine and run results include a root-relative url. List, get, run, and history link to run history; create, update, and patch link to settings. Use it as a clickable Markdown link."
 	help["launch_defaults"] = "Omitted platform uses the target machine's configured default connection. New sessions resolve omitted model and agent from that connection's directory catalog before allocation. Patch preserves the saved connection unless platform is supplied."
 	help["errors"] = []string{"action is required", "unknown action", "invalid routine", "routine not found", "routine name already exists", "routine already has an active shared-session run", "routine request failed"}
 	help["rules"] = []string{"directory must be absolute when set; omit it to choose a known project at launch. Unbound routines require session_mode=new and schedule_kind=none", "session_mode is new, reuse, or existing; existing requires session_id", "schedule_kind is none, timeout, once, or cron", "timeout_ms is a positive millisecond delay", "at is a future Unix timestamp in milliseconds", "cron is a five-field expression and timezone is an IANA timezone", `permission_rules is a JSON array of {permission, pattern, action} objects; action is "allow", "deny", or "ask"; omit or pass [] for platform defaults`}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Button, ButtonGroup } from '../components/Control';
 import { EmptyState } from '../components/EmptyState';
 import { NoticeToast } from '../components/FactoryStartedToast';
@@ -16,7 +16,13 @@ function pretty(json: string) {
   try { return JSON.stringify(JSON.parse(json), null, 2); } catch { return json; }
 }
 
-export function WebhookDeliveryLog({ inboxId, routineName }: { inboxId: string; routineName: (id: string) => string }) {
+export function WebhookDeliveryLog({ inboxId, deliveryId, routineName }: { inboxId: string; deliveryId?: string; routineName: (id: string) => string }) {
+  const [searchParams] = useSearchParams();
+  const deliveryLink = (id?: string) => {
+    const params = new URLSearchParams(searchParams);
+    if (id) params.set('delivery', id); else params.delete('delivery');
+    return `?${params}`;
+  };
   const [deliveries, setDeliveries] = useState<WebhookDelivery[]>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -25,8 +31,8 @@ export function WebhookDeliveryLog({ inboxId, routineName }: { inboxId: string; 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
-    try { setDeliveries(await api.webhookInboxes.deliveries(inboxId)); } catch (err) { setError(err instanceof Error ? err.message : 'Could not load deliveries.'); } finally { setLoading(false); }
-  }, [inboxId]);
+    try { setDeliveries(await (deliveryId ? api.webhookInboxes.deliveries(inboxId, undefined, deliveryId) : api.webhookInboxes.deliveries(inboxId))); } catch (err) { setError(err instanceof Error ? err.message : 'Could not load deliveries.'); } finally { setLoading(false); }
+  }, [inboxId, deliveryId]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch on mount/inbox change; load() sets its loading flag before the request
   useEffect(() => { void load(); }, [load]);
   const redeliver = async (deliveryId: string) => {
@@ -47,15 +53,15 @@ export function WebhookDeliveryLog({ inboxId, routineName }: { inboxId: string; 
 
   return (
     <section className={styles.deliveries} aria-labelledby="webhook-deliveries-heading">
-      <header><h3 id="webhook-deliveries-heading">Recent deliveries</h3><RefreshButton loading={loading} label="Refresh deliveries" onClick={() => void load()} /></header>
+      <header><h3 id="webhook-deliveries-heading">{deliveryId ? 'Webhook delivery' : 'Recent deliveries'}</h3><RefreshButton loading={loading} label="Refresh deliveries" onClick={() => void load()} />{deliveryId && <Link to={deliveryLink()}>Recent deliveries</Link>}</header>
       {error && <p role="alert" className={styles.error}>{error}</p>}
-      {deliveries?.length === 0 && <EmptyState>No deliveries received yet.</EmptyState>}
+      {deliveries?.length === 0 && <EmptyState>{deliveryId ? 'This delivery is unavailable.' : 'No deliveries received yet.'}</EmptyState>}
       {deliveries?.map((d) => {
         const hint = deliveryHint(d);
         const errors = d.dispatches.filter((x) => x.error).map((x) => `${routineName(x.routineId)}: ${x.error}`);
         if (d.lastError) errors.unshift(`${d.lastError} (attempt ${d.attempts})`);
         return (
-          <details key={d.deliveryId} className={styles.delivery}>
+          <details key={d.deliveryId} className={styles.delivery} open={deliveryId === d.deliveryId ? true : undefined}>
             <summary>
               <span>{formatDateTimeShort(d.acceptedAt)}</span>
               {hint && <code>{hint}</code>}
@@ -64,6 +70,7 @@ export function WebhookDeliveryLog({ inboxId, routineName }: { inboxId: string; 
                 : o.label}</RoutineStateBadge>)}</span>
             </summary>
             {errors.map((message) => <p key={message} className={styles.error}>{message}</p>)}
+            {!deliveryId && <Link to={deliveryLink(d.deliveryId)}>Open delivery</Link>}
             {d.accepted && <ButtonGroup label="Delivery actions"><Button type="button" size="small" disabled={loading || !!redelivering} aria-busy={redelivering === d.deliveryId} onClick={() => void redeliver(d.deliveryId)}>{redelivering === d.deliveryId && <Spinner />}Redeliver</Button></ButtonGroup>}
             <h4>Headers</h4>
             <pre>{pretty(d.headers)}</pre>

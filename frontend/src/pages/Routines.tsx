@@ -27,19 +27,26 @@ export function Routines() {
   const tab = searchParams.get('tab') === 'inboxes' ? 'inboxes' : 'routines';
   // Both lists poll while the page is visible (react-query pauses hidden tabs).
   const { routines, inboxes, routineList, inboxList, loading, ready, loadError, refreshKey, reload: load } = useRoutineLists();
-  const historyId = searchParams.get('routine') ?? undefined;
+  const historyId = tab === 'routines' ? searchParams.get('routine') ?? undefined : undefined;
+  const inboxId = tab === 'inboxes' ? searchParams.get('inbox') : null;
+  const deliveryId = inboxId ? searchParams.get('delivery') ?? undefined : undefined;
   const view = searchParams.get('view');
   const detailTab = view === 'settings' || view === 'stats' ? view : 'history';
   const selectRoutine = (id?: string, view = 'history') => setSearchParams((previous) => {
     const next = new URLSearchParams(previous);
     next.delete('routine'); next.delete('view');
-    if (id) { next.set('routine', id); if (view !== 'history') next.set('view', view); }
+    if (id) {
+      next.delete('tab'); next.delete('inbox'); next.delete('delivery');
+      next.set('routine', id); if (view !== 'history') next.set('view', view);
+    }
     return next;
   });
   const selectTab = (value: string) => setSearchParams((previous) => {
     const next = new URLSearchParams(previous);
     next.delete('routine');
     next.delete('view');
+    next.delete('inbox');
+    next.delete('delivery');
     if (value === 'inboxes') next.set('tab', value);
     else next.delete('tab');
     return next;
@@ -55,13 +62,20 @@ export function Routines() {
     setError('');
     void load().catch(() => { /* Query state exposes refresh failures and polling recovery. */ });
   };
-  const [inboxDrawer, setInboxDrawer] = useState<string>();
+  const [creatingInbox, setCreatingInbox] = useState(false);
+  const selectedInbox = inboxes.find((inbox) => inbox.id === inboxId);
+  const selectInbox = (id?: string) => setSearchParams((previous) => {
+    const next = new URLSearchParams(previous);
+    next.delete('delivery');
+    if (id) next.set('inbox', id); else next.delete('inbox');
+    return next;
+  });
 
   const openCreate = () => {
     selectRoutine(); setShowForm(true); setError('');
   };
   const openSettings = (routine: Routine) => {
-    selectRoutine(routine.id, 'settings'); setInboxDrawer(undefined); setShowForm(false); setError('');
+    selectRoutine(routine.id, 'settings'); setShowForm(false); setError('');
   };
   const refreshAfterSave = () => load().catch((err: Error) => setError(err.message));
   const saved = () => {
@@ -94,7 +108,8 @@ export function Routines() {
       {runRoutine && <RoutineRunDialog routine={runRoutine} onClose={() => setRunRoutine(undefined)} onStarted={() => { setRunRoutine(undefined); void refreshAfterSave(); }} />}
       {historyRoutine && ready && <RoutineHistoryDrawer key={historyRoutine.id} routine={historyRoutine} inboxes={inboxes} activeTab={detailTab} onTabChange={(view) => selectRoutine(historyRoutine.id, view)} refreshKey={refreshKey} onRefresh={refreshAfterSave} onSaved={saved} onClose={() => selectRoutine()} />}
       {historyId && !historyRoutine && !loading && !error && <p role="alert">This routine is unavailable.</p>}
-      {inboxDrawer !== undefined && <WebhookInboxDrawer key={inboxDrawer} inbox={inboxes.find((inbox) => inbox.id === inboxDrawer) ?? null} routines={routines} onClose={() => setInboxDrawer(undefined)} onChange={() => void load().catch((err: Error) => setError(err.message))} onEditRoutine={openSettings} />}
+      {tab === 'inboxes' && (selectedInbox || creatingInbox) && <WebhookInboxDrawer key={selectedInbox?.id ?? 'new'} inbox={selectedInbox ?? null} deliveryId={deliveryId} routines={routines} onClose={() => selectedInbox ? selectInbox() : setCreatingInbox(false)} onChange={() => void load().catch((err: Error) => setError(err.message))} onEditRoutine={openSettings} />}
+      {inboxId && !selectedInbox && inboxList.isSuccess && <p role="alert">This webhook inbox is unavailable.</p>}
 
       <TabsContent value="routines" className={styles.panel}>
         <header className={styles.header}><p>Save a prompt, run it now, or schedule it for later.</p><Button type="button" variant="accent" onClick={openCreate}><i className="bi bi-plus-lg" aria-hidden="true" />New routine</Button></header>
@@ -123,12 +138,12 @@ export function Routines() {
       </TabsContent>
       <TabsContent value="inboxes" className={styles.panel}>
         <section aria-label="Webhook inboxes" className={styles.panel}>
-          <header className={styles.header}><p>Inboxes capture encrypted webhook deliveries. Routines subscribe to an inbox and filter which deliveries run them.</p><Button type="button" variant="accent" onClick={() => setInboxDrawer('')}><i className="bi bi-plus-lg" aria-hidden="true" />New inbox</Button></header>
+          <header className={styles.header}><p>Inboxes capture encrypted webhook deliveries. Routines subscribe to an inbox and filter which deliveries run them.</p><Button type="button" variant="accent" onClick={() => setCreatingInbox(true)}><i className="bi bi-plus-lg" aria-hidden="true" />New inbox</Button></header>
           {inboxList.isError && inboxList.data === undefined ? <PageState error title="Webhook inboxes are unavailable" description={inboxList.error.message} onRetry={retry} retrying={inboxList.isFetching} />
             : inboxList.isPending ? <SkeletonTable columns={['Name', 'Linked routines', 'Deliveries']} rows={3} label="Loading webhook inboxes" />
-            : inboxes.length === 0 ? <PageState icon="bi-inbox" title="No webhook inboxes yet" description="Create an inbox to capture webhook deliveries and trigger routines."><Button type="button" variant="accent" onClick={() => setInboxDrawer('')}>Create an inbox</Button></PageState> : (
+            : inboxes.length === 0 ? <PageState icon="bi-inbox" title="No webhook inboxes yet" description="Create an inbox to capture webhook deliveries and trigger routines."><Button type="button" variant="accent" onClick={() => setCreatingInbox(true)}>Create an inbox</Button></PageState> : (
             <section className={styles.list} aria-label="Saved inboxes"><DataTable framed><thead><tr><th>Name</th><th>Linked routines</th><th>Deliveries</th></tr></thead><tbody>{inboxes.map((inbox) => (
-              <tr key={inbox.id} tabIndex={0} aria-label={`Manage ${inbox.name || inbox.id} inbox`} onClick={() => setInboxDrawer(inbox.id)} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setInboxDrawer(inbox.id); } }}>
+              <tr key={inbox.id} tabIndex={0} aria-label={`Manage ${inbox.name || inbox.id} inbox`} onClick={() => selectInbox(inbox.id)} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); selectInbox(inbox.id); } }}>
                 <td><strong>{inbox.name || inbox.id}</strong><small>Key v{inbox.keyVersion}</small></td>
                 <td>{inbox.subscriptions.map((sub) => routines.find((r) => r.id === sub.routineId)?.name).filter(Boolean).join(', ') || '-'}</td>
                 <td>{Object.entries(inbox.counts).map(([state, count]) => `${state}: ${count}`).join(' · ') || '-'}</td>

@@ -3,7 +3,6 @@ package mcp
 import (
 	"context"
 	"errors"
-	"net/url"
 	"path/filepath"
 	"strings"
 
@@ -127,7 +126,7 @@ func (t *sessionTools) create(ctx context.Context, req mcplib.CallToolRequest) *
 	created, err := creator.CreateSession(ctx, in)
 	link := ""
 	if created.SessionID != "" {
-		link = "/session/" + url.PathEscape(created.SessionID) + "?platform=" + url.QueryEscape(created.Platform)
+		link = sessionDashboardURL(created.SessionID, created.Platform)
 	}
 	switch {
 	case err != nil && created.SessionID != "":

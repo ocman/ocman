@@ -611,6 +611,28 @@ describe('Routines', () => {
     expect(screen.getByRole('button', { name: 'New inbox' })).toBeInTheDocument();
   });
 
+  it('opens a specific webhook delivery from a pasted URL and clears its selection on close', async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.webhookInboxes.list).mockResolvedValue([inbox]);
+    vi.mocked(api.webhookInboxes.deliveries).mockResolvedValue([{
+      deliveryId: 'old/1', accepted: true, acceptedAt: 1, attempts: 1, lastError: '', headers: '{}', body: 'Old payload', dispatches: [],
+    }]);
+    renderWithQuery(<MemoryRouter initialEntries={['/routines?delivery=old%2F1&inbox=inbox-1&tab=inboxes&remoteId=local']}><LocationProbe /><Routines /></MemoryRouter>);
+
+    const drawer = await screen.findByRole('dialog', { name: 'Inbox: forgejo' });
+    expect(await within(drawer).findByText('Old payload')).toBeVisible();
+    expect(api.webhookInboxes.deliveries).toHaveBeenCalledWith('inbox-1', undefined, 'old/1');
+    await user.click(within(drawer).getByRole('button', { name: 'Close webhook drawer' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/routines?tab=inboxes&remoteId=local');
+  });
+
+  it('does not open a creation form for an unavailable webhook inbox link', async () => {
+    renderWithQuery(<MemoryRouter initialEntries={['/routines?tab=inboxes&inbox=missing']}><Routines /></MemoryRouter>);
+    expect(await screen.findByRole('alert')).toHaveTextContent('This webhook inbox is unavailable.');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('subscribes a routine to an inbox with filters and moves it between inboxes', async () => {
     const user = userEvent.setup();
     const other = { ...inbox, id: 'inbox-2', name: 'github', subscriptions: [] };

@@ -204,7 +204,7 @@ func (f *fakeFactoryService) ListProposals(_ context.Context, epicID string) ([]
 }
 
 func TestFactoryToolActions(t *testing.T) {
-	svc := &fakeFactoryService{issues: []factory.Issue{{ID: "epic-1.child", Kind: "mol", FormulaID: "custom/child", FormulaVersion: 1, FormulaHash: "child-hash", Bindings: map[string]string{"goal": "Ship"}}}}
+	svc := &fakeFactoryService{epic: factory.WorkEpic{ID: "epic-1"}, issues: []factory.Issue{{ID: "epic-1.child", Kind: "mol", FormulaID: "custom/child", FormulaVersion: 1, FormulaHash: "child-hash", Bindings: map[string]string{"goal": "Ship"}}}}
 	srv, err := mcptest.NewServer(t, testTools(svc)...)
 	if err != nil {
 		t.Fatal(err)
@@ -217,6 +217,15 @@ func TestFactoryToolActions(t *testing.T) {
 	got = testutil.CallTool(t, srv, "factory", map[string]any{"action": "issues", "epic_id": "epic-1"})
 	if !strings.Contains(testutil.ResultText(got), `"formulaId": "custom/child"`) || !strings.Contains(testutil.ResultText(got), `"bindings": {`) || !strings.Contains(testutil.ResultText(got), `"goal": "Ship"`) {
 		t.Fatalf("issues result = %q", testutil.ResultText(got))
+	}
+	if !strings.Contains(testutil.ResultText(got), `"url": "/factory/issues/epic-1.child"`) {
+		t.Fatalf("issues missing dashboard link: %s", testutil.ResultText(got))
+	}
+	for _, action := range []string{"list", "get"} {
+		result := testutil.CallTool(t, srv, "factory", map[string]any{"action": action, "epic_id": "epic-1"})
+		if result.IsError || !strings.Contains(testutil.ResultText(result), `"url": "/factory/epics/epic-1"`) {
+			t.Fatalf("%s missing epic link: %s", action, testutil.ResultText(result))
+		}
 	}
 	got = testutil.CallTool(t, srv, "factory", map[string]any{"action": "add_issue_comment", "epic_id": "epic-1", "issue_id": "epic-1.child", "body": "Reviewed"})
 	if got.IsError || svc.commentActor != "mcp" || !strings.Contains(testutil.ResultText(got), `"body": "Reviewed"`) {

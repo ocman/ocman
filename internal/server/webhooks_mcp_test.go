@@ -12,6 +12,7 @@ import (
 	mcplib "github.com/mark3labs/mcp-go/mcp"
 	"github.com/ocman/ocman/internal/share"
 	"github.com/ocman/ocman/internal/state"
+	"github.com/ocman/ocman/internal/testutil"
 	"github.com/ocman/ocman/internal/webhook"
 )
 
@@ -49,8 +50,16 @@ func TestWebhookMCPLifecycle(t *testing.T) {
 		}
 		return result
 	}
+	assertLink := func(result mcplib.CallToolResult, fragment string) {
+		t.Helper()
+		if text := testutil.ResultText(&result); !strings.Contains(text, `"url": "`+fragment+`"`) {
+			t.Fatalf("missing dashboard link in %s", text)
+		}
+	}
+	const inboxLink = `/routines?inbox=inbox\u0026tab=inboxes`
 	call(map[string]any{"action": "list"})
 	created := call(map[string]any{"action": "create", "name": "GitHub PRs", "secret": "private-secret", "secret_header": "Authorization"})
+	assertLink(created, inboxLink)
 	encoded, _ := json.Marshal(created)
 	for _, secret := range []string{"private-secret", "managementToken", "fetchToken", "acknowledgmentToken", "AGE-SECRET"} {
 		if strings.Contains(string(encoded), secret) {
@@ -109,12 +118,31 @@ func TestWebhookMCPLifecycle(t *testing.T) {
 			t.Fatalf("%s matched=%v, want %v", tc.name, got, tc.match)
 		}
 	}
-	call(map[string]any{"action": "get", "inbox_id": "inbox"})
-	call(map[string]any{"action": "list"})
+	assertLink(call(map[string]any{"action": "get", "inbox_id": "inbox"}), inboxLink)
+	assertLink(call(map[string]any{"action": "list"}), inboxLink)
 	if _, err := srv.stateDB.AcceptWebhookDelivery(t.Context(), "inbox", "delivery", "POST", `{"action":"opened"}`, `{}`, "", 1); err != nil {
 		t.Fatal(err)
 	}
-	call(map[string]any{"action": "deliveries", "inbox_id": "inbox"})
+	assertLink(call(map[string]any{"action": "deliveries", "inbox_id": "inbox"}), `/routines?delivery=delivery\u0026inbox=inbox\u0026tab=inboxes`)
+	for i := 0; i < 10; i++ {
+		id := "new-" + string(rune('a'+i))
+		if _, err := srv.stateDB.AcceptWebhookDelivery(t.Context(), "inbox", id, "POST", `{}`, `{}`, "", int64(i+2)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ query, want string }{
+		{"delivery", "delivery"}, {"unknown", ""},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/api/webhook-inboxes/inbox/deliveries?delivery="+tc.query, nil)
+		req.RemoteAddr = "127.0.0.1:1"
+		rec := httptest.NewRecorder()
+		rest.ServeHTTP(rec, req)
+		var deliveries []state.WebhookDelivery
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &deliveries) != nil ||
+			(tc.want != "" && (len(deliveries) != 1 || deliveries[0].DeliveryID != tc.want)) || (tc.want == "" && len(deliveries) != 0) {
+			t.Fatalf("looking up %q: %d %s", tc.query, rec.Code, rec.Body.String())
+		}
+	}
 	call(map[string]any{"action": "unsubscribe", "inbox_id": "inbox", "routine_id": routine.ID})
 	if subs, err := srv.stateDB.ListWebhookSubscriptions(t.Context(), "inbox"); err != nil || len(subs) != 0 {
 		t.Fatalf("unsubscribe: %+v, %v", subs, err)

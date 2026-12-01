@@ -28,6 +28,11 @@ type artifactService interface {
 
 type artifactTools struct{ svc artifactService }
 
+type artifactPageView struct {
+	state.Artifact
+	URL string `json:"url"`
+}
+
 type toolAction struct {
 	name, description, example string
 	required, optional         []string
@@ -68,7 +73,7 @@ func (s mcpService) ArtifactPageURL(id string) string {
 var artifactActions = []toolAction{
 	{name: "help", description: "Describes every available artifact action.", example: `{"action":"help"}`, output: "Artifact action documentation"},
 	{name: "create", description: "Publishes an immutable artifact of files and links for a project. Pass your own platform and session_id to attach it to your session.", example: `{"action":"create","directory":"/repo","platform":"opencode","session_id":"ses_1","title":"Coverage report","files":[{"path":"/repo/coverage.html"},{"name":"notes.md","content":"# Notes"}],"links":[{"url":"https://example.com/pr/1","label":"PR"}]}`, required: []string{"directory", "title"}, optional: []string{"description", "platform", "session_id", "files", "links"}, output: "{id, url, items: {kind, name?, url, label?}[], markdown}"},
-	{name: "list", description: "Finds published artifacts newest first. Filter by the stored project root, not a worktree path; list without directory if unknown. Omit platform and session_id to include other sessions. Use get and fetch item URLs to read files, rather than scanning original folders.", example: `{"action":"list","directory":"/repo","limit":20}`, optional: []string{"directory", "platform", "session_id", "cursor", "limit"}, output: "{artifacts: Artifact[], next_cursor}"},
+	{name: "list", description: "Finds published artifacts newest first. Filter by the stored project root, not a worktree path; list without directory if unknown. Omit platform and session_id to include other sessions. Use each row's url as a clickable dashboard link. Use get and fetch item URLs to read files, rather than scanning original folders.", example: `{"action":"list","directory":"/repo","limit":20}`, optional: []string{"directory", "platform", "session_id", "cursor", "limit"}, output: "{artifacts: (Artifact & {url})[], next_cursor}"},
 	{name: "get", description: "Gets artifact metadata and items, not file contents. File URLs are root-relative to the dashboard origin, not the MCP listener. Resolve items[].url against the dashboard origin to fetch files. When password auth is enabled, URLs are signed for five minutes without needing a login cookie. Call get again to refresh an expired URL. The top-level url is the browser page.", example: `{"action":"get","artifact_id":"art_1"}`, required: []string{"artifact_id"}, output: "Artifact & {url}"},
 }
 
@@ -139,19 +144,17 @@ func (t *artifactTools) handle(ctx context.Context, req mcplib.CallToolRequest) 
 		if err != nil {
 			return artifactError(err), nil
 		}
-		if list == nil {
-			list = []state.Artifact{}
+		views := make([]artifactPageView, 0, len(list))
+		for _, a := range list {
+			views = append(views, artifactPageView{a, t.svc.ArtifactPageURL(a.ID)})
 		}
-		return internalmcp.ToolResultJSON(map[string]any{"artifacts": list, "next_cursor": next}), nil
+		return internalmcp.ToolResultJSON(map[string]any{"artifacts": views, "next_cursor": next}), nil
 	default: // get
 		a, err := t.svc.GetArtifact(ctx, strings.TrimSpace(req.GetString("artifact_id", "")))
 		if err != nil {
 			return artifactError(err), nil
 		}
-		return internalmcp.ToolResultJSON(struct {
-			state.Artifact
-			URL string `json:"url"`
-		}{a, t.svc.ArtifactPageURL(a.ID)}), nil
+		return internalmcp.ToolResultJSON(artifactPageView{a, t.svc.ArtifactPageURL(a.ID)}), nil
 	}
 }
 

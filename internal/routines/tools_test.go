@@ -72,7 +72,7 @@ func TestRoutineToolActions(t *testing.T) {
 			t.Fatalf("help result missing %q: %s", text, testutil.ResultText(help))
 		}
 	}
-	if listed := testutil.CallTool(t, srv, "routines", map[string]any{"action": "list"}); listed.IsError || !strings.Contains(testutil.ResultText(listed), `"name": "Review"`) {
+	if listed := testutil.CallTool(t, srv, "routines", map[string]any{"action": "list"}); listed.IsError || !strings.Contains(testutil.ResultText(listed), `"name": "Review"`) || !strings.Contains(testutil.ResultText(listed), `"url": "/routines?routine=routine-1"`) {
 		t.Fatalf("list result = %q", testutil.ResultText(listed))
 	}
 
@@ -84,11 +84,17 @@ func TestRoutineToolActions(t *testing.T) {
 	if created.IsError || svc.input.SessionMode != SessionReuse || svc.input.Schedule.Kind != ScheduleCron || !svc.input.Enabled || !svc.input.DeleteAfterSuccess || !svc.input.ArchiveSessionAfterSuccess || !svc.input.NotifyOnSuccess {
 		t.Fatalf("create result = %q, input = %#v", testutil.ResultText(created), svc.input)
 	}
+	if !strings.Contains(testutil.ResultText(created), `"url": "/routines?routine=routine-1\u0026view=settings"`) {
+		t.Fatalf("create missing settings link: %s", testutil.ResultText(created))
+	}
 
 	for _, action := range []string{"get", "run", "history", "delete"} {
 		result := testutil.CallTool(t, srv, "routines", map[string]any{"action": action, "routine_id": "routine-1"})
 		if result.IsError || svc.id != "routine-1" {
 			t.Fatalf("%s result = %q, id = %q", action, testutil.ResultText(result), svc.id)
+		}
+		if action != "delete" && !strings.Contains(testutil.ResultText(result), `"url": "/routines?routine=routine-1"`) {
+			t.Fatalf("%s missing history link: %s", action, testutil.ResultText(result))
 		}
 	}
 

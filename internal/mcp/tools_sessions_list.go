@@ -98,6 +98,7 @@ func (f sessionListFilter) apply(sessions []db.Session) []db.Session {
 type compactSession struct {
 	ID          string           `json:"id"`
 	Platform    string           `json:"platform"`
+	URL         string           `json:"url"`
 	Title       string           `json:"title"`
 	Directory   string           `json:"directory"`
 	Branch      string           `json:"branch,omitempty"`
@@ -114,7 +115,7 @@ type compactSession struct {
 func compactSessions(sessions []db.Session) []compactSession {
 	out := make([]compactSession, 0, len(sessions))
 	for _, s := range sessions {
-		out = append(out, compactSession{ID: s.ID, Platform: s.Platform, Title: s.Title, Directory: s.Directory, Branch: s.Branch, Status: s.Status, Origin: sessionOrigin(s), RoutineID: s.RoutineID, ParentID: s.ParentID, TimeCreated: s.TimeCreated, TimeUpdated: s.TimeUpdated, Archived: s.Archived, RemoteID: s.RemoteID})
+		out = append(out, compactSession{ID: s.ID, Platform: s.Platform, URL: sessionDashboardURL(s.ID, s.Platform), Title: s.Title, Directory: s.Directory, Branch: s.Branch, Status: s.Status, Origin: sessionOrigin(s), RoutineID: s.RoutineID, ParentID: s.ParentID, TimeCreated: s.TimeCreated, TimeUpdated: s.TimeUpdated, Archived: s.Archived, RemoteID: s.RemoteID})
 	}
 	return out
 }

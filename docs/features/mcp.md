@@ -159,7 +159,7 @@ sessions, before applying `limit` (default 100, maximum 500 results). It does no
 restrict matching to the newest 500 sessions. `since_days` only controls the
 content-search window, not title or other metadata matching.
 
-Session `list` returns compact rows by default: `id`, `platform`, `title`,
+Session `list` returns compact rows by default: `id`, `platform`, `url`, `title`,
 `directory`, `branch`, `status`, `origin`, `routineId`, `parentId`,
 `timeCreated`, `timeUpdated`, `archived` and `remoteId`. Pass `detail: true` for
 the full metadata, including costs, tokens and read state. `since_days` keeps
@@ -177,14 +177,23 @@ is `ocman.sessions`, not an authenticated sending-session ID, and the message
 does not carry user authority. Older plain-text deliveries remain unchanged
 because they have no reliable agent-origin marker.
 
-Session creation returns `platform`, `session_id`, `directory`, and a browser-ready
-`url`. Render `url` as a clickable Markdown link for the user. The link includes
-the owning platform or connection, including remote sessions. Internal MCP links
+Each `list` and `search` row includes a dashboard `url`. Session `get` returns
+the `url` at the top level, alongside the session and its messages. Session
+creation returns `platform`, `session_id`, `directory`, and `url`.
+When presenting a session, render its `url` as a clickable Markdown link for the
+user. The link includes the owning platform or connection. Internal MCP links
 are root-relative, such as `/session/…?platform=…`, so opening them keeps the
 viewer's current dashboard domain and port. Keep them relative in Markdown.
 External links, such as forge and relay URLs, remain absolute.
 If creation succeeds but setup or prompt delivery fails, the error also includes
 a link to the created session.
+
+Routine results link to the run history drawer, or to settings after creating
+or editing a routine. Artifact list rows, Factory epics and issues, and newly
+sent Inbox items also include a dashboard `url`. Webhook inbox and delivery
+links open the corresponding drawer, even for deliveries outside the recent
+list while they are retained. For a dashboard link, use `url`, not the webhook's
+credential-bearing `ingestionUrl`.
 
 To create a session on a specific platform, pass an absolute `directory` and
 `platform`, such as `claudecode` or `r-machine:claudecode`. No caller `session_id`

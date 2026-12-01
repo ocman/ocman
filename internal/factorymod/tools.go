@@ -111,7 +111,7 @@ func factoryActionFor(name string) (factoryAction, bool) {
 }
 
 func factoryHelp() map[string]any {
-	help := make(map[string]any, len(factoryActions)+2)
+	help := make(map[string]any, len(factoryActions)+4)
 	actions := make([]string, 0, len(factoryActions))
 	for _, action := range factoryActions {
 		actions = append(actions, action.name)
@@ -119,6 +119,7 @@ func factoryHelp() map[string]any {
 	}
 	help["actions"] = actions
 	help["reply_cards"] = factoryReplyCards
+	help["links"] = "Epic results from create, list, and get, and each issues result row, include a root-relative url. Use it as a clickable Markdown link when presenting the item."
 	help["errors"] = []string{"action is required", "unknown action"}
 	return help
 }

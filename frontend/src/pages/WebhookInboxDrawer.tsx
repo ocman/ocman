@@ -18,6 +18,7 @@ import { WebhookRelayConnect } from '../components/WebhookRelayConnect';
 
 type Props = {
   inbox: WebhookInbox | null;
+  deliveryId?: string;
   routines: Routine[];
   onClose: () => void;
   onChange: () => void;
@@ -25,7 +26,7 @@ type Props = {
 };
 
 /** Create an inbox, or inspect one: URL, keys, subscribed routines and recent deliveries. */
-export function WebhookInboxDrawer({ inbox, routines, onClose, onChange, onEditRoutine }: Props) {
+export function WebhookInboxDrawer({ inbox, deliveryId, routines, onClose, onChange, onEditRoutine }: Props) {
   const [name, setName] = useState('');
   const [enrollmentToken, setEnrollmentToken] = useState('');
   const [secret, setSecret] = useState('');
@@ -84,7 +85,7 @@ export function WebhookInboxDrawer({ inbox, routines, onClose, onChange, onEditR
               </tbody></DataTable>
             )}
           </section>
-          <WebhookDeliveryLog inboxId={inbox.id} routineName={routineName} />
+          <WebhookDeliveryLog key={deliveryId ? `delivery:${deliveryId}` : 'recent'} inboxId={inbox.id} deliveryId={deliveryId} routineName={routineName} />
         </> : <>
           <p>An inbox captures deliveries from a provider. Routines subscribe to it and filter which deliveries run them.</p>
           <label className={styles.field}>Name<TextField required value={name} placeholder="forgejo" onChange={(e) => setName(e.target.value)} /></label>

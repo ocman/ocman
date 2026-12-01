@@ -84,7 +84,13 @@ func (m *Module) withInbox(h func(http.ResponseWriter, *http.Request, state.Webh
 }
 
 func (m *Module) listDeliveries(w http.ResponseWriter, r *http.Request, inbox state.WebhookInbox) {
-	deliveries, err := m.store.ListWebhookDeliveries(r.Context(), inbox.ID, deliveryLogSize)
+	var deliveries []state.WebhookDelivery
+	var err error
+	if id := r.URL.Query().Get("delivery"); id != "" {
+		deliveries, err = m.store.FindWebhookDelivery(r.Context(), inbox.ID, id)
+	} else {
+		deliveries, err = m.store.ListWebhookDeliveries(r.Context(), inbox.ID, deliveryLogSize)
+	}
 	if err != nil {
 		httpx.ServerError(w, "listing webhook deliveries", err)
 		return

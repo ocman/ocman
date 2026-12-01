@@ -18,6 +18,7 @@ type fakeArtifacts struct {
 	created Input
 	filter  state.ArtifactFilter
 	err     error
+	list    []state.Artifact
 }
 
 func (f *fakeArtifacts) CreateArtifact(_ context.Context, in Input) (state.Artifact, error) {
@@ -34,7 +35,7 @@ func (f *fakeArtifacts) CreateArtifact(_ context.Context, in Input) (state.Artif
 
 func (f *fakeArtifacts) ListArtifacts(_ context.Context, filter state.ArtifactFilter) ([]state.Artifact, string, error) {
 	f.filter = filter
-	return nil, "next", f.err
+	return f.list, "next", f.err
 }
 
 func (f *fakeArtifacts) GetArtifact(_ context.Context, id string) (state.Artifact, error) {
@@ -148,6 +149,10 @@ func TestArtifactToolListAndGet(t *testing.T) {
 	}
 	if f := svc.filter; f.Directory != "/repo" || f.Platform != "opencode" || len(f.SessionIDs) != 1 || f.SessionIDs[0] != "ses1" || f.Cursor != "c" || f.Limit != 5 {
 		t.Fatalf("filter = %#v", f)
+	}
+	svc.list = []state.Artifact{{ID: "art1", Title: "T"}}
+	if listed := testutil.ResultText(testutil.CallTool(t, srv, "artifacts", map[string]any{"action": "list"})); !strings.Contains(listed, `"url": "/artifacts/art1"`) {
+		t.Fatalf("list missing page link: %s", listed)
 	}
 	got := testutil.ResultText(testutil.CallTool(t, srv, "artifacts", map[string]any{"action": "get", "artifact_id": "art1"}))
 	if !strings.Contains(got, `"url": "/artifacts/art1"`) || !strings.Contains(got, `"title": "T"`) {

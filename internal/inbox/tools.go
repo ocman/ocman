@@ -2,6 +2,7 @@ package inbox
 
 import (
 	"context"
+	"net/url"
 	"strings"
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
@@ -29,7 +30,7 @@ func inboxServerTools(tools *inboxTools) []server.ServerTool {
 		return nil
 	}
 	return []server.ServerTool{{Tool: mcplib.NewTool(inboxToolName,
-		mcplib.WithDescription("Send and recall owner-local Inbox items. Use action help for schemas and examples."),
+		mcplib.WithDescription("Send and recall owner-local Inbox items. Use the url returned by send as a clickable dashboard link. Use action help for schemas and examples."),
 		mcplib.WithString("action", mcplib.Required()), mcplib.WithString("title"), mcplib.WithString("body"), mcplib.WithString("category", mcplib.Enum(state.InboxGeneral, state.InboxFactory, state.InboxRoutine)), mcplib.WithString("item_id"),
 		mcplib.WithString("session_id", mcplib.Description("Originating coding-agent session ID. Supply with platform when sending from a session.")), mcplib.WithString("platform")), Handler: tools.handle}}
 }
@@ -87,7 +88,7 @@ func (t *inboxTools) handle(ctx context.Context, req mcplib.CallToolRequest) (*m
 		if err != nil {
 			return mcplib.NewToolResultError("inbox request failed"), nil
 		}
-		return internalmcp.ToolResultJSON(map[string]string{"id": item.ID}), nil
+		return internalmcp.ToolResultJSON(map[string]string{"id": item.ID, "url": "/inbox?item=" + url.QueryEscape("local:"+item.ID)}), nil
 	case "recall":
 		id := strings.TrimSpace(req.GetString("item_id", ""))
 		if id == "" {

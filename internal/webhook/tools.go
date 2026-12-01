@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
@@ -19,7 +20,7 @@ func webhookServerTools(handler http.Handler) []server.ServerTool {
 		return nil
 	}
 	return []server.ServerTool{{Tool: mcplib.NewTool("webhooks",
-		mcplib.WithDescription("Create and inspect owner-local webhook inboxes and subscribe routines. Use action help for schemas and examples. Ingestion URLs are credentials."),
+		mcplib.WithDescription("Create and inspect owner-local webhook inboxes and subscribe routines. Use the returned url as a clickable dashboard link, never ingestionUrl, which is a credential. Use action help for schemas and examples."),
 		mcplib.WithString("action", mcplib.Required()), mcplib.WithString("inbox_id"),
 		mcplib.WithString("name"), mcplib.WithString("secret"), mcplib.WithString("secret_header"),
 		mcplib.WithString("routine_id"), mcplib.WithString("header_predicates"), mcplib.WithString("json_predicates"),
@@ -55,28 +56,69 @@ func handleWebhookTool(ctx context.Context, handler http.Handler, req mcplib.Cal
 		return mcplib.NewToolResultError(fmt.Sprintf("webhook request failed (%d): %s", w.Code, strings.TrimSpace(w.Body.String())))
 	}
 	if w.Code == http.StatusNoContent {
-		return internalmcp.ToolResultJSON(map[string]string{"status": "unsubscribed"})
+		return internalmcp.ToolResultJSON(map[string]string{"status": "unsubscribed", "url": webhookPageURL(req.GetString("inbox_id", ""), "")})
 	}
 	var result any
 	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
 		return mcplib.NewToolResultError("invalid webhook response")
 	}
-	// The UI displays shared secrets; agents only need the ingestion URL.
+	// The UI displays shared secrets; do not copy them into tool results.
+	inboxID := req.GetString("inbox_id", "")
 	switch action {
 	case "list":
-		if inboxes, ok := result.([]any); ok {
-			for _, inbox := range inboxes {
-				if view, ok := inbox.(map[string]any); ok {
-					delete(view, "secret")
-				}
-			}
+		for _, view := range webhookViews(result) {
+			addWebhookInboxURL(view)
 		}
 	case "get", "create":
 		if view, ok := result.(map[string]any); ok {
-			delete(view, "secret")
+			addWebhookInboxURL(view)
+		}
+	case "deliveries":
+		for _, view := range webhookViews(result) {
+			addWebhookDeliveryURL(view, inboxID)
+		}
+	case "redeliver":
+		if view, ok := result.(map[string]any); ok {
+			addWebhookDeliveryURL(view, inboxID)
+		}
+	case "subscribe":
+		if view, ok := result.(map[string]any); ok {
+			view["url"] = webhookPageURL(inboxID, "")
 		}
 	}
 	return internalmcp.ToolResultJSON(result)
+}
+
+func webhookViews(result any) []map[string]any {
+	rows, _ := result.([]any)
+	views := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		if view, ok := row.(map[string]any); ok {
+			views = append(views, view)
+		}
+	}
+	return views
+}
+
+func addWebhookInboxURL(view map[string]any) {
+	delete(view, "secret")
+	if id, _ := view["id"].(string); id != "" {
+		view["url"] = webhookPageURL(id, "")
+	}
+}
+
+func addWebhookDeliveryURL(view map[string]any, inboxID string) {
+	if id, _ := view["deliveryId"].(string); id != "" {
+		view["url"] = webhookPageURL(inboxID, id)
+	}
+}
+
+func webhookPageURL(inboxID, deliveryID string) string {
+	q := url.Values{"tab": {"inboxes"}, "inbox": {inboxID}}
+	if deliveryID != "" {
+		q.Set("delivery", deliveryID)
+	}
+	return "/routines?" + q.Encode()
 }
 
 func webhookToolRequest(action string, req mcplib.CallToolRequest) (method, path string, body []byte, err error) {
@@ -162,6 +204,7 @@ func webhookToolHelp() *mcplib.CallToolResult {
 		"unsubscribe": map[string]any{"required": []string{"inbox_id", "routine_id"}, "output": "status: unsubscribed"},
 		"deliveries":  map[string]any{"required": []string{"inbox_id"}, "output": "Ten most recent deliveries, including subscriber outcomes and untrusted payloads"},
 		"rules": []string{
+			"Use the root-relative url as a clickable dashboard link to the inbox or delivery. Never link to ingestionUrl as a dashboard page.",
 			"For a routine without a project, subscribe with project_pointer such as /repository/clone_url. The string must match one known project on this machine by repository URL, project key or absolute directory. Fixed-project routines ignore this field.",
 			"Owner-local only. Uses the relay URL and enrollment token already saved in Settings > Webhooks; configure these in the UI first.",
 			"Ingestion URLs are credentials. Do not publish them in comments or logs.",

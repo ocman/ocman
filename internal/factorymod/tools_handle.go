@@ -63,7 +63,7 @@ func (t *factoryTools) handleAction(ctx context.Context, req mcplib.CallToolRequ
 		if err != nil {
 			return factoryToolError(err), nil
 		}
-		result := toolResultJSON(epic)
+		result := toolResultJSON(epicWithURL(epic))
 		result.Content = append(result.Content, mcplib.NewTextContent("Ocman shows the user the created epic card under this tool call: "+factoryCardMarker(epic.ID, "", "created")+". "+factoryCardNoCopy))
 		return result, nil
 	case "complete_attempt":
@@ -173,7 +173,14 @@ func (t *factoryTools) handleAction(ctx context.Context, req mcplib.CallToolRequ
 		if err != nil {
 			return factoryToolError(err), nil
 		}
-		return toolResultJSON(epics), nil
+		var views []factoryEpicLink
+		if epics != nil {
+			views = make([]factoryEpicLink, 0, len(epics))
+		}
+		for _, epic := range epics {
+			views = append(views, epicWithURL(epic))
+		}
+		return toolResultJSON(views), nil
 	case "get":
 		id, result := factoryEpicID(req)
 		if result != nil {
@@ -183,7 +190,7 @@ func (t *factoryTools) handleAction(ctx context.Context, req mcplib.CallToolRequ
 		if err != nil {
 			return factoryToolError(err), nil
 		}
-		return toolResultJSON(epic), nil
+		return toolResultJSON(epicWithURL(epic)), nil
 	case "issues":
 		id, result := factoryEpicID(req)
 		if result != nil {
@@ -193,7 +200,7 @@ func (t *factoryTools) handleAction(ctx context.Context, req mcplib.CallToolRequ
 		if err != nil {
 			return factoryToolError(err), nil
 		}
-		return toolResultJSON(issues), nil
+		return toolResultJSON(issuesWithURLs(issues)), nil
 	case "issue_comments":
 		id, result := factoryEpicID(req)
 		if result != nil {

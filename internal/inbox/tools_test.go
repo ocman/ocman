@@ -74,6 +74,9 @@ func TestInboxToolDiscoveryAndActions(t *testing.T) {
 	if err != nil || len(items) != 1 || sent.IsError || !strings.Contains(testutil.ResultText(sent), items[0].ID) {
 		t.Fatalf("send result = %q, items = %#v, err = %v", testutil.ResultText(sent), items, err)
 	}
+	if !strings.Contains(testutil.ResultText(sent), `"url": "/inbox?item=local%3A`+items[0].ID+`"`) {
+		t.Fatalf("send missing page link: %s", testutil.ResultText(sent))
+	}
 	if strings.Contains(testutil.ResultText(sent), "Review") || strings.Contains(testutil.ResultText(sent), "Check this") {
 		t.Fatalf("send exposed more than the opaque ID: %s", testutil.ResultText(sent))
 	}

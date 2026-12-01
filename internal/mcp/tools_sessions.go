@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"errors"
+	"net/url"
 	"strings"
 	"time"
 
@@ -21,10 +22,14 @@ type sessionService interface {
 	SearchSessionText(ctx context.Context, query, directory string, since int64) ([]db.TextMatch, error)
 }
 
-// sessionSearchResult is a Session plus the content hits that matched it.
-type sessionSearchResult struct {
+type sessionLookupResult struct {
 	db.Session
+	URL     string         `json:"url"`
 	Matches []db.TextMatch `json:"matches,omitempty"`
+}
+
+func sessionDashboardURL(id, platform string) string {
+	return "/session/" + url.PathEscape(id) + "?platform=" + url.QueryEscape(platform)
 }
 
 const maxMatchesPerSession = 5
@@ -49,9 +54,9 @@ type sessionAction struct {
 
 var sessionActions = []sessionAction{
 	{name: "help", description: "Describes every available session action.", example: `{"action":"help"}`, output: "Session action documentation"},
-	{name: "list", description: "Lists recent sessions, newest first, optionally scoped to one directory. since_days keeps sessions updated in the last N days (1-365). origin selects and exclude_origin drops comma-separated creation origins such as user, routine, plugin and external; for example exclude_origin \"plugin,routine\" hides automated sessions. Filters apply before limit. Rows are compact by default; detail true returns full Session metadata including costs and read state.", example: `{"action":"list","since_days":2,"exclude_origin":"plugin,routine","limit":50}`, optional: []string{"directory", "limit", "since_days", "origin", "exclude_origin", "detail"}, output: "{id, platform, title, directory, branch?, status, origin, routineId?, parentId?, timeCreated, timeUpdated, archived, remoteId?}[], or Session[] with detail"},
-	{name: "search", description: "Searches all available session IDs, titles, directories, platforms, and host names before applying the result limit, including older and archived sessions. With content true, also searches user and assistant message text (not tool output) of sessions updated in the last since_days; this is slow (tens of seconds).", example: `{"action":"search","query":"weave-cli","content":true,"since_days":7}`, required: []string{"query"}, optional: []string{"directory", "limit", "content", "since_days"}, output: "(Session & {matches?: {partId, messageId, role, snippet}[]})[]"},
-	{name: "get", description: "Gets one session with its latest messages and parts, plus an optional creator reference (platform, sessionId, createdAt) identifying the launching session. Creator provenance is separate from native parentId and sessionTree. Without platform, every platform is searched.", example: `{"action":"get","session_id":"ses_1","message_limit":20}`, required: []string{"session_id"}, optional: []string{"platform", "message_limit"}, output: "SessionDetail"},
+	{name: "list", description: "Lists recent sessions, newest first, optionally scoped to one directory. since_days keeps sessions updated in the last N days (1-365). origin selects and exclude_origin drops comma-separated creation origins such as user, routine, plugin and external; for example exclude_origin \"plugin,routine\" hides automated sessions. Filters apply before limit. Rows are compact by default; detail true returns full Session metadata including costs and read state.", example: `{"action":"list","since_days":2,"exclude_origin":"plugin,routine","limit":50}`, optional: []string{"directory", "limit", "since_days", "origin", "exclude_origin", "detail"}, output: "{id, platform, url, title, directory, branch?, status, origin, routineId?, parentId?, timeCreated, timeUpdated, archived, remoteId?}[], or (Session & {url})[] with detail"},
+	{name: "search", description: "Searches all available session IDs, titles, directories, platforms, and host names before applying the result limit, including older and archived sessions. With content true, also searches user and assistant message text (not tool output) of sessions updated in the last since_days; this is slow (tens of seconds).", example: `{"action":"search","query":"weave-cli","content":true,"since_days":7}`, required: []string{"query"}, optional: []string{"directory", "limit", "content", "since_days"}, output: "(Session & {url, matches?: {partId, messageId, role, snippet}[]})[]"},
+	{name: "get", description: "Gets one session with its latest messages and parts, plus an optional creator reference (platform, sessionId, createdAt) identifying the launching session. Creator provenance is separate from native parentId and sessionTree. Without platform, every platform is searched.", example: `{"action":"get","session_id":"ses_1","message_limit":20}`, required: []string{"session_id"}, optional: []string{"platform", "message_limit"}, output: "SessionDetail & {url}"},
 	{name: "send", description: "Sends prompt to an existing session immediately, including mid-turn, without waiting for its reply. session_id identifies the recipient, not the caller. Omit platform only when the recipient is unambiguous. Uses normal project/session model selection and the recipient's permissions; does not create a session or modify its held queue.", example: `{"action":"send","session_id":"ses_recipient","platform":"opencode","prompt":"The tests passed; continue with the review."}`, required: []string{"session_id", "prompt"}, optional: []string{"platform"}, output: "{platform, session_id, sent: true}"},
 	{name: "archive", description: "Archives a session, hiding it from the sidebar, for example after its pull request merged. session_id identifies the target, which may be the calling session. An idle session is archived immediately. A busy session on this machine is archived when its current turn finishes (deferred: true), because activity after the archive time resurfaces it; this covers a session archiving itself. A deferred archive is held in memory and dropped if ocman restarts first. A busy session on a remote machine is rejected; retry after its turn finishes. Later activity, such as a new prompt, resurfaces an archived session.", example: `{"action":"archive","session_id":"ses_1","platform":"opencode"}`, required: []string{"session_id"}, optional: []string{"platform"}, output: "{platform, session_id, archived, deferred?}"},
 	{name: "unarchive", description: "Unarchives a session and cancels any pending deferred archive for it.", example: `{"action":"unarchive","session_id":"ses_1"}`, required: []string{"session_id"}, optional: []string{"platform"}, output: "{platform, session_id, archived: false}"},
@@ -63,7 +68,7 @@ func sessionServerTools(tools *sessionTools) []server.ServerTool {
 		return nil
 	}
 	return []server.ServerTool{{Tool: mcplib.NewTool("sessions",
-		mcplib.WithDescription("Inspect, search, create, message, and archive sessions (actions: help, list, search, get, create, send, archive, unarchive). After creating a session, render the returned url as a clickable Markdown link for the user. Use action help for schemas and examples."),
+		mcplib.WithDescription("Inspect, search, create, message, and archive sessions (actions: help, list, search, get, create, send, archive, unarchive). When presenting sessions from list, search, get, or create, use the returned url as a clickable Markdown link for the user. Use action help for schemas and examples."),
 		mcplib.WithString("action", mcplib.Required()), mcplib.WithString("session_id"), mcplib.WithString("platform"),
 		mcplib.WithString("directory"), mcplib.WithString("query"), mcplib.WithNumber("limit"), mcplib.WithNumber("message_limit"),
 		mcplib.WithString("prompt"), mcplib.WithString("model", mcplib.Description("provider/model")), mcplib.WithString("agent"), mcplib.WithString("title"),
@@ -127,6 +132,9 @@ func (t *sessionTools) handle(ctx context.Context, req mcplib.CallToolRequest) (
 			if len(results) > limit {
 				results = results[:limit]
 			}
+			for i := range results {
+				results[i].URL = sessionDashboardURL(results[i].ID, results[i].Platform)
+			}
 			return toolResultJSON(results), nil
 		}
 		if action == "search" {
@@ -137,13 +145,14 @@ func (t *sessionTools) handle(ctx context.Context, req mcplib.CallToolRequest) (
 		if len(sessions) > limit {
 			sessions = sessions[:limit]
 		}
-		if sessions == nil {
-			sessions = []db.Session{}
-		}
 		if action == "list" && !filter.detail {
 			return toolResultJSON(compactSessions(sessions)), nil
 		}
-		return toolResultJSON(sessions), nil
+		results := make([]sessionLookupResult, 0, len(sessions))
+		for _, s := range sessions {
+			results = append(results, sessionLookupResult{Session: s, URL: sessionDashboardURL(s.ID, s.Platform)})
+		}
+		return toolResultJSON(results), nil
 	case "get":
 		limit := req.GetInt("message_limit", 20)
 		if limit < 0 || limit > 100 {
@@ -160,7 +169,10 @@ func (t *sessionTools) handle(ctx context.Context, req mcplib.CallToolRequest) (
 		if err != nil {
 			return mcplib.NewToolResultError("session request failed"), nil
 		}
-		return toolResultJSON(detail), nil
+		return toolResultJSON(struct {
+			*platforms.SessionDetail
+			URL string `json:"url"`
+		}{detail, sessionDashboardURL(detail.Session.ID, detail.Session.Platform)}), nil
 	case "create":
 		return t.create(ctx, req), nil
 	case "send":
@@ -197,6 +209,7 @@ func sessionHelp() map[string]any {
 	help["errors"] = append(help["errors"].([]string), "create requires caller platform and session_id, or explicit platform, model, and directory", "session creation failed during <stage>: <cause>. <retry advice>", "session creation outcome is uncertain after <stage>: session <id> may exist. Do not create another session; ...")
 	help["rules"] = append(help["rules"].([]string), "create failures name the failed stage and cause and say whether a retry can help; follow that advice instead of probing with changed arguments, and report non-retryable failures to the user")
 	help["rules"] = append(help["rules"].([]string), "archive and unarchive: platform is optional as for get; the session's update time is resolved server-side", "archive: a busy session on this machine returns deferred true and is archived when its current turn finishes; a busy remote session is rejected")
+	help["rules"] = append(help["rules"].([]string), "list and search include a url in each row; get returns a top-level url. Use the returned root-relative url as a clickable Markdown link when presenting a session to the user")
 	help["errors"] = append(help["errors"].([]string), ErrArchiveBusyRemote.Error(), "session archiving is unavailable")
 	return help
 }
@@ -215,7 +228,7 @@ func searchSessions(sessions []db.Session, query string) []db.Session {
 // searchSessionsWithContent keeps sessions that match on metadata or have
 // content hits, in listing order, attaching up to maxMatchesPerSession hits.
 // The catalogue must be untruncated so older content hits remain discoverable.
-func searchSessionsWithContent(sessions []db.Session, query string, matches []db.TextMatch) []sessionSearchResult {
+func searchSessionsWithContent(sessions []db.Session, query string, matches []db.TextMatch) []sessionLookupResult {
 	byKey := map[string][]db.TextMatch{}
 	for _, m := range matches {
 		key := m.Platform + "\x00" + m.SessionID
@@ -227,11 +240,11 @@ func searchSessionsWithContent(sessions []db.Session, query string, matches []db
 	for _, s := range searchSessions(sessions, query) {
 		metadata[s.Platform+"\x00"+s.ID] = true
 	}
-	results := make([]sessionSearchResult, 0)
+	results := make([]sessionLookupResult, 0)
 	for _, s := range sessions {
 		key := s.Platform + "\x00" + s.ID
 		if hits := byKey[key]; metadata[key] || len(hits) > 0 {
-			results = append(results, sessionSearchResult{Session: s, Matches: hits})
+			results = append(results, sessionLookupResult{Session: s, Matches: hits})
 		}
 	}
 	return results

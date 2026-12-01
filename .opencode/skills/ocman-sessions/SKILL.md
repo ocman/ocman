@@ -108,6 +108,8 @@ schemas, limits, examples, and errors. Its actions:
   optional `platform`.
 
 `list`, `search`, and `get` are read-only. The tool cannot cancel sessions.
+When presenting a session to the user, use the returned `url` as a clickable
+Markdown link. Keep it root-relative so it opens on the current dashboard.
 
 Use `archive` only when the user asks, for example to archive a session after
 its PR merged. You may archive yourself. A busy session on this machine returns
