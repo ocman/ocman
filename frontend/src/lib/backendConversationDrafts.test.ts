@@ -223,6 +223,21 @@ it('allows a pending peer save after opening a link whose browser copy matches t
   expect(postJSON).not.toHaveBeenCalled();
 });
 
+it('resumes backend autosave after reopening a matching draft with a stale conflict', async () => {
+  rememberConversationDraft(metadata);
+  saveDraft(id, 'matching draft');
+  vi.mocked(postJSON).mockRejectedValueOnce(new APIError('draft changed', 409));
+  await expect(persistBackendDraft(id)).rejects.toThrow('draft changed');
+  const stop = subscribeBackendDraftSync();
+  try {
+    const server = { id, metadata: { ...metadata, text: 'matching draft' }, phase: 'draft' as const, createdAt: 1, steps: {}, revision: 'saved' };
+    expect(await recoverLinkedDraft(server)).toBe(true);
+    saveDraft(id, 'next edit');
+    await vi.waitFor(() => expect(postJSON).toHaveBeenLastCalledWith(`/api/session-drafts/${id}`,
+      expect.objectContaining({ text: 'next edit' }), { method: 'PUT', headers: { 'If-Match': 'saved' } }));
+  } finally { stop(); }
+});
+
 it('does not discard local recovery until backend discard succeeds', async () => {
   rememberConversationDraft(metadata);
   vi.mocked(postJSON).mockRejectedValueOnce(new Error('offline'));

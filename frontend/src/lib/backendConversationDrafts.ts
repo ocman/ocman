@@ -113,11 +113,19 @@ export async function recoverLinkedDraft(server: BackendConversationDraft): Prom
   if (local) {
     // The browser already has this snapshot. Adopting its backend revision
     // is a read, not a local discard that invalidates a peer's pending save.
-    useBackendConversationDrafts.setState((state) => ({ drafts: { ...state.drafts, [id]: server } }));
+    adoptDraftRevision(id, server);
     return true;
   }
   await resolveBackendDraftConflict(id, server, 'server');
   return true;
+}
+
+function adoptDraftRevision(id: string, server: BackendConversationDraft, recoverTarget = false) {
+  useBackendConversationDrafts.setState((state) => {
+    const saveErrors = { ...state.saveErrors }; delete saveErrors[id];
+    return { drafts: { ...state.drafts, [id]: server }, saveErrors, conflicts: { ...state.conflicts, [id]: false },
+      recoveryTargets: recoverTarget ? { ...state.recoveryTargets, [id]: { ...server.metadata, draftId: id } } : state.recoveryTargets };
+  });
 }
 
 function sameDraftSettings(a: ConversationDraft, b: ConversationDraft) {
@@ -132,11 +140,7 @@ export async function resolveBackendDraftConflict(id: string, server: BackendCon
   // Only an explicit choice may advance this editor's base revision.
   syncing = true;
   try {
-    useBackendConversationDrafts.setState((state) => {
-      const saveErrors = { ...state.saveErrors }; delete saveErrors[id];
-      return { drafts: { ...state.drafts, [id]: server }, saveErrors, conflicts: { ...state.conflicts, [id]: false },
-        recoveryTargets: choice === 'server' ? { ...state.recoveryTargets, [id]: { ...server.metadata, draftId: id } } : state.recoveryTargets };
-    });
+    adoptDraftRevision(id, server, choice === 'server');
     if (choice === 'server') {
       rememberConversationDraft({ title: undefined, platform: undefined, remoteId: undefined, model: undefined, agent: undefined,
         reasoning: undefined, target: undefined, permissionMode: undefined, clone: undefined, ...server.metadata, draftId: id, createdAt: server.createdAt });
