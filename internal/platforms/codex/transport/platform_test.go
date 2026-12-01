@@ -178,8 +178,8 @@ func TestSupervisorLifecycle(t *testing.T) {
 	if id := ev.wait(t); id != "thr" {
 		t.Fatalf("idle after relaunch = %q", id)
 	}
-	if err := p.RenameSession(ctx, platforms.RenameSessionRequest{SessionID: "thr", Title: "T"}); err == nil {
-		t.Fatal("rename without a fake handler succeeded") // thread/name/set is not scripted
+	if err := p.RenameSession(ctx, platforms.RenameSessionRequest{SessionID: "missing", Title: "T"}); err == nil {
+		t.Fatal("renaming an unknown thread succeeded")
 	}
 }
 

@@ -189,7 +189,10 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, *acp.Re
 		message = "Hello from ACP"
 	}
 	middle := len(message) / 2
-	update(message[:middle])
+	holdFirstUpdate := os.Getenv("FAKE_CODEX_ACP_HOLD_FIRST_UPDATE") != ""
+	if !holdFirstUpdate {
+		update(message[:middle])
+	}
 	stop := "end_turn"
 	if a.config.Permission {
 		kind := acp.ToolKindExecute
@@ -200,6 +203,9 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, *acp.Re
 		if err != nil || result.Outcome.Cancelled != nil || result.Outcome.Selected.OptionId == "reject" {
 			stop = "cancelled"
 		}
+	}
+	if holdFirstUpdate {
+		update(message[:middle])
 	}
 	if a.config.Hang {
 		<-ctx.Done()

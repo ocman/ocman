@@ -23,12 +23,13 @@ import (
 type history struct {
 	start func(context.Context) (*codexappserver.Client, error)
 
-	mu           sync.Mutex
-	client       *codexappserver.Client
-	readerClient *codexappserver.Client
-	readerCache  *codexprovider.HistoryReader
-	models       cached[*platforms.DirectoryCatalog]
-	commands     map[string]cached[[]platforms.SlashCommandEntry] // by directory
+	mu            sync.Mutex
+	client        *codexappserver.Client
+	readerClient  *codexappserver.Client
+	readerCache   *codexprovider.HistoryReader
+	models        cached[*platforms.DirectoryCatalog]
+	commands      map[string]cached[[]platforms.SlashCommandEntry] // by directory
+	pendingTitles map[string]string                                // by native ID, until a persisted name is observed
 }
 
 // cached is a value read at a time, served until catalogTTL has passed.
@@ -138,9 +139,29 @@ func (h *history) reader(ctx context.Context) (*codexprovider.HistoryReader, err
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.readerCache == nil || h.readerClient != c {
-		h.readerClient, h.readerCache = c, &codexprovider.HistoryReader{Client: timedClient{h, c}}
+		h.readerClient, h.readerCache = c, &codexprovider.HistoryReader{Client: timedClient{h, c}, SessionTitle: h.sessionTitle}
 	}
 	return h.readerCache, nil
+}
+
+func (h *history) rememberTitle(id, title string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.pendingTitles == nil {
+		h.pendingTitles = make(map[string]string)
+	}
+	h.pendingTitles[id] = title
+}
+
+func (h *history) sessionTitle(thread *codexappserver.Thread) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if thread.Name != "" {
+		delete(h.pendingTitles, thread.ID)
+	} else if title := h.pendingTitles[thread.ID]; title != "" {
+		return title
+	}
+	return codexprovider.Title(thread)
 }
 
 // sessions lists stored threads, archived ones included.

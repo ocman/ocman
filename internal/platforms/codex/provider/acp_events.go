@@ -248,9 +248,6 @@ func (a *acpExecution) seedUser(ctx context.Context, id string, turn *acpTurn) e
 			}
 		}
 		if index >= 0 && entries[index].Item.ID != turn.baseUser {
-			// The thread is now readable. Save its name before publishing messages;
-			// if the write fails, reconciliation retries it after the turn.
-			_ = turn.persistTitle(ctx, native, id)
 			turn.mu.Lock()
 			defer turn.mu.Unlock()
 			turn.nativeID = entries[index].TurnID

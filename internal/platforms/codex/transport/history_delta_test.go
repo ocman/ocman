@@ -1,6 +1,38 @@
 package codextransport
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/ocman/ocman/internal/platforms"
+)
+
+func TestCodexHistoryKeepsRequestedTitleBeforeNativeRename(t *testing.T) {
+	ctx := t.Context()
+	p := newRig(t).platform(ctx)
+	const title = "plugin:reviewer:review:42"
+	created, err := p.CreateSession(ctx, platforms.CreateSessionRequest{Directory: "/repo", Title: title})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := p.HistoryDelta(ctx, created.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot.Session.Title; got != title {
+		t.Fatalf("title before native rename = %q, want %q", got, title)
+	}
+	const renamed = "Manually renamed review"
+	if err := p.RenameSession(ctx, platforms.RenameSessionRequest{SessionID: created.ID, Title: renamed}); err != nil {
+		t.Fatal(err)
+	}
+	metadata, err := p.SessionIdentityMetadata(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if metadata.Title != renamed {
+		t.Fatalf("title after native rename = %q, want %q", metadata.Title, renamed)
+	}
+}
 
 func TestHistoryDeltaReusesReadOnlyReader(t *testing.T) {
 	r := newRig(t)

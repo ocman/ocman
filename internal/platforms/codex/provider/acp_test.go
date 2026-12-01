@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/platforms"
@@ -61,12 +62,15 @@ func TestACPPluginRootKeepsTitleWhileFirstTurnIsRunning(t *testing.T) {
 func checkACPPluginRootTitle(t *testing.T, failedWrites int32) {
 	t.Helper()
 	t.Setenv("FAKE_CODEX_ACP_HANG", "1")
+	t.Setenv("FAKE_CODEX_APPROVAL", "1")
+	t.Setenv("FAKE_CODEX_ACP_HOLD_FIRST_UPDATE", "1")
 	h, _ := acpHarness(t)
 	if _, _, err := h.b.conn(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	var name atomic.Pointer[string]
 	var writes atomic.Int32
+	firstWrite := make(chan struct{})
 	h.fake().Handle(codexappserver.MethodThreadRead, func(json.RawMessage) (any, error) {
 		thread := codexappserver.Thread{ID: "thr", Cwd: "/repo", Preview: "Static pull request code review"}
 		if n := name.Load(); n != nil {
@@ -82,7 +86,11 @@ func checkACPPluginRootTitle(t *testing.T, failedWrites int32) {
 		if req.ThreadID != "thr" {
 			return nil, errors.New("wrong root thread")
 		}
-		if writes.Add(1) <= failedWrites {
+		attempt := writes.Add(1)
+		if attempt == 1 {
+			defer close(firstWrite)
+		}
+		if attempt <= failedWrites {
 			return nil, errors.New("thread not ready for rename")
 		}
 		name.Store(&req.Name)
@@ -93,7 +101,12 @@ func checkACPPluginRootTitle(t *testing.T, failedWrites int32) {
 		t.Fatalf("create = %d", code)
 	}
 	sendACP(t, h, platforms.SendMessageRequest{Message: "Static pull request code review"})
-	h.next("message.part.updated", func(p map[string]any) bool { return part(p)["id"] == "prt_a1" })
+	permission := h.next("permission.asked", nil)
+	select {
+	case <-firstWrite:
+	case <-time.After(2 * time.Second):
+		t.Fatal("root title write waited for the first assistant update")
+	}
 	assertTitle := func() {
 		t.Helper()
 		snap, err := h.b.history(t.Context(), "thr")
@@ -107,6 +120,10 @@ func checkACPPluginRootTitle(t *testing.T, failedWrites int32) {
 	if failedWrites == 0 {
 		assertTitle()
 	}
+	if code := h.call("POST", "/permissions/"+permission["id"].(string)+"/reply", platforms.RespondPermissionRequest{Reply: "once"}, nil); code != http.StatusNoContent {
+		t.Fatalf("reply = %d", code)
+	}
+	h.next("message.part.updated", func(p map[string]any) bool { return part(p)["id"] == "prt_a1" })
 	if code := h.call("POST", "/sessions/thr/abort", nil, nil); code != http.StatusNoContent {
 		t.Fatalf("abort = %d", code)
 	}

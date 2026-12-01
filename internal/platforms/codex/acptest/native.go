@@ -2,6 +2,8 @@ package acptest
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
 
 	codexappserver "github.com/ocman/ocman/internal/platforms/codex/appserver"
 	"github.com/ocman/ocman/internal/platforms/codex/appserver/codextest"
@@ -34,9 +36,23 @@ func ConfigureNative(server *codextest.Server, path string, withStored ...bool) 
 			created = 1790000000
 			updated = 1790000100
 		}
-		return codexappserver.Thread{ID: id, SessionID: id, Cwd: dir, ModelProvider: "openai", Model: "gpt-test", Preview: "hello", CreatedAt: created, UpdatedAt: updated,
+		var name []byte
+		if id == "thr" {
+			name, _ = os.ReadFile(path + ".name")
+		}
+		return codexappserver.Thread{ID: id, SessionID: id, Cwd: dir, ModelProvider: "openai", Model: "gpt-test", Preview: "hello", Name: string(name), CreatedAt: created, UpdatedAt: updated,
 			Source: codexappserver.SessionSource{Kind: "appServer"}, Status: codexappserver.ThreadStatus{Type: "notLoaded"}}
 	}
+	server.Handle(codexappserver.MethodThreadNameSet, func(raw json.RawMessage) (any, error) {
+		var req codexappserver.ThreadNameSetParams
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, err
+		}
+		if req.ThreadID != "thr" {
+			return nil, errors.New("unknown fake thread")
+		}
+		return map[string]any{}, os.WriteFile(path+".name", []byte(req.Name), 0o600)
+	})
 	if stored {
 		server.Handle(codexappserver.MethodThreadList, func(raw json.RawMessage) (any, error) {
 			var request codexappserver.ThreadListParams

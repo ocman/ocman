@@ -27,7 +27,17 @@ type HistoryClient interface {
 // HistoryReader serves Codex threads to history ingestion.
 type HistoryReader struct {
 	Client HistoryClient
-	usage  rolloutUsageCache
+	// SessionTitle can preserve a requested title before native metadata is saved.
+	SessionTitle func(*codexappserver.Thread) string
+	usage        rolloutUsageCache
+}
+
+func (h *HistoryReader) session(t *codexappserver.Thread) db.Session {
+	s := Session(t)
+	if h.SessionTitle != nil {
+		s.Title = h.SessionTitle(t)
+	}
+	return s
 }
 
 // Inventory lists every stored thread, archived ones and subagent threads
@@ -96,7 +106,7 @@ func (h *HistoryReader) snapshot(ctx context.Context, id string, verify bool) (*
 		}
 	}
 	c.AddHistory(after, turns, items)
-	snapshot := &db.HistorySnapshot{Session: Session(after), InferredStatus: inferStatus(c.Messages), Messages: c.Messages,
+	snapshot := &db.HistorySnapshot{Session: h.session(after), InferredStatus: inferStatus(c.Messages), Messages: c.Messages,
 		Parts: c.Parts, Version: version, Subagent: after.ParentThreadID != "" || after.Source.Kind == "subAgent"}
 	if updated := snapshot.Session.TimeUpdated; rawhistory.ShouldCapture(ctx, updated) {
 		snapshot.RawReplay, err = captureCodexReplay(after, turns, items, c.Usage, updated)
@@ -113,7 +123,7 @@ func (h *HistoryReader) SessionIdentityMetadata(ctx context.Context, id string) 
 	if err != nil {
 		return nil, err
 	}
-	s := Session(t)
+	s := h.session(t)
 	return &s, nil
 }
 

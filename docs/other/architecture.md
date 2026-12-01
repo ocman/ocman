@@ -718,7 +718,10 @@ flowchart TD
   items. Its supervisor drives a shared installed `codex-acp` process through
   `platforms/acp` by default. Native app-server connections supply history and
   account metadata and persist title changes. They never resume ACP-owned threads
-  for execution. ACP chunks
+  for execution. An explicit creation title is used for ingestion while the
+  native name is absent. The supervisor attempts to save it when the first user
+  item is readable, without waiting for assistant output, and retries at settlement.
+  ACP chunks
   preserve native item IDs, seed the native reply group and reconcile the final
   stored turn and rollout accounting before idle. Approvals and scoped form
   questions use Ocman's prompt lifecycle; their resolution is spooled before

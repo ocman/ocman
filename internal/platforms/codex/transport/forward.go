@@ -90,6 +90,9 @@ func (p *Platform) SessionLifecycle(ctx context.Context, id string) (*platforms.
 func (p *Platform) CreateSession(ctx context.Context, req platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
 	var out *platforms.CreateSessionResponse
 	err := p.do(ctx, func(a *provider.Adapter) (err error) { out, err = a.CreateSession(ctx, req); return err })
+	if err == nil && out != nil && req.Title != "" {
+		p.history.rememberTitle(out.ID, req.Title)
+	}
 	return out, err
 }
 
