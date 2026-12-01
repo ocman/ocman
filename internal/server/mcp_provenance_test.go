@@ -87,7 +87,7 @@ func callProvenanceCreate(t *testing.T, s *Server, meta map[string]any, args map
 		}
 	}
 	w := httptest.NewRecorder()
-	internalmcp.New(internalmcp.Deps{SessionService: sessionMCPService{s}}).Handler().ServeHTTP(w, r)
+	internalmcp.New(internalmcp.Deps{SessionService: sessionMCPService{s}, SessionOwnerID: s.historyOwner}).Handler().ServeHTTP(w, r)
 	return w
 }
 
@@ -285,7 +285,15 @@ func TestMCPCreateRecordsResolvedDestinationAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	adapter, err := owned.New(t.Context(), &provenanceTarget{&fakePlatform{PlatformID: "claudecode", DirectoryCatalogFn: mcpTestCatalog("p/model")}}, store, statev2test.Open(t), "owner")
+	adapter, err := owned.New(t.Context(), &provenanceTarget{&fakePlatform{
+		PlatformID: "claudecode", DirectoryCatalogFn: mcpTestCatalog("p/model"),
+		SendMessageFn: func(req platforms.SendMessageRequest) error {
+			if req.SessionID != "native-child" {
+				t.Fatalf("sent to wrong session: %s", req.SessionID)
+			}
+			return nil
+		},
+	}}, store, statev2test.Open(t), "owner")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,6 +311,11 @@ func TestMCPCreateRecordsResolvedDestinationAccount(t *testing.T) {
 		return "", platforms.ErrNotFound
 	})
 	s.hostRouter = hostsvc.NewRouter(&provenanceIdentityHost{host, child.ID})
+	args := map[string]any{"action": "create", "prompt": "fix", "directory": "/target", "platform": "claudecode", "model": "p/model", "worktree": true}
+	callerFree := callProvenanceCreate(t, s, nil, args)
+	if strings.Contains(callerFree.Body.String(), `"isError":true`) || !strings.Contains(callerFree.Body.String(), "/session/"+child.ID+"?ownerPlatform=r-owner%3Acnx_target") {
+		t.Fatalf("caller-free creation link lost the committed connection: %s", callerFree.Body.String())
+	}
 	w := callProvenanceCreate(t, s, map[string]any{"ai.opencode/sessionID": "native-caller"}, map[string]any{
 		"action": "create", "prompt": "fix", "directory": "/target", "platform": "claudecode", "model": "p/model", "worktree": true,
 	})

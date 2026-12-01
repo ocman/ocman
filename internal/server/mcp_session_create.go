@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ocman/ocman/internal/analyticsdata"
+	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/git"
 	"github.com/ocman/ocman/internal/hostsvc"
 	internalmcp "github.com/ocman/ocman/internal/mcp"
@@ -154,17 +155,19 @@ func (s sessionMCPService) CreateSession(ctx context.Context, in internalmcp.Cre
 		}
 		created.SessionID = resp.ID
 	}
+	var creator *db.Session
 	if caller != nil {
-		stage = "creator recording"
-		if caller.Session.Platform == "" {
-			caller.Session.Platform = in.Platform
+		creator = caller.Session
+		if creator.Platform == "" {
+			creator.Platform = in.Platform
 		}
-		created, err = s.recordCreator(ctx, created, caller.Session)
-		if err != nil {
-			return created, err
-		}
-		platformID = created.Platform
 	}
+	stage = "creator recording"
+	created, err = s.finalizeCreatedSession(ctx, created, creator)
+	if err != nil {
+		return created, err
+	}
+	platformID = created.Platform
 	stage = "first prompt"
 	// Cold project/plugin initialization needs the same first-prompt budget as
 	// the composer; the ordinary read timeout can leave only an empty session.

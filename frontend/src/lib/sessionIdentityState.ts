@@ -36,6 +36,7 @@ export function ensureSessionBrowserState(id: string): Promise<void> {
 // Owner-qualified entries can be imported on any machine. Keep source copies
 // so a failed storage write or an old tab cannot destroy user recovery data.
 export function migrateSessionBrowserState(identity: SessionIdentity): Promise<void> {
+  if (!identity.nativeId) return Promise.resolve();
   const receipt = receiptKey(identity);
   if (adopted.has(receipt)) return Promise.resolve();
   const current = inFlight.get(receipt);

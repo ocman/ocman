@@ -9,6 +9,7 @@ import { useMessageBookmarks } from './useMessageBookmarks';
 import { getFirstSubmission, reconcileFirstSubmission, useFirstSubmission } from './firstSubmission';
 import { migrateSessionBrowserState, resetSessionIdentityStateForTests } from '../../lib/sessionIdentityState';
 import { transact } from '../../lib/draftDb';
+import * as draftDb from '../../lib/draftDb';
 
 const identity = { id: 'ocm_migrated', nativeId: 'native', platform: 'test', ownerId: 'owner' };
 vi.mock('../../lib/sessionIdentity', () => ({
@@ -32,6 +33,16 @@ it('resolves an owner-qualified link before mounting the conversation', async ()
   expect(screen.queryByText(/^Conversation/)).not.toBeInTheDocument();
   expect(await screen.findByText('Conversation ?tag=keep&platform=r-owner%3Atest')).toBeVisible();
   expect(resolveSessionLink).toHaveBeenCalledWith(identity.id, 'r-owner:test', expect.any(AbortSignal));
+});
+
+it('opens owner-qualified history when browser storage is unavailable', async () => {
+  const unavailable = vi.spyOn(draftDb, 'transact').mockRejectedValue(new Error('IndexedDB unavailable'));
+  try {
+    render(<MemoryRouter initialEntries={['/session/ocm_migrated?ownerPlatform=r-owner%3Atest']}><SessionIdentityRoute id={identity.id}><p>Conversation history</p></SessionIdentityRoute></MemoryRouter>);
+    expect(await screen.findByText('Conversation history')).toBeVisible();
+  } finally {
+    unavailable.mockRestore();
+  }
 });
 
 it('shares canonical identity resolution between the route and first-delivery readiness', async () => {

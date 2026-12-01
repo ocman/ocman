@@ -53,7 +53,7 @@ func (s sessionMCPService) createCaller(ctx context.Context, in internalmcp.Crea
 	return &platforms.SessionDetail{Session: &db.Session{ID: row.ID, Platform: platform, Directory: row.Directory}}, nil
 }
 
-func (s sessionMCPService) recordCreator(ctx context.Context, created internalmcp.CreatedSession, caller *db.Session) (internalmcp.CreatedSession, error) {
+func (s sessionMCPService) finalizeCreatedSession(ctx context.Context, created internalmcp.CreatedSession, caller *db.Session) (internalmcp.CreatedSession, error) {
 	// Allocation already succeeded. Cancellation must not erase the child's
 	// provenance; this bounded final write never retries external allocation.
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -70,6 +70,9 @@ func (s sessionMCPService) recordCreator(ctx context.Context, created internalmc
 			return created, fmt.Errorf("resolving created session account: %w", err)
 		}
 		created.Platform = s.identityPlatform(writeCtx, info)
+	}
+	if caller == nil {
+		return created, nil
 	}
 	if err := s.server.stateDB.RecordSessionCreator(writeCtx, state.SessionCreator{
 		Platform: created.Platform, SessionID: created.SessionID,

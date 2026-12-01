@@ -27,7 +27,7 @@ export function SessionIdentityRoute({ id, children }: { id?: string; children: 
     const resolution = lookup
       ? lookup.then(async (identity) => {
         if (controller.signal.aborted) return;
-        await migrateSessionBrowserState(identity);
+        if (legacy) await migrateSessionBrowserState(identity);
         if (controller.signal.aborted) return;
         query.delete('ownerPlatform');
         query.set('platform', identity.platform);
