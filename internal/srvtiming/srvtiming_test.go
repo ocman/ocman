@@ -59,6 +59,23 @@ func TestCollector_HeaderMultipleEntries(t *testing.T) {
 	}
 }
 
+func TestCollector_HeaderExactBudget(t *testing.T) {
+	c := NewCollector()
+	const first = "db;dur=1.0, "
+	const secondSuffix = ";dur=2.0"
+	name := strings.Repeat("a", (8<<10)-len(first)-len(secondSuffix))
+	c.add("db", time.Millisecond, "")
+	c.add(name, 2*time.Millisecond, "")
+	want := first + name + secondSuffix
+	if got := c.Header(); got != want {
+		t.Fatalf("exact budget: got %d bytes, want %d bytes with both entries intact", len(got), len(want))
+	}
+	c.add("overflow", time.Millisecond, "")
+	if got := c.Header(); got != want {
+		t.Fatalf("over budget: got %d bytes, want %d bytes with the same two entries", len(got), len(want))
+	}
+}
+
 func TestCollector_HeaderSkipsOversizedEntries(t *testing.T) {
 	c := NewCollector()
 	c.add("long", time.Millisecond, strings.Repeat("a", 9<<10))
