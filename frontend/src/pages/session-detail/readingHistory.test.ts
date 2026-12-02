@@ -17,7 +17,7 @@ it('pages past the retained window and counts only stored messages', async () =>
     return page(offset === 0 ? [...ids, 'live'] : ids, 241, ['live']);
   });
   const result = await readHistoryPage('target', 30, new AbortController().signal, fetchPage);
-  expect(result).toEqual({ detail: page(['target'], 241), nextOffset: 241 });
+  expect(result).toEqual({ detail: page(['target'], 241), nextOffset: 241, anchorOffset: 240 });
   expect(fetchPage.mock.calls.map(([, offset]) => offset)).toEqual([0, 30, 60, 90, 120, 150, 180, 210, 240]);
 });
 

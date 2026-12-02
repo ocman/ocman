@@ -17,9 +17,21 @@ export function useThreadReadingPosition(viewportRef: RefObject<HTMLElement | nu
 
   useEffect(() => {
     const viewport = viewportRef.current;
+    if (!viewport || !restoring) return;
+    viewport.addEventListener('wheel', cancel, { passive: true });
+    viewport.addEventListener('touchmove', cancel, { passive: true });
+    return () => {
+      viewport.removeEventListener('wheel', cancel);
+      viewport.removeEventListener('touchmove', cancel);
+    };
+  }, [viewportRef, restoring, cancel]);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
     if (!viewport || !saved || !restoring || failed) return;
     const controller = new AbortController();
     let requested = false;
+    let settled = false;
     let frame = 0;
     const restore = () => {
       // The cached tail can be replaced by the authoritative opening snapshot.
@@ -29,11 +41,20 @@ export function useThreadReadingPosition(viewportRef: RefObject<HTMLElement | nu
       if (message) {
         viewport.scrollTop += message.getBoundingClientRect().top - viewport.getBoundingClientRect().top - saved.offset;
         cancel();
+      } else if (settled) {
+        // The row exists in storage but may be collapsed or filtered out.
+        if (threadKey) positions.delete(threadKey);
+        cancel();
       } else if (!requested) {
         requested = true;
         void seek(saved.id, controller.signal).then(result => {
           if (controller.signal.aborted) return;
           if (result === 'failed') setFailed(true);
+          if (result === 'found') {
+            // Give the external thread runtime time to commit the loaded page.
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(() => { settled = true; schedule(); });
+          }
           if (result === 'missing') {
             if (threadKey) positions.delete(threadKey);
             viewport.scrollTop = viewport.scrollHeight;
@@ -46,20 +67,16 @@ export function useThreadReadingPosition(viewportRef: RefObject<HTMLElement | nu
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(restore);
     };
-    const observer = new MutationObserver(schedule);
+    const observer = new MutationObserver(() => { if (!settled && requested) return; schedule(); });
     observer.observe(viewport, { childList: true, subtree: true });
     const resize = new ResizeObserver(schedule);
     resize.observe(viewport);
-    viewport.addEventListener('wheel', cancel, { passive: true });
-    viewport.addEventListener('touchmove', cancel, { passive: true });
     schedule();
     return () => {
       controller.abort();
       observer.disconnect();
       resize.disconnect();
       cancelAnimationFrame(frame);
-      viewport.removeEventListener('wheel', cancel);
-      viewport.removeEventListener('touchmove', cancel);
     };
   }, [viewportRef, saved, restoring, failed, threadKey, seek, cancel]);
 

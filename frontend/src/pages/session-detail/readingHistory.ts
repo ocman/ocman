@@ -7,7 +7,7 @@ export type ReadingSeekResult = 'found' | 'missing' | 'failed' | 'aborted';
 export async function readHistoryPage(
   messageId: string, limit: number, signal: AbortSignal,
   fetchPage: (limit: number, offset: number) => Promise<SessionDetail>,
-): Promise<Exclude<ReadingSeekResult, 'found'> | { detail: SessionDetail; nextOffset: number }> {
+): Promise<Exclude<ReadingSeekResult, 'found'> | { detail: SessionDetail; nextOffset: number; anchorOffset: number }> {
   let offset = 0;
   // Only keep the previous boundary, to catch a repeated or ignored offset.
   let previousFirst: string | undefined;
@@ -18,7 +18,8 @@ export async function readHistoryPage(
       const ids = storedMessageIds(detail);
       if (!ids.length) return 'missing';
       if (ids[0] === previousFirst) return 'failed';
-      if (ids.includes(messageId)) return { detail, nextOffset: offset + ids.length };
+      const index = ids.indexOf(messageId);
+      if (index >= 0) return { detail, nextOffset: offset + ids.length, anchorOffset: offset + ids.length - 1 - index };
       offset += ids.length;
       const total = detail.totalMessages || detail.session.messageCount;
       if (total && offset >= total) return 'missing';

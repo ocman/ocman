@@ -1020,7 +1020,7 @@ describe('useSession — initial load', () => {
   });
 
   it('loads one bounded window for a deep reading anchor and continues paging from there', async () => {
-    const messages = Array.from({ length: 330 }, (_, index) => ({
+    let messages = Array.from({ length: 330 }, (_, index) => ({
       id: `m-${index}`, sessionId: SID, timeCreated: index, data: { role: 'assistant' as const },
     }));
     const fetchSession = vi.fn(async (_id: string, limit: number, offset: number) => {
@@ -1035,8 +1035,11 @@ describe('useSession — initial load', () => {
     expect(result.current.messages).toHaveLength(60);
     expect(result.current.messages.map(message => message.id)).toContain('m-42');
     expect(result.current.messages.at(-1)?.id).toBe('m-329');
+    await act(async () => { await result.current.loadReadingGap?.(); });
+    expect(result.current.messages.map(message => message.id)).toContain('m-60');
+    messages = [...messages, ...Array.from({ length: 30 }, (_, i) => ({ id: `m-${330+i}`, sessionId: SID, timeCreated: 330+i, data: { role: 'assistant' as const } }))];
     await act(async () => { await result.current.loadMore(); });
-    expect(fetchSession.mock.calls.at(-1)?.[2]).toBe(300);
+    expect(fetchSession.mock.calls.at(-1)?.[2]).toBe(329);
     expect(result.current.messages[0]?.id).toBe('m-0');
   });
 

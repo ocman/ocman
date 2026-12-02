@@ -331,6 +331,8 @@ export function AssistantThread({
   scrollToToolCall,
   readingKey,
   seekReadingPosition,
+  readingGap,
+  readingGapError,
 }: {
   activityPromptAliases?: ReadonlyMap<string, string>;
   hasMore?: boolean;
@@ -349,6 +351,8 @@ export function AssistantThread({
   scrollToToolCall?: { messageId: string; toolCallId: string; tick: number } | null;
   readingKey?: string;
   seekReadingPosition?: Parameters<typeof useThreadReadingPosition>[1]['seek'];
+  readingGap?: () => Promise<void>;
+  readingGapError?: boolean;
 }) {
   countRender('AssistantThread');
   const showToolDetails = useUiStore((s) => s.showToolDetails);
@@ -600,6 +604,7 @@ export function AssistantThread({
           {footer && <div className="oc-thread-footer">{footer}</div>}
         </ThreadPrimitive.Viewport>
         <div ref={footerRef} className="oc-viewport-footer" data-testid="conversation-composer">
+          {readingGap && <Button type="button" size="small" disabled={loadingMore} onClick={readingGap}>{readingGapError ? 'Retry loading newer messages' : 'Load skipped newer messages'}</Button>}
           {composer}
         </div>
         {/* Our own affordance rather than ThreadPrimitive.ScrollToBottom:

@@ -279,8 +279,10 @@ snapshots. No opt-in or legacy opt-out is available.
 - When returning to a conversation, the browser can restore an in-memory
   message anchor. If it is outside the loaded history, Ocman reads existing
   history pages without mounting intermediate pages and retains the matching
-  page alongside the live tail. A failed read leaves the anchor available to
-  retry. Reselecting the active sidebar row explicitly returns to the tail.
+  page alongside the live tail. A control loads the skipped range one page at
+  a time. Paging finds the boundary by message ID before reading adjacent rows.
+  A failed restore leaves the anchor available to retry, or readers can scroll
+  to resume ordinary paging. Reselecting the active sidebar row returns to the tail.
 - Composer defaults, context tokens, session trees and accounting come from
   Ocman projections. Cost estimates still use current pricing. Opaque
   native-only messages do not consume visible paging slots. Raw
@@ -295,6 +297,7 @@ flowchart LR
     Loaded -->|No| Pages[Read bounded history pages]
     Pages -->|Found| Window[Keep matching page and live tail]
     Window --> Restore
+    Window --> Gap[Load skipped newer messages]
     Pages -->|Read failed| Retry[Keep anchor and offer retry]
     Pages -->|Exhausted| Tail[Show live tail]
 ```

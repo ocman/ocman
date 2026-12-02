@@ -52,6 +52,7 @@ it('seeks to the saved message and restores its viewport offset, then follows th
   expect(h.seek).toHaveBeenCalledWith('reading', expect.any(AbortSignal));
   await act(async () => h.addMessage(340));
   paint();
+  paint();
   expect(h.viewport.scrollTop).toBe(300);
   expect(h.result.current.restoring).toBe(false);
   h.viewport.scrollTop = 1500;
@@ -81,6 +82,7 @@ it('keeps the anchor after a failed history request and retries it on demand', a
   act(() => h.result.current.retry());
   await act(async () => paint());
   paint();
+  paint();
   expect(h.seek).toHaveBeenCalledTimes(2);
   expect(h.viewport.scrollTop).toBe(300);
 });
@@ -94,4 +96,23 @@ it('does not jump after the reader scrolls during a restore', async () => {
   paint();
   expect(h.viewport.scrollTop).toBe(0);
   expect(h.result.current.restoring).toBe(false);
+});
+
+it('releases ordinary paging if the stored row cannot be rendered', async () => {
+  leaveWhileReading('hidden');
+  const h = thread('hidden');
+  await act(async () => paint());
+  paint();
+  paint();
+  expect(h.result.current.restoring).toBe(false);
+});
+
+it('lets the reader scroll away after a failed seek', async () => {
+  leaveWhileReading('failed-scroll');
+  const h = thread('failed-scroll');
+  h.seek.mockResolvedValueOnce('failed');
+  await act(async () => paint());
+  act(() => h.viewport.dispatchEvent(new WheelEvent('wheel')));
+  expect(h.result.current).toMatchObject({ restoring: false, failed: false });
+  expect(h.viewport.scrollTop).toBe(0);
 });

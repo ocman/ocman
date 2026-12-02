@@ -840,6 +840,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
                   loadingMore={loadingMore}
                   onLoadMore={view.historyReady ? loadMore : undefined}
                   seekReadingPosition={view.historyReady ? view.seekReadingPosition : undefined}
+                  readingGap={view.loadReadingGap}
+                  readingGapError={view.readingGapError}
                   bookmarkedMessageIds={bookmarkedMessageIds}
                   onToggleMessageBookmark={handleToggleMessageBookmark}
                   scrollToMessageId={scrollToMessageBookmark?.sessionId === session.id ? scrollToMessageBookmark.id : null}

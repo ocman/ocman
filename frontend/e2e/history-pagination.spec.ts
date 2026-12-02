@@ -9,13 +9,15 @@ test('switching threads retries and restores history older than the retained win
     data: { role: i % 2 ? 'assistant' : 'user', finish: 'stop' },
   }));
   await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}(\\?|$)`), route => {
-    const offset = Number(new URL(route.request().url()).searchParams.get('offset') || 0);
+    const params = new URL(route.request().url()).searchParams;
+    const offset = Number(params.get('offset') || 0);
+    const limit = Number(params.get('limit') || 30);
     deepestOffset = Math.max(deepestOffset, offset);
     if (fail && offset > 0) {
       fail = false;
       return route.fulfill({ status: 503, json: { error: 'History unavailable' } });
     }
-    const batch = messages.slice(Math.max(0, total - 30 - offset), total - offset);
+    const batch = messages.slice(Math.max(0, total - limit - offset), total - offset);
     return route.fulfill({ json: { session: { ...MOCK_SESSION, messageCount: total }, messages: batch, totalMessages: total,
       parts: batch.map(message => ({ id: `part-${message.id}`, messageId: message.id, sessionId: MOCK_SESSION.id,
         data: { type: 'text', text: `Review checkpoint ${message.id}. This paragraph belongs to the original conversation.` } })),
@@ -43,6 +45,8 @@ test('switching threads retries and restores history older than the retained win
   expect(await viewport.getByText(/^Review checkpoint return-/).count()).toBeLessThan(200);
   await expect.poll(async () => Math.abs(await top() - before)).toBeLessThan(3);
   if (process.env.OCMAN_SCREENSHOTS) await page.screenshot({ path: `${process.env.OCMAN_SCREENSHOTS}/return-to-thread.png` });
+  await page.getByRole('button', { name: 'Load skipped newer messages' }).click();
+  await expect(viewport.getByText(/^Review checkpoint return-30\./)).toBeAttached();
 });
 
 test('loads the opening prompt without scrolling when opening a prefetched session', async ({ mockedPage: page }) => {

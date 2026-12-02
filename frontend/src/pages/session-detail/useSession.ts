@@ -45,6 +45,8 @@ export interface UseSessionResult extends SessionView {
   /** Reconcile a failed refresh while preserving streamed content. */
   refresh: () => Promise<void>;
   loadMore: () => Promise<void>;
+  loadReadingGap?: () => Promise<void>;
+  readingGapError: boolean;
   seekReadingPosition: (messageId: string, signal: AbortSignal) => Promise<ReadingSeekResult>;
   /** `storedIds` names the messages that are stored history, for paging. */
   hydrateHistory: (messages: Message[], parts: Part[], storedIds: readonly string[]) => void;
@@ -105,7 +107,10 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
   const loadMoreInFlightRef = useRef(false);
   // Messages known to be stored history; paging offsets count only these.
   const storedIdsRef = useRef<Set<string>>(new Set());
-  const readingCursor = useRef<{ sessionId: string; oldest: string; offset: number } | null>(null);
+  const [readingWindow, setReadingWindow] = useState<{ sessionId: string; platform?: string; newest: string; gap: boolean } | null>(null);
+  const [readingGapError, setReadingGapError] = useState(false);
+  const window = readingWindow?.sessionId === sessionId && readingWindow?.platform === view.session?.platform &&
+    view.messages.some(m => m.id === readingWindow?.newest) ? readingWindow : null;
   const viewRef = useRef(view);
   useLayoutEffect(() => { viewRef.current = view; markSseCommit(); }, [view]);
 
@@ -154,49 +159,77 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
   }, [sessionId, liveId, platform, liveStatus, notice, liveConnection,
     view._statusFresh, view.session]);
 
-  const loadMore = useCallback(async () => {
+  const loadHistory = useCallback(async (forward: boolean) => {
     // The ref makes two same-tick calls re-entrant-safe.
     if (!sessionId || !historyReady || loadMoreInFlightRef.current) return;
     loadMoreInFlightRef.current = true;
     setLoadingMore(true);
     // Streamed and composed messages history has not stored yet would shift
     // the offset past a stored message.
-    const cursor = readingCursor.current;
-    const offset = cursor?.sessionId === sessionId && cursor.oldest === viewRef.current.messages[0]?.id
-      ? cursor.offset : platformMessageCount(viewRef.current.messages.filter((m) => storedIdsRef.current.has(m.id)));
+    const before = viewRef.current;
+    const boundary = forward ? window?.newest : window && before.messages.find(m => storedIdsRef.current.has(m.id))?.id;
+    let offset = platformMessageCount(before.messages.filter((m) => storedIdsRef.current.has(m.id)));
     const controller = new AbortController();
     loadMoreAbortRef.current = controller;
     try {
-      const detail = await fetchSession(sessionId, pageSize, offset, controller.signal, routedPlatform, true);
+      const fetchPage = (limit: number, start: number) => fetchSession(sessionId, limit, start, controller.signal, routedPlatform, true);
+      if (forward) setReadingGapError(false);
+      let limit = pageSize;
+      if (boundary) {
+        const located = await readHistoryPage(boundary, pageSize, controller.signal, fetchPage);
+        if (located === 'aborted') return;
+        if (typeof located === 'string') throw new Error('Could not locate the history boundary');
+        // Include the boundary in the next read. If storage changed between
+        // requests, do not insert a page that no longer touches this window.
+        offset = located.anchorOffset;
+        limit++;
+        if (forward) {
+          const count = Math.min(pageSize, located.anchorOffset);
+          offset = located.anchorOffset - count;
+          limit = count + 1;
+        }
+      }
+      const detail = await fetchPage(limit, offset);
       if (controller.signal.aborted) return;
       // SSE or navigation may have changed the view while this request waited.
       const current = viewRef.current;
-      if (current.sessionId !== sessionId || detail.session.id !== sessionId) return;
+      if (current.sessionId !== sessionId || detail.session.id !== sessionId || current.session?.platform !== before.session?.platform) return;
       const newMsgs = detail.messages || [];
       const newParts = detail.parts || [];
       const ids = storedMessageIds(detail);
+      if (boundary && (forward ? ids[0] : ids.at(-1)) !== boundary) {
+        throw new Error('History moved while loading messages');
+      }
       for (const id of ids) storedIdsRef.current.add(id);
       if (newMsgs.length === 0) return;
       const existingIds = new Set(current.messages.map((m) => m.id));
-      if (cursor?.sessionId === sessionId && cursor.oldest === current.messages[0]?.id && !existingIds.has(newMsgs[0].id)) {
-        readingCursor.current = { sessionId, oldest: newMsgs[0].id, offset: offset + ids.length };
-      }
+      const fresh = newMsgs.filter(m => !existingIds.has(m.id) && (!window || ids.includes(m.id)));
+      const newestIndex = current.messages.findIndex(m => m.id === window?.newest);
+      let combined = forward ? [...current.messages.slice(0, newestIndex + 1), ...fresh, ...current.messages.slice(newestIndex + 1)] : [...fresh, ...current.messages];
+      if (forward && maxMessages > 0 && combined.length > maxMessages) combined = combined.slice(-trimTo);
+      const retained = new Set(combined.map(m => m.id));
+      if (window) setReadingWindow({ ...window,
+        newest: forward ? fresh.at(-1)?.id ?? window.newest : window.newest,
+        gap: window.gap && (!forward || !ids.some(id => current.messages.slice(newestIndex + 1).some(m => m.id === id)) && offset > 0) });
       const existingPartIds = new Set(current.parts.map((p) => p.id));
       dispatch({ type: 'load', view: {
         ...current,
-        messages: [...newMsgs.filter((m) => !existingIds.has(m.id)), ...current.messages],
-        parts: [...newParts.filter((p) => !existingPartIds.has(p.id)), ...current.parts],
+        messages: combined,
+        parts: [...newParts.filter((p) => !existingPartIds.has(p.id)), ...current.parts].filter(p => retained.has(p.messageId)),
       } });
       setTotalMessages((prev) => Math.max(prev, detail.totalMessages || detail.session.messageCount || 0));
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (forward && !controller.signal.aborted) setReadingGapError(true);
       remoteLog.error('loadMore failed', err);
     } finally {
       if (loadMoreAbortRef.current === controller) loadMoreAbortRef.current = null;
       loadMoreInFlightRef.current = false;
       setLoadingMore(false);
     }
-  }, [sessionId, historyReady, fetchSession, pageSize, routedPlatform, setTotalMessages]);
+  }, [sessionId, historyReady, fetchSession, pageSize, routedPlatform, maxMessages, trimTo, window]);
+  const loadMore = useCallback(() => loadHistory(false), [loadHistory]);
+  const loadReadingGap = useCallback(() => loadHistory(true), [loadHistory]);
 
   const seekReadingPosition = useCallback(async (messageId: string, signal: AbortSignal): Promise<ReadingSeekResult> => {
     if (!sessionId || !historyReady || signal.aborted) return 'aborted';
@@ -214,7 +247,9 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
     for (const id of storedMessageIds(page.detail)) storedIdsRef.current.add(id);
     const tail = maxMessages > 0 ? current.messages.slice(-Math.max(1, trimTo - older.length)) : current.messages;
     const tailIds = new Set(tail.map(message => message.id));
-    readingCursor.current = { sessionId, oldest: older[0].id, offset: page.nextOffset };
+    setReadingGapError(false);
+    setReadingWindow({ sessionId, platform: current.session?.platform, newest: older.at(-1)!.id,
+      gap: page.nextOffset - storedMessageIds(page.detail).length > tail.filter(m => storedIdsRef.current.has(m.id)).length });
     dispatch({ type: 'load', view: { ...current, messages: [...older, ...tail],
       parts: [...page.detail.parts.filter(part => olderIds.has(part.messageId)), ...current.parts.filter(part => tailIds.has(part.messageId))] } });
     setTotalMessages(total => Math.max(total, page.detail.totalMessages || page.detail.session.messageCount || 0));
@@ -238,6 +273,6 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
     setTotalMessages((total) => Math.max(total, messages.length));
   }, [setTotalMessages]);
 
-  return { ...view, ...lifecycle, loadMore, seekReadingPosition, hydrateHistory, loadingMore, totalMessages,
+  return { ...view, ...lifecycle, loadMore, loadReadingGap: window?.gap ? loadReadingGap : undefined, readingGapError, seekReadingPosition, hydrateHistory, loadingMore, totalMessages,
     clearPrompt, setPendingPermission, setPendingQuestion, patchSession, dispatch };
 }
