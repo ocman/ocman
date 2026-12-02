@@ -43,6 +43,7 @@ export function Composer({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [sending, setSending] = useState(false);
   const [hasText, setHasText] = useState(false);
+  const [commandDraft, setCommandDraft] = useState(false);
   const [switchingMachine, setSwitchingMachine] = useState(false);
   const sendingRef = useRef(false);
   const mountedRef = useRef(true);
@@ -206,6 +207,7 @@ export function Composer({
     if (!['model', 'agent', 'agents', 'help', 'skills', 'routines', 'variants'].includes(command)) return false;
     clearComposerInput();
     setIsBashMode(false);
+    setCommandDraft(false);
     if (command === 'model') openModelPicker(args);
     else if (command === 'agent' || command === 'agents') openAgentPicker(args);
     else if (command === 'help') pickers.help.setOpen(true);
@@ -265,6 +267,7 @@ export function Composer({
 
   const syncInput = (text: string) => {
     setHasText(text.length > 0);
+    setCommandDraft(text.trimStart().startsWith('/') || (!!shellExec && text.trimStart().startsWith('!')));
     setIsBashMode(text.startsWith('!') && !!shellExec);
     slash.syncToInput(text);
   };
@@ -369,6 +372,7 @@ export function Composer({
             hasReasoning={hasReasoning}
             selectedReasoning={selectedReasoning} permissionControl={permissionControl} onLaunchRequest={onLaunchRequest}
             launching={launching} fileInputRef={fileInputRef} addFiles={(selectedFiles) => { void attachments.addFiles(selectedFiles); }}
+            canQueue={!!onSend && !commandDraft}
             isRunning={isRunning} hasContent={hasText || images.length > 0 || files.length > 0 || attachments.pending > 0} onAbort={onAbort} sending={sending} submit={submit} />
         </div>
         <ComposerFooter directory={directory} newConversation={newConversation} worktreesSupported={worktreesSupported} worktrees={worktrees}

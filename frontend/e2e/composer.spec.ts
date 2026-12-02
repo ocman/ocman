@@ -263,6 +263,25 @@ test('stop button is visible while agent is running (SSE busy)', async ({ mocked
   await expect(page.locator('.oc-stop-btn')).toBeVisible({ timeout: 3_000 });
 });
 
+test('a running session offers a touch-friendly queue action', async ({ mockedPage: page }) => {
+  const { events } = oceMessage({ sessionId: MOCK_SESSION.id, role: 'user', text: 'Work in progress' });
+  await mockStream(page, MOCK_SESSION.id, events);
+  await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}/message`), route => route.fulfill({ status: 204 }));
+  await goToLiveSession(page);
+  const input = page.getByTestId('conversation-composer').getByRole('textbox');
+  await input.fill('Start work');
+  await input.press('Enter');
+  await expect(page.getByTestId('conversation-composer').getByRole('button', { name: /stop/i }).first()).toBeVisible();
+  await input.fill('Review the result when idle');
+  const queue = page.getByRole('button', { name: 'Queue for next idle' });
+  await expect(queue).toBeEnabled();
+  if (process.env.OCMAN_SCREENSHOTS) await page.getByTestId('conversation-composer').screenshot({ path: `${process.env.OCMAN_SCREENSHOTS}/queue.png` });
+  const request = page.waitForRequest(req => req.method() === 'POST' && /\/(queue|message)(\?|$)/.test(req.url()));
+  await queue.click();
+  const sent = await request;
+  expect(new URL(sent.url()).pathname.endsWith('/queue') || sent.postDataJSON().queue === true).toBe(true);
+});
+
 test('clicking stop button calls POST /api/session/:id/abort', async ({ mockedPage: page }) => {
   const { events: userEvents } = oceMessage({
     sessionId: MOCK_SESSION.id,

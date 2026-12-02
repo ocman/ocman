@@ -9,6 +9,7 @@ import { ModelLabel } from '../ModelLogo';
 import { PlatformBadge } from '../PlatformBadge';
 import { API_EQUIVALENT_TITLE } from '../ApiEquivalentCost';
 import { Skeleton } from '../Skeleton';
+import { Button } from '../Control';
 import { TargetSelector } from './ComposerSelectorRow';
 import type { SessionTarget, TargetWorktree } from './ComposerSelectorRow';
 
@@ -197,6 +198,7 @@ interface ComposerToolbarProps {
   onAbort?: () => void;
   sending: boolean;
   hasContent: boolean;
+  canQueue?: boolean;
   submit: (queue: boolean) => void;
 }
 
@@ -206,7 +208,7 @@ export function ComposerToolbar({
   modelButtonLabel, effectiveModel, hasReasoning,
   selectedReasoning, permissionControl, onLaunchRequest, launching, fileInputRef,
   addFiles, machineControl,
-  isRunning, onAbort, sending, hasContent, submit, selectorsLoading, platform, agentSelection = true,
+  isRunning, onAbort, sending, hasContent, canQueue, submit, selectorsLoading, platform, agentSelection = true,
 }: ComposerToolbarProps) {
   return (
     <div className="oc-composer-bar">
@@ -256,6 +258,12 @@ export function ComposerToolbar({
         )}
       </div>
       <div className="oc-composer-bar-right">
+        {isRunning && hasContent && canQueue && !isBashMode && (
+          <Button type="button" size="small" variant="ghost" title="Queue for next idle" aria-label="Queue for next idle"
+            disabled={uiDisabled} onClick={() => submit(true)}>
+            <i className="bi bi-hourglass-split" aria-hidden="true" /> Queue
+          </Button>
+        )}
         <button type="button" className="oc-bar-action" onClick={() => fileInputRef.current?.click()} disabled={uiDisabled} title="Attach file" aria-label="Attach file"><i className="bi bi-paperclip" aria-hidden="true" /></button>
         <input ref={fileInputRef} type="file" multiple style={{ display: 'none' }} onChange={(event) => {
           addFiles(Array.from(event.target.files || []));
