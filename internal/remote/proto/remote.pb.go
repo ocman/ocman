@@ -146,6 +146,7 @@ type SessionRef struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Platform      string                 `protobuf:"bytes,1,opt,name=platform,proto3" json:"platform,omitempty"`
 	SessionId     string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Idle          bool                   `protobuf:"varint,3,opt,name=idle,proto3" json:"idle,omitempty"` // StreamSessionChanges output only: a completed turn
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -192,6 +193,13 @@ func (x *SessionRef) GetSessionId() string {
 		return x.SessionId
 	}
 	return ""
+}
+
+func (x *SessionRef) GetIdle() bool {
+	if x != nil {
+		return x.Idle
+	}
+	return false
 }
 
 type SessionsReq struct {
@@ -263,13 +271,14 @@ func (x *SessionsReq) GetSidebarQuery() []byte {
 }
 
 type SessionReq struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Platform      string                 `protobuf:"bytes,1,opt,name=platform,proto3" json:"platform,omitempty"`
-	SessionId     string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
-	Limit         int32                  `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
-	Offset        int32                  `protobuf:"varint,4,opt,name=offset,proto3" json:"offset,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Platform       string                 `protobuf:"bytes,1,opt,name=platform,proto3" json:"platform,omitempty"`
+	SessionId      string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Limit          int32                  `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	Offset         int32                  `protobuf:"varint,4,opt,name=offset,proto3" json:"offset,omitempty"`
+	RefreshHistory bool                   `protobuf:"varint,6,opt,name=refresh_history,json=refreshHistory,proto3" json:"refresh_history,omitempty"` // wait for retained history before reading a share
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SessionReq) Reset() {
@@ -328,6 +337,13 @@ func (x *SessionReq) GetOffset() int32 {
 		return x.Offset
 	}
 	return 0
+}
+
+func (x *SessionReq) GetRefreshHistory() bool {
+	if x != nil {
+		return x.RefreshHistory
+	}
+	return false
 }
 
 type CutoffReq struct {
@@ -818,24 +834,26 @@ const file_internal_remote_proto_remote_proto_rawDesc = "" +
 	"instanceId\x12\x1a\n" +
 	"\bhostname\x18\x03 \x01(\tR\bhostname\x12#\n" +
 	"\rocman_version\x18\x04 \x01(\tR\focmanVersion\x12\x1c\n" +
-	"\tplatforms\x18\x05 \x03(\tR\tplatforms\"G\n" +
+	"\tplatforms\x18\x05 \x03(\tR\tplatforms\"[\n" +
 	"\n" +
 	"SessionRef\x12\x1a\n" +
 	"\bplatform\x18\x01 \x01(\tR\bplatform\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x02 \x01(\tR\tsessionId\"v\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x12\n" +
+	"\x04idle\x18\x03 \x01(\bR\x04idle\"v\n" +
 	"\vSessionsReq\x12\x1a\n" +
 	"\bplatform\x18\x01 \x01(\tR\bplatform\x12\x10\n" +
 	"\x03dir\x18\x02 \x01(\tR\x03dir\x12\x14\n" +
 	"\x05since\x18\x03 \x01(\x03R\x05since\x12#\n" +
-	"\rsidebar_query\x18\x04 \x01(\fR\fsidebarQuery\"\x85\x01\n" +
+	"\rsidebar_query\x18\x04 \x01(\fR\fsidebarQuery\"\xae\x01\n" +
 	"\n" +
 	"SessionReq\x12\x1a\n" +
 	"\bplatform\x18\x01 \x01(\tR\bplatform\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x14\n" +
 	"\x05limit\x18\x03 \x01(\x05R\x05limit\x12\x16\n" +
-	"\x06offset\x18\x04 \x01(\x05R\x06offsetJ\x04\b\x05\x10\x06R\bbrowsing\"?\n" +
+	"\x06offset\x18\x04 \x01(\x05R\x06offset\x12'\n" +
+	"\x0frefresh_history\x18\x06 \x01(\bR\x0erefreshHistoryJ\x04\b\x05\x10\x06R\bbrowsing\"?\n" +
 	"\tCutoffReq\x12\x1a\n" +
 	"\bplatform\x18\x01 \x01(\tR\bplatform\x12\x16\n" +
 	"\x06cutoff\x18\x02 \x01(\x03R\x06cutoff\"$\n" +

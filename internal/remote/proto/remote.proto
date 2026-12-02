@@ -30,7 +30,7 @@ service Ocman {
 
   // --- Streaming events (tunneled to hub SSE) ---
   rpc StreamEvents(SessionRef) returns (stream EventChunk);
-  // Owner-local invalidations, independent of conversation/browser streams.
+  // Owner-local invalidations and turn completions, independent of browser streams.
   // An empty first reference requests reconciliation after (re)attachment.
   rpc StreamSessionChanges(HelloReq) returns (stream SessionRef);
 
@@ -62,6 +62,7 @@ message HelloResp {
 message SessionRef {
   string platform = 1;
   string session_id = 2;
+  bool idle = 3; // StreamSessionChanges output only: a completed turn
 }
 
 message SessionsReq {
@@ -78,6 +79,7 @@ message SessionReq {
   int32 offset = 4;
   reserved 5;
   reserved "browsing";
+  bool refresh_history = 6; // wait for retained history before reading a share
 }
 
 message CutoffReq {

@@ -16,7 +16,10 @@ func TestRemoteSessionChangesFilterForeignAndMalformedEventsAndDrainCoalescing(t
 	seen := make(chan string, 40)
 	done := make(chan error, 1)
 	go func() {
-		done <- s.StreamRemoteSessionChanges(ctx, func(platform, id string) error {
+		done <- s.StreamRemoteSessionChanges(ctx, func(platform, id string, idle bool) error {
+			if idle {
+				t.Error("invalid or foreign idle event was forwarded")
+			}
 			if platform == "" && id == "" {
 				close(attached)
 				select {
@@ -32,6 +35,7 @@ func TestRemoteSessionChangesFilterForeignAndMalformedEventsAndDrainCoalescing(t
 	<-attached
 	for _, data := range []string{`not json`, `{}`, `{"platform":"fake"}`, `{"sessionID":"s1"}`, `{"platform":"r-other:fake","sessionID":"s1"}`} {
 		s.broadcastGlobalEvent("ocman.session.changed", []byte(data))
+		s.broadcastGlobalEvent("ocman.session.idle", []byte(data))
 	}
 	s.broadcastGlobalEvent("ocman.session.activity", []byte(`{"platform":"fake","sessionID":"ignored"}`))
 	for i := range 40 {
@@ -64,7 +68,7 @@ func TestRemoteSessionChangesPropagateSendFailures(t *testing.T) {
 		t.Run(fmt.Sprint(failInitial), func(t *testing.T) {
 			s := testServer(t)
 			want := errors.New("send failed")
-			err := s.StreamRemoteSessionChanges(t.Context(), func(platform, _ string) error {
+			err := s.StreamRemoteSessionChanges(t.Context(), func(platform, _ string, _ bool) error {
 				if platform == "" && !failInitial {
 					s.broadcastSessionPatch("fake", "s1", nil)
 					return nil

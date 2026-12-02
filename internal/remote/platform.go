@@ -162,11 +162,19 @@ func (p *remotePlatform) Sessions(ctx context.Context, dir string, since int64) 
 }
 
 func (p *remotePlatform) Session(ctx context.Context, id string, limit, offset int) (*platforms.SessionDetail, error) {
+	return p.readSession(ctx, id, limit, offset, false)
+}
+
+func (p *remotePlatform) FreshSession(ctx context.Context, id string, limit, offset int) (*platforms.SessionDetail, error) {
+	return p.readSession(ctx, id, limit, offset, true)
+}
+
+func (p *remotePlatform) readSession(ctx context.Context, id string, limit, offset int, refresh bool) (*platforms.SessionDetail, error) {
 	client := p.conn.Client()
 	if client == nil {
 		return nil, platforms.ErrRemoteOffline
 	}
-	resp, err := client.Session(ctx, &pb.SessionReq{Platform: p.base, SessionId: id, Limit: int32(limit), Offset: int32(offset)})
+	resp, err := client.Session(ctx, &pb.SessionReq{Platform: p.base, SessionId: id, Limit: int32(limit), Offset: int32(offset), RefreshHistory: refresh})
 	if err != nil {
 		return nil, conversationReadError(p.conn, err)
 	}

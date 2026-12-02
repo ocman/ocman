@@ -11,6 +11,13 @@ import (
 
 func (s *Server) sessionEventSink() platforms.SessionEventSink {
 	return platforms.SessionEventSink{OnSidebarChanged: s.broadcastSidebarChanged, OnSessionBackgroundChanged: s.broadcastSessionChanged, OnSessionStatus: s.onSessionStatus, OnSessionIdle: func(platform, session string) {
+		if owner, _ := platforms.SplitPlatformID(platform); owner != "" {
+			// Shares are stored on this hub; queue and archive handling stays on the owner.
+			if m := s.sharingModule(); m != nil {
+				m.OnSessionIdle(platform, session)
+			}
+			return
+		}
 		s.onAgentWaitIdle(platform, session)
 		s.onSessionIdle(platform, session)
 	}}
@@ -31,11 +38,11 @@ func (s *Server) onSessionStatus(platformID, sessionID string, status db.Session
 }
 
 // broadcastSessionIdle updates bell/favicon indicators without a notify poll.
-func (s *Server) broadcastSessionIdle(sessionID string) {
+func (s *Server) broadcastSessionIdle(platform, sessionID string) {
 	if sessionID == "" {
 		return
 	}
-	payload, err := json.Marshal(map[string]interface{}{"sessionID": sessionID})
+	payload, err := json.Marshal(map[string]string{"platform": platform, "sessionID": sessionID})
 	if err == nil {
 		s.broadcastGlobalEvent("ocman.session.idle", payload)
 	}

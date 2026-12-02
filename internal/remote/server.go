@@ -40,7 +40,7 @@ type Server struct {
 	sidebarWatches                 SidebarWatchReader
 	backgroundTasks                tasksvc.Reader
 	publishedResources             http.HandlerFunc
-	sessionChanges                 func(context.Context, func(string, string) error) error
+	sessionChanges                 func(context.Context, func(string, string, bool) error) error
 }
 
 func (s *Server) UsePublishedResources(h http.HandlerFunc) *Server {

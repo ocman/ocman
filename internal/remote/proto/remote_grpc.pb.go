@@ -58,7 +58,7 @@ type OcmanClient interface {
 	SessionsInactiveBefore(ctx context.Context, in *CutoffReq, opts ...grpc.CallOption) (*JsonResp, error)
 	// --- Streaming events (tunneled to hub SSE) ---
 	StreamEvents(ctx context.Context, in *SessionRef, opts ...grpc.CallOption) (grpc.ServerStreamingClient[EventChunk], error)
-	// Owner-local invalidations, independent of conversation/browser streams.
+	// Owner-local invalidations and turn completions, independent of browser streams.
 	// An empty first reference requests reconciliation after (re)attachment.
 	StreamSessionChanges(ctx context.Context, in *HelloReq, opts ...grpc.CallOption) (grpc.ServerStreamingClient[SessionRef], error)
 	// First chunk is HTTP response metadata JSON; remaining chunks are file bytes.
@@ -239,7 +239,7 @@ type OcmanServer interface {
 	SessionsInactiveBefore(context.Context, *CutoffReq) (*JsonResp, error)
 	// --- Streaming events (tunneled to hub SSE) ---
 	StreamEvents(*SessionRef, grpc.ServerStreamingServer[EventChunk]) error
-	// Owner-local invalidations, independent of conversation/browser streams.
+	// Owner-local invalidations and turn completions, independent of browser streams.
 	// An empty first reference requests reconciliation after (re)attachment.
 	StreamSessionChanges(*HelloReq, grpc.ServerStreamingServer[SessionRef]) error
 	// First chunk is HTTP response metadata JSON; remaining chunks are file bytes.

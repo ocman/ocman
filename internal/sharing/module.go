@@ -70,20 +70,25 @@ func (m *Module) Routes(r module.Router) {
 // Subscribe appends each completed turn to the session's live shares.
 func (m *Module) Subscribe(b *module.Bus) {
 	b.OnSessionIdle(func(_ context.Context, e module.SessionIdle) {
-		adapter, ok := m.Platform(platforms.ID(e.Platform))
-		if !ok {
-			return
-		}
-		m.publishers.Go(func(ctx context.Context) {
-			defer func() {
-				if r := recover(); r != nil {
-					log.WithFields(log.Fields{"panic": r, "stack": string(debug.Stack()), "session_id": e.SessionID}).Error("share relay publisher panicked")
-				}
-			}()
-			if err := m.PublishCompletedTurn(ctx, adapter, e.SessionID); err != nil {
-				log.WithError(err).WithField("session_id", e.SessionID).Warn("publishing completed turn to share relay")
+		m.OnSessionIdle(e.Platform, e.SessionID)
+	})
+}
+
+// OnSessionIdle schedules publication on the instance that stored the share.
+func (m *Module) OnSessionIdle(platform, sessionID string) {
+	adapter, ok := m.Platform(platforms.ID(platform))
+	if !ok {
+		return
+	}
+	m.publishers.Go(func(ctx context.Context) {
+		defer func() {
+			if r := recover(); r != nil {
+				log.WithFields(log.Fields{"panic": r, "stack": string(debug.Stack()), "session_id": sessionID}).Error("share relay publisher panicked")
 			}
-		})
+		}()
+		if err := m.PublishCompletedTurn(ctx, adapter, sessionID); err != nil {
+			log.WithError(err).WithFields(log.Fields{"platform": platform, "session_id": sessionID}).Warn("publishing completed turn to share relay")
+		}
 	})
 }
 

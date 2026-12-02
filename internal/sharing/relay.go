@@ -151,6 +151,12 @@ func (m *Module) PublishCompletedTurn(ctx context.Context, adapter platforms.Pla
 // An idle event can arrive before ingestion commits the final streaming answer.
 // Wait for a fresh retained read before sealing a permanent relay chunk.
 func refreshedShareDetail(ctx context.Context, adapter platforms.Platform, sessionID string) (*platforms.SessionDetail, error) {
+	// Remote adapters must refresh on the owner, not against the hub's cache.
+	if remote, ok := adapter.(interface {
+		FreshSession(context.Context, string, int, int) (*platforms.SessionDetail, error)
+	}); ok {
+		return remote.FreshSession(ctx, sessionID, exportFetchLimit, 0)
+	}
 	if history, ok := adapter.(platforms.SessionCacheMaintainer); ok {
 		if err := history.RefreshSession(ctx, sessionID); err != nil {
 			return nil, fmt.Errorf("refreshing shared session history: %w", err)

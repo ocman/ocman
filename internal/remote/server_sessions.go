@@ -63,6 +63,11 @@ func (s *Server) Session(ctx context.Context, req *pb.SessionReq) (*pb.JsonResp,
 	if err != nil {
 		return nil, err
 	}
+	if history, ok := p.(platforms.SessionCacheMaintainer); req.RefreshHistory && ok {
+		if err := history.RefreshSession(ctx, req.SessionId); err != nil {
+			return nil, svcErr(err)
+		}
+	}
 	// Owners return stored history uncomposed. The hub serving the browser
 	// composes it once with the stream it relays (convstream.Hub.BeginRead).
 	detail, err := p.Session(ctx, req.SessionId, int(req.Limit), int(req.Offset))

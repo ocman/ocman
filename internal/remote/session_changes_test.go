@@ -17,9 +17,14 @@ import (
 )
 
 func TestSessionChangeStreamQualifiesOwnerAndReconcilesOnAttachment(t *testing.T) {
-	srv := NewServer(platforms.NewRegistry(), nil, "machine", "test").UseSessionChanges(func(_ context.Context, send func(string, string) error) error {
+	srv := NewServer(platforms.NewRegistry(), nil, "machine", "test").UseSessionChanges(func(_ context.Context, send func(string, string, bool) error) error {
+		for _, platform := range []string{"", "other", "r-evil:fake", "fake"} {
+			if err := send(platform, "idle", true); err != nil {
+				return err
+			}
+		}
 		for _, change := range [][2]string{{}, {"other", "s1"}, {"r-evil:fake", "s1"}, {"fake", ""}, {"fake", "s1"}, {"fake", "s2"}} {
-			if err := send(change[0], change[1]); err != nil {
+			if err := send(change[0], change[1], false); err != nil {
 				return err
 			}
 		}
@@ -38,11 +43,13 @@ func TestSessionChangeStreamQualifiesOwnerAndReconcilesOnAttachment(t *testing.T
 		if id == "s1" {
 			r.Unregister(p.ID())
 		}
+	}, OnSessionIdle: func(platform, id string) {
+		seen = append(seen, platform+"/"+id)
 	}})
 	r.Register(p)
 	m := &Manager{registry: r}
 	err := m.receiveSessionChanges(t.Context(), &managedRemote{conn: conn}, []*remotePlatform{p})
-	if !errors.Is(err, io.EOF) || !reflect.DeepEqual(seen, []string{"s0", "s1"}) {
+	if !errors.Is(err, io.EOF) || !reflect.DeepEqual(seen, []string{"r-machine:fake/idle", "s0", "s1"}) {
 		t.Fatalf("events=%v err=%v", seen, err)
 	}
 }
@@ -88,18 +95,18 @@ func TestSessionChangeStreamRetriesAndJoinsAtShutdown(t *testing.T) {
 			attempted := make(chan struct{}, 1)
 			srv := NewServer(platforms.NewRegistry(), nil, "machine", "test")
 			if supported {
-				srv.UseSessionChanges(func(ctx context.Context, send func(string, string) error) error {
+				srv.UseSessionChanges(func(ctx context.Context, send func(string, string, bool) error) error {
 					if attempts.Add(1) == 1 {
 						return status.Error(codes.Unavailable, "transient stream failure")
 					}
-					if err := send("fake", "s1"); err != nil {
+					if err := send("fake", "s1", false); err != nil {
 						return err
 					}
 					<-ctx.Done()
 					return ctx.Err()
 				})
 			} else {
-				srv.UseSessionChanges(func(context.Context, func(string, string) error) error {
+				srv.UseSessionChanges(func(context.Context, func(string, string, bool) error) error {
 					attempts.Add(1)
 					attempted <- struct{}{}
 					return status.Error(codes.Unimplemented, "older owner")

@@ -22,7 +22,8 @@ key stays in the URL fragment, so it never reaches the relay.
 
 ```mermaid
 flowchart LR
-    Owner[Owner ocman] -->|sealed completed turns<br/>artifact snapshots| Relay[ocman-relay]
+    Owner[Remote session owner] -->|turn completion and fresh history| Hub[Ocman that created the share]
+    Hub -->|sealed completed turns<br/>artifact snapshots| Relay[ocman-relay]
     Relay --> Store[(share.DiskStore)]
     Crawler[Link preview crawler] -->|generic HTML metadata + logo| Relay
     Viewer[Browser viewer] -->|ciphertext poll| Relay
@@ -32,6 +33,10 @@ flowchart LR
 
 - Chunk zero is a complete snapshot; later chunks contain the latest
   completed turn and the viewer merges them as id-keyed upserts.
+- For remote sessions, the owner forwards turn completion to the dashboard hub
+  without relying on an open browser tab. The hub reads fresh retained history
+  from the owner before appending. Both instances need remote share update
+  support. Turns missed before the update are not backfilled automatically.
 - The owner allocates sequence numbers. Nonces derive from those sequence
   numbers, and the share id plus sequence is authenticated as GCM AAD.
 - Revocation deletes the relay prefix. The relay stores only a hash of its

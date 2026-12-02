@@ -7,17 +7,18 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 )
 
-// StreamRemoteSessionChanges exposes invalidations, never conversation data or
+// StreamRemoteSessionChanges exposes invalidations and idle edges, never conversation data or
 // another owner's events. The broadcast hub coalesces slow consumers without
 // blocking persistence callers, including the PR workflow mutex.
-func (s *Server) StreamRemoteSessionChanges(ctx context.Context, send func(string, string) error) error {
+func (s *Server) StreamRemoteSessionChanges(ctx context.Context, send func(string, string, bool) error) error {
 	sub, unsub := s.broadcastHub.subscribe()
 	defer unsub()
-	if err := send("", ""); err != nil {
+	if err := send("", "", false); err != nil {
 		return err
 	}
 	forward := func(ev broadcastEvent) error {
-		if ev.event != "ocman.session.changed" {
+		idle := ev.event == "ocman.session.idle"
+		if ev.event != "ocman.session.changed" && !idle {
 			return nil
 		}
 		var change struct {
@@ -30,7 +31,7 @@ func (s *Server) StreamRemoteSessionChanges(ctx context.Context, send func(strin
 		if owner, _ := platforms.SplitPlatformID(change.Platform); owner != "" {
 			return nil
 		}
-		return send(change.Platform, change.SessionID)
+		return send(change.Platform, change.SessionID, idle)
 	}
 	for {
 		select {

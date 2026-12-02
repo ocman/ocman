@@ -58,7 +58,7 @@ func (s *Server) applyFallNotice(platform string, sess *db.Session) {
 
 // Quota is recorded and the flush admitted before synchronous bus subscribers.
 func (s *Server) onSessionIdle(platform, id string) {
-	s.broadcastSessionIdle(id)
+	s.broadcastSessionIdle(platform, id)
 	if s.stateDB == nil || platform == "" {
 		return
 	}
