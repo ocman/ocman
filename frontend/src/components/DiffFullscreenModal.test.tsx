@@ -19,11 +19,14 @@ async function tree() {
 describe('DiffFullscreenModal', () => {
   it('lets reviewers jump from file groups to the original diff', async () => {
     const user = userEvent.setup();
-    const grouped = [...files, ...['README.md', 'src/one.test.ts', 'pnpm-lock.yaml'].map(path => ({
+    const grouped = [{ ...files[0], path: '/home/docs/project/src/one.ts', label: 'src/one.ts' }, files[1], ...['README.md', 'src/one.test.ts', 'pnpm-lock.yaml'].map(path => ({
       ...files[0], key: path, path, body: <div>{`diff for ${path}`}</div>,
     }))];
     render(<DiffFullscreenModal title="Working tree" files={grouped} onClose={vi.fn()} />);
     await user.click(screen.getByText('Review guide', { exact: true }));
+    await user.click(screen.getByText('Implementation and other files (2)', { exact: true }));
+    expect(screen.getByRole('button', { name: 'src/one.ts' })).toBeVisible();
+    expect(screen.getByText('Documentation (1)', { exact: true })).toBeVisible();
     await user.click(screen.getByText('Tests (1)', { exact: true }));
     await user.click(screen.getByRole('button', { name: 'src/one.test.ts' }));
     expect(screen.getByText('diff for src/one.test.ts')).toBeVisible();

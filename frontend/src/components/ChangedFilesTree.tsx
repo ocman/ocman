@@ -4,14 +4,9 @@ import { FileTree, useFileTree } from '@pierre/trees/react';
 import type { FullscreenDiffFile } from './DiffFullscreenModal';
 import styles from './ChangedFilesTree.module.css';
 import { FILE_TREE_SELECTION_CSS } from './FileBrowserModal';
+import { diffFilePath as treePath } from './diffFilePath';
 
 const GIT_STATUSES = new Set<string>(['added', 'deleted', 'ignored', 'modified', 'renamed', 'untracked']);
-
-// Renames sit at their new path (the badge says "renamed"); otherwise the
-// display label wins so session changes show their repo-relative path.
-function treePath(f: FullscreenDiffFile): string {
-  return f.oldPath ? f.path : (f.label ?? f.path);
-}
 
 interface ChangedFilesTreeProps {
   files: FullscreenDiffFile[];
