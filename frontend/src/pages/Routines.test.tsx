@@ -642,8 +642,10 @@ describe('Routines', () => {
     expect(await within(drawer).findByText('Old payload')).toBeVisible();
     expect(api.webhookInboxes.deliveries).toHaveBeenCalledWith('inbox-1', expect.any(AbortSignal), 'old/1');
     await user.click(within(drawer).getByRole('button', { name: 'Close webhook drawer' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByTestId('location')).toHaveTextContent('/routines?tab=inboxes&remoteId=local');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.getByTestId('location')).toHaveTextContent('/routines?tab=inboxes&remoteId=local');
+    });
   });
 
   it('keeps a new inbox draft when browser history opens an existing inbox', async () => {
