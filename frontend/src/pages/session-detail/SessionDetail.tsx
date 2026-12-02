@@ -791,7 +791,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
           ) : session && (
             <PerfProfiler id="Thread">
             <OcmanRuntimeProvider
-              key={session.id}
+              key={`${session.platform}:${session.id}`}
               messages={messages}
               parts={parts}
               sessionId={session.id}
@@ -830,6 +830,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                 <SkillMentions key={`${session.platform}:${session.id}`} sessionId={session.id} platform={session.platform} commands={commands}>
                 <ConversationLaunchContext.Provider value={launchTimeline?.context ?? null}>
                 <AssistantThread
+                  readingKey={`${session.platform}:${session.id}`}
                   activityPromptAliases={pending.acknowledgedIds}
                   scrollToBottomTick={sidebarScroll.sessionId === session.id ? sidebarScroll.tick : 0}
                   hasMore={hasMore}

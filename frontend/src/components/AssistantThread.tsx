@@ -15,6 +15,7 @@ import { isMutedTool } from '../lib/mutedTools';
 import { useStickyBottom } from '../lib/useStickyBottom';
 import { useHistoryPagination } from '../lib/useHistoryPagination';
 import { useHistoryScrollAnchor } from '../lib/useHistoryScrollAnchor';
+import { useThreadReadingPosition } from '../lib/useThreadReadingPosition';
 import { countRender } from '../lib/perfMonitor';
 import { useUiStore } from '../lib/uiStore';
 import type { FC } from 'react';
@@ -327,6 +328,7 @@ export function AssistantThread({
   scrollToMessageTick,
   scrollToBottomTick,
   scrollToToolCall,
+  readingKey,
 }: {
   activityPromptAliases?: ReadonlyMap<string, string>;
   hasMore?: boolean;
@@ -343,6 +345,7 @@ export function AssistantThread({
   scrollToMessageTick?: number;
   scrollToBottomTick?: number;
   scrollToToolCall?: { messageId: string; toolCallId: string; tick: number } | null;
+  readingKey?: string;
 }) {
   countRender('AssistantThread');
   const showToolDetails = useUiStore((s) => s.showToolDetails);
@@ -373,14 +376,15 @@ export function AssistantThread({
     isJumpingRef.current = false;
   }, [hasMore, loadingMore]);
 
-  const historyStartRef = useHistoryPagination(viewportRef, { oldestMessageId, hasMore, loadingMore, onLoadMore: loadMore });
+  const { restoring, startAtTail } = useThreadReadingPosition(viewportRef, { threadKey: readingKey, oldestMessageId, hasMore, loadingMore, onLoadMore });
+  const historyStartRef = useHistoryPagination(viewportRef, { oldestMessageId, hasMore, loadingMore, onLoadMore: restoring ? undefined : loadMore });
 
   // Companion auto-scroll, replacing ThreadPrimitive.Viewport's built-in
   // `autoScroll` (disabled below): its hardcoded 1px at-bottom tolerance
   // races streaming DOM growth. useStickyBottom follows the tail until
   // the user gestures away from it, and drives the scroll-to-bottom
   // affordance. See lib/useStickyBottom.ts.
-  const { showScrollToBottom, scrollToBottom, scrollToHistory } = useStickyBottom(viewportRef);
+  const { showScrollToBottom, scrollToBottom, scrollToHistory } = useStickyBottom(viewportRef, { startDetached: !startAtTail });
   useEffect(() => {
     if (scrollToBottomTick) scrollToBottom();
   }, [scrollToBottomTick, scrollToBottom]);
@@ -568,14 +572,14 @@ export function AssistantThread({
              means every later streaming chunk drags the reader back down.
 
              `scrollToBottomOnInitialize` / `scrollToBottomOnThreadSwitch` are
-             deliberately left enabled — they fire at mount, which is the one
-             moment the tail *is* where the user wants to be, and they are
-             what opens a conversation at the bottom today. */}
+             enabled unless this thread has a saved reading position. */}
         <ThreadPrimitive.Viewport
           ref={setViewportRef}
           className="oc-thread-viewport"
           data-testid="conversation-viewport"
           autoScroll={false}
+          scrollToBottomOnInitialize={startAtTail}
+          scrollToBottomOnThreadSwitch={startAtTail}
           scrollToBottomOnRunStart={false}
         >
           {hasMore && loadingMore && (

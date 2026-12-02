@@ -1,5 +1,37 @@
 import { test, expect, MOCK_SESSION, MOCK_SESSION_2 } from './fixtures';
 
+test('switching threads restores an older paragraph instead of the live tail', async ({ mockedPage: page }) => {
+  const messages = Array.from({ length: 60 }, (_, i) => ({
+    id: `return-${i}`, sessionId: MOCK_SESSION.id, timeCreated: MOCK_SESSION.timeCreated + i * 1000,
+    data: { role: i % 2 ? 'assistant' : 'user', finish: 'stop' },
+  }));
+  await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}(\\?|$)`), route => {
+    const offset = Number(new URL(route.request().url()).searchParams.get('offset') || 0);
+    const batch = messages.slice(Math.max(0, 30 - offset), 60 - offset);
+    return route.fulfill({ json: { session: { ...MOCK_SESSION, messageCount: 60 }, messages: batch, totalMessages: 60,
+      parts: batch.map(message => ({ id: `part-${message.id}`, messageId: message.id, sessionId: MOCK_SESSION.id,
+        data: { type: 'text', text: `Review checkpoint ${message.id}. This paragraph belongs to the original conversation.` } })),
+    } });
+  });
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+  const viewport = page.getByTestId('conversation-viewport');
+  await expect.poll(() => viewport.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await viewport.hover();
+  await page.mouse.wheel(0, -10000);
+  const paragraph = viewport.getByText(/^Review checkpoint return-12\./);
+  await paragraph.scrollIntoViewIfNeeded();
+  await expect(paragraph).toBeInViewport();
+  const top = async () => (await paragraph.boundingBox())!.y - (await viewport.boundingBox())!.y;
+  await expect.poll(top).toBeGreaterThan(0);
+  const before = await top();
+  await page.getByTestId('session-sidebar').getByRole('button', { name: new RegExp(MOCK_SESSION_2.title) }).click();
+  await expect(page).toHaveURL(new RegExp(MOCK_SESSION_2.id));
+  await page.getByTestId('session-sidebar').getByRole('button', { name: new RegExp(MOCK_SESSION.title) }).click();
+  await expect(paragraph).toBeInViewport({ timeout: 5000 });
+  await expect.poll(async () => Math.abs(await top() - before)).toBeLessThan(3);
+  if (process.env.OCMAN_SCREENSHOTS) await page.screenshot({ path: `${process.env.OCMAN_SCREENSHOTS}/return-to-thread.png` });
+});
+
 test('loads the opening prompt without scrolling when opening a prefetched session', async ({ mockedPage: page }) => {
   await page.setViewportSize({ width: 1100, height: 1900 });
   await page.addInitScript(() => localStorage.setItem('ocman:ui', JSON.stringify({

@@ -21,6 +21,8 @@ export interface StickyBottomState {
 }
 
 interface UseStickyBottomOptions {
+  /** Skip following the tail while a saved reading position is restored. */
+  startDetached?: boolean;
   /**
    * Pixels from the bottom at which the user is still considered
    * "at the bottom". Defaults to `NEAR_BOTTOM_THRESHOLD_PX` (80px).
@@ -65,7 +67,7 @@ interface UseStickyBottomOptions {
  */
 export function useStickyBottom(
   viewportRef: RefObject<HTMLElement | null>,
-  { threshold = NEAR_BOTTOM_THRESHOLD_PX, ignoreGesturesWithin }: UseStickyBottomOptions = {},
+  { threshold = NEAR_BOTTOM_THRESHOLD_PX, ignoreGesturesWithin, startDetached = false }: UseStickyBottomOptions = {},
 ): StickyBottomState {
   // Track whether we're currently in "follow the bottom" mode. Lives
   // in a ref (not state) because the scroll/observer handlers fire
@@ -125,7 +127,7 @@ export function useStickyBottom(
     // blindly assuming the user starts at the bottom. If the hook mounts
     // while the user is far up (e.g. an already-scrolled conversation), we
     // must not drag them back down on the first content event.
-    stickyRef.current = isNearBottom(metrics(), threshold);
+    stickyRef.current = !startDetached && isNearBottom(metrics(), threshold);
 
     // Follow-the-tail scroll. Distinct from the exported `scrollToBottom`
     // above: this one is the automatic path and must not touch sticky
@@ -303,7 +305,7 @@ export function useStickyBottom(
     // viewportRef is stable across renders; threshold and
     // ignoreGesturesWithin are primitives, so re-running on change is
     // cheap and correct.
-  }, [viewportRef, threshold, ignoreGesturesWithin]);
+  }, [viewportRef, threshold, ignoreGesturesWithin, startDetached]);
 
   return { showScrollToBottom, scrollToBottom, scrollToHistory };
 }
