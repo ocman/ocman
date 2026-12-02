@@ -33,6 +33,7 @@ test('session preview sits beside the sidebar and stays open when hovered', asyn
   await row.hover();
   const preview = page.getByTestId('sidebar-session-preview');
   await expect(preview).toBeVisible();
+  await expect(preview).toHaveCSS('box-shadow', 'rgba(0, 0, 0, 0.25) 0px 2px 6px 0px, rgba(0, 0, 0, 0.45) 0px 8px 24px 0px');
   const sidebarBounds = (await sidebar.boundingBox())!;
   const cardBounds = (await preview.boundingBox())!;
   expect(cardBounds.x).toBeGreaterThanOrEqual(sidebarBounds.x + sidebarBounds.width);
