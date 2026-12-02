@@ -14,7 +14,7 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks());
 
-it.each(['current', 'other'])('scrolls to the bottom when selecting the %s sidebar session', async (target) => {
+it.each(['current', 'other'])('only explicitly jumps to the tail when reselecting the active row (%s)', async (target) => {
   const current = makeSession({ id: 'sess_1', title: 'Current session' });
   const other = makeSession({ id: 'sess_2', title: 'Other session' });
   const page = renderSessionPage({
@@ -33,9 +33,19 @@ it.each(['current', 'other'])('scrolls to the bottom when selecting the %s sideb
 
     fireEvent.click(await screen.findByText(target === 'current' ? 'Current session' : 'Other session'));
 
-    await waitFor(() => expect(HTMLElement.prototype.scrollTo).toHaveBeenCalledWith({ top: 2000, behavior: 'auto' }));
-    expect(screen.getByTestId('conversation-viewport').scrollTop).toBe(2000);
-    expect(screen.queryByTestId('scroll-to-bottom')).not.toBeInTheDocument();
+    if (target === 'current') {
+      await waitFor(() => expect(HTMLElement.prototype.scrollTo).toHaveBeenCalledWith({ top: 2000, behavior: 'auto' }));
+      expect(viewport.scrollTop).toBe(2000);
+    } else {
+      await waitFor(() => expect(screen.getByTestId('conversation-viewport')).not.toBe(viewport));
+      expect(HTMLElement.prototype.scrollTo).not.toHaveBeenCalled();
+    }
+    const opened = screen.getByTestId('conversation-viewport');
+    fireEvent.wheel(opened, { deltaY: -100 });
+    opened.scrollTop = 100;
+    fireEvent.scroll(opened);
+    await screen.findByTestId('scroll-to-bottom');
+    expect(opened.scrollTop).toBe(100);
   } finally {
     page.result.unmount();
   }

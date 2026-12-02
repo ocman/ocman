@@ -1019,6 +1019,27 @@ describe('useSession — initial load', () => {
     expect(result.current.messages.some((message) => message.id === 'oldest')).toBe(true);
   });
 
+  it('loads one bounded window for a deep reading anchor and continues paging from there', async () => {
+    const messages = Array.from({ length: 330 }, (_, index) => ({
+      id: `m-${index}`, sessionId: SID, timeCreated: index, data: { role: 'assistant' as const },
+    }));
+    const fetchSession = vi.fn(async (_id: string, limit: number, offset: number) => {
+      const end = messages.length - offset;
+      return makeDetail({ totalMessages: messages.length, messages: messages.slice(Math.max(0, end - limit), end) });
+    });
+    const { result } = renderHook(() => useSession(SID, { fetchSession, maxMessages: 200, trimTo: 150 }));
+    await waitFor(() => expect(result.current.historyReady).toBe(true));
+    await act(async () => {
+      expect(await result.current.seekReadingPosition('m-42', new AbortController().signal)).toBe('found');
+    });
+    expect(result.current.messages).toHaveLength(60);
+    expect(result.current.messages.map(message => message.id)).toContain('m-42');
+    expect(result.current.messages.at(-1)?.id).toBe('m-329');
+    await act(async () => { await result.current.loadMore(); });
+    expect(fetchSession.mock.calls.at(-1)?.[2]).toBe(300);
+    expect(result.current.messages[0]?.id).toBe('m-0');
+  });
+
   it('skips when id is undefined', () => {
     const fetchSession = vi.fn();
     const { result } = renderHook(() => useSession(undefined, { fetchSession }));

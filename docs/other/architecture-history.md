@@ -276,12 +276,28 @@ snapshots. No opt-in or legacy opt-out is available.
   newest displayable message and excludes superseded records without deleting
   their audit history. Source-deleted sessions remain readable after validation;
   explicitly purged sessions do not.
+- When returning to a conversation, the browser can restore an in-memory
+  message anchor. If it is outside the loaded history, Ocman reads existing
+  history pages without mounting intermediate pages and retains the matching
+  page alongside the live tail. A failed read leaves the anchor available to
+  retry. Reselecting the active sidebar row explicitly returns to the tail.
 - Composer defaults, context tokens, session trees and accounting come from
   Ocman projections. Cost estimates still use current pricing. Opaque
   native-only messages do not consume visible paging slots. Raw
   retention expires OpenCode v2 message bodies and compressed Claude Code and
   Codex replay snapshots after 30 days. Conversation reads never need those
   replay inputs or a live source.
+
+```mermaid
+flowchart LR
+    Anchor[Saved message anchor] --> Loaded{Message loaded?}
+    Loaded -->|Yes| Restore[Restore viewport offset]
+    Loaded -->|No| Pages[Read bounded history pages]
+    Pages -->|Found| Window[Keep matching page and live tail]
+    Window --> Restore
+    Pages -->|Read failed| Retry[Keep anchor and offer retry]
+    Pages -->|Exhausted| Tail[Show live tail]
+```
 
 ### Analytics reads
 

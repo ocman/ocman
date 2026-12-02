@@ -16,6 +16,7 @@ import { useStickyBottom } from '../lib/useStickyBottom';
 import { useHistoryPagination } from '../lib/useHistoryPagination';
 import { useHistoryScrollAnchor } from '../lib/useHistoryScrollAnchor';
 import { useThreadReadingPosition } from '../lib/useThreadReadingPosition';
+import { Button } from './Control';
 import { countRender } from '../lib/perfMonitor';
 import { useUiStore } from '../lib/uiStore';
 import type { FC } from 'react';
@@ -329,6 +330,7 @@ export function AssistantThread({
   scrollToBottomTick,
   scrollToToolCall,
   readingKey,
+  seekReadingPosition,
 }: {
   activityPromptAliases?: ReadonlyMap<string, string>;
   hasMore?: boolean;
@@ -346,6 +348,7 @@ export function AssistantThread({
   scrollToBottomTick?: number;
   scrollToToolCall?: { messageId: string; toolCallId: string; tick: number } | null;
   readingKey?: string;
+  seekReadingPosition?: Parameters<typeof useThreadReadingPosition>[1]['seek'];
 }) {
   countRender('AssistantThread');
   const showToolDetails = useUiStore((s) => s.showToolDetails);
@@ -376,7 +379,7 @@ export function AssistantThread({
     isJumpingRef.current = false;
   }, [hasMore, loadingMore]);
 
-  const { restoring, startAtTail } = useThreadReadingPosition(viewportRef, { threadKey: readingKey, oldestMessageId, hasMore, loadingMore, onLoadMore });
+  const { restoring, startAtTail, failed: restoreFailed, retry, cancel } = useThreadReadingPosition(viewportRef, { threadKey: readingKey, seek: seekReadingPosition });
   const historyStartRef = useHistoryPagination(viewportRef, { oldestMessageId, hasMore, loadingMore, onLoadMore: restoring ? undefined : loadMore });
 
   // Companion auto-scroll, replacing ThreadPrimitive.Viewport's built-in
@@ -386,8 +389,8 @@ export function AssistantThread({
   // affordance. See lib/useStickyBottom.ts.
   const { showScrollToBottom, scrollToBottom, scrollToHistory } = useStickyBottom(viewportRef, { startDetached: !startAtTail });
   useEffect(() => {
-    if (scrollToBottomTick) scrollToBottom();
-  }, [scrollToBottomTick, scrollToBottom]);
+    if (scrollToBottomTick) { cancel(); scrollToBottom(); }
+  }, [scrollToBottomTick, scrollToBottom, cancel]);
 
   // Alt+H / Alt+L (Option+H / Option+L on Mac) jump between user messages in
   // the history. Alt+H: previous user message (up). Alt+L: next user message
@@ -587,6 +590,7 @@ export function AssistantThread({
               <span className="oc-spinner" /> Loading older messages...
             </div>
           )}
+          {restoreFailed && <div className="oc-load-more" role="status">Could not restore reading position. <Button type="button" size="small" onClick={retry}>Retry reading position</Button></div>}
           <div ref={historyStartRef} aria-hidden="true" />
           {empty || <ThreadPrimitive.Empty>
             <div className="oc-empty">No messages yet.</div>
@@ -610,7 +614,7 @@ export function AssistantThread({
             type="button"
             className="oc-scroll-btn"
             data-testid="scroll-to-bottom"
-            onClick={scrollToBottom}
+            onClick={() => { cancel(); scrollToBottom(); }}
           >
             Scroll to bottom
           </button>

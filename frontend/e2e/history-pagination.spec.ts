@@ -1,14 +1,22 @@
 import { test, expect, MOCK_SESSION, MOCK_SESSION_2 } from './fixtures';
 
-test('switching threads restores an older paragraph instead of the live tail', async ({ mockedPage: page }) => {
-  const messages = Array.from({ length: 60 }, (_, i) => ({
+test('switching threads retries and restores history older than the retained window', async ({ mockedPage: page }) => {
+  let total = 60;
+  let fail = false;
+  let deepestOffset = 0;
+  const messages = Array.from({ length: 270 }, (_, i) => ({
     id: `return-${i}`, sessionId: MOCK_SESSION.id, timeCreated: MOCK_SESSION.timeCreated + i * 1000,
     data: { role: i % 2 ? 'assistant' : 'user', finish: 'stop' },
   }));
   await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}(\\?|$)`), route => {
     const offset = Number(new URL(route.request().url()).searchParams.get('offset') || 0);
-    const batch = messages.slice(Math.max(0, 30 - offset), 60 - offset);
-    return route.fulfill({ json: { session: { ...MOCK_SESSION, messageCount: 60 }, messages: batch, totalMessages: 60,
+    deepestOffset = Math.max(deepestOffset, offset);
+    if (fail && offset > 0) {
+      fail = false;
+      return route.fulfill({ status: 503, json: { error: 'History unavailable' } });
+    }
+    const batch = messages.slice(Math.max(0, total - 30 - offset), total - offset);
+    return route.fulfill({ json: { session: { ...MOCK_SESSION, messageCount: total }, messages: batch, totalMessages: total,
       parts: batch.map(message => ({ id: `part-${message.id}`, messageId: message.id, sessionId: MOCK_SESSION.id,
         data: { type: 'text', text: `Review checkpoint ${message.id}. This paragraph belongs to the original conversation.` } })),
     } });
@@ -26,8 +34,13 @@ test('switching threads restores an older paragraph instead of the live tail', a
   const before = await top();
   await page.getByTestId('session-sidebar').getByRole('button', { name: new RegExp(MOCK_SESSION_2.title) }).click();
   await expect(page).toHaveURL(new RegExp(MOCK_SESSION_2.id));
+  total = 270;
+  fail = true;
   await page.getByTestId('session-sidebar').getByRole('button', { name: new RegExp(MOCK_SESSION.title) }).click();
+  await page.getByRole('button', { name: 'Retry reading position' }).click();
   await expect(paragraph).toBeInViewport({ timeout: 5000 });
+  expect(deepestOffset).toBeGreaterThan(200);
+  expect(await viewport.getByText(/^Review checkpoint return-/).count()).toBeLessThan(200);
   await expect.poll(async () => Math.abs(await top() - before)).toBeLessThan(3);
   if (process.env.OCMAN_SCREENSHOTS) await page.screenshot({ path: `${process.env.OCMAN_SCREENSHOTS}/return-to-thread.png` });
 });

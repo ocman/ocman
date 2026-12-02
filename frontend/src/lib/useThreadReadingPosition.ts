@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useState, type RefObject } from 'react';
 import { isNearBottom } from './stickyBottom';
+import type { ReadingSeekResult } from '../pages/session-detail/readingHistory';
 
 type ReadingPosition = { id: string; offset: number };
 // Store only an anchor, not message content or a pixel position tied to a layout.
@@ -7,39 +8,44 @@ const positions = new Map<string, ReadingPosition>();
 const messageSelector = '[data-message-id]';
 
 export function useThreadReadingPosition(viewportRef: RefObject<HTMLElement | null>, {
-  threadKey, oldestMessageId, hasMore, loadingMore, onLoadMore,
-}: { threadKey?: string; oldestMessageId?: string; hasMore?: boolean; loadingMore?: boolean; onLoadMore?: () => void }) {
+  threadKey, seek,
+}: { threadKey?: string; seek?: (id: string, signal: AbortSignal) => Promise<ReadingSeekResult> }) {
   const [saved] = useState(() => threadKey ? positions.get(threadKey) : undefined);
   const [restoring, setRestoring] = useState(!!saved);
-  const requested = useRef(new Set<string | undefined>());
+  const [failed, setFailed] = useState(false);
+  const cancel = useCallback(() => { setRestoring(false); setFailed(false); }, []);
 
   useEffect(() => {
     const viewport = viewportRef.current;
-    if (!viewport || !saved || !restoring) return;
+    if (!viewport || !saved || !restoring || failed) return;
+    const controller = new AbortController();
+    let requested = false;
     let frame = 0;
     const restore = () => {
-      if (!viewport.clientHeight) return;
+      // The cached tail can be replaced by the authoritative opening snapshot.
+      if (!seek || !viewport.clientHeight) return;
       const message = Array.from(viewport.querySelectorAll<HTMLElement>(messageSelector))
         .find(node => node.dataset.messageId === saved.id && node.getClientRects().length > 0);
       if (message) {
         viewport.scrollTop += message.getBoundingClientRect().top - viewport.getBoundingClientRect().top - saved.offset;
-        setRestoring(false);
-      } else if (onLoadMore && !loadingMore) {
-        if (hasMore && !requested.current.has(oldestMessageId)) {
-          requested.current.add(oldestMessageId);
-          onLoadMore();
-        } else {
-          if (threadKey) positions.delete(threadKey);
-          viewport.scrollTop = viewport.scrollHeight;
-          setRestoring(false);
-        }
+        cancel();
+      } else if (!requested) {
+        requested = true;
+        void seek(saved.id, controller.signal).then(result => {
+          if (controller.signal.aborted) return;
+          if (result === 'failed') setFailed(true);
+          if (result === 'missing') {
+            if (threadKey) positions.delete(threadKey);
+            viewport.scrollTop = viewport.scrollHeight;
+            cancel();
+          }
+        });
       }
     };
     const schedule = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(restore);
     };
-    const cancel = () => setRestoring(false);
     const observer = new MutationObserver(schedule);
     observer.observe(viewport, { childList: true, subtree: true });
     const resize = new ResizeObserver(schedule);
@@ -48,13 +54,14 @@ export function useThreadReadingPosition(viewportRef: RefObject<HTMLElement | nu
     viewport.addEventListener('touchmove', cancel, { passive: true });
     schedule();
     return () => {
+      controller.abort();
       observer.disconnect();
       resize.disconnect();
       cancelAnimationFrame(frame);
       viewport.removeEventListener('wheel', cancel);
       viewport.removeEventListener('touchmove', cancel);
     };
-  }, [viewportRef, saved, restoring, threadKey, oldestMessageId, hasMore, loadingMore, onLoadMore]);
+  }, [viewportRef, saved, restoring, failed, threadKey, seek, cancel]);
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -80,5 +87,5 @@ export function useThreadReadingPosition(viewportRef: RefObject<HTMLElement | nu
     return () => viewport.removeEventListener('scroll', capture);
   }, [viewportRef, threadKey, restoring]);
 
-  return { restoring, startAtTail: !saved };
+  return { restoring, startAtTail: !saved, failed, retry: () => setFailed(false), cancel };
 }

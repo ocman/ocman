@@ -10,7 +10,8 @@ import { markSseCommit } from '../../lib/perfMonitor';
 import { computeReconnectDelay } from './sseBackoff';
 import { reduceLiveSessionView } from '../../lib/conversation/liveSessionView';
 import type { StreamDebugEvent } from '../../lib/conversation/conversationStream';
-import { platformMessageCount } from './sessionView';
+import { platformMessageCount, storedMessageIds } from './sessionView';
+import { readHistoryPage, type ReadingSeekResult } from './readingHistory';
 import { useSessionCache } from './useSessionCache';
 import { useSessionLifecycle } from './useSessionLifecycle';
 import { patchSessionLists } from '../../lib/sessionsCache';
@@ -44,6 +45,7 @@ export interface UseSessionResult extends SessionView {
   /** Reconcile a failed refresh while preserving streamed content. */
   refresh: () => Promise<void>;
   loadMore: () => Promise<void>;
+  seekReadingPosition: (messageId: string, signal: AbortSignal) => Promise<ReadingSeekResult>;
   /** `storedIds` names the messages that are stored history, for paging. */
   hydrateHistory: (messages: Message[], parts: Part[], storedIds: readonly string[]) => void;
   loading: boolean;
@@ -103,6 +105,7 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
   const loadMoreInFlightRef = useRef(false);
   // Messages known to be stored history; paging offsets count only these.
   const storedIdsRef = useRef<Set<string>>(new Set());
+  const readingCursor = useRef<{ sessionId: string; oldest: string; offset: number } | null>(null);
   const viewRef = useRef(view);
   useLayoutEffect(() => { viewRef.current = view; markSseCommit(); }, [view]);
 
@@ -158,7 +161,9 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
     setLoadingMore(true);
     // Streamed and composed messages history has not stored yet would shift
     // the offset past a stored message.
-    const offset = platformMessageCount(viewRef.current.messages.filter((m) => storedIdsRef.current.has(m.id)));
+    const cursor = readingCursor.current;
+    const offset = cursor?.sessionId === sessionId && cursor.oldest === viewRef.current.messages[0]?.id
+      ? cursor.offset : platformMessageCount(viewRef.current.messages.filter((m) => storedIdsRef.current.has(m.id)));
     const controller = new AbortController();
     loadMoreAbortRef.current = controller;
     try {
@@ -169,9 +174,13 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
       if (current.sessionId !== sessionId || detail.session.id !== sessionId) return;
       const newMsgs = detail.messages || [];
       const newParts = detail.parts || [];
-      for (const m of newMsgs) storedIdsRef.current.add(m.id);
+      const ids = storedMessageIds(detail);
+      for (const id of ids) storedIdsRef.current.add(id);
       if (newMsgs.length === 0) return;
       const existingIds = new Set(current.messages.map((m) => m.id));
+      if (cursor?.sessionId === sessionId && cursor.oldest === current.messages[0]?.id && !existingIds.has(newMsgs[0].id)) {
+        readingCursor.current = { sessionId, oldest: newMsgs[0].id, offset: offset + ids.length };
+      }
       const existingPartIds = new Set(current.parts.map((p) => p.id));
       dispatch({ type: 'load', view: {
         ...current,
@@ -188,6 +197,29 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
       setLoadingMore(false);
     }
   }, [sessionId, historyReady, fetchSession, pageSize, routedPlatform, setTotalMessages]);
+
+  const seekReadingPosition = useCallback(async (messageId: string, signal: AbortSignal): Promise<ReadingSeekResult> => {
+    if (!sessionId || !historyReady || signal.aborted) return 'aborted';
+    const before = viewRef.current;
+    const page = await readHistoryPage(messageId, pageSize, signal, (limit, offset) =>
+      fetchSession(sessionId, limit, offset, signal, routedPlatform, true));
+    const current = viewRef.current;
+    if (signal.aborted || current.sessionId !== sessionId || current.session?.platform !== before.session?.platform) return 'aborted';
+    if (typeof page === 'string') return page;
+    if (page.detail.session.id !== sessionId || page.detail.session.platform !== current.session?.platform) return 'failed';
+    const existing = new Set(current.messages.map(message => message.id));
+    const older = page.detail.messages.filter(message => !existing.has(message.id));
+    if (!older.length) return 'found';
+    const olderIds = new Set(older.map(message => message.id));
+    for (const id of storedMessageIds(page.detail)) storedIdsRef.current.add(id);
+    const tail = maxMessages > 0 ? current.messages.slice(-Math.max(1, trimTo - older.length)) : current.messages;
+    const tailIds = new Set(tail.map(message => message.id));
+    readingCursor.current = { sessionId, oldest: older[0].id, offset: page.nextOffset };
+    dispatch({ type: 'load', view: { ...current, messages: [...older, ...tail],
+      parts: [...page.detail.parts.filter(part => olderIds.has(part.messageId)), ...current.parts.filter(part => tailIds.has(part.messageId))] } });
+    setTotalMessages(total => Math.max(total, page.detail.totalMessages || page.detail.session.messageCount || 0));
+    return 'found';
+  }, [sessionId, historyReady, pageSize, fetchSession, routedPlatform, maxMessages, trimTo]);
 
   const hydrateHistory = useCallback((messages: Message[], parts: Part[], storedIds: readonly string[]) => {
     for (const id of storedIds) storedIdsRef.current.add(id);
@@ -206,6 +238,6 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
     setTotalMessages((total) => Math.max(total, messages.length));
   }, [setTotalMessages]);
 
-  return { ...view, ...lifecycle, loadMore, hydrateHistory, loadingMore, totalMessages,
+  return { ...view, ...lifecycle, loadMore, seekReadingPosition, hydrateHistory, loadingMore, totalMessages,
     clearPrompt, setPendingPermission, setPendingQuestion, patchSession, dispatch };
 }

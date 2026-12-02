@@ -31,11 +31,10 @@ function thread(threadKey: string, messageTop?: number) {
     viewport.append(row);
   };
   if (messageTop !== undefined) addMessage(messageTop);
-  const onLoadMore = vi.fn();
+  const seek = vi.fn<NonNullable<Parameters<typeof useThreadReadingPosition>[1]['seek']>>();
+  seek.mockResolvedValue('found');
   const ref = { current: viewport };
-  return { viewport, onLoadMore, addMessage, ...renderHook(({ oldestMessageId, loadingMore }) => useThreadReadingPosition(ref, {
-    threadKey, oldestMessageId, hasMore: true, loadingMore, onLoadMore,
-  }), { initialProps: { oldestMessageId: 'recent', loadingMore: false } }) };
+  return { viewport, seek, addMessage, ...renderHook(() => useThreadReadingPosition(ref, { threadKey, seek })) };
 }
 
 function leaveWhileReading(key: string) {
@@ -45,17 +44,13 @@ function leaveWhileReading(key: string) {
   original.unmount();
 }
 
-it('pages to the saved message and restores its viewport offset, then follows the tail on a later revisit', () => {
+it('seeks to the saved message and restores its viewport offset, then follows the tail on a later revisit', async () => {
   leaveWhileReading('paged');
   const h = thread('paged');
-  expect(h.result.current).toEqual({ restoring: true, startAtTail: false });
+  expect(h.result.current).toMatchObject({ restoring: true, startAtTail: false });
   paint();
-  expect(h.onLoadMore).toHaveBeenCalledOnce();
-  h.rerender({ oldestMessageId: 'recent', loadingMore: true });
-  paint();
-  expect(h.onLoadMore).toHaveBeenCalledOnce();
-  h.addMessage(340);
-  h.rerender({ oldestMessageId: 'earlier', loadingMore: false });
+  expect(h.seek).toHaveBeenCalledWith('reading', expect.any(AbortSignal));
+  await act(async () => h.addMessage(340));
   paint();
   expect(h.viewport.scrollTop).toBe(300);
   expect(h.result.current.restoring).toBe(false);
@@ -65,25 +60,37 @@ it('pages to the saved message and restores its viewport offset, then follows th
   expect(thread('paged').result.current.startAtTail).toBe(true);
 });
 
-it('leaves the reader at the tail if pagination makes no progress', () => {
+it('leaves the reader at the tail only after the history search is exhausted', async () => {
   leaveWhileReading('missing');
   const h = thread('missing');
-  paint();
-  h.rerender({ oldestMessageId: 'recent', loadingMore: true });
-  h.rerender({ oldestMessageId: 'recent', loadingMore: false });
-  paint();
-  expect(h.onLoadMore).toHaveBeenCalledOnce();
+  h.seek.mockResolvedValue('missing');
+  await act(async () => paint());
+  expect(h.seek).toHaveBeenCalledOnce();
   expect(h.viewport.scrollTop).toBe(2000);
   expect(h.result.current.restoring).toBe(false);
 });
 
-it('does not jump after the reader scrolls during a restore', () => {
+it('keeps the anchor after a failed history request and retries it on demand', async () => {
+  leaveWhileReading('retry');
+  const h = thread('retry');
+  h.seek.mockResolvedValueOnce('failed');
+  await act(async () => paint());
+  expect(h.result.current.failed).toBe(true);
+  expect(h.viewport.scrollTop).toBe(0);
+  h.seek.mockImplementationOnce(async () => { h.addMessage(340); return 'found'; });
+  act(() => h.result.current.retry());
+  await act(async () => paint());
+  paint();
+  expect(h.seek).toHaveBeenCalledTimes(2);
+  expect(h.viewport.scrollTop).toBe(300);
+});
+
+it('does not jump after the reader scrolls during a restore', async () => {
   leaveWhileReading('cancel');
   const h = thread('cancel');
   paint();
   act(() => h.viewport.dispatchEvent(new WheelEvent('wheel')));
-  h.addMessage(340);
-  h.rerender({ oldestMessageId: 'earlier', loadingMore: false });
+  await act(async () => h.addMessage(340));
   paint();
   expect(h.viewport.scrollTop).toBe(0);
   expect(h.result.current.restoring).toBe(false);

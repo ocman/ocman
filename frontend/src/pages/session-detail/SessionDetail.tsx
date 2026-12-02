@@ -134,7 +134,9 @@ export function SessionDetail({ id }: SessionDetailProps) {
   const factoryEnabled = useBetaFeatures((s) => s.factory);
   const factoryEpicID = factoryEnabled ? searchParams.get('factoryEpic') ?? '' : '';
   const [scrollToMessageBookmark, setScrollToMessageBookmark] = useState<{ sessionId: string; id: string; tick: number } | null>(null);
-  const [sidebarScroll, setSidebarScroll] = useState({ sessionId: '', tick: 0 });
+  const sidebarScope = `${id ?? ''}:${searchParams.get('platform') ?? ''}`;
+  const [sidebarScroll, setSidebarScroll] = useState({ scope: sidebarScope, tick: 0 });
+  if (sidebarScroll.scope !== sidebarScope) setSidebarScroll({ scope: sidebarScope, tick: 0 });
   const commitSource = useCommitSourceState();
   const commitSourceJump = commitSource.jump;
   // Route changes must win over in-flight streaming work. flushSync
@@ -160,12 +162,12 @@ export function SessionDetail({ id }: SessionDetailProps) {
   // (command palette, auto-redirect, closed-session reopen).
   const navigateFromSidebar = useCallback((nextId: string, platform?: string) => {
     const phoneOverlay = mobilePanel !== null && phone;
-    if (phoneOverlay && nextId === id && (!platform || platform === searchParams.get('platform'))) return closeMobilePanel();
-    if (nextId === id && platform) closeMobilePanel();
+    if (nextId === id && (!platform || platform === searchParams.get('platform'))) {
+      return mobilePanel !== null ? closeMobilePanel() : setSidebarScroll(previous => ({ scope: sidebarScope, tick: previous.tick + 1 }));
+    }
     if (!phoneOverlay) closeMobilePanel();
-    setSidebarScroll((previous) => ({ sessionId: nextId, tick: previous.tick + 1 }));
     navigateToSession(nextId, phoneOverlay, platform);
-  }, [mobilePanel, phone, id, searchParams, closeMobilePanel, navigateToSession]);
+  }, [mobilePanel, phone, id, searchParams, sidebarScope, closeMobilePanel, navigateToSession]);
 
   // The new SSE pipeline. Owns the EventSource, the reducer, the
   // initial fetch + reload + loadMore, the cache mirror, and the
@@ -832,11 +834,12 @@ export function SessionDetail({ id }: SessionDetailProps) {
                 <AssistantThread
                   readingKey={`${session.platform}:${session.id}`}
                   activityPromptAliases={pending.acknowledgedIds}
-                  scrollToBottomTick={sidebarScroll.sessionId === session.id ? sidebarScroll.tick : 0}
+                  scrollToBottomTick={sidebarScroll.tick}
                   hasMore={hasMore}
                   oldestMessageId={messages[0]?.id}
                   loadingMore={loadingMore}
                   onLoadMore={view.historyReady ? loadMore : undefined}
+                  seekReadingPosition={view.historyReady ? view.seekReadingPosition : undefined}
                   bookmarkedMessageIds={bookmarkedMessageIds}
                   onToggleMessageBookmark={handleToggleMessageBookmark}
                   scrollToMessageId={scrollToMessageBookmark?.sessionId === session.id ? scrollToMessageBookmark.id : null}
