@@ -4,6 +4,7 @@ import { FileBrowserModal } from './FileBrowserModal';
 import { IconButton } from './IconButton';
 import { lazyComponent } from './lazyComponent';
 import { EmptyState } from './EmptyState';
+import { DiffReviewGuide } from './DiffReviewGuide';
 
 // @pierre/trees loads when the fullscreen diff opens.
 const ChangedFilesTree = lazyComponent(() => import('./ChangedFilesTree').then((m) => m.ChangedFilesTree), 'Loading files…');
@@ -52,7 +53,10 @@ export function DiffFullscreenModal({ title, files, initialKey, onClose }: DiffF
       title={title}
       description={`${files.length} ${files.length === 1 ? 'file' : 'files'}`}
       dialogTestId="diff-fullscreen"
-      sidebar={<ChangedFilesTree files={files} selectedKey={current?.key ?? null} onSelect={setSelectedKey} />}
+      sidebar={<>
+        <DiffReviewGuide files={files} selectedKey={current?.key} onSelect={setSelectedKey} />
+        <ChangedFilesTree files={files} selectedKey={current?.key ?? null} onSelect={setSelectedKey} />
+      </>}
     >
       {current ? current.body : <EmptyState>No changes to show.</EmptyState>}
     </FileBrowserModal>

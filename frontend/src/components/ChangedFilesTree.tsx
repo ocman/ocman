@@ -25,10 +25,12 @@ interface ChangedFilesTreeProps {
 export function ChangedFilesTree({ files, selectedKey, onSelect }: ChangedFilesTreeProps) {
   const byPath = useMemo(() => new Map(files.map((f) => [treePath(f), f])), [files]);
   const paths = useMemo(() => [...byPath.keys()], [byPath]);
-  const gitStatus: GitStatusEntry[] = files.flatMap((f) => (f.status && GIT_STATUSES.has(f.status)
+  const gitStatus = useMemo<GitStatusEntry[]>(() => files.flatMap((f) => (f.status && GIT_STATUSES.has(f.status)
     ? [{ path: treePath(f), status: f.status as GitStatus }]
-    : []));
+    : [])), [files]);
   const selectedPath = files.find((f) => f.key === selectedKey);
+  const activePath = selectedPath && treePath(selectedPath);
+  const syncingSelection = useRef(false);
 
   const live = useRef({ byPath, onSelect });
   useLayoutEffect(() => { live.current = { byPath, onSelect }; });
@@ -40,8 +42,9 @@ export function ChangedFilesTree({ files, selectedKey, onSelect }: ChangedFilesT
     initialExpansion: 'open',
     // Keep the +/- counts whole; the file name truncates instead.
     unsafeCSS: `${FILE_TREE_SELECTION_CSS}\n[data-item-section="decoration"] { flex: none; margin-left: auto; }`,
-    initialSelectedPaths: selectedPath ? [treePath(selectedPath)] : [],
+    initialSelectedPaths: activePath ? [activePath] : [],
     onSelectionChange: (selected) => {
+      if (syncingSelection.current) return;
       // Directories are selectable too; only a file changes the diff.
       const file = [...selected].reverse().map((p) => live.current.byPath.get(p)).find(Boolean);
       if (file) live.current.onSelect(file.key);
@@ -58,7 +61,7 @@ export function ChangedFilesTree({ files, selectedKey, onSelect }: ChangedFilesT
   });
 
   // Opening on a file from the sidebar: bring it into view.
-  const initialPath = useRef(selectedPath && treePath(selectedPath));
+  const initialPath = useRef(activePath);
   useEffect(() => {
     if (initialPath.current) model.scrollToPath(initialPath.current, { focus: false });
   }, [model]);
@@ -70,6 +73,15 @@ export function ChangedFilesTree({ files, selectedKey, onSelect }: ChangedFilesT
     model.resetPaths(paths);
     model.setGitStatus(gitStatus);
   }, [model, paths, gitStatus]);
+
+  useEffect(() => {
+    if (!activePath || model.getSelectedPaths().includes(activePath)) return;
+    syncingSelection.current = true;
+    for (const path of model.getSelectedPaths()) model.getItem(path)?.deselect();
+    model.getItem(activePath)?.select();
+    syncingSelection.current = false;
+    model.scrollToPath(activePath, { focus: false });
+  }, [model, activePath, paths]);
 
   return (
     <FileTree

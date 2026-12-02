@@ -6,6 +6,25 @@ const contents: Record<string, string> = {
   'src/deep/two.ts': 'export const version = 2;\n',
   'ignored.log': 'Local diagnostic log\n',
 };
+
+test('the review guide opens the original diff without replacing the file tree', async ({ mockedPage: page }) => {
+  const paths = ['src/picker.ts', 'src/thread.ts', 'src/thread.test.ts', 'README.md', 'pnpm-lock.yaml'];
+  await page.route('/api/git/diff?*', route => route.fulfill({ json: {
+    repo: MOCK_SESSION.directory, branch: 'main', ahead: 0, behind: 0,
+    files: paths.map(path => ({ path, status: 'added', additions: 1, deletions: 0, isBinary: false,
+      diff: `diff --git a/${path} b/${path}\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1 @@\n+Example change in ${path}\n` })),
+  } }));
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+  const tab = page.getByRole('tab', { name: 'Working tree', exact: true });
+  if (await tab.getAttribute('aria-selected') !== 'true') await tab.click();
+  await page.getByRole('button', { name: 'Fullscreen', exact: true }).filter({ visible: true }).last().click();
+  const diff = page.getByRole('dialog', { name: 'Working tree', exact: true });
+  await diff.getByText('Review guide', { exact: true }).click();
+  await diff.getByText('Tests (1)', { exact: true }).click();
+  await diff.getByRole('button', { name: 'src/thread.test.ts' }).click();
+  await expect(diff.getByRole('treeitem', { name: 'thread.test.ts', exact: true })).toHaveAttribute('aria-selected', 'true');
+  if (process.env.OCMAN_SCREENSHOTS) await diff.screenshot({ path: `${process.env.OCMAN_SCREENSHOTS}/review-guide.png` });
+});
 for (const width of [1280, 390]) {
   test(`file browsers keep their tree and content usable at ${width}px`, async ({ mockedPage: page }) => {
     await page.setViewportSize({ width, height: 844 });

@@ -1,0 +1,8 @@
+.guide { flex: 0 0 auto; max-height: 45%; overflow: auto; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.guide summary { cursor: pointer; }
+.guide > summary { font-weight: 600; }
+.guide p { margin: 6px 0; color: var(--text-dim); font-size: 0.85em; }
+.guide details { padding: 4px 0; }
+.guide ul { list-style: none; padding: 0; margin: 4px 0; }
+.guide button { max-width: 100%; text-align: left; overflow-wrap: anywhere; white-space: normal; }
+.guide button[aria-current] { color: var(--accent); }
