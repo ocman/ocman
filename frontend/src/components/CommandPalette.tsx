@@ -16,7 +16,7 @@ import { InlineAlert } from './InlineAlert';
 import { sessionProjectDirectory } from '../lib/oneOffProject';
 import { useOneOffProjects } from '../lib/useOneOffProjects';
 import { rankPaletteProjects } from './paletteProjectSearch';
-import { rankPaletteSessions, usePaletteContentSearch, type PaletteSession } from './paletteSessionSearch';
+import { rankPaletteSessions, usePaletteContentSearch, useSessionSearchSelection, type PaletteSession } from './paletteSessionSearch';
 import { usePaletteFocus } from './usePaletteFocus';
 
 type CommandItem = { kind: 'command'; id: string; label: string; description: string; run?: () => void };
@@ -511,12 +511,14 @@ export function CommandPalette() {
   }, [mode, query, sessions, contentMatches, staticCommands, projectBrowser, projectList]);
 
   const awaitingProjectResolution = !!projectSessionInitialDirectory && preselectedFor !== `${projectSessionInitialDirectory}\0${projectSessionInitialRemoteId || 'local'}`;
-  const selectedIndex = mode !== 'project-session' ? fallbackIndex
+  const sessionSelection = useSessionSearchSelection(paletteOpen && mode === 'search', query, results);
+  const selectedIndex = mode === 'search' ? sessionSelection.index : mode !== 'project-session' ? fallbackIndex
     : selectedProjectKey !== null ? results.findIndex((item) => resultProjectKey(item) === selectedProjectKey)
     : awaitingProjectResolution ? -1 : fallbackIndex;
 
   function selectIndex(next: number) {
     setFallbackIndex(next);
+    if (mode === 'search') sessionSelection.select(next);
     if (mode === 'project-session') {
       explicitlySelectedProject.current = true;
       setSelectedProjectKey(resultProjectKey(results[next]));
@@ -672,6 +674,7 @@ export function CommandPalette() {
               setQuery(e.target.value);
               setFallbackIndex(0);
               setSelectedProjectKey(null);
+              sessionSelection.reset();
             }}
             onKeyDown={onInputKeyDown}
           />

@@ -133,6 +133,24 @@ describe('CommandPalette session search', () => {
     vi.mocked(postJSON).mockReset();
   });
 
+  it('keeps the highlighted session when a title match arrives above it', async () => {
+    let finish!: (value: { id: string; title: string; directory: string; timeUpdated: number }[]) => void;
+    mocks.apiState.sessions.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    vi.mocked(postJSON).mockResolvedValueOnce({ indexing: false, matches: [
+      { id: 'ocm_older', title: 'Older session', directory: '/repo', timeUpdated: 1, snippet: 'Found the needle here' },
+    ] });
+    renderPalette();
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'needle' } });
+    expect(await screen.findByRole('option', { name: /Older session/ })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    await act(() => finish([{ id: 'ocm_title', title: 'Needle fixes', directory: '/repo', timeUpdated: 10 }]));
+    await screen.findByRole('option', { name: /Needle fixes/ });
+    expect(screen.getByRole('option', { name: /Older session/ })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(screen.getByTestId('location')).toHaveTextContent('/session/ocm_older');
+  });
+
   it('shows title matches first and opens older sessions found in conversation text', async () => {
     const older = { id: 'ocm_older', title: 'Unrelated title', directory: '/repo', timeUpdated: 1, snippet: 'An older reply about the needle' };
     vi.mocked(postJSON).mockResolvedValueOnce({ indexing: false, matches: [

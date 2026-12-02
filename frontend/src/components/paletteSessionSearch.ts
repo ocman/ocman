@@ -11,6 +11,27 @@ export type PaletteSession = {
   snippet?: string;
 };
 
+export function useSessionSearchSelection(enabled: boolean, query: string, results: readonly { kind: string }[]) {
+  const [selected, setSelected] = useState<{ query: string; id: string } | null>(null);
+  const sessions = enabled ? results.filter((item): item is PaletteSession => item.kind === 'session') : [];
+  const remembered = enabled && selected?.query === query ? selected.id : null;
+  const first = sessions[0]?.session.id;
+  useEffect(() => {
+    if (!enabled || remembered || !first) return;
+    // Keep the first displayed result stable even before a user presses an arrow.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSelected({ query, id: first });
+  }, [enabled, first, remembered, query]);
+  return {
+    index: remembered === null ? 0 : sessions.findIndex(item => item.session.id === remembered),
+    select: (index: number) => {
+      const id = sessions[index]?.session.id;
+      if (id) setSelected({ query, id });
+    },
+    reset: () => setSelected(null),
+  };
+}
+
 export function rankPaletteSessions(sessions: Session[], matches: SessionMatch[], score: (session: Session) => number): PaletteSession[] {
   const byID = new Map(sessions.map(session => [session.id, session]));
   const snippets = new Map(matches.map(match => [match.id, match.snippet]));

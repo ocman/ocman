@@ -96,6 +96,32 @@ async function openPaletteStore(page: import('@playwright/test').Page, mode: 'co
   await expect(page.locator('.oc-cmd-palette')).toBeVisible({ timeout: 3_000 });
 }
 
+test('session search keeps its selection when a later result ranks above it', async ({ mockedPage: page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/api\/sessions\?(?=.*\blimit=100\b)/, async route => {
+    await gate;
+    await route.fulfill({ json: [{ ...MOCK_SESSION, title: 'Release notes' }] });
+  });
+  await page.route('**/api/sessions/search', route => route.fulfill({ json: { matches: [{
+    id: 'ocm_earlier', title: 'Polish the settings view', directory: '/demo', timeUpdated: 1,
+    snippet: 'Found “release” in the conversation',
+  }] } }));
+  await page.goto('/sessions');
+  await openPaletteStore(page, 'search');
+  const input = page.getByRole('combobox', { name: 'Search commands and sessions' });
+  await input.fill('release');
+  const earlier = page.getByRole('option', { name: /Polish the settings view/ });
+  try {
+    await expect(earlier).toHaveAttribute('aria-selected', 'true');
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('option', { name: /Release notes/ })).toBeVisible();
+  await expect(earlier).toHaveAttribute('aria-selected', 'true');
+  if (process.env.OCMAN_SCREENSHOTS) await page.screenshot({ path: `${process.env.OCMAN_SCREENSHOTS}/search-selection.png` });
+});
+
 // ---------------------------------------------------------------------------
 // Default content
 // ---------------------------------------------------------------------------
