@@ -195,9 +195,11 @@ func (c *Collector) add(name string, dur time.Duration, description string) {
 	c.mu.Unlock()
 }
 
-// Header renders the Server-Timing header value. Returns the empty
-// string when no entries have been recorded so callers can skip the
-// header entirely.
+// Leave room for other headers under common proxy limits (e.g. Node's 16 KiB).
+const maxTimingHeaderBytes = 8 << 10
+
+// Header renders complete Server-Timing entries up to the header budget.
+// Returns an empty string when no entry fits.
 //
 // Format (RFC-flavoured): metric;dur=NN.N;desc="optional", ...
 //
@@ -208,29 +210,34 @@ func (c *Collector) add(name string, dur time.Duration, description string) {
 func (c *Collector) Header() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(c.entries) == 0 {
-		return ""
-	}
 	var b strings.Builder
-	for i, e := range c.entries {
-		if i > 0 {
+	for _, e := range c.entries {
+		if len(e.name)+len(e.description) > maxTimingHeaderBytes {
+			continue
+		}
+		var metric strings.Builder
+		metric.WriteString(sanitiseName(e.name))
+		fmt.Fprintf(&metric, ";dur=%.1f", float64(e.dur.Microseconds())/1000.0)
+		if e.description != "" {
+			metric.WriteString(`;desc="`)
+			for _, r := range e.description {
+				if r == '"' || r == '\\' {
+					metric.WriteByte('\\')
+				}
+				metric.WriteRune(r)
+			}
+			metric.WriteByte('"')
+		}
+		if metric.Len() > maxTimingHeaderBytes {
+			continue
+		}
+		if b.Len() > 0 {
+			if b.Len()+2+metric.Len() > maxTimingHeaderBytes {
+				break
+			}
 			b.WriteString(", ")
 		}
-		b.WriteString(sanitiseName(e.name))
-		fmt.Fprintf(&b, ";dur=%.1f", float64(e.dur.Microseconds())/1000.0)
-		if e.description != "" {
-			b.WriteString(`;desc="`)
-			for _, r := range e.description {
-				switch r {
-				case '"', '\\':
-					b.WriteByte('\\')
-					b.WriteRune(r)
-				default:
-					b.WriteRune(r)
-				}
-			}
-			b.WriteByte('"')
-		}
+		b.WriteString(metric.String())
 	}
 	return b.String()
 }

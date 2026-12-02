@@ -59,6 +59,16 @@ func TestCollector_HeaderMultipleEntries(t *testing.T) {
 	}
 }
 
+func TestCollector_HeaderSkipsOversizedEntries(t *testing.T) {
+	c := NewCollector()
+	c.add("long", time.Millisecond, strings.Repeat("a", 9<<10))
+	c.add("escaped", time.Millisecond, strings.Repeat(`"`, 5<<10))
+	c.add("db", time.Millisecond, "ok")
+	if got, want := c.Header(), `db;dur=1.0;desc="ok"`; got != want {
+		t.Fatalf("got a %d-byte header, want only %q", len(got), want)
+	}
+}
+
 func TestSanitiseName_DropsInvalidCharacters(t *testing.T) {
 	cases := map[string]string{
 		"":              "anon",

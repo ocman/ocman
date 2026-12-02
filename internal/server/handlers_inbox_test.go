@@ -5,12 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/inbox"
 	"github.com/ocman/ocman/internal/module/moduletest"
+	"github.com/ocman/ocman/internal/srvtiming"
 	"github.com/ocman/ocman/internal/state"
 )
 
@@ -36,6 +39,47 @@ func TestInboxHTTPKeepsSuccessfulSourcesWhenRemoteListFails(t *testing.T) {
 	}
 	if len(response.Items) != 1 || response.Items[0].RemoteID != "local" {
 		t.Fatalf("partial list response = %+v", response)
+	}
+}
+
+func TestInboxHTTPArchivedListFitsProxyHeaderLimit(t *testing.T) {
+	srv := testServer(t)
+	const archivedCount = 400
+	ids := make([]string, 0, archivedCount)
+	for i := range archivedCount {
+		item, err := srv.stateDB.CreateSessionInboxItem(t.Context(), "Completed", "body", state.InboxGeneral,
+			&state.InboxSession{Platform: "opencode", SessionID: fmt.Sprintf("session-%d", i)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, item.ID)
+	}
+	if err := srv.stateDB.ArchiveInboxItems(t.Context(), ids); err != nil {
+		t.Fatal(err)
+	}
+	srv.inboxMod.set(inbox.NewModule(inbox.Deps{Store: srv.stateDB, SessionTitle: func(ctx context.Context, _ string) string {
+		srvtiming.Record(ctx, "resolve_miss", time.Millisecond, "no adapter claimed session")
+		return ""
+	}}))
+	server := httptest.NewServer(withRequestTiming(mustRoutes(t, srv)))
+	defer server.Close()
+	transport := &http.Transport{MaxResponseHeaderBytes: 16 << 10}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
+	res, err := client.Get(server.URL + "/api/inbox?archived=true")
+	if err != nil {
+		t.Fatalf("proxy could not read archived Inbox response: %v", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK || res.Header.Get("Server-Timing") == "" {
+		t.Fatalf("archived list status = %d, timing header present = %t", res.StatusCode, res.Header.Get("Server-Timing") != "")
+	}
+	var response struct{ Items []inbox.ItemView }
+	if err := json.NewDecoder(res.Body).Decode(&response); err != nil {
+		t.Fatal(err)
+	}
+	if len(response.Items) != archivedCount {
+		t.Fatalf("got %d archived items, want %d", len(response.Items), archivedCount)
 	}
 }
 
