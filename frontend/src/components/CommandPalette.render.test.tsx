@@ -144,8 +144,11 @@ describe('CommandPalette session search', () => {
     fireEvent.change(input, { target: { value: 'needle' } });
     expect(await screen.findByRole('option', { name: /Older session/ })).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(input, { key: 'ArrowDown' });
-    await act(() => finish([{ id: 'ocm_title', title: 'Needle fixes', directory: '/repo', timeUpdated: 10 }]));
-    await screen.findByRole('option', { name: /Needle fixes/ });
+    await act(() => finish(Array.from({ length: 20 }, (_, i) => ({
+      id: `ocm_title_${i}`, title: `Needle fixes ${i}`, directory: '/repo', timeUpdated: 10,
+    }))));
+    await screen.findByRole('option', { name: /Needle fixes 0\b/ });
+    expect(screen.getAllByRole('option')).toHaveLength(20);
     expect(screen.getByRole('option', { name: /Older session/ })).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(screen.getByTestId('location')).toHaveTextContent('/session/ocm_older');

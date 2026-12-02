@@ -11,19 +11,23 @@ export type PaletteSession = {
   snippet?: string;
 };
 
-export function useSessionSearchSelection(enabled: boolean, query: string, results: readonly { kind: string }[]) {
+export function useSessionSearchSelection<T extends { kind: string }>(enabled: boolean, query: string, results: T[]) {
   const [selected, setSelected] = useState<{ query: string; id: string } | null>(null);
-  const sessions = enabled ? results.filter((item): item is PaletteSession => item.kind === 'session') : [];
+  const candidates = results as (T & PaletteSession)[];
   const remembered = enabled && selected?.query === query ? selected.id : null;
+  const match = remembered === null ? -1 : candidates.findIndex(item => item.session.id === remembered);
+  const visible = !enabled ? results : match >= 20 ? [...results.slice(0, 19), results[match]] : results.slice(0, 20);
+  const sessions = enabled ? visible as (T & PaletteSession)[] : [];
   const first = sessions[0]?.session.id;
   useEffect(() => {
-    if (!enabled || remembered || !first) return;
-    // Keep the first displayed result stable even before a user presses an arrow.
+    if (!enabled || match >= 0 || !first) return;
+    // If the previous hit stopped matching, keep the visible fallback selected.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSelected({ query, id: first });
-  }, [enabled, first, remembered, query]);
+  }, [enabled, first, match, query]);
   return {
-    index: remembered === null ? 0 : sessions.findIndex(item => item.session.id === remembered),
+    results: visible,
+    index: match < 0 ? 0 : Math.min(match, 19),
     select: (index: number) => {
       const id = sessions[index]?.session.id;
       if (id) setSelected({ query, id });
@@ -36,11 +40,10 @@ export function rankPaletteSessions(sessions: Session[], matches: SessionMatch[]
   const byID = new Map(sessions.map(session => [session.id, session]));
   const snippets = new Map(matches.map(match => [match.id, match.snippet]));
   const results = new Map<string, PaletteSession>();
-  for (const session of fuzzyRank(sessions, score).slice(0, 20)) {
+  for (const session of fuzzyRank(sessions, score)) {
     results.set(session.id, { kind: 'session', session, snippet: snippets.get(session.id) });
   }
   for (const match of matches) {
-    if (results.size >= 20) break;
     if (!results.has(match.id)) {
       results.set(match.id, { kind: 'session', session: byID.get(match.id) ?? match, snippet: match.snippet });
     }

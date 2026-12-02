@@ -422,7 +422,7 @@ export function CommandPalette() {
     };
   }, [paletteOpen, mode, projectBrowser.open, projectBrowser.directory, query, searchDirectories]);
 
-  const results: ResultItem[] = useMemo(() => {
+  const candidates: ResultItem[] = useMemo(() => {
     if (mode === 'search') {
       if (!query.trim()) {
         return (sessions ?? [])
@@ -435,7 +435,6 @@ export function CommandPalette() {
               if (a.projectId !== b.projectId) return a.projectId < b.projectId ? -1 : 1;
               return a.title < b.title ? -1 : a.title > b.title ? 1 : 0;
             })
-          .slice(0, 20)
           .map((s) => ({ kind: 'session' as const, session: s }));
       }
       return rankPaletteSessions(sessions ?? [], contentMatches, sessionScore(query));
@@ -511,7 +510,8 @@ export function CommandPalette() {
   }, [mode, query, sessions, contentMatches, staticCommands, projectBrowser, projectList]);
 
   const awaitingProjectResolution = !!projectSessionInitialDirectory && preselectedFor !== `${projectSessionInitialDirectory}\0${projectSessionInitialRemoteId || 'local'}`;
-  const sessionSelection = useSessionSearchSelection(paletteOpen && mode === 'search', query, results);
+  const sessionSelection = useSessionSearchSelection(paletteOpen && mode === 'search', query, candidates);
+  const results = sessionSelection.results;
   const selectedIndex = mode === 'search' ? sessionSelection.index : mode !== 'project-session' ? fallbackIndex
     : selectedProjectKey !== null ? results.findIndex((item) => resultProjectKey(item) === selectedProjectKey)
     : awaitingProjectResolution ? -1 : fallbackIndex;
