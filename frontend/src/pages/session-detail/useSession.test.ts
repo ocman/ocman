@@ -1027,18 +1027,28 @@ describe('useSession — initial load', () => {
       const end = messages.length - offset;
       return makeDetail({ totalMessages: messages.length, messages: messages.slice(Math.max(0, end - limit), end) });
     });
-    const { result } = renderHook(() => useSession(SID, { fetchSession, maxMessages: 200, trimTo: 150 }));
+    const { result } = renderHook(() => useSession(SID, { fetchSession, maxMessages: 240, trimTo: 150 }));
     await waitFor(() => expect(result.current.historyReady).toBe(true));
     await act(async () => {
-      expect(await result.current.seekReadingPosition('m-42', new AbortController().signal)).toBe('found');
+      expect(await result.current.seekReadingPosition('m-132', new AbortController().signal)).toBe('found');
     });
     expect(result.current.messages).toHaveLength(60);
-    expect(result.current.messages.map(message => message.id)).toContain('m-42');
+    expect(result.current.messages.map(message => message.id)).toContain('m-132');
     expect(result.current.messages.at(-1)?.id).toBe('m-329');
+    fetchSession.mockClear();
     await act(async () => { await result.current.loadReadingGap?.(); });
-    expect(result.current.messages.map(message => message.id)).toContain('m-60');
+    expect(result.current.messages.map(message => message.id)).toContain('m-150');
+    expect(fetchSession).toHaveBeenCalledTimes(1);
+    fetchSession.mockClear();
+    for (const oldest of ['m-90', 'm-60', 'm-30']) {
+      await act(async () => { await result.current.loadMore(); });
+      expect(result.current.messages[0]?.id).toBe(oldest);
+    }
+    expect(fetchSession.mock.calls.map(([, limit, offset]) => [limit, offset])).toEqual([[31, 209], [31, 239], [31, 269]]);
+    fetchSession.mockClear();
     messages = [...messages, ...Array.from({ length: 30 }, (_, i) => ({ id: `m-${330+i}`, sessionId: SID, timeCreated: 330+i, data: { role: 'assistant' as const } }))];
     await act(async () => { await result.current.loadMore(); });
+    expect(fetchSession.mock.calls[0]?.[2]).toBe(299);
     expect(fetchSession.mock.calls.at(-1)?.[2]).toBe(329);
     expect(result.current.messages[0]?.id).toBe('m-0');
   });

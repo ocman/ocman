@@ -2,6 +2,33 @@ import type { SessionDetail } from '../../lib/api';
 import { storedMessageIds } from './sessionView';
 
 export type ReadingSeekResult = 'found' | 'missing' | 'failed' | 'aborted';
+export type HistoryBoundary = { id: string; offset: number };
+
+/** Use the last known offset, but never accept a page without the boundary. */
+export async function readAdjacentHistory(
+  id: string, pageSize: number, forward: boolean, hint: HistoryBoundary | undefined,
+  signal: AbortSignal, fetchPage: (limit: number, offset: number) => Promise<SessionDetail>,
+) {
+  const read = async (anchorOffset: number) => {
+    const count = forward ? Math.min(pageSize, anchorOffset) : pageSize;
+    const offset = forward ? anchorOffset - count : anchorOffset;
+    const detail = await fetchPage(count + 1, offset);
+    const ids = storedMessageIds(detail);
+    return (forward ? ids[0] : ids.at(-1)) === id ? { detail, offset } : null;
+  };
+  if (hint?.id === id) {
+    const page = await read(hint.offset);
+    if (signal.aborted) return null;
+    if (page) return page;
+  }
+  const located = await readHistoryPage(id, pageSize, signal, fetchPage);
+  if (located === 'aborted' || signal.aborted) return null;
+  if (typeof located === 'string') throw new Error('Could not locate the history boundary');
+  const page = await read(located.anchorOffset);
+  if (signal.aborted) return null;
+  if (!page) throw new Error('History moved while loading messages');
+  return page;
+}
 
 /** Search bounded pages without mounting or retaining intermediate messages. */
 export async function readHistoryPage(

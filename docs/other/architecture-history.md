@@ -280,7 +280,8 @@ snapshots. No opt-in or legacy opt-out is available.
   message anchor. If it is outside the loaded history, Ocman reads existing
   history pages without mounting intermediate pages and retains the matching
   page alongside the live tail. A control loads the skipped range one page at
-  a time. Paging finds the boundary by message ID before reading adjacent rows.
+  a time. Paging tries the last known offset, checks its boundary message ID,
+  and searches again only if the boundary moved.
   A failed restore leaves the anchor available to retry, or readers can scroll
   to resume ordinary paging. Reselecting the active sidebar row returns to the tail.
 - Composer defaults, context tokens, session trees and accounting come from
