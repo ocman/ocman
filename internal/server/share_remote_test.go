@@ -61,7 +61,13 @@ func TestRemoteCompletedTurnReachesExistingShare(t *testing.T) {
 			{ID: "m1", SessionID: id, TimeCreated: 1, Data: json.RawMessage(`{"role":"user"}`)},
 		}}
 		if history.refreshed.Load() {
-			d.Messages = append(d.Messages, db.Message{ID: "m2", SessionID: id, TimeCreated: 2, Data: json.RawMessage(`{"role":"assistant","finish":"stop"}`)})
+			d.Messages = append(d.Messages,
+				db.Message{ID: "m2", SessionID: id, TimeCreated: 2, Data: json.RawMessage(`{"role":"assistant","finish":"stop"}`)},
+				db.Message{ID: "m3", SessionID: id, TimeCreated: 3, Data: json.RawMessage(`{"role":"user"}`)},
+				db.Message{ID: "m4", SessionID: id, TimeCreated: 4, Data: json.RawMessage(`{"role":"assistant","finish":"stop"}`)},
+				db.Message{ID: "m5", SessionID: id, TimeCreated: 5, Data: json.RawMessage(`{"role":"user"}`)},
+				db.Message{ID: "m6", SessionID: id, TimeCreated: 6, Data: json.RawMessage(`{"role":"assistant","finish":"tool-calls"}`)},
+			)
 			d.Parts = []db.Part{{ID: "p2", SessionID: id, MessageID: "m2", Data: json.RawMessage(`{"type":"text","text":"final answer"}`)}}
 		}
 		return d, nil
@@ -77,9 +83,10 @@ func TestRemoteCompletedTurnReachesExistingShare(t *testing.T) {
 	sink := owner.sessionEventSink()
 	sink.OnSessionStatus("fake", "s1", db.StatusDone, 0)
 	sink.OnSessionIdle("fake", "s1")
-	testutil.WaitFor(t, time.Second, "completed reply in the existing share", func() bool {
+	// One notification can cover several completions if the hub reads late.
+	testutil.WaitFor(t, time.Second, "both completed turns in the existing share", func() bool {
 		messages, parts := mergeChunks(readRelayChunks(t, relay.URL, id, key))
-		return messages["m2"] && parts["p2"]
+		return messages["m2"] && messages["m4"] && parts["p2"] && !messages["m5"] && !messages["m6"]
 	})
 }
 

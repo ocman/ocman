@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 	"runtime/debug"
+	"sync"
 
 	log "github.com/sirupsen/logrus"
 
@@ -30,7 +31,8 @@ type Deps struct {
 
 type Module struct {
 	Deps
-	publishers module.Workers // idle-edge publishes, joined by Run
+	publishers  module.Workers // idle-edge publishes, joined by Run
+	appendLocks [64]sync.Mutex
 }
 
 var (

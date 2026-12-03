@@ -45,11 +45,8 @@ func TestSetShareRelay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateShareLink: %v", err)
 	}
-	if err := db.SetShareRelay(t.Context(), link.Token, "https://share.example.com", "20260813-abc", "key", "delete"); err != nil {
+	if err := db.SetShareRelay(t.Context(), link.Token, "https://share.example.com", "20260813-abc", "key", "delete", 3, "reply"); err != nil {
 		t.Fatalf("SetShareRelay: %v", err)
-	}
-	if err := db.SetShareRelaySeq(t.Context(), link.Token, 3); err != nil {
-		t.Fatalf("SetShareRelaySeq: %v", err)
 	}
 	got, ok, err := db.GetActiveShareLink(t.Context(), link.Token)
 	if err != nil || !ok {

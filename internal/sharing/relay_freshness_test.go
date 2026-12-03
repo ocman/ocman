@@ -1,12 +1,16 @@
 package sharing
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
@@ -17,6 +21,88 @@ import (
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/state/statetest"
 )
+
+func TestShareRetriesIdenticalCiphertextAfterUncertainWrite(t *testing.T) {
+	m, a, link := freshnessFixture(t)
+	var attempts [][]byte
+	var mu sync.Mutex
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		var lost bool
+		if r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/1") {
+			mu.Lock()
+			attempts = append(attempts, body)
+			lost = len(attempts) == 1
+			mu.Unlock()
+		}
+		req, err := http.NewRequestWithContext(r.Context(), r.Method, m.RelayURL()+r.URL.RequestURI(), bytes.NewReader(body))
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		req.Header = r.Header.Clone()
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		defer resp.Body.Close()
+		// Store the write but lose the success response.
+		if lost && resp.StatusCode == http.StatusNoContent {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		w.WriteHeader(resp.StatusCode)
+		_, _ = io.Copy(w, resp.Body)
+	}))
+	defer proxy.Close()
+	publisher := NewModule(Deps{Store: m.Store, RelayURL: func() string { return proxy.URL }})
+	if _, err := publisher.createRelayShare(t.Context(), link, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := publisher.PublishCompletedTurn(t.Context(), a, "session"); err == nil {
+		t.Fatal("expected the relay write to fail")
+	}
+	a.detail.Session.Title = "changed after uncertain write"
+	// Lose all in-memory publisher state before retrying.
+	publisher = NewModule(publisher.Deps)
+	if err := publisher.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(attempts) != 2 || !bytes.Equal(attempts[0], attempts[1]) {
+		t.Fatal("retry changed the ciphertext at the same sequence")
+	}
+}
+
+func TestOverlappingSharePublishesUseDistinctSequences(t *testing.T) {
+	m, a, link := freshnessFixture(t)
+	link, err := m.createRelayShare(t.Context(), link, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	done := make(chan error, 2)
+	for range 2 {
+		go func() {
+			<-start
+			done <- m.PublishCompletedTurn(t.Context(), a, "session")
+		}()
+	}
+	close(start)
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	assertRelayFinalAnswer(t, link, 1)
+	assertRelayFinalAnswer(t, link, 2)
+}
 
 // The retained transcript still has an empty streaming answer until ingestion
 // acknowledges a refresh, even though the native turn has already gone idle.

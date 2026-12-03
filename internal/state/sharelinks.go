@@ -33,10 +33,12 @@ type ShareLink struct {
 	RelayDeleteToken string `json:"-"`
 	RelayURL         string `json:"-"`
 	RelayLastSeq     int64  `json:"-"`
+	RelayTurnCursor  string `json:"-"`
+	RelayTurnCutoff  int64  `json:"-"`
 }
 
 const shareLinkColumns = `token, platform, session_id, created_at, expires_at, revoked_at,
-		relay_id, relay_key, relay_delete_token, relay_url, relay_last_seq`
+		relay_id, relay_key, relay_delete_token, relay_url, relay_last_seq, relay_turn_cursor, relay_turn_cutoff`
 
 func scanShareLink(scanner interface{ Scan(...any) error }) (ShareLink, sql.NullInt64, sql.NullInt64, error) {
 	var link ShareLink
@@ -44,6 +46,7 @@ func scanShareLink(scanner interface{ Scan(...any) error }) (ShareLink, sql.Null
 	err := scanner.Scan(
 		&link.Token, &link.Platform, &link.SessionID, &link.CreatedAt, &expiresAt, &revokedAt,
 		&link.RelayID, &link.RelayKey, &link.RelayDeleteToken, &link.RelayURL, &link.RelayLastSeq,
+		&link.RelayTurnCursor, &link.RelayTurnCutoff,
 	)
 	return link, expiresAt, revokedAt, err
 }
@@ -185,19 +188,11 @@ func (d *DB) ListAllActiveShareLinks(ctx context.Context) ([]ShareLink, error) {
 }
 
 // SetShareRelay attaches the relay allocation to a local share link.
-func (d *DB) SetShareRelay(ctx context.Context, token, relayURL, relayID, relayKey, deleteToken string) error {
-	_, err := d.db.ExecContext(ctx, `UPDATE share_link SET relay_url=?, relay_id=?, relay_key=?, relay_delete_token=?, relay_last_seq=-1 WHERE token=? AND revoked_at IS NULL`, relayURL, relayID, relayKey, deleteToken, token)
+func (d *DB) SetShareRelay(ctx context.Context, token, relayURL, relayID, relayKey, deleteToken string, lastSeq int64, turnCursor string) error {
+	res, err := d.db.ExecContext(ctx, `UPDATE share_link SET relay_url=?, relay_id=?, relay_key=?, relay_delete_token=?, relay_last_seq=?, relay_turn_cursor=? WHERE token=? AND revoked_at IS NULL`, relayURL, relayID, relayKey, deleteToken, lastSeq, turnCursor, token)
+	err = checkShareAppendUpdate(res, err)
 	if err != nil {
 		return fmt.Errorf("setting share relay: %w", err)
-	}
-	return nil
-}
-
-// SetShareRelaySeq records the highest chunk sequence successfully stored.
-func (d *DB) SetShareRelaySeq(ctx context.Context, token string, seq int64) error {
-	_, err := d.db.ExecContext(ctx, `UPDATE share_link SET relay_last_seq=? WHERE token=? AND revoked_at IS NULL`, seq, token)
-	if err != nil {
-		return fmt.Errorf("setting share relay sequence: %w", err)
 	}
 	return nil
 }
@@ -210,7 +205,7 @@ func (d *DB) SetShareRelaySeq(ctx context.Context, token string, seq int64) erro
 func (d *DB) RevokeShareLink(ctx context.Context, platform, sessionID, token string) (bool, error) {
 	res, err := d.db.ExecContext(ctx, `
 		UPDATE share_link
-		SET revoked_at = ?
+		SET revoked_at = ?, relay_pending_append = NULL
 		WHERE token = ? AND platform = ? AND session_id = ? AND revoked_at IS NULL
 	`, time.Now().UnixMilli(), token, platform, sessionID)
 	if err != nil {

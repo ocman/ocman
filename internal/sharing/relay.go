@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
@@ -25,6 +26,8 @@ func (m *Module) createRelayShare(ctx context.Context, link state.ShareLink, ada
 	if m.RelayURL() == "" {
 		return link, nil
 	}
+	unlock := m.lockShareSession(link.Platform, link.SessionID)
+	defer unlock()
 	client := share.NewRelayClient(m.RelayURL())
 	allocation, err := client.Create(ctx)
 	if err != nil {
@@ -51,11 +54,22 @@ func (m *Module) createRelayShare(ctx context.Context, link state.ShareLink, ada
 		_ = client.Delete(ctx, allocation)
 		return link, err
 	}
-	if err := m.Store.SetShareRelay(ctx, link.Token, m.RelayURL(), allocation.ID, key.String(), allocation.DeleteToken); err != nil {
-		_ = client.Delete(ctx, allocation)
-		return link, err
+	cursor := ""
+	if owner, _ := platforms.SplitPlatformID(link.Platform); owner != "" {
+		for i := len(detail.Messages) - 1; i >= 0; i-- {
+			message := detail.Messages[i]
+			var data shareMessageData
+			if json.Unmarshal(message.Data, &data) != nil {
+				continue
+			}
+			if _, ok := completedShareReply(message, data); ok {
+				cursor = detail.Messages[i].ID
+				break
+			}
+		}
 	}
-	if err := m.Store.SetShareRelaySeq(ctx, link.Token, lastSeq); err != nil {
+	if err := m.Store.SetShareRelay(ctx, link.Token, m.RelayURL(), allocation.ID, key.String(), allocation.DeleteToken, lastSeq, cursor); err != nil {
+		_ = client.Delete(ctx, allocation)
 		return link, err
 	}
 	link.RelayURL = m.RelayURL()
@@ -63,6 +77,7 @@ func (m *Module) createRelayShare(ctx context.Context, link state.ShareLink, ada
 	link.RelayKey = key.String()
 	link.RelayDeleteToken = allocation.DeleteToken
 	link.RelayLastSeq = lastSeq
+	link.RelayTurnCursor = cursor
 	return link, nil
 }
 
@@ -96,12 +111,13 @@ func (m *Module) uploadChunks(
 	return lastSeq, nil
 }
 
-// PublishCompletedTurn appends only the latest completed user/assistant
-// turn to each active relay share. Rows are upserts in the viewer, so the
-// immutable completed turn is stored once and no streaming part rewrites
-// or compaction are needed.
+// PublishCompletedTurn reconciles remote shares against retained completed
+// turns. Local shares keep their existing latest-turn behavior.
 func (m *Module) PublishCompletedTurn(ctx context.Context, adapter platforms.Platform, sessionID string) error {
-	links, err := m.Store.ListActiveShareLinks(ctx, string(adapter.ID()), sessionID)
+	platform := string(adapter.ID())
+	unlock := m.lockShareSession(platform, sessionID)
+	defer unlock()
+	links, err := m.Store.ListActiveShareLinks(ctx, platform, sessionID)
 	if err != nil {
 		return err
 	}
@@ -114,6 +130,7 @@ func (m *Module) PublishCompletedTurn(ctx context.Context, adapter platforms.Pla
 		return err
 	}
 	turn := latestCompletedTurn(detail.Session, detail.Messages, truncateShareParts(detail.Parts, sharePartTextLimit))
+	owner, _ := platforms.SplitPlatformID(platform)
 
 	for _, link := range links {
 		if link.RelayID == "" {
@@ -123,29 +140,30 @@ func (m *Module) PublishCompletedTurn(ctx context.Context, adapter platforms.Pla
 		if err != nil {
 			return err
 		}
-		// A single turn can exceed the chunk limit on its own (many tool
-		// calls), so it is split the same way the initial snapshot is.
-		chunks, err := splitShareSnapshot(turn.Session, turn.Messages, turn.Parts, shareChunkBudget(0))
-		if err != nil {
-			return err
-		}
 		allocation := share.RelayAllocation{
 			ID: link.RelayID, DeleteToken: link.RelayDeleteToken,
 			// Existing shares predate negotiated limits; retain the relay
 			// defaults as a safe fallback until they are recreated.
 			MaxChunkBytes: 1 << 20,
 		}
-		lastSeq, err := m.uploadChunks(ctx, share.NewRelayClient(link.RelayURL), allocation, key, uint64(link.RelayLastSeq+1), chunks)
-		if err != nil {
-			return err
-		}
-		if lastSeq > link.RelayLastSeq {
-			if err := m.Store.SetShareRelaySeq(ctx, link.Token, lastSeq); err != nil {
-				return err
+		if err := m.appendShareTurns(ctx, link, allocation, key, func(link state.ShareLink) (relayChunk, string, error) {
+			if owner != "" {
+				return remoteShareTurns(detail, link)
 			}
+			return turn, "", nil
+		}); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func (m *Module) lockShareSession(platform, sessionID string) func() {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(platform + "\x00" + sessionID))
+	mu := &m.appendLocks[h.Sum32()%uint32(len(m.appendLocks))]
+	mu.Lock()
+	return mu.Unlock
 }
 
 // An idle event can arrive before ingestion commits the final streaming answer.

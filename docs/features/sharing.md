@@ -31,14 +31,18 @@ flowchart LR
     Thread -->|explicit local fork| Local[Recipient ocman]
 ```
 
-- Chunk zero is a complete snapshot; later chunks contain the latest
-  completed turn and the viewer merges them as id-keyed upserts.
+- The first chunks contain the snapshot; subsequent chunks carry completed
+  turns. The viewer merges messages and parts by ID.
 - For remote sessions, the owner forwards turn completion to the dashboard hub
   without relying on an open browser tab. The hub reads fresh retained history
-  from the owner before appending. Both instances need remote share update
-  support. Turns missed before the update are not backfilled automatically.
+  from the owner and appends completed turns after the share's saved position.
+  If several turns finished before the hub read them, one notification is
+  enough to publish them. Both instances need remote share update support.
+  Turns missed before the update are not backfilled automatically.
 - The owner allocates sequence numbers. Nonces derive from those sequence
-  numbers, and the share id plus sequence is authenticated as GCM AAD.
+  numbers, and the share id plus sequence is authenticated as GCM AAD. The
+  publishing instance saves the encrypted batch before uploading, so retrying
+  a write uses the same bytes at the same sequence.
 - Revocation deletes the relay prefix. The relay stores only a hash of its
   append/delete token and needs no database.
 - Viewer HTML includes generic Open Graph and Twitter summary metadata with
