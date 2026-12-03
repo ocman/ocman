@@ -196,7 +196,9 @@ func runDiff(ctx context.Context, dir string) (*Diff, error) {
 
 	// `git diff HEAD --no-color --no-ext-diff` covers staged + unstaged.
 	// `--find-renames` keeps the response compact when files moved.
-	diffOut, err := gitOutput(cctx, dir,
+	// The output is streamed with a byte budget: a diff past the budget
+	// marks the result truncated instead of landing in memory whole.
+	files, diffTruncated, err := streamDiff(cctx, dir,
 		"diff", "HEAD",
 		"--no-color", "--no-ext-diff",
 		"--find-renames",
@@ -211,7 +213,7 @@ func runDiff(ctx context.Context, dir string) (*Diff, error) {
 		if emptyTree == "" {
 			emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904" // git's well-known empty tree
 		}
-		diffOut, err = gitOutput(cctx, dir,
+		files, diffTruncated, err = streamDiff(cctx, dir,
 			"diff", emptyTree,
 			"--no-color", "--no-ext-diff",
 			"--find-renames",
@@ -220,7 +222,6 @@ func runDiff(ctx context.Context, dir string) (*Diff, error) {
 			return nil, fmt.Errorf("git diff: %w", err)
 		}
 	}
-	files := parseUnifiedDiff(diffOut)
 
 	// -z: NUL-separated, verbatim names (no C-quoting, no trimming of
 	// names that begin or end with whitespace).
@@ -235,14 +236,18 @@ func runDiff(ctx context.Context, dir string) (*Diff, error) {
 		files = append(files, f)
 	}
 
-	// Apply size caps: per-file truncation done in parseUnifiedDiff /
-	// buildUntrackedFile; here we enforce the global cap by dropping
+	// Apply size caps: per-file truncation done in the stream parser /
+	// buildUntrackedFile; the stream budget already marked oversized
+	// diffs truncated, and here we enforce the global cap by dropping
 	// trailing files once we exceed it.
 	out := &Diff{
 		Repo:   repo,
 		Branch: branch,
 		Ahead:  ahead,
 		Behind: behind,
+		// A stream cut means the picture is incomplete even before
+		// the total cap drops files.
+		Truncated: diffTruncated,
 		// Always non-nil so json.Marshal emits "[]" not "null". The
 		// frontend's hooks and renderer expect an array shape.
 		Files: []DiffFile{},
@@ -281,7 +286,9 @@ func gitOutput(ctx context.Context, dir string, args ...string) (string, error) 
 }
 
 // parseUnifiedDiff splits a multi-file `git diff` output into per-file
-// records. Recognises:
+// records. Production reads stream through streamDiff, which reuses the
+// same section parser incrementally; this whole-string form backs the
+// tests and the fuzz target. Recognises:
 //   - `diff --git a/<old> b/<new>`               start of a file entry
 //   - `new file mode ...` / `deleted file mode` / `rename ...`
 //   - `Binary files ... differ`                   IsBinary=true
@@ -315,91 +322,6 @@ func parseUnifiedDiff(s string) []DiffFile {
 		i = j
 	}
 	return files
-}
-
-// parseFileSection parses one `diff --git ...` block. The status
-// detection is best-effort but covers the common cases git emits.
-func parseFileSection(section []string) DiffFile {
-	header := section[0]
-	// Default path: pull from `diff --git a/<old> b/<new>`. The
-	// `+++ b/<path>` header below typically agrees with `b/<new>`
-	// but the `diff --git` line is more reliable for renames.
-	oldPath, newPath := pathsFromDiffHeader(header)
-	f := DiffFile{
-		Path:    newPath,
-		OldPath: "",
-		Status:  "modified",
-	}
-
-	bodyLines := []string{header}
-	bodyByteCount := len(header) + 1
-	truncated := false
-
-	var hunk hunkTracker
-	for k := 1; k < len(section); k++ {
-		line := section[k]
-		switch {
-		case hunk.inHunk():
-			switch hunk.consume(line) {
-			case '+':
-				f.Additions++
-			case '-':
-				f.Deletions++
-			}
-		case hunk.start(line):
-		case hunk.seen:
-			// Between or after hunks only another hunk header is
-			// meaningful; file headers precede the first hunk.
-		case strings.HasPrefix(line, "new file mode "):
-			f.Status = "added"
-		case strings.HasPrefix(line, "deleted file mode "):
-			f.Status = "deleted"
-		case strings.HasPrefix(line, "rename from "):
-			f.Status = "renamed"
-			f.OldPath = unquoteGitPath(strings.TrimPrefix(line, "rename from "))
-		case strings.HasPrefix(line, "rename to "):
-			f.Status = "renamed"
-			f.Path = unquoteGitPath(strings.TrimPrefix(line, "rename to "))
-		case strings.HasPrefix(line, "Binary files "):
-			f.IsBinary = true
-		case strings.HasPrefix(line, "+++ "):
-			// Trust the +++ header for the new path; it is
-			// unambiguous where the `diff --git` line is not
-			// (an unquoted path containing " b/").
-			if p, ok := diffHeaderPath(line[len("+++ "):], "b/"); ok {
-				f.Path = p
-			}
-		case strings.HasPrefix(line, "--- "):
-			if p, ok := diffHeaderPath(line[len("--- "):], "a/"); ok {
-				oldPath = p
-			}
-		}
-		// Per-file truncation. We still keep counting +/- after
-		// the cap so the totals reflect reality even when the
-		// rendered hunk is partial.
-		if !truncated {
-			bodyByteCount += len(line) + 1
-			if bodyByteCount > perFileDiffCap {
-				bodyLines = append(bodyLines, truncationMarker)
-				truncated = true
-			} else {
-				bodyLines = append(bodyLines, line)
-			}
-		}
-	}
-	// For renames the *new* path is what the UI primarily shows;
-	// preserve the old one for context.
-	if f.Status == "renamed" && f.OldPath == "" {
-		f.OldPath = oldPath
-	}
-	if f.IsBinary {
-		// Don't ship the synthetic body for binaries — it's all
-		// metadata, no useful diff.
-		f.Diff = ""
-	} else {
-		f.Diff = strings.Join(bodyLines, "\n")
-	}
-	return f
 }
 
 // hunkTracker follows the bodies of unified-diff hunks by the line

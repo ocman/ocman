@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 
@@ -73,22 +74,31 @@ func FactoryDiffRedFlags(ctx context.Context, dir, target string) ([]string, err
 			flags = append(flags, "changed check configuration "+file)
 		}
 	}
-	patch, err := gitexec.Output(ctx, dir, "diff", "--unified=0", "--no-color", base)
-	if err != nil {
-		return nil, fmt.Errorf("diff against %s: %w", target, err)
-	}
+	// Stream the patch under a byte budget instead of buffering it
+	// whole: a patch past totalDiffCap is cut, keeping the red flags
+	// found up to the cut.
 	file := ""
 	var hunk hunkTracker
-	for _, line := range strings.Split(patch, "\n") {
-		switch {
-		case hunk.inHunk():
-			if hunk.consume(line) == '+' && weakenedTestPattern.MatchString(line) {
-				flags = append(flags, fmt.Sprintf("%s adds %q", file, strings.TrimSpace(strings.TrimPrefix(line, "+"))))
+	err = gitexec.Command(ctx, "-C", dir, "diff", "--unified=0", "--no-color", base).
+		Stream(func(r io.Reader) error {
+			serr := scanBudget(r, totalDiffCap, func(line string) {
+				switch {
+				case hunk.inHunk():
+					if hunk.consume(line) == '+' && weakenedTestPattern.MatchString(line) {
+						flags = append(flags, fmt.Sprintf("%s adds %q", file, strings.TrimSpace(strings.TrimPrefix(line, "+"))))
+					}
+				case hunk.start(line):
+				case strings.HasPrefix(line, "+++ "):
+					file, _ = diffHeaderPath(line[len("+++ "):], "b/")
+				}
+			})
+			if errors.Is(serr, errOutputBudget) {
+				return gitexec.ErrStopStream
 			}
-		case hunk.start(line):
-		case strings.HasPrefix(line, "+++ "):
-			file, _ = diffHeaderPath(line[len("+++ "):], "b/")
-		}
+			return serr
+		})
+	if err != nil {
+		return nil, fmt.Errorf("diff against %s: %w", target, err)
 	}
 	return flags, nil
 }
