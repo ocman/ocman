@@ -33,20 +33,23 @@ flowchart LR
 
 - The first chunks contain the snapshot; subsequent chunks carry completed
   turns. The viewer merges messages and parts by ID.
-- For remote sessions, the owner forwards turn completion to the dashboard hub
-  without relying on an open browser tab. The hub reads fresh retained history
-  from the owner and appends completed turns after the share's saved position.
-  If several turns finished before the hub read them, one notification is
-  enough to publish them. Both instances need remote share update support.
-  Existing links start from the last completed reply retained on the owner at
-  upgrade, without comparing host clocks or backfilling older turns.
+- A share remembers the last completed reply it published and appends every
+  completed turn after it, so one notification publishes several turns that
+  finished before it was read. For remote sessions, the owner forwards turn
+  completion to the dashboard hub without relying on an open browser tab, and
+  the hub reads fresh retained history from the owner. Both instances need
+  remote share update support.
+- Links shared before turn tracking are not resumed: remote ones receive no
+  further updates and local ones keep appending only the latest turn. Share
+  the conversation again to get a link that follows new turns.
 - The owner allocates sequence numbers. Nonces derive from those sequence
   numbers, and the share id plus sequence is authenticated as GCM AAD. The
   publishing instance saves the encrypted batch before uploading, so retrying
-  an uncertain write uses the same bytes at the same sequence. If the relay
-  definitively rejects a chunk for size, the publisher retires the reserved
-  sequences without advancing the reply checkpoint, then uses the current
-  relay limit on the next publish.
+  an uncertain write uses the same bytes at the same sequence.
+- A share stores the chunk limit the relay reported when it was created. If
+  the relay rejects a chunk as too large, the publisher retires the reserved
+  sequences, halves the stored limit and splits the same turns again. Relays
+  that only accept chunks below about 20 KiB are not supported.
 - Revocation deletes the relay prefix. The relay stores only a hash of its
   append/delete token and needs no database.
 - Viewer HTML includes generic Open Graph and Twitter summary metadata with

@@ -32,14 +32,6 @@ func (a *Adapter) Session(ctx context.Context, id string, limit, offset int) (*p
 	return a.storedConversation(ctx, id, limit, offset)
 }
 
-func (a *Adapter) SharingBaseline(ctx context.Context, id string) (string, error) {
-	key, err := a.storedKey(ctx, id)
-	if err != nil {
-		return "", err
-	}
-	return a.history.SharingBaseline(ctx, key)
-}
-
 func (a *Adapter) SessionChanges(ctx context.Context, id string) (*platforms.SessionChanges, error) {
 	return a.storedChanges(ctx, id)
 }

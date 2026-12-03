@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
@@ -26,58 +25,119 @@ import (
 	"github.com/ocman/ocman/internal/state/statetest"
 )
 
+func addLargeTurn(a *delayedHistoryAdapter) string {
+	answer := a.addTurn()
+	for i := range 12 {
+		a.detail.Parts = append(a.detail.Parts, db.Part{ID: fmt.Sprintf("%s-%d", answer, i), MessageID: answer, Data: json.RawMessage(fmt.Sprintf(`{"type":"text","text":%q}`, strings.Repeat("a", 5000)))})
+	}
+	return answer
+}
+
+func publishedMessages(t *testing.T, link state.ShareLink) map[string]bool {
+	t.Helper()
+	resp, err := http.Get(link.RelayURL + "/s/" + link.RelayID + "?from=0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var body struct {
+		Chunks []struct {
+			Seq  uint64 `json:"seq"`
+			Data string `json:"data"`
+		} `json:"chunks"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	key, err := share.ParseKey(link.RelayKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, chunk := range body.Chunks {
+		ciphertext, err := base64.RawStdEncoding.DecodeString(chunk.Data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plain, err := share.Open(key, link.RelayID, chunk.Seq, ciphertext)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded relayChunk
+		if err := json.Unmarshal(plain, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		for _, msg := range decoded.Messages {
+			seen[msg.ID] = true
+		}
+	}
+	return seen
+}
+
 func TestShareAppendFitsRelayChunkLimit(t *testing.T) {
 	m, a, link := freshnessFixture(t, relay.Config{MaxChunkBytes: 32 << 10})
 	link, err := m.createRelayShare(t.Context(), link, a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := range 12 {
-		a.detail.Parts = append(a.detail.Parts, db.Part{ID: fmt.Sprint(i), MessageID: "answer", Data: json.RawMessage(fmt.Sprintf(`{"type":"text","text":%q}`, strings.Repeat("a", 5000)))})
-	}
+	answer := addLargeTurn(a)
 	if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
 		t.Fatal(err)
 	}
 	updated, _, err := m.Store.GetActiveShareLink(t.Context(), link.Token)
-	if err != nil || updated.RelayLastSeq < 2 {
+	if err != nil || updated.RelayLastSeq < 2 || !publishedMessages(t, link)[answer] {
 		t.Fatalf("expected split append, last sequence=%d, error=%v", updated.RelayLastSeq, err)
 	}
 }
 
-func TestShareRecoversAfterRelayChunkLimitShrinks(t *testing.T) {
+// A relay can advertise a larger limit than it enforces, or lower it after
+// the share was created. Rejected turns are rechunked, not lost, and later
+// turns are not stuck behind them.
+func TestShareAdaptsWhenRelayRejectsChunkSize(t *testing.T) {
 	m, a, link := freshnessFixture(t, relay.Config{MaxChunkBytes: 32 << 10})
 	target, err := url.Parse(m.RelayURL())
 	if err != nil {
 		t.Fatal(err)
 	}
 	upstream := httputil.NewSingleHostReverseProxy(target)
-	var first atomic.Bool
-	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/s/limits" && first.CompareAndSwap(false, true) {
-			_, _ = io.WriteString(w, `{"maxChunkBytes":1048576}`)
-			return
+	upstream.ModifyResponse = func(resp *http.Response) error {
+		if resp.Request.Method != http.MethodPost || resp.Request.URL.Path != "/s" {
+			return nil
 		}
-		upstream.ServeHTTP(w, r)
-	}))
+		var allocation map[string]any
+		if err := json.NewDecoder(resp.Body).Decode(&allocation); err != nil {
+			return err
+		}
+		allocation["maxChunkBytes"] = 1 << 20
+		body, err := json.Marshal(allocation)
+		if err != nil {
+			return err
+		}
+		resp.Body, resp.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+		resp.Header.Del("Content-Length")
+		return nil
+	}
+	proxy := httptest.NewServer(upstream)
 	defer proxy.Close()
 	m.RelayURL = func() string { return proxy.URL }
 	link, err = m.createRelayShare(t.Context(), link, a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := range 12 {
-		a.detail.Parts = append(a.detail.Parts, db.Part{ID: fmt.Sprint(i), MessageID: "answer", Data: json.RawMessage(fmt.Sprintf(`{"type":"text","text":%q}`, strings.Repeat("a", 5000)))})
+	first := addLargeTurn(a)
+	if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
+		t.Fatal(err)
 	}
-	if err := m.PublishCompletedTurn(t.Context(), a, "session"); !share.ChunkSizeRejected(err) {
-		t.Fatalf("expected the relay to reject an oversized chunk, got %v", err)
-	}
-	m = NewModule(m.Deps)
+	second := a.addTurn()
 	if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
 		t.Fatal(err)
 	}
 	updated, _, err := m.Store.GetActiveShareLink(t.Context(), link.Token)
-	if err != nil || updated.RelayLastSeq < 3 {
-		t.Fatalf("expected a split append beyond the retired sequence, got %d: %v", updated.RelayLastSeq, err)
+	if err != nil || updated.RelayMaxChunkBytes > 32<<10 {
+		t.Fatalf("chunk limit was not lowered: %+v, %v", updated, err)
+	}
+	if seen := publishedMessages(t, link); !seen[first] || !seen[second] {
+		t.Fatalf("published messages = %v", seen)
 	}
 }
 
@@ -123,6 +183,7 @@ func TestShareRetriesIdenticalCiphertextAfterUncertainWrite(t *testing.T) {
 	if _, err := publisher.createRelayShare(t.Context(), link, a); err != nil {
 		t.Fatal(err)
 	}
+	a.addTurn()
 	if err := publisher.PublishCompletedTurn(t.Context(), a, "session"); err == nil {
 		t.Fatal("expected the relay write to fail")
 	}
@@ -145,6 +206,7 @@ func TestOverlappingSharePublishesUseDistinctSequences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	a.turnOnRefresh = true
 	start := make(chan struct{})
 	done := make(chan error, 2)
 	for range 2 {
@@ -163,6 +225,36 @@ func TestOverlappingSharePublishesUseDistinctSequences(t *testing.T) {
 	assertRelayFinalAnswer(t, link, 2)
 }
 
+func TestSharesFromBeforeTurnTracking(t *testing.T) {
+	for _, tc := range []struct {
+		platform string
+		lastSeq  int64
+	}{{"fake", 1}, {"r-box:fake", 0}} {
+		t.Run(tc.platform, func(t *testing.T) {
+			m, a, _ := freshnessFixture(t)
+			a.PlatformID = tc.platform
+			link, err := m.Store.CreateShareLink(t.Context(), tc.platform, "session", 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if link, err = m.createRelayShare(t.Context(), link, a); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.Store.SQL().Exec(`UPDATE share_link SET relay_follows_turns=0 WHERE token=?`, link.Token); err != nil {
+				t.Fatal(err)
+			}
+			a.addTurn()
+			if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
+				t.Fatal(err)
+			}
+			updated, _, err := m.Store.GetActiveShareLink(t.Context(), link.Token)
+			if err != nil || updated.RelayLastSeq != tc.lastSeq {
+				t.Fatalf("last sequence = %d, want %d: %v", updated.RelayLastSeq, tc.lastSeq, err)
+			}
+		})
+	}
+}
+
 // The retained transcript still has an empty streaming answer until ingestion
 // acknowledges a refresh, even though the native turn has already gone idle.
 type delayedHistoryAdapter struct {
@@ -171,6 +263,8 @@ type delayedHistoryAdapter struct {
 	refreshes   int
 	refreshErr  error
 	refreshedID string
+	// turnOnRefresh starts a new turn before each refresh completes it.
+	turnOnRefresh bool
 }
 
 func (*delayedHistoryAdapter) MarkSessionDirty(string) {}
@@ -184,9 +278,33 @@ func (a *delayedHistoryAdapter) RefreshSession(ctx context.Context, id string) e
 	if a.refreshErr != nil {
 		return a.refreshErr
 	}
-	a.detail.Messages[1].Data = json.RawMessage(`{"role":"assistant","finish":"stop"}`)
-	a.detail.Parts[0].Data = json.RawMessage(`{"type":"text","text":"completed final answer"}`)
+	if a.turnOnRefresh {
+		a.addTurn()
+	}
+	for i, msg := range a.detail.Messages {
+		if string(msg.Data) == `{"role":"assistant"}` {
+			a.detail.Messages[i].Data = json.RawMessage(`{"role":"assistant","finish":"stop"}`)
+		}
+	}
+	for i, part := range a.detail.Parts {
+		if string(part.Data) == `{"type":"text","text":""}` {
+			a.detail.Parts[i].Data = json.RawMessage(`{"type":"text","text":"completed final answer"}`)
+		}
+	}
 	return nil
+}
+
+// addTurn appends a prompt and an unfinished answer, which the next refresh
+// completes, and returns the answer's message ID.
+func (a *delayedHistoryAdapter) addTurn() string {
+	n := len(a.detail.Messages)
+	prompt, answer := fmt.Sprintf("user-%d", n), fmt.Sprintf("answer-%d", n)
+	a.detail.Messages = append(a.detail.Messages,
+		db.Message{ID: prompt, TimeCreated: int64(n + 1), Data: json.RawMessage(`{"role":"user"}`)},
+		db.Message{ID: answer, TimeCreated: int64(n + 2), Data: json.RawMessage(`{"role":"assistant"}`)},
+	)
+	a.detail.Parts = append(a.detail.Parts, db.Part{ID: "text-" + answer, MessageID: answer, Data: json.RawMessage(`{"type":"text","text":""}`)})
+	return answer
 }
 
 func freshnessFixture(t *testing.T, configs ...relay.Config) (*Module, *delayedHistoryAdapter, state.ShareLink) {
@@ -214,8 +332,8 @@ func freshnessFixture(t *testing.T, configs ...relay.Config) (*Module, *delayedH
 	a := &delayedHistoryAdapter{detail: &platforms.SessionDetail{
 		Session: &db.Session{ID: "session"},
 		Messages: []db.Message{
-			{ID: "user", Data: json.RawMessage(`{"role":"user"}`)},
-			{ID: "answer", Data: json.RawMessage(`{"role":"assistant"}`)},
+			{ID: "user", TimeCreated: 1, Data: json.RawMessage(`{"role":"user"}`)},
+			{ID: "answer", TimeCreated: 2, Data: json.RawMessage(`{"role":"assistant"}`)},
 		},
 		Parts: []db.Part{{ID: "text", MessageID: "answer", Data: json.RawMessage(`{"type":"text","text":""}`)}},
 	}}
@@ -296,9 +414,8 @@ func TestRelayReadsRefreshedHistory(t *testing.T) {
 			}
 			seq := uint64(0)
 			if incremental {
-				// Simulate the next turn's final answer awaiting ingestion.
-				a.detail.Messages[1].Data = json.RawMessage(`{"role":"assistant"}`)
-				a.detail.Parts[0].Data = json.RawMessage(`{"type":"text","text":""}`)
+				// The next turn's final answer is still awaiting ingestion.
+				a.addTurn()
 				if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
 					t.Fatal(err)
 				}

@@ -53,7 +53,6 @@ type SessionDetail struct {
 	DefaultModel       string           `json:"defaultModel,omitempty"`
 	Warnings           []SessionWarning `json:"warnings,omitempty"`
 	ConversationSource string           `json:"-"`
-	SharingBaseline    *string          `json:"-"` // owner upgrade checkpoint on fresh remote sharing reads
 }
 
 // SessionWarning carries a non-blocking, platform-normalized condition that

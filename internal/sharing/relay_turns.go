@@ -2,7 +2,6 @@ package sharing
 
 import (
 	"encoding/json"
-	"fmt"
 	"slices"
 
 	"github.com/ocman/ocman/internal/db"
@@ -16,8 +15,9 @@ type shareMessageData struct {
 	Synthetic bool `json:"synthetic"`
 }
 
-func completedShareReply(data shareMessageData) bool {
-	if data.Role != "assistant" || data.Summary {
+func completedShareReply(message db.Message) bool {
+	var data shareMessageData
+	if json.Unmarshal(message.Data, &data) != nil || data.Role != "assistant" || data.Summary {
 		return false
 	}
 	messageError := string(data.Error)
@@ -27,44 +27,54 @@ func completedShareReply(data shareMessageData) bool {
 	return db.InferStoredSessionStatus(data.Role, data.Finish, messageError) != db.StatusBusy
 }
 
-// An idle event is a wakeup, not the identity of the turn to publish. The
-// owner's fresh transcript can already contain another completed turn and
-// part of an unfinished one. Never advance past a nonterminal tail.
-func remoteShareTurns(detail *platforms.SessionDetail, link state.ShareLink) (relayChunk, string, error) {
-	messages := detail.Messages
-	baseline := link.RelayTurnCursor
-	if baseline == "" && link.RelayTurnCutoff != 0 {
-		if detail.SharingBaseline == nil {
-			return relayChunk{}, "", fmt.Errorf("remote sharing checkpoint unavailable; update the session owner")
+// lastCompletedReply is where a new share starts following turns: the
+// snapshot already contains everything up to it.
+func lastCompletedReply(messages []db.Message) (string, int64) {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if completedShareReply(messages[i]) {
+			return messages[i].ID, messages[i].TimeCreated
 		}
-		baseline = *detail.SharingBaseline
 	}
-	if baseline != "" {
-		i := slices.IndexFunc(messages, func(msg db.Message) bool { return msg.ID == baseline })
-		if i == -1 {
-			return relayChunk{}, "", fmt.Errorf("published turn cursor absent from retained history")
+	return "", 0
+}
+
+// shareTurnsAfter selects every completed turn after the link's cursor. An
+// idle event is a wakeup, not the identity of the turn to publish: the
+// transcript can already hold several completed turns and part of an
+// unfinished one. Never advance past a nonterminal tail.
+func shareTurnsAfter(detail *platforms.SessionDetail, link state.ShareLink) (relayChunk, string, int64) {
+	messages := detail.Messages
+	if link.RelayTurnCursor != "" {
+		if i := slices.IndexFunc(messages, func(msg db.Message) bool { return msg.ID == link.RelayTurnCursor }); i >= 0 {
+			messages = messages[i+1:]
+		} else {
+			// The cursor reply was removed from retained history. Resume
+			// after its timestamp, which came from the same transcript, so
+			// already published turns are not repeated.
+			i = slices.IndexFunc(messages, func(msg db.Message) bool { return msg.TimeCreated > link.RelayTurnCursorAt })
+			if i < 0 {
+				i = len(messages)
+			}
+			messages = messages[i:]
 		}
-		messages = messages[i+1:]
 	}
 	var selected []db.Message
 	var cursor string
+	var cursorAt int64
 	start := 0
 	for i, msg := range messages {
 		var data shareMessageData
-		if json.Unmarshal(msg.Data, &data) != nil {
-			continue
-		}
-		if data.Role == "user" && !data.Synthetic {
+		if json.Unmarshal(msg.Data, &data) == nil && data.Role == "user" && !data.Synthetic {
 			start = i
 		}
-		if !completedShareReply(data) {
+		if !completedShareReply(msg) {
 			continue
 		}
 		selected = append(selected, messages[start:i+1]...)
-		cursor, start = msg.ID, i+1
+		cursor, cursorAt, start = msg.ID, msg.TimeCreated, i+1
 	}
 	if cursor == "" {
-		return relayChunk{}, "", nil
+		return relayChunk{}, "", 0
 	}
 	ids := make(map[string]bool, len(selected))
 	for _, msg := range selected {
@@ -76,5 +86,5 @@ func remoteShareTurns(detail *platforms.SessionDetail, link state.ShareLink) (re
 			parts = append(parts, part)
 		}
 	}
-	return relayChunk{Session: detail.Session, Messages: selected, Parts: truncateShareParts(parts, sharePartTextLimit), ReadOnly: true}, cursor, nil
+	return relayChunk{Session: detail.Session, Messages: selected, Parts: truncateShareParts(parts, sharePartTextLimit), ReadOnly: true}, cursor, cursorAt
 }

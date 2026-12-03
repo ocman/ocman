@@ -400,11 +400,10 @@ func (x *CutoffReq) GetCutoff() int64 {
 
 // JsonResp / JsonReq wrap an opaque JSON payload (AD-11).
 type JsonResp struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	Payload         []byte                 `protobuf:"bytes,1,opt,name=payload,proto3" json:"payload,omitempty"`
-	SharingBaseline *string                `protobuf:"bytes,2,opt,name=sharing_baseline,json=sharingBaseline,proto3,oneof" json:"sharing_baseline,omitempty"` // Session with refresh_history only; empty means no prior reply
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Payload       []byte                 `protobuf:"bytes,1,opt,name=payload,proto3" json:"payload,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *JsonResp) Reset() {
@@ -442,13 +441,6 @@ func (x *JsonResp) GetPayload() []byte {
 		return x.Payload
 	}
 	return nil
-}
-
-func (x *JsonResp) GetSharingBaseline() string {
-	if x != nil && x.SharingBaseline != nil {
-		return *x.SharingBaseline
-	}
-	return ""
 }
 
 type JsonReq struct {
@@ -864,11 +856,9 @@ const file_internal_remote_proto_remote_proto_rawDesc = "" +
 	"\x0frefresh_history\x18\x06 \x01(\bR\x0erefreshHistoryJ\x04\b\x05\x10\x06R\bbrowsing\"?\n" +
 	"\tCutoffReq\x12\x1a\n" +
 	"\bplatform\x18\x01 \x01(\tR\bplatform\x12\x16\n" +
-	"\x06cutoff\x18\x02 \x01(\x03R\x06cutoff\"i\n" +
+	"\x06cutoff\x18\x02 \x01(\x03R\x06cutoff\"$\n" +
 	"\bJsonResp\x12\x18\n" +
-	"\apayload\x18\x01 \x01(\fR\apayload\x12.\n" +
-	"\x10sharing_baseline\x18\x02 \x01(\tH\x00R\x0fsharingBaseline\x88\x01\x01B\x13\n" +
-	"\x11_sharing_baseline\"#\n" +
+	"\apayload\x18\x01 \x01(\fR\apayload\"#\n" +
 	"\aJsonReq\x12\x18\n" +
 	"\apayload\x18\x01 \x01(\fR\apayload\"v\n" +
 	"\aCallReq\x12\x16\n" +
@@ -970,7 +960,6 @@ func file_internal_remote_proto_remote_proto_init() {
 	if File_internal_remote_proto_remote_proto != nil {
 		return
 	}
-	file_internal_remote_proto_remote_proto_msgTypes[6].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

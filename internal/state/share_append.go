@@ -6,33 +6,26 @@ import (
 	"fmt"
 )
 
+// Existing rows keep relay_follows_turns=0: links shared before turn
+// tracking are not backfilled or resumed.
 func migratePendingShareAppend(tx *sql.Tx) error {
 	var exists bool
 	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='share_link')`).Scan(&exists); err != nil || !exists {
 		return err
 	}
-	if err := addColumnIfMissing(tx, "share_link", "relay_pending_append", "BLOB"); err != nil {
-		return err
+	for _, column := range []struct{ name, definition string }{
+		{"relay_pending_append", "BLOB"},
+		{"relay_follows_turns", "INTEGER NOT NULL DEFAULT 0"},
+		{"relay_turn_cursor", "TEXT NOT NULL DEFAULT ''"},
+		{"relay_turn_cursor_at", "INTEGER NOT NULL DEFAULT 0"},
+		{"relay_max_chunk_bytes", "INTEGER NOT NULL DEFAULT 0"},
+		{"relay_max_chunks", "INTEGER NOT NULL DEFAULT 0"},
+	} {
+		if err := addColumnIfMissing(tx, "share_link", column.name, column.definition); err != nil {
+			return err
+		}
 	}
-	if err := addColumnIfMissing(tx, "share_link", "relay_turn_cursor", "TEXT NOT NULL DEFAULT ''"); err != nil {
-		return err
-	}
-	if err := addColumnIfMissing(tx, "share_link", "relay_turn_cutoff", "INTEGER NOT NULL DEFAULT 0"); err != nil {
-		return err
-	}
-	// Legacy remote links start following new turns rather than publishing older omissions.
-	_, err := tx.Exec(`UPDATE share_link SET relay_turn_cutoff = CAST(unixepoch('subsec') * 1000 AS INTEGER) WHERE platform LIKE 'r-%:%' AND revoked_at IS NULL AND relay_turn_cutoff=0`)
-	return err
-}
-
-func migrateOwnerShareBaseline(tx *sql.Tx) error {
-	exists, err := tableHasColumn(tx, "share_link", "relay_turn_cutoff")
-	if err != nil || !exists {
-		return err
-	}
-	// Retain the legacy column as a marker only; no clock value is read.
-	_, err = tx.Exec(`UPDATE share_link SET relay_turn_cutoff=-1 WHERE relay_turn_cutoff>0`)
-	return err
+	return nil
 }
 
 // PendingShareAppend reads the sealed batch starting at the next sequence.
@@ -49,9 +42,20 @@ func (d *DB) StageShareAppend(ctx context.Context, token string, previous int64,
 	return checkShareAppendUpdate(res, err)
 }
 
-// CommitShareAppend advances the relay cursor and clears the batch together.
-func (d *DB) CommitShareAppend(ctx context.Context, token string, previous, last int64, turnCursor string) error {
-	res, err := d.db.ExecContext(ctx, `UPDATE share_link SET relay_last_seq=?, relay_turn_cursor=?, relay_pending_append=NULL WHERE token=? AND relay_last_seq=? AND relay_pending_append IS NOT NULL AND revoked_at IS NULL`, last, turnCursor, token, previous)
+// CommitShareAppend advances the relay sequence and turn cursor and clears
+// the staged batch together.
+func (d *DB) CommitShareAppend(ctx context.Context, token string, previous, last int64, cursor string, cursorAt int64) error {
+	res, err := d.db.ExecContext(ctx, `UPDATE share_link SET relay_last_seq=?, relay_turn_cursor=?, relay_turn_cursor_at=?, relay_pending_append=NULL
+		WHERE token=? AND relay_last_seq=? AND relay_pending_append IS NOT NULL AND revoked_at IS NULL`, last, cursor, cursorAt, token, previous)
+	return checkShareAppendUpdate(res, err)
+}
+
+// RetireShareAppend abandons a staged batch the relay rejected for size. Its
+// sequences are never reused, the turn cursor stays put so the same turns are
+// selected again, and later batches use the smaller chunk limit.
+func (d *DB) RetireShareAppend(ctx context.Context, token string, previous, last, maxChunkBytes int64) error {
+	res, err := d.db.ExecContext(ctx, `UPDATE share_link SET relay_last_seq=?, relay_max_chunk_bytes=?, relay_pending_append=NULL
+		WHERE token=? AND relay_last_seq=? AND relay_pending_append IS NOT NULL AND revoked_at IS NULL`, last, maxChunkBytes, token, previous)
 	return checkShareAppendUpdate(res, err)
 }
 

@@ -25,7 +25,6 @@ var sessionKeyColumns = []struct{ table, column, prefix string }{
 	{"analytics_fact", "session_id", ""}, {"analytics_hour", "session_id", ""},
 	{"analytics_question", "session_id", ""},
 	{"session_sidebar", "id", ""}, {"session_sidebar", "parent_id", ""}, {"sidebar_attention", "session_id", ""},
-	{"sharing_baseline", "session_id", ""},
 	{"checkpoint", "stream", "seq/"}, {"checkpoint", "stream", "history/snapshot-v1/"},
 	{"source_state", "key", "version/"}, {"source_state", "key", "read-ready/"},
 }

@@ -196,7 +196,6 @@ func (s *Server) routes() {
 		s.cfg.EnrollmentAuth.Routes(s.mux)
 	}
 	s.mux.HandleFunc("POST /s", s.handleCreate)
-	s.mux.HandleFunc("GET /s/limits", s.handleShareLimits)
 	s.mux.HandleFunc("GET /s/{id}", s.handleRead)
 	s.mux.HandleFunc("PUT /s/{id}/{seq}", s.handleAppend)
 	s.mux.HandleFunc("DELETE /s/{id}", s.handleDelete)
