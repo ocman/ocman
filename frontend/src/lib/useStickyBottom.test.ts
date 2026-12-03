@@ -250,6 +250,27 @@ describe('useStickyBottom — rAF coalescing', () => {
     expect(fv.scrollToCalls).toBe(2);
   });
 
+  it('does not rearm follow on the scroll event from a history jump inside the near-tail band', () => {
+    const fv = makeFakeViewport({ scrollTop: 4000, scrollHeight: 5000, clientHeight: 1000 });
+    const { result } = setupHook(fv);
+    act(() => {
+      result.current.scrollToHistory(3928);
+      mutationCbs[0]?.([{ type: 'attributes', attributeName: 'class' }]);
+      fv.el.dispatchEvent(new Event('scroll'));
+      vi.advanceTimersByTime(20);
+    });
+    expect(fv.el.scrollTop).toBe(3928);
+
+    act(() => {
+      fv.setScrollTop(4000);
+      fv.el.dispatchEvent(new Event('scroll'));
+      fv.setScrollHeight(5200);
+      resizeCbs[0]?.();
+      vi.advanceTimersByTime(20);
+    });
+    expect(fv.el.scrollTop).toBe(4200);
+  });
+
   it('keeps the viewport in place when content changes after the user scrolls up', () => {
     const fv = makeFakeViewport({ scrollTop: 950, scrollHeight: 2000, clientHeight: 1000 });
     setupHook(fv);

@@ -14,7 +14,7 @@ test('a bookmark jumps away from the followed tail after opening the session fro
   }));
   await page.addInitScript(({ sessionId, messageId }) => {
     localStorage.setItem(`ocman:message-bookmarks:${sessionId}`, JSON.stringify([
-      { id: messageId, sessionId, role: 'User', preview: 'Saved starting point', timeCreated: 1 },
+      { id: messageId, sessionId, role: 'User', preview: 'Saved starting point\nSecond line\nThird line\nFourth line', timeCreated: 1 },
     ]));
   }, { sessionId: MOCK_SESSION.id, messageId: messages[0].id });
 
@@ -22,6 +22,14 @@ test('a bookmark jumps away from the followed tail after opening the session fro
   await page.getByTestId('session-sidebar').getByRole('button', { name: /Fix the login bug/ }).click();
   await expect(page).toHaveURL(new RegExp(`/session/${MOCK_SESSION.id}(\\?|$)`));
   await page.getByRole('tab', { name: 'Bookmarks', exact: true }).click();
+  const row = page.getByRole('button', { name: /Saved starting point/ });
+  const preview = row.getByText(/^Saved starting point/);
+  const renderedLines = () => preview.evaluate((el) =>
+    el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
+  expect(await row.evaluate((el) => el.offsetWidth)).toBe(await row.evaluate((el) => el.parentElement!.clientWidth));
+  expect(await renderedLines()).toBeCloseTo(2, 1);
+  await row.click();
+  expect(await renderedLines()).toBeCloseTo(4, 1);
   const viewport = page.getByTestId('conversation-viewport');
   const target = viewport.getByText('Bookmarked conversation start', { exact: true });
   await expect(viewport.getByText('Later message 19', { exact: true })).toBeInViewport();

@@ -72,6 +72,7 @@ export function useStickyBottom(
   // outside React's render cycle and mutating state would queue
   // unnecessary re-renders.
   const stickyRef = useRef(true);
+  const historyLandingTop = useRef<number | null>(null);
   // The affordance's visibility, by contrast, has to be state — it is
   // rendered. Its hysteresis band means it changes rarely, so this
   // costs a re-render only when the user genuinely crosses the band.
@@ -82,6 +83,7 @@ export function useStickyBottom(
   const scrollToBottom = useCallback(() => {
     const el = viewportRef.current;
     if (!el) return;
+    historyLandingTop.current = null;
     stickyRef.current = true;
     setShowScrollToBottom(false);
     el.scrollTo({ top: el.scrollHeight, behavior: 'auto' });
@@ -97,7 +99,9 @@ export function useStickyBottom(
     // while a smooth jump is still in progress.
     el.scrollTo({ top, behavior: 'instant' });
     // A clamped jump can be a no-op, so no scroll event will rearm follow.
-    if (el.scrollTop === previousTop) stickyRef.current = wasFollowing;
+    const landingTop = el.scrollTop;
+    if (landingTop === previousTop) stickyRef.current = wasFollowing;
+    else historyLandingTop.current = landingTop;
   }, [viewportRef]);
 
   useEffect(() => {
@@ -132,7 +136,11 @@ export function useStickyBottom(
       // A scroll event has no source: browser anchoring, content shrinking,
       // focus, and user input all produce the same event. Only an explicit
       // upward gesture may leave follow mode; landing at the tail re-arms it.
-      if (isNearBottom(m, threshold)) stickyRef.current = true;
+      // The jump's own scroll event is not a request to resume following.
+      if (m.scrollTop !== historyLandingTop.current) {
+        historyLandingTop.current = null;
+        if (isNearBottom(m, threshold)) stickyRef.current = true;
+      }
       const distance = distanceFromBottom(m);
       setShowScrollToBottom((visible) => nextPillVisible(visible, distance));
     };

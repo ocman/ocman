@@ -7,6 +7,11 @@ Use the speaker icon at the end of a completed assistant turn to read its final
 answer aloud. The icon changes to **Stop** during playback. The bookmark icon
 beside it bookmarks the turn's last assistant message.
 
+Use **Go to bookmark** in the Bookmarks pane to jump directly to a saved message.
+The message picker and unread-message shortcut also jump directly. If a jump
+moves you away from the latest messages, return to the bottom to resume following
+new replies.
+
 Only the final answer's text is spoken. Reasoning, progress messages, tool calls,
 command output, code blocks, images, and compaction summaries are excluded.
 Links are read by their labels and inline code is kept, so commands mentioned in
