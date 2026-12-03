@@ -129,6 +129,9 @@ export function ConversationSection() {
   const showMessageMetadata = useUiStore((s) => s.showMessageMetadata);
   const setShowMessageMetadata = useUiStore((s) => s.setShowMessageMetadata);
   const messageMetadataSave = useSettingSave();
+  const showLinkPreviewCards = useUiStore((s) => s.showLinkPreviewCards);
+  const setShowLinkPreviewCards = useUiStore((s) => s.setShowLinkPreviewCards);
+  const previewCardsSave = useSettingSave();
   return (
     <>
     <SettingRow setting="compact-tool-calls">
@@ -146,6 +149,10 @@ export function ConversationSection() {
     <SettingRow setting="message-metadata">
       <SettingToggle ariaLabel="Show metadata between message sections" checked={showMessageMetadata}
         save={messageMetadataSave} onSave={setShowMessageMetadata} />
+    </SettingRow>
+    <SettingRow setting="conversation-link-previews">
+      <SettingToggle ariaLabel="Show full link preview cards" checked={showLinkPreviewCards}
+        save={previewCardsSave} onSave={setShowLinkPreviewCards} />
     </SettingRow>
     </>
   );

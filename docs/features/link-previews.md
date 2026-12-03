@@ -10,11 +10,19 @@ you paste in Settings, or a sign-in. Open Graph requests send no credentials.
 
 ## Hover previews
 
-Hover over a markdown link or focus it with the keyboard for half a second to
+Hover over a conversation link or focus it with the keyboard for half a second to
 request a preview. The card appears once its metadata loads. Tab moves from the
 link to the card, its refresh button, and then the next page control. Shift+Tab
 goes back. You can move onto the card and click it; leaving the link and card
 dismisses it, as does Escape. Escape also cancels a preview that is still loading.
+
+Small circles next to supported links show the PR's CI status or the ticket's
+workflow status when available. The preview shows the exact status in text.
+Ticket IDs matched by a custom rule can still be opened as compact links.
+
+To show full provider cards below messages, turn on **Settings → Sessions →
+Conversation → Show full link preview cards**. This is off by default and
+saved in the current browser. Hover previews still work when cards are on.
 
 Rich provider cards take priority. Otherwise, pages with an `og:title` can show
 their title, description, site name and image. Pages without usable metadata
@@ -41,8 +49,8 @@ A recognized link renders in one of two ways:
    Merged PR cards don't poll or revalidate on viewport reentry; a newly opened
    page still loads the preview if the backend cache has expired.
 
-A custom link rule without a provider always produces a fallback-style card
-that points at its replacement URL.
+A custom link rule without a provider points at its replacement URL. It appears
+as a compact link by default or a fallback-style card when full cards are on.
 
 GitHub and Forgejo PR cards also show CI status for the PR's head commit.
 They update the sidebar's repository-and-SHA cache, but revalidate completed
@@ -208,8 +216,8 @@ provider, check it against the real service:
 
 1. Paste a token under **Settings → Link previews** and confirm the account
    name appears.
-2. Post a link to a private resource the token can see and confirm the rich
-   card. Reload and restart ocman; it must still render.
+2. Post a link to a private resource the token can see and hover to confirm the
+   rich card. Reload and restart ocman; it must still render.
 3. Open the conversation from another browser with your password. The card
    must render there too.
 4. Revoke the token at the provider and wait a minute. The card must fall back

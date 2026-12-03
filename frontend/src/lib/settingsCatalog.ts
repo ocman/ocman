@@ -62,6 +62,12 @@ export const SETTINGS = {
     example: 'See “Working… 0:42” while the agent runs. Open the timer to inspect its tool calls and progress.',
     keywords: 'working timer hide collapse progress tools reasoning final answer',
   },
+  'conversation-link-previews': {
+    group: 'sessions', title: 'Show full link preview cards',
+    description: 'Show provider cards below conversation messages. Off by default. Hover or focus a link to preview it either way. Saved for this browser.',
+    example: 'Show the full pull request or ticket card without hovering over the link.',
+    keywords: 'links previews cards hover popover unfurl pull requests tickets',
+  },
   'app-icon-badge': {
     group: 'app', title: 'App icon badge',
     description: 'Choose which items enable the installed app attention badge. The badge has no number. These settings apply to every device connected to this ocman instance, including background push.',

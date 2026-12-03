@@ -7,7 +7,7 @@ import { useUiStore } from '../../lib/uiStore';
 import { featureSettings } from '../../features';
 import { searchSettings } from '../../lib/settingsCatalog';
 
-afterEach(() => useUiStore.setState({ compactToolCalls: false, collapseAgentActivity: false }));
+afterEach(() => useUiStore.setState({ compactToolCalls: false, collapseAgentActivity: false, showLinkPreviewCards: false }));
 
 it('registers a searchable Conversation section', async () => {
   const group = featureSettings.find((g) => g.id === 'conversation');
@@ -45,5 +45,18 @@ it('saves the opt-in agent activity display preference', async () => {
   expect(toggle).toBeChecked();
   expect(searchSettings('agent activity', { sessions: 'Sessions' })).toContainEqual(
     expect.objectContaining({ id: 'collapse-agent-activity' }),
+  );
+});
+
+it('defaults to hover previews and persists the full-card opt-in', async () => {
+  render(<ConversationSection />);
+  const toggle = screen.getByRole('checkbox', { name: 'Show full link preview cards' });
+  expect(toggle).not.toBeChecked();
+  await userEvent.click(toggle);
+  await useUiStore.persist.rehydrate();
+  expect(toggle).toBeChecked();
+  expect(JSON.parse(localStorage.getItem('ocman:ui')!).state.showLinkPreviewCards).toBe(true);
+  expect(searchSettings('link preview', { sessions: 'Sessions' })).toContainEqual(
+    expect.objectContaining({ id: 'conversation-link-previews' }),
   );
 });

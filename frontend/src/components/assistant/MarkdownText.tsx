@@ -327,9 +327,6 @@ export const MarkdownContent: FC<MarkdownContentProps> = ({ text, preserveLineBr
   ));
 };
 
-export const MarkdownText: FC<{ text: string }> = ({ text }) => (
-  <>
-    <MarkdownContent text={text} />
-    {text.trim() && <LinkPreviewStrip text={text} />}
-  </>
-);
+export const MarkdownText: FC<{ text: string }> = ({ text }) => text.trim() ? (
+  <LinkPreviewStrip text={text}><MarkdownContent text={text} /></LinkPreviewStrip>
+) : null;

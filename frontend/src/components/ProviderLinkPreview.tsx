@@ -1,10 +1,9 @@
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useContext } from 'react';
 import type { FC } from 'react';
-import { PreviewOwnerContext, PreviewSessionContext, fetchPreviewChecks, fetchPreviewPRStatus } from '../lib/previews';
+import { PreviewOwnerContext, PreviewSessionContext, fetchPreviewPRStatus } from '../lib/previews';
 import { usePRMergeability } from '../lib/usePRMergeability';
-import { getCachedPRChecks } from '../lib/prChecksCache';
-import { CI_LABEL, usePRChecks } from '../lib/usePRChecks';
-import { previewChecksKeys, previewPRContext, useSharedPreview } from '../lib/sharedPreviews';
+import { previewPRContext, useSharedPreview } from '../lib/sharedPreviews';
+import { usePreviewCI } from '../lib/usePreviewCI';
 import { hasRichPreview } from '../lib/useProviderPreviews';
 import type { PreviewProvider, PreviewResult } from '../lib/previews';
 import { RelativeTime } from './RelativeTime';
@@ -48,38 +47,10 @@ const RichCard: FC<{ preview: PreviewResult; refreshChecks?: boolean; onReappear
 };
 
 function PreviewCI({ preview, onReappear }: { preview: PreviewResult; onReappear?: () => void }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined');
-  useEffect(() => {
-    if (!ref.current) return;
-    if (typeof IntersectionObserver === 'undefined') return;
-    let seen = false;
-    let wasVisible = false;
-    const observer = new IntersectionObserver((entries) => {
-      const entry = entries[entries.length - 1];
-      if (entry) {
-        if (entry.isIntersecting && seen && !wasVisible && preview.status !== 'Merged') onReappear?.();
-        seen ||= entry.isIntersecting;
-        wasVisible = entry.isIntersecting;
-        setVisible(entry.isIntersecting);
-      }
-    });
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [onReappear, preview.status]);
   const owner = useContext(PreviewOwnerContext);
-  const url = preview.url!;
-  const sha = preview.headSha ?? '';
-  const [key, requestKey] = previewChecksKeys(preview, url, owner);
-  const loadChecks = useCallback((signal: AbortSignal, refresh: boolean) => fetchPreviewChecks(url, sha, owner, signal, refresh), [url, sha, owner]);
-  const merged = preview.status === 'Merged';
-  const checks = usePRChecks(key, requestKey, visible && !!sha && !merged, loadChecks, true);
-  const saved = merged ? preview.checks ?? (sha ? getCachedPRChecks(key) : undefined) : undefined;
-  const state = saved?.state ?? checks.state;
-  const failed = !saved && checks.error;
-  const label = failed ? 'Failed to load checks' : !saved && checks.loading && !checks.loaded ? 'Loading checks…' : CI_LABEL[state];
-  return <span className="gh-preview__meta"><span ref={ref} className="gh-preview__meta" aria-label={label} data-ci-state={failed ? 'unknown' : state}>
-    <i className={`bi ${failed ? 'bi-exclamation-circle' : state === 'success' ? 'bi-check-circle' : state === 'failure' ? 'bi-x-circle' : state === 'pending' ? 'bi-hourglass-split' : 'bi-question-circle'}`} aria-hidden="true" /> {label}
+  const { ref, visible, state, label, icon } = usePreviewCI(preview, owner, true, onReappear);
+  return <span className="gh-preview__meta"><span ref={ref} className="gh-preview__meta" aria-label={label} data-ci-state={state}>
+    <i className={`bi ${icon}`} aria-hidden="true" /> {label}
   </span><PreviewPRStatus preview={preview} owner={owner} visible={visible} /></span>;
 }
 

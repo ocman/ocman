@@ -1,18 +1,21 @@
-import { useState, useEffect } from 'react';
-import type { FC } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import type { FC, ReactNode } from 'react';
 import { extractCustomLinks, loadLinkPreviewRules } from '../lib/linkPreviewRules';
 import type { LinkPreviewRule } from '../lib/linkPreviewRules';
+import { ConversationPreviewContext, conversationURLs, previewLinkKey } from '../lib/conversationPreviewLinks';
+import { useUiStore } from '../lib/uiStore';
+import { MarkdownPreviewLink } from './MarkdownPreviewLink';
 import { ProviderPreview } from './ProviderLinkPreview';
 import { Skeleton } from './Skeleton';
 import { hasRichPreview, needsCard, useProviderPreviews } from '../lib/useProviderPreviews';
 import './GitHubLinkPreview.css';
 
 /**
- * Renders a card below the text block for each previewable resource the
- * server finds in `text` (GitHub/Forgejo links and connected providers),
- * plus custom link-rule cards. Renders nothing when there are none.
+ * Shares resolved provider status with links in the message. Shows full
+ * cards when enabled, or compact links for references without an anchor.
  */
-export const LinkPreviewStrip: FC<{ text: string }> = ({ text }) => {
+export const LinkPreviewStrip: FC<{ text: string; children?: ReactNode }> = ({ text, children }) => {
+  const showCards = useUiStore((s) => s.showLinkPreviewCards);
   const [customRules, setCustomRules] = useState<LinkPreviewRule[]>([]);
 
   useEffect(() => {
@@ -34,11 +37,34 @@ export const LinkPreviewStrip: FC<{ text: string }> = ({ text }) => {
   const customLabels = new Set(allCustom.map(({ label }) => label));
   const providerPreviews = provider.previews.filter((p) => needsCard(p) || !customLabels.has(p.id));
 
+  const inlinePreviews = useMemo(() => new Map(provider.previews.flatMap((p) =>
+    p.url && URL.canParse(p.url) ? [[previewLinkKey(p.url), p] as const] : [])), [provider.previews]);
+  if (!showCards) {
+    const inlineLinks = new Set(Array.from(conversationURLs(text), ({ href }) => previewLinkKey(href)));
+    // Bare ticket IDs and rule matches have no anchor in the source text.
+    // Keep them available as compact links, including distinct ambiguous matches.
+    const references = new Map<string, string>();
+    for (const { url, label } of customLinks) references.set(url, label);
+    for (const p of providerPreviews) {
+      if (p.url && URL.canParse(p.url) && !inlineLinks.has(previewLinkKey(p.url))) references.set(p.url, p.id);
+      for (const { url, title } of p.choices ?? []) references.set(url, title);
+    }
+    return <ConversationPreviewContext.Provider value={inlinePreviews}>
+      {children}
+      {references.size > 0 && <div className="oc-link-preview-references">
+        {[...references].map(([href, label]) =>
+          <MarkdownPreviewLink key={href} href={href} target="_blank" rel="noopener noreferrer">{label}</MarkdownPreviewLink>)}
+      </div>}
+    </ConversationPreviewContext.Provider>;
+  }
+
   // A custom fallback already takes up its card's space while the provider loads.
   const fallbackKeys = new Set(customLinks.flatMap(({ label, url }) => [label, url.split('#')[0]]));
   const skeletons = provider.pendingCandidates.filter((key) => !fallbackKeys.has(key));
-  if (customLinks.length === 0 && providerPreviews.length === 0 && skeletons.length === 0) return null;
   return (
+    <ConversationPreviewContext.Provider value={inlinePreviews}>
+    {children}
+    {(customLinks.length > 0 || providerPreviews.length > 0 || skeletons.length > 0) &&
     <div className="gh-preview-strip" data-testid="gh-preview-strip" aria-busy={provider.pendingCandidates.length > 0 || undefined}>
       {providerPreviews.map((p) => (
         <ProviderPreview key={[p.provider, p.workspace, p.kind, p.id].join('\u0000')} preview={p} providers={provider.providers} refreshChecks={provider.refreshChecks} onReappear={provider.refresh} />
@@ -62,6 +88,7 @@ export const LinkPreviewStrip: FC<{ text: string }> = ({ text }) => {
           <span className="gh-preview__external" aria-hidden="true"><i className="bi bi-arrow-up-right" /></span>
         </a>
       ))}
-    </div>
+    </div>}
+    </ConversationPreviewContext.Provider>
   );
 };

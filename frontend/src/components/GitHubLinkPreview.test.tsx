@@ -13,7 +13,7 @@ let providersStatus = 200;
 let previews: PreviewResult[] = [];
 let fetchMock: ReturnType<typeof vi.fn>;
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules();
   providersStatus = 200;
   fetchMock = vi.fn().mockImplementation((url: string) => {
@@ -25,6 +25,8 @@ beforeEach(() => {
     return Promise.resolve(jsonResponse({}, false, 404));
   });
   vi.stubGlobal('fetch', fetchMock);
+  const { useUiStore } = await import('../lib/uiStore');
+  useUiStore.setState({ showLinkPreviewCards: true });
 });
 
 afterEach(() => {
@@ -39,6 +41,22 @@ const pr: PreviewResult = {
   provider: 'github', kind: 'pr', id: 'o/r#1', url: 'https://github.com/o/r/pull/1',
   title: 'Shared PR', status: 'Merged', icon: 'bi-git', meta: ['ann'], state: 'ok',
 };
+
+it('shows CI beside a user-message link even when there are no full cards', async () => {
+  const { useUiStore } = await import('../lib/uiStore');
+  useUiStore.setState({ showLinkPreviewCards: false });
+  previews = [{ ...pr, checks: { state: 'success', checks: [] } }];
+  const { LinkPreviewStrip } = await import('./GitHubLinkPreview');
+  const { SkillMentionText } = await import('./assistant/SkillMention');
+  const text = `See (${pr.url}#checks).`;
+  render(<LinkPreviewStrip text={text}><SkillMentionText text={text} /></LinkPreviewStrip>);
+  const status = await screen.findByRole('img', { name: 'All checks passed' });
+  expect(status.closest('a')).toHaveAttribute('href', `${pr.url}#checks`);
+  expect(screen.getAllByRole('link')).toHaveLength(1);
+  expect(screen.queryByTestId('gh-preview-strip')).not.toBeInTheDocument();
+  act(() => useUiStore.getState().setShowLinkPreviewCards(true));
+  expect(screen.getByTestId('provider-preview-card')).toBeInTheDocument();
+});
 
 it('renders public forge links as normalized cards without any connected provider', async () => {
   previews = [pr];

@@ -1,10 +1,14 @@
-import { useEffect, useEffectEvent, useId, useRef, useState, type ComponentProps, type CSSProperties, type RefObject, type KeyboardEvent } from 'react';
-import { hasRichPreview, useProviderPreviews } from '../lib/useProviderPreviews';
+import { useContext, useEffect, useEffectEvent, useId, useRef, useState, type ComponentProps, type CSSProperties, type RefObject, type KeyboardEvent } from 'react';
+import { ConversationPreviewContext, previewLinkKey } from '../lib/conversationPreviewLinks';
+import { hasRichPreview, needsCard, useProviderPreviews } from '../lib/useProviderPreviews';
+import { InlinePreviewStatus } from './InlinePreviewStatus';
 import { Popover } from './Popover';
 import { ProviderPreview } from './ProviderLinkPreview';
 import './GitHubLinkPreview.css';
 
 export function MarkdownPreviewLink({ href, children, ...props }: ComponentProps<'a'> & { href: string }) {
+  const previews = useContext(ConversationPreviewContext);
+  const preview = previews && URL.canParse(href) ? previews.get(previewLinkKey(href)) : undefined;
   const trigger = useRef<HTMLAnchorElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hovered = useRef(false);
@@ -86,7 +90,7 @@ export function MarkdownPreviewLink({ href, children, ...props }: ComponentProps
   return <>
     <a {...props} ref={trigger} href={href} onMouseEnter={() => { hovered.current = true; enter(); }} onMouseLeave={leave}
       onFocus={enter} onBlur={blur} onClick={close} onKeyDown={tab}>
-      {children}
+      {children}{preview && <InlinePreviewStatus preview={preview} />}
     </a>
     {active && <LinkCard href={href} id={id} triggerRef={trigger} position={position} onClose={close}
       onEnter={() => { hovered.current = true; cancel(); }} onLeave={leave} onFocus={cancel} onBlur={blur} onKeyDown={tab} />}
@@ -106,7 +110,7 @@ function LinkCard({ href, id, triggerRef, position, onClose, onEnter, onLeave, o
   onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
 }) {
   const { previews, providers, refreshChecks } = useProviderPreviews(href, true);
-  const preview = previews.find(hasRichPreview);
+  const preview = previews.find(hasRichPreview) ?? previews.find(needsCard);
   return <Popover open={!!preview} onClose={onClose} triggerRef={triggerRef} id={id}
     label="Link preview" className="oc-link-preview" autoFocus={false} style={position}>
     <div onMouseEnter={onEnter} onMouseLeave={onLeave} onFocus={onFocus} onBlur={onBlur} onKeyDown={onKeyDown}>

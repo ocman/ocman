@@ -60,6 +60,15 @@ test('add a token, preview, reload and remove it', async ({ mockedPage: page }) 
   });
 
   await page.goto(`/session/${MOCK_SESSION.id}`);
+  const link = page.getByRole('link', { name: LINK, exact: true });
+  await expect(page.getByTestId('gh-preview-strip')).toHaveCount(0);
+  await link.hover();
+  await expect(page.getByRole('dialog', { name: 'Link preview' })).toContainText('Tracker: Private. Add a token');
+
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Sessions', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Show full link preview cards' }).check();
+  await page.goto(`/session/${MOCK_SESSION.id}`);
   const notice = page.getByTestId('provider-preview-notice');
   await expect(notice.getByRole('link', { name: 'ABC-42' })).toHaveAttribute('href', LINK);
   await expect(notice).toContainText('Tracker: Private. Add a token');
@@ -83,6 +92,7 @@ test('add a token, preview, reload and remove it', async ({ mockedPage: page }) 
   releasePreview();
   await expect(card).toContainText('ABC-42 Launch plan');
   await expect(card).toHaveAttribute('href', LINK);
+  await expect(page.getByRole('img', { name: 'Ticket status: In Progress' })).toBeVisible();
   expect(await card.evaluate((el) => el.getBoundingClientRect().height)).toBeCloseTo(placeholderHeight);
   await page.reload();
   await expect(page.getByTestId('provider-preview-card')).toContainText('Launch plan');
@@ -98,6 +108,7 @@ test('add a token, preview, reload and remove it', async ({ mockedPage: page }) 
 });
 
 test('PR cards bundle checks and approval with one status lookup', async ({ mockedPage: page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem('ocman:ui', JSON.stringify({ state: { showLinkPreviewCards: true }, version: 8 })));
   const url = 'https://github.com/ocman/demo/pull/42';
   let statusReads = 0;
   let statusBatches = 0;
@@ -133,6 +144,7 @@ test('PR cards bundle checks and approval with one status lookup', async ({ mock
   await expect(card).toContainText('All checks passed');
   await expect(card).toContainText('Not mergeable');
   await expect(card).toContainText('Approved');
+  await expect(page.getByRole('img', { name: 'All checks passed' })).toBeVisible();
   expect(statusReads).toBe(1);
   expect(statusBatches).toBe(1);
   await card.screenshot({ path: testInfo.outputPath('pr-preview-status.png') });

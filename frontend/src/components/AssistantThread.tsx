@@ -144,10 +144,9 @@ const UserTextPart: FC<{ text: string }> = ({ text }) => {
     );
   }
   return (
-    <>
+    <LinkPreviewStrip text={text}>
       <SkillMentionText text={text} />
-      <LinkPreviewStrip text={text} />
-    </>
+    </LinkPreviewStrip>
   );
 };
 

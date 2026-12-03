@@ -35,6 +35,8 @@ export type UiStore = {
   showToolDetails: boolean;
   toggleToolDetails: () => void;
   compactToolCalls: boolean;
+  showLinkPreviewCards: boolean;
+  setShowLinkPreviewCards: (enabled: boolean) => void;
   setCompactToolCalls: (enabled: boolean) => void;
   collapseAgentActivity: boolean;
   setCollapseAgentActivity: (enabled: boolean) => void;
@@ -206,6 +208,8 @@ export const useUiStore = create<UiStore>()(
       showToolDetails: true,
       toggleToolDetails: () => set((s) => ({ showToolDetails: !s.showToolDetails })),
       compactToolCalls: false,
+      showLinkPreviewCards: false,
+      setShowLinkPreviewCards: (enabled) => set({ showLinkPreviewCards: enabled }),
       setCompactToolCalls: (enabled) => set({ compactToolCalls: enabled }),
       collapseAgentActivity: false,
       setCollapseAgentActivity: (enabled) => set({ collapseAgentActivity: enabled }),

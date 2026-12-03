@@ -16,7 +16,7 @@ let previews: PreviewResult[];
 let config: unknown;
 let fetchMock: ReturnType<typeof vi.fn>;
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules();
   config = { providers: [provider], rules: [rule.pattern], hostKinds: [] };
   fetchMock = vi.fn().mockImplementation((url: string) => {
@@ -26,6 +26,8 @@ beforeEach(() => {
     return Promise.resolve(json({ forgejo: { available: false, hosts: [] } }));
   });
   vi.stubGlobal('fetch', fetchMock);
+  const { useUiStore } = await import('../lib/uiStore');
+  useUiStore.setState({ showLinkPreviewCards: true });
 });
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -58,6 +60,20 @@ const ref = { provider: 'mock', kind: 'issue', id: 'ABC-1', url: 'https://tracke
 const resolveBodies = () => fetchMock.mock.calls
   .filter(([u]) => String(u).startsWith('/api/previews/resolve'))
   .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+
+it('keeps bare ticket IDs clickable and previewable with full cards off', async () => {
+  const { useUiStore } = await import('../lib/uiStore');
+  useUiStore.setState({ showLinkPreviewCards: false });
+  previews = [{ ...ref, kind: 'issue', title: 'Private title', status: 'Awaiting QA', state: 'ok' }];
+  const { MarkdownText } = await import('./assistant/MarkdownText');
+  render(<MarkdownText text="Fix ABC-1" />);
+  const link = await screen.findByRole('link', { name: /ABC-1/ });
+  expect(link).toHaveAttribute('href', ref.url);
+  expect(await screen.findByRole('img', { name: 'Ticket status: Awaiting QA' })).toBeVisible();
+  expect(screen.queryByTestId('gh-preview-strip')).not.toBeInTheDocument();
+  act(() => link.focus());
+  expect(await screen.findByRole('dialog', { name: 'Link preview' })).toHaveTextContent('Private title');
+});
 
 it('renders a rich card in place of the rule fallback and reloads after a token change', async () => {
   previews = [{ ...ref, workspace: 'w1', title: 'Private title', status: 'In progress', state: 'ok' }];

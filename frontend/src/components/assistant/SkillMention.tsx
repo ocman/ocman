@@ -1,6 +1,8 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import type { SlashCommand } from '../../lib/api.types';
+import { conversationURLs } from '../../lib/conversationPreviewLinks';
 import { Button } from '../Control';
+import { MarkdownPreviewLink } from '../MarkdownPreviewLink';
 import { lazyComponent } from '../lazyComponent';
 
 const SkillExplorer = lazyComponent(() => import('./SkillExplorer').then(m => m.SkillExplorer), 'Loading skill files…');
@@ -28,6 +30,17 @@ export function SkillMentionText({ text }: { text: string }) {
   // optional arguments. Filenames, unknown mentions and command names stay plain.
   const mention = /^@(\S+)/.exec(text);
   return <span style={{ whiteSpace: 'pre-wrap' }}>{skills && mention && skills.names.has(mention[1])
-    ? <><Button type="button" variant="link" size="compact" aria-haspopup="dialog" onClick={() => skills.open(mention[1])}>{mention[0]}</Button>{text.slice(mention[0].length)}</>
-    : text}</span>;
+    ? <><Button type="button" variant="link" size="compact" aria-haspopup="dialog" onClick={() => skills.open(mention[1])}>{mention[0]}</Button>{linkedText(text.slice(mention[0].length))}</>
+    : linkedText(text)}</span>;
+}
+
+function linkedText(text: string): ReactNode {
+  const parts: ReactNode[] = [];
+  let end = 0;
+  for (const { href, index } of conversationURLs(text)) {
+    parts.push(text.slice(end, index),
+      <MarkdownPreviewLink key={index} href={href} target="_blank" rel="noopener noreferrer">{href}</MarkdownPreviewLink>);
+    end = index + href.length;
+  }
+  return end ? [...parts, text.slice(end)] : text;
 }
