@@ -16,7 +16,8 @@
 //
 //  4. Every subprocess runs under a deadline: the caller's own when it has
 //     one, otherwise DefaultCommandTimeout, so wedged git cannot hold a
-//     fork slot forever.
+//     fork slot forever. Captured-output drain after exit or cancellation
+//     is bounded the same way, by DefaultWaitDelay.
 //
 // Callers pass the repository selector (`-C <dir>`) themselves, matching
 // git's own CLI shape; Output is a convenience for the common
@@ -45,6 +46,17 @@ const DefaultCommandTimeout = 60 * time.Second
 // defaultCommandTimeout is DefaultCommandTimeout in a var so tests can
 // shorten the budget instead of waiting out the real one.
 var defaultCommandTimeout = DefaultCommandTimeout
+
+// DefaultWaitDelay bounds waiting for captured output to drain after git
+// exits or is killed. A transport helper that outlives git can otherwise
+// keep the inherited pipes open, blocking the command call and pinning its
+// fork slot past the deadline. Network callers needing a tighter bound
+// override it with WithWaitDelay.
+const DefaultWaitDelay = 5 * time.Second
+
+// defaultWaitDelay is DefaultWaitDelay in a var so tests can shorten the
+// drain bound instead of waiting out the real one.
+var defaultWaitDelay = DefaultWaitDelay
 
 const maxConcurrentProcesses = 8
 
@@ -112,6 +124,7 @@ func Command(ctx context.Context, args ...string) *Cmd {
 		ctx, cancel = context.WithTimeout(ctx, defaultCommandTimeout)
 	}
 	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.WaitDelay = defaultWaitDelay
 	cmd.Env = env()
 	if len(args) >= 2 && args[0] == "-C" {
 		if root := checkoutRoot(args[1]); root != "" {
@@ -188,8 +201,9 @@ func (c *Cmd) WithEnv(entries ...string) *Cmd {
 	return c
 }
 
-// WithWaitDelay bounds waiting for inherited output pipes after cancellation or
-// process exit. Network callers use it when transport helpers may outlive git.
+// WithWaitDelay overrides DefaultWaitDelay for inherited output pipes after
+// cancellation or process exit. Network callers use it when transport
+// helpers may outlive git.
 func (c *Cmd) WithWaitDelay(delay time.Duration) *Cmd {
 	c.cmd.WaitDelay = delay
 	return c
