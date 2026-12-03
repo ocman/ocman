@@ -94,7 +94,7 @@ export function MarkdownPreviewLink({ href, children, ...props }: ComponentProps
   return <>
     <a {...props} ref={trigger} href={href} onMouseEnter={() => { hovered.current = true; enter(); }} onMouseLeave={leave}
       onFocus={enter} onBlur={blur} onClick={close} onKeyDown={tab}>
-      {children}{preview && <InlinePreviewStatus preview={preview} />}
+      {preview && <InlinePreviewStatus preview={preview} />}{children}
     </a>
     {active && <LinkCard href={href} id={id} triggerRef={trigger} position={position} onClose={close}
       onEnter={() => { hovered.current = true; cancel(); }} onLeave={leave} onFocus={cancel} onBlur={blur} onKeyDown={tab} />}

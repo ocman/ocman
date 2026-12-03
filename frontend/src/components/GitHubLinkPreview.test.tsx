@@ -42,7 +42,7 @@ const pr: PreviewResult = {
   title: 'Shared PR', status: 'Merged', icon: 'bi-git', meta: ['ann'], state: 'ok',
 };
 
-it('shows CI beside a user-message link even when there are no full cards', async () => {
+it('shows CI before a user-message link label even when there are no full cards', async () => {
   const { useUiStore } = await import('../lib/uiStore');
   useUiStore.setState({ showLinkPreviewCards: false });
   previews = [{ ...pr, checks: { state: 'success', checks: [] } }];
@@ -51,8 +51,10 @@ it('shows CI beside a user-message link even when there are no full cards', asyn
   const text = `See (${pr.url}#checks).`;
   render(<LinkPreviewStrip text={text}><SkillMentionText text={text} /></LinkPreviewStrip>);
   const status = await screen.findByRole('img', { name: 'All checks passed' });
-  expect(status.closest('a')).toHaveAttribute('href', `${pr.url}#checks`);
-  expect(screen.getAllByRole('link')).toHaveLength(1);
+  const link = screen.getByRole('link');
+  expect(link).toHaveAttribute('href', `${pr.url}#checks`);
+  expect(link.firstChild?.contains(status)).toBe(true);
+  expect(link.lastChild?.textContent).toBe(`${pr.url}#checks`);
   expect(screen.queryByTestId('gh-preview-strip')).not.toBeInTheDocument();
   act(() => useUiStore.getState().setShowLinkPreviewCards(true));
   expect(screen.getByTestId('provider-preview-card')).toBeInTheDocument();

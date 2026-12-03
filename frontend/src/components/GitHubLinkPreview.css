@@ -16,10 +16,16 @@
 }
 
 .oc-link-preview-status {
-  display: inline-block;
-  margin-inline-start: 0.35em;
+  display: inline-flex;
+  margin-inline-end: 0.35em;
   color: var(--text-dim);
   font-size: 0.8em;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.oc-link-preview-status > .bi::before {
+  display: block;
 }
 
 .oc-link-preview-status[data-ci-state="success"] { color: var(--gh-green); }
