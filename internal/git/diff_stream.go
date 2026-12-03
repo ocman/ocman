@@ -2,6 +2,7 @@ package git
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -41,23 +42,44 @@ func (b *budgetReader) Read(p []byte) (int, error) {
 }
 
 // scanBudget runs fn over each line of r, returning errOutputBudget when
-// the stream passed the budget or carried a line longer than it. Any
-// partial line seen before the cut was already handed to fn.
+// the stream passed the budget or a whole line did not fit in it. Lines
+// split on LF only, so a CR kept inside the line survives (the buffered
+// `strings.Split(s, "\n")` path preserved it). Unterminated trailing
+// content — a cutoff fragment from a killed writer — is discarded, never
+// fed to the parser as a line.
 func scanBudget(r io.Reader, budget int, fn func(line string)) error {
 	bufSize := 64 << 10
 	if budget < bufSize {
 		bufSize = budget
 	}
-	sc := bufio.NewScanner(&budgetReader{r: r, budget: budget})
+	br := &budgetReader{r: r, budget: budget}
+	sc := bufio.NewScanner(br)
 	sc.Buffer(make([]byte, bufSize), budget)
+	sc.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+		if i := bytes.IndexByte(data, '\n'); i >= 0 {
+			return i + 1, data[:i], nil
+		}
+		if atEOF {
+			return len(data), nil, nil
+		}
+		return 0, nil, nil
+	})
 	for sc.Scan() {
 		fn(sc.Text())
 	}
 	err := sc.Err()
-	if errors.Is(err, errOutputBudget) || errors.Is(err, bufio.ErrTooLong) {
+	if errors.Is(err, bufio.ErrTooLong) {
 		return errOutputBudget
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	// The upstream ended exactly at the budget: more output may have
+	// existed, so treat the scan as cut even though no error surfaced.
+	if br.used >= br.budget {
+		return errOutputBudget
+	}
+	return nil
 }
 
 // streamDiffBudget bounds the raw `git diff` bytes we consume. The

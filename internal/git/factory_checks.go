@@ -52,7 +52,9 @@ func FactoryWorktreeState(ctx context.Context, dir string) (string, bool, error)
 // pass without doing the work: deleted tests, edited test/lint
 // configuration, and newly added skip or suppression markers. It compares
 // against the remote-tracking target when present, like the workspace does.
-func FactoryDiffRedFlags(ctx context.Context, dir, target string) ([]string, error) {
+// partial is true when the patch exceeded the byte budget and the hunk
+// scan stopped early: an empty result is then no proof of a clean branch.
+func FactoryDiffRedFlags(ctx context.Context, dir, target string) (flags []string, partial bool, err error) {
 	baseRef := target
 	if _, err := gitexec.Output(ctx, dir, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+target); err == nil {
 		baseRef = "refs/remotes/origin/" + target
@@ -60,9 +62,8 @@ func FactoryDiffRedFlags(ctx context.Context, dir, target string) ([]string, err
 	base := baseRef + "...HEAD"
 	names, err := gitexec.Output(ctx, dir, "diff", "--name-status", "--no-renames", base)
 	if err != nil {
-		return nil, fmt.Errorf("diff against %s: %w", target, err)
+		return nil, false, fmt.Errorf("diff against %s: %w", target, err)
 	}
-	var flags []string
 	for _, line := range strings.Split(strings.TrimSpace(names), "\n") {
 		status, file, ok := strings.Cut(line, "\t")
 		file = unquoteGitPath(file)
@@ -93,12 +94,13 @@ func FactoryDiffRedFlags(ctx context.Context, dir, target string) ([]string, err
 				}
 			})
 			if errors.Is(serr, errOutputBudget) {
+				partial = true
 				return gitexec.ErrStopStream
 			}
 			return serr
 		})
 	if err != nil {
-		return nil, fmt.Errorf("diff against %s: %w", target, err)
+		return nil, partial, fmt.Errorf("diff against %s: %w", target, err)
 	}
-	return flags, nil
+	return flags, partial, nil
 }

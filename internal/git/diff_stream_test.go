@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,12 +15,22 @@ import (
 
 func TestScanBudget(t *testing.T) {
 	t.Run("under budget delivers every line", func(t *testing.T) {
-		r := strings.NewReader("one\ntwo\nthree")
+		r := strings.NewReader("one\ntwo\n")
 		var lines []string
 		if err := scanBudget(r, 4096, func(line string) { lines = append(lines, line) }); err != nil {
 			t.Fatalf("scanBudget: %v", err)
 		}
-		if want := []string{"one", "two", "three"}; !reflect.DeepEqual(lines, want) {
+		if want := []string{"one", "two"}; !reflect.DeepEqual(lines, want) {
+			t.Errorf("lines = %q, want %q", lines, want)
+		}
+	})
+	t.Run("carriage returns survive", func(t *testing.T) {
+		r := strings.NewReader("one\r\ntwo\r\n")
+		var lines []string
+		if err := scanBudget(r, 4096, func(line string) { lines = append(lines, line) }); err != nil {
+			t.Fatalf("scanBudget: %v", err)
+		}
+		if want := []string{"one\r", "two\r"}; !reflect.DeepEqual(lines, want) {
 			t.Errorf("lines = %q, want %q", lines, want)
 		}
 	})
@@ -38,6 +49,36 @@ func TestScanBudget(t *testing.T) {
 			t.Fatalf("err = %v, want errOutputBudget", err)
 		}
 	})
+	t.Run("clean EOF mid-line discards the fragment", func(t *testing.T) {
+		// A killed writer can close the pipe mid-line; the fragment
+		// must never reach the parser as a (partial) header line.
+		r := strings.NewReader("one\npartial frag")
+		var lines []string
+		if err := scanBudget(r, 4096, func(line string) { lines = append(lines, line) }); err != nil {
+			t.Fatalf("scanBudget: %v", err)
+		}
+		if want := []string{"one"}; !reflect.DeepEqual(lines, want) {
+			t.Errorf("lines = %q, want %q", lines, want)
+		}
+	})
+	t.Run("budget hit exactly at EOF still reports the cut", func(t *testing.T) {
+		// EOF arriving in the same Read that exhausts the budget must
+		// not masquerade as a complete scan.
+		r := &eofReader{data: []byte("one\nfrag")}
+		err := scanBudget(r, 8, func(string) {})
+		if !errors.Is(err, errOutputBudget) {
+			t.Fatalf("err = %v, want errOutputBudget", err)
+		}
+	})
+}
+
+// eofReader delivers its data in one Read that also signals EOF.
+type eofReader struct{ data []byte }
+
+func (e *eofReader) Read(p []byte) (int, error) {
+	n := copy(p, e.data)
+	e.data = nil
+	return n, io.EOF
 }
 
 func TestBudgetReaderClampsRead(t *testing.T) {
@@ -139,9 +180,12 @@ func TestFactoryDiffRedFlagsCapsPatch(t *testing.T) {
 	gitRun(t, created.Path, "add", "-A")
 	gitRun(t, created.Path, "commit", "-m", "big")
 
-	flags, err := FactoryDiffRedFlags(ctx, created.Path, "main")
+	flags, partial, err := FactoryDiffRedFlags(ctx, created.Path, "main")
 	if err != nil {
 		t.Fatalf("FactoryDiffRedFlags: %v", err)
+	}
+	if !partial {
+		t.Error("partial = false, want true: the patch exceeds the budget")
 	}
 	got := strings.Join(flags, "\n")
 	for _, want := range []string{"changed check configuration Makefile", "pkg/a_test.go adds", "t.Skip"} {
@@ -172,6 +216,12 @@ func TestStreamDiff_MatchesBufferedParse(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("blob.bin", "\x00\x01\x02\x03")
+	// A CRLF file: the buffered path splits on LF and keeps the CR,
+	// the stream must not drop it.
+	write("crlf.txt", "one\r\ntwo\r\n")
+	gitRun(t, dir, "add", "crlf.txt")
+	gitRun(t, dir, "commit", "-m", "crlf")
+	write("crlf.txt", "one\r\ntwo\r\nthree\r\n")
 
 	args := []string{"diff", "HEAD", "--no-color", "--no-ext-diff", "--find-renames"}
 	buf, err := gitOutput(context.Background(), dir, args...)

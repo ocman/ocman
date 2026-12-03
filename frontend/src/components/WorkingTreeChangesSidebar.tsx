@@ -102,7 +102,7 @@ export function WorkingTreeChangesSidebar({ directory, remoteId, dirtyTick, ...c
         <>
           {data?.truncated && (
             <div className="oc-changes-sidebar-error">
-              Diff is large — some files were omitted. Use your editor to view the full diff.
+              Diff is large — displayed diffs may be partial and some files were omitted. Use your editor to view the full diff.
             </div>
           )}
           {groupWorkingTreeFiles(visible).map((g) => (

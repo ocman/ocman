@@ -34,7 +34,7 @@ func TestFactoryDiffRedFlags(t *testing.T) {
 	if _, err := FactoryWorktreePath(ctx, repo, "factory/missing"); err == nil {
 		t.Fatal("missing branch worktree was found")
 	}
-	if flags, err := FactoryDiffRedFlags(ctx, created.Path, "main"); err != nil || len(flags) != 0 {
+	if flags, partial, err := FactoryDiffRedFlags(ctx, created.Path, "main"); err != nil || partial || len(flags) != 0 {
 		t.Fatalf("clean branch flags = %v, %v", flags, err)
 	}
 	gitRun(t, created.Path, "rm", "-q", "pkg/a_test.go")
@@ -43,9 +43,9 @@ func TestFactoryDiffRedFlags(t *testing.T) {
 	write(created.Path, "Makefile", "test:\n\ttrue\n")
 	gitRun(t, created.Path, "add", "-A")
 	gitRun(t, created.Path, "commit", "-m", "cheat")
-	flags, err := FactoryDiffRedFlags(ctx, created.Path, "main")
-	if err != nil {
-		t.Fatal(err)
+	flags, partial, err := FactoryDiffRedFlags(ctx, created.Path, "main")
+	if err != nil || partial {
+		t.Fatalf("flags = %v, partial = %v, err = %v", flags, partial, err)
 	}
 	got := strings.Join(flags, "\n")
 	for _, want := range []string{"deleted test file pkg/a_test.go", "pkg/b_test.go adds", "t.Skip", "web/app.ts adds", "eslint-disable", "changed check configuration Makefile"} {
@@ -53,7 +53,7 @@ func TestFactoryDiffRedFlags(t *testing.T) {
 			t.Errorf("flags missing %q:\n%s", want, got)
 		}
 	}
-	if _, err := FactoryDiffRedFlags(ctx, created.Path, "no-such-target"); err == nil {
+	if _, _, err := FactoryDiffRedFlags(ctx, created.Path, "no-such-target"); err == nil {
 		t.Fatal("unknown target was accepted")
 	}
 }
@@ -82,9 +82,9 @@ func TestFactoryDiffRedFlagsPrefersRemoteTrackingTarget(t *testing.T) {
 	if head, dirty, err := FactoryWorktreeState(ctx, created.Path); err != nil || dirty || head == "" {
 		t.Fatalf("state = %q %v %v", head, dirty, err)
 	}
-	flags, err := FactoryDiffRedFlags(ctx, created.Path, "main")
-	if err != nil || len(flags) != 0 {
-		t.Fatalf("flags = %v, %v", flags, err)
+	flags, partial, err := FactoryDiffRedFlags(ctx, created.Path, "main")
+	if err != nil || partial || len(flags) != 0 {
+		t.Fatalf("flags = %v, partial = %v, err = %v", flags, partial, err)
 	}
 }
 
@@ -119,9 +119,9 @@ func TestFactoryDiffRedFlagsQuotedPaths(t *testing.T) {
 	}
 	gitRun(t, created.Path, "add", "-A")
 	gitRun(t, created.Path, "commit", "-m", "quoted")
-	flags, err := FactoryDiffRedFlags(ctx, created.Path, "main")
-	if err != nil {
-		t.Fatal(err)
+	flags, partial, err := FactoryDiffRedFlags(ctx, created.Path, "main")
+	if err != nil || partial {
+		t.Fatalf("flags = %v, partial = %v, err = %v", flags, partial, err)
 	}
 	want := []string{"deleted test file pkg/é_test.go", `pkg/with space_test.go adds "// nolint"`, `pkg/ü_test.go adds "// nolint"`}
 	if strings.Join(flags, "\n") != strings.Join(want, "\n") {
@@ -150,9 +150,9 @@ func TestFactoryDiffRedFlagsHeaderLookalikeContent(t *testing.T) {
 	}
 	gitRun(t, created.Path, "add", "-A")
 	gitRun(t, created.Path, "commit", "-m", "lookalike")
-	flags, err := FactoryDiffRedFlags(ctx, created.Path, "main")
-	if err != nil {
-		t.Fatal(err)
+	flags, partial, err := FactoryDiffRedFlags(ctx, created.Path, "main")
+	if err != nil || partial {
+		t.Fatalf("flags = %v, partial = %v, err = %v", flags, partial, err)
 	}
 	want := []string{`pkg/c_test.go adds "++ t.Skip()"`, `pkg/c_test.go adds "func TestC(t *testing.T) { t.Skip() }"`}
 	if strings.Join(flags, "\n") != strings.Join(want, "\n") {

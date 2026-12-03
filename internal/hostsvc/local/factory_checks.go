@@ -54,10 +54,14 @@ func (h *Host) RunFactoryChecks(ctx context.Context, repoRoot, branch, target st
 		passed = false
 		fmt.Fprintf(&report, "The worktree changed while the checks ran (HEAD %s → %s, uncommitted changes: %v, error: %v). Ignore build output in .gitignore or fix the commands; the branch must stay clean at %s.\n\n", head, after, dirtyAfter, err, head)
 	}
-	flags, err := git.FactoryDiffRedFlags(ctx, dir, target)
+	flags, partial, err := git.FactoryDiffRedFlags(ctx, dir, target)
 	switch {
 	case err != nil:
 		fmt.Fprintf(&report, "Test-integrity scan unavailable: %v\n", err)
+	case partial && len(flags) == 0:
+		report.WriteString("Test-integrity scan incomplete: the patch exceeds the size budget and no red flags were seen before the cut; absence of markers is not established.\n")
+	case partial:
+		report.WriteString("Test-integrity scan incomplete (the patch exceeds the size budget). Red flags seen before the cut. Confirm each is justified by the plan:\n- " + strings.Join(flags, "\n- ") + "\n")
 	case len(flags) == 0:
 		report.WriteString("Test-integrity scan: no deleted tests or new skip/suppression markers.\n")
 	default:

@@ -37,9 +37,10 @@ type Diff struct {
 	// Files lists every changed file (modified / added / deleted /
 	// renamed) plus every untracked file the worktree carries.
 	Files []DiffFile `json:"files"`
-	// Truncated is set when output exceeded the size cap and one or
-	// more files were dropped from the response. The UI surfaces
-	// this as a banner so users know the picture is incomplete.
+	// Truncated is set when the diff output exceeded the streaming byte
+	// budget (the last file's hunk may be partial) or the response size
+	// cap dropped one or more files. The UI surfaces this as a banner so
+	// users know the picture is incomplete.
 	Truncated bool `json:"truncated"`
 }
 
