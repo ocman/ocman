@@ -10,7 +10,10 @@ import (
 
 // fetchPRHeadTimeout bounds the network fetch of a PR head ref. It matches
 // the clone budget so the first fetch on a large repository is not cut off
-// by gitexec's default subprocess deadline.
+// by gitexec's default subprocess deadline. It is a fallback ceiling for
+// direct callers without a deadline of their own: production PR launches
+// arrive through hub and owner contexts that already cap the fetch far
+// shorter, and context deadlines compose to the minimum.
 const fetchPRHeadTimeout = 5 * time.Minute
 
 // FetchPRHead fetches the standard GitHub/Forgejo pull ref into a stable local branch.
