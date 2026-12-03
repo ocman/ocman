@@ -3,6 +3,7 @@ package statev2
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -119,6 +120,26 @@ func (d *DB) applyStreamBatch(ctx context.Context, tx *sql.Tx, b StreamBatch) (i
 	if err != nil {
 		return 0, err
 	}
+	// Attention can rise without a rebuild only when every batch message
+	// contributes at least as much as before. The batch cannot lower a
+	// maximum on its own, so removals always rebuild. Otherwise read the
+	// batch's contribution once, before the upsert, and fold afterwards.
+	var attentionIDs string
+	var before attentionFold
+	if changes.attention && len(b.Messages) > 0 && len(b.RemovedMessages) == 0 {
+		ids := make([]string, len(b.Messages))
+		for i, m := range b.Messages {
+			ids[i] = m.ID
+		}
+		raw, err := json.Marshal(ids)
+		if err != nil {
+			return 0, err
+		}
+		attentionIDs = string(raw)
+		if before, err = attentionContributions(ctx, tx, key, attentionIDs); err != nil {
+			return 0, err
+		}
+	}
 	revision++
 	// A full-snapshot digest describes the old revision, not this mutation.
 	// Invalidate in the same transaction so a later identical snapshot repairs it.
@@ -159,7 +180,11 @@ func (d *DB) applyStreamBatch(ctx context.Context, tx *sql.Tx, b StreamBatch) (i
 		}
 	}
 	if changes.attention {
-		if err := refreshSidebarAttention(ctx, tx, key); err != nil {
+		if attentionIDs == "" {
+			if err := refreshSidebarAttention(ctx, tx, key); err != nil {
+				return 0, err
+			}
+		} else if err := foldSidebarAttention(ctx, tx, key, attentionIDs, before); err != nil {
 			return 0, err
 		}
 	}

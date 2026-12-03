@@ -3,6 +3,59 @@ title: Profiling
 weight: 8
 ---
 
+## Incremental sidebar attention, December 4, 2026
+
+The stream commit still rebuilt sidebar attention over every retained message
+whenever a batch changed one message envelope: a `LEFT JOIN` with
+`json_extract` over the whole session, on the single writer connection with
+`synchronous=FULL`. That made a one-message append quadratic per long turn,
+the linear step left by the November 16 analytics note.
+
+Fix: `ApplyStream` now folds the batch's contribution into the stored row.
+The batch's aggregate contribution - the same CASE expressions and filters as
+the rebuild, read by message identity through a `CROSS JOIN`-pinned
+`json_each` driver - is captured before the upsert and compared with the
+post-upsert value. The aggregate is a maximum, so when the contribution only
+increased and the stored maxima are not stale, `max(stored, new)` equals a
+full rebuild. Shrinks (hidden, removed, summary-flagged or corrected
+messages), removals in the batch, and stale or missing rows route to the full
+rebuild; snapshot commits and the migration repairs are unchanged. The
+before-or-after comparison costs three identity-proportional statements and
+replaces one history-proportional scan.
+
+Apple M4 Max, production driver, temporary WAL databases with
+`synchronous=FULL`, interleaved passes at `-benchtime=30x -count=3`, medians
+of p50 / p95 commit times:
+
+| Retained messages | Commit case | Before | After |
+|---:|---|---:|---:|
+| 1,000 | Part-only update | 0.30 / 0.54 ms | 0.33 / 0.54 ms |
+| 1,000 | Unchanged envelope | 0.67 / 1.04 ms | 0.67 / 0.96 ms |
+| 1,000 | Changed session timestamp | 0.88 / 1.24 ms | 0.80 / 1.25 ms |
+| 1,000 | One appended message | 5.41 / 6.00 ms | 4.50 / 5.09 ms |
+| 1,000 | One changed message envelope | 5.33 / 5.78 ms | 4.49 / 4.90 ms |
+| 4,000 | Part-only update | 0.29 / 0.64 ms | 0.28 / 0.58 ms |
+| 4,000 | Unchanged envelope | 0.63 / 1.04 ms | 0.62 / 1.04 ms |
+| 4,000 | Changed session timestamp | 0.75 / 1.20 ms | 0.75 / 1.20 ms |
+| 4,000 | One appended message | 17.67 / 19.05 ms | 14.67 / 15.30 ms |
+| 4,000 | One changed message envelope | 17.77 / 18.81 ms | 14.39 / 14.91 ms |
+
+Attention work per commit is now constant: the plan test asserts the fold
+statement seeks `sqlite_autoindex_message_1` by message identity instead of
+walking the conversation index, and trigger tests show fold-path commits never
+write the attention row through the rebuild statement. These are commit
+timings, not a measured backend CPU reduction. The remaining ~14 ms at 4,000
+messages is still linear and no longer attention: it is the compact sidebar
+row rebuild's session-wide last-message reads, position assignment and the
+message-comparison reads - the next known linear step. Parity tests compare
+every batch shape (appends, hour-bucket moves, envelope churn, removals,
+role switches, net-increase batches) against a forced full rebuild.
+
+```sh
+go test ./internal/statev2 -run 'TestStreamAttention|TestSidebarAttentionPlan' -count=1
+go test ./internal/statev2 -run '^$' -bench '^BenchmarkStreamAttentionCommit$' -benchtime=30x -count=3
+```
+
 ## Producer cost per streamed event, December 3, 2026
 
 Token-granularity `ocman.session.activity` events each ran the full
