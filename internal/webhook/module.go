@@ -48,6 +48,11 @@ type Module struct {
 	// ponytail: one lock for every inbox's key and secret changes; per-inbox locks if that contends.
 	keyMu sync.Mutex
 
+	// relayTimeout bounds each module-relay request so a stalled relay
+	// cannot pin a handler or keyMu behind it; zero means
+	// share.RequestTimeout. Tests shorten it to keep runs quick.
+	relayTimeout time.Duration
+
 	// mu guards ctx, initial and pollers.Go: Run waits for pollers only
 	// once no request can start another.
 	mu      sync.Mutex

@@ -17,6 +17,16 @@ import (
 // deliveryLogSize bounds the debugging log; bodies can be large.
 const deliveryLogSize = 10
 
+// relayClient returns a bounded client for one relay call: a reachable but
+// stalled relay must not hang a handler or, while rotate and secret changes
+// hold keyMu, every other inbox behind it. Tests shorten relayTimeout.
+func (m *Module) relayClient(baseURL string) share.RelayClient {
+	if m.relayTimeout > 0 {
+		return share.RelayClient{BaseURL: baseURL, HTTP: &http.Client{Timeout: m.relayTimeout}}
+	}
+	return share.NewRelayClient(baseURL)
+}
+
 // InboxView is an inbox without its relay credentials or private key.
 // Secret is the user's own shared secret, shown back so it can be checked.
 type InboxView struct {
@@ -129,7 +139,7 @@ func (m *Module) createInbox(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	inbox, err := RegisterStandalone(r.Context(), m.store, req.Name, relayURL, req.EnrollmentToken, req.Secret, req.SecretHeader, nil)
+	inbox, err := RegisterStandalone(r.Context(), m.store, req.Name, relayURL, req.EnrollmentToken, req.Secret, req.SecretHeader, m.relayClient(relayURL).HTTP)
 	if err != nil {
 		httpx.ServerError(w, "registering webhook inbox", err)
 		return
@@ -153,7 +163,7 @@ func (m *Module) getInbox(w http.ResponseWriter, r *http.Request, inbox state.We
 }
 
 func (m *Module) revokeInbox(w http.ResponseWriter, r *http.Request, inbox state.WebhookInbox) {
-	if err := (&share.RelayClient{BaseURL: inbox.RelayURL}).RevokeInbox(r.Context(), inbox.ID, inbox.ManagementToken); err != nil {
+	if err := m.relayClient(inbox.RelayURL).RevokeInbox(r.Context(), inbox.ID, inbox.ManagementToken); err != nil {
 		httpx.ServerError(w, "revoking webhook inbox", err)
 		return
 	}
@@ -195,7 +205,7 @@ func (m *Module) rotateInbox(w http.ResponseWriter, r *http.Request, inbox state
 		req.Recipient = id.Recipient().String()
 		inbox.Identity = id.String()
 	}
-	version, err := (&share.RelayClient{BaseURL: inbox.RelayURL}).RotateInbox(r.Context(), inbox.ID, inbox.ManagementToken, req.Recipient)
+	version, err := m.relayClient(inbox.RelayURL).RotateInbox(r.Context(), inbox.ID, inbox.ManagementToken, req.Recipient)
 	if err != nil {
 		httpx.ServerError(w, "rotating webhook inbox", err)
 		return
@@ -217,7 +227,7 @@ func (m *Module) rotateInbox(w http.ResponseWriter, r *http.Request, inbox state
 func (m *Module) replaceSecret(w http.ResponseWriter, r *http.Request, inbox state.WebhookInbox, secret, header string) bool {
 	m.keyMu.Lock()
 	defer m.keyMu.Unlock()
-	stored, err := (&share.RelayClient{BaseURL: inbox.RelayURL}).UpdateInboxSecret(r.Context(), inbox.ID, inbox.ManagementToken, secret, header)
+	stored, err := m.relayClient(inbox.RelayURL).UpdateInboxSecret(r.Context(), inbox.ID, inbox.ManagementToken, secret, header)
 	if err != nil {
 		// An older relay has no secret endpoint (404/405); say so rather than 500.
 		log.WithError(err).Warn("updating webhook secret")
