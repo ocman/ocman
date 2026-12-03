@@ -29,9 +29,8 @@ func shareChunkLimit(link state.ShareLink) int64 {
 	return 1 << 20
 }
 
-// appendShareTurns publishes the turns after the link's cursor. Each batch
-// packs as many consecutive turns as fit the relay's remaining capacity, and
-// the loop drains the rest. When the relay rejects a chunk as too large, it
+// appendShareTurns publishes the turns after the link's cursor, one batch at
+// a time (see packShareTurns) until none are left. When the relay rejects a chunk as too large, it
 // retries the same turns at fresh sequences with a halved chunk limit,
 // clamped to the supported minimum, until they fit or the limit cannot
 // shrink further.
@@ -84,7 +83,7 @@ func (m *Module) appendShareBatch(ctx context.Context, link *state.ShareLink, cl
 		return false, err
 	}
 	first := uint64(link.RelayLastSeq + 1)
-	chunks, cursor, cursorAt, err := packShareTurns(backlog, shareChunkBudget(allocation.MaxChunkBytes), func(n int) error {
+	chunks, cursor, cursorAt, err := packShareTurns(backlog, shareChunkBudget(allocation.MaxChunkBytes), live, func(n int) error {
 		return shareBatchFits(first, n, maxChunks, live)
 	})
 	if err != nil {
@@ -183,36 +182,35 @@ func currentShareLimits(ctx context.Context, client share.RelayClient, allocatio
 	return limits.MaxChunks, true, nil
 }
 
-// packShareTurns splits the longest run of leading turns whose chunks fit.
-// Chunk counts only grow as turns are added, so the search stops at the
-// first run that does not fit. If even the first turn does not fit, its
-// error is returned.
-func packShareTurns(backlog shareBacklog, budget int, fits func(chunks int) error) ([]relayChunk, string, int64, error) {
+// packShareTurns chooses the next batch. Each batch is one complete turn,
+// except that consecutive turns that together fit a single chunk share it on
+// a relay that reports its current limits. Batches that span several turns
+// and chunks would let a later limit change strand a turn that fits alone.
+func packShareTurns(backlog shareBacklog, budget int, live bool, fits func(chunks int) error) ([]relayChunk, string, int64, error) {
 	split := func(n int) ([]relayChunk, string, int64, error) {
 		chunk, cursor, cursorAt := backlog.batch(n)
 		chunks, err := splitShareSnapshot(chunk.Session, chunk.Messages, chunk.Parts, budget)
 		return chunks, cursor, cursorAt, err
 	}
-	all, cursor, cursorAt, err := split(len(backlog.Turns))
-	if err != nil || fits(len(all)) == nil {
-		return all, cursor, cursorAt, err
+	chunks, cursor, cursorAt, err := split(1)
+	if err != nil {
+		return nil, "", 0, err
 	}
-	var best []relayChunk
-	for n := 1; n < len(backlog.Turns); n++ {
-		chunks, c, at, err := split(n)
+	if err := fits(len(chunks)); err != nil {
+		return nil, "", 0, err
+	}
+	if !live || len(chunks) > 1 {
+		return chunks, cursor, cursorAt, nil
+	}
+	for n := 2; n <= len(backlog.Turns); n++ {
+		packed, c, at, err := split(n)
 		if err != nil {
 			return nil, "", 0, err
 		}
-		if err := fits(len(chunks)); err != nil {
-			if best == nil {
-				return nil, "", 0, err
-			}
+		if len(packed) > 1 {
 			break
 		}
-		best, cursor, cursorAt = chunks, c, at
+		chunks, cursor, cursorAt = packed, c, at
 	}
-	if best == nil {
-		return nil, "", 0, fits(len(all))
-	}
-	return best, cursor, cursorAt, nil
+	return chunks, cursor, cursorAt, nil
 }

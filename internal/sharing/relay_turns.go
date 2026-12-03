@@ -53,6 +53,18 @@ type shareBacklog struct {
 	Turns   []shareTurn
 }
 
+// after drops the turns up to and including cursor, so one backlog read from
+// refreshed history serves every batch that drains it.
+func (b shareBacklog) after(cursor string) shareBacklog {
+	for i, turn := range b.Turns {
+		if turn.Cursor == cursor {
+			b.Turns = b.Turns[i+1:]
+			break
+		}
+	}
+	return b
+}
+
 // batch combines the first n turns into one upsert chunk.
 func (b shareBacklog) batch(n int) (relayChunk, string, int64) {
 	chunk := relayChunk{Session: b.Session, Messages: []db.Message{}, Parts: []db.Part{}, ReadOnly: true}

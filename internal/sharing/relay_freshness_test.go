@@ -358,44 +358,80 @@ func TestStagedBatchRejectionHalvesItsOwnChunkLimit(t *testing.T) {
 	}
 }
 
-// Turns that finished together share a chunk when they fit, and are
-// published one at a time when they do not, so a relay that cannot report
-// its current limits receives each turn as a single chunk.
-func TestOlderRelayPublishesCoalescedTurns(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		text    int
-		lastSeq int64
-	}{
-		{"packed into one chunk", 4000, 1},
-		{"one chunk per turn", 6000, 2},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			m, a, link := freshnessFixture(t, relay.Config{MaxChunkBytes: 32 << 10})
-			advertise(t, m, nil, map[string]any{})
-			link, err := m.createRelayShare(t.Context(), link, a)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var answers []string
-			for range 2 {
-				answer := a.addTurn()
-				for i := range 3 {
-					a.detail.Parts = append(a.detail.Parts, db.Part{ID: fmt.Sprintf("%s-%d", answer, i), MessageID: answer, Data: json.RawMessage(fmt.Sprintf(`{"type":"text","text":%q}`, strings.Repeat("a", tc.text)))})
-				}
-				answers = append(answers, answer)
-			}
-			if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
-				t.Fatal(err)
-			}
-			updated, _, err := m.Store.GetActiveShareLink(t.Context(), link.Token)
-			if err != nil || updated.RelayLastSeq != tc.lastSeq {
-				t.Fatalf("last sequence = %d, want %d: %v", updated.RelayLastSeq, tc.lastSeq, err)
-			}
-			if seen := publishedMessages(t, link); !seen[answers[0]] || !seen[answers[1]] {
-				t.Fatalf("published messages = %v", seen)
-			}
-		})
+// A relay that cannot report its current limits receives one turn per
+// batch, so a stale chunk limit can never strand turns that fit alone.
+func TestOlderRelayPublishesCoalescedTurnsOneAtATime(t *testing.T) {
+	m, a, link := freshnessFixture(t, relay.Config{MaxChunkBytes: 32 << 10})
+	advertise(t, m, nil, map[string]any{})
+	link, err := m.createRelayShare(t.Context(), link, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := a.addTurn(), a.addTurn()
+	if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
+		t.Fatal(err)
+	}
+	updated, _, err := m.Store.GetActiveShareLink(t.Context(), link.Token)
+	if err != nil || updated.RelayLastSeq != 2 {
+		t.Fatalf("last sequence = %d, want one chunk per turn: %v", updated.RelayLastSeq, err)
+	}
+	if seen := publishedMessages(t, link); !seen[first] || !seen[second] {
+		t.Fatalf("published messages = %v", seen)
+	}
+}
+
+// Turns that need separate chunks are staged separately. If the first
+// upload fails and the relay then has room for only one more chunk, the
+// first turn still publishes.
+func TestSeparateTurnsAreStagedSeparately(t *testing.T) {
+	m, a, link := freshnessFixture(t, relay.Config{MaxChunkBytes: 32 << 10})
+	target, err := url.Parse(m.RelayURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	upstream := httputil.NewSingleHostReverseProxy(target)
+	var mu sync.Mutex
+	failPuts, maxChunks := false, 100
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		fail, limit := failPuts, maxChunks
+		mu.Unlock()
+		switch {
+		case r.Method == http.MethodPut && fail:
+			w.WriteHeader(http.StatusBadGateway) // never reaches the relay
+		case r.URL.Path == "/s/limits":
+			_ = json.NewEncoder(w).Encode(map[string]any{"maxChunkBytes": 32 << 10, "maxChunks": limit})
+		default:
+			upstream.ServeHTTP(w, r)
+		}
+	}))
+	defer proxy.Close()
+	m.RelayURL = func() string { return proxy.URL }
+	if link, err = m.createRelayShare(t.Context(), link, a); err != nil {
+		t.Fatal(err)
+	}
+	var answers []string
+	for range 2 {
+		answer := a.addTurn()
+		for i := range 3 {
+			a.detail.Parts = append(a.detail.Parts, db.Part{ID: fmt.Sprintf("%s-%d", answer, i), MessageID: answer, Data: json.RawMessage(fmt.Sprintf(`{"type":"text","text":%q}`, strings.Repeat("a", 6000)))})
+		}
+		answers = append(answers, answer)
+	}
+	mu.Lock()
+	failPuts = true
+	mu.Unlock()
+	if err := m.PublishCompletedTurn(t.Context(), a, "session"); err == nil {
+		t.Fatal("expected the first upload to fail")
+	}
+	mu.Lock()
+	failPuts, maxChunks = false, 2
+	mu.Unlock()
+	if err := m.PublishCompletedTurn(t.Context(), a, "session"); err == nil {
+		t.Fatal("expected the second turn to exceed the lowered limit")
+	}
+	if seen := publishedMessages(t, link); !seen[answers[0]] || seen[answers[1]] {
+		t.Fatalf("published messages = %v", seen)
 	}
 }
 

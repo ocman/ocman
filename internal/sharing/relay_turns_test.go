@@ -57,53 +57,47 @@ func TestShareTurnsAfterRemovedCursorResumesAfterItsTimestamp(t *testing.T) {
 	}
 }
 
-func TestPackShareTurnsTakesTheLongestRunThatFits(t *testing.T) {
+func TestPackShareTurnsSharesOnlySingleChunksOnRelaysWithLimits(t *testing.T) {
 	backlog := shareTurnsAfter(turnFixture(), state.ShareLink{RelayFollowsTurns: true})
 	if len(backlog.Turns) != 2 {
 		t.Fatalf("turns = %+v", backlog.Turns)
 	}
+	first, _, _ := backlog.batch(1)
+	tiny, err := splitShareSnapshot(first.Session, first.Messages, first.Parts, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
 	full := errors.New("full")
 	for _, tc := range []struct {
 		name   string
+		budget int
+		live   bool
 		fits   func(int) error
+		chunks int
 		cursor string
 		err    error
 	}{
-		{"both turns in one chunk", func(n int) error { return nil }, "new-reply", nil},
-		{"one chunk left", func(n int) error {
-			if n > 1 {
-				return full
-			}
-			return nil
-		}, "new-reply", nil},
-		{"no room", func(int) error { return full }, "", full},
+		{"turns share one chunk", 1 << 20, true, func(int) error { return nil }, 1, "new-reply", nil},
+		{"older relay takes one turn", 1 << 20, false, func(int) error { return nil }, 1, "old-reply", nil},
+		{"multi-chunk turn is not packed", 1, true, func(int) error { return nil }, len(tiny), "old-reply", nil},
+		{"no room", 1 << 20, true, func(int) error { return full }, 0, "", full},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			chunks, cursor, _, err := packShareTurns(backlog, 1<<20, tc.fits)
-			if !errors.Is(err, tc.err) || cursor != tc.cursor || (err == nil && len(chunks) != 1) {
+			chunks, cursor, _, err := packShareTurns(backlog, tc.budget, tc.live, tc.fits)
+			if !errors.Is(err, tc.err) || cursor != tc.cursor || len(chunks) != tc.chunks {
 				t.Fatalf("chunks = %d, cursor = %q, err = %v", len(chunks), cursor, err)
 			}
 		})
 	}
 }
 
-func TestPackShareTurnsStopsAtTheFirstRunThatDoesNotFit(t *testing.T) {
+func TestShareBacklogAfterDropsPublishedTurns(t *testing.T) {
 	backlog := shareTurnsAfter(turnFixture(), state.ShareLink{RelayFollowsTurns: true})
-	// A tiny budget gives every row its own chunk, so the first turn alone
-	// needs fewer chunks than both turns together.
-	first, _, _ := backlog.batch(1)
-	one, err := splitShareSnapshot(first.Session, first.Messages, first.Parts, 1)
-	if err != nil {
-		t.Fatal(err)
+	if rest := backlog.after("old-reply"); len(rest.Turns) != 1 || rest.Turns[0].Cursor != "new-reply" {
+		t.Fatalf("turns = %+v", rest.Turns)
 	}
-	chunks, cursor, _, err := packShareTurns(backlog, 1, func(n int) error {
-		if n > len(one) {
-			return errors.New("full")
-		}
-		return nil
-	})
-	if err != nil || cursor != "old-reply" || len(chunks) != len(one) {
-		t.Fatalf("chunks = %d, cursor = %q, err = %v", len(chunks), cursor, err)
+	if rest := backlog.after("unknown"); len(rest.Turns) != 2 {
+		t.Fatalf("turns = %+v", rest.Turns)
 	}
 }
 
