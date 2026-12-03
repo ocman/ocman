@@ -56,12 +56,13 @@ export const LinkPreviewStrip: FC<{ text: string; children?: ReactNode }> = ({ t
     return { forgeHosts, previews: new Map(valid.map((p) => [previewLinkKey(p.url!, forgeHosts), p])) };
   }, [provider.previews]);
   if (!showCards) {
+    const destinations = new Set(Array.from(anchors.keys(), (href) => new URL(href).href));
     const inlineLinks = new Set(Array.from(anchors.keys(), (href) => previewLinkKey(href, inline.forgeHosts)));
     // Bare ticket IDs and rule matches have no anchor in the source text.
     // Keep them available as compact links, including distinct ambiguous matches.
     const references = new Map<string, string>();
     for (const { url, label } of customLinks) {
-      if (!inlineLinks.has(previewLinkKey(url, inline.forgeHosts))) references.set(url, label);
+      if (!destinations.has(url)) references.set(url, label);
     }
     for (const p of providerPreviews) {
       if (p.url && URL.canParse(p.url) && !inlineLinks.has(previewLinkKey(p.url, inline.forgeHosts))) references.set(p.url, p.id);

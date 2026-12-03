@@ -75,6 +75,20 @@ it('keeps bare ticket IDs clickable and previewable with full cards off', async 
   expect(await screen.findByRole('dialog', { name: 'Link preview' })).toHaveTextContent('Private title');
 });
 
+it('keeps a custom ticket link when another rendered link shares its path', async () => {
+  const { useUiStore } = await import('../lib/uiStore');
+  const { saveLinkPreviewRules } = await import('../lib/linkPreviewRules');
+  useUiStore.setState({ showLinkPreviewCards: false });
+  previews = [];
+  const rules = [{ pattern: 'TICKET-(\\d+)', replacement: 'https://tracker.example.com/ticket?id=$1#details' }];
+  fetchMock.mockResolvedValueOnce(json({ rules }));
+  await saveLinkPreviewRules(rules);
+  const { MarkdownText } = await import('./assistant/MarkdownText');
+  render(<MarkdownText text="[Other ticket](https://tracker.example.com/ticket?id=99#details), TICKET-42, and [Same ticket](https://tracker.example.com/ticket?id=43#details) TICKET-43." />);
+  expect(await screen.findByRole('link', { name: 'TICKET-42' })).toHaveAttribute('href', 'https://tracker.example.com/ticket?id=42#details');
+  expect(screen.queryByRole('link', { name: 'TICKET-43' })).not.toBeInTheDocument();
+});
+
 it('renders a rich card in place of the rule fallback and reloads after a token change', async () => {
   previews = [{ ...ref, workspace: 'w1', title: 'Private title', status: 'In progress', state: 'ok' }];
   const { LinkPreviewStrip } = await import('./GitHubLinkPreview');
