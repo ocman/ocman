@@ -3,6 +3,7 @@ import { PreviewOwnerContext, PreviewSessionContext, type PreviewResult } from '
 import { useSharedPreview } from '../lib/sharedPreviews';
 import { hasRichPreview } from '../lib/useProviderPreviews';
 import { usePreviewCI } from '../lib/usePreviewCI';
+import styles from './InlinePreviewStatus.module.css';
 
 export function InlinePreviewStatus({ preview: initial }: { preview: PreviewResult }) {
   const owner = useContext(PreviewOwnerContext);
@@ -28,7 +29,7 @@ function InlineCI({ preview, owner }: { preview: PreviewResult; owner: string })
 }
 
 function StatusIcon({ label, icon, state }: { label: string; icon: string; state?: string }) {
-  return <span className="oc-link-preview-status" role="img" aria-label={label} title={label} data-ci-state={state}>
+  return <span className={styles.badge} role="img" aria-label={label} title={label} data-ci-state={state}>
     <i className={`bi ${icon}`} aria-hidden="true" />
   </span>;
 }

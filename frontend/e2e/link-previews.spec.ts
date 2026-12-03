@@ -116,7 +116,7 @@ test('PR cards bundle checks and approval with one status lookup', async ({ mock
     session: MOCK_SESSION,
     messages: [{ id: 'a1', sessionId: MOCK_SESSION.id, timeCreated: 2000,
       data: { role: 'assistant', finish: 'stop', time: { created: 1500, completed: 2000 } } }],
-    parts: [{ id: 'p1', sessionId: MOCK_SESSION.id, messageId: 'a1', data: { type: 'text', text: `Ready for review: ${url}` } }],
+    parts: [{ id: 'p1', sessionId: MOCK_SESSION.id, messageId: 'a1', data: { type: 'text', text: `Tracked in [Launch planning details](${url}).` } }],
     totalMessages: 1,
   } }));
   await page.route('/api/previews/providers*', (route) => route.fulfill({ json: {
@@ -144,7 +144,23 @@ test('PR cards bundle checks and approval with one status lookup', async ({ mock
   await expect(card).toContainText('All checks passed');
   await expect(card).toContainText('Not mergeable');
   await expect(card).toContainText('Approved');
-  await expect(page.getByRole('img', { name: 'All checks passed' })).toBeVisible();
+  const link = page.getByRole('link', { name: /Launch planning details/ });
+  const badge = link.getByRole('img', { name: 'All checks passed' });
+  await expect(badge).toBeVisible();
+  await link.evaluate(async (anchor) => {
+    await document.fonts.ready;
+    anchor.closest('p')!.style.width = '14ch';
+  });
+  const label = await link.evaluate((anchor) => {
+    const range = document.createRange();
+    range.selectNodeContents(anchor.lastChild!);
+    return Array.from(range.getClientRects(), ({ top, bottom }) => ({ top, bottom }));
+  });
+  expect(label.length).toBeGreaterThan(1);
+  const box = (await badge.boundingBox())!;
+  const badgeCenter = box.y + box.height / 2;
+  expect(badgeCenter).toBeGreaterThan(label[0].top);
+  expect(badgeCenter).toBeLessThan(label[0].bottom);
   expect(statusReads).toBe(1);
   expect(statusBatches).toBe(1);
   await card.screenshot({ path: testInfo.outputPath('pr-preview-status.png') });

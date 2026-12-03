@@ -15,23 +15,6 @@
   font-size: 0.875em;
 }
 
-.oc-link-preview-status {
-  display: inline-flex;
-  margin-inline-end: 0.35em;
-  color: var(--text-dim);
-  font-size: 0.8em;
-  line-height: 1;
-  vertical-align: middle;
-}
-
-.oc-link-preview-status > .bi::before {
-  display: block;
-}
-
-.oc-link-preview-status[data-ci-state="success"] { color: var(--gh-green); }
-.oc-link-preview-status[data-ci-state="pending"] { color: var(--yellow); }
-.oc-link-preview-status[data-ci-state="failure"] { color: var(--gh-red); }
-
 /* ====== GitHub link preview card ====== */
 
 .gh-preview-frame {
