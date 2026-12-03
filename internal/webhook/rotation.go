@@ -43,7 +43,10 @@ func (m *Module) rotateInbox(w http.ResponseWriter, r *http.Request, inbox state
 		return
 	}
 	inbox = fresh
-	if req.Recipient == "" {
+	// A key ocman generates is staged, so it must also be promoted, however
+	// the request asked for it.
+	generated := req.Recipient == ""
+	if generated {
 		if inbox.PendingIdentity == "" {
 			id, err := age.GenerateX25519Identity()
 			if err != nil {
@@ -69,7 +72,7 @@ func (m *Module) rotateInbox(w http.ResponseWriter, r *http.Request, inbox state
 	client := m.relayClient(inbox.RelayURL)
 	version, err := client.RotateInbox(ctx, inbox.ID, inbox.ManagementToken, req.Recipient)
 	switch {
-	case err == nil && req.Reset:
+	case err == nil && generated:
 		if _, err := m.store.PromoteWebhookInboxPendingKey(r.Context(), inbox.ID, inbox.PendingIdentity, version); err != nil {
 			httpx.ServerError(w, "saving webhook key", err)
 			return
@@ -79,7 +82,7 @@ func (m *Module) rotateInbox(w http.ResponseWriter, r *http.Request, inbox state
 			httpx.ServerError(w, "saving webhook key", err)
 			return
 		}
-	case req.Reset && ctx.Err() == nil:
+	case generated && ctx.Err() == nil:
 		// The reply was lost but budget remains: ask the relay whether it
 		// took the staged key. Only a positive match counts.
 		if adopted := reconcilePendingKey(ctx, m.store, client, inbox); adopted.PendingIdentity == "" && adopted.KeyVersion > inbox.KeyVersion {

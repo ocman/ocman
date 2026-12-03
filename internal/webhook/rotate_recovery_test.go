@@ -229,6 +229,26 @@ func TestWebhookRotateStalledReplyKeepsKeyForPoller(t *testing.T) {
 	}
 }
 
+// An empty recipient without reset still has ocman generate the key, so a
+// successful rotate must promote it: deliveries to the new recipient decrypt.
+func TestWebhookRotateEmptyRecipientPromotesGeneratedKey(t *testing.T) {
+	m, handler := testModule(t)
+	_, inner, allocation, first := lossyRelayPair(t, m)
+	if rec := do(t, handler, http.MethodPut, "/api/webhook-inboxes/"+allocation.ID, `{"recipient":""}`); rec.Code != http.StatusOK {
+		t.Fatalf("rotate = %d %s", rec.Code, rec.Body.String())
+	}
+	loaded := loadInbox(t, m, allocation.ID)
+	recipient, version := relayRecipient(t, inner.URL, allocation)
+	if loaded.Identity == first.String() || recipientOf(t, loaded.Identity) != recipient || loaded.PendingIdentity != "" || loaded.KeyVersion != version {
+		t.Fatalf("ocman keeps %+v, relay enforces %q v%d", loaded, recipient, version)
+	}
+	delivery := ingest(t, inner.URL, allocation, "generated-key")
+	poll(t, m, allocation.ID)
+	if !decrypted(t, m, allocation.ID, delivery, "generated-key") {
+		t.Fatal("delivery encrypted to the generated recipient was not decrypted")
+	}
+}
+
 // outageRelay accepts connections but answers nothing while down; those
 // requests are dropped, never applied, so the test alone decides what the
 // relay committed during the outage. Once up it serves the management view
