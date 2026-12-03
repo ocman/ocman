@@ -30,10 +30,13 @@ for (const width of [1280, 390]) test(`clone confirmation, reload and first subm
   await page.route('**/api/git/info*', (route) => route.fulfill({ json: {} }));
   await page.route('**/api/worktree/list*', (route) => route.fulfill({ json: { worktrees: [] } }));
   const starts: unknown[] = [];
+  const retries: unknown[] = [];
   let sessionId = '';
-  await mockDraftRoutes(page, (request, id) => {
+  await mockDraftRoutes(page, (request) => {
     starts.push(request);
-    if (starts.length === 1) throw new Error('Clone failed: check remote credentials');
+    return { setupError: 'Clone failed: check remote credentials' };
+  }, (request, id) => {
+    retries.push(request);
     sessionId = id;
     return { sessionId: id, platform: target.platform, remoteId: target.remoteId, directory: destination, firstMessageSent: true, firstMessageError: '' };
   });
@@ -79,13 +82,16 @@ for (const width of [1280, 390]) test(`clone confirmation, reload and first subm
   await expect(page.getByText(`On first submission, clone ${url}`, { exact: false })).toBeVisible();
   await expect(page.getByTestId('conversation-composer').getByRole('button', { name: 'Remote Review' })).toBeVisible();
   await composer.press('Enter');
-  await expect(page.getByRole('alert').filter({ hasText: 'Clone failed' }).first()).toBeVisible();
-  await expect(composer).toHaveValue('Continue on the build box');
+  const failure = page.getByRole('alert').filter({ hasText: 'Clone failed' });
+  await expect(failure).toBeVisible();
+  await expect(composer).toHaveValue('');
+  await expect(page.getByTestId('pending-prompt')).toHaveText('Continue on the build box');
   expect(starts).toHaveLength(1);
-  await composer.press('Enter');
+  await failure.getByRole('button', { name: 'Retry' }).click();
   await expect(page).toHaveURL(new RegExp(`/session/${draftId}$`));
-  expect(starts).toHaveLength(2);
-  for (const start of starts) expect(start).toMatchObject({ directory: destination, remoteId: target.remoteId, platform: target.platform, cloneUrl: url, worktree: false, send: { message: 'Continue on the build box', model: 'remote/review' } });
+  expect(starts).toHaveLength(1);
+  expect(starts[0]).toMatchObject({ directory: destination, remoteId: target.remoteId, platform: target.platform, cloneUrl: url, worktree: false, send: { message: 'Continue on the build box', model: 'remote/review' } });
+  expect(retries).toEqual(starts);
 });
 
 test('browser Back submits from the original checkout without stale clone consent', async ({ mockedPage: page }) => {

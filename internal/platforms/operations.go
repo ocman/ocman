@@ -310,6 +310,8 @@ type SessionModelsResponse struct {
 type DirectoryCatalogRequest struct {
 	Directory string `json:"directory"`
 	Port      string `json:"port,omitempty"`
+	// ModelsOnly skips ancillary catalog reads when supported by the adapter.
+	ModelsOnly bool `json:"modelsOnly,omitempty"`
 }
 
 // DirectoryCatalog is the composer catalog for a directory that has no

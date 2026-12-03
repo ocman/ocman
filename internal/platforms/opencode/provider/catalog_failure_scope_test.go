@@ -108,6 +108,48 @@ func TestStoredDirectoryCatalogPropagatesV2FailuresAndRetries(t *testing.T) {
 	}
 }
 
+func TestStoredDirectoryCatalogModelsOnly(t *testing.T) {
+	for _, endpoint := range []string{"/api/agent", "/api/command", "/api/model"} {
+		t.Run(endpoint, func(t *testing.T) {
+			var ancillaryReads atomic.Int32
+			f := newV2Fake(t, true, func(w http.ResponseWriter, r *http.Request) bool {
+				switch r.URL.Path {
+				case "/api/agent", "/api/command":
+					ancillaryReads.Add(1)
+				}
+				if r.URL.Path == endpoint {
+					w.WriteHeader(http.StatusInternalServerError)
+					writeJSONBody(w, `{}`)
+					return true
+				}
+				switch r.URL.Path {
+				case "/api/model":
+					writeJSONBody(w, `{"data":[{"id":"review","providerID":"remote"}]}`)
+				case "/api/provider", "/api/agent", "/api/command":
+					writeJSONBody(w, `{"data":[]}`)
+				case "/api/model/default":
+					writeJSONBody(w, `{"data":null}`)
+				default:
+					return false
+				}
+				return true
+			})
+			a := nativeQueueAdapter(t, "clone-catalog", t.TempDir(), f)
+			got, err := a.DirectoryCatalogFromStored(t.Context(), platforms.DirectoryCatalogRequest{Port: f.Port(), ModelsOnly: true}, nil, db.SessionDefaults{}, true)
+			if endpoint == "/api/model" {
+				if err == nil || got != nil {
+					t.Fatalf("model failure was hidden: %+v %v", got, err)
+				}
+			} else if err != nil || got == nil || len(got.Models.Models) != 1 || got.Models.Models[0].Model != "review" {
+				t.Fatalf("models unavailable: %+v %v", got, err)
+			}
+			if reads := ancillaryReads.Load(); reads != 0 {
+				t.Fatalf("model-only catalog made %d ancillary reads", reads)
+			}
+		})
+	}
+}
+
 func TestStoredDirectoryCatalogPreservesCancellation(t *testing.T) {
 	a := New(nil, nil, nil, ocapi.Auth{})
 	ctx, cancel := context.WithCancel(t.Context())

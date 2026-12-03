@@ -25,13 +25,13 @@ func (m *Module) HandlePrepareSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sessions := m.d.Sessions()
-	catalogDirectory := req.Directory
+	catalogReq := platforms.DirectoryCatalogRequest{Directory: req.Directory, ModelsOnly: req.PendingClone}
 	if req.PendingClone {
 		// The checkout does not exist yet. Ask the same owner for its
 		// default-location catalog, without creating or opening the destination.
-		catalogDirectory = ""
+		catalogReq.Directory = ""
 	}
-	catalog, platformID, err := sessions.DirectoryCatalog(r.Context(), req.Platform, platforms.DirectoryCatalogRequest{Directory: catalogDirectory})
+	catalog, platformID, err := sessions.DirectoryCatalog(r.Context(), req.Platform, catalogReq)
 	if err != nil {
 		writeSessionError(w, "preparing session", err)
 		return
@@ -60,7 +60,7 @@ func (m *Module) HandlePrepareSession(w http.ResponseWriter, r *http.Request) {
 	if req.SelectedOnly {
 		catalog.Models.Models = tagCatalogModels(kind, catalog.Models.Models)
 	} else {
-		catalog.Models.Models = m.machineModels(r.Context(), platformID, kind, catalogDirectory, catalog.Models.Models)
+		catalog.Models.Models = m.machineModels(r.Context(), platformID, kind, catalogReq, catalog.Models.Models)
 	}
 	if sessions != nil {
 		for i := range catalog.Models.Models {
@@ -104,10 +104,10 @@ func (m *Module) MachineModels(ctx context.Context, selected, directory string, 
 	if err != nil {
 		return nil
 	}
-	return m.machineModels(ctx, selected, kind, directory, own)
+	return m.machineModels(ctx, selected, kind, platforms.DirectoryCatalogRequest{Directory: directory}, own)
 }
 
-func (m *Module) machineModels(ctx context.Context, selected string, kind platforms.ID, directory string, own []platforms.SessionModel) []platforms.SessionModel {
+func (m *Module) machineModels(ctx context.Context, selected string, kind platforms.ID, req platforms.DirectoryCatalogRequest, own []platforms.SessionModel) []platforms.SessionModel {
 	out := tagCatalogModels(kind, own)
 	// A named connection's catalogue is account-specific. Do not merge a
 	// sibling's models or use its credentials to broaden the selected account.
@@ -119,7 +119,7 @@ func (m *Module) machineModels(ctx context.Context, selected string, kind platfo
 			!p.Capabilities().Composer || !p.Available(ctx) {
 			continue
 		}
-		catalog, err := p.DirectoryCatalog(ctx, platforms.DirectoryCatalogRequest{Directory: directory})
+		catalog, err := p.DirectoryCatalog(ctx, req)
 		if err != nil || catalog == nil || catalog.Models == nil {
 			continue // another platform's catalog is optional
 		}

@@ -3,7 +3,10 @@ import type { BackendConversationDraft } from '../src/lib/backendConversationDra
 import type { StartSessionRequest, StartSessionResponse } from '../src/lib/api.types';
 
 /** Stateful draft persistence shared by browser specs; never launches an agent. */
-export async function mockDraftRoutes(page: Page, start?: (request: StartSessionRequest, id: string) => StartSessionResponse) {
+export async function mockDraftRoutes(page: Page,
+  start?: (request: StartSessionRequest, id: string) => StartSessionResponse | { setupError: string },
+  retrySetup?: (request: StartSessionRequest, id: string) => StartSessionResponse,
+) {
   const drafts = new Map<string, BackendConversationDraft>();
   await page.route('**/api/session-drafts**', async (route) => {
     const request = route.request();
@@ -22,10 +25,21 @@ export async function mockDraftRoutes(page: Page, start?: (request: StartSession
       drafts.set(id, { ...previous, phase: 'discarded', metadata: { draftId: id, directory: '' }, request: undefined, result: undefined, steps: {}, error: undefined });
       return route.fulfill({ status: 204 });
     }
+    if (action === 'retry-setup' && retrySetup) {
+      if (!previous.setupRetryable || !previous.request) return route.fulfill({ status: 409 });
+      const result = retrySetup(previous.request, id);
+      drafts.set(id, { ...previous, phase: 'ready', setupRetryable: false, error: undefined, steps: { prompt: 'done' }, result });
+      return route.fulfill({ status: 202 });
+    }
     if (action === 'start') {
       const submitted = request.postDataJSON() as StartSessionRequest;
       try {
         const result = start?.(submitted, id);
+        if (result && 'setupError' in result) {
+          const accepted: BackendConversationDraft = { ...previous, request: submitted, submittedAt: Date.now(), phase: 'accepted', steps: {} };
+          drafts.set(id, { ...accepted, phase: 'failed', setupRetryable: true, steps: { clone: 'error' }, error: result.setupError });
+          return route.fulfill({ status: 202, json: accepted });
+        }
         const accepted: BackendConversationDraft = { ...previous, request: submitted, submittedAt: Date.now(),
           phase: result ? 'ready' : 'accepted', steps: result ? { prompt: 'done' } : {}, result };
         drafts.set(id, accepted);

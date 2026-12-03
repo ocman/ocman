@@ -77,6 +77,9 @@ func TestRemotePlatform_AllReadMethods(t *testing.T) {
 	if catalog, err := rp.DirectoryCatalog(ctx, platforms.DirectoryCatalogRequest{Directory: "/repo", Port: "4096"}); err != nil || catalog.DefaultModel != "dir:/repo:4096" {
 		t.Errorf("DirectoryCatalog = %+v, %v", catalog, err)
 	}
+	if catalog, err := rp.DirectoryCatalog(ctx, platforms.DirectoryCatalogRequest{ModelsOnly: true}); err != nil || catalog.DefaultModel != "remote/review" {
+		t.Errorf("models-only DirectoryCatalog = %+v, %v", catalog, err)
+	}
 	if _, err := rp.ListPermissions(ctx, "s1"); err != nil {
 		t.Errorf("ListPermissions: %v", err)
 	}

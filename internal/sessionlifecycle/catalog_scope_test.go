@@ -31,6 +31,9 @@ func (s *cloneCatalogSessions) DirectoryCatalog(_ context.Context, platform stri
 	if req.Directory != "" {
 		return nil, "", errors.New("Location does not exist")
 	}
+	if !req.ModelsOnly {
+		return nil, "", errors.New("Command catalog unavailable")
+	}
 	return &platforms.DirectoryCatalog{
 		Models:       &platforms.SessionModelsResponse{HasProviders: true, Models: []platforms.SessionModel{{Provider: "remote", Model: "review", IsAvailable: true}}},
 		DefaultAgent: "other-project-agent",
@@ -44,8 +47,8 @@ func TestPreparePendingCloneUsesOwnerCatalog(t *testing.T) {
 	s := &cloneCatalogSessions{namespaceSessions{kind: platforms.OpenCodeID}}
 	sibling := &platformtest.Fake{PlatformID: "r-box:claudecode", Caps: platforms.Capabilities{Composer: true},
 		DirectoryCatalogFn: func(req platforms.DirectoryCatalogRequest) (*platforms.DirectoryCatalog, error) {
-			if req.Directory != "" {
-				t.Fatalf("sibling catalog scoped to missing directory %q", req.Directory)
+			if req.Directory != "" || !req.ModelsOnly {
+				t.Fatalf("sibling catalog did not request owner models only: %+v", req)
 			}
 			return &platforms.DirectoryCatalog{Models: &platforms.SessionModelsResponse{Models: []platforms.SessionModel{{Provider: "anthropic", Model: "sonnet"}}}}, nil
 		},

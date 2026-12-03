@@ -107,6 +107,9 @@ func (f *fakePlatform) SessionModels(context.Context, string) (*platforms.Sessio
 	return &platforms.SessionModelsResponse{}, nil
 }
 func (f *fakePlatform) DirectoryCatalog(_ context.Context, req platforms.DirectoryCatalogRequest) (*platforms.DirectoryCatalog, error) {
+	if req.ModelsOnly {
+		return &platforms.DirectoryCatalog{DefaultModel: "remote/review"}, nil
+	}
 	return &platforms.DirectoryCatalog{Models: &platforms.SessionModelsResponse{}, DefaultModel: "dir:" + req.Directory + ":" + req.Port}, nil
 }
 func (f *fakePlatform) ListPermissions(context.Context, string) ([]platforms.LivePrompt, error) {

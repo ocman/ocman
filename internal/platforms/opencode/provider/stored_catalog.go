@@ -23,6 +23,10 @@ func (a *Adapter) DirectoryCatalogFromStored(ctx context.Context, req platforms.
 		return nil, err
 	}
 	out := &platforms.DirectoryCatalog{Agents: []platforms.AgentCatalogEntry{}, Commands: []platforms.SlashCommandEntry{}, Models: models, DefaultAgent: defaults.Agent, DefaultModel: defaults.Model, LiveConnection: port != ""}
+	if req.ModelsOnly {
+		out.DefaultAgent = ""
+		return out, ctx.Err()
+	}
 	if port != "" {
 		out.Agents, err = a.readAgentCatalog(ctx, port, "", req.Directory)
 		if err != nil {
