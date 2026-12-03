@@ -1,0 +1,30 @@
+import { test, expect, MOCK_SESSION } from './fixtures';
+
+test('a bookmark jumps away from the followed conversation tail', async ({ mockedPage: page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const messages = Array.from({ length: 20 }, (_, i) => ({
+    id: `message-${i}`, sessionId: MOCK_SESSION.id, timeCreated: i + 1, data: { role: 'user' },
+  }));
+  const parts = messages.map(({ id }, i) => ({
+    id: `part-${i}`, sessionId: MOCK_SESSION.id, messageId: id,
+    data: { type: 'text', text: i === 0 ? 'Bookmarked conversation start' : `Later message ${i}` },
+  }));
+  await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}(\\?|$)`), (route) => route.fulfill({
+    json: { session: MOCK_SESSION, messages, parts, totalMessages: messages.length },
+  }));
+  await page.addInitScript(({ sessionId, messageId }) => {
+    localStorage.setItem(`ocman:message-bookmarks:${sessionId}`, JSON.stringify([
+      { id: messageId, sessionId, role: 'User', preview: 'Saved starting point', timeCreated: 1 },
+    ]));
+  }, { sessionId: MOCK_SESSION.id, messageId: messages[0].id });
+
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+  await page.getByRole('tab', { name: 'Bookmarks', exact: true }).click();
+  const viewport = page.getByTestId('conversation-viewport');
+  const target = viewport.getByText('Bookmarked conversation start', { exact: true });
+  await expect(viewport.getByText('Later message 19', { exact: true })).toBeInViewport();
+  await expect(target).toBeAttached();
+  await expect(target).not.toBeInViewport();
+  await page.getByRole('button', { name: 'Go to bookmark', exact: true }).click();
+  await expect(target).toBeInViewport({ timeout: 2000 });
+});

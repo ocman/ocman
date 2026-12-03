@@ -213,6 +213,28 @@ describe('useStickyBottom — rAF coalescing', () => {
     expect(fv.scrollToCalls).toBe(0);
   });
 
+  it('lets a history jump win over a queued content update until the user returns to the tail', () => {
+    const fv = makeFakeViewport({ scrollTop: 4000, scrollHeight: 5000, clientHeight: 1000 });
+    const { result } = setupHook(fv);
+    resizeCbs[0]?.();
+
+    act(() => {
+      result.current.scrollToHistory(200);
+      fv.setScrollTop(200);
+      vi.advanceTimersByTime(20);
+    });
+    expect(fv.el.scrollTo).toHaveBeenLastCalledWith({ top: 200, behavior: 'instant' });
+    expect(fv.scrollToCalls).toBe(1);
+    expect(result.current.showScrollToBottom).toBe(true);
+
+    act(() => result.current.scrollToBottom());
+    fv.setScrollHeight(5200);
+    resizeCbs[0]?.();
+    vi.advanceTimersByTime(20);
+    expect(fv.el.scrollTo).toHaveBeenLastCalledWith({ top: 5200, behavior: 'auto' });
+    expect(fv.scrollToCalls).toBe(3);
+  });
+
   it('keeps the viewport in place when content changes after the user scrolls up', () => {
     const fv = makeFakeViewport({ scrollTop: 950, scrollHeight: 2000, clientHeight: 1000 });
     setupHook(fv);

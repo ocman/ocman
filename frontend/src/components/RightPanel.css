@@ -171,9 +171,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 12px;
+  padding: 5px 8px;
   background: color-mix(in srgb, var(--accent4) 5%, var(--bg));
-  font-family: 'SF Mono', Consolas, monospace;
+  font-family: var(--font-conversation-mono);
   font-size: 11px;
   color: var(--text-dim);
   text-transform: uppercase;
@@ -185,13 +185,10 @@
 }
 
 .oc-bookmark-row {
-  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  width: calc(100% - 24px);
-  margin: 0 12px;
-  padding: 10px 12px;
+  gap: 2px;
+  padding: 4px 8px;
   border: 0;
   border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
   background: transparent;
@@ -223,7 +220,7 @@
   gap: 8px;
   min-width: 0;
   flex: 1;
-  font-family: 'SF Mono', Consolas, monospace;
+  font-family: var(--font-conversation-mono);
   font-size: 10px;
   color: var(--accent4);
   text-transform: uppercase;
@@ -277,10 +274,11 @@
   overflow: hidden;
   font-size: 12px;
   line-height: 1.45;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 5;
+  -webkit-line-clamp: 2;
 }
 
 .oc-bookmark-row.expanded .oc-bookmark-row-preview {

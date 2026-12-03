@@ -381,7 +381,7 @@ export function AssistantThread({
   // races streaming DOM growth. useStickyBottom follows the tail until
   // the user gestures away from it, and drives the scroll-to-bottom
   // affordance. See lib/useStickyBottom.ts.
-  const { showScrollToBottom, scrollToBottom } = useStickyBottom(viewportRef);
+  const { showScrollToBottom, scrollToBottom, scrollToHistory } = useStickyBottom(viewportRef);
   useEffect(() => {
     if (scrollToBottomTick) scrollToBottom();
   }, [scrollToBottomTick, scrollToBottom]);
@@ -481,11 +481,14 @@ export function AssistantThread({
     if (exploration instanceof HTMLDetailsElement) exploration.open = true;
     const viewportTop = viewport.getBoundingClientRect().top;
     const targetTop = target.getBoundingClientRect().top - viewportTop + viewport.scrollTop;
-    viewport.scrollTo({ top: Math.max(0, targetTop - 12), behavior: 'smooth' });
+    scrollToHistory(Math.max(0, targetTop - 12));
     target.classList.add('oc-msg-scroll-highlight');
     const timeout = setTimeout(() => target.classList.remove('oc-msg-scroll-highlight'), 1200);
-    return () => clearTimeout(timeout);
-  }, [scrollToMessageId, scrollToMessageTick, hasMore, loadingMore, onLoadMore]);
+    return () => {
+      clearTimeout(timeout);
+      target.classList.remove('oc-msg-scroll-highlight');
+    };
+  }, [scrollToMessageId, scrollToMessageTick, hasMore, loadingMore, onLoadMore, scrollToHistory]);
 
   useEffect(() => {
     if (!scrollToToolCall) return;

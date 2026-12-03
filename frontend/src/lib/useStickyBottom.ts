@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import {
   decideStickyAction,
@@ -16,6 +16,8 @@ export interface StickyBottomState {
   showScrollToBottom: boolean;
   /** Jump to the tail and resume following it. */
   scrollToBottom: () => void;
+  /** Jump to a history offset without letting tail-follow cancel the jump. */
+  scrollToHistory: (top: number) => void;
 }
 
 interface UseStickyBottomOptions {
@@ -84,6 +86,13 @@ export function useStickyBottom(
     setShowScrollToBottom(false);
     el.scrollTo({ top: el.scrollHeight, behavior: 'auto' });
   };
+
+  const scrollToHistory = useCallback((top: number) => {
+    stickyRef.current = false;
+    // Move immediately so a scroll event near the tail cannot rearm follow
+    // while a smooth jump is still in progress.
+    viewportRef.current?.scrollTo({ top, behavior: 'instant' });
+  }, [viewportRef]);
 
   useEffect(() => {
     const el = viewportRef.current;
@@ -275,5 +284,5 @@ export function useStickyBottom(
     // cheap and correct.
   }, [viewportRef, threshold, ignoreGesturesWithin]);
 
-  return { showScrollToBottom, scrollToBottom };
+  return { showScrollToBottom, scrollToBottom, scrollToHistory };
 }
