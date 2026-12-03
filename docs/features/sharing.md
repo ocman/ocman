@@ -34,8 +34,9 @@ flowchart LR
 - The first chunks contain the snapshot; subsequent chunks carry completed
   turns. The viewer merges messages and parts by ID.
 - A share remembers the last completed reply it published and appends every
-  completed turn after it, one turn per batch, so one notification publishes
-  several turns that finished before it was read. For remote sessions, the owner forwards turn
+  completed turn after it, so one notification publishes several turns that
+  finished before it was read. Each batch packs as many consecutive turns as
+  fit the relay's remaining capacity; the rest follow in later batches. For remote sessions, the owner forwards turn
   completion to the dashboard hub without relying on an open browser tab, and
   the hub reads fresh retained history from the owner. Both instances need
   remote share update support.

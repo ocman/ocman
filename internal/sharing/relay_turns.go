@@ -38,12 +38,37 @@ func lastCompletedReply(messages []db.Message) (string, int64) {
 	return "", 0
 }
 
-// nextShareTurn selects the first completed turn after the link's cursor. An
+// shareTurn is one completed turn: the messages from its prompt through its
+// final reply, and the cursor to record once it is published.
+type shareTurn struct {
+	Messages []db.Message
+	Parts    []db.Part
+	Cursor   string
+	CursorAt int64
+}
+
+// shareBacklog is every completed turn after a link's cursor, in order.
+type shareBacklog struct {
+	Session *db.Session
+	Turns   []shareTurn
+}
+
+// batch combines the first n turns into one upsert chunk.
+func (b shareBacklog) batch(n int) (relayChunk, string, int64) {
+	chunk := relayChunk{Session: b.Session, Messages: []db.Message{}, Parts: []db.Part{}, ReadOnly: true}
+	for _, turn := range b.Turns[:n] {
+		chunk.Messages = append(chunk.Messages, turn.Messages...)
+		chunk.Parts = append(chunk.Parts, turn.Parts...)
+	}
+	last := b.Turns[n-1]
+	return chunk, last.Cursor, last.CursorAt
+}
+
+// shareTurnsAfter selects the completed turns after the link's cursor. An
 // idle event is a wakeup, not the identity of the turn to publish: the
 // transcript can already hold several completed turns and part of an
-// unfinished one, so callers repeat until nothing is left. Never advance
-// past a nonterminal tail.
-func nextShareTurn(detail *platforms.SessionDetail, link state.ShareLink) (relayChunk, string, int64) {
+// unfinished one. Never advance past a nonterminal tail.
+func shareTurnsAfter(detail *platforms.SessionDetail, link state.ShareLink) shareBacklog {
 	messages := detail.Messages
 	if link.RelayTurnCursor != "" {
 		if i := slices.IndexFunc(messages, func(msg db.Message) bool { return msg.ID == link.RelayTurnCursor }); i >= 0 {
@@ -59,9 +84,8 @@ func nextShareTurn(detail *platforms.SessionDetail, link state.ShareLink) (relay
 			messages = messages[i:]
 		}
 	}
-	var selected []db.Message
-	var cursor string
-	var cursorAt int64
+	backlog := shareBacklog{Session: detail.Session}
+	turnOf := map[string]int{}
 	start := 0
 	for i, msg := range messages {
 		var data shareMessageData
@@ -71,22 +95,19 @@ func nextShareTurn(detail *platforms.SessionDetail, link state.ShareLink) (relay
 		if !completedShareReply(msg) {
 			continue
 		}
-		selected = messages[start : i+1]
-		cursor, cursorAt = msg.ID, msg.TimeCreated
-		break
+		for _, selected := range messages[start : i+1] {
+			turnOf[selected.ID] = len(backlog.Turns)
+		}
+		backlog.Turns = append(backlog.Turns, shareTurn{Messages: messages[start : i+1], Parts: []db.Part{}, Cursor: msg.ID, CursorAt: msg.TimeCreated})
+		start = i + 1
 	}
-	if cursor == "" {
-		return relayChunk{}, "", 0
-	}
-	ids := make(map[string]bool, len(selected))
-	for _, msg := range selected {
-		ids[msg.ID] = true
-	}
-	parts := make([]db.Part, 0)
 	for _, part := range detail.Parts {
-		if ids[part.MessageID] {
-			parts = append(parts, part)
+		if n, ok := turnOf[part.MessageID]; ok {
+			backlog.Turns[n].Parts = append(backlog.Turns[n].Parts, part)
 		}
 	}
-	return relayChunk{Session: detail.Session, Messages: selected, Parts: truncateShareParts(parts, sharePartTextLimit), ReadOnly: true}, cursor, cursorAt
+	for i := range backlog.Turns {
+		backlog.Turns[i].Parts = truncateShareParts(backlog.Turns[i].Parts, sharePartTextLimit)
+	}
+	return backlog
 }

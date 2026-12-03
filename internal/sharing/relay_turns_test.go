@@ -2,6 +2,7 @@ package sharing
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
@@ -18,18 +19,27 @@ func turnFixture() *platforms.SessionDetail {
 		{ID: "new-reply", TimeCreated: 6, Data: json.RawMessage(`{"role":"assistant","finish":"stop"}`)},
 		{ID: "open-prompt", TimeCreated: 7, Data: json.RawMessage(`{"role":"user"}`)},
 		{ID: "open-reply", TimeCreated: 8, Data: json.RawMessage(`{"role":"assistant"}`)},
+	}, Parts: []db.Part{
+		{ID: "old-text", MessageID: "old-reply", Data: json.RawMessage(`{}`)},
+		{ID: "new-text", MessageID: "new-reply", Data: json.RawMessage(`{}`)},
+		{ID: "open-text", MessageID: "open-reply", Data: json.RawMessage(`{}`)},
 	}}
 }
 
 func TestShareTurnsAfterCursorSkipsPublishedAndUnfinishedTurns(t *testing.T) {
 	detail := turnFixture()
 	link := state.ShareLink{RelayFollowsTurns: true, RelayTurnCursor: "old-reply", RelayTurnCursorAt: 2}
-	turn, cursor, at := nextShareTurn(detail, link)
-	if cursor != "new-reply" || at != 6 || len(turn.Messages) != 3 || turn.Messages[0].ID != "new-prompt" {
-		t.Fatalf("turn = %v, cursor = %q at %d", turn.Messages, cursor, at)
+	backlog := shareTurnsAfter(detail, link)
+	if len(backlog.Turns) != 1 {
+		t.Fatalf("turns = %+v", backlog.Turns)
 	}
-	link.RelayTurnCursor, link.RelayTurnCursorAt = cursor, at
-	if turn, cursor, _ := nextShareTurn(detail, link); turn.Session != nil || cursor != "" {
+	turn := backlog.Turns[0]
+	if turn.Cursor != "new-reply" || turn.CursorAt != 6 || len(turn.Messages) != 3 || turn.Messages[0].ID != "new-prompt" ||
+		len(turn.Parts) != 1 || turn.Parts[0].ID != "new-text" {
+		t.Fatalf("turn = %+v", turn)
+	}
+	link.RelayTurnCursor, link.RelayTurnCursorAt = turn.Cursor, turn.CursorAt
+	if backlog := shareTurnsAfter(detail, link); len(backlog.Turns) != 0 {
 		t.Fatal("a repeated idle notification republished a turn")
 	}
 }
@@ -37,13 +47,63 @@ func TestShareTurnsAfterCursorSkipsPublishedAndUnfinishedTurns(t *testing.T) {
 func TestShareTurnsAfterRemovedCursorResumesAfterItsTimestamp(t *testing.T) {
 	detail := turnFixture()
 	link := state.ShareLink{RelayFollowsTurns: true, RelayTurnCursor: "removed-reply", RelayTurnCursorAt: 3}
-	turn, cursor, _ := nextShareTurn(detail, link)
-	if cursor != "new-reply" || turn.Messages[0].ID != "new-prompt" {
-		t.Fatalf("turn = %v, cursor = %q", turn.Messages, cursor)
+	backlog := shareTurnsAfter(detail, link)
+	if len(backlog.Turns) != 1 || backlog.Turns[0].Messages[0].ID != "new-prompt" {
+		t.Fatalf("turns = %+v", backlog.Turns)
 	}
 	link.RelayTurnCursorAt = 9
-	if turn, _, _ := nextShareTurn(detail, link); turn.Session != nil {
+	if backlog := shareTurnsAfter(detail, link); len(backlog.Turns) != 0 {
 		t.Fatal("a removed cursor republished earlier turns")
+	}
+}
+
+func TestPackShareTurnsTakesTheLongestRunThatFits(t *testing.T) {
+	backlog := shareTurnsAfter(turnFixture(), state.ShareLink{RelayFollowsTurns: true})
+	if len(backlog.Turns) != 2 {
+		t.Fatalf("turns = %+v", backlog.Turns)
+	}
+	full := errors.New("full")
+	for _, tc := range []struct {
+		name   string
+		fits   func(int) error
+		cursor string
+		err    error
+	}{
+		{"both turns in one chunk", func(n int) error { return nil }, "new-reply", nil},
+		{"one chunk left", func(n int) error {
+			if n > 1 {
+				return full
+			}
+			return nil
+		}, "new-reply", nil},
+		{"no room", func(int) error { return full }, "", full},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			chunks, cursor, _, err := packShareTurns(backlog, 1<<20, tc.fits)
+			if !errors.Is(err, tc.err) || cursor != tc.cursor || (err == nil && len(chunks) != 1) {
+				t.Fatalf("chunks = %d, cursor = %q, err = %v", len(chunks), cursor, err)
+			}
+		})
+	}
+}
+
+func TestPackShareTurnsStopsAtTheFirstRunThatDoesNotFit(t *testing.T) {
+	backlog := shareTurnsAfter(turnFixture(), state.ShareLink{RelayFollowsTurns: true})
+	// A tiny budget gives every row its own chunk, so the first turn alone
+	// needs fewer chunks than both turns together.
+	first, _, _ := backlog.batch(1)
+	one, err := splitShareSnapshot(first.Session, first.Messages, first.Parts, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunks, cursor, _, err := packShareTurns(backlog, 1, func(n int) error {
+		if n > len(one) {
+			return errors.New("full")
+		}
+		return nil
+	})
+	if err != nil || cursor != "old-reply" || len(chunks) != len(one) {
+		t.Fatalf("chunks = %d, cursor = %q, err = %v", len(chunks), cursor, err)
 	}
 }
 
