@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -355,6 +356,70 @@ func TestStagedBatchRejectionHalvesItsOwnChunkLimit(t *testing.T) {
 	}
 	if !publishedMessages(t, link)[answer] {
 		t.Fatal("the rejected turn was not republished")
+	}
+}
+
+// If the last reply of a staged batch is removed before the batch is
+// retried, the next batch resumes after that reply's timestamp instead of
+// republishing turns the replay already stored.
+func TestReplayOfRemovedReplyDoesNotRepublishEarlierTurns(t *testing.T) {
+	m, a, link := freshnessFixture(t, relay.Config{MaxChunkBytes: 32 << 10})
+	target, err := url.Parse(m.RelayURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	upstream := httputil.NewSingleHostReverseProxy(target)
+	var mu sync.Mutex
+	failPuts, maxChunks := false, 100
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		fail, limit := failPuts, maxChunks
+		mu.Unlock()
+		switch {
+		case r.Method == http.MethodPut && fail:
+			w.WriteHeader(http.StatusBadGateway) // never reaches the relay
+		case r.URL.Path == "/s/limits":
+			_ = json.NewEncoder(w).Encode(map[string]any{"maxChunkBytes": 32 << 10, "maxChunks": limit})
+		default:
+			upstream.ServeHTTP(w, r)
+		}
+	}))
+	defer proxy.Close()
+	m.RelayURL = func() string { return proxy.URL }
+	if link, err = m.createRelayShare(t.Context(), link, a); err != nil {
+		t.Fatal(err)
+	}
+	text := func(answer string, n int) {
+		for i := range 3 {
+			a.detail.Parts = append(a.detail.Parts, db.Part{ID: fmt.Sprintf("%s-%d", answer, i), MessageID: answer, Data: json.RawMessage(fmt.Sprintf(`{"type":"text","text":%q}`, strings.Repeat("a", n)))})
+		}
+	}
+	// Turn x and the short turn removed later share one staged chunk.
+	x := a.addTurn()
+	text(x, 6000)
+	removed := a.addTurn()
+	mu.Lock()
+	failPuts = true
+	mu.Unlock()
+	if err := m.PublishCompletedTurn(t.Context(), a, "session"); err == nil {
+		t.Fatal("expected the first upload to fail")
+	}
+	a.detail.Messages = slices.DeleteFunc(a.detail.Messages, func(msg db.Message) bool { return msg.ID == removed })
+	a.detail.Messages = append(a.detail.Messages,
+		db.Message{ID: "user-replacement", TimeCreated: 100, Data: json.RawMessage(`{"role":"user"}`)},
+		db.Message{ID: "replacement", TimeCreated: 101, Data: json.RawMessage(`{"role":"assistant"}`)},
+	)
+	a.detail.Parts = append(a.detail.Parts, db.Part{ID: "text-replacement", MessageID: "replacement", Data: json.RawMessage(`{"type":"text","text":""}`)})
+	text("replacement", 6000)
+	// Room for the staged batch and one more chunk.
+	mu.Lock()
+	failPuts, maxChunks = false, 3
+	mu.Unlock()
+	if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
+		t.Fatal(err)
+	}
+	if seen := publishedMessages(t, link); !seen[x] || !seen["replacement"] {
+		t.Fatalf("published messages = %v", seen)
 	}
 }
 

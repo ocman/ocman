@@ -54,15 +54,16 @@ type shareBacklog struct {
 }
 
 // after drops the turns up to and including cursor, so one backlog read from
-// refreshed history serves every batch that drains it.
-func (b shareBacklog) after(cursor string) shareBacklog {
+// refreshed history serves every batch that drains it. ok is false when the
+// cursor is not one of the backlog's turns.
+func (b shareBacklog) after(cursor string) (shareBacklog, bool) {
 	for i, turn := range b.Turns {
 		if turn.Cursor == cursor {
 			b.Turns = b.Turns[i+1:]
-			break
+			return b, true
 		}
 	}
-	return b
+	return b, false
 }
 
 // batch combines the first n turns into one upsert chunk.

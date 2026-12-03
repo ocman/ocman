@@ -93,11 +93,11 @@ func TestPackShareTurnsSharesOnlySingleChunksOnRelaysWithLimits(t *testing.T) {
 
 func TestShareBacklogAfterDropsPublishedTurns(t *testing.T) {
 	backlog := shareTurnsAfter(turnFixture(), state.ShareLink{RelayFollowsTurns: true})
-	if rest := backlog.after("old-reply"); len(rest.Turns) != 1 || rest.Turns[0].Cursor != "new-reply" {
+	if rest, ok := backlog.after("old-reply"); !ok || len(rest.Turns) != 1 || rest.Turns[0].Cursor != "new-reply" {
 		t.Fatalf("turns = %+v", rest.Turns)
 	}
-	if rest := backlog.after("unknown"); len(rest.Turns) != 2 {
-		t.Fatalf("turns = %+v", rest.Turns)
+	if _, ok := backlog.after("unknown"); ok {
+		t.Fatal("an unknown cursor matched a turn")
 	}
 }
 

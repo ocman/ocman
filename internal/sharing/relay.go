@@ -133,10 +133,7 @@ func (m *Module) PublishCompletedTurn(ctx context.Context, adapter platforms.Pla
 		if err != nil {
 			return err
 		}
-		backlog := shareTurnsAfter(detail, link)
-		if err := m.appendShareTurns(ctx, link, key, func(link state.ShareLink) shareBacklog {
-			return backlog.after(link.RelayTurnCursor)
-		}); err != nil {
+		if err := m.appendShareTurns(ctx, link, key, shareTurnSelector(detail, link)); err != nil {
 			return err
 		}
 	}
@@ -172,4 +169,22 @@ func snapshotShareDetail(ctx context.Context, adapter platforms.Platform, sessio
 		}
 	}
 	return adapter.Session(ctx, sessionID, exportFetchLimit, 0)
+}
+
+// shareTurnSelector reads the link's backlog once and serves each batch from
+// it. A cursor outside that backlog, such as a staged batch's reply that was
+// removed before the batch was retried, reselects from history so the
+// removed-cursor fallback applies.
+func shareTurnSelector(detail *platforms.SessionDetail, link state.ShareLink) turnSelector {
+	start, backlog := link.RelayTurnCursor, shareTurnsAfter(detail, link)
+	return func(link state.ShareLink) shareBacklog {
+		if link.RelayTurnCursor == start {
+			return backlog
+		}
+		if rest, ok := backlog.after(link.RelayTurnCursor); ok {
+			return rest
+		}
+		start, backlog = link.RelayTurnCursor, shareTurnsAfter(detail, link)
+		return backlog
+	}
 }
