@@ -187,6 +187,25 @@ func (c RelayClient) RevokeInbox(ctx context.Context, id, token string) error {
 	return discard(c.do(ctx, "revoking", http.MethodDelete, "/inboxes/"+id, token, nil, http.StatusNoContent, http.StatusNotFound))
 }
 
+// InboxManagement is the relay's management view of an inbox: what it
+// currently enforces, regardless of which request last set it.
+type InboxManagement struct {
+	Recipient  string `json:"recipient"`
+	KeyVersion int    `json:"keyVersion"`
+}
+
+// InboxInfo reads the relay's management view, used to reconcile a
+// mutation whose reply never arrived: the relay commits inbox rotations
+// before answering, so a failed request is ambiguous, not a refusal.
+func (c RelayClient) InboxInfo(ctx context.Context, id, token string) (InboxManagement, error) {
+	resp, err := c.do(ctx, "reading inbox info", http.MethodGet, "/inboxes/"+id, token, nil, http.StatusOK)
+	if err != nil {
+		return InboxManagement{}, err
+	}
+	var out InboxManagement
+	return out, decodeBody(resp, 64<<10, &out)
+}
+
 func (c RelayClient) ListInboxDeliveries(ctx context.Context, inboxID, token, cursor string) (InboxDeliveryPage, error) {
 	path := "/inboxes/" + inboxID + "/deliveries"
 	if cursor != "" {

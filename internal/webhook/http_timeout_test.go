@@ -11,15 +11,21 @@ import (
 
 // stalledRelay accepts connections but never answers. An HTTP/1 server only
 // notices a gone client between requests, so the handlers block until the
-// test releases them right before closing the server.
-func stalledRelay(t *testing.T) *httptest.Server {
+// test releases them right before closing the server. entered receives one
+// value per request that reached a handler.
+func stalledRelay(t *testing.T) (*httptest.Server, <-chan struct{}) {
 	t.Helper()
 	release := make(chan struct{})
+	entered := make(chan struct{}, 16)
 	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
 		<-release
 	}))
 	t.Cleanup(func() { close(release); relay.Close() })
-	return relay
+	return relay, entered
 }
 
 // bounded runs one request in its own goroutine and fails when it has not
@@ -27,14 +33,19 @@ func stalledRelay(t *testing.T) *httptest.Server {
 // until the request context dies, which httptest requests never do.
 func bounded(t *testing.T, budget time.Duration, req func() *httptest.ResponseRecorder) *httptest.ResponseRecorder {
 	t.Helper()
+	return await(t, budget, start(req))
+}
+
+func start(req func() *httptest.ResponseRecorder) <-chan *httptest.ResponseRecorder {
 	done := make(chan *httptest.ResponseRecorder, 1)
-	started := time.Now()
 	go func() { done <- req() }()
+	return done
+}
+
+func await(t *testing.T, budget time.Duration, done <-chan *httptest.ResponseRecorder) *httptest.ResponseRecorder {
+	t.Helper()
 	select {
 	case rec := <-done:
-		if elapsed := time.Since(started); elapsed > budget {
-			t.Fatalf("request took %v, want under %v", elapsed, budget)
-		}
 		return rec
 	case <-time.After(budget):
 		t.Fatalf("request did not return within %v", budget)
@@ -49,17 +60,29 @@ func stalledInbox(t *testing.T, m *Module, base, id string) {
 	}
 }
 
-// A stalled relay (TCP open, no response) must not hang a rotation: the
-// bounded client returns an error within the request timeout.
-func TestWebhookRotateReturnsWhenRelayStalls(t *testing.T) {
-	m, handler := testModule(t)
-	m.relayTimeout = 100 * time.Millisecond
-	stalledInbox(t, m, stalledRelay(t).URL, "stalled")
-	rec := bounded(t, 5*time.Second, func() *httptest.ResponseRecorder {
-		return do(t, handler, http.MethodPut, "/api/webhook-inboxes/stalled", `{"reset":true}`)
-	})
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("stalled rotate = %d %s, want 500", rec.Code, rec.Body.String())
+// A stalled relay (TCP open, no response) must not hang any relay-backed
+// inbox route: each fails within a bounded time instead.
+func TestWebhookRoutesReturnWhenRelayStalls(t *testing.T) {
+	for _, tc := range []struct {
+		name, method, body string
+		want               int
+	}{
+		{"rotate", http.MethodPut, `{"reset":true}`, http.StatusInternalServerError},
+		{"revoke", http.MethodDelete, ``, http.StatusInternalServerError},
+		{"secret", http.MethodPatch, `{"secret":"s"}`, http.StatusBadGateway},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, handler := testModule(t)
+			m.relayTimeout = 100 * time.Millisecond
+			relay, _ := stalledRelay(t)
+			stalledInbox(t, m, relay.URL, "stalled")
+			rec := bounded(t, 5*time.Second, func() *httptest.ResponseRecorder {
+				return do(t, handler, tc.method, "/api/webhook-inboxes/stalled", tc.body)
+			})
+			if rec.Code != tc.want {
+				t.Fatalf("stalled %s = %d %s, want %d", tc.name, rec.Code, rec.Body.String(), tc.want)
+			}
+		})
 	}
 }
 
@@ -68,21 +91,26 @@ func TestWebhookRotateReturnsWhenRelayStalls(t *testing.T) {
 func TestWebhookStalledRotateDoesNotPinOtherInboxes(t *testing.T) {
 	m, handler := testModule(t)
 	m.relayTimeout = 300 * time.Millisecond
-	stalledInbox(t, m, stalledRelay(t).URL, "stalled")
+	relay, entered := stalledRelay(t)
+	stalledInbox(t, m, relay.URL, "stalled")
 	healthy := fakeInboxRelay(t) // answers rotates for inbox "inbox"
 	stalledInbox(t, m, healthy.URL, "inbox")
-	stalled := make(chan *httptest.ResponseRecorder, 1)
-	go func() {
-		stalled <- do(t, handler, http.MethodPut, "/api/webhook-inboxes/stalled", `{"reset":true}`)
-	}()
-	time.Sleep(50 * time.Millisecond) // let the stalled rotate take keyMu
+	stalled := start(func() *httptest.ResponseRecorder {
+		return do(t, handler, http.MethodPut, "/api/webhook-inboxes/stalled", `{"reset":true}`)
+	})
+	// The stalled rotate reached the relay, so it holds keyMu now.
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("stalled rotate never reached the relay")
+	}
 	rec := bounded(t, 3*time.Second, func() *httptest.ResponseRecorder {
 		return do(t, handler, http.MethodPut, "/api/webhook-inboxes/inbox", `{"reset":true}`)
 	})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("healthy rotate = %d %s, want 200", rec.Code, rec.Body.String())
 	}
-	if rec := <-stalled; rec.Code != http.StatusInternalServerError {
+	if rec := await(t, 3*time.Second, stalled); rec.Code != http.StatusInternalServerError {
 		t.Fatalf("stalled rotate = %d, want 500", rec.Code)
 	}
 }
@@ -92,7 +120,8 @@ func TestWebhookStalledRotateDoesNotPinOtherInboxes(t *testing.T) {
 func TestWebhookCreateReturnsWhenRelayStalls(t *testing.T) {
 	m, handler := testModule(t)
 	m.relayTimeout = 100 * time.Millisecond
-	relayURL = stalledRelay(t).URL
+	relay, _ := stalledRelay(t)
+	relayURL = relay.URL
 	rec := bounded(t, 5*time.Second, func() *httptest.ResponseRecorder {
 		return do(t, handler, http.MethodPost, "/api/webhook-inboxes", `{"name":"stalled","enrollmentToken":"enroll"}`)
 	})

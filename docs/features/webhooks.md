@@ -115,6 +115,13 @@ pending ciphertext remains decryptable only with the old identity if it is
 retained. Resetting or losing the private identity makes those deliveries
 unreadable; revoke and register a new inbox when recovery is not possible.
 
+Every relay request is bounded by a 30-second timeout. Because the relay
+records a new recipient before replying, a reset whose reply is lost may still
+have taken effect. Ocman therefore stores the new private identity before
+sending a reset, and keeps it until the relay's management view confirms
+which key is current. The reset request, the next reset or the next poll then
+adopts that key, so deliveries encrypted to it remain readable.
+
 The UI exposes only the ingestion URL, key version, owner, and aggregate
 delivery states. Management, fetch, acknowledgment, enrollment, and private
 identity credentials stay server-side. An inbox, its polling, and the routines

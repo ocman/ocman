@@ -145,10 +145,14 @@ type WebhookInbox struct {
 	FetchToken          string `json:"fetchToken"`
 	AcknowledgmentToken string `json:"acknowledgmentToken"`
 	Identity            string `json:"identity"`
-	IngestionURL        string `json:"ingestionUrl"`
-	KeyVersion          int    `json:"keyVersion"`
-	CreatedAt           int64  `json:"createdAt"`
-	SecretHeader        string `json:"secretHeader"`
+	// PendingIdentity is a rotation identity staged before its relay
+	// request went out and not yet confirmed applied. Empty when none.
+	// It is private key material and never leaves the backend.
+	PendingIdentity string `json:"-"`
+	IngestionURL    string `json:"ingestionUrl"`
+	KeyVersion      int    `json:"keyVersion"`
+	CreatedAt       int64  `json:"createdAt"`
+	SecretHeader    string `json:"secretHeader"`
 	// Secret is the shared secret deliveries must carry, kept so the UI can
 	// show it back. Empty either means none, or an inbox older than v109 whose
 	// secret only the relay knows (as a hash); SecretHeader tells them apart.
@@ -192,9 +196,9 @@ func (d *DB) GetWebhookInboxByID(ctx context.Context, id string) (WebhookInbox, 
 func (d *DB) getWebhookInbox(ctx context.Context, column, value string) (WebhookInbox, error) {
 	var inbox WebhookInbox
 	err := d.db.QueryRowContext(ctx, `SELECT id, name, routine_id, relay_url, management_token, fetch_token,
-		acknowledgment_token, identity, ingestion_url, key_version, created_at, secret_header, secret FROM webhook_inbox WHERE `+column+` = ?`, value).
+		acknowledgment_token, identity, ingestion_url, key_version, created_at, secret_header, secret, pending_identity FROM webhook_inbox WHERE `+column+` = ?`, value).
 		Scan(&inbox.ID, &inbox.Name, &inbox.RoutineID, &inbox.RelayURL, &inbox.ManagementToken, &inbox.FetchToken,
-			&inbox.AcknowledgmentToken, &inbox.Identity, &inbox.IngestionURL, &inbox.KeyVersion, &inbox.CreatedAt, &inbox.SecretHeader, &inbox.Secret)
+			&inbox.AcknowledgmentToken, &inbox.Identity, &inbox.IngestionURL, &inbox.KeyVersion, &inbox.CreatedAt, &inbox.SecretHeader, &inbox.Secret, &inbox.PendingIdentity)
 	if err != nil {
 		return WebhookInbox{}, err
 	}
@@ -203,7 +207,7 @@ func (d *DB) getWebhookInbox(ctx context.Context, column, value string) (Webhook
 
 func (d *DB) ListWebhookInboxes(ctx context.Context) ([]WebhookInbox, error) {
 	rows, err := d.db.QueryContext(ctx, `SELECT id, name, routine_id, relay_url, management_token, fetch_token,
-		acknowledgment_token, identity, ingestion_url, key_version, created_at, secret_header, secret FROM webhook_inbox ORDER BY name COLLATE NOCASE, id`)
+		acknowledgment_token, identity, ingestion_url, key_version, created_at, secret_header, secret, pending_identity FROM webhook_inbox ORDER BY name COLLATE NOCASE, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +216,7 @@ func (d *DB) ListWebhookInboxes(ctx context.Context) ([]WebhookInbox, error) {
 	for rows.Next() {
 		var inbox WebhookInbox
 		if err := rows.Scan(&inbox.ID, &inbox.Name, &inbox.RoutineID, &inbox.RelayURL, &inbox.ManagementToken, &inbox.FetchToken,
-			&inbox.AcknowledgmentToken, &inbox.Identity, &inbox.IngestionURL, &inbox.KeyVersion, &inbox.CreatedAt, &inbox.SecretHeader, &inbox.Secret); err != nil {
+			&inbox.AcknowledgmentToken, &inbox.Identity, &inbox.IngestionURL, &inbox.KeyVersion, &inbox.CreatedAt, &inbox.SecretHeader, &inbox.Secret, &inbox.PendingIdentity); err != nil {
 			return nil, err
 		}
 		result = append(result, inbox)
@@ -233,9 +237,18 @@ func (d *DB) UpdateWebhookInboxSecret(ctx context.Context, id, secretHeader, sec
 	return err
 }
 
-// UpdateWebhookInboxKey records a rotated identity and key version only.
+// UpdateWebhookInboxKey records a rotated identity and key version only,
+// and clears any staged pending key: this call is that key's confirmation.
 func (d *DB) UpdateWebhookInboxKey(ctx context.Context, id, identity string, keyVersion int) error {
-	_, err := d.db.ExecContext(ctx, `UPDATE webhook_inbox SET identity = ?, key_version = ? WHERE id = ?`, identity, keyVersion, id)
+	_, err := d.db.ExecContext(ctx, `UPDATE webhook_inbox SET identity = ?, key_version = ?, pending_identity = '' WHERE id = ?`, identity, keyVersion, id)
+	return err
+}
+
+// SetWebhookInboxPendingKey stages (or clears, with "") the identity of a
+// rotation about to be sent to the relay, so the private key survives a
+// timeout or restart between the relay's commit and ocman's confirmation.
+func (d *DB) SetWebhookInboxPendingKey(ctx context.Context, id, pending string) error {
+	_, err := d.db.ExecContext(ctx, `UPDATE webhook_inbox SET pending_identity = ? WHERE id = ?`, pending, id)
 	return err
 }
 

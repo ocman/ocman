@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"filippo.io/age"
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/share"
 	"github.com/ocman/ocman/internal/state"
@@ -173,52 +172,6 @@ func (m *Module) revokeInbox(w http.ResponseWriter, r *http.Request, inbox state
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (m *Module) rotateInbox(w http.ResponseWriter, r *http.Request, inbox state.WebhookInbox) {
-	var req struct {
-		Recipient string `json:"recipient"`
-		Reset     bool   `json:"reset"`
-	}
-	if !httpx.ReadJSON(w, r, httpx.MaxRequestBody, &req) {
-		return
-	}
-	if req.Reset {
-		req.Recipient = ""
-	}
-	// Serialize rotations so two resets can't leave the relay on one
-	// recipient and state.db holding the other identity.
-	m.keyMu.Lock()
-	defer m.keyMu.Unlock()
-	fresh, err := m.store.GetWebhookInboxByID(r.Context(), inbox.ID)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	inbox = fresh
-	if req.Recipient == "" {
-		id, err := age.GenerateX25519Identity()
-		if err != nil {
-			httpx.ServerError(w, "generating webhook key", err)
-			return
-		}
-		req.Recipient = id.Recipient().String()
-		inbox.Identity = id.String()
-	}
-	version, err := m.relayClient(inbox.RelayURL).RotateInbox(r.Context(), inbox.ID, inbox.ManagementToken, req.Recipient)
-	if err != nil {
-		httpx.ServerError(w, "rotating webhook inbox", err)
-		return
-	}
-	inbox.KeyVersion = version
-	if err := m.store.UpdateWebhookInboxKey(r.Context(), inbox.ID, inbox.Identity, version); err != nil {
-		httpx.ServerError(w, "saving webhook key", err)
-		return
-	}
-	httpx.WriteJSON(w, struct {
-		KeyVersion int  `json:"keyVersion"`
-		Reset      bool `json:"reset"`
-	}{version, req.Reset})
 }
 
 // replaceSecret changes the secret on the relay, then records it. The

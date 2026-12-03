@@ -126,13 +126,18 @@ func (p *Poller) Poll(ctx context.Context) error {
 	case err == nil:
 		p.Inbox = inbox
 	}
-	identity, err := age.ParseX25519Identity(p.Inbox.Identity)
-	if err != nil {
-		return fmt.Errorf("parsing webhook identity: %w", err)
-	}
 	client := share.NewRelayClient(p.Inbox.RelayURL)
 	if p.HTTP != nil {
 		client.HTTP = p.HTTP
+	}
+	// A rotation staged before its request timed out may have committed on
+	// the relay in the meantime. Adopt its identity so deliveries accepted
+	// under the new recipient can be decrypted. Never discard here: this
+	// view cannot tell a committed rotation from one still in flight.
+	p.Inbox = reconcilePendingKey(ctx, p.Store, client, p.Inbox, false)
+	identity, err := age.ParseX25519Identity(p.Inbox.Identity)
+	if err != nil {
+		return fmt.Errorf("parsing webhook identity: %w", err)
 	}
 	cursor := ""
 	for {
