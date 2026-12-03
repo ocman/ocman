@@ -26,6 +26,14 @@ func (m *Module) relayClient(baseURL string) share.RelayClient {
 	return share.NewRelayClient(baseURL)
 }
 
+// relayBudget bounds all relay I/O of one locked operation together.
+func (m *Module) relayBudget() time.Duration {
+	if m.relayTimeout > 0 {
+		return m.relayTimeout
+	}
+	return share.RequestTimeout
+}
+
 // InboxView is an inbox without its relay credentials or private key.
 // Secret is the user's own shared secret, shown back so it can be checked.
 type InboxView struct {

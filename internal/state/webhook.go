@@ -237,19 +237,33 @@ func (d *DB) UpdateWebhookInboxSecret(ctx context.Context, id, secretHeader, sec
 	return err
 }
 
-// UpdateWebhookInboxKey records a rotated identity and key version only,
-// and clears any staged pending key: this call is that key's confirmation.
+// UpdateWebhookInboxKey records a rotated identity and key version only. A
+// staged key is left alone: only PromoteWebhookInboxPendingKey consumes it.
 func (d *DB) UpdateWebhookInboxKey(ctx context.Context, id, identity string, keyVersion int) error {
-	_, err := d.db.ExecContext(ctx, `UPDATE webhook_inbox SET identity = ?, key_version = ?, pending_identity = '' WHERE id = ?`, identity, keyVersion, id)
+	_, err := d.db.ExecContext(ctx, `UPDATE webhook_inbox SET identity = ?, key_version = ? WHERE id = ?`, identity, keyVersion, id)
 	return err
 }
 
-// SetWebhookInboxPendingKey stages (or clears, with "") the identity of a
-// rotation about to be sent to the relay, so the private key survives a
-// timeout or restart between the relay's commit and ocman's confirmation.
+// SetWebhookInboxPendingKey stages the identity of a rotation about to be
+// sent to the relay, so the private key survives a timeout or restart
+// between the relay's commit and ocman's confirmation.
 func (d *DB) SetWebhookInboxPendingKey(ctx context.Context, id, pending string) error {
 	_, err := d.db.ExecContext(ctx, `UPDATE webhook_inbox SET pending_identity = ? WHERE id = ?`, pending, id)
 	return err
+}
+
+// PromoteWebhookInboxPendingKey makes the staged identity live, but only
+// while it is still the staged one and the stored key is older than
+// keyVersion. It reports whether it changed the row, so a caller holding a
+// stale snapshot can never overwrite a reset that completed meanwhile.
+func (d *DB) PromoteWebhookInboxPendingKey(ctx context.Context, id, pending string, keyVersion int) (bool, error) {
+	res, err := d.db.ExecContext(ctx, `UPDATE webhook_inbox SET identity = pending_identity, key_version = ?, pending_identity = ''
+		WHERE id = ? AND pending_identity = ? AND pending_identity != '' AND key_version < ?`, keyVersion, id, pending, keyVersion)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
 }
 
 // DeleteWebhookInboxByID removes an inbox and its subscriptions. Deletion is

@@ -51,7 +51,9 @@ func testModule(t *testing.T) (*Module, http.Handler) {
 func do(t *testing.T, handler http.Handler, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+	// t.Context ends before cleanup, so a request a failed assertion left
+	// waiting on a relay is cancelled rather than outliving the test.
+	handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body)))
 	return rec
 }
 

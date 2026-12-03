@@ -118,9 +118,11 @@ unreadable; revoke and register a new inbox when recovery is not possible.
 Every relay request is bounded by a 30-second timeout. Because the relay
 records a new recipient before replying, a reset whose reply is lost may still
 have taken effect. Ocman therefore stores the new private identity before
-sending a reset, and keeps it until the relay's management view confirms
-which key is current. The reset request, the next reset or the next poll then
-adopts that key, so deliveries encrypted to it remain readable.
+sending a reset and keeps it until the relay confirms it: by replying, or by
+naming its recipient in the inbox's management view. Until then a retried
+reset sends the same key again instead of a new one. The reset request, the
+next reset or the next poll adopts the key once confirmed, so deliveries
+encrypted to it remain readable.
 
 The UI exposes only the ingestion URL, key version, owner, and aggregate
 delivery states. Management, fetch, acknowledgment, enrollment, and private
