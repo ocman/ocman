@@ -91,11 +91,9 @@ func (s *Service) ResolvePlatformID(ctx context.Context, platformID string) (str
 	return id, err
 }
 
-// DirectoryCatalog resolves the platform the same way Create does.
+// DirectoryCatalog resolves the platform the same way Create does. A catalog
+// can omit the directory to read the owner's default location before a clone.
 func (s *Service) DirectoryCatalog(ctx context.Context, platformID string, req platforms.DirectoryCatalogRequest) (*platforms.DirectoryCatalog, string, error) {
-	if req.Directory == "" {
-		return nil, "", validation("directory is required")
-	}
 	adapter, routeID, err := s.catalogAdapter(ctx, platformID)
 	if err != nil {
 		return nil, "", err

@@ -53,10 +53,12 @@ Ocman suggests `~/src/<host>/<repository>` on that machine. HTTPS and SSH URLs
 are supported; embedded HTTPS credentials are removed. The destination must not
 already exist, even if it is empty.
 
-Confirming only saves the choice in the conversation draft. The first prompt
-clones the repository on the selected machine, then starts the session in that
-checkout. Clone progress and errors appear below the prompt. Reloading keeps
-the choice, and a failed clone leaves the prompt available for an explicit retry.
+Confirming only saves the choice in the conversation draft. You can pick a
+model from the selected machine before the checkout exists. Models that require
+repository configuration may only appear after cloning. The first prompt clones
+the repository on the selected machine, then starts the session in that checkout.
+Clone progress and errors appear below the prompt. Reloading keeps the machine
+and model choices, and a failed clone leaves the prompt available for an explicit retry.
 If cloning succeeds but launching fails, retry reuses that completed clone.
 
 The destination machine needs Git, repository access, and its own credentials.
@@ -74,6 +76,8 @@ sequenceDiagram
     Owner-->>Hub: Validated URL and absolute destination
     Hub-->>Browser: Clone plan
     Note over Browser: Confirm and save in shared draft storage
+    Browser->>Hub: Prepare catalog for pending clone
+    Hub->>Owner: Read models without scoping to the missing checkout
     Browser->>Hub: First prompt with clone consent
     Hub->>Owner: Host.CloneProject over gRPC
     Owner->>Owner: Clone using owner-local Git credentials
@@ -231,7 +235,7 @@ conversation at that machine's matching checkout; the draft text stays and
 no session is created by the switch. Matching uses every Git fetch remote,
 so checkout paths and remote names can differ. One shared upstream is enough,
 including when a fork's `upstream` matches another checkout's `origin`.
-Machines without a matching project are disabled.
+For machines without a matching project, review and confirm a clone plan first.
 Remove any attachments before switching machines; uploaded files belong to
 the original host. The first prompt creates the session on the selected
 machine, and from then on it stays on its owner.

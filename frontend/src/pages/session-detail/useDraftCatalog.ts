@@ -6,7 +6,7 @@ import { prepareDraftCatalog, type DraftCatalog } from './draftCatalog';
 import { basePlatform, splitModelRef } from '../../lib/modelRef';
 
 // Optional model discovery enriches the picker, never the submission gate.
-export function useDraftCatalog(target: NewSessionTarget, key: string, request: string): {
+export function useDraftCatalog(target: NewSessionTarget, key: string, request: string, pendingClone = false): {
   catalog: DraftCatalog | undefined; defaultCatalog: DraftCatalog | undefined; catalogReady: boolean; catalogError: string;
 } {
   const { directory, remoteId, platform } = target;
@@ -16,7 +16,7 @@ export function useDraftCatalog(target: NewSessionTarget, key: string, request: 
   const [failure, setFailure] = useState<{ request: string; message: string }>();
   useEffect(() => {
     const controller = new AbortController();
-    const target = { directory, remoteId, platform };
+    const target = { directory, remoteId, platform, ...(pendingClone ? { pendingClone } : {}) };
     Promise.all([
       api.prepareSession({ ...target, selectedOnly: true }, controller.signal),
       loadProjectSettings(directory, remoteId),
@@ -42,7 +42,7 @@ export function useDraftCatalog(target: NewSessionTarget, key: string, request: 
       setFailure({ request, message: err instanceof Error ? err.message : String(err) });
     });
     return () => controller.abort();
-  }, [directory, remoteId, platform, key, request]);
+  }, [directory, remoteId, platform, key, request, pendingClone]);
   const selected = prepared?.key === key ? prepared.catalog : cached;
   const catalog = useMemo(() => selected && inventory?.request === request ? { ...selected, models: inventory.models } : selected, [selected, inventory, request]);
   return {

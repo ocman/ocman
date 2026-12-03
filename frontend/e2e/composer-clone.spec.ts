@@ -17,10 +17,16 @@ for (const width of [1280, 390]) test(`clone confirmation, reload and first subm
   await page.route('**/api/sessions/plan-clone', (route) => route.fulfill({ json: {
     url, directory: route.request().postDataJSON().directory || '/remote/src/repo',
   } }));
-  await page.route('**/api/sessions/prepare', (route) => route.fulfill({ json: {
-    platform: route.request().postDataJSON().platform || source.platform,
-    defaultAgent: 'build', agents: [{ name: 'build' }], commands: [], models: { hasProviders: true, models: [] }, liveConnection: true,
-  } }));
+  await page.route('**/api/sessions/prepare', (route) => {
+    const request = route.request().postDataJSON();
+    const remote = request.remoteId === target.remoteId;
+    if (remote && !request.pendingClone) return route.fulfill({ status: 404, body: 'Location does not exist' });
+    return route.fulfill({ json: {
+      platform: request.platform || source.platform,
+      defaultAgent: 'build', agents: [{ name: 'build' }], commands: [], liveConnection: true,
+      models: { hasProviders: true, models: remote ? [{ provider: 'remote', model: 'review', modelName: 'Remote Review', isAvailable: true }] : [] },
+    } });
+  });
   await page.route('**/api/git/info*', (route) => route.fulfill({ json: {} }));
   await page.route('**/api/worktree/list*', (route) => route.fulfill({ json: { worktrees: [] } }));
   const starts: unknown[] = [];
@@ -57,11 +63,13 @@ for (const width of [1280, 390]) test(`clone confirmation, reload and first subm
     const request = response.request();
     if (request.method() !== 'PUT' || !new URL(request.url()).pathname.startsWith('/api/session-drafts/')) return false;
     const body = request.postDataJSON();
-    return response.ok() && body.text === 'Continue on the build box' && body.directory === destination && body.remoteId === target.remoteId && body.clone?.url === url;
+    return response.ok() && body.text === 'Continue on the build box' && body.directory === destination && body.remoteId === target.remoteId && body.clone?.url === url && body.model === 'remote/review';
   });
   await dialog.getByRole('button', { name: 'Use machine and clone on submit' }).click();
   await expect(page).toHaveURL(/remoteId=clone-box/);
   await expect(composer).toHaveValue('Continue on the build box');
+  await page.getByTestId('conversation-composer').getByRole('button', { name: 'Model', exact: true }).click({ timeout: 5000 });
+  await page.getByRole('dialog', { name: /Select a model/ }).getByRole('option', { name: 'Remote Review remote' }).click();
   expect(page.url()).not.toContain('cloneUrl');
   expect(starts).toHaveLength(0);
   await (await persisted).finished();
@@ -69,6 +77,7 @@ for (const width of [1280, 390]) test(`clone confirmation, reload and first subm
   const draftId = new URL(page.url()).searchParams.get('draftId')!;
   await expect(composer).toHaveValue('Continue on the build box');
   await expect(page.getByText(`On first submission, clone ${url}`, { exact: false })).toBeVisible();
+  await expect(page.getByTestId('conversation-composer').getByRole('button', { name: 'Remote Review' })).toBeVisible();
   await composer.press('Enter');
   await expect(page.getByRole('alert').filter({ hasText: 'Clone failed' }).first()).toBeVisible();
   await expect(composer).toHaveValue('Continue on the build box');
@@ -76,7 +85,7 @@ for (const width of [1280, 390]) test(`clone confirmation, reload and first subm
   await composer.press('Enter');
   await expect(page).toHaveURL(new RegExp(`/session/${draftId}$`));
   expect(starts).toHaveLength(2);
-  for (const start of starts) expect(start).toMatchObject({ directory: destination, remoteId: target.remoteId, platform: target.platform, cloneUrl: url, worktree: false, send: { message: 'Continue on the build box' } });
+  for (const start of starts) expect(start).toMatchObject({ directory: destination, remoteId: target.remoteId, platform: target.platform, cloneUrl: url, worktree: false, send: { message: 'Continue on the build box', model: 'remote/review' } });
 });
 
 test('browser Back submits from the original checkout without stale clone consent', async ({ mockedPage: page }) => {

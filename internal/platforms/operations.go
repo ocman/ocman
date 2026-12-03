@@ -304,7 +304,8 @@ type SessionModelsResponse struct {
 }
 
 // DirectoryCatalogRequest names the directory a new conversation will start
-// in. Port, when known (the caller just ensured the instance), pins the
+// in. An empty directory reads the owner's default location before a clone.
+// Port, when known (the caller just ensured the instance), pins the
 // instance so a freshly launched one is not missed by cached discovery.
 type DirectoryCatalogRequest struct {
 	Directory string `json:"directory"`

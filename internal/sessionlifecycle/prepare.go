@@ -13,6 +13,7 @@ func (m *Module) HandlePrepareSession(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Target
 		SelectedOnly bool `json:"selectedOnly"`
+		PendingClone bool `json:"pendingClone"`
 	}
 	if !httpx.ReadJSON(w, r, httpx.MaxRequestBody, &req) || !req.Validate(w) {
 		return
@@ -24,7 +25,13 @@ func (m *Module) HandlePrepareSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sessions := m.d.Sessions()
-	catalog, platformID, err := sessions.DirectoryCatalog(r.Context(), req.Platform, platforms.DirectoryCatalogRequest{Directory: req.Directory})
+	catalogDirectory := req.Directory
+	if req.PendingClone {
+		// The checkout does not exist yet. Ask the same owner for its
+		// default-location catalog, without creating or opening the destination.
+		catalogDirectory = ""
+	}
+	catalog, platformID, err := sessions.DirectoryCatalog(r.Context(), req.Platform, platforms.DirectoryCatalogRequest{Directory: catalogDirectory})
 	if err != nil {
 		writeSessionError(w, "preparing session", err)
 		return
@@ -32,11 +39,15 @@ func (m *Module) HandlePrepareSession(w http.ResponseWriter, r *http.Request) {
 	if catalog == nil {
 		catalog = &platforms.DirectoryCatalog{}
 	}
-	if catalog.Agents == nil {
-		catalog.Agents = []platforms.AgentCatalogEntry{}
+	agents, commands, defaultAgent := catalog.Agents, catalog.Commands, catalog.DefaultAgent
+	if req.PendingClone {
+		agents, commands, defaultAgent = nil, nil, ""
 	}
-	if catalog.Commands == nil {
-		catalog.Commands = []platforms.SlashCommandEntry{}
+	if agents == nil {
+		agents = []platforms.AgentCatalogEntry{}
+	}
+	if commands == nil {
+		commands = []platforms.SlashCommandEntry{}
 	}
 	if catalog.Models == nil {
 		catalog.Models = &platforms.SessionModelsResponse{Models: []platforms.SessionModel{}}
@@ -49,7 +60,7 @@ func (m *Module) HandlePrepareSession(w http.ResponseWriter, r *http.Request) {
 	if req.SelectedOnly {
 		catalog.Models.Models = tagCatalogModels(kind, catalog.Models.Models)
 	} else {
-		catalog.Models.Models = m.machineModels(r.Context(), platformID, kind, req.Directory, catalog.Models.Models)
+		catalog.Models.Models = m.machineModels(r.Context(), platformID, kind, catalogDirectory, catalog.Models.Models)
 	}
 	if sessions != nil {
 		for i := range catalog.Models.Models {
@@ -61,10 +72,10 @@ func (m *Module) HandlePrepareSession(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, map[string]any{
 		"platform":            platformID,
-		"agents":              catalog.Agents,
-		"commands":            catalog.Commands,
+		"agents":              agents,
+		"commands":            commands,
 		"models":              catalog.Models,
-		"defaultAgent":        catalog.DefaultAgent,
+		"defaultAgent":        defaultAgent,
 		"defaultModel":        platforms.QualifyModel(kind, catalog.DefaultModel),
 		"projectDefaultModel": m.d.ProjectDefaultModel(r.Context(), req.Directory),
 		"liveConnection":      catalog.LiveConnection,

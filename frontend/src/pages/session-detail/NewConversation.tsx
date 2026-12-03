@@ -85,17 +85,8 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
   const seedNewSession = useApiStore((state) => state.seedNewSession);
   const openWorktreeForm = useUiStore((state) => state.openWorktreeForm);
   const worktreesCapable = useWorktreeLaunch(remoteId);
-  const eligibility = useWorktreeEligibility(directory, remoteId, !!savedSelections?.clone);
-  const catalogKey = JSON.stringify([remoteId, directory, params.platform]);
-  const [catalogAttempt, setCatalogAttempt] = useState(0);
-  const settingsRevision = useSettingsRevision();
-  const catalogRequest = JSON.stringify([catalogKey, catalogAttempt, settingsRevision]);
-  const { catalog, defaultCatalog, catalogReady, catalogError } = useDraftCatalog({ directory, remoteId, platform: params.platform }, catalogKey, catalogRequest);
-  const platform = catalog?.platform || params.platform;
-  const caps = usePlatformCapabilities(platform);
   const { selectedModel, setSelectedModel, selectedAgent, setSelectedAgent, selectedReasoning, setSelectedReasoning,
     targetPick, setTarget, permissionMode, setPermissionMode, selectConnection } = useConversationSelections(params, savedSelections, navigate);
-  const target = targetPick || catalog?.defaults?.worktree || 'worktree';
   const [error, setError] = useState('');
   // The submitted prompt, shown as the conversation's first message while
   // the session starts. Keyed by route so a machine switch mid-start hides it.
@@ -104,6 +95,16 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
   const inFlight = useRef<number | undefined>(undefined);
   const { cloneURL, machineSource, onMachineChange, saveDraft } = useDraftMachine(params,
     { model: selectedModel, agent: selectedAgent, reasoning: selectedReasoning, target: targetPick, permissionMode: permissionMode === 'default' ? undefined : permissionMode }, () => inFlight.current !== undefined, navigate);
+  const pendingClone = !!cloneURL;
+  const eligibility = useWorktreeEligibility(directory, remoteId, pendingClone);
+  const catalogKey = JSON.stringify([remoteId, directory, params.platform, pendingClone]);
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const settingsRevision = useSettingsRevision();
+  const catalogRequest = JSON.stringify([catalogKey, catalogAttempt, settingsRevision]);
+  const { catalog, defaultCatalog, catalogReady, catalogError } = useDraftCatalog({ directory, remoteId, platform: params.platform }, catalogKey, catalogRequest, pendingClone);
+  const platform = catalog?.platform || params.platform;
+  const caps = usePlatformCapabilities(platform);
+  const target = targetPick || catalog?.defaults?.worktree || 'worktree';
   const active = useRef(false);
   const generation = useRef(0);
   const readyWaiters = useRef<{ resolve: (value: Ready) => void; reject: (err: Error) => void }[]>([]);
