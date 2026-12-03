@@ -15,13 +15,17 @@ import (
 // New untrusted subscriptions are therefore rejected at subscribe time
 // past maxBroadcastSubscribers; live subscribers are never evicted.
 
-// maxBroadcastSubscribers bounds total hub membership: browser
-// /api/events clients plus the server's own internal streams. One
-// browser tab holds exactly one connection (the frontend shares a
-// reference-counted EventSource per tab), so realistic multi-tab and
-// mobile usage sits in the single digits; 64 matches the
-// client-activity endpoint's maxClientActivityClients precedent and
-// leaves room for shared instances while bounding worst-case fan-out.
+// maxBroadcastSubscribers is the admission threshold for new
+// subscriptions, measured against current hub membership (browser
+// /api/events clients plus the server's own internal streams). It
+// bounds admission, not absolute totals — internal fixed-size streams
+// register uncapped — but internal membership is fixed once hosts are
+// connected, so in practice it also bounds the total. One browser tab
+// holds exactly one connection (the frontend shares a reference-counted
+// EventSource per tab), so realistic multi-tab and mobile usage sits in
+// the single digits; 64 matches the client-activity endpoint's
+// maxClientActivityClients precedent and leaves room for shared
+// instances while bounding worst-case fan-out.
 const maxBroadcastSubscribers = 64
 
 // newSub builds a subscriber and its idempotent unsubscribe func. The

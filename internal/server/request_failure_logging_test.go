@@ -63,3 +63,49 @@ func TestExpectedRequestStatusesStayQuiet(t *testing.T) {
 		t.Fatalf("routine requests produced operator noise: %v", entries)
 	}
 }
+
+// A 5xx that declares itself expected backpressure (headerExpectedRejection,
+// e.g. the /api/events admission cap) never reaches WARN — a reconnect
+// storm must not bury genuine warnings — while an unmarked 5xx still
+// warns exactly as before.
+func TestExpectedRejection5xxStaysBelowWarn(t *testing.T) {
+	oldHooks := log.StandardLogger().ReplaceHooks(make(log.LevelHooks))
+	oldLevel := log.GetLevel()
+	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(oldHooks); log.SetLevel(oldLevel) })
+	hook := logtest.NewGlobal()
+	reject := func(w http.ResponseWriter, marked bool) {
+		if marked {
+			w.Header().Set(headerExpectedRejection, "sse-at-cap")
+		}
+		http.Error(w, "too many event subscribers: maximum is 64", http.StatusServiceUnavailable)
+	}
+	run := func(marked bool) {
+		log.SetLevel(log.InfoLevel)
+		hook.Reset()
+		h := withRequestTiming(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { reject(w, marked) }))
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/events", nil))
+	}
+	t.Run("marked stays quiet at info", func(t *testing.T) {
+		run(true)
+		if entries := hook.AllEntries(); len(entries) != 0 {
+			t.Fatalf("expected rejection warned: %v", entries)
+		}
+	})
+	t.Run("marked visible at debug", func(t *testing.T) {
+		log.SetLevel(log.DebugLevel)
+		hook.Reset()
+		h := withRequestTiming(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { reject(w, true) }))
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/events", nil))
+		entries := hook.AllEntries()
+		if len(entries) != 1 || entries[0].Level != log.DebugLevel {
+			t.Fatalf("expected rejection not debug-visible: %v", entries)
+		}
+	})
+	t.Run("unmarked still warns", func(t *testing.T) {
+		run(false)
+		entries := hook.AllEntries()
+		if len(entries) != 1 || entries[0].Level != log.WarnLevel {
+			t.Fatalf("unmarked 503 lost its warning: %v", entries)
+		}
+	})
+}

@@ -304,6 +304,10 @@ func (s *Server) handleGlobalEvents(w http.ResponseWriter, r *http.Request) {
 	// recovers once capacity frees.
 	sub, unsub, err := s.broadcastHub.subscribeLimited()
 	if err != nil {
+		// Expected backpressure, not a failure: the marker keeps the
+		// timing middleware at DEBUG so a reconnect storm cannot bury
+		// genuine warnings. The hub-unavailable 503 above stays WARN.
+		w.Header().Set(headerExpectedRejection, "sse-at-cap")
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}

@@ -99,6 +99,9 @@ func TestHandleGlobalEventsRejectsOverCap(t *testing.T) {
 		if ct := rr.Header().Get("Content-Type"); strings.Contains(ct, "text/event-stream") {
 			t.Fatalf("a rejection must not be an SSE stream, Content-Type = %q", ct)
 		}
+		if rr.Header().Get(headerExpectedRejection) == "" {
+			t.Fatal("a capacity rejection must be marked expected so request logging stays quiet")
+		}
 		if !strings.Contains(rr.Body.String(), fmt.Sprint(maxBroadcastSubscribers)) {
 			t.Fatalf("body %q must explain the cap", rr.Body)
 		}

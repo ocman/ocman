@@ -310,9 +310,18 @@ func noiseSkip(path string) bool {
 	return false
 }
 
+// headerExpectedRejection marks a 5xx response that is deliberate
+// backpressure rather than a server failure — e.g. the /api/events
+// admission cap — so the timing middleware below keeps it at DEBUG.
+// WARN stays reserved for genuine failures: expected client errors
+// must not generate warning noise (backend guide).
+const headerExpectedRejection = "X-Ocman-Expected"
+
 // withRequestTiming wraps an http.Handler with structured per-request
 // timing logs. Server failures log at WARN so their request context is visible
 // without debug logging. Other responses stay at DEBUG to avoid polling noise.
+// A 5xx carrying headerExpectedRejection is expected backpressure and stays
+// at DEBUG.
 //
 // Also attaches a per-request srvtiming.Collector to the request context
 // and emits the accumulated entries as a Server-Timing response
@@ -370,8 +379,12 @@ func withRequestTimingClock(next http.Handler, now func() time.Time) http.Handle
 			msg = fmt.Sprintf("slow endpoint: %s", r.URL.Path)
 		}
 		if rec.status >= http.StatusInternalServerError {
-			level = log.WarnLevel
-			msg = "request failed"
+			if rec.Header().Get(headerExpectedRejection) != "" {
+				msg = "request rejected" // expected backpressure, not a failure
+			} else {
+				level = log.WarnLevel
+				msg = "request failed"
+			}
 		}
 		log.WithFields(fields).Log(level, msg)
 	})
