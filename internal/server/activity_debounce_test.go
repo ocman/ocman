@@ -144,6 +144,32 @@ func TestSessionActivityTerminalEventsFlushImmediately(t *testing.T) {
 	}
 }
 
+// Completion and status reach the browser as their own events, not as an
+// activity type, so an open activity window must never delay them.
+func TestSessionActivityWindowDoesNotDelayStatusEvents(t *testing.T) {
+	srv := &Server{broadcastHub: newBroadcastHub()}
+	sub, unsubscribe := srv.broadcastHub.subscribe()
+	defer unsubscribe()
+
+	srv.broadcastGlobalEvent("ocman.session.activity", activityEventPayload("s1", 1_700_000_001))
+	status, _ := json.Marshal(map[string]any{
+		"sessionID": "s1", "platform": "opencode", "patch": map[string]string{"status": "idle"},
+	})
+	srv.broadcastGlobalEvent("ocman.session.status", status)
+
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case ev := <-sub.ch:
+			if ev.event == "ocman.session.status" {
+				return
+			}
+		case <-deadline:
+			t.Fatal("status event was held behind an open activity window")
+		}
+	}
+}
+
 // An event that cannot be attributed to a session must not be swallowed by
 // the debounce: it publishes through the normal path unchanged.
 func TestSessionActivityUnattributableEventsPublishImmediately(t *testing.T) {
@@ -205,12 +231,15 @@ func TestSessionActivityStopJoinsInFlightFlush(t *testing.T) {
 		<-release
 	}
 
+	// The real timer callback must be the one that enters the publication
+	// stub: the join contract covers what shutdown actually waits for.
 	srv.broadcastGlobalEvent("ocman.session.activity", activityEventPayload("s1", 1_700_000_001))
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the debounce timer never published")
+	}
 
-	// Close the window in the background so the publication enters the
-	// override, then stop while it is running.
-	go srv.closeAllActivityWindows()
-	<-entered
 	stopped := make(chan struct{})
 	go func() {
 		srv.stopSessionActivity()

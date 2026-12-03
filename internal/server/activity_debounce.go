@@ -16,13 +16,15 @@ const sessionActivityEvent = "ocman.session.activity"
 // 5-second snapshot reconciliation as the floor.
 const activityDebounceWindow = 300 * time.Millisecond
 
-// activityTerminalTypes are the activity types that must publish
-// immediately: they end the running state, and the browser shows a terminal
-// marker and stops the "still working" animation on them. Holding one for a
-// window would show a finished session as running.
+// activityTerminalTypes are activity payload types that must publish
+// immediately: they end the running state. The production watcher today
+// sends none of them (completion arrives as ocman.session.changed, which is
+// never debounced), so this is the documented contract for producers that
+// carry a type: holding a terminal marker for a window would show a
+// finished session as running.
 var activityTerminalTypes = map[string]bool{
-	"session.idle":   true,
-	"session.error":  true,
+	"session.idle":    true,
+	"session.error":   true,
 	"session.deleted": true,
 }
 
