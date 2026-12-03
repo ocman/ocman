@@ -113,34 +113,6 @@ func coalesceKey(event string, data []byte) string {
 	return event
 }
 
-// subscribe registers a new subscriber and returns it plus an unsubscribe
-// func. The channel is buffered so a brief consumer stall doesn't
-// immediately drop events.
-func (h *broadcastHub) subscribe() (*broadcastSub, func()) {
-	sub := &broadcastSub{
-		ch:      make(chan broadcastEvent, 16),
-		wake:    make(chan struct{}, 1),
-		pending: make(map[string]broadcastEvent),
-	}
-	h.mu.Lock()
-	h.subs[sub] = struct{}{}
-	h.mu.Unlock()
-
-	var once sync.Once
-	unsub := func() {
-		once.Do(func() {
-			h.mu.Lock()
-			delete(h.subs, sub)
-			h.mu.Unlock()
-			sub.mu.Lock()
-			sub.closed = true
-			sub.mu.Unlock()
-			close(sub.ch)
-		})
-	}
-	return sub, unsub
-}
-
 // broadcast delivers event to every current subscriber. Never blocks a
 // producer. Non-coalescing events are dropped on a full buffer (the
 // notify poll is the backstop); coalescing events are instead parked as
@@ -317,19 +289,32 @@ func (s *Server) handleGlobalEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if _, ok := w.(http.Flusher); !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+
+	// Admission before any streaming starts: past the hub's cap new
+	// clients get 503 instead of joining, so a reconnect storm cannot
+	// grow membership — and every live subscriber keeps its stream.
+	// 503 is the deliberate choice: fatal to the native EventSource
+	// (readyState CLOSED, the browser does not retry), yet retryable at
+	// the app level — the frontend's onerror handler reconnects on its
+	// own exponential backoff (useGlobalEvents), so a rejected tab
+	// recovers once capacity frees.
+	sub, unsub, err := s.broadcastHub.subscribeLimited()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	defer unsub()
+
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 
-	if _, ok := w.(http.Flusher); !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-		return
-	}
 	rc := http.NewResponseController(w)
-
-	sub, unsub := s.broadcastHub.subscribe()
-	defer unsub()
 
 	// Initial flush so the client's EventSource transitions to the
 	// open state immediately rather than waiting for the first event.

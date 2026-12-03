@@ -269,6 +269,12 @@ sequenceDiagram
   stream's open runs the usual reconnect reconciliation and skips any
   pending backoff. The hub maps platform bytes into the conversation stream
   only as whole SSE frames, so synthetic events never land inside one.
+- The global stream has admission control: `/api/events` rejects a new
+  subscriber with 503 while the hub already holds `maxBroadcastSubscribers`
+  (64) subscriptions, so a reconnect storm cannot grow the per-publication
+  fan-out without bound. Live subscribers are never evicted; the rejected
+  tab treats the response as a closed stream and retries on its usual
+  reconnect backoff.
 - A permission reply that lands while the stream is down is never replayed.
   While a permission prompt is open, the page polls
   `GET /api/session/{id}/permissions?refresh=1&platform=…`. The `platform`
