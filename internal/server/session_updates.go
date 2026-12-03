@@ -101,7 +101,7 @@ func (s *Server) versionSessionEvent(event string, data []byte) []byte {
 }
 
 func (s *Server) broadcastSidebarChanged(platform, id string) {
-	s.sessionSnapshots.invalidate()
+	s.sessionSnapshots.invalidateSoon()
 	if !s.enqueueSidebarChange(platform, id) {
 		s.broadcastSessionPatch(platform, id, nil)
 	}

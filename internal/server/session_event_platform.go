@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -15,12 +16,8 @@ func (s *Server) publicSessionPlatform(platform, id string) (string, bool) {
 	if s == nil || s.registry == nil || id == "" {
 		return platform, true
 	}
-	if s.stateDB != nil {
-		catalogue, err := sessioncatalog.New(s.stateDB)
-		if err != nil {
-			return "", false
-		}
-		row, err := catalogue.GetCanonical(s.lifetime(), id)
+	if s.stateDB != nil || s.canonicalRow != nil {
+		row, err := s.canonicalSessionRow(s.lifetime(), id)
 		if err == nil {
 			_, key, ok := s.registry.PlatformForCanonicalSource(s.lifetime(), row.OwnerID, row.Platform, row.SourceKey)
 			if !ok {
@@ -43,6 +40,20 @@ func (s *Server) publicSessionPlatform(platform, id string) (string, bool) {
 		return "", false
 	}
 	return platform, true
+}
+
+// canonicalSessionRow reads persisted provenance for one session ID. The
+// canonicalRow seam lets tests count identity reads; production always
+// runs the catalogue on top of state.db.
+func (s *Server) canonicalSessionRow(ctx context.Context, id string) (sessioncatalog.Session, error) {
+	if s.canonicalRow != nil {
+		return s.canonicalRow(ctx, id)
+	}
+	catalogue, err := sessioncatalog.New(s.stateDB)
+	if err != nil {
+		return sessioncatalog.Session{}, err
+	}
+	return catalogue.GetCanonical(ctx, id)
 }
 
 func eventNativeKind(adapter platforms.Platform) string {

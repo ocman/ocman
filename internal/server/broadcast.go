@@ -213,11 +213,27 @@ func (s *broadcastSub) takeBatch() []broadcastEvent {
 // broadcastGlobalEvent is the Server-level helper used by other code
 // paths to push an event to every connected /api/events client. No-op
 // if the hub hasn't been initialised (e.g. zero-value Server in tests).
+// Token-level activity heartbeats are coalesced per session first; every
+// other event publishes through the full pipeline immediately.
 func (s *Server) broadcastGlobalEvent(event string, data []byte) {
-	if s != nil && invalidatesSessionSnapshots(event) {
-		s.sessionSnapshots.invalidate()
+	if s == nil {
+		return
 	}
-	if s == nil || s.broadcastHub == nil {
+	if event == sessionActivityEvent && s.deferSessionActivity(data) {
+		return
+	}
+	s.publishGlobalEvent(event, data)
+}
+
+// publishGlobalEvent runs one publication end to end: snapshot fence,
+// ordering revision, public identity, fan-out and the history hint. It is
+// synchronous; the activity debounce calls it once per window instead of
+// once per token.
+func (s *Server) publishGlobalEvent(event string, data []byte) {
+	if invalidatesSessionSnapshots(event) {
+		s.sessionSnapshots.invalidateSoon()
+	}
+	if s.broadcastHub == nil {
 		return
 	}
 	data = s.versionSessionEvent(event, data)

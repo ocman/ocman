@@ -18,6 +18,14 @@ const snapshotRecovery = 5 * time.Second
 const snapshotEntryLimit = 64
 const snapshotByteLimit = 32 << 20
 
+// snapshotInvalidationWindow coalesces event-driven invalidations: a burst
+// of session, permission, question or settings events yields one cold
+// cache, not one per event. The bump lands when the first reader arrives
+// after the window, and that reader's read contains every event observed
+// before the bump. HTTP mutations still fence through invalidate()
+// immediately. A var so tests can retune it.
+var snapshotInvalidationWindow = 300 * time.Millisecond
+
 func invalidatesSessionSnapshots(event string) bool {
 	return event != "ocman.session.activity" && (strings.HasPrefix(event, "ocman.session.") ||
 		strings.HasPrefix(event, "ocman.permission.") || strings.HasPrefix(event, "ocman.question.") ||
@@ -42,12 +50,51 @@ type httpSnapshots struct {
 	version uint64
 	bytes   int
 	now     func() time.Time
+	// visible is when a pending coalesced invalidation becomes visible to
+	// readers; zero means none is pending.
+	visible time.Time
 }
 
+// clock reads the cache's own time, honouring a test-injected clock.
+// c.now is fixed at construction, so this needs no lock.
+func (c *httpSnapshots) clock() time.Time {
+	now := time.Now()
+	if c.now != nil {
+		now = c.now()
+	}
+	return now
+}
+
+// invalidate bumps the version now: a committed mutation must fence
+// publication, and the immediate bump subsumes any pending event
+// invalidation because the next read sees all events regardless.
 func (c *httpSnapshots) invalidate() {
 	c.mu.Lock()
 	c.version++
+	c.visible = time.Time{}
 	c.mu.Unlock()
+}
+
+// invalidateSoon records an event-driven invalidation that becomes visible
+// only once the coalescing window has closed. Readers arriving during the
+// window share the still-warm body instead of each triggering a rebuild.
+func (c *httpSnapshots) invalidateSoon() {
+	c.mu.Lock()
+	now := c.clock()
+	if c.visible.IsZero() || !now.Before(c.visible) {
+		c.visible = now.Add(snapshotInvalidationWindow)
+	}
+	c.mu.Unlock()
+}
+
+// applyVisible bumps the version once the pending invalidation's window has
+// closed. Called with mu held on every read path, so a burst of events
+// advances the version exactly once no matter how many readers arrive.
+func (c *httpSnapshots) applyVisible(now time.Time) {
+	if !c.visible.IsZero() && !now.Before(c.visible) {
+		c.visible = time.Time{}
+		c.version++
+	}
 }
 
 func (c *httpSnapshots) get(ctx context.Context, key string, read func() (any, error)) ([]byte, string, error) {
@@ -60,10 +107,8 @@ func (c *httpSnapshots) get(ctx context.Context, key string, read func() (any, e
 			c.entries = make(map[string]*httpSnapshot)
 			c.epoch = uuid.NewString()
 		}
-		now := time.Now()
-		if c.now != nil {
-			now = c.now()
-		}
+		now := c.clock()
+		c.applyVisible(now)
 		entry := c.entries[key]
 		if entry != nil && entry.done != nil {
 			done := entry.done
@@ -158,6 +203,32 @@ func (c *httpSnapshots) age(key, etag string) time.Duration {
 	return 0
 }
 
+// match reports whether the client's ETag already names the current warm
+// body, so the handler can answer 304 without recomputing the snapshot.
+// A pending but not yet visible invalidation allows the same hit get()
+// would give; once the window has closed the bump is due and the caller
+// must read through get() instead of claiming "no change".
+func (c *httpSnapshots) match(key, etag string) bool {
+	if etag == "" {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry := c.entries[key]
+	if entry == nil || entry.done != nil || entry.etag != etag || entry.version != c.version {
+		return false
+	}
+	now := c.clock()
+	if !c.visible.IsZero() && !now.Before(c.visible) {
+		return false
+	}
+	if now.Sub(entry.at) >= snapshotRecovery {
+		return false
+	}
+	entry.used = now
+	return true
+}
+
 // Called with mu held. Loading entries are never evicted beneath waiters.
 func (c *httpSnapshots) evict(maxEntries int) {
 	for len(c.entries) > maxEntries || c.bytes > snapshotByteLimit {
@@ -178,6 +249,13 @@ func (c *httpSnapshots) evict(maxEntries int) {
 
 func (s *Server) writeSessionSnapshot(w http.ResponseWriter, r *http.Request, read func() (any, error)) {
 	key := r.URL.Path + "?" + r.URL.Query().Encode()
+	if clientETag := r.Header.Get("If-None-Match"); s.sessionSnapshots.match(key, clientETag) {
+		w.Header().Set("Cache-Control", "private, no-cache")
+		w.Header().Set("X-Ocman-Snapshot-Age-Ms", fmt.Sprint(s.sessionSnapshots.age(key, clientETag).Milliseconds()))
+		w.Header().Set("ETag", clientETag)
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
 	body, etag, err := s.sessionSnapshots.get(r.Context(), key, read)
 	if err != nil {
 		httpx.ServerError(w, "reading session snapshot", err)

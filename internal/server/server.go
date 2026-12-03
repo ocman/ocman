@@ -39,6 +39,7 @@ import (
 	"github.com/ocman/ocman/internal/remote"
 	"github.com/ocman/ocman/internal/remotesmod"
 	"github.com/ocman/ocman/internal/routines"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/sessionlifecycle"
 	"github.com/ocman/ocman/internal/sessionrefrecovery"
 	"github.com/ocman/ocman/internal/sessionsvc"
@@ -134,6 +135,13 @@ type Server struct {
 	sessionRevision  atomic.Uint64
 	sessionSnapshots httpSnapshots
 	activity         *clientActivityPolicy
+	// activityGate coalesces token-level ocman.session.activity broadcasts,
+	// latest-wins per session. See activity_debounce.go.
+	activityGate deferredActivity
+	// canonicalRow overrides the session-catalogue identity read that
+	// publishes session events. Tests inject a counting stub; production
+	// reads the catalogue from state.db. See session_event_platform.go.
+	canonicalRow func(ctx context.Context, id string) (sessioncatalog.Session, error)
 
 	// remoteAccess describes this instance's own remote-access surface
 	// (instance ID, whether the gRPC server is listening, its address,

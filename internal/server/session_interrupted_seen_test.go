@@ -41,13 +41,17 @@ func TestPeekReturnsInterruptionReadState(t *testing.T) {
 
 func TestInterruptedSessionBecomesUnreadWithoutNewActivity(t *testing.T) {
 	srv, reg := newSessionsTestServer(t)
+	// Production routes every mutating /api request through the snapshot
+	// mutation fence; direct handler calls need it too, because event
+	// invalidations coalesce instead of bumping synchronously.
+	seenRoute := srv.invalidateSessionWrites(http.HandlerFunc(srv.handleSeenSession))
 	row := &db.Session{ID: "crashed", Platform: "fake", TimeUpdated: 100, Status: db.StatusBusy}
 	p := &fakePlatformWithDetail{fakePlatform: fakePlatform{PlatformID: "fake", SessionList: []db.Session{*row}}, detailSession: row}
 	reg.Register(p)
 	mark := func() {
 		t.Helper()
 		w := httptest.NewRecorder()
-		srv.handleSeenSession(w, httptest.NewRequest(http.MethodPost, "/api/session/seen", strings.NewReader(fmt.Sprintf(`{"platform":"fake","sessionId":"crashed","timeUpdated":%d,"interrupted":%t}`, row.TimeUpdated, row.Status == db.StatusInterrupted))))
+		seenRoute.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/session/seen", strings.NewReader(fmt.Sprintf(`{"platform":"fake","sessionId":"crashed","timeUpdated":%d,"interrupted":%t}`, row.TimeUpdated, row.Status == db.StatusInterrupted))))
 		if w.Code != 200 {
 			t.Fatalf("mark seen: %d %s", w.Code, w.Body.String())
 		}
@@ -86,7 +90,7 @@ func TestInterruptedSessionBecomesUnreadWithoutNewActivity(t *testing.T) {
 	mark()
 	check(true)
 	w = httptest.NewRecorder()
-	srv.handleSeenSession(w, httptest.NewRequest(http.MethodPost, "/api/session/seen", strings.NewReader(`{"platform":"fake","sessionId":"crashed","timeUpdated":100}`)))
+	seenRoute.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/session/seen", strings.NewReader(`{"platform":"fake","sessionId":"crashed","timeUpdated":100}`)))
 	check(true)
 	w = httptest.NewRecorder()
 	srv.handleSessionsNotify(w, httptest.NewRequest(http.MethodGet, "/api/sessions/notify", nil))

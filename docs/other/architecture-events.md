@@ -36,7 +36,7 @@ sequenceDiagram
     A->>A: overlay pending prompt registry
     D-->>B: JSON (status settled at query time)
     D-->>E: watcher observes message/part mutation
-    E-->>B: /api/events: ocman.session.activity (id, timestamp)
+    E-->>B: /api/events: ocman.session.activity (id, timestamp)<br/>coalesced latest-wins, ≤1/s per session
     B->>B: patch activity label; keep completion order
     S->>S: sessionupdates coalesces bounded compact-row reads
     S->>E: ocman.session.changed (id, platform, revision, compact row)

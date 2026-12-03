@@ -3,6 +3,53 @@ title: Profiling
 weight: 8
 ---
 
+## Producer cost per streamed event, December 3, 2026
+
+Token-granularity `ocman.session.activity` events each ran the full
+broadcast pipeline even with zero browsers connected: a catalogue identity
+read (two SQL queries), two JSON re-marshals, a history hint and the hub
+fan-out. Non-activity events bumped the snapshot-cache version one per
+event, which kept sidebar and notify ETags cold during any burst, and the
+revalidation then rebuilt the body before comparing its ETag.
+
+Fixes:
+
+- Activity broadcasts coalesce latest-wins per session to one per second
+  (the payload is only `timeUpdated`, and the hub already collapses per
+  key). Status, idle and permission edges still publish synchronously. A
+  window close publishes the newest stored payload; a stopped server
+  drops pending payloads.
+- Event-driven snapshot invalidations accumulate in a 300 ms window and
+  become visible to the first reader after it, so a burst costs one cold
+  cache. Committed HTTP mutations still fence immediately and subsume the
+  pending bump. A revalidating poll whose ETag names the warm body is
+  answered with 304 without recomputing it.
+
+Apple M4 Max, temporary migrated databases, interleaved runs at
+`-benchtime=20000x -count=3` (revalidation: `2000x`):
+
+| Per-event cost | Before | After |
+|---|---:|---:|
+| Activity broadcast, idle | 31.1–31.5 µs, 12.1 kB, 198 allocs | 0.67–0.72 µs, 376 B, 8 allocs |
+| Activity broadcast, 50 browser streams | 33.1–33.7 µs, 12.1 kB, 198 allocs | 0.66–0.70 µs, 376 B, 8 allocs |
+| Snapshot revalidation after one event | 12.7–14.0 µs, 14.3 kB, 33 allocs | 2.2–3.0 µs, 7.0 kB, 26 allocs |
+
+One pipeline run per window close (post-fix only) costs the same as one
+uncoalesced broadcast, 30.4–32.7 µs, so per 1,000 streamed events the
+work drops from about 31 ms and 12 MB allocated to about 0.7 ms plus one
+pipeline per second per session. Regression tests (burst coalescing, one
+cold cache per window, immediate edges, latest-wins flush, ETag skip)
+observed the burst reproducer failing on the base revision (200
+deliveries; 10 extra rebuilds; rebuild-on-revalidation) before the fix.
+Identity reads are still uncached: the debounce reduced the activity
+rate to one per session per second, so the remaining lookup cache was
+split out as a follow-up.
+
+```sh
+go test ./internal/server -run 'TestSessionActivity|TestSessionEdges|TestEventInvalidationsCoalesce|TestSnapshotETagSkips|TestImmediateInvalidateSubsumes' -count=1
+go test ./internal/server -run '^$' -bench 'BenchmarkSessionActivity|BenchmarkSnapshotEventRevalidation' -benchtime=20000x -count=3
+```
+
 ## Bounded sidebar and identity reads, November 16, 2026
 
 Two sidebar reads scaled with retained history rather than with the rows they
