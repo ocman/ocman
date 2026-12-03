@@ -36,7 +36,7 @@ sequenceDiagram
     A->>A: overlay pending prompt registry
     D-->>B: JSON (status settled at query time)
     D-->>E: watcher observes message/part mutation
-    E-->>B: /api/events: ocman.session.activity (id, timestamp)<br/>coalesced latest-wins, ≤1/s per session
+    E-->>B: /api/events: ocman.session.activity (id, timestamp)<br/>coalesced latest-wins, ≤1 per 300 ms window
     B->>B: patch activity label; keep completion order
     S->>S: sessionupdates coalesces bounded compact-row reads
     S->>E: ocman.session.changed (id, platform, revision, compact row)
@@ -162,8 +162,21 @@ sequenceDiagram
 - The local watcher broadcasts activity for identified message/part mutations
   on the shared `/api/events` stream. The sidebar updates known rows directly,
   fetching a single session only when it is missing. This avoids list refetches
-  on each token. The broadcast hub keeps the latest activity per session when
-  a subscriber falls behind.
+  on each token. The server debounces these token-granularity events before
+  fan-out: latest-wins per session, one full publication per 300 ms window, so
+  identity lookup and revision stamping run per window rather than per token.
+  Terminal activity types publish immediately; an in-flight publication is
+  joined at shutdown and pending windows are dropped. The broadcast hub keeps
+  the latest activity per session when a subscriber falls behind.
+- Sidebar snapshot freshness distinguishes event classes. Committed HTTP
+  mutations and events that make browsers recheck notifications immediately
+  (attention, permission and question lifecycle, inbox/settings/projects
+  changes) fence the cache synchronously before fan-out. Sidebar-streaming
+  events (`ocman.session.changed`, sidebar callbacks) instead accumulate in a
+  300 ms window that the first reader after it applies, so a burst costs one
+  cold cache; a due bump is never extended by later events. A revalidating
+  poll whose ETag names the warm body is answered with 304 without
+  recomputing it, even while a coalesced invalidation is pending.
 - Settled bash tools containing `git commit` or `git push` emit best-effort
   `ocman.git.command` hints on `/api/events`, including failed commands and
   commands without output. The payload carries `sessionID`, `remoteId`,
