@@ -24,12 +24,12 @@ func turnFixture() *platforms.SessionDetail {
 func TestShareTurnsAfterCursorSkipsPublishedAndUnfinishedTurns(t *testing.T) {
 	detail := turnFixture()
 	link := state.ShareLink{RelayFollowsTurns: true, RelayTurnCursor: "old-reply", RelayTurnCursorAt: 2}
-	turn, cursor, at := shareTurnsAfter(detail, link)
+	turn, cursor, at := nextShareTurn(detail, link)
 	if cursor != "new-reply" || at != 6 || len(turn.Messages) != 3 || turn.Messages[0].ID != "new-prompt" {
 		t.Fatalf("turn = %v, cursor = %q at %d", turn.Messages, cursor, at)
 	}
 	link.RelayTurnCursor, link.RelayTurnCursorAt = cursor, at
-	if turn, cursor, _ := shareTurnsAfter(detail, link); turn.Session != nil || cursor != "" {
+	if turn, cursor, _ := nextShareTurn(detail, link); turn.Session != nil || cursor != "" {
 		t.Fatal("a repeated idle notification republished a turn")
 	}
 }
@@ -37,12 +37,12 @@ func TestShareTurnsAfterCursorSkipsPublishedAndUnfinishedTurns(t *testing.T) {
 func TestShareTurnsAfterRemovedCursorResumesAfterItsTimestamp(t *testing.T) {
 	detail := turnFixture()
 	link := state.ShareLink{RelayFollowsTurns: true, RelayTurnCursor: "removed-reply", RelayTurnCursorAt: 3}
-	turn, cursor, _ := shareTurnsAfter(detail, link)
+	turn, cursor, _ := nextShareTurn(detail, link)
 	if cursor != "new-reply" || turn.Messages[0].ID != "new-prompt" {
 		t.Fatalf("turn = %v, cursor = %q", turn.Messages, cursor)
 	}
 	link.RelayTurnCursorAt = 9
-	if turn, _, _ := shareTurnsAfter(detail, link); turn.Session != nil {
+	if turn, _, _ := nextShareTurn(detail, link); turn.Session != nil {
 		t.Fatal("a removed cursor republished earlier turns")
 	}
 }

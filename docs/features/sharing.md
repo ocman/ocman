@@ -34,8 +34,8 @@ flowchart LR
 - The first chunks contain the snapshot; subsequent chunks carry completed
   turns. The viewer merges messages and parts by ID.
 - A share remembers the last completed reply it published and appends every
-  completed turn after it, so one notification publishes several turns that
-  finished before it was read. For remote sessions, the owner forwards turn
+  completed turn after it, one turn per batch, so one notification publishes
+  several turns that finished before it was read. For remote sessions, the owner forwards turn
   completion to the dashboard hub without relying on an open browser tab, and
   the hub reads fresh retained history from the owner. Both instances need
   remote share update support.
@@ -50,9 +50,9 @@ flowchart LR
   the relay rejects a chunk as too large, the publisher retires the reserved
   sequences, halves the stored limit (down to about 20 KiB) and splits the
   same turns again. Relays that only accept smaller chunks are not supported.
-  Before uploading, the publisher checks the whole batch against the relay's
-  current chunk-count limit, so a share that is full never shows a partial
-  turn. Relays without the limits endpoint only receive turns that fit in a
+  Before uploading or retrying a batch, the publisher checks it against the
+  relay's current chunk-count limit, so a share that is full never shows a
+  partial turn. Relays without the limits endpoint only receive turns that fit in a
   single chunk; update the relay to publish larger turns.
 - Revocation deletes the relay prefix. The relay stores only a hash of its
   append/delete token and needs no database.

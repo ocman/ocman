@@ -134,7 +134,7 @@ func (m *Module) PublishCompletedTurn(ctx context.Context, adapter platforms.Pla
 			return err
 		}
 		if err := m.appendShareTurns(ctx, link, key, func(link state.ShareLink) (relayChunk, string, int64) {
-			return shareTurnsAfter(detail, link)
+			return nextShareTurn(detail, link)
 		}); err != nil {
 			return err
 		}

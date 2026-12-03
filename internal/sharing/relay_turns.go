@@ -38,11 +38,12 @@ func lastCompletedReply(messages []db.Message) (string, int64) {
 	return "", 0
 }
 
-// shareTurnsAfter selects every completed turn after the link's cursor. An
+// nextShareTurn selects the first completed turn after the link's cursor. An
 // idle event is a wakeup, not the identity of the turn to publish: the
 // transcript can already hold several completed turns and part of an
-// unfinished one. Never advance past a nonterminal tail.
-func shareTurnsAfter(detail *platforms.SessionDetail, link state.ShareLink) (relayChunk, string, int64) {
+// unfinished one, so callers repeat until nothing is left. Never advance
+// past a nonterminal tail.
+func nextShareTurn(detail *platforms.SessionDetail, link state.ShareLink) (relayChunk, string, int64) {
 	messages := detail.Messages
 	if link.RelayTurnCursor != "" {
 		if i := slices.IndexFunc(messages, func(msg db.Message) bool { return msg.ID == link.RelayTurnCursor }); i >= 0 {
@@ -70,8 +71,9 @@ func shareTurnsAfter(detail *platforms.SessionDetail, link state.ShareLink) (rel
 		if !completedShareReply(msg) {
 			continue
 		}
-		selected = append(selected, messages[start:i+1]...)
-		cursor, cursorAt, start = msg.ID, msg.TimeCreated, i+1
+		selected = messages[start : i+1]
+		cursor, cursorAt = msg.ID, msg.TimeCreated
+		break
 	}
 	if cursor == "" {
 		return relayChunk{}, "", 0

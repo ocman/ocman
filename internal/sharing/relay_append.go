@@ -30,84 +30,107 @@ func shareChunkLimit(link state.ShareLink) int64 {
 	return 1 << 20
 }
 
-// appendShareTurns publishes the selected turns. When the relay rejects a
-// chunk as too large, it retries the same turns at fresh sequences with a
-// halved chunk limit, clamped to the supported minimum, until they fit or
-// the limit cannot shrink further.
-func (m *Module) appendShareTurns(ctx context.Context, link state.ShareLink, key share.Key, selectTurns turnSelector) error {
+// appendShareTurns publishes the turns after the link's cursor one at a
+// time, so every turn on an older relay can fit a single chunk. When the
+// relay rejects a chunk as too large, it retries the same turn at fresh
+// sequences with a halved chunk limit, clamped to the supported minimum,
+// until it fits or the limit cannot shrink further.
+func (m *Module) appendShareTurns(ctx context.Context, link state.ShareLink, key share.Key, selectTurn turnSelector) error {
 	client := share.NewRelayClient(link.RelayURL)
 	for {
 		limit := shareChunkLimit(link)
-		err := m.appendShareBatch(ctx, &link, client, key, selectTurns)
-		if !share.ChunkSizeRejected(err) || shareChunkLimit(link) >= limit {
+		published, err := m.appendShareBatch(ctx, &link, client, key, selectTurn)
+		if share.ChunkSizeRejected(err) && shareChunkLimit(link) < limit {
+			continue
+		}
+		if err != nil || !published {
 			return err
 		}
 	}
 }
 
-func (m *Module) appendShareBatch(ctx context.Context, link *state.ShareLink, client share.RelayClient, key share.Key, selectTurns turnSelector) error {
+// appendShareBatch finishes a staged batch, then publishes the next turn.
+// It reports whether anything was published.
+func (m *Module) appendShareBatch(ctx context.Context, link *state.ShareLink, client share.RelayClient, key share.Key, selectTurn turnSelector) (bool, error) {
 	allocation := share.RelayAllocation{
 		ID: link.RelayID, DeleteToken: link.RelayDeleteToken,
 		MaxChunkBytes: shareChunkLimit(*link),
 	}
 	staged, err := m.Store.PendingShareAppend(ctx, link.Token)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if staged != nil {
 		var batch sealedShareBatch
 		if err := json.Unmarshal(staged, &batch); err != nil {
-			return err
+			return false, err
 		}
-		if err := m.sendShareBatch(ctx, link, client, allocation, batch); err != nil {
-			return err
+		// The relay's limits can change between staging and retry. Keep
+		// the staged bytes until the whole range is known to fit.
+		if err := checkShareBatchFits(ctx, client, *link, &allocation, len(batch.Chunks)); err != nil {
+			return false, err
 		}
+		return true, m.sendShareBatch(ctx, link, client, allocation, batch)
 	}
-	turn, cursor, cursorAt := selectTurns(*link)
+	turn, cursor, cursorAt := selectTurn(*link)
 	if turn.Session == nil {
-		return nil
+		return false, nil
 	}
 	maxChunks, live, err := currentShareLimits(ctx, client, &allocation)
 	if err != nil {
-		return err
+		return false, err
 	}
 	chunks, err := splitShareSnapshot(turn.Session, turn.Messages, turn.Parts, shareChunkBudget(allocation.MaxChunkBytes))
 	if err != nil {
-		return err
+		return false, err
 	}
-	// Reject a batch that cannot fit before writing any of it: the viewer
-	// would render an uploaded prefix as an incomplete turn.
-	// A relay that cannot report its current count only takes single-chunk
-	// batches, which are never partly visible.
 	first := uint64(link.RelayLastSeq + 1)
-	if !live && len(chunks) > 1 {
-		return errRelayLimitsUnknown
-	}
-	if maxChunks > 0 && first+uint64(len(chunks)) > uint64(maxChunks) {
-		return share.TooLarge("share has too many chunks")
+	if err := shareBatchFits(first, len(chunks), maxChunks, live); err != nil {
+		return false, err
 	}
 	batch := sealedShareBatch{Chunks: make([][]byte, len(chunks)), TurnCursor: cursor, TurnCursorAt: cursorAt}
 	for i, chunk := range chunks {
 		payload, err := json.Marshal(chunk)
 		if err != nil {
-			return err
+			return false, err
 		}
 		batch.Chunks[i], err = share.Seal(key, link.RelayID, first+uint64(i), payload)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if int64(len(batch.Chunks[i])) > allocation.MaxChunkBytes {
-			return share.TooLarge("chunk is too large after encryption")
+			return false, share.TooLarge("chunk is too large after encryption")
 		}
 	}
 	encoded, err := json.Marshal(batch)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := m.Store.StageShareAppend(ctx, link.Token, link.RelayLastSeq, encoded); err != nil {
+		return false, err
+	}
+	return true, m.sendShareBatch(ctx, link, client, allocation, batch)
+}
+
+// shareBatchFits rejects a batch before any of it is written: the viewer
+// would render an uploaded prefix as an incomplete turn. A relay that cannot
+// report its current count only takes single-chunk batches.
+func shareBatchFits(first uint64, chunks, maxChunks int, live bool) error {
+	if !live && chunks > 1 {
+		return errRelayLimitsUnknown
+	}
+	if maxChunks > 0 && first+uint64(chunks) > uint64(maxChunks) {
+		return share.TooLarge("share has too many chunks")
+	}
+	return nil
+}
+
+func checkShareBatchFits(ctx context.Context, client share.RelayClient, link state.ShareLink, allocation *share.RelayAllocation, chunks int) error {
+	maxChunks, live, err := currentShareLimits(ctx, client, allocation)
+	if err != nil {
 		return err
 	}
-	return m.sendShareBatch(ctx, link, client, allocation, batch)
+	return shareBatchFits(uint64(link.RelayLastSeq+1), chunks, maxChunks, live)
 }
 
 // sendShareBatch uploads a staged batch. Uncertain failures leave it staged
