@@ -82,8 +82,8 @@ func (m *Module) OnSessionIdle(platform, sessionID string) {
 	}
 	m.publishers.Go(func(ctx context.Context) {
 		defer func() {
-			if r := recover(); r != nil {
-				log.WithFields(log.Fields{"panic": r, "stack": string(debug.Stack()), "session_id": sessionID}).Error("share relay publisher panicked")
+			if recover() != nil {
+				log.WithFields(log.Fields{"stack": string(debug.Stack()), "platform": platform, "session_id": sessionID}).Error("share relay publisher panicked")
 			}
 		}()
 		if err := m.PublishCompletedTurn(ctx, adapter, sessionID); err != nil {

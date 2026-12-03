@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,13 +21,36 @@ import (
 type remoteShareHistory struct {
 	*fakePlatform
 	completed, refreshed atomic.Bool
+	refreshErr           error
 }
 
 func (*remoteShareHistory) MarkSessionDirty(string) {}
 
 func (p *remoteShareHistory) RefreshSession(context.Context, string) error {
+	if p.refreshErr != nil {
+		return p.refreshErr
+	}
 	p.refreshed.Store(p.completed.Load())
 	return nil
+}
+
+func TestRetainedOnlyRemoteConversationCanBeShared(t *testing.T) {
+	owner, hub, _ := ownerWatchEventFixture(t)
+	owner.registry.Register(&remoteShareHistory{
+		refreshErr: errors.New("native transcript removed"),
+		fakePlatform: &fakePlatform{PlatformID: "fake", SessionFn: func(id string) (*platforms.SessionDetail, error) {
+			return &platforms.SessionDetail{Session: &db.Session{ID: id}, Messages: []db.Message{
+				{ID: "retained", SessionID: id, Data: json.RawMessage(`{"role":"assistant"}`)},
+			}}, nil
+		}},
+	})
+	relay := newTestRelay(t)
+	hub.WithRelay(relay.URL, "flag")
+	id, key := createRemoteShareForTest(t, hub)
+	messages, _ := mergeChunks(readRelayChunks(t, relay.URL, id, key))
+	if !messages["retained"] {
+		t.Fatal("initial share is missing the retained reply")
+	}
 }
 
 func TestRemoteCompletedTurnReachesExistingShare(t *testing.T) {
@@ -45,6 +69,22 @@ func TestRemoteCompletedTurnReachesExistingShare(t *testing.T) {
 	owner.registry.Register(history)
 	relay := newTestRelay(t)
 	hub.WithRelay(relay.URL, "flag")
+	id, key := createRemoteShareForTest(t, hub)
+	if chunks := readRelayChunks(t, relay.URL, id, key); len(chunks) != 1 {
+		t.Fatalf("wanted one initial chunk, got %d", len(chunks))
+	}
+	history.completed.Store(true)
+	sink := owner.sessionEventSink()
+	sink.OnSessionStatus("fake", "s1", db.StatusDone, 0)
+	sink.OnSessionIdle("fake", "s1")
+	testutil.WaitFor(t, time.Second, "completed reply in the existing share", func() bool {
+		messages, parts := mergeChunks(readRelayChunks(t, relay.URL, id, key))
+		return messages["m2"] && parts["p2"]
+	})
+}
+
+func createRemoteShareForTest(t *testing.T, hub *Server) (string, share.Key) {
+	t.Helper()
 	w := httptest.NewRecorder()
 	serveRoutes(t, hub, w, httptest.NewRequest(http.MethodPost, "/api/session/s1/share?platform=r-machine:fake", nil))
 	if w.Code != http.StatusCreated {
@@ -62,16 +102,5 @@ func TestRemoteCompletedTurnReachesExistingShare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := strings.TrimPrefix(link.Path, "/v/")
-	if chunks := readRelayChunks(t, relay.URL, id, key); len(chunks) != 1 {
-		t.Fatalf("wanted one initial chunk, got %d", len(chunks))
-	}
-	history.completed.Store(true)
-	sink := owner.sessionEventSink()
-	sink.OnSessionStatus("fake", "s1", db.StatusDone, 0)
-	sink.OnSessionIdle("fake", "s1")
-	testutil.WaitFor(t, time.Second, "completed reply in the existing share", func() bool {
-		messages, parts := mergeChunks(readRelayChunks(t, relay.URL, id, key))
-		return messages["m2"] && parts["p2"]
-	})
+	return strings.TrimPrefix(link.Path, "/v/"), key
 }

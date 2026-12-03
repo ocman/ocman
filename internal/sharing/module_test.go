@@ -41,7 +41,7 @@ func TestIdlePublisherRecoversPanic(t *testing.T) {
 		return hook.LastEntry() != nil
 	})
 	entry := hook.LastEntry()
-	if entry.Level != log.ErrorLevel || entry.Data["panic"] != "publisher panic" || entry.Data["stack"] == "" || entry.Data["stack"] == nil {
+	if entry.Level != log.ErrorLevel || entry.Data["panic"] != nil || entry.Data["stack"] == "" || entry.Data["stack"] == nil || entry.Data["platform"] != "opencode" || entry.Data["session_id"] != "s" {
 		t.Fatalf("panic log = %+v", entry)
 	}
 }

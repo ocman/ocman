@@ -31,7 +31,7 @@ func (m *Module) createRelayShare(ctx context.Context, link state.ShareLink, ada
 		return link, err
 	}
 	key := share.NewKey()
-	detail, err := refreshedShareDetail(ctx, adapter, link.SessionID)
+	detail, err := snapshotShareDetail(ctx, adapter, link.SessionID)
 	if err != nil {
 		_ = client.Delete(ctx, allocation)
 		return link, err
@@ -157,6 +157,12 @@ func refreshedShareDetail(ctx context.Context, adapter platforms.Platform, sessi
 	}); ok {
 		return remote.FreshSession(ctx, sessionID, exportFetchLimit, 0)
 	}
+	return snapshotShareDetail(ctx, adapter, sessionID)
+}
+
+// For remote snapshots, use the owner's retained history even if the native
+// transcript was deleted. Local cache maintainers still refresh as before.
+func snapshotShareDetail(ctx context.Context, adapter platforms.Platform, sessionID string) (*platforms.SessionDetail, error) {
 	if history, ok := adapter.(platforms.SessionCacheMaintainer); ok {
 		if err := history.RefreshSession(ctx, sessionID); err != nil {
 			return nil, fmt.Errorf("refreshing shared session history: %w", err)
