@@ -14,39 +14,47 @@ revalidation then rebuilt the body before comparing its ETag.
 
 Fixes:
 
-- Activity broadcasts coalesce latest-wins per session to one per second
-  (the payload is only `timeUpdated`, and the hub already collapses per
-  key). Status, idle and permission edges still publish synchronously. A
-  window close publishes the newest stored payload; a stopped server
-  drops pending payloads.
-- Event-driven snapshot invalidations accumulate in a 300 ms window and
-  become visible to the first reader after it, so a burst costs one cold
-  cache. Committed HTTP mutations still fence immediately and subsume the
-  pending bump. A revalidating poll whose ETag names the warm body is
-  answered with 304 without recomputing it.
+- Activity broadcasts debounce latest-wins per session to one publication
+  per 300 ms window; the window close runs the normal publication path
+  exactly once, so revision stamping, identity resolution and fan-out
+  happen per window, not per token. Terminal activity types
+  (`session.idle`, `session.error`, `session.deleted`) and events without
+  a session ID publish immediately. Shutdown drops pending windows, joins
+  an in-flight publication, and post-stop events fall through to normal
+  publication.
+- Sidebar-streaming invalidations (`ocman.session.changed`, sidebar
+  callbacks) accumulate in a 300 ms window and become visible to the
+  first reader after it, so a burst costs one cold cache; a due bump is
+  never extended by later events. Events that make clients recheck right
+  away (idle/seen, permission and question lifecycle, inbox/settings/
+  projects changes) and committed HTTP mutations still fence synchronously
+  and subsume any pending bump. A revalidating poll whose ETag names the
+  warm body is answered with 304 without recomputing it.
 
 Apple M4 Max, temporary migrated databases, interleaved runs at
-`-benchtime=20000x -count=3` (revalidation: `2000x`):
+`-benchtime=20000x -count=3` (revalidation: `20000x`):
 
-| Per-event cost | Before | After |
-|---|---:|---:|
-| Activity broadcast, idle | 31.1–31.5 µs, 12.1 kB, 198 allocs | 0.67–0.72 µs, 376 B, 8 allocs |
-| Activity broadcast, 50 browser streams | 33.1–33.7 µs, 12.1 kB, 198 allocs | 0.66–0.70 µs, 376 B, 8 allocs |
-| Snapshot revalidation after one event | 12.7–14.0 µs, 14.3 kB, 33 allocs | 2.2–3.0 µs, 7.0 kB, 26 allocs |
+| Per-event cost | Before | After (ingest) | After (window close) |
+|---|---:|---:|---:|
+| Activity event, idle | 31.1–31.5 µs, 12.1 kB, 198 allocs | 0.49–0.52 µs, 288 B, 8 allocs | 7.8–7.9 µs, 3.2 kB, 68 allocs |
+| Activity event, 50 browser streams | 33.1–33.7 µs, 12.1 kB, 198 allocs | 0.49–0.52 µs, 288 B, 8 allocs | 10.1–11.0 µs, 3.2 kB, 68 allocs |
+| Snapshot revalidation after one event | 12.7–14.0 µs, 14.3 kB, 33 allocs | — | 1.7–1.7 µs, 7.0 kB, 26 allocs |
 
-One pipeline run per window close (post-fix only) costs the same as one
-uncoalesced broadcast, 30.4–32.7 µs, so per 1,000 streamed events the
-work drops from about 31 ms and 12 MB allocated to about 0.7 ms plus one
-pipeline per second per session. Regression tests (burst coalescing, one
-cold cache per window, immediate edges, latest-wins flush, ETag skip)
-observed the burst reproducer failing on the base revision (200
-deliveries; 10 extra rebuilds; rebuild-on-revalidation) before the fix.
-Identity reads are still uncached: the debounce reduced the activity
-rate to one per session per second, so the remaining lookup cache was
-split out as a follow-up.
+Per 1,000 streamed events for one session the ingest work drops from
+about 31–34 ms and 12 MB to about 0.5 ms and 0.3 MB, plus one pipeline
+publication per 300 ms window. The window-close bench publishes on a
+server without a catalogue database; a real close still pays the identity
+SQL once per window, like any other session event publication.
+Regression tests (burst coalescing to one latest-wins broadcast, one cold
+cache per window, synchronous attention fences versus coalesced ones,
+immediate terminal edges, shutdown drop-and-join, ETag skip) observed the
+burst reproducers failing on the base revision (200 deliveries; 10 extra
+rebuilds; rebuild-on-revalidation) before the fix. Identity reads are
+still uncached: the debounce reduced the activity rate to one per session
+per window, so the remaining lookup cache was split out as a follow-up.
 
 ```sh
-go test ./internal/server -run 'TestSessionActivity|TestSessionEdges|TestEventInvalidationsCoalesce|TestSnapshotETagSkips|TestImmediateInvalidateSubsumes' -count=1
+go test ./internal/server -run 'TestSessionActivity|TestEventInvalidationsCoalesce|TestSnapshotETagSkips|TestSnapshotMutationFence|TestImmediateInvalidateSubsumes|TestDueInvalidation' -count=1
 go test ./internal/server -run '^$' -bench 'BenchmarkSessionActivity|BenchmarkSnapshotEventRevalidation' -benchtime=20000x -count=3
 ```
 

@@ -34,6 +34,9 @@ func (s *Server) StartOnListener(ctx context.Context, ln net.Listener) error {
 	// Workers must finish before callers close databases or remove their files.
 	defer func() {
 		cancelWorkers()
+		// Dropped and joined before finalizers, so a window-close flush
+		// cannot read state.db after it closes.
+		s.stopSessionActivity()
 		workers.Wait()
 		// A shared scan may outlive the project worker's canceled wait.
 		s.projects.mu.RLock()

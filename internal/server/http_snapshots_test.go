@@ -145,11 +145,20 @@ func TestHTTPSnapshotsPanicAndSaturationDoNotStrandReaders(t *testing.T) {
 }
 
 func TestSnapshotMutationFenceAndEventInvalidations(t *testing.T) {
-	for _, event := range []string{"ocman.session.changed", "ocman.permission.resolved", "ocman.question.resolved", "ocman.projects.changed", "ocman.settings.changed", "ocman.inbox.changed"} {
+	for _, event := range []string{"ocman.session.changed", "ocman.session.idle", "ocman.permission.resolved", "ocman.question.resolved", "ocman.projects.changed", "ocman.settings.changed", "ocman.inbox.changed"} {
 		s := &Server{}
 		s.broadcastGlobalEvent(event, nil)
-		if s.sessionSnapshots.visible.IsZero() {
-			t.Errorf("%s did not record a coalesced invalidation", event)
+		switch event {
+		case "ocman.session.changed":
+			if s.sessionSnapshots.visible.IsZero() {
+				t.Errorf("%s did not record a coalesced invalidation", event)
+			}
+		default:
+			// Attention events trigger immediate client rechecks; their
+			// fence must be visible before the fan-out.
+			if s.sessionSnapshots.version != 1 || !s.sessionSnapshots.visible.IsZero() {
+				t.Errorf("%s did not fence synchronously (version=%d)", event, s.sessionSnapshots.version)
+			}
 		}
 	}
 	s := &Server{}
@@ -274,7 +283,7 @@ func TestSnapshotETagSkipsRebuildWhileInvalidationPending(t *testing.T) {
 	if first.Code != http.StatusOK || etag == "" || reads != 1 {
 		t.Fatalf("warm-up: code=%d etag=%q reads=%d", first.Code, etag, reads)
 	}
-	s.broadcastGlobalEvent("ocman.permission.resolved", nil)
+	s.broadcastGlobalEvent("ocman.session.changed", nil)
 	now = now.Add(10 * time.Millisecond)
 	if rr := request(etag); rr.Code != http.StatusNotModified || reads != 1 {
 		t.Fatalf("revalidation rebuilt the snapshot: code=%d reads=%d", rr.Code, reads)
@@ -285,6 +294,37 @@ func TestSnapshotETagSkipsRebuildWhileInvalidationPending(t *testing.T) {
 	now = now.Add(snapshotInvalidationWindow)
 	if rr := request(etag); rr.Code != http.StatusNotModified || reads != 2 {
 		t.Fatalf("due invalidation did not force exactly one recompute: code=%d reads=%d", rr.Code, reads)
+	}
+}
+
+// A due-but-unconsumed invalidation is never extended by later events:
+// otherwise sustained streaming could postpone the bump and make snapshot
+// staleness outlive one window indefinitely.
+func TestDueInvalidationIsNotExtendedByLaterEvents(t *testing.T) {
+	old := snapshotInvalidationWindow
+	snapshotInvalidationWindow = 300 * time.Millisecond
+	t.Cleanup(func() { snapshotInvalidationWindow = old })
+	now := time.Now()
+	c := httpSnapshots{now: func() time.Time { return now }}
+	reads := 0
+	read := func() (any, error) { reads++; return []string{"row"}, nil }
+	if _, _, err := c.get(t.Context(), "scope", read); err != nil {
+		t.Fatal(err)
+	}
+	c.invalidateSoon()
+	now = now.Add(400 * time.Millisecond) // due, no reader arrived yet
+	c.invalidateSoon()                    // must not push the due bump out
+	if _, _, err := c.get(t.Context(), "scope", read); err != nil {
+		t.Fatal(err)
+	}
+	if reads != 2 {
+		t.Fatalf("a due invalidation was postponed by a later event: reads=%d", reads)
+	}
+	if _, _, err := c.get(t.Context(), "scope", read); err != nil {
+		t.Fatal(err)
+	}
+	if reads != 2 {
+		t.Fatalf("second read after the consumed bump did not hit the cache: reads=%d", reads)
 	}
 }
 

@@ -228,10 +228,17 @@ func (s *Server) broadcastGlobalEvent(event string, data []byte) {
 // publishGlobalEvent runs one publication end to end: snapshot fence,
 // ordering revision, public identity, fan-out and the history hint. It is
 // synchronous; the activity debounce calls it once per window instead of
-// once per token.
+// once per token. Only pure sidebar-streaming events delay their fence;
+// every other invalidating event can trigger an immediate client recheck
+// (useGlobalEvents surfaces prompts and clears toasts with a notify
+// recheck), whose answer must already reflect the event.
 func (s *Server) publishGlobalEvent(event string, data []byte) {
 	if invalidatesSessionSnapshots(event) {
-		s.sessionSnapshots.invalidateSoon()
+		if event == "ocman.session.changed" {
+			s.sessionSnapshots.invalidateSoon()
+		} else {
+			s.sessionSnapshots.invalidate()
+		}
 	}
 	if s.broadcastHub == nil {
 		return

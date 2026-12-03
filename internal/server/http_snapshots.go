@@ -18,12 +18,13 @@ const snapshotRecovery = 5 * time.Second
 const snapshotEntryLimit = 64
 const snapshotByteLimit = 32 << 20
 
-// snapshotInvalidationWindow coalesces event-driven invalidations: a burst
-// of session, permission, question or settings events yields one cold
-// cache, not one per event. The bump lands when the first reader arrives
-// after the window, and that reader's read contains every event observed
-// before the bump. HTTP mutations still fence through invalidate()
-// immediately. A var so tests can retune it.
+// snapshotInvalidationWindow coalesces the invalidation of sidebar-streaming
+// events (ocman.session.changed and the sidebar-change callback): a burst
+// of those events yields one cold cache, not one per event. The bump lands
+// when the first reader arrives after the window, and that reader's read
+// contains every event observed before the bump. Events that make clients
+// recheck immediately, and committed HTTP mutations, still fence through
+// invalidate(). A var so tests can retune it.
 var snapshotInvalidationWindow = 300 * time.Millisecond
 
 func invalidatesSessionSnapshots(event string) bool {
@@ -78,11 +79,13 @@ func (c *httpSnapshots) invalidate() {
 // invalidateSoon records an event-driven invalidation that becomes visible
 // only once the coalescing window has closed. Readers arriving during the
 // window share the still-warm body instead of each triggering a rebuild.
+// The deadline belongs to the first pending event and is never extended:
+// a due but unconsumed bump stays due, so sustained event flow cannot
+// postpone it and cannot make snapshot staleness outlive one window.
 func (c *httpSnapshots) invalidateSoon() {
 	c.mu.Lock()
-	now := c.clock()
-	if c.visible.IsZero() || !now.Before(c.visible) {
-		c.visible = now.Add(snapshotInvalidationWindow)
+	if c.visible.IsZero() {
+		c.visible = c.clock().Add(snapshotInvalidationWindow)
 	}
 	c.mu.Unlock()
 }

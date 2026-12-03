@@ -137,7 +137,7 @@ type Server struct {
 	activity         *clientActivityPolicy
 	// activityGate coalesces token-level ocman.session.activity broadcasts,
 	// latest-wins per session. See activity_debounce.go.
-	activityGate deferredActivity
+	activityGate activityGate
 	// canonicalRow overrides the session-catalogue identity read that
 	// publishes session events. Tests inject a counting stub; production
 	// reads the catalogue from state.db. See session_event_platform.go.
