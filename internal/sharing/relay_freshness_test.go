@@ -186,7 +186,8 @@ func TestShareAppendChecksRelayChunkCountLimit(t *testing.T) {
 	}{
 		{name: "raised since creation", enforced: 4, created: map[string]any{"maxChunks": 2}, lastSeq: 2},
 		{name: "batch exceeds current limit", enforced: 2, large: true, lastSeq: 0},
-		{name: "relay without limits endpoint", enforced: 4, created: map[string]any{"maxChunks": 2}, current: map[string]any{}, lastSeq: 1},
+		{name: "older relay, single-chunk turns", enforced: 4, created: map[string]any{"maxChunks": 2}, current: map[string]any{}, lastSeq: 2},
+		{name: "older relay, lowered limit", enforced: 2, current: map[string]any{}, large: true, lastSeq: 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, a, link := freshnessFixture(t, relay.Config{MaxChunks: tc.enforced, MaxChunkBytes: 32 << 10})
@@ -211,6 +212,9 @@ func TestShareAppendChecksRelayChunkCountLimit(t *testing.T) {
 			if tc.large {
 				if errs[0] == nil {
 					t.Fatal("expected the oversized batch to be rejected")
+				}
+				if pending, err := m.Store.PendingShareAppend(t.Context(), link.Token); err != nil || pending != nil {
+					t.Fatalf("rejected batch left a pending append: %v", err)
 				}
 				if n := len(publishedMessages(t, link)); n != 2 {
 					t.Fatalf("relay exposes %d messages, want only the snapshot's 2", n)

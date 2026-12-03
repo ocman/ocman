@@ -39,12 +39,11 @@ type ShareLink struct {
 	RelayTurnCursor    string `json:"-"`
 	RelayTurnCursorAt  int64  `json:"-"`
 	RelayMaxChunkBytes int64  `json:"-"`
-	RelayMaxChunks     int    `json:"-"`
 }
 
 const shareLinkColumns = `token, platform, session_id, created_at, expires_at, revoked_at,
 		relay_id, relay_key, relay_delete_token, relay_url, relay_last_seq, relay_follows_turns,
-		relay_turn_cursor, relay_turn_cursor_at, relay_max_chunk_bytes, relay_max_chunks`
+		relay_turn_cursor, relay_turn_cursor_at, relay_max_chunk_bytes`
 
 func scanShareLink(scanner interface{ Scan(...any) error }) (ShareLink, sql.NullInt64, sql.NullInt64, error) {
 	var link ShareLink
@@ -53,7 +52,7 @@ func scanShareLink(scanner interface{ Scan(...any) error }) (ShareLink, sql.Null
 		&link.Token, &link.Platform, &link.SessionID, &link.CreatedAt, &expiresAt, &revokedAt,
 		&link.RelayID, &link.RelayKey, &link.RelayDeleteToken, &link.RelayURL, &link.RelayLastSeq,
 		&link.RelayFollowsTurns, &link.RelayTurnCursor, &link.RelayTurnCursorAt,
-		&link.RelayMaxChunkBytes, &link.RelayMaxChunks,
+		&link.RelayMaxChunkBytes,
 	)
 	return link, expiresAt, revokedAt, err
 }
@@ -201,16 +200,15 @@ type ShareRelay struct {
 	TurnCursor                string
 	TurnCursorAt              int64
 	MaxChunkBytes             int64
-	MaxChunks                 int
 }
 
 // SetShareRelay attaches the relay allocation to a local share link and
 // starts following completed turns after TurnCursor.
 func (d *DB) SetShareRelay(ctx context.Context, token string, r ShareRelay) error {
 	res, err := d.db.ExecContext(ctx, `UPDATE share_link SET relay_url=?, relay_id=?, relay_key=?, relay_delete_token=?, relay_last_seq=?,
-		relay_follows_turns=1, relay_turn_cursor=?, relay_turn_cursor_at=?, relay_max_chunk_bytes=?, relay_max_chunks=?
+		relay_follows_turns=1, relay_turn_cursor=?, relay_turn_cursor_at=?, relay_max_chunk_bytes=?
 		WHERE token=? AND revoked_at IS NULL`,
-		r.URL, r.ID, r.Key, r.DeleteToken, r.LastSeq, r.TurnCursor, r.TurnCursorAt, r.MaxChunkBytes, r.MaxChunks, token)
+		r.URL, r.ID, r.Key, r.DeleteToken, r.LastSeq, r.TurnCursor, r.TurnCursorAt, r.MaxChunkBytes, token)
 	err = checkShareAppendUpdate(res, err)
 	if err != nil {
 		return fmt.Errorf("setting share relay: %w", err)

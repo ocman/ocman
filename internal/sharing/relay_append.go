@@ -67,7 +67,7 @@ func (m *Module) appendShareBatch(ctx context.Context, link *state.ShareLink, cl
 	if turn.Session == nil {
 		return nil
 	}
-	maxChunks, err := currentShareLimits(ctx, client, *link, &allocation)
+	maxChunks, live, err := currentShareLimits(ctx, client, &allocation)
 	if err != nil {
 		return err
 	}
@@ -77,7 +77,12 @@ func (m *Module) appendShareBatch(ctx context.Context, link *state.ShareLink, cl
 	}
 	// Reject a batch that cannot fit before writing any of it: the viewer
 	// would render an uploaded prefix as an incomplete turn.
+	// A relay that cannot report its current count only takes single-chunk
+	// batches, which are never partly visible.
 	first := uint64(link.RelayLastSeq + 1)
+	if !live && len(chunks) > 1 {
+		return errRelayLimitsUnknown
+	}
 	if maxChunks > 0 && first+uint64(len(chunks)) > uint64(maxChunks) {
 		return share.TooLarge("share has too many chunks")
 	}
@@ -133,17 +138,22 @@ func (m *Module) sendShareBatch(ctx context.Context, link *state.ShareLink, clie
 	return nil
 }
 
+// errRelayLimitsUnknown rejects a multi-chunk batch for a relay without the
+// limits endpoint: its chunk-count limit may have changed since the share was
+// created, so a batch could fail after its first chunks became visible.
+var errRelayLimitsUnknown = errors.New("share relay does not report its current limits; update the relay to publish turns that need several chunks")
+
 // currentShareLimits applies the relay's current limits. The chunk size only
 // ever shrinks below the stored limit, so a relay that reports more than it
-// accepts cannot undo a learned reduction. Relays without the limits endpoint
-// use the chunk count they reported when the share was created.
-func currentShareLimits(ctx context.Context, client share.RelayClient, link state.ShareLink, allocation *share.RelayAllocation) (int, error) {
+// accepts cannot undo a learned reduction. live is false for relays without
+// the limits endpoint.
+func currentShareLimits(ctx context.Context, client share.RelayClient, allocation *share.RelayAllocation) (maxChunks int, live bool, err error) {
 	limits, ok, err := client.Limits(ctx)
 	if err != nil || !ok {
-		return link.RelayMaxChunks, err
+		return 0, false, err
 	}
 	if limits.MaxChunkBytes > 0 && limits.MaxChunkBytes < allocation.MaxChunkBytes {
 		allocation.MaxChunkBytes = limits.MaxChunkBytes
 	}
-	return limits.MaxChunks, nil
+	return limits.MaxChunks, true, nil
 }

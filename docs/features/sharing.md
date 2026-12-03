@@ -52,8 +52,8 @@ flowchart LR
   same turns again. Relays that only accept smaller chunks are not supported.
   Before uploading, the publisher checks the whole batch against the relay's
   current chunk-count limit, so a share that is full never shows a partial
-  turn. Relays without the limits endpoint use the count reported when the
-  share was created.
+  turn. Relays without the limits endpoint only receive turns that fit in a
+  single chunk; update the relay to publish larger turns.
 - Revocation deletes the relay prefix. The relay stores only a hash of its
   append/delete token and needs no database.
 - Viewer HTML includes generic Open Graph and Twitter summary metadata with
