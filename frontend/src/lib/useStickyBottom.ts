@@ -100,8 +100,15 @@ export function useStickyBottom(
     el.scrollTo({ top, behavior: 'instant' });
     // A clamped jump can be a no-op, so no scroll event will rearm follow.
     const landingTop = el.scrollTop;
-    if (landingTop === previousTop) stickyRef.current = wasFollowing;
-    else historyLandingTop.current = landingTop;
+    if (landingTop === previousTop) {
+      stickyRef.current = wasFollowing;
+      return;
+    }
+    // At the real tail (allow for fractional scroll offsets), there is no
+    // history position to protect. Resume even if content grows before scroll.
+    const atTail = el.scrollHeight - el.clientHeight - landingTop <= 1;
+    stickyRef.current = atTail;
+    historyLandingTop.current = atTail ? null : landingTop;
   }, [viewportRef]);
 
   useEffect(() => {

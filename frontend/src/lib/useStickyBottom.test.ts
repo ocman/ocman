@@ -271,6 +271,19 @@ describe('useStickyBottom — rAF coalescing', () => {
     expect(fv.el.scrollTop).toBe(4200);
   });
 
+  it('resumes following when a history jump moves to the bottom', () => {
+    const fv = makeFakeViewport({ scrollTop: 200, scrollHeight: 5000, clientHeight: 1000 });
+    const { result } = setupHook(fv);
+    act(() => {
+      result.current.scrollToHistory(4100);
+      fv.setScrollHeight(5200);
+      fv.el.dispatchEvent(new Event('scroll'));
+      resizeCbs[0]?.();
+      vi.advanceTimersByTime(20);
+    });
+    expect(fv.el.scrollTop).toBe(4200);
+  });
+
   it('keeps the viewport in place when content changes after the user scrolls up', () => {
     const fv = makeFakeViewport({ scrollTop: 950, scrollHeight: 2000, clientHeight: 1000 });
     setupHook(fv);
