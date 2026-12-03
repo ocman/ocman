@@ -2,6 +2,8 @@ package local
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -76,6 +78,69 @@ func TestRunFactoryChecksPinsACleanHead(t *testing.T) {
 	passed, report, err = h.RunFactoryChecks(t.Context(), repo, "factory/e1", "main", []string{"true"})
 	if err != nil || passed || !strings.Contains(report, "uncommitted changes before the checks ran") {
 		t.Fatalf("dirty before = %v %v:\n%s", passed, err, report)
+	}
+}
+
+// factoryCheckCommitFiles writes and commits the given files on the
+// factory/e1 branch.
+func factoryCheckCommitFiles(t *testing.T, repo string, files ...[2]string) {
+	t.Helper()
+	for _, f := range files {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(repo, f[0])), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(repo, f[0]), []byte(f[1]), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{{"add", "-A"}, {"-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "files"}} {
+		if out, err := gitexec.Command(t.Context(), append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+}
+
+const factoryCheckNoise = "noise noise noise\n"
+
+// TestRunFactoryChecksReportsIncompleteIntegrityScan covers the owner
+// boundary: a patch past the stream budget must report an incomplete
+// scan, keep the red flags seen before the cut, and never claim an
+// all-clear.
+func TestRunFactoryChecksReportsIncompleteIntegrityScan(t *testing.T) {
+	repo := factoryCheckRepo(t)
+	factoryCheckCommitFiles(t, repo,
+		[2]string{"Makefile", "test:\n\ttrue\n"},
+		[2]string{"z_noise.txt", strings.Repeat(factoryCheckNoise, 200_000)})
+	passed, report, err := (&Host{}).RunFactoryChecks(t.Context(), repo, "factory/e1", "main", []string{"true"})
+	if err != nil || !passed {
+		t.Fatalf("checks = %v %v", passed, err)
+	}
+	for _, want := range []string{"Test-integrity scan incomplete", "changed check configuration Makefile"} {
+		if !strings.Contains(report, want) {
+			t.Errorf("report missing %q:\n%s", want, report)
+		}
+	}
+	if strings.Contains(report, "Test-integrity scan: no deleted tests") {
+		t.Errorf("incomplete scan claimed an all-clear:\n%s", report)
+	}
+}
+
+// TestRunFactoryChecksIncompleteIntegrityScanWithoutFlags covers the
+// branch where the cut leaves no flags at all: an empty partial result
+// is not proof of a clean branch.
+func TestRunFactoryChecksIncompleteIntegrityScanWithoutFlags(t *testing.T) {
+	repo := factoryCheckRepo(t)
+	factoryCheckCommitFiles(t, repo,
+		[2]string{"z_noise.txt", strings.Repeat(factoryCheckNoise, 200_000)})
+	_, report, err := (&Host{}).RunFactoryChecks(t.Context(), repo, "factory/e1", "main", []string{"true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(report, "Test-integrity scan incomplete") || !strings.Contains(report, "not established") {
+		t.Errorf("report hides the incomplete scan:\n%s", report)
+	}
+	if strings.Contains(report, "Test-integrity scan: no deleted tests") {
+		t.Errorf("incomplete scan claimed an all-clear:\n%s", report)
 	}
 }
 

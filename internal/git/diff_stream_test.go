@@ -302,4 +302,3 @@ func TestStreamDiff_NoHeadFails(t *testing.T) {
 		t.Errorf("files = %+v, want early.txt added", d.Files)
 	}
 }
-
