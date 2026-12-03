@@ -50,7 +50,10 @@ flowchart LR
   the relay rejects a chunk as too large, the publisher retires the reserved
   sequences, halves the stored limit (down to about 20 KiB) and splits the
   same turns again. Relays that only accept smaller chunks are not supported.
-  The relay enforces its current chunk-count limit.
+  Before uploading, the publisher checks the whole batch against the relay's
+  current chunk-count limit, so a share that is full never shows a partial
+  turn. Relays without the limits endpoint use the count reported when the
+  share was created.
 - Revocation deletes the relay prefix. The relay stores only a hash of its
   append/delete token and needs no database.
 - Viewer HTML includes generic Open Graph and Twitter summary metadata with

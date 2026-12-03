@@ -67,13 +67,20 @@ func (m *Module) appendShareBatch(ctx context.Context, link *state.ShareLink, cl
 	if turn.Session == nil {
 		return nil
 	}
+	maxChunks, err := currentShareLimits(ctx, client, *link, &allocation)
+	if err != nil {
+		return err
+	}
 	chunks, err := splitShareSnapshot(turn.Session, turn.Messages, turn.Parts, shareChunkBudget(allocation.MaxChunkBytes))
 	if err != nil {
 		return err
 	}
-	// The relay enforces its current chunk-count limit; a cached one could
-	// reject appends the relay would now accept.
+	// Reject a batch that cannot fit before writing any of it: the viewer
+	// would render an uploaded prefix as an incomplete turn.
 	first := uint64(link.RelayLastSeq + 1)
+	if maxChunks > 0 && first+uint64(len(chunks)) > uint64(maxChunks) {
+		return share.TooLarge("share has too many chunks")
+	}
 	batch := sealedShareBatch{Chunks: make([][]byte, len(chunks)), TurnCursor: cursor, TurnCursorAt: cursorAt}
 	for i, chunk := range chunks {
 		payload, err := json.Marshal(chunk)
@@ -124,4 +131,19 @@ func (m *Module) sendShareBatch(ctx context.Context, link *state.ShareLink, clie
 	}
 	link.RelayLastSeq, link.RelayTurnCursor, link.RelayTurnCursorAt = last, batch.TurnCursor, batch.TurnCursorAt
 	return nil
+}
+
+// currentShareLimits applies the relay's current limits. The chunk size only
+// ever shrinks below the stored limit, so a relay that reports more than it
+// accepts cannot undo a learned reduction. Relays without the limits endpoint
+// use the chunk count they reported when the share was created.
+func currentShareLimits(ctx context.Context, client share.RelayClient, link state.ShareLink, allocation *share.RelayAllocation) (int, error) {
+	limits, ok, err := client.Limits(ctx)
+	if err != nil || !ok {
+		return link.RelayMaxChunks, err
+	}
+	if limits.MaxChunkBytes > 0 && limits.MaxChunkBytes < allocation.MaxChunkBytes {
+		allocation.MaxChunkBytes = limits.MaxChunkBytes
+	}
+	return limits.MaxChunks, nil
 }

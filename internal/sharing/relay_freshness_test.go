@@ -91,8 +91,9 @@ func TestShareAppendFitsRelayChunkLimit(t *testing.T) {
 }
 
 // advertise routes the module through a proxy that reports different limits
-// in the relay's share allocation than the relay enforces.
-func advertise(t *testing.T, m *Module, limits map[string]any) {
+// than the relay enforces: created in the share allocation, current from the
+// limits endpoint (nil passes through, an empty map reports no endpoint).
+func advertise(t *testing.T, m *Module, created, current map[string]any) {
 	t.Helper()
 	target, err := url.Parse(m.RelayURL())
 	if err != nil {
@@ -100,19 +101,29 @@ func advertise(t *testing.T, m *Module, limits map[string]any) {
 	}
 	upstream := httputil.NewSingleHostReverseProxy(target)
 	upstream.ModifyResponse = func(resp *http.Response) error {
-		if resp.Request.Method != http.MethodPost || resp.Request.URL.Path != "/s" {
+		override := created
+		if resp.Request.Method == http.MethodGet && resp.Request.URL.Path == "/s/limits" {
+			override = current
+		} else if resp.Request.Method != http.MethodPost || resp.Request.URL.Path != "/s" {
 			return nil
 		}
-		var allocation map[string]any
-		if err := json.NewDecoder(resp.Body).Decode(&allocation); err != nil {
-			return err
+		if override == nil {
+			return nil
 		}
-		for k, v := range limits {
-			allocation[k] = v
-		}
-		body, err := json.Marshal(allocation)
-		if err != nil {
-			return err
+		var body []byte
+		if len(override) == 0 {
+			resp.StatusCode, resp.Status = http.StatusNotFound, "404 Not Found"
+		} else {
+			var limits map[string]any
+			if err := json.NewDecoder(resp.Body).Decode(&limits); err != nil {
+				return err
+			}
+			for k, v := range override {
+				limits[k] = v
+			}
+			if body, err = json.Marshal(limits); err != nil {
+				return err
+			}
 		}
 		resp.Body, resp.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 		resp.Header.Del("Content-Length")
@@ -137,7 +148,8 @@ func TestShareAdaptsWhenRelayRejectsChunkSize(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, a, link := freshnessFixture(t, relay.Config{MaxChunkBytes: tc.enforced})
-			advertise(t, m, map[string]any{"maxChunkBytes": tc.reported})
+			reported := map[string]any{"maxChunkBytes": tc.reported}
+			advertise(t, m, reported, reported)
 			link, err := m.createRelayShare(t.Context(), link, a)
 			if err != nil {
 				t.Fatal(err)
@@ -161,23 +173,50 @@ func TestShareAdaptsWhenRelayRejectsChunkSize(t *testing.T) {
 	}
 }
 
-// The relay enforces its current chunk-count limit, which can be higher than
-// the one it reported when the share was created.
-func TestShareAppendUsesRelayChunkCountLimit(t *testing.T) {
-	m, a, link := freshnessFixture(t, relay.Config{MaxChunks: 4})
-	advertise(t, m, map[string]any{"maxChunks": 2})
-	link, err := m.createRelayShare(t.Context(), link, a)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		a.addTurn()
-		if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if updated, _, err := m.Store.GetActiveShareLink(t.Context(), link.Token); err != nil || updated.RelayLastSeq != 2 {
-		t.Fatalf("last sequence = %d: %v", updated.RelayLastSeq, err)
+// A batch is checked against the relay's current chunk-count limit before
+// any of it is uploaded: raised limits are honored, and a batch that cannot
+// fit leaves the share unchanged instead of exposing a partial turn.
+func TestShareAppendChecksRelayChunkCountLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		enforced         int
+		created, current map[string]any
+		large            bool
+		lastSeq          int64
+	}{
+		{name: "raised since creation", enforced: 4, created: map[string]any{"maxChunks": 2}, lastSeq: 2},
+		{name: "batch exceeds current limit", enforced: 2, large: true, lastSeq: 0},
+		{name: "relay without limits endpoint", enforced: 4, created: map[string]any{"maxChunks": 2}, current: map[string]any{}, lastSeq: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, a, link := freshnessFixture(t, relay.Config{MaxChunks: tc.enforced, MaxChunkBytes: 32 << 10})
+			advertise(t, m, tc.created, tc.current)
+			link, err := m.createRelayShare(t.Context(), link, a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var errs []error
+			for range 2 {
+				if tc.large {
+					addLargeTurn(a)
+				} else {
+					a.addTurn()
+				}
+				errs = append(errs, m.PublishCompletedTurn(t.Context(), a, "session"))
+			}
+			updated, _, err := m.Store.GetActiveShareLink(t.Context(), link.Token)
+			if err != nil || updated.RelayLastSeq != tc.lastSeq {
+				t.Fatalf("last sequence = %d, want %d: %v", updated.RelayLastSeq, tc.lastSeq, err)
+			}
+			if tc.large {
+				if errs[0] == nil {
+					t.Fatal("expected the oversized batch to be rejected")
+				}
+				if n := len(publishedMessages(t, link)); n != 2 {
+					t.Fatalf("relay exposes %d messages, want only the snapshot's 2", n)
+				}
+			}
+		})
 	}
 }
 

@@ -19,6 +19,7 @@ func migratePendingShareAppend(tx *sql.Tx) error {
 		{"relay_turn_cursor", "TEXT NOT NULL DEFAULT ''"},
 		{"relay_turn_cursor_at", "INTEGER NOT NULL DEFAULT 0"},
 		{"relay_max_chunk_bytes", "INTEGER NOT NULL DEFAULT 0"},
+		{"relay_max_chunks", "INTEGER NOT NULL DEFAULT 0"},
 	} {
 		if err := addColumnIfMissing(tx, "share_link", column.name, column.definition); err != nil {
 			return err

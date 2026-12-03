@@ -45,7 +45,7 @@ func TestSetShareRelay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateShareLink: %v", err)
 	}
-	if err := db.SetShareRelay(t.Context(), link.Token, ShareRelay{URL: "https://share.example.com", ID: "20260813-abc", Key: "key", DeleteToken: "delete", LastSeq: 3, TurnCursor: "reply", TurnCursorAt: 7, MaxChunkBytes: 4096}); err != nil {
+	if err := db.SetShareRelay(t.Context(), link.Token, ShareRelay{URL: "https://share.example.com", ID: "20260813-abc", Key: "key", DeleteToken: "delete", LastSeq: 3, TurnCursor: "reply", TurnCursorAt: 7, MaxChunkBytes: 4096, MaxChunks: 9}); err != nil {
 		t.Fatalf("SetShareRelay: %v", err)
 	}
 	got, ok, err := db.GetActiveShareLink(t.Context(), link.Token)
@@ -53,7 +53,7 @@ func TestSetShareRelay(t *testing.T) {
 		t.Fatalf("GetActiveShareLink: ok=%v err=%v", ok, err)
 	}
 	if got.RelayURL != "https://share.example.com" || got.RelayID != "20260813-abc" || got.RelayKey != "key" || got.RelayDeleteToken != "delete" || got.RelayLastSeq != 3 ||
-		!got.RelayFollowsTurns || got.RelayTurnCursor != "reply" || got.RelayTurnCursorAt != 7 || got.RelayMaxChunkBytes != 4096 {
+		!got.RelayFollowsTurns || got.RelayTurnCursor != "reply" || got.RelayTurnCursorAt != 7 || got.RelayMaxChunkBytes != 4096 || got.RelayMaxChunks != 9 {
 		t.Fatalf("relay fields = %+v", got)
 	}
 }

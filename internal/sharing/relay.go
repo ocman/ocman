@@ -57,7 +57,7 @@ func (m *Module) createRelayShare(ctx context.Context, link state.ShareLink, ada
 	cursor, cursorAt := lastCompletedReply(detail.Messages)
 	relay := state.ShareRelay{
 		URL: m.RelayURL(), ID: allocation.ID, Key: key.String(), DeleteToken: allocation.DeleteToken, LastSeq: lastSeq,
-		TurnCursor: cursor, TurnCursorAt: cursorAt, MaxChunkBytes: allocation.MaxChunkBytes,
+		TurnCursor: cursor, TurnCursorAt: cursorAt, MaxChunkBytes: allocation.MaxChunkBytes, MaxChunks: allocation.MaxChunks,
 	}
 	if err := m.Store.SetShareRelay(ctx, link.Token, relay); err != nil {
 		_ = client.Delete(ctx, allocation)
@@ -70,7 +70,7 @@ func (m *Module) createRelayShare(ctx context.Context, link state.ShareLink, ada
 	link.RelayLastSeq = lastSeq
 	link.RelayFollowsTurns = true
 	link.RelayTurnCursor, link.RelayTurnCursorAt = cursor, cursorAt
-	link.RelayMaxChunkBytes = allocation.MaxChunkBytes
+	link.RelayMaxChunkBytes, link.RelayMaxChunks = allocation.MaxChunkBytes, allocation.MaxChunks
 	return link, nil
 }
 
