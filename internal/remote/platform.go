@@ -183,6 +183,9 @@ func (p *remotePlatform) readSession(ctx context.Context, id string, limit, offs
 	if err := unmarshalJSON(resp.Payload, &detail); err != nil {
 		return nil, err
 	}
+	if refresh {
+		detail.SharingBaseline = resp.SharingBaseline
+	}
 	if detail.Session != nil {
 		detail.Session.Platform = string(p.ID())
 		detail.Session.RemoteID = p.remoteID()

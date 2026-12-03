@@ -6,11 +6,15 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
@@ -21,6 +25,61 @@ import (
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/state/statetest"
 )
+
+func TestShareAppendFitsRelayChunkLimit(t *testing.T) {
+	m, a, link := freshnessFixture(t, relay.Config{MaxChunkBytes: 32 << 10})
+	link, err := m.createRelayShare(t.Context(), link, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 12 {
+		a.detail.Parts = append(a.detail.Parts, db.Part{ID: fmt.Sprint(i), MessageID: "answer", Data: json.RawMessage(fmt.Sprintf(`{"type":"text","text":%q}`, strings.Repeat("a", 5000)))})
+	}
+	if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
+		t.Fatal(err)
+	}
+	updated, _, err := m.Store.GetActiveShareLink(t.Context(), link.Token)
+	if err != nil || updated.RelayLastSeq < 2 {
+		t.Fatalf("expected split append, last sequence=%d, error=%v", updated.RelayLastSeq, err)
+	}
+}
+
+func TestShareRecoversAfterRelayChunkLimitShrinks(t *testing.T) {
+	m, a, link := freshnessFixture(t, relay.Config{MaxChunkBytes: 32 << 10})
+	target, err := url.Parse(m.RelayURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	upstream := httputil.NewSingleHostReverseProxy(target)
+	var first atomic.Bool
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/s/limits" && first.CompareAndSwap(false, true) {
+			_, _ = io.WriteString(w, `{"maxChunkBytes":1048576}`)
+			return
+		}
+		upstream.ServeHTTP(w, r)
+	}))
+	defer proxy.Close()
+	m.RelayURL = func() string { return proxy.URL }
+	link, err = m.createRelayShare(t.Context(), link, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 12 {
+		a.detail.Parts = append(a.detail.Parts, db.Part{ID: fmt.Sprint(i), MessageID: "answer", Data: json.RawMessage(fmt.Sprintf(`{"type":"text","text":%q}`, strings.Repeat("a", 5000)))})
+	}
+	if err := m.PublishCompletedTurn(t.Context(), a, "session"); !share.ChunkSizeRejected(err) {
+		t.Fatalf("expected the relay to reject an oversized chunk, got %v", err)
+	}
+	m = NewModule(m.Deps)
+	if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
+		t.Fatal(err)
+	}
+	updated, _, err := m.Store.GetActiveShareLink(t.Context(), link.Token)
+	if err != nil || updated.RelayLastSeq < 3 {
+		t.Fatalf("expected a split append beyond the retired sequence, got %d: %v", updated.RelayLastSeq, err)
+	}
+}
 
 func TestShareRetriesIdenticalCiphertextAfterUncertainWrite(t *testing.T) {
 	m, a, link := freshnessFixture(t)
@@ -130,13 +189,18 @@ func (a *delayedHistoryAdapter) RefreshSession(ctx context.Context, id string) e
 	return nil
 }
 
-func freshnessFixture(t *testing.T) (*Module, *delayedHistoryAdapter, state.ShareLink) {
+func freshnessFixture(t *testing.T, configs ...relay.Config) (*Module, *delayedHistoryAdapter, state.ShareLink) {
 	t.Helper()
 	disk, err := share.NewDiskStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := relay.New(relay.Config{Store: disk})
+	var config relay.Config
+	if len(configs) != 0 {
+		config = configs[0]
+	}
+	config.Store = disk
+	handler, err := relay.New(config)
 	if err != nil {
 		t.Fatal(err)
 	}

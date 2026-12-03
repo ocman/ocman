@@ -16,7 +16,9 @@ func TestRemoteShareUpgradeCutoffDoesNotPublishOlderMisses(t *testing.T) {
 		{ID: "new-prompt", TimeCreated: 4, Data: json.RawMessage(`{"role":"user"}`)},
 		{ID: "new-reply", TimeCreated: 5, Data: json.RawMessage(`{"role":"assistant","finish":"stop","time":{"completed":7}}`)},
 	}}
-	link := state.ShareLink{RelayTurnCutoff: 6}
+	ownerBaseline := "old-reply"
+	detail.SharingBaseline = &ownerBaseline
+	link := state.ShareLink{RelayTurnCutoff: 60000}
 	turn, cursor, err := remoteShareTurns(detail, link)
 	if err != nil || cursor != "new-reply" || len(turn.Messages) != 2 || turn.Messages[0].ID != "new-prompt" {
 		t.Fatalf("appended messages = %v, cursor = %q, err = %v", turn.Messages, cursor, err)

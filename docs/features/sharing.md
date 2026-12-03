@@ -38,11 +38,15 @@ flowchart LR
   from the owner and appends completed turns after the share's saved position.
   If several turns finished before the hub read them, one notification is
   enough to publish them. Both instances need remote share update support.
-  Turns missed before the update are not backfilled automatically.
+  Existing links start from the last completed reply retained on the owner at
+  upgrade, without comparing host clocks or backfilling older turns.
 - The owner allocates sequence numbers. Nonces derive from those sequence
   numbers, and the share id plus sequence is authenticated as GCM AAD. The
   publishing instance saves the encrypted batch before uploading, so retrying
-  a write uses the same bytes at the same sequence.
+  an uncertain write uses the same bytes at the same sequence. If the relay
+  definitively rejects a chunk for size, the publisher retires the reserved
+  sequences without advancing the reply checkpoint, then uses the current
+  relay limit on the next publish.
 - Revocation deletes the relay prefix. The relay stores only a hash of its
   append/delete token and needs no database.
 - Viewer HTML includes generic Open Graph and Twitter summary metadata with

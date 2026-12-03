@@ -62,7 +62,7 @@ func (m *Module) createRelayShare(ctx context.Context, link state.ShareLink, ada
 			if json.Unmarshal(message.Data, &data) != nil {
 				continue
 			}
-			if _, ok := completedShareReply(message, data); ok {
+			if completedShareReply(data) {
 				cursor = detail.Messages[i].ID
 				break
 			}

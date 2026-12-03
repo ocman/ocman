@@ -3,6 +3,7 @@ package sharing
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/ocman/ocman/internal/share"
 	"github.com/ocman/ocman/internal/state"
@@ -34,11 +35,17 @@ func (m *Module) appendShareTurns(ctx context.Context, link state.ShareLink, all
 	if err != nil || turn.Session == nil {
 		return err
 	}
-	chunks, err := splitShareSnapshot(turn.Session, turn.Messages, turn.Parts, shareChunkBudget(0))
+	if err := client.RefreshLimits(ctx, &allocation); err != nil {
+		return err
+	}
+	chunks, err := splitShareSnapshot(turn.Session, turn.Messages, turn.Parts, shareChunkBudget(allocation.MaxChunkBytes))
 	if err != nil {
 		return err
 	}
 	first := uint64(link.RelayLastSeq + 1)
+	if allocation.MaxChunks > 0 && first+uint64(len(chunks)) > uint64(allocation.MaxChunks) {
+		return share.TooLarge("share has too many chunks")
+	}
 	batch = sealedShareBatch{Chunks: make([][]byte, len(chunks)), TurnCursor: cursor}
 	for i, chunk := range chunks {
 		payload, err := json.Marshal(chunk)
@@ -64,10 +71,17 @@ func (m *Module) appendShareTurns(ctx context.Context, link state.ShareLink, all
 }
 
 func (m *Module) sendShareBatch(ctx context.Context, link state.ShareLink, client share.RelayClient, allocation share.RelayAllocation, batch sealedShareBatch) error {
+	last := link.RelayLastSeq + int64(len(batch.Chunks))
 	for i, ciphertext := range batch.Chunks {
 		if err := client.Put(ctx, allocation, uint64(link.RelayLastSeq+1+int64(i)), ciphertext); err != nil {
+			if share.ChunkSizeRejected(err) {
+				// Retire the entire reserved range, including any prefix that did
+				// reach the relay. The next notification reselects from the old
+				// turn cursor; no ciphertext is ever replaced at an old sequence.
+				return errors.Join(err, m.Store.CommitShareAppend(ctx, link.Token, link.RelayLastSeq, last, link.RelayTurnCursor))
+			}
 			return err
 		}
 	}
-	return m.Store.CommitShareAppend(ctx, link.Token, link.RelayLastSeq, link.RelayLastSeq+int64(len(batch.Chunks)), batch.TurnCursor)
+	return m.Store.CommitShareAppend(ctx, link.Token, link.RelayLastSeq, last, batch.TurnCursor)
 }

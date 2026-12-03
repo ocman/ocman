@@ -16,22 +16,15 @@ type shareMessageData struct {
 	Synthetic bool `json:"synthetic"`
 }
 
-func completedShareReply(message db.Message, data shareMessageData) (int64, bool) {
+func completedShareReply(data shareMessageData) bool {
 	if data.Role != "assistant" || data.Summary {
-		return 0, false
+		return false
 	}
 	messageError := string(data.Error)
 	if messageError == "null" {
 		messageError = ""
 	}
-	status := db.InferStoredSessionStatus(data.Role, data.Finish, messageError)
-	if status == db.StatusBusy {
-		return 0, false
-	}
-	if data.Time != nil && data.Time.Completed > 0 {
-		return data.Time.Completed, true
-	}
-	return message.TimeCreated, true
+	return db.InferStoredSessionStatus(data.Role, data.Finish, messageError) != db.StatusBusy
 }
 
 // An idle event is a wakeup, not the identity of the turn to publish. The
@@ -39,8 +32,15 @@ func completedShareReply(message db.Message, data shareMessageData) (int64, bool
 // part of an unfinished one. Never advance past a nonterminal tail.
 func remoteShareTurns(detail *platforms.SessionDetail, link state.ShareLink) (relayChunk, string, error) {
 	messages := detail.Messages
-	if link.RelayTurnCursor != "" {
-		i := slices.IndexFunc(messages, func(msg db.Message) bool { return msg.ID == link.RelayTurnCursor })
+	baseline := link.RelayTurnCursor
+	if baseline == "" && link.RelayTurnCutoff != 0 {
+		if detail.SharingBaseline == nil {
+			return relayChunk{}, "", fmt.Errorf("remote sharing checkpoint unavailable; update the session owner")
+		}
+		baseline = *detail.SharingBaseline
+	}
+	if baseline != "" {
+		i := slices.IndexFunc(messages, func(msg db.Message) bool { return msg.ID == baseline })
 		if i == -1 {
 			return relayChunk{}, "", fmt.Errorf("published turn cursor absent from retained history")
 		}
@@ -57,12 +57,7 @@ func remoteShareTurns(detail *platforms.SessionDetail, link state.ShareLink) (re
 		if data.Role == "user" && !data.Synthetic {
 			start = i
 		}
-		at, complete := completedShareReply(msg, data)
-		if !complete {
-			continue
-		}
-		if link.RelayTurnCursor == "" && link.RelayTurnCutoff > 0 && at <= link.RelayTurnCutoff {
-			start = i + 1
+		if !completedShareReply(data) {
 			continue
 		}
 		selected = append(selected, messages[start:i+1]...)

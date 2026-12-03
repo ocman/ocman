@@ -74,7 +74,20 @@ func (s *Server) Session(ctx context.Context, req *pb.SessionReq) (*pb.JsonResp,
 	if err == nil && detail != nil && s.enrichSession != nil {
 		s.enrichSession(ctx, req.Platform, req.SessionId, detail)
 	}
-	return jsonResp(detail, svcErr(err))
+	resp, err := jsonResp(detail, svcErr(err))
+	if err != nil || !req.RefreshHistory {
+		return resp, err
+	}
+	if source, ok := p.(interface {
+		SharingBaseline(context.Context, string) (string, error)
+	}); ok {
+		id, err := source.SharingBaseline(ctx, req.SessionId)
+		if err != nil {
+			return nil, svcErr(err)
+		}
+		resp.SharingBaseline = &id
+	}
+	return resp, nil
 }
 func (s *Server) SessionsInactiveBefore(ctx context.Context, req *pb.CutoffReq) (*pb.JsonResp, error) {
 	p, err := s.platformFor(req.Platform)

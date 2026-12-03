@@ -90,6 +90,7 @@ message CutoffReq {
 // JsonResp / JsonReq wrap an opaque JSON payload (AD-11).
 message JsonResp {
   bytes payload = 1;
+  optional string sharing_baseline = 2; // Session with refresh_history only; empty means no prior reply
 }
 
 message JsonReq {

@@ -25,6 +25,16 @@ func migratePendingShareAppend(tx *sql.Tx) error {
 	return err
 }
 
+func migrateOwnerShareBaseline(tx *sql.Tx) error {
+	exists, err := tableHasColumn(tx, "share_link", "relay_turn_cutoff")
+	if err != nil || !exists {
+		return err
+	}
+	// Retain the legacy column as a marker only; no clock value is read.
+	_, err = tx.Exec(`UPDATE share_link SET relay_turn_cutoff=-1 WHERE relay_turn_cutoff>0`)
+	return err
+}
+
 // PendingShareAppend reads the sealed batch starting at the next sequence.
 func (d *DB) PendingShareAppend(ctx context.Context, token string) ([]byte, error) {
 	var batch []byte
