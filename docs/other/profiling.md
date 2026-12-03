@@ -16,12 +16,13 @@ The batch's aggregate contribution - the same CASE expressions and filters as
 the rebuild, read by message identity through a `CROSS JOIN`-pinned
 `json_each` driver - is captured before the upsert and compared with the
 post-upsert value. The aggregate is a maximum, so when the contribution only
-increased and the stored maxima are not stale, `max(stored, new)` equals a
-full rebuild. Shrinks (hidden, removed, summary-flagged or corrected
-messages), removals in the batch, and stale or missing rows route to the full
-rebuild; snapshot commits and the migration repairs are unchanged. The
-before-or-after comparison costs three identity-proportional statements and
-replaces one history-proportional scan.
+increased and the stored maxima are not stale - detected through the touched
+messages' old contribution - `max(stored, new)` equals a full rebuild.
+Shrinks (hidden, removed, summary-flagged or corrected messages), removals in
+the batch, and stale or missing rows route to the full rebuild; snapshot
+commits and the migration repairs are unchanged. The before-or-after
+comparison costs three identity-proportional statements and replaces one
+history-proportional scan.
 
 Apple M4 Max, production driver, temporary WAL databases with
 `synchronous=FULL`, interleaved passes at `-benchtime=30x -count=3`, medians
@@ -40,10 +41,11 @@ of p50 / p95 commit times:
 | 4,000 | One appended message | 17.67 / 19.05 ms | 14.67 / 15.30 ms |
 | 4,000 | One changed message envelope | 17.77 / 18.81 ms | 14.39 / 14.91 ms |
 
-Attention work per commit is now constant: the plan test asserts the fold
-statement seeks `sqlite_autoindex_message_1` by message identity instead of
-walking the conversation index, and trigger tests show fold-path commits never
-write the attention row through the rebuild statement. These are commit
+Attention work on the fast path is now batch-sized rather than
+history-sized: the plan test asserts the fold statement seeks
+`sqlite_autoindex_message_1` by message identity instead of walking the
+conversation index, and trigger tests show fold-path commits never write the
+attention row through the rebuild statement. These are commit
 timings, not a measured backend CPU reduction. The remaining ~14 ms at 4,000
 messages is still linear and no longer attention: it is the compact sidebar
 row rebuild's session-wide last-message reads, position assignment and the

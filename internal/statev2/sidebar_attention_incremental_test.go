@@ -17,29 +17,35 @@ func TestStreamAttentionFoldsWithoutFullRebuild(t *testing.T) {
 		name           string
 		messages       func() []Message
 		wantTurn, want int64
+		noWrite        bool
 	}{
 		{"append visible user prompt", func() []Message {
 			return []Message{{ID: "u2", Role: "user", CreatedAt: 200, ConversationVisible: true}}
-		}, 120, 200},
+		}, 120, 200, false},
 		{"append terminal assistant turn", func() []Message {
 			return []Message{{ID: "a2", Role: "assistant", CreatedAt: 200, CompletedAt: 250, Finish: "stop", ConversationVisible: true}}
-		}, 250, 100},
+		}, 250, 100, false},
 		{"append assistant error", func() []Message {
 			return []Message{{ID: "a2", Role: "assistant", CreatedAt: 300, HasError: true, ErrorName: "x", ConversationVisible: true}}
-		}, 300, 100},
+		}, 300, 100, false},
 		{"append summary-flagged turn", func() []Message {
 			return []Message{{ID: "a2", Role: "assistant", CreatedAt: 300, CompletedAt: 350, Finish: "stop",
 				ConversationVisible: true, Extensions: json.RawMessage(`{"metadata":{"summary":true}}`)}}
-		}, 120, 100},
-		{"unchanged envelope with part delta", nil, 120, 100},
+		}, 120, 100, false},
+		{"unchanged envelope with part delta", nil, 120, 100, true},
 		{"advanced completion", func() []Message {
 			return []Message{attentionSeed("a1", 130)}
-		}, 130, 100},
+		}, 130, 100, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := openTestDB(t)
 			commit(t, d, attentionFixture())
-			if _, err := d.db.Exec(`CREATE TRIGGER reject_rebuild BEFORE INSERT ON sidebar_attention BEGIN SELECT RAISE(ABORT,'attention rebuilt'); END`); err != nil {
+			triggers := `CREATE TRIGGER reject_rebuild BEFORE INSERT ON sidebar_attention BEGIN SELECT RAISE(ABORT,'attention rebuilt'); END`
+			if tc.noWrite {
+				// An unchanged envelope must not write the attention row at all.
+				triggers += `; CREATE TRIGGER reject_fold BEFORE UPDATE ON sidebar_attention BEGIN SELECT RAISE(ABORT,'attention written'); END`
+			}
+			if _, err := d.db.Exec(triggers); err != nil {
 				t.Fatal(err)
 			}
 			batch := StreamBatch{Key: Key{InstanceID: "first", SessionID: "session"}}
@@ -197,6 +203,39 @@ func TestStreamAttentionParityAcrossBatchShapes(t *testing.T) {
 	}
 }
 
+// A stored row can undercount from an earlier era or a lost row. The fold
+// only notices staleness through touched messages, so their old contribution
+// exceeding the stored maxima must route to the rebuild - which then recovers
+// untouched larger maxima as well - and a deleted row must be recreated.
+func TestStreamAttentionStaleUndercountRepairsThroughRebuild(t *testing.T) {
+	for _, tc := range []struct{ name, corrupt, want string }{
+		{"stale undercount", `UPDATE sidebar_attention SET last_turn_completed_at=0,last_user_prompt_at=0`, "120|100"},
+		{"missing row", `DELETE FROM sidebar_attention`, "120|100"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := openTestDB(t)
+			commit(t, d, attentionFixture())
+			if _, err := d.db.Exec(tc.corrupt); err != nil {
+				t.Fatal(err)
+			}
+			// Touching a1 exposes the undercount: its old contribution already
+			// exceeds the stored maxima. The envelope change itself is neutral.
+			m := attentionSeed("a1", 120)
+			m.Cost = 1
+			if _, err := d.ApplyStream(t.Context(), StreamUpdate{InstanceID: "first", Checkpoint: CheckpointUpdate{Stream: "events", Cursor: "1"}, Batches: []StreamBatch{
+				{Key: Key{InstanceID: "first", SessionID: "session"}, Messages: []Message{m}},
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			assertAttention(t, d, 120, 100)
+			if got := attentionTable(t, d); len(got) != 1 || !strings.HasSuffix(got[0], tc.want) {
+				t.Fatalf("attention rows=%v want suffix %q", got, tc.want)
+			}
+			assertAttentionParity(t, d, Key{InstanceID: "first", SessionID: "session"})
+		})
+	}
+}
+
 // The fold statement must seek the batch's message identities, never scan a
 // session's retained history; the rebuild statement documents that scan.
 func TestSidebarAttentionPlanUsesMessageIdentitySeek(t *testing.T) {
@@ -261,7 +300,7 @@ func attentionSummary(id string, created int64) Message {
 
 func dropAttentionTrigger(t *testing.T, d *DB) {
 	t.Helper()
-	if _, err := d.db.Exec(`DROP TRIGGER reject_rebuild`); err != nil {
+	if _, err := d.db.Exec(`DROP TRIGGER reject_rebuild; DROP TRIGGER IF EXISTS reject_fold`); err != nil {
 		t.Fatal(err)
 	}
 }

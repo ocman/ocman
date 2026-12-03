@@ -30,11 +30,13 @@ flowchart LR
   non-tool part updates skip sidebar and analytics-summary rebuilding. New or
   changed metadata, tool transitions and removals retain the required rebuilds.
   Attention is maintained incrementally: a batch whose message contribution to
-  the aggregate only increased folds the new maxima instead of rescanning
-  retained history; shrinks, removals, stale or missing rows and snapshot
-  commits keep the full rebuild. Missing projections are repaired. Content,
-  compact analytics rows, outbox, revision and checkpoint still commit
-  atomically with `synchronous=FULL`.
+  the aggregate only increased folds the new maxima at batch-sized cost
+  instead of rescanning retained history. The fold is exact whenever the
+  stored maxima are at least the touched messages' old contribution; that
+  staleness is detected for the touched messages only, and shrinks, removals,
+  stale or missing rows and snapshot commits keep the full rebuild. Missing
+  projections are repaired. Content, compact analytics rows, outbox, revision
+  and checkpoint still commit atomically with `synchronous=FULL`.
 - Failed feed watches retry exponentially from two seconds, with 25% jitter and
   a 30-second cap. A connection lasting at least 30 seconds resets the delay.
   Explicit conversation read requests wake reconnect immediately and get a
