@@ -6,6 +6,13 @@ import { MemoryRouter } from 'react-router-dom';
 import { sessionSkillFiles } from '../../lib/api.skillFiles';
 import { SkillMentions, SkillMentionText } from './SkillMention';
 
+it('preserves balanced parentheses inside a URL and leaves surrounding punctuation outside', () => {
+  const href = 'https://example.com/wiki/Build_(software_(CI))';
+  const { container } = render(<SkillMentionText text={`Read (${href}), then continue.`} />);
+  expect(screen.getByRole('link', { name: href })).toHaveAttribute('href', href);
+  expect(container).toHaveTextContent(`Read (${href}), then continue.`);
+});
+
 vi.mock('../../lib/api.skillFiles', () => ({ sessionSkillFiles: vi.fn() }));
 vi.mock('@pierre/diffs/react', () => ({
   File: ({ file }: { file: { contents: string } }) => <pre>{file.contents}</pre>,

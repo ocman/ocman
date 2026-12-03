@@ -1,8 +1,8 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import type { FC, ReactNode } from 'react';
 import { extractCustomLinks, loadLinkPreviewRules } from '../lib/linkPreviewRules';
 import type { LinkPreviewRule } from '../lib/linkPreviewRules';
-import { ConversationPreviewContext, conversationURLs, previewLinkKey } from '../lib/conversationPreviewLinks';
+import { ConversationAnchorContext, ConversationPreviewContext, previewLinkKey } from '../lib/conversationPreviewLinks';
 import { useUiStore } from '../lib/uiStore';
 import { MarkdownPreviewLink } from './MarkdownPreviewLink';
 import { ProviderPreview } from './ProviderLinkPreview';
@@ -17,6 +17,18 @@ import './GitHubLinkPreview.css';
 export const LinkPreviewStrip: FC<{ text: string; children?: ReactNode }> = ({ text, children }) => {
   const showCards = useUiStore((s) => s.showLinkPreviewCards);
   const [customRules, setCustomRules] = useState<LinkPreviewRule[]>([]);
+  const [anchors, setAnchors] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const registerAnchor = useCallback((href: string) => {
+    const change = (delta: number) => setAnchors((current) => {
+      const count = (current.get(href) ?? 0) + delta;
+      const next = new Map(current);
+      if (count > 0) next.set(href, count);
+      else next.delete(href);
+      return next;
+    });
+    change(1);
+    return () => change(-1);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -37,20 +49,26 @@ export const LinkPreviewStrip: FC<{ text: string; children?: ReactNode }> = ({ t
   const customLabels = new Set(allCustom.map(({ label }) => label));
   const providerPreviews = provider.previews.filter((p) => needsCard(p) || !customLabels.has(p.id));
 
-  const inlinePreviews = useMemo(() => new Map(provider.previews.flatMap((p) =>
-    p.url && URL.canParse(p.url) ? [[previewLinkKey(p.url), p] as const] : [])), [provider.previews]);
+  const inline = useMemo(() => {
+    const valid = provider.previews.filter((p) => p.url && URL.canParse(p.url));
+    const forgeHosts = new Set(valid.flatMap((p) => p.provider === 'github' || p.provider.startsWith('forgejo:')
+      ? [new URL(p.url!).host] : []));
+    return { forgeHosts, previews: new Map(valid.map((p) => [previewLinkKey(p.url!, forgeHosts), p])) };
+  }, [provider.previews]);
   if (!showCards) {
-    const inlineLinks = new Set(Array.from(conversationURLs(text), ({ href }) => previewLinkKey(href)));
+    const inlineLinks = new Set(Array.from(anchors.keys(), (href) => previewLinkKey(href, inline.forgeHosts)));
     // Bare ticket IDs and rule matches have no anchor in the source text.
     // Keep them available as compact links, including distinct ambiguous matches.
     const references = new Map<string, string>();
-    for (const { url, label } of customLinks) references.set(url, label);
+    for (const { url, label } of customLinks) {
+      if (!inlineLinks.has(previewLinkKey(url, inline.forgeHosts))) references.set(url, label);
+    }
     for (const p of providerPreviews) {
-      if (p.url && URL.canParse(p.url) && !inlineLinks.has(previewLinkKey(p.url))) references.set(p.url, p.id);
+      if (p.url && URL.canParse(p.url) && !inlineLinks.has(previewLinkKey(p.url, inline.forgeHosts))) references.set(p.url, p.id);
       for (const { url, title } of p.choices ?? []) references.set(url, title);
     }
-    return <ConversationPreviewContext.Provider value={inlinePreviews}>
-      {children}
+    return <ConversationPreviewContext.Provider value={inline}>
+      <ConversationAnchorContext.Provider value={registerAnchor}>{children}</ConversationAnchorContext.Provider>
       {references.size > 0 && <div className="oc-link-preview-references">
         {[...references].map(([href, label]) =>
           <MarkdownPreviewLink key={href} href={href} target="_blank" rel="noopener noreferrer">{label}</MarkdownPreviewLink>)}
@@ -62,8 +80,8 @@ export const LinkPreviewStrip: FC<{ text: string; children?: ReactNode }> = ({ t
   const fallbackKeys = new Set(customLinks.flatMap(({ label, url }) => [label, url.split('#')[0]]));
   const skeletons = provider.pendingCandidates.filter((key) => !fallbackKeys.has(key));
   return (
-    <ConversationPreviewContext.Provider value={inlinePreviews}>
-    {children}
+    <ConversationPreviewContext.Provider value={inline}>
+    <ConversationAnchorContext.Provider value={null}>{children}</ConversationAnchorContext.Provider>
     {(customLinks.length > 0 || providerPreviews.length > 0 || skeletons.length > 0) &&
     <div className="gh-preview-strip" data-testid="gh-preview-strip" aria-busy={provider.pendingCandidates.length > 0 || undefined}>
       {providerPreviews.map((p) => (

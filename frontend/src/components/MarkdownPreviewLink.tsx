@@ -1,5 +1,5 @@
 import { useContext, useEffect, useEffectEvent, useId, useRef, useState, type ComponentProps, type CSSProperties, type RefObject, type KeyboardEvent } from 'react';
-import { ConversationPreviewContext, previewLinkKey } from '../lib/conversationPreviewLinks';
+import { ConversationAnchorContext, ConversationPreviewContext, previewLinkKey } from '../lib/conversationPreviewLinks';
 import { hasRichPreview, needsCard, useProviderPreviews } from '../lib/useProviderPreviews';
 import { InlinePreviewStatus } from './InlinePreviewStatus';
 import { Popover } from './Popover';
@@ -7,8 +7,12 @@ import { ProviderPreview } from './ProviderLinkPreview';
 import './GitHubLinkPreview.css';
 
 export function MarkdownPreviewLink({ href, children, ...props }: ComponentProps<'a'> & { href: string }) {
-  const previews = useContext(ConversationPreviewContext);
-  const preview = previews && URL.canParse(href) ? previews.get(previewLinkKey(href)) : undefined;
+  const inline = useContext(ConversationPreviewContext);
+  const registerAnchor = useContext(ConversationAnchorContext);
+  const preview = inline && URL.canParse(href) ? inline.previews.get(previewLinkKey(href, inline.forgeHosts)) : undefined;
+  useEffect(() => {
+    if (registerAnchor && URL.canParse(href)) return registerAnchor(href);
+  }, [registerAnchor, href]);
   const trigger = useRef<HTMLAnchorElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hovered = useRef(false);

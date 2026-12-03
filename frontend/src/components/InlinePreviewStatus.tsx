@@ -23,7 +23,7 @@ export function InlinePreviewStatus({ preview: initial }: { preview: PreviewResu
 }
 
 function InlineCI({ preview, owner }: { preview: PreviewResult; owner: string }) {
-  const { ref, state, label, icon } = usePreviewCI(preview, owner, false);
+  const { ref, state, label, icon } = usePreviewCI(preview, owner, true);
   return <span ref={ref}>{state !== 'unknown' && <StatusIcon label={label} icon={icon} state={state} />}</span>;
 }
 

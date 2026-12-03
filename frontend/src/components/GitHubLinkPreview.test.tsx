@@ -58,6 +58,43 @@ it('shows CI beside a user-message link even when there are no full cards', asyn
   expect(screen.getByTestId('provider-preview-card')).toBeInTheDocument();
 });
 
+it.each([
+  { text: `\`\`\`\n${pr.url}\n\`\`\``, destination: pr.url! },
+  { text: `[Changed files](${pr.url}/files#diff-1)`, destination: `${pr.url}/files#diff-1` },
+])('shows exactly one link with CI for $text', async ({ text, destination }) => {
+  const { useUiStore } = await import('../lib/uiStore');
+  useUiStore.setState({ showLinkPreviewCards: false });
+  previews = [{ ...pr, checks: { state: 'success', checks: [] } }];
+  const { MarkdownText } = await import('./assistant/MarkdownText');
+  render(<MarkdownText text={text} />);
+  const status = await screen.findByRole('img', { name: 'All checks passed' });
+  expect(status.closest('a')).toHaveAttribute('href', destination);
+  expect(screen.getAllByRole('link')).toHaveLength(1);
+});
+
+it('revalidates completed inline checks when reopening an unmerged PR', async () => {
+  const { useUiStore } = await import('../lib/uiStore');
+  useUiStore.setState({ showLinkPreviewCards: false });
+  let state = 'success';
+  const open = { ...pr, status: 'Open', headSha: 'abc123' };
+  const originalFetch = fetchMock.getMockImplementation() as (url: string) => Promise<Response>;
+  fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+    if (!url.startsWith('/api/previews/resolve')) return originalFetch(url);
+    const body = JSON.parse(String(init?.body));
+    const resolve = (req: typeof body) => ({ previews: [req.checksSha
+      ? { ...open, checks: { state, checks: [{ name: 'build', state }] } }
+      : open] });
+    return Promise.resolve(jsonResponse(body.requests ? { results: body.requests.map(resolve) } : resolve(body)));
+  });
+  const { MarkdownText } = await import('./assistant/MarkdownText');
+  const first = render(<MarkdownText text={open.url!} />);
+  expect(await screen.findByRole('img', { name: 'All checks passed' })).toBeVisible();
+  first.unmount();
+  state = 'failure';
+  render(<MarkdownText text={open.url!} />);
+  expect(await screen.findByRole('img', { name: 'Some checks failed' })).toBeVisible();
+});
+
 it('renders public forge links as normalized cards without any connected provider', async () => {
   previews = [pr];
   const { LinkPreviewStrip } = await import('./GitHubLinkPreview');
