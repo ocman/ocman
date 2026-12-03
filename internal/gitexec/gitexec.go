@@ -14,6 +14,10 @@
 //  3. At most eight git subprocesses run at once, preventing concurrent
 //     project polling from starving latency-sensitive request handling.
 //
+//  4. Every subprocess runs under a deadline: the caller's own when it has
+//     one, otherwise DefaultCommandTimeout, so wedged git cannot hold a
+//     fork slot forever.
+//
 // Callers pass the repository selector (`-C <dir>`) themselves, matching
 // git's own CLI shape; Output is a convenience for the common
 // "run and return trimmed stdout" case.
@@ -30,6 +34,17 @@ import (
 	"sync/atomic"
 	"time"
 )
+
+// DefaultCommandTimeout bounds every git subprocess whose caller context has
+// no deadline of its own. A wedged git (credential prompt, hung filesystem,
+// oversized fetch) must not occupy one of the fork slots indefinitely.
+// Callers with legitimately longer work — clone, fetch, big worktree add —
+// must pass a context with an explicit, longer deadline.
+const DefaultCommandTimeout = 60 * time.Second
+
+// defaultCommandTimeout is DefaultCommandTimeout in a var so tests can
+// shorten the budget instead of waiting out the real one.
+var defaultCommandTimeout = DefaultCommandTimeout
 
 const maxConcurrentProcesses = 8
 
@@ -82,12 +97,20 @@ type Cmd struct {
 	ctx      context.Context
 	cmd      *exec.Cmd
 	canceled atomic.Bool
+	// cancel releases the default deadline derived in Command, if any.
+	cancel context.CancelFunc
 }
 
 // Command constructs a `git <args...>` command with the hardened
 // environment. Callers supply the repository selector (typically
 // `-C <dir>`) and may invoke Output, CombinedOutput, or Run as needed.
+// A context without a deadline gets DefaultCommandTimeout; longer work
+// needs an explicit, longer deadline from the caller.
 func Command(ctx context.Context, args ...string) *Cmd {
+	var cancel context.CancelFunc
+	if _, ok := ctx.Deadline(); !ok {
+		ctx, cancel = context.WithTimeout(ctx, defaultCommandTimeout)
+	}
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Env = env()
 	if len(args) >= 2 && args[0] == "-C" {
@@ -96,7 +119,7 @@ func Command(ctx context.Context, args ...string) *Cmd {
 			cmd.Env = append(cmd.Env, "GIT_WORK_TREE="+root)
 		}
 	}
-	c := &Cmd{ctx: ctx, cmd: cmd}
+	c := &Cmd{ctx: ctx, cmd: cmd, cancel: cancel}
 	kill := cmd.Cancel
 	cmd.Cancel = func() error {
 		err := kill()
@@ -106,6 +129,14 @@ func Command(ctx context.Context, args ...string) *Cmd {
 		return err
 	}
 	return c
+}
+
+// stop releases the default-deadline timer once the command has finished.
+// Callers defer it so commandError still sees the pre-cancel context.
+func (c *Cmd) stop() {
+	if c.cancel != nil {
+		c.cancel()
+	}
 }
 
 func checkoutRoot(dir string) string {
@@ -136,6 +167,7 @@ func checkoutRoot(dir string) string {
 }
 
 func (c *Cmd) Output() ([]byte, error) {
+	defer c.stop()
 	out, err := withSlot(c.ctx, c.cmd.Output)
 	return out, c.commandError(err)
 }
@@ -164,11 +196,13 @@ func (c *Cmd) WithWaitDelay(delay time.Duration) *Cmd {
 }
 
 func (c *Cmd) CombinedOutput() ([]byte, error) {
+	defer c.stop()
 	out, err := withSlot(c.ctx, c.cmd.CombinedOutput)
 	return out, c.commandError(err)
 }
 
 func (c *Cmd) Run() error {
+	defer c.stop()
 	_, err := withSlot(c.ctx, func() (struct{}, error) {
 		return struct{}{}, c.cmd.Run()
 	})
@@ -182,6 +216,7 @@ var ErrStopStream = errors.New("stop stream")
 // Stream runs the command and hands its stdout to read, so a caller can
 // stop on a budget instead of buffering the whole output.
 func (c *Cmd) Stream(read func(io.Reader) error) error {
+	defer c.stop()
 	_, err := withSlot(c.ctx, func() (struct{}, error) {
 		out, err := c.cmd.StdoutPipe()
 		if err != nil {
