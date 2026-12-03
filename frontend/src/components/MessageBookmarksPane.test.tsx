@@ -70,7 +70,7 @@ describe('MessageBookmarksPane', () => {
 
   it('renders the full preview text and relies on CSS for line clamping', () => {
     const preview = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join('\n');
-    const { container } = render(
+    render(
       <MessageBookmarksPane
         groups={[group({ bookmarks: [bookmark({ preview })] })]}
         selectedKey={null}
@@ -79,9 +79,7 @@ describe('MessageBookmarksPane', () => {
       />,
     );
 
-    const previewEl = container.querySelector('.oc-bookmark-row-preview');
-    expect(previewEl).toHaveTextContent('line 1');
-    expect(previewEl).toHaveTextContent('line 5');
+    const previewEl = screen.getByText(/^line 1 /);
     expect(previewEl).toHaveTextContent('line 12');
   });
 
@@ -97,17 +95,15 @@ describe('MessageBookmarksPane', () => {
       />,
     );
 
-    const row = screen.getByText('expand me').closest('.oc-bookmark-row') as HTMLElement;
-    expect(row).toHaveClass('active');
-    expect(row).not.toHaveClass('expanded');
+    const row = screen.getByRole('button', { name: /expand me/ });
+    expect(row).toHaveAttribute('aria-current', 'true');
     expect(row).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.click(row);
-    expect(row).toHaveClass('expanded');
     expect(row).toHaveAttribute('aria-expanded', 'true');
 
     fireEvent.click(row);
-    expect(row).not.toHaveClass('expanded');
+    expect(row).toHaveAttribute('aria-expanded', 'false');
     expect(onScrollToMessage).not.toHaveBeenCalled();
   });
 
@@ -123,11 +119,11 @@ describe('MessageBookmarksPane', () => {
       />,
     );
 
-    const row = screen.getByText('keyboard target').closest('.oc-bookmark-row') as HTMLElement;
+    const row = screen.getByRole('button', { name: /keyboard target/ });
     fireEvent.keyDown(row, { key: 'Enter' });
-    expect(row).toHaveClass('expanded');
+    expect(row).toHaveAttribute('aria-expanded', 'true');
     fireEvent.keyDown(row, { key: ' ' });
-    expect(row).not.toHaveClass('expanded');
+    expect(row).toHaveAttribute('aria-expanded', 'false');
     expect(onScrollToMessage).not.toHaveBeenCalled();
   });
 
@@ -143,11 +139,11 @@ describe('MessageBookmarksPane', () => {
       />,
     );
 
-    const row = screen.getByText('jump here').closest('.oc-bookmark-row') as HTMLElement;
+    const row = screen.getByRole('button', { name: /jump here/ });
     fireEvent.click(within(row).getByRole('button', { name: 'Go to bookmark' }));
 
     expect(onScrollToMessage).toHaveBeenCalledWith(target);
-    expect(row).not.toHaveClass('expanded');
+    expect(row).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('removes a bookmark from the inline delete button without scrolling or toggling', () => {
@@ -163,11 +159,11 @@ describe('MessageBookmarksPane', () => {
       />,
     );
 
-    const row = screen.getByText('remove me').closest('.oc-bookmark-row') as HTMLElement;
+    const row = screen.getByRole('button', { name: /remove me/ });
     fireEvent.click(within(row).getByRole('button', { name: 'Remove bookmark' }));
 
     expect(onRemove).toHaveBeenCalledWith(target);
     expect(onScrollToMessage).not.toHaveBeenCalled();
-    expect(row).not.toHaveClass('expanded');
+    expect(row).toHaveAttribute('aria-expanded', 'false');
   });
 });

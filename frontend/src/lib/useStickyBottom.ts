@@ -79,19 +79,25 @@ export function useStickyBottom(
 
   // Imperative jump for the affordance. Re-engages follow: clicking
   // "scroll to bottom" is as explicit as intent gets.
-  const scrollToBottom = () => {
+  const scrollToBottom = useCallback(() => {
     const el = viewportRef.current;
     if (!el) return;
     stickyRef.current = true;
     setShowScrollToBottom(false);
     el.scrollTo({ top: el.scrollHeight, behavior: 'auto' });
-  };
+  }, [viewportRef]);
 
   const scrollToHistory = useCallback((top: number) => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const previousTop = el.scrollTop;
+    const wasFollowing = stickyRef.current;
     stickyRef.current = false;
     // Move immediately so a scroll event near the tail cannot rearm follow
     // while a smooth jump is still in progress.
-    viewportRef.current?.scrollTo({ top, behavior: 'instant' });
+    el.scrollTo({ top, behavior: 'instant' });
+    // A clamped jump can be a no-op, so no scroll event will rearm follow.
+    if (el.scrollTop === previousTop) stickyRef.current = wasFollowing;
   }, [viewportRef]);
 
   useEffect(() => {

@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { messageBookmarkKey, type MessageBookmark, type MessageBookmarkGroup } from '../lib/messageBookmarks';
+import { IconButton } from './IconButton';
+import styles from './MessageBookmarksPane.module.css';
 
 export function MessageBookmarksPane({
   groups,
@@ -13,17 +15,17 @@ export function MessageBookmarksPane({
   onScrollToMessage: (bookmark: MessageBookmark) => void;
 }) {
   if (groups.length === 0) {
-    return <div className="oc-bookmarks-empty">No bookmarked messages yet.</div>;
+    return <div className={styles.empty}>No bookmarked messages yet.</div>;
   }
 
   return (
-    <div className="oc-bookmarks-pane">
-      <div className="oc-bookmarks-groups">
+    <div className={styles.pane}>
+      <div className={styles.groups}>
         {groups.map((group) => (
-          <section key={group.projectDirectory} className="oc-bookmarks-group">
-            <div className="oc-bookmarks-group-header">
+          <section key={group.projectDirectory} className={styles.group}>
+            <div className={styles.groupHeader}>
               <span>{group.label}</span>
-              {group.current && <span className="oc-bookmarks-current">Current</span>}
+              {group.current && <span className={styles.current}>Current</span>}
             </div>
             {group.bookmarks.map((bookmark) => (
               <BookmarkRow
@@ -65,51 +67,48 @@ function BookmarkRow({ bookmark, selectedKey, onRemove, onScrollToMessage }: Boo
 
   return (
     <div
-      className={`oc-bookmark-row${active ? ' active' : ''}${expanded ? ' expanded' : ''}`}
+      className={styles.row}
       role="button"
       tabIndex={0}
+      aria-current={active || undefined}
       aria-expanded={expanded}
       onClick={toggleExpanded}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault();
           toggleExpanded();
         }
       }}
     >
-      <div className="oc-bookmark-row-header">
-        <span className="oc-bookmark-row-meta">
+      <div className={styles.rowHeader}>
+        <span className={styles.meta}>
           <span>{bookmark.role}</span>
           {bookmark.sessionTitle && <span>{bookmark.sessionTitle}</span>}
         </span>
-        <span className="oc-bookmark-row-actions">
-          <button
-            type="button"
-            className="oc-bookmark-row-action"
+        <span className={styles.actions}>
+          <IconButton
+            size="compact"
+            variant="muted"
             onClick={(e) => {
               e.stopPropagation();
               onScrollToMessage(bookmark);
             }}
-            aria-label="Go to bookmark"
-            title="Go to bookmark"
-          >
-            <i className="bi bi-arrow-right-circle" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="oc-bookmark-row-action oc-bookmark-row-remove"
+            label="Go to bookmark"
+            icon="bi-arrow-right-circle"
+          />
+          <IconButton
+            size="compact"
+            variant="danger"
             onClick={(e) => {
               e.stopPropagation();
               onRemove(bookmark);
             }}
-            aria-label="Remove bookmark"
-            title="Remove bookmark"
-          >
-            <i className="bi bi-trash" aria-hidden="true" />
-          </button>
+            label="Remove bookmark"
+            icon="bi-trash"
+          />
         </span>
       </div>
-      <span className="oc-bookmark-row-preview">{bookmark.preview || 'Empty message'}</span>
+      <span className={styles.preview}>{bookmark.preview || 'Empty message'}</span>
     </div>
   );
 }

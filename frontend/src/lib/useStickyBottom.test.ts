@@ -65,7 +65,10 @@ function makeFakeViewport({
     configurable: true,
     get() { fv.clientHeightReads += 1; return clientHeight; },
   });
-  el.scrollTo = vi.fn(() => { fv.scrollToCalls += 1; }) as unknown as typeof el.scrollTo;
+  el.scrollTo = vi.fn(({ top }: ScrollToOptions) => {
+    fv.scrollToCalls += 1;
+    if (top !== undefined) scrollTop = Math.max(0, Math.min(top, scrollHeight - clientHeight));
+  }) as unknown as typeof el.scrollTo;
   return fv;
 }
 
@@ -220,7 +223,6 @@ describe('useStickyBottom — rAF coalescing', () => {
 
     act(() => {
       result.current.scrollToHistory(200);
-      fv.setScrollTop(200);
       vi.advanceTimersByTime(20);
     });
     expect(fv.el.scrollTo).toHaveBeenLastCalledWith({ top: 200, behavior: 'instant' });
@@ -233,6 +235,19 @@ describe('useStickyBottom — rAF coalescing', () => {
     vi.advanceTimersByTime(20);
     expect(fv.el.scrollTo).toHaveBeenLastCalledWith({ top: 5200, behavior: 'auto' });
     expect(fv.scrollToCalls).toBe(3);
+  });
+
+  it('keeps following new content after a history jump clamps to the current tail', () => {
+    const fv = makeFakeViewport({ scrollTop: 4000, scrollHeight: 5000, clientHeight: 1000 });
+    const { result } = setupHook(fv);
+    act(() => result.current.scrollToHistory(4100));
+
+    fv.setScrollHeight(5200);
+    resizeCbs[0]?.();
+    act(() => vi.advanceTimersByTime(20));
+
+    expect(fv.el.scrollTo).toHaveBeenLastCalledWith({ top: 5200, behavior: 'auto' });
+    expect(fv.scrollToCalls).toBe(2);
   });
 
   it('keeps the viewport in place when content changes after the user scrolls up', () => {
