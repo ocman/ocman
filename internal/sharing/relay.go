@@ -57,7 +57,7 @@ func (m *Module) createRelayShare(ctx context.Context, link state.ShareLink, ada
 	cursor, cursorAt := lastCompletedReply(detail.Messages)
 	relay := state.ShareRelay{
 		URL: m.RelayURL(), ID: allocation.ID, Key: key.String(), DeleteToken: allocation.DeleteToken, LastSeq: lastSeq,
-		TurnCursor: cursor, TurnCursorAt: cursorAt, MaxChunkBytes: allocation.MaxChunkBytes, MaxChunks: allocation.MaxChunks,
+		TurnCursor: cursor, TurnCursorAt: cursorAt, MaxChunkBytes: allocation.MaxChunkBytes,
 	}
 	if err := m.Store.SetShareRelay(ctx, link.Token, relay); err != nil {
 		_ = client.Delete(ctx, allocation)
@@ -70,7 +70,7 @@ func (m *Module) createRelayShare(ctx context.Context, link state.ShareLink, ada
 	link.RelayLastSeq = lastSeq
 	link.RelayFollowsTurns = true
 	link.RelayTurnCursor, link.RelayTurnCursorAt = cursor, cursorAt
-	link.RelayMaxChunkBytes, link.RelayMaxChunks = allocation.MaxChunkBytes, allocation.MaxChunks
+	link.RelayMaxChunkBytes = allocation.MaxChunkBytes
 	return link, nil
 }
 
@@ -105,8 +105,7 @@ func (m *Module) uploadChunks(
 }
 
 // PublishCompletedTurn appends every completed turn after each link's cursor.
-// Links shared before turn tracking keep their previous behavior: local ones
-// append the latest turn, remote ones receive no updates.
+// Links shared before turn tracking receive no further updates.
 func (m *Module) PublishCompletedTurn(ctx context.Context, adapter platforms.Platform, sessionID string) error {
 	platform := string(adapter.ID())
 	unlock := m.lockShareSession(platform, sessionID)
@@ -123,14 +122,11 @@ func (m *Module) PublishCompletedTurn(ctx context.Context, adapter platforms.Pla
 	if err != nil {
 		return err
 	}
-	turn := latestCompletedTurn(detail.Session, detail.Messages, truncateShareParts(detail.Parts, sharePartTextLimit))
-	owner, _ := platforms.SplitPlatformID(platform)
-
 	for _, link := range links {
 		if link.RelayID == "" {
 			continue
 		}
-		if !link.RelayFollowsTurns && owner != "" {
+		if !link.RelayFollowsTurns {
 			continue
 		}
 		key, err := share.ParseKey(link.RelayKey)
@@ -138,10 +134,7 @@ func (m *Module) PublishCompletedTurn(ctx context.Context, adapter platforms.Pla
 			return err
 		}
 		if err := m.appendShareTurns(ctx, link, key, func(link state.ShareLink) (relayChunk, string, int64) {
-			if link.RelayFollowsTurns {
-				return shareTurnsAfter(detail, link)
-			}
-			return turn, "", 0
+			return shareTurnsAfter(detail, link)
 		}); err != nil {
 			return err
 		}
@@ -178,30 +171,4 @@ func snapshotShareDetail(ctx context.Context, adapter platforms.Platform, sessio
 		}
 	}
 	return adapter.Session(ctx, sessionID, exportFetchLimit, 0)
-}
-
-func latestCompletedTurn(session *db.Session, messages []db.Message, parts []db.Part) relayChunk {
-	if len(messages) == 0 {
-		return relayChunk{Session: session, Messages: []db.Message{}, Parts: []db.Part{}, ReadOnly: true}
-	}
-	start := len(messages) - 1
-	for start > 0 {
-		var data db.MessageData
-		if json.Unmarshal(messages[start].Data, &data) == nil && data.Role == "user" {
-			break
-		}
-		start--
-	}
-	selected := messages[start:]
-	ids := make(map[string]bool, len(selected))
-	for _, message := range selected {
-		ids[message.ID] = true
-	}
-	selectedParts := make([]db.Part, 0)
-	for _, part := range parts {
-		if ids[part.MessageID] {
-			selectedParts = append(selectedParts, part)
-		}
-	}
-	return relayChunk{Session: session, Messages: selected, Parts: selectedParts, ReadOnly: true}
 }

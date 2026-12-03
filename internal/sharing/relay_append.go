@@ -32,7 +32,8 @@ func shareChunkLimit(link state.ShareLink) int64 {
 
 // appendShareTurns publishes the selected turns. When the relay rejects a
 // chunk as too large, it retries the same turns at fresh sequences with a
-// halved chunk limit until they fit or the limit reaches its floor.
+// halved chunk limit, clamped to the supported minimum, until they fit or
+// the limit cannot shrink further.
 func (m *Module) appendShareTurns(ctx context.Context, link state.ShareLink, key share.Key, selectTurns turnSelector) error {
 	client := share.NewRelayClient(link.RelayURL)
 	for {
@@ -47,7 +48,7 @@ func (m *Module) appendShareTurns(ctx context.Context, link state.ShareLink, key
 func (m *Module) appendShareBatch(ctx context.Context, link *state.ShareLink, client share.RelayClient, key share.Key, selectTurns turnSelector) error {
 	allocation := share.RelayAllocation{
 		ID: link.RelayID, DeleteToken: link.RelayDeleteToken,
-		MaxChunkBytes: shareChunkLimit(*link), MaxChunks: link.RelayMaxChunks,
+		MaxChunkBytes: shareChunkLimit(*link),
 	}
 	staged, err := m.Store.PendingShareAppend(ctx, link.Token)
 	if err != nil {
@@ -70,10 +71,9 @@ func (m *Module) appendShareBatch(ctx context.Context, link *state.ShareLink, cl
 	if err != nil {
 		return err
 	}
+	// The relay enforces its current chunk-count limit; a cached one could
+	// reject appends the relay would now accept.
 	first := uint64(link.RelayLastSeq + 1)
-	if allocation.MaxChunks > 0 && first+uint64(len(chunks)) > uint64(allocation.MaxChunks) {
-		return share.TooLarge("share has too many chunks")
-	}
 	batch := sealedShareBatch{Chunks: make([][]byte, len(chunks)), TurnCursor: cursor, TurnCursorAt: cursorAt}
 	for i, chunk := range chunks {
 		payload, err := json.Marshal(chunk)
@@ -112,10 +112,7 @@ func (m *Module) sendShareBatch(ctx context.Context, link *state.ShareLink, clie
 		if !share.ChunkSizeRejected(err) {
 			return err
 		}
-		limit := allocation.MaxChunkBytes / 2
-		if limit < minShareChunkBytes {
-			limit = allocation.MaxChunkBytes
-		}
+		limit := max(allocation.MaxChunkBytes/2, min(allocation.MaxChunkBytes, minShareChunkBytes))
 		if rerr := m.Store.RetireShareAppend(ctx, link.Token, link.RelayLastSeq, last, limit); rerr != nil {
 			return errors.Join(err, rerr)
 		}

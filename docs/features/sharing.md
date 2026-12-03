@@ -39,17 +39,18 @@ flowchart LR
   completion to the dashboard hub without relying on an open browser tab, and
   the hub reads fresh retained history from the owner. Both instances need
   remote share update support.
-- Links shared before turn tracking are not resumed: remote ones receive no
-  further updates and local ones keep appending only the latest turn. Share
-  the conversation again to get a link that follows new turns.
+- Links shared before turn tracking stay at their last published state and
+  receive no further updates. Share the conversation again to get a link that
+  follows new turns.
 - The owner allocates sequence numbers. Nonces derive from those sequence
   numbers, and the share id plus sequence is authenticated as GCM AAD. The
   publishing instance saves the encrypted batch before uploading, so retrying
   an uncertain write uses the same bytes at the same sequence.
 - A share stores the chunk limit the relay reported when it was created. If
   the relay rejects a chunk as too large, the publisher retires the reserved
-  sequences, halves the stored limit and splits the same turns again. Relays
-  that only accept chunks below about 20 KiB are not supported.
+  sequences, halves the stored limit (down to about 20 KiB) and splits the
+  same turns again. Relays that only accept smaller chunks are not supported.
+  The relay enforces its current chunk-count limit.
 - Revocation deletes the relay prefix. The relay stores only a hash of its
   append/delete token and needs no database.
 - Viewer HTML includes generic Open Graph and Twitter summary metadata with

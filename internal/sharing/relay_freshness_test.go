@@ -90,11 +90,10 @@ func TestShareAppendFitsRelayChunkLimit(t *testing.T) {
 	}
 }
 
-// A relay can advertise a larger limit than it enforces, or lower it after
-// the share was created. Rejected turns are rechunked, not lost, and later
-// turns are not stuck behind them.
-func TestShareAdaptsWhenRelayRejectsChunkSize(t *testing.T) {
-	m, a, link := freshnessFixture(t, relay.Config{MaxChunkBytes: 32 << 10})
+// advertise routes the module through a proxy that reports different limits
+// in the relay's share allocation than the relay enforces.
+func advertise(t *testing.T, m *Module, limits map[string]any) {
+	t.Helper()
 	target, err := url.Parse(m.RelayURL())
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +107,9 @@ func TestShareAdaptsWhenRelayRejectsChunkSize(t *testing.T) {
 		if err := json.NewDecoder(resp.Body).Decode(&allocation); err != nil {
 			return err
 		}
-		allocation["maxChunkBytes"] = 1 << 20
+		for k, v := range limits {
+			allocation[k] = v
+		}
 		body, err := json.Marshal(allocation)
 		if err != nil {
 			return err
@@ -118,26 +119,65 @@ func TestShareAdaptsWhenRelayRejectsChunkSize(t *testing.T) {
 		return nil
 	}
 	proxy := httptest.NewServer(upstream)
-	defer proxy.Close()
+	t.Cleanup(proxy.Close)
 	m.RelayURL = func() string { return proxy.URL }
-	link, err = m.createRelayShare(t.Context(), link, a)
+}
+
+// A relay can advertise a larger limit than it enforces, or lower it after
+// the share was created. Rejected turns are rechunked, not lost, and later
+// turns are not stuck behind them.
+func TestShareAdaptsWhenRelayRejectsChunkSize(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		enforced, reported int64
+		want               int64
+	}{
+		{"halves", 32 << 10, 1 << 20, 32 << 10},
+		{"clamps to the minimum", 24 << 10, 32 << 10, minShareChunkBytes},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, a, link := freshnessFixture(t, relay.Config{MaxChunkBytes: tc.enforced})
+			advertise(t, m, map[string]any{"maxChunkBytes": tc.reported})
+			link, err := m.createRelayShare(t.Context(), link, a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			first := addLargeTurn(a)
+			if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
+				t.Fatal(err)
+			}
+			second := a.addTurn()
+			if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
+				t.Fatal(err)
+			}
+			updated, _, err := m.Store.GetActiveShareLink(t.Context(), link.Token)
+			if err != nil || updated.RelayMaxChunkBytes != tc.want {
+				t.Fatalf("chunk limit = %d, want %d: %v", updated.RelayMaxChunkBytes, tc.want, err)
+			}
+			if seen := publishedMessages(t, link); !seen[first] || !seen[second] {
+				t.Fatalf("published messages = %v", seen)
+			}
+		})
+	}
+}
+
+// The relay enforces its current chunk-count limit, which can be higher than
+// the one it reported when the share was created.
+func TestShareAppendUsesRelayChunkCountLimit(t *testing.T) {
+	m, a, link := freshnessFixture(t, relay.Config{MaxChunks: 4})
+	advertise(t, m, map[string]any{"maxChunks": 2})
+	link, err := m.createRelayShare(t.Context(), link, a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := addLargeTurn(a)
-	if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
-		t.Fatal(err)
+	for range 2 {
+		a.addTurn()
+		if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
+			t.Fatal(err)
+		}
 	}
-	second := a.addTurn()
-	if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
-		t.Fatal(err)
-	}
-	updated, _, err := m.Store.GetActiveShareLink(t.Context(), link.Token)
-	if err != nil || updated.RelayMaxChunkBytes > 32<<10 {
-		t.Fatalf("chunk limit was not lowered: %+v, %v", updated, err)
-	}
-	if seen := publishedMessages(t, link); !seen[first] || !seen[second] {
-		t.Fatalf("published messages = %v", seen)
+	if updated, _, err := m.Store.GetActiveShareLink(t.Context(), link.Token); err != nil || updated.RelayLastSeq != 2 {
+		t.Fatalf("last sequence = %d: %v", updated.RelayLastSeq, err)
 	}
 }
 
@@ -225,15 +265,12 @@ func TestOverlappingSharePublishesUseDistinctSequences(t *testing.T) {
 	assertRelayFinalAnswer(t, link, 2)
 }
 
-func TestSharesFromBeforeTurnTracking(t *testing.T) {
-	for _, tc := range []struct {
-		platform string
-		lastSeq  int64
-	}{{"fake", 1}, {"r-box:fake", 0}} {
-		t.Run(tc.platform, func(t *testing.T) {
+func TestSharesFromBeforeTurnTrackingAreNotUpdated(t *testing.T) {
+	for _, platform := range []string{"fake", "r-box:fake"} {
+		t.Run(platform, func(t *testing.T) {
 			m, a, _ := freshnessFixture(t)
-			a.PlatformID = tc.platform
-			link, err := m.Store.CreateShareLink(t.Context(), tc.platform, "session", 0)
+			a.PlatformID = platform
+			link, err := m.Store.CreateShareLink(t.Context(), platform, "session", 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -248,8 +285,8 @@ func TestSharesFromBeforeTurnTracking(t *testing.T) {
 				t.Fatal(err)
 			}
 			updated, _, err := m.Store.GetActiveShareLink(t.Context(), link.Token)
-			if err != nil || updated.RelayLastSeq != tc.lastSeq {
-				t.Fatalf("last sequence = %d, want %d: %v", updated.RelayLastSeq, tc.lastSeq, err)
+			if err != nil || updated.RelayLastSeq != 0 {
+				t.Fatalf("legacy link was updated to sequence %d: %v", updated.RelayLastSeq, err)
 			}
 		})
 	}
