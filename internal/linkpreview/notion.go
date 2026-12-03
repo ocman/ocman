@@ -22,7 +22,8 @@ import (
 // *.notion.site pages resolve by page ID to the API-returned canonical URL.
 // A configured ticket identifier (ABC-42) is looked up with POST /v1/search
 // across the connection's pages; only a title holding the identifier as a
-// whole token counts. Several matches return Choices, none is not_found
+// whole token counts. If no title matches, look for a database ID property.
+// Several matches return Choices, none is not_found
 // (the rule's own link stays the fallback). No URL is ever invented.
 type Notion struct {
 	// APIBase overrides https://api.notion.com/v1 (tests).
@@ -176,7 +177,7 @@ func (n Notion) Fetch(ctx context.Context, api *API, ref Ref) (Preview, error) {
 	return Preview{}, ErrUnsafeRequest
 }
 
-// lookup searches the connection's page titles for id as a whole token.
+// lookup preserves title matches and falls back to Notion's native ID field.
 func (n Notion) lookup(ctx context.Context, api *API, id string) (Preview, error) {
 	if !notionTicket.MatchString(id) {
 		return Preview{}, ErrUnsafeRequest
@@ -197,6 +198,13 @@ func (n Notion) lookup(ctx context.Context, api *API, id string) (Preview, error
 	for _, p := range res.Results {
 		if !p.gone() && p.canonical() != "" && token.MatchString(p.title()) {
 			hits = append(hits, p)
+		}
+	}
+	if len(hits) == 0 {
+		var err error
+		hits, err = n.lookupUniqueID(ctx, api, id)
+		if err != nil {
+			return Preview{}, err
 		}
 	}
 	switch len(hits) {

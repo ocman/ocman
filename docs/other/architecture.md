@@ -1414,7 +1414,9 @@ flowchart TD
   per Notion workspace (or an internal integration token, identified via
   `GET /v1/users/me`); the shared pages are the whole permission model. Page links on notion.so / notion.com / app.notion.com /
   `*.notion.site` resolve by page ID to the API-returned URL; routed ticket
-  identifiers run `POST /v1/search` and match titles by whole token. Several
+  identifiers run `POST /v1/search` and match titles by whole token. If no title
+  matches, bounded data source discovery reads the `unique_id` prefixes from
+  the shared schemas and queries matching sources by exact ID number. Several
   matches become `Choices` (state `ambiguous`), none is `not_found`. An
   unshared page is a 404 once the cache expires; a removed connection is a
   401 and forgets the grant.

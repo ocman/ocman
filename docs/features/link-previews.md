@@ -89,7 +89,7 @@ Cards distinguish unavailable checks from a commit with no CI status.
 | Forgejo | `https://<host>/<owner>/<repo>/pulls/<n>`, `/issues/<n>`, `/commit/<sha>` on an allowlisted host | — |
 | GitLab | `https://<host>/<group>/<project>/-/merge_requests/<n>`, `/-/issues/<n>`, `/-/commit/<sha>`. Nested groups are supported. | — |
 | Slack | `https://<workspace>.slack.com/archives/<channel>/p<ts>`, and thread replies with `?thread_ts=` | — |
-| Notion | Pages on `notion.so`, `notion.com`, `app.notion.com` and `*.notion.site`, including `?p=<page>` peeks | Page title search |
+| Notion | Pages on `notion.so`, `notion.com`, `app.notion.com` and `*.notion.site`, including `?p=<page>` peeks | Page title, then native database ID |
 | Linear | `https://linear.app/<workspace>/issue/<KEY-n>[/slug]` | Issue identifier |
 | Jira Cloud | `https://<site>.atlassian.net/browse/<KEY-n>` | Issue key, searched on every connected site |
 
@@ -114,6 +114,11 @@ curl -X POST http://127.0.0.1:8228/api/settings/link-preview-rules \
 When several resources match (two Jira sites, several Notion pages), the card
 lists them so you can choose. When nothing matches, only the fallback link
 shows.
+
+Notion first checks for the identifier as a whole token in page titles. If no
+title matches, ocman checks the native **ID** property in shared databases. It
+discovers the prefix from Notion, so you only configure the rule that matches
+the text. Share the database itself with the Notion connection for ID lookup.
 
 ## Setup
 

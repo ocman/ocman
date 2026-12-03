@@ -71,6 +71,10 @@ func (f *notionAPI) serve(w http.ResponseWriter, r *http.Request) {
 			Filter map[string]string `json:"filter"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.Filter["value"] == "data_source" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "results": []any{}})
+			return
+		}
 		if body.Filter["value"] != "page" {
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -145,6 +149,101 @@ func TestNotionTicketLookup(t *testing.T) {
 		if !strings.HasSuffix(c, "POST /v1/search") {
 			t.Fatalf("unexpected call %s", c)
 		}
+	}
+}
+
+func TestNotionUniqueIDLookup(t *testing.T) {
+	const cursor = "next-search-page"
+	source := func(id, prefix string) map[string]any {
+		return map[string]any{"object": "data_source", "id": dashed(id), "properties": map[string]any{
+			"Issue number": map[string]any{"type": "unique_id", "unique_id": map[string]any{"prefix": prefix}},
+		}}
+	}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Query       string `json:"query"`
+			StartCursor string `json:"start_cursor"`
+			Filter      struct {
+				Value    string `json:"value"`
+				Property string `json:"property"`
+				UniqueID struct {
+					Equals int `json:"equals"`
+				} `json:"unique_id"`
+			} `json:"filter"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("invalid request body: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if r.Method != http.MethodPost || r.Header.Get("Notion-Version") != notionVersion {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		out := map[string]any{"results": []any{}}
+		token := r.Header.Get("Authorization")
+		alice := token == "Bearer tok-alice"
+		carol := token == "Bearer tok-carol"
+		switch {
+		case r.URL.Path == "/v1/search" && body.Filter.Value == "page":
+			if !strings.EqualFold(body.Query, "DEMO-42") {
+				t.Errorf("unexpected title query: %q", body.Query)
+			}
+		case r.URL.Path == "/v1/search" && body.Filter.Value == "data_source":
+			if body.Query != "" {
+				t.Errorf("discovery unexpectedly filtered by title: %q", body.Query)
+			}
+			switch body.StartCursor {
+			case "":
+				out["results"] = []any{source(pageB, "OTHER")}
+				if carol {
+					out["results"] = []any{source(pageB, "DEMO")}
+				}
+				if alice || carol {
+					out["has_more"], out["next_cursor"] = true, cursor
+				}
+			case cursor:
+				out["results"] = []any{source(pageA, "DEMO")}
+			default:
+				t.Errorf("unexpected cursor: %q", body.StartCursor)
+			}
+		case r.URL.Path == "/v1/data_sources/"+dashed(pageA)+"/query" && (alice || carol):
+			if body.Filter.Property != "Issue number" || body.Filter.UniqueID.Equals != 42 {
+				t.Errorf("incorrect database filter: %+v", body.Filter)
+			}
+			out["results"] = []any{notionPageJSON(pageB, "Fix export", nil)}
+		case r.URL.Path == "/v1/data_sources/"+dashed(pageB)+"/query" && carol:
+			out["results"] = []any{notionPageJSON(pageA, "Fix import", nil)}
+		default:
+			t.Errorf("unexpected lookup: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}))
+	t.Cleanup(srv.Close)
+	tokens := &fakeTokens{grants: map[string]string{
+		"alice/workspace": "tok-alice", "bob/workspace": "tok-bob", "carol/workspace": "tok-carol",
+	}}
+	svc := New(tokens, srv.Client(), Notion{APIBase: srv.URL + "/v1"})
+	for _, tc := range []struct {
+		viewer  string
+		state   State
+		url     string
+		choices int
+	}{
+		{"alice", StateOK, "https://www.notion.so/Fix-export-" + pageB, 0},
+		{"bob", StateNotFound, "", 0},
+		{"carol", StateAmbiguous, "", 2},
+	} {
+		t.Run(tc.viewer, func(t *testing.T) {
+			rules := []IdentifierRule{{Pattern: `\b[a-zA-Z]+-\d+\b`, Provider: "notion"}}
+			ps := svc.Resolve(context.Background(), tc.viewer, "owner", svc.Discover("demo-42", rules))
+			if len(ps) != 1 || ps[0].State != tc.state || ps[0].URL != tc.url || len(ps[0].Choices) != tc.choices {
+				t.Fatalf("previews = %+v, want state %s, URL %q, %d choices", ps, tc.state, tc.url, tc.choices)
+			}
+		})
 	}
 }
 
