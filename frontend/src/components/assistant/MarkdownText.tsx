@@ -153,6 +153,9 @@ function CodeBlockPre(props: any) {
 const exploreUrlTransform: UrlTransform = (url, key, node) =>
   key === 'href' && node.tagName === 'a' && /^ocman:/i.test(url) ? url : defaultUrlTransform(url);
 
+// A relative sibling session URL also looks like a checkout-relative filename.
+const canonicalSessionPath = /^\/session\/ocm_[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+
 function ExploreFileLink({ path, children, ...props }: ComponentProps<'a'> & { path: string }) {
   const { pathname, search, hash } = useLocation();
   const params = new URLSearchParams(search);
@@ -169,7 +172,7 @@ function MarkdownLink(props: any) {
   const routed = useInRouterContext();
   const factoryEnabled = useBetaFeatures((s) => s.factory);
   const path = fileLinkPath(originalHref ?? '', exploreLinks);
-  if (path && routed) return <ExploreFileLink {...rest} path={path}>{children}</ExploreFileLink>;
+  if (path && routed && !canonicalSessionPath.test(href ?? '')) return <ExploreFileLink {...rest} path={path}>{children}</ExploreFileLink>;
   if (/^ocman:/i.test(originalHref ?? '')) return <>{children}</>;
   if (!factoryEnabled && (props['data-ocman-card'] || href?.startsWith('/factory/'))) return <>{children}</>;
   if (factoryCards && props['data-ocman-card'] && routed) {

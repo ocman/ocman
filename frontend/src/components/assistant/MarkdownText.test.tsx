@@ -158,6 +158,30 @@ describe('MarkdownText', () => {
     }
   });
 
+  it('navigates to a sibling session from an Explorer-enabled conversation', async () => {
+    const entry = '/session/abc';
+    const sibling = 'ocm_12345678-9abc-4def-8123-456789abcdef';
+    const previous = window.location.href;
+    window.history.replaceState(null, '', entry);
+    function Destination() {
+      const { pathname, search } = useLocation();
+      return <output>{pathname}{search}</output>;
+    }
+    try {
+      render(<MemoryRouter initialEntries={[entry]}><Routes>
+        <Route path={entry} element={<ExploreLinksContext.Provider value>
+          <MarkdownContent text={`[Other session](./${sibling}) [File](ocman://explore/file/${sibling})`} />
+        </ExploreLinksContext.Provider>} />
+        <Route path="/session/:id" element={<Destination />} />
+      </Routes></MemoryRouter>);
+      expect(screen.getByRole('link', { name: 'File' })).toHaveAttribute('href', `${entry}?exploreFile=${sibling}`);
+      await userEvent.setup().click(screen.getByRole('link', { name: 'Other session' }));
+      expect(screen.getByRole('status').textContent).toBe(`/session/${sibling}`);
+    } finally {
+      window.history.replaceState(null, '', previous);
+    }
+  });
+
   it('routes remote embeds and artifact pages through their owner', () => {
     render(<MemoryRouter><PreviewOwnerContext.Provider value="box"><MarkdownContent text="![Remote](http://localhost:8228/api/file/token) [Report](http://localhost:8228/artifacts/report) [Download](/api/artifacts/report/files/0)" /></PreviewOwnerContext.Provider></MemoryRouter>);
     expect(screen.getByRole('img', { name: 'Remote' })).toHaveAttribute('src', '/api/remote-resources/box/api/file/token');
