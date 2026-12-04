@@ -3,6 +3,7 @@ import { test, expect, MOCK_SESSION } from './fixtures';
 for (const sidebarWidth of [320, 360, 720]) test(`PR metadata stays readable in a ${sidebarWidth}px sidebar`, async ({ mockedPage: page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const upstream = { remote: 'origin', host: 'code.example.com', type: 'forgejo', repo: 'example/project' };
+  await page.route(`/api/session/${MOCK_SESSION.id}/pull-requests*`, (route) => route.fulfill({ json: { pullRequests: [] } }));
   await page.route('/api/git/info*', (route) => route.fulfill({ json: {
     [MOCK_SESSION.directory]: { branch: 'main', ahead: 0, behind: 0, dirty: false },
   } }));

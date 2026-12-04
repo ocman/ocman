@@ -98,6 +98,33 @@ describe('SessionPullRequests', () => {
     expect(screen.getByRole('button', { name: 'Stop watching' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Merged PRs (1)' })).toBeVisible();
   });
+  it('reloads saved membership on Refresh without a session event', async () => {
+    const changed = vi.fn();
+    const { rerender } = render(refreshView(0, changed));
+    await screen.findByRole('link', { name: '#42 Improve authentication' });
+    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [] });
+    rerender(refreshView(1, changed));
+    await waitFor(() => expect(changed).toHaveBeenLastCalledWith([]));
+    expect(screen.queryByRole('link', { name: '#42 Improve authentication' })).not.toBeInTheDocument();
+  });
+
+  it('recovers a failed opening snapshot on Refresh', async () => {
+    vi.mocked(prWorkflowApi.links).mockRejectedValueOnce(new Error('snapshot unavailable'));
+    const { rerender } = render(refreshView(0));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load linked PRs');
+    rerender(refreshView(1));
+    expect(await screen.findByRole('link', { name: '#42 Improve authentication' })).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('clears a temporary forge warning after successful metadata refresh', async () => {
+    const warning = 'Could not refresh PR metadata. Showing the last saved status.';
+    vi.mocked(prWorkflowApi.metadata).mockResolvedValueOnce({ pullRequests: [{ ...link, lastError: warning }] });
+    const { rerender } = render(refreshView(0));
+    expect(await screen.findByText(warning)).toBeVisible();
+    rerender(refreshView(1));
+    await waitFor(() => expect(screen.queryByText(warning)).not.toBeInTheDocument());
+  });
   function greenPR() {
     vi.mocked(usePRChecks).mockReturnValue({ state: 'success', checks: [], loaded: true, loading: false, error: false });
     const ready = { ...link, pr: { ...link.pr, mergeable: true, headSha: 'abc' } };

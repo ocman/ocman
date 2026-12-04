@@ -25,11 +25,13 @@ function reconcileSavedLinks(saved: PRLink[], previous: PRLink[] | null, display
   });
 }
 
-function applyMetadata(saved: PRLink[], metadata: PRLink[]): PRLink[] {
+function applyMetadata(displayed: PRLink[], metadata: PRLink[], saved: PRLink[]): PRLink[] {
   const byKey = new Map(metadata.map((link) => [linkKey(link), link]));
-  return saved.map((link) => {
-    const latest = byKey.get(linkKey(link));
-    return latest ? { ...link, pr: latest.pr, lastError: latest.lastError ?? link.lastError } : link;
+  const savedErrors = new Map(saved.map((link) => [linkKey(link), link.lastError]));
+  return displayed.map((link) => {
+    const key = linkKey(link);
+    const latest = byKey.get(key);
+    return latest ? { ...link, pr: latest.pr, lastError: latest.lastError ?? savedErrors.get(key) } : link;
   });
 }
 
@@ -50,20 +52,20 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
   const openingMetadata = useRef<PRLink[] | null>(null);
   const refreshVersionRef = useRef(0);
   const lastRefresh = useRef(refreshVersion);
-  const explicit = useRef<{ done: Promise<void>; reconcile?: Promise<void> } | null>(null);
+  const explicit = useRef<Promise<void> | null>(null);
   const confirm = useConfirm();
-  const readSaved = useCallback((enrich = true) => {
+  const readSaved = useCallback((enrich = true, clearError = true) => {
     const version = ++loadVersion.current;
     const current = () => mounted.current && version === loadVersion.current;
     return prWorkflowApi.links(sessionId, platform, false).then(({ pullRequests }) => {
       if (!current()) return;
-      if (enrich && !explicit.current) setError('');
+      if (clearError && (!enrich || !explicit.current)) setError('');
       // Re-reading an unchanged snapshot must not replace live metadata with
       // older saved status while the next forge request runs.
       const previous = lastSaved.current;
       const opening = openingMetadata.current;
       if (JSON.stringify(pullRequests) !== JSON.stringify(previous)) {
-        setLinks((displayed) => opening ? applyMetadata(pullRequests, opening) : reconcileSavedLinks(pullRequests, previous, displayed));
+        setLinks((displayed) => opening ? applyMetadata(pullRequests, opening, pullRequests) : reconcileSavedLinks(pullRequests, previous, displayed));
         onLinksLoaded?.(pullRequests);
       }
       lastSaved.current = pullRequests;
@@ -71,40 +73,35 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
       if (enrich && !opening && !explicit.current && pullRequests.length > 0) {
         const refreshAtStart = refreshVersionRef.current;
         void prWorkflowApi.metadata(sessionId, platform).then((result) => {
-          if (current() && refreshVersionRef.current === refreshAtStart) setLinks((displayed) => displayed && applyMetadata(displayed, result.pullRequests));
+          if (current() && refreshVersionRef.current === refreshAtStart) setLinks((displayed) => displayed && applyMetadata(displayed, result.pullRequests, pullRequests));
         }).catch(() => {
           if (current() && refreshVersionRef.current === refreshAtStart) setError('Could not refresh linked PRs.');
         });
       }
     }).catch(() => {
-      if (current() && !explicit.current) setError(lastSaved.current !== null ? 'Could not refresh linked PRs.' : 'Could not load linked PRs.');
+      if (current() && (!enrich || !explicit.current)) setError(lastSaved.current !== null ? 'Could not refresh linked PRs.' : 'Could not load linked PRs.');
     });
   }, [sessionId, platform, onLinksLoaded]);
-  const load = useCallback(() => {
-    const active = explicit.current;
-    if (!active) return readSaved();
-    // Let explicit refresh finish, then reconcile any intervening link changes
-    // without replacing fresh forge status with another metadata request.
-    active.reconcile ??= active.done.then(() => {
-      if (mounted.current && !explicit.current) return readSaved(false);
-    });
-    return active.reconcile;
-  }, [readSaved]);
+  const load = useCallback(() => explicit.current ?? readSaved(), [readSaved]);
   const refresh = useCallback(() => {
     ++refreshVersionRef.current;
     const done = prWorkflowApi.links(sessionId, platform, true).then(({ pullRequests }) => {
-      if (!mounted.current || explicit.current?.done !== done) return;
-      if (lastSaved.current === null) openingMetadata.current = pullRequests;
-      else setLinks((displayed) => displayed && applyMetadata(displayed, pullRequests));
-      setError('');
-    }).catch(() => {
-      if (mounted.current && explicit.current?.done === done) setError('Could not refresh linked PRs.');
+      if (!mounted.current || explicit.current !== done) return;
+      const saved = lastSaved.current;
+      if (saved === null) openingMetadata.current = pullRequests;
+      else setLinks((displayed) => displayed && applyMetadata(displayed, pullRequests, saved));
+      // Only a saved read can update membership, even if no live event arrived.
+      return readSaved(false);
+    }, () => {
+      if (!mounted.current || explicit.current !== done) return;
+      setError('Could not refresh linked PRs.');
+      return readSaved(false, false);
     }).finally(() => {
-      if (explicit.current?.done === done) explicit.current = null;
+      if (explicit.current === done) explicit.current = null;
     });
-    explicit.current = { done };
+    explicit.current = done;
     return done;
-  }, [sessionId, platform]);
+  }, [sessionId, platform, readSaved]);
   useSessionLiveRefresh(sessionId, platform, load);
   useEffect(() => {
     mounted.current = true;
