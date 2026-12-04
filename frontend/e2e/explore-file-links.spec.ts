@@ -8,7 +8,7 @@ test('session file links open Explore on the session host', async ({ mockedPage:
     session,
     messages: [{ id: 'a1', sessionId: session.id, timeCreated: 2000, data: { role: 'assistant', finish: 'stop' } }],
     parts: [{ id: 'p1', sessionId: session.id, messageId: 'a1', data: { type: 'text', text:
-      '[Review notes](ocman://explore/file/docs/Review%20notes.md) [Other file](ocman://explore/file/docs/not-listed.md)',
+      '[Review notes](./docs/Review%20notes.md) [Other file](ocman://explore/file/docs/not-listed.md)',
     } }],
     totalMessages: 1,
   } }));

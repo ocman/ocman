@@ -130,6 +130,34 @@ describe('MarkdownText', () => {
     expect(container.querySelector('[href^="ocman:"]')).toBeNull();
   });
 
+  it('keeps the session open when clicking a checkout-relative Markdown file link', async () => {
+    const entry = '/session/abc?ownerPlatform=box%3Aconnection#turn';
+    const previous = window.location.href;
+    window.history.replaceState(null, '', entry);
+    function Session() {
+      const { search, hash } = useLocation();
+      return <ExploreLinksContext.Provider value>
+        <MarkdownContent text="[Automation](hass/sun-screens/sun-screens.yaml) [Notes](hass/sun-screens/README.md)" />
+        <output>{search}{hash}</output>
+      </ExploreLinksContext.Provider>;
+    }
+    try {
+      render(<MemoryRouter initialEntries={[entry]}><Routes>
+        <Route path="/session/:id" element={<Session />} />
+        <Route path="*" element={<p>Page not found</p>} />
+      </Routes></MemoryRouter>);
+      for (const [label, path] of [['Automation', 'hass/sun-screens/sun-screens.yaml'], ['Notes', 'hass/sun-screens/README.md']]) {
+        const link = screen.getByRole('link', { name: label });
+        const expected = `?ownerPlatform=box%3Aconnection&exploreFile=${encodeURIComponent(path)}#turn`;
+        await userEvent.setup().click(link);
+        expect(screen.queryByText('Page not found'), link.getAttribute('href') ?? '').not.toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent(expected);
+      }
+    } finally {
+      window.history.replaceState(null, '', previous);
+    }
+  });
+
   it('routes remote embeds and artifact pages through their owner', () => {
     render(<MemoryRouter><PreviewOwnerContext.Provider value="box"><MarkdownContent text="![Remote](http://localhost:8228/api/file/token) [Report](http://localhost:8228/artifacts/report) [Download](/api/artifacts/report/files/0)" /></PreviewOwnerContext.Provider></MemoryRouter>);
     expect(screen.getByRole('img', { name: 'Remote' })).toHaveAttribute('src', '/api/remote-resources/box/api/file/token');

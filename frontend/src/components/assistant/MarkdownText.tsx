@@ -163,14 +163,14 @@ function ExploreFileLink({ path, children, ...props }: ComponentProps<'a'> & { p
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function MarkdownLink(props: any) {
   const { node: _node, href: originalHref, children, factoryCards = true, ...rest } = props;
+  const exploreLinks = useContext(ExploreLinksContext);
   const owner = useContext(PreviewOwnerContext);
   const href = useFreshFileURL(relativeFileURL(originalHref, owner));
   const routed = useInRouterContext();
   const factoryEnabled = useBetaFeatures((s) => s.factory);
-  if (/^ocman:/i.test(originalHref ?? '')) {
-    const path = fileLinkPath(originalHref);
-    return path && routed ? <ExploreFileLink {...rest} path={path}>{children}</ExploreFileLink> : <>{children}</>;
-  }
+  const path = fileLinkPath(originalHref ?? '', exploreLinks);
+  if (path && routed) return <ExploreFileLink {...rest} path={path}>{children}</ExploreFileLink>;
+  if (/^ocman:/i.test(originalHref ?? '')) return <>{children}</>;
   if (!factoryEnabled && (props['data-ocman-card'] || href?.startsWith('/factory/'))) return <>{children}</>;
   if (factoryCards && props['data-ocman-card'] && routed) {
     return <FactoryMarkerCard epicID={props['data-ocman-epic']} issueID={props['data-ocman-issue']} action={props['data-ocman-action']}>{children}</FactoryMarkerCard>;
