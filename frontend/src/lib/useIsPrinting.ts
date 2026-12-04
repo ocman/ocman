@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 /**
  * Returns true while the page is being printed (or rendered to PDF).
@@ -30,7 +31,9 @@ export function useIsPrinting(): boolean {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    const onBefore = () => setPrinting(true);
+    // Browsers snapshot the page right after beforeprint, so the expanded
+    // DOM must be committed before this handler returns.
+    const onBefore = () => flushSync(() => setPrinting(true));
     const onAfter = () => setPrinting(false);
     window.addEventListener('beforeprint', onBefore);
     window.addEventListener('afterprint', onAfter);

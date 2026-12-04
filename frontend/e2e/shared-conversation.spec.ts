@@ -78,3 +78,43 @@ test('expanded print shows tool output hidden by the shared conversation view', 
   await page.emulateMedia({ media: 'screen' });
   await expect(row).toBeHidden();
 });
+
+test('native print snapshot includes tool output the reader chose to expand', async ({ page }) => {
+  const id = 'hidden-tools-native-print';
+  const key = Buffer.alloc(32, 3);
+  const cipher = createCipheriv('aes-256-gcm', key, Buffer.alloc(12));
+  cipher.setAAD(Buffer.concat([Buffer.from(id), Buffer.alloc(8)]));
+  const output = 'Output captured by the native print snapshot';
+  const payload = JSON.stringify({
+    session: { id: 's1', title: 'Native print with hidden tools' },
+    view: { showToolDetails: false, compactToolCalls: true },
+    messages: [{ id: 'a1', sessionId: 's1', timeCreated: 1000, data: {
+      role: 'assistant', finish: 'stop', time: { created: 1000, completed: 4000 },
+    } }],
+    parts: [{ id: 'p1', messageId: 'a1', sessionId: 's1', data: {
+      type: 'tool', tool: 'bash', callID: 'bash-1',
+      state: { status: 'completed', input: { command: 'echo result', description: 'Run script' }, output },
+    } }],
+    readOnly: true,
+  });
+  const data = Buffer.concat([cipher.update(payload), cipher.final(), cipher.getAuthTag()]).toString('base64');
+  await page.route(`**/s/${id}?*`, route => route.fulfill({ json: { chunks: [{ seq: 0, data }], last: 0 } }));
+  await page.goto(`/v/${id}#k=${key.toString('base64url')}`);
+  await expect(page.getByRole('button', { name: /Bash: Run script/, includeHidden: true })).toBeHidden();
+  await page.getByLabel('Collapse tool outputs').uncheck();
+
+  // Browsers capture the print snapshot right after beforeprint; nothing may wait for a later render.
+  const snapshot = await page.evaluate(() => {
+    window.dispatchEvent(new Event('beforeprint'));
+    const row = document.querySelector('.oc-tool-compact');
+    const block = document.querySelector('[data-testid="shell-output-block"]');
+    const captured = {
+      rowShown: !!row && getComputedStyle(row).display !== 'none',
+      output: block?.textContent ?? '',
+    };
+    window.dispatchEvent(new Event('afterprint'));
+    return captured;
+  });
+  expect(snapshot.rowShown).toBe(true);
+  expect(snapshot.output).toContain(output);
+});
