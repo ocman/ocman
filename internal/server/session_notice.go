@@ -126,7 +126,7 @@ func deriveSessionNotice(s db.Session) *db.SessionNotice {
 	if s.Status != db.StatusError && s.Status != db.StatusBusy {
 		return nil
 	}
-	if s.LastErrorName == "MessageAbortedError" || s.LastErrorName == "AbortError" {
+	if s.LastErrorName == "aborted" || s.LastErrorName == "MessageAbortedError" || s.LastErrorName == "AbortError" {
 		return nil
 	}
 

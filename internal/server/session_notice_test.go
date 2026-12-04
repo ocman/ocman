@@ -334,11 +334,15 @@ func TestDeriveSessionNotice_ErroredWithGenericError(t *testing.T) {
 }
 
 func TestDeriveSessionNotice_AbortedMessage(t *testing.T) {
-	for _, name := range []string{"MessageAbortedError", "AbortError"} {
+	for name, message := range map[string]string{
+		"MessageAbortedError": "The message was aborted",
+		"AbortError":          "The message was aborted",
+		"aborted":             "Step interrupted",
+	} {
 		s := db.Session{
 			Status:           db.StatusError,
 			LastErrorName:    name,
-			LastErrorMessage: "The message was aborted",
+			LastErrorMessage: message,
 		}
 		if notice := deriveSessionNotice(s); notice != nil {
 			t.Errorf("%s should appear in the conversation, not a toast: %+v", name, notice)

@@ -5,6 +5,7 @@ import type { FailedSend } from './failedSends';
 import { messageModelRef, type TurnAggregate, type TurnStatsMap } from './turnStats';
 import { formatSeconds } from './format';
 import { isInjectedInstruction } from './injectedInstructions';
+import { planModeReminder } from './planModeReminder';
 import { isBackgroundShellNotification, isTurnNotification } from './turnNotification';
 import { parsePart } from './parsePart';
 import { matchCompoundShellApproval, partStartedAt } from './matchCompoundShellApproval';
@@ -646,8 +647,10 @@ export function createConvertMessages(): ConvertMessagesFn {
       const errName = m.data.error.name || 'Error';
       const isAbort = errName === 'MessageAbortedError' || errName === 'AbortError';
       const errMessage = displayErrorMessage(m.data.error.data?.message || (isAbort ? 'The message was aborted' : 'An unknown error occurred'));
-      inlineText.add(textPieces.length);
-      textPieces.push(`**${errName}:** ${errMessage}`);
+      if (errName !== 'aborted' || errMessage !== 'Step interrupted') {
+        inlineText.add(textPieces.length);
+        textPieces.push(`**${errName}:** ${errMessage}`);
+      }
     }
 
     const synthesizedTerminal = role === 'assistant' && isSynthesizedTerminal(msgPartsRaw);
@@ -661,7 +664,9 @@ export function createConvertMessages(): ConvertMessagesFn {
 
     const model = role === 'assistant' ? messageModelRef(m) : '';
     const [output, modelMs] = throughputSample(m, msgParts);
+    const planMode = planModeReminder(m, msgParts);
     const customMeta = {
+      ...(planMode ? { planMode } : {}),
       ...(inlineText.size ? { activityInlineText: textPieces.filter((_, i) => inlineText.has(i)).join('\n\n'), activityWorkText: textPieces.filter((_, i) => !inlineText.has(i)).join('\n\n') } : {}),
       ...(role === 'user' && !isTurnNotification(m, msgParts) ? { activityPrompt: true } : {}),
       ...(role === 'user' && isBackgroundShellNotification(msgParts) ? { activityShell: true } : {}),

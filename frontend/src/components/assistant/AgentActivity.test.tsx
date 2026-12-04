@@ -32,6 +32,46 @@ function conversation(messages: Message[], parts: Part[], status: SessionStatus)
   </OcmanRuntimeProvider>;
 }
 
+it.each([false, true])('shows Plan mode switches as timeline dividers with activity collapse %s', (collapse) => {
+  useUiStore.setState({ collapseAgentActivity: collapse });
+  const enter = { ...user, id: 'enter', timeCreated: 500, data: { role: 'user', synthetic: true } };
+  const leave = { ...user, id: 'leave', timeCreated: 3000 };
+  const enterText = '<system-reminder>\nYou are in Plan mode. Discuss the plan with the user directly in the conversation.\n</system-reminder>';
+  const leaveText = '<system-reminder>\nYou are NO LONGER in Plan mode. The previous Plan restrictions no longer apply.\n</system-reminder>';
+  render(conversation([enter, user, step, leave], [
+    part('enter', 'enter-text', { type: 'text', text: enterText }), prompt,
+    part('leave', 'leave-text', { type: 'text', text: leaveText, synthetic: true }),
+  ], 'done'));
+  const entered = screen.getByRole('separator', { name: 'Entered Plan mode' });
+  const left = screen.getByRole('separator', { name: 'Left Plan mode' });
+  const userPrompt = screen.getByText('Check the result');
+  expect(entered.compareDocumentPosition(userPrompt)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(userPrompt.compareDocumentPosition(left)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(screen.queryByText(/Discuss the plan|previous Plan restrictions/)).not.toBeInTheDocument();
+});
+
+it('preserves ordinary reminders and user-quoted Plan mode text', () => {
+  const synthetic = { ...user, id: 'other', data: { role: 'user', synthetic: true } };
+  const mixed = { ...user, id: 'mixed' };
+  render(conversation([user, synthetic, mixed], [
+    part('u', 'quoted', { type: 'text', text: '<system-reminder>You are in Plan mode.</system-reminder>' }),
+    part('other', 'other-text', { type: 'text', text: '<system-reminder>Unrelated reminder.</system-reminder>' }),
+    part('mixed', 'mixed-reminder', { type: 'text', text: '<system-reminder>You are in Plan mode.</system-reminder>', synthetic: true }),
+    part('mixed', 'mixed-prompt', { type: 'text', text: 'Keep my prompt' }),
+  ], 'done'));
+  expect(screen.getAllByText(/You are in Plan mode/)).toHaveLength(2);
+  expect(screen.getByText(/Unrelated reminder/)).toBeVisible();
+  expect(screen.getByText(/Keep my prompt/)).toBeVisible();
+});
+
+it.each([false, true])('shows an aborted step as one interruption with activity collapse %s', (collapse) => {
+  useUiStore.setState({ collapseAgentActivity: collapse });
+  const aborted = { ...step, data: { role: 'assistant', finish: 'error', error: { name: 'aborted', data: { message: 'Step interrupted' } } } };
+  render(conversation([user, aborted], [prompt], 'error'));
+  expect(screen.getByText('Interrupted')).toBeVisible();
+  expect(screen.queryByText(/Step interrupted|Session ended with an error/)).not.toBeInTheDocument();
+});
+
 function PendingConversation({ messages, parts, status }: { messages: Message[]; parts: Part[]; status: SessionStatus }) {
   const pending = usePendingSend('s');
   const { observeMessages } = pending;

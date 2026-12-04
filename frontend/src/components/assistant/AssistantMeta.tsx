@@ -9,13 +9,17 @@ import { hasAssistantError, useMessage } from './useMessage';
 export function AssistantFailureNote() {
   const isError = useMessage((m) => hasAssistantError(m.status));
   const errorName = useMessage((m) => m.metadata?.custom?.errorName);
-  const isAbort = errorName === 'MessageAbortedError' || errorName === 'AbortError';
+  const isAbort = isAbortName(errorName);
   if (!isError) return null;
   return <div className={`oc-thread-error-note${isAbort ? ' oc-thread-error-note-abort' : ''}`}>
     {isAbort
       ? <><i className="bi bi-slash-circle" aria-hidden="true" /> Interrupted</>
       : <><i className="bi bi-exclamation-triangle-fill" aria-hidden="true" /> Session ended with an error</>}
   </div>;
+}
+
+function isAbortName(name: unknown) {
+  return name === 'aborted' || name === 'MessageAbortedError' || name === 'AbortError';
 }
 
 export function AssistantMeta({ showFailure = true }: { showFailure?: boolean }) {
@@ -27,7 +31,9 @@ export function AssistantMeta({ showFailure = true }: { showFailure?: boolean })
   const agent = typeof custom?.agent === 'string' ? (custom.agent as string) : undefined;
   const model = typeof custom?.model === 'string' ? (custom.model as string) : '';
   const modelLabel = useModelLabel(model);
-  if (!createdAt || createdAt.getTime() === 0) return null;
+  const isError = hasAssistantError(status);
+  const failure = showFailure && isError ? <AssistantFailureNote /> : null;
+  if (!createdAt || createdAt.getTime() === 0) return failure;
   if (status?.type === 'running') return null;
   // Hide timestamp when message only contains file reads
   const onlyReads = content.every(
@@ -37,9 +43,9 @@ export function AssistantMeta({ showFailure = true }: { showFailure?: boolean })
       return isMutedTool((p as { toolName: string }).toolName);
     }
   );
-  if (onlyReads) return null;
+  if (onlyReads) return failure;
   const time = createdAt.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
-  const isError = hasAssistantError(status);
+  const failed = isError && !isAbortName(custom?.errorName);
 
   // Duration is elapsed time; TPS comes from the tool-adjusted sample.
   const msgTime = custom?.time as { created?: number; completed?: number } | undefined;
@@ -54,12 +60,12 @@ export function AssistantMeta({ showFailure = true }: { showFailure?: boolean })
 
   return (
     <>
-      {showFailure && isError && <AssistantFailureNote />}
+      {failure}
       {showMessageMetadata && <div className="oc-msg-meta">
         <span
           className="oc-meta-dot"
-          style={isError ? { background: 'var(--danger)' } : undefined}
-          title={isError ? 'Error' : agent ? `agent: ${agent}` : 'Message group'}
+          style={failed ? { background: 'var(--danger)' } : undefined}
+          title={failed ? 'Error' : isError ? 'Interrupted' : agent ? `agent: ${agent}` : 'Message group'}
         />
         <Tooltip content={formatFullDateTime(createdAt.getTime())}>
           <time dateTime={createdAt.toISOString()}>{time}</time>

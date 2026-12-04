@@ -38,9 +38,9 @@ import { AssistantMeta } from './assistant/AssistantMeta';
 import { TurnSummaryBar } from './assistant/TurnSummaryBar';
 import { ActivityMessage, AgentActivityMessages } from './assistant/AgentActivity';
 import { findActivityTarget, useActivitySlice } from './assistant/agentActivityState';
-import { useMessage } from './assistant/useMessage';
+import { hasAssistantError, useMessage } from './assistant/useMessage';
 import { ExplorationContent } from './assistant/ExplorationContent';
-import { ContextCompactionDivider, ModelChangeDivider } from './assistant/ConversationDivider';
+import { ContextCompactionDivider, ModelChangeDivider, PlanModeDivider } from './assistant/ConversationDivider';
 import { TurnSpeechContext } from '../lib/turnSpeech';
 import { TimelineMarker } from './assistant/TimelineMarker';
 import { ConversationLaunchContext } from './assistant/ConversationLaunchContext';
@@ -180,6 +180,11 @@ const UserMessage: FC = () => {
   );
   // A failed send is worth showing even when its body is empty — the banner
   // itself carries the action the user needs.
+  if (!failed && (custom?.planMode === 'entered' || custom?.planMode === 'left')) return <div data-message-id={id}>
+    {!!displayedTimeline && <TimelineMarker timestamp={displayedTimeline} />}
+    {modelChangedTo && <ModelChangeDivider model={modelChangedTo} />}
+    <PlanModeDivider entered={custom.planMode === 'entered'} />
+  </div>;
   if (!hasContent && !failed) return null;
   const systemNotification = !failed && content.every((p) => p.type === 'text' && (parsePRWatchNotification(p.text) || parseAgentMessage(p.text) || parseV2Notification(p.text) || parseTaskNotification(p.text) || parseSkillInstructions(p.text)?.rest === ''));
   const onlyTools = systemNotification && content.every((p) => p.type === 'text' &&
@@ -230,6 +235,7 @@ const UserMessage: FC = () => {
 
 const AssistantMessage: FC = () => {
   const content = useMessage((m) => m.content);
+  const isError = useMessage((m) => hasAssistantError(m.status));
   const messageId = useMessage((m) => m.id);
   const custom = useMessage((m) => m.metadata?.custom as Record<string, unknown> | undefined);
   const modelChangedTo = typeof custom?.modelChangedTo === 'string' ? (custom.modelChangedTo as string) : undefined;
@@ -243,7 +249,7 @@ const AssistantMessage: FC = () => {
   const hasContent = content.some(
     (p) => (p.type === 'text' && 'text' in p && (p as { text: string }).text.trim()) || p.type === 'tool-call' || p.type === 'image'
   );
-  if (!shouldRenderAssistantMessage(hasContent, turnStats?.isSummaryAnchor ?? false)) return compaction ? decorations : null;
+  if (!shouldRenderAssistantMessage(hasContent || isError, turnStats?.isSummaryAnchor ?? false)) return compaction ? decorations : null;
 
   // Messages that only contain muted tool calls (reads/greps/webfetch) render as a compact list
   const onlyMuted = content.every(
@@ -255,7 +261,7 @@ const AssistantMessage: FC = () => {
   );
   const onlyTools = content.every((p) => p.type === 'tool-call' || (p.type === 'text' && !p.text.trim()));
 
-  if (onlyMuted) {
+  if (onlyMuted && !isError) {
     return (
       <>
         {decorations}
