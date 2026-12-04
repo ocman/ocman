@@ -129,6 +129,53 @@ go test ./internal/state -run 'TestSessionOverlay|TestFactorySessionsMaps|TestRo
 go test ./internal/state -run '^$' -bench '^BenchmarkSessionOverlayReads$' -benchtime=30x -count=3
 ```
 
+## Permission-growth wait indexes, December 4, 2026
+
+`permission_lifecycle` and `agent_user_wait` grow with every permission
+request and every user wait. The platform-filtered agent-waits read had no
+usable platform+time index: it fell to the primary key's platform prefix and
+filtered every retained row of that platform in software. The unprojected
+stats read was already seekable through the v132
+`permission_lifecycle_requested` index and is unchanged here.
+
+Fix: appended indexes `permission_lifecycle (platform, requested_at)` and
+`agent_user_wait (platform, started_at)` (v138). Full, not partial: the
+windowed reads must also see pending rows. The plan test fails on any `SCAN`
+of either table or on either index losing its place in the plan, so the
+reads stay seekable as the tables and planner move.
+
+Apple M4 Max, production driver, temporary databases, a 60k-row two-year
+lifecycle fixture with one matching resolved wait each (the 30-day window
+holds about 2,500 rows), medians of interleaved `-count` runs:
+
+| Read | Base | This change |
+|---|---:|---:|
+| Stats read, 30-day window | 1.94–2.01 ms | 1.81–1.96 ms (unchanged, already indexed) |
+| Agent-waits read, 30-day window | 19.2–19.3 ms | 19.1–21.1 ms |
+
+The waits timing is flat on this single-platform fixture because the query
+bounds the wait's *start* only at the report end, while the report start
+filters the *resolution* time: the platform+started_at seek still walks
+every row of the platform started before the report end, including rows
+older than the window. What changes is the access path - the read is pinned
+to an index range, excludes other platforms' rows, and cannot regress to a
+table scan. The unbounded growth itself needs retention, which is deferred
+with a measured motivation: the same waits read drops to 5.34–5.38 ms once
+the tables hold only the last 90 days (about 72% below base), and one
+budgeted 10k-row prune pass over the two-year backlog measured 94.5–96.7 ms
+and converges in about six passes. Review of the first retention attempt
+showed it must not simply delete terminal rows older than a cutoff: the
+dashboard's `All time` window (`frontend/src/pages/dashboard/AnalyticsFilters.tsx`)
+and `days=0` API reads are unbounded, `SessionPermissionHistory` reports a
+pruned outcome as `pending`, and resolution-only wait records have a zero
+start. The follow-up issue carries the retention contract to design before
+any delete path ships.
+
+```sh
+go test ./internal/state -run 'TestAgentUserWaitsPlan|TestPermissionWaitIndexesMigration' -count=1
+go test ./internal/state -run '^$' -bench 'BenchmarkPermissionGrowthReads' -benchtime=50x -count=5
+```
+
 ## Incremental sidebar attention, December 4, 2026
 
 The stream commit still rebuilt sidebar attention over every retained message

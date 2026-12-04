@@ -10,7 +10,9 @@ import (
 // v102 adds viewer-scoped Inbox item pins.
 // v113 indexes running routine runs in scheduler polling order.
 // v137 indexes the routine and Factory session overlays by session identity.
-const latestSchemaVersion = 137
+// v138 indexes the platform-scoped agent-wait read on the two
+// permission-growth tables.
+const latestSchemaVersion = 138
 
 // migrations maps each schema version to its DDL. Index 0 is unused.
 var migrations = []func(*sql.Tx) error{
@@ -151,6 +153,35 @@ var migrations = []func(*sql.Tx) error{
 	135: migrateWebhookPendingKey,
 	136: migratePendingShareAppend,
 	137: migrateSessionOverlayIndexes,
+	138: migratePermissionWaitIndexes,
+}
+
+// migratePermissionWaitIndexes bounds the two permission-growth tables'
+// platform-scoped reads. Both tables scale with usage, and the waits read
+// had no usable index: it fell to the primary key's platform prefix with
+// row filtering on the time window, scanning every retained row of the
+// platform. A follow-up retention pass will add the expiry indexes it
+// needs once its read contract is designed.
+func migratePermissionWaitIndexes(tx *sql.Tx) error {
+	for _, index := range []struct{ table, ddl string }{
+		{"permission_lifecycle", `CREATE INDEX IF NOT EXISTS permission_lifecycle_platform_idx
+			ON permission_lifecycle (platform, requested_at);`},
+		{"agent_user_wait", `CREATE INDEX IF NOT EXISTS agent_user_wait_platform_idx
+			ON agent_user_wait (platform, started_at);`},
+	} {
+		// Repaired/stamped databases may not contain the feature tables.
+		// Follow the core migration convention of preserving that state.
+		var exists bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?)`, index.table).Scan(&exists); err != nil {
+			return err
+		}
+		if exists {
+			if _, err := tx.Exec(index.ddl); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func migrateArchivedInboxIndex(tx *sql.Tx) error {
