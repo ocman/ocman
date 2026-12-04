@@ -108,7 +108,8 @@ type Server struct {
 	mcpToken string
 	// mcpTokenFile is where that token is published for same-user clients
 	// (WithMCPTokenFile); empty keeps it in state.db only.
-	mcpTokenFile string
+	mcpTokenFile   string
+	pluginMCPReady chan struct{}
 	// toolPathErr is the toolpath.Ensure failure, reported by /api/doctor.
 	toolPathErr error
 
@@ -238,15 +239,16 @@ func New(database *db.DB, stateDB *state.DB, addr string, registry *platforms.Re
 		registry = platforms.NewRegistry()
 	}
 	s := &Server{
-		db:           database,
-		stateDB:      stateDB,
-		addr:         addr,
-		registry:     registry,
-		auth:         auth,
-		integrations: discoverForgeClients(),
-		startTime:    time.Now(),
-		broadcastHub: newBroadcastHub(),
-		activity:     newClientActivityPolicy(time.Now),
+		db:             database,
+		stateDB:        stateDB,
+		addr:           addr,
+		registry:       registry,
+		auth:           auth,
+		integrations:   discoverForgeClients(),
+		startTime:      time.Now(),
+		pluginMCPReady: make(chan struct{}),
+		broadcastHub:   newBroadcastHub(),
+		activity:       newClientActivityPolicy(time.Now),
 
 		runtime: ocruntime.NewNativeRuntime(),
 	}

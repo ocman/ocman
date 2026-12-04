@@ -1,57 +1,46 @@
 package server
 
 import (
-	"fmt"
-	"net/http"
-	"net/http/httptest"
-	"reflect"
-	"strings"
+	"context"
+	"errors"
 	"testing"
+
+	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/platforms/platformtest"
 )
 
-func TestOpenCodeToolRuntimeChecksEffectiveWorkspaceAndReconnects(t *testing.T) {
-	const expected = "http://127.0.0.1:8227/mcp"
-	const directory = "/review workspace"
-	for _, tc := range []struct {
-		name, configURL, status, wantError string
-		recover                            bool
-		calls                              []string
-	}{
-		{"wrong endpoint", "http://127.0.0.1:8229/mcp", "failed", "dedicated", false, []string{"GET /config"}},
-		{"already connected", expected, "connected", "", false, []string{"GET /config", "GET /mcp"}},
-		{"reconnect", expected, "failed", "", true, []string{"GET /config", "GET /mcp", "POST /mcp/ocman/connect", "GET /mcp"}},
-		{"still offline", expected, "failed", "did not reconnect", false, []string{"GET /config", "GET /mcp", "POST /mcp/ocman/connect", "GET /mcp"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var calls []string
-			status := tc.status
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if got := r.URL.Query().Get("directory"); got != directory {
-					t.Errorf("directory = %q; want %q", got, directory)
-				}
-				calls = append(calls, r.Method+" "+r.URL.Path)
-				switch r.URL.Path {
-				case "/config":
-					fmt.Fprintf(w, `{"mcp":{"ocman":{"url":%q,"codemode":false}}}`, tc.configURL)
-				case "/mcp":
-					fmt.Fprintf(w, `{"ocman":{"status":%q}}`, status)
-				case "/mcp/ocman/connect":
-					if tc.recover {
-						status = "connected"
-					}
-					w.WriteHeader(http.StatusNoContent)
-				default:
-					http.NotFound(w, r)
-				}
-			}))
-			err := checkOpenCodeToolRuntime(t.Context(), srv.Client(), srv.URL, directory, expected)
-			srv.Close()
-			if (tc.wantError == "" && err != nil) || (tc.wantError != "" && (err == nil || !strings.Contains(err.Error(), tc.wantError))) {
-				t.Fatalf("error = %v; want %q", err, tc.wantError)
-			}
-			if !reflect.DeepEqual(calls, tc.calls) {
-				t.Fatalf("calls = %v; want %v", calls, tc.calls)
-			}
-		})
+type toolProbePlatform struct {
+	platformtest.Fake
+	probe func(endpoint, directory, mcpURL string, reconnect bool) error
+}
+
+func (p *toolProbePlatform) CheckToolRuntime(_ context.Context, endpoint, directory, mcpURL string, reconnect bool) error {
+	return p.probe(endpoint, directory, mcpURL, reconnect)
+}
+
+func TestNamedPluginToolRuntimeWaitsForStartupAndUsesSelectedConnection(t *testing.T) {
+	const key = "cnx_work"
+	s := testServer(t)
+	s.registry = platforms.NewRegistry()
+	s.addr = "127.0.0.1:8229"
+	calls := 0
+	adapter := &toolProbePlatform{Fake: platformtest.Fake{PlatformID: string(platforms.OpenCodeID)}, probe: func(endpoint, directory, mcpURL string, reconnect bool) error {
+		calls++
+		if endpoint != "http://127.0.0.1:4567" || directory != "/review" || mcpURL != "http://127.0.0.1:8229/mcp" || reconnect {
+			t.Errorf("unexpected probe: %s %s %s reconnect=%v", endpoint, directory, mcpURL, reconnect)
+		}
+		return nil
+	}}
+	if err := s.registry.RegisterConnection(key, adapter); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := s.checkPluginToolRuntime(ctx, key, "http://127.0.0.1:4567", "/review"); !errors.Is(err, context.Canceled) || calls != 0 {
+		t.Fatalf("before startup: calls=%d err=%v", calls, err)
+	}
+	close(s.pluginMCPReady)
+	if err := s.checkPluginToolRuntime(t.Context(), key, "http://127.0.0.1:4567", "/review"); err != nil || calls != 1 {
+		t.Fatalf("after startup: calls=%d err=%v", calls, err)
 	}
 }

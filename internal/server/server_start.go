@@ -98,11 +98,10 @@ func (s *Server) StartOnListener(ctx context.Context, ln net.Listener) error {
 	// through a reverse proxy on the main port.
 	stopMCP := s.startMCPListener()
 	// Repair the OpenCode entry only now that the listener has settled its
-	// address and auth mode (including a fallback to the main port), and
-	// hand it those values rather than letting it read shared fields.
+	// address and auth mode, before tool-bound sessions check effective config.
 	if s.openCodeEnabled() {
 		url, tokenFile, webURL := s.mcpServerURL(), s.mcpClientTokenFile(), "http://"+ln.Addr().String()+"/mcp"
-		workers.Go(func() { ensureOpenCodeMCPLayout(url, tokenFile, webURL) })
+		ensureOpenCodeMCPLayout(url, tokenFile, webURL)
 	}
 	closeModules, err := s.launchServingServices(ctx)
 	if err != nil {
@@ -132,6 +131,7 @@ func (s *Server) StartOnListener(ctx context.Context, ln net.Listener) error {
 			"addr": ln.Addr().String(),
 			"auth": authMode,
 		}).Info("ocman server started")
+		close(s.pluginMCPReady)
 		if err := startup.Serve(ctx, httpServer, ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}

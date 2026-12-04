@@ -52,10 +52,16 @@ and writes it on every start to `mcp-token` in the state directory
   OpenCode substitutes the file's contents when it loads the config, so the
   token never lands in `opencode.json`. On startup, Ocman backs up and repairs
   existing entries that point to its local web listener once the dedicated
-  listener is available. It leaves entries for other hosts alone. Before
-  launching a tool-bound plugin session, Ocman checks the workspace's effective
-  MCP configuration and reconnects once if needed. If MCP is still unavailable,
-  it rejects the launch rather than sending a prompt without the required tools.
+  listener is available. Entries for other hosts can move to the v2 layout,
+  but Ocman does not redirect them or add the dedicated listener's credential.
+  If you configured the development proxy on `8228` instead of the bound web
+  port, update the URL and token-file reference manually. If OpenCode still
+  reports the old URL after repair, use `/reload` and check the connection again.
+  Before launching a tool-bound OpenCode plugin session, Ocman checks the
+  selected connection's effective workspace configuration. It can reconnect
+  once to the dedicated listener or use an already-connected web fallback.
+  If neither is available, Ocman returns a retryable launch error without
+  allocating a session or submitting a prompt.
 - Claude Code and Codex sessions that ocman launches receive the token from
   ocman itself: Claude through a private `--mcp-config` file in the state
   directory, Codex through ACP session setup. Neither puts it on a command

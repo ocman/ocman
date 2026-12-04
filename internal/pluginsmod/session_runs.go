@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/ocman/ocman/internal/state"
@@ -24,6 +25,10 @@ func migratePluginSessionRuns(tx *sql.Tx) error {
 // reserveSessionRun fences creation across concurrent callers and restarts.
 // A pending receipt is uncertain work, never permission to start another run.
 func (d *Store) reserveSessionRun(ctx context.Context, pluginID, operationID, project string, params plugins.SessionRunParams) (sessionID string, claimed bool, err error) {
+	return d.reservePreparedSessionRun(ctx, pluginID, operationID, project, params, nil)
+}
+
+func (d *Store) reservePreparedSessionRun(ctx context.Context, pluginID, operationID, project string, params plugins.SessionRunParams, prepare func() error) (sessionID string, claimed bool, err error) {
 	// A delivery preference does not change the prompt or rearm a replay.
 	params.Stream = false
 	data, _ := json.Marshal(struct {
@@ -31,6 +36,15 @@ func (d *Store) reserveSessionRun(ctx context.Context, pluginID, operationID, pr
 		Params  plugins.SessionRunParams
 	}{project, params})
 	hash := sha256.Sum256(data)
+	if prepare != nil {
+		id, err := d.replaySessionRun(ctx, pluginID, operationID, hash[:])
+		if !errors.Is(err, sql.ErrNoRows) {
+			return id, false, err
+		}
+		if err := prepare(); err != nil {
+			return "", false, err
+		}
+	}
 	result, err := d.db.ExecContext(ctx, `INSERT INTO plugin_session_run (plugin_id,operation_id,fingerprint)
 		VALUES (?,?,?) ON CONFLICT DO NOTHING`, pluginID, operationID, hash[:])
 	if err != nil {
@@ -43,23 +57,35 @@ func (d *Store) reserveSessionRun(ctx context.Context, pluginID, operationID, pr
 	if n == 1 {
 		return "", true, nil
 	}
+	id, err := d.replaySessionRun(ctx, pluginID, operationID, hash[:])
+	if errors.Is(err, sql.ErrNoRows) {
+		err = state.ErrPluginState
+	}
+	return id, false, err
+}
+
+func (d *Store) replaySessionRun(ctx context.Context, pluginID, operationID string, hash []byte) (string, error) {
+	var sessionID string
 	var stored []byte
 	var category plugins.ErrorCategory
 	var settled bool
 	if err := d.db.QueryRowContext(ctx, `SELECT fingerprint,session_id,error_category,settled FROM plugin_session_run
 		WHERE plugin_id=? AND operation_id=?`, pluginID, operationID).Scan(&stored, &sessionID, &category, &settled); err != nil {
-		return "", false, state.ErrPluginState
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", err
+		}
+		return "", state.ErrPluginState
 	}
-	if string(stored) != string(hash[:]) {
-		return "", false, &plugins.WireError{Category: plugins.ErrorConflict}
+	if string(stored) != string(hash) {
+		return "", &plugins.WireError{Category: plugins.ErrorConflict}
 	}
 	if !settled {
-		return "", false, plugins.ErrUnavailable
+		return "", plugins.ErrUnavailable
 	}
 	if category != "" {
-		return "", false, &plugins.WireError{Category: category}
+		return "", &plugins.WireError{Category: category}
 	}
-	return sessionID, false, nil
+	return sessionID, nil
 }
 
 func (d *Store) finishSessionRun(ctx context.Context, pluginID, operationID, sessionID string, runErr error) error {

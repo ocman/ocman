@@ -135,7 +135,31 @@ func (m *Module) startSessionRun(ctx context.Context, pluginID string, config pl
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	id, claimed, err := m.plugins.reserveSessionRun(ctx, pluginID, operationID, config.Project, params)
+	var platformID string
+	var ensured *hostsvc.EnsureRuntimeResult
+	ensure := func() error {
+		host := m.deps.Local()
+		id, base, err := m.sessionRunPlatform(ctx, host, params.Model)
+		if err == nil {
+			platformID = id
+			ensured, err = host.EnsureRuntime(ctx, base, filepath.Clean(config.Project))
+		}
+		return err
+	}
+	var prepare func() error
+	if params.Tools != nil && m.deps.CheckToolRuntime != nil {
+		prepare = func() error {
+			if err := ensure(); err != nil {
+				return err
+			}
+			if err := m.deps.CheckToolRuntime(ctx, platformID, ensured.Endpoint, dir); err != nil {
+				log.WithError(err).WithFields(log.Fields{"plugin_id": pluginID, "operation_id": operationID}).Warn("plugin session tool transport not ready")
+				return plugins.ErrUnavailable
+			}
+			return nil
+		}
+	}
+	id, claimed, err := m.plugins.reservePreparedSessionRun(ctx, pluginID, operationID, config.Project, params, prepare)
 	if err != nil || !claimed {
 		if err != nil {
 			return id, err
@@ -177,24 +201,14 @@ func (m *Module) startSessionRun(ctx context.Context, pluginID string, config pl
 			return "", &plugins.WireError{Category: plugins.ErrorPermissionDenied}
 		}
 	}
-	host := m.deps.Local()
-	platformID, base, err := m.sessionRunPlatform(ctx, host, params.Model)
-	if err != nil {
-		return "", err
+	if ensured == nil {
+		if err := ensure(); err != nil {
+			return "", err
+		}
 	}
 	parentID, err := m.pluginRunParent(ctx, pluginID, platformID, dir, params.ParentRun)
 	if err != nil {
 		return "", err
-	}
-	ensured, err := host.EnsureRuntime(ctx, base, filepath.Clean(config.Project))
-	if err != nil {
-		return "", err
-	}
-	if params.Tools != nil && m.deps.CheckToolRuntime != nil {
-		if err := m.deps.CheckToolRuntime(ctx, base, ensured.Endpoint, dir); err != nil {
-			log.WithError(err).WithFields(log.Fields{"plugin_id": pluginID, "operation_id": operationID}).Warn("plugin session tool transport not ready")
-			return "", plugins.ErrUnavailable
-		}
 	}
 	var association *sessionProjectReservation
 	if config.AssociatedProject != "" {

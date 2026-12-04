@@ -56,11 +56,15 @@ func TestToolSessionDoesNotLaunchWithoutMCP(t *testing.T) {
 	created := new(platformTestSessions)
 	_, lookup := localPlatforms("opencode")
 	queued := false
+	ready := false
 	m := NewModule(Deps{Store: openStore(t), Local: func() hostsvc.Host { return stubHost{} }, Sessions: created, Platform: lookup,
 		CreatePlatform: func(context.Context, hostsvc.Host, string, string) (string, string, error) {
 			return "opencode", "opencode", nil
 		},
 		CheckToolRuntime: func(context.Context, string, string, string) error {
+			if ready {
+				return nil
+			}
 			return errors.New("MCP rejected the connection")
 		},
 		Enqueue: func(context.Context, string, bool, platforms.SendMessageRequest) error {
@@ -77,5 +81,9 @@ func TestToolSessionDoesNotLaunchWithoutMCP(t *testing.T) {
 	_, err := m.startSessionRun(t.Context(), "documents", plugins.Config{Project: root}, p, root, "run-1")
 	if !errors.Is(err, plugins.ErrUnavailable) || len(created.rules) != 0 || queued {
 		t.Fatalf("expected unavailable before session allocation; err=%v sessions=%d queued=%v", err, len(created.rules), queued)
+	}
+	ready = true
+	if _, err := m.startSessionRun(t.Context(), "documents", plugins.Config{Project: root}, p, root, "run-1"); err != nil || len(created.rules) != 1 || !queued {
+		t.Fatalf("expected retry to create exactly one session; err=%v sessions=%d queued=%v", err, len(created.rules), queued)
 	}
 }
