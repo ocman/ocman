@@ -16,7 +16,7 @@ const confirm = vi.fn();
 const upstream = { remote: 'origin', host: 'github.com', type: 'github' as const, repo: 'team/repo' };
 const link: PRLink = { platform: 'r-box:opencode', sessionId: 's1', remoteId: 'box', directory: '/repo', remote: upstream, number: 42, watching: false, pr: { number: 42, title: 'Improve authentication', body: '', author: 'dries', status: 'open', url: 'https://github.com/team/repo/pull/42', branch: 'feature', updatedAt: '', host: 'github.com', repo: 'team/repo', labels: [], assignees: [], requestedReviewers: [], crossFork: false } };
 function mount() { return render(<MemoryRouter><ConfirmContext.Provider value={confirm}><SessionPullRequests sessionId="s1" platform="r-box:opencode" /></ConfirmContext.Provider></MemoryRouter>); }
-function refreshView(refreshVersion: number) { return <MemoryRouter><ConfirmContext.Provider value={confirm}><SessionPullRequests sessionId="s1" platform={link.platform} refreshVersion={refreshVersion} /></ConfirmContext.Provider></MemoryRouter>; }
+function refreshView(refreshVersion: number, onLinksLoaded?: (links: PRLink[]) => void) { return <MemoryRouter><ConfirmContext.Provider value={confirm}><SessionPullRequests sessionId="s1" platform={link.platform} refreshVersion={refreshVersion} onLinksLoaded={onLinksLoaded} /></ConfirmContext.Provider></MemoryRouter>; }
 beforeEach(() => { vi.resetAllMocks(); vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link] }); vi.mocked(prWorkflowApi.metadata).mockImplementation(() => new Promise(() => {})); vi.mocked(prWorkflowApi.change).mockResolvedValue(link); vi.mocked(prWorkflowApi.feedback).mockResolvedValue({ prompt: 'Investigate the failed tests. Do not merge.' }); confirm.mockResolvedValue(true); });
 
 describe('SessionPullRequests', () => {
@@ -67,6 +67,36 @@ describe('SessionPullRequests', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Linked pull requests' })).not.toBeInTheDocument());
     await act(async () => finish({ pullRequests: [link] }));
     expect(screen.queryByRole('link', { name: '#42 Improve authentication' })).not.toBeInTheDocument();
+  });
+  it('does not restore or publish an unlinked PR from manual refresh', async () => {
+    let finishRefresh!: (result: { pullRequests: PRLink[] }) => void;
+    const changed = vi.fn();
+    let saved = [link];
+    vi.mocked(prWorkflowApi.links).mockImplementation((_id, _platform, refresh) => refresh
+      ? new Promise((resolve) => { finishRefresh = resolve; }) : Promise.resolve({ pullRequests: saved }));
+    const { rerender } = render(refreshView(0, changed));
+    await screen.findByRole('link', { name: '#42 Improve authentication' });
+    saved = [];
+    await act(async () => __handleSessionChangedForTests(JSON.stringify({ sessionID: 's1', platform: link.platform })));
+    await waitFor(() => expect(changed).toHaveBeenLastCalledWith([]));
+    rerender(refreshView(1, changed));
+    await act(async () => finishRefresh({ pullRequests: [link] }));
+    await act(async () => __handleSessionChangedForTests(JSON.stringify({ sessionID: 's1', platform: link.platform })));
+    expect(screen.queryByRole('link', { name: '#42 Improve authentication' })).not.toBeInTheDocument();
+    expect(changed.mock.calls).toEqual([[[link]], [[]]]);
+  });
+
+  it('keeps a live merged PR merged when another saved link changes', async () => {
+    const second = { ...link, number: 43, pr: { ...link.pr, number: 43 } };
+    const merged = { ...link, pr: { ...link.pr, status: 'merged' as const } };
+    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link, second] });
+    vi.mocked(prWorkflowApi.metadata).mockResolvedValueOnce({ pullRequests: [merged, second] });
+    mount();
+    await screen.findByRole('button', { name: 'Merged PRs (1)' });
+    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link, { ...second, watching: true }] });
+    await act(async () => __handleSessionChangedForTests(JSON.stringify({ sessionID: 's1', platform: link.platform })));
+    expect(screen.getByRole('button', { name: 'Stop watching' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Merged PRs (1)' })).toBeVisible();
   });
   function greenPR() {
     vi.mocked(usePRChecks).mockReturnValue({ state: 'success', checks: [], loaded: true, loading: false, error: false });

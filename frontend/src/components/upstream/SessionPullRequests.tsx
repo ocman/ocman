@@ -15,9 +15,22 @@ import './SessionPullRequests.css';
 interface Props { sessionId: string; platform: string; linksVersion?: number; refreshVersion?: number; onLinksLoaded?: (links: PRLink[]) => void }
 const linkKey = (link: PRLink) => `${link.remote.host}/${link.remote.repo}/${link.number}`;
 
-function reconcileSavedLinks(saved: PRLink[], displayed: PRLink[] | null): PRLink[] {
+function reconcileSavedLinks(saved: PRLink[], previous: PRLink[] | null, displayed: PRLink[] | null): PRLink[] {
+  const prior = new Map(previous?.map((link) => [linkKey(link), JSON.stringify(link.pr)]));
   const live = new Map(displayed?.map((link) => [linkKey(link), link.pr]));
-  return saved.map((link) => ({ ...link, pr: live.get(linkKey(link)) ?? link.pr }));
+  return saved.map((link) => {
+    const key = linkKey(link);
+    const pr = prior.get(key) === JSON.stringify(link.pr) ? live.get(key) : undefined;
+    return pr ? { ...link, pr } : link;
+  });
+}
+
+function applyMetadata(saved: PRLink[], metadata: PRLink[]): PRLink[] {
+  const byKey = new Map(metadata.map((link) => [linkKey(link), link]));
+  return saved.map((link) => {
+    const latest = byKey.get(linkKey(link));
+    return latest ? { ...link, pr: latest.pr, lastError: latest.lastError ?? link.lastError } : link;
+  });
 }
 
 export function SessionPullRequests(props: Props) {
@@ -33,7 +46,9 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
   const mergedId = useId();
   const mounted = useRef(true);
   const loadVersion = useRef(0);
-  const lastSaved = useRef<string | null>(null);
+  const lastSaved = useRef<PRLink[] | null>(null);
+  const openingMetadata = useRef<PRLink[] | null>(null);
+  const refreshVersionRef = useRef(0);
   const lastRefresh = useRef(refreshVersion);
   const explicit = useRef<{ done: Promise<void>; reconcile?: Promise<void> } | null>(null);
   const confirm = useConfirm();
@@ -45,17 +60,20 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
       if (enrich && !explicit.current) setError('');
       // Re-reading an unchanged snapshot must not replace live metadata with
       // older saved status while the next forge request runs.
-      const saved = JSON.stringify(pullRequests);
-      if (saved !== lastSaved.current) {
-        setLinks((displayed) => enrich ? pullRequests : reconcileSavedLinks(pullRequests, displayed));
+      const previous = lastSaved.current;
+      const opening = openingMetadata.current;
+      if (JSON.stringify(pullRequests) !== JSON.stringify(previous)) {
+        setLinks((displayed) => opening ? applyMetadata(pullRequests, opening) : reconcileSavedLinks(pullRequests, previous, displayed));
         onLinksLoaded?.(pullRequests);
       }
-      lastSaved.current = saved;
-      if (enrich && !explicit.current && pullRequests.length > 0) {
+      lastSaved.current = pullRequests;
+      openingMetadata.current = null;
+      if (enrich && !opening && !explicit.current && pullRequests.length > 0) {
+        const refreshAtStart = refreshVersionRef.current;
         void prWorkflowApi.metadata(sessionId, platform).then((result) => {
-          if (current() && !explicit.current) setLinks(result.pullRequests);
+          if (current() && refreshVersionRef.current === refreshAtStart) setLinks((displayed) => displayed && applyMetadata(displayed, result.pullRequests));
         }).catch(() => {
-          if (current() && !explicit.current) setError('Could not refresh linked PRs.');
+          if (current() && refreshVersionRef.current === refreshAtStart) setError('Could not refresh linked PRs.');
         });
       }
     }).catch(() => {
@@ -73,12 +91,12 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
     return active.reconcile;
   }, [readSaved]);
   const refresh = useCallback(() => {
+    ++refreshVersionRef.current;
     const done = prWorkflowApi.links(sessionId, platform, true).then(({ pullRequests }) => {
       if (!mounted.current || explicit.current?.done !== done) return;
-      ++loadVersion.current;
-      setLinks(pullRequests);
+      if (lastSaved.current === null) openingMetadata.current = pullRequests;
+      else setLinks((displayed) => displayed && applyMetadata(displayed, pullRequests));
       setError('');
-      onLinksLoaded?.(pullRequests);
     }).catch(() => {
       if (mounted.current && explicit.current?.done === done) setError('Could not refresh linked PRs.');
     }).finally(() => {
@@ -86,7 +104,7 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
     });
     explicit.current = { done };
     return done;
-  }, [sessionId, platform, onLinksLoaded]);
+  }, [sessionId, platform]);
   useSessionLiveRefresh(sessionId, platform, load);
   useEffect(() => {
     mounted.current = true;
