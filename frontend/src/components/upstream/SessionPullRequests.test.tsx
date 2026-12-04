@@ -108,6 +108,25 @@ describe('SessionPullRequests', () => {
     expect(screen.queryByRole('link', { name: '#42 Improve authentication' })).not.toBeInTheDocument();
   });
 
+  it('replays an unlink that finishes during the manual saved read', async () => {
+    const changed = vi.fn();
+    let finishSaved!: (result: { pullRequests: PRLink[] }) => void;
+    const { rerender } = render(refreshView(0, changed));
+    const unlink = await screen.findByRole('button', { name: 'Unlink' });
+    vi.mocked(prWorkflowApi.links)
+      .mockResolvedValueOnce({ pullRequests: [link] })
+      .mockImplementationOnce(() => new Promise((resolve) => { finishSaved = resolve; }))
+      .mockResolvedValue({ pullRequests: [] });
+    rerender(refreshView(1, changed));
+    await waitFor(() => expect(finishSaved).toBeTypeOf('function'));
+    fireEvent.click(unlink);
+    await act(async () => {});
+    expect(prWorkflowApi.change).toHaveBeenCalledWith('s1', link.platform, expect.objectContaining({ action: 'unlink' }));
+    await act(async () => finishSaved({ pullRequests: [link] }));
+    expect(screen.queryByRole('button', { name: 'Unlink' })).not.toBeInTheDocument();
+    expect(changed).toHaveBeenLastCalledWith([]);
+  });
+
   it('recovers a failed opening snapshot on Refresh', async () => {
     vi.mocked(prWorkflowApi.links).mockRejectedValueOnce(new Error('snapshot unavailable'));
     const { rerender } = render(refreshView(0));

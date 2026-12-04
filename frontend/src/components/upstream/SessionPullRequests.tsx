@@ -52,7 +52,7 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
   const openingMetadata = useRef<PRLink[] | null>(null);
   const refreshVersionRef = useRef(0);
   const lastRefresh = useRef(refreshVersion);
-  const explicit = useRef<Promise<void> | null>(null);
+  const explicit = useRef<{ done: Promise<void>; invalidated: boolean } | null>(null);
   const confirm = useConfirm();
   const readSaved = useCallback((enrich = true, clearError = true) => {
     const version = ++loadVersion.current;
@@ -82,24 +82,45 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
       if (current() && (!enrich || !explicit.current)) setError(lastSaved.current !== null ? 'Could not refresh linked PRs.' : 'Could not load linked PRs.');
     });
   }, [sessionId, platform, onLinksLoaded]);
-  const load = useCallback(() => explicit.current ?? readSaved(), [readSaved]);
+  const load = useCallback(() => {
+    const active = explicit.current;
+    if (!active) return readSaved();
+    active.invalidated = true;
+    return active.done;
+  }, [readSaved]);
   const refresh = useCallback(() => {
     ++refreshVersionRef.current;
-    const done = prWorkflowApi.links(sessionId, platform, true).then(({ pullRequests }) => {
-      if (!mounted.current || explicit.current !== done) return;
+    const reconcile = async (clearError: boolean) => {
+      try {
+        // Only a saved read can update membership. An invalidation during
+        // that read may refer to a change newer than the returned snapshot.
+        do {
+          active.invalidated = false;
+          await readSaved(false, clearError);
+        } while (mounted.current && explicit.current === active && active.invalidated);
+      } finally {
+        if (explicit.current === active) explicit.current = null;
+      }
+    };
+    const isCurrent = () => {
+      if (explicit.current !== active) return false;
+      if (mounted.current) return true;
+      explicit.current = null;
+      return false;
+    };
+    const done: Promise<void> = prWorkflowApi.links(sessionId, platform, true).then(({ pullRequests }) => {
+      if (!isCurrent()) return;
       const saved = lastSaved.current;
       if (saved === null) openingMetadata.current = pullRequests;
       else setLinks((displayed) => displayed && applyMetadata(displayed, pullRequests, saved));
-      // Only a saved read can update membership, even if no live event arrived.
-      return readSaved(false);
+      return reconcile(true);
     }, () => {
-      if (!mounted.current || explicit.current !== done) return;
+      if (!isCurrent()) return;
       setError('Could not refresh linked PRs.');
-      return readSaved(false, false);
-    }).finally(() => {
-      if (explicit.current === done) explicit.current = null;
+      return reconcile(false);
     });
-    explicit.current = done;
+    const active = { done, invalidated: false };
+    explicit.current = active;
     return done;
   }, [sessionId, platform, readSaved]);
   useSessionLiveRefresh(sessionId, platform, load);
