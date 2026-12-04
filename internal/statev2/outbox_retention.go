@@ -48,7 +48,9 @@ func (d *DB) pruneChangeOutbox(ctx context.Context, batch, maxBatches int) (int6
 			break // give the writer to ingestion already in flight
 		}
 		// Oldest prunable rows first; the per-row probe finds the instance's
-		// top row through change_outbox_instance in one seek.
+		// top row through change_outbox_instance in one seek. A statement
+		// visits at most its budget plus one surviving top row per instance,
+		// so backlog depth bounds passes, not any single statement's work.
 		res, err := d.db.ExecContext(ctx, `DELETE FROM change_outbox WHERE sequence IN (SELECT sequence FROM (
 			SELECT c.sequence FROM change_outbox c
 			WHERE c.sequence < (SELECT MAX(x.sequence) FROM change_outbox x WHERE x.instance_id=c.instance_id)

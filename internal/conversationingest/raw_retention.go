@@ -32,6 +32,7 @@ func (m *Module) pruneChangeOutbox(ctx context.Context) {
 	deleted, err := m.deps.Store.PruneChangeOutbox(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
+			module.ReportError(ctx, err)
 			log.WithError(err).Warn("change outbox prune failed")
 		}
 		return

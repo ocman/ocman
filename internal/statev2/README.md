@@ -104,8 +104,9 @@ Only acknowledge upstream input after `Commit` succeeds. Each commit appends a
 outbox is not a queue of executable turn-end events. Reconstructing history must never directly dispatch follow-up
 messages, permissions, routines, or plugin actions. Completion reconciliation
 will need separate idempotent application receipts. The owner watermark read
-seeks `(instance_id, sequence)` per owned instance, and retention prunes rows
-below an instance's newest row, so neither scales with retained outbox size.
+seeks `(instance_id, sequence)` per owned instance, so it scales with the
+owner's instance count, not retained outbox size; retention prunes rows below
+an instance's newest row within a bounded per-pass budget.
 
 ## Retention
 

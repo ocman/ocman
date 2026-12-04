@@ -25,7 +25,8 @@ Fixes:
   for any owner is unchanged by pruning (either still the same value, or a
   still-correct higher one). Deletion runs oldest-first at 5,000 rows per
   `DELETE` and four statements per pass, yielding between statements when
-  ingestion holds the writer.
+  ingestion holds the writer. A failed pass reports through
+  `module.ReportError`, so the Background task receipt fails with it.
 
 Apple M4 Max, production driver, temporary WAL databases, interleaved runs
 at `-benchtime=200x -count=3` (drain: `-benchtime=1x`). Fixture: 8 owners x
@@ -49,7 +50,7 @@ budget, single-row and empty no-ops, and invalidation by a fresh commit.
 ```sh
 go test ./internal/statev2 -run 'TestProjectVersionSeeks|TestOutbox' -count=1
 go test ./internal/statev2 -run '^$' -bench '^BenchmarkProjectVersionRead$' -benchtime=200x -count=3
-go test ./internal/statev2 -run '^$' -bench '^BenchmarkOutboxPrune' -benchtime=200x -count=3
+go test ./internal/statev2 -run '^$' -bench 'BenchmarkOutboxPrune/.*caught-up' -benchtime=200x -count=3
 go test ./internal/statev2 -run '^$' -bench 'BenchmarkOutboxPrune/.*-drain' -benchtime=1x -count=3
 ```
 
