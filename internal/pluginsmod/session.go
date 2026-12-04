@@ -135,20 +135,28 @@ func (m *Module) startSessionRun(ctx context.Context, pluginID string, config pl
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	var platformID string
+	var platformID, parentID string
 	var ensured *hostsvc.EnsureRuntimeResult
 	ensure := func() error {
 		host := m.deps.Local()
 		id, base, err := m.sessionRunPlatform(ctx, host, params.Model)
-		if err == nil {
-			platformID = id
-			ensured, err = host.EnsureRuntime(ctx, base, filepath.Clean(config.Project))
+		if err != nil {
+			return err
 		}
+		platformID = id
+		parentID, err = m.pluginRunParent(ctx, pluginID, platformID, dir, params.ParentRun)
+		if err != nil {
+			return err
+		}
+		ensured, err = host.EnsureRuntime(ctx, base, filepath.Clean(config.Project))
 		return err
 	}
 	var prepare func() error
 	if params.Tools != nil && m.deps.CheckToolRuntime != nil {
 		prepare = func() error {
+			if err := m.plugins.PluginSessionBacklogFull(ctx, pluginID); err != nil {
+				return plugins.ErrUnavailable
+			}
 			if err := ensure(); err != nil {
 				return err
 			}
@@ -205,10 +213,6 @@ func (m *Module) startSessionRun(ctx context.Context, pluginID string, config pl
 		if err := ensure(); err != nil {
 			return "", err
 		}
-	}
-	parentID, err := m.pluginRunParent(ctx, pluginID, platformID, dir, params.ParentRun)
-	if err != nil {
-		return "", err
 	}
 	var association *sessionProjectReservation
 	if config.AssociatedProject != "" {
