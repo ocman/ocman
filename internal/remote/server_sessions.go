@@ -45,7 +45,14 @@ func (s *Server) Sessions(ctx context.Context, req *pb.SessionsReq) (*pb.JsonRes
 	if err := s.sessions.WaitForRoutineCreation(ctx); err != nil {
 		return nil, err
 	}
-	routines, err := s.inboxStore.RoutineSessions(ctx)
+	routineKeys := make([]state.Key, 0, 2*len(rows))
+	for i := range rows {
+		routineKeys = append(routineKeys, state.Key{Platform: req.Platform, SessionID: rows[i].ID})
+		if rows[i].ParentID != "" {
+			routineKeys = append(routineKeys, state.Key{Platform: req.Platform, SessionID: rows[i].ParentID})
+		}
+	}
+	routines, err := s.inboxStore.RoutineSessionsFor(ctx, routineKeys)
 	if err != nil {
 		return nil, err
 	}

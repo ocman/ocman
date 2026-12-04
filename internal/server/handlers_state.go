@@ -247,11 +247,12 @@ func (s *Server) applySessionStateWithWrites(ctx context.Context, sessions []db.
 	if err := s.sessions.WaitForRoutineCreation(ctx); err != nil {
 		return err
 	}
-	routineSessions, err := s.stateDB.RoutineSessions(ctx)
+	overlayKeys := s.sessionOverlayKeys(sessions)
+	routineSessions, err := s.stateDB.RoutineSessionsFor(ctx, overlayKeys)
 	if err != nil {
 		return err
 	}
-	factorySessions, err := s.stateDB.FactorySessions(ctx)
+	factorySessions, err := s.stateDB.FactorySessionsFor(ctx, overlayKeys)
 	if err != nil {
 		return err
 	}

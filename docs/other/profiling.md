@@ -54,6 +54,81 @@ go test ./internal/statev2 -run '^$' -bench 'BenchmarkOutboxPrune/.*caught-up' -
 go test ./internal/statev2 -run '^$' -bench 'BenchmarkOutboxPrune/.*-drain' -benchtime=1x -count=3
 ```
 
+## Session-list routine and Factory overlays, December 4, 2026
+
+Every polled list, notify, remote-list, detail and idle-project read rebuilt
+the routine and Factory session overlays: `RoutineSessions` and
+`FactorySessions` scanned every retained `routine_run` and `factory_attempt`
+row — both append-only by trigger — to tag the handful of rows the caller
+had, and the code's own comment flagged the full scan.
+
+Fixes:
+
+- Migration v137 appends partial indexes
+  (`routine_run_session_overlay_idx` on `(platform, session_id, created_at)`,
+  `factory_attempt_session_overlay_idx` on `(session_platform, session_id,
+  created_at, id)`). Unlinked and `existing`-mode runs, and attempts without
+  a session, stay out of the indexes entirely. The routine key stops at
+  `created_at` so the implicit rowid tail reproduces the winner order exactly
+  (ties resolve to the later insertion); the attempt key adds its `id`
+  tiebreaker.
+- `RoutineSessionsFor`/`FactorySessionsFor` probe only the identities the
+  caller shows — page sessions and parents under both the route platform and
+  the folded state platform, passed as one `json_each` parameter — and pick
+  the winning run/attempt per identity **inside SQLite**: a backward
+  index walk with `ORDER BY created_at DESC, row|id DESC LIMIT 1` and a rowid
+  join that reads that one row. A reused session with a month of five-minute
+  runs costs one seek and one row, not its whole history. The result is the
+  old map restricted to those keys; whole-inventory readers (startup
+  provenance migration, legacy catalogue) keep the full functions.
+- Run/attempt precedence per session (newest `created_at`, then `rowid`/`id`)
+  was previously the implicit sorter order of the `ORDER BY` scan; it is now
+  explicit in both paths, so bounded and full reads provably agree on ties.
+
+Apple M4 Max, production driver, disposable migrated databases: 20,000 runs
++ 20,000 attempts over 10,000 sessions, plus a skewed hot session with 8,640
+runs and 4,320 Factory attempts (a month of five-minute reuse), 50-key page,
+`-benchtime=30x -count=3`, medians. The identity-probe-with-Go-fold column is
+the first version of this change; it bounds which keys are read but still
+returns every historical row of a reused session and folds the winner in Go:
+
+| Overlay read (50-key page) | Full-map read (head) | Probe + Go fold | Winner in SQLite (final) |
+|---:|---:|---:|---:|
+| Routine, flat history | 18.7–19.9 ms, 256k allocs | 0.151–0.160 ms | 0.136–0.147 ms, ~400 allocs |
+| Routine, page includes hot session | — | 4.23–4.26 ms, 87k allocs | 0.137 ms, ~400 allocs |
+| Factory, flat history | 7.5–7.6 ms, 159k allocs | 0.118–0.121 ms | 0.126–0.130 ms, ~340 allocs |
+| Factory, page includes hot session | — | 1.97–2.03 ms, 39k allocs | 0.122–0.127 ms, ~340 allocs |
+
+(Before v137, the same full-map reads were unindexed table scans: 10.5–15.1
+ms and 8.0–8.2 ms on the flat 20k-row fixture.)
+
+The polled list paths now pay about 0.27 ms of overlay SQL instead of the
+full-history scan, independent of retained history *and of per-session reuse
+depth*. The full-map reads remain for whole inventories (about 18.9 ms and
+7.5 ms on this fixture). Those timings are the 50-key microbenchmark, not a
+measured request: production probe sets scale with it — the session list
+tags every row it returns (up to two keys per session, route plus folded
+platform), notification polling probes its rows under a 500-row limit, and
+the remote inventory path probes each adapter's returned rows. The compact
+sidebar endpoint is not an overlay read path; its owner-side sidebar rows
+carry the associations already. What the fix guarantees is per-request work
+proportional to the
+keys, with constant per-key cost regardless of history depth. Plan tests run
+the production SQL constants and assert keyed `SEARCH` through the overlay
+index plus `INTEGER PRIMARY KEY` row fetch and no sorter; they failed on the
+base revision (`SCAN routine_run`, `SCAN r`). Parity tests compare the
+bounded map against the full map for probed keys across mixed fixtures
+(exclusions, platform variants, multi-run precedence, created_at ties).
+Skipped here: the analytics overview's `count(*) GROUP BY` reads are only
+fetched when a dashboard opens (no poll), so their counter rollups or
+`(state)`-covering indexes stay a follow-up rather than paying write-side
+index cost for an unproven path.
+
+```sh
+go test ./internal/state -run 'TestSessionOverlay|TestFactorySessionsMaps|TestRoutineSessions' -count=1
+go test ./internal/state -run '^$' -bench '^BenchmarkSessionOverlayReads$' -benchtime=30x -count=3
+```
+
 ## Incremental sidebar attention, December 4, 2026
 
 The stream commit still rebuilt sidebar attention over every retained message

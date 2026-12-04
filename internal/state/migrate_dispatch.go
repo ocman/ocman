@@ -9,7 +9,8 @@ import (
 // v101 adds artifacts and their relay shares (artifacts.go).
 // v102 adds viewer-scoped Inbox item pins.
 // v113 indexes running routine runs in scheduler polling order.
-const latestSchemaVersion = 136
+// v137 indexes the routine and Factory session overlays by session identity.
+const latestSchemaVersion = 137
 
 // migrations maps each schema version to its DDL. Index 0 is unused.
 var migrations = []func(*sql.Tx) error{
@@ -149,6 +150,7 @@ var migrations = []func(*sql.Tx) error{
 	134: migrateArchivedInboxIndex,
 	135: migrateWebhookPendingKey,
 	136: migratePendingShareAppend,
+	137: migrateSessionOverlayIndexes,
 }
 
 func migrateArchivedInboxIndex(tx *sql.Tx) error {

@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -164,11 +165,77 @@ func (d *DB) ListRunningRoutineRuns(ctx context.Context) ([]RoutineRun, error) {
 
 // RoutineSessions maps each session a routine launched to its routine ID.
 // Sessions a routine merely prompted (session mode "existing") belong to the
-// user and are not tagged.
-// ponytail: full scan of routine_run per session list; index (platform, session_id) if history grows large.
+// user and are not tagged. Callers that know which sessions they will ask
+// about use RoutineSessionsFor; this full map serves whole-inventory reads
+// such as startup provenance migration. The newest run wins per session,
+// with rowid (insertion order) breaking created_at ties — the precedence the
+// previous `ORDER BY created_at` scan produced, made explicit.
+// routineSessionsSQL streams every linked run of every session (the full
+// overlay inventory); plan tests assert it reads through the overlay index.
+const routineSessionsSQL = `SELECT platform, session_id, routine_id, created_at, rowid
+	FROM routine_run WHERE session_id != '' AND session_mode != 'existing'`
+
 func (d *DB) RoutineSessions(ctx context.Context) (map[Key]string, error) {
-	rows, err := d.db.QueryContext(ctx, `SELECT platform, session_id, routine_id FROM routine_run
-		WHERE session_id != '' AND session_mode != 'existing' ORDER BY created_at`)
+	rows, err := d.db.QueryContext(ctx, routineSessionsSQL)
+	if err != nil {
+		return nil, fmt.Errorf("listing routine sessions: %w", err)
+	}
+	defer rows.Close()
+	type overlayWinner struct {
+		routineID string
+		createdAt int64
+		rowid     int64
+	}
+	sessions := make(map[Key]string)
+	newest := make(map[Key]overlayWinner)
+	for rows.Next() {
+		var key Key
+		var run overlayWinner
+		if err := rows.Scan(&key.Platform, &key.SessionID, &run.routineID, &run.createdAt, &run.rowid); err != nil {
+			return nil, fmt.Errorf("scanning routine session: %w", err)
+		}
+		if prev, ok := newest[key]; ok && (prev.createdAt > run.createdAt || (prev.createdAt == run.createdAt && prev.rowid >= run.rowid)) {
+			continue
+		}
+		newest[key] = run
+		sessions[key] = run.routineID
+	}
+	return sessions, rows.Err()
+}
+
+// routineSessionsForSQL selects the winning linked run per requested
+// identity inside SQLite: the partial overlay index seeks the identity, the
+// key's implicit rowid tail makes the backward walk stop at the exact winner
+// (newest created_at, then later insertion), and the outer rowid join reads
+// that one row. Reused sessions with thousands of historical runs cost one
+// seek and one row per identity, not their whole history.
+const routineSessionsForSQL = `SELECT w.platform, w.session_id, w.routine_id
+	FROM json_each(?) k CROSS JOIN routine_run w ON w.rowid = (
+		SELECT r.rowid FROM routine_run r
+		WHERE r.platform = json_extract(k.value,'$.Platform') AND r.session_id = json_extract(k.value,'$.SessionID')
+		AND r.session_id != '' AND r.session_mode != 'existing'
+		ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1)`
+
+// RoutineSessionsFor maps the requested session identities to routine IDs,
+// seeking each through routine_run_session_overlay_idx instead of reading
+// retained history. The result is the RoutineSessions map restricted to
+// keys: a key is absent exactly when the full map has no entry for it, so
+// callers probing route and folded-native identities per session and parent
+// read identical tag values.
+func (d *DB) RoutineSessionsFor(ctx context.Context, keys []Key) (map[Key]string, error) {
+	sessions := make(map[Key]string, len(keys))
+	if len(keys) == 0 {
+		return sessions, nil
+	}
+	raw, err := json.Marshal(keys)
+	if err != nil {
+		return nil, err
+	}
+	return d.scanRoutineSessions(ctx, routineSessionsForSQL, string(raw))
+}
+
+func (d *DB) scanRoutineSessions(ctx context.Context, query string, args ...any) (map[Key]string, error) {
+	rows, err := d.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("listing routine sessions: %w", err)
 	}

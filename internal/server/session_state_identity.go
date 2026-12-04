@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
 )
@@ -32,4 +33,32 @@ func (s *Server) sessionAssociationID(tags map[state.Key]string, route, id strin
 		return value
 	}
 	return tags[state.Key{Platform: s.sessionStatePlatform(route), SessionID: id}]
+}
+
+// sessionOverlayKeys returns the distinct routine/Factory identities a
+// session list probes: every session and parent under both its route
+// platform and its folded state platform, exactly as sessionAssociationID
+// reads them. Bounding the overlay queries to these keys keeps list cost
+// page-sized while tag values stay identical to the full-map read.
+func (s *Server) sessionOverlayKeys(sessions []db.Session) []state.Key {
+	set := make(map[state.Key]struct{}, 2*len(sessions))
+	keys := make([]state.Key, 0, 2*len(sessions))
+	add := func(route, id string) {
+		if id == "" {
+			return
+		}
+		for _, platform := range []string{route, s.sessionStatePlatform(route)} {
+			key := state.Key{Platform: platform, SessionID: id}
+			if _, ok := set[key]; ok {
+				continue
+			}
+			set[key] = struct{}{}
+			keys = append(keys, key)
+		}
+	}
+	for i := range sessions {
+		add(sessions[i].Platform, sessions[i].ID)
+		add(sessions[i].Platform, sessions[i].ParentID)
+	}
+	return keys
 }

@@ -204,11 +204,15 @@ func (m *Module) eligibleInventory(ctx context.Context, target Target, root stri
 	if err != nil {
 		return nil, "", false, err
 	}
-	routines, err := m.deps.Store.RoutineSessions(ctx)
+	overlayKeys := make([]state.Key, 0, len(sessions))
+	for _, session := range sessions {
+		overlayKeys = append(overlayKeys, state.Key{Platform: string(platform.ID()), SessionID: session.ID})
+	}
+	routines, err := m.deps.Store.RoutineSessionsFor(ctx, overlayKeys)
 	if err != nil {
 		return nil, "", false, err
 	}
-	factory, err := m.deps.Store.FactorySessions(ctx)
+	factory, err := m.deps.Store.FactorySessionsFor(ctx, overlayKeys)
 	if err != nil {
 		return nil, "", false, err
 	}

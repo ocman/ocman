@@ -47,6 +47,30 @@ func TestConnectionFlagNormalizationPreservesRoutedRoutineAssociation(t *testing
 	}
 }
 
+// The bounded overlay probe set must carry parent identities under the
+// folded native platform too: a child routed through a connection is tagged
+// by a run linked under the owner's native key.
+func TestConnectionOverlayProbesFoldedParentAssociation(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	eventConnection(t, reg, "cnx_work", "local", "source")
+	if err := s.stateDB.CreateRoutine(t.Context(), state.Routine{ID: "rt", Name: "Review", Prompt: "review", Directory: "/repo", RemoteID: "local", SessionMode: "new", ScheduleKind: "none", ScheduleConfigJSON: "{}", CreatedAt: 1, UpdatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.stateDB.ClaimRoutineRun(t.Context(), state.RoutineRun{ID: "run", RoutineID: "rt", Trigger: "manual", State: "running", OccurrenceAt: 1, CreatedAt: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.stateDB.LinkRoutineRun(t.Context(), "run", "claudecode", "ses-parent", 2, false); err != nil {
+		t.Fatal(err)
+	}
+	rows := []db.Session{{ID: "ses-child", Platform: "cnx_work", ParentID: "ses-parent", Status: db.StatusDone}}
+	if err := s.applySessionStateReadOnly(t.Context(), rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows[0].RoutineID != "rt" {
+		t.Fatalf("bounded overlay missed the folded-platform parent tag: %+v", rows[0])
+	}
+}
+
 func TestConnectionWorkflowTagsRetainMigratedAndExplicitAssociations(t *testing.T) {
 	s, reg := newSessionsTestServer(t)
 	eventConnection(t, reg, "cnx_work", "local", "source")

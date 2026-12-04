@@ -90,7 +90,11 @@ func (s *Server) notificationEntriesForSessions(ctx context.Context, all []db.Se
 	if err := s.sessions.WaitForRoutineCreation(ctx); err != nil {
 		return nil, err
 	}
-	routines, err := s.stateDB.RoutineSessions(ctx)
+	routineKeys := make([]state.Key, 0, len(all))
+	for i := range all {
+		routineKeys = append(routineKeys, state.Key{Platform: all[i].Platform, SessionID: all[i].ID})
+	}
+	routines, err := s.stateDB.RoutineSessionsFor(ctx, routineKeys)
 	if err != nil {
 		return nil, err
 	}
