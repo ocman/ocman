@@ -6,23 +6,30 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 )
 
-type idleProvider struct{ platforms.Platform }
+type idleRuntimeOnly struct{ platforms.Platform }
+
+type idleProvider struct{ idleRuntimeOnly }
 
 type nonIdlePlatform struct{ platforms.Platform }
 
 func (nonIdlePlatform) ID() platforms.ID { return platforms.OpenCodeID }
 
-func (idleProvider) ProjectRoot(context.Context, string) (string, error) { return "/repo", nil }
-func (idleProvider) HistoricalSessionRoots(context.Context) (map[string]string, error) {
+func (idleRuntimeOnly) ProjectRoot(context.Context, string) (string, error) { return "/repo", nil }
+func (idleRuntimeOnly) HistoricalSessionRoots(context.Context) (map[string]string, error) {
 	return nil, nil
 }
 
-func (idleProvider) ID() platforms.ID                                      { return "idle-provider" }
-func (idleProvider) ManagedIdleProjects(context.Context) ([]string, error) { return nil, nil }
-func (idleProvider) CullIdleProject(context.Context, string, func(context.Context) (bool, error)) (bool, error) {
+func (idleRuntimeOnly) ID() platforms.ID                                      { return "idle-runtime-only" }
+func (idleRuntimeOnly) ManagedIdleProjects(context.Context) ([]string, error) { return nil, nil }
+func (idleProvider) ID() platforms.ID                                         { return "idle-provider" }
+func (idleProvider) SidebarSessions(context.Context, platforms.SidebarQuery) ([]db.Session, error) {
+	return nil, nil
+}
+func (idleRuntimeOnly) CullIdleProject(context.Context, string, func(context.Context) (bool, error)) (bool, error) {
 	return false, nil
 }
 
@@ -31,6 +38,10 @@ func TestIdleProjectsWiringAndGuards(t *testing.T) {
 	registry.Register(nonIdlePlatform{})
 	if targets := srv.idleProjectTargets(); len(targets) != 0 {
 		t.Fatal("OpenCode is eligible for unsafe idle culling")
+	}
+	registry.Register(idleRuntimeOnly{})
+	if targets := srv.idleProjectTargets(); len(targets) != 0 {
+		t.Fatal("idle runtime without a sidebar reader is eligible for culling")
 	}
 	registry.Register(idleProvider{})
 	targets := srv.idleProjectTargets()

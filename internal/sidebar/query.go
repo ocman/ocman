@@ -88,13 +88,19 @@ const stickyCTE = `, sticky(id) AS (
 
 var selectSticky = selectByIdentity("sticky", stickyCTE)
 
-const selectInventory = observationsCTE + haltsCTE + sessionColumns + `
+const inventoryBase = observationsCTE + haltsCTE + sessionColumns + `
  FROM main.session_sidebar s JOIN main.instance i ON i.id=s.instance_id
- JOIN core.session_catalog c ON c.id=s.id AND c.owner_id=i.owner_id AND c.platform=i.platform AND c.source_key=i.source_key` + sessionFilters
+ JOIN core.session_catalog c ON c.id=s.id AND c.owner_id=i.owner_id AND c.platform=i.platform AND c.source_key=i.source_key`
+
+const selectInventory = inventoryBase + sessionFilters
+
+// Match the old session inventory's source membership, not sidebar visibility.
+const selectCleanupInventory = inventoryBase + sessionJoins + `
+ AND s.source_deleted=0 AND s.is_subagent=0` + sessionPageFilters
 
 // The history cutoff only excludes unchanged archived rows; unarchived and
 // potentially resurfaced sessions remain available as ordinary sidebar rows.
-const sessionFilters = `
+const sessionJoins = `
  LEFT JOIN core.session_catalog pc ON pc.id=c.parent_id AND pc.owner_id=c.owner_id AND pc.platform=c.platform AND pc.source_key=c.source_key
  LEFT JOIN live o ON o.native_id=c.native_id AND o.source_key=c.source_key AND o.platform=c.platform
  LEFT JOIN connections x ON x.owner_id=i.owner_id AND x.platform=i.platform AND x.source_key=i.source_key
@@ -108,11 +114,16 @@ const sessionFilters = `
  LEFT JOIN core.archived_session a ON a.platform=i.platform AND a.session_id=s.id
  LEFT JOIN core.archived_project ap ON ap.remote_id='local' AND ap.project_root=COALESCE(NULLIF(s.project_directory,''),s.directory)
  LEFT JOIN core.seen_session v ON v.platform=i.platform AND v.session_id=s.id
- WHERE i.owner_id=? AND EXISTS(SELECT 1 FROM runtime r WHERE r.platform=i.platform AND (r.scoped=0 OR r.source=i.source_key OR i.source_key IN (SELECT value FROM json_each(r.sources)))) AND c.creation_state='ready' AND c.purged=0
+ WHERE i.owner_id=? AND EXISTS(SELECT 1 FROM runtime r WHERE r.platform=i.platform AND (r.scoped=0 OR r.source=i.source_key OR i.source_key IN (SELECT value FROM json_each(r.sources)))) AND c.creation_state='ready' AND c.purged=0`
+
+const sessionFilters = sessionJoins + `
  AND (s.source_deleted=0 OR pin.session_id IS NOT NULL OR COALESCE(a.snoozed_until,0)>0 OR s.id IN requested)
  AND (s.is_subagent=0 OR s.source_child=1 OR pin.session_id IS NOT NULL OR COALESCE(a.snoozed_until,0)>0 OR s.id IN requested)
  AND (s.source_child=0 OR pin.session_id IS NOT NULL OR COALESCE(a.snoozed_until,0)>0 OR s.id IN requested OR (o.status='busy' AND COALESCE(f.permission,0)=0 AND COALESCE(f.question,0)=0))
- AND (?='' OR s.directory=?)
+ ` + sessionPageFilters
+
+const sessionPageFilters = `
+  AND (?='' OR s.directory=?)
    AND (?=0 OR s.updated_at>=? OR o.status='busy' OR pin.session_id IS NOT NULL OR COALESCE(a.snoozed_until,0)>0 OR s.id IN requested OR COALESCE(f.permission,0)=1 OR COALESCE(f.question,0)=1
     OR ((a.session_id IS NULL OR s.updated_at>a.session_time_updated) AND (ap.archived_at IS NULL OR s.updated_at>ap.archived_at)))
  AND (?='' OR c.origin=?) AND (?='' OR c.origin_id=?)

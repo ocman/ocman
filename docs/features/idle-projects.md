@@ -15,15 +15,26 @@ do not need separate archive actions. A routine targeting an existing user
 session does not change that session's archive requirement.
 
 Ocman checks once a minute and stops the instance after those conditions have
-held for the configured duration. New activity, reopening a normal session,
-and uncertain reads reset the timer. Timers also restart when ocman restarts.
-Sessions, transcripts, branches, and worktrees remain available.
+held for the configured duration. A pass that finds no sessions under any
+managed instance stretches the next check exponentially, up to ten minutes;
+any candidate session, a running grace timer, an uncertain read or a Settings
+change returns the cadence to one minute. Ten minutes caps the scheduled wait,
+not how quickly cleanup detects a checkout whose project root has changed.
+Once the grace timer starts, a sweep checks it within a minute of its deadline. New activity,
+reopening a normal session, and uncertain reads reset the timer. Timers also
+restart when ocman restarts. Sessions, transcripts, branches, and worktrees
+remain available.
 
-Each sweep reads one session inventory per platform and groups sessions by
-resolved project root. Directory membership is cached only for that sweep.
-Immediately before stopping, cleanup reads a fresh inventory, resolves membership
-again, and checks live lifecycle, archive intent, queued messages and background
-work. The shared preliminary inventory never authorizes a stop on its own.
+Each sweep reads the compact local sidebar projection once per platform and
+groups sessions by resolved project root. Cleanup excludes source-deleted rows
+even when the browser keeps them visible, for example when pinned.
+Membership probes cover each distinct session directory, are cached in
+process for half an hour, and are re-probed on expiry, on error, or when a
+directory is missing. Queued messages are counted for all member sessions in
+one batched query. Immediately before stopping, cleanup reads a fresh
+inventory, resolves membership again without the probe cache, and checks live
+lifecycle, archive intent, queued messages and background work. The shared
+preliminary inventory never authorizes a stop on its own.
 
 For deleted checkouts, cleanup uses the project identity stored with managed
 session ownership. Retained terminal transcripts from unrelated deleted paths

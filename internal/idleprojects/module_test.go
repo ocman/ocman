@@ -22,10 +22,16 @@ type fakePlatform struct {
 	sessions []db.Session
 	fresh    func(db.Session) (*platforms.SessionDetail, error)
 	err      error
+	// lists counts full platform listings, which the sweep must never use.
+	lists int
 }
 
 func (p *fakePlatform) ID() platforms.ID { return "test" }
 func (p *fakePlatform) Sessions(context.Context, string, int64) ([]db.Session, error) {
+	p.lists++
+	return p.sessions, p.err
+}
+func (p *fakePlatform) SidebarSessions(context.Context, platforms.SidebarQuery) ([]db.Session, error) {
 	return p.sessions, p.err
 }
 func (p *fakePlatform) Session(_ context.Context, id string, _, _ int) (*platforms.SessionDetail, error) {
@@ -97,8 +103,21 @@ func setup(t *testing.T) (*Module, *fakePlatform, *fakeRuntime) {
 
 func sweep(t *testing.T, m *Module, at time.Time) {
 	t.Helper()
-	if err := m.sweep(t.Context(), at); err != nil {
+	if _, err := m.sweep(t.Context(), at); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSweepNeverListsPlatformSessions(t *testing.T) {
+	m, p, r := setup(t)
+	now := time.Now()
+	sweep(t, m, now)
+	sweep(t, m, now.Add(time.Minute)) // Past the timeout: the stop path must stay bounded too.
+	if p.lists != 0 {
+		t.Fatalf("sweep listed the platform %d times, want the projection only", p.lists)
+	}
+	if r.stops != 1 {
+		t.Fatalf("stops=%d", r.stops)
 	}
 }
 
@@ -117,6 +136,19 @@ func TestCullAfterTimeoutAndResetOnActivity(t *testing.T) {
 	sweep(t, m, now.Add(3*time.Minute))
 	if r.stops != 1 || len(m.idle) != 0 {
 		t.Fatalf("stops=%d timers=%v", r.stops, m.idle)
+	}
+}
+
+func TestCullRechecksQueueAfterSweep(t *testing.T) {
+	m, _, r := setup(t)
+	now := time.Now()
+	sweep(t, m, now)
+	r.before = func() {
+		must(t, m.deps.Store.EnqueueMessage(t.Context(), state.QueuedMessage{Platform: "test", SessionID: "s", Text: "arrived during stop"}))
+	}
+	sweep(t, m, now.Add(time.Minute))
+	if r.stops != 0 || len(m.idle) != 0 {
+		t.Fatalf("stops=%d timers=%v; late enqueue must refuse stop and reset grace", r.stops, m.idle)
 	}
 }
 
@@ -213,7 +245,7 @@ func TestDisabledAndFailureResetTimers(t *testing.T) {
 	}
 	p.err = nil
 	r.err = errors.New("runtime failed")
-	if err := m.sweep(t.Context(), now); err == nil {
+	if _, err := m.sweep(t.Context(), now); err == nil {
 		t.Fatal("lost runtime error")
 	}
 }

@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 )
@@ -205,6 +206,57 @@ func (d *DB) queuedMessages(ctx context.Context, query string, args ...any) ([]Q
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("reading queued messages: %w", err)
+	}
+	return out, nil
+}
+
+// queuedMessageCountsQuery pins json_each as the driver so the planner seeks
+// idx_queued_message_session per key instead of trading the sparse queue for a
+// scan of every retained row.
+const queuedMessageCountsQuery = `
+	SELECT json_extract(k.value,'$.Platform'), json_extract(k.value,'$.SessionID'), COUNT(*)
+	FROM json_each(?) k CROSS JOIN queued_message q
+	ON q.platform = json_extract(k.value,'$.Platform') AND q.session_id = json_extract(k.value,'$.SessionID')
+	GROUP BY 1, 2
+`
+
+// QueuedMessageCounts batch-counts the queues of exact (platform, session)
+// keys in one indexed read: the json_each driver is pinned first so every
+// lookup searches idx_queued_message_session by (platform, session_id).
+// Every requested key maps to its count (zero when the queue is empty);
+// duplicate keys collapse. Every row counts, blocked ones included,
+// exactly as ListQueuedMessages reports.
+func (d *DB) QueuedMessageCounts(ctx context.Context, keys []Key) (map[Key]int, error) {
+	out := make(map[Key]int, len(keys))
+	if len(keys) == 0 {
+		return out, ctx.Err()
+	}
+	unique := make([]Key, 0, len(keys))
+	for _, key := range keys {
+		if _, dup := out[key]; !dup {
+			out[key] = 0
+			unique = append(unique, key)
+		}
+	}
+	raw, err := json.Marshal(unique)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := d.db.QueryContext(ctx, queuedMessageCountsQuery, string(raw))
+	if err != nil {
+		return nil, fmt.Errorf("counting queued messages: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key Key
+		var count int
+		if err := rows.Scan(&key.Platform, &key.SessionID, &count); err != nil {
+			return nil, fmt.Errorf("scanning queued message count: %w", err)
+		}
+		out[key] = count
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("reading queued message counts: %w", err)
 	}
 	return out, nil
 }

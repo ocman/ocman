@@ -63,7 +63,7 @@ change when a check actually starts.
 | Snoozed session wake-ups | Startup and every minute |
 | Project index and connected remote project inventories | Existing refresh intervals |
 | Watched pull requests and scheduled routines | Existing watch/check intervals |
-| Idle project runtime checks and queued-message recovery | Startup and every minute |
+| Idle project runtime checks and queued-message recovery | Startup and every minute; idle-project checks stretch to ten minutes while no managed instance holds sessions |
 | Agent approval subscription reconciliation | Existing rescan interval |
 | Inbox permission reconciliation | Existing reconciliation interval |
 | Web notification candidate checks and delivery | Existing polling interval and delivery wake-ups |

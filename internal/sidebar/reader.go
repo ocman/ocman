@@ -124,6 +124,9 @@ func mergeSticky(page, sticky []db.Session) []db.Session {
 
 func sessionStatement(q platforms.SidebarQuery) string {
 	if q.Limit == 0 {
+		if q.CleanupInventory {
+			return selectCleanupInventory
+		}
 		return selectInventory
 	}
 	if q.Directory != "" {

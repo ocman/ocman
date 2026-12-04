@@ -3,6 +3,7 @@ package server
 import (
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/idleprojects"
+	"github.com/ocman/ocman/internal/platforms"
 )
 
 func (s *Server) idleProjectsModule() *idleprojects.Module {
@@ -24,9 +25,13 @@ func (s *Server) idleProjectTargets() []idleprojects.Target {
 		if provider, ok := platform.(hostsvc.PlatformServiceProvider); ok {
 			runtime = provider.HostServices().Idle
 		}
-		if runtime != nil {
-			targets = append(targets, idleprojects.Target{Platform: platform, Runtime: runtime})
+		// The sweep derives candidates from the compact local projection, so a
+		// runtime without one (e.g. an unowned transport under test) is never
+		// a culling target.
+		if _, projected := platform.(platforms.SidebarReader); runtime == nil || !projected {
+			continue
 		}
+		targets = append(targets, idleprojects.Target{Platform: platform, Runtime: runtime})
 	}
 	return targets
 }

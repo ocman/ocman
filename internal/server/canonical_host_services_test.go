@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
 )
@@ -21,8 +22,8 @@ func (*canonicalHostProvider) EnsureRuntime(context.Context, string) (*hostsvc.E
 	return nil, nil
 }
 
-// Expose only the canonical adapter's service-provider interface, not the
-// native RuntimeEnsurer used to implement it.
+// Expose the canonical adapter's host services and sidebar capabilities, not
+// the native RuntimeEnsurer used to implement them.
 type canonicalHostFacade struct {
 	platforms.Platform
 	provider *canonicalHostProvider
@@ -32,6 +33,9 @@ func (p canonicalHostFacade) HostServices() hostsvc.PlatformServices {
 	return p.provider.HostServices()
 }
 func (p canonicalHostFacade) RuntimeAvailable() bool { return p.provider.RuntimeAvailable() }
+func (canonicalHostFacade) SidebarSessions(context.Context, platforms.SidebarQuery) ([]db.Session, error) {
+	return nil, nil
+}
 
 func TestCanonicalHostServicesKeepLaunchCapabilitiesAndIdleCulling(t *testing.T) {
 	p := &canonicalHostProvider{fakePlatform: &fakePlatform{PlatformID: "claudecode"}}

@@ -22,9 +22,9 @@ func (p *inventoryPlatform) ID() platforms.ID {
 	return p.fakePlatform.ID()
 }
 
-func (p *inventoryPlatform) Sessions(ctx context.Context, dir string, since int64) ([]db.Session, error) {
+func (p *inventoryPlatform) SidebarSessions(ctx context.Context, q platforms.SidebarQuery) ([]db.Session, error) {
 	p.reads++
-	return p.fakePlatform.Sessions(ctx, dir, since)
+	return p.fakePlatform.SidebarSessions(ctx, q)
 }
 
 func TestSweepSharesInventoryAcrossRoots(t *testing.T) {

@@ -176,6 +176,55 @@ go test ./internal/state -run 'TestAgentUserWaitsPlan|TestPermissionWaitIndexesM
 go test ./internal/state -run '^$' -bench 'BenchmarkPermissionGrowthReads' -benchtime=50x -count=5
 ```
 
+
+## Idle-project sweep on the sidebar projection, December 4, 2026
+
+The idle-project sweep ran every minute and scaled with the total session
+count: one full platform listing (transcript enumeration plus a supervisor
+status overlay per attached project), a `git` membership probe per distinct
+session directory, and one `ListQueuedMessages` query per member session under
+an idle-eligible root. Most passes decide about a handful of managed roots while
+paying for every session on the machine.
+
+Fix: candidates now come from the compact sidebar projection the browser
+already maintains (`platforms.SidebarReader`; one local SQL read, statuses
+already settled), so the sweep never calls `platform.Sessions`. Membership
+probes are cached per `(platform, directory)` for 30 minutes - successes only;
+misses and errors re-probe every pass - and the stop callback still resolves
+everything fresh. The per-session queue probes became one `QueuedMessageCounts`
+read driven by `json_each` over the candidate keys, searching
+`idx_queued_message_session` per key. A pass with no session under any managed
+root stretches the next tick exponentially to a 10-minute cap; work, timers,
+uncertainty or a settings change resets it to one minute, so an eligible root
+is first observed at most one cap late and a timed root is still culled within
+one base tick of its deadline. A parity test replays the shipped algorithm over
+a mixed fixture (folded worktrees, deleted checkouts resolved through history,
+waiting subagents, queued prompts, routine claims) and asserts identical
+grace-timer state and cull ticks.
+
+Apple M4 Max, temporary databases. Medians of three runs while local checks
+were also running:
+
+| Measure | Before | After |
+|---|---|---:|
+| Sweep pass, 2k sessions / 300 roots / 3 managed roots (listing faked as a slice, probes as pure path folds) | 3.56 ms, 22.2k allocs | 3.87 ms, 21.4k allocs |
+| Queue probe for 2,000 candidate keys (sparse queue) | 50.4 ms, 146k allocs | 3.02 ms, 110 allocs |
+
+The small-fixture sweep allocated less but did not run faster in this run.
+It replaces the transcript listing with a slice return and `git` probes with
+pure path folds, so it does not measure the cost of either operation in
+production. The listing is gone, and successful membership probes are reused
+for 30 minutes. Once the interval reaches its cap, passes without candidates
+go from 60 per hour to 6.
+
+```sh
+go test ./internal/idleprojects -run '^$' -bench BenchmarkSweepPass -benchmem -benchtime=300x -count=3
+go test ./internal/state -run '^$' -bench BenchmarkQueuedMessageCounts -benchmem -benchtime=200x -count=3
+go test ./internal/idleprojects -run 'TestParity|TestTick|TestProbeCache|TestSweepNeverLists' -count=1
+go test ./internal/state -run TestQueuedMessageCounts -count=1
+```
+
+
 ## Incremental sidebar attention, December 4, 2026
 
 The stream commit still rebuilt sidebar attention over every retained message
