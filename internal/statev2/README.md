@@ -53,7 +53,12 @@ queue behind the writer. These connections are independent of `state.db`.
 The file has an application ID and an append-only migration sequence. Opening a
 foreign database, negative schema version, or newer schema fails closed. It
 never wipes and rebuilds history. Future upgrades of an existing schema must
-include a database-consistent pre-migration backup before applying new versions.
+include a database-consistent pre-migration backup before applying new versions;
+the application creates it itself: an upgrade of an existing store first writes
+`state_conv.backup-v<from>-<timestamp>.db` beside the database with `VACUUM
+INTO` (committed WAL content included) and aborts startup if creation fails.
+Snapshots are operator-owned: never overwritten, reused or deleted
+automatically.
 
 ## Identities and data
 

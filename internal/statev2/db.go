@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/ocman/ocman/internal/sqliteutil"
 	"github.com/ocman/ocman/internal/telemetry"
@@ -106,7 +108,51 @@ func (d *DB) reader() *sql.DB {
 // FilePath identifies this store for independently owned, read-only readers.
 func (d *DB) FilePath() string { return d.path }
 
+// applicationID (OCv2) identifies this file and prevents opening legacy or
+// foreign data.
+const applicationID = 0x4f437632
+
+// vacuumInto snapshots the database to dest; a test seam proves the abort
+// edge that real disk failures take, which the file-permission helpers
+// otherwise undo before the backup runs.
+var vacuumInto = func(db *sql.DB, dest string) error {
+	_, err := db.Exec(`VACUUM INTO ?`, dest)
+	return err
+}
+
+// backupBeforeUpgrade snapshots an existing store before its pending
+// migrations apply, as the storage contract requires. VACUUM INTO writes a
+// consistent database including committed WAL content, outside the migration
+// transaction, and refuses an existing target so an earlier snapshot is
+// never overwritten. Startup aborts when the snapshot cannot be created:
+// an upgrade without its restore point must not begin. Fresh stores need
+// none; they start at the current version.
+func (d *DB) backupBeforeUpgrade() error {
+	var version, appID int
+	if err := d.db.QueryRow("PRAGMA application_id").Scan(&appID); err != nil {
+		return err
+	}
+	if err := d.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	if appID != applicationID || version <= 0 || version >= len(migrations) {
+		return nil
+	}
+	stem := strings.TrimSuffix(filepath.Base(d.path), ".db")
+	dest := filepath.Join(filepath.Dir(d.path), fmt.Sprintf("%s.backup-v%d-%d.db", stem, version, time.Now().UTC().UnixMilli()))
+	if err := vacuumInto(d.db, dest); err != nil {
+		return fmt.Errorf("pre-migration backup for conversation history schema v%d: %w", version, err)
+	}
+	if err := sqliteutil.SecurePaths(dest, "statev2"); err != nil {
+		return fmt.Errorf("securing pre-migration backup: %w", err)
+	}
+	return nil
+}
+
 func (d *DB) migrate() error {
+	if err := d.backupBeforeUpgrade(); err != nil {
+		return err
+	}
 	tx, err := d.db.BeginTx(context.Background(), nil)
 	if err != nil {
 		return err
@@ -116,8 +162,6 @@ func (d *DB) migrate() error {
 	if err := tx.QueryRow("PRAGMA application_id").Scan(&appID); err != nil {
 		return err
 	}
-	// OCv2 identifies this file and prevents opening legacy or foreign data.
-	const applicationID = 0x4f437632
 	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
