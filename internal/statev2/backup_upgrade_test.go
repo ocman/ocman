@@ -163,7 +163,9 @@ func TestUpgradeRemovesPartialBackupOnFailure(t *testing.T) {
 	path := filepath.Join(dir, "state_conv.db")
 	downgradeToBefore(t, path, rawSweepProgressSchema)
 	original := vacuumInto
+	var staged string
 	vacuumInto = func(_ *sql.DB, dest string) error {
+		staged = dest
 		if err := os.WriteFile(dest, []byte("partial"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -172,6 +174,12 @@ func TestUpgradeRemovesPartialBackupOnFailure(t *testing.T) {
 	t.Cleanup(func() { vacuumInto = original })
 	if _, err := Open(path); err == nil {
 		t.Fatal("upgrade started without its restore point")
+	}
+	if staged == "" {
+		t.Fatal("snapshot copy never ran")
+	}
+	if _, err := os.Stat(staged); !os.IsNotExist(err) {
+		t.Fatalf("failed copy left its staging file %s (%v)", staged, err)
 	}
 	if leftovers, _ := filepath.Glob(filepath.Join(dir, "state_conv.backup-*")); len(leftovers) != 0 {
 		t.Fatalf("failed snapshot left %v", leftovers)
