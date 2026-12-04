@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SharedConversationView } from './SharedConversationView';
 import type { SharedConversation } from '../lib/api.types';
@@ -188,6 +188,22 @@ describe('SharedConversationView (relay)', () => {
     await vi.advanceTimersByTimeAsync(9000);
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Stable');
+  });
+
+  it('only overrides hidden tools while printing with collapse disabled', async () => {
+    readRelayShare.mockResolvedValue({ chunks: [chunk({ view: { showToolDetails: false } })], last: 0 });
+    renderRelayView();
+    const thread = await screen.findByTestId('thread');
+    const collapse = screen.getByRole('checkbox', { name: 'Collapse tool outputs' });
+    fireEvent(window, new Event('beforeprint'));
+    expect(thread).toHaveTextContent('Tools hidden');
+    fireEvent(window, new Event('afterprint'));
+    fireEvent.click(collapse);
+    expect(thread).toHaveTextContent('Tools hidden');
+    fireEvent(window, new Event('beforeprint'));
+    expect(thread).toHaveTextContent('Tools visible');
+    fireEvent(window, new Event('afterprint'));
+    expect(thread).toHaveTextContent('Tools hidden');
   });
 
   it('reports a failed load', async () => {

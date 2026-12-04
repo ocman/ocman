@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { api, sharedExportMarkdownUrl, type SharedConversation } from '../lib/api';
 import { OcmanRuntimeProvider } from '../components/OcmanRuntimeProvider';
@@ -13,6 +13,7 @@ import type { ArtifactShare } from '../lib/artifactShare';
 import { ArtifactShareView } from './ArtifactShareView';
 import { withDeadline } from '../lib/coalescedRefresh';
 import { ConversationViewContext } from '../lib/conversationView';
+import { useIsPrinting } from '../lib/useIsPrinting';
 
 type LoadState =
   | { status: 'loading' }
@@ -81,6 +82,18 @@ function pageTitle(state: LoadState): string {
   return title ? `${title} · Shared conversation` : 'Shared conversation';
 }
 
+function useShareView(state: LoadState, relay: boolean, collapseTools: boolean) {
+  const sharedView = relay && state.status === 'ready' ? state.data.view : undefined;
+  const isPrinting = useIsPrinting();
+  return useMemo(() => {
+    // The reader can include tool output in print without changing the on-screen view.
+    if (isPrinting && !collapseTools && sharedView?.showToolDetails === false) {
+      return { ...sharedView, showToolDetails: true };
+    }
+    return sharedView;
+  }, [isPrinting, collapseTools, sharedView]);
+}
+
 /**
  * SharedConversationView is the public, read-only rendering of a shared
  * conversation. It is mounted OUTSIDE the auth gate and the app chrome,
@@ -101,6 +114,7 @@ export function SharedConversationView({ relay = false }: { relay?: boolean }) {
   // Default to collapsed tool outputs so the printed PDF stays compact;
   // the reader can expand everything via the toolbar checkbox.
   const [collapseTools, setCollapseTools] = useState(true);
+  const view = useShareView(state, relay, collapseTools);
 
   useEffect(() => {
     if (!token) return;
@@ -191,7 +205,7 @@ export function SharedConversationView({ relay = false }: { relay?: boolean }) {
 
       <main className="oc-shared-thread">
         <ErrorBoundary name="shared:thread" inline resetKey={session?.id ?? token ?? ''}>
-          <ConversationViewContext.Provider value={relay ? state.data.view : undefined}>
+          <ConversationViewContext.Provider value={view}>
             <PrintCollapseContext.Provider value={collapseTools}>
               <OcmanRuntimeProvider
                 key={session?.id ?? token}
