@@ -14,7 +14,8 @@ interface TooltipProps {
   contentTestId?: string;
   arrow?: boolean;
   open?: boolean;
-  instantHover?: boolean;
+  instantHover?: () => boolean;
+  onTriggerPointerLeave?: () => void;
   onOpenChange?: (open: boolean) => void;
 }
 
@@ -23,7 +24,8 @@ interface TooltipProps {
  * ref (it becomes the trigger via `asChild`).
  */
 export const Tooltip: FC<TooltipProps> = ({
-  content, children, delayDuration, side, contentClassName, contentTestId, arrow, open, instantHover, onOpenChange,
+  content, children, delayDuration, side, contentClassName, contentTestId, arrow, open, instantHover,
+  onTriggerPointerLeave, onOpenChange,
 }) => {
   const handedOff = useRef(false);
   return <RadixTooltip.Provider delayDuration={delayDuration ?? TOOLTIP_DELAY_MS}
@@ -35,13 +37,16 @@ export const Tooltip: FC<TooltipProps> = ({
         onPointerLeave={(event) => {
           // A nested tooltip can cancel the dwell with a forwarded pointer move.
           // Only a real exit should rearm an instant handoff.
-          if (event.type === 'pointerleave') handedOff.current = false;
+          if (event.type === 'pointerleave') {
+            handedOff.current = false;
+            if (event.pointerType !== 'touch') onTriggerPointerLeave?.();
+          }
         }}
         onPointerMove={(event) => {
           if (event.pointerType === 'touch') return;
           // Radix normally remembers that the pointer already triggered this
           // hover. An instant handoff bypasses that bookkeeping.
-          if (!instantHover && !handedOff.current) return;
+          if (!handedOff.current && !instantHover?.()) return;
           event.preventDefault();
           if (!handedOff.current) {
             handedOff.current = true;

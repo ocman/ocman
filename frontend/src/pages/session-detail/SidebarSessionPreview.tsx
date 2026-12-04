@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useMemo, useState, type Dispatch, type ReactElement, type ReactNode, type SetStateAction } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { RelativeTime } from '../../components/RelativeTime';
 import { StatusBadge } from '../../components/StatusBadge';
 import { Tooltip } from '../../components/Tooltip';
@@ -7,14 +7,34 @@ import { formatExactDate } from '../../lib/format';
 import './SidebarSessionPreview.css';
 
 const PREVIEW_DELAY_MS = 350;
+const HANDOFF_GRACE_MS = 300;
 const PreviewGroup = createContext<{
   openId: string | null;
-  setOpenId: Dispatch<SetStateAction<string | null>>;
+  changeOpen: (id: string, open: boolean) => void;
+  recordExit: (id: string) => void;
+  canHandoffTo: (id: string) => boolean;
 } | null>(null);
 
 export function SidebarSessionPreviewGroup({ children }: { children: ReactNode }) {
   const [openId, setOpenId] = useState<string | null>(null);
-  const group = useMemo(() => ({ openId, setOpenId }), [openId]);
+  const lastExit = useRef<{ id: string; until: number } | null>(null);
+  const changeOpen = useCallback((id: string, open: boolean) => {
+    if (open) lastExit.current = null;
+    setOpenId(current => open ? id : current === id ? null : current);
+  }, []);
+  const group = useMemo(() => ({
+    openId,
+    changeOpen,
+    recordExit(id: string) {
+      // Crossing a drawer header can close the card before the next row is reached.
+      if (openId === id) lastExit.current = { id, until: Date.now() + HANDOFF_GRACE_MS };
+    },
+    canHandoffTo(id: string) {
+      if (openId !== null) return openId !== id;
+      const exit = lastExit.current;
+      return exit !== null && exit.id !== id && Date.now() < exit.until;
+    },
+  }), [openId, changeOpen]);
   return <PreviewGroup.Provider value={group}>{children}</PreviewGroup.Provider>;
 }
 
@@ -62,10 +82,10 @@ function PreviewContent({ session, title, projectRoot, branch, status, activityA
 export function SidebarSessionPreview({ children, ...details }: Props) {
   const id = useId();
   const group = useContext(PreviewGroup);
-  const setOpenId = group?.setOpenId;
+  const changeOpen = group?.changeOpen;
   useEffect(() => () => {
-    setOpenId?.(current => current === id ? null : current);
-  }, [id, setOpenId]);
+    changeOpen?.(id, false);
+  }, [id, changeOpen]);
 
   // Keep each tooltip's own pointer grace area so entering a sibling row
   // doesn't get mistaken for a move toward the previous card.
@@ -75,8 +95,9 @@ export function SidebarSessionPreview({ children, ...details }: Props) {
     contentClassName="session-preview"
     arrow
     open={group ? group.openId === id : undefined}
-    instantHover={!!group?.openId && group.openId !== id}
-    onOpenChange={setOpenId && (open => setOpenId(current => open ? id : current === id ? null : current))}
+    instantHover={group ? () => group.canHandoffTo(id) : undefined}
+    onTriggerPointerLeave={group ? () => group.recordExit(id) : undefined}
+    onOpenChange={changeOpen && (open => changeOpen(id, open))}
     contentTestId="sidebar-session-preview"
     content={<PreviewContent {...details} />}
   >

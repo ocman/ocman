@@ -96,6 +96,38 @@ function renderSidebar(
 }
 
 describe('SessionSidebar', () => {
+  it.each([100, 300])('hands off a hover preview to a pinned drawer row only within the grace period (%i ms)', (elapsed) => {
+    vi.useFakeTimers();
+    try {
+      const recent = session({ title: 'Recent task' });
+      const pinned = session({ id: 'pinned', title: 'Pinned routine', pinned: true, routineId: 'run' });
+      renderSidebar({ directory: '/repo', sessions: [recent, pinned] }, {});
+      const toggle = screen.getByRole('button', { name: 'Routines 1' });
+      fireEvent.click(toggle);
+      const drawer = screen.getByRole('region', { name: 'Routines 1' });
+      const recentRow = screen.getByRole('button', { name: /Recent task/ });
+      const pinnedRow = within(drawer).getByRole('button', { name: /Pinned routine/ });
+
+      fireEvent.pointerMove(recentRow, { pointerType: 'mouse' });
+      act(() => vi.advanceTimersByTime(350));
+      expect(screen.getByRole('tooltip')).toHaveTextContent(recent.title);
+
+      fireEvent.pointerLeave(recentRow, { pointerType: 'mouse', relatedTarget: toggle });
+      fireEvent.pointerMove(toggle, { pointerType: 'mouse', clientY: 40 });
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(elapsed));
+      fireEvent.pointerMove(pinnedRow, { pointerType: 'mouse', clientY: 80 });
+      if (elapsed === 300) {
+        act(() => vi.advanceTimersByTime(349));
+        expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+        act(() => vi.advanceTimersByTime(1));
+      }
+      expect(screen.queryByRole('tooltip')).toHaveTextContent(pinned.title);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('opens a same-ID session on the selected owner and pins it without navigating', () => {
     const local = session({ title: 'Local task', pinned: true });
     const remote = session({ platform: 'r-box:opencode', remoteId: 'box', title: 'Remote task' });
