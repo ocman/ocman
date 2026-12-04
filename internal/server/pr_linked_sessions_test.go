@@ -1,9 +1,14 @@
 package server
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/projectforge"
 )
@@ -11,10 +16,60 @@ import (
 type prSidebarSnapshotPlatform struct {
 	*fakePlatform
 	ready bool
+	links []platforms.PullRequestSidebarLink
 }
 
 func (p *prSidebarSnapshotPlatform) PullRequestSidebar() ([]platforms.PullRequestSidebarLink, bool) {
-	return nil, p.ready
+	return p.links, p.ready
+}
+
+type unavailablePRSidebarOwner struct {
+	*prSidebarSnapshotPlatform
+	identityCalls int
+}
+
+func (*unavailablePRSidebarOwner) CanonicalSessionIDs() bool { return true }
+func (*unavailablePRSidebarOwner) SessionOwnerID() string    { return "box" }
+func (p *unavailablePRSidebarOwner) SessionIdentity(context.Context, platforms.SessionIdentityRequest) (*platforms.SessionIdentity, error) {
+	p.identityCalls++
+	return nil, platforms.ErrRemoteOffline
+}
+func (*unavailablePRSidebarOwner) SessionIdentities(context.Context, []string) ([]platforms.SessionIdentity, error) {
+	return nil, platforms.ErrRemoteOffline
+}
+
+func TestRemotePRSidebarReadsUseSnapshotThroughModuleRouter(t *testing.T) {
+	s, _, _ := identityHTTPFixture(t)
+	id := eventCatalogueRow(t, s, "box", "source")
+	p := &unavailablePRSidebarOwner{prSidebarSnapshotPlatform: &prSidebarSnapshotPlatform{
+		fakePlatform: &fakePlatform{PlatformID: "r-box:claudecode"}, ready: true,
+		links: []platforms.PullRequestSidebarLink{{SessionID: id, Remote: forge.Remote{Host: "github.com", Repo: "team/repo"}, Number: 42, PR: forge.PR{Title: "Saved PR"}}},
+	}}
+	s.registry.Register(p)
+	mux := http.NewServeMux()
+	s.prWorkflowModule().Routes(moduleRouter{s: s, mux: mux})
+	for _, tc := range []struct {
+		method, id, query, peer string
+		code                    int
+		visible                 bool
+	}{
+		{http.MethodGet, id, "&sidebar=1&snapshot=true", "127.0.0.1:12345", 200, true},
+		{http.MethodGet, id, "&sidebar=1", "127.0.0.1:12345", 200, true},
+		{http.MethodGet, id, "&sidebar=1&snapshot=true", "192.0.2.1:12345", 403, false},
+		{http.MethodGet, "native-id", "&sidebar=1", "127.0.0.1:12345", 400, false},
+		{http.MethodPost, id, "&sidebar=1", "127.0.0.1:12345", 502, false},
+	} {
+		req := httptest.NewRequest(tc.method, "/api/session/"+tc.id+"/pull-requests?platform=r-box:claudecode"+tc.query, nil)
+		req.RemoteAddr = tc.peer
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != tc.code || strings.Contains(w.Body.String(), "Saved PR") != tc.visible {
+			t.Errorf("%s %s from %s: got %d %s; want %d, visible=%v", tc.method, tc.query, tc.peer, w.Code, w.Body, tc.code, tc.visible)
+		}
+	}
+	if p.identityCalls != 1 {
+		t.Fatalf("expected the mutation alone to call the owner, got %d calls", p.identityCalls)
+	}
 }
 
 func TestSidebarPRLinkedSessionsDistinguishesUnavailableFromEmpty(t *testing.T) {

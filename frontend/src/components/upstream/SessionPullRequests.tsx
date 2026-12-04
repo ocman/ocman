@@ -13,6 +13,13 @@ import { LinkedPRStatus } from './LinkedPRStatus';
 import './SessionPullRequests.css';
 
 interface Props { sessionId: string; platform: string; linksVersion?: number; refreshVersion?: number; onLinksLoaded?: (links: PRLink[]) => void }
+const linkKey = (link: PRLink) => `${link.remote.host}/${link.remote.repo}/${link.number}`;
+
+function reconcileSavedLinks(saved: PRLink[], displayed: PRLink[] | null): PRLink[] {
+  const live = new Map(displayed?.map((link) => [linkKey(link), link.pr]));
+  return saved.map((link) => ({ ...link, pr: live.get(linkKey(link)) ?? link.pr }));
+}
+
 export function SessionPullRequests(props: Props) {
   return <SessionLinks key={`${props.platform}:${props.sessionId}`} {...props} />;
 }
@@ -28,31 +35,57 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
   const loadVersion = useRef(0);
   const lastSaved = useRef<string | null>(null);
   const lastRefresh = useRef(refreshVersion);
+  const explicit = useRef<{ done: Promise<void>; reconcile?: Promise<void> } | null>(null);
   const confirm = useConfirm();
-  const load = useCallback((refresh = false) => {
+  const readSaved = useCallback((enrich = true) => {
     const version = ++loadVersion.current;
     const current = () => mounted.current && version === loadVersion.current;
-    return prWorkflowApi.links(sessionId, platform, refresh).then(({ pullRequests }) => {
+    return prWorkflowApi.links(sessionId, platform, false).then(({ pullRequests }) => {
       if (!current()) return;
-      setError('');
+      if (enrich && !explicit.current) setError('');
       // Re-reading an unchanged snapshot must not replace live metadata with
       // older saved status while the next forge request runs.
-      const saved = refresh ? null : JSON.stringify(pullRequests);
-      if (refresh || saved !== lastSaved.current) {
-        setLinks(pullRequests);
+      const saved = JSON.stringify(pullRequests);
+      if (saved !== lastSaved.current) {
+        setLinks((displayed) => enrich ? pullRequests : reconcileSavedLinks(pullRequests, displayed));
         onLinksLoaded?.(pullRequests);
       }
-      if (!refresh) lastSaved.current = saved;
-      if (!refresh && pullRequests.length > 0) {
+      lastSaved.current = saved;
+      if (enrich && !explicit.current && pullRequests.length > 0) {
         void prWorkflowApi.metadata(sessionId, platform).then((result) => {
-          if (current()) setLinks(result.pullRequests);
+          if (current() && !explicit.current) setLinks(result.pullRequests);
         }).catch(() => {
-          if (current()) setError('Could not refresh linked PRs.');
+          if (current() && !explicit.current) setError('Could not refresh linked PRs.');
         });
       }
     }).catch(() => {
-      if (current()) setError(refresh || lastSaved.current !== null ? 'Could not refresh linked PRs.' : 'Could not load linked PRs.');
+      if (current() && !explicit.current) setError(lastSaved.current !== null ? 'Could not refresh linked PRs.' : 'Could not load linked PRs.');
     });
+  }, [sessionId, platform, onLinksLoaded]);
+  const load = useCallback(() => {
+    const active = explicit.current;
+    if (!active) return readSaved();
+    // Let explicit refresh finish, then reconcile any intervening link changes
+    // without replacing fresh forge status with another metadata request.
+    active.reconcile ??= active.done.then(() => {
+      if (mounted.current && !explicit.current) return readSaved(false);
+    });
+    return active.reconcile;
+  }, [readSaved]);
+  const refresh = useCallback(() => {
+    const done = prWorkflowApi.links(sessionId, platform, true).then(({ pullRequests }) => {
+      if (!mounted.current || explicit.current?.done !== done) return;
+      ++loadVersion.current;
+      setLinks(pullRequests);
+      setError('');
+      onLinksLoaded?.(pullRequests);
+    }).catch(() => {
+      if (mounted.current && explicit.current?.done === done) setError('Could not refresh linked PRs.');
+    }).finally(() => {
+      if (explicit.current?.done === done) explicit.current = null;
+    });
+    explicit.current = { done };
+    return done;
   }, [sessionId, platform, onLinksLoaded]);
   useSessionLiveRefresh(sessionId, platform, load);
   useEffect(() => {
@@ -64,8 +97,8 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
   useEffect(() => {
     if (lastRefresh.current === refreshVersion) return;
     lastRefresh.current = refreshVersion;
-    void load(true);
-  }, [load, refreshVersion]);
+    void refresh();
+  }, [refresh, refreshVersion]);
   const run = async (action: () => Promise<unknown>, reload = true) => {
     setBusy(true); setError('');
     try { await action(); if (mounted.current && reload) await load(); }
@@ -76,7 +109,7 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
   const feedback = (link: PRLink, action: string) => run(async () => { const result = await prWorkflowApi.feedback(sessionId, platform, link, action); if (mounted.current) setPrompt(result.prompt); });
   if (links?.length === 0 && !error) return null;
   const mergedLinks = links?.filter((link) => link.pr.status === 'merged') ?? [];
-  const renderLink = (link: PRLink) => <article className="oc-session-pr" key={`${link.remote.host}/${link.remote.repo}/${link.number}`}>
+  const renderLink = (link: PRLink) => <article className="oc-session-pr" key={linkKey(link)}>
       <a href={link.pr.url} target="_blank" rel="noreferrer noopener">#{link.number} {link.pr.title}</a>
       <div className="oc-session-pr-repo">
       <p className="oc-session-pr-meta">{link.remote.host}/{link.remote.repo}</p>
@@ -91,7 +124,7 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
       <LinkedPRStatus link={link} busy={busy} onMerge={() => void run(async () => {
         if (!await confirm({ title: `Merge PR #${link.number}?`, description: `Merge "${link.pr.title}" using the forge's default merge method. Current checks will be verified again before merging.`, confirmLabel: 'Merge PR' })) return;
         await prWorkflowApi.change(sessionId, platform, { action: 'merge', number: link.number, host: link.remote.host, repo: link.remote.repo, headSha: link.pr.headSha });
-        await load(true);
+        await refresh();
       }, false)}>
         <DropdownMenu>
           <DropdownMenuTrigger asChild disabled={busy}>

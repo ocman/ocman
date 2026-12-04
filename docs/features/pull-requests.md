@@ -72,7 +72,8 @@ one-minute response cache as the sidebar and previews.
 
 The linked-PR pane shows saved cards first, from the local database or the hub's
 synced snapshot for a remote session. The browser then requests current forge
-metadata separately. A slow forge does not delay the saved cards. The pane
+metadata separately. Neither display request waits for a live session lookup on
+the remote owner, and a slow forge does not delay the saved cards. The pane
 refreshes once per minute while the document is visible.
 The sidebar **Refresh** control refreshes both the PR list and linked PRs,
 explicitly revalidating GitHub metadata within the shared request budget.

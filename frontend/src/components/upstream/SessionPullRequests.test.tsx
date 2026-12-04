@@ -16,6 +16,7 @@ const confirm = vi.fn();
 const upstream = { remote: 'origin', host: 'github.com', type: 'github' as const, repo: 'team/repo' };
 const link: PRLink = { platform: 'r-box:opencode', sessionId: 's1', remoteId: 'box', directory: '/repo', remote: upstream, number: 42, watching: false, pr: { number: 42, title: 'Improve authentication', body: '', author: 'dries', status: 'open', url: 'https://github.com/team/repo/pull/42', branch: 'feature', updatedAt: '', host: 'github.com', repo: 'team/repo', labels: [], assignees: [], requestedReviewers: [], crossFork: false } };
 function mount() { return render(<MemoryRouter><ConfirmContext.Provider value={confirm}><SessionPullRequests sessionId="s1" platform="r-box:opencode" /></ConfirmContext.Provider></MemoryRouter>); }
+function refreshView(refreshVersion: number) { return <MemoryRouter><ConfirmContext.Provider value={confirm}><SessionPullRequests sessionId="s1" platform={link.platform} refreshVersion={refreshVersion} /></ConfirmContext.Provider></MemoryRouter>; }
 beforeEach(() => { vi.resetAllMocks(); vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link] }); vi.mocked(prWorkflowApi.metadata).mockImplementation(() => new Promise(() => {})); vi.mocked(prWorkflowApi.change).mockResolvedValue(link); vi.mocked(prWorkflowApi.feedback).mockResolvedValue({ prompt: 'Investigate the failed tests. Do not merge.' }); confirm.mockResolvedValue(true); });
 
 describe('SessionPullRequests', () => {
@@ -28,6 +29,33 @@ describe('SessionPullRequests', () => {
     expect(prWorkflowApi.metadata).toHaveBeenCalled();
     await act(async () => finish({ pullRequests: [{ ...link, pr: { ...link.pr, status: 'merged' } }] }));
     expect(screen.getByRole('button', { name: 'Merged PRs (1)' })).toBeVisible();
+  });
+  it('renders the opening snapshot while a manual refresh is pending', async () => {
+    let finishSaved!: (result: { pullRequests: PRLink[] }) => void;
+    let finishRefresh!: (result: { pullRequests: PRLink[] }) => void;
+    vi.mocked(prWorkflowApi.links).mockImplementation((_id, _platform, refresh) => new Promise((resolve) => {
+      if (refresh) finishRefresh = resolve;
+      else finishSaved = resolve;
+    }));
+    const { rerender } = render(refreshView(0));
+    rerender(refreshView(1));
+    await act(async () => finishSaved({ pullRequests: [link] }));
+    expect(screen.getByRole('link', { name: '#42 Improve authentication' })).toBeVisible();
+    await act(async () => finishRefresh({ pullRequests: [{ ...link, pr: { ...link.pr, status: 'merged' } }] }));
+    expect(screen.getByRole('button', { name: 'Merged PRs (1)' })).toBeVisible();
+  });
+  it('applies manual refresh even when a session event requests a reload', async () => {
+    let finishRefresh!: (result: { pullRequests: PRLink[] }) => void;
+    vi.mocked(prWorkflowApi.links).mockImplementation((_id, _platform, refresh) => refresh
+      ? new Promise((resolve) => { finishRefresh = resolve; }) : Promise.resolve({ pullRequests: [link] }));
+    const { rerender } = render(refreshView(0));
+    await screen.findByRole('link', { name: '#42 Improve authentication' });
+    rerender(refreshView(1));
+    vi.mocked(prWorkflowApi.links).mockImplementation((_id, _platform) => Promise.resolve({ pullRequests: [{ ...link, watching: true }] }));
+    await act(async () => __handleSessionChangedForTests(JSON.stringify({ sessionID: 's1', platform: link.platform })));
+    await act(async () => finishRefresh({ pullRequests: [{ ...link, pr: { ...link.pr, status: 'merged' } }] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Merged PRs (1)' }));
+    expect(screen.getByRole('button', { name: 'Stop watching' })).toBeVisible();
   });
   it('does not restore an unlinked PR when an older metadata request finishes', async () => {
     let finish!: (result: { pullRequests: PRLink[] }) => void;
