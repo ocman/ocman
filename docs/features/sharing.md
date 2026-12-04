@@ -23,7 +23,8 @@ key stays in the URL fragment, so it never reaches the relay.
 ```mermaid
 flowchart LR
     Owner[Remote session owner] -->|turn completion and fresh history| Hub[Ocman that created the share]
-    Hub -->|sealed completed turns<br/>artifact snapshots| Relay[ocman-relay]
+    Sharer[Sharer's browser] -->|display settings at creation| Hub
+    Hub -->|sealed snapshots and completed turns| Relay[ocman-relay]
     Relay --> Store[(share.DiskStore)]
     Crawler[Link preview crawler] -->|generic HTML metadata + logo| Relay
     Viewer[Browser viewer] -->|ciphertext poll| Relay
@@ -33,6 +34,11 @@ flowchart LR
 
 - The first chunks contain the snapshot; subsequent chunks carry completed
   turns. The viewer merges messages and parts by ID.
+- New links capture the sharer's conversation display settings when the link is
+  created, including tool detail visibility, compact tool calls, collapsed agent
+  activity, reasoning, and message metadata. These settings are encrypted in
+  the first chunk and stay the same as new turns arrive. They change how the
+  conversation opens, not what the link shares. Older links keep their usual view.
 - A share remembers the last completed reply it published and appends every
   completed turn after it, so one notification publishes several turns that
   finished before it was read. Each batch is one complete turn; consecutive

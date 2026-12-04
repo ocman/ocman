@@ -7,7 +7,7 @@ import {
 } from '@assistant-ui/react';
 import type { AgentInfo, Message, Part, SessionModelEntry, SessionStatus, TaskSessionData } from '../lib/api';
 import { useApiStore } from '../lib/apiStore';
-import { useUiStore } from '../lib/uiStore';
+import { useConversationViewSetting } from '../lib/conversationView';
 import { AgentsContext } from '../lib/agentColor';
 import { FailedSendsContext, type FailedSendsContextValue } from '../lib/failedSendsContext';
 import type { FailedSend } from '../lib/failedSends';
@@ -87,7 +87,7 @@ export function OcmanRuntimeProvider({
   }, [modelEntries]);
   const sendMessage = useApiStore((state) => state.sendMessage);
   // Display-only reasoning visibility (the `/thinking` toggle, #290).
-  const showReasoning = useUiStore((state) => state.showReasoning);
+  const showReasoning = useConversationViewSetting('showReasoning');
   const hasActiveReasoning = useMemo(() => showReasoning && parts.some((part) => {
     const data = parsePart(part);
     return data.type === 'reasoning' && data.time?.start !== undefined && data.time.end === undefined;

@@ -4,12 +4,17 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SharedConversationView } from './SharedConversationView';
 import type { SharedConversation } from '../lib/api.types';
+import { useConversationViewSetting } from '../lib/conversationView';
+import { useUiStore } from '../lib/uiStore';
 
 vi.mock('../components/OcmanRuntimeProvider', () => ({
   OcmanRuntimeProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 vi.mock('../components/AssistantThread', () => ({
-  AssistantThread: () => <div data-testid="thread" />,
+  AssistantThread: function TestThread() {
+    const showTools = useConversationViewSetting('showToolDetails');
+    return <div data-testid="thread">{showTools ? 'Tools visible' : 'Tools hidden'}</div>;
+  },
 }));
 
 vi.mock('react-router-dom', async () => {
@@ -145,7 +150,7 @@ describe('SharedConversationView (relay)', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     readRelayShare
       .mockResolvedValueOnce({
-        chunks: [chunk({ session: { id: 's1', title: 'First' } as never })],
+        chunks: [chunk({ session: { id: 's1', title: 'First' } as never, view: { showToolDetails: false } })],
         last: 0,
       })
       .mockResolvedValueOnce({
@@ -156,12 +161,15 @@ describe('SharedConversationView (relay)', () => {
 
     renderRelayView();
     await screen.findByTestId('shared-conversation');
+    expect(screen.getByTestId('thread')).toHaveTextContent('Tools hidden');
+    expect(useUiStore.getState().showToolDetails).toBe(true);
 
     await vi.advanceTimersByTimeAsync(3000);
 
     await waitFor(() =>
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Renamed later'),
     );
+    expect(screen.getByTestId('thread')).toHaveTextContent('Tools hidden');
     // The second poll must resume after the last seen chunk, not refetch
     // the whole log every three seconds.
     expect(readRelayShare).toHaveBeenNthCalledWith(2, 'share-1', 'the-key', 1, expect.anything());
@@ -175,6 +183,7 @@ describe('SharedConversationView (relay)', () => {
 
     renderRelayView();
     await screen.findByTestId('shared-conversation');
+    expect(screen.getByTestId('thread')).toHaveTextContent('Tools visible');
 
     await vi.advanceTimersByTimeAsync(9000);
 

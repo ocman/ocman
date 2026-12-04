@@ -1,7 +1,7 @@
 import { formatFullDateTime, formatSeconds, formatTokensPerSecond } from '../../lib/format';
 import { isMutedTool } from '../../lib/mutedTools';
 import { useModelLabel } from '../../lib/turnStats';
-import { useUiStore } from '../../lib/uiStore';
+import { useConversationViewSetting } from '../../lib/conversationView';
 import { ModelLabel } from '../ModelLogo';
 import { Tooltip } from '../Tooltip';
 import { hasAssistantError, useMessage } from './useMessage';
@@ -23,7 +23,7 @@ function isAbortName(name: unknown) {
 }
 
 export function AssistantMeta({ showFailure = true }: { showFailure?: boolean }) {
-  const showMessageMetadata = useUiStore((s) => s.showMessageMetadata);
+  const showMessageMetadata = useConversationViewSetting('showMessageMetadata');
   const createdAt = useMessage((m) => m.createdAt);
   const status = useMessage((m) => m.status);
   const content = useMessage((m) => m.content);

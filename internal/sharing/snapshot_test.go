@@ -102,7 +102,8 @@ func TestSplitShareSnapshot_EveryChunkFitsBudget(t *testing.T) {
 	}
 
 	budget := 32 << 10
-	chunks, err := splitShareSnapshot(&db.Session{ID: "s"}, messages, parts, budget)
+	view := &conversationView{}
+	chunks, err := splitShareSnapshot(relayChunk{Session: &db.Session{ID: "s"}, Messages: messages, Parts: parts, View: view}, budget)
 	if err != nil {
 		t.Fatalf("splitShareSnapshot: %v", err)
 	}
@@ -110,6 +111,9 @@ func TestSplitShareSnapshot_EveryChunkFitsBudget(t *testing.T) {
 		t.Fatalf("expected the snapshot to split, got %d chunk(s)", len(chunks))
 	}
 	for i, chunk := range chunks {
+		if (i == 0 && chunk.View != view) || (i > 0 && chunk.View != nil) {
+			t.Fatalf("chunk %d: unexpected view %+v", i, chunk.View)
+		}
 		encoded, err := json.Marshal(chunk)
 		if err != nil {
 			t.Fatalf("marshal chunk %d: %v", i, err)
@@ -134,7 +138,7 @@ func TestSplitShareSnapshot_LosesNothing(t *testing.T) {
 		})
 	}
 
-	chunks, err := splitShareSnapshot(&db.Session{ID: "s"}, messages, parts, 16<<10)
+	chunks, err := splitShareSnapshot(relayChunk{Session: &db.Session{ID: "s"}, Messages: messages, Parts: parts}, 16<<10)
 	if err != nil {
 		t.Fatalf("splitShareSnapshot: %v", err)
 	}
@@ -158,7 +162,7 @@ func TestSplitShareSnapshot_LosesNothing(t *testing.T) {
 }
 
 func TestSplitShareSnapshot_SessionOnlyInFirstChunk(t *testing.T) {
-	chunks, err := splitShareSnapshot(&db.Session{ID: "s"}, nil, nil, 16<<10)
+	chunks, err := splitShareSnapshot(relayChunk{Session: &db.Session{ID: "s"}}, 16<<10)
 	if err != nil {
 		t.Fatalf("splitShareSnapshot: %v", err)
 	}
@@ -174,7 +178,7 @@ func TestSplitShareSnapshot_SessionOnlyInFirstChunk(t *testing.T) {
 }
 
 func TestSplitShareSnapshot_RejectsBadBudget(t *testing.T) {
-	if _, err := splitShareSnapshot(nil, nil, nil, 0); err == nil {
+	if _, err := splitShareSnapshot(relayChunk{}, 0); err == nil {
 		t.Fatal("expected an error for a zero budget")
 	}
 }
@@ -271,10 +275,10 @@ func TestUploadChunksEnforcesRelayLimitsBeforeUploading(t *testing.T) {
 func TestSplitShareSnapshotReportsUnencodableRows(t *testing.T) {
 	broken := json.RawMessage(`{"not closed"`)
 
-	if _, err := splitShareSnapshot(nil, []db.Message{{ID: "m1", Data: broken}}, nil, 16<<10); err == nil {
+	if _, err := splitShareSnapshot(relayChunk{Messages: []db.Message{{ID: "m1", Data: broken}}}, 16<<10); err == nil {
 		t.Error("expected an error for a message that cannot be encoded")
 	}
-	if _, err := splitShareSnapshot(nil, nil, []db.Part{{ID: "p1", Data: broken}}, 16<<10); err == nil {
+	if _, err := splitShareSnapshot(relayChunk{Parts: []db.Part{{ID: "p1", Data: broken}}}, 16<<10); err == nil {
 		t.Error("expected an error for a part that cannot be encoded")
 	}
 }

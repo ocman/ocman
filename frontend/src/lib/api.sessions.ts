@@ -6,6 +6,7 @@ import type { AgentInfo, NewSessionTarget, PrepareSessionResponse, StartSessionR
 import type { BackgroundTask } from './sessionBackgroundTasks';
 import { sessionQueueAPI } from './api.queue';
 import { snapshotJSON } from './snapshotJSON';
+import type { ConversationView } from './conversationView';
 
 export const sessionApi = {
   sessionBackgroundTasks: (sessionId: string, platform: string, signal?: AbortSignal) =>
@@ -29,8 +30,8 @@ export const sessionApi = {
   },
   listShareLinks: (id: string, signal?: AbortSignal) =>
     fetchJSON<ShareLink[]>(`/api/session/${encodeURIComponent(id)}/shares`, signal),
-  createShareLink: (id: string) =>
-    postJSON<ShareLink>(`/api/session/${encodeURIComponent(id)}/share`, undefined),
+  createShareLink: (id: string, view?: ConversationView) =>
+    postJSON<ShareLink>(`/api/session/${encodeURIComponent(id)}/share`, view ? { view } : undefined),
   revokeShareLink: (id: string, token: string) =>
     postJSON<void>(`/api/session/${encodeURIComponent(id)}/share/${encodeURIComponent(token)}`, undefined, { method: 'DELETE', parseJSON: false }),
   listAllShares: (signal?: AbortSignal) => fetchJSON<GlobalShareLink[]>('/api/shares', signal),

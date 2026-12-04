@@ -36,6 +36,17 @@ func addLargeTurn(a *delayedHistoryAdapter) string {
 
 func publishedMessages(t *testing.T, link state.ShareLink) map[string]bool {
 	t.Helper()
+	seen := map[string]bool{}
+	for _, chunk := range publishedChunks(t, link) {
+		for _, msg := range chunk.Messages {
+			seen[msg.ID] = true
+		}
+	}
+	return seen
+}
+
+func publishedChunks(t *testing.T, link state.ShareLink) []relayChunk {
+	t.Helper()
 	resp, err := http.Get(link.RelayURL + "/s/" + link.RelayID + "?from=0")
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +65,7 @@ func publishedMessages(t *testing.T, link state.ShareLink) map[string]bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seen := map[string]bool{}
+	var chunks []relayChunk
 	for _, chunk := range body.Chunks {
 		ciphertext, err := base64.RawStdEncoding.DecodeString(chunk.Data)
 		if err != nil {
@@ -68,16 +79,60 @@ func publishedMessages(t *testing.T, link state.ShareLink) map[string]bool {
 		if err := json.Unmarshal(plain, &decoded); err != nil {
 			t.Fatal(err)
 		}
-		for _, msg := range decoded.Messages {
-			seen[msg.ID] = true
-		}
+		chunks = append(chunks, decoded)
 	}
-	return seen
+	return chunks
+}
+
+func TestCreateRelayShareKeepsViewInEncryptedSnapshot(t *testing.T) {
+	m, adapter, _ := freshnessFixture(t)
+	const view = `{"showToolDetails":false,"compactToolCalls":true,"collapseAgentActivity":false,"showReasoning":false,"showMessageMetadata":true}`
+	for _, tc := range []struct {
+		name, body, wantView string
+		status               int
+	}{
+		{"current view", `{"view":` + view + `}`, view, http.StatusCreated},
+		{"bodyless client", "", "null", http.StatusCreated},
+		{"malformed view", `{"view":{"showReasoning":"false"}}`, "", http.StatusBadRequest},
+		{"oversized body", `{}` + strings.Repeat(" ", 4096), "", http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body))
+			m.handleCreateSessionShare(w, r, "session", adapter)
+			if w.Code != tc.status {
+				t.Fatalf("create = %d, want %d: %s", w.Code, tc.status, w.Body)
+			}
+			if tc.status != http.StatusCreated {
+				return
+			}
+			var created shareLinkView
+			if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
+				t.Fatal(err)
+			}
+			links, err := m.Store.ListActiveShareLinks(t.Context(), "fake", "session")
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(links, func(link state.ShareLink) bool { return link.Token == created.Token })
+			if i == -1 {
+				t.Fatal("created share not listed")
+			}
+			chunks := publishedChunks(t, links[i])
+			if len(chunks) == 0 || len(chunks[0].Parts) == 0 {
+				t.Fatal("snapshot lost its content")
+			}
+			got, err := json.Marshal(chunks[0].View)
+			if err != nil || string(got) != tc.wantView {
+				t.Fatalf("decrypted view = %s, %v; want %s", got, err, tc.wantView)
+			}
+		})
+	}
 }
 
 func TestShareAppendFitsRelayChunkLimit(t *testing.T) {
 	m, a, link := freshnessFixture(t, relay.Config{MaxChunkBytes: 32 << 10})
-	link, err := m.createRelayShare(t.Context(), link, a)
+	link, err := m.createRelayShare(t.Context(), link, a, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +206,7 @@ func TestShareAdaptsWhenRelayRejectsChunkSize(t *testing.T) {
 			m, a, link := freshnessFixture(t, relay.Config{MaxChunkBytes: tc.enforced})
 			reported := map[string]any{"maxChunkBytes": tc.reported}
 			advertise(t, m, reported, reported)
-			link, err := m.createRelayShare(t.Context(), link, a)
+			link, err := m.createRelayShare(t.Context(), link, a, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -193,7 +248,7 @@ func TestShareAppendChecksRelayChunkCountLimit(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m, a, link := freshnessFixture(t, relay.Config{MaxChunks: tc.enforced, MaxChunkBytes: 32 << 10})
 			advertise(t, m, tc.created, tc.current)
-			link, err := m.createRelayShare(t.Context(), link, a)
+			link, err := m.createRelayShare(t.Context(), link, a, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -257,7 +312,7 @@ func TestStagedBatchRetryChecksLoweredChunkCountLimit(t *testing.T) {
 	failPuts = false
 	mu.Unlock()
 	m.RelayURL = func() string { return proxy.URL }
-	if link, err = m.createRelayShare(t.Context(), link, a); err != nil {
+	if link, err = m.createRelayShare(t.Context(), link, a, nil); err != nil {
 		t.Fatal(err)
 	}
 	addLargeTurn(a)
@@ -331,7 +386,7 @@ func TestStagedBatchRejectionHalvesItsOwnChunkLimit(t *testing.T) {
 	}))
 	defer proxy.Close()
 	m.RelayURL = func() string { return proxy.URL }
-	if link, err = m.createRelayShare(t.Context(), link, a); err != nil {
+	if link, err = m.createRelayShare(t.Context(), link, a, nil); err != nil {
 		t.Fatal(err)
 	}
 	answer := a.addTurn()
@@ -386,7 +441,7 @@ func TestReplayOfRemovedReplyDoesNotRepublishEarlierTurns(t *testing.T) {
 	}))
 	defer proxy.Close()
 	m.RelayURL = func() string { return proxy.URL }
-	if link, err = m.createRelayShare(t.Context(), link, a); err != nil {
+	if link, err = m.createRelayShare(t.Context(), link, a, nil); err != nil {
 		t.Fatal(err)
 	}
 	text := func(answer string, n int) {
@@ -428,7 +483,7 @@ func TestReplayOfRemovedReplyDoesNotRepublishEarlierTurns(t *testing.T) {
 func TestOlderRelayPublishesCoalescedTurnsOneAtATime(t *testing.T) {
 	m, a, link := freshnessFixture(t, relay.Config{MaxChunkBytes: 32 << 10})
 	advertise(t, m, nil, map[string]any{})
-	link, err := m.createRelayShare(t.Context(), link, a)
+	link, err := m.createRelayShare(t.Context(), link, a, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -472,7 +527,7 @@ func TestSeparateTurnsAreStagedSeparately(t *testing.T) {
 	}))
 	defer proxy.Close()
 	m.RelayURL = func() string { return proxy.URL }
-	if link, err = m.createRelayShare(t.Context(), link, a); err != nil {
+	if link, err = m.createRelayShare(t.Context(), link, a, nil); err != nil {
 		t.Fatal(err)
 	}
 	var answers []string
@@ -504,7 +559,7 @@ func TestSeparateTurnsAreStagedSeparately(t *testing.T) {
 // published instead of leaving the second behind.
 func TestShareFillsLastSequenceWithPackedTurns(t *testing.T) {
 	m, a, link := freshnessFixture(t, relay.Config{MaxChunks: 2})
-	link, err := m.createRelayShare(t.Context(), link, a)
+	link, err := m.createRelayShare(t.Context(), link, a, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -556,7 +611,7 @@ func TestShareRetriesIdenticalCiphertextAfterUncertainWrite(t *testing.T) {
 	}))
 	defer proxy.Close()
 	publisher := NewModule(Deps{Store: m.Store, RelayURL: func() string { return proxy.URL }})
-	if _, err := publisher.createRelayShare(t.Context(), link, a); err != nil {
+	if _, err := publisher.createRelayShare(t.Context(), link, a, nil); err != nil {
 		t.Fatal(err)
 	}
 	a.addTurn()
@@ -578,7 +633,7 @@ func TestShareRetriesIdenticalCiphertextAfterUncertainWrite(t *testing.T) {
 
 func TestOverlappingSharePublishesUseDistinctSequences(t *testing.T) {
 	m, a, link := freshnessFixture(t)
-	link, err := m.createRelayShare(t.Context(), link, a)
+	link, err := m.createRelayShare(t.Context(), link, a, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -610,7 +665,7 @@ func TestSharesFromBeforeTurnTrackingAreNotUpdated(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if link, err = m.createRelayShare(t.Context(), link, a); err != nil {
+			if link, err = m.createRelayShare(t.Context(), link, a, nil); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := m.Store.SQL().Exec(`UPDATE share_link SET relay_follows_turns=0 WHERE token=?`, link.Token); err != nil {
@@ -781,7 +836,7 @@ func TestRelayReadsRefreshedHistory(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			m, a, link := freshnessFixture(t)
-			link, err := m.createRelayShare(t.Context(), link, a)
+			link, err := m.createRelayShare(t.Context(), link, a, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -809,11 +864,11 @@ func TestRelayDoesNotPublishWhenHistoryRefreshFails(t *testing.T) {
 	m, a, link := freshnessFixture(t)
 	want := errors.New("ingestion unavailable")
 	a.refreshErr = want
-	if _, err := m.createRelayShare(t.Context(), link, a); !errors.Is(err, want) {
+	if _, err := m.createRelayShare(t.Context(), link, a, nil); !errors.Is(err, want) {
 		t.Fatalf("snapshot error = %v, want %v", err, want)
 	}
 	a.refreshErr = nil
-	link, err := m.createRelayShare(t.Context(), link, a)
+	link, err := m.createRelayShare(t.Context(), link, a, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -829,7 +884,7 @@ func TestRelayDoesNotPublishWhenHistoryRefreshFails(t *testing.T) {
 
 func TestRelayRefreshHonorsCancellation(t *testing.T) {
 	m, a, link := freshnessFixture(t)
-	if _, err := m.createRelayShare(t.Context(), link, a); err != nil {
+	if _, err := m.createRelayShare(t.Context(), link, a, nil); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())

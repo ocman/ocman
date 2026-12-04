@@ -1,7 +1,7 @@
 import { useState, type ComponentProps } from 'react';
 import { MessagePrimitive, useAuiState } from '@assistant-ui/react';
 import { explorationKind, explorationRunning, messageExploration, type ExplorationEntry, type ExplorationPart } from '../../lib/exploration';
-import { useUiStore } from '../../lib/uiStore';
+import { useConversationViewSetting } from '../../lib/conversationView';
 import { parseToolTime } from '../../lib/threadHelpers';
 import { useIsPrinting } from '../../lib/useIsPrinting';
 import { usePrintCollapse } from '../../lib/printCollapseContext';
@@ -48,7 +48,7 @@ function ExplorationGroup({ entries }: { entries: ExplorationEntry[] }) {
 
 /** Keep normal part contexts for all non-exploration content. */
 export function ExplorationContent({ components }: Pick<ComponentProps<typeof MessagePrimitive.Content>, 'components'>) {
-  const compact = useUiStore(state => state.compactToolCalls);
+  const compact = useConversationViewSetting('compactToolCalls');
   return compact ? <GroupedExplorationContent components={components} /> : <MessagePrimitive.Content components={components} />;
 }
 

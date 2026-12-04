@@ -90,12 +90,12 @@ func truncateValue(value any, limit int) any {
 // state as one oversized chunk would have.
 //
 // Chunk 0 always carries the session so a reader has it immediately.
-func splitShareSnapshot(session *db.Session, messages []db.Message, parts []db.Part, budget int) ([]relayChunk, error) {
+func splitShareSnapshot(snapshot relayChunk, budget int) ([]relayChunk, error) {
 	if budget <= 0 {
 		return nil, fmt.Errorf("share snapshot: non-positive chunk budget %d", budget)
 	}
 
-	current := relayChunk{Session: session, Messages: []db.Message{}, Parts: []db.Part{}, ReadOnly: true}
+	current := relayChunk{Session: snapshot.Session, View: snapshot.View, Messages: []db.Message{}, Parts: []db.Part{}, ReadOnly: true}
 	used, err := jsonSize(current)
 	if err != nil {
 		return nil, err
@@ -113,7 +113,7 @@ func splitShareSnapshot(session *db.Session, messages []db.Message, parts []db.P
 		return nil
 	}
 
-	for _, message := range messages {
+	for _, message := range snapshot.Messages {
 		size, err := jsonSize(message)
 		if err != nil {
 			return nil, err
@@ -127,7 +127,7 @@ func splitShareSnapshot(session *db.Session, messages []db.Message, parts []db.P
 		used += size
 	}
 
-	for _, part := range parts {
+	for _, part := range snapshot.Parts {
 		size, err := jsonSize(part)
 		if err != nil {
 			return nil, err

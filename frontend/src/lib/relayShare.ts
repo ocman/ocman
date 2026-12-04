@@ -63,15 +63,18 @@ export function mergeRelayChunks(
   chunks: SharedConversation[],
 ): SharedConversation {
   let session = current?.session ?? null;
+  let view = current?.view;
   const messages = new Map(current?.messages.map((row) => [row.id, row]) ?? []);
   const parts = new Map(current?.parts.map((row) => [row.id, row]) ?? []);
   for (const chunk of chunks) {
+    view ??= chunk.view;
     if (chunk.session) session = chunk.session;
     for (const row of chunk.messages ?? []) messages.set(row.id, row);
     for (const row of chunk.parts ?? []) parts.set(row.id, row);
   }
   return {
     session,
+    ...(view && { view }),
     messages: [...messages.values()].sort((a, b) => (a.timeCreated ?? 0) - (b.timeCreated ?? 0)),
     parts: [...parts.values()].sort((a, b) => (a.timeCreated ?? 0) - (b.timeCreated ?? 0)),
     readOnly: true,

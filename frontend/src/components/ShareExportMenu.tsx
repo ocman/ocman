@@ -6,6 +6,7 @@ import { ModalFooter } from './ModalFooter';
 import { Button } from './Control';
 import { ShareLinkList } from './ShareLinkList';
 import { useShareLinks } from '../lib/useShareLinks';
+import { snapshotConversationView } from '../lib/conversationView';
 
 interface ShareLinkModalProps {
   sessionId: string;
@@ -25,7 +26,7 @@ export function ShareLinkModal({ sessionId, onClose }: ShareLinkModalProps) {
 
   const handleCreate = () =>
     run(async () => {
-      const link = await api.createShareLink(sessionId);
+      const link = await api.createShareLink(sessionId, snapshotConversationView());
       setLinks((prev) => [link, ...prev]);
       setLoaded(true);
       // Best-effort copy of the freshly minted link.

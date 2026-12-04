@@ -189,7 +189,7 @@ func currentShareLimits(ctx context.Context, client share.RelayClient, allocatio
 func packShareTurns(backlog shareBacklog, budget int, live bool, fits func(chunks int) error) ([]relayChunk, string, int64, error) {
 	split := func(n int) ([]relayChunk, string, int64, error) {
 		chunk, cursor, cursorAt := backlog.batch(n)
-		chunks, err := splitShareSnapshot(chunk.Session, chunk.Messages, chunk.Parts, budget)
+		chunks, err := splitShareSnapshot(chunk, budget)
 		return chunks, cursor, cursorAt, err
 	}
 	chunks, cursor, cursorAt, err := split(1)

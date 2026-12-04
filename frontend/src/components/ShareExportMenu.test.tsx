@@ -13,6 +13,7 @@ vi.mock('../lib/api', () => ({
 const copyToClipboard = vi.fn();
 vi.mock('../lib/clipboard', () => ({ copyToClipboard: (v: string) => copyToClipboard(v) }));
 import { api } from '../lib/api';
+import { useUiStore } from '../lib/uiStore';
 
 const relayLink = { token: 'tok', url: 'https://relay.example.com/v/id#k=key', createdAt: 1 };
 
@@ -42,6 +43,22 @@ describe('ShareLinkModal', () => {
     expect(await screen.findByLabelText('Relay share URL')).toHaveValue(relayLink.url);
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not copy to clipboard');
     expect(screen.getByTestId('share-copy-link')).not.toHaveTextContent('Copied!');
+  });
+
+  it('captures the current conversation settings when the link is created', async () => {
+    vi.mocked(api.listShareLinks).mockResolvedValue([]);
+    vi.mocked(api.createShareLink).mockResolvedValue(relayLink);
+    const previous = useUiStore.getState();
+    const view = { showToolDetails: false, compactToolCalls: true, collapseAgentActivity: true, showReasoning: false, showMessageMetadata: true };
+    try {
+      render(<ShareLinkModal sessionId="s1" onClose={() => {}} />);
+      useUiStore.setState(view);
+      fireEvent.click(screen.getByRole('button', { name: 'Create share link' }));
+      await screen.findByLabelText('Relay share URL');
+      expect(api.createShareLink).toHaveBeenCalledWith('s1', view);
+    } finally {
+      useUiStore.setState(previous);
+    }
   });
 
   it('keeps the dialog open while a new encrypted link is being created', async () => {

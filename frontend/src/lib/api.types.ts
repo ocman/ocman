@@ -1,4 +1,5 @@
 import type { FactoryProposal } from './factoryProposal.types';
+import type { ConversationView } from './conversationView';
 export type { FactoryProposal } from './factoryProposal.types';
 import type { AgentMetrics } from './api.agentMetrics.types';
 export type { AgentMetrics } from './api.agentMetrics.types';
@@ -511,6 +512,7 @@ export interface GlobalShareLink extends ShareLink {
  * just enough to render the conversation read-only.
  */
 export interface SharedConversation {
+  view?: Partial<ConversationView>;
   session: Session | null;
   messages: Message[];
   parts: Part[];

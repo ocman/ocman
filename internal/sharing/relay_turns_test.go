@@ -63,7 +63,7 @@ func TestPackShareTurnsSharesOnlySingleChunksOnRelaysWithLimits(t *testing.T) {
 		t.Fatalf("turns = %+v", backlog.Turns)
 	}
 	first, _, _ := backlog.batch(1)
-	tiny, err := splitShareSnapshot(first.Session, first.Messages, first.Parts, 1)
+	tiny, err := splitShareSnapshot(first, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

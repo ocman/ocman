@@ -11,7 +11,7 @@ import { mcpToolLabel } from '../../lib/mcpToolLabel';
 import { mcpToolIntent } from '../../lib/mcpToolIntent';
 import { useIsPrinting } from '../../lib/useIsPrinting';
 import { usePrintCollapse } from '../../lib/printCollapseContext';
-import { useUiStore } from '../../lib/uiStore';
+import { useConversationViewSetting } from '../../lib/conversationView';
 import {
   toolOutputLanguage,
   extractPatchPayload,
@@ -65,7 +65,7 @@ const ToolCallBody: FC<ToolCallMessagePartProps & { full?: boolean; approvals?: 
   const factoryEnabled = useBetaFeatures((s) => s.factory);
   const previewOwner = useContext(PreviewOwnerContext);
   const [expandedState, setExpanded] = useState(full);
-  const compactToolCalls = useUiStore((s) => s.compactToolCalls) && !full;
+  const compactToolCalls = useConversationViewSetting('compactToolCalls') && !full;
   // While printing / saving to PDF, force every block open so the
   // exported transcript is complete. CSS lifts the max-height caps
   // (see the @media print block in tokens.css); this additionally

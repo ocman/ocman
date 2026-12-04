@@ -5,7 +5,7 @@ import { formatDuration } from '../../lib/format';
 import type { QuestionTiming } from '../../lib/convertToolPart';
 import { isMutedTool } from '../../lib/mutedTools';
 import type { TurnAggregate } from '../../lib/turnStats';
-import { useUiStore } from '../../lib/uiStore';
+import { useConversationViewSetting } from '../../lib/conversationView';
 import { useIsPrinting } from '../../lib/useIsPrinting';
 import { usePrintCollapse } from '../../lib/printCollapseContext';
 import { AssistantFailureNote, AssistantMeta } from './AssistantMeta';
@@ -215,7 +215,7 @@ function WorkDisclosure({ block, messages, components }: {
 }
 
 export function AgentActivityMessages({ components, promptAliases }: ActivityMessagesProps) {
-  const collapse = useUiStore((s) => s.collapseAgentActivity);
+  const collapse = useConversationViewSetting('collapseAgentActivity');
   return collapse ? <CompactMessages components={components} promptAliases={promptAliases} /> : <ThreadPrimitive.Messages components={components} />;
 }
 

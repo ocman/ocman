@@ -18,7 +18,7 @@ import { useHistoryScrollAnchor } from '../lib/useHistoryScrollAnchor';
 import { useThreadReadingPosition } from '../lib/useThreadReadingPosition';
 import { Button } from './Control';
 import { countRender } from '../lib/perfMonitor';
-import { useUiStore } from '../lib/uiStore';
+import { useConversationViewSetting } from '../lib/conversationView';
 import type { FC } from 'react';
 import { LinkPreviewStrip } from './GitHubLinkPreview';
 import { MarkdownText } from './assistant/MarkdownText';
@@ -361,7 +361,7 @@ export function AssistantThread({
   readingGapError?: boolean;
 }) {
   countRender('AssistantThread');
-  const showToolDetails = useUiStore((s) => s.showToolDetails);
+  const showToolDetails = useConversationViewSetting('showToolDetails');
   const speech = React.useContext(TurnSpeechContext);
   const threadRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);

@@ -13,16 +13,26 @@ import (
 )
 
 type relayChunk struct {
-	Session  *db.Session  `json:"session,omitempty"`
-	Messages []db.Message `json:"messages"`
-	Parts    []db.Part    `json:"parts"`
-	ReadOnly bool         `json:"readOnly"`
+	Session  *db.Session       `json:"session,omitempty"`
+	Messages []db.Message      `json:"messages"`
+	Parts    []db.Part         `json:"parts"`
+	ReadOnly bool              `json:"readOnly"`
+	View     *conversationView `json:"view,omitempty"`
+}
+
+// conversationView records display preferences, not content restrictions.
+type conversationView struct {
+	ShowToolDetails       *bool `json:"showToolDetails,omitempty"`
+	CompactToolCalls      *bool `json:"compactToolCalls,omitempty"`
+	CollapseAgentActivity *bool `json:"collapseAgentActivity,omitempty"`
+	ShowReasoning         *bool `json:"showReasoning,omitempty"`
+	ShowMessageMetadata   *bool `json:"showMessageMetadata,omitempty"`
 }
 
 // createRelayShare allocates a blind relay record and uploads a complete
 // encrypted snapshot as chunk zero. If any step fails the local share is
 // left local-only rather than returning a dead cross-machine URL.
-func (m *Module) createRelayShare(ctx context.Context, link state.ShareLink, adapter platforms.Platform) (state.ShareLink, error) {
+func (m *Module) createRelayShare(ctx context.Context, link state.ShareLink, adapter platforms.Platform, view *conversationView) (state.ShareLink, error) {
 	if m.RelayURL() == "" {
 		return link, nil
 	}
@@ -39,12 +49,10 @@ func (m *Module) createRelayShare(ctx context.Context, link state.ShareLink, ada
 		_ = client.Delete(ctx, allocation)
 		return link, err
 	}
-	chunks, err := splitShareSnapshot(
-		detail.Session,
-		detail.Messages,
-		truncateShareParts(detail.Parts, sharePartTextLimit),
-		shareChunkBudget(allocation.MaxChunkBytes),
-	)
+	chunks, err := splitShareSnapshot(relayChunk{
+		Session: detail.Session, Messages: detail.Messages,
+		Parts: truncateShareParts(detail.Parts, sharePartTextLimit), View: view,
+	}, shareChunkBudget(allocation.MaxChunkBytes))
 	if err != nil {
 		_ = client.Delete(ctx, allocation)
 		return link, err

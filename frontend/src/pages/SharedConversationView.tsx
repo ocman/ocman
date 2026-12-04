@@ -12,6 +12,7 @@ import { mergeRelayChunks, readRelayShare, relayKeyFromFragment, relayPollMs } f
 import type { ArtifactShare } from '../lib/artifactShare';
 import { ArtifactShareView } from './ArtifactShareView';
 import { withDeadline } from '../lib/coalescedRefresh';
+import { ConversationViewContext } from '../lib/conversationView';
 
 type LoadState =
   | { status: 'loading' }
@@ -190,18 +191,20 @@ export function SharedConversationView({ relay = false }: { relay?: boolean }) {
 
       <main className="oc-shared-thread">
         <ErrorBoundary name="shared:thread" inline resetKey={session?.id ?? token ?? ''}>
-          <PrintCollapseContext.Provider value={collapseTools}>
-            <OcmanRuntimeProvider
-              key={session?.id ?? token}
-              messages={messages}
-              parts={parts}
-              sessionId={session?.id ?? ''}
-              canSend={false}
-              projectDirectory={session?.directory}
-            >
-              <ExternalImageConsentContext.Provider value={false}><AssistantThread /></ExternalImageConsentContext.Provider>
-            </OcmanRuntimeProvider>
-          </PrintCollapseContext.Provider>
+          <ConversationViewContext.Provider value={relay ? state.data.view : undefined}>
+            <PrintCollapseContext.Provider value={collapseTools}>
+              <OcmanRuntimeProvider
+                key={session?.id ?? token}
+                messages={messages}
+                parts={parts}
+                sessionId={session?.id ?? ''}
+                canSend={false}
+                projectDirectory={session?.directory}
+              >
+                <ExternalImageConsentContext.Provider value={false}><AssistantThread /></ExternalImageConsentContext.Provider>
+              </OcmanRuntimeProvider>
+            </PrintCollapseContext.Provider>
+          </ConversationViewContext.Provider>
         </ErrorBoundary>
       </main>
     </div>

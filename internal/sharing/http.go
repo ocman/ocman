@@ -89,13 +89,23 @@ func (m *Module) handleCreateSessionShare(w http.ResponseWriter, r *http.Request
 			http.StatusServiceUnavailable)
 		return
 	}
+	var request struct {
+		View *conversationView `json:"view"`
+	}
+	if r.ContentLength != 0 {
+		const maxShareRequestBytes = 4096
+		r.Body = http.MaxBytesReader(w, r.Body, maxShareRequestBytes)
+		if !httpx.ReadJSON(w, r, maxShareRequestBytes+1, &request) {
+			return
+		}
+	}
 	// expiresAt 0 = no expiry (the only mode the current UI uses).
 	link, err := m.Store.CreateShareLink(r.Context(), string(adapter.ID()), sessionID, 0)
 	if err != nil {
 		httpx.ServerError(w, "creating share link", err)
 		return
 	}
-	link, err = m.createRelayShare(r.Context(), link, adapter)
+	link, err = m.createRelayShare(r.Context(), link, adapter, request.View)
 	if err != nil {
 		// The local row is useless without its relay copy, so drop
 		// it rather than leaving a link that resolves to nothing.
