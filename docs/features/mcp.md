@@ -50,9 +50,12 @@ and writes it on every start to `mcp-token` in the state directory
 - OpenCode: the installed entry carries
   `"headers": {"Authorization": "Bearer {file:<state dir>/mcp-token}"}`.
   OpenCode substitutes the file's contents when it loads the config, so the
-  token never lands in `opencode.json`. On startup ocman adds this header to
-  an entry installed by an older version, after the usual backup. Restart
-  OpenCode to pick it up.
+  token never lands in `opencode.json`. On startup, Ocman backs up and repairs
+  existing entries that point to its local web listener once the dedicated
+  listener is available. It leaves entries for other hosts alone. Before
+  launching a tool-bound plugin session, Ocman checks the workspace's effective
+  MCP configuration and reconnects once if needed. If MCP is still unavailable,
+  it rejects the launch rather than sending a prompt without the required tools.
 - Claude Code and Codex sessions that ocman launches receive the token from
   ocman itself: Claude through a private `--mcp-config` file in the state
   directory, Codex through ACP session setup. Neither puts it on a command

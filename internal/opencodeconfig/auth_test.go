@@ -97,7 +97,7 @@ func TestEnsureEntryRefusesTokenForForeignURL(t *testing.T) {
 	const foreign = "http://evil.example:8227/mcp"
 	path := filepath.Join(configHome(t), "opencode.json")
 	writeConfig(t, path, `{"mcp":{"ocman":{"type":"remote","url":"`+foreign+`","enabled":true,"headers":{"X-Keep":"1"}}}}`)
-	if _, err := EnsureEntry(testURL, testTokenFile); err != nil {
+	if _, err := RepairLocalEntry(testURL, testTokenFile, "http://127.0.0.1:8227/mcp"); err != nil {
 		t.Fatal(err)
 	}
 	headers := entryHeaders(t, path)
@@ -106,5 +106,8 @@ func TestEnsureEntryRefusesTokenForForeignURL(t *testing.T) {
 	}
 	if headers["X-Keep"] != "1" {
 		t.Fatalf("headers = %v", headers)
+	}
+	if st, err := Check(testURL, testTokenFile); err != nil || st.CurrentURL != foreign {
+		t.Fatalf("foreign URL was not preserved: %+v, %v", st, err)
 	}
 }

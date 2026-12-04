@@ -21,9 +21,11 @@ func TestStartupRepairUsesFinalizedMCPListener(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		bindFails bool
+		staleWeb  bool
 	}{
 		{name: "listener up"},
 		{name: "listener falls back", bindFails: true},
+		{name: "recover stale web endpoint", staleWeb: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("OCMAN_PLUGIN_DIR", t.TempDir())
@@ -47,17 +49,21 @@ func TestStartupRepairUsesFinalizedMCPListener(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 				t.Fatal(err)
 			}
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ln.Close()
 			entryURL := "http://" + addr + "/mcp"
+			if tc.staleWeb {
+				entryURL = "http://" + ln.Addr().String() + "/mcp"
+			}
 			if err := os.WriteFile(path, []byte(`{"mcp":{"ocman":{"type":"remote","url":"`+entryURL+`","enabled":true}}}`), 0o600); err != nil {
 				t.Fatal(err)
 			}
 
 			srv := testServer(t)
 			srv.WithMCPAddr(addr).WithMCPTokenFile(filepath.Join(t.TempDir(), "mcp-token"))
-			ln, err := net.Listen("tcp", "127.0.0.1:0")
-			if err != nil {
-				t.Fatal(err)
-			}
 			ctx, cancel := context.WithCancel(t.Context())
 			done := make(chan error, 1)
 			go func() { done <- srv.StartOnListener(ctx, ln) }()
@@ -88,6 +94,12 @@ func TestStartupRepairUsesFinalizedMCPListener(t *testing.T) {
 			hasToken := strings.Contains(string(raw), opencodeconfig.AuthHeader(srv.mcpTokenFile))
 			if hasToken == tc.bindFails {
 				t.Fatalf("token reference present = %v, want %v: %s", hasToken, !tc.bindFails, raw)
+			}
+			if tc.staleWeb {
+				status, err := opencodeconfig.Check("http://"+addr+"/mcp", srv.mcpTokenFile)
+				if err != nil || !status.Configured {
+					t.Fatalf("expected the recovered dedicated endpoint: %+v, %v", status, err)
+				}
 			}
 		})
 	}

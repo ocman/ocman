@@ -55,6 +55,8 @@ type Deps struct {
 	// Platform looks up a registered adapter.
 	Platform func(id string) (platforms.Platform, bool)
 	Sessions Sessions
+	// CheckToolRuntime verifies the managed tool transport before a tool-bound prompt.
+	CheckToolRuntime func(context.Context, string, string, string) error
 	// Enqueue holds a message in the session's follow-up queue.
 	Enqueue func(ctx context.Context, platform string, forceQueue bool, req platforms.SendMessageRequest) error
 	// Adapter resolves the platform that owns a session.

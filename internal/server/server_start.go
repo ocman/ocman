@@ -101,8 +101,8 @@ func (s *Server) StartOnListener(ctx context.Context, ln net.Listener) error {
 	// address and auth mode (including a fallback to the main port), and
 	// hand it those values rather than letting it read shared fields.
 	if s.openCodeEnabled() {
-		url, tokenFile := s.mcpServerURL(), s.mcpClientTokenFile()
-		workers.Go(func() { ensureOpenCodeMCPLayout(url, tokenFile) })
+		url, tokenFile, webURL := s.mcpServerURL(), s.mcpClientTokenFile(), "http://"+ln.Addr().String()+"/mcp"
+		workers.Go(func() { ensureOpenCodeMCPLayout(url, tokenFile, webURL) })
 	}
 	closeModules, err := s.launchServingServices(ctx)
 	if err != nil {

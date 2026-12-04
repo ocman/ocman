@@ -136,6 +136,12 @@ func setV2Entry(doc map[string]json.RawMessage, url string, disabled bool, token
 // nothing when the entry is current. It returns the backup path when it
 // rewrote the file.
 func EnsureEntry(listenerURL, tokenFile string) (string, error) {
+	return RepairLocalEntry(listenerURL, tokenFile, "")
+}
+
+// RepairLocalEntry also moves an existing entry off this instance's web MCP
+// endpoint once its authenticated dedicated listener is available again.
+func RepairLocalEntry(listenerURL, tokenFile, webURL string) (string, error) {
 	path, err := Path()
 	if err != nil {
 		return "", err
@@ -164,11 +170,15 @@ func EnsureEntry(listenerURL, tokenFile string) (string, error) {
 	default:
 		return "", nil
 	}
-	token := tokenFor(entry.URL, listenerURL, tokenFile)
-	if ok && !hasLegacy && entry.Codemode != nil && !*entry.Codemode && authCurrent(entry.Headers, token) {
+	target := entry.URL
+	if tokenFile != "" && sameLocalEndpoint(entry.URL, webURL) {
+		target = listenerURL
+	}
+	token := tokenFor(target, listenerURL, tokenFile)
+	if ok && !hasLegacy && entry.URL == target && entry.Codemode != nil && !*entry.Codemode && authCurrent(entry.Headers, token) {
 		return "", nil
 	}
-	if err := setV2Entry(doc, entry.URL, entry.Disabled != nil && *entry.Disabled, token); err != nil {
+	if err := setV2Entry(doc, target, entry.Disabled != nil && *entry.Disabled, token); err != nil {
 		return "", err
 	}
 	return writeDoc(path, raw, doc)

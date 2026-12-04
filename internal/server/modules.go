@@ -361,7 +361,8 @@ func (s *Server) pluginsModule() *pluginsmod.Module {
 				}
 				return s.registry.Get(platforms.ID(id))
 			},
-			Sessions: s.sessions,
+			Sessions:         s.sessions,
+			CheckToolRuntime: s.checkPluginToolRuntime,
 			Enqueue: func(ctx context.Context, platform string, forceQueue bool, req platforms.SendMessageRequest) error {
 				return s.queueSvc().Enqueue(ctx, platform, forceQueue, req)
 			},

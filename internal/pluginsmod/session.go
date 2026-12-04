@@ -190,6 +190,12 @@ func (m *Module) startSessionRun(ctx context.Context, pluginID string, config pl
 	if err != nil {
 		return "", err
 	}
+	if params.Tools != nil && m.deps.CheckToolRuntime != nil {
+		if err := m.deps.CheckToolRuntime(ctx, base, ensured.Endpoint, dir); err != nil {
+			log.WithError(err).WithFields(log.Fields{"plugin_id": pluginID, "operation_id": operationID}).Warn("plugin session tool transport not ready")
+			return "", plugins.ErrUnavailable
+		}
+	}
 	var association *sessionProjectReservation
 	if config.AssociatedProject != "" {
 		association, err = m.plugins.reserveSessionProject(ctx, pluginID, operationID, dir, filepath.Clean(config.AssociatedProject))
