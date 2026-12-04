@@ -39,6 +39,8 @@ flowchart LR
   activity, reasoning, and message metadata. These settings are encrypted in
   the first chunk and stay the same as new turns arrive. They change how the
   conversation opens, not what the link shares. Older links keep their usual view.
+  The full link preview card setting is not carried over, and the relay viewer
+  cannot load previews, so links that showed as cards may appear as plain links.
 - A share remembers the last completed reply it published and appends every
   completed turn after it, so one notification publishes several turns that
   finished before it was read. Each batch is one complete turn; consecutive

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 
 /**
@@ -19,37 +19,61 @@ import { flushSync } from 'react-dom';
  * Backed by `matchMedia('print')` plus the `beforeprint`/`afterprint`
  * events for browsers (Safari) that don't toggle the print media query
  * reliably. SSR / non-browser environments return false.
+ *
+ * Every mounted consumer shares one set of listeners, so a print commits
+ * all of them in a single synchronous render.
  */
 export function useIsPrinting(): boolean {
-  // Lazy initializer reads the print media query once on mount instead
-  // of calling setState synchronously inside the effect (which triggers
-  // cascading renders). The effect below only subscribes for changes.
-  const [printing, setPrinting] = useState(
-    () => typeof window !== 'undefined' && !!window.matchMedia?.('print').matches,
-  );
+  return useSyncExternalStore(subscribe, snapshot, () => false);
+}
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
+const subscribers = new Set<() => void>();
+let printing = false;
+let detach: (() => void) | undefined;
 
-    // Browsers snapshot the page right after beforeprint, so the expanded
-    // DOM must be committed before this handler returns.
-    const onBefore = () => flushSync(() => setPrinting(true));
-    const onAfter = () => setPrinting(false);
-    window.addEventListener('beforeprint', onBefore);
-    window.addEventListener('afterprint', onAfter);
+function mediaMatches(): boolean {
+  return typeof window !== 'undefined' && !!window.matchMedia?.('print').matches;
+}
 
-    // matchMedia('print') is true during the print snapshot in
-    // Chromium-based browsers and when DevTools emulates print media.
-    const mql = window.matchMedia?.('print');
-    const onChange = (e: MediaQueryListEvent) => setPrinting(e.matches);
-    mql?.addEventListener('change', onChange);
+function snapshot(): boolean {
+  return subscribers.size ? printing : mediaMatches();
+}
 
-    return () => {
-      window.removeEventListener('beforeprint', onBefore);
-      window.removeEventListener('afterprint', onAfter);
-      mql?.removeEventListener('change', onChange);
-    };
-  }, []);
+function publish(next: boolean) {
+  if (printing === next) return;
+  printing = next;
+  subscribers.forEach((notify) => notify());
+}
 
-  return printing;
+function subscribe(notify: () => void): () => void {
+  subscribers.add(notify);
+  if (subscribers.size === 1) detach = attach();
+  return () => {
+    subscribers.delete(notify);
+    if (subscribers.size === 0) {
+      detach?.();
+      detach = undefined;
+    }
+  };
+}
+
+function attach(): () => void {
+  printing = mediaMatches();
+  if (typeof window === 'undefined') return () => {};
+  // Browsers snapshot the page right after beforeprint, so the expanded
+  // DOM must be committed before this handler returns.
+  const onBefore = () => flushSync(() => publish(true));
+  const onAfter = () => publish(false);
+  window.addEventListener('beforeprint', onBefore);
+  window.addEventListener('afterprint', onAfter);
+  // matchMedia('print') is true during the print snapshot in
+  // Chromium-based browsers and when DevTools emulates print media.
+  const mql = window.matchMedia?.('print');
+  const onChange = (e: MediaQueryListEvent) => publish(e.matches);
+  mql?.addEventListener('change', onChange);
+  return () => {
+    window.removeEventListener('beforeprint', onBefore);
+    window.removeEventListener('afterprint', onAfter);
+    mql?.removeEventListener('change', onChange);
+  };
 }
