@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -187,7 +188,8 @@ func TestIndexOnlyMigration(t *testing.T) {
 		{"comment and lower case", "-- why\ncreate index a on t(x);\n", true},
 		{"dash literal cannot hide a table", `CREATE INDEX a ON t(x) WHERE y <> '--'; CREATE TABLE u(x)`, false},
 		{"quoted semicolon fails safe", `CREATE INDEX b ON t(y) WHERE y <> ';'`, false},
-		{"several indexes and drop", "CREATE INDEX a ON t(x);\nDROP INDEX IF EXISTS b;\n", true},
+		{"several indexes", "CREATE INDEX a ON t(x);\nCREATE INDEX IF NOT EXISTS b ON t(y);\n", true},
+		{"drop may remove a unique index", `DROP INDEX IF EXISTS b`, false},
 		{"unique index", `CREATE UNIQUE INDEX a ON t(x)`, false},
 		{"table", `CREATE TABLE t(x)`, false},
 		{"index then data", `CREATE INDEX a ON t(x); UPDATE t SET x=1`, false},
@@ -226,7 +228,48 @@ func TestWriteSnapshotNeverOverwritesExistingSnapshot(t *testing.T) {
 	if got, _ := os.ReadFile(dest); string(got) != "earlier" {
 		t.Fatalf("existing snapshot changed to %q", got)
 	}
+	collision := filepath.Join(dir, "state_conv.backup-v1-2.db")
+	original := vacuumInto
+	vacuumInto = func(db *sql.DB, tmp string) error {
+		if err := os.WriteFile(collision, []byte("racing"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return original(db, tmp)
+	}
+	t.Cleanup(func() { vacuumInto = original })
+	if err := writeSnapshot(d.db, collision); err == nil {
+		t.Fatal("publication replaced a snapshot created during the copy")
+	}
+	vacuumInto = original
+	if got, _ := os.ReadFile(collision); string(got) != "racing" {
+		t.Fatalf("snapshot created during the copy changed to %q", got)
+	}
+	if staged, _ := filepath.Glob(filepath.Join(dir, "*.tmp")); len(staged) != 0 {
+		t.Fatalf("failed publication left staging files %v", staged)
+	}
 	if missing := filepath.Join(dir, "missing", "x.db"); writeSnapshot(d.db, missing) == nil {
 		t.Fatal("snapshot into a missing directory succeeded")
+	}
+}
+
+// TestUpgradeBackupFitsNearLimitDatabaseName keeps staging from failing
+// where the published snapshot name still fits: a 255-byte name limit is
+// common, and the temporary name must not grow with the database name.
+func TestUpgradeBackupFitsNearLimitDatabaseName(t *testing.T) {
+	dir := t.TempDir()
+	// stem + ".backup-v25-" + 13-digit milliseconds + ".db" = 247 bytes.
+	stem := strings.Repeat("c", 247-len(".backup-v25-1796383500563.db"))
+	path := filepath.Join(dir, stem+".db")
+	if from := downgradeToBefore(t, path, rawSweepProgressSchema); from != 25 {
+		t.Fatalf("fixture assumes v25, got v%d", from)
+	}
+	d, err := Open(path)
+	if err != nil {
+		t.Fatalf("backup-required upgrade with a near-limit name: %v", err)
+	}
+	defer d.Close()
+	snapshots, err := filepath.Glob(filepath.Join(dir, stem+".backup-v25-*.db"))
+	if err != nil || len(snapshots) != 1 || len(filepath.Base(snapshots[0])) != 247 {
+		t.Fatalf("published snapshots = %v %v", snapshots, err)
 	}
 }

@@ -22,12 +22,12 @@ var vacuumInto = func(db *sql.DB, dest string) error {
 
 var (
 	sqlLineComment = regexp.MustCompile(`(?m)^\s*--.*$`)
-	indexStatement = regexp.MustCompile(`(?is)^(CREATE\s+INDEX|DROP\s+INDEX)\s`)
+	indexStatement = regexp.MustCompile(`(?is)^CREATE\s+INDEX\s`)
 )
 
-// indexOnlyMigration reports whether every statement of ddl creates or drops
-// a plain index. Such a migration adds no data and changes no row, so it
-// needs no restore point. Statements are split on ';' without parsing SQL:
+// indexOnlyMigration reports whether every statement of ddl creates a plain
+// index. Such a migration adds no data and changes no row, so it needs no
+// restore point. Statements are split on ';' without parsing SQL:
 // a semicolon inside a string or trigger body leaves a fragment that does
 // not match, which takes a backup. Only whole-line comments are removed, so
 // a '--' literal cannot hide the rest of its line. Unique indexes constrain later writes and
@@ -95,7 +95,8 @@ func writeSnapshot(db *sql.DB, dest string) error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	file, err := os.CreateTemp(filepath.Dir(dest), filepath.Base(dest)+".*.tmp")
+	// The staging name stays short so it fits wherever the published name does.
+	file, err := os.CreateTemp(filepath.Dir(dest), "statev2-backup-*.tmp")
 	if err != nil {
 		return fmt.Errorf("reserving snapshot: %w", err)
 	}
