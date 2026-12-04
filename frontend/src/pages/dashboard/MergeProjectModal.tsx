@@ -6,8 +6,7 @@ import { Modal } from '../../components/Modal';
 import { ModalHeader } from '../../components/ModalHeader';
 import { ModalFooter } from '../../components/ModalFooter';
 import { Button } from '../../components/Control';
-import { SearchSelect } from '../../components/SearchSelect';
-import { FilterField } from '../../components/FilterField';
+import { ProjectScopePicker } from '../../components/ProjectScopePicker';
 import { InlineAlert } from '../../components/InlineAlert';
 
 export function MergeProjectModal({ source, projects, onClose, onMerged }: {
@@ -40,15 +39,14 @@ export function MergeProjectModal({ source, projects, onClose, onMerged }: {
   return (
     <Modal label="Merge project" onClose={onClose} canClose={!busy}>
       <ModalHeader title="Merge project" closeLabel="Close merge dialog" onClose={onClose} canClose={!busy}
-        description={<>Move sessions from {source.directory} into the selected project. Sessions keep their working directories.</>} />
-      <FilterField label="Target project">
-        <SearchSelect value={selected} disabled={busy || targets.length === 0}
-          ariaLabel="Target project" placeholder="Select a project" searchLabel="Search projects"
-          onChange={setSelected} options={targets.map(p => ({
-            value: checkoutKey(p.directory, p.remoteId),
-            label: `${p.directory}${p.remoteName ? ` · ${p.remoteName}` : ''}`,
-          }))} />
-      </FilterField>
+        description={<>Group sessions from {source.directory} under the target project. Sessions stay on their original machines and keep their working directories.</>} />
+      <ProjectScopePicker onlyProjects showLabel showFullPath inline disabled={busy}
+        label="Target project" placeholder="Select a project" value={selected} onChange={setSelected}
+        projects={targets.map(p => ({
+          directory: p.directory,
+          key: checkoutKey(p.directory, p.remoteId),
+          remoteName: p.remoteName || (p.remoteId !== 'local' ? p.remoteId : undefined),
+        }))} />
       {targets.length === 0 && <p>No other projects available.</p>}
       {error && <InlineAlert>{error}</InlineAlert>}
       <ModalFooter label="Merge project actions">

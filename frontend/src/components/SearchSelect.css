@@ -51,6 +51,16 @@
   max-height: 320px;
   overflow: auto;
 }
+.oc-search-select-menu--inline {
+  position: static;
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+.oc-search-select-menu--inline [role='listbox'] {
+  max-height: min(320px, 40dvh);
+  overscroll-behavior: contain;
+}
 .oc-search-select-menu [role='option'] {
   padding: 7px;
   border: 0;

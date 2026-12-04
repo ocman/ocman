@@ -103,19 +103,18 @@ describe('ProjectsTab', () => {
   it('selects a different project, merges it, and refreshes the list', async () => {
     const merge = vi.spyOn(api, 'mergeProjects').mockResolvedValue({ ok: true });
     const refetchProjects = vi.fn();
-    renderTab({ projects: [makeProject({ directory: '/source' }), makeProject({ directory: '/target', remoteId: 'box', remoteName: 'Remote' })], refetchProjects });
-    fireEvent.click(screen.getByRole('button', { name: 'Merge /source' }));
+    renderTab({ projects: [makeProject({ directory: '/source' }), makeProject({ directory: '/source', remoteId: 'box', remoteName: 'Remote' })], refetchProjects });
+    fireEvent.click(within(screen.getByRole('row', { name: /^(?!.*Remote).*source/ })).getByRole('button', { name: 'Merge /source' }));
     expect(screen.getByRole('dialog', { name: 'Merge project' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: '/source' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Merge' })).toBeDisabled();
     fireEvent.click(screen.getByRole('combobox', { name: 'Target project' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search projects' }), { target: { value: 'Remote' } });
     expect(screen.queryByRole('option', { name: '/source' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('option', { name: '/target · Remote' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search projects' }), { target: { value: 'Remote' } });
+    fireEvent.click(screen.getByRole('option', { name: '/source · Remote' }));
     fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
     expect(screen.getByRole('combobox', { name: 'Target project' })).toBeDisabled();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(merge).toHaveBeenCalledWith({ directory: '/source', remoteId: undefined }, { directory: '/target', remoteId: 'box' });
+    expect(merge).toHaveBeenCalledWith({ directory: '/source', remoteId: undefined }, { directory: '/source', remoteId: 'box' });
     expect(refetchProjects).toHaveBeenCalled();
     merge.mockRestore();
   });

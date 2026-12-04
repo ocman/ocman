@@ -43,6 +43,9 @@ export interface ProjectScopePickerProps {
   showLabel?: boolean;
   onlyProjects?: boolean;
   placeholder?: string;
+  disabled?: boolean;
+  inline?: boolean;
+  showFullPath?: boolean;
 }
 
 // Indent character: an em-space, repeated. Keeps the dropdown readable
@@ -58,6 +61,9 @@ export function ProjectScopePicker({
   showLabel = false,
   onlyProjects = false,
   placeholder = 'All projects',
+  disabled = false,
+  inline = false,
+  showFullPath = false,
 }: ProjectScopePickerProps) {
   // Memoise so we don't rebuild the trie on every parent re-render. The
   // input list reference changes whenever `projects` is reloaded, which
@@ -65,7 +71,7 @@ export function ProjectScopePicker({
   const options = flattenForOptions(buildScopeTree(projects)).flatMap((option) => {
     const leaves = [...new Map(projects.filter((project) => project.directory === option.path)
       .map((project) => [project.key ?? project.directory, project])).values()];
-    const label = `${INDENT.repeat(option.depth)}${shortPath(option.path)}`;
+    const label = `${INDENT.repeat(option.depth)}${showFullPath ? option.path : shortPath(option.path)}`;
     const scope = { value: `${scopePrefix}${option.path}`, label: `${label}${option.projectCount > 1 ? ` (${option.projectCount} projects)` : ''}` };
     const projectOptions = leaves.map((project) => ({
       value: project.key ?? project.directory,
@@ -77,13 +83,13 @@ export function ProjectScopePicker({
   });
 
   const unavailable = !!value && !options.some((option) => option.value === value);
-  const disabled = options.length === 0 && !value;
 
   return (
     <FilterField label={showLabel ? label : undefined}>
       <SearchSelect
         value={value}
-        disabled={disabled}
+        disabled={disabled || (options.length === 0 && !value)}
+        inline={inline}
         ariaLabel={label}
         placeholder={placeholder}
         searchLabel="Search projects"

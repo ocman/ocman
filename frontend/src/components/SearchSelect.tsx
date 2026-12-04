@@ -22,6 +22,8 @@ interface SearchSelectProps extends Pick<AriaAttributes, 'aria-invalid' | 'aria-
   placeholder: string;
   searchLabel: string;
   disabled?: boolean;
+  /** Keep the menu in the layout when an ancestor clips overflow. */
+  inline?: boolean;
   className?: string;
   title?: string;
   onChange: (value: string) => void;
@@ -43,6 +45,7 @@ export function SearchSelect({
   placeholder,
   searchLabel,
   disabled,
+  inline = false,
   className,
   title,
   onChange,
@@ -104,7 +107,7 @@ export function SearchSelect({
         <i className="bi bi-chevron-down" aria-hidden="true" />
       </Button>
       {open && (
-        <span className="oc-search-select-menu">
+        <span className={inline ? 'oc-search-select-menu oc-search-select-menu--inline' : 'oc-search-select-menu'}>
           <PickerTabs tabs={tabs}>
             <input
               ref={search}
@@ -129,6 +132,7 @@ export function SearchSelect({
                     if (disabled || option.disabled) return;
                     onChange(option.value);
                     setOpen(false);
+                    if (inline) trigger.current?.focus();
                   }}
                 >
                   <span className="oc-search-select-label">{option.icon}{option.displayLabel ?? option.label}</span>
