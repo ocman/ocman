@@ -57,6 +57,9 @@ include a database-consistent pre-migration backup before applying new versions;
 the application creates it itself: an upgrade of an existing store first writes
 `state_conv.backup-v<from>-<timestamp>.db` beside the database with `VACUUM
 INTO` (committed WAL content included) and aborts startup if creation fails.
+The copy is written to an owner-only temporary file and only takes the
+backup name once complete. An upgrade whose pending migrations only create
+or drop plain (non-unique) indexes changes no data, so it takes no backup.
 Snapshots are operator-owned: never overwritten, reused or deleted
 automatically.
 

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -20,7 +21,9 @@ func openReadonly(t *testing.T, path string) *sql.DB {
 	return db
 }
 
-func downgradeToBeforeLastMigration(t *testing.T, path string) int {
+// downgradeToBefore reopens a populated store as if schema were still
+// pending. Every later migration must be idempotent to replay.
+func downgradeToBefore(t *testing.T, path, schema string) int {
 	t.Helper()
 	d, err := Open(path)
 	if err != nil {
@@ -28,7 +31,7 @@ func downgradeToBeforeLastMigration(t *testing.T, path string) int {
 	}
 	register(t, d, "first")
 	commit(t, d, fixture("first"))
-	version := migrationIndex(t, outboxRetentionSchema)
+	version := migrationIndex(t, schema)
 	if _, err := d.db.Exec(`PRAGMA user_version=` + fmt.Sprint(version)); err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +45,7 @@ func downgradeToBeforeLastMigration(t *testing.T, path string) int {
 func TestUpgradeSnapshotsExistingStoreBeforeMigrations(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "state_conv.db")
-	from := downgradeToBeforeLastMigration(t, path)
+	from := downgradeToBefore(t, path, rawSweepProgressSchema)
 	d, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +75,7 @@ func TestUpgradeSnapshotsExistingStoreBeforeMigrations(t *testing.T) {
 // version stands.
 func TestUpgradeAbortsWhenBackupCannotBeCreated(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state_conv.db")
-	from := downgradeToBeforeLastMigration(t, path)
+	from := downgradeToBefore(t, path, rawSweepProgressSchema)
 	original := vacuumInto
 	vacuumInto = func(*sql.DB, string) error { return errors.New("snapshot write refused") }
 	t.Cleanup(func() { vacuumInto = original })
@@ -90,4 +93,140 @@ func TestUpgradeAbortsWhenBackupCannotBeCreated(t *testing.T) {
 		t.Fatalf("upgrade after restored backup: %v", err)
 	}
 	d.Close()
+}
+
+// TestUpgradeSkipsBackupWhenOnlyIndexesArePending keeps index-only upgrades
+// from copying the whole history: an index adds no data and SQLite can drop
+// it again, so the snapshot would only cost startup time and disk.
+func TestUpgradeSkipsBackupWhenOnlyIndexesArePending(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state_conv.db")
+	downgradeToBefore(t, path, outboxRetentionSchema)
+	original := vacuumInto
+	vacuumInto = func(*sql.DB, string) error { return errors.New("index-only upgrade took a snapshot") }
+	t.Cleanup(func() { vacuumInto = original })
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if snapshots, _ := filepath.Glob(filepath.Join(dir, "state_conv.backup-*")); len(snapshots) != 0 {
+		t.Fatalf("index-only upgrade left snapshots %v", snapshots)
+	}
+	var indexes int
+	if err := d.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name='change_outbox_instance'`).Scan(&indexes); err != nil || indexes != 1 {
+		t.Fatalf("index-only upgrade did not apply: indexes=%d %v", indexes, err)
+	}
+}
+
+// TestUpgradeBackupIsPrivateWhileWritten proves the snapshot never exists
+// with default permissions: the history copy is owner-only before SQLite
+// writes the first page, and only a finished copy carries the .db name.
+func TestUpgradeBackupIsPrivateWhileWritten(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state_conv.db")
+	downgradeToBefore(t, path, rawSweepProgressSchema)
+	original := vacuumInto
+	vacuumInto = func(db *sql.DB, dest string) error {
+		info, err := os.Stat(dest)
+		if err != nil {
+			t.Errorf("snapshot target not reserved before writing: %v", err)
+		} else if mode := info.Mode().Perm(); mode != 0o600 {
+			t.Errorf("snapshot target mode while writing = %o, want 600", mode)
+		}
+		if filepath.Ext(dest) == ".db" {
+			t.Errorf("in-progress snapshot %q carries the finished .db name", dest)
+		}
+		return original(db, dest)
+	}
+	t.Cleanup(func() { vacuumInto = original })
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	snapshots, err := filepath.Glob(filepath.Join(dir, "state_conv.backup-*"))
+	if err != nil || len(snapshots) != 1 || filepath.Ext(snapshots[0]) != ".db" {
+		t.Fatalf("published snapshots = %v %v", snapshots, err)
+	}
+	info, err := os.Stat(snapshots[0])
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("published snapshot mode = %v (%v), want 600", info.Mode().Perm(), err)
+	}
+}
+
+// TestUpgradeRemovesPartialBackupOnFailure keeps a failed snapshot from
+// leaving a partial copy that looks like a restore point.
+func TestUpgradeRemovesPartialBackupOnFailure(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state_conv.db")
+	downgradeToBefore(t, path, rawSweepProgressSchema)
+	original := vacuumInto
+	vacuumInto = func(_ *sql.DB, dest string) error {
+		if err := os.WriteFile(dest, []byte("partial"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return errors.New("disk full")
+	}
+	t.Cleanup(func() { vacuumInto = original })
+	if _, err := Open(path); err == nil {
+		t.Fatal("upgrade started without its restore point")
+	}
+	if leftovers, _ := filepath.Glob(filepath.Join(dir, "state_conv.backup-*")); len(leftovers) != 0 {
+		t.Fatalf("failed snapshot left %v", leftovers)
+	}
+}
+
+func TestIndexOnlyMigration(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ddl  string
+		want bool
+	}{
+		{"create index", `CREATE INDEX IF NOT EXISTS a ON t(x)`, true},
+		{"comment and lower case", "-- why\ncreate index a on t(x);\n", true},
+		{"dash literal cannot hide a table", `CREATE INDEX a ON t(x) WHERE y <> '--'; CREATE TABLE u(x)`, false},
+		{"quoted semicolon fails safe", `CREATE INDEX b ON t(y) WHERE y <> ';'`, false},
+		{"several indexes and drop", "CREATE INDEX a ON t(x);\nDROP INDEX IF EXISTS b;\n", true},
+		{"unique index", `CREATE UNIQUE INDEX a ON t(x)`, false},
+		{"table", `CREATE TABLE t(x)`, false},
+		{"index then data", `CREATE INDEX a ON t(x); UPDATE t SET x=1`, false},
+		{"trigger", `CREATE TRIGGER tr AFTER INSERT ON t BEGIN DELETE FROM t; END`, false},
+		{"empty", "  ", false},
+		{"index named like a table", `CREATE INDEX create_table ON t(x)`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := indexOnlyMigration(tc.ddl); got != tc.want {
+				t.Fatalf("indexOnlyMigration(%q) = %v, want %v", tc.ddl, got, tc.want)
+			}
+		})
+	}
+	if !indexOnlyMigration(outboxRetentionSchema) {
+		t.Fatal("outbox retention index must not require a snapshot")
+	}
+	if indexOnlyMigration(rawReplaySchema) {
+		t.Fatal("a migration that creates a table requires a snapshot")
+	}
+}
+
+func TestWriteSnapshotNeverOverwritesExistingSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	d, err := Open(filepath.Join(dir, "state_conv.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	dest := filepath.Join(dir, "state_conv.backup-v1-1.db")
+	if err := os.WriteFile(dest, []byte("earlier"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeSnapshot(d.db, dest); err == nil {
+		t.Fatal("snapshot replaced an existing restore point")
+	}
+	if got, _ := os.ReadFile(dest); string(got) != "earlier" {
+		t.Fatalf("existing snapshot changed to %q", got)
+	}
+	if missing := filepath.Join(dir, "missing", "x.db"); writeSnapshot(d.db, missing) == nil {
+		t.Fatal("snapshot into a missing directory succeeded")
+	}
 }
