@@ -119,6 +119,24 @@ describe('ProjectsTab', () => {
     merge.mockRestore();
   });
 
+  it('can merge into the filesystem root when it is the only alternate project', async () => {
+    const merge = vi.spyOn(api, 'mergeProjects').mockResolvedValue({ ok: true });
+    try {
+      renderTab({ projects: [makeProject({ directory: '/source' }), makeProject({ directory: '/', remoteId: 'box', remoteName: 'Build host' })] });
+      fireEvent.click(screen.getByRole('button', { name: 'Merge /source' }));
+      const dialog = within(screen.getByRole('dialog', { name: 'Merge project' }));
+      const picker = dialog.getByRole('combobox', { name: 'Target project' });
+      expect(picker).toBeEnabled();
+      fireEvent.click(picker);
+      fireEvent.click(dialog.getByRole('option', { name: '/ · Build host' }));
+      fireEvent.click(dialog.getByRole('button', { name: 'Merge' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(merge).toHaveBeenCalledWith({ directory: '/source', remoteId: undefined }, { directory: '/', remoteId: 'box' });
+    } finally {
+      merge.mockRestore();
+    }
+  });
+
   it('keeps the selection and displays a failed merge for retry', async () => {
     const merge = vi.spyOn(api, 'mergeProjects').mockRejectedValue(new Error('Merge failed'));
     renderTab({ projects: [makeProject({ directory: '/source' }), makeProject({ directory: '/target' })] });

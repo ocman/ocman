@@ -41,6 +41,7 @@ export interface ProjectScopePickerProps {
    * standalone pages) show the picker bare.
    */
   showLabel?: boolean;
+  /** Offer exact project records instead of generating directory scopes. */
   onlyProjects?: boolean;
   placeholder?: string;
   disabled?: boolean;
@@ -65,22 +66,25 @@ export function ProjectScopePicker({
   inline = false,
   showFullPath = false,
 }: ProjectScopePickerProps) {
-  // Memoise so we don't rebuild the trie on every parent re-render. The
-  // input list reference changes whenever `projects` is reloaded, which
-  // is rare relative to render frequency.
-  const options = flattenForOptions(buildScopeTree(projects)).flatMap((option) => {
-    const leaves = [...new Map(projects.filter((project) => project.directory === option.path)
-      .map((project) => [project.key ?? project.directory, project])).values()];
-    const label = `${INDENT.repeat(option.depth)}${showFullPath ? option.path : shortPath(option.path)}`;
-    const scope = { value: `${scopePrefix}${option.path}`, label: `${label}${option.projectCount > 1 ? ` (${option.projectCount} projects)` : ''}` };
-    const projectOptions = leaves.map((project) => ({
-      value: project.key ?? project.directory,
-      label: `${label}${project.remoteName ? ` · ${project.remoteName}` : ''}`,
-    }));
-    if (onlyProjects) return projectOptions;
-    if (!scopePrefix && !leaves.some((project) => project.key)) return [scope];
-    return [...(!leaves.length || option.projectCount > 1 ? [scope] : []), ...projectOptions];
+  const projectOption = (project: ProjectScopePickerProps['projects'][number], label: string) => ({
+    value: project.key ?? project.directory,
+    label: `${label}${project.remoteName ? ` · ${project.remoteName}` : ''}`,
   });
+  // The scope tree reconstructs paths and omits its virtual root. Neither is
+  // appropriate when selecting an exact project record.
+  const options = onlyProjects
+    ? [...new Map(projects.map(project => [project.key ?? project.directory, project])).values()]
+        .sort((a, b) => a.directory.localeCompare(b.directory))
+        .map(project => projectOption(project, showFullPath ? project.directory : shortPath(project.directory)))
+    : flattenForOptions(buildScopeTree(projects)).flatMap((option) => {
+        const leaves = [...new Map(projects.filter((project) => project.directory === option.path)
+          .map((project) => [project.key ?? project.directory, project])).values()];
+        const label = `${INDENT.repeat(option.depth)}${showFullPath ? option.path : shortPath(option.path)}`;
+        const scope = { value: `${scopePrefix}${option.path}`, label: `${label}${option.projectCount > 1 ? ` (${option.projectCount} projects)` : ''}` };
+        const projectOptions = leaves.map(project => projectOption(project, label));
+        if (!scopePrefix && !leaves.some((project) => project.key)) return [scope];
+        return [...(!leaves.length || option.projectCount > 1 ? [scope] : []), ...projectOptions];
+      });
 
   const unavailable = !!value && !options.some((option) => option.value === value);
 
