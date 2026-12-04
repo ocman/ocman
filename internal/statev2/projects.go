@@ -14,6 +14,14 @@ type ProjectSummary struct {
 	TotalCost                               float64
 }
 
+// projectVersionQuery is the owner reader's watermark statement. The maximum
+// of each owned instance's newest outbox row equals the maximum over the
+// owner's outbox rows, and every per-instance lookup seeks the
+// change_outbox_instance index. Cost scales with the owner's instance count,
+// not with other owners' interleaved outbox traffic.
+const projectVersionQuery = `SELECT COALESCE(MAX((SELECT MAX(c.sequence) FROM change_outbox c
+	WHERE c.instance_id=i.id)),0) FROM instance i WHERE i.owner_id=?`
+
 // ProjectVersion is a durable invalidation watermark. It is sampled before a
 // project refresh so a concurrent commit can only cause an extra refresh.
 func (d *DB) ProjectVersion(ctx context.Context, owner string) (int64, error) {
@@ -21,8 +29,7 @@ func (d *DB) ProjectVersion(ctx context.Context, owner string) (int64, error) {
 		return 0, fmt.Errorf("statev2: project owner is required")
 	}
 	var version int64
-	err := d.reader().QueryRowContext(ctx, `SELECT COALESCE((SELECT c.sequence FROM change_outbox c
-		JOIN instance i ON i.id=c.instance_id WHERE i.owner_id=? ORDER BY c.sequence DESC LIMIT 1),0)`, owner).Scan(&version)
+	err := d.reader().QueryRowContext(ctx, projectVersionQuery, owner).Scan(&version)
 	return version, err
 }
 

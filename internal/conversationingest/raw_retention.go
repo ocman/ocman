@@ -10,8 +10,10 @@ import (
 
 func (m *Module) runRawHistoryRetention(ctx context.Context) {
 	const name = "raw conversation history retention"
+	const outboxName = "conversation outbox retention"
 	const interval = 5 * time.Minute
 	defer module.StopSchedule(ctx, name)
+	defer module.StopSchedule(ctx, outboxName)
 	timer := time.NewTimer(time.Minute)
 	defer timer.Stop()
 	for {
@@ -21,7 +23,21 @@ func (m *Module) runRawHistoryRetention(ctx context.Context) {
 		case <-timer.C:
 		}
 		module.Scheduled(ctx, name, interval, m.sweepRawHistory)
+		module.Scheduled(ctx, outboxName, interval, m.pruneChangeOutbox)
 		timer.Reset(interval)
+	}
+}
+
+func (m *Module) pruneChangeOutbox(ctx context.Context) {
+	deleted, err := m.deps.Store.PruneChangeOutbox(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			log.WithError(err).Warn("change outbox prune failed")
+		}
+		return
+	}
+	if deleted > 0 {
+		log.WithField("rows", deleted).Info("change outbox prune slice processed")
 	}
 }
 

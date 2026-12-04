@@ -3,6 +3,56 @@ title: Profiling
 weight: 8
 ---
 
+## Change outbox watermark read and pruning, December 4, 2026
+
+`change_outbox` grew forever and had no index beyond its AUTOINCREMENT
+sequence. The projects-index invalidation watermark (`statev2.ProjectVersion`)
+was a sequence-desc scan that stopped at the first row of the reading owner,
+so an owner whose own traffic stopped walked every newer interleaved row of
+every other owner. The read gates the durable projects cache, and a
+mismatch reruns the per-session `Projects()` aggregate.
+
+Fixes:
+
+- Migration v27 appends `change_outbox(instance_id, sequence)`. The owner
+  reader now takes the maximum of each owned instance's newest row - one
+  covering-index seek per instance - instead of scanning shared history. The
+  plan test locks `SEARCH c USING COVERING INDEX change_outbox_instance` and
+  rejects the table scan and the temporary sorter.
+- The scheduled raw-retention worker also prunes the outbox. A row is
+  deletable only while its own instance has a strictly higher row, so the
+  newest row per instance, per owner and global survive; `ProjectVersion`
+  for any owner is unchanged by pruning (either still the same value, or a
+  still-correct higher one). Deletion runs oldest-first at 5,000 rows per
+  `DELETE` and four statements per pass, yielding between statements when
+  ingestion holds the writer.
+
+Apple M4 Max, production driver, temporary WAL databases, interleaved runs
+at `-benchtime=200x -count=3` (drain: `-benchtime=1x`). Fixture: 8 owners x
+4 instances, interleaved outbox rows, watermark read for the owner whose
+traffic stopped at 10% of the stream:
+
+| Outbox rows | Lagging-owner watermark read | Prune drain | Caught-up pass |
+|---:|---:|---:|---:|
+| 50,000 | 12.9–13.1 ms → 16.3–18.0 µs | ~110 ms (first pass) | 39.9–41.5 µs |
+| 200,000 | 53.0–54.7 ms → 16.8–18.9 µs | ~456 ms (first pass) | 39.4–40.6 µs |
+
+The read is now instance-sized rather than traffic-sized; before, it scaled
+linearly with total outbox rows. Drain numbers cover the full first catch-up
+(49,968 and 199,968 prunable rows at ~2.2 µs per row across 10–40
+separately journalled statements); a running server removes at most 20,000
+rows per 5-minute pass. These are read timings and sweep costs, not a
+measured backend CPU reduction. The plan test failed before the migration,
+and retention tests pin the per-owner watermark invariant, the per-statement
+budget, single-row and empty no-ops, and invalidation by a fresh commit.
+
+```sh
+go test ./internal/statev2 -run 'TestProjectVersionSeeks|TestOutbox' -count=1
+go test ./internal/statev2 -run '^$' -bench '^BenchmarkProjectVersionRead$' -benchtime=200x -count=3
+go test ./internal/statev2 -run '^$' -bench '^BenchmarkOutboxPrune' -benchtime=200x -count=3
+go test ./internal/statev2 -run '^$' -bench 'BenchmarkOutboxPrune/.*-drain' -benchtime=1x -count=3
+```
+
 ## Incremental sidebar attention, December 4, 2026
 
 The stream commit still rebuilt sidebar attention over every retained message

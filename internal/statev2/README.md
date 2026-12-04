@@ -103,7 +103,9 @@ Only acknowledge upstream input after `Commit` succeeds. Each commit appends a
 `change_outbox` row; readers use its highest sequence as a cache revision. The
 outbox is not a queue of executable turn-end events. Reconstructing history must never directly dispatch follow-up
 messages, permissions, routines, or plugin actions. Completion reconciliation
-will need separate idempotent application receipts.
+will need separate idempotent application receipts. The owner watermark read
+seeks `(instance_id, sequence)` per owned instance, and retention prunes rows
+below an instance's newest row, so neither scales with retained outbox size.
 
 ## Retention
 
@@ -116,7 +118,9 @@ statev2 has no purge operation. Schema v20 dropped the never-written
 The raw history sweep expires `message.extensions.native.Data` for
 OpenCode v2 records and compressed session replay snapshots for Claude Code
 and Codex. It never removes normalized messages, parts, or data in a provider
-database. See the [configuration guide](../../docs/configuration/_index.md#raw-conversation-history-retention)
+database. The same scheduled worker prunes `change_outbox` rows below an
+instance's newest row, which leaves every owner's watermark and the global
+revision unchanged. See the [configuration guide](../../docs/configuration/_index.md#raw-conversation-history-retention)
 for timing and retention guarantees.
 
 ## Application integration
