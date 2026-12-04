@@ -11,6 +11,15 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 )
 
+func (m *Module) writeSavedLinks(w http.ResponseWriter, r *http.Request, t Target) {
+	links, err := m.links(r.Context(), t.Platform, t.SessionID)
+	if err != nil {
+		http.Error(w, "Could not load linked PRs", http.StatusInternalServerError)
+		return
+	}
+	httpx.WriteJSON(w, map[string]any{"pullRequests": filterLinks(links, r.URL.Query())})
+}
+
 func remoteSidebarTarget(r *http.Request) (Target, bool) {
 	q := r.URL.Query()
 	platform := q.Get("platform")

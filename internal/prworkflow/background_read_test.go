@@ -2,12 +2,49 @@ package prworkflow
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
 )
+
+func TestSavedSidebarLinksDoNotReadForgeMetadata(t *testing.T) {
+	for _, remote := range []bool{false, true} {
+		name := "local"
+		if remote {
+			name = "remote"
+		}
+		t.Run(name, func(t *testing.T) {
+			x := ownerFixture(t)
+			x.link(t)
+			l := ownerLink(t, x)
+			x.m.d.Target = func(http.ResponseWriter, *http.Request, string) (Target, bool) {
+				t.Fatal("saved sidebar links opened the session")
+				return Target{}, false
+			}
+			path := "pull-requests?sidebar=1&snapshot=true"
+			if remote {
+				x.m.d.SidebarLinks = func(string) ([]platforms.PullRequestSidebarLink, bool) {
+					return []platforms.PullRequestSidebarLink{{SessionID: l.SessionID, Remote: l.Remote, Number: l.Number, PR: l.PR}}, true
+				}
+				path += "&platform=r-box:opencode"
+			} else {
+				path += "&platform=" + l.Platform
+			}
+			before := x.f.reads
+			w := x.request(t, path, "", http.StatusOK)
+			var result struct{ PullRequests []Link }
+			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || len(result.PullRequests) != 1 || result.PullRequests[0].PR.Title != l.PR.Title {
+				t.Fatalf("expected the saved PR: %s (%v)", w.Body, err)
+			}
+			if x.f.reads != before {
+				t.Fatal("saved sidebar links waited for a forge lookup")
+			}
+		})
+	}
+}
 
 func TestBackgroundReadDoesNotWaitForForgeMetadata(t *testing.T) {
 	x := newFixture(t)

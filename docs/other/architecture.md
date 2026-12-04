@@ -546,6 +546,8 @@ Feature-specific designs live with their feature documentation:
   `prworkflow` owns session PR links, feedback drafts and opt-in watches that
   queue follow-ups. Durable changes invalidate browser PR and task views through
   the existing owner-qualified session-change SSE channel.
+  The sidebar reads saved links from SQLite or the hub's remote snapshot before
+  requesting live forge metadata asynchronously.
   Explicit linked-PR refreshes reuse fetched metadata to process active watches
   immediately on the session owner, without waiting for the periodic sweep.
   Checks and due feedback are refreshed too; forge rate-limit deadlines still apply.

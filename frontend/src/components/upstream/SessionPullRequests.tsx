@@ -25,27 +25,46 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
   const [mergedExpanded, setMergedExpanded] = useState(false);
   const mergedId = useId();
   const mounted = useRef(true);
+  const loadVersion = useRef(0);
+  const lastSaved = useRef<string | null>(null);
   const lastRefresh = useRef(refreshVersion);
   const confirm = useConfirm();
-  const load = useCallback(async (refresh = false) => {
-    const result = await prWorkflowApi.links(sessionId, platform, refresh);
-    if (mounted.current) {
-      setLinks(result.pullRequests);
+  const load = useCallback((refresh = false) => {
+    const version = ++loadVersion.current;
+    const current = () => mounted.current && version === loadVersion.current;
+    return prWorkflowApi.links(sessionId, platform, refresh).then(({ pullRequests }) => {
+      if (!current()) return;
       setError('');
-      onLinksLoaded?.(result.pullRequests);
-    }
+      // Re-reading an unchanged snapshot must not replace live metadata with
+      // older saved status while the next forge request runs.
+      const saved = refresh ? null : JSON.stringify(pullRequests);
+      if (refresh || saved !== lastSaved.current) {
+        setLinks(pullRequests);
+        onLinksLoaded?.(pullRequests);
+      }
+      if (!refresh) lastSaved.current = saved;
+      if (!refresh && pullRequests.length > 0) {
+        void prWorkflowApi.metadata(sessionId, platform).then((result) => {
+          if (current()) setLinks(result.pullRequests);
+        }).catch(() => {
+          if (current()) setError('Could not refresh linked PRs.');
+        });
+      }
+    }).catch(() => {
+      if (current()) setError(refresh || lastSaved.current !== null ? 'Could not refresh linked PRs.' : 'Could not load linked PRs.');
+    });
   }, [sessionId, platform, onLinksLoaded]);
   useSessionLiveRefresh(sessionId, platform, load);
   useEffect(() => {
     mounted.current = true;
-    void load().catch(() => { if (mounted.current) setError('Could not load linked PRs.'); });
-    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load().catch(() => { if (mounted.current) setError('Could not refresh linked PRs.'); }); }, 60_000);
+    void load();
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 60_000);
     return () => { mounted.current = false; window.clearInterval(timer); };
   }, [load, linksVersion]);
   useEffect(() => {
     if (lastRefresh.current === refreshVersion) return;
     lastRefresh.current = refreshVersion;
-    void load(true).catch(() => { if (mounted.current) setError('Could not refresh linked PRs.'); });
+    void load(true);
   }, [load, refreshVersion]);
   const run = async (action: () => Promise<unknown>, reload = true) => {
     setBusy(true); setError('');

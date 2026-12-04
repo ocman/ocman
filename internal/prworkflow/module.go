@@ -62,6 +62,13 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 		m.listRemoteSidebar(w, r, t)
 		return
 	}
+	q := r.URL.Query()
+	if platform := q.Get("platform"); q.Get("sidebar") == "1" && q.Get("snapshot") == "true" && platform != "" {
+		// Like the remote sidebar snapshot, this display read uses the exact
+		// owner-qualified key without opening a session or taking the watch lock.
+		m.writeSavedLinks(w, r, Target{Platform: platform, SessionID: r.PathValue("id")})
+		return
+	}
 	t, ok := m.d.Target(w, r, r.PathValue("id"))
 	if !ok {
 		return
@@ -71,18 +78,15 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 	}
 	// Passive reads use durable state without waiting for the workflow mutex
 	// or contacting a forge.
-	q := r.URL.Query()
 	if q.Get("background") == "true" || q.Get("snapshot") == "true" {
-		links, err := m.links(r.Context(), t.Platform, t.SessionID)
-		if err != nil {
-			http.Error(w, "Could not load linked PRs", http.StatusInternalServerError)
-			return
-		}
-		httpx.WriteJSON(w, map[string]any{"pullRequests": filterLinks(links, q)})
+		m.writeSavedLinks(w, r, t)
 		return
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	refresh := refreshRequested(q)
+	if q.Get("sidebar") != "1" || refresh {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+	}
 	links, err := m.links(r.Context(), t.Platform, t.SessionID)
 	if err != nil {
 		http.Error(w, "Could not load linked PRs", http.StatusInternalServerError)
@@ -90,7 +94,6 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 	}
 	// Filter before forge reads so one PR costs one lookup.
 	links = filterLinks(links, q)
-	refresh := refreshRequested(q)
 	for i := range links {
 		if f, ok := m.d.ResolveForge(links[i].Remote); ok {
 			ctx := github.WithCache(r.Context())

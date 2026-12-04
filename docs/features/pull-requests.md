@@ -70,10 +70,14 @@ catch comment edits that do not update the PR timestamp. Missing
 timestamps keep the full-read behavior. GitHub background reads share the same
 one-minute response cache as the sidebar and previews.
 
-The linked-PR pane refreshes once per minute while the document is visible.
+The linked-PR pane shows saved cards first, from the local database or the hub's
+synced snapshot for a remote session. The browser then requests current forge
+metadata separately. A slow forge does not delay the saved cards. The pane
+refreshes once per minute while the document is visible.
 The sidebar **Refresh** control refreshes both the PR list and linked PRs,
 explicitly revalidating GitHub metadata within the shared request budget.
-Reopening the pane uses the cached read path.
+Reopening the pane shows saved cards first and uses the cached forge read path
+for the background update.
 If a newly loaded link is missing from its project's PR list, the pane fetches
 that repository's list once with `refresh=1`, bypassing the backend cache too.
 It waits for any older list request first and keeps the current filters and page.

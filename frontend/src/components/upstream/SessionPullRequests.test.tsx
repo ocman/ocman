@@ -10,16 +10,36 @@ import { SessionPullRequests } from './SessionPullRequests';
 import { __handleSessionChangedForTests } from '../../lib/useGlobalEvents';
 import { usePRChecks } from '../../lib/usePRChecks';
 
-vi.mock('../../lib/prWorkflowApi', () => ({ prWorkflowApi: { links: vi.fn(), change: vi.fn(), feedback: vi.fn() } }));
+vi.mock('../../lib/prWorkflowApi', () => ({ prWorkflowApi: { links: vi.fn(), metadata: vi.fn(), change: vi.fn(), feedback: vi.fn() } }));
 vi.mock('../../lib/usePRChecks', async (original) => ({ ...await original<typeof import('../../lib/usePRChecks')>(), usePRChecks: vi.fn() }));
 const confirm = vi.fn();
 const upstream = { remote: 'origin', host: 'github.com', type: 'github' as const, repo: 'team/repo' };
 const link: PRLink = { platform: 'r-box:opencode', sessionId: 's1', remoteId: 'box', directory: '/repo', remote: upstream, number: 42, watching: false, pr: { number: 42, title: 'Improve authentication', body: '', author: 'dries', status: 'open', url: 'https://github.com/team/repo/pull/42', branch: 'feature', updatedAt: '', host: 'github.com', repo: 'team/repo', labels: [], assignees: [], requestedReviewers: [], crossFork: false } };
 function mount() { return render(<MemoryRouter><ConfirmContext.Provider value={confirm}><SessionPullRequests sessionId="s1" platform="r-box:opencode" /></ConfirmContext.Provider></MemoryRouter>); }
-beforeEach(() => { vi.resetAllMocks(); vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link] }); vi.mocked(prWorkflowApi.change).mockResolvedValue(link); vi.mocked(prWorkflowApi.feedback).mockResolvedValue({ prompt: 'Investigate the failed tests. Do not merge.' }); confirm.mockResolvedValue(true); });
+beforeEach(() => { vi.resetAllMocks(); vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link] }); vi.mocked(prWorkflowApi.metadata).mockImplementation(() => new Promise(() => {})); vi.mocked(prWorkflowApi.change).mockResolvedValue(link); vi.mocked(prWorkflowApi.feedback).mockResolvedValue({ prompt: 'Investigate the failed tests. Do not merge.' }); confirm.mockResolvedValue(true); });
 
 describe('SessionPullRequests', () => {
   beforeEach(() => { vi.mocked(usePRChecks).mockReturnValue({ state: 'unknown', checks: [], loaded: true, loading: false, error: false }); });
+  it('renders saved PRs while live metadata is still pending', async () => {
+    let finish!: (result: { pullRequests: PRLink[] }) => void;
+    vi.mocked(prWorkflowApi.metadata).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    mount();
+    expect(await screen.findByRole('link', { name: '#42 Improve authentication' })).toBeVisible();
+    expect(prWorkflowApi.metadata).toHaveBeenCalled();
+    await act(async () => finish({ pullRequests: [{ ...link, pr: { ...link.pr, status: 'merged' } }] }));
+    expect(screen.getByRole('button', { name: 'Merged PRs (1)' })).toBeVisible();
+  });
+  it('does not restore an unlinked PR when an older metadata request finishes', async () => {
+    let finish!: (result: { pullRequests: PRLink[] }) => void;
+    vi.mocked(prWorkflowApi.metadata).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    mount();
+    const unlink = await screen.findByRole('button', { name: 'Unlink' });
+    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [] });
+    fireEvent.click(unlink);
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Linked pull requests' })).not.toBeInTheDocument());
+    await act(async () => finish({ pullRequests: [link] }));
+    expect(screen.queryByRole('link', { name: '#42 Improve authentication' })).not.toBeInTheDocument();
+  });
   function greenPR() {
     vi.mocked(usePRChecks).mockReturnValue({ state: 'success', checks: [], loaded: true, loading: false, error: false });
     const ready = { ...link, pr: { ...link.pr, mergeable: true, headSha: 'abc' } };

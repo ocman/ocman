@@ -11,7 +11,7 @@ import { queryClient } from '../../lib/queryClient';
 import { useUpstreamPreferences } from '../../lib/upstreamPreferences';
 import { __handleSessionChangedForTests } from '../../lib/useGlobalEvents';
 
-vi.mock('../../lib/prWorkflowApi', () => ({ prWorkflowApi: { links: vi.fn() } }));
+vi.mock('../../lib/prWorkflowApi', () => ({ prWorkflowApi: { links: vi.fn(), metadata: () => new Promise(() => {}) } }));
 vi.mock('../../lib/useGitInfo', () => ({ useGitInfo: () => ({ infos: {} }) }));
 vi.mock('./LinkedPRStatus', () => ({ LinkedPRStatus: () => null }));
 vi.mock('./PRRow', () => ({ PRRow: ({ pr }: { pr: api.PR }) => <li>{pr.title}</li> }));
