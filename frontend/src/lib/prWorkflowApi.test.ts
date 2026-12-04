@@ -18,6 +18,11 @@ it('qualifies session reads and mutations by platform and handles empty unlink r
   prWorkflowApi.change('s1', 'r-box:opencode', { action: 'unlink', number: 42 });
   expect(postJSON).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ action: 'unlink' }), { parseJSON: false });
 });
+it('requests the owner-scoped sidebar snapshot with cancellation', () => {
+  const signal = new AbortController().signal;
+  prWorkflowApi.snapshot('s/1', 'r-box:opencode', signal);
+  expect(fetchJSON).toHaveBeenCalledWith('/api/session/s%2F1/pull-requests?platform=r-box%3Aopencode&sidebar=1&snapshot=true', signal);
+});
 it('prepares feedback only for the selected linked PR', () => {
   const link = { number: 42, remote: { host: 'github.com', repo: 'team/repo' } } as PRLink;
   prWorkflowApi.feedback('s1', 'r-box:opencode', link, 'feedback');

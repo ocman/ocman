@@ -42,6 +42,10 @@ func (m *Module) listRemoteSidebar(w http.ResponseWriter, r *http.Request, t Tar
 	}
 	q := r.URL.Query()
 	links = filterLinks(links, q)
+	if q.Get("snapshot") == "true" {
+		httpx.WriteJSON(w, map[string]any{"pullRequests": links})
+		return
+	}
 	ctx := github.WithCache(r.Context())
 	if refreshRequested(q) {
 		ctx = github.WithRefresh(ctx)

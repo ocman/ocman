@@ -69,15 +69,16 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 	if m.forward(w, r, t, "list") {
 		return
 	}
-	// Composer counts read durable state, never forge metadata or the sweep's
-	// mutex. A slow forge must not hide work that the sidebar already counts.
-	if r.URL.Query().Get("background") == "true" {
+	// Passive reads use durable state without waiting for the workflow mutex
+	// or contacting a forge.
+	q := r.URL.Query()
+	if q.Get("background") == "true" || q.Get("snapshot") == "true" {
 		links, err := m.links(r.Context(), t.Platform, t.SessionID)
 		if err != nil {
 			http.Error(w, "Could not load linked PRs", http.StatusInternalServerError)
 			return
 		}
-		httpx.WriteJSON(w, map[string]any{"pullRequests": filterLinks(links, r.URL.Query())})
+		httpx.WriteJSON(w, map[string]any{"pullRequests": filterLinks(links, q)})
 		return
 	}
 	m.mu.Lock()
@@ -88,8 +89,8 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Filter before forge reads so one PR costs one lookup.
-	links = filterLinks(links, r.URL.Query())
-	refresh := refreshRequested(r.URL.Query())
+	links = filterLinks(links, q)
+	refresh := refreshRequested(q)
 	for i := range links {
 		if f, ok := m.d.ResolveForge(links[i].Remote); ok {
 			ctx := github.WithCache(r.Context())

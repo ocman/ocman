@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, type Session } from '../../lib/api';
+import { prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
 import { SidebarSessionRow } from './SidebarSessionRow';
 import { SidebarSessionPreview, SidebarSessionPreviewGroup } from './SidebarSessionPreview';
 
@@ -19,14 +21,15 @@ function renderRow(overrides: Partial<Session> = {}, { dirty = false, draft = fa
     title, status: 'done', timeCreated: created, timeUpdated: updated, lastMessageAt: lastMessage,
     branch: 'feat/session-sync', remoteId: 'r1', remoteName: 'studio-mini', stale: true, ...overrides,
   };
-  render(<MemoryRouter><SidebarSessionRow session={session as Session} active={active} activeId="preview"
+  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><SidebarSessionRow session={session as Session} active={active} activeId="preview"
     activeDisplayStatus="busy" archiving={false} draft={draft} syntheticDraft={syntheticDraft} debugMode={false}
     gitInfo={dirty ? { branch: 'feat/session-sync', dirty, ahead: 1, behind: 0 } : undefined}
     onNavigateToSession={vi.fn()} onArchiveSession={vi.fn()} onPinSession={vi.fn()} />
-  </MemoryRouter>);
+  </MemoryRouter></QueryClientProvider>);
   return screen.getByRole('button', { name: /Refactor session sync/ });
 }
 
+beforeEach(() => { vi.spyOn(prWorkflowApi, 'snapshot').mockResolvedValue({ pullRequests: [] }); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 it('hands off an open preview instantly and restores the dwell after dismissal', () => {
@@ -111,6 +114,63 @@ it('opens immediately on row focus and dismisses on Escape without moving focus'
   expect(screen.queryByRole('tooltip')).toBeNull();
 });
 
+it.each([false, true])('shows session details before loading linked PRs (unsent follow-up: %s)', async (draft) => {
+  let resolve!: (value: { pullRequests: PRLink[] }) => void;
+  vi.mocked(prWorkflowApi.snapshot).mockReturnValue(new Promise(res => { resolve = res; }));
+  const row = renderRow({ platform: 'r-box:opencode' }, { draft });
+  expect(prWorkflowApi.snapshot).not.toHaveBeenCalled();
+
+  act(() => row.focus());
+  const card = within(screen.getByTestId('sidebar-session-preview'));
+  expect(card.getByText(title)).toBeVisible();
+  expect(card.getByText('Loading pull requests…')).toBeVisible();
+  expect(prWorkflowApi.snapshot).toHaveBeenCalledExactlyOnceWith('preview', 'r-box:opencode', expect.any(AbortSignal));
+
+  const statuses = ['merged', 'open', 'draft', 'closed', 'open'] as const;
+  const pullRequests = statuses.map((status, index) => ({
+    number: 42 + index, pr: { title: `PR title ${42 + index}`, status }, remote: { host: 'code.example.com', repo: 'team/repo' },
+  }) as PRLink);
+  resolve({ pullRequests });
+  expect(await card.findByText('#42 PR title 42')).toBeVisible();
+  expect(card.getByText('Linked pull requests (last known)')).toBeVisible();
+  const items = card.getAllByRole('listitem');
+  for (const [index, icon] of ['bi-check2-circle', 'bi-signpost-split', 'bi-pencil', 'bi-x-circle'].entries()) {
+    expect(items[index].firstElementChild).toHaveClass(icon);
+    expect(items[index].firstElementChild).toHaveAttribute('aria-hidden', 'true');
+    expect(within(items[index]).getByText(statuses[index])).toBeVisible();
+  }
+  expect(card.getByText('+1 more in the session')).toBeVisible();
+  expect(card.queryByText('Loading pull requests…')).toBeNull();
+});
+
+it('omits the PR section when the session has no linked pull requests', async () => {
+  const row = renderRow();
+  act(() => row.focus());
+  const card = within(screen.getByTestId('sidebar-session-preview'));
+  expect(card.getByText('Loading pull requests…')).toBeVisible();
+  await waitFor(() => expect(card.queryByText(/Linked pull requests/)).toBeNull());
+  expect(card.getByText(title)).toBeVisible();
+});
+
+it('cancels the PR request when the preview closes', () => {
+  vi.mocked(prWorkflowApi.snapshot).mockReturnValue(new Promise(() => {}));
+  const row = renderRow();
+  act(() => row.focus());
+  const signal = vi.mocked(prWorkflowApi.snapshot).mock.calls[0][2];
+  expect(signal?.aborted).toBe(false);
+  fireEvent.keyDown(row, { key: 'Escape' });
+  expect(signal?.aborted).toBe(true);
+});
+
+it('keeps session details visible when PRs are unavailable', async () => {
+  vi.mocked(prWorkflowApi.snapshot).mockRejectedValue(new Error('offline'));
+  const row = renderRow();
+  act(() => row.focus());
+  const card = within(screen.getByTestId('sidebar-session-preview'));
+  expect(await card.findByText('Pull requests unavailable.')).toBeVisible();
+  expect(card.getByText(title)).toBeVisible();
+});
+
 it('labels a prepared draft timestamp as creation, not start', () => {
   const row = renderRow({}, { draft: true, syntheticDraft: true });
   act(() => row.focus());
@@ -118,6 +178,7 @@ it('labels a prepared draft timestamp as creation, not start', () => {
   expect(card.getByText('Draft created')).toBeVisible();
   expect(card.queryByText('Started')).toBeNull();
   expect(card.getByText(/Dec 1, (?:2026, )?14:32/)).toBeVisible();
+  expect(prWorkflowApi.snapshot).not.toHaveBeenCalled();
 });
 
 it('still prefetches an inactive session when the pointer moves from its Git hint to its title', async () => {

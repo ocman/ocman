@@ -32,6 +32,11 @@ an upstream and enter the PR number. Links are persisted with the session's
 platform, owning machine, repository and PR number. Launching a session or
 worktree from a PR also saves its link. Multiple PRs can be linked to one session.
 
+Hover or focus a session row in the sidebar to preview its linked PRs and their
+last known statuses. The preview reads saved links without contacting the forge
+and hides the PR section when there are no links. Open **PRs & Issues** for
+current forge details.
+
 Project PR rows show **Open session** for associated sessions on that machine,
 including sessions in sibling worktrees. If several sessions share a PR, each
 has its own link. These links preserve the session's platform and remote owner
@@ -176,6 +181,7 @@ owners fail closed, just as in the dashboard.
 flowchart LR
     UI[Setup and session PR pane] --> Setup[sourcecontrol]
     UI --> Workflow[prworkflow]
+    Preview[Session popover] -->|saved links only| Workflow
     MCP[Agent pull_requests tool] -->|session and optional explicit repository| Workflow
     MCP --> Launch
     Launch[projectforge lists and launches] --> Workflow
@@ -203,6 +209,8 @@ flowchart LR
   two-minute watch worker. It persists snapshots and pending notices separately
   from conversations. The hub reads forge metadata; owner disconnection never
   routes checkout or session work to another machine.
+- The session popover reads saved links from local storage or the hub's synced
+  remote snapshot, without taking the watch lock or fetching forge metadata.
 - Project PR lists join durable session links by forge host, repository and PR
   number, scoped to the selected machine. The server reads each registered
   platform's reverse index through `prworkflow`; remote reads use the owning
@@ -214,7 +222,7 @@ flowchart LR
   The linked-PR badge reads checks through a session-qualified endpoint using
   the saved repository identity, including for links created from an upstream.
 - Watch reads reuse GitHub's credential-scoped one-minute transport cache with
-  sidebar and preview reads. Head/metadata timestamps gate feedback pagination,
+  live PR detail and link-preview reads. Head/metadata timestamps gate feedback pagination,
   with a ten-minute safety reread. Quiet settled PRs slow to five-minute due
   times on the two-minute worker. Provider rate limits pause the host without
   exhausting a watch's read-failure allowance. Terminal PRs skip checks/feedback.

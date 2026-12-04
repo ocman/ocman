@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SessionSidebar, type SidebarProjectGroup } from './SessionSidebar';
 import { SidebarSessionRow } from './SidebarSessionRow';
 import type { GitInfo, Session } from '../../lib/api';
@@ -91,7 +92,10 @@ function renderSidebar(
       onClientSelect={vi.fn()}
     />;
   const tree = (updates: Partial<SessionSidebarProps> = {}) => <MemoryRouter initialEntries={[path]}><Location />{cloneElement(element, updates)}</MemoryRouter>;
-  const view = render(tree());
+  const queryClient = new QueryClient();
+  const view = render(tree(), {
+    wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>,
+  });
   return { ...view, update: (updates: Partial<SessionSidebarProps>) => view.rerender(tree(updates)) };
 }
 

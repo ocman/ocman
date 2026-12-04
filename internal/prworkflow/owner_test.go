@@ -75,8 +75,14 @@ func TestSidebarLinkedPRReadsDoNotCallOwner(t *testing.T) {
 	bridge.err = platforms.ErrRemoteOffline
 	const sidebar = "?platform=r-box:opencode&sidebar=1"
 	hub.request(t, "pull-requests"+sidebar, "", http.StatusServiceUnavailable)
+	hub.request(t, "pull-requests"+sidebar+"&snapshot=true", "", http.StatusServiceUnavailable)
 	hub.request(t, "pull-request-checks"+sidebar+"&number=0", "", http.StatusBadRequest)
 	hub.m.d.SidebarLinks = func(string) ([]platforms.PullRequestSidebarLink, bool) { return snapshot, true }
+	before := hub.f.reads
+	saved := hub.request(t, "pull-requests"+sidebar+"&snapshot=true", "", http.StatusOK)
+	if !strings.Contains(saved.Body.String(), snapshot[0].PR.Title) || !strings.Contains(saved.Body.String(), "r-box:opencode") || hub.f.reads != before {
+		t.Fatalf("expected saved remote PR without a live read, got %s (%d new reads)", saved.Body, hub.f.reads-before)
+	}
 	listed := hub.request(t, "pull-requests"+sidebar+"&refresh=true", "", http.StatusOK)
 	if !strings.Contains(listed.Body.String(), "Metadata from hub") || !strings.Contains(listed.Body.String(), "r-box:opencode") {
 		t.Fatalf("links = %s", listed.Body)

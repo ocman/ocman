@@ -1,9 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { RelativeTime } from '../../components/RelativeTime';
 import { StatusBadge } from '../../components/StatusBadge';
 import { Tooltip } from '../../components/Tooltip';
 import type { Session } from '../../lib/api';
 import { formatExactDate } from '../../lib/format';
+import { prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
 import './SidebarSessionPreview.css';
 
 const PREVIEW_DELAY_MS = 350;
@@ -47,6 +49,38 @@ function PreviewTime({ value, relative }: { value: number; relative?: boolean })
   </time>;
 }
 
+const MAX_PREVIEW_PRS = 4;
+const PR_STATUS_ICON: Record<PRLink['pr']['status'], string> = {
+  open: 'bi-signpost-split',
+  draft: 'bi-pencil',
+  merged: 'bi-check2-circle',
+  closed: 'bi-x-circle',
+};
+
+function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>) {
+  const { data, isPending, isError } = useQuery({
+    queryKey: ['sidebar-session-preview-prs', platform, id],
+    queryFn: ({ signal }) => prWorkflowApi.snapshot(id, platform, signal),
+    retry: false,
+  });
+  const links = data?.pullRequests ?? [];
+  if (!links.length && !isPending && !isError) return null;
+
+  return <div className="session-preview-prs">
+    <div className="session-preview-label">Linked pull requests{links.length > 0 && ' (last known)'}</div>
+    {isPending && <div>Loading pull requests…</div>}
+    {isError && <div>{links.length ? 'Pull request status may be outdated.' : 'Pull requests unavailable.'}</div>}
+    {links.length > 0 && <ul>
+      {links.slice(0, MAX_PREVIEW_PRS).map(({ number, pr, remote }) => <li key={`${remote.host}/${remote.repo}#${number}`}>
+        <i className={`bi ${PR_STATUS_ICON[pr.status]} session-preview-pr-icon session-preview-pr-icon-${pr.status}`} aria-hidden="true" />
+        <span className="session-preview-pr-title">#{number} {pr.title}</span>
+        <span className="session-preview-pr-status">{pr.status}</span>
+      </li>)}
+      {links.length > MAX_PREVIEW_PRS && <li>+{links.length - MAX_PREVIEW_PRS} more in the session</li>}
+    </ul>}
+  </div>;
+}
+
 interface Props {
   session: Session;
   title: string;
@@ -76,6 +110,7 @@ function PreviewContent({ session, title, projectRoot, branch, status, activityA
       <dt>{syntheticDraft ? 'Draft created' : 'Started'}</dt><dd><PreviewTime value={session.timeCreated} /></dd>
       <dt>Last active</dt><dd><PreviewTime value={activityAt} relative /></dd>
     </dl>
+    {!syntheticDraft && session.id && session.platform && <PreviewPullRequests id={session.id} platform={session.platform} />}
   </>;
 }
 
