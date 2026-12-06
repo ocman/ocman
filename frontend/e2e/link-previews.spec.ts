@@ -145,8 +145,9 @@ test('PR cards bundle checks and approval with one status lookup', async ({ mock
   await expect(card).toContainText('Not mergeable');
   await expect(card).toContainText('Approved');
   const link = page.getByRole('link', { name: /Launch planning details/ });
-  const badge = link.getByRole('img', { name: 'All checks passed' });
+  const badge = link.getByRole('img', { name: 'PR status: Open, Not mergeable' });
   await expect(badge).toBeVisible();
+  expect(await badge.evaluate((element) => getComputedStyle(element.firstElementChild!, '::before').borderBlockStartStyle)).toBe('solid');
   await link.evaluate(async (anchor) => {
     await document.fonts.ready;
     anchor.closest('p')!.style.width = '14ch';

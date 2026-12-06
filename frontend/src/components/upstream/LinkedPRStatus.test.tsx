@@ -11,7 +11,8 @@ const link = { platform: 'r-box:opencode', sessionId: 's1', remote: { host: 'cod
 beforeEach(() => { vi.mocked(usePRChecks).mockReturnValue({ state: 'failure', checks: [], loaded: true, loading: false, error: false }); });
 it.each(['open', 'draft', 'merged', 'closed'] as const)('uses the shared %s badge and a colored check indicator', (status) => {
   render(<LinkedPRStatus link={{ ...link, pr: { ...link.pr, status } }} />);
-  expect(screen.getByText(status)).toHaveClass(`oc-upstream-status-${status}`);
+  const expected = { open: 'Open, Some checks failed', draft: 'Draft, Some checks failed, Not mergeable', merged: 'Merged', closed: 'Closed' }[status];
+  expect(screen.getByRole('img', { name: `PR status: ${expected}` })).toBeVisible();
   expect(screen.getByRole('img', { name: 'Checks failed' })).toHaveClass('oc-upstream-ci-dot-failure');
   expect(screen.getByText('Watching', { exact: true })).toHaveClass('watching');
 });

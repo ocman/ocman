@@ -52,7 +52,11 @@ A recognized link renders in one of two ways:
 A custom link rule without a provider points at its replacement URL. It appears
 as a compact link by default or a fallback-style card when full cards are on.
 
-GitHub and Forgejo PR cards also show CI status for the PR's head commit.
+PR badges are green for open, purple for merged, and grey for closed. An
+open PR's badge turns yellow while CI is running and red if checks fail.
+A strike-through marks drafts and PRs the forge reports as not mergeable.
+
+GitHub and Forgejo PR cards also show CI details for the PR's head commit.
 They update the sidebar's repository-and-SHA cache, but revalidate completed
 checks when shown rather than trusting an older cached result. Visible non-merged cards check every 5 seconds
 until every check finishes. Rate-limited results never become final cached

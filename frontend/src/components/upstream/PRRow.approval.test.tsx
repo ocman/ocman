@@ -26,7 +26,7 @@ describe('PRRow approval indicator', () => {
   it('keeps the unmergeable slash when an approved PR has conflicts', () => {
     vi.mocked(usePRMergeability).mockReturnValue({ mergeable: false, approved: true });
     render(<PRRow pr={pr} directory="/repo" remoteId="local" remote="origin" />);
-    expect(screen.getByTestId('pr-row-42-ci')).toHaveClass('oc-upstream-ci-dot-unmergeable');
+    expect(screen.getByRole('img', { name: /PR status: Open.*Not mergeable/ })).toBeVisible();
     expect(screen.getByTestId('pr-row-42-ci').getAttribute('aria-label')).toContain('Not mergeable · Approved');
     expect(screen.getByTestId('pr-row-42-approved')).toBeInTheDocument();
   });

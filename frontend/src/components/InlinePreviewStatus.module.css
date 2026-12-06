@@ -15,7 +15,3 @@
   /* WORD JOINER keeps the inline glyph with the start of the label. */
   content: "\2060";
 }
-
-.badge[data-ci-state="success"] { color: var(--gh-green); }
-.badge[data-ci-state="pending"] { color: var(--yellow); }
-.badge[data-ci-state="failure"] { color: var(--gh-red); }

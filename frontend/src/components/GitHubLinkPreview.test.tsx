@@ -42,15 +42,15 @@ const pr: PreviewResult = {
   title: 'Shared PR', status: 'Merged', icon: 'bi-git', meta: ['ann'], state: 'ok',
 };
 
-it('shows CI before a user-message link label even when there are no full cards', async () => {
+it.each(['Merged', 'Closed'])('shows %s instead of passing CI before a user-message link label', async (state) => {
   const { useUiStore } = await import('../lib/uiStore');
   useUiStore.setState({ showLinkPreviewCards: false });
-  previews = [{ ...pr, checks: { state: 'success', checks: [] } }];
+  previews = [{ ...pr, status: state, checks: { state: 'success', checks: [] } }];
   const { LinkPreviewStrip } = await import('./GitHubLinkPreview');
   const { SkillMentionText } = await import('./assistant/SkillMention');
   const text = `See (${pr.url}#checks).`;
   render(<LinkPreviewStrip text={text}><SkillMentionText text={text} /></LinkPreviewStrip>);
-  const status = await screen.findByRole('img', { name: 'All checks passed' });
+  const status = await screen.findByRole('img', { name: `PR status: ${state}` });
   const link = screen.getByRole('link');
   expect(link).toHaveAttribute('href', `${pr.url}#checks`);
   expect(link.firstChild?.contains(status)).toBe(true);
@@ -63,21 +63,23 @@ it('shows CI before a user-message link label even when there are no full cards'
 it.each([
   { text: `\`\`\`\n${pr.url}\n\`\`\``, destination: pr.url! },
   { text: `[Changed files](${pr.url}/files#diff-1)`, destination: `${pr.url}/files#diff-1` },
-])('shows exactly one link with CI for $text', async ({ text, destination }) => {
+])('shows exactly one link with PR status for $text', async ({ text, destination }) => {
   const { useUiStore } = await import('../lib/uiStore');
   useUiStore.setState({ showLinkPreviewCards: false });
   previews = [{ ...pr, checks: { state: 'success', checks: [] } }];
   const { MarkdownText } = await import('./assistant/MarkdownText');
   render(<MarkdownText text={text} />);
-  const status = await screen.findByRole('img', { name: 'All checks passed' });
+  const status = await screen.findByRole('img', { name: 'PR status: Merged' });
   expect(status.closest('a')).toHaveAttribute('href', destination);
   expect(screen.getAllByRole('link')).toHaveLength(1);
 });
 
-it('revalidates completed inline checks when reopening an unmerged PR', async () => {
+it.each([
+  { state: 'pending', mergeable: null, label: 'PR status: Open, Checks running' },
+  { state: 'failure', mergeable: false, label: 'PR status: Open, Some checks failed, Not mergeable' },
+])('shows $label when CI is $state', async ({ state, mergeable, label }) => {
   const { useUiStore } = await import('../lib/uiStore');
   useUiStore.setState({ showLinkPreviewCards: false });
-  let state = 'success';
   const open = { ...pr, status: 'Open', headSha: 'abc123' };
   const originalFetch = fetchMock.getMockImplementation() as (url: string) => Promise<Response>;
   fetchMock.mockImplementation((url: string, init?: RequestInit) => {
@@ -85,16 +87,13 @@ it('revalidates completed inline checks when reopening an unmerged PR', async ()
     const body = JSON.parse(String(init?.body));
     const resolve = (req: typeof body) => ({ previews: [req.checksSha
       ? { ...open, checks: { state, checks: [{ name: 'build', state }] } }
-      : open] });
+      : req.prStatus ? { ...open, prStatus: { mergeable, approved: false } }
+        : open] });
     return Promise.resolve(jsonResponse(body.requests ? { results: body.requests.map(resolve) } : resolve(body)));
   });
   const { MarkdownText } = await import('./assistant/MarkdownText');
-  const first = render(<MarkdownText text={open.url!} />);
-  expect(await screen.findByRole('img', { name: 'All checks passed' })).toBeVisible();
-  first.unmount();
-  state = 'failure';
   render(<MarkdownText text={open.url!} />);
-  expect(await screen.findByRole('img', { name: 'Some checks failed' })).toBeVisible();
+  expect(await screen.findByRole('img', { name: label })).toBeVisible();
 });
 
 it('renders public forge links as normalized cards without any connected provider', async () => {

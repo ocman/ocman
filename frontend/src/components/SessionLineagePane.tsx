@@ -10,6 +10,7 @@ import { EmptyState } from './EmptyState';
 import { IconButton } from './IconButton';
 import { LoadingState } from './LoadingState';
 import { ProjectLabel } from './ProjectLabel';
+import { PRStatusBadge } from './PRStatusBadge';
 import { StatusBadge } from './StatusBadge';
 import './SessionLineagePane.css';
 
@@ -87,10 +88,10 @@ function LineageNode({ session, family, currentKey, currentProject, depth }: {
               {otherProject && <ProjectLabel className="oc-lineage-project" path={project} />}
               {pullRequests.map(link => (
                 <a key={`${link.remote.host}/${link.remote.repo}/${link.number}`}
-                  className="oc-lineage-pr" data-status={link.pr.status}
+                  className="oc-lineage-pr"
                   href={link.pr.url} target="_blank" rel="noreferrer noopener"
                   title={`${link.remote.repo}#${link.number} ${link.pr.title} (${link.pr.status})`}>
-                  <i className="bi bi-git" aria-hidden="true" />#{link.number}
+                  <PRStatusBadge status={link.pr.status} mergeable={link.pr.mergeable} />#{link.number}
                 </a>
               ))}
               {prQuery.isError && <IconButton variant="ghost" size="compact" className="oc-lineage-pr-retry"

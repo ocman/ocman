@@ -134,9 +134,8 @@ it.each([false, true])('shows session details before loading linked PRs (unsent 
   expect(await card.findByText('#42 PR title 42')).toBeVisible();
   expect(card.getByText('Linked pull requests (last known)')).toBeVisible();
   const items = card.getAllByRole('listitem');
-  for (const [index, icon] of ['bi-check2-circle', 'bi-signpost-split', 'bi-pencil', 'bi-x-circle'].entries()) {
-    expect(items[index].firstElementChild).toHaveClass(icon);
-    expect(items[index].firstElementChild).toHaveAttribute('aria-hidden', 'true');
+  for (const [index, status] of ['Merged', 'Open', 'Draft, Not mergeable', 'Closed'].entries()) {
+    expect(within(items[index]).getByRole('img', { name: `PR status: ${status}` })).toBeVisible();
     expect(within(items[index]).getByText(statuses[index])).toBeVisible();
   }
   expect(card.getByText('+1 more in the session')).toBeVisible();

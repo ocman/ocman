@@ -39,10 +39,10 @@ const response = (checks: unknown, stale = false) => ({ ok: true, json: async ()
 it.each([
   ['Open', 'pending', false, 'rgb(255, 165, 0)', 'Checks running'],
   ['Open', 'failure', false, 'rgb(255, 0, 0)', 'Some checks failed'],
-  ['Open', 'unknown', false, 'rgb(128, 128, 128)', 'No CI status'],
-  ['Open', 'success', true, 'rgb(128, 128, 128)', 'Failed to load checks'],
+  ['Open', 'unknown', false, 'rgb(0, 128, 0)', 'No CI status'],
+  ['Open', 'success', true, 'rgb(0, 128, 0)', 'Failed to load checks'],
   ['Merged', 'pending', false, 'rgb(128, 0, 128)', 'Checks running'],
-  ['Closed', 'pending', false, 'rgb(255, 0, 0)', 'Checks running'],
+  ['Closed', 'pending', false, 'rgb(128, 128, 128)', 'Checks running'],
 ] as const)('colors a %s PR with %s checks and error=%s', async (status, state, error, color, label) => {
   vi.useFakeTimers();
   const style = document.createElement('style');

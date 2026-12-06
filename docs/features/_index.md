@@ -263,13 +263,15 @@ empty result is remembered. Failed requests retry with delays from 5 to 60
 seconds and honor forge rate-limit deadlines. Polling pauses when the browser
 tab is hidden; scrolling a row away and back preserves its retry deadline.
 
-The circle's colour shows CI status. A diagonal slash marks a draft or a PR
-the forge reports as unmergeable. A small green checkmark at the bottom right
+The [PR badge](../features/link-previews/) shows lifecycle state first, with
+yellow and red for running and failed checks on active PRs. A strike-through
+marks a draft or a PR the forge reports as unmergeable. The separate CI dot
+shows the check result. A small green checkmark next to the dot
 means at least one reviewer has approved and no reviewer has an outstanding
 change request. Dismissed reviews do not count. Approval does not mean the PR
 is mergeable or that all required reviews are complete.
 
-Hover over the circle for CI, mergeability, and approval status. Unknown
+Hover over the CI dot for CI, mergeability, and approval status. Unknown
 mergeability stays unslashed. Visible rows fetch review approval alongside
 mergeability and retry when either status is unavailable. The pane's refresh
 button rechecks both, even when the PR head has not changed.

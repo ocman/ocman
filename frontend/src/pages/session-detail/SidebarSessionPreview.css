@@ -88,11 +88,3 @@
   color: var(--subtext0);
   text-transform: capitalize;
 }
-
-.session-preview-pr-icon {
-  color: var(--subtext0);
-}
-
-.session-preview-pr-icon-open { color: var(--accent2); }
-.session-preview-pr-icon-merged { color: var(--accent3); }
-.session-preview-pr-icon-closed { color: var(--danger); }

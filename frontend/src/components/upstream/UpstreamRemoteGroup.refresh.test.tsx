@@ -40,7 +40,7 @@ it('keeps an expanded PR row and its CI status mounted through list and checks r
   act(() => { clearPRChecksCache(); refresh(); });
   await waitFor(() => expect(api.fetchPRChecks).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(api.fetchPRMergeability).toHaveBeenCalledTimes(2));
-  expect(badge).toHaveClass('oc-upstream-ci-dot-unmergeable');
+  expect(screen.getByRole('img', { name: /PR status: Open.*Not mergeable/ })).toBeVisible();
   expect(screen.getByTestId('pr-row-7')).toBe(row);
   expect(screen.getByRole('img', { name: /All checks passed/ })).toBe(badge);
   expect(screen.getByTestId('pr-detail-7')).toBe(details);
@@ -51,5 +51,5 @@ it('keeps an expanded PR row and its CI status mounted through list and checks r
   expect(screen.getByRole('img', { name: /All checks passed/ })).toBe(badge);
   expect(await screen.findByText('Updated change')).toBeInTheDocument();
   await act(async () => finishChecks({ state: 'failure', checks: [{ name: 'build', state: 'failure' }] }));
-  expect(screen.getByRole('img', { name: /Some checks failed/ })).toBe(badge);
+  expect(screen.getByRole('img', { name: /^Some checks failed/ })).toBe(badge);
 });

@@ -35,7 +35,7 @@ describe('PRRow current-branch highlight', () => {
     const summary = screen.getByRole('button', { expanded: false });
     const author = screen.getByText('by dries');
     const current = screen.getByTestId('pr-row-42-current-branch');
-    const status = screen.getByText('open');
+    const status = screen.getByRole('img', { name: 'PR status: Open' });
     const label = screen.getByText('bug');
     expect(label.compareDocumentPosition(current) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(label.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -143,7 +143,8 @@ describe('PRRow merge status', () => {
   ] as const)('renders mergeable=%s status=%s', (mergeable, status, slashed, label) => {
     render(<PRRow pr={makePR({ mergeable, status })} directory="/repo" remoteId="local" remote="origin" />);
     const dot = screen.getByTestId('pr-row-42-ci');
-    expect(dot.classList.contains('oc-upstream-ci-dot-unmergeable')).toBe(slashed);
+    const badge = screen.getByRole('img', { name: /^PR status:/ });
+    expect(badge.getAttribute('aria-label')?.includes('Not mergeable')).toBe(slashed);
     if (label) {
       expect(dot.getAttribute('aria-label')).toContain(label);
       expect(dot.getAttribute('title')).toContain(label);

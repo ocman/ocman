@@ -2,10 +2,11 @@ import { createContext, useCallback, useContext, useEffect, useId, useMemo, useR
 import { useQuery } from '@tanstack/react-query';
 import { RelativeTime } from '../../components/RelativeTime';
 import { StatusBadge } from '../../components/StatusBadge';
+import { PRStatusBadge } from '../../components/PRStatusBadge';
 import { Tooltip } from '../../components/Tooltip';
 import type { Session } from '../../lib/api';
 import { formatExactDate } from '../../lib/format';
-import { prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
+import { prWorkflowApi } from '../../lib/prWorkflowApi';
 import './SidebarSessionPreview.css';
 
 const PREVIEW_DELAY_MS = 350;
@@ -50,12 +51,6 @@ function PreviewTime({ value, relative }: { value: number; relative?: boolean })
 }
 
 const MAX_PREVIEW_PRS = 4;
-const PR_STATUS_ICON: Record<PRLink['pr']['status'], string> = {
-  open: 'bi-signpost-split',
-  draft: 'bi-pencil',
-  merged: 'bi-check2-circle',
-  closed: 'bi-x-circle',
-};
 
 function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>) {
   const { data, isPending, isError } = useQuery({
@@ -72,7 +67,7 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
     {isError && <div>{links.length ? 'Pull request status may be outdated.' : 'Pull requests unavailable.'}</div>}
     {links.length > 0 && <ul>
       {links.slice(0, MAX_PREVIEW_PRS).map(({ number, pr, remote }) => <li key={`${remote.host}/${remote.repo}#${number}`}>
-        <i className={`bi ${PR_STATUS_ICON[pr.status]} session-preview-pr-icon session-preview-pr-icon-${pr.status}`} aria-hidden="true" />
+        <PRStatusBadge status={pr.status} mergeable={pr.mergeable} />
         <span className="session-preview-pr-title">#{number} {pr.title}</span>
         <span className="session-preview-pr-status">{pr.status}</span>
       </li>)}

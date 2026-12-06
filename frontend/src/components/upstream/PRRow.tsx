@@ -7,6 +7,7 @@ import { CI_LABEL, usePRChecks } from '../../lib/usePRChecks';
 import { usePRMergeability } from '../../lib/usePRMergeability';
 import type { ChecksState } from '../../lib/usePRChecks';
 import { ExpandableRow } from './ExpandableRow';
+import { PRStatusBadge } from '../PRStatusBadge';
 import './PRRow.css';
 
 interface PRRowProps {
@@ -82,7 +83,10 @@ export function PRRow({ pr, directory, checksDirectory = directory ?? '', remote
       crossFork={pr.crossFork}
       className={isCurrentBranch ? 'current-branch' : undefined}
       onVisibleChange={setVisible}
-      summaryPrefix={<CIDot state={canFetchCI ? checks.state : 'unknown'} prNumber={pr.number} unmergeable={unmergeable} mergeLabel={mergeLabel} approved={approved === true} />}
+      summaryStatus={<>
+        <PRStatusBadge status={pr.status} ci={checks.error || !canFetchCI ? undefined : checks.state} mergeable={mergeable} showLabel />
+        <CIDot state={canFetchCI ? checks.state : 'unknown'} prNumber={pr.number} mergeLabel={mergeLabel} approved={approved === true} />
+      </>}
       summarySuffix={<>
         {pr.sessions?.map(session => (
           <Link
@@ -114,11 +118,11 @@ export function PRRow({ pr, directory, checksDirectory = directory ?? '', remote
   );
 }
 
-function CIDot({ state, prNumber, unmergeable, mergeLabel, approved }: { state: CIState; prNumber: number; unmergeable: boolean; mergeLabel?: string; approved: boolean }) {
+function CIDot({ state, prNumber, mergeLabel, approved }: { state: CIState; prNumber: number; mergeLabel?: string; approved: boolean }) {
   const label = [CI_LABEL[state], mergeLabel, approved ? 'Approved' : undefined].filter(Boolean).join(' · ');
   return (
     <span
-      className={`oc-upstream-ci-dot oc-upstream-ci-dot-${state}${unmergeable ? ' oc-upstream-ci-dot-unmergeable' : ''}`}
+      className={`oc-upstream-ci-dot oc-upstream-ci-dot-${state}`}
       title={label}
       aria-label={label}
       role="img"

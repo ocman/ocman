@@ -50,9 +50,9 @@ describe('SessionLineagePane', () => {
       number: 7, remote: { host: 'forge.example', repo: 'acme/infra' }, pr: { title: 'Rotate keys', status: 'merged', url: 'https://forge.example/acme/infra/pulls/7' },
     } as PRLink] : [] }));
     show({ ...current, directory: '/src/app' });
-    const pr = await screen.findByRole('link', { name: '#7' });
+    const pr = await screen.findByRole('link', { name: /#7/ });
     expect(pr).toHaveAttribute('href', 'https://forge.example/acme/infra/pulls/7');
-    expect(pr).toHaveAttribute('data-status', 'merged');
+    expect(pr).toContainElement(screen.getByRole('img', { name: 'PR status: Merged' }));
     expect(screen.getByTitle('/src/infra')).toBeVisible();
     expect(screen.queryByTitle('/src/app')).not.toBeInTheDocument();
     expect(prs).toHaveBeenCalledWith('other', 'test', expect.any(AbortSignal));
@@ -65,7 +65,7 @@ describe('SessionLineagePane', () => {
     } as PRLink] });
     show(current);
     fireEvent.click(await screen.findByRole('button', { name: 'Could not load PRs for Current task. Retry' }));
-    expect(await screen.findByRole('link', { name: '#9' })).toBeVisible();
+    expect(await screen.findByRole('link', { name: /#9/ })).toBeVisible();
     expect(screen.queryByRole('button', { name: /Could not load PRs/ })).not.toBeInTheDocument();
   });
 

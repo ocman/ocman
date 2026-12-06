@@ -1,0 +1,36 @@
+.badge, .inline {
+  color: var(--text-dim);
+  line-height: 1;
+}
+
+.inline {
+  margin-inline-end: 0.35em;
+  font-size: 0.8em;
+  vertical-align: middle;
+}
+
+.inline::after {
+  /* WORD JOINER keeps the glyph with the start of the link label. */
+  content: "\2060";
+}
+
+.glyph > i::before {
+  display: inline;
+  vertical-align: baseline;
+}
+
+:is(.badge, .inline)[data-pr-tone="open"], :is(.badge, .inline)[data-pr-tone="draft"] { color: var(--gh-green); }
+:is(.badge, .inline)[data-pr-tone="merged"] { color: var(--mauve); }
+:is(.badge, .inline)[data-pr-tone="pending"] { color: var(--yellow); }
+:is(.badge, .inline)[data-pr-tone="failure"] { color: var(--gh-red); }
+
+.label { margin-inline-start: 0.35em; }
+.glyph[data-blocked] { position: relative; }
+
+.glyph[data-blocked]::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 50%;
+  border-block-start: 2px solid currentcolor;
+}

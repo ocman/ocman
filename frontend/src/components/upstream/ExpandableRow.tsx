@@ -28,6 +28,7 @@ interface ExpandableRowProps {
   onVisibleChange?: (visible: boolean) => void;
   summaryPrefix?: ReactNode;
   summarySuffix?: ReactNode;
+  summaryStatus?: ReactNode;
   detailBeforeBody?: ReactNode;
   detailAfterBody?: ReactNode;
 }
@@ -53,6 +54,7 @@ export function ExpandableRow({
   onVisibleChange,
   summaryPrefix,
   summarySuffix,
+  summaryStatus,
   detailBeforeBody,
   detailAfterBody,
 }: ExpandableRowProps) {
@@ -102,7 +104,7 @@ export function ExpandableRow({
         assignees={assignees}
         badges={<>
           {summarySuffix}
-          <span className={`oc-upstream-status oc-upstream-status-${status}`}>{status}</span>
+          {summaryStatus ?? <span className={`oc-upstream-status oc-upstream-status-${status}`}>{status}</span>}
         </>}
       />
       {expanded && (
