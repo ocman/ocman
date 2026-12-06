@@ -55,11 +55,27 @@ func checkOpenCodeToolRuntime(ctx context.Context, client *http.Client, endpoint
 		return errors.New("OpenCode workspace must enable Ocman MCP with Code Mode off")
 	}
 	status := func() (bool, error) {
-		var statuses map[string]struct{ Status string }
-		if err := request(http.MethodGet, "/mcp", &statuses); err != nil {
-			return false, err
+		// A cold v2 location exposes config before MCP registers its servers.
+		// Reconnecting during that window returns 404; a pending server is
+		// already connecting. Wait within the readiness probe's deadline.
+		for {
+			var statuses map[string]struct{ Status string }
+			if err := request(http.MethodGet, "/mcp", &statuses); err != nil {
+				return false, err
+			}
+			switch statuses["ocman"].Status {
+			case "connected":
+				return true, nil
+			case "", "pending":
+				select {
+				case <-ctx.Done():
+					return false, fmt.Errorf("OpenCode Ocman MCP did not finish starting: %w", ctx.Err())
+				case <-time.After(50 * time.Millisecond):
+				}
+			default:
+				return false, nil
+			}
 		}
-		return statuses["ocman"].Status == "connected", nil
 	}
 	ready, err := status()
 	if ready || err != nil {
