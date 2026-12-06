@@ -74,6 +74,22 @@ it.each([
   expect(screen.getAllByRole('link')).toHaveLength(1);
 });
 
+it('shows GitLab merge request lifecycle state without loading PR checks', async () => {
+  const { useUiStore } = await import('../lib/uiStore');
+  useUiStore.setState({ showLinkPreviewCards: false });
+  const url = 'https://gitlab.example/o/r/-/merge_requests/1';
+  const originalFetch = fetchMock.getMockImplementation() as (url: string) => Promise<Response>;
+  fetchMock.mockImplementation((input: string) => input.startsWith('/api/previews/providers')
+    ? Promise.resolve(jsonResponse({ providers: [{ ...github, id: 'gitlab:gitlab.example', hosts: ['gitlab.example'] }], rules: [] }))
+    : originalFetch(input));
+  previews = [{ ...pr, provider: 'gitlab:gitlab.example', id: 'o/r!1', url, status: 'Open', headSha: 'abc123' }];
+  const { MarkdownText } = await import('./assistant/MarkdownText');
+  render(<MarkdownText text={url} />);
+
+  expect(await screen.findByRole('img', { name: 'PR status: Open' })).toBeVisible();
+  expect(resolveCalls()).toHaveLength(1);
+});
+
 it.each([
   { state: 'pending', mergeable: null, label: 'PR status: Open, Checks running' },
   { state: 'failure', mergeable: false, label: 'PR status: Open, Some checks failed, Not mergeable' },

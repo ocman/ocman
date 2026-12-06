@@ -100,7 +100,8 @@
 /* State colours for left border */
 .gh-preview--open   { border-left-color: var(--gh-green); }
 .gh-preview--merged { border-left-color: var(--mauve); }
-.gh-preview--closed { border-left-color: var(--text-dim); }
+.gh-preview--closed { border-left-color: var(--gh-red); }
+.gh-preview--pr.gh-preview--closed { border-left-color: var(--text-dim); }
 .gh-preview--commit { border-left-color: var(--gh-blue); }
 
 /* State icon column */
@@ -112,7 +113,8 @@
 }
 .gh-preview--open   .gh-preview__icon { color: var(--gh-green); }
 .gh-preview--merged .gh-preview__icon { color: var(--mauve); }
-.gh-preview--closed .gh-preview__icon { color: var(--text-dim); }
+.gh-preview--closed .gh-preview__icon { color: var(--gh-red); }
+.gh-preview--pr.gh-preview--closed .gh-preview__icon { color: var(--text-dim); }
 .gh-preview--commit .gh-preview__icon { color: var(--gh-blue); }
 
 /* Open PR cards follow CI; the OPEN label still describes the PR lifecycle. */
@@ -178,7 +180,8 @@
 }
 .gh-preview__state--open   { color: var(--gh-green); }
 .gh-preview__state--merged { color: var(--mauve); }
-.gh-preview__state--closed { color: var(--text-dim); }
+.gh-preview__state--closed { color: var(--gh-red); }
+.gh-preview--pr .gh-preview__state--closed { color: var(--text-dim); }
 .gh-preview__state--commit { color: var(--gh-blue); }
 
 .gh-preview__external {

@@ -63,6 +63,11 @@ it.each([
     const icon = card.querySelector('.gh-preview__icon')!;
     expect(getComputedStyle(card).borderLeftColor).toBe(color);
     expect(getComputedStyle(icon).color).toBe(color);
+    if (status === 'Closed') {
+      render(<ProviderPreview providers={[]} preview={{ ...preview, id: 'o/r#2', url: 'https://code.example/o/r/issues/2', kind: 'issue', status }} />);
+      const issue = screen.getAllByTestId('provider-preview-card')[1];
+      expect(getComputedStyle(issue).borderLeftColor).toBe('rgb(255, 0, 0)');
+    }
     if (status === 'Merged') {
       await act(async () => { await vi.advanceTimersByTimeAsync(CI_POLL_MS); });
       expect(fetch).not.toHaveBeenCalled();
@@ -156,21 +161,16 @@ it('refreshes a mounted conversation card when the sidebar clears the cache', as
   expect(JSON.parse(fetch.mock.calls[1][1].body).refreshChecks).toBe(true);
 });
 
-it('shows loading and a failed refresh instead of retained success', async () => {
+it.each([false, true])('shows loading and a failed refresh (cached success: %s)', async (cached) => {
+  if (cached) cachePRChecks(key, { state: 'success', checks: [{ name: 'build', state: 'success' }] });
   let reject: (error: Error) => void = () => {};
   const fetch = vi.fn().mockImplementation(() => new Promise((_, fail) => { reject = fail; }));
   vi.stubGlobal('fetch', fetch);
-  const { unmount } = render(<ProviderPreview providers={[]} preview={preview} />);
-  expect(await screen.findByLabelText('Loading checks…')).toBeInTheDocument();
-  await act(async () => reject(new Error('offline')));
-  expect(screen.getByLabelText('Failed to load checks')).toBeInTheDocument();
-  unmount();
-  cachePRChecks(key, { state: 'success', checks: [{ name: 'build', state: 'success' }] });
   render(<ProviderPreview providers={[]} preview={preview} />);
+  await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
   expect(await screen.findByLabelText('Loading checks…')).toBeInTheDocument();
-  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
   await act(async () => reject(new Error('offline')));
-  expect(screen.getByLabelText('Failed to load checks')).toBeInTheDocument();
+  expect(await screen.findByLabelText('Failed to load checks')).toBeInTheDocument();
   expect(screen.queryByLabelText('All checks passed')).toBeNull();
 });
 

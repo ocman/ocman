@@ -16,8 +16,9 @@ link to the card, its refresh button, and then the next page control. Shift+Tab
 goes back. You can move onto the card and click it; leaving the link and card
 dismisses it, as does Escape. Escape also cancels a preview that is still loading.
 
-Small circles next to supported links show the PR's CI status or the ticket's
-workflow status when available. The preview shows the exact status in text.
+Badges next to supported links show the PR's lifecycle state or the ticket's
+workflow status. The hover card spells out the state and shows separate CI
+details where supported.
 Ticket IDs matched by a custom rule can still be opened as compact links.
 
 To show full provider cards below messages, turn on **Settings → Sessions →
@@ -52,8 +53,9 @@ A recognized link renders in one of two ways:
 A custom link rule without a provider points at its replacement URL. It appears
 as a compact link by default or a fallback-style card when full cards are on.
 
-PR badges are green for open, purple for merged, and grey for closed. An
-open PR's badge turns yellow while CI is running and red if checks fail.
+PR badges are green for open or draft, purple for merged, and grey for closed.
+An open or draft PR's badge turns yellow while CI is running and red if checks
+fail. GitLab merge request badges show lifecycle state without loading CI.
 A strike-through marks drafts and PRs the forge reports as not mergeable.
 
 GitHub and Forgejo PR cards also show CI details for the PR's head commit.

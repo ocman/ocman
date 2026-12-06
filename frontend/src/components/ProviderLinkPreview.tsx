@@ -23,7 +23,7 @@ const STATUS_CLASS: Record<string, string> = { Open: 'open', Draft: 'open', Merg
 const RichCard: FC<{ preview: PreviewResult; badge?: ReactNode; details?: ReactNode }> = ({ preview, badge, details }) => {
   const owner = useContext(PreviewOwnerContext);
   const statusClass = STATUS_CLASS[preview.status ?? ''];
-  const cls = `gh-preview gh-preview--${statusClass ?? 'commit'}`;
+  const cls = `gh-preview gh-preview--${statusClass ?? 'commit'}${preview.kind === 'pr' ? ' gh-preview--pr' : ''}`;
   const body = <>
     <span className="gh-preview__icon">{badge ?? <i className={`bi ${preview.icon || 'bi-link-45deg'}`} aria-hidden="true" />}</span>
     <span className="gh-preview__body">

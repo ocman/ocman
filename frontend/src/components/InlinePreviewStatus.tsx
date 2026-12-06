@@ -1,6 +1,6 @@
 import { useContext } from 'react';
 import { PreviewOwnerContext, PreviewSessionContext, type PreviewResult } from '../lib/previews';
-import { useSharedPreview } from '../lib/sharedPreviews';
+import { previewPRContext, useSharedPreview } from '../lib/sharedPreviews';
 import { hasRichPreview } from '../lib/useProviderPreviews';
 import { usePreviewCI } from '../lib/usePreviewCI';
 import { usePreviewPRStatus } from '../lib/usePreviewPRStatus';
@@ -12,11 +12,13 @@ export function InlinePreviewStatus({ preview: initial }: { preview: PreviewResu
   const session = useContext(PreviewSessionContext);
   const preview = useSharedPreview(owner, initial);
   if (!hasRichPreview(preview)) return null;
-  if (preview.kind === 'pr' && preview.url && (preview.provider === 'github' || preview.provider.startsWith('forgejo:'))) {
-    if (preview.status === 'Merged' || preview.status === 'Closed') return <PRStatusBadge inline status={preview.status === 'Merged' ? 'merged' : 'closed'} />;
-    if (preview.status === 'Open' || preview.status === 'Draft') {
+  if (preview.kind === 'pr' && preview.url && ['Open', 'Draft', 'Merged', 'Closed'].includes(preview.status ?? '')) {
+    const { status } = previewPRContext(preview, preview.url);
+    const liveChecks = preview.provider === 'github' || preview.provider.startsWith('forgejo:');
+    if (liveChecks && (status === 'open' || status === 'draft')) {
       return <ActivePRStatus key={JSON.stringify([owner, session, preview.url, preview.headSha])} preview={preview} owner={owner} />;
     }
+    return <PRStatusBadge inline status={status} />;
   }
   if ((preview.kind === 'issue' || preview.kind === 'ticket') && preview.status) {
     const status = preview.status.toLowerCase();
