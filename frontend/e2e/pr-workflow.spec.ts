@@ -145,12 +145,13 @@ for (const width of [1440, 390]) {
     await mergedToggle.focus();
     await page.keyboard.press('Enter');
     await expect(linked.getByRole('region', { name: 'Merged PRs' }).getByRole('link', { name: '#43 Already shipped' })).toBeVisible();
+    await expect(linked.getByRole('region', { name: 'Merged PRs' }).getByRole('img', { name: 'PR status: Merged' })).toBeVisible();
     await mergedToggle.click();
     await expect(linked.getByRole('region', { name: 'Merged PRs' })).toHaveCount(0);
     await expect(linked.getByText('code.example.com/other/project')).toBeVisible();
     await expect(linked.getByText('Watching', { exact: true })).toBeVisible();
-    await expect(linked.getByText('open', { exact: true })).toHaveClass(/oc-upstream-status-open/);
-    await expect(linked.getByRole('img', { name: 'Checks failed' })).toHaveClass(/oc-upstream-ci-dot-failure/);
+    await expect(linked.getByRole('img', { name: 'PR status: Open, Some checks failed, Not mergeable' })).toBeVisible();
+    await expect(linked.getByRole('img', { name: 'Checks failed', exact: true })).toBeVisible();
     expect(linkedChecksRequested).toBe(true);
     await expect(linked.getByRole('article')).toHaveCSS('border-radius', '0px');
     await expect(linked.getByRole('button', { name: 'Stop watching' }).locator('i')).toHaveClass(/bi-sign-stop/);
@@ -166,6 +167,7 @@ for (const width of [1440, 390]) {
     const merge = linked.getByRole('button', { name: 'Merge', exact: true });
     const fix = linked.getByRole('button', { name: 'Fix', exact: true });
     await expect(merge).toBeVisible();
+    await expect(linked.getByRole('img', { name: 'PR status: Open', exact: true })).toBeVisible();
     const mergeBounds = await merge.boundingBox();
     const fixBounds = await fix.boundingBox();
     expect(mergeBounds).not.toBeNull();
