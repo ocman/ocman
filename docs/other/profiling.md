@@ -3,6 +3,87 @@ title: Profiling
 weight: 8
 ---
 
+## Mobile conversation open
+
+Run the dedicated cold-open benchmark against the regular production build,
+not the React profiling build used by the interaction benchmark. Save the
+baseline bundle before editing so the same benchmark can exercise both builds.
+
+```sh
+# On the baseline worktree, then on the candidate worktree:
+cd frontend
+pnpm install --frozen-lockfile
+pnpm build
+
+# In the candidate frontend, point OPEN_DIST at each build's static directory:
+OPEN_DIST=/path/to/baseline/internal/webui/static PERF_LABEL=baseline \
+  pnpm exec playwright test -c playwright.open.config.ts
+PERF_LABEL=candidate pnpm exec playwright test -c playwright.open.config.ts
+node perf/compare-open.mjs ../tmp/perf/{baseline,candidate}.json
+```
+
+The benchmark serves the built files and synthetic API responses over a
+loopback HTTP server. No Ocman backend, agent or database runs. Chromium
+emulates a Pixel 7 at 4× CPU slowdown, 150 ms latency, 1.6 Mbit/s down and
+0.75 Mbit/s up. Each trial starts in a fresh browser context with service
+workers blocked. The Home trial opens `/` on mobile and taps a real session
+link as soon as it is actionable; it does not wait for background preloads.
+The fixtures contain 12 or 150 messages with prose, Markdown, code and
+tool output. The API fixture respects the real client's history page size.
+
+Content time ends at the first animation frame in which the latest fixture
+answer is visible inside the thread viewport. Composer time ends when the
+real textarea is visible and editable. The benchmark then checks that it
+accepts a reply, keeps focus and offers an enabled Send button. Neither a
+skeleton nor a session title counts as conversation content.
+
+The JSON records resource timings. Byte totals use the browser's transfer
+sizes (gzip body plus HTTP overhead) for completed requests through the later
+of content and composer readiness. The Home column counts requests completed
+before the tap; the remaining columns separate frontend and API bytes after
+the tap (or from navigation in the direct trial). These are not whole-page
+byte totals: they exclude streaming responses and requests still in flight.
+Set `OPEN_RUNS` to change the default seven trials per case. Add
+`OPEN_PROFILE=1 OPEN_RUNS=1` for separate CPU profiles in `tmp/perf/`.
+
+Against `10443c502`, the baseline waterfall waited for auth before requesting
+the conversation code, then waited for that code before requesting history.
+Mounting already-collapsed edit rows also downloaded about 140 kB of diff
+code. Loading a diff only on expansion removed that work. Direct conversation
+URLs now start downloading route code alongside draft hydration and auth;
+the route's data requests still wait for auth. The transcript and composer
+still use the same route and live session state.
+
+In the 150-message direct case, the diff-only build moved first content to
+5.74 s (three trials). Warming the route moved the history request about
+0.2 s earlier. The auth response itself completed later in the throttled
+trace while sharing the link with route downloads. This is a measurement of
+opening an accessible conversation, not time to the login screen.
+
+Seven production-build trials per case on an Apple M4 Max and Chromium
+156.0.8078.4 gave these medians. Both builds were based on `10443c502`,
+before the follow-up was rebased onto newer main:
+
+| Open | First readable content | Editable composer |
+| --- | ---: | ---: |
+| Direct, 12 messages | 6.48 s → 5.32 s | 5.63 s → 5.32 s |
+| Direct, 150 messages | 6.57 s → 5.58 s | 5.81 s → 5.58 s |
+| From Home, 12 messages | 3.74 s → 2.81 s | 2.83 s → 2.81 s |
+| From Home, 150 messages | 3.93 s → 3.07 s | 3.12 s → 3.08 s |
+
+| Open | Frontend transfer | API transfer |
+| --- | ---: | ---: |
+| Direct, 12 messages | 865 → 705 kB | 11.4 → 10.1 kB |
+| Direct, 150 messages | 865 → 705 kB | 15.1 → 14.1 kB |
+| From Home, 12 messages | 516 → 356 kB | 6.5 → 6.8 kB |
+| From Home, 150 messages | 516 → 356 kB | 10.1 → 10.1 kB |
+
+Home transferred about 389–391 kB before the tap on both builds. The
+50% timing goal was not met: the direct opens improved by 15–18% and the
+Home taps by 22–25%. The app entry and conversation JavaScript still
+dominate the cold path. The smaller API byte totals on some cases reflect
+the earlier measurement cutoff, not smaller history responses.
+
 ## Change outbox watermark read and pruning, December 4, 2026
 
 `change_outbox` grew forever and had no index beyond its AUTOINCREMENT

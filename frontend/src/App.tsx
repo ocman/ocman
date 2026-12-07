@@ -42,12 +42,13 @@ import { patchSessionLists } from './lib/sessionsCache';
 import { isCompactSessionSnapshot } from './lib/sessionEventOrder';
 import { BetaFeaturesSync } from './components/BetaFeaturesSync';
 import { DeferredCommandPalette } from './components/DeferredCommandPalette';
+import { loadSessionDetail } from './pages/loadSessionDetail';
 
 // Analytics (chart.js) loads with its route.
 const AnalyticsTab = lazyComponent(() => import('./pages/dashboard/AnalyticsTab').then((m) => m.AnalyticsTab), 'Loading analytics…');
 
 // Secondary pages load with their route so the entry chunk stays small.
-const SessionDetail = lazyComponent(() => import('./pages/session-detail').then((m) => m.SessionDetail));
+const SessionDetail = lazyComponent(() => loadSessionDetail().then((m) => m.SessionDetail));
 const WorktreeFormModal = lazyComponent(() => import('./components/WorktreeFormModal').then((m) => m.WorktreeFormModal), 'Loading worktree form…', 'worktree-form');
 const KeyboardShortcutsDialog = lazyComponent(() => import('./components/KeyboardShortcutsDialog').then((m) => m.KeyboardShortcutsDialog), 'Loading shortcuts…', 'keyboard-shortcuts');
 const SessionsTab = lazyComponent(() => import('./pages/dashboard/SessionsTab').then((m) => m.SessionsTab));

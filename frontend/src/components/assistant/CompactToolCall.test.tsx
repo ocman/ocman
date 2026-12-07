@@ -85,6 +85,23 @@ describe('compact shell descriptions', () => {
 });
 
 describe('compact file changes', () => {
+  it('only mounts the detailed edit diff after expanding it', async () => {
+    useUiStore.setState({ compactToolCalls: false });
+    const { container } = render(<ToolCallDisplay {...({
+      toolName: 'edit', argsText: 'completed\nsrc/example.ts',
+      result: JSON.stringify({ __diff: true, filePath: 'src/example.ts', before: 'old', after: 'new' }),
+    } as Props)} />);
+
+    const row = screen.getByRole('button');
+    expect(row).toHaveAttribute('aria-expanded', 'false');
+    expect(container.querySelector('.oc-tool-content')).toBeNull();
+    await act(async () => { fireEvent.click(row); });
+    expect(row).toHaveAttribute('aria-expanded', 'true');
+    expect(container.querySelector('.oc-tool-content .oc-tool-output')).not.toBeNull();
+    fireEvent.click(row);
+    expect(container.querySelector('.oc-tool-content')).toBeNull();
+  });
+
   it.each(['edit', 'mcp_edit', 'mcp_Edit', 'write', 'mcp_write', 'mcp_Write'])(
     'renders %s as a muted row and reveals its result on click', (toolName) => {
       useUiStore.setState({ compactToolCalls: true });

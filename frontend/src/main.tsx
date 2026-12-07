@@ -9,6 +9,7 @@ import './App.css'
 import './print.css'
 import './components/RightPanelState.css'
 import App from './App'
+import { warmDirectSessionRoute } from './pages/loadSessionDetail'
 import { installRemoteLogHandlers, remoteLog } from './lib/remoteLog'
 import { hydrateDrafts } from './lib/newConversationDrafts'
 import { installAuthIntegration } from './lib/authStore'
@@ -40,6 +41,9 @@ installAuthIntegration()
 // the browser's install affordance + our in-app Install button.
 // No-op in dev mode and on browsers without SW support.
 registerServiceWorker()
+
+// Let direct conversation code download while drafts hydrate and auth resolves.
+warmDirectSessionRoute(window.location.pathname)
 
 // Composers read drafts synchronously, so load them from IndexedDB first: an
 // edit typed before that would otherwise overwrite stored text. A failed or

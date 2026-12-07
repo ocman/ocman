@@ -11,6 +11,7 @@ const dist = process.env.PERF_DIST ?? 'perf/dist';
 
 export default defineConfig({
   testDir: './perf',
+  testMatch: 'bench.spec.ts',
   workers: 1,
   reporter: 'list',
   use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${port}` },

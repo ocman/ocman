@@ -257,7 +257,7 @@ const ToolCallBody: FC<ToolCallMessagePartProps & { full?: boolean; approvals?: 
   if (isEditTool || isWriteTool) {
     const diffPayload = parseDiffPayload(result as string | null | undefined);
     return (
-      <div className={`oc-tool oc-tool-edit ${statusClass} ${expanded || diffPayload ? 'oc-tool-expanded' : ''}`}>
+      <div className={`oc-tool oc-tool-edit ${statusClass} ${expanded ? 'oc-tool-expanded' : ''}`}>
         <ToolApprovalHeader approvals={approvals}>
           <button
             type="button"
@@ -270,7 +270,7 @@ const ToolCallBody: FC<ToolCallMessagePartProps & { full?: boolean; approvals?: 
             {timeInfo && <ToolDuration startedAt={timeInfo.startedAt} completedAt={timeInfo.completedAt} isRunning={toolStatus === 'running'} />}
           </button>
         </ToolApprovalHeader>
-        {(diffPayload || outputDisplay) && (
+        {(diffPayload ? expanded : !!outputDisplay) && (
           <div className="oc-tool-content" onClick={() => !expanded && !diffPayload && setExpanded(true)} style={!expanded && !diffPayload ? { cursor: 'pointer' } : undefined}>
             {diffPayload
               ? <LazyInlineDiff payload={diffPayload} />

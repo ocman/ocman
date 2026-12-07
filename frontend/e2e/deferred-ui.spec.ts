@@ -8,6 +8,30 @@ const require = createRequire(import.meta.url);
 test.use({ serviceWorkers: 'block' });
 test.skip(process.env.E2E_USE_DEV_SERVER === '1', 'Tests production chunks and font subsets');
 
+test('a direct thread downloads its code without opening the session before auth', async ({ mockedPage: page }) => {
+  let release!: () => void;
+  const authGate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('/api/auth/me', async route => {
+    await authGate;
+    await route.fulfill({ json: { authenticated: true, authRequired: false } });
+  });
+  const detail = new RegExp(`/api/session/${MOCK_SESSION.id}(\\?|$)`);
+  await page.route(detail, route => route.fulfill({ json: {
+    session: mockSessionWithLiveConnection(), messages: [], parts: [], totalMessages: 0,
+  } }));
+  const requested: string[] = [];
+  page.on('request', request => { if (detail.test(request.url())) requested.push(request.url()); });
+  try {
+    const code = page.waitForResponse(/\/assets\/session-detail-[^/]+\.js$/);
+    await page.goto(`/session/${MOCK_SESSION.id}`, { waitUntil: 'commit' });
+    expect((await code).ok()).toBe(true);
+    await expect(page.getByText('Checking authentication…')).toBeVisible();
+    expect(requested).toEqual([]);
+  } finally { release(); }
+  await expect(page.getByTestId('conversation-composer').getByRole('textbox')).toBeEditable();
+  expect(requested).not.toHaveLength(0);
+});
+
 async function openMobileThread(page: Page) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}(\\?|$)`), route => route.fulfill({ json: {
