@@ -29,6 +29,7 @@ for (const width of [1280, 390]) for (const choice of ['Keep my edits', 'Use ser
   await page.goto(`/session/${id}?dir=${encodeURIComponent(MOCK_SESSION.directory)}&platform=opencode&draftId=${id}`);
   const composer = page.getByTestId('conversation-composer').getByRole('textbox');
   await expect(composer).toHaveValue('Original');
+  if (width === 390) await expect(page.getByTestId('session-sidebar')).toHaveCount(0);
   // The other browser commits B after this browser has recovered A.
   draft = { ...draft, revision: 'B', metadata: { ...draft.metadata, text: 'Peer edits', title: 'Peer title' } };
   await composer.fill('My edits');

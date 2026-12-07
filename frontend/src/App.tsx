@@ -41,14 +41,13 @@ import { featureRoutes } from './features';
 import { patchSessionLists } from './lib/sessionsCache';
 import { isCompactSessionSnapshot } from './lib/sessionEventOrder';
 import { BetaFeaturesSync } from './components/BetaFeaturesSync';
-import { useMountOnFirstOpen } from './lib/useMountOnFirstOpen';
+import { DeferredCommandPalette } from './components/DeferredCommandPalette';
 
 // Analytics (chart.js) loads with its route.
 const AnalyticsTab = lazyComponent(() => import('./pages/dashboard/AnalyticsTab').then((m) => m.AnalyticsTab), 'Loading analytics…');
 
 // Secondary pages load with their route so the entry chunk stays small.
 const SessionDetail = lazyComponent(() => import('./pages/session-detail').then((m) => m.SessionDetail));
-const CommandPalette = lazyComponent(() => import('./components/CommandPalette').then((m) => m.CommandPalette), 'Loading commands…', 'command-palette');
 const WorktreeFormModal = lazyComponent(() => import('./components/WorktreeFormModal').then((m) => m.WorktreeFormModal), 'Loading worktree form…', 'worktree-form');
 const KeyboardShortcutsDialog = lazyComponent(() => import('./components/KeyboardShortcutsDialog').then((m) => m.KeyboardShortcutsDialog), 'Loading shortcuts…', 'keyboard-shortcuts');
 const SessionsTab = lazyComponent(() => import('./pages/dashboard/SessionsTab').then((m) => m.SessionsTab));
@@ -80,7 +79,6 @@ function RoutesBoundary({ children }: { children: ReactNode }) {
 export { MainNav };
 
 export function GlobalHotkeys() {
-  const mountPalette = useMountOnFirstOpen(useUiStore((s) => s.paletteOpen));
   const worktreeFormOpen = useUiStore((s) => s.worktreeFormOpen);
   const shortcutsOpen = useUiStore((s) => s.shortcutsOpen);
   const toggleShortcuts = useUiStore((s) => s.toggleShortcuts);
@@ -197,7 +195,7 @@ export function GlobalHotkeys() {
 
   return (
     <>
-      {mountPalette && <CommandPalette />}
+      <DeferredCommandPalette />
       {worktreeFormOpen && <WorktreeFormModal />}
       {shortcutsOpen && <KeyboardShortcutsDialog open onClose={closeShortcuts} />}
     </>

@@ -1,26 +1,77 @@
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import type { Page } from '@playwright/test';
 import { test, expect, MOCK_SESSION, mockSessionWithLiveConnection } from './fixtures';
 
 const require = createRequire(import.meta.url);
 test.use({ serviceWorkers: 'block' });
 test.skip(process.env.E2E_USE_DEV_SERVER === '1', 'Tests production chunks and font subsets');
 
-test('a failed details import does not take down the thread', async ({ mockedPage: page }) => {
+async function openMobileThread(page: Page) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}(\\?|$)`), route => route.fulfill({ json: {
     session: mockSessionWithLiveConnection(), messages: [], parts: [], totalMessages: 0,
   } }));
-  await page.route(/\/assets\/RightPanel-[^/]+\.js$/, route => route.abort());
   await page.goto(`/session/${MOCK_SESSION.id}`);
   const composer = page.getByTestId('conversation-composer').getByRole('textbox');
   await composer.fill('Draft stays in my composer');
+  return composer;
+}
+
+test('a failed details import does not take down the thread', async ({ mockedPage: page }) => {
+  await page.route(/\/assets\/RightPanel-[^/]+\.js$/, route => route.abort());
+  const composer = await openMobileThread(page);
   await page.getByRole('button', { name: 'Open session details' }).click();
   await expect(page.getByRole('heading', { name: "Couldn't load this view" })).toBeVisible();
   await expect(page.getByTestId('session-layout')).toBeVisible();
   await page.getByRole('button', { name: 'Close session details' }).click();
   await expect(composer).toHaveValue('Draft stays in my composer');
+});
+
+test('a failed palette import is dismissible without moving the composer', async ({ mockedPage: page }) => {
+  await page.route(/\/assets\/CommandPalette-[^/]+\.js$/, route => route.abort());
+  const composer = await openMobileThread(page);
+  const before = await composer.boundingBox();
+  await composer.press('Alt+Space');
+  const failure = page.getByRole('dialog', { name: 'Command palette unavailable' });
+  await expect(failure).toBeVisible();
+  expect(await composer.boundingBox()).toEqual(before);
+  await failure.getByRole('button', { name: 'Close command palette' }).click();
+  await expect(failure).toHaveCount(0);
+  await expect(composer).toHaveValue('Draft stays in my composer');
+  await expect(composer).toBeFocused();
+});
+
+test('closing a failed phone sidebar restores the whole composer', async ({ mockedPage: page }) => {
+  await page.route(/\/assets\/SessionSidebar-[^/]+\.js$/, route => route.abort());
+  const composer = await openMobileThread(page);
+  const before = await composer.boundingBox();
+  await page.getByRole('button', { name: 'Open session details' }).click();
+  await page.getByRole('button', { name: 'Open session list' }).click();
+  const failure = page.getByRole('heading', { name: "Couldn't load this view" });
+  await expect(failure).toBeVisible();
+  await page.goBack();
+  await expect(failure).toBeHidden();
+  await expect.poll(async () => (await composer.boundingBox())?.width).toBe(before?.width);
+  await expect(composer).toHaveValue('Draft stays in my composer');
+});
+
+test('plugin navigation remains usable when its icon module fails', async ({ mockedPage: page }) => {
+  await page.route('/api/capabilities', route => route.fulfill({ json: {
+    hosts: [{ remoteId: 'local', pluginManagement: true, capabilities: {} }], platforms: [],
+  } }));
+  await page.route('/api/plugins/pages?*', route => route.fulfill({ json: [{
+    ownerId: 'local', pluginId: 'org.example.catalog', icon: { bootstrap: 'journal-text' }, page: { id: 'catalog', label: 'Catalog' },
+  }] }));
+  await page.route(/\/assets\/PluginNavIcon-[^/]+\.js$/, route => route.abort());
+  const handled = page.waitForEvent('console', message => message.text().includes('ErrorBoundary[plugin-navigation-icon]'));
+  await page.goto('/sessions');
+  await handled;
+  const link = page.getByRole('link', { name: /Catalog/ });
+  await expect(link.locator('i')).toHaveClass('bi bi-puzzle');
+  await link.click();
+  await expect(page).toHaveURL(/\/plugins\/org\.example\.catalog/);
 });
 
 test('startup and on-demand font slices retain their Bootstrap glyphs', async ({ mockedPage: page }) => {

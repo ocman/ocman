@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '../../lib/api.types';
 import { useNewConversationDrafts, type ConversationDraft } from '../../lib/newConversationDrafts';
-import { archiveBackendDraft, discardBackendDraft, isBackendDraft, refreshBackendDrafts, retireBackendDraft, shouldArchiveBackendDraft, subscribeBackendDraftSync, useBackendConversationDrafts } from '../../lib/backendConversationDrafts';
+import { archiveBackendDraft, discardBackendDraft, isBackendDraft, refreshBackendDrafts, retireBackendDraft, shouldArchiveBackendDraft, useBackendConversationDrafts } from '../../lib/backendConversationDrafts';
 import { newSessionPath } from '../../lib/newSessionPath';
 import { useProjectIdentityIndex } from '../../lib/useProjectIdentityIndex';
 import { remoteLog } from '../../lib/remoteLog';
@@ -38,10 +38,8 @@ export function useStableDraftSidebar(recent: Session[], groups: SidebarProjectG
   const projects = useMemo(() => groups.map((group) => ({ ...group, projectKey: group.key })), [groups]);
   const project = useProjectIdentityIndex(projects, stable);
   useEffect(() => {
-    const stopSync = subscribeBackendDraftSync();
-    const stopPolling = startVisiblePolling(() => refreshBackendDrafts()
+    return startVisiblePolling(() => refreshBackendDrafts()
       .catch((error) => remoteLog.error('Could not load backend drafts', error)), 5000);
-    return () => { stopPolling(); stopSync(); };
   }, []);
   const known = useMemo(() => new Map([...recent, ...groups.flatMap((group) => group.sessions)].map((session) => [session.id, session])), [recent, groups]);
   // Once the real row has taken over, retire the background draft so a later

@@ -105,6 +105,7 @@ import { LinkedFileExplorer } from '../../components/LinkedFileExplorer';
 import { countRender, markSessionSwitchRendered, markSessionSwitchStart } from '../../lib/perfMonitor';
 import { PerfProfiler } from '../../components/PerfProfiler';
 import { useMountOnFirstOpen } from '../../lib/useMountOnFirstOpen';
+import { subscribeBackendDraftSync } from '../../lib/backendConversationDrafts';
 
 const RightPanel = lazyComponent(() => import('../../components/RightPanel').then(m => m.RightPanel), 'Loading details…', 'session-details');
 const SessionSidebar = lazyComponent(() => import('./SessionSidebar').then(m => m.SessionSidebar), 'Loading sessions…', 'session-sidebar');
@@ -159,6 +160,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
   useEffect(() => { if (searchParams.has('notification')) closeMobilePanel(); }, [searchParams, closeMobilePanel]);
   const sidebarVisible = usePanelVisible(mobilePanel === 'sidebar');
   const mountSidebar = useMountOnFirstOpen(!phone || mobilePanel === 'sidebar');
+  useEffect(subscribeBackendDraftSync, []);
   const detailsVisible = usePanelOpen(mobilePanel === 'details');
   const documentVisible = useDocumentVisible();
   // Selecting a session from the drawer should reveal the conversation.
@@ -738,7 +740,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
           toggleMobileSidebar={toggleMobileSidebar}
           toggleMobileDetails={toggleMobileDetails}
         />
-        {mountSidebar && <PerfProfiler id="SessionSidebar">
+        {mountSidebar && <div className="session-sidebar-region" hidden={phone && mobilePanel !== 'sidebar'}><PerfProfiler id="SessionSidebar">
         <SessionSidebar
           activeId={id}
           activePlatform={searchParams.get('platform') || (session?.id === id ? session?.platform : undefined)}
@@ -763,7 +765,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
           onNewSession={newFromSidebar}
           onClientSelect={handleClientSelect}
         />
-        </PerfProfiler>}
+        </PerfProfiler></div>}
         <div className="session-main" data-testid="session-main">
           {session && mobilePanel !== 'sidebar' && (!phone || mobilePanel === 'details') && <HeaderPortal key={mobilePanel} slot={phone ? 'phone-session-tools-slot' : 'header-actions-slot'}>
             <SessionActionsMenu

@@ -118,7 +118,8 @@ flowchart LR
   ranges it uses. Conversation code uses the system monospace font.
   Beta-setting and sidebar-draft periodic reads pause while hidden and
   reconcile on visibility return, focus and page-resume signals without
-  overlapping reads. Draft persistence and cross-tab subscriptions stay active.
+  overlapping reads. The session workspace owns draft autosave, so it remains
+  active even before the phone sidebar opens. Cross-tab subscriptions stay active.
   Message-link safety scans existing content once, then coalesces added
   subtrees rather than rescanning the historical thread.
   The composer accepts text and attachments. Voice input belongs to external

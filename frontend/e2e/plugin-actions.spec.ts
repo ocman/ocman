@@ -28,6 +28,7 @@ test('plugin actions: discovery, confirmation, results, and unavailable invocati
     headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="report.txt"' }, body: 'Report contents',
   }));
   await page.goto('/sessions');
+  await expect(page.getByRole('searchbox', { name: 'Search sessions' })).toBeVisible();
   await page.getByRole('link', { name: 'Sessions', exact: true }).focus();
   await page.keyboard.press('Alt+Space');
   const search = page.getByRole('combobox', { name: 'Search commands and sessions' });

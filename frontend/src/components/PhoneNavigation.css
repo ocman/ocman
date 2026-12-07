@@ -32,7 +32,7 @@
   .app-shell:has(.phone-tab-bar):not(:has(.session-layout)) .app-header h1 .header-breadcrumb { font-weight: 650; }
   .app-shell:has(.phone-tab-bar):not(:has(.session-layout)) .page-content { padding: 8px 16px 20px; }
 
-  .app-shell:has(.phone-tab-bar) .session-layout.mobile-sidebar-open > .session-sidebar {
+  .app-shell:has(.phone-tab-bar) .session-layout.mobile-sidebar-open > .session-sidebar-region > * {
     bottom: calc(64px + env(safe-area-inset-bottom, 0px));
   }
 

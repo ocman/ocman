@@ -6,6 +6,8 @@
   gap: 0;
   overflow: hidden;
 }
+.session-sidebar-region:not([hidden]) { display: contents; }
+
 .session-sidebar {
   /* Width is set inline from the ui store so the user's choice persists.
      Fallback here keeps the sidebar usable if the inline style is missing. */
@@ -448,9 +450,9 @@
     width: 44px;
     height: 44px;
   }
-  .session-layout > .session-sidebar,
+  .session-layout:not(.mobile-sidebar-open) > .session-sidebar-region,
   .session-layout > .oc-changes-sidebar { display: none; }
-  .session-layout.mobile-sidebar-open > .session-sidebar,
+  .session-layout.mobile-sidebar-open > .session-sidebar-region > *,
   .session-layout.mobile-details-open > .oc-changes-sidebar {
     display: flex;
     position: fixed;

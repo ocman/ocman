@@ -17,13 +17,12 @@ const startupIcons = `activity arrow-clockwise bar-chart bookmark box-seam chat-
 
 // Keep the full set of Bootstrap names (plugins can use any of them), but
 // let the browser fetch only the font slices for the glyphs it renders.
-export function bootstrapIconFont(): Plugin {
+export function bootstrapIconFont(cache = join(import.meta.dirname, 'node_modules', '.cache', 'ocman-bootstrap-icons')): Plugin {
   return {
     name: 'ocman-bootstrap-icon-font',
     apply: 'build',
     async config() {
       const source = require.resolve(stylesheet);
-      const cache = join(import.meta.dirname, 'node_modules', '.cache', 'ocman-bootstrap-icons');
       await mkdir(cache, { recursive: true });
       const [css, font, names] = await Promise.all([
         readFile(source, 'utf8'),
