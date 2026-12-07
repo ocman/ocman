@@ -252,10 +252,18 @@ func (c *httpSnapshots) evict(maxEntries int) {
 
 func (s *Server) writeSessionSnapshot(w http.ResponseWriter, r *http.Request, read func() (any, error)) {
 	key := r.URL.Path + "?" + r.URL.Query().Encode()
-	if clientETag := r.Header.Get("If-None-Match"); s.sessionSnapshots.match(key, clientETag) {
+	encode := r.URL.Path == "/api/sessions" && r.URL.Query().Get("view") == "sidebar"
+	clientETag := r.Header.Get("If-None-Match")
+	if encode {
+		w.Header().Add("Vary", "Accept-Encoding")
+		// Both content codings represent the same JSON snapshot. The weak
+		// validator describes that snapshot, not its encoded wire bytes.
+		clientETag = strings.TrimPrefix(clientETag, "W/")
+	}
+	if s.sessionSnapshots.match(key, clientETag) {
 		w.Header().Set("Cache-Control", "private, no-cache")
 		w.Header().Set("X-Ocman-Snapshot-Age-Ms", fmt.Sprint(s.sessionSnapshots.age(key, clientETag).Milliseconds()))
-		w.Header().Set("ETag", clientETag)
+		w.Header().Set("ETag", snapshotWireETag(clientETag, encode))
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
@@ -267,13 +275,21 @@ func (s *Server) writeSessionSnapshot(w http.ResponseWriter, r *http.Request, re
 	w.Header().Set("Cache-Control", "private, no-cache")
 	w.Header().Set("X-Ocman-Snapshot-Age-Ms", fmt.Sprint(s.sessionSnapshots.age(key, etag).Milliseconds()))
 	if etag != "" {
-		w.Header().Set("ETag", etag)
-		if r.Header.Get("If-None-Match") == etag {
+		w.Header().Set("ETag", snapshotWireETag(etag, encode))
+		if clientETag == etag {
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
+	// Keep the browser's decoded snapshot retention bound unchanged. Its
+	// cache admission currently uses Content-Length, which is on-wire size.
+	if encode && len(body) >= 4096 && len(body) <= 2<<20 && acceptsSnapshotGzip(r.Header.Values("Accept-Encoding")) {
+		if compressed := gzipSnapshot(body); len(compressed) < len(body) {
+			w.Header().Set("Content-Encoding", "gzip")
+			body = compressed
+		}
+	}
 	w.Header().Set("Content-Length", fmt.Sprint(len(body)))
 	_, _ = w.Write(body)
 }

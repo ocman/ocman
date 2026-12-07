@@ -1575,6 +1575,9 @@ flowchart LR
   a mutation during a read prevents that response acquiring a reusable version.
   Missing backend invalidations still recover through expiration. Browser partial
   owner results are never reused by strict Web Push delivery.
+- Large compact session-list responses can use gzip. Both representations
+  use a weak validator for the same JSON snapshot, so encoding doesn't change
+  page contents, invalidation, or lifetime.
 - Complete compact events update eligible existing cached list rows without another
   SQL read. Unknown rows and native child membership reconcile authoritatively;
   bounded lists also reconcile removals and backwards moves;

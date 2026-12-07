@@ -190,11 +190,14 @@ func (r *Reader) sessionsFor(ctx context.Context, scopes []Scope, q platforms.Si
 	}
 	defer rows.Close()
 	out := []db.Session{}
+	// Scan into one scratch row instead of allocating each row and its
+	// scan destinations on the heap. The appended value owns its fields.
+	var row db.Session
+	var inferred, role, finish, lastError, liveStatus, mode string
+	var archiveAt, projectArchiveAt int64
+	var hasArchive, hasSeen, seenInterrupted bool
 	for rows.Next() {
-		var row db.Session
-		var inferred, role, finish, lastError, liveStatus, mode string
-		var archiveAt, projectArchiveAt int64
-		var hasArchive, hasSeen, seenInterrupted bool
+		row = db.Session{}
 		if err := rows.Scan(&row.ID, &row.Platform, &row.ProjectID, &row.ParentID, &row.SourceChild, &row.Title, &row.Directory, &row.TimeCreated, &row.TimeUpdated, &row.LastMessageAt, &row.LastTurnCompletedAt, &row.LastUserPromptAt, &row.LastHaltAt, &row.Branch, &row.Origin, &row.OriginID,
 			&row.RoutineID, &row.FactoryAttemptID, &inferred, &role, &finish, &lastError, &liveStatus, &row.ResetsAt, &row.LiveConnection, &row.PendingPermission, &row.PendingQuestion,
 			&row.BackgroundTaskCount, &row.BackgroundServiceCount, &row.PinnedAt, &hasArchive, &archiveAt, &row.SnoozedUntil, &projectArchiveAt, &row.SeenTimeUpdated, &hasSeen, &seenInterrupted, &mode); err != nil {

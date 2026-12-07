@@ -149,6 +149,13 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 		all = append(all, rows...)
 	}
 	wg.Wait()
+	var remoteRows int
+	for i, rows := range results {
+		if failures[i] == nil {
+			remoteRows += len(rows)
+		}
+	}
+	all = slices.Grow(all, remoteRows)
 	for i, rows := range results {
 		if failures[i] != nil {
 			continue

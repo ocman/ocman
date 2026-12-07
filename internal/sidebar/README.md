@@ -4,6 +4,46 @@ The conversation sidebar calls `GET /api/sessions?view=sidebar`. Its local
 platforms share one SQL query. The regular session API keeps its richer
 accounting response for pages that explicitly need it.
 
+The dashboard sessions list and conversation sidebar share this endpoint.
+It can send gzip for large responses without changing the JSON or the page
+boundary. The validator describes the same snapshot across both encodings;
+no extra cache lifetime or refresh delay is introduced.
+
+To reproduce the large-history measurements on disposable SQLite stores:
+
+```sh
+(cd frontend && pnpm install --frozen-lockfile && pnpm build)
+mkdir -p .dev/session-history
+go test -c -o .dev/session-history/fixture.test ./internal/server
+.dev/session-history/fixture.test -test.run '^$' -test.bench '^BenchmarkSessionHistoryPage$' -test.benchmem -test.count 3 -test.benchtime 500ms -test.cpu 4
+python3 scripts/bench-session-history-browser.py .dev/session-history/fixture.test 5
+```
+
+The fixture uses 12,000 rows per owner, one or four isolated owners, and real
+sidebar SQL and HTTP snapshot handling. Remote replies round-trip through JSON
+in process; the fixture doesn't measure gRPC network latency. The browser
+loads the embedded production bundle, with unrelated APIs mocked. It records
+encoded list bytes and time from request start to a painted, visible row on a
+390 px viewport with 4× CPU slowdown. The fixture applies 70 ms latency and
+200 kB/s to the session-list response only.
+
+Against `10443c502`, five visits per view gave these medians:
+
+| Owners | View | First usable row | Encoded body |
+| --- | --- | ---: | ---: |
+| 1 | Sessions | 3,391 → 1,575 ms | 420,699 → 22,258 B |
+| 1 | Sidebar | 3,161 → 1,143 ms | 427,421 → 22,684 B |
+| 4 | Sessions | 3,514 → 1,369 ms | 425,423 → 21,745 B |
+| 4 | Sidebar | 3,853 → 1,335 ms | 460,140 → 23,511 B |
+
+In three alternating backend runs of 40 cold requests per case on an Apple
+M4 Max, median process CPU for the combined run (including fixture setup) was
+14.52 → 13.83 seconds. Allocations per cold request fell 20–27%, with allocated
+bytes down 16–17% for four owners. Single-owner handler time was roughly flat;
+the observed mobile gain comes mostly from transferring less data.
+Reading only 50 rows was cheaper but didn't preserve the inventory used by
+client-side filters, sorting, or archive navigation. The page size stays the same.
+
 `state_conv.db` owns `session_sidebar`, updated in the ingestion transaction
 after normalized messages change. It contains scalar display metadata, latest
 visible message metadata, native-child visibility and project-directory scope.
