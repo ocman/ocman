@@ -43,6 +43,7 @@ describe('AuthGate', () => {
     await act(async () => { await Promise.resolve(); });
     expect(screen.queryByText('app')).not.toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    await act(async () => { await vi.dynamicImportSettled(); });
     expect(screen.getByRole('heading', { name: 'ocman' })).toBeInTheDocument();
     expect(screen.queryByText('app')).not.toBeInTheDocument();
   });
@@ -62,10 +63,10 @@ describe('AuthGate', () => {
     expect(screen.getByText('app')).toBeInTheDocument();
   });
 
-  it('keeps the app behind the login screen when authentication is required', () => {
+  it('keeps the app behind the login screen when authentication is required', async () => {
     useAuthStore.setState({ authRequired: true, authenticated: false });
     render(<AuthGate><p>app</p></AuthGate>);
-    expect(screen.getByRole('heading', { name: 'ocman' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'ocman' })).toBeInTheDocument();
     expect(screen.queryByText('app')).not.toBeInTheDocument();
   });
 

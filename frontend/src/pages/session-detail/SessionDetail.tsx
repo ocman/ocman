@@ -27,7 +27,7 @@ import { OcmanRuntimeProvider } from '../../components/OcmanRuntimeProvider';
 import { AssistantThread } from '../../components/AssistantThread';
 import { ShareLinkModal } from '../../components/ShareExportMenu';
 import type { ComposerHandle } from '../../components/assistant/Composer';
-import { RightPanel } from '../../components/RightPanel';
+import { lazyComponent } from '../../components/lazyComponent';
 import { SessionTerminalDock } from '../../components/SessionTerminalDock';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { RateLimitBanner } from '../../components/RateLimitBanner';
@@ -78,12 +78,11 @@ import { HeaderPortal, MobileHeaderControls } from './MobileHeaderControls';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useMobilePanel } from './useMobilePanel';
 import { useIsPhone } from '../../lib/useIsPhone';
-import { SessionModals, type MessageJumpHistory, type SessionModal } from './SessionModals';
+import type { MessageJumpHistory, SessionModal } from './SessionModals';
 import { SessionComposerSlot, SessionPromptSlot } from './SessionComposerSlot';
 import { FactoryPlanApproval } from '../../components/FactoryPlanApproval';
 import { FactorySessionRecovery } from '../../components/FactorySessionRecovery';
 import { useBetaFeatures } from '../../lib/betaFeatures';
-import { SessionSidebar } from './SessionSidebar';
 import { useDocumentVisible, usePanelOpen, usePanelVisible } from '../../lib/usePanelVisible';
 import { SessionEmptyDetail, SessionLoadError } from './SessionStatusViews';
 import { useSessionActions } from './useSessionActions';
@@ -105,6 +104,10 @@ import { useSessionCommands } from '../../components/assistant/useSlashMenu';
 import { LinkedFileExplorer } from '../../components/LinkedFileExplorer';
 import { countRender, markSessionSwitchRendered, markSessionSwitchStart } from '../../lib/perfMonitor';
 import { PerfProfiler } from '../../components/PerfProfiler';
+
+const RightPanel = lazyComponent(() => import('../../components/RightPanel').then(m => m.RightPanel));
+const SessionSidebar = lazyComponent(() => import('./SessionSidebar').then(m => m.SessionSidebar));
+const SessionModals = lazyComponent(() => import('./SessionModals').then(m => m.SessionModals));
 
 /** Memory bound on the in-memory message list. */
 const MAX_RETAINED_MESSAGES = 200;
@@ -733,7 +736,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
           toggleMobileSidebar={toggleMobileSidebar}
           toggleMobileDetails={toggleMobileDetails}
         />
-        <PerfProfiler id="SessionSidebar">
+        {(!phone || mobilePanel === 'sidebar') && <PerfProfiler id="SessionSidebar">
         <SessionSidebar
           activeId={id}
           activePlatform={searchParams.get('platform') || (session?.id === id ? session?.platform : undefined)}
@@ -758,7 +761,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
           onNewSession={newFromSidebar}
           onClientSelect={handleClientSelect}
         />
-        </PerfProfiler>
+        </PerfProfiler>}
         <div className="session-main" data-testid="session-main">
           {session && mobilePanel !== 'sidebar' && (!phone || mobilePanel === 'details') && <HeaderPortal key={mobilePanel} slot={phone ? 'phone-session-tools-slot' : 'header-actions-slot'}>
             <SessionActionsMenu
@@ -994,7 +997,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
               </ErrorBoundary>
               {session.directory && <LinkedFileExplorer dir={session.directory} remoteId={session.remoteId || 'local'} />}
               <SessionPermissions key={`${session.platform}/${session.id}`} sessionId={session.id} platform={session.platform} />
-              <SessionModals
+              {openModal && openModal !== 'share' && <SessionModals
                 session={session}
                 messages={messages}
                 parts={parts}
@@ -1015,7 +1018,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                   id: messageId,
                   tick: Date.now(),
                 })}
-              />
+              />}
             </OcmanRuntimeProvider>
             </PerfProfiler>
           )}
@@ -1031,7 +1034,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
             />
           )}
         </div>
-        {id && (
+        {id && detailsVisible && (
           <PerfProfiler id="RightPanel">
           <RightPanel
             visible={detailsVisible}

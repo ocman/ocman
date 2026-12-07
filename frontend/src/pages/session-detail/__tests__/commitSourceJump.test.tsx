@@ -34,7 +34,7 @@ describe('SessionDetail commit source jump', () => {
     renderSessionPage({ detail, sessionInfo, apiOverrides: { session: fetchSession } });
     await screen.findByTestId('assistant-thread');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open source call for commit abc1234 on main: Tracked commit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open source call for commit abc1234 on main: Tracked commit' }));
     expect(screen.getByTestId('assistant-thread-tool-target')).toHaveTextContent('old-message:commit-call:1');
     fireEvent.click(screen.getByRole('button', { name: 'Open source call for commit def5678 on main: Second commit' }));
     expect(screen.getByTestId('assistant-thread-tool-target')).toHaveTextContent('old-message:commit-call:2');
@@ -52,7 +52,7 @@ describe('SessionDetail commit source jump', () => {
     renderSessionPage({ detail, sessionInfo: info('old-message', 'commit-part', '') });
     await screen.findByTestId('assistant-thread');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open source call for commit abc1234 on main: Tracked commit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open source call for commit abc1234 on main: Tracked commit' }));
 
     expect(screen.getByTestId('assistant-thread-tool-target')).toHaveTextContent('old-message:commit-part:1');
   });
@@ -73,7 +73,7 @@ describe('SessionDetail commit source jump', () => {
     renderSessionPage({ detail, sessionInfo, apiOverrides: { session: fetchSession } });
     await screen.findByTestId('assistant-thread');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open source call for commit abc1234 on main: Tracked commit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open source call for commit abc1234 on main: Tracked commit' }));
     fireEvent.click(screen.getByRole('button', { name: 'Open source call for commit def5678 on main: Loaded commit' }));
     expect(screen.getByTestId('assistant-thread-tool-target')).toHaveTextContent('loaded-message:loaded-call:1');
     await act(async () => { release(); await gate; });

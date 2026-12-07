@@ -11,7 +11,7 @@ import { useRunningDuration } from './useRunningDuration';
 import { describeModel } from './composerModel';
 import { agentColor } from '../../lib/agentColor';
 import { ComposerFooter, ComposerToolbar } from './ComposerChrome';
-import { ComposerDialogs } from './ComposerDialogs';
+import { lazyComponent } from '../lazyComponent';
 import { SlashCommandMenu } from './SlashCommandMenu';
 import { QueuedMessages } from './QueuedMessages';
 import { routeComposerSubmit } from './composerSubmit';
@@ -25,6 +25,8 @@ import { InlineAlert } from '../InlineAlert';
 
 export type { AttachedImage } from './useComposerAttachments';
 export type { ComposerHandle } from './composerTypes';
+
+const ComposerDialogs = lazyComponent(() => import('./ComposerDialogs').then(m => m.ComposerDialogs));
 
 export function Composer({
   onSend, onRetryChange, onCommand, onShell, shellExec, queuedShellCommand,
@@ -318,11 +320,11 @@ export function Composer({
         onClick={disabled && onLaunchRequest ? onLaunchRequest : undefined}
         style={disabled && onLaunchRequest ? { cursor: 'pointer' } : undefined}>
         {draftWriteError && <InlineAlert compact>Draft not saved: {draftWriteError}. Your text is retained in this tab; editing retries the save.</InlineAlert>}
-        <ComposerDialogs pickers={pickers} models={models} modelEntries={modelEntries} modelPicker={modelPicker}
+        {(pickers.model.open || pickers.agent.open || pickers.skill.open || pickers.routine.open || pickers.reasoning.open || pickers.help.open) && <ComposerDialogs pickers={pickers} models={models} modelEntries={modelEntries} modelPicker={modelPicker}
           effectiveModel={effectiveModel} onModelChange={onModelChange} onToggleFavorite={onToggleFavorite}
           agentOptions={agentOptions} agents={agents} activeAgent={activeAgent} effectiveAgent={effectiveAgent}
           onAgentChange={onAgentChange} commands={slash.commands} reasoningOptions={reasoningOptions}
-          selectedReasoning={selectedReasoning} onReasoningChange={onReasoningChange} />
+          selectedReasoning={selectedReasoning} onReasoningChange={onReasoningChange} />}
         {slash.open && <SlashCommandMenu commands={slash.filtered} activeIndex={slash.index} menuRef={slash.menuRef}
           listboxId={slash.listboxId} optionId={slash.optionId} onSelect={selectSlashCommand} onHover={slash.setIndex} />}
         {!disabled && <QueuedMessages messages={queueItems}

@@ -305,7 +305,9 @@ const MarkdownBlock = memo(function MarkdownBlock({ text, preserveLineBreaks, fa
   const exploreLinks = useContext(ExploreLinksContext);
   const plugins = factoryCards ? REMARK_PLUGINS : PROSE_PLUGINS;
   const pluginsWithBreaks = factoryCards ? REMARK_PLUGINS_WITH_BREAKS : PROSE_PLUGINS_WITH_BREAKS;
-  const rehypePlugins = useLazyModule(highlightPlugins) ?? NO_REHYPE_PLUGINS;
+  // Only language-tagged fences can be highlighted. Match quoted and nested
+  // fences too; false positives are cheaper than leaving a block unhighlighted.
+  const rehypePlugins = useLazyModule(highlightPlugins, /(?:`{3,}|~{3,})[^\S\n]*[\w+.-]/.test(text)) ?? NO_REHYPE_PLUGINS;
   return (
     <ReactMarkdown
       urlTransform={exploreLinks ? exploreUrlTransform : undefined}

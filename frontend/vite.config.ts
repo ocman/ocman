@@ -6,6 +6,7 @@ import { defineConfig, type Plugin, type ProxyOptions } from 'vite'
 import react, { reactCompilerPreset } from '@vitejs/plugin-react'
 import babel from '@rolldown/plugin-babel'
 import { buildHash, buildHashAsset } from './build-hash.ts'
+import { bootstrapIconFont } from './bootstrap-icon-font.ts'
 
 // Extra hostnames (Tailscale, LAN, reverse proxies, etc.) that Vite's dev
 // and preview servers are allowed to respond to. Comma-separated list,
@@ -133,6 +134,7 @@ export default defineConfig({
   define: { __OCMAN_BUILD_HASH__: JSON.stringify(buildHash) },
   plugins: [
     buildHashAsset(),
+    bootstrapIconFont(),
     pluginSharedCommonJS(),
     noExternalImports(),
     react(),

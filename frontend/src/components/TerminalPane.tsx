@@ -5,6 +5,7 @@ import { copyToClipboard } from '../lib/clipboard';
 import { SkeletonLines } from './Skeleton';
 import { Button } from './Control';
 import '@xterm/xterm/css/xterm.css';
+import '@fontsource/jetbrains-mono/latin-400.css';
 import './TerminalPane.css';
 
 type ConnState = 'connecting' | 'open' | 'closed' | 'error';

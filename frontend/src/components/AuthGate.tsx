@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useAuthStore } from '../lib/authStore';
-import { Login } from '../pages/Login';
+import { lazyComponent } from './lazyComponent';
 import { BackendStatusBanner } from './BackendStatusBanner';
 import { LoadingState } from './LoadingState';
 import styles from './AuthGate.module.css';
 
 const AUTH_BOOT_TIMEOUT_MS = 8_000;
+const Login = lazyComponent(() => import('../pages/Login').then(m => m.Login));
 
 /** Keeps the app's initial requests behind the authentication probe. */
 export function AuthGate({ children }: { children: ReactNode }) {

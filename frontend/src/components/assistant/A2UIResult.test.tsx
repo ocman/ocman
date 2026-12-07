@@ -106,10 +106,10 @@ describe('A2UI result rendering', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('renders beneath a completed tool call and survives reload from retained JSON', () => {
+  it('renders beneath a completed tool call and survives reload from retained JSON', async () => {
     const props = { toolName: 'ocman_render_ui', toolCallId: 'call', argsText: 'completed\n{}', result: JSON.stringify({ ocmanA2ui: sampleResult() }) } as ToolCallMessagePartProps;
     const { unmount } = render(<ToolCallDisplay {...props} />, { wrapper: MemoryRouter });
-    expect(screen.getByRole('region', { name: 'Build investigation' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Build investigation' })).toBeInTheDocument();
     unmount();
     render(<ToolCallDisplay {...props} />, { wrapper: MemoryRouter });
     expect(screen.getByRole('table')).toBeInTheDocument();

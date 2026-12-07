@@ -15,7 +15,7 @@
   --accent4: #fab387;  /* peach */
   --danger: #f38ba8;   /* red */
   --radius: 8px;
-  --font-conversation-mono: 'JetBrains Mono', 'SF Mono', 'Cascadia Code', Consolas, monospace;
+  --font-conversation-mono: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
 
   /* Extra Catppuccin tokens */
   --surface0: #313244;

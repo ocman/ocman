@@ -16,8 +16,19 @@ export function HeaderPortal({
 }) {
   const [target, setTarget] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
+    const current = document.getElementById(slot);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing with an external DOM node owned by <Header />; documented as a legitimate use of setState-in-effect.
-    setTarget(document.getElementById(slot));
+    setTarget(current);
+    if (current || slot !== 'phone-session-tools-slot') return;
+    // The phone details chunk may not have mounted its slot yet.
+    const observer = new MutationObserver(() => {
+      const mounted = document.getElementById(slot);
+      if (!mounted) return;
+      setTarget(mounted);
+      observer.disconnect();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
   }, [slot]);
   if (!target) return null;
   return createPortal(children, target);

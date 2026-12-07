@@ -43,6 +43,8 @@ export function lazyModule<T>(importer: () => Promise<T>): LazyModule<T> {
 }
 
 /** The loaded module, or undefined while it loads (or after a failed load). */
-export function useLazyModule<T>(module: LazyModule<T>): T | undefined {
-  return useSyncExternalStore(module.subscribe, module.get, module.get);
+export function useLazyModule<T>(module: LazyModule<T>, enabled = true): T | undefined {
+  return useSyncExternalStore(enabled ? module.subscribe : noSubscription, module.get, module.get);
 }
+
+const noSubscription = () => () => {};

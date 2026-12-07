@@ -60,7 +60,7 @@ it('returns focus to the composer after filtering and selecting a model with Ent
   await waitFor(() => expect(input).toHaveFocus());
 
   await user.click(screen.getByTitle('Model (click to change)'));
-  const search = screen.getByRole('combobox');
+  const search = await screen.findByRole('combobox');
   await waitFor(() => expect(search).toHaveFocus());
   await user.type(search, 'claude');
   await user.keyboard('{Enter}');

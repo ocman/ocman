@@ -12,6 +12,12 @@ vi.mock('rehype-highlight', async (importOriginal) => {
 import { MarkdownContent } from './MarkdownText';
 
 describe('MarkdownContent highlighting', () => {
+  it('does not request the highlighter for prose or unlabelled fences', async () => {
+    const view = render(<MarkdownContent text={'Intro\n\n```\nconst a = 1;\n```'} />);
+    expect(view.container.querySelector('code')).toHaveTextContent('const a = 1;');
+    await Promise.resolve();
+    expect(attached.count).toBe(0);
+  });
   it('renders code unhighlighted while the highlighter loads, then highlights it', async () => {
     const code = 'Intro\n\n```ts\nconst a = 1;\n```';
     const first = render(<MarkdownContent text={code} />);

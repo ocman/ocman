@@ -7,14 +7,10 @@ import { queryClient } from './lib/queryClient';
 import { DashboardLayout, LegacyAnalyticsRedirect } from './pages/Dashboard';
 import { lazyComponent } from './components/lazyComponent';
 import { RootRedirect } from './pages/RootRedirect';
-import { SessionDetail } from './pages/session-detail';
 import { onInboxChanged, onProjectsChanged, onSessionChanged } from './lib/useGlobalEvents';
 import { createCompactSessionRefresh } from './lib/applySessionSnapshot';
 import { HeaderProvider } from './lib/HeaderProvider';
-import { CommandPalette } from './components/CommandPalette';
-import { WorktreeFormModal } from './components/WorktreeFormModal';
 import { AppHeader } from './components/AppHeader';
-import { KeyboardShortcutsDialog } from './components/KeyboardShortcutsDialog';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useFaviconNotify } from './lib/useFaviconNotify';
 import { useAppBadge } from './lib/useAppBadge';
@@ -50,7 +46,10 @@ import { BetaFeaturesSync } from './components/BetaFeaturesSync';
 const AnalyticsTab = lazyComponent(() => import('./pages/dashboard/AnalyticsTab').then((m) => m.AnalyticsTab), 'Loading analytics…');
 
 // Secondary pages load with their route so the entry chunk stays small.
-// The session detail page is the primary view and stays eager.
+const SessionDetail = lazyComponent(() => import('./pages/session-detail').then((m) => m.SessionDetail));
+const CommandPalette = lazyComponent(() => import('./components/CommandPalette').then((m) => m.CommandPalette));
+const WorktreeFormModal = lazyComponent(() => import('./components/WorktreeFormModal').then((m) => m.WorktreeFormModal));
+const KeyboardShortcutsDialog = lazyComponent(() => import('./components/KeyboardShortcutsDialog').then((m) => m.KeyboardShortcutsDialog));
 const SessionsTab = lazyComponent(() => import('./pages/dashboard/SessionsTab').then((m) => m.SessionsTab));
 const ProjectsTab = lazyComponent(() => import('./pages/dashboard/ProjectsTab').then((m) => m.ProjectsTab));
 const SettingsTab = lazyComponent(() => import('./pages/dashboard/SettingsTab').then((m) => m.SettingsTab), 'Loading settings…');
@@ -80,6 +79,8 @@ function RoutesBoundary({ children }: { children: ReactNode }) {
 export { MainNav };
 
 export function GlobalHotkeys() {
+  const paletteOpen = useUiStore((s) => s.paletteOpen);
+  const worktreeFormOpen = useUiStore((s) => s.worktreeFormOpen);
   const shortcutsOpen = useUiStore((s) => s.shortcutsOpen);
   const toggleShortcuts = useUiStore((s) => s.toggleShortcuts);
   const closeShortcuts = useUiStore((s) => s.closeShortcuts);
@@ -195,9 +196,9 @@ export function GlobalHotkeys() {
 
   return (
     <>
-      <CommandPalette />
-      <WorktreeFormModal />
-      <KeyboardShortcutsDialog open={shortcutsOpen} onClose={closeShortcuts} />
+      {paletteOpen && <CommandPalette />}
+      {worktreeFormOpen && <WorktreeFormModal />}
+      {shortcutsOpen && <KeyboardShortcutsDialog open onClose={closeShortcuts} />}
     </>
   );
 }

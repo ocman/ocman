@@ -1,10 +1,12 @@
+import { lazy, Suspense } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { pageURL, usePluginPages, type PluginPage } from '../lib/pluginPages';
 import { pluginHeaderTitle, usePluginTitles, usePluginUIs } from '../lib/pluginUI';
 import type { PluginIconDescriptor } from '../lib/pluginIcons';
-import { PluginNavIcon } from './PluginNavIcon';
 import { usePluginNavBadges, type PluginNavBadge } from '../lib/pluginNavBadges';
 import './PluginPageNav.css';
+
+const PluginNavIcon = lazy(() => import('./PluginNavIcon').then(m => ({ default: m.PluginNavIcon })));
 
 type NavEntry = { ownerId: string; pluginId: string; name: string; to: string; icon?: PluginIconDescriptor; navBadge?: boolean };
 
@@ -65,7 +67,9 @@ function PluginNavLinks({ entries, badges, onNavigate, replace }: NavLinksProps 
       title={`${entry.name} on ${entry.ownerId}${status ? `, ${status}` : ''}`}
       className={active ? 'active' : undefined}
       aria-current={active ? 'page' : false} onClick={onNavigate}>
-      <PluginNavIcon ownerId={entry.ownerId} pluginId={entry.pluginId} icon={entry.icon} /><span>{label}</span>
+      <Suspense fallback={<i className="bi bi-puzzle" aria-hidden="true" />}>
+        <PluginNavIcon ownerId={entry.ownerId} pluginId={entry.pluginId} icon={entry.icon} />
+      </Suspense><span>{label}</span>
       {badge?.kind === 'dot' && <b className="nav-unread-badge plugin-nav-badge plugin-nav-badge--dot" aria-hidden="true" />}
       {badge?.kind === 'count' && <b className="nav-unread-badge plugin-nav-badge" aria-hidden="true">{badge.count > 99 ? '99+' : badge.count}</b>}
     </Link>;

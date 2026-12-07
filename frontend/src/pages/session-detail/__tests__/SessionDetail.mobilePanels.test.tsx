@@ -72,9 +72,9 @@ describe('SessionDetail — phone overlay panels', () => {
       const input = await screen.findByRole('textbox');
       fireEvent.input(input, { target: { value: 'Keep my draft' } });
       fireEvent.click(screen.getByTestId('mobile-details-toggle'));
-      fireEvent.click(screen.getByTestId('mobile-sessions-toggle'));
+      fireEvent.click(await screen.findByTestId('mobile-sessions-toggle'));
       expect(screen.getByTestId('session-layout').className).toContain('mobile-sidebar-open');
-      fireEvent.click(within(screen.getByTestId('session-sidebar')).getByRole('button', { name: /Active conversation/ }));
+      fireEvent.click(await within(await screen.findByTestId('session-sidebar')).findByRole('button', { name: /Active conversation/ }));
       await waitFor(() => expect(screen.getByTestId('session-layout').className).not.toContain('mobile-sidebar-open'));
       expect(screen.getByRole('textbox')).toHaveValue('Keep my draft');
     } finally { page.result.unmount(); vi.unstubAllGlobals(); }
@@ -302,7 +302,7 @@ describe('SessionDetail — phone overlay panels', () => {
 
     fireEvent.click(screen.getByTestId('mobile-sessions-toggle'));
     expect(screen.getByTestId('session-layout').className).toContain('mobile-sidebar-open');
-    fireEvent.click(within(screen.getByTestId('session-sidebar')).getByRole('button', { name: /Test session/ }));
+    fireEvent.click(await within(await screen.findByTestId('session-sidebar')).findByRole('button', { name: /Test session/ }));
     expect(screen.getByTestId('session-layout').className).not.toContain('mobile-sidebar-open');
   });
 
@@ -357,7 +357,7 @@ describe('SessionDetail — phone overlay panels', () => {
     fireEvent.click(screen.getByTestId('mobile-details-toggle'));
     expect(screen.getByTestId('session-layout')).toHaveClass('mobile-details-open');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open source call for commit abc1234 on main: Close details' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open source call for commit abc1234 on main: Close details' }));
 
     expect(screen.getByTestId('session-layout')).not.toHaveClass('mobile-details-open');
   });

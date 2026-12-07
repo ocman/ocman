@@ -110,6 +110,12 @@ flowchart LR
   client-route fallbacks and stable `/plugin-shared/` entries revalidate.
   The optional Caddy proxy compresses only public asset GET/HEAD requests,
   leaving API, SSE, signed resources and relay responses outside that scope.
+  The mobile session list does not load the conversation route. In a thread,
+  the composer and recent messages load first. Closed drawers and composer
+  pickers load on demand, as do syntax-highlighting grammars and the tool-card
+  renderer when their content is present. The production build splits the
+  Bootstrap icon font into Unicode ranges so the browser only fetches the
+  ranges it uses. Conversation code uses the system monospace font.
   Beta-setting and sidebar-draft periodic reads pause while hidden and
   reconcile on visibility return, focus and page-resume signals without
   overlapping reads. Draft persistence and cross-tab subscriptions stay active.

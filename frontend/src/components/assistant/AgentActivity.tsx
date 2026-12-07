@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { MessagePrimitive, ThreadPrimitive, useAuiState, type ThreadMessage, type ToolCallMessagePart } from '@assistant-ui/react';
-import { parseA2UIResult } from '../../lib/a2ui';
+import { isA2UIToolResult } from '../../lib/a2uiTool';
+import { lazyModule, useLazyModule } from '../../lib/lazyModule';
 import { formatDuration } from '../../lib/format';
 import type { QuestionTiming } from '../../lib/convertToolPart';
 import { isMutedTool } from '../../lib/mutedTools';
@@ -19,7 +20,13 @@ import './AgentActivity.css';
 type ThreadComponents = NonNullable<ComponentProps<typeof ThreadPrimitive.Messages>['components']>;
 type PartComponents = ComponentProps<typeof MessagePrimitive.Content>['components'];
 
-function activityParts(message: ThreadMessage) {
+const a2uiParser = lazyModule(() => import('../../lib/a2ui').then(m => m.parseA2UIResult));
+
+function hasCandidateResult(message: ThreadMessage) {
+  return message.content.some(part => part.type === 'tool-call' && isA2UIToolResult(part.toolName, part.argsText));
+}
+
+function activityParts(message: ThreadMessage, parseA2UIResult: ReturnType<typeof a2uiParser.get>) {
   const inlineText = message.metadata.custom?.activityInlineText as string | undefined;
   const workText = message.metadata.custom?.activityWorkText as string | undefined;
   const text = { inline: inlineText ?? '', work: workText ?? '' };
@@ -29,7 +36,7 @@ function activityParts(message: ThreadMessage) {
     if (part.type === 'text') {
       if (inlineText === undefined && part.text.trim()) work.push(index);
     } else if (part.type === 'tool-call' && (part.toolName === '__question__'
-      || parseA2UIResult(part.toolName, part.argsText, part.result))) {
+      || parseA2UIResult?.(part.toolName, part.argsText, part.result))) {
       inline.push(index);
     } else {
       work.push(index);
@@ -45,7 +52,8 @@ export function ActivityMessage({ slice, components, decorations, actions }: {
   actions: ReactNode;
 }) {
   const message = useAuiState((s) => s.message);
-  const parts = activityParts(message);
+  const parseA2UIResult = useLazyModule(a2uiParser, hasCandidateResult(message));
+  const parts = activityParts(message, parseA2UIResult);
   const indices = parts[slice];
   const inline = slice === 'inline';
   const wholeWork = !inline && !parts.inline.length && !parts.text.inline;
@@ -136,6 +144,7 @@ type ActivityMessagesProps = { components: ThreadComponents; promptAliases?: Rea
 
 function CompactMessages({ components, promptAliases }: ActivityMessagesProps) {
   const messages = useAuiState((s) => s.thread.messages);
+  const parseA2UIResult = useLazyModule(a2uiParser, messages.some(hasCandidateResult));
   const running = useAuiState((s) => s.thread.isRunning);
   const turns = new Map<string, Turn>();
   const ids = new Set(messages.map((message) => message.id));
@@ -154,7 +163,7 @@ function CompactMessages({ components, promptAliases }: ActivityMessagesProps) {
     const { turnId, startedAt, isLive, wallClockMs } = stats;
     if (!firstReply.has(turnId)) firstReply.set(turnId, message.id);
     const turn = turns.get(turnId) ?? { startedAt, live: isLive, duration: wallClockMs, work: [], boundaries: [] };
-    const parts = activityParts(message);
+    const parts = activityParts(message, parseA2UIResult);
     if (parts.work.length || parts.text.work) turn.work.push(index);
     const question = questionBoundary(message, index);
     if (question) turn.boundaries.push(question);

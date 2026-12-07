@@ -16,7 +16,7 @@ it('keeps a selected child beneath its creator after a named-connection live upd
     creator: { platform: parent.platform, sessionId: parent.id, createdAt: 1 } });
   const getSession = vi.fn(async (id: string) => makeSessionDetail(id === child.id ? child : parent));
   renderSessionPage({ sessionId: parent.id, sessions: [child, parent], apiOverrides: { session: getSession } });
-  const sidebar = within(screen.getByTestId('session-sidebar'));
+  const sidebar = within(await screen.findByTestId('session-sidebar'));
   const childRow = () => sidebar.getByText(child.title).closest('[aria-selected]')!;
   await waitFor(() => expect(childRow()).toHaveClass('session-sidebar-item-child'));
   fireEvent.click(childRow());

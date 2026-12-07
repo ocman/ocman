@@ -1,6 +1,5 @@
 import validate from './a2uiValidator.generated.js';
-import { mcpToolLabel } from './mcpToolLabel';
-import { parseToolTime } from './threadHelpers';
+import { isA2UIToolResult } from './a2uiTool';
 
 export type Scalar = string | number | boolean | null;
 export type Binding = { path: string };
@@ -120,11 +119,7 @@ function object(value: unknown): value is Record<string, unknown> {
 /** Accept only a dedicated tool call, or a literal Code Mode call to that tool.
  * All output is untrusted and revalidated, including retained/shared history. */
 export function parseA2UIResult(toolName: string, argsText: string, result: unknown): A2UIResult | null {
-  argsText = parseToolTime(argsText)?.strippedArgs ?? argsText;
-  if (argsText.split('\n')[0] !== 'completed') return null;
-  const direct = /^(?:mcp_+)?ocman_+render_ui$/.test(toolName);
-  const codeMode = mcpToolLabel(toolName, argsText.slice(argsText.indexOf('\n') + 1)) === 'MCP ocman.render_ui';
-  if (!direct && !codeMode) return null;
+  if (!isA2UIToolResult(toolName, argsText)) return null;
   try {
     const raw = typeof result === 'string' ? result : JSON.stringify(result);
     if (!raw || raw.length > 256 * 1024) return null;

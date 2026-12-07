@@ -42,8 +42,11 @@ import { AnsweredQuestionBlock } from './AnsweredQuestionBlock';
 import { LazyInlineDiff } from './LazyInlineDiff';
 import { ShellToolCall } from './ShellToolCall';
 import { CompactToolCall } from './CompactToolCall';
-import { A2UIToolResult } from './A2UIResult';
+import { isA2UIToolResult } from '../../lib/a2uiTool';
+import { lazyComponent } from '../lazyComponent';
 import { parseDiffPayload, renderOutput, renderPatch, toolOutputPreview } from './toolOutputFormat';
+
+const A2UIToolResult = lazyComponent(() => import('./A2UIResult').then(m => m.A2UIToolResult), 'Loading tool result…');
 /**
  * Tool-call renderer. Validated Ocman approval artifacts render as a lock
  * beside the tool row; argsText remains entirely user-visible and untrusted.
@@ -55,7 +58,7 @@ export const ToolCallDisplay: FC<ToolCallMessagePartProps> = (props) => {
       {props.toolName === 'ocman:auto-approved'
         ? approvals.length > 0 && <ApprovalLock approvals={approvals} />
         : <ToolCallBody {...props} approvals={approvals} />}
-      <A2UIToolResult toolName={props.toolName} argsText={props.argsText} result={props.result} />
+      {isA2UIToolResult(props.toolName, props.argsText) && <A2UIToolResult toolName={props.toolName} argsText={props.argsText} result={props.result} />}
     </div>
   );
 };

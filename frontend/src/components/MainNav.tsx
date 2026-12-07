@@ -7,7 +7,7 @@ import { recentSessionAttentionEntries } from '../lib/sessionAttention';
 import { useSidebarSessionList } from '../lib/sessionsCache';
 import { useSessionListFilters } from '../lib/useSessionListFilters';
 import { SESSION_FILTER_DEFAULTS } from '../lib/sessionListFilters';
-import { SubscriptionUsageContent } from '../pages/SubscriptionUsage';
+import { lazyComponent } from './lazyComponent';
 import { Popover } from './Popover';
 import { featureNavigation, featureFooterNavigation } from '../features';
 import { NAV_ITEMS } from './mainNavItems';
@@ -15,6 +15,8 @@ import { PhoneNavigation } from './PhoneNavigation';
 import { OneOffSessionAction } from './OneOffSessionAction';
 import { useBetaFeatures } from '../lib/betaFeatures';
 import './MainNav.css';
+
+const SubscriptionUsageContent = lazyComponent<{ compact?: boolean }>(() => import('../pages/SubscriptionUsage').then((m) => m.SubscriptionUsageContent));
 
 
 export function MainNav({

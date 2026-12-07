@@ -5,10 +5,10 @@ import { Modal } from './Modal';
 import { ModalHeader } from './ModalHeader';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './Tabs';
 import { lazyComponent } from './lazyComponent';
-import { ResourceViewer } from './ResourceViewer';
 import './ActivityNavigation.css';
 
 const BackgroundTasks = lazyComponent(() => import('../pages/BackgroundTasks').then((m) => m.BackgroundTasks));
+const ResourceViewer = lazyComponent(() => import('./ResourceViewer').then(m => m.ResourceViewer));
 
 export function ActivityNavigation({ onNavigate, triggerOnly = false }: { onNavigate?: () => void; triggerOnly?: boolean }) {
   const [params, setParams] = useSearchParams();
