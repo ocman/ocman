@@ -43,8 +43,11 @@ func TestSidebarResponseEncodingPreservesRowsAndFreshness(t *testing.T) {
 		t.Fatalf("encoded response diverged from shared snapshot: calls=%d err=%v", p.calls, err)
 	}
 	tag := encoded.Header().Get("ETag")
-	unchanged := request("gzip", tag)
-	if unchanged.Code != 304 || unchanged.Header().Get("Vary") != "Accept-Encoding" || p.calls != 1 {
+	if !strings.HasPrefix(tag, `W/"`) || plain.Header().Get("ETag") != tag {
+		t.Fatalf("expected a shared weak validator: identity %q, gzip %q", plain.Header().Get("ETag"), tag)
+	}
+	unchanged := request("identity", tag)
+	if unchanged.Code != 304 || unchanged.Header().Get("Vary") != "Accept-Encoding" || unchanged.Header().Get("ETag") != tag || p.calls != 1 {
 		t.Fatalf("matching snapshot was rebuilt: %d %v calls=%d", unchanged.Code, unchanged.Header(), p.calls)
 	}
 	p.rows[0].PendingQuestion = false
@@ -52,6 +55,13 @@ func TestSidebarResponseEncodingPreservesRowsAndFreshness(t *testing.T) {
 	fresh := request("gzip", tag)
 	if fresh.Code != 200 || fresh.Header().Get("ETag") == tag || p.calls != 2 {
 		t.Fatalf("changed snapshot was not refreshed: %d %v calls=%d", fresh.Code, fresh.Header(), p.calls)
+	}
+
+	p.rows[1].Title = strings.Repeat("x", 2<<20)
+	s.sessionSnapshots.invalidate()
+	oversized := request("gzip", "")
+	if oversized.Code != 200 || oversized.Header().Get("Content-Encoding") != "" || oversized.Body.Len() <= 2<<20 {
+		t.Fatalf("oversized JSON should remain uncompressed: %d %v size=%d", oversized.Code, oversized.Header(), oversized.Body.Len())
 	}
 }
 

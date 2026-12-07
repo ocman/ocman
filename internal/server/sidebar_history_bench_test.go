@@ -159,6 +159,7 @@ func BenchmarkSessionHistoryPage(b *testing.B) {
 			} {
 				b.Run(tc.name, func(b *testing.B) {
 					r := httptest.NewRequest(http.MethodGet, "/api/sessions?view=sidebar"+tc.query, nil)
+					checkHistoryBenchOwners(b, s, r, owners)
 					r.Header.Set("Accept-Encoding", "gzip")
 					var bytes int
 					for b.Loop() {
@@ -174,6 +175,29 @@ func BenchmarkSessionHistoryPage(b *testing.B) {
 				})
 			}
 		})
+	}
+}
+
+func checkHistoryBenchOwners(b *testing.B, s *Server, r *http.Request, owners int) {
+	b.Helper()
+	w := httptest.NewRecorder()
+	s.handleSessions(w, r)
+	var rows []db.Session
+	if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || w.Code != http.StatusOK {
+		b.Fatalf("fixture validation: status %d, decode error %v", w.Code, err)
+	}
+	present := make(map[string]bool)
+	for _, row := range rows {
+		present[row.RemoteID] = true
+	}
+	for i := 0; i < owners; i++ {
+		want := fmt.Sprintf("machine-%d", i)
+		if i == 0 {
+			want = "local"
+		}
+		if !present[want] {
+			b.Fatalf("owner %s missing from %s: %v", want, r.URL, present)
+		}
 	}
 }
 

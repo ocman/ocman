@@ -28,6 +28,10 @@ function describeOwnerHistory(owners: number) {
         });
         observer.observe(document, { childList: true, attributes: true, subtree: true });
       });
+      const response = page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return url.pathname === '/api/sessions' && url.searchParams.get('view') === 'sidebar';
+      });
       await page.goto(`${base}${view === 'list' ? '/sessions?t=0' : `/session/${currentId}`}`);
       if (view === 'sidebar') {
         await page.getByRole('button', { name: 'Open session details' }).click();
@@ -44,6 +48,10 @@ function describeOwnerHistory(owners: number) {
         const usable = performance.getEntriesByName('usable-session-list')[0].startTime;
         return { usableMs: Math.round(usable - entry.startTime), networkMs: Math.round(entry.duration), bodyBytes: entry.encodedBodySize };
       });
+      const rows = await (await response).json() as { remoteId: string }[];
+      expect([...new Set(rows.map(row => row.remoteId))].sort()).toEqual([
+        'local', ...Array.from({ length: owners - 1 }, (_, index) => `machine-${index + 1}`),
+      ]);
       console.log(JSON.stringify({ owners, view, ...result }));
     });
   }

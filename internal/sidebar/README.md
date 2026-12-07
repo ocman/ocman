@@ -9,15 +9,38 @@ It can send gzip for large responses without changing the JSON or the page
 boundary. The validator describes the same snapshot across both encodings;
 no extra cache lifetime or refresh delay is introduced.
 
-To reproduce the large-history measurements on disposable SQLite stores:
+To reproduce the large-history measurements on disposable SQLite stores, build
+both binaries with the same fixture and production frontend. The overlay
+substitutes just the three changed production files for the baseline build:
 
 ```sh
 (cd frontend && pnpm install --frozen-lockfile && pnpm build)
 mkdir -p .dev/session-history
-go test -c -o .dev/session-history/fixture.test ./internal/server
-.dev/session-history/fixture.test -test.run '^$' -test.bench '^BenchmarkSessionHistoryPage$' -test.benchmem -test.count 3 -test.benchtime 500ms -test.cpu 4
-python3 scripts/bench-session-history-browser.py .dev/session-history/fixture.test 5
+python3 - <<'PY'
+import json, pathlib, subprocess
+out = pathlib.Path('.dev/session-history').resolve()
+replace = {}
+for path in ('internal/server/http_snapshots.go', 'internal/server/sidebar_sessions.go', 'internal/sidebar/reader.go'):
+    original = out / ('base-' + pathlib.Path(path).name)
+    original.write_bytes(subprocess.check_output(['git', 'show', '10443c502:' + path]))
+    replace[str(pathlib.Path(path).resolve())] = str(original)
+(out / 'baseline.json').write_text(json.dumps({'Replace': replace}))
+PY
+go test -overlay="$PWD/.dev/session-history/baseline.json" -c -o .dev/session-history/before.test ./internal/server
+go test -c -o .dev/session-history/after.test ./internal/server
+for phase in before after; do
+  python3 scripts/bench-session-history-browser.py ".dev/session-history/$phase.test" 5
+done
+for phase in before after after before before after; do
+  GOMAXPROCS=4 /usr/bin/time -p ".dev/session-history/$phase.test" -test.run '^$' \
+    -test.bench '^BenchmarkSessionHistoryPage$/^owners=[14]$/^(list|sidebar)$' \
+    -test.benchmem -test.benchtime 40x -test.cpu 4
+done
 ```
+
+For each fixed-count run, add the reported `user` and `sys` times, then take
+the median of the three totals for each phase. To compare the 50-row reads,
+include `list-50` and `sidebar-50` in the benchmark filter.
 
 The fixture uses 12,000 rows per owner, one or four isolated owners, and real
 sidebar SQL and HTTP snapshot handling. Remote replies round-trip through JSON
