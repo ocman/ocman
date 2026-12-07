@@ -617,3 +617,46 @@ func TestCookieSecureFollowsPublicBaseURL(t *testing.T) {
 		})
 	}
 }
+
+func TestCookie_RoundTrip(t *testing.T) {
+	a := newTestAuth(t, "hunter2")
+
+	// Issue a cookie into a recorder, then replay it on a fresh
+	// request and check verification.
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	a.issueCookie(w, r)
+
+	cookies := w.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != authCookieName {
+		t.Fatalf("expected one %s cookie, got %+v", authCookieName, cookies)
+	}
+
+	r2 := httptest.NewRequest(http.MethodGet, "/", nil)
+	r2.AddCookie(cookies[0])
+	if !a.hasValidCookie(r2) {
+		t.Error("freshly-issued cookie should verify")
+	}
+}
+
+func TestHandleAuthLogout_ClearsCookie(t *testing.T) {
+	srv := &Server{auth: newTestAuth(t, "hunter2")}
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil)
+	req.RemoteAddr = "10.0.0.5:1234"
+	rr := httptest.NewRecorder()
+	srv.handleAuthLogout(rr, req)
+
+	if rr.Code != http.StatusNoContent {
+		t.Errorf("status = %d, want 204", rr.Code)
+	}
+	cookies := rr.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("expected one cookie, got %d", len(cookies))
+	}
+	if cookies[0].MaxAge != -1 {
+		t.Errorf("MaxAge = %d, want -1", cookies[0].MaxAge)
+	}
+	if cookies[0].Value != "" {
+		t.Errorf("Value = %q, want empty", cookies[0].Value)
+	}
+}

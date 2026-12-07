@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect, MOCK_SESSION } from './fixtures';
-import { sampleResult } from '../src/test/a2uiFixture';
+import { chartResult, sampleResult } from '../src/test/a2uiFixture';
 
 /** Serve the session with one completed render_ui call under the Go server's CSP. */
 async function mockResult(page: Page, sample: ReturnType<typeof sampleResult>) {
@@ -85,3 +85,28 @@ for (const width of [1280, 390]) {
   });
 }
 
+test('A2UI charts render under strict CSP with legends, tooltips and data tables', async ({ mockedPage: page }, testInfo) => {
+  const errors: string[] = [];
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  await page.setViewportSize({ width: 1280, height: 1400 });
+  await mockResult(page, chartResult());
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+  const result = page.getByRole('region', { name: 'Cluster resources' });
+  const pie = result.getByRole('img', { name: /^CPU requested\. Donut chart with 4 slices/ });
+  await expect(pie).toBeVisible();
+  await expect(result.getByRole('img', { name: /^CPU used per day\./ })).toBeVisible();
+  await expect(result.getByRole('img', { name: /^CPU by app\./ })).toBeVisible();
+  await expect(result.getByRole('img', { name: /^Requested vs used\./ })).toBeVisible();
+  expect(await pie.evaluate(canvas => (canvas as HTMLCanvasElement).width)).toBeGreaterThan(0);
+  // filter({ has }) resolves relative to each figure, so start from the page.
+  const figure = result.locator('figure').filter({ has: page.getByRole('img', { name: /^CPU requested\./ }) });
+  await expect(figure.getByRole('list', { name: 'Legend' }).getByRole('listitem')).toHaveText(['api', 'worker', 'web', 'cron']);
+  await figure.getByText('Data table').click();
+  await expect(figure.getByRole('row').nth(1)).toContainText('api');
+  await expect(result.getByText('+0.8 cores vs last week')).toBeVisible();
+  // Hovering the largest slice shows its exact value.
+  const box = (await pie.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 - 70);
+  await result.screenshot({ path: testInfo.outputPath('a2ui-charts.png'), animations: 'disabled' });
+  expect(errors.filter(text => /Content Security Policy|chart/i.test(text))).toEqual([]);
+});

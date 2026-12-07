@@ -2,6 +2,7 @@ package inbox
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/google/uuid"
@@ -164,4 +165,59 @@ func TestPermissionIdentityNeverBorrowsSiblingAccountOrOwner(t *testing.T) {
 	if err != nil || len(items) != 1 {
 		t.Fatalf("foreign owner minted tombstone: %+v, %v", items, err)
 	}
+}
+
+func TestPermissionIdentityRejectsOtherScopesAndSessions(t *testing.T) {
+	f := newPermissionFixture(t)
+	for _, scope := range []string{"cnx_" + uuid.NewString(), "r-offline:" + f.connection, "claudecode"} {
+		for _, id := range []string{f.id, "native"} {
+			p := f.permission(scope)
+			p.SessionID = id
+			f.m.NotifyPermission(p)
+			f.m.ResolvePermission(t.Context(), scope, id, "request")
+		}
+	}
+	for _, id := range []string{"native", "ocm_" + uuid.NewString()} {
+		p := f.permission(f.connection)
+		p.SessionID = id
+		f.m.NotifyPermission(p)
+		f.m.ResolvePermission(t.Context(), f.connection, id, "request")
+	}
+	f.assertPending(t, 0)
+	items, err := f.store.ListArchivedInboxItems(t.Context())
+	if err != nil || len(items) != 0 {
+		t.Fatalf("invalid identity created tombstone: %+v, %v", items, err)
+	}
+	if _, err := f.adapter.PermissionInboxKey(t.Context(), "opencode", f.id, ""); !errors.Is(err, sessioncatalog.ErrInvalid) {
+		t.Fatal(err)
+	}
+}
+
+func TestPermissionIdentitySeparatesSameNativeRequestAcrossAccounts(t *testing.T) {
+	f := newPermissionFixture(t)
+	source := sessioncatalog.Source{OwnerID: "owner", Platform: "opencode", SourceKey: "sibling"}
+	if _, err := f.catalogue.Reconcile(t.Context(), source, []sessioncatalog.NativeSession{{ID: "native", Directory: "/other"}}); err != nil {
+		t.Fatal(err)
+	}
+	row, err := f.catalogue.FindBinding(t.Context(), sessioncatalog.Binding{OwnerID: "owner", Platform: "opencode", SourceKey: "sibling", NativeID: "native"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	native := &permissionSource{Fake: &platformtest.Fake{PlatformID: "opencode"}, source: "sibling"}
+	adapter, err := owned.New(t.Context(), native, f.catalogue, statev2test.Open(t), "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.registry.RegisterConnection("cnx_sibling", adapter.WithSourceScope()); err != nil {
+		t.Fatal(err)
+	}
+	f.m.NotifyPermission(f.permission(f.connection))
+	p := f.permission("cnx_sibling")
+	p.SessionID = row.ID
+	f.m.NotifyPermission(p)
+	f.assertPending(t, 2)
+	f.m.ResolvePermission(t.Context(), "opencode", f.id, "request")
+	f.assertPending(t, 1)
+	f.m.ResolvePermission(t.Context(), "cnx_sibling", row.ID, "request")
+	f.assertPending(t, 0)
 }

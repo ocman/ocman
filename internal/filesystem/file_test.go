@@ -214,3 +214,11 @@ func TestFileTokenSecretReplacesCorruptKey(t *testing.T) {
 		t.Fatalf("key = %d bytes, err = %v; want a fresh 32-byte key", len(key), err)
 	}
 }
+
+func TestFileTokenRejectsBadSignatureEncoding(t *testing.T) {
+	key := []byte("0123456789abcdef0123456789abcdef")
+	enc := strings.SplitN(testSign(key, "/etc/hosts"), ".", 2)[0]
+	if _, ok := testVerify(key, enc+".!!!"); ok {
+		t.Error("accepted a signature that is not base64")
+	}
+}

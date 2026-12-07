@@ -279,3 +279,19 @@ func itoa(n int) string {
 	}
 	return string(buf[i:])
 }
+
+// A live-reader error is soft: fall back to approval-only rules.
+func TestBuildInheritedRulesWithLive_LiveErrorFallsBack(t *testing.T) {
+	rules, count, err := BuildInheritedRulesWithLive(t.Context(),
+		fakeLister{rows: []state.ApprovedPermission{ap("edit", "*.go")}},
+		fakeLiveReader{err: errors.New("boom")},
+		"opencode", "ses-parent",
+	)
+	if err != nil {
+		t.Fatalf("BuildInheritedRulesWithLive: %v", err)
+	}
+	want := []platforms.PermissionRule{{Permission: "edit", Pattern: "*.go", Action: "allow"}}
+	if count != 1 || !equalRules(rules, want) {
+		t.Fatalf("got (%d, %+v), want (1, %+v)", count, rules, want)
+	}
+}

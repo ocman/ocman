@@ -285,3 +285,16 @@ func TestFailedInterruptionWritePreventsReplacement(t *testing.T) {
 		}
 	}
 }
+
+func TestV2ColdRecoveryDoesNotAuthorizeInconclusiveCandidate(t *testing.T) {
+	h, _, store, rec, root := v2Host(t)
+	if err := store.Upsert(t.Context(), root, ManagedInstance{Endpoint: "http://127.0.0.1:7777", Kind: ocruntime.KindNativeTmux, RuntimeID: "persisted"}); err != nil {
+		t.Fatal(err)
+	}
+	rt := &probeErrorRuntime{err: context.DeadlineExceeded}
+	h.runtime = rt
+	_, err := h.EnsureProjectOpencode(t.Context(), hostsvc.EnsureProjectOpencodeRequest{})
+	if !errors.Is(err, context.DeadlineExceeded) || rec.last() != "" || rt.stopCount() != 0 || rt.launchCount() != 0 {
+		t.Fatalf("cold cleanup candidate authorized: %v port=%s stops=%d launches=%d", err, rec.last(), rt.stopCount(), rt.launchCount())
+	}
+}

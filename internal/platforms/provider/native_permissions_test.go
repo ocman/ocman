@@ -1,6 +1,8 @@
 package provider
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/ocman/ocman/internal/platforms"
@@ -55,5 +57,16 @@ func TestSavedApprovalCannotBypassExplicitDeny(t *testing.T) {
 		if got := r.Decide(prompt); got != "reject" {
 			t.Fatalf("preflight=%v decision=%q; saved approval bypassed deny", preflight, got)
 		}
+	}
+}
+
+func TestNativePermissionCapabilityFailsClosed(t *testing.T) {
+	a := &Adapter{}
+	if _, err := a.NativePermissionState(context.Background(), "s"); !errors.Is(err, platforms.ErrUnsupported) {
+		t.Fatalf("read=%v", err)
+	}
+	auto := "auto"
+	if err := a.SetPermissionRules(context.Background(), platforms.SetPermissionRulesRequest{SessionID: "s", NativeMode: &auto}); !errors.Is(err, platforms.ErrUnsupported) {
+		t.Fatalf("write=%v", err)
 	}
 }

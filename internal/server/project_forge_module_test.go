@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/hostsvc"
 )
@@ -53,5 +54,33 @@ func TestProjectForgeRoutesRejectDisconnectedOwner(t *testing.T) {
 	}
 	if local.upstreamCalls != 0 {
 		t.Fatalf("hub detected upstreams %d times for a disconnected owner", local.upstreamCalls)
+	}
+}
+
+func TestPromptTemplatesRouteRequiresAuthAndBroadcasts(t *testing.T) {
+	srv := testServer(t)
+	srv.auth = newTestAuth(t, "hunter2")
+	sub, unsubscribe := srv.broadcastHub.subscribe()
+	defer unsubscribe()
+
+	rr := httptest.NewRecorder()
+	serveProjectForge(srv, rr, httptest.NewRequest(http.MethodPost, "/api/settings/prompt-templates", bytes.NewBufferString(`{"pr":"x"}`)))
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated save: status = %d", rr.Code)
+	}
+
+	srv.auth = nil
+	rr = httptest.NewRecorder()
+	serveProjectForge(srv, rr, httptest.NewRequest(http.MethodPost, "/api/settings/prompt-templates", bytes.NewBufferString(`{"pr":"x"}`)))
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"pr":"x"`) {
+		t.Fatalf("save: status = %d, body = %s", rr.Code, rr.Body.String())
+	}
+	select {
+	case event := <-sub.ch:
+		if event.event != "ocman.settings.changed" {
+			t.Fatalf("event = %+v", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("saving templates did not invalidate other clients' settings")
 	}
 }

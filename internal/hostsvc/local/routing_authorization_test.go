@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/hostsvc"
+	"github.com/ocman/ocman/internal/ocruntime"
 )
 
 func TestStoppedUnconfirmedCandidateIsNotRepublishedOnInconclusiveRetry(t *testing.T) {
@@ -64,5 +65,33 @@ func TestFailedMachineStopPreservesPreviouslyAuthorizedRouting(t *testing.T) {
 	}
 	if rec.last() != "7777" {
 		t.Fatal("failed Stop withdrew previously validated routing")
+	}
+}
+
+func TestRejectedCleanupCandidateCannotRegainRoutingOnInconclusiveRetry(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		t.Run(map[bool]string{false: "ensure", true: "restart"}[restart], func(t *testing.T) {
+			h, _, store, rec, root := v2Host(t)
+			if err := store.Upsert(t.Context(), root, ManagedInstance{Endpoint: "http://127.0.0.1:7777", RuntimeID: "cleanup"}); err != nil {
+				t.Fatal(err)
+			}
+			rt := &probeErrorRuntime{err: ocruntime.ErrProbeIdentityMismatch}
+			h.runtime = rt
+			prepareErr := errors.New("preparation failed")
+			h.deps.BeforeReplace = func(context.Context, string, string) error { return prepareErr }
+			if _, err := h.EnsureProjectOpencode(t.Context(), hostsvc.EnsureProjectOpencodeRequest{}); !errors.Is(err, prepareErr) {
+				t.Fatal(err)
+			}
+			rt.err = context.DeadlineExceeded
+			var err error
+			if restart {
+				_, err = h.RestartProjectOpencode(t.Context(), hostsvc.EnsureProjectOpencodeRequest{})
+			} else {
+				_, err = h.EnsureProjectOpencode(t.Context(), hostsvc.EnsureProjectOpencodeRequest{})
+			}
+			if err == nil || rec.last() != "" || !store.has(root) || rt.stopCount() != 0 || rt.launchCount() != 0 {
+				t.Fatalf("rejected cleanup regained authorization: err=%v port=%s durable=%t", err, rec.last(), store.has(root))
+			}
+		})
 	}
 }

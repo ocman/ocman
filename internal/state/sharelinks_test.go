@@ -106,3 +106,19 @@ func TestExpiredShareLinkIsInactive(t *testing.T) {
 		t.Fatalf("expected expired link excluded from active list, got %d", len(links))
 	}
 }
+
+func TestShareTokensAreUnique(t *testing.T) {
+	db := openTestStateDB(t)
+
+	seen := map[string]bool{}
+	for i := 0; i < 50; i++ {
+		l, err := db.CreateShareLink(t.Context(), "opencode", "ses_x", 0)
+		if err != nil {
+			t.Fatalf("CreateShareLink: %v", err)
+		}
+		if seen[l.Token] {
+			t.Fatalf("duplicate token generated: %q", l.Token)
+		}
+		seen[l.Token] = true
+	}
+}

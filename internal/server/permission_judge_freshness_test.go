@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/analytics"
+	"github.com/ocman/ocman/internal/autoapprove"
 	"github.com/ocman/ocman/internal/conversationingest"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
@@ -151,5 +152,47 @@ func TestPermissionJudgeFailsClosedWhenFreshnessCannotBeEstablished(t *testing.T
 	defer cancel()
 	if messages, err := s.permissionJudgeUserMessages(ctx, "test", "session"); err == nil || len(messages.Messages) != 0 {
 		t.Fatalf("used stale consent after failed refresh: %v %v", messages, err)
+	}
+}
+
+func TestPermissionJudgeWaitsForNewRestrictionBeforeEachRead(t *testing.T) {
+	s, source := permissionJudgeFreshnessFixture(t, []string{"Push origin topic."})
+	first, err := s.permissionJudgeUserMessages(t.Context(), "test", "session")
+	if err != nil || len(first.Messages) != 1 {
+		t.Fatalf("initial consent: %v %v", first, err)
+	}
+	select {
+	case <-source.started:
+	default:
+	}
+	release := make(chan struct{})
+	source.set([]string{"Push origin topic.", "Do not push until I review."}, release, nil)
+	type result struct {
+		messages autoapprove.JudgeUserContext
+		err      error
+	}
+	done := make(chan result, 1)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	go func() {
+		messages, err := s.permissionJudgeUserMessages(ctx, "test", "session")
+		done <- result{messages, err}
+	}()
+	select {
+	case <-source.started:
+	case got := <-done:
+		t.Fatalf("returned stale context before validation: %+v", got)
+	case <-ctx.Done():
+		t.Fatal("never requested session-specific validation")
+	}
+	select {
+	case got := <-done:
+		t.Fatalf("did not wait for validation: %+v", got)
+	default:
+	}
+	close(release)
+	got := <-done
+	if got.err != nil || len(got.messages.Messages) != 2 || got.messages.Messages[1] != "Do not push until I review." {
+		t.Fatalf("restriction omitted: %+v", got)
 	}
 }
