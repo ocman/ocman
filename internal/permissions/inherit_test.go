@@ -295,3 +295,15 @@ func TestBuildInheritedRulesWithLive_LiveErrorFallsBack(t *testing.T) {
 		t.Fatalf("got (%d, %+v), want (1, %+v)", count, rules, want)
 	}
 }
+
+// Claude approvals carry their exact scope: a webfetch Allow-always is
+// inherited for that URL only, while OpenCode keeps its flat webfetch rule.
+func TestFlatKeysAreExactOnClaude(t *testing.T) {
+	rows := []state.ApprovedPermission{{PermissionText: "webfetch", Patterns: []string{`https://x/\?a=1`}, ApprovedBy: state.ApprovalActorUser, Reply: state.ApprovalReplyAlways}}
+	for platform, want := range map[string]string{"claudecode": `https://x/\?a=1`, "r-abc:claudecode": `https://x/\?a=1`, "opencode": ""} {
+		rules, _, err := BuildInheritedRules(t.Context(), fakeLister{rows: rows}, platform, "ses")
+		if err != nil || len(rules) != 1 || rules[0].Pattern != want {
+			t.Errorf("%s: %+v %v, want pattern %q", platform, rules, err, want)
+		}
+	}
+}

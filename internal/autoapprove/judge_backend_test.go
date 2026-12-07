@@ -2,6 +2,10 @@ package autoapprove
 
 import (
 	"context"
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -157,4 +161,46 @@ func TestPanickingJudgeLeavesThePromptForTheUser(t *testing.T) {
 	if row.EvaluationResult != state.PermissionEvaluationError || row.Resolution != "" {
 		t.Fatalf("lifecycle = %+v; want an evaluation error, unresolved", row)
 	}
+}
+
+func TestOpenCodeJudgeThroughInterface(t *testing.T) {
+	server := fakeLifecycleJudgeServer(t, `{"verdict":"safe","reasoning":"Read only."}`, false)
+	_, port, err := net.SplitHostPort(strings.TrimPrefix(server.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var backend Judge = &PermissionJudge{
+		openCodePort: func(string) string { return port },
+		httpClient:   server.Client(),
+	}
+	created := false
+	result := backend.JudgeWithCallback(t.Context(), "/project", "read", nil, nil, nil, func(string) { created = true })
+	if !created || result.Verdict != verdictSafe || result.EvaluationFailed || result.SessionID != "" || result.Reasoning != "Read only." {
+		t.Fatalf("created=%v, result=%+v", created, result)
+	}
+}
+
+func fakeLifecycleJudgeServer(t *testing.T, response string, failCreate bool) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/session":
+			if failCreate {
+				http.Error(w, "unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			_, _ = w.Write([]byte(`{"id":"judge"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/session/session/message":
+			_, _ = w.Write([]byte(`[]`))
+		case r.Method == http.MethodGet && r.URL.Path == "/session/judge/message":
+			_, _ = w.Write([]byte(`[{"info":{"role":"assistant","finish":"stop"},"parts":[{"type":"text","text":` + quotedJSON(response) + `}]}]`))
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+}
+
+func quotedJSON(value string) string {
+	b, _ := json.Marshal(value)
+	return string(b)
 }

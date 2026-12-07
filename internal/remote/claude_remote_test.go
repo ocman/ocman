@@ -5,11 +5,13 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
 	claudeprovider "github.com/ocman/ocman/internal/platforms/claude/provider"
@@ -157,3 +159,36 @@ func (p providerOwner) Session(ctx context.Context, id string, limit, offset int
 	return p.RuntimeDetail(ctx, id, limit, offset)
 }
 func (p providerOwner) Owns(_ context.Context, id string) bool { return p.Knows(id) }
+
+// The hub creates, lists and drives a Claude session that runs on a remote.
+func TestHubDrivesRemoteClaudeSession(t *testing.T) {
+	claude, dir := startClaudeRemote(t, claudetest.Fixture("plain.jsonl"))
+	if !claude.Capabilities().Composer {
+		t.Fatalf("capabilities = %+v", claude.Capabilities())
+	}
+	created, err := claude.CreateSession(t.Context(), platforms.CreateSessionRequest{Directory: dir, Title: "remote"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := claude.Sessions(t.Context(), dir, 0)
+	if err != nil || !slices.ContainsFunc(sessions, func(s db.Session) bool {
+		return s.ID == created.ID && s.Platform == "r-box:claudecode"
+	}) {
+		t.Fatalf("sessions = %+v, %v", sessions, err)
+	}
+	if !claude.Owns(t.Context(), created.ID) {
+		t.Fatal("hub adapter does not own the remote session")
+	}
+	events := streamEvents(t, claude, created.ID)
+	if err := claude.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: created.ID, Message: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	testutil.WaitFor(t, waitTimeout, "turn reply on the hub", func() bool { return strings.Contains(events.String(), "session.idle") })
+	if !strings.Contains(events.String(), "message.part.updated") {
+		t.Fatalf("no streamed reply:\n%s", events.String())
+	}
+	// The fake writes no transcript; the detail read still crosses the seam.
+	if detail, err := claude.Session(t.Context(), created.ID, 10, 0); err != nil || detail.Session.ID != created.ID || detail.Session.Platform != "r-box:claudecode" || !detail.Session.LiveConnection {
+		t.Fatalf("detail = %+v, %v", detail, err)
+	}
+}

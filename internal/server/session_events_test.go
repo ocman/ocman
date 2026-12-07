@@ -91,3 +91,18 @@ func TestLimitedSessionDoesNotDrainSweep(t *testing.T) {
 		})
 	}
 }
+
+func TestPlatformIdleSinkDrainsQueue(t *testing.T) {
+	srv, reg := newSessionsTestServer(t)
+	sent := 0
+	p := &eventPlatform{fakePlatform: &fakePlatform{PlatformID: "fake", SendMessageFn: func(platforms.SendMessageRequest) error { sent++; return nil }}}
+	reg.Register(p)
+	postQueuedMessage(t, srv, "fake", "s1", "held")
+	p.sink.OnSessionIdle("fake", "s1")
+	if err := srv.queueFlushWorker().Drain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if sent != 1 {
+		t.Fatalf("sent %d, want 1", sent)
+	}
+}

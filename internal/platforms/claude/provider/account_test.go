@@ -282,3 +282,21 @@ func TestAccountUsageRefreshCadence(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// A driven session's rate_limit_event reaches the shared usage file.
+func TestDrivenSessionRecordsRateLimit(t *testing.T) {
+	var usage string
+	h := startLive(t, claudetest.Fixture("plain.jsonl"), func(o *Options) {
+		usage = filepath.Join(t.TempDir(), "claude-usage.json")
+		o.UsagePath = usage
+	})
+	id := h.create(t)
+	if err := h.adapter.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: id, Message: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "turn idle", func() bool { _, _, idles := h.events.get(id); return idles == 1 })
+	got := newAccount(Options{UsagePath: usage, ConfigDir: h.live.opts.ConfigDir}).update(func(*usageScope) {})["weekly"]
+	if got != (providerprotocol.RateLimit{Name: "weekly", Utilization: 0.76, ResetsAt: 1791360000000}) {
+		t.Fatalf("recorded weekly window = %+v", got)
+	}
+}

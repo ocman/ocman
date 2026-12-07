@@ -981,3 +981,20 @@ func TestRoutinePlatformFollowsModel(t *testing.T) {
 		t.Fatalf("mismatch = %v", err)
 	}
 }
+
+// A routine for a remote without a platform starts on one that remote runs,
+// not on the hub's default (FR-2).
+func TestCreateDefaultsToRemotePlatform(t *testing.T) {
+	h := newHarness(t)
+	h.svc.platforms.Register(&testPlatform{id: "r-box:claudecode"})
+	input := validInput()
+	input.RemoteID = "box"
+	routine, err := h.svc.Create(t.Context(), input)
+	if err != nil || routine.Platform != "claudecode" {
+		t.Fatalf("routine = %+v, %v", routine, err)
+	}
+	local, err := h.svc.Create(t.Context(), Input{Name: "Local", Prompt: "x", Directory: "/repo", Schedule: Schedule{Kind: ScheduleNone}})
+	if err != nil || local.Platform != "opencode" {
+		t.Fatalf("local routine = %+v, %v", local, err)
+	}
+}

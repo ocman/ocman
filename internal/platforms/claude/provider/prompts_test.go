@@ -15,12 +15,14 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/autoapprove"
+	"github.com/ocman/ocman/internal/conversationingest"
 	"github.com/ocman/ocman/internal/permissions"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/claude/provider/claudetest"
 	"github.com/ocman/ocman/internal/platforms/provider"
 	"github.com/ocman/ocman/internal/providerprotocol"
 	"github.com/ocman/ocman/internal/state"
+	"github.com/ocman/ocman/internal/statev2"
 )
 
 const markerCommand = `python3 -c "from pathlib import Path; Path('permission-marker.txt').write_text('SPIKE_PERMISSION')"`
@@ -396,5 +398,109 @@ func TestUnrecordedReplyIsRetriedNotRedelivered(t *testing.T) {
 				t.Fatal("a recorded reply left the supervisor undrainable")
 			}
 		})
+	}
+}
+
+// AskUserQuestion is answered from ocman and the turn continues.
+func TestAskUserQuestionAnsweredFromOcman(t *testing.T) {
+	fixturePath := filepath.Join(t.TempDir(), "question.jsonl")
+	rows := `{"direction":"stdin","message":{"type":"user"}}
+{"direction":"stdout","message":{"type":"control_request","request_id":"question-1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","display_name":"AskUserQuestion","input":{"questions":[{"question":"Which marker?","header":"Marker","options":[{"label":"Alpha","description":"first marker"},{"label":"Beta","description":"second marker"}],"multiSelect":false}]},"tool_use_id":"toolu_question1","requires_user_interaction":true}}}
+{"direction":"stdin","message":{"type":"control_response"}}
+{"direction":"stdout","message":{"type":"assistant","message":{"id":"msg_q","model":"haiku","content":[{"type":"text","text":"Alpha it is"}]}}}
+{"direction":"stdout","message":{"type":"result","is_error":false}}
+`
+	if err := os.WriteFile(fixturePath, []byte(rows), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h, got := promptHarness(t, fixturePath, nil)
+	id := h.create(t)
+	if err := h.adapter.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: id, Message: "ask"}); err != nil {
+		t.Fatal(err)
+	}
+	var questions []platforms.LivePrompt
+	waitFor(t, "question", func() bool { questions, _ = h.adapter.ListQuestions(t.Context(), id); return len(questions) == 1 })
+	q := questions[0]["questions"].([]any)[0].(map[string]any)
+	if q["question"] != "Which marker?" || len(q["options"].([]any)) != 2 || len(got.props("question.asked")) != 1 {
+		t.Fatalf("question = %+v", questions[0])
+	}
+	if err := h.adapter.RespondQuestion(t.Context(), platforms.RespondQuestionRequest{SessionID: id,
+		RequestID: questions[0]["id"].(string), Answers: [][]string{{"Alpha"}}}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "turn idle", func() bool { _, _, n := h.events.get(id); return n == 1 })
+	if log := stdinLog(t); !strings.Contains(log, `"answers":{"Which marker?":"Alpha"}`) || !strings.Contains(log, `"header":"Marker"`) {
+		t.Fatalf("answer = %s", log)
+	}
+	if err := h.adapter.RejectQuestion(t.Context(), platforms.RejectQuestionRequest{SessionID: id, RequestID: "que_gone"}); err == nil {
+		t.Fatal("rejecting an answered question must fail")
+	}
+}
+
+// With no OpenCode instance, the Claude CLI judge decides the permission.
+func TestClaudeJudgeDecidesWithoutOpenCode(t *testing.T) {
+	history, err := statev2.Open(filepath.Join(t.TempDir(), "history.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = history.Close() })
+	if err := history.RegisterInstance(t.Context(), statev2.Instance{ID: "claude", OwnerID: "owner", Platform: "claudecode", SourceKey: "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	judgeLog := filepath.Join(t.TempDir(), "judge.json")
+	t.Setenv("FAKE_CLAUDE_PRINT", `{"verdict":"safe","reasoning":"writes a marker in the project"}`)
+	t.Setenv("FAKE_CLAUDE_PRINT_LOG", judgeLog)
+	var svc *autoapprove.Service
+	h, got := promptHarness(t, claudetest.Fixture("permission.jsonl"), func(h *liveHarness, e providerprotocol.Event) {
+		svc.HandleProviderEvent(t.Context(), providerPlatform{Adapter: h.adapter}, e)
+	})
+	svc = autoapprove.NewService(autoapprove.Deps{DefaultEnabled: true,
+		RecentUserMessages: func(ctx context.Context, _ platforms.ID, id string) ([]string, error) {
+			return history.RecentUserMessages(ctx, "owner", "claudecode", id, 6)
+		},
+		SessionDir:    func(string) (string, error) { return h.dir, nil },
+		FallbackJudge: autoapprove.ClaudeJudge{CLI: h.live.opts.CLI}})
+	id := h.create(t)
+	// Claude records the user's message before asking; the fake does not
+	// write transcripts, so place the line it would have written.
+	transcript := filepath.Join(h.live.opts.ConfigDir, "projects", "-intent", id+".jsonl")
+	line := `{"type":"user","cwd":"` + h.dir + `","sessionId":"` + id + `","uuid":"u-1","timestamp":"2026-10-08T09:00:00.000Z","message":{"role":"user","content":"go"}}` + "\n"
+	if err := os.MkdirAll(filepath.Dir(transcript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(transcript, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.live.idx.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := (&HistoryReader{index: h.live.idx, live: h.live}).Snapshot(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch, _, err := conversationingest.Normalize(statev2.Key{InstanceID: "claude", SessionID: id}, snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := history.Commit(t.Context(), batch); err != nil {
+		t.Fatal(err)
+	}
+	h.turn(t, id, 1)
+	if len(got.props("permission.asked")) != 1 || len(got.props("permission.replied")) != 1 || got.props("permission.replied")[0]["reply"] != "once" {
+		t.Fatalf("events = %+v", got.events)
+	}
+	var call struct {
+		Args   []string `json:"args"`
+		Prompt string   `json:"prompt"`
+	}
+	if err := json.Unmarshal(must(os.ReadFile(judgeLog)), &call); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(call.Args, autoapprove.ClaudeJudgeArgs) || !strings.Contains(call.Prompt, "permission-marker.txt") {
+		t.Fatalf("judge call = %+v", call)
+	}
+	// The judge sees the Claude session's recent user intent (FR-5 / AD-8).
+	if !strings.Contains(call.Prompt, "Recent user intent") || !strings.Contains(call.Prompt, "  - go") {
+		t.Fatalf("judge prompt lacks the user's intent:\n%s", call.Prompt)
 	}
 }

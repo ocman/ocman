@@ -1,6 +1,11 @@
 package claudeprovider
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -8,6 +13,7 @@ import (
 
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/claude/provider/claudetest"
+	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
 // Two project supervisors share the machine-wide cap: with every slot held
@@ -81,5 +87,56 @@ func TestOwnershipSharedAcrossSupervisors(t *testing.T) {
 	}
 	if _, ok := OwnedDirectory(filepath.Join(t.TempDir(), "missing.json"), "x"); ok {
 		t.Fatal("missing state file")
+	}
+}
+
+// /drain reports idle only when no session has an open turn: not while a
+// prompt waits, not while the reply streams, only after the result.
+func TestDrainWaitsForTrulyIdleSessions(t *testing.T) {
+	hold := filepath.Join(t.TempDir(), "release")
+	t.Setenv("FAKE_CLAUDE_HOLD", hold)
+	h, got := promptHarness(t, claudetest.Fixture("permission.jsonl"), nil)
+	socket := filepath.Join(h.dir, "s")
+	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+	}}}
+	drain := func() bool {
+		t.Helper()
+		resp, err := client.Post("http://provider/drain", "application/json", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var state providerprotocol.DrainState
+		if err := json.NewDecoder(resp.Body).Decode(&state); err != nil {
+			t.Fatal(err)
+		}
+		return state.Idle
+	}
+	id := h.create(t)
+	if err := h.adapter.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: id, Message: "go"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "permission asked", func() bool { return len(got.props("permission.asked")) == 1 })
+	if drain() {
+		t.Fatal("drained with a pending permission")
+	}
+	if err := h.adapter.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: id, Message: "more"}); err == nil {
+		t.Fatal("draining supervisor admitted a new turn")
+	}
+	asked := got.props("permission.asked")[0]
+	if err := h.adapter.RespondPermission(t.Context(), platforms.RespondPermissionRequest{SessionID: id, PermissionID: fmt.Sprint(asked["id"]), Reply: "once"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "reply streamed", func() bool { return len(got.props("permission.replied")) == 1 })
+	if drain() {
+		t.Fatal("drained while the turn streams")
+	}
+	if err := os.WriteFile(hold, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "turn idle", func() bool { _, _, n := h.events.get(id); return n == 1 })
+	if !drain() {
+		t.Fatal("finished turn did not drain")
 	}
 }
