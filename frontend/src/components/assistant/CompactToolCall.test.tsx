@@ -4,8 +4,16 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { ToolCallDisplay } from './ToolCallDisplay';
 import { useUiStore } from '../../lib/uiStore';
+import { PrintCollapseContext } from '../../lib/printCollapseContext';
+
+// Keep the rich renderer pending throughout the synchronous print snapshot.
+vi.mock('../DiffView', () => new Promise(() => {}));
 
 type Props = ComponentProps<typeof ToolCallDisplay>;
+const completedTool = {
+  type: 'tool-call', status: { type: 'complete' }, args: {},
+  addResult: vi.fn(), resume: vi.fn(), respondToApproval: vi.fn(async () => {}),
+} satisfies Omit<Props, 'toolCallId' | 'toolName' | 'argsText'>;
 
 afterEach(() => {
   useUiStore.setState({ compactToolCalls: false });
@@ -85,6 +93,41 @@ describe('compact shell descriptions', () => {
 });
 
 describe('compact file changes', () => {
+  it.each([false, true])('prints an unopened edit synchronously (compact=%s)', compactToolCalls => {
+    useUiStore.setState({ compactToolCalls });
+    render(<ToolCallDisplay {...completedTool} toolCallId="edit" toolName="edit" argsText={'completed\nsrc/example.ts'}
+      result={JSON.stringify({ __diff: true, filePath: 'src/example.ts', before: 'old line', after: 'new line' })} />);
+
+    expect(screen.queryByText('new line')).not.toBeInTheDocument();
+    act(() => { window.dispatchEvent(new Event('beforeprint')); });
+    try {
+      expect(screen.getByText('old line')).toBeInTheDocument();
+      expect(screen.getByText('new line')).toBeInTheDocument();
+      expect(screen.queryByText('Loading diff…')).not.toBeInTheDocument();
+    } finally { act(() => { window.dispatchEvent(new Event('afterprint')); }); }
+    expect(screen.queryByText('new line')).not.toBeInTheDocument();
+  });
+
+  it('respects the shared print collapse preference and still prints an opened write', () => {
+    useUiStore.setState({ compactToolCalls: false });
+    render(<PrintCollapseContext.Provider value>
+      <ToolCallDisplay {...completedTool} toolCallId="write" toolName="write" argsText={'completed\nsrc/example.ts'}
+        result={JSON.stringify({ __diff: true, filePath: 'src/example.ts', before: '', after: 'written line' })} />
+    </PrintCollapseContext.Provider>);
+
+    act(() => { window.dispatchEvent(new Event('beforeprint')); });
+    try {
+      expect(screen.queryByText('written line')).not.toBeInTheDocument();
+    } finally { act(() => { window.dispatchEvent(new Event('afterprint')); }); }
+    fireEvent.click(screen.getByRole('button'));
+    act(() => { window.dispatchEvent(new Event('beforeprint')); });
+    try {
+      expect(screen.getByText('written line')).toBeInTheDocument();
+      expect(screen.queryByText('Loading diff…')).not.toBeInTheDocument();
+    } finally { act(() => { window.dispatchEvent(new Event('afterprint')); }); }
+    expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('only mounts the detailed edit diff after expanding it', async () => {
     useUiStore.setState({ compactToolCalls: false });
     const { container } = render(<ToolCallDisplay {...({

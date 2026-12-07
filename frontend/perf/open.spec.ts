@@ -11,6 +11,7 @@ const marker = 'Conversation ready: the reducer tests passed.';
 const root = resolve(process.env.OPEN_DIST ?? '../internal/webui/static');
 const output = resolve('../tmp/perf');
 const runs = Number(process.env.OPEN_RUNS ?? 7);
+if (!Number.isSafeInteger(runs) || runs < 1) throw new Error('OPEN_RUNS must be a positive safe integer');
 const label = process.env.PERF_LABEL ?? 'open';
 const cpu = 4;
 const latency = 150;

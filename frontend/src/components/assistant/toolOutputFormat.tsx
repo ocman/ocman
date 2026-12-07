@@ -19,6 +19,18 @@ export interface DiffPayload {
   after: string;
 }
 
+/** beforeprint must commit the text without waiting for a renderer import. */
+export function renderPrintDiff({ before, after }: DiffPayload) {
+  return (
+    <div className="oc-tool-output">
+      <strong>Before</strong>
+      <pre className="oc-tool-pre">{before}</pre>
+      <strong>After</strong>
+      <pre className="oc-tool-pre">{after}</pre>
+    </div>
+  );
+}
+
 export function parseDiffPayload(result: string | null | undefined): DiffPayload | null {
   if (!result) return null;
   try {

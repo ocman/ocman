@@ -44,7 +44,7 @@ import { ShellToolCall } from './ShellToolCall';
 import { CompactToolCall } from './CompactToolCall';
 import { isA2UIToolResult } from '../../lib/a2uiTool';
 import { lazyComponent } from '../lazyComponent';
-import { parseDiffPayload, renderOutput, renderPatch, toolOutputPreview } from './toolOutputFormat';
+import { parseDiffPayload, renderOutput, renderPatch, renderPrintDiff, toolOutputPreview } from './toolOutputFormat';
 
 const A2UIToolResult = lazyComponent(() => import('./A2UIResult').then(m => m.A2UIToolResult), 'Loading tool result…', 'tool-result');
 /**
@@ -273,7 +273,7 @@ const ToolCallBody: FC<ToolCallMessagePartProps & { full?: boolean; approvals?: 
         {(diffPayload ? expanded : !!outputDisplay) && (
           <div className="oc-tool-content" onClick={() => !expanded && !diffPayload && setExpanded(true)} style={!expanded && !diffPayload ? { cursor: 'pointer' } : undefined}>
             {diffPayload
-              ? <LazyInlineDiff payload={diffPayload} />
+              ? (isPrinting ? renderPrintDiff(diffPayload) : <LazyInlineDiff payload={diffPayload} />)
               : <pre className="oc-tool-pre oc-tool-output">{outputPreview}</pre>
             }
             {!expanded && !diffPayload && isLong && (
