@@ -114,19 +114,19 @@ describe('SessionSidebar', () => {
 
       fireEvent.pointerMove(recentRow, { pointerType: 'mouse' });
       act(() => vi.advanceTimersByTime(350));
-      expect(screen.getByRole('tooltip')).toHaveTextContent(recent.title);
+      expect(screen.getByTestId('sidebar-session-preview')).toHaveTextContent(recent.title);
 
       fireEvent.pointerLeave(recentRow, { pointerType: 'mouse', relatedTarget: toggle });
       fireEvent.pointerMove(toggle, { pointerType: 'mouse', clientY: 40 });
-      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('sidebar-session-preview')).not.toBeInTheDocument();
       act(() => vi.advanceTimersByTime(elapsed));
       fireEvent.pointerMove(pinnedRow, { pointerType: 'mouse', clientY: 80 });
       if (elapsed === 300) {
         act(() => vi.advanceTimersByTime(349));
-        expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('sidebar-session-preview')).not.toBeInTheDocument();
         act(() => vi.advanceTimersByTime(1));
       }
-      expect(screen.queryByRole('tooltip')).toHaveTextContent(pinned.title);
+      expect(screen.getByTestId('sidebar-session-preview')).toHaveTextContent(pinned.title);
     } finally {
       vi.useRealTimers();
     }

@@ -84,6 +84,11 @@
   white-space: nowrap;
 }
 
+a.session-preview-pr-title {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
 .session-preview-pr-status {
   color: var(--subtext0);
   text-transform: capitalize;

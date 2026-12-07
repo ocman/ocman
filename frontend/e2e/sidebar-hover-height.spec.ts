@@ -43,6 +43,41 @@ test('session preview sits beside the sidebar and stays open when hovered', asyn
   await expect(preview).toBeHidden();
 });
 
+test('session preview refreshes linked PRs and opens the forge page', async ({ mockedPage: page, browserName }) => {
+  const url = 'https://code.example.com/team/repo/pulls/42';
+  await page.context().route(url, route => route.fulfill({ body: 'Forge pull request' }));
+  await page.route(`/api/session/${MOCK_SESSION.id}/pull-requests?*`, route => {
+    const snapshot = new URL(route.request().url()).searchParams.has('snapshot');
+    return route.fulfill({ json: { pullRequests: [{
+      number: 42, pr: { title: 'Ship the fix', url, status: snapshot ? 'open' : 'merged' },
+      remote: { host: 'code.example.com', repo: 'team/repo' },
+    }] } });
+  });
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+  const row = page.getByTestId('session-sidebar').getByRole('button', { name: /Fix the login bug/ });
+  const preview = page.getByTestId('sidebar-session-preview');
+  const pr = preview.getByRole('link', { name: '#42 Ship the fix' });
+  // WebKit's default Tab behavior depends on the system keyboard navigation setting.
+  if (browserName === 'chromium') {
+    await row.focus();
+    await expect(pr).toBeVisible();
+    // Row actions can precede the PR link in the tab order.
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('Tab');
+      if (await pr.evaluate(link => link === document.activeElement)) break;
+    }
+    await expect(pr).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(row).toBeFocused();
+    await expect(preview).toBeHidden();
+  }
+  await row.hover();
+  await expect(preview.getByRole('img', { name: 'PR status: Merged' })).toBeVisible();
+  const [popup] = await Promise.all([page.waitForEvent('popup'), pr.click()]);
+  await expect(popup).toHaveURL(url);
+  await expect(page).toHaveURL(new RegExp(`/session/${MOCK_SESSION.id}`));
+});
+
 test('switches between open session previews without another dwell', async ({ mockedPage: page }) => {
   await page.route('/api/git/info*', route => route.fulfill({ json: {
     [MOCK_SESSION_2.directory]: { branch: 'main', dirty: true, ahead: 1, behind: 0 },

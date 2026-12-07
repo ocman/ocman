@@ -1,5 +1,5 @@
 import * as RadixTooltip from '@radix-ui/react-tooltip';
-import { useRef, type FC, type ReactElement, type ReactNode } from 'react';
+import { useRef, type FC, type FocusEvent, type ReactElement, type ReactNode } from 'react';
 import './Tooltip.css';
 
 /** Default hover delay for tooltips. */
@@ -13,6 +13,7 @@ interface TooltipProps {
   contentClassName?: string;
   contentTestId?: string;
   arrow?: boolean;
+  interactiveLabel?: string;
   open?: boolean;
   instantHover?: () => boolean;
   onTriggerPointerLeave?: () => void;
@@ -25,15 +26,41 @@ interface TooltipProps {
  */
 export const Tooltip: FC<TooltipProps> = ({
   content, children, delayDuration, side, contentClassName, contentTestId, arrow, open, instantHover,
-  onTriggerPointerLeave, onOpenChange,
+  onTriggerPointerLeave, onOpenChange, interactiveLabel,
 }) => {
   const handedOff = useRef(false);
+  const triggerRef = useRef<HTMLElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const card = <RadixTooltip.Content
+    className={contentClassName ? `oc-tooltip ${contentClassName}` : 'oc-tooltip'}
+    data-testid={contentTestId}
+    side={side} sideOffset={4}
+    {...(interactiveLabel ? {
+      role: 'group', 'aria-label': interactiveLabel, ref: contentRef,
+      onBlur: (event: FocusEvent<HTMLDivElement>) => {
+        if (!event.currentTarget.contains(event.relatedTarget) && !triggerRef.current?.contains(event.relatedTarget)) onOpenChange?.(false);
+      },
+      onEscapeKeyDown: () => {
+        if (contentRef.current?.contains(document.activeElement)) triggerRef.current?.focus();
+      },
+    } : {})}
+  >
+    {content}
+    {arrow && <RadixTooltip.Arrow className="oc-tooltip-arrow" />}
+  </RadixTooltip.Content>;
   return <RadixTooltip.Provider delayDuration={delayDuration ?? TOOLTIP_DELAY_MS}
     skipDelayDuration={delayDuration === undefined ? undefined : 0}>
     <RadixTooltip.Root open={open} onOpenChange={onOpenChange}>
       <RadixTooltip.Trigger
         asChild
+        ref={interactiveLabel ? node => { triggerRef.current = node; } : undefined}
         data-tooltip-trigger=""
+        onBlur={(event) => {
+          if (interactiveLabel && (contentRef.current?.contains(event.relatedTarget) ||
+            (event.currentTarget.contains(event.relatedTarget) && contentRef.current?.querySelector('a[href]')))) {
+            event.preventDefault();
+          }
+        }}
         onPointerLeave={(event) => {
           // A nested tooltip can cancel the dwell with a forwarded pointer move.
           // Only a real exit should rearm an instant handoff.
@@ -56,16 +83,8 @@ export const Tooltip: FC<TooltipProps> = ({
       >
         {children}
       </RadixTooltip.Trigger>
-      <RadixTooltip.Portal>
-        <RadixTooltip.Content
-          className={contentClassName ? `oc-tooltip ${contentClassName}` : 'oc-tooltip'}
-          data-testid={contentTestId}
-          side={side} sideOffset={4}
-        >
-          {content}
-          {arrow && <RadixTooltip.Arrow className="oc-tooltip-arrow" />}
-        </RadixTooltip.Content>
-      </RadixTooltip.Portal>
+      {/* Keep interactive content next to the trigger in the tab order. */}
+      {interactiveLabel ? card : <RadixTooltip.Portal>{card}</RadixTooltip.Portal>}
     </RadixTooltip.Root>
   </RadixTooltip.Provider>;
 };

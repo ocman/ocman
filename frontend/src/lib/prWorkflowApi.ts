@@ -16,7 +16,7 @@ export const prWorkflowApi = {
   recheck: () => postJSON<void>('/api/source-control/refresh', {}, { parseJSON: false }),
   links: (id: string, platform: string, refresh = false) => fetchJSON<{ pullRequests: PRLink[] }>(`${target(id)}/pull-requests${query(platform)}&sidebar=1${refresh ? '&refresh=true' : '&snapshot=true'}`),
   snapshot: (id: string, platform: string, signal: AbortSignal) => fetchJSON<{ pullRequests: PRLink[] }>(`${target(id)}/pull-requests${query(platform)}&sidebar=1&snapshot=true`, signal),
-  metadata: (id: string, platform: string) => fetchJSON<{ pullRequests: PRLink[] }>(`${target(id)}/pull-requests${query(platform)}&sidebar=1`),
+  metadata: (id: string, platform: string, signal?: AbortSignal) => fetchJSON<{ pullRequests: PRLink[] }>(`${target(id)}/pull-requests${query(platform)}&sidebar=1`, signal),
   background: (id: string, platform: string, signal: AbortSignal) => fetchJSON<{ pullRequests: PRLink[] }>(`${target(id)}/pull-requests${query(platform)}&background=true`, signal),
   checks: (link: PRLink, signal: AbortSignal, refresh = false) => {
     const q = new URLSearchParams({ sidebar: '1', platform: link.platform, host: link.remote.host, repo: link.remote.repo, number: String(link.number), sha: link.pr.headSha ?? '' });

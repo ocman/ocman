@@ -29,7 +29,10 @@ function renderRow(overrides: Partial<Session> = {}, { dirty = false, draft = fa
   return screen.getByRole('button', { name: /Refactor session sync/ });
 }
 
-beforeEach(() => { vi.spyOn(prWorkflowApi, 'snapshot').mockResolvedValue({ pullRequests: [] }); });
+beforeEach(() => {
+  vi.spyOn(prWorkflowApi, 'snapshot').mockResolvedValue({ pullRequests: [] });
+  vi.spyOn(prWorkflowApi, 'metadata').mockResolvedValue({ pullRequests: [] });
+});
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 it('hands off an open preview instantly and restores the dwell after dismissal', () => {
@@ -43,20 +46,20 @@ it('hands off an open preview instantly and restores the dwell after dismissal',
   const first = screen.getByRole('button', { name: 'First row' });
   const second = screen.getByRole('button', { name: 'Second row' });
   act(() => first.focus());
-  expect(screen.getByRole('tooltip')).toHaveTextContent('First session');
+  expect(screen.getByTestId('sidebar-session-preview')).toHaveTextContent('First session');
 
   fireEvent.pointerMove(second, { pointerType: 'touch' });
-  expect(screen.getByRole('tooltip')).toHaveTextContent('First session');
+  expect(screen.getByTestId('sidebar-session-preview')).toHaveTextContent('First session');
   fireEvent.pointerMove(second, { pointerType: 'mouse' });
-  expect(screen.getByRole('tooltip')).toHaveTextContent('Second session');
+  expect(screen.getByTestId('sidebar-session-preview')).toHaveTextContent('Second session');
 
   fireEvent.keyDown(first, { key: 'Escape' });
-  expect(screen.queryByRole('tooltip')).toBeNull();
+  expect(screen.queryByTestId('sidebar-session-preview')).toBeNull();
   fireEvent.pointerMove(first, { pointerType: 'mouse' });
   act(() => vi.advanceTimersByTime(349));
-  expect(screen.queryByRole('tooltip')).toBeNull();
+  expect(screen.queryByTestId('sidebar-session-preview')).toBeNull();
   act(() => vi.advanceTimersByTime(1));
-  expect(screen.getByRole('tooltip')).toHaveTextContent('First session');
+  expect(screen.getByTestId('sidebar-session-preview')).toHaveTextContent('First session');
 });
 
 it('waits for a 350 ms dwell and cancels short or touch hovers', () => {
@@ -65,18 +68,18 @@ it('waits for a 350 ms dwell and cancels short or touch hovers', () => {
   const row = renderRow();
   fireEvent.pointerMove(row, { pointerType: 'touch' });
   act(() => vi.advanceTimersByTime(350));
-  expect(screen.queryByRole('tooltip')).toBeNull();
+  expect(screen.queryByTestId('sidebar-session-preview')).toBeNull();
 
   fireEvent.pointerMove(row, { pointerType: 'mouse' });
   act(() => vi.advanceTimersByTime(349));
-  expect(screen.queryByRole('tooltip')).toBeNull();
+  expect(screen.queryByTestId('sidebar-session-preview')).toBeNull();
   fireEvent.pointerLeave(row);
   act(() => vi.advanceTimersByTime(1));
-  expect(screen.queryByRole('tooltip')).toBeNull();
+  expect(screen.queryByTestId('sidebar-session-preview')).toBeNull();
 
   fireEvent.pointerMove(row, { pointerType: 'mouse' });
   act(() => vi.advanceTimersByTime(350));
-  const card = within(screen.getByRole('tooltip'));
+  const card = within(screen.getByTestId('sidebar-session-preview'));
   expect(card.getByText(title)).toBeVisible();
   expect(card.getByText('Busy')).toBeVisible();
   expect(card.getByText('ocman')).toBeVisible();
@@ -102,16 +105,16 @@ it.each([false, true])('keeps the Git hint after the row dwell (previous row hov
 it('opens immediately on row focus and dismisses on Escape without moving focus', () => {
   const row = renderRow({ directory: '', branch: undefined, timeCreated: 0, remoteId: 'local', remoteName: undefined, stale: false }, { draft: true });
   act(() => row.focus());
-  const card = within(screen.getByRole('tooltip'));
+  const card = within(screen.getByTestId('sidebar-session-preview'));
   expect(card.getByText('Local')).toBeVisible();
   expect(card.getByText('Unsent draft')).toBeVisible();
   expect(card.getByText('Started')).toBeVisible();
   expect(card.getAllByText('—')).toHaveLength(3);
   fireEvent.keyDown(row, { key: 'Escape' });
-  expect(screen.queryByRole('tooltip')).toBeNull();
+  expect(screen.queryByTestId('sidebar-session-preview')).toBeNull();
   expect(row).toHaveFocus();
   act(() => screen.getByRole('button', { name: 'Pin session' }).focus());
-  expect(screen.queryByRole('tooltip')).toBeNull();
+  expect(screen.queryByTestId('sidebar-session-preview')).toBeNull();
 });
 
 it.each([false, true])('shows session details before loading linked PRs (unsent follow-up: %s)', async (draft) => {
@@ -148,7 +151,71 @@ it('omits the PR section when the session has no linked pull requests', async ()
   const card = within(screen.getByTestId('sidebar-session-preview'));
   expect(card.getByText('Loading pull requests…')).toBeVisible();
   await waitFor(() => expect(card.queryByText(/Linked pull requests/)).toBeNull());
+  expect(prWorkflowApi.metadata).not.toHaveBeenCalled();
   expect(card.getByText(title)).toBeVisible();
+});
+
+const savedLink = {
+  number: 42, pr: { title: 'Ship the fix', status: 'open', url: 'https://code.example.com/team/repo/pulls/42' },
+  remote: { host: 'code.example.com', repo: 'team/repo' },
+} as PRLink;
+
+it('shows the saved PR as a link and updates its status when metadata arrives', async () => {
+  vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [savedLink] });
+  let resolve!: (value: { pullRequests: PRLink[] }) => void;
+  vi.mocked(prWorkflowApi.metadata).mockReturnValue(new Promise(res => { resolve = res; }));
+  const row = renderRow({ platform: 'r-box:opencode' });
+  act(() => row.focus());
+  const card = within(screen.getByTestId('sidebar-session-preview'));
+  const link = await card.findByRole('link', { name: '#42 Ship the fix' });
+  expect(link).toHaveAttribute('href', savedLink.pr.url);
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(card.getByText('Linked pull requests (last known)')).toBeVisible();
+  expect(prWorkflowApi.metadata).toHaveBeenCalledExactlyOnceWith('preview', 'r-box:opencode', expect.any(AbortSignal));
+
+  act(() => link.focus());
+  expect(link).toHaveFocus();
+  resolve({ pullRequests: [{ ...savedLink, pr: { ...savedLink.pr, status: 'merged' } }] });
+  expect(await card.findByRole('img', { name: 'PR status: Merged' })).toBeVisible();
+  expect(card.getByText('Linked pull requests', { exact: true })).toBeVisible();
+  fireEvent.keyDown(link, { key: 'Escape' });
+  expect(row).toHaveFocus();
+  expect(screen.queryByTestId('sidebar-session-preview')).toBeNull();
+});
+
+it('keeps saved PRs visible and marks them outdated when metadata fails', async () => {
+  vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [savedLink] });
+  vi.mocked(prWorkflowApi.metadata).mockRejectedValue(new Error('offline'));
+  const row = renderRow();
+  act(() => row.focus());
+  const card = within(screen.getByTestId('sidebar-session-preview'));
+  expect(await card.findByText('Pull request status may be outdated.')).toBeVisible();
+  expect(card.getByRole('link', { name: '#42 Ship the fix' })).toBeVisible();
+  expect(card.getByRole('img', { name: 'PR status: Open' })).toBeVisible();
+});
+
+it('marks a per-PR fallback as outdated and does not link a non-web URL', async () => {
+  const link = { ...savedLink, pr: { ...savedLink.pr, url: 'file:///local' } };
+  vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [link] });
+  vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [{ ...link, lastError: 'Forge unavailable' }] });
+  const row = renderRow();
+  act(() => row.focus());
+  const card = within(screen.getByTestId('sidebar-session-preview'));
+  expect(await card.findByText('Pull request status may be outdated.')).toBeVisible();
+  expect(card.getByText('#42 Ship the fix')).toBeVisible();
+  expect(card.queryByRole('link')).toBeNull();
+});
+
+it('cancels the metadata request when the preview closes', async () => {
+  vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [savedLink] });
+  vi.mocked(prWorkflowApi.metadata).mockReturnValue(new Promise(() => {}));
+  const row = renderRow();
+  act(() => row.focus());
+  await waitFor(() => expect(prWorkflowApi.metadata).toHaveBeenCalledOnce());
+  const signal = vi.mocked(prWorkflowApi.metadata).mock.calls[0][2];
+  expect(signal?.aborted).toBe(false);
+  fireEvent.keyDown(row, { key: 'Escape' });
+  expect(signal?.aborted).toBe(true);
 });
 
 it('cancels the PR request when the preview closes', () => {
@@ -173,7 +240,7 @@ it('keeps session details visible when PRs are unavailable', async () => {
 it('labels a prepared draft timestamp as creation, not start', () => {
   const row = renderRow({}, { draft: true, syntheticDraft: true });
   act(() => row.focus());
-  const card = within(screen.getByRole('tooltip'));
+  const card = within(screen.getByTestId('sidebar-session-preview'));
   expect(card.getByText('Draft created')).toBeVisible();
   expect(card.queryByText('Started')).toBeNull();
   expect(card.getByText(/Dec 1, (?:2026, )?14:32/)).toBeVisible();

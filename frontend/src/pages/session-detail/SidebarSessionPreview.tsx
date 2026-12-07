@@ -6,7 +6,7 @@ import { PRStatusBadge } from '../../components/PRStatusBadge';
 import { Tooltip } from '../../components/Tooltip';
 import type { Session } from '../../lib/api';
 import { formatExactDate } from '../../lib/format';
-import { prWorkflowApi } from '../../lib/prWorkflowApi';
+import { prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
 import './SidebarSessionPreview.css';
 
 const PREVIEW_DELAY_MS = 350;
@@ -51,26 +51,51 @@ function PreviewTime({ value, relative }: { value: number; relative?: boolean })
 }
 
 const MAX_PREVIEW_PRS = 4;
+const prKey = ({ remote, number }: PRLink) => `${remote.host}/${remote.repo}#${number}`;
+
+function PreviewPRTitle({ number, pr }: PRLink) {
+  const title = `#${number} ${pr.title}`;
+  if (!/^https?:\/\//i.test(pr.url)) return <span className="session-preview-pr-title">{title}</span>;
+  return <a className="session-preview-pr-title" href={pr.url} target="_blank" rel="noopener noreferrer">{title}</a>;
+}
 
 function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>) {
-  const { data, isPending, isError } = useQuery({
+  const saved = useQuery({
     queryKey: ['sidebar-session-preview-prs', platform, id],
     queryFn: ({ signal }) => prWorkflowApi.snapshot(id, platform, signal),
     retry: false,
   });
-  const links = data?.pullRequests ?? [];
-  if (!links.length && !isPending && !isError) return null;
+  const links = saved.data?.pullRequests ?? [];
+  const visible = links.slice(0, MAX_PREVIEW_PRS);
+  const metadata = useQuery({
+    queryKey: ['sidebar-session-preview-pr-metadata', platform, id, visible.map(prKey)],
+    queryFn: ({ signal }) => prWorkflowApi.metadata(id, platform, signal),
+    enabled: saved.isSuccess && visible.length > 0,
+    retry: false,
+  });
+  if (!links.length && !saved.isPending && !saved.isError) return null;
+
+  const latest = new Map(metadata.data?.pullRequests.map(link => [prKey(link), link]));
+  const lastKnown = visible.some(link => {
+    const refreshed = latest.get(prKey(link));
+    return !refreshed || !!refreshed.lastError;
+  });
+  const outdated = saved.isError || metadata.isError || (metadata.isSuccess && lastKnown);
 
   return <div className="session-preview-prs">
-    <div className="session-preview-label">Linked pull requests{links.length > 0 && ' (last known)'}</div>
-    {isPending && <div>Loading pull requests…</div>}
-    {isError && <div>{links.length ? 'Pull request status may be outdated.' : 'Pull requests unavailable.'}</div>}
+    <div className="session-preview-label">Linked pull requests{links.length > 0 && (lastKnown || outdated) && ' (last known)'}</div>
+    {saved.isPending && <div>Loading pull requests…</div>}
+    {outdated && <div>{links.length ? 'Pull request status may be outdated.' : 'Pull requests unavailable.'}</div>}
     {links.length > 0 && <ul>
-      {links.slice(0, MAX_PREVIEW_PRS).map(({ number, pr, remote }) => <li key={`${remote.host}/${remote.repo}#${number}`}>
-        <PRStatusBadge status={pr.status} mergeable={pr.mergeable} />
-        <span className="session-preview-pr-title">#{number} {pr.title}</span>
-        <span className="session-preview-pr-status">{pr.status}</span>
-      </li>)}
+      {visible.map(savedLink => {
+        const key = prKey(savedLink);
+        const link = latest.get(key) ?? savedLink;
+        return <li key={key}>
+          <PRStatusBadge status={link.pr.status} mergeable={link.pr.mergeable} />
+          <PreviewPRTitle {...link} />
+          <span className="session-preview-pr-status">{link.pr.status}</span>
+        </li>;
+      })}
       {links.length > MAX_PREVIEW_PRS && <li>+{links.length - MAX_PREVIEW_PRS} more in the session</li>}
     </ul>}
   </div>;
@@ -112,6 +137,7 @@ function PreviewContent({ session, title, projectRoot, branch, status, activityA
 export function SidebarSessionPreview({ children, ...details }: Props) {
   const id = useId();
   const group = useContext(PreviewGroup);
+  const [standaloneOpen, setStandaloneOpen] = useState(false);
   const changeOpen = group?.changeOpen;
   useEffect(() => () => {
     changeOpen?.(id, false);
@@ -123,11 +149,12 @@ export function SidebarSessionPreview({ children, ...details }: Props) {
     side="right"
     delayDuration={PREVIEW_DELAY_MS}
     contentClassName="session-preview"
+    interactiveLabel="Session preview"
     arrow
-    open={group ? group.openId === id : undefined}
+    open={group ? group.openId === id : standaloneOpen}
     instantHover={group ? () => group.canHandoffTo(id) : undefined}
     onTriggerPointerLeave={group ? () => group.recordExit(id) : undefined}
-    onOpenChange={changeOpen && (open => changeOpen(id, open))}
+    onOpenChange={changeOpen ? open => changeOpen(id, open) : setStandaloneOpen}
     contentTestId="sidebar-session-preview"
     content={<PreviewContent {...details} />}
   >

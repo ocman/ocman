@@ -32,10 +32,10 @@ an upstream and enter the PR number. Links are persisted with the session's
 platform, owning machine, repository and PR number. Launching a session or
 worktree from a PR also saves its link. Multiple PRs can be linked to one session.
 
-Hover or focus a session row in the sidebar to preview its linked PRs and their
-last known statuses. The preview reads saved links without contacting the forge
-and hides the PR section when there are no links. Open **PRs & Issues** for
-current forge details.
+Hover or focus a session row in the sidebar to preview its linked PRs. The
+preview shows saved statuses first, then checks the forge when there are links.
+If the check fails, the last known statuses stay visible. Select a PR title to
+open it on the forge in a new tab.
 
 Project PR rows show **Open session** for associated sessions on that machine,
 including sessions in sibling worktrees. If several sessions share a PR, each
@@ -186,7 +186,7 @@ owners fail closed, just as in the dashboard.
 flowchart LR
     UI[Setup and session PR pane] --> Setup[sourcecontrol]
     UI --> Workflow[prworkflow]
-    Preview[Session popover] -->|saved links only| Workflow
+    Preview[Session popover] -->|saved links, then cached metadata| Workflow
     MCP[Agent pull_requests tool] -->|session and optional explicit repository| Workflow
     MCP --> Launch
     Launch[projectforge lists and launches] --> Workflow
@@ -214,8 +214,9 @@ flowchart LR
   two-minute watch worker. It persists snapshots and pending notices separately
   from conversations. The hub reads forge metadata; owner disconnection never
   routes checkout or session work to another machine.
-- The session popover reads saved links from local storage or the hub's synced
-  remote snapshot, without taking the watch lock or fetching forge metadata.
+- The session popover reads saved links from the local database or the hub's
+  synced remote snapshot. If there are links, it follows with a cached forge
+  metadata read that does not take the watch lock or trigger watch processing.
 - Project PR lists join durable session links by forge host, repository and PR
   number, scoped to the selected machine. The server reads each registered
   platform's reverse index through `prworkflow`; remote reads use the owning
