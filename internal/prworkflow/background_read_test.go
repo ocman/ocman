@@ -2,13 +2,70 @@ package prworkflow
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
 )
+
+func TestSidebarMetadataLimitAndWatchError(t *testing.T) {
+	for _, owner := range []string{"local", "remote"} {
+		t.Run(owner, func(t *testing.T) {
+			x := ownerFixture(t)
+			x.link(t)
+			l := ownerLink(t, x)
+			l.LastError = "saved watch error"
+			extra := l
+			extra.Number++
+			for _, link := range []Link{l, extra} {
+				if err := x.m.put(t.Context(), link); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path := "pull-requests?sidebar=1&limit=1"
+			if owner == "remote" {
+				path += "&platform=r-box:opencode"
+				x.m.d.SidebarLinks = func(string) ([]platforms.PullRequestSidebarLink, bool) {
+					return []platforms.PullRequestSidebarLink{
+						{SessionID: l.SessionID, Remote: l.Remote, Number: l.Number, PR: l.PR, LastError: l.LastError},
+						{SessionID: extra.SessionID, Remote: extra.Remote, Number: extra.Number, PR: extra.PR},
+					}, true
+				}
+			}
+			read := func(wantUnavailable bool, wantTitle string) {
+				t.Helper()
+				w := x.request(t, path, "", http.StatusOK)
+				var result struct {
+					PullRequests []struct {
+						Link
+						MetadataUnavailable bool `json:"metadataUnavailable"`
+					}
+				}
+				if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || len(result.PullRequests) != 1 {
+					t.Fatalf("expected exactly one link: %s (%v)", w.Body, err)
+				}
+				got := result.PullRequests[0]
+				if got.Number != l.Number || got.LastError != l.LastError || got.PR.Title != wantTitle || got.MetadataUnavailable != wantUnavailable {
+					t.Fatalf("unexpected metadata response: %+v", got)
+				}
+			}
+			x.f.pr.Title = "Live title"
+			before := x.f.reads
+			read(false, "Live title")
+			if x.f.reads != before+1 {
+				t.Fatalf("expected one forge read, got %d", x.f.reads-before)
+			}
+			x.f.err = errors.New("forge timed out")
+			read(true, l.PR.Title)
+			x.m.d.ResolveForge = func(forge.Remote) (forge.Forge, bool) { return nil, false }
+			read(true, l.PR.Title)
+		})
+	}
+}
 
 func TestSavedSidebarLinksDoNotReadForgeMetadata(t *testing.T) {
 	for _, remote := range []bool{false, true} {

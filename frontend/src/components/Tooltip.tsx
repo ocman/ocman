@@ -57,7 +57,7 @@ export const Tooltip: FC<TooltipProps> = ({
         data-tooltip-trigger=""
         onBlur={(event) => {
           if (interactiveLabel && (contentRef.current?.contains(event.relatedTarget) ||
-            (event.currentTarget.contains(event.relatedTarget) && contentRef.current?.querySelector('a[href]')))) {
+            event.currentTarget.contains(event.relatedTarget))) {
             event.preventDefault();
           }
         }}

@@ -69,17 +69,15 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
   const visible = links.slice(0, MAX_PREVIEW_PRS);
   const metadata = useQuery({
     queryKey: ['sidebar-session-preview-pr-metadata', platform, id, visible.map(prKey)],
-    queryFn: ({ signal }) => prWorkflowApi.metadata(id, platform, signal),
+    queryFn: ({ signal }) => prWorkflowApi.metadata(id, platform, signal, MAX_PREVIEW_PRS),
     enabled: saved.isSuccess && visible.length > 0,
     retry: false,
   });
   if (!links.length && !saved.isPending && !saved.isError) return null;
 
-  const latest = new Map(metadata.data?.pullRequests.map(link => [prKey(link), link]));
-  const lastKnown = visible.some(link => {
-    const refreshed = latest.get(prKey(link));
-    return !refreshed || !!refreshed.lastError;
-  });
+  const latest = new Map((metadata.isError ? [] : metadata.data?.pullRequests ?? [])
+    .filter(link => !link.metadataUnavailable).map(link => [prKey(link), link]));
+  const lastKnown = visible.some(link => !latest.has(prKey(link)));
   const outdated = saved.isError || metadata.isError || (metadata.isSuccess && lastKnown);
 
   return <div className="session-preview-prs">

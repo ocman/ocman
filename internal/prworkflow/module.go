@@ -94,6 +94,9 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 	}
 	// Filter before forge reads so one PR costs one lookup.
 	links = filterLinks(links, q)
+	if q.Get("sidebar") == "1" && !refresh {
+		links = limitSidebarMetadata(links, q)
+	}
 	for i := range links {
 		if f, ok := m.d.ResolveForge(links[i].Remote); ok {
 			ctx := github.WithCache(r.Context())
@@ -108,9 +111,11 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 				if refresh && links[i].Watching {
 					m.processLinks(r.Context(), links[i:i+1], true)
 				}
-			} else if links[i].LastError == "" {
-				links[i].LastError = "Could not refresh PR metadata. Showing the last saved status."
+			} else {
+				links[i].markMetadataUnavailable()
 			}
+		} else if q.Get("sidebar") == "1" {
+			links[i].markMetadataUnavailable()
 		}
 	}
 	httpx.WriteJSON(w, map[string]any{"pullRequests": links})

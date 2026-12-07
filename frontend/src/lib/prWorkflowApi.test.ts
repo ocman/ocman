@@ -14,6 +14,7 @@ it('qualifies session reads and mutations by platform and handles empty unlink r
   prWorkflowApi.links('s/1', 'r-box:opencode'); expect(fetchJSON).toHaveBeenCalledWith('/api/session/s%2F1/pull-requests?platform=r-box%3Aopencode&sidebar=1&snapshot=true');
   const signal = new AbortController().signal;
   prWorkflowApi.metadata('s/1', 'r-box:opencode', signal); expect(fetchJSON).toHaveBeenLastCalledWith('/api/session/s%2F1/pull-requests?platform=r-box%3Aopencode&sidebar=1', signal);
+  prWorkflowApi.metadata('s/1', 'r-box:opencode', signal, 4); expect(fetchJSON).toHaveBeenLastCalledWith('/api/session/s%2F1/pull-requests?platform=r-box%3Aopencode&sidebar=1&limit=4', signal);
   prWorkflowApi.links('s/1', 'r-box:opencode', true); expect(fetchJSON).toHaveBeenLastCalledWith('/api/session/s%2F1/pull-requests?platform=r-box%3Aopencode&sidebar=1&refresh=true');
   prWorkflowApi.change('s1', 'r-box:opencode', { action: 'watch', number: 42, host: 'github.com', repo: 'team/repo' });
   expect(postJSON).toHaveBeenLastCalledWith('/api/session/s1/pull-requests?platform=r-box%3Aopencode', expect.objectContaining({ action: 'watch' }), { parseJSON: true });

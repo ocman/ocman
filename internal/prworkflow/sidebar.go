@@ -3,6 +3,8 @@ package prworkflow
 import (
 	"context"
 	"net/http"
+	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/ocman/ocman/internal/forge"
@@ -10,6 +12,20 @@ import (
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
 )
+
+func limitSidebarMetadata(links []Link, q url.Values) []Link {
+	if limit, err := strconv.Atoi(q.Get("limit")); err == nil && limit > 0 && limit < len(links) {
+		return links[:limit]
+	}
+	return links
+}
+
+func (l *Link) markMetadataUnavailable() {
+	l.MetadataUnavailable = true
+	if l.LastError == "" {
+		l.LastError = "Could not refresh PR metadata. Showing the last saved status."
+	}
+}
 
 func (m *Module) writeSavedLinks(w http.ResponseWriter, r *http.Request, t Target) {
 	links, err := m.links(r.Context(), t.Platform, t.SessionID)
@@ -58,6 +74,8 @@ func (m *Module) listRemoteSidebar(w http.ResponseWriter, r *http.Request, t Tar
 	ctx := github.WithCache(r.Context())
 	if refreshRequested(q) {
 		ctx = github.WithRefresh(ctx)
+	} else {
+		links = limitSidebarMetadata(links, q)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -69,9 +87,7 @@ func (m *Module) listRemoteSidebar(w http.ResponseWriter, r *http.Request, t Tar
 				continue
 			}
 		}
-		if l.LastError == "" {
-			l.LastError = "Could not refresh PR metadata. Showing the last saved status."
-		}
+		l.markMetadataUnavailable()
 	}
 	httpx.WriteJSON(w, map[string]any{"pullRequests": links})
 }

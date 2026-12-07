@@ -33,6 +33,8 @@ type Link struct {
 	NextAt       int64        `json:"-"`
 	CommentWakes int          `json:"-"`
 	LastError    string       `json:"lastError,omitempty"`
+	// MetadataUnavailable describes only the current list lookup, not the saved watch.
+	MetadataUnavailable bool `json:"metadataUnavailable,omitempty"`
 	// BackgroundTask is derived on read using the same lifecycle as BackgroundCounts.
 	BackgroundTask bool `json:"backgroundTask,omitempty"`
 	// Private durable fields are encoded separately, never sent to clients.
