@@ -14,10 +14,10 @@ export function LinkedPRStatus({ link, busy = false, onMerge, children }: { link
     !!sha,
     (signal, refresh) => prWorkflowApi.checks(link, signal, refresh),
   );
-  const notice = checks.error ? 'Could not load checks' : checks.loading && !checks.loaded ? 'Loading checks…' : undefined;
+  const ci = checks.loaded ? checks.state : undefined;
   return <><div className="oc-session-pr-statuses" aria-label={`PR #${link.number} status`}>
-    <PRStatusBadge status={link.pr.status} ci={notice ? undefined : checks.state} checks={notice ? undefined : checks.checks} mergeable={link.pr.mergeable} showLabel />
-    {notice && <span>{notice}</span>}
+    <PRStatusBadge status={link.pr.status} ci={ci} checks={checks.checks} checkError={checks.error} mergeable={link.pr.mergeable} showLabel showCheckLabel />
+    {checks.loading && !checks.loaded && !checks.error && <span>Loading checks…</span>}
     <span className={`oc-session-pr-watch${link.watching ? ' watching' : ''}`}>{link.watching ? 'Watching' : 'Not watching'}</span>
   </div>
   <ButtonGroup label={`PR #${link.number} merge and fix`} className="oc-session-pr-feedback">

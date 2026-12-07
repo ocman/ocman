@@ -7,7 +7,8 @@ type PRContext = Pick<PR, 'host' | 'repo' | 'number' | 'status' | 'headSha' | 'u
 const queryKey = (pr: PRContext, owner: string) => ['pr-status', `${pr.host}/${pr.repo}`, owner, pr.number, pr.headSha, pr.updatedAt, pr.status];
 
 function statusPoll(pr: PRContext, value: PRMergeability) {
-  const settled = value.approved != null && (pr.status !== 'open' || pr.mergeable != null || value.mergeable != null);
+  const active = pr.status === 'open' || pr.status === 'draft';
+  const settled = value.approved != null && (!active || pr.mergeable != null || value.mergeable != null);
   return { value, nextPollAt: settled ? undefined : Date.now() + 15_000 };
 }
 

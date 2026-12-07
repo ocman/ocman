@@ -25,6 +25,8 @@
   gap: 0.35em;
 }
 
+.checkLabel { color: var(--subtext0); }
+
 .approval {
   position: absolute;
   inset-block-end: -0.16em;

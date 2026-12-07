@@ -53,7 +53,7 @@ export function PRRow({ pr, directory, checksDirectory = directory ?? '', remote
   const isCurrentBranch =
     !pr.crossFork && !!currentBranch && pr.branch === currentBranch;
 
-  const badgeChecks = sha && !checks.error ? checks : undefined;
+  const ci = checks.error && !checks.loaded ? undefined : checks.state;
 
   return (
     <ExpandableRow
@@ -75,7 +75,7 @@ export function PRRow({ pr, directory, checksDirectory = directory ?? '', remote
       crossFork={pr.crossFork}
       className={isCurrentBranch ? 'current-branch' : undefined}
       onVisibleChange={setVisible}
-      summaryStatus={<PRStatusBadge status={pr.status} ci={badgeChecks?.state ?? 'unknown'} checks={badgeChecks?.checks} mergeable={mergeable} approved={approved} showLabel />}
+      summaryStatus={<PRStatusBadge status={pr.status} ci={ci} checks={checks.checks} checkError={checks.error} mergeable={mergeable} approved={approved} showLabel />}
       summarySuffix={<>
         {pr.sessions?.map(session => (
           <Link

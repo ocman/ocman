@@ -260,7 +260,7 @@ describe('PRRow CI build-status indicator', () => {
     vi.useFakeTimers();
     const partial = { state: 'failure' as const, checks: [{ name: 'lint', state: 'failure' as const }, { name: 'e2e', state: 'pending' as const }] };
     const done = { state: 'failure' as const, checks: [{ name: 'lint', state: 'failure' as const }, { name: 'e2e', state: 'success' as const }] };
-    const spy = vi.spyOn(api, 'fetchPRChecks').mockResolvedValueOnce(partial).mockResolvedValueOnce(done);
+    const spy = vi.spyOn(api, 'fetchPRChecks').mockResolvedValueOnce(partial).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(done);
     render(<PRRow pr={makePR({ headSha: 'abc123' })} directory="/repo" remoteId="local" remote="origin" />);
     show(true);
     await act(async () => {});
@@ -268,9 +268,13 @@ describe('PRRow CI build-status indicator', () => {
 
     await act(async () => { await vi.advanceTimersByTimeAsync(CI_POLL_MS); });
     expect(spy).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('img', { name: /Checks running, Some checks failed.*Check refresh failed/ })).toHaveAttribute('data-pr-tone', 'pending');
+    expect(screen.getByText('Check refresh failed')).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(CI_POLL_MS); });
+    expect(spy).toHaveBeenCalledTimes(3);
     expect(getCachedPRChecks(prChecksCacheKey('example.com', 'dries/ocman', 'abc123'))).toEqual(done);
     await act(async () => { await vi.advanceTimersByTimeAsync(CI_POLL_MS * 2); });
-    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy).toHaveBeenCalledTimes(3);
   });
 
   it('keeps polling after a rate-limited partial success', async () => {
@@ -329,6 +333,7 @@ describe('PRRow CI build-status indicator', () => {
     render(<PRRow pr={makePR({ headSha: 'abc123' })} directory="/repo" remoteId="local" remote="origin" />);
     show(true);
     await act(async () => {});
+    expect(screen.getByRole('img', { name: 'PR status: Open, Could not load checks' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { expanded: false }));
     expect(screen.getByText('Failed to load checks.')).toBeInTheDocument();
 

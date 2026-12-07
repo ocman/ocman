@@ -9,30 +9,35 @@ const STATUS = {
   closed: { label: 'Closed', icon: 'bi-x-circle' },
 } as const;
 
-function badgeChecks(ci?: CIState, checks?: readonly Check[]) {
+function badgeChecks(active: boolean, showLabel: boolean, ci?: CIState, checks?: readonly Check[]) {
   // The forge rolls up to failure as soon as any check fails, even while others run.
-  const alert = ci === 'failure' && checks?.some(check => check.state === 'pending') ? 'pending' : ci;
+  const state = ci === 'failure' && checks?.some(check => check.state === 'pending') ? 'pending' : ci;
   const failed = ci === 'failure' || checks?.some(check => check.state === 'failure') === true;
-  return { alert: alert === 'pending' || alert === 'failure' ? alert : undefined, failed };
+  const alert = active && (state === 'pending' || state === 'failure') ? state : undefined;
+  const described = alert ?? (showLabel ? state : undefined);
+  const ciLabel = described === 'pending' && failed ? `${CI_LABEL.pending}, ${CI_LABEL.failure}` : described && CI_LABEL[described];
+  return { alert, ciLabel };
 }
 
-export function PRStatusBadge({ status, ci, checks, mergeable, approved, showLabel = false, inline = false }: {
+export function PRStatusBadge({ status, ci, checks, checkError, mergeable, approved, showLabel = false, showCheckLabel = false, inline = false }: {
   status: PR['status'];
   ci?: CIState;
   checks?: readonly Check[];
+  checkError?: boolean;
   mergeable?: boolean | null;
   approved?: boolean | null;
   showLabel?: boolean;
+  showCheckLabel?: boolean;
   inline?: boolean;
 }) {
   const active = status === 'open' || status === 'draft';
-  const { alert, failed } = active ? badgeChecks(ci, checks) : badgeChecks();
+  const { alert, ciLabel } = badgeChecks(active, showLabel, ci, checks);
   const blocked = active && mergeable === false;
-  const checkState = alert ?? (active && showLabel ? ci : undefined);
-  const ciLabel = alert === 'pending' && failed ? `${CI_LABEL.pending}, ${CI_LABEL.failure}` : checkState && CI_LABEL[checkState];
+  const checkNotice = checkError ? ci ? 'Check refresh failed' : 'Could not load checks' : undefined;
+  const visibleChecks = showCheckLabel ? [ciLabel, checkNotice].filter(Boolean).join(' · ') : checkNotice;
   const { label, icon } = STATUS[status];
   const glyph = status !== 'open' ? icon : alert === 'pending' ? 'bi-circle-half' : alert === 'failure' ? 'bi-x-circle' : icon;
-  const description = `PR status: ${[label, ciLabel, blocked && 'Not mergeable', approved === true && 'Approved'].filter(Boolean).join(', ')}`;
+  const description = `PR status: ${[label, ciLabel, checkNotice, blocked && 'Not mergeable', approved === true && 'Approved'].filter(Boolean).join(', ')}`;
   return <span className={inline ? styles.inline : styles.badge} role="img" title={description} aria-label={description}
     data-pr-tone={alert ?? status}>
     <span className={styles.glyph} data-slashed={blocked || undefined} aria-hidden="true">
@@ -42,5 +47,6 @@ export function PRStatusBadge({ status, ci, checks, mergeable, approved, showLab
       </svg>}
     </span>
     {showLabel && <span className={styles.label}>{label}</span>}
+    {visibleChecks && <span className={styles.checkLabel}><span aria-hidden="true">· </span>{visibleChecks}</span>}
   </span>;
 }

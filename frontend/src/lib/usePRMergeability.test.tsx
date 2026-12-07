@@ -104,7 +104,21 @@ describe('usePRMergeability', () => {
     expect(api.fetchPRMergeability).toHaveBeenCalledTimes(2);
   });
 
-  it.each(['draft', 'closed', 'merged'] as const)('fetches approval once for %s PRs without waiting for mergeability', async (status) => {
+  it('keeps polling drafts with known approval until mergeability is known', async () => {
+    vi.useFakeTimers();
+    vi.mocked(api.fetchPRMergeability)
+      .mockResolvedValueOnce({ mergeable: null, approved: true })
+      .mockResolvedValue({ mergeable: false, approved: true });
+    const { result } = renderHook(() => usePRMergeability({ ...pr, status: 'draft' }, '/repo', 'local', 'origin', true));
+    await act(async () => {});
+    expect(result.current).toEqual({ mergeable: null, approved: true });
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(result.current).toEqual({ mergeable: false, approved: true });
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(api.fetchPRMergeability).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['closed', 'merged'] as const)('fetches approval once for %s PRs without waiting for mergeability', async (status) => {
     vi.mocked(api.fetchPRMergeability).mockResolvedValue({ mergeable: null, approved: true });
     const { result } = renderHook(() => usePRMergeability({ ...pr, status }, '/repo', 'local', 'origin', true));
     await waitFor(() => expect(result.current.approved).toBe(true));
