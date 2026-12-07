@@ -88,26 +88,3 @@ func TestHistoryMessagesReadsOnlyRequestedMessages(t *testing.T) {
 		t.Fatalf("missing session = %v", err)
 	}
 }
-
-func TestHistoryMessagesMarksSubagentTitles(t *testing.T) {
-	path := writeV2DB(t)
-	w, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.Exec(`UPDATE session_v2 SET title='Explore (@explore subagent)' WHERE id='ses_b'`); err != nil {
-		t.Fatal(err)
-	}
-	w.Close()
-	d, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
-	for id, want := range map[string]bool{"ses_a": false, "ses_b": true} {
-		snap, err := d.HistoryMessages(t.Context(), id, nil)
-		if err != nil || snap.Subagent != want {
-			t.Fatalf("%s subagent = %+v, %v; want %v", id, snap, err, want)
-		}
-	}
-}

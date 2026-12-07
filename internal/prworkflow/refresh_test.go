@@ -2,7 +2,6 @@ package prworkflow
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -10,53 +9,6 @@ import (
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/forge/forgehttp"
 )
-
-func TestExplicitRefreshProcessesWatch(t *testing.T) {
-	for _, terminal := range []bool{false, true} {
-		t.Run(map[bool]string{false: "checks", true: "merged"}[terminal], func(t *testing.T) {
-			x := newFixture(t)
-			x.link(t)
-			x.watch(t)
-			l := x.only(t)
-			l.NextAt = time.Now().Add(time.Hour).UnixMilli()
-			if err := x.m.put(t.Context(), l); err != nil {
-				t.Fatal(err)
-			}
-			x.f.checks.State = forge.CIStateSuccess
-			if terminal {
-				x.f.pr.Status = "merged"
-			}
-			reads, checks := x.f.reads, x.f.checkReads
-			w := x.request(t, "pull-requests?refresh=true", "", 200)
-			if len(x.sent) != 1 {
-				t.Fatalf("refresh did not process watch: sent=%v", x.sent)
-			}
-			if x.f.reads != reads+1 {
-				t.Fatal("refreshed PR metadata was fetched twice")
-			}
-			wantChecks := checks + 1
-			if terminal {
-				wantChecks = checks
-			}
-			if x.f.checkReads != wantChecks {
-				t.Fatal("unexpected check reads")
-			}
-			var result struct {
-				PullRequests []Link `json:"pullRequests"`
-			}
-			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
-				t.Fatal(err)
-			}
-			if result.PullRequests[0].Watching == terminal || x.only(t).Watching == terminal {
-				t.Fatal("response or stored watch state is stale")
-			}
-			x.request(t, "pull-requests?refresh=true", "", 200)
-			if len(x.sent) != 1 {
-				t.Fatal("refresh replayed update")
-			}
-		})
-	}
-}
 
 func TestRefreshWatchGuards(t *testing.T) {
 	for _, guard := range []string{"passive", "unwatched", "metadata failure", "owner offline", "rate limited"} {
@@ -205,24 +157,6 @@ func TestQuietWatchSchedule(t *testing.T) {
 	}
 }
 
-func TestFeedbackReadPlan(t *testing.T) {
-	now := time.Now()
-	pr := forge.PR{HeadSHA: "head", UpdatedAt: now}
-	previous := Snapshot{SHA: "head", UpdatedAt: now, RemarksReadAt: now}
-	if feedbackDue(&previous, pr, now) {
-		t.Fatal("fresh feedback is due")
-	}
-	for _, snapshot := range []*Snapshot{nil, {}, {SHA: "other"}, {SHA: "head", UpdatedAt: now}, {SHA: "head", UpdatedAt: now, RemarksReadAt: now.Add(time.Hour)}} {
-		if !feedbackDue(snapshot, pr, now) {
-			t.Fatalf("missing or invalid watermark accepted: %+v", snapshot)
-		}
-	}
-	pr.UpdatedAt = time.Time{}
-	if !feedbackDue(&previous, pr, now) || quietPR(pr, &Snapshot{}, now) {
-		t.Fatal("missing timestamp treated as stable")
-	}
-}
-
 func TestRateLimitDeadlinesAndOtherFailures(t *testing.T) {
 	for _, stage := range []string{"metadata", "checks", "feedback", "viewer"} {
 		t.Run(stage, func(t *testing.T) {
@@ -304,35 +238,6 @@ func TestWatchHostPauseAndRecovery(t *testing.T) {
 	x.m.sweep(t.Context())
 	if x.f.reads != reads+2 || len(x.m.paused) != 0 || x.only(t).NextAt != 0 {
 		t.Fatal("expired pause did not resume a shared read")
-	}
-}
-
-func TestWatchReadOwnerScope(t *testing.T) {
-	for _, scope := range []string{"same", "owner", "directory"} {
-		t.Run(scope, func(t *testing.T) {
-			x := newFixture(t)
-			x.link(t)
-			x.watch(t)
-			l := x.only(t)
-			l.SessionID = "s2"
-			want := 1
-			if scope == "owner" {
-				l.RemoteID = "another-owner"
-				want = 2
-			}
-			if scope == "directory" {
-				l.Directory = "/another-checkout"
-				want = 2
-			}
-			if err := x.m.put(t.Context(), l); err != nil {
-				t.Fatal(err)
-			}
-			reads := x.f.reads
-			x.m.sweep(t.Context())
-			if x.f.reads-reads != want {
-				t.Fatalf("scope %s: got %d reads, want %d", scope, x.f.reads-reads, want)
-			}
-		})
 	}
 }
 

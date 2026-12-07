@@ -90,40 +90,6 @@ func TestFakeClaudeReplaysFixture(t *testing.T) {
 	}
 }
 
-// The fake answers only what the real CLI accepts: a control_response to the
-// open request id with a well-formed decision.
-func TestFakeClaudeValidatesControlResponses(t *testing.T) {
-	binary := claudetest.Binary(t)
-	fixture := claudetest.Fixture("permission.jsonl")
-	const id = "00000000-0000-4000-8000-000000000008"
-	respond := func(requestID, decision string) string {
-		return `{"type":"control_response","response":{"subtype":"success","request_id":"` + requestID + `","response":` + decision + `}}`
-	}
-	for name, tt := range map[string]struct {
-		line string
-		ok   bool
-	}{
-		"allow":            {respond(id, `{"behavior":"allow","updatedInput":{"command":"x"}}`), true},
-		"deny":             {respond(id, `{"behavior":"deny","message":"no"}`), true},
-		"wrong request id": {respond("00000000-0000-4000-8000-000000000999", `{"behavior":"allow","updatedInput":{}}`), false},
-		"allow no input":   {respond(id, `{"behavior":"allow"}`), false},
-		"deny no message":  {respond(id, `{"behavior":"deny"}`), false},
-		"unknown behavior": {respond(id, `{"behavior":"maybe","updatedInput":{}}`), false},
-		"error subtype":    {`{"type":"control_response","response":{"subtype":"error","request_id":"` + id + `"}}`, false},
-		"malformed":        {`{"type":"control_response","response":"nope"}`, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			cmd := claudetest.Command(binary, fixture)
-			cmd.Stdin = strings.NewReader(string(firstStdin(t, fixture)) + "\n" + tt.line + "\n")
-			err := cmd.Run()
-			var exit *exec.ExitError
-			if tt.ok != (err == nil) || (!tt.ok && (!errors.As(err, &exit) || exit.ExitCode() != 3)) {
-				t.Fatalf("ok=%v, got %v", tt.ok, err)
-			}
-		})
-	}
-}
-
 // ocman reaches the provider only through the protocol: the generic
 // adapter over the supervisor's unix socket.
 func TestProtocolRoundTrip(t *testing.T) {

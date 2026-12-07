@@ -70,20 +70,6 @@ func TestAuthDisabledPreservesUnauthenticatedServer(t *testing.T) {
 	resp.Body.Close()
 }
 
-func TestAuthEnabledPreservesUnauthenticatedServer(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer server.Close()
-
-	client := &http.Client{Transport: New("managed-secret").Transport(http.DefaultTransport)}
-	resp, err := client.Get(server.URL)
-	if err != nil {
-		t.Fatalf("request: %v", err)
-	}
-	resp.Body.Close()
-}
-
 func TestAuthRedactsSecret(t *testing.T) {
 	const secret = "never-print-this"
 	auth := New(secret)

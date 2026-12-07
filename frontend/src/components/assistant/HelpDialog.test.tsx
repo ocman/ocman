@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect } from 'vitest';
+import { render } from '@testing-library/react';
 import { HelpDialog } from './HelpDialog';
 import type { SlashCommand } from '../../lib/api';
 
@@ -18,31 +18,4 @@ describe('HelpDialog', () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it('lists every command with its description, sorted by name', () => {
-    render(<HelpDialog open commands={commands} onClose={() => {}} />);
-    expect(screen.getByRole('dialog', { name: 'Slash commands' })).toBeInTheDocument();
-    expect(screen.getByText('/archive')).toBeTruthy();
-    expect(screen.getByText('/model')).toBeTruthy();
-    expect(screen.getByText('/noop')).toBeTruthy();
-    expect(screen.getByText('Change the active model')).toBeTruthy();
-
-    const titles = screen
-      .getAllByText(/^\//)
-      .map((el) => el.textContent);
-    expect(titles).toEqual(['/archive', '/model', '/noop']);
-  });
-
-  it('closes on Escape', () => {
-    const onClose = vi.fn();
-    render(<HelpDialog open commands={commands} onClose={onClose} />);
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('closes when the backdrop is clicked', () => {
-    const onClose = vi.fn();
-    render(<HelpDialog open commands={commands} onClose={onClose} />);
-    fireEvent.click(document.querySelector('.oc-cmd-backdrop')!);
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
 });

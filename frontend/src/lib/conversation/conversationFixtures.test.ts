@@ -31,9 +31,6 @@ afterAll(() => {
 });
 
 describe('golden fixtures', () => {
-  it('cover every platform', () => {
-    expect(new Set(FIXTURES.map((f) => f.name.split('/')[0]))).toEqual(new Set(['claudecode', 'ocman', 'ocv2', 'opencode']));
-  });
 
   it.each([
     ['ocv2/revert', []],

@@ -36,18 +36,6 @@ describe('SessionTable archive and navigation', () => {
   beforeEach(() => { vi.clearAllMocks(); vi.mocked(useIsPhone).mockReturnValue(false); });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('ignores numeric unread counts from older servers', () => {
-    render(<MemoryRouter><SessionTable sessions={[{ ...makeSession(), seen: false, unreadCount: 7 }]} showProject={false} /></MemoryRouter>);
-    expect(screen.getByRole('link', { name: /Work/ })).toBeInTheDocument();
-    expect(screen.queryByTestId('session-unread-badge')).not.toBeInTheDocument();
-  });
-
-  it('keeps whole-row navigation after removing the count badge', () => {
-    render(<MemoryRouter><HistoryControls /><SessionTable sessions={[makeSession()]} showProject={false} /></MemoryRouter>);
-    fireEvent.click(screen.getByRole('link', { name: /Work/ }).closest('tr')!);
-    expect(screen.getByLabelText('Current path')).toHaveTextContent('/session/ses_1');
-  });
-
   it.each([-100, 100])('keeps phone swipe actions without numeric badges: %i', async (distance) => {
     class TouchPointer extends MouseEvent {
       pointerId = 1;

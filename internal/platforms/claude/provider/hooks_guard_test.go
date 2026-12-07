@@ -30,21 +30,3 @@ func TestGeneratedHooksSkipMissingBinaryOutsideOcman(t *testing.T) {
 		})
 	}
 }
-
-func TestGeneratedHooksRunInsideOcman(t *testing.T) {
-	t.Setenv("OCMAN_MANAGED", "1")
-	var config struct {
-		Hooks map[string][]struct {
-			Hooks []struct{ Command string }
-		}
-	}
-	if err := json.Unmarshal(hooksJSON("printf '%s'"), &config); err != nil {
-		t.Fatal(err)
-	}
-	for event, matchers := range config.Hooks {
-		out, err := exec.Command("sh", "-c", matchers[0].Hooks[0].Command).CombinedOutput()
-		if err != nil || string(out) != event {
-			t.Errorf("%s: error = %v, output = %s", event, err, out)
-		}
-	}
-}

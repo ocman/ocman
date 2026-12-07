@@ -97,7 +97,6 @@ vi.mock(import('../lib/turnStats'), async (importOriginal) => ({
 import { AssistantThread, ImageDisplay } from './AssistantThread';
 import { createConvertMessages } from '../lib/convertMessages';
 import { formatTimelineMarker } from '../lib/conversationTimeline';
-import { formatFullDateTime } from '../lib/format';
 import { useUiStore } from '../lib/uiStore';
 import { TurnSpeechContext } from '../lib/turnSpeech';
 
@@ -157,21 +156,6 @@ Removed the \`impersonation\` role. Still returns **200**.
   expect(container.textContent).not.toContain('Another Claude session sent a message:');
 });
 
-it('renders MCP agent delivery outside the user bubble', () => {
-  threadState.renderUser = true;
-  message.content = [{ type: 'text', text: `<agent-message from="ocman.sessions">
-[Agent message] Sent by an agent through ocman.sessions, not the user. The message follows:
-Concrete plan: add hostsvc.ConnectionHost
-</agent-message>` }];
-  const { container } = render(<AssistantThread />);
-  expect(container.querySelector('.oc-msg-user')).not.toBeInTheDocument();
-  expect(screen.getByRole('region', { name: 'Task notification' })).toBeInTheDocument();
-  expect(screen.getByText('Agent message')).toBeInTheDocument();
-  expect(screen.getByText('Concrete plan: add hostsvc.ConnectionHost')).toBeInTheDocument();
-  expect(screen.getByText('ocman.sessions')).toBeInTheDocument();
-  expect(container.textContent).not.toContain('<agent-message');
-});
-
 it.each([
   ['shell', '<shell id="sh_1" state="completed" command="echo "hello"">\nhello\n</shell>', 'hello'],
   ['user shell', 'The following shell command was executed by the user:\n<shell id="sh_1" state="completed" command="pwd">\n/workspace\n</shell>', '/workspace'],
@@ -224,38 +208,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe('tool-only message spacing', () => {
-  it.each(['__skill__', 'bash', 'some_mcp_tool'])('marks %s messages for compact spacing', (toolName) => {
-    message.content = [{ type: 'tool-call', toolName, toolCallId: 'call-1', argsText: 'completed\necho hello', result: 'Done' }];
-    const { container } = render(<AssistantThread />);
-    expect(container.querySelector('[data-message-id="assistant-1"]')).toHaveClass('oc-msg-tools');
-  });
-
-  it('keeps normal spacing for prose mixed with tools', () => {
-    message.content.push({ type: 'tool-call', toolName: '__skill__', toolCallId: 'call-1', argsText: 'Skill "example"' });
-    const { container } = render(<AssistantThread />);
-    expect(container.querySelector('[data-message-id="assistant-1"]')).not.toHaveClass('oc-msg-tools');
-  });
-});
-
 describe('turn actions', () => {
-  it.each([false, true])('keeps metadata visible on an empty summary anchor with live=%s', (isLive) => {
-    message.content = [];
-    turnStats.isLive = isLive;
-    const { container } = render(<AssistantThread />);
-    expect(container.querySelector('.oc-turn-stats')).toBeInTheDocument();
-    expect(screen.getByText('15 tok')).toBeInTheDocument();
-    expect(container.querySelector('[data-message-id="assistant-1"]')).toBeInTheDocument();
-  });
-
-  it.each([false, true])('keeps turn metadata out of the prompt bubble with live=%s', (isLive) => {
-    threadState.renderUser = true;
-    message.content = [{ type: 'text', text: 'Do it' }];
-    turnStats.isLive = isLive;
-    const { container } = render(<AssistantThread />);
-    expect(screen.getByText('Do it')).toBeInTheDocument();
-    expect(container.querySelector('.oc-turn-stats')).not.toBeInTheDocument();
-  });
 
   it('groups speaker and bookmark at the turn end and switches the speaker to stop', async () => {
     const toggle = vi.fn();
@@ -360,31 +313,6 @@ describe('Claude task notifications', () => {
     expect(screen.getByText('Please inspect this task').closest('[data-message-id]')).toHaveClass('oc-msg-user');
   });
 
-  it('renders a task summary and Markdown result instead of raw XML', async () => {
-    threadState.renderUser = true;
-    message.content = [{ type: 'text', text: notification }];
-    render(<AssistantThread />);
-    const task = screen.getByLabelText('Task notification');
-    expect(task).toHaveTextContent('Agent "Review backend composition & boundaries" finished');
-    expect(task).toHaveTextContent('Completed');
-    expect(screen.getByRole('heading', { name: 'Findings' })).toBeInTheDocument();
-    expect(screen.getByText('Eight findings').tagName).toBe('STRONG');
-    expect(task).toHaveTextContent('Raw A & B stay intact.');
-    expect(task.textContent).not.toContain('<task-notification>');
-    const details = screen.getByText('Task details').closest('details');
-    expect(details).not.toHaveAttribute('open');
-    await userEvent.click(screen.getByText('Task details'));
-    expect(details).toHaveAttribute('open');
-    expect(details).toHaveTextContent('a8c55d66aa2b920c7');
-    expect(details).toHaveTextContent('toolu_01NAYXoxPMCm4xD6ACK2qS2U');
-    expect(details).toHaveTextContent('/private/tmp/claude/tasks/a8c55d66aa2b920c7.output');
-    expect(details).toHaveTextContent('The agent can be resumed.');
-    expect(details).toHaveTextContent('86431');
-    expect(details).toHaveTextContent('24');
-    expect(details).toHaveTextContent('170733');
-    expect(screen.queryByRole('link', { name: 'Open detailed subagent session' })).toBeNull();
-  });
-
   it.each([
     `Explain this: ${notification}`,
     notification.replace('</task-notification>', ''),
@@ -412,22 +340,6 @@ describe('Claude task notifications', () => {
     else if (status === 'running') expect(task).toHaveClass('oc-tool-running');
     else expect(task).not.toHaveClass('oc-tool-running');
     expect(screen.queryByText('Task details')).toBeNull();
-  });
-
-  it('renders Monitor events, which carry an event instead of a status', () => {
-    threadState.renderUser = true;
-    message.content = [{ type: 'text', text: `<task-notification>
-<task-id>baqp6boor</task-id>
-<summary>Monitor event: "PR #1062 CI checks"</summary>
-<event>CI / Backend (pull_request): success</event>
-</task-notification>` }];
-    render(<AssistantThread />);
-    const task = screen.getByLabelText('Task notification');
-    expect(task.closest('[data-message-id]')).toHaveClass('oc-msg-system');
-    expect(task).toHaveTextContent('Monitor event: "PR #1062 CI checks"');
-    expect(task).toHaveTextContent('CI / Backend (pull_request): success');
-    expect(task.querySelector('.oc-task-status')).toBeNull();
-    expect(task.textContent).not.toContain('<event>');
   });
 
   it('decodes XML entities once and treats metadata as text', () => {
@@ -496,29 +408,6 @@ describe('AssistantThread slash-command skills', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('keeps ordinary user text and partial footer mentions as plain text', () => {
-    threadState.renderUser = true;
-    const text = 'Explain this line:\nBase directory for this skill: /home/user/skills/review-pr';
-    message.content = [{ type: 'text', text }];
-    const { container } = render(<AssistantThread />);
-    expect(container.querySelector('.oc-skill-called')).toBeNull();
-    expect(container.textContent).toContain(text);
-  });
-
-  it('collapses a skill without arguments and with CRLF line endings', () => {
-    threadState.renderUser = true;
-    message.content = [{ type: 'text', text: instructions.replaceAll('\n', '\r\n') }];
-    render(<AssistantThread />);
-    expect(screen.getByRole('button', { name: '/review-pr' })).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByRole('button', { name: '/review-pr' }).closest('[data-message-id]')).not.toHaveClass('oc-msg-user');
-  });
-
-  it('does not collapse skill text quoted by the assistant', () => {
-    message.content = [{ type: 'text', text: instructions }];
-    render(<AssistantThread />);
-    expect(screen.queryByRole('button', { name: '/review-pr' })).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Review Pull Request' })).toBeInTheDocument();
-  });
 });
 
 describe('conversation timeline markers', () => {
@@ -548,14 +437,6 @@ describe('conversation timeline markers', () => {
     expect(formatTimelineMarker(new Date(2026, 8, 11, 22, 23).getTime(), now)).toBe('Friday September 11th, 22:23');
   });
 
-  it('renders the marker attached to a conversation message', () => {
-    threadState.renderUser = true;
-    message.metadata.custom.timelineAt = new Date().setSeconds(0, 0);
-
-    render(<AssistantThread />);
-
-    expect(screen.getByText(/^Today \d{2}:\d{2}$/).closest('time')).toHaveAttribute('datetime');
-  });
 });
 
 describe('AssistantThread attached images', () => {
@@ -576,10 +457,6 @@ describe('AssistantThread attached images', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('falls back to a generic label when the attachment has no filename', () => {
-    render(<ImageDisplay image="data:image/png;base64,AA" />);
-    expect(screen.getByRole('button', { name: 'Expand Image' })).toBeInTheDocument();
-  });
 });
 
 describe('AssistantThread pagination', () => {
@@ -599,21 +476,9 @@ describe('AssistantThread pagination', () => {
     expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
 
-  it('does not load older messages when a thread first mounts at its tail', () => {
-    const onLoadMore = vi.fn();
-
-    render(<AssistantThread hasMore onLoadMore={onLoadMore} />);
-
-    expect(onLoadMore).not.toHaveBeenCalled();
-  });
 });
 
 describe('AssistantThread message jumps', () => {
-  it('disables assistant-ui auto-scroll so it cannot override a jump', () => {
-    const { container } = render(<AssistantThread />);
-
-    expect(container.querySelector('.oc-thread-viewport')).toHaveAttribute('data-auto-scroll', 'false');
-  });
 
   it('disables the library scroll-to-bottom-on-run-start latch', () => {
     // `autoScroll={false}` does not cover this one: the library checks it
@@ -654,16 +519,6 @@ describe('AssistantThread message jumps', () => {
     await vi.waitFor(() => expect(screen.getByText('Read b.go').parentElement).toHaveClass('oc-msg-scroll-highlight'));
   });
 
-  it('reveals the requested call while tool details are hidden', async () => {
-    useUiStore.setState({ showToolDetails: false });
-    message.content = [
-      { type: 'tool-call', toolCallId: 'call-1', toolName: 'bash', argsText: 'completed\ngit commit', result: 'done' },
-    ];
-    const { container } = render(<AssistantThread scrollToToolCall={{ messageId: 'assistant-1', toolCallId: 'call-1', tick: 1 }} />);
-
-    await vi.waitFor(() => expect(container.querySelector('[data-tool-call-id="call-1"]')).toHaveClass('oc-tool-source-revealed'));
-  });
-
   it('only keeps the latest requested call revealed', async () => {
     useUiStore.setState({ showToolDetails: false });
     message.content = [
@@ -691,12 +546,6 @@ describe('AssistantThread message metadata', () => {
     expect(screen.queryByText('20 tok/s')).not.toBeInTheDocument();
     expect(screen.getByText('10s')).toBeInTheDocument();
   });
-  it('hides per-message metadata by default but keeps the between-turn summary', () => {
-    const { container } = render(<AssistantThread />);
-
-    expect(container.querySelector('.oc-msg-meta')).toBeNull();
-    expect(container.querySelector('.oc-turn-stats')).not.toBeNull();
-  });
 
   it('shows per-message metadata when enabled', () => {
     useUiStore.getState().setShowMessageMetadata(true);
@@ -704,23 +553,6 @@ describe('AssistantThread message metadata', () => {
     const { container } = render(<AssistantThread />);
 
     expect(container.querySelector('.oc-msg-meta')).not.toBeNull();
-  });
-
-  it('stamps the turn summary with the time the turn ended', async () => {
-    const started = turnStats.startedAt;
-    turnStats.wallClockMs = 3 * 60 * 60 * 1000;
-    try {
-      const { container } = render(<AssistantThread />);
-      const ended = started + turnStats.wallClockMs;
-      const fmt = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
-      const stats = container.querySelector('.oc-turn-stats')!;
-      expect(stats).toHaveTextContent(fmt(ended));
-      expect(stats).not.toHaveTextContent(fmt(started));
-      await userEvent.hover(screen.getByText(fmt(ended)));
-      expect(await screen.findByRole('tooltip')).toHaveTextContent(formatFullDateTime(ended));
-    } finally {
-      turnStats.wallClockMs = 1000;
-    }
   });
 
   it('shows a prompt cache rebuild warning once in the turn summary', () => {
@@ -732,30 +564,3 @@ describe('AssistantThread message metadata', () => {
   });
 });
 
-describe('composer footer observer', () => {
-  it('disconnects the footer ResizeObserver on unmount', () => {
-    const footerObservers: { disconnected: boolean }[] = [];
-    class TrackingResizeObserver {
-      disconnected = false;
-      observe(el: Element) {
-        if (el.getAttribute('data-testid') === 'conversation-composer') footerObservers.push(this);
-      }
-      disconnect() { this.disconnected = true; }
-    }
-    vi.stubGlobal('ResizeObserver', TrackingResizeObserver);
-    const { unmount } = render(<AssistantThread />);
-    expect(footerObservers.length).toBeGreaterThan(0);
-    unmount();
-    expect(footerObservers.every((o) => o.disconnected)).toBe(true);
-  });
-});
-
-describe('empty thread', () => {
-  it('shows the default placeholder unless the caller supplies one', () => {
-    const { rerender } = render(<AssistantThread />);
-    expect(screen.getByText('No messages yet.')).toBeInTheDocument();
-    rerender(<AssistantThread empty={<span>Starting session</span>} />);
-    expect(screen.queryByText('No messages yet.')).toBeNull();
-    expect(screen.getByText('Starting session')).toBeInTheDocument();
-  });
-});

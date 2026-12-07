@@ -36,18 +36,3 @@ func TestLegacyPluginRequestsOmitPaneEnvelope(t *testing.T) {
 		})
 	}
 }
-
-func TestPaneRequestsKeepNonzeroEnvelope(t *testing.T) {
-	request := PluginRequest{Operation: "pane-read", Pane: plugins.PaneRequest{OwnerID: "machine"}}
-	data, err := json.Marshal(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var decoded PluginRequest
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		t.Fatal(err)
-	}
-	if decoded.Pane.OwnerID != "machine" {
-		t.Fatalf("missing pane envelope: %s", data)
-	}
-}

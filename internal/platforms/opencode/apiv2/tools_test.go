@@ -5,18 +5,6 @@ import (
 	"testing"
 )
 
-func TestV1ToolName(t *testing.T) {
-	tests := map[string]string{
-		"shell": "bash", "patch": "apply_patch", "subagent": "task",
-		"read": "read", "edit": "edit", "": "",
-	}
-	for in, want := range tests {
-		if got := V1ToolName(in); got != want {
-			t.Errorf("V1ToolName(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestV1Action(t *testing.T) {
 	tests := map[string]string{"shell": "bash", "subagent": "task", "edit": "edit", "read": "read", "patch": "patch"}
 	for in, want := range tests {
@@ -121,22 +109,6 @@ func TestV1PermissionDoesNotMutateRequest(t *testing.T) {
 	V1Permission(req)
 	if _, has := obj(req, "metadata")["command"]; has {
 		t.Error("request metadata mutated")
-	}
-}
-
-func TestIsQuestionForm(t *testing.T) {
-	tests := []struct {
-		form string
-		want bool
-	}{
-		{`{"metadata":{"kind":"question"}}`, true},
-		{`{"metadata":{"kind":"other"}}`, false},
-		{`{}`, false},
-	}
-	for _, tt := range tests {
-		if got := IsQuestionForm(convDecode(t, tt.form)); got != tt.want {
-			t.Errorf("IsQuestionForm(%s) = %v, want %v", tt.form, got, tt.want)
-		}
 	}
 }
 

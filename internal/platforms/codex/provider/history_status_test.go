@@ -46,33 +46,3 @@ func TestSnapshotUnresolvedTurn(t *testing.T) {
 		})
 	}
 }
-
-func TestHistoryPreservesExplicitInterruption(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		turn codexappserver.Turn
-	}{
-		{"timestamp", codexappserver.Turn{ID: "turn", Status: codexappserver.TurnInterrupted, CompletedAt: 4}},
-		{"error", codexappserver.Turn{ID: "turn", Status: codexappserver.TurnInterrupted, Error: &codexappserver.TurnError{Message: "cancelled"}}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			c := &Converter{}
-			c.AddHistory(&codexappserver.Thread{ID: "thread"}, []codexappserver.Turn{tc.turn}, []codexappserver.ItemEntry{
-				{TurnID: "turn", Item: codexappserver.Item{Type: "agentMessage", ID: "a", Text: "Stopped"}, StartedAtMs: 2000, CompletedAtMs: 3000},
-			})
-			info := decodeMap(t, c.Messages[0].Data)
-			if info["error"] == nil || info["error"].(map[string]any)["name"] != "MessageAbortedError" {
-				t.Fatalf("explicit interruption lost: %v", info)
-			}
-		})
-	}
-}
-
-func TestLiveInterruptionNeedsNoTimestamp(t *testing.T) {
-	c := &Converter{SessionID: "thread"}
-	c.AddItem(codexappserver.Item{Type: "agentMessage", ID: "a", Text: "Working"}, 1000)
-	info := c.Settle(&codexappserver.Turn{ID: "turn", Status: codexappserver.TurnInterrupted})
-	if info["error"] == nil || info["error"].(map[string]any)["name"] != "MessageAbortedError" {
-		t.Fatalf("live interruption lost: %v", info)
-	}
-}

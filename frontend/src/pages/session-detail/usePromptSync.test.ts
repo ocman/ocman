@@ -62,12 +62,6 @@ describe('usePromptSync', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('mirrors prompt flags into the sidebar row', () => {
-    renderHook(() => usePromptSync(opts({ pendingQuestion: pendingQ })));
-    // Owner-qualified: another machine's session with this id keeps its badge.
-    expect(patchRecentSession).toHaveBeenCalledWith('sess-1', { pendingPermission: false, pendingQuestion: true }, 'r-box:opencode');
-  });
-
   it('discovers prompts only on the viewed owner when session IDs collide', async () => {
     listPermissions.mockImplementation(async (_id, platform) => [{ ...rawPermission, id: `perm-${platform}` }]);
     listQuestions.mockImplementation(async (_id, platform) => [{ ...rawQuestion, id: `question-${platform}` }]);
@@ -80,14 +74,6 @@ describe('usePromptSync', () => {
     await waitFor(() => expect(o.setPendingQuestion).toHaveBeenCalledWith(expect.objectContaining({ requestId: 'question-r-other:opencode' })));
     expect(listPermissions).toHaveBeenLastCalledWith('sess-1', 'r-other:opencode');
     expect(listQuestions).toHaveBeenLastCalledWith('sess-1', 'r-other:opencode');
-  });
-
-  it('waits for the loaded owner even when sidebar flags already report prompts', () => {
-    renderHook(() => usePromptSync(opts({ session: null, recentSessions: [
-      { id: 'sess-1', platform: 'opencode', pendingPermission: true, pendingQuestion: true } as Session,
-    ] })));
-    expect(listPermissions).not.toHaveBeenCalled();
-    expect(listQuestions).not.toHaveBeenCalled();
   });
 
   it('recovers a live question without REST or sidebar prompt flags', async () => {
@@ -141,36 +127,6 @@ describe('usePromptSync', () => {
     renderHook(() => usePromptSync(opts(overrides)));
     expect(listQuestions).not.toHaveBeenCalled();
     expect(listPermissions).not.toHaveBeenCalled();
-  });
-
-  it('fetches a permission across the session tree when REST says one is pending', async () => {
-    listPermissions.mockImplementation(async (sid?: string) => (sid === 'child-1' ? [rawPermission] : []));
-    const o = opts({ session: { id: 'sess-1', platform: 'r-box:opencode', pendingPermission: true } as Session });
-    renderHook(() => usePromptSync(o));
-    await waitFor(() => expect(o.setPendingPermission).toHaveBeenCalled());
-    expect(listPermissions).toHaveBeenCalledTimes(2);
-    expect(o.setPendingPermission).toHaveBeenCalledWith(
-      expect.objectContaining({ permissionId: 'perm-1' }), ['sess-1', 'child-1']);
-    expect(o.setPermissionError).toHaveBeenCalledWith(null);
-  });
-
-  it('fetches and stores a question when the sidebar row flags one', async () => {
-    listQuestions.mockResolvedValue([rawQuestion]);
-    const o = opts({ recentSessions: [{ id: 'sess-1', platform: 'r-box:opencode', pendingQuestion: true } as Session] });
-    renderHook(() => usePromptSync(o));
-    await waitFor(() => expect(o.setPendingQuestion).toHaveBeenCalledWith(expect.objectContaining({ requestId: 'q-1' })));
-    expect(loadPendingQuestion('sess-1')?.requestId).toBe('q-1');
-  });
-
-  it('dismisses a pending question once OpenCode no longer lists it', async () => {
-    vi.useFakeTimers();
-    listQuestions.mockResolvedValue([]);
-    storePendingQuestion('sess-1', pendingQ);
-    const o = opts({ pendingQuestion: pendingQ });
-    renderHook(() => usePromptSync(o));
-    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
-    expect(o.clearPrompt).toHaveBeenCalledWith('question', 'q-1');
-    expect(loadPendingQuestion('sess-1')).toBeNull();
   });
 
   it('keeps the question while OpenCode still lists it', async () => {

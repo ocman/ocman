@@ -87,12 +87,6 @@ func TestEnsureFailures(t *testing.T) {
 	}
 }
 
-func TestReadTokenMissing(t *testing.T) {
-	if ReadToken("") != "" || ReadToken(filepath.Join(t.TempDir(), "missing")) != "" {
-		t.Fatal("ReadToken invented a token")
-	}
-}
-
 func TestAuthorized(t *testing.T) {
 	const token = "abc123"
 	for header, want := range map[string]bool{

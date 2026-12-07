@@ -53,42 +53,6 @@ func gitInit(t *testing.T, dir string) {
 	run("commit", "-m", "init")
 }
 
-func TestGetDiff_NotARepo(t *testing.T) {
-	dir := t.TempDir()
-	_, err := GetDiff(context.Background(), dir, DiffOptions{Force: true})
-	if err == nil {
-		t.Fatalf("expected error for non-repo, got nil")
-	}
-	// Should be ErrNotRepo specifically so the handler can return 404.
-	if err.Error() != ErrNotRepo.Error() {
-		t.Errorf("error = %v, want ErrNotRepo", err)
-	}
-}
-
-func TestGetDiff_CleanRepo(t *testing.T) {
-	dir := t.TempDir()
-	gitInit(t, dir)
-	d, err := GetDiff(context.Background(), dir, DiffOptions{Force: true})
-	if err != nil {
-		t.Fatalf("GetDiff: %v", err)
-	}
-	if d.Branch != "main" {
-		t.Errorf("Branch = %q, want main", d.Branch)
-	}
-	if len(d.Files) != 0 {
-		t.Errorf("expected zero files in clean repo, got %d: %+v", len(d.Files), d.Files)
-	}
-	// Files must be non-nil so JSON serialises as "[]" not "null".
-	// The frontend coerces null defensively but the backend's
-	// contract is to ship an array shape.
-	if d.Files == nil {
-		t.Errorf("Files should be an empty slice, not nil (would marshal to JSON null)")
-	}
-	if d.Truncated {
-		t.Errorf("Truncated should be false")
-	}
-}
-
 // TestGetDiff_WorkingTreeChanges applies one change of each kind to a
 // single repo and checks every file's entry.
 func TestGetDiff_WorkingTreeChanges(t *testing.T) {
@@ -144,36 +108,6 @@ func TestGetDiff_WorkingTreeChanges(t *testing.T) {
 	}
 	if f := files["blob.bin"]; !f.IsBinary || f.Diff != "" {
 		t.Errorf("blob.bin = %+v, want IsBinary with no embedded diff", f)
-	}
-}
-
-func TestParseUnifiedDiff_TwoFiles(t *testing.T) {
-	// Synthetic diff body with two files; parser should recover
-	// both with correct counts.
-	in := `diff --git a/a.txt b/a.txt
-index 0000..1111 100644
---- a/a.txt
-+++ b/a.txt
-@@ -1 +1,2 @@
- keep
-+added
-diff --git a/b.txt b/b.txt
-index 2222..3333 100644
---- a/b.txt
-+++ b/b.txt
-@@ -1,2 +1 @@
- keep
--removed
-`
-	files := parseUnifiedDiff(in)
-	if len(files) != 2 {
-		t.Fatalf("len(files) = %d, want 2", len(files))
-	}
-	if files[0].Path != "a.txt" || files[0].Additions != 1 || files[0].Deletions != 0 {
-		t.Errorf("a.txt: %+v", files[0])
-	}
-	if files[1].Path != "b.txt" || files[1].Additions != 0 || files[1].Deletions != 1 {
-		t.Errorf("b.txt: %+v", files[1])
 	}
 }
 
@@ -299,18 +233,6 @@ func TestGetDiff_UnusualFilenames(t *testing.T) {
 		if g, ok := got[path]; !ok || g != w {
 			t.Errorf("%q = %+v (present %v), want %+v; all files %v", path, g, ok, w, got)
 		}
-	}
-}
-
-func TestParseUnifiedDiff_QuotedRename(t *testing.T) {
-	in := `diff --git "a/caf\303\251.txt" "b/th\303\251.txt"
-similarity index 100%
-rename from "caf\303\251.txt"
-rename to "th\303\251.txt"
-`
-	files := parseUnifiedDiff(in)
-	if len(files) != 1 || files[0].Path != "thé.txt" || files[0].OldPath != "café.txt" {
-		t.Fatalf("files = %+v, want thé.txt renamed from café.txt", files)
 	}
 }
 

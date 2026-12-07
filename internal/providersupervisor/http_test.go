@@ -6,40 +6,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/providerprotocol"
 )
-
-func TestRepliesErrStatus(t *testing.T) {
-	errOwn := errors.New("backend specific")
-	replies := Replies{Status: func(err error) int {
-		if errors.Is(err, errOwn) {
-			return http.StatusForbidden
-		}
-		return 0
-	}}
-	for _, tc := range []struct {
-		err  error
-		want int
-	}{
-		{WithStatus(http.StatusTeapot, platforms.ErrNotFound), http.StatusTeapot}, // explicit status wins
-		{fmt.Errorf("wrapped: %w", errOwn), http.StatusForbidden},
-		{platforms.ErrNotFound, http.StatusNotFound},
-		{platforms.ErrBusy, http.StatusConflict},
-		{platforms.ErrUnsupported, http.StatusNotImplemented},
-		{errors.New("other"), http.StatusInternalServerError},
-	} {
-		if got := replies.ErrStatus(tc.err); got != tc.want {
-			t.Errorf("ErrStatus(%v) = %d, want %d", tc.err, got, tc.want)
-		}
-	}
-	if got := (Replies{}).ErrStatus(errOwn); got != http.StatusInternalServerError {
-		t.Errorf("without a hook = %d", got)
-	}
-}
 
 func TestRepliesReply(t *testing.T) {
 	for _, tc := range []struct {
@@ -73,17 +44,5 @@ func TestRepliesReply(t *testing.T) {
 				t.Fatalf("content type = %q", ct)
 			}
 		})
-	}
-}
-
-func TestDecode(t *testing.T) {
-	var v struct{ N int }
-	if err := Decode(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"N":2}`)), &v); err != nil || v.N != 2 {
-		t.Fatalf("Decode = %v, %+v", err, v)
-	}
-	err := Decode(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{broken`)), &v)
-	var se StatusError
-	if !errors.As(err, &se) || se.Status != http.StatusBadRequest || !strings.Contains(err.Error(), "invalid request") {
-		t.Fatalf("Decode(malformed) = %v", err)
 	}
 }

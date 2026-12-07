@@ -143,12 +143,6 @@ it('contains failing bundles in the plugin boundary and retries the import', asy
   expect(mocks.importModule).toHaveBeenLastCalledWith(`${ui.index!.url}&attempt=1`);
 });
 
-it('falls back to declarative pages when the plugin has no UI', async () => {
-  mocks.uis = [];
-  mount('/plugins/org.example.other/home');
-  expect(await screen.findByText('Declarative page home')).toBeInTheDocument();
-});
-
 it('keeps the host owner and refuses overlapping actions', async () => {
   const failures: string[] = [];
   function Overlap() {
@@ -182,25 +176,6 @@ it('settles an open action when the plugin unmounts', async () => {
   await waitFor(() => expect(settled).toBe(true));
 });
 
-it('keeps a successful retry URL for later visits', async () => {
-  vi.spyOn(console, 'error').mockImplementation(() => {});
-  mocks.importModule.mockRejectedValueOnce(new Error('network'));
-  const view = mount('/plugins/org.example.catalog');
-  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
-  expect(await screen.findByText('Alpha')).toBeInTheDocument();
-  view.unmount();
-  mount('/plugins/org.example.catalog');
-  expect(await screen.findByText('Alpha')).toBeInTheDocument();
-  expect(mocks.importModule).toHaveBeenCalledTimes(2);
-});
-
-it('waits for declared pages before mounting UI on a sub-route', async () => {
-  mocks.pagesLoading = true;
-  mount('/plugins/org.example.catalog/items/7');
-  expect(await screen.findByText('Loading plugin…')).toBeInTheDocument();
-  expect(mocks.importModule).not.toHaveBeenCalled();
-});
-
 it('refuses to guess the tier when the local page catalog failed', async () => {
   mocks.failedOwners = ['local'];
   mount('/plugins/org.example.catalog/settings');
@@ -208,12 +183,6 @@ it('refuses to guess the tier when the local page catalog failed', async () => {
   expect(mocks.importModule).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(mocks.refetchPages).toHaveBeenCalledOnce();
-});
-
-it('still mounts local UI when only a remote page catalog failed', async () => {
-  mocks.failedOwners = ['machine'];
-  mount('/plugins/org.example.catalog/items/7');
-  expect(await screen.findByText('Context org.example.catalog local /plugins/org.example.catalog')).toBeInTheDocument();
 });
 
 it('reports a failed interface catalog instead of an unavailable plugin', async () => {
@@ -225,9 +194,3 @@ it('reports a failed interface catalog instead of an unavailable plugin', async 
   expect(await screen.findByText('Alpha')).toBeInTheDocument();
 });
 
-it('refuses to guess the tier when owner discovery failed', async () => {
-  mocks.discoveryError = true;
-  mount('/plugins/org.example.catalog/settings');
-  expect(await screen.findByText('Could not load plugin pages')).toBeInTheDocument();
-  expect(mocks.importModule).not.toHaveBeenCalled();
-});

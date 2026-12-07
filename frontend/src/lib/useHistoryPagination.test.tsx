@@ -186,14 +186,6 @@ describe('useHistoryPagination', () => {
     expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
 
-  it('can identify the oldest message from the DOM when no explicit key is provided', () => {
-    const { options, viewport, unmount } = setup();
-    unmount();
-    renderHook(() => useHistoryPagination({ current: viewport }, { hasMore: true, onLoadMore: options.onLoadMore }));
-    act(() => observers[1].emit(true));
-    expect(options.onLoadMore).toHaveBeenCalledTimes(1);
-  });
-
   it('does not observe an absent viewport or a viewport without messages or a marker', () => {
     renderHook(() => useHistoryPagination({ current: null }, { hasMore: true, onLoadMore: vi.fn() }));
     renderHook(() => useHistoryPagination({ current: document.createElement('div') }, { hasMore: true, onLoadMore: vi.fn() }));

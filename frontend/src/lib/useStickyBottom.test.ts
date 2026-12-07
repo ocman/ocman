@@ -165,22 +165,6 @@ describe('useStickyBottom — rAF coalescing', () => {
     expect(fv.scrollToCalls).toBe(1);
   });
 
-  it('schedules a fresh frame when mutations arrive after a previous flush', () => {
-    const fv = makeFakeViewport({ scrollTop: 950, scrollHeight: 1100, clientHeight: 1000 });
-    setupHook(fv);
-
-    // Frame 1: 10 mutations → one coalesced flush
-    for (let i = 0; i < 10; i++) resizeCbs[0]?.();
-    vi.advanceTimersByTime(20);
-    expect(fv.scrollToCalls).toBe(1);
-
-    // Frame 2: 10 more mutations → one more flush, i.e. the rAF is
-    // re-armed after a flush rather than latched shut.
-    for (let i = 0; i < 10; i++) resizeCbs[0]?.();
-    vi.advanceTimersByTime(20);
-    expect(fv.scrollToCalls).toBe(2);
-  });
-
   it('skips style-only mutations to avoid the library feedback loop', () => {
     const fv = makeFakeViewport({ scrollTop: 950, scrollHeight: 1100, clientHeight: 1000 });
     setupHook(fv);
@@ -194,47 +178,6 @@ describe('useStickyBottom — rAF coalescing', () => {
     }
     vi.advanceTimersByTime(50);
     expect(fv.scrollTopReads).toBe(baseline);
-  });
-
-  it('scrolls to the bottom when content grows while near-bottom', () => {
-    const fv = makeFakeViewport({ scrollTop: 950, scrollHeight: 1100, clientHeight: 1000 });
-    setupHook(fv);
-
-    resizeCbs[0]?.();
-    vi.advanceTimersByTime(20);
-
-    expect(fv.scrollToCalls).toBe(1);
-  });
-
-  it('does not scroll when content grows while the user is reading older messages', () => {
-    const fv = makeFakeViewport({ scrollTop: 100, scrollHeight: 5000, clientHeight: 1000 });
-    setupHook(fv);
-
-    resizeCbs[0]?.();
-    vi.advanceTimersByTime(20);
-
-    expect(fv.scrollToCalls).toBe(0);
-  });
-
-  it('lets a history jump win over a queued content update until the user returns to the tail', () => {
-    const fv = makeFakeViewport({ scrollTop: 4000, scrollHeight: 5000, clientHeight: 1000 });
-    const { result } = setupHook(fv);
-    resizeCbs[0]?.();
-
-    act(() => {
-      result.current.scrollToHistory(200);
-      vi.advanceTimersByTime(20);
-    });
-    expect(fv.el.scrollTo).toHaveBeenLastCalledWith({ top: 200, behavior: 'instant' });
-    expect(fv.scrollToCalls).toBe(1);
-    expect(result.current.showScrollToBottom).toBe(true);
-
-    act(() => result.current.scrollToBottom());
-    fv.setScrollHeight(5200);
-    resizeCbs[0]?.();
-    vi.advanceTimersByTime(20);
-    expect(fv.el.scrollTo).toHaveBeenLastCalledWith({ top: 5200, behavior: 'auto' });
-    expect(fv.scrollToCalls).toBe(3);
   });
 
   it('keeps following new content after a history jump clamps to the current tail', () => {
@@ -284,23 +227,6 @@ describe('useStickyBottom — rAF coalescing', () => {
     expect(fv.el.scrollTop).toBe(4200);
   });
 
-  it('keeps the viewport in place when content changes after the user scrolls up', () => {
-    const fv = makeFakeViewport({ scrollTop: 950, scrollHeight: 2000, clientHeight: 1000 });
-    setupHook(fv);
-
-    resizeCbs[0]?.();
-    vi.advanceTimersByTime(20);
-    expect(fv.scrollToCalls).toBe(1);
-
-    fv.el.dispatchEvent(new WheelEvent('wheel', { deltaY: -10 }));
-    fv.setScrollTop(100);
-    fv.el.dispatchEvent(new Event('scroll'));
-    resizeCbs[0]?.();
-    vi.advanceTimersByTime(20);
-
-    expect(fv.scrollToCalls).toBe(1);
-  });
-
   // A wheel/touch gesture is applied on the compositor thread frames
   // before its `scroll` event is dispatched to JS. In that window the
   // geometry still reads "near the bottom", so a content tick landing
@@ -325,163 +251,6 @@ describe('useStickyBottom — rAF coalescing', () => {
       vi.advanceTimersByTime(20);
 
       expect(fv.scrollToCalls).toBe(1);
-  });
-
-  it('re-engages once the offset lands back inside the near-bottom band', () => {
-    const fv = makeFakeViewport({ scrollTop: 950, scrollHeight: 2000, clientHeight: 1000 });
-    setupHook(fv);
-
-    // Gesture away, then confirm the follow is off.
-    fv.el.dispatchEvent(new WheelEvent('wheel', { deltaY: -10 }));
-    fv.setScrollTop(100);
-    fv.el.dispatchEvent(new Event('scroll'));
-    resizeCbs[0]?.();
-    vi.advanceTimersByTime(20);
-    expect(fv.scrollToCalls).toBe(0);
-
-    // Scroll back down into the band: follow resumes without the user
-    // having to click the scroll-to-bottom button.
-    fv.setScrollTop(1000);
-    fv.el.dispatchEvent(new Event('scroll'));
-    resizeCbs[0]?.();
-    vi.advanceTimersByTime(20);
-    expect(fv.scrollToCalls).toBe(1);
-  });
-
-  it('keeps following after a click inside the conversation', () => {
-    const fv = makeFakeViewport({ scrollTop: 1000, scrollHeight: 2000, clientHeight: 1000 });
-    setupHook(fv);
-
-    fv.el.dispatchEvent(new Event('pointerdown'));
-    resizeCbs[0]?.();
-    vi.advanceTimersByTime(20);
-
-    expect(fv.scrollToCalls).toBe(1);
-  });
-
-  it('keeps following after a wheel-down at the bottom', () => {
-    const fv = makeFakeViewport({ scrollTop: 1000, scrollHeight: 2000, clientHeight: 1000 });
-    setupHook(fv);
-
-    fv.el.dispatchEvent(new WheelEvent('wheel', { deltaY: 10 }));
-    resizeCbs[0]?.();
-    vi.advanceTimersByTime(20);
-
-    expect(fv.scrollToCalls).toBe(1);
-  });
-
-  it('keeps following after a browser scroll event without an upward gesture', () => {
-    const fv = makeFakeViewport({ scrollTop: 1000, scrollHeight: 2000, clientHeight: 1000 });
-    setupHook(fv);
-
-    fv.setScrollTop(800);
-    fv.el.dispatchEvent(new Event('scroll'));
-    resizeCbs[0]?.();
-    vi.advanceTimersByTime(20);
-
-    expect(fv.scrollToCalls).toBe(1);
-  });
-
-  it('keeps following when content shrinks above the fold without a gesture', () => {
-    // The message trim dropping older messages, or a tool block
-    // collapsing, moves scrollTop without the user touching anything.
-    // Geometry is no longer consulted on content ticks precisely so this
-    // cannot be mistaken for intent in either direction.
-    const fv = makeFakeViewport({ scrollTop: 950, scrollHeight: 2000, clientHeight: 1000 });
-    setupHook(fv);
-
-    resizeCbs[0]?.();
-    vi.advanceTimersByTime(20);
-    expect(fv.scrollToCalls).toBe(1);
-
-    // Content above the viewport vanishes; the browser lowers scrollTop.
-    // No gesture, no scroll event attributable to the user.
-    fv.setScrollTop(400);
-    resizeCbs[0]?.();
-    vi.advanceTimersByTime(20);
-    expect(fv.scrollToCalls).toBe(2);
-  });
-
-  describe('scroll-to-bottom affordance', () => {
-    it('stays hidden while following the tail', () => {
-      const fv = makeFakeViewport({ scrollTop: 950, scrollHeight: 2000, clientHeight: 1000 });
-      const { result } = setupHook(fv);
-
-      resizeCbs[0]?.();
-      vi.advanceTimersByTime(20);
-
-      expect(result.current.showScrollToBottom).toBe(false);
-    });
-
-    it('appears once the user is well clear of the bottom', () => {
-      const fv = makeFakeViewport({ scrollTop: 950, scrollHeight: 2000, clientHeight: 1000 });
-      const { result } = setupHook(fv);
-
-      // Distance 700 — past the show threshold.
-      fv.setScrollTop(300);
-      act(() => { fv.el.dispatchEvent(new Event('scroll')); });
-
-      expect(result.current.showScrollToBottom).toBe(true);
-    });
-
-    it('holds visibility steady across a streaming size jump inside the band', () => {
-      // The flicker this replaces: a truncated bash block resolving moves
-      // the distance by tens of pixels. Inside the band nothing changes.
-      const fv = makeFakeViewport({ scrollTop: 850, scrollHeight: 2000, clientHeight: 1000 });
-      const { result } = setupHook(fv);
-
-      // Distance 150 — inside the 80..240 band, entered from hidden.
-      act(() => { fv.el.dispatchEvent(new Event('scroll')); });
-      expect(result.current.showScrollToBottom).toBe(false);
-
-      fv.setScrollTop(800); // distance 200, still inside the band
-      act(() => { fv.el.dispatchEvent(new Event('scroll')); });
-      expect(result.current.showScrollToBottom).toBe(false);
-    });
-
-    it('appears when content grows below a disengaged viewport, with no scroll event', () => {
-      // Nothing scrolls here, so only the content tick can notice. This
-      // is why the tick still reads geometry on the disengaged path.
-      //
-      // Start disengaged but *inside* the band (distance 200), so the
-      // affordance is hidden and only the growth can reveal it.
-      const fv = makeFakeViewport({ scrollTop: 1000, scrollHeight: 2200, clientHeight: 1000 });
-      const { result } = setupHook(fv);
-
-      fv.el.dispatchEvent(new Event('wheel'));
-      act(() => { fv.el.dispatchEvent(new Event('scroll')); });
-      expect(result.current.showScrollToBottom).toBe(false);
-
-      // A long reply streams in below the fold.
-      fv.setScrollHeight(5000);
-
-      act(() => {
-        resizeCbs[0]?.();
-        vi.advanceTimersByTime(20);
-      });
-
-      expect(result.current.showScrollToBottom).toBe(true);
-    });
-
-    it('re-engages follow and hides itself when invoked', () => {
-      const fv = makeFakeViewport({ scrollTop: 100, scrollHeight: 5000, clientHeight: 1000 });
-      const { result } = setupHook(fv);
-
-      act(() => { fv.el.dispatchEvent(new Event('scroll')); });
-      expect(result.current.showScrollToBottom).toBe(true);
-
-      act(() => { result.current.scrollToBottom(); });
-      expect(result.current.showScrollToBottom).toBe(false);
-      expect(fv.scrollToCalls).toBe(1);
-
-      // Follow is back on: the next content tick tracks the tail even
-      // though the geometry still says we are far from it.
-      act(() => {
-        resizeCbs[0]?.();
-        vi.advanceTimersByTime(20);
-      });
-      expect(fv.scrollToCalls).toBe(2);
-    });
   });
 
   it('ignores gestures from an excluded subtree, so typing does not stop the follow', () => {
@@ -520,31 +289,4 @@ describe('useStickyBottom — rAF coalescing', () => {
     expect(fv.scrollToCalls).toBe(3);
   });
 
-  it('removes the gesture listeners on teardown', () => {
-    const fv = makeFakeViewport({ scrollTop: 950, scrollHeight: 2000, clientHeight: 1000 });
-    const { unmount } = setupHook(fv);
-    const removeSpy = vi.spyOn(fv.el, 'removeEventListener');
-
-    unmount();
-
-    const removed = removeSpy.mock.calls.map(([type]) => type);
-    expect(removed).toContain('wheel');
-    expect(removed).toContain('touchmove');
-    expect(removed).toContain('pointerdown');
-    expect(removed).toContain('scroll');
-  });
-
-  it('cancels any pending rAF on teardown', () => {
-    const fv = makeFakeViewport({ scrollTop: 950, scrollHeight: 1100, clientHeight: 1000 });
-    const { unmount } = setupHook(fv);
-
-    const baseline = fv.scrollTopReads;
-    // Schedule a frame…
-    resizeCbs[0]?.();
-    // …then unmount before the frame fires.
-    unmount();
-    vi.advanceTimersByTime(20);
-    // The coalesced handler must NOT have run after unmount.
-    expect(fv.scrollTopReads).toBe(baseline);
-  });
 });

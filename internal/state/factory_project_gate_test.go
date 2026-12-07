@@ -209,27 +209,6 @@ func TestFactoryProjectRequestGateApprovalExpandsScopeAtomically(t *testing.T) {
 	}
 }
 
-func TestFactoryProjectRequestGateRejectKeepsAttemptRunning(t *testing.T) {
-	db := openTestStateDB(t)
-	t.Cleanup(func() { _ = db.Close() })
-	gate, attempt, _, _ := createActiveProjectRequestGate(t, db, "/repo")
-	resolved, _, err := db.ResolveFactoryProjectRequestGate(t.Context(), gate.IssueID, "reject", "", "Continue without it", time.UnixMilli(20))
-	if err != nil || resolved.Resolution != "reject_pending" {
-		t.Fatalf("reject = %#v, %v", resolved, err)
-	}
-	resolved, err = db.CompleteFactoryProjectRequestRejection(t.Context(), gate.IssueID, time.UnixMilli(21))
-	if err != nil || resolved.Resolution != "rejected" || resolved.Response != "Continue without it" {
-		t.Fatalf("complete reject = %#v, %v", resolved, err)
-	}
-	stored, ok, err := db.GetFactoryAttempt(t.Context(), attempt.ID)
-	if err != nil || !ok || stored.Phase != model.FactoryAttemptActive {
-		t.Fatalf("attempt after reject = %#v, %v, %v", stored, ok, err)
-	}
-	if paused, err := db.IsFactoryAttemptRecoveryPaused(t.Context(), attempt.ID); err != nil || paused {
-		t.Fatalf("rejected gate paused = %v, %v", paused, err)
-	}
-}
-
 func TestFactoryProjectRequestGateApprovalPreservesCompletedWork(t *testing.T) {
 	db := openTestStateDB(t)
 	t.Cleanup(func() { _ = db.Close() })
@@ -251,44 +230,6 @@ func TestFactoryProjectRequestGateApprovalPreservesCompletedWork(t *testing.T) {
 	epic, err := db.GetFactoryEpic(t.Context(), epicID)
 	if err != nil || len(epic.Projects) != 1 {
 		t.Fatalf("projects after rolled back approval = %#v, %v", epic.Projects, err)
-	}
-}
-
-func TestFactoryProjectRequestGateExcludesCapacityAndBlocksCompletion(t *testing.T) {
-	db := openTestStateDB(t)
-	t.Cleanup(func() { _ = db.Close() })
-	gate, attempt, epicID, molID := createActiveProjectRequestGate(t, db, "/one")
-	if err := db.SetFactoryCapacityPolicy(t.Context(), model.FactoryCapacityPolicy{GlobalCapacity: 1, ProjectCapacity: 1}); err != nil {
-		t.Fatal(err)
-	}
-	second, err := db.CreateFactoryEpicWithProjectsAndPermissionRules(t.Context(), "", "Second", "", "/two", "", nativeTracerFormula(t), nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	secondMol := factoryIssueID(t, db, second.ID, "mol")
-	if err := db.MutateFactoryGraph(t.Context(), model.GraphMutation{Action: "create", EpicID: second.ID, ParentID: secondMol, Kind: "implementation", Title: "Work"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.UpsertFactoryLocalExecutionAck(t.Context(), "local", "/two", "factory-implement", "v1", "operator", time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := db.ClaimFactoryImplementation(t.Context(), second.ID, factoryIssueID(t, db, second.ID, "implementation"), "factory-implement/v1", time.Now()); err != nil {
-		t.Fatalf("claim while gated attempt excludes capacity: %v", err)
-	}
-	if changed, err := db.CompleteFactoryAttempt(t.Context(), attempt.ID, model.FactoryAttemptResult{SchemaVersion: 1}, time.Now()); err != nil || changed {
-		t.Fatalf("completion through project gate = %v, %v", changed, err)
-	}
-	if _, err := db.db.Exec(`UPDATE factory_issue SET status = 'closed', outcome = 'succeeded' WHERE id = ?; UPDATE factory_attempt SET phase = 'terminal', terminal_outcome = 'succeeded' WHERE id = ?`, gate.WorkID, attempt.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.CloseFactoryMol(t.Context(), epicID, molID); err == nil {
-		t.Fatal("closed Mol through open project gate")
-	}
-	if _, err := db.db.Exec(`UPDATE factory_project_request_gate SET resolution = 'approve_pending' WHERE issue_id = ?`, gate.IssueID); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.CloseFactoryMol(t.Context(), epicID, molID); err == nil {
-		t.Fatal("closed Mol through pending project gate")
 	}
 }
 

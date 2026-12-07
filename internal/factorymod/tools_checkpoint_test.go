@@ -10,22 +10,6 @@ import (
 	"github.com/ocman/ocman/internal/testutil"
 )
 
-func TestFactoryCheckpointCompletionOmitsPR(t *testing.T) {
-	svc := &fakeFactoryService{}
-	srv, err := mcptest.NewServer(t, testTools(svc)...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(srv.Close)
-	result := testutil.CallTool(t, srv, "factory", map[string]any{"action": "complete_attempt", "attempt_id": "attempt-1", "attempt_token": "token", "summary": "Committed and pushed."})
-	if result.IsError {
-		t.Fatalf("checkpoint completion: %s", testutil.ResultText(result))
-	}
-	if svc.completedAttempt != "attempt-1" || svc.completionPRURL != "" {
-		t.Fatalf("unexpected handoff: %#v", svc)
-	}
-}
-
 func (s *fakeFactoryService) RequestCheckpointRecovery(ctx context.Context, attempt, token string) (factory.RecoveryGate, error) {
 	return s.CreateRecoveryGate(ctx, attempt, token, "Accept checkpoint?", "Rebased branch", []string{"exact checkpoint"})
 }

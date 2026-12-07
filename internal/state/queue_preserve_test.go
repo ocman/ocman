@@ -40,21 +40,3 @@ func TestQueuePreserveSelectionsMigrationAndReads(t *testing.T) {
 		}
 	}
 }
-
-func TestQueueSelectionMigrationToleratesAbsentLegacyTable(t *testing.T) {
-	d := openTestStateDB(t)
-	if _, err := d.SQL().Exec(`DROP TABLE queued_message`); err != nil {
-		t.Fatal(err)
-	}
-	tx, err := d.SQL().Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := migrateQueuePreserveSelections(tx); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-}

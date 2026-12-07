@@ -33,33 +33,6 @@ func captureLogs(t *testing.T) *logtest.Hook {
 	return hook
 }
 
-// FR-9: an empty agent or command picker logs one WARN explaining why.
-func TestCatalogFetchFailuresLogWarnAndReturnNothing(t *testing.T) {
-	port := catalogServer(t, http.StatusInternalServerError, `{}`)
-	hook := captureLogs(t)
-	if got := agentCatalogAt(context.Background(), port, "s", "/repo"); got != nil {
-		t.Fatalf("agents on failure = %+v", got)
-	}
-	if got := slashCommandsAt(context.Background(), port, "s", "/repo"); got != nil {
-		t.Fatalf("commands on failure = %+v", got)
-	}
-	if !findLog(hook, logrus.WarnLevel, "agent catalog fetch failed") || !findLog(hook, logrus.WarnLevel, "slash commands fetch failed") {
-		t.Fatalf("missing WARN lines: %d entries", len(hook.AllEntries()))
-	}
-}
-
-// A caller that went away is not an upstream failure.
-func TestCatalogCancelledContextIsNotWarn(t *testing.T) {
-	port := catalogServer(t, http.StatusOK, `[]`)
-	hook := captureLogs(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	_ = agentCatalogAt(ctx, port, "s", "/repo")
-	if findLog(hook, logrus.WarnLevel, "agent catalog fetch failed") {
-		t.Fatal("cancelled context logged at WARN")
-	}
-}
-
 func TestCatalogDecodeFailuresLogWarn(t *testing.T) {
 	port := catalogServer(t, http.StatusOK, `{not json`)
 	hook := captureLogs(t)

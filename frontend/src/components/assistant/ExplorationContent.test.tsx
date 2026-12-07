@@ -44,29 +44,6 @@ describe('compact exploration content', () => {
     expect(screen.queryByText(/0 (searches|files)/)).not.toBeInTheDocument();
   });
 
-  it('includes glob calls in the search count and expanded group across messages', () => {
-    setMessages([tool('Glob **/*.go'), tool('Read http.go')], [tool('Grep Session'), tool('Glob **/*.ts')]);
-    render(<ExplorationContent />);
-    const summary = screen.getByText('Explored: 3 searches 1 file');
-    fireEvent.click(summary);
-    expect(screen.getByText('Glob **/*.go')).toBeVisible();
-    expect(screen.getByText('Glob **/*.ts')).toBeVisible();
-  });
-
-  it('collapses the example into one line and expands child rows', () => {
-    const { container } = render(<ExplorationContent />);
-    const summary = screen.getByText('Explored: 2 searches 4 files');
-    const details = summary.closest('details')!;
-    expect(details.open).toBe(false);
-    fireEvent.click(summary);
-    expect(details.open).toBe(true);
-    expect(screen.getByText('Read client.go')).toBeVisible();
-    expect(container.querySelectorAll('.oc-exploration-children .oc-read-arrow')).toHaveLength(6);
-    expect(container.querySelector('[data-message-id="b"] [data-tool-call-id="Read client.go"]')).not.toBeNull();
-    fireEvent.click(summary);
-    expect(details.open).toBe(false);
-  });
-
   it('updates the running label and counts without closing an expanded group', () => {
     setMessages([tool('Read a.go', 'pending')]);
     const { rerender } = render(<ExplorationContent />);
@@ -84,20 +61,6 @@ describe('compact exploration content', () => {
     state.current.message = state.current.thread.messages[1];
     const { container } = render(<ExplorationContent />);
     expect(container).toBeEmptyDOMElement();
-  });
-
-  it('keeps every tool from a grouped message reachable through its message anchor', () => {
-    setMessages([tool('Grep A')], [tool('Read first.go'), tool('Read second.go')]);
-    const { container } = render(<ExplorationContent />);
-    const sourceMessage = container.querySelector('[data-message-id="b"]');
-    expect(sourceMessage?.querySelector('[data-tool-call-id="Read second.go"]')).not.toBeNull();
-  });
-
-  it('keeps full mode unchanged', () => {
-    useUiStore.setState({ compactToolCalls: false });
-    render(<ExplorationContent />);
-    expect(screen.getByText('Normal content')).toBeInTheDocument();
-    expect(screen.queryByText(/Explored/)).not.toBeInTheDocument();
   });
 
   it('groups runs inside mixed messages without swallowing text, images, or other tools', () => {

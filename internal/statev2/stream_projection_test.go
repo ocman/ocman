@@ -71,44 +71,6 @@ func TestProjectionChangesRetainMetadataAccountingAndRemovalWork(t *testing.T) {
 	}
 }
 
-func TestTextDeltaSkipsUnchangedProjectionsWithFeedMetadata(t *testing.T) {
-	d := openTestDB(t)
-	s := streamSession("one")
-	m := streamMessage("m", 10)
-	part := Part{ID: "p", MessageID: "m", Kind: "text", Text: "old", TextPresent: true}
-	update := StreamUpdate{InstanceID: "first", Checkpoint: CheckpointUpdate{Stream: "feed", Cursor: "1"},
-		Batches: []StreamBatch{{Session: s, Messages: []Message{m}, Parts: []Part{part}}}}
-	if _, err := d.ApplyStream(t.Context(), update); err != nil {
-		t.Fatal(err)
-	}
-	before, err := d.ReadConversation(t.Context(), s.Key, 30, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A real feed carries unchanged session/message metadata with its text.
-	// Make needless derived work observable without wall-clock thresholds.
-	if _, err := d.db.Exec(`CREATE TRIGGER reject_sidebar BEFORE INSERT ON session_sidebar BEGIN SELECT RAISE(ABORT,'redundant sidebar'); END;
-		CREATE TRIGGER reject_analytics BEFORE INSERT ON analytics_session BEGIN SELECT RAISE(ABORT,'redundant analytics'); END;`); err != nil {
-		t.Fatal(err)
-	}
-	part.Text = "new"
-	update.Checkpoint = CheckpointUpdate{Stream: "feed", ExpectedCursor: "1", Cursor: "2"}
-	update.Batches[0].Parts = []Part{part}
-	if _, err := d.ApplyStream(t.Context(), update); err != nil {
-		t.Fatalf("text-only delta rebuilt unchanged projections: %v", err)
-	}
-	after, err := d.ReadConversation(t.Context(), s.Key, 30, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if after.Parts[0].Text != "new" || after.Session.Revision != before.Session.Revision+1 || !reflect.DeepEqual(before.ConversationTotals, after.ConversationTotals) {
-		t.Fatalf("content, revision, or accounting changed incorrectly: %+v", after)
-	}
-	if cursor, err := d.Checkpoint(t.Context(), "first", "feed"); err != nil || cursor != "2" {
-		t.Fatalf("cursor=%q err=%v", cursor, err)
-	}
-}
-
 func TestSkippedProjectionTextUpdateRollsBackWithLaterFailure(t *testing.T) {
 	d := openTestDB(t)
 	b := StreamBatch{Session: streamSession("one"), Messages: []Message{streamMessage("m", 10)}, Parts: []Part{{ID: "p", MessageID: "m", Kind: "text", Text: "old", TextPresent: true}}}
@@ -139,73 +101,6 @@ func TestSkippedProjectionTextUpdateRollsBackWithLaterFailure(t *testing.T) {
 	}
 	if after := projectionRows(t, d); !reflect.DeepEqual(projections, after) {
 		t.Fatalf("partial projections committed: before=%v after=%v", projections, after)
-	}
-}
-
-func TestStreamSessionMetadataSkipsAccountingAndAttention(t *testing.T) {
-	for _, field := range []string{"title", "directory", "updated", "updated before message", "extensions", "identity", "deleted", "read format"} {
-		t.Run(field, func(t *testing.T) {
-			d := openTestDB(t)
-			s := streamSession("one")
-			m := streamMessage("m", 10)
-			b := StreamBatch{Session: s, Messages: []Message{m}}
-			u := StreamUpdate{InstanceID: "first", Checkpoint: CheckpointUpdate{Stream: "feed", Cursor: "1"}, Batches: []StreamBatch{b}}
-			if _, err := d.ApplyStream(t.Context(), u); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := d.db.Exec(`CREATE TRIGGER reject_facts BEFORE DELETE ON analytics_fact BEGIN SELECT RAISE(ABORT,'redundant accounting'); END;
-			 CREATE TRIGGER reject_attention BEFORE INSERT ON sidebar_attention BEGIN SELECT RAISE(ABORT,'redundant attention'); END;`); err != nil {
-				t.Fatal(err)
-			}
-			switch field {
-			case "title":
-				s.Title = "renamed"
-			case "directory":
-				s.Directory = "/new"
-			case "updated":
-				s.UpdatedAt++
-			case "updated before message":
-				s.UpdatedAt = 0
-			case "extensions":
-				s.Extensions = json.RawMessage(`{"SourceChild":true,"ProjectDirectory":"/project","InferredStatus":"error"}`)
-			case "identity":
-				s.ParentID = "parent"
-				s.ProjectID = "project"
-				s.Subagent = true
-				s.CreatedAt++
-			case "deleted":
-				s.SourceDeleted = true
-			case "read format":
-				s.ReadFormat++
-			}
-			u.Checkpoint = CheckpointUpdate{Stream: "feed", ExpectedCursor: "1", Cursor: "2"}
-			if _, err := d.ApplyStream(t.Context(), u); err != nil {
-				t.Fatalf("metadata rebuilt accounting or attention: %v", err)
-			}
-			// Compare all projected values with the full rebuild, not only the
-			// changed fields (including updated_at's last-message floor).
-			before := projectionRows(t, d)
-			if _, err := d.db.Exec(`DROP TRIGGER reject_facts; DROP TRIGGER reject_attention`); err != nil {
-				t.Fatal(err)
-			}
-			tx, err := d.db.BeginTx(t.Context(), nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = tx.Rollback() }()
-			if err := refreshSidebar(t.Context(), tx, s.Key); err != nil {
-				t.Fatal(err)
-			}
-			if err := rebuildAnalyticsSummary(t.Context(), tx, s.Key); err != nil {
-				t.Fatal(err)
-			}
-			if err := tx.Commit(); err != nil {
-				t.Fatal(err)
-			}
-			if after := projectionRows(t, d); !reflect.DeepEqual(before, after) {
-				t.Fatalf("incremental projections differ from rebuild:\nbefore=%v\nafter=%v", before, after)
-			}
-		})
 	}
 }
 

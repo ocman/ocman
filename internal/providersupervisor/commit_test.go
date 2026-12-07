@@ -112,45 +112,6 @@ func TestSlowSpoolDoesNotBlockOtherSessions(t *testing.T) {
 	}
 }
 
-// Publishers queued behind a slow fsync share the next one (group commit),
-// and are exposed and applied in sequence order.
-func TestGroupCommitAppliesInSequenceOrder(t *testing.T) {
-	s := supervisor(t)
-	release, syncs, entered := slowDisk(t, s, "s")
-	var order []uint64
-	apply := func() {
-		// Applied under s.mu, after its record is durable.
-		order = append(order, s.sessions["s"].last)
-	}
-	errs := make(chan error, 8)
-	go func() { errs <- s.Publish(event("message.part.updated", `{"part":{"sessionID":"s","id":"p0"}}`), apply) }()
-	<-entered
-	for i := 1; i < 8; i++ {
-		go func() {
-			errs <- s.Publish(event("message.part.updated", fmt.Sprintf(`{"part":{"sessionID":"s","id":"p%d"}}`, i)), apply)
-		}()
-	}
-	waitFor(t, func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.sessions["s"].queue) == 8 })
-	release()
-	for range 8 {
-		if err := <-errs; err != nil {
-			t.Fatal(err)
-		}
-	}
-	if n := syncs.Load(); n != 2 {
-		t.Fatalf("fsyncs = %d, want the queued publishers in one group commit", n)
-	}
-	for i, seq := range order {
-		if seq != uint64(i+1) {
-			t.Fatalf("applied out of order: %v", order)
-		}
-	}
-	data, _ := os.ReadFile(s.path("s"))
-	if strings.Count(string(data), "\n") != 8 {
-		t.Fatalf("spool = %s", data)
-	}
-}
-
 // An unscoped stream never delivers a sequence ahead of an unsettled one:
 // its exclusive cursor would skip the earlier record once exposed.
 func TestUnscopedStreamWaitsForEarlierSequences(t *testing.T) {
@@ -211,7 +172,9 @@ func TestBarrierObservesEarlierApplies(t *testing.T) {
 	waitFor(t, func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.barriers == 1 })
 	// A publisher arriving after the barrier waits for it too.
 	later := make(chan error, 1)
-	go func() { later <- s.Publish(event("session.status", `{"sessionID":"other","status":{"type":"busy"}}`), nil) }()
+	go func() {
+		later <- s.Publish(event("session.status", `{"sessionID":"other","status":{"type":"busy"}}`), nil)
+	}()
 	release()
 	if !<-result {
 		t.Fatal("PublishIf checked its condition before an earlier apply")

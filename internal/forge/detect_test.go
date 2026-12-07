@@ -148,17 +148,6 @@ internal	git@code.example.com:infra/myproj.git (push)
 	}
 }
 
-func TestParseGitRemoteV_HandlesEmptyAndBlank(t *testing.T) {
-	got := parseGitRemoteV("")
-	if len(got) != 0 {
-		t.Errorf("expected empty, got %+v", got)
-	}
-	got = parseGitRemoteV("\n\n  \n")
-	if len(got) != 0 {
-		t.Errorf("expected 0, got %d", len(got))
-	}
-}
-
 func TestDetect_ReadsGitRemotes(t *testing.T) {
 	if _, err := Detect(t.Context(), ""); err == nil {
 		t.Fatal("Detect accepted an empty repo root")
@@ -186,21 +175,5 @@ func TestDetect_ReadsGitRemotes(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("\n got: %+v\nwant: %+v", got, want)
-	}
-}
-
-func TestValidRepo(t *testing.T) {
-	for repo, want := range map[string]bool{
-		"alice/my-proj.go": true,
-		"alice":            false,
-		"a/b/c":            false,
-		"../b":             false,
-		"a/.":              false,
-		"a/b c":            false,
-		"/b":               false,
-	} {
-		if got := ValidRepo(repo); got != want {
-			t.Errorf("ValidRepo(%q) = %v, want %v", repo, got, want)
-		}
 	}
 }

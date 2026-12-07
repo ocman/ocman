@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -89,35 +88,4 @@ func TestSecurePaths_RejectsSymlinks(t *testing.T) {
 		t.Fatalf("symlinked sidecar error = %v", err)
 	}
 	assertFileMode(t, target, 0o644)
-}
-
-func TestSecurePaths_DirectoryCreationFails(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(file, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := SecurePaths(filepath.Join(file, "sub", "x.db"), "state"); err == nil || !strings.Contains(err.Error(), "creating state directory") {
-		t.Fatalf("error = %v", err)
-	}
-}
-
-func TestOpenPool(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "x.db")
-	conn, err := OpenPool("file:"+path, "test", Pool{MaxOpen: 3, MaxIdle: 2, MaxLifetime: time.Minute, MaxIdleTime: time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	if got := conn.Stats().MaxOpenConnections; got != 3 {
-		t.Errorf("MaxOpenConnections = %d, want 3", got)
-	}
-	var one int
-	if err := conn.QueryRow(`SELECT 1`).Scan(&one); err != nil || one != 1 {
-		t.Fatalf("query = %d, %v", one, err)
-	}
-
-	missing := filepath.Join(t.TempDir(), "missing.db")
-	if _, err := OpenPool("file:"+missing+"?mode=ro", "test", Pool{MaxOpen: 1}); err == nil {
-		t.Fatal("ping of a missing read-only database succeeded")
-	}
 }

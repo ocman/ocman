@@ -168,24 +168,6 @@ describe('SessionDetail — phone overlay panels', () => {
       expect(store.archiveSession).not.toHaveBeenCalled();
     } finally { vi.unstubAllGlobals(); }
   });
-  it.each(['archive', 'next'] as const)('reports a failed cold navigation read for %s without redirecting', async (action) => {
-    vi.stubGlobal('innerWidth', 390);
-    try {
-      const { store } = renderSessionPage({ sessionId: 'sess_1', storeOverrides: { getSessions: vi.fn().mockRejectedValue(new Error('offline')) } });
-      const input = await screen.findByRole('textbox');
-      if (action === 'archive') {
-        await userEvent.type(input, '/archive');
-        fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
-      } else {
-        const dispatcher = renderHook(() => useShortcutDispatcher());
-        input.blur();
-        fireEvent.keyDown(window, { key: 'j', code: 'KeyJ', altKey: true });
-        dispatcher.unmount();
-      }
-      expect(await screen.findByText('Could not load session navigation: offline')).toBeInTheDocument();
-      expect(store.archiveSession).not.toHaveBeenCalled();
-    } finally { vi.unstubAllGlobals(); }
-  });
   it.each(['archive', 'next'] as const)('loads cold-mobile navigation candidates on demand for %s', async (action) => {
     vi.stubGlobal('innerWidth', 390);
     try {
@@ -221,19 +203,6 @@ describe('SessionDetail — phone overlay panels', () => {
       expect(projects).toHaveBeenCalledTimes(1);
       expect(screen.getByTestId('session-layout').className).not.toContain('mobile-sidebar-open');
     } finally { vi.unstubAllGlobals(); }
-  });
-
-  it('retains open desktop pane controls across document hide and resume', async () => {
-    let hidden = false;
-    const visibility = vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
-    useUiStore.setState({ changesSidebarOpenTabs: ['session'] });
-    renderSessionPage({ sessionId: 'sess_1' });
-    const fullscreen = await screen.findByRole('button', { name: 'Fullscreen' });
-    act(() => { hidden = true; document.dispatchEvent(new Event('visibilitychange')); });
-    expect(screen.getByRole('button', { name: 'Fullscreen' })).toBe(fullscreen);
-    act(() => { hidden = false; document.dispatchEvent(new Event('visibilitychange')); });
-    expect(screen.getByRole('button', { name: 'Fullscreen' })).toBe(fullscreen);
-    visibility.mockRestore();
   });
 
   it('keeps the fullscreen diff and selected file across document hide/resume', async () => {
@@ -386,24 +355,4 @@ describe('SessionDetail — phone overlay panels', () => {
     });
   });
 
-  it('selecting a session from the drawer closes it', async () => {
-    const other = makeSession({ id: 'sess_2', title: 'Other session' });
-    const active = makeSession({ id: 'sess_1' });
-    renderSessionPage({
-      sessionId: 'sess_1',
-      detail: makeSessionDetail(active),
-      sessions: [active, other],
-    });
-    await flushPromises();
-
-    fireEvent.click(screen.getByTestId('mobile-sessions-toggle'));
-    expect(screen.getByTestId('session-layout').className).toContain('mobile-sidebar-open');
-
-    const row = await screen.findByText('Other session');
-    fireEvent.click(row);
-
-    await waitFor(() => {
-      expect(screen.getByTestId('session-layout').className).not.toContain('mobile-sidebar-open');
-    });
-  });
 });

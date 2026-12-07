@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
-	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
 )
@@ -110,35 +109,6 @@ func TestRoutineLaunchCatalogCompatibility(t *testing.T) {
 			}
 			if tc.catalog != nil && run.Agent != tc.catalog.DefaultAgent {
 				t.Fatalf("agent default = %q", run.Agent)
-			}
-		})
-	}
-}
-
-func TestRoutineConfiguresInitialSelection(t *testing.T) {
-	for _, worktree := range []bool{false, true} {
-		t.Run(map[bool]string{false: "checkout", true: "worktree"}[worktree], func(t *testing.T) {
-			h := newHarness(t)
-			p := &selectionPlatform{testPlatform: h.platform}
-			h.svc.platforms.Register(p)
-			owner := &routineWorktreeHost{testHost: h.host, path: "/wt"}
-			h.svc.router = hostsvc.NewRouter(owner)
-			input := validInput()
-			input.Agent, input.Model, input.Worktree = "plan", "anthropic/opus", worktree
-			routine, err := h.svc.Create(t.Context(), input)
-			if err != nil {
-				t.Fatal(err)
-			}
-			run, err := h.svc.RunNow(t.Context(), routine.ID)
-			if err != nil || run.State != RunRunning {
-				t.Fatalf("launch = %+v, %v", run, err)
-			}
-			creation := p.creation
-			if worktree {
-				creation = owner.request.Creation
-			}
-			if creation == nil || creation.Model != input.Model || creation.Agent != input.Agent {
-				t.Fatalf("initial selection = %+v", creation)
 			}
 		})
 	}

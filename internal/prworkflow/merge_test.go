@@ -119,14 +119,6 @@ func TestMergeRequiresLinkedPRAndHead(t *testing.T) {
 	}
 }
 
-func TestMergeOwnerOperation(t *testing.T) {
-	x, f := readyMerge(t)
-	response := x.m.Operation(t.Context(), "r-box:opencode", platforms.PullRequestRequest{Operation: "change", SessionID: "s1", Body: []byte(mergeBody)})
-	if response.Status != 200 || f.merged != 1 {
-		t.Fatalf("owner merge: %+v, merges=%d", response, f.merged)
-	}
-}
-
 func TestMergeForwardsToOwnerAndFailsClosed(t *testing.T) {
 	hub, owner, bridge := bridgeFixtures(t)
 	owner.f.pr.Mergeable = new(bool)

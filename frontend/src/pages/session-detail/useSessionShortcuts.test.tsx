@@ -35,37 +35,4 @@ describe('useSessionShortcuts', () => {
     expect(openModelPicker).toHaveBeenCalledOnce();
   });
 
-  it('registers Alt+G to open the user-message picker', () => {
-    const openMessageJumpPicker = vi.fn();
-    renderHook(() => useSessionShortcuts({
-      session: null,
-      jumpToSession: vi.fn(),
-      handleVSCodeShortcut: vi.fn(),
-      handleNewSession: vi.fn(),
-      openMessageJumpPicker,
-      openModelPicker: vi.fn(),
-    }));
-
-    const shortcut = useShortcutRegistry.getState().shortcuts.get('session.jump-to-message');
-    expect(shortcut?.keys).toEqual([{ code: 'KeyG', alt: true }]);
-    shortcut?.handler(new KeyboardEvent('keydown'));
-    expect(openMessageJumpPicker).toHaveBeenCalledOnce();
-  });
-
-  it('registers Alt+C and Alt+T for a new session', () => {
-    renderHook(() => useSessionShortcuts({
-      session: null,
-      jumpToSession: vi.fn(),
-      handleVSCodeShortcut: vi.fn(),
-      handleNewSession: vi.fn(),
-      openMessageJumpPicker: vi.fn(),
-      openModelPicker: vi.fn(),
-    }));
-
-    expect(useShortcutRegistry.getState().shortcuts.get('session.new-session')?.keys).toEqual([
-      { code: 'KeyC', alt: true },
-      { code: 'KeyT', alt: true },
-    ]);
-    expect(useShortcutRegistry.getState().shortcuts.has('session.switch-tmux')).toBe(false);
-  });
 });

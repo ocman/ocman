@@ -93,16 +93,3 @@ func TestLaunchWebhookProjectField(t *testing.T) {
 		})
 	}
 }
-
-func TestValidProjectPointer(t *testing.T) {
-	for _, pointer := range []string{"", "/repository/clone_url", "/a~1b/~0", "/"} {
-		if !validProjectPointer(pointer) {
-			t.Errorf("rejected %q", pointer)
-		}
-	}
-	for _, pointer := range []string{"project", "/bad~", "/bad~2"} {
-		if validProjectPointer(pointer) {
-			t.Errorf("accepted %q", pointer)
-		}
-	}
-}

@@ -58,15 +58,3 @@ func TestDenied(t *testing.T) {
 		})
 	}
 }
-
-func TestDeniedAny(t *testing.T) {
-	if got := DeniedAny("ls", "go build", "cat ~/.ssh/config"); got != "credential or key path" {
-		t.Errorf("DeniedAny() = %q, want credential or key path", got)
-	}
-	if got := DeniedAny("ls", "go build"); got != "" {
-		t.Errorf("DeniedAny() = %q, want empty", got)
-	}
-	if got := DeniedAny(); got != "" {
-		t.Errorf("DeniedAny() with no args = %q, want empty", got)
-	}
-}

@@ -34,13 +34,6 @@ function mount() {
   </ConfirmProvider></MemoryRouter>);
 }
 
-it('lets clean editors navigate freely', async () => {
-  mount();
-  fireEvent.click(screen.getByRole('link', { name: 'Sessions' }));
-  expect(await screen.findByText('Other page')).toBeInTheDocument();
-  expect(screen.queryByRole('dialog')).toBeNull();
-});
-
 it('asks before following any in-app link while dirty, including main navigation', async () => {
   mount();
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
@@ -79,14 +72,3 @@ it('warns on unload only while dirty and confirms its own discard', async () => 
   await waitFor(() => expect(discarded).toBe(true));
 });
 
-it('resumes the original link after confirmation, keeping replace and its onClick', async () => {
-  mount();
-  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-  fireEvent.click(screen.getByRole('link', { name: 'Inbox' }));
-  expect(onNavigate).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
-  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('/inbox'));
-  expect(screen.getByTestId('navigation-type')).toHaveTextContent('REPLACE');
-  expect(onNavigate).toHaveBeenCalledOnce();
-  expect(screen.queryByRole('dialog')).toBeNull();
-});

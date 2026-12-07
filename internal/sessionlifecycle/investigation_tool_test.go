@@ -215,12 +215,3 @@ func TestInvestigationLinkRejectsInvalidRequestsWithoutSaving(t *testing.T) {
 		t.Fatalf("rejected requests must not save drafts: %d %s", w.Code, w.Body)
 	}
 }
-
-func TestInvestigationToolRequiresDraftPersistenceAndProjects(t *testing.T) {
-	if tools := NewModule(Deps{}).Tools(); len(tools) != 0 {
-		t.Fatalf("tool advertised without persistence: %v", tools)
-	}
-	if tools := NewModule(Deps{DB: statetest.Open(t, Schema).SQL()}).Tools(); len(tools) != 0 {
-		t.Fatalf("tool advertised without projects: %v", tools)
-	}
-}

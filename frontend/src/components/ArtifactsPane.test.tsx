@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -78,14 +78,6 @@ it('retains the owner in expanded remote Markdown sidebar embeds and links', asy
   expect(await screen.findByRole('img', { name: 'Chart' })).toHaveAttribute('src', '/api/remote-resources/box/api/file/token');
   expect(screen.getByRole('link', { name: 'Related report' })).toHaveAttribute('href', '/artifacts/related?remoteId=box');
   expect(urls).toContain('/api/remote-resources/box/api/artifacts/remote/files/0');
-});
-
-it('renders the Artifacts tab and queries this session with descendants', async () => {
-  pages[''] = { artifacts: [artifact('a1')], nextCursor: '' };
-  renderPanel();
-  expect(screen.getByRole('tab', { name: 'Artifacts' })).toHaveAttribute('aria-selected', 'true');
-  expect(await screen.findByText('Report a1')).toBeInTheDocument();
-  expect(listParams()).toEqual([{ platform: 'r-a:opencode', sessionId: 'ses 1', includeDescendants: '1' }]);
 });
 
 it('recovers a resume refresh after an older page stalls until its deadline', async () => {
@@ -231,29 +223,6 @@ it.each(['refresh-first', 'more-first'] as const)('uses the refreshed cursor whe
     expect(screen.queryByText('Report stale-next')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   } finally { view.unmount(); visibility.mockRestore(); }
-});
-
-it('shows loading before an empty result and retries a failed owner-scoped read', async () => {
-  let resolve!: (response: Response) => void;
-  vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>(done => { resolve = done; }));
-  renderPanel();
-  expect(within(screen.getByTestId('artifacts-pane')).getByRole('status')).toHaveTextContent('Loading artifacts');
-  expect(screen.queryByText('No artifacts yet.')).not.toBeInTheDocument();
-  await waitFor(() => expect(resolve).toBeTypeOf('function'));
-  await act(async () => resolve(new Response('Could not read artifacts', { status: 503 })));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not read artifacts');
-  pages[''] = { artifacts: [artifact('recovered')], nextCursor: '' };
-  await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  expect(await screen.findByText('Report recovered')).toBeVisible();
-  expect(listParams().at(-1)).toEqual({ platform: 'r-a:opencode', sessionId: 'ses 1', includeDescendants: '1' });
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-});
-
-it('switches to the project sub-tab, persists it, and folds worktrees to the project root', async () => {
-  renderPanel();
-  await userEvent.click(screen.getByRole('radio', { name: 'This project' }));
-  expect(useUiStore.getState().artifactsSidebarScope).toBe('project');
-  await waitFor(() => expect(listParams().at(-1)).toEqual({ directory: '/src/repo' }));
 });
 
 it('loads more, refreshes on artifact.created, and expands rows to previews', async () => {

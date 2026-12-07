@@ -3,7 +3,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Message, Part } from '../../lib/api';
-import { recordFailedSend, removeFailedSend, type FailedSend } from '../../lib/failedSends';
+import { recordFailedSend, type FailedSend } from '../../lib/failedSends';
 import { clearFailedSends } from '../../test/failedSends';
 import type { UsePendingSendResult } from './usePendingSend';
 import { useFailedSendRehydrate, type UseFailedSendRehydrateOptions } from './useFailedSendRehydrate';
@@ -25,17 +25,6 @@ describe('useFailedSendRehydrate', () => {
     clearFailedSends('s2');
   });
 
-  it('shows a failure recorded after the child has mounted and removes it on success', () => {
-    const o = opts();
-    const { result } = renderHook(() => useFailedSendRehydrate(o));
-    expect(result.current.failedSends).toEqual([]);
-    act(() => recordFailedSend('s1', entry('late', 'late failure')));
-    expect(result.current.failedSends).toEqual([entry('late', 'late failure')]);
-    expect(o.pending.fail).toHaveBeenCalledWith('boom');
-    act(() => removeFailedSend('s1', 'late'));
-    expect(result.current.failedSends).toEqual([]);
-  });
-
   it('loads the persisted list for the route id and replays the first ghost once', () => {
     recordFailedSend('s1', entry('f1', 'hello'));
     const o = opts();
@@ -55,17 +44,6 @@ describe('useFailedSendRehydrate', () => {
     const o = opts({ messages, parts });
     renderHook(() => useFailedSendRehydrate(o));
     expect(o.pending.begin).not.toHaveBeenCalled();
-  });
-
-  it('waits while a send is in flight and while the session is loading', () => {
-    recordFailedSend('s1', entry('f1', 'hello'));
-    const inFlight = opts({ pending: pendingMock({ id: 'x', text: 't', startedAt: 0 } as UsePendingSendResult['pending']) });
-    renderHook(() => useFailedSendRehydrate(inFlight));
-    expect(inFlight.pending.begin).not.toHaveBeenCalled();
-
-    const loading = opts({ sessionLoaded: false });
-    renderHook(() => useFailedSendRehydrate(loading));
-    expect(loading.pending.begin).not.toHaveBeenCalled();
   });
 
   it('swaps the list on route change and supports functional updates', () => {

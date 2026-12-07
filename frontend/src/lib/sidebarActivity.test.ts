@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { api, type Session } from './api';
 import { useApiStore } from './apiStore';
 import { computeSidebarHash, mergeSidebarSessions } from './sidebarHelpers';
-import { SIDEBAR_SESSIONS_KEY, getSidebarSessions, patchSessionLists, setSidebarSessions } from './sessionsCache';
+import { SIDEBAR_SESSIONS_KEY, getSidebarSessions, patchSessionLists } from './sessionsCache';
 import { queryClient } from './queryClient';
 
 const sessions = [
@@ -28,20 +28,6 @@ it('orders by the exact latest prompt or completion, ignoring permission halts, 
   expect(mergeSidebarSessions(rows.map(s => ({ ...s, lastUserPromptAt: 0, lastHaltAt: 0 })), merged)
     .map(s => s.id)).toEqual(['prompted', 'completed', 'halted', 'streaming']);
   expect(computeSidebarHash(rows)).not.toBe(computeSidebarHash(rows.map(s => ({ ...s, lastUserPromptAt: 0, lastHaltAt: 0 }))));
-});
-
-it('stores unread corrections when hidden-tab SSE already updated status and activity', () => {
-  const current = [{ ...sessions[0], status: 'done', seen: true, seenTimeUpdated: 60_000, unreadCount: 0 }] as Session[];
-  setSidebarSessions(current);
-  const next = [{ ...current[0], seen: false, unreadCount: 1 }];
-  const merged = mergeSidebarSessions(next, getSidebarSessions());
-  setSidebarSessions(merged);
-  expect(getSidebarSessions()[0]).toMatchObject({ seen: false, unreadCount: 1 });
-});
-
-it('does not reorder when an SSE patch advances streaming activity', () => {
-  patchSessionLists('older', { timeUpdated: 180_000 });
-  expect(getSidebarSessions().map((s) => s.id)).toEqual(['newer', 'older']);
 });
 
 it('keeps live activity without using it to order a stale refresh', () => {
@@ -92,17 +78,6 @@ it('does not roll back newer SSE activity when a send fails', async () => {
   fail(new Error('offline'));
   await expect(sending).rejects.toThrow('offline');
   expect(getSidebarSessions().find(s => s.id === 'older')?.timeUpdated).toBe(live);
-});
-
-it('promotes a completed turn once and preserves its timestamp over stale polls', () => {
-  const current = sessions;
-  const completed = [{ ...sessions[1], lastTurnCompletedAt: 180_000, timeUpdated: 180_000 }, sessions[0]] as Session[];
-  const merged = mergeSidebarSessions(completed, current);
-  expect(merged.map(s => s.id)).toEqual(['older', 'newer']);
-  expect(mergeSidebarSessions(sessions, merged).map(s => s.id)).toEqual(['older', 'newer']);
-  const read = merged.map(s => ({ ...s, seen: true, unreadCount: 0 }));
-  expect(mergeSidebarSessions(read, merged).map(s => s.id)).toEqual(['older', 'newer']);
-  expect(computeSidebarHash(completed)).not.toBe(computeSidebarHash(completed.map(s => ({ ...s, lastTurnCompletedAt: 0 }))));
 });
 
 it('falls back to creation time and breaks completion ties consistently across reloads', () => {

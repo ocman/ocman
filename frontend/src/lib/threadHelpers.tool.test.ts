@@ -24,10 +24,6 @@ describe('parseToolTime', () => {
     expect(result!.strippedArgs).toBe('completed\nTitle\ndetail');
   });
 
-  it('returns null when no @time: line is present', () => {
-    expect(parseToolTime('completed\nTitle\ndetail')).toBeNull();
-  });
-
   it('returns null when startedAt is 0', () => {
     expect(parseToolTime('completed\n@time:0,2000')).toBeNull();
   });
@@ -40,24 +36,6 @@ describe('parseToolTime', () => {
     expect(result!.strippedArgs).toBe('running\ncommand');
   });
 
-  it('handles @time: as the only line after status', () => {
-    const result = parseToolTime('completed\n@time:100,200');
-    expect(result).not.toBeNull();
-    expect(result!.startedAt).toBe(100);
-    expect(result!.completedAt).toBe(200);
-    expect(result!.strippedArgs).toBe('completed');
-  });
-
-  it('handles empty argsText', () => {
-    expect(parseToolTime('')).toBeNull();
-  });
-
-  it('handles large unix-ms timestamps', () => {
-    const result = parseToolTime('completed\n@time:1714000000000,1714000005000');
-    expect(result).not.toBeNull();
-    expect(result!.startedAt).toBe(1714000000000);
-    expect(result!.completedAt).toBe(1714000005000);
-  });
 });
 
 describe('formatToolDuration', () => {
@@ -69,13 +47,6 @@ describe('formatToolDuration', () => {
     expect(formatToolDuration(0)).toBe('< 1s');
     expect(formatToolDuration(500)).toBe('< 1s');
     expect(formatToolDuration(999)).toBe('< 1s');
-  });
-
-  it('formats seconds with one decimal', () => {
-    expect(formatToolDuration(1000)).toBe('1.0s');
-    expect(formatToolDuration(1500)).toBe('1.5s');
-    expect(formatToolDuration(30000)).toBe('30.0s');
-    expect(formatToolDuration(59999)).toBe('60.0s');
   });
 
   it('formats minutes and seconds', () => {

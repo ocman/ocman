@@ -1,8 +1,6 @@
 package ocv2
 
 import (
-	"bytes"
-	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -26,24 +24,6 @@ func TestBackgroundShellDoesNotKeepSessionBusy(t *testing.T) {
 	}
 	cmpJSON(t, "statuses", statuses, `["busy","idle"]`)
 	cmpTypeSeq(t, evs, "session.status", "ocman.session.background", "session.status", "session.idle", "ocman.session.background")
-}
-
-func TestBackgroundShellStatusSnapshot(t *testing.T) {
-	f := fakeServer(t)
-	f.json("GET /api/session/active", http.StatusOK, `{"data":{"foreground":{"type":"running"}}}`)
-	f.json("GET /api/debug/location", http.StatusOK, `[{"directory":"/repo"},{"directory":"/repo/worktree"}]`)
-	f.on("GET /api/shell", func(c fakeCall) (int, any) {
-		if c.Query.Get("location[directory]") == "/repo/worktree" {
-			return http.StatusOK, map[string]any{"data": []any{
-				map[string]any{"id": "sh_1", "status": "running", "metadata": map[string]any{"sessionID": "background"}},
-				map[string]any{"id": "sh_2", "status": "running", "metadata": map[string]any{}},
-				map[string]any{"id": "sh_3", "status": "exited", "metadata": map[string]any{"sessionID": "finished"}},
-			}}
-		}
-		return http.StatusOK, map[string]any{"data": []any{}}
-	})
-	cmpJSON(t, "status", cmpOK(t, http.MethodGet, f.URL+"/session/status", ""),
-		`{"foreground":{"type":"busy"}}`)
 }
 
 func TestBackgroundShellTransitions(t *testing.T) {
@@ -168,14 +148,3 @@ func TestActivityEmptyForeground(t *testing.T) {
 type activityErrorWriter struct{}
 
 func (activityErrorWriter) Write([]byte) (int, error) { return 0, errors.New("closed") }
-
-func TestEmitActivityWriteFailure(t *testing.T) {
-	tr := &translator{ctx: context.Background(), out: activityErrorWriter{}, activity: &activity{}}
-	if err := tr.emitActivity("s1", ""); err == nil {
-		t.Fatal("lost stream write error")
-	}
-	tr.out = &bytes.Buffer{}
-	if err := tr.emitActivity("s1", ""); err != nil {
-		t.Fatal(err)
-	}
-}

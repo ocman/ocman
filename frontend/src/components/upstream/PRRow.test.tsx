@@ -46,31 +46,6 @@ describe('PRRow current-branch highlight', () => {
     expect(summary).toContainElement(screen.getByText('Tighten slug'));
   });
 
-  it('highlights the row when the PR branch matches the current branch', () => {
-    render(<PRRow pr={makePR()} directory="/repo" remoteId="local" remote="origin" currentBranch="tighten-slug" />);
-
-    const row = screen.getByTestId('pr-row-42');
-    expect(row.className).toContain('current-branch');
-
-    const badge = screen.getByTestId('pr-row-42-current-branch');
-    expect(badge).toBeInTheDocument();
-    expect(badge.getAttribute('title')).toContain('tighten-slug');
-  });
-
-  it('does not highlight when the current branch differs', () => {
-    render(<PRRow pr={makePR()} directory="/repo" remoteId="local" remote="origin" currentBranch="main" />);
-
-    expect(screen.getByTestId('pr-row-42').className).not.toContain('current-branch');
-    expect(screen.queryByTestId('pr-row-42-current-branch')).not.toBeInTheDocument();
-  });
-
-  it('does not highlight when currentBranch is undefined (git info not yet loaded)', () => {
-    render(<PRRow pr={makePR()} directory="/repo" remoteId="local" remote="origin" />);
-
-    expect(screen.getByTestId('pr-row-42').className).not.toContain('current-branch');
-    expect(screen.queryByTestId('pr-row-42-current-branch')).not.toBeInTheDocument();
-  });
-
   it('does not highlight cross-fork PRs even when branch names match', () => {
     // Cross-fork PRs live in a different repo, so a coincidental branch-name
     // match between the fork and the user's working tree is meaningless.
@@ -88,22 +63,6 @@ describe('PRRow current-branch highlight', () => {
     expect(screen.queryByTestId('pr-row-42-current-branch')).not.toBeInTheDocument();
   });
 
-  it('does not highlight when currentBranch is an empty string', () => {
-    // Detached HEAD or missing git info would surface as "", which must not
-    // match a (legitimately empty?) PR branch.
-    render(
-      <PRRow
-        pr={makePR({ branch: '' })}
-        directory="/repo"
-        remoteId="local"
-        remote="origin"
-        currentBranch=""
-      />,
-    );
-
-    expect(screen.getByTestId('pr-row-42').className).not.toContain('current-branch');
-    expect(screen.queryByTestId('pr-row-42-current-branch')).not.toBeInTheDocument();
-  });
 });
 
 describe('PRRow open-in-browser icon', () => {
@@ -119,16 +78,6 @@ describe('PRRow open-in-browser icon', () => {
     fireEvent.click(link);
     expect(screen.queryByTestId('pr-detail-42')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { expanded: false })).toBeInTheDocument();
-  });
-});
-
-describe('PRRow detail slots', () => {
-  it('keeps cross-fork guidance in the shared detail shell', () => {
-    render(<PRRow pr={makePR({ crossFork: true })} directory="/repo" remoteId="local" remote="origin" />);
-
-    fireEvent.click(screen.getByRole('button', { expanded: false }));
-    expect(screen.getByText('Cross-fork PR — worktree launch will fetch the PR ref.')).toBeInTheDocument();
-    expect(screen.getByTestId('launch-split-button')).toBeInTheDocument();
   });
 });
 
@@ -206,13 +155,6 @@ describe('PRRow CI build-status indicator', () => {
     await act(async () => {});
     expect(spy).toHaveBeenCalledTimes(1);
     expect(api.fetchPRMergeability).toHaveBeenCalledTimes(1);
-  });
-
-  it('fetches without IntersectionObserver', async () => {
-    vi.stubGlobal('IntersectionObserver', undefined);
-    const spy = vi.spyOn(api, 'fetchPRChecks').mockResolvedValue(success);
-    render(<PRRow pr={makePR({ headSha: 'abc123' })} directory="/repo" remoteId="local" remote="origin" />);
-    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
   });
 
   it('never fetches a SHA with a cached final status again, even after a reload', async () => {

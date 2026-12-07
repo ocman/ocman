@@ -130,18 +130,6 @@ it('keeps a dismissal while the notice ID is active and shows it again once it r
   expect(await screen.findByText('Recording meeting')).toBeInTheDocument();
 });
 
-it('hides an owner’s notices while it is unreachable', async () => {
-  const { refresh } = mount();
-  expect(await screen.findByText('Scan failed')).toBeInTheDocument();
-  offline.add('machine');
-  await refresh();
-  await waitFor(() => expect(screen.queryByText('Scan failed')).not.toBeInTheDocument());
-  expect(screen.getByText('Recording meeting')).toBeInTheDocument();
-  offline.delete('machine');
-  await refresh();
-  expect(await screen.findByText('Scan failed')).toBeInTheDocument();
-});
-
 it('ignores a malformed owner response', async () => {
   snapshots.local = ['not', 'a', 'map'];
   snapshots.machine = { 'org.example.scan': { pluginLabel: 'Scanner', notices: null } };

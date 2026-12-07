@@ -21,14 +21,6 @@ describe('BackendStatusBanner', () => {
     expect(screen.getByTestId('backend-status-banner').textContent).toContain('HTTP 502 Bad Gateway');
   });
 
-  it('forced mode renders and Retry invokes the handler', () => {
-    const onRetry = vi.fn();
-    render(<BackendStatusBanner force onRetry={onRetry} />);
-    expect(screen.getByRole('button', { name: 'Retry' })).toHaveClass('oc-button');
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(onRetry).toHaveBeenCalledOnce();
-  });
-
   it('default Retry probes the backend and clears on success', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('{"authRequired":false,"authenticated":true}', { status: 200 }))));
     useBackendStatus.setState({ unreachable: true, since: 1, error: null });

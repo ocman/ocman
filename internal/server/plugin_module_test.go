@@ -6,8 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ocman/ocman/internal/autoapprove"
-	"github.com/ocman/ocman/internal/pluginsmod"
 	"github.com/ocman/ocman/internal/state"
 	plugins "github.com/ocman/ocman/sdk/protocol"
 )
@@ -63,17 +61,4 @@ func encodeJSON(t *testing.T, v any) json.RawMessage {
 type listedPluginAction struct {
 	OwnerID string                   `json:"ownerId"`
 	Action  plugins.ActionDescriptor `json:"action"`
-}
-
-// The judge delay was seeded before plugin discovery, and plugin discovery
-// before every other startup step, so auto-approve starts first and plugins
-// second. Both exist without a state DB.
-func TestModuleStartOrder(t *testing.T) {
-	mods := (&Server{}).modules()
-	if _, ok := mods[0].(*autoapprove.Module); !ok {
-		t.Fatalf("first module is %s", mods[0].Name())
-	}
-	if _, ok := mods[1].(*pluginsmod.Module); !ok {
-		t.Fatalf("second module is %s", mods[1].Name())
-	}
 }

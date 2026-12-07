@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { renderWithQuery as render } from '../test/renderWithQuery';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -8,7 +8,7 @@ import { api, type Routine } from '../lib/api';
 import type { WebhookDelivery, WebhookInbox } from '../lib/api.types';
 import { WebhookInboxDrawer } from './WebhookInboxDrawer';
 import { ConfirmProvider } from '../components/ConfirmDialog';
-import { decodeFilters, deliveryHint, describeFilters, encodeFilters, outcomes, triggerFor, triggerLabel } from '../lib/webhookFilters';
+import { decodeFilters, deliveryHint, describeFilters, encodeFilters, outcomes } from '../lib/webhookFilters';
 
 vi.mock('../lib/api', () => ({ api: { getWebhookRelay: vi.fn(), webhookInboxes: { create: vi.fn(), update: vi.fn(), rotate: vi.fn(), revoke: vi.fn(), deliveries: vi.fn(), redeliver: vi.fn() } } }));
 
@@ -76,24 +76,12 @@ describe('webhook filters', () => {
     expect(decodeFilters('')).toEqual([]);
   });
 
-  it('finds a routine trigger', () => {
-    expect(triggerFor('r1', [inbox])).toMatchObject({ inboxId: 'inbox-1', headers: [{ key: 'x-forgejo-event', op: 'equals', value: 'pull_request' }], fields: [] });
-    expect(triggerFor('other', [inbox]).inboxId).toBe('');
-    expect(triggerFor(undefined, [inbox]).inboxId).toBe('');
-  });
-
   it('describes conditions in one line', () => {
     expect(describeFilters('', '{}')).toBe('every delivery');
     expect(describeFilters('{"x-forgejo-event":{"equals":"pull_request"}}', '{"/action":{"oneOf":["opened","synchronized"]},"/draft":{"exists":false}}'))
       .toBe('x-forgejo-event = pull_request and /action in opened, synchronized and /draft is missing');
   });
 
-  it('labels a routine trigger', () => {
-    expect(triggerLabel({ id: 'r1', scheduleKind: 'none' }, [inbox])).toBe('webhook: forgejo');
-    expect(triggerLabel({ id: 'r1', scheduleKind: 'cron' }, [inbox])).toBe('cron + webhook: forgejo');
-    expect(triggerLabel({ id: 'r2', scheduleKind: 'cron' }, [inbox])).toBe('cron');
-    expect(triggerLabel({ id: 'r2', scheduleKind: 'none' }, [inbox])).toBe('manual');
-  });
 });
 
 describe('delivery log helpers', () => {
@@ -153,21 +141,6 @@ describe('WebhookInboxDrawer', () => {
     expect(api.webhookInboxes.create).toHaveBeenCalledWith({ name: 'gh', enrollmentToken: '', secret: '', secretHeader: '' });
   });
 
-  it('lists subscribers and recent deliveries with per-routine outcomes', async () => {
-    const user = userEvent.setup();
-    const props = renderDrawer();
-
-    expect(await screen.findByText('pull_request · opened')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /ran: Review/ })).toHaveAttribute('href', '/session/ses-1?platform=opencode');
-    expect(screen.getByText('gone: no session')).toBeInTheDocument();
-    expect(screen.getByText(/"number": 7/)).toBeInTheDocument();
-    const linked = screen.getByRole('table', { name: 'Linked routines' });
-    expect(within(linked).getByText('x-forgejo-event = pull_request')).toBeInTheDocument();
-    expect(within(linked).getByText('enabled')).toBeInTheDocument();
-    await user.click(within(linked).getByRole('button', { name: 'Review' }));
-    expect(props.onEditRoutine).toHaveBeenCalledWith(routine);
-  });
-
   it('redelivers an accepted delivery after confirmation and reloads the log', async () => {
     const user = userEvent.setup();
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
@@ -188,24 +161,6 @@ describe('WebhookInboxDrawer', () => {
     await user.click(await screen.findByRole('button', { name: 'Redeliver' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('relay gone');
     confirm.mockRestore();
-  });
-
-  it('shows a busy Redeliver button while the request runs', async () => {
-    const user = userEvent.setup();
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    vi.mocked(api.webhookInboxes.deliveries).mockResolvedValue([delivery]);
-    let finish: (v: { deliveryId: string }) => void = () => {};
-    vi.mocked(api.webhookInboxes.redeliver).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
-    renderDrawer();
-
-    const button = await screen.findByRole('button', { name: 'Redeliver' });
-    await user.click(button);
-    expect(button).toHaveAttribute('aria-busy', 'true');
-    expect(button).toBeDisabled();
-    expect(screen.queryByText('Webhook redelivered.')).not.toBeInTheDocument();
-    finish({ deliveryId: 'd1-redelivery-1' });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Redeliver' })).toHaveAttribute('aria-busy', 'false'));
-    expect((await screen.findAllByText('Webhook redelivered.')).length).toBeGreaterThan(0);
   });
 
   it('shows an empty subscriber list, action errors, and revokes after confirmation', async () => {

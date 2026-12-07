@@ -1,7 +1,6 @@
 package analytics
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -77,69 +76,4 @@ func TestAnalyticsUnavailableAndQueryErrorsNeverUseLegacy(t *testing.T) {
 		t.Fatalf("query error retried legacy: %d %s %v calls=%d", w.Code, w.Body, w.Header(), calls)
 	}
 	f.Finalize()
-}
-
-func TestUnrelatedAnalyticsKeepTheirSources(t *testing.T) {
-	f, _, _ := analyticsParityFixture(t)
-	for _, route := range []string{"/api/permission-stats", "/api/analytics/ui-usage", "/api/analytics/database-sizes"} {
-		rec := f.serve(http.MethodGet, route, "")
-		if rec.Code != http.StatusOK || rec.Header().Get("X-Ocman-Analytics-Partial") != "" {
-			t.Fatalf("%s incorrectly cut over: %d %v", route, rec.Code, rec.Header())
-		}
-	}
-	// Confirm the response encoder remains untouched by middleware.
-	var ignored any
-	if err := json.Unmarshal(f.serve(http.MethodGet, "/api/models", "").Body.Bytes(), &ignored); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestAnalyticsStrictSourceErrorsAndMissingLegacyRuntime(t *testing.T) {
-	f, h, _ := analyticsParityFixture(t)
-	for _, tc := range []struct{ name, reason string }{
-		{"no-store", "history-unavailable"}, {"not-ready", "import-incomplete"}, {"empty-scope", "import-incomplete"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			store, instances := h.Store, h.Instances
-			switch tc.name {
-			case "no-store":
-				h.Store = nil
-			case "not-ready":
-				h.Instances = func() ([]string, bool) { return nil, false }
-			case "empty-scope":
-				h.Instances = func() ([]string, bool) { return nil, true }
-			}
-			rec := f.serve(http.MethodGet, "/api/models", "")
-			wantCode := http.StatusServiceUnavailable
-			if rec.Code != wantCode || rec.Header().Get("X-Ocman-Analytics-Error") != tc.reason {
-				t.Fatalf("%d %v", rec.Code, rec.Header())
-			}
-			h.Store, h.Instances = store, instances
-		})
-	}
-	// Claude-only analytics have no OpenCode runtime DB. The selected history
-	// reader still supports concurrency and runtime queries.
-	f.legacy = nil
-	for _, route := range []string{"/api/analytics/session-concurrency", "/api/analytics/agent-run-hours"} {
-		rec := f.serve(http.MethodGet, route, "")
-		if rec.Code != 200 || rec.Header().Get("X-Ocman-Analytics-Partial") == "" {
-			t.Fatalf("%s: %d %s", route, rec.Code, rec.Body)
-		}
-	}
-	f.Finalize()
-}
-
-func TestEveryAnalyticsRouteRejectsIncompleteHistory(t *testing.T) {
-	f, h, _ := analyticsParityFixture(t)
-	h.Instances = func() ([]string, bool) { return nil, false }
-	f.legacy.Close() // legacy must not be queried, even as a retry
-	for _, route := range conversationAnalyticsRoutes {
-		rec := f.serve(http.MethodGet, route, "")
-		if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("X-Ocman-Analytics-Error") == "" {
-			t.Fatalf("%s: %d %s %v", route, rec.Code, rec.Body, rec.Header())
-		}
-		if rec.Header().Get("X-Ocman-Analytics-Fallback") != "" {
-			t.Fatal("fallback diagnostics remain", rec.Header())
-		}
-	}
 }

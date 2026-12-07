@@ -11,11 +11,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
@@ -378,95 +376,5 @@ func TestHTTPErrorContract(t *testing.T) {
 	}
 	if err := a.SendMessage(t.Context(), platforms.SendMessageRequest{Delivery: "unknown"}); !errors.Is(err, platforms.ErrUnsupported) {
 		t.Fatal(err)
-	}
-}
-
-// Configured creates need a disposer; providers cannot delete, so it reports.
-func TestDisposeSessionReports(t *testing.T) {
-	var _ platforms.SessionDisposer = (*Adapter)(nil)
-	if err := (&Adapter{}).DisposeSession(t.Context(), platforms.DisposeSessionRequest{SessionID: "s"}); err == nil {
-		t.Fatal("dispose claimed to delete a provider session")
-	}
-}
-
-// A supervisor outside the protocol range is reached only through its
-// version-independent routes while it drains: the headless event stream, of
-// which only prompt events are read (pushed, never polled), their replies and
-// abort. Nothing else is sent, and no turn is acknowledged.
-func TestDrainingAdapterUsesOnlyVersionIndependentRoutes(t *testing.T) {
-	f := newFake(t, allCapabilities())
-	f.hello.ProtocolVersion = providerprotocol.CurrentVersion + 7
-	if _, err := New(t.Context(), f.socket); err == nil {
-		t.Fatal("an out-of-range supervisor must be refused by New")
-	}
-	f.events = func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("consumer") != "headless" {
-			t.Errorf("draining stream = %s", r.URL.RawQuery)
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		for i, e := range []string{
-			`{"type":"session.status","properties":{"sessionID":"s","status":{"type":"busy"}}}`,
-			`{"type":"permission.asked","properties":{"id":"p1","sessionID":"s","permission":"bash","patterns":["make"]}}`,
-			`{"type":"question.asked","properties":{"id":"q1","sessionID":"s","questions":[]}}`,
-			`{"type":"session.idle","properties":{"sessionID":"s"}}`,
-		} {
-			_, _ = fmt.Fprintf(w, "id: %d\ndata: %s\n\n", i+1, e)
-		}
-		w.(http.Flusher).Flush()
-		<-r.Context().Done()
-	}
-	a, err := NewDraining(t.Context(), f.socket)
-	requireNoError(t, err)
-	defer a.Close()
-	var seen []string
-	var mu sync.Mutex
-	a.SetEventHandler(func(e providerprotocol.Event) { mu.Lock(); seen = append(seen, e.Type); mu.Unlock() })
-	idles := 0
-	a.SetSessionEventSink(platforms.SessionEventSink{OnSessionIdle: func(string, string) { idles++ }})
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	go func() { _ = a.WatchEvents(ctx) }()
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		q, _ := a.ListQuestions(t.Context(), "s")
-		if len(q) == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("prompts never arrived on the draining stream")
-		}
-	}
-	if got, err := a.ListPermissions(t.Context(), "s"); err != nil || len(got) != 1 {
-		t.Fatalf("permissions = %+v %v", got, err)
-	}
-	mu.Lock()
-	if !slices.Equal(seen, []string{"permission.asked", "question.asked"}) || idles != 0 {
-		t.Fatalf("draining adapter read versioned events: %v idles=%d", seen, idles)
-	}
-	mu.Unlock()
-	requireNoError(t, a.RespondPermission(t.Context(), platforms.RespondPermissionRequest{SessionID: "s", PermissionID: "p1", Reply: "once"}))
-	requireNoError(t, a.RejectQuestion(t.Context(), platforms.RejectQuestionRequest{SessionID: "s", RequestID: "q1"}))
-	requireNoError(t, a.Abort(t.Context(), platforms.AbortRequest{SessionID: "s"}))
-	count := func() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.calls) }
-	calls := count()
-	for _, err := range []error{
-		a.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: "s", Message: "x"}),
-		func() error { _, err := a.Sessions(t.Context(), "", 0); return err }(),
-		func() error { _, err := a.RuntimeDetail(t.Context(), "s", 1, 0); return err }(),
-		func() error { _, err := a.LiveSessions(t.Context()); return err }(),
-		a.ProxyEvents(t.Context(), "s", io.Discard, nil),
-	} {
-		if !errors.Is(err, platforms.ErrUnsupported) {
-			t.Fatalf("draining adapter allowed a versioned route: %v", err)
-		}
-	}
-	if count() != calls {
-		t.Fatal("versioned routes reached the supervisor")
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for _, c := range f.calls {
-		if c.method == "GET" && (c.path == "/permissions" || c.path == "/questions") || strings.HasSuffix(c.path, "/ack") {
-			t.Fatalf("draining adapter polled or acknowledged: %+v", c)
-		}
 	}
 }

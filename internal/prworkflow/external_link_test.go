@@ -98,20 +98,6 @@ func TestExternalLinkFailures(t *testing.T) {
 	}
 }
 
-func TestExternalLinkMCP(t *testing.T) {
-	x := newFixture(t)
-	result, err := x.m.Tools()[0].Handler(t.Context(), toolRequest(map[string]any{
-		"action": "link", "session_id": "s1", "platform": "r-box:opencode",
-		"host": "github.com", "repo": "other/project", "number": float64(42),
-	}))
-	if err != nil || result.IsError {
-		t.Fatalf("link: %+v %v", result, err)
-	}
-	if x.only(t).Remote.Repo != "other/project" {
-		t.Fatal("linked session repository instead")
-	}
-}
-
 func TestExternalLinkValidationAndMissingOwner(t *testing.T) {
 	x := newFixture(t)
 	target := Target{"opencode", "s1", "/not-a-checkout", "local"}

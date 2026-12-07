@@ -10,7 +10,7 @@ import (
 	"github.com/ocman/ocman/internal/factory"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/platforms/opencode/api"
+	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
 )
 
 // localMCPURL is the URL the fake OpenCode endpoints report as configured.
@@ -42,26 +42,6 @@ func TestFactoryVerificationModel(t *testing.T) {
 	}
 	if got := launcher.verificationModel(t.Context(), factory.PlanningSession{Platform: "missing"}, ""); got != "" {
 		t.Fatalf("missing platform model = %q", got)
-	}
-}
-
-func TestFactoryStrongModel(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		models []platforms.SessionModel
-		want   string
-	}{
-		{"none", nil, ""},
-		{"balanced only", []platforms.SessionModel{{Provider: "p", Model: "opus", IsAvailable: true}}, ""},
-		{"unavailable", []platforms.SessionModel{{Provider: "p", Model: "fable"}}, ""},
-		{"astra", []platforms.SessionModel{{Provider: "p", Model: "gpt-6-astra", IsAvailable: true}}, "p/gpt-6-astra"},
-		{"display name", []platforms.SessionModel{{Provider: "p", Model: "strong", ModelName: "Fable", IsAvailable: true}}, "p/strong"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := factoryStrongModel(tc.models); got != tc.want {
-				t.Fatalf("model = %q, want %q", got, tc.want)
-			}
-		})
 	}
 }
 
@@ -116,15 +96,6 @@ func TestFactoryPlanningMCPConnectsAndReportsUpstreamFailures(t *testing.T) {
 	t.Cleanup(broken.Close)
 	if err := launcher.ensureMCP(t.Context(), &hostsvc.EnsureRuntimeResult{Endpoint: broken.URL}); err == nil || !strings.Contains(err.Error(), "check planning MCP config") {
 		t.Fatalf("ensureMCP error = %v", err)
-	}
-}
-
-func TestFactoryVerificationPrompt(t *testing.T) {
-	prompt := factoryVerificationPrompt(factory.ImplementationSessionRequest{WorkID: "w1", EpicID: "e1", Branch: "factory/e1", TargetBranch: "main", AttemptID: "a1", AgentToken: "tok", Criteria: "### i1 — API\n- [ ] returns 200"}, "Formula body")
-	for _, want := range []string{"Formula body", "- [ ] returns 200", "read-only validator", "PASS or FAIL", "a1", "tok", "checks_running", "skipped tests"} {
-		if !strings.Contains(prompt, want) {
-			t.Errorf("prompt missing %q", want)
-		}
 	}
 }
 

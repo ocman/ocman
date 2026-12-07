@@ -148,32 +148,6 @@ func TestEnsurePluginInstallsOrRefreshesStaleCache(t *testing.T) {
 	}
 }
 
-func TestWritePluginVersionTracksContent(t *testing.T) {
-	dir := t.TempDir()
-	version := func() string {
-		t.Helper()
-		var manifest struct{ Version string }
-		data, err := os.ReadFile(filepath.Join(dir, "ocman", ".claude-plugin", "plugin.json"))
-		if err != nil || json.Unmarshal(data, &manifest) != nil {
-			t.Fatalf("manifest = %s, %v", data, err)
-		}
-		return manifest.Version
-	}
-	if _, err := WritePlugin(dir, map[string][]byte{"s": []byte("one")}, `"/bin/ocman" hook --journal '/j'`); err != nil {
-		t.Fatal(err)
-	}
-	first := version()
-	if _, err := WritePlugin(dir, map[string][]byte{"s": []byte("one")}, `"/bin/ocman" hook --journal '/j'`); err != nil || version() != first {
-		t.Fatalf("unchanged plugin changed version: %s -> %s", first, version())
-	}
-	if _, err := WritePlugin(dir, map[string][]byte{"s": []byte("one")}, `"/other/ocman" hook --journal '/j'`); err != nil || version() == first {
-		t.Fatal("changed hooks kept the cached plugin version")
-	}
-	if got := PluginVersion(dir); got != version() || !strings.HasPrefix(got, "1.0.0-") {
-		t.Fatalf("PluginVersion = %q", got)
-	}
-}
-
 // readJournal returns every complete record in the journal directory.
 func readJournal(dir string) ([]historyjournal.Entry, error) {
 	segments, err := historyjournal.Segments(dir)

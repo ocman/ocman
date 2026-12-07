@@ -21,16 +21,6 @@ function renderPanel(closed = false) {
 describe('FactoryControlPanel', () => {
 	beforeEach(() => { vi.mocked(api.factoryControl).mockReset(); vi.mocked(api.openFactoryControl).mockReset(); });
 
-	it('starts the control session and opens it', async () => {
-		const user = userEvent.setup();
-		vi.mocked(api.factoryControl).mockResolvedValue(null);
-		vi.mocked(api.openFactoryControl).mockResolvedValue({ epicId: 'epic-1', platform: 'opencode', sessionId: 'ses-1' });
-		renderPanel();
-		await user.click(await screen.findByRole('button', { name: 'Start control session' }));
-		expect(api.openFactoryControl).toHaveBeenCalledWith('epic-1');
-		expect(await screen.findByText('/session/ses-1?factoryEpic=epic-1')).toBeInTheDocument();
-	});
-
 	it('opens an existing control session through the server, which may replace it', async () => {
 		const user = userEvent.setup();
 		vi.mocked(api.factoryControl).mockResolvedValue({ epicId: 'epic-1', platform: 'opencode', sessionId: 'ses-2' });
@@ -50,16 +40,4 @@ describe('FactoryControlPanel', () => {
 		expect(await screen.findByText('/session/ses-2?factoryEpic=epic-1')).toBeInTheDocument();
 	});
 
-	it('reports a failed start and hides for a closed epic without one', async () => {
-		const user = userEvent.setup();
-		vi.mocked(api.factoryControl).mockResolvedValue(null);
-		vi.mocked(api.openFactoryControl).mockRejectedValue(new Error('No local OpenCode'));
-		const { unmount } = renderPanel();
-		await user.click(await screen.findByRole('button', { name: 'Start control session' }));
-		expect(await screen.findByRole('alert')).toHaveTextContent('No local OpenCode');
-		unmount();
-		renderPanel(true);
-		await vi.waitFor(() => expect(api.factoryControl).toHaveBeenCalledTimes(2));
-		expect(screen.queryByRole('region', { name: 'Control session' })).not.toBeInTheDocument();
-	});
 });

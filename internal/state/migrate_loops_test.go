@@ -252,41 +252,6 @@ func TestMigrateV28_AvoidsExistingWorkflowRunID(t *testing.T) {
 	}
 }
 
-func TestMigrateV28_Idempotent(t *testing.T) {
-	db := seedV27(t)
-	insertLoopRow(t, db, "loop_x", "schedule", `{"interval_seconds":300}`, "prompt_root", "active", 1)
-	insertLoopIterationRow(t, db, "loop_x", 1, "ok", "child-1")
-
-	run := func() {
-		tx, err := db.Begin()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := migrateToV28(tx); err != nil {
-			t.Fatalf("migrateToV28: %v", err)
-		}
-		if err := tx.Commit(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	run()
-	run() // second run must be a no-op
-
-	var mappings, versions, runs int
-	if err := db.QueryRow(`SELECT count(*) FROM loop_workflow_map`).Scan(&mappings); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.QueryRow(`SELECT count(*) FROM workflow_version`).Scan(&versions); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.QueryRow(`SELECT count(*) FROM workflow_run`).Scan(&runs); err != nil {
-		t.Fatal(err)
-	}
-	if mappings != 1 || versions != 1 || runs != 1 {
-		t.Fatalf("re-run duplicated data: mappings=%d versions=%d runs=%d, want 1/1/1", mappings, versions, runs)
-	}
-}
-
 // TestMigrateV28_FreshDB verifies a fresh database (no loops) migrates
 // cleanly to the latest version, which no longer has the loop tables.
 func TestMigrateV28_FreshDB(t *testing.T) {

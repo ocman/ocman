@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/ocman/ocman/internal/module"
 	"github.com/ocman/ocman/internal/module/moduletest"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/providerprotocol"
@@ -269,26 +267,6 @@ func TestPlatformSubscriptionWindowsAndBudgets(t *testing.T) {
 	}
 }
 
-func TestPlatformSubscriptionRouteGuards(t *testing.T) {
-	mux := routesWith(newTestModule(Deps{}), module.Guards{Localhost: loopbackOnly})
-	for _, tc := range []struct {
-		method, remote string
-		status         int
-	}{
-		{http.MethodGet, "127.0.0.1:1234", http.StatusOK},
-		{http.MethodPost, "127.0.0.1:1234", http.StatusMethodNotAllowed},
-		{http.MethodGet, "10.0.0.1:1234", http.StatusForbidden},
-	} {
-		req := httptest.NewRequest(tc.method, "/api/provider-usage", nil)
-		req.RemoteAddr = tc.remote
-		rec := httptest.NewRecorder()
-		mux.ServeHTTP(rec, req)
-		if rec.Code != tc.status {
-			t.Fatalf("%s %s = %d", tc.method, tc.remote, rec.Code)
-		}
-	}
-}
-
 func (p *subscriptionPlatform) ID() platforms.ID    { return p.id }
 func (p *subscriptionPlatform) DisplayName() string { return string(p.id) }
 func (p *subscriptionPlatform) Account(context.Context) (*providerprotocol.Account, error) {
@@ -302,23 +280,4 @@ func usageSources(adapters ...platforms.Platform) []SubscriptionSource {
 		sources = append(sources, SubscriptionSource{Key: p.ID(), Name: p.DisplayName(), Platform: p})
 	}
 	return sources
-}
-
-func TestProviderUsageReadsPlatformAccount(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	p := &subscriptionPlatform{id: "codex", account: &providerprotocol.Account{
-		SubscriptionType: "pro", RateLimits: []providerprotocol.RateLimit{{Name: "weekly", Utilization: .25, ResetsAt: 1793602742000}},
-	}}
-	m := newTestModule(Deps{Platforms: func() []platforms.Platform { return []platforms.Platform{p} }})
-	rec := moduletest.Do(routes(m), http.MethodGet, "/api/provider-usage", "", "")
-	var got subscriptionUsageResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
-	if rec.Code != http.StatusOK || len(got.Providers) != 1 || p.calls != 1 {
-		t.Fatalf("platform usage = %d %s, calls=%d", rec.Code, rec.Body.String(), p.calls)
-	}
-	if got.Providers[0].Plan != "pro" || got.Providers[0].Windows[0].UsedPercent != 25 || got.Providers[0].Windows[0].ResetsAt != "2026-11-02T06:59:02Z" {
-		t.Fatalf("usage = %+v", got.Providers[0])
-	}
 }

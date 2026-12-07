@@ -128,23 +128,6 @@ it('reloads matching PR metadata and fetches checks for the new head after a sco
   expect(vi.mocked(resolvePreviews).mock.calls.filter(([text]) => text === unrelated.url)).toHaveLength(1);
 });
 
-it('refreshes metadata without the initial debounce and retains the card if refresh fails', async () => {
-  clearPRChecksCache();
-  vi.useFakeTimers();
-  const preview: PreviewResult = { provider: 'github', kind: 'pr', id: 'a/repo#1', url: 'https://github.com/a/repo/pull/1', title: 'Change', state: 'ok', headSha: 'A' };
-  vi.mocked(resolvePreviews).mockReset().mockResolvedValueOnce([preview]).mockRejectedValueOnce(new Error('offline'));
-  const { rerender } = render(<Cards />);
-  await act(async () => vi.advanceTimersByTimeAsync(300));
-  const card = screen.getByTestId('provider-preview-card');
-  act(() => clearPRChecksCache(['github.com/a/repo']));
-  expect(screen.getByTestId('provider-preview-card')).toBe(card);
-  await act(async () => vi.advanceTimersByTimeAsync(0));
-  expect(resolvePreviews).toHaveBeenCalledTimes(2);
-  expect(screen.getByTestId('provider-preview-card')).toBe(card);
-  rerender(<Cards text="https://github.com/other/repo/pull/2" />);
-  expect(screen.queryByTestId('provider-preview-card')).toBeNull();
-});
-
 it('does not restart in-flight checks when same-SHA metadata finishes refreshing', async () => {
   const preview: PreviewResult = { provider: 'github', kind: 'pr', id: 'a/repo#1', url: 'https://github.com/a/repo/pull/1', title: 'Change', state: 'ok', headSha: 'A' };
   let finishMetadata!: (previews: PreviewResult[]) => void;

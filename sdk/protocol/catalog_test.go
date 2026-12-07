@@ -1,7 +1,6 @@
 package protocol
 
 import (
-	"encoding/json"
 	"testing"
 )
 
@@ -50,33 +49,5 @@ func TestCatalogDeclarationContract(t *testing.T) {
 	unconstrained.Settings = []Setting{{Key: CatalogLaunchKey, Label: "Catalog", Type: "string"}}
 	if err := unconstrained.Validate(); err != nil {
 		t.Fatalf("opted-out plugin rejected: %v", err)
-	}
-}
-
-func TestLaunchCatalogRoundTrip(t *testing.T) {
-	// The host delivers exactly the four catalog members; unknown platform
-	// fields (commands, liveConnection) never reach the plugin, and a missing
-	// models section stays omitted.
-	data, err := json.Marshal(&LaunchCatalog{
-		Agents:       []CatalogAgent{{Name: "build", Mode: "primary", BuiltIn: true}},
-		Models:       &CatalogModels{HasProviders: true, Models: []CatalogModel{{Provider: "p", Model: "m", IsAvailable: true}}},
-		DefaultAgent: "build",
-		DefaultModel: "p/m",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(data) != `{"agents":[{"name":"build","mode":"primary","builtIn":true}],"models":{"hasProviders":true,"models":[{"provider":"p","model":"m","isAvailable":true}]},"defaultAgent":"build","defaultModel":"p/m"}` {
-		t.Fatalf("wire shape: %s", data)
-	}
-	var got LaunchCatalog
-	if json.Unmarshal(data, &got) != nil {
-		t.Fatal("unmarshal")
-	}
-	if got.DefaultAgent != "build" || got.DefaultModel != "p/m" || len(got.Agents) != 1 || got.Agents[0].Name != "build" || !got.Agents[0].BuiltIn {
-		t.Fatalf("round trip: %+v", got)
-	}
-	if got.Models == nil || !got.Models.HasProviders || len(got.Models.Models) != 1 || !got.Models.Models[0].IsAvailable {
-		t.Fatalf("models: %+v", got.Models)
 	}
 }

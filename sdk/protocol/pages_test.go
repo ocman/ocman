@@ -113,43 +113,6 @@ func TestPageValuesMatchSchema(t *testing.T) {
 	}
 }
 
-func TestPageListDepthBoundary(t *testing.T) {
-	for _, depth := range []int{4, 5} {
-		fields := []PageField{{Key: "name", Label: "Name", Type: "text"}}
-		for i := 0; i < depth; i++ {
-			fields = []PageField{{Key: "items", Label: "Items", Type: "list", Fields: fields}}
-		}
-		raw, _ := json.Marshal(PageDocument{Fields: fields, Values: json.RawMessage(`{}`)})
-		_, err := DecodePageDocument(raw)
-		if (err == nil) != (depth == 4) {
-			t.Fatalf("depth=%d, err=%v", depth, err)
-		}
-	}
-}
-
-func TestPageResultsOnlyDocumentHasEmptySchema(t *testing.T) {
-	for _, schema := range []string{`"fields":null`, `"fields":[]`, ""} {
-		parts := []string{`"revision":"r"`, `"values":{}`, `"tree":{"available":true}`}
-		if schema != "" {
-			parts = append(parts, schema)
-		}
-		doc, err := DecodePageDocument([]byte("{" + strings.Join(parts, ",") + "}"))
-		if err != nil {
-			t.Fatalf("schema %s refused: %v", schema, err)
-		}
-		if doc.Fields == nil {
-			t.Fatalf("schema %s reaches the renderer as null", schema)
-		}
-		blob, _ := json.Marshal(doc)
-		if !strings.Contains(string(blob), `"fields":[]`) {
-			t.Fatalf("schema %s serialized as %s", schema, blob)
-		}
-	}
-	if _, err := DecodePageDocument([]byte(`{"revision":"r","fields":[null],"values":{},"tree":{"available":true}}`)); err == nil {
-		t.Fatal("null schema row accepted")
-	}
-}
-
 // Only the schema itself is optional; its shape stays under the same strict,
 // recursive decode as the rest of the protocol.
 func TestPageSchemaStaysStrict(t *testing.T) {

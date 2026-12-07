@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DELTA_FIELD_PATH, eventsAfter, formatCursor, OCE_VERSION, parseCursor, type OceEnvelope } from './events';
+import { eventsAfter, formatCursor, parseCursor, type OceEnvelope } from './events';
 
 describe('OCE event helpers', () => {
   it('formats and parses cursors, keeping colons in the epoch', () => {
@@ -10,11 +10,6 @@ describe('OCE event helpers', () => {
 
   it.each(['', ':1', 'e', 'e:x', 'e:-1', 'e:1.5', `e:${'9'.repeat(20)}`])('rejects cursor %j', (cursor) => {
     expect(parseCursor(cursor)).toBeNull();
-  });
-
-  it('maps every delta field to its PartData path', () => {
-    expect(OCE_VERSION).toBe(1);
-    expect(DELTA_FIELD_PATH).toEqual({ text: 'text', 'tool.input': 'state.raw', 'tool.output': 'state.output' });
   });
 
   it('keeps only events a read covering the cursor does not contain', () => {

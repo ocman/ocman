@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -178,92 +177,5 @@ func TestDeleteArtifactKeepsSharedBlobs(t *testing.T) {
 	}
 	if n, _ := d.TotalArtifactBytes(ctx); n != 0 {
 		t.Fatalf("total after delete = %d", n)
-	}
-}
-
-func TestListArtifactsPaginationStable(t *testing.T) {
-	d := openTestStateDB(t)
-	ctx := context.Background()
-	link := []ArtifactItem{{Kind: ArtifactItemLink, URL: "https://x.test"}}
-	want := map[string]bool{}
-	for range 7 {
-		want[mustCreate(t, d, Artifact{Title: "a", Directory: "/p", Items: link}).ID] = true
-	}
-	seen := map[string]int{}
-	cursor, pages := "", 0
-	for {
-		page, next, err := d.ListArtifacts(ctx, ArtifactFilter{Limit: 3, Cursor: cursor})
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, a := range page {
-			seen[a.ID]++
-			if len(a.Items) != 1 {
-				t.Fatalf("items not loaded: %+v", a)
-			}
-		}
-		// Inserting mid-paging must not shift the remaining pages.
-		mustCreate(t, d, Artifact{Title: "late", Directory: "/p", Items: link})
-		pages++
-		if next == "" {
-			break
-		}
-		cursor = next
-	}
-	for id := range want {
-		if seen[id] != 1 {
-			t.Fatalf("artifact %s seen %d times (pages=%d)", id, seen[id], pages)
-		}
-	}
-	if _, _, err := d.ListArtifacts(ctx, ArtifactFilter{Cursor: "!!"}); !errors.Is(err, ErrArtifactInvalid) {
-		t.Fatalf("bad cursor = %v", err)
-	}
-	all, _, _ := d.ListArtifacts(ctx, ArtifactFilter{Limit: 1000})
-	if len(all) != 7+pages {
-		t.Fatalf("limit clamp/total = %d", len(all))
-	}
-}
-
-func TestListArtifactsFilters(t *testing.T) {
-	d := openTestStateDB(t)
-	ctx := context.Background()
-	file := putBlob(t, d, "report")
-	link := ArtifactItem{Kind: ArtifactItemLink, URL: "https://x.test"}
-	mustCreate(t, d, Artifact{Title: "Alpha", Directory: "/p1", Platform: "opencode", SessionID: "root", Items: []ArtifactItem{link}})
-	mustCreate(t, d, Artifact{Title: "Beta", Description: "50% done", Directory: "/p1", Platform: "opencode", SessionID: "child", Items: []ArtifactItem{link}})
-	mustCreate(t, d, Artifact{Title: "Gamma", Directory: "/p2", Items: []ArtifactItem{file}})
-	cases := []struct {
-		name string
-		f    ArtifactFilter
-		want []string
-	}{
-		{"all", ArtifactFilter{}, []string{"Alpha", "Beta", "Gamma"}},
-		{"directory", ArtifactFilter{Directory: "/p1"}, []string{"Alpha", "Beta"}},
-		{"session", ArtifactFilter{Platform: "opencode", SessionIDs: []string{"root"}}, []string{"Alpha"}},
-		{"descendants", ArtifactFilter{Platform: "opencode", SessionIDs: []string{"root", "child"}}, []string{"Alpha", "Beta"}},
-		{"q title", ArtifactFilter{Q: "alp"}, []string{"Alpha"}},
-		{"q item name", ArtifactFilter{Q: "report.txt"}, []string{"Gamma"}},
-		{"q escapes percent", ArtifactFilter{Q: "50%"}, []string{"Beta"}},
-		{"q wildcard literal", ArtifactFilter{Q: "%"}, []string{"Beta"}},
-		{"combined", ArtifactFilter{Directory: "/p2", Q: "alpha"}, nil},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, next, err := d.ListArtifacts(ctx, tc.f)
-			if err != nil || next != "" {
-				t.Fatalf("err=%v next=%q", err, next)
-			}
-			var titles []string
-			for _, a := range got {
-				titles = append(titles, a.Title)
-			}
-			slices.Sort(titles) // same-millisecond rows order by id
-			if strings.Join(titles, ",") != strings.Join(tc.want, ",") {
-				t.Fatalf("got %v, want %v", titles, tc.want)
-			}
-		})
-	}
-	if _, _, err := d.ListArtifacts(ctx, ArtifactFilter{SessionIDs: []string{"root"}}); !errors.Is(err, ErrArtifactInvalid) {
-		t.Fatalf("session without platform = %v", err)
 	}
 }

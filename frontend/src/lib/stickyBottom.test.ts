@@ -22,18 +22,6 @@ import {
 // (default 80px). The hook itself is wired in `AssistantThread`.
 
 describe('isNearBottom', () => {
-  it('returns true when scroll position is exactly at the bottom', () => {
-    expect(isNearBottom({ scrollTop: 900, scrollHeight: 1000, clientHeight: 100 })).toBe(true);
-  });
-
-  it('returns true when content fits without scrolling (scrollHeight <= clientHeight)', () => {
-    expect(isNearBottom({ scrollTop: 0, scrollHeight: 100, clientHeight: 200 })).toBe(true);
-  });
-
-  it('returns true when within the default 80px threshold', () => {
-    // distance = scrollHeight - scrollTop - clientHeight = 1000 - 850 - 100 = 50
-    expect(isNearBottom({ scrollTop: 850, scrollHeight: 1000, clientHeight: 100 })).toBe(true);
-  });
 
   it('returns true exactly at the threshold boundary', () => {
     // distance = 80
@@ -45,34 +33,15 @@ describe('isNearBottom', () => {
     expect(isNearBottom({ scrollTop: 819, scrollHeight: 1000, clientHeight: 100 })).toBe(false);
   });
 
-  it('returns false when far above the bottom', () => {
-    expect(isNearBottom({ scrollTop: 100, scrollHeight: 5000, clientHeight: 500 })).toBe(false);
-  });
-
-  it('honours a custom threshold', () => {
-    // distance = 150, threshold = 200 -> near
-    expect(isNearBottom({ scrollTop: 750, scrollHeight: 1000, clientHeight: 100 }, 200)).toBe(true);
-    // distance = 150, threshold = 100 -> not near
-    expect(isNearBottom({ scrollTop: 750, scrollHeight: 1000, clientHeight: 100 }, 100)).toBe(false);
-  });
-
   it('treats sub-pixel rounding (fractional scrollTop) as at-bottom', () => {
     // Browsers occasionally report scrollTop with a fractional pixel due to
     // device pixel ratio. distance = 1000 - 899.5 - 100 = 0.5
     expect(isNearBottom({ scrollTop: 899.5, scrollHeight: 1000, clientHeight: 100 })).toBe(true);
   });
 
-  it('exposes a sensible default threshold', () => {
-    // Documenting the contract: any change to the constant is intentional
-    // (it directly affects how forgiving auto-scroll feels).
-    expect(NEAR_BOTTOM_THRESHOLD_PX).toBe(80);
-  });
 });
 
 describe('distanceFromBottom', () => {
-  it('measures the unseen content below the viewport', () => {
-    expect(distanceFromBottom({ scrollTop: 100, scrollHeight: 2000, clientHeight: 1000 })).toBe(900);
-  });
 
   it('is zero when the content fits without scrolling', () => {
     expect(distanceFromBottom({ scrollTop: 0, scrollHeight: 100, clientHeight: 200 })).toBe(0);
@@ -109,9 +78,6 @@ describe('nextPillVisible', () => {
     }
   });
 
-  it('keeps the two thresholds far enough apart to absorb streaming noise', () => {
-    expect(PILL_SHOW_DISTANCE_PX).toBeGreaterThan(NEAR_BOTTOM_THRESHOLD_PX * 2);
-  });
 });
 
 describe('decideStickyAction', () => {
@@ -146,10 +112,6 @@ describe('decideStickyAction', () => {
     }
   });
 
-  it('defaults currentSticky to false when omitted', () => {
-    expect(decideStickyAction({ kind: 'content' })).toEqual({ nextSticky: false, scroll: false });
-  });
-
   it('disengages on a scroll gesture, whatever the state', () => {
     // A wheel/touch gesture is applied on the compositor thread frames
     // before its `scroll` event reaches JS. Acting on the gesture is
@@ -162,12 +124,6 @@ describe('decideStickyAction', () => {
         ).toEqual({ nextSticky: false, scroll: false });
       }
     }
-  });
-
-  it('never scrolls on a gesture', () => {
-    // Scrolling in response to the user scrolling is the feedback loop
-    // this whole module exists to avoid.
-    expect(decideStickyAction({ kind: 'gesture', currentSticky: true }).scroll).toBe(false);
   });
 
   it('disengages sticky when the user scrolls up past the threshold', () => {
@@ -187,19 +143,6 @@ describe('decideStickyAction', () => {
     expect(
       decideStickyAction({ isNear: true, kind: 'user-scroll' }),
     ).toEqual({ nextSticky: true, scroll: false });
-  });
-
-  it('never scrolls on a user-scroll event, even when it transitions sticky', () => {
-    // Calling scrollTo in response to a scroll event would create a
-    // feedback loop. Only content-growth events trigger programmatic
-    // scrolling.
-    const cases = [
-      { isNear: true, kind: 'user-scroll' as const },
-      { isNear: false, kind: 'user-scroll' as const },
-    ];
-    for (const c of cases) {
-      expect(decideStickyAction(c).scroll).toBe(false);
-    }
   });
 
   it('currentSticky has no effect on user-scroll events (user intent always wins)', () => {

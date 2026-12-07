@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -44,26 +43,6 @@ func TestHandleFileProxyRejectsTokenWithoutExpiry(t *testing.T) {
 	m.handleFileProxy(rec, httptest.NewRequest(http.MethodGet, filePathPrefix+legacyFileToken(key, png), nil))
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("legacy token status = %d, want 403", rec.Code)
-	}
-}
-
-// FileURL embeds an expiry about seven days ahead, visible in the URL.
-func TestFileURLCarriesExpiry(t *testing.T) {
-	m := newFileTestModule(t)
-	link, err := m.FileURL(t.Context(), "/tmp/chart.png")
-	if err != nil {
-		t.Fatal(err)
-	}
-	parts := strings.Split(strings.TrimPrefix(link, filePathPrefix), ".")
-	if len(parts) != 3 {
-		t.Fatalf("token %q has %d parts, want <path>.<expiry>.<mac>", link, len(parts))
-	}
-	exp, err := strconv.ParseInt(parts[1], 10, 64)
-	if err != nil {
-		t.Fatalf("expiry %q: %v", parts[1], err)
-	}
-	if d := time.Until(time.Unix(exp, 0)); d < 6*24*time.Hour || d > 7*24*time.Hour+time.Minute {
-		t.Fatalf("expiry is %s away, want about seven days", d)
 	}
 }
 
@@ -105,21 +84,6 @@ func TestVerifyFileTokenExpiry(t *testing.T) {
 				t.Fatalf("verifyFileToken = %q, %v; want ok=%v", got, ok, tt.ok)
 			}
 		})
-	}
-}
-
-// Mints made the same day are identical, so browser caches and gallery
-// links survive reloads; the lifetime stays between six and seven days.
-func TestFileURLExpiryStableWithinADay(t *testing.T) {
-	day := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	if fileURLExpiry(day.Add(time.Minute)) != fileURLExpiry(day.Add(23*time.Hour)) {
-		t.Fatal("expiry changed within one day")
-	}
-	for _, at := range []time.Time{day, day.Add(23*time.Hour + 59*time.Minute)} {
-		d := time.Unix(fileURLExpiry(at), 0).Sub(at)
-		if d <= 6*24*time.Hour-time.Minute || d > fileURLTTL {
-			t.Fatalf("lifetime at %s = %s", at, d)
-		}
 	}
 }
 

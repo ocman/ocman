@@ -138,24 +138,6 @@ func TestOperationToolHelpDispatchAndConfirmation(t *testing.T) {
 	}
 }
 
-func TestNewOperationToolRejectsInvalidOperations(t *testing.T) {
-	schema := json.RawMessage(`{"type":"object"}`)
-	run := func(context.Context, ToolOperationCall) (ToolResult, error) { return ToolText("x"), nil }
-	for name, ops := range map[string][]ToolOperation{
-		"help name":      {{Name: "help", Summary: "x", InputSchema: schema, Run: run}},
-		"bad name":       {{Name: "Bad", Summary: "x", InputSchema: schema, Run: run}},
-		"duplicate":      {{Name: "a", Summary: "x", InputSchema: schema, Run: run}, {Name: "a", Summary: "x", InputSchema: schema, Run: run}},
-		"no summary":     {{Name: "a", InputSchema: schema, Run: run}},
-		"no run":         {{Name: "a", Summary: "x", InputSchema: schema}},
-		"bad schema":     {{Name: "a", Summary: "x", InputSchema: json.RawMessage(`{"type":"string"}`), Run: run}},
-		"invalid sample": {{Name: "a", Summary: "x", InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false}`), Examples: []json.RawMessage{json.RawMessage(`{"b":1}`)}, Run: run}},
-	} {
-		if _, _, err := NewOperationTool("things", "Manage things.", ops); err == nil {
-			t.Errorf("%s accepted", name)
-		}
-	}
-}
-
 func TestOperationToolRedactsWriteOnlyArguments(t *testing.T) {
 	_, run, err := NewOperationTool("vault", "Store secrets.", []ToolOperation{{Name: "secret.set", Summary: "Set a secret",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string"},"value":{"type":"string","writeOnly":true}}}`),

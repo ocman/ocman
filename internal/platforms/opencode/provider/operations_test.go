@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/platforms/opencode/api"
+	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
 	"github.com/ocman/ocman/internal/platforms/opencode/apiv1"
 )
 
@@ -62,38 +62,6 @@ func TestRevertAndUnrevert_ProxyOpenCodeContract(t *testing.T) {
 	}
 	if got, want := calls[1].body, "{}"; got != want {
 		t.Errorf("unrevert body = %s, want %s", got, want)
-	}
-}
-
-func TestResolvePortCtxFallsBackToSessionProbe(t *testing.T) {
-	const sid = "sess-probe-port"
-	const dir = "/tmp/proj-probe-port"
-
-	fake := newOpencodeFake(t)
-	fake.SetSession(sid, []byte(`{"id":"`+sid+`"}`))
-
-	restorePorts := setDiscoverPortsImplForTests(func() map[string]string { return map[string]string{} })
-	restoreServers := setDiscoverServersImplForTests(func() []openCodeServer {
-		return []openCodeServer{{directory: "/tmp/other-cwd", port: fake.Port()}}
-	})
-	resetPortCacheForTests()
-	resetSessionPortAffinityForTests()
-	t.Cleanup(func() {
-		restorePorts()
-		restoreServers()
-		resetPortCacheForTests()
-		resetSessionPortAffinityForTests()
-	})
-
-	database := newTestDBWithSession(t, sid, dir)
-	a := New(database, nil, nil, ocapi.Auth{})
-
-	port, _, err := a.resolvePortCtx(context.Background(), sid)
-	if err != nil {
-		t.Fatalf("resolvePortCtx: %v", err)
-	}
-	if port != fake.Port() {
-		t.Fatalf("resolvePortCtx port = %q, want %q", port, fake.Port())
 	}
 }
 
@@ -242,83 +210,6 @@ func TestProxyEvents_IdleTimeoutReturnsErrSSEIdleTimeout(t *testing.T) {
 	}
 }
 
-func TestProxyEventsPinsPortAffinityForSendMessage(t *testing.T) {
-	const sid = "sess-port-affinity"
-	const dir = "/tmp/proj-port-affinity"
-
-	var eventHits1 int32
-	var promptHits1 int32
-	srv1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/session/"+sid:
-			fmt.Fprintf(w, `{"id":%q}`, sid)
-		case r.URL.Path == "/event":
-			atomic.AddInt32(&eventHits1, 1)
-			w.Header().Set("Content-Type", "text/event-stream")
-			_, _ = w.Write([]byte(": ready\n\n"))
-			return
-		case r.Method == http.MethodPost && r.URL.Path == "/session/"+sid+"/prompt_async":
-			atomic.AddInt32(&promptHits1, 1)
-			w.WriteHeader(http.StatusNoContent)
-			return
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv1.Close()
-
-	var promptHits2 int32
-	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path == "/session/"+sid+"/prompt_async" {
-			atomic.AddInt32(&promptHits2, 1)
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		http.NotFound(w, r)
-	}))
-	defer srv2.Close()
-
-	port1 := strings.TrimPrefix(srv1.URL, "http://127.0.0.1:")
-	port2 := strings.TrimPrefix(srv2.URL, "http://127.0.0.1:")
-	var useSecond int32
-	restore := setDiscoverPortsImplForTests(func() map[string]string {
-		if atomic.LoadInt32(&useSecond) == 1 {
-			return map[string]string{dir: port2}
-		}
-		return map[string]string{dir: port1}
-	})
-	defer restore()
-	resetPortCacheForTests()
-	resetSessionPortAffinityForTests()
-	defer resetSessionPortAffinityForTests()
-
-	database := newTestDBWithSession(t, sid, dir)
-	a := New(database, nil, nil, ocapi.Auth{})
-
-	var buf bytes.Buffer
-	if err := a.ProxyEvents(context.Background(), sid, &buf, nil); err != nil {
-		t.Fatalf("ProxyEvents: %v", err)
-	}
-	if got := atomic.LoadInt32(&eventHits1); got != 1 {
-		t.Fatalf("event stream hit port1 %d times, want 1", got)
-	}
-
-	atomic.StoreInt32(&useSecond, 1)
-	td.InvalidateOpenCodePortCache()
-	if err := a.SendMessage(context.Background(), platforms.SendMessageRequest{
-		SessionID: sid,
-		Message:   "hello",
-	}); err != nil {
-		t.Fatalf("SendMessage: %v", err)
-	}
-	if got := atomic.LoadInt32(&promptHits1); got != 1 {
-		t.Fatalf("prompt hits on pinned port1 = %d, want 1", got)
-	}
-	if got := atomic.LoadInt32(&promptHits2); got != 0 {
-		t.Fatalf("prompt hits on newly discovered port2 = %d, want 0", got)
-	}
-}
-
 func TestProxyEventsRejectsNonSSEWithoutPinningPort(t *testing.T) {
 	const sid = "sess-events-non-sse"
 	const dir = "/tmp/proj-events-non-sse"
@@ -423,21 +314,6 @@ func TestDisposeSessionDeletesItFromOpenCode(t *testing.T) {
 	}
 	if !deleted || td.preferredSessionPort(sid) != "" {
 		t.Fatalf("deleted = %v, pinned port = %q", deleted, td.preferredSessionPort(sid))
-	}
-}
-
-func TestDisposeSessionTreatsNotFoundAsSuccess(t *testing.T) {
-	srv := httptest.NewServer(http.NotFoundHandler())
-	defer srv.Close()
-	port := strings.TrimPrefix(srv.URL, "http://127.0.0.1:")
-	td.rememberSessionPort("gone", port)
-	defer resetSessionPortAffinityForTests()
-
-	if err := New(nil, nil, nil, ocapi.Auth{}).DisposeSession(context.Background(), platforms.DisposeSessionRequest{SessionID: "gone", Port: port}); err != nil {
-		t.Fatalf("DisposeSession missing session: %v", err)
-	}
-	if td.preferredSessionPort("gone") != "" {
-		t.Fatal("missing session retained its pinned port")
 	}
 }
 

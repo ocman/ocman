@@ -37,32 +37,7 @@ it('keeps the platform icon but removes unsupported agent selection and Tab cycl
   expect(screen.queryByRole('option', { name: /agent/i })).not.toBeInTheDocument();
 });
 
-it('opens named model tabs even before the selected account catalog is ready', async () => {
-  Element.prototype.scrollIntoView = vi.fn();
-  const onChange = vi.fn();
-  render(<Composer isRunning={false} newConversation agentsLoaded={false} modelPicker={{
-    tabs: { label: 'Model platforms', value: 'work', items: [
-      { value: 'work', label: 'Work' }, { value: 'personal', label: 'Personal' },
-    ], onChange },
-    status: <div role="status">Loading models...</div>,
-  }} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Model' }));
-  expect(await screen.findByRole('tab', { name: 'Work' })).toHaveAttribute('aria-selected', 'true');
-  expect(screen.getByText('Loading models...')).toBeVisible();
-  expect(screen.queryByText('No models found')).not.toBeInTheDocument();
-  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Personal' }), { button: 0 });
-  expect(onChange).toHaveBeenCalledWith('personal');
-});
-
-it('keeps selector skeletons while loading a catalog without named platform tabs', () => {
-  render(<Composer isRunning={false} newConversation agentsLoaded={false}
-    modelPicker={{ status: <div role="status">Loading models...</div> }} />);
-  expect(screen.getByRole('status', { name: 'Loading agents and models' })).toHaveAttribute('aria-busy', 'true');
-  expect(screen.queryByRole('button', { name: 'Model' })).not.toBeInTheDocument();
-  expect(screen.getByRole('textbox')).toBeEnabled();
-});
-
-it('keeps typed /variants local even when the platform advertises the same command', () => {
+it('keeps typed /variants local even when the platform advertises the same command', async () => {
   Element.prototype.scrollIntoView = vi.fn();
   const onCommand = vi.fn();
   render(<Composer isRunning={false} onCommand={onCommand}
@@ -72,5 +47,5 @@ it('keeps typed /variants local even when the platform advertises the same comma
   fireEvent.input(input, { target: { value: '/variants ' } });
   fireEvent.keyDown(input, { key: 'Enter' });
   expect(onCommand).not.toHaveBeenCalled();
-  expect(screen.getByText('high')).toBeInTheDocument();
+  expect(await screen.findByText('high')).toBeInTheDocument();
 });

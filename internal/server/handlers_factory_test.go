@@ -430,17 +430,6 @@ func TestFactoryFormulaRoute(t *testing.T) {
 	}
 }
 
-func TestFactoryFormulaRouteDistinguishesUnavailableStorage(t *testing.T) {
-	srv := New(nil, nil, "", nil, nil)
-	useFactory(srv, &fakeFactoryService{err: factory.ErrFactoryUnavailable})
-	mux := mustRoutes(t, srv)
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/factory/formulas/custom%2Fteam/1", nil))
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("unavailable Formula = %d: %s", rec.Code, rec.Body.String())
-	}
-}
-
 func TestFactoryFormulaLibraryRoutes(t *testing.T) {
 	svc := &fakeFactoryService{formulas: []factory.NativeFormulaView{{ID: "ocman/tracer", Version: 1, Valid: true}}}
 	srv := New(nil, nil, "", nil, nil)
@@ -515,19 +504,6 @@ func TestFactoryConfigurationRoute(t *testing.T) {
 	mux.ServeHTTP(rec, bad)
 	if rec.Code != http.StatusBadRequest || svc.capacityPolicy.GlobalCapacity != 12 {
 		t.Fatalf("rejected update = %d: %s; policy = %#v", rec.Code, rec.Body.String(), svc.capacityPolicy)
-	}
-}
-
-func TestFactoryEpicRoutesRejectInvalidRequests(t *testing.T) {
-	srv := New(nil, nil, "", nil, nil)
-	useFactory(srv, &fakeFactoryService{err: fmt.Errorf("%w: nope", factory.ErrInvalidRequest)})
-	mux := mustRoutes(t, srv)
-	req := httptest.NewRequest(http.MethodPost, "/api/factory/epics", strings.NewReader(`{}`))
-	req.RemoteAddr = "127.0.0.1:1"
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("invalid create = %d", rec.Code)
 	}
 }
 

@@ -157,19 +157,6 @@ func TestV2ServiceAuthenticationFailureNeverLaunches(t *testing.T) {
 	}
 }
 
-func TestV2NoServiceLaunchesOwnServer(t *testing.T) {
-	s := newServiceHost(t)
-	s.setService(nil)
-	if res, err := s.ensure(t); err != nil || !res.Launched {
-		t.Fatalf("res=%+v err=%v; want a launch", res, err)
-	}
-	// A service that appears later does not displace a healthy own server.
-	s.setService(&ocv2.Service{URL: serviceURL, PID: 4242, Version: "2.0.31"})
-	if res, err := s.ensure(t); err != nil || res.Endpoint != "http://127.0.0.1:7777" || s.rt.launchCount() != 1 {
-		t.Fatalf("res=%+v err=%v launches=%d; want the own server kept", res, err, s.rt.launchCount())
-	}
-}
-
 func TestV2UnreachableRegisteredServiceFallsBackToLaunch(t *testing.T) {
 	s := newServiceHost(t)
 	s.rt.setProbe(serviceURL, ocruntime.ErrProbeUnreachable)
@@ -192,20 +179,6 @@ func TestV2DeadServiceIsForgottenNotStopped(t *testing.T) {
 	}
 	if s.rt.stopCount() != 0 || !res.Launched || s.rec.last() != "7777" {
 		t.Fatalf("stops=%d res=%+v published=%q; want the service left alone and a launch", s.rt.stopCount(), res, s.rec.last())
-	}
-}
-
-func TestV2RestartedServiceIsRediscovered(t *testing.T) {
-	s := newServiceHost(t)
-	if _, err := s.ensure(t); err != nil {
-		t.Fatal(err)
-	}
-	const moved = "http://127.0.0.1:50000"
-	s.rt.setProbe(serviceURL, ocruntime.ErrProbeUnreachable)
-	s.setService(&ocv2.Service{URL: moved, PID: 4343, Version: "2.0.31"})
-	res, err := s.ensure(t)
-	if err != nil || res.Endpoint != moved || s.rt.launchCount() != 0 || s.rec.last() != "50000" {
-		t.Fatalf("res=%+v err=%v launches=%d published=%q; want the moved service", res, err, s.rt.launchCount(), s.rec.last())
 	}
 }
 

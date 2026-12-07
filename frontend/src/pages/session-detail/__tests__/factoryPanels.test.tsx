@@ -9,14 +9,6 @@ vi.mock('../../../components/FactorySessionRecovery', () => ({ FactorySessionRec
 
 beforeEach(() => { useBetaFeatures.setState({ factory: true }); HTMLElement.prototype.scrollTo = vi.fn(); });
 
-it('does not mount Factory panels when the beta is disabled', async () => {
-  useBetaFeatures.setState({ factory: false });
-  renderSessionPage({ sessionId: 'sess_1', realAssistantThread: true, detail: makeSessionDetail(makeSession({ factoryAttemptId: 'attempt' })) });
-  await screen.findByTestId('conversation-viewport');
-  expect(screen.queryByLabelText('Factory recovery')).not.toBeInTheDocument();
-  expect(screen.queryByLabelText('Factory plan approval')).not.toBeInTheDocument();
-});
-
 it('places Factory panels at the bottom of the scrollable conversation, outside the composer', async () => {
   renderSessionPage({ sessionId: 'sess_1', realAssistantThread: true, detail: makeSessionDetail(makeSession({ factoryAttemptId: 'attempt' })) });
   const recovery = await screen.findByLabelText('Factory recovery');

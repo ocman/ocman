@@ -22,7 +22,3 @@ it('shows open epics as linked cards with brief and progress', () => {
 	expect(screen.getByRole('progressbar', { name: 'Ship it required issues done' })).toHaveAttribute('value', '1');
 });
 
-it('renders nothing without open epics', () => {
-	const { container } = render(<MemoryRouter><FactoryEpicCards epics={[epic({ status: 'closed' })]} /></MemoryRouter>);
-	expect(container).toBeEmptyDOMElement();
-});

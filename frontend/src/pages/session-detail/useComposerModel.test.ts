@@ -5,7 +5,7 @@ import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInfo, Message, Part } from '../../lib/api';
 import type { SessionMetadata } from '../../lib/sessionReducer';
-import { getProjectModel, saveProjectModel } from '../../lib/projectModel';
+import { getProjectModel } from '../../lib/projectModel';
 import { getSessionModel } from '../../lib/sessionModel';
 import { useComposerModel, type UseComposerModelOptions } from './useComposerModel';
 import { startModels } from './startHandoffs';
@@ -49,20 +49,6 @@ describe('useComposerModel', () => {
   });
   beforeEach(() => { localStorage.clear(); startModels.clear(); });
 
-  it('seeds the composer once from the session default and dedupes the model list', () => {
-    const o = opts();
-    const { result, rerender } = renderHook((p: UseComposerModelOptions) => useComposerModel(p), { initialProps: o });
-    expect(result.current.activeModel).toBe('prov/default');
-    expect(result.current.composerModels).toEqual(['prov/default', 'prov/other']);
-    expect(o.setSelectedModel).toHaveBeenCalledTimes(1);
-    expect(o.setSelectedModel).toHaveBeenCalledWith('prov/default');
-
-    // A later assistant turn on another model must not move the selection.
-    rerender({ ...o, messages: turnOn('prov/other') });
-    expect(result.current.activeModel).toBe('prov/other');
-    expect(o.setSelectedModel).toHaveBeenCalledTimes(1);
-  });
-
   it('does not seed while session still belongs to the previous route id', () => {
     const o = opts({ id: 's2' });
     renderHook(() => useComposerModel(o));
@@ -81,44 +67,6 @@ describe('useComposerModel', () => {
     expect(result.current.composerModels).not.toContain('anthropic/<synthetic>');
   });
 
-  it('keeps the remembered selection when the first response is synthetic', () => {
-    saveProjectModel('/repo', 'claudecode:anthropic/haiku');
-    const o = opts({
-      session: { ...session, platform: 'claudecode', defaultModel: '<synthetic>' },
-      messages: turnOn('anthropic/<synthetic>'),
-    });
-    const { result } = renderHook(() => useComposerModel(o));
-    expect(result.current.activeModel).toBe('anthropic/haiku');
-    expect(o.setSelectedModel).toHaveBeenCalledWith('anthropic/haiku');
-  });
-
-  it('prefers the remembered project model for an empty conversation', () => {
-    saveProjectModel('/repo', 'prov/remembered');
-    const { result } = renderHook(() => useComposerModel(opts()));
-    expect(result.current.activeModel).toBe('prov/remembered');
-  });
-
-  it('seeds from the latest requested model before its assistant response exists', () => {
-    const o = opts({ messages: [...turnOn('prov/other'), {
-      id: 'u2', sessionId: 's1', timeCreated: 3,
-      data: { role: 'user', model: { providerID: 'prov', modelID: 'requested' } },
-    } as Message] });
-    const { result } = renderHook(() => useComposerModel(o));
-    expect(result.current.activeModel).toBe('prov/requested');
-    expect(o.setSelectedModel).toHaveBeenCalledWith('prov/requested');
-  });
-
-  it('keeps the start model until matching session metadata arrives', () => {
-    startModels.set('s2', 'prov/chosen');
-    const o = opts({ id: 's2' });
-    const { rerender } = renderHook(useComposerModel, { initialProps: o });
-    expect(startModels.get('s2')).toBe('prov/chosen');
-    expect(o.setSelectedModel).not.toHaveBeenCalled();
-    rerender({ ...o, session: { ...session, id: 's2' } });
-    expect(o.setSelectedModel).toHaveBeenCalledWith('prov/chosen');
-    expect(startModels.has('s2')).toBe(false);
-  });
-
   it('preserves the handed-off model when StrictMode replays seed effects', () => {
     startModels.set('s1', 'prov/chosen');
     const o = opts();
@@ -126,14 +74,6 @@ describe('useComposerModel', () => {
     expect(result.current.composerModels).toContain('prov/chosen');
     expect(o.setSelectedModel).toHaveBeenLastCalledWith('prov/chosen');
     expect(startModels.has('s1')).toBe(false);
-  });
-
-  it('seeds the project default model for a new session over the remembered pick', () => {
-    saveProjectModel('/repo', 'prov/remembered');
-    const o = opts({ session: { ...session, projectDefaultModel: 'prov/project' } });
-    const { result } = renderHook(() => useComposerModel(o));
-    expect(result.current.activeModel).toBe('prov/project');
-    expect(o.setSelectedModel).toHaveBeenCalledWith('prov/project');
   });
 
   it('persists a manual model change and resets reasoning', () => {

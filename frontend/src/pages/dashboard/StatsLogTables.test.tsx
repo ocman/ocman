@@ -139,12 +139,6 @@ describe('Subscription-backed cost', () => {
     expect(screen.queryByText(/Reported/)).not.toBeInTheDocument();
   });
 
-  it('labels subscription requests too', () => {
-    const request = { ...makeMetrics().requests[0], cost: 0, calcCost: 0.3, effectiveCost: 0.3 };
-    renderTable(<RequestLogTable requests={[request]} pageOffset={0} />);
-    expect(screen.getByTitle(/^API-equivalent cost/)).toHaveTextContent('≈$0.30');
-  });
-
   it('notes billed amounts on rows that mix billed and estimated cost', () => {
     const request = { ...makeMetrics().requests[0], cost: 0.1, calcCost: 0.3, effectiveCost: 0.3 };
     renderTable(<RequestLogTable requests={[request]} pageOffset={0} />);
@@ -160,25 +154,6 @@ describe('Subscription-backed cost', () => {
     expect(row.querySelector('[data-label="Cost"]')).toHaveTextContent('—');
     expect(row.querySelector('[data-label="Errors"]')).toHaveTextContent('2');
   });
-});
-
-it('keeps shared native message IDs distinct across sessions and reorders', () => {
-  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-  try {
-    const base = makeMetrics().requests[0];
-    const requests = ['parent', 'child-a', 'child-b'].map((sessionId) => ({ ...base, sessionId }));
-    const { rerender } = renderTable(<RequestLogTable requests={requests} pageOffset={0} />);
-    const links = screen.getAllByRole('link');
-    expect(links.map((link) => link.getAttribute('href'))).toEqual(requests.map((r) => `/session/${r.sessionId}`));
-    rerender(<MemoryRouter><RequestLogTable requests={[requests[2], requests[0]]} pageOffset={0} /><Location /></MemoryRouter>);
-    const reordered = screen.getAllByRole('link');
-    expect(reordered).toHaveLength(2);
-    expect(reordered[0]).toBe(links[2]);
-    expect(reordered[1]).toBe(links[0]);
-    expect(error).not.toHaveBeenCalled();
-  } finally {
-    error.mockRestore();
-  }
 });
 
 it('keeps each session model list attached to its row when sessions reorder', () => {

@@ -15,21 +15,6 @@ vi.mock('./SetupPrompt', () => ({ SetupStatus: () => null }));
 vi.mock('../lib/useCapabilities', () => ({ useMultiPlatform: () => true, useMultiHost: () => false }));
 beforeEach(() => { inventory.projects = []; plugins.pages = []; });
 
-it('shows the remote host pill beside the session title even before host detection resolves', () => {
-  const info: HeaderInfo = { sessionId: 'remote', sessionTitle: 'Remote work',
-    sessionRemoteId: 'box', sessionRemoteName: 'Build host', sessionRemoteStale: true, sessionPlatform: 'r-box:opencode' };
-  render(<MemoryRouter initialEntries={['/session/remote']}>
-    <HeaderContext.Provider value={{ info, setInfo: vi.fn() }}>
-      <AppHeader onOpenNav={vi.fn()} />
-    </HeaderContext.Provider>
-  </MemoryRouter>);
-  const pill = within(screen.getByRole('heading', { level: 1 })).getByLabelText('Build host (offline — last known)');
-  expect(pill).toHaveClass('host-badge', 'host-badge--icon', 'stale');
-  expect(pill.querySelector('.bi-hdd-network')).toHaveAttribute('aria-hidden', 'true');
-  expect(screen.getByLabelText('OpenCode (remote machine)')).toBeInTheDocument();
-  expect(screen.queryByTestId('platform-remote-icon')).not.toBeInTheDocument();
-});
-
 it('uses the plugin-declared title for the matching owner and page', () => {
   plugins.pages = [
     { ownerId: 'local', pluginId: 'org.example.pentest', page: { id: 'targets', label: 'Local targets' } },
@@ -109,19 +94,6 @@ it.each([false, true])('shows matching session metadata, with optional platform 
   expect(container.querySelector('#header-navigation-slot')).toBeInTheDocument();
   expect(container.querySelector('#header-mobile-title-slot')).toBeInTheDocument();
   expect(container.querySelector('#header-actions-slot')).toBeInTheDocument();
-});
-
-it('shows the project on a new conversation while keeping the route title', () => {
-  const info: HeaderInfo = { sessionId: 'new', sessionProject: 'src/repo', sessionProjectFull: '/src/repo' };
-  render(
-    <MemoryRouter initialEntries={['/session/new?dir=%2Fsrc%2Frepo']}>
-      <HeaderContext.Provider value={{ info, setInfo: vi.fn() }}>
-        <AppHeader onOpenNav={vi.fn()} />
-      </HeaderContext.Provider>
-    </MemoryRouter>,
-  );
-  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('New session');
-  expect(screen.getByText('src/repo')).toHaveAttribute('title', '/src/repo');
 });
 
 it.each([

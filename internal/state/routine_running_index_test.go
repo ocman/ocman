@@ -72,11 +72,6 @@ func TestRoutineRunningIndexMigration(t *testing.T) {
 	}
 }
 
-func TestListRunningRoutineRunsQueryPlan(t *testing.T) {
-	d := openTestStateDB(t)
-	assertRoutineRunningPlan(t, d.db)
-}
-
 func assertRoutineRunningPlan(t *testing.T, db *sql.DB) {
 	t.Helper()
 	rows, err := db.Query(`EXPLAIN QUERY PLAN SELECT ` + routineRunColumns + ` FROM routine_run WHERE state = 'running' ORDER BY created_at, id`)

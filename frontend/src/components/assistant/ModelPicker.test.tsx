@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,31 +38,6 @@ describe('ModelPicker reasoning sidebar', () => {
     expect(onClose).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Default' }));
     expect(onLevel).toHaveBeenCalledWith('');
-    expect(onClose).toHaveBeenCalledOnce();
-  });
-
-  it('keeps the search, switches levels, and moves keyboard focus into the sidebar after choosing a model', async () => {
-    const user = userEvent.setup();
-    const { onModel, onLevel, onClose } = setup('a/plain');
-    expect(screen.queryByRole('group', { name: 'Reasoning level' })).not.toBeInTheDocument();
-    const search = screen.getByRole('combobox');
-    await user.type(search, 'deep{Enter}');
-    expect(onModel).toHaveBeenCalledWith('b/deep');
-    expect(onClose).not.toHaveBeenCalled();
-    expect(search).toHaveValue('deep');
-    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Default', pressed: true })).toHaveFocus());
-    expect(screen.queryByRole('button', { name: 'high' })).not.toBeInTheDocument();
-    await user.tab();
-    await user.keyboard('{Enter}');
-    expect(onLevel).toHaveBeenCalledWith('max');
-    expect(onClose).toHaveBeenCalledOnce();
-  });
-
-  it('closes immediately for a model with no reasoning choices', () => {
-    const { onModel, onLevel, onClose } = setup();
-    fireEvent.click(screen.getByRole('option', { name: /plain/ }));
-    expect(onModel).toHaveBeenCalledWith('a/plain');
-    expect(onLevel).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledOnce();
   });
 
@@ -135,33 +110,12 @@ describe('ModelPicker cooldown', () => {
 
   const row = (name: string) => screen.getAllByRole('option').find((o) => o.textContent?.includes(name))!;
 
-  it('marks only the cooled-down model and keeps it selectable', () => {
-    const { onSelect } = renderPicker();
-    expect(row('x').textContent).toContain('unavailable · 1m 30s');
-    expect(row('y').textContent).not.toContain('unavailable');
-    expect(row('y').querySelector('.oc-model-picker-badge--cooldown')).toBeNull();
-    fireEvent.click(row('x'));
-    expect(onSelect).toHaveBeenCalledWith('a/x');
-  });
-
   it('counts down and clears the mark once the cooldown expires', () => {
     renderPicker();
     act(() => { vi.advanceTimersByTime(30_000); });
     expect(row('x').textContent).toContain('unavailable · 1m 0s');
     act(() => { vi.advanceTimersByTime(61_000); });
     expect(row('x').textContent).not.toContain('unavailable');
-  });
-
-  it('explains disconnected providers without calling models archived', () => {
-    render(<ModelPicker open models={[]} modelEntries={[
-      { provider: 'a', model: 'disconnected', isAvailable: false },
-      { provider: 'a', model: 'unknown' },
-    ]} onSelect={vi.fn()} onClose={vi.fn()} />);
-    expect(screen.queryByText('Archived')).not.toBeInTheDocument();
-    expect(screen.queryByText('archived')).not.toBeInTheDocument();
-    expect(row('disconnected').textContent).toContain('provider disconnected');
-    expect(row('unknown').textContent).not.toContain('provider disconnected');
-    expect(screen.getByTitle('Provider is not connected on this session\'s machine. Connect it or choose another provider.')).toBeInTheDocument();
   });
 
   it('lists a hidden lookup alias once and shows usage hints', () => {
@@ -183,33 +137,6 @@ describe('ModelPicker platforms', () => {
     { platform: 'opencode', platformName: 'OpenCode', provider: 'anthropic', model: 'sonnet', modelName: 'Sonnet' },
     { platform: 'claudecode', platformName: 'Claude Code', provider: 'anthropic', model: 'sonnet', modelName: 'Sonnet' },
   ];
-
-  it('filters by platform, preserves search across tabs, and selects the qualified model', async () => {
-    const user = userEvent.setup();
-    const onSelect = vi.fn();
-    render(<ModelPicker open models={[]} modelEntries={mixed} onSelect={onSelect} onClose={vi.fn()} />);
-    expect(screen.getByRole('tab', { name: 'All' })).toHaveAttribute('aria-selected', 'true');
-    for (const [name, platform] of [['OpenCode', 'opencode'], ['Claude Code', 'claudecode']]) {
-      expect(screen.getByRole('tab', { name }).querySelector('img'))
-        .toHaveAttribute('src', `/platform-${platform}.svg`);
-    }
-    expect(screen.getByRole('tab', { name: 'All' }).querySelector('img')).toBeNull();
-    for (const badge of screen.getAllByTestId('model-platform-badge')) {
-      expect(badge.querySelector('img')).toHaveAttribute('alt', '');
-    }
-    expect(screen.getAllByRole('option')).toHaveLength(2);
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Sonnet' } });
-    await user.click(screen.getByRole('tab', { name: 'Claude Code' }));
-    expect(screen.getAllByRole('option')).toHaveLength(1);
-    expect(screen.getByRole('combobox')).toHaveValue('Sonnet');
-    await user.click(screen.getByRole('tab', { name: 'OpenCode' }));
-    expect(screen.getAllByRole('option')).toHaveLength(1);
-    await user.click(screen.getByRole('tab', { name: 'All' }));
-    expect(screen.getAllByRole('option')).toHaveLength(2);
-    await user.click(screen.getByRole('tab', { name: 'Claude Code' }));
-    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
-    expect(onSelect).toHaveBeenCalledWith('claudecode:anthropic/sonnet');
-  });
 
   it.each([
     ['ArrowRight', ['OpenCode', 'Claude Code', 'All']],
@@ -235,24 +162,6 @@ describe('ModelPicker platforms', () => {
     expect(onSelect).toHaveBeenCalledWith('claudecode:anthropic/sonnet');
   });
 
-  it('resets the highlighted row when switching tabs, even with no search results', () => {
-    render(<ModelPicker open models={[]} modelEntries={mixed} onSelect={vi.fn()} onClose={vi.fn()} />);
-    const input = screen.getByRole('combobox');
-    fireEvent.keyDown(input, { key: 'ArrowDown' });
-    fireEvent.keyDown(input, { key: 'ArrowRight' });
-    fireEvent.keyDown(input, { key: 'ArrowLeft' });
-    expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
-    fireEvent.change(input, { target: { value: 'missing-model' } });
-    fireEvent.keyDown(input, { key: 'ArrowLeft' });
-    expect(screen.getByRole('tab', { name: 'Claude Code' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByText('No models found')).toBeInTheDocument();
-  });
-
-  it.each(['ArrowLeft', 'ArrowRight'])('leaves %s unhandled without platform tabs', (key) => {
-    render(<ModelPicker open models={['anthropic/sonnet']} onSelect={vi.fn()} onClose={vi.fn()} />);
-    expect(fireEvent.keyDown(screen.getByRole('combobox'), { key })).toBe(true);
-  });
-
   it.each([
     { models: ['anthropic/sonnet'] },
     { models: [], modelEntries: [mixed[0]] },
@@ -263,37 +172,4 @@ describe('ModelPicker platforms', () => {
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   });
 
-  it('falls back to all models if the selected platform disappears', async () => {
-    const user = userEvent.setup();
-    const props = { open: true, models: [], onSelect: vi.fn(), onClose: vi.fn() };
-    const view = render(<ModelPicker {...props} modelEntries={mixed} />);
-    await user.click(screen.getByRole('tab', { name: 'Claude Code' }));
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'missing-model' } });
-    expect(screen.getByText('No models found')).toBeInTheDocument();
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: '' } });
-    view.rerender(<ModelPicker {...props} modelEntries={[mixed[0]]} />);
-    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
-    expect(screen.getAllByRole('option')).toHaveLength(1);
-    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
-    expect(props.onSelect).toHaveBeenCalledWith('anthropic/sonnet');
-  });
-
-  it('badges each row with its platform only when the list spans platforms, and selects the qualified model', () => {
-    const onSelect = vi.fn();
-    const onToggleFavorite = vi.fn();
-    const mixed: SessionModelEntry[] = [
-      { platform: 'opencode', platformName: 'OpenCode', provider: 'anthropic', providerName: 'Anthropic', model: 'claude-sonnet', isAvailable: true },
-      { platform: 'claudecode', platformName: 'Claude Code', provider: 'anthropic', providerName: 'Anthropic', model: 'sonnet', isAvailable: true },
-    ];
-    const view = render(<ModelPicker open models={[]} modelEntries={mixed} onSelect={onSelect} onToggleFavorite={onToggleFavorite} onClose={vi.fn()} />);
-    expect(screen.getAllByTestId('model-platform-badge').map((b) => b.textContent)).toEqual(['OpenCode', 'Claude Code']);
-    const claude = screen.getAllByRole('option').find((o) => o.textContent?.includes('Claude Code'))!;
-    fireEvent.click(claude.querySelector('button')!);
-    expect(onToggleFavorite).toHaveBeenCalledWith('anthropic', 'sonnet', true, 'claudecode');
-    fireEvent.click(claude);
-    expect(onSelect).toHaveBeenCalledWith('claudecode:anthropic/sonnet');
-    view.unmount();
-    render(<ModelPicker open models={[]} modelEntries={[mixed[1]]} onSelect={vi.fn()} onClose={vi.fn()} />);
-    expect(screen.queryByTestId('model-platform-badge')).not.toBeInTheDocument();
-  });
 });

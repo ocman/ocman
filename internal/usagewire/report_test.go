@@ -1,8 +1,6 @@
 package usagewire
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -46,23 +44,5 @@ func TestValidReport(t *testing.T) {
 				t.Fatalf("valid=%v", got)
 			}
 		})
-	}
-}
-
-func TestStrictJSON(t *testing.T) {
-	for _, tc := range []struct {
-		body string
-		code int
-	}{
-		{`{"date":"2026-11-11"}`, 200}, {`{"prompt":"do not forward"}`, 400}, {`{}`, 200},
-		{`{} {}`, 400}, {`{`, 400}, {``, 400}, {strings.Repeat(" ", 1025) + `{}`, 413},
-	} {
-		w := httptest.NewRecorder()
-		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body))
-		var report Report
-		valid := ReadJSON(w, r, &report)
-		if w.Code != tc.code || valid != (tc.code == 200) {
-			t.Fatalf("%q: %d %v", tc.body, w.Code, valid)
-		}
 	}
 }

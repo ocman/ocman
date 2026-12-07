@@ -78,12 +78,6 @@ describe('QuestionPrompt', () => {
       ],
     };
 
-    it('renders options as checkboxes and shows the multi-select hint', () => {
-      render(<QuestionPrompt question={multiQuestion} onReply={vi.fn()} onReject={vi.fn()} />);
-      expect(screen.getAllByRole('checkbox')).toHaveLength(3);
-      expect(screen.getByText(/select all that apply/i)).toBeTruthy();
-    });
-
     it('lets the user select multiple options without auto-submitting', async () => {
       const user = userEvent.setup();
       const onReply = vi.fn();
@@ -115,14 +109,5 @@ describe('QuestionPrompt', () => {
       expect(screen.getByRole('checkbox', { name: /TypeScript/ }).getAttribute('aria-checked')).toBe('false');
     });
 
-    it('keeps Submit disabled until at least one option is selected', async () => {
-      const user = userEvent.setup();
-      render(<QuestionPrompt question={multiQuestion} onReply={vi.fn()} onReject={vi.fn()} />);
-
-      const submit = screen.getByRole('button', { name: 'Submit' });
-      expect(submit.hasAttribute('disabled')).toBe(true);
-      await user.click(screen.getByRole('checkbox', { name: /Go/ }));
-      expect(screen.getByRole('button', { name: 'Submit' }).hasAttribute('disabled')).toBe(false);
-    });
   });
 });

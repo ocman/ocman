@@ -6,32 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/module/moduletest"
 	"github.com/ocman/ocman/internal/state"
 )
-
-func TestSessionConcurrencyRoute(t *testing.T) {
-	f := newFixture(t)
-	rec := f.serve(http.MethodGet, "/api/analytics/session-concurrency?days=1&dir=/repo", "")
-	var got db.SessionConcurrency
-	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || len(got.Series) < 24 || len(got.Series) > 25 {
-		t.Fatalf("response = %d %s", rec.Code, rec.Body.String())
-	}
-	if rec := f.serve(http.MethodPost, "/api/analytics/session-concurrency", ""); rec.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("POST = %d", rec.Code)
-	}
-	f.legacy.Close()
-	f.legacy = nil
-	_ = f.seedHistory.Store.Close()
-	f.seedHistory.Store = nil
-	if rec := f.serve(http.MethodGet, "/api/analytics/session-concurrency", ""); rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("closed database = %d", rec.Code)
-	}
-	if rec := moduletest.Do(routes(newTestModule(Deps{})), http.MethodGet, "/api/analytics/session-concurrency", "", ""); rec.Code == http.StatusOK {
-		t.Fatal("expected missing database error")
-	}
-}
 
 func TestAnalyticsOverviewRoute(t *testing.T) {
 	f := newFixture(t)

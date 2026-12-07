@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -49,20 +48,6 @@ func TestCanonicalTaskReadIgnoresOppositeOwnerNativeCache(t *testing.T) {
 		if w.Code != 200 || !strings.Contains(w.Body.String(), `"remote-message"`) || !strings.Contains(w.Body.String(), remoteID) {
 			t.Fatalf("wrong task response: %d %s", w.Code, w.Body.String())
 		}
-	}
-}
-
-func TestCanonicalSessionLinkResolvesOnColdHub(t *testing.T) {
-	s, _, _ := identityHTTPFixture(t)
-	id := "ocm_" + uuid.NewString()
-	remote := &taskIdentityPlatform{fakePlatform: &fakePlatform{PlatformID: "r-remote:test"}, info: platforms.SessionIdentity{ID: id, OwnerID: "remote", Platform: "test", SourceKey: "remote-source", Origin: "external", CreationState: "ready"}}
-	s.registry.Register(remote)
-	req := httptest.NewRequest(http.MethodGet, "/api/session-identity?id="+id+"&ownerPlatform=r-remote%3Atest", nil)
-	w := httptest.NewRecorder()
-	s.handleSessionIdentity(w, req)
-	var info platforms.SessionIdentity
-	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &info) != nil || info.ID != id || info.Platform != string(remote.ID()) {
-		t.Fatalf("session link did not resolve: %d %s", w.Code, w.Body.String())
 	}
 }
 

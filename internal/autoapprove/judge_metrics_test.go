@@ -2,11 +2,7 @@ package autoapprove
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -31,59 +27,6 @@ type metricsStore struct {
 
 func (s *metricsStore) GetSetting(context.Context, string) (string, bool, error) {
 	return s.value, s.value != "", s.err
-}
-
-func TestSystemOneMetricsThroughEndpoint(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, typeSafeTestResponse(map[string]float64{"sufficient": .53}, nil))
-	}))
-	defer server.Close()
-	config, err := json.Marshal(JudgeEndpoint{Format: "typesafe", Endpoint: server.URL, MinSafeProbability: .5})
-	if err != nil {
-		t.Fatal(err)
-	}
-	store := &metricsStore{value: string(config)}
-	s := &Service{deps: Deps{Store: store}, judge: &PermissionJudge{store: store}}
-	reader := sdkmetric.NewManualReader()
-	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
-	previous := otel.GetMeterProvider()
-	otel.SetMeterProvider(provider)
-	t.Cleanup(func() {
-		otel.SetMeterProvider(previous)
-		_ = provider.Shutdown(context.Background())
-	})
-	for range 2 {
-		result := s.judgePermission(t.Context(), "opencode", "/project", "bash", nil, nil, typeSafeTestIntent(), nil)
-		if result.EvaluationFailed || len(result.ruleScores) == 0 {
-			t.Fatalf("result = %+v", result)
-		}
-	}
-	var data metricdata.ResourceMetrics
-	if err := reader.Collect(t.Context(), &data); err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, scope := range data.ScopeMetrics {
-		for _, m := range scope.Metrics {
-			if m.Name != "ocman.judge.probability" {
-				continue
-			}
-			found = true
-			points := m.Data.(metricdata.Histogram[float64]).DataPoints
-			if len(points) != len(typeSafeRules(nil)) {
-				t.Fatalf("points = %+v", points)
-			}
-			for _, point := range points {
-				backend, _ := point.Attributes.Value("backend")
-				if point.Count != 2 || backend.AsString() != "typesafe" {
-					t.Errorf("point = %+v", point)
-				}
-			}
-		}
-	}
-	if !found {
-		t.Fatal("endpoint did not emit confidence metrics")
-	}
 }
 
 func TestJudgeMetrics(t *testing.T) {

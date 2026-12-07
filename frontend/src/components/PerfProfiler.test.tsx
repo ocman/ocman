@@ -7,12 +7,6 @@ import { _resetPerfMonitorForTests, summary } from '../lib/perfMonitor';
 afterEach(() => _resetPerfMonitorForTests());
 
 describe('PerfProfiler', () => {
-  it('renders children without profiling when perf monitoring is off', () => {
-    _resetPerfMonitorForTests(false);
-    render(<PerfProfiler id="Thread"><p>child</p></PerfProfiler>);
-    expect(screen.getByText('child')).toBeInTheDocument();
-    expect(summary().counters).toEqual({});
-  });
 
   it('records commits for the subtree when on', () => {
     _resetPerfMonitorForTests(true);

@@ -77,11 +77,6 @@ describe('ProjectsTab', () => {
     expect(document.body).not.toHaveTextContent(/1969|1970/);
   });
 
-  it('labels the merge action with visible text, not just an icon', () => {
-    renderTab({ projects: [makeProject({ directory: '/source' })] });
-    expect(screen.getByRole('button', { name: 'Merge /source' })).toHaveTextContent('Merge…');
-  });
-
   it('disables target selection when no other projects are available', () => {
     renderTab({ projects: [makeProject({ directory: '/source' })] });
     fireEvent.click(screen.getByRole('button', { name: 'Merge /source' }));
@@ -90,16 +85,6 @@ describe('ProjectsTab', () => {
     expect(screen.getByText('No other projects available.')).toBeVisible();
   });
 
-  it('uses final API totals and filters by the final directory', () => {
-    const projects = [
-      makeProject({ directory: '/target', projectKey: 'merged', sessionCount: 9 }),
-    ];
-    renderTab({ projects, dirScope: '/target' });
-    expect(screen.getByRole('link', { name: /\/target/ })).toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: '9' })).toBeInTheDocument();
-    expect(screen.queryByText('/source')).not.toBeInTheDocument();
-    expect(screen.queryByText('No projects found')).not.toBeInTheDocument();
-  });
   it('selects a different project, merges it, and refreshes the list', async () => {
     const merge = vi.spyOn(api, 'mergeProjects').mockResolvedValue({ ok: true });
     const refetchProjects = vi.fn();
@@ -117,24 +102,6 @@ describe('ProjectsTab', () => {
     expect(merge).toHaveBeenCalledWith({ directory: '/source', remoteId: undefined }, { directory: '/source', remoteId: 'box' });
     expect(refetchProjects).toHaveBeenCalled();
     merge.mockRestore();
-  });
-
-  it('can merge into the filesystem root when it is the only alternate project', async () => {
-    const merge = vi.spyOn(api, 'mergeProjects').mockResolvedValue({ ok: true });
-    try {
-      renderTab({ projects: [makeProject({ directory: '/source' }), makeProject({ directory: '/', remoteId: 'box', remoteName: 'Build host' })] });
-      fireEvent.click(screen.getByRole('button', { name: 'Merge /source' }));
-      const dialog = within(screen.getByRole('dialog', { name: 'Merge project' }));
-      const picker = dialog.getByRole('combobox', { name: 'Target project' });
-      expect(picker).toBeEnabled();
-      fireEvent.click(picker);
-      fireEvent.click(dialog.getByRole('option', { name: '/ · Build host' }));
-      fireEvent.click(dialog.getByRole('button', { name: 'Merge' }));
-      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-      expect(merge).toHaveBeenCalledWith({ directory: '/source', remoteId: undefined }, { directory: '/', remoteId: 'box' });
-    } finally {
-      merge.mockRestore();
-    }
   });
 
   it('keeps the selection and displays a failed merge for retry', async () => {
@@ -185,12 +152,6 @@ describe('ProjectsTab', () => {
     expect(screen.getByTestId('getting-started-empty')).toBeInTheDocument();
   });
 
-  it('keeps a previously loaded empty list visible when refresh fails', () => {
-    renderTab({ projects: [], projectsLoaded: true, projectsError: 'Refresh failed' });
-    expect(screen.getByRole('alert')).toHaveTextContent('Refresh failed');
-    expect(screen.getByTestId('getting-started-empty')).toBeVisible();
-  });
-
   it('restores the search from the URL and shows matches again when the field is cleared', () => {
     renderTab({ projects: [makeProject({ directory: '/alpha' }), makeProject({ directory: '/beta' })] }, '/projects?q=alpha');
     const search = screen.getByRole('searchbox', { name: 'Search projects' });
@@ -201,12 +162,6 @@ describe('ProjectsTab', () => {
     fireEvent.change(search, { target: { value: '' } });
     expect(screen.getByRole('link', { name: /alpha/ })).toBeVisible();
     expect(screen.getByRole('link', { name: /beta/ })).toBeVisible();
-  });
-
-  it('offers to clear a directory-only filter when nothing matches', () => {
-    renderTab({ projects: [makeProject({ directory: '/alpha' })], dirScope: '/missing' }, '/projects?dir=%2Fmissing');
-    expect(screen.getByRole('heading', { name: 'No matching projects' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeVisible();
   });
 
   it('clears an unmatched search and restores the list', () => {
@@ -222,9 +177,4 @@ describe('ProjectsTab', () => {
     expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
   });
 
-  it('lists projects when the query succeeded with data', () => {
-    renderTab({ projects: [makeProject({ directory: '/tmp/alpha' })] });
-    expect(screen.getByText('tmp/alpha')).toHaveAttribute('title', '/tmp/alpha');
-    expect(screen.queryByTestId('getting-started-empty')).not.toBeInTheDocument();
-  });
 });

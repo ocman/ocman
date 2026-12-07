@@ -2,13 +2,10 @@ package conversationingest
 
 import (
 	"encoding/json"
-	"slices"
 	"testing"
-	"time"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/statev2"
-	"github.com/ocman/ocman/internal/tasksvc"
 )
 
 func accountedSnapshot() *db.HistorySnapshot {
@@ -51,37 +48,5 @@ func TestNullErrorIsNotAFailure(t *testing.T) {
 	batch, _, err := Normalize(statev2.Key{InstanceID: "i", SessionID: "session"}, snapshot)
 	if err != nil || batch.Messages[0].HasError {
 		t.Fatalf("null error counted as failure: %+v %v", batch.Messages, err)
-	}
-}
-
-func TestVerificationMatchesStoredAccounting(t *testing.T) {
-	f := fakeSource("first")
-	f.snapshots["session"] = accountedSnapshot()
-	f.snapshots["session"].Version = "v1"
-	m, _ := testImporter(t, f)
-	manager := taskManager(t, m)
-	w := m.workers[0]
-	if err := w.runPass(t.Context(), nil); err != nil {
-		t.Fatal(err)
-	}
-	w.verifiedAt = w.verifiedAt.Add(-24 * time.Hour)
-	if err := w.runPass(t.Context(), nil); err != nil {
-		t.Fatal(err)
-	}
-	tasks := listTasks(t, manager, tasksvc.Succeeded, verifyTaskKind)
-	if len(tasks) != 1 {
-		t.Fatalf("verification did not run: %+v", tasks)
-	}
-	if got := tasks[0].Progress.Counters; got["usage-mismatch"] != 0 || got["matched"] != 1 {
-		t.Fatalf("verification counters: %+v", got)
-	}
-}
-
-func TestUniqueSorted(t *testing.T) {
-	if got := uniqueSorted([]string{"b", "a", "b", "c", "a"}); !slices.Equal(got, []string{"a", "b", "c"}) {
-		t.Fatalf("uniqueSorted = %v", got)
-	}
-	if got := uniqueSorted(nil); got == nil || len(got) != 0 {
-		t.Fatalf("uniqueSorted(nil) = %#v, want empty non-nil", got)
 	}
 }

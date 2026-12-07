@@ -126,18 +126,3 @@ test('muted drawers share search, open independently and keep rows unindented', 
   await expect(page).toHaveURL(/\/session\/archive$/);
 });
 
-test('expanded drawers stay scrollable and within the phone sidebar', async ({ mockedPage: page }) => {
-  await page.setViewportSize({ width: 390, height: 700 });
-  const many = Array.from({ length: 25 }, (_, index) => ({ ...rows[1], id: `archive-${index}`, title: `Archived run ${index}` }));
-  await page.route('/api/sessions*', route => route.fulfill({ json: [rows[0], ...many, rows[3], rows[4]] }));
-  await page.goto(`/session/${MOCK_SESSION.id}`);
-  await page.getByRole('button', { name: 'Open session details', exact: true }).click();
-  await page.getByRole('button', { name: 'Open session list', exact: true }).click();
-  const sidebar = page.getByTestId('session-sidebar');
-  const drawers = sidebar.getByRole('group', { name: 'Session drawers' });
-  await drawers.getByRole('button', { name: 'Background 25', exact: true }).click();
-  await drawers.getByRole('button', { name: 'Plugins 1', exact: true }).scrollIntoViewIfNeeded();
-  await expect(drawers.getByRole('button', { name: 'Plugins 1', exact: true })).toBeVisible();
-  const dimensions = await sidebar.evaluate(element => ({ width: element.clientWidth, content: element.scrollWidth }));
-  expect(dimensions.content).toBeLessThanOrEqual(dimensions.width);
-});

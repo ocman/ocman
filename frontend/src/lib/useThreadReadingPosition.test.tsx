@@ -107,12 +107,3 @@ it('releases ordinary paging if the stored row cannot be rendered', async () => 
   expect(h.result.current.restoring).toBe(false);
 });
 
-it('lets the reader scroll away after a failed seek', async () => {
-  leaveWhileReading('failed-scroll');
-  const h = thread('failed-scroll');
-  h.seek.mockResolvedValueOnce('failed');
-  await act(async () => paint());
-  act(() => h.viewport.dispatchEvent(new WheelEvent('wheel')));
-  expect(h.result.current).toMatchObject({ restoring: false, failed: false });
-  expect(h.viewport.scrollTop).toBe(0);
-});

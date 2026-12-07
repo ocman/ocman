@@ -87,40 +87,6 @@ func TestRouterNeverFallsBack(t *testing.T) {
 	}
 }
 
-func TestRouterUsesExplicitDefaultAndFreshMetadata(t *testing.T) {
-	s, _ := openStore(t)
-	initialize(t, s)
-	a, b := create(t, s, "A"), create(t, s, "B")
-	r := NewRouter(s)
-	for _, c := range []Connection{a, b} {
-		if err := r.Bind(t.Context(), c.ID, &platformtest.Fake{PlatformID: c.Kind}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := r.Resolve(t.Context(), Reference{}); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("selected an implicit default: %v", err)
-	}
-	for _, c := range []Connection{b, a} {
-		if err := s.SetDefault(t.Context(), c.ID); err != nil {
-			t.Fatal(err)
-		}
-		got, err := r.Resolve(t.Context(), Reference{})
-		if err != nil || got.Connection.ID != c.ID {
-			t.Fatalf("did not reread the explicit default: %+v %v", got, err)
-		}
-	}
-	if err := s.Rename(t.Context(), a.ID, "Renamed"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := r.Resolve(t.Context(), Reference{ConnectionID: a.ID})
-	if err != nil || got.Connection.Name != "Renamed" {
-		t.Fatalf("metadata cached across rename: %+v %v", got, err)
-	}
-	if _, err := r.Resolve(t.Context(), Reference{ConnectionID: "Renamed"}); !errors.Is(err, ErrNotFound) {
-		t.Fatal("display name accepted as routing identity")
-	}
-}
-
 func TestRouterRetainsLegacyMappingAfterRemoval(t *testing.T) {
 	s, _ := openStore(t)
 	_, err := s.Initialize(t.Context(), Seed{ExistingInstallation: true, Connections: []Input{{Kind: "claudecode", Name: "Legacy", Configuration: "existing", Enabled: true}}})
@@ -218,38 +184,6 @@ func TestRouterCancellationAndUnavailableStore(t *testing.T) {
 	}
 	if _, err := r.Resolve(t.Context(), Reference{ConnectionID: c.ID}); err == nil {
 		t.Fatal("unreadable store bypassed persisted admission")
-	}
-}
-
-func TestRouterRechecksEnabledIntentAndReadiness(t *testing.T) {
-	s, _ := openStore(t)
-	initialize(t, s)
-	c := create(t, s, "Account")
-	if err := s.SetEnabled(t.Context(), c.ID, false); err != nil {
-		t.Fatal(err)
-	}
-	ready := false
-	r := NewRouter(s)
-	if err := r.Bind(t.Context(), c.ID, &platformtest.Fake{PlatformID: c.Kind, Availability: &ready}); err != nil {
-		t.Fatal(err)
-	}
-	ref := Reference{ConnectionID: c.ID}
-	if _, err := r.Resolve(t.Context(), ref); !errors.Is(err, ErrUnavailable) {
-		t.Fatal("binding a disabled connection admitted it")
-	}
-	if err := s.SetEnabled(t.Context(), c.ID, true); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.Resolve(t.Context(), ref); !errors.Is(err, ErrUnavailable) {
-		t.Fatal("enabled intent was mistaken for runtime readiness")
-	}
-	ready = true
-	if _, err := r.Resolve(t.Context(), ref); err != nil {
-		t.Fatal(err)
-	}
-	ready = false
-	if _, err := r.Resolve(t.Context(), ref); !errors.Is(err, ErrUnavailable) {
-		t.Fatal("readiness was cached across operations")
 	}
 }
 

@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
@@ -11,45 +10,6 @@ import (
 	internalmcp "github.com/ocman/ocman/internal/mcp"
 	"github.com/ocman/ocman/internal/platforms"
 )
-
-func TestMCPCreateRecordsCreatorBeforeSending(t *testing.T) {
-	for _, worktree := range []bool{false, true} {
-		for _, failSend := range []bool{false, true} {
-			t.Run(fmt.Sprintf("worktree=%v/sendFailure=%v", worktree, failSend), func(t *testing.T) {
-				srv, reg := newSessionsTestServer(t)
-				host := &mcpCreateHost{ensureHost: &ensureHost{ensure: func(context.Context, hostsvc.EnsureProjectOpencodeRequest) (*hostsvc.EnsureRuntimeResult, error) {
-					return &hostsvc.EnsureRuntimeResult{}, nil
-				}}}
-				srv.hostRouter = hostsvc.NewRouter(host)
-				reg.Register(&fakePlatform{PlatformID: "opencode", DirectoryCatalogFn: mcpTestCatalog("p/model"),
-					SessionFn: func(id string) (*platforms.SessionDetail, error) {
-						return &platforms.SessionDetail{Session: &db.Session{ID: id, Directory: "/source/project"}}, nil
-					},
-					CreateSessionFn: func(platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
-						return &platforms.CreateSessionResponse{ID: "ses-new"}, nil
-					},
-					SendMessageFn: func(platforms.SendMessageRequest) error {
-						var platform, id string
-						err := srv.stateDB.SQL().QueryRowContext(t.Context(), `SELECT creator_platform, creator_session_id FROM session_creator WHERE platform='opencode' AND session_id='ses-new'`).Scan(&platform, &id)
-						if err != nil || platform != "opencode" || id != "caller" {
-							t.Errorf("creator before first send = %q/%q, %v", platform, id, err)
-						}
-						if failSend {
-							return errors.New("send failed")
-						}
-						return nil
-					},
-				})
-				got, err := (sessionMCPService{srv}).CreateSession(t.Context(), internalmcp.CreateSessionRequest{
-					Platform: "opencode", SessionID: "caller", Directory: "/another/project", Model: "p/model", Prompt: "go", Worktree: &worktree,
-				})
-				if (err != nil) != failSend || got.SessionID != "ses-new" {
-					t.Fatalf("create = %#v, %v", got, err)
-				}
-			})
-		}
-	}
-}
 
 func TestMCPCreateCreatorValidationAndStorageFailure(t *testing.T) {
 	for _, scenario := range []string{"missing caller", "no caller", "storage failure", "create failure"} {

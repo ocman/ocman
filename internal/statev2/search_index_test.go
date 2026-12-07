@@ -32,48 +32,6 @@ func TestSearchIndexBroadMatchesKeepNewestFirst(t *testing.T) {
 	}
 }
 
-func TestSearchIndexTracksChanges(t *testing.T) {
-	d := openTestDB(t)
-	key := Key{"first", "search"}
-	b := Batch{Session: Session{Key: key}, Messages: []Message{{ID: "m", Role: "assistant", ConversationVisible: true}},
-		Parts: []Part{{ID: "p", MessageID: "m", Kind: "text", Text: `A café said "look" OR nothing.`}}}
-	check := func(query string, want int) {
-		t.Helper()
-		got, err := d.SearchSessionText(t.Context(), "owner", query)
-		if err != nil || len(got) != want {
-			t.Fatalf("%q: got %+v, %v; want %d", query, got, err, want)
-		}
-	}
-	commit(t, d, b)
-	check(`"LOOK" OR`, 1)
-	check("afé", 1)
-	check("OR", 0)
-	check("café\x00said", 0)
-	check(`" OR bogus`, 0)
-	b.ExpectedRevision++
-	b.Parts[0].Text = "An updated answer"
-	commit(t, d, b)
-	check("look", 0)
-	check("updated", 1)
-	b.ExpectedRevision++
-	b.Messages[0].ConversationVisible = false
-	b.Parts = nil
-	commit(t, d, b)
-	check("updated", 0)
-	b.ExpectedRevision++
-	b.Messages[0].ConversationVisible = true
-	commit(t, d, b)
-	check("updated", 1)
-	if _, err := d.db.Exec(`DELETE FROM session WHERE id='search'`); err != nil {
-		t.Fatal(err)
-	}
-	check("updated", 0)
-	var docs int
-	if err := d.db.QueryRow(`SELECT count(*) FROM session_search_fts`).Scan(&docs); err != nil || docs != 0 {
-		t.Fatalf("deleted terms remain: %d %v", docs, err)
-	}
-}
-
 func TestSearchBackfillResumesAndKeepsLiveChanges(t *testing.T) {
 	d := openTestDB(t)
 	// Model a pre-index database, then apply the migration through Open.

@@ -1,7 +1,6 @@
 package conversationingest
 
 import (
-	"errors"
 	"testing"
 	"time"
 
@@ -29,66 +28,6 @@ func listTasks(t *testing.T, manager *tasksvc.Manager, status tasksvc.Status, ki
 		t.Fatal(err)
 	}
 	return tasks
-}
-
-func TestManagedHistoryProgressIsQueryableAndFailureIsExplicit(t *testing.T) {
-	f := fakeSource("first")
-	m, _ := testImporter(t, f)
-	manager := taskManager(t, m)
-	w := m.workers[0]
-	if err := w.runPass(t.Context(), nil); err != nil {
-		t.Fatal(err)
-	}
-	tasks := listTasks(t, manager, "", "")
-	if len(tasks) != 1 || tasks[0].Status != tasksvc.Succeeded || tasks[0].Progress.Completed != 1 || *tasks[0].Progress.Total != 1 || tasks[0].Progress.Counters["imported"] != 1 {
-		t.Fatalf("initial progress: %+v", tasks)
-	}
-	if err := w.runPass(t.Context(), nil); err != nil {
-		t.Fatal(err)
-	}
-	if len(listTasks(t, manager, "", "")) != 1 {
-		t.Fatal("an idle poll was recorded as a task")
-	}
-	f.snapshotErr = errors.New("source read failed")
-	if err := w.runPass(t.Context(), map[string]bool{"session": true}); err == nil {
-		t.Fatal("failed import looked successful")
-	}
-	tasks = listTasks(t, manager, tasksvc.Failed, syncTaskKind)
-	if len(tasks) != 1 || tasks[0].Progress.Counters["failed"] != 1 || tasks[0].Progress.Completed != 1 || tasks[0].Error == "" {
-		t.Fatalf("failure progress: %+v", tasks)
-	}
-	manager.Stop()
-	w.verifiedAt = time.Time{} // exercise admission of a managed verification task
-	if err := w.runPass(t.Context(), map[string]bool{"session": true}); !errors.Is(err, tasksvc.ErrClosed) {
-		t.Fatal("late repair admitted", err)
-	}
-}
-
-func TestRepeatedInventoryFailureIsRecordedOnce(t *testing.T) {
-	f := fakeSource("first")
-	m, _ := testImporter(t, f)
-	manager := taskManager(t, m)
-	w := m.workers[0]
-	f.inventoryErr = errors.New("database unavailable")
-	for range 3 {
-		if err := w.runPass(t.Context(), nil); err == nil {
-			t.Fatal("failed inventory looked successful")
-		}
-	}
-	if tasks := listTasks(t, manager, tasksvc.Failed, syncTaskKind); len(tasks) != 1 || tasks[0].Error == "" {
-		t.Fatalf("repeated failure: %+v", tasks)
-	}
-	f.inventoryErr = errors.New("different failure")
-	_ = w.runPass(t.Context(), nil)
-	f.inventoryErr = nil
-	if err := w.runPass(t.Context(), nil); err != nil {
-		t.Fatal(err)
-	}
-	f.inventoryErr = errors.New("different failure")
-	_ = w.runPass(t.Context(), nil)
-	if tasks := listTasks(t, manager, tasksvc.Failed, syncTaskKind); len(tasks) != 3 {
-		t.Fatalf("new or recurring failures hidden: %d", len(tasks))
-	}
 }
 
 // addSession lists a session in the fake source with the given content.

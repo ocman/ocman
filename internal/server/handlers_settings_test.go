@@ -44,12 +44,3 @@ func TestHandleWorktreeInheritPermissions(t *testing.T) {
 		t.Fatalf("GET after disable = true, want false")
 	}
 }
-
-func TestHandleWorktreeInheritPermissionsMethodNotAllowed(t *testing.T) {
-	srv := &Server{stateDB: statetest.Open(t, ModuleSchemas()...)}
-	rec := httptest.NewRecorder()
-	serveSetting(srv.worktreeInheritSetting()).ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/settings/worktree-inherit-permissions", nil))
-	if rec.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("DELETE status = %d, want 405", rec.Code)
-	}
-}

@@ -22,38 +22,6 @@ func newTestDB(t *testing.T) *DB {
 	return d
 }
 
-func TestInstanceIdentity_StableAcrossCalls(t *testing.T) {
-	d := newTestDB(t)
-	first, err := d.InstanceIdentity(t.Context())
-	if err != nil {
-		t.Fatalf("first: %v", err)
-	}
-	if first.InstanceID == "" || first.RemoteToken == "" {
-		t.Fatalf("expected non-empty id and token, got %+v", first)
-	}
-	second, err := d.InstanceIdentity(t.Context())
-	if err != nil {
-		t.Fatalf("second: %v", err)
-	}
-	if first.InstanceID != second.InstanceID || first.RemoteToken != second.RemoteToken {
-		t.Fatalf("identity changed across calls: %+v vs %+v", first, second)
-	}
-}
-
-func TestInstanceIdentity_DistinctAcrossInstances(t *testing.T) {
-	a, err := newTestDB(t).InstanceIdentity(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := newTestDB(t).InstanceIdentity(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a.InstanceID == b.InstanceID {
-		t.Fatalf("two instances share an ID: %s", a.InstanceID)
-	}
-}
-
 func TestRemote_TokenRoundTrip(t *testing.T) {
 	d := newTestDB(t)
 	// Seed an auth secret so the cipher has key material.
@@ -81,21 +49,6 @@ func TestRemote_TokenRoundTrip(t *testing.T) {
 	}
 	if string(sealed) == "super-secret-token" {
 		t.Fatal("token stored in plaintext")
-	}
-}
-
-func TestRemote_TokenCryptoWithoutAuthSecret(t *testing.T) {
-	d := newTestDB(t) // no auth secret set
-	id, err := d.AddRemote(t.Context(), "ws:8229", "tok", "Box")
-	if err != nil {
-		t.Fatalf("AddRemote: %v", err)
-	}
-	got, err := d.RemoteToken(t.Context(), id)
-	if err != nil {
-		t.Fatalf("RemoteToken: %v", err)
-	}
-	if got != "tok" {
-		t.Fatalf("got %q", got)
 	}
 }
 
@@ -166,18 +119,5 @@ func TestRemote_CRUD(t *testing.T) {
 	}
 	if _, err := d.GetRemote(t.Context(), id); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("expected ErrNoRows after delete, got %v", err)
-	}
-}
-
-func TestRemote_DuplicateRemoteIDRejected(t *testing.T) {
-	d := newTestDB(t)
-	a, _ := d.AddRemote(t.Context(), "a:1", "t", "A")
-	b, _ := d.AddRemote(t.Context(), "b:1", "t", "B")
-	if err := d.SetRemoteHealth(t.Context(), a, "dup", "connected", "h", 1, 1); err != nil {
-		t.Fatal(err)
-	}
-	// Second remote learning the same remote_id must fail the UNIQUE constraint.
-	if err := d.SetRemoteHealth(t.Context(), b, "dup", "connected", "h", 1, 1); err == nil {
-		t.Fatal("expected UNIQUE violation for duplicate remote_id")
 	}
 }

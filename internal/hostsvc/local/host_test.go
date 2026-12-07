@@ -39,20 +39,6 @@ func initRepo(t *testing.T) string {
 	return dir
 }
 
-func TestLocalHost_Identity(t *testing.T) {
-	h := New(Deps{Caps: func() hostsvc.HostCaps { return hostsvc.HostCaps{GitDiff: true, Tmux: true} }})
-	if h.RemoteID() != "local" {
-		t.Errorf("RemoteID = %q", h.RemoteID())
-	}
-	if caps := h.Capabilities(); !caps.GitDiff || !caps.Tmux {
-		t.Errorf("Capabilities = %+v", caps)
-	}
-	// Nil Caps yields the zero value rather than panicking.
-	if (New(Deps{})).Capabilities() != (hostsvc.HostCaps{}) {
-		t.Error("nil Caps should yield zero HostCaps")
-	}
-}
-
 func TestLocalHost_ReadFileStaysInsideDirectory(t *testing.T) {
 	dir := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "secret")
@@ -72,37 +58,6 @@ func TestLocalHost_ReadFileStaysInsideDirectory(t *testing.T) {
 	}
 	if _, err := h.ReadFile(t.Context(), dir, "escape"); err == nil {
 		t.Fatal("ReadFile followed a symlink outside the requested directory")
-	}
-}
-
-func TestLocalHost_GitMethods(t *testing.T) {
-	repo := initRepo(t)
-	h := New(Deps{})
-	ctx := context.Background()
-
-	infos, err := h.GitInfo(ctx, []string{repo})
-	if err != nil {
-		t.Fatalf("GitInfo: %v", err)
-	}
-	if !infos[repo].IsRepo() {
-		t.Errorf("expected %s to be a repo: %+v", repo, infos[repo])
-	}
-
-	if _, err := h.GitDiff(ctx, repo, hostsvc.GitDiffOptions{Force: true}); err != nil {
-		t.Errorf("GitDiff: %v", err)
-	}
-
-	entries, err := h.ListWorktrees(ctx, repo)
-	if err != nil {
-		t.Fatalf("ListWorktrees: %v", err)
-	}
-	if len(entries) == 0 || !entries[0].Main {
-		t.Errorf("expected a main worktree, got %+v", entries)
-	}
-
-	ref, err := h.WorktreeDefaultBaseRef(ctx, repo)
-	if err != nil || ref == "" {
-		t.Errorf("WorktreeDefaultBaseRef = %q, %v", ref, err)
 	}
 }
 

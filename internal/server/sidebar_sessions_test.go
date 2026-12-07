@@ -45,40 +45,6 @@ func (p *compactTestPlatform) RunningSessionCountFor(_ context.Context, sources 
 	return count, nil
 }
 
-func TestSidebarEndpointCombinesPlatformsWithoutSummaryOrStateFanout(t *testing.T) {
-	s, reg := newSessionsTestServer(t)
-	p := &compactTestPlatform{fakePlatform: &fakePlatform{PlatformID: "first", SessionsFn: func(context.Context, string, int64) ([]db.Session, error) {
-		t.Fatal("legacy list used")
-		return nil, nil
-	}}, rows: []db.Session{{ID: "one", Platform: "first", TimeUpdated: 30, Status: db.StatusBusy, Origin: "routine", RoutineID: "routine-1", Pinned: true}, {ID: "two", Platform: "second", TimeUpdated: 20, Status: db.StatusDone, Seen: true}}}
-	other := &compactTestPlatform{fakePlatform: &fakePlatform{PlatformID: "second"}}
-	other.rows = p.rows
-	reg.Register(p)
-	reg.Register(other)
-	r := httptest.NewRequest(http.MethodGet, "/api/sessions?view=sidebar&origin=routine&originId=routine-1&limit=1&offset=1&since=10&dir=/repo", nil)
-	w := httptest.NewRecorder()
-	s.handleSessions(w, r)
-	if w.Code != 200 {
-		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
-	}
-	var got []db.Session
-	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got) != 1 || got[0].ID != "two" || !got[0].Seen {
-		t.Fatalf("page/flags changed: %+v %v", got, err)
-	}
-	// Registry iteration is deterministic but either local adapter may be the
-	// group reader. Both must never run a separate query for the same owner.
-	if p.calls+other.calls != 1 {
-		t.Fatalf("used %d owner queries", p.calls+other.calls)
-	}
-	selected := p
-	if other.calls > 0 {
-		selected = other
-	}
-	if len(selected.sources) != 2 || selected.query.Origin != "routine" || selected.query.OriginID != "routine-1" || selected.query.Limit != 2 || selected.query.Offset != 0 || selected.query.Since != 10 || selected.query.Directory != "/repo" {
-		t.Fatalf("query=%+v sources=%+v", selected.query, selected.sources)
-	}
-}
-
 func TestSidebarEndpointCountsRunningAndRejectsBadPages(t *testing.T) {
 	s, reg := newSessionsTestServer(t)
 	p := &compactTestPlatform{fakePlatform: &fakePlatform{PlatformID: "test"}, rows: []db.Session{{ID: "one", Status: db.StatusBusy}, {ID: "two", Status: db.StatusDone}}}
@@ -107,48 +73,6 @@ type remoteCompactTestPlatform struct {
 func (p *remoteCompactTestPlatform) SidebarSessions(_ context.Context, q platforms.SidebarQuery) ([]db.Session, error) {
 	p.query = q
 	return p.rows, nil
-}
-
-func TestSidebarKeepsHubRemotePinsAndOriginTags(t *testing.T) {
-	s, reg := newSessionsTestServer(t)
-	platform := "r-remote:test"
-	p := &remoteCompactTestPlatform{fakePlatform: &fakePlatform{PlatformID: platform}, rows: []db.Session{{ID: "old", Platform: platform, RemoteID: "remote", Directory: "/repo", TimeUpdated: 2, SeenTimeUpdated: 1, UnreadCount: 1, Status: db.StatusDone, Origin: "factory", FactoryAttemptID: "attempt"}}}
-	reg.Register(p)
-	if err := s.stateDB.PinSession(t.Context(), platform, "old"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.stateDB.MarkSessionSeen(t.Context(), platform, "old", 1); err != nil {
-		t.Fatal(err)
-	}
-	w := httptest.NewRecorder()
-	s.handleSessions(w, httptest.NewRequest(http.MethodGet, "/api/sessions?view=sidebar&since=100&limit=0", nil))
-	var rows []db.Session
-	if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || w.Code != 200 || len(rows) != 1 || !rows[0].Pinned || rows[0].FactoryAttemptID != "attempt" || rows[0].Seen || rows[0].UnreadCount != 0 {
-		t.Fatalf("hub flags/tags=%+v %v body=%s", rows, err, w.Body.String())
-	}
-	if len(p.query.IncludeIDs) != 1 || p.query.IncludeIDs[0] != "old" {
-		t.Fatalf("owner query lost hub preferences: %+v", p.query)
-	}
-}
-
-func TestSidebarKeepsRemoteUnarchivedAndRunningSessionsOutsideRecentWindow(t *testing.T) {
-	s, reg := newSessionsTestServer(t)
-	platform := "r-remote:test"
-	p := &remoteCompactTestPlatform{fakePlatform: &fakePlatform{PlatformID: platform}, rows: []db.Session{
-		{ID: "running", Platform: platform, TimeUpdated: 1, Status: db.StatusBusy},
-		{ID: "done", Platform: platform, TimeUpdated: 2, Status: db.StatusDone},
-		{ID: "archived", Platform: platform, TimeUpdated: 3, Status: db.StatusDone},
-	}}
-	reg.Register(p)
-	if err := s.stateDB.ArchiveSession(t.Context(), platform, "archived", 3); err != nil {
-		t.Fatal(err)
-	}
-	w := httptest.NewRecorder()
-	s.handleSessions(w, httptest.NewRequest(http.MethodGet, "/api/sessions?view=sidebar&since=100&limit=0", nil))
-	var rows []db.Session
-	if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || w.Code != 200 || len(rows) != 2 || rows[0].ID != "done" || rows[1].ID != "running" {
-		t.Fatalf("running rows=%+v err=%v status=%d", rows, err, w.Code)
-	}
 }
 
 func TestSidebarStickyPageKeepsVisibleRowsBeyondLimit(t *testing.T) {

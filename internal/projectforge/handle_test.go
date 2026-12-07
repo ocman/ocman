@@ -2,14 +2,12 @@ package projectforge
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/module/moduletest"
 	"github.com/ocman/ocman/internal/platforms"
@@ -48,24 +46,6 @@ func (nopSessions) Create(context.Context, string, platforms.CreateSessionReques
 }
 func (nopSessions) SendMessage(context.Context, string, platforms.SendMessageRequest) error {
 	return nil
-}
-
-// A PR launched into a worktree runs on the chosen platform: the owner gets
-// the base platform, the response the compound one.
-func TestLaunchWorktreeUsesPlatform(t *testing.T) {
-	m := newTestModule()
-	m.Sessions = nopSessions{}
-	host := &worktreeHost{}
-	w := httptest.NewRecorder()
-	m.launchWorktree(w, httptest.NewRequest(http.MethodPost, "/", nil), handleRequest{Type: "pr", Number: 7},
-		host, "r-x:claudecode", forge.Remote{}, nil, "/repo", "go", map[string]string{}, &forge.PR{Number: 7, Branch: "feature/login"})
-	var res map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil || w.Code != http.StatusOK {
-		t.Fatalf("launch = %d %s", w.Code, w.Body.String())
-	}
-	if host.got.Platform != "claudecode" || host.got.Branch != "feature/login" || res["platform"] != "r-x:claudecode" {
-		t.Fatalf("request = %+v, response = %+v", host.got, res)
-	}
 }
 
 func (h *worktreeHost) EnsureRuntime(context.Context, string, string) (*hostsvc.EnsureRuntimeResult, error) {

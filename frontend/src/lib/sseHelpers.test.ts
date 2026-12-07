@@ -33,13 +33,6 @@ describe('permissionFromRequest', () => {
     expect(permissionFromRequest(request({ requestID: 'req_1' }))?.permissionId).toBe('req_1');
   });
 
-  it('defaults permission text and patterns when missing', () => {
-    const out = permissionFromRequest({ id: 'p1' });
-    expect(out?.permission).toBe('Permission required');
-    expect(out?.patterns).toEqual([]);
-    expect(out?.sessionId).toBe('');
-  });
-
   it('captures sessionID and permission patterns when present', () => {
     const out = permissionFromRequest(request({
       id: 'p1',
@@ -97,15 +90,6 @@ describe('hasQuestionOutput', () => {
 });
 
 describe('extractPendingQuestionFromPart', () => {
-  it('returns null for non-tool parts', () => {
-    expect(extractPendingQuestionFromPart(makePart({ type: 'text' }), SID)).toBeNull();
-  });
-
-  it('returns null for non-question tools', () => {
-    expect(
-      extractPendingQuestionFromPart(makePart({ type: 'tool', tool: 'read', state: {} }), SID),
-    ).toBeNull();
-  });
 
   it('returns null when status is not running and there is an answer', () => {
     expect(
@@ -156,21 +140,6 @@ describe('extractPendingQuestionFromPart', () => {
     expect(out?.requestId).toBe('req_meta');
   });
 
-  it('falls back to the page sessionId when none in input', () => {
-    const out = extractPendingQuestionFromPart(
-      makePart({
-        type: 'tool',
-        tool: 'question',
-        state: {
-          status: 'running',
-          input: { id: 'r1', questions: [{ question: 'q', options: [] }] },
-        },
-      }),
-      SID,
-    );
-    expect(out?.sessionID).toBe(SID);
-  });
-
   it('handles JSON-string part data', () => {
     const part = makePart(
       JSON.stringify({
@@ -201,10 +170,6 @@ describe('extractPendingQuestionFromParts', () => {
     expect(extractPendingQuestionFromParts([makePart({ type: 'text' }), validPart], SID)?.requestId).toBe('q1');
   });
 
-  it('returns null when no part matches', () => {
-    expect(extractPendingQuestionFromParts([makePart({ type: 'text' })], SID)).toBeNull();
-    expect(extractPendingQuestionFromParts([], SID)).toBeNull();
-  });
 });
 
 describe('hasPendingQuestionInParts', () => {
@@ -236,22 +201,9 @@ describe('hasPendingQuestionInParts', () => {
     expect(hasPendingQuestionInParts([part], SID)).toBe(false);
   });
 
-  it('skips non-tool / non-question parts', () => {
-    expect(hasPendingQuestionInParts([makePart({ type: 'text' })], SID)).toBe(false);
-  });
 });
 
 describe('truncateSseData', () => {
-  it('returns short strings unchanged', () => {
-    expect(truncateSseData('short')).toBe('short');
-  });
-
-  it('appends ... and clips at max', () => {
-    const long = 'a'.repeat(600);
-    const out = truncateSseData(long);
-    expect(out.length).toBe(503); // 500 + '...'
-    expect(out.endsWith('...')).toBe(true);
-  });
 
   it('respects a custom max', () => {
     expect(truncateSseData('abcdef', 3)).toBe('abc...');

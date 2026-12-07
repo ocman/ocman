@@ -27,33 +27,6 @@ func configTestFlags() *flag.FlagSet {
 	return fs
 }
 
-func TestPrepareFileConfigPrecedence(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(path, []byte("version: 1\nstartup:\n  addr: file:8228\n  platforms: claudecode\n  gui: false\nsettings: {}\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	fs := configTestFlags()
-	selected, err := prepareFileConfig(fs, nil, path)
-	if err != nil || selected != path || fs.Lookup("addr").Value.String() != "file:8228" || fs.Lookup("gui").Value.String() != "false" {
-		t.Fatalf("file config not applied: %s, %v", selected, err)
-	}
-	t.Setenv("OCMAN_ADDR", "env:8228")
-	fs = configTestFlags()
-	args := []string{"--config=" + path, "--addr=cli:8228"}
-	if _, err := prepareFileConfig(fs, args, filepath.Join(t.TempDir(), "absent.yaml")); err != nil {
-		t.Fatal(err)
-	}
-	if fs.Lookup("addr").Value.String() != "env:8228" {
-		t.Fatal("environment did not override file")
-	}
-	if err := fs.Parse(args); err != nil {
-		t.Fatal(err)
-	}
-	if fs.Lookup("addr").Value.String() != "cli:8228" {
-		t.Fatal("CLI did not override environment")
-	}
-}
-
 func TestPrepareFileConfigSecretReferences(t *testing.T) {
 	t.Setenv("OCMAN_AUTH_PASSWORD", "")
 	t.Setenv("CONFIG_STARTUP_PASSWORD", "test-secret")

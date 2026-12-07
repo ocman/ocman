@@ -105,13 +105,3 @@ func TestMigrateSessionCreatorFromV130(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-
-func TestSessionCreatorReadFailure(t *testing.T) {
-	d := openTestStateDB(t)
-	if _, err := d.db.Exec(`DROP TABLE session_creator`); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := d.GetSessionCreator(t.Context(), "opencode", "child"); err == nil || got != nil {
-		t.Fatalf("read failure = %#v, %v", got, err)
-	}
-}

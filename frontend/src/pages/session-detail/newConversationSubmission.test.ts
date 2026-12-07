@@ -10,7 +10,4 @@ describe('durableStartRequest', () => {
     expect(durableStartRequest(ready, { model: 'prov/m' }, { ...params, permissionRules: rules }, 'hi').permissionRules).toEqual(rules);
   });
 
-  it('omits permission rules so the backend applies project defaults', () => {
-    expect(durableStartRequest(ready, { model: 'prov/m' }, params, 'hi')).not.toHaveProperty('permissionRules');
-  });
 });

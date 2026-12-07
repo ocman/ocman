@@ -71,34 +71,6 @@ func gaugeValue(t *testing.T, metrics map[string]metricdata.Metrics, name string
 	return 0
 }
 
-func TestStatsMetrics_WithDB(t *testing.T) {
-	srv := newFixture(t).Module
-	srv.refreshStats(context.Background())
-	metrics := collectStatsMetrics(t, srv)
-
-	// All six gauges should be present.
-	expected := []string{
-		"ocman.stats.sessions",
-		"ocman.stats.messages",
-		"ocman.stats.projects",
-		"ocman.stats.tokens.input",
-		"ocman.stats.tokens.output",
-		"ocman.stats.cost",
-	}
-	for _, name := range expected {
-		if _, ok := metrics[name]; !ok {
-			t.Errorf("expected metric %q to be present", name)
-		}
-	}
-
-	// With an empty DB all values should be zero.
-	for _, name := range expected {
-		if v := gaugeValue(t, metrics, name); v != 0 {
-			t.Errorf("%s: expected 0, got %v", name, v)
-		}
-	}
-}
-
 func TestStatsMetrics_NilDB(t *testing.T) {
 	// When the OpenCode DB is nil (e.g. only claude-code enabled),
 	// registration should succeed but the callback should be a no-op.

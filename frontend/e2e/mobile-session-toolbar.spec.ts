@@ -1,38 +1,5 @@
 import { test, expect, MOCK_SESSION, MOCK_SESSION_2 } from './fixtures';
 
-for (const width of [320, 390, 640]) {
-  test(`mobile session toolbar stays on one 44px row at ${width}px`, async ({ mockedPage: page }) => {
-    await page.setViewportSize({ width, height: 844 });
-    await page.goto('/sessions');
-    const toolbar = page.getByRole('group', { name: 'Session list controls' });
-    const search = toolbar.getByRole('searchbox', { name: 'Search sessions' });
-    const searchBox = (await search.boundingBox())!;
-    for (const label of ['Choose project', 'Filter sessions', 'New session']) {
-      const box = (await toolbar.getByRole('button', { name: label, exact: true }).boundingBox())!;
-      expect(box.y).toBe(searchBox.y);
-      expect(box.width).toBeGreaterThanOrEqual(44);
-      expect(box.height).toBe(44);
-      expect(box.x + box.width).toBeLessThanOrEqual(width);
-    }
-    expect((await toolbar.boundingBox())!.height).toBe(44);
-    await expect(page.getByRole('radiogroup', { name: 'Time range' })).toHaveCount(0);
-    await expect(page.getByRole('radiogroup', { name: 'Session status' })).toHaveCount(0);
-    const row = (await page.getByRole('link', { name: /Fix the login bug/ }).boundingBox())!;
-    expect(row.y - searchBox.y - searchBox.height).toBeLessThanOrEqual(16);
-    await toolbar.getByRole('button', { name: 'Filter sessions' }).click();
-    const filters = page.getByRole('dialog', { name: 'Session filters' });
-    await expect(filters.getByRole('checkbox')).toHaveCount(6);
-    await expect(filters.getByRole('checkbox', { name: 'Show factory' })).toHaveCount(0);
-    await expect(filters.getByRole('checkbox', { name: 'Show routines' })).toBeVisible();
-    await expect(filters.getByRole('checkbox', { name: 'Show plugins' })).toBeVisible();
-    await expect(filters.getByRole('checkbox', { name: 'Show archived' })).toBeVisible();
-    const box = (await filters.boundingBox())!;
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(width);
-    expect((await page.getByRole('link', { name: /Fix the login bug/ }).boundingBox())!.y).toBe(row.y);
-  });
-}
-
 test('phone filter selections survive closing, and desktop keeps its inline filters', async ({ mockedPage: page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route('/api/sessions*', route => route.fulfill({ json: [

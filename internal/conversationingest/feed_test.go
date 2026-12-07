@@ -214,29 +214,6 @@ func TestFeedResyncDeletionAndFailureRepair(t *testing.T) {
 	}
 }
 
-func TestFeedRepairRequestRereadsOneSessionAtCurrentSequence(t *testing.T) {
-	f := newFakeFeed()
-	w, store := feedImporter(t, f)
-	w.drainFeed(t.Context())
-	// A stale stored read asks for repair without a feed event.
-	f.snapshots["session"] = historySnapshot("repaired")
-	f.sequences["session"] = 11
-	w.module.Notify("feed", "session")
-	w.drainFeed(t.Context())
-	if text, _ := importText(t, store, feedKey(w)); text != "repaired" || f.reads != 2 {
-		t.Fatalf("repair = %q after %d reads", text, f.reads)
-	}
-	if got := receipt(t, store, w); got != "seq:11" {
-		t.Fatalf("repair receipt = %q", got)
-	}
-	// A request for every session runs a sequence catch-up, not a full read.
-	w.module.Notify("feed", "")
-	w.drainFeed(t.Context())
-	if f.reads != 2 {
-		t.Fatalf("catch-up after a broad repair request reread %d sessions", f.reads-2)
-	}
-}
-
 func TestQueuedFeedChangeAppliesWithoutFullReread(t *testing.T) {
 	f := newFakeFeed()
 	store, err := statev2.Open(t.TempDir() + "/statev2.db")

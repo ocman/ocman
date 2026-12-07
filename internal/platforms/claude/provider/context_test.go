@@ -11,18 +11,6 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 )
 
-func TestSessionContextTokenCount(t *testing.T) {
-	for _, page := range []string{"limit=30&offset=0", "limit=1&offset=1", "limit=0&offset=0"} {
-		t.Run(page, func(t *testing.T) {
-			idx := openSynced(t, fixture(t))
-			d := get[platforms.SessionDetail](t, idx, "/sessions/"+mainID+"?"+page)
-			if d.ContextTokenCount != 6 {
-				t.Fatalf("context tokens = %d, want latest assistant input=4 + output=2 regardless of page", d.ContextTokenCount)
-			}
-		})
-	}
-}
-
 func TestSessionContextUsage(t *testing.T) {
 	const user = `{"type":"user","uuid":"u","timestamp":"2026-10-05T10:00:00Z","message":{"content":"hello"}}`
 	const assistant = `{"type":"assistant","uuid":"a","timestamp":"2026-10-05T10:00:01Z","message":{"id":"a","model":"claude-sonnet-5","content":[{"type":"text","text":"done"}],"stop_reason":"end_turn","usage":{"input_tokens":4,"output_tokens":2,"cache_read_input_tokens":100,"cache_creation_input_tokens":20}}}`

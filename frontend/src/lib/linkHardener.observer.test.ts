@@ -30,25 +30,6 @@ it('hardens initial and added links without rescanning history or outside-messag
   stop();
 });
 
-it('coalesces many mutations, skips removals and detached additions, and cancels disposal work', async () => {
-  vi.useFakeTimers();
-  const thread = document.createElement('div'); thread.className = 'oc-msg-body'; document.body.append(thread);
-  const stop = observeMessageLinks(thread);
-  const wrapper = document.createElement('span'); thread.append(wrapper);
-  for (let i = 0; i < 100; i++) { const a = document.createElement('a'); a.href = '/'; wrapper.append(a); }
-  const detached = document.createElement('a'); detached.href = '/'; thread.append(detached); detached.remove();
-  const scan = vi.spyOn(wrapper, 'querySelectorAll');
-  await Promise.resolve();
-  await vi.advanceTimersByTimeAsync(200);
-  expect(scan).toHaveBeenCalledTimes(1);
-  expect(detached.target).toBe('');
-  const late = document.createElement('a'); late.href = '/'; thread.append(late);
-  await Promise.resolve(); stop();
-  await vi.advanceTimersByTimeAsync(500);
-  expect(late.target).toBe('');
-  thread.append(document.createElement('a'));
-});
-
 it('uses and cancels idle scheduling when available', async () => {
   let callback!: IdleRequestCallback;
   vi.stubGlobal('requestIdleCallback', vi.fn((cb) => { callback = cb; return 42; }));

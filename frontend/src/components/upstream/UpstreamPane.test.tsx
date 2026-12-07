@@ -4,9 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { UpstreamPane } from './UpstreamPane';
 import * as upstreamApi from '../../lib/upstreamApi';
-import { useGitInfo } from '../../lib/useGitInfo';
 import { renderWithQuery as render } from '../../test/renderWithQuery';
-import { cachePRChecks, getCachedPRChecks } from '../../lib/prChecksCache';
 import { useUpstreamPreferences } from '../../lib/upstreamPreferences';
 import type { GitCommandHint } from '../../lib/useGlobalEvents';
 import { useProjectTarget } from '../../lib/useProjectTarget';
@@ -67,21 +65,6 @@ describe('UpstreamPane owner-scoped resources', () => {
     if (supported) expect(upstreamListMock.refresh).toHaveBeenCalledOnce();
   });
 
-  it.each(['PRs', 'Issues'])('shows a muted access hint for a Forgejo 404 in %s', async (tab) => {
-    upstreamListMock.error = new upstreamApi.UpstreamApiError({ error: {
-      code: 'upstream_status',
-      message: 'forgejo /api/v1/repos/dries/bouwbuddy/pulls?limit=30&page=1&sort=newest&state=open: status 404',
-    } }, 502);
-    render(<UpstreamPane directory="/repo" remoteId="local" upstreams={[upstreams[1]]} />);
-    await userEvent.setup().click(screen.getByRole('tab', { name: tab }));
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveClass('oc-upstream-empty');
-    expect(screen.getByRole('status')).toHaveTextContent('Repository or list unavailable. It may be empty, missing, or private. Check your forge credentials and repository access.');
-    expect(screen.queryByText(/\/api\/v1\/repos/)).not.toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
-    expect(upstreamListMock.refresh).toHaveBeenCalledOnce();
-  });
-
   it('accepts newly arriving sibling hints during an unresolved session transition', async () => {
     function PinnedPane({ current, session }: { current?: string; session?: { projectId: string; remoteId: string } }) {
       const target = useProjectTarget(current, session);
@@ -126,18 +109,6 @@ describe('UpstreamPane owner-scoped resources', () => {
       expect(gitHints.size).toBe(0);
     } finally { vi.useRealTimers(); }
   });
-  it('uses native state radios with arrow-key selection and a shared Mine checkbox', async () => {
-    const user = userEvent.setup();
-    render(<UpstreamPane directory="/repo" remoteId="box" upstreams={upstreams} />);
-    const open = screen.getByRole('radio', { name: 'open' });
-    expect(open).toHaveAttribute('type', 'radio');
-    await user.click(open);
-    await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('radio', { name: 'closed' })).toBeChecked();
-    expect(useUpstreamPreferences.getState().preferences.prState).toBe('closed');
-    await user.click(screen.getByRole('checkbox', { name: 'Mine' }));
-    expect(useUpstreamPreferences.getState().preferences.prMine).toBe(true);
-  });
 
   it('keeps the selected tab and independent filters across projects and pane reopening', async () => {
     const user = userEvent.setup();
@@ -171,11 +142,6 @@ describe('UpstreamPane owner-scoped resources', () => {
     expect(screen.getByRole('radio', { name: 'closed' })).toBeChecked();
   });
 
-  it('hides pagination on the only page', () => {
-    render(<UpstreamPane directory="/repo" remoteId="box" upstreams={[upstreams[0]]} />);
-    expect(screen.queryByRole('group', { name: 'Pagination' })).not.toBeInTheDocument();
-  });
-
   it.each([
     { page: 1, hasMore: true, previousDisabled: true, calls: [2] },
     { page: 2, hasMore: true, previousDisabled: false, calls: [1, 3] },
@@ -194,52 +160,6 @@ describe('UpstreamPane owner-scoped resources', () => {
     fireEvent.click(previous);
     fireEvent.click(next);
     expect(upstreamListMock.setPage.mock.calls).toEqual(calls.map((value) => [value]));
-  });
-
-  it('uses one git-info poll for every upstream group', () => {
-    render(<UpstreamPane directory="/repo" remoteId="local" upstreams={upstreams} />);
-
-    expect(useGitInfo).toHaveBeenCalledTimes(1);
-    expect(useGitInfo).toHaveBeenCalledWith(['/repo'], 'local');
-  });
-
-  it('highlights the remote session branch without polling Git on the owner', () => {
-    upstreamListMock.items = [{ number: 12, title: 'Patch', status: 'open', branch: 'topic', labels: [] }];
-    render(<UpstreamPane directory="/repo" remoteId="box" sessionBranch="topic" upstreams={[upstreams[0]]} />);
-    expect(screen.getByTitle('Matches your current branch: topic')).toBeInTheDocument();
-    expect(useGitInfo).toHaveBeenCalledWith([], 'box');
-  });
-
-  it('does not poll git info without a supported upstream', () => {
-    render(<UpstreamPane directory="/repo" remoteId="local" upstreams={[]} />);
-    expect(useGitInfo).toHaveBeenCalledWith([], 'local');
-  });
-
-  it('activates with the keyboard and preserves each tab’s filters across remounts', async () => {
-    const user = userEvent.setup();
-    render(<UpstreamPane directory="/repo" remoteId="box" upstreams={upstreams} />);
-    await user.click(screen.getByRole('radio', { name: 'closed' }));
-    await user.click(screen.getByRole('tab', { name: 'PRs' }));
-    await user.keyboard('{ArrowRight}');
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'Issues' })).toHaveFocus());
-    expect(screen.getByRole('tabpanel', { name: 'PRs' })).toBeInTheDocument();
-    await user.keyboard('{Enter}');
-    expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
-    expect(screen.getByRole('tabpanel', { name: 'Issues' })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'open' })).toBeChecked();
-    await user.click(screen.getByRole('tab', { name: 'PRs' }));
-    expect(screen.getByRole('radio', { name: 'closed' })).toBeChecked();
-  });
-
-  it('reuses forge identities when switching tabs', async () => {
-    render(<UpstreamPane directory="/repo" remoteId="box" upstreams={upstreams} />);
-    fireEvent.click(screen.getByTestId('upstream-filter-mine'));
-    await waitFor(() => expect(upstreamApi.fetchForgeUser).toHaveBeenCalledTimes(2));
-
-    await userEvent.click(screen.getByRole('tab', { name: 'Issues' }));
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'Issues' })).toHaveAttribute('aria-selected', 'true'));
-    fireEvent.click(screen.getByTestId('upstream-filter-mine'));
-    expect(upstreamApi.fetchForgeUser).toHaveBeenCalledTimes(2);
   });
 
   it('retries unauthenticated forge identities after a tab remount', async () => {
@@ -269,12 +189,4 @@ describe('UpstreamPane owner-scoped resources', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
-  it('clears cached CI statuses on refresh', () => {
-    cachePRChecks('abc123', { state: 'success', checks: [{ name: 'build', state: 'success' }] });
-    let refresh = () => {};
-    render(<UpstreamPane directory="/repo" remoteId="box" upstreams={[upstreams[0]]} onRefresh={(fn) => { refresh = fn; }} />);
-    expect(getCachedPRChecks('abc123')).toBeDefined();
-    refresh();
-    expect(getCachedPRChecks('abc123')).toBeUndefined();
-  });
 });

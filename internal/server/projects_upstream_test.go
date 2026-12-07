@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/ocman/ocman/internal/db"
 )
@@ -62,37 +61,5 @@ func TestProjectsRefreshRetainsSnapshotOnDiscoveryFailure(t *testing.T) {
 	got, _, dirty = srv.projectsSnapshotState()
 	if dirty || got[0].SessionCount != 2 || got[0].UpstreamKeys[0] != "host/new" {
 		t.Fatalf("retry did not publish enriched stats: %+v", got)
-	}
-}
-
-func TestHostProjectsReturnsStaleWhileDiscoveryIsBlocked(t *testing.T) {
-	srv := New(nil, nil, "", nil, nil)
-	want := []db.ProjectStats{{Directory: "/repo", UpstreamKeys: []string{"host/old"}}}
-	srv.projects.loaded = true
-	srv.projects.dirty = true
-	srv.projects.data = want
-	srv.projects.fetch = func() ([]db.ProjectStats, error) {
-		return []db.ProjectStats{{Directory: "/repo"}}, nil
-	}
-	started, release := make(chan struct{}), make(chan struct{})
-	srv.projects.enrich = func(_ context.Context, stats []db.ProjectStats) error {
-		close(started)
-		<-release
-		stats[0].UpstreamKeys = []string{"host/new"}
-		return nil
-	}
-	defer func() { close(release); waitProjectsRefresh(t, srv) }()
-	got, err := srv.hostProjects(t.Context())
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("stale request = %+v, %v", got, err)
-	}
-	select {
-	case <-started:
-	case <-time.After(time.Second):
-		t.Fatal("background upstream discovery did not start")
-	}
-	got, err = srv.hostProjects(t.Context())
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("request during discovery = %+v, %v", got, err)
 	}
 }

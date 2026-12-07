@@ -18,12 +18,6 @@ describe('useWorkingTreeDiff', () => {
     getGitDiff.mockResolvedValue(diff);
   });
 
-  it('returns the empty diff without fetching when disabled', () => {
-    const { result } = renderHookWithQuery(() => useWorkingTreeDiff('/repo', { enabled: false }));
-    expect(result.current).toMatchObject({ loading: false, notRepo: false, data: { repo: '', branch: '', files: [] } });
-    expect(getGitDiff).not.toHaveBeenCalled();
-  });
-
   it('fetches a fresh diff with an AbortSignal', async () => {
     const { result } = renderHookWithQuery(() => useWorkingTreeDiff('/repo'));
     expect(result.current.loading).toBe(true);

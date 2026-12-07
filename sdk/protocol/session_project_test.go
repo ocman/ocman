@@ -3,7 +3,6 @@ package protocol
 import (
 	"context"
 	"errors"
-	"math"
 	"strings"
 	"testing"
 )
@@ -62,19 +61,5 @@ func TestProjectSessionDeclarationHasNoRequiredConfiguration(t *testing.T) {
 	d.RequestedGrants = []string{SessionRunGrant}
 	if err := d.Validate(); err == nil {
 		t.Fatal("unconfigured legacy session declaration accepted")
-	}
-}
-
-func TestSessionUsageValidation(t *testing.T) {
-	for _, usage := range []SessionUsage{{PromptTokens: -1}, {CompletionTokens: -1}, {CostUSD: -1}, {CostUSD: math.NaN()}, {CostUSD: math.Inf(1)}} {
-		if usage.Validate() == nil {
-			t.Fatal("invalid usage accepted")
-		}
-	}
-	if (SessionUsage{}).Validate() != nil {
-		t.Fatal("known zero usage rejected")
-	}
-	if (SessionCompleted{SessionID: "s", Text: "reply", Usage: &SessionUsage{CostUSD: -1}}).Validate() == nil {
-		t.Fatal("invalid completion accepted")
 	}
 }

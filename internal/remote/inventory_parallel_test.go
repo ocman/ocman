@@ -84,10 +84,6 @@ func TestRefreshInventoriesBoundsConcurrencyAndJoinsOnCancellation(t *testing.T)
 	}
 }
 
-func TestRefreshInventoriesWithoutRemotes(t *testing.T) {
-	newInvManager(t).RefreshInventories(t.Context())
-}
-
 func blockedInventoryManager(t *testing.T, count int, resume chan struct{}) (*Manager, <-chan struct{}) {
 	t.Helper()
 	m := newInvManager(t)

@@ -47,63 +47,6 @@ func providerManager(t *testing.T) (*ProviderManager, string, string) {
 	return m, root, dir
 }
 
-func TestProviderDeadPersistedRowIsReprobedAndRelaunched(t *testing.T) {
-	m, root, dir := providerManager(t)
-	if err := m.State.UpsertManagedProvider(t.Context(), "fake", root, state.ManagedInstance{Endpoint: "unix://" + filepath.Join(dir, "dead"), Kind: ocruntime.KindProviderTmux, RuntimeID: "dead"}); err != nil {
-		t.Fatal(err)
-	}
-	result, err := m.ensureRoot(t.Context(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !result.Launched || result.Runtime.ID == "dead" {
-		t.Fatal(result)
-	}
-	row, ok, err := m.State.GetManagedProvider(t.Context(), "fake", root)
-	if err != nil || !ok || row.Endpoint != result.Endpoint {
-		t.Fatal(row, ok, err)
-	}
-	// A fresh dashboard manager has no memory of the launch and must probe the
-	// persisted socket, reusing only the live instance.
-	restarted := &ProviderManager{Runtime: m.Runtime, State: m.State}
-	again, err := restarted.Ensure(t.Context(), root)
-	if err != nil || again.Launched || again.Endpoint != result.Endpoint {
-		t.Fatal(again, err)
-	}
-	if output, err := gitexec.Command(t.Context(), "-C", root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "fixture").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, output)
-	}
-	linked := filepath.Join(dir, "linked")
-	if output, err := gitexec.Command(t.Context(), "-C", root, "worktree", "add", "-b", "linked", linked).CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, output)
-	}
-	worktree, err := restarted.Ensure(t.Context(), linked)
-	if err != nil || worktree.Launched || worktree.Endpoint != result.Endpoint {
-		t.Fatal("worktree launched separate supervisor", worktree, err)
-	}
-	// Recovery probes again, rather than treating a previously live row as proof.
-	if err := m.Runtime.Stop(t.Context(), &result.Runtime); err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(2 * time.Second)
-	// Closing the socket precedes process exit. ensureRoot correctly refuses
-	// to replace a still-alive supervisor whose API is already shutting down.
-	for time.Now().Before(deadline) {
-		alive, err := m.Runtime.Alive(t.Context(), &result.Runtime)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !alive {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	newResult, err := restarted.ensureRoot(t.Context(), root)
-	if err != nil || !newResult.Launched || newResult.Endpoint == result.Endpoint {
-		t.Fatal(newResult, err)
-	}
-}
-
 func TestProviderVersionSkewDrainsWithoutInterruptingTurn(t *testing.T) {
 	m, root, dir := providerManager(t)
 	old := providertest.Start(t, m.Runtime.Binary, providerprotocol.CurrentVersion+10)

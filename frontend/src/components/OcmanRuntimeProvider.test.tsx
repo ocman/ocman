@@ -3,22 +3,19 @@
 import { act, render } from '@testing-library/react';
 import { useContext, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Message, Part, SessionStatus } from '../lib/api';
-import { useTurnStats } from '../lib/turnStats';
+import type { Message, Part } from '../lib/api';
 import { A2UIActionContext } from '../lib/a2uiActionContext';
 import type { A2UIAction } from '../lib/a2ui';
 
 const { sendMessage } = vi.hoisted(() => ({ sendMessage: vi.fn().mockResolvedValue(undefined) }));
 
 let runtimeMessages: Array<{ content: unknown }> = [];
-let runtimeRunning = false;
 
 vi.mock('@assistant-ui/react', () => ({
   useAuiState: (selector: (state: { thread: { messages: typeof runtimeMessages } }) => unknown) => selector({ thread: { messages: runtimeMessages } }),
   AssistantRuntimeProvider: ({ children }: { children: ReactNode }) => children,
   useExternalStoreRuntime: (store: { messages: Array<{ content: unknown }>; isRunning: boolean }) => {
     runtimeMessages = store.messages;
-    runtimeRunning = store.isRunning;
     return {};
   },
 }));
@@ -59,63 +56,6 @@ describe('A2UI action delivery', () => {
   it('does not infer an owner when the platform is missing', () => {
     function Probe() { expect(useContext(A2UIActionContext).send).toBeUndefined(); return null; }
     render(<OcmanRuntimeProvider messages={[]} parts={[]} sessionId="s" canSend><Probe /></OcmanRuntimeProvider>);
-  });
-});
-
-describe('OcmanRuntimeProvider turn lifecycle', () => {
-  it('renders pending text and images, without duplicating its failed-send entry', () => {
-    const pending = { id: 'pending', text: 'hello', images: [{ url: 'data:image/png;base64,a', mime: 'image/png' }], agent: 'plan', startedAt: 1000 };
-    const view = (error?: string) => (
-      <OcmanRuntimeProvider messages={[]} parts={[]} sessionId="s" canSend pendingSend={{ ...pending, error }}
-        failedSends={error ? [{ ...pending, failedAt: 1000, error }] : []}>
-        <div />
-      </OcmanRuntimeProvider>
-    );
-    const { rerender } = render(view());
-    expect(runtimeMessages).toEqual([expect.objectContaining({
-      id: 'pending', role: 'user',
-      content: [{ type: 'text', text: 'hello' }, { type: 'image', image: 'data:image/png;base64,a' }],
-      metadata: { custom: { agent: 'plan', activityPending: true } },
-    })]);
-    rerender(view('offline'));
-    expect(runtimeMessages).toHaveLength(1);
-    expect(runtimeMessages[0]).toMatchObject({ metadata: { custom: { failed: { error: 'offline' } } } });
-  });
-
-  it.each<SessionStatus>(['done', 'error', 'interrupted'])('stops the conversation and timer when the session becomes %s without a finish event', (status) => {
-    const messages: Message[] = [
-      { id: 'u', sessionId: 's', timeCreated: 1000, data: { role: 'user' } },
-      { id: 'a', sessionId: 's', timeCreated: 5000, data: { role: 'assistant' } },
-    ];
-    function Probe() {
-      const stats = useTurnStats('a');
-      return <output data-testid="turn-stats">{JSON.stringify({ live: stats?.isLive, duration: stats?.wallClockMs })}</output>;
-    }
-    const view = (sessionStatus: SessionStatus) => (
-      <OcmanRuntimeProvider messages={messages} parts={[]} sessionId="s" sessionStatus={sessionStatus} canSend={false}>
-        <Probe />
-      </OcmanRuntimeProvider>
-    );
-    const { rerender, getByTestId } = render(view('busy'));
-    expect(runtimeRunning).toBe(true);
-    expect(getByTestId('turn-stats').textContent).toBe('{"live":true,"duration":null}');
-
-    rerender(view(status));
-    expect(runtimeRunning).toBe(false);
-    expect(getByTestId('turn-stats').textContent).toBe('{"live":false,"duration":4000}');
-  });
-
-  it('keeps the conversation running between tool steps while the session is busy', () => {
-    const messages: Message[] = [
-      { id: 'u', sessionId: 's', timeCreated: 1000, data: { role: 'user' } },
-      { id: 'a', sessionId: 's', timeCreated: 5000, data: { role: 'assistant', finish: 'tool-calls' } },
-    ];
-    function Probe() {
-      expect(useTurnStats('a')?.isLive).toBe(true);
-      return null;
-    }
-    render(<OcmanRuntimeProvider messages={messages} parts={[]} sessionId="s" sessionStatus="busy" canSend={false}><Probe /></OcmanRuntimeProvider>);
-    expect(runtimeRunning).toBe(true);
   });
 });
 

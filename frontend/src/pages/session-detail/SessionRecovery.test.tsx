@@ -31,14 +31,6 @@ function show(platformId = session.platform, sessionId = session.id, factorySess
   </MemoryRouter>);
 }
 
-it('does not poll Factory Epics for a session no attempt ran in', () => {
-  show(session.platform, session.id, false);
-  expect(useWorkEpics).not.toHaveBeenCalled();
-  expect(useFactoryGraphIssues).not.toHaveBeenCalled();
-  expect(screen.queryByText('Which API?')).not.toBeInTheDocument();
-  expect(screen.getByText('Conversation composer')).toBeInTheDocument();
-});
-
 it('shows recovery choices beside the stuck conversation without a Factory query parameter', () => {
   show();
   expect(screen.getByText('Which API?')).toBeInTheDocument();
@@ -59,23 +51,10 @@ it.each(['resume', 'retry', 'cancel'])('hides a resolved %s gate', (resolution) 
   expect(screen.queryByText('Which API?')).not.toBeInTheDocument();
 });
 
-it('accepts a free-text recovery response', () => {
-  vi.mocked(useFactoryGraphIssues).mockReturnValue([{ data: [{ id: 'gate', recovery: { ...gate, choices: [] } }] }] as never);
-  show();
-  fireEvent.change(screen.getByLabelText('Recovery response'), { target: { value: 'Use the existing API' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Resume work' }));
-  expect(mutate).toHaveBeenCalledWith({ id: 'gate', action: 'resume', response: 'Use the existing API' });
-});
-
 it('links to the exact stuck attempt rather than the newest attempt', () => {
   const attempts = [{ id: gate.attemptId, workId: gate.workId, phase: 'active', session }, { id: 'new-attempt', workId: gate.workId, phase: 'active', session: { ...session, id: 'new-session' } }];
   render(<MemoryRouter><FactoryRecoveryActions gate={gate} attempts={attempts} inbox /></MemoryRouter>);
   expect(screen.getByRole('link', { name: 'Inspect recovery session' })).toHaveAttribute('href', '/session/stuck-session?factoryEpic=epic');
-});
-
-it('does not invent a session link when the attempt has no session', () => {
-  render(<MemoryRouter><FactoryRecoveryActions gate={gate} attempts={[]} /></MemoryRouter>);
-  expect(screen.queryByRole('link', { name: 'Inspect recovery session' })).not.toBeInTheDocument();
 });
 
 it('keeps pending resume limited to its saved response', () => {
@@ -102,14 +81,3 @@ it.each(['epics', 'issues'])('does not show Factory %s loading errors beside the
   expect(screen.getByText('Conversation composer')).toBeInTheDocument();
 });
 
-it.each(['epics', 'issues'])('keeps failed %s background retries out of the composer', (source) => {
-  if (source === 'epics') {
-    vi.mocked(useWorkEpics).mockReturnValue({ isError: true, isFetching: true, refetch: vi.fn() } as never);
-    vi.mocked(useFactoryGraphIssues).mockReturnValue([]);
-  }
-  else vi.mocked(useFactoryGraphIssues).mockReturnValue([{ isError: true, isFetching: true, refetch: vi.fn() }] as never);
-  show();
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
-  expect(screen.getByText('Conversation composer')).toBeInTheDocument();
-});

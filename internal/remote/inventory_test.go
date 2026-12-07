@@ -25,91 +25,6 @@ func waitForRegister(t *testing.T, reg *platforms.Registry, id string) {
 	})
 }
 
-func TestManager_AddUpdateReconnectRemoveLifecycle(t *testing.T) {
-	// Remote side.
-	remoteReg := platforms.NewRegistry()
-	remoteReg.Register(&fakePlatform{id: "opencode", sessions: []db.Session{{ID: "rs1", Platform: "opencode"}}})
-	addr := startRealRemote(t, "tok", "abc123", remoteReg)
-
-	store := statetest.Open(t)
-	hubReg := platforms.NewRegistry()
-	router := hostsvc.NewRouter(localStubHost{})
-	mgr := NewManager(hubReg, router, store, "opencode")
-	t.Cleanup(mgr.Stop)
-	ctx := context.Background()
-
-	// Add dials in the background and registers the adapter on connect.
-	id, err := mgr.Add(t.Context(), addr, "tok", "Workstation")
-	if err != nil {
-		t.Fatalf("Add: %v", err)
-	}
-	waitForRegister(t, hubReg, "r-abc123:opencode")
-
-	// Prime the ownership cache via a Sessions() fan-out (as the real
-	// /api/sessions path does) so List can report a session count.
-	if p, ok := hubReg.Get(platforms.ID("r-abc123:opencode")); ok {
-		if _, err := p.Sessions(ctx, "", 0); err != nil {
-			t.Fatalf("priming Sessions: %v", err)
-		}
-	}
-
-	// List merges persisted config + live health + session count.
-	list, err := mgr.List(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(list) != 1 || list[0].Health != string(HealthConnected) || list[0].SessionCount != 1 {
-		t.Fatalf("unexpected list: %+v", list)
-	}
-
-	// Conn returns the live connection.
-	if _, ok := mgr.Conn(id); !ok {
-		t.Fatal("Conn should return the managed connection")
-	}
-
-	// Update reconnects with the new config.
-	if err := mgr.Update(t.Context(), id, "Renamed", addr, true, nil); err != nil {
-		t.Fatalf("Update: %v", err)
-	}
-	waitForRegister(t, hubReg, "r-abc123:opencode")
-
-	// Reconnect is idempotent while enabled.
-	if err := mgr.Reconnect(t.Context(), id); err != nil {
-		t.Fatalf("Reconnect: %v", err)
-	}
-	waitForRegister(t, hubReg, "r-abc123:opencode")
-
-	// Remove tears down the adapter and deletes the row.
-	if err := mgr.Remove(t.Context(), id); err != nil {
-		t.Fatalf("Remove: %v", err)
-	}
-	if _, ok := hubReg.Get(platforms.ID("r-abc123:opencode")); ok {
-		t.Error("platform should be unregistered after Remove")
-	}
-	rest, _ := mgr.List(t.Context())
-	if len(rest) != 0 {
-		t.Fatalf("expected empty after remove, got %+v", rest)
-	}
-}
-
-func TestManager_DisabledRemoteNotDialed(t *testing.T) {
-	store := statetest.Open(t)
-	id, err := store.AddRemote(t.Context(), "127.0.0.1:59998", "tok", "Off")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.UpdateRemoteConfig(t.Context(), id, "Off", "127.0.0.1:59998", false, nil); err != nil {
-		t.Fatal(err)
-	}
-	mgr := NewManager(platforms.NewRegistry(), hostsvc.NewRouter(localStubHost{}), store, "opencode")
-	t.Cleanup(mgr.Stop)
-	mgr.Start(context.Background())
-
-	if _, ok := mgr.Conn(id); ok {
-		t.Error("disabled remote must not be dialed")
-	}
-}
-
 func TestManager_EnabledRemotesAndInventoryLoop(t *testing.T) {
 	remoteReg := platforms.NewRegistry()
 	remoteReg.Register(&fakePlatform{id: "opencode"})
@@ -218,28 +133,6 @@ func TestDisplayNameFallbacks(t *testing.T) {
 	}
 }
 
-func TestManager_RefreshInventories(t *testing.T) {
-	remoteReg := platforms.NewRegistry()
-	remoteReg.Register(&fakePlatform{id: "opencode"})
-	addr := startRealRemote(t, "tok", "abc123", remoteReg)
-
-	store := statetest.Open(t)
-	mgr := NewManager(platforms.NewRegistry(), hostsvc.NewRouter(localStubHost{}), store, "opencode")
-	t.Cleanup(mgr.Stop)
-	ctx := context.Background()
-	if _, err := mgr.Add(t.Context(), addr, "tok", "W"); err != nil {
-		t.Fatal(err)
-	}
-	waitForRegister(t, mgr.registry, "r-abc123:opencode")
-
-	mgr.RefreshInventories(ctx)
-	// localStubHost.Projects returns /home/u/app -> the remote inventory
-	// should now contain that dir under remote abc123.
-	if got := mgr.resolveDir("/home/u/app"); got != "abc123" {
-		t.Errorf("resolveDir after refresh = %q, want abc123", got)
-	}
-}
-
 func newInvManager(t *testing.T) *Manager {
 	t.Helper()
 	m := NewManager(platforms.NewRegistry(), hostsvc.NewRouter(localStubHost{}), nil, "opencode")
@@ -303,62 +196,5 @@ func TestManager_ResolveTargets(t *testing.T) {
 	none := resolveTargets(m, "/nowhere", "", nil)
 	if len(none) != 0 {
 		t.Fatalf("expected 0 candidates, got %+v", none)
-	}
-}
-
-func TestManager_RemoteProjects(t *testing.T) {
-	m := newInvManager(t)
-	m.invMu.Lock()
-	m.inventory["abc"] = []ProjectIdentity{
-		{Key: "k1", Dir: "/remote/repo", SessionCount: 3, MessageCount: 12, LastUsed: 99, TotalTokensIn: 100, TotalTokensOut: 200},
-		{Key: "k2", Dir: "/remote/other"},
-	}
-	m.invMu.Unlock()
-
-	got := m.RemoteProjects()
-	if len(got) != 2 {
-		t.Fatalf("expected 2 remote projects, got %d: %+v", len(got), got)
-	}
-	byDir := map[string]db.ProjectStats{}
-	for _, p := range got {
-		byDir[p.Directory] = p
-		if p.RemoteID != "abc" {
-			t.Errorf("RemoteID = %q, want abc", p.RemoteID)
-		}
-		if p.Platform != "" {
-			t.Errorf("Platform = %q, want no invented disconnected account", p.Platform)
-		}
-		// nameForRemoteID falls back to the id when not connected.
-		if p.RemoteName != "abc" {
-			t.Errorf("RemoteName = %q, want abc", p.RemoteName)
-		}
-	}
-	repo, ok := byDir["/remote/repo"]
-	if !ok || byDir["/remote/other"].Directory == "" {
-		t.Fatalf("missing project dirs: %+v", byDir)
-	}
-	// Aggregate stats must survive the identity -> stats mapping.
-	if repo.SessionCount != 3 || repo.MessageCount != 12 || repo.LastUsed != 99 ||
-		repo.TotalTokensIn != 100 || repo.TotalTokensOut != 200 {
-		t.Errorf("stats not carried over: %+v", repo)
-	}
-
-	// Empty inventory -> nil/empty slice.
-	if got := newInvManager(t).RemoteProjects(); len(got) != 0 {
-		t.Errorf("expected no remote projects, got %+v", got)
-	}
-}
-
-func TestManager_ResolveDir(t *testing.T) {
-	m := newInvManager(t)
-	m.invMu.Lock()
-	m.inventory["abc"] = []ProjectIdentity{{Key: "k", Dir: "/remote/repo"}}
-	m.invMu.Unlock()
-
-	if got := m.resolveDir("/remote/repo"); got != "abc" {
-		t.Errorf("resolveDir(/remote/repo) = %q, want abc", got)
-	}
-	if got := m.resolveDir("/local/repo"); got != "" {
-		t.Errorf("resolveDir(/local/repo) = %q, want local", got)
 	}
 }

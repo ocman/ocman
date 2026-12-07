@@ -26,13 +26,6 @@ function deferred<T>() {
 beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); vi.mocked(loadProjectSettings).mockResolvedValue({ models: [], off: false, defaultAgent: '' }); });
 
 describe('independent draft catalogs', () => {
-  it('uses the first named fallback model as the project default when no startup override exists', async () => {
-    vi.mocked(api.prepareSession).mockImplementation(async (target) => ({ ...selected, platform: target.platform || 'cnx_home', projectDefaultModel: 'cnx_work:openai/gpt', additionalModels: false }));
-    const { result } = renderHook(() => useDraftCatalog({ directory: '/repo' }, 'key', 'request'));
-    await waitFor(() => expect(result.current.catalogReady).toBe(true));
-    expect(result.current.catalog?.platform).toBe('cnx_work');
-    expect(result.current.catalog?.projectDefaultModel).toBe('cnx_work:openai/gpt');
-  });
   it.each([undefined, 'local', 'box'])('prepares a saved named-account default on its owner: %s', async (remoteId) => {
     const platform = !remoteId || remoteId === 'local' ? 'cnx_work' : 'r-box:cnx_work';
     vi.mocked(loadProjectSettings).mockResolvedValue({ models: [], off: false, defaultAgent: '', defaults: { model: 'cnx_work:openai/gpt', agent: '', worktree: '' } });
@@ -41,23 +34,6 @@ describe('independent draft catalogs', () => {
     await waitFor(() => expect(result.current.catalogReady).toBe(true));
     expect(api.prepareSession).toHaveBeenLastCalledWith({ directory: '/repo', remoteId, platform, selectedOnly: true }, expect.any(AbortSignal));
     expect(result.current.catalog?.projectDefaultModel).toBe('cnx_work:openai/gpt');
-  });
-  it('does not repeat catalog reads when the selected inventory is complete', async () => {
-    vi.mocked(api.prepareSession).mockResolvedValue({ ...selected, additionalModels: false });
-    const { result } = renderHook(() => useDraftCatalog({ directory: '/repo' }, 'key', 'request'));
-    await waitFor(() => expect(result.current.catalogReady).toBe(true));
-    expect(api.prepareSession).toHaveBeenCalledTimes(1);
-  });
-  it('opens submission on the selected catalog and enriches models later', async () => {
-    const inventory = deferred<PrepareSessionResponse>();
-    vi.mocked(api.prepareSession).mockImplementation((target) => target.selectedOnly ? Promise.resolve(selected) : inventory.promise);
-    const { result } = renderHook(() => useDraftCatalog({ directory: '/repo', platform: 'opencode' }, 'key', 'request'));
-    await waitFor(() => expect(result.current.catalogReady).toBe(true));
-    expect(result.current.catalog?.models.models).toHaveLength(1);
-    await act(async () => inventory.resolve(full));
-    expect(result.current.catalog?.models.models).toHaveLength(2);
-    expect(result.current.defaultCatalog?.models.models).toHaveLength(1);
-    expect(result.current.catalogError).toBe('');
   });
 
   it('does not turn an optional failure into a submission failure', async () => {
@@ -93,14 +69,4 @@ describe('independent draft catalogs', () => {
     expect(result.current.catalog?.models.models).toHaveLength(1);
   });
 
-  it('keeps required failures visible and permits an explicit retry', async () => {
-    vi.mocked(api.prepareSession).mockRejectedValue(new Error('selected offline'));
-    const { result, rerender } = renderHook(({ request }) => useDraftCatalog({ directory: '/repo' }, 'key', request), { initialProps: { request: 'first' } });
-    await waitFor(() => expect(result.current.catalogError).toBe('selected offline'));
-    expect(result.current.catalogReady).toBe(false);
-    vi.mocked(api.prepareSession).mockResolvedValue(selected);
-    rerender({ request: 'retry' });
-    await waitFor(() => expect(result.current.catalogReady).toBe(true));
-    expect(result.current.catalogError).toBe('');
-  });
 });

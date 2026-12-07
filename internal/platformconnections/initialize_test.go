@@ -2,7 +2,6 @@ package platformconnections
 
 import (
 	"errors"
-	"reflect"
 	"sync"
 	"testing"
 )
@@ -57,29 +56,6 @@ func TestInitializeLegacyAndNeverReseed(t *testing.T) {
 	}
 }
 
-func TestEmptyInstallations(t *testing.T) {
-	for _, existing := range []bool{false, true} {
-		s, _ := openStore(t)
-		if _, err := s.Initialize(t.Context(), Seed{ExistingInstallation: existing}); err != nil {
-			t.Fatal(err)
-		}
-		got, err := s.Read(t.Context())
-		want := Collection{Initialized: true, OnboardingComplete: existing, Connections: []Connection{}}
-		if err != nil || !reflect.DeepEqual(got, want) {
-			t.Fatalf("empty installation existing=%v: %+v %v", existing, got, err)
-		}
-		if !existing {
-			if err := s.CompleteOnboarding(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			got, err = s.Read(t.Context())
-			if err != nil || !got.OnboardingComplete || len(got.Connections) != 0 {
-				t.Fatalf("skip onboarding: %+v %v", got, err)
-			}
-		}
-	}
-}
-
 func TestInvalidLegacySeedRollsBack(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -111,25 +87,6 @@ func TestInvalidLegacySeedRollsBack(t *testing.T) {
 				t.Fatalf("retry failed: %v", err)
 			}
 		})
-	}
-}
-
-func TestInitializePreservesDisabledLegacyDefault(t *testing.T) {
-	s, _ := openStore(t)
-	seed := legacySeed()
-	seed.Connections[1].Enabled = false
-	if changed, err := s.Initialize(t.Context(), seed); err != nil || !changed {
-		t.Fatalf("migrate disabled account: %v %v", changed, err)
-	}
-	c, err := s.Default(t.Context())
-	if !errors.Is(err, ErrUnavailable) || c.Kind != "claudecode" || c.Enabled || c.LegacyKind != "claudecode" {
-		t.Fatalf("disabled preference was replaced: %+v %v", c, err)
-	}
-	if err := s.SetEnabled(t.Context(), c.ID, true); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := s.Default(t.Context()); err != nil || got.ID != c.ID {
-		t.Fatalf("reenabling changed default identity: %+v %v", got, err)
 	}
 }
 

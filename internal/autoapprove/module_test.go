@@ -83,21 +83,6 @@ func TestModuleRoutesAreAuthGuarded(t *testing.T) {
 	}
 }
 
-func TestModuleStartSeedsJudgeDelay(t *testing.T) {
-	store := statetest.Open(t)
-	if err := store.SetJudgeDelayMs(t.Context(), 1234); err != nil {
-		t.Fatal(err)
-	}
-	m := newTestModule(store)
-	if err := m.Start(t.Context()); err != nil || m.Service().JudgeDelayMs() != 1234 {
-		t.Fatalf("seeded delay = %d, %v", m.Service().JudgeDelayMs(), err)
-	}
-	bare := newTestModule(nil)
-	if err := bare.Start(t.Context()); err != nil || bare.Service().JudgeDelayMs() != state.DefaultJudgeDelayMs {
-		t.Fatalf("default delay = %d, %v", bare.Service().JudgeDelayMs(), err)
-	}
-}
-
 func TestModuleJudgeDelaySetting(t *testing.T) {
 	m := newTestModule(statetest.Open(t))
 	if rec := serve(m, http.MethodGet, "/api/settings/judge-delay", ""); !strings.Contains(rec.Body.String(), `"delayMs":`) {

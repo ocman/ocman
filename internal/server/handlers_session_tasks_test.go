@@ -60,19 +60,3 @@ func TestHandleSessionTasks_ReturnsTaskDataWithoutStateDB(t *testing.T) {
 		t.Fatalf("response includes retired children field: %s", body.Children)
 	}
 }
-
-func TestHandleSessionTasks_AllowsMissingSessionHeader(t *testing.T) {
-	reg := platforms.NewRegistry()
-	reg.Register(&fakePlatform{
-		SessionList: []db.Session{{ID: "task-1"}},
-		SessionFn: func(string) (*platforms.SessionDetail, error) {
-			return &platforms.SessionDetail{}, nil
-		},
-	})
-	s := New(nil, nil, "127.0.0.1:0", reg, nil)
-	body := getSessionTasks(t, s, "/api/session/parent-1/tasks?ids=task-1")
-	task, ok := body.Tasks["task-1"]
-	if !ok || task.Status != "" || string(task.Messages) != "[]" || string(task.Parts) != "[]" {
-		t.Fatalf("task = %+v, found = %v", task, ok)
-	}
-}

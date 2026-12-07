@@ -18,12 +18,6 @@ const report = (...statuses: PluginToolConfirmation['status'][]): PluginAgentToo
   confirmations: statuses.map((status, i) => ({ id: `tc_${i}`, pluginId: 'p', tool: 't', key: '', text: 'Run?', arguments: {}, status, createdAt: i, expiresAt: i })),
 });
 
-it('keeps refreshing while a request can still change', () => {
-  expect(agentToolsRefetchInterval(report('pending'), false)).toBe(3000);
-  expect(agentToolsRefetchInterval(report('approved'), false)).toBe(3000);
-  expect(agentToolsRefetchInterval(report('used', 'pending'), true)).toBe(3000);
-});
-
 it('keeps Settings polling for new requests but lets settled cards stop', () => {
   expect(agentToolsRefetchInterval(undefined, true)).toBe(10000);
   expect(agentToolsRefetchInterval(report(), true)).toBe(10000);

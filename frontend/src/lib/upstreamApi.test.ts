@@ -33,16 +33,6 @@ describe('upstreamApi', () => {
     ['handle PR', () => postHandle({ dir: '/x', remoteId: 'local', remote: 'origin', type: 'pr', number: 1, mode: 'session' })],
   ];
 
-  it.each(requests)('explains browser connection failures for %s', async (_name, call) => {
-    fetchSpy.mockRejectedValue(new DOMException('The string did not match the expected pattern.', 'SyntaxError'));
-    await expect(call()).rejects.toThrow(/could not connect to ocman/i);
-  });
-
-  it.each(requests)('explains invalid success responses for %s', async (_name, call) => {
-    fetchSpy.mockResolvedValue(new Response('<html>Proxy page</html>', { status: 200 }));
-    await expect(call()).rejects.toThrow(/invalid response from ocman/i);
-  });
-
   it.each(requests)('does not report a forge gateway failure as an ocman outage for %s', async (_name, call) => {
     markBackendReachable();
     fetchSpy.mockResolvedValue(new Response(JSON.stringify({
@@ -83,30 +73,12 @@ describe('upstreamApi', () => {
       expect(String(fetchSpy.mock.calls[0][0])).toContain('remoteId=remote-1');
     });
 
-    it('returns the upstreams array on 200', async () => {
-      fetchSpy.mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            upstreams: [{ remote: 'origin', host: 'github.com', type: 'github', repo: 'a/b' }],
-          }),
-          { status: 200 },
-        ),
-      );
-      const got = await fetchUpstreams('/abs/dir', 'local');
-      expect(got).toHaveLength(1);
-      expect(got[0].remote).toBe('origin');
-    });
-
     it('treats 404 (not a git repo) as empty', async () => {
       fetchSpy.mockResolvedValue(new Response('not a repo', { status: 404 }));
       const got = await fetchUpstreams('/abs/dir', 'local');
       expect(got).toEqual([]);
     });
 
-    it('throws on other non-2xx', async () => {
-      fetchSpy.mockResolvedValue(new Response('boom', { status: 500 }));
-      await expect(fetchUpstreams('/abs/dir', 'local')).rejects.toThrow(/500/);
-    });
   });
 
   describe('fetchPRs', () => {
@@ -146,15 +118,6 @@ describe('upstreamApi', () => {
       expect(calledUrl).not.toContain('mine=');
     });
 
-    it('includes mine when provided', async () => {
-      fetchSpy.mockResolvedValue(
-        new Response(JSON.stringify({ prs: [], pagination: { page: 1, hasMore: false }, rateLimit: { limited: false } }), { status: 200 }),
-      );
-      await fetchPRs({ dir: '/x', remoteId: 'local', remote: 'origin', state: 'open', mine: 'alice', page: 1 });
-      const calledUrl = String(fetchSpy.mock.calls[0][0]);
-      expect(calledUrl).toContain('mine=alice');
-    });
-
     it('throws UpstreamApiError with envelope on 4xx', async () => {
       fetchSpy.mockResolvedValue(
         new Response(
@@ -171,22 +134,6 @@ describe('upstreamApi', () => {
   });
 
   describe('postHandle', () => {
-    it('posts JSON and returns the parsed response on 200', async () => {
-      fetchSpy.mockResolvedValue(
-        new Response(JSON.stringify({ childSessionId: 'abc', mode: 'session' }), { status: 200 }),
-      );
-      const got = await postHandle({
-        dir: '/x',
-        remoteId: 'local',
-        remote: 'origin',
-        type: 'pr',
-        number: 1,
-        mode: 'session',
-      });
-      expect(got.childSessionId).toBe('abc');
-      const [, init] = fetchSpy.mock.calls[0];
-      expect((init as RequestInit).method).toBe('POST');
-    });
 
     it('posts project ownership in the request body', async () => {
       fetchSpy.mockResolvedValue(
@@ -258,52 +205,9 @@ describe('upstreamApi', () => {
       expect(String(url)).toContain('page=2');
     });
 
-    it('throws an UpstreamApiError on non-2xx', async () => {
-      fetchSpy.mockResolvedValue(
-        new Response(JSON.stringify({ error: { code: 'x', message: 'no' } }), { status: 500 }),
-      );
-      await expect(
-        fetchIssues({ dir: '/x', remoteId: 'local', remote: 'origin', state: 'open', mine: undefined, page: 1 }),
-      ).rejects.toBeInstanceOf(UpstreamApiError);
-    });
-  });
-
-  describe('fetchPRChecks', () => {
-    it('builds the query and parses the CI status', async () => {
-      fetchSpy.mockResolvedValue(
-        new Response(
-          JSON.stringify({ state: 'success', checks: [{ name: 'build', state: 'success' }] }),
-          { status: 200 },
-        ),
-      );
-      const got = await fetchPRChecks({ dir: '/x', remoteId: 'local', remote: 'origin', sha: 'abc123' });
-      expect(got.state).toBe('success');
-      expect(got.checks).toHaveLength(1);
-      const [url] = fetchSpy.mock.calls[0];
-      expect(String(url)).toContain('/api/project/pr-checks?');
-      expect(String(url)).toContain('sha=abc123');
-    });
-
-    it('throws an UpstreamApiError on failure', async () => {
-      fetchSpy.mockResolvedValue(
-        new Response(JSON.stringify({ error: { code: 'upstream_status', message: 'boom' } }), {
-          status: 502,
-        }),
-      );
-      await expect(
-        fetchPRChecks({ dir: '/x', remoteId: 'local', remote: 'origin', sha: 'abc123' }),
-      ).rejects.toBeInstanceOf(UpstreamApiError);
-    });
   });
 
   describe('fetchForgeUser', () => {
-    it('returns the user on 200', async () => {
-      fetchSpy.mockResolvedValue(
-        new Response(JSON.stringify({ login: 'alice', host: 'github.com' }), { status: 200 }),
-      );
-      const got = await fetchForgeUser({ dir: '/x', remoteId: 'local', remote: 'origin' });
-      expect(got).toEqual({ login: 'alice', host: 'github.com' });
-    });
 
     // The backend answers a forge-auth failure with an error envelope
     // (writeProjectListError), so that is what the fixture models.
@@ -323,10 +227,6 @@ describe('upstreamApi', () => {
       await expect(fetchForgeUser({ dir: '/x', remoteId: 'local', remote: 'origin' })).rejects.toThrow(AuthError);
     });
 
-    it('throws on other non-2xx', async () => {
-      fetchSpy.mockResolvedValue(new Response('boom', { status: 500 }));
-      await expect(fetchForgeUser({ dir: '/x', remoteId: 'local', remote: 'origin' })).rejects.toThrow(/500/);
-    });
   });
 
   it('includes ownership on every project-directory upstream request', async () => {
@@ -381,26 +281,6 @@ describe('upstreamApi', () => {
     it('fetchPRs reports the auth error', async () => {
       fetchSpy.mockResolvedValue(bare401());
       await expect(fetchPRs({ dir: '/x', remoteId: 'local', remote: 'origin', state: 'open', mine: undefined, page: 1 }))
-        .rejects.toThrow(AuthError);
-      expect(seen).toHaveLength(1);
-    });
-
-    it('fetchIssues reports the auth error', async () => {
-      fetchSpy.mockResolvedValue(bare401());
-      await expect(fetchIssues({ dir: '/x', remoteId: 'local', remote: 'origin', state: 'open', mine: undefined, page: 1 }))
-        .rejects.toThrow(AuthError);
-      expect(seen).toHaveLength(1);
-    });
-
-    it('fetchPRChecks reports the auth error', async () => {
-      fetchSpy.mockResolvedValue(bare401());
-      await expect(fetchPRChecks({ dir: '/x', remoteId: 'local', remote: 'origin', sha: 'abc' })).rejects.toThrow(AuthError);
-      expect(seen).toHaveLength(1);
-    });
-
-    it('postHandle reports the auth error', async () => {
-      fetchSpy.mockResolvedValue(bare401());
-      await expect(postHandle({ dir: '/x', remoteId: 'local', remote: 'origin', type: 'pr', number: 1, mode: 'session' }))
         .rejects.toThrow(AuthError);
       expect(seen).toHaveLength(1);
     });

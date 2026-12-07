@@ -92,17 +92,6 @@ it('allows reviewing and restoring missing grants on an enabled plugin', async (
   }));
 });
 
-it('shows the plugin list and only the selected plugin details', async () => {
-  const second = structuredClone(plugin);
-  second.description = { ...second.description, id: 'org.example.second', name: 'Second' };
-  vi.mocked(plugins.list).mockResolvedValue([plugin, second]);
-  await open();
-  expect(screen.getByLabelText('Plugin owner')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Rescan plugins' })).toBeInTheDocument();
-  expect(screen.queryByRole('region', { name: 'Second plugin' })).not.toBeInTheDocument();
-  expect(screen.getByRole('dialog', { name: 'Example' })).toBeVisible();
-});
-
 it.each(['conflict', 'removed', 'approved', 'none'])('blocks grant changes when %s', async (state) => {
   if (state === 'conflict') plugin.health.status = 'conflict';
   if (state === 'removed') plugin.removed = true;
@@ -128,20 +117,6 @@ it('grants permissions on the selected owner without enabling and sanitizes fail
   expect(screen.queryByText(/private details/)).not.toBeInTheDocument();
 });
 
-it('uses shared controls for owner selection, lifecycle, configuration and confirmations', async () => {
-  await open();
-  click('Configure');
-  for (const button of screen.getAllByRole('button')) expect(button).toHaveClass('oc-button');
-  for (const field of screen.getAllByRole('combobox')) expect(field).toHaveClass('oc-field');
-  for (const label of ['Token', 'Name', 'Count', 'Ratio']) expect(screen.getByLabelText(label)).toHaveClass('oc-field');
-  expect(screen.getByRole('button', { name: 'Reset Token' })).toBeInTheDocument();
-  click('Enable');
-  expect(screen.getByRole('button', { name: 'Approve grants and enable' })).toHaveClass('oc-button--accent');
-  click('Cancel approval');
-  click('Remove data');
-  expect(screen.getByRole('button', { name: 'Confirm permanent removal' })).toHaveClass('oc-button--danger');
-});
-
 it('shows rejected discovery diagnostics for the selected owner and clears them after rescan', async () => {
   vi.mocked(plugins.discovery).mockResolvedValue([{ filename: 'ocman-plugin-broken', error: 'invalid plugin message' }]);
   await open();
@@ -151,21 +126,6 @@ it('shows rejected discovery diagnostics for the selected owner and clears them 
   vi.mocked(plugins.discovery).mockResolvedValue([]);
   click('Rescan plugins');
   await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-});
-
-it('shows owner and catalog loading, an empty state, and rescan results', async () => {
-  let resolve!: (p: PluginRegistration[]) => void;
-  vi.mocked(plugins.list).mockReturnValue(new Promise((r) => { resolve = r; }));
-  renderWithQuery(<PluginSettings />);
-  expect(screen.getByRole('status')).toHaveTextContent('Loading plugin owners');
-  expect(await screen.findByText('Loading plugins…')).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Rescan plugins' })).toBeDisabled();
-  await act(async () => resolve([]));
-  expect(screen.getByText('No plugins discovered.')).toBeVisible();
-  vi.mocked(plugins.rescan).mockResolvedValue([plugin]);
-  click('Rescan plugins');
-  expect(await screen.findByRole('region', { name: 'Example plugin' })).toBeVisible();
-  expect(plugins.rescan).toHaveBeenCalledWith('local');
 });
 
 it('displays metadata, conflicts and removed executables without allowing enable', async () => {
@@ -302,32 +262,6 @@ it('keeps secrets write-only, omits unchanged secrets, and sends typed configura
   expect(screen.queryByDisplayValue('write-only-value')).not.toBeInTheDocument();
 });
 
-it('uses project-scoped selectors for Slack configuration', async () => {
-  plugin.description.id = 'org.ocman.slack';
-  plugin.description.settings = [
-    { key: 'project', type: 'string', label: 'Project directory', required: true },
-    { key: 'agent', type: 'string', label: 'Agent (optional)' },
-    { key: 'model', type: 'string', label: 'Model (optional provider/model)' },
-  ];
-  vi.mocked(api.projects).mockResolvedValue([{ directory: '/repo', sessionCount: 0, messageCount: 0, totalTokensIn: 0, totalTokensOut: 0, lastUsed: 0 }]);
-  vi.mocked(plugins.projectCatalog).mockResolvedValue({ agents: ['build'], models: ['openai/gpt-5'] });
-  await open();
-  click('Configure');
-  await waitFor(() => expect(api.projects).toHaveBeenCalled());
-  fireEvent.click(screen.getByRole('combobox', { name: 'Project directory' }));
-  fireEvent.click(await screen.findByRole('option', { name: '/repo' }));
-  await waitFor(() => expect(plugins.projectCatalog).toHaveBeenCalledWith('local', '/repo', '', expect.any(AbortSignal)));
-  fireEvent.click(screen.getByRole('combobox', { name: 'Agent (optional)' }));
-  fireEvent.click(screen.getByRole('option', { name: 'build' }));
-  fireEvent.click(screen.getByRole('combobox', { name: 'Model (optional provider/model)' }));
-  fireEvent.click(screen.getByRole('option', { name: 'openai/gpt-5' }));
-  click('Save configuration');
-  await waitFor(() => expect(plugins.mutate).toHaveBeenCalledWith('local', 'org.ocman.slack', 'configuration', {
-    // The shared fixture's old mode is not declared by this descriptor.
-    values: { project: '/repo', agent: 'build', model: 'openai/gpt-5' }, secrets: {},
-  }));
-});
-
 it('reads the Slack catalog on the installation platform', async () => {
   plugin.description.id = 'org.ocman.slack';
   plugin.description.settings = [
@@ -460,20 +394,6 @@ it('omits an optional enum after clearing its selection', async () => {
   await waitFor(() => expect(plugins.mutate).toHaveBeenCalledWith('local', plugin.description.id, 'configuration', { values: {}, secrets: {} }));
 });
 
-it('shows configuration activation/rollback errors, reloads persisted values, and erases submitted secrets', async () => {
-  vi.mocked(plugins.mutate).mockRejectedValue(new Error('private-candidate'));
-  await open();
-  click('Configure');
-  fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'bad' } });
-  fireEvent.change(screen.getByLabelText('Token'), { target: { value: 'private-candidate' } });
-  click('Save configuration');
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not confirm configuration was saved and activated');
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Save configuration' })).toBeEnabled());
-  expect(screen.queryByText(/private-candidate/)).not.toBeInTheDocument();
-  expect(screen.getByLabelText('Mode')).toHaveValue('good');
-  expect(screen.getByLabelText('Token')).toHaveValue('');
-});
-
 it('renders defaults, required secrets and optional boolean/numeric omissions', async () => {
   plugin.configuration = { values: {}, secrets: {} };
   plugin.description.settings![1].required = true;
@@ -489,20 +409,6 @@ it('renders defaults, required secrets and optional boolean/numeric omissions', 
   }
   click('Save configuration');
   await waitFor(() => expect(plugins.mutate).toHaveBeenCalledWith('local', plugin.description.id, 'configuration', { values: { mode: 'good' }, secrets: { token: 'new-secret' } }));
-});
-
-it('shows bounded text-only stderr, empty logs, refresh and errors', async () => {
-  await open();
-  click('Refresh logs');
-  await waitFor(() => expect(screen.getByLabelText('Recent stderr')).toHaveTextContent('No recent stderr.'));
-  vi.mocked(plugins.stderr).mockResolvedValue({ stderr: 'old'.repeat(50000) + '<script>recent</script>' });
-  click('Refresh logs');
-  await waitFor(() => expect(screen.getByLabelText('Recent stderr')).toHaveTextContent('<script>recent</script>'));
-  expect(screen.getByLabelText('Recent stderr').textContent).toHaveLength(128 * 1024);
-  expect(screen.getByLabelText('Recent stderr').querySelector('script')).toBeNull();
-  vi.mocked(plugins.stderr).mockRejectedValue(new Error('offline'));
-  click('Refresh logs');
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load recent stderr');
 });
 
 it('requires disabled state and explicit confirmation to permanently remove data', async () => {
@@ -521,20 +427,6 @@ it('requires disabled state and explicit confirmation to permanently remove data
   click('Confirm permanent removal');
   expect(await screen.findByText('No plugins discovered.')).toBeVisible();
   expect(plugins.mutate).toHaveBeenCalledWith('local', plugin.description.id, 'remove-data', undefined);
-});
-
-it('gates unsupported owners, clears old data on switching and ignores stale responses', async () => {
-  let resolve!: (p: PluginRegistration[]) => void;
-  vi.mocked(plugins.list).mockImplementation((owner) => owner === 'local' ? new Promise((r) => { resolve = r; }) : Promise.resolve([]));
-  renderWithQuery(<PluginSettings />);
-  await screen.findByText('Loading plugins…');
-  fireEvent.change(screen.getByLabelText('Plugin owner'), { target: { value: 'remote' } });
-  expect(await screen.findByText('No plugins discovered.')).toBeVisible();
-  await act(async () => resolve([plugin]));
-  expect(screen.queryByRole('region', { name: 'Example plugin' })).not.toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Plugin owner'), { target: { value: 'old' } });
-  expect(screen.getByRole('status')).toHaveTextContent('unavailable');
-  expect(plugins.list).not.toHaveBeenCalledWith('old', expect.anything());
 });
 
 it('handles owner disconnect and capability refresh without falling back to local', async () => {

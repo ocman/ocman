@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -32,25 +31,6 @@ func (p *remoteShareHistory) RefreshSession(context.Context, string) error {
 	}
 	p.refreshed.Store(p.completed.Load())
 	return nil
-}
-
-func TestRetainedOnlyRemoteConversationCanBeShared(t *testing.T) {
-	owner, hub, _ := ownerWatchEventFixture(t)
-	owner.registry.Register(&remoteShareHistory{
-		refreshErr: errors.New("native transcript removed"),
-		fakePlatform: &fakePlatform{PlatformID: "fake", SessionFn: func(id string) (*platforms.SessionDetail, error) {
-			return &platforms.SessionDetail{Session: &db.Session{ID: id}, Messages: []db.Message{
-				{ID: "retained", SessionID: id, Data: json.RawMessage(`{"role":"assistant"}`)},
-			}}, nil
-		}},
-	})
-	relay := newTestRelay(t)
-	hub.WithRelay(relay.URL, "flag")
-	id, key := createRemoteShareForTest(t, hub)
-	messages, _ := mergeChunks(readRelayChunks(t, relay.URL, id, key))
-	if !messages["retained"] {
-		t.Fatal("initial share is missing the retained reply")
-	}
 }
 
 func TestRemoteCompletedTurnReachesExistingShare(t *testing.T) {

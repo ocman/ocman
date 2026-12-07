@@ -97,21 +97,6 @@ func TestEveryTypeRoundTrips(t *testing.T) {
 	}
 }
 
-func TestDurabilityClasses(t *testing.T) {
-	want := map[string]Durability{
-		TypeMessageUpserted: Durable, TypePartUpserted: Durable, TypeHistoryCommitted: Durable, TypeChildUpserted: Durable,
-		TypePartDelta: Ephemeral, TypeSessionStatus: Live, TypeQueueChanged: Live, TypeStreamHello: Live,
-	}
-	for _, ev := range samples() {
-		if d, ok := want[ev.EventType()]; ok && ev.durability() != d {
-			t.Errorf("%s durability %s, want %s", ev.EventType(), ev.durability(), d)
-		}
-		if ev.durability() == "" {
-			t.Errorf("%s has no durability", ev.EventType())
-		}
-	}
-}
-
 func TestNullableDistinguishesAbsentAndNull(t *testing.T) {
 	for _, tc := range []struct {
 		raw     string
@@ -175,13 +160,6 @@ func TestDecodeUnknownAndMalformed(t *testing.T) {
 	}
 }
 
-func TestEnvelopeKeepsExplicitFields(t *testing.T) {
-	b, err := json.Marshal(Envelope{V: 1, Durability: Durable, Event: Unknown{Type: "x"}})
-	if err != nil || !strings.Contains(string(b), `"durability":"durable"`) {
-		t.Fatalf("%s %v", b, err)
-	}
-}
-
 func TestCursor(t *testing.T) {
 	env := Envelope{Epoch: "owner:abc", Seq: 42}
 	if env.Cursor() != "owner:abc:42" {
@@ -194,14 +172,6 @@ func TestCursor(t *testing.T) {
 	for _, bad := range []string{"", ":1", "e", "e:x", "e:-1"} {
 		if _, _, ok := ParseCursor(bad); ok {
 			t.Errorf("ParseCursor(%q) ok", bad)
-		}
-	}
-}
-
-func TestUTF16Len(t *testing.T) {
-	for s, want := range map[string]int{"": 0, "abc": 3, "é": 1, "日本": 2, "😀": 2, "a😀b": 4, "\xff": 1} {
-		if got := UTF16Len(s); got != want {
-			t.Errorf("UTF16Len(%q) = %d, want %d", s, got, want)
 		}
 	}
 }

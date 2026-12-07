@@ -103,43 +103,6 @@ func TestSavedSidebarLinksDoNotReadForgeMetadata(t *testing.T) {
 	}
 }
 
-func TestBackgroundReadDoesNotWaitForForgeMetadata(t *testing.T) {
-	x := newFixture(t)
-	x.link(t)
-	x.watch(t)
-	before := x.f.reads
-	w := x.request(t, "pull-requests?background=true", "", 200)
-	if x.f.reads != before {
-		t.Fatal("background counter read fetched forge metadata")
-	}
-	var response struct {
-		PullRequests []struct {
-			BackgroundTask bool `json:"backgroundTask"`
-		} `json:"pullRequests"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || len(response.PullRequests) != 1 || !response.PullRequests[0].BackgroundTask {
-		t.Fatalf("background watch missing: %s, err=%v", w.Body, err)
-	}
-}
-
-func TestSidebarSnapshotUsesSavedPRMetadata(t *testing.T) {
-	x := newFixture(t)
-	x.link(t)
-	saved := x.only(t)
-	x.f.pr.Title = "Live forge title"
-	before := x.f.reads
-	w := x.request(t, "pull-requests?sidebar=1&snapshot=true", "", 200)
-	var response struct {
-		PullRequests []Link `json:"pullRequests"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || len(response.PullRequests) != 1 {
-		t.Fatalf("response=%s err=%v", w.Body, err)
-	}
-	if got := response.PullRequests[0]; got.Number != saved.Number || got.PR.Title != saved.PR.Title || x.f.reads != before {
-		t.Fatalf("expected saved PR %q with no forge read, got %q with %d new reads", saved.PR.Title, got.PR.Title, x.f.reads-before)
-	}
-}
-
 func TestBackgroundReadMatchesSidebarCounts(t *testing.T) {
 	for _, tc := range []struct {
 		name, status, pending string

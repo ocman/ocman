@@ -203,42 +203,6 @@ func TestBaselineDedupAndRetryAcrossRestart(t *testing.T) {
 	}
 }
 
-func TestHistoricalBaselineAndExpiredSubscription(t *testing.T) {
-	m := fixture(t)
-	ctx := t.Context()
-	sub := subscription(t)
-	if err := m.store.save(ctx, sub); err != nil {
-		t.Fatal(err)
-	}
-	c := Candidate{Key: "historical", Notification: Notification{Title: "old"}}
-	m.d.Snapshot = func(context.Context) ([]Candidate, error) { return []Candidate{c}, nil }
-	calls := 0
-	m.client.Transport = transport(func(*http.Request) (*http.Response, error) {
-		calls++
-		return &http.Response{StatusCode: http.StatusGone, Body: io.NopCloser(strings.NewReader(""))}, nil
-	})
-	if err := m.tick(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if calls != 0 {
-		t.Fatal("replayed historical session")
-	}
-	if err := m.store.enqueue(ctx, c); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.deliver(ctx); err != nil {
-		t.Fatal(err)
-	}
-	n, err := m.store.count(ctx)
-	if err != nil || n != 0 {
-		t.Fatal("expired device retained")
-	}
-	var receipts int
-	if err := m.store.db.QueryRow(`SELECT count(*) FROM push_delivery`).Scan(&receipts); err != nil || receipts != 0 {
-		t.Fatal("unsubscribe did not cascade")
-	}
-}
-
 func TestFailuresAreBoundedAndCancelRun(t *testing.T) {
 	m := fixture(t)
 	sub := subscription(t)

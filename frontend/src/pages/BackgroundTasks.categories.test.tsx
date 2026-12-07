@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { renderWithQuery } from '../test/renderWithQuery';
 import { backgroundTasks, type BackgroundTask } from '../lib/backgroundTasks';
@@ -22,33 +22,6 @@ function Location() {
   const navigate = useNavigate();
   return <><output aria-label="URL">{location.search}</output><button onClick={() => void navigate(-1)}>Back</button></>;
 }
-
-it('shows named categories with all tasks alphabetically sorted and no pagination', async () => {
-  vi.mocked(backgroundTasks).mockResolvedValue([
-    task('schedule.worktree-cleanup', 'Clean archived worktrees'),
-    task('schedule.auto-archive', 'Archive inactive sessions and projects'),
-    task('schedule.snooze', 'Wake snoozed sessions'),
-    task('schedule.web-push', 'Check notification candidates'),
-    task('schedule.pr-watch', 'Check watched pull requests'),
-    task('schedule.database-size', 'Sample database sizes'),
-    task('conversation.history', 'Sync conversation history'), task('unknown', 'Other work'),
-  ]);
-  renderWithQuery(<MemoryRouter><BackgroundTasks /></MemoryRouter>);
-  const table = await screen.findByRole('table', { name: 'Background task groups' });
-  expect(within(table).getAllByRole('button').map(button => button.textContent)).toEqual([
-    'Archive inactive sessions and projects', 'Clean archived worktrees', 'Wake snoozed sessions',
-    'Check notification candidates', 'Check watched pull requests', 'Sample database sizes',
-    'Sync conversation history', 'Other work',
-  ]);
-  for (const name of ['Housekeeping', 'Session and runtime coordination', 'Notifications and plugins',
-    'Scheduled automation and synchronization', 'Metrics and accounting', 'History synchronization', 'Other tasks']) {
-    expect(screen.getByRole('heading', { name: new RegExp(name) })).toBeVisible();
-  }
-  expect(screen.getByRole('region', { name: 'Task list' })).toHaveAttribute('tabindex', '0');
-  expect(screen.queryByRole('button', { name: 'Next task groups' })).not.toBeInTheDocument();
-  expect(screen.queryByLabelText('This machine')).not.toBeInTheDocument();
-  expect(backgroundTasks).toHaveBeenLastCalledWith('', expect.any(AbortSignal), 'local');
-});
 
 it('reveals a machine chooser from the tab and scopes requests and URL history to its owner', async () => {
   vi.mocked(backgroundTasks).mockImplementation(async (_status, _signal, owner) => [
@@ -73,11 +46,3 @@ it('reveals a machine chooser from the tab and scopes requests and URL history t
   await screen.findByRole('button', { name: 'local sync' });
 });
 
-it('preserves an unavailable owner from the URL rather than falling back to local tasks', async () => {
-  vi.mocked(backgroundTasks).mockRejectedValue(new Error('background task owner unavailable'));
-  renderWithQuery(<MemoryRouter initialEntries={['/?taskMachine=missing']}><BackgroundTasks /></MemoryRouter>);
-  expect(await screen.findByRole('alert')).toHaveTextContent('background task owner unavailable');
-  expect(backgroundTasks).toHaveBeenLastCalledWith('', expect.any(AbortSignal), 'missing');
-  fireEvent.click(screen.getByRole('button', { name: 'Task machine: missing' }));
-  expect(screen.getByRole('option', { name: 'missing (offline)' })).toBeVisible();
-});

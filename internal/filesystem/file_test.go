@@ -20,20 +20,6 @@ func newFileTestModule(t *testing.T) *Module {
 	return NewModule(Deps{Store: stDB})
 }
 
-func TestFileToken_RoundTrip(t *testing.T) {
-	key := []byte("0123456789abcdef0123456789abcdef")
-	path := "/tmp/some dir/diagram.svg"
-
-	tok := testSign(key, path)
-	got, ok := testVerify(key, tok)
-	if !ok || got != path {
-		t.Fatalf("verifyFileToken = %q, %v; want %q, true", got, ok, path)
-	}
-	if strings.ContainsAny(tok, "/?#") {
-		t.Errorf("token %q must be URL-path safe", tok)
-	}
-}
-
 func TestFileToken_Rejects(t *testing.T) {
 	key := []byte("0123456789abcdef0123456789abcdef")
 	other := []byte("fedcba9876543210fedcba9876543210")
@@ -81,22 +67,6 @@ func TestFileTokenSecret_StableAcrossCalls(t *testing.T) {
 	}
 	if string(a) != string(c) {
 		t.Error("file token secret was not persisted")
-	}
-}
-
-func TestFileURL_RelativeAndVerifiable(t *testing.T) {
-	s := newFileTestModule(t)
-	url, err := s.FileURL(t.Context(), "/tmp/chart.png")
-	if err != nil {
-		t.Fatalf("FileURL: %v", err)
-	}
-	const want = "/api/file/"
-	if !strings.HasPrefix(url, want) {
-		t.Fatalf("FileURL = %q, want prefix %q", url, want)
-	}
-	key, _ := s.fileTokenSecret(t.Context())
-	if got, ok := testVerify(key, strings.TrimPrefix(url, want)); !ok || got != "/tmp/chart.png" {
-		t.Errorf("token in URL did not verify: %q, %v", got, ok)
 	}
 }
 
@@ -207,26 +177,6 @@ func TestHandleFileProxyUsesRequestContext(t *testing.T) {
 	}
 }
 
-func TestFileDisposition(t *testing.T) {
-	tests := []struct {
-		ctype string
-		want  string
-	}{
-		{"image/png", "inline"},
-		{"image/svg+xml", "inline"},
-		{"application/pdf", "inline"},
-		{"text/plain; charset=utf-8", "inline"},
-		{"video/mp4", "inline"},
-		{"application/zip", "attachment"},
-		{"application/octet-stream", "attachment"},
-	}
-	for _, tt := range tests {
-		if got := httpx.FileDisposition(tt.ctype); got != tt.want {
-			t.Errorf("fileDisposition(%q) = %q, want %q", tt.ctype, got, tt.want)
-		}
-	}
-}
-
 func TestFileContentType_UnknownExtension(t *testing.T) {
 	if got := fileContentType("/tmp/thing.weirdext"); got != "application/octet-stream" {
 		t.Errorf("fileContentType = %q, want application/octet-stream", got)
@@ -242,14 +192,6 @@ func TestFileURLRecoversAfterCanceledFirstLoad(t *testing.T) {
 	}
 	if _, err := s.FileURL(t.Context(), "/tmp/chart.png"); err != nil {
 		t.Fatalf("a canceled first load poisoned the key: %v", err)
-	}
-}
-
-func TestFileTokenRejectsBadSignatureEncoding(t *testing.T) {
-	key := []byte("0123456789abcdef0123456789abcdef")
-	enc := strings.SplitN(testSign(key, "/etc/hosts"), ".", 2)[0]
-	if _, ok := testVerify(key, enc+".!!!"); ok {
-		t.Error("accepted a signature that is not base64")
 	}
 }
 

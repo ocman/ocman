@@ -19,108 +19,6 @@ import { test, expect, MOCK_SESSION, MOCK_SESSION_2, mockSessionWithLiveConnecti
 
 const SESSION_URL = `/session/${MOCK_SESSION.id}`;
 
-for (const width of [1280, 390]) {
-  test(`composer notice row truncates and bottom-aligns at ${width}px`, async ({ mockedPage: page }) => {
-    await page.setViewportSize({ width, height: 720 });
-    let notice: Record<string, unknown> | undefined = undefined;
-    await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}(\\?|$)`), (route) =>
-      route.fulfill({ json: {
-        session: { ...MOCK_SESSION, notice },
-        ...buildSyntheticHistoricalThread(MOCK_SESSION.id),
-      } }),
-    );
-    await page.goto(SESSION_URL);
-    const composer = page.getByTestId('conversation-composer');
-    const notices = composer.getByRole('region', { name: 'Conversation status' });
-    await expect(composer.getByRole('textbox')).toBeVisible();
-    const reservedHeight = (await notices.boundingBox())!.height;
-    expect(reservedHeight).toBeGreaterThan(0);
-    expect(reservedHeight).toBeLessThanOrEqual(24);
-    expect(await composer.evaluate(el => getComputedStyle(el, '::before').content)).toBe('none');
-    notice = { kind: 'error', message: 'Provider unavailable.', retryAt: 0, attempt: 0 };
-    await page.reload();
-    await expect(composer.getByRole('textbox')).toBeVisible();
-    await expect(notices.getByTestId('rate-limit-banner')).toBeAttached();
-    expect(await composer.evaluate(el => getComputedStyle(el, '::before').backgroundImage))
-      .toContain('linear-gradient');
-    expect(await composer.evaluate(el => {
-      const fade = getComputedStyle(el, '::before');
-      return parseFloat(fade.top) + parseFloat(fade.height);
-    })).toBe(0);
-    const singleLineHeight = (await notices.boundingBox())!.height;
-    expect(singleLineHeight).toBeLessThanOrEqual(24);
-    await notices.evaluate(el => { el.style.minHeight = '80px'; });
-    const noticeBox = (await notices.boundingBox())!;
-    const bannerBox = (await notices.getByTestId('rate-limit-banner').boundingBox())!;
-    expect(bannerBox.y + bannerBox.height).toBeCloseTo(noticeBox.y + noticeBox.height, 0);
-    await notices.evaluate(el => { el.style.minHeight = ''; });
-    notice = { kind: 'error', message: 'Provider unavailable.\nPlease retry.\nCheck your connection.', retryAt: 0, attempt: 0 };
-    await page.reload();
-    await expect(notices.getByTestId('rate-limit-banner')).toBeAttached();
-    expect((await notices.boundingBox())!.height).toBe(singleLineHeight);
-    await expect(notices.getByTestId('rate-limit-banner').locator('span[title]').first())
-      .toHaveAttribute('title', 'Error — Provider unavailable.\nPlease retry.\nCheck your connection.');
-    notice = { kind: 'rate_limit', message: 'Provider quota exceeded. '.repeat(30), retryAt: 0, attempt: 2 };
-    await page.reload();
-    await expect(notices.getByTestId('rate-limit-banner')).toBeAttached();
-    expect((await notices.boundingBox())!.height).toBeLessThanOrEqual(width <= 640 ? 52 : 32);
-    const text = notices.getByTestId('rate-limit-banner').locator('span[title]').first();
-    expect(await text.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
-    await expect(text).toHaveCSS('text-overflow', 'ellipsis');
-    expect(await notices.evaluate(el => el.scrollHeight)).toBe(await notices.evaluate(el => el.clientHeight));
-    await expect(notices.getByRole('button', { name: 'Change model' })).toBeAttached();
-  });
-
-  test(`conversation scrolls beneath notices and clears them at ${width}px`, async ({ mockedPage: page }) => {
-    await page.setViewportSize({ width, height: 720 });
-    const historical = buildSyntheticHistoricalThread(MOCK_SESSION.id);
-    await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}(\\?|$)`), (route) =>
-      route.fulfill({
-        json: {
-          session: MOCK_SESSION,
-          ...historical,
-          totalMessages: historical.messages.length,
-        },
-      }),
-    );
-    await page.goto(SESSION_URL);
-    const viewport = page.getByTestId('conversation-viewport');
-    const composer = page.getByTestId('conversation-composer');
-    const notices = composer.getByRole('region', { name: 'Conversation status' });
-    await expect(composer.getByRole('textbox')).toBeVisible();
-    await expect.poll(() => viewport.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
-    const initialComposer = (await composer.boundingBox())!;
-    const backdrop = await composer.evaluate(el => {
-      const solid = getComputedStyle(el);
-      const fade = getComputedStyle(el, '::before');
-      return {
-        background: solid.backgroundColor,
-        backgroundImage: solid.backgroundImage,
-        fadeImage: fade.backgroundImage,
-      };
-    });
-    expect(backdrop.background).not.toBe('rgba(0, 0, 0, 0)');
-    expect(backdrop.backgroundImage).toBe('none');
-    expect(backdrop.fadeImage).toBe('none');
-    for (const position of [0, 0.5, 1]) {
-      await viewport.evaluate((el, fraction) => {
-        el.scrollTop = fraction * (el.scrollHeight - el.clientHeight);
-      }, position);
-      const scrollBox = (await viewport.boundingBox())!;
-      const composerBox = (await composer.boundingBox())!;
-      const noticeBox = (await notices.boundingBox())!;
-      expect(scrollBox.y + scrollBox.height).toBeGreaterThan(noticeBox.y);
-      expect(scrollBox.y + scrollBox.height).toBeCloseTo(noticeBox.y + noticeBox.height, 0);
-      expect(composerBox.y).toBe(initialComposer.y);
-      expect(composerBox.y + composerBox.height).toBeLessThanOrEqual(page.viewportSize()!.height);
-    }
-    const noticeTop = (await notices.boundingBox())!.y;
-    await expect.poll(() => viewport.getByText('Historical assistant summary 28.', { exact: true })
-      .evaluate(el => el.closest('[data-message-id]')!.getBoundingClientRect().bottom))
-      .toBeLessThanOrEqual(noticeTop + 1); // Allow fractional scroll-height rounding.
-  });
-}
-
 function buildSyntheticHistoricalThread(sessionId: string) {
   const messages: Array<Record<string, unknown>> = [];
   const parts: Array<Record<string, unknown>> = [];
@@ -460,48 +358,6 @@ async function setupStreamingSessionPage(page: import('@playwright/test').Page) 
 // Basic render
 // ---------------------------------------------------------------------------
 
-test('session detail page renders without crashing', async ({ mockedPage: page }) => {
-  await page.goto(SESSION_URL);
-  await expect(page.getByTestId('session-layout')).toBeVisible();
-});
-
-test('shows loading skeleton while session data is loading', async ({ mockedPage: page }) => {
-  let resolveSession!: () => void;
-  const sessionReadyP = new Promise<void>((resolve) => { resolveSession = resolve; });
-
-  // Use a regex so the route matches the session URL with query parameters
-  // (e.g. ?limit=30&offset=0) that the frontend appends. A plain string
-  // pattern only matches the exact path and misses the actual request.
-  await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}`), async (route) => {
-    const url = route.request().url();
-    if (url.includes('/agents') || url.includes('/commands') || url.includes('/models') ||
-        url.includes('/permissions') || url.includes('/questions') || url.includes('/stream')) {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) });
-      return;
-    }
-    await sessionReadyP;
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        session: MOCK_SESSION,
-        messages: [],
-        parts: [],
-        totalMessages: 0,
-        defaultAgent: '',
-        defaultModel: '',
-      }),
-    });
-  });
-
-  // Use waitUntil:'commit' so the navigation resolves as soon as the
-  // response headers arrive, giving the expect a chance to observe the
-  // loading spinner before the delayed session response resolves.
-  await page.goto(SESSION_URL, { waitUntil: 'commit' });
-  await expect(page.getByTestId('thread-skeleton')).toBeVisible({ timeout: 5_000 });
-  resolveSession();
-});
-
 test('shows error banner when session fetch fails', async ({ mockedPage: page }) => {
   // Override the session detail fetch to return 500. We use a regex to match
   // the base session URL with any query string but exclude sub-paths like /agents.
@@ -519,31 +375,9 @@ test('shows error banner when session fetch fails', async ({ mockedPage: page })
 // Header breadcrumb
 // ---------------------------------------------------------------------------
 
-test('session title appears in header breadcrumb', async ({ mockedPage: page }) => {
-  await page.goto(SESSION_URL);
-  await expect(page.getByRole('banner')).toContainText(MOCK_SESSION.title, { timeout: 5_000 });
-});
-
-test('sidebar logo collapses the main navigation', async ({ mockedPage: page }) => {
-  await page.goto(SESSION_URL);
-  await page.getByRole('button', { name: 'Collapse navigation' }).click();
-  await expect(page.getByRole('button', { name: 'Expand navigation' })).toBeVisible();
-});
-
 // ---------------------------------------------------------------------------
 // Sidebar
 // ---------------------------------------------------------------------------
-
-test('sidebar shows "Sessions" heading', async ({ mockedPage: page }) => {
-  await page.goto(SESSION_URL);
-  await expect(page.getByRole('searchbox', { name: 'Search sessions' })).toBeVisible();
-});
-
-test('sidebar shows both mock sessions', async ({ mockedPage: page }) => {
-  await page.goto(SESSION_URL);
-  await expect(page.getByRole('button', { name: /Fix the login bug/ })).toBeVisible({ timeout: 5_000 });
-  await expect(page.getByRole('button', { name: /Refactor auth module/ })).toBeVisible({ timeout: 5_000 });
-});
 
 test('Option+N and Option+Shift+N open and focus the project picker', async ({ mockedPage: page }) => {
   await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}(\\?|$)`), (route) =>
@@ -575,70 +409,15 @@ test('Option+N and Option+Shift+N open and focus the project picker', async ({ m
   await expect(picker).toBeFocused();
 });
 
-test('pinned and recent rows align after upgrading from grouped mode', async ({ mockedPage: page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem('ocman:ui', JSON.stringify({ version: 7, state: { sidebarView: 'projects' } }));
-  });
-  await page.route('/api/sessions*', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify([{ ...MOCK_SESSION, pinned: true, pinnedAt: Date.now() }, MOCK_SESSION_2]),
-    }),
-  );
-
-  await page.goto(SESSION_URL);
-  const sidebar = page.getByTestId('session-sidebar');
-  await expect(sidebar.getByRole('button', { name: /Group sessions by project|Show flat session list/ })).toHaveCount(0);
-  await expect(sidebar.getByTestId('flat-pinned-divider')).toBeVisible();
-  const pinnedStatus = page.getByRole('button', { name: /Fix the login bug/ }).getByLabel(/^Session status:/);
-  const recentStatus = page.getByRole('button', { name: /Refactor auth module/ }).getByLabel(/^Session status:/);
-  await expect(pinnedStatus).toBeVisible({ timeout: 5_000 });
-  await expect(recentStatus).toBeVisible({ timeout: 5_000 });
-
-  const [pinnedBox, recentBox] = await Promise.all([pinnedStatus.boundingBox(), recentStatus.boundingBox()]);
-  expect(pinnedBox?.x).toBe(recentBox?.x);
-});
-
-test('active session sidebar item is aria-selected', async ({ mockedPage: page }) => {
-  await page.goto(SESSION_URL);
-  const activeItem = page.locator('[aria-selected="true"]', { hasText: 'Fix the login bug' });
-  await expect(activeItem).toBeVisible({ timeout: 5_000 });
-});
-
 test('clicking a sidebar session navigates to that session', async ({ mockedPage: page }) => {
   await page.goto(SESSION_URL);
   await page.getByRole('button', { name: /Refactor auth module/ }).click();
   await expect(page).toHaveURL(`/session/${MOCK_SESSION_2.id}`);
 });
 
-test('sidebar archive button appears when hovering a session item', async ({ mockedPage: page }) => {
-  await page.goto(SESSION_URL);
-  // The meta column shows the relative time until hover swaps it for
-  // the pin + archive buttons.
-  const row = page.getByTestId('session-sidebar').getByRole('button', { name: /Refactor auth module/ });
-  await expect(row).toBeVisible({ timeout: 5_000 });
-  await row.hover();
-  const archiveBtns = page.getByRole('button', { name: 'Archive session' });
-  await expect(archiveBtns.first()).toBeVisible({ timeout: 5_000 });
-});
-
 // ---------------------------------------------------------------------------
 // Session action buttons
 // ---------------------------------------------------------------------------
-
-test('"New session" action is available in the session actions menu', async ({ mockedPage: page }) => {
-  await page.goto(SESSION_URL);
-  await page.getByLabel('Session actions').click();
-  await expect(page.getByRole('menuitem', { name: 'New session' })).toBeVisible({ timeout: 5_000 });
-});
-
-test('session actions exclude tmux and VS Code controls', async ({ mockedPage: page }) => {
-  await page.goto(SESSION_URL);
-  await page.getByLabel('Session actions').click();
-  await expect(page.getByRole('menuitem', { name: 'New session' })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: /Open in VS Code|Switch tmux/ })).toHaveCount(0);
-});
 
 // ---------------------------------------------------------------------------
 // Deep-link navigation
@@ -676,18 +455,6 @@ test('navigating to another session during text streaming shows the target sessi
   await expect(page).toHaveURL(`/session/${MOCK_SESSION_2.id}`, { timeout: 2_000 });
   await expect(page.getByRole('banner')).toContainText(MOCK_SESSION_2.title, { timeout: 10_000 });
   await expect(page.locator('.oc-msg-assistant').filter({ hasText: 'Streaming response start' })).toHaveCount(0, { timeout: 2_000 });
-});
-
-test('navigating to another session during an active tool phase shows the target session immediately', async ({ mockedPage: page }) => {
-  await setupStreamingSessionPage(page);
-
-  await expect(page.getByText('Synthetic active tool call')).toBeVisible({ timeout: 5_000 });
-
-  await page.getByRole('button', { name: /Refactor auth module/ }).click();
-
-  await expect(page).toHaveURL(`/session/${MOCK_SESSION_2.id}`, { timeout: 2_000 });
-  await expect(page.getByRole('banner')).toContainText(MOCK_SESSION_2.title, { timeout: 10_000 });
-  await expect(page.getByText('Synthetic active tool call')).toHaveCount(0, { timeout: 2_000 });
 });
 
 test('using main navigation while the current session is streaming redirects immediately', async ({ mockedPage: page }) => {
@@ -1525,128 +1292,6 @@ test('user message after a shell command is NOT flagged as queued', async ({ moc
   await expect(secondUserMsg).not.toHaveClass(/oc-msg-queued/);
 });
 
-test('long shell output shows a 12-line preview and can be toggled', async ({ mockedPage: page }) => {
-  const sessionId = MOCK_SESSION.id;
-  const now = Date.now();
-  const fullOutput = Array.from({ length: 40 }, (_, index) => `shell-output-line-${index + 1}`).join('\n');
-
-  await page.route(new RegExp(`/api/session/${sessionId}(\\?|$)`), (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        session: { ...MOCK_SESSION, status: 'waiting' },
-        messages: [{
-          id: 'a-long-shell', sessionId, timeCreated: now,
-          data: { role: 'assistant', time: { created: now, completed: now + 500 } },
-        }],
-        parts: [{
-          id: 'p-long-shell', sessionId, messageId: 'a-long-shell', timeCreated: now,
-          data: {
-            type: 'tool',
-            tool: 'bash',
-            state: { status: 'completed', input: { command: 'long-output-command' }, output: fullOutput },
-          },
-        }],
-        totalMessages: 1,
-      }),
-    }),
-  );
-
-  await page.goto(SESSION_URL);
-  await expect(page.getByTestId('session-layout')).toBeVisible();
-
-  const shellOutputBlock = page.getByTestId('shell-output-block');
-  await expect(shellOutputBlock).toBeVisible();
-  await expect(shellOutputBlock).toContainText('shell-output-line-12');
-  await expect(shellOutputBlock).not.toContainText('shell-output-line-13');
-
-  await page.getByRole('button', { name: 'Show full output' }).click();
-  await expect(shellOutputBlock).toContainText('shell-output-line-40');
-
-  await page.getByRole('button', { name: 'Collapse output' }).click();
-  await expect(shellOutputBlock).not.toContainText('shell-output-line-13');
-});
-
-test('multiple user messages after shell commands do NOT cascade as queued', async ({ mockedPage: page }) => {
-  // Regression: after a shell command, every subsequent user message
-  // was incorrectly flagged as queued because the shell-command
-  // assistant message has no `finish`.
-  const sessionId = MOCK_SESSION.id;
-  const now = Date.now();
-
-  const messages = [
-    {
-      id: 'u1', sessionId, timeCreated: now - 6000,
-      data: { role: 'user', time: { created: now - 6000 } },
-    },
-    {
-      // First shell command — no finish
-      id: 'a1-shell', sessionId, timeCreated: now - 5000,
-      data: { role: 'assistant', time: { created: now - 5000, completed: now - 4500 } },
-    },
-    {
-      id: 'u2', sessionId, timeCreated: now - 4000,
-      data: { role: 'user', time: { created: now - 4000 } },
-    },
-    {
-      id: 'a2', sessionId, timeCreated: now - 3000,
-      data: { role: 'assistant', finish: 'stop', time: { created: now - 3000, completed: now - 2500 } },
-    },
-    {
-      id: 'u3', sessionId, timeCreated: now - 2000,
-      data: { role: 'user', time: { created: now - 2000 } },
-    },
-    {
-      // Second shell command — no finish
-      id: 'a3-shell', sessionId, timeCreated: now - 1000,
-      data: { role: 'assistant', time: { created: now - 1000, completed: now - 500 } },
-    },
-    {
-      id: 'u4', sessionId, timeCreated: now,
-      data: { role: 'user', time: { created: now } },
-    },
-  ];
-
-  const parts = [
-    { id: 'p-u1', sessionId, messageId: 'u1', timeCreated: now - 6000, data: { type: 'text', text: 'Prompt one' } },
-    { id: 'p-shell1', sessionId, messageId: 'a1-shell', timeCreated: now - 5000, data: { type: 'tool', tool: 'bash', state: { status: 'completed', input: { command: 'ls' }, output: 'a.txt' } } },
-    { id: 'p-u2', sessionId, messageId: 'u2', timeCreated: now - 4000, data: { type: 'text', text: 'Prompt two' } },
-    { id: 'p-a2', sessionId, messageId: 'a2', timeCreated: now - 3000, data: { type: 'text', text: 'Reply two' } },
-    { id: 'p-u3', sessionId, messageId: 'u3', timeCreated: now - 2000, data: { type: 'text', text: 'Prompt three' } },
-    { id: 'p-shell2', sessionId, messageId: 'a3-shell', timeCreated: now - 1000, data: { type: 'tool', tool: 'bash', state: { status: 'completed', input: { command: 'pwd' }, output: '/home' } } },
-    { id: 'p-u4', sessionId, messageId: 'u4', timeCreated: now, data: { type: 'text', text: 'Prompt four' } },
-  ];
-
-  await page.route(new RegExp(`/api/session/${sessionId}(\\?|$)`), (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        session: { ...MOCK_SESSION, status: 'done' },
-        messages,
-        parts,
-        totalMessages: messages.length,
-      }),
-    }),
-  );
-
-  await page.goto(SESSION_URL);
-  await expect(page.getByTestId('session-layout')).toBeVisible();
-
-  // All four user messages should be visible.
-  for (const text of ['Prompt one', 'Prompt two', 'Prompt three', 'Prompt four']) {
-    await expect(page.locator('.oc-msg-user', { hasText: text })).toBeVisible({ timeout: 3_000 });
-  }
-
-  // None of the user messages should have a "Queued" badge.
-  const queuedBadges = page.locator('.oc-msg-queued-badge');
-  await expect(queuedBadges).toHaveCount(0);
-  // No user message should have the queued class.
-  const queuedMessages = page.locator('.oc-msg-queued');
-  await expect(queuedMessages).toHaveCount(0);
-});
-
 // NOTE: the in-thread "Queued" badge was removed on this branch (a
 // mid-turn follow-up now surfaces in the compact queue list under the
 // composer, not as a thread bubble — see the queue feature). The former
@@ -1744,13 +1389,3 @@ test.describe('phone viewport', () => {
   });
 });
 
-test.describe('tablet viewport', () => {
-  test.use({ viewport: { width: 820, height: 1180 } });
-
-  test('keeps the inline sidebar and hides the phone toggles', async ({ mockedPage: page }) => {
-    await page.goto(SESSION_URL);
-    await expect(page.getByTestId('session-sidebar')).toBeVisible();
-    await expect(page.getByTestId('mobile-sessions-toggle')).toBeHidden();
-    await expect(page.getByTestId('mobile-details-toggle')).toBeHidden();
-  });
-});

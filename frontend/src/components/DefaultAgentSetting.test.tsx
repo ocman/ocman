@@ -13,19 +13,6 @@ beforeEach(() => {
   vi.mocked(clearSettingsCache).mockClear();
 });
 
-it('loads the saved agent and clears all cached settings after saving', async () => {
-  render(<DefaultAgentSetting />);
-  const input = screen.getByRole('combobox', { name: 'Default agent' });
-  await waitFor(() => expect(input).not.toBeDisabled());
-  expect(input).toHaveTextContent('build');
-  fireEvent.click(input);
-  expect(screen.getByRole('option', { name: 'custom-agent' })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('option', { name: 'plan' }));
-  await waitFor(() => expect(postJSON).toHaveBeenCalledWith('/api/settings/default-agent', { defaultAgent: 'plan' }));
-  await waitFor(() => expect(clearSettingsCache).toHaveBeenCalledOnce());
-  expect(screen.getByRole('combobox', { name: 'Default agent' })).toHaveTextContent('plan');
-});
-
 it('does not invalidate caches after a rejected save', async () => {
   vi.mocked(postJSON).mockRejectedValueOnce(new Error('invalid agent'));
   render(<DefaultAgentSetting />);

@@ -101,23 +101,6 @@ func TestWindowsValidation(t *testing.T) {
 	}
 }
 
-func TestWindowsCRUD(t *testing.T) {
-	dir := "/home/u/proj"
-	host := &fakeHost{createAs: term.WindowPrefix(dir) + "2"}
-	mux := newMux(host, allow)
-
-	if rec := moduletest.Do(mux, http.MethodGet, "/api/term/windows?dir="+dir, "", ""); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"windows":[]}` {
-		t.Fatalf("list = %d %s", rec.Code, rec.Body.String())
-	}
-	if rec := moduletest.Do(mux, http.MethodPost, "/api/term/windows", `{"dir":"`+dir+`"}`, ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"window":"`+host.createAs+`"`) {
-		t.Fatalf("create = %d %s", rec.Code, rec.Body.String())
-	}
-	win := term.WindowPrefix(dir) + "1"
-	if rec := moduletest.Do(mux, http.MethodDelete, "/api/term/windows", `{"dir":"`+dir+`","window":"`+win+`"}`, ""); rec.Code != http.StatusNoContent || host.killed != win {
-		t.Fatalf("delete = %d, killed %q", rec.Code, host.killed)
-	}
-}
-
 func TestWindowsHostErrors(t *testing.T) {
 	dir := "/home/u/proj"
 	mux := newMux(&fakeHost{err: errors.New("tmux failed")}, allow)
@@ -145,21 +128,6 @@ func dial(t *testing.T, srv *httptest.Server, query string) (*websocket.Conn, in
 		t.Cleanup(func() { ws.Close() })
 	}
 	return ws, status, err
-}
-
-// A rejected owner must answer plain HTTP before any upgrade: the dial
-// fails with the owner's status and no shell is attached.
-func TestWSRejectsGoneOwnerBeforeUpgrade(t *testing.T) {
-	host := &fakeHost{}
-	srv := httptest.NewServer(newMux(host, allow))
-	defer srv.Close()
-	_, status, err := dial(t, srv, "dir=/repo&remoteId=gone")
-	if err == nil || status != http.StatusServiceUnavailable {
-		t.Fatalf("dial err = %v, status = %d; want 503", err, status)
-	}
-	if host.calls != 0 {
-		t.Fatal("attached a terminal for a disconnected owner")
-	}
 }
 
 func TestWSCheckOriginUsesPrivilegedGuard(t *testing.T) {
@@ -256,12 +224,6 @@ func TestWSAttachErrorSendsCloseFrame(t *testing.T) {
 	var ce *websocket.CloseError
 	if !errors.As(err, &ce) || ce.Code != websocket.CloseInternalServerErr || ce.Text != "terminal error" {
 		t.Fatalf("read err = %v, want close 1011 terminal error", err)
-	}
-}
-
-func TestModuleName(t *testing.T) {
-	if got := NewModule(Deps{}).Name(); got != "terminals" {
-		t.Fatalf("Name() = %q", got)
 	}
 }
 

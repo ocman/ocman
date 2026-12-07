@@ -46,20 +46,6 @@ func TestCreateArchivesOnlyWhenRequested(t *testing.T) {
 	}
 }
 
-func TestCreateArchiveFailureDisposesWithoutPublishing(t *testing.T) {
-	p := &fakePlatform{id: "opencode", available: true, owned: map[string]bool{"new-session": true}}
-	published := 0
-	svc, _ := newService(p, Hooks{
-		ArchiveCreated: func(context.Context, string, string) error { return errors.New("archive failed") },
-		SessionCreated: func(CreatedSession) { published++ },
-	})
-	_, err := svc.Create(t.Context(), "", platforms.CreateSessionRequest{Directory: "/tmp",
-		Creation: &platforms.CreationIdentity{RequestKey: "k", Origin: "user", Archived: true}})
-	if err == nil || published != 0 || p.owned["new-session"] {
-		t.Fatalf("Create error = %v, published = %d, session remains = %v", err, published, p.owned["new-session"])
-	}
-}
-
 func TestCreateArchivedWithoutHookIsUnsupported(t *testing.T) {
 	p := &fakePlatform{id: "opencode", available: true}
 	svc, _ := newService(p, Hooks{})

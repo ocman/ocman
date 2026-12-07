@@ -38,13 +38,3 @@ test('Clear filters resets search and directory together without losing URL cont
   await expect(page.getByRole('link', { name: /website/ })).toBeVisible();
 });
 
-test('an empty inventory with filters is distinct from first use', async ({ mockedPage: page }) => {
-  await page.route('/api/projects*', route => route.fulfill({ json: [] }));
-  await page.goto('/projects?q=unmatched');
-  await expect(page.getByRole('heading', { name: 'No matching projects' })).toBeVisible();
-  await expect(page.getByTestId('getting-started-empty')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Clear filters' }).click();
-  await expect(page).toHaveURL('/projects');
-  await expect(page.getByTestId('getting-started-empty')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
-});

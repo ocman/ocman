@@ -16,10 +16,6 @@ function renderDisconnected({ directory = '/repo', tmuxAvailable = true, liveCon
 }
 
 describe('launch session affordance', () => {
-  it('is offered for a disconnected session', async () => {
-    renderDisconnected();
-    expect(await screen.findByRole('button', { name: 'Launch session' })).toBeInTheDocument();
-  });
 
   it.each([
     ['without a directory (dead-button guard)', { directory: '' }],

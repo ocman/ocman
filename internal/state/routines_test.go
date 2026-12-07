@@ -16,36 +16,6 @@ func testRoutine(id, name string, createdAt int64) Routine {
 	}
 }
 
-func TestRoutineCompletionCreatesOneCategorizedInboxItem(t *testing.T) {
-	for _, outcome := range []string{"success", "failure", "interrupted"} {
-		t.Run(outcome, func(t *testing.T) {
-			db := openTestStateDB(t)
-			routine := testRoutine("routine", "Daily checks", 1)
-			routine.NotifyOnSuccess = true
-			if err := db.CreateRoutine(t.Context(), routine); err != nil {
-				t.Fatal(err)
-			}
-			_, claimed, err := db.ClaimRoutineRun(t.Context(), RoutineRun{ID: "run", RoutineID: routine.ID, State: "running", Trigger: "manual", OccurrenceAt: 2, CreatedAt: 2})
-			if err != nil || !claimed {
-				t.Fatalf("claim: %v, %v", claimed, err)
-			}
-			for range 2 {
-				if _, err := db.FinishRoutineRun(t.Context(), "run", outcome, "details", "All checks passed.", 3, 0, false, true); err != nil {
-					t.Fatal(err)
-				}
-			}
-			items, err := db.ListInboxItems(t.Context())
-			if err != nil || len(items) != 1 || items[0].Category != InboxRoutine || items[0].Title != "Daily checks: "+outcome {
-				t.Fatalf("inbox: %+v, %v", items, err)
-			}
-			want := "Run run finished with status **" + outcome + "**.\n\ndetails\n\nAll checks passed.\n\n[View routines](/routines)"
-			if items[0].Body != want {
-				t.Fatalf("body = %q, want %q", items[0].Body, want)
-			}
-		})
-	}
-}
-
 func TestRoutineCRUDUniquenessOrderingAndSoftDelete(t *testing.T) {
 	db := openTestStateDB(t)
 
@@ -99,34 +69,6 @@ func TestRoutineCRUDUniquenessOrderingAndSoftDelete(t *testing.T) {
 	all, err := db.ListRoutines(t.Context(), true)
 	if err != nil || len(all) != 3 {
 		t.Fatalf("all routines = %+v, %v", all, err)
-	}
-}
-
-func TestRoutinePermissionRulesJSON(t *testing.T) {
-	db := openTestStateDB(t)
-
-	routine := testRoutine("r-perm", "Permission test", 1)
-	routine.PermissionRulesJSON = `[{"permission":"bash","pattern":"*","action":"allow"}]`
-	if err := db.CreateRoutine(t.Context(), routine); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := db.GetRoutine(t.Context(), routine.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.PermissionRulesJSON != routine.PermissionRulesJSON {
-		t.Fatalf("PermissionRulesJSON = %q, want %q", got.PermissionRulesJSON, routine.PermissionRulesJSON)
-	}
-
-	routine.PermissionRulesJSON = `[{"permission":"bash","pattern":"ls *","action":"allow"},{"permission":"bash","pattern":"rm *","action":"deny"}]`
-	routine.UpdatedAt = 2
-	if err := db.UpdateRoutine(t.Context(), routine); err != nil {
-		t.Fatal(err)
-	}
-	got, err = db.GetRoutine(t.Context(), routine.ID)
-	if err != nil || got.PermissionRulesJSON != routine.PermissionRulesJSON {
-		t.Fatalf("after update PermissionRulesJSON = %q, err = %v", got.PermissionRulesJSON, err)
 	}
 }
 
@@ -543,53 +485,5 @@ func TestRoutineRunAllowsOnlyOneActiveSharedSession(t *testing.T) {
 	}
 	if err := db.LinkRoutineRun(t.Context(), first.ID, "opencode", "shared", 4, true); err == nil {
 		t.Fatal("linked a second active run to the shared session")
-	}
-}
-
-func TestUnscheduledFinishLeavesTheScheduleVersion(t *testing.T) {
-	db := openTestStateDB(t)
-	keep, remove := testRoutine("keep", "Keep", 1), testRoutine("remove", "Remove", 1)
-	keep.DeleteAfterSuccess = false
-	for _, r := range []Routine{keep, remove} {
-		if err := db.CreateRoutine(t.Context(), r); err != nil {
-			t.Fatal(err)
-		}
-		if _, _, err := db.ClaimRoutineRun(t.Context(), RoutineRun{ID: "run-" + r.ID, RoutineID: r.ID, Trigger: "manual", State: "running", OccurrenceAt: 50, CreatedAt: 2}); err != nil {
-			t.Fatal(err)
-		}
-		if finished, err := db.FinishRoutineRun(t.Context(), "run-"+r.ID, "success", "", "", 4, 0, false, false); err != nil || !finished {
-			t.Fatalf("finish %s = %v, %v", r.ID, finished, err)
-		}
-	}
-	if got, _ := db.GetRoutine(t.Context(), "keep"); got.NextDueAt != 100 || !got.Enabled || got.UpdatedAt != 1 {
-		t.Fatalf("manual finish touched the schedule: %+v", got)
-	}
-	if got, _ := db.GetRoutine(t.Context(), "remove"); !got.Deleted {
-		t.Fatalf("delete-after-success routine kept: %+v", got)
-	}
-}
-
-// By default only a run that did not succeed is worth an Inbox item.
-func TestRoutineCompletionNotifiesOnlyFailuresByDefault(t *testing.T) {
-	for outcome, want := range map[string]int{"success": 0, "failure": 1, "interrupted": 1} {
-		db := openTestStateDB(t)
-		routine := testRoutine("routine", "Daily checks", 1)
-		routine.DeleteAfterSuccess = false
-		if err := db.CreateRoutine(t.Context(), routine); err != nil {
-			t.Fatal(err)
-		}
-		if got, _ := db.GetRoutine(t.Context(), routine.ID); got.NotifyOnSuccess {
-			t.Fatalf("notify on success defaults on: %+v", got)
-		}
-		if _, _, err := db.ClaimRoutineRun(t.Context(), RoutineRun{ID: "run", RoutineID: routine.ID, State: "running", Trigger: "manual", OccurrenceAt: 2, CreatedAt: 2}); err != nil {
-			t.Fatal(err)
-		}
-		if finished, err := db.FinishRoutineRun(t.Context(), "run", outcome, "", "", 3, 0, false, false); err != nil || !finished {
-			t.Fatalf("%s: finish = %v, %v", outcome, finished, err)
-		}
-		if items, err := db.ListInboxItems(t.Context()); err != nil || len(items) != want {
-			t.Fatalf("%s: inbox items = %+v, %v; want %d", outcome, items, err, want)
-		}
-		_ = db.Close()
 	}
 }

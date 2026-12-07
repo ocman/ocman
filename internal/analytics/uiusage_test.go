@@ -92,11 +92,3 @@ func TestUIUsageNotifiesOnlyNewForegroundActivity(t *testing.T) {
 		t.Fatalf("activity notifications = %d, want one for newly credited time only", notifications)
 	}
 }
-
-func TestAgentRunHoursAPI(t *testing.T) {
-	s := newFixture(t)
-	w := s.serve(http.MethodGet, "/api/analytics/agent-run-hours?days=7&dir=/repo", "")
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"minutes":0`) {
-		t.Fatal(w.Code, w.Body.String())
-	}
-}

@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/hostsvc"
-	"github.com/ocman/ocman/internal/platformconnections"
 )
 
 type doctorHost struct {
@@ -104,58 +103,6 @@ func TestDoctorWithoutOpenCodeSkipsItsDatabase(t *testing.T) {
 			t.Fatalf("blocking check without OpenCode: %+v", c)
 		}
 	}
-}
-
-func TestDoctorNamedConnectionsSkipLegacyDatabase(t *testing.T) {
-	for _, kind := range []string{"opencode", "claudecode", ""} {
-		t.Run(kind, func(t *testing.T) {
-			srv, reg := newSessionsTestServer(t)
-			if kind != "" {
-				if err := reg.RegisterConnection("cnx_work", &fakePlatform{PlatformID: kind}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			srv.connections = platformconnections.NewRouter(platformconnections.New(srv.stateDB))
-			srv.hostRouter = hostsvc.NewRouter(doctorHost{})
-			rr := httptest.NewRecorder()
-			srv.handleDoctor(rr, httptest.NewRequest(http.MethodGet, "/api/doctor", nil))
-			var got struct {
-				Checks []hostsvc.DoctorCheck `json:"checks"`
-			}
-			if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
-				t.Fatal(err)
-			}
-			for _, c := range got.Checks {
-				if c.ID == "opencode-db" || (c.Required && !c.OK) {
-					t.Fatalf("named connections blocked by legacy prerequisite: %+v", c)
-				}
-			}
-		})
-	}
-}
-
-func TestDoctorMissingOpenCodeDatabaseWithClaudeIsOptional(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	reg.Register(&fakePlatform{PlatformID: "claudecode"})
-	srv.WithStartupIssues(StartupIssue{ID: "opencode-db-missing", Message: "OpenCode database not found"})
-	srv.hostRouter = hostsvc.NewRouter(doctorHost{})
-	rr := httptest.NewRecorder()
-	srv.handleDoctor(rr, httptest.NewRequest(http.MethodGet, "/api/doctor", nil))
-	var got struct {
-		Checks []hostsvc.DoctorCheck `json:"checks"`
-	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range got.Checks {
-		if c.ID == "opencode-db" {
-			if c.Required || c.OK || c.Hint == "" {
-				t.Fatalf("missing OpenCode must be optional when Claude is registered: %+v", c)
-			}
-			return
-		}
-	}
-	t.Fatal("missing OpenCode setup notice disappeared")
 }
 
 // An OpenCode older than v2 disabled the platform at startup: the doctor

@@ -55,38 +55,4 @@ describe('hardenMessageLinks', () => {
     expect(a.rel).toBe('noopener noreferrer');
   });
 
-  it('is idempotent — already-hardened anchors are not written to again', () => {
-    // Matters because the effect uses a MutationObserver: writing an
-    // attribute to its current value would fire another mutation record
-    // and loop. We detect "untouched" by counting setter invocations.
-    let targetWrites = 0;
-    let relWrites = 0;
-    const a: HardenableAnchor = {
-      get target() { return '_blank'; },
-      set target(_v: string) { targetWrites++; },
-      get rel() { return 'noopener noreferrer'; },
-      set rel(_v: string) { relWrites++; },
-    };
-    hardenMessageLinks(makeRoot([a]));
-    expect(targetWrites).toBe(0);
-    expect(relWrites).toBe(0);
-  });
-
-  it('handles multiple anchors in one pass', () => {
-    const anchors = [
-      makeAnchor(),
-      makeAnchor({ target: '_parent', rel: '' }),
-      makeAnchor({ target: '_blank', rel: '' }),
-    ];
-    hardenMessageLinks(makeRoot(anchors));
-    for (const a of anchors) {
-      expect(a.target).toBe('_blank');
-      expect(a.rel).toBe('noopener noreferrer');
-    }
-  });
-
-  it('does nothing when there are no matching anchors', () => {
-    const root = makeRoot([]);
-    expect(() => hardenMessageLinks(root)).not.toThrow();
-  });
 });

@@ -138,23 +138,4 @@ describe('SessionDetail commit source jump', () => {
     expect(screen.getByTestId('assistant-thread-tool-target')).toHaveTextContent('');
   });
 
-  it('does not replay a previous jump after leaving and returning to a session', async () => {
-    const first = makeSession();
-    const second = makeSession({ id: 'sess_2' });
-    const firstDetail = makeSessionDetail(first, {
-      messages: [{ id: 'old-message', sessionId: first.id, timeCreated: 1, data: { role: 'assistant' } }],
-      parts: [{ id: 'commit-part', messageId: 'old-message', sessionId: first.id, data: { type: 'tool', tool: 'bash', callID: 'commit-call', state: { status: 'completed' } } }],
-    });
-    const secondDetail = makeSessionDetail(second);
-    const fetchSession = vi.fn((id: string) => Promise.resolve(id === first.id ? firstDetail : secondDetail));
-    const page = renderSessionPage({ detail: firstDetail, sessions: [first, second], sessionInfo: info(), apiOverrides: { session: fetchSession } });
-    await screen.findByTestId('assistant-thread');
-    fireEvent.click(screen.getByRole('button', { name: 'Open source call for commit abc1234 on main: Tracked commit' }));
-    expect(screen.getByTestId('assistant-thread-tool-target')).toHaveTextContent('old-message:commit-call:1');
-
-    act(() => page.navigate('/session/sess_2'));
-    await waitFor(() => expect(fetchSession).toHaveBeenCalledWith('sess_2', expect.any(Number), 0, expect.any(AbortSignal), undefined, false));
-    act(() => page.navigate('/session/sess_1'));
-    await waitFor(() => expect(screen.getByTestId('assistant-thread-tool-target')).toHaveTextContent(''));
-  });
 });

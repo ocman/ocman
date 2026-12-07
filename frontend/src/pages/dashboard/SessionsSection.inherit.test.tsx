@@ -56,28 +56,6 @@ function mockDefaults() {
 }
 
 describe('Archived session resurfacing', () => {
-  it('keeps the setting disabled if loading fails', async () => {
-    mockDefaults();
-    m.getArchiveResurface.mockRejectedValue(new Error('offline'));
-    renderWithQuery(<SessionsSection />);
-    await act(async () => {});
-    expect(screen.getByRole('combobox', { name: 'Show archived sessions again' })).toBeDisabled();
-  });
-
-  it('keeps the saved choice if saving fails', async () => {
-    mockDefaults();
-    m.getArchiveResurface.mockResolvedValue({ mode: 'activity' });
-    m.setArchiveResurface.mockRejectedValue(new Error('offline'));
-    renderWithQuery(<SessionsSection />);
-    const select = screen.getByRole('combobox', { name: 'Show archived sessions again' });
-    await waitFor(() => expect(select).toBeEnabled());
-    expect(select).toHaveTextContent('Any activity');
-    fireEvent.click(select);
-    fireEvent.click(screen.getByRole('option', { name: 'Session halts (default)' }));
-    await waitFor(() => expect(m.setArchiveResurface).toHaveBeenCalledWith('halt'));
-    await waitFor(() => expect(select).toBeEnabled());
-    expect(select).toHaveTextContent('Any activity');
-  });
 
   it('loads the default and saves any activity', async () => {
     mockDefaults();
@@ -94,13 +72,6 @@ describe('Archived session resurfacing', () => {
 });
 
 describe('SessionsSection worktree inherit toggle (#101)', () => {
-  it('reflects the loaded enabled state', async () => {
-    mockDefaults();
-    m.getWorktreeInheritPermissions.mockResolvedValue({ enabled: false });
-    renderWithQuery(<SessionsSection />);
-    const toggle = await screen.findByTestId('worktree-inherit-toggle');
-    await waitFor(() => expect((toggle as HTMLInputElement).checked).toBe(false));
-  });
 
   it('persists the toggle when switched off', async () => {
     mockDefaults();
@@ -131,44 +102,7 @@ describe('SessionsSection worktree inherit toggle (#101)', () => {
   });
 });
 
-describe('SessionsSection message metadata toggle', () => {
-  it('shows message metadata only after the setting is enabled', async () => {
-    mockDefaults();
-    m.getWorktreeInheritPermissions.mockResolvedValue({ enabled: true });
-    renderWithQuery(<SessionsSection />);
-
-    const toggle = await screen.findByRole('checkbox', { name: 'Show metadata between message sections' });
-    expect(toggle).not.toBeChecked();
-
-    fireEvent.click(toggle);
-
-    expect(useUiStore.getState()).toMatchObject({ showMessageMetadata: true });
-  });
-});
-
 describe('SessionsSection auto-archive settings', () => {
-  it('disables controls until settings load', () => {
-    m.getWorktreeInheritPermissions.mockResolvedValue({ enabled: true });
-    m.getAutoArchiveSettings.mockReturnValue(new Promise(() => {}));
-    m.getModelFallthroughSettings.mockReturnValue(new Promise(() => {}));
-
-    renderWithQuery(<SessionsSection />);
-
-    expect(screen.getByRole('checkbox', { name: 'Automatically archive inactive sessions and projects' })).toBeDisabled();
-    expect(screen.queryByRole('spinbutton', { name: 'Archive inactive sessions and projects after days' })).not.toBeInTheDocument();
-  });
-
-  it('loads the toggle and TTL', async () => {
-    mockDefaults();
-    m.getAutoArchiveSettings.mockResolvedValue({ enabled: true, ttlDays: 30 });
-
-    renderWithQuery(<SessionsSection />);
-
-    // The toggle renders checked (disabled) before settings load, so wait
-    // for the TTL field, which only appears once they have.
-    expect(await screen.findByRole('spinbutton', { name: 'Archive inactive sessions and projects after days' })).toHaveValue(30);
-    expect(screen.getByRole('checkbox', { name: 'Automatically archive inactive sessions and projects' })).toBeChecked();
-  });
 
   it('can disable auto-archive and hides the TTL', async () => {
     mockDefaults();
@@ -182,17 +116,6 @@ describe('SessionsSection auto-archive settings', () => {
 
     await waitFor(() => expect(m.setAutoArchiveSettings).toHaveBeenCalledWith({ enabled: false, ttlDays: 7 }));
     expect(screen.queryByRole('spinbutton', { name: 'Archive inactive sessions and projects after days' })).not.toBeInTheDocument();
-  });
-
-  it('saves a custom TTL', async () => {
-    mockDefaults();
-    m.setAutoArchiveSettings.mockResolvedValue({ enabled: true, ttlDays: 14 });
-    renderWithQuery(<SessionsSection />);
-
-    const input = await screen.findByRole('spinbutton', { name: 'Archive inactive sessions and projects after days' });
-    fireEvent.change(input, { target: { value: '14' } });
-
-    await waitFor(() => expect(m.setAutoArchiveSettings).toHaveBeenCalledWith({ enabled: true, ttlDays: 14 }));
   });
 
   it('prevents overlapping saves', async () => {

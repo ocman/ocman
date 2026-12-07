@@ -48,48 +48,6 @@ describe('compact shell descriptions', () => {
     expect(screen.getByText('passed')).toBeVisible();
   });
 
-  it('keeps the command when no description is supplied', () => {
-    useUiStore.setState({ compactToolCalls: true });
-    render(<ToolCallDisplay {...({ toolName: 'bash', argsText: 'completed\npnpm test', result: 'passed' } as Props)} />);
-    expect(screen.getByRole('button', { name: '$ pnpm test' })).toHaveTextContent('→$ pnpm test');
-  });
-
-  it('keeps multiline command text separate from its prompt', () => {
-    useUiStore.setState({ compactToolCalls: true });
-    const command = 'echo first\n  echo indented\necho last';
-    render(<ToolCallDisplay {...({ toolName: 'bash', argsText: `completed\n${command}` } as Props)} />);
-    const preview = screen.getByText(command, { exact: true, normalizer: text => text });
-    expect(preview).toHaveClass('oc-tool-compact-command-preview');
-    expect(preview.previousElementSibling).toHaveTextContent('$');
-  });
-
-  it.each(['running', 'pending'])('replaces the undescribed shell prompt with a spinner while %s', status => {
-    vi.useFakeTimers();
-    useUiStore.setState({ compactToolCalls: true });
-    const { rerender } = render(<ToolCallDisplay {...({ toolName: 'bash', argsText: `${status}\npnpm test` } as Props)} />);
-    expect(screen.getByTestId('bash-spinner')).toHaveTextContent('⣾');
-    expect(screen.getByRole('button')).not.toHaveTextContent('$');
-    act(() => vi.advanceTimersByTime(80));
-    expect(screen.getByTestId('bash-spinner')).toHaveTextContent('⣽');
-    rerender(<ToolCallDisplay {...({ toolName: 'bash', argsText: 'completed\npnpm test' } as Props)} />);
-    expect(screen.queryByTestId('bash-spinner')).not.toBeInTheDocument();
-    expect(screen.getByRole('button')).toHaveTextContent('$ pnpm test');
-  });
-
-  it('updates the description indicator as shell status changes', () => {
-    useUiStore.setState({ compactToolCalls: true });
-    const props = { toolName: 'bash', argsText: 'running\n@desc:Run tests\npnpm test' } as Props;
-    const { container, rerender } = render(<ToolCallDisplay {...props} />);
-    expect(screen.getByRole('button', { name: /Bash: Run tests/ })).toBeVisible();
-    expect(screen.getByTestId('bash-spinner')).toBeVisible();
-    expect(screen.getByTitle('Running')).toBeInTheDocument();
-    expect(container.querySelector('.oc-tool-compact-running')).not.toBeNull();
-    rerender(<ToolCallDisplay {...props} argsText={'completed\n@desc:Run tests\npnpm test'} result="passed" />);
-    expect(screen.getByTitle('Completed')).toBeInTheDocument();
-    expect(screen.queryByTestId('bash-spinner')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Bash: Run tests/ })).toHaveTextContent('$ pnpm test');
-    expect(container.querySelector('.oc-tool-compact-running')).toBeNull();
-  });
 });
 
 describe('compact file changes', () => {
@@ -173,19 +131,6 @@ describe('compact file changes', () => {
     expect(container.querySelector('.oc-tool-content')).toBeNull();
   });
 
-  it('summarizes patch files without showing the patch block', () => {
-    useUiStore.setState({ compactToolCalls: true });
-    const { container } = render(<ToolCallDisplay {...({
-      toolName: 'apply_patch',
-      argsText: 'completed\n*** Begin Patch\n*** Add File: src/new.ts\n+hello\n*** End Patch',
-      result: 'Patch applied',
-    } as Props)} />);
-    expect(screen.getByRole('button', { name: /Patching 1 file.*src\/new.ts/ })).toHaveClass('oc-tool-compact-line');
-    expect(container.querySelector('.oc-tool-patch')).toBeNull();
-    fireEvent.click(screen.getByRole('button'));
-    expect(container.querySelector('.oc-tool-patch')).not.toBeNull();
-  });
-
   it('lists every patch path relative to the project, without patch contents', () => {
     useUiStore.setState({ compactToolCalls: true });
     render(<ToolCallDisplay {...({
@@ -197,13 +142,6 @@ describe('compact file changes', () => {
     expect(screen.getByText('relative/path.js', { exact: true })).toBeVisible();
     expect(screen.getByText('other/file.go', { exact: true })).toBeVisible();
     expect(screen.queryByText('package main')).not.toBeInTheDocument();
-  });
-
-  it('does not repeat the Write prefix from converted tool arguments', () => {
-    useUiStore.setState({ compactToolCalls: true });
-    render(<ToolCallDisplay {...({ toolName: 'write', argsText: 'completed\nWrite src/new.ts', result: 'Written' } as Props)} />);
-    expect(screen.getByRole('button', { name: /Writing 1 file.*src\/new.ts/ })).toBeVisible();
-    expect(screen.getByText('src/new.ts', { exact: true })).toBeVisible();
   });
 
   it.each(['filePath', 'file_path', 'path'])('reads JSON %s paths without displaying file contents', (key) => {

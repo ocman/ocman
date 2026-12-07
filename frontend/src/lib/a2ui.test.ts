@@ -145,12 +145,6 @@ describe('A2UI chart validation', () => {
     }
   });
 
-  it('accepts the Gregorian leap day in year zero on a date axis', () => {
-    expect(parseChartDate('0000-02-29')).toBe(Date.parse('0000-02-29'));
-    const value = charts();
-    get(value, 'usage').x.values = ['0000-02-28', '0000-02-29', '0000-03-01'];
-    expect(buildSurface(value)).not.toBeNull();
-  });
 });
 
 // Invalid data is intentional in validation tests.

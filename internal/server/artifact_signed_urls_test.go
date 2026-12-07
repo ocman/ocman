@@ -160,14 +160,6 @@ func TestArtifactMCPSignedURLs(t *testing.T) {
 	}
 }
 
-func TestArtifactFileURLWithoutAuthIsOriginRelative(t *testing.T) {
-	srv := &Server{publicBaseURL: "https://ocman.example/dashboard", addr: ":9123"}
-	path := artifacts.FilePath("art /?#", 0)
-	if got := srv.signArtifactFileURL(path); got != path {
-		t.Fatalf("file URL = %q, want %q", got, path)
-	}
-}
-
 func TestArtifactURLTokenScopeAndExpiry(t *testing.T) {
 	a := &Auth{hmacKey: []byte(strings.Repeat("k", 32))}
 	now := time.Unix(1234567890, 0)

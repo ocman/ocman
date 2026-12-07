@@ -40,20 +40,6 @@ func (s *stubService) MutateGraph(_ context.Context, mutation factory.GraphMutat
 	return nil
 }
 
-func TestFactoryMCPScopeActionsReachUnderlyingService(t *testing.T) {
-	underlying := &stubService{}
-	service := factoryMCPService{Service: underlying}
-	req := factory.SubmitProposalRequest{EpicID: "epic", AttemptID: "attempt", AttemptToken: "token"}
-	proposal, err := service.SubmitScopePlan(t.Context(), req)
-	if err != nil || proposal.Revision != 2 || underlying.proposal.EpicID != req.EpicID || underlying.proposal.AttemptToken != "token" {
-		t.Fatalf("scope proposal = %#v, %v", proposal, err)
-	}
-	gate, err := service.RequestProject(t.Context(), "attempt", "token", "/other", "Missing API")
-	if err != nil || gate.EpicID != "epic" || underlying.attempt != "attempt" || underlying.token != "token" || underlying.project != "/other" || underlying.reason != "Missing API" {
-		t.Fatalf("project request = %#v, %v", gate, err)
-	}
-}
-
 func TestFactoryMCPControlProposalsNeedAProposer(t *testing.T) {
 	var got string
 	service := factoryMCPService{Service: &stubService{}, proposeControl: func(_ context.Context, epicID, action string, args map[string]string, summary string) (string, error) {

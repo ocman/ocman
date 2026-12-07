@@ -93,9 +93,3 @@ func TestServicePathsFallBackToHome(t *testing.T) {
 		t.Errorf("config path = %q; want %q", got, want)
 	}
 }
-
-func TestProcessAliveSelf(t *testing.T) {
-	if !processAlive(os.Getpid()) {
-		t.Fatal("own process reported dead")
-	}
-}

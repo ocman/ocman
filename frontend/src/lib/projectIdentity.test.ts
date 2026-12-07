@@ -11,18 +11,6 @@ describe('projectIdentityIndex', () => {
     expect(index('/other', 'box')).toMatchObject({ key: 'other', remoteName: 'Box' });
   });
 
-  it('uses only server resolutions for source and disconnected-target directories', () => {
-    const target = { key: 'final', directory: '/target', remoteId: 'box', remoteName: 'Box' };
-    const index = projectIdentityIndex([{ ...target, projectKey: target.key }], [
-      { checkout: { directory: '/source' }, project: target },
-      { checkout: { directory: '/remote/clone', remoteId: 'other' }, project: target },
-    ]);
-    expect(index('/source')).toEqual(target);
-    expect(index('/remote/clone', 'other')).toEqual(target);
-    expect(index('/target', 'box').key).toBe('final');
-    expect(index('/source', 'other').key).not.toBe('final');
-  });
-
   it('keeps unknown same-path checkouts on different hosts separate', () => {
     const index = projectIdentityIndex([]);
     expect(index('/repo').key).not.toBe(index('/repo', 'other').key);

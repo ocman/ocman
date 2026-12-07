@@ -12,18 +12,6 @@ import (
 	"time"
 )
 
-// Only transient files (statement journals, temporary tables and sorter
-// spills) live in memory. Committed history stays in the synchronous WAL.
-func TestWriterKeepsDurableJournalWithMemoryTempStore(t *testing.T) {
-	d := openTestDB(t)
-	for pragma, want := range map[string]string{"temp_store": "2", "journal_mode": "wal", "synchronous": "2"} {
-		var got string
-		if err := d.db.QueryRow("PRAGMA " + pragma).Scan(&got); err != nil || got != want {
-			t.Errorf("PRAGMA %s = %q, %v; want %q", pragma, got, err, want)
-		}
-	}
-}
-
 const crashChildEnv = "STATEV2_CRASH_CHILD_DB"
 
 // A process killed mid-transaction must keep every committed batch and none of

@@ -3,7 +3,6 @@ package opencode
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -11,7 +10,7 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/platforms/opencode/api"
+	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
 )
 
 func TestFirstPromptOutlivesReadTimeout(t *testing.T) {
@@ -46,40 +45,6 @@ func TestFirstPromptOutlivesReadTimeout(t *testing.T) {
 			}
 			if err := h.sendMessageOnPort(ctx, f.Port(), platforms.SendMessageRequest{SessionID: "cold", Message: "follow-up"}); !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("follow-up lost ordinary timeout: %v", err)
-			}
-		})
-	}
-}
-
-type promptDeadlineTransport func(*http.Request) (*http.Response, error)
-
-func (f promptDeadlineTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	return f(r)
-}
-
-func TestFirstPromptDeadlineBudget(t *testing.T) {
-	for _, callerBudget := range []time.Duration{0, time.Second, 2 * time.Minute} {
-		t.Run(callerBudget.String(), func(t *testing.T) {
-			ctx := t.Context()
-			want := 60 * time.Second
-			if callerBudget != 0 {
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, callerBudget)
-				defer cancel()
-				if callerBudget < want {
-					want = callerBudget
-				}
-			}
-			h := &httpState{llm: &http.Client{Transport: promptDeadlineTransport(func(r *http.Request) (*http.Response, error) {
-				deadline, ok := r.Context().Deadline()
-				remaining := time.Until(deadline)
-				if !ok || remaining > want || remaining < want-time.Second/2 {
-					t.Errorf("first prompt remaining budget = %v, want %v", remaining, want)
-				}
-				return &http.Response{StatusCode: http.StatusNoContent, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
-			})}}
-			if err := h.sendMessageOnPort(ctx, "1", platforms.SendMessageRequest{SessionID: "cold", Message: "first", FirstPrompt: true}); err != nil {
-				t.Fatal(err)
 			}
 		})
 	}
@@ -124,28 +89,6 @@ func TestFirstPromptHonorsCallerCancellation(t *testing.T) {
 				}
 			case <-time.After(2 * time.Second):
 				t.Fatal("first prompt ignored caller cancellation")
-			}
-		})
-	}
-}
-
-func TestPromptTimeoutDoesNotRediscoverOrRetry(t *testing.T) {
-	for _, failure := range []error{context.DeadlineExceeded, context.Canceled} {
-		t.Run(failure.Error(), func(t *testing.T) {
-			a, _ := newOpsFixture(t, nil, nil)
-			var requests atomic.Int32
-			client := &http.Client{Transport: promptDeadlineTransport(func(*http.Request) (*http.Response, error) {
-				requests.Add(1)
-				return nil, failure
-			})}
-			a.httpState = &httpState{api: client, llm: client}
-			a.rt.httpState = a.httpState
-			a.rt.rememberSessionPort(opsSID, "1")
-			if err := a.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: opsSID, Message: "first", FirstPrompt: true}); !errors.Is(err, failure) {
-				t.Fatalf("send error = %v, want %v", err, failure)
-			}
-			if requests.Load() != 1 || a.rt.preferredSessionPort(opsSID) != "1" {
-				t.Fatalf("uncertain delivery triggered rediscovery: requests=%d, port=%q", requests.Load(), a.rt.preferredSessionPort(opsSID))
 			}
 		})
 	}

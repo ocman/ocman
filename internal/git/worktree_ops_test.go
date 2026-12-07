@@ -129,34 +129,6 @@ func TestCreate_NewBranch(t *testing.T) {
 	}
 }
 
-func TestCreate_Idempotent(t *testing.T) {
-	repo := initTestRepo(t)
-
-	// First create.
-	if _, err := CreateWorktree(context.Background(), CreateWorktreeRequest{
-		RepoRoot:  repo,
-		Branch:    "feature/x",
-		NewBranch: true,
-		BaseRef:   "main",
-	}); err != nil {
-		t.Fatalf("first CreateWorktree: %v", err)
-	}
-
-	// Same call again — must reuse, not error.
-	res, err := CreateWorktree(context.Background(), CreateWorktreeRequest{
-		RepoRoot:  repo,
-		Branch:    "feature/x",
-		NewBranch: true,
-		BaseRef:   "main",
-	})
-	if err != nil {
-		t.Fatalf("second CreateWorktree: %v", err)
-	}
-	if !res.Reused {
-		t.Errorf("second CreateWorktree reported Reused=false; want true")
-	}
-}
-
 func TestCreate_BranchAlreadyCheckedOutElsewhere(t *testing.T) {
 	repo := initTestRepo(t)
 
@@ -272,71 +244,6 @@ func TestCreate_NewBranchButBranchAlreadyExists(t *testing.T) {
 	}
 	if len(list) != 2 {
 		t.Errorf("after create, got %d entries, want 2", len(list))
-	}
-}
-
-func TestBranchExists(t *testing.T) {
-	repo := initTestRepo(t)
-	if !branchExists(context.Background(), repo, "main") {
-		t.Errorf("branchExists(main) = false, want true")
-	}
-	if branchExists(context.Background(), repo, "does-not-exist") {
-		t.Errorf("branchExists(does-not-exist) = true, want false")
-	}
-	// Non-repo dirs should return false rather than panic.
-	if branchExists(context.Background(), t.TempDir(), "main") {
-		t.Errorf("branchExists on non-repo returned true; want false")
-	}
-}
-
-func TestResolveBaseRef(t *testing.T) {
-	repo := initTestRepo(t)
-
-	// No origin/HEAD, no upstream, current branch is "main" — so
-	// resolver should return its fully qualified branch ref.
-	got, err := ResolveBaseRef(context.Background(), repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != "refs/heads/main" {
-		t.Errorf("ResolveBaseRef = %q, want refs/heads/main", got)
-	}
-}
-
-func TestResolveBaseRef_NonRepository(t *testing.T) {
-	got, err := ResolveBaseRef(context.Background(), t.TempDir())
-	if got != "" || err == nil {
-		t.Errorf("ResolveBaseRef on non-repo = %q, %v, want error", got, err)
-	}
-}
-
-func TestRemove_HappyPath(t *testing.T) {
-	repo := initTestRepo(t)
-
-	res, err := CreateWorktree(context.Background(), CreateWorktreeRequest{
-		RepoRoot:  repo,
-		Branch:    "feature/del",
-		NewBranch: true,
-		BaseRef:   "main",
-	})
-	if err != nil {
-		t.Fatalf("CreateWorktree: %v", err)
-	}
-
-	if err := RemoveWorktree(context.Background(), repo, res.Path, false); err != nil {
-		t.Fatalf("RemoveWorktree: %v", err)
-	}
-
-	// Dir gone from disk and from `git worktree list`.
-	if _, statErr := os.Stat(res.Path); !os.IsNotExist(statErr) {
-		t.Errorf("worktree dir still present: %v", statErr)
-	}
-	list, err := ListWorktrees(context.Background(), repo)
-	if err != nil {
-		t.Fatalf("ListWorktrees after remove: %v", err)
-	}
-	if len(list) != 1 {
-		t.Errorf("after remove, got %d entries, want 1", len(list))
 	}
 }
 

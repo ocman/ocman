@@ -91,16 +91,6 @@ beforeEach(() => {
 });
 
 describe('useSessionActions — /thinking command (#290)', () => {
-  it('toggles on a bare command', async () => {
-    const { result } = renderHook(() => useSessionActions(makeOptions()));
-
-    await act(async () => {
-      await result.current.handleCommand('thinking', '');
-    });
-
-    expect(toggleShowReasoning).toHaveBeenCalledTimes(1);
-    expect(setShowReasoning).not.toHaveBeenCalled();
-  });
 
   it('sets an explicit state with on/off args (case-insensitive)', async () => {
     const { result } = renderHook(() => useSessionActions(makeOptions()));

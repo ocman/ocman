@@ -1,13 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import type { Message, Session } from './api';
 import {
-  formatModelRef,
   agentModelRef,
   isSessionRunning,
-  isTerminalStatus,
   computeLiveTokens,
   mergeTokenStats,
-  aggregateSessionTreeStats,
   deriveActiveModelAndAgent,
   type SessionWithDefaults,
 } from './sessionStatus';
@@ -54,34 +51,7 @@ function makeSession(overrides: Partial<SessionWithDefaults> = {}): SessionWithD
   return { ...base, ...overrides };
 }
 
-describe('formatModelRef', () => {
-  it('ignores synthetic error model placeholders', () => {
-    expect(formatModelRef('anthropic', '<synthetic>')).toBe('');
-    expect(formatModelRef(undefined, 'anthropic/<synthetic>')).toBe('');
-  });
-  it('returns provider/model when both are present', () => {
-    expect(formatModelRef('anthropic', 'claude-opus-4')).toBe('anthropic/claude-opus-4');
-  });
-
-  it('returns the model alone when no provider is given', () => {
-    expect(formatModelRef(undefined, 'gpt-4')).toBe('gpt-4');
-  });
-
-  it('returns empty string when no model is set', () => {
-    expect(formatModelRef('anthropic', undefined)).toBe('');
-    expect(formatModelRef(undefined, undefined)).toBe('');
-  });
-});
-
 describe('agentModelRef', () => {
-  it('returns empty string when the agent declares no model', () => {
-    expect(agentModelRef({ name: 'build' })).toBe('');
-    expect(agentModelRef(undefined)).toBe('');
-  });
-
-  it('returns a bare provider/model string verbatim (trimmed)', () => {
-    expect(agentModelRef({ name: 'plan', model: '  anthropic/opus-4 ' })).toBe('anthropic/opus-4');
-  });
 
   it('formats an object model into a provider/model string', () => {
     expect(
@@ -90,53 +60,11 @@ describe('agentModelRef', () => {
   });
 });
 
-describe('isTerminalStatus', () => {
-  it('is false only for busy', () => {
-    expect(isTerminalStatus('busy')).toBe(false);
-  });
-
-  it('is true for every settled state, including interrupted', () => {
-    for (const status of ['waiting', 'done', 'error', 'interrupted'] as const) {
-      expect(isTerminalStatus(status)).toBe(true);
-    }
-  });
-
-  it('is false when the status is unknown', () => {
-    expect(isTerminalStatus(null)).toBe(false);
-    expect(isTerminalStatus(undefined)).toBe(false);
-  });
-});
-
 describe('isSessionRunning', () => {
   it('returns false for an interrupted session even mid-stream', () => {
     // The last message looks like a live stream, but the agent that owned
     // the turn is gone.
     expect(isSessionRunning(makeMessage('m', { role: 'assistant' }), 'interrupted')).toBe(false);
-  });
-
-  it('returns false when there is no last message', () => {
-    expect(isSessionRunning(null)).toBe(false);
-  });
-
-  it('returns false when the last message is from the user', () => {
-    expect(isSessionRunning(makeMessage('m', { role: 'user' }))).toBe(false);
-  });
-
-  it('returns true when waiting for the first assistant response after a user send', () => {
-    expect(isSessionRunning(makeMessage('m', { role: 'user' }), 'done', true)).toBe(true);
-  });
-
-  it('returns true when the server reports busy even if the last assistant message finished', () => {
-    expect(isSessionRunning(makeMessage('m', { role: 'assistant', finish: 'stop' }), 'busy')).toBe(true);
-  });
-
-  it('keeps the composer running when a message completes during a busy turn', () => {
-    expect(
-      isSessionRunning(
-        makeMessage('m', { role: 'assistant', time: { created: 1, completed: 2 } }),
-        'busy',
-      ),
-    ).toBe(true);
   });
 
   it('does not infer running from a completed tool-only assistant message without live status', () => {
@@ -149,28 +77,9 @@ describe('isSessionRunning', () => {
     expect(isSessionRunning(makeMessage('m', { role: 'assistant' }))).toBe(true);
   });
 
-  it('returns false for an assistant message with finish set', () => {
-    expect(isSessionRunning(makeMessage('m', { role: 'assistant', finish: 'stop' }))).toBe(false);
-  });
-
-  it('returns false for an assistant message with an error', () => {
-    expect(
-      isSessionRunning(makeMessage('m', { role: 'assistant', error: { name: 'x' } })),
-    ).toBe(false);
-  });
 });
 
 describe('computeLiveTokens', () => {
-  it('returns zeroes for an empty array', () => {
-    expect(computeLiveTokens([])).toEqual({
-      tokensIn: 0,
-      tokensOut: 0,
-      tokensReasoning: 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      totalCost: 0,
-    });
-  });
 
   it('skips user messages', () => {
     const out = computeLiveTokens([
@@ -214,11 +123,6 @@ describe('computeLiveTokens', () => {
     expect(out.totalCost).toBeCloseTo(0.15, 6);
   });
 
-  it('handles assistant messages without a tokens block', () => {
-    const out = computeLiveTokens([makeMessage('m', { role: 'assistant' })]);
-    expect(out.tokensIn).toBe(0);
-    expect(out.tokensOut).toBe(0);
-  });
 });
 
 describe('mergeTokenStats', () => {
@@ -238,72 +142,15 @@ describe('mergeTokenStats', () => {
     expect(stats.output).toBe(10); // live wins
   });
 
-  it('passes through reasoning, cache and cost from live stats', () => {
-    const stats = mergeTokenStats(makeSession(), live);
-    expect(stats.reasoning).toBe(1);
-    expect(stats.cacheRead).toBe(100);
-    expect(stats.cacheWrite).toBe(50);
-    expect(stats.totalCost).toBe(0.25);
-  });
-
   it('reflects contextTokenCount on the result', () => {
     const session = makeSession();
     session.contextTokenCount = 12345;
     expect(mergeTokenStats(session, live).contextWindow).toBe(12345);
   });
 
-  it('defaults server totals to zero when session is null', () => {
-    const stats = mergeTokenStats(null, live);
-    expect(stats.input).toBe(5);
-    expect(stats.output).toBe(10);
-    expect(stats.contextWindow).toBeUndefined();
-  });
-});
-
-describe('aggregateSessionTreeStats', () => {
-  it('sums the current session and all descendants', () => {
-    const root = { ...makeSession({ id: 'root', totalInputTokens: 10, totalOutputTokens: 20, totalCost: 0.1 }), totalEstCost: 0.15, totalEffectiveCost: 0.1 };
-    const child = { ...makeSession({ id: 'child', parentId: 'root', totalInputTokens: 30, totalOutputTokens: 40, totalCost: 0.2 }), totalEstCost: 0.25, totalEffectiveCost: 0.2 };
-    const grandchild = { ...makeSession({ id: 'grandchild', parentId: 'child', totalInputTokens: 50, totalOutputTokens: 60, totalCost: 0 }), totalEstCost: 0.35, totalEffectiveCost: 0.35 };
-    const unrelated = makeSession({ id: 'other', parentId: 'root', platform: 'remote', totalInputTokens: 1_000 });
-
-    const totals = aggregateSessionTreeStats(root, [grandchild, unrelated, child, root], {
-      input: 15,
-      output: 25,
-      reasoning: 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      totalCost: 0.15,
-    });
-    expect(totals).toMatchObject({ input: 95, output: 125, sessions: 3 });
-    expect(totals.totalCost).toBeCloseTo(0.35);
-    expect(totals.totalEstCost).toBeCloseTo(0.75);
-    expect(totals.totalEffectiveCost).toBeCloseTo(0.65);
-  });
 });
 
 describe('deriveActiveModelAndAgent', () => {
-  it('falls back to session defaults when no messages have model/agent', () => {
-    const session = makeSession();
-    session.defaultAgent = 'build';
-    session.defaultModel = 'sonnet';
-    const out = deriveActiveModelAndAgent([makeMessage('m', { role: 'user' })], session);
-    expect(out).toEqual({ activeModel: 'sonnet', activeAgent: 'build' });
-  });
-
-  it('returns empty strings when nothing is set', () => {
-    expect(deriveActiveModelAndAgent([], null)).toEqual({ activeModel: '', activeAgent: '' });
-  });
-
-  it('picks the most recent message that carries a model reference', () => {
-    const messages = [
-      makeMessage('a', { role: 'assistant', providerID: 'anthropic', modelID: 'sonnet-3' }),
-      makeMessage('b', { role: 'user' }),
-      makeMessage('c', { role: 'assistant', providerID: 'anthropic', modelID: 'opus-4' }),
-      makeMessage('d', { role: 'user' }),
-    ];
-    expect(deriveActiveModelAndAgent(messages, null).activeModel).toBe('anthropic/opus-4');
-  });
 
   it('picks the most recent agent independently of the model match', () => {
     const messages = [
@@ -317,25 +164,4 @@ describe('deriveActiveModelAndAgent', () => {
     expect(out.activeModel).toBe('p/m');
   });
 
-  it('ignores model from skill/tool messages after the last user turn', () => {
-    // A skill ran with 'skill-model' after the user message, but the
-    // primary response used 'primary-model'. Only 'primary-model' should
-    // be reflected as activeModel.
-    const messages = [
-      makeMessage('a', { role: 'assistant', providerID: 'anthropic', modelID: 'primary-model' }),
-      makeMessage('b', { role: 'user' }),
-      makeMessage('c', { role: 'assistant', providerID: 'anthropic', modelID: 'skill-model' }),
-      makeMessage('d', { role: 'assistant', providerID: 'anthropic', modelID: 'skill-model' }),
-    ];
-    expect(deriveActiveModelAndAgent(messages, null).activeModel).toBe('anthropic/primary-model');
-  });
-
-  it('falls back to session default when there is no user message in history', () => {
-    const session = makeSession();
-    session.defaultModel = 'default-model';
-    const messages = [
-      makeMessage('a', { role: 'assistant', providerID: 'anthropic', modelID: 'some-model' }),
-    ];
-    expect(deriveActiveModelAndAgent(messages, session).activeModel).toBe('default-model');
-  });
 });

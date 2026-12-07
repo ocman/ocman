@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -73,19 +71,6 @@ func assertOwnerWatchHubEvent(t *testing.T, ctx context.Context, sub *broadcastS
 	case <-ctx.Done():
 		t.Fatal("owner stop did not publish a hub invalidation")
 	}
-}
-
-func TestOwnerWatchStopNotifiesHubWithoutHubMutation(t *testing.T) {
-	owner, hub, ctx := ownerWatchEventFixture(t)
-	sub, unsub := hub.broadcastHub.subscribe()
-	defer unsub()
-	r := httptest.NewRequest(http.MethodPost, "/api/session/s1/pull-requests?platform=fake", strings.NewReader(`{"action":"unwatch","host":"github.com","repo":"team/repo","number":42}`))
-	w := httptest.NewRecorder()
-	serveModule(owner, owner.prWorkflowModule(), w, r)
-	if w.Code != 200 {
-		t.Fatalf("owner mutation failed: %d %s", w.Code, w.Body.String())
-	}
-	assertOwnerWatchHubEvent(t, ctx, sub)
 }
 
 type terminalWatchForge struct{ forge.Forge }

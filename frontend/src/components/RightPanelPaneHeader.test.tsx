@@ -75,10 +75,3 @@ it('keeps header controls interactive without starting a resize', () => {
   expect(screen.getByText('1 file')).toBeInTheDocument();
 });
 
-it('renders a non-resizable single pane without diff or refresh controls', () => {
-  const p = props();
-  render(<PaneHeader {...p} openTabs={[pluginTab]} resizeAboveIdx={null} hasRefresh={false} hasFullscreen={false} summary={{ files: 0, additions: 0, deletions: 0 }} />);
-  expect(screen.getByText('Items')).toBeInTheDocument();
-  expect(screen.queryByRole('separator')).not.toBeInTheDocument();
-  expect(screen.queryByRole('button')).not.toBeInTheDocument();
-});

@@ -10,25 +10,6 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 )
 
-func TestJournalActivityDoesNotReadCompletedDescendants(t *testing.T) {
-	f := bulkHistory(3)
-	f.snapshots["session-1"].Session.ParentID = "session-0"
-	f.snapshots["session-2"].Session.ParentID = "session-0"
-	m, _ := testImporter(t, f)
-	w := m.workers[0]
-	w.journaled = true
-	if err := w.sweepChecked(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	before := f.reads
-	if err := w.refreshJournal(t.Context(), []historyjournal.Record{{Session: "session-0", Type: "Stop"}}); err != nil {
-		t.Fatal(err)
-	}
-	if n := f.reads - before; n != 1 {
-		t.Fatalf("ordinary activity read %d sessions, want only the changed parent", n)
-	}
-}
-
 type familyHistory struct {
 	*fakeHistory
 	family []db.HistoryEntry

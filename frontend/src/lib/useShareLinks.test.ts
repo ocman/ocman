@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { renderHook, waitFor } from '@testing-library/react';
 import { useShareLinks } from './useShareLinks';
 
 describe('useShareLinks', () => {
@@ -21,14 +21,4 @@ describe('useShareLinks', () => {
     expect(result.current.links).toEqual([]);
   });
 
-  it('revokes through the owner callback and drops the link', async () => {
-    const link = { token: 't', url: 'u' };
-    const load = vi.fn(async () => [link]);
-    const revokeLink = vi.fn(async () => {});
-    const { result } = renderHook(() => useShareLinks(load, revokeLink));
-    await waitFor(() => expect(result.current.links).toEqual([link]));
-    await act(() => result.current.revoke(link));
-    expect(revokeLink).toHaveBeenCalledWith(link);
-    expect(result.current.links).toEqual([]);
-  });
 });

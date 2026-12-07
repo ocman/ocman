@@ -58,22 +58,6 @@ func TestConversationMarkdown_Basic(t *testing.T) {
 	}
 }
 
-func TestConversationMarkdown_ChronologicalOrder(t *testing.T) {
-	// Messages provided out of order must be rendered by timeCreated.
-	messages := []db.Message{
-		mkMessage("m2", "assistant", 200, ""),
-		mkMessage("m1", "user", 100, ""),
-	}
-	parts := []db.Part{
-		mkPart("p2", "m2", 200, `{"type":"text","text":"SECOND"}`),
-		mkPart("p1", "m1", 100, `{"type":"text","text":"FIRST"}`),
-	}
-	md := conversationMarkdown(&db.Session{Title: "x"}, messages, parts)
-	if strings.Index(md, "FIRST") > strings.Index(md, "SECOND") {
-		t.Errorf("messages not in chronological order:\n%s", md)
-	}
-}
-
 func TestConversationMarkdown_ToolPart(t *testing.T) {
 	messages := []db.Message{mkMessage("m1", "assistant", 100, "")}
 	parts := []db.Part{

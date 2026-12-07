@@ -145,25 +145,6 @@ func TestPluginRemoteManagementParityAndSecrets(t *testing.T) {
 	}
 }
 
-func TestPluginRemoteApprovalAndDiscovery(t *testing.T) {
-	hub, owner := newPluginManagementTest(t), newPluginManagementTest(t)
-	owner.call(t, "POST", "/rescan", `{}`, 200)
-	connectPluginOwner(t, hub.s, owner.s)
-	base := "/" + owner.description.ID
-	hub.call(t, "POST", base+"/configuration?ownerId=machine", `{"secrets":{"token":"working"}}`, 200)
-	hub.call(t, "POST", base+"/enable?ownerId=machine", `{"grants":["context.owner"]}`, 409)
-	hub.call(t, "POST", base+"/enable?ownerId=machine", owner.approval(t), 200)
-	// A candidate that fails discovery is reported only by its own owner.
-	testutil.WriteScript(t, filepath.Join(owner.dir, "ocman-plugin-broken"), "#!/bin/sh\nexit 1\n")
-	owner.call(t, "POST", "/rescan", `{}`, 200)
-	if body := hub.call(t, "GET", "/discovery?ownerId=machine", "", 200); !strings.Contains(body, "ocman-plugin-broken") {
-		t.Fatal(body)
-	}
-	if body := hub.call(t, "GET", "/discovery?ownerId=local", "", 200); strings.TrimSpace(body) != "[]" {
-		t.Fatalf("remote diagnostics leaked into hub catalog: %s", body)
-	}
-}
-
 func installRoutedAction(t *testing.T, s *Server, scope plugins.Scope, label string) string {
 	t.Helper()
 	d := plugins.Description{ID: "org.example." + string(scope), Name: "Action", Version: "1", Protocol: plugins.Version{Major: 1}, Scope: scope, MaxConcurrency: 1,

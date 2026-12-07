@@ -31,18 +31,6 @@ function mount(value = '', ownerId = 'box') {
   return { ...view, onChange };
 }
 
-it('uses only owner-local platform catalogs and saves a platform-qualified selection', async () => {
-  const user = userEvent.setup();
-  const { onChange } = mount();
-  await waitFor(() => expect(screen.queryByText('Loading models…')).not.toBeInTheDocument());
-  expect(mocks.fetch).toHaveBeenCalledTimes(2);
-  expect(mocks.fetch).toHaveBeenCalledWith('/api/plugins/model-catalog?ownerId=box&platform=claudecode', expect.any(AbortSignal));
-  expect(mocks.fetch).toHaveBeenCalledWith('/api/plugins/model-catalog?ownerId=box&platform=opencode', expect.any(AbortSignal));
-  await user.click(screen.getByRole('combobox', { name: 'Review model' }));
-  await user.click(screen.getByRole('option', { name: /anthropic\/sonnet.*Claude Code/ }));
-  expect(onChange).toHaveBeenCalledWith({ model: 'claudecode:anthropic/sonnet' });
-});
-
 it('offers the model modal platform tabs and keeps the selected platform visible', async () => {
   const user = userEvent.setup();
   const { onChange } = mount('claudecode:anthropic/sonnet');

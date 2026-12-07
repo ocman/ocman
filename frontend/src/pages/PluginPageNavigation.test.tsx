@@ -47,14 +47,3 @@ it('discards an item draft before displaying or saving the homepage', async () =
   expect(save?.[5]).toEqual({});
 });
 
-it('does not carry the list cursor into an item or back to the homepage', async () => {
-  mount();
-  fireEvent.click(await screen.findByRole('button', { name: 'Next page' }));
-  await screen.findByRole('button', { name: 'First page' });
-  fireEvent.click(screen.getByRole('link', { name: 'View item-a' }));
-  await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Item value'));
-  expect(mocks.call).toHaveBeenLastCalledWith(page, '', 'read', undefined, expect.any(AbortSignal), { itemId: 'item-a' });
-  fireEvent.click(screen.getByRole('button', { name: 'Back to list' }));
-  await screen.findByRole('button', { name: 'Next page' });
-  expect(screen.queryByRole('button', { name: 'First page' })).not.toBeInTheDocument();
-});

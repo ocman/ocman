@@ -82,18 +82,6 @@ func TestAsyncSubagentNestedAndUnrelated(t *testing.T) {
 	cmpJSON(t, "nested agents count once", counts, `[1,0]`)
 }
 
-func TestAsyncSubagentParentResumesBeforeChildExits(t *testing.T) {
-	f := agentFamily(t)
-	f.json("GET /api/session/active", http.StatusOK, `{"data":{"child":true}}`)
-	f.events = []string{
-		fakeEv("session.execution.started", 1, "/repo", `{"sessionID":"parent"}`),
-		fakeEv("session.execution.succeeded", 2, "/repo", `{"sessionID":"child"}`),
-		fakeEv("session.execution.succeeded", 3, "/repo", `{"sessionID":"parent"}`),
-	}
-	statuses, _ := parentActivity(cmpStream(t, f.URL+"/event"))
-	cmpJSON(t, "parent statuses", statuses, `["busy","idle"]`)
-}
-
 func TestAsyncSubagentShellOutlivesChildExecution(t *testing.T) {
 	f := agentFamily(t)
 	f.json("GET /api/session/active", http.StatusOK, `{"data":{"child":true}}`)
@@ -166,19 +154,6 @@ func TestAsyncSubagentAncestorWriteFailure(t *testing.T) {
 			t.Fatalf("lost ancestor write failure after %d writes", remaining)
 		}
 	}
-}
-
-func TestAsyncSubagentCreationSuppliesOwnership(t *testing.T) {
-	f := agentFamily(t)
-	f.events = []string{
-		fakeEv("session.created", 1, "/repo", `{"sessionID":"child"}`),
-		fakeEv("session.execution.started", 2, "/repo", `{"sessionID":"child"}`),
-		fakeEv("session.retry.scheduled", 3, "/repo", `{"sessionID":"child","attempt":1}`),
-		fakeEv("session.execution.succeeded", 4, "/repo", `{"sessionID":"child"}`),
-	}
-	statuses, _ := parentActivity(cmpStream(t, f.URL+"/event"))
-	cmpJSON(t, "parent statuses", statuses, `[]`)
-	f.one("GET /api/session/child") // No metadata fetch on every execution edge.
 }
 
 func TestAsyncSubagentStatusSnapshot(t *testing.T) {

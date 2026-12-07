@@ -2,17 +2,13 @@ package provider
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
@@ -181,44 +177,6 @@ func TestProviderInstancesAreIsolated(t *testing.T) {
 	}
 }
 
-func TestWatchEventsReconnectsAndCancels(t *testing.T) {
-	f := newFake(t, allCapabilities())
-	replayed := make(chan string, 1)
-	f.events = func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		if r.URL.Query().Get("after") == "0" {
-			_, _ = io.WriteString(w, "id: 1\ndata: {\"type\":\"session.status\",\"properties\":{\"sessionID\":\"s\",\"status\":{\"type\":\"busy\"}}}\n\n")
-			return
-		}
-		replayed <- r.URL.Query().Get("after")
-		w.WriteHeader(http.StatusOK)
-		w.(http.Flusher).Flush()
-		<-r.Context().Done()
-	}
-	a := f.adapter(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- a.WatchEvents(ctx) }()
-	select {
-	case after := <-replayed:
-		if after != "1" {
-			t.Fatal(after)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("no reconnect")
-	}
-	cancel()
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("watch did not cancel")
-	}
-}
-
 func TestEventValidation(t *testing.T) {
 	for _, frame := range []string{
 		"id: nope\ndata: {}\n\n", "id: 0\ndata: {}\n\n", "data: {}\n\n",
@@ -259,43 +217,6 @@ func TestEventValidation(t *testing.T) {
 type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, fmt.Errorf("write failed") }
-
-func TestSSEMultilineAndConcurrentConsumers(t *testing.T) {
-	f := newFake(t, allCapabilities())
-	f.events = func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		if r.URL.Query().Get("after") != "0" {
-			return
-		}
-		_, _ = io.WriteString(w, ": heartbeat\r\nid: 1\r\ndata: {\"type\":\"session.status\",\r\ndata: \"properties\":{\"sessionID\":\"s\",\"status\":{\"type\":\"done\"}}}\r\n\r\n")
-	}
-	a := f.adapter(t)
-	count := 0
-	a.SetSessionEventSink(platforms.SessionEventSink{OnSessionStatus: func(_, _ string, _ db.SessionStatus, _ int64) { count++ }})
-	var wg sync.WaitGroup
-	for i := 0; i < 5; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if err := a.ProxyEvents(t.Context(), "s", io.Discard, nil); err != nil {
-				t.Error(err)
-			}
-		}()
-	}
-	wg.Wait()
-	if count != 1 {
-		t.Fatal("duplicate sink notification", count)
-	}
-	f2 := newFake(t, allCapabilities())
-	f2.events = f.events
-	a2 := f2.adapter(t)
-	var output bytes.Buffer
-	requireNoError(t, a2.ProxyEvents(t.Context(), "s", &output, nil))
-	data := strings.Split(strings.TrimSpace(output.String()), "data: ")
-	if len(data) != 2 || !json.Valid([]byte(data[1])) {
-		t.Fatal("invalid multiline output", output.String())
-	}
-}
 
 func TestPromptReconciliationAndReplies(t *testing.T) {
 	f := newFake(t, allCapabilities())

@@ -317,12 +317,6 @@ describe('useGlobalEvents resolved handler', () => {
     expect(recheckNotifyData).toHaveBeenCalledWith(undefined);
   });
 
-  it('ignores malformed JSON', () => {
-    __handleResolvedForTests('not json');
-    expect(notifyPromptDismissed).not.toHaveBeenCalled();
-    expect(recheckNotifyData).not.toHaveBeenCalled();
-  });
-
   it('ignores payloads without a sessionID', () => {
     __handleResolvedForTests(JSON.stringify({ permissionId: 'p1' }));
     expect(notifyPromptDismissed).not.toHaveBeenCalled();

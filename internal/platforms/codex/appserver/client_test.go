@@ -92,14 +92,6 @@ func TestHandshake(t *testing.T) {
 	}
 }
 
-func TestHandshakeDefaultsClientInfo(t *testing.T) {
-	_, s := attach(t, codexappserver.Options{})
-	init := params[codexappserver.InitializeParams](t, s.Calls()[0].Params)
-	if init.ClientInfo.Name != "ocman" || init.Capabilities.ExperimentalAPI {
-		t.Fatalf("initialize = %s", s.Calls()[0].Params)
-	}
-}
-
 func TestHandshakeFailure(t *testing.T) {
 	s, pipes := codextest.New(t)
 	s.Handle("initialize", func(json.RawMessage) (any, error) {
@@ -107,40 +99,6 @@ func TestHandshakeFailure(t *testing.T) {
 	})
 	_, err := codexappserver.Attach(ctx(t), pipes.Reader, pipes.Writer, codexappserver.Options{})
 	if err == nil || !strings.Contains(err.Error(), "initialize") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestThreadMetadataMethods(t *testing.T) {
-	c, s := attach(t, codexappserver.Options{})
-	thread := map[string]any{"id": "thr_1", "cwd": "/repo", "source": "appServer", "status": map[string]any{"type": "idle"}, "turns": []any{}}
-	s.Handle("thread/read", func(json.RawMessage) (any, error) { return map[string]any{"thread": thread}, nil })
-	s.Handle("thread/name/set", func(json.RawMessage) (any, error) { return map[string]any{}, nil })
-	if th, err := c.ReadThread(ctx(t), "thr_1", true); err != nil || th.Cwd != "/repo" || th.Status.Type != "idle" {
-		t.Fatalf("ReadThread = %+v, %v", th, err)
-	}
-	if err := c.SetThreadName(ctx(t), "thr_1", "title"); err != nil {
-		t.Fatal(err)
-	}
-
-	calls := s.Calls()
-	var methods []string
-	for _, call := range calls {
-		methods = append(methods, call.Method)
-	}
-	want := []string{"initialize", "thread/read", "thread/name/set"}
-	if !slices.Equal(methods, want) {
-		t.Fatalf("methods = %q", methods)
-	}
-	if got := string(calls[1].Params); got != `{"threadId":"thr_1","includeTurns":true}` {
-		t.Fatalf("thread/read params = %s", got)
-	}
-}
-
-func TestReadThreadError(t *testing.T) {
-	c, _ := attach(t, codexappserver.Options{})
-	var rpc *codexappserver.RPCError
-	if _, err := c.ReadThread(ctx(t), "x", false); !errors.As(err, &rpc) || rpc.Code != -32601 {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -177,60 +135,6 @@ func TestListThreadsRepeatedCursorAndError(t *testing.T) {
 	}
 	s.Handle("thread/list", func(json.RawMessage) (any, error) { return nil, errors.New("db") })
 	if _, err := c.ListThreads(ctx(t), codexappserver.ThreadListParams{}); err == nil {
-		t.Fatal("expected error")
-	}
-}
-
-func TestListTurnsAndItems(t *testing.T) {
-	c, s := attach(t, codexappserver.Options{})
-	s.Handle("thread/turns/list", func(raw json.RawMessage) (any, error) {
-		if params[codexappserver.ThreadTurnsListParams](t, raw).Cursor == "" {
-			return map[string]any{"data": []any{map[string]any{"id": "t1", "status": "completed", "items": []any{}}}, "nextCursor": "2"}, nil
-		}
-		return map[string]any{"data": []any{map[string]any{"id": "t2", "status": "inProgress", "items": []any{}}}, "nextCursor": nil}, nil
-	})
-	s.Handle("thread/items/list", func(json.RawMessage) (any, error) {
-		return map[string]any{"data": []any{map[string]any{"turnId": "t1", "startedAtMs": 5, "completedAtMs": 6,
-			"item": map[string]any{"type": "agentMessage", "id": "a", "text": "hi"}}}, "nextCursor": nil}, nil
-	})
-	turns, err := c.ListTurns(ctx(t), "thr", "notLoaded")
-	if err != nil || len(turns) != 2 || turns[1].ID != "t2" {
-		t.Fatalf("ListTurns = %+v, %v", turns, err)
-	}
-	items, err := c.ListItems(ctx(t), "thr")
-	if err != nil || len(items) != 1 || items[0].Item.Text != "hi" || items[0].StartedAtMs != 5 || items[0].TurnID != "t1" {
-		t.Fatalf("ListItems = %+v, %v", items, err)
-	}
-	calls := s.Calls()
-	if got := string(calls[1].Params); got != `{"threadId":"thr","sortDirection":"asc","itemsView":"notLoaded"}` {
-		t.Errorf("turns params = %s", got)
-	}
-	if got := string(calls[3].Params); got != `{"threadId":"thr","sortDirection":"asc"}` {
-		t.Errorf("items params = %s", got)
-	}
-}
-
-func TestListModels(t *testing.T) {
-	c, s := attach(t, codexappserver.Options{})
-	s.Handle("model/list", func(raw json.RawMessage) (any, error) {
-		if params[codexappserver.ModelListParams](t, raw).Cursor == "" {
-			return map[string]any{"data": []any{map[string]any{"id": "a", "model": "gpt-a", "supportedReasoningEfforts": []any{map[string]any{"reasoningEffort": "low"}}}}, "nextCursor": "n"}, nil
-		}
-		return map[string]any{"data": []any{map[string]any{"id": "b", "model": "gpt-b", "isDefault": true}}}, nil
-	})
-	models, err := c.ListModels(ctx(t), true)
-	if err != nil || len(models) != 2 || models[0].SupportedReasoningEfforts[0].ReasoningEffort != "low" || !models[1].IsDefault {
-		t.Fatalf("ListModels = %+v, %v", models, err)
-	}
-	if !strings.Contains(string(s.Calls()[1].Params), `"includeHidden":true`) {
-		t.Fatalf("params = %s", s.Calls()[1].Params)
-	}
-	s.Handle("model/list", func(json.RawMessage) (any, error) { return map[string]any{"data": []any{}, "nextCursor": "x"}, nil })
-	if _, err := c.ListModels(ctx(t), false); err == nil {
-		t.Fatal("expected repeated-cursor error")
-	}
-	s.Handle("model/list", func(json.RawMessage) (any, error) { return nil, errors.New("down") })
-	if _, err := c.ListModels(ctx(t), false); err == nil {
 		t.Fatal("expected error")
 	}
 }

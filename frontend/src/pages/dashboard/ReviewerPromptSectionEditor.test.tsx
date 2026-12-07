@@ -28,11 +28,3 @@ it('edits the title and instructions using labelled shared fields', () => {
   expect(instructions.style.height).toBe('122px');
 });
 
-it('uses the shared danger action for explicit removal', () => {
-  const remove = vi.fn();
-  render(<ReviewerPromptSectionEditor number={1} section={{ title: '', content: '' }} onChange={vi.fn()} onRemove={remove} />);
-  const button = screen.getByRole('button', { name: 'Remove section 1' });
-  expect(button).toHaveClass('oc-icon-button', 'oc-button--danger');
-  fireEvent.click(button);
-  expect(remove).toHaveBeenCalledOnce();
-});

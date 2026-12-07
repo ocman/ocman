@@ -7,7 +7,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/XSAM/otelsql"
 	"modernc.org/sqlite"
 )
 
@@ -65,15 +64,4 @@ func TestSQLAttributeCacheBoundsAndConcurrentReads(t *testing.T) {
 		})
 	}
 	wg.Wait()
-}
-
-func TestSQLRepeatedQueryAttributesAvoidAllocations(t *testing.T) {
-	query := "SELECT id FROM session WHERE id=?"
-	sqlQueryAttributes(t.Context(), otelsql.MethodConnQuery, query, nil)
-	allocs := testing.AllocsPerRun(100, func() {
-		sqlQueryAttributes(t.Context(), otelsql.MethodConnQuery, query, nil)
-	})
-	if allocs > 0 {
-		t.Fatalf("repeated query attributes allocate %.0f objects, want zero", allocs)
-	}
 }

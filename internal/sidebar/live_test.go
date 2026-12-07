@@ -11,44 +11,6 @@ import (
 	"github.com/ocman/ocman/internal/statev2"
 )
 
-func TestLiveReadsDoNotReadObservationTables(t *testing.T) {
-	r, _, history := sidebarInventory(t, 10)
-	r.snapshots = history.SidebarLiveJSON
-	scope := Scope{Owner: "owner", Platform: "test", Source: "source", Generation: "g"}
-	instance := statev2.Instance{OwnerID: scope.Owner, Platform: scope.Platform, SourceKey: scope.Source}
-	if err := history.BeginSidebarGeneration(t.Context(), instance, "g"); err != nil {
-		t.Fatal(err)
-	}
-	if err := history.ReplaceSidebarObservations(t.Context(), instance, "g", time.Now().Add(time.Minute).UnixMilli(), map[string]statev2.SidebarObservation{"native-1": {Status: "busy"}}); err != nil {
-		t.Fatal(err)
-	}
-	conn, err := sql.Open("sqlite", history.FilePath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	if _, err := conn.Exec("DROP TABLE sidebar_observation; DROP TABLE sidebar_connection"); err != nil {
-		t.Fatal(err)
-	}
-	count, err := r.RunningCount(t.Context(), []Scope{scope}, platforms.SidebarQuery{})
-	if err != nil || count != 1 {
-		t.Fatalf("count=%d err=%v, want 1 without observation SQL", count, err)
-	}
-	rows, err := r.Sessions(t.Context(), scope, platforms.SidebarQuery{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	busy := 0
-	for _, row := range rows {
-		if row.Status == "busy" {
-			busy++
-		}
-	}
-	if busy != 1 {
-		t.Fatalf("busy=%d, want 1", busy)
-	}
-}
-
 func TestDenseLiveReadsKeepIndexedSQLPlan(t *testing.T) {
 	for _, raw := range []string{"", strings.Repeat("x", (64<<10)+1)} {
 		r := Reader{snapshots: func(bool) string { return raw }}

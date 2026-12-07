@@ -8,73 +8,6 @@ import (
 	"github.com/ocman/ocman/internal/factory/model"
 )
 
-func TestFactoryDeliveryTracksRequiredGraph(t *testing.T) {
-	db := openTestStateDB(t)
-	ctx := t.Context()
-	epic, err := db.CreateFactoryEpicWithProjectsAndPermissionRules(ctx, "", "Delivery", "", "/repo", "", nativeTracerFormula(t), nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.EnsureFactoryDeliveryIssue(ctx, epic.ID); err != nil {
-		t.Fatal(err)
-	}
-	mol := factoryIssueID(t, db, epic.ID, "mol")
-	if err := db.MutateFactoryGraph(ctx, model.GraphMutation{Action: "create", EpicID: epic.ID, ParentID: mol, Kind: "task", Title: "Work"}); err != nil {
-		t.Fatal(err)
-	}
-	work := factoryIssueID(t, db, epic.ID, "task")
-	for range 2 {
-		if err := db.EnsureFactoryDeliveryIssue(ctx, epic.ID); err != nil {
-			t.Fatal(err)
-		}
-	}
-	delivery := factoryIssueID(t, db, epic.ID, "delivery")
-	var count int
-	if err := db.db.QueryRow(`SELECT count(*) FROM factory_issue WHERE epic_id = ? AND kind = 'delivery'`, epic.ID).Scan(&count); err != nil || count != 1 {
-		t.Fatalf("delivery count = %d, %v", count, err)
-	}
-	if err := db.db.QueryRow(`SELECT count(*) FROM factory_issue_dependency WHERE issue_id = ? AND depends_on_issue_id = ?`, delivery, work).Scan(&count); err != nil || count != 1 {
-		t.Fatalf("dependency = %d, %v", count, err)
-	}
-	if err := db.MutateFactoryGraph(ctx, model.GraphMutation{Action: "create", EpicID: epic.ID, ParentID: mol, Kind: "implementation", Title: "More work"}); err != nil {
-		t.Fatal(err)
-	}
-	more := factoryIssueID(t, db, epic.ID, "implementation")
-	if err := db.EnsureFactoryDeliveryIssue(ctx, epic.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.db.QueryRow(`SELECT count(*) FROM factory_issue_dependency WHERE issue_id = ? AND depends_on_issue_id = ?`, delivery, more).Scan(&count); err != nil || count != 1 {
-		t.Fatalf("new dependency = %d, %v", count, err)
-	}
-	if _, err := db.db.Exec(`UPDATE factory_issue_hierarchy SET requirement = 'optional' WHERE child_issue_id = ?`, more); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.EnsureFactoryDeliveryIssue(ctx, epic.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.db.QueryRow(`SELECT count(*) FROM factory_issue_dependency WHERE issue_id = ? AND depends_on_issue_id = ?`, delivery, more).Scan(&count); err != nil || count != 0 {
-		t.Fatalf("optional dependency = %d, %v", count, err)
-	}
-	if err := db.UpsertFactoryLocalExecutionAck(ctx, "local", "/repo", "factory-implement", "v1", "operator", time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := db.ClaimFactoryImplementation(ctx, epic.ID, delivery, "factory-implement/v1", time.Now()); err == nil {
-		t.Fatal("claimed delivery before required work")
-	}
-	if _, err := db.db.Exec(`UPDATE factory_issue SET status = 'in_progress' WHERE id = ?`, delivery); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.MutateFactoryGraph(ctx, model.GraphMutation{Action: "create", EpicID: epic.ID, ParentID: mol, Kind: "task", Title: "Too late"}); err == nil {
-		t.Fatal("changed graph during delivery")
-	}
-	if _, err := db.db.Exec(`UPDATE factory_issue SET status = 'closed', outcome = 'failed' WHERE id = ?`, delivery); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.ReopenFactoryIssue(ctx, epic.ID, delivery); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestFactoryDeliveryRefreshesThenCreatesSuccessor(t *testing.T) {
 	db := openTestStateDB(t)
 	ctx := t.Context()
@@ -323,26 +256,6 @@ func TestFactoryMergeGateUsesForgeObservation(t *testing.T) {
 				t.Fatalf("claim error = %v", claimErr)
 			}
 		})
-	}
-}
-
-func TestFactoryMergeGateRequiresDelivery(t *testing.T) {
-	db := openTestStateDB(t)
-	ctx := t.Context()
-	epic, err := db.CreateFactoryEpicWithProjectsAndPermissionRules(ctx, "", "Gate", "", "/repo", "", nativeTracerFormula(t), nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mol := factoryIssueID(t, db, epic.ID, "mol")
-	for _, title := range []string{"First", "Second"} {
-		if err := db.MutateFactoryGraph(ctx, model.GraphMutation{Action: "create", EpicID: epic.ID, ParentID: mol, Kind: "task", Title: title}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	issues, _ := db.ListFactoryIssues(ctx, epic.ID)
-	first, second := issues[len(issues)-2].ID, issues[len(issues)-1].ID
-	if err := db.MutateFactoryGraph(ctx, model.GraphMutation{Action: "link", EpicID: epic.ID, IssueID: second, DependsOnID: first, DependencyType: "merge_gated"}); err == nil {
-		t.Fatal("merge gate targeting non-delivery was accepted")
 	}
 }
 

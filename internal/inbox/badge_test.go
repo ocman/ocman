@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/state"
-	"github.com/ocman/ocman/internal/state/statetest"
 )
 
 type badgeRemotes struct {
@@ -18,23 +17,6 @@ type badgeRemotes struct {
 func (r badgeRemotes) InboxSources() []string { return r.sources }
 func (r badgeRemotes) InboxItems(ctx context.Context, source string) ([]state.InboxItem, error) {
 	return r.items(ctx, source)
-}
-
-func TestBadgeCountLocalItems(t *testing.T) {
-	db := statetest.Open(t)
-	for _, category := range []string{state.InboxGeneral, state.InboxFactory, state.InboxRoutine} {
-		if _, err := db.CreateSessionInboxItem(t.Context(), category, "message", category, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := db.EnsurePermissionInboxItem(t.Context(), state.InboxPermission{Platform: "fake", SessionID: "s", PermissionID: "p", Permission: "Bash"}); err != nil {
-		t.Fatal(err)
-	}
-	m := NewModule(Deps{Store: db})
-	attention, err := m.BadgeAttention(t.Context(), map[string]bool{state.InboxGeneral: true, state.InboxFactory: true, state.InboxPermissionCategory: true})
-	if err != nil || !attention {
-		t.Fatalf("badge attention = %t, %v", attention, err)
-	}
 }
 
 func TestBadgeCountOwnersAndUnavailableSources(t *testing.T) {

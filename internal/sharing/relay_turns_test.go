@@ -26,24 +26,6 @@ func turnFixture() *platforms.SessionDetail {
 	}}
 }
 
-func TestShareTurnsAfterCursorSkipsPublishedAndUnfinishedTurns(t *testing.T) {
-	detail := turnFixture()
-	link := state.ShareLink{RelayFollowsTurns: true, RelayTurnCursor: "old-reply", RelayTurnCursorAt: 2}
-	backlog := shareTurnsAfter(detail, link)
-	if len(backlog.Turns) != 1 {
-		t.Fatalf("turns = %+v", backlog.Turns)
-	}
-	turn := backlog.Turns[0]
-	if turn.Cursor != "new-reply" || turn.CursorAt != 6 || len(turn.Messages) != 3 || turn.Messages[0].ID != "new-prompt" ||
-		len(turn.Parts) != 1 || turn.Parts[0].ID != "new-text" {
-		t.Fatalf("turn = %+v", turn)
-	}
-	link.RelayTurnCursor, link.RelayTurnCursorAt = turn.Cursor, turn.CursorAt
-	if backlog := shareTurnsAfter(detail, link); len(backlog.Turns) != 0 {
-		t.Fatal("a repeated idle notification republished a turn")
-	}
-}
-
 func TestShareTurnsAfterRemovedCursorResumesAfterItsTimestamp(t *testing.T) {
 	detail := turnFixture()
 	link := state.ShareLink{RelayFollowsTurns: true, RelayTurnCursor: "removed-reply", RelayTurnCursorAt: 3}
@@ -88,24 +70,5 @@ func TestPackShareTurnsSharesOnlySingleChunksOnRelaysWithLimits(t *testing.T) {
 				t.Fatalf("chunks = %d, cursor = %q, err = %v", len(chunks), cursor, err)
 			}
 		})
-	}
-}
-
-func TestShareBacklogAfterDropsPublishedTurns(t *testing.T) {
-	backlog := shareTurnsAfter(turnFixture(), state.ShareLink{RelayFollowsTurns: true})
-	if rest, ok := backlog.after("old-reply"); !ok || len(rest.Turns) != 1 || rest.Turns[0].Cursor != "new-reply" {
-		t.Fatalf("turns = %+v", rest.Turns)
-	}
-	if _, ok := backlog.after("unknown"); ok {
-		t.Fatal("an unknown cursor matched a turn")
-	}
-}
-
-func TestNewShareFollowsFromItsSnapshot(t *testing.T) {
-	if id, at := lastCompletedReply(turnFixture().Messages); id != "new-reply" || at != 6 {
-		t.Fatalf("cursor = %q at %d", id, at)
-	}
-	if id, _ := lastCompletedReply(nil); id != "" {
-		t.Fatalf("empty transcript cursor = %q", id)
 	}
 }

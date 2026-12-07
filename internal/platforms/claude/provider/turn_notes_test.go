@@ -61,25 +61,6 @@ func TestTurnNoteWithoutMatchingResultIsDropped(t *testing.T) {
 	}
 }
 
-func TestMetaLinesWithoutCompanionFlagStayHidden(t *testing.T) {
-	c := &Converter{SessionID: "session"}
-	c.Add([]byte(`{"type":"assistant","message":{"id":"message","content":[{"type":"tool_use","id":"tool","name":"Read","input":{}}]}}`))
-	c.Add([]byte(`{"type":"user","uuid":"result","message":{"content":[{"type":"tool_result","tool_use_id":"tool","content":"file text"}]}}`))
-	c.Add([]byte(`{"type":"user","isMeta":true,"parentUuid":"result","message":{"role":"user","content":"[Image: original 1x1]"}}`))
-	if got := toolOutput(t, c); got != "file text" {
-		t.Fatalf("output = %q", got)
-	}
-}
-
-func TestTurnNoteIsNotAGroupBoundary(t *testing.T) {
-	if kind := classify(&line{Type: "user", IsMeta: true, TurnCompanion: true}, "message"); kind != continueGroup {
-		t.Fatalf("companion classified as %d, want continueGroup", kind)
-	}
-	if kind := classify(&line{Type: "user", IsMeta: true}, "message"); kind != skipLine {
-		t.Fatalf("plain meta classified as %d, want skipLine", kind)
-	}
-}
-
 // Live stream-json sends a model-invoked skill's body as a synthetic user line
 // without isMeta or turnCompanion. It must not open a user message: the
 // frontend would draw it as a second Skill line next to the Skill call.

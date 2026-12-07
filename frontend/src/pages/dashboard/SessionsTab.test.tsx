@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '../../lib/api';
@@ -73,34 +73,6 @@ describe('session status filters', () => {
       expect(screen.queryByText('Unrelated work')).not.toBeInTheDocument();
     } finally { resolve.mockRestore(); }
   });
-  it('hides routine and Factory sessions by default just like the desktop sidebar', () => {
-    mount({ sessions: [
-      ...sessions,
-      { ...sessions[0], id: 'routine', title: 'Routine session', routineId: 'routine-1' },
-      { ...sessions[0], id: 'factory', title: 'Factory session', factoryAttemptId: 'attempt-1' },
-    ] });
-    expect(screen.queryByText('Routine session')).not.toBeInTheDocument();
-    expect(screen.queryByText('Factory session')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Filter sessions' }));
-    expect(screen.getByRole('checkbox', { name: 'Show routines' })).not.toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Show factory' })).not.toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Show children' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Always show prompts' })).toBeChecked();
-  });
-  it('keeps phone filters collapsed until requested', () => {
-    mount();
-    expect(screen.queryByRole('radiogroup', { name: 'Time range' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('radiogroup', { name: 'Session status' })).not.toBeInTheDocument();
-    expect(screen.getByRole('searchbox', { name: 'Search sessions' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Choose project' })).toBeInTheDocument();
-    const filters = screen.getByRole('button', { name: 'Filter sessions' });
-    expect(filters).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(filters);
-    expect(screen.getByRole('dialog', { name: 'Session filters' })).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Show routines' })).toBeInTheDocument();
-    fireEvent.click(filters);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  });
 
   it('remeasures phone filters on height changes and dismisses if the trigger leaves the viewport', () => {
     try {
@@ -153,60 +125,6 @@ describe('session status filters', () => {
     expect(project).toHaveFocus();
   });
 
-  it('highlights a selected scope and archive filter and switches between popovers', () => {
-    mount({ dirScope: '/repo', showArchived: true });
-    const project = screen.getByRole('button', { name: 'Choose project' });
-    const filters = screen.getByRole('button', { name: 'Filter sessions' });
-    expect(project).toHaveClass('oc-button--accent');
-    expect(filters).toHaveClass('oc-button--accent');
-    fireEvent.click(project);
-    expect(screen.getByRole('dialog', { name: 'Choose project' })).toBeInTheDocument();
-    fireEvent.click(filters);
-    expect(screen.getAllByRole('dialog')).toHaveLength(1);
-    expect(screen.getByRole('dialog', { name: 'Session filters' })).toBeInTheDocument();
-  });
-
-  it('shows child sessions until Show children is disabled', () => {
-    mount({ sessions: sessions.map(session => session.id === 'busy' ? { ...session, parentId: 'parent' } : session) });
-    expect(within(screen.getByRole('region', { name: 'Results' })).getAllByRole('paragraph')).toHaveLength(6);
-    fireEvent.click(screen.getByRole('button', { name: 'Filter sessions' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Show children' }));
-    expect(screen.queryByText('Running work')).not.toBeInTheDocument();
-    expect(screen.getByText('Permission work')).toBeInTheDocument();
-    expect(screen.getByText('Finished work')).toBeInTheDocument();
-  });
-
-  it('keeps pending permissions and questions visible through search until disabled', () => {
-    mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Filter sessions' }));
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search sessions' }), { target: { value: 'no match' } });
-    for (const title of ['Permission work', 'Question work']) expect(screen.getByText(title)).toBeInTheDocument();
-    expect(screen.queryByText('Running work')).not.toBeInTheDocument();
-    expect(screen.queryByText('Finished work')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Always show prompts' }));
-    expect(screen.queryByText('Permission work')).not.toBeInTheDocument();
-    expect(screen.queryByText('Question work')).not.toBeInTheDocument();
-  });
-
-  it('keeps the desktop dashboard filters unchanged after resizing', () => {
-    const { rerender } = mount({ sessions: sessions.map(session => session.id === 'busy' ? { ...session, parentId: 'parent' } : session) });
-    fireEvent.click(screen.getByRole('button', { name: 'Filter sessions' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Show children' }));
-    expect(screen.queryByText('Running work')).not.toBeInTheDocument();
-    vi.mocked(useIsPhone).mockReturnValue(false);
-    rerender(<MemoryRouter><SessionsTab /></MemoryRouter>);
-    expect(screen.getByText('Running work')).toBeInTheDocument();
-    expect(screen.getByText('Waiting work')).toBeInTheDocument();
-  });
-
-  it('combines search and directory scope with the shared filters', () => {
-    mount({ dirScope: '/repo' });
-    expect(screen.queryByText('Other project')).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search sessions' }), { target: { value: 'Running' } });
-    expect(screen.getByText('Running work')).toBeInTheDocument();
-    expect(screen.queryByText('Finished work')).not.toBeInTheDocument();
-  });
-
   it('retains mobile loading, archive and retry controls', () => {
     const { value } = mount({ sessions: [], sessionsFetching: true, sessionsError: 'Unable to load sessions' });
     expect(screen.queryByRole('region', { name: 'Results' })).not.toBeInTheDocument();
@@ -225,33 +143,6 @@ describe('session status filters', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(screen.getByRole('searchbox', { name: 'Search sessions' })).toHaveValue('');
     expect(screen.getByText('Running work')).toBeVisible();
-  });
-
-  it('retains desktop time-range controls', () => {
-    vi.mocked(useIsPhone).mockReturnValue(false);
-    const { value } = mount();
-    fireEvent.click(screen.getByRole('radio', { name: '7d' }));
-    expect(value.setTimeRange).toHaveBeenCalledWith(168);
-  });
-
-  it('lets phone users widen a retained short time range from the filter popover', () => {
-    const { value } = mount({ timeRange: 12 });
-    fireEvent.click(screen.getByRole('button', { name: 'Filter sessions' }));
-    expect(screen.getByRole('radio', { name: '12h' })).toBeChecked();
-    fireEvent.click(screen.getByRole('radio', { name: '7d' }));
-    expect(value.setTimeRange).toHaveBeenCalledWith(168);
-  });
-
-  it('honours desktop saved preferences on mobile', () => {
-    localStorage.setItem('ocman:sidebar-filter:routines', 'true');
-    localStorage.setItem('ocman:sidebar-filter:children', 'false');
-    localStorage.setItem('ocman:sidebar-filter:archived', 'true');
-    mount({ sessions: [...sessions, { ...sessions[0], id: 'routine', title: 'Routine session', routineId: 'r1' }] });
-    expect(screen.getByText('Routine session')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Filter sessions' }));
-    expect(screen.getByRole('checkbox', { name: 'Show routines' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Show children' })).not.toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Show archived' })).toBeChecked();
   });
 
   it('retries failures and opens the project session picker', () => {

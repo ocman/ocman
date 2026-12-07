@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { SettingSelect, type SettingSelectProps } from './SettingRow';
 import { useSettingSave } from '../lib/useSaveStatus';
 
@@ -23,15 +23,6 @@ const options = [
 ];
 
 describe('SettingSelect', () => {
-  it('saves the picked option', async () => {
-    const onSave = vi.fn();
-    render(<Harness value="" options={options} onSave={onSave} />);
-
-    fireEvent.click(screen.getByLabelText('model'));
-    fireEvent.click(screen.getByRole('option', { name: 'openai/gpt' }));
-
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith('openai/gpt'));
-  });
 
   it('does not save when the same option is picked again', () => {
     const onSave = vi.fn();

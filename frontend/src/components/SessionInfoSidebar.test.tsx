@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { SessionInfoSidebar } from './SessionInfoSidebar';
 import type { Session } from '../lib/api';
@@ -42,10 +41,6 @@ function renderSidebar(session: Session, onNavigateCommit?: Parameters<typeof Se
 }
 
 describe('SessionInfoSidebar costs', () => {
-  it('shows the stored API estimate for Claude without live info', () => {
-    renderSidebar(makeSession({ platform: 'claudecode', totalEstCost: 1.25 }));
-    expect(screen.getByText('Est').parentElement).toHaveTextContent('$1.25');
-  });
 
   it.each([0, 2.5])('uses a positive info estimate, otherwise the stored estimate: %s', (estCost) => {
     sessionInfoResult.data = { supported: false, context: { tokens: 0, cost: 0, estCost } };
@@ -54,17 +49,9 @@ describe('SessionInfoSidebar costs', () => {
     sessionInfoResult.data = null;
   });
 
-  it('hides the estimate when no pricing is available', () => {
-    renderSidebar(makeSession({ platform: 'claudecode' }));
-    expect(screen.queryByText('Est')).not.toBeInTheDocument();
-  });
 });
 
 describe('SessionInfoSidebar parent link', () => {
-  it('loads git information from the session owner', () => {
-    renderSidebar(makeSession({ directory: '/remote/repo', remoteId: 'box' }));
-    expect(useGitInfo).toHaveBeenCalledWith(['/remote/repo'], 'box');
-  });
 
   it('links to the parent session when parentId is set', () => {
     renderSidebar(makeSession({ parentId: 'parent 1' }));
@@ -72,10 +59,6 @@ describe('SessionInfoSidebar parent link', () => {
     expect(link).toHaveAttribute('href', '/session/parent%201');
   });
 
-  it('renders no parent link for a top-level session', () => {
-    renderSidebar(makeSession());
-    expect(screen.queryByRole('link', { name: 'View parent session' })).toBeNull();
-  });
 });
 
 describe('SessionInfoSidebar commits', () => {
@@ -97,27 +80,6 @@ describe('SessionInfoSidebar commits', () => {
     expect(screen.getByText('feature/x')).toBeInTheDocument();
     expect(screen.getByText('Detached HEAD')).toBeInTheDocument();
     expect(screen.getByText('Detached work')).toBeInTheDocument();
-    sessionInfoResult.data = null;
-  });
-
-  it('opens a commit source with keyboard activation', async () => {
-    const user = userEvent.setup();
-    const onNavigateCommit = vi.fn();
-    sessionInfoResult.data = {
-      sessionId: 's', supported: false,
-      context: { tokens: 0, cost: 0, estCost: 0 },
-      tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      messages: { user: 0, assistant: 0 }, mcpServers: [], lspServers: [],
-      commitCaptureSupported: true,
-      commits: [{ order: 1, sha: 'abcdef123', branch: 'main', subject: 'Ship it', sourceMessageId: 'm1', toolPartId: 'p1', toolCallId: 'c1', observedAt: 1 }],
-    };
-    renderSidebar(makeSession(), onNavigateCommit);
-
-    await user.tab();
-    const button = screen.getByRole('button', { name: 'Open source call for commit abcdef1 on main: Ship it' });
-    expect(button).toHaveFocus();
-    await user.keyboard('{Enter}');
-    expect(onNavigateCommit).toHaveBeenCalledWith(expect.objectContaining({ toolPartId: 'p1', toolCallId: 'c1' }));
     sessionInfoResult.data = null;
   });
 

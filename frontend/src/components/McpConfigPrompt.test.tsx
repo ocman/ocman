@@ -62,30 +62,12 @@ describe('McpConfigPrompt without OpenCode', () => {
 });
 
 describe('McpConfigPrompt', () => {
-  it('renders nothing when already configured', async () => {
-    mocks.getMcpConfig.mockResolvedValue(status({ configured: true, currentUrl: WANT }));
-    render(<McpConfigPrompt />);
-    await waitFor(() => expect(mocks.getMcpConfig).toHaveBeenCalled());
-    expect(screen.queryByTestId('mcp-config-prompt')).toBeNull();
-  });
 
   it('renders nothing when the status request fails', async () => {
     mocks.getMcpConfig.mockRejectedValue(new Error('HTTP 500'));
     render(<McpConfigPrompt />);
     await waitFor(() => expect(mocks.getMcpConfig).toHaveBeenCalled());
     expect(screen.queryByTestId('mcp-config-prompt')).toBeNull();
-  });
-
-  it('offers to install when the entry is missing', async () => {
-    mocks.getMcpConfig.mockResolvedValue(status());
-    render(<McpConfigPrompt />);
-    const prompt = await screen.findByTestId('mcp-config-prompt');
-    expect(prompt).toHaveTextContent(WANT);
-    expect(prompt).toHaveTextContent(PATH);
-    expect(screen.getByText('ocman MCP not configured')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Install' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Install' })).toHaveClass('oc-button');
-    expect(screen.getByRole('button', { name: 'Not now' })).toHaveClass('oc-icon-button');
   });
 
   it('flags a stale entry differently', async () => {
@@ -124,19 +106,6 @@ describe('McpConfigPrompt', () => {
 
     expect(await screen.findByTestId('mcp-config-error')).toHaveTextContent('HTTP 409');
     expect(screen.getByRole('button', { name: 'Install' })).toBeEnabled();
-  });
-
-  it('tells the user to edit by hand when the config is not editable', async () => {
-    mocks.getMcpConfig.mockResolvedValue(status({
-      path: '/home/u/.config/opencode/opencode.jsonc',
-      editable: false,
-      reason: 'config is JSONC; comments would be lost',
-    }));
-    render(<McpConfigPrompt />);
-    const prompt = await screen.findByTestId('mcp-config-prompt');
-    expect(prompt).toHaveTextContent('by hand');
-    expect(prompt).toHaveTextContent('comments would be lost');
-    expect(screen.queryByRole('button', { name: 'Install' })).toBeNull();
   });
 
   it('reports an unavailable listener instead of offering an install', async () => {

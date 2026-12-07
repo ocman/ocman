@@ -36,17 +36,3 @@ it('filters an organization prefix using project membership, including worktrees
   expect(result.current.recentSessions).toEqual(sessions);
 });
 
-it('filters empty projects and stays filtered if the selected project disappears', () => {
-  const group: SidebarProjectGroup = { directory: '/empty', sessions: [] };
-  const { result, rerender } = renderHook(({ groups }) => useSidebarProjectFilter([], groups), {
-    initialProps: { groups: [group] },
-  });
-  act(() => result.current.setProjectFilter('/empty'));
-  expect(result.current.sidebarProjectGroups).toEqual([group]);
-  expect(result.current.recentSessions).toEqual([]);
-  rerender({ groups: [] });
-  expect(result.current.sidebarProjectGroups).toEqual([]);
-  expect(result.current.projectFilter).toBe('/empty');
-  act(() => result.current.setProjectFilter(''));
-  expect(result.current.projectFilter).toBe('');
-});

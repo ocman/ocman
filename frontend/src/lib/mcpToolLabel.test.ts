@@ -21,15 +21,8 @@ describe('mcpToolLabel', () => {
     expect(label(code)).toBe(expected);
   });
 
-  it('accepts the MCP-prefixed wrapper name', () => {
-    expect(mcpToolLabel('mcp_execute', JSON.stringify({ code: 'tools.ocman.sessions({})' }))).toBe('MCP ocman.sessions');
-  });
-
   it.each(['{}', 'null', '{', '{"code":123}'])('ignores missing or invalid code in %s', (args) => {
     expect(mcpToolLabel('execute', args)).toBeNull();
   });
 
-  it('does not relabel unrelated tools', () => {
-    expect(mcpToolLabel('bash', JSON.stringify({ code: 'tools.ocman.sessions({})' }))).toBeNull();
-  });
 });

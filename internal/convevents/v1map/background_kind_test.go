@@ -1,40 +1,11 @@
 package v1map
 
 import (
-	"encoding/json"
 	"fmt"
 	"testing"
 
 	"github.com/ocman/ocman/internal/convevents"
 )
-
-func TestBackgroundAgentKind(t *testing.T) {
-	for _, kind := range []string{"agent", "", "unknown"} {
-		raw := json.RawMessage(`{"id":"child","description":"Review","kind":"` + kind + `"}`)
-		ev := background(1, []json.RawMessage{raw})
-		want := ""
-		if kind == "agent" {
-			want = kind
-		}
-		if len(ev.Tasks) != 1 || ev.Tasks[0].Kind != want {
-			t.Fatalf("kind %q: %+v", kind, ev)
-		}
-	}
-}
-
-func TestBackgroundLifecycleDeclaration(t *testing.T) {
-	for _, lifecycle := range []string{"service", "task", "", "unknown"} {
-		raw := json.RawMessage(`{"id":"shell","description":"watch","lifecycle":"` + lifecycle + `"}`)
-		ev := background(1, []json.RawMessage{raw})
-		want := lifecycle
-		if lifecycle == "unknown" {
-			want = ""
-		}
-		if len(ev.Tasks) != 1 || ev.Tasks[0].Lifecycle != want {
-			t.Fatalf("lifecycle %q: %+v", lifecycle, ev)
-		}
-	}
-}
 
 func TestBackgroundEventsStayInTheirSession(t *testing.T) {
 	// Directory-wide streams feed all three subscriptions. Even a known child

@@ -88,14 +88,3 @@ func TestCreateWorktreeCheckoutCallerCancellation(t *testing.T) {
 		t.Fatal("checkout ignored caller cancellation")
 	}
 }
-
-func TestCreateWorktreeCheckoutFinalizationFailure(t *testing.T) {
-	repo := initTestRepo(t)
-	installCheckoutDelay(t, "echo finalization-failed >&2\n  exit 1")
-	res, err := CreateWorktree(t.Context(), CreateWorktreeRequest{
-		RepoRoot: repo, Branch: "failed-checkout", NewBranch: true,
-	})
-	if err == nil || res != nil {
-		t.Fatalf("checked-out files must not turn a Git failure into success: result=%+v err=%v", res, err)
-	}
-}

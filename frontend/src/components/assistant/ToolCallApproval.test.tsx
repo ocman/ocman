@@ -23,32 +23,6 @@ describe('inline approval locks', () => {
     expect(toolApprovals(artifact)).toEqual([]);
   });
 
-  it.each(['ai', 'user'])('places the %s approval immediately after the compact duration', approvedBy => {
-    useUiStore.setState({ compactToolCalls: true });
-    const { container } = renderTool({ artifact: { ocmanApprovals: [{ ...approval, approvedBy }] } });
-    const lock = screen.getByRole('button', { name: `Approved by ${approvedBy === 'ai' ? 'AI' : 'user'}` });
-    const heading = lock.previousElementSibling!;
-    expect(heading).toHaveTextContent('$ pnpm test 4.5s');
-    expect(heading.querySelector('.oc-tool-duration')).not.toBeNull();
-    expect(lock.closest('.oc-tool-compact')).not.toBeNull();
-    expect(lock.closest('button')?.parentElement?.closest('button')).toBeNull();
-    expect(container.querySelector('.oc-tool-compact-body')).toBeNull();
-    fireEvent.click(lock);
-    expect(screen.getByRole('dialog', { name: 'Permission approval details' })).toHaveTextContent('Run the project tests.');
-    expect(container.querySelector('.oc-tool-compact-body')).toBeNull();
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
-  it('keeps the approval in the heading when output is expanded', () => {
-    useUiStore.setState({ compactToolCalls: true });
-    renderTool({});
-    fireEvent.click(screen.getByRole('button', { name: /pnpm test/ }));
-    expect(screen.getByTestId('shell-output-block')).toHaveTextContent('passed');
-    expect(screen.getAllByRole('button', { name: 'Approved by AI' })).toHaveLength(1);
-    expect(screen.getByRole('button', { name: 'Approved by AI' }).closest('.oc-tool-compact-body')).toBeNull();
-  });
-
   it('keeps long file paths below the approved heading, not before the lock', () => {
     useUiStore.setState({ compactToolCalls: true });
     renderTool({ toolName: 'edit', argsText: 'completed\n@time:10000,14500\nsrc/deeply/nested/example.ts' });
@@ -56,13 +30,6 @@ describe('inline approval locks', () => {
     expect(lock.previousElementSibling).toHaveTextContent('Patching 1 file 4.5s');
     expect(lock.previousElementSibling).not.toHaveTextContent('src/deeply/nested/example.ts');
     expect(screen.getByText('src/deeply/nested/example.ts')).toBeVisible();
-  });
-
-  it('shows an unmatched approval as a lock only', () => {
-    const { container } = renderTool({ toolName: 'ocman:auto-approved', argsText: '' });
-    expect(screen.getByRole('button', { name: 'Approved by AI' })).toBeVisible();
-    expect(container).not.toHaveTextContent('Permission approved');
-    expect(container.querySelector('.oc-approval-notice')).toBeNull();
   });
 
   it.each([

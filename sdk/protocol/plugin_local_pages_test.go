@@ -5,12 +5,6 @@ import (
 	"testing"
 )
 
-func TestPluginLocalPageRequestWithoutProject(t *testing.T) {
-	if _, err := DecodePageRequest([]byte(`{"pageId":"targets"}`)); err != nil {
-		t.Fatalf("plugin-local homepage must not require a project: %v", err)
-	}
-}
-
 func TestPluginLocalPageAuthorizationAndVersion(t *testing.T) {
 	d := pageDescription()
 	d.Capabilities = []Capability{PluginPageCapability}

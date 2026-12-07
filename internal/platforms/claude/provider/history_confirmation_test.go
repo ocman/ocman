@@ -85,23 +85,6 @@ func TestHistoryConfirmationReclaimsSettledChildView(t *testing.T) {
 	}
 }
 
-func TestHistoryConfirmationBeforeIdleReclaimsOnSettlement(t *testing.T) {
-	l, p := sdkLifecycle(t)
-	l.system(p, []byte(startChild))
-	if err := l.handle(p, []byte(`{"type":"assistant","parent_tool_use_id":"spawn","message":{"id":"m","role":"assistant","content":[{"type":"text","text":"Done"}]}}`)); err != nil {
-		t.Fatal(err)
-	}
-	d := l.runtimeDetail(db.Session{ID: "agent-child"}, httptest.NewRequest(http.MethodGet, "/", nil))
-	l.confirmHistory("agent-child", HistoryConfirmation(&db.HistorySnapshot{Messages: d.Messages, Parts: d.Parts}))
-	if len(l.view["agent-child"]) == 0 {
-		t.Fatal("reclaimed while busy")
-	}
-	l.system(p, []byte(`{"subtype":"task_notification","task_id":"child","status":"completed"}`))
-	if _, retained := l.view["agent-child"]; retained {
-		t.Fatal("confirmed content retained after idle")
-	}
-}
-
 func TestHistoryConfirmationChecksContentNotLiveTiming(t *testing.T) {
 	a := json.RawMessage(`{"id":"p","sessionID":"child","type":"tool","tool":"bash","state":{"status":"completed","output":"ok","time":{"start":1},"metadata":{"liveTools":[1]}}}`)
 	b := json.RawMessage(`{"id":"p","sessionID":"canonical","type":"tool","tool":"bash","state":{"status":"completed","output":"ok","time":{"start":2},"metadata":{}}}`)

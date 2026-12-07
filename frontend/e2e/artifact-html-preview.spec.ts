@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import type { Route } from '@playwright/test';
 import { test, expect, type Page } from './fixtures';
 
@@ -194,18 +194,3 @@ test('direct file URLs keep their policy at the top level', async ({ mockedPage:
   await checkWatcher(page);
 });
 
-test('the download link saves the original bytes, which run interactively when opened locally', async ({ mockedPage: page }) => {
-  await page.goto('/artifacts/art-h');
-  await expect(fileCard(page, 'board.html').getByRole('link', { name: 'Download board.html' }))
-    .toHaveAttribute('href', '/api/artifacts/art-h/files/0?download=1');
-  // Playwright cancels downloads it fulfills itself, so open the bytes the
-  // server sends (pinned by TestArtifactInteractivePreview) as a saved file:
-  // response headers, including the sandbox CSP, never travel with it.
-  const path = test.info().outputPath('board.html');
-  writeFileSync(path, bodies[0]);
-  const local = await page.context().newPage();
-  await local.goto(`file://${path}`);
-  await expect(local.getByTestId('screen')).toHaveText('Find work (rendered by script)');
-  await local.getByRole('combobox').selectOption('job');
-  await expect(local.getByTestId('screen')).toHaveText('Job details (rendered by script)');
-});

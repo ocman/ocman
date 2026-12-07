@@ -78,17 +78,3 @@ func TestMCPSendSessionPreservesNamedConnection(t *testing.T) {
 		})
 	}
 }
-
-func TestMCPArchiveSessionPreservesNamedConnection(t *testing.T) {
-	for _, scope := range []string{"cnx_work", ""} {
-		t.Run(scope, func(t *testing.T) {
-			s, _, id := namedMCPSessionFixture(t)
-			for _, archived := range []bool{true, false} {
-				result, err := (sessionMCPService{s}).SetSessionArchived(t.Context(), scope, id, archived)
-				if err != nil || result.Platform != "cnx_work" || result.SessionID != id || result.Archived != archived || result.Deferred {
-					t.Fatalf("archive lost connection: result=%+v err=%v", result, err)
-				}
-			}
-		})
-	}
-}

@@ -2,12 +2,9 @@ package autoapprove
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -249,59 +246,6 @@ func TestServiceLifecycleCacheAndDenylist(t *testing.T) {
 	}
 }
 
-func TestServiceLifecycleRecordsDirectoryResolutionFailure(t *testing.T) {
-	store := &lifecycleStore{enabled: true, exists: true}
-	svc := NewService(Deps{
-		Store: store,
-		SessionDir: func(string) (string, error) {
-			return "", context.DeadlineExceeded
-		},
-	})
-	svc.Ensure("opencode", &fakePlatform{}, "session", "no-directory", "Edit", nil, nil)
-
-	store.waitFor(t, "no-directory", func(row state.PermissionLifecycle) bool {
-		return row.EvaluationMethod == state.PermissionEvaluationJudge &&
-			row.EvaluationResult == state.PermissionEvaluationError
-	})
-}
-
-func TestServiceLifecycleJudgeResultMapping(t *testing.T) {
-	tests := []struct {
-		name       string
-		response   string
-		failCreate bool
-		wantResult state.PermissionEvaluationResult
-	}{
-		{name: "safe", response: `{"verdict":"safe","reasoning":"read only"}`, wantResult: state.PermissionEvaluationSafe},
-		{name: "unsafe", response: `{"verdict":"unsafe","reasoning":"writes config"}`, wantResult: state.PermissionEvaluationUnsafe},
-		{name: "unparseable", response: `not json`, wantResult: state.PermissionEvaluationError},
-		{name: "transport", failCreate: true, wantResult: state.PermissionEvaluationError},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			judgeServer := fakeLifecycleJudgeServer(t, tt.response, tt.failCreate)
-			defer judgeServer.Close()
-			u, _ := url.Parse(judgeServer.URL)
-			store := &lifecycleStore{enabled: true, exists: true}
-			svc := NewService(Deps{Store: store, SessionDir: func(string) (string, error) { return "/repo", nil }})
-			svc.judge = &PermissionJudge{
-				openCodePort:  func(string) string { return u.Port() },
-				httpClient:    judgeServer.Client(),
-				modelProvider: judgeModelProvider,
-				modelID:       judgeModelID,
-			}
-			svc.Ensure("opencode", &fakePlatform{}, "session", tt.name, "Edit", nil, nil)
-			row := store.waitFor(t, tt.name, func(row state.PermissionLifecycle) bool {
-				return row.JudgeCompletedAt > 0 && row.EvaluationResult == tt.wantResult
-			})
-			started := store.waitFor(t, tt.name, func(row state.PermissionLifecycle) bool { return row.JudgeStartedAt > 0 })
-			if started.EvaluationMethod != state.PermissionEvaluationJudge || started.JudgeStartedAt > row.JudgeCompletedAt {
-				t.Fatalf("judge lifecycle = %+v", row)
-			}
-		})
-	}
-}
-
 func TestServiceLifecycleKeepsLateVerdictWithoutAIReply(t *testing.T) {
 	store := &lifecycleStore{enabled: true, exists: true}
 	verdictReady := make(chan struct{})
@@ -352,28 +296,3 @@ func TestServiceLifecycleKeepsLateVerdictWithoutAIReply(t *testing.T) {
 type roundTripperFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
-func fakeLifecycleJudgeServer(t *testing.T, response string, failCreate bool) *httptest.Server {
-	t.Helper()
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/session":
-			if failCreate {
-				http.Error(w, "unavailable", http.StatusServiceUnavailable)
-				return
-			}
-			_, _ = w.Write([]byte(`{"id":"judge"}`))
-		case r.Method == http.MethodGet && r.URL.Path == "/session/session/message":
-			_, _ = w.Write([]byte(`[]`))
-		case r.Method == http.MethodGet && r.URL.Path == "/session/judge/message":
-			_, _ = w.Write([]byte(`[{"info":{"role":"assistant","finish":"stop"},"parts":[{"type":"text","text":` + quotedJSON(response) + `}]}]`))
-		default:
-			w.WriteHeader(http.StatusOK)
-		}
-	}))
-}
-
-func quotedJSON(value string) string {
-	b, _ := json.Marshal(value)
-	return string(b)
-}

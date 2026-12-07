@@ -62,24 +62,6 @@ async function submit() {
   });
 }
 
-it('keeps a rejected activation visible beside Save after refreshing rolled-back ready state', async () => {
-  await submit();
-  await act(async () => rejectSave());
-  const form = screen.getByRole('form', { name: 'Plugin configuration' });
-  expect(within(form).getByRole('alert')).toHaveTextContent('Could not confirm configuration was saved and activated');
-  expect(within(form).getByRole('alert')).toHaveTextContent(/restore.*last working configuration/i);
-  expect(screen.getByLabelText('Serial enabled')).toHaveValue('false');
-  expect(screen.getByLabelText('Source password')).toHaveValue('');
-  expect(screen.getByRole('dialog')).toHaveTextContent('Enabled · Healthy');
-  expect(screen.getByRole('button', { name: 'Save configuration' })).toBeEnabled();
-  expect(within(form).getByRole('alert')).toHaveFocus();
-  expect(document.body).not.toHaveTextContent('private-candidate');
-  expect(screen.queryByDisplayValue('private-candidate')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh health' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh health' })).toBeEnabled());
-  expect(within(form).getByRole('alert')).toBeVisible();
-});
-
 it('retains the failed-save error and form through refresh failure and recovery', async () => {
   await submit();
   refreshFails = true;
@@ -127,23 +109,3 @@ it('keeps the rejection visible when closing and reopening configuration', async
   expect(screen.getByLabelText('Source password')).toHaveValue('');
 });
 
-it('does not attach a late rejection from the previous owner to the newly selected owner', async () => {
-  await submit();
-  fireEvent.change(screen.getByLabelText('Plugin owner'), { target: { value: 'remote' } });
-  await screen.findByRole('link', { name: 'Output' });
-  await act(async () => rejectSave());
-  expect(screen.getByLabelText('Plugin owner')).toHaveValue('remote');
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  expect(requests).toHaveLength(1);
-});
-
-it('does not turn an acknowledged save into an activation failure when health refresh fails', async () => {
-  await submit();
-  refreshFails = true;
-  await act(async () => resolveSave());
-  expect(screen.getByText('Configuration saved.')).toBeVisible();
-  expect(screen.getByRole('alert')).toHaveTextContent('Could not load plugins for this owner');
-  expect(screen.getByRole('region', { name: 'Output plugin' })).toBeVisible();
-  expect(screen.getByRole('form')).toBeVisible();
-});

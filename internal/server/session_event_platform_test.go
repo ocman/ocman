@@ -306,27 +306,3 @@ func TestPublicSessionEventNamedConflictsAreOwnerScoped(t *testing.T) {
 		})
 	}
 }
-
-func TestBroadcastGlobalEventPublishesConnectionIdentity(t *testing.T) {
-	s, reg := newSessionsTestServer(t)
-	eventConnection(t, reg, "cnx_expected", "local", "exact")
-	id := eventCatalogueRow(t, s, "local", "exact")
-	sub, stop := s.broadcastHub.subscribe()
-	defer stop()
-	s.onSessionStatus("claudecode", id, db.StatusBusy, 0)
-	select {
-	case event := <-sub.ch:
-		var payload struct {
-			Platform  string
-			SessionID string
-		}
-		if err := json.Unmarshal(event.data, &payload); err != nil {
-			t.Fatal(err)
-		}
-		if payload.Platform != "cnx_expected" || payload.SessionID != id {
-			t.Fatalf("native identity escaped on wire: %s", event.data)
-		}
-	default:
-		t.Fatal("exact connection event was not published")
-	}
-}

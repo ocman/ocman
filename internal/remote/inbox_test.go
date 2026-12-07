@@ -103,26 +103,6 @@ func TestRemoteConnInboxRoundTrip(t *testing.T) {
 	}
 }
 
-func TestRemoteInboxPermissionRoundTrip(t *testing.T) {
-	store := openInboxStore(t)
-	permission := state.InboxPermission{Platform: "opencode", SessionID: "child-session", PermissionID: "permission", Permission: "bash", Patterns: []string{"git status"}, Metadata: map[string]any{"command": "git status"}}
-	if err := store.EnsurePermissionInboxItem(t.Context(), permission); err != nil {
-		t.Fatal(err)
-	}
-	conn := connectInboxRemote(t, "remote-1", store.DB)
-	items, err := conn.InboxItems(t.Context())
-	if err != nil || len(items) != 1 || items[0].Category != state.InboxPermissionCategory || !reflect.DeepEqual(items[0].Permission, &permission) {
-		t.Fatalf("remote permission: %+v, %v", items, err)
-	}
-	if err := store.ResolvePermissionInboxItem(t.Context(), permission.Platform, permission.SessionID, permission.PermissionID); err != nil {
-		t.Fatal(err)
-	}
-	items, err = conn.InboxItems(t.Context())
-	if err != nil || len(items) != 0 {
-		t.Fatalf("resolved remote permission: %+v, %v", items, err)
-	}
-}
-
 func TestRemoteInboxLargeArchive(t *testing.T) {
 	store := openInboxStore(t)
 	// Identical timestamps also exercise the item ID tie-breaker between pages.

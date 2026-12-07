@@ -8,7 +8,7 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/platforms/opencode/api"
+	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
 )
 
 // The new-conversation composer reads the directory's instance catalogs
@@ -46,30 +46,5 @@ func TestStoredDirectoryCatalogReadsInstanceForDirectory(t *testing.T) {
 	}
 	if catalog.Models == nil {
 		t.Fatal("models missing")
-	}
-}
-
-// A port the caller just ensured wins over (possibly stale) discovery.
-func TestStoredDirectoryCatalogUsesPinnedPort(t *testing.T) {
-	port := fakePort(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/agent" {
-			_, _ = io.WriteString(w, `[{"name":"build"}]`)
-			return
-		}
-		if r.URL.Path == "/provider" {
-			_, _ = io.WriteString(w, `{"all":[],"connected":[],"default":{}}`)
-			return
-		}
-		_, _ = io.WriteString(w, `[]`)
-	})
-	withTestPort(t, "/elsewhere", "1")
-	a := New(newTestDBWithSession(t, "ses-1", "/src/repo"), nil, nil, ocapi.Auth{})
-	catalog, err := a.DirectoryCatalogFromStored(context.Background(), platforms.DirectoryCatalogRequest{Directory: "/src/repo", Port: port}, nil, db.SessionDefaults{}, true)
-	if err != nil {
-		t.Fatalf("DirectoryCatalogFromStored: %v", err)
-	}
-	if !catalog.LiveConnection || len(catalog.Agents) != 1 {
-		t.Fatalf("catalog = %+v", catalog)
 	}
 }

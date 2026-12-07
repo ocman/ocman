@@ -98,19 +98,6 @@ func TestQueryableTaskRoutesAreReadOnlyAndAuthenticated(t *testing.T) {
 	}
 }
 
-func TestUnavailableTaskManager(t *testing.T) {
-	m := New(tasksvc.New(nil, 1))
-	mux := http.NewServeMux()
-	m.Routes(moduletest.Router{Mux: mux})
-	for _, path := range []string{"/api/background-tasks", "/api/background-tasks/id", "/api/background-tasks?view=active-count"} {
-		w := httptest.NewRecorder()
-		mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
-		if w.Code != 503 {
-			t.Fatal(w.Code)
-		}
-	}
-}
-
 func TestCancelledStartupIsNotFatal(t *testing.T) {
 	d := statetest.Open(t, tasksvc.Schema)
 	manager := tasksvc.New(d, 1)

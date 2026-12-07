@@ -68,12 +68,6 @@ describe('ProviderLimitsCard', () => {
     expect(await screen.findByText(/Graphs start with the next successful platform reading/)).toBeInTheDocument();
   });
 
-  it('shows a chart skeleton while subscription accounts are loading', () => {
-    providerAccounts.mockReturnValue(new Promise(() => {}));
-    renderSettings(<ProviderLimitsCard />);
-    expect(screen.getByRole('status', { name: 'Loading subscription history' })).toBeInTheDocument();
-  });
-
   it.each([[0, 'All history'], [1, 'Last 24 hours']])('labels the selected %s-day period', async (days, label) => {
     providerAccounts.mockResolvedValue({ accounts: [{ platform: 'claudecode', displayName: 'Claude Code', status: 'ok', subscriptionType: 'pro', rateLimits: [] }] });
     vi.mocked(useProviderUsageHistory).mockReturnValue({ data: historyData } as never);

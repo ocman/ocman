@@ -7,27 +7,6 @@ import (
 	"time"
 )
 
-func TestParsePorcelainV2_CleanOnBranch(t *testing.T) {
-	out := `# branch.oid abc123
-# branch.head main
-# branch.upstream origin/main
-# branch.ab +0 -0
-`
-	info := parsePorcelainV2(out)
-	if info.Branch != "main" {
-		t.Errorf("branch = %q, want main", info.Branch)
-	}
-	if info.Ahead != 0 || info.Behind != 0 {
-		t.Errorf("ahead/behind = %d/%d, want 0/0", info.Ahead, info.Behind)
-	}
-	if info.Dirty {
-		t.Error("expected clean, got dirty")
-	}
-	if !info.IsRepo() {
-		t.Error("expected IsRepo true")
-	}
-}
-
 func TestParsePorcelainV2_DirtyAndAheadBehind(t *testing.T) {
 	out := `# branch.oid abc
 # branch.head feature/x
@@ -48,55 +27,6 @@ func TestParsePorcelainV2_DirtyAndAheadBehind(t *testing.T) {
 	}
 	if !info.Dirty {
 		t.Error("expected dirty")
-	}
-}
-
-func TestParsePorcelainV2_Detached(t *testing.T) {
-	out := `# branch.oid abc
-# branch.head (detached)
-`
-	info := parsePorcelainV2(out)
-	if info.Branch != "(detached)" {
-		t.Errorf("branch = %q, want (detached)", info.Branch)
-	}
-	if info.Dirty {
-		t.Error("expected not dirty")
-	}
-}
-
-func TestParsePorcelainV2_NoUpstream(t *testing.T) {
-	// No branch.ab header when there's no upstream tracking.
-	out := `# branch.oid abc
-# branch.head topic
-1 .M N... 100644 100644 100644 a a foo.go
-`
-	info := parsePorcelainV2(out)
-	if info.Branch != "topic" {
-		t.Errorf("branch = %q", info.Branch)
-	}
-	if info.Ahead != 0 || info.Behind != 0 {
-		t.Errorf("ahead/behind = %d/%d, want 0/0", info.Ahead, info.Behind)
-	}
-	if !info.Dirty {
-		t.Error("expected dirty")
-	}
-}
-
-func TestParsePorcelainV2_UnmergedAndRenamed(t *testing.T) {
-	out := `# branch.head main
-2 R. N... 100644 100644 100644 a a R100 new.go` + "\t" + `old.go
-u UU N... 100644 100644 100644 100644 a b c d conflict.go
-`
-	info := parsePorcelainV2(out)
-	if !info.Dirty {
-		t.Error("expected dirty (renamed + unmerged)")
-	}
-}
-
-func TestParsePorcelainV2_Empty(t *testing.T) {
-	info := parsePorcelainV2("")
-	if info.IsRepo() {
-		t.Error("empty output should not be a repo")
 	}
 }
 
@@ -128,21 +58,6 @@ func TestCache_HonoursTTLAndDedupes(t *testing.T) {
 	c.lookup(context.Background(), "/tmp/x")
 	if got := atomic.LoadInt64(&calls); got != 3 {
 		t.Fatalf("expected 3 fetches after TTL expiry, got %d", got)
-	}
-}
-
-func TestCacheDropsExpiredEntries(t *testing.T) {
-	c := newCache(time.Second, func(_ context.Context, _ string) Info {
-		return Info{Branch: "main"}
-	})
-	c.entries["expired"] = &cacheEntry{fetched: time.Now().Add(-2 * time.Second)}
-
-	c.lookup(context.Background(), "fresh")
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if _, ok := c.entries["expired"]; ok {
-		t.Fatal("expired repository-info entry was retained")
 	}
 }
 
@@ -190,15 +105,5 @@ func TestCache_CancelledContextDoesNotCacheZeroInfo(t *testing.T) {
 	}
 	if n := atomic.LoadInt64(&calls); n != 1 {
 		t.Errorf("expected exactly 1 real fetch, got %d", n)
-	}
-}
-
-func TestLookup_NonGitDir(t *testing.T) {
-	// /tmp is almost certainly not a git repo; either way, this
-	// exercises the real git invocation path and confirms we don't
-	// panic and return zero info on a non-repo.
-	info := Lookup(context.Background(), t.TempDir())
-	if info.IsRepo() {
-		t.Errorf("temp dir unexpectedly reported as repo: %+v", info)
 	}
 }

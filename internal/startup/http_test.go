@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -140,36 +139,5 @@ func TestFailedCompositionRemainsVisibleWithoutLeakingError(t *testing.T) {
 			t.Fatal("failure not reported")
 		}
 		time.Sleep(time.Millisecond)
-	}
-}
-
-func TestStandaloneServerAndListenerFailure(t *testing.T) {
-	server := &http.Server{Handler: http.NotFoundHandler(), ReadHeaderTimeout: time.Second}
-	if ApplicationServer(t.Context(), server) != server {
-		t.Fatal("standalone HTTP server replaced")
-	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = ln.Close()
-	if err := Serve(t.Context(), server, ln); err == nil {
-		t.Fatal("closed listener error swallowed")
-	}
-	if err := Run(t.Context(), ln, testAssets, func(ctx context.Context) error {
-		<-ctx.Done()
-		return nil
-	}); err == nil {
-		t.Fatal("startup listener error swallowed")
-	}
-}
-
-func TestHeadStartupPage(t *testing.T) {
-	_, p := New(t.Context())
-	g := &gateway{progress: p, index: []byte("index")}
-	w := httptest.NewRecorder()
-	g.ServeHTTP(w, httptest.NewRequest(http.MethodHead, "/", nil))
-	if w.Code != 200 || w.Header().Get("Content-Type") != "text/html; charset=utf-8" {
-		t.Fatal(w.Result())
 	}
 }

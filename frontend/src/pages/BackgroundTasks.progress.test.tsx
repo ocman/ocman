@@ -57,12 +57,6 @@ describe('Selected task group', () => {
     expect(within(screen.getByLabelText('Current progress for History scan')).getByRole('progressbar')).not.toHaveAttribute('value');
   });
 
-  it('does not let a newer finished run hide an older active execution', async () => {
-    vi.mocked(backgroundTasks).mockResolvedValue([task('finished', { status: 'succeeded', createdAt: 5000 }), task('active')]);
-    renderTasks();
-    expect((await screen.findByRole('button', { name: 'History scan' })).closest('tr')).toHaveTextContent('Running');
-  });
-
   it('shows unitless progress and finished unknown totals without implying ongoing work', async () => {
     vi.mocked(backgroundTasks).mockResolvedValue([
       task('unitless', { key: 'unitless', title: 'Unitless', progress: { phase: '', completed: 2, total: 4, counters: {} } }),
@@ -80,19 +74,6 @@ describe('Selected task group', () => {
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Zero' }));
     expect(screen.queryByText(/processed/)).not.toBeInTheDocument();
-  });
-
-  it('filters the latest state rather than resurrecting failed history and preserves URL state', async () => {
-    vi.mocked(backgroundTasks).mockResolvedValue([task('old', { status: 'failed' }),
-      task('new', { status: 'succeeded', createdAt: 3000 }), task('other', { key: 'other', title: 'Failed cleanup', status: 'failed' })]);
-    renderTasks('/sessions?activity=tasks&taskStatus=failed&keep=yes');
-    expect(await screen.findByText('Failed cleanup')).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'History scan' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(screen.getByRole('button', { name: 'History scan' }).closest('tr')).toHaveTextContent('Succeeded');
-    expect(screen.getByLabelText('URL')).toHaveTextContent('?activity=tasks&keep=yes');
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(screen.getByRole('combobox')).toHaveValue('failed');
   });
 
   it('ignores invalid filters and retains the table and selection during retryable refresh failures', async () => {

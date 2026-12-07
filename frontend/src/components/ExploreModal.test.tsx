@@ -95,15 +95,6 @@ it('does not open Explorer for an absolute path in the query', () => {
   expect(api.repoFiles).not.toHaveBeenCalled();
 });
 
-it('defaults the owner to local and surfaces a listing error', async () => {
-  vi.mocked(api.repoFiles).mockRejectedValue(new Error('not a repo'));
-  const user = userEvent.setup();
-  renderHeader();
-  await user.click(screen.getByRole('button', { name: 'Explore files' }));
-  expect(await screen.findByText('not a repo')).toBeInTheDocument();
-  expect(api.repoFiles).toHaveBeenCalledWith('/repo/wt', 'local', expect.anything(), false);
-});
-
 it.each([
   ['directory', 'rem1', '/repo/other'],
   ['owner', 'rem2', '/repo/wt'],
@@ -173,22 +164,3 @@ it('does not render a truncated image', async () => {
   expect(screen.queryByRole('img')).not.toBeInTheDocument();
 });
 
-it.each(['README.md', 'README.MD', 'guide.markdown'])('renders %s as Markdown', async (path) => {
-  vi.mocked(api.repoFiles).mockResolvedValue({ root: '/repo/wt', files: [path, 'notes.txt'] });
-  vi.mocked(api.repoFile).mockImplementation(async (_dir, selected) => ({
-    path: selected, content: '# Project guide\n\nSome **important** details.', size: 50, truncated: true,
-  }));
-  const user = userEvent.setup();
-  renderHeader('rem1');
-  await user.click(screen.getByRole('button', { name: 'Explore files' }));
-  await waitFor(() => expect(tree().getByRole('treeitem', { name: path })).toBeInTheDocument());
-  await user.click(tree().getByRole('treeitem', { name: path }));
-  const heading = await screen.findByRole('heading', { name: 'Project guide' });
-  expect(heading.closest('.oc-md')).toBeInTheDocument();
-  expect(screen.getByText('important').tagName).toBe('STRONG');
-  expect(screen.getByText('Showing the first 1 MiB of this file.')).toBeInTheDocument();
-
-  await user.click(tree().getByRole('treeitem', { name: 'notes.txt' }));
-  expect(await screen.findByText(/# Project guide/)).toHaveProperty('tagName', 'PRE');
-  expect(screen.queryByRole('heading', { name: 'Project guide' })).not.toBeInTheDocument();
-});

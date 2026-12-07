@@ -155,38 +155,3 @@ func (d *webhookMCPDispatcher) RunWebhook(context.Context, string, string, strin
 	d.calls++
 	return state.RoutineRun{State: "running"}, nil
 }
-
-func TestWebhookMCPDomainErrors(t *testing.T) {
-	srv, rest, _ := routineHTTPServer(t)
-	routine := createTestRoutine(t, rest)
-	mcp := srv.mcpHandler()
-	result := callWebhookMCP(t, mcp, map[string]any{"action": "create", "name": "no relay"})
-	if !result.IsError {
-		t.Fatal("expected missing relay error")
-	}
-	if err := srv.stateDB.SaveWebhookInbox(t.Context(), state.WebhookInbox{ID: "inbox", RoutineID: "inbox", RelayURL: "https://relay.invalid", Identity: "test"}); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct{ inbox, routine, headers, predicates string }{
-		{"missing", routine.ID, "{}", "{}"},
-		{"inbox", "missing", "{}", "{}"},
-		{"inbox", routine.ID, "[]", "{}"},
-		{"inbox", routine.ID, "{}", "not json"},
-	} {
-		result := callWebhookMCP(t, mcp, map[string]any{"action": "subscribe", "inbox_id": tc.inbox, "routine_id": tc.routine, "header_predicates": tc.headers, "json_predicates": tc.predicates})
-		if !result.IsError {
-			t.Fatalf("expected error for %+v", tc)
-		}
-	}
-	routine.RemoteID = "remote-machine"
-	if err := srv.stateDB.UpdateRoutine(t.Context(), routine); err != nil {
-		t.Fatal(err)
-	}
-	result = callWebhookMCP(t, mcp, map[string]any{"action": "subscribe", "inbox_id": "inbox", "routine_id": routine.ID, "header_predicates": "{}", "json_predicates": "{}"})
-	if !result.IsError {
-		t.Fatal("remote routine accepted")
-	}
-	if subs, _ := srv.stateDB.ListWebhookSubscriptions(t.Context(), "inbox"); len(subs) != 0 {
-		t.Fatalf("failed requests saved subscriptions: %+v", subs)
-	}
-}

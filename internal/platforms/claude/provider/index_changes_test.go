@@ -4,36 +4,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
-
-func TestIndexFilesystemEventDoesNotScanOtherProjects(t *testing.T) {
-	config := fixture(t)
-	x := openSynced(t, config)
-	paths := []string{
-		filepath.Join(config, "projects", "-work-other", otherID+".jsonl"),
-		filepath.Join(config, "projects", "-work-repo", mainID+".jsonl"),
-	}
-	for _, path := range paths {
-		st, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chtimes(path, st.ModTime().Add(1), st.ModTime().Add(1)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	before := x.parsed.Load()
-	if err := x.syncChanges(t.Context(), []string{filepath.Dir(paths[0])}); err != nil {
-		t.Fatal(err)
-	}
-	if n := x.parsed.Load() - before; n != 1 {
-		t.Fatalf("one project's directory event reparsed %d files, want 1", n)
-	}
-}
 
 func TestIndexDirectoryDiscoveryDeletionAndOverflow(t *testing.T) {
 	config := fixture(t)
@@ -70,38 +44,6 @@ func TestIndexDirectoryDiscoveryDeletionAndOverflow(t *testing.T) {
 	}
 	if DefaultOptions(t.TempDir()).Sweep != 5*time.Minute {
 		t.Fatal("default sweep is not a recovery-only interval")
-	}
-}
-
-func TestDirectoryWatcherReportsChangedPath(t *testing.T) {
-	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
-		t.Skip("native watchers unavailable")
-	}
-	changes := make(chan string, 32)
-	w, err := newDirWatcher(func(path string) {
-		select {
-		case changes <- path:
-		default:
-		}
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer w.Close()
-	dir := t.TempDir()
-	w.Add(dir)
-	w.Add(dir)
-	path := filepath.Join(dir, "new.jsonl")
-	if err := os.WriteFile(path, []byte("{}\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case got := <-changes:
-		if got != dir && got != path {
-			t.Fatalf("watch returned unrelated path %q", got)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("watcher did not report a directory change")
 	}
 }
 

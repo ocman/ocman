@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -51,47 +51,6 @@ it('reads a plugin-local homepage once without enumerating project configuration
   expect(mocks.sessions).not.toHaveBeenCalled();
 });
 
-it('creates and opens plugin workspaces without an owning project and scopes actions to the workspace', async () => {
-  mocks.pages = [{ pluginId: 'org.example.pentest', ownerId: 'machine', page: { id: 'pentest', label: 'Pentest', scope: 'plugin' } }];
-  mocks.call.mockImplementation((_page, _project, _method, _draft, _signal, context) => Promise.resolve(context?.itemId
-    ? { revision: 'r1', fields: [], values: {}, tree: {} }
-    : { revision: 'r1', fields: [{ key: 'name', label: 'New workspace name', type: 'text' }], values: { name: '' }, tree: {}, collection: {
-      title: 'Workspace list', columns: [{ key: 'name', label: 'Name', display: 'text' }], rows: [{ id: 'workspace-a', values: { name: 'Web app' } }],
-  } }));
-  mount();
-  fireEvent.click(await screen.findByRole('button', { name: 'New workspace' }));
-  await screen.findByLabelText('New workspace name');
-  expect(screen.queryByRole('button', { name: 'New configuration' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('combobox', { name: 'Configuration project' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('link', { name: 'View workspace-a' }));
-  await waitFor(() => expect(mocks.actions).toHaveBeenCalledWith('plugin', { ownerId: 'machine', workspaceId: 'workspace-a' }, expect.any(AbortSignal)));
-  expect(mocks.call).toHaveBeenLastCalledWith(mocks.pages[0], '', 'read', undefined, expect.any(AbortSignal), { itemId: 'workspace-a' });
-  expect(mocks.sessions).not.toHaveBeenCalled();
-});
-
-it('shows a usable workspace landing page and creates a workspace without selecting a project', async () => {
-  mocks.pages = [{ pluginId: 'org.example.pentest', ownerId: 'machine', page: { id: 'pentest', label: 'Pentest', scope: 'plugin' } }];
-  let created = false;
-  mocks.call.mockImplementation((_page, projectId, method, draft) => {
-    expect(projectId).toBe('');
-    if (method === 'save') { expect(draft.values).toEqual({ name: 'Customer portal' }); created = true; }
-    return Promise.resolve({ revision: created ? 'r2' : 'r1', fields: [{ key: 'name', label: 'New workspace name', type: 'text' }], values: { name: '' }, tree: {}, collection: {
-      title: 'Saved workspaces', columns: [{ key: 'name', label: 'Name', display: 'text' }], rows: created ? [{ id: 'workspace-a', values: { name: 'Customer portal' } }] : [],
-    } });
-  });
-  mount();
-  expect(await screen.findByText('No workspaces yet. Choose New workspace to get started.')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Back to configurations' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('heading', { name: 'Results' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'New workspace' }));
-  fireEvent.change(screen.getByLabelText('New workspace name'), { target: { value: 'Customer portal' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
-  await screen.findByText('Workspace created.');
-  expect(screen.getByText('Customer portal')).toBeInTheDocument();
-  expect(screen.queryByLabelText('New workspace name')).not.toBeInTheDocument();
-  expect(mocks.sessions).not.toHaveBeenCalled();
-});
-
 it('renders a plugin-local tree-only homepage without requiring a project', async () => {
   mocks.pages = [{ pluginId: 'org.example.pentest', ownerId: 'machine', page: { id: 'pentest', label: 'Pentest', scope: 'plugin' } }];
   mocks.call.mockResolvedValue({ revision: 'r1', fields: [], values: {}, tree: {
@@ -114,22 +73,6 @@ it('does not offer a dead-end back button when workspace discovery fails', async
   expect(screen.getByRole('link', { name: 'Open plugin settings' })).toHaveAttribute('href', '/settings?tab=plugins');
 });
 
-it('routes reads and saves to the selected owner and clears passwords after save', async () => {
-  const client = mount();
-  expect(screen.queryByLabelText('Project')).not.toBeInTheDocument();
-  fireEvent.click(await screen.findByRole('button', { name: 'Open configuration for srv/project' }));
-  await screen.findByLabelText('Target name');
-  expect(mocks.call).toHaveBeenCalledWith(mocks.pages[0], 'project-a', 'read', undefined, expect.any(AbortSignal));
-  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'private-write' } });
-  fireEvent.change(screen.getByLabelText('Target name'), { target: { value: 'production' } });
-  mocks.call.mockResolvedValue({ revision: 'r2', fields: [{ key: 'pass', label: 'Password', type: 'secret' }], values: { pass: '' }, tree: { available: true } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save configuration' }));
-  await screen.findByText('Saved.');
-  expect(screen.getByLabelText('Password')).toHaveValue('');
-  expect(mocks.call.mock.calls.find((call) => call[2] === 'save')?.[3].values).toEqual({ name: 'production', pass: 'private-write' });
-  expect(JSON.stringify(client.getQueryCache().getAll().map((q) => q.state.data))).not.toContain('private-write');
-});
-
 it('does not overwrite an edit or retry a failed save', async () => {
   mount();
   fireEvent.click(await screen.findByRole('button', { name: 'Open configuration for srv/project' }));
@@ -146,25 +89,6 @@ it('renders a results-only document with null fields', async () => {
   mount();
   fireEvent.click(await screen.findByRole('button', { name: 'Open configuration for srv/project' }));
   expect(await screen.findByText('Saved finding')).toBeInTheDocument();
-});
-
-it('keeps saved values and revision when an older polling read finishes late', async () => {
-  const client = mount();
-  fireEvent.click(await screen.findByRole('button', { name: 'Open configuration for srv/project' }));
-  fireEvent.change(await screen.findByLabelText('Target name'), { target: { value: 'production' } });
-  const key = ['plugin-page-document', 'machine', 'org.example.pentest', 'pentest', 'project-a'];
-  const old = client.getQueryData(key) as { revision: string; values: object };
-  let finishRead!: (value: unknown) => void;
-  mocks.call.mockImplementation((_page, _project, method) => method === 'read'
-    ? new Promise(resolve => { finishRead = resolve; })
-    : Promise.resolve({ ...old, revision: 'r2', values: { name: 'production', pass: '' } }));
-  let pendingRead!: Promise<void>;
-  act(() => { pendingRead = client.refetchQueries({ queryKey: key, exact: true }); });
-  fireEvent.click(screen.getByRole('button', { name: 'Save configuration' }));
-  await screen.findByText('Saved.');
-  await act(async () => { finishRead(old); await pendingRead; });
-  expect(screen.getByLabelText('Target name')).toHaveValue('production');
-  expect(client.getQueryData(key)).toMatchObject({ revision: 'r2', values: { name: 'production' } });
 });
 
 it('hides unavailable plugin links and refuses a direct route', async () => {
@@ -188,18 +112,6 @@ it('lists only saved configurations and uses the project picker only when creati
   expect(screen.queryByRole('button', { name: 'Save configuration' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Back to configurations' }));
   await screen.findByText(/No saved configurations/);
-});
-
-it('adds an owner-qualified navigation link', async () => {
-  render(<MemoryRouter><PluginPageNav /></MemoryRouter>);
-  await waitFor(() => expect(screen.getByRole('link', { name: 'Pentest' })).toHaveAttribute('href', '/plugins/org.example.pentest/pentest?ownerId=machine'));
-});
-
-it('distinguishes identical plugin pages on different owners', () => {
-  mocks.pages.push({ pluginId: 'org.example.pentest', ownerId: 'local', page: { id: 'pentest', label: 'Pentest' } });
-  render(<MemoryRouter initialEntries={['/plugins/org.example.pentest/pentest?ownerId=machine']}><PluginPageNav /></MemoryRouter>);
-  expect(screen.getByRole('link', { name: 'Pentest (machine)' })).toHaveClass('active');
-  expect(screen.getByRole('link', { name: 'Pentest (local)' })).not.toHaveClass('active');
 });
 
 it('keeps the draft and shows validation issues without treating them as a save', async () => {

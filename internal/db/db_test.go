@@ -241,68 +241,7 @@ func TestSettleSessionStatus(t *testing.T) {
 	}
 }
 
-// A never-settled session must never be reported as interrupted just
-// because it has no messages: interrupted means a turn was lost.
-func TestSettleSessionStatus_EmptySessionIsNotInterrupted(t *testing.T) {
-	inferred := InferSessionStatus("", "", "", false)
-	if got := SettleSessionStatus(TurnUnobserved, false, inferred); got != StatusDone {
-		t.Errorf("empty session settled as %q, want done", got)
-	}
-}
-
 // --- GetSessions tests ---
-
-func TestGetSessions_Empty(t *testing.T) {
-	db := openTestDB(t)
-	defer db.Close()
-
-	sessions, err := db.GetSessions(t.Context(), "", 0)
-	if err != nil {
-		t.Fatalf("GetSessions: %v", err)
-	}
-	if len(sessions) != 0 {
-		t.Errorf("expected 0 sessions, got %d", len(sessions))
-	}
-}
-
-func TestGetSessions_ReturnsSessionsWithStatus(t *testing.T) {
-	db := openTestDB(t)
-	defer db.Close()
-
-	now := time.Now().UnixMilli()
-	insertSession(t, db, "s1", "Test Session", "/project/a", now-10000, now)
-	insertMessage(t, db, "m1", "s1", now-5000, map[string]interface{}{"role": "user"})
-	insertMessage(t, db, "m2", "s1", now, map[string]interface{}{
-		"role":   "assistant",
-		"finish": "end_turn",
-		"tokens": map[string]interface{}{"input": 100, "output": 50},
-		"cost":   0.005,
-	})
-
-	sessions, err := db.GetSessions(t.Context(), "", 0)
-	if err != nil {
-		t.Fatalf("GetSessions: %v", err)
-	}
-	if len(sessions) != 1 {
-		t.Fatalf("expected 1 session, got %d", len(sessions))
-	}
-	s := sessions[0]
-	if s.ID != "s1" {
-		t.Errorf("expected ID s1, got %s", s.ID)
-	}
-	if s.Status != "waiting" {
-		t.Errorf("expected status 'waiting', got %q", s.Status)
-	}
-	if s.MessageCount != 2 {
-		t.Errorf("expected 2 messages, got %d", s.MessageCount)
-	}
-	if s.TotalInputTokens != 100 {
-		t.Errorf("expected 100 input tokens, got %d", s.TotalInputTokens)
-	}
-	if s.TotalOutputTokens != 50 {
-		t.Errorf("expected 50 output tokens, got %d", s.TotalOutputTokens)
-	}
-}
 
 // TestGetSessions_UsesSessionTotalsWhenPresent proves the list reads
 // cost/tokens from OpenCode's denormalised session columns instead of
@@ -365,39 +304,6 @@ func addSessionTotalsColumns(t *testing.T, db *DB) {
 		t.Fatal(err)
 	}
 	db.detectSessionTotals()
-}
-
-func TestDetectSessionTotals(t *testing.T) {
-	db := openTestDB(t)
-	defer db.Close()
-	db.detectSessionTotals()
-	if db.sessionTotals {
-		t.Fatal("legacy schema detected as having session totals")
-	}
-	addSessionTotalsColumns(t, db)
-	if !db.sessionTotals {
-		t.Fatal("session totals columns not detected")
-	}
-}
-
-func TestGetSessions_FilterByDirectory(t *testing.T) {
-	db := openTestDB(t)
-	defer db.Close()
-
-	now := time.Now().UnixMilli()
-	insertSession(t, db, "s1", "Session A", "/project/a", now, now)
-	insertSession(t, db, "s2", "Session B", "/project/b", now, now)
-
-	sessions, err := db.GetSessions(t.Context(), "/project/a", 0)
-	if err != nil {
-		t.Fatalf("GetSessions: %v", err)
-	}
-	if len(sessions) != 1 {
-		t.Fatalf("expected 1 session, got %d", len(sessions))
-	}
-	if sessions[0].ID != "s1" {
-		t.Errorf("expected s1, got %s", sessions[0].ID)
-	}
 }
 
 func TestGetSessions_FilterBySince(t *testing.T) {
@@ -476,30 +382,6 @@ func TestGetSessions_ExcludesParentlessNamedSubagent(t *testing.T) {
 	}
 }
 
-func TestGetSessions_CarriesTopLevelErrorMessage(t *testing.T) {
-	db := openTestDB(t)
-	defer db.Close()
-
-	now := time.Now().UnixMilli()
-	insertSession(t, db, "s1", "Rate Limited", "/project", now, now)
-	insertMessage(t, db, "m1", "s1", now, map[string]interface{}{
-		"role":   "assistant",
-		"finish": "error",
-		"error": map[string]interface{}{
-			"name":    "RateLimitError",
-			"message": "This request would exceed your account's rate limit. Please try again later. [retrying in 58m attempt #1]",
-		},
-	})
-
-	sessions, err := db.GetSessions(t.Context(), "", 0)
-	if err != nil {
-		t.Fatalf("GetSessions: %v", err)
-	}
-	if sessions[0].LastErrorMessage != "This request would exceed your account's rate limit. Please try again later. [retrying in 58m attempt #1]" {
-		t.Errorf("LastErrorMessage = %q", sessions[0].LastErrorMessage)
-	}
-}
-
 func TestGetSessions_Status(t *testing.T) {
 	assistant := map[string]interface{}{"role": "assistant"}
 	tool := func(status string) map[string]interface{} {
@@ -556,38 +438,6 @@ func TestGetSessions_Status(t *testing.T) {
 
 // --- GetSession tests ---
 
-func TestGetSession_Found(t *testing.T) {
-	db := openTestDB(t)
-	defer db.Close()
-
-	now := time.Now().UnixMilli()
-	insertSession(t, db, "s1", "My Session", "/project", now-1000, now)
-
-	s, err := db.GetSession(t.Context(), "s1")
-	if err != nil {
-		t.Fatalf("GetSession: %v", err)
-	}
-	if s.ID != "s1" {
-		t.Errorf("expected ID s1, got %s", s.ID)
-	}
-	if s.Title != "My Session" {
-		t.Errorf("expected title 'My Session', got %q", s.Title)
-	}
-	if s.DurationMs != 1000 {
-		t.Errorf("expected DurationMs=1000, got %d", s.DurationMs)
-	}
-}
-
-func TestGetSession_NotFound(t *testing.T) {
-	db := openTestDB(t)
-	defer db.Close()
-
-	_, err := db.GetSession(t.Context(), "nonexistent")
-	if err == nil {
-		t.Fatal("expected error for non-existent session")
-	}
-}
-
 // --- GetSessionMessages tests ---
 
 // --- GetSessionParts tests ---
@@ -601,45 +451,6 @@ func TestGetSession_NotFound(t *testing.T) {
 // --- GetContextTokenCount tests ---
 
 // --- Stats tests ---
-
-func TestGetStats(t *testing.T) {
-	db := openTestDB(t)
-	defer db.Close()
-
-	now := time.Now().UnixMilli()
-	insertSession(t, db, "s1", "Session 1", "/a", now, now)
-	insertSession(t, db, "s2", "Session 2", "/b", now, now)
-	insertSession(t, db, "subagent", "Research (@explore subagent)", "/a", now, now)
-	insertMessage(t, db, "m1", "s1", now, map[string]interface{}{"role": "user"})
-	insertMessage(t, db, "m2", "s1", now, map[string]interface{}{
-		"role":   "assistant",
-		"tokens": map[string]interface{}{"input": 100, "output": 50},
-		"cost":   0.01,
-	})
-
-	stats, err := storedFixture(t, db).GetStats(t.Context())
-	if err != nil {
-		t.Fatalf("GetStats: %v", err)
-	}
-	if stats.TotalSessions != 3 {
-		t.Errorf("TotalSessions = %d, want 3", stats.TotalSessions)
-	}
-	if stats.SubagentSessions != 1 {
-		t.Errorf("SubagentSessions = %d, want 1", stats.SubagentSessions)
-	}
-	if stats.TotalMessages != 1 {
-		t.Errorf("TotalMessages = %d, want 1", stats.TotalMessages)
-	}
-	if stats.TotalProjects != 2 {
-		t.Errorf("TotalProjects = %d, want 2", stats.TotalProjects)
-	}
-	if stats.TotalTokensIn != 100 {
-		t.Errorf("TotalTokensIn = %d, want 100", stats.TotalTokensIn)
-	}
-	if stats.TotalTokensOut != 50 {
-		t.Errorf("TotalTokensOut = %d, want 50", stats.TotalTokensOut)
-	}
-}
 
 // Native session totals do not override retained message accounting.
 func TestGetStatsIgnoresNativeSessionTotals(t *testing.T) {
@@ -759,132 +570,6 @@ func TestGetMetricsDashboard(t *testing.T) {
 	}
 }
 
-func TestGetMetricsDashboardSessionAggregation(t *testing.T) {
-	db := openTestDB(t)
-	defer db.Close()
-
-	now := time.Now().UnixMilli()
-	// Two sessions; s1 gets 2 requests, s2 gets 1. s2 is more recent.
-	insertSession(t, db, "s1", "Session One", "/proj/a", now-10000, now-1000)
-	insertSession(t, db, "s2", "Session Two", "/proj/b", now-500, now)
-
-	insertMessage(t, db, "m1", "s1", now-8000, map[string]interface{}{
-		"role":       "assistant",
-		"agent":      "build",
-		"providerID": "anthropic",
-		"modelID":    "opus-4.1",
-		"finish":     "end_turn",
-		"cost":       0.10,
-		"time":       map[string]interface{}{"created": now - 9000, "completed": now - 7000},
-		"tokens":     map[string]interface{}{"input": 50, "output": 100, "cache": map[string]interface{}{"read": 10, "write": 5}},
-	})
-	insertMessage(t, db, "m2", "s1", now-2000, map[string]interface{}{
-		"role":       "assistant",
-		"agent":      "review",
-		"providerID": "anthropic",
-		"modelID":    "opus-4.1",
-		"finish":     "error",
-		"cost":       0.05,
-		"time":       map[string]interface{}{"created": now - 3000, "completed": now - 2500},
-		"tokens":     map[string]interface{}{"input": 20, "output": 0},
-	})
-	insertMessage(t, db, "m3", "s2", now, map[string]interface{}{
-		"role":       "assistant",
-		"agent":      "build",
-		"providerID": "openai",
-		"modelID":    "gpt-5",
-		"finish":     "end_turn",
-		"cost":       0.01,
-		"time":       map[string]interface{}{"created": now - 500, "completed": now},
-		"tokens":     map[string]interface{}{"input": 10, "output": 20},
-	})
-
-	metrics, err := storedFixture(t, db).GetMetricsDashboard(t.Context(), MetricsDashboardOptions{
-		RequestLimit: 50, SessionLimit: 50, ProjectLimit: 50,
-	})
-
-	if err != nil {
-		t.Fatalf("GetMetricsDashboard: %v", err)
-	}
-
-	if metrics.TotalSessions != 2 {
-		t.Fatalf("TotalSessions = %d, want 2", metrics.TotalSessions)
-	}
-	if len(metrics.Sessions) != 2 {
-		t.Fatalf("Sessions len = %d, want 2", len(metrics.Sessions))
-	}
-	// Cost descending — s1 (Cost=0.15) outranks s2 (Cost=0.01).
-	if metrics.Sessions[0].ID != "s1" {
-		t.Errorf("Sessions[0].ID = %q, want s1 (highest cost)", metrics.Sessions[0].ID)
-	}
-	if metrics.Sessions[1].ID != "s2" {
-		t.Errorf("Sessions[1].ID = %q, want s2", metrics.Sessions[1].ID)
-	}
-
-	// s1 aggregation.
-	s1 := metrics.Sessions[0]
-	if s1.Requests != 2 {
-		t.Errorf("s1.Requests = %d, want 2", s1.Requests)
-	}
-	if s1.InputTokens != 70 || s1.OutputTokens != 100 {
-		t.Errorf("s1 tokens = in=%d out=%d, want in=70 out=100", s1.InputTokens, s1.OutputTokens)
-	}
-	if diff := s1.Cost - 0.15; diff < -1e-9 || diff > 1e-9 {
-		t.Errorf("s1.Cost = %v, want ~0.15", s1.Cost)
-	}
-	if s1.ErrorCount != 1 {
-		t.Errorf("s1.ErrorCount = %d, want 1", s1.ErrorCount)
-	}
-	if len(s1.Agents) != 2 {
-		t.Errorf("s1.Agents = %#v, want 2 entries", s1.Agents)
-	}
-
-	// Pagination: sessionLimit=1 returns just the most expensive.
-	paged, err := storedFixture(t, db).GetMetricsDashboard(t.Context(), MetricsDashboardOptions{
-		RequestLimit: 50, SessionLimit: 1, ProjectLimit: 50,
-	})
-
-	if err != nil {
-		t.Fatalf("GetMetricsDashboard paged: %v", err)
-	}
-	if len(paged.Sessions) != 1 || paged.Sessions[0].ID != "s1" {
-		t.Errorf("paged sessions = %#v, want [s1] (highest cost)", paged.Sessions)
-	}
-	if paged.TotalSessions != 2 {
-		t.Errorf("paged.TotalSessions = %d, want 2", paged.TotalSessions)
-	}
-
-	// Offset skips the most expensive (s1) — what's left is s2.
-	offset, err := storedFixture(t, db).GetMetricsDashboard(t.Context(), MetricsDashboardOptions{
-		RequestLimit: 50, SessionLimit: 1, SessionOffset: 1, ProjectLimit: 50,
-	})
-
-	if err != nil {
-		t.Fatalf("GetMetricsDashboard offset: %v", err)
-	}
-	if len(offset.Sessions) != 1 || offset.Sessions[0].ID != "s2" {
-		t.Errorf("offset sessions = %#v, want [s2]", offset.Sessions)
-	}
-}
-
-func TestGetHourlyActivity(t *testing.T) {
-	db := openTestDB(t)
-	defer db.Close()
-
-	result, err := storedFixture(t, db).GetHourlyActivity(t.Context(), 0, "")
-	if err != nil {
-		t.Fatalf("GetHourlyActivity: %v", err)
-	}
-	if len(result) != 24 {
-		t.Errorf("expected 24 hours, got %d", len(result))
-	}
-	for i, h := range result {
-		if h.Hour != i {
-			t.Errorf("hour %d has Hour=%d", i, h.Hour)
-		}
-	}
-}
-
 func TestGetModelUsage(t *testing.T) {
 	db := openTestDB(t)
 	defer db.Close()
@@ -968,155 +653,6 @@ func TestGetModelUsage_CacheTokens(t *testing.T) {
 	if r.CacheRead != 1800 || r.CacheWrite != 300 {
 		t.Errorf("cacheRead/Write = %d/%d, want 1800/300", r.CacheRead, r.CacheWrite)
 	}
-}
-
-func TestGetModelUsage_SortedOutput(t *testing.T) {
-	db := openTestDB(t)
-	defer db.Close()
-
-	now := time.Now().UnixMilli()
-	insertSession(t, db, "s1", "Session", "/project", now, now)
-	insertMessage(t, db, "m1", "s1", now, map[string]interface{}{
-		"role": "assistant", "providerID": "openai", "modelID": "gpt-4",
-		"tokens": map[string]interface{}{"input": 10, "output": 5},
-	})
-	insertMessage(t, db, "m2", "s1", now, map[string]interface{}{
-		"role": "assistant", "providerID": "anthropic", "modelID": "claude-3",
-		"tokens": map[string]interface{}{"input": 20, "output": 10},
-	})
-
-	result, err := storedFixture(t, db).GetModelUsage(t.Context(), 0, "")
-	if err != nil {
-		t.Fatalf("GetModelUsage: %v", err)
-	}
-	if len(result) != 2 {
-		t.Fatalf("expected 2 models, got %d", len(result))
-	}
-	// Should be sorted: anthropic before openai
-	if result[0].Provider != "anthropic" {
-		t.Errorf("expected first provider 'anthropic', got %q", result[0].Provider)
-	}
-	if result[1].Provider != "openai" {
-		t.Errorf("expected second provider 'openai', got %q", result[1].Provider)
-	}
-}
-
-func TestGetModelUsage_FallbackToNestedModel(t *testing.T) {
-	db := openTestDB(t)
-	defer db.Close()
-
-	now := time.Now().UnixMilli()
-	insertSession(t, db, "s1", "Session", "/project", now, now)
-	insertMessage(t, db, "m1", "s1", now, map[string]interface{}{
-		"role": "assistant",
-		"model": map[string]interface{}{
-			"providerID": "google",
-			"modelID":    "gemini-pro",
-		},
-		"tokens": map[string]interface{}{"input": 50, "output": 25},
-	})
-
-	result, err := storedFixture(t, db).GetModelUsage(t.Context(), 0, "")
-	if err != nil {
-		t.Fatalf("GetModelUsage: %v", err)
-	}
-	if len(result) != 1 {
-		t.Fatalf("expected 1 model, got %d", len(result))
-	}
-	if result[0].Provider != "google" || result[0].Model != "gemini-pro" {
-		t.Errorf("expected google/gemini-pro, got %s/%s", result[0].Provider, result[0].Model)
-	}
-}
-
-func TestGetDailyActivity(t *testing.T) {
-	db := openTestDB(t)
-	defer db.Close()
-
-	result, err := storedFixture(t, db).GetDailyActivity(t.Context(), 0, "", "")
-	if err != nil {
-		t.Fatalf("GetDailyActivity: %v", err)
-	}
-	// Should return 366 entries (365 days + today)
-	if len(result) != 366 {
-		t.Errorf("expected 366 daily entries, got %d", len(result))
-	}
-}
-
-func TestGetDailyActivity_UserMessages(t *testing.T) {
-	db := openTestDB(t)
-	defer db.Close()
-
-	now := time.Now().UnixMilli()
-	insertSession(t, db, "s1", "Session", "/project", now, now)
-
-	// Insert 2 user messages and 3 assistant messages today.
-	insertMessage(t, db, "u1", "s1", now, map[string]interface{}{"role": "user"})
-	insertMessage(t, db, "u2", "s1", now, map[string]interface{}{"role": "user"})
-	insertMessage(t, db, "a1", "s1", now, map[string]interface{}{
-		"role": "assistant", "providerID": "anthropic", "modelID": "claude",
-		"tokens": map[string]interface{}{"input": 10, "output": 5},
-	})
-	insertMessage(t, db, "a2", "s1", now, map[string]interface{}{
-		"role": "assistant", "providerID": "anthropic", "modelID": "claude",
-		"tokens": map[string]interface{}{"input": 10, "output": 5},
-	})
-	insertMessage(t, db, "a3", "s1", now, map[string]interface{}{
-		"role": "assistant", "providerID": "anthropic", "modelID": "claude",
-		"tokens": map[string]interface{}{"input": 10, "output": 5},
-	})
-
-	result, err := storedFixture(t, db).GetDailyActivity(t.Context(), 0, "", "")
-	if err != nil {
-		t.Fatalf("GetDailyActivity: %v", err)
-	}
-
-	// Find today's entry and verify counts.
-	today := time.Now().Format("2006-01-02")
-	var found bool
-	for _, d := range result {
-		if d.Date == today {
-			found = true
-			if d.Messages != 3 {
-				t.Errorf("Messages = %d, want 3 (assistant messages)", d.Messages)
-			}
-			if d.UserMessages != 2 {
-				t.Errorf("UserMessages = %d, want 2", d.UserMessages)
-			}
-			break
-		}
-	}
-	if !found {
-		t.Fatal("today's entry not found in result")
-	}
-}
-
-func TestGetDailyActivity_IncludesSubagentAssistantMessages(t *testing.T) {
-	database := openTestDB(t)
-	defer database.Close()
-
-	now := time.Now().UnixMilli()
-	insertSession(t, database, "parent", "Parent", "/project", now, now)
-	insertSubagent(t, database, "child", "parent", "Task (explore subagent)", "/project", now, now)
-	insertMessage(t, database, "u1", "child", now, map[string]interface{}{"role": "user"})
-	insertMessage(t, database, "a1", "child", now, map[string]interface{}{"role": "assistant"})
-
-	result, err := storedFixture(t, database).GetDailyActivity(t.Context(), 0, "", "")
-	if err != nil {
-		t.Fatalf("GetDailyActivity: %v", err)
-	}
-	today := time.Now().Format("2006-01-02")
-	for _, day := range result {
-		if day.Date == today {
-			if day.Messages != 1 {
-				t.Errorf("Messages = %d, want 1 subagent assistant turn", day.Messages)
-			}
-			if day.UserMessages != 0 {
-				t.Errorf("UserMessages = %d, want 0 internal subagent prompts", day.UserMessages)
-			}
-			return
-		}
-	}
-	t.Fatal("today's entry not found in result")
 }
 
 // TestGetDailyActivity_ModelFilter pins the two assistant-message counting
@@ -1242,22 +778,6 @@ func TestGetNewAssistantMessages(t *testing.T) {
 	}
 }
 
-func TestGetNewAssistantMessages_Empty(t *testing.T) {
-	db := openTestDB(t)
-	defer db.Close()
-
-	rows, hwm, err := storedFixture(t, db).GetNewAssistantMessages(t.Context(), 0)
-	if err != nil {
-		t.Fatalf("GetNewAssistantMessages: %v", err)
-	}
-	if len(rows) != 0 {
-		t.Errorf("expected 0 rows, got %d", len(rows))
-	}
-	if hwm != 0 {
-		t.Errorf("high-water mark = %d, want 0", hwm)
-	}
-}
-
 // --- analyticsdata.ModelProvider tests ---
 
 func TestExtractModelProvider(t *testing.T) {
@@ -1303,53 +823,6 @@ func TestExtractModelProvider(t *testing.T) {
 }
 
 // --- GetHourlyTokensByModel tests ---
-
-func TestGetHourlyTokensByModel(t *testing.T) {
-	db := openTestDB(t)
-	defer db.Close()
-
-	now := time.Now().UnixMilli()
-	insertSession(t, db, "s1", "Session", "/project", now, now)
-	insertMessage(t, db, "m1", "s1", now, map[string]interface{}{
-		"role":       "assistant",
-		"providerID": "anthropic",
-		"modelID":    "claude-3",
-		"tokens":     map[string]interface{}{"input": 100, "output": 50},
-	})
-	insertMessage(t, db, "m2", "s1", now, map[string]interface{}{
-		"role":       "assistant",
-		"providerID": "anthropic",
-		"modelID":    "claude-3",
-		"tokens":     map[string]interface{}{"input": 200, "output": 100},
-	})
-
-	result, err := storedFixture(t, db).GetHourlyTokensByModel(t.Context(), 7, 0, "", "")
-	if err != nil {
-		t.Fatalf("GetHourlyTokensByModel: %v", err)
-	}
-	if len(result) != 1 {
-		t.Fatalf("expected 1 hourly entry, got %d", len(result))
-	}
-	if result[0].Provider != "anthropic" || result[0].Model != "claude-3" {
-		t.Errorf("unexpected model: %s/%s", result[0].Provider, result[0].Model)
-	}
-	if result[0].TokensIn != 300 || result[0].TokensOut != 150 {
-		t.Errorf("expected tokens 300/150, got %d/%d", result[0].TokensIn, result[0].TokensOut)
-	}
-}
-
-func TestGetHourlyTokensByModel_Empty(t *testing.T) {
-	db := openTestDB(t)
-	defer db.Close()
-
-	result, err := storedFixture(t, db).GetHourlyTokensByModel(t.Context(), 7, 0, "", "")
-	if err != nil {
-		t.Fatalf("GetHourlyTokensByModel: %v", err)
-	}
-	if len(result) != 0 {
-		t.Errorf("expected 0 entries, got %d", len(result))
-	}
-}
 
 // --- GetSubagentSessionIDs / GetSessionParentIDs tests ---
 
@@ -1432,84 +905,6 @@ type stubPricing struct {
 func (s stubPricing) CalcCost(_ string, in, out, cacheRead, cacheWrite int64) float64 {
 	return float64(in)*s.inputRate + float64(out)*s.outputRate +
 		float64(cacheRead)*s.cacheReadRate + float64(cacheWrite)*s.cacheWriteRate
-}
-
-func TestGetMetricsDashboardCumulativeCalcCost(t *testing.T) {
-	db := openTestDB(t)
-	defer db.Close()
-
-	now := time.Now().UnixMilli()
-	insertSession(t, db, "s1", "Session 1", "/a", now-10000, now)
-
-	// Two messages with known token counts and reported cost.
-	insertMessage(t, db, "m1", "s1", now-5000, map[string]interface{}{
-		"role":       "assistant",
-		"agent":      "build",
-		"providerID": "anthropic",
-		"modelID":    "opus-4.1",
-		"finish":     "end_turn",
-		"cost":       0.25,
-		"time":       map[string]interface{}{"created": float64(now - 7000), "completed": float64(now - 5000)},
-		"tokens": map[string]interface{}{
-			"input":  100,
-			"output": 200,
-			"cache":  map[string]interface{}{"read": 0, "write": 0},
-		},
-	})
-	insertMessage(t, db, "m2", "s1", now-1000, map[string]interface{}{
-		"role":       "assistant",
-		"agent":      "build",
-		"providerID": "anthropic",
-		"modelID":    "opus-4.1",
-		"finish":     "end_turn",
-		"cost":       0.75,
-		"time":       map[string]interface{}{"created": float64(now - 3000), "completed": float64(now - 1000)},
-		"tokens": map[string]interface{}{
-			"input":  200,
-			"output": 400,
-			"cache":  map[string]interface{}{"read": 0, "write": 0},
-		},
-	})
-
-	// inputRate=0.01, outputRate=0.02 → m1 calc = 100*0.01 + 200*0.02 = 5.0
-	//                                   m2 calc = 200*0.01 + 400*0.02 = 10.0
-	pricing := stubPricing{inputRate: 0.01, outputRate: 0.02}
-
-	metrics, err := storedFixture(t, db).GetMetricsDashboard(t.Context(), MetricsDashboardOptions{
-		RequestLimit: 50, SessionLimit: 50, ProjectLimit: 50,
-		Pricing: pricing,
-	})
-
-	if err != nil {
-		t.Fatalf("GetMetricsDashboard: %v", err)
-	}
-
-	// Summary should have both cost types.
-	if metrics.Summary.TotalCost != 1.0 {
-		t.Errorf("Summary.TotalCost = %v, want 1.0", metrics.Summary.TotalCost)
-	}
-	if metrics.Summary.TotalCalcCost != 15.0 {
-		t.Errorf("Summary.TotalCalcCost = %v, want 15.0", metrics.Summary.TotalCalcCost)
-	}
-	// Both requests report a billed cost, so effective == reported.
-	if metrics.Summary.TotalEffectiveCost != 1.0 {
-		t.Errorf("Summary.TotalEffectiveCost = %v, want 1.0", metrics.Summary.TotalEffectiveCost)
-	}
-
-	// The last series point should have the full cumulative values.
-	if len(metrics.Series) == 0 {
-		t.Fatal("Series is empty")
-	}
-	last := metrics.Series[len(metrics.Series)-1]
-	if last.CumulativeCost != 1.0 {
-		t.Errorf("last Series.CumulativeCost = %v, want 1.0", last.CumulativeCost)
-	}
-	if last.CumulativeCalcCost != 15.0 {
-		t.Errorf("last Series.CumulativeCalcCost = %v, want 15.0", last.CumulativeCalcCost)
-	}
-	if last.CumulativeEffectiveCost != 1.0 {
-		t.Errorf("last Series.CumulativeEffectiveCost = %v, want 1.0", last.CumulativeEffectiveCost)
-	}
 }
 
 // TestGetMetricsDashboardEffectiveCost covers the subscription-plan

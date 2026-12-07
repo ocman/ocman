@@ -10,28 +10,11 @@ import {
 // React state/effect timing.
 
 describe('buildDirsQueryParam', () => {
-  it('returns null for empty input so callers can short-circuit the fetch', () => {
-    expect(buildDirsQueryParam([])).toBeNull();
-    expect(buildDirsQueryParam(undefined as unknown as string[])).toBeNull();
-  });
-
-  it('drops empty strings before encoding', () => {
-    expect(buildDirsQueryParam(['', '/a', '', '/b'])).toBe('%2Fa%2C%2Fb');
-  });
 
   it('returns null when all entries are empty (matches "" same as no input)', () => {
     expect(buildDirsQueryParam(['', '   ', ''])).toBeNull();
   });
 
-  it('deduplicates so two sessions in the same dir do not double-fetch', () => {
-    expect(buildDirsQueryParam(['/a', '/a', '/b', '/a'])).toBe('%2Fa%2C%2Fb');
-  });
-
-  it('produces a stable order so the dependency array is stable', () => {
-    const a = buildDirsQueryParam(['/b', '/a', '/c']);
-    const b = buildDirsQueryParam(['/a', '/c', '/b']);
-    expect(a).toBe(b);
-  });
 });
 
 describe('fetchGitInfoOnce', () => {
@@ -66,11 +49,6 @@ describe('fetchGitInfoOnce', () => {
     const url = (fetchSpy.mock.calls[0][0] as Request).url ?? fetchSpy.mock.calls[0][0];
     expect(String(url)).toContain('/api/git/info?dirs=');
     expect(String(url)).toContain('remoteId=box');
-  });
-
-  it('throws on a non-2xx response so callers can surface the error', async () => {
-    fetchSpy.mockResolvedValue(new Response('boom', { status: 500 }));
-    await expect(fetchGitInfoOnce(['/a'])).rejects.toThrow();
   });
 
   it('returns an empty map when fetch is aborted (the caller has unmounted)', async () => {

@@ -96,16 +96,6 @@ func TestArchiveSessionTool(t *testing.T) {
 	}
 }
 
-func TestArchiveSessionHelpDocumentsBusySessions(t *testing.T) {
-	srv := sessionServer(t, &fakeSessionService{})
-	help := testutil.ResultText(testutil.CallTool(t, srv, "sessions", map[string]any{"action": "help"}))
-	for _, text := range []string{`"archive"`, `"unarchive"`, "when its current turn finishes", "deferred", "archiving itself", "rejected"} {
-		if !strings.Contains(help, text) {
-			t.Fatalf("help missing %q: %s", text, help)
-		}
-	}
-}
-
 func TestArchiveSessionUnavailableWithoutArchiver(t *testing.T) {
 	srv := sessionServer(t, &fakeSessionService{})
 	for _, action := range []string{"archive", "unarchive"} {

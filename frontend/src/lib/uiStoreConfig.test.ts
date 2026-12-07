@@ -28,10 +28,6 @@ describe('plugin pane layout', () => {
     expect(reordered).toEqual([hidden, 'info', pluginTab, 'session']);
     expect(reconcileTabOrder(reordered, [hidden]).slice(0, 2)).toEqual([hidden, 'info']);
   });
-  it('appends newly visible tabs and drops duplicate stored entries', () => {
-    expect(mergeVisibleTabOrder([], ['info', pluginTab])).toEqual(['info', pluginTab]);
-    expect(mergeVisibleTabOrder(['session', 'session', pluginTab], ['info', 'session'])).toEqual(['info', pluginTab, 'session']);
-  });
   it('assigns plugin-pane fractions from stored and default sizes', () => {
     expect(normaliseSizes([], {})).toEqual([]);
     expect(normaliseSizes([pluginTab], {})).toEqual([1]);

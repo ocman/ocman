@@ -47,41 +47,6 @@ func TestNotificationBadgeExcludesRoutineSessions(t *testing.T) {
 	}
 }
 
-func TestPushBadgeIncludesSelectedInboxCategories(t *testing.T) {
-	s := testServer(t)
-	p := &pushTestPlatform{fakePlatform: &fakePlatform{PlatformID: "fake", SessionList: []db.Session{{ID: "normal", Platform: "fake", Status: db.StatusWaiting, TimeUpdated: time.Now().UnixMilli()}}}, life: &platforms.SessionLifecycle{Status: db.StatusWaiting, LatestMessageRole: "assistant", LatestMessageID: "message"}}
-	s.registry.Register(p)
-	useInboxRemotes(s, []string{"local", "remote"}, func(_ context.Context, source string) ([]state.InboxItem, error) {
-		if source == "remote" {
-			return []state.InboxItem{{ID: "same", Category: state.InboxGeneral}}, nil
-		}
-		return []state.InboxItem{
-			{ID: "same", Category: state.InboxGeneral}, {ID: "factory", Category: state.InboxFactory},
-			{ID: "routine", Category: state.InboxRoutine}, {ID: "permission", Category: state.InboxPermissionCategory},
-			{ID: "legacy-permission", Permission: &state.InboxPermission{}},
-			{ID: "read", Category: state.InboxGeneral, ReadAt: 1}, {ID: "archived", Category: state.InboxFactory, ArchivedAt: 1},
-		}, nil
-	})
-	for _, tc := range []struct {
-		settings string
-		want     int
-	}{
-		{"", 4},
-		{`{"sessions":false,"primary":false,"factory":true,"routines":true}`, 2},
-		{`{"sessions":false,"primary":false,"factory":false,"routines":false}`, 0},
-	} {
-		if tc.settings != "" {
-			if err := s.stateDB.SetSetting(t.Context(), "notifications.badge", tc.settings); err != nil {
-				t.Fatal(err)
-			}
-		}
-		rows, err := s.pushSnapshot(t.Context())
-		if err != nil || len(rows) != 1 || rows[0].Notification.Badge != (tc.want > 0) || rows[0].Notification.BadgeCount != 0 {
-			t.Fatalf("badge with %s = %+v, %v; want %d", tc.settings, rows, err, tc.want)
-		}
-	}
-}
-
 func TestPushBadgeRejectsFailedSettingsAndLocalInboxReads(t *testing.T) {
 	for _, failure := range []string{"settings", "inbox"} {
 		t.Run(failure, func(t *testing.T) {

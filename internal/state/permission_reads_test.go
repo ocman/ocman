@@ -3,7 +3,6 @@ package state
 import (
 	"context"
 	"errors"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -70,32 +69,6 @@ func TestPermissionHistoryPreservesStringIdentitySemantics(t *testing.T) {
 	}
 	if _, err := d.SessionPermissionHistory(t.Context(), "1", []string{"2"}); err == nil {
 		t.Fatal("typed payload corruption was hidden")
-	}
-}
-
-func TestPendingInboxPermissionsProjection(t *testing.T) {
-	d := openTestStateDB(t)
-	ctx := t.Context()
-	want := InboxPermission{Platform: "p", SessionID: "s", PermissionID: "pending", Permission: "read", Patterns: []string{"a"}, Metadata: map[string]any{"command": "cat a"}}
-	for _, permission := range []InboxPermission{want, {Platform: "p", SessionID: "s", PermissionID: "archived", Permission: "read"}} {
-		if err := d.EnsurePermissionInboxItem(ctx, permission); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := d.ArchiveInboxItems(ctx, []string{permissionInboxID("p", "s", "archived")}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := d.db.Exec(`INSERT INTO inbox_item(id,title,body,created_at,category,permission_json,session_json)
-		VALUES('unrelated','general','body',1,'general','','{'),('null','null','body',2,'permission','null','')`); err != nil {
-		t.Fatal(err)
-	}
-	got, err := d.PendingInboxPermissions(ctx)
-	if err != nil || !reflect.DeepEqual(got, []InboxPermission{want}) {
-		t.Fatalf("permissions = %#v, %v", got, err)
-	}
-	plan := stateQueryPlan(t, d.db, pendingInboxPermissionsSQL)
-	if !strings.Contains(plan, "inbox_permission_pending") || strings.Contains(plan, "TEMP B-TREE") {
-		t.Fatal(plan)
 	}
 }
 

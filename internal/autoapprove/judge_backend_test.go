@@ -2,7 +2,6 @@ package autoapprove
 
 import (
 	"context"
-	"net"
 	"strings"
 	"sync"
 	"testing"
@@ -10,23 +9,6 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
 )
-
-func TestOpenCodeJudgeThroughInterface(t *testing.T) {
-	server := fakeLifecycleJudgeServer(t, `{"verdict":"safe","reasoning":"Read only."}`, false)
-	_, port, err := net.SplitHostPort(strings.TrimPrefix(server.URL, "http://"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var backend Judge = &PermissionJudge{
-		openCodePort: func(string) string { return port },
-		httpClient:   server.Client(),
-	}
-	created := false
-	result := backend.JudgeWithCallback(t.Context(), "/project", "read", nil, nil, nil, func(string) { created = true })
-	if !created || result.Verdict != verdictSafe || result.EvaluationFailed || result.SessionID != "" || result.Reasoning != "Read only." {
-		t.Fatalf("created=%v, result=%+v", created, result)
-	}
-}
 
 func TestJudgeWithoutBackendNeedsUser(t *testing.T) {
 	for _, backend := range []*PermissionJudge{

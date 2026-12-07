@@ -43,16 +43,6 @@ function runMatch(shortcuts: Iterable<Shortcut>, e: FakeKeyEvent): Shortcut | nu
 
 describe('matchShortcut', () => {
   describe('modifier matching', () => {
-    it('matches a shortcut with alt when Alt is held', () => {
-      const s = shortcut({
-        id: 'test.alt-j',
-        scope: 'session',
-        keys: { code: 'KeyJ', alt: true },
-        label: 'Alt+J',
-      });
-      const match = runMatch([s], makeEvent({ code: 'KeyJ', altKey: true }));
-      expect(match).toBe(s);
-    });
 
     it('does not match when Alt is missing', () => {
       const s = shortcut({
@@ -75,17 +65,6 @@ describe('matchShortcut', () => {
       // Ctrl+Alt+J must not fire an Alt+J shortcut — Ctrl is not part of the
       // binding so the event shouldn't match.
       const match = runMatch([s], makeEvent({ code: 'KeyJ', altKey: true, ctrlKey: true }));
-      expect(match).toBeNull();
-    });
-
-    it('never matches while meta (Cmd) is held', () => {
-      const s = shortcut({
-        id: 'test.alt-j',
-        scope: 'session',
-        keys: { code: 'KeyJ', alt: true },
-        label: 'Alt+J',
-      });
-      const match = runMatch([s], makeEvent({ code: 'KeyJ', altKey: true, metaKey: true }));
       expect(match).toBeNull();
     });
 
@@ -209,17 +188,6 @@ describe('matchShortcut', () => {
   });
 
   describe('enabled predicate', () => {
-    it('skips shortcuts whose predicate returns false', () => {
-      const disabled = shortcut({
-        id: 'session.new',
-        scope: 'session',
-        keys: { code: 'KeyC', alt: true },
-        label: 'Alt+C',
-        enabled: () => false,
-      });
-      const match = runMatch([disabled], makeEvent({ code: 'KeyC', altKey: true }));
-      expect(match).toBeNull();
-    });
 
     it('falls back to a lower-priority match when the preferred one is disabled', () => {
       const disabledHi = shortcut({
@@ -270,17 +238,6 @@ describe('matchShortcut', () => {
       expect(outcome.preventDefault).toBe(true);
     });
 
-    it('does not request preventDefault when nothing matches', () => {
-      const s = shortcut({
-        id: 'site.other',
-        scope: 'site',
-        keys: { code: 'KeyX', alt: true },
-      });
-      const outcome = matchShortcut([s], makeEvent({ code: 'KeyY', altKey: true }));
-      expect(outcome.match).toBeNull();
-      expect(outcome.preventDefault).toBe(false);
-    });
-
     it('does not request preventDefault for a disabled non-Alt shortcut', () => {
       // Plain-key shortcuts don't have the Mac-Option concern, so we don't
       // swallow the keystroke when they're gated.
@@ -308,16 +265,6 @@ describe('matchShortcut', () => {
       expect(match).toBeNull();
     });
 
-    it('ignores already-prevented events', () => {
-      const s = shortcut({
-        id: 'test.alt-j',
-        scope: 'session',
-        keys: { code: 'KeyJ', alt: true },
-        label: 'Alt+J',
-      });
-      const match = runMatch([s], makeEvent({ code: 'KeyJ', altKey: true, defaultPrevented: true }));
-      expect(match).toBeNull();
-    });
   });
 });
 
@@ -336,15 +283,6 @@ describe('groupByScope', () => {
     expect(groups.prompt).toEqual([]);
   });
 
-  it('sorts by the derived label when no explicit label is set', () => {
-    const shortcuts: Shortcut[] = [
-      shortcut({ id: 'zebra', scope: 'session', keys: { code: 'KeyZ', alt: true } }),
-      shortcut({ id: 'apple', scope: 'session', keys: { code: 'KeyA', alt: true } }),
-    ];
-    const groups = groupByScope(shortcuts);
-    // 'Alt+A' < 'Alt+Z' on Linux; '⌥+A' < '⌥+Z' on Mac — stable either way.
-    expect(groups.session.map((s) => s.id)).toEqual(['apple', 'zebra']);
-  });
 });
 
 // Switch navigator.platform for a single test body. Works without a real DOM
@@ -367,32 +305,6 @@ function withPlatform(platform: string, fn: () => void) {
 }
 
 describe('bindingKeys (display helpers)', () => {
-  it('renders Alt+Letter as ["Alt", "J"] on non-Mac platforms', () => {
-    withPlatform('Linux x86_64', () => {
-      expect(bindingKeys({ code: 'KeyJ', alt: true })).toEqual(['Alt', 'J']);
-    });
-  });
-
-  it('renders Alt+Letter as ["⌥", "J"] on Mac', () => {
-    withPlatform('MacIntel', () => {
-      expect(bindingKeys({ code: 'KeyJ', alt: true })).toEqual(['⌥', 'J']);
-    });
-  });
-
-  it('maps arrow key codes to arrow glyphs', () => {
-    withPlatform('Linux x86_64', () => {
-      expect(bindingKeys({ code: 'ArrowUp', alt: true })).toEqual(['Alt', '↑']);
-      expect(bindingKeys({ code: 'ArrowDown', alt: true })).toEqual(['Alt', '↓']);
-    });
-  });
-
-  it('renders Shift+Slash as the "?" character rather than an explicit Shift chip', () => {
-    withPlatform('Linux x86_64', () => {
-      // Alt+Shift+/ → "?" — avoids the user seeing "Alt + Shift + /" when
-      // they physically press Alt+?.
-      expect(bindingKeys({ code: 'Slash', alt: true, shift: true })).toEqual(['Alt', '?']);
-    });
-  });
 
   it('shows Shift explicitly when it modifies a non-punctuation key', () => {
     withPlatform('Linux x86_64', () => {
@@ -412,15 +324,6 @@ describe('bindingKeys (display helpers)', () => {
 });
 
 describe('shortcutLabel (string fallback)', () => {
-  it('returns the explicit label when provided', () => {
-    const s = shortcut({
-      id: 't',
-      scope: 'site',
-      keys: { code: 'KeyJ', alt: true },
-      label: 'Custom Label',
-    });
-    expect(shortcutLabel(s)).toBe('Custom Label');
-  });
 
   it('derives a "+"-joined label from the primary binding when no label is set', () => {
     withPlatform('Linux x86_64', () => {

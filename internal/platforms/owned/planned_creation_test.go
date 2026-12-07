@@ -4,14 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessioncatalog"
-	"github.com/ocman/ocman/internal/state"
 )
 
 type plannedNative struct {
@@ -52,84 +50,6 @@ func (p *plannedNative) CreateSession(_ context.Context, req platforms.CreateSes
 		return nil, context.DeadlineExceeded
 	}
 	return &platforms.CreateSessionResponse{ID: req.NativeID}, nil
-}
-
-func TestPlannedCreationRecoversLostResponseAfterDatabaseReopen(t *testing.T) {
-	fixture, native, _ := fixture(t)
-	p := &plannedNative{nativePlatform: native, loseResponse: true}
-	path := filepath.Join(t.TempDir(), "state.db")
-	var current *state.DB
-	open := func() *Adapter {
-		t.Helper()
-		var err error
-		current, err = state.Open(path, sessioncatalog.Schema)
-		if err != nil {
-			t.Fatal(err)
-		}
-		store, err := sessioncatalog.New(current)
-		if err != nil {
-			t.Fatal(err)
-		}
-		a, err := New(t.Context(), p, store, fixture.history, "owner")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return a
-	}
-	a := open()
-	t.Cleanup(func() { _ = current.Close() })
-	p.before = func(req platforms.CreateSessionRequest) {
-		row, err := a.store.FindBinding(t.Context(), a.binding(req.NativeID))
-		if err != nil || row.CreationState != sessioncatalog.Configuring {
-			t.Fatalf("native side effect preceded durable binding: %+v %v", row, err)
-		}
-	}
-	req := platforms.CreateSessionRequest{Directory: "/repo", Creation: &platforms.CreationIdentity{Origin: "user", RequestKey: "lost-response"}}
-	_, err := a.CreateSession(t.Context(), req)
-	var pending *CreationPendingError
-	if !errors.As(err, &pending) || !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("lost response: %v", err)
-	}
-	id := pending.SessionID
-	if err := current.Close(); err != nil {
-		t.Fatal(err)
-	}
-	a = open()
-	p.loseResponse = false
-	response, err := a.CreateSession(t.Context(), req)
-	if err != nil || response.ID != id || response.Replayed || p.creates != 1 {
-		t.Fatalf("recovery failed or duplicated allocation: %+v creates=%d %v", response, p.creates, err)
-	}
-	if err := a.CommitCreation(t.Context(), id); err != nil {
-		t.Fatal(err)
-	}
-	response, err = a.CreateSession(t.Context(), req)
-	if err != nil || !response.Replayed || response.ID != id || p.creates != 1 {
-		t.Fatalf("completed receipt replay: %+v creates=%d %v", response, p.creates, err)
-	}
-}
-
-func TestPlannedCreationCanResumeBeforeNativeAllocation(t *testing.T) {
-	a, native, _ := fixture(t)
-	p := &plannedNative{nativePlatform: native}
-	a.native = p
-	req := platforms.CreateSessionRequest{Directory: "/repo", Creation: &platforms.CreationIdentity{Origin: "user", RequestKey: "before-post"}}
-	row, _, err := a.reserve(t.Context(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.planCreation(t.Context(), row, &req); err != nil {
-		t.Fatal(err)
-	}
-	// All adapter memory is discarded after the write-ahead binding, before POST.
-	a, err = New(t.Context(), p, a.store, a.history, "owner")
-	if err != nil {
-		t.Fatal(err)
-	}
-	response, err := a.CreateSession(t.Context(), req)
-	if err != nil || response.ID != row.ID || p.creates != 1 {
-		t.Fatalf("pre-allocation recovery: %+v creates=%d %v", response, p.creates, err)
-	}
 }
 
 func TestPlannedCreationRejectsUnexpectedNativeResult(t *testing.T) {

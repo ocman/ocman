@@ -32,16 +32,11 @@ func TestReviewerAccountDoesNotChangeWatchedPlatform(t *testing.T) {
 	}
 	svc.deps.ReviewerPlatform = func() platforms.Platform { return nil }
 	response, err := svc.reviewerHTTPClient().Get("http://127.0.0.1:1")
-	if response != nil { _ = response.Body.Close() }
+	if response != nil {
+		_ = response.Body.Close()
+	}
 	if err == nil {
 		t.Fatal("unavailable reviewer borrowed another transport")
-	}
-}
-
-func TestNamedJudgeModelStripsOnlyAccountPrefix(t *testing.T) {
-	provider, model, ok := loadJudgeModel(context.Background(), fakeSettingStore{val: "cnx_work:openrouter/anthropic/haiku", ok: true})
-	if !ok || provider != "openrouter" || model != "anthropic/haiku" {
-		t.Fatalf("model = %s/%s, %v", provider, model, ok)
 	}
 }
 

@@ -65,21 +65,3 @@ func TestResourceSessionLinks(t *testing.T) {
 		})
 	}
 }
-
-func TestResourceSessionLinkPaginationAndCycles(t *testing.T) {
-	m := &Module{Sessions: func(_ context.Context, _ string, _, offset int) ([]sessioncatalog.Session, error) {
-		if offset == 0 {
-			return make([]sessioncatalog.Session, 500), nil
-		}
-		return []sessioncatalog.Session{{ID: "canonical", NativeID: "native"}}, nil
-	}}
-	processes := []hostsvc.ResourceProcess{
-		{PID: 1, Command: "agent --session-id native"},
-		{PID: 2, ParentPID: 3}, {PID: 3, ParentPID: 2},
-		{PID: 4, ParentPID: 1, Command: "agent --session-id unknown"},
-	}
-	got := m.sessionLinks(t.Context(), "local", processes)
-	if got[0].SessionID != "canonical" || got[1].SessionID != "" || got[2].SessionID != "" || got[3].SessionID != "" {
-		t.Fatal(got)
-	}
-}

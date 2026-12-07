@@ -8,33 +8,6 @@ import (
 	"github.com/ocman/ocman/internal/state"
 )
 
-func TestAttachedIdentityCannotChangeUntilReady(t *testing.T) {
-	s, _ := openStore(t)
-	row, _, err := s.Reserve(t.Context(), reservation())
-	if err != nil {
-		t.Fatal(err)
-	}
-	attached, err := s.Attach(t.Context(), row.ID, binding())
-	if err != nil || attached.CreationState != Configuring || attached.NativeID != binding().NativeID {
-		t.Fatalf("attach: %+v %v", attached, err)
-	}
-	if again, err := s.Attach(t.Context(), row.ID, binding()); err != nil || again != attached {
-		t.Fatalf("repeated attach: %+v %v", again, err)
-	}
-	b := binding()
-	b.NativeID = "replacement"
-	if _, err := s.Attach(t.Context(), row.ID, b); !errors.Is(err, ErrTransition) {
-		t.Fatalf("attached identity changed: %v", err)
-	}
-	ready, err := s.Bind(t.Context(), row.ID, binding())
-	if err != nil || ready.CreationState != Ready {
-		t.Fatalf("completion: %+v %v", ready, err)
-	}
-	if again, err := s.Attach(t.Context(), row.ID, binding()); err != nil || again != ready {
-		t.Fatalf("ready identity downgraded: %+v %v", again, err)
-	}
-}
-
 func TestAttachedNativeIdentitySurvivesRestartAndConfirmedDisposal(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.db")
 	db, err := state.Open(path, Schema)

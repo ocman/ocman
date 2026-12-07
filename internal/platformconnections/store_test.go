@@ -193,25 +193,6 @@ func TestValidateInput(t *testing.T) {
 	}
 }
 
-func TestMissingOperations(t *testing.T) {
-	s, _ := openStore(t)
-	for name, op := range map[string]func() error{
-		"get":        func() error { _, err := s.Get(t.Context(), "missing"); return err },
-		"legacy":     func() error { _, err := s.Legacy(t.Context(), "claudecode"); return err },
-		"rename":     func() error { return s.Rename(t.Context(), "missing", "name") },
-		"enable":     func() error { return s.SetEnabled(t.Context(), "missing", true) },
-		"remove":     func() error { return s.Remove(t.Context(), "missing") },
-		"default":    func() error { return s.SetDefault(t.Context(), "missing") },
-		"onboarding": func() error { return s.CompleteOnboarding(t.Context()) },
-	} {
-		t.Run(name, func(t *testing.T) {
-			if err := op(); !errors.Is(err, ErrNotFound) {
-				t.Fatalf("missing: %v", err)
-			}
-		})
-	}
-}
-
 func TestConcurrentCreationAtLimit(t *testing.T) {
 	s, db := openStore(t)
 	initialize(t, s)

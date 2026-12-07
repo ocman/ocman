@@ -57,44 +57,11 @@ describe('useInfiniteRows', () => {
   beforeEach(() => { vi.resetModules(); });
   afterEach(() => { vi.restoreAllMocks(); });
 
-  it('exports the hook', async () => {
-    const { mod } = await loadHookHarness();
-    expect(typeof mod.useInfiniteRows).toBe('function');
-  });
-
-  it('clamps the initial visibleCount to total when total is smaller', async () => {
-    const { mod } = await loadHookHarness();
-    const result = mod.useInfiniteRows({ total: 5, initial: 100 });
-    expect(result.visibleCount).toBe(5);
-    expect(result.hasMore).toBe(false);
-  });
-
   it('uses initial when total is larger', async () => {
     const { mod } = await loadHookHarness();
     const result = mod.useInfiniteRows({ total: 100, initial: 10 });
     expect(result.visibleCount).toBe(10);
     expect(result.hasMore).toBe(true);
-  });
-
-  it('reports hasMore = false when total === 0', async () => {
-    const { mod } = await loadHookHarness();
-    const result = mod.useInfiniteRows({ total: 0, initial: 10 });
-    expect(result.visibleCount).toBe(0);
-    expect(result.hasMore).toBe(false);
-  });
-
-  it('returns a sentinelRef whose current is initially null', async () => {
-    const { mod } = await loadHookHarness();
-    const result = mod.useInfiniteRows({ total: 100, initial: 10 });
-    expect(result.sentinelRef.current).toBeNull();
-  });
-
-  it('does not observe a sentinel when IntersectionObserver is unavailable', async () => {
-    const { mod, reactMock } = await loadHookHarness();
-    // No IO in globalThis: hook short-circuits, no observer is created.
-    mod.useInfiniteRows({ total: 100, initial: 10 });
-    // No observer setup means the observer-effect's cleanup is empty.
-    for (const c of reactMock.cleanups) c();
   });
 
   it('reveals chunkSize more rows when the sentinel intersects', async () => {

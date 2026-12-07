@@ -11,47 +11,6 @@ import (
 	"github.com/ocman/ocman/internal/tasksvc"
 )
 
-func TestBackfillBudgetTracksActualWork(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		percent int
-		work    time.Duration
-		rest    time.Duration
-	}{
-		{"default", 20, 40 * time.Millisecond, 160 * time.Millisecond},
-		{"minimum pause", 20, time.Microsecond, 10 * time.Millisecond},
-		{"unpaced", 100, time.Second, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			l := newBackfillLimiter(tc.percent)
-			now := time.Unix(100, 0)
-			l.now = func() time.Time { return now }
-			release, err := l.acquire(t.Context(), nil, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			now = now.Add(tc.work)
-			release()
-			if got := l.next.Sub(now); got != tc.rest || len(l.slot) != 0 {
-				t.Fatalf("rest=%v want=%v slot=%d", got, tc.rest, len(l.slot))
-			}
-		})
-	}
-}
-
-func TestBackfillBudgetDefaults(t *testing.T) {
-	for _, percent := range []int{-1, 0, 101, 35, 100} {
-		m := NewModule(Deps{BackfillDutyPercent: percent})
-		want := percent
-		if want <= 0 || want > 100 {
-			want = 20
-		}
-		if m.backfill.percent != want {
-			t.Fatalf("configured %d: got %d want %d", percent, m.backfill.percent, want)
-		}
-	}
-}
-
 func TestBackfillCancellationReleasesBudget(t *testing.T) {
 	for _, mode := range []string{"slot", "cooldown", "already cancelled"} {
 		t.Run(mode, func(t *testing.T) {

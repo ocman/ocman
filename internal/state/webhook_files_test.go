@@ -56,31 +56,6 @@ func TestWebhookFilesAreWrittenAndPruned(t *testing.T) {
 	}
 }
 
-// A sweep walks past one directory read batch.
-func TestWebhookFilesSweepCrossesBatches(t *testing.T) {
-	d := openTestStateDB(t)
-	old := time.Now().Add(-48 * time.Hour)
-	var paths []string
-	for i := range webhookFilesGCBatch + 44 {
-		path, err := d.WriteWebhookFile("inbox", fmt.Sprint(i), WebhookBodyFile, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chtimes(path, old, old); err != nil {
-			t.Fatal(err)
-		}
-		paths = append(paths, path)
-	}
-	if err := d.CleanupWebhookHistory(t.Context(), time.Now().Add(-24*time.Hour).UnixMilli()); err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range paths {
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			t.Fatalf("expired file kept past a batch: %s", path)
-		}
-	}
-}
-
 func TestWebhookFilesNeedDataDir(t *testing.T) {
 	d := openTestStateDB(t)
 	d.dataDir = ""

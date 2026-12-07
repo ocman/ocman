@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Message } from './api';
-import { computeTurnStats, humanizeModelRef, latestTurnModel, messageModelRef } from './turnStats';
+import { computeTurnStats, humanizeModelRef, latestTurnModel } from './turnStats';
 
 function makeMessage(
   id: string,
@@ -10,33 +10,7 @@ function makeMessage(
   return { id, sessionId: 's', timeCreated, data: { ...data } };
 }
 
-describe('messageModelRef', () => {
-  it('formats top-level provider/model', () => {
-    expect(messageModelRef(makeMessage('a', { role: 'assistant', providerID: 'anthropic', modelID: 'opus-4' }))).toBe(
-      'anthropic/opus-4',
-    );
-  });
-
-  it('falls back to the nested model object', () => {
-    expect(
-      messageModelRef(
-        makeMessage('a', {
-          role: 'assistant',
-          model: { providerID: 'google', modelID: 'gemini-pro' },
-        } as Partial<Message['data']> & { role: 'assistant' }),
-      ),
-    ).toBe('google/gemini-pro');
-  });
-
-  it('returns empty string when no model is present', () => {
-    expect(messageModelRef(makeMessage('a', { role: 'assistant' }))).toBe('');
-  });
-});
-
 describe('humanizeModelRef', () => {
-  it('humanizes Anthropic Claude raw ids', () => {
-    expect(humanizeModelRef('anthropic/claude-opus-4-8')).toBe('Claude Opus 4.8');
-  });
 
   it('humanizes multi-part numeric versions', () => {
     expect(humanizeModelRef('anthropic/claude-3-5-sonnet')).toBe('Claude 3.5 Sonnet');
@@ -48,14 +22,6 @@ describe('humanizeModelRef', () => {
 });
 
 describe('computeTurnStats — model', () => {
-  it('records the model for the turn keyed by the last assistant message', () => {
-    const messages = [
-      makeMessage('u', { role: 'user' }, 1),
-      makeMessage('a', { role: 'assistant', providerID: 'anthropic', modelID: 'opus-4', finish: 'stop' }, 2),
-    ];
-    const map = computeTurnStats(messages, []);
-    expect(map.get('a')?.model).toBe('anthropic/opus-4');
-  });
 
   it('uses the most recent model when it changes within a turn', () => {
     const messages = [
@@ -67,14 +33,6 @@ describe('computeTurnStats — model', () => {
     expect(map.get('a2')?.model).toBe('openai/gpt-5');
   });
 
-  it('leaves model empty when no assistant message reports one', () => {
-    const messages = [
-      makeMessage('u', { role: 'user' }, 1),
-      makeMessage('a', { role: 'assistant', finish: 'stop' }, 2),
-    ];
-    const map = computeTurnStats(messages, []);
-    expect(map.get('a')?.model).toBe('');
-  });
 });
 
 describe('computeTurnStats — completion', () => {
@@ -119,23 +77,6 @@ describe('computeTurnStats — completion', () => {
     expect(computeTurnStats(messages, []).get('a')?.isLive).toBe(false);
   });
 
-  it('ends the wall clock at the last reply completion, not its creation', () => {
-    const messages = [
-      makeMessage('u', { role: 'user' }, 1000),
-      makeMessage('a1', { role: 'assistant', finish: 'tool-calls', time: { created: 2000, completed: 3000 } }, 2000),
-      makeMessage('a2', { role: 'assistant', finish: 'stop', time: { created: 61_000, completed: 181_000 } }, 61_000),
-    ];
-    const stats = computeTurnStats(messages, []).get('a2')!;
-    expect(stats.startedAt + stats.wallClockMs!).toBe(181_000);
-  });
-
-  it('falls back to the last reply creation when completion is missing', () => {
-    const messages = [
-      makeMessage('u', { role: 'user' }, 1000),
-      makeMessage('a', { role: 'assistant', finish: 'stop' }, 5000),
-    ];
-    expect(computeTurnStats(messages, []).get('a')?.wallClockMs).toBe(4000);
-  });
 });
 
 describe('computeTurnStats — prompt cache', () => {

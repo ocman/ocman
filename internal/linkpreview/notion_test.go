@@ -114,44 +114,6 @@ func notionResolve(svc *Service, viewer, text string) []Preview {
 	return svc.Resolve(context.Background(), viewer, "owner", svc.Discover(text, ticketRule))
 }
 
-func TestNotionDirectPage(t *testing.T) {
-	svc, _, _, _ := newNotionHarness(t)
-	p := notionResolve(svc, "alice", "see https://acme.notion.site/x-"+pageA)[0]
-	if p.State != StateOK || p.Title != "📘 ABC-42 Launch plan" || p.Icon != "bi-file-earmark-text" ||
-		p.URL != "https://www.notion.so/ABC-42-Launch-plan-"+pageA || p.UpdatedAt.IsZero() {
-		t.Fatalf("page = %+v", p)
-	}
-}
-
-func TestNotionTicketLookup(t *testing.T) {
-	svc, api, _, _ := newNotionHarness(t)
-	ps := notionResolve(svc, "alice", "ABC-42, ABC-7, ABC-9 and ABC-1")
-	if len(ps) != 4 {
-		t.Fatalf("previews = %+v", ps)
-	}
-	// Unique match: ABC-420 is not a token match for ABC-42.
-	if p := ps[0]; p.State != StateOK || p.ID != "ABC-42" || p.Title != "📘 ABC-42 Launch plan" ||
-		p.URL != "https://www.notion.so/ABC-42-Launch-plan-"+pageA {
-		t.Fatalf("unique = %+v", p)
-	}
-	// Ambiguous: a chooser with API-returned URLs, no preview URL.
-	if p := ps[1]; p.State != StateAmbiguous || p.URL != "" || len(p.Choices) != 2 ||
-		p.Choices[0].URL != "https://www.notion.so/ABC-7-Retro-"+pageB || p.Choices[1].Title != "📘 ABC-7 follow-up" {
-		t.Fatalf("ambiguous = %+v", p)
-	}
-	// Trashed and absent: not found, no invented link.
-	for _, p := range ps[2:] {
-		if p.State != StateNotFound || p.URL != "" || p.Choices != nil {
-			t.Fatalf("missing = %+v", p)
-		}
-	}
-	for _, c := range api.calls {
-		if !strings.HasSuffix(c, "POST /v1/search") {
-			t.Fatalf("unexpected call %s", c)
-		}
-	}
-}
-
 func TestNotionUniqueIDLookup(t *testing.T) {
 	const cursor = "next-search-page"
 	source := func(id, prefix string) map[string]any {

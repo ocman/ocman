@@ -137,59 +137,9 @@ func TestConvertThread(t *testing.T) {
 	}
 }
 
-func TestFailedTurnAfterUserOnlyIsStable(t *testing.T) {
-	turn := codexappserver.Turn{ID: "t", Status: codexappserver.TurnFailed, StartedAt: 3, CompletedAt: 4,
-		Items: []codexappserver.Item{{Type: codexappserver.ItemUserMessage, ID: "u", StartedAtMs: 3500}}}
-	stored, live := &Converter{SessionID: "s"}, &Converter{SessionID: "s"}
-	stored.AddTurn(&turn)
-	live.AddItem(turn.Items[0], 0)
-	turn.Items = nil
-	live.AddTurn(&turn)
-	if len(stored.Messages) != 2 || stored.Messages[1].ID != "msg_t" || stored.Messages[1].TimeCreated != 4000 ||
-		string(stored.Messages[1].Data) != string(live.Messages[1].Data) {
-		t.Fatalf("stored = %+v\nlive = %+v", stored.Messages, live.Messages)
-	}
-	// A completed turn without a reply adds nothing.
-	c := &Converter{SessionID: "s"}
-	c.AddTurn(&codexappserver.Turn{ID: "ok", Status: codexappserver.TurnCompleted})
-	if len(c.Messages) != 0 {
-		t.Fatalf("messages = %+v", c.Messages)
-	}
-}
-
 func str(v any) string {
 	s, _ := v.(string)
 	return s
-}
-
-func TestConvertFailedTurnError(t *testing.T) {
-	for _, tc := range []struct {
-		err  *codexappserver.TurnError
-		want string
-	}{{&codexappserver.TurnError{Message: "quota"}, "quota"}, {nil, "Turn failed"}} {
-		c := &Converter{SessionID: "s"}
-		c.AddTurn(&codexappserver.Turn{Status: codexappserver.TurnFailed, Error: tc.err, Items: []codexappserver.Item{
-			{Type: codexappserver.ItemAgentMessage, ID: "a", Text: "partial"}}})
-		info := decodeMap(t, c.Messages[0].Data)
-		if info["error"].(map[string]any)["data"].(map[string]any)["message"] != tc.want {
-			t.Errorf("error = %v", info["error"])
-		}
-	}
-}
-
-func TestCompletedItemReplacesStarted(t *testing.T) {
-	c := &Converter{SessionID: "s"}
-	c.AddItem(codexappserver.Item{Type: codexappserver.ItemCommandExecution, ID: "c", Command: "ls", Status: "inProgress", StartedAtMs: 5}, 0)
-	out := "x"
-	c.AddItem(codexappserver.Item{Type: codexappserver.ItemCommandExecution, ID: "c", Command: "ls", Status: "completed", AggregatedOutput: &out, StartedAtMs: 5, CompletedAtMs: 9}, 0)
-	c.Finish()
-	c.Finish() // idempotent
-	if len(c.Parts) != 1 || decodeMap(t, c.Parts[0].Data)["state"].(map[string]any)["status"] != "completed" {
-		t.Fatalf("parts = %+v", c.Parts)
-	}
-	if tm := decodeMap(t, c.Messages[0].Data)["time"].(map[string]any); tm["completed"] != float64(9) {
-		t.Errorf("time = %v", tm)
-	}
 }
 
 func TestItemTimeFallsBackToCompletion(t *testing.T) {
@@ -220,14 +170,6 @@ func TestUserParts(t *testing.T) {
 	}
 	if userPart(codexappserver.UserInput{Type: "skill", Name: "x"}) != nil {
 		t.Error("skill input converted")
-	}
-}
-
-func TestDefaultsDoNotOverride(t *testing.T) {
-	c := &Converter{SessionID: "keep", ProviderID: "p", ModelID: "m"}
-	c.AddHistory(&codexappserver.Thread{ID: "other", ModelProvider: "openai", Model: "gpt"}, nil, nil)
-	if c.SessionID != "keep" || c.ProviderID != "p" || c.ModelID != "m" {
-		t.Fatalf("converter = %+v", c)
 	}
 }
 

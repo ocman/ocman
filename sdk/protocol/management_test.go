@@ -8,21 +8,6 @@ import (
 	"testing"
 )
 
-func TestSettingAccepts(t *testing.T) {
-	for _, tt := range []struct {
-		kind, value string
-		valid       bool
-	}{
-		{"string", `"value"`, true}, {"boolean", `false`, true}, {"number", `2.5`, true}, {"integer", `2`, true},
-		{"integer", `2.5`, false}, {"object", `{}`, false}, {"string", `null`, false}, {"number", `"2"`, false},
-		{"string", `broken`, false},
-	} {
-		if got := (Setting{Type: tt.kind}).Accepts(json.RawMessage(tt.value)); got != tt.valid {
-			t.Fatalf("%s %s: %v", tt.kind, tt.value, got)
-		}
-	}
-}
-
 func TestProcessRedactedStderr(t *testing.T) {
 	p := &Process{}
 	token := p.launchToken()

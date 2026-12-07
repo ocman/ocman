@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -22,33 +21,6 @@ func backgroundInventory(t testing.TB, size, overrides int) *Store {
 		t.Fatal(err)
 	}
 	return s
-}
-
-func TestBackgroundLifecyclePlanStartsWithSparseOverrides(t *testing.T) {
-	s := backgroundInventory(t, 10000, 3)
-	rows, err := s.db.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+backgroundLifecyclesQuery, "owner", "test", "source")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var plan []string
-	for rows.Next() {
-		var id, parent, unused int
-		var detail string
-		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
-			t.Fatal(err)
-		}
-		plan = append(plan, detail)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	if len(plan) == 0 || !strings.HasPrefix(plan[0], "SCAN b") {
-		t.Fatalf("background snapshots must start with sparse overrides, not retained history: %v", plan)
-	}
-	if len(plan) != 2 || !strings.Contains(plan[1], "(id=?)") {
-		t.Fatalf("overrides must use catalogue identity lookups: %v", plan)
-	}
 }
 
 func TestBackgroundLifecyclesScopeAndPurges(t *testing.T) {

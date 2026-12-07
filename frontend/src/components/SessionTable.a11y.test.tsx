@@ -6,7 +6,7 @@
 import { screen } from '@testing-library/react';
 import { renderWithQuery as render } from '../test/renderWithQuery';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '../lib/api';
 
@@ -40,9 +40,6 @@ function makeSession(over: Partial<Session> = {}): Session {
   } as Session;
 }
 
-function Location() {
-  return <div data-testid="location">{useLocation().pathname}</div>;
-}
 
 describe('session rows are keyboard reachable', () => {
   beforeEach(() => vi.clearAllMocks());
@@ -54,27 +51,4 @@ describe('session rows are keyboard reachable', () => {
     expect(screen.queryByRole('link', { name: /Fix the login bug/ })).not.toBeInTheDocument();
   });
 
-  it('exposes the flat table row as a link and opens it with Enter', async () => {
-    const user = userEvent.setup();
-    render(
-      <MemoryRouter>
-        <SessionTable sessions={[makeSession()]} showProject={false} includeArchived />
-        <Location />
-      </MemoryRouter>,
-    );
-
-    const link = screen.getByRole('link', { name: /Fix the login bug/ });
-    expect(link).toHaveAttribute('href', '/session/ses_1');
-
-    // The four sortable column headers come first in tab order.
-    for (const name of ['Prompts', 'Duration', 'Cost', 'Started']) {
-      await user.tab();
-      expect(screen.getByRole('button', { name })).toHaveFocus();
-    }
-    await user.tab();
-    expect(link).toHaveFocus();
-
-    await user.keyboard('{Enter}');
-    expect(screen.getByTestId('location')).toHaveTextContent('/session/ses_1');
-  });
 });

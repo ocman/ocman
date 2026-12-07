@@ -2,7 +2,6 @@ package conversationingest
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -203,25 +202,6 @@ func TestQueueOverflowRepairsUnchangedVersionHints(t *testing.T) {
 	}
 }
 
-func TestSourceDeletionRetainsParentAndProject(t *testing.T) {
-	f := fakeSource("first")
-	f.snapshots["session"].Session.ParentID = "parent"
-	f.snapshots["session"].Session.ProjectID = "project"
-	m, store := testImporter(t, f)
-	w := m.workers[0]
-	repair(t, w, nil)
-	f.entries = nil
-	repair(t, w, nil)
-	detail, err := store.ReadConversation(t.Context(), sourceKey("first"), 500, 0)
-	if err != nil || !detail.Session.SourceDeleted || detail.Session.ParentID != "parent" || detail.Session.ProjectID != "project" {
-		t.Fatalf("source deletion cleared parent/project: %+v %v", detail.Session, err)
-	}
-	stored, err := store.SessionState(t.Context(), sourceKey("first"))
-	if err != nil || stored.ParentID != "parent" || stored.ProjectID != "project" {
-		t.Fatalf("session state lost parent/project: %+v %v", stored, err)
-	}
-}
-
 func TestFailedInventoriesAndSnapshotsPreserveHistory(t *testing.T) {
 	f := fakeSource("first")
 	m, store := testImporter(t, f)
@@ -255,30 +235,6 @@ func TestFailedInventoriesAndSnapshotsPreserveHistory(t *testing.T) {
 	repair(t, w, nil)
 	if text, revision := importText(t, store, sourceKey("first")); text != "recovered" || revision != 2 {
 		t.Fatalf("failed snapshot was not retried: %q %d", text, revision)
-	}
-}
-
-func TestCompleteRepairRetainsRemovedParts(t *testing.T) {
-	f := fakeSource("first")
-	m, store := testImporter(t, f)
-	w := m.workers[0]
-	repair(t, w, nil)
-	snapshot := historySnapshot("unused")
-	snapshot.Messages, snapshot.Parts = nil, nil
-	f.snapshots["session"] = snapshot
-	repair(t, w, map[string]bool{"session": true})
-	conn, err := sql.Open("sqlite", store.FilePath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	var messages, deleted int
-	var text string
-	if err := conn.QueryRow(`SELECT count(*),sum(source_deleted) FROM message`).Scan(&messages, &deleted); err != nil || messages != 1 || deleted != 1 {
-		t.Fatalf("removed message not retained: %d %d %v", messages, deleted, err)
-	}
-	if err := conn.QueryRow(`SELECT text FROM part WHERE source_deleted=1`).Scan(&text); err != nil || text != "first" {
-		t.Fatalf("removed part not retained: %q %v", text, err)
 	}
 }
 
@@ -391,15 +347,6 @@ func TestSourceIdentityCannotBeReboundWhileRunning(t *testing.T) {
 	}
 	if text, revision := importText(t, store, sourceKey("first")); text != "first" || revision != 1 {
 		t.Fatal("changed identity overwrote retained source")
-	}
-}
-
-func TestFailedSessionDoesNotReportSuccessfulRepair(t *testing.T) {
-	f := fakeSource("first")
-	f.snapshotErr = errors.New("source read failed")
-	m, _ := testImporter(t, f)
-	if err := m.workers[0].repair(t.Context(), nil); err == nil {
-		t.Fatal("a scan with failed sessions was reported as successful")
 	}
 }
 

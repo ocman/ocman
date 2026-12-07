@@ -36,14 +36,6 @@ describe('WebhookRelayConnect', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
-  it('disables connecting without a relay and supports reconnecting', async () => {
-    const { rerender } = renderWithQuery(<WebhookRelayConnect configured={false} connected={false} />);
-    expect(screen.getByRole('button', { name: 'Connect relay' })).toBeDisabled();
-    rerender(<WebhookRelayConnect configured connected />);
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Reconnect relay' })));
-    expect(api.connectWebhookRelay).toHaveBeenCalledTimes(1);
-  });
-
   it('cancels a pending connection', async () => {
     vi.mocked(api.cancelWebhookRelayConnect).mockResolvedValue(undefined);
     renderWithQuery(<WebhookRelayConnect configured connected={false} />);

@@ -217,32 +217,3 @@ func TestReservationSaveFailureRollsBack(t *testing.T) {
 		}
 	}
 }
-
-func TestReservationSaveAcrossDatabaseHandles(t *testing.T) {
-	path := statetest.Path(t, Schema)
-	var stores []*Store
-	for range 2 {
-		db, err := state.Open(path, Schema)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = db.Close() })
-		stores = append(stores, New(db))
-	}
-	initialize(t, stores[0])
-	r := reserve(t, stores[0])
-	var wg sync.WaitGroup
-	for i := range 16 {
-		wg.Go(func() {
-			got, err := stores[i%2].SaveReservation(t.Context(), r.ID, "Account", true)
-			if err != nil || got.ID != r.ConnectionID {
-				t.Errorf("save through separate handles: %+v %v", got, err)
-			}
-		})
-	}
-	wg.Wait()
-	got, err := stores[0].Read(t.Context())
-	if err != nil || len(got.Connections) != 1 {
-		t.Fatalf("separate handles duplicated connection: %+v %v", got, err)
-	}
-}

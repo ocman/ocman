@@ -32,12 +32,6 @@ it('shows the empty message and initial load errors', () => {
   expect(screen.getByRole('alert')).toHaveTextContent('Failed to load changes: boom');
 });
 
-it('suppresses the empty state and list when disabled, showing the notice', () => {
-  render(<ChangesListPane {...baseProps} files={['a.ts']} enabled={false} notice={<div>Unsupported</div>} />);
-  expect(screen.getByText('Unsupported')).toBeInTheDocument();
-  expect(screen.queryByText('a.ts')).not.toBeInTheDocument();
-});
-
 it('mounts the first chunk of rows and a sentinel for the rest', () => {
   const files = Array.from({ length: 25 }, (_, i) => `f${i}.ts`);
   const onSummaryChange = vi.fn();

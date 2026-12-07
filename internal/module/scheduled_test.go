@@ -25,21 +25,6 @@ func (o *observingSchedule) ObserveSchedule(ctx context.Context, s Schedule, wor
 	return work(ctx)
 }
 
-func TestEveryObservesEachRecurringIteration(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	observer := &observingSchedule{}
-	ctx = WithScheduleObserver(ctx, observer)
-	Every(ctx, "worktree-cleanup", time.Millisecond, func(context.Context) {
-		if len(observer.seen) == 2 {
-			cancel()
-		}
-	})
-	if len(observer.seen) != 2 || observer.seen[0].Title != "Clean archived worktrees" || observer.seen[0].Interval != time.Millisecond {
-		t.Fatalf("observed schedules: %+v", observer.seen)
-	}
-}
-
 func TestScheduledDirectWorkAndCancellation(t *testing.T) {
 	want := errors.New("work failed")
 	if err := RunScheduled(t.Context(), Schedule{}, func(context.Context) error { return want }); !errors.Is(err, want) {

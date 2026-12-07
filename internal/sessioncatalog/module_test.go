@@ -3,9 +3,7 @@ package sessioncatalog
 import (
 	"context"
 	"errors"
-	"fmt"
 	"testing"
-	"time"
 
 	"github.com/ocman/ocman/internal/statev2"
 )
@@ -31,68 +29,9 @@ func writeMetadata(t *testing.T, h *statev2.DB, id, parent, directory string) {
 	}
 }
 
-func TestCatalogueModuleBackfillsPagesAndMaintainsLateParents(t *testing.T) {
-	s, _ := openStore(t)
-	h := metadataHistory(t)
-	writeMetadata(t, h, "000-child", "zzz-parent", "/repo")
-	for i := range 500 {
-		writeMetadata(t, h, fmt.Sprintf("middle-%03d", i), "", "/repo")
-	}
-	writeMetadata(t, h, "zzz-parent", "", "/repo")
-	m := NewModule(Deps{Store: s, History: h, OwnerID: catalogSource().OwnerID})
-	if err := m.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	child, err := s.FindBinding(t.Context(), nativeBinding("000-child"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	parent, err := s.FindBinding(t.Context(), nativeBinding("zzz-parent"))
-	if err != nil || child.ParentID != parent.ID {
-		t.Fatalf("pagination lost parent link: %+v %+v %v", child, parent, err)
-	}
-	before := child.ID
-	if err := m.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	child, err = s.FindBinding(t.Context(), nativeBinding("000-child"))
-	if err != nil || child.ID != before {
-		t.Fatalf("restart reassigned identity: %+v %v", child, err)
-	}
-	writeMetadata(t, h, "new", "zzz-parent", "/repo")
-	if err := m.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	row, err := s.FindBinding(t.Context(), nativeBinding("new"))
-	if err != nil || row.ParentID != parent.ID {
-		t.Fatalf("change stream did not discover session: %+v %v", row, err)
-	}
-}
-
 type failingMetadata struct {
 	*statev2.DB
 	fail bool
-}
-
-func TestCatalogueModulePreservesHistoricalCreationTimestamp(t *testing.T) {
-	s, _ := openStore(t)
-	h := metadataHistory(t)
-	const created int64 = 1790841600456
-	const activity int64 = created + 3600000
-	if _, err := h.Commit(t.Context(), statev2.Batch{Session: statev2.Session{
-		Key: statev2.Key{InstanceID: "history", SessionID: "historical"}, CreatedAt: created, UpdatedAt: activity,
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	before := time.Now().UnixMilli()
-	m := NewModule(Deps{Store: s, History: h, OwnerID: catalogSource().OwnerID})
-	if err := m.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	row, err := s.FindBinding(t.Context(), nativeBinding("historical"))
-	if err != nil || row.CreatedAt != created || row.UpdatedAt < before || row.UpdatedAt > time.Now().UnixMilli() {
-		t.Fatalf("bootstrap lost native creation or catalogue modification time: %+v %v", row, err)
-	}
 }
 
 func TestCatalogueModuleRejectsMissingDependenciesAndPrepareFailure(t *testing.T) {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render as renderComponent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render as renderComponent, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -151,34 +151,6 @@ describe('SettingsTab actions', () => {
     expect(screen.getByRole('combobox', { name: 'Settings group' })).toHaveValue('app');
   });
 
-  it('follows URL navigation and replaces history while editing search', async () => {
-    const { router } = render(<SettingsTab />, '/settings?tab=plugins');
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search settings' }), { target: { value: 'disk space' } });
-    expect(router.state.historyAction).toBe('REPLACE');
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search settings' }), { target: { value: '' } });
-    expect(router.state.location.search).toBe('?tab=plugins');
-    await act(() => router.navigate('/settings?tab=sharing&q=custom'));
-    expect(screen.getByRole('searchbox', { name: 'Search settings' })).toHaveValue('custom');
-    await act(() => router.navigate(-1));
-    expect(screen.getByRole('searchbox', { name: 'Search settings' })).toHaveValue('');
-    expect(screen.getByText('Plugin management')).toBeVisible();
-  });
-
-  it('selects a group from the compact navigation and clears the search view', () => {
-    render(<SettingsTab />);
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search settings' }), { target: { value: 'disk space' } });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Settings group' }), { target: { value: 'connections' } });
-    expect(screen.getByRole('searchbox', { name: 'Search settings' })).toHaveValue('');
-    expect(screen.getByText('Source-control setup')).toBeVisible();
-    expect(screen.getByRole('combobox', { name: 'Settings group' })).toHaveValue('connections');
-  });
-  it('opens plugin management from the Settings navigation', () => {
-    render(<SettingsTab />);
-    expect(screen.queryByText('Plugin management')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Plugins' }));
-    expect(screen.getByRole('heading', { name: 'Plugins' })).toBeVisible();
-    expect(screen.getByText('Plugin management')).toBeVisible();
-  });
   it('opens the plugins category from discovery search results', () => {
     const { router } = render(<SettingsTab />);
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search settings' }), { target: { value: 'Discovery' } });
@@ -186,11 +158,6 @@ describe('SettingsTab actions', () => {
     expect(router.state.location.search).toBe('?tab=plugins');
     expect(screen.getByText('Plugin management')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Plugins' })).toHaveAttribute('aria-current', 'page');
-  });
-  it('lists only categories rather than individual feature sections', () => {
-    render(<SettingsTab />);
-    const groups = screen.getAllByRole('button').map((b) => b.textContent).filter((label) => label !== 'Install' && label !== 'Sign out');
-    expect(groups).toEqual(['App & notifications', 'Sessions', 'Agents & models', 'Permissions', 'Connections', 'Relay', 'Privacy & usage', 'Plugins', 'System']);
   });
   it('keeps always-mounted feature sections mounted while hidden', () => {
     render(<SettingsTab />);

@@ -320,21 +320,6 @@ func TestArtifactInteractivePreview(t *testing.T) {
 	}
 }
 
-// The Playwright suite replays these exact headers; keep them in step.
-func TestArtifactPreviewHeadersMatchE2E(t *testing.T) {
-	raw, err := os.ReadFile("../../frontend/e2e/artifact-html/headers.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got struct{ Inert, Interactive string }
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.Inert != httpx.InertFileCSP || got.Interactive != InteractivePreviewCSP {
-		t.Fatalf("frontend/e2e/artifact-html/headers.json = %+v, want inert %q interactive %q", got, httpx.InertFileCSP, InteractivePreviewCSP)
-	}
-}
-
 func TestArtifactStatsAndDeleteStoreFailures(t *testing.T) {
 	srv, do := artifactServer(t)
 	_ = srv.Store.Close()

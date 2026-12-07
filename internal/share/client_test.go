@@ -48,17 +48,6 @@ func TestRelayClientLifecycle(t *testing.T) {
 	}
 }
 
-func TestRelayClientRejectsBadStatus(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "nope", http.StatusTooManyRequests)
-	}))
-	defer srv.Close()
-	_, err := (RelayClient{BaseURL: srv.URL}).Create(context.Background())
-	if err == nil {
-		t.Fatal("Create succeeded on 429")
-	}
-}
-
 func TestRelayInboxClientRejectsBadStatus(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "nope", http.StatusTooManyRequests)

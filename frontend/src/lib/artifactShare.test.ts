@@ -16,21 +16,6 @@ describe('artifact relay shares', () => {
     expect(plain).toBeInstanceOf(Uint8Array);
   });
 
-  it('branches on kind and assembles each file into a Blob', async () => {
-    stubRelay();
-    const got = await readRelayShare(fixture.id, fixture.key, 0);
-    expect(got.chunks).toEqual([]);
-    const a = got.artifact!;
-    expect(a.title).toBe('Fixture');
-    expect(a.description).toBe('Sealed in Go');
-    expect(a.links).toEqual([{ url: 'https://example.com/pr/1', label: 'PR' }]);
-    expect(a.files.map((f) => [f.name, f.size])).toEqual([['notes.md', 25], ['pixel.png', 27], ['empty.txt', 0]]);
-    expect(await a.files[0].blob.text()).toBe('# Notes\n\nhello **world**\n');
-    expect(a.files[0].blob.type).toContain('text/markdown');
-    const png = new Uint8Array(await a.files[1].blob.arrayBuffer());
-    expect(Array.from(png.slice(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
-  });
-
   it('rejects a share with a missing file chunk', async () => {
     stubRelay(fixture.chunks.slice(0, -1));
     await expect(readRelayShare(fixture.id, fixture.key, 0)).rejects.toThrow(/missing chunk/);

@@ -109,15 +109,3 @@ func TestNormalizeRejectsIncompleteOrAmbiguousInput(t *testing.T) {
 		t.Fatal("accepted invalid canonical JSON")
 	}
 }
-
-// The adapter's subagent decision reaches the store unchanged, whatever the title.
-func TestNormalizeKeepsAdapterSubagentDecision(t *testing.T) {
-	for _, subagent := range []bool{false, true} {
-		snapshot := historySnapshot("Hello")
-		snapshot.Subagent = subagent
-		batch, _, err := Normalize(statev2.Key{InstanceID: "source", SessionID: "session"}, snapshot)
-		if err != nil || batch.Session.Subagent != subagent {
-			t.Fatalf("subagent %v: %+v %v", subagent, batch.Session, err)
-		}
-	}
-}

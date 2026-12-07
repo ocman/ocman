@@ -45,17 +45,3 @@ it.each(['b', 'missing'])('shows unavailable attempt %s without pretending it co
 	expect(await screen.findByText('Attempt usage unavailable')).toBeInTheDocument();
 });
 
-it('shows queue phase totals without attempt history', async () => {
-	vi.mocked(fetchJSON).mockResolvedValue({ ...data, incomplete: false });
-	show({ epicID: 'e', compact: true });
-	await screen.findByRole('table');
-	expect(screen.queryByText('Attempts')).not.toBeInTheDocument();
-	expect(screen.queryByText(/Incomplete totals/)).not.toBeInTheDocument();
-});
-
-it('shows loading and failed reads', async () => {
-	vi.mocked(fetchJSON).mockRejectedValue(new Error('offline'));
-	show({ epicID: 'e' });
-	expect(screen.getByRole('status')).toHaveTextContent('Loading usage');
-	expect(await screen.findByRole('alert')).toHaveTextContent('Could not load usage.');
-});

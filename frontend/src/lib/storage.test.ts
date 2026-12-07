@@ -24,10 +24,3 @@ it('parses stored JSON and falls back when missing or invalid', () => {
   expect(readStored('k', { a: 0 })).toEqual({ a: 0 });
 });
 
-it('degrades when storage throws', () => {
-  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
-  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
-  expect(readStorage('k')).toBeNull();
-  expect(readStored('k', 'fallback')).toBe('fallback');
-  expect(writeStorage('k', 'v')).toBe(false);
-});

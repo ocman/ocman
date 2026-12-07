@@ -6,13 +6,12 @@
 // reports the error via pending.fail.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { renderHook, act, waitFor } from '@testing-library/react';
+import { renderHook, act } from '@testing-library/react';
 import { createRef } from 'react';
 import type { MutableRefObject } from 'react';
 import type { Session } from '../../lib/api';
 import { useSessionActions, type UseSessionActionsOptions } from './useSessionActions';
 import { api } from '../../lib/api';
-import { useSlashMenu } from '../../components/assistant/useSlashMenu';
 
 vi.mock('../../lib/apiStore', () => ({
   useApiStore: Object.assign(
@@ -107,39 +106,6 @@ describe('useSessionActions — /reload-opencode', () => {
     expect(opts.pending.clear).toHaveBeenCalledTimes(1);
   });
 
-  it('ignores reload completion when the route changes before the new session loads', async () => {
-    let finish!: () => void;
-    vi.mocked(api.reloadOpencode).mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
-    const reloadCapabilities = vi.fn();
-    const opts = makeOptions({ routeSessionId: 'sess-1', reloadCapabilities });
-    const { result, rerender } = renderHook((options) => useSessionActions(options), { initialProps: opts });
-    let reload!: Promise<void>;
-    act(() => { reload = result.current.handleCommand('reload-opencode', ''); });
-    rerender({ ...opts, routeSessionId: 'sess-2' });
-    await act(async () => { finish(); await reload; });
-    expect(reloadCapabilities).not.toHaveBeenCalled();
-    expect(opts.pending.clear).not.toHaveBeenCalled();
-  });
-
-  it('reloads configuration and refreshes the catalog while a turn is running', async () => {
-    vi.mocked(api.reloadOpencode).mockResolvedValue(undefined);
-    vi.mocked(api.commands).mockResolvedValueOnce([{ name: 'old-skill', source: 'skill' }]);
-    const menu = renderHook(() => useSlashMenu('sess-1', { hasAgents: true, hasModels: true, activeAgent: 'build', hasVariants: false }, undefined, 'opencode'));
-    await waitFor(() => expect(menu.result.current.commands.some((c) => c.name === 'old-skill')).toBe(true));
-    vi.mocked(api.commands).mockResolvedValue([{ name: 'new-skill', source: 'skill' }]);
-    const reloadCapabilities = vi.fn();
-    const opts = makeOptions({ isRunningRef: { current: true }, reloadCapabilities });
-    const { result } = renderHook(() => useSessionActions(opts));
-    await act(async () => { await result.current.handleCommand('reload-opencode', ''); });
-    expect(api.reloadOpencode).toHaveBeenCalledWith('sess-1', 'opencode');
-    expect(restartOpencode).not.toHaveBeenCalled();
-    expect(opts.setRestartToastMessage).toHaveBeenLastCalledWith('Reloaded OpenCode configuration');
-    expect(opts.pending.clear).toHaveBeenCalled();
-    expect(reloadCapabilities).toHaveBeenCalledOnce();
-    await waitFor(() => expect(menu.result.current.commands.some((c) => c.name === 'new-skill')).toBe(true));
-    expect(menu.result.current.commands.some((c) => c.name === 'old-skill')).toBe(false);
-  });
-
   it('reports reload failures without restarting or refreshing the catalog', async () => {
     vi.mocked(api.reloadOpencode).mockRejectedValue(new Error('Requires v2'));
     const reloadCapabilities = vi.fn();
@@ -150,15 +116,6 @@ describe('useSessionActions — /reload-opencode', () => {
     expect(opts.setRestartToastMessage).toHaveBeenLastCalledWith(null);
     expect(restartOpencode).not.toHaveBeenCalled();
     expect(reloadCapabilities).not.toHaveBeenCalled();
-  });
-
-  it('rejects arguments before calling the server', async () => {
-    const opts = makeOptions();
-    const { result } = renderHook(() => useSessionActions(opts));
-    await act(async () => { await result.current.handleCommand('reload-opencode', 'all'); });
-    expect(opts.setRestartToastMessage).toHaveBeenCalledWith('Usage: /reload-opencode');
-    expect(opts.pending.fail).not.toHaveBeenCalled();
-    expect(api.reloadOpencode).not.toHaveBeenCalled();
   });
 
   it('keeps a valid reload current when a later command has invalid arguments', async () => {

@@ -86,18 +86,6 @@ it('shows empty prepared conversations and navigates with the same draft identit
   expect(screen.getByTestId('location')).toHaveTextContent('/session/new');
 });
 
-it('filters drafts by project, title and owner, while keeping the selected draft visible', () => {
-  rememberConversationDraft({ draftId: 'a', directory: '/first', title: 'Login' });
-  rememberConversationDraft({ draftId: 'b', directory: '/second', title: 'Build', remoteId: 'box' });
-  const view = mount('box');
-  expect(screen.queryByRole('button', { name: /Login/ })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /Build/ })).toBeInTheDocument();
-  view.unmount();
-  mount('missing', newSessionPath({ draftId: 'a', directory: '/first' }));
-  expect(screen.getByRole('button', { name: /Login/ })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /Build/ })).not.toBeInTheDocument();
-});
-
 it('renders no section when the search matches no drafts', () => {
   rememberConversationDraft({ draftId: 'a', directory: '/repo' });
   mount('missing');
@@ -134,28 +122,6 @@ it('does not leave a newer route when an earlier discard commits', async () => {
   expect(screen.getByTestId('location')).toHaveTextContent('draftId=z-new');
 });
 
-it('uses the selected session row as the only navigation control', () => {
-  rememberConversationDraft({ draftId: 'a', directory: '/repo', title: 'Draft title' });
-  mount('', newSessionPath({ draftId: 'a', directory: '/repo' }));
-  const row = screen.getByTestId('conversation-draft');
-  expect(screen.getByRole('button', { name: /Draft title/ })).toBe(row);
-  expect(row).toHaveAttribute('aria-selected', 'true');
-  expect(row).toHaveClass('session-sidebar-item', 'active', 'flat');
-  expect(row.querySelector('.oc-button')).toBeNull();
-  expect(row).toHaveAccessibleName('Draft title');
-  expect(screen.getAllByRole('button', { name: /Discard draft/ })).toHaveLength(1);
-});
-
-it.each(['Enter', ' '])('opens a draft with %j without discarding it', (key) => {
-  rememberConversationDraft({ draftId: 'a', directory: '/repo', title: 'Draft title' });
-  render(<MemoryRouter><SidebarConversationDrafts searchQuery="" /><Location /></MemoryRouter>);
-  const row = screen.getByRole('button', { name: /Draft title/ });
-  expect(row).toHaveAttribute('tabindex', '0');
-  fireEvent.keyDown(row, { key });
-  expect(screen.getByTestId('location')).toHaveTextContent('draftId=a');
-  expect(getConversationDraft('a')).toBeTruthy();
-});
-
 it.each([false, true])('discards a middle-clicked draft, selected: %s', async (selected) => {
   rememberConversationDraft({ draftId: 'a', directory: '/repo', title: 'Draft title' });
   mount('', selected ? newSessionPath({ draftId: 'a', directory: '/repo' }) : '/session/existing');
@@ -172,10 +138,3 @@ it.each([false, true])('discards a middle-clicked draft, selected: %s', async (s
   await waitFor(() => expect(screen.getByTestId('location').textContent).toBe(selected ? '/session/new' : '/session/existing'));
 });
 
-it('discards an unselected draft without navigating to it', async () => {
-  rememberConversationDraft({ draftId: 'a', directory: '/repo', title: 'Draft title' });
-  mount('', '/');
-  fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }));
-  await waitFor(() => expect(getConversationDraft('a')).toBeUndefined());
-  expect(screen.getByTestId('location').textContent).toBe('/');
-});

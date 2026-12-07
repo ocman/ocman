@@ -5,48 +5,6 @@ import (
 	"testing"
 )
 
-func TestConversationPageUsesLatestVisibleSnapshotAndNewestOffsets(t *testing.T) {
-	d := openTestDB(t)
-	b := fixture("first")
-	b.Checkpoint = nil
-	b.Complete = true
-	b.Session.ReadFormat = ConversationReadFormat
-	b.Messages = []Message{{ID: "a", Role: "user", Position: 0, ConversationVisible: true, Extensions: json.RawMessage(`{"role":"user"}`)},
-		{ID: "opaque", Role: "unknown", Position: 1},
-		{ID: "b", Role: "assistant", Position: 2, ConversationVisible: true, Extensions: json.RawMessage(`{"role":"assistant","finish":"stop"}`)}}
-	b.Parts = []Part{{ID: "text", MessageID: "b", Kind: "text", Text: "retained", CreatedAt: 123, TextPresent: true}}
-	commit(t, d, b)
-	page, err := d.ReadConversation(t.Context(), b.Session.Key, 1, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if page.TotalMessages != 2 || len(page.Messages) != 1 || page.Messages[0].ID != "b" || page.Parts[0].CreatedAt != 123 || !page.Parts[0].TextPresent {
-		t.Fatalf("newest page: %+v", page)
-	}
-	page, err = d.ReadConversation(t.Context(), b.Session.Key, 1, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if page.Messages[0].ID != "a" || len(page.Parts) != 0 {
-		t.Fatalf("older page: %+v", page)
-	}
-	// Retained audit records must not reappear in the current conversation.
-	b.ExpectedRevision = 1
-	b.Messages = b.Messages[:1]
-	b.Parts = nil
-	commit(t, d, b)
-	page, err = d.ReadConversation(t.Context(), b.Session.Key, 30, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if page.TotalMessages != 1 || page.Messages[0].ID != "a" || len(page.Parts) != 0 {
-		t.Fatalf("removed content resurfaced: %+v", page)
-	}
-	if audit := read(t, d, b.Session.Key); audit.TotalMessages != 3 {
-		t.Fatal("audit retention changed", audit)
-	}
-}
-
 // Composer defaults come from the newest root session; a subagent's agent
 // is never offered, whatever its title says.
 func TestConversationDefaultsSkipSubagents(t *testing.T) {

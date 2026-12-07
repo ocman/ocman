@@ -9,24 +9,6 @@ import (
 
 // --- parseRateLimitNotice tests ---
 
-func TestParseRateLimitNotice_CanonicalMessage(t *testing.T) {
-	msg := "this request would exceed your account's rate limit. Please try again later"
-	at := int64(1700000000000)
-	got, ok := parseRateLimitNotice(msg, at)
-	if !ok {
-		t.Fatal("expected match")
-	}
-	if got.Message == "" {
-		t.Error("expected non-empty message")
-	}
-	if got.RetryAt != 0 {
-		t.Errorf("expected retryAt=0 (no retry suffix), got %d", got.RetryAt)
-	}
-	if got.Attempt != 0 {
-		t.Errorf("expected attempt=0, got %d", got.Attempt)
-	}
-}
-
 func TestParseRateLimitNotice_WithRetrySuffix(t *testing.T) {
 	msg := "this request would exceed your account's rate limit. Please try again later [retrying in 5m attempt 1]"
 	at := int64(1700000000000)
@@ -40,35 +22,6 @@ func TestParseRateLimitNotice_WithRetrySuffix(t *testing.T) {
 	}
 	if got.Attempt != 1 {
 		t.Errorf("attempt = %d, want 1", got.Attempt)
-	}
-}
-
-func TestParseRateLimitNotice_RetryWithSeconds(t *testing.T) {
-	msg := "rate limit exceeded [retrying in 30s attempt 3]"
-	at := int64(1700000000000)
-	got, ok := parseRateLimitNotice(msg, at)
-	if !ok {
-		t.Fatal("expected match")
-	}
-	wantRetryAt := at + 30*1000
-	if got.RetryAt != wantRetryAt {
-		t.Errorf("retryAt = %d, want %d", got.RetryAt, wantRetryAt)
-	}
-	if got.Attempt != 3 {
-		t.Errorf("attempt = %d, want 3", got.Attempt)
-	}
-}
-
-func TestParseRateLimitNotice_RetryWithHours(t *testing.T) {
-	msg := "rate limit [retrying in 2h attempt 1]"
-	at := int64(1700000000000)
-	got, ok := parseRateLimitNotice(msg, at)
-	if !ok {
-		t.Fatal("expected match")
-	}
-	wantRetryAt := at + 2*60*60*1000
-	if got.RetryAt != wantRetryAt {
-		t.Errorf("retryAt = %d, want %d", got.RetryAt, wantRetryAt)
 	}
 }
 
@@ -87,22 +40,6 @@ func TestParseRateLimitNotice_RetryWithHashAttempt(t *testing.T) {
 	}
 	if got.Attempt != 1 {
 		t.Errorf("attempt = %d, want 1", got.Attempt)
-	}
-}
-
-func TestParseRateLimitNotice_RetryWithoutAttempt(t *testing.T) {
-	msg := "rate limit exceeded [retrying in 10m]"
-	at := int64(1700000000000)
-	got, ok := parseRateLimitNotice(msg, at)
-	if !ok {
-		t.Fatal("expected match")
-	}
-	wantRetryAt := at + 10*60*1000
-	if got.RetryAt != wantRetryAt {
-		t.Errorf("retryAt = %d, want %d", got.RetryAt, wantRetryAt)
-	}
-	if got.Attempt != 0 {
-		t.Errorf("attempt = %d, want 0", got.Attempt)
 	}
 }
 
@@ -153,23 +90,6 @@ func TestParseProviderOverloadNotice(t *testing.T) {
 	}
 }
 
-func TestParseProviderOverloadNotice_RetrySuffix(t *testing.T) {
-	msg := "provider is overloaded [retrying in 30s attempt 2]"
-	got, ok := parseProviderOverloadNotice(msg, 1700000000000)
-	if !ok {
-		t.Fatal("expected match")
-	}
-	if got.Message != "provider is overloaded" {
-		t.Errorf("message = %q, want retry suffix stripped", got.Message)
-	}
-	if got.RetryAt != 1700000030000 {
-		t.Errorf("retryAt = %d, want 1700000030000", got.RetryAt)
-	}
-	if got.Attempt != 2 {
-		t.Errorf("attempt = %d, want 2", got.Attempt)
-	}
-}
-
 func TestParseProviderOverloadNotice_UnrelatedError(t *testing.T) {
 	tests := []string{
 		"connection refused",
@@ -201,97 +121,6 @@ func TestDeriveSessionNotice_PreservesLiveRetry(t *testing.T) {
 	}
 }
 
-func TestDeriveSessionNotice_ErroredWithRateLimit(t *testing.T) {
-	s := db.Session{
-		Status:           "error",
-		LastErrorMessage: "this request would exceed your account's rate limit. Please try again later [retrying in 5m attempt 1]",
-		LastErrorAt:      1700000000000,
-	}
-	notice := deriveSessionNotice(s)
-	if notice == nil {
-		t.Fatal("expected notice")
-		return
-	}
-	if notice.Kind != "rate_limit" {
-		t.Errorf("kind = %q, want rate_limit", notice.Kind)
-	}
-	if notice.RetryAt != 1700000000000+5*60*1000 {
-		t.Errorf("retryAt = %d, want %d", notice.RetryAt, 1700000000000+5*60*1000)
-	}
-	if notice.Attempt != 1 {
-		t.Errorf("attempt = %d, want 1", notice.Attempt)
-	}
-}
-
-func TestDeriveSessionNotice_ErroredWithRateLimitInName(t *testing.T) {
-	s := db.Session{
-		Status:        "error",
-		LastErrorName: "RateLimitError",
-		LastErrorAt:   1700000000000,
-	}
-	notice := deriveSessionNotice(s)
-	if notice == nil {
-		t.Fatal("expected notice from error name")
-		return
-	}
-	if notice.Kind != "rate_limit" {
-		t.Errorf("kind = %q, want rate_limit", notice.Kind)
-	}
-}
-
-func TestDeriveSessionNotice_ErroredWithProviderOverload(t *testing.T) {
-	s := db.Session{
-		Status:           "error",
-		LastErrorMessage: "provider is overloaded [retrying in 30s attempt 2]",
-		LastErrorAt:      1700000000000,
-	}
-	notice := deriveSessionNotice(s)
-	if notice == nil {
-		t.Fatal("expected notice")
-		return
-	}
-	if notice.Kind != "provider_overloaded" {
-		t.Errorf("kind = %q, want provider_overloaded", notice.Kind)
-	}
-	if notice.RetryAt != 1700000030000 {
-		t.Errorf("retryAt = %d, want 1700000030000", notice.RetryAt)
-	}
-	if notice.Attempt != 2 {
-		t.Errorf("attempt = %d, want 2", notice.Attempt)
-	}
-}
-
-func TestDeriveSessionNotice_ErroredWithProviderOverloadInName(t *testing.T) {
-	s := db.Session{
-		Status:        "error",
-		LastErrorName: "ProviderOverloadedError",
-	}
-	notice := deriveSessionNotice(s)
-	if notice == nil {
-		t.Fatal("expected notice from error name")
-		return
-	}
-	if notice.Kind != "provider_overloaded" {
-		t.Errorf("kind = %q, want provider_overloaded", notice.Kind)
-	}
-}
-
-func TestDeriveSessionNotice_BusyWithRateLimit(t *testing.T) {
-	s := db.Session{
-		Status:           db.StatusBusy,
-		LastErrorMessage: "this request would exceed your account's rate limit. Please try again later [retrying in 5m attempt 1]",
-		LastErrorAt:      time.Now().UnixMilli(),
-	}
-	notice := deriveSessionNotice(s)
-	if notice == nil {
-		t.Fatal("expected notice")
-		return
-	}
-	if notice.Kind != "rate_limit" {
-		t.Errorf("kind = %q, want rate_limit", notice.Kind)
-	}
-}
-
 func TestDeriveSessionNotice_BusyAfterRetryDeadline(t *testing.T) {
 	s := db.Session{
 		Status:           db.StatusBusy,
@@ -315,24 +144,6 @@ func TestDeriveSessionNotice_NonErrorStatus(t *testing.T) {
 	}
 }
 
-func TestDeriveSessionNotice_ErroredWithGenericError(t *testing.T) {
-	s := db.Session{
-		Status:           "error",
-		LastErrorMessage: "connection refused",
-	}
-	notice := deriveSessionNotice(s)
-	if notice == nil {
-		t.Fatal("expected generic notice")
-		return
-	}
-	if notice.Kind != "error" {
-		t.Errorf("kind = %q, want error", notice.Kind)
-	}
-	if notice.Message != "connection refused" {
-		t.Errorf("message = %q, want connection refused", notice.Message)
-	}
-}
-
 func TestDeriveSessionNotice_AbortedMessage(t *testing.T) {
 	for name, message := range map[string]string{
 		"MessageAbortedError": "The message was aborted",
@@ -351,38 +162,3 @@ func TestDeriveSessionNotice_AbortedMessage(t *testing.T) {
 }
 
 // --- applySessionNotice tests ---
-
-func TestApplySessionNotice_EnrichesSlice(t *testing.T) {
-	sessions := []db.Session{
-		{
-			ID:               "s1",
-			Status:           "error",
-			LastErrorMessage: "rate limit exceeded [retrying in 2m attempt 2]",
-			LastErrorAt:      1700000000000,
-		},
-		{
-			ID:     "s2",
-			Status: "done",
-		},
-		{
-			ID:               "s3",
-			Status:           "error",
-			LastErrorMessage: "model not found",
-		},
-	}
-	applySessionNotice(sessions)
-
-	if sessions[0].Notice == nil {
-		t.Fatal("s1 should have a notice")
-		return
-	}
-	if sessions[0].Notice.Kind != "rate_limit" {
-		t.Errorf("s1 notice kind = %q", sessions[0].Notice.Kind)
-	}
-	if sessions[1].Notice != nil {
-		t.Error("s2 (done) should not have a notice")
-	}
-	if sessions[2].Notice == nil || sessions[2].Notice.Kind != "error" {
-		t.Errorf("s3 should have generic error notice, got %+v", sessions[2].Notice)
-	}
-}

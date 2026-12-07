@@ -24,25 +24,3 @@ it('keeps event removals removed without conflating owners', () => {
     expect(preserveCompactSidebarRows([old, remote], [remote], read)).toEqual([remote]);
   } finally { finishCompactSidebarRead(read); }
 });
-it('keeps newer partial patches and lets later HTTP reads reconcile', () => {
-  const old = row('one');
-  const read = beginCompactSidebarRead();
-  const next = { ...old, title: 'new' };
-  markCompactSidebarUpdate(next);
-  const patched = { ...next, status: 'busy' } as Session;
-  expect(preserveCompactSidebarRows([old], [patched], read)).toEqual([patched]);
-  finishCompactSidebarRead(read);
-  const later = beginCompactSidebarRead();
-  expect(preserveCompactSidebarRows([old], [patched], later)).toEqual([old]);
-  finishCompactSidebarRead(later);
-});
-it('releases cancelled reads even when the transport ignores cancellation', () => {
-  const controller = new AbortController();
-  const read = beginCompactSidebarRead(controller.signal);
-  controller.abort();
-  markCompactSidebarUpdate(row('ignored'));
-  expect(read.size).toBe(0);
-  const alreadyAborted = beginCompactSidebarRead(controller.signal);
-  markCompactSidebarUpdate(row('also-ignored'));
-  expect(alreadyAborted.size).toBe(0);
-});

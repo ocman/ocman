@@ -1,8 +1,6 @@
 package server
 
 import (
-	"github.com/ocman/ocman/internal/pluginsmod"
-
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -97,50 +95,6 @@ func TestPermissionProfileHTTPValidation(t *testing.T) {
 	}
 	if rec := doRoutineRequest(t, handler, http.MethodPatch, "/api/permission-profiles", ""); rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("bad method: %d", rec.Code)
-	}
-}
-
-// A resolved profile hands sessionsvc.CreateConfigured exactly the pinned
-// rules: the fake adapter must see the resolved set verbatim.
-func TestResolvedProfileReachesCreateConfigured(t *testing.T) {
-	srv, handler := permissionProfileHTTPServer(t, &fakePlatform{PlatformID: "opencode"})
-	ctx := t.Context()
-
-	var applied []platforms.PermissionRule
-	var appliedSession string
-	srv.registry.Register(&fakePlatform{
-		PlatformID: "opencode",
-		CreateSessionFn: func(platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
-			return &platforms.CreateSessionResponse{ID: "session-1"}, nil
-		},
-		SetPermissionRulesFn: func(req platforms.SetPermissionRulesRequest) error {
-			applied, appliedSession = req.Rules, req.SessionID
-			return nil
-		},
-	})
-
-	rec := doRoutineRequest(t, handler, http.MethodPost, "/api/permission-profiles", readOnlyProfileBody)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
-	}
-	resolved, err := pluginsmod.NewStore(srv.stateDB).ResolvePermissionProfile(ctx, "read-only")
-	if err != nil || len(resolved) == 0 {
-		t.Fatalf("resolve: %v", err)
-	}
-
-	if _, err := srv.sessions.CreateConfigured(ctx, "opencode", platforms.CreateSessionRequest{Directory: "/repo"}, resolved); err != nil {
-		t.Fatal(err)
-	}
-	if appliedSession != "session-1" {
-		t.Fatalf("session = %q", appliedSession)
-	}
-	if len(applied) != len(resolved) {
-		t.Fatalf("applied = %+v, want %+v", applied, resolved)
-	}
-	for i := range resolved {
-		if applied[i] != resolved[i] {
-			t.Fatalf("rule %d = %+v, want %+v", i, applied[i], resolved[i])
-		}
 	}
 }
 

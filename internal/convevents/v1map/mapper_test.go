@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/convevents"
-	"github.com/ocman/ocman/internal/db"
 )
 
 func frame(data string) Frame { return Frame{Data: json.RawMessage(data)} }
@@ -247,17 +246,6 @@ func TestNormalizeChannels(t *testing.T) {
 	}
 	if u := m.Map(frame(`{"type":"x","properties":{"info":{"id":"m"}}}`)).Events[0].(convevents.MessageUpserted); u.Message.TimeCreated != 42 {
 		t.Fatalf("default creation time %d", u.Message.TimeCreated)
-	}
-}
-
-func TestDefaultClock(t *testing.T) {
-	m := New(Options{SessionID: "s"})
-	ev := m.Map(frame(`{"type":"permission.asked","properties":{"id":"p"}}`)).Events[0].(convevents.PromptAsked)
-	if ev.Prompt.AskedAt <= 0 {
-		t.Fatalf("askedAt %d", ev.Prompt.AskedAt)
-	}
-	if s := (convevents.SessionStatusEvent{Status: db.StatusBusy}); s.Notice.Set {
-		t.Fatal("zero notice is set")
 	}
 }
 

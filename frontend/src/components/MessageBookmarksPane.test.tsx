@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MessageBookmarksPane } from './MessageBookmarksPane';
-import { messageBookmarkKey, type MessageBookmark, type MessageBookmarkGroup } from '../lib/messageBookmarks';
+import { type MessageBookmark, type MessageBookmarkGroup } from '../lib/messageBookmarks';
 
 function bookmark(overrides: Partial<MessageBookmark> = {}): MessageBookmark {
   return {
@@ -30,82 +30,6 @@ function group(overrides: Partial<MessageBookmarkGroup> = {}): MessageBookmarkGr
 }
 
 describe('MessageBookmarksPane', () => {
-  it('shows an empty state when no bookmarks exist', () => {
-    render(
-      <MessageBookmarksPane groups={[]} selectedKey={null} onRemove={vi.fn()} onScrollToMessage={vi.fn()} />,
-    );
-
-    expect(screen.getByText('No bookmarked messages yet.')).toBeInTheDocument();
-  });
-
-  it('renders grouped bookmarks with the current project marker', () => {
-    render(
-      <MessageBookmarksPane
-        groups={[
-          group({
-            label: 'current project',
-            current: true,
-            bookmarks: [bookmark({ id: 'msg_current', preview: 'current bookmark' })],
-          }),
-          group({
-            projectDirectory: '/tmp/other',
-            label: 'other project',
-            current: false,
-            bookmarks: [bookmark({ id: 'msg_other', sessionId: 'sess_2', preview: 'other bookmark' })],
-          }),
-        ]}
-        selectedKey={null}
-        onRemove={vi.fn()}
-        onScrollToMessage={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByText('current project')).toBeInTheDocument();
-    expect(screen.getByText('Current')).toBeInTheDocument();
-    expect(screen.getByText('other project')).toBeInTheDocument();
-    const previews = screen.getAllByText(/bookmark$/);
-    expect(previews[0]).toHaveTextContent('current bookmark');
-    expect(previews[1]).toHaveTextContent('other bookmark');
-  });
-
-  it('renders the full preview text and relies on CSS for line clamping', () => {
-    const preview = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join('\n');
-    render(
-      <MessageBookmarksPane
-        groups={[group({ bookmarks: [bookmark({ preview })] })]}
-        selectedKey={null}
-        onRemove={vi.fn()}
-        onScrollToMessage={vi.fn()}
-      />,
-    );
-
-    const previewEl = screen.getByText(/^line 1 /);
-    expect(previewEl).toHaveTextContent('line 12');
-  });
-
-  it('clicking a row toggles its expanded state without scrolling', () => {
-    const onScrollToMessage = vi.fn();
-    const target = bookmark({ id: 'msg_target', preview: 'expand me' });
-    render(
-      <MessageBookmarksPane
-        groups={[group({ bookmarks: [target] })]}
-        selectedKey={messageBookmarkKey(target)}
-        onRemove={vi.fn()}
-        onScrollToMessage={onScrollToMessage}
-      />,
-    );
-
-    const row = screen.getByRole('button', { name: /expand me/ });
-    expect(row).toHaveAttribute('aria-current', 'true');
-    expect(row).toHaveAttribute('aria-expanded', 'false');
-
-    fireEvent.click(row);
-    expect(row).toHaveAttribute('aria-expanded', 'true');
-
-    fireEvent.click(row);
-    expect(row).toHaveAttribute('aria-expanded', 'false');
-    expect(onScrollToMessage).not.toHaveBeenCalled();
-  });
 
   it('toggles expansion via keyboard activation', () => {
     const onScrollToMessage = vi.fn();

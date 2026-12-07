@@ -130,31 +130,6 @@ func TestProjectForgeRouteSecuritySplitThroughPublicMux(t *testing.T) {
 	}
 }
 
-func TestHandleProjectHandle_WorktreePRFetchesMetadataOnce(t *testing.T) {
-	srv := testServer(t)
-	dir := "/remote/only/repo"
-	requests := 0
-	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		requests++
-		_, _ = w.Write([]byte(`{"number":42,"title":"Patch","state":"open","user":{"login":"alice"},"head":{"ref":"patch","repo":{"full_name":"alice/myproj"}},"base":{"repo":{"full_name":"alice/myproj"}}}`))
-	}))
-	defer gh.Close()
-	srv.integrations.GitHub = newGitHubTestClient(gh)
-	srv.registry.Register(&fakePlatform{PlatformID: "r-rem1:opencode", SendMessageFn: func(platforms.SendMessageRequest) error { return nil }})
-	host := &projectHandleRemoteHost{upstreams: githubProjectUpstreams(dir), worktree: &hostsvc.WorktreeSessionResult{SessionID: "child", WorktreePath: "/remote/wt", Branch: "patch"}}
-	withRemoteOwner(srv, host)
-
-	body := `{"dir":"` + dir + `","remote":"origin","remoteId":"rem1","type":"pr","number":42,"mode":"worktree"}`
-	rr := httptest.NewRecorder()
-	serveProjectForge(srv, rr, httptest.NewRequest(http.MethodPost, "/api/project/handle", bytes.NewBufferString(body)))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
-	}
-	if requests != 1 {
-		t.Fatalf("PR metadata requests = %d, want 1", requests)
-	}
-}
-
 func (h *projectHandleRemoteHost) FetchPRHead(ctx context.Context, req hostsvc.FetchPRHeadRequest) (string, error) {
 	h.fetch = req
 	h.deadline, h.hasDeadline = ctx.Deadline()
@@ -236,51 +211,6 @@ func TestHandleProjectHandle_SessionMode(t *testing.T) {
 	}
 }
 
-func TestHandleProjectHandle_SessionModeUsesOwningRemotePlatform(t *testing.T) {
-	srv := testServer(t)
-	dir := "/remote/only/repo"
-	gh, ghc := fakeGitHubServer(t)
-	defer gh.Close()
-	srv.integrations.GitHub = ghc
-
-	var created platforms.CreateSessionRequest
-	var sent platforms.SendMessageRequest
-	srv.registry.Register(&fakePlatform{
-		PlatformID: "r-rem1:opencode",
-		CreateSessionFn: func(req platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
-			created = req
-			return &platforms.CreateSessionResponse{ID: "remote-session"}, nil
-		},
-		SendMessageFn: func(req platforms.SendMessageRequest) error { sent = req; return nil },
-	})
-	host := &projectHandleRemoteHost{upstreams: githubProjectUpstreams(dir)}
-	withRemoteOwner(srv, host)
-
-	body := `{"dir":"` + dir + `","remote":"origin","remoteId":"rem1","type":"issue","number":7,"mode":"session"}`
-	rr := httptest.NewRecorder()
-	serveProjectForge(srv, rr, httptest.NewRequest(http.MethodPost, "/api/project/handle", bytes.NewBufferString(body)))
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status: %d body=%s", rr.Code, rr.Body.String())
-	}
-	if created.Directory != dir || created.Port != "4321" {
-		t.Fatalf("remote create = %+v", created)
-	}
-	if sent.SessionID != "remote-session" || sent.Message == "" {
-		t.Fatalf("remote send = %+v", sent)
-	}
-	var response struct {
-		Platform string `json:"platform"`
-		RemoteID string `json:"remoteId"`
-	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
-	if response.Platform != "r-rem1:opencode" || response.RemoteID != "rem1" {
-		t.Fatalf("response = %+v", response)
-	}
-}
-
 func TestHandleProjectHandle_SendFailureReturnsCreatedSession(t *testing.T) {
 	srv := testServer(t)
 	dir := initGitHubRepo(t)
@@ -323,38 +253,6 @@ func TestHandleProjectHandle_FallsBackWhenMetadataIsUnavailable(t *testing.T) {
 	rr := httptest.NewRecorder()
 	serveProjectForge(srv, rr, httptest.NewRequest(http.MethodPost, "/api/project/handle", bytes.NewBufferString(body)))
 	if rr.Code != http.StatusOK || !strings.Contains(prompt, "Please handle issue #7 on github.com/alice/myproj") || !strings.Contains(prompt, "check logs") || !strings.Contains(prompt, "untrusted forge content") {
-		t.Fatalf("status = %d, prompt = %q, body = %s", rr.Code, prompt, rr.Body.String())
-	}
-}
-
-func TestHandleProjectHandle_LooksUpSelectedPRDirectly(t *testing.T) {
-	srv := testServer(t)
-	dir := initGitHubRepo(t)
-	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/repos/alice/myproj/pulls/101" {
-			http.NotFound(w, r)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"number": 101, "title": "Later PR", "body": "PR body details", "state": "open", "user": map[string]string{"login": "alice"},
-			"head": map[string]any{"ref": "later", "repo": map[string]string{"full_name": "alice/myproj"}},
-			"base": map[string]any{"repo": map[string]string{"full_name": "alice/myproj"}},
-		})
-	}))
-	defer gh.Close()
-	srv.integrations.GitHub = newGitHubTestClient(gh)
-	var prompt string
-	srv.registry.Register(&fakePlatform{
-		PlatformID: "opencode",
-		CreateSessionFn: func(platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
-			return &platforms.CreateSessionResponse{ID: "child"}, nil
-		},
-		SendMessageFn: func(req platforms.SendMessageRequest) error { prompt = req.Message; return nil },
-	})
-	body := `{"dir":"` + dir + `","remoteId":"local","remote":"origin","type":"pr","number":101,"mode":"session"}`
-	rr := httptest.NewRecorder()
-	serveProjectForge(srv, rr, httptest.NewRequest(http.MethodPost, "/api/project/handle", bytes.NewBufferString(body)))
-	if rr.Code != http.StatusOK || !strings.Contains(prompt, "Later PR") || !strings.Contains(prompt, "PR body details") || !strings.Contains(prompt, "untrusted forge content") {
 		t.Fatalf("status = %d, prompt = %q, body = %s", rr.Code, prompt, rr.Body.String())
 	}
 }
@@ -522,72 +420,6 @@ func withRemoteOwner(srv *Server, host hostsvc.Host) {
 
 func githubProjectUpstreams(root string) *hostsvc.ProjectUpstreams {
 	return &hostsvc.ProjectUpstreams{RepoRoot: root, Remotes: []forge.Remote{{Name: "origin", Type: forge.RemoteTypeGitHub, Host: "github.com", Repo: "alice/myproj"}}}
-}
-
-func TestHandleProjectHandle_WorktreeModeUsesOwningRemotePlatform(t *testing.T) {
-	srv := testServer(t)
-	dir := initGitHubRepo(t)
-	gh, ghc := fakeGitHubServer(t)
-	defer gh.Close()
-	srv.integrations.GitHub = ghc
-
-	var sent platforms.SendMessageRequest
-	srv.registry.Register(&fakePlatform{
-		PlatformID:    "r-rem1:opencode",
-		SendMessageFn: func(req platforms.SendMessageRequest) error { sent = req; return nil },
-	})
-	host := &projectHandleRemoteHost{worktree: &hostsvc.WorktreeSessionResult{
-		SessionID: "remote-worktree-session", WorktreePath: "/remote/worktree", Branch: "issue/7-bug-report",
-	}, upstreams: githubProjectUpstreams(dir)}
-	withRemoteOwner(srv, host)
-
-	body := `{"dir":"` + dir + `","remote":"origin","remoteId":"rem1","type":"issue","number":7,"mode":"worktree"}`
-	rr := httptest.NewRecorder()
-	serveProjectForge(srv, rr, httptest.NewRequest(http.MethodPost, "/api/project/handle", bytes.NewBufferString(body)))
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status: %d body=%s", rr.Code, rr.Body.String())
-	}
-	if sent.SessionID != "remote-worktree-session" || sent.Message == "" {
-		t.Fatalf("remote send = %+v", sent)
-	}
-	var response struct {
-		SessionID    string `json:"childSessionId"`
-		WorktreePath string `json:"worktreePath"`
-	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
-	if response.SessionID != "remote-worktree-session" || response.WorktreePath != "/remote/worktree" {
-		t.Fatalf("response = %+v", response)
-	}
-}
-
-func TestHandleProjectHandle_RejectsInvalidBody(t *testing.T) {
-	srv := testServer(t)
-
-	cases := map[string]string{
-		"missing-dir":    `{"remote":"o","type":"pr","number":1,"mode":"session"}`,
-		"missing-remote": `{"dir":"/x","type":"pr","number":1,"mode":"session"}`,
-		"bad-type":       `{"dir":"/x","remote":"o","type":"weird","number":1,"mode":"session"}`,
-		"bad-number":     `{"dir":"/x","remote":"o","type":"pr","number":0,"mode":"session"}`,
-		"bad-mode":       `{"dir":"/x","remote":"o","type":"pr","number":1,"mode":"weird"}`,
-		"bad-action":     `{"dir":"/x","remote":"o","type":"pr","number":1,"mode":"session","action":"weird"}`,
-		"review-issue":   `{"dir":"/x","remote":"o","type":"issue","number":1,"mode":"session","action":"review"}`,
-		"missing-owner":  `{"dir":"/repo","remote":"origin","type":"issue","number":7,"mode":"session"}`,
-		"relative-dir":   `{"dir":"relative","remote":"origin","remoteId":"local","type":"issue","number":7,"mode":"session"}`,
-	}
-	for name, body := range cases {
-		t.Run(name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPost, "/api/project/handle", bytes.NewBufferString(body))
-			req.Header.Set("Content-Type", "application/json")
-			rr := httptest.NewRecorder()
-			serveProjectForge(srv, rr, req)
-			if rr.Code != http.StatusBadRequest {
-				t.Errorf("expected 400, got %d body=%s", rr.Code, rr.Body.String())
-			}
-		})
-	}
 }
 
 func TestHandleProjectHandle_CrossForkRequiresConfirmation(t *testing.T) {

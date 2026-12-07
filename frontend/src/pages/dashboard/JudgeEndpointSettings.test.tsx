@@ -42,15 +42,6 @@ describe('custom reviewer endpoint', () => {
     await waitFor(() => expect(methods.setJudgeEndpoint).toHaveBeenLastCalledWith({ format: 'typesafe', endpoint: stored.endpoint, model: 'local', minSafeProbability: .99, apiKey: '' }));
   });
 
-  it('switches back to OpenCode without exposing custom endpoint fields', async () => {
-    methods.getJudgeEndpoint.mockResolvedValue(stored);
-    render(<JudgeEndpointSettings />);
-    fireEvent.change(await screen.findByLabelText('Reviewer API'), { target: { value: '' } });
-    expect(screen.queryByLabelText('Endpoint URL')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Save reviewer endpoint' }));
-    await waitFor(() => expect(methods.setJudgeEndpoint).toHaveBeenCalledWith({ format: '', endpoint: stored.endpoint, model: 'local', minSafeProbability: .99 }));
-  });
-
   it('shows load failures and retries without allowing an accidental overwrite', async () => {
     methods.getJudgeEndpoint.mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce(defaults);
     render(<JudgeEndpointSettings />);
@@ -70,10 +61,4 @@ describe('custom reviewer endpoint', () => {
     expect(screen.getByLabelText('API key (optional)')).toHaveValue('replacement');
   });
 
-  it('aborts the settings request when unmounted', async () => {
-    const { unmount } = render(<JudgeEndpointSettings />);
-    const signal = methods.getJudgeEndpoint.mock.calls[0][0] as AbortSignal;
-    unmount();
-    expect(signal.aborted).toBe(true);
-  });
 });

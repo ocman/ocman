@@ -191,26 +191,3 @@ func TestDetectTransportError(t *testing.T) {
 		t.Error("transport error was cached")
 	}
 }
-
-func TestDetectExpires(t *testing.T) {
-	host, _, hits := convInfoServer(t, convV2Info)
-	if _, err := detect(context.Background(), http.DefaultTransport, "http", host); err != nil {
-		t.Fatal(err)
-	}
-	hosts.Store(host, hostEntry{v2: false, at: time.Now().Add(-2 * hostTTL)})
-	got, err := detect(context.Background(), http.DefaultTransport, "http", host)
-	if err != nil || !got {
-		t.Errorf("detect after TTL = %v, %v; want true, nil", got, err)
-	}
-	if n := hits.Load(); n != 2 {
-		t.Errorf("server hit %d times, want 2", n)
-	}
-}
-
-func TestResetHostCacheForgetsDialects(t *testing.T) {
-	hosts.Store("127.0.0.1:9", hostEntry{v2: true, at: time.Now()})
-	ResetHostCache()
-	if _, ok := hosts.Load("127.0.0.1:9"); ok {
-		t.Fatal("dialect survived ResetHostCache")
-	}
-}

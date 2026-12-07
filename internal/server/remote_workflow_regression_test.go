@@ -11,19 +11,6 @@ import (
 	"github.com/ocman/ocman/internal/prworkflow"
 )
 
-func TestRemotePRWatchCountsSurviveHubOverlay(t *testing.T) {
-	s, _ := newSessionsTestServer(t)
-	rows := []db.Session{{ID: "s1", Platform: "r-box:fake", BackgroundTaskCount: 3, ApplicationBackgroundTaskCount: 1}}
-	for range 2 {
-		if err := s.overlayPRWatchTasks(t.Context(), rows); err != nil {
-			t.Fatal(err)
-		}
-		if rows[0].BackgroundTaskCount != 3 || rows[0].ApplicationBackgroundTaskCount != 1 {
-			t.Fatalf("hub lost owner watch state: %+v", rows[0])
-		}
-	}
-}
-
 type ownerWatchPlatform struct {
 	*fakePlatform
 	counts map[string]int

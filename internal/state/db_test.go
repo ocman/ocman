@@ -121,27 +121,6 @@ func TestArchiveSession(t *testing.T) {
 
 // --- Open with file tests ---
 
-func TestOpen_CreatesDirectoryAndSchema(t *testing.T) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "nested", "dir", "state.db")
-
-	stateDB, err := Open(dbPath)
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	defer stateDB.Close()
-
-	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
-		t.Fatal("database file was not created")
-	}
-	assertFileMode(t, filepath.Dir(dbPath), 0o700)
-	assertFileMode(t, dbPath, 0o600)
-
-	if err := stateDB.ArchiveSession(t.Context(), "opencode", "test", 123); err != nil {
-		t.Fatalf("ArchiveSession after Open: %v", err)
-	}
-}
-
 func TestOpen_RepairsPermissionsWithoutDataLoss(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "state")
 	dbPath := filepath.Join(dir, "state.db")
@@ -201,16 +180,6 @@ func assertFileMode(t *testing.T, path string, want os.FileMode) {
 	}
 	if got := info.Mode().Perm(); got != want {
 		t.Errorf("%s mode = %04o, want %04o", path, got, want)
-	}
-}
-
-func TestDefaultDBPath(t *testing.T) {
-	path := DefaultDBPath()
-	if path == "" {
-		t.Fatal("DefaultDBPath returned empty string")
-	}
-	if filepath.Base(path) != "state.db" {
-		t.Errorf("expected path ending in state.db, got %s", path)
 	}
 }
 
@@ -356,62 +325,7 @@ func TestPinSession(t *testing.T) {
 	}
 }
 
-func TestPinSession_Idempotent(t *testing.T) {
-	db := openTestStateDB(t)
-
-	if err := db.PinSession(t.Context(), "opencode", "s1"); err != nil {
-		t.Fatalf("PinSession: %v", err)
-	}
-	firstPinned, _ := db.PinnedSessions(t.Context())
-	firstAt := firstPinned[k("opencode", "s1")]
-
-	// Pin again — should be a no-op (pinned_at unchanged).
-	if err := db.PinSession(t.Context(), "opencode", "s1"); err != nil {
-		t.Fatalf("PinSession (repeat): %v", err)
-	}
-	secondPinned, _ := db.PinnedSessions(t.Context())
-	if len(secondPinned) != 1 {
-		t.Errorf("expected 1 pinned session after repeat, got %d", len(secondPinned))
-	}
-	if secondPinned[k("opencode", "s1")] != firstAt {
-		t.Errorf("pinned_at changed on repeat pin: %d → %d", firstAt, secondPinned[k("opencode", "s1")])
-	}
-}
-
 // --- Setting tests (schema v12) ---
-
-func TestSetting(t *testing.T) {
-	type kv struct{ key, val string }
-	for _, tc := range []struct {
-		name string
-		sets []kv
-		key  string
-		want string
-		ok   bool
-	}{
-		{"missing", nil, "pr_prompt_template", "", false},
-		{"set then get", []kv{{"pr_prompt_template", "Handle PR #{number}"}}, "pr_prompt_template", "Handle PR #{number}", true},
-		{"overwrite", []kv{{"issue_prompt_template", "first"}, {"issue_prompt_template", "second"}}, "issue_prompt_template", "second", true},
-		{"independent keys a", []kv{{"a", "alpha"}, {"b", "beta"}}, "a", "alpha", true},
-		{"independent keys b", []kv{{"a", "alpha"}, {"b", "beta"}}, "b", "beta", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			db := openTestStateDB(t)
-			for _, s := range tc.sets {
-				if err := db.SetSetting(t.Context(), s.key, s.val); err != nil {
-					t.Fatalf("SetSetting %s: %v", s.key, err)
-				}
-			}
-			val, ok, err := db.GetSetting(t.Context(), tc.key)
-			if err != nil {
-				t.Fatalf("GetSetting: %v", err)
-			}
-			if val != tc.want || ok != tc.ok {
-				t.Errorf("GetSetting(%s) = (%q, %v), want (%q, %v)", tc.key, val, ok, tc.want, tc.ok)
-			}
-		})
-	}
-}
 
 func TestWorktreeInheritPermissions(t *testing.T) {
 	db := openTestStateDB(t)

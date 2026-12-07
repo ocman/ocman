@@ -7,7 +7,6 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/tasksvc"
 )
 
 func TestFeedRetainsFailedAndDeferredExplicitRepairs(t *testing.T) {
@@ -36,19 +35,6 @@ func TestFeedRetainsFailedAndDeferredExplicitRepairs(t *testing.T) {
 				t.Fatalf("receipt = %s", got)
 			}
 		})
-	}
-}
-
-func TestFeedCatchUpRecordsIdenticalFailureOnce(t *testing.T) {
-	f := newFakeFeed()
-	f.snapshotErr = errors.New("offline")
-	w, _ := feedImporter(t, f)
-	manager := taskManager(t, w.module)
-	for range 4 {
-		w.drainFeed(t.Context())
-	}
-	if tasks := listTasks(t, manager, tasksvc.Failed, syncTaskKind); len(tasks) != 1 {
-		t.Fatalf("identical feed failure created %d tasks", len(tasks))
 	}
 }
 

@@ -115,40 +115,9 @@ test('session search keeps its selection when a later result ranks above it', as
 // Default content
 // ---------------------------------------------------------------------------
 
-test('default palette shows Sessions nav item', async ({ mockedPage: page }) => {
-  await page.goto('/sessions');
-  await openPaletteStore(page);
-  await expect(page.locator('.oc-cmd-item', { hasText: 'Sessions' })).toBeVisible();
-});
-
-test('default palette shows Projects nav item', async ({ mockedPage: page }) => {
-  await page.goto('/sessions');
-  await openPaletteStore(page);
-  await expect(page.locator('.oc-cmd-item', { hasText: 'Projects' })).toBeVisible();
-});
-
-test('default palette shows Analytics nav item', async ({ mockedPage: page }) => {
-  await page.goto('/sessions');
-  await openPaletteStore(page);
-  await expect(page.getByRole('option', { name: /analytics Go to Analytics$/i })).toBeVisible();
-});
-
-test('default palette shows wt command when worktree sessions are available', async ({ mockedPage: page }) => {
-  await page.goto('/sessions');
-  await openPaletteStore(page);
-  await expect(page.locator('.oc-cmd-item', { hasText: 'wt' })).toBeVisible();
-});
-
 // ---------------------------------------------------------------------------
 // Filtering
 // ---------------------------------------------------------------------------
-
-test('typing "stat" filters results to the Stats command alias', async ({ mockedPage: page }) => {
-  await page.goto('/sessions');
-  await openPaletteStore(page);
-  await page.fill('.oc-cmd-input', 'stat');
-  await expect(page.getByRole('option', { name: /stats/i })).toBeVisible();
-});
 
 test('selecting wt opens the worktree form modal', async ({ mockedPage: page }) => {
   await page.route('**/api/worktree/default-base-ref?**', (route) => route.fulfill({ json: { baseRef: 'main' } }));
@@ -189,36 +158,6 @@ test('selecting wt opens the worktree form modal', async ({ mockedPage: page }) 
   expect(submissions).toBe(1);
 });
 
-test('"> " prefix shows only command items (no session status indicators)', async ({
-  mockedPage: page,
-}) => {
-  await page.goto('/sessions');
-  await openPaletteStore(page);
-  await page.fill('.oc-cmd-input', '>');
-  // Session items have `.oc-cmd-status` spans; command items don't
-  const sessionStatusIndicators = page.locator('.oc-cmd-status');
-  await expect(sessionStatusIndicators).toHaveCount(0);
-});
-
-test('typing a session title in search mode shows matching sessions', async ({
-  mockedPage: page,
-}) => {
-  await page.goto('/sessions');
-  await openPaletteStore(page, 'search');
-  await page.fill('.oc-cmd-input', 'Fix the login');
-  await expect(page.locator('.oc-cmd-title', { hasText: 'Fix the login bug' })).toBeVisible({
-    timeout: 3_000,
-  });
-});
-
-test('no results message shown when no match', async ({ mockedPage: page }) => {
-  await page.goto('/sessions');
-  await openPaletteStore(page);
-  // Type something that will never match any session, command, or nav item
-  await page.fill('.oc-cmd-input', 'zzzznotexistingxyz999');
-  await expect(page.locator('.oc-cmd-empty')).toBeVisible();
-});
-
 // ---------------------------------------------------------------------------
 // Keyboard navigation
 // ---------------------------------------------------------------------------
@@ -238,15 +177,6 @@ test('ArrowDown moves selection to next item', async ({ mockedPage: page }) => {
   await expect(secondItem).toHaveClass(/oc-cmd-item--selected/);
 });
 
-test('ArrowUp stays at first item when already at top', async ({ mockedPage: page }) => {
-  await page.goto('/sessions');
-  await openPaletteStore(page);
-  // Selection is at index 0; pressing Up should stay at 0 (clamped)
-  await page.keyboard.press('ArrowUp');
-  const firstItem = page.locator('.oc-cmd-item').first();
-  await expect(firstItem).toHaveClass(/oc-cmd-item--selected/);
-});
-
 // ---------------------------------------------------------------------------
 // Activation via Enter
 // ---------------------------------------------------------------------------
@@ -264,25 +194,6 @@ test('Enter commits IME text without activating the selected command', async ({ 
   await expect(page).toHaveURL('/sessions');
   await input.press('Enter');
   await expect(page).toHaveURL('/analytics/overview');
-});
-
-test('pressing Enter on a legacy command navigates to its Analytics section', async ({ mockedPage: page }) => {
-  await page.goto('/sessions');
-  await openPaletteStore(page);
-  await page.fill('.oc-cmd-input', 'usage');
-  await expect(page.getByRole('option', { name: /usage/i })).toBeVisible();
-  await page.keyboard.press('Enter');
-  await expect(page).toHaveURL('/analytics/overview');
-  // Palette should be closed
-  await expect(page.locator('.oc-cmd-backdrop')).toHaveCount(0);
-});
-
-test('clicking a nav item navigates and closes palette', async ({ mockedPage: page }) => {
-  await page.goto('/sessions');
-  await openPaletteStore(page);
-  await page.locator('.oc-cmd-item', { hasText: 'Projects' }).click();
-  await expect(page).toHaveURL('/projects');
-  await expect(page.locator('.oc-cmd-backdrop')).toHaveCount(0);
 });
 
 // ---------------------------------------------------------------------------

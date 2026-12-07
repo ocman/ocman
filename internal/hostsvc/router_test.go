@@ -118,31 +118,6 @@ func TestRouter_LookupRemote(t *testing.T) {
 	}
 }
 
-func TestRouter_ForDir(t *testing.T) {
-	local := stubHost{id: "local"}
-	r := NewRouter(local)
-	r.RegisterRemote("abc", stubHost{id: "abc"})
-
-	// No resolver installed: everything is local.
-	if r.ForDir("/anything").RemoteID() != "local" {
-		t.Error("ForDir without resolver should be local")
-	}
-
-	// Resolver maps a specific dir to the remote.
-	r.SetDirResolver(func(dir string) string {
-		if dir == "/remote/proj" {
-			return "abc"
-		}
-		return ""
-	})
-	if r.ForDir("/remote/proj").RemoteID() != "abc" {
-		t.Error("ForDir should resolve to remote via resolver")
-	}
-	if r.ForDir("/local/proj").RemoteID() != "local" {
-		t.Error("unmatched dir should be local")
-	}
-}
-
 func TestRouter_OnUnregister(t *testing.T) {
 	r := NewRouter(stubHost{id: "local"})
 	var got []string

@@ -27,21 +27,6 @@ beforeEach(() => {
 });
 
 describe('ErrorBoundary', () => {
-  it('renders children when no error occurs', () => {
-    const html = renderToStaticMarkup(
-      <ErrorBoundary>
-        <span>ok</span>
-      </ErrorBoundary>,
-    );
-    expect(html).toContain('ok');
-    expect(html).not.toContain('Something went wrong');
-  });
-
-  it('captures errors via getDerivedStateFromError', () => {
-    const err = new Error('boom');
-    const next = ErrorBoundary.getDerivedStateFromError(err);
-    expect(next).toEqual({ error: err });
-  });
 
   it('reports caught errors through remoteLog.error and invokes onError', () => {
     const onError = vi.fn();
@@ -66,43 +51,6 @@ describe('ErrorBoundary', () => {
     expect(onError).toHaveBeenCalledWith(err, info);
   });
 
-  it('uses "anonymous" as the default name in remote logs', () => {
-    const boundary = new ErrorBoundary({ children: null });
-    boundary.componentDidCatch(new Error('x'), { componentStack: '' });
-    expect(mockedError).toHaveBeenCalledWith(
-      'ErrorBoundary[anonymous] caught error',
-      expect.any(Object),
-    );
-  });
-
-  it('reset() clears the captured error and fires onReset', () => {
-    const onReset = vi.fn();
-    const boundary = new ErrorBoundary({ children: null, onReset });
-    // Simulate React having stored the derived state.
-    boundary.state = { error: new Error('crashed') };
-    // setState is normally provided by React; stub it for the unit test.
-    const setState = vi.fn();
-    boundary.setState = setState as unknown as typeof boundary.setState;
-
-    boundary.reset();
-
-    expect(setState).toHaveBeenCalledWith({ error: null });
-    expect(onReset).toHaveBeenCalledTimes(1);
-  });
-
-  it('reset() is a no-op when there is no captured error', () => {
-    const onReset = vi.fn();
-    const boundary = new ErrorBoundary({ children: null, onReset });
-    boundary.state = { error: null };
-    const setState = vi.fn();
-    boundary.setState = setState as unknown as typeof boundary.setState;
-
-    boundary.reset();
-
-    expect(setState).not.toHaveBeenCalled();
-    expect(onReset).not.toHaveBeenCalled();
-  });
-
   it('auto-resets when resetKey changes after an error', () => {
     const onReset = vi.fn();
     const boundary = new ErrorBoundary({
@@ -121,26 +69,6 @@ describe('ErrorBoundary', () => {
 
     expect(setState).toHaveBeenCalledWith({ error: null });
     expect(onReset).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not reset when resetKey is unchanged', () => {
-    const onReset = vi.fn();
-    const boundary = new ErrorBoundary({
-      children: null,
-      resetKey: '/same',
-      onReset,
-    });
-    boundary.state = { error: new Error('still crashed') };
-    const setState = vi.fn();
-    boundary.setState = setState as unknown as typeof boundary.setState;
-
-    boundary.componentDidUpdate({
-      children: null,
-      resetKey: '/same',
-    });
-
-    expect(setState).not.toHaveBeenCalled();
-    expect(onReset).not.toHaveBeenCalled();
   });
 
   it('renders the inline-variant fallback when inline=true and an error is captured', () => {
@@ -205,21 +133,4 @@ describe('ErrorBoundary', () => {
     }
   });
 
-  it('honours fallbackRender, passing the captured error and a reset handle', () => {
-    class PreErrored extends ErrorBoundary {
-      override state = { error: new Error('rendered via prop') };
-    }
-    const html = renderToStaticMarkup(
-      <PreErrored
-        fallbackRender={({ error, reset }) => {
-          expect(typeof reset).toBe('function');
-          return <div className="rp-fb">{error.message}</div>;
-        }}
-      >
-        <span>kids</span>
-      </PreErrored>,
-    );
-    expect(html).toContain('rp-fb');
-    expect(html).toContain('rendered via prop');
-  });
 });

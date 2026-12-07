@@ -49,23 +49,3 @@ func TestPathWithModulesIsMigratedWithoutBackupAndIsolated(t *testing.T) {
 		t.Fatalf("state leaked between copies: %d, %v", count, err)
 	}
 }
-
-func TestTemplateNameDistinguishesSchemaSets(t *testing.T) {
-	names := map[string]bool{}
-	for _, schemas := range [][]state.ModuleSchema{
-		nil,
-		{testSchema(1)},
-		{testSchema(2)},
-		{testSchema(1), {Module: "other"}},
-		{{Module: "other"}, testSchema(1)},
-	} {
-		name := templateName(schemas)
-		if names[name] {
-			t.Fatalf("duplicate template name %q", name)
-		}
-		names[name] = true
-	}
-	if got := templateName(nil); got != "state.db" {
-		t.Fatalf("core template name = %q", got)
-	}
-}

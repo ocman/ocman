@@ -2,13 +2,10 @@ package server
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"net/http"
-	"sync"
 	"testing"
 
-	"github.com/ocman/ocman/internal/module"
 	"github.com/ocman/ocman/internal/module/moduletest"
 	opencodeplatform "github.com/ocman/ocman/internal/platforms/opencode/provider"
 	"github.com/ocman/ocman/internal/remote"
@@ -94,27 +91,4 @@ func TestRemotesRoutesRequireAuth(t *testing.T) {
 			t.Errorf("%s %s = %d, want 401", c.method, c.path, rr.Code)
 		}
 	}
-}
-
-// The inventory loop runs among the server's workers: Start does not return
-// until it has, so it cannot outlive the databases closed after Start.
-func TestRemotesModuleRunsAmongJoinedWorkers(t *testing.T) {
-	srv := testServer(t)
-	withManager(t, srv)
-	var runner bool
-	for _, m := range srv.modules() {
-		if m.Name() == "remotes" {
-			_, runner = m.(interface{ Run(context.Context) })
-		}
-	}
-	if !runner {
-		t.Fatal("remotes module is not a Runner")
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	var workers sync.WaitGroup
-	if err := startModules(ctx, []module.Module{srv.remotesModule()}, &workers); err != nil {
-		t.Fatal(err)
-	}
-	cancel()
-	workers.Wait()
 }

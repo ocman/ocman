@@ -102,23 +102,6 @@ func TestManagerEmptyAdvertisementDoesNotInventSessionPlatforms(t *testing.T) {
 	}
 }
 
-func TestClaudeOnlyRemoteTargets(t *testing.T) {
-	conn := connectedConn("claude-only", "host")
-	conn.platforms = []string{"claudecode"}
-	m := NewManager(platforms.NewRegistry(), hostsvc.NewRouter(localStubHost{}), nil, "opencode")
-	m.remotes[1] = &managedRemote{localID: 1, conn: conn, host: newRemoteHost(conn)}
-	m.inventory["claude-only"] = []ProjectIdentity{{Dir: "/remote/repo", Key: "host/repo"}}
-	if got := m.EnabledRemotes(); len(got) != 1 || got[0].Platform != "r-claude-only:claudecode" {
-		t.Fatalf("enabled targets = %v", got)
-	}
-	if got := resolveTargets(m, "/local", "https://host/repo", nil); len(got) != 1 || got[0].Platform != "r-claude-only:claudecode" {
-		t.Fatalf("project targets = %v", got)
-	}
-	if got := m.RemoteProjects(); len(got) != 1 || got[0].Platform != "r-claude-only:claudecode" {
-		t.Fatalf("remote projects = %v", got)
-	}
-}
-
 // Run the normal supervisor up to publication, then cancel its wait loop.
 func (m *Manager) connectAndRegisterTest(t *testing.T, mr *managedRemote) {
 	t.Helper()

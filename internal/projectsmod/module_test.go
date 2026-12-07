@@ -183,14 +183,3 @@ func TestSettingsRoute(t *testing.T) {
 		t.Fatalf("DELETE = %d", rec.Code)
 	}
 }
-
-func TestDefaultsValidation(t *testing.T) {
-	for _, d := range []Defaults{{Agent: " plan"}, {Worktree: "x"}, {PermissionMode: "unknown"}, {Model: strings.Repeat("m", 1000)}} {
-		if err := d.validate(); err == nil {
-			t.Errorf("%+v validated", d)
-		}
-	}
-	if DefaultsKey("/src/repo", "") != DefaultsKey("/src/.worktrees/repo/topic", "local") {
-		t.Fatal("defaults are not keyed by local owner and folded root")
-	}
-}

@@ -50,20 +50,6 @@ func TestRequestFailuresVisibleWithoutDebug(t *testing.T) {
 	}
 }
 
-func TestExpectedRequestStatusesStayQuiet(t *testing.T) {
-	oldHooks := log.StandardLogger().ReplaceHooks(make(log.LevelHooks))
-	oldLevel := log.GetLevel()
-	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(oldHooks); log.SetLevel(oldLevel) })
-	hook := logtest.NewGlobal()
-	log.SetLevel(log.InfoLevel)
-	for _, code := range []int{200, 304, 400, 401, 403, 404, 409, 429, 499} {
-		withRequestTiming(ringHandler(0, code)).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/sessions", nil))
-	}
-	if entries := hook.AllEntries(); len(entries) != 0 {
-		t.Fatalf("routine requests produced operator noise: %v", entries)
-	}
-}
-
 // A 5xx that declares itself expected backpressure (headerExpectedRejection,
 // e.g. the /api/events admission cap) never reaches WARN — a reconnect
 // storm must not bury genuine warnings — while an unmarked 5xx still

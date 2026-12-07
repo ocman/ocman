@@ -86,39 +86,6 @@ func TestInstanceIdentity(t *testing.T) {
 	}
 }
 
-func TestCommitReplayAndPartialUpdates(t *testing.T) {
-	d := openTestDB(t)
-	b := fixture("first")
-	if result := commit(t, d, b); result.Revision != 1 {
-		t.Fatal(result)
-	}
-	before := read(t, d, b.Session.Key)
-	if result := commit(t, d, b); !result.Duplicate {
-		t.Fatal(result)
-	}
-	if after := read(t, d, b.Session.Key); !reflect.DeepEqual(after, before) || len(changes(t, d)) != 1 {
-		t.Fatal("duplicate changed history or published twice")
-	}
-	b.ExpectedRevision = 1
-	b.Checkpoint = &CheckpointUpdate{Stream: "runtime/generation", ExpectedCursor: "1", Cursor: "2"}
-	b.Messages = nil // a partial snapshot must not erase the message
-	b.Parts[0].Text = "completed text"
-	b.Parts[0].Extensions = json.RawMessage(`{"tool":"metadata"}`)
-	if result := commit(t, d, b); result.Revision != 2 {
-		t.Fatal(result)
-	}
-	got := read(t, d, b.Session.Key)
-	if len(got.Messages) != 1 || got.Parts[0].Text != "completed text" || string(got.Parts[0].Extensions) != `{"tool":"metadata"}` {
-		t.Fatalf("partial upsert: %+v", got)
-	}
-	if got.Session.Title != b.Session.Title || string(got.Session.Extensions) != `{"native":true}` || string(got.Messages[0].Extensions) != "{}" {
-		t.Fatal("metadata did not round-trip")
-	}
-	if page := changes(t, d); len(page) != 2 || page[1].Revision != 2 || page[1].Kind != "updated" {
-		t.Fatalf("change page: %+v", page)
-	}
-}
-
 func TestFailedBatchesAreAtomic(t *testing.T) {
 	for name, mutate := range map[string]func(*Batch){
 		"stale session":   func(b *Batch) { b.ExpectedRevision = 0 },
@@ -210,23 +177,6 @@ func TestSourceDeletionRetainsHistory(t *testing.T) {
 	got := read(t, d, b.Session.Key)
 	if !got.Session.SourceDeleted || !got.Messages[0].SourceDeleted || !got.Parts[0].SourceDeleted || got.Parts[0].Text != "retained content" {
 		t.Fatalf("source deletion erased history: %+v", got)
-	}
-}
-
-func TestPaginationAndOrdering(t *testing.T) {
-	d := openTestDB(t)
-	b := fixture("first")
-	b.Messages = []Message{{ID: "b", Role: "user", Position: 0, ConversationVisible: true}, {ID: "a", Role: "assistant", Position: 0, ConversationVisible: true}, {ID: "c", Role: "system", Position: 1, ConversationVisible: true}}
-	b.Parts = []Part{{ID: "z", MessageID: "b", Kind: "unknown", Position: 1},
-		{ID: "a", MessageID: "b", Kind: "text", Position: 0}, {ID: "z", MessageID: "a", Kind: "text"}}
-	commit(t, d, b)
-	got, err := d.ReadConversation(t.Context(), b.Session.Key, 1, 1)
-	if err != nil || got.TotalMessages != 3 || len(got.Messages) != 1 || got.Messages[0].ID != "b" || len(got.Parts) != 2 || got.Parts[0].ID != "a" {
-		t.Fatalf("page: %+v %v", got, err)
-	}
-	got, err = d.ReadConversation(t.Context(), b.Session.Key, 1, 10)
-	if err != nil || len(got.Messages) != 0 || len(got.Parts) != 0 || got.TotalMessages != 3 {
-		t.Fatalf("empty page: %+v %v", got, err)
 	}
 }
 

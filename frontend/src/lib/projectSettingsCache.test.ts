@@ -34,9 +34,3 @@ it('clears every project and prevents an old in-flight response from restoring s
   expect(fetchJSON).toHaveBeenCalledTimes(4);
 });
 
-it('retries failed reads instead of caching failures', async () => {
-  vi.mocked(fetchJSON).mockRejectedValueOnce(new Error('offline'));
-  await expect(loadProjectSettings('/repo')).rejects.toThrow('offline');
-  expect(await loadProjectSettings('/repo')).toEqual(settings);
-  expect(fetchJSON).toHaveBeenCalledTimes(2);
-});

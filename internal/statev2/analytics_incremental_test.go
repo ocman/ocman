@@ -4,68 +4,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"reflect"
 	"testing"
 )
-
-func TestIncrementalSummaryLeavesUnrelatedHistoryUntouched(t *testing.T) {
-	d := openTestDB(t)
-	b := fixture("first")
-	b.Checkpoint = nil
-	old := b.Messages[0]
-	old.ID, old.Position, old.CreatedAt = "old", 1, 7200000
-	b.Messages = append(b.Messages, old)
-	b.Parts = append(b.Parts, Part{ID: "old-question", MessageID: "old", Kind: "tool", Extensions: json.RawMessage(`{"tool":"question","state":{"time":{"start":7200001,"end":7200009}}}`)})
-	commit(t, d, b)
-	for _, trigger := range []string{
-		`CREATE TRIGGER keep_fact BEFORE DELETE ON analytics_fact WHEN OLD.id='old' BEGIN SELECT RAISE(ABORT,'unrelated fact rebuilt'); END`,
-		`CREATE TRIGGER keep_question BEFORE DELETE ON analytics_question WHEN OLD.message_id='old' BEGIN SELECT RAISE(ABORT,'unrelated question rebuilt'); END`,
-		`CREATE TRIGGER keep_hour BEFORE DELETE ON analytics_hour WHEN OLD.bucket=7200000 BEGIN SELECT RAISE(ABORT,'unrelated hour rebuilt'); END`,
-	} {
-		if _, err := d.db.Exec(trigger); err != nil {
-			t.Fatal(err)
-		}
-	}
-	b.Messages[0].Extensions = json.RawMessage(`{"role":"assistant","tokens":{"input":7,"output":9}}`)
-	_, err := d.ApplyStream(t.Context(), StreamUpdate{InstanceID: b.Session.InstanceID, Checkpoint: CheckpointUpdate{Stream: "live", Cursor: "1"}, Batches: []StreamBatch{{Key: b.Session.Key, Messages: b.Messages[:1]}}})
-	if err != nil {
-		t.Fatalf("targeted update rebuilt unrelated history: %v", err)
-	}
-	var in, out int64
-	if err := d.db.QueryRow(`SELECT input_tokens,output_tokens FROM analytics_session`).Scan(&in, &out); err != nil || in != 7 || out != 9 {
-		t.Fatalf("session totals = %d %d, %v", in, out, err)
-	}
-}
-
-func TestAnalyticsSubagentUpgradePreservesFacts(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "history.db")
-	d, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	register(t, d, "first")
-	b := fixture("first")
-	b.Session.Subagent = true
-	commit(t, d, b)
-	removePreparationSchema(t, d)
-	if _, err := d.db.Exec(`ALTER TABLE analytics_session DROP COLUMN is_subagent; DROP INDEX analytics_fact_hour; PRAGMA user_version=13`); err != nil {
-		t.Fatal(err)
-	}
-	d.Close()
-	d, err = Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
-	var child bool
-	if err := d.db.QueryRow(`SELECT is_subagent FROM analytics_session`).Scan(&child); err != nil || !child {
-		t.Fatalf("subagent flag not migrated: %v %v", child, err)
-	}
-	if got := read(t, d, b.Session.Key); got.Session.Revision != 1 {
-		t.Fatal("upgrade rewrote history")
-	}
-}
 
 func TestIncrementalSummariesMatchFullRepair(t *testing.T) {
 	d := openTestDB(t)

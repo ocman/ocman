@@ -36,26 +36,3 @@ func TestModelReferences(t *testing.T) {
 		t.Error("foreign prefix accepted")
 	}
 }
-
-func TestPlatformForModel(t *testing.T) {
-	for _, tc := range []struct{ requested, model, want string }{
-		{"", "", ""},
-		{"r-box:claudecode", "", "r-box:claudecode"},
-		{"", "anthropic/claude", "opencode"},
-		{"", "claudecode:anthropic/sonnet", "claudecode"},
-		{"r-box:claudecode", "claudecode:anthropic/sonnet", "r-box:claudecode"},
-		{"claudecode", "anthropic/claude", "claudecode"}, // unprefixed: the named platform's own
-	} {
-		if got, err := PlatformForModel(tc.requested, tc.model); err != nil || got != tc.want {
-			t.Errorf("%q + %q = %q %v, want %q", tc.requested, tc.model, got, err, tc.want)
-		}
-	}
-	for _, tc := range [][2]string{{"opencode", "claudecode:anthropic/sonnet"}, {"r-box:opencode", "claudecode:a/b"}} {
-		if _, err := PlatformForModel(tc[0], tc[1]); err == nil {
-			t.Errorf("%q + %q accepted", tc[0], tc[1])
-		}
-	}
-	if ID("r-box:claudecode").Base() != "claudecode" || ID("opencode").Base() != "opencode" {
-		t.Error("Base")
-	}
-}

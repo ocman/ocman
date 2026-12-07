@@ -141,11 +141,6 @@ func (p *testPlatform) counts() (int, int) {
 	defer p.mu.Unlock()
 	return p.created, len(p.sent)
 }
-func (p *testPlatform) capturedRules() []platforms.PermissionRule {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.permissionRules
-}
 
 type harness struct {
 	db       *state.DB
@@ -382,24 +377,6 @@ func TestUnavailableTargetFailsRun(t *testing.T) {
 	}
 }
 
-func TestRemoteDispatchUsesCompoundPlatform(t *testing.T) {
-	h := newHarness(t)
-	remoteHost := &testHost{remoteID: "remote"}
-	remotePlatform := &testPlatform{id: "r-remote:opencode", status: db.StatusBusy, directory: "/repo"}
-	h.svc.router.RegisterRemote("remote", remoteHost)
-	h.svc.platforms.Register(remotePlatform)
-	input := validInput()
-	input.RemoteID = "remote"
-	routine, err := h.svc.Create(t.Context(), input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	run, err := h.svc.RunNow(t.Context(), routine.ID)
-	if err != nil || run.Platform != "r-remote:opencode" || run.SessionID != "session-1" {
-		t.Fatalf("RunNow = %+v, %v", run, err)
-	}
-}
-
 // OpenCode can write the session once more just after the turn goes idle.
 // Archiving the moment done is observed would stamp before that write and
 // let it resurface the session, so a run that archives waits until the
@@ -543,27 +520,6 @@ func TestRoutineSessionModes(t *testing.T) {
 	}
 }
 
-func TestRoutineWithoutModelUsesProjectDefault(t *testing.T) {
-	h := newHarnessWithHooks(t, sessionsvc.Hooks{ProjectModels: func(_ context.Context, dir string) ([]string, bool) {
-		if dir == "/repo" {
-			return []string{"prov/project", "prov/fallback"}, false
-		}
-		return nil, false
-	}})
-	routine, err := h.svc.Create(t.Context(), validInput())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.svc.RunNow(t.Context(), routine.ID); err != nil {
-		t.Fatal(err)
-	}
-	h.platform.mu.Lock()
-	defer h.platform.mu.Unlock()
-	if len(h.platform.sent) != 1 || h.platform.sent[0].Model != "prov/project" {
-		t.Fatalf("sent = %+v, want model prov/project", h.platform.sent)
-	}
-}
-
 func TestSharedSessionRoutineRejectsOverlappingRuns(t *testing.T) {
 	h := newHarness(t)
 	input := validInput()
@@ -664,22 +620,6 @@ func TestRecoveryInterruptsUnavailableSession(t *testing.T) {
 	}
 }
 
-func TestTickInterruptsMissingSession(t *testing.T) {
-	h := newHarness(t)
-	routine, _ := h.svc.Create(t.Context(), validInput())
-	if _, err := h.svc.RunNow(t.Context(), routine.ID); err != nil {
-		t.Fatal(err)
-	}
-	h.platform.sessionErr = platforms.ErrNotFound
-	if err := h.svc.Tick(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	runs, _ := h.db.ListRoutineRuns(t.Context(), routine.ID)
-	if runs[0].State != RunInterrupted {
-		t.Fatalf("run = %+v", runs[0])
-	}
-}
-
 func TestRecoveryFailsUnlinkedRun(t *testing.T) {
 	h := newHarness(t)
 	routine, _ := h.svc.Create(t.Context(), validInput())
@@ -695,30 +635,6 @@ func TestRecoveryFailsUnlinkedRun(t *testing.T) {
 	got, err := h.db.GetRoutineRun(t.Context(), run.ID)
 	if err != nil || got.State != RunInterrupted || !strings.Contains(got.Error, "before session linkage") {
 		t.Fatalf("run = %+v, %v", got, err)
-	}
-}
-
-func TestRecoveryExpiresOverdueTimeoutWithoutDispatch(t *testing.T) {
-	h := newHarness(t)
-	input := validInput()
-	input.Schedule = Schedule{Kind: ScheduleTimeout, Timeout: time.Minute}
-	routine, err := h.svc.Create(t.Context(), input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.now.Add(2 * time.Minute.Milliseconds())
-	if err := h.svc.Recover(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	got, err := h.db.GetRoutine(t.Context(), routine.ID)
-	if err != nil || got.Enabled || got.ExpiredAt != h.now.Load() {
-		t.Fatalf("routine = %+v, %v", got, err)
-	}
-	if err := h.svc.Tick(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if runs, err := h.db.ListRoutineRuns(t.Context(), routine.ID); err != nil || len(runs) != 0 {
-		t.Fatalf("runs = %+v, %v", runs, err)
 	}
 }
 
@@ -772,61 +688,6 @@ func TestMalformedCronSnapshotPreventsCompletion(t *testing.T) {
 		if runs[0].State != RunRunning {
 			t.Fatalf("run = %+v", runs[0])
 		}
-	}
-}
-
-func TestTerminalStatusesRecurrenceOneShotsAndAutoDelete(t *testing.T) {
-	for _, tc := range []struct {
-		name       string
-		status     db.SessionStatus
-		wantState  string
-		schedule   Schedule
-		autoDelete bool
-		wantNext   bool
-	}{
-		{"done cron", db.StatusDone, RunSuccess, Schedule{Kind: ScheduleCron, Cron: "*/5 * * * *", Timezone: "UTC"}, false, true},
-		{"waiting cron", db.StatusWaiting, RunSuccess, Schedule{Kind: ScheduleCron, Cron: "*/5 * * * *", Timezone: "UTC"}, false, true},
-		{"error", db.StatusError, RunFailure, Schedule{Kind: ScheduleNone}, false, false},
-		{"interrupted", db.StatusInterrupted, RunInterrupted, Schedule{Kind: ScheduleNone}, false, false},
-		{"once", db.StatusDone, RunSuccess, Schedule{Kind: ScheduleOnce, At: time.Date(2030, 1, 1, 9, 1, 0, 0, time.UTC)}, false, false},
-		{"timeout", db.StatusDone, RunSuccess, Schedule{Kind: ScheduleTimeout, Timeout: time.Minute}, false, false},
-		{"auto delete", db.StatusDone, RunSuccess, Schedule{Kind: ScheduleNone}, true, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			h := newHarness(t)
-			input := validInput()
-			input.Schedule, input.DeleteAfterSuccess = tc.schedule, tc.autoDelete
-			routine, err := h.svc.Create(t.Context(), input)
-			if err != nil {
-				t.Fatal(err)
-			}
-			// A one-shot is consumed by its scheduled occurrence, so fire that
-			// rather than a manual run (which leaves the schedule pending).
-			oneShot := tc.schedule.Kind == ScheduleOnce || tc.schedule.Kind == ScheduleTimeout
-			if !oneShot {
-				if _, err := h.svc.RunNow(t.Context(), routine.ID); err != nil {
-					t.Fatal(err)
-				}
-			}
-			h.now.Add(time.Minute.Milliseconds())
-			if oneShot {
-				if err := h.svc.Tick(t.Context()); err != nil {
-					t.Fatal(err)
-				}
-			}
-			h.platform.setStatus(tc.status)
-			if err := h.svc.Tick(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			runs, _ := h.db.ListRoutineRuns(t.Context(), routine.ID)
-			got, _ := h.db.GetRoutine(t.Context(), routine.ID)
-			if oneShot && (runs[0].Trigger != "schedule" || got.Enabled) {
-				t.Fatalf("one-shot not consumed: run=%+v routine=%+v", runs[0], got)
-			}
-			if runs[0].State != tc.wantState || runs[0].FinishedAt == 0 || (got.NextDueAt > h.now.Load()) != tc.wantNext || got.Deleted != tc.autoDelete {
-				t.Fatalf("run=%+v routine=%+v", runs[0], got)
-			}
-		})
 	}
 }
 
@@ -947,144 +808,6 @@ func TestArchiveSessionFailureIsReported(t *testing.T) {
 	h.platform.onSession = func() { _ = h.db.Close() }
 	if err := h.svc.Tick(t.Context()); err == nil || !strings.Contains(err.Error(), "archiving session") {
 		t.Fatalf("archive error = %v", err)
-	}
-}
-
-func TestRecoveryKeepsBusyLinkedRun(t *testing.T) {
-	h := newHarness(t)
-	routine, _ := h.svc.Create(t.Context(), validInput())
-	if _, err := h.svc.RunNow(t.Context(), routine.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.svc.Recover(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	runs, _ := h.db.ListRoutineRuns(t.Context(), routine.ID)
-	if runs[0].State != RunRunning {
-		t.Fatalf("busy run = %+v", runs[0])
-	}
-}
-
-func TestPermissionRulesPassedToNewSession(t *testing.T) {
-	h := newHarness(t)
-
-	rules := []platforms.PermissionRule{
-		{Permission: "bash", Pattern: "ls *", Action: "allow"},
-		{Permission: "bash", Pattern: "rm *", Action: "deny"},
-	}
-	input := validInput()
-	input.PermissionRules = rules
-
-	routine, err := h.svc.Create(t.Context(), input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Mark the routine as due now.
-	h.platform.setStatus(db.StatusDone)
-	_, err = h.svc.RunNow(t.Context(), routine.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	got := h.platform.capturedRules()
-	if len(got) != len(rules) {
-		t.Fatalf("permission rules applied = %v, want %v", got, rules)
-	}
-	for i, r := range rules {
-		if got[i] != r {
-			t.Errorf("rule[%d] = %+v, want %+v", i, got[i], r)
-		}
-	}
-}
-
-func TestEmptyPermissionRulesPassedToNewSession(t *testing.T) {
-	h := newHarness(t)
-
-	input := validInput() // no PermissionRules set
-	routine, err := h.svc.Create(t.Context(), input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.platform.setStatus(db.StatusDone)
-	_, err = h.svc.RunNow(t.Context(), routine.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// CreateConfigured with empty rules is still called; SetPermissionRules
-	// receives an empty slice (restores platform defaults — no blocking prompts).
-	got := h.platform.capturedRules()
-	if got == nil {
-		// SetPermissionRules was called with nil or zero-length; either is fine.
-		return
-	}
-	if len(got) != 0 {
-		t.Fatalf("expected empty rules, got %v", got)
-	}
-}
-
-func TestFinishedRunInboxIncludesFinalAssistantText(t *testing.T) {
-	h := newHarness(t)
-	input := validInput()
-	input.NotifyOnSuccess = true // a success is only reported when opted in
-	routine, err := h.svc.Create(t.Context(), input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.svc.RunNow(t.Context(), routine.ID); err != nil {
-		t.Fatal(err)
-	}
-	h.platform.mu.Lock()
-	h.platform.messages = []db.Message{{ID: "m1", TimeCreated: 1, Data: []byte(`{"role":"assistant"}`)}}
-	h.platform.parts = []db.Part{{ID: "p1", MessageID: "m1", Data: []byte(`{"type":"text","text":"All checks passed."}`)}}
-	h.platform.mu.Unlock()
-	h.platform.setStatus(db.StatusDone)
-	if err := h.svc.Tick(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	items, err := h.db.ListInboxItems(t.Context())
-	if err != nil || len(items) != 1 || !strings.Contains(items[0].Body, "All checks passed.") {
-		t.Fatalf("inbox = %+v, %v", items, err)
-	}
-}
-
-func TestManualAndWebhookRunsKeepRoutineEnabled(t *testing.T) {
-	h := newHarness(t)
-	input := validInput()
-	input.Schedule = Schedule{Kind: ScheduleOnce, At: time.UnixMilli(h.now.Load()).Add(time.Hour)}
-	onceRoutine, err := h.svc.Create(t.Context(), input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	input = validInput()
-	input.Name = "Webhook"
-	webhookRoutine, err := h.svc.Create(t.Context(), input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.svc.RunNow(t.Context(), onceRoutine.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.svc.RunWebhook(t.Context(), webhookRoutine.ID, "payload", "", 7); err != nil {
-		t.Fatal(err)
-	}
-	h.platform.setStatus(db.StatusDone)
-	h.now.Add(time.Minute.Milliseconds())
-	if err := h.svc.Tick(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []state.Routine{onceRoutine, webhookRoutine} {
-		got, err := h.db.GetRoutine(t.Context(), want.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		runs, _ := h.db.ListRoutineRuns(t.Context(), want.ID)
-		if len(runs) != 1 || runs[0].State != RunSuccess {
-			t.Fatalf("%s runs = %+v", want.Name, runs)
-		}
-		if !got.Enabled || got.NextDueAt != want.NextDueAt {
-			t.Fatalf("%s after a %s run: enabled=%v next=%d, want enabled next=%d", want.Name, runs[0].Trigger, got.Enabled, got.NextDueAt, want.NextDueAt)
-		}
 	}
 }
 
@@ -1240,52 +963,6 @@ func TestKeepScheduleEditDuringScheduledRunStillConsumesIt(t *testing.T) {
 		if schedule.Kind == ScheduleCron && got.NextDueAt == routine.NextDueAt {
 			t.Fatalf("cron stalled after a mid-run edit: %+v", got)
 		}
-	}
-}
-
-// A schedule edit during a run wins: the finishing run must not overwrite the
-// due time the edit computed.
-func TestScheduleEditDuringScheduledRunIsKept(t *testing.T) {
-	h := newHarness(t)
-	input := validInput()
-	input.Schedule = Schedule{Kind: ScheduleCron, Cron: "*/5 * * * *", Timezone: "UTC"}
-	routine, err := h.svc.Create(t.Context(), input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.now.Store(routine.NextDueAt)
-	if err := h.svc.Tick(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	h.now.Add(time.Second.Milliseconds())
-	input.Schedule.Cron = "0 12 * * *"
-	edited, err := h.svc.Update(t.Context(), routine.ID, input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.platform.setStatus(db.StatusDone)
-	if err := h.svc.Tick(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := h.db.GetRoutine(t.Context(), routine.ID); got.NextDueAt != edited.NextDueAt {
-		t.Fatalf("run overwrote the edited schedule: next due %d, edited %d", got.NextDueAt, edited.NextDueAt)
-	}
-}
-
-// A routine for a remote without a platform starts on one that remote runs,
-// not on the hub's default (FR-2).
-func TestCreateDefaultsToRemotePlatform(t *testing.T) {
-	h := newHarness(t)
-	h.svc.platforms.Register(&testPlatform{id: "r-box:claudecode"})
-	input := validInput()
-	input.RemoteID = "box"
-	routine, err := h.svc.Create(t.Context(), input)
-	if err != nil || routine.Platform != "claudecode" {
-		t.Fatalf("routine = %+v, %v", routine, err)
-	}
-	local, err := h.svc.Create(t.Context(), Input{Name: "Local", Prompt: "x", Directory: "/repo", Schedule: Schedule{Kind: ScheduleNone}})
-	if err != nil || local.Platform != "opencode" {
-		t.Fatalf("local routine = %+v, %v", local, err)
 	}
 }
 

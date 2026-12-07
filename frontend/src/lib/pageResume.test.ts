@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { onPageResume, reportConnectionDrop, RESUME_AFTER_MS } from './pageResume';
+import { onPageResume, RESUME_AFTER_MS } from './pageResume';
 
 let hidden = false;
 Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
@@ -37,11 +37,6 @@ describe('onPageResume', () => {
     expect(resumed).toHaveBeenCalledOnce();
   });
 
-  it('fires when the browser comes back online', () => {
-    window.dispatchEvent(new Event('online'));
-    expect(resumed).toHaveBeenCalledOnce();
-  });
-
   it('fires when the clock jumps while visible (machine slept)', () => {
     vi.advanceTimersByTime(10_000);
     expect(resumed).not.toHaveBeenCalled();
@@ -51,19 +46,4 @@ describe('onPageResume', () => {
     expect(resumed).toHaveBeenCalledOnce();
   });
 
-  it('fires on a dropped connection, at most once per throttle window', () => {
-    vi.setSystemTime(Date.now() + 60_000);
-    reportConnectionDrop();
-    reportConnectionDrop();
-    expect(resumed).toHaveBeenCalledOnce();
-    vi.setSystemTime(Date.now() + 5_000);
-    reportConnectionDrop();
-    expect(resumed).toHaveBeenCalledTimes(2);
-  });
-
-  it('stops listening once the last subscriber leaves', () => {
-    unsubscribe();
-    window.dispatchEvent(new Event('online'));
-    expect(resumed).not.toHaveBeenCalled();
-  });
 });

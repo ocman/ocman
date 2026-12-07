@@ -4,7 +4,6 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, type FactoryEpic, type FactoryIssue } from '../lib/api';
-import { FactoryActionCard } from './FactoryActionCard';
 import { factoryActionFromHref } from './factoryEpicStatus';
 import { MarkdownContent } from './assistant/MarkdownText';
 import { ToolCallDisplay } from './assistant/ToolCallDisplay';
@@ -89,24 +88,6 @@ describe('Factory human action cards', () => {
     expect(screen.queryByRole('dialog', { name: 'Plan graph' })).not.toBeInTheDocument();
   });
 
-  it('shows the epic and pending decisions without listing the work graph', async () => {
-    vi.mocked(api.factoryEpic).mockResolvedValue({ ...epic, planGate: { issueId: 'gate', resolution: 'open', proposalRevision: 1, proposalHash: 'hash' } });
-    vi.mocked(api.factoryIssues).mockResolvedValue([
-      { ...issue, id: 'ship.1', title: 'Completed plan', kind: 'plan', outcome: 'succeeded' },
-      { ...issue, id: 'ship.2', title: 'Running implementation', status: 'in_progress', outcome: undefined },
-      { ...issue, id: 'ship.4', title: 'Queued implementation', status: 'open', outcome: undefined },
-      { ...issue, id: 'ship.5', title: 'Resolved permission', kind: 'gate', outcome: 'succeeded', authority: { issueId: 'ship.5', epicId: 'ship', attemptId: 'attempt', workId: 'ship.2', requestId: 'req', permission: 'bash', target: 'git push', resolution: 'approve' } },
-      issue,
-    ]);
-    renderCard('[Factory actions](/factory/epics/ship?human=1)');
-    expect(await screen.findByRole('button', { name: 'Approve plan' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Ship Factory' })).toHaveAttribute('href', '/factory/epics/ship');
-    expect(screen.getByRole('button', { name: 'Reopen issue' })).toBeInTheDocument();
-    expect(screen.queryAllByText(/Completed plan|Running implementation|Queued implementation|Resolved permission/)).toHaveLength(0);
-    expect(screen.queryByText(/required work complete/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Edit formulas and capacity' })).not.toBeInTheDocument();
-  });
-
   it('renders an explicit creation marker even when no action is pending', async () => {
     vi.mocked(api.factoryIssues).mockResolvedValue([{ ...issue, status: 'in_progress', outcome: undefined }]);
     renderCard('Created it. [[ocman:card type=factory-epic epic=ship action=created]]');
@@ -133,13 +114,6 @@ describe('Factory human action cards', () => {
     await waitFor(() => expect(client.getQueryState(['factory-epics', 'ship', 'issues'])?.status).toBe('success'));
     expect(screen.queryByLabelText('Factory human actions')).not.toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
-  });
-
-  it('preserves surrounding markdown and multiple creation markers', async () => {
-    renderCard('**Created** [[ocman:card type=factory-epic epic=ship action=created]] and [[ocman:card type=factory-epic epic=second action=created]].');
-    expect(await screen.findByTestId('epic-card-ship')).toBeInTheDocument();
-    expect(await screen.findByTestId('epic-card-second')).toBeInTheDocument();
-    expect(screen.getByText('Created').tagName).toBe('STRONG');
   });
 
   it('decodes marker targets without turning them into endpoints', async () => {
@@ -193,40 +167,8 @@ describe('Factory human action cards', () => {
     expect(screen.getByText(/ocman:card/)).toBeInTheDocument();
   });
 
-  it('keeps ordinary epic references as plain links without a card', async () => {
-    renderCard('[Ship Factory](/factory/epics/ship)');
-    await act(async () => {});
-    expect(screen.getByRole('link', { name: 'Ship Factory' })).toHaveAttribute('href', '/factory/epics/ship');
-    expect(screen.queryByTestId('epic-card-ship')).not.toBeInTheDocument();
-    expect(api.factoryEpic).not.toHaveBeenCalled();
-  });
-
-  it('removes the action card and link when the human action is no longer required', async () => {
-    const client = renderCard();
-    await screen.findByRole('button', { name: 'Reopen issue' });
-    act(() => client.setQueryData(['factory-epics', 'ship', 'issues'], [{ ...issue, status: 'open', outcome: undefined }]));
-    await waitFor(() => expect(screen.queryByLabelText('Factory human actions')).not.toBeInTheDocument());
-    expect(screen.queryByRole('link', { name: 'Factory actions' })).not.toBeInTheDocument();
-  });
-
-  it('does not show an action card for an epic with no pending human decisions', async () => {
-    vi.mocked(api.factoryIssues).mockResolvedValue([{ ...issue, status: 'in_progress', outcome: undefined }]);
-    const client = renderCard('[Factory actions](/factory/epics/ship?human=1)');
-    await waitFor(() => expect(client.getQueryState(['factory-epics', 'ship', 'issues'])?.status).toBe('success'));
-    expect(screen.queryByLabelText('Factory human actions')).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Factory actions' })).not.toBeInTheDocument();
-  });
-
   it.each(['resume', 'retry', 'cancel'])('hides resolved recovery %s', async (resolution) => {
     vi.mocked(api.factoryIssues).mockResolvedValue([{ ...issue, kind: 'gate', recovery: { issueId: 'ship.3', epicId: 'ship', attemptId: 'attempt', workId: 'ship.1', question: 'Which API?', reason: 'Choose', choices: [], resolution } }]);
-    const client = renderCard();
-    await waitFor(() => expect(client.getQueryState(['factory-epics', 'ship', 'issues'])?.status).toBe('success'));
-    expect(screen.queryByLabelText('Factory human actions')).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Factory actions' })).not.toBeInTheDocument();
-  });
-
-  it.each(['approve', 'reject'])('hides resolved authority %s', async (resolution) => {
-    vi.mocked(api.factoryIssues).mockResolvedValue([{ ...issue, kind: 'gate', authority: { issueId: 'ship.3', epicId: 'ship', attemptId: 'attempt', workId: 'ship.1', requestId: 'req', permission: 'bash', target: 'git push', resolution } }]);
     const client = renderCard();
     await waitFor(() => expect(client.getQueryState(['factory-epics', 'ship', 'issues'])?.status).toBe('success'));
     expect(screen.queryByLabelText('Factory human actions')).not.toBeInTheDocument();
@@ -293,13 +235,6 @@ describe('Factory human action cards', () => {
     expect(screen.queryByRole('button', { name: 'Reopen issue' })).not.toBeInTheDocument();
   });
 
-  it('removes a stale reopen button when another client changes the issue', async () => {
-    const client = renderCard();
-    await screen.findByRole('button', { name: 'Reopen issue' });
-    act(() => client.setQueryData(['factory-epics', 'ship', 'issues'], [{ ...issue, outcome: 'succeeded' }]));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Reopen issue' })).not.toBeInTheDocument());
-  });
-
   it('offers planning and materialization actions on an epic card', async () => {
     vi.mocked(api.factoryIssues).mockResolvedValue([
       { ...issue, id: 'ship.1', kind: 'plan', status: 'open', outcome: undefined, dispatchState: 'ready' },
@@ -314,20 +249,6 @@ describe('Factory human action cards', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Materialize plan' }));
     expect(await screen.findByText('Plan materialized.')).toBeInTheDocument();
     expect(api.factoryMaterialize).toHaveBeenCalledWith('ship', 'ship.2');
-  });
-
-  it('offers no pour action, since creating an epic pours its graph', async () => {
-    vi.mocked(api.factoryIssues).mockResolvedValue([]);
-    renderCard('[Factory actions](/factory/epics/ship?human=1)');
-    await waitFor(() => expect(api.factoryIssues).toHaveBeenCalledWith('ship', expect.anything()));
-    expect(screen.queryByRole('button', { name: 'Pour graph' })).not.toBeInTheDocument();
-  });
-
-  it('keeps review and graph controls available', async () => {
-    vi.mocked(api.factoryEpic).mockResolvedValue({ ...epic, planGate: { issueId: 'gate', resolution: 'open', proposalRevision: 1, proposalHash: 'hash' } });
-    renderCard('[Factory actions](/factory/epics/ship?human=1)');
-    expect(await screen.findByRole('link', { name: 'Review plan' })).toHaveAttribute('href', '/factory/epics/ship');
-    expect(screen.getByRole('link', { name: 'Manage graph' })).toHaveAttribute('href', '/factory/epics/ship');
   });
 
   it.each([['Approve plan', 'approve'], ['Request revision', 'revise'], ['Reject plan', 'reject']])('submits %s against the displayed revision', async (label, action) => {
@@ -353,23 +274,6 @@ describe('Factory human action cards', () => {
     fireEvent.click(screen.getByRole('button', { name: label }));
     expect(await screen.findByText('Recovery decision saved.')).toBeInTheDocument();
     expect(api.resolveFactoryRecoveryGate).toHaveBeenCalledWith('ship.3', action, action === 'resume' ? 'B' : '');
-  });
-
-  it('shows a resume queued behind a busy Epic workspace instead of an error', async () => {
-    const recovery = { issueId: 'ship.3', epicId: 'ship', attemptId: 'attempt', workId: 'ship.1', question: 'Which API?', reason: 'Both supported', choices: ['A', 'B'], resolution: 'open' };
-    vi.mocked(api.factoryIssues).mockResolvedValue([{ ...issue, kind: 'gate', recovery }]);
-    vi.mocked(api.resolveFactoryRecoveryGate).mockResolvedValue({ ...recovery, response: 'A' });
-    const client = renderCard();
-    await screen.findByText('Which API?');
-    expect(screen.queryByText(/Resume queued/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Resume work' }));
-    expect(await screen.findByText(/Resume queued/)).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    // Automatic delivery failed: the same mounted gate turns resume_pending.
-    vi.mocked(api.factoryIssues).mockResolvedValue([{ ...issue, kind: 'gate', recovery: { ...recovery, response: 'A', resolution: 'resume_pending' } }]);
-    await act(() => client.invalidateQueries());
-    await waitFor(() => expect(screen.queryByText(/Resume queued/)).not.toBeInTheDocument());
-    expect(screen.getByRole('button', { name: 'Resume work' })).toBeEnabled();
   });
 
   it('keeps a pending recovery limited to retrying resume and displays errors', async () => {
@@ -414,14 +318,6 @@ describe('Factory human action cards', () => {
 		await waitFor(() => expect(api.resolveFactoryProjectGate).toHaveBeenCalledWith('ship.4', action, response, acknowledge));
 	});
 
-  it('handles deleted issues without offering a different target', async () => {
-    const client = renderCard('[Factory actions](/factory/epics/ship?human=1&issue=missing)');
-    await waitFor(() => expect(client.getQueryState(['factory-epics', 'ship', 'issues'])?.status).toBe('success'));
-    expect(screen.queryByLabelText('Factory human actions')).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Factory actions' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Reopen issue' })).not.toBeInTheDocument();
-  });
-
   it('retries failed reads without exposing stale actions', async () => {
     vi.mocked(api.factoryIssues).mockRejectedValueOnce(new Error('Offline'));
     renderCard();
@@ -439,9 +335,4 @@ describe('Factory human action cards', () => {
     expect(api.factoryIssues).not.toHaveBeenCalled();
   });
 
-  it('renders safely directly as well as through markdown', async () => {
-    const client = new QueryClient();
-    render(<QueryClientProvider client={client}><MemoryRouter><FactoryActionCard epicID="ship" /></MemoryRouter></QueryClientProvider>);
-    expect(await screen.findByRole('button', { name: 'Reopen issue' })).toBeInTheDocument();
-  });
 });

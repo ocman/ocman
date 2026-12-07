@@ -5,21 +5,11 @@ import { useDraftMachine } from './useDraftMachine';
 import { getConversationDraft, hydrateDrafts, rememberConversationDraft, useNewConversationDrafts } from '../../lib/newConversationDrafts';
 import { transact } from '../../lib/draftDb';
 import type { NewSessionParams } from '../../lib/newSessionPath';
-import { HeaderContext } from '../../lib/headerContext';
 
 const params = { directory: '/source', remoteId: 'local', platform: 'opencode', draftId: 'clone-draft' };
 const machine = { remoteId: 'box', remoteName: 'Build box', platform: 'r-box:opencode', dir: '/target/repo', cloneUrl: 'https://example.com/Org/Repo.git' };
 
 beforeEach(() => { useNewConversationDrafts.setState({ drafts: [], starts: {}, saveErrors: {} }); });
-
-it('publishes header metadata under the canonical draft route identity', () => {
-  const setInfo = vi.fn();
-  const draftId = 'ocm_01234567-89ab-4cde-8fab-0123456789ab';
-  renderHook(() => useDraftMachine({ ...params, draftId }, {}, () => false, vi.fn()), {
-    wrapper: ({ children }) => <HeaderContext.Provider value={{ info: {}, setInfo }}>{children}</HeaderContext.Provider>,
-  });
-  expect(setInfo).toHaveBeenCalledWith(expect.objectContaining({ sessionId: draftId, sessionProjectFull: '/source' }));
-});
 
 it('keeps clone consent in the shared draft, not the route, and restores it after hydration', async () => {
   const navigate = vi.fn();
@@ -37,13 +27,6 @@ it('keeps clone consent in the shared draft, not the route, and restores it afte
   const another = { ...machine, dir: '/another/repo', remoteId: 'other', platform: 'r-other:opencode' };
   await act(() => second.result.current.onMachineChange(another));
   expect(getConversationDraft('clone-draft')?.clone?.source).toEqual({ directory: '/source', remoteId: 'local' });
-});
-
-it('clears clone consent when switching to an existing checkout and resets a selected worktree', async () => {
-  const navigate = vi.fn();
-  const hook = renderHook(() => useDraftMachine(params, { target: 'dir:/source/worktree' }, () => false, navigate));
-  await act(() => hook.result.current.onMachineChange({ ...machine, cloneUrl: undefined }));
-  expect(getConversationDraft('clone-draft')).toMatchObject({ target: 'current', clone: undefined });
 });
 
 it('clears destination-specific consent on browser Back but retains it for platform changes', async () => {

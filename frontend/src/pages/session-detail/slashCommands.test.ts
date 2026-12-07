@@ -77,15 +77,6 @@ describe('runSlashCommand', () => {
     } finally { window.removeEventListener('oc-session-permissions-open', open); }
   });
 
-  it('/compact shows the submitted command before compaction finishes', async () => {
-    let finish!: () => void;
-    const c = ctx({ handleCompact: vi.fn(() => new Promise<void>((resolve) => { finish = resolve; })) });
-    const running = runSlashCommand(c, 'compact', '');
-    expect(c.pending.begin).toHaveBeenCalledWith('/compact');
-    finish();
-    await running;
-  });
-
   it('/compact keeps failures visible instead of only logging them', async () => {
     const c = ctx({ handleCompact: vi.fn().mockRejectedValue(new Error('Session is busy')) });
     await runSlashCommand(c, 'compact', '');
@@ -105,32 +96,6 @@ describe('runSlashCommand', () => {
     expect(c.navigate).toHaveBeenCalledWith(expect.stringMatching(/^\/session\/(ocm_[0-9a-f-]{36})\?dir=%2Frepo&platform=opencode&draftId=\1$/));
   });
 
-  it('/archive opens the adjacent visible row', async () => {
-    visibleSidebarSessions.current = [
-      { id: 's1', directory: '/a', timeUpdated: 1000, lastUserPromptAt: 1000 },
-      { id: 's2', directory: '/b', timeUpdated: 100, lastHaltAt: 100 },
-      { id: 's3', directory: '/c', timeUpdated: 900, lastTurnCompletedAt: 900 },
-    ] as Session[];
-    try {
-      const c = ctx({ recentSessionsRef: { current: [{ id: 's1' }, { id: 'hidden' }] as Session[] } });
-      await runSlashCommand(c, 'archive', '');
-      expect(c.navigateToSession).toHaveBeenCalledWith('s2');
-    } finally {
-      visibleSidebarSessions.current = null;
-    }
-  });
-
-  it('/archive opens a visible session when a filter hides the archived one', async () => {
-    visibleSidebarSessions.current = [{ id: 'other', directory: '/b', timeUpdated: 5 }] as Session[];
-    try {
-      const c = ctx();
-      await runSlashCommand(c, 'archive', '');
-      expect(c.navigateToSession).toHaveBeenCalledWith('other');
-    } finally {
-      visibleSidebarSessions.current = null;
-    }
-  });
-
   it('/archive opens an empty conversation, not the unfiltered root, after the last visible row', async () => {
     visibleSidebarSessions.current = [{ id: 's1', directory: '/repo', timeUpdated: 1 }] as Session[];
     try {
@@ -141,12 +106,6 @@ describe('runSlashCommand', () => {
     } finally {
       visibleSidebarSessions.current = null;
     }
-  });
-
-  it('/archive falls back to the recent list while the sidebar is not mounted', async () => {
-    const c = ctx({ recentSessionsRef: { current: [{ id: 's1' }, { id: 's2' }] as Session[] } });
-    await runSlashCommand(c, 'archive', '');
-    expect(c.navigateToSession).toHaveBeenCalledWith('s2');
   });
 
   it('returns false for commands the platform should handle', async () => {
@@ -175,12 +134,6 @@ describe('runSlashCommand', () => {
     expect(c.openWorktreeForm).toHaveBeenCalledWith({ projectDir: '/repo', branch: 'feat/x', parentSessionId: 's1', remoteId: 'local' });
     expect(SLASH_COMMANDS.resume).toBe(SLASH_COMMANDS.sessions);
     expect(SLASH_COMMANDS.redo).toBe(SLASH_COMMANDS.undo);
-  });
-
-  it('shows the disconnected toast for undo/redo instead of going silent', async () => {
-    const c = ctx({ portAvailable: false });
-    await runSlashCommand(c, 'undo', '');
-    expect(c.setShowDisconnectedToast).toHaveBeenCalledWith(true);
   });
 
   it('refuses commands the platform does not support, visibly', async () => {

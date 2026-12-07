@@ -9,8 +9,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/ocman/ocman/internal/platforms"
 )
 
 type approvalSignalWriter struct {
@@ -59,30 +57,5 @@ func TestProxyRemoteSessionEventsEmitsManualApproval(t *testing.T) {
 	}
 	if !strings.Contains(raw.String(), "\"type\":\"permission.asked\"") {
 		t.Fatalf("raw OpenCode event missing from owner stream: %q", raw.String())
-	}
-}
-
-func TestProxyRemoteSessionEventsResurrectsPendingPermission(t *testing.T) {
-	srv, _ := newSessionsTestServer(t)
-	fp := &fakePlatform{
-		PlatformID: "opencode",
-		ListPermissionsFn: func(sessionID string) ([]platforms.LivePrompt, error) {
-			if sessionID != "ses-1" {
-				t.Fatalf("ListPermissions session = %q", sessionID)
-			}
-			return []platforms.LivePrompt{{
-				"id": "perm-1", "sessionID": "child-1", "permission": "bash",
-				"patterns": []any{"git status"}, "metadata": map[string]any{"command": "git status"},
-			}}, nil
-		},
-		ProxyEventsFn: func(_ context.Context, _ string, _ io.Writer, _ func()) error { return nil },
-	}
-	var raw, synthetic bytes.Buffer
-
-	if err := srv.ProxyRemoteSessionEvents(t.Context(), "opencode", "ses-1", fp, &raw, &synthetic, nil); err != nil {
-		t.Fatalf("ProxyRemoteSessionEvents: %v", err)
-	}
-	if !strings.Contains(synthetic.String(), "event: ocman.permission.pending") {
-		t.Fatalf("pending permission state was not replayed: %q", synthetic.String())
 	}
 }

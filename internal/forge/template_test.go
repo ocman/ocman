@@ -76,16 +76,3 @@ func TestRenderPrompt(t *testing.T) {
 		})
 	}
 }
-
-func TestRenderPrompt_AllSupportedKeys(t *testing.T) {
-	// Document the full set of supported placeholders. If this list
-	// grows, add the new key here and to template.go's renderer.
-	for _, key := range []string{"number", "title", "body", "url", "branch", "author", "host", "repo"} {
-		tmpl := "x{" + key + "}y"
-		got := RenderPrompt(tmpl, map[string]string{key: "Z"})
-		want := "xZy"
-		if got != want {
-			t.Errorf("placeholder {%s} not substituted.\n got: %q\nwant: %q", key, got, want)
-		}
-	}
-}

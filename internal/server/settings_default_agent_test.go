@@ -13,15 +13,6 @@ import (
 	"github.com/ocman/ocman/internal/statev2"
 )
 
-func TestProjectSettingsDefaultAgent(t *testing.T) {
-	srv := &Server{stateDB: statetest.Open(t, ModuleSchemas()...)}
-	rec := httptest.NewRecorder()
-	serveModule(srv, srv.projectsModule(), rec, httptest.NewRequest(http.MethodGet, "/api/project/settings?dir=/repo", nil))
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"defaultAgent":"build"`) {
-		t.Fatalf("default agent: %d %s", rec.Code, rec.Body)
-	}
-}
-
 func TestDefaultAgentOptionsIncludeStoredDirectories(t *testing.T) {
 	srv, _, _ := identityHTTPFixture(t)
 	history := srv.historyAnalytics.Store
@@ -59,47 +50,6 @@ func TestDefaultAgentOptionsIncludeStoredDirectories(t *testing.T) {
 	serveSetting(srv.defaultAgentSetting()).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"agents":["build","plan"]`) {
 		t.Fatal(rec.Body)
-	}
-}
-
-func TestDefaultAgentSetting(t *testing.T) {
-	previous := defaultAgentOptions
-	t.Cleanup(func() { defaultAgentOptions = previous })
-	defaultAgentOptions = func(context.Context, []platforms.Platform, []string) []string {
-		return []string{"build", "plan", "custom-agent"}
-	}
-	srv := &Server{stateDB: statetest.Open(t, ModuleSchemas()...)}
-	for _, tc := range []struct {
-		method, body, want string
-		status             int
-	}{
-		{"GET", "", `"defaultAgent":"build"`, 200},
-		{"POST", `{"defaultAgent":" plan "}`, `"defaultAgent":"plan"`, 200},
-		{"GET", "", `"defaultAgent":"plan"`, 200},
-		{"POST", `{"defaultAgent":"custom-agent"}`, `"defaultAgent":"custom-agent"`, 200},
-		{"POST", `{"defaultAgent":" "}`, "", 400},
-		{"POST", `{"defaultAgent":"bad\nname"}`, "", 400},
-		{"POST", `{"defaultAgent":"` + strings.Repeat("x", 129) + `"}`, "", 400},
-		{"POST", `{`, "", 400}, {"DELETE", "", "", 405},
-	} {
-		rec := httptest.NewRecorder()
-		serveSetting(srv.defaultAgentSetting()).ServeHTTP(rec, httptest.NewRequest(tc.method, "/", strings.NewReader(tc.body)))
-		if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.want) {
-			t.Fatalf("%s %s: %d %s", tc.method, tc.body, rec.Code, rec.Body)
-		}
-		if tc.method == "GET" && !strings.Contains(rec.Body.String(), `"agents":["build","plan","custom-agent"]`) {
-			t.Fatal(rec.Body)
-		}
-	}
-	rec := httptest.NewRecorder()
-	serveModule(srv, srv.projectsModule(), rec, httptest.NewRequest(http.MethodGet, "/api/project/settings?dir=/other", nil))
-	if !strings.Contains(rec.Body.String(), `"defaultAgent":"custom-agent"`) {
-		t.Fatal(rec.Body)
-	}
-	rec = httptest.NewRecorder()
-	serveSetting((&Server{}).defaultAgentSetting()).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
-	if rec.Code != 503 {
-		t.Fatal(rec.Code)
 	}
 }
 

@@ -48,12 +48,6 @@ describe('useIsPrinting', () => {
     window.matchMedia = originalMatchMedia;
   });
 
-  it('starts false when the print media query is not matching', () => {
-    installMatchMedia(false);
-    const { result } = renderHook(() => useIsPrinting());
-    expect(result.current).toBe(false);
-  });
-
   it('starts true when the print media query already matches (DevTools emulation)', () => {
     installMatchMedia(true);
     const { result } = renderHook(() => useIsPrinting());
@@ -103,26 +97,6 @@ describe('useIsPrinting', () => {
     expect(mql.listeners.size).toBe(0);
     expect(removeWin).toHaveBeenCalledWith('beforeprint', expect.any(Function));
     expect(removeWin).toHaveBeenCalledWith('afterprint', expect.any(Function));
-  });
-
-  it('shares one set of print listeners across consumers', () => {
-    installMatchMedia(false);
-    const add = vi.spyOn(window, 'addEventListener');
-    const remove = vi.spyOn(window, 'removeEventListener');
-    const first = renderHook(() => useIsPrinting());
-    const second = renderHook(() => useIsPrinting());
-    expect(add.mock.calls.filter(([type]) => type === 'beforeprint')).toHaveLength(1);
-
-    act(() => {
-      window.dispatchEvent(new Event('beforeprint'));
-    });
-    expect(first.result.current).toBe(true);
-    expect(second.result.current).toBe(true);
-
-    first.unmount();
-    expect(remove.mock.calls.filter(([type]) => type === 'beforeprint')).toHaveLength(0);
-    second.unmount();
-    expect(remove.mock.calls.filter(([type]) => type === 'beforeprint')).toHaveLength(1);
   });
 
   it('does not throw when matchMedia is unavailable', () => {

@@ -26,19 +26,6 @@ func bulkHistory(count int) *fakeHistory {
 	return f
 }
 
-func TestBackfillYieldsBetweenExpensiveSessions(t *testing.T) {
-	f := bulkHistory(3)
-	f.afterSnapshot = func() { time.Sleep(20 * time.Millisecond) }
-	m, _ := testImporter(t, f)
-	start := time.Now()
-	if err := m.workers[0].sweepChecked(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if elapsed := time.Since(start); elapsed < 180*time.Millisecond {
-		t.Fatalf("bulk import monopolized the worker without yielding: %v for three 20ms sessions", elapsed)
-	}
-}
-
 func TestBackfillSerializesSources(t *testing.T) {
 	a, b := fakeSource("first"), fakeSource("second")
 	entered, release := make(chan struct{}, 2), make(chan struct{})

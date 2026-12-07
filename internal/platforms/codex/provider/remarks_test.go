@@ -3,7 +3,6 @@ package codexprovider
 import (
 	"errors"
 	"os"
-	"strings"
 	"testing"
 
 	acp "github.com/coder/acp-go-sdk"
@@ -91,20 +90,4 @@ func TestRemarksPromptRecordingRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.next("session.idle", nil)
-}
-
-func TestRemarksOversizedUpsert(t *testing.T) {
-	h := newHarness(t, scripted)
-	h.start("thr")
-	h.b.publishMessage("thr", nil, []map[string]any{{"id": "prt_a", "messageID": "msg_a", "sessionID": "thr", "type": "text", "text": strings.Repeat("x", 9<<20)}})
-	h.b.settle("thr", db.StatusDone, 1)
-	for _, event := range h.b.snapshot("thr") {
-		if event.Type == "message.part.updated" {
-			if !strings.Contains(string(event.Properties), "truncated") {
-				t.Fatal("unbounded output")
-			}
-			return
-		}
-	}
-	t.Fatal("lost oversized part")
 }

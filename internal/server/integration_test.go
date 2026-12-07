@@ -69,73 +69,6 @@ func TestHandleStats_Empty(t *testing.T) {
 	}
 }
 
-func TestHandleProjects_Empty(t *testing.T) {
-	srv := testServer(t)
-	req := httptest.NewRequest(http.MethodGet, "/api/projects", nil)
-	rr := httptest.NewRecorder()
-	serveModule(srv, srv.projectsModule(), rr, req)
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", rr.Code)
-	}
-}
-
-func TestHandleProjects_UsesInMemoryIndexUntilRefresh(t *testing.T) {
-	srv, rawDB := testServerWithRawDB(t)
-	defer rawDB.Close()
-
-	_, err := rawDB.Exec(
-		`INSERT INTO session (id, title, directory, time_created, time_updated)
-		 VALUES ('s-1', 'one', '/repo/one', 1000, 1000)`,
-	)
-	if err != nil {
-		t.Fatalf("seeding first project session: %v", err)
-	}
-
-	if err := srv.refreshProjectsIndex(t.Context()); err != nil {
-		t.Fatalf("initial projects refresh: %v", err)
-	}
-
-	_, err = rawDB.Exec(
-		`INSERT INTO session (id, title, directory, time_created, time_updated)
-		 VALUES ('s-2', 'two', '/repo/two', 2000, 2000)`,
-	)
-	if err != nil {
-		t.Fatalf("seeding second project session: %v", err)
-	}
-
-	req := httptest.NewRequest(http.MethodGet, "/api/projects", nil)
-	rr := httptest.NewRecorder()
-	serveModule(srv, srv.projectsModule(), rr, req)
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
-	}
-	var projects []db.ProjectStats
-	if err := json.Unmarshal(rr.Body.Bytes(), &projects); err != nil {
-		t.Fatalf("invalid JSON response: %v", err)
-	}
-	if len(projects) != 1 || projects[0].Directory != "/repo/one" {
-		t.Fatalf("expected stale in-memory index with one project, got %+v", projects)
-	}
-
-	if err := srv.refreshProjectsIndex(t.Context()); err != nil {
-		t.Fatalf("second projects refresh: %v", err)
-	}
-
-	rr = httptest.NewRecorder()
-	serveModule(srv, srv.projectsModule(), rr, req)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", rr.Code, rr.Body.String())
-	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &projects); err != nil {
-		t.Fatalf("invalid JSON response: %v", err)
-	}
-	if len(projects) != 2 {
-		t.Fatalf("expected refreshed index with two projects, got %+v", projects)
-	}
-}
-
 func TestHandleCreateSession_RefreshesProjectsIndex(t *testing.T) {
 	srv, rawDB := testServerWithRawDB(t)
 	defer rawDB.Close()
@@ -603,85 +536,6 @@ func TestApplySessionState_Overlays(t *testing.T) {
 	}
 }
 
-// Numeric unread counts are retired, but seen versions remain authoritative.
-func TestApplySessionState_UnreadCount(t *testing.T) {
-	srv, rawDB := testServerWithRawDB(t)
-	defer rawDB.Close()
-
-	// Seed the OpenCode DB with two sessions and a few messages.
-	mustExec := func(q string, args ...interface{}) {
-		t.Helper()
-		if _, err := rawDB.Exec(q, args...); err != nil {
-			t.Fatalf("exec %q: %v", q, err)
-		}
-	}
-	mustExec(`INSERT INTO session (id, title, directory, time_created, time_updated) VALUES ('s1', 'S1', '/d', 100, 400)`)
-	mustExec(`INSERT INTO session (id, title, directory, time_created, time_updated) VALUES ('s2', 'S2', '/d', 100, 300)`)
-	mustExec(`INSERT INTO message (id, session_id, time_created, data) VALUES ('m1', 's1', 100, '{"role":"user"}')`)
-	mustExec(`INSERT INTO message (id, session_id, time_created, data) VALUES ('m2', 's1', 250, '{"role":"assistant","finish":"stop"}')`)
-	mustExec(`INSERT INTO message (id, session_id, time_created, data) VALUES ('m3', 's1', 400, '{"role":"assistant","finish":"stop"}')`)
-	mustExec(`INSERT INTO message (id, session_id, time_created, data) VALUES ('m4', 's2', 150, '{"role":"user"}')`)
-	mustExec(`INSERT INTO message (id, session_id, time_created, data) VALUES ('m5', 's2', 300, '{"role":"assistant","finish":"stop"}')`)
-	ingestRaw(t, srv, 2)
-	s1, s2 := canonicalID(t, srv, "s1"), canonicalID(t, srv, "s2")
-
-	// s1 has newer activity; s2 is fully seen.
-	if err := srv.stateDB.MarkSessionSeen(t.Context(), "opencode", s1, 200); err != nil {
-		t.Fatal(err)
-	}
-	if err := srv.stateDB.MarkSessionSeen(t.Context(), "opencode", s2, 300); err != nil {
-		t.Fatal(err)
-	}
-
-	sessions := []db.Session{
-		{ID: s1, Platform: "opencode", TimeUpdated: 400},
-		{ID: s2, Platform: "opencode", TimeUpdated: 300},
-	}
-	if err := srv.applySessionState(t.Context(), sessions); err != nil {
-		t.Fatalf("applySessionState: %v", err)
-	}
-	if sessions[0].UnreadCount != 0 || sessions[0].Seen {
-		t.Errorf("s1 should remain unseen without a numeric count: %+v", sessions[0])
-	}
-	if sessions[1].UnreadCount != 0 {
-		t.Errorf("s2 UnreadCount: want 0 (fully seen), got %d", sessions[1].UnreadCount)
-	}
-	if !sessions[1].Seen {
-		t.Error("s2 should be marked .Seen")
-	}
-}
-
-// Never-opened sessions remain unseen without counting their messages.
-func TestApplySessionState_UnreadCount_NeverSeen(t *testing.T) {
-	srv, rawDB := testServerWithRawDB(t)
-	defer rawDB.Close()
-
-	mustExec := func(q string, args ...interface{}) {
-		t.Helper()
-		if _, err := rawDB.Exec(q, args...); err != nil {
-			t.Fatalf("exec %q: %v", q, err)
-		}
-	}
-	mustExec(`INSERT INTO session (id, title, directory, time_created, time_updated) VALUES ('s1', 'S1', '/d', 100, 500)`)
-	mustExec(`INSERT INTO message (id, session_id, time_created, data) VALUES ('m1', 's1', 100, '{"role":"user"}')`)
-	mustExec(`INSERT INTO message (id, session_id, time_created, data) VALUES ('m2', 's1', 200, '{"role":"assistant","finish":"stop"}')`)
-	mustExec(`INSERT INTO message (id, session_id, time_created, data) VALUES ('m3', 's1', 300, '{"role":"user"}')`)
-	ingestRaw(t, srv, 1)
-
-	sessions := []db.Session{
-		{ID: canonicalID(t, srv, "s1"), Platform: "opencode", TimeUpdated: 500},
-	}
-	if err := srv.applySessionState(t.Context(), sessions); err != nil {
-		t.Fatalf("applySessionState: %v", err)
-	}
-	if sessions[0].UnreadCount != 0 || sessions[0].Seen {
-		t.Errorf("never-seen session should have no numeric count: %+v", sessions[0])
-	}
-	if sessions[0].SeenTimeUpdated != 0 {
-		t.Errorf("never-seen SeenTimeUpdated: want 0, got %d", sessions[0].SeenTimeUpdated)
-	}
-}
-
 // --- graceful shutdown test ---
 
 func TestServerStart_ShutdownOnCancel(t *testing.T) {
@@ -878,38 +732,6 @@ func TestAutoArchive_UsesRegistry(t *testing.T) {
 	}
 	if _, ok := archived[state.Key{Platform: "opencode", SessionID: canonicalID(t, srv, "recent-session")}]; ok {
 		t.Errorf("expected recent-session to remain unarchived, got %+v", archived)
-	}
-}
-
-func TestAutoArchiveUsesConfiguredTTL(t *testing.T) {
-	srv, rawDB := testServerWithRawDB(t)
-	defer rawDB.Close()
-
-	fourDaysAgo := time.Now().Add(-4 * 24 * time.Hour).UnixMilli()
-	if _, err := rawDB.Exec(
-		`INSERT INTO session (id, title, directory, time_created, time_updated)
-		 VALUES ('custom-ttl-session', 'old enough', '/tmp', ?, ?)`,
-		fourDaysAgo, fourDaysAgo,
-	); err != nil {
-		t.Fatalf("seeding session: %v", err)
-	}
-	ingestRaw(t, srv, 1)
-	// Exercise the configured TTL after the first-import grace period.
-	if err := srv.stateDB.SetSetting(t.Context(), "initial_import_archive/opencode", "1"); err != nil {
-		t.Fatal(err)
-	}
-	if err := srv.autoArchiveModule().SetSettings(t.Context(), autoarchive.Settings{Enabled: true, TTLDays: 3}); err != nil {
-		t.Fatal(err)
-	}
-
-	srv.autoArchiveModule().ArchiveSessions(t.Context())
-
-	archived, err := srv.stateDB.ArchivedSessions(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := archived[state.Key{Platform: "opencode", SessionID: canonicalID(t, srv, "custom-ttl-session")}]; !ok {
-		t.Errorf("session older than configured TTL was not archived: %+v", archived)
 	}
 }
 

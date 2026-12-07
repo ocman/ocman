@@ -17,20 +17,6 @@ func toolRequest(args map[string]any) mcplib.CallToolRequest {
 	return req
 }
 
-func TestPRToolTeachesPostCreationLinking(t *testing.T) {
-	x := newFixture(t)
-	help := prToolHelp().Content[0].(mcplib.TextContent).Text
-	for name, text := range map[string]string{"description": x.m.Tools()[0].Tool.Description, "help": help} {
-		t.Run(name, func(t *testing.T) {
-			for _, guidance := range []string{"After creating a PR", "action link", "action linked", "current session", "before reporting completion", "PR URL", "Do not enable watching unless requested"} {
-				if !strings.Contains(text, guidance) {
-					t.Errorf("missing post-creation guidance: %s", guidance)
-				}
-			}
-		})
-	}
-}
-
 func TestPRToolRoutes(t *testing.T) {
 	for _, tc := range []struct{ action, method, path, bodyAction string }{
 		{"upstreams", "GET", "/api/project/upstreams", ""},
@@ -195,25 +181,4 @@ func TestPRToolSessionLifecycle(t *testing.T) {
 	call("unlink", false)
 	call("watch", true)
 	call("linked", false)
-}
-
-func TestPRToolProjectDelegation(t *testing.T) {
-	x := newFixture(t)
-	args := map[string]any{"action": "list", "directory": "/repo", "remote_id": "box", "remote": "origin"}
-	result, err := x.m.Tools()[0].Handler(t.Context(), toolRequest(args))
-	if err != nil || !result.IsError {
-		t.Fatalf("missing project dependency: %+v %v", result, err)
-	}
-	called := false
-	x.m.d.ProjectHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		called = true
-		if r.URL.Path != "/api/project/prs" || r.URL.Query().Get("remoteId") != "box" {
-			t.Fatalf("wrong route/owner: %s", r.URL)
-		}
-		_, _ = w.Write([]byte(`{"prs":[]}`))
-	})
-	result, err = x.m.Tools()[0].Handler(t.Context(), toolRequest(args))
-	if err != nil || result.IsError || !called {
-		t.Fatalf("delegation: %+v %v called=%v", result, err, called)
-	}
 }

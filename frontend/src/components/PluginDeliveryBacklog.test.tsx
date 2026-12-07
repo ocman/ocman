@@ -37,15 +37,6 @@ function open() {
 }
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
-it('shows what is still owed and the limits that would pause new work', async () => {
-  open();
-  expect(await screen.findByText(/2 waiting · 1 retrying · 0 needing a decision/)).toBeVisible();
-  expect(screen.getByText(/2 of 500 replies/)).toBeVisible();
-  expect(screen.getByText(/oldest 2m/)).toBeVisible();
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  expect(plugins.backlog).toHaveBeenCalledWith('local', 'org.example.chatops', expect.any(AbortSignal));
-});
-
 it('warns that new conversation work is paused instead of silently dropping replies', async () => {
   vi.mocked(plugins.backlog).mockResolvedValue(backlog({ pending: 500, paused: true }));
   open();

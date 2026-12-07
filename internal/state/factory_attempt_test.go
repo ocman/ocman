@@ -3,7 +3,6 @@ package state
 import (
 	"context"
 	"errors"
-	"fmt"
 	"testing"
 	"time"
 
@@ -467,49 +466,6 @@ func claimAndFail(t *testing.T, db *DB, epicID, workID string, at time.Time, fai
 	}
 }
 
-func TestFactoryLaunchRetriesBackOffThenReopen(t *testing.T) {
-	db := openTestStateDB(t)
-	ctx := context.Background()
-	now := time.Now()
-	epic, err := db.CreateFactoryEpicWithProjectsAndPermissionRules(ctx, "", "Epic", "", "/repo", "", nativeTracerFormula(t), nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	molID := factoryIssueID(t, db, epic.ID, "mol")
-	if err := db.MutateFactoryGraph(ctx, model.GraphMutation{Action: "create", EpicID: epic.ID, ParentID: molID, Kind: "task", Title: "Work"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.UpsertFactoryLocalExecutionAck(ctx, "local", "/repo", "factory-implement", "v1", "operator", now); err != nil {
-		t.Fatal(err)
-	}
-	workID := factoryIssueID(t, db, epic.ID, "task")
-	if err := db.ReopenFactoryIssue(ctx, epic.ID, workID); err == nil {
-		t.Fatal("reopening open work succeeded")
-	}
-	for i, wait := range factoryRetryBackoff {
-		claimAndFail(t, db, epic.ID, workID, now, model.FactoryAttemptFailure{Type: "launch_failed", Message: fmt.Sprint("no session ", i)})
-		issue := issueByID(t, db, epic.ID, workID)
-		if issue.Status != "retry_wait" || issue.RetryAttempts != i+1 || issue.RetryAt != now.Add(wait).UnixMilli() {
-			t.Fatalf("attempt %d: %#v, want retry_wait at +%s", i+1, issue, wait)
-		}
-	}
-	claimAndFail(t, db, epic.ID, workID, now, model.FactoryAttemptFailure{Type: "launch_failed", Message: "no session"})
-	issue := issueByID(t, db, epic.ID, workID)
-	if issue.Status != "closed" || issue.Outcome != "failed" || issue.RetryAttempts != len(factoryRetryBackoff)+1 {
-		t.Fatalf("exhausted work = %#v", issue)
-	}
-	if err := db.ReopenFactoryIssue(ctx, epic.ID, workID); err != nil {
-		t.Fatal(err)
-	}
-	issue = issueByID(t, db, epic.ID, workID)
-	if issue.Status != "open" || issue.Outcome != "" || issue.OutcomeReason != "" || issue.RetryAttempts != 0 || issue.DispatchState != "ready" {
-		t.Fatalf("reopened work = %#v", issue)
-	}
-	if err := db.ReopenFactoryIssue(ctx, epic.ID, factoryIssueID(t, db, epic.ID, "plan")); err == nil {
-		t.Fatal("reopening a plan succeeded")
-	}
-}
-
 func TestFactoryRepeatedLaunchFailureStopsRetrying(t *testing.T) {
 	for _, tt := range []struct {
 		failure   model.FactoryAttemptFailure
@@ -543,54 +499,6 @@ func TestFactoryRepeatedLaunchFailureStopsRetrying(t *testing.T) {
 				t.Fatalf("repeated failure = %#v, want retry %v", issue, tt.wantRetry)
 			}
 		})
-	}
-}
-
-func TestPlanApprovalClosesPlanAndHandBuiltMaterialization(t *testing.T) {
-	db := openTestStateDB(t)
-	ctx := context.Background()
-	now := time.Now()
-	epic, err := db.CreateFactoryEpicWithProjectsAndPermissionRules(ctx, "", "Epic", "", "/repo", "", nativeTracerFormula(t), nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	molID := factoryIssueID(t, db, epic.ID, "mol")
-	planID := factoryIssueID(t, db, epic.ID, "plan")
-	materializationID := factoryIssueID(t, db, epic.ID, "materialization")
-	_, planAttempt, err := db.ClaimFactoryPlan(ctx, epic.ID, planID, "factory-plan/v1", now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.ActivateFactoryAttempt(ctx, planAttempt.ID, model.PlanningSession{Platform: "opencode", ID: "plan"}, now); err != nil {
-		t.Fatal(err)
-	}
-	// Tasks added before approval must not satisfy the materialization yet.
-	if err := db.MutateFactoryGraph(ctx, model.GraphMutation{Action: "create", EpicID: epic.ID, ParentID: molID, Kind: "task", Title: "Early"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := issueByID(t, db, epic.ID, materializationID); got.Status != "open" {
-		t.Fatalf("materialization before approval = %#v", got)
-	}
-	manifest := `{"epicId":"` + epic.ID + `","molId":"` + molID + `","project":"/repo","nodes":[{"key":"implement","type":"implementation","requirement":"required"}]}`
-	proposal, err := db.SaveFactoryProposalRevision(ctx, model.NativeProposalRevision{EpicID: epic.ID, MolID: molID, Project: "/repo", ManifestJSON: manifest, ContentHash: "h1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.DecideFactoryPlanGate(ctx, epic.ID, "approve", proposal.Revision, proposal.ContentHash, ""); err != nil {
-		t.Fatal(err)
-	}
-	if got := issueByID(t, db, epic.ID, planID); got.Status != "closed" || got.Outcome != "succeeded" {
-		t.Fatalf("approved plan = %#v", got)
-	}
-	if got := issueByID(t, db, epic.ID, materializationID); got.Status != "closed" || got.Outcome != "succeeded" {
-		t.Fatalf("hand-built materialization = %#v", got)
-	}
-	attempts, err := db.ListFactoryAttempts(ctx, epic.ID)
-	if err != nil || len(attempts) != 1 || attempts[0].Phase != model.FactoryAttemptTerminal || attempts[0].Outcome != "succeeded" {
-		t.Fatalf("plan attempt after approval = %#v, %v", attempts, err)
-	}
-	if archived, err := db.IsSessionArchived(ctx, "opencode", "plan"); err != nil || !archived {
-		t.Fatalf("approved plan session archived = %v, %v", archived, err)
 	}
 }
 

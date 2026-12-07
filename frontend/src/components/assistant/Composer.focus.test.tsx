@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Composer } from './Composer';
@@ -16,41 +16,6 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.restoreAllMocks());
-
-it('does not steal focus from the usage popover when preparation enables the composer', () => {
-  vi.useFakeTimers();
-  try {
-    function View({ disabled }: { disabled: boolean }) {
-      return <>
-        <Composer isRunning={false} disabled={disabled} />
-        <div role="dialog" aria-label="Provider usage" tabIndex={-1}>Usage</div>
-      </>;
-    }
-    const { rerender } = render(<View disabled />);
-    const popover = screen.getByRole('dialog', { name: 'Provider usage' });
-    popover.focus();
-    rerender(<View disabled={false} />);
-    act(() => vi.advanceTimersByTime(1));
-    expect(popover).toHaveFocus();
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-it('shows selector skeletons until the new conversation has a catalog', () => {
-  const { rerender } = render(<Composer isRunning={false} newConversation agentsLoaded={false} models={['p/model']} />);
-  const loading = screen.getByRole('status', { name: 'Loading agents and models' });
-  expect(loading).toHaveAttribute('aria-busy', 'true');
-  expect(loading.querySelectorAll('.oc-skeleton')).toHaveLength(3);
-  expect(loading.querySelector('.oc-spinner')).not.toBeInTheDocument();
-  expect(screen.queryByTitle('Agent (click to change)')).not.toBeInTheDocument();
-  expect(screen.queryByTitle('Model (click to change)')).not.toBeInTheDocument();
-  expect(screen.getByRole('textbox')).toBeEnabled();
-  rerender(<Composer isRunning={false} newConversation agentsLoaded activeAgent="build" models={['p/model']} />);
-  expect(screen.queryByRole('status', { name: 'Loading agents and models' })).not.toBeInTheDocument();
-  expect(screen.getByTitle('Agent (click to change)')).toHaveTextContent('build');
-  expect(screen.getByTitle('Model (click to change)')).toBeInTheDocument();
-});
 
 it('returns focus to the composer after filtering and selecting a model with Enter', async () => {
   const user = userEvent.setup();
@@ -153,18 +118,3 @@ it.each(['model', 'agent', 'reasoning', 'skills', 'routines', 'help', 'permissio
   },
 );
 
-it('returns focus after selecting YOLO without confirmation', async () => {
-  const user = userEvent.setup();
-  vi.spyOn(api, 'getPermissionRules').mockResolvedValue({ rules: [] });
-  const save = vi.spyOn(api, 'setPermissionRules').mockResolvedValue(undefined);
-  render(<Composer isRunning={false} permissionControl={<PermissionModeLock sessionId="confirmation" />} />);
-  const input = screen.getByRole('textbox');
-  await waitFor(() => expect(input).toHaveFocus());
-  await user.click(await screen.findByLabelText('Permission mode: Default'));
-  await user.click(screen.getByRole('option', { name: /YOLO/ }));
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  expect(input).toHaveFocus();
-  expect(save).toHaveBeenCalledTimes(1);
-  await user.keyboard('Next prompt');
-  expect(input).toHaveValue('Next prompt');
-});

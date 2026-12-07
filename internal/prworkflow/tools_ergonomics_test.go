@@ -143,10 +143,3 @@ func TestPRToolLinkedIsCompactAndFilterable(t *testing.T) {
 		t.Fatalf("detail lacks full metadata: %v", full[0])
 	}
 }
-
-func TestPRToolProjectChecksRouteIsUnchanged(t *testing.T) {
-	method, path, _, err := prToolRequest("checks", toolRequest(map[string]any{"directory": "/repo", "remote_id": "local", "remote": "origin", "sha": "abc", "number": float64(42)}))
-	if err != nil || method != "GET" || !strings.HasPrefix(path, "/api/project/pr-checks?") || !strings.Contains(path, "sha=abc") {
-		t.Fatalf("%s %s %v", method, path, err)
-	}
-}

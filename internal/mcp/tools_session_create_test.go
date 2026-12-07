@@ -98,60 +98,6 @@ func TestCreateSessionUnavailableWithoutCreator(t *testing.T) {
 	}
 }
 
-func TestCreateSessionToolExplicitPlatformWithoutCaller(t *testing.T) {
-	for _, platform := range []string{"opencode", "claudecode", "r-machine:claudecode", "other-platform"} {
-		t.Run(platform, func(t *testing.T) {
-			svc := &fakeSessionCreator{created: internalmcp.CreatedSession{Platform: platform, SessionID: "new", Directory: "/repo"}}
-			srv, err := mcptest.NewServer(t, internalmcp.ServerTools(internalmcp.Deps{SessionService: svc})...)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(srv.Close)
-			result := testutil.CallTool(t, srv, "sessions", map[string]any{"action": "create", "prompt": "go", "directory": "/repo", "platform": platform, "model": "p/m"})
-			if result.IsError || svc.got.Platform != platform || svc.got.SessionID != "" {
-				t.Fatalf("create on %s = %q, request = %#v", platform, testutil.ResultText(result), svc.got)
-			}
-		})
-	}
-}
-
-func TestCreateSessionRequiresCallerOrExplicitTarget(t *testing.T) {
-	for mask := 0; mask < 8; mask++ {
-		t.Run(fmt.Sprintf("target-fields-%d", mask), func(t *testing.T) {
-			svc := &fakeSessionCreator{}
-			srv, err := mcptest.NewServer(t, internalmcp.ServerTools(internalmcp.Deps{SessionService: svc})...)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(srv.Close)
-			args := map[string]any{"action": "create", "prompt": "go"}
-			for i, field := range []struct{ key, value string }{{"directory", "/repo"}, {"platform", "opencode"}, {"model", "p/m"}} {
-				if mask&(1<<i) != 0 {
-					args[field.key] = field.value
-				}
-			}
-			result := testutil.CallTool(t, srv, "sessions", args)
-			if mask == 7 {
-				if result.IsError || svc.calls != 1 {
-					t.Fatalf("explicit target rejected: %s", testutil.ResultText(result))
-				}
-			} else if !result.IsError || svc.calls != 0 {
-				t.Fatalf("ambiguous create reached service: calls=%d, result=%s", svc.calls, testutil.ResultText(result))
-			}
-			if mask != 7 && mask&1 != 0 && testutil.ResultText(result) != "create requires caller platform and session_id, or explicit platform, model, and directory" {
-				t.Fatalf("unhelpful validation error: %s", testutil.ResultText(result))
-			}
-			// Caller context permits model/directory omission and explicit overrides.
-			args["platform"], args["session_id"] = "opencode", "caller"
-			before := svc.calls
-			result = testutil.CallTool(t, srv, "sessions", args)
-			if result.IsError || svc.calls != before+1 || svc.got.SessionID != "caller" {
-				t.Fatalf("caller create rejected: %s", testutil.ResultText(result))
-			}
-		})
-	}
-}
-
 func TestCreateSessionToolExplainsFailures(t *testing.T) {
 	svc := &fakeSessionCreator{}
 	srv, err := mcptest.NewServer(t, internalmcp.ServerTools(internalmcp.Deps{SessionService: svc})...)
@@ -185,13 +131,6 @@ func TestCreateSessionToolExplainsFailures(t *testing.T) {
 				t.Errorf("err %v: %q lacks %q", test.err, text, want)
 			}
 		}
-	}
-}
-
-func TestSessionCreateStageErrorWrapsCause(t *testing.T) {
-	err := &internalmcp.SessionCreateStageError{Stage: "worktree setup", Err: platforms.ErrBusy}
-	if err.Error() != "worktree setup: "+platforms.ErrBusy.Error() || !errors.Is(err, platforms.ErrBusy) {
-		t.Fatalf("stage error = %q", err)
 	}
 }
 

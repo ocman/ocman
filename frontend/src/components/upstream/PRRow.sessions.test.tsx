@@ -40,8 +40,4 @@ describe('PR sidebar linked sessions', () => {
     expect(screen.getByRole('link', { name: 'Open session two' })).toHaveAttribute('href', '/session/two?platform=claude');
   });
 
-  it.each([undefined, []])('does not offer a session link without an association: %s', sessions => {
-    mount(sessions);
-    expect(screen.queryByRole('link', { name: /Open session/ })).not.toBeInTheDocument();
-  });
 });

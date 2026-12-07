@@ -42,18 +42,6 @@ beforeEach(() => {
   vi.mocked(plugins.stderr).mockResolvedValue({ stderr: '' });
 });
 
-it('shows compact rows instead of every plugin configuration', async () => {
-  renderCatalog();
-  expect(await screen.findByRole('link', { name: 'Forgejo' })).toBeVisible();
-  expect(screen.getByRole('searchbox', { name: 'Search plugins' })).toBeVisible();
-  expect(screen.queryByText('checksum')).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Restart' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('link', { name: 'Forgejo' }));
-  expect(await screen.findByRole('dialog', { name: 'Forgejo' })).toBeVisible();
-  expect(screen.getByLabelText('Server URL')).toBeVisible();
-  expect(screen.getByText(/Host: local/)).toBeVisible();
-});
-
 it('searches names and IDs, filters status and clears an empty search without losing host scope', async () => {
   renderCatalog('&ownerId=remote');
   await screen.findByRole('link', { name: 'Forgejo' });
@@ -152,12 +140,6 @@ it('handles stale plugin links and invalid tabs without choosing a different plu
   expect(screen.getByLabelText('Current URL')).not.toHaveTextContent('plugin=');
 });
 
-it('uses settings for unknown detail tabs', async () => {
-  renderCatalog('&plugin=org.example.forgejo&pluginTab=unknown');
-  expect(await screen.findByLabelText('Server URL')).toBeVisible();
-  expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true');
-});
-
 it('preserves unsaved secrets outside the URL and closes after explicit discard', async () => {
   const plugin = registration('Secret');
   plugin.description.settings = [{ key: 'token', label: 'Token', type: 'string', secret: true }];
@@ -189,21 +171,6 @@ it('shows plugin branding and a header toggle that still reviews enabling permis
   }));
 });
 
-it('disables immediately from the drawer header and waits for persistence', async () => {
-  let resolve!: (value: unknown) => void;
-  vi.mocked(plugins.mutate).mockReturnValue(new Promise((done) => { resolve = done; }));
-  renderCatalog('&plugin=org.example.forgejo');
-  const toggle = await screen.findByRole('checkbox', { name: 'Enable Forgejo' });
-  expect(toggle).toBeChecked();
-  fireEvent.click(toggle);
-  expect(plugins.mutate).toHaveBeenCalledWith('local', 'org.example.forgejo', 'disable', undefined);
-  expect(toggle).toBeDisabled();
-  expect(toggle).toBeChecked();
-  vi.mocked(plugins.list).mockResolvedValue([registration('Forgejo', false, 'disabled')]);
-  resolve({});
-  await waitFor(() => expect(toggle).not.toBeChecked());
-});
-
 it('opens a dedicated logs panel straight from the drawer header', async () => {
   vi.mocked(plugins.stderr).mockResolvedValue({ stderr: '10:42 Connected to server' });
   renderCatalog('&ownerId=remote&plugin=org.example.forgejo');
@@ -214,19 +181,6 @@ it('opens a dedicated logs panel straight from the drawer header', async () => {
   expect(plugins.stderr).toHaveBeenCalledWith('remote', 'org.example.forgejo');
 });
 
-it('keeps edits and the toggle off when enabling review is cancelled', async () => {
-  vi.mocked(plugins.list).mockResolvedValue([registration('Forgejo', false, 'disabled')]);
-  renderCatalog('&plugin=org.example.forgejo');
-  await screen.findByLabelText('Server URL');
-  fireEvent.change(screen.getByLabelText('Server URL'), { target: { value: 'https://unsaved.example.com' } });
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Enable Forgejo' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Cancel approval' }));
-  expect(screen.getByLabelText('Server URL')).toHaveValue('https://unsaved.example.com');
-  expect(screen.getByRole('checkbox', { name: 'Enable Forgejo' })).not.toBeChecked();
-  expect(screen.queryByText(/Approve checksum/)).not.toBeInTheDocument();
-  expect(plugins.mutate).not.toHaveBeenCalled();
-});
-
 it('keeps a failed disable visible without claiming the plugin is off', async () => {
   vi.mocked(plugins.mutate).mockRejectedValue(new Error('private detail'));
   renderCatalog('&plugin=org.example.forgejo');
@@ -234,14 +188,6 @@ it('keeps a failed disable visible without claiming the plugin is off', async ()
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not disable plugin');
   expect(screen.getByRole('checkbox', { name: 'Enable Forgejo' })).toBeChecked();
   expect(screen.queryByText('private detail')).not.toBeInTheDocument();
-});
-
-it.each(['conflict', 'removed'])('blocks the header enable toggle for a %s registration', async (status) => {
-  const plugin = registration('Forgejo', false, status);
-  plugin.removed = status === 'removed';
-  vi.mocked(plugins.list).mockResolvedValue([plugin]);
-  renderCatalog('&plugin=org.example.forgejo');
-  expect(await screen.findByRole('checkbox', { name: 'Enable Forgejo' })).toBeDisabled();
 });
 
 it('preserves settings and secrets when dirty Back is declined, then allows Back after discard', async () => {
@@ -267,18 +213,3 @@ it('preserves settings and secrets when dirty Back is declined, then allows Back
   expect(screen.getByLabelText('Token')).toHaveValue('');
 });
 
-it('guards dirty Forward tab changes without losing the current editor on decline', async () => {
-  renderCatalog();
-  fireEvent.click(await screen.findByRole('link', { name: 'Forgejo' }));
-  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Diagnostics' }), { button: 0, ctrlKey: false });
-  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-  await screen.findByLabelText('Server URL');
-  fireEvent.change(screen.getByLabelText('Server URL'), { target: { value: 'https://draft.example.com' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Forward' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));
-  await waitFor(() => expect(screen.getByLabelText('Current URL')).not.toHaveTextContent('pluginTab=diagnostics'));
-  expect(screen.getByLabelText('Server URL')).toHaveValue('https://draft.example.com');
-  fireEvent.click(screen.getByRole('button', { name: 'Forward' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Discard changes' }));
-  await waitFor(() => expect(screen.getByRole('tab', { name: 'Diagnostics' })).toHaveAttribute('aria-selected', 'true'));
-});

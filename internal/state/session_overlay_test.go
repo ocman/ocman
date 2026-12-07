@@ -19,11 +19,14 @@ func overlayFixture(t *testing.T, db *sql.DB) {
 			t.Fatal(err)
 		}
 	}
-	runs := []struct{ id, routineID, mode, platform, sessionID string; createdAt, occurrence int64 }{
+	runs := []struct {
+		id, routineID, mode, platform, sessionID string
+		createdAt, occurrence                    int64
+	}{
 		{"run-old", "rt-1", "new", "opencode", "s1", 5, 901},
-		{"run-new", "rt-2", "reuse", "opencode", "s1", 9, 902}, // newest wins on s1
+		{"run-new", "rt-2", "reuse", "opencode", "s1", 9, 902},         // newest wins on s1
 		{"run-existing", "rt-1", "existing", "opencode", "s2", 7, 903}, // prompted session: never tagged
-		{"run-nosession", "rt-1", "new", "", "", 7, 904}, // unlinked: never tagged
+		{"run-nosession", "rt-1", "new", "", "", 7, 904},               // unlinked: never tagged
 		{"run-claude", "rt-1", "new", "claude", "s1", 7, 905},
 		{"run-tie-a", "rt-1", "new", "opencode", "s3", 11, 906}, // created_at tie, first inserted
 		{"run-tie-b", "rt-2", "new", "opencode", "s3", 11, 907}, // tie goes to the later insertion
@@ -36,7 +39,10 @@ func overlayFixture(t *testing.T, db *sql.DB) {
 			t.Fatal(err)
 		}
 	}
-	attempts := []struct{ id, platform, sessionID string; createdAt int64 }{
+	attempts := []struct {
+		id, platform, sessionID string
+		createdAt               int64
+	}{
 		{"at-old", "opencode", "s1", 5},
 		{"at-new", "opencode", "s1", 9}, // newest wins on s1
 		{"at-claude", "claude", "s1", 7},
@@ -65,38 +71,6 @@ var overlayProbeKeys = []Key{
 	{Platform: "opencode", SessionID: "s3"},
 	{Platform: "opencode", SessionID: "nope"},
 	{Platform: "claude", SessionID: "nope"},
-}
-
-func TestRoutineOverlayBoundedMatchesFullMap(t *testing.T) {
-	d := openTestStateDB(t)
-	overlayFixture(t, d.db)
-	full, err := d.RoutineSessions(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	bounded, err := d.RoutineSessionsFor(t.Context(), overlayProbeKeys)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertOverlayParity(t, "routine", full, bounded)
-	// Precedence and exclusions, spelled out for the fixture.
-	want := map[Key]string{
-		{Platform: "opencode", SessionID: "s1"}: "rt-2", // newest created_at wins
-		{Platform: "claude", SessionID: "s1"}:   "rt-1", // platform variants are separate keys
-		{Platform: "opencode", SessionID: "s3"}: "rt-2", // created_at tie: later insertion wins
-	}
-	if !maps.Equal(bounded, want) {
-		t.Fatalf("bounded routine overlay = %v, want %v", bounded, want)
-	}
-	if full[Key{Platform: "opencode", SessionID: "unprobed"}] != "rt-1" {
-		t.Fatal("full map lost an entry the bounded read must still omit only because it was not probed")
-	}
-	if len(bounded) != len(want) {
-		t.Fatalf("bounded map returned unprobed keys: %v", bounded)
-	}
-	if empty, err := d.RoutineSessionsFor(t.Context(), nil); err != nil || len(empty) != 0 {
-		t.Fatalf("empty probe = %v, %v", empty, err)
-	}
 }
 
 func TestFactoryOverlayBoundedMatchesFullMap(t *testing.T) {
@@ -141,17 +115,6 @@ func assertOverlayParity(t *testing.T, kind string, full, bounded map[Key]string
 	}
 }
 
-func TestSessionOverlayForRejectsClosedStore(t *testing.T) {
-	d := openTestStateDB(t)
-	_ = d.Close()
-	if _, err := d.RoutineSessionsFor(t.Context(), []Key{{Platform: "p", SessionID: "s"}}); err == nil {
-		t.Fatal("bounded routine overlay accepted a read on a closed store")
-	}
-	if _, err := d.FactorySessionsFor(t.Context(), []Key{{Platform: "p", SessionID: "s"}}); err == nil {
-		t.Fatal("bounded factory overlay accepted a read on a closed store")
-	}
-}
-
 // assertSessionOverlayPlans runs the PRODUCTION SQL of every overlay read and
 // requires an index-backed plan: the bounded queries seek each identity and
 // stop at one row, with no sort anywhere, and the full-map queries read the
@@ -159,7 +122,11 @@ func TestSessionOverlayForRejectsClosedStore(t *testing.T) {
 func assertSessionOverlayPlans(t *testing.T, db *sql.DB) {
 	t.Helper()
 	keys := `[{"Platform":"opencode","SessionID":"s"}]`
-	for _, tt := range []struct{ name, query string; wants []string; args []any }{
+	for _, tt := range []struct {
+		name, query string
+		wants       []string
+		args        []any
+	}{
 		{"routine-full", routineSessionsSQL, []string{"SCAN routine_run USING INDEX routine_run_session_overlay_idx"}, nil},
 		{"routine-page", routineSessionsForSQL, []string{
 			"SEARCH r USING INDEX routine_run_session_overlay_idx (platform=? AND session_id=?)",

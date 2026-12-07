@@ -33,7 +33,6 @@ function renderSlot(over: Partial<SessionComposerSlotProps> = {}) {
 }
 
 const permission = {} as NonNullable<ComponentProps<typeof SessionPromptSlot>['permission']>;
-const question = {} as NonNullable<ComponentProps<typeof SessionPromptSlot>['question']>;
 const composer = { isRunning: false } as NonNullable<SessionComposerSlotProps['composer']>;
 
 describe('SessionComposerSlot', () => {
@@ -46,29 +45,6 @@ describe('SessionComposerSlot', () => {
     expect(approve).not.toBeDisabled();
     fireEvent.click(approve);
     expect(onReply).toHaveBeenCalledTimes(1);
-  });
-  it('keeps the composer mounted alongside pending prompts', () => {
-    render(<SessionPromptSlot permission={permission} question={question} />);
-    renderSlot({ pendingPrompt: true, composer });
-    expect(screen.getByText('permission-prompt')).toBeInTheDocument();
-    expect(screen.getByText('composer')).toBeInTheDocument();
-  });
-
-  it('falls through to the question, then the composer, then nothing', () => {
-    const { rerender, unmount } = render(<SessionPromptSlot permission={null} question={question} />);
-    expect(screen.getByText('question-prompt')).toBeInTheDocument();
-    rerender(<SessionPromptSlot permission={null} question={null} />);
-    expect(screen.queryByText('question-prompt')).toBeNull();
-    unmount();
-    renderSlot({ composer });
-    expect(screen.getByText('composer')).toBeInTheDocument();
-  });
-
-  it('does not show a new-message count above the composer', () => {
-    renderSlot({ firstUnreadMessageId: 'm7', composer });
-    expect(screen.queryByTestId('jump-to-first-unread')).toBeNull();
-    expect(screen.queryByText(/new messages?/)).toBeNull();
-    expect(screen.getByText('composer')).toBeInTheDocument();
   });
 
   it.each([

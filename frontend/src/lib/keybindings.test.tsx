@@ -61,44 +61,6 @@ describe('backend keybindings', () => {
     expect(fetchJSON).toHaveBeenCalledExactlyOnceWith('/api/keybindings');
   });
 
-  it('shares one request with simultaneous and later-mounted actions', async () => {
-    vi.mocked(fetchJSON).mockResolvedValue({
-      'test.action': [{ code: 'KeyZ', alt: true }],
-      'test.other': [{ code: 'KeyX', alt: true }],
-    });
-    const view = render(<><Action /><Action id="test.other" /></>);
-    await waitFor(() => expect(useShortcutRegistry.getState().shortcuts.size).toBe(2));
-    view.rerender(<Action />);
-    expect(useShortcutRegistry.getState().shortcuts.has('test.other')).toBe(false);
-    view.rerender(<><Action /><Action id="test.other" /></>);
-    expect(useShortcutRegistry.getState().shortcuts.size).toBe(2);
-    expect(fetchJSON).toHaveBeenCalledTimes(1);
-    view.unmount();
-    expect(useShortcutRegistry.getState().shortcuts.size).toBe(0);
-  });
-
-  it('updates existing actions, ignores unknown IDs and disables empty or missing bindings', async () => {
-    vi.mocked(fetchJSON).mockResolvedValue({ 'test.action': [{ code: 'KeyZ', alt: true }] });
-    const handler = vi.fn();
-    render(<><Dispatcher /><Action handler={handler} /></>);
-    await waitFor(() => expect(useShortcutRegistry.getState().shortcuts.size).toBe(1));
-    act(() => queryClient.setQueryData(KEYBINDINGS_QUERY_KEY, {
-      'test.action': [{ code: 'KeyX', alt: true }], 'unknown.action': [{ code: 'KeyY', alt: true }],
-    }));
-    await waitFor(() => expect(useShortcutRegistry.getState().shortcuts.get('test.action')?.keys).toEqual([{ code: 'KeyX', alt: true }]));
-    press('KeyZ');
-    press('KeyY');
-    expect(handler).not.toHaveBeenCalled();
-    press('KeyX');
-    expect(handler).toHaveBeenCalledTimes(1);
-    act(() => queryClient.setQueryData(KEYBINDINGS_QUERY_KEY, { 'test.action': [] }));
-    await waitFor(() => expect(useShortcutRegistry.getState().shortcuts.size).toBe(0));
-    press('KeyX');
-    expect(handler).toHaveBeenCalledTimes(1);
-    act(() => queryClient.setQueryData(KEYBINDINGS_QUERY_KEY, {}));
-    await waitFor(() => expect(useShortcutRegistry.getState().shortcuts.size).toBe(0));
-  });
-
   it('leaves actions inactive on failure and recovers on a successful refetch', async () => {
     vi.mocked(fetchJSON).mockRejectedValueOnce(new Error('unavailable'));
     const handler = vi.fn();

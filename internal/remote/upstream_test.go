@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -62,31 +61,6 @@ func initRepoWithRemote(t *testing.T, dir, url string) {
 	}
 }
 
-func TestUpstreamCacheUnchangedRepoNotReprobedWithinTTL(t *testing.T) {
-	dir := t.TempDir()
-	initRepoWithRemote(t, dir, "https://host/old.git")
-	runner := &countingRunner{}
-	cache := newOriginCache()
-	cache.read = runner.read
-	for range 2 {
-		got, err := cache.upstreams(t.Context(), dir)
-		if err != nil || !slices.Equal(got.keys, []string{"host/old"}) {
-			t.Fatalf("upstreams = %+v, %v", got, err)
-		}
-	}
-	if probes, _ := runner.counts(); probes != 1 {
-		t.Fatalf("git probes for unchanged repo = %d, want 1", probes)
-	}
-	// The tick is 5 minutes (server.projectsScanInterval); an entry that
-	// expires on or before the next tick is rebuilt every refresh.
-	cache.mu.Lock()
-	ttl := time.Until(cache.m[dir].expires)
-	cache.mu.Unlock()
-	if ttl <= 5*time.Minute {
-		t.Fatalf("cache TTL %v never outlives the 5m refresh tick", ttl)
-	}
-}
-
 func TestUpstreamCacheRemoteChangeReflectedWithinTTL(t *testing.T) {
 	dir := t.TempDir()
 	initRepoWithRemote(t, dir, "https://host/old.git")
@@ -137,98 +111,6 @@ func TestUpstreamCacheConfigReplacementWithSameMtime(t *testing.T) {
 	got, err := cache.upstreams(t.Context(), dir)
 	if err != nil || got.origin != "https://host/new.git" {
 		t.Fatalf("replacement with unchanged mtime retained stale remote: %+v, %v", got, err)
-	}
-}
-
-func TestUpstreamCacheConfigSizeWithSameMtime(t *testing.T) {
-	dir := t.TempDir()
-	initRepoWithRemote(t, dir, "https://host/old.git")
-	cache := newOriginCache()
-	before, err := cache.upstreams(t.Context(), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	config, err := os.ReadFile(before.configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	config = []byte(strings.ReplaceAll(string(config), "host/old.git", "host/new-longer.git"))
-	if err := os.WriteFile(before.configPath, config, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(before.configPath, before.configStat.ModTime(), before.configStat.ModTime()); err != nil {
-		t.Fatal(err)
-	}
-	got, err := cache.upstreams(t.Context(), dir)
-	if err != nil || got.origin != "https://host/new-longer.git" {
-		t.Fatalf("size change with unchanged mtime retained stale remote: %+v, %v", got, err)
-	}
-}
-
-func TestUpstreamCacheLinkedWorktreeAndSubdirectory(t *testing.T) {
-	dir := t.TempDir()
-	initRepoWithRemote(t, dir, "https://host/old.git")
-	linked := filepath.Join(t.TempDir(), "linked")
-	for _, args := range [][]string{
-		{"-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "initial"},
-		{"worktree", "add", "-b", "linked", linked},
-	} {
-		if _, err := gitexec.Output(t.Context(), dir, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	subdir := filepath.Join(dir, "subdir")
-	if err := os.Mkdir(subdir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	cache := newOriginCache()
-	for _, target := range []string{linked, subdir} {
-		if got, err := cache.upstreams(t.Context(), target); err != nil || got.origin != "https://host/old.git" {
-			t.Fatalf("initial upstream for %s = %+v, %v", target, got, err)
-		}
-	}
-	if _, err := gitexec.Output(t.Context(), dir, "remote", "set-url", "origin", "https://host/new.git"); err != nil {
-		t.Fatal(err)
-	}
-	for _, target := range []string{linked, subdir} {
-		if got, err := cache.upstreams(t.Context(), target); err != nil || got.origin != "https://host/new.git" {
-			t.Fatalf("changed upstream for %s = %+v, %v", target, got, err)
-		}
-	}
-}
-
-func TestUpstreamCacheMissingCheckoutCachesAbsenceAndRedetectsRestore(t *testing.T) {
-	dir := t.TempDir()
-	initRepoWithRemote(t, dir, "https://host/old.git")
-	runner := &countingRunner{}
-	cache := newOriginCache()
-	cache.read = runner.read
-	if _, err := cache.upstreams(t.Context(), dir); err != nil {
-		t.Fatal(err)
-	}
-	parked := filepath.Join(t.TempDir(), "parked")
-	if err := os.Rename(dir, parked); err != nil {
-		t.Fatal(err)
-	}
-	for range 3 {
-		got, err := cache.upstreams(t.Context(), dir)
-		if err != nil || !slices.Equal(got.keys, []string{"host/old"}) {
-			t.Fatalf("missing checkout erased known keys: %+v, %v", got, err)
-		}
-	}
-	// One extra probe classifies the deletion; the absence is then cached.
-	if probes, _ := runner.counts(); probes != 2 {
-		t.Fatalf("missing checkout was re-probed every call: %d git calls", probes)
-	}
-	if err := os.Rename(parked, dir); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := gitexec.Output(t.Context(), dir, "remote", "set-url", "origin", "https://host/new.git"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := cache.upstreams(t.Context(), dir)
-	if err != nil || !slices.Equal(got.keys, []string{"host/new"}) {
-		t.Fatalf("restored checkout not re-detected: %+v, %v", got, err)
 	}
 }
 

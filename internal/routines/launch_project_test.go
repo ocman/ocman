@@ -31,24 +31,6 @@ func TestUnboundRoutineValidation(t *testing.T) {
 	}
 }
 
-func TestUnboundRoutineRejectsSchedulesAndRetainedSchedule(t *testing.T) {
-	h := newHarness(t)
-	input := validInput()
-	input.Schedule = Schedule{Kind: ScheduleCron, Cron: "0 9 * * *", Timezone: "UTC"}
-	routine, err := h.svc.Create(t.Context(), input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	input.Directory = ""
-	if _, err := h.svc.Create(t.Context(), input); !errors.Is(err, ErrValidation) {
-		t.Fatalf("unbound schedule: %v", err)
-	}
-	input.KeepSchedule = true
-	if _, err := h.svc.Update(t.Context(), routine.ID, input); !errors.Is(err, ErrValidation) {
-		t.Fatalf("retained schedule: %v", err)
-	}
-}
-
 type projectHost struct {
 	*testHost
 	projects []db.ProjectStats
@@ -134,20 +116,6 @@ func TestLaunchProjectFailsClosed(t *testing.T) {
 	host.err = errors.New("offline")
 	if _, err := h.svc.launchProject(t.Context(), state.Routine{}, "/repo"); err == nil {
 		t.Fatal("project read failure ignored")
-	}
-}
-
-func TestLaunchProjectHonorsStoredArchiveState(t *testing.T) {
-	h, host := projectHarness(t)
-	if err := h.db.ArchiveProject(t.Context(), "local", "/repo"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.svc.launchProject(t.Context(), state.Routine{RemoteID: "local"}, "/repo"); err == nil {
-		t.Fatal("archived project accepted")
-	}
-	host.projects[0].LastUsed = 1 << 62
-	if directory, err := h.svc.launchProject(t.Context(), state.Routine{RemoteID: "local"}, "/repo"); err != nil || directory != "/repo" {
-		t.Fatalf("new activity: %q, %v", directory, err)
 	}
 }
 

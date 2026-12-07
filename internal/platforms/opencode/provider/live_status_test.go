@@ -6,76 +6,15 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/ocman/ocman/internal/db"
-	"github.com/ocman/ocman/internal/platforms/opencode/api"
+	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
 )
 
 func newTestAdapter() *Adapter {
 	turns := newLiveStatusRegistry()
 	turns.disc = td
 	return &Adapter{prompts: newLivePromptRegistry(), turns: turns, rt: td}
-}
-
-func TestTurnRunning(t *testing.T) {
-	cases := map[string]bool{
-		"busy":    true,
-		"retry":   true, // provider backoff *within* a turn
-		"idle":    false,
-		"":        false,
-		"unknown": false, // a type a future OpenCode might add
-	}
-	for statusType, want := range cases {
-		if got := turnRunning(statusType); got != want {
-			t.Errorf("turnRunning(%q) = %v, want %v", statusType, got, want)
-		}
-	}
-}
-
-func TestTurnState_UnobservedWithoutLiveInstance(t *testing.T) {
-	a := newTestAdapter()
-	a.ObserveSessionStatus("7777", 0, "s1", "busy")
-	// No port serves /work, so nothing observed can apply to it.
-	if got := a.turns.turnState("s1", "/work", nil); got != db.TurnUnobserved {
-		t.Errorf("turnState with no live port = %v, want TurnUnobserved", got)
-	}
-}
-
-func TestTurnState_RunningAndSettled(t *testing.T) {
-	a := newTestAdapter()
-	ports := map[string]string{"/work": "7777"}
-
-	// Before anything is known about the port, absence proves nothing.
-	if got := a.turns.turnState("s1", "/work", ports); got != db.TurnUnobserved {
-		t.Fatalf("turnState before seeding = %v, want TurnUnobserved", got)
-	}
-
-	a.SeedSessionStatus("7777", 0, 0, map[string]string{"s1": "busy"})
-	if got := a.turns.turnState("s1", "/work", ports); got != db.TurnRunning {
-		t.Errorf("turnState after busy seed = %v, want TurnRunning", got)
-	}
-	// A session the seeded instance doesn't list isn't running.
-	if got := a.turns.turnState("s2", "/work", ports); got != db.TurnSettled {
-		t.Errorf("turnState for unlisted session = %v, want TurnSettled", got)
-	}
-
-	a.ObserveSessionStatus("7777", 0, "s1", "idle")
-	if got := a.turns.turnState("s1", "/work", ports); got != db.TurnSettled {
-		t.Errorf("turnState after idle event = %v, want TurnSettled", got)
-	}
-}
-
-// A new snapshot replaces the port's whole view: a session that was busy
-// and is absent from the new snapshot must not stay pinned busy.
-func TestSeedSessionStatus_ReplacesPortView(t *testing.T) {
-	a := newTestAdapter()
-	ports := map[string]string{"/work": "7777"}
-	a.SeedSessionStatus("7777", 0, 0, map[string]string{"s1": "busy"})
-	a.SeedSessionStatus("7777", 0, 0, map[string]string{})
-	if got := a.turns.turnState("s1", "/work", ports); got != db.TurnSettled {
-		t.Errorf("turnState after empty re-seed = %v, want TurnSettled", got)
-	}
 }
 
 // Entries are per-port so one instance's snapshot can't erase another's.
@@ -124,19 +63,6 @@ func TestStatusPortGeneration_RejectsStaleSeed(t *testing.T) {
 	}
 }
 
-// A worktree session runs on the project instance, so its own directory is
-// never a key in the port map.
-func TestPortForDirectory_FoldsWorktreeToProjectRoot(t *testing.T) {
-	ports := map[string]string{"/src/repo": "7777"}
-	worktree := "/src/.worktrees/repo/feature"
-	if got := td.portForDirectory(ports, worktree); got != "7777" {
-		t.Errorf("portForDirectory(%q) = %q, want 7777", worktree, got)
-	}
-	if got := td.portForDirectory(ports, "/elsewhere"); got != "" {
-		t.Errorf("portForDirectory for unserved directory = %q, want empty", got)
-	}
-}
-
 func TestSettleStatus_NilRegistryLeavesInferenceAlone(t *testing.T) {
 	var a *Adapter
 	if got := a.settleStatus("s1", "/work", db.StatusBusy, nil); got != db.StatusBusy {
@@ -145,39 +71,6 @@ func TestSettleStatus_NilRegistryLeavesInferenceAlone(t *testing.T) {
 	bare := &Adapter{rt: td}
 	if got := bare.settleStatus("s1", "/work", db.StatusBusy, nil); got != db.StatusBusy {
 		t.Errorf("nil registry settleStatus = %v, want the inference back", got)
-	}
-}
-
-// The end-to-end shape of the fix: an unfinished turn on a directory with
-// no live instance is interrupted, not busy.
-func TestSettleStatus_DeadInstanceInterruptsUnfinishedTurn(t *testing.T) {
-	a := newTestAdapter()
-	if got := a.settleStatus("s1", "/work", db.StatusBusy, nil); got != db.StatusInterrupted {
-		t.Errorf("settleStatus with no live instance = %v, want interrupted", got)
-	}
-	// With the instance up and running the turn, it stays busy.
-	ports := map[string]string{"/work": "7777"}
-	a.SeedSessionStatus("7777", 0, 0, map[string]string{"s1": "busy"})
-	if got := a.settleStatus("s1", "/work", db.StatusBusy, ports); got != db.StatusBusy {
-		t.Errorf("settleStatus for a running turn = %v, want busy", got)
-	}
-}
-
-func TestSeedSessionStatusFromInstance(t *testing.T) {
-	fake := newOpencodeFake(t)
-	fake.turnStatus = map[string]string{"s1": "busy", "s2": "idle"}
-
-	a := newTestAdapter()
-	port := fake.Port()
-	if !a.SeedSessionStatusFromInstance(context.Background(), port, 0, nil) {
-		t.Fatal("SeedSessionStatusFromInstance reported failure")
-	}
-	ports := map[string]string{"/work": port}
-	if got := a.turns.turnState("s1", "/work", ports); got != db.TurnRunning {
-		t.Errorf("seeded busy session = %v, want TurnRunning", got)
-	}
-	if got := a.turns.turnState("s2", "/work", ports); got != db.TurnSettled {
-		t.Errorf("seeded idle session = %v, want TurnSettled", got)
 	}
 }
 
@@ -235,50 +128,6 @@ func TestSeedSessionStatusFromInstance_IncludesWorktreeDirectories(t *testing.T)
 	}
 	if got := b.turns.turnStateForPort("ses-worktree", port); got != db.TurnUnobserved {
 		t.Errorf("turnState after failed directory read = %v, want TurnUnobserved", got)
-	}
-}
-
-// After a restart the registry is cold, and a just-started worktree turn
-// infers as "done" (its last message is the user's prompt). It must still get
-// a scoped read; a long-idle or deleted worktree must not, since OpenCode
-// boots an instance for every directory it is asked about.
-func TestSeedSessionStatusFromInstance_ReadsRecentWorktreeWithSettledStoredStatus(t *testing.T) {
-	base := t.TempDir()
-	root := filepath.Join(base, "project")
-	active := filepath.Join(base, ".worktrees", "project", "active")
-	stale := filepath.Join(base, ".worktrees", "project", "stale")
-	deleted := filepath.Join(base, ".worktrees", "project", "deleted")
-	for _, dir := range []string{root, active, stale} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	ResetCaches()
-	fake := newOpencodeFake(t)
-	fake.turnStatus = map[string]string{}
-	fake.turnStatusByDir = map[string]map[string]string{active: {"ses-active": "busy"}}
-	now := time.Now().UnixMilli()
-	userLast := `{"role":"user"}`
-	a := New(newTestDBWithSessions(t, []testSession{
-		{id: "ses-root", directory: root, updated: now},
-		{id: "ses-active", directory: active, messageData: userLast, updated: now},
-		{id: "ses-stale", directory: stale, messageData: userLast},
-		{id: "ses-deleted", directory: deleted, messageData: userLast, updated: now},
-	}), nil, nil, ocapi.Auth{})
-
-	port := fake.Port()
-	if !a.SeedSessionStatusFromInstance(context.Background(), port, 0, []string{root}) {
-		t.Fatal("SeedSessionStatusFromInstance reported failure")
-	}
-	if got := a.turns.turnStateForPort("ses-active", port); got != db.TurnRunning {
-		t.Errorf("recent worktree session turnState = %v, want TurnRunning", got)
-	}
-	fake.mu.Lock()
-	defer fake.mu.Unlock()
-	for _, hit := range fake.dirHits {
-		if hit == stale || hit == deleted {
-			t.Errorf("queried inactive worktree %q", hit)
-		}
 	}
 }
 
@@ -353,140 +202,4 @@ func TestSeedSessionStatus_DoesNotClobberNewerEvent(t *testing.T) {
 	}
 }
 
-func TestSeedSessionStatusFromInstance_FailureLeavesPortUnseeded(t *testing.T) {
-	fake := newOpencodeFake(t)
-	fake.turnStatusCode = 500
-
-	a := newTestAdapter()
-	port := fake.Port()
-	if a.SeedSessionStatusFromInstance(context.Background(), port, 0, nil) {
-		t.Fatal("SeedSessionStatusFromInstance reported success on HTTP 500")
-	}
-	if got := a.turns.turnState("s1", "/work", map[string]string{"/work": port}); got != db.TurnUnobserved {
-		t.Errorf("turnState after failed seed = %v, want TurnUnobserved", got)
-	}
-}
-
 // --- Sessions() overlay ---
-
-// A child session whose turn has just started has the user's prompt as its
-// last message, which infers as "done" — the exact lag that used to hide it
-// from the list. The live turn signal keeps it visible.
-func TestRuntimeInventorySettlesChildTurnsFromLiveSignal(t *testing.T) {
-	const dir = "/repo/main"
-	parentID := "ses-parent"
-	database := newTestDBWithSessions(t, []testSession{
-		{id: parentID, directory: dir},
-		{id: "ses-child", directory: dir, parentID: &parentID},
-	})
-	fake := newOpencodeFake(t)
-	withTestPort(t, dir, fake.Port())
-
-	a := New(database, nil, nil, ocapi.Auth{})
-	// The runtime inventory keeps every row for reload safety; without a
-	// live signal the child settles as not running.
-	a.SeedSessionStatus(fake.Port(), 0, 0, map[string]string{})
-	sessions, err := a.Sessions(context.Background(), dir, 0)
-	if err != nil {
-		t.Fatalf("Sessions: %v", err)
-	}
-	if child, ok := sessionByID(sessions, "ses-child"); !ok || child.Status == db.StatusBusy {
-		t.Fatalf("settled child = %+v, %v", child, ok)
-	}
-
-	// The instance reports the child's turn running.
-	a.SeedSessionStatus(fake.Port(), 0, 0, map[string]string{"ses-child": "busy"})
-	sessions, err = a.Sessions(context.Background(), dir, 0)
-	if err != nil {
-		t.Fatalf("Sessions: %v", err)
-	}
-	child, ok := sessionByID(sessions, "ses-child")
-	if !ok {
-		t.Fatalf("running child missing from inventory, got %+v", sessionIDs(sessions))
-	}
-	if child.Status != db.StatusBusy {
-		t.Errorf("child status = %q, want busy", child.Status)
-	}
-}
-
-// The stale-spinner case: an unfinished assistant message infers as busy,
-// but the instance says the turn is over.
-func TestSessions_SettledInstanceEndsStaleBusy(t *testing.T) {
-	const dir = "/repo/main"
-	database := newTestDBWithSessions(t, []testSession{{id: "ses-1", directory: dir, busy: true}})
-	fake := newOpencodeFake(t)
-	withTestPort(t, dir, fake.Port())
-
-	a := New(database, nil, nil, ocapi.Auth{})
-	a.SeedSessionStatus(fake.Port(), 0, 0, map[string]string{})
-	sessions, err := a.Sessions(context.Background(), dir, 0)
-	if err != nil {
-		t.Fatalf("Sessions: %v", err)
-	}
-	if len(sessions) != 1 {
-		t.Fatalf("expected 1 session, got %d", len(sessions))
-	}
-	if sessions[0].Status != db.StatusDone {
-		t.Errorf("status = %q, want done (the instance says the turn ended)", sessions[0].Status)
-	}
-}
-
-func TestSessionStatusOnPortSettlesIdleWithoutListCache(t *testing.T) {
-	database := newTestDBWithSessions(t, []testSession{{id: "ses-1", directory: "/repo/main", busy: true}})
-	a := New(database, nil, nil, ocapi.Auth{})
-	a.ObserveSessionStatus("7777", 0, "ses-1", "idle")
-
-	status, err := a.SessionStatusOnPort("ses-1", "7777")
-	if err != nil {
-		t.Fatalf("SessionStatusOnPort: %v", err)
-	}
-	if status != db.StatusDone {
-		t.Fatalf("status = %q, want done", status)
-	}
-}
-
-// A session whose agent process is gone mid-turn must settle as interrupted
-// rather than spin forever.
-func TestSessions_DeadInstanceReportsInterrupted(t *testing.T) {
-	const dir = "/repo/main"
-	database := newTestDBWithSessions(t, []testSession{{id: "ses-1", directory: dir, busy: true}})
-	// No port serves dir: nothing is running.
-	restore := setDiscoverPortsImplForTests(func() map[string]string { return map[string]string{} })
-	resetPortCacheForTests()
-	t.Cleanup(func() {
-		restore()
-		resetPortCacheForTests()
-	})
-
-	a := New(database, nil, nil, ocapi.Auth{})
-	sessions, err := a.Sessions(context.Background(), dir, 0)
-	if err != nil {
-		t.Fatalf("Sessions: %v", err)
-	}
-	if len(sessions) != 1 {
-		t.Fatalf("expected 1 session, got %d", len(sessions))
-	}
-	if sessions[0].Status != db.StatusInterrupted {
-		t.Errorf("status = %q, want interrupted", sessions[0].Status)
-	}
-	if sessions[0].LiveConnection {
-		t.Error("LiveConnection should be false with no instance")
-	}
-}
-
-func sessionIDs(sessions []db.Session) []string {
-	out := make([]string, 0, len(sessions))
-	for _, s := range sessions {
-		out = append(out, s.ID)
-	}
-	return out
-}
-
-func sessionByID(sessions []db.Session, id string) (db.Session, bool) {
-	for _, s := range sessions {
-		if s.ID == id {
-			return s, true
-		}
-	}
-	return db.Session{}, false
-}

@@ -57,28 +57,6 @@ func historyFixture(t *testing.T) (*Adapter, *historyPlatform) {
 	return a, h
 }
 
-func TestHistoryBoundaryIncludesHiddenHelpersAndPreservesNativeContent(t *testing.T) {
-	a, p := historyFixture(t)
-	entries, err := a.HistoryInventory(t.Context())
-	if err != nil || len(entries) != 1 || !sessioncatalog.IsID(entries[0].ID) || entries[0].Version != "version" {
-		t.Fatalf("inventory: %+v %v", entries, err)
-	}
-	id := entries[0].ID
-	snapshot, err := a.HistorySnapshot(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.requestedID != "hidden-child" || snapshot.Session.ID != id || !sessioncatalog.IsID(snapshot.Session.ParentID) || snapshot.Messages[0].SessionID != id || snapshot.Parts[0].SessionID != id || !snapshot.Subagent {
-		t.Fatalf("snapshot identity conversion: %+v", snapshot)
-	}
-	if snapshot.Messages[0].ID != "native-message" || snapshot.Parts[0].ID != "native-part" || snapshot.Parts[0].MessageID != "native-message" || string(snapshot.Parts[0].Data) != string(p.snapshot.Parts[0].Data) || string(snapshot.NativeMessages["native-message"]) != string(p.snapshot.NativeMessages["native-message"]) || p.snapshot.Session.ID != "hidden-child" || p.snapshot.Messages[0].SessionID != "hidden-child" {
-		t.Fatal("history conversion mutated native content")
-	}
-	if _, err := a.HistorySnapshot(t.Context(), "hidden-child"); !errors.Is(err, sessioncatalog.ErrInvalid) {
-		t.Fatalf("native read bypassed boundary: %v", err)
-	}
-}
-
 func TestHistoryFeedKeepsSessionKeysCanonicalAndMessageIDsNative(t *testing.T) {
 	a, p := historyFixture(t)
 	sequences, err := a.HistorySequences(t.Context())

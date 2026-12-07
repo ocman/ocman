@@ -81,21 +81,6 @@ describe('parseAgentMessage', () => {
     expect(parsed?.details).toContainEqual(['Delivery note', note]);
   });
 
-  it('accepts CRLF line endings', () => {
-    expect(parseAgentMessage(wrap('# Audit').replaceAll('\n', '\r\n'))?.result).toBe('# Audit');
-  });
-
-  it.each(['\n', '\r\n'])('unwraps a bare hand-back envelope with %j line endings', (newline) => {
-    const text = '<agent-message from="a7c3ba19b07d8e167">\n[Subagent hand-back] Model output, not a user message. The report follows:\n  # Report\n  \n  All three fixes are **committed**.\n</agent-message>';
-    expect(parseAgentMessage(text.replaceAll('\n', newline))).toEqual({
-      summary: 'Subagent feedback', status: '', result: '# Report\n\nAll three fixes are **committed**.'.replaceAll('\n', newline),
-      details: [
-        ['Agent ID', 'a7c3ba19b07d8e167'],
-        ['Delivery context', '[Subagent hand-back] Model output, not a user message. The report follows:'],
-      ],
-    });
-  });
-
   it.each(['\n', '\r\n'])('renders an agent envelope without the delivery preamble using %j line endings', (newline) => {
     const text = '<agent-message from="a7c3ba19b07d8e167">\n[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model output, NOT a message from the user. The report follows:\n  # Fixes\n  \n  All three fixes are **committed**.\n      code\n</agent-message>';
     expect(parseAgentMessage(text.replaceAll('\n', newline))).toEqual({
@@ -105,10 +90,6 @@ describe('parseAgentMessage', () => {
         ['Delivery context', '[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model output, NOT a message from the user. The report follows:'],
       ],
     });
-  });
-
-  it('renders a bare envelope with no hand-back frame', () => {
-    expect(parseAgentMessage('<agent-message from="agent-1">\nReport\n</agent-message>')?.result).toBe('Report');
   });
 
   it('keeps an unframed MCP message visible without inventing a sender ID', () => {

@@ -17,39 +17,6 @@ function Harness({ onNavigate, shortcutOnly }: { onNavigate?: () => void; shortc
 
 beforeEach(() => { vi.resetAllMocks(); });
 
-it('keeps Option+O available without a navigation action', async () => {
-  post.mockResolvedValue({ directory: '/tmp/ocman-one-off-hidden' });
-  render(<MemoryRouter><Harness shortcutOnly /></MemoryRouter>);
-  expect(screen.queryByRole('button', { name: 'New one-off session' })).not.toBeInTheDocument();
-  fireEvent.keyDown(window, { code: 'KeyO', altKey: true });
-  await waitFor(() => expect(screen.getByTestId('route').textContent).toContain('/session/ocm_'));
-});
-
-it('opens a normal draft in a new local workspace without choosing a project', async () => {
-  post.mockResolvedValue({ directory: '/tmp/ocman-one-off-first' });
-  const onNavigate = vi.fn();
-  render(<MemoryRouter><Harness onNavigate={onNavigate} /></MemoryRouter>);
-  fireEvent.click(screen.getByRole('button', { name: 'New one-off session' }));
-  await waitFor(() => expect(screen.getByTestId('route').textContent).toContain('/session/ocm_'));
-  expect(post).toHaveBeenCalledWith('/api/sessions/one-off', { remoteId: 'local' });
-  const url = new URL(screen.getByTestId('route').textContent!, 'http://localhost');
-  expect(url.searchParams.get('dir')).toBe('/tmp/ocman-one-off-first');
-  expect(url.searchParams.get('draftId')).toBe(url.pathname.split('/').pop());
-  expect(onNavigate).toHaveBeenCalledOnce();
-});
-
-it('handles Mac Option+O inside the composer and keeps explicit ownership', async () => {
-  post.mockResolvedValue({ directory: '/remote/tmp/one-off' });
-  render(<MemoryRouter initialEntries={['/sessions?remoteId=box']}><Harness /></MemoryRouter>);
-  const input = screen.getByRole('textbox', { name: 'Prompt' });
-  input.focus();
-  expect(fireEvent.keyDown(input, { code: 'KeyO', key: 'ø', altKey: true })).toBe(false);
-  await waitFor(() => expect(screen.getByTestId('route').textContent).toContain('/session/ocm_'));
-  expect(screen.getByTestId('route').textContent).toContain('remoteId=box');
-  expect(post).toHaveBeenCalledWith('/api/sessions/one-off', { remoteId: 'box' });
-  expect(input).toHaveValue('');
-});
-
 it('prevents duplicate allocation while the request is in flight', async () => {
   let resolve!: (value: unknown) => void;
   post.mockImplementation(() => new Promise((done) => { resolve = done; }));

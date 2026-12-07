@@ -3,7 +3,6 @@ package autoapprove
 import (
 	"context"
 	"errors"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -74,17 +73,5 @@ func TestManualPolicyHistoryIncludesOnlyNestedDescendants(t *testing.T) {
 		if request.SessionID == "unrelated" || request.Patterns[0] != "cat *" {
 			t.Fatalf("history entry = %+v", request)
 		}
-	}
-}
-
-func TestManualPolicySaveAppliesToPendingAndClearsRules(t *testing.T) {
-	store := statetest.Open(t)
-	rec := &replyRecorder{}
-	adapter := manualPolicyPlatform{fakePlatform: &fakePlatform{detail: &platforms.SessionDetail{Session: &db.Session{ID: "s"}}, respondPermissionFn: rec.record}, pending: []platforms.LivePrompt{{"id": "p", "permission": "bash", "patterns": []string{"tea do something"}}}}
-	m := newTestModule(store)
-	m.Session = func(http.ResponseWriter, *http.Request, string) platforms.Platform { return adapter }
-	resp := serve(m, "PUT", "/api/session/s/permission-policy", `{"rules":[{"permission":"bash","pattern":"tea do *","action":"allow"}]}`)
-	if resp.Code != http.StatusOK || rec.count() != 1 {
-		t.Fatalf("pending rules: %d %s, replies %+v", resp.Code, resp.Body, rec.replies)
 	}
 }

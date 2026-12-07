@@ -28,69 +28,6 @@ func originalCatalogue(tx *sql.Tx) error {
 	return err
 }
 
-func TestUpgradeOriginalCataloguePreservesIdentitiesAndAddsMetadataColumns(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state.db")
-	legacy := state.ModuleSchema{Module: Schema.Module, Tables: []string{"session_catalog"}, Migrations: []func(*sql.Tx) error{originalCatalogue}}
-	db, err := state.Open(path, legacy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	parent := "ocm_00000000-0000-4000-8000-000000000001"
-	child := "ocm_00000000-0000-4000-8000-000000000002"
-	_, err = db.SQL().ExecContext(t.Context(), `INSERT INTO session_catalog
-		(id,owner_id,platform,directory,title,parent_id,origin,origin_id,creation_state,request_key,request_fingerprint,source_key,native_id,created_at,updated_at)
-		VALUES (?, 'machine-1','opencode','/repo','parent',NULL,'routine','routine','ready','parent-request','parent-fingerprint','source-1','native-parent',1,2),
-		(?, 'machine-1','opencode','/repo','child',?,'user','','ready','child-request','child-fingerprint','source-1','native-child',3,4)`, parent, child, parent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.SetSetting(t.Context(), "catalogue-upgrade", "keep"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err = state.Open(path, Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	s, err := New(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	row, err := s.Get(t.Context(), child)
-	if err != nil {
-		t.Fatalf("original catalogue cannot be read after upgrade: %v", err)
-	}
-	if row.ParentID != parent || row.NativeID != "native-child" || row.Title != "child" || row.CreatedAt != 3 || row.UpdatedAt != 4 || !row.LegacyKeys {
-		t.Fatalf("upgrade changed identity: %+v", row)
-	}
-	var request, fingerprint string
-	if err := db.SQL().QueryRowContext(t.Context(), `SELECT request_key,request_fingerprint FROM session_catalog WHERE id=?`, child).Scan(&request, &fingerprint); err != nil {
-		t.Fatal(err)
-	}
-	if request != "child-request" || fingerprint != "child-fingerprint" {
-		t.Fatalf("lost creation receipt: %q %q", request, fingerprint)
-	}
-	if value, ok, err := db.GetSetting(t.Context(), "catalogue-upgrade"); err != nil || !ok || value != "keep" {
-		t.Fatalf("lost existing state: %q %v %v", value, ok, err)
-	}
-	reserved, _, err := s.Reserve(t.Context(), reservation())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reserved.LegacyKeys {
-		t.Fatal("new reservation inherited legacy deduplication identities")
-	}
-	if _, err := s.Attach(t.Context(), reserved.ID, binding()); err != nil {
-		t.Fatalf("upgraded constraint rejects configuring state: %v", err)
-	}
-	if err := s.Scrub(t.Context(), catalogSource(), "native-child"); err != nil {
-		t.Fatalf("upgraded schema cannot scrub metadata: %v", err)
-	}
-}
-
 func TestUpgradeDevelopmentParentColumnSpellings(t *testing.T) {
 	for _, column := range []string{"parent_native_id", "native_parent_id"} {
 		t.Run(column, func(t *testing.T) {

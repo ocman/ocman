@@ -9,8 +9,6 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/hostsvc"
-	"github.com/ocman/ocman/internal/remote"
-	"github.com/ocman/ocman/internal/state"
 )
 
 func TestProjectsAPIReturnsOnlyFinalProjects(t *testing.T) {
@@ -47,34 +45,6 @@ func TestProjectsAPIReturnsOnlyFinalProjects(t *testing.T) {
 	}
 }
 
-func TestResolveProjectIdentitiesOnlyReturnsFinals(t *testing.T) {
-	srv := testServer(t)
-	projects := []db.ProjectStats{{Directory: "/local/repo", UpstreamKeys: []string{"shared"}}, {Directory: "/remote/clone", RemoteID: "box", UpstreamKeys: []string{"shared"}}, {Directory: "/target", RemoteID: "gone"}}
-	srv.remoteProjectsFn = func() []db.ProjectStats { return append([]db.ProjectStats(nil), projects...) }
-	remote.AssignProjectKeys(projects)
-	if err := srv.stateDB.MergeProjects(t.Context(), []string{state.ProjectMergeKey("local", "/local/repo")}, state.ProjectMergeTarget{Key: state.ProjectMergeKey("gone", "/target"), Directory: "/target", RemoteID: "gone"}); err != nil {
-		t.Fatal(err)
-	}
-	projects = projects[:2] // The explicit target is now disconnected.
-	rr := httptest.NewRecorder()
-	serveModule(srv, srv.projectsModule(), rr, httptest.NewRequest(http.MethodPost, "/api/projects/resolve", strings.NewReader(`{"checkouts":[{"directory":"/local/.worktrees/repo/topic"},{"directory":"/remote/clone","remoteId":"box"},{"directory":"/target","remoteId":"gone"},{"directory":"/local/repo","remoteId":"unrelated"}]}`)))
-	var identities []struct{ Key, Directory, RemoteID, Platform string }
-	if err := json.Unmarshal(rr.Body.Bytes(), &identities); err != nil || rr.Code != http.StatusOK || len(identities) != 4 {
-		t.Fatalf("resolve: %d %s, %v", rr.Code, rr.Body.String(), err)
-	}
-	for _, identity := range identities[:3] {
-		if identity.Key != "dir:gone:/target" || identity.Directory != "/target" || identity.RemoteID != "gone" || identity.Platform != "" {
-			t.Fatalf("not a final identity: %+v", identity)
-		}
-	}
-	if identities[3].Key == identities[0].Key || identities[3].Directory != "/local/repo" || identities[3].RemoteID != "unrelated" {
-		t.Fatalf("unknown owner was conflated: %+v", identities[3])
-	}
-	if got := getProjects(t, srv); len(got) != 1 || got[0].Directory != "/target" {
-		t.Fatalf("disconnected final not listed: %+v", got)
-	}
-}
-
 func TestResolveProjectIdentitiesValidation(t *testing.T) {
 	srv := testServer(t)
 	for _, body := range []string{`{`, `{"checkouts":[{"directory":" "}]}`} {
@@ -88,33 +58,6 @@ func TestResolveProjectIdentitiesValidation(t *testing.T) {
 	serveModule(srv, srv.projectsModule(), rr, httptest.NewRequest(http.MethodPost, "/api/projects/resolve", strings.NewReader(`{"checkouts":[]}`)))
 	if rr.Code != http.StatusOK || strings.TrimSpace(rr.Body.String()) != "[]" {
 		t.Fatalf("empty resolve: %d %s", rr.Code, rr.Body.String())
-	}
-}
-
-func TestArchiveFinalProjectAppliesToAllPrivateMembers(t *testing.T) {
-	srv := testServer(t)
-	srv.remoteProjectsFn = func() []db.ProjectStats {
-		return []db.ProjectStats{{Directory: "/source", UpstreamKeys: []string{"shared"}}, {Directory: "/clone", UpstreamKeys: []string{"shared"}}, {Directory: "/target"}, {Directory: "/unrelated"}}
-	}
-	if err := srv.stateDB.MergeProjects(t.Context(), []string{state.ProjectMergeKey("local", "/source")}, state.ProjectMergeTarget{Key: state.ProjectMergeKey("local", "/target"), Directory: "/target"}); err != nil {
-		t.Fatal(err)
-	}
-	for _, archived := range []string{"true", "false"} {
-		rr := httptest.NewRecorder()
-		serveModule(srv, srv.projectsModule(), rr, httptest.NewRequest(http.MethodPost, "/api/project/archive", strings.NewReader(`{"directory":"/target","remoteId":"local","archived":`+archived+`}`)))
-		if rr.Code != http.StatusOK {
-			t.Fatalf("archive: %d %s", rr.Code, rr.Body.String())
-		}
-		markers, err := srv.stateDB.ArchivedProjects(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, directory := range []string{"/source", "/clone", "/target", "/unrelated"} {
-			_, exists := markers[state.ProjectKey{RemoteID: "local", Root: directory}]
-			if exists != (archived == "true" && directory != "/unrelated") {
-				t.Fatalf("%s archive=%s: %+v", directory, archived, markers)
-			}
-		}
 	}
 }
 

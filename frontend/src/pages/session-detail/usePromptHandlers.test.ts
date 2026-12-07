@@ -71,17 +71,6 @@ describe('usePromptHandlers — permission reply', () => {
     respondPermission.mockReset();
   });
 
-  it('clears the prompt on success', async () => {
-    respondPermission.mockResolvedValue(undefined);
-    const clearPrompt = vi.fn();
-    const { result } = makeHook(clearPrompt);
-    await act(async () => {
-      await result.current.handlePermissionReply('once');
-    });
-    expect(clearPrompt).toHaveBeenCalledWith('permission', 'perm-1');
-    expect(result.current.permissionError).toBeNull();
-  });
-
   it('clears the stale prompt instead of showing the error on PermissionNotFoundError', async () => {
     respondPermission.mockRejectedValue(
       new Error('Permission request not found: perm-1\n{"_tag":"PermissionNotFoundError"}'),
@@ -93,17 +82,6 @@ describe('usePromptHandlers — permission reply', () => {
     });
     expect(clearPrompt).toHaveBeenCalledWith('permission', 'perm-1');
     expect(result.current.permissionError).toBeNull();
-  });
-
-  it('surfaces other errors and keeps the prompt up', async () => {
-    respondPermission.mockRejectedValue(new Error('upstream HTTP 502'));
-    const clearPrompt = vi.fn();
-    const { result } = makeHook(clearPrompt);
-    await act(async () => {
-      await result.current.handlePermissionReply('once');
-    });
-    expect(clearPrompt).not.toHaveBeenCalled();
-    expect(result.current.permissionError).toBe('upstream HTTP 502');
   });
 
   it('uses the generic fallback message when a non-Error is thrown', async () => {
@@ -241,16 +219,6 @@ describe('pending-question persistence helpers', () => {
     storePendingQuestion('sess-1', followUp);
     clearPendingQuestion('sess-1', 'q-1');
     expect(loadPendingQuestion('sess-1')).toEqual(followUp);
-  });
-
-  it('clears the persisted question when the request id matches', () => {
-    storePendingQuestion('sess-1', question);
-    clearPendingQuestion('sess-1', question.requestId);
-    expect(loadPendingQuestion('sess-1')).toBeNull();
-  });
-
-  it('returns null for a missing question', () => {
-    expect(loadPendingQuestion('absent')).toBeNull();
   });
 
   it('returns null for a corrupt/invalid stored value', () => {

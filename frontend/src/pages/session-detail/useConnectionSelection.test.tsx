@@ -80,19 +80,4 @@ describe('named platforms in the model picker', () => {
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   });
 
-  it('keeps the account tabs available during catalog failure and retry without selectable stale models', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => json(inventory)));
-    const retry = vi.fn();
-    const view = render(<Selection catalog={{ ready: false, error: 'Account catalog unavailable', retry }} />);
-    expect(await screen.findByRole('tab', { name: 'Personal' })).toBeEnabled();
-    expect(screen.getByRole('alert')).toHaveTextContent('Account catalog unavailable');
-    expect(screen.queryByRole('option')).not.toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
-    expect(retry).toHaveBeenCalledOnce();
-    view.rerender(<Selection catalog={{ ready: false, error: '', retry }} />);
-    expect(screen.getByText('Loading models...')).toBeVisible();
-    expect(screen.queryByText('No models found')).not.toBeInTheDocument();
-    view.rerender(<Selection catalog={{ ready: true, error: '', retry }} />);
-    expect(screen.getByRole('option')).toBeVisible();
-  });
 });

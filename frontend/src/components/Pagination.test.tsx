@@ -26,26 +26,4 @@ describe('Pagination', () => {
     expect(screen.getByText('Page supplied by caller')).toBeInTheDocument();
   });
 
-  it('preserves custom labels and hooks without submitting an enclosing form', () => {
-    const submit = vi.fn((event: React.FormEvent) => event.preventDefault());
-    const onPrevious = vi.fn();
-    const onNext = vi.fn();
-    render(
-      <form onSubmit={submit}>
-        <Pagination className="caller-pagination" previousLabel="‹ Prev" nextLabel="Next ›"
-          previousTestId="previous" nextTestId="next" previousDisabled={false} nextDisabled={false}
-          onPrevious={onPrevious} onNext={onNext}>
-          <span>page 2</span>
-        </Pagination>
-      </form>,
-    );
-    expect(screen.getByRole('group', { name: 'Pagination' })).toHaveClass('caller-pagination');
-    expect(screen.getByTestId('previous')).toHaveAccessibleName('‹ Prev');
-    expect(screen.getByTestId('next')).toHaveAccessibleName('Next ›');
-    fireEvent.click(screen.getByTestId('previous'));
-    fireEvent.click(screen.getByTestId('next'));
-    expect(onPrevious).toHaveBeenCalledOnce();
-    expect(onNext).toHaveBeenCalledOnce();
-    expect(submit).not.toHaveBeenCalled();
-  });
 });

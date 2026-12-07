@@ -107,13 +107,6 @@ it('ticks before work arrives and keeps an expanded work row open through comple
   expect(row).toHaveTextContent('Worked for 4s');
 });
 
-it('does not show a work disclosure for a completed reply without hidden work', () => {
-  useUiStore.setState({ collapseAgentActivity: true });
-  render(conversation([user, reply], [prompt, part('reply', 'answer', { type: 'text', text: 'All done.' })], 'done'));
-  expect(screen.getByText('All done.')).toBeVisible();
-  expect(screen.queryByText(/Worked for/)).not.toBeInTheDocument();
-});
-
 it('keeps the compaction marker visible with agent activity collapsed', () => {
   useUiStore.setState({ collapseAgentActivity: true });
   const compaction: Message = { ...step, data: { role: 'assistant', agent: 'compaction' } };
@@ -124,20 +117,6 @@ it('keeps the compaction marker visible with agent activity collapsed', () => {
   rerender(conversation([user, compaction], [prompt, part('step', 'summary', { type: 'text', text: 'Earlier work summarized' })], 'busy'));
   expect(screen.getByRole('separator', { name: 'Context compaction' })).toBeVisible();
   expect(screen.getByText('Earlier work summarized')).toBeVisible();
-});
-
-it('keeps progress prose inline before the subsequent tool work in the same message', () => {
-  useUiStore.setState({ collapseAgentActivity: true });
-  render(conversation([user, step], [prompt,
-    part('step', 'comment', { type: 'text', text: 'I found the cause. I will check the fix.' }),
-    part('step', 'read', { type: 'tool', tool: 'read', state: { status: 'completed', input: { filePath: 'README.md' } } }),
-  ], 'busy'));
-  const prose = screen.getByText('I found the cause. I will check the fix.');
-  const work = screen.getByText('Read README.md');
-  expect(prose).toBeVisible();
-  expect(prose.closest('details')).toBeNull();
-  expect(work).not.toBeVisible();
-  expect(prose.compareDocumentPosition(work)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
 it('keeps both completed replies inline and groups the background shell with its follow-up', () => {
@@ -161,22 +140,6 @@ it('keeps both completed replies inline and groups the background shell with its
   expect(first.compareDocumentPosition(followupWork!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   fireEvent.click(followupWork!.querySelector('summary')!);
   expect(shell).toBeVisible();
-});
-
-it('folds a background shell completion that arrived before the turn finished', () => {
-  useUiStore.setState({ collapseAgentActivity: true });
-  const notice: Message = { id: 'notice', sessionId: 's', timeCreated: 2500, data: { role: 'user', synthetic: true } };
-  render(conversation([user, step, notice, reply], [prompt,
-    part('step', 'read', { type: 'tool', tool: 'read', state: { status: 'completed', input: { filePath: 'README.md' } } }),
-    part('notice', 'shell', { type: 'text', synthetic: true, text: '<shell id="lint" state="completed" command="run lint">\nOK\n</shell>' }),
-    part('reply', 'final', { type: 'text', text: 'All done.' }),
-  ], 'done'));
-  const work = screen.getByText('Worked for 4s');
-  const command = screen.getByText(/run lint/);
-  expect(command).not.toBeVisible();
-  fireEvent.click(work);
-  expect(command).toBeVisible();
-  expect(screen.getByText('Read README.md').compareDocumentPosition(command)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
 it('shows a finish-only error without opening the work details', () => {

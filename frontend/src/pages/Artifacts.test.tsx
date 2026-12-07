@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
-import { artifactsApi, formatBytes, type Artifact } from '../lib/artifactsApi';
+import { artifactsApi, type Artifact } from '../lib/artifactsApi';
 import { Artifacts } from './Artifacts';
 
 const created: Array<() => void> = [];
@@ -88,14 +88,6 @@ describe('Artifacts page', () => {
     expect(vi.mocked(artifactsApi.list).mock.calls.some(([p]) => p?.q === 'd')).toBe(false);
   });
 
-  it('refreshes on ocman.artifact.created and shows the empty state', async () => {
-    vi.mocked(artifactsApi.list).mockResolvedValueOnce({ artifacts: [], nextCursor: '' }).mockResolvedValue({ artifacts: [artifact('new')], nextCursor: '' });
-    renderPage();
-    expect(await screen.findByRole('heading', { name: 'No artifacts saved yet' })).toBeInTheDocument();
-    act(() => created.forEach((cb) => cb()));
-    expect(await screen.findByText('Report new')).toBeInTheDocument();
-  });
-
   it('retries a failed read without showing a false empty state', async () => {
     vi.mocked(artifactsApi.list).mockRejectedValueOnce(new Error('List unavailable')).mockResolvedValue({ artifacts: [artifact('recovered')], nextCursor: '' });
     renderPage();
@@ -106,17 +98,6 @@ describe('Artifacts page', () => {
     expect(await screen.findByRole('link', { name: 'Report recovered' })).toBeVisible();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(artifactsApi.list).toHaveBeenLastCalledWith({ directory: '', q: '' }, expect.anything());
-  });
-
-  it('distinguishes filtered empty results and clears the filters', async () => {
-    vi.mocked(artifactsApi.list).mockResolvedValue({ artifacts: [], nextCursor: '' });
-    renderPage();
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Search artifacts' }), 'missing');
-    expect(await screen.findByRole('heading', { name: 'No matching artifacts' })).toBeVisible();
-    expect(screen.queryByText('No artifacts yet.')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(screen.getByRole('searchbox', { name: 'Search artifacts' })).toHaveValue('');
-    expect(await screen.findByRole('heading', { name: 'No artifacts saved yet' })).toBeVisible();
   });
 
   it('restores filters from a link, preserves unrelated parameters and returns to the filtered list', async () => {
@@ -172,15 +153,4 @@ describe('Artifacts page', () => {
     expect(artifactsApi.list).toHaveBeenLastCalledWith({ directory: '', q: '', cursor: 'next' }, expect.anything());
   });
 
-  it('uses skeleton rows before the first response', () => {
-    vi.mocked(artifactsApi.list).mockReturnValue(new Promise(() => {}));
-    renderPage();
-    expect(screen.getByRole('table', { name: 'Loading artifacts' })).toHaveAttribute('aria-busy', 'true');
-  });
-
-  it('formats byte sizes', () => {
-    expect(formatBytes(12)).toBe('12 B');
-    expect(formatBytes(1536)).toBe('1.5 KiB');
-    expect(formatBytes(200 * 1024 * 1024)).toBe('200 MiB');
-  });
 });

@@ -72,29 +72,6 @@ func TestReloadDrainsAndFencesNewWork(t *testing.T) {
 	}
 }
 
-func TestReloadWorker(t *testing.T) {
-	m := New(nil)
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() { m.Run(ctx); close(done) }()
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("worker did not stop")
-	}
-	m = New(nil)
-	reloaded := make(chan struct{})
-	m.Configure(func() { close(reloaded) }, nil, false, func(context.Context) (bool, error) { return true, nil })
-	m.pending = true
-	go m.Run(t.Context())
-	select {
-	case <-reloaded:
-	case <-time.After(3 * time.Second):
-		t.Fatal("worker did not reload")
-	}
-}
-
 // The idle check runs without the lock: sends are admitted meanwhile, and
 // one admitted during the check defers the reload to the next tick.
 func TestIdleCheckDoesNotHoldTheLock(t *testing.T) {

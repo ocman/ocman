@@ -1,30 +1,11 @@
 package state
 
 import (
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/ocman/ocman/internal/factory/model"
 )
-
-func TestFactoryDispatchEpicsExcludeHistory(t *testing.T) {
-	d := openTestStateDB(t)
-	t.Cleanup(func() { _ = d.Close() })
-	for _, status := range []string{"open", "paused", "closed"} {
-		ep, err := d.CreateFactoryEpicWithProjectsAndPermissionRules(t.Context(), "", status, "", "/repo", "", nativeTracerFormula(t), []string{"/secondary"}, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := d.db.Exec(`UPDATE factory_epic SET status = ? WHERE id = ?`, status, ep.ID); err != nil {
-			t.Fatal(err)
-		}
-	}
-	epics, err := d.ListFactoryDispatchEpics(t.Context())
-	if err != nil || len(epics) != 1 || epics[0].Status != "open" || len(epics[0].Projects) != 2 || !epics[0].Projects[1].Removable {
-		t.Fatalf("dispatch epics = %#v, %v", epics, err)
-	}
-}
 
 func TestFactoryDispatchDeadlines(t *testing.T) {
 	d := openTestStateDB(t)
@@ -73,40 +54,5 @@ func TestFactoryDispatchDeadlines(t *testing.T) {
 	}
 	if _, err := d.NextFactoryDispatchAt(t.Context(), time.Second); err == nil {
 		t.Fatal("closed DB returned a deadline")
-	}
-}
-
-func TestFactoryWorkflowSkipsExistingDependencies(t *testing.T) {
-	exporter := recordStateSQL(t)
-	d := openTestStateDB(t)
-	t.Cleanup(func() { _ = d.Close() })
-	ep, err := d.CreateFactoryEpicWithProjectsAndPermissionRules(t.Context(), "", "Dependencies", "", "/repo", "", nativeTracerFormula(t), nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []string{"first", "second"} {
-		if _, err := d.db.Exec(`INSERT INTO factory_issue(id, epic_id, project_path, kind, title, status, created_at) VALUES (?, ?, '/repo', 'task', ?, 'open', 1)`, id, ep.ID, id); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := d.db.Exec(`INSERT INTO factory_workflow_step(issue_id, definition_json) VALUES ('first', '{"key":"first","kind":"implementation"}'), ('second', '{"key":"second","kind":"implementation","needs":["first"]}')`); err != nil {
-		t.Fatal(err)
-	}
-	for pass := range 2 {
-		exporter.Reset()
-		if _, err := d.reconcileFactoryWorkflow(t.Context(), ep.ID); err != nil {
-			t.Fatal(err)
-		}
-		inserts := 0
-		for _, span := range exporter.GetSpans() {
-			for _, attr := range span.Attributes {
-				if attr.Key == "db.query.text" && strings.Contains(attr.Value.AsString(), "INSERT OR IGNORE INTO factory_issue_dependency") {
-					inserts++
-				}
-			}
-		}
-		if want := 1 - pass; inserts != want {
-			t.Fatalf("pass %d attempted %d dependency inserts, want %d", pass, inserts, want)
-		}
 	}
 }

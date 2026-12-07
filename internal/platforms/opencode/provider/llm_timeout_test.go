@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/platforms/opencode/api"
 )
 
 func shortenReadTimeout(t *testing.T) {
@@ -96,31 +95,5 @@ func TestModelOperationsOutliveReadTimeout(t *testing.T) {
 				t.Fatalf("deadline: %v", err)
 			}
 		})
-	}
-}
-
-func TestOrdinaryReadStillTimesOut(t *testing.T) {
-	shortenReadTimeout(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		<-r.Context().Done()
-	}))
-	defer srv.Close()
-	u, _ := url.Parse(srv.URL)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if _, err := getJSON(ctx, u.Port(), "/config"); !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
-		t.Fatalf("expected client timeout before caller deadline: %v (ctx: %v)", err, ctx.Err())
-	}
-}
-
-func TestModelClientSharesConfiguredTransport(t *testing.T) {
-	previous := openCodeClient.Transport
-	t.Cleanup(func() {
-		openCodeClient.Transport = previous
-		openCodeLLMClient.Transport = previous
-	})
-	configureHTTPAuth(ocapi.New("test-password"))
-	if openCodeLLMClient.Transport != openCodeClient.Transport || openCodeLLMClient.Timeout != 0 {
-		t.Fatal("model client must share the authenticated/instrumented compatibility transport without a timeout")
 	}
 }

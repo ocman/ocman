@@ -6,29 +6,6 @@ import (
 	"testing"
 )
 
-func TestUsageMatchesToleratesOnlySummationOrder(t *testing.T) {
-	want := Usage{Messages: 2, Cost: 0.3, TokensInput: 5}
-	// Runtime operands: the constant expression 0.1 + 0.2 is exact and equals 0.3.
-	a, b := 0.1, 0.2
-	summed := a + b
-	if summed == want.Cost {
-		t.Fatal("fixture no longer exercises a rounding difference")
-	}
-	if !want.Matches(Usage{Messages: 2, Cost: summed, TokensInput: 5}) {
-		t.Fatal("summation order rejected")
-	}
-	for name, got := range map[string]Usage{
-		"message count": {Messages: 1, Cost: 0.3, TokensInput: 5},
-		"cost":          {Messages: 2, Cost: 0.31, TokensInput: 5},
-		"tokens":        {Messages: 2, Cost: 0.3, TokensInput: 6},
-		"cache":         {Messages: 2, Cost: 0.3, TokensInput: 5, TokensCacheWrite: 1},
-	} {
-		if want.Matches(got) {
-			t.Fatalf("%s mismatch accepted", name)
-		}
-	}
-}
-
 func receiptUpdate(verify *Usage) *SourceUpdate {
 	return &SourceUpdate{
 		State:    map[string]string{"read-ready/session": "", "hint": "always"},

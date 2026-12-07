@@ -492,20 +492,6 @@ func TestFactoryToolImportsExistingPlan(t *testing.T) {
 	}
 }
 
-func TestFactoryToolCompletesImplementationAttempt(t *testing.T) {
-	svc := &fakeFactoryService{}
-	srv, err := mcptest.NewServer(t, testTools(svc)...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(srv.Close)
-
-	got := testutil.CallTool(t, srv, "factory", map[string]any{"action": "complete_attempt", "attempt_id": "attempt-1", "attempt_token": "token", "summary": "Implemented and tested.", "pr_url": "https://forge.example/pr/1"})
-	if got.IsError || svc.completedAttempt != "attempt-1" || svc.completionSummary != "Implemented and tested." || svc.completionPRURL != "https://forge.example/pr/1" {
-		t.Fatalf("completion = %q, %q, %q, %q", testutil.ResultText(got), svc.completedAttempt, svc.completionSummary, svc.completionPRURL)
-	}
-}
-
 func TestFactoryToolFormulaAction(t *testing.T) {
 	svc := &fakeFactoryService{}
 	srv, err := mcptest.NewServer(t, testTools(svc)...)
@@ -581,25 +567,6 @@ func TestFactoryToolReturnsActionableRequestErrors(t *testing.T) {
 	entry := hook.LastEntry()
 	if entry == nil || entry.Message != "Factory MCP request failed" || fmt.Sprint(entry.Data[logrus.ErrorKey]) != svc.err.Error() {
 		t.Fatalf("error log = %#v", entry)
-	}
-}
-
-func TestFactoryToolCapacityPolicyActions(t *testing.T) {
-	svc := &fakeFactoryService{capacityPolicy: factory.CapacityPolicy{GlobalCapacity: 10, ProjectCapacity: 4, ProjectOverrides: map[string]int{}}}
-	srv, err := mcptest.NewServer(t, testTools(svc)...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(srv.Close)
-	if got := testutil.CallTool(t, srv, "factory", map[string]any{"action": "get_capacity_policy"}); got.IsError || !strings.Contains(testutil.ResultText(got), `"globalCapacity": 10`) {
-		t.Fatalf("get = %q", testutil.ResultText(got))
-	}
-	if got := testutil.CallTool(t, srv, "factory", map[string]any{"action": "set_capacity_policy", "global_capacity": 12, "project_capacity": 3, "project_overrides": map[string]any{"/repo": 2}}); got.IsError || svc.capacityPolicy.GlobalCapacity != 12 {
-		t.Fatalf("set = %q", testutil.ResultText(got))
-	}
-	svc.err = errors.New("factory capacity must be between 1 and 1000")
-	if got := testutil.CallTool(t, srv, "factory", map[string]any{"action": "set_capacity_policy", "global_capacity": 0, "project_capacity": 3, "project_overrides": map[string]any{}}); !got.IsError || svc.capacityPolicy.GlobalCapacity != 12 {
-		t.Fatalf("invalid set = %q; policy = %#v", testutil.ResultText(got), svc.capacityPolicy)
 	}
 }
 

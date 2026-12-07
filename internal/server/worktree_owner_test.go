@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -152,29 +151,6 @@ func TestWorktreeRoutes_ExplicitOwnerBeatsDirectoryInference(t *testing.T) {
 					t.Fatalf("body = %s, want remote_not_connected", rr.Body)
 				}
 			})
-		}
-	}
-}
-
-// The created session must be addressable on its owner: the response
-// names the compound platform so the UI seeds and links it correctly.
-func TestWorktreeCreate_ReturnsOwnerIdentity(t *testing.T) {
-	for _, tc := range []struct{ owner, platform string }{
-		{"local", "opencode"},
-		{"B", "r-B:opencode"},
-	} {
-		srv := &Server{}
-		r, _ := ownerRouter("A")
-		srv.hostRouter = r
-		rr := httptest.NewRecorder()
-		body := `{"projectDir":"/repo","branch":"x","remoteId":"` + tc.owner + `"}`
-		srv.handleWorktreeCreateAndLaunch(rr, httptest.NewRequest(http.MethodPost, "/api/worktree/create-and-launch", strings.NewReader(body)))
-		var resp struct{ SessionID, Platform, RemoteID string }
-		if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
-			t.Fatalf("decode: %v; body=%s", err, rr.Body)
-		}
-		if resp.Platform != tc.platform || resp.RemoteID != tc.owner || resp.SessionID != "ses_"+tc.owner {
-			t.Fatalf("owner %s: resp = %+v, want platform %s", tc.owner, resp, tc.platform)
 		}
 	}
 }

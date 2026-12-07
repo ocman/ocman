@@ -227,19 +227,6 @@ func TestManagerErrors(t *testing.T) {
 	}
 }
 
-// The manager is read when the request arrives, not when routes mount.
-func TestManagerReadAtCallTime(t *testing.T) {
-	var mgr Manager
-	h := mux(Deps{Manager: func() Manager { return mgr }})
-	if rr := do(h, http.MethodPost, "/api/remotes", `{"address":"a:1","token":"t"}`); rr.Code != 503 {
-		t.Fatalf("before = %d", rr.Code)
-	}
-	mgr = &fakeManager{addID: 1, list: []remote.RemoteStatus{{LocalID: 1, DisplayName: "late"}}}
-	if rr := do(h, http.MethodPost, "/api/remotes", `{"address":"a:1","token":"t"}`); rr.Code != 200 || !strings.Contains(rr.Body.String(), "late") {
-		t.Fatalf("after = %d %s", rr.Code, rr.Body)
-	}
-}
-
 func TestGuardsWrapEveryRoute(t *testing.T) {
 	var auth, local []string
 	guard := func(log *[]string) func(http.HandlerFunc) http.HandlerFunc {

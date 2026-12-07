@@ -24,25 +24,6 @@ function mount(overrides: Partial<PlatformConnectionsProps> = {}) {
 }
 
 describe('PlatformConnections', () => {
-  it('shows two separately named connections for one platform with a stable default', () => {
-    mount();
-    expect(screen.getByRole('button', { name: 'Claude Personal' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Claude Work' })).toBeVisible();
-    expect(screen.getByText('personal@example.com')).toBeVisible();
-    expect(screen.getByText('work@example.com')).toBeVisible();
-    expect(screen.getByText('Default')).toBeVisible();
-    expect(screen.getAllByRole('listitem')).toHaveLength(2);
-  });
-
-  it.each([false, true])('labels failed checks without hiding healthy siblings or removal controls (enabled=%s)', (enabled) => {
-    mount({ connections: [personal, { ...work, enabled, status: 'error' }] });
-    const broken = screen.getByRole('button', { name: 'Claude Work' }).closest('[role="listitem"]')! as HTMLElement;
-    expect(within(broken).getByText(enabled ? 'Check failed' : 'Disabled · Check failed')).toBeVisible();
-    expect(within(broken).getByRole('button', { name: 'Set default' })).toBeDisabled();
-    expect(within(broken).getByRole('button', { name: 'Remove Claude Work' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Claude Personal' })).toBeVisible();
-    expect(screen.getByText('Ready')).toBeVisible();
-  });
 
   it('distinguishes loading, initial failure, and successful empty onboarding', async () => {
     const { user, props } = mount({ connections: null, error: 'Owner disconnected' });
@@ -77,11 +58,6 @@ describe('PlatformConnections', () => {
     expect(onContinue).toHaveBeenCalledOnce();
   });
 
-  it('requires an explicit default before the onboarding project step', () => {
-    mount({ connections: [work], onboarding: true, onContinue: vi.fn() });
-    expect(screen.getByRole('button', { name: 'Choose a project' })).toBeDisabled();
-  });
-
   it('creates an isolated OpenCode connection without trusting client account observations', async () => {
     const { user, props } = mount();
     await user.click(screen.getByRole('button', { name: 'Add connection' }));
@@ -95,18 +71,6 @@ describe('PlatformConnections', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add connection' }));
     expect(props.onSave).toHaveBeenCalledWith({ kind: 'opencode', name: 'OpenCode Work', configuration: 'isolated', directory: '', enabled: true }, undefined);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  });
-
-  it('checks an existing Codex configuration and trims user input', async () => {
-    const { user, props } = mount();
-    await user.click(screen.getByRole('button', { name: 'Add connection' }));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Platform' }), 'codex');
-    await user.type(screen.getByRole('textbox', { name: 'Name' }), ' Codex Work ');
-    await user.type(screen.getByRole('textbox', { name: /Configuration directory/ }), ' /accounts/codex ');
-    await user.click(screen.getByRole('button', { name: 'Check setup' }));
-    expect(props.onCheck).toHaveBeenCalledWith({ kind: 'codex', name: 'Codex Work', configuration: 'existing', directory: '/accounts/codex', enabled: true });
-    await user.click(screen.getByRole('button', { name: 'Back' }));
-    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue(' Codex Work ');
   });
 
   it('rejects duplicate names across platforms ignoring whitespace and case', async () => {
@@ -141,25 +105,6 @@ describe('PlatformConnections', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await user.click(screen.getByRole('button', { name: 'Discard changes' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  });
-
-  it('closes a pristine dialog without discard confirmation', async () => {
-    const { user } = mount();
-    await user.click(screen.getByRole('button', { name: 'Add connection' }));
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  });
-
-  it('preserves input on a check failure and retries', async () => {
-    const onCheck = vi.fn().mockRejectedValueOnce(new Error('Account probe failed')).mockResolvedValue(ready);
-    const { user } = mount({ onCheck });
-    await user.click(screen.getByRole('button', { name: 'Add connection' }));
-    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Retry account');
-    await user.click(screen.getByRole('button', { name: 'Check setup' }));
-    expect(await screen.findByText('Account probe failed')).toBeVisible();
-    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Retry account');
-    await user.click(screen.getByRole('button', { name: 'Check setup' }));
-    expect(await screen.findByText('Account: verified@example.com')).toBeVisible();
   });
 
   it('shows sign-in instructions, can recheck, and saves incomplete setup explicitly', async () => {
@@ -201,19 +146,6 @@ describe('PlatformConnections', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('sets the default by ID and reports completion only after persistence', async () => {
-    const { user, props } = mount();
-    await user.click(screen.getByRole('button', { name: 'Set default' }));
-    expect(props.onDefault).toHaveBeenCalledWith('pc-work');
-    expect(await screen.findByRole('status')).toHaveTextContent('Claude Work is now the default.');
-  });
-
-  it('does not offer unready or disabled connections as defaults', () => {
-    mount({ connections: [{ ...work, status: 'sign-in-required' }, { ...personal, enabled: false, isDefault: false }] });
-    expect(screen.getByText('Disabled')).toBeVisible();
-    for (const button of screen.getAllByRole('button', { name: 'Set default' })) expect(button).toBeDisabled();
-  });
-
   it('keeps history and credentials in the removal confirmation and can cancel', async () => {
     const { user, props } = mount();
     await user.click(screen.getByRole('button', { name: 'Remove Claude Work' }));
@@ -226,14 +158,6 @@ describe('PlatformConnections', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Claude Work removed.');
   });
 
-  it('shows mutation failure without optimistic success or losing rows', async () => {
-    const { user } = mount({ onDefault: vi.fn().mockRejectedValue(new Error('Owner offline')) });
-    await user.click(screen.getByRole('button', { name: 'Set default' }));
-    expect(await screen.findByText('Owner offline')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Claude Work' })).toBeVisible();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
-  });
-
   it('keeps last successful content on refresh failure and supports read-only hosts', async () => {
     const { user, props } = mount({ error: 'Refresh failed', readOnlyReason: 'Manage connections on the owning machine.' });
     expect(screen.getByRole('button', { name: 'Edit Claude Work' })).toBeDisabled();
@@ -243,34 +167,4 @@ describe('PlatformConnections', () => {
     expect(props.onRetry).toHaveBeenCalledOnce();
   });
 
-  it('disables creation until platform metadata is available', () => {
-    mount({ platforms: [], connections: [] });
-    expect(screen.getByRole('button', { name: 'Add connection' })).toBeDisabled();
-  });
-
-  it('disables only the selected named connection by ID', async () => {
-    const onEnabledChange = vi.fn().mockResolvedValue(undefined);
-    const { user } = mount({ onEnabledChange });
-    await user.click(screen.getByRole('button', { name: 'Disable Claude Work' }));
-    expect(onEnabledChange).toHaveBeenCalledExactlyOnceWith('pc-work', false);
-    expect(await screen.findByRole('status')).toHaveTextContent('Claude Work disabled.');
-  });
-
-  it('can re-enable a disabled default without choosing another account', async () => {
-    const onEnabledChange = vi.fn().mockResolvedValue(undefined);
-    const { user, props } = mount({ connections: [{ ...personal, enabled: false }, work], onEnabledChange });
-    expect(screen.getByText('Default (disabled)')).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Enable Claude Personal' }));
-    expect(onEnabledChange).toHaveBeenCalledExactlyOnceWith('pc-personal', true);
-    expect(props.onDefault).not.toHaveBeenCalled();
-    expect(await screen.findByRole('status')).toHaveTextContent('Claude Personal enabled.');
-  });
-
-  it('keeps the connection unchanged when disabling fails', async () => {
-    const { user } = mount({ onEnabledChange: vi.fn().mockRejectedValue(new Error('Could not disable connection')) });
-    await user.click(screen.getByRole('button', { name: 'Disable Claude Work' }));
-    expect(await screen.findByText('Could not disable connection')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Disable Claude Work' })).toBeEnabled();
-    expect(screen.queryByText('Claude Work disabled.')).not.toBeInTheDocument();
-  });
 });

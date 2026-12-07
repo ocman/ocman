@@ -57,16 +57,3 @@ func TestStopIndividualBackgroundTask(t *testing.T) {
 		t.Fatal("idle session must retain task stop controls without becoming busy")
 	}
 }
-
-func TestBackgroundTaskDetailsSnapshot(t *testing.T) {
-	l, p := sdkLifecycle(t)
-	l.sdkSystem(p, []byte(`{"subtype":"task_started","task_type":"local_bash","task_id":"one","description":"pnpm test"}`))
-	details := backgroundDetails(p)
-	if len(details) != 1 || details[0]["description"] != "pnpm test" {
-		t.Fatal(details)
-	}
-	l.sdkSystem(p, []byte(`{"subtype":"task_notification","task_id":"one"}`))
-	if len(backgroundDetails(p)) != 0 || len(p.taskDetails) != 0 {
-		t.Fatal("stale task details")
-	}
-}

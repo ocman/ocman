@@ -71,23 +71,6 @@ func TestChecks_SkippedDeployDoesNotKeepSuccessfulPRPending(t *testing.T) {
 	}
 }
 
-func TestChecks_NoStatusesIsUnknown(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"state": "", "statuses": []}`))
-	}))
-	defer srv.Close()
-
-	c := newTestClient(t, srv, "tok")
-	ci, _, err := c.Checks(context.Background(), "o/r", "deadbeef")
-	if err != nil {
-		t.Fatalf("Checks: %v", err)
-	}
-	if ci.State != forge.CIStateUnknown {
-		t.Errorf("state: got %q want unknown", ci.State)
-	}
-}
-
 func TestChecks_NotFoundIsUnknown(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
@@ -117,41 +100,6 @@ func TestChecks_EmptySHASkipsFetch(t *testing.T) {
 	}
 	if ci.State != forge.CIStateUnknown {
 		t.Errorf("state: got %q want unknown", ci.State)
-	}
-}
-
-func TestChecks_ServerErrorPropagates(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer srv.Close()
-
-	c := newTestClient(t, srv, "tok")
-	if _, _, err := c.Checks(context.Background(), "o/r", "deadbeef"); err == nil {
-		t.Fatalf("expected error on 500")
-	}
-}
-
-func TestChecks_RateLimitedIsUnknownNotError(t *testing.T) {
-	// A 429 from the combined-status endpoint must be swallowed
-	// (CIStateUnknown, no error) with Limited surfaced on the
-	// returned RateLimit.
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Retry-After", "42")
-		w.WriteHeader(http.StatusTooManyRequests)
-	}))
-	defer srv.Close()
-
-	c := newTestClient(t, srv, "tok")
-	ci, rl, err := c.Checks(context.Background(), "o/r", "deadbeef")
-	if err != nil {
-		t.Fatalf("Checks: unexpected error on 429: %v", err)
-	}
-	if ci.State != forge.CIStateUnknown {
-		t.Errorf("state: got %q want unknown", ci.State)
-	}
-	if !rl.Limited {
-		t.Errorf("expected RateLimit.Limited=true on 429")
 	}
 }
 

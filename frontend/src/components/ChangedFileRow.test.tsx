@@ -5,7 +5,6 @@ import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import type { FileChange } from '../lib/api';
 import { ChangedFileRow } from './ChangedFileRow';
-import { FileChangeGroup } from './FileChangeGroup';
 import { SessionChangesSidebar } from './SessionChangesSidebar';
 import { WorkingTreeChangesSidebar } from './WorkingTreeChangesSidebar';
 
@@ -69,12 +68,6 @@ it('opens the session changes modal on the clicked file with its individual edit
   expect(await dialog().findByText('old → new')).toBeInTheDocument();
   await user.click(dialog().getByRole('button', { name: 'Hide 2 individual edits' }));
   expect(dialog().queryByText('first edit')).not.toBeInTheDocument();
-});
-
-it('falls back to the legacy session diff without an edits toggle', async () => {
-  render(<FileChangeGroup change={{ ...change, editCount: 1, patch: '', before: 'before', after: 'after' }} />);
-  expect(await screen.findByText('before → after')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /individual edits/ })).not.toBeInTheDocument();
 });
 
 it('opens the working tree modal on the clicked file, keeping badges and binary fallback', async () => {

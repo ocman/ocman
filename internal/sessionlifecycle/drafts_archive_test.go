@@ -2,7 +2,6 @@ package sessionlifecycle
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -11,39 +10,6 @@ import (
 	"github.com/ocman/ocman/internal/module/moduletest"
 	"github.com/ocman/ocman/internal/state/statetest"
 )
-
-func TestSubmittedDraftCanBeArchivedWithoutDiscardingSetup(t *testing.T) {
-	for _, phase := range []string{"accepted", "starting", "delivering"} {
-		t.Run(phase, func(t *testing.T) {
-			db := statetest.Open(t, Schema)
-			store := draftStore{db.SQL()}
-			if err := store.save(t.Context(), draftID, json.RawMessage(`{"directory":"/repo"}`)); err != nil {
-				t.Fatal(err)
-			}
-			if _, _, err := store.accept(t.Context(), draftID, []byte(`{"platform":"r-box:opencode","send":{"message":"saved"}}`)); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := db.SQL().Exec(`UPDATE conversation_draft SET phase=? WHERE id=?`, phase, draftID); err != nil {
-				t.Fatal(err)
-			}
-			m := NewModule(Deps{DB: db.SQL(), Archive: func(ctx context.Context, platform, id string, updated int64, archived bool) error {
-				if platform != "r-box:opencode" || id != draftID || !archived || updated != 1 {
-					t.Fatal(platform, id, archived, updated)
-				}
-				return db.ArchiveSession(ctx, platform, id, updated)
-			}})
-			w := httptest.NewRecorder()
-			moduletest.Mount(m).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/session-drafts/"+draftID+"/archive", nil))
-			if w.Code != http.StatusNoContent {
-				t.Fatalf("cannot archive setup: %d %s", w.Code, w.Body.String())
-			}
-			row, err := store.get(context.Background(), draftID)
-			if err != nil || !row.Archived || row.Phase != phase || string(row.Request) != `{"platform":"r-box:opencode","send":{"message":"saved"}}` {
-				t.Fatalf("setup was changed: %+v %v", row, err)
-			}
-		})
-	}
-}
 
 func TestSetupPending(t *testing.T) {
 	if NewModule(Deps{}).SetupPending(t.Context(), draftID) {

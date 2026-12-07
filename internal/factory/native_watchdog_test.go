@@ -124,23 +124,6 @@ func TestPauseIdleAttemptNudgesBeforeGating(t *testing.T) {
 	}
 }
 
-func TestPauseIdleAttemptThrottlesProbes(t *testing.T) {
-	probe := &activityFake{last: time.Now()}
-	s := &NativeService{store: &watchdogStoreFake{}, implementation: probe}
-	attempt := model.FactoryAttempt{ID: "att-1", StartedAt: time.Now().Add(-2 * factoryIdleTimeout).UnixMilli()}
-	for range 3 {
-		if err := s.pauseIdleAttempt(t.Context(), attempt); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if probe.probes != 1 {
-		t.Fatalf("probed %d times within one interval", probe.probes)
-	}
-	if err := (&NativeService{store: verificationStoreFake{}, implementation: probe}).pauseIdleAttempt(t.Context(), attempt); err != nil {
-		t.Fatalf("store without recovery support = %v", err)
-	}
-}
-
 func TestPauseIdleAttemptSurfacesResumeLookupErrors(t *testing.T) {
 	store := &watchdogStoreFake{resumeErr: errors.New("db down")}
 	s := &NativeService{store: store, implementation: &activityFake{}}

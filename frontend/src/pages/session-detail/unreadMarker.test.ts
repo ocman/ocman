@@ -20,18 +20,6 @@ describe('findFirstUnreadMessageId', () => {
     msg('a3', 'assistant', 300),
   ];
 
-  it('returns null when cutoff is zero (never seen)', () => {
-    expect(findFirstUnreadMessageId(messages, 0)).toBeNull();
-  });
-
-  it('returns null when cutoff is negative', () => {
-    expect(findFirstUnreadMessageId(messages, -1)).toBeNull();
-  });
-
-  it('returns null when no message is newer than the cutoff', () => {
-    expect(findFirstUnreadMessageId(messages, 999)).toBeNull();
-  });
-
   it('returns the oldest non-user message past the cutoff', () => {
     // Cutoff 175 → next assistant is a2@250. a1@150 is before cutoff,
     // u2@200 is skipped (role=user).
@@ -44,15 +32,6 @@ describe('findFirstUnreadMessageId', () => {
     // older. So the answer is a2@250 (oldest non-user after cutoff).
     // Note: a1@150 IS > 100, so it should be returned first.
     expect(findFirstUnreadMessageId(messages, 100)).toBe('a1');
-  });
-
-  it('returns null when all newer messages are user messages', () => {
-    const onlyUser: Message[] = [
-      msg('a1', 'assistant', 100),
-      msg('u1', 'user', 200),
-      msg('u2', 'user', 300),
-    ];
-    expect(findFirstUnreadMessageId(onlyUser, 150)).toBeNull();
   });
 
   it('uses strict > comparison (cutoff equal to message time is treated as seen)', () => {

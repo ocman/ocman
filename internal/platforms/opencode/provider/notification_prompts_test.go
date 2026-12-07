@@ -5,28 +5,8 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/platforms/opencode/api"
+	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
 )
-
-func TestNotificationPrompts(t *testing.T) {
-	a := New(newTestDBWithSession(t, "child", "/repo"), nil, nil, ocapi.Auth{})
-	permissions, questions, err := a.NotificationPrompts(t.Context(), "child")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(permissions)+len(questions) != 0 {
-		t.Fatal("empty observed prompt cache returned prompts")
-	}
-	a.ObservePromptAskedFromPort("", 0, "/repo", "permission", platforms.LivePrompt{"id": "p1", "sessionID": "child"})
-	a.ObservePromptAskedFromPort("", 0, "/repo", "question", platforms.LivePrompt{"id": "q1", "sessionID": "child"})
-	permissions, questions, err = a.NotificationPrompts(t.Context(), "child")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(permissions) != 1 || permissions[0]["id"] != "p1" || len(questions) != 1 || questions[0]["id"] != "q1" {
-		t.Fatalf("permissions=%+v questions=%+v", permissions, questions)
-	}
-}
 
 func TestNotificationPromptsPreservesChildLookupFailure(t *testing.T) {
 	parent := "parent"

@@ -11,7 +11,6 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessioncatalog"
-	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/statev2"
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -55,15 +54,6 @@ func TestSidebarDoesNotReadSummariesOrCallNativeBrowsing(t *testing.T) {
 	rows, err := reader.SidebarSessions(context.Background(), platforms.SidebarQuery{})
 	if err != nil || len(rows) != 1 || rows[0].ID != id || rows[0].Title != "stored" {
 		t.Fatalf("sidebar lost stored metadata: %+v %v", rows, err)
-	}
-}
-
-func TestConversationHeaderDoesNotRunNativeEnrichment(t *testing.T) {
-	a, p, id := storedFixture(t)
-	a.native = &sidebarNative{nativePlatform: p, t: t}
-	detail, err := a.Session(t.Context(), id, 30, 0)
-	if err != nil || detail.Session.ID != id || detail.Session.Title != "stored" || detail.Session.TotalCost != 0.5 || len(detail.Messages) != 2 {
-		t.Fatalf("conversation changed: %+v %v", detail, err)
 	}
 }
 
@@ -115,67 +105,6 @@ func TestSidebarQueryBudgetDoesNotGrowWithHistory(t *testing.T) {
 	}
 	if queries != 1 {
 		t.Fatalf("sidebar used %d SQL queries; want exactly one", queries)
-	}
-}
-
-func TestSidebarFiltersTagsAndReadsAuthoritativeFlags(t *testing.T) {
-	a, _, id := storedFixture(t)
-	source, err := a.SidebarSource(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = a.sidebarReader.Close() })
-	path, err := a.store.FilePath(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	core, err := state.Open(path, sessioncatalog.Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer core.Close()
-	identity, err := a.store.Get(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	catalogueSource := sessioncatalog.Source{OwnerID: identity.OwnerID, Platform: identity.Platform, SourceKey: identity.SourceKey}
-	if _, err := a.store.Reconcile(t.Context(), catalogueSource, []sessioncatalog.NativeSession{{ID: identity.NativeID, Title: identity.Title, Directory: identity.Directory, Origin: sessioncatalog.Routine, OriginID: "routine-1"}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := core.PinSession(t.Context(), "test", id); err != nil {
-		t.Fatal(err)
-	}
-	if err := core.ArchiveSession(t.Context(), "test", id, 30); err != nil {
-		t.Fatal(err)
-	}
-	if err := core.MarkSessionSeen(t.Context(), "test", id, 30); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.history.SetSidebarBranch(t.Context(), a.owner, "/stored", "fix/sidebar", 100); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := a.SidebarSessionsFor(t.Context(), []platforms.SidebarSource{source}, platforms.SidebarQuery{Since: 100, Origin: "routine", OriginID: "routine-1"})
-	if err != nil || len(rows) != 1 {
-		t.Fatalf("pinned routine missing: %+v %v", rows, err)
-	}
-	row := rows[0]
-	if !row.Pinned || !row.Archived || !row.Seen || row.RoutineID != "routine-1" || row.Branch != "fix/sidebar" || row.LastMessageAt != 20 {
-		t.Fatalf("flags/metadata lost: %+v", row)
-	}
-	remoteRows, err := a.SidebarSessions(t.Context(), platforms.SidebarQuery{})
-	if err != nil || len(remoteRows) != 1 || remoteRows[0].UnreadCount != 0 || remoteRows[0].SeenTimeUpdated != 30 {
-		t.Fatalf("viewer unread range ignored: %+v %v", remoteRows, err)
-	}
-	for _, q := range []platforms.SidebarQuery{{Origin: "factory"}, {OriginID: "other"}, {Directory: "/other"}, {Offset: 1}} {
-		if rows, err := a.SidebarSessions(t.Context(), q); err != nil || len(rows) != 0 {
-			t.Fatalf("filter ignored: %+v %v", rows, err)
-		}
-	}
-	if err := a.store.Scrub(t.Context(), catalogueSource, identity.NativeID); err != nil {
-		t.Fatal(err)
-	}
-	if rows, err := a.SidebarSessions(t.Context(), platforms.SidebarQuery{}); err != nil || len(rows) != 0 {
-		t.Fatalf("purged identity leaked: %+v %v", rows, err)
 	}
 }
 

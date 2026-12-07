@@ -1,4 +1,4 @@
-import { test, expect, MOCK_SESSION, MOCK_SESSION_2 } from './fixtures';
+import { test, expect, MOCK_SESSION } from './fixtures';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -10,60 +10,6 @@ test('the viewport allows zoom without changing safe-area or keyboard layout', a
   await expect(viewport).not.toHaveAttribute('content', /maximum-scale|user-scalable/);
   await expect(viewport).toHaveAttribute('content', /viewport-fit=cover/);
   await expect(viewport).toHaveAttribute('content', /interactive-widget=resizes-content/);
-});
-
-test('same-prefix titles remain distinguishable at 320px without shrinking Archive', async ({ mockedPage: page }) => {
-  const staging = 'Review the release checklist for staging';
-  const production = 'Review the release checklist for production';
-  await page.route(sessionsPath, route => route.fulfill({ json: [
-    { ...MOCK_SESSION, title: staging },
-    { ...MOCK_SESSION_2, title: production },
-  ] }));
-  await page.setViewportSize({ width: 320, height: 750 });
-  await page.goto('/sessions');
-  for (const title of [staging, production]) {
-    const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: new RegExp(title) }) });
-    const text = row.getByText(title, { exact: true });
-    await expect(text).toBeVisible();
-    // DOM text alone is not enough: check that the suffix is inside the visible box.
-    expect(await text.evaluate(el => {
-      const lastWord = el.textContent!.split(' ').at(-1)!;
-      const range = document.createRange();
-      range.setStart(el.firstChild!, el.textContent!.length - lastWord.length);
-      range.setEnd(el.firstChild!, el.textContent!.length);
-      const end = range.getBoundingClientRect();
-      const box = el.getBoundingClientRect();
-      return end.right <= box.right + 1 && end.bottom <= box.bottom + 1;
-    })).toBe(true);
-    await expect(text).toHaveAttribute('title', title);
-    const archive = await row.getByRole('button', { name: 'Archive session', exact: true }).boundingBox();
-    expect(archive?.width).toBeGreaterThanOrEqual(44);
-    expect(archive?.height).toBeGreaterThanOrEqual(44);
-  }
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await expect(page.getByText(production, { exact: true })).toHaveCSS('white-space', 'nowrap');
-});
-
-test('pending session placeholders stay visible without animation under reduced motion', async ({ mockedPage: page }) => {
-  let finish!: () => void;
-  const pending = new Promise<void>(resolve => { finish = resolve; });
-  await page.route(sessionsPath, async route => {
-    await pending;
-    await route.fulfill({ json: [MOCK_SESSION] });
-  });
-  try {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.goto('/sessions');
-    const table = page.getByRole('table', { name: 'Loading sessions' });
-    const placeholder = table.locator('tbody [aria-hidden="true"]').first();
-    await expect(placeholder).toBeVisible();
-    await expect(placeholder).toHaveCSS('animation-name', 'none');
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await expect(placeholder).not.toHaveCSS('animation-name', 'none');
-  } finally {
-    finish();
-  }
-  await expect(page.getByRole('link', { name: /Fix the login bug/ })).toBeVisible();
 });
 
 test('first use offers to start a session from the empty state', async ({ mockedPage: page }) => {

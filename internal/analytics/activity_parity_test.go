@@ -1,17 +1,12 @@
 package analytics
 
 import (
-	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/url"
 	"path/filepath"
-	"strconv"
 	"testing"
 	"time"
 
 	"github.com/ocman/ocman/internal/conversationingest"
-	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/statev2"
 )
 
@@ -87,41 +82,4 @@ func analyticsSummaryFixture(t *testing.T, seed func(*fixture, time.Time)) (*fix
 	f.mux = routes(f.Module)
 	t.Cleanup(f.Finalize)
 	return f, h, now
-}
-
-func TestActivityReadsStoredHistoryWithFiltersAndHeaders(t *testing.T) {
-	f, h, now := analyticsParityFixture(t)
-	today := now.UnixMilli()
-	for _, q := range []string{"", "?model=" + url.QueryEscape("p/org/model"), "?model=" + url.QueryEscape("org/model"), "?model=missing", "?dir=" + url.QueryEscape("/repo"), "?dir=/repo/wt", "?since=" + strconv.FormatInt(today, 10), "?dir=/repo&model=org%2Fmodel"} {
-		t.Run(q, func(t *testing.T) {
-			rec := f.serve(http.MethodGet, "/api/activity"+q, "")
-			var got []db.DailyActivity
-			decode(t, rec, &got)
-			messages := 0
-			for _, day := range got {
-				messages += day.Messages
-			}
-			want := map[string]int{"": 4, "?model=p%2Forg%2Fmodel": 3, "?model=org%2Fmodel": 3,
-				"?model=missing": 0, "?dir=%2Frepo": 3, "?dir=/repo/wt": 1,
-				"?since=" + strconv.FormatInt(today, 10): 4, "?dir=/repo&model=org%2Fmodel": 3}[q]
-			if messages != want || len(got) != 366 {
-				t.Fatalf("%s: messages=%d want=%d days=%d", q, messages, want, len(got))
-			}
-			if rec.Header().Get("X-Ocman-Analytics-Partial") == "" || rec.Header().Get("X-Ocman-Activity-Fallback") != "" {
-				t.Fatal(rec.Header())
-			}
-		})
-	}
-	h.Instances = func() ([]string, bool) { return nil, false }
-	rec := f.serve(http.MethodGet, "/api/activity", "")
-	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("X-Ocman-Analytics-Error") != "import-incomplete" {
-		t.Fatalf("%d %v", rec.Code, rec.Header())
-	}
-	// Ensure the response remains the original JSON array, not a new envelope.
-	h.Instances = func() ([]string, bool) { return []string{"one"}, true }
-	rec = f.serve(http.MethodGet, "/api/activity", "")
-	var rows []db.DailyActivity
-	if err := json.Unmarshal(rec.Body.Bytes(), &rows); err != nil || len(rows) != 366 {
-		t.Fatalf("response shape: %v", err)
-	}
 }

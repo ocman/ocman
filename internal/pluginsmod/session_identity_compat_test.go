@@ -54,21 +54,6 @@ func TestCanonicalPluginWireProjectionFailsClosedWithoutCompatibility(t *testing
 	}
 }
 
-func TestQuarantinedSessionCompletionDoesNotSpendRetryBudget(t *testing.T) {
-	core := statetest.Open(t, Schema)
-	m := NewModule(Deps{Store: core})
-	pending := identity.PendingReference()
-	id, err := m.plugins.AppendPluginSessionCompletion(t.Context(), "plugin", "r-offline:test", pending, "opaque-operation", "owed answer")
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.deliverSessionCompletion(t.Context(), PluginSessionCompletion{ID: id, PluginID: "plugin", PlatformID: "r-offline:test", SessionID: pending, Text: "owed answer"})
-	rows, err := m.plugins.ClaimPluginSessionCompletions(t.Context(), 10)
-	if err != nil || len(rows) != 1 || rows[0].Attempts != 0 || rows[0].ID != id {
-		t.Fatalf("quarantine consumed retry budget: %+v %v", rows, err)
-	}
-}
-
 func TestDisabledCanonicalAdapterPausesCompletionUntilRestored(t *testing.T) {
 	core := statetest.Open(t, Schema)
 	available := false

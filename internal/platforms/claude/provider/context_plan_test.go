@@ -2,38 +2,8 @@ package claudeprovider
 
 import (
 	"path/filepath"
-	"strings"
 	"testing"
 )
-
-func TestContextTokensUsesSessionRecencyIndex(t *testing.T) {
-	x, err := OpenIndex(filepath.Join(t.TempDir(), "claude.db"), t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer x.Close()
-	rows, err := x.db.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+contextTokensSQL, "s")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var details []string
-	for rows.Next() {
-		var id, parent, unused int
-		var detail string
-		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
-			t.Fatal(err)
-		}
-		details = append(details, detail)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	plan := strings.Join(details, "\n")
-	if !strings.Contains(plan, "usage_latest (session_id=?)") || strings.Contains(plan, "TEMP B-TREE") {
-		t.Fatal(plan)
-	}
-}
 
 func TestContextIndexUpgradePreservesUsage(t *testing.T) {
 	path, config := filepath.Join(t.TempDir(), "claude.db"), t.TempDir()

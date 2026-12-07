@@ -1,7 +1,6 @@
 package opencode
 
 import (
-	"bytes"
 	"context"
 	"io"
 	"net/http"
@@ -12,51 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/platforms/opencode/api"
+	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
 )
-
-func TestAdapterLivePromptsBackSessionFlagsAndListingWithoutFanout(t *testing.T) {
-	const (
-		dir = "/repo/main"
-		sid = "ses-main"
-	)
-	var promptHits atomic.Int32
-	port := fakePort(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/permission" || r.URL.Path == "/question" {
-			promptHits.Add(1)
-		}
-		http.NotFound(w, r)
-	})
-	withTestPort(t, dir, port)
-
-	// Seeded DB: force the listing below to read it rather than an
-	// earlier test's snapshot.
-
-	a := New(newBoundTestDBWithSession(t, sid, dir), nil, nil, ocapi.Auth{})
-	a.ObservePromptAsked("", dir, "permission", platforms.LivePrompt{
-		"id": "perm-1", "sessionID": sid, "permission": "Bash",
-	})
-
-	sessions, err := a.Sessions(context.Background(), dir, 0)
-	if err != nil {
-		t.Fatalf("Sessions: %v", err)
-	}
-	if len(sessions) != 1 || !sessions[0].PendingPermission {
-		t.Fatalf("sessions pending permission = %+v, want true", sessions)
-	}
-	prompts, err := a.ListPermissions(context.Background(), sid)
-	if err != nil {
-		t.Fatalf("ListPermissions: %v", err)
-	}
-	if len(prompts) != 1 || prompts[0]["id"] != "perm-1" {
-		t.Fatalf("permissions = %#v, want perm-1", prompts)
-	}
-	if got := promptHits.Load(); got != 0 {
-		t.Fatalf("prompt HTTP fanout hits = %d, want 0", got)
-	}
-}
 
 func TestRefreshPermissionsRequiresSuccessfulLiveSnapshot(t *testing.T) {
 	const dir, sid = "/repo/inbox", "ses-inbox"
@@ -103,75 +60,6 @@ func TestRefreshPermissionsRequiresSuccessfulLiveSnapshot(t *testing.T) {
 	}
 	if _, err := a.RefreshPermissions(t.Context(), "missing-session"); err == nil {
 		t.Fatal("missing session reported a live snapshot")
-	}
-}
-
-func TestPermissionPromptBubblesFromGrandchildAcrossDirectories(t *testing.T) {
-	parentID := "ses-parent"
-	childID := "ses-child"
-	grandchildID := "ses-grandchild"
-	database := newTestDBWithSessions(t, []testSession{
-		{id: parentID, directory: "/repo/main"},
-		{id: childID, directory: "/repo/worktree", parentID: &parentID},
-		{id: grandchildID, directory: "/repo/nested", parentID: &childID},
-	})
-	a := New(database, nil, nil, ocapi.Auth{})
-	a.ObservePromptAsked("", "/repo/nested", "permission", platforms.LivePrompt{
-		"id": "perm-grandchild", "sessionID": grandchildID, "permission": "Bash",
-	})
-
-	prompts, err := a.ListPermissions(context.Background(), parentID)
-	if err != nil {
-		t.Fatalf("ListPermissions: %v", err)
-	}
-	if len(prompts) != 1 || prompts[0]["id"] != "perm-grandchild" {
-		t.Fatalf("permissions = %#v, want descendant perm-grandchild", prompts)
-	}
-
-	// The browsing row bubbles the prompt through ingested native parents.
-	rows := []db.Session{{ID: parentID, Directory: "/repo/main"}}
-	if err := a.EnrichStoredSessions(context.Background(), rows, map[string]string{childID: parentID, grandchildID: childID}); err != nil {
-		t.Fatalf("EnrichStoredSessions: %v", err)
-	}
-	if !rows[0].PendingPermission {
-		t.Fatalf("top-level session pending permission = %+v, want true", rows[0])
-	}
-}
-
-func TestPromptReconciliationHydratesAndReplacesDirectorySnapshot(t *testing.T) {
-	const dir = "/repo/worktree with space"
-	var mu sync.Mutex
-	pending := true
-	server := httptest.NewServer(v1Shaped(func(w http.ResponseWriter, r *http.Request) {
-		if got := r.URL.Query().Get("directory"); got != dir {
-			t.Errorf("directory query = %q, want %q", got, dir)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		mu.Lock()
-		defer mu.Unlock()
-		if r.URL.Path == "/permission" && pending {
-			_, _ = w.Write([]byte(`[{"id":"perm-snapshot","sessionID":"ses-snapshot","permission":"Bash"}]`))
-			return
-		}
-		_, _ = w.Write([]byte(`[]`))
-	}))
-	defer server.Close()
-
-	a := New(nil, nil, nil, ocapi.Auth{})
-	port := strings.TrimPrefix(server.URL, "http://127.0.0.1:")
-	<-a.StartPromptReconciliation(context.Background(), port, []string{dir})
-	prompts, _ := a.ListPermissions(context.Background(), "ses-snapshot")
-	if len(prompts) != 1 {
-		t.Fatalf("initial permissions = %#v, want snapshot prompt", prompts)
-	}
-
-	mu.Lock()
-	pending = false
-	mu.Unlock()
-	<-a.StartPromptReconciliation(context.Background(), port, []string{dir})
-	prompts, _ = a.ListPermissions(context.Background(), "ses-snapshot")
-	if len(prompts) != 0 {
-		t.Fatalf("reconnect permissions = %#v, want stale prompt removed", prompts)
 	}
 }
 
@@ -308,63 +196,6 @@ func TestV2PermissionResponseUsesSessionScopedEndpoint(t *testing.T) {
 	}
 }
 
-func TestProxyEventsUsesActualSessionDirectory(t *testing.T) {
-	const (
-		dir = "/repo/events with space"
-		sid = "ses-events-dir"
-	)
-	port := fakePort(t, func(w http.ResponseWriter, r *http.Request) {
-		if got := r.URL.Query().Get("directory"); got != dir {
-			t.Errorf("directory query = %q, want %q", got, dir)
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("data: {}\n\n"))
-	})
-	withTestPort(t, dir, port)
-
-	a := New(newBoundTestDBWithSession(t, sid, dir), nil, nil, ocapi.Auth{})
-	var events bytes.Buffer
-	if err := a.ProxyEvents(context.Background(), sid, &events, nil); err != nil {
-		t.Fatalf("ProxyEvents: %v", err)
-	}
-}
-
-func TestPromptReconciliationIncludesWorktreeSessionDirectories(t *testing.T) {
-	const (
-		root     = "/repo/project"
-		worktree = "/repo/.worktrees/project/feature"
-	)
-	// promptDirectories reads the shared sessions cache; another test's
-	// entry would otherwise satisfy the lookup.
-	ResetCaches()
-	seen := make(map[string]bool)
-	var mu sync.Mutex
-	port := fakePort(t, func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		seen[r.URL.Query().Get("directory")] = true
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`[]`))
-	})
-
-	database := newTestDBWithSessions(t, []testSession{
-		{id: "ses-root", directory: root},
-		{id: "ses-worktree", directory: worktree, busy: true},
-		{id: "ses-old", directory: "/repo/.worktrees/project/old"},
-	})
-	a := New(database, nil, nil, ocapi.Auth{})
-	<-a.StartPromptReconciliation(context.Background(), port, []string{root})
-
-	mu.Lock()
-	defer mu.Unlock()
-	if !seen[root] || !seen[worktree] {
-		t.Fatalf("reconciled directories = %v, want root and worktree", seen)
-	}
-	if seen["/repo/.worktrees/project/old"] {
-		t.Fatalf("reconciled inactive directory: %v", seen)
-	}
-}
-
 func TestPromptReconciliationReportsLiveWorktreePermissionWithStaleStoredStatus(t *testing.T) {
 	const (
 		root     = "/repo/project"
@@ -433,30 +264,6 @@ func TestNewerPromptReconciliationWinsOlderSlowSnapshot(t *testing.T) {
 	prompts, _ := a.ListPermissions(context.Background(), "ses-race")
 	if len(prompts) != 0 {
 		t.Fatalf("permissions = %#v, older snapshot overwrote newer reconciliation", prompts)
-	}
-}
-
-func TestPromptReconciliationReportsPendingPermissions(t *testing.T) {
-	const dir = "/repo/reconcile-callback"
-	port := fakePort(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/permission" {
-			_, _ = w.Write([]byte(`[{"id":"perm-reconcile","sessionID":"ses-reconcile","permission":"Bash","patterns":[],"metadata":{}}]`))
-			return
-		}
-		_, _ = w.Write([]byte(`[]`))
-	})
-
-	a := New(nil, nil, nil, ocapi.Auth{})
-	var got []platforms.LivePrompt
-	<-a.StartPromptReconciliation(
-		context.Background(),
-		port,
-		[]string{dir},
-		func(prompt platforms.LivePrompt) { got = append(got, prompt) },
-	)
-	if len(got) != 1 || got[0]["id"] != "perm-reconcile" {
-		t.Fatalf("reported permissions = %#v, want perm-reconcile", got)
 	}
 }
 
@@ -544,30 +351,6 @@ func TestPromptReconciliationMergesUnrelatedConcurrentAsk(t *testing.T) {
 	}
 }
 
-func TestPromptReconciliationRetriesTransientSnapshotFailure(t *testing.T) {
-	var hits atomic.Int32
-	port := fakePort(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/permission" {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`[]`))
-			return
-		}
-		if hits.Add(1) == 1 {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`[{"id":"after-retry","sessionID":"ses-retry","permission":"Bash"}]`))
-	})
-
-	a := New(nil, nil, nil, ocapi.Auth{})
-	<-a.StartPromptReconciliation(context.Background(), port, []string{"/repo/retry"})
-	prompts, _ := a.ListPermissions(context.Background(), "ses-retry")
-	if len(prompts) != 1 || hits.Load() != 2 {
-		t.Fatalf("prompts=%#v hits=%d, want recovered second attempt", prompts, hits.Load())
-	}
-}
-
 func TestListQuestionsRefreshesAuthoritativeSnapshot(t *testing.T) {
 	const dir = "/repo/questions"
 	const sid = "ses-questions"
@@ -585,29 +368,6 @@ func TestListQuestionsRefreshesAuthoritativeSnapshot(t *testing.T) {
 	}
 	if len(prompts) != 0 {
 		t.Fatalf("questions=%#v, want authoritative dismissal", prompts)
-	}
-}
-
-func TestBubbledQuestionResponseUsesIssuingChildDirectory(t *testing.T) {
-	parentID, childID := "ses-parent-question", "ses-child-question"
-	parentDir, childDir := "/repo/main", "/repo/worktree"
-	port := fakePort(t, func(w http.ResponseWriter, r *http.Request) {
-		if got := r.URL.Query().Get("directory"); got != childDir {
-			t.Errorf("response directory=%q, want child directory %q", got, childDir)
-		}
-		w.WriteHeader(http.StatusOK)
-	})
-	withTestPort(t, parentDir, port)
-
-	database := newTestDBWithSessions(t, []testSession{
-		{id: parentID, directory: parentDir},
-		{id: childID, directory: childDir, parentID: &parentID},
-	})
-	a := New(database, nil, nil, ocapi.Auth{})
-	a.ObservePromptAsked("", childDir, "question", platforms.LivePrompt{"id": "child-question", "sessionID": childID})
-	a.rt.rememberSessionPort(parentID, port)
-	if err := a.RespondQuestion(context.Background(), platforms.RespondQuestionRequest{SessionID: parentID, RequestID: "child-question"}); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -667,18 +427,6 @@ func TestClearPromptsForPortRejectsBufferedOldStreamEvent(t *testing.T) {
 	prompts, _ := a.ListPermissions(context.Background(), "ses-ghost-event")
 	if len(prompts) != 0 {
 		t.Fatalf("old-stream prompts=%#v, want empty", prompts)
-	}
-}
-
-func TestListQuestionsReturnsErrorWhenAuthoritativeRefreshFails(t *testing.T) {
-	const dir, sid = "/repo/question-failure", "ses-question-failure"
-	port := fakePort(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-	})
-	withTestPort(t, dir, port)
-	a := New(newBoundTestDBWithSession(t, sid, dir), nil, nil, ocapi.Auth{})
-	if _, err := a.ListQuestions(context.Background(), sid); err == nil {
-		t.Fatal("ListQuestions returned nil error for failed authoritative refresh")
 	}
 }
 

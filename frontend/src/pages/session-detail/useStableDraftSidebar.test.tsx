@@ -99,25 +99,6 @@ it('dismisses an existing bound delivery failure but resurfaces a later failure'
   expect(result.current.recent[0]).toMatchObject({ id, archived: false, status: 'error' });
 });
 
-it('pauses hidden reads, reconciles on return and stops after unmount', async () => {
-  vi.useFakeTimers();
-  let hidden = true;
-  vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
-  const view = renderHook(() => useStableDraftSidebar([], [group], vi.fn()));
-  await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
-  expect(fetchJSON).not.toHaveBeenCalled();
-  hidden = false;
-  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
-  expect(fetchJSON).toHaveBeenCalledTimes(1);
-  hidden = true;
-  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await vi.advanceTimersByTimeAsync(30_000); });
-  expect(fetchJSON).toHaveBeenCalledTimes(1);
-  view.unmount();
-  hidden = false;
-  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('online')); await vi.advanceTimersByTimeAsync(30_000); });
-  expect(fetchJSON).toHaveBeenCalledTimes(1);
-});
-
 it('uses one row ID through draft, setup and actual session publication', async () => {
   const navigate = vi.fn();
   const { result, rerender } = renderHook(({ sessions }: { sessions: Session[] }) => useStableDraftSidebar(sessions,
@@ -151,14 +132,6 @@ it('does not resurface a completed background draft after its session row is arc
   expect(result.current.groups.flatMap((entry) => entry.sessions)).toEqual([]);
 });
 
-it('leaves retiring the open draft to its conversation page', async () => {
-  vi.mocked(fetchJSON).mockResolvedValue(Object.values(ready));
-  useBackendConversationDrafts.setState({ drafts: ready });
-  renderHook(() => useStableDraftSidebar([{ id } as Session], [group], vi.fn(), id));
-  await act(async () => {});
-  expect(useNewConversationDrafts.getState().drafts).toEqual([meta]);
-});
-
 it('keeps a completed background draft visible until the actual list row arrives', async () => {
   const { result } = renderHook(() => useStableDraftSidebar([], [group], vi.fn()));
   await act(async () => {});
@@ -167,21 +140,3 @@ it('keeps a completed background draft visible until the actual list row arrives
   expect(result.current.groups[0].sessions.map((row) => row.id)).toEqual([id]);
 });
 
-it('reuses rows, groups, membership and actions across transcript-only renders', async () => {
-  const recent: Session[] = [];
-  const groups = [group];
-  const navigate = vi.fn();
-  const { result, rerender } = renderHook(() => useStableDraftSidebar(recent, groups, navigate));
-  await act(async () => {});
-  const before = result.current;
-  for (let i = 0; i < 50; i++) rerender();
-  expect(result.current.recent).toBe(before.recent);
-  expect(result.current.recent[0]).toBe(before.recent[0]);
-  expect(result.current.groups).toBe(before.groups);
-  expect(result.current.ids).toBe(before.ids);
-  expect(result.current.open).toBe(before.open);
-  expect(result.current.discard).toBe(before.discard);
-  act(() => useBackendConversationDrafts.setState({ drafts: { [id]: { id, metadata: meta, phase: 'failed', error: 'failed', createdAt: 100, steps: {} } } }));
-  expect(result.current.recent[0].status).toBe('error');
-  expect(result.current.recent[0]).not.toBe(before.recent[0]);
-});

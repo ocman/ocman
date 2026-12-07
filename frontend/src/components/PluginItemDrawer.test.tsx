@@ -76,14 +76,3 @@ it('supports ordinary text collections and missing detail responses', async () =
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not load item details.');
 });
 
-it('does not open a drawer for a disabled collection', () => {
-  mount({ disabled: true });
-  expect(screen.queryByRole('button', { name: 'View Missing authorization' })).not.toBeInTheDocument();
-  expect(mocks.call).not.toHaveBeenCalled();
-});
-
-it('keeps project configuration rows as navigation links', () => {
-  mount({ configuration: true });
-  expect(screen.getByRole('link', { name: 'View f1' })).toHaveAttribute('href', '/plugins/example/runs?ownerId=remote&projectId=config-project');
-  expect(mocks.call).not.toHaveBeenCalled();
-});

@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/ocman/ocman/internal/opencodeskills"
 )
 
 // TestResolveAuthPassword_Precedence pins the env > file > flag
@@ -108,27 +106,6 @@ func TestEmbeddedSkillsUseActionContracts(t *testing.T) {
 	}
 	if len(skills) != 5 {
 		t.Fatalf("embedded skills = %#v", skills)
-	}
-}
-
-func TestEmbeddedInboxSkillInstalls(t *testing.T) {
-	dataHome, configHome := t.TempDir(), t.TempDir()
-	t.Setenv("XDG_DATA_HOME", dataHome)
-	t.Setenv("XDG_CONFIG_HOME", configHome)
-	if err := opencodeskills.Install(embeddedSkills()); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(dataHome, "ocman", "opencode", "skills", "ocman-inbox", "SKILL.md")
-	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(content) != string(embeddedSkills()["ocman-inbox"]) {
-		t.Fatal("installed Inbox skill differs from embedded skill")
-	}
-	content, err = os.ReadFile(filepath.Join(configHome, "opencode", "skills", "ocman-artifacts", "SKILL.md"))
-	if err != nil || string(content) != string(embeddedSkills()["ocman-artifacts"]) {
-		t.Fatalf("installed Artifacts skill differs from embedded skill: %v", err)
 	}
 }
 

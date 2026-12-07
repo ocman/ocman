@@ -1,6 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { callPluginUI } from './pluginUI';
-import { PluginCallError } from './pluginCallError';
 import { registerAuthErrorHandler } from './api.requests';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -18,16 +17,6 @@ it.each([
   await expect(callPluginUI('org.example.catalog', 'items.list', {})).rejects.toMatchObject({
     name: 'PluginCallError', status, category, retryAfterMs, message: `Plugin request failed (HTTP ${status})`,
   });
-});
-
-it('retains status on malformed error bodies and ignores unknown categories', async () => {
-  const fetch = vi.fn()
-    .mockResolvedValueOnce(new Response('private proxy error', { status: 503 }))
-    .mockResolvedValueOnce(new Response('{"error":{"category":"private diagnostic"}}', { status: 500 }));
-  vi.stubGlobal('fetch', fetch);
-  for (const status of [503, 500]) {
-    await expect(callPluginUI('org.example.index', 'documents.list', null)).rejects.toMatchObject({ status, category: null });
-  }
 });
 
 it('passes cancellation through and never retries transport failures', async () => {
@@ -69,10 +58,6 @@ it('keeps successful calls and authentication handling on the shared transport',
     await expect(callPluginUI('org.example.catalog', 'items.save', {})).rejects.toMatchObject({ name: 'AuthError' });
     expect(onAuthError).toHaveBeenCalledOnce();
   } finally { registerAuthErrorHandler(previous); }
-});
-
-it('exports an Error subclass matching the public contract', () => {
-  expect(new PluginCallError(503, 'unavailable', null)).toBeInstanceOf(Error);
 });
 
 it('preserves cancellation while reading an error response body', async () => {

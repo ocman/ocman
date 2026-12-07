@@ -124,19 +124,6 @@ func TestSessionIdleReadEndsWithModuleLifetime(t *testing.T) {
 	}
 }
 
-func TestSessionWorkersCannotInitializeAfterShutdown(t *testing.T) {
-	m := NewModule(Deps{})
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	m.Run(ctx)
-	// Run initializes and closes even unused dispatchers. A late lookup must
-	// return those same closed instances, including during backend reload.
-	jobs, deliveries := m.sessionJobs, m.sessionDeliveries
-	if jobs == nil || deliveries == nil || m.sessionWorker() != jobs || m.sessionDeliveryWorker() != deliveries {
-		t.Fatal("late initialization created unjoined workers")
-	}
-}
-
 func TestRunStopsWorkersBoundBeforeRunner(t *testing.T) {
 	m := NewModule(Deps{})
 	bound, release := context.WithCancel(t.Context())

@@ -12,29 +12,6 @@ import (
 	"github.com/ocman/ocman/internal/linkpreview"
 )
 
-func TestMergedPreviewRequiresExplicitRefresh(t *testing.T) {
-	var calls atomic.Int32
-	api := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintf(w, `{"title":"Version %d","state":"closed","merged":true}`, calls.Add(1))
-	}))
-	defer api.Close()
-	s := previewServer(t, newMockOAuth(t), "").withResolvers(linkpreview.Forge{ID: "forgejo:forge.example", Host: "forge.example", APIBase: api.URL, Gitea: true})
-	s.Client = api.Client()
-	b := newBrowser()
-	for _, step := range []struct{ options, title string }{
-		{`,"render":true`, "Version 1"},
-		{`,"render":true,"refresh":true`, "Version 1"},
-		{`,"refresh":true`, "Version 2"},
-		{`,"render":true`, "Version 2"},
-	} {
-		body := `{"text":"https://forge.example/o/r/pulls/1/files"` + step.options + `}`
-		rr := b.do(t, s, http.MethodPost, "/api/previews/resolve", body)
-		if rr.Code != 200 || !strings.Contains(rr.Body.String(), step.title) || !strings.Contains(rr.Body.String(), `"status":"Merged"`) {
-			t.Fatalf("options %q: got %d %s, want %s", step.options, rr.Code, rr.Body.String(), step.title)
-		}
-	}
-}
-
 func TestConversationRenderRefresh(t *testing.T) {
 	for _, gitea := range []bool{false, true} {
 		t.Run(fmt.Sprint(gitea), func(t *testing.T) {

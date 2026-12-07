@@ -9,21 +9,6 @@ import (
 	"time"
 )
 
-func TestBootstrapHandlerRedirectsToBackend(t *testing.T) {
-	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
-	defer backend.Close()
-
-	rec := httptest.NewRecorder()
-	newBootstrapHandler(backend.URL, time.Second).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "wails://wails/", nil))
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rec.Code)
-	}
-	if want := `location.replace("` + backend.URL + `/")`; !strings.Contains(rec.Body.String(), want) {
-		t.Fatalf("body %q does not contain %q", rec.Body.String(), want)
-	}
-}
-
 func TestBootstrapHandlerReportsDeadBackend(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

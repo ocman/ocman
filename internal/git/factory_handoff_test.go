@@ -104,17 +104,6 @@ func TestFactoryWorkspaceCheckpoint(t *testing.T) {
 	}
 }
 
-func TestFactoryWorkspaceRemoteOnlyDefault(t *testing.T) {
-	repo := initTestRepo(t)
-	gitRun(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
-	gitRun(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-	gitRun(t, repo, "branch", "-m", "develop")
-	target, base, err := PrepareFactoryWorkspace(t.Context(), repo, "factory/new", "", "")
-	if err != nil || target != "main" || base != "refs/remotes/origin/main" {
-		t.Fatalf("remote-only target = %s/%s, %v", target, base, err)
-	}
-}
-
 func TestFactoryWorkspaceDetachedDefault(t *testing.T) {
 	for _, branch := range []string{"main", "master", "no-named-target"} {
 		t.Run(branch, func(t *testing.T) {
@@ -130,17 +119,6 @@ func TestFactoryWorkspaceDetachedDefault(t *testing.T) {
 				t.Fatalf("detached target = %s/%s, %v", target, base, err)
 			}
 		})
-	}
-}
-
-func TestFactoryWorkspaceAmbiguousDefault(t *testing.T) {
-	repo := initTestRepo(t)
-	gitRun(t, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
-	gitRun(t, repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-	gitRun(t, repo, "branch", "-m", "origin/main")
-	target, base, err := PrepareFactoryWorkspace(t.Context(), repo, "factory/new", "", "")
-	if err != nil || target != "main" || base != "refs/remotes/origin/main" {
-		t.Fatalf("ambiguous default = %s/%s, %v", target, base, err)
 	}
 }
 

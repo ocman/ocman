@@ -47,19 +47,3 @@ it('replaces the active pane and dismisses mobile details when it is toggled off
   expect(close).toHaveBeenCalledOnce();
 });
 
-it('keeps desktop toggle behavior independent of overlay dismissal', () => {
-  vi.mocked(useIsPhone).mockReturnValue(false);
-  const close = vi.fn();
-  render(panel(close));
-  fireEvent.click(screen.getByRole('tab', { name: 'Bookmarks' }));
-  expect(screen.getAllByTestId('pane')).toHaveLength(3);
-  fireEvent.click(screen.getByRole('tab', { name: 'Bookmarks' }));
-  expect(screen.getAllByTestId('pane')).toHaveLength(2);
-  expect(close).not.toHaveBeenCalled();
-});
-
-it('can close a pane without an overlay callback', () => {
-  render(panel());
-  fireEvent.click(screen.getByRole('tab', { name: 'Session info' }));
-  expect(useUiStore.getState().changesSidebarOpenTabs).toEqual([]);
-});

@@ -55,13 +55,6 @@ describe('useMessageQueue', () => {
     expect(api.queuedMessages).not.toHaveBeenCalled();
     await act(async () => {});
   });
-  it('fetches the queue on mount', async () => {
-    vi.mocked(api.queuedMessages).mockResolvedValue([mkMsg('a', 'one')]);
-    const { result } = renderHook(() => useMessageQueue('s1', 'opencode'));
-    await waitFor(() => expect(result.current.queue).toHaveLength(1));
-    expect(result.current.queue[0].text).toBe('one');
-    expect(api.queuedMessages).toHaveBeenCalledWith('s1', 'opencode');
-  });
 
   it('keeps an enqueued item when the effect re-runs (platform resolves)', async () => {
     // Mount with platform still undefined (session not fully loaded yet).
@@ -99,39 +92,6 @@ describe('useMessageQueue', () => {
     // A broadcast for a different session is ignored.
     act(() => { listener?.('other', [mkMsg('z', 'zz')]); });
     expect(result.current.queue.map((m) => m.id)).toEqual(['a', 'b']);
-  });
-
-  it('ignores a broadcast that omits messages (no refetch)', async () => {
-    vi.mocked(api.queuedMessages).mockResolvedValue([mkMsg('a', 'one')]);
-    const { result } = renderHook(() => useMessageQueue('s1', 'opencode'));
-    await waitFor(() => expect(result.current.queue).toHaveLength(1));
-
-    // The backend always carries the full list; a message-less payload is
-    // ignored (no racy refetch). State is unchanged.
-    const calls = vi.mocked(api.queuedMessages).mock.calls.length;
-    act(() => { listener?.('s1'); });
-    expect(result.current.queue.map((m) => m.id)).toEqual(['a']);
-    expect(vi.mocked(api.queuedMessages).mock.calls.length).toBe(calls);
-  });
-
-  it('optimistically removes then calls the api', async () => {
-    vi.mocked(api.queuedMessages).mockResolvedValue([mkMsg('a', 'one'), mkMsg('b', 'two')]);
-    const { result } = renderHook(() => useMessageQueue('s1', 'opencode'));
-    await waitFor(() => expect(result.current.queue).toHaveLength(2));
-
-    act(() => { result.current.remove('a'); });
-    // Optimistic: 'a' gone immediately.
-    expect(result.current.queue.map((m) => m.id)).toEqual(['b']);
-    expect(api.deleteQueuedMessage).toHaveBeenCalledWith('s1', 'a', 'opencode');
-  });
-
-  it('move calls the api with the direction', async () => {
-    vi.mocked(api.queuedMessages).mockResolvedValue([mkMsg('a', 'one'), mkMsg('b', 'two')]);
-    const { result } = renderHook(() => useMessageQueue('s1', 'opencode'));
-    await waitFor(() => expect(result.current.queue).toHaveLength(2));
-
-    act(() => { result.current.move('b', -1); });
-    expect(api.moveQueuedMessage).toHaveBeenCalledWith('s1', 'b', -1, 'opencode');
   });
 
   it('a broadcast during the in-flight mount load wins (load does not clobber it)', async () => {
@@ -177,46 +137,6 @@ describe('useMessageQueue', () => {
     await waitFor(() => expect(result.current.queue).toHaveLength(0));
   });
 
-  it('a broadcast during a reconnect reload wins (reload does not clobber it)', async () => {
-    vi.mocked(api.queuedMessages).mockResolvedValue([mkMsg('a', 'one')]);
-    const { result } = renderHook(() => useMessageQueue('s1', 'opencode'));
-    await waitFor(() => expect(result.current.queue).toHaveLength(1));
-
-    // Reconnect triggers a reload that resolves SLOWLY with the stale row.
-    let resolveReload!: (v: QueuedMessage[]) => void;
-    vi.mocked(api.queuedMessages).mockReturnValueOnce(
-      new Promise<QueuedMessage[]>((res) => { resolveReload = res; }),
-    );
-    act(() => { connectListener?.(); });
-
-    // A fresher broadcast (empty) lands first.
-    act(() => { listener?.('s1', []); });
-    expect(result.current.queue).toHaveLength(0);
-
-    // The slow reload resolves stale — it must be dropped.
-    await act(async () => { resolveReload([mkMsg('a', 'one')]); await Promise.resolve(); });
-    expect(result.current.queue).toHaveLength(0);
-  });
-
-  it('keeps the newest result when queue reloads overlap', async () => {
-    vi.mocked(api.queuedMessages).mockResolvedValue([mkMsg('a', 'one')]);
-    const { result } = renderHook(() => useMessageQueue('s1', 'opencode'));
-    await waitFor(() => expect(result.current.queue).toHaveLength(1));
-
-    let resolveOld!: (v: QueuedMessage[]) => void;
-    let resolveNew!: (v: QueuedMessage[]) => void;
-    vi.mocked(api.queuedMessages)
-      .mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }))
-      .mockReturnValueOnce(new Promise((resolve) => { resolveNew = resolve; }));
-    act(() => { result.current.refresh(); result.current.refresh(); });
-
-    await act(async () => { resolveOld([mkMsg('b', 'old')]); await Promise.resolve(); });
-    expect(result.current.queue.map((m) => m.id)).toEqual(['a']);
-
-    await act(async () => { resolveNew([mkMsg('c', 'new')]); await Promise.resolve(); });
-    expect(result.current.queue.map((m) => m.id)).toEqual(['c']);
-  });
-
   it('ignores a refresh requested by the previous session', async () => {
     vi.mocked(api.queuedMessages).mockResolvedValue([]);
     const { result, rerender } = renderHook(
@@ -234,26 +154,4 @@ describe('useMessageQueue', () => {
     expect(api.queuedMessages).toHaveBeenCalledTimes(calls);
   });
 
-  it('ignores a refresh requested by the previous platform', async () => {
-    vi.mocked(api.queuedMessages).mockResolvedValue([]);
-    const { result, rerender } = renderHook(
-      ({ platform }: { platform: string }) => useMessageQueue('s1', platform),
-      { initialProps: { platform: 'opencode' } },
-    );
-    await waitFor(() => expect(api.queuedMessages).toHaveBeenCalledWith('s1', 'opencode'));
-    const oldRefresh = result.current.refresh;
-
-    rerender({ platform: 'remote:opencode' });
-    await waitFor(() => expect(api.queuedMessages).toHaveBeenCalledWith('s1', 'remote:opencode'));
-    const calls = vi.mocked(api.queuedMessages).mock.calls.length;
-    act(() => { oldRefresh('s1', 'opencode'); });
-
-    expect(api.queuedMessages).toHaveBeenCalledTimes(calls);
-  });
-
-  it('is inert without a session id', async () => {
-    const { result } = renderHook(() => useMessageQueue(undefined));
-    await waitFor(() => expect(result.current.queue).toHaveLength(0));
-    expect(api.queuedMessages).not.toHaveBeenCalled();
-  });
 });

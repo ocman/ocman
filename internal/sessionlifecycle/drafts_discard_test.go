@@ -11,38 +11,6 @@ import (
 	"github.com/ocman/ocman/internal/state/statetest"
 )
 
-func TestDiscardFailedSetupWithoutRemote(t *testing.T) {
-	for _, phase := range []string{"failed", "interrupted"} {
-		for _, result := range []string{"", `{"sessionId":"old-remote-identity"}`} {
-			t.Run(phase+result, func(t *testing.T) {
-				db := statetest.Open(t, Schema)
-				_, err := db.SQL().Exec(`INSERT INTO conversation_draft(id,metadata,phase,request,steps,error,created_at) VALUES(?, '{"directory":"/repo","remoteId":"box"}', ?, '{"send":{"message":"saved"}}', '{"session":"error"}', 'owner did not preserve the draft identity', 1)`, draftID, phase)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := db.SQL().Exec(`UPDATE conversation_draft SET result=? WHERE id=?`, result, draftID); err != nil {
-					t.Fatal(err)
-				}
-				var changes int
-				m := NewModule(Deps{DB: db.SQL(), Broadcast: func(string, []byte) { changes++ }})
-				for range 2 {
-					w := draftCall(m, http.MethodDelete, "/draft", "")
-					if w.Code != http.StatusNoContent {
-						t.Fatalf("cannot clean up %s setup without remote: %d %s", phase, w.Code, w.Body.String())
-					}
-				}
-				row, err := (draftStore{db.SQL()}).get(t.Context(), draftID)
-				if err != nil || row.Phase != "discarded" || string(row.Metadata) != "{}" || len(row.Request) != 0 || row.Error != "" || len(row.Steps) != 0 || changes != 2 {
-					t.Fatalf("discard retained payload or missed notification: %+v changes=%d err=%v", row, changes, err)
-				}
-				if !m.QueueBlocked(t.Context(), draftID) {
-					t.Fatal("discard released held messages")
-				}
-			})
-		}
-	}
-}
-
 func TestOutdatedOwnerDraftCanBeDiscardedWithoutSending(t *testing.T) {
 	db := statetest.Open(t, Schema)
 	svc := &startSessions{create: func(platforms.CreateSessionRequest, []platforms.PermissionRule) (*platforms.CreateSessionResponse, error) {

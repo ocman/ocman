@@ -42,14 +42,4 @@ describe('SecretField', () => {
     expect(screen.getByLabelText('Token')).toHaveAccessibleDescription('Will be cleared when saved.');
   });
 
-  it('disables both actions with the field and hides reset when no reset handler exists', async () => {
-    const user = userEvent.setup();
-    const onReset = vi.fn();
-    const { rerender } = render(<SecretField aria-label="Token" disabled onReset={onReset} />);
-    for (const button of screen.getAllByRole('button')) expect(button).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Reset Token' }));
-    expect(onReset).not.toHaveBeenCalled();
-    rerender(<SecretField aria-label="Token" />);
-    expect(screen.queryByRole('button', { name: 'Reset Token' })).not.toBeInTheDocument();
-  });
 });

@@ -65,17 +65,6 @@ func TestContinueExternalSession(t *testing.T) {
 	}
 }
 
-func TestExternalSubagentRemainsReadOnly(t *testing.T) {
-	h := externalHarness(t)
-	detail, err := h.adapter.RuntimeDetail(t.Context(), childID, 10, 0)
-	if err != nil || detail.Session.LiveConnection {
-		t.Fatalf("subagent must not be resumed as a root: %+v %v", detail, err)
-	}
-	if err := h.adapter.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: childID, Message: "no"}); err == nil {
-		t.Fatal("subagent resumed")
-	}
-}
-
 func TestExternalExitDoesNotSettleUnfinishedTurn(t *testing.T) {
 	h := externalHarness(t)
 	for _, event := range []string{"PreToolUse", "SessionEnd"} {

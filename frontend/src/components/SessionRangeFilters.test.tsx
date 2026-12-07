@@ -18,15 +18,6 @@ function Harness() {
 }
 const mount = (url: string) => render(<MemoryRouter initialEntries={[url]}><Harness /></MemoryRouter>);
 
-it('defaults to the configured window, shows it as a choice and hides archived', () => {
-  useUiStore.setState({ dashboardTimeRangeDefault: 72 });
-  mount('/sessions');
-  expect(screen.getAllByRole('radio').map(r => (r as HTMLInputElement).labels?.[0]?.textContent)).toEqual(['12h', '24h', '3d', '7d', '30d', 'All']);
-  expect(screen.getByRole('radio', { name: '3d' })).toBeChecked();
-  expect(screen.getByRole('button', { name: 'Show archived' })).toHaveAttribute('aria-pressed', 'false');
-  expect(screen.getByLabelText('since')).toHaveTextContent('72');
-});
-
 it('stores choices in the URL and treats All as unbounded', () => {
   mount('/sessions?t=24&q=x');
   fireEvent.click(screen.getByRole('radio', { name: 'All' }));

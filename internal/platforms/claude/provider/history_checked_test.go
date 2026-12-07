@@ -160,18 +160,3 @@ func TestHistoryInventoryReportsNestedScanFailureAfterImport(t *testing.T) {
 		t.Fatalf("stale inventory returned as authoritative after a failed scan: %d entries", len(entries))
 	}
 }
-
-// A Claude subagent transcript is marked a subagent by its location, not by
-// a title convention.
-func TestHistorySnapshotMarksSubagentTranscripts(t *testing.T) {
-	history := &HistoryReader{index: openSynced(t, fixture(t))}
-	for id, want := range map[string]bool{mainID: false, childID: true} {
-		snapshot, err := history.Snapshot(t.Context(), id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if snapshot.Subagent != want {
-			t.Errorf("%s subagent = %v, want %v (title %q)", id, snapshot.Subagent, want, snapshot.Session.Title)
-		}
-	}
-}

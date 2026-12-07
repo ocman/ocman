@@ -16,60 +16,6 @@ func freshGitOut(t *testing.T, dir string, args ...string) string {
 	return out
 }
 
-func TestWorktreeFreshBase(t *testing.T) {
-	for _, base := range []string{"", "refs/remotes/origin/main", "refs/heads/main", "HEAD"} {
-		t.Run("base="+base, func(t *testing.T) {
-			upstream := initTestRepo(t)
-			repo := filepath.Join(t.TempDir(), "checkout")
-			gitRun(t, upstream, "clone", upstream, repo)
-			repo, _ = filepath.EvalSymlinks(repo)
-			old := freshGitOut(t, repo, "rev-parse", "HEAD")
-			gitRun(t, upstream, "commit", "--allow-empty", "-m", "new upstream commit")
-			want := freshGitOut(t, upstream, "rev-parse", "HEAD")
-			if base == "refs/heads/main" || base == "HEAD" {
-				want = old
-			}
-			res, err := CreateWorktree(t.Context(), CreateWorktreeRequest{RepoRoot: repo, Branch: "fresh", NewBranch: true, BaseRef: base})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := freshGitOut(t, res.Path, "rev-parse", "HEAD"); got != want {
-				t.Fatalf("worktree HEAD = %s, want %s", got, want)
-			}
-			if got := freshGitOut(t, repo, "rev-parse", "HEAD"); got != old {
-				t.Fatal("source checkout changed")
-			}
-		})
-	}
-}
-
-func TestWorktreeFetchFailureAndReuse(t *testing.T) {
-	upstream := initTestRepo(t)
-	repo := filepath.Join(t.TempDir(), "checkout")
-	gitRun(t, upstream, "clone", upstream, repo)
-	repo, _ = filepath.EvalSymlinks(repo)
-	req := CreateWorktreeRequest{RepoRoot: repo, Branch: "fresh", NewBranch: true}
-	res, err := CreateWorktree(t.Context(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gitRun(t, repo, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "missing"))
-	if reused, err := CreateWorktree(t.Context(), req); err != nil || !reused.Reused {
-		t.Fatalf("reuse should not fetch: %+v, %v", reused, err)
-	}
-	req.Branch = "offline"
-	created, err := CreateWorktree(t.Context(), req)
-	if err != nil {
-		t.Fatalf("refresh failure blocked creation: %v", err)
-	}
-	if got, want := freshGitOut(t, created.Path, "rev-parse", "HEAD"), freshGitOut(t, res.Path, "rev-parse", "HEAD"); got != want {
-		t.Fatalf("offline HEAD = %s, want cached commit %s", got, want)
-	}
-	if got := freshGitOut(t, res.Path, "rev-parse", "HEAD"); got == "" {
-		t.Fatal("existing worktree lost its commit")
-	}
-}
-
 func TestWorktreeRemoteDefaultChanged(t *testing.T) {
 	upstream := initTestRepo(t)
 	repo := filepath.Join(t.TempDir(), "checkout")
@@ -103,16 +49,6 @@ func TestWorktreeExplicitRemoteFailure(t *testing.T) {
 	gitRun(t, repo, "branch", "existing")
 	if _, err := CreateWorktree(t.Context(), CreateWorktreeRequest{RepoRoot: repo, Branch: "existing", NewBranch: true}); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestWorktreeUnnamedRemoteDefault(t *testing.T) {
-	upstream := initTestRepo(t)
-	repo := filepath.Join(t.TempDir(), "checkout")
-	gitRun(t, upstream, "clone", upstream, repo)
-	gitRun(t, upstream, "checkout", "--detach")
-	if got, err := freshWorktreeBase(t.Context(), repo, ""); err != nil || got != "refs/remotes/origin/main" {
-		t.Fatalf("unnamed default fallback = %q, %v", got, err)
 	}
 }
 

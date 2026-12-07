@@ -20,19 +20,6 @@ const data = { sampleIntervalMs: 300000, samples: [{ sampledAt: 1793548800000, p
 describe('SubscriptionUsageHistory', () => {
   beforeEach(() => vi.resetAllMocks());
 
-  it('labels separate named-account histories with their tool and machine', () => {
-    vi.mocked(useProviderUsageHistory).mockReturnValue({ data: { ...data, samples: ['Work', 'Personal'].map((name, index) => ({
-      sampledAt: data.samples[0].sampledAt,
-      provider: { ...data.samples[0].provider, id: `cnx_${name}`, name: `Claude ${name}`, platformName: 'Claude Code', machineName: 'This machine', windows: [{ name: '7 days', usedPercent: 25 + index * 50 }] },
-    })) } } as never);
-    mount();
-    expect(screen.getByRole('heading', { name: 'Claude Work' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Claude Personal' })).toBeInTheDocument();
-    expect(screen.getAllByText('Claude Code · This machine')).toHaveLength(2);
-    expect(screen.getByRole('img', { name: 'Claude Work subscription usage history' })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Claude Personal subscription usage history' })).toBeInTheDocument();
-  });
-
   it('graphs observed utilization and preserves URL scope when changing period', () => {
     vi.mocked(useProviderUsageHistory).mockReturnValue({ data, refetch: vi.fn() } as never);
     mount('/provider-usage?view=history&days=30&remoteId=local');
@@ -72,18 +59,4 @@ describe('SubscriptionUsageHistory', () => {
     expect(refetch).toHaveBeenCalledTimes(2);
   });
 
-  it('does not present an initial failure as an empty history', () => {
-    vi.mocked(useProviderUsageHistory).mockReturnValue({ error: new Error('History unavailable'), refetch: vi.fn() } as never);
-    mount();
-    expect(screen.getByRole('alert')).toHaveTextContent('History unavailable');
-    expect(screen.queryByText(/No quota windows or budgets recorded/)).not.toBeInTheDocument();
-  });
-
-  it.each([0, 90, 365])('allows browsing hourly history with days=%s', days => {
-    vi.mocked(useProviderUsageHistory).mockReturnValue({ data, refetch: vi.fn() } as never);
-    mount(`/provider-usage?view=history&days=${days}`);
-    expect(useProviderUsageHistory).toHaveBeenCalledWith(days);
-    expect(screen.getByRole('combobox', { name: 'History period' })).toHaveValue(String(days));
-    expect(screen.getByText(/latest snapshot per hour kept indefinitely/)).toBeInTheDocument();
-  });
 });

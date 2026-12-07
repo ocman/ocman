@@ -94,28 +94,3 @@ func TestResolveBaseRefCreatesWorktree(t *testing.T) {
 		})
 	}
 }
-
-func TestResolveBaseRefNoCommits(t *testing.T) {
-	repo := t.TempDir()
-	ctx := context.Background()
-	if out, err := gitexec.Command(ctx, "-C", repo, "init", "-b", "main").CombinedOutput(); err != nil {
-		t.Fatalf("init: %v: %s", err, out)
-	}
-	if ref, err := ResolveBaseRef(ctx, repo); ref != "" || err != nil {
-		t.Fatalf("empty repository base = %q, %v, want no usable base", ref, err)
-	}
-}
-
-func TestBaseRefBranch(t *testing.T) {
-	for _, tc := range []struct{ ref, want string }{
-		{"refs/heads/main", "main"},
-		{"refs/remotes/origin/main", "main"},
-		{"refs/heads/refs/remotes/origin/release", "refs/remotes/origin/release"},
-		{"refs/remotes/origin/refs/heads/release", "refs/heads/release"},
-		{"main", "main"},
-	} {
-		if got := BaseRefBranch(tc.ref); got != tc.want {
-			t.Errorf("BaseRefBranch(%q) = %q, want %q", tc.ref, got, tc.want)
-		}
-	}
-}

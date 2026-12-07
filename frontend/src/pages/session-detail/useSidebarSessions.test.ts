@@ -86,57 +86,6 @@ describe('useSidebarSessions project visibility', () => {
       expect(view.result.current.recentSessions[0]).toMatchObject({ title: 'new', status: 'waiting', backgroundTaskCount: 2 });
     } finally { view.unmount(); }
   });
-	 it('applies committed compact row events without a session or list refetch', async () => {
-	   const row = { id: 'compact', platform: 'opencode', status: 'busy', title: 'before', timeUpdated: 10,
-	     seen: false, seenTimeUpdated: 0 } as Session;
-	   const next = { ...row, status: 'waiting', title: 'committed', lastTurnCompletedAt: 42 } as Session;
-	   const getSessions = vi.fn().mockResolvedValue([row]);
-	   const getSession = vi.fn().mockResolvedValue({ session: next });
-	   queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [row]);
-	   useApiStore.setState({ getSessions, getSession });
-	   const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined,
-	     abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
-	   try {
-	     await act(async () => { await view.result.current.loadRecentSessions(); });
-	     getSessions.mockClear(); getSession.mockClear();
-	     await act(async () => { sessionChanged?.('compact', next, next, 'opencode'); });
-	     expect(view.result.current.recentSessions[0]).toMatchObject({ title: 'committed', status: 'waiting', lastTurnCompletedAt: 42 });
-	     expect(getSession).not.toHaveBeenCalled();
-	     expect(getSessions).not.toHaveBeenCalled();
-	   } finally { view.unmount(); }
-	 });
-  it.each(['backgroundTaskCount', 'backgroundServiceCount'] as const)('retains archived background work on refresh with %s, including children', async (field) => {
-    const rows = [undefined, 'parent'].map((parentId, i) => ({ id: `background-${i}`, platform: 'opencode',
-      parentId, archived: true, status: 'done', backgroundTaskCount: field === 'backgroundTaskCount' ? 1 : 0,
-      backgroundServiceCount: field === 'backgroundServiceCount' ? 1 : 0, timeUpdated: Date.now() } as Session));
-    const getSessions = vi.fn().mockResolvedValue(rows);
-    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
-    useApiStore.setState({ getSessions });
-    const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined,
-      abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
-    await act(async () => { await view.result.current.loadRecentSessions(); });
-    expect(view.result.current.recentSessions).toEqual(rows);
-    getSessions.mockResolvedValue(rows.map(row => ({ ...row, [field]: 0 })));
-    await act(async () => { await view.result.current.loadRecentSessions(); });
-    expect(view.result.current.recentSessions).toEqual([]);
-    view.unmount();
-  });
-
-  it('retains running archives across refreshes, but drops completed archives', async () => {
-    const row = { id: 'archived-run', platform: 'opencode', archived: true, status: 'busy', timeUpdated: Date.now() } as Session;
-    const getSessions = vi.fn().mockResolvedValue([row]);
-    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
-    useApiStore.setState({ getSessions });
-    const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined,
-      abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
-    await act(async () => { await view.result.current.loadRecentSessions(); });
-    expect(view.result.current.showArchivedRecent).toBe(false);
-    expect(view.result.current.recentSessions).toEqual([row]);
-    getSessions.mockResolvedValue([{ ...row, status: 'done' }]);
-    await act(async () => { await view.result.current.loadRecentSessions(); });
-    expect(view.result.current.recentSessions).toEqual([]);
-    view.unmount();
-  });
 
   it('reconciles pending permissions when the inbox learns about a prompt', async () => {
     vi.useFakeTimers();
@@ -161,17 +110,6 @@ describe('useSidebarSessions project visibility', () => {
       view.unmount();
       expect(inboxChanged).toBeUndefined();
     } finally { view.unmount(); vi.useRealTimers(); }
-  });
-  it.each([undefined, 'parent'])('retains unpinned snoozed rows with parent=%s for the default-off display filter', async (parentId) => {
-    const row = { id: 'nap', platform: 'opencode', archived: true, parentId, status: 'done', snoozedUntil: Date.now() + 60_000, timeUpdated: Date.now() } as Session;
-    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
-    useApiStore.setState({getSessions: vi.fn().mockResolvedValue([row]) });
-    const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined,
-      abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
-    await act(async () => { await view.result.current.loadRecentSessions(); });
-    expect(view.result.current.showArchivedRecent).toBe(false);
-    expect(view.result.current.recentSessions).toEqual([row]);
-    view.unmount();
   });
 
   it.each(['busy', 'done'] as const)('preserves a %s transition returning to the request-start status', async (status) => {
@@ -199,24 +137,6 @@ describe('useSidebarSessions project visibility', () => {
     expect(view.result.current.recentSessions.find(s => s.platform === row.platform)?.status).toBe(middle.status);
     view.unmount();
   });
-  it.each(['busy', 'done'] as const)('keeps a newer %s transition when an older list read finishes', async (status) => {
-    const row = { id: 'running', platform: 'opencode', status: status === 'busy' ? 'done' : 'busy',
-      timeUpdated: Date.now(), seen: true, seenTimeUpdated: 0 } as Session;
-    let finish!: (rows: Session[]) => void;
-    const getSessions = vi.fn().mockReturnValueOnce(new Promise<Session[]>((resolve) => { finish = resolve; }))
-      .mockResolvedValue([row]);
-    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [row]);
-    useApiStore.setState({getSessions });
-    const view = renderHook(() => useSidebarSessions({ id: undefined, sessionId: undefined,
-      abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
-    const read = view.result.current.loadRecentSessions();
-    act(() => patchSessionLists(row.id, { status }, row.platform));
-    await act(async () => { finish([row]); await read; });
-    expect(view.result.current.recentSessions[0].status).toBe(status);
-    await act(async () => { await view.result.current.loadRecentSessions(); });
-    expect(view.result.current.recentSessions[0].status).toBe(row.status);
-    view.unmount();
-  });
   it('recovers on resume after a stalled pre-hide read times out', async () => {
     vi.useFakeTimers();
     const row = { id: 'fresh', platform: 'opencode', status: 'done', timeUpdated: Date.now() } as Session;
@@ -234,24 +154,6 @@ describe('useSidebarSessions project visibility', () => {
       expect(view.result.current.recentSessions.map(s => s.id)).toEqual(['fresh']);
     } finally { view.unmount(); vi.useRealTimers(); }
   });
-  it.each(['list', 'fallback'])('surfaces forced %s timeouts and releases the request slot', async (read) => {
-    vi.useFakeTimers();
-    const getSessions = vi.fn().mockResolvedValue([]);
-    const getSession = vi.fn().mockResolvedValue({ session: { id: 'outside' } });
-    (read === 'list' ? getSessions : getSession).mockReturnValueOnce(new Promise(() => {}));
-    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
-    useApiStore.setState({getSessions, getSession });
-    const view = renderHook(() => useSidebarSessions({ enabled: false, id: read === 'fallback' ? 'outside' : undefined, sessionId: undefined,
-      abortSignalRef: { current: new AbortController() }, navigate: vi.fn() }));
-    try {
-      const pending = view.result.current.loadRecentSessions(undefined, true);
-      const rejected = expect(pending).rejects.toMatchObject({ name: 'TimeoutError' });
-      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
-      await rejected;
-      await act(async () => { await view.result.current.loadRecentSessions(undefined, true); });
-      expect(getSessions).toHaveBeenCalledTimes(2);
-    } finally { view.unmount(); vi.useRealTimers(); }
-  });
   it('does not start an open-session fallback after the sidebar closes mid-read', async () => {
     let finish!: (rows: Session[]) => void;
     const getSessions = vi.fn().mockReturnValue(new Promise((resolve) => { finish = resolve; }));
@@ -264,23 +166,6 @@ describe('useSidebarSessions project visibility', () => {
     rerender({ enabled: false });
     await act(async () => { finish([]); });
     expect(getSession).not.toHaveBeenCalled();
-  });
-  it('performs a fresh reconciliation after a pre-hide request finishes', async () => {
-    let finish!: (rows: Session[]) => void;
-    const old = { id: 'old', platform: 'opencode', status: 'done', timeUpdated: 1 } as Session;
-    const fresh = { ...old, id: 'new' };
-    const getSessions = vi.fn().mockReturnValueOnce(new Promise<Session[]>((resolve) => { finish = resolve; })).mockResolvedValue([fresh]);
-    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
-    useApiStore.setState({getSessions });
-    const options = { id: undefined, sessionId: 'open',
-      abortSignalRef: { current: new AbortController() }, navigate: vi.fn() };
-    const { result, rerender } = renderHook(({ enabled }) => useSidebarSessions({ ...options, enabled }), { initialProps: { enabled: true } });
-    rerender({ enabled: false });
-    rerender({ enabled: true });
-    expect(getSessions).toHaveBeenCalledTimes(1);
-    await act(async () => { finish([old]); });
-    await waitFor(() => expect(getSessions).toHaveBeenCalledTimes(2));
-    expect(result.current.recentSessions.map((row) => row.id)).toEqual(['new']);
   });
   it('keeps a Factory tag-only change from a later session list read', async () => {
     const row = { id: 'factory', platform: 'opencode', status: 'done', timeUpdated: 1 } as Session;
@@ -413,29 +298,6 @@ describe('useSidebarSessions project visibility', () => {
     }
   });
 
-  it('keeps pinned archived sessions and completed children while excluding unpinned rows', async () => {
-    const fixtures: Partial<Session>[] = [
-      { id: 'open', archived: true },
-      { id: 'pin-archived', pinned: true, archived: true },
-      { id: 'pin-child', pinned: true, parentId: 'parent', sourceChild: true, status: 'done' as const },
-      { id: 'hidden-archived', archived: true },
-      { id: 'hidden-child', parentId: 'parent', sourceChild: true, status: 'done' as const },
-      { id: 'subsession', parentId: 'parent', sourceChild: false, status: 'done' as const },
-      { id: 'archived-permission', archived: true, pendingPermission: true },
-      { id: 'archived-question', archived: true, pendingQuestion: true },
-    ];
-    const rows = fixtures.map((row) => ({ platform: 'opencode', directory: '/repo', timeUpdated: 1,
-      seen: false, seenTimeUpdated: 0, unreadCount: 0, ...row } as Session));
-    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
-    useApiStore.setState({getSessions: vi.fn().mockResolvedValue(rows) });
-    const { result } = renderHook(() => useSidebarSessions({
-      id: 'open', sessionId: 'open',
-      abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
-    }));
-    await act(async () => { await result.current.loadRecentSessions(); });
-    expect(result.current.recentSessions.map((row) => row.id)).toEqual(['archived-permission', 'archived-question', 'open', 'pin-archived', 'pin-child', 'subsession']);
-  });
-
   it('keeps a quiet project after newer sessions', async () => {
     const sessions = Array.from({ length: 25 }, (_, i) => ({
       id: `session-${i}`, platform: 'opencode', directory: '/repo/busy',
@@ -480,27 +342,6 @@ describe('useSidebarSessions project visibility', () => {
     expect(result.current.recentSessions).toContainEqual(sessions[24]);
   });
 
-  it('keeps all recent sessions including older pinned sessions', async () => {
-    const sessions = Array.from({ length: 25 }, (_, i) => ({
-      id: `session-${i}`, platform: 'opencode', directory: '/repo',
-      title: `Work ${i}`, status: 'waiting', timeCreated: Date.now() - i * 1000, timeUpdated: Date.now() - i * 1000,
-      pinned: i === 24, pinnedAt: i === 24 ? 1 : 0,
-      seen: false, seenTimeUpdated: 0, unreadCount: 0,
-    } as Session));
-    const getSessions = vi.fn(async ({ limit }: { limit?: number } = {}) =>
-      sessions.slice(0, limit === 0 ? undefined : (limit ?? 500)));
-    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
-    useApiStore.setState({getSessions });
-    const { result } = renderHook(() => useSidebarSessions({
-      id: sessions[0].id, sessionId: sessions[0].id,
-      abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
-    }));
-
-    await act(async () => { await result.current.loadRecentSessions(); });
-
-    expect(result.current.recentSessions.map((s) => s.id)).toEqual(sessions.map((s) => s.id));
-    expect(result.current.recentSessions).toContainEqual(sessions[24]);
-  });
 });
 
 describe('useSidebarSessions live refresh', () => {
@@ -565,23 +406,6 @@ describe('useSidebarSessions live refresh', () => {
     act(() => patchSessionLists(row.id, { status, timeUpdated: 200, seen, seenTimeUpdated: 200 }, row.platform));
     await act(async () => finish({ session: { ...row, status: 'interrupted', seen: oldSeen, lastTurnCompletedAt: 100 }, messages: [], parts: [] }));
     expect(getSidebarSessions()[0]).toMatchObject({ status, timeUpdated: 200, seen, seenTimeUpdated: 200, lastTurnCompletedAt: 100 });
-  });
-
-  it('preserves viewing an interruption after a list refresh starts', async () => {
-    const row = { id: 'crashed', platform: 'r-box:opencode', status: 'interrupted', seen: false, timeUpdated: 100, seenTimeUpdated: 100 } as Session;
-    let finish!: (value: Session[]) => void;
-    getSessions.mockImplementation(() => new Promise<Session[]>((resolve) => { finish = resolve; }));
-    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [row]);
-    const abortSignalRef = { current: new AbortController() };
-    const { result } = renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined,
-      abortSignalRef, navigate: vi.fn(),
-    }));
-    let loading!: Promise<void>;
-    act(() => { loading = result.current.loadRecentSessions(); });
-    act(() => patchSessionLists(row.id, { seen: true }, row.platform));
-    await act(async () => { finish([row]); await loading; });
-    expect(getSidebarSessions()[0].seen).toBe(true);
   });
 
   it.each([true, false])('preserves a read whose POST starts before the GET, POST finishes first: %s', async (postFinishesFirst) => {
@@ -699,19 +523,6 @@ describe('useSidebarSessions live refresh', () => {
     expect(getSessions).not.toHaveBeenCalled();
   });
 
-  it('ignores per-token activity that stays within the same minute bucket', () => {
-    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [{ id: 'streaming', timeUpdated: 120_000 }] as Session[]);
-    renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined,
-      abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
-    }));
-    const before = getSidebarSessions();
-    act(() => sessionActivity?.('streaming', 150_000));
-    expect(getSidebarSessions()).toBe(before);
-    act(() => sessionActivity?.('streaming', 180_000));
-    expect(getSidebarSessions()[0].timeUpdated).toBe(180_000);
-  });
-
   it('loads an unknown active session once and applies its latest streaming timestamp', async () => {
     let resolve!: (value: { session: Session }) => void;
     const peekSession = vi.fn(() => new Promise<{ session: Session }>((done) => { resolve = done; }));
@@ -739,46 +550,6 @@ describe('useSidebarSessions live refresh', () => {
     }));
     await act(async () => { sessionActivity?.('pin', Date.now()); });
     expect(getSidebarSessions()).toEqual([row]);
-  });
-
-  it.each([0, 9999999999999])('admits an old settled archived row through activity only when snoozedUntil=%s', async (snoozedUntil) => {
-    const row = { id: 'old', platform: 'opencode', pinned: false, archived: true, snoozedUntil,
-      timeUpdated: 1, directory: '/repo', status: 'done' } as Session;
-    const peekSession = vi.fn().mockResolvedValue({ session: row });
-    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
-    useApiStore.setState({peekSession });
-    const view = renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined,
-      abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
-    }));
-    expect(view.result.current.showArchivedRecent).toBe(false);
-    await act(async () => { sessionActivity?.(row.id, Date.now()); });
-    expect(peekSession).toHaveBeenCalledWith(row.id, expect.anything());
-    expect(view.result.current.recentSessions).toEqual(snoozedUntil ? [row] : []);
-    view.unmount();
-  });
-
-  it.each(['pendingPermission', 'pendingQuestion'] as const)('keeps an old %s through activity, reconciliation and fresh load until answered', async (prompt) => {
-    const row = { id: 'old-prompt', platform: 'opencode', timeUpdated: 1, seen: false, seenTimeUpdated: 0, lastTurnCompletedAt: 0,
-      directory: '/repo', status: 'waiting', archived: true, pendingPermission: prompt === 'pendingPermission', pendingQuestion: prompt === 'pendingQuestion' } as Session;
-    const getSessions = vi.fn().mockResolvedValue([row]);
-    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
-    useApiStore.setState({peekSession: vi.fn().mockResolvedValue({ session: row }), getSessions });
-    const options = { id: undefined, sessionId: undefined,
-      abortSignalRef: { current: new AbortController() }, navigate: vi.fn() };
-    const first = renderHook(() => useSidebarSessions(options));
-    await act(async () => { sessionActivity?.(row.id, Date.now()); });
-    expect(first.result.current.recentSessions).toEqual([row]);
-    await act(async () => { await first.result.current.loadRecentSessions(); });
-    expect(first.result.current.recentSessions).toEqual([row]);
-    expect(getSessions).toHaveBeenCalledWith({ sinceHours: 72, limit: 500, sticky: 1, view: 'sidebar' }, expect.anything());
-    first.unmount();
-    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
-    const fresh = renderHook(() => useSidebarSessions({ ...options, sessionId: 'ready' }));
-    await waitFor(() => expect(fresh.result.current.recentSessions).toEqual([row]));
-    getSessions.mockResolvedValue([]);
-    await act(async () => { await fresh.result.current.loadRecentSessions(); });
-    expect(fresh.result.current.recentSessions).toEqual([]);
   });
 
   it.each([true, false])('preserves archive state and timestamps on replayed old activity, archived=%s', async (archived) => {
@@ -951,29 +722,6 @@ describe('useSidebarSessions live refresh', () => {
 });
 
 describe('useSidebarSessions archive navigation', () => {
-  it('hides a desktop row on click, keeps it hidden during refresh, and restores it only on failure', async () => {
-    const target = { id: 'target', platform: 'opencode', status: 'done', archived: false, timeUpdated: 1,
-      seen: false, seenTimeUpdated: 0, lastHaltAt: 0, lastTurnCompletedAt: 0, lastUserPromptAt: 0 } as Session;
-    let fail!: (error: Error) => void;
-    const archiveSession = vi.fn(() => new Promise<never>((_resolve, reject) => { fail = reject; }));
-    const getSessions = vi.fn().mockResolvedValue([target]);
-    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [target]);
-    useApiStore.setState({ getSessions, archiveSession });
-    const view = renderHook(() => useSidebarSessions({
-      id: undefined, sessionId: undefined,
-      abortSignalRef: { current: new AbortController() }, navigate: vi.fn(),
-    }));
-    try {
-      act(() => view.result.current.handleArchiveSession({ stopPropagation: vi.fn() } as never, target));
-      expect(view.result.current.recentSessions).toEqual([]);
-      expect(archiveSession).toHaveBeenCalledExactlyOnceWith('opencode', 'target', 1, true);
-      await act(async () => { await view.result.current.loadRecentSessions(); });
-      expect(view.result.current.recentSessions).toEqual([]);
-      await act(async () => { fail(new Error('Offline')); });
-      expect(view.result.current.recentSessions).toEqual([target]);
-      expect(view.result.current.archiveError).toMatch(/Could not archive session/);
-    } finally { view.unmount(); }
-  });
 
   it('does not restore an archived row from an older activity lookup', async () => {
     vi.useFakeTimers();

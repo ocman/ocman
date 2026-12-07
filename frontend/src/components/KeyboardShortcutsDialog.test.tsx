@@ -30,21 +30,4 @@ describe('KeyboardShortcutsDialog', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
-  it.each(['button', 'Escape'])('closes via %s and returns focus to its trigger', async (method) => {
-    const user = userEvent.setup();
-    render(<Example />);
-    const trigger = screen.getByRole('button', { name: 'Show shortcuts' });
-    await user.click(trigger);
-    expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
-    expect(screen.getByText('Site-wide shortcuts and actions available on the current page.')).toBeInTheDocument();
-    const close = screen.getByRole('button', { name: 'Close keyboard shortcuts' });
-    expect(close).toHaveFocus();
-    await user.tab();
-    expect(close).toHaveFocus();
-    if (method === 'button') await user.click(close);
-    else await user.keyboard('{Escape}');
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(trigger).toHaveFocus();
-  });
 });

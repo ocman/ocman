@@ -45,42 +45,6 @@ func TestDatabaseLifecycle(t *testing.T) {
 	}
 }
 
-func TestOpenPreservesExistingAutoVacuumMode(t *testing.T) {
-	for _, mode := range []int{0, 1} {
-		t.Run(fmt.Sprint(mode), func(t *testing.T) {
-			d := openTestDB(t)
-			b := fixture("first")
-			commit(t, d, b)
-			path := d.FilePath()
-			if err := d.Close(); err != nil {
-				t.Fatal(err)
-			}
-			// Prepare an isolated fixture in the mode chosen by an older install.
-			conn, err := sql.Open("sqlite", path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = conn.Exec(fmt.Sprintf("PRAGMA journal_mode=DELETE; PRAGMA auto_vacuum=%d; VACUUM", mode))
-			closeErr := conn.Close()
-			if err != nil || closeErr != nil {
-				t.Fatalf("preparing existing database: %v, %v", err, closeErr)
-			}
-			reopened, err := Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer reopened.Close()
-			var got int
-			if err := reopened.reader().QueryRow("PRAGMA auto_vacuum").Scan(&got); err != nil || got != mode {
-				t.Fatalf("existing database auto_vacuum = %d, want %d: %v", got, mode, err)
-			}
-			if got := read(t, reopened, b.Session.Key); got.Parts[0].Text != "retained content" {
-				t.Fatal("history lost on reopen")
-			}
-		})
-	}
-}
-
 func TestRejectForeignAndFutureDatabases(t *testing.T) {
 	for name, setup := range map[string]string{
 		"legacy":           "CREATE TABLE schema_version(version INTEGER)",

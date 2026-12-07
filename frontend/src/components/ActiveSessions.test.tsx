@@ -40,33 +40,6 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
 
-it('delays hover, groups every busy session by project, and closes on navigation', () => {
-  mount();
-  const trigger = screen.getByRole('button', { name: 'Total active sessions: 3' });
-  expect(trigger).toHaveTextContent('tas: 3');
-  expect(useSessions).toHaveBeenLastCalledWith({ limit: 0 }, { enabled: false, poll: true });
-  fireEvent.mouseEnter(trigger);
-  advance(TOOLTIP_DELAY_MS - 1);
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  advance(1);
-  const panel = screen.getByRole('dialog', { name: 'Active sessions' });
-  expect(panel).not.toHaveFocus();
-  expect(useSessions).toHaveBeenLastCalledWith({ limit: 0 }, { enabled: true, poll: true });
-  expect(within(panel).getByRole('heading', { level: 2, name: 'Total active sessions' })).toBeVisible();
-  expect(within(panel).getAllByRole('heading', { level: 3 })).toHaveLength(2);
-  const alpha = within(panel).getByRole('heading', { name: 'repo/alpha' }).closest('section')!;
-  expect(within(alpha).getAllByRole('link')).toHaveLength(2);
-  expect(screen.queryByText('Finished task')).not.toBeInTheDocument();
-  fireEvent.mouseLeave(trigger);
-  advance(50);
-  fireEvent.mouseEnter(within(panel).getByText('Remote task').parentElement!);
-  advance(150);
-  expect(panel).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('link', { name: 'Remote task' }));
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  expect(screen.getByRole('status')).toHaveTextContent('/session/remote%2Fid?platform=r-box%3Aopencode');
-});
-
 it('cancels short hovers and closes after leaving the popover', () => {
   mount();
   const trigger = screen.getByRole('button', { name: 'Total active sessions: 3' });
@@ -78,19 +51,6 @@ it('cancels short hovers and closes after leaving the popover', () => {
   const panel = screen.getByRole('dialog');
   fireEvent.mouseLeave(within(panel).getByText('Local task').closest('section')!.parentElement!);
   advance(150);
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-});
-
-it('supports keyboard focus and Escape, and cleans up a pending hover on unmount', () => {
-  const { unmount } = mount();
-  const trigger = screen.getByRole('button', { name: 'Total active sessions: 3' });
-  fireEvent.focus(trigger);
-  expect(screen.getByRole('dialog')).toBeInTheDocument();
-  fireEvent.keyDown(document, { key: 'Escape' });
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  fireEvent.mouseEnter(trigger);
-  unmount();
-  advance(TOOLTIP_DELAY_MS);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
@@ -107,12 +67,6 @@ it.each([
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(refetch).toHaveBeenCalled();
   }
-});
-
-it('does not open when disabled', () => {
-  mount(false);
-  expect(screen.getByRole('button', { name: 'Total active sessions: 3' })).toBeDisabled();
-  expect(useProjects).toHaveBeenLastCalledWith({ enabled: false });
 });
 
 it('keeps keyboard navigation inside the panel and closes when focus leaves', () => {

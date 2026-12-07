@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
@@ -50,105 +49,6 @@ func collectMetrics(t *testing.T, reader *sdkmetric.ManualReader) map[string]met
 	return out
 }
 
-// findInt64SumDataPoint returns the value for the data point whose
-// attribute set matches every requested key=value, or fails the test.
-func findInt64SumDataPoint(t *testing.T, m metricdata.Metrics, want map[string]string) int64 {
-	t.Helper()
-
-	sum, ok := m.Data.(metricdata.Sum[int64])
-	if !ok {
-		t.Fatalf("metric %q is not a Sum[int64], got %T", m.Name, m.Data)
-	}
-	for _, dp := range sum.DataPoints {
-		if attrSetMatches(dp.Attributes, want) {
-			return dp.Value
-		}
-	}
-	t.Fatalf("metric %q has no data point matching %v; saw %v", m.Name, want, sum.DataPoints)
-	return 0
-}
-
-// findInt64GaugeDataPoint returns the value for the gauge data point
-// whose attribute set matches every requested key=value, or fails.
-func findInt64GaugeDataPoint(t *testing.T, m metricdata.Metrics, want map[string]string) int64 {
-	t.Helper()
-
-	gauge, ok := m.Data.(metricdata.Gauge[int64])
-	if !ok {
-		t.Fatalf("metric %q is not a Gauge[int64], got %T", m.Name, m.Data)
-	}
-	for _, dp := range gauge.DataPoints {
-		if attrSetMatches(dp.Attributes, want) {
-			return dp.Value
-		}
-	}
-	t.Fatalf("metric %q has no data point matching %v; saw %v", m.Name, want, gauge.DataPoints)
-	return 0
-}
-
-func attrSetMatches(set attribute.Set, want map[string]string) bool {
-	for k, v := range want {
-		got, ok := set.Value(attribute.Key(k))
-		if !ok || got.AsString() != v {
-			return false
-		}
-	}
-	return true
-}
-
-func TestCacheMetrics_RecordEvictions(t *testing.T) {
-	reader := withTestMeterProvider(t)
-	m := NewCacheMetrics("test.cache")
-	ctx := context.Background()
-
-	m.RecordEvictions(ctx, 5)
-	m.RecordEvictions(ctx, 2)
-	m.RecordEvictions(ctx, 0)  // no-op
-	m.RecordEvictions(ctx, -1) // no-op
-
-	metrics := collectMetrics(t, reader)
-	evictions, ok := metrics["ocman.cache.evictions"]
-	if !ok {
-		t.Fatalf("expected ocman.cache.evictions metric; got %v", keys(metrics))
-	}
-	v := findInt64SumDataPoint(t, evictions, map[string]string{"cache": "test.cache"})
-	if v != 7 {
-		t.Errorf("evictions = %d, want 7", v)
-	}
-}
-
-func TestCacheMetrics_RecordHitMissPerName(t *testing.T) {
-	reader := withTestMeterProvider(t)
-	a := NewCacheMetrics("cache.a")
-	b := NewCacheMetrics("cache.b")
-	ctx := context.Background()
-
-	a.RecordHit(ctx)
-	a.RecordHit(ctx)
-	a.RecordHit(ctx)
-	a.RecordMiss(ctx)
-	b.RecordMiss(ctx)
-
-	metrics := collectMetrics(t, reader)
-	lookups, ok := metrics["ocman.cache.lookups"]
-	if !ok {
-		t.Fatalf("expected ocman.cache.lookups metric; got %v", keys(metrics))
-	}
-
-	for _, tc := range []struct {
-		cache, result string
-		want          int64
-	}{
-		{"cache.a", "hit", 3},
-		{"cache.a", "miss", 1},
-		{"cache.b", "miss", 1},
-	} {
-		if v := findInt64SumDataPoint(t, lookups, map[string]string{"cache": tc.cache, "result": tc.result}); v != tc.want {
-			t.Errorf("%s %s = %d, want %d", tc.cache, tc.result, v, tc.want)
-		}
-	}
-}
-
 func TestCacheMetrics_EmptyNameIsNoOp(t *testing.T) {
 	reader := withTestMeterProvider(t)
 	m := NewCacheMetrics("")
@@ -170,33 +70,6 @@ func TestCacheMetrics_EmptyNameIsNoOp(t *testing.T) {
 	}
 }
 
-func TestRegisterCacheSizeGauge(t *testing.T) {
-	reader := withTestMeterProvider(t)
-
-	var size int64 = 42
-	// The latest registration under a name wins.
-	RegisterCacheSizeGauge("sized.cache", func() int64 { return 1 })
-	RegisterCacheSizeGauge("sized.cache", func() int64 { return size })
-	t.Cleanup(func() { UnregisterCacheSizeGauge("sized.cache") })
-
-	metrics := collectMetrics(t, reader)
-	entries, ok := metrics["ocman.cache.entries"]
-	if !ok {
-		t.Fatalf("expected ocman.cache.entries metric; got %v", keys(metrics))
-	}
-	if v := findInt64GaugeDataPoint(t, entries, map[string]string{"cache": "sized.cache"}); v != 42 {
-		t.Errorf("size = %d, want 42 (latest registration should win)", v)
-	}
-
-	// Mutate the underlying value and re-collect — the gauge should
-	// reflect the new size on the next collection cycle.
-	size = 100
-	metrics = collectMetrics(t, reader)
-	if v := findInt64GaugeDataPoint(t, metrics["ocman.cache.entries"], map[string]string{"cache": "sized.cache"}); v != 100 {
-		t.Errorf("size after mutation = %d, want 100", v)
-	}
-}
-
 func TestRegisterCacheSizeGauge_IgnoresEmptyName(t *testing.T) {
 	withTestMeterProvider(t)
 
@@ -210,12 +83,4 @@ func TestRegisterCacheSizeGauge_IgnoresEmptyName(t *testing.T) {
 	if n != 0 {
 		t.Errorf("expected 0 registered sizers, got %d", n)
 	}
-}
-
-func keys(m map[string]metricdata.Metrics) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	return out
 }

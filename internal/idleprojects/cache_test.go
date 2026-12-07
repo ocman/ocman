@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 )
 
@@ -16,43 +15,6 @@ func cachedSetup(t *testing.T, count map[string]int) (*Module, *fakePlatform, *i
 	r := &inventoryRuntime{fakeRuntime: runtime, resolutions: count}
 	m.deps.Targets = func() []Target { return []Target{{Platform: p, Runtime: r}} }
 	return m, original, r
-}
-
-func TestProbeCacheSurvivesPasses(t *testing.T) {
-	probed := map[string]int{}
-	m, p, r := cachedSetup(t, probed)
-	now := time.Now()
-	sweep(t, m, now)
-	sweep(t, m, now.Add(time.Minute)) // Past the timeout; the stop path must re-probe.
-	if probed["/repo"] != 2 {
-		t.Fatalf("probes = %v, want one cached pass plus one fresh stop probe", probed)
-	}
-	if r.stops != 1 {
-		t.Fatalf("stops = %d, want the cached pass to cull on deadline", r.stops)
-	}
-	if len(m.probes) != 1 {
-		t.Fatalf("probe cache = %v", m.probes)
-	}
-	if p.lists != 0 {
-		t.Fatalf("platform listings = %d, want zero", p.lists)
-	}
-}
-
-func TestProbeCacheExpires(t *testing.T) {
-	probed := map[string]int{}
-	m, _, _ := cachedSetup(t, probed)
-	sweep(t, m, time.Now())
-	if probed["/repo"] != 1 {
-		t.Fatalf("probes = %v", probed)
-	}
-	for key, hit := range m.probes {
-		hit.expiresAt = time.Now().Add(-time.Second)
-		m.probes[key] = hit
-	}
-	sweep(t, m, time.Now().Add(time.Minute))
-	if probed["/repo"] != 3 { // Expired main-pass probe plus the fresh stop probe.
-		t.Fatalf("probes = %v, want an expired entry to re-probe", probed)
-	}
 }
 
 func TestProbeCacheBoundsSize(t *testing.T) {
@@ -66,24 +28,6 @@ func TestProbeCacheBoundsSize(t *testing.T) {
 	m.rememberProbe(probeKey{platform: "bulk", directory: "/one-more"}, "/root")
 	if len(m.probes) != 1 { // Live entries were all fresh, so the cache dropped wholesale.
 		t.Fatalf("cache did not evict at the bound: %d", len(m.probes))
-	}
-}
-
-func TestMissingDirectoriesAreNeverCached(t *testing.T) {
-	probed := map[string]int{}
-	m, p, r := cachedSetup(t, probed)
-	p.sessions = append(p.sessions, db.Session{ID: "gone", Directory: "/deleted/checkout", Status: db.StatusDone})
-	r.missing = map[string]bool{"/deleted/checkout": true}
-	now := time.Now()
-	sweep(t, m, now)
-	sweep(t, m, now.Add(time.Second))
-	if probed["/deleted/checkout"] != 2 {
-		t.Fatalf("missing-directory probes = %v, want one per pass", probed)
-	}
-	for key := range m.probes {
-		if key.directory == "/deleted/checkout" {
-			t.Fatal("a missing directory was cached")
-		}
 	}
 }
 

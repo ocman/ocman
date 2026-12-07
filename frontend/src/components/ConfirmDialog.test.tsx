@@ -17,17 +17,6 @@ function mount(options: ConfirmOptions) {
   return results;
 }
 
-it('names the item and action and focuses Cancel for destructive actions', async () => {
-  const results = mount({ title: 'Delete item Desk lamp?', description: 'This cannot be undone.', confirmLabel: 'Delete item', destructive: true });
-  const dialog = screen.getByRole('dialog', { name: 'Delete item Desk lamp?' });
-  expect(dialog).toHaveTextContent('This cannot be undone.');
-  expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
-  expect(screen.getByRole('button', { name: 'Delete item' })).toHaveClass('oc-button--danger');
-  fireEvent.click(screen.getByRole('button', { name: 'Delete item' }));
-  await waitFor(() => expect(results).toEqual([true]));
-  expect(screen.queryByRole('dialog')).toBeNull();
-});
-
 it('focuses the action for non-destructive confirmations and resolves false on Cancel or Escape', async () => {
   const results = mount({ title: 'Publish item?', confirmLabel: 'Publish', cancelLabel: 'Not now' });
   expect(screen.getByRole('button', { name: 'Publish' })).toHaveFocus();

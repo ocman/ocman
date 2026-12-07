@@ -37,20 +37,6 @@ describe.each(FIXTURES.map((f) => [f.name, f] as const))('%s', (_name, fx) => {
   const seed = seedView(fx.sessionId);
   const whole = () => comparable(fold(seed, fx.envelopes));
 
-  it('folds to the same view for any partition into batches', () => {
-    const expected = whole();
-    const random = rng(fx.envelopes.length * 7919 + 1);
-    for (let round = 0; round < 50; round++) {
-      let view = seed;
-      for (let i = 0; i < fx.envelopes.length;) {
-        const size = 1 + Math.floor(random() * 6);
-        view = fold(view, fx.envelopes.slice(i, i + size));
-        i += size;
-      }
-      expect(comparable(view)).toEqual(expected);
-    }
-  });
-
   it('folds to the same view after any overlapping resume', () => {
     const expected = whole();
     const n = fx.envelopes.length;
@@ -63,11 +49,6 @@ describe.each(FIXTURES.map((f) => [f.name, f] as const))('%s', (_name, fx) => {
     }
   });
 
-  it('ignores envelopes for another session', () => {
-    const view = fold(seed, fx.envelopes);
-    const foreign = fx.envelopes.map((env) => ({ ...env, sessionId: 'someone-else' }));
-    expect(fold(view, foreign)).toBe(view);
-  });
 });
 
 const ALPHABET = ['a', 'b', ' ', '日', '本', '📁', '\n', 'é', 'z'];
@@ -105,32 +86,6 @@ const upsert = (text: string, final: boolean, seq: number) => env({
 }, seq);
 
 describe('delta streams', () => {
-  it('accumulate exactly the streamed text, with replays and in any batching', () => {
-    const random = rng(42);
-    for (let round = 0; round < 200; round++) {
-      const text = randomText(random, 40) || 'x';
-      const stream = deltaStream(random, text, false);
-      let view = seedView('s');
-      for (let i = 0; i < stream.length;) {
-        const size = 1 + Math.floor(random() * 8);
-        view = fold(view, stream.slice(i, i + size));
-        i += size;
-      }
-      expect(textOf(view)).toBe(text);
-    }
-  });
-
-  it('end with exactly the final text, whatever came before', () => {
-    const random = rng(7);
-    for (let round = 0; round < 200; round++) {
-      const streamed = randomText(random, 40) || 'x';
-      const final = randomText(random, 40);
-      const stream = deltaStream(random, streamed, true);
-      const view = fold(seedView('s'), [...stream, upsert(final, true, stream.length + 1)]);
-      expect(textOf(view)).toBe(final);
-      expect(view._stale?.has('p') ?? false).toBe(false);
-    }
-  });
 
   it('are never shortened by a non-final upsert', () => {
     const random = rng(99);

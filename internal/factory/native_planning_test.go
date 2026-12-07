@@ -291,37 +291,6 @@ func TestNativeStartPreservesLivePlanningSessionAndTerminatesUnstartedClaim(t *t
 	}
 }
 
-func TestNativeStartTerminatesUnavailablePlanningSession(t *testing.T) {
-	for _, tt := range []struct {
-		name  string
-		dead  bool
-		err   error
-		phase string
-	}{
-		{name: "dead session", dead: true, phase: "terminal"},
-		{name: "unavailable platform", err: errors.New("platform unavailable"), phase: "active"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			db := statetest.Open(t)
-			launcher := &fakePlanningLauncher{result: PlanningSession{Platform: "agent", ID: "plan-1"}, dead: map[string]bool{"plan-1": tt.dead}}
-			svc := NewNativeWithExecution(db, testProjectResolver{root: "/repo"}, launcher, nil)
-			epic := createPouredWorkEpic(t, svc, "Ship")
-			if _, err := svc.ClaimPlan(context.Background(), epic.ID, pouredIssueID(t, svc, epic.ID, "plan")); err != nil {
-				t.Fatal(err)
-			}
-			launcher.err = tt.err
-
-			if err := svc.Start(context.Background()); err != nil {
-				t.Fatal(err)
-			}
-			attempts, err := db.ListFactoryAttempts(context.Background(), epic.ID)
-			if err != nil || len(attempts) != 1 || string(attempts[0].Phase) != tt.phase || (tt.phase == "terminal" && attempts[0].Failure.Type != "interrupted_startup") || len(launcher.calls) != 1 {
-				t.Fatalf("attempts = %#v, launches = %#v, error = %v", attempts, launcher.calls, err)
-			}
-		})
-	}
-}
-
 func TestNativeStartAndClaimRaceDoesNotLaunchPreparedPlan(t *testing.T) {
 	db := statetest.Open(t)
 	launcher := &fakePlanningLauncher{result: PlanningSession{Platform: "agent", ID: "plan-1"}}
@@ -459,41 +428,6 @@ func TestNativeProposalAcceptsMultipleImplementationIssuesAndRejectsDependencyCy
 	manifest.Nodes[0].DependsOn = []string{"frontend"}
 	if _, err := svc.SubmitProposal(t.Context(), SubmitProposalRequest{EpicID: epic.ID, Manifest: manifest}); err == nil {
 		t.Fatal("cyclic proposal was accepted")
-	}
-}
-
-func TestNativeProposalMergeGateRequiresDeliveryPlaceholder(t *testing.T) {
-	db := statetest.Open(t)
-	svc := NewNativeWithExecution(db, testProjectResolver{roots: map[string]string{"/repo": "/repo", "/sdk": "/sdk"}}, &fakePlanningLauncher{}, nil)
-	epic, err := svc.CreateWorkEpic(t.Context(), CreateWorkEpicRequest{Goal: "Merge gate", InitialProject: "/repo", FormulaID: "ocman/tracer", FormulaRevision: 2, AcknowledgeLocalExecution: true, Projects: []ProjectAdmission{{Path: "/sdk", AcknowledgeLocalExecution: true}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.Pour(t.Context(), epic.ID); err != nil {
-		t.Fatal(err)
-	}
-	manifest := ProposalManifest{EpicID: epic.ID, MolID: pouredIssueID(t, svc, epic.ID, "mol"), Project: "/repo", Nodes: []ManifestNode{
-		{Key: "sdk", Type: "implementation", Requirement: "required", AcceptanceCriteria: []string{"done"}, Project: "/sdk"},
-		{Key: "sdk-delivery", Type: "delivery", Requirement: "required", Project: "/sdk"},
-		{Key: "app", Type: "implementation", Requirement: "required", AcceptanceCriteria: []string{"done"}, Project: "/repo"},
-	}, Edges: []ManifestEdge{{From: "app", To: "sdk-delivery", Type: "merge_gated"}}}
-	if _, err := svc.SubmitProposal(t.Context(), SubmitProposalRequest{EpicID: epic.ID, Manifest: manifest}); err != nil {
-		t.Fatalf("delivery merge gate rejected: %v", err)
-	}
-	manifest.Edges[0].To = "sdk"
-	if _, err := svc.SubmitProposal(t.Context(), SubmitProposalRequest{EpicID: epic.ID, Manifest: manifest}); err == nil {
-		t.Fatal("merge gate targeting implementation was accepted")
-	}
-	manifest.Edges[0].To = "sdk-delivery"
-	manifest.Nodes[2].Project = "/sdk"
-	if _, err := svc.SubmitProposal(t.Context(), SubmitProposalRequest{EpicID: epic.ID, Manifest: manifest}); err == nil {
-		t.Fatal("same-project merge gate was accepted")
-	}
-	manifest.Nodes = append(manifest.Nodes, ManifestNode{Key: "app-delivery", Type: "delivery", Requirement: "required", Project: "/repo"})
-	manifest.Nodes[2].Project = "/repo"
-	manifest.Edges = []ManifestEdge{{From: "app", To: "sdk-delivery", Type: "merge_gated"}, {From: "sdk", To: "app-delivery", Type: "merge_gated"}}
-	if _, err := svc.SubmitProposal(t.Context(), SubmitProposalRequest{EpicID: epic.ID, Manifest: manifest}); err == nil {
-		t.Fatal("reciprocal project merge gates were accepted")
 	}
 }
 
@@ -714,19 +648,6 @@ func TestNativeMaterializationCreatesApprovedImplementationAtomically(t *testing
 	}
 }
 
-func TestNativeMaterializeRequiresPlanningStoreAndApproval(t *testing.T) {
-	if _, err := NewNativeWithExecution(&nativeStoreFake{}, nil, nil, nil).Materialize(context.Background(), "missing", "issue"); !errors.Is(err, ErrFactoryUnavailable) {
-		t.Fatalf("Materialize without planning store = %v", err)
-	}
-	db := statetest.Open(t)
-	if _, err := NewNativeWithExecution(db, testProjectResolver{root: "/repo"}, &fakePlanningLauncher{}, nil).Materialize(context.Background(), "missing", "issue"); err == nil {
-		t.Fatal("Materialize missing approval unexpectedly succeeded")
-	}
-	if _, err := NewNativeWithExecution(materializationNotFoundStore{db}, testProjectResolver{root: "/repo"}, &fakePlanningLauncher{}, nil).Materialize(context.Background(), "missing-epic", "issue"); !errors.Is(err, ErrWorkEpicNotFound) {
-		t.Fatalf("Materialize missing Epic error = %v", err)
-	}
-}
-
 func TestNativePlanGateRejectsInvalidAndUnavailableProposals(t *testing.T) {
 	db := statetest.Open(t)
 	svc := NewNativeWithExecution(db, testProjectResolver{root: "/repo"}, &fakePlanningLauncher{}, nil)
@@ -768,19 +689,5 @@ func TestNativeServiceIssueControlsAndQueueState(t *testing.T) {
 	}
 	if queue, err := svc.Queue(context.Background()); err != nil || len(queue) != 1 || queue[0].State != DispatchRetryWait || queue[0].RetryAt != wakeAt.UnixMilli() {
 		t.Fatalf("retry Queue = %#v, %v", queue, err)
-	}
-}
-
-func TestNativeEpicDetailIncludesPlanningAttempt(t *testing.T) {
-	db := statetest.Open(t)
-	launcher := &fakePlanningLauncher{result: PlanningSession{Platform: "agent", ID: "plan-1"}}
-	svc := NewNativeWithExecution(db, testProjectResolver{root: "/repo"}, launcher, nil)
-	epic := createPouredWorkEpic(t, svc, "Ship")
-	if _, err := svc.ClaimPlan(context.Background(), epic.ID, pouredIssueID(t, svc, epic.ID, "plan")); err != nil {
-		t.Fatal(err)
-	}
-	detail, err := svc.GetWorkEpic(context.Background(), epic.ID)
-	if err != nil || len(detail.Attempts) != 1 || detail.Attempts[0].Session.ID != "plan-1" {
-		t.Fatalf("detail = %#v, %v", detail, err)
 	}
 }

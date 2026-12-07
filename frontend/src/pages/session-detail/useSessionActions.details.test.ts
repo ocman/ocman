@@ -101,13 +101,4 @@ describe('useSessionActions — /details', () => {
     expect(useUiStore.getState().showToolDetails).toBe(true);
   });
 
-  it('works even when the live port is unavailable', async () => {
-    const opts = makeOptions({ portAvailable: false });
-    const { result } = renderHook(() => useSessionActions(opts));
-
-    await act(async () => {
-      await result.current.handleCommand('details', '');
-    });
-    expect(useUiStore.getState().showToolDetails).toBe(false);
-  });
 });

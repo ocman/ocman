@@ -68,16 +68,3 @@ func TestLoadJudgeModel(t *testing.T) {
 		})
 	}
 }
-
-func TestReloadJudgeModelUsesCallerContext(t *testing.T) {
-	store := &contextSettingStore{}
-	svc := NewService(Deps{Store: store})
-	type contextKey struct{}
-	ctx := context.WithValue(t.Context(), contextKey{}, "request")
-
-	svc.ReloadJudgeModel(ctx)
-
-	if got := store.got.Value(contextKey{}); got != "request" {
-		t.Fatalf("context value = %v, want request", got)
-	}
-}

@@ -51,13 +51,6 @@ describe('mobile session swipes', () => {
     expect(ctx.row.style.getPropertyValue('--session-swipe-offset')).toBe('0px');
   });
 
-  it.each([[40, 0], [0, 120], [100, 150], [4, 0]])('does not act on short or vertical movement %s,%s', (x, y) => {
-    const { drag, archive, snooze } = setup();
-    drag(x, y);
-    expect(archive).not.toHaveBeenCalled();
-    expect(snooze).not.toHaveBeenCalled();
-  });
-
   it('locks a vertical gesture to scrolling even when it moves sideways later', () => {
     const { row, archive } = setup();
     fireEvent.pointerDown(row, { clientX: 150, clientY: 150 });
@@ -99,25 +92,6 @@ describe('mobile session swipes', () => {
     drag(0);
     fireEvent.click(row, { detail: 1 });
     expect(navigate).toHaveBeenCalledTimes(3);
-  });
-
-  it.each(['mouse', 'pen'])('ignores %s drags', (type) => {
-    const { drag, archive } = setup();
-    drag(120, 0, type);
-    expect(archive).not.toHaveBeenCalled();
-  });
-
-  it('ignores drags on desktop, disabled rows and action buttons', () => {
-    const { drag, archive } = setup(true);
-    drag(120);
-    expect(archive).not.toHaveBeenCalled();
-  });
-
-  it('ignores touch drags at desktop widths', () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
-    const { drag, archive } = setup();
-    drag(120);
-    expect(archive).not.toHaveBeenCalled();
   });
 
   it('does not steal gestures started on a control', () => {

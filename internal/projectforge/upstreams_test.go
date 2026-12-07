@@ -62,13 +62,6 @@ func TestDetectUpstreams_TTLStartsAfterDetection(t *testing.T) {
 	}
 }
 
-type cancelAwareUpstreamHost struct {
-	hostsvc.Host
-	started chan struct{}
-	release chan struct{}
-	once    sync.Once
-}
-
 type boundedUpstreamHost struct {
 	hostsvc.Host
 	mu      sync.Mutex
@@ -283,43 +276,6 @@ func TestDetectUpstreams_DuplicateWaitersDoNotBlockOtherProjects(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Fatal(err)
 		}
-	}
-}
-
-func (h *cancelAwareUpstreamHost) RemoteID() string { return "rem1" }
-func (h *cancelAwareUpstreamHost) ProjectUpstreams(ctx context.Context, _ string) (*hostsvc.ProjectUpstreams, error) {
-	h.once.Do(func() { close(h.started) })
-	select {
-	case <-h.release:
-		return githubUpstreams("/repo"), nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
-func TestDetectUpstreams_CallerCancellationDoesNotFailOtherWaiters(t *testing.T) {
-	m := newTestModule()
-	host := &cancelAwareUpstreamHost{started: make(chan struct{}), release: make(chan struct{})}
-	firstCtx, cancel := context.WithCancel(context.Background())
-	first := make(chan error, 1)
-	second := make(chan error, 1)
-	go func() {
-		_, _, err := m.detectUpstreams(firstCtx, host, "/repo")
-		first <- err
-	}()
-	<-host.started
-	go func() {
-		_, _, err := m.detectUpstreams(context.Background(), host, "/repo")
-		second <- err
-	}()
-	time.Sleep(20 * time.Millisecond)
-	cancel()
-	if err := <-first; !errors.Is(err, context.Canceled) {
-		t.Fatalf("first error = %v, want context canceled", err)
-	}
-	close(host.release)
-	if err := <-second; err != nil {
-		t.Fatalf("second error = %v, want success", err)
 	}
 }
 

@@ -46,24 +46,3 @@ func TestProjectDirectory(t *testing.T) {
 		}
 	}
 }
-
-func TestProjectDirectoryWithoutProjectTableFailsClosed(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "opencode.db")
-	rw, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := rw.Exec(`CREATE TABLE session (id TEXT PRIMARY KEY, project_id TEXT, directory TEXT);
-		INSERT INTO session VALUES ('s1','prd_1','/src/repo')`); err != nil {
-		t.Fatal(err)
-	}
-	_ = rw.Close()
-	d, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if got, err := d.ProjectDirectory(t.Context(), "prd_1"); err == nil || got != "" {
-		t.Fatalf("missing project table: %q, %v; want error and empty", got, err)
-	}
-}

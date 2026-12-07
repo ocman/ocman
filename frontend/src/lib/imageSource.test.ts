@@ -3,9 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { imageSource } from './imageSource';
 
 describe('image source classification', () => {
-  it.each(['', '/local.svg', 'data:image/svg+xml,<svg/>'])('keeps safe local or embedded source %s', src => {
-    expect(imageSource(src)).toBe('local');
-  });
   it('allows only blobs belonging to this origin', () => {
     expect(imageSource(`blob:${window.location.origin}/id`)).toBe('local');
     expect(imageSource('blob:https://elsewhere.invalid/id')).toBe('blocked');

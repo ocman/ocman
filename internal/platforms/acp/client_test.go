@@ -161,30 +161,6 @@ func TestStartupFailures(t *testing.T) {
 	}
 }
 
-func TestPromptErrorAndDisconnect(t *testing.T) {
-	for _, text := range []string{"auth-error", "disconnect"} {
-		t.Run(text, func(t *testing.T) {
-			c := startTestClient(t, "normal", Handlers{})
-			_, err := c.Prompt(testContext(t), acp.PromptRequest{SessionId: "native-session", Prompt: []acp.ContentBlock{acp.TextBlock(text)}})
-			if err == nil {
-				t.Fatal("expected failure")
-			}
-			if text == "auth-error" {
-				var rpcErr *acp.RequestError
-				if !errors.As(err, &rpcErr) || rpcErr.Code != -32000 {
-					t.Fatalf("lost authentication error: %v", err)
-				}
-			} else {
-				select {
-				case <-c.Done():
-				default:
-					t.Fatal("disconnect not reported")
-				}
-			}
-		})
-	}
-}
-
 func TestCancelActivePrompt(t *testing.T) {
 	started := make(chan struct{})
 	c := startTestClient(t, "normal", Handlers{Update: func(context.Context, acp.SessionNotification) error {

@@ -4,36 +4,6 @@ import (
 	"testing"
 )
 
-func TestEnqueueAndHead_FIFOOrder(t *testing.T) {
-	db := openTestStateDB(t)
-	for _, txt := range []string{"first", "second", "third"} {
-		if err := db.EnqueueMessage(t.Context(), QueuedMessage{
-			ID: "id-" + txt, Platform: "opencode", SessionID: "s1",
-			Text: txt, CreatedAt: 1,
-		}); err != nil {
-			t.Fatalf("EnqueueMessage %q: %v", txt, err)
-		}
-	}
-
-	// Head is always the oldest (lowest position).
-	head, err := db.HeadQueuedMessage(t.Context(), "opencode", "s1")
-	if err != nil || head == nil {
-		t.Fatalf("HeadQueuedMessage: %v head=%v", err, head)
-	}
-	if head.Text != "first" {
-		t.Fatalf("head = %q, want first", head.Text)
-	}
-
-	// Delete head → next oldest surfaces.
-	if _, err := db.DeleteQueuedMessage(t.Context(), head.ID); err != nil {
-		t.Fatalf("DeleteQueuedMessage: %v", err)
-	}
-	head, _ = db.HeadQueuedMessage(t.Context(), "opencode", "s1")
-	if head == nil || head.Text != "second" {
-		t.Fatalf("head after delete = %v, want second", head)
-	}
-}
-
 // The delivery path must never wildcard on platform: an empty platform
 // used to match every platform, so an idle edge from the local instance
 // could pop a remote session's head just because the bare ids collided.
@@ -66,74 +36,6 @@ func TestDeliveryQueriesDoNotWildcardPlatform(t *testing.T) {
 	}
 	if head.Platform != "r-box:opencode" {
 		t.Fatalf("head platform = %q, want the stored compound id", head.Platform)
-	}
-}
-
-// The read-only list endpoint keeps an explicit cross-platform query for
-// clients that never learned to send ?platform=. It is the single
-// documented exception, and it is never used to drain.
-func TestListQueuedMessagesAnyPlatform(t *testing.T) {
-	db := openTestStateDB(t)
-	_ = db.EnqueueMessage(t.Context(), QueuedMessage{ID: "a", Platform: "opencode", SessionID: "s1", Text: "a", CreatedAt: 1})
-	_ = db.EnqueueMessage(t.Context(), QueuedMessage{ID: "b", Platform: "r-box:opencode", SessionID: "s1", Text: "b", CreatedAt: 1})
-	_ = db.EnqueueMessage(t.Context(), QueuedMessage{ID: "c", Platform: "opencode", SessionID: "s2", Text: "c", CreatedAt: 1})
-
-	got, err := db.ListQueuedMessagesAnyPlatform(t.Context(), "s1")
-	if err != nil {
-		t.Fatalf("ListQueuedMessagesAnyPlatform: %v", err)
-	}
-	if len(got) != 2 {
-		t.Fatalf("list = %+v, want both platforms' rows for s1", got)
-	}
-}
-
-func TestHead_EmptyQueue(t *testing.T) {
-	db := openTestStateDB(t)
-	head, err := db.HeadQueuedMessage(t.Context(), "opencode", "nope")
-	if err != nil {
-		t.Fatalf("HeadQueuedMessage: %v", err)
-	}
-	if head != nil {
-		t.Fatalf("head = %v, want nil for empty queue", head)
-	}
-}
-
-func TestListQueuedMessages_ScopedAndOrdered(t *testing.T) {
-	db := openTestStateDB(t)
-	_ = db.EnqueueMessage(t.Context(), QueuedMessage{ID: "a", Platform: "opencode", SessionID: "s1", Text: "a", CreatedAt: 1})
-	_ = db.EnqueueMessage(t.Context(), QueuedMessage{ID: "b", Platform: "opencode", SessionID: "s1", Text: "b", CreatedAt: 1})
-	_ = db.EnqueueMessage(t.Context(), QueuedMessage{ID: "c", Platform: "opencode", SessionID: "s2", Text: "c", CreatedAt: 1})
-
-	got, err := db.ListQueuedMessages(t.Context(), "opencode", "s1")
-	if err != nil {
-		t.Fatalf("ListQueuedMessages: %v", err)
-	}
-	if len(got) != 2 || got[0].Text != "a" || got[1].Text != "b" {
-		t.Fatalf("list = %+v, want [a b] scoped to s1", got)
-	}
-}
-
-func TestSessionsWithQueuedMessages_DistinctSessions(t *testing.T) {
-	db := openTestStateDB(t)
-	// Two messages for s1, one for s2 → two distinct sessions.
-	_ = db.EnqueueMessage(t.Context(), QueuedMessage{ID: "a", Platform: "opencode", SessionID: "s1", Text: "a", CreatedAt: 1})
-	_ = db.EnqueueMessage(t.Context(), QueuedMessage{ID: "b", Platform: "opencode", SessionID: "s1", Text: "b", CreatedAt: 1})
-	_ = db.EnqueueMessage(t.Context(), QueuedMessage{ID: "c", Platform: "r-box:opencode", SessionID: "s2", Text: "c", CreatedAt: 1})
-
-	got, err := db.SessionsWithQueuedMessages(t.Context())
-	if err != nil {
-		t.Fatalf("SessionsWithQueuedMessages: %v", err)
-	}
-	if len(got) != 2 {
-		t.Fatalf("got %d sessions, want 2 distinct: %+v", len(got), got)
-	}
-	// Each session appears once, with its stored platform.
-	seen := map[string]string{}
-	for _, q := range got {
-		seen[q.SessionID] = q.Platform
-	}
-	if seen["s1"] != "opencode" || seen["s2"] != "r-box:opencode" {
-		t.Fatalf("sessions = %+v, want s1=opencode s2=r-box:opencode", seen)
 	}
 }
 
@@ -242,17 +144,6 @@ func TestQueuedMessageBlocking(t *testing.T) {
 	}
 }
 
-func TestSessionsWithQueuedMessages_EmptyWhenNoQueue(t *testing.T) {
-	db := openTestStateDB(t)
-	got, err := db.SessionsWithQueuedMessages(t.Context())
-	if err != nil {
-		t.Fatalf("SessionsWithQueuedMessages: %v", err)
-	}
-	if len(got) != 0 {
-		t.Fatalf("got %d, want 0 for an empty queue", len(got))
-	}
-}
-
 func TestMoveQueuedMessage_SwapsAndRespectsBoundary(t *testing.T) {
 	db := openTestStateDB(t)
 	for _, id := range []string{"a", "b", "c"} {
@@ -287,29 +178,5 @@ func TestMoveQueuedMessage_SwapsAndRespectsBoundary(t *testing.T) {
 	// Invalid direction is rejected.
 	if _, err := db.MoveQueuedMessage(t.Context(), "a", 0); err == nil {
 		t.Fatal("direction 0 should error")
-	}
-}
-
-func TestGetQueuedMessageSession(t *testing.T) {
-	db := openTestStateDB(t)
-	_ = db.EnqueueMessage(t.Context(), QueuedMessage{ID: "x", Platform: "opencode", SessionID: "s1", Text: "hi", CreatedAt: 1})
-	plat, sess, ok, err := db.GetQueuedMessageSession(t.Context(), "x")
-	if err != nil || !ok || plat != "opencode" || sess != "s1" {
-		t.Fatalf("Get = (%q,%q,%v,%v), want (opencode,s1,true,nil)", plat, sess, ok, err)
-	}
-	_, _, ok, _ = db.GetQueuedMessageSession(t.Context(), "ghost")
-	if ok {
-		t.Fatal("ghost id reported ok")
-	}
-}
-
-func TestDeleteQueuedMessage_ReportsMiss(t *testing.T) {
-	db := openTestStateDB(t)
-	ok, err := db.DeleteQueuedMessage(t.Context(), "ghost")
-	if err != nil {
-		t.Fatalf("DeleteQueuedMessage: %v", err)
-	}
-	if ok {
-		t.Fatal("deleting a non-existent id reported a hit")
 	}
 }

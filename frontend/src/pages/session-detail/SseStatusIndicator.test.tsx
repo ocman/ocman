@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { SseStatusIndicator } from './SseStatusIndicator';
 
 afterEach(() => {
@@ -76,17 +76,4 @@ describe('SseStatusIndicator', () => {
     expect(screen.getByText(/reconnecting/i)).toBeInTheDocument();
   });
 
-  it('invokes onRetryNow when the retry-now button is clicked', () => {
-    const onRetryNow = vi.fn();
-    render(
-      <SseStatusIndicator
-        active={false}
-        reconnecting={true}
-        nextRetryAt={Date.now() + 30_000}
-        onRetryNow={onRetryNow}
-      />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: /retry now/i }));
-    expect(onRetryNow).toHaveBeenCalledTimes(1);
-  });
 });

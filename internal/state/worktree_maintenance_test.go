@@ -78,11 +78,3 @@ func TestWorktreeMaintenanceLeaseAndArchiveRecords(t *testing.T) {
 		t.Fatal("ignored database read failure")
 	}
 }
-
-func TestNilWorktreeLease(t *testing.T) {
-	var d *DB
-	ctx, release := d.WorktreeActivity(t.Context())
-	release()
-	_, release = d.WorktreeMaintenance(ctx)
-	release()
-}

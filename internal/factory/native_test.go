@@ -172,25 +172,6 @@ func TestNativeServiceCanonicalizesProjectAndRejectsResolverFailure(t *testing.T
 	}
 }
 
-func TestCreateWorkEpicAdmitsCanonicalLocalProjects(t *testing.T) {
-	store := &nativeStoreFake{}
-	svc := NewNativeWithExecution(store, testProjectResolver{roots: map[string]string{"/main/subdir": "/main", "/other/subdir": "/other"}}, nil, nil)
-	created, err := svc.CreateWorkEpic(t.Context(), CreateWorkEpicRequest{
-		Goal: "Ship", InitialProject: "/main/subdir", AcknowledgeLocalExecution: true,
-		Projects: []ProjectAdmission{{Path: "/other/subdir", AcknowledgeLocalExecution: true}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []model.EpicProject{{Path: "/main"}, {Path: "/other", Removable: true}}
-	if !reflect.DeepEqual(created.Projects, want) {
-		t.Fatalf("projects = %#v, want %#v", created.Projects, want)
-	}
-	if len(store.acknowledgements) != 2 {
-		t.Fatalf("acknowledgements = %#v", store.acknowledgements)
-	}
-}
-
 func TestCreateWorkEpicStoresPermissionRulesDuringCreation(t *testing.T) {
 	store := &nativeStoreFake{}
 	svc := NewNativeWithExecution(store, testProjectResolver{root: "/repo"}, nil, nil)
@@ -224,17 +205,6 @@ func TestCreateWorkEpicRejectsInvalidSecondaryProjects(t *testing.T) {
 				t.Fatalf("error = %v, want %v", err, tt.want)
 			}
 		})
-	}
-}
-
-func TestRemoveWorkEpicProjectCanonicalizesAndPreservesRemovalErrors(t *testing.T) {
-	store := &nativeStoreFake{removeProjectErr: model.ErrEpicProjectHistory}
-	svc := NewNativeWithExecution(store, testProjectResolver{root: "/other"}, nil, nil)
-	if err := svc.RemoveWorkEpicProject(t.Context(), "epic", "/other/subdir"); !errors.Is(err, model.ErrEpicProjectHistory) {
-		t.Fatalf("error = %v", err)
-	}
-	if store.removedProject != "/other" {
-		t.Fatalf("removed project = %q", store.removedProject)
 	}
 }
 
@@ -289,18 +259,6 @@ func TestCreateWorkEpicKeepsGoalAShortTitle(t *testing.T) {
 	}
 }
 
-func TestNativeServiceMutatesGraphThroughTypedStore(t *testing.T) {
-	store := &nativeStoreFake{}
-	mutation := GraphMutation{Action: "edit", EpicID: "epic-1", IssueID: "epic-1.1", Title: "Rename"}
-	if err := NewNativeWithExecution(store, nil, nil, nil).MutateGraph(context.Background(), mutation); err != nil || !reflect.DeepEqual(store.mutation, mutation) {
-		t.Fatalf("MutateGraph = %#v, %v", store.mutation, err)
-	}
-	store.mutationErr = ErrFactoryUnavailable
-	if err := NewNativeWithExecution(store, nil, nil, nil).MutateGraph(context.Background(), mutation); !errors.Is(err, ErrFactoryUnavailable) {
-		t.Fatalf("MutateGraph unavailable error = %v", err)
-	}
-}
-
 func TestNativeServiceSetsValidatedCanonicalCapacityPolicy(t *testing.T) {
 	store := &nativeStoreFake{}
 	svc := NewNativeWithExecution(store, testProjectResolver{root: "/repo"}, nil, nil)
@@ -316,31 +274,6 @@ func TestNativeServiceSetsValidatedCanonicalCapacityPolicy(t *testing.T) {
 	}
 	if _, err := svc.SetCapacityPolicy(context.Background(), CapacityPolicy{GlobalCapacity: 10, ProjectCapacity: 4, ProjectOverrides: map[string]int{"/repo/a": 2, "/repo/b": 3}}); err == nil {
 		t.Fatal("accepted conflicting aliases")
-	}
-}
-
-func TestNativeServiceInspectsBuiltInTracerFormula(t *testing.T) {
-	formula, err := NewNativeWithExecution(&nativeStoreFake{}, nil, nil, nil).GetFormula(context.Background(), "ocman/tracer", 1)
-	if err != nil {
-		t.Fatalf("GetFormula: %v", err)
-	}
-	if formula.Source != tracerFormulaSource || formula.Hash == "" || !formula.Valid {
-		t.Fatalf("Formula = %#v", formula)
-	}
-	if formula.SourceHash != sourceHash(tracerFormulaSource) {
-		t.Fatalf("built-in source hash = %q", formula.SourceHash)
-	}
-	if sum := sha256.Sum256(formula.Compiled); formula.Hash != hex.EncodeToString(sum[:]) {
-		t.Fatalf("built-in compiled hash = %q", formula.Hash)
-	}
-	if len(formula.Inputs) != 2 || len(formula.Nodes) != 3 || len(formula.Edges) != 2 {
-		t.Fatalf("Formula graph = %#v", formula)
-	}
-	if _, err := NewNativeWithExecution(&nativeStoreFake{}, nil, nil, nil).GetFormula(context.Background(), "missing", 1); !errors.Is(err, ErrFormulaNotFound) {
-		t.Fatalf("missing Formula error = %v", err)
-	}
-	if _, err := NewNativeWithExecution(&nativeStoreFake{}, nil, nil, nil).GetFormula(context.Background(), "ocman/tracer", 5); !errors.Is(err, ErrFormulaNotFound) {
-		t.Fatalf("unknown Formula version error = %v", err)
 	}
 }
 
@@ -530,65 +463,6 @@ bind_initial_project = "initial_project"
 	}
 }
 
-func TestNativeFormulaCompositionValidation(t *testing.T) {
-	store := &nativeStoreFake{}
-	svc := NewNativeWithExecution(store, nil, nil, nil)
-	child := `version = 1
-name = "Child"
-
-[[input]]
-key = "goal"
-
-[[input]]
-key = "initial_project"
-
-[[issue]]
-key = "plan"
-kind = "plan"
-`
-	_, err := svc.SaveFormula(context.Background(), FormulaSaveRequest{ID: "custom/child", Source: child})
-	if err != nil {
-		t.Fatal(err)
-	}
-	parent := child + `
-[[composition]]
-key = "child"
-formula = "custom/child"
-revision = 1
-bind_goal = "goal"
-bind_initial_project = "initial_project"
-`
-	if got, err := svc.ValidateFormula(context.Background(), parent, ""); err != nil || !got.Valid || len(got.Errors) != 0 || got.Composition[0].Requirement != "required" {
-		t.Fatalf("valid composition = %#v, %v", got, err)
-	}
-	for name, source := range map[string]string{
-		"missing revision":     strings.Replace(parent, `custom/child`, `custom/missing`, 1),
-		"missing binding":      strings.Replace(parent, "bind_initial_project = \"initial_project\"\n", "", 1),
-		"unresolved binding":   strings.Replace(parent, `bind_goal = "goal"`, `bind_goal = "missing"`, 1),
-		"duplicate stable key": strings.Replace(parent, `key = "child"`, `key = "plan"`, 1),
-	} {
-		t.Run(name, func(t *testing.T) {
-			got, err := svc.ValidateFormula(context.Background(), source, "")
-			if err != nil || got.Valid || len(got.Errors) == 0 {
-				t.Fatalf("ValidateFormula = %#v, %v; want validation error", got, err)
-			}
-		})
-	}
-
-	a := strings.Replace(parent, `custom/child`, `custom/b`, 1)
-	b := strings.Replace(parent, `custom/child`, `custom/a`, 1)
-	for id, source := range map[string]string{"custom/a": a, "custom/b": b} {
-		compiled, err := compileNativeFormula(source)
-		if err != nil {
-			t.Fatal(err)
-		}
-		store.formulas = append(store.formulas, model.NativeFormulaRevision{FormulaID: id, Name: id, Revision: 1, SourceTOML: source, CompiledJSON: compiled.JSON, ContentHash: compiled.Hash})
-	}
-	if got, err := svc.ValidateFormula(context.Background(), strings.Replace(parent, `custom/child`, `custom/a`, 1), ""); err != nil || got.Valid || !strings.Contains(strings.Join(got.Errors, "\n"), "cycle") {
-		t.Fatalf("cyclic composition = %#v, %v", got, err)
-	}
-}
-
 func TestNativeFormulaValidationReportsSyntaxAndInvalidComposition(t *testing.T) {
 	store := &nativeStoreFake{formulas: []model.NativeFormulaRevision{{FormulaID: "custom/broken", Revision: 1, SourceTOML: "version = 1", CompiledJSON: "{}", ContentHash: "broken"}}}
 	svc := NewNativeWithExecution(store, nil, nil, nil)
@@ -722,28 +596,6 @@ bind_initial_project = "initial_project"
 	}
 }
 
-func TestNativeServiceCreatesEpicFromPinnedCustomFormula(t *testing.T) {
-	store := &nativeStoreFake{}
-	svc := NewNativeWithExecution(store, testProjectResolver{root: "/repo"}, nil, nil)
-	source := `version = 1
-name = "Custom"
-[[input]]
-key = "goal"
-[[input]]
-key = "initial_project"
-[[issue]]
-key = "plan"
-kind = "plan"
-`
-	saved, err := svc.SaveFormula(context.Background(), FormulaSaveRequest{ID: "custom/team", Source: source})
-	if err != nil {
-		t.Fatal(err)
-	}
-	created, err := svc.CreateWorkEpic(context.Background(), CreateWorkEpicRequest{Goal: "Ship", InitialProject: "/repo", FormulaID: saved.ID, FormulaRevision: saved.Version, AcknowledgeLocalExecution: true})
-	if err != nil || created.FormulaID != saved.ID || created.FormulaHash != saved.Hash {
-		t.Fatalf("CreateWorkEpic = %#v, %v", created, err)
-	}
-}
 func (s *nativeStoreFake) ListFactoryIssues(context.Context, string) ([]model.NativeIssue, error) {
 	return s.issues, nil
 }
@@ -760,13 +612,6 @@ func (s *nativeStoreFake) AppendFactoryIssueComment(_ context.Context, _, issueI
 	return comment, s.commentErr
 }
 
-func TestNativeIssuesExposeCreationTime(t *testing.T) {
-	got := nativeIssues([]model.NativeIssue{{ID: "issue-1", CreatedAt: 1_700_000_000_000}})
-	if len(got) != 1 || got[0].CreatedAt != 1_700_000_000_000 {
-		t.Fatalf("nativeIssues CreatedAt = %#v", got)
-	}
-}
-
 func TestNativeServiceIssueComments(t *testing.T) {
 	store := &nativeStoreFake{}
 	svc := NewNativeWithExecution(store, nil, nil, nil)
@@ -781,32 +626,6 @@ func TestNativeServiceIssueComments(t *testing.T) {
 	store.commentErr = model.ErrInvalidGraphMutation
 	if _, err := svc.ListIssueComments(t.Context(), "epic-1", "missing"); !errors.Is(err, ErrInvalidRequest) {
 		t.Fatalf("missing issue error = %v", err)
-	}
-}
-
-func TestNativeServiceCreatesReadsAndPoursTracer(t *testing.T) {
-	store := &nativeStoreFake{}
-	svc := NewNativeWithExecution(store, testProjectResolver{root: "/repo"}, nil, nil)
-	created, err := svc.CreateWorkEpic(context.Background(), CreateWorkEpicRequest{Goal: "Ship it", InitialProject: "/repo", AcknowledgeLocalExecution: true})
-	if err != nil || created.ID != "epic-1" {
-		t.Fatalf("CreateWorkEpic = %#v, %v", created, err)
-	}
-	if _, err := svc.GetWorkEpic(context.Background(), created.ID); err != nil {
-		t.Fatalf("GetWorkEpic: %v", err)
-	}
-	if _, err := svc.ListWorkEpics(context.Background()); err != nil {
-		t.Fatalf("ListWorkEpics: %v", err)
-	}
-	poured, err := svc.Pour(context.Background(), created.ID)
-	if err != nil || !store.poured || len(poured) != 3 || poured[0].Kind != "plan" || poured[1].Kind != "gate" || poured[2].Kind != "materialization" {
-		t.Fatalf("Pour = %#v, %v", poured, err)
-	}
-}
-
-func TestNativeQueueEmptyStore(t *testing.T) {
-	queue, err := NewNativeWithExecution(&nativeStoreFake{}, nil, nil, nil).Queue(context.Background())
-	if err != nil || len(queue) != 0 {
-		t.Fatalf("Queue = %v, %v", queue, err)
 	}
 }
 

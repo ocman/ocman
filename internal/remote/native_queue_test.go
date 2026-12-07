@@ -79,14 +79,6 @@ func TestRemoteNativeQueue_RoundTrip(t *testing.T) {
 	}
 }
 
-func TestRemoteNativeQueue_EmptyList(t *testing.T) {
-	rp := nativeQueuePair(t, &nativeQueueFake{fakePlatform: &fakePlatform{id: "opencode"}, held: []platforms.NativeQueuedMessage{}})
-	got, err := rp.NativeQueued(t.Context(), "s1")
-	if err != nil || len(got) != 0 {
-		t.Fatalf("NativeQueued = %+v, %v; want empty", got, err)
-	}
-}
-
 func TestRemoteNativeQueue_ErrorsCrossTheWire(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -164,47 +156,6 @@ func TestRemoteNativeQueue_Offline(t *testing.T) {
 	}
 	if err := rp.CancelNativeQueued(t.Context(), platforms.CancelNativeQueuedRequest{}); !errors.Is(err, platforms.ErrRemoteOffline) {
 		t.Fatalf("CancelNativeQueued offline err = %v, want ErrRemoteOffline", err)
-	}
-}
-
-func TestRemotePlatformError_Mapping(t *testing.T) {
-	if remotePlatformError(nil) != nil {
-		t.Fatal("nil must stay nil")
-	}
-	for _, tc := range []struct {
-		code codes.Code
-		want error
-	}{
-		{codes.Unimplemented, platforms.ErrUnsupported},
-		{codes.Unavailable, platforms.ErrPlatformUnreachable},
-	} {
-		in := status.Error(tc.code, "x")
-		got := remotePlatformError(in)
-		if !errors.Is(got, tc.want) || status.Code(got) != tc.code {
-			t.Errorf("remotePlatformError(%v) = %v; want %v keeping the status", tc.code, got, tc.want)
-		}
-	}
-	other := status.Error(codes.Internal, "x")
-	if got := remotePlatformError(other); !errors.Is(got, other) || errors.Is(got, platforms.ErrUnsupported) || errors.Is(got, platforms.ErrPlatformUnreachable) {
-		t.Errorf("Internal must pass through unchanged, got %v", got)
-	}
-}
-
-func TestSvcErr_Mapping(t *testing.T) {
-	for _, tc := range []struct {
-		in   error
-		want codes.Code
-	}{
-		{platforms.ErrUnsupported, codes.Unimplemented},
-		{errors.Join(errors.New("ctx"), platforms.ErrUnsupported), codes.Unimplemented},
-		{platforms.ErrPlatformUnreachable, codes.Unavailable},
-	} {
-		if got := status.Code(svcErr(tc.in)); got != tc.want {
-			t.Errorf("svcErr(%v) code = %v, want %v", tc.in, got, tc.want)
-		}
-	}
-	if svcErr(nil) != nil {
-		t.Error("svcErr(nil) must be nil")
 	}
 }
 

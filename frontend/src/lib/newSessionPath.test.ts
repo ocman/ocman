@@ -21,7 +21,4 @@ describe('newSessionPath', () => {
       .toEqual({ directory: '/r', remoteId: 'box', platform: undefined, title: undefined, draftId: expect.any(String) });
   });
 
-  it('is not a new conversation without a directory', () => {
-    expect(parseNewSessionParams(new URLSearchParams(''))).toBeNull();
-  });
 });

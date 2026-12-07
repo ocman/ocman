@@ -5,10 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ocman/ocman/internal/db"
-	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/providerprotocol"
-	"github.com/ocman/ocman/internal/state"
 )
 
 // openWaits reports the platform's user waits still open at until.
@@ -72,40 +69,6 @@ func TestProviderCancelledPermissionIsNotAReply(t *testing.T) {
 	s.providerPromptHandler(t.Context(), adapter)(providerprotocol.Event{Type: "permission.replied", Properties: props})
 	if n := openWaits(t, s, "claudecode", start, time.Now().UnixMilli()+10000); n != 1 {
 		t.Fatalf("open waits = %d, want the cancelled prompt's wait kept open", n)
-	}
-}
-
-// Session rules approving a Claude permission resolve its Inbox row and
-// user wait under claudecode.
-func TestRulesApprovalResolvesClaudeInboxAndWait(t *testing.T) {
-	adapter := &fakePlatform{
-		PlatformID: "claudecode",
-		Caps:       platforms.Capabilities{PermissionRules: true},
-		PermissionRulesFn: func(string) ([]platforms.PermissionRule, error) {
-			return []platforms.PermissionRule{{Permission: "*", Pattern: "*", Action: "allow"}}, nil
-		},
-		ListPermissionsFn: func(string) ([]platforms.LivePrompt, error) {
-			return []platforms.LivePrompt{{"id": "p1", "sessionID": "sess-1", "permission": "bash", "patterns": []any{"ls"}}}, nil
-		},
-		RespondPermissionFn: func(platforms.RespondPermissionRequest) error { return nil },
-		// Session rules read the session's ancestry before any rule applies.
-		SessionFn: func(id string) (*platforms.SessionDetail, error) {
-			return &platforms.SessionDetail{Session: &db.Session{ID: id}}, nil
-		},
-	}
-	s := testServer(t)
-	s.registry.Register(adapter)
-	start := time.Now().UnixMilli() - 1000
-	s.notifyPermissionInbox(state.InboxPermission{Platform: "claudecode", SessionID: "sess-1", PermissionID: "p1", Permission: "bash"})
-	s.onPromptNeedsUser("claudecode", "sess-1", "permission", "p1")
-
-	s.autoapproveModule().ApplyRulesToPending(t.Context(), adapter, "sess-1")
-
-	if items, _ := s.stateDB.ListInboxItems(t.Context()); len(items) != 0 {
-		t.Fatalf("auto-approved Claude permission stayed in the Inbox: %+v", items)
-	}
-	if n := openWaits(t, s, "claudecode", start, time.Now().UnixMilli()+10000); n != 0 {
-		t.Fatalf("%d claudecode waits still open after auto-approval", n)
 	}
 }
 

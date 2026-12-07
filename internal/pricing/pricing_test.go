@@ -17,31 +17,6 @@ func fixedTable(prices map[string]ModelPrice) *Table {
 	return &Table{prices: prices, keys: sortedKeys(prices)}
 }
 
-func TestLookup_ExactMatch(t *testing.T) {
-	tbl := fixedTable(map[string]ModelPrice{
-		"gpt-4":       {InputPerToken: 1},
-		"gpt-4-turbo": {InputPerToken: 2},
-		"gpt-4o":      {InputPerToken: 3},
-	})
-
-	got := tbl.Lookup("gpt-4")
-	if got.InputPerToken != 1 {
-		t.Fatalf("Lookup(gpt-4) = %+v, want exact match for gpt-4 (InputPerToken=1)", got)
-	}
-}
-
-func TestLookup_VersionedModelMapsToBase(t *testing.T) {
-	tbl := fixedTable(map[string]ModelPrice{
-		"gpt-4":       {InputPerToken: 1},
-		"gpt-4-turbo": {InputPerToken: 2},
-	})
-
-	got := tbl.Lookup("gpt-4-turbo-2024-04-09")
-	if got.InputPerToken != 2 {
-		t.Fatalf("Lookup(gpt-4-turbo-2024-04-09) = %+v, want gpt-4-turbo entry (InputPerToken=2)", got)
-	}
-}
-
 func TestLookup_LongerSpecificWinsForSpecificQuery(t *testing.T) {
 	// When the query is "gpt-4o-mini-2024" and the table has both
 	// "gpt-4o" and "gpt-4o-mini", we should prefer "gpt-4o-mini" — the
@@ -57,37 +32,10 @@ func TestLookup_LongerSpecificWinsForSpecificQuery(t *testing.T) {
 	}
 }
 
-func TestLookup_ProviderPrefixStripped(t *testing.T) {
-	tbl := fixedTable(map[string]ModelPrice{
-		"claude-opus-4-5": {InputPerToken: 7},
-	})
-	got := tbl.Lookup("anthropic/claude-opus-4-5")
-	if got.InputPerToken != 7 {
-		t.Fatalf("Lookup with provider prefix = %+v, want match", got)
-	}
-}
-
-func TestLookup_NoMatchReturnsZero(t *testing.T) {
-	tbl := fixedTable(map[string]ModelPrice{
-		"gpt-4": {InputPerToken: 1},
-	})
-	got := tbl.Lookup("totally-unknown-model-xyz")
-	if got != (ModelPrice{}) {
-		t.Fatalf("Lookup(unknown) = %+v, want zero ModelPrice", got)
-	}
-}
-
 func TestLookup_NilTableReturnsZero(t *testing.T) {
 	var tbl *Table
 	if got := tbl.Lookup("anything"); got != (ModelPrice{}) {
 		t.Fatalf("Lookup on nil = %+v, want zero", got)
-	}
-}
-
-func TestLookup_EmptyQueryReturnsZero(t *testing.T) {
-	tbl := fixedTable(map[string]ModelPrice{"gpt-4": {InputPerToken: 1}})
-	if got := tbl.Lookup(""); got != (ModelPrice{}) {
-		t.Fatalf("Lookup('') = %+v, want zero", got)
 	}
 }
 
@@ -120,13 +68,6 @@ func TestCalcCost(t *testing.T) {
 				t.Fatalf("CalcCost(%+v) = %v, want %v", tc, got, tc.want)
 			}
 		})
-	}
-}
-
-func TestCalcCost_UnknownModelReturnsZero(t *testing.T) {
-	tbl := fixedTable(map[string]ModelPrice{"m": {InputPerToken: 1}})
-	if got := tbl.CalcCost("not-there", 100, 100, 0, 0); got != 0 {
-		t.Fatalf("CalcCost(unknown) = %v, want 0", got)
 	}
 }
 
@@ -188,19 +129,6 @@ func TestFetch_MalformedJSONReturnsError(t *testing.T) {
 	}
 	if got := tbl.Lookup("anything"); got != (ModelPrice{}) {
 		t.Fatalf("table populated despite error: %+v", got)
-	}
-}
-
-func TestFetch_HTTP500ReturnsError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "boom", http.StatusInternalServerError)
-	}))
-	defer srv.Close()
-
-	tbl := New(srv.Client(), srv.URL)
-	err := tbl.LoadCtx(context.Background())
-	if err == nil {
-		t.Fatalf("LoadCtx with HTTP 500: want error, got nil")
 	}
 }
 

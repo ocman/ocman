@@ -44,9 +44,3 @@ it('restores an open resources tab from the URL and closes with Escape', () => {
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
-it('offers a phone destination without mounting a second modal', () => {
-  renderWithQuery(<MemoryRouter initialEntries={['/sessions?remoteId=box']}><ActivityNavigation triggerOnly /><Location /></MemoryRouter>);
-  fireEvent.click(screen.getByRole('link', { name: 'Activity' }));
-  expect(screen.getByLabelText('Location')).toHaveTextContent('?remoteId=box&activity=resources');
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-});

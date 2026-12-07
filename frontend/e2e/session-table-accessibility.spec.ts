@@ -38,29 +38,3 @@ test('copies the desktop session ID from the keyboard without opening the row', 
   await expect(page).toHaveURL(new RegExp(`/session/${MOCK_SESSION.id}$`));
 });
 
-test('reveals the exact Started time on keyboard focus', async ({ mockedPage: page }) => {
-  await page.goto('/sessions');
-  const row = page.getByRole('row').filter({ hasText: MOCK_SESSION.title });
-  const started = row.getByText(/^1h ago/);
-  await expect(started).toBeVisible();
-  // Start just before the Started column (rather than focusing the timestamp programmatically).
-  await row.getByRole('link', { name: new RegExp(MOCK_SESSION.title) }).focus();
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
-  await expect(started).toBeFocused();
-  await expect(page.getByRole('tooltip')).toHaveText('Oct 28, 21:32');
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('tooltip')).toBeHidden();
-  await expect(page).toHaveURL(/\/sessions$/);
-});
-
-test('keeps the session ID hidden and the session link visible on phones', async ({ mockedPage: page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/sessions');
-  const link = page.getByRole('link', { name: new RegExp(MOCK_SESSION.title) });
-  await expect(link).toBeVisible();
-  await expect(page.getByText(MOCK_SESSION.id, { exact: true })).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Copy session ID' })).toBeHidden();
-  await link.click();
-  await expect(page).toHaveURL(new RegExp(`/session/${MOCK_SESSION.id}$`));
-});

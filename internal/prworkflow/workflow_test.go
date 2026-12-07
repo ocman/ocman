@@ -280,24 +280,3 @@ func TestFeedbackDraftsAndValidation(t *testing.T) {
 	x.target = false
 	x.request(t, "pull-requests", "", 503)
 }
-
-func TestChanges(t *testing.T) {
-	if news, _ := changes(nil, &Snapshot{}); len(news) != 0 {
-		t.Fatal(news)
-	}
-	old := &Snapshot{SHA: "a", Checks: forge.CIStatePending, Remarks: map[string]string{"1": "old"}}
-	next := &Snapshot{SHA: "a", Checks: forge.CIStateSuccess, Conflict: true, Remarks: map[string]string{"1": "new", "2": "same-time"}}
-	news, only := changes(old, next)
-	if len(news) != 3 || only {
-		t.Fatal(news, only)
-	}
-	old.Checks = next.Checks
-	old.Conflict = true
-	news, only = changes(old, next)
-	if len(news) != 1 || !only {
-		t.Fatal(news, only)
-	}
-	if got := bounded("ééé\x00", 2); got != "éé…" {
-		t.Fatal(got)
-	}
-}

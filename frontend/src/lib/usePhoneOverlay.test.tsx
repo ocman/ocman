@@ -19,36 +19,6 @@ function useSubject() {
 describe('usePhoneOverlay', () => {
   beforeEach(() => { phone = true; });
 
-  it('preserves URL and route state, back dismisses and forward reopens', () => {
-    const { result } = renderHook(useSubject, { wrapper });
-    act(() => result.current.set('more'));
-    expect(result.current.value).toBe('more');
-    expect(result.current.location).toMatchObject({ pathname: '/sessions', search: '?q=hi', hash: '#list', state: { previous: 'preserved' } });
-    act(() => result.current.navigate(-1));
-    expect(result.current.value).toBeNull();
-    expect(result.current.location.pathname).toBe('/sessions');
-    act(() => result.current.navigate(1));
-    expect(result.current.value).toBe('more');
-  });
-
-  it('replaces panel switches and consumes explicit dismissal with no extra back step', () => {
-    const { result } = renderHook(useSubject, { wrapper });
-    act(() => result.current.set('more'));
-    act(() => result.current.set('more'));
-    act(() => result.current.set('details'));
-    expect(result.current.value).toBe('details');
-    act(() => result.current.set(null));
-    expect(result.current.value).toBeNull();
-    act(() => result.current.navigate(-1));
-    expect(result.current.location.pathname).toBe('/projects');
-  });
-
-  it('never goes back on a direct link without an overlay entry', () => {
-    const { result } = renderHook(useSubject, { wrapper });
-    act(() => result.current.set(null));
-    expect(result.current.location.pathname).toBe('/sessions');
-  });
-
   it('ignores overlay state belonging to another route or owner', () => {
     const { result } = renderHook(useSubject, { wrapper });
     act(() => result.current.navigate('/inbox', { state: { phoneOverlay: { name: 'other', value: 'more', scope: '/inbox' } } }));

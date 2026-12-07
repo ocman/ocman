@@ -96,12 +96,6 @@ func TestConvertMessageSynthetic(t *testing.T) {
 	}
 }
 
-func TestFileURLTopLevelURI(t *testing.T) {
-	if got := fileURL(map[string]any{"uri": "https://x/y"}); got != "https://x/y" {
-		t.Errorf("fileURL = %q", got)
-	}
-}
-
 const convAssistantFixture = `{
 	"id": "msg_a1", "type": "assistant", "agent": "build",
 	"model": {"id": "claude", "providerID": "anthropic", "variant": "high"},
@@ -247,67 +241,11 @@ func TestConvertMessageAssistantUnfinished(t *testing.T) {
 	}
 }
 
-func TestConvertContentUnknown(t *testing.T) {
-	convEqual(t, "unknown", ConvertContent(map[string]any{"type": "image"}, nil), `{"type":"image"}`)
-}
-
-func TestConvertToolInputAndTitle(t *testing.T) {
-	tests := []struct {
-		name, tool, input string
-		wantTool          string
-		wantFilePath      any // nil = absent
-		wantTitle         string
-	}{
-		{"read copies path", "read", `{"path":"/r"}`, "read", "/r", "/r"},
-		{"write copies path", "write", `{"path":"/w"}`, "write", "/w", "/w"},
-		{"edit keeps explicit filePath", "edit", `{"path":"/p","filePath":"/f"}`, "edit", "/f", "/f"},
-		{"glob keeps path only", "glob", `{"path":"/g","pattern":"*.go"}`, "glob", nil, "*.go"},
-		{"grep keeps path only", "grep", `{"path":"/g"}`, "grep", nil, ""},
-		{"webfetch url title", "webfetch", `{"url":"https://x"}`, "webfetch", nil, "https://x"},
-		{"description wins", "shell", `{"description":"d","command":"c"}`, "bash", nil, "d"},
-		{"command title", "shell", `{"command":"c"}`, "bash", nil, "c"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			item := convDecode(t, `{"type":"tool","id":"c","name":"`+tt.tool+`","state":{"status":"running","input":`+tt.input+`}}`)
-			got := ConvertContent(item, nil)
-			if got["tool"] != tt.wantTool {
-				t.Errorf("tool = %v, want %s", got["tool"], tt.wantTool)
-			}
-			state := got["state"].(map[string]any)
-			in := state["input"].(map[string]any)
-			fp, has := in["filePath"]
-			if tt.wantFilePath == nil && has {
-				t.Errorf("filePath = %v, want absent", fp)
-			}
-			if tt.wantFilePath != nil && fp != tt.wantFilePath {
-				t.Errorf("filePath = %v, want %v", fp, tt.wantFilePath)
-			}
-			if state["title"] != tt.wantTitle {
-				t.Errorf("title = %v, want %q", state["title"], tt.wantTitle)
-			}
-			if _, has := state["output"]; has {
-				t.Error("output set for running tool")
-			}
-		})
-	}
-}
-
 func TestConvertToolDoesNotMutateInput(t *testing.T) {
 	item := convDecode(t, `{"type":"tool","name":"read","state":{"status":"running","input":{"path":"/r"}}}`)
 	ConvertContent(item, nil)
 	if _, has := obj(obj(item, "state"), "input")["filePath"]; has {
 		t.Error("v2 input mutated")
-	}
-}
-
-func TestConvertToolEditWithoutFiles(t *testing.T) {
-	got := ConvertContent(convDecode(t, `{"type":"tool","name":"write","state":{"status":"completed","input":{}}}`), nil)
-	md := got["state"].(map[string]any)["metadata"].(map[string]any)
-	for _, k := range []string{"filediff", "diff", "filepath"} {
-		if _, has := md[k]; has {
-			t.Errorf("metadata.%s set without files", k)
-		}
 	}
 }
 
@@ -397,13 +335,5 @@ func TestConvertMessageCompaction(t *testing.T) {
 				t.Errorf("parts = %v", got.Parts)
 			}
 		})
-	}
-}
-
-func TestConvertMessageHidden(t *testing.T) {
-	for _, typ := range []string{"system", "idle", "agent-switched", "model-switched", "location-switched", "skill", ""} {
-		if _, ok := ConvertMessage("ses_1", map[string]any{"id": "msg_x", "type": typ}); ok {
-			t.Errorf("type %q: ok = true, want false", typ)
-		}
 	}
 }

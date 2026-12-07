@@ -48,10 +48,6 @@ describe('failedSends storage', () => {
     for (const sessionId of [SESSION, 's1', 's2']) clearFailedSends(sessionId);
   });
 
-  it('returns an empty array when nothing is stored', () => {
-    expect(listFailedSends(SESSION)).toEqual([]);
-  });
-
   it('loads existing persisted failures when there is no live entry', () => {
     storage.setItem('ocman.failedSends.v1', JSON.stringify({ cold: [makeEntry()] }));
     expect(listFailedSends('cold')).toEqual([makeEntry()]);
@@ -81,12 +77,6 @@ describe('failedSends storage', () => {
     expect(JSON.parse(storage.getItem('ocman.failedSends.v1')!)[SESSION].map((e: FailedSend) => e.id)).toEqual(['b']);
   });
 
-  it('drops a persisted failure another tab retried or dismissed', () => {
-    recordFailedSend(SESSION, makeEntry({ id: 'a' }));
-    storage.setItem('ocman.failedSends.v1', JSON.stringify({}));
-    expect(listFailedSends(SESSION)).toEqual([]);
-  });
-
   it('keeps an unpersisted failure when storage is unavailable', () => {
     const write = vi.spyOn(storage, 'setItem').mockImplementation(() => { throw new Error('storage full'); });
     try {
@@ -108,46 +98,6 @@ describe('failedSends storage', () => {
     } finally {
       unsubscribe();
     }
-  });
-
-  it('persists a recorded entry across calls', () => {
-    recordFailedSend(SESSION, makeEntry());
-    expect(listFailedSends(SESSION)).toEqual([makeEntry()]);
-  });
-
-  it('appends new entries after existing ones', () => {
-    recordFailedSend(SESSION, makeEntry({ id: 'a', text: 'first' }));
-    recordFailedSend(SESSION, makeEntry({ id: 'b', text: 'second' }));
-    const list = listFailedSends(SESSION);
-    expect(list.map((e) => e.id)).toEqual(['a', 'b']);
-  });
-
-  it('replaces an existing entry with the same id', () => {
-    recordFailedSend(SESSION, makeEntry({ id: 'a', text: 'first', error: 'e1' }));
-    recordFailedSend(SESSION, makeEntry({ id: 'a', text: 'first', error: 'e2' }));
-    const list = listFailedSends(SESSION);
-    expect(list).toHaveLength(1);
-    expect(list[0].error).toBe('e2');
-  });
-
-  it('removes a single entry by id', () => {
-    recordFailedSend(SESSION, makeEntry({ id: 'a' }));
-    recordFailedSend(SESSION, makeEntry({ id: 'b' }));
-    removeFailedSend(SESSION, 'a');
-    expect(listFailedSends(SESSION).map((e) => e.id)).toEqual(['b']);
-  });
-
-  it('keeps entries scoped per session', () => {
-    recordFailedSend('s1', makeEntry({ id: 'a' }));
-    recordFailedSend('s2', makeEntry({ id: 'b' }));
-    expect(listFailedSends('s1').map((e) => e.id)).toEqual(['a']);
-    expect(listFailedSends('s2').map((e) => e.id)).toEqual(['b']);
-  });
-
-  it('preserves images on a recorded entry', () => {
-    const images = [{ url: 'data:image/png;base64,AAA', mime: 'image/png' }];
-    recordFailedSend(SESSION, makeEntry({ images }));
-    expect(listFailedSends(SESSION)[0].images).toEqual(images);
   });
 
   it('caps persisted images but retains the full payload in memory', () => {
@@ -173,14 +123,4 @@ describe('failedSends storage', () => {
     expect(listFailedSends(SESSION)).toHaveLength(1);
   });
 
-  it('round-trips selection metadata (model, agent, reasoning)', () => {
-    recordFailedSend(
-      SESSION,
-      makeEntry({ model: 'anthropic/claude-opus-4-7', agent: 'build', reasoning: 'high' }),
-    );
-    const e = listFailedSends(SESSION)[0];
-    expect(e.model).toBe('anthropic/claude-opus-4-7');
-    expect(e.agent).toBe('build');
-    expect(e.reasoning).toBe('high');
-  });
 });

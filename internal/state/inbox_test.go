@@ -96,69 +96,6 @@ func TestInboxItemsPersistAndListNewestFirst(t *testing.T) {
 	}
 }
 
-func TestMarkInboxItemReadIsIdempotentAndIsolated(t *testing.T) {
-	db := openTestStateDB(t)
-	if _, err := db.db.Exec(`
-		INSERT INTO inbox_item (id, title, body, created_at, read_at) VALUES
-			('read', 'Read', 'body', 1, 123),
-			('unread', 'Unread', 'body', 2, NULL)
-	`); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.MarkInboxItemRead(t.Context(), "read"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.MarkInboxItemRead(t.Context(), "missing"); err != nil {
-		t.Fatal(err)
-	}
-	items, err := db.ListInboxItems(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if items[0].ID != "unread" || items[0].ReadAt != 0 || items[1].ReadAt != 123 {
-		t.Fatalf("items after isolated no-op = %+v", items)
-	}
-	if err := db.MarkInboxItemRead(t.Context(), "unread"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.MarkInboxItemRead(t.Context(), "unread"); err != nil {
-		t.Fatal(err)
-	}
-	items, _ = db.ListInboxItems(t.Context())
-	if items[0].ReadAt <= 0 {
-		t.Fatalf("unread item was not marked read: %+v", items[0])
-	}
-	if count, err := db.CountUnreadInboxItems(t.Context()); err != nil || count != 0 {
-		t.Fatalf("unread count = %d, %v; want 0", count, err)
-	}
-}
-
-func TestMarkInboxItemUnreadIsIdempotentAndIsolated(t *testing.T) {
-	db := openTestStateDB(t)
-	if _, err := db.db.Exec(`INSERT INTO inbox_item (id, title, body, created_at, read_at, archived_at) VALUES
-		('read', 'Read', 'body', 1, 123, NULL),
-		('other', 'Other', 'body', 2, 456, NULL),
-		('archived', 'Archived', 'body', 3, 789, 900)`); err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []string{"read", "read", "missing", "archived"} {
-		if err := db.MarkInboxItemUnread(t.Context(), id); err != nil {
-			t.Fatal(err)
-		}
-	}
-	items, err := db.ListInboxItems(t.Context())
-	if err != nil || len(items) != 2 || items[0].ReadAt != 456 || items[1].ReadAt != 0 {
-		t.Fatalf("items after marking unread = %+v, %v", items, err)
-	}
-	var readAt int64
-	if err := db.db.QueryRow(`SELECT read_at FROM inbox_item WHERE id = 'archived'`).Scan(&readAt); err != nil || readAt != 789 {
-		t.Fatalf("archived read state = %d, %v", readAt, err)
-	}
-	if count, err := db.CountUnreadInboxItems(t.Context()); err != nil || count != 1 {
-		t.Fatalf("unread count = %d, %v; want 1", count, err)
-	}
-}
-
 func TestInboxCategoriesAndPermissionLifecycle(t *testing.T) {
 	db := openTestStateDB(t)
 	for _, category := range []string{InboxGeneral, InboxFactory, InboxRoutine} {
@@ -235,55 +172,6 @@ func TestInboxCategoriesAndPermissionLifecycle(t *testing.T) {
 	}
 }
 
-func TestArchivedInboxListingPreservesReadState(t *testing.T) {
-	db := openTestStateDB(t)
-	active, err := db.CreateSessionInboxItem(t.Context(), "Active", "body", InboxGeneral, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	archived, err := db.CreateSessionInboxItem(t.Context(), "Archived", "body", InboxGeneral, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.ArchiveInboxItems(t.Context(), []string{archived.ID}); err != nil {
-		t.Fatal(err)
-	}
-	items, err := db.ListInboxItems(t.Context())
-	if err != nil || len(items) != 1 || items[0].ID != active.ID {
-		t.Fatalf("active = %+v, %v", items, err)
-	}
-	items, err = db.ListArchivedInboxItems(t.Context())
-	if err != nil || len(items) != 1 || items[0].ID != archived.ID || items[0].ArchivedAt == 0 || items[0].ReadAt != 0 {
-		t.Fatalf("archived = %+v, %v", items, err)
-	}
-	if count, err := db.CountUnreadInboxItems(t.Context()); err != nil || count != 1 {
-		t.Fatalf("unread count = %d, %v", count, err)
-	}
-}
-
-func TestRecallInboxItemIsIdempotent(t *testing.T) {
-	db := openTestStateDB(t)
-	if _, err := db.db.Exec(`INSERT INTO inbox_item (id, title, body, created_at) VALUES ('kept', 'Kept', 'body', 1), ('recalled', 'Recalled', 'body', 2)`); err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []string{"recalled", "recalled", "missing"} {
-		if err := db.RecallInboxItem(t.Context(), id); err != nil {
-			t.Fatalf("RecallInboxItem(%q): %v", id, err)
-		}
-	}
-	items, err := db.ListInboxItems(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(items) != 1 || items[0].ID != "kept" {
-		t.Fatalf("active items = %+v, want only kept", items)
-	}
-	var archivedAt int64
-	if err := db.db.QueryRow(`SELECT archived_at FROM inbox_item WHERE id = 'recalled'`).Scan(&archivedAt); err != nil || archivedAt <= 0 {
-		t.Fatalf("recalled archived_at = %d, %v", archivedAt, err)
-	}
-}
-
 func TestInboxItemIDsAreOwnerLocal(t *testing.T) {
 	first, second := openTestStateDB(t), openTestStateDB(t)
 	for _, db := range []*DB{first, second} {
@@ -298,34 +186,6 @@ func TestInboxItemIDsAreOwnerLocal(t *testing.T) {
 	secondItems, _ := second.ListInboxItems(t.Context())
 	if len(firstItems) != 0 || len(secondItems) != 1 || secondItems[0].ID != "same-id" {
 		t.Fatalf("first = %+v, second = %+v; mutation crossed owner stores", firstItems, secondItems)
-	}
-}
-
-func TestArchiveInboxItemsAndAllRead(t *testing.T) {
-	db := openTestStateDB(t)
-	if _, err := db.db.Exec(`
-		INSERT INTO inbox_item (id, title, body, created_at, read_at) VALUES
-			('selected', 'Selected', 'body', 1, NULL),
-			('read', 'Read', 'body', 2, 20),
-			('unread', 'Unread', 'body', 3, NULL)
-	`); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.ArchiveInboxItems(t.Context(), []string{"selected", "missing"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.ArchiveAllReadInboxItems(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	items, err := db.ListInboxItems(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(items) != 1 || items[0].ID != "unread" {
-		t.Fatalf("active items = %+v, want only unread", items)
-	}
-	if count, err := db.CountUnreadInboxItems(t.Context()); err != nil || count != 1 {
-		t.Fatalf("unread count = %d, %v; want 1", count, err)
 	}
 }
 

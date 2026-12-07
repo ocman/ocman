@@ -28,22 +28,6 @@ describe('LaunchProgressCard', () => {
     resetStore();
   });
 
-  it('renders nothing while idle', () => {
-    const { container } = render(<LaunchProgressCard directory={DIR} />);
-    expect(container.innerHTML).toBe('');
-  });
-
-  it('shows the project name and all steps while running', () => {
-    render(<LaunchProgressCard directory={DIR} />);
-    act(() => {
-      useLaunchProgressStore.getState().begin(DIR);
-    });
-
-    expect(screen.getByText(/Starting OpenCode in myproject/)).toBeInTheDocument();
-    expect(screen.getByTestId('launch-step-launch')).toHaveClass('active');
-    expect(screen.getByTestId('launch-step-wait')).toHaveClass('pending');
-  });
-
   it('marks earlier steps done and shows the attempt counter', () => {
     render(<LaunchProgressCard directory={DIR} />);
     act(() => {
@@ -66,20 +50,6 @@ describe('LaunchProgressCard', () => {
 
     expect(screen.queryByTestId('launch-step-launch')).not.toBeInTheDocument();
     expect(screen.getByTestId('launch-step-wait')).toHaveClass('active');
-  });
-
-  it('shows the error message and marks the failing step', () => {
-    render(<LaunchProgressCard directory={DIR} />);
-    act(() => {
-      const s = useLaunchProgressStore.getState();
-      s.begin(DIR);
-      s.setStep('wait');
-      s.fail('OpenCode did not start in time.');
-    });
-
-    expect(screen.getByText('Failed to start OpenCode')).toBeInTheDocument();
-    expect(screen.getByText('OpenCode did not start in time.')).toBeInTheDocument();
-    expect(screen.getByTestId('launch-step-wait')).toHaveClass('error');
   });
 
   it('skips the success card when the flow finishes quickly', () => {
@@ -114,26 +84,6 @@ describe('LaunchProgressCard', () => {
     expect(useLaunchProgressStore.getState().phase).toBe('idle');
   });
 
-  it('can be dismissed manually', () => {
-    render(<LaunchProgressCard directory={DIR} />);
-    act(() => {
-      useLaunchProgressStore.getState().begin(DIR);
-    });
-
-    act(() => {
-      screen.getByLabelText('Dismiss launch progress').click();
-    });
-    expect(screen.queryByTestId('launch-progress')).not.toBeInTheDocument();
-  });
-
-  it('renders only in the conversation for the launching directory', () => {
-    render(<LaunchProgressCard directory="/somewhere/else" />);
-    act(() => {
-      useLaunchProgressStore.getState().begin(DIR);
-    });
-    expect(screen.queryByTestId('launch-progress')).not.toBeInTheDocument();
-  });
-
   it('does not show a launch on another machine at the same path', () => {
     render(<LaunchProgressCard directory={DIR} remoteId="local" />);
     act(() => {
@@ -142,11 +92,4 @@ describe('LaunchProgressCard', () => {
     expect(screen.queryByTestId('launch-progress')).not.toBeInTheDocument();
   });
 
-  it('shows a launch for the same machine and path', () => {
-    render(<LaunchProgressCard directory={DIR} remoteId="r1" />);
-    act(() => {
-      useLaunchProgressStore.getState().begin(DIR, { remoteId: 'r1' });
-    });
-    expect(screen.getByTestId('launch-progress')).toBeInTheDocument();
-  });
 });

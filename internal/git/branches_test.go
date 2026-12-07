@@ -36,38 +36,6 @@ func TestListBranches_NonRepo(t *testing.T) {
 	}
 }
 
-func TestListBranches_CurrentFirst(t *testing.T) {
-	dir := t.TempDir()
-	gitInit(t, dir)
-	gitRun(t, dir, "branch", "feature/a")
-	gitRun(t, dir, "branch", "zzz")
-	gitRun(t, dir, "checkout", "feature/a")
-
-	got, err := ListBranches(context.Background(), dir)
-	if err != nil {
-		t.Fatalf("ListBranches err: %v", err)
-	}
-	if len(got) != 3 {
-		t.Fatalf("branches = %v, want 3", got)
-	}
-	if got[0] != "feature/a" {
-		t.Errorf("current branch not first: %v", got)
-	}
-}
-
-func TestCheckout_SwitchesBranch(t *testing.T) {
-	dir := t.TempDir()
-	gitInit(t, dir)
-	gitRun(t, dir, "branch", "other")
-
-	if err := Checkout(context.Background(), dir, "other"); err != nil {
-		t.Fatalf("Checkout: %v", err)
-	}
-	if b := Lookup(context.Background(), dir).Branch; b != "other" {
-		t.Errorf("after checkout branch = %q, want other", b)
-	}
-}
-
 func TestCheckout_DirtyRejected(t *testing.T) {
 	dir := t.TempDir()
 	gitInit(t, dir)

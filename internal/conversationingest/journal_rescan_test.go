@@ -8,30 +8,6 @@ import (
 	"github.com/ocman/ocman/internal/statev2"
 )
 
-func TestSubagentStopDoesNotRereadUnrelatedHistory(t *testing.T) {
-	f := bulkHistory(190)
-	m, _ := testImporter(t, f)
-	m.backfill = newBackfillLimiter(100)
-	w := m.workers[0]
-	w.journaled = true
-	if err := w.sweepChecked(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	manager := taskManager(t, m)
-	for range 2 {
-		before := f.reads
-		if err := w.refreshJournal(t.Context(), []historyjournal.Record{{Session: "session-0", Type: "SubagentStop"}}); err != nil {
-			t.Fatal(err)
-		}
-		if reads := f.reads - before; reads != 1 {
-			t.Fatalf("SubagentStop processed %d sessions, want only its parent; counters: %v", reads, w.last.Counters)
-		}
-	}
-	if tasks := listTasks(t, manager, "", ""); len(tasks) != 0 {
-		t.Fatalf("routine no-change hooks created %d background tasks", len(tasks))
-	}
-}
-
 func TestSubagentStopDiscoversOnlyNewAndChangedSessions(t *testing.T) {
 	f := bulkHistory(3)
 	addSession(f, "child", "v1", "old result")

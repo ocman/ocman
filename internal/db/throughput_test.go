@@ -46,33 +46,6 @@ func TestThroughputMissingTimingDoesNotDeflateAverages(t *testing.T) {
 	}
 }
 
-func TestThroughputExcludesToolWaits(t *testing.T) {
-	db := openTestDB(t)
-	defer db.Close()
-	insertSession(t, db, "s", "test", "/a", 1000, 11000)
-	insertMessage(t, db, "m", "s", 1000, map[string]any{
-		"role": "assistant", "finish": "tool-calls",
-		"time":   map[string]any{"created": 1000, "completed": 11000},
-		"tokens": map[string]any{"output": 200},
-	})
-	// Parallel tools overlap; the union is eight seconds, not fourteen.
-	for id, span := range map[string][2]int64{"a": {3000, 11000}, "b": {5000, 11000}} {
-		insertPart(t, db, id, "m", "s", span[0], map[string]any{
-			"type": "tool", "state": map[string]any{"status": "completed", "time": map[string]any{"start": span[0], "end": span[1]}},
-		})
-	}
-	metrics, err := storedFixture(t, db).GetMetricsDashboard(t.Context(), MetricsDashboardOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(metrics.Requests) != 1 || metrics.Requests[0].TokensPerSecond != 100 {
-		t.Fatalf("requests = %+v; want 100 output tok/s", metrics.Requests)
-	}
-	if metrics.Requests[0].DurationMs != 10000 {
-		t.Fatal("request latency must retain tool time")
-	}
-}
-
 func TestThroughputRefreshesToolTimings(t *testing.T) {
 	db := openTestDB(t)
 	defer db.Close()

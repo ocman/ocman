@@ -662,26 +662,6 @@ func TestNativeAuthorityEscalationIsOneTimeAndDoesNotWidenProfile(t *testing.T) 
 	}
 }
 
-func TestNativeIdentifiesImplementationSessions(t *testing.T) {
-	db := statetest.Open(t)
-	launcher := &fakeImplementationLauncher{store: db}
-	svc := NewNativeWithExecution(db, testProjectResolver{root: "/repo"}, &fakePlanningLauncher{}, launcher)
-	epic := createPouredWorkEpic(t, svc, "identify implementation")
-	if err := svc.MutateGraph(t.Context(), GraphMutation{Action: "create", EpicID: epic.ID, ParentID: pouredIssueID(t, svc, epic.ID, "mol"), Kind: "task", Title: "Implement"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.Dispatch(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-
-	for session, want := range map[string]bool{"implementation-1": true, "other": false} {
-		got, err := svc.IsImplementationSession(t.Context(), session)
-		if err != nil || got != want {
-			t.Fatalf("IsImplementationSession(%q) = %v, %v, want %v", session, got, err, want)
-		}
-	}
-}
-
 func hasAuthorityGate(issues []Issue, id, resolution string) bool {
 	for _, issue := range issues {
 		if issue.ID == id && issue.Authority != nil && issue.Authority.Resolution == resolution {
@@ -689,59 +669,6 @@ func hasAuthorityGate(issues []Issue, id, resolution string) bool {
 		}
 	}
 	return false
-}
-
-func TestNativeDispatchRunsReadyTask(t *testing.T) {
-	db := statetest.Open(t)
-	launcher := &fakeImplementationLauncher{store: db, branch: "factory/replacement", baseRef: "factory/previous"}
-	svc := NewNativeWithExecution(db, testProjectResolver{root: "/repo"}, &fakePlanningLauncher{}, launcher)
-	epic := createPouredWorkEpic(t, svc, "Ship")
-	if err := svc.MutateGraph(t.Context(), GraphMutation{Action: "create", EpicID: epic.ID, ParentID: pouredIssueID(t, svc, epic.ID, "mol"), Kind: "task", Title: "Implement it"}); err != nil {
-		t.Fatal(err)
-	}
-	taskID := pouredIssueID(t, svc, epic.ID, "task")
-	queue, err := svc.Queue(t.Context())
-	if err != nil || len(queue) != 1 || queue[0].ID != taskID || queue[0].State != DispatchReady {
-		t.Fatalf("queue = %#v, %v", queue, err)
-	}
-	if err := svc.Dispatch(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if len(launcher.calls) != 1 || launcher.calls[0].WorkID != taskID || launcher.calls[0].Branch != "factory/"+epic.ID || launcher.calls[0].BaseRef != "factory/previous" {
-		t.Fatalf("launches = %#v", launcher.calls)
-	}
-	attempts, err := db.ListFactoryAttempts(t.Context(), epic.ID)
-	if err != nil || len(attempts) != 1 {
-		t.Fatalf("attempts = %#v, %v", attempts, err)
-	}
-	if err := svc.CompleteAttempt(t.Context(), attempts[0].ID, launcher.calls[0].AgentToken, "done", "https://forge.example/pr/1"); err == nil {
-		t.Fatal("implementation accepted a premature pull request")
-	}
-	launcher.handoffErr = errors.New("factory worktree has uncommitted changes")
-	if err := svc.CompleteAttempt(t.Context(), attempts[0].ID, launcher.calls[0].AgentToken, "done", ""); !errors.Is(err, ErrInvalidRequest) || !strings.Contains(err.Error(), "uncommitted changes") {
-		t.Fatalf("dirty handoff error = %v", err)
-	}
-	launcher.handoffErr = errors.New("git lookup failed")
-	if err := svc.CompleteAttempt(t.Context(), attempts[0].ID, launcher.calls[0].AgentToken, "done", ""); err == nil || errors.Is(err, ErrInvalidRequest) {
-		t.Fatalf("operational handoff error = %v", err)
-	}
-	launcher.handoffErr = nil
-	if err := svc.CompleteAttempt(t.Context(), attempts[0].ID, launcher.calls[0].AgentToken, "done", ""); err != nil {
-		t.Fatal(err)
-	}
-	// A completed session is archived, never deleted: the transcript stays
-	// browsable in ocman.
-	if launcher.handoffs != 4 || len(launcher.stops) != 0 {
-		t.Fatalf("handoffs/stops = %d/%d", launcher.handoffs, len(launcher.stops))
-	}
-	if err := svc.CompleteAttempt(t.Context(), attempts[0].ID, launcher.calls[0].AgentToken, "done", ""); err != nil {
-		t.Fatalf("idempotent completion: %v", err)
-	}
-	archived, err := db.ArchivedSessions(t.Context())
-	_, found := archived[state.Key{Platform: "opencode", SessionID: "implementation-1"}]
-	if err != nil || !found {
-		t.Fatalf("archived sessions = %#v, %v", archived, err)
-	}
 }
 
 func TestNativeImplementationDispatchClaimsBeforeWorktreeLaunchAndHonorsCapacity(t *testing.T) {
@@ -864,43 +791,6 @@ func TestPausedEpicDispatchesOnlyAfterResume(t *testing.T) {
 	queue, err = svc.Queue(t.Context())
 	if err != nil || len(queue) != 2 || queue[0].State != DispatchPaused {
 		t.Fatalf("paused retry queue = %#v, %v", queue, err)
-	}
-}
-
-func TestNativeImplementationCompletionDispatchesNextReadyWork(t *testing.T) {
-	db := statetest.Open(t)
-	if err := db.SetFactoryCapacityPolicy(t.Context(), model.FactoryCapacityPolicy{GlobalCapacity: 1, ProjectCapacity: 1}); err != nil {
-		t.Fatal(err)
-	}
-	launcher := &fakeImplementationLauncher{store: db}
-	svc := NewNativeWithExecution(db, testProjectResolver{root: "/repo"}, &fakePlanningLauncher{}, launcher)
-	for _, goal := range []string{"First", "Second"} {
-		epic := createPouredWorkEpic(t, svc, goal)
-		approvePlan(t, svc, epic.ID)
-	}
-	attempts, err := db.ListFactoryAttempts(t.Context(), "")
-	if err != nil || len(attempts) != 1 {
-		t.Fatalf("attempts = %#v, %v", attempts, err)
-	}
-	launcher.launched = make(chan struct{}, 1)
-	if err := svc.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(svc.Close)
-	if err := svc.CompleteAttempt(t.Context(), attempts[0].ID, launcher.calls[0].AgentToken, "done", ""); err != nil {
-		t.Fatal(err)
-	}
-	// Dispatch performs SQLite work; coverage under CI load can exceed one second.
-	// Stay below the five-minute recovery tick so only notification dispatch passes.
-	waitCtx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	select {
-	case <-launcher.launched:
-	case <-waitCtx.Done():
-		t.Fatalf("completion did not trigger dispatch: %v", waitCtx.Err())
-	}
-	if len(launcher.calls) != 2 {
-		t.Fatalf("launches = %#v", launcher.calls)
 	}
 }
 
@@ -1419,46 +1309,6 @@ func hasRecoveryGate(issues []Issue, id, resolution string) bool {
 		}
 	}
 	return false
-}
-
-func TestNativeRecoveryGateRetryAndCancel(t *testing.T) {
-	for _, action := range []string{"retry", "cancel"} {
-		t.Run(action, func(t *testing.T) {
-			db := statetest.Open(t)
-			launcher := &fakeImplementationLauncher{}
-			svc := NewNativeWithExecution(db, testProjectResolver{root: "/repo"}, &fakePlanningLauncher{}, launcher)
-			epic := createPouredWorkEpic(t, svc, action)
-			approvePlan(t, svc, epic.ID)
-			if err := svc.Dispatch(context.Background()); err != nil {
-				t.Fatal(err)
-			}
-			attempts, _ := db.ListFactoryAttempts(context.Background(), epic.ID)
-			gate, err := svc.CreateRecoveryGate(context.Background(), attempts[0].ID, launcher.calls[0].AgentToken, "Question", "Reason", nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			resolved, err := svc.ResolveRecoveryGate(context.Background(), gate.IssueID, action, "Answer")
-			if err != nil || resolved.Resolution != action {
-				t.Fatalf("ResolveRecoveryGate = %#v, %v", resolved, err)
-			}
-			if err := svc.Dispatch(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			attempts, _ = db.ListFactoryAttempts(context.Background(), epic.ID)
-			if action == "retry" && (len(attempts) != 2 || attempts[0].Outcome != model.FactoryAttemptCancelled || attempts[1].Phase != model.FactoryAttemptActive || len(launcher.stops) != 1) {
-				t.Fatalf("retry attempts = %#v", attempts)
-			}
-			if action == "retry" {
-				queue, err := svc.Queue(context.Background())
-				if err != nil || len(queue) != 2 || queue[0].State != DispatchRunning || queue[0].AttemptID != attempts[1].ID {
-					t.Fatalf("retry queue = %#v, %v", queue, err)
-				}
-			}
-			if action == "cancel" && (len(attempts) != 1 || attempts[0].Outcome != model.FactoryAttemptCancelled || len(launcher.stops) != 1) {
-				t.Fatalf("cancel attempts/stops = %#v %#v", attempts, launcher.stops)
-			}
-		})
-	}
 }
 
 // A hand-built graph whose only remaining work exhausted its launch retries

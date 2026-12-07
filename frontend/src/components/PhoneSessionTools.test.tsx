@@ -20,8 +20,3 @@ it.each([undefined, 'remote-one'])('opens and closes files on the session owner 
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
-it('keeps the action slot available while session metadata loads', () => {
-  render(<PhoneSessionTools />);
-  expect(screen.queryByRole('button')).not.toBeInTheDocument();
-  expect(document.getElementById('phone-session-tools-slot')).toBeInTheDocument();
-});

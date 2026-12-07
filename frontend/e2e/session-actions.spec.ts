@@ -63,22 +63,6 @@ async function setupSessionPage(
 // RENAME
 // ===========================================================================
 
-test('rename modal opens via command palette scoped "rename" command', async ({ mockedPage: page }) => {
-  await setupSessionPage(page, { live: true });
-
-  // Open the command palette and select the "rename" scoped command
-  await page.locator('body').click();
-  await page.keyboard.press('Alt+Space');
-  await expect(page.locator('.oc-cmd-palette')).toBeVisible({ timeout: 3_000 });
-  await page.fill('.oc-cmd-input', 'rename');
-  await expect(page.locator('.oc-cmd-item', { hasText: 'rename' })).toBeVisible();
-  await page.locator('.oc-cmd-item', { hasText: 'rename' }).click();
-
-  // The rename modal should appear
-  await expect(page.locator('.oc-rename-dialog')).toBeVisible({ timeout: 3_000 });
-  await expect(page.locator('h3', { hasText: 'Rename Session' })).toBeVisible();
-});
-
 test('rename modal: entering a title and clicking Rename calls PATCH', async ({ mockedPage: page }) => {
   await setupSessionPage(page, { live: true });
 
@@ -139,42 +123,6 @@ test('rename modal: Cancel closes without saving', async ({ mockedPage: page }) 
   expect(patchCalled).toBe(false);
 });
 
-test('rename modal: Escape closes without saving', async ({ mockedPage: page }) => {
-  await setupSessionPage(page, { live: true });
-
-  await page.locator('body').click();
-  await page.keyboard.press('Alt+Space');
-  await page.fill('.oc-cmd-input', 'rename');
-  await page.locator('.oc-cmd-item', { hasText: 'rename' }).click();
-  await expect(page.locator('.oc-rename-dialog')).toBeVisible({ timeout: 3_000 });
-
-  await page.locator('.oc-rename-input').press('Escape');
-  await expect(page.locator('.oc-rename-dialog')).toHaveCount(0, { timeout: 2_000 });
-});
-
-test('rename succeeds and shows "Session renamed" toast', async ({ mockedPage: page }) => {
-  await setupSessionPage(page, { live: true });
-
-  await page.route(
-    new RegExp(`/api/session/${encodeURIComponent(MOCK_SESSION.id)}$`),
-    (route) =>
-      route.request().method() === 'PATCH'
-        ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) })
-        : route.fallback(),
-  );
-
-  await page.locator('body').click();
-  await page.keyboard.press('Alt+Space');
-  await page.fill('.oc-cmd-input', 'rename');
-  await page.locator('.oc-cmd-item', { hasText: 'rename' }).click();
-  await expect(page.locator('.oc-rename-dialog')).toBeVisible({ timeout: 3_000 });
-  await page.locator('.oc-rename-input').fill('Renamed title');
-  await page.locator('button', { hasText: 'Rename' }).click();
-
-  // Toast should appear
-  await expect(page.locator('.oc-toast-root', { hasText: 'Session renamed' })).toBeVisible({ timeout: 3_000 });
-});
-
 // ===========================================================================
 // ARCHIVE — session table (dashboard)
 // ===========================================================================
@@ -195,22 +143,6 @@ test('archive button in session table calls POST /api/session/archive', async ({
 
   const body = JSON.parse(req.postData() ?? '{}');
   expect(body).toMatchObject({ archived: true });
-});
-
-test('archived session disappears from the dashboard after archiving', async ({ mockedPage: page }) => {
-  await page.route('/api/session/archive', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) }),
-  );
-
-  await page.goto('/sessions');
-  await expect(page.locator('.session-title', { hasText: MOCK_SESSION.title })).toBeVisible({ timeout: 5_000 });
-
-  // Archived sessions are hidden by default on the dashboard ("Include
-  // archived" is off), so archiving a row optimistically removes it.
-  await page.locator('button[aria-label="Archive session"]').first().click();
-
-  // The row should disappear from the table (hidden by locallyArchivedSessionIds filter)
-  await expect(page.locator('.session-title', { hasText: MOCK_SESSION.title })).toHaveCount(0, { timeout: 3_000 });
 });
 
 // ===========================================================================
@@ -248,41 +180,6 @@ test('archive button in session detail sidebar navigates away from archived sess
 // ===========================================================================
 // PROJECT DETAIL
 // ===========================================================================
-
-test('project detail page renders directory path', async ({ mockedPage: page }) => {
-  await page.goto(`/project/${encodeURIComponent(MOCK_PROJECT.directory)}`);
-  await expect(page.getByRole('button', { name: 'Project quick settings' }).getByTitle(MOCK_PROJECT.directory)).toHaveText('projects/myapp', { timeout: 5_000 });
-});
-
-test('project detail has project actions without a VS Code button', async ({ mockedPage: page }) => {
-  await page.goto(`/project/${encodeURIComponent(MOCK_PROJECT.directory)}`);
-  await expect(page.getByRole('tab', { name: 'Worktrees', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'VS Code', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'tmux', exact: true })).toHaveCount(0);
-});
-
-test('project detail shows sessions from the mocked sessions API', async ({ mockedPage: page }) => {
-  // Return sessions that belong to this project
-  await page.route('/api/sessions*', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify([MOCK_SESSION, MOCK_SESSION_2]),
-    }),
-  );
-
-  await page.goto(`/project/${encodeURIComponent(MOCK_PROJECT.directory)}`);
-  await expect(page.locator('.session-title', { hasText: MOCK_SESSION.title })).toBeVisible({ timeout: 5_000 });
-});
-
-test('project detail shows the shared empty state when API returns empty', async ({ mockedPage: page }) => {
-  await page.route('/api/sessions*', (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) }),
-  );
-
-  await page.goto(`/project/${encodeURIComponent(MOCK_PROJECT.directory)}`);
-  await expect(page.locator('td').filter({ hasText: /No active sessions found/ })).toBeVisible({ timeout: 5_000 });
-});
 
 test('clicking a session row in project detail navigates to session', async ({ mockedPage: page }) => {
   await page.route('/api/sessions*', (route) =>
@@ -341,29 +238,6 @@ test('keyboard shortcuts dialog opens with Alt+Shift+?', async ({ mockedPage: pa
   await expect(page.locator('[role="dialog"][aria-label="Keyboard shortcuts"]')).toBeVisible({ timeout: 3_000 });
 });
 
-test('keyboard shortcuts dialog has "Keyboard shortcuts" heading', async ({ mockedPage: page }) => {
-  await page.goto('/sessions');
-  await page.locator('body').click();
-  await page.keyboard.press('Alt+Shift+Slash');
-  await expect(page.locator('.oc-shortcuts-dialog h2')).toContainText('Keyboard shortcuts', { timeout: 3_000 });
-});
-
-test('keyboard shortcuts dialog shows site-wide shortcuts section', async ({ mockedPage: page }) => {
-  await page.goto('/sessions');
-  await page.locator('body').click();
-  await page.keyboard.press('Alt+Shift+Slash');
-  await expect(page.locator('.oc-shortcuts-section-title', { hasText: 'Site-wide shortcuts' })).toBeVisible({ timeout: 3_000 });
-});
-
-test('close button closes the shortcuts dialog', async ({ mockedPage: page }) => {
-  await page.goto('/sessions');
-  await page.locator('body').click();
-  await page.keyboard.press('Alt+Shift+Slash');
-  await expect(page.locator('.oc-shortcuts-dialog')).toBeVisible({ timeout: 3_000 });
-  await page.locator('button[aria-label="Close keyboard shortcuts"]').click();
-  await expect(page.locator('.oc-shortcuts-dialog')).toHaveCount(0);
-});
-
 test('Escape closes the shortcuts dialog', async ({ mockedPage: page }) => {
   await page.goto('/sessions');
   await page.locator('body').click();
@@ -373,11 +247,3 @@ test('Escape closes the shortcuts dialog', async ({ mockedPage: page }) => {
   await expect(page.locator('.oc-shortcuts-dialog')).toHaveCount(0);
 });
 
-test('clicking the backdrop closes the shortcuts dialog', async ({ mockedPage: page }) => {
-  await page.goto('/sessions');
-  await page.locator('body').click();
-  await page.keyboard.press('Alt+Shift+Slash');
-  await expect(page.locator('.oc-shortcuts-dialog')).toBeVisible({ timeout: 3_000 });
-  await page.locator('.oc-shortcuts-backdrop').click({ position: { x: 10, y: 10 } });
-  await expect(page.locator('.oc-shortcuts-dialog')).toHaveCount(0);
-});

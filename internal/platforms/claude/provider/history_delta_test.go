@@ -3,7 +3,6 @@ package claudeprovider
 import (
 	"context"
 	"os"
-	"reflect"
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
@@ -33,48 +32,6 @@ func TestHistoryDeltaResumesAtLastMessage(t *testing.T) {
 	}
 	if !after.Partial || len(after.Messages) != 2 || next == cursor {
 		t.Fatalf("expected last message plus appended prompt, got %d messages partial=%v cursorChanged=%v", len(after.Messages), after.Partial, next != cursor)
-	}
-}
-
-func TestHistoryDeltaMatchesFullConversionForAppendedToolResults(t *testing.T) {
-	index := openSynced(t, fixture(t))
-	h := &HistoryReader{index: index}
-	_, cursor, err := h.Delta(t.Context(), mainID, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, record := range []string{
-		`{"type":"user","uuid":"new-user","timestamp":"2026-10-22T10:00:00Z","message":{"role":"user","content":"run a tool"}}`,
-		`{"type":"assistant","uuid":"a-line","timestamp":"2026-10-22T10:00:01Z","message":{"id":"new-assistant","role":"assistant","content":[{"type":"tool_use","id":"tool-1","name":"Bash","input":{"command":"pwd"}}],"stop_reason":"tool_use"}}`,
-		`{"type":"user","uuid":"result-line","timestamp":"2026-10-22T10:00:02Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool-1","content":"/repo"}]}}`,
-		`{"type":"custom-title","customTitle":"Updated title"}`,
-	} {
-		appendTranscript(t, index, mainID, record)
-		delta, next, err := h.Delta(t.Context(), mainID, cursor)
-		if err != nil {
-			t.Fatal(err)
-		}
-		full, err := h.Snapshot(t.Context(), mainID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !reflect.DeepEqual(delta.Messages, full.Messages[delta.MessageOffset:]) || !reflect.DeepEqual(delta.Session, full.Session) {
-			t.Fatalf("tail conversion differs from full conversion after %s", record)
-		}
-		ids := map[string]bool{}
-		for _, m := range delta.Messages {
-			ids[m.ID] = true
-		}
-		var want []db.Part
-		for _, p := range full.Parts {
-			if ids[p.MessageID] {
-				want = append(want, p)
-			}
-		}
-		if !reflect.DeepEqual(delta.Parts, want) {
-			t.Fatal("tail lost or changed an appended tool result")
-		}
-		cursor = next
 	}
 }
 

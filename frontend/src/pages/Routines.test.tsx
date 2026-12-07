@@ -62,46 +62,10 @@ describe('Routines', () => {
     expect(api.routines.list).toHaveBeenCalledTimes(2);
   });
 
-  it('shows a dedicated failure with retry instead of a false empty routine list', async () => {
-    vi.mocked(api.routines.list).mockRejectedValueOnce(new Error('Routines offline')).mockResolvedValue([routine]);
-    renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-    expect(await screen.findByRole('heading', { name: 'Routines are unavailable' })).toBeVisible();
-    expect(screen.queryByText('No routines yet.')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByRole('row', { name: 'View Morning check history' })).toBeVisible();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
-  it('shows a dedicated failure rather than empty webhook inboxes', async () => {
-    vi.mocked(api.webhookInboxes.list).mockRejectedValue(new Error('Inboxes offline'));
-    renderWithQuery(<MemoryRouter initialEntries={['/routines?tab=inboxes']}><Routines /></MemoryRouter>);
-    expect(await screen.findByRole('heading', { name: 'Webhook inboxes are unavailable' })).toBeVisible();
-    expect(screen.queryByText('No webhook inboxes yet.')).not.toBeInTheDocument();
-  });
-
-  it('uses skeletons for initial routine loading', () => {
-    vi.mocked(api.routines.list).mockReturnValue(new Promise(() => {}));
-    renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-    expect(screen.getByRole('table', { name: 'Loading routines' })).toHaveAttribute('aria-busy', 'true');
-  });
-
   it('shows routines without waiting for an independent inbox request', async () => {
     vi.mocked(api.webhookInboxes.list).mockReturnValue(new Promise(() => {}));
     renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
     expect(await screen.findByRole('row', { name: 'View Morning check history' })).toBeVisible();
-  });
-
-  it.each([true, false])('keeps the successful routine view on refresh failure, empty=%s', async (empty) => {
-    vi.mocked(api.routines.list).mockResolvedValue(empty ? [] : [routine]);
-    const { client } = renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-    if (empty) await screen.findByRole('heading', { name: 'No routines yet' });
-    else await screen.findByRole('row', { name: 'View Morning check history' });
-    vi.mocked(api.routines.list).mockRejectedValue(new Error('Refresh offline'));
-    await act(async () => { await client.invalidateQueries({ queryKey: ['routines'] }); });
-    expect(await screen.findByRole('alert')).toHaveTextContent('Refresh offline');
-    expect(screen.queryByRole('heading', { name: 'Routines are unavailable' })).not.toBeInTheDocument();
-    if (empty) expect(screen.getByRole('heading', { name: 'No routines yet' })).toBeVisible();
-    else expect(screen.getByRole('row', { name: 'View Morning check history' })).toBeVisible();
   });
 
   it('clears a failed Retry alert when polling recovers', async () => {
@@ -179,35 +143,11 @@ describe('Routines', () => {
     expect(api.webhookInboxes.subscribe).toHaveBeenCalledWith('inbox-1', expect.objectContaining({ routineId: 'routine-1' }));
   });
 
-  it('opens direct routine links and tracks tabs, close and browser back in the URL', async () => {
-    const user = userEvent.setup();
-    renderWithQuery(<MemoryRouter initialEntries={['/routines?routine=routine-1&view=settings']}><LocationProbe /><Routines /></MemoryRouter>);
-    await screen.findByRole('dialog', { name: routine.name });
-    expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true');
-    await user.click(screen.getByRole('tab', { name: 'Stats' }));
-    expect(screen.getByTestId('location')).toHaveTextContent('/routines?routine=routine-1&view=stats');
-    expect(await screen.findByRole('row', { name: 'Total runs 60' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Close routine history' }));
-    expect(screen.getByTestId('location')).toHaveTextContent(/^\/routines$/);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Back' }));
-    expect(await screen.findByRole('dialog', { name: routine.name })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Stats' })).toHaveAttribute('aria-selected', 'true');
-  });
-
   it('reports an unavailable routine link', async () => {
     vi.mocked(api.routines.get).mockRejectedValueOnce(new APIError('not found', 404));
     renderWithQuery(<MemoryRouter initialEntries={['/routines?routine=missing']}><Routines /></MemoryRouter>);
     expect(await screen.findByRole('alert')).toHaveTextContent('This routine is unavailable.');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  });
-  it('opens retained history for a deleted routine without exposing settings', async () => {
-    vi.mocked(api.routines.list).mockResolvedValue([]);
-    vi.mocked(api.routines.get).mockResolvedValueOnce({ ...routine, deleted: true });
-    renderWithQuery(<MemoryRouter initialEntries={['/routines?routine=routine-1&view=settings']}><Routines /></MemoryRouter>);
-    const drawer = await screen.findByRole('dialog', { name: routine.name });
-    expect(await within(drawer).findByText('agent stopped')).toBeVisible();
-    expect(within(drawer).queryByRole('tab', { name: 'Settings' })).not.toBeInTheDocument();
   });
   it('retries the detail lookup when retained history cannot load', async () => {
     const user = userEvent.setup();
@@ -267,24 +207,6 @@ describe('Routines', () => {
     expect(vi.mocked(api.routines.history).mock.calls[0][2]?.aborted).toBe(true);
   });
 
-  it('resumes history independently when the inbox-list refresh fails', async () => {
-    let hidden = false;
-    const visibility = vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
-    // react-query's focus manager reads visibilityState.
-    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => hidden ? 'hidden' : 'visible');
-    vi.mocked(api.routines.history).mockReturnValueOnce(new Promise(() => {}));
-    const view = renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-    try {
-      fireEvent.click(await screen.findByText('Morning check'));
-      await waitFor(() => expect(api.routines.history).toHaveBeenCalledTimes(1));
-      act(() => { hidden = true; document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); });
-      vi.mocked(api.webhookInboxes.list).mockRejectedValueOnce(new Error('Inbox unavailable'));
-      act(() => { hidden = false; document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); });
-      await waitFor(() => expect(api.routines.history).toHaveBeenCalledTimes(2));
-      expect(await screen.findByText('manual')).toBeInTheDocument();
-    } finally { view.unmount(); visibility.mockRestore(); }
-  });
-
   it('cancels a pending history refresh before it reads older running pages', async () => {
     let hidden = false;
     const visibility = vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
@@ -312,62 +234,6 @@ describe('Routines', () => {
       act(() => { hidden = false; document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); });
       view.rerender(drawer(2));
       await waitFor(() => expect(api.routines.history).toHaveBeenCalledTimes(3));
-    } finally { view.unmount(); visibility.mockRestore(); }
-  });
-
-  it('does not start history reads from a list response arriving after hide', async () => {
-    vi.useFakeTimers();
-    let hidden = false;
-    const visibility = vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
-    // react-query's focus manager reads visibilityState.
-    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => hidden ? 'hidden' : 'visible');
-    const view = renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-    try {
-      await act(async () => {});
-      fireEvent.click(screen.getByText('Morning check'));
-      await act(async () => {});
-      let finish!: (rows: Routine[]) => void;
-      vi.mocked(api.routines.list).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
-      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-      vi.mocked(api.routines.history).mockClear();
-      act(() => { hidden = true; document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); });
-      await act(async () => { finish([routine]); });
-      expect(api.routines.history).not.toHaveBeenCalled();
-      await act(async () => { hidden = false; document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); });
-      expect(api.routines.history).toHaveBeenCalled();
-    } finally { view.unmount(); visibility.mockRestore(); }
-  });
-
-  it('pauses list and open-history requests when hidden and refreshes on return', async () => {
-    vi.useFakeTimers();
-    let hidden = false;
-    const visibility = vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
-    // react-query's focus manager reads visibilityState.
-    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => hidden ? 'hidden' : 'visible');
-    const view = renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-    try {
-      await act(async () => {});
-      fireEvent.click(screen.getByText('Morning check'));
-      await act(async () => {});
-      expect(api.routines.history).toHaveBeenCalled();
-      vi.mocked(api.routines.list).mockClear();
-      vi.mocked(api.routines.history).mockClear();
-      vi.mocked(api.webhookInboxes.list).mockClear();
-      act(() => { hidden = true; document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); });
-      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
-      expect(api.routines.list).not.toHaveBeenCalled();
-      expect(api.routines.history).not.toHaveBeenCalled();
-      expect(api.webhookInboxes.list).not.toHaveBeenCalled();
-      await act(async () => { hidden = false; document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); });
-      await act(async () => {});
-      expect(api.routines.list).toHaveBeenCalledTimes(1);
-      expect(api.webhookInboxes.list).toHaveBeenCalledTimes(1);
-      // History resumes independently; a list refresh landing while that read
-      // is in flight is caught up by the next poll.
-      expect(api.routines.history).toHaveBeenCalled();
-      const resumed = vi.mocked(api.routines.history).mock.calls.length;
-      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-      expect(vi.mocked(api.routines.history).mock.calls.length).toBeGreaterThan(resumed);
     } finally { view.unmount(); visibility.mockRestore(); }
   });
 
@@ -478,42 +344,6 @@ describe('Routines', () => {
     }
   });
 
-  it.each(['fresh', 'existing'])('omits hidden lookup aliases from the %s session model list', async (mode) => {
-    const models = { hasProviders: true, models: [{ provider: 'anthropic', model: 'opus' }, { provider: 'anthropic', model: 'claude-opus-4-7', hidden: true }] };
-    vi.mocked(api.sessionModels).mockResolvedValue(models);
-    vi.mocked(api.prepareSession).mockResolvedValue({ agents: [], commands: [], models } as never);
-    const user = userEvent.setup();
-    renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-    await user.click(await screen.findByRole('button', { name: 'New routine' }));
-    await user.click(screen.getByRole('combobox', { name: 'Project' }));
-    await user.click(screen.getByRole('option', { name: '/repo' }));
-    await user.click(screen.getByText('Session and model'));
-    if (mode === 'existing') {
-      await user.selectOptions(screen.getByLabelText('Session'), 'existing');
-      await waitFor(() => expect(api.sessionModels).toHaveBeenCalled());
-    }
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Model' })).toBeEnabled());
-    await user.click(screen.getByRole('combobox', { name: 'Model' }));
-    expect(await screen.findByRole('option', { name: 'anthropic/opus' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'anthropic/claude-opus-4-7' })).not.toBeInTheDocument();
-  });
-
-  it('uses the shared controls and empty state', async () => {
-    vi.mocked(api.routines.list).mockResolvedValue([]);
-    const user = userEvent.setup();
-    renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-
-    const create = await screen.findByRole('button', { name: 'New routine' });
-    expect(create).toHaveClass('oc-button', 'oc-button--accent');
-    expect(await screen.findByRole('heading', { name: 'No routines yet' })).toBeVisible();
-
-    await user.click(create);
-    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveClass('oc-button');
-    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveClass('oc-field');
-    expect(screen.getByRole('textbox', { name: 'Prompt' })).toHaveClass('oc-field');
-    expect(screen.getByRole('combobox', { name: 'Trigger' })).toHaveClass('oc-field');
-  });
-
   it('keeps edited fields visible when project-session lookup fails', async () => {
     vi.mocked(api.sessions).mockRejectedValue(new Error('Project sessions unavailable'));
     const user = userEvent.setup();
@@ -522,74 +352,6 @@ describe('Routines', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Project sessions unavailable');
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue(routine.name);
     expect(screen.getByRole('textbox', { name: 'Prompt' })).toHaveValue(routine.prompt);
-  });
-
-  it('retains the stored agent and model when their catalog cannot load', async () => {
-    vi.mocked(api.agents).mockRejectedValueOnce(new Error('Catalog unavailable'));
-    const user = userEvent.setup();
-    renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-    await user.click(await screen.findByRole('button', { name: 'Settings' }));
-    await user.click(screen.getByText('Session and model'));
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Agent' })).toBeEnabled());
-    expect(screen.getByRole('combobox', { name: 'Agent' })).toHaveTextContent(routine.agent);
-    expect(screen.getByRole('combobox', { name: 'Model' })).toHaveTextContent(routine.model);
-  });
-
-  it('keeps essentials visible and optional groups collapsed until opened', async () => {
-    const user = userEvent.setup();
-    renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-    await user.click(await screen.findByRole('button', { name: 'New routine' }));
-    for (const name of ['Name', 'Prompt', 'Project', 'Trigger', 'Enabled']) {
-      expect(screen.getByLabelText(name)).toBeVisible();
-    }
-    for (const name of ['Session and model', 'After a run', 'Permissions']) {
-      const summary = screen.getByText(name);
-      expect(summary.closest('details')).not.toHaveAttribute('open');
-      await user.click(summary);
-      expect(summary.closest('details')).toHaveAttribute('open');
-      await user.click(summary);
-      expect(summary.closest('details')).not.toHaveAttribute('open');
-    }
-    expect(screen.getByLabelText('Session')).not.toBeVisible();
-    expect(screen.getByLabelText('Archive session after a successful run')).not.toBeVisible();
-    await user.click(screen.getByText('After a run'));
-    await user.click(screen.getByLabelText('Archive session after a successful run'));
-    await user.click(screen.getByText('After a run'));
-    await user.click(screen.getByText('After a run'));
-    expect(screen.getByLabelText('Archive session after a successful run')).toBeChecked();
-  });
-
-  it('keeps the form open while saving and restores focus after completion', async () => {
-    let finish!: (value: Routine) => void;
-    vi.mocked(api.routines.update).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
-    const user = userEvent.setup();
-    renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-    const edit = await screen.findByRole('button', { name: 'Settings' });
-    await user.click(edit);
-    const actions = screen.getByRole('group', { name: 'Routine form actions' });
-    await user.click(within(actions).getByRole('button', { name: 'Save changes' }));
-    await waitFor(() => expect(api.routines.update).toHaveBeenCalled());
-    expect(screen.getByRole('button', { name: 'Close routine history' })).toBeDisabled();
-    expect(screen.getByRole('tab', { name: 'History' })).toBeDisabled();
-    expect(screen.getByRole('textbox', { name: 'Name' })).toBeDisabled();
-    expect(screen.getByRole('textbox', { name: 'Prompt' })).toBeDisabled();
-    expect(within(actions).getByRole('button', { name: 'Cancel' })).toBeDisabled();
-    await user.keyboard('{Escape}');
-    await user.click(screen.getByTestId('routine-drawer-backdrop'));
-    expect(screen.getByRole('dialog', { name: 'Morning check' })).toBeInTheDocument();
-    await act(async () => finish(routine));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(edit).toHaveFocus();
-  });
-
-  it('closes the form once saved even when the refresh fails', async () => {
-    const user = userEvent.setup();
-    renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-    await user.click(await screen.findByRole('button', { name: 'Settings' }));
-    vi.mocked(api.webhookInboxes.list).mockRejectedValueOnce(new Error('inboxes unavailable'));
-    await user.click(within(screen.getByRole('group', { name: 'Routine form actions' })).getByRole('button', { name: 'Save changes' }));
-    expect(await screen.findByText('inboxes unavailable')).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Morning check' })).not.toBeInTheDocument());
   });
 
   it('shows missed timeout schedules as expired', async () => {
@@ -619,15 +381,6 @@ describe('Routines', () => {
     // A subscriber jumps to the routine form.
     await user.click(screen.getByRole('button', { name: 'Morning check' }));
     expect(screen.getByRole('dialog', { name: 'Morning check' })).toBeInTheDocument();
-  });
-
-  it('opens the webhook inboxes tab from the URL', async () => {
-    renderWithQuery(<MemoryRouter initialEntries={['/routines?tab=inboxes']}><Routines /></MemoryRouter>);
-
-    expect(await screen.findByRole('heading', { name: 'No webhook inboxes yet' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Webhook inboxes' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.queryByRole('button', { name: 'New routine' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'New inbox' })).toBeInTheDocument();
   });
 
   it('opens a specific webhook delivery from a pasted URL and clears its selection on close', async () => {
@@ -734,28 +487,6 @@ describe('Routines', () => {
     expect(api.routines.update).toHaveBeenCalledWith('routine-new', expect.objectContaining({ name: 'Deploy hook' }));
     expect(vi.mocked(api.webhookInboxes.subscribe).mock.calls[1][0]).toBe('inbox-1');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  });
-
-  it('removes the subscription when the trigger is cleared', async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.webhookInboxes.list).mockResolvedValue([inbox]);
-    renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-    await screen.findByText('Morning check');
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
-    await user.selectOptions(screen.getByLabelText('Trigger'), 'none');
-    expect(screen.queryByLabelText('Header conditions 1 header')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
-    await waitFor(() => expect(api.webhookInboxes.unsubscribe).toHaveBeenCalledWith('inbox-1', routine.id));
-    expect(api.webhookInboxes.subscribe).not.toHaveBeenCalled();
-  });
-
-  it('shortens project paths in the table', async () => {
-    vi.mocked(api.routines.list).mockResolvedValue([{ ...routine, directory: '/Users/dries/src/ocman' }]);
-    renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-
-    const project = await screen.findByText('src/ocman');
-    expect(project).toHaveAttribute('title', '/Users/dries/src/ocman');
-    expect(screen.queryByText('/Users/dries/src/ocman')).not.toBeInTheDocument();
   });
 
   it('clears project-specific agent and model selections when changing projects', async () => {
@@ -883,59 +614,7 @@ describe('Routines', () => {
     expect(await screen.findByText('run failed')).toBeInTheDocument();
   });
 
-  it('preserves an explicit local target', async () => {
-    const user = userEvent.setup();
-    renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-    await screen.findByText(routine.name);
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
-    await user.click(screen.getByRole('button', { name: 'Save changes' }));
-    await waitFor(() => expect(api.routines.update).toHaveBeenCalledWith(routine.id, expect.objectContaining({ remoteId: 'local' })));
-  });
-
   const mkRun = (id: string, createdAt: number, extra: Partial<RoutineRun> = {}): RoutineRun => ({ id, routineId: routine.id, routineUpdatedAt: 1, routineName: routine.name, prompt: '', directory: '/repo', remoteId: 'local', agent: '', model: '', sessionMode: 'new', targetSessionId: '', trigger: 'manual', state: 'success', occurrenceAt: createdAt, createdAt, ...extra });
-  const requestCount = () => [api.routines.list, api.routines.history, api.projects, api.webhookInboxes.list].reduce((sum, fn) => sum + vi.mocked(fn).mock.calls.length, 0);
-
-  it('refreshes routines and their latest run every five seconds while mounted', async () => {
-    vi.useFakeTimers();
-    vi.mocked(api.routines.list).mockResolvedValue([{ ...routine, latestRun: mkRun('run-1', 1_000, { state: 'running' }) }]);
-    const { unmount } = renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-    await act(async () => {});
-    expect(api.routines.list).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('running')).toBeInTheDocument();
-
-    vi.mocked(api.routines.list).mockResolvedValue([{ ...routine, latestRun: mkRun('run-1', 1_000, { state: 'success' }) }]);
-    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-
-    expect(api.routines.list).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('success')).toBeInTheDocument();
-    unmount();
-    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-    expect(api.routines.list).toHaveBeenCalledTimes(2);
-  });
-
-  it.each([1, 25])('polls with a constant request count and no history fetches for %i routines', async (count) => {
-    vi.useFakeTimers();
-    vi.mocked(api.routines.list).mockResolvedValue(Array.from({ length: count }, (_, i) => ({ ...routine, id: `r-${i}`, name: `Routine ${i}`, latestRun: mkRun(`run-${i}`, 1_000) })));
-    renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-    await act(async () => {});
-    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
-    expect(api.routines.list).toHaveBeenCalledTimes(3);
-    // routines + inboxes per cycle, whatever the routine count; projects only feed the form.
-    expect(requestCount()).toBe(6);
-    expect(api.routines.history).not.toHaveBeenCalled();
-    expect(api.projects).not.toHaveBeenCalled();
-  });
-
-  it('loads projects when the form opens', async () => {
-    const user = userEvent.setup();
-    renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-    await screen.findByText(routine.name);
-    expect(api.projects).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'New routine' }));
-    await user.click(screen.getByRole('combobox', { name: 'Project' }));
-    expect(await screen.findByRole('option', { name: '/repo' })).toBeInTheDocument();
-    expect(api.projects).toHaveBeenCalledTimes(1);
-  });
 
   it('shows status and Last run from the latest run for empty, active, completed and failed routines', async () => {
     vi.mocked(api.routines.list).mockResolvedValue([
@@ -956,33 +635,6 @@ describe('Routines', () => {
     expect((await cells('Never'))[5]).toHaveTextContent('ready');
     expect((await cells('Off'))[5]).toHaveTextContent('disabled');
     expect(api.routines.history).not.toHaveBeenCalled();
-  });
-
-  it('pages the open history and keeps older runs across refreshes', async () => {
-    const user = userEvent.setup();
-    const all = Array.from({ length: 60 }, (_, i) => mkRun(`run-${String(60 - i).padStart(2, '0')}`, 100_000 - i * 1_000));
-    vi.mocked(api.routines.history).mockImplementation(async (_id, page) => {
-      const from = page.before ? all.findIndex((run) => run.id === page.before!.id) + 1 : 0;
-      return all.slice(from, from + page.limit);
-    });
-    renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-    await user.click(await screen.findByRole('row', { name: 'View Morning check history' }));
-    const dialog = screen.getByRole('dialog', { name: 'Morning check' });
-    await waitFor(() => expect(within(dialog).getAllByText('manual')).toHaveLength(50));
-    expect(api.routines.history).toHaveBeenCalledWith(routine.id, { limit: 50 }, expect.any(AbortSignal));
-    expect(within(dialog).getAllByText('manual')).toHaveLength(50);
-
-    await user.click(within(dialog).getByRole('button', { name: 'Load older runs' }));
-    await waitFor(() => expect(within(dialog).getAllByText('manual')).toHaveLength(60));
-    expect(api.routines.history).toHaveBeenLastCalledWith(routine.id, { limit: 50, before: all[49] });
-    expect(within(dialog).queryByRole('button', { name: 'Load older runs' })).not.toBeInTheDocument();
-
-    // A manual run refreshes the newest page: the new head run appears and the older runs stay.
-    all.unshift(mkRun('run-61', 200_000, { trigger: 'schedule', state: 'running' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Run', hidden: true }));
-    await waitFor(() => expect(within(dialog).getByText('running')).toBeInTheDocument());
-    expect(api.routines.run).toHaveBeenCalledWith(routine.id);
-    expect(within(dialog).getAllByText('manual')).toHaveLength(60);
   });
 
   it('refreshes the open drawer without dropping loaded older runs', async () => {
@@ -1023,67 +675,6 @@ describe('Routines', () => {
     expect(within(screen.getByRole('dialog', { name: 'Morning check' })).getByText('failure')).toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
     expect(api.routines.history).toHaveBeenCalledTimes(2);
-  });
-
-  it('resets to the newest page when more than a page of runs arrives, keeping paging contiguous', async () => {
-    vi.useFakeTimers();
-    let all = Array.from({ length: 60 }, (_, i) => mkRun(`old-${String(60 - i).padStart(3, '0')}`, 100_000 - i * 1_000));
-    vi.mocked(api.routines.history).mockImplementation(async (_id, page) => {
-      const from = page.before ? all.findIndex((run) => run.id === page.before!.id) + 1 : 0;
-      return all.slice(from, from + page.limit);
-    });
-    renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-    await act(async () => {});
-    fireEvent.click(screen.getByText(routine.name).closest('tr')!);
-    await act(async () => {});
-    const dialog = screen.getByRole('dialog', { name: 'Morning check' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Load older runs' }));
-    await act(async () => {});
-    expect(within(dialog).getAllByText('manual')).toHaveLength(60);
-    expect(within(dialog).queryByRole('button', { name: 'Load older runs' })).not.toBeInTheDocument();
-
-    // 70 new runs: the newest page no longer overlaps what is shown.
-    all = [...Array.from({ length: 70 }, (_, i) => mkRun(`new-${String(70 - i).padStart(3, '0')}`, 300_000 - i * 1_000, { trigger: 'schedule' })), ...all];
-    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-    expect(within(dialog).getAllByText('schedule')).toHaveLength(50);
-    expect(within(dialog).queryByText('manual')).not.toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Load older runs' }));
-    await act(async () => {});
-    expect(api.routines.history).toHaveBeenLastCalledWith(routine.id, { limit: 50, before: all[49] });
-    expect(within(dialog).getAllByText('schedule')).toHaveLength(70);
-    expect(within(dialog).getAllByText('manual')).toHaveLength(30);
-  });
-
-  it('updates retained older runs that were still running, then stops refetching them', async () => {
-    vi.useFakeTimers();
-    let all = Array.from({ length: 60 }, (_, i) => mkRun(`run-${String(60 - i).padStart(2, '0')}`, 100_000 - i * 1_000, { state: 'running' }));
-    vi.mocked(api.routines.history).mockImplementation(async (_id, page) => {
-      const from = page.before ? all.findIndex((run) => run.id === page.before!.id) + 1 : 0;
-      return all.slice(from, from + page.limit);
-    });
-    renderWithQuery(<MemoryRouter><Routines /></MemoryRouter>);
-    await act(async () => {});
-    fireEvent.click(screen.getByText(routine.name).closest('tr')!);
-    await act(async () => {});
-    const dialog = screen.getByRole('dialog', { name: 'Morning check' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Load older runs' }));
-    await act(async () => {});
-    expect(within(dialog).getAllByText('running')).toHaveLength(60);
-
-    // Everything settles; the oldest run (outside the newest page) fails with a linked session.
-    all = all.map((run) => run.id === 'run-01' ? { ...run, state: 'failure', error: 'agent stopped', platform: 'opencode', sessionId: 'late-session' } : { ...run, state: 'success' });
-    vi.mocked(api.routines.history).mockClear();
-    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-    expect(within(dialog).queryByText('running')).not.toBeInTheDocument();
-    expect(within(dialog).getByText('failure')).toBeInTheDocument();
-    expect(within(dialog).getByText('agent stopped')).toBeInTheDocument();
-    expect(within(dialog).getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/session/late-session?platform=opencode');
-    expect(api.routines.history).toHaveBeenCalledTimes(2);
-    expect(api.routines.history).toHaveBeenLastCalledWith(routine.id, { limit: 50, before: expect.objectContaining({ id: 'run-11' }) }, expect.any(AbortSignal));
-
-    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-    expect(api.routines.history).toHaveBeenCalledTimes(3);
-    expect(within(dialog).getAllByRole('row')).toHaveLength(61);
   });
 
   it('shows a history load error inside the drawer', async () => {

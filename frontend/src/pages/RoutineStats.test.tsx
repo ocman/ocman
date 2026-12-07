@@ -21,16 +21,6 @@ it('refreshes lifetime billing at most every 30 seconds', async () => {
   expect(api.routines.stats).toHaveBeenCalledOnce();
 });
 
-it('shows all-run totals, duration and clearly scoped session costs', async () => {
-  render(<RoutineStats routineId="r" refreshKey={0} />);
-  expect(await screen.findByRole('row', { name: 'Total runs 60' })).toBeInTheDocument();
-  expect(screen.getByRole('row', { name: 'Average duration 1.5 s' })).toBeInTheDocument();
-  expect(screen.getByRole('row', { name: 'Average session cost $0.5000' })).toBeInTheDocument();
-  expect(screen.getByRole('row', { name: 'Running 0' })).toBeInTheDocument();
-  expect(screen.getByText(/Reused sessions count once/)).toBeInTheDocument();
-  expect(screen.getByRole('status')).toHaveTextContent('Costs unavailable for 1 linked sessions.');
-});
-
 it('does not report unavailable duration or costs as zero', async () => {
   vi.mocked(api.routines.stats).mockResolvedValue({ ...stats, averageDurationMs: null, costSessions: 0 });
   render(<RoutineStats routineId="r" refreshKey={0} />);

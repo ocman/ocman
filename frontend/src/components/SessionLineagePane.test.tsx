@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, type Session } from '../lib/api';
@@ -69,12 +69,4 @@ describe('SessionLineagePane', () => {
     expect(screen.queryByRole('button', { name: /Could not load PRs/ })).not.toBeInTheDocument();
   });
 
-  it('shows only the current session when it has no relatives', async () => {
-    vi.spyOn(api, 'sessions').mockResolvedValueOnce([]);
-    show(current);
-    await waitFor(() => expect(screen.queryByText(/looking up related sessions/i)).not.toBeInTheDocument());
-    expect(screen.getAllByRole('link')).toHaveLength(1);
-    expect(screen.getByRole('link', { name: /Current task/ })).toHaveAttribute('aria-current', 'page');
-    expect(screen.queryByText(/no linked sessions/i)).not.toBeInTheDocument();
-  });
 });

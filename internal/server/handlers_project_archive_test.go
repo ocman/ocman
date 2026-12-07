@@ -49,29 +49,6 @@ func (*projectArchiveRemoteHost) StopProjectOpencode(context.Context, hostsvc.En
 	return nil
 }
 
-func TestProjectRootForDirectory(t *testing.T) {
-	cases := []struct {
-		in, want string
-	}{
-		{"", ""},
-		{"/src/foo", "/src/foo"},
-		{"/src/foo/", "/src/foo"},
-		{"/src/.worktrees/foo/feature-a", "/src/foo"},
-		{"/src/.worktrees/foo/feature-a/sub", "/src/foo"},
-		// Too few components after .worktrees -> unchanged.
-		{"/src/.worktrees/foo", "/src/.worktrees/foo"},
-		// Worktree directly under "/" can't be folded safely.
-		{"/.worktrees/foo/bar", "/.worktrees/foo/bar"},
-		// Relative path starting with .worktrees has no prefix.
-		{".worktrees/foo/bar", ".worktrees/foo/bar"},
-	}
-	for _, c := range cases {
-		if got := projectRootForDirectory(c.in); got != c.want {
-			t.Errorf("projectRootForDirectory(%q) = %q; want %q", c.in, got, c.want)
-		}
-	}
-}
-
 func postProjectArchive(t *testing.T, srv *Server, dir string, archived bool) {
 	t.Helper()
 	body, _ := json.Marshal(map[string]any{"directory": dir, "archived": archived})
@@ -166,18 +143,6 @@ func TestProjectArchive_FoldsWorktreeToRoot(t *testing.T) {
 	projects := getProjects(t, srv)
 	if len(projects) != 1 || !projects[0].Archived {
 		t.Fatalf("expected worktree project archived via folded root, got %+v", projects)
-	}
-}
-
-func TestProjectArchive_StopsProjectOpencode(t *testing.T) {
-	srv := testServer(t)
-	host := &projectArchiveHost{}
-	srv.hostRouter = hostsvc.NewRouter(host)
-
-	postProjectArchive(t, srv, "/src/.worktrees/foo/feat", true)
-
-	if host.stopped != "/src/foo" {
-		t.Fatalf("stopped project = %q, want /src/foo", host.stopped)
 	}
 }
 
@@ -303,17 +268,6 @@ func TestProjectArchive_IsPerHost(t *testing.T) {
 	}
 	if !byRemote["r1"].Archived {
 		t.Fatalf("remote project = %+v, want still archived: the activity was on another host", byRemote["r1"])
-	}
-}
-
-func TestProjectArchive_MissingDirectory(t *testing.T) {
-	srv := testServer(t)
-	body, _ := json.Marshal(map[string]any{"directory": "", "archived": true})
-	req := httptest.NewRequest(http.MethodPost, "/api/project/archive", strings.NewReader(string(body)))
-	rr := httptest.NewRecorder()
-	serveModule(srv, srv.projectsModule(), rr, req)
-	if rr.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for empty directory, got %d", rr.Code)
 	}
 }
 

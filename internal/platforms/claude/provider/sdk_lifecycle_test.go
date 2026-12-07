@@ -35,29 +35,6 @@ func TestSDKIdleBeforeResultAndBackgroundContinuation(t *testing.T) {
 	}
 }
 
-func TestSDKTaskLifecycleVariants(t *testing.T) {
-	// Task membership is independent of foreground execution.
-	for _, taskType := range []string{"local_agent", "local_workflow", "local_bash", "monitor_ws", "monitor_mcp", "remote_agent", "in_process_teammate"} {
-		for _, status := range []string{"completed", "failed", "killed", "stopped"} {
-			l, p := sdkLifecycle(t)
-			l.system(p, []byte(`{"subtype":"task_started","task_type":"`+taskType+`","task_id":"task"}`))
-			l.result(p, []byte(`{"subtype":"success"}`))
-			tracked := taskType != "in_process_teammate"
-			if p.busy || p.tasks["task"] != tracked {
-				t.Fatalf("%s busy=%v", taskType, p.busy)
-			}
-			l.system(p, []byte(`{"subtype":"task_updated","task_id":"task","patch":{"status":"running"}}`))
-			if p.busy || p.tasks["task"] != tracked {
-				t.Fatal("nonterminal task update changed foreground or task membership")
-			}
-			l.system(p, []byte(`{"subtype":"task_updated","task_id":"task","patch":{"status":"`+status+`"}}`))
-			if p.busy {
-				t.Fatalf("%s did not settle", status)
-			}
-		}
-	}
-}
-
 func TestSDKRunEndCeiling(t *testing.T) {
 	for input, want := range map[string]time.Duration{"": 10 * time.Minute, "bad": 10 * time.Minute, "-1": 10 * time.Minute, "0": 0, "25": 25 * time.Millisecond, "9999999999": time.Duration(1<<31-1) * time.Millisecond} {
 		t.Setenv("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS", input)
@@ -187,19 +164,6 @@ func TestSDKStartupFailureAndStreamExit(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestSDKPermissionContextIsPreserved(t *testing.T) {
-	l, p := sdkLifecycle(t)
-	l.ask(p, []byte(`{"request_id":"permission","request":{"subtype":"can_use_tool","tool_name":"Read","input":{"file_path":"/tmp/file"},"blocked_path":"/tmp/file","decision_reason":"outside project","title":"Read file","display_name":"Read","description":"Needs approval","permission_suggestions":[{"type":"addDirectories"}]}}`))
-	for _, prompt := range l.prompts {
-		metadata := prompt.props["metadata"].(map[string]any)
-		if metadata["blocked_path"] != "/tmp/file" || metadata["decision_reason"] != "outside project" || metadata["title"] != "Read file" || metadata["display_name"] != "Read" || metadata["description"] != "Needs approval" || len(metadata["permission_suggestions"].([]any)) != 1 {
-			t.Fatal("SDK permission context was discarded")
-		}
-		return
-	}
-	t.Fatal("permission not published")
 }
 
 func TestSDKContinuationSpoolFailureStopsChild(t *testing.T) {

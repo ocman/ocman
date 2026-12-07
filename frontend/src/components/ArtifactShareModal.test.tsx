@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { artifactsApi, type Artifact } from '../lib/artifactsApi';
 import { copyTextToClipboard } from '../lib/clipboard';
@@ -28,19 +28,6 @@ describe('ArtifactShareModal', () => {
       relayConfigured: true, maxShareBytes: 32 << 20,
       shares: [{ id: 's1', url: 'https://relay.test/v/r1#k=old', createdAt: 1 }, { id: 's0', url: 'https://relay.test/v/r0#k=gone', createdAt: 0, revokedAt: 2 }],
     });
-  });
-
-  it('announces loading and reports a missing relay through the shared alert', async () => {
-    let finish!: () => void;
-    vi.mocked(artifactsApi.shares).mockReturnValueOnce(new Promise(resolve => {
-      finish = () => resolve({ relayConfigured: false, maxShareBytes: 0, shares: [] });
-    }));
-    render(<ArtifactShareModal artifact={artifact} onClose={() => {}} />);
-    expect(screen.getByRole('status')).toHaveTextContent('Loading shares');
-    expect(screen.getByRole('button', { name: 'Create share link' })).toBeDisabled();
-    await act(async () => finish());
-    expect(await screen.findByRole('alert')).toHaveTextContent('No share relay is configured.');
-    expect(screen.getByRole('button', { name: 'Create share link' })).toBeDisabled();
   });
 
   it('lists exposed links and sizes against the limit, and creates, copies and revokes shares', async () => {

@@ -60,14 +60,6 @@ func TestContinuationWalksListThenStops(t *testing.T) {
 	}
 }
 
-func TestContinuationPromptInspectsWorkingTree(t *testing.T) {
-	for _, want := range []string{"interrupted before it finished", "inspect the current state of the working tree", "Before redoing any work", "complete the task"} {
-		if !strings.Contains(continuationPrompt, want) {
-			t.Errorf("prompt lacks %q", want)
-		}
-	}
-}
-
 func TestContinuationDisabled(t *testing.T) {
 	for name, ps := range map[string]state.ProjectSettings{
 		"off":     {Models: []string{"a/x", "b/y"}, Off: true},

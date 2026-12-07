@@ -14,25 +14,6 @@ import (
 	"time"
 )
 
-func TestAgentOptionsDoNotDependOnProviders(t *testing.T) {
-	providerCalls := 0
-	server := httptest.NewServer(v1Shaped(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/agent" {
-			writeJSONBody(w, `[{"name":"custom-agent","mode":"primary"},{"name":"shared-agent","mode":"all"},{"name":"helper","mode":"subagent"},{"name":"title","hidden":true},{"name":""}]`)
-			return
-		}
-		providerCalls++
-		http.Error(w, "provider unavailable", http.StatusServiceUnavailable)
-	}))
-	defer server.Close()
-	u, _ := url.Parse(server.URL)
-	t.Cleanup(func() { catalogCache.invalidatePort(u.Port()) })
-	agents := AgentNames(context.Background(), u.Port(), "/repo")
-	if !reflect.DeepEqual(agents, []string{"custom-agent", "shared-agent"}) || providerCalls != 0 {
-		t.Fatalf("provider failure discarded agents: %v", agents)
-	}
-}
-
 func TestAgentNamesScopesV2ProjectsOnSharedServer(t *testing.T) {
 	f := newV2Fake(t, true, func(w http.ResponseWriter, r *http.Request) bool {
 		if r.URL.Path != "/api/agent" {

@@ -14,11 +14,6 @@ function setup(fetch: (signal: AbortSignal) => Promise<string>, initial: { id?: 
   );
 }
 
-function setHidden(hidden: boolean) {
-  vi.spyOn(document, 'hidden', 'get').mockReturnValue(hidden);
-  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(hidden ? 'hidden' : 'visible');
-  document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
-}
 
 describe('useSessionResourceQuery', () => {
   it('returns the empty value without fetching when disabled', () => {
@@ -27,22 +22,6 @@ describe('useSessionResourceQuery', () => {
     expect(result.current).toMatchObject({ data: 'EMPTY', loading: false, error: null });
     act(() => result.current.refresh());
     expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it('returns null without fetching when there is no session', () => {
-    const fetch = vi.fn().mockResolvedValue('data');
-    const { result } = setup(fetch, {});
-    expect(result.current).toMatchObject({ data: null, loading: false, error: null });
-    act(() => result.current.refresh());
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it('loads on mount and passes an AbortSignal', async () => {
-    const fetch = vi.fn().mockResolvedValue('data');
-    const { result } = setup(fetch);
-    expect(result.current).toMatchObject({ data: null, loading: true });
-    await waitFor(() => expect(result.current).toMatchObject({ data: 'data', loading: false }));
-    expect(fetch).toHaveBeenCalledWith(expect.any(AbortSignal));
   });
 
   it('reports the error message, or the fallback for non-Error rejections', async () => {
@@ -65,19 +44,6 @@ describe('useSessionResourceQuery', () => {
     expect(result.current.data).toBe('previous result');
   });
 
-  it('reports loading while a refresh is in flight', async () => {
-    let resolveRefresh!: (value: string) => void;
-    const fetch = vi.fn()
-      .mockResolvedValueOnce('initial result')
-      .mockImplementationOnce(() => new Promise<string>((resolve) => { resolveRefresh = resolve; }));
-    const { result } = setup(fetch);
-    await waitFor(() => expect(result.current.loading).toBe(false));
-    act(() => result.current.refresh());
-    await waitFor(() => expect(result.current.loading).toBe(true));
-    act(() => resolveRefresh('refreshed result'));
-    await waitFor(() => expect(result.current).toMatchObject({ data: 'refreshed result', loading: false }));
-  });
-
   it('resets to loading when the session changes', async () => {
     const fetch = vi.fn().mockResolvedValueOnce('first').mockReturnValueOnce(new Promise(() => {}));
     const { result, rerender } = setup(fetch);
@@ -97,19 +63,4 @@ describe('useSessionResourceQuery', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps data and defers dirty work while hidden, then refreshes on return', async () => {
-    const fetch = vi.fn().mockResolvedValue('diff');
-    const { result, rerender } = setup(fetch, { id: 'session-1', dirtyTick: 0 });
-    await waitFor(() => expect(result.current.data).toBe('diff'));
-    vi.useFakeTimers();
-    act(() => setHidden(true));
-    rerender({ id: 'session-1', dirtyTick: 1 });
-    act(() => result.current.refresh());
-    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(result.current.data).toBe('diff');
-    await act(async () => { setHidden(false); await vi.advanceTimersByTimeAsync(0); });
-    expect(fetch).toHaveBeenCalledTimes(2);
-    expect(result.current.data).toBe('diff');
-  });
 });

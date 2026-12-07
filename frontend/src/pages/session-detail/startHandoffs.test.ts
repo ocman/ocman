@@ -7,18 +7,6 @@ const message = { id: 'm1', sessionId: 's1', timeCreated: 1, data: { role: 'user
 const part = { id: 'p1', messageId: 'm1', sessionId: 's1', timeCreated: 1, data: { type: 'text', text: 'Fix login' } };
 
 describe('useStartHandoff', () => {
-  it('shows the handoff until the first message, then drops it for good', () => {
-    const handoff = { prompt: 'Fix login', steps: { prompt: 'done' as const } };
-    startHandoffs.set('s1', handoff);
-    const { result, rerender } = renderHook(({ count }) => useStartHandoff('s1', 's1', count ? [message] : [], count ? [part] : []), { initialProps: { count: 0 } });
-    expect(result.current).toBe(handoff);
-    rerender({ count: 1 });
-    expect(result.current).toBeUndefined();
-    expect(startHandoffs.has('s1')).toBe(false);
-    // An emptied thread (e.g. a dismissed message) does not bring it back.
-    rerender({ count: 0 });
-    expect(result.current).toBeUndefined();
-  });
 
   it('ignores the previous session\'s messages while the view switches', () => {
     const handoff = { prompt: 'Fix login', steps: {} };

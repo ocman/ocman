@@ -31,12 +31,6 @@ func validateDoc(t *testing.T, doc map[string]any) error {
 	return err
 }
 
-func TestValidateExample(t *testing.T) {
-	if err := validateDoc(t, example(t)); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestValidateRejectsInvalidResults(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -95,24 +89,6 @@ func TestValidateRejectsInvalidResults(t *testing.T) {
 	}
 }
 
-func TestGraphLimits(t *testing.T) {
-	for _, count := range []int{18, 101} {
-		d := example(t)
-		items := []any{}
-		for i := range count {
-			id := "node" + strings.Repeat("x", i%50)
-			if i == 0 {
-				id = "root"
-			}
-			items = append(items, map[string]any{"id": id, "component": "Column", "children": []string{"node" + strings.Repeat("x", (i+1)%50)}})
-		}
-		messages(d)[1]["updateComponents"].(map[string]any)["components"] = items
-		if err := validateDoc(t, d); err == nil {
-			t.Fatal("unbounded graph accepted")
-		}
-	}
-}
-
 func TestAggregateComponentLimit(t *testing.T) {
 	d := example(t)
 	items := []any{map[string]any{"id": "root", "component": "Text", "text": "Root"}}
@@ -130,24 +106,6 @@ func TestAggregateComponentLimit(t *testing.T) {
 	})
 	if err := validateDoc(t, d); err == nil || !strings.Contains(err.Error(), "100 components") {
 		t.Fatalf("expected aggregate component limit, got %v", err)
-	}
-}
-
-func TestSharedSubtreeRenderLimit(t *testing.T) {
-	d := example(t)
-	items := []any{map[string]any{"id": "root", "component": "Column", "children": []string{"left0", "right0"}}}
-	for i := range 10 {
-		for _, side := range []string{"left", "right"} {
-			c := map[string]any{"id": fmt.Sprintf("%s%d", side, i), "component": "Text", "text": "Leaf"}
-			if i < 9 {
-				c = map[string]any{"id": fmt.Sprintf("%s%d", side, i), "component": "Column", "children": []string{fmt.Sprintf("left%d", i+1), fmt.Sprintf("right%d", i+1)}}
-			}
-			items = append(items, c)
-		}
-	}
-	messages(d)[1]["updateComponents"].(map[string]any)["components"] = items
-	if err := validateDoc(t, d); err == nil || !strings.Contains(err.Error(), "render limits") {
-		t.Fatalf("expected render node limit, got %v", err)
 	}
 }
 

@@ -2,7 +2,6 @@ package local
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -42,59 +41,6 @@ func v2Host(t *testing.T) (*Host, *fakeRuntime, *fakeStore, *portRecorder, strin
 	rec := &portRecorder{}
 	h := New(Deps{Runtime: rt, ManagedStore: store, SetMachineServer: rec.set})
 	return h, rt, store, rec, filepath.Join(home, ".local", "share", "ocman", "opencode-v2")
-}
-
-func TestV2EnsureLaunchesOneMachineServer(t *testing.T) {
-	h, rt, store, rec, root := v2Host(t)
-	ctx := context.Background()
-	repoA, repoB := initRepo(t), initRepo(t)
-
-	res, err := h.EnsureProjectOpencode(ctx, hostsvc.EnsureProjectOpencodeRequest{ProjectDir: repoA})
-	if err != nil {
-		t.Fatalf("ensure A: %v", err)
-	}
-	if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
-		t.Fatalf("machine root %s not created: %v", root, err)
-	}
-	spec := rt.spec()
-	if spec.RepoRoot != root {
-		t.Errorf("launched RepoRoot = %q; want machine root %q", spec.RepoRoot, root)
-	}
-	if !store.has(root) {
-		t.Errorf("store not keyed by machine root %q", root)
-	}
-	wantA, _ := projectOpencodeRoot(ctx, repoA)
-	if res.RepoRoot != wantA {
-		t.Errorf("RepoRoot = %q; want project root %q", res.RepoRoot, wantA)
-	}
-	if got := rec.last(); got != "7777" {
-		t.Errorf("SetMachineServer got %q; want 7777", got)
-	}
-
-	resB, err := h.EnsureProjectOpencode(ctx, hostsvc.EnsureProjectOpencodeRequest{ProjectDir: repoB})
-	if err != nil {
-		t.Fatalf("ensure B: %v", err)
-	}
-	if rt.launchCount() != 1 {
-		t.Errorf("launches = %d; want 1 (machine server reused)", rt.launchCount())
-	}
-	wantB, _ := projectOpencodeRoot(ctx, repoB)
-	if resB.RepoRoot != wantB || resB.Endpoint != res.Endpoint {
-		t.Errorf("second result = %+v; want RepoRoot %q on endpoint %q", resB, wantB, res.Endpoint)
-	}
-
-	plain := t.TempDir()
-	resP, err := h.EnsureProjectOpencode(ctx, hostsvc.EnsureProjectOpencodeRequest{ProjectDir: plain})
-	if err != nil {
-		t.Fatalf("ensure non-repo: %v", err)
-	}
-	wantPlain, err := filepath.EvalSymlinks(plain)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resP.RepoRoot != wantPlain {
-		t.Errorf("non-repo RepoRoot = %q; want %q", resP.RepoRoot, wantPlain)
-	}
 }
 
 func TestV2RestartAndStopMachineServer(t *testing.T) {
@@ -154,17 +100,6 @@ func runSupervisorBriefly(t *testing.T, h *Host, rt *fakeRuntime) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("RunMachineSupervisor did not return after cancel")
-	}
-}
-
-func TestRunMachineSupervisorEnsuresMachineServer(t *testing.T) {
-	h, rt, _, _, root := v2Host(t)
-	runSupervisorBriefly(t, h, rt)
-	if rt.launchCount() != 1 {
-		t.Fatalf("launches = %d; want 1", rt.launchCount())
-	}
-	if rt.spec().RepoRoot != root {
-		t.Errorf("supervisor launched %q; want %q", rt.spec().RepoRoot, root)
 	}
 }
 

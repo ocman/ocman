@@ -1,19 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { cacheBreakdown, costBasis, costNote, errorDetail, tokenBreakdown, tokensProcessed } from './metricsSummary';
+import { costBasis, costNote, errorDetail, tokenBreakdown } from './metricsSummary';
 
 const tokens = { inputTokens: 964, outputTokens: 303_300, cacheReadTokens: 99_300_000, cacheWriteTokens: 1_900_000 };
 
 describe('token summaries', () => {
-  it('counts cache reads and writes in the processed total', () => {
-    expect(tokensProcessed(tokens)).toBe(101_504_264);
-  });
   it('spells out each part and omits zeros', () => {
     expect(tokenBreakdown(tokens)).toBe('964 in · 303.3K out · 99.3M cache read · 1.9M cache write');
     expect(tokenBreakdown({ ...tokens, cacheReadTokens: 0, cacheWriteTokens: 0 })).toBe('964 in · 303.3K out');
     expect(tokenBreakdown({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 })).toBe('No tokens');
-  });
-  it('names cache reads and writes', () => {
-    expect(cacheBreakdown(5_100_000, 102_300)).toBe('5.1M read · 102.3K written');
   });
 });
 

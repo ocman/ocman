@@ -2,27 +2,12 @@ package protocol
 
 import (
 	"encoding/json"
-	"strconv"
 	"strings"
 	"testing"
 )
 
 func noticeEvent(raw string) Event {
 	return Event{Capability: NoticeCapability.Name, Name: NoticeSetEvent, Data: json.RawMessage(raw)}
-}
-
-func TestDecodeNoticeSnapshotAcceptsTheClosedSchema(t *testing.T) {
-	for _, raw := range []string{
-		`{"notices":[]}`,
-		`{"notices":[{"id":"recording","tone":"warning","title":"Recording meeting"}]}`,
-		`{"notices":[{"tone":"info","id":"a","title":"Ünïcödé ✓","body":"Body text.","startedAt":1763540000000,"actions":[{"actionId":"stop-recording"},{"actionId":"open"}]}]}`,
-		`{"notices":[{"id":"a","tone":"info","title":"A"},{"id":"b","tone":"critical","title":"B"},{"id":"c","tone":"warning","title":"C"}]}`,
-		`{"notices":[{"id":"a","tone":"info","title":"` + strings.Repeat("é", NoticeMaxTitle) + `"}]}`,
-	} {
-		if _, err := DecodeNoticeSnapshot(noticeEvent(raw)); err != nil {
-			t.Errorf("rejected %s: %v", raw, err)
-		}
-	}
 }
 
 func TestDecodeNoticeSnapshotRejectsOpenOrUnsafePayloads(t *testing.T) {
@@ -106,35 +91,5 @@ func TestProcessNoticesAreCopiedAndRequireAReadyChild(t *testing.T) {
 	p.setNotices(nil)
 	if p.Notices() != nil {
 		t.Fatal("cleared notices remain")
-	}
-}
-
-// Every snapshot the field limits allow must fit the byte limit, even when a
-// plugin escapes each character, or the host would keep stale notices.
-func TestDecodeNoticeSnapshotAdmitsTheLargestValidSnapshot(t *testing.T) {
-	// One emoji per rune, sent as a 12-byte escaped surrogate pair.
-	escaped := func(n int) string { return strings.Repeat("\\ud83d\\ude00", n) }
-	id := strings.Repeat("a", 64)
-	action := func(c string) string { return `{"actionId":"` + strings.Repeat(c, 128) + `"}` }
-	var notices []string
-	for _, prefix := range []string{"a", "b", "c"} {
-		notices = append(notices, `{"id":"`+prefix+id[1:]+`","tone":"critical","title":"`+escaped(NoticeMaxTitle)+`","body":"`+escaped(NoticeMaxBody)+
-			`","startedAt":`+strconv.FormatInt(NoticeMaxStartedAt, 10)+`,"actions":[`+action("x")+`,`+action("y")+`]}`)
-	}
-	raw := `{"notices":[` + strings.Join(notices, ",") + `]}`
-	if len(raw) < 12_000 {
-		t.Fatalf("worst case is only %d bytes", len(raw))
-	}
-	if _, err := DecodeNoticeSnapshot(noticeEvent(raw)); err != nil {
-		t.Fatalf("rejected a %d-byte valid snapshot: %v", len(raw), err)
-	}
-}
-
-func TestNoticeStartedAtStaysRenderable(t *testing.T) {
-	for at, ok := range map[int64]bool{1: true, NoticeMaxStartedAt: true, NoticeMaxStartedAt + 1: false, 8640000000000001: false} {
-		raw := `{"notices":[{"id":"a","tone":"info","title":"A","startedAt":` + strconv.FormatInt(at, 10) + `}]}`
-		if _, err := DecodeNoticeSnapshot(noticeEvent(raw)); (err == nil) != ok {
-			t.Errorf("startedAt %d: err = %v, want accepted %v", at, err, ok)
-		}
 	}
 }

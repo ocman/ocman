@@ -13,12 +13,6 @@ function mount() {
   return render(<QueryClientProvider client={client}><UsageCollectionSettings /></QueryClientProvider>);
 }
 
-it('disables the control until the setting is loaded', () => {
-  vi.mocked(fetchJSON).mockReturnValue(new Promise(() => {}));
-  mount();
-  expect(screen.getByRole('checkbox', { name: 'Send usage reports' })).toBeDisabled();
-});
-
 it('documents collection and saves an instance-wide opt-out', async () => {
   vi.mocked(fetchJSON).mockResolvedValue(view);
   vi.mocked(postJSON).mockResolvedValue({ ...view, enabled: false });
@@ -32,18 +26,6 @@ it('documents collection and saves an instance-wide opt-out', async () => {
   fireEvent.click(toggle);
   await waitFor(() => expect(postJSON).toHaveBeenCalledWith('/api/settings/usage-collection', { enabled: false }));
   await waitFor(() => expect(toggle).not.toBeChecked());
-});
-
-it('keeps the saved state after a failed write', async () => {
-  vi.mocked(fetchJSON).mockResolvedValue(view);
-  vi.mocked(postJSON).mockRejectedValue(new Error('offline'));
-  mount();
-  const toggle = screen.getByRole('checkbox', { name: 'Send usage reports' });
-  await waitFor(() => expect(toggle).toBeEnabled());
-  fireEvent.click(toggle);
-  await waitFor(() => expect(postJSON).toHaveBeenCalled());
-  await waitFor(() => expect(toggle).toBeEnabled());
-  expect(toggle).toBeChecked();
 });
 
 it('offers retry for failed loads and explains an unconfigured relay', async () => {

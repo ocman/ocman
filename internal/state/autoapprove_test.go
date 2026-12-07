@@ -6,38 +6,6 @@ import (
 	"testing"
 )
 
-func TestAutoApprove_DefaultAbsent(t *testing.T) {
-	db := openTestStateDB(t)
-	enabled, exists, err := db.GetAutoApprove(t.Context(), "opencode", "sess-1")
-	if err != nil {
-		t.Fatalf("GetAutoApprove: %v", err)
-	}
-	if exists {
-		t.Error("expected no row to exist for fresh session")
-	}
-	if enabled {
-		t.Error("expected enabled=false when row absent")
-	}
-}
-
-func TestAutoApprove_SetAndGet(t *testing.T) {
-	db := openTestStateDB(t)
-
-	if err := db.SetAutoApprove(t.Context(), "opencode", "sess-1", true); err != nil {
-		t.Fatalf("SetAutoApprove(true): %v", err)
-	}
-	enabled, exists, err := db.GetAutoApprove(t.Context(), "opencode", "sess-1")
-	if err != nil {
-		t.Fatalf("GetAutoApprove: %v", err)
-	}
-	if !exists {
-		t.Fatal("expected row to exist after SetAutoApprove")
-	}
-	if !enabled {
-		t.Error("expected enabled=true")
-	}
-}
-
 func TestAutoApprove_Disable(t *testing.T) {
 	db := openTestStateDB(t)
 

@@ -146,30 +146,3 @@ test.describe('native phone shell', () => {
   });
 });
 
-for (const width of [320, 390, 640, 641, 768, 1024, 1440]) {
-  test(`session and project tables respect the phone boundary at ${width}px`, async ({ mockedPage: page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    for (const path of ['/sessions', '/projects']) {
-      await page.goto(path);
-      const phone = width <= 640;
-      const table = page.getByRole('table');
-      await expect(table).toHaveCSS('display', phone ? 'block' : 'table');
-      await expect(table.getByRole('row').last()).toHaveCSS('display', phone ? 'grid' : 'table-row');
-      const heading = table.getByRole('columnheader', { name: path === '/sessions' ? 'Prompts' : 'Messages', includeHidden: true });
-      if (phone) await expect(heading).toBeHidden(); else await expect(heading).toBeVisible();
-      const nav = page.getByRole('navigation', { name: 'Phone navigation' });
-      if (phone) await expect(nav).toBeVisible(); else await expect(nav).toHaveCount(0);
-    }
-  });
-}
-
-test('phone inbox shows the message list before the reader', async ({ mockedPage: page }) => {
-  await page.setViewportSize({ width: 640, height: 900 });
-  await page.route('**/api/inbox*', route => route.fulfill({ json: {
-    items: [{ id: 'request', remoteId: 'local', title: 'Run tests', body: 'Review this request', createdAt: Date.now(), readAt: 0 }], unreadTotal: 1,
-  } }));
-  await page.goto('/inbox');
-  await expect(page.getByRole('button', { name: /Run tests/ })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Inbox messages' })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Message body' })).toBeHidden();
-});

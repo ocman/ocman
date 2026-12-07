@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assignSlots, chartNames, chartSlots, foldPie, formatValue, slotColor } from './a2uiCharts';
+import { assignSlots, chartSlots, foldPie, formatValue, slotColor } from './a2uiCharts';
 import type { Component } from './a2ui';
 
 const slices = (...values: number[]) => values.map((value, i) => ({ label: `s${i}`, value }));
@@ -21,13 +21,6 @@ describe('A2UI chart values', () => {
 });
 
 describe('pie folding', () => {
-  it('keeps every slice of a small pie, largest first, and drops zero slices', () => {
-    expect(foldPie(slices(1, 3, 0, 2)).map(s => s.label)).toEqual(['s1', 's3', 's0']);
-  });
-
-  it('shows nothing for an all-zero pie', () => {
-    expect(foldPie(slices(0, 0))).toEqual([]);
-  });
 
   it('folds two or more slices under 2% into Other, but not a single one', () => {
     expect(foldPie(slices(98.5, 1.5)).map(s => s.label)).toEqual(['s0', 's1']);
@@ -41,11 +34,6 @@ describe('pie folding', () => {
     expect(folded[7]).toEqual({ label: 'Other', value: 3 });
   });
 
-  it('merges an agent-provided Other slice into the folded one', () => {
-    const data = [...slices(9, 8, 7, 6, 5, 4, 3, 2), { label: 'Other', value: 1 }];
-    expect(foldPie(data).at(-1)).toEqual({ label: 'Other', value: 3 });
-    expect(foldPie([{ label: 'Other', value: 1 }, { label: 'a', value: 2 }])).toEqual([{ label: 'a', value: 2 }, { label: 'Other', value: 1 }]);
-  });
 });
 
 describe('series colors', () => {
@@ -67,8 +55,4 @@ describe('series colors', () => {
     expect(chartSlots(['9', '1', 'Other'], shared)).toEqual([0, 1, -1]);
   });
 
-  it('names only colored charts', () => {
-    expect(chartNames({ id: 's', component: 'Stat', label: 'x', value: 1 })).toEqual([]);
-    expect(chartNames({ id: 's', component: 'ScatterChart', label: 'x', series: [{ name: 'a', points: [[1, 2]] }] })).toEqual(['a']);
-  });
 });

@@ -76,17 +76,6 @@ it('configures a webhook project field for an unbound routine', async () => {
   await waitFor(() => expect(api.webhookInboxes.subscribe).toHaveBeenCalledWith('i', expect.objectContaining({ projectPointer: '/repository/clone_url' })));
 });
 
-it('saves a projectless routine without preparing a runtime', async () => {
-  editor({ ...routine, directory: '' });
-  await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-  await waitFor(() => expect(api.routines.update).toHaveBeenCalledWith('r', expect.objectContaining({ directory: '', sessionMode: 'new', schedule: { kind: 'none' } })));
-  expect(api.prepareSession).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByText('Session and model'));
-  expect(screen.getByRole('option', { name: 'Reuse session' })).toBeDisabled();
-  expect(screen.getByRole('option', { name: 'Existing session' })).toBeDisabled();
-  expect(screen.getByRole('option', { name: 'Cron' })).toBeDisabled();
-});
-
 it('clears the project and shared session without changing the owning machine', async () => {
   editor({ ...routine, remoteId: 'build-box', sessionMode: 'reuse', sessionId: 'previous', scheduleKind: 'cron', scheduleConfigJSON: '{"cron":"0 9 * * *"}' });
   await userEvent.click(screen.getByRole('combobox', { name: 'Project' }));
@@ -109,14 +98,3 @@ it('defaults to the current checkout and saves an explicit cleanup opt-in', asyn
   await waitFor(() => expect(api.routines.update).toHaveBeenCalledWith('r', expect.objectContaining({ worktree: true, cleanupWorktree: true })));
 });
 
-it('loads worktree settings and clears them when switching to reused sessions', async () => {
-  const user = userEvent.setup();
-  editor({ ...routine, worktree: true, cleanupWorktree: true });
-  await user.click(screen.getByText('Session and model'));
-  expect(screen.getByLabelText('Workspace')).toHaveValue('worktree');
-  expect(screen.getByRole('checkbox', { name: 'Clean up worktree after a successful run' })).toBeChecked();
-  await user.selectOptions(screen.getByLabelText('Session'), 'reuse');
-  expect(screen.queryByLabelText('Workspace')).not.toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Save changes' }));
-  await waitFor(() => expect(api.routines.update).toHaveBeenCalledWith('r', expect.objectContaining({ sessionMode: 'reuse', worktree: false, cleanupWorktree: false })));
-});

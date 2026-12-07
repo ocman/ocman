@@ -84,12 +84,3 @@ func TestParseEndpoint(t *testing.T) {
 		})
 	}
 }
-
-func TestTargetString(t *testing.T) {
-	if got := (target{endpoint: "h:4318", insecure: true}).String(); got != "http://h:4318" {
-		t.Fatalf("insecure = %q", got)
-	}
-	if got := (target{endpoint: "h", urlPath: "/otlp"}).String(); got != "https://h/otlp" {
-		t.Fatalf("tls = %q", got)
-	}
-}

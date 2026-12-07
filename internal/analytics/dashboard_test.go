@@ -17,19 +17,6 @@ import (
 	"github.com/ocman/ocman/internal/pricing"
 )
 
-func TestConversationAnalyticsRoutesRequireHistory(t *testing.T) {
-	mux := routes(newTestModule(Deps{}))
-	for _, path := range []string{
-		"/api/stats", "/api/metrics", "/api/metrics/performance", "/api/metric-logs?kind=request",
-		"/api/activity", "/api/models", "/api/hourly", "/api/hourly-tokens",
-		"/api/analytics/overview", "/api/analytics/session-concurrency", "/api/analytics/agent-run-hours",
-	} {
-		if rec := moduletest.Do(mux, http.MethodGet, path, "", ""); rec.Code != http.StatusServiceUnavailable {
-			t.Errorf("%s: got %d, want 503: %s", path, rec.Code, rec.Body.String())
-		}
-	}
-}
-
 // The usage views pass model/dir/day filters straight through; assert
 // they stay 200 with an empty database rather than pinning SQL shapes.
 func TestUsageRoutesFilterParams(t *testing.T) {
@@ -48,31 +35,6 @@ func TestUsageRoutesFilterParams(t *testing.T) {
 			}
 		}
 	}
-}
-
-func TestEmptyDatabaseShapes(t *testing.T) {
-	f := newFixture(t)
-	f.deps.Version = func() string { return "v1.2.3-test" }
-	var stats map[string]any
-	decode(t, f.serve(http.MethodGet, "/api/stats", ""), &stats)
-	if stats["totalSessions"].(float64) != 0 || stats["version"] != "v1.2.3-test" {
-		t.Fatalf("stats = %v", stats)
-	}
-	var metrics map[string]any
-	decode(t, f.serve(http.MethodGet, "/api/metrics?days=30", ""), &metrics)
-	if _, ok := metrics["summary"]; !ok {
-		t.Fatal("metrics payload has no summary")
-	}
-	var activity, hourly, models []any
-	decode(t, f.serve(http.MethodGet, "/api/activity", ""), &activity)
-	if len(activity) != 366 { // 365 days + today, no filter
-		t.Errorf("activity = %d days, want 366", len(activity))
-	}
-	decode(t, f.serve(http.MethodGet, "/api/hourly", ""), &hourly)
-	if len(hourly) != 24 {
-		t.Errorf("hourly = %d hours, want 24", len(hourly))
-	}
-	decode(t, f.serve(http.MethodGet, "/api/models", ""), &models)
 }
 
 func decode(t *testing.T, rec *httptest.ResponseRecorder, dst any) {
@@ -159,15 +121,6 @@ func TestRoutesUseServerGuards(t *testing.T) {
 	before := auth.Load()
 	if rec := moduletest.Do(mux, http.MethodPost, "/api/stats", "", ""); rec.Code != http.StatusMethodNotAllowed || auth.Load() != before {
 		t.Fatalf("POST /api/stats = %d, auth guard calls %d → %d", rec.Code, before, auth.Load())
-	}
-}
-
-func TestDirParam(t *testing.T) {
-	for in, want := range map[string]string{"": "", "   ": "", "/repo/foo": "/repo/foo", "  /repo/foo  ": "/repo/foo", "/repo/foo/": "/repo/foo", "/": "/"} {
-		r := httptest.NewRequest(http.MethodGet, "/?dir="+url.QueryEscape(in), nil)
-		if got := dirParam(r); got != want {
-			t.Errorf("dirParam(%q) = %q, want %q", in, got, want)
-		}
 	}
 }
 

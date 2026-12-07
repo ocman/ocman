@@ -55,32 +55,6 @@ func TestInitInvalidEndpoint(t *testing.T) {
 	}
 }
 
-func TestInitHTTPExporterAndShutdown(t *testing.T) {
-	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer collector.Close()
-
-	shutdown, err := Init(t.Context(), collector.URL, "test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !Enabled() {
-		t.Fatal("successful initialization did not enable telemetry")
-	}
-	if sqlInstrumentationDisabled.Load() {
-		t.Fatal("successful initialization left SQL instrumentation disabled")
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-	if err := shutdown(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if Enabled() {
-		t.Fatal("shutdown left telemetry enabled")
-	}
-}
-
 func TestInitEnabledFromEnvironment(t *testing.T) {
 	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)

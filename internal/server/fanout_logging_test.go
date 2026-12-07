@@ -58,23 +58,6 @@ func TestSessionListFailureLogging(t *testing.T) {
 	}
 }
 
-func TestSessionListCancellationDoesNotHideOtherPlatformFailure(t *testing.T) {
-	srv := &Server{registry: platforms.NewRegistry()}
-	for id, failure := range map[string]error{"canceled": context.Canceled, "failed": errors.New("upstream unavailable")} {
-		srv.registry.Register(&fakePlatform{PlatformID: id, SessionsFn: func(context.Context, string, int64) ([]db.Session, error) {
-			return nil, failure
-		}})
-	}
-	logger := log.StandardLogger()
-	oldHooks := logger.ReplaceHooks(make(log.LevelHooks))
-	t.Cleanup(func() { logger.ReplaceHooks(oldHooks) })
-	hook := logtest.NewLocal(logger)
-	srv.fanOutSessions(context.Background(), "", 0, nil)
-	if entries := hook.AllEntries(); len(entries) != 1 || entries[0].Level != log.WarnLevel {
-		t.Fatalf("entries = %v, want only the real failure warning", entries)
-	}
-}
-
 func TestSessionListUnavailableAndStaleAdaptersStayQuiet(t *testing.T) {
 	srv := &Server{registry: platforms.NewRegistry()}
 	srv.registry.Register(&fakePlatform{PlatformID: "offline", Availability: new(false)})

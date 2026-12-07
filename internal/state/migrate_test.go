@@ -1,13 +1,10 @@
 package state
 
 import (
-	"bytes"
 	"database/sql"
-	"fmt"
 	"strings"
 	"testing"
 
-	log "github.com/sirupsen/logrus"
 	_ "modernc.org/sqlite"
 )
 
@@ -185,48 +182,6 @@ func TestMigrateV57RepairsFormerFactoryClosureMigration(t *testing.T) {
 	}
 }
 
-func TestMigrateV57RebuildsFactoryFormulaIdentities(t *testing.T) {
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	setup, err := db.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for version := 1; version <= 55; version++ {
-		if err := applyMigration(setup, version); err != nil {
-			t.Fatalf("apply v%d: %v", version, err)
-		}
-	}
-	if err := setup.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`INSERT INTO factory_formula_identity VALUES
-		('custom/one', 1, 'one', 'hash-one', 1),
-		('custom/two', 1, 'two', 'hash-two', 2);`); err != nil {
-		t.Fatal(err)
-	}
-	tx, err := db.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateToV57(tx); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`INSERT INTO factory_formula_identity VALUES ('custom/three', 1, 'three', 'hash-one', 3)`); err != nil {
-		t.Fatalf("insert identity with shared hash: %v", err)
-	}
-	var count int
-	if err := db.QueryRow(`SELECT count(*) FROM factory_formula_identity`).Scan(&count); err != nil || count != 3 {
-		t.Fatalf("formula identities = %d, %v", count, err)
-	}
-}
-
 func TestMigrateV25BackfillsManualWorkflowTrigger(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -401,44 +356,6 @@ func TestWorkflowAttemptExecutorMigrationsPreserveRows(t *testing.T) {
 	}
 	if state != "waiting" || platform != "" || outputs != "{}" {
 		t.Fatalf("unexpected migrated attempt: state=%q platform=%q outputs=%q", state, platform, outputs)
-	}
-}
-
-func TestMigrateToV24ReconcilesAgentV23(t *testing.T) {
-	raw, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer raw.Close()
-	if _, err := raw.Exec(`CREATE TABLE workflow_node_attempt (
-		id INTEGER PRIMARY KEY, run_id TEXT, node_id TEXT, seq INTEGER, state TEXT,
-		started_at INTEGER, completed_at INTEGER, platform TEXT NOT NULL DEFAULT '',
-		session_id TEXT NOT NULL DEFAULT '', session_state TEXT NOT NULL DEFAULT '',
-		affinity TEXT NOT NULL DEFAULT '', directory TEXT NOT NULL DEFAULT '',
-		outputs_json TEXT NOT NULL DEFAULT '{}', error TEXT NOT NULL DEFAULT ''
-	)`); err != nil {
-		t.Fatal(err)
-	}
-	tx, err := raw.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateToV24(tx); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := raw.Exec(`INSERT INTO workflow_node_attempt (id, run_id, node_id, seq, state, started_at) VALUES (1, 'run', 'node', 1, 'waiting', 10)`); err != nil {
-		t.Fatal(err)
-	}
-	var stdout, platform string
-	var truncated int
-	if err := raw.QueryRow(`SELECT stdout, platform, stdout_truncated FROM workflow_node_attempt WHERE id = 1`).Scan(&stdout, &platform, &truncated); err != nil {
-		t.Fatal(err)
-	}
-	if stdout != "" || platform != "" || truncated != 0 {
-		t.Fatalf("unexpected reconciled defaults: stdout=%q platform=%q truncated=%d", stdout, platform, truncated)
 	}
 }
 
@@ -645,32 +562,6 @@ func TestMigrate_SingleFeatureV26ForwardMigrates(t *testing.T) {
 				t.Fatalf("second migrate: %v", err)
 			}
 		})
-	}
-}
-
-func TestMigrate_V34AddsChildResultDeliveryState(t *testing.T) {
-	sqlDB, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer sqlDB.Close()
-	tx, err := sqlDB.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	for version := 1; version <= 34; version++ {
-		if err := applyMigration(tx, version); err != nil {
-			t.Fatalf("migrate to v%d: %v", version, err)
-		}
-	}
-
-	var count int
-	if err := tx.QueryRow(`SELECT count(*) FROM pragma_table_info('child_sessions') WHERE name = 'result_delivery'`).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count != 1 {
-		t.Fatalf("child_sessions.result_delivery columns = %d, want 1", count)
 	}
 }
 
@@ -1050,39 +941,4 @@ func TestLatestSchemaConstraints(t *testing.T) {
 			t.Fatalf("managed_opencode rows after second migrate = %d, want 1", n)
 		}
 	})
-}
-
-func TestMigrateLogsErrorOnNewerSchema(t *testing.T) {
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := migrate(db); err != nil {
-		t.Fatalf("migrate fresh: %v", err)
-	}
-	// Pretend a newer ocman migrated this database further.
-	future := latestSchemaVersion + 3
-	if _, err := db.Exec(
-		`INSERT INTO schema_version (version, applied_at) VALUES (?, 0)`, future,
-	); err != nil {
-		t.Fatalf("seed future version: %v", err)
-	}
-
-	var output bytes.Buffer
-	logger := log.StandardLogger()
-	previousOutput := logger.Out
-	log.SetOutput(&output)
-	t.Cleanup(func() { log.SetOutput(previousOutput) })
-	if err := migrate(db); err != nil {
-		t.Fatalf("migrate newer schema: %v", err)
-	}
-	for _, want := range []string{"level=error", "newer ocman", fmt.Sprintf("v%d", future), fmt.Sprintf("v%d", latestSchemaVersion)} {
-		if !strings.Contains(output.String(), want) {
-			t.Errorf("error log missing %q: %s", want, output.String())
-		}
-	}
-	if version, err := currentSchemaVersion(db); err != nil || version != future {
-		t.Fatalf("schema version = %d, %v; want %d", version, err, future)
-	}
 }

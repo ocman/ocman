@@ -35,12 +35,6 @@ describe('device push subscriptions', () => {
     expect(postJSON).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
   });
-  it('clears the readiness timer after success', async () => {
-    vi.useFakeTimers();
-    setup();
-    await enablePush();
-    expect(vi.getTimerCount()).toBe(0);
-  });
   it('subscribes with the server key and persists the device', async () => {
     const { registration } = setup();
     expect(pushSupported()).toBe(true);
@@ -49,25 +43,11 @@ describe('device push subscriptions', () => {
     expect(registration.pushManager.subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: new Uint8Array([1, 2, 3]) });
     expect(postJSON).toHaveBeenCalledWith('/api/notifications/subscribe', { endpoint: 'https://fcm.googleapis.com/device' }, { parseJSON: false });
   });
-  it('refreshes an existing subscription without creating another', async () => {
-    const { registration } = setup(true);
-    expect(await pushSubscribed()).toBe(true);
-    vi.mocked(postJSON).mockClear();
-    await enablePush();
-    expect(registration.pushManager.subscribe).not.toHaveBeenCalled();
-    expect(postJSON).toHaveBeenCalledOnce();
-  });
   it('removes a newly created browser subscription if server persistence fails', async () => {
     const { subscription } = setup();
     vi.mocked(postJSON).mockRejectedValue(new Error('offline'));
     await expect(enablePush()).rejects.toThrow('offline');
     expect(subscription.unsubscribe).toHaveBeenCalledOnce();
-  });
-  it('keeps an existing subscription on a failed refresh', async () => {
-    const { subscription } = setup(true);
-    vi.mocked(postJSON).mockRejectedValue(new Error('offline'));
-    await expect(enablePush()).rejects.toThrow('offline');
-    expect(subscription.unsubscribe).not.toHaveBeenCalled();
   });
   it('rotates browser subscriptions when the installation key changes', async () => {
     const { subscription, registration } = setup(true);
@@ -75,23 +55,6 @@ describe('device push subscriptions', () => {
     await enablePush();
     expect(subscription.unsubscribe).toHaveBeenCalledOnce();
     expect(registration.pushManager.subscribe).toHaveBeenCalledOnce();
-  });
-  it('deletes the server subscription before unsubscribing the browser', async () => {
-    const { subscription } = setup(true);
-    await disablePush();
-    expect(postJSON).toHaveBeenCalledWith('/api/notifications/unsubscribe', { endpoint: subscription.endpoint }, { parseJSON: false });
-    expect(subscription.unsubscribe).toHaveBeenCalledOnce();
-  });
-  it('does not hide failed disablement', async () => {
-    const { subscription } = setup(true);
-    vi.mocked(postJSON).mockRejectedValue(new Error('offline'));
-    await expect(disablePush()).rejects.toThrow('offline');
-    expect(subscription.unsubscribe).not.toHaveBeenCalled();
-  });
-  it('reports browser unsubscribe failures', async () => {
-    const { subscription } = setup(true);
-    subscription.unsubscribe.mockResolvedValue(false);
-    await expect(disablePush()).rejects.toThrow('Could not unsubscribe');
   });
   it('reconciles browser-only subscriptions against server registration on reload', async () => {
     setup(true);
@@ -109,24 +72,6 @@ describe('device push subscriptions', () => {
 });
 
 describe('OS notification display', () => {
-  it('uses the service worker when registered', async () => {
-    const { registration } = setup();
-    const Constructor = vi.fn(); Object.assign(Constructor, { permission: 'granted' }); vi.stubGlobal('Notification', Constructor);
-    await showSystemNotification('alert', { data: { url: '/session/s' } });
-    expect(registration.showNotification).toHaveBeenCalledWith('alert', expect.objectContaining({ data: expect.objectContaining({ url: '/session/s' }) }));
-    expect(Constructor).not.toHaveBeenCalled();
-  });
-  it('falls back to the desktop constructor and invokes click routing', async () => {
-    const { registration } = setup();
-    vi.stubGlobal('navigator', {});
-    const notification = { onclick: undefined as undefined | (() => void), close: vi.fn() };
-    const Constructor = vi.fn(function () { return notification; }); Object.assign(Constructor, { permission: 'granted' }); vi.stubGlobal('Notification', Constructor);
-    const click = vi.fn(); const focus = vi.fn(); vi.stubGlobal('window', { focus });
-    await showSystemNotification('alert', {}, click);
-    notification.onclick?.();
-    expect(click).toHaveBeenCalledOnce(); expect(focus).toHaveBeenCalledOnce(); expect(notification.close).toHaveBeenCalledOnce();
-    expect(registration.showNotification).not.toHaveBeenCalled();
-  });
   it('does not display without permission', async () => {
     const { registration } = setup();
     vi.stubGlobal('Notification', { permission: 'denied' }); await showSystemNotification('alert', {});

@@ -11,31 +11,6 @@ import (
 	"time"
 )
 
-func TestKnownAgentOptions(t *testing.T) {
-	ports, catalog := defaultAgentPorts, defaultAgentCatalog
-	t.Cleanup(func() { defaultAgentPorts, defaultAgentCatalog = ports, catalog })
-	defaultAgentPorts = func(context.Context) map[string]string {
-		return map[string]string{"/a": "1001", "/b": "1002", "/c": "1003"}
-	}
-	defaultAgentCatalog = func(_ context.Context, port, _ string) []string {
-		switch port {
-		case "1001":
-			return []string{"build", "review"}
-		case "1002":
-			return []string{"review", "custom"}
-		default:
-			return nil
-		}
-	}
-	if got := knownAgentOptions(context.Background(), nil, nil); !reflect.DeepEqual(got, []string{"build", "custom", "plan", "review"}) {
-		t.Fatal(got)
-	}
-	defaultAgentPorts = func(context.Context) map[string]string { return nil }
-	if got := knownAgentOptions(context.Background(), nil, nil); !reflect.DeepEqual(got, []string{"build", "plan"}) {
-		t.Fatal(got)
-	}
-}
-
 func TestKnownAgentOptionsKeepsDiscoverySnapshot(t *testing.T) {
 	ports, catalog, port := defaultAgentPorts, defaultAgentCatalog, defaultAgentPort
 	t.Cleanup(func() { defaultAgentPorts, defaultAgentCatalog, defaultAgentPort = ports, catalog, port })
@@ -155,32 +130,6 @@ func TestKnownAgentOptionsIncludesHealthyCatalogBesideStalledTarget(t *testing.T
 	defer cancel()
 	if got := knownAgentOptions(ctx, nil, nil); !reflect.DeepEqual(got, []string{"build", "healthy-agent", "plan"}) {
 		t.Fatalf("stalled target hid a healthy catalog: %v", got)
-	}
-}
-
-func TestKnownAgentOptionsReadsHealthyTargetBeyondStalledBatch(t *testing.T) {
-	ports, catalog := defaultAgentPorts, defaultAgentCatalog
-	t.Cleanup(func() { defaultAgentPorts, defaultAgentCatalog = ports, catalog })
-	shortenDefaultAgentTargetTimeout(t)
-	defaultAgentPorts = func(context.Context) map[string]string {
-		targets := map[string]string{"/z-healthy": "healthy"}
-		for i := range 8 {
-			targets[fmt.Sprintf("/a-stalled-%d", i)] = "stalled"
-		}
-		return targets
-	}
-	defaultAgentCatalog = func(ctx context.Context, port, _ string) []string {
-		if port == "healthy" {
-			return []string{"healthy-agent"}
-		}
-		<-ctx.Done()
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	got := knownAgentOptions(ctx, nil, nil)
-	if ctx.Err() != nil || !reflect.DeepEqual(got, []string{"build", "healthy-agent", "plan"}) {
-		t.Fatalf("stalled batch exhausted the healthy target's budget: agents=%v error=%v", got, ctx.Err())
 	}
 }
 

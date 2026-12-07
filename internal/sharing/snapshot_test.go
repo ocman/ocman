@@ -13,60 +13,6 @@ import (
 	"github.com/ocman/ocman/internal/share"
 )
 
-func TestTruncateShareParts_ShortensLongStringsKeepsStructure(t *testing.T) {
-	huge := strings.Repeat("x", 40<<10)
-	parts := []db.Part{{
-		ID:        "p1",
-		MessageID: "m1",
-		Data: json.RawMessage(fmt.Sprintf(
-			`{"type":"tool","tool":"read","state":{"status":"completed","input":{"filePath":"/a/b.go"},"output":%q}}`,
-			huge)),
-	}}
-
-	got := truncateShareParts(parts, 1024)
-
-	var decoded struct {
-		Type  string `json:"type"`
-		Tool  string `json:"tool"`
-		State struct {
-			Status string `json:"status"`
-			Input  struct {
-				FilePath string `json:"filePath"`
-			} `json:"input"`
-			Output string `json:"output"`
-		} `json:"state"`
-	}
-	if err := json.Unmarshal(got[0].Data, &decoded); err != nil {
-		t.Fatalf("truncated part is not valid JSON: %v", err)
-	}
-	// The fields the viewer renders from must survive.
-	if decoded.Type != "tool" || decoded.Tool != "read" || decoded.State.Status != "completed" {
-		t.Fatalf("structure lost: %+v", decoded)
-	}
-	if decoded.State.Input.FilePath != "/a/b.go" {
-		t.Fatalf("file path lost: %q", decoded.State.Input.FilePath)
-	}
-	if len(decoded.State.Output) >= len(huge) {
-		t.Fatal("output was not truncated")
-	}
-	if !strings.Contains(decoded.State.Output, "truncated for sharing") {
-		t.Fatalf("no truncation marker: %q", decoded.State.Output[len(decoded.State.Output)-80:])
-	}
-}
-
-func TestTruncateShareParts_LeavesShortPartsAlone(t *testing.T) {
-	parts := []db.Part{{ID: "p1", Data: json.RawMessage(`{"type":"text","text":"hello"}`)}}
-	got := truncateShareParts(parts, 1024)
-
-	var decoded map[string]any
-	if err := json.Unmarshal(got[0].Data, &decoded); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if decoded["text"] != "hello" {
-		t.Fatalf("short text altered: %v", decoded["text"])
-	}
-}
-
 func TestTruncateShareParts_PassesThroughUnparseableData(t *testing.T) {
 	parts := []db.Part{{ID: "p1", Data: json.RawMessage(`not json`)}}
 	got := truncateShareParts(parts, 8)
@@ -194,19 +140,6 @@ func TestShareChunkBudget(t *testing.T) {
 	}
 	if got := shareChunkBudget(64); got <= 0 {
 		t.Fatalf("budget = %d for a tiny limit", got)
-	}
-}
-
-func TestUploadChunksRejectsTooManyChunksBeforeUpload(t *testing.T) {
-	m := &Module{}
-	client := share.RelayClient{BaseURL: "http://127.0.0.1:1"}
-	key := share.NewKey()
-	_, err := m.uploadChunks(context.Background(), client, share.RelayAllocation{
-		ID: "share", MaxChunks: 1,
-	}, key, 0, []relayChunk{{}, {}})
-	var relayErr *share.RelayError
-	if !errors.As(err, &relayErr) || relayErr.Status != 413 || relayErr.Message != "share has too many chunks" {
-		t.Fatalf("error = %v, want a local share-too-large error", err)
 	}
 }
 

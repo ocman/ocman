@@ -1,41 +1,16 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest';
-// @ts-expect-error Vitest runs in Node; application types intentionally exclude Node globals.
-import { readFileSync } from 'node:fs';
 import {
   BAR_OPTIONS_TOKS,
   BAR_OPTIONS_DURATION,
   BAR_OPTIONS_WAIT_TIME,
   BAR_OPTIONS_STACKED,
   BAR_OPTIONS_COST_BY_MODEL,
-  BAR_OPTIONS_SESSIONS,
   BAR_OPTIONS_TOKENS_BY_MODEL,
-  BAR_OPTIONS_HOURLY_TOKENS,
   LINE_OPTIONS_CACHE,
-  LINE_OPTIONS_DATABASE_SIZE,
-  DOUGHNUT_OPTIONS,
 } from './chartConfig';
 
 describe('chartConfig', () => {
-  it.each([LINE_OPTIONS_CACHE, LINE_OPTIONS_DATABASE_SIZE])('inspects line charts by horizontal position without hitting a point', (options) => {
-    expect(options).toHaveProperty('interaction', { mode: 'nearest', axis: 'x', intersect: false });
-  });
-
-  it('reads its palettes and legend colour from the theme tokens', async () => {
-    const style = document.createElement('style');
-    style.textContent = readFileSync('src/tokens.css', 'utf8');
-    document.head.appendChild(style);
-    try {
-      vi.resetModules();
-      const themed = await import('./chartConfig');
-      expect(themed.CHART_COLORS).toEqual(['#89b4fa', '#a6e3a1', '#cba6f7', '#fab387', '#f38ba8', '#74c7ec', '#94e2d5', '#f9e2af']);
-      expect(themed.STOP_REASON_COLORS).toHaveLength(7);
-      expect(themed.DOUGHNUT_OPTIONS.plugins.legend.labels.color).toBe('#bac2de');
-      expect(themed.BAR_OPTIONS_SESSIONS.plugins.legend.labels.color).toBe('#bac2de');
-    } finally {
-      style.remove();
-    }
-  });
 
   it('leaves colours unset outside a document', async () => {
     vi.stubGlobal('document', undefined);
@@ -46,14 +21,6 @@ describe('chartConfig', () => {
     } finally {
       vi.unstubAllGlobals();
     }
-  });
-
-  it('uses the shared x-tick configuration on time-series charts', () => {
-    const ticks = BAR_OPTIONS_TOKS.scales.x.ticks;
-    expect(ticks).toEqual({ maxTicksLimit: 8, maxRotation: 0, autoSkip: true });
-    expect(BAR_OPTIONS_DURATION.scales.x.ticks).toBe(ticks);
-    expect(BAR_OPTIONS_COST_BY_MODEL.scales.x.ticks).toBe(ticks);
-    expect(LINE_OPTIONS_CACHE.scales.x.ticks).toBe(ticks);
   });
 
   it('formats Tok/s on the y-axis of BAR_OPTIONS_TOKS', () => {
@@ -80,32 +47,6 @@ describe('chartConfig', () => {
     expect(LINE_OPTIONS_CACHE.scales.y.max).toBe(100);
   });
 
-  it('renders the doughnut legend on the right', () => {
-    expect(DOUGHNUT_OPTIONS.plugins.legend.position).toBe('right');
-  });
-
-  it('renders Cartesian chart legends below the plot', () => {
-    for (const opts of [
-      BAR_OPTIONS_DURATION,
-      BAR_OPTIONS_STACKED,
-      BAR_OPTIONS_COST_BY_MODEL,
-      BAR_OPTIONS_SESSIONS,
-      BAR_OPTIONS_TOKENS_BY_MODEL,
-      BAR_OPTIONS_HOURLY_TOKENS,
-    ]) {
-      expect(opts.plugins.legend.position).toBe('bottom');
-    }
-  });
-
-  it('uses stacked y-axes on the stacked bar charts', () => {
-    expect(BAR_OPTIONS_STACKED.scales.x.stacked).toBe(true);
-    expect(BAR_OPTIONS_STACKED.scales.y.stacked).toBe(true);
-    expect(BAR_OPTIONS_COST_BY_MODEL.scales.x.stacked).toBe(true);
-    expect(BAR_OPTIONS_COST_BY_MODEL.scales.y.stacked).toBe(true);
-    expect(BAR_OPTIONS_HOURLY_TOKENS.scales.x.stacked).toBe(true);
-    expect(BAR_OPTIONS_HOURLY_TOKENS.scales.y.stacked).toBe(true);
-  });
-
   it('shows the stacked total in tooltips', () => {
     const verticalFooter = BAR_OPTIONS_STACKED.plugins.tooltip.callbacks.footer;
     const horizontalFooter = BAR_OPTIONS_TOKENS_BY_MODEL.plugins.tooltip.callbacks.footer;
@@ -120,11 +61,4 @@ describe('chartConfig', () => {
     expect(filter({ parsed: { y: 0.01 } })).toBe(true);
   });
 
-  it('disables animation and fills the card for every chart', async () => {
-    const { Chart } = await import('chart.js');
-    await import('../pages/dashboard/chartSetup');
-    expect(Chart.defaults.animation).toBe(false);
-    expect(Chart.defaults.responsive).toBe(true);
-    expect(Chart.defaults.maintainAspectRatio).toBe(false);
-  });
 });

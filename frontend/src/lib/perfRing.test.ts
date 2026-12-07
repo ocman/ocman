@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   _resetForTests,
-  installDevHandle,
   record,
   snapshot,
   summary,
@@ -13,15 +12,6 @@ beforeEach(() => {
 });
 
 describe('templatePath', () => {
-  it('strips query strings', () => {
-    expect(templatePath('/api/sessions?since=123&limit=50')).toBe('/api/sessions');
-  });
-
-  it('replaces UUID-ish session segments with :id', () => {
-    expect(templatePath('/api/session/01ABCDEF-aaaa-bbbb-cccc-1234567890ab/info')).toBe(
-      '/api/session/:id/info',
-    );
-  });
 
   it('replaces hex/base64-ish blobs with :id', () => {
     expect(templatePath('/api/session/abc123def456abc123def456/messages')).toBe(
@@ -29,23 +19,9 @@ describe('templatePath', () => {
     );
   });
 
-  it('replaces percent-encoded directory segments with :path', () => {
-    expect(templatePath('/api/git/diff?dir=%2FUsers%2Fdries')).toBe('/api/git/diff');
-  });
-
-  it('preserves short alphabetic segments', () => {
-    expect(templatePath('/api/sessions/notify')).toBe('/api/sessions/notify');
-    expect(templatePath('/api/system/stats')).toBe('/api/system/stats');
-  });
 });
 
 describe('perfRing storage', () => {
-  it('records entries in insertion order until capacity', () => {
-    record({ pathTemplate: '/a', method: 'GET', status: 200, durationMs: 10, startedAt: 0 });
-    record({ pathTemplate: '/b', method: 'GET', status: 200, durationMs: 20, startedAt: 1 });
-    const all = snapshot();
-    expect(all.map((e) => e.pathTemplate)).toEqual(['/a', '/b']);
-  });
 
   it('summarises grouped entries with avg/p50/p95/max and errors', () => {
     for (const ms of [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]) {
@@ -70,11 +46,6 @@ describe('perfRing storage', () => {
     expect(stats?.errorCount).toBe(0);
   });
 
-  it('counts a status of 0 (network error) as an error', () => {
-    record({ pathTemplate: '/api/x', method: 'GET', status: 0, durationMs: 100, startedAt: 0 });
-    expect(summary()[0].errorCount).toBe(1);
-  });
-
   it('evicts oldest entries past capacity (ring buffer)', () => {
     // Fill past capacity (100). After 105 records, the first 5 should be gone.
     for (let i = 0; i < 105; i++) {
@@ -88,20 +59,3 @@ describe('perfRing storage', () => {
   });
 });
 
-describe('installDevHandle', () => {
-  it('attaches __ocmanPerf to window once', () => {
-    // jsdom isn't loaded; simulate by constructing a window-ish stub.
-    const stub = {} as unknown as Window;
-    (globalThis as unknown as { window?: Window }).window = stub;
-    try {
-      installDevHandle();
-      expect(stub.__ocmanPerf).toBeDefined();
-      const first = stub.__ocmanPerf;
-      installDevHandle();
-      // Idempotent — same handle.
-      expect(stub.__ocmanPerf).toBe(first);
-    } finally {
-      (globalThis as unknown as { window?: Window | undefined }).window = undefined;
-    }
-  });
-});

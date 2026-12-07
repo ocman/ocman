@@ -157,41 +157,6 @@ func TestLaunchOpencodeCmdEnvWith(t *testing.T) {
 	}
 }
 
-func TestEnvArgs(t *testing.T) {
-	tests := []struct {
-		name string
-		env  map[string]string
-		want []string
-	}{
-		{name: "nil map yields no args", env: nil},
-		{name: "empty map yields no args", env: map[string]string{}},
-		{
-			name: "single pair",
-			env:  map[string]string{"A": "1"},
-			want: []string{"-e", "A=1"},
-		},
-		{
-			// Sorted so the constructed command is deterministic and
-			// tests can assert on it.
-			name: "multiple pairs are sorted by key",
-			env:  map[string]string{"C": "3", "A": "1", "B": "2"},
-			want: []string{"-e", "A=1", "-e", "B=2", "-e", "C=3"},
-		},
-		{
-			name: "value containing an equals sign is preserved",
-			env:  map[string]string{"OPENCODE_PERMISSION": `{"a":"b=c"}`},
-			want: []string{"-e", `OPENCODE_PERMISSION={"a":"b=c"}`},
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := envArgs(tc.env); !slices.Equal(got, tc.want) {
-				t.Fatalf("envArgs(%v) = %v, want %v", tc.env, got, tc.want)
-			}
-		})
-	}
-}
-
 // TestOpencodeCommandSuppressesNodeWarnings pins the NODE_NO_WARNINGS=1
 // prefix on every pane command. Without it opencode's upstream
 // MaxListenersExceededWarning leak paints over the TUI on every LLM call

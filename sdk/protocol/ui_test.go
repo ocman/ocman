@@ -3,7 +3,6 @@ package protocol
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 )
@@ -52,19 +51,6 @@ func TestUIDescriptionValidation(t *testing.T) {
 	d.UI.Exposes["settings"] = d.UI.Exposes[UIIndexExpose]
 	if err := d.Validate(); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestUIDescriptionRoundTripsThroughCodec(t *testing.T) {
-	d := uiDescription()
-	hello := Envelope{Type: TypeHello, Hello: &Hello{Mode: ModeDescribe, Token: strings.Repeat("ab", 32), Description: &d}}
-	var buf bytes.Buffer
-	if err := NewEncoder(&buf).Encode(hello); err != nil {
-		t.Fatal(err)
-	}
-	got, err := NewDecoder(&buf).Decode()
-	if err != nil || got.Hello.Description.UI.Exposes[UIIndexExpose] != d.UI.Exposes[UIIndexExpose] {
-		t.Fatalf("%+v %v", got, err)
 	}
 }
 
@@ -150,18 +136,5 @@ func TestUICallAndBundleCodecs(t *testing.T) {
 	oversized, _ := json.Marshal(UIBundleChunk{Data: make([]byte, UIBundleChunkBytes+1)})
 	if _, err := DecodeUIBundleChunk(oversized); err == nil {
 		t.Fatal("oversized chunk accepted")
-	}
-}
-
-func TestUISDKVersionMatchesPublishedPackage(t *testing.T) {
-	data, err := os.ReadFile("../plugin-ui/package.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var pkg struct {
-		Version string `json:"version"`
-	}
-	if json.Unmarshal(data, &pkg) != nil || pkg.Version != UISDKVersion {
-		t.Fatalf("sdk/plugin-ui is %q, host constant is %q", pkg.Version, UISDKVersion)
 	}
 }

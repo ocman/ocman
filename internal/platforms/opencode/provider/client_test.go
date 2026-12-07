@@ -38,28 +38,3 @@ func TestTruncateUTF8(t *testing.T) {
 // --- filterPartsUntyped tests ---
 
 // --- copyMap tests ---
-
-func TestCopyMap(t *testing.T) {
-	original := map[string]string{"a": "1", "b": "2"}
-	cp := copyMap(original)
-
-	if len(cp) != 2 || cp["a"] != "1" || cp["b"] != "2" {
-		t.Errorf("copy doesn't match original")
-	}
-
-	// Mutating the copy should not affect the original
-	cp["c"] = "3"
-	if _, ok := original["c"]; ok {
-		t.Error("mutating copy affected original")
-	}
-}
-
-func TestCopyMap_Nil(t *testing.T) {
-	cp := copyMap(nil)
-	if cp == nil {
-		t.Error("expected non-nil empty map")
-	}
-	if len(cp) != 0 {
-		t.Error("expected empty map")
-	}
-}

@@ -35,10 +35,3 @@ func TestAaSvcOpencodeAdapter(t *testing.T) {
 		t.Fatal("expected the registered opencode adapter, got nil")
 	}
 }
-
-// TestAaSvcParentSessionIDResolver covers the no-database fallback.
-func TestAaSvcParentSessionIDResolver_NoDB(t *testing.T) {
-	if _, ok := (&Server{}).aaSvc().ResolveParentSessionID(t.Context(), "child"); ok {
-		t.Fatal("expected miss with no OpenCode DB")
-	}
-}

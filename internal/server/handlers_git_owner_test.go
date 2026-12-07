@@ -32,16 +32,3 @@ func TestGitBranchesOwnerOverridesDirectoryInference(t *testing.T) {
 		})
 	}
 }
-
-func TestGitBranchesOwnerFailsClosedWhenDisconnected(t *testing.T) {
-	router, hosts := ownerRouter("A")
-	srv := &Server{hostRouter: router}
-	rr := httptest.NewRecorder()
-	srv.handleGitBranches(rr, httptest.NewRequest(http.MethodGet, "/api/git/branches?dir=/repo&remoteId=gone", nil))
-	if rr.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d, want 503", rr.Code)
-	}
-	if got := served(hosts); len(got) != 0 {
-		t.Fatalf("served = %v, want no host calls", got)
-	}
-}

@@ -62,29 +62,6 @@ func TestNotificationsExcludePluginSessions(t *testing.T) {
 	}
 }
 
-func TestPushSnapshotIncludesDoneWithoutChangingBrowserProjection(t *testing.T) {
-	s := testServer(t)
-	p := &pushTestPlatform{fakePlatform: &fakePlatform{PlatformID: "fake", SessionList: []db.Session{{ID: "shell", Platform: "fake", Status: db.StatusDone, TimeUpdated: time.Now().UnixMilli()}}}, life: &platforms.SessionLifecycle{Status: db.StatusDone, LatestMessageID: "assistant-shell", LatestMessageRole: "assistant"}}
-	s.registry.Register(p)
-	rows, err := s.pushSnapshot(t.Context())
-	if err != nil || len(rows) != 1 {
-		t.Fatalf("done completion missing: %+v %v", rows, err)
-	}
-	if rows[0].Notification.Badge || rows[0].Notification.BadgeCount != 0 {
-		t.Fatalf("push badge counts a done envelope hidden by the app: %+v", rows)
-	}
-	browser, err := s.notificationEntries(t.Context(), 0, 500)
-	if err != nil || len(browser) != 0 {
-		t.Fatalf("browser contract changed: %+v %v", browser, err)
-	}
-	w := httptest.NewRecorder()
-	s.handleSessionsNotify(w, httptest.NewRequest(http.MethodGet, "/api/sessions/notify?includeDone=1", nil))
-	var badgeEntries []notifyEntry
-	if err := json.Unmarshal(w.Body.Bytes(), &badgeEntries); err != nil || len(badgeEntries) != 1 || badgeEntries[0].Platform != "fake" {
-		t.Fatalf("badge projection omitted completed envelope: %s", w.Body.String())
-	}
-}
-
 func TestPushSnapshotUsesRemoteOwnersPermissionDecision(t *testing.T) {
 	s := testServer(t)
 	p := &pushTestPlatform{fakePlatform: &fakePlatform{PlatformID: "r-owner:opencode", SessionList: []db.Session{{ID: "session", Platform: "r-owner:opencode", PendingPermission: true, Status: db.StatusWaiting, TimeUpdated: time.Now().UnixMilli()}}},

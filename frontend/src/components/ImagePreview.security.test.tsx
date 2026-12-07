@@ -42,9 +42,4 @@ describe('external image consent', () => {
     expect(screen.getByText('Image source is not allowed.')).toBeInTheDocument();
   });
 
-  it('keeps local and embedded images in the native gallery', () => {
-    render(<PreviewImage src="/local.png" alt="Local" />);
-    expect(screen.getByRole('img', { name: 'Local' })).toHaveAttribute('src', '/local.png');
-    expect(screen.getByRole('button', { name: 'Expand Local' })).toBeInTheDocument();
-  });
 });

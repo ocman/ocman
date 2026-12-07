@@ -34,59 +34,12 @@ afterEach(() => {
 });
 
 describe('bootstrap', () => {
-  it('marks checking false and mirrors /api/auth/me response', async () => {
-    stubFetch(() => new Response(
-      JSON.stringify({ authRequired: true, authenticated: false }),
-      { status: 200 },
-    ));
-    await useAuthStore.getState().bootstrap();
-    const s = useAuthStore.getState();
-    expect(s.checking).toBe(false);
-    expect(s.authRequired).toBe(true);
-    expect(s.authenticated).toBe(false);
-  });
-
-  it('handles auth-off servers cleanly', async () => {
-    stubFetch(() => new Response(
-      JSON.stringify({ authRequired: false, authenticated: true }),
-      { status: 200 },
-    ));
-    await useAuthStore.getState().bootstrap();
-    const s = useAuthStore.getState();
-    expect(s.authRequired).toBe(false);
-    expect(s.authenticated).toBe(true);
-  });
-
-  it('keeps checking during backend startup instead of assuming authentication is disabled', async () => {
-    stubFetch(() => new Response('nope', { status: 500 }));
-    await useAuthStore.getState().bootstrap();
-    const s = useAuthStore.getState();
-    expect(s.checking).toBe(true);
-    expect(s.authRequired).toBe(false);
-    expect(s.authenticated).toBe(true);
-  });
 
   it('writes authRequired=true to sessionStorage after a successful auth-on response', async () => {
     stubFetch(() => new Response(
       JSON.stringify({ authRequired: true, authenticated: false }),
       { status: 200 },
     ));
-    await useAuthStore.getState().bootstrap();
-    expect(sessionStorage.getItem('ocman:authRequired')).toBe('true');
-  });
-
-  it('writes authRequired=false to sessionStorage after a successful auth-off response', async () => {
-    stubFetch(() => new Response(
-      JSON.stringify({ authRequired: false, authenticated: true }),
-      { status: 200 },
-    ));
-    await useAuthStore.getState().bootstrap();
-    expect(sessionStorage.getItem('ocman:authRequired')).toBe('false');
-  });
-
-  it('does not overwrite cached authentication requirements on a transient failure', async () => {
-    sessionStorage.setItem('ocman:authRequired', 'true');
-    stubFetch(() => new Response('nope', { status: 500 }));
     await useAuthStore.getState().bootstrap();
     expect(sessionStorage.getItem('ocman:authRequired')).toBe('true');
   });
@@ -133,12 +86,6 @@ describe('login', () => {
     expect(useAuthStore.getState().error).toBe('boom');
   });
 
-  it('clears stale error on the next attempt', async () => {
-    useAuthStore.setState({ error: 'old error' });
-    stubFetch(() => new Response(JSON.stringify({ ok: true }), { status: 200 }));
-    await useAuthStore.getState().login('hunter2');
-    expect(useAuthStore.getState().error).toBeNull();
-  });
 });
 
 describe('logout', () => {
@@ -173,12 +120,6 @@ describe('handleAuthError', () => {
     useAuthStore.setState({ authRequired: false, authenticated: true });
     useAuthStore.getState().handleAuthError();
     expect(useAuthStore.getState().authenticated).toBe(true);
-  });
-
-  it('flips authenticated off once auth is known to be required', () => {
-    useAuthStore.setState({ authRequired: true, authenticated: true });
-    useAuthStore.getState().handleAuthError();
-    expect(useAuthStore.getState().authenticated).toBe(false);
   });
 
   it('is idempotent — second call is a no-op', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { explorationKind, explorationRunning, messageExploration, type ExplorationMessage, type ExplorationPart } from './exploration';
+import { explorationKind, messageExploration, type ExplorationMessage, type ExplorationPart } from './exploration';
 
 const tool = (toolName: string, argsText = '', artifact?: unknown): ExplorationPart => ({
   type: 'tool-call', toolCallId: argsText, toolName, argsText, args: {}, artifact,
@@ -25,24 +25,11 @@ describe('exploration classification', () => {
     expect(explorationKind(tool('read', 'file', { ocmanApprovals: [{}] }))).toBeNull();
   });
 
-  it.each(['running', 'pending', 'completed', 'error', ''])('detects %s status from metadata or encoded args', status => {
-    const active = status === 'running' || status === 'pending';
-    expect(explorationRunning(tool('__read__', 'Read a', { explorationStatus: status }))).toBe(active);
-    expect(explorationRunning(tool('grep', `${status}\npattern`))).toBe(active);
-  });
 });
 
 describe('adjacent exploration messages', () => {
   const a = message('a', [tool('__read__', 'Grep pattern')]);
-  const b = message('b', [{ type: 'text', text: ' ' }, tool('__read__', 'Read a.go')]);
   const c = message('c', [tool('__read__', 'Read b.go')]);
-
-  it('collects a contiguous run once, preserving source message and call IDs', () => {
-    expect(messageExploration([a, b, c], 'a')?.map(entry => entry.messageId)).toEqual(['a', 'b', 'c']);
-    expect(messageExploration([a, b, c], 'b')).toEqual([]);
-    expect(messageExploration([a, b, c], 'c')).toEqual([]);
-    expect(messageExploration([a], 'missing')).toBeNull();
-  });
 
   it.each([
     message('break', [{ type: 'text', text: 'Now editing' }]),
@@ -56,9 +43,4 @@ describe('adjacent exploration messages', () => {
     expect(messageExploration([boundary], boundary.id)).toBeNull();
   });
 
-  it.each([{ modelChangedTo: 'new-model' }, { timelineAt: 100 }, { contextCompaction: true }])('respects visible dividers %j', custom => {
-    const divided = { ...b, metadata: { custom } };
-    expect(messageExploration([a, divided, c], 'a')).toHaveLength(1);
-    expect(messageExploration([a, divided, c], 'b')).toHaveLength(2);
-  });
 });

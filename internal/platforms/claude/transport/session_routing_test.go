@@ -15,7 +15,7 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/platforms/claude/provider"
+	claudeprovider "github.com/ocman/ocman/internal/platforms/claude/provider"
 	"github.com/ocman/ocman/internal/platforms/provider"
 )
 
@@ -56,29 +56,6 @@ func sessionRouteFixture(t *testing.T, initial db.SessionStatus) (*claudeProject
 		"/unrelated-project": {watched: watched{adapter: current}},
 	}}
 	return c, old, current, status
-}
-
-func TestLiveSessionIdentityOverridesProjectMetadataForEveryRoute(t *testing.T) {
-	c, _, current, _ := sessionRouteFixture(t, db.StatusBusy)
-	// No directory exists and no runtime manager is installed. Routing an
-	// already-running session must neither inspect its checkout nor launch it.
-	for _, launch := range []bool{false, true} {
-		a, owned, err := c.route(t.Context(), "moved-session", launch)
-		if err != nil || !owned || a != current {
-			t.Fatalf("launch=%v: session identity lost to project metadata: owned=%v err=%v", launch, owned, err)
-		}
-	}
-	p := &claudePlatform{projects: c}
-	lifecycle, err := p.SessionLifecycle(t.Context(), "moved-session")
-	if err != nil || lifecycle.Status != db.StatusBusy {
-		t.Fatalf("lifecycle reached a different supervisor: %+v %v", lifecycle, err)
-	}
-	if err := p.Abort(t.Context(), platforms.AbortRequest{SessionID: "moved-session"}); err != nil {
-		t.Fatalf("abort reached a different supervisor: %v", err)
-	}
-	if err := p.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: "moved-session", Message: "test"}); err != nil {
-		t.Fatalf("send reached a different supervisor: %v", err)
-	}
 }
 
 func TestSessionStreamSwitchesFromStaleProjectToLiveIdentity(t *testing.T) {

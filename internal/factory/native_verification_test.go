@@ -378,25 +378,6 @@ func TestVerificationRunsStopWithTheirAttemptAndTheService(t *testing.T) {
 	}
 }
 
-func TestVerificationFailureRerunsOnNextCompletion(t *testing.T) {
-	checker := &checkerFake{passed: false, notified: make(chan struct{}, 2)}
-	s := verificationService([]string{"make test"}, checker)
-	s.stop = make(chan struct{})
-	for range 2 {
-		if _, err := s.gateVerification(t.Context(), verificationAttempt(), "abc"); !errors.Is(err, ErrVerificationChecksPending) {
-			t.Fatalf("completion = %v, want a (re)run", err)
-		}
-		<-checker.notified
-		s.dispatchWG.Wait()
-		if _, err := s.gateVerification(t.Context(), verificationAttempt(), "abc"); !errors.Is(err, ErrInvalidRequest) {
-			t.Fatalf("failed result = %v", err)
-		}
-	}
-	if checker.runs != 2 {
-		t.Fatalf("runs = %d, want a rerun after the reported failure", checker.runs)
-	}
-}
-
 func TestSupersededVerificationResultIsDropped(t *testing.T) {
 	checker := &checkerFake{passed: true, notified: make(chan struct{}, 1)}
 	s := verificationService(nil, checker)

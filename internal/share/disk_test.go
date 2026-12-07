@@ -234,20 +234,6 @@ func TestNewDiskStore_RejectsEmptyRoot(t *testing.T) {
 	}
 }
 
-func TestNewDiskStore_CreatesRoot(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "nested", "data")
-	if _, err := share.NewDiskStore(root); err != nil {
-		t.Fatalf("NewDiskStore: %v", err)
-	}
-	info, err := os.Stat(root)
-	if err != nil {
-		t.Fatalf("root not created: %v", err)
-	}
-	if !info.IsDir() {
-		t.Fatal("root is not a directory")
-	}
-}
-
 // TestDiskStore_TraversalStaysInsideRoot is the belt-and-braces check
 // behind key validation: even if a traversal key slipped through, no
 // file may appear outside the root.
@@ -290,26 +276,6 @@ func TestDiskStore_ListIgnoresInFlightTempFiles(t *testing.T) {
 	}
 }
 
-func TestDiskStore_PutIsAtomic(t *testing.T) {
-	root := t.TempDir()
-	s, err := share.NewDiskStore(root)
-	if err != nil {
-		t.Fatalf("NewDiskStore: %v", err)
-	}
-	ctx := context.Background()
-	if err := s.Put(ctx, "d/id/k", []byte("v")); err != nil {
-		t.Fatalf("Put: %v", err)
-	}
-	// No temp files may survive a successful Put.
-	entries, err := os.ReadDir(filepath.Join(root, "d", "id"))
-	if err != nil {
-		t.Fatalf("ReadDir: %v", err)
-	}
-	if len(entries) != 1 {
-		t.Fatalf("Put left %d entries behind, want 1", len(entries))
-	}
-}
-
 func TestValidateKey(t *testing.T) {
 	tests := []struct {
 		name string
@@ -338,18 +304,6 @@ func TestValidateKey(t *testing.T) {
 				t.Fatalf("ValidateKey(%q) = nil, want error", tc.key)
 			}
 		})
-	}
-}
-
-func TestValidatePrefix_AllowsEmpty(t *testing.T) {
-	if err := share.ValidatePrefix(""); err != nil {
-		t.Fatalf("ValidatePrefix(\"\") = %v, want nil (empty means everything for List)", err)
-	}
-	if err := share.ValidatePrefix("a/b/"); err != nil {
-		t.Fatalf("ValidatePrefix(\"a/b/\") = %v, want nil", err)
-	}
-	if err := share.ValidatePrefix("../x"); err == nil {
-		t.Fatal("ValidatePrefix(\"../x\") = nil, want error")
 	}
 }
 

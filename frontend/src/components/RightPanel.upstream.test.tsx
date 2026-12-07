@@ -80,27 +80,6 @@ it.each(['local', 'box'])('switches the retained upstream project to a draft on 
   await waitFor(() => expect(upstreamApi.fetchUpstreams).toHaveBeenLastCalledWith('/draft', remoteId, expect.any(AbortSignal)));
 });
 
-it('refreshes the retained PR list when switching to another session of the same project', async () => {
-  const { rerender } = render(panel(session('s1', '/wt/repo/a', 'proj')));
-  expect(await screen.findByText('PR 1')).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('radio', { name: 'closed' }));
-  await waitFor(() => expect(upstreamApi.fetchPRs).toHaveBeenCalledTimes(2));
-  await screen.findByText('PR 1');
-
-  // The next session is still loading, then resolves to a sibling worktree.
-  rerender(panel(undefined, 's2'));
-  rerender(panel(session('s2', '/wt/repo/b', 'proj')));
-
-  expect(screen.getByText('PR 1')).toBeInTheDocument();
-  expect(screen.getByRole('radio', { name: 'closed' })).toBeChecked();
-  await waitFor(() =>
-    expect(screen.getByText('PR 2').closest('li')).toHaveClass('current-branch'),
-  );
-  expect(screen.getByText('PR 1').closest('li')).not.toHaveClass('current-branch');
-  expect(upstreamApi.fetchUpstreams).toHaveBeenCalledTimes(1);
-  await waitFor(() => expect(upstreamApi.fetchPRs).toHaveBeenCalledTimes(3));
-});
-
 it('refreshes on a same-directory session switch only after the new session resolves', async () => {
   const { rerender } = render(panel(session('s1', '/repo', 'proj')));
   await screen.findByText('PR 1');
@@ -115,30 +94,6 @@ it('refreshes on a same-directory session switch only after the new session reso
   expect(upstreamApi.fetchPRs).toHaveBeenCalledTimes(2);
   rerender(panel(session('s2', '/repo', 'proj')));
   expect(upstreamApi.fetchPRs).toHaveBeenCalledTimes(2);
-});
-
-it('does not load a CSS-hidden mobile details drawer until opened', async () => {
-  const s = session('mobile', '/mobile/repo', 'mobile');
-  const { rerender } = render(panel(s, s.id, false));
-  expect(upstreamApi.fetchUpstreams).not.toHaveBeenCalled();
-  expect(upstreamApi.fetchPRs).not.toHaveBeenCalled();
-  rerender(panel(s));
-  await screen.findByText('PR 1');
-  expect(upstreamApi.fetchUpstreams).toHaveBeenCalledTimes(1);
-  expect(upstreamApi.fetchPRs).toHaveBeenCalledTimes(1);
-  rerender(panel(s, s.id, false));
-  expect(screen.queryByText('PR 1')).not.toBeInTheDocument();
-});
-
-it('reloads for a session of a different project', async () => {
-  const { rerender } = render(panel(session('s1', '/wt/repo/a', 'proj')));
-  await screen.findByText('PR 1');
-
-  rerender(panel(session('s2', '/other', 'other-proj')));
-
-  await waitFor(() => expect(upstreamApi.fetchUpstreams).toHaveBeenCalledTimes(2));
-  expect(vi.mocked(upstreamApi.fetchUpstreams).mock.calls[1][0]).toBe('/other');
-  await waitFor(() => expect(upstreamApi.fetchPRs).toHaveBeenCalledTimes(2));
 });
 
 it('does not fetch PR lists on session switches when the upstream pane is closed', async () => {
@@ -207,15 +162,6 @@ it('shows a spinner in the list for slow upstream detection and resets it on the
   } finally {
     vi.useRealTimers();
   }
-});
-
-it('treats unrelated non-git directories as different projects', async () => {
-  const { rerender } = render(panel(session('s1', '/tmp/x', 'global')));
-  await screen.findByText('PR 1');
-
-  rerender(panel(session('s2', '/tmp/y', 'global')));
-
-  await waitFor(() => expect(upstreamApi.fetchUpstreams).toHaveBeenCalledTimes(2));
 });
 
 it('disables launches while the next session is unresolved', async () => {

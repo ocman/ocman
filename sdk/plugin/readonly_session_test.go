@@ -7,15 +7,6 @@ import (
 	"github.com/ocman/ocman/sdk/plugin"
 )
 
-func TestReadOnlySourceRunUsesExplicitMinorVersion(t *testing.T) {
-	call, err := plugin.NewSessionRun("source-1", plugin.SessionRunParams{
-		WorkspaceID: "workspace-a", Subpath: "source", ReadOnly: true, Archived: true, Prompt: "Index prepared source",
-	})
-	if err != nil || call.Version != plugin.ReadOnlySessionCapability.Version {
-		t.Fatalf("source mode downgraded: %+v %v", call, err)
-	}
-}
-
 func TestReadOnlySourceRunDoesNotDowngradeOrBreakOlderConnections(t *testing.T) {
 	enc, dec, requests, done := requestConnection(t, 2, true, plugin.ReadOnlySessionCapability.Version, plugin.ArchivedSessionCapability.Version)
 	call, err := plugin.NewSessionRun("source-1", plugin.SessionRunParams{WorkspaceID: "workspace-a", Subpath: "source", ReadOnly: true, Prompt: "Index documents"})

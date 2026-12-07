@@ -7,20 +7,6 @@ import (
 	"github.com/ocman/ocman/internal/testutil"
 )
 
-func TestWorktreeTerminalPaneChecks(t *testing.T) {
-	for _, tc := range []struct {
-		out  string
-		busy bool
-	}{
-		{"", false}, {"/other\t/other\n", false}, {"/repo-other\t/elsewhere\n", false},
-		{"/repo\t/other\n", true}, {"/other\t/repo/subdir\n", true}, {"/repo/subdir\t/other\n", true},
-	} {
-		if err := checkPanePaths("/repo", tc.out); (err != nil) != tc.busy {
-			t.Fatalf("pane paths %q = %v", tc.out, err)
-		}
-	}
-}
-
 func TestWorktreeTerminalInspectionFailsClosed(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)

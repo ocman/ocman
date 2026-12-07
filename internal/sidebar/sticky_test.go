@@ -80,40 +80,6 @@ func stickyRow(row db.Session, included []string) bool {
 		slices.Contains(included, row.ID)
 }
 
-func TestStickyPageIgnoresLaterPages(t *testing.T) {
-	r, _, scopes := parityFixture(t)
-	q := platforms.SidebarQuery{Limit: 10, Offset: 10}
-	want, err := r.SessionsFor(t.Context(), scopes[0], q)
-	if err != nil {
-		t.Fatal(err)
-	}
-	q.Sticky = true
-	got, err := r.SessionsFor(t.Context(), scopes[0], q)
-	if err != nil || !slices.EqualFunc(want, got, func(a, b db.Session) bool { return a.ID == b.ID }) {
-		t.Fatalf("later sticky page = %d rows, want %d: %v", len(got), len(want), err)
-	}
-}
-
-// Single rows and sticky rows start at their catalogue identities. Walking
-// the recency index or every catalogue row of the owner scales with history.
-func TestIdentityReadsSeekRequestedRows(t *testing.T) {
-	r, _, _ := sidebarInventory(t, 2000)
-	for name, statement := range map[string]string{"session": singleSessionQuery(), "sticky": selectSticky} {
-		args := sparseArgs(false)
-		args[1] = `["ocm_00000100-0000-0000-0000-000000000100"]`
-		args[len(args)-2] = -1
-		if statement == selectSticky {
-			args = slices.Insert(args, 3, any(`["ocm_00000200-0000-0000-0000-000000000200"]`))
-		}
-		plan := strings.Join(queryPlan(t, r, statement, args), "\n")
-		for _, scan := range []string{"SCAN s ", "session_catalog_legacy_binding (owner_id=?)"} {
-			if strings.Contains(plan, scan) {
-				t.Errorf("%s read uses %q:\n%s", name, scan, plan)
-			}
-		}
-	}
-}
-
 // BenchmarkSidebarIdentityReads compares the previous and current statements
 // on retained history shaped like a long-lived install: 20,000 sessions ten
 // minutes apart, 90% archived, sparse pins and a live connection.

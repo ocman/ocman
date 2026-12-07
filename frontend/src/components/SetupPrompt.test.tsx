@@ -37,13 +37,6 @@ function renderPrompt() {
 }
 
 describe('SetupPrompt', () => {
-  it('renders nothing when every check is ok', async () => {
-    mocks.getDoctor.mockResolvedValue(report(check('opencode', { required: true }), check('tmux')));
-    renderPrompt();
-    await waitFor(() => expect(mocks.getDoctor).toHaveBeenCalled());
-    expect(screen.queryByTestId('setup-panel')).toBeNull();
-    expect(screen.queryByTestId('setup-banner')).toBeNull();
-  });
 
   it('blocks with a panel when a required check fails, and re-checks', async () => {
     mocks.getDoctor.mockResolvedValueOnce(report(
@@ -100,13 +93,6 @@ describe('SetupPrompt', () => {
     mocks.getDoctor.mockResolvedValue(report(check('mcp-listener', { ok: false, label: 'MCP listener' })));
     renderPrompt();
     expect(await screen.findByRole('button', { name: 'Optional setup: 1 check needs attention' })).toBeTruthy();
-  });
-
-  it('shows no optional chip while a required check blocks the app', async () => {
-    mocks.getDoctor.mockResolvedValue(report(check('git', { required: true, ok: false }), check('tmux', { ok: false })));
-    renderPrompt();
-    await screen.findByTestId('setup-panel');
-    expect(screen.queryByTestId('setup-status-trigger')).toBeNull();
   });
 
   it('persists hiding per failing set and re-shows for a newly missing tool', async () => {

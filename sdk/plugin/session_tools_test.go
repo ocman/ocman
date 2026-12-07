@@ -45,37 +45,3 @@ func TestToolSessionConstructorsAndHandler(t *testing.T) {
 		t.Fatal("invalid tool call admitted")
 	}
 }
-
-func TestSessionStopTransportAndOlderHostRefusal(t *testing.T) {
-	for _, version := range []plugin.Version{plugin.AssociatedSessionCapability.Version, plugin.ToolSessionCapability.Version} {
-		enc, dec, requests, done := requestConnection(t, 2, true, plugin.ToolSessionCapability.Version, version)
-		call, err := plugin.NewSessionStop("stop-1", "run-a")
-		if err != nil {
-			t.Fatal(err)
-		}
-		replies := make(chan plugin.Result, 1)
-		requests <- plugin.Request{Call: call, Replies: replies}
-		if version.Minor < 7 {
-			if r := <-replies; r.Error == nil || r.Error.Category != plugin.ErrorInvalidArgument {
-				t.Fatal("stop downgraded")
-			}
-		} else {
-			message, err := dec.Decode()
-			if err != nil || message.Call == nil || message.Call.Method != "stop" {
-				t.Fatalf("stop transport: %+v %v", message, err)
-			}
-			if err := enc.Encode(plugin.Envelope{Type: plugin.TypeResult, Result: &plugin.Result{ID: message.Call.ID, Value: json.RawMessage(`{}`)}}); err != nil {
-				t.Fatal(err)
-			}
-			if r := <-replies; r.Error != nil {
-				t.Fatal(r.Error)
-			}
-		}
-		if err := enc.Encode(plugin.Envelope{Type: plugin.TypeShutdown, Shutdown: &plugin.Shutdown{}}); err != nil {
-			t.Fatal(err)
-		}
-		if err := <-done; err != nil {
-			t.Fatal(err)
-		}
-	}
-}

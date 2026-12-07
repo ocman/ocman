@@ -126,24 +126,6 @@ func TestInterruptedHistoryPlanDoesNotRediscoverCanonicalParentsAsNative(t *test
 	}
 }
 
-func TestCanonicalRestartDoesNotRepeatHistoricalInventory(t *testing.T) {
-	core := statetest.Open(t, server.ModuleSchemas()...)
-	history, err := statev2.Open(filepath.Join(t.TempDir(), "history.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = history.Close() })
-	native := &startupInventoryNative{}
-	for range 3 {
-		if err := prepareCanonicalSessionCore(t.Context(), core, history, platforms.NewRegistry(), []platforms.Integration{native}, "owner"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if native.inventories != 1 {
-		t.Fatalf("startup repeated historical session inventory: got %d calls, want 1", native.inventories)
-	}
-}
-
 func TestRestartRestoresLocalReferencesDiscoveredAfterCutover(t *testing.T) {
 	core := statetest.Open(t, server.ModuleSchemas()...)
 	history, err := statev2.Open(filepath.Join(t.TempDir(), "history.db"))

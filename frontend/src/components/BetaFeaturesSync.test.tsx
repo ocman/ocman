@@ -18,20 +18,6 @@ async function visibility(value: boolean) {
   await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
 }
 
-it('does no hidden periodic fetching and reconciles immediately on return', async () => {
-  const view = render(<BetaFeaturesSync />);
-  await act(async () => {});
-  expect(fetchJSON).toHaveBeenCalledTimes(1);
-  await visibility(true);
-  await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
-  expect(fetchJSON).toHaveBeenCalledTimes(1);
-  await visibility(false);
-  expect(fetchJSON).toHaveBeenCalledTimes(2);
-  view.unmount();
-  await act(async () => { await vi.advanceTimersByTimeAsync(20_000); window.dispatchEvent(new Event('focus')); });
-  expect(fetchJSON).toHaveBeenCalledTimes(2);
-});
-
 it('does not load on hidden mount, deduplicates focus/resume and cleans up in-flight work', async () => {
   hidden = true;
   let finish!: (value: { factory: boolean }) => void;

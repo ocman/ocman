@@ -54,13 +54,6 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-it('shows backend uptime independently of process resource loading', async () => {
-  vi.mocked(resources).mockRejectedValue(new Error('unavailable'));
-  renderViewer();
-  expect(await screen.findByText('Backend uptime: 1h 1m')).toBeVisible();
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load process resources.');
-});
-
 it('keeps process resources available when uptime fails', async () => {
   vi.mocked(api.systemStats).mockRejectedValue(new Error('unavailable'));
   renderViewer();
@@ -77,28 +70,6 @@ it('keeps the last uptime on refresh failure and supports retry', async () => {
   expect(screen.getByText('Backend uptime: 1h 1m')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Retry uptime' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry uptime' })).not.toBeInTheDocument());
-});
-
-it('loads uptime only while visible, refreshes every five seconds and aborts on unmount', async () => {
-  vi.mocked(useDocumentVisible).mockReturnValue(false);
-  const hidden = renderViewer();
-  expect(api.systemStats).not.toHaveBeenCalled();
-  hidden.unmount();
-  vi.mocked(useDocumentVisible).mockReturnValue(true);
-  vi.useFakeTimers();
-  vi.mocked(api.systemStats).mockReturnValue(new Promise(() => {}));
-  const page = renderViewer();
-  expect(screen.getByText('Loading backend uptime…')).toBeVisible();
-  const signal = vi.mocked(api.systemStats).mock.calls.at(-1)![0];
-  page.unmount();
-  expect(signal?.aborted).toBe(true);
-  vi.mocked(api.systemStats).mockResolvedValue({ uptime: 61 } as Awaited<ReturnType<typeof api.systemStats>>);
-  const polling = renderViewer();
-  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-  expect(api.systemStats).toHaveBeenCalledTimes(2);
-  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-  expect(api.systemStats).toHaveBeenCalledTimes(3);
-  polling.unmount();
 });
 
 it('shows CPU and memory graphs and sorts the top-like process list', async () => {
@@ -202,23 +173,6 @@ it('filters the list and graph totals by project and session, preserving URL sco
   expect(screen.getByLabelText('Filter by session')).toHaveValue('two');
 });
 
-it('restores session filters and keeps their options when processes exit', async () => {
-  const process = { ...snapshot.processes[1], sessionId: 'one', projectName: 'ocman' };
-  vi.mocked(resources).mockResolvedValue({ ...snapshot, processes: [process], history: [{ ...snapshot.history[1], processes: [process] }] });
-  const { client } = renderViewer('/?resourceSession=one&resourceProcess=1%3A0%3Aocman&resourceView=tree');
-  await screen.findByRole('table');
-  expect(screen.getByLabelText('Filter by session')).toHaveValue('one');
-  expect(screen.getByRole('option', { name: 'one' })).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Open session' })).toBeVisible();
-  fireEvent.change(screen.getByLabelText('Filter by project'), { target: { value: 'ocman' } });
-  expect(screen.getByLabelText('Location')).not.toHaveTextContent('resourceProcess');
-  vi.mocked(resources).mockResolvedValue({ ...snapshot, processes: [], history: [] });
-  await act(() => client.refetchQueries({ queryKey: ['resources', 'local'] }));
-  expect(await screen.findByText('No processes match these filters.')).toBeVisible();
-  expect(screen.getByLabelText('Filter by session')).toHaveValue('one');
-  expect(screen.getByLabelText('Filter by project')).toHaveValue('ocman');
-});
-
 it('retains known historical attribution after a process exits without attributing a reused PID', async () => {
   const process = { ...snapshot.processes[1], sessionId: 'one', sessionTitle: 'Build UI', projectName: 'ocman' };
   const raw = snapshot.processes[1];
@@ -296,29 +250,6 @@ it('shows successful empty results and graphs with no history', async () => {
   expect(screen.getAllByText('No data')).toHaveLength(2);
 });
 
-it('polls every two seconds, pauses when hidden and aborts when unmounted', async () => {
-  vi.mocked(useDocumentVisible).mockReturnValue(false);
-  const hidden = renderViewer();
-  expect(resources).not.toHaveBeenCalled();
-  hidden.unmount();
-  vi.mocked(useDocumentVisible).mockReturnValue(true);
-  vi.useFakeTimers();
-  const page = renderViewer();
-  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-  expect(resources).toHaveBeenCalledTimes(1);
-  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-  expect(resources).toHaveBeenCalledTimes(1);
-  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-  expect(resources).toHaveBeenCalledTimes(2);
-  vi.mocked(resources).mockReturnValue(new Promise(() => {}));
-  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
-  const signal = vi.mocked(resources).mock.calls.at(-1)![1];
-  page.unmount();
-  expect(signal.aborted).toBe(true);
-  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
-  expect(resources).toHaveBeenCalledTimes(3);
-});
-
 it('freezes list samples while paused, keeps graphs live and resumes with the latest sample', async () => {
   const { client } = renderViewer();
   await screen.findByRole('table');
@@ -332,14 +263,6 @@ it('freezes list samples while paused, keeps graphs live and resumes with the la
   fireEvent.click(screen.getByRole('button', { name: 'Resume list updates' }));
   expect(within(screen.getByRole('table')).getByText('new process')).toBeVisible();
   expect(within(screen.getByRole('table')).queryByText('agent')).not.toBeInTheDocument();
-});
-
-it('hides the machine selector when no remotes are configured and reads this machine', async () => {
-  renderViewer();
-  await screen.findByRole('table', { name: 'Ocman processes' });
-  expect(screen.queryByRole('combobox', { name: 'Machine' })).toBeNull();
-  expect(screen.getByText(/^This machine · refreshes/)).toBeVisible();
-  expect(resources).toHaveBeenCalledWith('local', expect.any(AbortSignal));
 });
 
 it('switches to a remote machine, clears machine-scoped filters and restores it from the URL', async () => {

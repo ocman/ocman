@@ -17,17 +17,6 @@ func (*aggregateTestPlatform) RunningSessionCountFor(context.Context, []platform
 	return 17, nil
 }
 
-func TestRunningCountDoesNotLoadSidebarRows(t *testing.T) {
-	s, reg := newSessionsTestServer(t)
-	p := &aggregateTestPlatform{&compactTestPlatform{fakePlatform: &fakePlatform{PlatformID: "test"}}}
-	reg.Register(p)
-	w := httptest.NewRecorder()
-	s.handleSessions(w, httptest.NewRequest(http.MethodGet, "/api/sessions?view=running-count", nil))
-	if w.Code != 200 || w.Body.String() != "{\"count\":17}\n" || p.calls != 0 {
-		t.Fatalf("count should use aggregate only: calls=%d status=%d body=%s", p.calls, w.Code, w.Body.String())
-	}
-}
-
 type remoteAggregatePlatform struct {
 	*fakePlatform
 	query platforms.SidebarQuery

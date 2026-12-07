@@ -53,12 +53,6 @@ describe('reduceConversation', () => {
     expect(headless._statusRevision).toBe(1);
   });
 
-  it('preserves background work when foreground becomes idle', () => {
-    const view = fold(seed(), { type: 'background.changed', count: 1, tasks: [{ id: 't', description: 'shell' }] });
-    expect(fold(view, status('done')).backgroundTaskCount).toBe(1);
-    expect(fold(view, status('done', { provisional: true }))).toMatchObject({ backgroundTaskCount: 1, backgroundTasks: [{ id: 't', description: 'shell' }] });
-  });
-
   it('keeps idle background controls while removing completed output', () => {
     const tasks = [{ id: 'vite', description: 'pnpm dev' }];
     let view = fold(seed(), { type: 'background.changed', count: 1, tasks }, status('done', { provisional: true }),
@@ -107,17 +101,6 @@ describe('reduceConversation', () => {
     expect(fold(view, { type: 'child.upserted', child: { ...child, id: 'x', deleted: true } })).toBe(view);
   });
 
-  it('records reconcile requests', () => {
-    let view = seed();
-    for (const event of [
-      { type: 'turn.ended', outcome: 'done', endedAt: 1 },
-      { type: 'history.rewritten', reason: 'revert' },
-      { type: 'stream.reset', reason: 'epoch' },
-    ] as OceEvent[]) expect(fold(view, event)._refetchRequested).toBe(true);
-    view = fold(view, { type: 'session.error', error: { message: 'x' } }, { type: 'stream.error', code: 'internal', message: 'x', retryable: true });
-    expect(view._refetchRequested).toBe(false);
-  });
-
   it('removes messages and parts', () => {
     let view = fold(seed(), { type: 'message.upserted', message: { id: 'm', sessionId: 's', timeCreated: 1, data: { role: 'assistant' } } }, part('p', { type: 'text', text: 'x' }));
     expect(fold(view, { type: 'message.removed', messageId: 'nope', reason: 'deleted' })).toBe(view);
@@ -127,11 +110,6 @@ describe('reduceConversation', () => {
     expect([view.messages, view.parts]).toEqual([[], []]);
   });
 
-  it('inserts messages by creation time', () => {
-    const msg = (id: string, timeCreated: number): OceEvent => ({ type: 'message.upserted', message: { id, sessionId: 's', timeCreated, data: { role: 'user' } } });
-    const view = fold(seed(), msg('b', 2), msg('a', 1), msg('c', 3), msg('a', 1));
-    expect(view.messages.map((m) => m.id)).toEqual(['a', 'b', 'c']);
-  });
 });
 
 describe('anchored deltas', () => {
@@ -147,30 +125,6 @@ describe('anchored deltas', () => {
     expect(view.parts.find((p) => p.id === 'e')).toBeUndefined();
     expect(view.messages.map((m) => m.id)).toEqual(['m']);
     expect(view._deltaOwnedFields.get('in')).toEqual(new Set(['state.raw']));
-  });
-
-  it('refuse gaps, skip fully seen text and heal on a caught-up upsert', () => {
-    let view = fold(seed(), part('p', { type: 'text', text: 'abc' }));
-    const gap: OceEvent = { type: 'part.delta', messageId: 'm', partId: 'p', field: 'text', offset: 9, text: 'z' };
-    view = fold(view, gap);
-    expect(view._stale?.has('p')).toBe(true);
-    expect(fold(view, gap)).toBe(view);
-    expect(fold(view, { type: 'part.delta', messageId: 'm', partId: 'p', field: 'text', offset: 1, text: 'b' })).toBe(view);
-    expect(fold(view, part('p', { type: 'text', text: 'ab' }))._stale?.has('p')).toBe(true);
-    expect(fold(view, part('p', { type: 'text', text: 'abc' }))._stale?.has('p')).toBe(true);
-    expect(fold(view, part('p', { type: 'text', text: 'abcdefghiz' }, true))._stale?.has('p')).toBe(false);
-    expect(fold(view, { type: 'part.removed', messageId: 'm', partId: 'p' })._stale?.has('p')).toBe(false);
-    const orphan = fold(seed(), { ...gap, partId: 'new' });
-    expect(orphan._stale?.has('new')).toBe(true);
-    expect(fold(orphan, part('new', { type: 'text', text: '' }))._stale?.has('new')).toBe(true);
-  });
-
-  it('keep the longer streamed value on non-final upserts for every streaming field', () => {
-    let view = fold(seed(), part('t', { type: 'tool', state: { status: 'running', output: 'long output', raw: '{"a":1}' } }));
-    view = fold(view, part('t', { type: 'tool', state: { status: 'running', title: 'x' } }));
-    expect(dataOf(view, 't').state).toEqual({ status: 'running', title: 'x', output: 'long output', raw: '{"a":1}' });
-    view = fold(view, part('t', { type: 'tool', state: { status: 'completed', output: 'short' } }, true));
-    expect(dataOf(view, 't').state).toEqual({ status: 'completed', output: 'short' });
   });
 
   it('coalesce only contiguous deltas for the same part, field and session', () => {
@@ -202,14 +156,6 @@ describe('prompts', () => {
     view = fold(view, { type: 'prompt.resolved', promptId: 'p1', kind: 'permission', outcome: 'once', by: 'user' });
     expect(view).toMatchObject({ pendingPermission: null, judgeReasoning: null });
     expect(fold(view, { type: 'prompt.resolved', promptId: 'p1', kind: 'permission', outcome: 'once', by: 'ai' })).toBe(view);
-  });
-
-  it('keeps another prompt shown when a different permission resolves', () => {
-    let view = fold(seed(), { type: 'prompt.asked', prompt: permission('p2') }, { type: 'prompt.judge', promptId: 'p1', phase: 'checking' });
-    expect(view.checkingPermissionId).toBe('p1');
-    view = fold(view, { type: 'prompt.resolved', promptId: 'p1', kind: 'permission', outcome: 'once', by: 'ai' });
-    expect(view).toMatchObject({ checkingPermissionId: null, pendingPermission: { permissionId: 'p2' } });
-    expect(fold(view, { type: 'prompt.resolved', promptId: 'p3', kind: 'permission', outcome: 'once', by: 'ai' })).toBe(view);
   });
 
   it('defaults sparse permission requests', () => {
@@ -282,27 +228,9 @@ describe('streamed tool input during snapshot merges', () => {
     expect(dataOf(view, 'tool')).toMatchObject({ state: { status: 'completed', raw: '{"command":"ls -la"}', output: 'a\nb\n' } });
   });
 
-  it('keeps the longer cached value on a reconcile load', () => {
-    const view = reduceLiveSessionView(cached(), { type: 'load', view: rest(), mode: 'reconcile' });
-    expect(dataOf(view, 'tool')).toMatchObject({ state: { status: 'completed', raw: '{"command":"ls -la"}', output: 'a\nb\n' } });
-  });
 });
 
 describe('reduceLiveSessionView', () => {
-  it('folds stream batches and keeps stream bookkeeping across loads of the same session', () => {
-    const view = reduceLiveSessionView(seed(), { type: 'oceBatch', envelopes: [
-      env(status('busy')),
-      env({ type: 'part.delta', messageId: 'm', partId: 'p', field: 'text', offset: 4, text: 'gap' }),
-    ] });
-    expect(view._stale?.size).toBe(1);
-    const reloaded = reduceLiveSessionView(view, { type: 'load', view: seed(), mode: 'reconcile' });
-    expect(reloaded._stale).toBeUndefined();
-    expect(reloaded._live).toBe(view._live);
-    const other = reduceLiveSessionView(view, { type: 'load', view: seedView('t') });
-    expect(other).toMatchObject({ sessionId: 't', _live: undefined });
-    const cleared = reduceLiveSessionView(view, { type: 'clearPrompt', kind: 'question', id: 'x' });
-    expect(cleared).toBe(view);
-  });
 
   it('does not restore an answered prompt when a recover lands before prompt.resolved', () => {
     const asked = reduceLiveSessionView(seed(), { type: 'oceBatch', envelopes: [

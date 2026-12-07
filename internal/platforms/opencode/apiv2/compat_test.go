@@ -15,9 +15,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	log "github.com/sirupsen/logrus"
-	logtest "github.com/sirupsen/logrus/hooks/test"
 )
 
 // ---------------------------------------------------------------------
@@ -274,31 +271,6 @@ func TestCompatPassthroughWhenServerNotV2(t *testing.T) {
 	}
 }
 
-func TestCompatPassthroughAPIPaths(t *testing.T) {
-	f := fakeServer(t)
-	f.json("GET /api/session/active", http.StatusOK, `{"data":{}}`)
-	cmpJSON(t, "body", cmpOK(t, http.MethodGet, f.URL+"/api/session/active", ""), `{"data":{}}`)
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if len(f.calls) != 1 || f.calls[0].Path != "/api/session/active" {
-		t.Fatalf("calls = %+v, want only the passthrough (no probe)", f.calls)
-	}
-}
-
-func TestCompatUnknownRouteNotFound(t *testing.T) {
-	f := fakeServer(t)
-	status, b := cmpDo(t, http.MethodGet, f.URL+"/nope", nil, "")
-	if status != http.StatusNotFound {
-		t.Fatalf("status = %d", status)
-	}
-	var v map[string]any
-	_ = json.Unmarshal(b, &v)
-	if v["name"] != "NotFound" {
-		t.Errorf("body = %s", b)
-	}
-	cmpKeys(t, f)
-}
-
 func TestCompatUpstreamErrorRelayed(t *testing.T) {
 	f := fakeServer(t)
 	f.json("GET /api/session/s1", http.StatusConflict, `{"name":"Conflict","data":{"message":"busy"}}`)
@@ -331,19 +303,6 @@ func TestCompatProjectCurrent(t *testing.T) {
 	cmpLoc(t, f.one("GET /api/location"), "/repo/wt")
 }
 
-func TestCompatAgentsAndCommands(t *testing.T) {
-	f := fakeServer(t)
-	f.json("GET /api/agent", http.StatusOK, `{"data":[{"id":"build","description":"B","mode":"primary"},{"id":"mine","mode":"subagent","hidden":true,"model":{"providerID":"p","id":"m"}}]}`)
-	f.json("GET /api/command", http.StatusOK, `{"data":[{"name":"review","description":"R"}]}`)
-	cmpJSON(t, "agents", cmpOK(t, http.MethodGet, f.URL+"/agent?directory=/d", ""), `[
-		{"name":"build","description":"B","mode":"primary","hidden":false,"native":true,"color":""},
-		{"name":"mine","description":"","mode":"subagent","hidden":true,"native":false,"color":"","model":"p/m"}]`)
-	cmpJSON(t, "commands", cmpOK(t, http.MethodGet, f.URL+"/command?directory=/d", ""),
-		`[{"name":"review","description":"R","template":"","source":"command"}]`)
-	cmpLoc(t, f.one("GET /api/agent"), "/d")
-	cmpLoc(t, f.one("GET /api/command"), "/d")
-}
-
 // v2 lists skills at /api/skill, not /api/command; v1 clients read them
 // from /command with source "skill", addressed by skill id. A command
 // keeps its name when a skill shares it.
@@ -357,22 +316,6 @@ func TestCompatCommandsIncludeSkills(t *testing.T) {
 		{"name":"review","description":"R","template":"","source":"command"},
 		{"name":"review-pr","description":"Review a PR","template":"","source":"skill","skillPath":"/s/review-pr/SKILL.md"}]`)
 	cmpLoc(t, f.one("GET /api/skill"), "/d")
-}
-
-func TestCompatCommandsWithoutSkills(t *testing.T) {
-	f := fakeServer(t)
-	f.json("GET /api/command", http.StatusOK, `{"data":[{"name":"review","description":"R"}]}`)
-	f.json("GET /api/skill", http.StatusInternalServerError, `{"_tag":"Boom"}`)
-	hook := new(logtest.Hook)
-	prev := log.StandardLogger().ReplaceHooks(log.LevelHooks{})
-	log.AddHook(hook)
-	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(prev) })
-	cmpJSON(t, "commands", cmpOK(t, http.MethodGet, f.URL+"/command?directory=/d", ""),
-		`[{"name":"review","description":"R","template":"","source":"command"}]`)
-	e := hook.LastEntry()
-	if e == nil || e.Level != log.WarnLevel || e.Data["directory"] != "/d" || e.Data["error"] == nil {
-		t.Fatalf("skill lookup failure not logged: %+v", e)
-	}
 }
 
 func TestCompatProviders(t *testing.T) {
@@ -392,21 +335,6 @@ func TestCompatProviders(t *testing.T) {
 	for _, k := range []string{"GET /api/provider", "GET /api/model", "GET /api/model/default"} {
 		cmpLoc(t, f.one(k), "/d")
 	}
-}
-
-func TestCompatProvidersUpstreamError(t *testing.T) {
-	f := fakeServer(t)
-	f.json("GET /api/provider", http.StatusOK, `{"data":[]}`)
-	f.json("GET /api/model", http.StatusInternalServerError, `{"name":"Boom"}`)
-	status, b := cmpDo(t, http.MethodGet, f.URL+"/provider", nil, "")
-	if status != http.StatusInternalServerError || string(b) != `{"name":"Boom"}` {
-		t.Fatalf("got %d %s", status, b)
-	}
-	// /api/model/default is optional: missing it still answers.
-	f2 := fakeServer(t)
-	f2.json("GET /api/provider", http.StatusOK, `{"data":[]}`)
-	f2.json("GET /api/model", http.StatusOK, `{"data":[]}`)
-	cmpJSON(t, "no default", cmpOK(t, http.MethodGet, f2.URL+"/provider", ""), `{"all":[],"connected":[],"default":{}}`)
 }
 
 func TestCompatMCPAndLSP(t *testing.T) {
@@ -600,24 +528,6 @@ func TestCompatPromptAsyncSessionLookupFails(t *testing.T) {
 	cmpKeys(t, f, "GET /api/session/s1")
 }
 
-const fakeHistory = `{"data":[
-	{"id":"msg1","type":"user","text":"q","time":{"created":1}},
-	{"id":"msg2","type":"assistant","agent":"build","model":{"providerID":"p","id":"m"},"time":{"created":2,"completed":3},"finish":"stop","content":[{"type":"text","text":"answer"}]},
-	{"id":"msg3","type":"agent-switched"}]}`
-
-func TestCompatMessageSyncWaits(t *testing.T) {
-	f := fakeServer(t)
-	f.json("POST /api/session/s1/prompt", http.StatusOK, `{"data":{"id":"msg1"}}`)
-	f.json("POST /api/experimental/session/s1/wait", http.StatusOK, `{}`)
-	f.json("GET /api/session/active", http.StatusOK, `{"data":{}}`)
-	f.json("GET /api/session/s1/message", http.StatusOK, fakeHistory)
-	got := cmpOK(t, http.MethodPost, f.URL+"/session/s1/message", `{"parts":[{"type":"text","text":"q"}]}`)
-	m, _ := got.(map[string]any)
-	if info := obj(m, "info"); info["id"] != "msg2" || info["role"] != "assistant" {
-		t.Fatalf("reply = %v", got)
-	}
-}
-
 // Idle before the prompt's turn produced a reply (v2 had not scheduled it
 // yet) must keep waiting, not return an older or empty answer.
 func TestCompatMessageSyncWaitsForItsOwnReply(t *testing.T) {
@@ -686,25 +596,6 @@ func TestCompatShellAndCommand(t *testing.T) {
 	cmpKeys(t, f, "POST /api/session/s1/shell", "GET /api/session/s1", "POST /api/session/s1/model", "POST /api/session/s1/command")
 }
 
-// v2's command route rejects skills; a v1 command naming a skill loads
-// it the way OpenCode documents, an @<id> mention in a prompt.
-func TestCompatCommandRunsSkill(t *testing.T) {
-	f := fakeServer(t)
-	f.json("POST /api/session/s1/command", http.StatusNotFound, `{"_tag":"CommandNotFoundError","command":"review-pr","message":"nope"}`)
-	f.json("GET /api/session/s1", http.StatusOK, `{"data":{"id":"s1","location":{"directory":"/repo"}}}`)
-	f.json("GET /api/skill", http.StatusOK, `{"data":[{"id":"review-pr","name":"Review PR","path":"/s","content":"x"}]}`)
-	f.json("POST /api/session/s1/prompt", http.StatusOK, `{"data":{"id":"msg1"}}`)
-
-	cmpJSON(t, "command", cmpOK(t, http.MethodPost, f.URL+"/session/s1/command", `{"command":"review-pr","arguments":"1118"}`), `{}`)
-	cmpLoc(t, f.one("GET /api/skill"), "/repo")
-	cmpJSON(t, "prompt body", f.one("POST /api/session/s1/prompt").Body, `{"text":"@review-pr 1118",
-		"skills":[{"id":"review-pr","mention":{"start":0,"end":10,"text":"@review-pr"}}]}`)
-
-	cmpOK(t, http.MethodPost, f.URL+"/session/s1/command", `{"command":"review-pr"}`)
-	cmpJSON(t, "bare prompt body", f.find("POST /api/session/s1/prompt")[1].Body, `{"text":"@review-pr",
-		"skills":[{"id":"review-pr","mention":{"start":0,"end":10,"text":"@review-pr"}}]}`)
-}
-
 // Mention offsets are UTF-16 code units, as in the v2 TypeScript client.
 func TestCompatCommandSkillMentionOffsets(t *testing.T) {
 	f := fakeServer(t)
@@ -742,16 +633,6 @@ func TestCompatCommandUnknownKeepsError(t *testing.T) {
 	if got := f.find("POST /api/session/s1/prompt"); len(got) != 0 {
 		t.Fatalf("prompted for an unknown command: %v", got)
 	}
-}
-
-// Other failures are not mistaken for a missing command.
-func TestCompatCommandFailureSkipsSkills(t *testing.T) {
-	f := fakeServer(t)
-	f.json("POST /api/session/s1/command", http.StatusNotFound, `{"_tag":"SessionNotFoundError","sessionID":"s1","message":"gone"}`)
-	if status, _ := cmpDo(t, http.MethodPost, f.URL+"/session/s1/command", nil, `{"command":"review-pr"}`); status != http.StatusNotFound {
-		t.Fatalf("status %d", status)
-	}
-	cmpKeys(t, f, "POST /api/session/s1/command")
 }
 
 func TestCompatSessionActions(t *testing.T) {

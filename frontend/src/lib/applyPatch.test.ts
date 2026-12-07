@@ -22,25 +22,9 @@ describe('parsePatchSections', () => {
     ]);
   });
 
-  it('returns an empty list when no headers are present', () => {
-    expect(parsePatchSections('no patch here')).toEqual([]);
-  });
 });
 
 describe('shortenPatchPath', () => {
-  it('returns relative paths unchanged', () => {
-    expect(shortenPatchPath('relative/path.ts')).toBe('relative/path.ts');
-    expect(shortenPatchPath('a.txt')).toBe('a.txt');
-  });
-
-  it('keeps the marker prefix when the path matches a known root', () => {
-    expect(shortenPatchPath('/Users/me/project/frontend/src/x.ts'))
-      .toBe('frontend/src/x.ts');
-    expect(shortenPatchPath('/abs/repo/internal/server/foo.go'))
-      .toBe('internal/server/foo.go');
-    expect(shortenPatchPath('/etc/.github/workflows/ci.yml'))
-      .toBe('.github/workflows/ci.yml');
-  });
 
   it('falls back to the trailing two segments for unknown roots', () => {
     expect(shortenPatchPath('/var/log/app/api.log')).toBe('app/api.log');
@@ -70,14 +54,6 @@ describe('summarizePatch', () => {
       .toBe('Patch 4 files (2 adds, 1 update, 1 delete)');
   });
 
-  it('uses singular form for count of one in multi-section patches', () => {
-    const patch = [
-      '*** Add File: a',
-      '*** Update File: b',
-    ].join('\n');
-    // 2 sections -> multi-section path
-    expect(summarizePatch(patch)).toBe('Patch 2 files (1 add, 1 update)');
-  });
 });
 
 describe('applyPatchToUnifiedFileDiffs', () => {

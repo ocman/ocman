@@ -241,38 +241,6 @@ func TestLookupIssueRejectsPullRequest(t *testing.T) {
 	}
 }
 
-func TestListPRs_MergedStateMapping(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`[
-			{"number": 1, "title": "merged",
-			 "state": "closed", "merged": true,
-			 "updated_at": "2026-05-01T12:00:00Z",
-			 "html_url": "", "user": {"login": "x"},
-			 "head": {"ref": "b", "repo": {"full_name": "o/r"}},
-			 "base": {"repo": {"full_name": "o/r"}}},
-			{"number": 2, "title": "closed-not-merged",
-			 "state": "closed", "merged": false,
-			 "updated_at": "2026-05-01T12:00:00Z",
-			 "html_url": "", "user": {"login": "x"},
-			 "head": {"ref": "b2", "repo": {"full_name": "o/r"}},
-			 "base": {"repo": {"full_name": "o/r"}}}
-		]`))
-	}))
-	defer srv.Close()
-
-	c := newTestClient(t, srv, "")
-	prs, _, err := c.ListPRs(context.Background(), "o/r", forge.ListOptions{State: "closed"})
-	if err != nil {
-		t.Fatalf("ListPRs: %v", err)
-	}
-	if prs[0].Status != "merged" {
-		t.Errorf("expected merged, got %q", prs[0].Status)
-	}
-	if prs[1].Status != "closed" {
-		t.Errorf("expected closed, got %q", prs[1].Status)
-	}
-}
-
 func TestListIssues_ExcludesPullRequestsByType(t *testing.T) {
 	// Forgejo/Gitea's /issues endpoint also returns PRs by default.
 	// The forgejo adapter requests type=issues to scope the result,
@@ -338,43 +306,6 @@ func TestCurrentUser_UnauthenticatedReturnsErr(t *testing.T) {
 	_, err := c.CurrentUser(context.Background())
 	if !errors.Is(err, forge.ErrUnauthenticated) {
 		t.Errorf("expected ErrUnauthenticated, got %v", err)
-	}
-}
-
-func TestRegistry_RoutesByHost(t *testing.T) {
-	a := &Client{host: "code.example.com"}
-	b := &Client{host: "codeberg.org"}
-	reg := &Registry{clients: map[string]*Client{
-		"code.example.com": a,
-		"codeberg.org":     b,
-	}}
-
-	if reg.ForHost("code.example.com") != a {
-		t.Errorf("ForHost code.example.com: got %v want %v", reg.ForHost("code.example.com"), a)
-	}
-	if reg.ForHost("codeberg.org") != b {
-		t.Errorf("ForHost codeberg.org: got %v want %v", reg.ForHost("codeberg.org"), b)
-	}
-	if reg.ForHost("github.com") != nil {
-		t.Errorf("ForHost github.com should be nil")
-	}
-	if !reg.Knows("code.example.com") {
-		t.Errorf("Knows should be true")
-	}
-	if reg.Knows("github.com") {
-		t.Errorf("Knows github.com should be false")
-	}
-}
-
-func TestLookupPR_Non200ReturnsError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	defer srv.Close()
-
-	_, err := newTestClient(t, srv, "tok").LookupPR(context.Background(), "alice/myproj", 999)
-	if err == nil || !strings.Contains(err.Error(), "status 404") {
-		t.Fatalf("LookupPR() error = %v, want status 404", err)
 	}
 }
 

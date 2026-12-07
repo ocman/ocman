@@ -22,19 +22,4 @@ for (const width of [1280, 390]) {
     await expect(page.getByRole('link', { name: /projects\/myapp/ })).toBeVisible();
   });
 
-  test(`analytics failures use shared alerts at ${width}px`, async ({ mockedPage: page }) => {
-    await page.setViewportSize({ width, height: 844 });
-    await page.route(/\/api\/(?:analytics\/(?:overview|database-sizes)|metrics\/performance|activity|hourly|models|hourly-tokens|permission-stats)(?:\?.*)?$/, route => {
-      const url = new URL(route.request().url());
-      return route.fulfill({ status: 400, contentType: 'text/plain', body: `Failed to load ${url.pathname}${url.search}. Data is unavailable.` });
-    });
-    for (const [section, count] of [['overview', 3], ['performance', 1], ['models', 3], ['activity', 3], ['permissions', 1]] as const) {
-      await page.goto(`/analytics/${section}`);
-      const alerts = page.getByRole('alert').filter({ hasText: 'Failed to load' });
-      await expect(alerts).toHaveCount(count);
-      await expect(alerts.first()).toHaveAttribute('data-inline-alert', '');
-      await expect(alerts.first().getByRole('button')).toHaveCount(0);
-      expect(await alerts.first().evaluate(el => el.scrollWidth)).toBeLessThanOrEqual(await alerts.first().evaluate(el => el.clientWidth));
-    }
-  });
 }

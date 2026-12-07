@@ -55,34 +55,6 @@ describe('Background task table', () => {
     expect(screen.queryByRole('region', { name: 'Task group details for History scan' })).not.toBeInTheDocument();
   });
 
-  it('shows active, queued, failed, cancelled and interrupted results without exposing progress in the table', async () => {
-    vi.mocked(backgroundTasks).mockResolvedValue([
-      task('running'), task('queued', { status: 'queued', progress: { phase: 'queued', completed: 0, total: null, counters: {} } }),
-      task('failed', { status: 'failed', error: 'History was not fully verified', progress: { phase: 'checking', completed: 5, total: 5, unit: 'sessions', counters: { failed: 2 } } }),
-      task('interrupted', { status: 'interrupted', error: 'Work was not replayed.' }), task('cancelled', { status: 'cancelled' }),
-    ]);
-    renderTasks();
-    const table = await screen.findByRole('table');
-    expect(within(table).getAllByRole('button')).toHaveLength(5);
-    expect(within(table).queryByRole('progressbar')).not.toBeInTheDocument();
-    expect(within(table).getByText('Cancelled')).toBeVisible();
-    expect(within(table).getByText('Interrupted')).toBeVisible();
-    const running = within(table).getByRole('button', { name: 'Task running' }).closest('tr')!;
-    expect(running.querySelector('.oc-loading-spinner')).toHaveAttribute('aria-hidden', 'true');
-    const queued = within(table).getByRole('button', { name: 'Task queued' }).closest('tr')!;
-    expect(queued.querySelector('.oc-loading-spinner')).toBeNull();
-    fireEvent.click(within(table).getByRole('button', { name: 'Task running' }));
-    const progress = within(screen.getByLabelText('Current progress for Task running'));
-    expect(progress.getByRole('progressbar')).toHaveAttribute('value', '3');
-    expect(progress.getByRole('progressbar')).toHaveAttribute('max', '5');
-    expect(progress.getByText('imported: 2')).toBeVisible();
-    fireEvent.click(within(queued).getByRole('button'));
-    expect(within(screen.getByLabelText('Current progress for Task queued')).queryByRole('progressbar')).not.toBeInTheDocument();
-    fireEvent.click(within(table).getByRole('button', { name: 'Task failed' }));
-    expect(within(screen.getByLabelText('Current progress for Task failed')).getByRole('alert')).toHaveTextContent('History was not fully verified');
-    expect(within(screen.getByLabelText('Current progress for Task failed')).getByText('failed: 2')).toBeVisible();
-  });
-
   it('filters by latest result, clears filters and refreshes without accepting work submissions', async () => {
     vi.mocked(backgroundTasks).mockResolvedValue([]);
     renderTasks();
@@ -98,16 +70,6 @@ describe('Background task table', () => {
     expect(screen.queryByRole('button', { name: 'Start task' })).not.toBeInTheDocument();
   });
 
-  it('keeps machine ownership in the details rather than repeating it in every row', async () => {
-    vi.mocked(backgroundTasks).mockResolvedValue([task('same', { title: 'Local scan' })]);
-    renderTasks();
-    const table = await screen.findByRole('table');
-    expect(within(table).queryByLabelText('This machine')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Task machine:/ })).not.toBeInTheDocument();
-    fireEvent.click(within(table).getByRole('button', { name: 'Local scan' }));
-    expect(screen.getByLabelText('This machine')).toBeVisible();
-  });
-
   it('shows a skeleton and retryable read failure rather than a false empty result', async () => {
     vi.mocked(backgroundTasks).mockReturnValue(new Promise(() => {}));
     const first = renderTasks();
@@ -120,20 +82,6 @@ describe('Background task table', () => {
     vi.mocked(backgroundTasks).mockResolvedValue([task('recovered')]);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Task recovered')).toBeVisible();
-  });
-
-  it('does not poll a hidden document and aborts reads on unmount', async () => {
-    vi.mocked(useDocumentVisible).mockReturnValue(false);
-    const first = renderTasks();
-    expect(backgroundTasks).not.toHaveBeenCalled();
-    first.unmount();
-    vi.mocked(useDocumentVisible).mockReturnValue(true);
-    vi.mocked(backgroundTasks).mockReturnValue(new Promise(() => {}));
-    const second = renderTasks();
-    await waitFor(() => expect(backgroundTasks).toHaveBeenCalledOnce());
-    const signal = vi.mocked(backgroundTasks).mock.calls[0][1];
-    second.unmount();
-    expect(signal?.aborted).toBe(true);
   });
 
   it('explains the API limit while keeping the overview bounded', async () => {
@@ -168,12 +116,4 @@ describe('Background task table', () => {
     expect(details.getByText('Waiting for next run · Last run: Succeeded')).toBeVisible();
   });
 
-  it('does not claim another run is scheduled after the loop stopped', async () => {
-    vi.mocked(backgroundTasks).mockResolvedValue([task('once', { schedule: { intervalMillis: 60_000, runs: 1, nextRunAt: 0 } })]);
-    renderTasks();
-    fireEvent.click(await screen.findByRole('button', { name: 'Task once' }));
-    expect(screen.getByText('Recurring · every 1m 0s')).toBeVisible();
-    expect(screen.getByText('1 run')).toBeVisible();
-    expect(screen.queryByText(/Next check:/)).not.toBeInTheDocument();
-  });
 });

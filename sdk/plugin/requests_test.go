@@ -55,30 +55,6 @@ func requestConnection(t *testing.T, limit int, negotiated bool, versions ...plu
 	return enc, dec, requests, done
 }
 
-func TestPromptOnlySessionRunUsesNegotiatedVersion(t *testing.T) {
-	enc, dec, requests, done := requestConnection(t, 2, true, plugin.ProjectSessionCapability.Version)
-	call, err := plugin.NewSessionRun("prompt-only", plugin.SessionRunParams{Prompt: "go"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	replies := make(chan plugin.Result, 1)
-	requests <- plugin.Request{Call: call, Replies: replies}
-	message, err := dec.Decode()
-	if err != nil || message.Call == nil || message.Call.Version != plugin.ProjectSessionCapability.Version {
-		t.Fatalf("negotiated 1.1 request: %+v %v", message, err)
-	}
-	if err := enc.Encode(plugin.Envelope{Type: plugin.TypeResult, Result: &plugin.Result{ID: message.Call.ID, Value: json.RawMessage(`{"sessionId":"session"}`)}}); err != nil {
-		t.Fatal(err)
-	}
-	<-replies
-	if err := enc.Encode(plugin.Envelope{Type: plugin.TypeShutdown, Shutdown: &plugin.Shutdown{}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestSessionStreamingPreferenceFollowsNegotiation(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

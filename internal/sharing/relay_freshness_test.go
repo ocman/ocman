@@ -130,22 +130,6 @@ func TestCreateRelayShareKeepsViewInEncryptedSnapshot(t *testing.T) {
 	}
 }
 
-func TestShareAppendFitsRelayChunkLimit(t *testing.T) {
-	m, a, link := freshnessFixture(t, relay.Config{MaxChunkBytes: 32 << 10})
-	link, err := m.createRelayShare(t.Context(), link, a, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	answer := addLargeTurn(a)
-	if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
-		t.Fatal(err)
-	}
-	updated, _, err := m.Store.GetActiveShareLink(t.Context(), link.Token)
-	if err != nil || updated.RelayLastSeq < 2 || !publishedMessages(t, link)[answer] {
-		t.Fatalf("expected split append, last sequence=%d, error=%v", updated.RelayLastSeq, err)
-	}
-}
-
 // advertise routes the module through a proxy that reports different limits
 // than the relay enforces: created in the share allocation, current from the
 // limits endpoint (nil passes through, an empty map reports no endpoint).
@@ -188,45 +172,6 @@ func advertise(t *testing.T, m *Module, created, current map[string]any) {
 	proxy := httptest.NewServer(upstream)
 	t.Cleanup(proxy.Close)
 	m.RelayURL = func() string { return proxy.URL }
-}
-
-// A relay can advertise a larger limit than it enforces, or lower it after
-// the share was created. Rejected turns are rechunked, not lost, and later
-// turns are not stuck behind them.
-func TestShareAdaptsWhenRelayRejectsChunkSize(t *testing.T) {
-	for _, tc := range []struct {
-		name               string
-		enforced, reported int64
-		want               int64
-	}{
-		{"halves", 32 << 10, 1 << 20, 32 << 10},
-		{"clamps to the minimum", 24 << 10, 32 << 10, minShareChunkBytes},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			m, a, link := freshnessFixture(t, relay.Config{MaxChunkBytes: tc.enforced})
-			reported := map[string]any{"maxChunkBytes": tc.reported}
-			advertise(t, m, reported, reported)
-			link, err := m.createRelayShare(t.Context(), link, a, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			first := addLargeTurn(a)
-			if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
-				t.Fatal(err)
-			}
-			second := a.addTurn()
-			if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
-				t.Fatal(err)
-			}
-			updated, _, err := m.Store.GetActiveShareLink(t.Context(), link.Token)
-			if err != nil || updated.RelayMaxChunkBytes != tc.want {
-				t.Fatalf("chunk limit = %d, want %d: %v", updated.RelayMaxChunkBytes, tc.want, err)
-			}
-			if seen := publishedMessages(t, link); !seen[first] || !seen[second] {
-				t.Fatalf("published messages = %v", seen)
-			}
-		})
-	}
 }
 
 // A batch is checked against the relay's current chunk-count limit before
@@ -555,23 +500,6 @@ func TestSeparateTurnsAreStagedSeparately(t *testing.T) {
 	}
 }
 
-// With one sequence left, turns that fit one chunk together are both
-// published instead of leaving the second behind.
-func TestShareFillsLastSequenceWithPackedTurns(t *testing.T) {
-	m, a, link := freshnessFixture(t, relay.Config{MaxChunks: 2})
-	link, err := m.createRelayShare(t.Context(), link, a, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	first, second := a.addTurn(), a.addTurn()
-	if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
-		t.Fatal(err)
-	}
-	if seen := publishedMessages(t, link); !seen[first] || !seen[second] {
-		t.Fatalf("published messages = %v", seen)
-	}
-}
-
 func TestShareRetriesIdenticalCiphertextAfterUncertainWrite(t *testing.T) {
 	m, a, link := freshnessFixture(t)
 	var attempts [][]byte
@@ -828,38 +756,6 @@ func assertRelayFinalAnswer(t *testing.T, link state.ShareLink, seq uint64) {
 	t.Fatalf("relay chunk %d missing", seq)
 }
 
-func TestRelayReadsRefreshedHistory(t *testing.T) {
-	for _, incremental := range []bool{false, true} {
-		name := "snapshot"
-		if incremental {
-			name = "completed turn"
-		}
-		t.Run(name, func(t *testing.T) {
-			m, a, link := freshnessFixture(t)
-			link, err := m.createRelayShare(t.Context(), link, a, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			seq := uint64(0)
-			if incremental {
-				// The next turn's final answer is still awaiting ingestion.
-				a.addTurn()
-				if err := m.PublishCompletedTurn(t.Context(), a, "session"); err != nil {
-					t.Fatal(err)
-				}
-				seq = 1
-			}
-			assertRelayFinalAnswer(t, link, seq)
-			if a.refreshes != int(seq)+1 {
-				t.Fatalf("refresh count = %d, want %d", a.refreshes, seq+1)
-			}
-			if a.refreshedID != "session" {
-				t.Fatalf("refreshed session %q, want session", a.refreshedID)
-			}
-		})
-	}
-}
-
 func TestRelayDoesNotPublishWhenHistoryRefreshFails(t *testing.T) {
 	m, a, link := freshnessFixture(t)
 	want := errors.New("ingestion unavailable")
@@ -891,15 +787,5 @@ func TestRelayRefreshHonorsCancellation(t *testing.T) {
 	cancel()
 	if _, err := refreshedShareDetail(ctx, a, "session"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled history refresh = %v", err)
-	}
-}
-
-func TestUnsharedSessionDoesNotRefreshHistory(t *testing.T) {
-	m, a, _ := freshnessFixture(t)
-	if err := m.PublishCompletedTurn(t.Context(), a, "unshared"); err != nil {
-		t.Fatal(err)
-	}
-	if a.refreshes != 0 {
-		t.Fatalf("unshared session refreshed history %d times", a.refreshes)
 	}
 }

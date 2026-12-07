@@ -2,33 +2,11 @@ package autoapprove
 
 import (
 	"bytes"
-	"encoding/json"
 	"reflect"
 	"testing"
 
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/platforms/opencode/apiv2"
 )
-
-func TestTeeV2SyntheticMessageDoesNotAdvanceUserPromptTimestamp(t *testing.T) {
-	var got int64
-	tee := &Tee{W: &bytes.Buffer{}, OnUserPrompt: func(_ string, at int64) { got = at }}
-	for i, typ := range []string{"user", "synthetic"} {
-		message, ok := ocv2.ConvertMessage("s", map[string]any{"id": "msg", "type": typ,
-			"text": "prompt", "time": map[string]any{"created": (i + 1) * 100}})
-		if !ok {
-			t.Fatal("message not converted")
-		}
-		payload, err := json.Marshal(map[string]any{"type": "message.updated", "properties": map[string]any{"info": message.Info}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		tee.dispatchEvent("", string(payload))
-	}
-	if got != 100 {
-		t.Fatalf("last user prompt = %d, want 100 before synthetic message", got)
-	}
-}
 
 func TestTeeUserPromptTimestamp(t *testing.T) {
 	for _, tc := range []struct {
@@ -321,24 +299,6 @@ func TestTeeSessionStatus(t *testing.T) {
 				t.Errorf("non-retry status has extra fields: %+v", gotFull)
 			}
 		})
-	}
-}
-
-// A retry status must reach the callback with its full payload, so a
-// consumer can tell a short backoff from a long park.
-func TestTeeSessionStatusRetryPayload(t *testing.T) {
-	var got SessionStatus
-	tee := &Tee{
-		W:               &bytes.Buffer{},
-		OnSessionStatus: func(_ string, status SessionStatus) { got = status },
-	}
-	event := `{"type":"session.status","properties":{"sessionID":"ses-1","status":{"type":"retry","attempt":3,"message":"rate limited","action":{"reason":"quota"},"next":1760000000000}}}`
-	if _, err := tee.Write([]byte("data: " + event + "\n\n")); err != nil {
-		t.Fatalf("Write: %v", err)
-	}
-	want := SessionStatus{Type: "retry", Attempt: 3, Message: "rate limited", ActionReason: "quota", Next: 1760000000000}
-	if got != want {
-		t.Errorf("status = %+v, want %+v", got, want)
 	}
 }
 

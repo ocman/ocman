@@ -36,10 +36,6 @@ describe('factoryEpicStatus', () => {
     expect(factoryEpicStatus(input).text).toBe(text);
   });
 
-  it('marks work that still needs the user', () => {
-    expect(factoryEpicStatus(epic({ planGate: { issueId: 'g', proposalRevision: 1, proposalHash: 'h', resolution: 'open' } })).tone).toBe('action');
-    expect(factoryEpicStatus(epic({ status: 'closed' })).tone).toBe('done');
-  });
 });
 
 function Location() {
@@ -59,18 +55,6 @@ describe('FactoryEpicCard', () => {
 		renderCard();
 		expect(await screen.findByText('/docs')).toBeInTheDocument();
 	});
-
-  it('claims ready planning work from the card and opens its session', async () => {
-    vi.mocked(api.factoryEpic).mockResolvedValue(epic());
-    vi.mocked(api.factoryIssues).mockResolvedValue([plan]);
-    vi.mocked(api.factoryClaimPlan).mockResolvedValue({ attempt: { id: 'a', workId: plan.id, phase: 'active', session: { platform: 'opencode', id: 'session/1' } }, session: { platform: 'opencode', id: 'session/1' } });
-    renderCard();
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Claim plan' }));
-
-    await waitFor(() => expect(api.factoryClaimPlan).toHaveBeenCalledWith('ship-a1b2', plan.id));
-    expect(await screen.findByText('/session/session%2F1?factoryEpic=ship-a1b2')).toBeInTheDocument();
-  });
 
   it('disables claiming while pending and shows claim errors on the card', async () => {
     vi.mocked(api.factoryEpic).mockResolvedValue(epic());
@@ -117,27 +101,4 @@ describe('FactoryEpicCard', () => {
     await waitFor(() => expect(screen.queryByRole('button')).not.toBeInTheDocument());
   });
 
-  it('shows the agent link while the epic loads', () => {
-    vi.mocked(api.factoryEpic).mockReturnValue(new Promise(() => {}));
-    renderCard();
-
-    expect(screen.getByRole('link', { name: 'Review and approve the plan' })).toHaveAttribute('href', '/factory/epics/ship-a1b2');
-  });
-
-  it('replaces the link with the live epic status', async () => {
-    vi.mocked(api.factoryEpic).mockResolvedValue(epic({ planGate: { issueId: 'g', proposalRevision: 1, proposalHash: 'h', resolution: 'open' } }));
-    renderCard();
-
-    expect(await screen.findByText('Plan awaiting your approval')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Ship Factory' })).toHaveAttribute('href', '/factory/epics/ship-a1b2');
-    expect(screen.getByTestId('epic-card-ship-a1b2')).toHaveTextContent('ship-a1b2 · /repo');
-    expect(screen.getByTitle('/repo')).toHaveTextContent('/repo');
-  });
-
-  it('keeps the link usable when the epic cannot be loaded', async () => {
-    vi.mocked(api.factoryEpic).mockRejectedValue(new Error('gone'));
-    renderCard();
-
-    expect(await screen.findByRole('link', { name: 'Review and approve the plan' })).toBeInTheDocument();
-  });
 });

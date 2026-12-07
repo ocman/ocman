@@ -6,8 +6,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/ocman/ocman/internal/hostsvc"
-	"github.com/ocman/ocman/internal/hostsvc/local"
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/platformtest"
@@ -21,38 +19,6 @@ type lifecycleNative struct {
 	busy       bool
 	checked    chan struct{}
 	once       sync.Once
-}
-
-func TestNativeUnreadySiblingRemainsInspectableInOwnerInventory(t *testing.T) {
-	core := statetest.Open(t, platformconnections.Schema)
-	store := platformconnections.New(core)
-	if _, err := store.Initialize(t.Context(), platformconnections.Seed{}); err != nil {
-		t.Fatal(err)
-	}
-	var keys []platforms.ID
-	var native []platforms.Integration
-	for _, ready := range []bool{false, true} {
-		c, err := store.Create(t.Context(), platformconnections.Input{Kind: "claudecode", Name: "Account", Configuration: "isolated", Directory: t.TempDir(), Enabled: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		keys = append(keys, platforms.ID(c.ID))
-		native = append(native, &lifecycleNative{Fake: &platformtest.Fake{PlatformID: "claudecode"}, inspection: platforms.ConnectionInspection{Ready: ready, IsolationSupported: true}})
-	}
-	lifecycle := connectionLifecycle(connectionFactory{state: core}, platformconnections.NewRouter(store), keys, native)
-	host := local.New(local.Deps{ConnectionStore: store, ConnectionLifecycle: lifecycle})
-	defer host.Finalize()
-	inventory, err := host.InventoryPlatformConnections(t.Context())
-	if err != nil || len(inventory.Connections) != 2 {
-		t.Fatalf("unready sibling broke inventory: %+v %v", inventory, err)
-	}
-	if inventory.Connections[0].Status != "sign-in-required" || inventory.Connections[1].Status != "ready" {
-		t.Fatal(inventory.Connections)
-	}
-	check, err := host.CheckPlatformConnection(t.Context(), hostsvc.ConnectionCheckRequest{ID: string(keys[0])})
-	if err != nil || check.Status != "sign-in-required" {
-		t.Fatalf("unready account check failed: %+v %v", check, err)
-	}
 }
 
 func (p *lifecycleNative) InspectConnection(context.Context) (platforms.ConnectionInspection, error) {

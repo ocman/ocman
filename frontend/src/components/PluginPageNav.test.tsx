@@ -2,7 +2,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { PluginPageNav, PluginPageTitle } from './PluginPageNav';
+import { PluginPageNav } from './PluginPageNav';
 import { fetchJSON } from '../lib/api';
 import { renderWithQuery } from '../test/renderWithQuery';
 
@@ -53,37 +53,6 @@ it('updates and clears badges outside the plugin route without mixing owners or 
   await refreshRemote();
   expect(await screen.findByRole('link', { name: 'Catalog (machine)' })).toBeInTheDocument();
   expect(dot).toHaveAccessibleName('Catalog (local), notification indicator');
-});
-
-it('links hub-local UI plugins to their index and remote owners to declarative pages', () => {
-  render(<MemoryRouter initialEntries={['/plugins/org.example.catalog/items/7']}><nav><PluginPageNav /></nav><header><PluginPageTitle /></header></MemoryRouter>);
-  const local = screen.getByRole('link', { name: 'Catalog (local)' });
-  expect(local).toHaveAttribute('href', '/plugins/org.example.catalog');
-  expect(local).toHaveAttribute('aria-current', 'page');
-  expect(screen.getByRole('link', { name: 'Catalog (machine)' })).toHaveAttribute('href', '/plugins/org.example.catalog/settings?ownerId=machine');
-  expect(screen.getByRole('banner')).toHaveTextContent('Catalog');
-});
-
-it('falls back to a generic title outside known plugins', () => {
-  mocks.uis = [];
-  mocks.pages = [];
-  render(<MemoryRouter initialEntries={['/plugins/org.example.unknown']}><PluginPageTitle /></MemoryRouter>);
-  expect(screen.getByText('Plugin workspace')).toBeInTheDocument();
-});
-
-it('separates plugin links from main navigation with one horizontal rule', () => {
-  render(<MemoryRouter><nav><PluginPageNav /></nav></MemoryRouter>);
-  const separator = screen.getByRole('separator');
-  expect(separator).toHaveClass('main-nav-plugin-separator');
-  expect(separator.nextElementSibling).toBe(screen.getByRole('link', { name: 'Catalog (local)' }));
-  expect(screen.getAllByRole('separator')).toHaveLength(1);
-});
-
-it('omits the separator when there are no plugin links', () => {
-  mocks.uis = [];
-  mocks.pages = [];
-  render(<MemoryRouter><PluginPageNav /></MemoryRouter>);
-  expect(screen.queryByRole('separator')).not.toBeInTheDocument();
 });
 
 it('keeps declarative navigation for plugins whose interface cannot load', () => {

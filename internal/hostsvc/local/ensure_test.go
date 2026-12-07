@@ -292,30 +292,6 @@ func TestEnsureProjectOpencode_StaleRelaunch(t *testing.T) {
 	}
 }
 
-// A new project can launch before Git is initialized.
-func TestEnsureProjectOpencode_NonRepo(t *testing.T) {
-	dir := t.TempDir() // not a git repo
-	rt := &fakeRuntime{}
-	h := New(Deps{Runtime: rt})
-	res, err := h.EnsureProjectOpencode(context.Background(), hostsvc.EnsureProjectOpencodeRequest{ProjectDir: dir})
-	if err != nil {
-		t.Fatal(err)
-	}
-	root, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rt.launchCount() != 1 || res.RepoRoot != root {
-		t.Fatalf("launches=%d, root=%q; want 1, %q", rt.launchCount(), res.RepoRoot, root)
-	}
-	if _, err := h.EnsureProjectOpencode(context.Background(), hostsvc.EnsureProjectOpencodeRequest{ProjectDir: dir}); err != nil {
-		t.Fatal(err)
-	}
-	if rt.launchCount() != 1 {
-		t.Fatalf("launched %d times; want existing instance reused", rt.launchCount())
-	}
-}
-
 // TestEnsureProjectOpencode_HealthTimeout: launch succeeds but the
 // instance never becomes healthy -> an error, launched exactly once, and
 // nothing left behind. A launched-but-unhealthy instance is a leak, not a

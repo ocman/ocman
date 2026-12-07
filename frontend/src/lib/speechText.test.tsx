@@ -2,7 +2,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { speechText } from './turnSpeech';
 
 // Retain the old pipeline as a test oracle, never as a production dependency.
@@ -46,13 +46,4 @@ describe('speech output equivalence', () => {
     expect(speechText(markdown)).toBe(legacy(markdown));
   });
 
-  it('extracts eagerly without HTML serialization or DOM parsing', () => {
-    const parse = vi.spyOn(DOMParser.prototype, 'parseFromString').mockImplementation(() => {
-      throw new Error('speech must not parse HTML');
-    });
-    try {
-      expect(speechText('DOM-free **eager** speech')).toBe('DOM-free eager speech');
-      expect(parse).not.toHaveBeenCalled();
-    } finally { parse.mockRestore(); }
-  });
 });

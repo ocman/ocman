@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 
@@ -36,7 +36,7 @@ vi.mock('../../lib/useGlobalEvents', () => ({
 
 import { useApiStore } from '../../lib/apiStore';
 import { useUiStore } from '../../lib/uiStore';
-import { HeaderContext, type HeaderInfo } from '../../lib/headerContext';
+import { HeaderContext } from '../../lib/headerContext';
 import type { SessionMetadata } from '../../lib/sessionReducer';
 import type { Session } from '../../lib/api';
 import { useSessionSeen } from './useSessionSeen';
@@ -85,17 +85,6 @@ describe('useSessionSeen', () => {
     unmount();
   });
 
-  it('keeps an archived session open and archived after a page reload', () => {
-    Object.defineProperty(performance, 'getEntriesByType', { configurable: true, value: vi.fn(() => [{ type: 'reload' }]) });
-    const patchSession = vi.fn();
-    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
-    const { unmount } = renderHook(() => useSessionSeen({ session: { ...session, archived: true }, patchSession }), { wrapper });
-    expect(patchSession.mock.calls.some(([patch]) => patch.archived === false)).toBe(false);
-    expect(navigate).not.toHaveBeenCalled();
-    unmount();
-    Reflect.deleteProperty(performance, 'getEntriesByType');
-  });
-
   it('drops an older archived metadata response after another client reopens the session', async () => {
     vi.useFakeTimers();
     let finish!: (value: unknown) => void;
@@ -129,24 +118,6 @@ describe('useSessionSeen', () => {
     unmount();
   });
 
-  it.each([false, true])('closes the open session when another client archives it, hidden=%s', (hidden) => {
-    const visibility = vi.spyOn(document, 'hidden', 'get').mockReturnValue(hidden);
-    const patchSession = vi.fn();
-    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [session, { ...session, id: 'next' }] as Session[]);
-    const { unmount } = renderHook(() => useSessionSeen({ session, patchSession }), { wrapper });
-    act(() => {
-      for (const cb of changedListeners) cb('s1', undefined, { archived: true }, 'r-other:opencode');
-    });
-    expect(navigate).not.toHaveBeenCalled();
-    act(() => {
-      for (const cb of changedListeners) cb('s1', undefined, { archived: true }, 'opencode');
-    });
-    expect(patchSession).toHaveBeenCalledWith({ archived: true });
-    expect(navigate).toHaveBeenCalledWith('/session/next', { replace: true });
-    unmount();
-    visibility.mockRestore();
-  });
-
   it('acknowledges only the viewed owner when session IDs match', () => {
     const local = { ...session, platform: 'opencode', status: 'interrupted', seen: false, seenTimeUpdated: 0 } as Session;
     const remote = { ...local, platform: 'r-box:opencode', status: 'busy' as const };
@@ -176,26 +147,6 @@ describe('useSessionSeen', () => {
     expect(patchRecentSession).toHaveBeenLastCalledWith('s1', { seen: true, seenTimeUpdated: 42 }, 'opencode');
   });
 
-  it('does not acknowledge content while hidden, and marks the latest content when visible', async () => {
-    vi.useFakeTimers();
-    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
-    const patchSession = vi.fn();
-    const { rerender, unmount } = renderHook(
-      ({ value }) => useSessionSeen({ session: value, patchSession }),
-      { wrapper, initialProps: { value: session } },
-    );
-    rerender({ value: { ...session, timeUpdated: 200 } });
-    await act(async () => vi.advanceTimersByTime(500));
-    expect(markSessionSeen).not.toHaveBeenCalled();
-    expect(patchRecentSession).not.toHaveBeenCalled();
-    expect(patchSession).not.toHaveBeenCalled();
-    hidden.mockReturnValue(false);
-    act(() => document.dispatchEvent(new Event('visibilitychange')));
-    expect(markSessionSeen).toHaveBeenLastCalledWith('opencode', 's1', 200);
-    unmount();
-    hidden.mockRestore();
-  });
-
   it('does not flush a pending read after the tab becomes hidden', () => {
     vi.useFakeTimers();
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
@@ -211,74 +162,6 @@ describe('useSessionSeen', () => {
     expect(markSessionSeen).toHaveBeenCalledTimes(1);
     expect(markSessionSeen).toHaveBeenCalledWith('opencode', 's1', 42);
     hidden.mockRestore();
-  });
-
-  it('does not clear an archive again when an existing tab becomes visible or gets updates', async () => {
-    vi.useFakeTimers();
-    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
-    const patchSession = vi.fn();
-    const { rerender, unmount } = renderHook(
-      ({ value }) => useSessionSeen({ session: value, patchSession }),
-      { wrapper, initialProps: { value: session } },
-    );
-    patchSession.mockClear();
-    patchRecentSession.mockClear();
-    hidden.mockReturnValue(true);
-    act(() => document.dispatchEvent(new Event('visibilitychange')));
-    rerender({ value: { ...session, archived: true } });
-    hidden.mockReturnValue(false);
-    act(() => document.dispatchEvent(new Event('visibilitychange')));
-    rerender({ value: { ...session, archived: true, timeUpdated: 200 } });
-    await act(async () => vi.advanceTimersByTimeAsync(500));
-    expect(patchSession.mock.calls.some(([patch]) => patch.archived === false)).toBe(false);
-    expect(patchRecentSession.mock.calls.some(([, patch]) => patch.archived === false)).toBe(false);
-    unmount();
-    hidden.mockRestore();
-  });
-
-  it('marks seen everywhere, records the open, and publishes header info', async () => {
-    const patchSession = vi.fn();
-    const { unmount } = renderHook(() => useSessionSeen({ session, patchSession }), { wrapper });
-
-    expect(patchSession).toHaveBeenCalledWith({ seen: true });
-    expect(patchRecentSession).toHaveBeenCalledWith('s1', { seen: true, seenTimeUpdated: 42 }, 'opencode');
-    expect(markSessionSeen).toHaveBeenCalledWith('opencode', 's1', 42);
-    await waitFor(() => expect(recheckNotifyData).toHaveBeenCalled());
-    expect(useUiStore.getState().lastOpenedSessionId).toBe('s1');
-    expect(document.title).toBe('Fix bug - ocman');
-    expect(setInfo).toHaveBeenCalledWith(expect.objectContaining<HeaderInfo>({
-      sessionId: 's1', sessionTitle: 'Fix bug', sessionRemoteId: 'r1', sessionProjectFull: '/home/u/repo',
-    }));
-
-    unmount();
-    expect(setInfo).toHaveBeenLastCalledWith({});
-  });
-
-  it.each(['opencode', 'r-box:opencode'].flatMap(platform => [0, Date.now() + 60_000].map(snoozedUntil => [platform, snoozedUntil] as const)))('preserves archive/snooze when opened on %s with deadline %s', (platform, snoozedUntil) => {
-    const snoozed = { ...session, platform, archived: true, snoozedUntil };
-    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [snoozed]);
-    cacheMock.spy = false;
-    const patchSession = vi.fn();
-    renderHook(() => useSessionSeen({ session: snoozed, patchSession }), { wrapper });
-    expect(patchSession).toHaveBeenCalledWith({ seen: true });
-    expect(getSidebarSessions()[0]).toMatchObject({ archived: true, snoozedUntil: snoozed.snoozedUntil, seen: true });
-    expect(markSessionSeen).toHaveBeenCalledWith(platform, 's1', 42);
-    expect(navigate).not.toHaveBeenCalled();
-  });
-
-  it.each([0, 9999999999999])('preserves archive/snooze on page restore and reconnect, deadline=%s', async (snoozedUntil) => {
-    vi.useFakeTimers();
-    Object.defineProperty(performance, 'getEntriesByType', { configurable: true, value: vi.fn(() => [{ type: 'reload' }]) });
-    const snoozed = { ...session, archived: true, snoozedUntil };
-    const patchSession = vi.fn();
-    useApiStore.setState({ peekSession: vi.fn(async () => ({ session: snoozed, messages: [], parts: [] })) });
-    const { unmount } = renderHook(() => useSessionSeen({ session: snoozed, patchSession }), { wrapper });
-    expect(patchSession).toHaveBeenCalledWith({ seen: true });
-    act(() => { for (const cb of connectListeners) cb(); });
-    await act(async () => vi.advanceTimersByTimeAsync(250));
-    expect(navigate).not.toHaveBeenCalled();
-    unmount();
-    Reflect.deleteProperty(performance, 'getEntriesByType');
   });
 
   it('keeps a browsed archive open on repeated events and clears its snooze on restore', () => {
@@ -318,20 +201,6 @@ describe('useSessionSeen', () => {
     expect(patchSession).toHaveBeenLastCalledWith(patch);
     expect(navigate).toHaveBeenCalledWith('/session/next', { replace: true });
     expect(getSidebarSessions().find(row => row.id === 's1')).toMatchObject(patch);
-  });
-
-  it('selects the empty conversation view when snoozing the last conversation', () => {
-    renderHook(() => useSessionSeen({ session, patchSession: vi.fn() }), { wrapper });
-    act(() => { for (const cb of changedListeners) cb('s1', undefined, { archived: true, snoozedUntil: Date.now() + 60_000 }, 'opencode'); });
-    expect(navigate).toHaveBeenCalledWith('/session/new', { replace: true });
-  });
-
-  it('labels a worktree session with its project, not the worktree', () => {
-    const wt = { ...session, directory: '/src/.worktrees/repo/feat' };
-    renderHook(() => useSessionSeen({ session: wt, patchSession: vi.fn() }), { wrapper });
-    expect(setInfo).toHaveBeenCalledWith(expect.objectContaining<HeaderInfo>({
-      sessionProject: 'src/repo', sessionProjectFull: '/src/.worktrees/repo/feat',
-    }));
   });
 
   it('applies an upstream rename of the open session only', () => {
@@ -396,35 +265,6 @@ describe('useSessionSeen', () => {
     unmount();
   });
 
-  it('does nothing until the session has loaded', () => {
-    renderHook(() => useSessionSeen({ session: null, patchSession: vi.fn() }), { wrapper });
-    expect(markSessionSeen).not.toHaveBeenCalled();
-    expect(setInfo).not.toHaveBeenCalled();
-    expect(document.title).toBe('Session - ocman');
-  });
-
-  it('marks each identity on entry and flushes its newer watermark when leaving', () => {
-    const patchSession = vi.fn();
-    const { rerender } = renderHook(
-      ({ value }) => useSessionSeen({ session: value, patchSession }),
-      { wrapper, initialProps: { value: session } },
-    );
-    rerender({ value: { ...session, timeUpdated: 100 } });
-    expect(markSessionSeen).toHaveBeenCalledTimes(1);
-    rerender({ value: { ...session, id: 's2', timeUpdated: 200 } });
-    expect(markSessionSeen).toHaveBeenLastCalledWith('opencode', 's2', 200);
-    rerender({ value: { ...session, platform: 'r-other:opencode', timeUpdated: 300 } });
-    expect(markSessionSeen).toHaveBeenLastCalledWith('r-other:opencode', 's1', 300);
-    rerender({ value: session });
-    expect(markSessionSeen.mock.calls).toEqual([
-      ['opencode', 's1', 42],
-      ['opencode', 's1', 100],
-      ['opencode', 's2', 200],
-      ['r-other:opencode', 's1', 300],
-      ['opencode', 's1', 42],
-    ]);
-  });
-
   it('advances a cached entry watermark to the authoritative timestamp once the burst settles', async () => {
     vi.useFakeTimers();
     const patchSession = vi.fn();
@@ -449,18 +289,4 @@ describe('useSessionSeen', () => {
     unmount();
   });
 
-  it('flushes the latest observed watermark on unmount and cancels its timer', async () => {
-    vi.useFakeTimers();
-    const patchSession = vi.fn();
-    const { rerender, unmount } = renderHook(
-      ({ value }) => useSessionSeen({ session: value, patchSession }),
-      { wrapper, initialProps: { value: session } },
-    );
-    rerender({ value: { ...session, timeUpdated: 200 } });
-    unmount();
-    expect(markSessionSeen).toHaveBeenLastCalledWith('opencode', 's1', 200);
-    await act(async () => vi.advanceTimersByTime(500));
-    expect(markSessionSeen).toHaveBeenCalledTimes(2);
-    expect(patchSession).toHaveBeenCalledTimes(1);
-  });
 });

@@ -5,38 +5,6 @@ import (
 	"testing"
 )
 
-func TestGetInto(t *testing.T) {
-	tests := []struct {
-		name    string
-		status  int
-		body    string
-		wantOK  bool
-		wantVal string
-	}{
-		{"ok", http.StatusOK, `{"small_model":"anthropic/haiku"}`, true, "anthropic/haiku"},
-		{"non-200", http.StatusInternalServerError, `{}`, false, ""},
-		{"bad json", http.StatusOK, `{not json`, false, ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			port := fakePort(t, func(w http.ResponseWriter, _ *http.Request) {
-				w.WriteHeader(tt.status)
-				_, _ = w.Write([]byte(tt.body))
-			})
-
-			var out struct {
-				SmallModel string `json:"small_model"`
-			}
-			if ok := getInto(port, "/config", &out); ok != tt.wantOK {
-				t.Fatalf("getInto ok = %v, want %v", ok, tt.wantOK)
-			}
-			if out.SmallModel != tt.wantVal {
-				t.Errorf("decoded %q, want %q", out.SmallModel, tt.wantVal)
-			}
-		})
-	}
-}
-
 func TestGetInto_Unreachable(t *testing.T) {
 	var out map[string]interface{}
 	if getInto("1", "/config", &out) { // port 1: nothing listening

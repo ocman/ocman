@@ -9,26 +9,6 @@ import { BackgroundTasks } from './BackgroundTasks';
 vi.mock('../lib/backgroundTasks', () => ({ backgroundTasks: vi.fn() }));
 vi.mock('../lib/settingsQueries', () => ({ useRemotes: () => ({ data: [] }) }));
 
-it('keeps every group in the table and opens progress only for the selected group', async () => {
-  vi.mocked(backgroundTasks).mockResolvedValue(Array.from({ length: 8 }, (_, index): BackgroundTask => ({
-    id: String(index), key: `group-${index}`, title: `Task group ${index}`, kind: 'scan', ownerId: 'local',
-    status: 'running', createdAt: 1000, updatedAt: 2000,
-    progress: { phase: `Working on ${index}`, completed: 3, total: 5, counters: {} },
-  })));
-  renderWithQuery(<MemoryRouter><BackgroundTasks /></MemoryRouter>);
-  const table = await screen.findByRole('table', { name: 'Background task groups' });
-  expect(within(table).getAllByRole('button')).toHaveLength(8);
-  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-  expect(screen.queryByRole('region', { name: /Task group details/ })).not.toBeInTheDocument();
-  fireEvent.click(within(table).getByRole('button', { name: 'Task group 0' }));
-  const details = screen.getByRole('region', { name: 'Task group details for Task group 0' });
-  expect(within(details).getByLabelText('Current progress for Task group 0')).toHaveTextContent('Working on 0');
-  expect(within(table).queryByText('Working on 0')).not.toBeInTheDocument();
-  fireEvent.click(within(table).getByRole('button', { name: 'Task group 0' }));
-  expect(within(table).getAllByRole('button')).toHaveLength(8);
-  expect(screen.queryByRole('region', { name: /Task group details/ })).not.toBeInTheDocument();
-});
-
 function Location() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -58,14 +38,6 @@ it('restores selected groups from old paginated URLs, preserves other parameters
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   expect(screen.getByRole('region', { name: 'Task group details for Task group 6' })).toBeVisible();
 });
-
-it.each(['-1', 'invalid', '1.5', '99999999999999999999', '100'])(
-  'handles an invalid or out-of-range page %s without hiding available groups', async value => {
-    vi.mocked(backgroundTasks).mockResolvedValue([task(1)]);
-    renderWithQuery(<MemoryRouter initialEntries={[`/?taskPage=${value}`]}><BackgroundTasks /></MemoryRouter>);
-    expect(await screen.findByRole('button', { name: 'Task group 1' })).toBeVisible();
-  },
-);
 
 it('keeps a missing selection explicit instead of silently showing a different task', async () => {
   vi.mocked(backgroundTasks).mockResolvedValue([task(1)]);

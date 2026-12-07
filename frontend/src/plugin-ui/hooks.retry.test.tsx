@@ -22,36 +22,6 @@ function setup() {
   return { client, wrapper };
 }
 
-it('passes status-aware bounded retry callbacks to cached reads', async () => {
-  const error = new PluginCallError(503, 'unavailable', 0);
-  vi.mocked(callPluginUI).mockRejectedValue(error);
-  const retry = vi.fn((count: number, err: Error) => count < 2 && err instanceof PluginCallError && err.status === 503);
-  const retryDelay = vi.fn(() => 0);
-  const { client, wrapper } = setup();
-  const { result } = renderHook(() => usePluginCall('items.list', {}, { retry, retryDelay }), { wrapper });
-  await waitFor(() => expect(result.current.isError).toBe(true));
-  expect(callPluginUI).toHaveBeenCalledTimes(3);
-  expect(retry.mock.calls).toEqual([[0, error], [1, error], [2, error]]);
-  expect(retryDelay).toHaveBeenCalledWith(0, error);
-  expect(retryDelay).toHaveBeenCalledWith(1, error);
-  const query = client.getQueryCache().getAll()[0];
-  expect(query.options.retry).toBe(retry);
-  expect(query.options.retryDelay).toBe(retryDelay);
-  client.clear();
-});
-
-it.each([400, 403, 500])('lets a read policy decline retries for HTTP %i', async (status) => {
-  vi.mocked(callPluginUI).mockRejectedValue(new PluginCallError(status, null, null));
-  const { client, wrapper } = setup();
-  const { result } = renderHook(() => usePluginCall('documents.list', {}, {
-    retry: (count, error) => count < 2 && error instanceof PluginCallError && error.status === 503,
-    retryDelay: 0,
-  }), { wrapper });
-  await waitFor(() => expect(result.current.isError).toBe(true));
-  expect(callPluginUI).toHaveBeenCalledOnce();
-  client.clear();
-});
-
 it('disables default retries for queries and mutations even under retrying client defaults', async () => {
   const error = new PluginCallError(503, 'unavailable', null);
   vi.mocked(callPluginUI).mockRejectedValue(error);

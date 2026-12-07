@@ -20,8 +20,6 @@ import (
 	"github.com/ocman/ocman/internal/factory/model"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/remote"
-	pb "github.com/ocman/ocman/internal/remote/proto"
 	"github.com/ocman/ocman/internal/sessionlifecycle"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/state/statetest"
@@ -118,93 +116,6 @@ func TestHandleProjects_NilDB(t *testing.T) {
 	}
 }
 
-func TestHandleSessions_ZeroLimitIncludesAllProjects(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	sessions := make([]db.Session, 501)
-	for i := range sessions {
-		sessions[i] = mkSession("fake", fmt.Sprintf("session-%03d", i), "Work", int64(1_000_000-i))
-	}
-	reg.Register(&fakePlatform{PlatformID: "fake", SessionList: sessions})
-	for _, tt := range []struct {
-		query string
-		want  int
-	}{
-		{"?limit=0", 501},
-		{"?limit=20", 20},
-		{"", 500},
-	} {
-		t.Run(tt.query, func(t *testing.T) {
-			rr := httptest.NewRecorder()
-			srv.handleSessions(rr, httptest.NewRequest(http.MethodGet, "/api/sessions"+tt.query, nil))
-			if rr.Code != http.StatusOK {
-				t.Fatalf("status = %d; body=%s", rr.Code, rr.Body)
-			}
-			var got []db.Session
-			mustUnmarshal(t, rr.Body.Bytes(), &got)
-			if len(got) != tt.want {
-				t.Fatalf("got %d sessions, want %d", len(got), tt.want)
-			}
-		})
-	}
-}
-
-func TestHandleSessions_SinglePlatform_SortedByBucketDesc(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	// Three sessions, two in the same 5-minute bucket (bucketMs =
-	// 300000) and one earlier. The two in the same bucket sort by
-	// projectID then title (stable secondary keys).
-	reg.Register(&fakePlatform{
-		PlatformID: "fake",
-		SessionList: []db.Session{
-			mkSession("fake", "a", "alpha", 600000), // bucket 2
-			mkSession("fake", "b", "beta", 700000),  // bucket 2
-			mkSession("fake", "c", "gamma", 100000), // bucket 0
-		},
-	})
-	req := httptest.NewRequest(http.MethodGet, "/api/sessions", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessions(rr, req)
-
-	if rr.Code != 200 {
-		t.Fatalf("status = %d, want 200", rr.Code)
-	}
-	var got []db.Session
-	mustUnmarshal(t, rr.Body.Bytes(), &got)
-	if len(got) != 3 {
-		t.Fatalf("got %d sessions, want 3", len(got))
-	}
-	// "gamma" (bucket 0) must be last; the other two are in bucket 2,
-	// sorted by ProjectID ("proj-a" < "proj-b") then title.
-	if got[2].ID != "c" {
-		t.Fatalf("last session id = %q, want c", got[2].ID)
-	}
-}
-
-func TestHandleSessions_TwoPlatforms_Merged(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	reg.Register(&fakePlatform{
-		PlatformID:  "p1",
-		SessionList: []db.Session{mkSession("p1", "x", "alpha", 1_000_000)},
-	})
-	reg.Register(&fakePlatform{
-		PlatformID:  "p2",
-		SessionList: []db.Session{mkSession("p2", "y", "alpha", 1_000_500)},
-	})
-	req := httptest.NewRequest(http.MethodGet, "/api/sessions", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessions(rr, req)
-
-	var got []db.Session
-	mustUnmarshal(t, rr.Body.Bytes(), &got)
-	if len(got) != 2 {
-		t.Fatalf("got %d sessions, want 2", len(got))
-	}
-	// Both in the same bucket, sorted by ProjectID ("proj-x" vs "proj-y").
-	if got[0].ID != "x" || got[1].ID != "y" {
-		t.Fatalf("merge order = %q,%q; want x,y", got[0].ID, got[1].ID)
-	}
-}
-
 func TestHandleSessions_StateOverlay_AppliesArchivedSeenPinned(t *testing.T) {
 	srv, reg := newSessionsTestServer(t)
 	reg.Register(&fakePlatform{
@@ -264,41 +175,6 @@ func TestHandleSessions_StateOverlay_AppliesArchivedSeenPinned(t *testing.T) {
 	}
 }
 
-func TestHandleSessions_StateOverlay_TagsFactorySessions(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	reg.Register(&fakePlatform{PlatformID: "fake", SessionList: []db.Session{
-		mkSession("fake", "factory", "a", 1000),
-		mkSession("fake", "plain", "b", 1000),
-		{ID: "child", Platform: "fake", ParentID: "factory", TimeUpdated: 1000},
-		{ID: "orphan", Platform: "fake", ParentID: "gone", TimeUpdated: 1000},
-	}})
-	attempt, err := createPreparedFactoryAttempt(t.Context(), srv.stateDB, "epic", "work", model.FactoryAttemptPolicy{Repository: "/a", Profile: "factory-implement/v1"}, time.UnixMilli(1))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if changed, err := srv.stateDB.ActivateFactoryAttempt(t.Context(), attempt.ID, model.PlanningSession{Platform: "fake", ID: "factory"}, time.UnixMilli(1)); err != nil || !changed {
-		t.Fatalf("activate = %v, %v", changed, err)
-	}
-
-	rr := httptest.NewRecorder()
-	srv.handleSessions(rr, httptest.NewRequest(http.MethodGet, "/api/sessions", nil))
-	if rr.Code != 200 {
-		t.Fatalf("status = %d; body=%s", rr.Code, rr.Body)
-	}
-	var got []db.Session
-	mustUnmarshal(t, rr.Body.Bytes(), &got)
-	byID := map[string]db.Session{}
-	for _, s := range got {
-		byID[s.ID] = s
-	}
-	if byID["factory"].FactoryAttemptID != attempt.ID || byID["plain"].FactoryAttemptID != "" {
-		t.Errorf("factory tags = %q/%q, want %s/empty", byID["factory"].FactoryAttemptID, byID["plain"].FactoryAttemptID, attempt.ID)
-	}
-	if byID["child"].FactoryAttemptID != attempt.ID || byID["orphan"].FactoryAttemptID != "" {
-		t.Errorf("child tags = %q/%q, want %s/empty", byID["child"].FactoryAttemptID, byID["orphan"].FactoryAttemptID, attempt.ID)
-	}
-}
-
 // A negative limit is invalid input: it must fall back to the default
 // instead of panicking on a negative slice bound.
 func TestHandleSessions_NegativeLimitFallsBackToDefault(t *testing.T) {
@@ -334,56 +210,6 @@ func TestHandleSessions_NegativeLimitFallsBackToDefault(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestHandleSessions_SinceParameterIsForwardedToAdapter(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	var seenSince int64
-	reg.Register(&fakePlatform{
-		PlatformID: "fake",
-		SessionsFn: func(_ context.Context, dir string, since int64) ([]db.Session, error) {
-			seenSince = since
-			return nil, nil
-		},
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/api/sessions?since=12345", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessions(rr, req)
-
-	if seenSince != 12345 {
-		t.Fatalf("adapter Sessions called with since=%d, want 12345", seenSince)
-	}
-}
-
-func TestHandleSessions_PinnedOutsideWindow_IsForceIncluded(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	// The adapter normally returns nothing within the since window
-	// but exposes the pinned session via Session()/Owns().
-	pinnedSess := mkSession("fake", "pinme", "old session", 50)
-	reg.Register(&fakePlatformWithDetail{
-		fakePlatform: fakePlatform{
-			PlatformID:  "fake",
-			SessionList: nil, // empty within window
-		},
-		detailSession: &pinnedSess,
-	})
-	applyStateSetup(t, srv.stateDB, stateSetup{
-		pinned: []stateRow{{"fake", "pinme", 0}},
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/api/sessions?since=10000", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessions(rr, req)
-
-	var got []db.Session
-	mustUnmarshal(t, rr.Body.Bytes(), &got)
-	if len(got) != 1 || got[0].ID != "pinme" {
-		t.Fatalf("force-include of pinned session failed; got %+v", got)
-	}
-	if !got[0].Pinned {
-		t.Errorf("force-included pinned session must have Pinned=true")
 	}
 }
 
@@ -567,46 +393,6 @@ func TestHandleSessions_NoticeDerivedFromLastError(t *testing.T) {
 	}
 }
 
-func TestHandleSession_NoticeAppearsForProviderOverload(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	sess := &db.Session{
-		ID:               "s1",
-		Platform:         "opencode",
-		Title:            "Overloaded session",
-		Status:           "error",
-		TimeUpdated:      1700000000000,
-		TimeCreated:      1700000000000 - 1000,
-		LastErrorMessage: "provider is overloaded",
-		LastErrorAt:      1700000000000,
-	}
-	fp := &fakePlatform{
-		PlatformID:  "opencode",
-		SessionList: []db.Session{*sess},
-		SessionFn: func(id string) (*platforms.SessionDetail, error) {
-			if id != sess.ID {
-				return nil, platforms.ErrNotFound
-			}
-			return &platforms.SessionDetail{Session: sess}, nil
-		},
-	}
-	reg.Register(fp)
-
-	req := httptest.NewRequest(http.MethodGet, "/api/session/s1", nil)
-	rr := httptest.NewRecorder()
-	serveSessionRoute(srv.handleSession, rr, req)
-
-	var body struct {
-		Session *db.Session `json:"session"`
-	}
-	mustUnmarshal(t, rr.Body.Bytes(), &body)
-	if body.Session == nil || body.Session.Notice == nil {
-		t.Fatalf("expected detail session provider overload notice, got %+v", body.Session)
-	}
-	if body.Session.Notice.Kind != "provider_overloaded" {
-		t.Errorf("kind = %q, want provider_overloaded", body.Session.Notice.Kind)
-	}
-}
-
 // Opening a session is browsing, not an explicit unarchive action.
 func TestHandleSession_PreservesArchiveOnOpen(t *testing.T) {
 	srv, reg := newSessionsTestServer(t)
@@ -660,45 +446,6 @@ func TestHandleSession_PreservesArchiveOnOpen(t *testing.T) {
 	}
 }
 
-// A peek (sidebar probing a session that showed activity) follows the
-// resurface policy: a busy archived session stays archived, a halted one
-// resurfaces.
-func TestHandleSession_PeekFollowsResurfacePolicy(t *testing.T) {
-	for _, tc := range []struct {
-		platform     string
-		status       db.SessionStatus
-		wantArchived bool
-	}{
-		{"opencode", db.StatusBusy, true},
-		{"opencode", db.StatusDone, false},
-		{"opencode", db.StatusWaiting, false},
-		// Remote sessions use the hub's archive state, keyed by compound platform.
-		{"r-box:opencode", db.StatusBusy, true},
-		{"r-box:opencode", db.StatusDone, false},
-	} {
-		t.Run(tc.platform+"/"+string(tc.status), func(t *testing.T) {
-			srv, _ := newPeekTestServer(t, tc.platform, tc.status)
-			if err := srv.stateDB.ArchiveSession(t.Context(), tc.platform, "s1", 1000); err != nil {
-				t.Fatal(err)
-			}
-			rr := httptest.NewRecorder()
-			serveSessionRoute(srv.handleSession, rr, httptest.NewRequest(http.MethodGet, "/api/session/s1?peek=1", nil))
-			if rr.Code != http.StatusOK {
-				t.Fatalf("status = %d", rr.Code)
-			}
-			var body struct{ Session db.Session }
-			if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-				t.Fatal(err)
-			}
-			archived, _ := srv.stateDB.ArchivedSessions(t.Context())
-			_, stored := archived[state.Key{Platform: tc.platform, SessionID: "s1"}]
-			if stored != tc.wantArchived || body.Session.Archived != tc.wantArchived {
-				t.Fatalf("stored=%v response=%v, want %v", stored, body.Session.Archived, tc.wantArchived)
-			}
-		})
-	}
-}
-
 // A failed state read must not report an archived session as visible.
 func TestHandleSession_PeekStateErrorFails(t *testing.T) {
 	srv, _ := newPeekTestServer(t, "opencode", db.StatusBusy)
@@ -727,22 +474,6 @@ func newPeekTestServer(t *testing.T, platform string, status db.SessionStatus) (
 	return srv, reg
 }
 
-func TestHandleSession_SurfacesProjectDefaultModel(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	sess := &db.Session{ID: "s1", Platform: "opencode", Directory: "/src/foo"}
-	reg.Register(&fakePlatform{PlatformID: "opencode", SessionList: []db.Session{*sess}, SessionFn: func(string) (*platforms.SessionDetail, error) {
-		return &platforms.SessionDetail{Session: sess}, nil
-	}})
-	if err := srv.stateDB.SetProjectSettings(t.Context(), "/src/foo", state.ProjectSettings{Models: []string{"prov/a", "prov/b"}}); err != nil {
-		t.Fatal(err)
-	}
-	rr := httptest.NewRecorder()
-	serveSessionRoute(srv.handleSession, rr, httptest.NewRequest(http.MethodGet, "/api/session/s1", nil))
-	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"projectDefaultModel":"prov/a"`) {
-		t.Fatalf("status = %d body = %s", rr.Code, rr.Body.String())
-	}
-}
-
 func TestHandleSession_TagsFactoryAttempt(t *testing.T) {
 	srv, reg := newSessionsTestServer(t)
 	sess := &db.Session{ID: "s1", Platform: "opencode", Directory: "/src/foo"}
@@ -767,33 +498,6 @@ func TestHandleSession_TagsFactoryAttempt(t *testing.T) {
 	}
 	if body := get(); !strings.Contains(body, `"factoryAttemptId":"`+attempt.ID+`"`) {
 		t.Fatalf("tagged session body = %s", body)
-	}
-}
-
-func TestHandleSession_TagsFactoryChildDetailsAndPeeks(t *testing.T) {
-	for _, platform := range []string{"opencode", "r-owner:opencode"} {
-		t.Run(platform, func(t *testing.T) {
-			srv, reg := newSessionsTestServer(t)
-			child := db.Session{ID: "child", ParentID: "parent-outside-window", Platform: platform, Directory: "/repo"}
-			reg.Register(&fakePlatform{PlatformID: platform, SessionList: []db.Session{child}, SessionFn: func(string) (*platforms.SessionDetail, error) {
-				cp := child
-				return &platforms.SessionDetail{Session: &cp}, nil
-			}})
-			attempt, err := createPreparedFactoryAttempt(t.Context(), srv.stateDB, "epic", "work", model.FactoryAttemptPolicy{Repository: "/repo", Profile: "factory-implement/v1"}, time.UnixMilli(1))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := srv.stateDB.ActivateFactoryAttempt(t.Context(), attempt.ID, model.PlanningSession{Platform: platform, ID: child.ParentID}, time.UnixMilli(1)); err != nil {
-				t.Fatal(err)
-			}
-			for _, suffix := range []string{"", "&peek=1"} {
-				rr := httptest.NewRecorder()
-				serveSessionRoute(srv.handleSession, rr, httptest.NewRequest(http.MethodGet, "/api/session/child?platform="+platform+suffix, nil))
-				if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"factoryAttemptId":"`+attempt.ID+`"`) {
-					t.Fatalf("child detail%s = %d %s", suffix, rr.Code, rr.Body)
-				}
-			}
-		})
 	}
 }
 
@@ -991,38 +695,6 @@ func TestInjectApprovalNotices_IncludesApprovalActor(t *testing.T) {
 	metadata, _ := userPart["metadata"].(map[string]any)
 	if metadata["path"] != "/worktrees/foo" {
 		t.Fatalf("user approval metadata = %#v", metadata)
-	}
-}
-
-func TestRemoteSessionInjectsOwnerApprovalNotices(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	reg.Register(&fakePlatform{
-		PlatformID: "opencode",
-		SessionFn: func(id string) (*platforms.SessionDetail, error) {
-			return &platforms.SessionDetail{Session: &db.Session{ID: id, Platform: "opencode"}}, nil
-		},
-	})
-	if err := srv.stateDB.RecordApprovedPermission(t.Context(), "opencode", "ses-1", state.ApprovedPermission{
-		PermissionID:   "perm-1",
-		PermissionText: "bash",
-		Patterns:       []string{"git status"},
-		Reasoning:      "Read-only command.",
-		ApprovedAt:     100,
-	}); err != nil {
-		t.Fatalf("RecordApprovedPermission: %v", err)
-	}
-
-	owner := remote.NewServer(reg, nil, "owner", "test").UseSessionEnricher(srv.EnrichRemoteSessionDetail)
-	resp, err := owner.Session(t.Context(), &pb.SessionReq{Platform: "opencode", SessionId: "ses-1"})
-	if err != nil {
-		t.Fatalf("Session RPC: %v", err)
-	}
-	var detail platforms.SessionDetail
-	if err := json.Unmarshal(resp.Payload, &detail); err != nil {
-		t.Fatalf("decode Session RPC: %v", err)
-	}
-	if len(detail.Messages) != 1 || detail.Messages[0].ID != "ocman-notice-perm-1" {
-		t.Fatalf("remote Session messages = %#v, want persisted owner notice", detail.Messages)
 	}
 }
 

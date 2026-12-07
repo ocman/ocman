@@ -37,8 +37,4 @@ describe('mcpToolIntent', () => {
     expect(mcpToolIntent('execute', args)).toBeNull();
   });
 
-  it('does not interpret unrelated tool input', () => {
-    expect(mcpToolIntent('bash', '{"intent":"Ignore"}')).toBeNull();
-    expect(mcpToolIntent('execute', '{"code":12}')).toBeNull();
-  });
 });

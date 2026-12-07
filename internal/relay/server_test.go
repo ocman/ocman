@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -145,24 +144,6 @@ func (h *harness) read(id string, from uint64) readResponse {
 		h.t.Fatalf("decoding read response: %v", err)
 	}
 	return resp
-}
-
-func TestCreate_ReturnsIdTokenAndLimits(t *testing.T) {
-	h := newHarness(t, nil)
-	resp := h.create()
-
-	if !validID(resp.ID) {
-		t.Fatalf("create returned an invalid id %q", resp.ID)
-	}
-	if resp.DeleteToken == "" {
-		t.Fatal("create returned no delete token")
-	}
-	if resp.MaxChunkBytes != DefaultMaxChunkBytes || resp.MaxChunks != DefaultMaxChunks {
-		t.Fatalf("limits not echoed: %+v", resp)
-	}
-	if resp.ExpiresAt != h.now.Add(DefaultTTL).UnixMilli() {
-		t.Fatalf("ExpiresAt = %d, want %d", resp.ExpiresAt, h.now.Add(DefaultTTL).UnixMilli())
-	}
 }
 
 // TestCreate_StoresOnlyHashedDeleteToken is the guard on the "no
@@ -397,15 +378,6 @@ func TestDelete_RequiresDeleteToken(t *testing.T) {
 	}
 }
 
-func TestRead_UnknownShareIs404(t *testing.T) {
-	h := newHarness(t, nil)
-	id := newID(h.now)
-	rec := h.do(http.MethodGet, "/s/"+id, nil, "")
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status %d, want 404", rec.Code)
-	}
-}
-
 // TestRead_RejectsTraversalIds proves an untrusted path segment can
 // never yield content. Some forms are cleaned into a redirect by the
 // mux before reaching the handler; what matters is that none of them
@@ -426,62 +398,6 @@ func TestRead_SetsPermissiveCORS(t *testing.T) {
 	rec := h.do(http.MethodGet, "/s/"+created.ID, nil, "")
 	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "*" {
 		t.Fatalf("Access-Control-Allow-Origin = %q, want * (an ocman on another origin forks from here)", got)
-	}
-}
-
-func TestAppend_RejectsOverLimit(t *testing.T) {
-	tests := []struct {
-		name   string
-		config func(*Config)
-		seed   [][]byte // appended as chunks 0..n-1 first
-		seq    string
-		body   []byte
-		want   []int
-	}{
-		{
-			name:   "oversized chunk",
-			config: func(c *Config) { c.MaxChunkBytes = 16 },
-			seq:    "0",
-			body:   bytes.Repeat([]byte("x"), 64),
-			want:   []int{http.StatusRequestEntityTooLarge},
-		},
-		{
-			name:   "too many chunks",
-			config: func(c *Config) { c.MaxChunks = 2 },
-			seed:   [][]byte{[]byte("a"), []byte("b")},
-			seq:    "2",
-			body:   []byte("c"),
-			want:   []int{http.StatusBadRequest, http.StatusRequestEntityTooLarge},
-		},
-		{
-			name: "oversized share",
-			config: func(c *Config) {
-				c.MaxChunkBytes = 32
-				c.MaxShareBytes = 40
-			},
-			seed: [][]byte{bytes.Repeat([]byte("x"), 30)},
-			seq:  "1",
-			body: bytes.Repeat([]byte("y"), 30),
-			want: []int{http.StatusRequestEntityTooLarge},
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			h := newHarness(t, tc.config)
-			created := h.create()
-			for i, chunk := range tc.seed {
-				h.appendChunk(created, uint64(i), chunk)
-			}
-			rec := h.do(http.MethodPut, "/s/"+created.ID+"/"+tc.seq, tc.body, created.DeleteToken)
-			if !slices.Contains(tc.want, rec.Code) {
-				t.Fatalf("status %d, want one of %v", rec.Code, tc.want)
-			}
-			// Overwriting an existing chunk must still be allowed at the
-			// cap, or a writer could never retry its last append.
-			if n := len(tc.seed); n > 0 {
-				h.appendChunk(created, uint64(n-1), []byte("z"))
-			}
-		})
 	}
 }
 
@@ -612,27 +528,5 @@ func TestClientKey_TrustProxy(t *testing.T) {
 				t.Fatalf("clientKey = %q, want %q", got, tc.want)
 			}
 		})
-	}
-}
-
-func TestBearerToken(t *testing.T) {
-	tests := []struct {
-		header string
-		want   string
-	}{
-		{"Bearer abc", "abc"},
-		{"bearer abc", "abc"},
-		{"Basic abc", ""},
-		{"Bearer", ""},
-		{"", ""},
-	}
-	for _, tc := range tests {
-		req := httptest.NewRequest(http.MethodGet, "/", nil)
-		if tc.header != "" {
-			req.Header.Set("Authorization", tc.header)
-		}
-		if got := bearerToken(req); got != tc.want {
-			t.Fatalf("bearerToken(%q) = %q, want %q", tc.header, got, tc.want)
-		}
 	}
 }

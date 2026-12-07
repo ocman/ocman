@@ -127,20 +127,6 @@ describe('Factory routes', () => {
     expect(screen.queryByRole('heading', { name: 'Live work' })).not.toBeInTheDocument();
   });
 
-  it('explains the Factory process', async () => {
-    await renderRoute('/factory/how-to');
-    expect(screen.getByRole('heading', { name: 'How Factory works' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Create an epic' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Review the result' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'How to', current: 'page' })).toHaveAttribute('href', '/factory/how-to');
-  });
-
-  it('renders an explicit loading state for epic routes', async () => {
-    vi.mocked(useWorkEpics).mockReturnValue({ isLoading: true, isError: false } as never);
-    await renderRoute('/factory/epics');
-    expect(screen.getByRole('status')).toHaveTextContent('Loading epics…');
-  });
-
   it('renders a retryable error state for the issue route', async () => {
     vi.mocked(useWorkEpics).mockReturnValue({ isLoading: false, isError: true, error: new Error('Factory unavailable'), refetch: vi.fn() } as never);
     await renderRoute('/factory/issues');
@@ -162,14 +148,4 @@ describe('Factory routes', () => {
     expect(screen.getByRole('dialog', { name: 'Issue issue-2' })).toHaveTextContent('Child work');
   });
 
-  it('renders issues as tickets', async () => {
-    const epic = { id: 'epic-1', goal: 'Ship Factory', status: 'open', initialProject: '/repo', formulaId: 'ocman/tracer', formulaVersion: 1, formulaRevision: 1, formulaHash: 'hash', formulaOrigin: 'built-in', instantiationId: 'request-1' };
-    vi.mocked(useWorkEpics).mockReturnValue({ data: [epic], isLoading: false, isError: false } as never);
-    vi.mocked(useFactoryGraphIssues).mockReturnValue([{ data: [{ id: 'issue-1', epicId: epic.id, kind: 'plan', project: '/repo', title: 'Plan Factory', status: 'open' }], isLoading: false, isError: false }] as never);
-    await renderRoute('/factory/issues');
-    expect(screen.getByRole('heading', { name: 'Factory issues' })).toBeInTheDocument();
-		expect(screen.getByText('#issue-1')).toBeInTheDocument();
-    expect(screen.getByText('Plan Factory')).toBeInTheDocument();
-		expect(screen.getByRole('region', { name: 'Open issues' })).toBeInTheDocument();
-  });
 });

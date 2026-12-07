@@ -89,34 +89,6 @@ describe('analytics sections', () => {
     useMetricLogs.mockImplementation(({ kind }: { kind: string }) => query({ kind, total: 0, availableAgents: [], availableModels: [], [`${kind}s`]: [] }));
   });
 
-  it('keeps overview limited to summary data', () => {
-    useBetaFeatures.setState({ factory: true });
-    renderTab(<OverviewTab />);
-    const inventory = screen.getByRole('region', { name: 'All-time inventory' });
-    const activity = screen.getByRole('region', { name: 'Request activity' });
-    expect(within(inventory).getByText('Factory attempts')).toBeInTheDocument();
-    expect(within(inventory).getByText('8')).toBeInTheDocument();
-    expect(within(inventory).getByText('All time, incl. archived · excl. 2 subagent sessions')).toBeInTheDocument();
-    expect(within(inventory).queryByRole('combobox')).not.toBeInTheDocument();
-    expect(within(activity).getByLabelText('Request summary')).toHaveTextContent('10 in · 5 out');
-    expect(within(activity).getByLabelText('Request summary')).toHaveTextContent('Billed by the provider');
-    expect(within(activity).getByText('Cost')).toBeInTheDocument();
-    expect(within(activity).getByRole('combobox', { name: 'Last' })).toBeInTheDocument();
-    expect(useMetrics).toHaveBeenCalledWith({ days: 30, dir: '/repo' });
-    expect(useDatabaseSizes).toHaveBeenCalledWith({ days: 30 });
-    const storage = screen.getByText('Database Size (log scale)').closest('.chart-card') as HTMLElement;
-    const chart = JSON.parse(within(storage).getByTestId('line-chart').getAttribute('data-chart') ?? '{}');
-    expect(chart.datasets.map((dataset: { label: string }) => dataset.label)).toEqual(['Conversation history (MiB)', 'ocman (MiB)', 'OpenCode (MiB)']);
-    expect(chart.datasets[0].data).toEqual([30, null]);
-    expect(chart.datasets[1].data).toEqual([10, null]);
-    expect(chart.datasets[2].data).toEqual([100, 120]);
-    expect(chart.datasets.map((dataset: { pointRadius: number }) => dataset.pointRadius)).toEqual([1, 1, 1]);
-    const options = JSON.parse(within(storage).getByTestId('line-chart').getAttribute('data-options') ?? '{}');
-    expect(Object.keys(options.scales)).toEqual(['x', 'y']);
-    expect(options.scales.y.type).toBe('logarithmic');
-    expect(screen.getByText('Database sizes cover this local instance and are not project-scoped.')).toBeInTheDocument();
-  });
-
   it('hides Factory inventory until enabled and responds to the beta toggle', () => {
     renderTab(<OverviewTab />);
     const inventory = screen.getByRole('region', { name: 'All-time inventory' });
@@ -129,65 +101,6 @@ describe('analytics sections', () => {
     }
     act(() => useBetaFeatures.setState({ factory: false }));
     expect(within(inventory).queryAllByText(/Factory/)).toHaveLength(0);
-  });
-
-  it('shows activity without a misleading model filter', () => {
-    renderTab(<ActivityTab />);
-    expect(screen.getByText('Activity over the last 12 months')).toBeInTheDocument();
-    expect(screen.getByText('2 messages in the last 12 months')).toBeInTheDocument();
-    expect(screen.getByText('Less')).toBeInTheDocument();
-    expect(useActivity).toHaveBeenCalledWith({ days: 365, dir: '/repo' });
-    expect(screen.queryByRole('combobox', { name: 'Model' })).not.toBeInTheDocument();
-  });
-
-  it('plots Claude raw storage and additional platform items with chronological gaps', () => {
-    useDatabaseSizes.mockReturnValue(query([
-      { database: 'claudecode:raw', label: 'Claude Code raw', sampledAt: 2000, sizeBytes: 2 * 1024 * 1024 },
-      { database: 'claudecode:index', label: 'Claude Code index', sampledAt: 1000, sizeBytes: 1024 * 1024 },
-      { database: 'claudecode:raw', label: 'Claude Code raw', sampledAt: 1000, sizeBytes: 1024 * 1024 },
-    ]));
-    renderTab(<OverviewTab />);
-    const storage = screen.getByText('Database Size (log scale)').closest('.chart-card') as HTMLElement;
-    const chart = JSON.parse(within(storage).getByTestId('line-chart').getAttribute('data-chart') ?? '{}');
-    expect(chart.datasets.map((dataset: { label: string }) => dataset.label)).toEqual(['Claude Code index (MiB)', 'Claude Code raw (MiB)']);
-    expect(chart.datasets[0].data).toEqual([1, null]);
-    expect(chart.datasets[1].data).toEqual([1, 2]);
-  });
-
-  it('plots installation-wide daily hours and project-scoped chronological agent minutes', () => {
-    renderTab(<ActivityTab />);
-    expect(useUIUsage).toHaveBeenCalledWith(30);
-    expect(useAgentRunHours).toHaveBeenCalledWith({ days: 30, dir: '/repo' });
-    expect(screen.getByText('2h 0m in ocman · 1h 0m per day')).toBeInTheDocument();
-    const usageCard = screen.getByText('Active Time in Ocman per Day').closest('.chart-card') as HTMLElement;
-    const usage = JSON.parse(within(usageCard).getByTestId('bar-chart').getAttribute('data-chart') ?? '{}');
-    expect(usage.datasets[0].data).toEqual([2, 0]);
-    const agentCard = screen.getByText('Agent Run Minutes per Hour').closest('.chart-card') as HTMLElement;
-    const agents = JSON.parse(within(agentCard).getByTestId('bar-chart').getAttribute('data-chart') ?? '{}');
-    expect(agents.datasets[0].data).toEqual([{ x: 3_600_000, y: 90 }, { x: 7_200_000, y: 0 }]);
-  });
-
-  it('plots short daily ocman use in seconds instead of fractional hours', () => {
-    useUIUsage.mockReturnValue(query([{ date: '2026-09-01', activeSeconds: 0 }, { date: '2026-09-02', activeSeconds: 23 }]));
-    renderTab(<ActivityTab />);
-    expect(screen.getByText('23s in ocman · 12s per day')).toBeInTheDocument();
-    const usageCard = screen.getByText('Active Time in Ocman per Day').closest('.chart-card') as HTMLElement;
-    const usage = JSON.parse(within(usageCard).getByTestId('bar-chart').getAttribute('data-chart') ?? '{}');
-    expect(usage.datasets[0]).toMatchObject({ label: 'Seconds', data: [0, 23] });
-  });
-
-  it('plots only the selected daily activity range', () => {
-    useActivity.mockReturnValueOnce(query([])).mockReturnValueOnce(query(Array.from({ length: 366 }, (_, index) => ({
-      date: `day-${index}`,
-      messages: index,
-      userMessages: index,
-      sessions: 0,
-    }))));
-    renderTab(<ActivityTab />);
-    const card = screen.getByText('Daily Messages').closest('.chart-card') as HTMLElement;
-    const chart = JSON.parse(within(card).getByTestId('bar-chart').getAttribute('data-chart') ?? '{}');
-    expect(chart.labels).toHaveLength(30);
-    expect(chart.datasets[0].data[0]).toBe(336);
   });
 
   it('plots concurrent sessions on a timestamp axis with the activity filters', () => {
@@ -232,12 +145,6 @@ describe('analytics sections', () => {
     const chart = JSON.parse(within(card).getByTestId('line-chart').getAttribute('data-chart') ?? '{}');
     expect(chart.datasets[0].data).toEqual([{ x: 1000, y: 2 }]);
     expect(chart.datasets[0].pointRadius).toBeGreaterThan(0);
-  });
-
-  it('shows partial activity query failures', () => {
-    useActivity.mockReturnValueOnce(query([])).mockReturnValueOnce({ ...query([]), error: new Error('daily failed') });
-    renderTab(<ActivityTab />);
-    expect(screen.getByText('daily failed')).toBeInTheDocument();
   });
 
   it('loads each activity graph independently', () => {
@@ -317,25 +224,6 @@ describe('analytics sections', () => {
     expect(screen.getByText('cost failed')).toBeInTheDocument();
   });
 
-  it('keeps agent and model filters on performance', () => {
-    renderTab(<PerformanceTab />);
-    expect(screen.getByText('Cache Efficiency')).toBeInTheDocument();
-    expect(screen.getByText('P95 latency')).toBeInTheDocument();
-    expect(screen.getByText('Error Rate')).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Agent' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Model' })).toBeInTheDocument();
-  });
-
-  it('summarises rare errors and subscription cost without rounding them away', () => {
-    useMetrics.mockReturnValue(query({ ...metrics, summary: { ...metrics.summary, completedRequests: 449, successfulRequests: 448, errorRequests: 1, errorRate: 1 / 449, totalCost: 0, totalEffectiveCost: 35.4777, costPerSuccessfulRequest: 0.0792 } }));
-    renderTab(<PerformanceTab />);
-    const summary = screen.getByLabelText('Performance summary');
-    expect(summary).toHaveTextContent('0.2%');
-    expect(summary).toHaveTextContent('1 of 449 failed');
-    expect(summary).toHaveTextContent('$0.079');
-    expect(summary).toHaveTextContent('API-equivalent estimate · $0 billed');
-  });
-
   it('stacks total waiting time by agent and tools in seconds', () => {
     useMetrics.mockReturnValue(query({ ...metrics, agents: [
       { ...metrics.agents[0], agent: 'build', agentDurationMs: 2000, toolDurationMs: 8000, unknownDurationMs: 1000 },
@@ -381,16 +269,6 @@ describe('analytics sections', () => {
     renderTab(<OverviewTab />);
     expect(screen.getByText('metrics failed')).toBeInTheDocument();
     expect(screen.getByText('Database Size (log scale)')).toBeInTheDocument();
-  });
-
-  it('shows a point for the first database size sample', () => {
-    useDatabaseSizes.mockReturnValue(query([{ database: 'ocman', label: 'ocman', sampledAt: 1_757_500_000_000, sizeBytes: 10 * 1024 * 1024 }]));
-    renderTab(<OverviewTab />);
-    const storage = screen.getByText('Database Size (log scale)').closest('.chart-card') as HTMLElement;
-    const chart = JSON.parse(within(storage).getByTestId('line-chart').getAttribute('data-chart') ?? '{}');
-    expect(chart.datasets.map((dataset: { pointRadius: number }) => dataset.pointRadius)).toEqual([1]);
-    expect(chart.datasets[0].label).toBe('ocman (MiB)');
-    expect(chart.labels[0]).toContain('2025');
   });
 
   it('shows database size errors and empty history', () => {

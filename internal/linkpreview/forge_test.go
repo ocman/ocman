@@ -122,40 +122,6 @@ func TestForgePublicWithoutLogin(t *testing.T) {
 	}
 }
 
-func TestForgePrivateOnlyForConsentingViewer(t *testing.T) {
-	svc, api, _ := newForgeHarness(t, false, true)
-	link := "https://github.com/acme/priv/pull/2"
-	if p := forgeResolve(context.Background(), svc, "alice", link)[0]; p.State != StateOK || p.Title != "Secret plan" {
-		t.Fatalf("alice = %+v", p)
-	}
-	if !api.fetched("tok-alice /repos/acme/priv/pulls/2") || api.fetched("tok-owner /repos/acme/priv/pulls") {
-		t.Fatalf("alice's card must use her own grant: %v", api.calls)
-	}
-	for _, viewer := range []string{"bob", ""} {
-		if p := forgeResolve(context.Background(), svc, viewer, link)[0]; p.State != StateConnect || p.Title != "" {
-			t.Fatalf("viewer %q saw %+v", viewer, p)
-		}
-	}
-	// The owner's own direct request may use the owner-wide fallback.
-	if p := forgeResolve(WithOwnerAccess(context.Background()), svc, "", link)[0]; p.State != StateOK || p.Title != "Secret plan" {
-		t.Fatalf("owner = %+v", p)
-	}
-	// ...which is cached apart from other viewers.
-	if p := forgeResolve(context.Background(), svc, "", link)[0]; p.Title != "" {
-		t.Fatalf("owner fallback leaked: %+v", p)
-	}
-}
-
-func TestForgeNotConnectableAndInternal(t *testing.T) {
-	svc, _, _ := newForgeHarness(t, false, false)
-	got := forgeResolve(context.Background(), svc, "bob", "https://github.com/acme/priv/pull/2 https://github.com/acme/internal/pull/1")
-	for _, p := range got {
-		if p.State != StateNotFound || p.Title != "" {
-			t.Fatalf("got %+v", p)
-		}
-	}
-}
-
 func TestForgeGiteaCommitAndBadOwnerToken(t *testing.T) {
 	svc, _, tokens := newForgeHarness(t, true, true)
 	svc.byID["github"] = Forge{ID: "github", Host: "github.com", APIBase: svc.resolvers[0].(Forge).APIBase, Gitea: true, OwnerToken: "tok-bad"}

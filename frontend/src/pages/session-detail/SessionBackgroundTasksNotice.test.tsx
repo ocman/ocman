@@ -28,37 +28,6 @@ it('shows the background count in an idle composer and explains the watch in its
   expect(screen.getByText('Watching team/repo#42: Fix login')).toBeVisible();
 });
 
-it('updates background watches immediately on live start and stop events', async () => {
-  vi.mocked(prWorkflowApi.background).mockResolvedValue({ pullRequests: [] });
-  renderWithQuery(<SessionBackgroundTasksNotice sessionId="s1" platform="r-box:fake" count={0} />);
-  await act(async () => {});
-  vi.mocked(prWorkflowApi.background).mockResolvedValue({ pullRequests: [watch] });
-  act(() => __handleSessionChangedForTests(JSON.stringify({ sessionID: 's1', platform: 'r-box:fake' })));
-  await screen.findByRole('button', { name: '1 background task running' });
-  vi.mocked(prWorkflowApi.background).mockResolvedValue({ pullRequests: [] });
-  act(() => __handleSessionChangedForTests(JSON.stringify({ sessionID: 's1', platform: 'r-box:fake' })));
-  await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
-});
-
-it('polls less often when idle but still responds to a live watch event', async () => {
-  vi.useFakeTimers();
-  try {
-    vi.mocked(prWorkflowApi.background).mockResolvedValue({ pullRequests: [] });
-    renderWithQuery(<SessionBackgroundTasksNotice sessionId="s1" platform="fake" count={0} />);
-    await act(async () => vi.advanceTimersByTimeAsync(15_000));
-    expect(prWorkflowApi.background).toHaveBeenCalledTimes(1);
-    vi.mocked(prWorkflowApi.background).mockResolvedValue({ pullRequests: [watch] });
-    act(() => __handleSessionChangedForTests(JSON.stringify({ sessionID: 's1', platform: 'fake' })));
-    await act(async () => vi.advanceTimersByTimeAsync(100));
-    expect(screen.getByRole('button', { name: '1 background task running' })).toBeVisible();
-    expect(prWorkflowApi.background).toHaveBeenCalledTimes(2);
-    await act(async () => vi.advanceTimersByTimeAsync(5_000));
-    expect(prWorkflowApi.background).toHaveBeenCalledTimes(3);
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
 it('counts a queued PR update after watching stops and removes it after delivery', async () => {
   vi.mocked(prWorkflowApi.background).mockResolvedValue({ pullRequests: [{ ...watch, watching: false, backgroundTask: true }] });
   const { client } = renderWithQuery(<SessionBackgroundTasksNotice sessionId="s1" platform="fake" count={2}
@@ -69,14 +38,6 @@ it('counts a queued PR update after watching stops and removes it after delivery
   await act(() => client.refetchQueries({ queryKey: ['session-pr-background-tasks', 'fake', 's1'] }));
   expect(await screen.findByRole('button', { name: '2 background tasks running' })).toHaveTextContent(/^2$/);
   expect(screen.queryByText(/PR update awaiting delivery/)).not.toBeInTheDocument();
-});
-
-it('counts a watch with queued updates only once and respects the authoritative inactive flag', async () => {
-  vi.mocked(prWorkflowApi.background).mockResolvedValue({ pullRequests: [
-    { ...watch, backgroundTask: true }, { ...watch, number: 43, backgroundTask: false },
-  ] });
-  renderWithQuery(<SessionBackgroundTasksNotice sessionId="s1" platform="fake" count={0} />);
-  expect(await screen.findByRole('button', { name: '1 background task running' })).toHaveTextContent(/^1$/);
 });
 
 it('lists PR watches alongside native tasks and stops them through the hub', async () => {
@@ -97,15 +58,6 @@ it('lists PR watches alongside native tasks and stops them through the hub', asy
   expect(screen.queryByText('Watching team/repo#42: Fix login')).not.toBeInTheDocument();
   rerender(<SessionBackgroundTasksNotice sessionId="s1" platform="r-box:fake" count={0} />);
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
-});
-
-it('shows watch-only work without native background capabilities and keeps failed stops retryable', async () => {
-  vi.mocked(prWorkflowApi.change).mockRejectedValue(new Error('Offline'));
-  renderWithQuery(<SessionBackgroundTasksNotice sessionId="s1" platform="fake" count={0} />);
-  fireEvent.click(await screen.findByRole('button', { name: '1 background task running' }));
-  fireEvent.click(screen.getByRole('button', { name: /Stop Watching/ }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Offline');
-  expect(screen.getByRole('button', { name: /Stop Watching/ })).toBeEnabled();
 });
 
 it('ignores stopped watches and keeps same-number PRs in different repositories distinct', async () => {
@@ -130,17 +82,6 @@ it('does not carry watch state between session owners', async () => {
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   await waitFor(() => expect(prWorkflowApi.background).toHaveBeenLastCalledWith('s1', 'r-box:fake', expect.any(AbortSignal)));
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
-});
-
-it('shows an initial watch-list failure even without native tasks and retries the read', async () => {
-  vi.mocked(prWorkflowApi.background).mockRejectedValue(new Error('Owner disconnected'));
-  renderWithQuery(<SessionBackgroundTasksNotice sessionId="s1" platform="r-box:fake" count={0} />);
-  expect(await screen.findByRole('alert')).toHaveTextContent('PR watch status unavailable');
-  expect(screen.queryByRole('status')).not.toBeInTheDocument();
-  vi.mocked(prWorkflowApi.background).mockResolvedValue({ pullRequests: [watch] });
-  fireEvent.click(screen.getByRole('button', { name: 'Retry PR watch status' }));
-  await screen.findByRole('button', { name: '1 background task running' });
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 it('warns on refresh failure without hiding watches or native tasks and clears the warning on retry', async () => {

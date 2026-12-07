@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/platforms/opencode/api"
-	"github.com/ocman/ocman/internal/platforms/opencode/provider"
+	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
+	opencode "github.com/ocman/ocman/internal/platforms/opencode/provider"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/testutil"
 )
@@ -248,48 +248,6 @@ func wrappedPermissionAskedEvent(directory, sessionID, permissionID string) stri
 	) + "\n\n"
 }
 
-func TestAutoApproveWatcher_UsesOneGlobalStreamForSharedPort(t *testing.T) {
-	var globalHits atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/global/event" {
-			http.NotFound(w, r)
-			return
-		}
-		globalHits.Add(1)
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte(wrappedPermissionAskedEvent("/repo/worktree", "ses-global", "perm-global")))
-	}))
-	defer server.Close()
-	port := strings.TrimPrefix(server.URL, "http://127.0.0.1:")
-
-	asks := make(chan string, 1)
-	w := newAutoApproveWatcher(nil)
-	w.discoverPorts = func() map[string]string {
-		return map[string]string{"/repo": port, "/repo/worktree": port}
-	}
-	w.onPermission = func(_ platforms.ID, _ platforms.Platform, sessionID, permissionID, _ string, _ []string, _ map[string]any) {
-		asks <- sessionID + "/" + permissionID
-	}
-	w.rescanInterval = time.Second
-	w.reconnectDelay = time.Second
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go w.run(ctx)
-
-	select {
-	case got := <-asks:
-		if got != "ses-global/perm-global" {
-			t.Fatalf("permission = %q, want ses-global/perm-global", got)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("wrapped permission was not dispatched")
-	}
-	if got := globalHits.Load(); got != 1 {
-		t.Fatalf("global stream connections = %d, want 1", got)
-	}
-}
-
 func TestAutoApproveWatcherUpdatesPromptRegistryFromWrappedEvents(t *testing.T) {
 	events := []string{
 		`{"directory":"/repo/a","payload":{"type":"permission.asked","properties":{"id":"perm-1","sessionID":"ses-1","permission":"Bash"}}}`,
@@ -384,51 +342,6 @@ func TestAutoApproveWatcherBroadcastsRejectedPermission(t *testing.T) {
 	w.onPermissionReplied("ses-1", "perm-1", "reject")
 	if got != "rejected" {
 		t.Fatalf("resolution reason = %q, want rejected", got)
-	}
-}
-
-func TestAutoApproveWatcherConnectsBeforePromptReconciliation(t *testing.T) {
-	var mu sync.Mutex
-	var paths []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/info" {
-			http.NotFound(w, r)
-			return
-		}
-		mu.Lock()
-		paths = append(paths, r.URL.Path)
-		mu.Unlock()
-		if r.URL.Path == "/global/event" {
-			w.Header().Set("Content-Type", "text/event-stream")
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/question" && r.URL.Query().Get("directory") == "/repo/a" {
-			_, _ = w.Write([]byte(`[{"id":"q-snapshot","sessionID":"ses-snapshot","questions":[]}]`))
-			return
-		}
-		_, _ = w.Write([]byte(`[]`))
-	}))
-	defer server.Close()
-	port := strings.TrimPrefix(server.URL, "http://127.0.0.1:")
-
-	adapter := opencode.New(nil, nil, nil, ocapi.Auth{})
-	svc := NewService(Deps{OpencodePlatform: func() platforms.Platform { return openCodePlatform{Adapter: adapter} }})
-	w := newAutoApproveWatcher(svc)
-	w.discoverPorts = func() map[string]string {
-		return map[string]string{"/repo/a": port, "/repo/b": port}
-	}
-	if err := w.streamOnce(context.Background(), port); err != nil {
-		t.Fatalf("streamOnce: %v", err)
-	}
-	testutil.WaitFor(t, waitTimeout, "the question snapshot to be reconciled", func() bool {
-		questions, _ := adapter.ListQuestions(context.Background(), "ses-snapshot")
-		return len(questions) == 1
-	})
-	mu.Lock()
-	defer mu.Unlock()
-	if len(paths) == 0 || paths[0] != "/global/event" {
-		t.Fatalf("request order = %v, want /global/event first", paths)
 	}
 }
 

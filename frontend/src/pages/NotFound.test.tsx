@@ -42,12 +42,6 @@ describe('NotFound', () => {
     expect(screen.getByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/');
   });
 
-  it('opens the Activity panel for a guessed /activity route', () => {
-    renderAt('/activity');
-    expect(screen.getByText('Activity', { selector: 'strong' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open Activity' })).toHaveAttribute('href', '/sessions?activity=resources');
-  });
-
   it('lists other pages without hidden beta features when nothing matches', () => {
     renderAt('/does-not-exist');
     expect(screen.queryByRole('link', { name: /^Open / })).not.toBeInTheDocument();

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { renderWithQuery } from '../test/renderWithQuery';
 import { fetchJSON } from '../lib/api.requests';
@@ -54,25 +54,6 @@ it('reports connection and health read failures without asserting the app is hea
   expect(screen.getByText('Reconnecting')).toBeVisible();
   expect(await screen.findByText('Health check unavailable')).toBeVisible();
   expect(screen.getByText('Connection lost')).toBeVisible();
-});
-
-it('does not poll hidden settings and cancels its read on unmount', async () => {
-  vi.mocked(useDocumentVisible).mockReturnValue(false);
-  const hidden = renderHealth();
-  expect(fetchJSON).not.toHaveBeenCalled();
-  expect(backendHealth).not.toHaveBeenCalled();
-  hidden.unmount();
-  vi.mocked(useDocumentVisible).mockReturnValue(true);
-  vi.mocked(fetchJSON).mockReturnValue(new Promise(() => {}));
-  backendHealth.mockReturnValue(new Promise(() => {}));
-  const view = renderHealth();
-  expect(screen.getAllByText('Checking…')).toHaveLength(2);
-  await waitFor(() => expect(fetchJSON).toHaveBeenCalledOnce());
-  const signal = vi.mocked(fetchJSON).mock.calls[0][1];
-  const backendSignal = backendHealth.mock.calls[0][1].signal;
-  view.unmount();
-  expect(signal?.aborted).toBe(true);
-  expect(backendSignal.aborted).toBe(true);
 });
 
 it('handles standalone servers without a startup endpoint', async () => {

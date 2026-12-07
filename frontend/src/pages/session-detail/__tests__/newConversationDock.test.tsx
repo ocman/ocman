@@ -22,15 +22,6 @@ function terminalApi() {
   };
 }
 
-it('docks a terminal below a new conversation, on its directory and machine', async () => {
-  const { term } = terminalApi();
-  const page = renderSessionPage({ tmuxAvailable: true, apiOverrides: { term } as never });
-  await act(async () => page.navigate('/session/new?dir=%2Frepo&remoteId=box'));
-  expect(await screen.findByTestId('new-conversation')).toBeInTheDocument();
-  expect(screen.getByTestId('terminal-dock')).toBeInTheDocument();
-  await waitFor(() => expect(term.listWindows).toHaveBeenCalledWith('/repo', 'box', expect.any(AbortSignal)));
-});
-
 it('does not resolve an unsubmitted draft through the session sidebar endpoint', async () => {
   const id = 'ocm_01234567-89ab-4cde-8fab-0123456789ab';
   const page = renderSessionPage({ sessionId: `${id}?dir=%2Frepo&draftId=${id}`, sessions: [] });

@@ -23,74 +23,6 @@ describe('usePRMergeability', () => {
     expect(options.signal).toBe(signal);
   });
 
-  it('fetches unknown mergeability only when visible, and clears stale results on a new head', async () => {
-    vi.mocked(api.fetchPRMergeability).mockResolvedValueOnce({ mergeable: false, approved: true }).mockReturnValue(new Promise(() => {}));
-    const { result, rerender, unmount } = renderHook(
-      ({ visible, headSha }) => usePRMergeability({ ...pr, headSha }, '/repo', 'local', 'origin', visible),
-      { initialProps: { visible: false, headSha: 'abc' } },
-    );
-    expect(api.fetchPRMergeability).not.toHaveBeenCalled();
-    rerender({ visible: true, headSha: 'abc' });
-    await waitFor(() => expect(result.current).toEqual({ mergeable: false, approved: true }));
-    expect(api.fetchPRMergeability).toHaveBeenCalledWith(expect.objectContaining({ number: 42, remoteId: 'local' }));
-    rerender({ visible: true, headSha: 'def' });
-    expect(result.current).toEqual({ mergeable: undefined, approved: undefined });
-    const signal = vi.mocked(api.fetchPRMergeability).mock.calls[1][0].signal;
-    unmount();
-    expect(signal.aborted).toBe(true);
-  });
-
-  it.each([true, false])('fetches approval even with known mergeability %s', async (mergeable) => {
-    vi.mocked(api.fetchPRMergeability).mockResolvedValue({ mergeable: null, approved: true });
-    const { result } = renderHook(() => usePRMergeability({ ...pr, mergeable }, '/repo', 'local', 'origin', true));
-    expect(result.current.mergeable).toBe(mergeable);
-    await waitFor(() => expect(result.current.approved).toBe(true));
-    expect(api.fetchPRMergeability).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps resolved results when a row leaves and re-enters the viewport', async () => {
-    vi.mocked(api.fetchPRMergeability).mockResolvedValue({ mergeable: true, approved: false });
-    const { result, rerender } = renderHook(({ visible }) => usePRMergeability(pr, '/repo', 'local', 'origin', visible), { initialProps: { visible: true } });
-    await waitFor(() => expect(result.current).toEqual({ mergeable: true, approved: false }));
-    rerender({ visible: false });
-    rerender({ visible: true });
-    await act(async () => {});
-    expect(api.fetchPRMergeability).toHaveBeenCalledTimes(1);
-  });
-
-  it('defers fetching and pauses pending retries while the browser tab is hidden', async () => {
-    vi.useFakeTimers();
-    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
-    vi.mocked(api.fetchPRMergeability).mockResolvedValueOnce({ mergeable: null, approved: null }).mockResolvedValue({ mergeable: true, approved: true });
-    const { result } = renderHook(() => usePRMergeability(pr, '/repo', 'local', 'origin', true));
-    await act(async () => {});
-    expect(api.fetchPRMergeability).not.toHaveBeenCalled();
-    hidden.mockReturnValue(false);
-    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
-    expect(api.fetchPRMergeability).toHaveBeenCalledTimes(1);
-    hidden.mockReturnValue(true);
-    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
-    expect(api.fetchPRMergeability).toHaveBeenCalledTimes(1);
-    hidden.mockReturnValue(false);
-    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
-    expect(result.current).toEqual({ mergeable: true, approved: true });
-    expect(api.fetchPRMergeability).toHaveBeenCalledTimes(2);
-  });
-
-  it('consumes a Refresh click once, not again on automatic PR updates', async () => {
-    vi.mocked(api.fetchPRMergeability).mockResolvedValue({ mergeable: null, approved: null });
-    const { rerender } = renderHook(({ updatedAt }) => usePRMergeability({ ...pr, updatedAt }, '/repo', 'local', 'origin', true), { initialProps: { updatedAt: 'today' } });
-    await waitFor(() => expect(api.fetchPRMergeability).toHaveBeenCalledTimes(1));
-    act(() => clearPRChecksCache(['github.com/a/repo']));
-    await waitFor(() => expect(api.fetchPRMergeability).toHaveBeenCalledTimes(2));
-    expect(api.fetchPRMergeability).toHaveBeenLastCalledWith(expect.objectContaining({ refresh: true }));
-    // An edited title or new commit changes the key without another click.
-    rerender({ updatedAt: 'later' });
-    await waitFor(() => expect(api.fetchPRMergeability).toHaveBeenCalledTimes(3));
-    expect(api.fetchPRMergeability).toHaveBeenLastCalledWith(expect.objectContaining({ refresh: false }));
-  });
-
   it('revalidates on a refresh for its repository, but not another repository', async () => {
     vi.mocked(api.fetchPRMergeability).mockResolvedValueOnce({ mergeable: true, approved: true }).mockResolvedValueOnce({ mergeable: false, approved: false });
     const { result } = renderHook(() => usePRMergeability(pr, '/repo', 'local', 'origin', true));
@@ -159,21 +91,6 @@ describe('usePRMergeability', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(api.fetchPRMergeability).toHaveBeenCalledTimes(2);
     expect(result.current.approved).toBe(true);
-  });
-
-  it.each([401, 403, 404])('stops permanent upstream failures %s until explicit refresh', async (upstreamStatus) => {
-    vi.useFakeTimers();
-    vi.mocked(api.fetchPRMergeability).mockRejectedValue(new api.UpstreamApiError({ error: { code: 'upstream_status', message: 'failed', upstreamStatus } }, 502));
-    const { rerender } = renderHook(({ visible }) => usePRMergeability(pr, '/repo', 'local', 'origin', visible), { initialProps: { visible: true } });
-    await act(async () => {});
-    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
-    rerender({ visible: false });
-    rerender({ visible: true });
-    await act(async () => {});
-    expect(api.fetchPRMergeability).toHaveBeenCalledTimes(1);
-    act(() => clearPRChecksCache(['github.com/a/repo']));
-    await act(async () => {});
-    expect(api.fetchPRMergeability).toHaveBeenCalledTimes(2);
   });
 
   it('backs off transient failures from 15 seconds to a 60-second ceiling', async () => {

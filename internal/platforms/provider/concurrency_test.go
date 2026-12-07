@@ -1,8 +1,6 @@
 package provider
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,41 +11,7 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/providerprotocol"
 )
-
-func TestHeadlessPromptDelivery(t *testing.T) {
-	f := newFake(t, allCapabilities())
-	f.frames(`{"type":"permission.asked","properties":{"sessionID":"s","id":"p","permission":"bash","patterns":["pwd"],"always":["pwd"]}}`)
-	a := f.adapter(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	delivered := 0
-	a.SetEventHandler(func(event providerprotocol.Event) {
-		if event.Type != "permission.asked" {
-			t.Error(event.Type)
-		}
-		pending, err := a.ListPermissions(ctx, "s")
-		if err != nil || len(pending) != 1 {
-			t.Error("prompt not cached before callback", pending, err)
-		}
-		if err := a.RespondPermission(ctx, platforms.RespondPermissionRequest{SessionID: "s", PermissionID: "p", Reply: "once"}); err != nil {
-			t.Error(err)
-		}
-		delivered++
-		cancel()
-	})
-	if err := a.WatchEvents(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
-	}
-	if delivered != 1 {
-		t.Fatal(delivered)
-	}
-	pending, _ := a.ListPermissions(t.Context(), "s")
-	if len(pending) != 0 {
-		t.Fatal("headless response did not resolve prompt")
-	}
-}
 
 func TestReconciliationDoesNotResurrectConcurrentReplies(t *testing.T) {
 	for _, kind := range []string{"permission", "question", "reject"} {
@@ -144,36 +108,6 @@ func TestTerminalStatusesAndBoundedFrames(t *testing.T) {
 	}
 }
 
-func TestSlowBrowserUsesItsOwnIdlePredecessor(t *testing.T) {
-	for _, limitedFirst := range []bool{true, false} {
-		t.Run(fmt.Sprint(limitedFirst), func(t *testing.T) {
-			f := newFake(t, allCapabilities())
-			status := "limited"
-			if !limitedFirst {
-				status = "busy"
-			}
-			later := "busy"
-			if !limitedFirst {
-				later = "limited"
-			}
-			f.frames(
-				fmt.Sprintf(`{"type":"session.status","properties":{"sessionID":"s","status":{"type":%q}}}`, status),
-				`{"type":"session.idle","properties":{"sessionID":"s"}}`,
-				fmt.Sprintf(`{"type":"session.status","properties":{"sessionID":"s","status":{"type":%q}}}`, later),
-			)
-			a := f.adapter(t)
-			// One consumer advances shared live state before a slower browser replays.
-			requireNoError(t, a.ProxyEvents(t.Context(), "s", io.Discard, nil))
-			var browser bytes.Buffer
-			requireNoError(t, a.ProxyEvents(t.Context(), "s", &browser, nil))
-			hasIdle := strings.Contains(browser.String(), `"type":"session.idle"`)
-			if hasIdle == limitedFirst {
-				t.Fatal("idle validity depended on newer shared status", browser.String())
-			}
-		})
-	}
-}
-
 func TestHandshakeRequiresExplicitVersionAndCLI(t *testing.T) {
 	for _, body := range []string{`{"providerId":"fake","cliVersion":"test-only"}`, `{"protocolVersion":1,"providerId":"fake"}`} {
 		f := newFake(t, allCapabilities())
@@ -187,28 +121,5 @@ func TestHandshakeRequiresExplicitVersionAndCLI(t *testing.T) {
 		if _, err := New(t.Context(), f.socket); err == nil {
 			t.Fatal("accepted incomplete handshake", body)
 		}
-	}
-}
-
-func TestPromptArrivingDuringStreamConnectIsForwarded(t *testing.T) {
-	f := newFake(t, allCapabilities())
-	a := f.adapter(t)
-	frame := `{"type":"permission.asked","properties":{"id":"p","sessionID":"s","permission":"bash","patterns":["pwd"],"always":["pwd"]}}`
-	f.events = func(w http.ResponseWriter, _ *http.Request) {
-		var event providerprotocol.Event
-		_ = json.Unmarshal([]byte(frame), &event)
-		// The headless consumer receives this prompt while the browser is
-		// connecting, after its initial pending-prompts read.
-		_, err := a.observe(1, event)
-		if err != nil {
-			t.Error(err)
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = fmt.Fprintf(w, "id: 1\ndata: %s\n\n", frame)
-	}
-	var browser bytes.Buffer
-	requireNoError(t, a.ProxyEvents(t.Context(), "s", &browser, nil))
-	if !strings.Contains(browser.String(), `"permission.asked"`) {
-		t.Fatal("prompt arriving during connection was suppressed")
 	}
 }

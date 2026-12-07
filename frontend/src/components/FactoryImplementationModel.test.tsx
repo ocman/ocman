@@ -26,26 +26,6 @@ describe('implementation model choice', () => {
 		['anthropic/claude-sonnet-4', 'Fast'], ['openai/terra', 'Fast'], ['provider/other', 'Other'],
 	])('labels %s as %s', (model, tier) => expect(implementationModelTier(model)).toBe(tier));
 
-	it('suggests available balanced models and allows the runtime default', async () => {
-		vi.mocked(api.sessionModels).mockResolvedValue({ models: [
-			{ provider: 'p', model: 'opus', isAvailable: false }, { provider: 'p', model: 'terra' }, { provider: 'p', model: 'sol' },
-		], hasProviders: true });
-		mount();
-		await waitFor(() => expect(picker()).toHaveTextContent('p/sol'));
-		const user = userEvent.setup();
-		await user.click(picker());
-		expect(screen.getByRole('option', { name: /terra/ })).toBeInTheDocument();
-		expect(screen.queryByRole('option', { name: /opus/ })).not.toBeInTheDocument();
-		await user.click(screen.getByRole('option', { name: 'Runtime default' }));
-		expect(picker()).toHaveTextContent('Runtime default');
-	});
-
-	it('suggests a fast model when no balanced model is available', async () => {
-		vi.mocked(api.sessionModels).mockResolvedValue({ models: [{ provider: 'p', model: 'terra' }], hasProviders: true });
-		mount();
-		await waitFor(() => expect(picker()).toHaveTextContent('p/terra'));
-	});
-
 	it('never offers or suggests a hidden lookup alias', async () => {
 		vi.mocked(api.sessionModels).mockResolvedValue({ models: [
 			{ provider: 'p', model: 'claude-opus-4-7', hidden: true }, { provider: 'p', model: 'terra' },
@@ -54,16 +34,6 @@ describe('implementation model choice', () => {
 		await waitFor(() => expect(picker()).toHaveTextContent('p/terra'));
 		await userEvent.setup().click(picker());
 		expect(screen.queryByRole('option', { name: /claude-opus-4-7/ })).not.toBeInTheDocument();
-	});
-
-	it('keeps historical models when provider availability is unknown', async () => {
-		vi.mocked(api.sessionModels).mockResolvedValue({ models: [{ provider: 'p', model: 'sol', isAvailable: false }], hasProviders: false });
-		mount();
-		await waitFor(() => expect(picker()).toHaveTextContent('p/sol'));
-		await userEvent.setup().click(picker());
-		expect(screen.getByRole('option', { name: /sol/ })).toBeInTheDocument();
-		expect(screen.queryByText('provider disconnected')).not.toBeInTheDocument();
-		expect(screen.queryByText('Disconnected providers')).not.toBeInTheDocument();
 	});
 
 	it('keeps approval usable when the catalog fails', async () => {

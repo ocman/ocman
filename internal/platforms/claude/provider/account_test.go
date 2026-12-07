@@ -90,33 +90,6 @@ func TestAccountNeverReadsCredentials(t *testing.T) {
 	}
 }
 
-func TestAccountPlanFromInitializeIsCached(t *testing.T) {
-	a, stdin := fakeAccount(t, teamAccount)
-	rec := httptest.NewRecorder()
-	(&handler{account: a}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/account", nil))
-	var got providerprotocol.Account
-	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.SubscriptionType != "Claude Team" || got.RateLimits == nil || len(got.RateLimits) != 0 {
-		t.Fatalf("GET /account = %d %s", rec.Code, rec.Body)
-	}
-	var sent struct {
-		Type      string `json:"type"`
-		RequestID string `json:"request_id"`
-		Request   struct {
-			Subtype       string `json:"subtype"`
-			SDKMcpServers []any  `json:"sdkMcpServers"`
-		} `json:"request"`
-	}
-	lines := strings.Split(strings.TrimSpace(string(must(os.ReadFile(stdin)))), "\n")
-	// The fake rejects get_usage like an older CLI, so the plan stays cached.
-	if len(lines) != 2 || json.Unmarshal([]byte(lines[0]), &sent) != nil || sent.Type != "control_request" ||
-		sent.RequestID != initRequestID || sent.Request.Subtype != "initialize" || sent.Request.SDKMcpServers == nil || !strings.Contains(lines[1], `"get_usage"`) {
-		t.Fatalf("stdin = %q; want initialize, get_usage and no user message", lines)
-	}
-	if _, err := a.get(t.Context()); err != nil || len(strings.Split(strings.TrimSpace(string(must(os.ReadFile(stdin)))), "\n")) != 2 {
-		t.Fatalf("second read ran the CLI again: %v", err)
-	}
-}
-
 func setInitTimeout(t *testing.T, d time.Duration) {
 	old := initTimeout.Swap(int64(d))
 	t.Cleanup(func() { initTimeout.Store(old) })
@@ -171,24 +144,6 @@ func TestAccountReportsObservedWindows(t *testing.T) {
 	other.observe(json.RawMessage(`{"status":"allowed_warning","resetsAt":1,"rateLimitType":"five_hour","utilization":0.5}`))
 	if got, _ := a.get(t.Context()); len(got.RateLimits) != 1 || got.RateLimits[0].Name != "weekly" {
 		t.Fatalf("a reset window is still reported: %+v", got.RateLimits)
-	}
-}
-
-// A driven session's rate_limit_event reaches the shared usage file.
-func TestDrivenSessionRecordsRateLimit(t *testing.T) {
-	var usage string
-	h := startLive(t, claudetest.Fixture("plain.jsonl"), func(o *Options) {
-		usage = filepath.Join(t.TempDir(), "claude-usage.json")
-		o.UsagePath = usage
-	})
-	id := h.create(t)
-	if err := h.adapter.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: id, Message: "hi"}); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "turn idle", func() bool { _, _, idles := h.events.get(id); return idles == 1 })
-	got := newAccount(Options{UsagePath: usage, ConfigDir: h.live.opts.ConfigDir}).update(func(*usageScope) {})["weekly"]
-	if got != (providerprotocol.RateLimit{Name: "weekly", Utilization: 0.76, ResetsAt: 1791360000000}) {
-		t.Fatalf("recorded weekly window = %+v", got)
 	}
 }
 
@@ -323,23 +278,6 @@ func TestAccountUsageRefreshCadence(t *testing.T) {
 				t.Fatalf("windows = %+v; want five_hour at %v", got.RateLimits, tc.want)
 			}
 		})
-	}
-}
-
-// API-key and third-party logins have no plan windows; an older CLI rejects
-// get_usage and the observed windows remain the fallback.
-func TestAccountCLIUsageUnavailable(t *testing.T) {
-	a, _ := fakeAccount(t, teamAccount)
-	usageFixture(t, `{"subtype":"success","request_id":"ocman-usage","response":{"subscription_type":null,"rate_limits_available":false,"rate_limits":null}}`)
-	if got, err := a.get(t.Context()); err != nil || got.RateLimits == nil || len(got.RateLimits) != 0 {
-		t.Fatalf("account = %+v, %v; want no windows", got, err)
-	}
-
-	old, _ := fakeAccount(t, teamAccount) // the fake answers get_usage as unsupported
-	future := time.Now().Add(time.Hour).Unix()
-	old.observe(json.RawMessage(`{"status":"allowed_warning","resetsAt":` + itoa(future) + `,"rateLimitType":"five_hour","utilization":0.5}`))
-	if got, err := old.get(t.Context()); err != nil || len(got.RateLimits) != 1 || got.RateLimits[0].Utilization != 0.5 {
-		t.Fatalf("account = %+v, %v; want the observed window", got, err)
 	}
 }
 

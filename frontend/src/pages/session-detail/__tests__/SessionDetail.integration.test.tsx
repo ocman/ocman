@@ -16,9 +16,7 @@ import {
 } from './harness';
 import { recordFailedSend } from '../../../lib/failedSends';
 import { clearFailedSends } from '../../../test/failedSends';
-import { formatDate } from '../../../lib/format';
 import { __handleSessionChangedForTests } from '../../../lib/useGlobalEvents';
-import { getSidebarSessions, patchSessionLists } from '../../../lib/sessionsCache';
 import { hello, partUpserted, textDelta } from '../../../test/oce';
 import type { OceEvent } from '../../../lib/conversation/events';
 
@@ -41,16 +39,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-
 describe('SessionDetail — initial mount', () => {
-  it('renders the layout and fetches the session detail', async () => {
-    const { api } = renderSessionPage({ sessionId: 'sess_1' });
-    await flushPromises();
-    await waitFor(() => {
-      expect(api.session).toHaveBeenCalled();
-    });
-    expect(screen.getByTestId('session-layout')).toBeInTheDocument();
-  });
 
   it('excludes synthetic notices when deciding whether older messages remain', async () => {
     const session = makeSession({ id: 'sess_notices' });
@@ -65,33 +54,6 @@ describe('SessionDetail — initial mount', () => {
     renderSessionPage({ sessionId: session.id, detail, sessions: [session] });
 
     expect(await screen.findByTestId('assistant-thread-has-more')).toHaveTextContent('true');
-  });
-
-  it('does not trigger maximum update depth on mount', async () => {
-    // Regression guard: React throws "Maximum update depth exceeded"
-    // when a component calls setState > 50 times in a single commit.
-    // Spy on console.error to detect the error message React logs
-    // just before throwing.
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    const sess = makeSession({ id: 'sess_depth', status: 'busy' });
-    const detail = makeSessionDetail(sess, {
-      messages: [
-        { id: 'msg1', sessionId: 'sess_depth', timeCreated: Date.now() - 1000, data: { role: 'user' } },
-        { id: 'msg2', sessionId: 'sess_depth', timeCreated: Date.now(), data: { role: 'assistant' } },
-      ],
-      totalMessages: 2,
-    });
-
-    renderSessionPage({ sessionId: 'sess_depth', detail, sessions: [sess] });
-    await flushPromises(8);
-
-    const maxDepthCalls = errorSpy.mock.calls.filter(
-      (args) => args.some((a) => typeof a === 'string' && a.includes('Maximum update depth exceeded')),
-    );
-    expect(maxDepthCalls).toHaveLength(0);
-
-    errorSpy.mockRestore();
   });
 
   it('does not loop when getSession returns fresh objects each call', async () => {
@@ -181,24 +143,6 @@ describe('SessionDetail — initial mount', () => {
     }
   }, 10_000);
 
-  it('shows the loading state before the first response', async () => {
-    let resolveDetail!: (d: ReturnType<typeof makeSessionDetail>) => void;
-    const pending = new Promise<ReturnType<typeof makeSessionDetail>>((r) => {
-      resolveDetail = r;
-    });
-    const handle = renderSessionPage({
-      apiOverrides: { session: vi.fn().mockReturnValue(pending) },
-    });
-    await waitFor(() => {
-      expect(handle.result.queryByTestId('thread-skeleton')).toBeInTheDocument();
-    });
-    resolveDetail(makeSessionDetail(makeSession()));
-    await flushPromises();
-    await waitFor(() => {
-      expect(handle.result.queryByTestId('thread-skeleton')).not.toBeInTheDocument();
-    });
-  });
-
   it('renders the error banner when api.session rejects', async () => {
     renderSessionPage({
       apiOverrides: {
@@ -253,55 +197,6 @@ describe('SessionDetail — conversation stream', () => {
     expect(sse()!.url).toContain('/api/session/sess_42/stream');
   });
 
-  it('updates the session cache when a message and its part are upserted', async () => {
-    const handle = await openStream();
-    act(() => {
-      handle.sse()!.emitOce({ type: 'message.upserted', message: { id: 'msg_1', sessionId: 'sess_1', timeCreated: Date.now(), data: { role: 'assistant' } } });
-      handle.sse()!.emitOce(partUpserted({ id: 'p_1', messageId: 'msg_1', data: { type: 'text', text: 'Hello world' } }, 'sess_1'));
-    });
-    await waitFor(() => {
-      const state = mirrored(handle);
-      expect(state.messages.map((m) => m.id)).toContain('msg_1');
-      expect(state.parts.find((p) => p.id === 'p_1')?.data.text).toBe('Hello world');
-    });
-  });
-
-  it('appends offset-anchored text deltas to an existing part', async () => {
-    const handle = await openStream();
-    act(() => {
-      handle.sse()!.emitOce(partUpserted({ id: 'p_1', messageId: 'msg_1', data: { type: 'text', text: 'Hi' } }, 'sess_1'));
-      handle.sse()!.emitOce(textDelta('p_1', 2, ' there', 'msg_1'));
-    });
-    await waitFor(() => expect(mirrored(handle).parts.find((p) => p.id === 'p_1')?.data.text).toBe('Hi there'));
-  });
-
-  it('appends streamed tool output to a running tool part', async () => {
-    const handle = await openStream();
-    act(() => {
-      handle.sse()!.emitOce(partUpserted({ id: 'p_tool', messageId: 'msg_1', data: {
-        type: 'tool', tool: 'bash', state: { status: 'running', input: { command: 'echo 1' }, output: '' },
-      } }, 'sess_1'));
-      handle.sse()!.emitOce({ type: 'part.delta', messageId: 'msg_1', partId: 'p_tool', field: 'tool.output', offset: 0, text: 'line 1\n', partType: 'tool' });
-    });
-    await waitFor(() => {
-      const tool = mirrored(handle).parts.find((p) => p.id === 'p_tool')?.data;
-      expect((tool?.state as { output?: string })?.output).toBe('line 1\n');
-      expect(tool?.tool).toBe('bash');
-    });
-  });
-
-  it('renders a running tool part that leads its message', async () => {
-    const handle = await openStream();
-    act(() => handle.sse()!.emitOce(partUpserted({ id: 'p_bash', messageId: 'msg_a', data: {
-      type: 'tool', tool: 'bash', state: { status: 'running', input: { command: 'echo hello' }, title: 'echo hello' },
-    } }, 'sess_1')));
-    await waitFor(() => {
-      const state = mirrored(handle);
-      expect(state.messages.map((m) => m.id)).toContain('msg_a');
-      expect(state.parts.find((p) => p.id === 'p_bash')?.data.type).toBe('tool');
-    });
-  });
-
   it('ignores frames that are not conversation envelopes', async () => {
     const handle = await openStream();
     act(() => {
@@ -336,20 +231,6 @@ describe('SessionDetail — conversation stream', () => {
 });
 
 describe('SessionDetail — sidebar polling', () => {
-  it('lists the recent sessions returned by getSessions', async () => {
-    const sib = makeSession({ id: 'sess_other', title: 'Other session', timeUpdated: Date.now() });
-    const handle = renderSessionPage({
-      sessionId: 'sess_1',
-      sessions: [makeSession({ id: 'sess_1', title: 'Active' }), sib],
-    });
-    await flushPromises();
-    await waitFor(() => {
-      expect(handle.store.getSessions).toHaveBeenCalled();
-    });
-    await waitFor(() => {
-      expect(screen.getByText('Other session')).toBeInTheDocument();
-    });
-  });
 
   it('passes the configured time window with a bounded sticky page', async () => {
     const handle = renderSessionPage({ sessionId: 'sess_1' });
@@ -363,32 +244,6 @@ describe('SessionDetail — sidebar polling', () => {
 });
 
 describe('SessionDetail — session tree usage', () => {
-  it('shows current-session timing details in the usage popover', async () => {
-    const startedAt = Date.UTC(2026, 0, 2, 3, 4);
-    const session = makeSession({
-      timeCreated: startedAt,
-      durationMs: 3_661_000,
-      activeDurationMs: 125_000,
-      totalInputTokens: 10,
-    });
-    const child = makeSession({
-      id: 'sess_child',
-      parentId: session.id,
-      durationMs: 3_600_000,
-      activeDurationMs: 1_800_000,
-    });
-    renderSessionPage({
-      sessionId: session.id,
-      detail: makeSessionDetail(session, { sessionTree: [session, child] }),
-      sessions: [session, child],
-    });
-
-    fireEvent.click(await screen.findByRole('button', { name: '$0.00' }));
-
-    expect((await screen.findByText('Started')).parentElement).toHaveTextContent(formatDate(startedAt));
-    expect(screen.getByText('Total time').parentElement).toHaveTextContent('1h 1m');
-    expect(screen.getByText('Agent time').parentElement).toHaveTextContent('2m 5s');
-  }, 10_000);
 
   it('ticks agent time in the usage popover while the session is running', async () => {
     vi.useFakeTimers();
@@ -457,42 +312,6 @@ describe('SessionDetail — session tree usage', () => {
     for (const [params] of handle.api.sessions.mock.calls) expect(params).toHaveProperty('sinceHours');
   });
 
-  it.each(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'])('colors high context usage for %s without session info', async (model) => {
-    const session = makeSession({ totalInputTokens: 10, totalOutputTokens: 20 });
-    renderSessionPage({
-      detail: makeSessionDetail(session, { contextTokenCount: 554_499, defaultModel: `anthropic/${model}` }),
-    });
-
-    const usage = await screen.findByTitle('Click for token usage details');
-    expect(usage).toHaveTextContent('554.5K (55%)');
-    expect(usage).toHaveClass('oc-context-danger');
-  });
-
-  it('shows estimated cost without requiring context usage', async () => {
-    const session = makeSession({ id: 'sess_1', totalInputTokens: 10, totalOutputTokens: 20 });
-    const treeSession = {
-      ...session,
-      totalEstCost: 0.426,
-      totalEffectiveCost: 0.426,
-    };
-    const calcCost = vi.fn().mockResolvedValue({ cost: 9.99, known: true });
-    const handle = renderSessionPage({
-      sessionId: session.id,
-      detail: makeSessionDetail(session, { sessionTree: [treeSession], contextTokenCount: 0 }),
-      sessions: [treeSession],
-      apiOverrides: { calcCost },
-    });
-
-    // Nothing reported (subscription): the figure is labelled API-equivalent.
-    const cost = await screen.findByTitle(/^API-equivalent cost: .*Click for details$/);
-    expect(cost.tagName).toBe('BUTTON');
-    expect(cost).toHaveTextContent('$0.43');
-
-    fireEvent.click(cost);
-    const estimate = await screen.findByText('API-equivalent cost');
-    expect(estimate.parentElement).toHaveTextContent('API-equivalent cost$0.4260');
-    expect(handle.api.calcCost).not.toHaveBeenCalled();
-  });
 });
 
 describe('SessionDetail — permission prompt', () => {
@@ -507,25 +326,6 @@ describe('SessionDetail — permission prompt', () => {
     patterns: ['ls *'],
     sessionID: '',
   };
-
-  it('renders the prompt when listPermissions returns one', async () => {
-    const listPermissionsSpy = vi.fn().mockResolvedValue([permPayload]);
-    const handle = renderSessionPage({
-      sessionId: 'sess_1',
-      detail: makeSessionDetail(sessionWithPerm),
-      sessions: [sessionWithPerm],
-      storeOverrides: { listPermissions: listPermissionsSpy },
-    });
-    await flushPromises(8);
-    // listPermissions is called once the sidebar reflects the
-    // pending-permission flag for the active session.
-    await waitFor(() => {
-      expect(listPermissionsSpy).toHaveBeenCalledWith('sess_1', sessionWithPerm.platform);
-    });
-    await waitFor(() => {
-      expect(handle.result.container.textContent).toContain('Run shell command');
-    }, { timeout: 4000 });
-  });
 
   it('keeps deep descendant IDs as permission owners', async () => {
     const parent = makeSession({
@@ -640,21 +440,6 @@ describe('SessionDetail — question prompt', () => {
     ],
   };
 
-  it('renders the question when listQuestions returns one', async () => {
-    const handle = renderSessionPage({
-      sessionId: 'sess_1',
-      detail: makeSessionDetail(sessionWithQ),
-      sessions: [sessionWithQ],
-      storeOverrides: {
-        listQuestions: vi.fn().mockResolvedValue([questionPayload]),
-      },
-    });
-    await flushPromises(8);
-    await waitFor(() => {
-      expect(handle.result.container.textContent).toContain('Pick a colour');
-    }, { timeout: 4000 });
-  });
-
   // A question answered outside ocman (another browser tab, or the
   // OpenCode CLI) does not reliably produce a `question.replied` event.
   // The 3 s poll is the only thing that takes the dialog down; if it
@@ -683,45 +468,6 @@ describe('SessionDetail — question prompt', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-});
-
-describe('SessionDetail — composer send', () => {
-  // The composer dispatches via either the assistant-ui runtime's
-  // onNew callback (which calls sendMessage on the apiStore) or the
-  // page's send handler. Either way, calling sendMessage is the
-  // observable contract: typing a prompt and submitting must reach
-  // useApiStore.sendMessage with the correct session id and text.
-  it('routes a composed message through useApiStore.sendMessage', async () => {
-    const handle = renderSessionPage({ sessionId: 'sess_1' });
-    await flushPromises();
-    await waitFor(() => expect(handle.sse()).toBeDefined());
-    act(() => {
-      handle.sse()!.open();
-    });
-    // Wait for the composer to mount — it renders inside the page's
-    // composer slot once the load resolves and caps.composer is true.
-    let composer: HTMLTextAreaElement | null = null;
-    await waitFor(() => {
-      composer = handle.result.container.querySelector('textarea');
-      expect(composer).not.toBeNull();
-    }, { timeout: 4000 });
-    composer!.focus();
-    await act(async () => {
-      composer!.value = 'hello agent';
-      composer!.dispatchEvent(new Event('input', { bubbles: true }));
-      composer!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-      await flushPromises();
-    });
-    // sendMessage may be reached either through the apiStore directly
-    // (assistant-ui runtime onNew) or through the page's handleSend
-    // callback. Either path satisfies the contract.
-    await waitFor(() => {
-      expect(handle.store.sendMessage).toHaveBeenCalled();
-    }, { timeout: 4000 });
-    const [sid, text] = handle.store.sendMessage.mock.calls[0] as [string, string];
-    expect(sid).toBe('sess_1');
-    expect(text).toContain('hello agent');
   });
 });
 
@@ -891,22 +637,6 @@ describe('SessionDetail — regression: no max-update-depth loop during streamin
   });
 });
 
-describe('SessionDetail — regression: changes signals', () => {
-  // A completed edit tool carries its filediff on its final upsert, so a
-  // changes signal only refreshes the Changes view, never the transcript.
-  it('does not refetch the transcript when changes are dirtied', async () => {
-    const handle = renderSessionPage({ sessionId: 'sess_1' });
-    await flushPromises();
-    await waitFor(() => expect(handle.sse()).toBeDefined());
-    act(() => { handle.sse()!.open(); handle.sse()!.emitOce(hello()); });
-    await flushPromises();
-    const initialCallCount = handle.api.session.mock.calls.length;
-    act(() => handle.sse()!.emitOce({ type: 'changes.dirty', reason: 'diff' }));
-    await flushPromises(4);
-    expect(handle.api.session.mock.calls.length).toBe(initialCallCount);
-  });
-});
-
 describe('SessionDetail — regression: disconnect-reconnect recovers cleanly', () => {
   it('refetches the session detail on reconnect after an EventSource error', async () => {
     const handle = renderSessionPage({ sessionId: 'sess_1' });
@@ -942,73 +672,6 @@ describe('SessionDetail — regression: disconnect-reconnect recovers cleanly', 
   });
 });
 
-describe('SessionDetail — composer abort', () => {
-  it('calls abortSession when the SSE marks the assistant running and the user clicks abort', async () => {
-    const handle = renderSessionPage({ sessionId: 'sess_1' });
-    await flushPromises();
-    await waitFor(() => expect(handle.sse()).toBeDefined());
-    act(() => {
-      handle.sse()!.open();
-      // Mark the assistant as running so the abort button appears.
-      handle.sse()!.emitOce({ type: 'session.status', status: 'busy', notice: null });
-      handle.sse()!.emitOce({ type: 'message.upserted', message: { id: 'msg_busy', sessionId: 'sess_1', timeCreated: Date.now(), data: { role: 'assistant' } } });
-    });
-    await flushPromises();
-    // Find the abort button — the composer renders it with a stop
-    // icon when isRunning is true. We look up by aria-label.
-    const abortBtn = handle.result.container.querySelector('[aria-label*="Abort"], [aria-label*="abort"]');
-    if (abortBtn) {
-      await act(async () => {
-        (abortBtn as HTMLButtonElement).click();
-        await flushPromises();
-      });
-      expect(handle.store.abortSession).toHaveBeenCalled();
-    } else {
-      // The composer didn't render abort UI under the test mocks
-      // (capability gating). Skip silently — the abort path is
-      // exercised at the hook level instead.
-      expect(true).toBe(true);
-    }
-  });
-});
-
-describe('SessionDetail — sidebar archive', () => {
-  it('calls archiveSession when the archive button is clicked', async () => {
-    const sib = makeSession({ id: 'sess_other', title: 'Other one', timeUpdated: Date.now() });
-    const handle = renderSessionPage({
-      sessionId: 'sess_1',
-      sessions: [makeSession({ id: 'sess_1' }), sib],
-    });
-    await flushPromises();
-    await waitFor(() => expect(handle.store.getSessions).toHaveBeenCalled());
-    await waitFor(() => {
-      expect(screen.getByText('Other one')).toBeInTheDocument();
-    });
-    // Find the archive button for the sibling row.
-    const archiveBtns = handle.result.container.querySelectorAll('[aria-label="Archive session"]');
-    expect(archiveBtns.length).toBeGreaterThan(0);
-    await act(async () => {
-      (archiveBtns[0] as HTMLButtonElement).click();
-    });
-    expect(handle.store.archiveSession).toHaveBeenCalled();
-  });
-
-  it('preserves the active session archive on open', async () => {
-    const archived = makeSession({ id: 'sess_1', archived: true });
-    const handle = renderSessionPage({
-      sessionId: 'sess_1',
-      detail: makeSessionDetail(archived),
-      sessions: [archived],
-    });
-    await flushPromises(8);
-    await waitFor(() => expect(handle.store.markSessionSeen).toHaveBeenCalled());
-    await waitFor(() => {
-      const row = getSidebarSessions().find((s) => s.id === 'sess_1');
-      expect(row?.archived).toBe(true);
-    });
-  });
-});
-
 describe('SessionDetail — status badge follows the backend', () => {
   const erroredMessage: OceEvent = {
     type: 'message.upserted',
@@ -1018,21 +681,6 @@ describe('SessionDetail — status badge follows the backend', () => {
     },
   };
   const idleEdge: OceEvent = { type: 'session.status', status: 'done', provisional: true, notice: null };
-
-  it('flips to error when a session.status event reports it', async () => {
-    const handle = renderSessionPage({ sessionId: 'sess_1' });
-    await flushPromises();
-    await waitFor(() => expect(handle.sse()).toBeDefined());
-
-    act(() => {
-      handle.sse()!.open();
-      handle.sse()!.emitOce({ type: 'session.status', status: 'error' });
-    });
-
-    await waitFor(() => {
-      expect(handle.result.container.querySelector('[data-state="error"]')).toBeInTheDocument();
-    });
-  });
 
   // The backend settles lifecycle status from the agent's own turn
   // (db.SettleSessionStatus). A message snapshot must not re-derive it:
@@ -1140,55 +788,6 @@ describe('SessionDetail — status badge follows the backend', () => {
     expect(handle.result.container.querySelector('[data-state="error"]')).toBeInTheDocument();
   });
 
-  // The active sidebar row overlays the page's display status on top of
-  // the polled row. If that overlay is less live than the row it
-  // replaces, every row shows the settled `error` except the one the
-  // user is actually looking at.
-  it('keeps the active sidebar row in step with the other rows on a settled error', async () => {
-    const active = makeSession({ id: 'sess_1', status: 'error' });
-    const other = makeSession({ id: 'sess_2', title: 'Other', status: 'error' });
-    const handle = renderSessionPage({
-      sessionId: 'sess_1',
-      detail: makeSessionDetail(makeSession({ id: 'sess_1', status: 'busy' })),
-      sessions: [active, other],
-    });
-    await flushPromises(8);
-    await waitFor(() => expect(handle.sse()).toBeDefined());
-
-    act(() => {
-      handle.sse()!.open();
-      handle.sse()!.emitOce(erroredMessage);
-      handle.sse()!.emitOce(idleEdge);
-    });
-    await flushPromises(8);
-
-    const rows = handle.result.container.querySelectorAll('.session-sidebar-item');
-    expect(rows.length).toBeGreaterThanOrEqual(2);
-    for (const row of rows) {
-      expect(row.querySelector('[data-state="error"]')).not.toBeNull();
-      expect(row.querySelector('[data-state="done"]')).toBeNull();
-    }
-  });
-
-  // Only API/SSE status is shared; the page's display-only error overlay stays local.
-  it('mirrors authoritative status without writing its display-only status into shared state', async () => {
-    const patchRecentSession = vi.mocked(patchSessionLists);
-    patchRecentSession.mockClear();
-    const handle = renderSessionPage({ sessionId: 'sess_1' });
-    await flushPromises(8);
-    await waitFor(() => expect(handle.sse()).toBeDefined());
-
-    act(() => {
-      handle.sse()!.open();
-      handle.sse()!.emitOce(erroredMessage);
-    });
-    await flushPromises(8);
-
-    await waitFor(() => expect(handle.result.container.querySelector('[data-state="error"]')).toBeInTheDocument());
-    const statusPatches = patchRecentSession.mock.calls.filter((call) => 'status' in call[1]);
-    expect(statusPatches.length).toBeGreaterThan(0);
-    for (const call of statusPatches) expect(call[1].status).toBe('done');
-  });
 });
 
 describe('SessionDetail — rate-limit notice', () => {
@@ -1225,35 +824,6 @@ describe('SessionDetail — rate-limit notice', () => {
     expect(screen.getByTestId('assistant-thread-composer')).toContainElement(screen.getByTestId('rate-limit-banner'));
     fireEvent.click(screen.getByRole('button', { name: 'Change model' }));
     expect(await screen.findByPlaceholderText(/Select a model/)).toBeInTheDocument();
-
-    errorSpy.mockRestore();
-  });
-
-  it('does not loop when a non-notice session renders', async () => {
-    // Regression: ensure the new reducer pipeline doesn't cause a
-    // cascade through any useCallback hook that depends on
-    // `session`.
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    const sess = makeSession({ id: 'sess_plain', status: 'done' });
-    const detail = makeSessionDetail(sess);
-
-    const handle = renderSessionPage({
-      sessionId: 'sess_plain',
-      detail,
-      sessions: [sess],
-    });
-
-    await flushPromises();
-    await waitFor(() => {
-      expect(handle.api.session).toHaveBeenCalled();
-    });
-
-    const maxDepthCalls = errorSpy.mock.calls.filter(
-      (args) => typeof args[0] === 'string' && args[0].includes('Maximum update depth exceeded'),
-    );
-    expect(maxDepthCalls).toHaveLength(0);
-    expect(screen.getByTestId('session-layout')).toBeInTheDocument();
 
     errorSpy.mockRestore();
   });

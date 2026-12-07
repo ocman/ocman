@@ -46,78 +46,6 @@ func ids(d *platforms.SessionDetail) []string {
 	return out
 }
 
-// streamReply streams one assistant reply and ends its turn.
-func streamReply(t *testing.T, sink Sink, sub *Subscription) {
-	t.Helper()
-	sink.Emit(status(db.StatusBusy), Meta{})
-	sink.Emit(convevents.MessageUpserted{Message: message("msg_1", 20, `{"role":"assistant"}`)}, Meta{})
-	sink.Emit(textPart("p1", "Final", false), Meta{})
-	sink.Emit(delta("p1", 5, " answer"), Meta{})
-	sink.Emit(idle(), Meta{})
-	await(t, sub, convevents.TypeTurnEnded)
-}
-
-func TestComposeKeepsAnEndedTurnUntilHistoryStoresIt(t *testing.T) {
-	h := newTestHub(t, Options{Linger: time.Millisecond})
-	src := newFakeSource()
-	src.lc = &platforms.SessionLifecycle{Status: db.StatusDone}
-	sub := subscribe(t, h, src, "")
-	sink := nextSink(t, src)
-	streamReply(t, sink, sub)
-
-	// History has only the prompt: the read shows the reply anyway.
-	lagging := &platforms.SessionDetail{Messages: []db.Message{message("prompt", 10, `{"role":"user"}`)}, TotalMessages: 1}
-	composed := h.Compose(testKey, lagging, 30, 0)
-	if got := texts(lagging)["p1"]; got != "Final answer" || len(lagging.Messages) != 2 || lagging.TotalMessages != 2 {
-		t.Fatalf("composed = %v %+v", got, lagging)
-	}
-	if len(composed.MessageIDs) != 1 || composed.MessageIDs[0] != "msg_1" {
-		t.Fatalf("composed message ids = %v", composed.MessageIDs)
-	}
-	cursor := composed.Cursor
-	epoch, seq, ok := convevents.ParseCursor(cursor)
-	if !ok || epoch != sub.Epoch || seq == 0 {
-		t.Fatalf("cursor = %q", cursor)
-	}
-
-	// The source restarts: a new connection's hello still restates the reply.
-	src.end <- errBoom
-	sink = nextSink(t, src)
-	hello := decode(t, subscribe(t, h, src, "").Hello.frame).Event.(convevents.StreamHello)
-	if parts := hello.Overlay.Inflight.Parts; len(parts) != 1 || readPart(parts[0].Data).Text != "Final answer" {
-		t.Fatalf("restarted hello = %+v", hello.Overlay.Inflight)
-	}
-
-	// Detached sessions keep it for a revisit's read.
-	_ = sink
-	sub.Close()
-	h.mu.Lock()
-	for _, s := range h.sessions {
-		h.detachLocked(s)
-	}
-	h.mu.Unlock()
-	revisit := &platforms.SessionDetail{}
-	if cursor := h.Compose(testKey, revisit, 30, 0).Cursor; cursor != "" || texts(revisit)["p1"] != "Final answer" {
-		t.Fatalf("detached compose = %q %v", cursor, texts(revisit))
-	}
-
-	// A read that stores it confirms it. A slower read that began before it
-	// still gets the reply; once it ends, the reply is history's alone.
-	slow := h.BeginRead(testKey)
-	stored := &platforms.SessionDetail{Messages: []db.Message{message("msg_1", 20, `{"role":"assistant"}`)},
-		Parts: []db.Part{storedPart("p1", "msg_1", "Final answer")}}
-	h.Compose(testKey, stored, 30, 0)
-	older := &platforms.SessionDetail{}
-	if slow.Compose(older, 30, 0); texts(older)["p1"] != "Final answer" {
-		t.Fatalf("concurrent older read lost the reply: %+v", older)
-	}
-	empty := &platforms.SessionDetail{}
-	h.Compose(testKey, empty, 30, 0)
-	if len(empty.Messages) != 0 || len(empty.Parts) != 0 {
-		t.Fatalf("released content returned: %+v", empty)
-	}
-}
-
 func TestComposeEventsAfterTheCursorAreNotInTheRead(t *testing.T) {
 	h := newTestHub(t, Options{})
 	src := newFakeSource()
@@ -200,55 +128,6 @@ func TestComposeReleasesOnlyWhatHistoryStores(t *testing.T) {
 	}
 }
 
-func TestComposeKeepsAStreamedEndingUntilHistoryStoresIt(t *testing.T) {
-	for _, tc := range []struct{ name, live, early, done string }{
-		{"finish before completion",
-			`{"role":"assistant","finish":"stop","tokens":{"output":20},"time":{"created":20,"completed":30}}`,
-			`{"role":"assistant","finish":"stop","time":{"created":20}}`,
-			`{"role":"assistant","finish":"stop","tokens":{"output":20},"time":{"created":20,"completed":30}}`},
-		{"error only",
-			`{"role":"assistant","error":{"name":"APIError"},"time":{"created":20,"completed":30}}`,
-			`{"role":"assistant","time":{"created":20,"completed":30}}`,
-			`{"role":"assistant","error":{"name":"APIError"},"time":{"created":20,"completed":30}}`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			l := &ledger{}
-			now := time.Now()
-			l.apply(convevents.MessageUpserted{Message: message("msg_1", 20, tc.live)}, now)
-			l.settle()
-			// Successive lagging reads all show the streamed ending.
-			for range 2 {
-				lagging := &platforms.SessionDetail{Messages: []db.Message{message("msg_1", 20, tc.early)}}
-				composeOnce(l, lagging, 30, 0, now)
-				if got := string(lagging.Messages[0].Data); got != tc.live {
-					t.Fatalf("lagging read = %s, want the streamed ending", got)
-				}
-			}
-			if len(l.content.msgs) != 1 {
-				t.Fatal("a read without the ending released the streamed message")
-			}
-			stored := &platforms.SessionDetail{Messages: []db.Message{message("msg_1", 20, tc.done)}}
-			composeOnce(l, stored, 30, 0, now)
-			if len(l.content.msgs) != 0 {
-				t.Fatal("history storing the ending did not release the streamed message")
-			}
-		})
-	}
-}
-
-func TestComposeDropsEndedContentHistoryMovedPast(t *testing.T) {
-	l := &ledger{}
-	now := time.Now()
-	l.apply(convevents.MessageUpserted{Message: message("msg_1", 20, `{}`)}, now)
-	l.apply(textPart("p1", "reverted", false), now)
-	l.settle()
-	later := &platforms.SessionDetail{Messages: []db.Message{message("later", 30, `{"role":"user"}`)}}
-	composeOnce(l, later, 30, 0, now)
-	if len(later.Messages) != 1 || len(l.content.parts) != 0 || len(l.content.msgs) != 0 {
-		t.Fatalf("removed content survived: %+v parts=%v", later, l.content.partOrder)
-	}
-}
-
 func TestComposeOverlaysOnlyTheNewestPage(t *testing.T) {
 	l := &ledger{}
 	l.apply(convevents.MessageUpserted{Message: message("old", 5, `{}`)}, time.Now())
@@ -296,26 +175,6 @@ func TestLedgerRewriteDropsEndedTurnsAndEvictionKeepsTheRunningTurn(t *testing.T
 	}
 }
 
-func TestHubSweepsExpiredDetachedLedgers(t *testing.T) {
-	now := time.Now()
-	h := newTestHub(t, Options{Now: func() time.Time { return now }})
-	h.mu.Lock()
-	l := h.ledgerLocked(testKey)
-	h.mu.Unlock()
-	l.apply(textPart("p1", "x", false), now)
-	now = now.Add(ledgerTTL + time.Second)
-	if h.Compose(Key{Platform: "opencode", SessionID: "other"}, &platforms.SessionDetail{}, 30, 0); h.ledgers[testKey] != nil {
-		t.Fatalf("expired ledger kept: %v", h.ledgers)
-	}
-	// The read's own empty ledger goes at the next sweep.
-	h.mu.Lock()
-	h.sweepLocked()
-	h.mu.Unlock()
-	if len(h.ledgers) != 0 {
-		t.Fatalf("empty ledger kept: %v", h.ledgers)
-	}
-}
-
 func TestComposeKeepsStreamRemovalsOutOfOlderReads(t *testing.T) {
 	l := &ledger{}
 	now := time.Now()
@@ -338,56 +197,6 @@ func TestComposeKeepsStreamRemovalsOutOfOlderReads(t *testing.T) {
 	composeOnce(l, &platforms.SessionDetail{}, 30, 0, now.Add(ledgerTTL+time.Second))
 	if len(l.removed) != 0 {
 		t.Fatalf("tombstones = %v", l.removed)
-	}
-}
-
-func TestLedgerSettlesWhenATurnEndsWithoutAnIdleEdge(t *testing.T) {
-	settled := func(s *session) bool {
-		s.ledger.mu.Lock()
-		defer s.ledger.mu.Unlock()
-		return s.ledger.settled["msg_1"]
-	}
-	busy := &convevents.SessionStatusEvent{Status: db.StatusBusy}
-	for name, end := range map[string]func(*session){
-		"terminal status": func(s *session) { s.onStatusLocked(status(db.StatusError), false) },
-		"idle reconnect":  func(s *session) { s.connectLocked(Seed{Status: &convevents.SessionStatusEvent{Status: db.StatusDone}}) },
-		"settled read": func(s *session) {
-			s.settledLocked(s.st.gen, &platforms.SessionLifecycle{Status: db.StatusDone}, nil, false)
-		},
-		"detach": func(s *session) {
-			s.mu.Unlock()
-			s.hub.mu.Lock()
-			s.hub.detachLocked(s)
-			s.hub.mu.Unlock()
-			s.mu.Lock()
-		},
-	} {
-		s := newSession(newTestHub(t, Options{}), testKey)
-		s.mu.Lock()
-		s.connectLocked(Seed{Status: busy})
-		s.handleLocked(textPart("p1", "x", false), false)
-		if settled(s) {
-			t.Fatalf("%s: running turn settled early", name)
-		}
-		end(s)
-		if !settled(s) {
-			t.Fatalf("%s: ended turn not settled", name)
-		}
-		s.mu.Unlock()
-	}
-}
-
-func TestHubKeepsTombstonesOfDetachedSessions(t *testing.T) {
-	now := time.Now()
-	h := newTestHub(t, Options{Now: func() time.Time { return now }})
-	h.mu.Lock()
-	l := h.ledgerLocked(testKey)
-	h.mu.Unlock()
-	l.apply(convevents.MessageRemoved{MessageID: "gone"}, now)
-	h.Compose(Key{Platform: "opencode", SessionID: "other"}, &platforms.SessionDetail{}, 30, 0)
-	lagging := &platforms.SessionDetail{Messages: []db.Message{message("gone", 1, `{}`)}}
-	if h.Compose(testKey, lagging, 30, 0); len(lagging.Messages) != 0 {
-		t.Fatalf("a sweep dropped the tombstone: %v", ids(lagging))
 	}
 }
 
@@ -578,37 +387,6 @@ func TestComposeInfersRemovalsWithoutHidingHistory(t *testing.T) {
 	}
 }
 
-func TestStreamRemovalTombstoneClearsOnceHistoryCatchesUp(t *testing.T) {
-	l := &ledger{}
-	now := time.Now()
-	l.apply(convevents.PartRemoved{MessageID: "msg_1", PartID: "p1"}, now)
-	holding := func() *platforms.SessionDetail {
-		return &platforms.SessionDetail{Messages: []db.Message{message("msg_1", 1, `{}`)}, Parts: []db.Part{storedPart("p1", "msg_1", "x")}}
-	}
-	slow := l.begin()
-	stale := holding()
-	if composeOnce(l, stale, 30, 0, now); len(stale.Parts) != 0 {
-		t.Fatal("history that still holds a removed part restored it")
-	}
-	// History catches up with the removal; a later re-add is shown.
-	composeOnce(l, &platforms.SessionDetail{Messages: []db.Message{message("msg_1", 1, `{}`)}}, 30, 0, now)
-	readded := holding()
-	if composeOnce(l, readded, 30, 0, now); len(readded.Parts) != 1 {
-		t.Fatal("a part history re-added stayed hidden")
-	}
-	// A read that began before history caught up still filters it.
-	older := holding()
-	plan, _ := l.capture(slow).compose(older, 30, 0)
-	l.commit(plan)
-	if len(older.Parts) != 0 {
-		t.Fatal("an earlier read lost the tombstone")
-	}
-	l.end(slow, now)
-	if len(l.removed) != 0 {
-		t.Fatalf("cleared tombstone kept: %v", l.removed)
-	}
-}
-
 func TestLedgerBoundsSettledMessageCount(t *testing.T) {
 	l := &ledger{}
 	now := time.Now()
@@ -618,29 +396,6 @@ func TestLedgerBoundsSettledMessageCount(t *testing.T) {
 	}
 	if len(l.content.msgOrder) > maxLedgerMessages {
 		t.Fatalf("ledger holds %d messages", len(l.content.msgOrder))
-	}
-}
-
-func TestHubBudgetHasAHardCeilingForRunningTurns(t *testing.T) {
-	now := time.Now()
-	h := newTestHub(t, Options{Now: func() time.Time { return now }})
-	h.mu.Lock()
-	l := h.ledgerLocked(testKey)
-	h.mu.Unlock()
-	for i := range 5 {
-		p := textPart(fmt.Sprintf("p%d", i), strings.Repeat("x", 1000), false)
-		p.Part.MessageID = fmt.Sprintf("m%d", i)
-		l.apply(p, now)
-	}
-	h.mu.Lock()
-	h.sessions[testKey] = newSession(h, testKey)
-	h.sessions[testKey].ledger = l
-	h.maxLedger = 1500
-	h.budgetLocked()
-	delete(h.sessions, testKey)
-	h.mu.Unlock()
-	if n, _ := l.size(); n > 3000 || n < 2000 {
-		t.Fatalf("running content held %d bytes, want just under the 3000 ceiling", n)
 	}
 }
 

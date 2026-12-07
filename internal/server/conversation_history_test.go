@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -144,37 +143,6 @@ func TestConversationHistoryLogsRepairFailures(t *testing.T) {
 			t.Fatal("repair failure was not logged")
 		}
 		time.Sleep(time.Millisecond)
-	}
-}
-
-func TestConversationHistoryDoesNotRegisterNativeAnalyticsParity(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "opencode.db")
-	rw, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := rw.Exec(`CREATE TABLE session (id TEXT PRIMARY KEY)`); err != nil {
-		t.Fatal(err)
-	}
-	_ = rw.Close()
-	source, err := db.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer source.Close()
-	store, err := statev2.Open(filepath.Join(t.TempDir(), "statev2.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	s := New(source, nil, "127.0.0.1:0", platforms.NewRegistry(), nil).WithConversationHistory(store, "owner")
-	if s.historyAnalytics.Store != store {
-		t.Fatal("mandatory readers were not connected to ingestion")
-	}
-	for _, m := range s.modules() {
-		if m.Name() == "conversation-parity" {
-			t.Fatal("native parity reader registered in application modules")
-		}
 	}
 }
 

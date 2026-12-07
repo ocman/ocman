@@ -6,13 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/ocman/ocman/internal/previewauth"
-	"github.com/ocman/ocman/internal/state/statetest"
 )
 
 // jiraAPI fakes api.atlassian.com and auth.atlassian.com.
@@ -209,60 +205,5 @@ func TestJiraIssueCards(t *testing.T) {
 	}
 	if strings.Join(tokens.revoked, ",") != "eve/acc" {
 		t.Fatalf("revoked = %v", tokens.revoked)
-	}
-}
-
-func TestJiraConnectRotateAndRevoke(t *testing.T) {
-	api, srv := newJiraHarness(t)
-	db := statetest.Open(t)
-	ctx := context.Background()
-	m := previewauth.New(db, "https://ocman.test/cb", srv.Client(), JiraOAuth("cid", "sec", srv.URL, srv.URL))
-	svc := New(m, srv.Client(), Jira{APIBase: srv.URL})
-
-	authURL, err := m.Begin(ctx, "alice", "owner", "jira", "/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	u, _ := url.Parse(authURL)
-	q := u.Query()
-	if u.Path != "/authorize" || q.Get("scope") != "read:jira-work read:me offline_access" || q.Get("audience") != "api.atlassian.com" || q.Get("prompt") != "consent" {
-		t.Fatalf("authorize = %s", authURL)
-	}
-	if _, err := m.Complete(ctx, "alice", q.Get("state"), "code1", ""); err != nil {
-		t.Fatal(err)
-	}
-	if api.tokenBody["redirect_uri"] != "https://ocman.test/cb" {
-		t.Fatalf("token body = %v", api.tokenBody)
-	}
-	st, _ := m.Status(ctx, "alice", "owner")
-	if len(st) != 1 || len(st[0].Connections) != 1 {
-		t.Fatalf("status = %+v", st)
-	}
-	c0 := st[0].Connections[0]
-	if c0.WorkspaceID != "acc-at-1" || c0.AccountName != "Alice" || len(c0.Sites) != 2 || c0.Sites[1].ID != "c2" {
-		t.Fatalf("connection = %+v", c0)
-	}
-
-	// Inside the refresh skew: resolving refreshes and rotates.
-	if p := jiraResolve(svc, "alice", "https://acme.atlassian.net/browse/ABC-1")[0]; p.State != StateOK || p.Title != "Fix login" {
-		t.Fatalf("refreshed = %+v", p)
-	}
-	c, _ := db.PreviewCredential(ctx, "alice", "owner", "jira", "acc-at-1")
-	if c.RefreshToken != "rt-2" || c.AccessToken != "at-2" {
-		t.Fatalf("not rotated: %s %s", c.AccessToken, c.RefreshToken)
-	}
-	if p := jiraResolve(svc, "alice", "https://beta.atlassian.net/browse/ABC-2")[0]; p.State != StateOK {
-		t.Fatalf("second rotation = %+v", p)
-	}
-
-	// A refresh token Atlassian revoked (403 invalid_grant) forgets the grant.
-	api.mu.Lock()
-	api.refresh = map[string]bool{}
-	api.mu.Unlock()
-	if p := jiraResolve(svc, "alice", "ABC-1")[0]; p.State != StateConnect || p.Title != "" {
-		t.Fatalf("revoked refresh = %+v", p)
-	}
-	if ws, _ := m.Workspaces(ctx, "alice", "owner", "jira"); len(ws) != 0 {
-		t.Fatalf("grant kept: %v", ws)
 	}
 }

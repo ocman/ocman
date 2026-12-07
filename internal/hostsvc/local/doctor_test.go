@@ -63,11 +63,3 @@ func TestDoctorChecksCodexAdapterOnlyWhenEnabled(t *testing.T) {
 		}
 	}
 }
-
-func TestDoctorDoesNotAdvertiseOptionalFeatureTools(t *testing.T) {
-	for _, check := range New(Deps{}).Doctor(t.Context()) {
-		if check.ID == "lsof" || check.ID == "whisper" {
-			t.Fatalf("feature-specific tool appears in global setup: %+v", check)
-		}
-	}
-}

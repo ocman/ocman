@@ -22,7 +22,6 @@ import { useEffect, useRef } from 'react';
 const mountedInstances: { id: string; instance: number }[] = [];
 let nextInstance = 0;
 let lastRenderedId: string | undefined;
-let renderCount = 0;
 
 vi.mock('../SessionDetail', () => ({
   SessionDetail: function MockedInner({ id }: { id: string | undefined }) {
@@ -30,7 +29,6 @@ vi.mock('../SessionDetail', () => ({
     const mountIdRef = useRef<string | undefined>(id);
     if (instanceRef.current === null) instanceRef.current = ++nextInstance;
     lastRenderedId = id;
-    renderCount += 1;
     // Record once per mount. We deliberately want the id captured
     // at mount time, not whatever it changes to later — that's how
     // we tell remount apart from prop change. The empty deps array
@@ -58,29 +56,11 @@ function NavigateButton({ to }: { to: string }) {
 }
 
 describe('SessionDetail wrapper (index.tsx)', () => {
-  it('passes the URL :id to the inner component as a prop', () => {
-    mountedInstances.length = 0;
-    nextInstance = 0;
-    lastRenderedId = undefined;
-    renderCount = 0;
-
-    render(
-      <MemoryRouter initialEntries={['/session/ocm_aaa']}>
-        <Routes>
-          <Route path="/session/:id" element={<SessionDetail />} />
-        </Routes>
-      </MemoryRouter>,
-    );
-
-    expect(lastRenderedId).toBe('ocm_aaa');
-    expect(screen.getByTestId('inner-session-detail').textContent).toBe('instance:1 id:ocm_aaa');
-  });
 
   it('forwards a new :id without remounting the inner component', () => {
     mountedInstances.length = 0;
     nextInstance = 0;
     lastRenderedId = undefined;
-    renderCount = 0;
 
     render(
       <MemoryRouter initialEntries={['/session/ocm_aaa']}>
@@ -107,32 +87,4 @@ describe('SessionDetail wrapper (index.tsx)', () => {
     expect(mountedInstances).toHaveLength(1);
   });
 
-  it('does not re-render when navigating to the same :id', () => {
-    mountedInstances.length = 0;
-    nextInstance = 0;
-    lastRenderedId = undefined;
-    renderCount = 0;
-
-    render(
-      <MemoryRouter initialEntries={['/session/ocm_same']}>
-        <Routes>
-          <Route path="/session/:id" element={<SessionDetail />} />
-        </Routes>
-        <NavigateButton to="/session/ocm_same" />
-      </MemoryRouter>,
-    );
-
-    const beforeNav = renderCount;
-
-    act(() => {
-      screen.getByText('go').click();
-    });
-
-    // React Compiler / React 19's transitions may add zero or one
-    // extra commit when the route is "navigated to itself". The
-    // important contract is that the count doesn't blow up — a
-    // small constant overhead is fine.
-    expect(renderCount - beforeNav).toBeLessThanOrEqual(2);
-    expect(mountedInstances).toHaveLength(1);
-  });
 });

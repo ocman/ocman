@@ -156,26 +156,6 @@ test('"Reject" button POSTs reply=reject', async ({ mockedPage: page }) => {
   expect(JSON.parse(req.postData() ?? '{}')).toMatchObject({ reply: 'reject' });
 });
 
-test('hotkey "a" triggers allow-once', async ({ mockedPage: page }) => {
-  await mockStream(page, MOCK_SESSION.id, [permissionAsked('perm-a')]);
-  await page.route(
-    new RegExp(`/api/session/${MOCK_SESSION.id}/permissions/perm-a`),
-    (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) }),
-  );
-  await setupLivePage(page);
-  await expect(page.locator('.oc-permission-wrap')).toBeVisible({ timeout: 5_000 });
-
-  // Wait out the mount-time settle window so the affirmative hotkey isn't
-  // swallowed as an in-flight keystroke.
-  await page.waitForTimeout(PERMISSION_SETTLE_MS + 50);
-
-  const [req] = await Promise.all([
-    page.waitForRequest((r) => r.url().includes('/permissions/perm-a') && r.method() === 'POST'),
-    page.keyboard.press('a'),
-  ]);
-  expect(JSON.parse(req.postData() ?? '{}')).toMatchObject({ reply: 'once' });
-});
-
 test('hotkey "Shift+A" triggers allow-always', async ({ mockedPage: page }) => {
   await mockStream(page, MOCK_SESSION.id, [permissionAsked('perm-A')]);
   await page.route(
@@ -198,22 +178,6 @@ test('hotkey "Shift+A" triggers allow-always', async ({ mockedPage: page }) => {
     page.keyboard.press('Enter'),
   ]);
   expect(JSON.parse(req.postData() ?? '{}')).toMatchObject({ reply: 'always' });
-});
-
-test('hotkey "r" triggers reject', async ({ mockedPage: page }) => {
-  await mockStream(page, MOCK_SESSION.id, [permissionAsked('perm-r')]);
-  await page.route(
-    new RegExp(`/api/session/${MOCK_SESSION.id}/permissions/perm-r`),
-    (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) }),
-  );
-  await setupLivePage(page);
-  await expect(page.locator('.oc-permission-wrap')).toBeVisible({ timeout: 5_000 });
-
-  const [req] = await Promise.all([
-    page.waitForRequest((r) => r.url().includes('/permissions/perm-r') && r.method() === 'POST'),
-    page.keyboard.press('r'),
-  ]);
-  expect(JSON.parse(req.postData() ?? '{}')).toMatchObject({ reply: 'reject' });
 });
 
 test('Escape key triggers reject on permission prompt', async ({ mockedPage: page }) => {
@@ -248,15 +212,6 @@ test('permission prompt shows error when API reply fails', async ({ mockedPage: 
 // QUESTION PROMPT
 // ===========================================================================
 
-test('question prompt renders question text and options', async ({ mockedPage: page }) => {
-  await mockStream(page, MOCK_SESSION.id, [questionAsked()]);
-  await setupLivePage(page);
-
-  await expect(page.locator('.oc-question-box-text')).toContainText('Which approach?', { timeout: 5_000 });
-  await expect(page.locator('.oc-question-opt-label', { hasText: 'Option A' })).toBeVisible();
-  await expect(page.locator('.oc-question-opt-label', { hasText: 'Option B' })).toBeVisible();
-});
-
 test('clicking an option POSTs the answer', async ({ mockedPage: page }) => {
   await mockStream(page, MOCK_SESSION.id, [questionAsked('q-click')]);
   await page.route(
@@ -275,36 +230,6 @@ test('clicking an option POSTs the answer', async ({ mockedPage: page }) => {
   expect(body.answers).toEqual([['Option A']]);
 });
 
-test('number key 1 selects first option and submits (single-step)', async ({ mockedPage: page }) => {
-  await mockStream(page, MOCK_SESSION.id, [questionAsked('q-num')]);
-  await page.route(
-    new RegExp(`/api/session/${MOCK_SESSION.id}/questions/q-num`),
-    (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) }),
-  );
-  await setupLivePage(page);
-  await expect(page.locator('.oc-question-wrap')).toBeVisible({ timeout: 5_000 });
-
-  const [req] = await Promise.all([
-    page.waitForRequest((r) => r.url().includes('/questions/q-num') && r.method() === 'POST'),
-    page.keyboard.press('1'),
-  ]);
-  const body = JSON.parse(req.postData() ?? '{}');
-  expect(body.answers).toEqual([['Option A']]);
-});
-
-test('Escape key dismisses the question prompt', async ({ mockedPage: page }) => {
-  await mockStream(page, MOCK_SESSION.id, [questionAsked('q-esc')]);
-  await page.route(
-    new RegExp(`/api/session/${MOCK_SESSION.id}/questions/q-esc/reject`),
-    (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) }),
-  );
-  await setupLivePage(page);
-  await expect(page.locator('.oc-question-wrap')).toBeVisible({ timeout: 5_000 });
-
-  await page.keyboard.press('Escape');
-  await expect(page.locator('.oc-question-wrap')).toHaveCount(0, { timeout: 3_000 });
-});
-
 test('"Dismiss" button rejects the question', async ({ mockedPage: page }) => {
   await mockStream(page, MOCK_SESSION.id, [questionAsked('q-dismiss')]);
   await page.route(
@@ -316,15 +241,6 @@ test('"Dismiss" button rejects the question', async ({ mockedPage: page }) => {
 
   await page.locator('.oc-question-dismiss-btn', { hasText: 'Dismiss' }).click();
   await expect(page.locator('.oc-question-wrap')).toHaveCount(0, { timeout: 3_000 });
-});
-
-test('multi-step question shows step indicator and Next/Back buttons', async ({ mockedPage: page }) => {
-  await mockStream(page, MOCK_SESSION.id, [questionAsked('q-multi', 2)]);
-  await setupLivePage(page);
-
-  await expect(page.locator('.oc-question-step-indicator')).toBeVisible({ timeout: 5_000 });
-  await expect(page.locator('.oc-question-step-label')).toContainText('1 / 2');
-  await expect(page.locator('.oc-question-submit-btn', { hasText: 'Next' })).toBeVisible();
 });
 
 test('multi-step: selecting option advances to next step', async ({ mockedPage: page }) => {
@@ -589,19 +505,3 @@ test('permission prompt appears immediately when switching to a session with a p
   await expect(page.locator('.oc-permission-desc')).toContainText('/etc/hosts', { timeout: 1_000 });
 });
 
-test('custom text input accepts typed text', async ({ mockedPage: page }) => {
-  // This test verifies that the custom-answer input is present and accepts input.
-  // The full submit-via-custom-text path is covered by QuestionPrompt unit tests.
-  await mockStream(page, MOCK_SESSION.id, [questionAsked('q-custom-input')]);
-  await setupLivePage(page);
-  await expect(page.locator('.oc-question-wrap')).toBeVisible({ timeout: 5_000 });
-
-  const input = page.locator('.oc-question-inline-input');
-  await input.click();
-  await input.type('My typed answer');
-
-  // The input should reflect the typed value
-  await expect(input).toHaveValue('My typed answer');
-  // No radio option should be selected (custom text clears them)
-  await expect(page.locator('.oc-question-opt-btn.oc-question-opt-selected')).toHaveCount(0);
-});

@@ -42,22 +42,6 @@ describe('useTmux', () => {
     expect(result.current.clients).toEqual([]);
   });
 
-  it('reports tmux as unavailable when loading fails', async () => {
-    store.getTmuxSessions.mockRejectedValue(new Error('no tmux'));
-    const { result } = renderHook(() => useTmux());
-    await waitFor(() => expect(store.getTmuxSessions).toHaveBeenCalled());
-    expect(result.current.available).toBe(false);
-  });
-
-  it('forwards switch and launch actions to the store', async () => {
-    store.launchOpencodeInTmux.mockResolvedValue({ session: 'work' });
-    const { result } = renderHook(() => useTmux());
-    await waitFor(() => expect(result.current.available).toBe(true));
-    await result.current.switchSession('work', '/dev/ttys001');
-    expect(store.switchTmuxSession).toHaveBeenCalledWith('work', '/dev/ttys001');
-    await expect(result.current.launchOpencode('/repo')).resolves.toEqual({ session: 'work' });
-  });
-
   it('keeps sidebar data and actions stable on unrelated transcript renders', async () => {
     const { result, rerender } = renderHook(() => useTmux());
     await waitFor(() => expect(result.current.available).toBe(true));

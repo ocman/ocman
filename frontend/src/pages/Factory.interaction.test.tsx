@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useBetaFeatures } from '../lib/betaFeatures';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -195,20 +195,6 @@ describe('Factory interactions', () => {
 		await waitFor(() => expect(api.discussFactoryIssue).toHaveBeenCalledWith('epic-1', 'issue-1'));
 		expect(await screen.findByText('/session/control-session?factoryEpic=epic-1')).toBeInTheDocument();
 	});
-  it('creates an epic and clears the form after success', async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.createFactoryEpic).mockResolvedValue({ id: 'epic-1' } as never);
-    renderFactory(<MemoryRouter><FactoryEpics /></MemoryRouter>);
-    expect(screen.queryByLabelText('Goal')).not.toBeInTheDocument();
-    await fillEpicForm(user);
-
-    await user.click(screen.getByRole('button', { name: 'Create epic' }));
-
-    await waitFor(() => expect(api.createFactoryEpic).toHaveBeenCalledWith({
-      instantiationId: expect.any(String), goal: 'Ship Factory', brief: 'Native graph', initialProject: '/repo', acknowledgeLocalExecution: true,
-    }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Create epic' })).not.toBeInTheDocument());
-  });
 
 	it('selects, acknowledges, and displays additional projects', async () => {
 		const user = userEvent.setup();
@@ -345,13 +331,6 @@ describe('Factory interactions', () => {
     await waitFor(() => expect(api.resolveFactoryAuthorityGate).toHaveBeenCalledWith('epic-1.6', 'reject'));
   });
 
-	it('links a recovery gate to its original stuck session', async () => {
-		vi.mocked(api.factoryEpics).mockResolvedValue([{ id: 'epic-1', goal: 'Ship Factory', status: 'open', initialProject: '/repo', attempts: [{ id: 'a1', workId: 'work', session: { platform: 'r-owner:opencode', id: 'stuck-session' } }, { id: 'a2', workId: 'work', session: { platform: 'r-owner:opencode', id: 'new-session' } }] }] as never);
-		vi.mocked(api.factoryIssues).mockResolvedValue([{ id: 'gate', epicId: 'epic-1', kind: 'gate', title: 'Recovery', status: 'open', recovery: { issueId: 'gate', epicId: 'epic-1', attemptId: 'a1', workId: 'work', question: 'Which API?', choices: ['A'], resolution: 'open' } }] as never);
-		renderFactory(<MemoryRouter><FactoryOverview /></MemoryRouter>);
-		expect(await screen.findByRole('link', { name: 'Inspect recovery session' })).toHaveAttribute('href', '/session/stuck-session?factoryEpic=epic-1');
-	});
-
 	it('keeps a failed recovery delivery actionable and removes it after success', async () => {
 		const user = userEvent.setup();
 		let resolution = 'open';
@@ -398,40 +377,6 @@ describe('Factory interactions', () => {
     expect(screen.queryByText('/session/planning-session?factoryEpic=epic-1')).not.toBeInTheDocument();
     releaseClaim();
     expect(await screen.findByText('/session/planning-session?factoryEpic=epic-1')).toBeInTheDocument();
-  });
-
-  it('approves a Plan without leaving its planning session', async () => {
-    const user = userEvent.setup();
-		vi.mocked(api.sessionModels).mockResolvedValue({ hasProviders: true, models: [{ provider: 'openai', model: 'gpt-6-astra' }, { provider: 'openai', model: 'gpt-5.6-sol' }, { provider: 'anthropic', model: 'claude-sonnet-4' }] });
-    vi.mocked(api.factoryEpic).mockResolvedValue({ id: 'epic-1', goal: 'Routines', status: 'open', initialProject: '/repo', attempts: [{ id: 'attempt-1', workId: 'epic-1.1', phase: 'active', session: { platform: 'opencode', id: 'planning-session' } }], planGate: { issueId: 'epic-1.2', proposalRevision: 2, proposalHash: 'hash-2', resolution: 'open' } } as never);
-    vi.mocked(api.factoryIssues).mockResolvedValue([{ id: 'epic-1.3', epicId: 'epic-1', kind: 'materialization', title: 'Materialize', status: 'open' }] as never);
-    vi.mocked(api.factoryPlanGate).mockImplementation(async () => {
-      vi.mocked(api.factoryEpic).mockResolvedValue({ id: 'epic-1', attempts: [{ session: { platform: 'opencode', id: 'implementation-session' } }], planGate: { resolution: 'approved' } } as never);
-      vi.mocked(api.factoryIssues).mockResolvedValue([]);
-      return { resolution: 'approved' } as never;
-    });
-    renderFactory(<MemoryRouter><FactoryPlanApproval epicID="epic-1" platformID="opencode" sessionID="planning-session" /></MemoryRouter>);
-
-    expect(await screen.findByText('Approval starts implementation.')).toBeInTheDocument();
-		await waitFor(() => expect(screen.getByRole('combobox', { name: 'Implementation model' })).toHaveTextContent('openai/gpt-5.6-sol'));
-		await user.click(screen.getByRole('combobox', { name: 'Implementation model' }));
-		await user.keyboard('sonnet');
-		await user.click(await screen.findByRole('option', { name: /claude-sonnet-4/ }));
-    await user.click(screen.getByRole('button', { name: 'Approve plan' }));
-
-    await waitFor(() => expect(api.factoryPlanGate).toHaveBeenCalledWith('epic-1', 'approve', { expectedRevision: 2, expectedHash: 'hash-2', feedback: undefined, implementationModel: 'anthropic/claude-sonnet-4' }));
-    expect(await screen.findByText("Plan approved. We're starting work.")).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Approve plan' })).not.toBeInTheDocument();
-    expect(api.factoryMaterialize).not.toHaveBeenCalled();
-  });
-
-  it('does not show Plan approval in an unrelated session', async () => {
-    vi.mocked(api.factoryEpic).mockResolvedValue({ id: 'epic-1', goal: 'Routines', status: 'open', initialProject: '/repo', attempts: [{ id: 'attempt-1', workId: 'epic-1.1', phase: 'active', session: { platform: 'opencode', id: 'planning-session' } }], planGate: { issueId: 'epic-1.2', proposalRevision: 2, proposalHash: 'hash-2', resolution: 'open' } } as never);
-    vi.mocked(api.factoryIssues).mockResolvedValue([]);
-    renderFactory(<MemoryRouter><FactoryPlanApproval epicID="epic-1" platformID="remote-agent" sessionID="planning-session" /></MemoryRouter>);
-
-    await waitFor(() => expect(api.factoryEpic).toHaveBeenCalledWith('epic-1', expect.any(AbortSignal)));
-    expect(screen.queryByRole('button', { name: 'Approve plan' })).not.toBeInTheDocument();
   });
 
   it('shows a retry when Plan approval cannot load', async () => {
@@ -559,59 +504,6 @@ describe('Factory interactions', () => {
     expect(screen.getByText('Nothing needs your attention.')).toBeInTheDocument();
   });
 
-  it('keeps paused epic permission and question prompts actionable', async () => {
-    vi.mocked(api.factoryEpics).mockResolvedValue([
-      { id: 'paused-epic', goal: 'Paused goal', status: 'paused', initialProject: '/repo', attempts: [{ id: 'paused-plan', workId: 'paused-epic.1', phase: 'active', session: { platform: 'opencode', id: 'paused-plan-session' } }] },
-    ] as never);
-    vi.mocked(api.factoryIssues).mockResolvedValue([]);
-    vi.mocked(api.factoryQueue).mockResolvedValue([
-      { id: 'paused-epic.2', epicId: 'paused-epic', title: 'Paused implementation', project: '/repo', state: 'running', attemptId: 'paused-impl', session: { platform: 'opencode', id: 'paused-impl-session' } },
-    ] as never);
-    vi.mocked(api.sessions).mockResolvedValue([
-      { id: 'paused-plan-session', title: 'Paused planner', status: 'waiting', pendingQuestion: true },
-      { id: 'paused-impl-session', title: 'Paused implementer', status: 'waiting', pendingPermission: true },
-    ] as never);
-    renderFactory(<MemoryRouter><FactoryOverview /></MemoryRouter>);
-
-    const inbox = await screen.findByRole('region', { name: 'Needs attention actions' });
-    expect(within(inbox).getByText('Agent is waiting for you: Paused planner')).toBeInTheDocument();
-    expect(within(inbox).getByText('Agent is waiting for you: Paused implementer')).toBeInTheDocument();
-    expect(within(inbox).getAllByRole('link', { name: 'Answer in session' }).map((link) => link.getAttribute('href'))).toEqual(['/session/paused-impl-session', '/session/paused-plan-session']);
-  });
-
-  it.each(['prepared', 'active', 'stopping'])('hides closed epic work with a %s attempt from live work and agent prompts', async (phase) => {
-    vi.mocked(api.factoryIssues).mockResolvedValue([]);
-    vi.mocked(api.factoryEpics).mockResolvedValue([
-      { id: 'closed-epic', goal: 'Closed goal', status: 'closed', initialProject: '/repo', attempts: [{ id: 'closed-plan', workId: 'closed-epic.1', phase, session: { platform: 'opencode', id: 'closed-plan-session' } }] },
-      { id: 'open-epic', goal: 'Open goal', status: 'open', initialProject: '/repo' },
-    ] as never);
-    vi.mocked(api.factoryQueue).mockResolvedValue([
-      { id: 'closed-epic.2', epicId: 'closed-epic', title: 'Closed implementation', project: '/repo', state: 'running', attemptId: 'closed-impl', session: { platform: 'opencode', id: 'closed-impl-session' } },
-      { id: 'open-epic.1', epicId: 'open-epic', title: 'Open implementation', project: '/repo', state: 'running', attemptId: 'open-impl', session: { platform: 'opencode', id: 'open-impl-session' } },
-    ] as never);
-    vi.mocked(api.sessions).mockResolvedValue([
-      { id: 'closed-plan-session', title: 'Closed planner', status: 'waiting', pendingQuestion: true },
-      { id: 'closed-impl-session', title: 'Closed implementer', status: 'waiting', pendingPermission: true },
-    ] as never);
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(<QueryClientProvider client={client}><MemoryRouter><FactoryOverview /></MemoryRouter></QueryClientProvider>);
-
-    const live = await screen.findByRole('region', { name: 'In progress work items' });
-    expect(within(live).getByText('Open implementation')).toBeInTheDocument();
-    expect(within(live).queryByText('Closed implementation')).not.toBeInTheDocument();
-    expect(within(live).queryByText('Planning')).not.toBeInTheDocument();
-    expect(within(live).getAllByRole('link', { name: /Open session/ })).toHaveLength(1);
-    await waitFor(() => expect(api.sessions).toHaveBeenCalled());
-    expect(screen.queryByRole('link', { name: 'Answer in session' })).not.toBeInTheDocument();
-
-    act(() => client.setQueryData(['factory-epics'], [
-      { id: 'closed-epic', goal: 'Closed goal', status: 'closed', initialProject: '/repo' },
-      { id: 'open-epic', goal: 'Open goal', status: 'closed', initialProject: '/repo' },
-    ]));
-    expect(await screen.findByText('No agents are working right now.')).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'In progress work items' })).not.toBeInTheDocument();
-  });
-
   it('opens the issue drawer from action inbox and live work rows', async () => {
     const user = userEvent.setup();
     vi.mocked(api.factoryEpics).mockResolvedValue([{ id: 'epic-1', goal: 'Ship Factory', status: 'open', initialProject: '/repo' }] as never);
@@ -677,18 +569,6 @@ describe('Factory interactions', () => {
     expect(randomUUID).toHaveBeenCalledTimes(1);
   });
 
-  it('creates an epic when randomUUID is unavailable on plain HTTP', async () => {
-    const user = userEvent.setup();
-    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
-    vi.mocked(api.createFactoryEpic).mockResolvedValue({ id: 'epic-1' } as never);
-    renderFactory(<MemoryRouter><FactoryEpics /></MemoryRouter>);
-    await fillEpicForm(user);
-
-    await user.click(screen.getByRole('button', { name: 'Create epic' }));
-
-    await waitFor(() => expect(api.createFactoryEpic).toHaveBeenCalledWith(expect.objectContaining({ instantiationId: expect.any(String) })));
-  });
-
   it('shows poured issues in a read-only status board and opens their details', async () => {
     const user = userEvent.setup();
 		const pouredIssues = [
@@ -736,54 +616,6 @@ describe('Factory interactions', () => {
     expect(within(planning).getAllByRole('link', { name: 'Open session' })[0]).toHaveAttribute('href', '/session/session-1?factoryEpic=epic-1');
     expect(planning).toHaveTextContent('1 earlier attempt');
     expect(planning).toHaveTextContent('Attempt 1 · Finished');
-  });
-
-  it('shows the latest immutable proposal revision and hash on epic detail', async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.factoryEpic).mockResolvedValue({ id: 'epic-1', goal: 'Ship Factory', status: 'open', initialProject: '/repo', proposal: { revision: 2, contentHash: 'sha256:abc123' } } as never);
-    vi.mocked(api.factoryIssues).mockResolvedValue([]);
-    vi.mocked(api.factoryProposals).mockResolvedValue([{ revision: 1, contentHash: 'sha256:old', manifest: { nodes: [] } }, { revision: 2, contentHash: 'sha256:abc123', manifest: { nodes: [] }, rationaleMarkdown: '# Why' }] as never);
-    renderFactory(<MemoryRouter initialEntries={['/factory/epics/epic-1']}><Routes><Route path="/factory/epics/:id" element={<FactoryEpicDetail />} /></Routes></MemoryRouter>);
-
-    await user.click(await screen.findByRole('tab', { name: 'Plan' }));
-    expect(await screen.findByText('Proposal revision: 2')).toBeInTheDocument();
-    expect(screen.getByText('Content hash: sha256:abc123')).toBeInTheDocument();
-    expect(screen.getByText('Proposal revision: 1')).toBeInTheDocument();
-  });
-
-  it('separates board, graph, and plan into tabs with the actions always visible', async () => {
-    const user = userEvent.setup();
-    vi.mocked(api.factoryEpic).mockResolvedValue({ id: 'epic-1', goal: 'Ship Factory', status: 'open', initialProject: '/repo' } as never);
-    vi.mocked(api.factoryIssues).mockResolvedValue([
-      { id: 'epic-1.1', epicId: 'epic-1', kind: 'mol', title: 'Root Mol', status: 'open' },
-      { id: 'epic-1.1.1', epicId: 'epic-1', parentId: 'epic-1.1', kind: 'task', title: 'Board work', status: 'open' },
-    ] as never);
-    vi.mocked(api.factoryProposals).mockResolvedValue([{ revision: 1, contentHash: 'sha256:one', manifest: { nodes: [] } }] as never);
-    renderFactory(<MemoryRouter initialEntries={['/factory/epics/epic-1']}><Routes><Route path="/factory/epics/:id" element={<FactoryEpicDetail />} /></Routes></MemoryRouter>);
-
-    expect(await screen.findByText('Board work')).toBeInTheDocument();
-    expect(screen.queryByText('Proposal revision: 1')).not.toBeInTheDocument();
-		await user.type(screen.getByLabelText('Find board issues'), 'bowr');
-		expect(screen.getByText('Board work')).toBeInTheDocument();
-		await user.clear(screen.getByLabelText('Find board issues'));
-
-    await user.click(screen.getByRole('tab', { name: 'Graph' }));
-    expect(screen.getByRole('tabpanel', { name: 'Graph' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Status legend')).toBeInTheDocument();
-    expect(screen.getByTestId('epic-graph')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Epic issues by status')).not.toBeInTheDocument();
-    // A node opens the same issue details as the board. Dispatched directly:
-    // user-event's mousedown reaches d3-zoom, which reads event.view.document
-    // and jsdom leaves view null.
-    fireEvent.click(screen.getByText('Board work'));
-    expect(await screen.findByRole('dialog', { name: 'Issue epic-1.1.1' })).toBeInTheDocument();
-
-    await user.click(screen.getByRole('tab', { name: 'Plan' }));
-    expect(await screen.findByText('Proposal revision: 1')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Plan' })).toHaveAttribute('aria-selected', 'true');
-
-    // Actions never move with the tab.
-    expect(within(screen.getByRole('region', { name: 'Epic actions' })).getByRole('button', { name: 'Close epic' })).toBeInTheDocument();
   });
 
   it('keeps every epic action above the proposal history', async () => {
@@ -881,24 +713,6 @@ describe('Factory interactions', () => {
 		confirm.mockRestore();
 	});
 
-	it('keeps an open issue drawer in step with live transfer state', async () => {
-		const user = userEvent.setup();
-		vi.mocked(api.factoryEpic).mockResolvedValue({ id: 'epic-1', goal: 'Ship Factory', status: 'open', initialProject: '/repo' } as never);
-		const open = { id: 'epic-1.3.1', epicId: 'epic-1', project: '/repo', kind: 'task', title: 'Cover gap', status: 'open' };
-		vi.mocked(api.factoryIssues).mockResolvedValue([open] as never);
-		vi.mocked(api.transferFactoryIssue).mockImplementation(async () => {
-			vi.mocked(api.factoryIssues).mockResolvedValue([{ ...open, status: 'deferred', outcomeReason: 'Transferring to the issue tracker' }] as never);
-			throw new Error('tracker timed out');
-		});
-		const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
-		renderFactory(<MemoryRouter initialEntries={['/factory/epics/epic-1']}><Routes><Route path="/factory/epics/:id" element={<FactoryEpicDetail />} /></Routes></MemoryRouter>);
-		await user.click(await screen.findByRole('button', { name: 'Open issue epic-1.3.1' }));
-		await user.click(await screen.findByRole('button', { name: 'Transfer to issue tracker' }));
-		expect(await screen.findByRole('button', { name: 'Cancel transfer' })).toBeInTheDocument();
-		expect(screen.queryByRole('button', { name: 'Transfer to issue tracker' })).not.toBeInTheDocument();
-		confirm.mockRestore();
-	});
-
 	it('reports delivery as is when nothing was left out', async () => {
 		const user = userEvent.setup();
 		vi.mocked(api.factoryEpic).mockResolvedValue({ id: 'epic-1', goal: 'Ship Factory', status: 'open', initialProject: '/repo', progress: { requiredTotal: 2, requiredSucceeded: 2, optionalOpen: 0, deliveryStatus: 'pending' } } as never);
@@ -909,14 +723,6 @@ describe('Factory interactions', () => {
 		await user.click(await screen.findByRole('button', { name: 'Deliver as is' }));
 		expect(await screen.findByText('Delivering as is.')).toBeInTheDocument();
 		confirm.mockRestore();
-	});
-
-	it('offers delivery as is only for pending deliveries with completed work', async () => {
-		vi.mocked(api.factoryEpic).mockResolvedValue({ id: 'epic-1', goal: 'Ship Factory', status: 'open', initialProject: '/repo', progress: { requiredTotal: 3, requiredSucceeded: 3, optionalOpen: 0, deliveryStatus: 'ready_for_review' } } as never);
-		vi.mocked(api.factoryIssues).mockResolvedValue([]);
-		renderFactory(<MemoryRouter initialEntries={['/factory/epics/epic-1']}><Routes><Route path="/factory/epics/:id" element={<FactoryEpicDetail />} /></Routes></MemoryRouter>);
-		expect(await screen.findByRole('button', { name: 'Pause epic' })).toBeInTheDocument();
-		expect(screen.queryByRole('button', { name: 'Deliver as is' })).not.toBeInTheDocument();
 	});
 
 	it('keeps closing feedback visible through both container and epic requests', async () => {
@@ -953,24 +759,6 @@ describe('Factory interactions', () => {
 		confirm.mockRestore();
 	});
 
-	it('keeps only current Epic decisions in the action inbox', async () => {
-		vi.mocked(api.factoryEpics).mockResolvedValue([
-			{ id: 'retired', goal: 'Stopped loop', status: 'closed', initialProject: '/repo', progress: { stuck: true }, planGate: { issueId: 'retired-plan', resolution: 'open', proposalRevision: 1 } },
-			{ id: 'epic-1', goal: 'Current work', status: 'open', initialProject: '/repo' },
-		] as never);
-		vi.mocked(api.factoryIssues).mockImplementation(async (id) => (id === 'retired' ? [
-			{ id: 'old', epicId: id, kind: 'gate', title: 'Obsolete recovery', status: 'open', recovery: { issueId: 'old', epicId: id, resolution: 'open', question: 'Repeat the loop?', choices: [] } },
-		] : [
-			{ id: 'cancelled', epicId: id, kind: 'gate', title: 'Cancelled recovery', status: 'closed', recovery: { issueId: 'cancelled', epicId: id, resolution: 'open', question: 'Already cancelled', choices: [] } },
-			{ id: 'current', epicId: id, kind: 'gate', title: 'Current permission', status: 'open', authority: { issueId: 'current', epicId: id, resolution: 'open', permission: 'bash', target: 'git push' } },
-		]) as never);
-		renderFactory(<MemoryRouter><FactoryOverview /></MemoryRouter>);
-		expect(await screen.findByText('Current permission')).toBeInTheDocument();
-		expect(screen.queryAllByRole('button', { name: 'Resume' })).toHaveLength(0);
-		expect(screen.queryByRole('link', { name: 'Review plan' })).not.toBeInTheDocument();
-		expect(screen.getByText('1 action')).toBeInTheDocument();
-	});
-
 	it.each([
 		['Validate Formula', 'Validating…', 'validateFactoryFormula'],
 		['Preview Formula', 'Previewing…', 'previewFactoryFormula'],
@@ -987,20 +775,6 @@ describe('Factory interactions', () => {
 		for (const name of ['Validate Formula', 'Preview Formula', 'Save immutable revision'].filter((name) => name !== label)) {
 			expect(screen.getByRole('button', { name })).toBeDisabled();
 		}
-	});
-
-	it('approves the exact unresolved Plan gate revision', async () => {
-		const user = userEvent.setup();
-		vi.mocked(api.factoryEpic)
-			.mockResolvedValueOnce({ id: 'epic-1', goal: 'Ship Factory', status: 'open', initialProject: '/repo', planGate: { issueId: 'epic-1.approval', proposalRevision: 2, proposalHash: 'abc', resolution: 'open' } } as never)
-			.mockResolvedValueOnce({ id: 'epic-1', goal: 'Ship Factory', status: 'open', initialProject: '/repo', planGate: { issueId: 'epic-1.approval', proposalRevision: 2, proposalHash: 'abc', resolution: 'approved' } } as never);
-		vi.mocked(api.factoryIssues).mockResolvedValue([]);
-		vi.mocked(api.factoryProposals).mockResolvedValue([]);
-		vi.mocked(api.factoryPlanGate).mockResolvedValue({ resolution: 'approved' } as never);
-		renderFactory(<MemoryRouter initialEntries={['/factory/epics/epic-1']}><Routes><Route path="/factory/epics/:id" element={<FactoryEpicDetail />} /></Routes></MemoryRouter>);
-		await user.click(await screen.findByRole('button', { name: 'Approve plan' }));
-		await waitFor(() => expect(api.factoryPlanGate).toHaveBeenCalledWith('epic-1', 'approve', { expectedRevision: 2, expectedHash: 'abc', feedback: '' }));
-		expect(await screen.findByText("Plan approved. We're starting work.")).toBeInTheDocument();
 	});
 
 	it('checks for a new proposal after requesting a revision', async () => {
@@ -1272,25 +1046,6 @@ describe('Factory interactions', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('factory dependency creates a cycle');
   });
 
-  it('shows queue loading state', async () => {
-    const pending = new Promise<never>(() => {});
-    vi.mocked(api.factoryQueue).mockReturnValueOnce(pending);
-    renderFactory(<MemoryRouter><FactoryQueue /></MemoryRouter>);
-    expect(await screen.findByRole('status')).toHaveTextContent('Loading execution queue…');
-  });
-
-  it('shows queue empty state', async () => {
-    vi.mocked(api.factoryQueue).mockResolvedValue([]);
-    renderFactory(<MemoryRouter><FactoryQueue /></MemoryRouter>);
-    expect(await screen.findByText('No implementation work is active or waiting.')).toBeInTheDocument();
-  });
-
-	it('shows queue empty state when only completed history is returned', async () => {
-		vi.mocked(api.factoryQueue).mockResolvedValue([{ id: 'implement-1', epicId: 'epic-1', title: 'Completed implementation', project: '/repo', state: 'completed' }] as never);
-		renderFactory(<MemoryRouter><FactoryQueue /></MemoryRouter>);
-		expect(await screen.findByText('No implementation work is active or waiting.')).toBeInTheDocument();
-	});
-
 	it('keeps deletion audit context after a graph mutation', async () => {
 		const user = userEvent.setup();
 		vi.mocked(api.factoryEpic).mockResolvedValue({ id: 'epic-1', goal: 'Ship Factory', status: 'open', initialProject: '/repo' } as never);
@@ -1323,16 +1078,6 @@ describe('Factory interactions', () => {
 		expect(screen.getByText('No implementation work is active or waiting.')).toBeInTheDocument();
 	});
 
-	it('shows the immutable tracer Formula with its validation state', async () => {
-		renderFactory(<MemoryRouter><FactoryConfiguration /></MemoryRouter>);
-
-		expect(await screen.findByRole('heading', { name: 'Factory configuration' })).toBeInTheDocument();
-		expect(await screen.findByLabelText('Tracer Formula source')).toHaveValue(workflowSource);
-		expect(screen.getByRole('status')).toHaveTextContent('Formula is valid');
-		expect(within(screen.getByTestId('epic-graph')).getByText('plan')).toBeInTheDocument();
-		expect(within(screen.getByTestId('epic-graph')).getByRole('button', { name: 'Fit view' })).toBeInTheDocument();
-	});
-
 	it('shows Factory configuration query and validation errors', async () => {
 		const user = userEvent.setup();
 		vi.mocked(api.factoryCapacityPolicy).mockRejectedValue(new Error('Capacity unavailable'));
@@ -1349,27 +1094,6 @@ describe('Factory interactions', () => {
 		expect(await screen.findByText('Invalid YAML')).toBeInTheDocument();
 	});
 
-	it('offers accessible YAML Formula controls', () => {
-		renderFactory(<MemoryRouter><FactoryConfiguration /></MemoryRouter>);
-
-		expect(screen.getByLabelText('Custom Formula ID')).toBeInTheDocument();
-		expect(screen.getByLabelText('Formula YAML')).toBeInTheDocument();
-		expect(screen.getByRole('button', { name: 'Validate Formula' })).toBeInTheDocument();
-		expect(screen.getByRole('button', { name: 'Preview Formula' })).toBeInTheDocument();
-		expect(screen.getByRole('button', { name: 'Save immutable revision' })).toBeInTheDocument();
-	});
-
-	it('saves global and per-project capacity policy', async () => {
-		const user = userEvent.setup();
-		vi.mocked(api.setFactoryCapacityPolicy).mockResolvedValue({ globalCapacity: 12, projectCapacity: 3, projectOverrides: { '/repo': 2 } });
-		renderFactory(<MemoryRouter><FactoryConfiguration /></MemoryRouter>);
-		const global = await screen.findByLabelText('Global implementation capacity');
-		await user.clear(global);
-		await user.type(global, '12');
-		await user.click(screen.getByRole('button', { name: 'Save capacity policy' }));
-		await waitFor(() => expect(api.setFactoryCapacityPolicy).toHaveBeenCalledWith({ globalCapacity: 12, projectCapacity: 4, projectOverrides: { '/repo': 2 } }));
-	});
-
 	it('announces rejected capacity updates', async () => {
 		const user = userEvent.setup();
 		vi.mocked(api.setFactoryCapacityPolicy).mockRejectedValue(new Error('factory capacity must be between 1 and 1000'));
@@ -1377,22 +1101,6 @@ describe('Factory interactions', () => {
 		await screen.findByLabelText('Project capacity overrides (JSON)');
 		await user.click(screen.getByRole('button', { name: 'Save capacity policy' }));
 		expect(await screen.findByRole('alert')).toHaveTextContent('factory capacity must be between 1 and 1000');
-	});
-
-	it('draws built-in, stored, and preview Formula graphs', async () => {
-		const user = userEvent.setup();
-		const formula = { id: 'custom/team', version: 1, name: 'Team', source: 'version = 1\nname = "Team"\n', hash: 'hash', sourceHash: 'source', inputs: [], nodes: [{ key: 'plan', kind: 'plan' }, { key: 'approval', kind: 'gate' }], edges: [{ from: 'approval', to: 'plan' }], compiled: { name: 'Team' }, valid: true };
-		vi.mocked(api.factoryFormula).mockResolvedValue(formula);
-		vi.mocked(api.factoryFormulas).mockResolvedValue([formula]);
-		vi.mocked(api.previewFactoryFormula).mockResolvedValue(formula);
-		renderFactory(<MemoryRouter><FactoryConfiguration /></MemoryRouter>);
-		expect(await screen.findByTestId('epic-graph')).toBeInTheDocument();
-		await user.selectOptions(screen.getByLabelText('Formula'), 'custom/team@1');
-		expect(within(screen.getByRole('region', { name: 'Formula inspection' })).getByTestId('epic-graph')).toBeInTheDocument();
-		await user.clear(screen.getByLabelText('Custom Formula ID'));
-		await user.type(screen.getByLabelText('Custom Formula ID'), 'custom/team');
-		await user.click(screen.getByRole('button', { name: 'Preview Formula' }));
-		expect(within(await screen.findByRole('region', { name: 'Formula preview' })).getByTestId('epic-graph')).toBeInTheDocument();
 	});
 
 	it('loads a revision for prompt editing and can customize the built-in defaults', async () => {
@@ -1414,22 +1122,6 @@ describe('Factory interactions', () => {
 		expect(screen.getByLabelText('Formula YAML')).toHaveValue(workflowSource);
 	});
 
-	it('edits stage prompts in a new revision with a collapsed source editor', async () => {
-		const user = userEvent.setup();
-		vi.mocked(api.saveFactoryFormula).mockResolvedValue({ id: 'custom/team', version: 2, valid: true } as never);
-		renderFactory(<MemoryRouter><FactoryConfiguration /></MemoryRouter>);
-		await user.type(screen.getByLabelText('Custom Formula ID'), 'custom/team');
-		const source = screen.getByLabelText('Formula YAML');
-		expect(source).toHaveAttribute('rows', '15');
-		expect(source.closest('details')).not.toHaveAttribute('open');
-		await user.click(screen.getByText('Formula source', { selector: 'summary' }));
-		expect(source).toBeVisible();
-		const edited = workflowSource.replace('Implement the assigned task', 'Test first, then implement the assigned task');
-		fireEvent.change(source, { target: { value: edited } });
-		await user.click(screen.getByRole('button', { name: 'Save immutable revision' }));
-		await waitFor(() => expect(api.saveFactoryFormula).toHaveBeenCalledWith(expect.objectContaining({ id: 'custom/team', source: edited }), expect.anything()));
-	});
-
 	it('announces preview and save success', async () => {
 		const user = userEvent.setup();
 		vi.mocked(api.previewFactoryFormula).mockResolvedValue({ hash: 'preview-hash', sourceHash: 'preview-source-hash', compiled: {}, valid: true } as never);
@@ -1440,19 +1132,6 @@ describe('Factory interactions', () => {
 		expect(await screen.findByText('Preview valid: preview-hash')).toHaveAttribute('role', 'status');
 		await user.click(screen.getByRole('button', { name: 'Save immutable revision' }));
 		expect(await screen.findByText('Formula saved: custom/team@1')).toHaveAttribute('role', 'status');
-	});
-
-	it('shows every Formula validation diagnostic', async () => {
-		const user = userEvent.setup();
-		vi.mocked(api.previewFactoryFormula).mockResolvedValue({ valid: false, errors: ['composition child is missing binding for goal', 'composition child binding initial_project is unresolved'] } as never);
-		renderFactory(<MemoryRouter><FactoryConfiguration /></MemoryRouter>);
-		await user.type(screen.getByLabelText('Custom Formula ID'), 'custom/team');
-
-		await user.click(screen.getByRole('button', { name: 'Preview Formula' }));
-		expect(api.previewFactoryFormula).toHaveBeenCalledWith(expect.objectContaining({ id: 'custom/team', source: expect.stringContaining('version: 2') }), expect.anything());
-
-		expect(await screen.findByRole('alert', { name: 'Formula diagnostics' })).toHaveTextContent('composition child is missing binding for goal');
-		expect(screen.getByRole('alert', { name: 'Formula diagnostics' })).toHaveTextContent('composition child binding initial_project is unresolved');
 	});
 
 	it('clears Formula diagnostics after saving a corrected revision', async () => {

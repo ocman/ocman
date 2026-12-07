@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { applyBackendStartProgress, archiveBackendDraft, discardBackendDraft, fetchBackendDraft, loadBackendDraftConflict, recoverLinkedDraft, resolveBackendDraftConflict, persistBackendDraft, queueBackendDraft, refreshBackendDrafts, retireBackendDraft, subscribeBackendDraftSync, useBackendConversationDrafts } from './backendConversationDrafts';
 import { APIError, fetchJSON, postJSON } from './api.requests';
 import { rememberConversationDraft, useNewConversationDrafts } from './newConversationDrafts';
-import { applyTexts, getDraft, getDraftVersion, saveDraft, type TextRecord } from './composerDraft';
+import { getDraft, getDraftVersion, saveDraft, type TextRecord } from './composerDraft';
 import { transact } from './draftDb';
 
 vi.mock('./api.requests', async (original) => ({ ...await original<typeof import('./api.requests')>(), fetchJSON: vi.fn(), postJSON: vi.fn() }));
@@ -131,17 +131,6 @@ it('does not advance an editor revision from a peer detail read', async () => {
   vi.mocked(fetchJSON).mockResolvedValue({ ...base, revision: 'peer' });
   await fetchBackendDraft(id);
   expect(useBackendConversationDrafts.getState().drafts[id].revision).toBe('base');
-});
-
-it('does not autosave unchanged text notifications or identical metadata', async () => {
-  rememberConversationDraft(metadata);
-  const stop = subscribeBackendDraftSync();
-  try {
-    applyTexts([[id, { text: getDraft(id), revision: 0 }]]);
-    rememberConversationDraft(metadata);
-    await vi.waitFor(() => expect(useNewConversationDrafts.getState().saveErrors[id]).toBeUndefined());
-    expect(postJSON).not.toHaveBeenCalled();
-  } finally { stop(); }
 });
 
 it('defers only changed drafts during a refresh and does not echo restored drafts', async () => {

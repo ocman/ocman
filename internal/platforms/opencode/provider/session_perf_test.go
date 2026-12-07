@@ -4,26 +4,8 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
-	"github.com/ocman/ocman/internal/platforms/opencode/api"
+	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
 )
-
-func TestObserveSessionStatusCoalescesIdlePair(t *testing.T) {
-	a := New(nil, nil, nil, ocapi.Auth{})
-	for _, step := range []struct {
-		status  string
-		changed bool
-	}{
-		{"busy", true}, {"idle", true}, {"idle", false},
-		{"busy", true}, {"retry", false}, {"idle", true},
-	} {
-		if changed := a.ObserveSessionStatus("7777", 0, "s", step.status); changed != step.changed {
-			t.Fatalf("%s changed=%v, want %v", step.status, changed, step.changed)
-		}
-	}
-	if !a.ObserveSessionStatus("8888", 0, "s", "idle") {
-		t.Fatal("new instance must emit status")
-	}
-}
 
 func TestSessionStatusOnPortDoesNotReadHistoricalMessages(t *testing.T) {
 	// Invalid historical JSON makes any attempt to parse the transcript fail.

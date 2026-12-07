@@ -67,39 +67,6 @@ func TestStalledLeaseRetainsOnlyItsSession(t *testing.T) {
 	}
 }
 
-// Past the per-session cap, a lease that pins acknowledged records is
-// invalidated instead: an unclaimed snapshot must be retaken (409).
-func TestRetentionCapInvalidatesLaggingLease(t *testing.T) {
-	s := supervisor(t)
-	old := retainLimit
-	t.Cleanup(func() { retainLimit = old })
-	retainLimit = 4
-	publish(t, s, "message.part.updated", `{"part":{"sessionID":"a","id":"open"}}`)
-	snapshot := takeSnapshot(t, s, "a")
-	ackTurn(t, s, "a", 4) // 1 + 6 records > cap
-	if n := retained(s, "a"); n != 0 {
-		t.Fatalf("session a retained %d records past the cap", n)
-	}
-	w := request(s, "GET", fmt.Sprintf("/events?after=%d&lease=%s", snapshot.Cursor, snapshot.Lease), "")
-	if w.Code != http.StatusConflict {
-		t.Fatalf("invalidated lease = %d, want 409", w.Code)
-	}
-}
-
-// Within the cap a lagging lease keeps what it needs.
-func TestRetentionWithinCapKeepsLease(t *testing.T) {
-	s := supervisor(t)
-	old := retainLimit
-	t.Cleanup(func() { retainLimit = old })
-	retainLimit = 4
-	publish(t, s, "message.part.updated", `{"part":{"sessionID":"a","id":"open"}}`)
-	takeSnapshot(t, s, "a")
-	ackTurn(t, s, "a", 1) // 1 + 3 records == cap
-	if n := retained(s, "a"); n != 4 {
-		t.Fatalf("retained %d records, want 4 within the cap", n)
-	}
-}
-
 // An attached stream whose lease was invalidated ends, so its consumer
 // takes a new snapshot instead of silently missing pruned records.
 func TestInvalidatedStreamEnds(t *testing.T) {

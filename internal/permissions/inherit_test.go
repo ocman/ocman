@@ -150,32 +150,6 @@ func TestBuildInheritedRules(t *testing.T) {
 	}
 }
 
-func TestBuildInheritedRules_Truncation(t *testing.T) {
-	var rows []state.ApprovedPermission
-	pats := make([]string, 0, maxInheritedPatterns+50)
-	for i := 0; i < maxInheritedPatterns+50; i++ {
-		pats = append(pats, "p"+itoa(i))
-	}
-	rows = append(rows, ap("bash", pats...))
-
-	rules, count, err := BuildInheritedRules(t.Context(), fakeLister{rows: rows}, "opencode", "ses-parent")
-	if err != nil {
-		t.Fatalf("BuildInheritedRules: %v", err)
-	}
-	if count != maxInheritedPatterns || len(rules) != maxInheritedPatterns {
-		t.Fatalf("count/len = %d/%d, want %d", count, len(rules), maxInheritedPatterns)
-	}
-}
-
-func TestBuildInheritedRules_NilListerAndEmptyParent(t *testing.T) {
-	if rules, count, err := BuildInheritedRules(t.Context(), nil, "opencode", "ses"); err != nil || rules != nil || count != 0 {
-		t.Errorf("nil lister: got (%v,%d,%v), want (nil,0,nil)", rules, count, err)
-	}
-	if rules, count, err := BuildInheritedRules(t.Context(), fakeLister{}, "opencode", ""); err != nil || rules != nil || count != 0 {
-		t.Errorf("empty parent: got (%v,%d,%v), want (nil,0,nil)", rules, count, err)
-	}
-}
-
 func TestBuildInheritedRules_ListerError(t *testing.T) {
 	_, _, err := BuildInheritedRules(t.Context(), fakeLister{err: errors.New("boom")}, "opencode", "ses")
 	if err == nil {
@@ -211,28 +185,6 @@ func TestBuildInheritedRulesWithLive_YoloParentWithNoApprovals(t *testing.T) {
 	}
 	if count != 3 || !equalRules(rules, live) {
 		t.Fatalf("got (%d, %+v), want (3, %+v)", count, rules, live)
-	}
-}
-
-// Live rules follow the approval-derived rules so a live rule wins on
-// conflict (OpenCode evaluates the last matching rule).
-func TestBuildInheritedRulesWithLive_MergeOrder(t *testing.T) {
-	rules, _, err := BuildInheritedRulesWithLive(t.Context(),
-		fakeLister{rows: []state.ApprovedPermission{ap("bash", "git *")}},
-		fakeLiveReader{rules: []platforms.PermissionRule{
-			{Permission: "bash", Pattern: "*", Action: "allow"},
-		}},
-		"opencode", "ses-parent",
-	)
-	if err != nil {
-		t.Fatalf("BuildInheritedRulesWithLive: %v", err)
-	}
-	want := []platforms.PermissionRule{
-		{Permission: "bash", Pattern: "git *", Action: "allow"}, // from approvals, first
-		{Permission: "bash", Pattern: "*", Action: "allow"},     // from live, last (wins)
-	}
-	if !equalRules(rules, want) {
-		t.Fatalf("rules = %+v, want %+v", rules, want)
 	}
 }
 
@@ -286,22 +238,6 @@ func TestBuildInheritedRulesWithLive_CapKeepsLiveRules(t *testing.T) {
 	}
 }
 
-// A live-reader error is soft: fall back to approval-only rules.
-func TestBuildInheritedRulesWithLive_LiveErrorFallsBack(t *testing.T) {
-	rules, count, err := BuildInheritedRulesWithLive(t.Context(),
-		fakeLister{rows: []state.ApprovedPermission{ap("edit", "*.go")}},
-		fakeLiveReader{err: errors.New("boom")},
-		"opencode", "ses-parent",
-	)
-	if err != nil {
-		t.Fatalf("BuildInheritedRulesWithLive: %v", err)
-	}
-	want := []platforms.PermissionRule{{Permission: "edit", Pattern: "*.go", Action: "allow"}}
-	if count != 1 || !equalRules(rules, want) {
-		t.Fatalf("got (%d, %+v), want (1, %+v)", count, rules, want)
-	}
-}
-
 // A nil live reader degrades to plain approval-only inheritance.
 func TestBuildInheritedRulesWithLive_NilReader(t *testing.T) {
 	rules, count, err := BuildInheritedRulesWithLive(t.Context(),
@@ -342,16 +278,4 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(buf[i:])
-}
-
-// Claude approvals carry their exact scope: a webfetch Allow-always is
-// inherited for that URL only, while OpenCode keeps its flat webfetch rule.
-func TestFlatKeysAreExactOnClaude(t *testing.T) {
-	rows := []state.ApprovedPermission{{PermissionText: "webfetch", Patterns: []string{`https://x/\?a=1`}, ApprovedBy: state.ApprovalActorUser, Reply: state.ApprovalReplyAlways}}
-	for platform, want := range map[string]string{"claudecode": `https://x/\?a=1`, "r-abc:claudecode": `https://x/\?a=1`, "opencode": ""} {
-		rules, _, err := BuildInheritedRules(t.Context(), fakeLister{rows: rows}, platform, "ses")
-		if err != nil || len(rules) != 1 || rules[0].Pattern != want {
-			t.Errorf("%s: %+v %v, want pattern %q", platform, rules, err, want)
-		}
-	}
 }

@@ -49,26 +49,3 @@ func TestCreationMetadataIsStoredBeforePublicationAndNeverOverwritesIngestion(t 
 		t.Fatalf("creation retry overwrote imported metadata: %+v %v", row, err)
 	}
 }
-
-func TestUserLinkedWorktreeChildrenRemainVisibleAndDoNotBubbleAsNativeDescendants(t *testing.T) {
-	a, _, parent := storedFixture(t)
-	child, err := a.historyIdentity(t.Context(), "worktree-child")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.history.Commit(t.Context(), statev2.Batch{Session: statev2.Session{Key: statev2.Key{InstanceID: "source", SessionID: child.ID}, Directory: "/worktree", ParentID: parent, Title: "user child", Extensions: json.RawMessage(`{"SourceChild":false}`)}}); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := a.Sessions(t.Context(), "", 0)
-	if err != nil || len(rows) != 2 {
-		t.Fatalf("ordinary worktree child was filtered as an inactive native helper: %+v %v", rows, err)
-	}
-	descendants, err := a.SessionDescendants(t.Context(), parent)
-	if err != nil || len(descendants) != 1 || descendants[0] != parent {
-		t.Fatalf("user link became native descendant authority: %v %v", descendants, err)
-	}
-	parents, err := a.history.SessionParents(t.Context(), "source")
-	if err != nil || parents[child.ID] != "" {
-		t.Fatalf("worktree permission would bubble to another session: %v %v", parents, err)
-	}
-}

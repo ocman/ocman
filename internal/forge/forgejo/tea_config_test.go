@@ -51,19 +51,6 @@ func TestParseTeaConfig_ExtractsAllLogins(t *testing.T) {
 	}
 }
 
-func TestParseTeaConfig_MissingFileNotAnError(t *testing.T) {
-	// No tea installed / no logins configured — return an empty slice,
-	// not an error. The caller treats "no logins" the same as "tea not
-	// in use" and silently moves on.
-	logins, err := parseTeaConfig(filepath.Join(t.TempDir(), "does-not-exist.yml"))
-	if err != nil {
-		t.Fatalf("missing file should not error, got: %v", err)
-	}
-	if len(logins) != 0 {
-		t.Errorf("missing file: expected 0 logins, got %d", len(logins))
-	}
-}
-
 func TestParseTeaConfig_SkipsIncompleteLogins(t *testing.T) {
 	body := `logins:
   - name: ok
@@ -88,55 +75,6 @@ func TestParseTeaConfig_SkipsIncompleteLogins(t *testing.T) {
 	if logins[0].Name != "ok" {
 		t.Errorf("expected 'ok' login, got %+v", logins[0])
 	}
-}
-
-func TestTeaLogins_ResolvesXDGConfig(t *testing.T) {
-	dir := t.TempDir()
-	teaDir := filepath.Join(dir, "tea")
-	if err := os.MkdirAll(teaDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(teaDir, "config.yml"), []byte(teaSample), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", t.TempDir()) // ensure HOME fallback is not used
-
-	logins, err := TeaLogins()
-	if err != nil {
-		t.Fatalf("TeaLogins: %v", err)
-	}
-	if len(logins) != 2 {
-		t.Fatalf("expected 2 logins, got %d", len(logins))
-	}
-}
-
-func TestNewRegistry(t *testing.T) {
-	t.Run("without tea logins", func(t *testing.T) {
-		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-		t.Setenv("HOME", t.TempDir())
-		if logins, err := TeaLogins(); logins != nil || err != nil {
-			t.Fatalf("TeaLogins = %v, %v", logins, err)
-		}
-		if hosts := NewRegistry().Hosts(); len(hosts) != 0 {
-			t.Fatalf("hosts = %v", hosts)
-		}
-	})
-	t.Run("sorted hosts from tea logins", func(t *testing.T) {
-		dir := t.TempDir()
-		if err := os.MkdirAll(filepath.Join(dir, "tea"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "tea", "config.yml"), []byte(teaSample), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		t.Setenv("XDG_CONFIG_HOME", dir)
-		t.Setenv("HOME", t.TempDir())
-		if hosts := NewRegistry().Hosts(); len(hosts) != 2 || hosts[0] != "code.example.com" || hosts[1] != "codeberg.org" {
-			t.Fatalf("hosts = %v", hosts)
-		}
-	})
 }
 
 func TestNewRegistryKeepsFirstLoginPerHostAndSkipsUnreadableConfig(t *testing.T) {

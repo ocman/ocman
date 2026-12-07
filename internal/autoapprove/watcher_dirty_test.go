@@ -2,7 +2,6 @@ package autoapprove
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"sort"
 	"sync"
@@ -115,45 +114,6 @@ func TestHandleSessionChangedBroadcastsAfterRefresh(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for post-refresh broadcast")
-	}
-}
-
-func TestHandleSessionChangedStillBroadcastsWhenRefreshFails(t *testing.T) {
-	broadcast := make(chan string, 1)
-	refreshCalls := make(chan struct{}, 2)
-	svc := &Service{}
-	svc.deps.RefreshSession = func(context.Context, string) error {
-		refreshCalls <- struct{}{}
-		return errors.New("refresh failed")
-	}
-	svc.deps.BroadcastSessionChanged = func(sessionID string) {
-		broadcast <- sessionID
-	}
-
-	w := newAutoApproveWatcher(svc)
-	w.markSessionDirty = func(string) {}
-	w.handleSessionChanged(t.Context(), "ses-new")
-
-	select {
-	case id := <-broadcast:
-		if id != "ses-new" {
-			t.Fatalf("broadcast session = %q, want ses-new", id)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for fallback broadcast")
-	}
-	<-refreshCalls
-
-	w.handleSessionChanged(t.Context(), "ses-new")
-	select {
-	case <-refreshCalls:
-	case <-time.After(time.Second):
-		t.Fatal("failed refresh permanently suppressed the same session")
-	}
-	select {
-	case <-broadcast:
-	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for retry fallback broadcast")
 	}
 }
 

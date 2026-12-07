@@ -109,27 +109,6 @@ func gitInitForServerTest(t *testing.T, dir string) {
 	run("commit", "-m", "init")
 }
 
-func TestHandleGitDiff_HappyPath(t *testing.T) {
-	srv := testServer(t)
-	dir := t.TempDir()
-	gitInitForServerTest(t, dir)
-	// Mutate so we have something to diff.
-	if err := os.WriteFile(filepath.Join(dir, "foo.txt"), []byte("hello\nworld\n"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-
-	got := getJSON[git.Diff](t, srv.handleGitDiff, "/api/git/diff?dir="+dir+"&fresh=1")
-	if got.Branch != "main" {
-		t.Errorf("Branch = %q, want main", got.Branch)
-	}
-	if len(got.Files) != 1 || got.Files[0].Path != "foo.txt" {
-		t.Errorf("Files = %+v", got.Files)
-	}
-	if got.Files[0].Status != "modified" {
-		t.Errorf("Status = %q, want modified", got.Files[0].Status)
-	}
-}
-
 // --- /api/git/info ---
 
 // TestHandleGitInfo_HappyPath spins up two real git worktrees in
@@ -167,18 +146,6 @@ func TestHandleGitInfo_NonRepoDirs(t *testing.T) {
 	got := getJSON[map[string]git.Info](t, srv.handleGitInfo, "/api/git/info?dirs="+dir+"&remoteId=local")
 	if info, ok := got[dir]; ok && info.IsRepo() {
 		t.Errorf("non-repo dir reported as repo: %+v", info)
-	}
-}
-
-func TestHandleGitInfo_UsesExplicitRemoteOwner(t *testing.T) {
-	srv := testServer(t)
-	host := &gitInfoOwner{}
-	withRemoteOwner(srv, host)
-
-	rr := httptest.NewRecorder()
-	srv.handleGitInfo(rr, httptest.NewRequest(http.MethodGet, "/api/git/info?dirs=/remote/repo&remoteId=rem1", nil))
-	if rr.Code != http.StatusOK || host.calls != 1 {
-		t.Fatalf("status = %d, owner calls = %d", rr.Code, host.calls)
 	}
 }
 

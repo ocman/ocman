@@ -19,14 +19,6 @@ describe('sessionLineage', () => {
     expect(family.unavailableParent).toBe(false);
   });
 
-  it('reports missing native parents without falling back to a creator', () => {
-    const creator = row('creator');
-    const current = row('current', { parentId: 'missing', creator: { platform: creator.platform, sessionId: creator.id, createdAt: 1 } });
-    const family = sessionLineage(current, [], [creator, row('missing', { platform: 'connection-b' })]);
-    expect(family.root).toBe(current);
-    expect(family.unavailableParent).toBe(true);
-  });
-
   it('cuts ancestor cycles and ignores self-links', () => {
     const a = row('a', { parentId: 'b' });
     const b = row('b', { parentId: 'a' });

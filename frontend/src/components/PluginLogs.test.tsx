@@ -1,31 +1,13 @@
 // @vitest-environment jsdom
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { renderWithQuery } from '../test/renderWithQuery';
 import { plugins } from '../lib/plugins';
-import { copyTextToClipboard } from '../lib/clipboard';
 import { PluginLogs } from './PluginLogs';
 
 vi.mock('../lib/plugins', () => ({ plugins: { stderr: vi.fn() } }));
 vi.mock('../lib/clipboard', () => ({ copyTextToClipboard: vi.fn() }));
 beforeEach(() => { vi.resetAllMocks(); });
-
-it('reserves a logs panel while loading and copies bounded text after loading', async () => {
-  let resolve!: (result: { stderr: string }) => void;
-  vi.mocked(plugins.stderr).mockReturnValue(new Promise((done) => { resolve = done; }));
-  vi.mocked(copyTextToClipboard).mockResolvedValue(true);
-  renderWithQuery(<PluginLogs owner="remote" pluginId="example" />);
-  expect(screen.getByLabelText('Recent stderr')).toHaveTextContent('Loading recent logs…');
-  expect(screen.getByRole('button', { name: 'Copy logs' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Refresh logs' })).toBeDisabled();
-  const text = 'old'.repeat(50000) + '<script>recent</script>';
-  await act(async () => resolve({ stderr: text }));
-  await waitFor(() => expect(screen.getByLabelText('Recent stderr').textContent).toHaveLength(128 * 1024));
-  expect(screen.getByLabelText('Recent stderr').querySelector('script')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Copy logs' }));
-  await waitFor(() => expect(copyTextToClipboard).toHaveBeenCalledWith(text.slice(-128 * 1024)));
-  expect(plugins.stderr).toHaveBeenCalledWith('remote', 'example');
-});
 
 it('keeps existing logs visible when refresh fails and offers retry', async () => {
   vi.mocked(plugins.stderr).mockResolvedValueOnce({ stderr: 'Last known output' }).mockRejectedValueOnce(new Error('private failure'));

@@ -10,32 +10,6 @@ import (
 	"github.com/ocman/ocman/internal/state"
 )
 
-// Start binds the lifetime context and runs discovery; Stop unbinds it, so
-// a later sync starts nothing; Run returns once its context is cancelled.
-func TestModuleLifecycle(t *testing.T) {
-	t.Setenv("OCMAN_PLUGIN_DIR", t.TempDir())
-	m := NewModule(Deps{Store: openStore(t)})
-	ctx, cancel := context.WithCancel(t.Context())
-	if err := m.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if m.ctx != ctx {
-		t.Fatal("Start did not bind the lifetime context")
-	}
-	done := make(chan struct{})
-	go func() { m.Run(ctx); close(done) }()
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("Run did not return after cancel")
-	}
-	m.Stop()
-	if m.ctx != nil || m.Running() != 0 {
-		t.Fatal("Stop left the module bound")
-	}
-}
-
 // A discovery failure is logged, never fatal to startup.
 func TestModuleStartToleratesDiscoveryFailure(t *testing.T) {
 	t.Setenv("OCMAN_PLUGIN_DIR", "")

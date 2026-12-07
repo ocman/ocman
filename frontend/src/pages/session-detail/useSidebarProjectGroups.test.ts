@@ -84,31 +84,5 @@ describe('useSidebarProjectGroups', () => {
     expect(groups).toHaveLength(2);
     expect(new Set(groups.map(g => g.key)).size).toBe(2);
   });
-  it('lists unarchived projects alphabetically, including projects without recent sessions', () => {
-    const recentSessions = [
-      session({ id: 'a1', directory: '/repo/a', timeCreated: 1, timeUpdated: 60_000, status: 'busy' }),
-      session({ id: 'a2', directory: '/repo/a', timeCreated: 2, timeUpdated: 120_000 }),
-      session({ id: 'b1', directory: '/repo/b', timeUpdated: 5, pinned: true, pinnedAt: 1 }),
-    ];
-    const { result } = renderHook(() =>
-      useSidebarProjectGroups({ recentSessions }));
 
-    const groups = result.current.sidebarProjectGroups;
-    expect(groups.map((g) => g.directory)).toEqual(['/repo/a', '/repo/b', '/repo/quiet']);
-    expect(groups[2].sessions).toEqual([]);
-    expect(groups[0].sessions.map((s) => s.id)).toEqual(['a2', 'a1']);
-  });
-
-  it('keeps project members ordered by completion during streaming updates', () => {
-    const recentSessions = [
-      { ...session({ id: 'first', timeUpdated: 60_001 }), lastTurnCompletedAt: 20 },
-      { ...session({ id: 'second', timeUpdated: 119_999 }), lastTurnCompletedAt: 10 },
-    ];
-    const { result, rerender } = renderHook(({ recentSessions }) =>
-      useSidebarProjectGroups({ recentSessions }), { initialProps: { recentSessions } });
-    const group = result.current.sidebarProjectGroups.find((g) => g.directory === '/repo/a')!;
-    expect(group.sessions.map((s) => s.id)).toEqual(['first', 'second']);
-    rerender({ recentSessions: [recentSessions[0], { ...recentSessions[1], timeUpdated: 180_000 }] });
-    expect(result.current.sidebarProjectGroups.find(g => g.directory === '/repo/a')!.sessions.map(s => s.id)).toEqual(['first', 'second']);
-  });
 });

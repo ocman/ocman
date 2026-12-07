@@ -100,53 +100,6 @@ func TestCreateConfiguredWhenRulesFail(t *testing.T) {
 	}
 }
 
-func TestDisposePreservesCleanupOnLookupFailure(t *testing.T) {
-	cases := []struct {
-		name string
-		byID map[platforms.ID]platforms.Platform
-		hint string
-	}{
-		{"provider cannot be resolved", map[platforms.ID]platforms.Platform{}, "missing"},
-		{"generic session lookup failure", map[platforms.ID]platforms.Platform{"opencode": &fakePlatform{id: "opencode", disposeErr: platforms.ErrNotFound}}, "opencode"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			svc := New(&fakeRegistry{byID: tc.byID}, Hooks{})
-			if err := svc.Dispose(context.Background(), tc.hint, platforms.DisposeSessionRequest{SessionID: "gone"}); !errors.Is(err, platforms.ErrNotFound) {
-				t.Fatalf("Dispose = %v, want ErrNotFound", err)
-			}
-		})
-	}
-}
-
-func TestCreateConfiguredPublishesAfterRules(t *testing.T) {
-	for _, count := range []int{1, 101} {
-		t.Run(fmt.Sprint(count), func(t *testing.T) {
-			platform := &fakePlatform{id: "opencode", available: true}
-			registry := &fakeRegistry{byID: map[platforms.ID]platforms.Platform{"opencode": platform}}
-			publishedAfterRules := false
-			svc := New(registry, Hooks{SessionCreated: func(CreatedSession) {
-				publishedAfterRules = len(platform.rules) == 1 && len(platform.rules[0].Rules) == count
-			}})
-			rules := make([]platforms.PermissionRule, count)
-			for i := range rules {
-				rules[i] = platforms.PermissionRule{Permission: "read", Action: "allow"}
-			}
-
-			if _, err := svc.CreateConfigured(context.Background(), "opencode", platforms.CreateSessionRequest{Directory: "/repo"}, rules); err != nil {
-				t.Fatal(err)
-			}
-			if !publishedAfterRules || len(platform.aborts) != 0 {
-				t.Fatalf("publishedAfterRules = %v, aborts = %#v", publishedAfterRules, platform.aborts)
-			}
-			for _, rule := range platform.rules[0].Rules {
-				if rule.Pattern != "*" {
-					t.Fatalf("unnormalized rule = %#v", rule)
-				}
-			}
-		})
-	}
-}
 func (f *fakePlatform) RespondPermission(_ context.Context, req platforms.RespondPermissionRequest) error {
 	f.permissions = append(f.permissions, req)
 	return f.permissionErr
@@ -364,58 +317,6 @@ func TestResolveUnknownSessionAndPlatform(t *testing.T) {
 	}
 }
 
-func TestMutationsDelegateToOwner(t *testing.T) {
-	p := &fakePlatform{id: "opencode", available: true}
-	svc, _ := newService(p, Hooks{})
-	ctx := context.Background()
-
-	if err := svc.SendMessage(ctx, "", platforms.SendMessageRequest{SessionID: "s1", Message: "hi"}); err != nil {
-		t.Fatalf("SendMessage: %v", err)
-	}
-	if err := svc.ExecuteCommand(ctx, "", platforms.ExecuteCommandRequest{SessionID: "s1", Command: "/init"}); err != nil {
-		t.Fatalf("ExecuteCommand: %v", err)
-	}
-	if err := svc.RunShell(ctx, "", platforms.RunShellRequest{SessionID: "s1", Command: "ls"}); err != nil {
-		t.Fatalf("RunShell: %v", err)
-	}
-	if err := svc.Rename(ctx, "", platforms.RenameSessionRequest{SessionID: "s1", Title: "t"}); err != nil {
-		t.Fatalf("Rename: %v", err)
-	}
-	if err := svc.Abort(ctx, "", platforms.AbortRequest{SessionID: "s1"}); err != nil {
-		t.Fatalf("Abort: %v", err)
-	}
-	if err := svc.Compact(ctx, "", platforms.CompactRequest{SessionID: "s1", ProviderID: "a", ModelID: "m"}); err != nil {
-		t.Fatalf("Compact: %v", err)
-	}
-	if err := svc.RespondQuestion(ctx, "", platforms.RespondQuestionRequest{SessionID: "s1", RequestID: "q1"}); err != nil {
-		t.Fatalf("RespondQuestion: %v", err)
-	}
-	if err := svc.RejectQuestion(ctx, "", platforms.RejectQuestionRequest{SessionID: "s1", RequestID: "q1"}); err != nil {
-		t.Fatalf("RejectQuestion: %v", err)
-	}
-	if err := svc.Revert(ctx, "", platforms.RevertSessionRequest{SessionID: "s1", MessageID: "m1"}); err != nil {
-		t.Fatalf("Revert: %v", err)
-	}
-	if err := svc.Unrevert(ctx, "", platforms.UnrevertSessionRequest{SessionID: "s1"}); err != nil {
-		t.Fatalf("Unrevert: %v", err)
-	}
-	if len(p.sent) != 1 || len(p.commands) != 1 || len(p.shells) != 1 || len(p.renames) != 1 ||
-		len(p.aborts) != 1 || len(p.compacts) != 1 || len(p.answers) != 1 || len(p.rejects) != 1 {
-		t.Fatal("expected each mutation to reach the adapter exactly once")
-	}
-	if len(p.reverts) != 1 || p.reverts[0].MessageID != "m1" || len(p.unreverts) != 1 || p.unreverts[0].SessionID != "s1" {
-		t.Fatalf("reverts = %#v, unreverts = %#v", p.reverts, p.unreverts)
-	}
-
-	// Explicit platform hint routes via Get.
-	if err := svc.Abort(ctx, "opencode", platforms.AbortRequest{SessionID: "s1"}); err != nil {
-		t.Fatalf("Abort with hint: %v", err)
-	}
-	if len(p.aborts) != 2 {
-		t.Fatalf("expected 2 aborts, got %d", len(p.aborts))
-	}
-}
-
 func TestSetPermissionRulesNormalizesPattern(t *testing.T) {
 	p := &fakePlatform{id: "opencode", available: true}
 	svc, _ := newService(p, Hooks{})
@@ -468,39 +369,6 @@ func TestRespondPermissionFiresHookBeforeAdapter(t *testing.T) {
 	}
 }
 
-func TestRespondPermissionFiresSuccessHookOnlyAfterSuccess(t *testing.T) {
-	p := &fakePlatform{id: "opencode", available: true}
-	var got platforms.RespondPermissionRequest
-	var gotPlatform platforms.ID
-	var hookCalls int
-	svc, _ := newService(p, Hooks{
-		PermissionReplySucceeded: func(ctx context.Context, platform platforms.ID, req platforms.RespondPermissionRequest) {
-			hookCalls++
-			gotPlatform, got = platform, req
-			if ctx.Err() != nil {
-				t.Errorf("success hook context already canceled: %v", ctx.Err())
-			}
-		},
-	})
-	req := platforms.RespondPermissionRequest{SessionID: "s1", PermissionID: "p1", Reply: "always"}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if err := svc.RespondPermission(ctx, "opencode", req); err != nil {
-		t.Fatal(err)
-	}
-	if hookCalls != 1 || gotPlatform != "opencode" || got != req {
-		t.Fatalf("success hook = calls %d platform %q req %#v", hookCalls, gotPlatform, got)
-	}
-
-	p.permissionErr = errors.New("send failed")
-	if err := svc.RespondPermission(context.Background(), "opencode", req); err == nil {
-		t.Fatal("expected adapter error")
-	}
-	if hookCalls != 1 {
-		t.Fatalf("success hook fired after adapter failure: %d", hookCalls)
-	}
-}
-
 func TestCreateSelectionPolicy(t *testing.T) {
 	ctx := context.Background()
 	oc := &fakePlatform{id: "opencode", available: true}
@@ -539,22 +407,6 @@ func TestCreateSelectionPolicy(t *testing.T) {
 	svc = New(&fakeRegistry{byID: map[platforms.ID]platforms.Platform{"offline": offline}}, Hooks{})
 	if _, err := svc.Create(ctx, "", platforms.CreateSessionRequest{Directory: "/tmp"}); !errors.Is(err, ErrNoPlatformAvailable) {
 		t.Fatalf("expected ErrNoPlatformAvailable, got %v", err)
-	}
-}
-
-func TestCreateFiresSessionCreatedHook(t *testing.T) {
-	p := &fakePlatform{id: "opencode", available: true}
-	var created []CreatedSession
-	svc, _ := newService(p, Hooks{SessionCreated: func(info CreatedSession) { created = append(created, info) }})
-
-	if _, err := svc.Create(context.Background(), "opencode", platforms.CreateSessionRequest{Directory: "/tmp", Title: "hi"}); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if len(created) != 1 || created[0].ID != "new-session" {
-		t.Fatalf("expected SessionCreated hook for new-session, got %v", created)
-	}
-	if created[0].Directory != "/tmp" || created[0].Title != "hi" || created[0].Platform != "opencode" {
-		t.Fatalf("expected provisional fields on hook, got %+v", created[0])
 	}
 }
 

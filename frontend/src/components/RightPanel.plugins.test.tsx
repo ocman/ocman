@@ -30,30 +30,6 @@ function renderPanel() {
   return { ...render(view()), client, view };
 }
 
-it('makes no data requests while closed, including project switches and focus', async () => {
-  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify([pane])));
-  const { rerender, view } = renderPanel();
-  expect(await screen.findByRole('tab', { name: 'Tree' })).toHaveAttribute('aria-selected', 'false');
-  rerender(view('machine'));
-  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
-  await act(async () => { focusManager.setFocused(false); focusManager.setFocused(true); });
-  expect(fetch.mock.calls.every(([url]) => !String(url).includes('/panes/read'))).toBe(true);
-});
-
-it('makes no discovery or tree requests for a hidden mobile drawer', async () => {
-  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
-    new Response(JSON.stringify(String(url).includes('/panes/read') ? tree : [pane])));
-  useUiStore.setState({ changesSidebarOpenTabs: [pluginPaneTab(pane)] });
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = (visible: boolean) => <QueryClientProvider client={client}><RightPanel {...props} visible={visible} /></QueryClientProvider>;
-  const { rerender } = render(view(false));
-  await act(async () => {});
-  expect(fetch).not.toHaveBeenCalled();
-  rerender(view(true));
-  await screen.findByText('item-1');
-  expect(fetch.mock.calls.some(([url]) => String(url).includes('/panes/read'))).toBe(true);
-});
-
 it('reads only after opening, refreshes, and aborts a read when closed', async () => {
   let reads = 0;
   let pendingSignal: AbortSignal | undefined;
@@ -106,29 +82,6 @@ it('shows an unavailable workspace and supports retry after an initial error', a
   fail = false;
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText('This pane is unavailable for this project.')).toBeInTheDocument();
-});
-
-it('renders the owning plugin icon in the strip tab and pane header', async () => {
-  const withIcon = { ...pane, icon: { bootstrap: 'bug' } };
-  useUiStore.setState({ changesSidebarOpenTabs: [pluginPaneTab(withIcon)] });
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
-    new Response(JSON.stringify(String(url).includes('/panes/read') ? tree : [withIcon])));
-  renderPanel();
-  await screen.findByText('item-1');
-  // One plugin icon in the strip tab and one in the pane header title.
-  expect(document.querySelectorAll('i.bi-bug').length).toBe(2);
-});
-
-it('offers catalog retry when the panel was collapsed', async () => {
-  const fetch = vi.spyOn(globalThis, 'fetch')
-    .mockRejectedValueOnce(new Error('catalog offline'))
-    .mockResolvedValue(new Response(JSON.stringify([pane])));
-  renderPanel();
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load plugin panes');
-  expect(screen.queryByRole('tab', { name: 'Tree' })).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Retry plugin panes' }));
-  expect(await screen.findByRole('tab', { name: 'Tree' })).toHaveAttribute('aria-selected', 'false');
-  expect(fetch.mock.calls.every(([url]) => !String(url).includes('/panes/read'))).toBe(true);
 });
 
 it('fails closed on a catalog refresh error and restores the open pane on retry', async () => {

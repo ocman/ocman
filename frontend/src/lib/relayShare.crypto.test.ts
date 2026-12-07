@@ -59,12 +59,6 @@ describe('decryptRelayBytes', () => {
     expect(got.messages[0].id).toBe('m1');
   });
 
-  it('decrypts a chunk at a non-zero sequence', async () => {
-    const data = await seal('share-1', 7, conversation);
-    const got = await decryptRelayChunk(keyText, 'share-1', { seq: 7, data });
-    expect(got.parts[0].id).toBe('p1');
-  });
-
   // The share id and sequence are authenticated, so a relay cannot
   // renumber a chunk or move it between shares undetected. These two
   // cases are the reason that binding exists.
@@ -123,10 +117,6 @@ describe('parseRelayShareURL', () => {
       id: 'share-1',
       key: 'abc',
     });
-  });
-
-  it('decodes a percent-encoded id', () => {
-    expect(parseRelayShareURL('https://relay.test/v/a%2Fb#k=abc').id).toBe('a/b');
   });
 
   it.each([

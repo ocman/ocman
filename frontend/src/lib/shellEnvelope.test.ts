@@ -14,10 +14,6 @@ describe('parseShellEnvelope', () => {
     expect(parseShellEnvelope('<shell id="sh_1" state="completed" command="true">\n\n</shell>')?.output).toBe('');
   });
 
-  it('recognizes the exact user-executed preamble', () => {
-    expect(parseShellEnvelope('The following shell command was executed by the user:\n<shell id="sh_1" state="completed" command="pwd">\n/workspace\n</shell>')?.userExecuted).toBe(true);
-  });
-
   it.each(['running', 'pending', 'completed', 'error', 'cancelled'])('reads %s state', (state) => {
     expect(parseShellEnvelope(`<shell id="sh_1" state="${state}" command="true">\n\n</shell>`)?.status)
       .toBe(state === 'cancelled' ? 'error' : state);

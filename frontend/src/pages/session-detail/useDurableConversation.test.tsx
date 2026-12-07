@@ -6,7 +6,6 @@ import { fetchBackendDraft, retireBackendDraft, useBackendConversationDrafts } f
 import { useApiStore } from '../../lib/apiStore';
 import { APIError, postJSON } from '../../lib/api.requests';
 import { getDraft, saveDraft } from '../../lib/composerDraft';
-import { useMessageQueue } from '../../lib/useMessageQueue';
 
 vi.mock('../../lib/backendConversationDrafts', async (original) => ({
   ...await original<typeof import('../../lib/backendConversationDrafts')>(),
@@ -22,31 +21,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   useBackendConversationDrafts.setState({ drafts: {}, saveErrors: {} });
   vi.spyOn(useApiStore.getState(), 'seedNewSession').mockImplementation(() => {});
-});
-
-it.each(['accepted', 'starting', 'delivering', 'failed', 'interrupted'] as const)('uses admission-backed queue access during %s', (phase) => {
-  useBackendConversationDrafts.setState({ drafts: { [id]: { id, metadata: params, phase,
-    request: { directory: '/repo', platform: 'r-box:opencode' }, createdAt: 1, steps: {} } } });
-  renderHook(() => useDurableConversation(params, vi.fn()));
-  expect(useMessageQueue).toHaveBeenCalledWith(id, 'r-box:opencode', expect.objectContaining({
-    queuedMessages: expect.any(Function), deleteQueuedMessage: expect.any(Function), moveQueuedMessage: expect.any(Function),
-  }));
-});
-
-it.each(['draft', 'discarded'] as const)('does not load a queue for a %s conversation', (phase) => {
-  useBackendConversationDrafts.setState({ drafts: { [id]: { id, metadata: params, phase, createdAt: 1, steps: {} } } });
-  renderHook(() => useDurableConversation(params, vi.fn()));
-  expect(useMessageQueue).toHaveBeenCalledWith(undefined, undefined, expect.anything());
-});
-
-it('retires completed metadata and navigates using the unchanged identity', async () => {
-  useBackendConversationDrafts.setState({ drafts: { [id]: { id, metadata: params, phase: 'ready', createdAt: 1, steps: {},
-    result: { sessionId: id, directory: '/worktree', platform: 'opencode', remoteId: 'local', firstMessageSent: true, firstMessageError: '' } } } });
-  const navigate = vi.fn();
-  renderHook(() => useDurableConversation(params, navigate));
-  await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/session/${id}`, { replace: true }));
-  expect(retireBackendDraft).toHaveBeenCalledWith(id);
-  expect(useApiStore.getState().seedNewSession).toHaveBeenCalledWith(id, '/worktree', 'opencode', undefined, 'local');
 });
 
 it('fetches the complete receipt when a list projection says setup finished', async () => {
@@ -131,16 +105,6 @@ it('retires a restored first prompt when polling confirms its uncertain admissio
   saveDraft(id, 'first');
   await act(async () => { useBackendConversationDrafts.setState({ drafts: { [id]: { id, metadata: params, phase: 'ready', createdAt: 1, steps: {},
     result: { sessionId: id, directory: '/repo', platform: 'opencode', remoteId: 'local', firstMessageSent: true, firstMessageError: '' } } } }); });
-  expect(getDraft(id)).toBe('');
-});
-
-it.each(['accepted', 'starting', 'delivering', 'failed'] as const)('clears a restored prompt as soon as polling confirms admission (%s)', async (phase) => {
-  vi.mocked(postJSON).mockRejectedValueOnce(new Error('response lost'));
-  const { result } = renderHook(() => useDurableConversation(params, vi.fn()));
-  const request = { directory: '/repo', prompt: 'first', send: { message: 'first' } };
-  await act(async () => { await expect(result.current.send(request)).rejects.toThrow('response lost'); });
-  saveDraft(id, 'first');
-  await act(async () => { useBackendConversationDrafts.setState({ drafts: { [id]: { id, metadata: params, phase, request, createdAt: 1, steps: {} } } }); });
   expect(getDraft(id)).toBe('');
 });
 

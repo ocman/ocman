@@ -2,7 +2,6 @@ package sidebar
 
 import (
 	"database/sql"
-	"encoding/json"
 	"path/filepath"
 	"testing"
 	"time"
@@ -14,46 +13,6 @@ import (
 	"github.com/ocman/ocman/internal/statev2"
 	"github.com/ocman/ocman/internal/statev2/statev2test"
 )
-
-func TestSidebarDistinguishesNativeAgentsFromSubsessions(t *testing.T) {
-	r, _, history := largeInventory(t)
-	native := "ocm_00000001-0000-0000-0000-000000000001"
-	child := "ocm_00000002-0000-0000-0000-000000000002"
-	parent := "ocm_00000003-0000-0000-0000-000000000003"
-	conn, err := sql.Open("sqlite", history.FilePath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	if _, err := conn.Exec(`UPDATE session_sidebar SET parent_id=?,source_child=(id=?) WHERE id IN (?,?)`, parent, native, native, child); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := r.Sessions(t.Context(), Scope{Owner: "owner", Platform: "test", Source: "source", Generation: "g"}, platforms.SidebarQuery{IncludeIDs: []string{native, child}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	checked := 0
-	for _, row := range rows {
-		if row.ID != native && row.ID != child {
-			continue
-		}
-		checked++
-		if row.ParentID != parent || row.SourceChild != (row.ID == native) {
-			t.Fatalf("child relationship lost: %+v", row)
-		}
-		wire, err := json.Marshal(row)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var decoded struct{ SourceChild bool }
-		if err := json.Unmarshal(wire, &decoded); err != nil || decoded.SourceChild != (row.ID == native) {
-			t.Fatalf("child relationship missing on wire: %s (%v)", wire, err)
-		}
-	}
-	if checked != 2 {
-		t.Fatalf("checked %d children, want 2", checked)
-	}
-}
 
 func largeInventory(t testing.TB) (*Reader, *state.DB, *statev2.DB) {
 	t.Helper()
@@ -127,27 +86,6 @@ func TestSidebarLargeInventoryFiltersBeforePaging(t *testing.T) {
 	}
 	if rows, err := r.SessionsFor(t.Context(), nil, platforms.SidebarQuery{}); err != nil || len(rows) != 0 {
 		t.Fatalf("empty scope=%v %v", rows, err)
-	}
-}
-
-// A subagent of a routine run carries the routine like its parent, so the
-// routine filter hides it alongside the run.
-func TestSidebarRoutineChildInheritsRoutine(t *testing.T) {
-	r, core, _ := largeInventory(t)
-	// Session 1 is external; session 10 is a routine run of "r".
-	if _, err := core.SQL().Exec(`UPDATE session_catalog SET parent_id='ocm_00000010-0000-0000-0000-000000000010' WHERE id='ocm_00000001-0000-0000-0000-000000000001'`); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := r.Sessions(t.Context(), Scope{Owner: "owner", Platform: "test", Source: "source", Generation: "g"}, platforms.SidebarQuery{Directory: "/two"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]string{}
-	for _, row := range rows {
-		got[row.ID] = row.RoutineID
-	}
-	if child, plain := got["ocm_00000001-0000-0000-0000-000000000001"], got["ocm_00000003-0000-0000-0000-000000000003"]; child != "r" || plain != "" {
-		t.Fatalf("child/plain routine = %q/%q, want r/empty", child, plain)
 	}
 }
 

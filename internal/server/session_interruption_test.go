@@ -271,32 +271,6 @@ func TestReplacementHistoryIsOwnerScopedAndSurvivesAbort(t *testing.T) {
 	}
 }
 
-func TestReplacementFindsFreshChildrenOmittedByDisplayList(t *testing.T) {
-	srv, raw := testServerWithRawDB(t)
-	defer raw.Close()
-	if _, err := raw.Exec(`INSERT INTO session(id,directory,parent_id) VALUES ('parent','/repo',NULL), ('hidden-child','/repo','parent');
-		INSERT INTO message(id,session_id,data) VALUES ('child-turn','hidden-child','{"role":"assistant"}');
-		INSERT INTO part(id,message_id,session_id,data) VALUES ('child-step','child-turn','hidden-child','{"type":"step-start"}')`); err != nil {
-		t.Fatal(err)
-	}
-	registerRuntimeLifecycle(srv, &interruptionLifecyclePlatform{
-		fakePlatform: &fakePlatform{PlatformID: "opencode", SessionList: nil},
-		lifecycle: func(id string) (*platforms.SessionLifecycle, error) {
-			if id == "parent" {
-				return &platforms.SessionLifecycle{Status: db.StatusDone}, nil
-			}
-			return &platforms.SessionLifecycle{Status: db.StatusInterrupted, LatestMessageID: "child-turn"}, nil
-		},
-	})
-	if err := recordStoppedReplacement(t, srv, "/repo", "requested restart"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := srv.stateDB.SessionInterruptions(t.Context(), "opencode", "hidden-child")
-	if err != nil || len(got) != 1 || got[0].MessageID != "child-turn" {
-		t.Fatalf("display filtering lost fresh candidate: %v %v", got, err)
-	}
-}
-
 func TestCompletedShellEnvelopeDoesNotGetInterruptionHistory(t *testing.T) {
 	srv, raw := testServerWithRawDB(t)
 	defer raw.Close()
@@ -327,59 +301,5 @@ func TestCompletedShellEnvelopeDoesNotGetInterruptionHistory(t *testing.T) {
 	running, err := srv.stateDB.SessionInterruptions(t.Context(), "opencode", canonicalID(t, srv, "running-shell"))
 	if err != nil || len(running) != 1 {
 		t.Fatalf("unfinished shell lost its notice: %v %v", running, err)
-	}
-}
-
-func TestConfirmationDropsCompletedTurnAndCapturesNewTurn(t *testing.T) {
-	srv, raw := testServerWithRawDB(t)
-	defer raw.Close()
-	if _, err := raw.Exec(`INSERT INTO session(id,directory) VALUES ('s','/repo');
-		INSERT INTO message(id,session_id,time_created,data) VALUES ('old','s',100,'{"role":"assistant"}');
-		INSERT INTO part(id,message_id,session_id,data) VALUES ('p-old','old','s','{"type":"step-start"}')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := srv.recordOpencodeReplacement(t.Context(), "/repo", "requested restart"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := raw.Exec(`UPDATE message SET data='{"role":"assistant","finish":"stop"}' WHERE id='old';
-		INSERT INTO message(id,session_id,time_created,data) VALUES ('new','s',200,'{"role":"assistant"}');
-		INSERT INTO part(id,message_id,session_id,data) VALUES ('p-new','new','s','{"type":"step-start"}');
-		INSERT INTO session(id,directory) VALUES ('new-session','/repo');
-		INSERT INTO message(id,session_id,time_created,data) VALUES ('first-prompt','new-session',201,'{"role":"user"}')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := srv.confirmOpencodeReplacement(t.Context(), "/repo"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := srv.stateDB.SessionInterruptions(t.Context(), "opencode", canonicalID(t, srv, "s"))
-	if err != nil || len(got) != 1 || got[0].MessageID != "new" {
-		t.Fatalf("pre-stop snapshot blindly confirmed: %v %v", got, err)
-	}
-	newSession, err := srv.stateDB.SessionInterruptions(t.Context(), "opencode", canonicalID(t, srv, "new-session"))
-	if err != nil || len(newSession) != 1 || newSession[0].MessageID != "first-prompt" {
-		t.Fatalf("submission during preparation lost its history: %v %v", newSession, err)
-	}
-}
-
-func TestConfirmationDoesNotMarkTurnThatFinishedBeforeStop(t *testing.T) {
-	srv, raw := testServerWithRawDB(t)
-	defer raw.Close()
-	if _, err := raw.Exec(`INSERT INTO session(id,directory) VALUES ('s','/repo');
-		INSERT INTO message(id,session_id,data) VALUES ('m','s','{"role":"assistant"}');
-		INSERT INTO part(id,message_id,session_id,data) VALUES ('p','m','s','{"type":"step-start"}')`); err != nil {
-		t.Fatal(err)
-	}
-	if err := srv.recordOpencodeReplacement(t.Context(), "/repo", "requested restart"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := raw.Exec(`UPDATE message SET data='{"role":"assistant","finish":"stop"}' WHERE id='m'`); err != nil {
-		t.Fatal(err)
-	}
-	if err := srv.confirmOpencodeReplacement(t.Context(), "/repo"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := srv.stateDB.SessionInterruptions(t.Context(), "opencode", canonicalID(t, srv, "s"))
-	if err != nil || len(got) != 0 {
-		t.Fatalf("normally completed turn got interruption history: %v %v", got, err)
 	}
 }

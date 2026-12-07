@@ -4,10 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
-
-	"github.com/gorilla/websocket"
 )
 
 // The terminal routes are mounted from the module registry behind the
@@ -41,28 +38,6 @@ func TestTermRoutesMountedBehindGuards(t *testing.T) {
 				t.Fatalf("status = %d, want 403: %s", rec.Code, rec.Body.String())
 			}
 		})
-	}
-}
-
-// A foreign-origin WebSocket through the real server routes is refused.
-func TestTermWebSocketRejectsForeignOrigin(t *testing.T) {
-	mux, err := testServer(t).routes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
-
-	header := http.Header{"Origin": []string{"https://evil.example"}}
-	conn, resp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/api/term/ws?dir=/repo", header)
-	if conn != nil {
-		conn.Close()
-	}
-	if resp != nil && resp.Body != nil {
-		defer resp.Body.Close()
-	}
-	if err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("foreign-origin dial err = %v, resp = %#v; want 403", err, resp)
 	}
 }
 

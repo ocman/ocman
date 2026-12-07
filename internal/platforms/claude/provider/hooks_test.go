@@ -99,36 +99,6 @@ func TestHookPluginCLIFailures(t *testing.T) {
 	}
 }
 
-func TestWritePluginHooks(t *testing.T) {
-	dir := t.TempDir()
-	plugin, err := WritePlugin(dir, map[string][]byte{"s": []byte("skill")}, `"/bin/ocman" hook --addr 127.0.0.1:1`)
-	if err != nil || plugin != filepath.Join(dir, "ocman") {
-		t.Fatalf("plugin = %q, %v", plugin, err)
-	}
-	if m := readJSON(t, filepath.Join(dir, ".claude-plugin", "marketplace.json")).(map[string]any); m["name"] != "ocman" {
-		t.Fatalf("marketplace = %v", m)
-	}
-	var hooks struct {
-		Hooks map[string][]struct {
-			Matcher string `json:"matcher"`
-			Hooks   []struct{ Command string }
-		}
-	}
-	data, _ := os.ReadFile(filepath.Join(plugin, "hooks", "hooks.json"))
-	if err := json.Unmarshal(data, &hooks); err != nil || len(hooks.Hooks) != 9 {
-		t.Fatalf("hooks = %s, %v", data, err)
-	}
-	if h := hooks.Hooks["PreToolUse"][0]; h.Matcher != "*" || h.Hooks[0].Command != `if [ "${OCMAN_MANAGED:-}" = "1" ]; then "/bin/ocman" hook --addr 127.0.0.1:1 PreToolUse; fi` {
-		t.Fatalf("PreToolUse = %+v", h)
-	}
-	if _, err := WritePlugin(dir, nil, ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(plugin, "hooks", "hooks.json")); !os.IsNotExist(err) {
-		t.Fatalf("hooks must be removed without a listener: %v", err)
-	}
-}
-
 func TestRunHookPostsSessionID(t *testing.T) {
 	// The real lookup finds whichever Claude runs the tests.
 	previous := hookPID

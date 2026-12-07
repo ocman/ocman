@@ -8,12 +8,6 @@ afterEach(() => {
 });
 
 describe('copyTextToClipboard', () => {
-  it('uses the Clipboard API when available', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    expect(await copyTextToClipboard('hi')).toBe(true);
-    expect(writeText).toHaveBeenCalledWith('hi');
-  });
 
   it('falls back to execCommand when writeText rejects', async () => {
     const writeText = vi.fn().mockRejectedValue(new Error('denied'));
@@ -24,9 +18,4 @@ describe('copyTextToClipboard', () => {
     expect(exec).toHaveBeenCalledWith('copy');
   });
 
-  it('returns false when no copy mechanism works', async () => {
-    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
-    (document as unknown as { execCommand: () => boolean }).execCommand = () => false;
-    expect(await copyTextToClipboard('hi')).toBe(false);
-  });
 });

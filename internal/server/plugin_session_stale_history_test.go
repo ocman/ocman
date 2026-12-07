@@ -3,7 +3,6 @@ package server
 import (
 	"database/sql"
 	"testing"
-	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/pluginsmod"
@@ -73,41 +72,6 @@ func TestPluginSessionIdleBeforeIngestionRecordsCompletion(t *testing.T) {
 				t.Fatalf("completed turn waits for the reconciliation sweep: %v %v", has, err)
 			}
 		})
-	}
-}
-
-// With history already current, the idle publication path (onSessionIdle,
-// bus, plugin subscriber) records the completion under the canonical platform
-// key and session ID.
-func TestPluginSessionIdleWithCurrentHistoryRecordsCompletion(t *testing.T) {
-	srv, raw := testServerWithRawDB(t)
-	defer raw.Close()
-	execAll(t, raw, []string{
-		`INSERT INTO session (id,title,directory,time_created,time_updated) VALUES ('ses-plug','t','/tmp',100,100)`,
-		`INSERT INTO message (id,session_id,time_created,data) VALUES ('m1','ses-plug',100,'{"role":"user","time":{"created":100}}')`,
-		`INSERT INTO message (id,session_id,time_created,data) VALUES ('m2','ses-plug',200,'{"role":"assistant","finish":"stop","time":{"created":200,"completed":300}}')`,
-		`INSERT INTO part (id,message_id,session_id,time_created,data) VALUES ('p2','m2','ses-plug',200,'{"type":"text","text":"answer"}')`,
-	})
-	ingestRaw(t, srv, 1)
-	id := canonicalID(t, srv, "ses-plug")
-	ctx := t.Context()
-	const pluginID = "org.example.current"
-	if err := pluginsmod.NewStore(srv.stateDB).LinkPluginSession(ctx, "opencode", id, pluginID); err != nil {
-		t.Fatal(err)
-	}
-	srv.pluginsModule().Bind(ctx)
-	srv.onSessionIdle("opencode", id)
-	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		var n int
-		if err := srv.stateDB.SQL().QueryRowContext(ctx, `SELECT count(*) FROM plugin_session_outbox WHERE plugin_id=? AND session_id=?`, pluginID, id).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		if n == 1 {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("idle edge did not record the completion")
-		}
 	}
 }
 

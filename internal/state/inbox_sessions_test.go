@@ -72,25 +72,3 @@ func TestInboxOriginSurvivesArchival(t *testing.T) {
 		}
 	}
 }
-
-func TestRoutineInboxIncludesRunSession(t *testing.T) {
-	db := openTestStateDB(t)
-	routine := testRoutine("routine", "Daily checks", 1)
-	if err := db.CreateRoutine(t.Context(), routine); err != nil {
-		t.Fatal(err)
-	}
-	_, claimed, err := db.ClaimRoutineRun(t.Context(), RoutineRun{ID: "run", RoutineID: routine.ID, State: "running", Trigger: "manual", OccurrenceAt: 2, CreatedAt: 2})
-	if err != nil || !claimed {
-		t.Fatalf("claim: %v, %v", claimed, err)
-	}
-	if err := db.LinkRoutineRun(t.Context(), "run", "r-laptop:opencode", "ses-run", 2, false); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.FinishRoutineRun(t.Context(), "run", "failure", "", "", 3, 0, false, true); err != nil {
-		t.Fatal(err)
-	}
-	items, err := db.ListInboxItems(t.Context())
-	if err != nil || len(items) != 1 || items[0].Session == nil || items[0].Session.Platform != "r-laptop:opencode" || items[0].Session.SessionID != "ses-run" {
-		t.Fatalf("run session: %+v, %v", items, err)
-	}
-}

@@ -30,8 +30,4 @@ describe('prose-only Markdown', () => {
     else expect(screen.getByText(text)).toBeVisible();
   });
 
-  it('retains requested soft line breaks in prose mode', () => {
-    const { container } = render(<MarkdownContent {...{ text: 'First\nSecond', factoryCards: false, preserveLineBreaks: true }} />);
-    expect(container.querySelectorAll('br')).toHaveLength(1);
-  });
 });

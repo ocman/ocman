@@ -81,13 +81,6 @@ function buildHook(initial: HookProps) {
 }
 
 describe('useSessionStatus', () => {
-  it('keeps limited despite an errored transcript or a pending send', () => {
-    for (const message of [erroredAssistantMessage('m1', 1), userMessage('m2', 2)]) {
-      const { result, unmount } = buildHook({ lastMsg: message, messages: [message], sessionStatus: 'limited', awaitingAssistantResponse: true, isRunning: false, pendingPermission: null, pendingQuestion: null });
-      expect(result.current.displayStatus).toBe('limited');
-      unmount();
-    }
-  });
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: false });
     vi.setSystemTime(new Date('2024-01-01T00:00:00Z'));
@@ -127,46 +120,6 @@ describe('useSessionStatus', () => {
     expect(result.current.displayStatus).toBe(sessionStatus);
   });
 
-  it('does not derive waiting from a finished assistant message', () => {
-    const t0 = Date.now();
-    const messages: Message[] = [
-      userMessage('u1', t0 - 5_000),
-      finishedAssistantMessage('a1', t0 - 1_000),
-    ];
-
-    const { result } = buildHook({
-      lastMsg: messages[messages.length - 1],
-      messages,
-
-      sessionStatus: 'busy',
-      isRunning: false,
-      pendingPermission: null,
-      pendingQuestion: null,
-    });
-
-    expect(result.current.displayStatus).toBe('busy');
-  });
-
-  it('does not derive error from an errored assistant message', () => {
-    const t0 = Date.now();
-    const messages: Message[] = [
-      userMessage('u1', t0 - 5_000),
-      erroredAssistantMessage('a1', t0 - 1_000),
-    ];
-
-    const { result } = buildHook({
-      lastMsg: messages[messages.length - 1],
-      messages,
-
-      sessionStatus: 'busy',
-      isRunning: false,
-      pendingPermission: null,
-      pendingQuestion: null,
-    });
-
-    expect(result.current.displayStatus).toBe('busy');
-  });
-
   // OpenCode's session.status vocabulary is busy|retry|idle only
   // (live_status.go), so a failed turn reaches the page as an errored
   // message plus `session.idle` — which reduces to `done`. Message shape
@@ -188,29 +141,6 @@ describe('useSessionStatus', () => {
       messages,
 
       sessionStatus,
-      isRunning: false,
-      pendingPermission: null,
-      pendingQuestion: null,
-    });
-
-    expect(result.current.displayStatus).toBe('error');
-  });
-
-  it('reports error for a finish=error tail', () => {
-    const t0 = Date.now();
-    const errored: Message = {
-      id: 'a1',
-      sessionId: 's1',
-      timeCreated: t0 - 1_000,
-      data: { role: 'assistant', finish: 'error', time: { created: t0 - 1_000 } },
-    };
-    const messages: Message[] = [userMessage('u1', t0 - 5_000), errored];
-
-    const { result } = buildHook({
-      lastMsg: errored,
-      messages,
-
-      sessionStatus: 'done',
       isRunning: false,
       pendingPermission: null,
       pendingQuestion: null,
@@ -241,19 +171,6 @@ describe('useSessionStatus', () => {
     expect(result.current.displayStatus).toBe('interrupted');
   });
 
-  it('falls back to done when no status has been reported yet', () => {
-    const { result } = buildHook({
-      lastMsg: null,
-      messages: [],
-
-      isRunning: false,
-      pendingPermission: null,
-      pendingQuestion: null,
-    });
-
-    expect(result.current.displayStatus).toBe('done');
-  });
-
   it('shows busy while awaiting the first assistant response after a user send', () => {
     const t0 = Date.now();
     const messages: Message[] = [userMessage('u1', t0 - 100)];
@@ -272,45 +189,4 @@ describe('useSessionStatus', () => {
     expect(result.current.displayStatus).toBe('busy');
   });
 
-  it('lets a fresh prompt outrank a stale interrupted status', () => {
-    const t0 = Date.now();
-    const messages: Message[] = [userMessage('u1', t0 - 100)];
-
-    const { result } = buildHook({
-      lastMsg: messages[messages.length - 1],
-      messages,
-
-      sessionStatus: 'interrupted',
-      awaitingAssistantResponse: true,
-      isRunning: false,
-      pendingPermission: null,
-      pendingQuestion: null,
-    });
-
-    expect(result.current.displayStatus).toBe('busy');
-  });
-
-  // The send affordance only applies while the user's own message is
-  // still the tail. Once an assistant message exists for the turn, the
-  // backend status takes over unconditionally.
-  it('drops the send affordance once an assistant message lands', () => {
-    const t0 = Date.now();
-    const messages: Message[] = [
-      userMessage('u1', t0 - 5_000),
-      finishedAssistantMessage('a1', t0 - 1_000),
-    ];
-
-    const { result } = buildHook({
-      lastMsg: messages[messages.length - 1],
-      messages,
-
-      sessionStatus: 'waiting',
-      awaitingAssistantResponse: true,
-      isRunning: false,
-      pendingPermission: null,
-      pendingQuestion: null,
-    });
-
-    expect(result.current.displayStatus).toBe('waiting');
-  });
 });

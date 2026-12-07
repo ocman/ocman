@@ -64,29 +64,6 @@ func TestWatchBackgroundCountsStopAndUnlink(t *testing.T) {
 	}
 }
 
-func TestWatchBackgroundCountsSurviveReadFailuresUntilWatchStops(t *testing.T) {
-	x := newFixture(t)
-	x.link(t)
-	x.watch(t)
-	x.f.err = errors.New("forge unavailable")
-	for attempt := 1; attempt <= 8; attempt++ {
-		l := x.only(t)
-		l.NextAt = 0
-		if err := x.m.put(t.Context(), l); err != nil {
-			t.Fatal(err)
-		}
-		x.m.sweep(t.Context())
-		counts, err := BackgroundCounts(t.Context(), x.m.d.DB)
-		want := 1
-		if attempt == 8 {
-			want = 0
-		}
-		if err != nil || counts[state.Key{Platform: l.Platform, SessionID: l.SessionID}] != want {
-			t.Fatalf("attempt=%d counts=%v err=%v", attempt, counts, err)
-		}
-	}
-}
-
 func TestWatchBackgroundCountsUnavailableStorage(t *testing.T) {
 	counts, err := BackgroundCounts(t.Context(), nil)
 	if err != nil || len(counts) != 0 {

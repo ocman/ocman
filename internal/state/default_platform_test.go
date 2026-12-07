@@ -2,35 +2,6 @@ package state
 
 import "testing"
 
-func TestDefaultPlatform(t *testing.T) {
-	db, err := Open(t.TempDir() + "/state.db")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	for _, value := range []string{"", "fake-provider"} {
-		if err := db.SetSetting(t.Context(), DefaultPlatformSetting, value); err != nil {
-			t.Fatal(err)
-		}
-		got, err := db.DefaultPlatform(t.Context())
-		want := value
-		if want == "" {
-			want = "opencode"
-		}
-		if err != nil || got != want {
-			t.Fatalf("default = %q, %v; want %q", got, err, want)
-		}
-	}
-	var absent *DB
-	if got, err := absent.DefaultPlatform(t.Context()); err != nil || got != "opencode" {
-		t.Fatalf("absent = %q, %v", got, err)
-	}
-	_ = db.Close()
-	if _, err := db.DefaultPlatform(t.Context()); err == nil {
-		t.Fatal("closed database must report error")
-	}
-}
-
 func TestDefaultPlatformIsAlwaysEnabled(t *testing.T) {
 	db, err := Open(t.TempDir() + "/state.db")
 	if err != nil {

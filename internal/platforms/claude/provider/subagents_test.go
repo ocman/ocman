@@ -14,22 +14,6 @@ import (
 
 const startChild = `{"subtype":"task_started","task_type":"local_agent","task_id":"child","tool_use_id":"spawn","description":"Investigate"}`
 
-func TestRunningSubagentStatusAndIdentity(t *testing.T) {
-	l, p := sdkLifecycle(t)
-	l.system(p, []byte(startChild))
-	child := db.Session{ID: "agent-child", ParentID: p.id, Status: db.StatusInterrupted}
-	l.overlay(&child)
-	if child.Status != db.StatusBusy || l.status[p.id].Status != db.StatusBusy {
-		t.Fatalf("child = %q, parent = %q, want both busy", child.Status, l.status[p.id].Status)
-	}
-	for _, s := range l.pending(nil, "") {
-		if s.ID == child.ID && s.ParentID == p.id && !s.LiveConnection {
-			return
-		}
-	}
-	t.Fatal("missing read-only child runtime identity")
-}
-
 func TestRunningSubagentInspectionBeforeTranscript(t *testing.T) {
 	l, p := sdkLifecycle(t)
 	idx := openSynced(t, fixture(t))

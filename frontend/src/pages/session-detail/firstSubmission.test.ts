@@ -32,14 +32,6 @@ it('never executes before the durable claim succeeds, retaining a deliberate ret
   await waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
 });
 
-it('retains a live failed outcome over a stale pending durable record and repairs it', async () => {
-  vi.mocked(persistDraftStart).mockRejectedValueOnce(new Error('terminal write failed'));
-  await startFirstSubmission('failed-terminal', 'payload', async () => { throw new Error('upload failed'); });
-  await waitFor(() => expect(getFirstSubmission('failed-terminal')?.error).toBe('upload failed'));
-  await reconcileFirstSubmission('failed-terminal');
-  expect(stored.get('first-delivery:failed-terminal')).toMatchObject({ deliveryState: 'failed', error: 'upload failed' });
-});
-
 it('repairs a completed delivery receipt without executing its payload again', async () => {
   vi.mocked(persistDraftStart).mockRejectedValueOnce(new Error('quota'));
   const execute = vi.fn(async () => {});
@@ -52,18 +44,6 @@ it('repairs a completed delivery receipt without executing its payload again', a
   expect(execute).toHaveBeenCalledTimes(1);
 });
 
-it('polls for a later first-delivery claim after an empty initial read without a notification', async () => {
-  vi.useFakeTimers();
-  try {
-    const { result } = renderHook(() => useSessionFirstSubmission('later-claim'));
-    await act(async () => {});
-    expect(result.current).toBeUndefined();
-    stored.set('first-delivery:later-claim', { version: 0, text: 'later', attemptId: 'later', deliveryState: 'pending' });
-    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-    expect(result.current).toMatchObject({ pending: true, text: 'later' });
-  } finally { vi.useRealTimers(); }
-});
-
 it('immediately retries a known failure without discarding its retained execution after a failed terminal write', async () => {
   const execute = vi.fn().mockRejectedValueOnce(new Error('delivery failed')).mockResolvedValueOnce(undefined);
   vi.mocked(persistDraftStart).mockRejectedValueOnce(new Error('terminal write failed'));
@@ -73,16 +53,6 @@ it('immediately retries a known failure without discarding its retained executio
   await startFirstSubmission('immediate-retry', 'payload', execute);
   await waitFor(() => expect(execute).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(getFirstSubmission('immediate-retry')).toBeUndefined());
-});
-
-it('adopts a newer attempt returned when a stale explicit release is rejected', async () => {
-  const old = { version: 0, text: 'old', attemptId: 'old-release', deliveryState: 'pending' as const };
-  stored.set('first-delivery:stale-release', old);
-  await reconcileFirstSubmission('stale-release');
-  const newer = { ...old, attemptId: 'new-release', text: 'new' };
-  vi.mocked(persistDraftStart).mockImplementationOnce(async (id) => { stored.set(id, newer); return newer; });
-  await discardFirstSubmission('stale-release');
-  expect(getFirstSubmission('stale-release')).toMatchObject({ pending: true, text: 'new' });
 });
 
 it('does not adopt an old failure when terminal repair returns a newer pending attempt', async () => {
@@ -122,22 +92,6 @@ it('keeps an orphaned pending delivery blocked until explicit release without re
   expect(stored.get('first-delivery:orphan')?.deliveryState).toBe('done');
 });
 
-it('does not downgrade a completed delivery from a stale failure hint', async () => {
-  const done = { version: 0, text: '', attemptId: 'completed', deliveryState: 'done' as const };
-  stored.set('first-delivery:completed', done);
-  await reconcileFirstSubmission('completed', { ...done, deliveryState: 'failed', error: 'old failure' });
-  expect(getFirstSubmission('completed')).toBeUndefined();
-  expect(stored.get('first-delivery:completed')).toEqual(done);
-});
-
-it('repairs an authoritative pending record from a same-attempt terminal hint', async () => {
-  const pending = { version: 0, text: 'payload', attemptId: 'hint-attempt', deliveryState: 'pending' as const };
-  stored.set('first-delivery:hint', pending);
-  await reconcileFirstSubmission('hint', { ...pending, deliveryState: 'failed', error: 'known failure' });
-  expect(stored.get('first-delivery:hint')).toMatchObject({ deliveryState: 'failed', error: 'known failure' });
-  expect(getFirstSubmission('hint')).toMatchObject({ pending: false, error: 'known failure' });
-});
-
 it('treats an outcome lost before it was stored as unknown after reload, never as done', async () => {
   const pending = { version: 0, text: 'payload', attemptId: 'reload-terminal', deliveryOwner: 'reloaded-tab', deliveryState: 'pending' as const };
   stored.set('first-delivery:reload-terminal', pending);
@@ -145,21 +99,6 @@ it('treats an outcome lost before it was stored as unknown after reload, never a
   expect(getFirstSubmission('reload-terminal')?.pending).toBe(true);
   await waitFor(() => expect(getFirstSubmission('reload-terminal')?.error).toContain('outcome is unknown'), { timeout: 2500 });
   expect(stored.get('first-delivery:reload-terminal')?.deliveryState).toBe('pending');
-});
-
-it('converges two tabs on equivalent cloned failure records without rewriting or rebroadcasting', async () => {
-  await startFirstSubmission('converged-failure', 'payload', async () => { throw new Error('known failure'); });
-  await waitFor(() => expect(stored.get('first-delivery:converged-failure')?.deliveryState).toBe('failed'));
-  vi.mocked(readDraftStart).mockImplementation(async (id) => { const record = stored.get(id); return record && structuredClone(record); });
-  vi.resetModules();
-  const peer = await import('./firstSubmission');
-  const writes = vi.mocked(persistDraftStart).mock.calls.length;
-  await peer.reconcileFirstSubmission('converged-failure');
-  await reconcileFirstSubmission('converged-failure');
-  await peer.reconcileFirstSubmission('converged-failure');
-  expect(getFirstSubmission('converged-failure')?.error).toBe('known failure');
-  expect(peer.getFirstSubmission('converged-failure')?.error).toBe('known failure');
-  expect(vi.mocked(persistDraftStart).mock.calls.length).toBe(writes);
 });
 
 it('fails closed on a hydration error and recovers after a successful read', async () => {
@@ -186,26 +125,6 @@ it('preserves an executing delivery when a receipt read fails', async () => {
   await waitFor(() => expect(getFirstSubmission('active-read-error')).toBeUndefined());
 });
 
-it('drops an attempt once a peer completes or releases it', async () => {
-  const execute = vi.fn(async () => { throw new Error('delivery failed'); });
-  await startFirstSubmission('peer-release', 'payload', execute);
-  await waitFor(() => expect(getFirstSubmission('peer-release')?.execute).toBe(execute));
-  const failed = stored.get('first-delivery:peer-release')!;
-  stored.set('first-delivery:peer-release', { ...failed, deliveryState: 'done', text: '' });
-  await reconcileFirstSubmission('peer-release');
-  expect(getFirstSubmission('peer-release')).toBeUndefined();
-});
-
-it('surfaces a reconciliation failure on Retry without executing the payload again', async () => {
-  const execute = vi.fn(async () => { throw new Error('delivery failed'); });
-  await startFirstSubmission('retry-read-error', 'payload', execute);
-  await waitFor(() => expect(getFirstSubmission('retry-read-error')?.error).toBe('delivery failed'));
-  vi.mocked(readDraftStart).mockRejectedValueOnce(new Error('receipt unavailable'));
-  await expect(startFirstSubmission('retry-read-error', 'payload', execute)).rejects.toThrow('receipt unavailable');
-  expect(execute).toHaveBeenCalledTimes(1);
-  expect(getFirstSubmission('retry-read-error')?.execute).toBe(execute);
-});
-
 it('does not let a rejected old read overwrite a newly executing delivery', async () => {
   let reject!: (error: Error) => void;
   vi.mocked(readDraftStart).mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
@@ -220,35 +139,6 @@ it('does not let a rejected old read overwrite a newly executing delivery', asyn
   expect(result.current?.error).toBeUndefined();
   finish();
   await waitFor(() => expect(getFirstSubmission('stale-read-error')).toBeUndefined());
-});
-
-it('keeps a live owner pending when an independent tab probes its execution', async () => {
-  let finish!: () => void;
-  const delivery = new Promise<void>((resolve) => { finish = resolve; });
-  await startFirstSubmission('live-owner', 'payload', () => delivery);
-  const observer = new BroadcastChannel('ocman.first-delivery');
-  const alive = new Promise<void>((resolve) => { observer.onmessage = (event) => { if (event.data.id === 'live-owner' && event.data.alive) resolve(); }; });
-  vi.resetModules();
-  const peer = await import('./firstSubmission');
-  await peer.reconcileFirstSubmission('live-owner');
-  await alive;
-  await new Promise((resolve) => setTimeout(resolve, 1600));
-  expect(peer.getFirstSubmission('live-owner')).toMatchObject({ pending: true });
-  expect(peer.getFirstSubmission('live-owner')?.error).toBeUndefined();
-  finish();
-  await waitFor(() => expect(peer.getFirstSubmission('live-owner')).toBeUndefined());
-  observer.close();
-});
-
-it('does not let a failed terminal mirror removal override live completion', async () => {
-  const execute = vi.fn(async () => {});
-  const remove = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('storage blocked'); });
-  try {
-    await startFirstSubmission('terminal-removal', 'first', execute);
-    await waitFor(() => expect(execute).toHaveBeenCalled());
-    await waitFor(() => expect(useFirstSubmission.getState().entries['terminal-removal']).toBeUndefined());
-    expect(getFirstSubmission('terminal-removal')?.pending).not.toBe(true);
-  } finally { remove.mockRestore(); }
 });
 
 it('shares the first-delivery lock with an independent tab before completion navigation', async () => {

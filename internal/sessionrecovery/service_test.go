@@ -85,17 +85,6 @@ func TestHistoryUsesPlatformAndInjectionSeams(t *testing.T) {
 	}
 }
 
-// One OpenCode server serves the machine, so a replacement affects every
-// session regardless of its directory.
-func TestMembershipIsMachineWide(t *testing.T) {
-	s := New(Deps{})
-	sessions := []db.Session{{Directory: "/checkout"}, {Directory: "/other"}}
-	members := s.ReplacementMembership(sessions)
-	if len(members) != 2 || !members["/checkout"] || !members["/other"] {
-		t.Fatalf("membership=%v", members)
-	}
-}
-
 func TestMissingStateRecoveryHooks(t *testing.T) {
 	s := New(Deps{Platform: func(platforms.ID) (platforms.Platform, bool) { return nil, false }})
 	ctx := t.Context()

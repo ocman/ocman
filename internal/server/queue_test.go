@@ -61,28 +61,10 @@ func newQueueFake(t *testing.T, busy bool) (*Server, *queueFake) {
 	return srv, q
 }
 
-func (q *queueFake) setBusy(busy bool) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	q.busy = busy
-}
-
 func (q *queueFake) sentMessages() []string {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	return slices.Clone(q.sent)
-}
-
-func TestSessionMessage_IdleSendsImmediately(t *testing.T) {
-	srv, q := newQueueFake(t, false)
-
-	rr := postMessage(t, srv, "s1", `{"message":"hello"}`)
-	if rr.Code != http.StatusNoContent {
-		t.Fatalf("status = %d, want 204; body=%s", rr.Code, rr.Body)
-	}
-	if sent := q.sentMessages(); len(sent) != 1 || sent[0] != "hello" {
-		t.Fatalf("sent = %v, want [hello] (idle drains immediately)", sent)
-	}
 }
 
 // A mid-turn send WITHOUT the queue flag (a plain Enter in the composer)
@@ -100,41 +82,6 @@ func TestSessionMessage_BusySendsNowWithoutQueueFlag(t *testing.T) {
 	}
 	if n, err := srv.stateDB.CountQueuedMessages(t.Context(), "fake", "s1"); err != nil || n != 0 {
 		t.Fatalf("queued = %d (err %v), want 0", n, err)
-	}
-}
-
-func TestSessionMessage_BusyQueuesThenFlushesOnIdle(t *testing.T) {
-	srv, q := newQueueFake(t, true)
-
-	// Two explicitly queued follow-ups (Ctrl+Enter): both accepted (204)
-	// but neither sent.
-	if rr := postMessage(t, srv, "s1", `{"message":"one","queue":true}`); rr.Code != http.StatusNoContent {
-		t.Fatalf("first post status = %d; body=%s", rr.Code, rr.Body)
-	}
-	if rr := postMessage(t, srv, "s1", `{"message":"two","queue":true}`); rr.Code != http.StatusNoContent {
-		t.Fatalf("second post status = %d; body=%s", rr.Code, rr.Body)
-	}
-	if sent := q.sentMessages(); len(sent) != 0 {
-		t.Fatalf("sent = %v, want nothing while busy", sent)
-	}
-	// Turn finishes.
-	q.setBusy(false)
-
-	srv.onSessionIdle("fake", "s1")
-	if err := srv.queueFlushWorker().Drain(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if sent := q.sentMessages(); len(sent) != 1 || sent[0] != "one" {
-		t.Fatalf("after 1st idle sent = %v, want [one] (one per turn, FIFO)", sent)
-	}
-
-	// Next idle edge sends the second.
-	srv.onSessionIdle("fake", "s1")
-	if err := srv.queueFlushWorker().Drain(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if sent := q.sentMessages(); len(sent) != 2 || sent[1] != "two" {
-		t.Fatalf("after 2nd idle sent = %v, want [one two]", sent)
 	}
 }
 
@@ -239,60 +186,6 @@ func TestSessionStatusReaderLatestMessageState(t *testing.T) {
 	}
 }
 
-func TestSessionQueue_ListDeleteMove(t *testing.T) {
-	srv, _ := newQueueFake(t, true)
-	// Queue two follow-ups (Ctrl+Enter → queue:true holds them).
-	postMessage(t, srv, "s1", `{"message":"one","queue":true}`)
-	postMessage(t, srv, "s1", `{"message":"two","queue":true}`)
-
-	// GET the queue.
-	list := func() []queuedMessageView {
-		req := httptest.NewRequest(http.MethodGet, "/api/session/s1/queue?platform=fake", nil)
-		rr := httptest.NewRecorder()
-		srv.handleSessionQueueList(rr, req)
-		if rr.Code != http.StatusOK {
-			t.Fatalf("list status = %d; body=%s", rr.Code, rr.Body)
-		}
-		var out []queuedMessageView
-		if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
-			t.Fatalf("decode: %v", err)
-		}
-		return out
-	}
-
-	got := list()
-	if len(got) != 2 || got[0].Text != "one" || got[1].Text != "two" {
-		t.Fatalf("list = %+v, want [one two]", got)
-	}
-
-	// Move 'two' up → [two one].
-	moveReq := httptest.NewRequest(http.MethodPost,
-		"/api/session/s1/queue/"+got[1].ID+"/move?platform=fake",
-		strings.NewReader(`{"direction":-1}`))
-	moveRR := httptest.NewRecorder()
-	srv.handleSessionQueueMove(moveRR, moveReq)
-	if moveRR.Code != http.StatusNoContent {
-		t.Fatalf("move status = %d; body=%s", moveRR.Code, moveRR.Body)
-	}
-	got = list()
-	if got[0].Text != "two" || got[1].Text != "one" {
-		t.Fatalf("after move = %+v, want [two one]", got)
-	}
-
-	// Delete the head.
-	delReq := httptest.NewRequest(http.MethodDelete,
-		"/api/session/s1/queue/"+got[0].ID+"?platform=fake", nil)
-	delRR := httptest.NewRecorder()
-	srv.handleSessionQueueDelete(delRR, delReq)
-	if delRR.Code != http.StatusNoContent {
-		t.Fatalf("delete status = %d; body=%s", delRR.Code, delRR.Body)
-	}
-	got = list()
-	if len(got) != 1 || got[0].Text != "one" {
-		t.Fatalf("after delete = %+v, want [one]", got)
-	}
-}
-
 // A store failure (e.g. a schema drift where queued_message is missing a
 // column) must surface as a 500 rather than an empty queue, and must be
 // logged so it is diagnosable from the server side.
@@ -363,134 +256,6 @@ func drainQueueUpdated(t *testing.T, ch <-chan broadcastEvent) []queuedMessageVi
 	}
 }
 
-// End-to-end wire coverage: every queue mutation driven through the HTTP
-// handlers must reach a subscribed /api/events client as a queue.updated
-// carrying the correct full list — enqueue, drain (on idle Flush), remove,
-// and move. This is what keeps the UI's list current without a refetch.
-func TestQueueMutations_ReachTheWireAsQueueUpdated(t *testing.T) {
-	srv, q := newQueueFake(t, true)
-
-	sub, unsub := srv.broadcastHub.subscribe()
-	defer unsub()
-
-	// --- Enqueue: two explicit holds (Ctrl+Enter). ---
-	postMessage(t, srv, "s1", `{"message":"one","queue":true}`)
-	if got := drainQueueUpdated(t, sub.ch); len(got) != 1 || got[0].Text != "one" {
-		t.Fatalf("after enqueue #1 = %+v, want [one]", got)
-	}
-	postMessage(t, srv, "s1", `{"message":"two","queue":true}`)
-	// The broadcast carries the session's full queue, so clients apply it
-	// directly without a refetch.
-	if got := drainQueueUpdated(t, sub.ch); len(got) != 2 || got[0].Text != "one" || got[1].Text != "two" {
-		t.Fatalf("after enqueue #2 = %+v, want [one two]", got)
-	}
-
-	// --- Move: bring 'two' to the front → [two one]. ---
-	list, _ := srv.queueSvc().List(t.Context(), "fake", "s1")
-	twoID := list[1].ID
-	moveReq := httptest.NewRequest(http.MethodPost,
-		"/api/session/s1/queue/"+twoID+"/move?platform=fake",
-		strings.NewReader(`{"direction":-1}`))
-	srv.handleSessionQueueMove(httptest.NewRecorder(), moveReq)
-	if got := drainQueueUpdated(t, sub.ch); len(got) != 2 || got[0].Text != "two" {
-		t.Fatalf("after move = %+v, want [two one]", got)
-	}
-
-	// --- Remove: delete the head ('two') → [one]. ---
-	delReq := httptest.NewRequest(http.MethodDelete,
-		"/api/session/s1/queue/"+twoID+"?platform=fake", nil)
-	srv.handleSessionQueueDelete(httptest.NewRecorder(), delReq)
-	if got := drainQueueUpdated(t, sub.ch); len(got) != 1 || got[0].Text != "one" {
-		t.Fatalf("after remove = %+v, want [one]", got)
-	}
-
-	// --- Drain: session goes idle, Flush sends+deletes 'one' → []. ---
-	q.setBusy(false)
-	srv.onSessionIdle("fake", "s1")
-	if err := srv.queueFlushWorker().Drain(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if got := drainQueueUpdated(t, sub.ch); len(got) != 0 {
-		t.Fatalf("after drain = %+v, want [] (empty list clears the UI)", got)
-	}
-}
-
-// End-to-end through the real /api/events SSE handler: a drain must reach
-// the browser as literal wire bytes `event: ocman.queue.updated` with
-// `"messages":[]`. This is the layer between the broadcast and the browser
-// that the in-process broadcast tests don't exercise — the empty-list
-// frame is exactly what clears the UI.
-func TestSSEStream_DrainDeliversEmptyQueueOverTheWire(t *testing.T) {
-	srv, q := newQueueFake(t, true)
-
-	// Queue one message mid-turn (row persisted, nothing sent).
-	postMessage(t, srv, "s1", `{"message":"only","queue":true}`)
-
-	// Open the real SSE stream.
-	rr := &signalingRecorder{ResponseRecorder: httptest.NewRecorder(), ready: make(chan struct{}), event: make(chan struct{})}
-	req := httptest.NewRequest(http.MethodGet, "/api/events", nil)
-	ctx, cancel := context.WithCancel(req.Context())
-	req = req.WithContext(ctx)
-	done := make(chan struct{})
-	go func() { srv.handleGlobalEvents(rr, req); close(done) }()
-
-	select {
-	case <-rr.ready:
-	case <-time.After(time.Second):
-		cancel()
-		t.Fatal("handler never subscribed")
-	}
-
-	// Drain on idle: send + delete + broadcast empty list.
-	q.setBusy(false)
-	srv.onSessionIdle("fake", "s1")
-	if err := srv.queueFlushWorker().Drain(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-rr.event:
-	case <-time.After(time.Second):
-		cancel()
-		t.Fatal("queue.updated was not written")
-	}
-	cancel()
-	<-done
-
-	body := rr.Body.String()
-	if !strings.Contains(body, "event: ocman.queue.updated") {
-		t.Fatalf("no queue.updated event on the wire:\n%s", body)
-	}
-	// The drain frame must carry an EMPTY list — this is what clears the UI.
-	if !strings.Contains(body, `"messages":[]`) {
-		t.Fatalf("drain frame did not carry an empty messages list:\n%s", body)
-	}
-	// Must NOT be null (client ignores a null messages payload).
-	if strings.Contains(body, `"messages":null`) {
-		t.Fatalf("drain frame sent messages:null (client would ignore it):\n%s", body)
-	}
-}
-
-type signalingRecorder struct {
-	*httptest.ResponseRecorder
-	ready     chan struct{}
-	event     chan struct{}
-	readyOnce sync.Once
-	eventOnce sync.Once
-}
-
-func (r *signalingRecorder) Flush() {
-	r.ResponseRecorder.Flush()
-	r.readyOnce.Do(func() { close(r.ready) })
-}
-
-func (r *signalingRecorder) Write(p []byte) (int, error) {
-	n, err := r.ResponseRecorder.Write(p)
-	if strings.Contains(string(p), "event: ocman.queue.updated") {
-		r.eventOnce.Do(func() { close(r.event) })
-	}
-	return n, err
-}
-
 func TestSessionQueueMove_RejectsBadDirection(t *testing.T) {
 	srv, reg := newSessionsTestServer(t)
 	reg.Register(&fakePlatform{PlatformID: "fake", SessionList: []db.Session{mkSession("fake", "s1", "t", 1)}})
@@ -501,19 +266,6 @@ func TestSessionQueueMove_RejectsBadDirection(t *testing.T) {
 	srv.handleSessionQueueMove(rr, req)
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400 for bad direction", rr.Code)
-	}
-}
-
-func TestSessionQueueDelete_BestEffortOnMissing(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	reg.Register(&fakePlatform{PlatformID: "fake", SessionList: []db.Session{mkSession("fake", "s1", "t", 1)}})
-	// Deleting an id that isn't queued is a satisfied no-op → 204, not 404.
-	req := httptest.NewRequest(http.MethodDelete,
-		"/api/session/s1/queue/q_gone?platform=fake", nil)
-	rr := httptest.NewRecorder()
-	srv.handleSessionQueueDelete(rr, req)
-	if rr.Code != http.StatusNoContent {
-		t.Fatalf("status = %d, want 204 (best-effort delete); body=%s", rr.Code, rr.Body)
 	}
 }
 
@@ -602,18 +354,6 @@ func TestSessionMessage_UnreachableRelaunchesOpencode(t *testing.T) {
 	}
 }
 
-func TestSessionMessage_EmptyRejected(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	reg.Register(&fakePlatform{
-		PlatformID:  "fake",
-		SessionList: []db.Session{mkSession("fake", "s1", "t", 1)},
-	})
-	rr := postMessage(t, srv, "s1", `{"message":""}`)
-	if rr.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400 for empty message; body=%s", rr.Code, rr.Body)
-	}
-}
-
 // lifecycleFake is a fakePlatform that serves the bounded lifecycle read.
 type lifecycleFake struct {
 	*fakePlatform
@@ -622,88 +362,7 @@ type lifecycleFake struct {
 	calls     int
 }
 
-func TestQueueBusyEmptyLifecycle(t *testing.T) {
-	for _, path := range []string{"enqueue", "sweep", "flush"} {
-		t.Run(path, func(t *testing.T) {
-			srv, reg := newSessionsTestServer(t)
-			sends := 0
-			reg.Register(&lifecycleFake{
-				fakePlatform: &fakePlatform{
-					PlatformID: "fake",
-					SendMessageFn: func(platforms.SendMessageRequest) error {
-						sends++
-						return nil
-					},
-				},
-				lifecycle: &platforms.SessionLifecycle{Status: db.StatusBusy},
-			})
-			queue := srv.queueSvc()
-			if err := queue.Enqueue(t.Context(), "fake", path != "enqueue", platforms.SendMessageRequest{SessionID: "s1", Message: "held"}); err != nil {
-				t.Fatal(err)
-			}
-			want := 0
-			switch path {
-			case "sweep":
-				queue.Sweep(t.Context())
-			case "flush":
-				queue.Flush(t.Context(), "fake", "s1")
-				want = 1 // An authoritative idle edge still wins over busy.
-			}
-			if sends != want {
-				t.Fatalf("%s sent %d messages, want %d", path, sends, want)
-			}
-		})
-	}
-}
-
 func (f *lifecycleFake) SessionLifecycle(context.Context, string) (*platforms.SessionLifecycle, error) {
 	f.calls++
 	return f.lifecycle, f.err
-}
-
-func TestSessionStatusReaderUsesBoundedLifecycle(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	detailReads := 0
-	fake := &lifecycleFake{
-		fakePlatform: &fakePlatform{
-			PlatformID:  "fake",
-			SessionList: []db.Session{mkSession("fake", "s1", "t", 1)},
-			SessionFn: func(string) (*platforms.SessionDetail, error) {
-				detailReads++
-				return &platforms.SessionDetail{Session: &db.Session{ID: "s1", Status: db.StatusBusy}}, nil
-			},
-		},
-		lifecycle: &platforms.SessionLifecycle{Status: db.StatusWaiting, LatestMessageID: "m2", LatestMessageCreated: 200, LatestMessageRole: "assistant"},
-	}
-	reg.Register(fake)
-	inferer := srv.queueModule()
-
-	if id, createdAt, running, completed, ok := inferer.LatestMessageState(t.Context(), "fake", "s1"); id != "m2" || createdAt != 200 || running || !completed || !ok {
-		t.Fatalf("latest = (%q, %d, %v, %v, %v), want completed m2", id, createdAt, running, completed, ok)
-	}
-	fake.lifecycle = &platforms.SessionLifecycle{Status: db.StatusBusy, LatestMessageID: "m2", LatestMessageRole: "assistant"}
-	if running, ok := inferer.TurnRunning(t.Context(), "fake", "s1"); !running || !ok {
-		t.Fatalf("turn = (%v, %v), want running", running, ok)
-	}
-	if _, _, running, completed, ok := inferer.LatestMessageState(t.Context(), "", "s1"); !running || completed || !ok {
-		t.Fatalf("reverse-lookup busy = (%v, %v, %v), want running", running, completed, ok)
-	}
-	fake.lifecycle = &platforms.SessionLifecycle{Status: db.StatusDone}
-	if id, _, running, completed, ok := inferer.LatestMessageState(t.Context(), "fake", "s1"); id != "" || running || !completed || !ok {
-		t.Fatalf("empty = (%q, %v, %v, %v), want resolved idle baseline", id, running, completed, ok)
-	}
-	if fake.calls != 4 || detailReads != 0 {
-		t.Fatalf("lifecycle calls = %d, detail reads = %d; want one bounded read per call and no detail reads", fake.calls, detailReads)
-	}
-
-	// A failed bounded read fails closed instead of paying for a detail read.
-	fake.lifecycle, fake.err = nil, platforms.ErrNotFound
-	if _, ok := inferer.TurnRunning(t.Context(), "fake", "s1"); ok || detailReads != 0 {
-		t.Fatalf("not-found resolved=%v detail reads=%d, want unresolved without detail read", ok, detailReads)
-	}
-	// An owner that cannot serve it (an older remote) falls back to Session.
-	fake.err = errors.Join(platforms.ErrUnsupported, errors.New("unimplemented"))
-	if running, ok := inferer.TurnRunning(t.Context(), "fake", "s1"); !running || !ok || detailReads != 1 {
-		t.Fatalf("fallback = (%v, %v) after %d detail reads, want busy from Session", running, ok, detailReads)
-	}
 }

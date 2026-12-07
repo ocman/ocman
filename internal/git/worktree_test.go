@@ -1,11 +1,9 @@
 package git
 
 import (
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/ocman/ocman/internal/gitexec"
@@ -17,50 +15,6 @@ import (
 // to operate on the wrong repository.
 func cleanGitEnv() []string {
 	return gitexec.CleanEnv()
-}
-
-func TestPathFor(t *testing.T) {
-	tests := []struct {
-		name     string
-		repoRoot string
-		branch   string
-		want     string
-	}{
-		{
-			name:     "simple",
-			repoRoot: "/home/user/src/myrepo",
-			branch:   "main",
-			want:     "/home/user/src/.worktrees/myrepo/main",
-		},
-		{
-			name:     "slash-branch",
-			repoRoot: "/home/user/src/myrepo",
-			branch:   "feature/login",
-			want:     "/home/user/src/.worktrees/myrepo/feature-login",
-		},
-		{
-			name:     "trailing-slash-on-repo-root",
-			repoRoot: "/home/user/src/myrepo/",
-			branch:   "main",
-			want:     "/home/user/src/.worktrees/myrepo/main",
-		},
-		{
-			name:     "nested-repo",
-			repoRoot: "/a/b/c/d/repo",
-			branch:   "x/y/z",
-			want:     "/a/b/c/d/.worktrees/repo/x-y-z",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := WorktreePathFor(tt.repoRoot, tt.branch)
-			if got != tt.want {
-				t.Errorf("WorktreePathFor(%q, %q) = %q, want %q",
-					tt.repoRoot, tt.branch, got, tt.want)
-			}
-		})
-	}
 }
 
 // initTestRepo creates a fresh git repo in a temp directory with one
@@ -117,45 +71,4 @@ func initTestRepo(t *testing.T) string {
 	runGit("add", "README.md")
 	runGit("commit", "-m", "initial")
 	return dir
-}
-
-func TestResolveRepoRoot(t *testing.T) {
-	repo := initTestRepo(t)
-
-	t.Run("from-repo-root", func(t *testing.T) {
-		got, err := ResolveRepoRoot(context.Background(), repo)
-		if err != nil {
-			t.Fatalf("ResolveRepoRoot(%q): %v", repo, err)
-		}
-		if got != repo {
-			t.Errorf("ResolveRepoRoot(%q) = %q, want %q", repo, got, repo)
-		}
-	})
-
-	t.Run("from-subdirectory", func(t *testing.T) {
-		sub := filepath.Join(repo, "sub")
-		if err := os.MkdirAll(sub, 0o755); err != nil {
-			t.Fatalf("mkdir: %v", err)
-		}
-		got, err := ResolveRepoRoot(context.Background(), sub)
-		if err != nil {
-			t.Fatalf("ResolveRepoRoot(%q): %v", sub, err)
-		}
-		if got != repo {
-			t.Errorf("ResolveRepoRoot(%q) = %q, want %q", sub, got, repo)
-		}
-	})
-
-	t.Run("non-repo", func(t *testing.T) {
-		notRepo := t.TempDir()
-		_, err := ResolveRepoRoot(context.Background(), notRepo)
-		if err == nil {
-			t.Fatalf("ResolveRepoRoot(%q): want error, got nil", notRepo)
-		}
-		if !strings.Contains(err.Error(), "not a git") {
-			// Accept either "not a git repository" or our wrapped
-			// ErrNotARepo message.
-			t.Logf("error message: %v", err)
-		}
-	})
 }

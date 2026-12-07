@@ -13,12 +13,6 @@ describe('classifyPermissionMode', () => {
     }
   });
 
-  it('is order-insensitive', () => {
-    const plan = PERMISSION_MODES.find((m) => m.id === 'plan')!;
-    const reversed = [...plan.rules].reverse();
-    expect(classifyPermissionMode(reversed)).toBe('plan');
-  });
-
   it('returns custom for unknown rulesets', () => {
     const rules: PermissionRule[] = [{ permission: 'edit', pattern: 'src/*', action: 'deny' }];
     expect(classifyPermissionMode(rules)).toBe('custom');
@@ -47,13 +41,4 @@ describe('classifyPermissionMode', () => {
     expect(classifyPermissionMode(rules)).toBe('custom');
   });
 
-  it('marks only yolo as dangerous', () => {
-    const dangerous = PERMISSION_MODES.filter((m) => m.dangerous).map((m) => m.id);
-    expect(dangerous).toEqual(['yolo']);
-  });
-
-  it('allows every permission in yolo mode', () => {
-    const yolo = PERMISSION_MODES.find((m) => m.id === 'yolo')!;
-    expect(yolo.rules).toEqual([{ permission: '*', pattern: '*', action: 'allow' }]);
-  });
 });

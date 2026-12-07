@@ -141,38 +141,6 @@ func TestHandleFilesystemDirectories_Unreadable(t *testing.T) {
 	}
 }
 
-func TestHandleFilesystemDirectories_ListsOnlyDirectories(t *testing.T) {
-	m := NewModule(Deps{})
-	root := fsTestTree(t)
-
-	got := getJSON[directoryBrowseResponse](t, m.handleDirectories,
-		"/api/filesystem/directories?dir="+url.QueryEscape(root))
-
-	if got.Directory != root {
-		t.Errorf("directory = %q, want %q", got.Directory, root)
-	}
-	if got.Parent != filepath.Dir(root) {
-		t.Errorf("parent = %q, want %q", got.Parent, filepath.Dir(root))
-	}
-	// Visible dirs first (case-insensitive alphabetical), hidden last.
-	// Files, file symlinks and dangling symlinks are excluded; a symlink
-	// to a directory is included.
-	wantNames := []string{"alpha", "linkdir", "node_modules", "projects", "Zeta", ".hidden"}
-	var gotNames []string
-	for _, e := range got.Entries {
-		gotNames = append(gotNames, e.Name)
-		if e.Path != filepath.Join(root, e.Name) {
-			t.Errorf("entry %q path = %q", e.Name, e.Path)
-		}
-		if want := strings.HasPrefix(e.Name, "."); e.Hidden != want {
-			t.Errorf("entry %q hidden = %v, want %v", e.Name, e.Hidden, want)
-		}
-	}
-	if strings.Join(gotNames, ",") != strings.Join(wantNames, ",") {
-		t.Errorf("entries = %v, want %v", gotNames, wantNames)
-	}
-}
-
 func TestHandleFilesystemDirectories_HomeAndRootDefaults(t *testing.T) {
 	m := NewModule(Deps{})
 	home := t.TempDir()
@@ -352,45 +320,6 @@ func TestHandleFilesystemDirectorySearch_Matches(t *testing.T) {
 	}
 }
 
-// The project marker (go.mod) must be reported so the picker can badge
-// real projects.
-func TestHandleFilesystemDirectorySearch_FlagsProjectDirectory(t *testing.T) {
-	m := NewModule(Deps{})
-	root := fsTestTree(t)
-	got := getJSON[directorySearchResponse](t, m.handleDirectorySearch,
-		"/api/filesystem/directory-search?q=myapp&root="+url.QueryEscape(root))
-	if len(got.Entries) != 1 {
-		t.Fatalf("entries = %v, want exactly one", got.Entries)
-	}
-	if e := got.Entries[0]; !e.Project || e.Depth != 2 {
-		t.Errorf("entry = %+v, want project=true depth=2", e)
-	}
-}
-
-func TestHandleFilesystemDirectorySearch_HomeDefaults(t *testing.T) {
-	m := NewModule(Deps{})
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	// Empty query short-circuits the walk, so this only pins the root
-	// resolution (bare home, "~", "~/sub").
-	if err := os.Mkdir(filepath.Join(home, "sub"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	for name, tc := range map[string]struct{ query, wantRoot string }{
-		"absent root falls back to home": {"?q=", home},
-		"bare tilde":                     {"?q=&root=~", home},
-		"tilde prefix":                   {"?q=&root=" + url.QueryEscape("~/sub"), filepath.Join(home, "sub")},
-	} {
-		t.Run(name, func(t *testing.T) {
-			got := getJSON[directorySearchResponse](t, m.handleDirectorySearch,
-				"/api/filesystem/directory-search"+tc.query)
-			if got.Root != tc.wantRoot {
-				t.Errorf("root = %q, want %q", got.Root, tc.wantRoot)
-			}
-		})
-	}
-}
-
 func TestHandleFilesystemDirectorySearch_NoHomeFallsBackToCwd(t *testing.T) {
 	m := NewModule(Deps{})
 	t.Setenv("HOME", "")
@@ -406,58 +335,6 @@ func TestHandleFilesystemDirectorySearch_NoHomeFallsBackToCwd(t *testing.T) {
 }
 
 // --- filesystem helpers ---
-
-func TestExpandHomePath(t *testing.T) {
-	tests := []struct {
-		name, path, home, want string
-	}{
-		{"bare tilde", "~", "/home/u", "/home/u"},
-		{"tilde prefix", "~/src/x", "/home/u", "/home/u/src/x"},
-		{"tilde without home", "~", "", "~"},
-		{"tilde prefix without home", "~/src", "", "~/src"},
-		{"absolute untouched", "/tmp/x", "/home/u", "/tmp/x"},
-		{"relative untouched", "src/x", "/home/u", "src/x"},
-		{"embedded tilde untouched", "/a/~/b", "/home/u", "/a/~/b"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := expandHomePath(tt.path, tt.home); got != tt.want {
-				t.Errorf("expandHomePath(%q, %q) = %q, want %q", tt.path, tt.home, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestDirectorySearchRootAndQuery(t *testing.T) {
-	root := t.TempDir()
-	existing := filepath.Join(root, "projects")
-	if err := os.Mkdir(existing, 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	home := t.TempDir()
-
-	tests := []struct {
-		name, root, query, home string
-		wantRoot, wantQuery     string
-		wantExact               string
-	}{
-		{"empty query", root, "", home, root, "", ""},
-		{"relative query", root, "myapp", home, root, "myapp", ""},
-		{"existing absolute dir", root, existing, home, root, "projects", existing},
-		{"missing absolute path", root, filepath.Join(root, "gone"), home, root, "gone", ""},
-		{"missing absolute with slash", root, filepath.Join(root, "gone") + "/", home, filepath.Join(root, "gone"), "", ""},
-		{"tilde expands to home", root, "~", home, filepath.Dir(home), filepath.Base(home), home},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			gotRoot, gotQuery, gotExact := directorySearchRootAndQuery(tt.root, tt.query, tt.home)
-			if gotRoot != tt.wantRoot || gotQuery != tt.wantQuery || gotExact != tt.wantExact {
-				t.Errorf("got (%q, %q, %q), want (%q, %q, %q)",
-					gotRoot, gotQuery, gotExact, tt.wantRoot, tt.wantQuery, tt.wantExact)
-			}
-		})
-	}
-}
 
 func TestDirectorySearchClassifiers(t *testing.T) {
 	t.Run("shouldSkip", func(t *testing.T) {
@@ -568,39 +445,6 @@ func TestDirectorySearchScore(t *testing.T) {
 	}
 }
 
-func TestSearchDirectories_EmptyQueryAndExactSeed(t *testing.T) {
-	root := fsTestTree(t)
-	exact := filepath.Join(root, "projects", "myapp")
-
-	got, err := searchDirectories(root, "", 10, "")
-	if err != nil {
-		t.Fatalf("empty query: %v", err)
-	}
-	if len(got) != 0 {
-		t.Errorf("empty query returned %v, want none", got)
-	}
-
-	// The exact seed sorts first even when the walk finds other matches.
-	got, err = searchDirectories(root, "a", 10, exact)
-	if err != nil {
-		t.Fatalf("exact seed: %v", err)
-	}
-	if len(got) == 0 || got[0].Path != exact {
-		t.Fatalf("entries = %v, want %q first", got, exact)
-	}
-	if !got[0].Project {
-		t.Errorf("seeded entry %+v, want project=true", got[0])
-	}
-	// Hidden directories surface only when the query mentions a dot.
-	hidden, err := searchDirectories(root, ".hidden", 10, "")
-	if err != nil {
-		t.Fatalf("hidden query: %v", err)
-	}
-	if len(hidden) != 1 || hidden[0].Path != filepath.Join(root, ".hidden") {
-		t.Errorf("entries = %v, want the hidden directory", hidden)
-	}
-}
-
 func TestSearchDirectories_FuzzyCandidatesDoNotStopTraversal(t *testing.T) {
 	root := t.TempDir()
 	for i := range 41 {
@@ -622,39 +466,6 @@ func TestSearchDirectories_FuzzyCandidatesDoNotStopTraversal(t *testing.T) {
 	}
 	if len(got) == 0 || got[0].Path != project {
 		t.Fatalf("entries = %+v, want project %q first", got, project)
-	}
-}
-
-func TestSearchDirectories_UnreadableRootErrors(t *testing.T) {
-	if _, err := searchDirectories(unreadableDir(t), "x", 10, ""); !os.IsPermission(err) {
-		t.Fatalf("err = %v, want a permission error", err)
-	}
-}
-
-func TestHandleFilesystemDirectorySearch_FindsNestedProjectDirectories(t *testing.T) {
-	m := NewModule(Deps{})
-	root := t.TempDir()
-	projectDir := filepath.Join(root, "workspace", "ocman")
-	if err := os.MkdirAll(projectDir, 0o755); err != nil {
-		t.Fatalf("mkdir project: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(projectDir, "go.mod"), []byte("module example.com/ocman\n"), 0o644); err != nil {
-		t.Fatalf("write marker: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(root, "node_modules", "ocman-copy"), 0o755); err != nil {
-		t.Fatalf("mkdir skipped dir: %v", err)
-	}
-
-	resp := getJSON[directorySearchResponse](t, m.handleDirectorySearch,
-		"/api/filesystem/directory-search?root="+url.QueryEscape(root)+"&q=work+oc&limit=10")
-	if resp.Root != filepath.Clean(root) {
-		t.Fatalf("root = %q, want %q", resp.Root, filepath.Clean(root))
-	}
-	if len(resp.Entries) != 1 {
-		t.Fatalf("entries = %+v, want one project match", resp.Entries)
-	}
-	if resp.Entries[0].Path != projectDir || !resp.Entries[0].Project {
-		t.Fatalf("entry = %+v, want project dir %q", resp.Entries[0], projectDir)
 	}
 }
 

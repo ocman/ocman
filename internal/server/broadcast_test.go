@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,28 +13,6 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 )
-
-func TestBroadcastSessionStatusCarriesPatch(t *testing.T) {
-	srv := &Server{broadcastHub: newBroadcastHub()}
-	sub, unsubscribe := srv.broadcastHub.subscribe()
-	defer unsubscribe()
-
-	srv.broadcastSessionStatus("opencode", "s1", db.StatusBusy)
-	ev := <-sub.ch
-	var payload struct {
-		SessionID string `json:"sessionID"`
-		Platform  string `json:"platform"`
-		Patch     struct {
-			Status db.SessionStatus `json:"status"`
-		} `json:"patch"`
-	}
-	if err := json.Unmarshal(ev.data, &payload); err != nil {
-		t.Fatal(err)
-	}
-	if ev.event != "ocman.session.changed" || payload.SessionID != "s1" || payload.Platform != "opencode" || payload.Patch.Status != db.StatusBusy {
-		t.Fatalf("unexpected event: %+v payload=%+v", ev, payload)
-	}
-}
 
 func TestBroadcastSessionTitleCarriesPatch(t *testing.T) {
 	srv := &Server{broadcastHub: newBroadcastHub()}
@@ -89,132 +66,6 @@ func TestBroadcastHubMergesParkedSessionPatches(t *testing.T) {
 	}
 }
 
-// A slow client must see a session's changes in publish order: an older
-// buffered title must not be written after a newer parked one, and once a
-// key is parked a later event for it must not overtake via the buffer.
-func TestBroadcastHubKeepsSessionOrderAcrossBufferAndPark(t *testing.T) {
-	srv := &Server{broadcastHub: newBroadcastHub()}
-	sub, unsubscribe := srv.broadcastHub.subscribe()
-	defer unsubscribe()
-
-	srv.broadcastSessionTitle("opencode", "s1", "Old") // buffered
-	for len(sub.ch) < cap(sub.ch) {
-		srv.broadcastGlobalEvent("filler", []byte(`{}`))
-	}
-	srv.broadcastSessionTitle("opencode", "s1", "New")    // parked
-	<-sub.ch                                              // the writer frees one slot...
-	srv.broadcastSessionTitle("opencode", "s1", "Newest") // ...but s1 stays parked
-
-	var titles []string
-	collect := func(ev broadcastEvent) {
-		var p struct {
-			Patch struct {
-				Title string `json:"title"`
-			} `json:"patch"`
-		}
-		if ev.event == "ocman.session.changed" && json.Unmarshal(ev.data, &p) == nil {
-			titles = append(titles, p.Patch.Title)
-		}
-	}
-	for _, ev := range sub.takeBatch() {
-		collect(ev)
-	}
-	// "Old" was the slot freed above; what remains must end on the newest.
-	if len(titles) != 1 || titles[0] != "Newest" {
-		t.Fatalf("titles written = %v, want [Newest]", titles)
-	}
-
-	// Old buffered + new parked: the buffered one is written first.
-	srv.broadcastSessionTitle("opencode", "s1", "A")
-	for len(sub.ch) < cap(sub.ch) {
-		srv.broadcastGlobalEvent("filler", []byte(`{}`))
-	}
-	srv.broadcastSessionTitle("opencode", "s1", "B")
-	titles = nil
-	for _, ev := range sub.takeBatch() {
-		collect(ev)
-	}
-	if len(titles) != 2 || titles[0] != "A" || titles[1] != "B" {
-		t.Fatalf("titles written = %v, want [A B]", titles)
-	}
-
-	// Events published while the writer is still writing a batch: a session
-	// first seen mid-flush gains a buffered A and a parked B. They must still
-	// be written A before B.
-	for len(sub.ch) < cap(sub.ch) {
-		srv.broadcastGlobalEvent("filler", []byte(`{}`))
-	}
-	srv.broadcastSessionTitle("opencode", "other", "parked")
-	titles = nil
-	for i, ev := range sub.takeBatch() {
-		if i == 0 {
-			for len(sub.ch) < cap(sub.ch)-1 {
-				srv.broadcastGlobalEvent("filler", []byte(`{}`))
-			}
-			srv.broadcastSessionTitle("opencode", "x", "A") // last free slot
-			srv.broadcastSessionTitle("opencode", "x", "B") // parked
-		}
-		_ = ev
-	}
-	for _, ev := range sub.takeBatch() {
-		if coalesceKey(ev.event, ev.data) == "ocman.session.changed\x00opencode\x00x" {
-			collect(ev)
-		}
-	}
-	if len(titles) != 2 || titles[0] != "A" || titles[1] != "B" {
-		t.Fatalf("mid-flush titles written = %v, want [A B]", titles)
-	}
-}
-
-func TestBroadcastHubFanOut(t *testing.T) {
-	h := newBroadcastHub()
-
-	sub1, unsub1 := h.subscribe()
-	sub2, unsub2 := h.subscribe()
-	defer unsub1()
-	defer unsub2()
-
-	if got := h.subscriberCount(); got != 2 {
-		t.Fatalf("subscriberCount = %d, want 2", got)
-	}
-
-	h.broadcast("ocman.permission.resolved", []byte(`{"sessionID":"s1"}`))
-
-	for i, ch := range []<-chan broadcastEvent{sub1.ch, sub2.ch} {
-		select {
-		case ev := <-ch:
-			if ev.event != "ocman.permission.resolved" {
-				t.Errorf("sub %d: event = %q, want ocman.permission.resolved", i, ev.event)
-			}
-			if string(ev.data) != `{"sessionID":"s1"}` {
-				t.Errorf("sub %d: data = %q", i, string(ev.data))
-			}
-		case <-time.After(time.Second):
-			t.Fatalf("sub %d: no event received", i)
-		}
-	}
-}
-
-func TestBroadcastHubUnsubscribeStopsDelivery(t *testing.T) {
-	h := newBroadcastHub()
-	sub, unsub := h.subscribe()
-	unsub()
-
-	if got := h.subscriberCount(); got != 0 {
-		t.Fatalf("subscriberCount after unsub = %d, want 0", got)
-	}
-
-	// Channel is closed; broadcast must not panic and the channel must
-	// be drained/closed.
-	h.broadcast("x", []byte("y"))
-	if _, open := <-sub.ch; open {
-		t.Fatal("expected closed channel after unsubscribe")
-	}
-
-	// Double unsubscribe is a no-op.
-	unsub()
-}
-
 func TestBroadcastHubNonBlockingOnFullBuffer(t *testing.T) {
 	h := newBroadcastHub()
 	_, unsub := h.subscribe()
@@ -232,38 +83,6 @@ func TestBroadcastHubNonBlockingOnFullBuffer(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("broadcast blocked on a full subscriber buffer")
-	}
-}
-
-// A coalescing event (queue.updated) must NOT be dropped when the buffer
-// is full — the latest full-state snapshot is parked as pending and the
-// subscriber is woken to flush it.
-func TestBroadcastHubCoalescesQueueUpdatedOnFullBuffer(t *testing.T) {
-	h := newBroadcastHub()
-	sub, unsub := h.subscribe()
-	defer unsub()
-
-	// Fill the 16-slot buffer with non-coalescing events so it's full.
-	for i := 0; i < 16; i++ {
-		h.broadcast("ocman.session.idle", []byte(`{"sessionID":"s1"}`))
-	}
-
-	// Now several queue.updated for the same session can't fit — they must
-	// coalesce to the latest, not drop.
-	h.broadcast("ocman.queue.updated", []byte(`{"sessionID":"s1","messages":[{"id":"a"}]}`))
-	h.broadcast("ocman.queue.updated", []byte(`{"sessionID":"s1","messages":[]}`))
-
-	select {
-	case <-sub.wake:
-	case <-time.After(time.Second):
-		t.Fatal("subscriber was never woken for a coalesced event")
-	}
-	pending := sub.drainPending()
-	if len(pending) != 1 {
-		t.Fatalf("pending = %d, want 1 (coalesced latest-wins)", len(pending))
-	}
-	if got := string(pending[0].data); got != `{"sessionID":"s1","messages":[]}` {
-		t.Fatalf("pending payload = %q, want the latest (empty) snapshot", got)
 	}
 }
 

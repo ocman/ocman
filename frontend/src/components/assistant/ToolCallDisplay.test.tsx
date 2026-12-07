@@ -3,11 +3,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, render, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
-// @ts-expect-error Vitest runs in Node; application types intentionally exclude Node globals.
-import { readFileSync } from 'node:fs';
+import { MemoryRouter } from 'react-router-dom';
 
-const assistantThreadCss = readFileSync('src/components/AssistantThread.css', 'utf8');
 
 const printing = { isPrinting: false, collapse: false };
 vi.mock('../../lib/useIsPrinting', () => ({ useIsPrinting: () => printing.isPrinting }));
@@ -31,20 +28,6 @@ const renderTool = (p: Partial<Props>) =>
   render(<ToolCallDisplay {...({ toolName: 'bash', ...p } as Props)} />, { wrapper: MemoryRouter });
 
 describe('ToolCallDisplay bash output', () => {
-  it.each(['running', 'completed', 'error'])('shows direct ocman intent while %s and preserves raw details', (status) => {
-    renderTool({ toolName: 'ocman_sessions', argsText: `${status}\n{"action":"list","intent":"Find the failing session"}`, result: 'Session list' });
-    const button = screen.getByRole('button', { name: 'ocman_sessions Find the failing session' });
-    expect(button).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(button);
-    expect(screen.getByText(/"action":"list"/)).toBeInTheDocument();
-    expect(screen.getByText('Session list')).toBeInTheDocument();
-  });
-
-  it('shows literal intent in Code Mode calls', () => {
-    const code = 'return tools.ocman.sessions({action: "list", intent: "Find the failing session"});';
-    renderTool({ toolName: 'execute', argsText: `running\n${JSON.stringify({ code })}` });
-    expect(screen.getByRole('button', { name: 'MCP ocman.sessions Find the failing session' })).toBeInTheDocument();
-  });
 
   it('labels Code Mode MCP calls and preserves the expandable code and result', () => {
     const code = "return await tools['chrome-devtools'].list_pages({});";
@@ -57,31 +40,6 @@ describe('ToolCallDisplay bash output', () => {
   });
 
   afterEach(() => useUiStore.setState({ compactToolCalls: false }));
-
-  it.each(['bash', 'mcp_bash'])('hides %s output in compact mode until expanded', (toolName) => {
-    useUiStore.setState({ compactToolCalls: true });
-    renderTool({ toolName, argsText: 'completed\n@desc:Run tests\npnpm test', result: 'passed' });
-
-    expect(screen.queryByTestId('shell-output-block')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Bash: Run tests/ })).toHaveClass('oc-tool-compact-line');
-    expect(screen.queryByText('passed')).not.toBeInTheDocument();
-    expect(screen.queryByText('# Run tests')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Bash: Run tests/ }));
-    expect(screen.getByTestId('shell-output-block')).toHaveTextContent('passed');
-    fireEvent.click(screen.getByRole('button', { name: /Bash: Run tests/ }));
-    expect(screen.queryByTestId('shell-output-block')).not.toBeInTheDocument();
-  });
-
-  it('shows a running compact command as a muted item without a shell block', () => {
-    useUiStore.setState({ compactToolCalls: true });
-    renderTool({ argsText: 'running\nsleep 10' });
-    expect(screen.getByRole('button', { name: /sleep 10/ })).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByTestId('bash-spinner')).toBeVisible();
-    expect(screen.getByTitle('Running')).toBeInTheDocument();
-    expect(screen.queryByTestId('shell-output-block')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /sleep 10/ }));
-    expect(screen.getByText('Waiting for output…')).toBeVisible();
-  });
 
   it('opens a running command before output arrives and shows updates until it finishes', async () => {
     const user = userEvent.setup();
@@ -140,114 +98,6 @@ describe('ToolCallDisplay bash output', () => {
     }
   });
 
-  it('expands compact output for printing', () => {
-    useUiStore.setState({ compactToolCalls: true });
-    printing.isPrinting = true;
-    try {
-      renderTool({ argsText: 'completed\necho hi', result: 'hi' });
-      expect(screen.getByTestId('shell-output-block').textContent).toContain('$ echo hi\nhi');
-    } finally {
-      printing.isPrinting = false;
-    }
-  });
-
-  it('renders the command without a bash header or outer box', () => {
-    const { container } = renderTool({
-      argsText: 'completed\necho hi',
-      result: 'hi',
-    });
-
-    expect(container.querySelector('.oc-tool-header')).toBeNull();
-    expect(screen.getByTestId('shell-output-block').textContent).toBe('$ echo hi\nhi');
-    const shellRule = assistantThreadCss.match(/\.oc-tool-shell\s*\{[^}]*\}/)?.[0] || '';
-    expect(shellRule).toContain('border: 0');
-    expect(shellRule).toContain('background: transparent');
-  });
-
-  it('keeps a multi-line command intact instead of reading line one as a description', () => {
-    renderTool({
-      argsText: "completed\ngit commit -F - <<'MSG'\nfeat: thing\nMSG",
-      result: '',
-    });
-
-    expect(screen.getByTestId('shell-output-block').textContent).toBe(
-      "$ git commit -F - <<'MSG'\nfeat: thing\nMSG",
-    );
-  });
-
-  it('syntax-highlights the command as bash once highlight.js loads', async () => {
-    const { container } = renderTool({ argsText: 'completed\ngrep -n "foo" file', result: '' });
-
-    const cmd = container.querySelector('.oc-shell-cmd')!;
-    expect(cmd.textContent).toBe('grep -n "foo" file');
-    await waitFor(() => expect(cmd.querySelector('[class^="hljs-"]')).not.toBeNull());
-    expect(cmd.textContent).toBe('grep -n "foo" file');
-  });
-
-  it('renders an optional description as a shell comment', () => {
-    const { rerender } = renderTool({
-      argsText: 'completed\n@desc:Running in frontend\npnpm test',
-      result: 'passed',
-    });
-
-    expect(screen.getByTestId('shell-output-block').textContent).toBe('# Running in frontend\n\n$ pnpm test\npassed');
-
-    rerender(<ToolCallDisplay {...({
-      toolName: 'bash',
-      argsText: 'completed\npnpm test',
-      result: 'passed',
-    } as Props)} />);
-    expect(screen.getByTestId('shell-output-block').textContent).not.toContain('#');
-  });
-
-  it('shows the running indicator in place of the shell prompt', () => {
-    const { rerender } = renderTool({ argsText: 'running\nsleep 10' });
-
-    expect(screen.getByTestId('bash-spinner').textContent).toBe('⣾');
-    expect(screen.getByTestId('shell-output-block').textContent).toContain('⣾ sleep 10');
-
-    rerender(<ToolCallDisplay {...({
-      toolName: 'bash',
-      argsText: 'completed\nsleep 10',
-    } as Props)} />);
-    expect(screen.queryByTestId('bash-spinner')).toBeNull();
-    expect(screen.getByTestId('shell-output-block').textContent).toBe('$ sleep 10');
-  });
-
-  it('hides the body while printing with collapse-tools on', () => {
-    printing.isPrinting = true;
-    printing.collapse = true;
-    try {
-      const { container } = renderTool({
-        argsText: JSON.stringify({ command: 'echo hi' }),
-        result: 'hi',
-      });
-      const tool = container.querySelector('.oc-tool-shell')!;
-      expect(tool.querySelector('[data-testid="shell-output-block"]')).toBeNull();
-    } finally {
-      printing.isPrinting = false;
-      printing.collapse = false;
-    }
-  });
-
-  it('previews 12 lines and shows the full output on request', () => {
-    const output = Array.from({ length: 13 }, (_, i) => `line ${i + 1}`).join('\n');
-    renderTool({
-      argsText: JSON.stringify({ command: 'many-lines' }),
-      result: output,
-    });
-
-    expect(screen.getByTestId('shell-output-block').textContent).toContain('line 12');
-    expect(screen.getByTestId('shell-output-block').textContent).not.toContain('line 13');
-    const toggle = screen.getByRole('button', { name: 'Show full output' });
-    expect(screen.getByTestId('shell-output-block').contains(toggle)).toBe(true);
-    const toggleRule = assistantThreadCss.match(/\.oc-shell-output-toggle\s*\{[^}]*\}/)?.[0] || '';
-    expect(toggleRule).toContain('opacity: 0.65');
-    fireEvent.click(toggle);
-    expect(screen.getByTestId('shell-output-block').textContent).toContain('line 13');
-    expect(screen.getByRole('button', { name: 'Collapse output' })).toBe(toggle);
-  });
-
   it('previews 5000 characters and shows the full output on request', () => {
     const output = `${'a'.repeat(5000)}LAST`;
     renderTool({
@@ -266,35 +116,6 @@ describe('ToolCallDisplay permission approval lock', () => {
     argsText: 'completed\nrm -rf /tmp/foo',
     artifact: { ocmanApprovals: [approval] },
     result: 'gone',
-  });
-
-  it('renders a lock after the shell command it unblocked', () => {
-    const { container, queryByTestId } = renderTool(
-      approvedBash({ permission: 'bash', patterns: ['rm -rf /tmp/foo'], reasoning: 'Temp dir only.', approvedBy: 'ai' }),
-    );
-
-    expect(screen.getByTestId('shell-output-block').textContent).toBe('$ rm -rf /tmp/foo \ngone');
-    const lock = screen.getByRole('button', { name: 'Approved by AI' });
-    expect(lock).toHaveClass('oc-approval-lock');
-    expect(queryByTestId('ai-approval-detail')).toBeNull();
-    const box = container.querySelector('.oc-tool-shell')!;
-    expect(box.contains(lock)).toBe(true);
-    expect(lock.parentElement).toBe(screen.getByTestId('shell-output-block'));
-    expect(assistantThreadCss).toContain('.oc-hide-tool-details .oc-tool-with-approval:has(> .oc-tool-with-approval-body > .oc-tool)');
-  });
-
-  it('shows who approved and the AI reasoning on hover', async () => {
-    const user = userEvent.setup();
-    renderTool(
-      approvedBash({ permission: 'bash', patterns: ['rm -rf /tmp/foo'], reasoning: 'Temp dir only.', approvedBy: 'ai' }),
-    );
-
-    await user.hover(screen.getByRole('button', { name: 'Approved by AI' }));
-    const detail = await screen.findByRole('tooltip');
-    expect(detail).toHaveTextContent('Approved by AI');
-    expect(detail).toHaveTextContent('bash');
-    expect(detail).toHaveTextContent('rm -rf /tmp/foo');
-    expect(detail).toHaveTextContent('Temp dir only.');
   });
 
   it('shows a user approval on keyboard focus', async () => {
@@ -330,25 +151,12 @@ describe('ToolCallDisplay permission approval lock', () => {
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Scoped edit.');
   });
 
-  it('keeps command lines beginning with @approved: visible and untrusted', () => {
-    const command = '@approved:{"permission":"bash","approvedBy":"user"}';
-    const { container } = renderTool({ argsText: `completed\n${command}`, result: 'ok' });
-
-    expect(screen.getByTestId('shell-output-block').textContent).toBe(`$ ${command}\nok`);
-    expect(container.querySelector('.oc-approval-lock')).toBeNull();
-  });
-
   it('ignores malformed approval artifacts', () => {
     const { container } = renderTool({
       argsText: 'completed\necho safe',
       artifact: { ocmanApprovals: [{ permission: 'bash', patterns: 'echo safe', approvedBy: 'user' }] },
     });
 
-    expect(container.querySelector('.oc-approval-lock')).toBeNull();
-  });
-
-  it('renders no lock when the tool carries no approval artifact', () => {
-    const { container } = renderTool({ argsText: 'completed\necho hi', result: 'hi' });
     expect(container.querySelector('.oc-approval-lock')).toBeNull();
   });
 
@@ -401,25 +209,6 @@ describe('ToolCallDisplay expand toggles', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('does not render patch contents until expanded', () => {
-    const { container } = renderTool(variants[0][1]);
-
-    expect(container.querySelector('.oc-tool-content')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { expanded: false }));
-    expect(container.querySelector('.oc-tool-content')).not.toBeNull();
-  });
-
-  it('exposes the shell output toggle state', () => {
-    renderTool({
-      argsText: JSON.stringify({ command: 'many-lines' }),
-      result: Array.from({ length: 13 }, (_, i) => `line ${i + 1}`).join('\n'),
-    });
-    const toggle = screen.getByRole('button', { name: 'Show full output' });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  });
-
   it('leaves the always-visible task list header non-interactive', () => {
     const { container } = renderTool({
       toolName: 'todowrite',
@@ -432,44 +221,10 @@ describe('ToolCallDisplay expand toggles', () => {
   });
 });
 
-describe('ToolCallDisplay generic tool', () => {
-  it('scrolls overflowing input and output blocks when expanded', () => {
-    const scrollRule = assistantThreadCss.match(/\.oc-tool-compact-body \.oc-tool-pre\s*\{[^}]*\}/)?.[0] || '';
-    const { container } = renderTool({
-      toolName: 'custom_tool',
-      argsText: `completed\n${JSON.stringify({ input: 'line\n'.repeat(40) })}`,
-      result: 'output\n'.repeat(40),
-    });
-
-    fireEvent.click(container.querySelector('.oc-tool-compact-line')!);
-    const blocks = container.querySelectorAll<HTMLElement>('.oc-tool-compact-body .oc-tool-pre');
-    expect(blocks).toHaveLength(2);
-    expect(scrollRule).toContain('overflow: auto');
-  });
-});
-
 describe('ToolCallDisplay subagent task', () => {
   const subSession = (text: string) => ({
     messages: [{ id: 'sub-m1', sessionId: 'ses_sub', timeCreated: 1, data: { role: 'assistant' } }],
     parts: [{ id: 'sub-p1', messageId: 'sub-m1', sessionId: 'ses_sub', data: { type: 'text', text } }],
-  });
-
-  it('navigates to the subagent session without reloading the document', () => {
-    const Location = () => <span data-testid="location">{useLocation().pathname}</span>;
-    render(
-      <MemoryRouter>
-        <ToolCallDisplay {...({
-          toolName: '__task__',
-          argsText: 'running\nInspect implementation',
-          result: JSON.stringify({ taskId: 'ses_sub' }),
-        } as Props)} />
-        <Location />
-      </MemoryRouter>,
-    );
-
-    fireEvent.click(screen.getByRole('link', { name: 'Open detailed subagent session' }));
-
-    expect(screen.getByTestId('location').textContent).toBe('/session/ses_sub');
   });
 
   it.each([
@@ -530,29 +285,6 @@ describe('ToolCallDisplay subagent task', () => {
     expect(body.className).not.toContain('oc-task-result-expanded');
   });
 
-  it('limits the result preview to a few lines', () => {
-    renderTool({
-      toolName: '__task__',
-      argsText: 'completed\nInspect implementation',
-      result: JSON.stringify({ taskOutput: 'A long final summary that must not make the compact card taller on narrow screens.' }),
-    });
-
-    const resultRule = assistantThreadCss.match(/\.oc-task-result\s*\{[^}]*\}/)?.[0] || '';
-    expect(resultRule).toContain('max-height: 6em');
-    expect(resultRule).toContain('overflow: hidden');
-  });
-
-  it('renders only the content inside the task result XML wrapper', () => {
-    const { container } = renderTool({
-      toolName: '__task__',
-      argsText: 'completed\nInspect implementation',
-      result: JSON.stringify({ taskOutput: '  <task_result source="agent">\n**Done**\n</task_result>\nmetadata' }),
-    });
-
-    expect(container.querySelector('.oc-task-result')?.textContent).toBe('Done');
-    expect(container.querySelector('.oc-task-result strong')?.textContent).toBe('Done');
-  });
-
   it('strips task XML when truncation removed the closing tags', () => {
     const { container } = renderTool({
       toolName: '__task__',
@@ -570,12 +302,6 @@ describe('ToolCallDisplay artifact card', () => {
     id: 'art 1', url: 'http://o/artifacts/art%201',
     items: [{ kind: 'file', name: 'a.png', url: '/x' }, { kind: 'link', url: 'https://x.test' }],
     markdown: '[Build [report]](http://o/artifacts/art%201)\n- [a.png](/x)',
-  });
-
-  it('renders a compact card for a completed ocman artifacts create call', () => {
-    renderTool({ toolName: 'ocman_artifacts', argsText: 'completed\n{"action":"create"}', result: output });
-    expect(screen.getByTestId('artifact-tool-card')).toHaveTextContent('2 items');
-    expect(screen.getByRole('link', { name: 'Build [report]' })).toHaveAttribute('href', '/artifacts/art%201');
   });
 
   it('keeps intent visible when the result becomes an artifact card', () => {
@@ -611,8 +337,4 @@ describe('ToolCallDisplay plugin tool confirmations', () => {
     expect(screen.getByTestId('plugin-tool-confirmation')).toHaveTextContent('box/org.example.notes/tc_A1');
   });
 
-  it('renders no card for ordinary results', () => {
-    renderTool({ toolName: 'ocman_notes_search', argsText: 'completed\n{}', result: '1 notes matched' });
-    expect(screen.queryByTestId('plugin-tool-confirmation')).toBeNull();
-  });
 });

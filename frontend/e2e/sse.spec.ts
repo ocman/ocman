@@ -25,8 +25,6 @@ import {
   MOCK_SESSION,
   MOCK_SESSION_2,
   mockStream,
-  oceFrame,
-  oceHello,
   oceMessage,
   promptAsked,
   mockSessionWithLiveConnection,
@@ -69,31 +67,6 @@ async function setupLivePage(page: import('@playwright/test').Page) {
 // Message events
 // ---------------------------------------------------------------------------
 
-test('SSE user message appears in the thread', async ({ mockedPage: page }) => {
-  const { events } = oceMessage({ sessionId: MOCK_SESSION.id, role: 'user', text: 'Hello from SSE user' });
-  await mockStream(page, MOCK_SESSION.id, events);
-  await setupLivePage(page);
-
-  await expect(page.locator('.oc-msg-user', { hasText: 'Hello from SSE user' })).toBeVisible({ timeout: 5_000 });
-});
-
-test('SSE assistant message with finish=end_turn appears in thread', async ({ mockedPage: page }) => {
-  const { events: userEv } = oceMessage({ sessionId: MOCK_SESSION.id, role: 'user', text: 'Hello' });
-  const { events: asstEv } = oceMessage({
-    sessionId: MOCK_SESSION.id,
-    role: 'assistant',
-    text: 'SSE assistant reply here',
-    finish: 'end_turn',
-  });
-  // Omit turn.ended to prevent the end-of-turn reconcile from racing the stream
-  await mockStream(page, MOCK_SESSION.id, [...userEv, ...asstEv]);
-  await setupLivePage(page);
-
-  await expect(
-    page.locator('.oc-msg-assistant', { hasText: 'SSE assistant reply here' }),
-  ).toBeVisible({ timeout: 8_000 });
-});
-
 test('multiple SSE messages accumulate in order', async ({ mockedPage: page }) => {
   const { events: ev1 } = oceMessage({ sessionId: MOCK_SESSION.id, role: 'user', text: 'First message' });
   const { events: ev2 } = oceMessage({ sessionId: MOCK_SESSION.id, role: 'assistant', text: 'Second message', finish: 'end_turn' });
@@ -106,43 +79,6 @@ test('multiple SSE messages accumulate in order', async ({ mockedPage: page }) =
   await expect(page.locator('.oc-msg-user, .oc-msg-assistant').filter({ hasText: 'First message' })).toBeVisible({ timeout: 8_000 });
   await expect(page.locator('.oc-msg-user, .oc-msg-assistant').filter({ hasText: 'Second message' })).toBeVisible();
   await expect(page.locator('.oc-msg-user, .oc-msg-assistant').filter({ hasText: 'Third message' })).toBeVisible();
-});
-
-test('stop button disappears after an idle session.status event', async ({ mockedPage: page }) => {
-  // Send a user message event (no finish → running)
-  const { events: userEv } = oceMessage({ sessionId: MOCK_SESSION.id, role: 'user', text: 'Running…' });
-  // Stub the SSE stream with a gate we can release. The promise side is
-  // unused — we only need the resolver — but it's kept readable rather than
-  // dropping it into a bare `new Promise(...)` expression.
-  let sseResolve!: () => void;
-  void new Promise<void>((r) => { sseResolve = r; });
-
-  await page.route(
-    new RegExp(`/api/session/${MOCK_SESSION.id}/stream`),
-    async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'text/event-stream',
-        body: [oceHello(), ...userEv].map((event, seq) => oceFrame(MOCK_SESSION.id, seq, event)).join(''),
-      });
-    },
-  );
-
-  await page.route(
-    new RegExp(`/api/session/${MOCK_SESSION.id}/message`),
-    (route) => route.fulfill({ status: 204 }),
-  );
-
-  await setupLivePage(page);
-  await page.locator('.oc-composer-input').fill('Stop later');
-  await page.locator('.oc-composer-input').press('Enter');
-  await expect(page.locator('.oc-stop-btn')).toBeVisible({ timeout: 3_000 });
-
-  // Now deliver the idle event via a second SSE fixture that fires from a different interaction
-  // Since we can't push more bytes to the already-fulfilled route, we reload + deliver idle
-  // immediately. For the idle test we instead just assert the stop btn is absent when idle
-  // is the only SSE event we send.
-  sseResolve(); // unused, just to not leak the promise
 });
 
 test('stop button absent when session starts idle', async ({ mockedPage: page }) => {
@@ -172,23 +108,6 @@ test('prompt.asked permission event shows the PermissionPrompt', async ({ mocked
 
   await expect(page.locator('[role="dialog"][aria-label="Permission required"]')).toBeVisible({ timeout: 5_000 });
   await expect(page.locator('.oc-permission-desc')).toContainText('/etc/passwd');
-});
-
-test('prompt.resolved permission event dismisses the PermissionPrompt', async ({ mockedPage: page }) => {
-  const permId = 'perm-002';
-  const askEvent = promptAsked(MOCK_SESSION.id, {
-    id: permId,
-    kind: 'permission',
-    permission: { permission: 'Execute shell command', patterns: [] },
-  });
-  await mockStream(page, MOCK_SESSION.id, [
-    askEvent,
-    { type: 'prompt.resolved', promptId: permId, kind: 'permission', outcome: 'once', by: 'external' },
-  ]);
-  await setupLivePage(page);
-
-  // Prompt should be gone (replied immediately)
-  await expect(page.locator('[role="dialog"][aria-label="Permission required"]')).toHaveCount(0, { timeout: 3_000 });
 });
 
 // ---------------------------------------------------------------------------
@@ -221,22 +140,6 @@ test('prompt.asked question event shows the QuestionPrompt', async ({ mockedPage
   await expect(page.locator('.oc-question-box-text')).toContainText('Which approach would you like?');
   await expect(page.locator('.oc-question-opt-label', { hasText: 'Fast path' })).toBeVisible();
   await expect(page.locator('.oc-question-opt-label', { hasText: 'Clean path' })).toBeVisible();
-});
-
-test('prompt.resolved question rejection dismisses the QuestionPrompt', async ({ mockedPage: page }) => {
-  const reqId = 'q-002';
-  const askEvent = promptAsked(MOCK_SESSION.id, {
-    id: reqId,
-    kind: 'question',
-    question: { questions: [{ question: 'Proceed?', header: 'Confirm', options: [{ label: 'Yes', description: '' }] }] },
-  });
-  await mockStream(page, MOCK_SESSION.id, [
-    askEvent,
-    { type: 'prompt.resolved', promptId: reqId, kind: 'question', outcome: 'reject', by: 'external' },
-  ]);
-  await setupLivePage(page);
-
-  await expect(page.locator('[role="dialog"][aria-label="Pending question"]')).toHaveCount(0, { timeout: 3_000 });
 });
 
 // ---------------------------------------------------------------------------

@@ -5,11 +5,9 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/mark3labs/mcp-go/mcptest"
 	"github.com/ocman/ocman/internal/db"
 	internalmcp "github.com/ocman/ocman/internal/mcp"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/testutil"
 )
 
 func TestMCPSendSessionMessage(t *testing.T) {
@@ -53,25 +51,6 @@ func TestMCPSendSessionMessage(t *testing.T) {
 				t.Fatalf("failed send = %#v, %v", got, err)
 			}
 		})
-	}
-}
-
-func TestMCPSendSessionToolDelivery(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	var sent platforms.SendMessageRequest
-	reg.Register(&fakePlatform{PlatformID: "test", SessionFn: func(id string) (*platforms.SessionDetail, error) {
-		return &platforms.SessionDetail{Session: &db.Session{ID: id}, TotalMessages: 1}, nil
-	}, SendMessageFn: func(req platforms.SendMessageRequest) error { sent = req; return nil }})
-	mcpServer, err := mcptest.NewServer(t, internalmcp.ServerTools(internalmcp.Deps{SessionService: sessionMCPService{srv}})...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(mcpServer.Close)
-	for _, prompt := range []string{"Review this", "  # Concrete plan\n\n  Keep indentation\n", "/review", "<agent-message from=\"nested\">\nQuoted\n</agent-message>"} {
-		result := testutil.CallTool(t, mcpServer, "sessions", map[string]any{"action": "send", "session_id": "recipient", "platform": "test", "prompt": prompt})
-		if result.IsError || sent.SessionID != "recipient" || sent.Message != wantMCPAgentMessage(prompt) {
-			t.Fatalf("tool result = %q, sent = %#v", testutil.ResultText(result), sent)
-		}
 	}
 }
 

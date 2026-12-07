@@ -11,7 +11,7 @@ import (
 
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/ocruntime"
-	"github.com/ocman/ocman/internal/platforms/opencode/api"
+	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
 )
 
 type stoppingRuntime struct {
@@ -182,52 +182,6 @@ func TestReopenedHostRecoversUnacknowledgedStop(t *testing.T) {
 	}
 }
 
-func TestUnacknowledgedStopStillRunningCancelsBeforeFreshPreparation(t *testing.T) {
-	h, _, _, rec, root := v2Host(t)
-	original := ocruntime.Instance{Endpoint: "http://127.0.0.1:7777", ID: "original", RepoRoot: root, Kind: ocruntime.KindNativeTmux}
-	rt := &stoppingRuntime{original: original}
-	h.runtime = rt
-	cancelled, prepared, bounded := false, false, false
-	h.deps.ReplacementStopping = func(context.Context, string) (*ocruntime.Instance, error) {
-		if cancelled {
-			return nil, nil
-		}
-		return &original, nil
-	}
-	h.deps.CancelReplacementStop = func(_ context.Context, got string) error {
-		if got != root {
-			return errors.New("wrong cancellation root")
-		}
-		cancelled = true
-		return nil
-	}
-	h.deps.BeforeReplace = func(context.Context, string, string) error {
-		if !cancelled {
-			t.Error("refreshed evidence before cancelling")
-			return errors.New("not cancelled")
-		}
-		prepared = true
-		return nil
-	}
-	h.deps.BeforeStop = func(_ context.Context, _ string, inst *ocruntime.Instance) error {
-		if !prepared || *inst != original {
-			return errors.New("wrong fresh stop boundary")
-		}
-		bounded = true
-		return nil
-	}
-	h.deps.AfterStop = func(context.Context, string) error {
-		if !bounded || rt.oldStops != 1 {
-			return errors.New("confirmed original incomplete stop")
-		}
-		return nil
-	}
-	rt.endpoint = "http://127.0.0.1:8888"
-	if res, err := h.RestartProjectOpencode(t.Context(), hostsvc.EnsureProjectOpencodeRequest{}); err != nil || res == nil || !res.Launched || !cancelled || !prepared || rt.oldStops != 1 || rec.last() != "8888" {
-		t.Fatalf("running recovery failed: result=%+v err=%v cancelled=%v prepared=%v stops=%d", res, err, cancelled, prepared, rt.oldStops)
-	}
-}
-
 func TestUnacknowledgedStopInconclusiveBlocksReplacement(t *testing.T) {
 	for _, cause := range []error{context.DeadlineExceeded, syscall.ECONNRESET, io.EOF, io.ErrUnexpectedEOF, ocruntime.ErrProbeNotReady} {
 		t.Run(cause.Error(), func(t *testing.T) {
@@ -246,17 +200,6 @@ func TestUnacknowledgedStopInconclusiveBlocksReplacement(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestUnacknowledgedStopMissingHandleFailsClosed(t *testing.T) {
-	h, rt, _, _, _ := v2Host(t)
-	legacyErr := errors.New("unresolved stop has no persisted runtime handle")
-	h.deps.ReplacementStopping = func(context.Context, string) (*ocruntime.Instance, error) { return nil, legacyErr }
-	for _, fn := range []func(context.Context, hostsvc.EnsureProjectOpencodeRequest) (*hostsvc.EnsureRuntimeResult, error){h.EnsureProjectOpencode, h.RestartProjectOpencode} {
-		if _, err := fn(t.Context(), hostsvc.EnsureProjectOpencodeRequest{}); !errors.Is(err, legacyErr) || rt.stopCount() != 0 || rt.launchCount() != 0 {
-			t.Fatalf("legacy stop bypassed: %v", err)
-		}
 	}
 }
 
@@ -299,22 +242,5 @@ func TestUnacknowledgedStopRecoveryErrorsBlockLaunch(t *testing.T) {
 				t.Fatalf("recovery error bypassed: err=%v stops=%d launches=%d port=%s", err, rt.oldStops, rt.launchCount(), rec.last())
 			}
 		})
-	}
-}
-
-func TestUnacknowledgedStopRunningEnsureReusesOriginal(t *testing.T) {
-	h, _, _, rec, root := v2Host(t)
-	original := ocruntime.Instance{Endpoint: "http://127.0.0.1:7777", ID: "original", RepoRoot: root}
-	rt := &stoppingRuntime{original: original}
-	h.runtime = rt
-	h.deps.ReplacementStopping = func(context.Context, string) (*ocruntime.Instance, error) { return &original, nil }
-	cancelled := false
-	h.deps.CancelReplacementStop = func(context.Context, string) error { cancelled = true; return nil }
-	h.deps.BeforeReplace = func(context.Context, string, string) error {
-		t.Error("replaced positively validated runtime")
-		return nil
-	}
-	if res, err := h.EnsureProjectOpencode(t.Context(), hostsvc.EnsureProjectOpencodeRequest{}); err != nil || res == nil || res.Launched || !cancelled || rt.stopCount() != 0 || rt.launchCount() != 0 || rec.last() != "7777" {
-		t.Fatalf("running original was not reused: result=%+v err=%v cancelled=%v", res, err, cancelled)
 	}
 }

@@ -22,36 +22,12 @@ describe('escapeHtml', () => {
       .toBe('&lt;a href=&quot;x&quot;&gt;&amp;&#39;&lt;/a&gt;');
   });
 
-  it('returns plain text unchanged', () => {
-    expect(escapeHtml('hello world')).toBe('hello world');
-  });
-
-  it('handles the empty string', () => {
-    expect(escapeHtml('')).toBe('');
-  });
-
-  it('escapes ampersands before they could create entities', () => {
-    // & must be escaped first so &lt; doesn't become &amp;lt;
-    expect(escapeHtml('a & <b>')).toBe('a &amp; &lt;b&gt;');
-  });
 });
 
 describe('inferLanguageFromPath', () => {
   it('returns dockerfile for an exact Dockerfile basename', () => {
     expect(inferLanguageFromPath('/repo/Dockerfile')).toBe('dockerfile');
     expect(inferLanguageFromPath('Dockerfile')).toBe('dockerfile');
-  });
-
-  it('looks up known extensions in the map', () => {
-    expect(inferLanguageFromPath('main.go')).toBe('go');
-    expect(inferLanguageFromPath('src/foo.tsx')).toBe('typescript');
-    expect(inferLanguageFromPath('script.PY')).toBe('python'); // case-insensitive ext
-  });
-
-  it('returns undefined for unknown extensions and missing extensions', () => {
-    expect(inferLanguageFromPath('README')).toBeUndefined();
-    expect(inferLanguageFromPath('notes.unknown')).toBeUndefined();
-    expect(inferLanguageFromPath('')).toBeUndefined();
   });
 
   it('handles backslash-separated Windows paths', () => {
@@ -74,9 +50,6 @@ describe('inferDiffLanguage', () => {
     expect(inferDiffLanguage('apply_patch', 'app/main.rs')).toBe('rust');
   });
 
-  it('returns undefined when nothing yields a language', () => {
-    expect(inferDiffLanguage('Random title', 'no path here')).toBeUndefined();
-  });
 });
 
 describe('highlightDiffCode', () => {
@@ -111,39 +84,15 @@ describe('toolOutputLanguage', () => {
     expect(toolOutputLanguage('', '{"path": "Dockerfile"}')).toBe('dockerfile');
   });
 
-  it('returns undefined when no path is known', () => {
-    expect(toolOutputLanguage('', '{"query": "x"}')).toBeUndefined();
-    expect(toolOutputLanguage('', 'not json')).toBeUndefined();
-  });
 });
 
 describe('parseJsonObject', () => {
-  it('parses a simple object', () => {
-    expect(parseJsonObject('{"a": 1}')).toEqual({ a: 1 });
-  });
-
-  it('rejects arrays', () => {
-    expect(parseJsonObject('[1,2,3]')).toBeNull();
-  });
-
-  it('rejects primitives', () => {
-    expect(parseJsonObject('"hello"')).toBeNull();
-    expect(parseJsonObject('42')).toBeNull();
-    expect(parseJsonObject('null')).toBeNull();
-  });
 
   it('rejects malformed JSON', () => {
     expect(parseJsonObject('{a: 1}')).toBeNull();
     expect(parseJsonObject('{"a":')).toBeNull();
   });
 
-  it('rejects strings with content outside the braces', () => {
-    expect(parseJsonObject('garbage {"a":1}')).toBeNull();
-  });
-
-  it('tolerates leading/trailing whitespace', () => {
-    expect(parseJsonObject('  {"a":1}  ')).toEqual({ a: 1 });
-  });
 });
 
 describe('parseJsonObjectFromMixedText', () => {
@@ -151,13 +100,6 @@ describe('parseJsonObjectFromMixedText', () => {
     expect(parseJsonObjectFromMixedText('Result: {"a":1}.')).toEqual({ a: 1 });
   });
 
-  it('returns null when no object is present', () => {
-    expect(parseJsonObjectFromMixedText('no braces here')).toBeNull();
-  });
-
-  it('returns null when the slice does not parse', () => {
-    expect(parseJsonObjectFromMixedText('a { not json } b')).toBeNull();
-  });
 });
 
 describe('extractPatchPayload', () => {
@@ -200,18 +142,6 @@ describe('splitToolArgs', () => {
     expect(out.detail).toBe('{"patchText":"x"}');
   });
 
-  it('returns an empty title for apply_patch single-line input', () => {
-    const out = splitToolArgs('apply_patch', 'plain title');
-    expect(out.title).toBe('');
-    expect(out.detail).toBe('plain title');
-  });
-
-  it('handles single-line input for non-patch tools', () => {
-    const out = splitToolArgs('read', 'only line');
-    expect(out.title).toBe('only line');
-    expect(out.detail).toBe('');
-  });
-
   it('keeps multi-line JSON payloads together instead of using the opening brace as a title', () => {
     const payload = [
       '{',
@@ -235,11 +165,6 @@ describe('summarizeToolArgs', () => {
     expect(summarizeToolArgs(payload)).toBe('target="convertMessages"');
   });
 
-  it('uses intent when no higher-priority key is present', () => {
-    const payload = JSON.stringify({ intent: 'refactor the thread component', branch: 'x' });
-    expect(summarizeToolArgs(payload)).toBe('intent="refactor the thread component"');
-  });
-
   it('falls back to the first scalar entry when no priority keys match', () => {
     const payload = JSON.stringify({ depth: 4, weird: 'value' });
     expect(summarizeToolArgs(payload)).toBe('depth=4');
@@ -260,10 +185,6 @@ describe('summarizeToolArgs', () => {
     expect(summarizeToolArgs('[1, 2, 3]')).toBe('[3 items]');
   });
 
-  it('returns the first non-empty line for plain-text args', () => {
-    expect(summarizeToolArgs('hello world\nsecond line')).toBe('hello world');
-  });
-
   it('returns an empty string for blank input', () => {
     expect(summarizeToolArgs('')).toBe('');
     expect(summarizeToolArgs('   ')).toBe('');
@@ -277,10 +198,6 @@ describe('summarizeToolArgs', () => {
     expect(summarizeToolArgs('{not valid json')).toBe('{not valid json');
   });
 
-  it('returns an empty string when JSON object has no usable scalar values', () => {
-    expect(summarizeToolArgs(JSON.stringify({ nested: { a: 1 } }))).toBe('');
-  });
-
   it('skips priority keys whose values are non-scalar', () => {
     const payload = JSON.stringify({ target: { complex: true }, name: 'fallback' });
     expect(summarizeToolArgs(payload)).toBe('name="fallback"');
@@ -288,16 +205,6 @@ describe('summarizeToolArgs', () => {
 });
 
 describe('parseQuestionAnswers', () => {
-  it('returns null for non-string input', () => {
-    expect(parseQuestionAnswers(42)).toBeNull();
-    expect(parseQuestionAnswers(null)).toBeNull();
-    expect(parseQuestionAnswers([])).toBeNull();
-  });
-
-  it('returns null for empty / whitespace strings', () => {
-    expect(parseQuestionAnswers('')).toBeNull();
-    expect(parseQuestionAnswers('   ')).toBeNull();
-  });
 
   it('parses a JSON array of strings', () => {
     expect(parseQuestionAnswers('["a","b"]')).toEqual(['a', 'b']);

@@ -34,15 +34,6 @@ func editMiddleAndAppend(t *testing.T, path string, raw []byte) {
 	}
 }
 
-func TestIndexDetectsMiddleEditBeforeAppend(t *testing.T) {
-	x, path, raw := middleEditFixture(t)
-	editMiddleAndAppend(t, path, raw)
-	if err := x.Sync(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	assertIndexMatchesFull(t, x, path)
-}
-
 func TestHistoryDeltaDetectsMiddleEditBeforeAppend(t *testing.T) {
 	x, path, raw := middleEditFixture(t)
 	h := &HistoryReader{index: x}

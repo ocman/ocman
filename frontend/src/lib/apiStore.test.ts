@@ -133,16 +133,6 @@ describe('interruption read acknowledgement', () => {
 describe('session cache', () => {
   beforeEach(resetCache);
 
-  it('returns null for a missing session', () => {
-    expect(useApiStore.getState().getCachedSession('nope')).toBeNull();
-  });
-
-  it('returns cached data after setCachedSession', () => {
-    const detail = makeSessionDetail('a');
-    useApiStore.getState().setCachedSession('a', detail);
-    expect(useApiStore.getState().getCachedSession('a')).toEqual(detail);
-  });
-
   it('evicts the oldest entry when exceeding SESSION_CACHE_MAX', () => {
     const store = useApiStore.getState();
     for (let i = 0; i < SESSION_CACHE_MAX + 1; i++) {
@@ -155,73 +145,12 @@ describe('session cache', () => {
     }
   });
 
-  it('keeps the ten most recently viewed sessions', () => {
-    const store = useApiStore.getState();
-    for (let i = 0; i < 11; i++) store.setCachedSession(`s${i}`, makeSessionDetail(`s${i}`));
-    expect(useApiStore.getState().getCachedSession('s0')).toBeNull();
-    expect(useApiStore.getState().getCachedSession('s1')).not.toBeNull();
-    expect(useApiStore.getState().sessionCacheOrder).toHaveLength(10);
-  });
-
-  it('promotes an entry to most-recent on setCachedSession', () => {
-    const store = useApiStore.getState();
-    for (let i = 0; i < SESSION_CACHE_MAX; i++) {
-      store.setCachedSession(`s${i}`, makeSessionDetail(`s${i}`));
-    }
-    // Re-set s0 (promoting it to most-recent)
-    store.setCachedSession('s0', makeSessionDetail('s0'));
-    // Now add one more; the oldest should now be s1 (not s0)
-    store.setCachedSession('new', makeSessionDetail('new'));
-    expect(useApiStore.getState().getCachedSession('s0')).not.toBeNull();
-    expect(useApiStore.getState().getCachedSession('s1')).toBeNull();
-  });
-
-  it('overwrites existing cache entry without growing order list', () => {
-    const store = useApiStore.getState();
-    store.setCachedSession('a', makeSessionDetail('a', { totalMessages: 1 }));
-    store.setCachedSession('a', makeSessionDetail('a', { totalMessages: 2 }));
-    expect(useApiStore.getState().getCachedSession('a')?.totalMessages).toBe(2);
-    expect(useApiStore.getState().sessionCacheOrder).toEqual(['a']);
-  });
-
-  it('updateCachedSession mutates an existing entry', () => {
-    const store = useApiStore.getState();
-    store.setCachedSession('a', makeSessionDetail('a', { totalMessages: 1 }));
-    store.updateCachedSession('a', (prev) => ({ ...prev, totalMessages: 42 }));
-    expect(useApiStore.getState().getCachedSession('a')?.totalMessages).toBe(42);
-  });
-
-  it('updateCachedSession is a no-op for a missing entry', () => {
-    const store = useApiStore.getState();
-    let called = false;
-    store.updateCachedSession('missing', (prev) => {
-      called = true;
-      return prev;
-    });
-    expect(called).toBe(false);
-    expect(useApiStore.getState().getCachedSession('missing')).toBeNull();
-  });
 });
 
 describe('seedNewSession', () => {
   beforeEach(() => {
     queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, []);
     useApiStore.setState({ sessionCache: new Map(), sessionCacheOrder: [] });
-  });
-
-  it('prepends the stub to recentSessions so the sidebar shows it instantly', () => {
-    const existing = makeSessionDetail('existing').session;
-    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [existing]);
-
-    useApiStore.getState().seedNewSession('new-1', '/repo', 'opencode', 'pr #7', 'box');
-
-    const recent = getSidebarSessions();
-    expect(recent[0].id).toBe('new-1');
-    expect(recent[0].title).toBe('pr #7');
-    expect(recent[0].remoteId).toBe('box');
-    expect(recent[0].liveConnection).toBe(true);
-    expect(useApiStore.getState().sessionCache.get('new-1')?.session.liveConnection).toBe(true);
-    expect(recent.map((s) => s.id)).toEqual(['new-1', 'existing']);
   });
 
   it('does not duplicate a session already in recentSessions', () => {

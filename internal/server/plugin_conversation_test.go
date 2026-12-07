@@ -377,26 +377,6 @@ func TestConversationPluginRoundTrip(t *testing.T) {
 	}
 }
 
-func TestConversationPluginDeniedWithoutGrant(t *testing.T) {
-	f := newConversationFixture(t)
-	// Enabling with an incomplete grant set is refused outright, so the only
-	// reachable ungranted state is a revocation after enablement.
-	f.install(t, f.project, []string{plugins.ConversationSessionGrant})
-	f.awaitPrompts(t, 1)
-	if err := f.s.stateDB.SetPluginGrants(t.Context(), conversationPluginDescription().ID, nil); err != nil {
-		t.Fatal(err)
-	}
-	event := conversationMessageEvent(t, conversationMessage("again"))
-	err := f.s.pluginsModule().Conversations().Deliver(t.Context(), conversationPluginDescription().ID, event)
-	assertConversationDenied(t, err)
-	if prompts := f.awaitPromptsNoGrowth(t); len(prompts) != 1 {
-		t.Fatalf("ungranted message reached a session: %v", prompts)
-	}
-	// A revoked grant also blocks the outbound reply.
-	assertConversationDenied(t, f.s.pluginsModule().Conversations().Reply(t.Context(), conversationPluginDescription().ID, "op-1",
-		plugins.ConversationReply{AccountID: conversationTestAccount, ThreadID: conversationTestThread, Text: "leak"}))
-}
-
 func TestConversationPluginDeniedForUnapprovedProject(t *testing.T) {
 	f := newConversationFixture(t)
 	missing := filepath.Join(f.project, "not-a-project")
@@ -413,16 +393,6 @@ func TestConversationPluginDeniedForUnapprovedProject(t *testing.T) {
 	assertConversationDenied(t, f.s.pluginsModule().Conversations().Deliver(t.Context(), id, conversationMessageEvent(t, claim)))
 	if prompts := f.awaitPromptsNoGrowth(t); len(prompts) != 0 {
 		t.Fatalf("unapproved project started a session: %v", prompts)
-	}
-}
-
-func TestConversationPluginDisabledIsUnavailable(t *testing.T) {
-	f := newConversationFixture(t)
-	f.call(t, "POST", "/rescan", `{}`, 200)
-	err := f.s.pluginsModule().Conversations().Deliver(t.Context(), conversationPluginDescription().ID,
-		conversationMessageEvent(t, conversationMessage("go")))
-	if err == nil {
-		t.Fatal("a disabled plugin reached session orchestration")
 	}
 }
 

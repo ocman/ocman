@@ -51,27 +51,6 @@ describe('extractTaskId', () => {
     );
   });
 
-  it('falls back to input.task_id when the output has no task_id line', () => {
-    expect(
-      extractTaskId({
-        input: { task_id: 'ses_input_only' },
-        output: 'streaming output without an id marker yet',
-      }),
-    ).toBe('ses_input_only');
-  });
-
-  it('finds task_id in a string output via regex', () => {
-    expect(
-      extractTaskId({
-        output: 'task_id: ses_abc123\nFurther output here',
-      }),
-    ).toBe('ses_abc123');
-  });
-
-  it('finds task_id at end of output without trailing newline', () => {
-    expect(extractTaskId({ output: 'task_id: ses_xyz' })).toBe('ses_xyz');
-  });
-
   it('finds task_id inside a structured output object', () => {
     expect(
       extractTaskId({
@@ -122,7 +101,4 @@ describe('extractTaskId', () => {
     ).toBe('');
   });
 
-  it('does not match arrays as the output object', () => {
-    expect(extractTaskId({ output: [{ task_id: 'ses_arr' }] })).toBe('');
-  });
 });

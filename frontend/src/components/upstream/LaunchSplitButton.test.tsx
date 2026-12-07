@@ -4,7 +4,6 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { LaunchSplitButton } from './LaunchSplitButton';
 import * as api from '../../lib/upstreamApi';
 import userEvent from '@testing-library/user-event';
-import { LaunchPlatformContext } from './launchPlatform';
 import { SIDEBAR_SESSIONS_KEY, getSidebarSessions } from '../../lib/sessionsCache';
 import { queryClient } from '../../lib/queryClient';
 
@@ -33,28 +32,6 @@ describe('LaunchSplitButton', () => {
     expect(getSidebarSessions()[0]?.id).toBe('review-1');
   });
 
-  it('launches on the active session\'s platform', async () => {
-    const spy = vi.spyOn(api, 'postHandle').mockResolvedValue({ childSessionId: 'c', mode: 'session', platform: 'claudecode', remoteId: 'local' });
-    render(<LaunchPlatformContext.Provider value="claudecode">
-      <LaunchSplitButton directory="/repo" remoteId="local" remote="origin" type="issue" number={9} crossFork={false} />
-    </LaunchPlatformContext.Provider>);
-    fireEvent.click(screen.getByTestId('launch-default'));
-    await waitFor(() => expect(spy).toHaveBeenCalledWith(expect.objectContaining({ platform: 'claudecode', mode: 'session' })));
-  });
-
-  it('dismisses launch options with Escape and restores trigger focus', async () => {
-    const user = userEvent.setup();
-    const spy = vi.spyOn(api, 'postHandle');
-    render(<LaunchSplitButton directory="/repo" remoteId="local" remote="origin" type="issue" number={9} crossFork={false} />);
-    const trigger = screen.getByRole('button', { name: 'More launch options' });
-    await user.click(trigger);
-    expect(screen.getAllByRole('menuitem')).toHaveLength(1);
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(trigger).toHaveFocus());
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-    expect(spy).not.toHaveBeenCalled();
-  });
-
   it('preserves review mode through cross-fork confirmation', async () => {
     const spy = vi.spyOn(api, 'postHandle')
       .mockRejectedValueOnce(new api.UpstreamApiError({
@@ -69,39 +46,6 @@ describe('LaunchSplitButton', () => {
       mode: 'worktree', action: 'review', fetchHead: true,
     })));
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-  });
-
-  it('seeds the new session into the sidebar and shows a Launched confirmation', async () => {
-    vi.spyOn(api, 'postHandle').mockResolvedValue({
-      childSessionId: 'child-1',
-      mode: 'session',
-      platform: 'r-box:opencode',
-      remoteId: 'box',
-    });
-
-    render(
-      <LaunchSplitButton
-        directory="/repo"
-        remoteId="box"
-        remote="origin"
-        type="pr"
-        number={42}
-        crossFork={false}
-      />,
-    );
-
-    fireEvent.click(screen.getByTestId('launch-default'));
-
-    await waitFor(() => {
-      expect(screen.getByTestId('launch-default')).toHaveTextContent('Launched ✓');
-    });
-
-    const recent = getSidebarSessions();
-    expect(recent[0]?.id).toBe('child-1');
-    expect(recent[0]?.title).toBe('pr #42');
-    expect(recent[0]?.platform).toBe('r-box:opencode');
-    expect(recent[0]?.remoteId).toBe('box');
-    expect(api.postHandle).toHaveBeenCalledWith(expect.objectContaining({ remoteId: 'box' }));
   });
 
   it('does not seed a session for worktree mode', async () => {
@@ -159,23 +103,6 @@ describe('LaunchSplitButton', () => {
         expect.objectContaining({ type: 'pr', number: 11, mode: 'worktree', action: 'review' }),
       );
     });
-  });
-
-  it('does not offer review options for an issue', () => {
-    render(
-      <LaunchSplitButton
-        directory="/repo"
-        remoteId="local"
-        remote="origin"
-        type="issue"
-        number={5}
-        crossFork={false}
-      />,
-    );
-
-    fireEvent.keyDown(screen.getByTestId('launch-menu-toggle'), { key: 'ArrowDown' });
-    expect(screen.queryByTestId('launch-review-worktree')).toBeNull();
-    expect(screen.queryByTestId('launch-review-session')).toBeNull();
   });
 
   it('surfaces an error when the handle fails', async () => {

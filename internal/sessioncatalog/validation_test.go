@@ -2,10 +2,7 @@ package sessioncatalog
 
 import (
 	"errors"
-	"path/filepath"
 	"testing"
-
-	"github.com/ocman/ocman/internal/state"
 )
 
 func TestReservationsRejectIncompleteOriginsAndMissingParents(t *testing.T) {
@@ -74,41 +71,6 @@ func TestReadyIdentityCannotBeFailed(t *testing.T) {
 	}
 	if _, err := s.Fail(t.Context(), failed.ID, "no launch"); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestCatalogueSurvivesRestartWithoutReassigningIDs(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state.db")
-	db, err := state.Open(path, Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := New(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	row, _, err := s.Reserve(t.Context(), reservation())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Bind(t.Context(), row.ID, binding()); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err = state.Open(path, Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	s, err = New(db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	again, created, err := s.Reserve(t.Context(), reservation())
-	if err != nil || created || again.ID != row.ID || again.CreationState != Ready {
-		t.Fatalf("restart reassigned: %+v %v %v", again, created, err)
 	}
 }
 

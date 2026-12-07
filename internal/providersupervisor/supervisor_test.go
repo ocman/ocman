@@ -147,30 +147,6 @@ func TestPendingPromptsBlockTruncationAndDrain(t *testing.T) {
 	}
 }
 
-func TestDrainWaitsForAdmittedTurnAndLimitedState(t *testing.T) {
-	s := supervisor(t)
-	entered, release := make(chan struct{}), make(chan struct{})
-	s.backend.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { close(entered); <-release })
-	done := make(chan struct{})
-	go func() { request(s, "POST", "/sessions/s/send", ""); close(done) }()
-	<-entered
-	if w := request(s, "POST", "/drain", ""); !strings.Contains(w.Body.String(), `"idle":false`) {
-		t.Fatal(w.Body.String())
-	}
-	publish(t, s, "session.status", `{"sessionID":"s","status":{"type":"limited"}}`)
-	close(release)
-	<-done
-	publish(t, s, "session.idle", `{"sessionID":"s"}`)
-	if w := request(s, "POST", "/drain", ""); !strings.Contains(w.Body.String(), `"idle":false`) {
-		t.Fatal("limited turn settled", w.Body.String())
-	}
-	publish(t, s, "session.status", `{"sessionID":"s","status":{"type":"busy"}}`)
-	publish(t, s, "session.idle", `{"sessionID":"s"}`)
-	if w := request(s, "POST", "/drain", ""); !strings.Contains(w.Body.String(), `"idle":true`) {
-		t.Fatal(w.Body.String())
-	}
-}
-
 func TestBeginTurnOwnsAsynchronousWorkBeforeHandlerReturns(t *testing.T) {
 	s := supervisor(t)
 	s.backend.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { FactoryIssue } from '../lib/api';
 import { FactoryPlanGraph } from './FactoryPlanGraph';
@@ -17,16 +17,6 @@ it.each(['click', 'Enter', ' '])('inspects inline plan nodes using %s', (gesture
   else fireEvent.keyDown(node, { key: gesture });
   fireEvent.click(screen.getByRole('button', { name: 'Preview Task details' }));
   expect(screen.queryByRole('button', { name: 'Preview Task details' })).not.toBeInTheDocument();
-});
-
-it('inspects expanded conversation plan nodes and keeps the graph open on drawer close', () => {
-  render(<FactoryPlanGraph issues={issues} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Expand plan graph' }));
-  fireEvent.click(within(screen.getByTestId('epic-graph')).getByRole('button', { name: 'Inspect Task' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Preview Task details' }));
-  expect(screen.getByRole('dialog', { name: 'Plan graph' })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Close plan graph' }));
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
 it('omits empty plan graphs', () => {

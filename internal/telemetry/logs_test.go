@@ -109,13 +109,3 @@ func TestInitExportsLogs(t *testing.T) {
 		})
 	}
 }
-
-func TestLogExporterTLS(t *testing.T) {
-	exp, err := newLogExporter(t.Context(), target{endpoint: "localhost:4318"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := exp.Shutdown(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-}

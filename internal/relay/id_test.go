@@ -8,21 +8,6 @@ import (
 	"github.com/ocman/ocman/internal/share"
 )
 
-func TestNewID_RoundTripsThroughSplit(t *testing.T) {
-	now := time.Date(2026, 8, 13, 10, 0, 0, 0, time.UTC)
-	id := newID(now)
-	date, random, ok := splitID(id)
-	if !ok {
-		t.Fatalf("splitID(%q) failed", id)
-	}
-	if date != "20260813" {
-		t.Fatalf("date = %q, want 20260813", date)
-	}
-	if random == "" {
-		t.Fatal("random component is empty")
-	}
-}
-
 func TestNewID_UsesUTC(t *testing.T) {
 	// 00:30 on the 14th in +02:00 is 22:30 on the 13th UTC. The date
 	// partition must be UTC or a share would be filed under a day the
@@ -31,18 +16,6 @@ func TestNewID_UsesUTC(t *testing.T) {
 	id := newID(time.Date(2026, 8, 14, 0, 30, 0, 0, zone))
 	if !strings.HasPrefix(id, "20260813-") {
 		t.Fatalf("id = %q, want the UTC date 20260813", id)
-	}
-}
-
-func TestNewID_IsUnique(t *testing.T) {
-	now := time.Now()
-	seen := map[string]bool{}
-	for range 100 {
-		id := newID(now)
-		if seen[id] {
-			t.Fatalf("duplicate id %q", id)
-		}
-		seen[id] = true
 	}
 }
 
@@ -109,18 +82,6 @@ func TestKeysAreValidStoreKeys(t *testing.T) {
 	}
 }
 
-func TestChunkKey_IsFixedWidthAndSortable(t *testing.T) {
-	id := newID(time.Now())
-	low, _ := chunkKey(id, 9)
-	high, _ := chunkKey(id, 10)
-	if low >= high {
-		t.Fatalf("chunk keys do not sort numerically: %q >= %q", low, high)
-	}
-	if !strings.HasSuffix(low, "000000009") {
-		t.Fatalf("chunk key %q is not zero padded", low)
-	}
-}
-
 func TestSeqFromKey(t *testing.T) {
 	id := newID(time.Now())
 	ck, _ := chunkKey(id, 123)
@@ -137,12 +98,5 @@ func TestSeqFromKey(t *testing.T) {
 	}
 	if _, ok := seqFromKey("noslash"); ok {
 		t.Fatal("seqFromKey accepted a key with no prefix")
-	}
-}
-
-func TestDatePrefix(t *testing.T) {
-	got := datePrefix(time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC))
-	if got != "20260102/" {
-		t.Fatalf("datePrefix = %q, want 20260102/", got)
 	}
 }

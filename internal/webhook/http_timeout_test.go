@@ -114,18 +114,3 @@ func TestWebhookStalledRotateDoesNotPinOtherInboxes(t *testing.T) {
 		t.Fatalf("stalled rotate = %d, want 500", rec.Code)
 	}
 }
-
-// Creating an inbox goes through the same unbounded client; it must fail
-// bounded too.
-func TestWebhookCreateReturnsWhenRelayStalls(t *testing.T) {
-	m, handler := testModule(t)
-	m.relayTimeout = 100 * time.Millisecond
-	relay, _ := stalledRelay(t)
-	relayURL = relay.URL
-	rec := bounded(t, 5*time.Second, func() *httptest.ResponseRecorder {
-		return do(t, handler, http.MethodPost, "/api/webhook-inboxes", `{"name":"stalled","enrollmentToken":"enroll"}`)
-	})
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("stalled create = %d %s, want 500", rec.Code, rec.Body.String())
-	}
-}

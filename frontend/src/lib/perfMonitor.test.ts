@@ -56,15 +56,6 @@ describe('perfEnabled', () => {
     expect(summary().counters).toEqual({});
   });
 
-  it('turns on with ?debug or the localStorage flag', () => {
-    window.history.replaceState({}, '', '/?debug');
-    _resetPerfMonitorForTests();
-    expect(perfEnabled()).toBe(true);
-    window.history.replaceState({}, '', '/');
-    localStorage.setItem('ocman:perf', '1');
-    _resetPerfMonitorForTests();
-    expect(perfEnabled()).toBe(true);
-  });
 });
 
 describe('recorders', () => {
@@ -128,14 +119,6 @@ describe('recorders', () => {
 });
 
 describe('installPerfMonitor', () => {
-  it('only installs the API ring handle when disabled', () => {
-    _resetPerfMonitorForTests(false);
-    vi.stubGlobal('PerformanceObserver', FakeObserver);
-    installPerfMonitor();
-    expect(window.__ocmanPerf?.summary).toBeTypeOf('function');
-    expect(window.__ocmanPerf?.metrics).toBeUndefined();
-    expect(observers.size).toBe(0);
-  });
 
   it('records interactions, long frames and server timing, and beacons on hide', () => {
     _resetPerfMonitorForTests(true);

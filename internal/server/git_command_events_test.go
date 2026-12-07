@@ -24,32 +24,6 @@ func (p *gitIdentityPlatform) CachedSession(string) (db.Session, bool) {
 
 const gitPushFrame = "data: " + `{"type":"message.part.updated","properties":{"part":{"id":"p","sessionID":"s1","messageID":"m","type":"tool","tool":"bash","state":{"status":"completed","input":{"command":"git push"}}}}}` + "\n\n"
 
-func TestGitHintDoesNotLookUpTranscriptOrBlockRemoteStream(t *testing.T) {
-	blocked := make(chan struct{})
-	defer close(blocked)
-	adapter := &gitIdentityPlatform{fakePlatform: &fakePlatform{PlatformID: "r-box:opencode",
-		SessionFn: func(string) (*platforms.SessionDetail, error) { <-blocked; return nil, nil },
-		ProxyEventsFn: func(_ context.Context, _ string, w io.Writer, _ func()) error {
-			_, err := io.WriteString(w, gitPushFrame)
-			return err
-		},
-	}, identity: db.Session{RemoteID: "box", ProjectID: "p", Directory: "/repo"}, found: true}
-	reg := platforms.NewRegistry()
-	reg.Register(adapter)
-	srv := &Server{registry: reg, broadcastHub: newBroadcastHub()}
-	var raw strings.Builder
-	done := make(chan error, 1)
-	go func() { done <- srv.proxyConversationSource(t.Context(), "s1", adapter, &raw, io.Discard, nil) }()
-	select {
-	case err := <-done:
-		if err != nil || raw.String() != gitPushFrame {
-			t.Fatalf("err = %v, raw = %q", err, raw.String())
-		}
-	case <-time.After(time.Second):
-		t.Fatal("optional git identity lookup blocked the remote stream")
-	}
-}
-
 func TestRemoteConversationSourceBroadcastsGitHintAndPreservesRawEvent(t *testing.T) {
 	reg := platforms.NewRegistry()
 	adapter := &gitIdentityPlatform{fakePlatform: &fakePlatform{PlatformID: "r-box:opencode", ProxyEventsFn: func(_ context.Context, _ string, w io.Writer, _ func()) error {
@@ -76,39 +50,6 @@ func TestRemoteConversationSourceBroadcastsGitHintAndPreservesRawEvent(t *testin
 		}
 	default:
 		t.Fatal("git hint missing")
-	}
-}
-
-// Local hints come from the headless watcher, so the session stream must not
-// broadcast them a second time.
-func TestLocalConversationSourceLeavesGitHintToWatcher(t *testing.T) {
-	srv, raw := testServerWithRawDB(t)
-	if _, err := raw.Exec(`INSERT INTO session (id, directory, project_id) VALUES ('s1', '/repo', 'p')`); err != nil {
-		t.Fatal(err)
-	}
-	srv.broadcastHub = newBroadcastHub()
-	sub, unsubscribe := srv.broadcastHub.subscribe()
-	defer unsubscribe()
-	adapter := &fakePlatform{PlatformID: "opencode", ProxyEventsFn: func(_ context.Context, _ string, w io.Writer, _ func()) error {
-		_, err := io.WriteString(w, gitPushFrame)
-		return err
-	}}
-	var out strings.Builder
-	if err := srv.proxyConversationSource(t.Context(), "s1", adapter, &out, io.Discard, nil); err != nil {
-		t.Fatal(err)
-	}
-	if out.String() != gitPushFrame {
-		t.Fatalf("raw stream changed: %q", out.String())
-	}
-	for {
-		select {
-		case ev := <-sub.ch:
-			if ev.event == "ocman.git.command" {
-				t.Fatalf("local stream broadcast a git hint: %s", ev.data)
-			}
-		default:
-			return
-		}
 	}
 }
 

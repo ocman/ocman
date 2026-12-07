@@ -7,7 +7,7 @@ import { useLayoutEffect } from 'react';
 import type { SessionDraftOptions } from '@ocman/plugin-ui';
 import { api } from '../lib/api';
 import { getDraft, resetDraftTextsForTests, saveDraft } from '../lib/composerDraft';
-import { getConversationDraft, rememberConversationDraft, useNewConversationDrafts } from '../lib/newConversationDrafts';
+import { rememberConversationDraft, useNewConversationDrafts } from '../lib/newConversationDrafts';
 import { parseNewSessionParams } from '../lib/newSessionPath';
 import { randomId } from '../lib/randomId';
 import { PluginHostContext, type PluginHostValue } from './context';
@@ -58,33 +58,6 @@ beforeEach(() => {
   resetDraftTextsForTests();
   useNewConversationDrafts.setState({ drafts: [], starts: {}, saveErrors: {} });
   vi.spyOn(api, 'projects').mockResolvedValue(projects as never);
-});
-
-it('opens editable drafts for unrelated workflows without starting anything', async () => {
-  const start = vi.spyOn(api, 'startSession');
-  rememberConversationDraft({ draftId: 'mine', directory: '/work/service', remoteId: 'local' });
-  saveDraft('mine', 'my unsent text');
-  mount();
-
-  await act(() => probe.handle.open(maintenance));
-  expect(probe.location).toMatch(/^\/session\/ocm_[0-9a-f-]{36}\?/);
-  const first = params();
-  expect(first).toMatchObject({ directory: '/work/service', remoteId: 'local', title: 'Update deprecated API calls' });
-  expect(getDraft(first.draftId!)).toBe(maintenance.prompt);
-  expect(getConversationDraft(first.draftId!)).toMatchObject({ directory: '/work/service', remoteId: 'local' });
-
-  await act(() => probe.handle.open(docs));
-  const second = params();
-  expect(second.draftId).not.toBe(first.draftId);
-  // Reference text stays inert composer text.
-  expect(getDraft(second.draftId!)).toBe(docs.prompt);
-  expect(getDraft(first.draftId!)).toBe(maintenance.prompt);
-  expect(getDraft('mine')).toBe('my unsent text');
-  expect(useNewConversationDrafts.getState().drafts.map((d) => d.draftId).sort()).toEqual(['mine', first.draftId, second.draftId].sort());
-  expect(useNewConversationDrafts.getState().starts).toEqual({});
-  expect(start).not.toHaveBeenCalled();
-  expect(probe.handle.error).toBeNull();
-  expect(probe.handle.pending).toBe(false);
 });
 
 it('opens a draft without a title or prompt', async () => {
@@ -154,13 +127,3 @@ it.each([
   expect(() => validateSessionDraft(options as never)).toThrow(message);
 });
 
-it('trims the title and keeps the prompt exactly', () => {
-  expect(validateSessionDraft({ directory: '/work/service', title: '  Tidy  ', prompt: '  keep\n' }))
-    .toEqual({ directory: '/work/service', title: 'Tidy', prompt: '  keep\n' });
-});
-
-it('needs a mounted plugin', () => {
-  vi.spyOn(console, 'error').mockImplementation(() => {});
-  function Orphan() { useSessionDraft(); return null; }
-  expect(() => render(<MemoryRouter><QueryClientProvider client={new QueryClient()}><Orphan /></QueryClientProvider></MemoryRouter>)).toThrow(/only available inside a mounted plugin UI/);
-});

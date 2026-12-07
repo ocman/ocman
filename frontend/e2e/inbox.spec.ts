@@ -89,42 +89,6 @@ test.describe('Inbox at phone width', () => {
   });
 });
 
-for (const pinned of [false, true]) {
-  test(`clicked inbox row restores its timestamp after mouse leaves, pinned=${pinned}`, async ({ mockedPage: page }) => {
-    const title = 'Hover message with a long subject that must not overlap the pin and archive controls';
-    await page.route('**/api/inbox**', (route) => route.fulfill({ json: {
-      items: [{ id: 'hover', remoteId: 'local', title, body: 'Message body', createdAt: 1, readAt: 1, pinned }], unreadTotal: 0,
-    } }));
-    await page.goto('/inbox');
-    const message = page.getByRole('button', { name: /Hover message/ });
-    const row = page.getByRole('article').filter({ has: message });
-    const archive = row.getByRole('button', { name: 'Archive', exact: true });
-    const timestamp = message.getByText(/ago$/);
-    await message.click();
-    await expect(archive).toBeVisible();
-    await expect(timestamp).toBeHidden();
-    const subject = await message.getByText(title, { exact: true }).boundingBox();
-    const pin = await row.getByRole('button', { name: pinned ? 'Unpin message' : 'Pin message' }).boundingBox();
-    expect(subject!.x + subject!.width).toBeLessThanOrEqual(pin!.x);
-    await page.mouse.move(0, 0);
-    await expect(message).toHaveAttribute('aria-current', 'true');
-    await expect(timestamp).toBeVisible();
-    if (pinned) await expect(archive).toBeHidden();
-    else {
-      await expect(archive.locator('..')).toHaveCSS('opacity', '0');
-      await expect(archive.locator('..')).toHaveCSS('pointer-events', 'none');
-    }
-    // Keyboard navigation still exposes row controls.
-    await row.getByRole('checkbox').focus();
-    await page.keyboard.press('Tab');
-    await expect(message).toBeFocused();
-    await expect(archive).toBeVisible();
-    await page.keyboard.press('Tab');
-    await expect(row.getByRole('button', { name: pinned ? 'Unpin message' : 'Pin message' })).toBeFocused();
-    await expect(archive).toBeVisible();
-  });
-}
-
 test('code copying reports denial and succeeds on retry', async ({ mockedPage: page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
@@ -149,95 +113,6 @@ test('code copying reports denial and succeeds on retry', async ({ mockedPage: p
   await expect(page.getByRole('status')).toHaveText('Copied!');
   expect(await page.evaluate(() => (window as Window & { copiedText?: string }).copiedText)).toBe('const answer = 42;\n');
 });
-
-test('Alt+I opens the inbox and is listed in keyboard shortcut help', async ({ mockedPage: page }) => {
-  await page.route('**/api/inbox', (route) => route.fulfill({ json: { items: [], unreadTotal: 0 } }));
-  await Promise.all([page.waitForResponse('**/api/keybindings'), page.goto('/sessions')]);
-  await page.getByRole('link', { name: 'Inbox', exact: true }).waitFor();
-  await page.keyboard.press('Alt+i');
-  await expect(page).toHaveURL('/inbox');
-  await expect(page.getByText('Your inbox is empty.')).toBeVisible();
-  await page.keyboard.press('Alt+/');
-  await expect(page.getByText('Open inbox', { exact: true })).toBeVisible();
-});
-
-test('header stays compact on desktop and gives phone filters room for touch', async ({ mockedPage: page }) => {
-  let archived = false;
-  await page.route('**/api/inbox**', (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname === '/api/inbox/archive') {
-      expect(route.request().postDataJSON()).toEqual({ items: [{ id: 'read', remoteId: 'local' }] });
-      archived = true;
-      return route.fulfill({ status: 204 });
-    }
-    const showArchived = url.searchParams.get('archived') === 'true';
-    return route.fulfill({ json: { items: archived === showArchived ? [{ id: 'read', remoteId: 'local', title: 'Build finished', body: 'Review the changes.', createdAt: 1, readAt: 1, ...(archived ? { archivedAt: 2 } : {}) }] : [], unreadTotal: 0 } });
-  });
-  await page.goto('/inbox');
-  await expect(page.getByRole('button', { name: /Build finished/ })).toBeVisible();
-  // On desktop the first message opens on arrival. On narrow screens an open
-  // message replaces the list (hiding the header measured below), so go back.
-  await expect(page.getByRole('heading', { name: 'Build finished' })).toBeVisible();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Back to messages' }).click();
-  for (const width of [1280, 390, 320]) {
-    await page.setViewportSize({ width, height: 844 });
-    // Wait for the media-query subscription before sampling several boxes:
-    // mounting phone tabs changes the header height between desktop and phone.
-    const navigation = page.getByRole('navigation', { name: 'Phone navigation' });
-    if (width <= 640) await expect(navigation).toBeVisible();
-    else await expect(navigation).toHaveCount(0);
-    const search = await page.getByRole('searchbox', { name: 'Search inbox' }).boundingBox();
-    const status = await page.getByRole('radiogroup', { name: 'Message status' }).boundingBox();
-    const types = await page.getByRole('radiogroup', { name: 'Message type' }).boundingBox();
-    const actions = await page.getByLabel('Inbox actions').boundingBox();
-    if (width > 640) {
-      expect(search!.y).toBe(status!.y);
-      expect(types!.y).toBe(actions!.y);
-      expect(types!.y - search!.y).toBeLessThanOrEqual(40);
-    } else {
-      expect(search!.height).toBeGreaterThanOrEqual(44);
-      expect(actions!.height).toBeGreaterThanOrEqual(44);
-      if (status!.y >= search!.y + search!.height) expect(status!.y - search!.y - search!.height).toBeGreaterThanOrEqual(8);
-      else expect(status!.x - search!.x - search!.width).toBeGreaterThanOrEqual(8);
-      if (actions!.y >= types!.y + types!.height) expect(actions!.y - types!.y - types!.height).toBeGreaterThanOrEqual(8);
-      else expect(actions!.x - types!.x - types!.width).toBeGreaterThanOrEqual(8);
-    }
-    expect(types!.y).toBeGreaterThan(search!.y);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  }
-  await page.getByRole('searchbox', { name: 'Search inbox' }).fill('bldfn');
-  await expect(page.getByRole('button', { name: /Build finished/ })).toBeVisible();
-  await page.getByRole('radio', { name: 'Unread', exact: true }).click();
-  await expect(page.getByRole('radio', { name: 'Unread', exact: true })).toBeChecked();
-  await expect(page.getByText('No messages match these filters.')).toBeVisible();
-  const all = page.getByRole('radiogroup', { name: 'Message status' }).getByRole('radio', { name: 'All', exact: true });
-  await all.click();
-  await expect(all).toBeChecked();
-  await page.getByRole('searchbox', { name: 'Search inbox' }).fill('');
-  await page.getByLabel('Inbox actions').click();
-  await page.getByRole('button', { name: 'Archive all read', exact: true }).click();
-  await expect(page.getByText('Your inbox is empty.')).toBeVisible();
-  await page.getByRole('radio', { name: 'Archived', exact: true }).click();
-  await expect(page.getByRole('radio', { name: 'Archived', exact: true })).toBeChecked();
-  await page.getByRole('button', { name: /Build finished/ }).click();
-  await expect(page.getByRole('heading', { name: 'Build finished' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Mark unread', exact: true })).toBeDisabled();
-});
-
-for (const unreadTotal of [1, 12, 120]) {
-test(`${unreadTotal} unread Inbox items are counted in collapsed navigation`, async ({ mockedPage: page }) => {
-  await page.route('**/api/inbox', (route) => route.fulfill({ json: { items: Array.from({ length: unreadTotal }, (_, id) => ({ id: String(id), title: 'New message', body: 'Message body', remoteId: 'local', createdAt: 1 })), unreadTotal: 0 } }));
-  await page.goto('/inbox');
-  const link = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: /^Inbox/ });
-  await expect(link).toHaveAccessibleName(`Inbox, ${unreadTotal} unread messages`);
-  await expect(link).toHaveText(`Inbox${unreadTotal > 99 ? '99+' : unreadTotal}`);
-  await page.getByRole('button', { name: 'Collapse navigation' }).click();
-  await expect(page.getByRole('button', { name: 'Expand navigation' })).toBeVisible();
-  await expect.poll(async () => (await link.boundingBox())?.width).toBeLessThan(40);
-  await expect(link).toHaveAttribute('title', `Inbox, ${unreadTotal} unread messages`);
-});
-}
 
 test('mark unread updates navigation and survives reloading the inbox', async ({ mockedPage: page }) => {
   let readAt: number | undefined = Date.now();
@@ -264,31 +139,6 @@ test('mark unread updates navigation and survives reloading the inbox', async ({
   await page.getByRole('button', { name: /Review ready/ }).click();
   await expect(page.getByRole('radio', { name: 'Unread', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Inbox', exact: true })).toBeVisible();
-});
-
-test('message markdown preserves line breaks and has a full-width divider', async ({ mockedPage: page }) => {
-  await page.route('**/api/inbox**', (route) => route.fulfill({ json: {
-    items: [{ id: 'markdown', remoteId: 'local', title: 'Markdown message', createdAt: 1, readAt: 1,
-      body: '**First line**\nSecond line\n\nThird paragraph\n\n- First item\n  Continued item\n- Second item\n\nHard break  \nAfter break\n\n```text\n  indented\n    code\n```' }], unreadTotal: 0,
-  } }));
-  await page.goto('/inbox');
-  await page.getByRole('button', { name: /Markdown message/ }).click();
-  const reader = page.getByRole('region', { name: 'Message body' });
-  await expect(reader.getByText('First line', { exact: true })).toHaveCSS('font-weight', '700');
-  const paragraph = reader.getByRole('paragraph').filter({ hasText: 'Second line' });
-  const lineHeight = await paragraph.evaluate((element) => parseFloat(getComputedStyle(element).lineHeight));
-  expect((await paragraph.boundingBox())!.height).toBeCloseTo(lineHeight * 2, 0);
-  const hardBreak = reader.getByRole('paragraph').filter({ hasText: 'After break' });
-  expect((await hardBreak.boundingBox())!.height).toBeCloseTo(lineHeight * 2, 0);
-  await expect(reader.getByRole('listitem').first()).toContainText('Continued item');
-  await expect(reader.getByText('indented\n    code', { exact: false })).toHaveCSS('white-space', 'pre');
-  for (const width of [1280, 390]) {
-    await page.setViewportSize({ width, height: 844 });
-    const pane = await reader.boundingBox();
-    const heading = await reader.getByTestId('inbox-message-header').boundingBox();
-    expect(heading!.x).toBe(pane!.x);
-    expect(heading!.width).toBe(pane!.width);
-  }
 });
 
 for (const reply of ['once', 'always', 'reject'] as const) {

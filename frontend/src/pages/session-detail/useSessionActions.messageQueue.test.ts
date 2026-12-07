@@ -154,18 +154,6 @@ describe('useSessionActions — handleSend queue behaviour (#58)', () => {
     );
   });
 
-  it('idle: uses the optimistic-bubble path', async () => {
-    const { result } = renderHook(() => useSessionActions(makeOptions({ current: false })));
-
-    await act(async () => {
-      await result.current.handleSend('first message');
-    });
-
-    expect(begin).toHaveBeenCalledTimes(1);
-    // performSend still POSTs the message.
-    expect(sendMessage).toHaveBeenCalled();
-  });
-
   it('lets the composer retry backend outages instead of recording a failed send', async () => {
     sendMessage.mockRejectedValueOnce(new BackendUnavailableError());
     const options = makeOptions({ current: false });

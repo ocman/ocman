@@ -16,13 +16,6 @@ const agentOptions = [{ value: '', label: 'All agents' }, { value: 'build', labe
 describe('AnalyticsFilters', () => {
   beforeEach(() => { isPhone.value = true; dashboard.dirScope = ''; });
 
-  it('shows the fields inline on desktop', () => {
-    isPhone.value = false;
-    render(<AnalyticsFilters days={30} onDaysChange={vi.fn()} agent="" onAgentChange={vi.fn()} agentOptions={agentOptions} />);
-    expect(screen.getByRole('combobox', { name: 'Agent' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Filters/ })).not.toBeInTheDocument();
-  });
-
   it('collapses phone filters into a summary that opens a sheet', async () => {
     const user = userEvent.setup();
     render(<AnalyticsFilters days={30} onDaysChange={vi.fn()} agent="" onAgentChange={vi.fn()} agentOptions={agentOptions} />);

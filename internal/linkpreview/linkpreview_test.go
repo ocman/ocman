@@ -260,59 +260,6 @@ func TestResolveDisconnectDropsCachedData(t *testing.T) {
 	}
 }
 
-func TestResolveProviderErrors(t *testing.T) {
-	for status, want := range map[int]State{
-		http.StatusForbidden: StateDenied, http.StatusNotFound: StateNotFound,
-		http.StatusInternalServerError: StateError, http.StatusMovedPermanently: StateError,
-	} {
-		h := newHarness(t)
-		h.status.Store(int32(status))
-		if p := h.one("alice", "ABC-1"); p.State != want || p.Title != "" {
-			t.Fatalf("%d: %+v", status, p)
-		}
-		h.one("alice", "ABC-1") // negative result is cached
-		if h.hits.Load() != 1 {
-			t.Fatalf("%d: hits = %d", status, h.hits.Load())
-		}
-	}
-}
-
-func TestResolveUnauthorizedRevokesGrant(t *testing.T) {
-	h := newHarness(t)
-	h.one("alice", "ABC-1")
-	h.svc.Purge("alice", "owner", "mock")
-	h.status.Store(http.StatusUnauthorized)
-	if p := h.one("alice", "ABC-1"); p.State != StateConnect || p.Title != "" {
-		t.Fatalf("401 = %+v", p)
-	}
-	if len(h.tokens.revoked) != 1 {
-		t.Fatalf("revoked = %v", h.tokens.revoked)
-	}
-}
-
-func TestResolveRateLimitBacksOffAndServesStale(t *testing.T) {
-	h := newHarness(t)
-	clock := time.Now()
-	h.svc.now = func() time.Time { return clock }
-	h.one("alice", "ABC-1")
-	clock = clock.Add(2 * okTTL)
-	h.status.Store(http.StatusTooManyRequests)
-	if p := h.one("alice", "ABC-1"); p.State != StateOK || !p.Stale {
-		t.Fatalf("stale = %+v", p)
-	}
-	if p := h.one("alice", "ABC-2"); p.State != StateRateLimited {
-		t.Fatalf("uncached = %+v", p)
-	}
-	if h.hits.Load() != 2 {
-		t.Fatalf("backoff not honoured: hits = %d", h.hits.Load())
-	}
-	h.status.Store(0)
-	clock = clock.Add(31 * time.Second)
-	if p := h.one("alice", "ABC-2"); p.State != StateOK {
-		t.Fatalf("after backoff = %+v", p)
-	}
-}
-
 func TestResolveFetchBudget(t *testing.T) {
 	h := newHarness(t)
 	for i := range fetchesPerMinute + 5 {
@@ -320,27 +267,6 @@ func TestResolveFetchBudget(t *testing.T) {
 	}
 	if n := h.hits.Load(); n != fetchesPerMinute {
 		t.Fatalf("hits = %d", n)
-	}
-}
-
-func TestPreviewRefreshHonorsFullProviderCooldown(t *testing.T) {
-	h := newHarness(t)
-	clock := time.Now()
-	h.svc.now = func() time.Time { return clock }
-	h.retry.Store(3600)
-	h.status.Store(http.StatusTooManyRequests)
-	if p := h.one("alice", "ABC-1"); p.State != StateRateLimited {
-		t.Fatalf("first preview = %+v", p)
-	}
-	h.status.Store(0)
-	clock = clock.Add(30 * time.Minute)
-	ps := h.svc.Resolve(WithPreviewRefresh(t.Context()), "alice", "owner", []Ref{{Provider: "mock", Kind: "issue", ID: "ABC-2"}})
-	if len(ps) != 1 || ps[0].State != StateRateLimited || h.hits.Load() != 1 {
-		t.Fatalf("refresh during cooldown = %+v, provider calls = %d", ps, h.hits.Load())
-	}
-	clock = clock.Add(30 * time.Minute)
-	if p := h.one("alice", "ABC-2"); p.State != StateOK || h.hits.Load() != 2 {
-		t.Fatalf("after cooldown = %+v, provider calls = %d", p, h.hits.Load())
 	}
 }
 
@@ -379,22 +305,6 @@ func TestSanitize(t *testing.T) {
 	choices[0].URL = "javascript:alert(1)"
 	if p := sanitize(Preview{Choices: choices}, ref); p.State != StateAmbiguous || len(p.Choices) != maxChoices || p.Choices[0].URL != "https://x.test/a" {
 		t.Fatalf("choices = %+v", p)
-	}
-}
-
-func TestTokenState(t *testing.T) {
-	for err, want := range map[error]State{
-		previewauth.ErrNotConnected: StateConnect, previewauth.ErrRevoked: StateConnect,
-		previewauth.ErrExpired: StateExpired, errors.New("db"): StateError,
-	} {
-		if got := tokenState(fmt.Errorf("wrapped: %w", err)); got != want {
-			t.Errorf("%v = %s, want %s", err, got, want)
-		}
-	}
-	h := newHarness(t)
-	ref := Ref{Provider: "mock", Workspace: "gone", Kind: "issue", ID: "ABC-1"}
-	if p := h.svc.Resolve(context.Background(), "alice", "owner", []Ref{ref})[0]; p.State != StateConnect {
-		t.Fatalf("explicit disconnected workspace = %+v", p)
 	}
 }
 

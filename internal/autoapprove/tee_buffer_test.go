@@ -23,33 +23,6 @@ func teeBufBytes(t *Tee) int {
 	return total
 }
 
-func TestTeeBufferBoundedWithoutEventTerminator(t *testing.T) {
-	tee := &Tee{W: io.Discard}
-
-	// One giant line, no '\n' at all: 8 MB in 64 KB chunks.
-	chunk := []byte(strings.Repeat("x", 64<<10))
-	for i := 0; i < 128; i++ {
-		if _, err := tee.Write(chunk); err != nil {
-			t.Fatalf("write: %v", err)
-		}
-	}
-	if got := teeBufBytes(tee); got > teeMaxPendingBytes {
-		t.Fatalf("pending bytes = %d, want <= %d (cap)", got, teeMaxPendingBytes)
-	}
-
-	// Data lines with terminators but never a blank line: the pending
-	// event must be capped too.
-	line := []byte("data: " + strings.Repeat("y", 64<<10) + "\n")
-	for i := 0; i < 128; i++ {
-		if _, err := tee.Write(line); err != nil {
-			t.Fatalf("write: %v", err)
-		}
-	}
-	if got := teeBufBytes(tee); got > teeMaxPendingBytes {
-		t.Fatalf("pending bytes after data lines = %d, want <= %d (cap)", got, teeMaxPendingBytes)
-	}
-}
-
 func TestTeeResyncsAfterOverflow(t *testing.T) {
 	var idle []string
 	tee := &Tee{

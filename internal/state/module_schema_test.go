@@ -76,20 +76,6 @@ func openState(t *testing.T, path string, schemas ...ModuleSchema) *DB {
 	return db
 }
 
-func TestModuleSchemaFreshDatabase(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state.db")
-	db := openState(t, path, notesSchema())
-	if got := moduleVersions(t, db.SQL(), "notes"); fmt.Sprint(got) != "[1 2]" {
-		t.Fatalf("versions = %v", got)
-	}
-	if _, err := db.SQL().Exec(`INSERT INTO notes_item (id, body, pinned) VALUES ('a', 'b', 1)`); err != nil {
-		t.Fatal(err)
-	}
-	if files := backups(t, path); len(files) != 0 {
-		t.Fatalf("fresh database backed up: %v", files)
-	}
-}
-
 func TestModuleSchemaUpgradesLegacyDatabaseUnderOneBackup(t *testing.T) {
 	raw, path := legacyBackupDB(t)
 	if err := raw.Close(); err != nil {

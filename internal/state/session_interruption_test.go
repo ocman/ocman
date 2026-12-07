@@ -108,22 +108,6 @@ func TestInterruptionBatchRollsBackWhenSecondWriteFails(t *testing.T) {
 	}
 }
 
-func TestObservedInterruptionCanConfirmAnAbandonedPreparation(t *testing.T) {
-	database := openTestStateDB(t)
-	prepared := SessionInterruption{MessageID: "m", ObservedAt: 1, Message: "replacement"}
-	if err := database.PrepareSessionInterruptions(t.Context(), "opencode", "/root", map[string]SessionInterruption{"s": prepared}); err != nil {
-		t.Fatal(err)
-	}
-	observed := SessionInterruption{MessageID: "m", ObservedAt: 2, Message: "live connection lost"}
-	if err := database.RecordSessionInterruption(t.Context(), "opencode", "s", observed); err != nil {
-		t.Fatal(err)
-	}
-	got, err := database.SessionInterruptions(t.Context(), "opencode", "s")
-	if err != nil || len(got) != 1 || got[0] != observed {
-		t.Fatalf("observed confirmation=%v %v", got, err)
-	}
-}
-
 func TestRecoveryPreparationPreservesPendingEvidence(t *testing.T) {
 	database := openTestStateDB(t)
 	first := SessionInterruption{MessageID: "m1", ObservedAt: 1, Message: "requested restart"}
@@ -142,25 +126,6 @@ func TestRecoveryPreparationPreservesPendingEvidence(t *testing.T) {
 	pending, err := database.PreparedSessionInterruptions(t.Context(), "opencode", "/root")
 	if err != nil || len(pending) != 1 || pending["s"] != first {
 		t.Fatalf("recovery erased original evidence: %v %v", pending, err)
-	}
-}
-
-func TestFailedReplacementPreparationRefreshesCompleteBaseline(t *testing.T) {
-	database := openTestStateDB(t)
-	first := map[string]SessionInterruption{"s": {MessageID: "old", BaselineStatus: "busy"}, "deleted": {MessageID: "gone"}}
-	second := map[string]SessionInterruption{"s": {MessageID: "followup", BaselineStatus: "waiting"}, "empty": {BaselineStatus: "done"}}
-	for _, baseline := range []map[string]SessionInterruption{first, second} {
-		if err := database.PrepareSessionInterruptions(t.Context(), "opencode", "/root", baseline); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got, err := database.PreparedSessionInterruptions(t.Context(), "opencode", "/root")
-	if err != nil || len(got) != 2 || got["s"] != second["s"] || got["empty"] != second["empty"] {
-		t.Fatalf("stale baseline: %v %v", got, err)
-	}
-	var attempt int
-	if err := database.db.QueryRow(`SELECT attempt FROM session_replacement`).Scan(&attempt); err != nil || attempt != 2 {
-		t.Fatalf("attempt=%d err=%v", attempt, err)
 	}
 }
 

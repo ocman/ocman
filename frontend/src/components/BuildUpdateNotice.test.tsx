@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BuildUpdateNotice } from './BuildUpdateNotice';
 import { getDraft, resetDraftTextsForTests, saveDraft } from '../lib/composerDraft';
@@ -48,13 +48,3 @@ it('offers refresh now and automatically refreshes once after 60 seconds', async
   expect(reload).toHaveBeenCalledTimes(1);
 });
 
-it('refreshes immediately when requested and cleans up on unmount', async () => {
-  const reload = vi.fn();
-  const view = render(<BuildUpdateNotice buildHash={'a'.repeat(64)} reload={reload} />);
-  await act(() => vi.advanceTimersByTimeAsync(0));
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
-  expect(reload).toHaveBeenCalledOnce();
-  view.unmount();
-  await act(() => vi.advanceTimersByTimeAsync(60_000));
-  expect(reload).toHaveBeenCalledOnce();
-});

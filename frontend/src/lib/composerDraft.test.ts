@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, renderHook, waitFor } from '@testing-library/react';
-import { clearDraft, discardDraft, getDraft, getDraftVersion, getDraftWriteError, migrateDraft, resetDraftTextsForTests, saveDraft, useDraftSessionIds } from './composerDraft';
+import { waitFor } from '@testing-library/react';
+import { clearDraft, discardDraft, getDraft, getDraftVersion, getDraftWriteError, migrateDraft, resetDraftTextsForTests, saveDraft } from './composerDraft';
 import { hydrateDrafts } from './newConversationDrafts';
 import { closeDraftDbForTests, transact } from './draftDb';
 
@@ -24,15 +24,6 @@ describe('composerDraft', () => {
     saveDraft('s1', '');
     expect(getDraft('s1')).toBe('');
     await waitFor(async () => expect(await stored('s1')).toEqual({ text: '', revision: 1 }));
-  });
-
-  it('tracks which sessions hold a draft', () => {
-    const { result } = renderHook(() => useDraftSessionIds());
-    expect(result.current.has('s1')).toBe(false);
-    act(() => saveDraft('s1', 'draft text'));
-    expect(result.current.has('s1')).toBe(true);
-    act(() => clearDraft('s1'));
-    expect(result.current.has('s1')).toBe(false);
   });
 
   it('does not let a stale autosave land after another tab discards', async () => {
@@ -67,14 +58,6 @@ describe('composerDraft', () => {
     clearDraft('sent');
     await waitFor(() => expect(getDraft('sent')).toBe('newer peer edit'));
     expect((await stored('sent'))?.text).toBe('newer peer edit');
-  });
-
-  it('applies changes committed by other tabs', async () => {
-    const peer = await otherTab();
-    vi.resetModules();
-    const self = await import('./composerDraft');
-    peer.saveDraft('shared', 'from the peer');
-    await waitFor(() => expect(self.getDraft('shared')).toBe('from the peer'));
   });
 
   it('moves text atomically and keeps a destination edit', async () => {

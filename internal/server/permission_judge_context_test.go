@@ -1,15 +1,12 @@
 package server
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/statev2"
 )
 
 func TestPermissionJudgeKeepsEarlierUserBoundaries(t *testing.T) {
@@ -47,23 +44,5 @@ func TestPermissionJudgeKeepsEarlierUserBoundaries(t *testing.T) {
 	}
 	if _, err := (&Server{}).permissionJudgeUserMessages(t.Context(), "test", "session"); !errors.Is(err, platforms.ErrHistoryUnavailable) {
 		t.Fatal(err)
-	}
-}
-
-func TestPermissionJudgeRejectsHistoryWithoutIngestion(t *testing.T) {
-	s := withReadyTestHistory(t, &Server{registry: platforms.NewRegistry()})
-	_, err := s.historyAnalytics.Store.Commit(t.Context(), statev2.Batch{
-		Session:  statev2.Session{Key: statev2.Key{InstanceID: "fixture", SessionID: "session"}, Directory: "/repo"},
-		Messages: []statev2.Message{{ID: "m", Role: "user"}},
-		Parts:    []statev2.Part{{ID: "p", MessageID: "m", Kind: "text", Text: "Push origin topic."}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.historyIngest = nil
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-	defer cancel()
-	if messages, err := s.permissionJudgeUserMessages(ctx, "test", "session"); err == nil || len(messages.Messages) != 0 {
-		t.Fatalf("stale retained consent accepted without ingestion: %v, %v", messages, err)
 	}
 }

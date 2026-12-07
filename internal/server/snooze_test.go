@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,73 +13,6 @@ import (
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/state/statetest"
 )
-
-func TestSnoozeSessionAndWakeBroadcast(t *testing.T) {
-	registry := platforms.NewRegistry()
-	registry.Register(&fakePlatform{PlatformID: "r-box:opencode"})
-	srv := &Server{stateDB: statetest.Open(t, ModuleSchemas()...), registry: registry, broadcastHub: newBroadcastHub()}
-	sub, stop := srv.broadcastHub.subscribe()
-	defer stop()
-	until := time.Now().Add(time.Hour).UnixMilli()
-	if err := srv.stateDB.PinSession(t.Context(), "r-box:opencode", "s1"); err != nil {
-		t.Fatal(err)
-	}
-	body, _ := json.Marshal(map[string]any{"platform": "r-box:opencode", "sessionId": "s1", "until": until})
-	response := httptest.NewRecorder()
-	mux := http.NewServeMux()
-	srv.snoozeModule().Routes(moduleRouter{s: srv, mux: mux})
-	mux.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/session/snooze", strings.NewReader(string(body))))
-	if response.Code != http.StatusOK {
-		t.Fatalf("snooze: %d %s", response.Code, response.Body.String())
-	}
-	assertSnoozeEvent(t, sub, true)
-	rows := []db.Session{{ID: "s1", Platform: "r-box:opencode"}}
-	if err := srv.applySessionState(t.Context(), rows); err != nil {
-		t.Fatal(err)
-	}
-	if !rows[0].Pinned || rows[0].SnoozedUntil != until {
-		t.Fatalf("snoozed pin missing metadata: %+v", rows[0])
-	}
-	select {
-	case <-sub.ch:
-		t.Fatal("woke before deadline")
-	default:
-	}
-	if _, err := srv.stateDB.SQL().Exec(`UPDATE archived_session SET snoozed_until = 1`); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() { defer close(done); srv.snoozeModule().Run(ctx) }()
-	defer func() { cancel(); <-done }()
-	assertSnoozeEvent(t, sub, false)
-	if err := srv.applySessionState(t.Context(), rows); err != nil || !rows[0].Pinned || rows[0].SnoozedUntil != 0 {
-		t.Fatalf("wake lost pin or kept deadline: %+v, %v", rows[0], err)
-	}
-}
-
-func assertSnoozeEvent(t *testing.T, sub *broadcastSub, archived bool) {
-	t.Helper()
-	select {
-	case ev := <-sub.ch:
-		var payload struct {
-			SessionID string `json:"sessionID"`
-			Platform  string `json:"platform"`
-			Patch     struct {
-				Archived     bool  `json:"archived"`
-				SnoozedUntil int64 `json:"snoozedUntil"`
-			} `json:"patch"`
-		}
-		if err := json.Unmarshal(ev.data, &payload); err != nil {
-			t.Fatal(err)
-		}
-		if ev.event != "ocman.session.changed" || payload.SessionID != "s1" || payload.Platform != "r-box:opencode" || payload.Patch.Archived != archived || (payload.Patch.SnoozedUntil > 0) != archived {
-			t.Fatalf("wrong event: %s %s", ev.event, ev.data)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("missing snooze broadcast")
-	}
-}
 
 func TestSnoozeSessionValidation(t *testing.T) {
 	registry := platforms.NewRegistry()

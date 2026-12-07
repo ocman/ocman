@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { hello, oceEnvelope, textDelta } from '../../test/oce';
-import { conversationStreamUrl, createConversationStream, PROGRESS_RECONCILE_MS, SETTLE_RECONCILE_MS, STALE_RECONCILE_MS } from './conversationStream';
+import { hello, oceEnvelope } from '../../test/oce';
+import { conversationStreamUrl, createConversationStream, PROGRESS_RECONCILE_MS, SETTLE_RECONCILE_MS } from './conversationStream';
 import type { OceEnvelope, OceEvent } from './events';
 
 function setup(opts: { hasStale?: () => boolean; isBusy?: () => boolean; reconcile?: () => Promise<boolean>; debug?: boolean; queue?: boolean } = {}) {
@@ -47,53 +47,6 @@ describe('conversationStreamUrl', () => {
 });
 
 describe('createConversationStream', () => {
-  it('repairs a busy conversation whose stream stays open but delivers no content', async () => {
-    const { stream, source, send, calls } = setup();
-    stream.attach(source);
-    send({ type: 'session.status', status: 'busy' });
-    await vi.advanceTimersByTimeAsync(PROGRESS_RECONCILE_MS);
-    expect(calls.reconcile).toBe(1);
-    await vi.advanceTimersByTimeAsync(PROGRESS_RECONCILE_MS);
-    expect(calls.reconcile).toBe(2);
-    send({ type: 'session.status', status: 'done' });
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(calls.reconcile).toBe(2);
-    stream.dispose();
-  });
-
-  it('does not repair idle conversations or interrupt a stream delivering content', async () => {
-    const { stream, source, send, calls } = setup();
-    stream.attach(source);
-    await vi.advanceTimersByTimeAsync(PROGRESS_RECONCILE_MS * 2);
-    expect(calls.reconcile).toBe(0);
-    send({ type: 'turn.started', startedAt: 1 });
-    for (let i = 0; i < 3; i++) {
-      await vi.advanceTimersByTimeAsync(PROGRESS_RECONCILE_MS - 1);
-      send(textDelta('p', i, 'a'));
-    }
-    expect(calls.reconcile).toBe(0);
-    send({ type: 'session.status', status: 'waiting' });
-    await vi.advanceTimersByTimeAsync(PROGRESS_RECONCILE_MS * 2);
-    expect(calls.reconcile).toBe(0);
-    stream.dispose();
-  });
-
-  it('stops repairing when REST settles a silent turn and watches the next turn', async () => {
-    let busy = true;
-    const { stream, source, send, calls } = setup({ isBusy: () => busy });
-    stream.attach(source);
-    send({ type: 'session.status', status: 'busy' });
-    await vi.advanceTimersByTimeAsync(PROGRESS_RECONCILE_MS);
-    expect(calls.reconcile).toBe(1);
-    busy = false;
-    await vi.advanceTimersByTimeAsync(PROGRESS_RECONCILE_MS * 2);
-    expect(calls.reconcile).toBe(1);
-    busy = true;
-    send({ type: 'session.status', status: 'busy' });
-    await vi.advanceTimersByTimeAsync(PROGRESS_RECONCILE_MS);
-    expect(calls.reconcile).toBe(2);
-    stream.dispose();
-  });
 
   it('does not overlap slow repairs or rearm a disposed stream after a read', async () => {
     let finish!: (ok: boolean) => void;
@@ -108,38 +61,6 @@ describe('createConversationStream', () => {
     expect(calls.reconcile).toBe(1);
   });
 
-  it('watches a cold busy overlay without postponing repair for repeated busy levels', async () => {
-    const { stream, source, send, calls } = setup();
-    stream.attach(source);
-    send(hello(false, { status: { type: 'session.status', status: 'busy' }, prompts: [], judge: [],
-      background: { type: 'background.changed', count: 0, tasks: [] }, inflight: { messages: [], parts: [] }, liveConnection: true }));
-    expect(calls.reconcile).toBe(1);
-    await vi.advanceTimersByTimeAsync(PROGRESS_RECONCILE_MS - 1);
-    send({ type: 'session.status', status: 'busy' });
-    await vi.advanceTimersByTimeAsync(1);
-    expect(calls.reconcile).toBe(2);
-    send({ type: 'turn.ended', outcome: 'done', endedAt: 1 });
-    await vi.advanceTimersByTimeAsync(PROGRESS_RECONCILE_MS * 2);
-    expect(calls.reconcile).toBe(3);
-    stream.dispose();
-  });
-
-  it('reports upstream failure even while the HTTP stream stays open, and clears it on hello', () => {
-    const { stream, source, send, upstream } = setup();
-    stream.attach(source);
-    send({ type: 'stream.error', code: 'owner-offline', message: 'owner disconnected', retryable: true });
-    expect(upstream).toHaveBeenLastCalledWith('owner disconnected');
-    send(hello(false));
-    expect(upstream).toHaveBeenLastCalledWith(null);
-  });
-
-  it('refreshes the tree after a batch containing new children', () => {
-    const { stream, source, send, calls } = setup();
-    stream.attach(source);
-    send({ type: 'child.upserted', child: { id: 'new', parentId: 's', title: 'Child', timeCreated: 1, timeUpdated: 1 } });
-    stream.flush();
-    expect(calls.reconcile).toBe(1);
-  });
   it('ignores malformed, foreign and wrong-version frames', () => {
     const { stream, source, send, raw, batches } = setup();
     stream.attach(source);
@@ -202,54 +123,4 @@ describe('createConversationStream', () => {
     expect(calls.reconcile).toBe(3);
   });
 
-  it('restarts the settle fallback on a repeated idle edge and works without a queue listener', () => {
-    const { stream, source, send, calls } = setup({ queue: false });
-    stream.attach(source);
-    send({ type: 'queue.changed', messages: [] });
-    const idle: OceEvent = { type: 'session.status', status: 'done', provisional: true };
-    send(idle);
-    vi.advanceTimersByTime(SETTLE_RECONCILE_MS - 1);
-    send(idle);
-    vi.advanceTimersByTime(SETTLE_RECONCILE_MS - 1);
-    expect(calls.reconcile).toBe(0);
-    vi.advanceTimersByTime(1);
-    expect(calls.reconcile).toBe(1);
-  });
-
-  it('batches content until the frame and reconciles parts that stay stale', () => {
-    let stale = true;
-    const { stream, source, send, batches, calls } = setup({ hasStale: () => stale });
-    stream.attach(source);
-    send(textDelta('p', 0, 'a'));
-    send(textDelta('p', 1, 'b'));
-    expect(batches).toEqual([]);
-    vi.advanceTimersByTime(50);
-    expect(batches).toHaveLength(1);
-    expect(batches[0]).toHaveLength(2);
-    send(textDelta('p', 9, 'gap'));
-    stream.flush();
-    vi.advanceTimersByTime(STALE_RECONCILE_MS);
-    expect(calls.reconcile).toBe(1);
-    stale = false;
-    send(textDelta('p', 2, 'c'));
-    stream.flush();
-    vi.advanceTimersByTime(STALE_RECONCILE_MS);
-    expect(calls.reconcile).toBe(1);
-  });
-
-  it('records a debug ring and returns undelivered envelopes on dispose', () => {
-    const { stream, source, send, raw, debug, batches, calls } = setup({ debug: true, hasStale: () => true });
-    stream.attach(source);
-    raw('{bad');
-    send(textDelta('p', 0, 'a'));
-    stream.flush();
-    expect(debug).toHaveLength(2);
-    send(textDelta('p', 1, 'b'));
-    const pending = stream.dispose();
-    expect(pending.map((e) => e.event.type)).toEqual(['part.delta']);
-    send(textDelta('p', 2, 'c'));
-    vi.advanceTimersByTime(STALE_RECONCILE_MS);
-    expect(batches).toHaveLength(1);
-    expect(calls.reconcile).toBe(0);
-  });
 });

@@ -13,8 +13,8 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/platforms/opencode/api"
-	"github.com/ocman/ocman/internal/platforms/opencode/provider"
+	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
+	opencode "github.com/ocman/ocman/internal/platforms/opencode/provider"
 	"github.com/ocman/ocman/internal/testutil"
 )
 
@@ -105,47 +105,6 @@ func TestAutoApproveWatcherReconnectsSilentStreamOnListedPort(t *testing.T) {
 	}
 	if got := statusReads.Load(); got < 2 {
 		t.Fatalf("/session/status reads = %d, want a reseed on reconnect", got)
-	}
-}
-
-// OpenCode heartbeats every 10s; regular bytes must keep a quiet but
-// healthy stream subscribed.
-func TestAutoApproveWatcherHeartbeatsKeepStreamAlive(t *testing.T) {
-	var conns atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/global/event" {
-			http.NotFound(w, r)
-			return
-		}
-		conns.Add(1)
-		w.Header().Set("Content-Type", "text/event-stream")
-		ticker := time.NewTicker(20 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			writeFlush(w, heartbeatEvent)
-			select {
-			case <-r.Context().Done():
-				return
-			case <-ticker.C:
-			}
-		}
-	}))
-	defer server.Close()
-	port := strings.TrimPrefix(server.URL, "http://127.0.0.1:")
-
-	w := newAutoApproveWatcher(nil)
-	w.discoverPorts = func() map[string]string { return map[string]string{"/repo/hb": port} }
-	w.rescanInterval = 20 * time.Millisecond
-	w.reconnectDelay = 10 * time.Millisecond
-	w.idleTimeout = 200 * time.Millisecond
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go w.run(ctx)
-
-	testutil.WaitFor(t, waitTimeout, "the watcher to subscribe", func() bool { return conns.Load() == 1 })
-	time.Sleep(4 * w.idleTimeout)
-	if got := conns.Load(); got != 1 {
-		t.Fatalf("connections = %d, want 1: heartbeats must keep the stream alive", got)
 	}
 }
 

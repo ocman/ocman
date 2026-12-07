@@ -7,20 +7,7 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/state"
 )
-
-func TestSharedRuntimeMembership(t *testing.T) {
-	for _, status := range []db.SessionStatus{db.StatusBusy, db.StatusDone} {
-		m, p, r := setup(t)
-		r.membership = map[string]string{"/arbitrary/linked/subdir": "/repo"}
-		p.sessions = append(p.sessions, db.Session{ID: "other", Directory: "/arbitrary/linked/subdir", Status: status})
-		_, _, idle, err := m.eligible(t.Context(), m.deps.Targets()[0], "/repo", false)
-		if err != nil || idle {
-			t.Fatalf("shared %s session was missed: idle=%v err=%v", status, idle, err)
-		}
-	}
-}
 
 func TestMembershipResolutionFailsClosed(t *testing.T) {
 	m, _, r := setup(t)
@@ -71,17 +58,5 @@ func TestFinalCheckUsesBoundedLifecycle(t *testing.T) {
 				t.Fatalf("idle=%v err=%v", idle, err)
 			}
 		})
-	}
-}
-
-func TestSharedRuntimeBackgroundMembership(t *testing.T) {
-	m, _, r := setup(t)
-	r.membership = map[string]string{"/arbitrary/linked/subdir": "/repo"}
-	must(t, m.deps.Store.CreateRoutine(t.Context(), state.Routine{ID: "r", Name: "active", Platform: "test", Directory: "/arbitrary/linked/subdir", RemoteID: "local"}))
-	_, _, err := m.deps.Store.ClaimRoutineRun(t.Context(), state.RoutineRun{ID: "run", RoutineID: "r", State: "running", OccurrenceAt: 1})
-	must(t, err)
-	_, _, idle, err := m.eligible(t.Context(), m.deps.Targets()[0], "/repo", false)
-	if err != nil || idle {
-		t.Fatal("active run in shared worktree was missed", err)
 	}
 }

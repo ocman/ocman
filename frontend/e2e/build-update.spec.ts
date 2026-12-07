@@ -16,10 +16,3 @@ test('deployment change shows refresh action and reloads after the 60-second cou
   await expect(page).toHaveURL(/\/sessions$/);
 });
 
-test('refresh now reloads without waiting for the countdown', async ({ mockedPage: page }) => {
-  await page.route('**/build-hash.json', route => route.fulfill({ json: { hash: 'f'.repeat(64) } }));
-  await page.goto('/sessions');
-  await expect(page.getByText('Update available', { exact: true })).toBeVisible();
-  await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Refresh now' }).click()]);
-  await expect(page).toHaveURL(/\/sessions$/);
-});

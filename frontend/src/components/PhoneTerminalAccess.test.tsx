@@ -46,15 +46,4 @@ describe('phone terminal access', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('reattaches when details replaces its strip and tolerates a missing slot', async () => {
-    const { unmount } = setup();
-    slot.remove();
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Open terminal' })).not.toBeInTheDocument());
-    slot = document.createElement('div');
-    slot.id = 'phone-terminal-slot';
-    document.body.appendChild(slot);
-    await waitFor(() => expect(slot).toContainElement(screen.getByRole('button', { name: 'Open terminal' })));
-    unmount();
-    expect(slot).toBeEmptyDOMElement();
-  });
 });

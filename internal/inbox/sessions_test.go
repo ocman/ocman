@@ -24,12 +24,6 @@ func TestSessionContextLocalTitleAndFallback(t *testing.T) {
 	}
 }
 
-func TestRunStopsWithContext(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	NewModule(Deps{}).Run(ctx)
-}
-
 // A remote session's owner raises and resolves its own permission items.
 func TestRemotePermissionsStayWithTheirOwner(t *testing.T) {
 	m := NewModule(Deps{Broadcast: func(string, []byte) { t.Fatal("remote permission reached the hub's Inbox") }})

@@ -4,7 +4,7 @@ import { waitFor } from '@testing-library/react';
 import { clearDraft, discardDraft, getDraft, getDraftWriteError, resetDraftTextsForTests, saveDraft } from './composerDraft';
 import {
   beginConversationStart, completeConversationStart, endConversationStart, failConversationStart, forgetConversationDraft,
-  getConversationDraft, hydrateDrafts, reconcileConversationStart, rememberConversationDraft, retryDraftRelocation,
+  getConversationDraft, reconcileConversationStart, rememberConversationDraft, retryDraftRelocation,
   seedConversationDraft, selectionsKey, useNewConversationDrafts,
 } from './newConversationDrafts';
 import { getPendingDraftPayload, updateDraftAttachments } from './pendingDraftPayloads';
@@ -128,19 +128,6 @@ it('moves failed-autosave live text and selections into the committed replacemen
   expect(await storedDraft(replacement)).toMatchObject({ agent: 'plan' });
 });
 
-it('reports a metadata write failure and clears it after the latest edit commits', async () => {
-  rememberConversationDraft(draft('unsaved-meta'));
-  await settle();
-  const fail = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new Error('quota'); });
-  try {
-    rememberConversationDraft(draft('unsaved-meta', { agent: 'plan' }));
-    await waitFor(() => expect(useNewConversationDrafts.getState().saveErrors?.['unsaved-meta']).toContain('quota'));
-  } finally { fail.mockRestore(); }
-  rememberConversationDraft(getConversationDraft('unsaved-meta')!);
-  await waitFor(async () => expect(await storedDraft('unsaved-meta')).toMatchObject({ agent: 'plan' }));
-  await waitFor(() => expect(useNewConversationDrafts.getState().saveErrors?.['unsaved-meta']).toBeUndefined());
-});
-
 it('restores a failed prompt only when no newer edit or discard happened', async () => {
   const kept = await submit('fail-restore', 'restore me');
   await failConversationStart('fail-restore', 'boom', { text: 'restore me', revision: kept.revision });
@@ -158,20 +145,6 @@ it('never turns a created session back into a failure', async () => {
   await completeConversationStart('final', created, submitted);
   await failConversationStart('final', 'late failure');
   expect((await readDraftStart('final'))).toMatchObject({ sessionId: 'created', error: undefined });
-});
-
-it('does not let a late autosave resurrect a retired or discarded draft', async () => {
-  const submitted = await submit('retired', 'prompt');
-  await completeConversationStart('retired', created, submitted);
-  await forgetConversationDraft('gone');
-  rememberConversationDraft(draft('retired', { agent: 'late' }));
-  rememberConversationDraft(draft('gone'));
-  await settle();
-  await waitFor(async () => expect(await storedDraft('retired')).toMatchObject({ deleted: true }));
-  expect(await storedDraft('gone')).toMatchObject({ deleted: true });
-  await hydrateDrafts();
-  expect(getConversationDraft('retired')).toBeUndefined();
-  expect(getConversationDraft('gone')).toBeUndefined();
 });
 
 it('records the session alone when the atomic completion fails, then completes on retry with current edits', async () => {

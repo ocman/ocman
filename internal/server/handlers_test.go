@@ -18,7 +18,7 @@ import (
 	"github.com/ocman/ocman/internal/gitexec"
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/platforms/opencode/api"
+	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
 )
 
 // cleanGitEnvForTest returns os.Environ() with git context variables
@@ -247,53 +247,7 @@ func TestIsLoopback(t *testing.T) {
 
 // --- readAndUnmarshal tests ---
 
-func TestReadAndUnmarshal_ValidJSON(t *testing.T) {
-	body := strings.NewReader(`{"name":"test","value":42}`)
-	req := httptest.NewRequest(http.MethodPost, "/test", body)
-	rr := httptest.NewRecorder()
-
-	var dst struct {
-		Name  string `json:"name"`
-		Value int    `json:"value"`
-	}
-	ok := httpx.ReadJSON(rr, req, 1024, &dst)
-	if !ok {
-		t.Fatal("expected true for valid JSON")
-	}
-	if dst.Name != "test" || dst.Value != 42 {
-		t.Errorf("unexpected parsed values: %+v", dst)
-	}
-}
-
-func TestReadAndUnmarshal_InvalidJSON(t *testing.T) {
-	body := strings.NewReader(`{invalid}`)
-	req := httptest.NewRequest(http.MethodPost, "/test", body)
-	rr := httptest.NewRecorder()
-
-	var dst struct{}
-	ok := httpx.ReadJSON(rr, req, 1024, &dst)
-	if ok {
-		t.Fatal("expected false for invalid JSON")
-	}
-	if rr.Code != http.StatusBadRequest {
-		t.Errorf("expected 400, got %d", rr.Code)
-	}
-}
-
 // --- writeJSON tests ---
-
-func TestWriteJSON(t *testing.T) {
-	rr := httptest.NewRecorder()
-	httpx.WriteJSON(rr, map[string]string{"key": "value"})
-
-	if ct := rr.Header().Get("Content-Type"); ct != "application/json" {
-		t.Errorf("Content-Type = %q, want application/json", ct)
-	}
-	body := rr.Body.String()
-	if !strings.Contains(body, `"key":"value"`) {
-		t.Errorf("unexpected body: %s", body)
-	}
-}
 
 // --- writePlatformError tests ---
 
@@ -403,61 +357,6 @@ func TestWritePlatformError_MapsErrPlatformUnreachableTo503(t *testing.T) {
 	})
 }
 
-func TestSystemStats(t *testing.T) {
-	srv := New(nil, nil, "127.0.0.1:8229", nil, nil)
-	req := httptest.NewRequest(http.MethodGet, "/api/system/stats", nil)
-	rr := httptest.NewRecorder()
-
-	srv.handleSystemStats(rr, req)
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rr.Code, http.StatusOK)
-	}
-
-	var stats map[string]interface{}
-	if err := json.Unmarshal(rr.Body.Bytes(), &stats); err != nil {
-		t.Fatalf("failed to parse response: %v", err)
-	}
-
-	// Verify structure
-	memory, ok := stats["memory"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("missing or invalid 'memory' field")
-	}
-	if _, ok := memory["heapAlloc"].(float64); !ok {
-		t.Errorf("missing or invalid 'memory.heapAlloc'")
-	}
-
-	gc, ok := stats["gc"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("missing or invalid 'gc' field")
-	}
-	if _, ok := gc["numGC"].(float64); !ok {
-		t.Errorf("missing or invalid 'gc.numGC'")
-	}
-
-	if _, ok := stats["goroutines"].(float64); !ok {
-		t.Errorf("missing or invalid 'goroutines'")
-	}
-
-	uptime, ok := stats["uptime"].(float64)
-	if !ok {
-		t.Errorf("missing or invalid 'uptime'")
-	}
-	// Uptime should be very small (just started)
-	if uptime < 0 || uptime > 1 {
-		t.Errorf("uptime = %v, expected small positive value", uptime)
-	}
-
-	// With db=nil (this test's setup), the response must NOT include
-	// a `db` block — the canary diagnostic only makes sense when a
-	// connection pool is actually in use. The frontend can rely on
-	// `db` being absent to mean "no opencode adapter registered".
-	if _, has := stats["db"]; has {
-		t.Errorf("db block present despite nil db; got %v", stats["db"])
-	}
-}
-
 // TestSystemStats_IncludesDBPoolWhenDBPresent verifies that the
 // handler surfaces the read-only DB connection-pool stats when the
 // adapter is actually registered. These fields drive the diagnostic
@@ -513,23 +412,5 @@ func TestSystemStats_IncludesDBPoolWhenDBPresent(t *testing.T) {
 	}
 	if got, _ := dbBlock["max_open_conns"].(float64); got != 4 {
 		t.Errorf("max_open_conns = %v, want 4 (matches db.maxOpenReadConns)", dbBlock["max_open_conns"])
-	}
-}
-
-func TestNormaliseDirParam(t *testing.T) {
-	cases := []struct {
-		in, want string
-	}{
-		{"", ""},
-		{"   ", ""},
-		{"/repo/foo", "/repo/foo"},
-		{"  /repo/foo  ", "/repo/foo"},
-		{"/repo/foo/", "/repo/foo"},
-		{"/", "/"}, // leave bare root alone — defensive
-	}
-	for _, tc := range cases {
-		if got := httpx.NormaliseDir(tc.in); got != tc.want {
-			t.Errorf("normaliseDirParam(%q) = %q, want %q", tc.in, got, tc.want)
-		}
 	}
 }

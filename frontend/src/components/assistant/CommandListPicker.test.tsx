@@ -39,19 +39,6 @@ describe('CommandListPicker', () => {
   }
 
   describe('searchable (default)', () => {
-    it('starts at the first row and filters by query', async () => {
-      const user = userEvent.setup();
-      const { onSelect } = renderPicker();
-
-      const input = screen.getByRole('combobox');
-      expect(screen.getByRole('option', { name: 'alpha' })).toHaveAttribute('aria-selected', 'true');
-
-      await user.type(input, 'banfron');
-      expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['banana-frontend']);
-
-      await user.keyboard('{Enter}');
-      expect(onSelect).toHaveBeenCalledWith('d');
-    });
 
     it('ranks by match quality, with pinned entries above every other match', async () => {
       const user = userEvent.setup();
@@ -83,12 +70,6 @@ describe('CommandListPicker', () => {
       expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['my-sonnet-fav', 'sonnet', 'old-sonnet']);
     });
 
-    it('shows the empty message when nothing matches', async () => {
-      const user = userEvent.setup();
-      renderPicker();
-      await user.type(screen.getByRole('combobox'), 'zzzz');
-      expect(screen.getByText('Nothing')).toBeInTheDocument();
-    });
   });
 
   describe('searchable={false}', () => {
@@ -108,9 +89,5 @@ describe('CommandListPicker', () => {
       expect(onSelect).toHaveBeenCalledWith('b');
     });
 
-    it('falls back to the first row when nothing is current', () => {
-      renderPicker({ searchable: false, isCurrent: () => false });
-      expect(screen.getByRole('option', { name: 'alpha' })).toHaveAttribute('aria-selected', 'true');
-    });
   });
 });

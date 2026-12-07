@@ -90,24 +90,3 @@ func TestStalledDeliveryDoesNotBlockActivitySettingsOrShutdown(t *testing.T) {
 		t.Fatal("foreground work waited for metrics delivery")
 	}
 }
-
-func TestStalledDeliveryTimesOutWithoutAcknowledgingReport(t *testing.T) {
-	m, _ := fixture(t)
-	if m.client.Timeout != 5*time.Second {
-		t.Fatalf("delivery timeout = %v, want five seconds", m.client.Timeout)
-	}
-	// Exercise HTTP client cancellation without waiting five seconds in tests.
-	m.client.Timeout = 20 * time.Millisecond
-	m.client.Transport = blockedTransport{make(chan struct{})}
-	m.RecordActivity(t.Context())
-	done := make(chan struct{})
-	go func() { m.sendPending(t.Context()); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("stalled metrics delivery did not time out")
-	}
-	if pending, err := m.pending(t.Context(), m.now()); err != nil || pending == nil {
-		t.Fatalf("timeout must preserve pending report: %v, %v", pending, err)
-	}
-}

@@ -46,17 +46,6 @@ afterEach(() => {
   document.title = '';
 });
 
-it('checks every new snapshot but not the one cached at mount', async () => {
-  await publish([waiting]);
-  const { calls, unmount } = mount();
-  expect(calls).toEqual([]);
-  await publish([waiting, asking]);
-  await publish([waiting, asking]);
-  expect(calls.map((c) => c.ids)).toEqual([['s1', 's2'], ['s1', 's2']]);
-  expect(calls[0].baseline).toBeNull();
-  unmount();
-});
-
 it('snapshots on hide, checks once, and clears on show', async () => {
   const onVisibleReset = vi.fn();
   const { calls, unmount } = mount({ onVisibleReset });

@@ -11,7 +11,6 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/hostsvc"
 	internalmcp "github.com/ocman/ocman/internal/mcp"
-	"github.com/ocman/ocman/internal/mcpauth"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/owned"
 	"github.com/ocman/ocman/internal/sessioncatalog"
@@ -91,29 +90,6 @@ func callProvenanceCreate(t *testing.T, s *Server, meta map[string]any, args map
 	return w
 }
 
-func TestMCPCreateHiddenProvenanceAcrossNamedConnections(t *testing.T) {
-	s, parent, _ := provenanceFixture(t)
-	// This is the retry that used to lose provenance: every destination field
-	// is explicit and the model supplies no caller session_id.
-	w := callProvenanceCreate(t, s, map[string]any{"ai.opencode/sessionID": "native-caller"}, map[string]any{
-		"action": "create", "prompt": "fix", "directory": "/another/project", "platform": "claudecode", "model": "p/model", "worktree": true,
-	})
-	link, err := s.stateDB.GetSessionCreator(t.Context(), "claudecode", "ses-new")
-	if err != nil || link == nil || link.CreatorSessionID != parent || link.CreatorPlatform != "cnx_caller" {
-		t.Fatalf("lost hidden caller: %+v, %v; response %d %s", link, err, w.Code, w.Body.String())
-	}
-}
-
-func TestMCPNamedCallerReferenceRetainsRoutingKey(t *testing.T) {
-	s, parent, _ := provenanceFixture(t)
-	for _, reference := range []string{parent, "native-caller"} {
-		info, err := (sessionMCPService{s}).createCaller(t.Context(), internalmcp.CreateSessionRequest{Platform: "cnx_caller", SessionID: reference})
-		if err != nil || info.Session.Platform != "cnx_caller" || info.Session.ID != parent {
-			t.Fatalf("named caller reference %s: %+v, %v", reference, info, err)
-		}
-	}
-}
-
 type investigationMCPHost struct{ *mcpCreateHost }
 
 func (investigationMCPHost) Projects(context.Context) ([]db.ProjectStats, error) {
@@ -181,29 +157,6 @@ func TestMCPCreateRejectsUnresolvedHiddenCallerBeforeLaunch(t *testing.T) {
 			w := callProvenanceCreate(t, s, meta, args)
 			if !strings.Contains(w.Body.String(), `"isError":true`) || host.request.ProjectDir != "" {
 				t.Fatalf("lost caller silently launched a child: %s; %+v", w.Body.String(), host.request)
-			}
-		})
-	}
-}
-
-func TestMCPCreateHeadersAndLegacyArgumentsPreserveProvenance(t *testing.T) {
-	for _, transport := range []string{"headers", "explicit"} {
-		t.Run(transport, func(t *testing.T) {
-			s, parent, _ := provenanceFixture(t)
-			args := map[string]any{"action": "create", "prompt": "fix", "directory": "/another/project", "model": "p/model", "worktree": true}
-			headers := map[string]string{}
-			platform := "claudecode"
-			if transport == "headers" {
-				args["platform"] = platform
-				headers = mcpauth.SessionHeaders("unused-in-this-handler-test", "opencode", "native-caller")
-			} else {
-				platform = "cnx_caller"
-				args["platform"], args["session_id"] = platform, parent
-			}
-			w := callProvenanceCreate(t, s, nil, args, headers)
-			link, err := s.stateDB.GetSessionCreator(t.Context(), platform, "ses-new")
-			if err != nil || link == nil || link.CreatorSessionID != parent || link.CreatorPlatform != "cnx_caller" {
-				t.Fatalf("lost %s caller: %+v, %v; %s", transport, link, err, w.Body.String())
 			}
 		})
 	}

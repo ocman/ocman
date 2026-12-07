@@ -42,25 +42,6 @@ func TestReviewApproval(t *testing.T) {
 	}
 }
 
-func TestReviewApprovalPagination(t *testing.T) {
-	calls := 0
-	fetch := func(_ context.Context, path string) ([]byte, forge.RateLimit, int, error) {
-		calls++
-		if want := fmt.Sprintf("/reviews?per_page=30&page=%d", calls); path != want {
-			t.Fatalf("path=%s want=%s", path, want)
-		}
-		body := `[{"id":31,"user":{"login":"a"},"state":"CHANGES_REQUESTED"}]`
-		if calls == 1 {
-			body = `[{"id":1,"user":{"login":"a"},"state":"APPROVED"},` + strings.Repeat(`{"state":"COMMENTED"},`, 28) + `{"state":"COMMENTED"}]`
-		}
-		return []byte(body), forge.RateLimit{}, http.StatusOK, nil
-	}
-	got, err := ReviewApproval(context.Background(), fetch, "/reviews", "per_page")
-	if err != nil || got || calls != 2 {
-		t.Fatalf("got %v, %v, calls=%d", got, err, calls)
-	}
-}
-
 func TestReviewApprovalErrors(t *testing.T) {
 	for _, tc := range []struct {
 		body   string

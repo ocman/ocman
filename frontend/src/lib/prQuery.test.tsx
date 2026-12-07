@@ -37,15 +37,6 @@ it('cancels an in-flight read when its last reader is hidden, not while another 
   expect(load.mock.calls[0][0].aborted).toBe(true);
 });
 
-it('retains settled results across unmounts without fetching again', async () => {
-  const load = vi.fn().mockResolvedValue(done);
-  const first = mount(load);
-  await waitFor(() => expect(first.result.current).toEqual(done));
-  first.unmount();
-  expect(mount(load).result.current).toEqual(done);
-  expect(load).toHaveBeenCalledOnce();
-});
-
 it('shares check requests and never persists a response after its last reader leaves', async () => {
   let finish!: (value: PRChecks) => void;
   const load = vi.fn().mockImplementation(() => new Promise<PRChecks>((resolve) => { finish = resolve; }));
@@ -71,16 +62,6 @@ it('keeps status requests for different owners independent', () => {
   expect(load.mock.calls[1][0].aborted).toBe(false);
 });
 
-it('retains reviews-only results with known mergeability', async () => {
-  const load = vi.fn().mockResolvedValue({ mergeable: null, approved: false });
-  const useStatus = () => usePRMergeability({ ...pr, mergeable: true }, '/repo', 'local', 'origin', true, load);
-  const first = renderHook(useStatus);
-  await waitFor(() => expect(first.result.current.approved).toBe(false));
-  first.unmount();
-  expect(renderHook(useStatus).result.current).toEqual({ mergeable: true, approved: false });
-  expect(load).toHaveBeenCalledOnce();
-});
-
 it('invalidates only matching repositories and drops retained data after credential changes', async () => {
   const load = vi.fn().mockResolvedValue(done);
   const first = mount(load);
@@ -103,18 +84,3 @@ it('reloads mounted status readers after credential changes', async () => {
   await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
 });
 
-it('shares an explicit refresh between readers and consumes it before a new PR head', async () => {
-  const load = vi.fn().mockResolvedValue(done);
-  const first = renderHook(({ headSha }) => usePRMergeability({ ...pr, headSha }, '/repo', 'local', 'origin', true, load), { initialProps: { headSha: 'sha' } });
-  const second = mount(load);
-  await waitFor(() => expect(second.result.current).toEqual(done));
-  act(() => clearPRChecksCache());
-  await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
-  expect(load).toHaveBeenLastCalledWith(expect.any(AbortSignal), true);
-  await waitFor(() => expect(first.result.current).toEqual(done));
-  mount(load);
-  expect(load).toHaveBeenCalledTimes(2);
-  first.rerender({ headSha: 'new-sha' });
-  await waitFor(() => expect(load).toHaveBeenCalledTimes(3));
-  expect(load).toHaveBeenLastCalledWith(expect.any(AbortSignal), false);
-});

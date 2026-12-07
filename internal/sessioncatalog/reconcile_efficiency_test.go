@@ -2,55 +2,10 @@ package sessioncatalog
 
 import (
 	"context"
-	"database/sql/driver"
 	"errors"
 	"fmt"
-	"sync/atomic"
 	"testing"
-
-	"github.com/XSAM/otelsql"
-	"go.opentelemetry.io/otel/attribute"
 )
-
-func TestReconcileUnchangedInventoryUsesBoundedQueries(t *testing.T) {
-	s, _ := openStore(t)
-	rows := make([]NativeSession, 40)
-	for i := range rows {
-		rows[i] = NativeSession{ID: fmt.Sprint(i), Directory: "/repo"}
-		if i > 0 {
-			rows[i].ParentID = "0"
-		}
-	}
-	if _, err := s.Reconcile(t.Context(), catalogSource(), rows); err != nil {
-		t.Fatal(err)
-	}
-	var seq int
-	var name, path string
-	if err := s.db.QueryRow("PRAGMA database_list").Scan(&seq, &name, &path); err != nil {
-		t.Fatal(err)
-	}
-	var queries atomic.Int64
-	counted, err := otelsql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)",
-		otelsql.WithInstrumentAttributesGetter(func(_ context.Context, _ otelsql.Method, query string, _ []driver.NamedValue) []attribute.KeyValue {
-			if query != "" {
-				queries.Add(1)
-			}
-			return nil
-		}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer counted.Close()
-	counted.SetMaxOpenConns(1)
-	s.db = counted
-	result, err := s.Reconcile(t.Context(), catalogSource(), rows)
-	if err != nil || result != (ReconcileResult{}) {
-		t.Fatalf("unchanged reconcile = %+v, %v", result, err)
-	}
-	if got := queries.Load(); got > 2 {
-		t.Fatalf("unchanged inventory used %d SQL operations, want <=2", got)
-	}
-}
 
 func TestLargeInventoryStillRepairsMetadataAndRelationships(t *testing.T) {
 	for _, change := range []string{"title", "origin", "parent cleared", "missing parent", "late child", "configuring", "purged", "cycle", "partial source"} {

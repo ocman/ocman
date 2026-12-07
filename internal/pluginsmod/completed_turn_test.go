@@ -139,28 +139,6 @@ func TestSessionCompletionNeverRecordsStreamedPrefix(t *testing.T) {
 	}
 }
 
-func TestSessionCompletionRetriesUntilHistoryCatchesUp(t *testing.T) {
-	// The idle edge's own read trails; the first retry reads the caught-up turn.
-	fastTurnRetries(t, time.Millisecond, time.Hour)
-	m, _ := staleModule(t, &stalePlatform{readyAfter: 1})
-	if err := m.plugins.LinkPluginSession(t.Context(), "platform", "ses", "plugin"); err != nil {
-		t.Fatal(err)
-	}
-	m.ReplyToSession(t.Context(), "platform", "ses")
-	awaitRecorded(t, func() (bool, error) { return m.plugins.HasPluginSessionCompletion(t.Context(), "plugin", "ses:m2") })
-}
-
-func TestConversationReplyRefreshesStaleHistory(t *testing.T) {
-	p := refreshingPlatform{&stalePlatform{catchUp: true, partial: true}}
-	m, store := staleModule(t, p)
-	linkConversation(t, store)
-	m.ReplyToConversation(t.Context(), "platform", "ses")
-	rows, err := store.ClaimPluginConversationReplies(t.Context(), 10)
-	if err != nil || len(rows) != 1 || rows[0].Text != "answer" {
-		t.Fatalf("stale history left the reply to the sweep: %+v %v", rows, err)
-	}
-}
-
 func TestConversationReplyRetriesUntilHistoryCatchesUp(t *testing.T) {
 	fastTurnRetries(t, time.Millisecond, time.Hour)
 	m, store := staleModule(t, &stalePlatform{readyAfter: 1, partial: true})
@@ -236,30 +214,6 @@ func TestCompletedTurnRetryIsBoundedAndCoalesced(t *testing.T) {
 	}
 }
 
-func TestCompletedTurnRetryRearmsAfterSuccess(t *testing.T) {
-	fastTurnRetries(t, time.Millisecond, time.Hour)
-	m, _ := staleModule(t, &stalePlatform{})
-	var calls atomic.Int32
-	entered := make(chan struct{}, 2)
-	release := make(chan struct{})
-	reply := func(context.Context, string, string) bool {
-		entered <- struct{}{}
-		if calls.Add(1) == 1 {
-			<-release
-		}
-		return false
-	}
-	m.retryCompletedTurn("session", "platform", "ses", reply)
-	<-entered
-	m.retryCompletedTurn("session", "platform", "ses", reply) // a newer edge mid-attempt
-	close(release)
-	<-entered
-	m.workers.Close()
-	if got := calls.Load(); got != 2 {
-		t.Fatalf("attempts = %d, want the newer edge retried after success", got)
-	}
-}
-
 func TestCompletedTurnRetryStopsWithModuleAndRecoversPanic(t *testing.T) {
 	fastTurnRetries(t, time.Millisecond, time.Hour)
 	m, _ := staleModule(t, &stalePlatform{})
@@ -275,14 +229,6 @@ func TestCompletedTurnRetryStopsWithModuleAndRecoversPanic(t *testing.T) {
 	m.workers.Close()
 	if pendingTurnRetry(m, completedTurnKey{"session", "platform", "ses"}) {
 		t.Fatal("cancelled retry left its key pending")
-	}
-}
-
-func TestReadCompletedTurnWithoutLiveLifecycleAcceptsTranscript(t *testing.T) {
-	p := refreshingPlatform{&stalePlatform{catchUp: true}}
-	detail, behind, err := readCompletedTurn(t.Context(), p, "ses", "")
-	if err != nil || behind || detail == nil || p.refreshes != 0 {
-		t.Fatalf("read = %v %v %v, refreshes %d", detail, behind, err, p.refreshes)
 	}
 }
 

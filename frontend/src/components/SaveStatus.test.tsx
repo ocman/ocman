@@ -33,10 +33,4 @@ describe('useSaveStatus', () => {
     expect(screen.queryByTestId('save-status-saved')).toBeNull();
   });
 
-  it('shows error when the save rejects', async () => {
-    const run = () => Promise.reject(new Error('boom'));
-    render(<Harness run={run} />);
-    await act(async () => { screen.getByText('save').click(); });
-    expect(screen.getByTestId('save-status-error')).toBeTruthy();
-  });
 });

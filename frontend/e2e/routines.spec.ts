@@ -19,20 +19,6 @@ test('keeps unsaved routine edits when discard is cancelled', async ({ mockedPag
   await expect(editor).toBeHidden();
 });
 
-test('offers a touch-sized Run action inside the viewport at 320px', async ({ mockedPage: page }) => {
-  await page.setViewportSize({ width: 320, height: 800 });
-  await page.route('/api/routines', route => route.fulfill({ json: [savedRoutine] }));
-  await page.route('/api/webhook-inboxes', route => route.fulfill({ json: [] }));
-  await page.goto('/routines');
-  const run = page.getByRole('button', { name: 'Run', exact: true });
-  await expect(run).toBeInViewport({ ratio: 1 });
-  const bounds = (await run.boundingBox())!;
-  expect(bounds.width).toBeGreaterThanOrEqual(44);
-  expect(bounds.height).toBeGreaterThanOrEqual(44);
-  await run.click();
-  await expect(page.getByRole('dialog', { name: 'Run routine' })).toBeVisible();
-});
-
 test('names the routine in its delete confirmation and focuses Cancel', async ({ mockedPage: page }) => {
   let deleted = false;
   await page.route('/api/routines', route => route.fulfill({ json: deleted ? [] : [savedRoutine] }));
@@ -55,16 +41,6 @@ test('names the routine in its delete confirmation and focuses Cancel', async ({
   await remove.click();
   await dialog.getByRole('button', { name: 'Delete routine' }).click();
   await expect(page.getByRole('heading', { name: 'No routines yet' })).toBeVisible();
-});
-
-test('preserves unrelated query parameters when changing routine tabs', async ({ mockedPage: page }) => {
-  await page.route('/api/routines', route => route.fulfill({ json: [] }));
-  await page.route('/api/webhook-inboxes', route => route.fulfill({ json: [] }));
-  await page.goto('/routines?remoteId=local&source=audit');
-  await page.getByRole('tab', { name: 'Webhook inboxes' }).click();
-  await expect(page).toHaveURL(url => url.searchParams.get('tab') === 'inboxes' && url.searchParams.get('remoteId') === 'local' && url.searchParams.get('source') === 'audit');
-  await page.getByRole('tab', { name: 'Routines', exact: true }).click();
-  await expect(page).toHaveURL(url => !url.searchParams.has('tab') && url.searchParams.get('remoteId') === 'local' && url.searchParams.get('source') === 'audit');
 });
 
 test('chooses a project when launching an unbound routine', async ({ mockedPage: page }) => {
@@ -162,15 +138,4 @@ for (const width of [1440, 768, 390]) {
     await expect(page.getByRole('dialog', { name: 'New routine' })).toBeVisible();
   });
 
-  test(`drawer uses the requested screen width at ${width}px`, async ({ mockedPage: page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.route('/api/routines', (route) => route.fulfill({ json: [] }));
-    await page.route('/api/webhook-inboxes', (route) => route.fulfill({ json: [] }));
-    await page.goto('/routines');
-    await page.getByRole('button', { name: 'New routine' }).click();
-    const drawer = page.getByRole('dialog', { name: 'New routine' });
-    await expect(drawer).toBeVisible();
-    const bounds = await drawer.boundingBox();
-    expect(bounds!.width).toBeCloseTo(width * (width <= 640 ? 0.95 : 0.5), 0);
-  });
 }

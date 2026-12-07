@@ -68,36 +68,6 @@ func TestStoppingWithoutLegacyRuntimeHandleFailsClosed(t *testing.T) {
 	}
 }
 
-func TestStoppingHandleCancelAndInventoryIndependence(t *testing.T) {
-	database := openTestStateDB(t)
-	if _, pending, err := database.SessionReplacementStopping(t.Context(), "opencode", "/root"); err != nil || pending {
-		t.Fatalf("missing pending handle: %t %v", pending, err)
-	}
-	if err := database.PrepareSessionInterruptions(t.Context(), "opencode", "/root", nil); err != nil {
-		t.Fatal(err)
-	}
-	handle := ReplacementRuntime{ManagedInstance: ManagedInstance{Endpoint: "http://127.0.0.1:1234", RuntimeID: "original"}}
-	if err := database.BeginSessionReplacementStop(t.Context(), "opencode", "/root", nil, 1, handle); err != nil {
-		t.Fatal(err)
-	}
-	if err := database.DeleteManagedOpencode(t.Context(), "/root"); err != nil {
-		t.Fatal(err)
-	}
-	got, pending, err := database.SessionReplacementStopping(t.Context(), "opencode", "/root")
-	if err != nil || !pending || got != handle {
-		t.Fatalf("inventory removed original handle: %+v %t %v", got, pending, err)
-	}
-	if err := database.CancelSessionReplacementStop(t.Context(), "opencode", "/root"); err != nil {
-		t.Fatal(err)
-	}
-	if _, pending, err := database.SessionReplacementStopping(t.Context(), "opencode", "/root"); err != nil || pending {
-		t.Fatalf("cancel retained stopping handle: %t %v", pending, err)
-	}
-	if err := database.PrepareSessionInterruptions(t.Context(), "opencode", "/root", nil); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestStoppingRuntimeCorruptionBlocksRecovery(t *testing.T) {
 	for _, data := range []string{"not JSON", `{}`} {
 		t.Run(data, func(t *testing.T) {

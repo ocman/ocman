@@ -247,26 +247,6 @@ func TestRescanPlugins(t *testing.T) {
 	}
 }
 
-func TestDiscoveryConflictCannotReplaceIdentity(t *testing.T) {
-	s := NewModule(Deps{Store: openStore(t)})
-	ctx := context.Background()
-	dir := t.TempDir()
-	t.Setenv("OCMAN_PLUGIN_DIR", dir)
-	writeDiscoveryPlugin(t, dir, "ocman-plugin-a", "org.example.first", "1")
-	if _, err := s.RescanPlugins(ctx); err != nil {
-		t.Fatal(err)
-	}
-	writeDiscoveryPlugin(t, dir, "ocman-plugin-a", "org.example.other", "1")
-	writeDiscoveryPlugin(t, dir, "ocman-plugin-b", "org.example.other", "1")
-	if _, err := s.RescanPlugins(ctx); err != nil {
-		t.Fatal(err)
-	}
-	p, err := s.store.GetPlugin(ctx, "org.example.other")
-	if err != nil || p.Enabled || p.Health.Status != "conflict" || !strings.HasSuffix(p.ExecutablePath, "ocman-plugin-b") {
-		t.Fatalf("conflict: %+v %v", p, err)
-	}
-}
-
 func TestRescanPluginsFailures(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()

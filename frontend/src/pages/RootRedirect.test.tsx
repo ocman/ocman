@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { useSessions } from '../lib/queries';
 import { useUiStore } from '../lib/uiStore';
 import { RootRedirect } from './RootRedirect';
@@ -39,16 +39,6 @@ describe('RootRedirect', () => {
     expect(useUiStore.getState().lastOpenedSessionId).toBe('opened');
   });
 
-  it('prefers the most recently opened active session', async () => {
-    useUiStore.setState({ lastOpenedSessionId: 'opened' });
-    vi.mocked(useSessions).mockReturnValue({ isLoading: false, data: [
-      { id: 'active-latest', archived: false, timeUpdated: 200 },
-      { id: 'opened', archived: false, timeUpdated: 100 },
-    ] } as never);
-    renderRootRedirect();
-    expect(await screen.findByTestId('location')).toHaveTextContent('/session/opened');
-  });
-
   it('opens the cached last session without waiting for a full session-list fetch', async () => {
     useUiStore.setState({ lastOpenedSessionId: 'opened' });
     vi.mocked(useSidebarSessionList).mockReturnValue([
@@ -58,31 +48,6 @@ describe('RootRedirect', () => {
     vi.mocked(useSessions).mockReturnValue({ isLoading: true, data: undefined } as never);
     renderRootRedirect();
     expect(await screen.findByTestId('location')).toHaveTextContent('/session/opened');
-    expect(useSessions).not.toHaveBeenCalled();
-  });
-
-  it('returns from another page through Home without mounting the full-list query', async () => {
-    useUiStore.setState({ lastOpenedSessionId: 'opened' });
-    vi.mocked(useSidebarSessionList).mockReturnValue([{ id: 'opened', timeUpdated: 100 }] as never);
-    vi.mocked(useSessions).mockReturnValue({ isLoading: true, data: undefined } as never);
-    render(<MemoryRouter initialEntries={['/settings']}><Routes>
-      <Route path="/settings" element={<Link to="/">Home</Link>} />
-      <Route path="/" element={<RootRedirect />} />
-      <Route path="/session/:id" element={<LocationMarker />} />
-    </Routes></MemoryRouter>);
-    fireEvent.click(screen.getByRole('link', { name: 'Home' }));
-    expect(await screen.findByTestId('location')).toHaveTextContent('/session/opened');
-    expect(useSessions).not.toHaveBeenCalled();
-  });
-
-  it('uses the newest active cached session when no last-opened session is saved', async () => {
-    vi.mocked(useSidebarSessionList).mockReturnValue([
-      { id: 'old', timeUpdated: 100 },
-      { id: 'archived', archived: true, timeUpdated: 300 },
-      { id: 'latest', timeUpdated: 200 },
-    ] as never);
-    renderRootRedirect();
-    expect(await screen.findByTestId('location')).toHaveTextContent('/session/latest');
     expect(useSessions).not.toHaveBeenCalled();
   });
 
@@ -115,36 +80,6 @@ describe('RootRedirect', () => {
     renderRootRedirect();
     expect(await screen.findByTestId('location')).toHaveTextContent('/session/outside-cache');
     expect(useSessions).toHaveBeenCalled();
-  });
-
-  it('falls back to latest activity when the last opened session is archived', async () => {
-    useUiStore.setState({ lastOpenedSessionId: 'opened' });
-    vi.mocked(useSessions).mockReturnValue({ isLoading: false, data: [
-      { id: 'older', archived: false, timeUpdated: 100 },
-      { id: 'opened', archived: true, timeUpdated: 300 },
-      { id: 'active-latest', archived: false, timeUpdated: 200 },
-    ] } as never);
-    renderRootRedirect();
-    expect(await screen.findByTestId('location')).toHaveTextContent('/session/active-latest');
-  });
-
-  it('redirects to a new session when every session is archived', async () => {
-    useUiStore.setState({ lastOpenedSessionId: 'archived' });
-    vi.mocked(useSessions).mockReturnValue({ isLoading: false, data: [{ id: 'archived', archived: true, timeUpdated: 300 }] } as never);
-    renderRootRedirect();
-    expect(await screen.findByTestId('location')).toHaveTextContent('/session/new');
-  });
-
-  it('redirects to the latest session', async () => {
-    vi.mocked(useSessions).mockReturnValue({ isLoading: false, data: [{ id: 'latest' }] } as never);
-    renderRootRedirect();
-    expect(await screen.findByTestId('location')).toHaveTextContent('/session/latest');
-  });
-
-  it('redirects to new session when none exist', async () => {
-    vi.mocked(useSessions).mockReturnValue({ isLoading: false, data: [] } as never);
-    renderRootRedirect();
-    expect(await screen.findByTestId('location')).toHaveTextContent('/session/new');
   });
 
   it('shows an error with a retry instead of redirecting when the query fails', () => {

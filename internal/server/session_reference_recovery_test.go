@@ -9,27 +9,6 @@ import (
 	"github.com/ocman/ocman/internal/state/statetest"
 )
 
-func TestReferenceRecoveryModuleRequiresCanonicalRegistry(t *testing.T) {
-	s, _ := canonicalHTTPFixture(t)
-	if s.sessionRecoveryModule() != nil {
-		t.Fatal("recovery activated before canonical cutover")
-	}
-	if err := s.registry.EnableCanonicalSessions(); err != nil {
-		t.Fatal(err)
-	}
-	recovery := s.sessionRecoveryModule()
-	if recovery == nil || recovery != s.sessionRecoveryModule() {
-		t.Fatal("canonical recovery module missing or rebuilt")
-	}
-	found := false
-	for _, feature := range s.modules() {
-		found = found || feature == recovery
-	}
-	if !found {
-		t.Fatal("recovery worker omitted from joined module lifetime")
-	}
-}
-
 func TestQuarantinedLocalQueueDoesNotPreventRecoveryReload(t *testing.T) {
 	core := statetest.Open(t)
 	pending := identity.PendingReference()

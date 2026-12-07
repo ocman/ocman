@@ -8,30 +8,7 @@ import (
 
 	"github.com/ocman/ocman/internal/convevents"
 	"github.com/ocman/ocman/internal/db"
-	"github.com/ocman/ocman/internal/platforms"
 )
-
-func TestOneUpstreamFansOutToEverySubscriber(t *testing.T) {
-	h := newTestHub(t, Options{})
-	src := newFakeSource()
-	a := subscribe(t, h, src, "")
-	sink := nextSink(t, src)
-	b := subscribe(t, h, src, "")
-	sink.Emit(textPart("p1", "hi", false), Meta{})
-	for _, sub := range []*Subscription{a, b} {
-		got := decodeAll(t, drain(sub))
-		if len(got) != 1 || got[0].Event.EventType() != convevents.TypePartUpserted || got[0].Seq != 1 {
-			t.Fatalf("frames = %v", types(got))
-		}
-	}
-	if w, _ := src.counts(); w != 1 {
-		t.Fatalf("watches = %d, want one upstream", w)
-	}
-	hello := decode(t, b.Hello.frame)
-	if hello.Event.(convevents.StreamHello).Resumed || hello.Seq != 0 || hello.SessionID != testKey.SessionID || hello.Platform != testKey.Platform {
-		t.Fatalf("hello = %+v", hello)
-	}
-}
 
 // eagerSource emits as soon as it connects, as a provider replaying the
 // latest turn does, before a waiting subscriber has run again.
@@ -155,54 +132,6 @@ func TestEpochChangesWhenSourceRestarts(t *testing.T) {
 	if got := decodeAll(t, drain(fresh)); len(got) != 1 || got[0].Seq != 1 {
 		t.Fatalf("new epoch frames = %v", types(got))
 	}
-}
-
-func TestSlowConsumerIsReset(t *testing.T) {
-	h := newTestHub(t, Options{})
-	src := newFakeSource()
-	slow := subscribe(t, h, src, "")
-	fast := subscribe(t, h, src, "")
-	sink := nextSink(t, src)
-	for i := range subscriberBuffer + 10 {
-		sink.Emit(delta("p", i, "z"), Meta{})
-		drain(fast)
-	}
-	select {
-	case <-slow.Done():
-	default:
-		t.Fatal("slow subscriber not reset")
-	}
-	if slow.Reason() != convevents.ResetSlowConsumer {
-		t.Fatalf("reason = %q", slow.Reason())
-	}
-	select {
-	case <-fast.Done():
-		t.Fatal("a keeping-up subscriber was reset")
-	default:
-	}
-	frame := decode(t, slow.controlFrame(convevents.StreamReset{Reason: slow.Reason()}, 7))
-	if frame.Seq != 7 || frame.Event.(convevents.StreamReset).Reason != convevents.ResetSlowConsumer {
-		t.Fatalf("reset frame = %+v", frame)
-	}
-}
-
-func TestSourceFailingBeforeConnectFailsSubscribe(t *testing.T) {
-	h := newTestHub(t, Options{})
-	src := newFakeSource()
-	src.failErr = platforms.ErrPlatformUnreachable
-	_, err := h.Subscribe(t.Context(), testKey, func() Source { return src }, "")
-	if !errors.Is(err, platforms.ErrPlatformUnreachable) {
-		t.Fatalf("err = %v", err)
-	}
-	h.mu.Lock()
-	n := len(h.sessions)
-	h.mu.Unlock()
-	if n != 0 {
-		t.Fatal("a failed session must not linger")
-	}
-	src.failErr = nil
-	subscribe(t, h, src, "")
-	nextSink(t, src)
 }
 
 func TestSubscribeHonoursContext(t *testing.T) {

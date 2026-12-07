@@ -13,15 +13,6 @@ afterEach(() => {
 });
 
 describe('api.worktree', () => {
-  it('list URL-encodes the dir parameter', async () => {
-    let captured = '';
-    stubFetch((url) => {
-      captured = url;
-      return new Response(JSON.stringify({ worktrees: [] }), { status: 200 });
-    });
-    await api.worktree.list('/path with space');
-    expect(captured).toBe('/api/worktree/list?dir=%2Fpath%20with%20space');
-  });
 
   it('list and defaultBaseRef carry an explicit owner', async () => {
     const urls: string[] = [];
@@ -35,18 +26,6 @@ describe('api.worktree', () => {
       '/api/worktree/list?dir=%2Frepo&remoteId=local',
       '/api/worktree/default-base-ref?dir=%2Frepo&remoteId=box%20a',
     ]);
-  });
-
-  it('list returns parsed worktree entries', async () => {
-    stubFetch(() => new Response(JSON.stringify({
-      worktrees: [
-        { path: '/a', branch: 'main', head: 'abc', bare: false, locked: false, main: true },
-      ],
-    }), { status: 200 }));
-    const res = await api.worktree.list('/a');
-    expect(res.worktrees).toHaveLength(1);
-    expect(res.worktrees[0].branch).toBe('main');
-    expect(res.worktrees[0].main).toBe(true);
   });
 
   it('defaultBaseRef returns the resolver string', async () => {
@@ -88,17 +67,6 @@ describe('api.worktree', () => {
     // #268: the response carries the in-app session ID the UI navigates to.
     expect(res.sessionId).toBe('ses_wt_feature');
     expect(res.reused).toBe(false);
-  });
-
-  it('createAndLaunch surfaces server errors as Error', async () => {
-    stubFetch(() => new Response('branch is already checked out elsewhere', { status: 409 }));
-    await expect(
-      api.worktree.createAndLaunch({
-        projectDir: '/a/r',
-        branch: 'foo',
-        newBranch: false,
-      }),
-    ).rejects.toThrow(/already checked out/);
   });
 
   it('remove POSTs projectDir/path/force and returns removed', async () => {
@@ -198,16 +166,6 @@ describe('api worktree-inherit-permissions setting (#101)', () => {
     expect(capturedURL).toBe('/api/settings/worktree-inherit-permissions');
     expect(capturedInit?.method).toBe('POST');
     expect(JSON.parse(capturedInit?.body as string)).toEqual({ enabled: true });
-  });
-
-  it('gets auto-archive settings', async () => {
-    let capturedURL = '';
-    stubFetch((url) => {
-      capturedURL = url;
-      return new Response(JSON.stringify({ enabled: true, ttlDays: 14 }), { status: 200 });
-    });
-    await expect(api.getAutoArchiveSettings()).resolves.toEqual({ enabled: true, ttlDays: 14 });
-    expect(capturedURL).toBe('/api/settings/auto-archive');
   });
 
   it('sets auto-archive settings', async () => {

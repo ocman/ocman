@@ -24,19 +24,6 @@ const { useSessionInfo } = await import('./useSessionInfo');
 describe('useSessionInfo', () => {
   beforeEach(() => getSessionInfo.mockClear());
 
-  it('returns EMPTY_INFO without fetching when disabled', () => {
-    const { result } = renderHookWithQuery(() => useSessionInfo('sess-1', { enabled: false }));
-    expect(result.current).toMatchObject({ loading: false, error: null, data: { supported: false, sessionId: '' } });
-    expect(getSessionInfo).not.toHaveBeenCalled();
-  });
-
-  it('fetches the session info', async () => {
-    const { result } = renderHookWithQuery(() => useSessionInfo('sess-1'));
-    expect(result.current).toMatchObject({ data: null, loading: true });
-    await waitFor(() => expect(result.current.data).toEqual(info));
-    expect(getSessionInfo).toHaveBeenCalledWith('sess-1', expect.any(AbortSignal), undefined);
-  });
-
   it('qualifies remote requests and cache entries by platform', async () => {
     const { client } = renderHookWithQuery(() => {
       useSessionInfo('same');

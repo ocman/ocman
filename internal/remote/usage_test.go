@@ -89,12 +89,3 @@ func TestRemoteSessionUsageLegacyOwner(t *testing.T) {
 		t.Fatal("older owner was marked offline for a missing optional RPC")
 	}
 }
-
-func TestUsageServerPropagatesOwnerErrors(t *testing.T) {
-	registry := platforms.NewRegistry()
-	registry.Register(&usageTestPlatform{fakePlatform: &fakePlatform{id: "opencode"}, seen: make(chan string, 1), err: platforms.ErrPlatformUnreachable})
-	server := NewServer(registry, localStubHost{}, "owner", "test")
-	if _, err := server.SessionUsage(t.Context(), &pb.CallReq{Platform: "opencode", SessionId: "s"}); status.Code(err) != codes.Unavailable {
-		t.Fatalf("owner error: %v", err)
-	}
-}

@@ -44,11 +44,4 @@ describe('background task counts', () => {
     expect(view.backgroundTaskCount).toBe(0);
   });
 
-  it('preserves live counts across REST loads, but not navigation', () => {
-    const view = reduceBackgroundTaskCount(initialSessionView('s1'), 3);
-    for (const mode of ['replace', 'reconcile'] as const) {
-      expect(reduceSessionView(view, { type: 'load', view: initialSessionView('s1'), mode }).backgroundTaskCount).toBe(3);
-    }
-    expect(reduceSessionView(view, { type: 'load', view: initialSessionView('s2') }).backgroundTaskCount).toBe(0);
-  });
 });

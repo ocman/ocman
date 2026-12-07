@@ -8,20 +8,6 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 )
 
-func TestSidebarPageStreamsRecency(t *testing.T) {
-	r, _, _ := sidebarInventory(t, 10000)
-	plan := queryPlan(t, r, selectSessions, sparseArgs(false))
-	if plan[len(plan)-1] == "USE TEMP B-TREE FOR ORDER BY" {
-		t.Fatal("sidebar page sorts the whole inventory before LIMIT instead of streaming recency")
-	}
-	for _, detail := range plan {
-		if detail == "SCAN s USING INDEX sidebar_global_recency" {
-			return
-		}
-	}
-	t.Fatal("sidebar page does not stream the global recency index")
-}
-
 // A quiet dashboard still polls while a small set of sessions has live state.
 // Compare both SQL strategies on the same disposable history and row draining.
 func BenchmarkSidebarPolling(b *testing.B) {

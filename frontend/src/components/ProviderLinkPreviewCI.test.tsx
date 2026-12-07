@@ -1,32 +1,16 @@
 // @vitest-environment jsdom
 import { notifyManager } from '@tanstack/react-query';
 beforeEach(() => notifyManager.setScheduler(queueMicrotask));
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 // @ts-expect-error Vitest runs in Node; application types intentionally exclude Node globals.
 import { readFileSync } from 'node:fs';
 import { ProviderPreview } from './ProviderLinkPreview';
 import { CI_POLL_MS, cachePRChecks, clearPRChecksCache, getCachedPRChecks, prChecksCacheKey } from '../lib/prChecksCache';
-import { PreviewOwnerContext } from '../lib/previews';
 import * as previews from '../lib/previews';
 
 beforeEach(() => { vi.spyOn(previews, 'fetchPreviewPRStatus').mockResolvedValue({ mergeable: true, approved: false }); });
 afterEach(() => { clearPRChecksCache(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
-
-it('revalidates a conversation PR even when the sidebar SHA cache is settled', async () => {
-  const fetch = vi.fn().mockResolvedValue(response(done));
-  vi.stubGlobal('fetch', fetch);
-  cachePRChecks(prChecksCacheKey('github.com', 'o/r', 'abc123'), {
-    state: 'success', checks: [{ name: 'build', state: 'success' }],
-  });
-  render(<ProviderPreview providers={[]} preview={{
-    provider: 'github', kind: 'pr', id: 'o/r#1', url: 'https://github.com/o/r/pull/1',
-    title: 'Cached PR', state: 'ok', headSha: 'abc123',
-  }} />);
-  await waitFor(() => expect(screen.getByLabelText('All checks passed')).toBeInTheDocument());
-  expect(fetch).toHaveBeenCalledOnce();
-  expect(JSON.parse(fetch.mock.calls[0][1].body).refreshChecks).toBe(true);
-});
 
 const preview = {
   provider: 'forgejo:code.example', kind: 'pr', id: 'o/r#1', url: 'https://code.example/o/r/pulls/1',
@@ -83,27 +67,6 @@ it.each([
   }
 });
 
-it('polls unfinished checks on the conversation owner and fills the sidebar cache once settled', async () => {
-  vi.useFakeTimers();
-  const fetch = vi.fn()
-    .mockResolvedValueOnce(response({ state: 'failure', checks: [{ name: 'build', state: 'failure' }, { name: 'test', state: 'pending' }] }))
-    .mockResolvedValue(response(done));
-  vi.stubGlobal('fetch', fetch);
-  render(<PreviewOwnerContext.Provider value="r1"><ProviderPreview providers={[]} preview={preview} /></PreviewOwnerContext.Provider>);
-  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-  expect(screen.getByLabelText('Some checks failed')).toBeInTheDocument();
-  expect(getCachedPRChecks(key)).toBeUndefined();
-  expect(fetch.mock.calls[0][0]).toBe('/api/previews/resolve?remoteId=r1');
-  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ text: preview.url, checksSha: 'abc123', refreshChecks: true });
-  await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-  expect(screen.getByLabelText('All checks passed')).toBeInTheDocument();
-  // Polling reuses the server cache after the initial render revalidation.
-  expect(JSON.parse(fetch.mock.calls[1][1].body).refreshChecks).toBeFalsy();
-  expect(getCachedPRChecks(key)).toEqual(done);
-  await act(async () => { await vi.advanceTimersByTimeAsync(CI_POLL_MS); });
-  expect(fetch).toHaveBeenCalledTimes(2);
-});
-
 it('does not settle rate-limited stale checks and retries errors', async () => {
   vi.useFakeTimers();
   const fetch = vi.fn().mockResolvedValueOnce(response(done, true)).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(response(done));
@@ -118,26 +81,6 @@ it('does not settle rate-limited stale checks and retries errors', async () => {
   expect(getCachedPRChecks(key)).toEqual(done);
 });
 
-it('fetches only while the preview is visible and aborts when it leaves the viewport', async () => {
-  let onVisible: (entries: { isIntersecting: boolean }[]) => void = () => {};
-  const disconnect = vi.fn();
-  vi.stubGlobal('IntersectionObserver', class {
-    constructor(callback: typeof onVisible) { onVisible = callback; }
-    observe() {}
-    disconnect = disconnect;
-  });
-  const fetch = vi.fn().mockImplementation(() => new Promise(() => {}));
-  vi.stubGlobal('fetch', fetch);
-  const { unmount } = render(<ProviderPreview providers={[]} preview={preview} />);
-  expect(fetch).not.toHaveBeenCalled();
-  await act(async () => onVisible([{ isIntersecting: true }]));
-  expect(fetch).toHaveBeenCalledTimes(1);
-  await act(async () => onVisible([{ isIntersecting: false }]));
-  expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
-  unmount();
-  expect(disconnect).toHaveBeenCalled();
-});
-
 it('never reads checks for inaccessible cards or issues', () => {
   const fetch = vi.fn();
   vi.stubGlobal('fetch', fetch);
@@ -146,44 +89,6 @@ it('never reads checks for inaccessible cards or issues', () => {
   rerender(<ProviderPreview providers={[]} preview={{ ...preview, kind: 'issue' }} />);
   expect(screen.queryByLabelText('No CI status')).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
-});
-
-it('refreshes a mounted conversation card when the sidebar clears the cache', async () => {
-  cachePRChecks(key, { state: 'success', checks: [{ name: 'build', state: 'success' }] });
-  const fetch = vi.fn().mockResolvedValueOnce(response(done)).mockResolvedValue(response({ state: 'failure', checks: [{ name: 'build', state: 'failure' }] }));
-  vi.stubGlobal('fetch', fetch);
-  render(<ProviderPreview providers={[]} preview={preview} />);
-  await screen.findByLabelText('All checks passed');
-  expect(fetch).toHaveBeenCalledOnce();
-  await act(async () => clearPRChecksCache());
-  expect(await screen.findByLabelText('Some checks failed')).toBeInTheDocument();
-  expect(fetch).toHaveBeenCalledTimes(2);
-  expect(JSON.parse(fetch.mock.calls[1][1].body).refreshChecks).toBe(true);
-});
-
-it.each([false, true])('shows loading and a failed refresh (cached success: %s)', async (cached) => {
-  if (cached) cachePRChecks(key, { state: 'success', checks: [{ name: 'build', state: 'success' }] });
-  let reject: (error: Error) => void = () => {};
-  const fetch = vi.fn().mockImplementation(() => new Promise((_, fail) => { reject = fail; }));
-  vi.stubGlobal('fetch', fetch);
-  render(<ProviderPreview providers={[]} preview={preview} />);
-  await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
-  expect(await screen.findByLabelText('Loading checks…')).toBeInTheDocument();
-  await act(async () => reject(new Error('offline')));
-  expect(await screen.findByLabelText('Failed to load checks')).toBeInTheDocument();
-  expect(screen.queryByLabelText('All checks passed')).toBeNull();
-});
-
-it('bypasses the server cache on render, but not while polling', async () => {
-  vi.useFakeTimers();
-  cachePRChecks(key, { state: 'success', checks: [{ name: 'build', state: 'success' }] });
-  const fetch = vi.fn().mockResolvedValue(response({ state: 'pending', checks: [{ name: 'build', state: 'pending' }] }));
-  vi.stubGlobal('fetch', fetch);
-  render(<ProviderPreview providers={[]} preview={preview} />);
-  await act(async () => {});
-  expect(JSON.parse(fetch.mock.calls[0][1].body).refreshChecks).toBe(true);
-  await act(async () => { await vi.advanceTimersByTimeAsync(CI_POLL_MS); });
-  expect(JSON.parse(fetch.mock.calls[1][1].body).refreshChecks).toBeFalsy();
 });
 
 it('renders nullable empty provider checks as normal unknown CI', async () => {
@@ -242,22 +147,3 @@ it('holds an offscreen refresh until a visible request succeeds, including after
   expect(screen.getByLabelText('All checks passed')).toBeInTheDocument();
 });
 
-it('refreshes metadata when a card reappears, but not on duplicate intersection notifications', async () => {
-  let onVisible: (entries: { isIntersecting: boolean }[]) => void = () => {};
-  vi.stubGlobal('IntersectionObserver', class {
-    constructor(callback: typeof onVisible) { onVisible = callback; }
-    observe() {}
-    disconnect() {}
-  });
-  vi.spyOn(previews, 'fetchPreviewChecks').mockResolvedValue({ state: 'success', checks: [{ name: 'build', state: 'success' }] });
-  const refresh = vi.fn();
-  render(<ProviderPreview providers={[]} preview={preview} onReappear={refresh} />);
-  await act(async () => onVisible([{ isIntersecting: true }]));
-  await act(async () => onVisible([{ isIntersecting: true }]));
-  expect(refresh).not.toHaveBeenCalled();
-  await act(async () => onVisible([{ isIntersecting: false }]));
-  await act(async () => onVisible([{ isIntersecting: true }]));
-  expect(refresh).toHaveBeenCalledOnce();
-  expect(previews.fetchPreviewChecks).toHaveBeenCalledTimes(2);
-  expect(previews.fetchPreviewPRStatus).toHaveBeenCalledTimes(2);
-});

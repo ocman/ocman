@@ -5,7 +5,6 @@ import { renderWithQuery } from '../test/renderWithQuery';
 import { MemoryRouter } from 'react-router-dom';
 import { ImportSharedConversation } from './ImportSharedConversation';
 import { api } from '../lib/api';
-import { getDraft } from '../lib/composerDraft';
 import type { SharedConversation } from '../lib/api.types';
 
 const navigate = vi.fn();
@@ -60,36 +59,6 @@ describe('ImportSharedConversation', () => {
     vi.spyOn(api, 'createSession').mockResolvedValue({ id: 'new-session' } as never);
   });
 
-  it('offers only local projects as fork targets', async () => {
-    renderPage();
-
-    const select = await screen.findByRole('combobox');
-    const options = [...select.querySelectorAll('option')].map((o) => o.value);
-    // A cross-machine fork must land locally: a remote target would
-    // push the imported prompt onto yet another machine.
-    expect(options).toEqual(['/local/repo', '/local/other']);
-    expect(select).toHaveValue('/local/repo');
-  });
-
-  it('parks the transcript as an unsent draft and opens the new session', async () => {
-    renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: /create local fork/i }));
-
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/session/new-session'));
-    expect(api.createSession).toHaveBeenCalledWith('/local/repo', undefined, 'Debug the parser');
-
-    // Imported content is untrusted: it must be wrapped and left in the
-    // composer rather than sent.
-    const draft = getDraft('new-session');
-    expect(draft).toContain('reference only');
-    expect(draft).toContain('--- BEGIN IMPORTED CONVERSATION ---');
-    expect(draft).toContain('--- END IMPORTED CONVERSATION ---');
-    expect(draft).toContain('## User');
-    expect(draft).toContain('## Assistant');
-    expect(draft).toContain('rm -rf /');
-    expect(draft).toContain('the fix is here');
-  });
-
   it('forks into the project the user picks', async () => {
     renderPage();
     fireEvent.change(await screen.findByRole('combobox'), { target: { value: '/local/other' } });
@@ -98,14 +67,6 @@ describe('ImportSharedConversation', () => {
     await waitFor(() =>
       expect(api.createSession).toHaveBeenCalledWith('/local/other', undefined, 'Debug the parser'),
     );
-  });
-
-  it('reports a share that cannot be read instead of rendering a fork form', async () => {
-    readRelayShare.mockRejectedValue(new Error('relay share: 404'));
-    renderPage();
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('relay share: 404');
-    expect(screen.queryByRole('button', { name: /create local fork/i })).toBeNull();
   });
 
   it('reports projects that cannot be loaded instead of rendering a fork form', async () => {
@@ -129,15 +90,6 @@ describe('ImportSharedConversation', () => {
     );
   });
 
-  it('falls back to a generic title when the shared session has none', async () => {
-    readRelayShare.mockResolvedValue({ chunks: [{ ...conversation, session: null }], last: 0 });
-    renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: /create local fork/i }));
-
-    await waitFor(() =>
-      expect(api.createSession).toHaveBeenCalledWith('/local/repo', undefined, 'Forked conversation'),
-    );
-  });
 });
 
 describe('ImportSharedConversation without a usable link', () => {

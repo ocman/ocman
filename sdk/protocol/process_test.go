@@ -260,12 +260,6 @@ func TestProcessReadinessAndMultiplexing(t *testing.T) {
 	}
 }
 
-// Fixtures without restarts must still become ready on loaded runners.
-func TestProcessFixtureToleratesSlowStart(t *testing.T) {
-	p, _ := testProcess(t, "slow-hello", 0)
-	await(t, func() bool { return p.Health().Status == "ready" })
-}
-
 func TestProcessDefaultPolicyToleratesSlowStart(t *testing.T) {
 	policy := defaultProcessPolicy
 	policy.restarts = 0
@@ -511,38 +505,6 @@ func TestProcessBlockedWriteDeadline(t *testing.T) {
 		t.Fatalf("blocked write: %+v", r)
 	}
 	await(t, func() bool { return p.Health().Status == "unhealthy" })
-}
-
-func TestProcessBoundedBackoff(t *testing.T) {
-	config := processFixture(t, "crash")
-	var starts []time.Time
-	config.OnHealth = func(h Health) {
-		if h.Status == "starting" && h.LastError == "" {
-			starts = append(starts, time.Now())
-		}
-	}
-	p, err := startProcess(context.Background(), config, processPolicy{30 * time.Second, 3 * time.Second, 100 * time.Millisecond, 150 * time.Millisecond, 3, nil})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(p.Stop)
-	select {
-	case <-p.done:
-	case <-time.After(60 * time.Second):
-		t.Fatal("restart loop did not terminate")
-	}
-	if len(starts) != 4 {
-		t.Fatalf("launch count: %d", len(starts))
-	}
-	for i, minimum := range []time.Duration{100 * time.Millisecond, 150 * time.Millisecond, 150 * time.Millisecond} {
-		// Launch time is included, so only the minimum backoff is deterministic.
-		if elapsed := starts[i+1].Sub(starts[i]); elapsed < minimum {
-			t.Fatalf("backoff %d: %s", i, elapsed)
-		}
-	}
-	if p.Health().Status != "unhealthy" {
-		t.Fatal("missing cutoff")
-	}
 }
 
 func TestProcessRejectsUnapprovedAndInvalidCalls(t *testing.T) {

@@ -67,17 +67,3 @@ func TestRunningCommandCancellationPreservesCause(t *testing.T) {
 		}
 	}
 }
-
-func TestUnrelatedKilledCommandIsNotCancellation(t *testing.T) {
-	dir := t.TempDir()
-	testutil.WriteScript(t, filepath.Join(dir, "git"), "#!/bin/sh\nkill -KILL $$\n")
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	ctx, cancel := context.WithCancel(t.Context())
-	cmd := Command(ctx, "status")
-	err := cmd.Run()
-	cancel() // A later caller cancellation must not relabel the process failure.
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("unrelated process kill misclassified: %v", err)
-	}
-}

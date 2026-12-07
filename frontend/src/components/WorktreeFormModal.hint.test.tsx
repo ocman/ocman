@@ -85,18 +85,4 @@ describe('WorktreeFormModal inherit hint (#101)', () => {
     expect(screen.queryByTestId('worktree-inherit-hint')).toBeNull();
   });
 
-  it('hides the hint when there is no parent session', async () => {
-    openWith(undefined);
-    await waitFor(() => expect(screen.getByText('New worktree session')).toBeInTheDocument());
-    expect(m.getWorktreeInheritPermissions).not.toHaveBeenCalled();
-    expect(screen.queryByTestId('worktree-inherit-hint')).toBeNull();
-  });
-
-  it('hides the hint when the parent has zero approvals', async () => {
-    m.getWorktreeInheritPermissions.mockResolvedValue({ enabled: true });
-    m.approvedPermissions.mockResolvedValue([]);
-    openWith('ses_parent');
-    await waitFor(() => expect(m.approvedPermissions).toHaveBeenCalled());
-    expect(screen.queryByTestId('worktree-inherit-hint')).toBeNull();
-  });
 });

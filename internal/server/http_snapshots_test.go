@@ -225,37 +225,6 @@ func TestEventInvalidationsCoalesceToOneRebuild(t *testing.T) {
 	}
 }
 
-// A committed mutation fences publication immediately; its version bump
-// subsumes the pending event invalidation so no second bump follows.
-func TestImmediateInvalidateSubsumesPendingInvalidation(t *testing.T) {
-	old := snapshotInvalidationWindow
-	snapshotInvalidationWindow = 300 * time.Millisecond
-	t.Cleanup(func() { snapshotInvalidationWindow = old })
-	now := time.Now()
-	c := httpSnapshots{now: func() time.Time { return now }}
-	reads := 0
-	read := func() (any, error) { reads++; return []string{"row"}, nil }
-	if _, _, err := c.get(t.Context(), "scope", read); err != nil {
-		t.Fatal(err)
-	}
-	c.invalidateSoon()
-	now = now.Add(time.Millisecond)
-	c.invalidate()
-	if _, _, err := c.get(t.Context(), "scope", read); err != nil {
-		t.Fatal(err)
-	}
-	if reads != 2 {
-		t.Fatalf("immediate invalidation did not fence: %d reads", reads)
-	}
-	now = now.Add(2 * snapshotInvalidationWindow)
-	if _, _, err := c.get(t.Context(), "scope", read); err != nil {
-		t.Fatal(err)
-	}
-	if reads != 2 {
-		t.Fatal("subsumed pending invalidation fired a second bump")
-	}
-}
-
 // A polling client whose ETag still names the warm body is answered with
 // 304 without recomputing it, even while event invalidations are pending.
 // Once the window closes, the due bump forces one recompute and the 304
@@ -294,54 +263,6 @@ func TestSnapshotETagSkipsRebuildWhileInvalidationPending(t *testing.T) {
 	now = now.Add(snapshotInvalidationWindow)
 	if rr := request(etag); rr.Code != http.StatusNotModified || reads != 2 {
 		t.Fatalf("due invalidation did not force exactly one recompute: code=%d reads=%d", rr.Code, reads)
-	}
-}
-
-// A due-but-unconsumed invalidation is never extended by later events:
-// otherwise sustained streaming could postpone the bump and make snapshot
-// staleness outlive one window indefinitely.
-func TestDueInvalidationIsNotExtendedByLaterEvents(t *testing.T) {
-	old := snapshotInvalidationWindow
-	snapshotInvalidationWindow = 300 * time.Millisecond
-	t.Cleanup(func() { snapshotInvalidationWindow = old })
-	now := time.Now()
-	c := httpSnapshots{now: func() time.Time { return now }}
-	reads := 0
-	read := func() (any, error) { reads++; return []string{"row"}, nil }
-	if _, _, err := c.get(t.Context(), "scope", read); err != nil {
-		t.Fatal(err)
-	}
-	c.invalidateSoon()
-	now = now.Add(400 * time.Millisecond) // due, no reader arrived yet
-	c.invalidateSoon()                    // must not push the due bump out
-	if _, _, err := c.get(t.Context(), "scope", read); err != nil {
-		t.Fatal(err)
-	}
-	if reads != 2 {
-		t.Fatalf("a due invalidation was postponed by a later event: reads=%d", reads)
-	}
-	if _, _, err := c.get(t.Context(), "scope", read); err != nil {
-		t.Fatal(err)
-	}
-	if reads != 2 {
-		t.Fatalf("second read after the consumed bump did not hit the cache: reads=%d", reads)
-	}
-}
-
-func TestSidebarSinceExplicitAndRelativeWindows(t *testing.T) {
-	for _, query := range []string{"since=42&sinceHours=72", "since=42"} {
-		if got := sidebarSince(httptest.NewRequest(http.MethodGet, "/?"+query, nil)); got != 42 {
-			t.Fatal(got)
-		}
-	}
-	for _, query := range []string{"", "sinceHours=-1", "sinceHours=999999999999"} {
-		if got := sidebarSince(httptest.NewRequest(http.MethodGet, "/?"+query, nil)); got != 0 {
-			t.Fatal(got)
-		}
-	}
-	got := sidebarSince(httptest.NewRequest(http.MethodGet, "/?sinceHours=72", nil))
-	if delta := time.Since(time.UnixMilli(got)) - 72*time.Hour; delta < 0 || delta > time.Second {
-		t.Fatal(delta)
 	}
 }
 

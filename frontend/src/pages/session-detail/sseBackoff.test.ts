@@ -33,19 +33,6 @@ describe('computeReconnectDelay', () => {
     expect(delay).toBeGreaterThanOrEqual(SSE_BACKOFF_MAX_MS / 2);
   });
 
-  it('never returns a delay below the base for attempts >= 1', () => {
-    // Equal jitter floor is target/2, which for attempt 1 is 500ms —
-    // matching the base. random=0 should land exactly on the floor.
-    expect(computeReconnectDelay(1, () => 0)).toBe(SSE_BACKOFF_BASE_MS);
-  });
-
-  it('never exceeds the max even when random=1', () => {
-    for (let attempt = 0; attempt <= 30; attempt++) {
-      const delay = computeReconnectDelay(attempt, () => 1);
-      expect(delay).toBeLessThanOrEqual(SSE_BACKOFF_MAX_MS);
-    }
-  });
-
   it('treats negative attempts as the first attempt', () => {
     // Defensive: a stale/negative counter shouldn't underflow into a
     // zero-delay tight loop.

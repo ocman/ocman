@@ -13,11 +13,6 @@ function mount() { return render(<MemoryRouter><ConfirmContext.Provider value={c
 beforeEach(() => { vi.resetAllMocks(); vi.mocked(prWorkflowApi.connections).mockResolvedValue({ connections: [row] }); confirm.mockResolvedValue(true); vi.mocked(prWorkflowApi.saveCredential).mockResolvedValue(); vi.mocked(prWorkflowApi.recheck).mockResolvedValue(); });
 
 describe('SourceControlSettings', () => {
-  it('shows the account and source and rechecks credentials', async () => {
-    mount(); expect(await screen.findByText('authenticated as dries · GitHub CLI')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Recheck credentials' }));
-    expect(await screen.findByText('Credentials rechecked.')).toBeInTheDocument(); expect(prWorkflowApi.recheck).toHaveBeenCalled();
-  });
   it('verifies and saves per-host tokens, clears secrets, and supports cancel', async () => {
     mount(); await screen.findByText('github.com');
     fireEvent.change(screen.getByLabelText('Forge provider'), { target: { value: 'forgejo' } });

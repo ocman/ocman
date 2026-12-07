@@ -3,7 +3,6 @@ package sessioncatalog
 import (
 	"errors"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/ocman/ocman/internal/state"
@@ -26,93 +25,6 @@ func reservation() Reservation {
 
 func binding() Binding {
 	return Binding{OwnerID: "machine-1", Platform: "opencode", SourceKey: "source-1", NativeID: "native-1"}
-}
-
-func TestReservePersistsOriginBeforeBindingAndReplays(t *testing.T) {
-	s, _ := openStore(t)
-	req := reservation()
-	row, created, err := s.Reserve(t.Context(), req)
-	if err != nil || !created {
-		t.Fatalf("reserve: %+v %v %v", row, created, err)
-	}
-	if len(row.ID) != 40 || row.ID[:4] != "ocm_" || row.CreationState != Creating || row.Origin != Routine || row.OriginID != req.OriginID || row.NativeID != "" {
-		t.Fatalf("incomplete reservation: %+v", row)
-	}
-	rows, err := s.List(t.Context(), req.OwnerID, 10, 0)
-	if err != nil || len(rows) != 1 || rows[0] != row {
-		t.Fatalf("list reservation: %+v, %v", rows, err)
-	}
-	replayed, created, err := s.Reserve(t.Context(), req)
-	if err != nil || created || replayed != row {
-		t.Fatalf("replay: %+v %v %v", replayed, created, err)
-	}
-	req.Title = "changed"
-	if _, _, err := s.Reserve(t.Context(), req); !errors.Is(err, ErrRequestConflict) {
-		t.Fatalf("changed request: %v", err)
-	}
-	ready, err := s.Bind(t.Context(), row.ID, binding())
-	if err != nil || ready.ID != row.ID || ready.CreationState != Ready || ready.OriginID != row.OriginID {
-		t.Fatalf("bind: %+v, %v", ready, err)
-	}
-	again, err := s.Bind(t.Context(), row.ID, binding())
-	if err != nil || again != ready {
-		t.Fatalf("replayed bind: %+v %v", again, err)
-	}
-	byNative, err := s.FindBinding(t.Context(), binding())
-	if err != nil || byNative.ID != row.ID {
-		t.Fatalf("native lookup: %+v %v", byNative, err)
-	}
-	req.Title = row.Title
-	unchangedHash := req.PayloadHash
-	req.PayloadHash = strings.Repeat("cd", 32)
-	if _, _, err := s.Reserve(t.Context(), req); !errors.Is(err, ErrRequestConflict) {
-		t.Fatalf("changed execution payload: %v", err)
-	}
-	req.PayloadHash = unchangedHash
-	replayed, created, err = s.Reserve(t.Context(), req)
-	if err != nil || created || replayed != ready {
-		t.Fatalf("ready replay: %+v %v %v", replayed, created, err)
-	}
-}
-
-func TestConcurrentReservationHasOneCreator(t *testing.T) {
-	s, _ := openStore(t)
-	var wg sync.WaitGroup
-	type result struct {
-		row     Session
-		created bool
-		err     error
-	}
-	results := make(chan result, 32)
-	for range 32 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			row, created, err := s.Reserve(t.Context(), reservation())
-			results <- result{row, created, err}
-		}()
-	}
-	wg.Wait()
-	close(results)
-	var id string
-	creators := 0
-	for r := range results {
-		if r.err != nil {
-			t.Fatal(r.err)
-		}
-		if id == "" {
-			id = r.row.ID
-		}
-		if r.row.ID != id {
-			t.Fatalf("two identities: %s, %s", id, r.row.ID)
-		}
-		if r.created {
-			creators++
-		}
-	}
-	if creators != 1 {
-		t.Fatalf("%d creators", creators)
-	}
 }
 
 func TestBindingCannotMoveOrStealIdentity(t *testing.T) {

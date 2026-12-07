@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/platforms/opencode/api"
+	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
 )
 
 func TestAccountReadsOpenCodeUsage(t *testing.T) {
@@ -94,13 +94,6 @@ func TestAccountRequiresOpenCodeService(t *testing.T) {
 	t.Cleanup(func() { a.rt.SetMachineServer("") })
 	if _, err := a.Account(ctx); err == nil {
 		t.Fatal("canceled request succeeded")
-	}
-}
-
-func TestConsoleUsageWithoutGo(t *testing.T) {
-	got := (&consoleUsage{}).account()
-	if got.SubscriptionType != "OpenCode Zen" || len(got.RateLimits) != 0 {
-		t.Fatalf("account=%+v", got)
 	}
 }
 

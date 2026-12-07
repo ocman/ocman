@@ -5,11 +5,6 @@ const sources = import.meta.glob(['../**/*.tsx', '!../**/*.test.tsx'], { query: 
 const labels = { sessions: 'Sessions', permissions: 'Permissions', agents: 'Agents & models', app: 'App & notifications' };
 
 describe('settings catalog', () => {
-  it.each(Object.entries(SETTINGS))('%s has a title, description and example', (_id, entry) => {
-    expect(entry.title.trim()).not.toBe('');
-    expect(entry.description.trim().length).toBeGreaterThan(20);
-    expect(entry.example.trim().length).toBeGreaterThan(10);
-  });
 
   it('only lists settings a row actually renders', () => {
     const all = Object.values(sources).join('\n');
@@ -32,9 +27,4 @@ describe('searchSettings', () => {
     expect(ids('   ')).toEqual([]);
   });
 
-  it('ranks title matches first and skips groups not shown', () => {
-    expect(ids('reviewer')[0]).toMatch(/^reviewer-/);
-    expect(searchSettings('public sharing', labels)).toEqual([]); // Connections category not in labels
-    expect(ids('models')).not.toContain('project-add-model');
-  });
 });

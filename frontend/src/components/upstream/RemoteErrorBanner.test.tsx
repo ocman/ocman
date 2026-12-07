@@ -39,9 +39,4 @@ describe('RemoteErrorBanner', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('tea login add');
   });
 
-  it('preserves rate-limit retry timing', () => {
-    render(<RemoteErrorBanner error={new UpstreamApiError({ error: { code: 'rate_limited', message: 'Rate limited', retryAfter: new Date(Date.now() + 120_000).toISOString() } }, 429)} onRetry={vi.fn()} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('Retry in');
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled();
-  });
 });

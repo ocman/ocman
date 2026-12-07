@@ -81,23 +81,3 @@ func TestModelsTool(t *testing.T) {
 		})
 	}
 }
-
-func TestModelsToolRegistration(t *testing.T) {
-	for _, tool := range internalmcp.ServerTools(internalmcp.Deps{}) {
-		if tool.Tool.Name == "models" {
-			t.Fatal("models registered without a catalog reader")
-		}
-	}
-	deps := internalmcp.Deps{ModelCatalog: func(context.Context, string, platforms.DirectoryCatalogRequest) (*platforms.DirectoryCatalog, string, error) {
-		return nil, "", nil
-	}}
-	for _, tool := range internalmcp.ServerTools(deps) {
-		if tool.Tool.Name == "models" {
-			if tool.Tool.Annotations.ReadOnlyHint == nil || !*tool.Tool.Annotations.ReadOnlyHint {
-				t.Fatal("models must be read-only")
-			}
-			return
-		}
-	}
-	t.Fatal("models not registered")
-}

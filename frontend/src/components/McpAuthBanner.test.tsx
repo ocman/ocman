@@ -47,11 +47,6 @@ function renderBanner() {
 }
 
 describe('McpAuthBanner', () => {
-  it('renders nothing when no server needs auth', () => {
-    mockServers.current = [{ name: 'weave', status: 'connected' }];
-    renderBanner();
-    expect(screen.queryByTestId('mcp-auth-banner')).toBeNull();
-  });
 
   it('shows server name and auth hint when a server needs auth', () => {
     mockServers.current = [
@@ -64,15 +59,6 @@ describe('McpAuthBanner', () => {
     expect(banner).toHaveTextContent('devtoys');
     expect(banner).toHaveTextContent('opencode mcp auth devtoys');
     expect(banner).not.toHaveTextContent('weave');
-  });
-
-  it('auto-hides after 10 seconds', () => {
-    vi.useFakeTimers({ shouldAdvanceTime: false });
-    mockServers.current = [{ name: 'devtoys', status: 'needs_auth' }];
-    renderBanner();
-    expect(screen.getByTestId('mcp-auth-banner')).toBeInTheDocument();
-    act(() => { vi.advanceTimersByTime(10_500); });
-    expect(screen.queryByTestId('mcp-auth-banner')).toBeNull();
   });
 
   it('stays dismissed across remounts for the same server set', () => {

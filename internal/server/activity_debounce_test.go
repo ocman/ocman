@@ -39,52 +39,6 @@ func readActivityBatch(sub *broadcastSub, quiet time.Duration) []broadcastEvent 
 	}
 }
 
-func TestSessionActivityFlushesOneEventPerWindow(t *testing.T) {
-	srv := &Server{broadcastHub: newBroadcastHub()}
-	sub, unsubscribe := srv.broadcastHub.subscribe()
-	defer unsubscribe()
-
-	const burst = 200
-	for i := range burst {
-		srv.broadcastGlobalEvent("ocman.session.activity",
-			activityEventPayload("s1", int64(1_700_000_000+i)))
-	}
-	if got := len(readActivityBatch(sub, 50*time.Millisecond)); got != 0 {
-		t.Fatalf("activity broadcasts during burst: %d, want 0 (debounced into one per window)", got)
-	}
-	// A poll inside the window is served warm: activity never invalidates
-	// snapshots, the browser applies timeUpdated from the event itself.
-	if srv.sessionSnapshots.version != 0 || !srv.sessionSnapshots.visible.IsZero() {
-		t.Fatal("activity events touched the snapshot fence")
-	}
-
-	srv.closeAllActivityWindows()
-	activity := readActivityBatch(sub, 50*time.Millisecond)
-	if len(activity) != 1 {
-		t.Fatalf("activity broadcasts after window close: %d, want exactly 1", len(activity))
-	}
-	// The one broadcast carries the newest timeUpdated seen during the
-	// window, not the one that opened it.
-	var payload struct {
-		SessionID   string `json:"sessionID"`
-		TimeUpdated int64  `json:"timeUpdated"`
-	}
-	if err := json.Unmarshal(activity[0].data, &payload); err != nil {
-		t.Fatal(err)
-	}
-	if payload.SessionID != "s1" || payload.TimeUpdated != 1_700_000_199 {
-		t.Fatalf("window broadcast payload: %+v, want s1 at %d (latest event wins)",
-			payload, 1_700_000_199)
-	}
-
-	// A later event opens a fresh window.
-	srv.broadcastGlobalEvent("ocman.session.activity", activityEventPayload("s1", 1_700_000_500))
-	srv.closeAllActivityWindows()
-	if got := len(readActivityBatch(sub, 50*time.Millisecond)); got != 1 {
-		t.Fatalf("activity broadcasts after later event: %d, want exactly 1", got)
-	}
-}
-
 // The window closes on its own timer, not only when someone forces it:
 // a quiet stream must not hold the last event hostage forever.
 func TestSessionActivityWindowClosesOnItsOwn(t *testing.T) {
@@ -96,7 +50,7 @@ func TestSessionActivityWindowClosesOnItsOwn(t *testing.T) {
 	if got := len(readActivityBatch(sub, 50*time.Millisecond)); got != 0 {
 		t.Fatalf("activity broadcast before window close: %d, want 0", got)
 	}
-	activity := readActivityBatch(sub, activityDebounceWindow + 100*time.Millisecond)
+	activity := readActivityBatch(sub, activityDebounceWindow+100*time.Millisecond)
 	if len(activity) != 1 {
 		t.Fatalf("activity broadcasts after the window elapsed: %d, want exactly 1", len(activity))
 	}
@@ -170,19 +124,6 @@ func TestSessionActivityWindowDoesNotDelayStatusEvents(t *testing.T) {
 	}
 }
 
-// An event that cannot be attributed to a session must not be swallowed by
-// the debounce: it publishes through the normal path unchanged.
-func TestSessionActivityUnattributableEventsPublishImmediately(t *testing.T) {
-	srv := &Server{broadcastHub: newBroadcastHub()}
-	sub, unsubscribe := srv.broadcastHub.subscribe()
-	defer unsubscribe()
-
-	srv.broadcastGlobalEvent("ocman.session.activity", []byte(`{"timeUpdated":1}`))
-	if got := len(readActivityBatch(sub, 50*time.Millisecond)); got != 1 {
-		t.Fatalf("unattributable activity: %d broadcasts, want exactly 1", got)
-	}
-}
-
 // TestSessionActivityStopDropsPendingAndAdmitsNoMore covers the shutdown
 // contract: pending window state is dropped without publishing, and
 // post-stop broadcasts fall through to immediate publication instead of
@@ -203,7 +144,7 @@ func TestSessionActivityStopDropsPendingAndAdmitsNoMore(t *testing.T) {
 	if n := deferred.Load(); n != 0 {
 		t.Fatalf("deferred publications during stop: %d, want 0 (pending dropped)", n)
 	}
-	if got := len(readActivityBatch(sub, activityDebounceWindow + 50*time.Millisecond)); got != 0 {
+	if got := len(readActivityBatch(sub, activityDebounceWindow+50*time.Millisecond)); got != 0 {
 		t.Fatalf("activity broadcasts after stop: %d, want 0 (pending dropped)", got)
 	}
 

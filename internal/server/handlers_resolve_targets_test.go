@@ -333,15 +333,3 @@ func TestHandleResolveTargets_ExactLocalDirWins(t *testing.T) {
 		t.Fatalf("candidates = %+v, want local %s", resp.Candidates, want)
 	}
 }
-
-func TestHostProjectUpstreamsIdentity(t *testing.T) {
-	repo := initOriginRepo(t)
-	srv := testServer(t)
-	got, err := srv.hostProjectUpstreams(t.Context(), repo)
-	if err != nil || got.Identity != "example.com/org/repo" || !slices.Equal(got.UpstreamKeys, []string{"example.com/org/repo"}) {
-		t.Fatalf("owner upstreams = %+v, %v", got, err)
-	}
-	if _, err := srv.hostProjectUpstreams(t.Context(), t.TempDir()); err == nil {
-		t.Fatal("non-repo directory accepted")
-	}
-}

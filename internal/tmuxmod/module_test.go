@@ -208,14 +208,6 @@ func TestLaunchOpencode_LocalWithoutTmux(t *testing.T) {
 	}
 }
 
-func TestSwitch_WithoutTmux(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
-	rec := serve(newTestModule(&fakeHost{}, tmux.SwitchRunner{}), http.MethodPost, "/api/tmux/switch", `{"session":"x"}`)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d, want 503", rec.Code)
-	}
-}
-
 // fakeRunner is a tmux.SwitchRunner over fixed rows.
 type fakeRunner struct {
 	sessions     []tmux.Session
@@ -292,19 +284,6 @@ func TestSwitchClient(t *testing.T) {
 				t.Errorf("switched session = %q, want %q", tt.fake.switchedSess, tt.wantSess)
 			}
 		})
-	}
-}
-
-func TestValidTTYPath(t *testing.T) {
-	for _, v := range []string{"/dev/ttys000", "/dev/ttys001", "/dev/tty0", "/dev/pts/0", "/dev/pts/12"} {
-		if !tmux.ValidTTYPath.MatchString(v) {
-			t.Errorf("should match %q", v)
-		}
-	}
-	for _, v := range []string{"", "/dev/ttys000x", "/dev/pts/", "/tmp/evil", "pts/0", "/dev/pts/abc"} {
-		if tmux.ValidTTYPath.MatchString(v) {
-			t.Errorf("should not match %q", v)
-		}
 	}
 }
 

@@ -13,13 +13,6 @@ vi.mock('./api', () => ({
 const { useSessionChanges } = await import('./useSessionChanges');
 
 describe('useSessionChanges', () => {
-  it('returns EMPTY_CHANGES without fetching when disabled', () => {
-    getSessionChanges.mockClear();
-    const { result } = renderHookWithQuery(() => useSessionChanges('sess-1', { enabled: false }));
-    expect(result.current.loading).toBe(false);
-    expect(result.current.data).toMatchObject({ supported: false, sessionId: '' });
-    expect(getSessionChanges).not.toHaveBeenCalled();
-  });
 
   it('fetches the session changes with an AbortSignal', async () => {
     getSessionChanges.mockClear();

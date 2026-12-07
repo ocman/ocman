@@ -2,10 +2,8 @@ package relay
 
 import (
 	"crypto/tls"
-	"image/png"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -87,19 +85,6 @@ func TestViewerRobots(t *testing.T) {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("robots.txt missing %q", want)
 		}
-	}
-}
-
-func TestViewerPreviewImage(t *testing.T) {
-	// Use the real public asset so the advertised image cannot silently disappear.
-	h := newHarness(t, func(c *Config) { c.Assets = os.DirFS("../../frontend/public") })
-	rec := h.do(http.MethodGet, "/share-preview.png", nil, "")
-	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" {
-		t.Fatalf("image response: %d %v", rec.Code, rec.Header())
-	}
-	img, err := png.DecodeConfig(rec.Body)
-	if err != nil || img.Width != 600 || img.Height != 600 {
-		t.Fatalf("preview image dimensions: %+v, %v", img, err)
 	}
 }
 

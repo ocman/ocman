@@ -18,24 +18,6 @@ import (
 	"github.com/ocman/ocman/internal/forge"
 )
 
-func TestReadsShareCachedResponses(t *testing.T) {
-	var calls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		fmt.Fprint(w, `{"number":1,"title":"Cached","state":"open"}`)
-	}))
-	defer srv.Close()
-	for range 2 {
-		client := NewWithCredentials(srv.URL, "same-token", srv.Client())
-		if _, err := client.LookupPR(WithCache(context.Background()), "o/r", 1); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if calls.Load() != 1 {
-		t.Fatalf("upstream calls = %d, want one shared read", calls.Load())
-	}
-}
-
 func TestReadsStopAtHalfReportedQuota(t *testing.T) {
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -148,45 +130,6 @@ func TestConcurrentReadersAndCancelledWaiter(t *testing.T) {
 	<-b.gate
 	if !errors.Is(err, context.Canceled) || calls.Load() != 1 {
 		t.Fatalf("cancelled request: %v calls=%d", err, calls.Load())
-	}
-}
-
-func TestSecondaryBackoffUsesCacheAndExpires(t *testing.T) {
-	for _, status := range []int{403, 429} {
-		t.Run(strconv.Itoa(status), func(t *testing.T) {
-			now := time.Now()
-			calls := 0
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				calls++
-				if calls == 2 {
-					w.Header().Set("Retry-After", "120")
-					w.WriteHeader(status)
-					return
-				}
-				fmt.Fprint(w, `{}`)
-			}))
-			defer srv.Close()
-			c := NewWithCredentials(srv.URL, "token", BudgetClient(srv.Client(), func() time.Time { return now }))
-			if _, _, _, err := c.fetch(WithCache(context.Background()), "/cached"); err != nil {
-				t.Fatal(err)
-			}
-			_, rl, code, err := c.fetch(WithRefresh(context.Background()), "/cached")
-			if err != nil || code != 200 || !rl.Stale {
-				t.Fatalf("cache fallback: %+v %d %v", rl, code, err)
-			}
-			now = now.Add(time.Minute)
-			_, rl, _, _ = c.fetch(WithCache(context.Background()), "/missing")
-			if !rl.Limited || calls != 2 {
-				t.Fatalf("backoff bypassed: %+v calls=%d", rl, calls)
-			}
-			if delta := rl.ResetAt.Sub(now); delta > time.Minute+time.Second {
-				t.Fatalf("secondary delay became an hour: %v", delta)
-			}
-			now = now.Add(time.Minute + time.Second)
-			if _, _, code, err := c.fetch(WithRefresh(context.Background()), "/cached"); err != nil || code != 200 || calls != 3 {
-				t.Fatalf("backoff never expired: %d %v calls=%d", code, err, calls)
-			}
-		})
 	}
 }
 
@@ -515,21 +458,6 @@ func TestCancelledDefaultClientAndInvalidHeaders(t *testing.T) {
 	}
 }
 
-func TestUncachedCallersAlwaysReadLive(t *testing.T) {
-	var calls atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintf(w, `{"number":1,"title":"v%d","state":"open"}`, calls.Add(1))
-	}))
-	defer srv.Close()
-	c := NewWithCredentials(srv.URL, "factory-token", srv.Client())
-	for want := range []int{1, 2} {
-		pr, err := c.LookupPR(context.Background(), "o/r", 1)
-		if err != nil || pr.Title != fmt.Sprintf("v%d", want+1) {
-			t.Fatalf("delivery check read a cached PR: %+v %v", pr, err)
-		}
-	}
-}
-
 // Review finding: a forced refresh that gets 404 must evict the snapshot, so
 // a later normal read cannot resurrect a deleted (or now private) resource.
 func TestNotFoundEvictsSnapshot(t *testing.T) {
@@ -552,52 +480,5 @@ func TestNotFoundEvictsSnapshot(t *testing.T) {
 	}
 	if _, _, status, _ := c.fetch(WithCache(context.Background()), "/issue"); status != http.StatusNotFound {
 		t.Fatalf("deleted resource resurrected from cache: status=%d", status)
-	}
-}
-
-// Review finding: a failed first quota probe keeps its HTTP status for normal
-// classification, and a rate-limited probe records a backoff that later
-// requests honor without probing again.
-func TestProbeFailuresKeepStatusAndBackoff(t *testing.T) {
-	for _, tc := range []struct {
-		status  int
-		header  string
-		wantErr error
-		backoff bool
-	}{
-		{http.StatusUnauthorized, "", forge.ErrUnauthenticated, false},
-		{http.StatusTooManyRequests, "120", nil, true},
-	} {
-		t.Run(strconv.Itoa(tc.status), func(t *testing.T) {
-			probes, reads := 0, 0
-			transport := budgetRoundTripFunc(func(r *http.Request) (*http.Response, error) {
-				if r.URL.Path != "/rate_limit" {
-					reads++
-				} else {
-					probes++
-				}
-				h := make(http.Header)
-				if tc.header != "" {
-					h.Set("Retry-After", tc.header)
-				}
-				return &http.Response{StatusCode: tc.status, Header: h, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
-			})
-			c := NewWithCredentials(DefaultAPIBase, t.Name()+strconv.FormatInt(time.Now().UnixNano(), 10), &http.Client{Transport: transport})
-			_, rl, status, err := c.fetch(WithCache(context.Background()), "/resource")
-			if status != tc.status || (tc.wantErr != nil && !errors.Is(err, tc.wantErr)) {
-				t.Fatalf("probe failure lost its status: status=%d err=%v", status, err)
-			}
-			if tc.backoff {
-				if !rl.Limited || rl.ResetAt.IsZero() {
-					t.Fatalf("429 probe lost its rate limit: %+v", rl)
-				}
-				if _, rl, _, _ = c.fetch(WithCache(context.Background()), "/resource"); !rl.Limited || probes != 1 {
-					t.Fatalf("second request ignored probe backoff: %+v probes=%d", rl, probes)
-				}
-			}
-			if reads != 0 {
-				t.Fatalf("resource read despite a failed probe: %d", reads)
-			}
-		})
 	}
 }

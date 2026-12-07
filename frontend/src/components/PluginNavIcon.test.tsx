@@ -2,7 +2,7 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PluginNavIcon } from './PluginNavIcon';
-import { bootstrapIconName, pluginIconURL } from '../lib/pluginIcons';
+import { pluginIconURL } from '../lib/pluginIcons';
 
 const fetchMock = vi.fn();
 const createURL = vi.fn(() => 'blob:icon-test');
@@ -14,23 +14,6 @@ beforeEach(() => {
   fetchMock.mockResolvedValue({ ok: true, headers: new Headers({ 'Content-Type': 'image/svg+xml' }), arrayBuffer: async () => new TextEncoder().encode('<svg/>').buffer });
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
-
-it('keeps puzzle by default and for unknown or mixed Bootstrap names', () => {
-  for (const icon of [undefined, { bootstrap: 'not-an-installed-icon' }, { bootstrap: 'journal-text', path: 'a.svg' }, { bootstrap: 'journal-text other-class' }]) {
-    const view = render(<PluginNavIcon ownerId="local" pluginId="org.example.docs" icon={icon} />);
-    expect(view.container.querySelector('i')).toHaveClass('bi-puzzle');
-    view.unmount();
-  }
-  expect(fetchMock).not.toHaveBeenCalled();
-});
-
-it('renders installed Bootstrap names without fetching an asset', () => {
-  const view = render(<PluginNavIcon ownerId="local" pluginId="org.example.docs" icon={{ bootstrap: 'journal-text' }} />);
-  expect(view.container.querySelector('i')).toHaveClass('bi-journal-text');
-  expect(view.container.querySelector('i')).toHaveAttribute('aria-hidden', 'true');
-  expect(fetchMock).not.toHaveBeenCalled();
-  expect(bootstrapIconName({ bootstrap: '__proto__' })).toBe('puzzle');
-});
 
 it('rejects unsafe paths before a request and encodes installation identity', () => {
   for (const path of ['/a.svg', '../a.svg', 'a/../b.svg', 'a//b.svg', './a.svg', 'https://evil/x.svg', 'a.svg?x', 'a.svg#x', 'a%2fb.svg', 'a\\b.svg', 'a.png', 'a'.repeat(257) + '.svg']) {

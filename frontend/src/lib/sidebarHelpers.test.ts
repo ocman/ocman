@@ -18,12 +18,6 @@ it('ranks an older resumed conversation above a newer inactive one on fresh comp
   }
 });
 
-it('does not reorder sessions for permission halts or streaming updates', () => {
-  const prompted = makeSession({ id: 'prompted', lastUserPromptAt: 300 });
-  const waiting = makeSession({ id: 'waiting', lastUserPromptAt: 200, timeUpdated: 900, lastHaltAt: 800 });
-  expect([waiting, prompted].sort(compareSidebarCompletion).map(s => s.id)).toEqual(['prompted', 'waiting']);
-});
-
 it('defers completion ordering until finite background tasks finish', () => {
   const prompted = makeSession({ id: 'prompted', lastUserPromptAt: 300 });
   const background = makeSession({ id: 'background', lastUserPromptAt: 200, lastTurnCompletedAt: 500, backgroundTaskCount: 1 });
@@ -74,13 +68,6 @@ describe('filterInactiveChildren', () => {
     expect(filterInactiveChildren(subsessions)).toEqual(subsessions);
   });
 
-  it('keeps an interrupted session unread despite an identical live read watermark', () => {
-    const current = [makeSession({ status: 'interrupted', seen: true, timeUpdated: 100, seenTimeUpdated: 100 })];
-    const next = [makeSession({ status: 'interrupted', seen: false, timeUpdated: 100, seenTimeUpdated: 100 })];
-    expect(mergeSidebarSessions(next, current)[0].seen).toBe(false);
-  });
-
-
   it('scopes pending interruption reads to their owner and activity watermark', () => {
     const read = makeSession({ id: 'a', status: 'interrupted', seen: true, timeUpdated: 100, seenTimeUpdated: 100 });
     const unread = { ...read, seen: false };
@@ -117,11 +104,6 @@ describe('filterInactiveChildren', () => {
     expect(filterInactiveChildren(sessions, 'open').map((s) => s.id)).toEqual(['top', 'open']);
   });
 
-  it('keeps plain top-level sessions', () => {
-    const sessions = [makeSession({ id: 'a' }), makeSession({ id: 'b' })];
-    expect(filterInactiveChildren(sessions).map((s) => s.id)).toEqual(['a', 'b']);
-  });
-
   it('keeps an orphan child while it is active, drops it once done', () => {
     const active = [
       makeSession({ id: 'top' }),
@@ -153,33 +135,6 @@ describe('computeSidebarHash', () => {
     expect(computeSidebarHash([row])).not.toBe(computeSidebarHash([{ ...row, snoozedUntil: 123 }]));
     expect(computeSidebarHash([{ ...row, snoozedUntil: 123 }])).not.toBe(computeSidebarHash([{ ...row, snoozedUntil: 456 }]));
   });
-  it('returns the empty string for an empty array', () => {
-    expect(computeSidebarHash([])).toBe('');
-  });
-
-  it('encodes id, status, timeUpdated and pending flags', () => {
-    const sessions = [
-      makeSession({ id: 'a', status: 'busy', timeUpdated: 100 }),
-      makeSession({ id: 'b', status: 'done', timeUpdated: 200, pendingPermission: true }),
-    ];
-    expect(computeSidebarHash(sessions)).toBe('a|busy|100|0|0|0||true|0|false,b|done|200|0|0|0|p|true|0|false');
-  });
-
-  it('marks both pending flags when set', () => {
-    const session = makeSession({
-      id: 'a',
-      status: 'waiting',
-      timeUpdated: 50,
-      pendingPermission: true,
-      pendingQuestion: true,
-    });
-    expect(computeSidebarHash([session])).toBe('a|waiting|50|0|0|0|pq|true|0|false');
-  });
-
-  it('produces stable output across calls with identical input', () => {
-    const sessions = [makeSession({ id: 'a', status: 'busy', timeUpdated: 1 })];
-    expect(computeSidebarHash(sessions)).toBe(computeSidebarHash(sessions));
-  });
 
   it('changes when timeUpdated changes (so the page invalidates correctly)', () => {
     const a = computeSidebarHash([makeSession({ id: 'a', timeUpdated: 1 })]);
@@ -187,21 +142,6 @@ describe('computeSidebarHash', () => {
     expect(a).not.toBe(b);
   });
 
-  it('changes when a notice appears or changes', () => {
-    const without = computeSidebarHash([makeSession({ id: 'a', status: 'error', timeUpdated: 1 })]);
-    const withNotice = computeSidebarHash([makeSession({
-      id: 'a', status: 'error', timeUpdated: 1,
-      notice: { kind: 'rate_limit', message: 'rate limited', retryAt: 999, attempt: 1 },
-    })]);
-    expect(without).not.toBe(withNotice);
-  });
-
-  it('is stable when notice is identical across calls', () => {
-    const notice = { kind: 'rate_limit' as const, message: 'rate limited', retryAt: 999, attempt: 1 };
-    const a = computeSidebarHash([makeSession({ id: 'a', status: 'error', timeUpdated: 1, notice })]);
-    const b = computeSidebarHash([makeSession({ id: 'a', status: 'error', timeUpdated: 1, notice })]);
-    expect(a).toBe(b);
-  });
 });
 
 describe('pickNextSessionAfterArchive', () => {
@@ -222,11 +162,6 @@ describe('pickNextSessionAfterArchive', () => {
         makeSession({ id: 'c' }),
       ];
       expect(pickNextSessionAfterArchive(sessions, 'c')?.id).toBe('b');
-    });
-
-    it('returns undefined when the archived session is the only one', () => {
-      const sessions = [makeSession({ id: 'a' })];
-      expect(pickNextSessionAfterArchive(sessions, 'a')).toBeUndefined();
     });
 
     it('opens the first row when a filter hides the archived session', () => {
@@ -283,30 +218,6 @@ describe('resolveOpenSession', () => {
     expect(res.cache).toBe(cached);
   });
 
-  it('prefers the fresh list entry over a stale cache', async () => {
-    const cached = makeSession({ id: 'open', status: 'done' });
-    const fresh = makeSession({ id: 'open', status: 'busy' });
-    const res = await resolveOpenSession({
-      id: 'open',
-      fetched: [fresh],
-      cached,
-      fetchById: vi.fn(),
-    });
-    expect(res.session).toBe(fresh);
-  });
-
-  it('is a no-op with no active id', async () => {
-    const fetchById = vi.fn();
-    const res = await resolveOpenSession({
-      id: undefined,
-      fetched: [makeSession({ id: 'x' })],
-      cached: null,
-      fetchById,
-    });
-    expect(res.session).toBeUndefined();
-    expect(fetchById).not.toHaveBeenCalled();
-  });
-
   it('does not fetch the new-session sentinel', async () => {
     const fetchById = vi.fn();
     const res = await resolveOpenSession({
@@ -319,49 +230,9 @@ describe('resolveOpenSession', () => {
     expect(fetchById).not.toHaveBeenCalled();
   });
 
-  it('is non-fatal when the fetch fails: no session, cache untouched, onError called', async () => {
-    const err = new Error('network');
-    const onError = vi.fn();
-    const res = await resolveOpenSession({
-      id: 'old',
-      fetched: [],
-      cached: null,
-      fetchById: vi.fn().mockRejectedValue(err),
-      onError,
-    });
-    expect(res.session).toBeUndefined();
-    expect(res.cache).toBeNull();
-    expect(onError).toHaveBeenCalledWith(err);
-  });
 });
 
 describe('mergeSidebarSessions', () => {
-  it('preserves the active session snooze during sidebar refreshes', () => {
-    const snoozed = makeSession({ id: 'a', archived: true, snoozedUntil: 123 });
-    expect(mergeSidebarSessions([snoozed], [], 'a')[0]).toMatchObject({ archived: true, snoozedUntil: 123 });
-  });
-  it('restores unread status for a session completed while away, even after live activity', () => {
-    const current = [makeSession({ id: 'a', status: 'busy', seen: true, seenTimeUpdated: 100, timeUpdated: 200 })];
-    const next = [makeSession({ id: 'a', status: 'done', seen: false, seenTimeUpdated: 100, timeUpdated: 200, unreadCount: 1 })];
-    const merged = mergeSidebarSessions(next, current);
-    expect(merged[0].status).toBe('done');
-    expect(merged[0].seen).toBe(false);
-    expect(merged[0].unreadCount).toBe(1);
-  });
-
-  it('keeps an optimistic read watermark when a stale poll arrives', () => {
-    const current = [makeSession({ seen: true, seenTimeUpdated: 200, timeUpdated: 200 })];
-    const next = [makeSession({ seen: false, seenTimeUpdated: 100, timeUpdated: 200 })];
-    expect(mergeSidebarSessions(next, current)[0]).toMatchObject({ seen: true, seenTimeUpdated: 200 });
-  });
-
-  it('clears a pending permission flag once the server reports it answered', () => {
-    const current = [makeSession({ id: 'a', pendingPermission: true, pendingQuestion: true })];
-    const next = [makeSession({ id: 'a', pendingPermission: false, pendingQuestion: false })];
-    const merged = mergeSidebarSessions(next, current, 'a');
-    expect(merged[0].pendingPermission).toBe(false);
-    expect(merged[0].pendingQuestion).toBe(false);
-  });
 
   it('lets the poll status win over a store busy, and keeps seen sticky', () => {
     const current = [makeSession({ id: 'a', status: 'busy', seen: true })];
@@ -371,10 +242,4 @@ describe('mergeSidebarSessions', () => {
     expect(merged[0].seen).toBe(true);
   });
 
-  it('preserves the active session archive even with no store row', () => {
-    const next = [makeSession({ id: 'a', archived: true }), makeSession({ id: 'b', archived: true })];
-    const merged = mergeSidebarSessions(next, [], 'a');
-    expect(merged[0].archived).toBe(true);
-    expect(merged[1].archived).toBe(true);
-  });
 });

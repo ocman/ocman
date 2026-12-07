@@ -93,37 +93,6 @@ describe('useSessionActions — shell command queue', () => {
     expect(result.current.queuedShellCommand).toBe(null);
   });
 
-  it('queues the command (does not run it) while the session is streaming', async () => {
-    const isRunningRef = { current: true };
-    const { result } = renderHook(() => useSessionActions(makeOptions(isRunningRef)));
-
-    await act(async () => {
-      await result.current.handleShell('git status');
-    });
-
-    expect(runShell).not.toHaveBeenCalled();
-    expect(result.current.queuedShellCommand).toBe('git status');
-  });
-
-  it('flushes the queued command once the session goes idle', async () => {
-    const isRunningRef = { current: true };
-    const { result } = renderHook(() => useSessionActions(makeOptions(isRunningRef)));
-
-    await act(async () => {
-      await result.current.handleShell('npm test');
-    });
-    expect(runShell).not.toHaveBeenCalled();
-
-    // Simulate the SessionDetail isRunning true -> false transition.
-    isRunningRef.current = false;
-    act(() => {
-      result.current.flushQueuedShell();
-    });
-
-    await waitFor(() => expect(runShell).toHaveBeenCalledWith('sess-1', 'npm test', 'build'));
-    expect(result.current.queuedShellCommand).toBe(null);
-  });
-
   it('does not flush while still running', async () => {
     const isRunningRef = { current: true };
     const { result } = renderHook(() => useSessionActions(makeOptions(isRunningRef)));

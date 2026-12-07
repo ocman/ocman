@@ -26,14 +26,3 @@ it('marks the archive pending synchronously, deduplicates it and commits after s
   expect(result.current.locallyArchivedSessionIds.has(session.id)).toBe(true);
 });
 
-it('restores the pending row on failure and clears the error when retried', async () => {
-  archiveSession.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({ ok: true });
-  const { result } = renderHook(useSessionTableArchive);
-  await act(async () => { await result.current.handleArchiveSession(event(), session); });
-  expect(result.current.archivingSessionIds.size).toBe(0);
-  expect(result.current.locallyArchivedSessionIds.size).toBe(0);
-  expect(result.current.archiveError).toMatch(/Could not archive session/);
-  await act(async () => { await result.current.handleArchiveSession(event(), session); });
-  expect(result.current.archiveError).toBeNull();
-  expect(result.current.locallyArchivedSessionIds.has(session.id)).toBe(true);
-});

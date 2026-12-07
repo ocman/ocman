@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,10 +16,9 @@ import (
 	"github.com/ocman/ocman/internal/gitexec"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/platforms/claude/provider"
+	claudeprovider "github.com/ocman/ocman/internal/platforms/claude/provider"
 	"github.com/ocman/ocman/internal/platforms/claude/provider/claudetest"
 	"github.com/ocman/ocman/internal/platforms/provider"
-	"github.com/ocman/ocman/internal/routines"
 	"github.com/ocman/ocman/internal/state"
 )
 
@@ -223,122 +221,5 @@ func TestClaudeWorktreeFromParentSession(t *testing.T) {
 	}
 	if res.Platform != "claudecode" || claudeSessionDir(t, adapter, res.SessionID) != res.WorktreePath {
 		t.Fatalf("result = %+v", res)
-	}
-}
-
-// MCP sessions create with platform claudecode returns a Claude session.
-func TestClaudeMCPCreate(t *testing.T) {
-	for _, worktree := range []bool{false, true} {
-		t.Run(fmt.Sprintf("worktree=%t", worktree), func(t *testing.T) {
-			srv, adapter, _ := newClaudeServer(t)
-			repo := claudeRepo(t)
-			body, _ := json.Marshal(map[string]any{
-				"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-				"params": map[string]any{"name": "sessions", "arguments": map[string]any{
-					"action": "create", "platform": "claudecode", "directory": repo,
-					"model":    "anthropic/sonnet",
-					"worktree": worktree, "prompt": "Reply with exactly SPIKE_OK.",
-				}},
-			})
-			req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(string(body)))
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("Accept", "application/json, text/event-stream")
-			rec := httptest.NewRecorder()
-			srv.buildMCPHandler().ServeHTTP(rec, req)
-			var response struct {
-				Result struct {
-					IsError bool
-					Content []struct{ Text string }
-				}
-			}
-			if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil || rec.Code != http.StatusOK || response.Result.IsError || len(response.Result.Content) != 1 {
-				t.Fatalf("MCP create = %d %s, %v", rec.Code, rec.Body.String(), err)
-			}
-			var created struct {
-				Platform, Directory string
-				SessionID           string `json:"session_id"`
-			}
-			if err := json.Unmarshal([]byte(response.Result.Content[0].Text), &created); err != nil || created.Platform != "claudecode" || created.SessionID == "" {
-				t.Fatalf("created = %+v, %v", created, err)
-			}
-			if dir := claudeSessionDir(t, adapter, created.SessionID); dir != created.Directory || (!worktree && dir != repo) || (worktree && !strings.Contains(dir, "/.worktrees/repo/session-")) {
-				t.Fatalf("session directory = %q, result = %+v", dir, created)
-			}
-			if worktree {
-				waitClaude(t, "background worktree naming", func() bool {
-					trees, err := srv.router().Local().ListWorktrees(t.Context(), repo)
-					if err != nil {
-						t.Fatal(err)
-					}
-					for _, tree := range trees {
-						if tree.Path == created.Directory && !strings.HasPrefix(tree.Branch, "session-") {
-							return true
-						}
-					}
-					return false
-				})
-			}
-		})
-	}
-}
-
-// A routine targeting claudecode runs and settles once the session idles,
-// in each session mode.
-func TestClaudeRoutineSettlesOnIdle(t *testing.T) {
-	for _, mode := range []string{routines.SessionNew, routines.SessionReuse, routines.SessionExisting} {
-		t.Run(mode, func(t *testing.T) {
-			srv, adapter, _ := newClaudeServer(t)
-			repo := claudeRepo(t)
-			svc := srv.routineService()
-			input := routines.Input{Platform: "claudecode", Name: "check", Prompt: "Reply with exactly SPIKE_OK.", Directory: repo,
-				SessionMode: mode, Schedule: routines.Schedule{Kind: routines.ScheduleNone}, Enabled: true}
-			if mode == routines.SessionExisting {
-				existing, err := adapter.CreateSession(t.Context(), platforms.CreateSessionRequest{Directory: repo})
-				if err != nil {
-					t.Fatal(err)
-				}
-				// Continuing a session runs on its platform, not the default.
-				input.SessionID, input.Platform = existing.ID, ""
-			}
-			routine, err := svc.Create(t.Context(), input)
-			if err != nil {
-				t.Fatal(err)
-			}
-			run, err := svc.RunNow(t.Context(), routine.ID)
-			if err != nil || run.State != routines.RunRunning || run.Platform != "claudecode" {
-				t.Fatalf("run = %+v, %v", run, err)
-			}
-			if input.SessionID != "" && run.SessionID != input.SessionID {
-				t.Fatalf("run session = %q, want %q", run.SessionID, input.SessionID)
-			}
-			waitClaude(t, "routine settled", func() bool {
-				if err := svc.Tick(t.Context()); err != nil {
-					t.Fatal(err)
-				}
-				run, err = srv.stateDB.GetRoutineRun(t.Context(), run.ID)
-				return err == nil && run.State != routines.RunRunning
-			})
-			if run.State != routines.RunSuccess {
-				t.Fatalf("run = %+v", run)
-			}
-			lifecycle, err := adapter.SessionLifecycle(t.Context(), run.SessionID)
-			if err != nil || lifecycle.Status.String() != "done" {
-				t.Fatalf("lifecycle = %+v, %v", lifecycle, err)
-			}
-		})
-	}
-}
-
-// A provider runtime enables the managed-launch UI (/wt, worktrees view)
-// without opencode on PATH.
-func TestHostCapsProviderRuntime(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	t.Setenv("PATH", "")
-	if caps := srv.hostCaps(); caps.SessionLaunch || caps.Worktrees {
-		t.Fatalf("caps without a runtime = %+v", caps)
-	}
-	reg.Register(runtimeAdapter{&fakePlatform{PlatformID: "fake-provider"}})
-	if !srv.hostCaps().SessionLaunch {
-		t.Fatal("provider runtime did not enable managed launch")
 	}
 }

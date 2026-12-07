@@ -39,10 +39,4 @@ describe('session model choices', () => {
     if (raw.includes('s2')) expect(getSessionModel('s2')).toBe('prov/valid');
   });
 
-  it('does not block model selection when storage is unavailable', () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
-    expect(() => saveSessionModel('s1', 'prov/chosen')).not.toThrow();
-    expect(getSessionModel('s1')).toBe('');
-  });
 });

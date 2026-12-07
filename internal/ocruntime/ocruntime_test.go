@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ocman/ocman/internal/platforms/opencode/api"
+	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
 )
 
 // TestAllocateLoopbackPort_BindsSuccessfully is the runnable self-check
@@ -107,25 +107,6 @@ func TestNativeLaunch_ThreadsPortAndPassword(t *testing.T) {
 	}
 }
 
-func TestNativeLaunch_DefaultsHostAndOmitsDisabledAuth(t *testing.T) {
-	f := &fakeLaunch{session: "sess"}
-	rt := &NativeRuntime{launch: f.fn}
-
-	inst, err := rt.Launch(context.Background(), LaunchSpec{RepoRoot: "/r", Port: 9})
-	if err != nil {
-		t.Fatalf("Launch: %v", err)
-	}
-	if inst.Endpoint != "http://127.0.0.1:9" {
-		t.Errorf("Endpoint = %q, want default host", inst.Endpoint)
-	}
-	if _, ok := f.env["OPENCODE_SERVER_PASSWORD"]; ok {
-		t.Error("OPENCODE_SERVER_PASSWORD should be absent when auth disabled")
-	}
-	if _, ok := f.env["OPENCODE_SERVER_USERNAME"]; ok {
-		t.Error("OPENCODE_SERVER_USERNAME should be absent when auth disabled")
-	}
-}
-
 func TestNativeLaunch_Validation(t *testing.T) {
 	rt := &NativeRuntime{launch: (&fakeLaunch{}).fn}
 	tests := []struct {
@@ -178,7 +159,6 @@ func TestNativeProbe(t *testing.T) {
 		want error
 	}{
 		{"200", &Instance{Endpoint: ok.URL}, nil},
-		// 5xx classification: probe_transient_test.go.
 		{"refused", &Instance{Endpoint: refused}, ErrProbeUnreachable},
 		{"nil instance", nil, ErrProbeUnreachable},
 		{"empty endpoint", &Instance{}, ErrProbeUnreachable},

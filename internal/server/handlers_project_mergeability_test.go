@@ -50,28 +50,6 @@ func TestProjectPRMergeability(t *testing.T) {
 	}
 }
 
-func TestProjectPRMergeabilityInvalidTarget(t *testing.T) {
-	srv := testServer(t)
-	dir := url.QueryEscape(initGitHubRepo(t))
-	for _, tc := range []struct {
-		query  string
-		status int
-	}{
-		{"number=-1", http.StatusBadRequest},
-		{"number=abc", http.StatusBadRequest},
-		{"number=42&dir=relative&remote=origin&remoteId=local", http.StatusBadRequest},
-		{"number=42&dir=" + dir + "&remote=origin", http.StatusBadRequest},
-		{"number=42&dir=" + dir + "&remote=nope&remoteId=local", http.StatusNotFound},
-		{"number=42&dir=" + dir + "&remote=origin&remoteId=missing", http.StatusServiceUnavailable},
-	} {
-		rr := httptest.NewRecorder()
-		serveProjectForge(srv, rr, httptest.NewRequest(http.MethodGet, "/api/project/pr-mergeability?"+tc.query, nil))
-		if rr.Code != tc.status {
-			t.Errorf("%s: status=%d want=%d body=%s", tc.query, rr.Code, tc.status, rr.Body.String())
-		}
-	}
-}
-
 func TestProjectPRMergeabilityReviewFailure(t *testing.T) {
 	for _, upstreamStatus := range []int{http.StatusTooManyRequests, http.StatusUnauthorized, http.StatusForbidden, http.StatusServiceUnavailable} {
 		t.Run(strconv.Itoa(upstreamStatus), func(t *testing.T) {

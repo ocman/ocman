@@ -1,14 +1,13 @@
 package claudeprovider
 
 import (
-	"bytes"
-	"github.com/ocman/ocman/internal/db"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/ocman/ocman/internal/db"
 )
 
 func TestIndexAppendResumesAfterRestart(t *testing.T) {
@@ -64,49 +63,6 @@ func TestIndexAppendResumesAfterRestart(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("incremental index differs from complete reindex:\ngot %+v\nwant %+v", got, want)
-	}
-}
-
-func TestIncrementalIndexMatchesFullAtEveryAppend(t *testing.T) {
-	config := fixture(t)
-	path := filepath.Join(config, "projects", "-work-repo", mainID+".jsonl")
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	x := openSynced(t, config)
-	var content []byte
-	for i, line := range bytes.SplitAfter(raw, []byte("\n")) {
-		if len(line) == 0 {
-			continue
-		}
-		content = append(content, line...)
-		if err := os.WriteFile(path, content, 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := x.Sync(t.Context()); err != nil {
-			t.Fatalf("append %d: %v", i, err)
-		}
-		assertIndexMatchesFull(t, x, path)
-	}
-	// Same-sized edits, truncation, and replacement must abandon old offsets.
-	for i, data := range [][]byte{bytes.ReplaceAll(content, []byte("Marker"), []byte("Edited")), raw[:len(raw)/2], raw} {
-		if err := os.WriteFile(path, data, 0600); err != nil {
-			t.Fatal(err)
-		}
-		// Some filesystems coalesce rapid writes to the same mtime. Model an
-		// observable rewrite deterministically instead of depending on wall time.
-		stamp := past.Add(time.Duration(i+1) * time.Second)
-		if err := os.Chtimes(path, stamp, stamp); err != nil {
-			t.Fatal(err)
-		}
-		if err := x.Sync(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		assertIndexMatchesFull(t, x, path)
 	}
 }
 

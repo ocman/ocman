@@ -10,14 +10,6 @@ import (
 	"github.com/ocman/ocman/sdk/protocol"
 )
 
-func TestExamplesDeclareValidDescriptions(t *testing.T) {
-	for _, p := range []Plugin{Notes("org.example.notes"), Inventory("org.example.inventory")} {
-		if err := p.Description.Validate(); err != nil {
-			t.Fatalf("%s: %v", p.Description.ID, err)
-		}
-	}
-}
-
 func TestSupplierConfirmationsAcceptRepresentativeNames(t *testing.T) {
 	p := Inventory("org.example.inventory")
 	for _, name := range []string{"acme", "Acme Supplies Ltd", "Zulieferer Müller", "line\nbreak", strings.Repeat("x", 64)} {

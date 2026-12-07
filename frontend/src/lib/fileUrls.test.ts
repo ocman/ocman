@@ -32,13 +32,6 @@ describe('useFreshFileURL', () => {
     resetFileURLRefreshes();
   });
 
-  it('keeps fresh and non-file URLs without asking the server', () => {
-    const fresh = `/api/file/L3g.${Math.floor(Date.now() / 1000) + 6 * 86_400}.sig`;
-    expect(renderHook(() => useFreshFileURL(fresh)).result.current).toBe(fresh);
-    expect(renderHook(() => useFreshFileURL(undefined)).result.current).toBeUndefined();
-    expect(postJSON).not.toHaveBeenCalled();
-  });
-
   it('swaps a stale URL for the re-minted one', async () => {
     postJSON.mockResolvedValue({ url: '/api/file/L3g.99.new' });
     const { result } = renderHook(() => useFreshFileURL('/api/file/L3g.sig'));

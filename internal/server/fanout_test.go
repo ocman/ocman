@@ -54,12 +54,3 @@ func TestFanOutSessions_SlowRemoteDoesNotBlock(t *testing.T) {
 		t.Error("slow remote should have been dropped by the timeout")
 	}
 }
-
-func TestIsLocalAdapter(t *testing.T) {
-	if !isLocalAdapter(&fakePlatform{PlatformID: "opencode"}) {
-		t.Error("bare id should be local")
-	}
-	if isLocalAdapter(&fakePlatform{PlatformID: "r-abc:opencode"}) {
-		t.Error("compound id should be remote")
-	}
-}

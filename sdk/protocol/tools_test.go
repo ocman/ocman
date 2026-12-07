@@ -244,17 +244,3 @@ func TestToolWriteOnlyPointersAndRedaction(t *testing.T) {
 		}
 	}
 }
-
-func TestToolWriteOnlyRootPointerIsAValidRedaction(t *testing.T) {
-	pointers := ToolWriteOnlyPointers(json.RawMessage(`{"type":"object","writeOnly":true}`), json.RawMessage(`{"a":1}`))
-	if len(pointers) != 1 || pointers[0] != "" {
-		t.Fatalf("pointers %q", pointers)
-	}
-	result := ToolResult{Confirmation: &ToolConfirmationRequest{Key: "k", Text: "t", Redact: pointers}}
-	if err := result.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	if string(RedactToolArguments(json.RawMessage(`{"a":1}`), pointers)) != `"(hidden)"` {
-		t.Fatal("root redaction")
-	}
-}

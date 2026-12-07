@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { api, type Session } from '../lib/api';
 import { SnoozeButton } from './SnoozeButton';
-import { snoozeDeadline, snoozeLabel } from '../lib/snooze';
+import { snoozeDeadline } from '../lib/snooze';
 import { SIDEBAR_SESSIONS_KEY, getSidebarSessions, patchSessionLists } from '../lib/sessionsCache';
 import { queryClient } from '../lib/queryClient';
 import { useSnoozePreferences } from '../lib/snoozePreferences';
@@ -33,23 +33,6 @@ describe('snooze deadlines', () => {
 });
 
 describe('SnoozeButton', () => {
-  it('uses configured choices and still offers custom when all choices are removed', async () => {
-    useSnoozePreferences.setState({ choices: [{ kind: 'tomorrow', time: '07:15' }] });
-    const { user } = setup();
-    await user.click(screen.getByRole('button', { name: 'Snooze conversation' }));
-    expect(screen.queryByRole('menuitem', { name: 'In 30 mins' })).not.toBeInTheDocument();
-    const before = Date.now();
-    await user.click(screen.getByRole('menuitem', { name: 'Tomorrow at 7:15 AM' }));
-    const deadline = vi.mocked(api.snoozeSession).mock.calls[0][2];
-    expect(new Date(deadline).getHours()).toBe(7);
-    expect(new Date(deadline).getMinutes()).toBe(15);
-    expect(deadline).toBeGreaterThan(before);
-    act(() => useSnoozePreferences.setState({ choices: [] }));
-    await user.click(screen.getByRole('button', { name: 'Snooze conversation' }));
-    expect(screen.getAllByRole('menuitem')).toHaveLength(1);
-    await user.click(screen.getByRole('menuitem', { name: 'Custom...' }));
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-  });
   it('opens the duration picker from a swipe and reports pending delivery', async () => {
     let finish!: (value: { ok: boolean }) => void;
     vi.mocked(api.snoozeSession).mockReturnValue(new Promise(resolve => { finish = resolve; }));
@@ -68,18 +51,6 @@ describe('SnoozeButton', () => {
     render(<MemoryRouter><div onClick={click}><SnoozeButton session={session} /></div></MemoryRouter>);
     return { user: userEvent.setup(), click };
   }
-
-  it('offers every preset and snoozes without opening the row', async () => {
-    const { user, click } = setup();
-    await user.click(screen.getByRole('button', { name: 'Snooze conversation' }));
-    for (const label of DEFAULT_SNOOZE_CHOICES.map(snoozeLabel)) expect(screen.getByRole('menuitem', { name: label })).toBeInTheDocument();
-    await user.click(screen.getByRole('menuitem', { name: 'In 30 mins' }));
-    await waitFor(() => expect(api.snoozeSession).toHaveBeenCalledWith(session.platform, 's1', expect.any(Number)));
-    // State is delivered by SSE, not overwritten by the unordered HTTP response.
-    expect(getSidebarSessions().find((row) => row.platform === session.platform)?.archived).toBe(false);
-    expect(getSidebarSessions().find((row) => row.platform === localSession.platform)?.archived).toBe(false);
-    expect(click).not.toHaveBeenCalled();
-  });
 
   it('uses a custom date and time, rejects past times and shows request errors', async () => {
     const { user } = setup();

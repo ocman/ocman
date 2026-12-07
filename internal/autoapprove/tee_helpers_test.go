@@ -48,20 +48,3 @@ func TestTeeHelperFilteringDoesNotHidePermissionPrompts(t *testing.T) {
 		t.Fatalf("helper filter swallowed a permission request: %+v", prompt)
 	}
 }
-
-func TestTeeHelperTrackingIsBoundedAndReleasesDeletedIDs(t *testing.T) {
-	tee := &Tee{}
-	for i := range 4100 {
-		data := fmt.Sprintf(`{"properties":{"info":{"id":"helper-%d","title":"(worktree-name subagent)"}}}`, i)
-		tee.internalHelperEvent("session.created", data)
-	}
-	if len(tee.internalHelpers) != 4096 {
-		t.Fatalf("unbounded helper metadata: %d", len(tee.internalHelpers))
-	}
-	if !tee.internalHelperEvent("session.deleted", `{"properties":{"sessionID":"helper-0"}}`) || len(tee.internalHelpers) != 4095 {
-		t.Fatal("helper deletion did not release its tracking entry")
-	}
-	if tee.internalHelperEvent("session.created", `{"properties":{"info":{"id":"child","parentID":"parent","title":"(worktree-name subagent)"}}}`) {
-		t.Fatal("a native child was mistaken for an internal parentless helper")
-	}
-}

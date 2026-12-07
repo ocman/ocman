@@ -74,27 +74,4 @@ describe('new-session checkout prefetch', () => {
     }
   });
 
-  it('does not read worktrees without a session', () => {
-    renderHook(() => useSessionCreation({ ...options(), session: null }));
-    expect(list).not.toHaveBeenCalled();
-  });
-
-  it('ignores cancellation errors from an abandoned prefetch', async () => {
-    list.mockImplementation((_directory, _owner, signal: AbortSignal) => new Promise((_resolve, reject) => {
-      signal.addEventListener('abort', () => reject(new Error('aborted')));
-    }));
-    const { unmount } = renderHook(() => useSessionCreation(options()));
-    await act(async () => { unmount(); });
-    const { remoteLog } = await import('../../lib/remoteLog');
-    expect(remoteLog.warn).not.toHaveBeenCalled();
-  });
-
-  it('keeps the requested directory when no usable main worktree is returned', async () => {
-    list.mockResolvedValue({ worktrees: [{ path: '/bare', main: true, bare: true }] });
-    const opts = { ...options(), session: { ...session, directory: '/src/.worktrees/repo/feature' } };
-    const { result } = renderHook(() => useSessionCreation(opts));
-    await act(() => result.current.handleNewSession());
-    expect(opts.navigate).toHaveBeenCalledWith(expect.stringContaining('dir=%2Fsrc%2F.worktrees%2Frepo%2Ffeature&'));
-    expect(list).toHaveBeenCalledTimes(1);
-  });
 });

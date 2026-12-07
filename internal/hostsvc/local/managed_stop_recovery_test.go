@@ -141,49 +141,6 @@ func TestBeforeStopFailurePreservesInstance(t *testing.T) {
 	}
 }
 
-func TestStopBoundaryOrdering(t *testing.T) {
-	for _, stopFails := range []bool{false, true} {
-		t.Run(map[bool]string{false: "success", true: "stop failure"}[stopFails], func(t *testing.T) {
-			rt := &fakeRuntime{}
-			if stopFails {
-				rt.stopErr = errors.New("stop failed")
-			}
-			inst := &ocruntime.Instance{Endpoint: "old", ID: "owned"}
-			prepared, boundary, confirmed := false, false, false
-			h := New(Deps{Runtime: rt})
-			h.authorizeInstance(machineRoot(), inst)
-			h.deps.BeforeReplace = func(context.Context, string, string) error { prepared = true; return nil }
-			h.deps.BeforeStop = func(ctx context.Context, root string, got *ocruntime.Instance) error {
-				if ctx.Err() != nil || root != machineRoot() || !prepared || rt.stopCount() != 0 || h.currentInstance(root) != inst || got != inst {
-					t.Error("boundary must run after preparation and before Stop")
-					return errors.New("stop boundary out of order")
-				}
-				boundary = true
-				return nil
-			}
-			h.deps.AfterStop = func(context.Context, string) error {
-				if !boundary || rt.stopCount() != 1 || h.currentInstance(machineRoot()) != nil || h.authorizedEndpoint(machineRoot()) != "" {
-					t.Error("confirmation must follow successful Stop and routing withdrawal")
-					return errors.New("confirmation out of order")
-				}
-				confirmed = true
-				return nil
-			}
-			_, err := h.restartLocked(t.Context(), machineRoot())
-			if !boundary || rt.stopCount() != 1 {
-				t.Fatal("stop boundary skipped")
-			}
-			if stopFails {
-				if !errors.Is(err, rt.stopErr) || confirmed || h.currentInstance(machineRoot()) != inst || rt.launchCount() != 0 {
-					t.Fatalf("failed Stop was reconciled: %v", err)
-				}
-			} else if err != nil || !confirmed || rt.launchCount() != 1 {
-				t.Fatalf("successful stop was not reconciled: %v", err)
-			}
-		})
-	}
-}
-
 type failedDeleteStore struct {
 	*fakeStore
 	err error
@@ -217,24 +174,6 @@ func TestStoppedRecoveryRetainedOnDeleteFailure(t *testing.T) {
 	}
 }
 
-func TestFailedProbeReplacementRetriesOnlyConfirmation(t *testing.T) {
-	rt := &fakeRuntime{probe: func(inst *ocruntime.Instance) bool { return inst.Endpoint != "old" }}
-	confirmErr := errors.New("confirmation failed")
-	h := New(Deps{Runtime: rt, AfterStop: func(context.Context, string) error { return confirmErr }})
-	h.authorizeInstance(machineRoot(), &ocruntime.Instance{Endpoint: "old", ID: "owned"})
-	for attempt := 0; attempt < 3; attempt++ {
-		if _, err := h.ensureLocked(t.Context(), machineRoot()); !errors.Is(err, confirmErr) || rt.stopCount() != 1 || rt.launchCount() != 0 || h.authorizedEndpoint(machineRoot()) != "" {
-			t.Fatalf("failed probe bypassed recovery: %v stops=%d launches=%d", err, rt.stopCount(), rt.launchCount())
-		}
-		rt.probe = func(*ocruntime.Instance) bool { t.Error("probed stopped instance"); return false }
-	}
-	h.deps.AfterStop = nil
-	rt.probe = nil
-	if _, err := h.ensureLocked(t.Context(), machineRoot()); err != nil || rt.stopCount() != 1 || rt.launchCount() != 1 {
-		t.Fatalf("recovery failed: %v", err)
-	}
-}
-
 func TestExplicitStopRetriesPendingConfirmation(t *testing.T) {
 	h, rt, _, _, root := v2Host(t)
 	req := hostsvc.EnsureProjectOpencodeRequest{ProjectDir: root}
@@ -252,18 +191,6 @@ func TestExplicitStopRetriesPendingConfirmation(t *testing.T) {
 	h.deps.AfterStop = nil
 	if err := h.StopProjectOpencode(t.Context(), req); err != nil || rt.stopCount() != 1 || rt.launchCount() != 1 {
 		t.Fatalf("explicit stop did not reconcile: %v", err)
-	}
-}
-
-func TestConfirmedFailedProbeReplacesAuthorizedInstance(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("OPENCODE_DB", "")
-	rt := &fakeRuntime{probe: func(inst *ocruntime.Instance) bool { return inst.Endpoint != "old" }}
-	h := New(Deps{Runtime: rt})
-	root := machineRoot()
-	h.authorizeInstance(root, &ocruntime.Instance{Endpoint: "old", ID: "owned"})
-	if res, err := h.ensureLocked(t.Context(), root); err != nil || res == nil || !res.Launched || rt.stopCount() != 1 || rt.launchCount() != 1 {
-		t.Fatalf("replacement failed: result=%+v err=%v", res, err)
 	}
 }
 

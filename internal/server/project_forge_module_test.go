@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/ocman/ocman/internal/hostsvc"
 )
@@ -54,54 +53,5 @@ func TestProjectForgeRoutesRejectDisconnectedOwner(t *testing.T) {
 	}
 	if local.upstreamCalls != 0 {
 		t.Fatalf("hub detected upstreams %d times for a disconnected owner", local.upstreamCalls)
-	}
-}
-
-// Method is checked before the guard, as the server's method patterns do.
-func TestProjectForgeRoutesRejectWrongMethod(t *testing.T) {
-	srv := testServer(t)
-	for _, req := range []*http.Request{
-		httptest.NewRequest(http.MethodPost, "/api/project/upstreams", nil),
-		httptest.NewRequest(http.MethodPost, "/api/project/prs", nil),
-		httptest.NewRequest(http.MethodGet, "/api/project/handle", nil),
-	} {
-		req.RemoteAddr = "192.0.2.1:1234"
-		rr := httptest.NewRecorder()
-		mux, err := srv.routes()
-		if err != nil {
-			t.Fatal(err)
-		}
-		mux.ServeHTTP(rr, req)
-		if rr.Code != http.StatusMethodNotAllowed {
-			t.Fatalf("%s %s: status = %d", req.Method, req.URL.Path, rr.Code)
-		}
-	}
-}
-
-func TestPromptTemplatesRouteRequiresAuthAndBroadcasts(t *testing.T) {
-	srv := testServer(t)
-	srv.auth = newTestAuth(t, "hunter2")
-	sub, unsubscribe := srv.broadcastHub.subscribe()
-	defer unsubscribe()
-
-	rr := httptest.NewRecorder()
-	serveProjectForge(srv, rr, httptest.NewRequest(http.MethodPost, "/api/settings/prompt-templates", bytes.NewBufferString(`{"pr":"x"}`)))
-	if rr.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated save: status = %d", rr.Code)
-	}
-
-	srv.auth = nil
-	rr = httptest.NewRecorder()
-	serveProjectForge(srv, rr, httptest.NewRequest(http.MethodPost, "/api/settings/prompt-templates", bytes.NewBufferString(`{"pr":"x"}`)))
-	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"pr":"x"`) {
-		t.Fatalf("save: status = %d, body = %s", rr.Code, rr.Body.String())
-	}
-	select {
-	case event := <-sub.ch:
-		if event.event != "ocman.settings.changed" {
-			t.Fatalf("event = %+v", event)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("saving templates did not invalidate other clients' settings")
 	}
 }

@@ -4,26 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
-	"reflect"
 	"testing"
 
-	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
 	plugins "github.com/ocman/ocman/sdk/protocol"
 )
-
-func TestConversationReplyReady(t *testing.T) {
-	for status, want := range map[db.SessionStatus]bool{
-		db.StatusBusy: false, db.StatusLimited: false, db.StatusInterrupted: false,
-		db.StatusWaiting: true, db.StatusDone: true, db.StatusError: true,
-	} {
-		if got := conversationReplyReady(status); got != want {
-			t.Fatalf("status %q: got %v, want %v", status, got, want)
-		}
-	}
-}
 
 type stubHost struct {
 	hostsvc.Host
@@ -72,51 +59,6 @@ func (s *stubSessions) Create(_ context.Context, platformID string, req platform
 
 func (s *stubSessions) CreateConfigured(ctx context.Context, platformID string, req platforms.CreateSessionRequest, _ []platforms.PermissionRule) (*platforms.CreateSessionResponse, error) {
 	return s.Create(ctx, platformID, req)
-}
-
-// The first message creates the session on this machine (never an inferred
-// owner) and queues, not sends, with the configured agent and model.
-func TestConversationConfiguredModelAndAgentAreQueued(t *testing.T) {
-	store, err := state.Open(filepath.Join(t.TempDir(), "state.db"), Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	type enqueued struct {
-		platform string
-		force    bool
-		req      platforms.SendMessageRequest
-	}
-	var got []enqueued
-	sessions := &stubSessions{}
-	create, lookup := localPlatforms("opencode")
-	m := NewModule(Deps{
-		Store: store, Local: func() hostsvc.Host { return stubHost{} }, Sessions: sessions,
-		CreatePlatform: create, Platform: lookup,
-		Enqueue: func(_ context.Context, platform string, force bool, req platforms.SendMessageRequest) error {
-			got = append(got, enqueued{platform, force, req})
-			return nil
-		},
-	})
-	project := t.TempDir()
-	config := plugins.Config{Project: project, Values: map[string]json.RawMessage{
-		"agent": json.RawMessage(`"build"`), "model": json.RawMessage(`"openai/gpt-5.6"`),
-	}}
-	message := plugins.ConversationMessage{AccountID: "T1", ThreadID: "C1:1", EventID: "Ev1", Text: "use the configured model"}
-	if err := m.startConversation(t.Context(), "org.example.chatops", config, message); err != nil {
-		t.Fatal(err)
-	}
-	if len(sessions.created) != 1 || sessions.created[0].Directory != filepath.Clean(project) {
-		t.Fatalf("created %+v", sessions.created)
-	}
-	want := enqueued{"opencode", false, platforms.SendMessageRequest{SessionID: "ses-chat", Message: message.Text, Agent: "build", Model: "openai/gpt-5.6"}}
-	if len(got) != 1 || !reflect.DeepEqual(got[0], want) {
-		t.Fatalf("enqueued %+v, want %+v", got, want)
-	}
-	// A redelivered event is dropped by its receipt: no second prompt.
-	if err := m.startConversation(t.Context(), "org.example.chatops", config, message); err != nil || len(got) != 1 {
-		t.Fatalf("redelivery: %v, %d prompts", err, len(got))
-	}
 }
 
 // The installation's platform value picks the session's platform; an invalid

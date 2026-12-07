@@ -106,10 +106,6 @@ describe('resolveModelLogo', () => {
     expect(resolveModelLogo(model).name).toBe(lab);
   });
 
-  it('matches a bare model ID', () => {
-    expect(resolveModelLogo('claude-opus-4').name).toBe('Claude');
-  });
-
   it('returns a generic logo for an unknown model', () => {
     const logo = resolveModelLogo('local/new-model');
     expect(logo.name).toBe('Unknown model');

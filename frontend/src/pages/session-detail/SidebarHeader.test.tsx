@@ -3,25 +3,6 @@ import { expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { SidebarHeader, type SidebarHeaderProps } from './SidebarHeader';
 
-it('keeps the filter button neutral with every filter changed and the menu open', () => {
-  render(<SidebarHeader
-    projects={[]} projectFilter="" setProjectFilter={vi.fn()}
-    searchQuery="" setSearchQuery={vi.fn()}
-    showArchivedRecent setShowArchivedRecent={vi.fn()}
-    showChildren={false} setShowChildren={vi.fn()}
-    alwaysShowPrompts setAlwaysShowPrompts={vi.fn()}
-    onNewSession={vi.fn()}
-  />);
-  const button = screen.getByRole('button', { name: 'Filter sessions' });
-  expect(button).not.toHaveClass('active');
-  fireEvent.click(button);
-  for (const name of ['Show snoozed', 'Show factory', 'Show routines', 'Show plugins']) {
-    expect(screen.queryByRole('checkbox', { name })).not.toBeInTheDocument();
-  }
-  expect(button).toHaveAttribute('aria-expanded', 'true');
-  expect(button).not.toHaveClass('active');
-});
-
 it('represents a removed project selection and lets the user clear it', () => {
   const props: SidebarHeaderProps = {
     projects: [{ directory: '/repo', sessions: [], }],

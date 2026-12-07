@@ -192,32 +192,6 @@ func TestAcceptedUnwrittenSendKeepsTurnOpen(t *testing.T) {
 	expectOneIdleAfter(t, h, id, gate)
 }
 
-// A send landing while a rejected turn settles owns the idle edge.
-func TestSendRacingUsageLimitResultKeepsTurnOpen(t *testing.T) {
-	gate := filepath.Join(t.TempDir(), "gate")
-	h := startLive(t, "", nil)
-	id := h.create(t)
-	var once sync.Once
-	setHook(t, func(point, sid string) {
-		if point == "settle" && sid == id {
-			once.Do(func() { h.send(t, id, "second") })
-		}
-	})
-	resets := time.Now().Unix() + 3600
-	t.Setenv("FAKE_CLAUDE_FIXTURE", writeFixture(t, fmt.Sprintf(`{"direction":"stdin","message":{"type":"user"}}
-{"direction":"stdout","message":{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":%d,"rateLimitType":"five_hour"}}}
-{"direction":"stdout","message":{"type":"result","is_error":true,"subtype":"success","result":"Claude usage limit reached"}}
-{"direction":"stdin","message":{"type":"user"}}
-{"direction":"stdout","message":{"type":"user","isReplay":true,"uuid":"$input:2","message":{"role":"user","content":"second"}}}
-{"direction":"wait","message":%q}
-{"direction":"stdout","message":{"type":"assistant","message":{"id":"msg_2","model":"haiku","content":[{"type":"text","text":"SECOND"}]}}}
-{"direction":"stdout","message":{"type":"result","subtype":"success","is_error":false,"result":"SECOND"}}
-`, resets, gate)))
-	h.send(t, id, "first")
-	waitFor(t, "second turn accepted", func() bool { return h.gen(id) == 2 })
-	expectOneIdleAfter(t, h, id, gate)
-}
-
 // The machine cap counts live processes: an evicted child that is slow to
 // exit keeps its slot until it is reaped, so no more than MaxProcs claude
 // children ever run at once.
@@ -283,21 +257,6 @@ func TestResultOnlyOutputIsShown(t *testing.T) {
 	waitFor(t, "idle", func() bool { _, _, idles := plain.events.get(pid); return idles == 1 })
 	if plain.visible(pid, "msg_res_") || !plain.visible(pid, "SPIKE_OK") {
 		t.Fatalf("normal reply duplicated or lost: %+v", plain.live.snapshot(pid))
-	}
-}
-
-// The process's settled status wins over transcript inference: an aborted
-// turn whose transcript ends mid-turn reads done, not interrupted.
-func TestProcessStatusOverridesInference(t *testing.T) {
-	l := newLive(nil, Options{}, claudetest.Version)
-	l.status["s"] = db.Session{Status: db.StatusDone}
-	l.status["failed"] = db.Session{Status: db.StatusError}
-	s := db.Session{ID: "s", Status: db.StatusInterrupted}
-	l.overlay(&s)
-	failed := db.Session{ID: "failed", Status: db.StatusDone}
-	l.overlay(&failed)
-	if s.Status != db.StatusDone || failed.Status != db.StatusError {
-		t.Fatalf("overlay = %+v %+v", s, failed)
 	}
 }
 

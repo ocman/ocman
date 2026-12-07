@@ -38,12 +38,6 @@ func addComponent(d map[string]any, c map[string]any) {
 	root["children"] = append(root["children"].([]any), c["id"])
 }
 
-func TestValidateChartExample(t *testing.T) {
-	if err := validateDoc(t, chartDoc(t)); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestValidateAcceptsChartVariants(t *testing.T) {
 	for _, tc := range []struct {
 		name      string

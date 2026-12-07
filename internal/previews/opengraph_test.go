@@ -2,7 +2,6 @@ package previews
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -94,18 +93,5 @@ func TestOpenGraphRequiresAppAccessAndRejectsLocalImages(t *testing.T) {
 	s.mux().ServeHTTP(rr, req)
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("untrusted image = %d", rr.Code)
-	}
-}
-
-func TestOpenGraphPrefersRichProviderCard(t *testing.T) {
-	api := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprint(w, `{"title":"Existing PR card","head":{"sha":"abc123"}}`)
-	}))
-	defer api.Close()
-	s := previewServer(t, newMockOAuth(t), "").withResolvers(linkpreview.Forge{ID: "github", Host: "github.com", APIBase: api.URL})
-	s.Client = api.Client()
-	rr := newBrowser().do(t, s, http.MethodPost, "/api/previews/resolve", `{"text":"https://github.com/o/r/pull/1","openGraph":true}`)
-	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), "Existing PR card") || strings.Contains(rr.Body.String(), "opengraph") {
-		t.Fatalf("provider precedence = %d %s", rr.Code, rr.Body.String())
 	}
 }

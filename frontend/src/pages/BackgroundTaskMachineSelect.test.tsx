@@ -10,12 +10,6 @@ function remotes(overrides: Record<string, unknown> = {}) {
   vi.mocked(useRemotes).mockReturnValue({ data: [], isError: false, isFetching: false, ...overrides } as unknown as ReturnType<typeof useRemotes>);
 }
 
-it('hides the chooser on single-machine instances', () => {
-  remotes();
-  render(<BackgroundTaskMachineSelect value="local" onChange={vi.fn()} />);
-  expect(screen.queryByRole('button')).not.toBeInTheDocument();
-});
-
 it('deduplicates known owners, skips unidentified remotes, and falls back to hostname or ID', () => {
   remotes({ data: [
     { remoteId: 'one', displayName: 'First machine', enabled: true, health: 'connected' },

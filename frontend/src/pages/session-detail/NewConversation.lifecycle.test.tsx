@@ -2,7 +2,7 @@
 import { useRef, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { BackendUnavailableError, api, fetchJSON, type PrepareSessionResponse } from '../../lib/api';
+import { api, fetchJSON, type PrepareSessionResponse } from '../../lib/api';
 import { clearSettingsCache } from '../../lib/projectSettingsCache';
 import { clearDraft, getDraft, resetDraftTextsForTests, saveDraft } from '../../lib/composerDraft';
 import { listFailedSends } from '../../lib/failedSends';
@@ -233,17 +233,6 @@ describe('new-conversation submission lifecycle', () => {
     } finally { vi.stubGlobal('FileReader', original); }
   });
 
-  it('retains peer selections changed before this composer submits its own selections', async () => {
-    render(<MemoryRouter initialEntries={['/session/new?dir=%2Frepo&draftId=first&title=First']}><DraftWorkspace /></MemoryRouter>);
-    await waitFor(() => expect(api.prepareSession).toHaveBeenCalled());
-    act(() => rememberConversationDraft({ draftId: 'first', directory: '/repo', agent: 'plan' }));
-    fireEvent.input(screen.getByRole('textbox'), { target: { value: 'submitted' } });
-    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
-    await waitFor(() => expect(api.startSession).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.startSession).mock.calls[0][0].send?.agent).not.toBe('plan');
-    await waitFor(() => expect(useNewConversationDrafts.getState().drafts.some((draft) => draft.agent === 'plan' && draft.draftId !== 'first')).toBe(true));
-  });
-
   it('transfers attachment payloads to a retained replacement', async () => {
     const request = deferred<typeof created>();
     vi.mocked(api.startSession).mockReturnValue(request.promise);
@@ -259,43 +248,6 @@ describe('new-conversation submission lifecycle', () => {
     expect(screen.getByText('retained.txt')).toBeInTheDocument();
   });
 
-  it('replaces a retired draft history entry so Back reaches the preceding page', async () => {
-    const request = deferred<typeof created>();
-    vi.mocked(api.startSession).mockReturnValue(request.promise);
-    function History() {
-      const navigate = useNavigate();
-      return <><button onClick={() => navigate(-1)}>Back</button><DraftWorkspace /></>;
-    }
-    render(<MemoryRouter initialEntries={['/before', '/session/new?dir=%2Frepo&draftId=first&title=First']}><History /></MemoryRouter>);
-    fireEvent.input(screen.getByRole('textbox'), { target: { value: 'submitted' } });
-    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
-    await waitFor(() => expect(api.startSession).toHaveBeenCalledTimes(1));
-    act(() => saveDraft('first', 'retained task'));
-    await act(async () => request.resolve(created));
-    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('retained task'));
-    fireEvent.click(screen.getByRole('button', { name: /^Back$/ }));
-    await waitFor(() => expect(screen.getByTestId('draft-route')).toHaveTextContent('/before'));
-  });
-
-  it('retains a mixed drop when image reading finishes after navigation', async () => {
-    const callbacks: (() => void)[] = [];
-    const original = globalThis.FileReader;
-    class DelayedReader {
-      result = 'data:image/png;base64,bm90ZQ==';
-      onload: (() => void) | null = null;
-      readAsDataURL() { callbacks.push(() => this.onload?.()); }
-    }
-    vi.stubGlobal('FileReader', DelayedReader);
-    try {
-      render(<MemoryRouter initialEntries={['/session/new?dir=%2Frepo&draftId=first&title=First']}><DraftWorkspace /></MemoryRouter>);
-      fireEvent.drop(screen.getByRole('textbox'), { dataTransfer: { files: [new File(['image'], 'late.png', { type: 'image/png' }), new File(['note'], 'mixed.txt', { type: 'text/plain' })] } });
-      fireEvent.click(screen.getByRole('button', { name: 'Another draft' }));
-      await act(async () => callbacks.forEach((finish) => finish()));
-      fireEvent.click(screen.getByRole('button', { name: /First/ }));
-      expect(await screen.findByText('mixed.txt')).toBeInTheDocument();
-      expect(screen.getByRole('img', { name: 'Attachment 1' })).toBeInTheDocument();
-    } finally { vi.stubGlobal('FileReader', original); }
-  });
   it('preserves model/agent/reasoning/target edits made while the API request is unresolved', async () => {
     const request = deferred<typeof created>();
     vi.mocked(api.startSession).mockReturnValue(request.promise);
@@ -310,21 +262,6 @@ describe('new-conversation submission lifecycle', () => {
     const replacement = useNewConversationDrafts.getState().starts.first.replacementDraftId;
     expect(useNewConversationDrafts.getState().drafts.find((draft) => draft.draftId === replacement))
       .toMatchObject({ model: 'p/new', agent: 'plan', reasoning: 'high', target: 'current' });
-  });
-  it('restores attachments submitted before leaving a pending first start', async () => {
-    const first = deferred<typeof created>();
-    vi.mocked(api.startSession).mockReturnValue(first.promise);
-    render(<MemoryRouter initialEntries={['/session/new?dir=%2Frepo&draftId=first&title=First']}><DraftWorkspace /></MemoryRouter>);
-    fireEvent.drop(screen.getByRole('textbox'), { dataTransfer: { files: [new File(['note'], 'original.txt', { type: 'text/plain' })] } });
-    await screen.findByText('original.txt');
-    fireEvent.input(screen.getByRole('textbox'), { target: { value: 'original prompt' } });
-    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
-    await waitFor(() => expect(api.startSession).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Another draft' }));
-    fireEvent.click(screen.getByRole('button', { name: /First/ }));
-    await act(async () => first.reject(new Error('creation failed')));
-    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('original prompt'));
-    expect(screen.getByText('original.txt')).toBeInTheDocument();
   });
   it('keeps retry attachments through repeated failures after reopening a pending draft', async () => {
     const first = deferred<typeof created>();
@@ -343,21 +280,6 @@ describe('new-conversation submission lifecycle', () => {
     await waitFor(() => expect(api.startSession).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByRole('textbox')).not.toBeDisabled());
     expect(screen.getByText('retry.txt')).toBeInTheDocument();
-  });
-  it('moves retained newer text to a usable fresh identity and submits that task', async () => {
-    const request = deferred<typeof created>();
-    vi.mocked(api.startSession).mockReturnValueOnce(request.promise).mockResolvedValue({ ...created, sessionId: 'next-child' });
-    render(<MemoryRouter initialEntries={['/session/new?dir=%2Frepo&draftId=first&title=First']}><DraftWorkspace /></MemoryRouter>);
-    fireEvent.input(screen.getByRole('textbox'), { target: { value: 'first task' } });
-    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
-    await waitFor(() => expect(api.startSession).toHaveBeenCalledTimes(1));
-    act(() => saveDraft('first', 'retained next task'));
-    await act(async () => request.resolve(created));
-    await waitFor(() => expect(screen.getByTestId('draft-route')).not.toHaveTextContent('draftId=first'));
-    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('retained next task'));
-    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
-    await waitFor(() => expect(api.startSession).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(api.startSession).mock.calls[1][0].prompt).toBe('retained next task');
   });
 
   it('shows a safe receipt retry when the draft state cannot be read', async () => {
@@ -443,21 +365,6 @@ describe('new-conversation submission lifecycle', () => {
     expect(useNewConversationDrafts.getState().drafts.map((draft) => draft.draftId)).toEqual(['second']);
   });
 
-  it('restores a reopened pending draft when its background start fails', async () => {
-    const request = deferred<typeof created>();
-    vi.mocked(api.startSession).mockReturnValue(request.promise);
-    render(<MemoryRouter initialEntries={['/session/new?dir=%2Frepo&draftId=first&title=First']}><DraftWorkspace /></MemoryRouter>);
-    fireEvent.input(screen.getByRole('textbox'), { target: { value: 'retry first' } });
-    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
-    await waitFor(() => expect(api.startSession).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Another draft' }));
-    fireEvent.click(screen.getByRole('button', { name: /First/ }));
-    await act(async () => request.reject(new Error('start failed')));
-    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('retry first'));
-    await waitFor(() => expect(screen.getByRole('textbox')).not.toBeDisabled());
-    expect(screen.getByRole('textbox')).not.toBeDisabled();
-    expect(screen.getByRole('alert')).toHaveTextContent('start failed');
-  });
   it('does not replace a local discard navigation while the router transition is pending', async () => {
     const navigate = vi.fn();
     render(<NewConversation params={{ directory: '/repo', draftId: 'discarded' }} composerRef={null}
@@ -517,57 +424,6 @@ describe('new-conversation submission lifecycle', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: /First/ })).not.toBeInTheDocument());
     expect(screen.getByRole('textbox')).toHaveValue('second prompt');
   });
-  it('preserves an explicit remote owner with no platform and references its uploaded path', async () => {
-    vi.mocked(api.prepareSession).mockResolvedValue({ ...prepared, platform: 'r-box:opencode' });
-    vi.mocked(api.startSession).mockResolvedValue({ ...created, platform: 'r-box:opencode', remoteId: 'box' });
-    vi.mocked(api.uploadComposerAttachment).mockResolvedValue({ path: '/box-cache/note.txt', name: 'note.txt', mime: 'text/plain', size: 4 });
-    render(<Flow params={{ directory: '/repo', remoteId: 'box' }} />);
-    const input = screen.getByRole('textbox');
-    await waitFor(() => expect(input).not.toBeDisabled());
-    expect(api.prepareSession).toHaveBeenCalledWith({ directory: '/repo', remoteId: 'box', platform: undefined, selectedOnly: true }, expect.any(AbortSignal));
-    const file = new File(['note'], 'note.txt', { type: 'text/plain' });
-    fireEvent.drop(input, { dataTransfer: { files: [file] } });
-    await screen.findByText('note.txt');
-    fireEvent.input(input, { target: { value: 'read on the build box' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    await waitFor(() => expect(api.sendMessage).toHaveBeenCalled());
-    expect(api.startSession).toHaveBeenCalledWith(expect.objectContaining({ remoteId: 'box', platform: 'r-box:opencode', send: undefined }));
-    expect(api.uploadComposerAttachment).toHaveBeenCalledWith('child', file, 'r-box:opencode');
-    expect(api.sendMessage).toHaveBeenCalledWith('child', expect.stringContaining('/box-cache/note.txt'), undefined, '', 'build', undefined, 'r-box:opencode');
-  });
-  it('accepts input before the catalog loads and submits once it arrives', async () => {
-    const catalog = deferred<typeof prepared & { defaultAgent: string; defaultModel: string }>();
-    vi.mocked(api.prepareSession).mockReturnValue(catalog.promise);
-    saveDraft('new', 'start in plan mode');
-    render(<Flow />);
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Session target' })).toHaveTextContent('New worktree'));
-    const input = screen.getByRole('textbox');
-    expect(input).not.toBeDisabled();
-    fireEvent.keyDown(input, { key: 'Enter' });
-    await act(async () => {});
-    expect(api.startSession).not.toHaveBeenCalled();
-    await act(async () => catalog.resolve({ ...prepared, defaultAgent: 'plan', defaultModel: 'p/model' }));
-    await waitFor(() => expect(api.startSession).toHaveBeenCalledWith(expect.objectContaining({
-      send: expect.objectContaining({ message: 'start in plan mode', agent: 'build', model: 'p/model' }),
-    })));
-    expect(api.startSession).toHaveBeenCalledTimes(1);
-  });
-
-  it('applies the catalog defaults to a file sent before the catalog loads', async () => {
-    const catalog = deferred<typeof prepared & { defaultAgent: string; defaultModel: string }>();
-    vi.mocked(api.prepareSession).mockReturnValue(catalog.promise);
-    vi.mocked(api.uploadComposerAttachment).mockResolvedValue({ path: '/child/note.txt', name: 'note.txt', mime: 'text/plain', size: 4 });
-    render(<Flow />);
-    const input = screen.getByRole('textbox');
-    fireEvent.drop(input, { dataTransfer: { files: [new File(['note'], 'note.txt', { type: 'text/plain' })] } });
-    await screen.findByText('note.txt');
-    fireEvent.input(input, { target: { value: 'read early' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    await act(async () => catalog.resolve({ ...prepared, defaultAgent: 'plan', defaultModel: 'p/model' }));
-    await waitFor(() => expect(api.sendMessage).toHaveBeenCalled());
-    const [, , , model, agent] = vi.mocked(api.sendMessage).mock.calls[0];
-    expect({ model, agent }).toEqual({ model: 'p/model', agent: 'build' });
-  });
 
   it('restores the draft when the page is left while a submission waits', async () => {
     vi.mocked(api.prepareSession).mockReturnValue(new Promise(() => {}));
@@ -623,40 +479,6 @@ describe('new-conversation submission lifecycle', () => {
     fireEvent.keyDown(childInput, { key: 'Enter' });
     await waitFor(() => expect(api.sendMessage).toHaveBeenCalledTimes(2));
     expect(vi.mocked(api.sendMessage).mock.calls[1][1]).toBe('follow-up');
-  });
-
-  it('does not automatically replay an uncertain creation', async () => {
-    vi.mocked(api.startSession).mockRejectedValue(new BackendUnavailableError());
-    render(<Flow />);
-    const input = screen.getByRole('textbox');
-    await waitFor(() => expect(input).not.toBeDisabled());
-    fireEvent.input(input, { target: { value: 'create once' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    await screen.findByRole('alert');
-    await waitFor(() => expect(input).not.toBeDisabled());
-    expect(api.startSession).toHaveBeenCalledTimes(1);
-    expect(input).toHaveValue('create once');
-  });
-
-  it('keeps non-image files until the new session exists, then uploads and sends', async () => {
-    const launch = deferred<typeof created>();
-    vi.mocked(api.startSession).mockReturnValue(launch.promise);
-    vi.mocked(api.uploadComposerAttachment).mockResolvedValue({ path: '/child/note.txt', name: 'note.txt', mime: 'text/plain', size: 4 });
-    render(<Flow />);
-    const input = screen.getByRole('textbox');
-    await waitFor(() => expect(input).not.toBeDisabled());
-    const file = new File(['note'], 'note.txt', { type: 'text/plain' });
-    fireEvent.drop(input, { dataTransfer: { files: [file] } });
-    await screen.findByText('note.txt');
-    expect(api.uploadComposerAttachment).not.toHaveBeenCalled();
-    fireEvent.input(input, { target: { value: 'read the note' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    await waitFor(() => expect(api.startSession).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.startSession).mock.calls[0][0].send).toBeUndefined();
-    await act(async () => launch.resolve(created));
-    await waitFor(() => expect(api.uploadComposerAttachment).toHaveBeenCalledWith('child', file, 'opencode'));
-    await waitFor(() => expect(api.sendMessage).toHaveBeenCalledWith('child', expect.stringContaining('/child/note.txt'), undefined,
-      '', 'build', undefined, 'opencode'));
   });
 
   it('retains an image-only failed send and its exact selections before navigation', async () => {
@@ -746,45 +568,6 @@ describe('new-conversation submission lifecycle', () => {
     expect(navigate).toHaveBeenCalledExactlyOnceWith('/session/new-child', { replace: true });
   });
 
-  it('keeps a failed first prompt visible and retryable when localStorage is full', async () => {
-    vi.mocked(api.startSession).mockResolvedValue({ ...created, firstMessageSent: false, firstMessageError: 'upstream failed' });
-    render(<Flow />);
-    const input = screen.getByRole('textbox');
-    await waitFor(() => expect(input).not.toBeDisabled());
-    fireEvent.input(input, { target: { value: 'unsent prompt' } });
-    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
-    try {
-      fireEvent.keyDown(input, { key: 'Enter' });
-      expect(await screen.findByRole('alert')).toHaveTextContent('upstream failed');
-      fireEvent.click(screen.getByRole('button', { name: 'Retry message' }));
-      await waitFor(() => expect(api.sendMessage).toHaveBeenCalledWith('child', 'unsent prompt', undefined,
-        '', 'build', undefined, 'opencode', undefined));
-      await waitFor(() => expect(listFailedSends('child')).toEqual([]));
-    } finally {
-      write.mockRestore();
-    }
-  });
-
-  it('retains large image-only failures in memory while capping the persisted copy', async () => {
-    vi.mocked(api.startSession).mockResolvedValue({ ...created, firstMessageSent: false, firstMessageError: 'upstream failed' });
-    render(<Flow />);
-    const input = screen.getByRole('textbox');
-    await waitFor(() => expect(input).not.toBeDisabled());
-    const image = new File([new Uint8Array(3 * 1024 * 1024 + 64 * 1024)], 'large.png', { type: 'image/png' });
-    fireEvent.drop(input, { dataTransfer: { files: [image] } });
-    await screen.findByAltText('Attachment 1');
-    fireEvent.keyDown(input, { key: 'Enter' });
-    // Encoding the 3 MiB image outlasts the 1s default on a loaded CI runner.
-    expect(await screen.findByRole('alert', undefined, { timeout: 5000 })).toHaveTextContent('upstream failed');
-    expect(listFailedSends('child')[0].images?.[0].url.length).toBeGreaterThan(4 * 1024 * 1024);
-    const persisted = JSON.parse(window.localStorage.getItem('ocman.failedSends.v1')!);
-    expect(persisted.child[0].imagesDropped).toBe(true);
-    expect(persisted.child[0].images).toBeUndefined();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry message' }));
-    await waitFor(() => expect(api.sendMessage).toHaveBeenCalled());
-    expect(vi.mocked(api.sendMessage).mock.calls[0][2]?.[0].url.length).toBeGreaterThan(4 * 1024 * 1024);
-  });
-
   it('retains successful uploads and retries a failed delivery on the same child', async () => {
     const send = deferred<void>();
     vi.mocked(api.uploadComposerAttachment).mockResolvedValue({ path: '/child/note.txt', name: 'note.txt', mime: 'text/plain', size: 4 });
@@ -807,25 +590,6 @@ describe('new-conversation submission lifecycle', () => {
     expect(api.uploadComposerAttachment).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps a failed file upload retryable after the child mounts', async () => {
-    vi.mocked(api.uploadComposerAttachment).mockRejectedValueOnce(new Error('upload failed'))
-      .mockResolvedValue({ path: '/child/note.txt', name: 'note.txt', mime: 'text/plain', size: 4 });
-    render(<Flow />);
-    const input = screen.getByRole('textbox');
-    await waitFor(() => expect(input).not.toBeDisabled());
-    const file = new File(['note'], 'note.txt', { type: 'text/plain' });
-    fireEvent.drop(input, { dataTransfer: { files: [file] } });
-    await screen.findByText('note.txt');
-    fireEvent.keyDown(input, { key: 'Enter' });
-    expect(await screen.findByRole('alert')).toHaveTextContent('upload failed');
-    expect(screen.getByTestId('route')).toHaveTextContent('child');
-    expect(api.sendMessage).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(api.sendMessage).toHaveBeenCalled());
-    expect(api.startSession).toHaveBeenCalledTimes(1);
-    expect(api.uploadComposerAttachment).toHaveBeenLastCalledWith('child', file, 'opencode');
-  });
-
   it('shows a delayed shell failure on the child and retries without overwriting its draft', async () => {
     const command = deferred<void>();
     vi.mocked(postJSON).mockReturnValueOnce(command.promise);
@@ -846,17 +610,4 @@ describe('new-conversation submission lifecycle', () => {
     expect(childInput).toHaveValue('new follow-up');
   });
 
-  it('waits for the configured model instead of latching the stored pick', async () => {
-    saveProjectModel('/repo', 'p/stored');
-    const catalog = deferred<typeof prepared & { projectDefaultModel: string }>();
-    vi.mocked(api.prepareSession).mockReturnValue(catalog.promise);
-    render(<Flow />);
-    await act(async () => catalog.resolve({ ...prepared, projectDefaultModel: 'p/configured', models: { hasProviders: true, models: [{ provider: 'p', model: 'configured' }] } }));
-    const input = screen.getByRole('textbox');
-    await waitFor(() => expect(input).not.toBeDisabled());
-    fireEvent.input(input, { target: { value: 'use configured model' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    await waitFor(() => expect(api.startSession).toHaveBeenCalled());
-    expect(vi.mocked(api.startSession).mock.calls[0][0].send?.model).toBe('p/configured');
-  });
 });

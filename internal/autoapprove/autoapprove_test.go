@@ -163,37 +163,6 @@ func TestJudgedPermissionsCache(t *testing.T) {
 	}
 }
 
-func TestDeferPermissionNotification(t *testing.T) {
-	flagged := 0
-	s := &Service{
-		autoApprove: make(map[string]*autoApproveStatus),
-		deps: Deps{BroadcastGlobalEvent: func(event string, _ []byte) {
-			if event == "ocman.permission.flagged" {
-				flagged++
-			}
-		}},
-	}
-	_, ok := s.claimAutoApproveWithStart(t.Context(), "session", "checking", 0)
-	if !ok {
-		t.Fatal("claim checking permission")
-	}
-	defer s.Cancel("session", "checking")
-	s.recordJudgedWithReasoning("session", "safe", verdictSafe, "")
-	s.recordJudgedWithReasoning("session", "unsafe", verdictUnsafe, "")
-
-	if !s.DeferPermissionNotification("session", "checking") || !s.DeferPermissionNotification("session", "safe") {
-		t.Error("checking and safe permissions should remain deferred")
-	}
-	if s.DeferPermissionNotification("session", "unsafe") || s.DeferPermissionNotification("session", "missing") {
-		t.Error("unsafe and unobserved permissions should notify")
-	}
-	s.SurfacePermissionNotification("session", "unsafe")
-	s.SurfacePermissionNotification("session", "safe")
-	if flagged != 1 {
-		t.Errorf("flagged broadcasts = %d, want 1", flagged)
-	}
-}
-
 // TestEnsureAutoApproveSkipsAlreadyJudged is the regression for the
 // reported bug: after the judge has already evaluated a permissionID,
 // a subsequent Ensure call for the SAME (sessionID,

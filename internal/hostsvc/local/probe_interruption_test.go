@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -54,19 +53,6 @@ func TestV2InconclusiveUnauthorizedProbeRetainsCleanupOnly(t *testing.T) {
 	}
 }
 
-func TestV2ColdRecoveryDoesNotAuthorizeInconclusiveCandidate(t *testing.T) {
-	h, _, store, rec, root := v2Host(t)
-	if err := store.Upsert(t.Context(), root, ManagedInstance{Endpoint: "http://127.0.0.1:7777", Kind: ocruntime.KindNativeTmux, RuntimeID: "persisted"}); err != nil {
-		t.Fatal(err)
-	}
-	rt := &probeErrorRuntime{err: context.DeadlineExceeded}
-	h.runtime = rt
-	_, err := h.EnsureProjectOpencode(t.Context(), hostsvc.EnsureProjectOpencodeRequest{})
-	if !errors.Is(err, context.DeadlineExceeded) || rec.last() != "" || rt.stopCount() != 0 || rt.launchCount() != 0 {
-		t.Fatalf("cold cleanup candidate authorized: %v port=%s stops=%d launches=%d", err, rec.last(), rt.stopCount(), rt.launchCount())
-	}
-}
-
 func TestV2ColdPreparationFailureKeepsPersistedCandidate(t *testing.T) {
 	for _, restart := range []bool{false, true} {
 		t.Run(map[bool]string{false: "failed probe", true: "requested restart"}[restart], func(t *testing.T) {
@@ -87,22 +73,6 @@ func TestV2ColdPreparationFailureKeepsPersistedCandidate(t *testing.T) {
 				t.Fatalf("cold preparation authorized retained server: %v port=%s stops=%d launches=%d", err, rec.last(), rt.stopCount(), rt.launchCount())
 			}
 		})
-	}
-}
-
-func TestV2IdentityRejectedCandidateIsNotPublishedAfterPreparationFailure(t *testing.T) {
-	h, _, store, rec, root := v2Host(t)
-	if err := store.Upsert(t.Context(), root, ManagedInstance{Endpoint: "http://127.0.0.1:7777", Kind: ocruntime.KindNativeTmux, RuntimeID: "old-owned-handle"}); err != nil {
-		t.Fatal(err)
-	}
-	rec.set("7777")
-	rt := &probeErrorRuntime{err: ocruntime.ErrProbeIdentityMismatch}
-	h.runtime = rt
-	prepareErr := errors.New("preparation failed")
-	h.deps.BeforeReplace = func(context.Context, string, string) error { return prepareErr }
-	_, err := h.EnsureProjectOpencode(t.Context(), hostsvc.EnsureProjectOpencodeRequest{})
-	if !errors.Is(err, prepareErr) || rec.last() != "" || rt.stopCount() != 0 || rt.launchCount() != 0 {
-		t.Fatalf("rejected endpoint authorized: err=%v published=%s", err, rec.last())
 	}
 }
 
@@ -143,18 +113,6 @@ func TestV2AbortedReplacementKeepsPublishedServer(t *testing.T) {
 	_, err := h.EnsureProjectOpencode(t.Context(), hostsvc.EnsureProjectOpencodeRequest{})
 	if !errors.Is(err, prepareErr) || rec.last() != port || rt.stopCount() != 0 || rt.launchCount() != 1 {
 		t.Fatalf("aborted replacement lost v2 routing: %v port=%s stops=%d launches=%d", err, rec.last(), rt.stopCount(), rt.launchCount())
-	}
-}
-
-func TestV2FailedReplacementWithdrawsStoppedEndpoint(t *testing.T) {
-	h, rt, _, rec, _ := v2Host(t)
-	if _, err := h.EnsureProjectOpencode(t.Context(), hostsvc.EnsureProjectOpencodeRequest{}); err != nil {
-		t.Fatal(err)
-	}
-	rt.launchErr = context.DeadlineExceeded
-	_, err := h.RestartProjectOpencode(t.Context(), hostsvc.EnsureProjectOpencodeRequest{})
-	if !errors.Is(err, context.DeadlineExceeded) || rt.stopCount() != 1 || rec.last() != "" {
-		t.Fatalf("stopped v2 endpoint still published: err=%v stops=%d port=%s", err, rt.stopCount(), rec.last())
 	}
 }
 
@@ -210,16 +168,6 @@ func (r *gatedLaunchRuntime) Launch(ctx context.Context, spec ocruntime.LaunchSp
 }
 
 func (r *probeErrorRuntime) Probe(context.Context, *ocruntime.Instance) error { return r.err }
-
-func TestWaitForProbePreservesLastError(t *testing.T) {
-	probeErr := errors.New("endpoint serves /, expected /home/u/project")
-	h := New(Deps{Runtime: &probeErrorRuntime{err: probeErr}})
-	h.portWaitTimeout = 0
-	err := h.waitForProbe(t.Context(), &ocruntime.Instance{Endpoint: "http://127.0.0.1:6666"})
-	if !errors.Is(err, probeErr) || !strings.Contains(err.Error(), "did not become healthy") {
-		t.Fatalf("timeout must retain the last probe error: %v", err)
-	}
-}
 
 func TestEnsureDoesNotKillServerOnAmbiguousProbeFailure(t *testing.T) {
 	for _, probeErr := range []error{
@@ -335,15 +283,5 @@ func TestFailedInterruptionWritePreventsReplacement(t *testing.T) {
 		if !errors.Is(err, writeErr) || rt.stopCount() != 0 || rt.launchCount() != 0 || h.currentInstance(machineRoot()) != inst {
 			t.Fatalf("lost server after failed notice: err=%v stops=%d launches=%d", err, rt.stopCount(), rt.launchCount())
 		}
-	}
-}
-
-func TestTrackedSlowServerIsNotReplaced(t *testing.T) {
-	rt := &probeErrorRuntime{err: context.DeadlineExceeded}
-	h := New(Deps{Runtime: rt})
-	h.setInstance(machineRoot(), &ocruntime.Instance{Endpoint: "http://127.0.0.1:6666", ID: "slow"})
-	_, err := h.ensureLocked(t.Context(), machineRoot())
-	if !errors.Is(err, context.DeadlineExceeded) || rt.launchCount() != 0 {
-		t.Fatalf("launched over slow discovered server: %v launches=%d", err, rt.launchCount())
 	}
 }

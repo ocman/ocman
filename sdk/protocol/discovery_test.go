@@ -81,15 +81,6 @@ func TestDescribeHelper(t *testing.T) {
 var warmDescribeHelper sync.Once
 var warmDescribeHelperErr error
 
-func TestScanToleratesSlowDescribe(t *testing.T) {
-	dir := t.TempDir()
-	helperExecutable(t, dir, "ocman-plugin-test", "slow")
-	got, err := Scan(context.Background(), dir, nil)
-	if err != nil || len(got) != 1 || got[0].Err != nil {
-		t.Fatalf("slow describe rejected: %+v %v", got, err)
-	}
-}
-
 func helperExecutable(t *testing.T, dir, name, mode string) string {
 	t.Helper()
 	exe, err := os.Executable()

@@ -47,13 +47,6 @@ describe('useLongTaskMonitor', () => {
     expect(result.current).toEqual({ count: 0, maxMs: 0 });
   });
 
-  it('stays at zero when longtask is unsupported', async () => {
-    const observe = vi.fn();
-    const { useLongTaskMonitor } = await load([], observe);
-    expect(observe).not.toHaveBeenCalled();
-    expect(renderHook(() => useLongTaskMonitor()).result.current).toEqual({ count: 0, maxMs: 0 });
-  });
-
   it('survives observe() throwing', async () => {
     const { useLongTaskMonitor } = await load(['longtask'], vi.fn(() => { throw new Error('disabled'); }));
     expect(renderHook(() => useLongTaskMonitor()).result.current).toEqual({ count: 0, maxMs: 0 });

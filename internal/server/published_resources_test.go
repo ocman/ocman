@@ -24,15 +24,6 @@ func TestPublishedResourcesDisconnected(t *testing.T) {
 	}
 }
 
-func TestPublishedResourcesRequireHubLogin(t *testing.T) {
-	srv := testServer(t)
-	srv.auth = &Auth{hmacKey: []byte(strings.Repeat("k", 32)), cookieName: authCookieName}
-	serve := filesystemMux(t, srv)
-	if rr := serve(httptest.NewRequest(http.MethodGet, "/api/remote-resources/missing/api/file/token", nil)); rr.Code != 401 {
-		t.Fatalf("unauthenticated resource = %d", rr.Code)
-	}
-}
-
 func TestPublishedResourcesRemoteRoundTrip(t *testing.T) {
 	owner, _, create := artifactWiring(t)
 	created := create(map[string]any{

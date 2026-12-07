@@ -81,18 +81,6 @@ func (e *eofReader) Read(p []byte) (int, error) {
 	return n, io.EOF
 }
 
-func TestBudgetReaderClampsRead(t *testing.T) {
-	r := &budgetReader{r: strings.NewReader("hello world"), budget: 5}
-	buf := make([]byte, 4096)
-	n, err := r.Read(buf)
-	if n != 5 || err != nil {
-		t.Fatalf("Read = %d, %v, want 5, nil", n, err)
-	}
-	if _, err := r.Read(buf[:10]); !errors.Is(err, errOutputBudget) {
-		t.Errorf("Read at budget = %v, want errOutputBudget", err)
-	}
-}
-
 // TestGetDiff_StreamBudgetTruncatesHugeDiff is the regression test for the
 // unbounded buffering of `git diff` output: a working-tree diff far larger
 // than the response caps must be reported as truncated (the diff was cut

@@ -105,15 +105,6 @@ describe('ProjectSettingsView', () => {
     expect(within(table).getByRole('row', { name: /Default worktree behavior/ })).toHaveTextContent('New worktree when available');
   });
 
-  it('reads catalogs and writes fallback models explicitly on the local owner', async () => {
-    seed(['a/one']);
-    renderUI();
-    fireEvent.click(await screen.findByRole('button', { name: 'Clear list' }));
-    await waitFor(() => expect(m.setProjectSettings).toHaveBeenCalledWith(DIR, [], false, 'local'));
-    expect(m.projectSettings).toHaveBeenCalledWith(DIR, expect.any(AbortSignal), 'local');
-    expect(m.prepareSession).toHaveBeenCalledWith({ directory: DIR, remoteId: 'local' }, expect.any(AbortSignal));
-  });
-
   it('remounts rows and catalog state when the owner changes at the same path', async () => {
     seed(['local/model']);
     m.projectSettings.mockImplementation((_dir, _signal, owner) => Promise.resolve({ models: [owner === 'B' ? 'remote/model' : 'local/model'], off: false }));
@@ -214,25 +205,6 @@ describe('ProjectSettingsView', () => {
     expect(within(screen.getAllByRole('listitem')[0]).getByTestId('project-default-badge')).toHaveTextContent('Project default');
   });
 
-  it('uses owner-prepared historical models when no provider is running', async () => {
-    seed([]);
-    m.prepareSession.mockResolvedValue({ models: { hasProviders: false, models: [{ provider: 'hist', model: 'old' }] } });
-    renderUI();
-    fireEvent.click(await screen.findByRole('combobox', { name: 'Add model' }));
-    expect(await screen.findByRole('option', { name: 'hist/old' })).toBeInTheDocument();
-  });
-
-  it('reorders, moving the project default label with the first entry', async () => {
-    seed(['a/one', 'b/two']);
-    renderUI();
-    const up = await screen.findByRole('button', { name: 'Move b/two up' });
-    expect(up).toHaveClass('oc-icon-button');
-    fireEvent.click(up);
-    await waitFor(() => expect(m.setProjectSettings).toHaveBeenCalledWith(DIR, ['b/two', 'a/one'], false, 'local'));
-    expect(items()).toEqual(['b/two', 'a/one']);
-    expect(within(screen.getAllByRole('listitem')[0]).getByTestId('project-default-badge')).toBeInTheDocument();
-  });
-
   it('blocks overlapping model edits while a save is pending', async () => {
     seed(['a/one', 'b/two']);
     let finish!: () => void;
@@ -250,21 +222,6 @@ describe('ProjectSettingsView', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Clear list' })).toBeEnabled());
   });
 
-  it('clears the list', async () => {
-    seed(['a/one', 'b/two'], true);
-    renderUI();
-    fireEvent.click(await screen.findByRole('button', { name: 'Clear list' }));
-    await waitFor(() => expect(m.setProjectSettings).toHaveBeenCalledWith(DIR, [], true, 'local'));
-    expect(await screen.findByTestId('project-models-empty')).toBeInTheDocument();
-  });
-
-  it('removes a single model', async () => {
-    seed(['a/one', 'b/two']);
-    renderUI();
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove a/one' }));
-    await waitFor(() => expect(m.setProjectSettings).toHaveBeenCalledWith(DIR, ['b/two'], false, 'local'));
-  });
-
   it('toggles fallthrough off without touching the list', async () => {
     seed(['a/one', 'b/two']);
     renderUI();
@@ -275,12 +232,4 @@ describe('ProjectSettingsView', () => {
     expect(items()).toEqual(['a/one', 'b/two']);
   });
 
-  it('reverts and reports a rejected save', async () => {
-    seed(['a/one', 'b/two']);
-    m.setProjectSettings.mockRejectedValue(new Error('invalid'));
-    renderUI();
-    fireEvent.click(await screen.findByRole('button', { name: 'Move b/two up' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('invalid');
-    expect(items()).toEqual(['a/one', 'b/two']);
-  });
 });

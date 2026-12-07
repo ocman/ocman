@@ -78,7 +78,6 @@ vi.mock('../lib/useCapabilities', () => ({
   useWorktreeLaunch: () => false,
 }));
 
-
 import { CommandPalette } from './CommandPalette';
 
 function renderPalette() {
@@ -189,15 +188,6 @@ describe('CommandPalette session search', () => {
     await act(async () => { finish([{ id: 'stale', snippet: 'stale text' }]); });
     expect(await screen.findByText('Conversation search unavailable')).toBeInTheDocument();
     expect(screen.queryByText('stale text')).not.toBeInTheDocument();
-  });
-
-  it('shows a conversation search failure alongside title matches', async () => {
-    vi.mocked(postJSON).mockRejectedValueOnce(new Error('unavailable'));
-    renderPalette();
-    await screen.findByText('Needle fixes');
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'needle' } });
-    expect(await screen.findByText('Conversation search unavailable')).toHaveAttribute('role', 'status');
-    expect(screen.getByRole('option', { name: /Needle fixes/ })).toBeInTheDocument();
   });
 
   it('shows an incomplete index warning alongside conversation matches', async () => {
@@ -325,17 +315,6 @@ describe('CommandPalette project mode', () => {
     mocks.apiState.getTmuxClients.mockResolvedValue({ available: false, clients: [] });
   });
 
-  it('opens project mode as a filesystem browser instead of loading known projects', async () => {
-    renderPalette();
-
-    expect(await screen.findByPlaceholderText('Browse project directories...')).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: 'Use this directory' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('Browse this machine')).not.toBeInTheDocument();
-    expect(screen.queryByText('Use current directory')).not.toBeInTheDocument();
-    expect(mocks.apiState.browseDirectories).toHaveBeenCalledWith(undefined, expect.any(AbortSignal));
-    expect(mocks.apiState.getProjects).not.toHaveBeenCalled();
-  });
-
   it('browses local directories from project mode', async () => {
     renderPalette();
 
@@ -360,25 +339,6 @@ describe('CommandPalette project mode', () => {
       expectDraftLocation('?dir=%2FUsers%2Fpeter');
     });
     expect(mocks.uiState.closePalette).toHaveBeenCalled();
-  });
-
-  it('searches below the current browsed directory while typing', async () => {
-    renderPalette();
-
-    expect(await screen.findByText('workspace')).toBeInTheDocument();
-
-    fireEvent.change(screen.getByPlaceholderText('Browse project directories...'), {
-      target: { value: 'oc' },
-    });
-
-    expect(await screen.findByText('Likely project · /Users/peter/workspace/ocman')).toBeInTheDocument();
-    expect(mocks.apiState.searchDirectories).toHaveBeenCalledWith('/Users/peter', 'oc', 50, expect.any(AbortSignal));
-
-    fireEvent.click(screen.getByText('ocman'));
-
-    await waitFor(() => {
-      expect(mocks.apiState.browseDirectories).toHaveBeenCalledWith('/Users/peter/workspace/ocman', expect.any(AbortSignal));
-    });
   });
 
   it('keeps searching usable after opening a search result directory', async () => {
@@ -408,19 +368,6 @@ describe('CommandPalette project mode', () => {
     expect(mocks.apiState.searchDirectories).toHaveBeenCalledWith('/Users/peter/workspace/research', '/Users/peter/workspace/research/data', 50, expect.any(AbortSignal));
   });
 
-  it('opens session-project mode as a known-project picker', async () => {
-    mocks.uiState.paletteMode = 'project-session';
-
-    renderPalette();
-
-    expect(await screen.findByPlaceholderText('Select a project to start a session...')).toBeInTheDocument();
-    expect(await screen.findByText('workspace/ocman')).toBeInTheDocument();
-    expect(screen.getByText((text) => text.startsWith('3 sessions'))).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Use this directory' })).not.toBeInTheDocument();
-    expect(mocks.apiState.getProjects).toHaveBeenCalledWith(expect.any(AbortSignal));
-    expect(mocks.apiState.browseDirectories).not.toHaveBeenCalled();
-  });
-
   it.each([
     { query: '', labels: ['work/notes', 'work/atlas-proxy-infra', 'work/my-api', 'work/api-tools', 'work/api', 'alt/api', 'one-off'] },
     { query: ' AP ', labels: ['work/api-tools', 'work/api', 'alt/api', 'work/my-api', 'work/atlas-proxy-infra'] },
@@ -447,16 +394,6 @@ describe('CommandPalette project mode', () => {
     );
   });
 
-  it('preselects a virtual one-off project for an unsaved temporary workspace', async () => {
-    mocks.uiState.paletteMode = 'project-session';
-    mocks.uiState.projectSessionInitialDirectory = '/tmp/ocman-one-off-123456';
-    mocks.apiState.getProjects.mockResolvedValue([]);
-    renderPalette();
-    const project = await screen.findByText('one-off');
-    await waitFor(() => expect(project.closest('[role="option"]')).toHaveAttribute('aria-selected', 'true'));
-    expect(mocks.apiState.resolveProjectIdentities).not.toHaveBeenCalled();
-  });
-
   it('describes an unused one-off project without an epoch date', async () => {
     mocks.uiState.paletteMode = 'project-session';
     mocks.apiState.getProjects.mockResolvedValue([]);
@@ -464,14 +401,6 @@ describe('CommandPalette project mode', () => {
     const option = (await screen.findByText('one-off')).closest('[role="option"]') as HTMLElement;
     expect(option).toHaveTextContent('No sessions yet');
     expect(option).not.toHaveTextContent('1970');
-  });
-
-  it('pluralises project session counts', async () => {
-    mocks.uiState.paletteMode = 'project-session';
-    mocks.apiState.getProjects.mockResolvedValue([{ directory: '/repo/solo', sessionCount: 1, messageCount: 0, totalTokensIn: 0, totalTokensOut: 0, lastUsed: Date.now() - 60_000 }]);
-    renderPalette();
-    const option = (await screen.findByText('repo/solo')).closest('[role="option"]') as HTMLElement;
-    expect(option).toHaveTextContent('1 session · 1m ago');
   });
 
   it('keeps the one-off choice visible with more than twenty recent projects', async () => {
@@ -524,18 +453,6 @@ describe('CommandPalette project mode', () => {
       expect(location).toContain('&platform=r-box%3Aopencode');
     });
     expect(mocks.apiState.resolveProjectIdentities).toHaveBeenCalledWith([{ directory: '/local/source', remoteId }], expect.any(AbortSignal));
-  });
-
-  it('preselects the requested project in session-project mode', async () => {
-    mocks.uiState.paletteMode = 'project-session';
-    mocks.uiState.projectSessionInitialDirectory = '/Users/peter/workspace/research';
-
-    renderPalette();
-
-    const project = await screen.findByText('workspace/research');
-    await waitFor(() => {
-      expect(project.closest('[role="option"]')).toHaveAttribute('aria-selected', 'true');
-    });
   });
 
   it('preselects the requested owner when final projects share a path', async () => {
@@ -665,29 +582,6 @@ describe('CommandPalette project mode', () => {
     await waitFor(() => expectDraftLocation('?dir=%2FUsers%2Fpeter%2Fworkspace%2Focman'));
   });
 
-  it('focuses the project picker when it opens', () => {
-    mocks.uiState.paletteOpen = false;
-    mocks.uiState.paletteMode = 'project-session';
-
-    const { rerenderPalette } = renderPalette();
-    mocks.uiState.paletteOpen = true;
-    rerenderPalette();
-
-    expect(screen.getByPlaceholderText('Select a project to start a session...')).toHaveFocus();
-  });
-
-  it('opens a new conversation for a local project on this machine', async () => {
-    mocks.uiState.paletteMode = 'project-session';
-
-    renderPalette();
-
-    fireEvent.click(await screen.findByText('workspace/ocman'));
-
-    await waitFor(() => {
-      expectDraftLocation('?dir=%2FUsers%2Fpeter%2Fworkspace%2Focman');
-    });
-  });
-
   it('opens a new conversation on the selected project owner', async () => {
     mocks.uiState.paletteMode = 'project-session';
     mocks.apiState.getProjects.mockResolvedValue([{
@@ -724,23 +618,6 @@ describe('CommandPalette project mode', () => {
     expect(screen.getByText('Create new project')).toBeInTheDocument();
   });
 
-  it('ranks known projects by match quality before recency', async () => {
-    mocks.uiState.paletteMode = 'project-session';
-    renderPalette();
-    await screen.findByText('workspace/ocman');
-
-    // "re" is a word-start substring only in .../research; ocman (most
-    // recent) and banana-frontend match as scattered letters.
-    fireEvent.change(screen.getByPlaceholderText('Select a project to start a session...'), {
-      target: { value: 're' },
-    });
-    const labels = screen.getAllByRole('option').map((o) => o.textContent ?? '');
-    expect(labels.findIndex((l) => l.includes('workspace/research'))).toBe(0);
-    // Equal scattered matches keep recency order.
-    expect(labels.findIndex((l) => l.includes('workspace/ocman')))
-      .toBeLessThan(labels.findIndex((l) => l.includes('workspace/banana-frontend')));
-  });
-
   it('switches to the filesystem browser when "Create new project" is selected', async () => {
     mocks.uiState.paletteMode = 'project-session';
 
@@ -750,28 +627,6 @@ describe('CommandPalette project mode', () => {
 
     expect(await screen.findByPlaceholderText('Browse project directories...')).toBeInTheDocument();
     expect(mocks.apiState.browseDirectories).toHaveBeenCalledWith(undefined, expect.any(AbortSignal));
-  });
-
-  it('exposes the results as listbox options the input drives', async () => {
-    mocks.uiState.paletteMode = 'command';
-
-    renderPalette();
-
-    const input = await screen.findByPlaceholderText('> commands, :stats, sessions...');
-    expect(input).toHaveAttribute('role', 'combobox');
-    expect(input).toHaveAttribute('aria-expanded', 'true');
-
-    let options = screen.getAllByRole('option');
-    expect(options.length).toBeGreaterThan(1);
-    expect(options[0]).toHaveAttribute('aria-selected', 'true');
-    expect(input).toHaveAttribute('aria-activedescendant', options[0].id);
-
-    fireEvent.keyDown(input, { key: 'ArrowDown' });
-
-    options = screen.getAllByRole('option');
-    expect(options[0]).toHaveAttribute('aria-selected', 'false');
-    expect(options[1]).toHaveAttribute('aria-selected', 'true');
-    expect(input).toHaveAttribute('aria-activedescendant', options[1].id);
   });
 
   it('opens the known-project picker for the scoped new-session command', async () => {

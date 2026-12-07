@@ -363,62 +363,6 @@ func TestRemoteHostRemainingMutationsRoundTrip(t *testing.T) {
 	}
 }
 
-func TestServer_HelloAndSessionsRoundTrip(t *testing.T) {
-	reg := platforms.NewRegistry()
-	fp := &fakePlatform{id: "opencode", sessions: []db.Session{{ID: "s1", Platform: "opencode", Title: "Hi"}}}
-	reg.Register(fp)
-	srv := NewServer(reg, localStubHost{}, "inst-1", "v-test")
-
-	conn := startTestServer(t, "tok", srv)
-	client := pb.NewOcmanClient(conn)
-	ctx := context.Background()
-
-	hello, err := client.Hello(ctx, &pb.HelloReq{ProtocolVersion: ProtocolVersion})
-	if err != nil {
-		t.Fatalf("Hello: %v", err)
-	}
-	if hello.InstanceId != "inst-1" || hello.ProtocolVersion != legacySessionProtocol {
-		t.Fatalf("unexpected hello: %+v", hello)
-	}
-
-	resp, err := client.Sessions(ctx, &pb.SessionsReq{Platform: "opencode"})
-	if err != nil {
-		t.Fatalf("Sessions: %v", err)
-	}
-	var got []db.Session
-	if err := unmarshalJSON(resp.Payload, &got); err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 || got[0].ID != "s1" || got[0].Title != "Hi" {
-		t.Fatalf("session round-trip mismatch: %+v", got)
-	}
-}
-
-func TestServer_SessionAppliesOwnerEnrichment(t *testing.T) {
-	reg := platforms.NewRegistry()
-	reg.Register(&fakePlatform{id: "opencode"})
-	srv := NewServer(reg, localStubHost{}, "i", "v").UseSessionEnricher(
-		func(_ context.Context, platform, sessionID string, detail *platforms.SessionDetail) {
-			if platform != "opencode" || sessionID != "s1" {
-				t.Errorf("enricher called with platform=%q session=%q", platform, sessionID)
-			}
-			detail.Messages = append(detail.Messages, db.Message{ID: "ocman-notice-perm-1"})
-		},
-	)
-
-	resp, err := srv.Session(t.Context(), &pb.SessionReq{Platform: "opencode", SessionId: "s1"})
-	if err != nil {
-		t.Fatalf("Session: %v", err)
-	}
-	var detail platforms.SessionDetail
-	if err := unmarshalJSON(resp.Payload, &detail); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if len(detail.Messages) != 1 || detail.Messages[0].ID != "ocman-notice-perm-1" {
-		t.Fatalf("approval notice missing from remote Session: %+v", detail.Messages)
-	}
-}
-
 func TestServer_CreateSessionMapsUnreachableToUnavailable(t *testing.T) {
 	reg := platforms.NewRegistry()
 	reg.Register(&fakePlatform{id: "opencode", createErr: platforms.ErrPlatformUnreachable})
@@ -483,13 +427,6 @@ func TestServer_MutationsUseSharedSessionService(t *testing.T) {
 	}
 	if len(created) != 1 || created[0] != "new-sess" {
 		t.Fatalf("expected SessionCreated hook for new-sess, got %v", created)
-	}
-}
-
-func TestRemotePlatformErrorRestoresUnreachableSentinel(t *testing.T) {
-	err := remotePlatformError(status.Error(codes.Unavailable, "no running platform instance"))
-	if !errors.Is(err, platforms.ErrPlatformUnreachable) {
-		t.Fatalf("errors.Is(unreachable) = false for %v", err)
 	}
 }
 

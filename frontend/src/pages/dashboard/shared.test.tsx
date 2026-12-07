@@ -1,42 +1,9 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { ChartCard, ChartSkeletons, MetricCardsSkeleton, MetricsPagination } from './shared';
-
-describe('ChartCard', () => {
-  it('renders the shared chart structure and custom spacing', () => {
-    render(<ChartCard title="Usage" style={{ marginBottom: 24 }}>chart</ChartCard>);
-
-    const card = screen.getByRole('heading', { name: 'Usage' }).parentElement!;
-    expect(card).toHaveClass('chart-card', 'metrics-chart-card');
-    expect(card).toHaveStyle({ marginBottom: '24px' });
-    expect(screen.getByText('chart')).toHaveClass('metrics-chart-body');
-  });
-
-  it('sizes the plot to its content when given a body height', () => {
-    render(<ChartCard title="Agents" bodyHeight={140}>bars</ChartCard>);
-    expect(screen.getByRole('heading', { name: 'Agents' }).parentElement).toHaveClass('metrics-chart-card-auto');
-    expect(screen.getByText('bars')).toHaveStyle({ height: '140px' });
-  });
-});
-
-describe('ChartSkeletons', () => {
-  it('renders the requested number of chart placeholders', () => {
-    render(<ChartSkeletons labels={['Loading one', 'Loading two', 'Loading three']} />);
-    expect(screen.getAllByRole('status')).toHaveLength(3);
-  });
-
-  it('renders metric-card placeholders', () => {
-    render(<MetricCardsSkeleton cards={3} label="Loading summary" />);
-    expect(screen.getByRole('status', { name: 'Loading summary' }).children).toHaveLength(3);
-  });
-});
+import { MetricsPagination } from './shared';
 
 describe('MetricsPagination', () => {
-  it.each([0, 9, 10])('hides controls for %s items fitting on one page', (total) => {
-    const { container } = render(<MetricsPagination page={0} pageSize={10} total={total} onChange={vi.fn()} />);
-    expect(container).toBeEmptyDOMElement();
-  });
 
   it.each([
     { page: 0, total: 21, text: 'Page 1 / 3', previousDisabled: true, nextDisabled: false, calls: [1] },

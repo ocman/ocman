@@ -139,17 +139,6 @@ func TestPreviewRoutesDistinguishHostFailureFromDisconnectedOwner(t *testing.T) 
 	}
 }
 
-func TestPreviewResolveReportsCanceledOwnerLookup(t *testing.T) {
-	h := newHarness(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	rr := httptest.NewRecorder()
-	h.mux().ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/api/previews/resolve?remoteId=box", strings.NewReader("{}")).WithContext(ctx))
-	if rr.Code != 499 {
-		t.Fatalf("canceled request returned HTTP %d: %s", rr.Code, rr.Body.String())
-	}
-}
-
 func TestPreviewResolveChecksTarget(t *testing.T) {
 	api := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/status") {

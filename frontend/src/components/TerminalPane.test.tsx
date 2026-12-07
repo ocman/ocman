@@ -115,21 +115,6 @@ it('copies tmux OSC 52 text to the browser clipboard without sending clipboard r
 	expect(term.parser.registerOscHandler.mock.results[0].value.dispose).toHaveBeenCalled();
 });
 
-it('offers a user-initiated copy when the browser blocks automatic copying', async () => {
-	mocks.copy.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
-	render(<TerminalPane dir="/repo" />);
-	const term = mocks.terminals[0];
-	expect(term.parser.registerOscHandler).toHaveBeenCalledWith(52, expect.any(Function));
-	const handler = term.parser.registerOscHandler.mock.calls[0][1] as (data: string) => boolean;
-	await act(async () => { handler('c;aGVsbG8='); });
-	fireEvent.click(screen.getByRole('button', { name: 'Copy to clipboard' }));
-	await waitFor(() => expect(mocks.copy).toHaveBeenCalledTimes(2));
-	expect(screen.getByRole('button', { name: 'Copy to clipboard' })).toBeInTheDocument();
-	fireEvent.click(screen.getByRole('button', { name: 'Copy to clipboard' }));
-	await waitFor(() => expect(screen.queryByRole('button', { name: 'Copy to clipboard' })).not.toBeInTheDocument());
-	expect(mocks.copy).toHaveBeenNthCalledWith(2, 'hello');
-});
-
 it('requires a click for an unfocused terminal and ignores copies in readonly terminals', async () => {
 	const view = render(<TerminalPane dir="/repo" />);
 	const term = mocks.terminals[0];

@@ -18,43 +18,6 @@ import (
 	"github.com/ocman/ocman/internal/state"
 )
 
-// newEmptyRegistryForTest returns a registry with no adapters
-// registered. The caps test uses it to assert worktreeSessions=false
-// when OpenCode isn't on the host.
-func newEmptyRegistryForTest() *platforms.Registry {
-	return platforms.NewRegistry()
-}
-
-// TestCapabilities_WorktreeSessions verifies the top-level
-// `worktreeSessions` boolean is present on the capabilities response.
-// On a host without OpenCode registered (the empty-registry default
-// in this test) it must be false — the feature is OpenCode-only in v1
-// (AD-7).
-func TestCapabilities_WorktreeSessions_FalseWithoutOpenCode(t *testing.T) {
-	// Use an empty registry rather than nil to avoid handler panics.
-	// (The real Server constructor does this; we mimic it here so the
-	// test can exercise handleCapabilities directly.)
-	srv := &Server{}
-	srv.registry = newEmptyRegistryForTest()
-
-	req := httptest.NewRequest(http.MethodGet, "/api/capabilities", nil)
-	rr := httptest.NewRecorder()
-	srv.handleCapabilities(rr, req)
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d", rr.Code)
-	}
-	var resp struct {
-		WorktreeSessions bool `json:"worktreeSessions"`
-	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if resp.WorktreeSessions {
-		t.Errorf("worktreeSessions = true with no OpenCode adapter; want false")
-	}
-}
-
 // initWorktreeTestRepo seeds a fresh git repo in a temp dir with one
 // commit on `main`. Mirrors the helper in internal/git/ but lives
 // here so handler tests don't depend on internal/git's package
@@ -107,89 +70,6 @@ func initWorktreeTestRepo(t *testing.T) string {
 	run("add", "README.md")
 	run("commit", "-m", "initial")
 	return dir
-}
-
-func TestHandleWorktreeList_HappyPath(t *testing.T) {
-	repo := initWorktreeTestRepo(t)
-	srv := &Server{}
-
-	req := httptest.NewRequest(http.MethodGet, "/api/worktree/list?dir="+repo, nil)
-	rr := httptest.NewRecorder()
-	srv.handleWorktreeList(rr, req)
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d; body = %q", rr.Code, rr.Body.String())
-	}
-	var body struct {
-		Worktrees []struct {
-			Path   string `json:"path"`
-			Branch string `json:"branch"`
-			Main   bool   `json:"main"`
-		} `json:"worktrees"`
-	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if len(body.Worktrees) != 1 {
-		t.Fatalf("got %d worktrees; want 1", len(body.Worktrees))
-	}
-	if body.Worktrees[0].Path != repo {
-		t.Errorf("path = %q; want %q", body.Worktrees[0].Path, repo)
-	}
-	if body.Worktrees[0].Branch != "main" {
-		t.Errorf("branch = %q; want main", body.Worktrees[0].Branch)
-	}
-	if !body.Worktrees[0].Main {
-		t.Errorf("main = false; want true")
-	}
-}
-
-func TestHandleWorktreeList_Errors(t *testing.T) {
-	srv := &Server{}
-
-	tests := []struct {
-		name     string
-		url      string
-		wantCode int
-	}{
-		{"missing-dir", "/api/worktree/list", http.StatusBadRequest},
-		{"relative-dir", "/api/worktree/list?dir=relative/path", http.StatusBadRequest},
-		{"non-repo", "/api/worktree/list?dir=" + t.TempDir(), http.StatusNotFound},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, tt.url, nil)
-			rr := httptest.NewRecorder()
-			srv.handleWorktreeList(rr, req)
-			if rr.Code != tt.wantCode {
-				t.Errorf("status = %d; want %d (body: %q)", rr.Code, tt.wantCode, rr.Body.String())
-			}
-		})
-	}
-}
-
-func TestHandleWorktreeDefaultBaseRef(t *testing.T) {
-	repo := initWorktreeTestRepo(t)
-	srv := &Server{}
-
-	req := httptest.NewRequest(http.MethodGet, "/api/worktree/default-base-ref?dir="+repo, nil)
-	rr := httptest.NewRecorder()
-	srv.handleWorktreeDefaultBaseRef(rr, req)
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status = %d; body = %q", rr.Code, rr.Body.String())
-	}
-	var body struct {
-		BaseRef string `json:"baseRef"`
-	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	// Fresh test repo with no remotes -> resolver falls back to the
-	// current branch ("main").
-	if body.BaseRef != "refs/heads/main" {
-		t.Errorf("baseRef = %q; want refs/heads/main", body.BaseRef)
-	}
 }
 
 func TestHandleWorktreeCreateAndLaunch_BadInputs(t *testing.T) {

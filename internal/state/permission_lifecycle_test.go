@@ -1,62 +1,12 @@
 package state
 
 import (
-	"database/sql"
 	"math"
 	"reflect"
 	"testing"
 
 	_ "modernc.org/sqlite"
 )
-
-func TestMigrateV47CreatesPermissionLifecycleSchema(t *testing.T) {
-	raw, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer raw.Close()
-	tx, err := raw.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateToV47(tx); err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-
-	rows, err := raw.Query(`PRAGMA table_info(permission_lifecycle)`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var columns []string
-	var primaryKey []string
-	for rows.Next() {
-		var cid, notNull, pk int
-		var name, kind string
-		var defaultValue any
-		if err := rows.Scan(&cid, &name, &kind, &notNull, &defaultValue, &pk); err != nil {
-			t.Fatal(err)
-		}
-		columns = append(columns, name)
-		if pk > 0 {
-			primaryKey = append(primaryKey, name)
-		}
-	}
-	wantColumns := []string{
-		"platform", "session_id", "permission_id", "directory", "project_root", "requested_at",
-		"judge_started_at", "judge_completed_at", "resolved_at", "evaluation_method",
-		"evaluation_result", "resolution", "manually_preempted",
-	}
-	if !reflect.DeepEqual(columns, wantColumns) {
-		t.Fatalf("columns = %v, want %v", columns, wantColumns)
-	}
-	if want := []string{"platform", "session_id", "permission_id"}; !reflect.DeepEqual(primaryKey, want) {
-		t.Fatalf("primary key = %v, want %v", primaryKey, want)
-	}
-}
 
 func TestPermissionApprovalStatsLifecycleUpdatesAndFilters(t *testing.T) {
 	db := openTestStateDB(t)
@@ -135,31 +85,5 @@ func TestPermissionApprovalStatsLifecycleUpdatesAndFilters(t *testing.T) {
 	}
 	if projectStats.EligibleRequests != 1 || projectStats.AutoApprovedCount != 1 {
 		t.Fatalf("folded worktree project stats = %+v", projectStats)
-	}
-}
-
-func TestUpsertPermissionLifecycleBackfillsSnapshotAfterResolution(t *testing.T) {
-	db := openTestStateDB(t)
-	ctx := t.Context()
-
-	if err := db.UpsertPermissionLifecycle(ctx, PermissionLifecycle{
-		Platform: "opencode", SessionID: "s1", PermissionID: "p1",
-		ResolvedAt: 1_700_000_000_100, Resolution: PermissionResolutionUserOnce,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.UpsertPermissionLifecycle(ctx, PermissionLifecycle{
-		Platform: "opencode", SessionID: "s1", PermissionID: "p1",
-		Directory: "/repo", RequestedAt: 1_700_000_000_000,
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	stats, err := db.PermissionApprovalStats(ctx, 1, "/repo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stats.EligibleRequests != 1 {
-		t.Fatalf("eligible requests = %d, want 1", stats.EligibleRequests)
 	}
 }

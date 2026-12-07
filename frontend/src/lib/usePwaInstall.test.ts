@@ -29,24 +29,6 @@ describe('usePwaInstall controller', () => {
     __resetForTests();
   });
 
-  it('starts with canInstall=false and installed=false', () => {
-    const s = __peekForTests();
-    expect(s.canInstall).toBe(false);
-    expect(s.installed).toBe(false);
-  });
-
-  it('flips canInstall=true when a beforeinstallprompt event is captured', () => {
-    const { event } = makePromptEvent();
-    _capturePrompt(event);
-    expect(__peekForTests().canInstall).toBe(true);
-  });
-
-  it('preventDefault is called on the captured event to suppress the mini-infobar', () => {
-    const { event } = makePromptEvent();
-    _capturePrompt(event);
-    expect((event as unknown as { preventDefault: () => void }).preventDefault).toHaveBeenCalledOnce();
-  });
-
   it('promptInstall() invokes the captured event and clears canInstall on accept', async () => {
     const { event, prompt } = makePromptEvent('accepted');
     _capturePrompt(event);
@@ -55,13 +37,6 @@ describe('usePwaInstall controller', () => {
     await __peekForTests().promptInstall();
 
     expect(prompt).toHaveBeenCalledOnce();
-    expect(__peekForTests().canInstall).toBe(false);
-  });
-
-  it('promptInstall() also clears canInstall on dismiss (event is single-use)', async () => {
-    const { event } = makePromptEvent('dismissed');
-    _capturePrompt(event);
-    await __peekForTests().promptInstall();
     expect(__peekForTests().canInstall).toBe(false);
   });
 

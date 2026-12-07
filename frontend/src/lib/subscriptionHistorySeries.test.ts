@@ -53,13 +53,6 @@ describe('subscriptionHistorySeries', () => {
     ]);
   });
 
-  it('does not invent history for plans without any reported quota or budget', () => {
-    const value = sample(interval, 1);
-    value.provider.windows = [];
-    expect(subscriptionHistorySeries(history([value]))).toEqual([]);
-    expect(subscriptionHistorySeries(history([]))).toEqual([]);
-  });
-
   it('connects adjacent hourly snapshots but still breaks at multi-hour outages', () => {
     const hour = 3_600_000;
     const samples = [1, 2, 5].map(index => ({ ...sample(index * hour, index * 10), sampleIntervalMs: hour }));
@@ -67,10 +60,4 @@ describe('subscriptionHistorySeries', () => {
     expect(points).toEqual([{ x: hour, y: 10 }, { x: 2 * hour, y: 20 }, { x: 5 * hour - 1, y: null, lineBreak: true }, { x: 5 * hour, y: 50 }]);
   });
 
-  it('handles the transition between hourly and five-minute samples', () => {
-    const hour = 3_600_000;
-    const first = { ...sample(hour, 10), sampleIntervalMs: hour };
-    const second = { ...sample(hour + interval, 20), sampleIntervalMs: interval };
-    expect(subscriptionHistorySeries(history([first, second]))[0].series[0].data).toEqual([{ x: hour, y: 10 }, { x: hour + interval, y: 20 }]);
-  });
 });

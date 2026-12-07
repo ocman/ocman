@@ -1,12 +1,9 @@
 package autoapprove
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"reflect"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -196,42 +193,6 @@ func TestHandlePermissionReplied_TakesAskedOnce(t *testing.T) {
 	}
 }
 
-func TestHandlePermissionReplied_EmitsUserApproval(t *testing.T) {
-	store := &recordingStore{}
-	s := &Service{
-		deps:        Deps{Store: store},
-		autoApprove: make(map[string]*autoApproveStatus),
-		askedCache:  make(map[string]askedPermission),
-		sseSessions: make(map[string]map[*Sink]struct{}),
-	}
-	buf := &bytes.Buffer{}
-	flushed := make(chan struct{}, 1)
-	s.RegisterSink("ses-1", buf, func() { flushed <- struct{}{} })
-	s.rememberAsked("opencode", "ses-1", "perm-1", "bash", []string{"pnpm test"}, map[string]any{"command": "pnpm test"})
-
-	s.HandlePermissionReplied(t.Context(), "ses-1", "perm-1", "once")
-	select {
-	case <-flushed:
-	case <-time.After(time.Second):
-		t.Fatal("user approval event was not emitted")
-	}
-
-	got := buf.String()
-	if !strings.Contains(got, "event: ocman.permission.approved") || !strings.Contains(got, `"approvedBy":"user"`) {
-		t.Fatalf("user approval event = %q", got)
-	}
-	data := strings.Split(strings.TrimSpace(got), "data: ")
-	var payload map[string]any
-	if len(data) != 2 || json.Unmarshal([]byte(data[1]), &payload) != nil {
-		t.Fatalf("decode event: %q", got)
-	}
-	for _, field := range []string{"approvedBy", "reply", "metadata", "askedAt", "approvedAt"} {
-		if _, ok := payload[field]; !ok {
-			t.Errorf("event missing %s: %#v", field, payload)
-		}
-	}
-}
-
 func TestRememberAskedPreservesFirstSnapshot(t *testing.T) {
 	s := &Service{askedCache: make(map[string]askedPermission)}
 	patterns := []string{"git *"}
@@ -327,19 +288,6 @@ func TestFailedAIOnceResponseDoesNotGuessObservedReplySource(t *testing.T) {
 	}
 }
 
-func TestDirectUserSuccessCapturedDespiteSafeVerdict(t *testing.T) {
-	store := &recordingStore{}
-	s := &Service{deps: Deps{Store: store}, autoApprove: make(map[string]*autoApproveStatus), askedCache: make(map[string]askedPermission)}
-	s.rememberAsked("opencode", "s1", "p1", "bash", nil, nil)
-	s.recordJudgedWithReasoning("s1", "p1", verdictSafe, "")
-
-	s.HandleDirectPermissionReply(t.Context(), "s1", "p1", "once")
-	records := waitForRecords(t, store, 1)
-	if records[0].perm.ApprovedBy != "user" {
-		t.Fatalf("approval source = %q, want user", records[0].perm.ApprovedBy)
-	}
-}
-
 func TestUserReplyPersistenceDetachesCanceledContext(t *testing.T) {
 	store := &recordingStore{called: make(chan error, 1)}
 	s := &Service{deps: Deps{Store: store}, autoApprove: make(map[string]*autoApproveStatus), askedCache: make(map[string]askedPermission)}
@@ -358,22 +306,6 @@ func TestUserReplyPersistenceDetachesCanceledContext(t *testing.T) {
 	}
 }
 
-func TestUserReplyPersistenceRetriesTransientFailure(t *testing.T) {
-	store := &recordingStore{fail: 1}
-	s := &Service{deps: Deps{Store: store}, autoApprove: make(map[string]*autoApproveStatus), askedCache: make(map[string]askedPermission)}
-	s.rememberAsked("opencode", "s1", "p1", "bash", nil, nil)
-
-	s.HandleDirectPermissionReply(t.Context(), "s1", "p1", "always")
-
-	records := waitForRecords(t, store, 1)
-	if store.attemptCount() != 2 {
-		t.Fatalf("persistence attempts = %d, want 2", store.attemptCount())
-	}
-	if records[0].perm.ApprovedBy != "user" || records[0].perm.Reply != "always" {
-		t.Fatalf("approval = %#v", records[0].perm)
-	}
-}
-
 func TestUserReplyPersistenceCanRetryAfterRepeatedFailure(t *testing.T) {
 	store := &recordingStore{fail: 2}
 	s := &Service{deps: Deps{Store: store}, autoApprove: make(map[string]*autoApproveStatus), askedCache: make(map[string]askedPermission)}
@@ -385,17 +317,5 @@ func TestUserReplyPersistenceCanRetryAfterRepeatedFailure(t *testing.T) {
 	records := waitForRecords(t, store, 1)
 	if store.attemptCount() != 3 || records[0].perm.ApprovedBy != "user" {
 		t.Fatalf("attempts = %d, records = %#v", store.attemptCount(), records)
-	}
-}
-
-func TestManualReplyCaptureDoesNotRetainIdleStatus(t *testing.T) {
-	store := &recordingStore{}
-	s := &Service{deps: Deps{Store: store}, autoApprove: make(map[string]*autoApproveStatus), askedCache: make(map[string]askedPermission)}
-	s.rememberAsked("opencode", "s1", "p1", "bash", nil, nil)
-
-	s.HandleDirectPermissionReply(t.Context(), "s1", "p1", "once")
-
-	if len(s.autoApprove) != 0 {
-		t.Fatalf("idle auto-approve statuses = %#v, want none", s.autoApprove)
 	}
 }

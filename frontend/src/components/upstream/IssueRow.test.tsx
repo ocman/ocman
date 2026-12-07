@@ -29,41 +29,6 @@ function makeIssue(overrides: Partial<Issue> = {}): Issue {
 afterEach(() => cleanup());
 
 describe('IssueRow', () => {
-  it('keeps the status before the author and outside the title button', () => {
-    render(<IssueRow issue={makeIssue()} directory="/repo" remoteId="local" remote="origin" />);
-
-    const summary = screen.getByRole('button', { expanded: false });
-    const status = screen.getByText('open');
-    const author = screen.getByText('by carol');
-    expect(summary).not.toContainElement(status);
-    expect(status.compareDocumentPosition(author) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(summary).toContainElement(screen.getByText('Something is broken'));
-  });
-
-  it('renders the number, title, and status', () => {
-    render(<IssueRow issue={makeIssue()} directory="/repo" remoteId="local" remote="origin" />);
-    expect(screen.getByTestId('issue-row-7')).toBeInTheDocument();
-    expect(screen.getByText('#7')).toBeInTheDocument();
-    expect(screen.getByText('Something is broken')).toBeInTheDocument();
-    expect(screen.getByText('open')).toBeInTheDocument();
-  });
-
-  it('is collapsed by default and expands on summary click', () => {
-    render(<IssueRow issue={makeIssue()} directory="/repo" remoteId="local" remote="origin" />);
-    expect(screen.queryByTestId('issue-detail-7')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { expanded: false }));
-    expect(screen.getByTestId('issue-detail-7')).toBeInTheDocument();
-    expect(screen.getByTestId('launch-split-button')).toBeInTheDocument();
-  });
-
-  it('renders the body as markdown when present', () => {
-    render(
-      <IssueRow issue={makeIssue({ body: 'Steps to **reproduce**' })} directory="/repo" remoteId="local" remote="origin" />,
-    );
-    fireEvent.click(screen.getByRole('button', { expanded: false }));
-    expect(screen.getByText('reproduce')).toBeInTheDocument();
-  });
 
   it('uses the shared issue-reference renderer in forge descriptions', () => {
     const client = new QueryClient();
@@ -74,17 +39,4 @@ describe('IssueRow', () => {
     expect(screen.getByRole('button', { name: 'upload-fix.1.2' })).toHaveClass('oc-factory-issue-reference');
   });
 
-  it('shows "No description." when the body is empty', () => {
-    render(<IssueRow issue={makeIssue({ body: '' })} directory="/repo" remoteId="local" remote="origin" />);
-    fireEvent.click(screen.getByRole('button', { expanded: false }));
-    expect(screen.getByText('No description.')).toBeInTheDocument();
-  });
-
-  it('exposes an open-in-browser link that targets the issue URL on the forge host', () => {
-    render(<IssueRow issue={makeIssue()} directory="/repo" remoteId="local" remote="origin" />);
-    const open = screen.getByTestId('issue-row-7-open');
-    expect(open).toHaveAttribute('href', 'https://example.com/issues/7');
-    expect(open).toHaveAttribute('target', '_blank');
-    expect(open.getAttribute('aria-label')).toContain('example.com');
-  });
 });

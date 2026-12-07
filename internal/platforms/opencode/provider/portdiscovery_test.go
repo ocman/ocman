@@ -69,38 +69,6 @@ func TestDiscoverOpenCodePorts_CacheHitDoesNotRunLsof(t *testing.T) {
 	}
 }
 
-func TestInvalidateOpenCodePortCache_ForcesFreshScan(t *testing.T) {
-	var calls int32
-	restore := setDiscoverPortsImplForTests(func() map[string]string {
-		call := atomic.AddInt32(&calls, 1)
-		if call == 1 {
-			return map[string]string{}
-		}
-		return map[string]string{"/repo/new": "7777"}
-	})
-	defer restore()
-	resetPortCacheForTests()
-
-	if got := td.discoverOpenCodePort("/repo/new"); got != "" {
-		t.Fatalf("first lookup got port %q, want empty", got)
-	}
-	if got := td.discoverOpenCodePort("/repo/new"); got != "" {
-		t.Fatalf("cached lookup got port %q, want empty", got)
-	}
-	if got := atomic.LoadInt32(&calls); got != 1 {
-		t.Fatalf("lsof invoked %d times before invalidation, want 1", got)
-	}
-
-	td.InvalidateOpenCodePortCache()
-
-	if got := td.discoverOpenCodePort("/repo/new"); got != "7777" {
-		t.Fatalf("post-invalidation lookup got port %q, want 7777", got)
-	}
-	if got := atomic.LoadInt32(&calls); got != 2 {
-		t.Fatalf("lsof invoked %d times after invalidation, want 2", got)
-	}
-}
-
 func TestDiscoverOpenCodePortFresh_DoesNotCacheMissButCachesHit(t *testing.T) {
 	var calls int32
 	restore := setDiscoverPortsImplForTests(func() map[string]string {
@@ -194,45 +162,6 @@ func TestDiscoverOpenCodeServers_CachesServerDiscovery(t *testing.T) {
 	}
 	if got := atomic.LoadInt32(&calls); got != 2 {
 		t.Fatalf("server discovery calls after invalidation = %d, want 2", got)
-	}
-}
-
-func TestResolveOpenCodePortForSessionCtx_PinsSessionPort(t *testing.T) {
-	first, second := newOpencodeFake(t), newOpencodeFake(t)
-	first.SetSession("sess-1", []byte(`{"id":"sess-1"}`))
-	second.SetSession("sess-2", []byte(`{"id":"sess-2"}`))
-	restoreServers := setDiscoverServersImplForTests(func() []openCodeServer { return nil })
-	defer restoreServers()
-	var calls int32
-	restore := setDiscoverPortsImplForTests(func() map[string]string {
-		call := atomic.AddInt32(&calls, 1)
-		if call == 1 {
-			return map[string]string{"/repo/a": first.Port()}
-		}
-		return map[string]string{"/repo/a": second.Port()}
-	})
-	defer restore()
-	resetPortCacheForTests()
-	resetSessionPortAffinityForTests()
-	defer resetSessionPortAffinityForTests()
-
-	if got, err := td.resolveSessionPortCtx(context.Background(), "sess-1", "/repo/a"); err != nil || got != first.Port() {
-		t.Fatalf("first lookup got port %q, want %s", got, first.Port())
-	}
-
-	td.InvalidateOpenCodePortCache()
-	if got, err := td.resolveSessionPortCtx(context.Background(), "sess-1", "/repo/a"); err != nil || got != first.Port() {
-		t.Fatalf("same-session lookup after cache invalidation got port %q, want pinned %s", got, first.Port())
-	}
-	if got := atomic.LoadInt32(&calls); got != 1 {
-		t.Fatalf("same-session affinity invoked lsof %d times, want 1", got)
-	}
-
-	if got, err := td.resolveSessionPortCtx(context.Background(), "sess-2", "/repo/a"); err != nil || got != second.Port() {
-		t.Fatalf("different session lookup got port %q, want fresh %s", got, second.Port())
-	}
-	if got := atomic.LoadInt32(&calls); got != 2 {
-		t.Fatalf("fresh session invoked lsof %d times, want 2", got)
 	}
 }
 

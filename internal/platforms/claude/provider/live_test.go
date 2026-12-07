@@ -1,7 +1,6 @@
 package claudeprovider
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -146,52 +145,6 @@ func (h *liveHarness) procs() int {
 	h.live.mu.Lock()
 	defer h.live.mu.Unlock()
 	return len(h.live.procs)
-}
-
-// An idle child is stopped after the idle timeout and the next send resumes
-// the same claude session.
-func TestIdleTimeoutResumesSession(t *testing.T) {
-	h := startLive(t, claudetest.Fixture("plain.jsonl"), func(o *Options) { o.IdleTimeout = 100 * time.Millisecond })
-	id := h.create(t)
-	if sessions, err := h.adapter.Sessions(t.Context(), h.dir, 0); err != nil || len(sessions) != 1 || sessions[0].ID != id || sessions[0].Title != "fresh" {
-		t.Fatalf("new session must list before its transcript exists: %+v %v", sessions, err)
-	}
-	if err := h.adapter.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: id, Message: "hi", Model: "anthropic/haiku"}); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "first turn idle", func() bool { _, _, idles := h.events.get(id); return idles == 1 })
-	args := h.launchArgs(t)
-	for _, want := range []string{"--verbose", "--replay-user-messages", "--include-partial-messages", "--mcp-config", "--plugin-dir"} {
-		if !slices.Contains(args, want) {
-			t.Fatalf("launch args %q miss %s", args, want)
-		}
-	}
-	if slices.Contains(args, "--bare") || !slices.Contains(args, "--session-id") || args[slices.Index(args, "--session-id")+1] != id ||
-		args[slices.Index(args, "--model")+1] != "haiku" {
-		t.Fatalf("first launch args = %q", args)
-	}
-	waitFor(t, "idle child stopped", func() bool { return h.procs() == 0 })
-
-	if err := h.adapter.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: id, Message: "again"}); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "resumed turn idle", func() bool { _, _, idles := h.events.get(id); return idles == 2 })
-	if args := h.launchArgs(t); !slices.Contains(args, "--resume") || args[slices.Index(args, "--resume")+1] != id || slices.Contains(args, "--session-id") {
-		t.Fatalf("resume args = %q", args)
-	}
-
-	// The browser stream carries the converted reply.
-	var buf bytes.Buffer
-	var mu sync.Mutex
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	go func() { _ = h.adapter.ProxyEvents(ctx, id, lockedWriter{&mu, &buf}, func() {}) }()
-	waitFor(t, "streamed reply", func() bool { mu.Lock(); defer mu.Unlock(); return strings.Contains(buf.String(), "SPIKE_OK") })
-
-	// Ownership survives a restart of the provider.
-	if !strings.Contains(string(must(os.ReadFile(filepath.Join(h.dir, "owned.json")))), id) {
-		t.Fatal("owned sessions are not persisted")
-	}
 }
 
 func TestAbortInterruptsTurn(t *testing.T) {

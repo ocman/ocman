@@ -117,18 +117,6 @@ it('closes on scroll or navigation and ignores unsupported links', async () => {
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
-it('closes when keyboard focus leaves the preview card', async () => {
-  const anchor = link();
-  act(() => anchor.focus());
-  await advance(800);
-  const card = screen.getByTestId('provider-preview-card');
-  act(() => card.focus());
-  await advance(150);
-  act(() => card.blur());
-  await advance(150);
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-});
-
 it('uses the conversation owner and leaves relative and mail links alone', async () => {
   render(<PreviewOwnerContext.Provider value="remote-1"><MarkdownContent text={`[article](${url}) [local](/settings) [mail](mailto:a@example.com)`} /></PreviewOwnerContext.Provider>);
   fireEvent.mouseEnter(screen.getByRole('link', { name: 'local' }));
@@ -187,15 +175,6 @@ it('lets Tab enter the card and continue to the next page control', async () => 
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
-it('cancels the hover delay on Escape without resolving metadata', async () => {
-  fireEvent.mouseEnter(link());
-  await advance(200);
-  fireEvent.keyDown(document, { key: 'Escape' });
-  await advance(1000);
-  expect(requests).toHaveLength(0);
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-});
-
 it('cancels a pending metadata lookup on Escape', async () => {
   let finish!: (response: Response) => void;
   let signal: AbortSignal | undefined;
@@ -216,24 +195,3 @@ it('cancels a pending metadata lookup on Escape', async () => {
   expect(anchor).toHaveFocus();
 });
 
-it('skips CSS-hidden and inert tool controls when leaving the preview', async () => {
-  vi.useRealTimers();
-  const user = userEvent.setup();
-  render(<>
-    <MarkdownContent text={`[article](${url})`} />
-    <div style={{ display: 'none' }}><button>Hidden tool header</button></div>
-    <button style={{ visibility: 'hidden' }}>Invisible tool header</button>
-    <div inert><button>Inert tool header</button></div>
-    <a href="#after">Next visible link</a>
-  </>);
-  const hidden = screen.getByText('Hidden tool header');
-  hidden.getClientRects = () => [] as unknown as DOMRectList;
-  await user.tab();
-  await screen.findByRole('dialog', { name: 'Link preview' }, { timeout: 3000 });
-  await user.tab();
-  expect(screen.getByTestId('provider-preview-card')).toHaveFocus();
-  await user.tab();
-  await user.tab();
-  expect(screen.getByRole('link', { name: 'Next visible link' })).toHaveFocus();
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-});

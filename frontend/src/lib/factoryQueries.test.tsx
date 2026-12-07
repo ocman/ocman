@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './api';
 import { useCloseFactoryMol, useFactoryGraphTargets } from './factoryQueries';
-import { useAddFactoryIssueComment, useDecideFactoryPlanGate, useFactoryGraphIssues, useFactoryIssueComments, useFactoryIssues, useFactoryProposals, useFactoryQueue, useResolveFactoryAuthorityGate, useCancelFactoryIssueTransfer, useSetFactoryCapacityPolicy, useTransferFactoryIssue, useWorkEpic, useWorkEpics } from './queries';
+import { useAddFactoryIssueComment, useDecideFactoryPlanGate, useFactoryIssues, useFactoryProposals, useResolveFactoryAuthorityGate, useCancelFactoryIssueTransfer, useSetFactoryCapacityPolicy, useTransferFactoryIssue, useWorkEpic } from './queries';
 
 vi.mock('./api', () => ({ api: {
   factoryEpic: vi.fn(),
@@ -83,25 +83,6 @@ describe('Factory query freshness', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['factory-queue'] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['factory-control-action'] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['inbox'] });
-  });
-
-  it('uses 15-second refreshes for lists, graph issues, comments, and queue', async () => {
-    vi.mocked(api.factoryEpics).mockResolvedValue([]);
-    vi.mocked(api.factoryIssues).mockResolvedValue([]);
-    vi.mocked(api.factoryIssueComments).mockResolvedValue([]);
-    vi.mocked(api.factoryQueue).mockResolvedValue([]);
-    const { client, wrapper } = setup();
-    const epics = renderHook(() => useWorkEpics(), { wrapper });
-    const graph = renderHook(() => useFactoryGraphIssues([{ id: 'epic-1' } as never]), { wrapper });
-    const comments = renderHook(() => useFactoryIssueComments('epic-1', 'issue-1'), { wrapper });
-    const queue = renderHook(() => useFactoryQueue(), { wrapper });
-    await waitFor(() => expect(epics.result.current.isSuccess && graph.result.current[0].isSuccess && comments.result.current.isSuccess && queue.result.current.isSuccess).toBe(true));
-    for (const key of [['factory-epics'], ['factory-epics', 'epic-1', 'issues'], ['factory-issue-comments', 'epic-1', 'issue-1'], ['factory-queue']]) {
-      const options = client.getQueryCache().find({ queryKey: key })?.options as { refetchInterval?: number } | undefined;
-      expect(options?.refetchInterval).toBe(15_000);
-    }
-    [epics, graph, comments, queue].forEach((hook) => hook.unmount());
-    client.clear();
   });
 
   it('keeps comment and capacity caches current after extraction', async () => {

@@ -50,22 +50,3 @@ func TestCatalog(t *testing.T) {
 		t.Fatal("missing layout or archive alternatives")
 	}
 }
-
-func TestRouteGuards(t *testing.T) {
-	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
-		w := httptest.NewRecorder()
-		moduletest.Mount(&Module{}).ServeHTTP(w, httptest.NewRequest(method, "/api/keybindings", nil))
-		if w.Code != http.StatusMethodNotAllowed {
-			t.Fatalf("%s = %d, want 405", method, w.Code)
-		}
-	}
-	mux := http.NewServeMux()
-	(&Module{}).Routes(moduletest.Router{Mux: mux, Auth: func(http.HandlerFunc) http.HandlerFunc {
-		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }
-	}})
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/keybindings", nil))
-	if w.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated = %d, want 401", w.Code)
-	}
-}

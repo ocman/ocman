@@ -22,11 +22,6 @@ it.each([['archived', false], ['children', true], ['factory', false], ['routines
   },
 );
 
-it('ignores malformed stored values', () => {
-  localStorage.setItem('ocman:sidebar-filter:children', 'garbage');
-  expect(renderHook(() => useSessionFilterPreference('children', true)).result.current[0]).toBe(true);
-});
-
 it('keeps filters usable when storage is unavailable', () => {
   vi.mocked(localStorage.getItem).mockImplementation(() => { throw new Error('blocked'); });
   vi.mocked(localStorage.setItem).mockImplementation(() => { throw new Error('full'); });

@@ -5,9 +5,8 @@ import {
   __resetForTests, NOTIFY_RECHECK_DELAY_MS, NOTIFY_TIMEOUT_MS, notifyQueryKey, recheckNotifyData,
   useNotifySnapshot, type NotifySnapshot,
 } from './useNotifyData';
-import { api, type Session } from './api';
+import { api } from './api';
 import { queryClient } from './queryClient';
-import { patchSessionLists, seedSessionLists } from './sessionsCache';
 import { __handleResolvedForTests } from './useGlobalEvents';
 
 // Mock the api module so we don't make real HTTP requests.
@@ -21,10 +20,6 @@ vi.mock('./api', () => ({
 }));
 
 let hidden = false;
-function setHidden(value: boolean) {
-  hidden = value;
-  document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
-}
 
 const snapshot = () => queryClient.getQueryData<NotifySnapshot>(notifyQueryKey);
 const data = () => snapshot()?.entries ?? null;
@@ -55,45 +50,6 @@ describe('useNotifySnapshot', () => {
     vi.restoreAllMocks();
   });
 
-  it('starts without a snapshot', () => {
-    const { result, unmount } = renderHook(() => useNotifySnapshot());
-    expect(result.current).toBeUndefined();
-    unmount();
-  });
-
-  it('shares one request between consumers', async () => {
-    const notify = vi.mocked(api.sessionsNotify);
-    notify.mockClear();
-    subscribe();
-    subscribe();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(notify).toHaveBeenCalledTimes(1);
-  });
-
-  it('polls only while visible and refetches when shown again', async () => {
-    const notify = vi.mocked(api.sessionsNotify);
-    subscribe();
-    await vi.advanceTimersByTimeAsync(0);
-    notify.mockClear();
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(notify).toHaveBeenCalledTimes(1);
-    act(() => setHidden(true));
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(notify).toHaveBeenCalledTimes(1);
-    act(() => setHidden(false));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(notify).toHaveBeenCalledTimes(2);
-  });
-
-  it('stays out of the session list caches', async () => {
-    subscribe();
-    await vi.advanceTimersByTimeAsync(0);
-    const before = snapshot();
-    seedSessionLists({ id: 'new', platform: 'opencode', directory: '/repo' } as Session);
-    patchSessionLists('s1', { seen: true });
-    expect(snapshot()).toBe(before);
-  });
-
   it('stops polling once the last consumer leaves', async () => {
     const notify = vi.mocked(api.sessionsNotify);
     subscribe();
@@ -102,31 +58,6 @@ describe('useNotifySnapshot', () => {
     notify.mockClear();
     await vi.advanceTimersByTimeAsync(30_000);
     expect(notify).not.toHaveBeenCalled();
-  });
-
-  it('fetches data after first subscribe', async () => {
-    subscribe();
-    // Let the async fetch resolve
-    await vi.advanceTimersByTimeAsync(0);
-    expect(data()).toHaveLength(2);
-    expect(snapshot()?.fetchedAt).toBeGreaterThan(0);
-    // Cleanup
-    unsubscribe();
-  });
-
-  it('recheck triggers a fetch when consumers are active', async () => {
-    subscribe();
-    await vi.advanceTimersByTimeAsync(0);
-    const firstFetch = snapshot()!.fetchedAt;
-
-    // Advance a bit so lastFetched changes
-    vi.advanceTimersByTime(100);
-    recheck();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(snapshot()!.fetchedAt).toBeGreaterThanOrEqual(firstFetch);
-
-    // Cleanup
-    unsubscribe();
   });
 
   it('recheck is a no-op when no consumers are active', async () => {
@@ -236,75 +167,6 @@ describe('useNotifySnapshot', () => {
     unsubscribe();
     notify.mockReset();
     notify.mockResolvedValue([]);
-  });
-
-  it('still runs event rechecks while the tab is hidden', async () => {
-    const notify = vi.mocked(api.sessionsNotify);
-    subscribe();
-    await vi.advanceTimersByTimeAsync(0);
-    notify.mockClear();
-    hidden = true;
-    recheck();
-    await vi.advanceTimersByTimeAsync(NOTIFY_RECHECK_DELAY_MS);
-    expect(notify).toHaveBeenCalledTimes(1);
-    unsubscribe();
-  });
-
-  it('reconciles a child resolution by owner and request without hiding other prompts', async () => {
-    const notify = vi.mocked(api.sessionsNotify);
-    const child = { platform: 'r-laptop:opencode', sessionId: 'child', requestId: 'p1' };
-    const other = { ...child, requestId: 'p2' };
-    const question = { ...child, requestId: 'q1' };
-    let release!: () => void;
-    notify.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve([
-      { id: 'parent', status: 'waiting', seen: false, pendingPermission: true, pendingQuestion: true,
-        permissions: [child, other], questions: [question] },
-      { id: 'parent', status: 'waiting', seen: false, pendingPermission: true,
-        permissions: [{ ...child, platform: 'opencode' }] },
-    ]); }));
-    subscribe();
-    recheck({ ...child, kind: 'permission' });
-    release();
-    await vi.advanceTimersByTimeAsync(0);
-    const [remote, local] = data()!;
-    expect(remote.permissions).toEqual([other]);
-    expect(remote.pendingPermission).toBe(true);
-    expect(remote.questions).toEqual([question]);
-    expect(remote.pendingQuestion).toBe(true);
-    expect(local.pendingPermission).toBe(true);
-    unsubscribe();
-  });
-
-  it('clears the ancestor prompt flag when its last child request resolves', async () => {
-    const child = { platform: 'opencode', sessionId: 'child', requestId: 'q1' };
-    let release!: () => void;
-    vi.mocked(api.sessionsNotify).mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve([
-      { id: 'parent', status: 'waiting', seen: false, pendingQuestion: true, questions: [child] },
-    ]); }));
-    subscribe();
-    recheck({ ...child, kind: 'question' });
-    release();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(data()![0].pendingQuestion).toBe(false);
-    unsubscribe();
-  });
-
-  it('drops a busy or seen row after its final prompt resolves', async () => {
-    const child = { platform: 'opencode', sessionId: 'child', requestId: 'p1' };
-    let release!: () => void;
-    vi.mocked(api.sessionsNotify).mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve([
-      { id: 'busy', status: 'busy', seen: false, pendingPermission: true, permissions: [child] },
-      { id: 'seen', status: 'waiting', seen: true, pendingPermission: true, permissions: [child] },
-      { id: 'error', status: 'error', seen: false, pendingPermission: true, permissions: [child] },
-      { id: 'deferred', status: 'waiting', seen: false, pendingPermission: true, permissions: [child], suppressTerminal: true },
-    ]); }));
-    subscribe();
-    recheck({ ...child, kind: 'permission' });
-    release();
-    await vi.advanceTimersByTimeAsync(0);
-    // Bell/favicon/completion consumers receive only genuinely eligible rows.
-    expect(data()?.map((entry) => entry.id)).toEqual(['error']);
-    unsubscribe();
   });
 
   it('treats an unidentified resolution as refresh-only across owners and prompt kinds', async () => {

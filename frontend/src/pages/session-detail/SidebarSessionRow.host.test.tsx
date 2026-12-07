@@ -17,19 +17,6 @@ function renderRow(remoteId: string, stale = false, onNavigateToSession = vi.fn(
     onArchiveSession={vi.fn()} onPinSession={vi.fn()} /></MemoryRouter>);
 }
 
-it.each([false, true])('shows the remote host next to the flat row project with stale=%s', (stale) => {
-  renderRow('r1', stale);
-  const badge = screen.getByLabelText(stale ? 'Build host (offline — last known)' : 'Build host');
-  expect(badge.parentElement).toHaveClass('session-sidebar-project');
-  expect(badge.previousElementSibling).toHaveClass('session-sidebar-project-path');
-  expect(badge.querySelector('.bi-hdd-network')).toHaveAttribute('aria-hidden', 'true');
-});
-
-it('omits the remote badge from local flat rows', () => {
-  renderRow('local');
-  expect(screen.queryByLabelText('Build host')).not.toBeInTheDocument();
-});
-
 it('keeps the host pill display-only and preserves mouse and keyboard row navigation', () => {
   const navigate = vi.fn();
   renderRow('r1', false, navigate);

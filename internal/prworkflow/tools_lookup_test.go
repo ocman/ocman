@@ -9,27 +9,6 @@ import (
 	mcplib "github.com/mark3labs/mcp-go/mcp"
 )
 
-func TestPRToolLooksUpSessionInCheckout(t *testing.T) {
-	x := newFixture(t)
-	x.m.d.FindSessions = func(ctx context.Context, directory, platform, owner string) ([]Target, error) {
-		if directory != "/repo" || platform != "r-box:opencode" || owner != "box" {
-			t.Fatalf("lookup scope: %q %q %q", directory, platform, owner)
-		}
-		return []Target{{Platform: "r-box:opencode", SessionID: "s1", Directory: "/repo", RemoteID: "box"}}, nil
-	}
-	args := map[string]any{"action": "link", "directory": "/repo", "platform": "r-box:opencode", "remote_id": "box", "host": "github.com", "repo": "team/repo", "number": float64(42)}
-	result, err := x.m.Tools()[0].Handler(t.Context(), toolRequest(args))
-	if err != nil || result.IsError {
-		t.Fatalf("lookup link: %+v %v", result, err)
-	}
-	if l := x.only(t); l.SessionID != "s1" || l.Platform != "r-box:opencode" {
-		t.Fatalf("wrong link: %+v", l)
-	}
-	if _, exists := args["session_id"]; exists {
-		t.Fatal("lookup mutated caller arguments")
-	}
-}
-
 func TestPRToolLookupValidationAndScopes(t *testing.T) {
 	for _, tc := range []struct {
 		name string

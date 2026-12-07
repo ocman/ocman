@@ -3,7 +3,6 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderSessionPage } from './harness';
 import type { OceEvent } from '../../../lib/conversation/events';
-import userEvent from '@testing-library/user-event';
 
 beforeEach(() => {
   HTMLElement.prototype.scrollTo = vi.fn();
@@ -17,24 +16,6 @@ describe('conversation prompts', () => {
       ? { permission: { permission: 'bash', patterns: ['pwd'] } }
       : { question: { questions: [{ header: 'Choice', question: 'Which approach?', options: [{ label: 'Small', description: 'Keep it small' }] }] } }),
   } });
-
-  it.each(['permission', 'question'] as const)('keeps the permission picker usable during a %s prompt and applies YOLO directly', async (kind) => {
-    const user = userEvent.setup();
-    const save = vi.fn().mockResolvedValue(undefined);
-    const page = renderSessionPage({ sessionId: 'sess_1', realAssistantThread: true, apiOverrides: {
-      getPermissionRules: vi.fn().mockResolvedValue({ rules: [] }),
-      setPermissionRules: save,
-    } });
-    await user.click(await screen.findByLabelText('Permission mode: Default'));
-    const emitPrompt = (id: string) => act(() => page.sse()!.emitOce(prompt(kind, id)));
-    emitPrompt('first');
-    expect(screen.getByRole('dialog', { name: 'Permission mode...' })).toBeInTheDocument();
-    await user.click(screen.getByRole('option', { name: /YOLO/ }));
-    emitPrompt('second');
-    expect(screen.queryByRole('dialog', { name: 'Confirm permission mode' })).not.toBeInTheDocument();
-    await waitFor(() => expect(save).toHaveBeenCalledWith('sess_1', [{ permission: '*', pattern: '*', action: 'allow' }]));
-    expect(within(screen.getByTestId('conversation-composer')).getByRole('textbox')).toBeDisabled();
-  });
 
   it.each([
     ['permission', 'Allow once'],

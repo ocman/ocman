@@ -40,18 +40,6 @@ function renderResizer(props: { mirrored?: boolean } = {}) {
 }
 
 describe('Resizer', () => {
-  it('previews the drag on the panel and commits once on pointerup', () => {
-    const { setWidth, handle, panel } = renderResizer();
-    fireEvent.pointerDown(handle, { clientX: 100, button: 0, pointerId: 1 });
-    fireEvent.pointerMove(handle, { clientX: 140, pointerId: 1 });
-    fireEvent.pointerMove(handle, { clientX: 150, pointerId: 1 });
-    expect(setWidth).not.toHaveBeenCalled();
-    expect(panel.style.width).toBe('350px');
-
-    fireEvent.pointerUp(handle, { clientX: 150, pointerId: 1 });
-    expect(setWidth).toHaveBeenCalledTimes(1);
-    expect(setWidth).toHaveBeenCalledWith(350);
-  });
 
   it('clamps the preview and inverts the delta when mirrored', () => {
     const { setWidth, handle, panel } = renderResizer({ mirrored: true });

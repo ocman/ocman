@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, it, expect, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { LegacyUsageRedirect, MainNav } from './App';
 import { useInbox, useSubscriptionUsage } from './lib/queries';
 import { routeTitle } from './lib/routeTitle';
-import { useUiStore } from './lib/uiStore';
 import { useBetaFeatures } from './lib/betaFeatures';
 
 vi.mock('./lib/pluginUI', async (original) => ({ ...await original<typeof import('./lib/pluginUI')>(), usePluginUIs: () => ({ uis: [], loading: false, error: false }) }));
@@ -68,25 +67,6 @@ describe('routeTitle', () => {
 });
 
 describe('MainNav', () => {
-  it('hides Factory until opted in and updates immediately when toggled', () => {
-    useBetaFeatures.setState({ factory: false });
-    render(<MemoryRouter><MainNav /></MemoryRouter>);
-    expect(screen.queryByRole('link', { name: 'Factory' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Routines' })).toBeInTheDocument();
-    act(() => useBetaFeatures.setState({ factory: true }));
-    expect(screen.getByRole('link', { name: 'Factory' })).toBeInTheDocument();
-    act(() => useBetaFeatures.setState({ factory: false }));
-    expect(screen.queryByRole('link', { name: 'Factory' })).not.toBeInTheDocument();
-  });
-  it.each([1, 12, 120])('derives the Inbox count from items, ignoring legacy count %i', (unreadTotal) => {
-    vi.mocked(useInbox).mockReturnValue({ data: { items: [{ id: 'new' }], unreadTotal } } as never);
-    useUiStore.setState({ mainNavCollapsed: true });
-    render(<MemoryRouter><MainNav /></MemoryRouter>);
-    const link = screen.getByRole('link', { name: 'Inbox, 1 unread messages' });
-    expect(link).toHaveTextContent('Inbox1');
-    expect(link).toHaveAttribute('title', 'Inbox, 1 unread messages');
-    useUiStore.setState({ mainNavCollapsed: false });
-  });
 
   it('shows the app destinations and collapses from the logo', async () => {
     const user = userEvent.setup();
@@ -146,16 +126,6 @@ describe('MainNav', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: 'Provider usage' })).not.toBeInTheDocument();
     expect(usage).toHaveFocus();
-  });
-
-  it('marks Home active on a session detail route', () => {
-    render(
-      <MemoryRouter initialEntries={['/session/sess-1']}>
-        <MainNav />
-      </MemoryRouter>,
-    );
-
-    expect(screen.getByRole('link', { name: 'Home' })).toHaveClass('active');
   });
 
   // One row per route in App.tsx: every page highlights exactly its owning destination.

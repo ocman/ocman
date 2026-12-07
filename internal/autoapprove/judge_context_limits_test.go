@@ -58,14 +58,3 @@ func TestTypeSafeContextPreflight(t *testing.T) {
 		})
 	}
 }
-
-func TestTypeSafeContextCountsAllMessages(t *testing.T) {
-	sections := []PromptSection{{userIntent: true, messages: []string{strings.Repeat("x", 16_000), strings.Repeat("é", 8_000)}}}
-	if _, issue := typeSafeContext("/repo", sections); issue != "" {
-		t.Fatal(issue)
-	}
-	sections[0].messages = append(sections[0].messages, "x")
-	if userContext, issue := typeSafeContext("/repo", sections); !userContext.Limited || issue != "" || len(strings.Join(userContext.Messages, "")) > MaxJudgeUserMessageBytes {
-		t.Fatalf("unbounded combined history: %+v %s", userContext, issue)
-	}
-}

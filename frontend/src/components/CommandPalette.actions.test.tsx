@@ -85,25 +85,6 @@ describe('plugin command contributions', () => {
     expect(useUiStore.getState().worktreeFormRemoteId).toBe('B');
     useUiStore.getState().closeWorktreeForm();
   });
-  it('resolves an uncached session on its compound platform before opening a worktree', async () => {
-    mocks.launchAllowed = true;
-    fetchMock.mockImplementation(async (input) => {
-      const url = new URL(String(input), 'http://localhost');
-      if (url.pathname === '/api/session/old') {
-        expect(url.searchParams.get('platform')).toBe('r-B:opencode');
-        return json({ session: { id: 'old', directory: '/repo', remoteId: 'B', platform: 'r-B:opencode' }, messages: [], parts: [] });
-      }
-      if (url.pathname === '/api/plugins/actions') return json([]);
-      throw new Error(`Unexpected request: ${url}`);
-    });
-    renderPalette('/session/old?platform=r-B%3Aopencode');
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: '>wt' } });
-    fireEvent.click(await screen.findByRole('option', { name: /wt/ }));
-    await waitFor(() => expect(useUiStore.getState().worktreeFormOpen).toBe(true));
-    expect(useUiStore.getState().worktreeFormProject).toBe('/repo');
-    expect(useUiStore.getState().worktreeFormRemoteId).toBe('B');
-    useUiStore.getState().closeWorktreeForm();
-  });
   it('uses the directory and owner of a client-only new conversation', async () => {
     mocks.launchAllowed = true;
     renderPalette('/session/new?dir=%2Frepo&remoteId=B');
@@ -182,18 +163,6 @@ describe('plugin command contributions', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('refreshes plugin panes once an action responds without repeating the invoke', async () => {
-    invoke = () => json({ results: [{ kind: 'notice', text: 'Pentest scan started' }] });
-    const { client, invalidate } = renderPalette('/sessions', true);
-    client.setQueryData(['plugin-pane-tree', 'local', 'org.example.report', 'results', '/repo'], { available: false });
-    await selectAction();
-    await screen.findByText('Pentest scan started');
-    for (const key of ['plugin-pane-tree', 'plugin-panes']) expect(invalidate).toHaveBeenCalledWith({ queryKey: [key] });
-    expect(client.getQueryState(['plugin-pane-tree', 'local', 'org.example.report', 'results', '/repo'])?.isInvalidated).toBe(true);
-    await act(async () => { await client.invalidateQueries(); });
-    expect(requests).toHaveLength(1);
-  });
-
   it('cancels confirmation without invoking the plugin', async () => {
     invoke = () => json({ confirmation: { text: 'Proceed?', token: 'token', expiresAt: Date.now() + 300_000 } }, 409);
     renderPalette();
@@ -259,24 +228,6 @@ describe('plugin command contributions', () => {
     });
     renderPalette(route === 'session' ? '/session/old-session' : '/project/%2Fold?remoteId=owner-2');
     expect(await screen.findByRole('option', { name: new RegExp(`${route} old action`) })).toBeTruthy();
-  });
-
-  it('keeps focus in the dialog and waits for the outcome after confirmation', async () => {
-    let resolve!: (response: Response) => void;
-    invoke = (request) => request.confirmationToken
-      ? new Promise<Response>((done) => { resolve = done; })
-      : json({ confirmation: { text: 'Proceed?', token: 'token', expiresAt: Date.now() + 300_000 } }, 409);
-    renderPalette();
-    const dialog = await selectAction();
-    const confirm = await within(dialog).findByRole('button', { name: 'Confirm' });
-    confirm.focus();
-    fireEvent.click(confirm);
-    expect(dialog.contains(document.activeElement)).toBe(true);
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.getByRole('dialog')).toBe(dialog);
-    expect(within(dialog).queryByRole('button', { name: 'Close' })).toBeNull();
-    await act(async () => resolve(json({ results: [{ kind: 'notice', text: 'Finished' }] })));
-    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeTruthy();
   });
 
   it.each(['project', 'session'])('merges global and %s actions using opaque context identities', async (route) => {

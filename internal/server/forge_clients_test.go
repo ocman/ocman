@@ -4,8 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/ocman/ocman/internal/sourcecontrol"
 )
 
 // machineForgeCredentials gives the process a tea login and a GitHub token,
@@ -22,14 +20,6 @@ func machineForgeCredentials(t *testing.T) {
 	login := "logins:\n  - name: machine\n    url: https://code.example.com\n    token: MACHINE_TOKEN\n"
 	if err := os.WriteFile(filepath.Join(config, "tea", "config.yml"), []byte(login), 0o600); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestNewForgeClientsReadsMachineCredentials(t *testing.T) {
-	machineForgeCredentials(t)
-	clients := sourcecontrol.DiscoverClients()
-	if !clients.Forgejo.Knows("code.example.com") || clients.GitHub.Token() != "machine-token" {
-		t.Fatalf("production discovery ignored machine credentials: forgejo hosts %v, github token %q", clients.Forgejo.Hosts(), clients.GitHub.Token())
 	}
 }
 

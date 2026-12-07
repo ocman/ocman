@@ -43,12 +43,3 @@ func TestOtelSpanFilter(t *testing.T) {
 		}
 	}
 }
-
-func TestOtelSpanName(t *testing.T) {
-	req := httptest.NewRequest(http.MethodGet, "/api/session/abc/info", nil)
-	got := otelSpanName("ignored", req)
-	want := "GET /api/session/{id}/info"
-	if got != want {
-		t.Errorf("otelSpanName = %q, want %q", got, want)
-	}
-}

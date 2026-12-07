@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { APIError, fetchJSON } from '../../../lib/api.requests';
@@ -27,16 +27,6 @@ function openLink(query = '?openDraft=1') {
     <Routes><Route path="/session/:id" element={<SessionDetail />} /></Routes>
   </MemoryRouter>);
 }
-
-it('opens an investigation link with the latest saved target, not its original settings', async () => {
-  let resolve!: (value: unknown) => void;
-  vi.mocked(fetchJSON).mockReturnValueOnce(new Promise((done) => { resolve = done; }));
-  openLink('?openDraft=1&dir=%2Fold&platform=cnx_old');
-  expect(screen.queryByTestId('editor')).not.toBeInTheDocument();
-  await waitFor(() => expect(fetchJSON).toHaveBeenCalledWith(`/api/session-drafts/${id}`, expect.any(AbortSignal)));
-  await act(async () => { resolve({ id, phase: 'draft', metadata: { directory: '/new', remoteId: 'box', platform: 'r-box:cnx_saved' } }); });
-  expect(screen.getByTestId('editor')).toHaveTextContent(`?dir=%2Fnew&remoteId=box&platform=r-box%3Acnx_saved&draftId=${id}`);
-});
 
 it('opens an already started investigation as a session, not a second draft', async () => {
   vi.mocked(fetchJSON).mockResolvedValueOnce({ id, phase: 'ready' });

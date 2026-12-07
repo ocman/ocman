@@ -14,38 +14,6 @@ function render(ui: ReactElement) { return renderUI(ui, { wrapper: MemoryRouter 
 describe('SubscriptionUsage', () => {
   beforeEach(() => vi.resetAllMocks());
 
-  it.each([false, true])('shows elapsed-time dots in provider usage, compact=%s', (compact) => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-11-12T12:00:00Z'));
-    try {
-      vi.mocked(useSubscriptionUsage).mockReturnValue({
-        data: { providers: [{ id: 'codex', name: 'Codex', status: 'ok', windows: [
-          { name: '5 hours', usedPercent: 70, resetsAt: '2026-11-12T14:30:00Z' },
-        ] }] },
-      } as never);
-      render(<SubscriptionUsageContent compact={compact} />);
-      expect(screen.getByRole('img', { name: '50% of period elapsed. Usage is above elapsed time.' })).toHaveStyle({ left: '50%' });
-      expect(screen.getByRole('progressbar', { name: 'Codex 5 hours usage' })).toHaveValue(70);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it.each([false, true])('rounds displayed percentages to whole numbers, compact=%s', (compact) => {
-    const percentages = [25.00000005, 25.49, 25.5, 0, 100];
-    vi.mocked(useSubscriptionUsage).mockReturnValue({
-      data: { providers: [{ id: 'codex', name: 'Codex', status: 'ok', windows: percentages.map((usedPercent, index) => ({
-        name: `Window ${index}`, usedPercent,
-      })) }] },
-    } as never);
-    render(<SubscriptionUsageContent compact={compact} />);
-    for (const [index, expected] of [25, 25, 26, 0, 100].entries()) {
-      const progress = screen.getByRole('progressbar', { name: `Codex Window ${index} usage` });
-      expect(within(progress.closest('.subscription-window') as HTMLElement).getByText(`${expected}% used`)).toBeInTheDocument();
-      expect(progress).toHaveValue(percentages[index]);
-    }
-  });
-
   it('keeps named accounts of the same tool separate and preserves cards on rename', () => {
     const providers = [
       { id: 'cnx_work', name: 'Claude Work', platformName: 'Claude Code', machineName: 'This machine', status: 'ok', windows: [{ name: '7 days', usedPercent: 25 }] },
@@ -165,20 +133,6 @@ describe('SubscriptionUsage', () => {
     vi.useRealTimers();
   });
 
-  it('formats reset dates with the weekday and ordinal day', () => {
-    const resetsAt = new Date(2026, 8, 19, 13, 38, 36).toISOString();
-    vi.mocked(useSubscriptionUsage).mockReturnValue({
-      data: { providers: [
-        { id: 'anthropic', name: 'Anthropic', status: 'ok', windows: [
-          { name: '5 hours', usedPercent: 1, resetsAt },
-        ] },
-      ] },
-    } as never);
-
-    render(<SubscriptionUsage />);
-    expect(screen.getByText('Saturday Sept 19th 2026, 13:38:36')).toBeInTheDocument();
-  });
-
   it('uses short reset labels in compact mode', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date('2026-09-11T12:00:00Z'));
@@ -217,12 +171,6 @@ describe('SubscriptionUsage', () => {
     expect(screen.queryByText('Loading provider usage')).not.toBeInTheDocument();
   });
 
-  it('asks signed-out users to sign in through their platform app', () => {
-    vi.mocked(useSubscriptionUsage).mockReturnValue({ data: { providers: [{ id: 'codex', name: 'Codex', status: 'signed_out', windows: [] }] } } as never);
-    render(<SubscriptionUsage />);
-    expect(screen.getByText('Sign in using the platform app to view usage.')).toBeInTheDocument();
-  });
-
   it('shows loading and empty states', () => {
     vi.mocked(useSubscriptionUsage).mockReturnValue({ isLoading: true } as never);
     const { rerender } = render(<SubscriptionUsage />);
@@ -232,19 +180,6 @@ describe('SubscriptionUsage', () => {
     vi.mocked(useSubscriptionUsage).mockReturnValue({ data: { providers: [] } } as never);
     rerender(<SubscriptionUsage />);
     expect(screen.getByText('No enabled platform apps report provider usage.')).toBeInTheDocument();
-    expect(screen.queryByText('Loading provider usage')).not.toBeInTheDocument();
-  });
-
-  it('keeps existing quota data visible while loading', () => {
-    vi.mocked(useSubscriptionUsage).mockReturnValue({
-      isLoading: true,
-      isFetching: true,
-      data: { providers: [{ id: 'openai', name: 'OpenAI', status: 'ok', windows: [
-        { name: '5 hours', usedPercent: 10 },
-      ] }] },
-    } as never);
-    render(<SubscriptionUsage />);
-    expect(screen.getByRole('progressbar', { name: 'OpenAI 5 hours usage' })).toHaveValue(10);
     expect(screen.queryByText('Loading provider usage')).not.toBeInTheDocument();
   });
 

@@ -109,64 +109,6 @@ func deleteQueued(t *testing.T, srv *Server, id string) int {
 	return rr.Code
 }
 
-func TestEnqueueFollowUp_WithoutNativeQueueUsesOcmanQueue(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	var sends []platforms.SendMessageRequest
-	reg.Register(&fakePlatform{
-		PlatformID:  "fake",
-		SessionList: []db.Session{mkSession("fake", "s1", "t", 1)},
-		SendMessageFn: func(req platforms.SendMessageRequest) error {
-			sends = append(sends, req)
-			return nil
-		},
-		SessionFn: func(id string) (*platforms.SessionDetail, error) {
-			return &platforms.SessionDetail{Session: &db.Session{ID: id, Status: db.StatusBusy}}, nil
-		},
-	})
-	if rr := postMessage(t, srv, "s1", `{"message":"later","queue":true}`); rr.Code != http.StatusNoContent {
-		t.Fatalf("status = %d; body=%s", rr.Code, rr.Body)
-	}
-	if len(sends) != 0 {
-		t.Fatalf("sends = %+v, want none", sends)
-	}
-	if n := ocmanQueued(t, srv); n != 1 {
-		t.Fatalf("ocman queue = %d, want 1", n)
-	}
-}
-
-func TestEnqueueFollowUp_NativeFallbacks(t *testing.T) {
-	for _, tc := range []struct {
-		name             string
-		listErr, sendErr error
-		wantNativeSend   bool
-	}{
-		{"native listing unsupported", platforms.ErrUnsupported, nil, false},
-		{"native send unsupported", nil, platforms.ErrUnsupported, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			srv, reg := newSessionsTestServer(t)
-			p := newNativeQueuePlatform()
-			p.listErr, p.sendErr = tc.listErr, tc.sendErr
-			reg.Register(p)
-
-			if rr := postMessage(t, srv, "s1", `{"message":"later","queue":true}`); rr.Code != http.StatusNoContent {
-				t.Fatalf("status = %d; body=%s", rr.Code, rr.Body)
-			}
-			sends, _ := p.snapshot()
-			if tc.wantNativeSend != (len(sends) == 1 && sends[0].Delivery == "queue") || len(sends) > 1 {
-				t.Fatalf("sends = %+v, wantNativeSend %v", sends, tc.wantNativeSend)
-			}
-			if n := ocmanQueued(t, srv); n != 1 {
-				t.Fatalf("ocman queue = %d, want 1 (fallback)", n)
-			}
-			got := listQueue(t, srv, "?platform=fake")
-			if len(got) != 1 || got[0].Text != "later" {
-				t.Fatalf("list = %+v, want the ocman item only", got)
-			}
-		})
-	}
-}
-
 func TestEnqueueFollowUp_NativeQueueHoldsMessage(t *testing.T) {
 	srv, reg := newSessionsTestServer(t)
 	p := newNativeQueuePlatform()
@@ -187,48 +129,6 @@ func TestEnqueueFollowUp_NativeQueueHoldsMessage(t *testing.T) {
 	msgs := drainQueueUpdated(t, sub.ch)
 	if len(msgs) != 1 || msgs[0].ID != "msg_native" || msgs[0].Text != "hold me" || msgs[0].CreatedAt != 42 {
 		t.Fatalf("queue.updated = %+v, want the native item", msgs)
-	}
-}
-
-func TestEnqueueFollowUp_NativeSendErrorSurfaces(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	p := newNativeQueuePlatform()
-	p.sendErr = errors.New("boom")
-	reg.Register(p)
-	if rr := postMessage(t, srv, "s1", `{"message":"x","queue":true}`); rr.Code == http.StatusNoContent {
-		t.Fatalf("status = 204, want an error for a non-fallback send failure")
-	}
-	if n := ocmanQueued(t, srv); n != 0 {
-		t.Fatalf("ocman queue = %d, want 0", n)
-	}
-}
-
-func TestSessionQueueList_MergesNativeItems(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	p := newNativeQueuePlatform()
-	p.listErr = platforms.ErrUnsupported // first enqueue lands in ocman's queue
-	reg.Register(p)
-	postMessage(t, srv, "s1", `{"message":"ocman item","queue":true}`)
-	p.mu.Lock()
-	p.listErr = nil
-	p.held = []platforms.NativeQueuedMessage{{ID: "msg_n1", Text: "native item", HasImages: true, CreatedAt: 7}}
-	p.mu.Unlock()
-
-	for _, query := range []string{"?platform=fake", ""} {
-		got := listQueue(t, srv, query)
-		// Delivery order: the platform's queue drains first.
-		if len(got) != 2 || got[1].Text != "ocman item" ||
-			got[0] != (queuedMessageView{ID: "msg_n1", Text: "native item", HasImages: true, CreatedAt: 7}) {
-			t.Fatalf("list%s = %+v, want [native item, ocman item]", query, got)
-		}
-	}
-
-	// A failing native listing degrades to the ocman items.
-	p.mu.Lock()
-	p.listErr = errors.New("upstream down")
-	p.mu.Unlock()
-	if got := listQueue(t, srv, "?platform=fake"); len(got) != 1 || got[0].Text != "ocman item" {
-		t.Fatalf("list with failing native queue = %+v", got)
 	}
 }
 

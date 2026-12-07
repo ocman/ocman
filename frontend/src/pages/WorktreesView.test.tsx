@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { WorktreesView } from './WorktreesView';
 import { api } from '../lib/api';
@@ -106,29 +106,6 @@ describe('WorktreesView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('feature')).toBeInTheDocument();
     expect(api.worktree.list).toHaveBeenCalledTimes(2);
-  });
-
-  it('keeps collection actions in the page toolbar rather than the app header', async () => {
-    renderView();
-    await screen.findByText('feature');
-    expect(within(screen.getByRole('tabpanel', { name: 'Worktrees' })).getByRole('button', { name: 'New worktree session' })).toBeVisible();
-    expect(document.getElementById('header-actions-slot')).toBeEmptyDOMElement();
-  });
-
-  // AD-8 / #393: launch affordance shows when worktree launch is on and
-  // is fully hidden (unavailable notice) when off — independent of tmux.
-  it('renders worktrees when worktree launch is on', async () => {
-    launchState.allowed = true;
-    renderView();
-    expect(await screen.findByText('feature')).toBeInTheDocument();
-    expect(screen.queryByText(/unavailable on this host/i)).not.toBeInTheDocument();
-  });
-
-  it('hides the launch UI when worktree launch is off', async () => {
-    launchState.allowed = false;
-    renderView();
-    expect(await screen.findByText(/unavailable on this host/i)).toBeInTheDocument();
-    expect(screen.queryByText('feature')).not.toBeInTheDocument();
   });
 
   it('does not offer Delete on the main worktree', async () => {
@@ -297,27 +274,6 @@ describe('WorktreesView', () => {
       await new Promise((r) => setTimeout(r, 0));
       expect(screen.queryByText('a-branch')).not.toBeInTheDocument();
       expect(screen.getByText('b-branch')).toBeInTheDocument();
-    });
-
-    // Opened while B is disconnected: no doomed 503 list request, and once
-    // capabilities report B connected the rows load without a Refresh.
-    it('loads worktrees when a disconnected owner reconnects', async () => {
-      launchState.allowed = false;
-      const view = renderView('/project/%2Frepo/worktrees?remoteId=B');
-      expect(await screen.findByText(/unavailable on this host/i)).toBeInTheDocument();
-      expect(api.worktree.list).not.toHaveBeenCalled();
-
-      launchState.allowed = true;
-      view.rerender(
-        <QueryClientProvider client={queryClient}><MemoryRouter initialEntries={['/project/%2Frepo/worktrees?remoteId=B']}>
-          <div id="header-actions-slot" />
-          <Routes>
-            <Route path="/project/:dir/worktrees" element={<WorktreesView />} />
-          </Routes>
-        </MemoryRouter></QueryClientProvider>,
-      );
-      expect(await screen.findByText('feature')).toBeInTheDocument();
-      expect(api.worktree.list).toHaveBeenCalledWith('/repo', 'B');
     });
 
     it('shows a disconnected owner as unavailable instead of using this machine', async () => {

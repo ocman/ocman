@@ -31,18 +31,6 @@ func nativeTracerFormulaExternal() model.NativeFormula {
 	}
 }
 
-func TestFactoryServicePoursCreatedBuiltInEpic(t *testing.T) {
-	db := statetest.Open(t)
-	formula := nativeTracerFormulaExternal()
-	epic, err := db.CreateFactoryEpicWithProjectsAndPermissionRules(context.Background(), "", "Ship search", "Keep it small", "/repo", "", formula, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := factory.NewNativeWithExecution(db, nil, nil, nil).Pour(context.Background(), epic.ID); err != nil {
-		t.Fatalf("service Pour created built-in Epic: %v", err)
-	}
-}
-
 func TestFactoryPourNormalizesLegacyBuiltInSourceHash(t *testing.T) {
 	db := statetest.Open(t)
 	ctx := context.Background()

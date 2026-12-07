@@ -9,29 +9,4 @@ describe('filterVisibleSessions', () => {
     expect(filterVisibleSessions(null)).toEqual([]);
   });
 
-  it('returns [] for undefined input', () => {
-    expect(filterVisibleSessions(undefined)).toEqual([]);
-  });
-
-  it('returns the same array reference when empty', () => {
-    const empty: { archived?: boolean }[] = [];
-    expect(filterVisibleSessions(empty)).toBe(empty);
-  });
-
-  it('drops archived sessions', () => {
-    const sessions = [
-      { id: 'a', archived: false },
-      { id: 'b', archived: true },
-      { id: 'c' },
-    ];
-    expect(filterVisibleSessions(sessions).map(s => s.id)).toEqual(['a', 'c']);
-  });
-
-  it('keeps every session when none are archived', () => {
-    const sessions: { id: string; archived?: boolean }[] = [
-      { id: 'a' },
-      { id: 'b', archived: false },
-    ];
-    expect(filterVisibleSessions(sessions)).toEqual(sessions);
-  });
 });

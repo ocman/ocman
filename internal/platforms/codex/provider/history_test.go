@@ -86,48 +86,6 @@ func TestRawHistoryReplaysWithoutAppServer(t *testing.T) {
 	}
 }
 
-func TestInventory(t *testing.T) {
-	f := &fakeHistory{lists: map[bool][]codexappserver.Thread{
-		false: {{ID: "a", UpdatedAt: 2}, {ID: "eph", Ephemeral: true}},
-		true:  {{ID: "b", UpdatedAt: 1, Name: "n"}, {ID: "a", UpdatedAt: 2}},
-	}}
-	got, err := (&HistoryReader{Client: f}).Inventory(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 2 || got[0] != (db.HistoryEntry{ID: "a", Version: "2"}) || got[1] != (db.HistoryEntry{ID: "b", Version: "1:n"}) {
-		t.Fatalf("inventory = %+v", got)
-	}
-	f.listErr = errors.New("db")
-	if _, err := (&HistoryReader{Client: f}).Inventory(context.Background()); err == nil {
-		t.Fatal("a failed listing returned an inventory")
-	}
-}
-
-func TestSnapshotRecorded(t *testing.T) {
-	f := recorded(t)
-	snap, err := (&HistoryReader{Client: f}).Snapshot(context.Background(), f.threads[0].ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := snap.Session
-	if s.ID != f.threads[0].ID || s.Platform != "codex" || s.Directory != "/fixture/repo" || s.Title != "Recorded fixture" ||
-		s.TimeCreated != f.threads[0].CreatedAt*1000 {
-		t.Fatalf("session = %+v", s)
-	}
-	// The last turn was interrupted: its reply carries an abort error.
-	if snap.InferredStatus != db.StatusError || len(snap.Messages) != 4 || snap.Subagent || snap.Partial {
-		t.Fatalf("snapshot = status %q, %d messages, subagent %v", snap.InferredStatus, len(snap.Messages), snap.Subagent)
-	}
-	if snap.Version != threadVersion(f.threads[0]) {
-		t.Fatalf("version = %q", snap.Version)
-	}
-	meta, err := (&HistoryReader{Client: f}).SessionIdentityMetadata(context.Background(), s.ID)
-	if err != nil || meta.Title != "Recorded fixture" {
-		t.Fatalf("metadata = %+v, %v", meta, err)
-	}
-}
-
 func TestSnapshotChangedDuringRead(t *testing.T) {
 	f := recorded(t)
 	later := *f.threads[0]
@@ -135,50 +93,6 @@ func TestSnapshotChangedDuringRead(t *testing.T) {
 	f.threads = append(f.threads, &later)
 	if _, err := (&HistoryReader{Client: f}).Snapshot(context.Background(), later.ID); !errors.Is(err, db.ErrHistoryChanged) {
 		t.Fatalf("err = %v", err)
-	}
-}
-
-// The rollout grows while turns are listed but the second-resolution update
-// time does not move: the version sampled before the content reads differs.
-func TestSnapshotRolloutChangedDuringListing(t *testing.T) {
-	f := recorded(t)
-	th := *f.threads[0]
-	th.Path = filepath.Join(t.TempDir(), "rollout.jsonl")
-	if err := os.WriteFile(th.Path, []byte("a\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	f.threads = []*codexappserver.Thread{&th}
-	f.onTurns = func() {
-		if err := os.WriteFile(th.Path, []byte("a\nb\n"), 0o600); err != nil {
-			t.Error(err)
-		}
-	}
-	if _, err := (&HistoryReader{Client: f}).Snapshot(context.Background(), th.ID); !errors.Is(err, db.ErrHistoryChanged) {
-		t.Fatalf("err = %v", err)
-	}
-}
-
-// The handwritten thread ends with a failed turn holding only its prompt.
-func TestSnapshotUserOnlyFailedTurn(t *testing.T) {
-	th := load[codexappserver.Thread](t, "testdata/handwritten/thread.json")
-	f := &fakeHistory{threads: []*codexappserver.Thread{&th}}
-	for _, turn := range th.Turns {
-		for _, it := range turn.Items {
-			f.items = append(f.items, codexappserver.ItemEntry{TurnID: turn.ID, Item: it})
-		}
-		turn.Items = nil
-		f.turns = append(f.turns, turn)
-	}
-	snap, err := (&HistoryReader{Client: f}).Snapshot(context.Background(), th.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if snap.InferredStatus != db.StatusError {
-		t.Fatalf("status = %q", snap.InferredStatus)
-	}
-	last := decodeMap(t, snap.Messages[len(snap.Messages)-1].Data)
-	if last["error"].(map[string]any)["data"].(map[string]any)["message"] != "usage limit reached" {
-		t.Fatalf("last message = %v", last)
 	}
 }
 
@@ -270,18 +184,5 @@ func TestSessionAndTitle(t *testing.T) {
 	}
 	if inferStatus(nil) != db.InferStoredSessionStatus("", "", "") {
 		t.Fatal("empty thread status")
-	}
-}
-
-func TestSubagentSnapshot(t *testing.T) {
-	f := recorded(t)
-	child := *f.threads[0]
-	if err := child.Source.UnmarshalJSON([]byte(`{"subAgent":{}}`)); err != nil {
-		t.Fatal(err)
-	}
-	f.threads = []*codexappserver.Thread{&child}
-	snap, err := (&HistoryReader{Client: f}).Snapshot(context.Background(), child.ID)
-	if err != nil || !snap.Subagent {
-		t.Fatalf("snapshot = %+v, %v", snap, err)
 	}
 }

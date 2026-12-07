@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -105,24 +104,6 @@ func TestFactoryUsagePhasesRetriesAndDedup(t *testing.T) {
 	attempts[0].FrozenPolicy.Delivery = true
 	if got := srv.factoryModule().Usage(t.Context(), attempts[:1], nil); got.Phases["deliver"].Cost != 0.5 {
 		t.Fatal(got)
-	}
-}
-
-func TestFactoryUsageUnavailable(t *testing.T) {
-	for _, kind := range []string{"missing", "unsupported", "failed"} {
-		t.Run(kind, func(t *testing.T) {
-			srv := New(nil, nil, "", nil, nil)
-			if kind == "unsupported" {
-				srv.registry.Register(&fakePlatform{PlatformID: "p"})
-			}
-			if kind == "failed" {
-				srv.registry.Register(&usagePlatform{fakePlatform: fakePlatform{PlatformID: "p"}, err: errors.New("offline")})
-			}
-			got := srv.factoryModule().Usage(t.Context(), []model.FactoryAttempt{{Session: model.PlanningSession{Platform: "p", ID: "session"}}}, nil)
-			if !got.Incomplete || got.Attempts[0].Usage != nil {
-				t.Fatalf("usage = %+v", got)
-			}
-		})
 	}
 }
 

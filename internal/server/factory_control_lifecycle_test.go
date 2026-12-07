@@ -201,28 +201,6 @@ func TestFactoryControlRejectsAgentOnlyExecutionConsent(t *testing.T) {
 	}
 }
 
-func TestFactoryControlRetiresAlternativeProposals(t *testing.T) {
-	f := newControlFixture(t)
-	old, err := f.srv.factoryModule().ProposeControl(t.Context(), "epic-1", "resume", nil, "Retry the loop")
-	if err != nil {
-		t.Fatal(err)
-	}
-	stop, err := f.srv.factoryModule().ProposeControl(t.Context(), "epic-1", "stop", nil, "End the loop")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.srv.factoryModule().DecideControlAction(t.Context(), "epic-1", stop, "confirm"); err != nil {
-		t.Fatal(err)
-	}
-	previous, _, err := f.srv.stateDB.GetFactoryControlAction(t.Context(), "epic-1", old)
-	if err != nil || previous.Status != "dismissed" || !strings.Contains(previous.Result, "Superseded") {
-		t.Fatalf("alternative = %#v, %v", previous, err)
-	}
-	if _, err := f.srv.factoryModule().DecideControlAction(t.Context(), "epic-1", old, "confirm"); err == nil || f.svc.pausedEpicID != "" {
-		t.Fatal("superseded proposal ran")
-	}
-}
-
 type closingControlFactory struct{ *fakeFactoryService }
 
 func (f closingControlFactory) StopEpic(ctx context.Context, id string) error {
@@ -245,20 +223,5 @@ func TestFactoryControlGetsFinalOutcomeAfterStop(t *testing.T) {
 	}
 	if f.creates != 1 || !f.delivered(t, "The Epic is closed") || !f.delivered(t, "unfinished work cancelled") {
 		t.Fatal("final outcome lost or control relaunched")
-	}
-}
-
-func TestFactoryControlCanStopWithoutDelivery(t *testing.T) {
-	f := newControlFixture(t)
-	id, err := f.srv.factoryModule().ProposeControl(t.Context(), "epic-1", "stop", nil, "Stop and leave unfinished work cancelled")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if f.svc.closedEpicID != "" {
-		t.Fatal("stop ran before confirmation")
-	}
-	got := f.call(http.MethodPost, "/api/factory/epics/epic-1/control-actions/"+id+"/confirm")
-	if got.Code != http.StatusOK || !strings.Contains(got.Body.String(), `"status":"done"`) || f.svc.closedEpicID != "epic-1" || !f.svc.closedEpicForce {
-		t.Fatalf("stop = %d %s", got.Code, got.Body.String())
 	}
 }

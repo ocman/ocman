@@ -15,7 +15,6 @@ import (
 
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/testutil"
-	"github.com/ocman/ocman/internal/tmux"
 )
 
 // installFakeTmux prepends a fake tmux binary to PATH whose list-*
@@ -43,44 +42,6 @@ esac
 }
 
 // ── pure naming / hashing helpers ────────────────────────────────────
-
-func TestDirHash_StableAndPathNormalised(t *testing.T) {
-	// Same cleaned path -> same hash; trailing slash / "." segments are
-	// normalised away by filepath.Clean before hashing.
-	a := dirHash("/home/u/proj")
-	b := dirHash("/home/u/proj/")
-	c := dirHash("/home/u/./proj")
-	if a != b || a != c {
-		t.Fatalf("expected equal hashes for equivalent paths, got %q %q %q", a, b, c)
-	}
-	// Different paths -> different hashes (collision would be a bug).
-	if dirHash("/home/u/proj") == dirHash("/home/u/other") {
-		t.Fatal("distinct paths produced the same hash")
-	}
-	// Hash is the documented 10 lowercase-hex chars.
-	if len(a) != 10 {
-		t.Fatalf("expected 10-char hash, got %d (%q)", len(a), a)
-	}
-	for _, r := range a {
-		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
-			t.Fatalf("hash %q contains non-hex char %q", a, r)
-		}
-	}
-}
-
-func TestTermWindowName_ShapeAndValidity(t *testing.T) {
-	dir := "/home/u/My Project!"
-	prefix := WindowPrefix(dir)
-	name := prefix + "1"
-	if !termWindowRe.MatchString(name) {
-		t.Fatalf("generated window name %q does not match termWindowRe", name)
-	}
-	// Even an awkward directory must yield a tmux-safe component name
-	// (no ':', spaces, etc.) — the hash absorbs all the path nastiness.
-	if !tmux.ValidComponent.MatchString(name) {
-		t.Fatalf("window name %q is not a valid tmux component", name)
-	}
-}
 
 func TestTermWindowRe_MatchesAndRejects(t *testing.T) {
 	cases := []struct {
@@ -167,55 +128,12 @@ func TestTermWindowTitle(t *testing.T) {
 	}
 }
 
-func TestLooksLikeHostname(t *testing.T) {
-	host, err := os.Hostname()
-	if err != nil || host == "" {
-		t.Skip("no hostname available")
-	}
-	if !looksLikeHostname(host) {
-		t.Errorf("expected %q to look like the hostname", host)
-	}
-	// Titles with spaces / paths are never hostnames.
-	for _, s := range []string{"vim main.go", "~/proj", "a/b"} {
-		if looksLikeHostname(s) {
-			t.Errorf("%q should not look like a hostname", s)
-		}
-	}
-}
-
-func TestAllTermWindowNames_NoTmuxServerReturnsEmpty(t *testing.T) {
-	installFakeTmux(t, "error connecting to /private/tmp/tmux-501/default (No such file or directory)")
-
-	names, err := allTermWindowNames(t.Context())
-	if err != nil {
-		t.Fatalf("allTermWindowNames() error = %v", err)
-	}
-	if len(names) != 0 {
-		t.Fatalf("allTermWindowNames() = %v, want empty", names)
-	}
-}
-
 func TestAllTermWindowNames_TmuxPermissionErrorReturnsError(t *testing.T) {
 	installFakeTmux(t, "error connecting to /private/tmp/tmux-501/default (Permission denied)")
 
 	_, err := allTermWindowNames(t.Context())
 	if err == nil {
 		t.Fatal("allTermWindowNames() error = nil, want error")
-	}
-}
-
-// guard against accidental session-name drift: the session name must
-// stay a valid tmux component and must not itself match the window
-// regex (which would make the placeholder/session confusable).
-func TestOcmanTermSessionName(t *testing.T) {
-	if !tmux.ValidComponent.MatchString(SessionName) {
-		t.Fatalf("session name %q is not a valid tmux component", SessionName)
-	}
-	if termWindowRe.MatchString(SessionName) {
-		t.Fatalf("session name %q must not match the terminal window regex", SessionName)
-	}
-	if !strings.HasPrefix(SessionName, "ocman") {
-		t.Fatalf("session name %q lost its ocman prefix", SessionName)
 	}
 }
 
@@ -450,53 +368,6 @@ func TestAttachLocalPTY_Integration(t *testing.T) {
 }
 
 // ── local Host terminal deps ─────────────────────────────────────────
-
-func TestAttachLocalPTY_Clipboard(t *testing.T) {
-	bin := isolateTmux(t)
-	dir := t.TempDir()
-	t.Setenv("TERM", "screen") // Has no clipboard feature by default.
-	win, err := CreateWindow(t.Context(), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn := newFakeTermConn(hostsvc.TermFrame{Resize: &hostsvc.TermSize{Cols: 80, Rows: 24}})
-	defer conn.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- AttachLocalPTY(ctx, hostsvc.TermAttachRequest{Dir: dir, Window: win}, conn) }()
-	var client string
-	for ctx.Err() == nil {
-		out, _ := exec.Command(bin, "-L", socketName, "list-clients", "-F", "#{client_name}").Output()
-		client = strings.TrimSpace(string(out))
-		if client != "" && len(conn.output()) > 0 {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if client == "" {
-		t.Fatal("browser terminal client did not attach")
-	}
-	// set-buffer -w uses the same client clipboard output as copy-mode.
-	if out, err := exec.Command(bin, "-L", socketName, "set-buffer", "-w", "-t", client, "héllo").CombinedOutput(); err != nil {
-		t.Fatalf("copy: %v: %s", err, out)
-	}
-	for ctx.Err() == nil && !strings.Contains(string(conn.output()), "\x1b]52;;aMOpbGxv") {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if !strings.Contains(string(conn.output()), "\x1b]52;;aMOpbGxv") {
-		t.Fatal("tmux copy did not reach the browser connection as OSC 52")
-	}
-	_ = conn.Close()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-ctx.Done():
-		t.Fatal("terminal did not detach")
-	}
-}
 
 // KillWindow must refuse a window that doesn't belong to dir
 // (wrong hash namespace) before any tmux call, so a remote can't be

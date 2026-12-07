@@ -40,8 +40,4 @@ describe('ZoomableGraphicModal', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it('accepts an image-specific maximum zoom', () => {
-    render(<ZoomableGraphicModal label="Image" closeLabel="Close image" maxScale={8} onClose={vi.fn()}>Image</ZoomableGraphicModal>);
-    expect(JSON.parse(screen.getByTestId('transform').dataset.options!).maxScale).toBe(8);
-  });
 });

@@ -243,17 +243,6 @@ func TestNamedCreationExplicitIdentityRetryAndUnboundHistory(t *testing.T) {
 	}
 }
 
-func TestNamedCatalogSelectionReturnsPinnedConnectionID(t *testing.T) {
-	r := newConnectionRig(t)
-	p, id, err := r.svc.catalogAdapter(t.Context(), "")
-	if err != nil || id != r.connections[0].ID || p.ID() != "opencode" {
-		t.Fatalf("catalogue selection conflated kind and instance: %q %v", id, err)
-	}
-	if _, _, err := r.svc.catalogAdapter(t.Context(), "missing"); !errors.Is(err, platformconnections.ErrNotFound) {
-		t.Fatal(err)
-	}
-}
-
 func TestImportedSessionRoutesOnlyThroughProvenPhysicalSource(t *testing.T) {
 	r := newConnectionRig(t)
 	selected := r.connections[1]

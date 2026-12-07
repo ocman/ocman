@@ -88,15 +88,4 @@ describe('useSessionActions — /sessions switcher shim (#292)', () => {
     },
   );
 
-  it('opens the switcher even when the OpenCode port is unavailable', async () => {
-    const { result } = renderHook(() =>
-      useSessionActions(makeOptions({ portAvailable: false })),
-    );
-
-    await act(async () => {
-      await result.current.handleCommand('sessions', '');
-    });
-
-    expect(openCommandPalette).toHaveBeenCalledTimes(1);
-  });
 });

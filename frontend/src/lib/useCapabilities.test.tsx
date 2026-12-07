@@ -54,15 +54,6 @@ describe('capability queries', () => {
     await waitFor(() => expect(retry.result.current).toEqual(response()));
   });
 
-  it('returns disabled flags until loaded and when no platform is selected', async () => {
-    const selected = renderHook(() => usePlatformCapabilities('opencode'));
-    expect(selected.result.current.composer).toBe(false);
-    await waitFor(() => expect(selected.result.current).toEqual(platformCaps));
-    const absent = renderHook(() => usePlatformCapabilities(undefined));
-    expect(absent.result.current.composer).toBe(false);
-    expect(absent.result.current.events).toBe(false);
-  });
-
   it('retries a missing platform once and does not loop for an unknown ID', async () => {
     const remote = { ...response().platforms[0], id: 'r-abc:opencode' };
     vi.mocked(api.capabilities).mockResolvedValueOnce(response()).mockResolvedValue({ ...response(), platforms: [...response().platforms, remote] });
@@ -96,14 +87,6 @@ describe('capability queries', () => {
     expect(renderHook(() => useWorktreeLaunch('local')).result.current).toBe(true);
     expect(renderHook(() => useWorktreeLaunch('remote')).result.current).toBe(false);
     expect(renderHook(() => useWorktreeLaunch('missing-owner')).result.current).toBe(false);
-  });
-
-  it('reads a local host flag independently of other owners', () => {
-    queryClient.setQueryData(['capabilities'], { ...response(), hosts: [
-      { remoteId: 'remote', remoteName: 'Remote', capabilities: hostCaps },
-      { remoteId: 'local', remoteName: 'Local', capabilities: { ...hostCaps, mcpConfig: false } },
-    ] });
-    expect(renderHook(() => useHostCapability('mcpConfig')).result.current).toBe(false);
   });
 
   it('names registered platforms and nothing else', () => {

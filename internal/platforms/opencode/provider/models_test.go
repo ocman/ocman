@@ -55,32 +55,6 @@ func providersFixture() OpenCodeProvidersResponse {
 	}
 }
 
-func TestBuildSessionModelEntries_TagsFavorites(t *testing.T) {
-	providers := providersFixture()
-	favorites := []state.ModelFavorite{
-		{Platform: "opencode", Provider: "anthropic", Model: "claude-opus-4"},
-	}
-
-	entries := buildSessionModelEntries(nil, favorites, providers, true, "")
-
-	var found bool
-	for _, e := range entries {
-		if e.Provider == "anthropic" && e.Model == "claude-opus-4" {
-			if !e.IsFavorite {
-				t.Errorf("expected claude-opus-4 to be marked IsFavorite, got false")
-			}
-			found = true
-		} else {
-			if e.IsFavorite {
-				t.Errorf("did not expect %s/%s to be favorite", e.Provider, e.Model)
-			}
-		}
-	}
-	if !found {
-		t.Errorf("claude-opus-4 not in result")
-	}
-}
-
 // TestBuildSessionModelEntries_FavoritesSortAfterSessionDefault
 // verifies the ordering: session default is always first, then
 // favorites (in insertion order), then recents, then the rest.

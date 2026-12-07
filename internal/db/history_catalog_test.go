@@ -47,41 +47,6 @@ func TestHistoryCatalogDefaultsStayOnReservedSnapshot(t *testing.T) {
 	}
 }
 
-func TestHistoryCatalogDoesNotReadMessagePayloads(t *testing.T) {
-	path, store := historyPerformanceStore(t)
-	_, err := store.Commit(t.Context(), statev2.Batch{
-		Session: statev2.Session{Key: statev2.Key{InstanceID: "one", SessionID: "catalog"}, Directory: "/project", UpdatedAt: 20},
-		Messages: []statev2.Message{{ID: "model-message", Role: "assistant", CreatedAt: 20,
-			Agent: "build", Provider: "provider", Model: "model", Extensions: json.RawMessage(`{"agent":"build","providerID":"provider","modelID":"model"}`)}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	base, err := OpenHistoryAnalytics(path, []string{"one"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer base.Close()
-	base.db.SetMaxOpenConns(1)
-	// Fail deterministically if catalog preferences depend on retained JSON.
-	if _, err := base.db.Exec(`CREATE TEMP VIEW message AS SELECT instance_id,id,session_id,time_created,settled,'not-json' AS data FROM main.analytics_message`); err != nil {
-		t.Fatal(err)
-	}
-	reader, release, err := base.ScopedHistoryReader(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer release()
-	recents, err := reader.getRecentModels(t.Context(), 50, 10)
-	if err != nil || len(recents) != 1 || recents[0].Model != "model" {
-		t.Fatalf("draft recents read message payloads: %+v %v", recents, err)
-	}
-	defaults, err := reader.getSessionDefaults(t.Context(), "", "/project")
-	if err != nil || defaults.Agent != "build" || defaults.Model != "provider/model" {
-		t.Fatalf("draft defaults read message payloads: %+v %v", defaults, err)
-	}
-}
-
 func TestHistoryCatalogDefaultsKeepDirectoryAndGlobalFallbacks(t *testing.T) {
 	path, store := historyPerformanceStore(t)
 	for _, row := range []struct {

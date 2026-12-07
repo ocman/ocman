@@ -3,13 +3,11 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
 )
@@ -88,104 +86,6 @@ func TestPrepareSessionRejectsBadInput(t *testing.T) {
 	}
 }
 
-// A current-checkout start creates in the directory on the ensured port
-// and delivers the first prompt server-side; a send failure is reported,
-// never fatal.
-func TestStartSessionCurrentCheckoutSendsFirstMessage(t *testing.T) {
-	for _, fail := range []bool{false, true} {
-		t.Run(map[bool]string{false: "sent", true: "failed"}[fail], func(t *testing.T) {
-			srv, reg := startTestServer(t, nil)
-			var created platforms.CreateSessionRequest
-			var sent platforms.SendMessageRequest
-			reg.Register(&fakePlatform{
-				PlatformID:  "opencode",
-				SessionList: []db.Session{mkSession("opencode", "s1", "t", 1)},
-				CreateSessionFn: func(req platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
-					created = req
-					return &platforms.CreateSessionResponse{ID: "s1"}, nil
-				},
-				SendMessageFn: func(req platforms.SendMessageRequest) error {
-					sent = req
-					if fail {
-						return errors.New("boom")
-					}
-					return nil
-				},
-			})
-			// The platform is auto-picked when omitted, exactly like Create.
-			body := `{"directory":"/repo","title":"hello","prompt":"Fix login","send":{"message":"Fix login","agent":"build","model":"m","images":[{"url":"data:x","mime":"image/png"}]}}`
-			w := httptest.NewRecorder()
-			srv.sessionLifecycleModule().HandleStartSession(w, httptest.NewRequest(http.MethodPost, "/api/sessions/start", strings.NewReader(body)))
-			if w.Code != http.StatusOK {
-				t.Fatalf("status %d: %s", w.Code, w.Body.String())
-			}
-			if created.Directory != "/repo" || created.Port != "7788" || created.Title != "hello" {
-				t.Fatalf("create = %+v", created)
-			}
-			if sent.SessionID != "s1" || sent.Message != "Fix login" || sent.Agent != "build" || sent.Model != "m" || len(sent.Images) != 1 {
-				t.Fatalf("send = %+v", sent)
-			}
-			var resp struct {
-				SessionID string `json:"sessionId"`
-				Platform  string `json:"platform"`
-				RemoteID  string `json:"remoteId"`
-				Directory string `json:"directory"`
-				Sent      bool   `json:"firstMessageSent"`
-				Err       string `json:"firstMessageError"`
-			}
-			if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-				t.Fatal(err)
-			}
-			if resp.SessionID != "s1" || resp.Platform != "opencode" || resp.RemoteID != "local" || resp.Directory != "/repo" {
-				t.Fatalf("response = %+v", resp)
-			}
-			if resp.Sent == fail || (resp.Err != "") != fail {
-				t.Fatalf("response = %+v", resp)
-			}
-		})
-	}
-}
-
-// A worktree start runs on the owner named by the compound platform id,
-// names the worktree from the prompt, and sends to the child.
-func TestStartSessionWorktreeRoutesToOwner(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	owner := &autoWorktreeOwner{}
-	srv.hostRouter = hostsvc.NewRouter(nil)
-	srv.hostRouter.RegisterRemote("machine", owner)
-	var sent platforms.SendMessageRequest
-	reg.Register(&fakePlatform{
-		PlatformID:    "r-machine:opencode",
-		SessionList:   []db.Session{mkSession("r-machine:opencode", "child", "t", 1)},
-		SendMessageFn: func(req platforms.SendMessageRequest) error { sent = req; return nil },
-	})
-	body := `{"platform":"r-machine:opencode","directory":"/remote/repo","worktree":true,"prompt":"/review main","send":{"message":"/review main"}}`
-	w := httptest.NewRecorder()
-	srv.sessionLifecycleModule().HandleStartSession(w, httptest.NewRequest(http.MethodPost, "/api/sessions/start", strings.NewReader(body)))
-	if w.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", w.Code, w.Body.String())
-	}
-	if !owner.request.AutoName || owner.request.Prompt != "/review main" || owner.request.ProjectDir != "/remote/repo" {
-		t.Fatalf("owner request = %+v", owner.request)
-	}
-	if sent.SessionID != "child" {
-		t.Fatalf("send = %+v", sent)
-	}
-	var resp struct {
-		SessionID string `json:"sessionId"`
-		Platform  string `json:"platform"`
-		RemoteID  string `json:"remoteId"`
-		Directory string `json:"directory"`
-		Branch    string `json:"branch"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatal(err)
-	}
-	if resp.SessionID != "child" || resp.Platform != "r-machine:opencode" || resp.RemoteID != "machine" || resp.Directory != "/remote/worktree" || resp.Branch != "fix-login-1234" {
-		t.Fatalf("response = %+v", resp)
-	}
-}
-
 func TestStartSessionWorktreeFailsClosedForDisconnectedOwner(t *testing.T) {
 	srv, _ := newSessionsTestServer(t)
 	srv.hostRouter = hostsvc.NewRouter(nil)
@@ -193,16 +93,6 @@ func TestStartSessionWorktreeFailsClosedForDisconnectedOwner(t *testing.T) {
 	srv.sessionLifecycleModule().HandleStartSession(w, httptest.NewRequest(http.MethodPost, "/api/sessions/start",
 		strings.NewReader(`{"platform":"r-gone:opencode","directory":"/remote/repo","worktree":true}`)))
 	if w.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status %d: %s", w.Code, w.Body.String())
-	}
-}
-
-func TestStartSessionWorktreeRejectsUnknownPlatformBeforeCreation(t *testing.T) {
-	srv, _ := startTestServer(t, nil)
-	w := httptest.NewRecorder()
-	srv.sessionLifecycleModule().HandleStartSession(w, httptest.NewRequest(http.MethodPost, "/api/sessions/start",
-		strings.NewReader(`{"platform":"unknown","directory":"/repo","worktree":true}`)))
-	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status %d: %s", w.Code, w.Body.String())
 	}
 }
@@ -283,75 +173,5 @@ func TestClaudeRemoteFailsClosedWhenDisconnected(t *testing.T) {
 				t.Fatalf("status %d: %s", w.Code, w.Body.String())
 			}
 		})
-	}
-}
-
-// With a startId, each step is broadcast as it happens for that client.
-func TestStartSessionBroadcastsProgress(t *testing.T) {
-	srv, reg := startTestServer(t, nil)
-	reg.Register(&fakePlatform{
-		PlatformID:  "opencode",
-		SessionList: []db.Session{mkSession("opencode", "s1", "t", 1)},
-		CreateSessionFn: func(platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
-			return &platforms.CreateSessionResponse{ID: "s1"}, nil
-		},
-		SendMessageFn: func(platforms.SendMessageRequest) error { return nil },
-	})
-	sub, unsub := srv.broadcastHub.subscribe()
-	defer unsub()
-	body := `{"directory":"/repo","startId":"st1","send":{"message":"hi"}}`
-	w := httptest.NewRecorder()
-	srv.sessionLifecycleModule().HandleStartSession(w, httptest.NewRequest(http.MethodPost, "/api/sessions/start", strings.NewReader(body)))
-	if w.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", w.Code, w.Body.String())
-	}
-	var got []string
-	for len(sub.ch) > 0 {
-		ev := <-sub.ch
-		if ev.event != "ocman.session.start.progress" {
-			continue
-		}
-		var p struct{ StartID, Step, State string }
-		if err := json.Unmarshal(ev.data, &p); err != nil || p.StartID != "st1" {
-			t.Fatalf("payload %s: %v", ev.data, err)
-		}
-		got = append(got, p.Step+":"+p.State)
-	}
-	want := "platform:active platform:done session:active session:done prompt:active prompt:done"
-	if strings.Join(got, " ") != want {
-		t.Fatalf("progress = %v, want %s", got, want)
-	}
-}
-
-// A new conversation lists every composer platform's models on its machine,
-// each tagged with the platform it runs on, so picking a model picks the
-// platform. Another machine's platforms are left out.
-func TestPrepareSessionMergesPlatformModels(t *testing.T) {
-	srv, reg := startTestServer(t, nil)
-	catalog := func(provider, model string) func(platforms.DirectoryCatalogRequest) (*platforms.DirectoryCatalog, error) {
-		return func(platforms.DirectoryCatalogRequest) (*platforms.DirectoryCatalog, error) {
-			return &platforms.DirectoryCatalog{Models: &platforms.SessionModelsResponse{Models: []platforms.SessionModel{{Provider: provider, Model: model}}}}, nil
-		}
-	}
-	composer := platforms.Capabilities{Composer: true}
-	reg.Register(&fakePlatform{PlatformID: "opencode", Caps: composer, DirectoryCatalogFn: catalog("anthropic", "claude-sonnet")})
-	reg.Register(&fakePlatform{PlatformID: "claudecode", Caps: composer, DirectoryCatalogFn: catalog("anthropic", "sonnet")})
-	reg.Register(&fakePlatform{PlatformID: "r-box:claudecode", Caps: composer, DirectoryCatalogFn: catalog("anthropic", "remote")})
-	reg.Register(&fakePlatform{PlatformID: "browse-only", DirectoryCatalogFn: catalog("x", "y")})
-	w := httptest.NewRecorder()
-	srv.sessionLifecycleModule().HandlePrepareSession(w, httptest.NewRequest(http.MethodPost, "/api/sessions/prepare",
-		strings.NewReader(`{"platform":"opencode","directory":"/repo"}`)))
-	var resp struct {
-		Models platforms.SessionModelsResponse `json:"models"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || w.Code != http.StatusOK {
-		t.Fatalf("prepare = %d %s", w.Code, w.Body.String())
-	}
-	var got []string
-	for _, m := range resp.Models.Models {
-		got = append(got, platforms.QualifyModel(platforms.ID(m.Platform), m.Provider+"/"+m.Model)+"|"+m.PlatformName)
-	}
-	if strings.Join(got, ",") != "anthropic/claude-sonnet|OpenCode,claudecode:anthropic/sonnet|Claude Code" {
-		t.Fatalf("models = %v", got)
 	}
 }

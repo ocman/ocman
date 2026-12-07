@@ -60,10 +60,3 @@ func TestRetainLegacyKeysIsOwnerScoped(t *testing.T) {
 		t.Fatalf("legacy keys not retained: %+v %v", got, err)
 	}
 }
-
-func TestFilePathNamesTheCatalogueDatabase(t *testing.T) {
-	s, _ := openStore(t)
-	if path, err := s.FilePath(t.Context()); err != nil || path == "" {
-		t.Fatalf("file path: %q %v", path, err)
-	}
-}

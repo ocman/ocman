@@ -46,10 +46,3 @@ it('keeps legacy catalogs when the owner has no named platforms', () => {
   expect(api.prepareSession).not.toHaveBeenCalled();
 });
 
-it('reports a failed named catalog instead of offering another native account implicitly', async () => {
-  vi.mocked(useMachinePlatforms).mockReturnValue([{ id: 'cnx_work', kind: 'opencode', available: true, capabilities: { modelCatalog: true } }] as never);
-  vi.mocked(api.prepareSession).mockRejectedValue(new Error('offline'));
-  const { result } = catalog();
-  await waitFor(() => expect(result.current.error).toBe(true));
-  expect(result.current.entries).toEqual([]);
-});

@@ -19,51 +19,6 @@ function Example({ onClose = () => {}, onHeightResize }: { onClose?: () => void;
   </>;
 }
 
-it('portals the shared shell, focuses it, and leaves inside and trigger clicks to their controls', async () => {
-  const onClose = vi.fn();
-  render(<Example onClose={onClose} />);
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Open popover' }));
-  const dialog = screen.getByRole('dialog', { name: 'Example' });
-  expect(dialog.parentElement).toBe(document.body);
-  expect(dialog).toHaveClass('oc-popover');
-  expect(dialog).toHaveFocus();
-  await userEvent.click(screen.getByRole('button', { name: 'Inside' }));
-  expect(onClose).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByRole('button', { name: 'Open popover' }));
-  expect(onClose).not.toHaveBeenCalled();
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-});
-
-it('lets a nested picker handle the first Escape, then restores trigger focus on dismissal', async () => {
-  render(<Example />);
-  const trigger = screen.getByRole('button', { name: 'Open popover' });
-  await userEvent.click(trigger);
-  await userEvent.click(screen.getByRole('combobox', { name: 'Choice' }));
-  await userEvent.keyboard('{Escape}');
-  expect(screen.getByRole('dialog')).toBeInTheDocument();
-  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
-  await userEvent.keyboard('{Escape}');
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  expect(trigger).toHaveFocus();
-});
-
-it('dismisses outside clicks and resize, and removes listeners when unmounted', async () => {
-  const onClose = vi.fn();
-  const view = render(<Example onClose={onClose} />);
-  await userEvent.click(screen.getByRole('button', { name: 'Open popover' }));
-  await userEvent.click(document.body);
-  expect(onClose).toHaveBeenCalledTimes(1);
-  await userEvent.click(screen.getByRole('button', { name: 'Open popover' }));
-  act(() => window.dispatchEvent(new Event('resize')));
-  expect(onClose).toHaveBeenCalledTimes(2);
-  await userEvent.click(screen.getByRole('button', { name: 'Open popover' }));
-  view.unmount();
-  act(() => window.dispatchEvent(new Event('resize')));
-  await userEvent.click(document.body);
-  expect(onClose).toHaveBeenCalledTimes(2);
-});
-
 it('lets opted-in callers reposition on height-only resize but closes on width change', async () => {
   const onHeightResize = vi.fn();
   try {

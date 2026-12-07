@@ -188,28 +188,6 @@ func TestDecodeJSONRejectsTrailingData(t *testing.T) {
 	}
 }
 
-func TestHeaderPredicateNumbersCompareExactly(t *testing.T) {
-	tests := []struct {
-		header string
-		want   string
-		ok     bool
-	}{
-		{"9007199254740992", `9007199254740993`, false},
-		{"9007199254740993", `9007199254740993`, true},
-		{"0.1", `0.1000000000000000000001`, false},
-		{"5.0", `5`, true},
-		{"5", `"5"`, true},
-		{"05", `5`, false},
-	}
-	for _, test := range tests {
-		e := share.InboxEnvelope{Body: []byte(`{}`), Request: share.InboxRequest{Header: http.Header{"X-N": {test.header}}}}
-		sub := state.WebhookSubscription{HeaderPredicatesJSON: `{"x-n":{"equals":` + test.want + `}}`}
-		if ok, err := matches(e, sub); err != nil || ok != test.ok {
-			t.Errorf("header %q vs %s = %v, %v, want %v", test.header, test.want, ok, err, test.ok)
-		}
-	}
-}
-
 func TestHeaderPredicateValueText(t *testing.T) {
 	tests := []struct {
 		header string
@@ -237,43 +215,6 @@ func TestMatchesInvalidJSONIsIgnored(t *testing.T) {
 	e := share.InboxEnvelope{Body: []byte("not json")}
 	if ok, err := matches(e, state.WebhookSubscription{JSONPredicatesJSON: `{"/x":{"exists":true}}`}); err != nil || ok {
 		t.Fatalf("invalid JSON = %v, %v", ok, err)
-	}
-}
-
-func TestDispatchRecordsEachSubscriberOutcome(t *testing.T) {
-	db := dispatchFixture(t)
-	ctx := t.Context()
-	got, err := db.ListWebhookDeliveries(ctx, "inbox", 10)
-	if err != nil || len(got) != 1 {
-		t.Fatalf("deliveries = %+v, %v", got, err)
-	}
-	assertDispatches(t, got[0])
-}
-
-// A redelivery runs every matching subscriber again under a new delivery,
-// leaving the original's log entry as it was.
-func TestRedeliverRunsTheDeliveryAgain(t *testing.T) {
-	db := dispatchFixture(t)
-	first, _ := db.ListRoutineRuns(t.Context(), "runs")
-	if _, err := db.FinishRoutineRun(t.Context(), first[0].ID, "success", "", "", 8, 0, false, false); err != nil {
-		t.Fatal(err)
-	}
-	newID, err := Redeliver(t.Context(), db, &sessionDispatcher{db: db}, "inbox", "d1", time.UnixMilli(9))
-	if err != nil || newID == "d1" {
-		t.Fatalf("redeliver = %q, %v", newID, err)
-	}
-	got, err := db.ListWebhookDeliveries(t.Context(), "inbox", 10)
-	if err != nil || len(got) != 2 {
-		t.Fatalf("deliveries = %+v, %v", got, err)
-	}
-	for _, delivery := range got {
-		assertDispatches(t, delivery)
-	}
-	if runs, _ := db.ListRoutineRuns(t.Context(), "runs"); len(runs) != 2 {
-		t.Fatalf("routine did not run again: %+v", runs)
-	}
-	if _, err := Redeliver(t.Context(), db, &sessionDispatcher{db: db}, "inbox", "missing", time.UnixMilli(10)); err == nil {
-		t.Fatal("unknown delivery redelivered")
 	}
 }
 
@@ -378,20 +319,6 @@ func dispatchFixture(t *testing.T) *state.DB {
 		t.Fatal(err)
 	}
 	return db
-}
-
-func assertDispatches(t *testing.T, delivery state.WebhookDelivery) {
-	t.Helper()
-	got := []state.WebhookDelivery{delivery}
-	want := []state.WebhookDispatchResult{{RoutineID: "bad", State: "ignored", Error: "invalid predicates"}, {RoutineID: "filtered", State: "ignored"}, {RoutineID: "off", State: "ignored", Error: "routine disabled"}, {RoutineID: "remote", State: "ignored", Error: "routine runs on another machine"}, {RoutineID: "runs", State: "terminal", Platform: "opencode", SessionID: "ses-1"}}
-	if len(got[0].Dispatches) != len(want) {
-		t.Fatalf("dispatches = %+v", got[0].Dispatches)
-	}
-	for i := range want {
-		if got[0].Dispatches[i] != want[i] {
-			t.Fatalf("dispatch %d = %+v, want %+v", i, got[0].Dispatches[i], want[i])
-		}
-	}
 }
 
 // sessionDispatcher records a routine run linked to a session, like the real

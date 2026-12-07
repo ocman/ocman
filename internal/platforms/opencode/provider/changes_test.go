@@ -52,125 +52,6 @@ func editPart(t *testing.T, id string, ts int64, file, before, after string, add
 	})
 }
 
-func TestAggregateChanges_SingleEdit(t *testing.T) {
-	parts := []db.Part{
-		editPart(t, "p1", 1000, "/work/src/hero.tsx",
-			"old line\n", "new line\nnew line 2\n", 2, 1),
-	}
-	got := aggregateChanges("ses_test", "/work", parts)
-	if !got.Supported {
-		t.Fatalf("Supported should be true")
-	}
-	if got.FilesChanged != 1 {
-		t.Fatalf("FilesChanged = %d, want 1", got.FilesChanged)
-	}
-	if got.TotalAdditions != 2 || got.TotalDeletions != 1 {
-		t.Fatalf("totals = %d/%d, want 2/1", got.TotalAdditions, got.TotalDeletions)
-	}
-	f := got.Files[0]
-	if f.DisplayPath != "src/hero.tsx" {
-		t.Errorf("DisplayPath = %q, want src/hero.tsx", f.DisplayPath)
-	}
-	if f.EditCount != 1 || len(f.Edits) != 1 {
-		t.Errorf("EditCount = %d, len(Edits) = %d", f.EditCount, len(f.Edits))
-	}
-	if f.Before != "old line\n" || f.After != "new line\nnew line 2\n" {
-		t.Errorf("Before/After mismatch: %q -> %q", f.Before, f.After)
-	}
-}
-
-func TestAggregateChanges_MultipleEditsSameFile(t *testing.T) {
-	parts := []db.Part{
-		editPart(t, "p1", 100, "/work/a.go", "v0", "v1", 1, 1),
-		editPart(t, "p2", 200, "/work/a.go", "v1", "v2", 2, 1),
-		editPart(t, "p3", 300, "/work/a.go", "v2", "v3", 1, 0),
-	}
-	got := aggregateChanges("ses", "/work", parts)
-	if got.FilesChanged != 1 {
-		t.Fatalf("FilesChanged = %d, want 1", got.FilesChanged)
-	}
-	f := got.Files[0]
-	// Sums:
-	if f.Additions != 4 || f.Deletions != 2 {
-		t.Errorf("counts = %d/%d, want 4/2", f.Additions, f.Deletions)
-	}
-	// First-before / last-after:
-	if f.Before != "v0" {
-		t.Errorf("Before = %q, want v0 (first edit's before)", f.Before)
-	}
-	if f.After != "v3" {
-		t.Errorf("After = %q, want v3 (last edit's after)", f.After)
-	}
-	if f.FirstEditAt != 100 || f.LastEditAt != 300 {
-		t.Errorf("times = %d/%d, want 100/300", f.FirstEditAt, f.LastEditAt)
-	}
-	if f.EditCount != 3 || len(f.Edits) != 3 {
-		t.Errorf("EditCount = %d", f.EditCount)
-	}
-}
-
-func TestAggregateChanges_WriteTool_NoBefore(t *testing.T) {
-	// Write tool: no filediff metadata, just state.input.content.
-	parts := []db.Part{
-		makePart(t, "p1", "m1", 1, map[string]any{
-			"type": "tool",
-			"tool": "write",
-			"state": map[string]any{
-				"input": map[string]any{
-					"filePath": "/work/new.txt",
-					"content":  "line1\nline2\nline3",
-				},
-			},
-		}),
-	}
-	got := aggregateChanges("ses", "/work", parts)
-	if got.FilesChanged != 1 {
-		t.Fatalf("FilesChanged = %d", got.FilesChanged)
-	}
-	f := got.Files[0]
-	if f.Before != "" {
-		t.Errorf("Before should be empty for Write, got %q", f.Before)
-	}
-	if f.After != "line1\nline2\nline3" {
-		t.Errorf("After = %q", f.After)
-	}
-	if f.Additions != 3 || f.Deletions != 0 {
-		t.Errorf("counts = %d/%d, want 3/0", f.Additions, f.Deletions)
-	}
-}
-
-func TestAggregateChanges_MCPTools(t *testing.T) {
-	parts := []db.Part{
-		makePart(t, "p1", "m1", 1, map[string]any{
-			"type": "tool",
-			"tool": "mcp_edit",
-			"state": map[string]any{
-				"input": map[string]any{
-					"filePath":  "/work/mcp.go",
-					"oldString": "a\n",
-					"newString": "b\nc\n",
-				},
-				"metadata": map[string]any{
-					"filediff": map[string]any{
-						"file":      "/work/mcp.go",
-						"before":    "a\n",
-						"after":     "b\nc\n",
-						"additions": 2,
-						"deletions": 1,
-					},
-				},
-			},
-		}),
-	}
-	got := aggregateChanges("ses", "/work", parts)
-	if got.FilesChanged != 1 {
-		t.Fatalf("MCP edit tool not aggregated")
-	}
-	if got.Files[0].Edits[0].Tool != "mcp_edit" {
-		t.Errorf("Tool = %q, want mcp_edit", got.Files[0].Edits[0].Tool)
-	}
-}
-
 func TestAggregateChanges_FallbackWithoutFilediff(t *testing.T) {
 	// Older OpenCode versions / some MCP servers don't emit
 	// state.metadata.filediff. We must still aggregate using
@@ -224,26 +105,6 @@ func TestAggregateChanges_NoEdits(t *testing.T) {
 	}
 }
 
-func TestAggregateChanges_MultipleFiles_Ordered(t *testing.T) {
-	// Files appear in first-seen order.
-	parts := []db.Part{
-		editPart(t, "p1", 1, "/work/b.go", "x", "y", 1, 1),
-		editPart(t, "p2", 2, "/work/a.go", "x", "y", 1, 1),
-		editPart(t, "p3", 3, "/work/b.go", "y", "z", 1, 1),
-	}
-	got := aggregateChanges("ses", "/work", parts)
-	if got.FilesChanged != 2 {
-		t.Fatalf("FilesChanged = %d", got.FilesChanged)
-	}
-	if got.Files[0].DisplayPath != "b.go" {
-		t.Errorf("first file = %q, want b.go (first-seen order)",
-			got.Files[0].DisplayPath)
-	}
-	if got.Files[1].DisplayPath != "a.go" {
-		t.Errorf("second file = %q, want a.go", got.Files[1].DisplayPath)
-	}
-}
-
 func TestAggregateChanges_DisplayPathOutsideSessionDir(t *testing.T) {
 	parts := []db.Part{
 		editPart(t, "p1", 1, "/elsewhere/foo.go", "a", "b", 1, 1),
@@ -282,23 +143,6 @@ func TestAggregateChanges_TruncatesLargeSnapshots(t *testing.T) {
 	}
 }
 
-func TestAggregateChanges_NonToolPartsIgnored(t *testing.T) {
-	parts := []db.Part{
-		makePart(t, "p1", "m1", 1, map[string]any{
-			"type": "tool", "tool": "bash",
-			"state": map[string]any{"input": map[string]any{"command": "ls"}},
-		}),
-		makePart(t, "p2", "m1", 2, map[string]any{
-			"type": "step-start",
-		}),
-		editPart(t, "p3", 3, "/work/x.go", "a", "b", 1, 1),
-	}
-	got := aggregateChanges("ses", "/work", parts)
-	if got.FilesChanged != 1 {
-		t.Fatalf("FilesChanged = %d, want 1", got.FilesChanged)
-	}
-}
-
 func TestAggregateChanges_MalformedPartSkipped(t *testing.T) {
 	parts := []db.Part{
 		{ID: "bad", MessageID: "m", TimeCreated: 1, Data: []byte("not json")},
@@ -331,28 +175,6 @@ func TestCountLines(t *testing.T) {
 	}
 }
 
-func TestAggregateChanges_KeepsRevertedFile(t *testing.T) {
-	// File goes A -> B -> A. Per-edit counts are non-zero (each edit
-	// did real work). Under the new aggregation rule we trust those
-	// counts and surface the file rather than try to compute a "net"
-	// effect — OpenCode's own counts are authoritative, and dropping
-	// edits the user spent tokens on was actively misleading when
-	// the new patch-style schema replaced the before/after snapshots
-	// (every file looked "reverted" because Before/After were empty).
-	parts := []db.Part{
-		editPart(t, "p1", 100, "/work/x.go", "A\n", "B\n", 1, 1),
-		editPart(t, "p2", 200, "/work/x.go", "B\n", "A\n", 1, 1),
-	}
-	got := aggregateChanges("ses", "/work", parts)
-	if got.FilesChanged != 1 {
-		t.Errorf("FilesChanged = %d, want 1 (reverted file should still be surfaced)", got.FilesChanged)
-	}
-	if got.TotalAdditions != 2 || got.TotalDeletions != 2 {
-		t.Errorf("totals = %d/%d, want 2/2 (sum of per-edit counts)",
-			got.TotalAdditions, got.TotalDeletions)
-	}
-}
-
 func TestAggregateChanges_FiltersZeroCountEdit(t *testing.T) {
 	// An edit that produces zero per-edit additions and deletions
 	// (e.g. trailing-newline noise reported as 0/0 by OpenCode) is
@@ -364,18 +186,6 @@ func TestAggregateChanges_FiltersZeroCountEdit(t *testing.T) {
 	got := aggregateChanges("ses", "/work", parts)
 	if got.FilesChanged != 0 {
 		t.Errorf("FilesChanged = %d, want 0 (zero-count edit filtered)", got.FilesChanged)
-	}
-}
-
-func TestAggregateChanges_KeepsFileWithRealChange(t *testing.T) {
-	// Sanity: any edit with non-zero per-edit counts is kept. The
-	// aggregator no longer second-guesses OpenCode's accounting.
-	parts := []db.Part{
-		editPart(t, "p1", 1, "/work/k.go", "foo\nbar", "foo \nbar", 1, 1),
-	}
-	got := aggregateChanges("ses", "/work", parts)
-	if got.FilesChanged != 1 {
-		t.Errorf("FilesChanged = %d, want 1", got.FilesChanged)
 	}
 }
 

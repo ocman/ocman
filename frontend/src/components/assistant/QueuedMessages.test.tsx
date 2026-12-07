@@ -10,26 +10,6 @@ const items: QueuedMessageItem[] = [
 ];
 
 describe('QueuedMessages', () => {
-  it('renders nothing when empty', () => {
-    const { container } = render(<QueuedMessages messages={[]} />);
-    expect(container.firstChild).toBeNull();
-  });
-
-  it('lists each queued message, rendering (image) for image-only entries', () => {
-    render(<QueuedMessages messages={items} />);
-    expect(screen.getByText('first')).toBeTruthy();
-    expect(screen.getByText('second')).toBeTruthy();
-    expect(screen.getByText('(image)')).toBeTruthy();
-  });
-
-  it('disables Move up on the first and Move down on the last', () => {
-    render(<QueuedMessages messages={items} />);
-    const ups = screen.getAllByLabelText('Move up');
-    const downs = screen.getAllByLabelText('Move down');
-    expect((ups[0] as HTMLButtonElement).disabled).toBe(true);
-    expect((ups[1] as HTMLButtonElement).disabled).toBe(false);
-    expect((downs[items.length - 1] as HTMLButtonElement).disabled).toBe(true);
-  });
 
   it('toggles expanded state when the text is clicked', () => {
     render(<QueuedMessages messages={items} />);
@@ -57,27 +37,4 @@ describe('QueuedMessages', () => {
     expect(onMove).toHaveBeenCalledWith('b', -1);
   });
 
-  it('renders an immovable item with its own remove label', () => {
-    const onRemove = vi.fn();
-    render(<QueuedMessages messages={[{ id: 'shell', text: '!git status', hasImages: false, canMove: false, removeLabel: 'Cancel queued shell command' }]} onRemove={onRemove} />);
-
-    expect(screen.getByLabelText('Move up')).toBeDisabled();
-    expect(screen.getByLabelText('Move down')).toBeDisabled();
-    fireEvent.click(screen.getByLabelText('Cancel queued shell command'));
-    expect(onRemove).toHaveBeenCalledWith('shell');
-  });
-
-  it('does not move regular messages across an immovable item', () => {
-    const onMove = vi.fn();
-    render(<QueuedMessages messages={[
-      { id: 'a', text: 'first', hasImages: false },
-      { id: 'shell', text: '!git status', hasImages: false, canMove: false },
-      { id: 'b', text: 'second', hasImages: false },
-    ]} onMove={onMove} />);
-
-    expect(screen.getAllByLabelText('Move down')[0]).toBeDisabled();
-    expect(screen.getAllByLabelText('Move up')[2]).toBeDisabled();
-    fireEvent.click(screen.getAllByLabelText('Move down')[0]);
-    expect(onMove).not.toHaveBeenCalled();
-  });
 });

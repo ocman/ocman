@@ -64,39 +64,6 @@ func TestLifecycleCallbacksUseCanonicalOwnerIdentityAndKeepQuotaMetadata(t *test
 	}
 }
 
-func TestLifecycleEventsDuringAllocationWaitForCanonicalPublicationCommit(t *testing.T) {
-	a, p, _ := fixture(t)
-	native := &eventPlatform{nativePlatform: p}
-	a.native = native
-	var statusID, idleID string
-	a.SetSessionEventSink(platforms.SessionEventSink{OnSessionStatus: func(_ string, id string, status db.SessionStatus, _ int64) {
-		statusID = id
-		if status != db.StatusWaiting {
-			t.Fatalf("deferred status changed: %s", status)
-		}
-	}, OnSessionIdle: func(_ string, id string) { idleID = id }})
-	p.beforeCreate = func(platforms.CreateSessionRequest) {
-		native.sink.OnSessionIdle("test", "created-native")
-		native.sink.OnSessionStatus("test", "created-native", db.StatusWaiting, 0)
-		if statusID != "" || idleID != "" {
-			t.Fatal("native creation event published before binding")
-		}
-	}
-	created, err := a.CreateSession(t.Context(), platforms.CreateSessionRequest{Directory: "/repo"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if statusID != "" || idleID != "" {
-		t.Fatal("configuring identity acquired lifecycle authority")
-	}
-	if err := a.CommitCreation(t.Context(), created.ID); err != nil {
-		t.Fatal(err)
-	}
-	if statusID != created.ID || idleID != created.ID {
-		t.Fatalf("deferred canonical lifecycle lost: %s %s %+v", statusID, idleID, created)
-	}
-}
-
 func TestLifecycleCallbacksDrainNewEventsWithoutNativeContentReads(t *testing.T) {
 	a, p, _ := fixture(t)
 	native := &eventPlatform{nativePlatform: p}

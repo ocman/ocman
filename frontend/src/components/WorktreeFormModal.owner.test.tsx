@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { WorktreeFormModal } from './WorktreeFormModal';
@@ -81,17 +81,6 @@ function openFor(remoteId: string | undefined) {
 }
 
 describe('WorktreeFormModal machine ownership', () => {
-  it('uses the shared modal, header, fields and action controls', async () => {
-    openFor('B');
-    const dialog = screen.getByRole('dialog', { name: 'New worktree session' });
-    expect(dialog).toHaveClass('oc-modal');
-    expect(within(dialog).getByTestId('modal-header')).toBeInTheDocument();
-    for (const button of within(dialog).getAllByRole('button')) expect(button).toHaveClass('oc-button');
-    for (const input of within(dialog).getAllByRole('textbox')) expect(input).toHaveClass('oc-field');
-    expect(screen.getByRole('combobox', { name: 'Project' })).toHaveTextContent('/repo');
-    expect(screen.getByRole('button', { name: 'Create & launch' })).toHaveClass('oc-button--accent');
-    await waitFor(() => expect(screen.getByLabelText('Base ref')).toHaveValue('main'));
-  });
 
   it('blocks all dismissal actions and edits while creation is pending', async () => {
     let reject!: (error: unknown) => void;

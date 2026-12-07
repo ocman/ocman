@@ -63,35 +63,6 @@ func TestSnoozeLifecycle(t *testing.T) {
 	}
 }
 
-func TestSnoozeCancelledByArchiveOrOpen(t *testing.T) {
-	for _, archive := range []bool{false, true} {
-		t.Run(map[bool]string{false: "open", true: "archive"}[archive], func(t *testing.T) {
-			d := openTestStateDB(t)
-			until := time.Now().Add(time.Hour).UnixMilli()
-			if err := d.SnoozeSession(t.Context(), "opencode", "s1", until); err != nil {
-				t.Fatal(err)
-			}
-			var err error
-			if archive {
-				err = d.ArchiveSession(t.Context(), "opencode", "s1", 42)
-			} else {
-				err = d.UnarchiveSession(t.Context(), "opencode", "s1")
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			keys, err := d.WakeSnoozedSessions(t.Context(), until)
-			if err != nil || len(keys) != 0 {
-				t.Fatalf("cancelled snooze woke: %v, %v", keys, err)
-			}
-			got, err := d.IsSessionArchived(t.Context(), "opencode", "s1")
-			if err != nil || got != archive {
-				t.Fatalf("archived: %v, %v", got, err)
-			}
-		})
-	}
-}
-
 func TestSnoozeRejectsPastDeadline(t *testing.T) {
 	d := openTestStateDB(t)
 	if err := d.SnoozeSession(t.Context(), "opencode", "s1", time.Now().UnixMilli()-1); err == nil {

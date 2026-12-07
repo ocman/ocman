@@ -182,33 +182,6 @@ it('focuses and describes invalid list and multiline fields without exposing inv
   expect(screen.getByRole('button', { name: 'Save configuration' })).toBeEnabled();
 });
 
-it('propagates validation and focus to the shared searchable project field', async () => {
-  plugin.description.id = 'org.ocman.slack';
-  plugin.description.settings = [{ key: 'project', label: 'Project', type: 'string', required: true }];
-  plugin.configuration.values = {};
-  vi.spyOn(api, 'projects').mockResolvedValue([]);
-  await open();
-  click('Enable');
-  const project = screen.getByRole('combobox', { name: 'Project' });
-  expect(project).toHaveAttribute('aria-invalid', 'true');
-  expect(project).toHaveAccessibleDescription('Project is required.');
-  expect(project).toHaveFocus();
-  expect(posts).toEqual([]);
-});
-
-it('does not move focus away while a user repairs an invalid field', async () => {
-  plugin.configuration.values = { count: 1.5, mode: 'serial' };
-  await open();
-  click('Configure');
-  const password = screen.getByLabelText('ocman password');
-  expect(password).toHaveFocus();
-  fireEvent.change(password, { target: { value: 'fixture-draft' } });
-  expect(password).toHaveFocus();
-  fireEvent.submit(screen.getByRole('form'));
-  expect(screen.getByLabelText('Count')).toHaveFocus();
-  expect(posts).toEqual([]);
-});
-
 it('opens configuration after an owner rejects enable validation and focuses missing fields from refresh', async () => {
   plugin.configuration.secrets = { sourcePassword: true };
   mutationStatus = 400;

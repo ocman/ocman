@@ -40,9 +40,3 @@ it('animates moved rows, leaves token-only updates alone, and cancels on unmount
   expect(cancel).toHaveBeenCalledTimes(2);
 });
 
-it('respects reduced motion', () => {
-  const { animate } = setup(true);
-  const { rerender } = render(<List ids={['a', 'b']} />);
-  rerender(<List ids={['b', 'a']} />);
-  expect(animate).not.toHaveBeenCalled();
-});

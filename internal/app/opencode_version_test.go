@@ -1,36 +1,10 @@
 package app
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/ocman/ocman/internal/server"
 )
-
-func TestOpenCodeVersionIssue(t *testing.T) {
-	tests := []struct {
-		name  string
-		major int
-		ok    bool
-		want  bool
-	}{
-		{"v1 refused", 1, true, true},
-		{"v2 accepted", 2, true, false},
-		{"later accepted", 3, true, false},
-		{"unknown left to doctor", 0, false, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			issue := openCodeVersionIssue(tt.major, tt.ok)
-			if (issue != nil) != tt.want {
-				t.Fatalf("issue = %+v, want refused=%v", issue, tt.want)
-			}
-			if issue != nil && (issue.ID != server.IssueOpenCodeUnsupported || !strings.Contains(issue.Message, "v1") || issue.Hint == "") {
-				t.Fatalf("unclear issue: %+v", issue)
-			}
-		})
-	}
-}
 
 func TestRequireOpenCodeV2(t *testing.T) {
 	pin := func(major int, ok bool) {

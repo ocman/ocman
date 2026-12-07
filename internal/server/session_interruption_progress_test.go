@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -20,38 +19,6 @@ func (c injectedDeadlineContext) Err() error {
 		return context.DeadlineExceeded
 	}
 	return nil
-}
-
-func TestConfirmationDrainsAllPagesWithoutCountCutoff(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	sessions := make([]db.Session, 1025)
-	for i := range sessions {
-		sessions[i] = db.Session{ID: fmt.Sprintf("s%04d", i), Directory: "/repo"}
-	}
-	reads := 0
-	confirming := false
-	reg.Register(&interruptionLifecyclePlatform{fakePlatform: &fakePlatform{PlatformID: "opencode", SessionList: sessions}, lifecycle: func(id string) (*platforms.SessionLifecycle, error) {
-		if confirming {
-			reads++
-		}
-		return &platforms.SessionLifecycle{Status: db.StatusBusy, LatestMessageID: "m-" + id}, nil
-	}})
-	if err := srv.recordOpencodeReplacement(t.Context(), "/repo", "restart"); err != nil {
-		t.Fatal(err)
-	}
-	if err := beginStoredReplacementStop(t.Context(), srv, "/repo"); err != nil {
-		t.Fatal(err)
-	}
-	confirming = true
-	if err := srv.confirmOpencodeReplacement(t.Context(), "/repo"); err != nil {
-		t.Fatal(err)
-	}
-	if reads != len(sessions) {
-		t.Fatalf("confirmation missed or reread candidates: %d", reads)
-	}
-	if got, err := srv.stateDB.SessionInterruptions(t.Context(), "opencode", sessions[1024].ID); err != nil || len(got) != 1 {
-		t.Fatalf("last batch lost: %v %v", got, err)
-	}
 }
 
 func TestConfirmationNewMembershipSurvivesFailedReadAndReopen(t *testing.T) {

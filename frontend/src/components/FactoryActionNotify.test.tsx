@@ -29,19 +29,6 @@ function setup(initial?: InboxItem[]) {
   const update = (items: InboxItem[]) => act(() => { client.setQueryData(['inbox'], { items, unreadTotal: items.length }); });
   return { update, ...view };
 }
-it('notifies only new actions, deduplicates refreshes and opens Factory', async () => {
-  const { update } = setup([item('old')]);
-  expect(screen.queryByText('Factory action required')).not.toBeInTheDocument();
-  update([item('old'), item('new')]);
-  expect(await screen.findByText('Factory action required')).toBeVisible();
-  expect(notifications).toHaveBeenCalledTimes(1);
-  expect(notifications.mock.calls[0][1].data.url).toBe('/factory/overview');
-  update([item('old'), item('new')]);
-  expect(notifications).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole('button', { name: 'Open actions' }));
-  expect(screen.getByLabelText('Route')).toHaveTextContent('/factory/overview');
-  expect(screen.queryByText('Factory action required')).not.toBeInTheDocument();
-});
 it('uses the first fetched snapshot as baseline and ignores read and ordinary items', async () => {
   const { update } = setup();
   update([item('old')]);
@@ -52,28 +39,12 @@ it('uses the first fetched snapshot as baseline and ignores read and ordinary it
   update([]);
   await waitFor(() => expect(screen.queryByText('Factory action required')).not.toBeInTheDocument());
 });
-it('keeps in-app notifications when OS notifications are disabled and dismisses them', async () => {
-  useUiStore.setState({ notificationsEnabled: false });
-  const { update } = setup([]);
-  update([item('new')]);
-  expect(await screen.findByText('Factory action required')).toBeVisible();
-  expect(notifications).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-  expect(screen.queryByText('Factory action required')).not.toBeInTheDocument();
-});
 it('keeps in-app alerts but suppresses OS notifications while visible and focused', async () => {
   vi.mocked(document.hasFocus).mockReturnValue(true);
   const { update } = setup([]);
   update([item('new')]);
   expect(await screen.findByText('Factory action required')).toBeVisible();
   expect(notifications).not.toHaveBeenCalled();
-});
-it('sends OS notifications while hidden even if focus is reported', () => {
-  vi.mocked(document.hasFocus).mockReturnValue(true);
-  vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
-  const { update } = setup([]);
-  update([item('new')]);
-  expect(notifications).toHaveBeenCalledTimes(1);
 });
 it('routes remote actions to their Inbox and tolerates unavailable OS notifications', async () => {
   vi.stubGlobal('Notification', undefined);

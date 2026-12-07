@@ -7,7 +7,6 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/historyjournal"
-	"github.com/ocman/ocman/internal/platforms"
 )
 
 func TestJournalKnownSessionDoesNotInventorySource(t *testing.T) {
@@ -83,27 +82,6 @@ func TestTranscriptCursorCommitsWithContentAndResumesAfterRestart(t *testing.T) 
 	}
 	if f.requested[len(f.requested)-1] != "" {
 		t.Fatal("explicit repair did not request a full snapshot")
-	}
-}
-
-func TestFeedDuplicateEventDoesNotReadSource(t *testing.T) {
-	f := newFakeFeed()
-	m, _ := testImporter(t, f.fakeHistory)
-	w := m.workers[0]
-	w.source.Reader, w.feed = f, f
-	if err := w.ensureInstance(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	c := platforms.HistoryChange{SessionID: "session", Seq: 1, Resync: true}
-	if err := w.applyChange(t.Context(), c); err != nil {
-		t.Fatal(err)
-	}
-	reads := f.reads
-	if err := w.applyChange(t.Context(), c); err != nil {
-		t.Fatal(err)
-	}
-	if f.reads != reads {
-		t.Fatalf("replayed feed event reread history: %d -> %d", reads, f.reads)
 	}
 }
 

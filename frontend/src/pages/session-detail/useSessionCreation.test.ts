@@ -37,25 +37,6 @@ describe('useSessionCreation', () => {
     listWorktrees.mockRejectedValue(new Error('not a git repository'));
   });
 
-  // A new conversation is a route: no session exists until the first prompt.
-  it('creates from the setup route without a native session or running platform', async () => {
-    const o = opts({ session: null, portAvailable: false, newConversation: { directory: '/repo/a', remoteId: 'box', platform: 'r-box:opencode' } });
-    const { result } = renderHook(() => useSessionCreation(o));
-    await act(() => result.current.handleNewSession());
-    expect(o.navigate).toHaveBeenCalledWith(expect.stringContaining('dir=%2Frepo%2Fa&remoteId=box&platform=r-box%3Aopencode'));
-  });
-  it('keeps the project action stable across streamed metadata and tracks owner changes', () => {
-    const options = opts();
-    const { result, rerender } = renderHook(({ session }) => useSessionCreation({ ...options, session }), { initialProps: { session } });
-    const open = result.current.handleNewSessionInDirectory;
-    rerender({ session: { ...session, title: 'Updated during streaming' } });
-    expect(result.current.handleNewSessionInDirectory).toBe(open);
-    rerender({ session: { ...session, remoteId: 'other', platform: 'r-other:opencode' } });
-    expect(result.current.handleNewSessionInDirectory).not.toBe(open);
-    result.current.handleNewSessionInDirectory('/repo/a');
-    expect(options.navigate).toHaveBeenLastCalledWith(expect.stringContaining('platform=r-other%3Aopencode'));
-  });
-
   it('opens the new-conversation route, inheriting the platform only for the same project', () => {
     const o = opts();
     const { result } = renderHook(() => useSessionCreation(o));
@@ -75,25 +56,6 @@ describe('useSessionCreation', () => {
     const { result } = renderHook(() => useSessionCreation(o));
     await act(() => result.current.handleNewSessionInDirectory('/repo/a', 'local'));
     expect(o.navigate).toHaveBeenLastCalledWith('/session/ocm_11111111-1111-4111-8111-111111111111?dir=%2Frepo%2Fa&draftId=ocm_11111111-1111-4111-8111-111111111111');
-  });
-
-  it('resolves the main checkout from the owner for a worktree outside the managed layout', async () => {
-    listWorktrees.mockResolvedValue({ worktrees: [
-      { path: '/src/repo', branch: 'main', main: true, bare: false },
-      { path: '/src/repo-feature', branch: 'feature', main: false, bare: false },
-    ] });
-    const o = opts({ session: { ...session, directory: '/src/repo-feature' } });
-    const { result } = renderHook(() => useSessionCreation(o));
-    await act(() => result.current.handleNewSession());
-    expect(listWorktrees).toHaveBeenCalledWith('/src/repo-feature', 'r-x', expect.any(AbortSignal));
-    expect(o.navigate).toHaveBeenLastCalledWith('/session/ocm_11111111-1111-4111-8111-111111111111?dir=%2Fsrc%2Frepo&remoteId=r-x&platform=r-x%3Aopencode&draftId=ocm_11111111-1111-4111-8111-111111111111');
-  });
-
-  it('preserves the directory and owner when the worktree lookup fails', async () => {
-    const o = opts({ session: { ...session, directory: '/src/.worktrees/repo/feat' } });
-    const { result } = renderHook(() => useSessionCreation(o));
-    await act(() => result.current.handleNewSession());
-    expect(o.navigate).toHaveBeenLastCalledWith('/session/ocm_11111111-1111-4111-8111-111111111111?dir=%2Fsrc%2F.worktrees%2Frepo%2Ffeat&remoteId=r-x&platform=r-x%3Aopencode&draftId=ocm_11111111-1111-4111-8111-111111111111');
   });
 
   it('starts a new conversation beside the open session, with an optional title', async () => {

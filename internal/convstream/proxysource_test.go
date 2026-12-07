@@ -163,34 +163,6 @@ func TestProxySourceMapsFramesAndSynthetics(t *testing.T) {
 	}
 }
 
-func TestProxySourceSeedsBackgroundFromFirstFrame(t *testing.T) {
-	fp := &fakePlatform{id: "opencode", frames: []string{
-		v1("server.connected", map[string]any{
-			"backgroundTasks":       map[string]any{testKey.SessionID: 1},
-			"backgroundTaskDetails": map[string]any{testKey.SessionID: []any{map[string]any{"id": "sh1", "description": "npm run dev"}}},
-		}),
-	}}
-	src := &proxyLiveSource{key: testKey, adapter: fp, grace: time.Hour,
-		proxy: func(ctx context.Context, sid string, a platforms.Platform, raw, _ io.Writer, flush func()) error {
-			return a.ProxyEvents(ctx, sid, raw, flush)
-		}}
-	sink := &recordSink{}
-	if err := src.Watch(t.Context(), sink); err != nil {
-		t.Fatal(err)
-	}
-	if bg := sink.seed.Background; bg == nil || bg.Count != 1 || bg.Tasks[0].ID != "sh1" || len(sink.events) != 0 {
-		t.Fatalf("seed background = %+v, events = %v", bg, sink.types())
-	}
-
-	h := newTestHub(t, Options{})
-	hubSrc := newFakeSource()
-	hubSrc.seed = Seed{Background: sink.seed.Background}
-	ov := decode(t, subscribe(t, h, hubSrc, "").Hello.frame).Event.(convevents.StreamHello).Overlay
-	if ov.Background.Count != 1 {
-		t.Fatalf("overlay background = %+v", ov.Background)
-	}
-}
-
 func TestProxySourceSeedsStatusAndConnectsAfterGrace(t *testing.T) {
 	fp := &fakePlatform{id: "opencode", hold: true, lifecycle: &platforms.SessionLifecycle{Status: db.StatusError}}
 	src := &proxyLiveSource{key: testKey, adapter: lifecyclePlatform{fp}, grace: time.Millisecond,

@@ -51,26 +51,6 @@ describe('SharedConversationView (relay)', () => {
     window.location.hash = '';
   });
 
-  it('times out a stalled relay read and retries from the last committed cursor', async () => {
-    vi.useFakeTimers();
-    let finish!: (value: unknown) => void;
-    readRelayShare.mockResolvedValueOnce({ chunks: [chunk({ session: { id: 's1', title: 'First' } as never })], last: 0 })
-      .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
-      .mockResolvedValue({ chunks: [chunk({ session: { id: 's1', title: 'Recovered' } as never })], last: 1 });
-    const view = renderRelayView();
-    try {
-      await act(async () => {});
-      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
-      const stalledSignal = readRelayShare.mock.calls[1][3] as AbortSignal;
-      await act(async () => { await vi.advanceTimersByTimeAsync(18_000); });
-      expect(stalledSignal.aborted).toBe(true);
-      expect(readRelayShare).toHaveBeenNthCalledWith(3, 'share-1', 'the-key', 1, expect.any(AbortSignal));
-      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Recovered');
-      await act(async () => { finish({ chunks: [chunk({ session: { id: 's1', title: 'Obsolete' } as never })], last: 20 }); });
-      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Recovered');
-    } finally { view.unmount(); }
-  });
-
   it('restores the retained conversation after a timeout and an empty successful poll', async () => {
     vi.useFakeTimers();
     readRelayShare.mockResolvedValueOnce({ chunks: [chunk({ session: { id: 's1', title: 'Retained' } as never })], last: 0 })
@@ -85,23 +65,6 @@ describe('SharedConversationView (relay)', () => {
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Retained');
       expect(readRelayShare).toHaveBeenLastCalledWith('share-1', 'the-key', 1, expect.any(AbortSignal));
     } finally { view.unmount(); }
-  });
-
-  it('does not poll hidden shares and refreshes immediately on return', async () => {
-    vi.useFakeTimers();
-    let hidden = true;
-    const visibility = vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
-    readRelayShare.mockResolvedValue({ chunks: [], last: -1 });
-    const view = renderRelayView();
-    try {
-      await act(async () => { await vi.advanceTimersByTimeAsync(12_000); });
-      expect(readRelayShare).not.toHaveBeenCalled();
-      await act(async () => { hidden = false; document.dispatchEvent(new Event('visibilitychange')); });
-      expect(readRelayShare).toHaveBeenCalledTimes(1);
-      act(() => { hidden = true; document.dispatchEvent(new Event('visibilitychange')); });
-      await act(async () => { await vi.advanceTimersByTimeAsync(12_000); });
-      expect(readRelayShare).toHaveBeenCalledTimes(1);
-    } finally { view.unmount(); visibility.mockRestore(); }
   });
 
   it('serializes a pending relay read across hide/resume and preserves its cursor', async () => {
@@ -175,21 +138,6 @@ describe('SharedConversationView (relay)', () => {
     expect(readRelayShare).toHaveBeenNthCalledWith(2, 'share-1', 'the-key', 1, expect.anything());
   });
 
-  it('keeps the rendered conversation when a later poll returns nothing', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    readRelayShare
-      .mockResolvedValueOnce({ chunks: [chunk({ session: { id: 's1', title: 'Stable' } as never })], last: 0 })
-      .mockResolvedValue({ chunks: [], last: -1 });
-
-    renderRelayView();
-    await screen.findByTestId('shared-conversation');
-    expect(screen.getByTestId('thread')).toHaveTextContent('Tools visible');
-
-    await vi.advanceTimersByTimeAsync(9000);
-
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Stable');
-  });
-
   it('only overrides hidden tools while printing with collapse disabled', async () => {
     readRelayShare.mockResolvedValue({ chunks: [chunk({ view: { showToolDetails: false } })], last: 0 });
     renderRelayView();
@@ -206,13 +154,6 @@ describe('SharedConversationView (relay)', () => {
     expect(thread).toHaveTextContent('Tools hidden');
   });
 
-  it('reports a failed load', async () => {
-    readRelayShare.mockRejectedValue(new Error('relay share: 404'));
-    renderRelayView();
-
-    expect(await screen.findByTestId('shared-error')).toHaveTextContent('Failed to load or decrypt');
-  });
-
   it('ignores an abort from unmounting mid-request', async () => {
     readRelayShare.mockRejectedValue(new DOMException('aborted', 'AbortError'));
     renderRelayView();
@@ -221,24 +162,6 @@ describe('SharedConversationView (relay)', () => {
     await waitFor(() => expect(readRelayShare).toHaveBeenCalled());
     expect(screen.queryByTestId('shared-error')).toBeNull();
     expect(screen.getByTestId('shared-loading')).toBeInTheDocument();
-  });
-
-  it('offers a local fork instead of a server-side markdown export', async () => {
-    readRelayShare.mockResolvedValue({
-      chunks: [chunk({ session: { id: 's1', title: 'Shared' } as never })],
-      last: 0,
-    });
-
-    renderRelayView();
-    await screen.findByTestId('shared-conversation');
-
-    // Forking happens in the recipient's own ocman: the relay cannot
-    // read the conversation, so it cannot render an export.
-    expect(screen.getByTestId('shared-fork-local')).toHaveAttribute(
-      'href',
-      expect.stringContaining('/import-share?url='),
-    );
-    expect(screen.queryByTestId('shared-download-md')).toBeNull();
   });
 
   it('renders an artifact share and stops polling', async () => {

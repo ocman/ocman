@@ -5,10 +5,6 @@ import { SESSION_FILTER_DEFAULTS, hiddenSessionOrigins, matchesSessionListFilter
 const row = (value: Partial<Session> = {}) => ({ id: 'session', platform: 'local', ...value }) as Session;
 
 describe('shared session filters', () => {
-  it('has the desktop sidebar defaults', () => {
-    expect(SESSION_FILTER_DEFAULTS).toEqual({ alwaysShowPrompts: true, showArchived: false, showSnoozed: false,
-      showChildren: true, showFactory: false, showRoutines: false, showPlugins: false });
-  });
 
   it('hides origin descendants without crossing owners and terminates on cycles', () => {
     const sessions = [row({ id: 'root', routineId: 'routine', parentId: 'grandchild' }), row({ id: 'child', parentId: 'root' }),

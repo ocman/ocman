@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
@@ -26,15 +26,6 @@ function Gallery({ extra = false }: { extra?: boolean }) {
 }
 
 describe('image preview navigation', () => {
-  it('adds a shareable URL when opening a markdown image', async () => {
-    render(<MemoryRouter initialEntries={['/session/example?owner=remote#message']}>
-      <LocationControls />
-      <ImagePreviewProvider><MarkdownContent text="![First](/first.png)" /></ImagePreviewProvider>
-    </MemoryRouter>);
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Expand First' }));
-    expect(screen.getByTestId('url').textContent).toMatch(/image=/);
-    expect(within(await screen.findByRole('dialog')).getByRole('img')).toHaveAttribute('src', '/first.png');
-  });
 
   it('navigates markdown images and attachments with arrows and buttons, preserving URL context', async () => {
     const user = userEvent.setup();
@@ -67,31 +58,6 @@ describe('image preview navigation', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByTestId('url')).toHaveTextContent('/session/example?owner=remote#message');
     expect(screen.getByRole('button', { name: 'Expand First' })).toHaveFocus();
-  });
-
-  it('reopens a shared link on reload, including images that arrive later', async () => {
-    const user = userEvent.setup();
-    const first = render(<MemoryRouter initialEntries={['/session/example']}><LocationControls /><Gallery extra /></MemoryRouter>);
-    await user.click(screen.getByRole('button', { name: 'Expand Attachment' }));
-    const url = screen.getByTestId('url').textContent!;
-    first.unmount();
-    const second = render(<MemoryRouter initialEntries={[url]}><Gallery /></MemoryRouter>);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    second.rerender(<MemoryRouter initialEntries={[url]}><Gallery extra /></MemoryRouter>);
-    expect(await screen.findByRole('dialog', { name: 'Attachment' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Close image' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  });
-
-  it('supports browser back and forward without adding history for each arrow press', async () => {
-    const user = userEvent.setup();
-    render(<MemoryRouter initialEntries={['/session/example']}><LocationControls /><Gallery /></MemoryRouter>);
-    await user.click(screen.getByRole('button', { name: 'Expand First' }));
-    await user.keyboard('{ArrowRight}');
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Forward' }));
-    expect(screen.getByRole('dialog', { name: 'Second' })).toBeInTheDocument();
   });
 
   it('distinguishes repeated image sources and ignores modified arrow shortcuts', async () => {

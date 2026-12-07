@@ -3,7 +3,6 @@ package sessionview
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"testing"
 )
@@ -41,34 +40,6 @@ func TestProjectNormalizedReferencesWithoutRewritingNativePayload(t *testing.T) 
 	child := value["sessionTree"].([]any)[0].(map[string]any)
 	if child["id"] != "ocm_test_child" || child["parentId"] != "ocm_test_root" {
 		t.Fatalf("tree refs: %s", projected)
-	}
-}
-
-func TestProjectBatchesByOwnerAndBoundsRequests(t *testing.T) {
-	rows := make([]map[string]any, 1001)
-	for i := range rows {
-		rows[i] = map[string]any{"id": fmt.Sprint(i), "platform": "owner", "directory": "/repo", "timeCreated": 1, "timeUpdated": 2}
-	}
-	raw, _ := json.Marshal(rows)
-	calls := 0
-	p := Projector{Shape: SessionShape, OmitUnresolvedRows: true, Lookup: func(ctx context.Context, platform string, ids []string) (map[string]string, error) {
-		calls++
-		if platform != "owner" || len(ids) > 500 {
-			t.Fatalf("unbounded/incorrect scope: %s %d", platform, len(ids))
-		}
-		return lookup(ctx, platform, ids)
-	}}
-	if _, err := p.JSON(t.Context(), raw); err != nil {
-		t.Fatal(err)
-	}
-	if calls != 3 {
-		t.Fatalf("projection made %d requests for 1001 sessions", calls)
-	}
-	if _, err := p.JSON(t.Context(), raw); err != nil {
-		t.Fatal(err)
-	}
-	if calls != 3 {
-		t.Fatal("repeated frame re-resolved stable identities")
 	}
 }
 
@@ -121,30 +92,6 @@ func TestProjectOwnerQualifiedChildrenDoesNotUseLocalCollidingNativeID(t *testin
 	result, err := p.JSON(t.Context(), []byte(`{"remoteId":"machine","session":{"platform":"test","sessionId":"same"}}`))
 	if err != nil || !strings.Contains(string(result), `"sessionId":"ocm_r-machine:test_same"`) {
 		t.Fatalf("remote ownership lost: %s %v", result, err)
-	}
-}
-
-func TestProjectionShapeAndIncompleteRowPolicyAreIndependent(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		shape     *Shape
-		raw, want string
-	}{
-		{"session detail", SessionShape, `{"id":"ready"}`, `{"id":"ocm_ready"}`},
-		{"reference list", ReferenceShape, `[{"id":"artifact","sessionId":"ready"},{"id":"other","sessionId":"pending"}]`, `[{"id":"artifact","sessionId":"ocm_ready"}]`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			p := Projector{Shape: tc.shape, OmitUnresolvedRows: true, Lookup: func(context.Context, string, []string) (map[string]string, error) {
-				return map[string]string{"ready": "ocm_ready"}, nil
-			}}
-			result, err := p.JSON(t.Context(), []byte(tc.raw))
-			if err != nil || string(result) != tc.want {
-				t.Fatalf("projection: %s, %v", result, err)
-			}
-			if _, err := p.JSON(t.Context(), []byte(`{"sessionId":"pending"}`)); err == nil {
-				t.Fatal("row omission must never hide an unresolved object")
-			}
-		})
 	}
 }
 

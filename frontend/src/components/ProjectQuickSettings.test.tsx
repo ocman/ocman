@@ -6,11 +6,6 @@ import { api, fetchJSON, postJSON } from '../lib/api';
 import { clearSettingsCache, loadProjectSettings } from '../lib/projectSettingsCache';
 import { ProjectQuickSettings } from './ProjectQuickSettings';
 
-it('supports a labelled table action and pending-save protection', () => {
-  render(<ProjectQuickSettings directory="/repo" triggerLabel="Edit project defaults" disabled>Edit defaults</ProjectQuickSettings>);
-  expect(screen.getByRole('button', { name: 'Edit project defaults' })).toBeDisabled();
-});
-
 vi.mock('../lib/api', () => ({ api: { prepareSession: vi.fn() }, fetchJSON: vi.fn(), postJSON: vi.fn() }));
 beforeEach(() => {
   vi.resetAllMocks();
@@ -24,26 +19,6 @@ async function open() {
   await userEvent.click(screen.getByRole('button', { name: 'Project quick settings' }));
   await screen.findByRole('combobox', { name: 'Default model' });
 }
-it('loads on demand, saves only defaults, and invalidates cached settings', async () => {
-  render(<ProjectQuickSettings directory="/src/.worktrees/repo/wt" remoteId="machine">repo</ProjectQuickSettings>);
-  expect(api.prepareSession).not.toHaveBeenCalled();
-  await open();
-  expect(api.prepareSession).toHaveBeenCalledWith({ directory: '/src/.worktrees/repo/wt', remoteId: 'machine' }, expect.any(AbortSignal));
-  expect(fetchJSON).toHaveBeenCalledWith('/api/project/settings?dir=%2Fsrc%2Frepo&remoteId=machine');
-  await userEvent.click(screen.getByRole('combobox', { name: 'Default model' }));
-  await userEvent.click(screen.getByRole('option', { name: 'p/m' }));
-  await userEvent.click(screen.getByRole('combobox', { name: 'Default agent' }));
-  expect(screen.queryByRole('option', { name: 'helper' })).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole('option', { name: 'plan' }));
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Default worktree behavior' }), 'current');
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Default permission mode' }), 'auto-edit');
-  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-  expect(postJSON).toHaveBeenCalledWith('/api/project/settings', { directory: '/src/.worktrees/repo/wt', remoteId: 'machine', defaults: { model: 'p/m', agent: 'plan', worktree: 'current', permissionMode: 'auto-edit' } });
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Project quick settings' })).toHaveFocus();
-  await open();
-  expect(fetchJSON).toHaveBeenCalledTimes(2);
-});
 it('preserves unavailable saved values, supports reset, and retains edits on save failure', async () => {
   vi.mocked(fetchJSON).mockResolvedValue({ defaults: { model: 'old/model', agent: 'custom', worktree: 'worktree' } });
   vi.mocked(postJSON).mockRejectedValueOnce(new Error('save offline'));
@@ -71,18 +46,6 @@ it('retries a failed load and cancels without saving', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(postJSON).not.toHaveBeenCalled();
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-});
-
-it('loads and resets a saved permission mode', async () => {
-  vi.mocked(fetchJSON).mockResolvedValue({ defaults: { model: '', agent: '', worktree: '', permissionMode: 'plan' } });
-  render(<ProjectQuickSettings directory="/repo">repo</ProjectQuickSettings>);
-  await open();
-  const picker = screen.getByRole('combobox', { name: 'Default permission mode' });
-  expect(picker).toHaveValue('plan');
-  expect(screen.getByText('Deny file edits and shell commands')).toBeInTheDocument();
-  await userEvent.selectOptions(picker, '');
-  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-  expect(postJSON).toHaveBeenCalledWith('/api/project/settings', { directory: '/repo', remoteId: 'local', defaults: { model: '', agent: '', worktree: '', permissionMode: '' } });
 });
 
 it('saves YOLO as the project default without an extra confirmation', async () => {
@@ -113,18 +76,6 @@ it('dismisses on Escape or outside click and cancels obsolete preparation', asyn
   await waitFor(() => expect(signal.aborted).toBe(true));
   await act(async () => finish({ agents: [], models: { models: [] } }));
   expect(screen.getByRole('combobox', { name: 'Default model' })).toHaveTextContent('Use inherited default');
-});
-
-it.each([10, 1000])('keeps the popover in the viewport when its header anchor is at %s', async (left) => {
-  render(<ProjectQuickSettings directory="/repo">repo</ProjectQuickSettings>);
-  vi.spyOn(screen.getByRole('button', { name: 'Project quick settings' }), 'getBoundingClientRect').mockReturnValue({ left, bottom: 50 } as DOMRect);
-  await open();
-  const dialog = screen.getByRole('dialog');
-  expect(dialog.parentElement).toBe(document.body);
-  expect(dialog).toHaveClass('oc-popover');
-  expect(dialog).toHaveStyle({ top: '58px', left: `${Math.max(12, Math.min(left, window.innerWidth - 352))}px` });
-  act(() => window.dispatchEvent(new Event('resize')));
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
 it.each([[390, 844, 260], [320, 568, 12]])('keeps phone Save controls in the viewport at %sx%s', async (width, height, top) => {

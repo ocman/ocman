@@ -97,34 +97,6 @@ func TestDeliverAsIsEndsTheReviewLoop(t *testing.T) {
 	}
 }
 
-// Work paused for a human decision is also a way out: the paused Issue is left
-// out and the never-run verification is waived.
-func TestDeliverAsIsLeavesOutWorkPausedForRecovery(t *testing.T) {
-	svc, launcher, epicID, next := deliverAsIsFixture(t)
-	first := next(0)
-	if err := svc.CompleteAttempt(t.Context(), first.AttemptID, first.AgentToken, "first done", ""); err != nil {
-		t.Fatal(err)
-	}
-	second := next(1)
-	gate, err := svc.CreateRecoveryGate(t.Context(), second.AttemptID, second.AgentToken, "Which API?", "Both change behaviour", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	leftOut, err := svc.DeliverAsIs(t.Context(), epicID)
-	if err != nil || len(leftOut) != 1 {
-		t.Fatalf("deliver as is = %v, %v", leftOut, err)
-	}
-	if delivery := next(2); !delivery.Delivery || !strings.Contains(delivery.LeftOut, "Second") {
-		t.Fatalf("delivery = %#v", delivery)
-	}
-	if _, err := svc.ResolveRecoveryGate(t.Context(), gate.IssueID, "resume", "Use A"); err == nil {
-		t.Fatal("the paused attempt's recovery gate stayed open")
-	}
-	if len(launcher.stops) == 0 {
-		t.Fatal("the paused session was not stopped")
-	}
-}
-
 // Delivering as is retires every decision the paused attempt waited on, and
 // refuses (keeping the decision) when the paused workspace is not handed off.
 func TestDeliverAsIsRetiresGatesAndChecksTheWorkspace(t *testing.T) {

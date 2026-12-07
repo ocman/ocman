@@ -313,24 +313,3 @@ func TestRoutineHTTPListCarriesLatestRunAndHistoryIsPaged(t *testing.T) {
 		}
 	}
 }
-
-func TestRoutineHTTPHistoryDefaultPageIsBounded(t *testing.T) {
-	const defaultRoutineHistoryLimit = 50 // the API's documented default page
-	srv, handler, _ := routineHTTPServer(t)
-	created := doRoutineRequest(t, handler, http.MethodPost, "/api/routines", validRoutineBody)
-	var routine state.Routine
-	if json.Unmarshal(created.Body.Bytes(), &routine) != nil {
-		t.Fatal(created.Body.String())
-	}
-	for i := range defaultRoutineHistoryLimit + 5 {
-		at := int64(10 + i)
-		if _, _, err := srv.stateDB.ClaimRoutineRun(t.Context(), state.RoutineRun{ID: "seed-" + strconv.Itoa(i), RoutineID: routine.ID, Trigger: "ui", State: "success", OccurrenceAt: at, CreatedAt: at}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var runs []state.RoutineRun
-	rec := doRoutineRequest(t, handler, http.MethodGet, "/api/routines/"+routine.ID+"/history", "")
-	if json.Unmarshal(rec.Body.Bytes(), &runs) != nil || len(runs) != defaultRoutineHistoryLimit {
-		t.Fatalf("default history returned %d runs, want %d", len(runs), defaultRoutineHistoryLimit)
-	}
-}

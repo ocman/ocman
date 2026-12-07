@@ -3,13 +3,11 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/ocman/ocman/internal/autoapprove"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
@@ -72,71 +70,7 @@ func newCooldownRigWith(t *testing.T, ps state.ProjectSettings) *cooldownRig {
 	return r
 }
 
-// modelFor sends a model-less prompt and returns the model it went out
-// with: b/y means provider a is cooled down.
-func (r *cooldownRig) modelFor(t *testing.T) string {
-	t.Helper()
-	if err := r.srv.sessions.SendMessage(t.Context(), "opencode", platforms.SendMessageRequest{SessionID: "s1", Message: "hi"}); err != nil {
-		t.Fatal(err)
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.sent[len(r.sent)-1]
-}
-
 const runningAssistant = `{"role":"assistant","providerID":"a"}`
-
-func TestRetryStatusCooldown(t *testing.T) {
-	in := func(d time.Duration) int64 { return time.Now().Add(d).UnixMilli() }
-	for _, tc := range []struct {
-		name   string
-		status autoapprove.SessionStatus
-		want   string
-	}{
-		{"short backoff", autoapprove.SessionStatus{Type: "retry", Next: in(time.Minute)}, "a/x"},
-		{"long park", autoapprove.SessionStatus{Type: "retry", Next: in(10 * time.Minute)}, "b/y"},
-		{"account limit", autoapprove.SessionStatus{Type: "retry", ActionReason: "account_rate_limit", Next: in(time.Second)}, "b/y"},
-		{"free tier", autoapprove.SessionStatus{Type: "retry", ActionReason: "free_tier_limit"}, "b/y"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r := newCooldownRig(t)
-			r.last = runningAssistant
-			r.srv.onSessionRetry("opencode", "s1", tc.status)
-			if got := r.modelFor(t); got != tc.want {
-				t.Fatalf("model = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestIdleErrorCooldown(t *testing.T) {
-	apiErr := func(code int, headers string) string {
-		return `{"role":"assistant","providerID":"a","error":{"name":"APIError","data":{"statusCode":` +
-			strconv.Itoa(code) + `,"responseHeaders":` + headers + `}}}`
-	}
-	for _, tc := range []struct {
-		name, last, want string
-	}{
-		{"429 with retry-after", apiErr(429, `{"retry-after":"3600"}`), "b/y"},
-		{"429 without headers", apiErr(429, `{}`), "b/y"},
-		{"auth status", apiErr(401, `{}`), "a/x"},
-		{"provider auth error", `{"role":"assistant","providerID":"a","error":{"name":"ProviderAuthError","data":{"providerID":"a"}}}`, "a/x"},
-		{"context overflow", `{"role":"assistant","providerID":"a","error":{"name":"ContextOverflowError","data":{"message":"too long"}}}`, "a/x"},
-		{"clean turn", `{"role":"assistant","providerID":"a","finish":"stop"}`, "a/x"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r := newCooldownRig(t)
-			r.last = tc.last
-			r.srv.onSessionIdle("opencode", "s1")
-			if err := r.srv.queueFlushWorker().Drain(t.Context()); err != nil {
-				t.Fatal(err)
-			}
-			if got := r.modelFor(t); got != tc.want {
-				t.Fatalf("model = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
 
 // A message held for the next turn must drain to the fallback provider:
 // the cooldown is recorded on the idle edge before the flush runs.

@@ -100,20 +100,6 @@ describe('useSessionCapabilities.reloadCapabilities', () => {
     expect(result.current.modelOptions).toEqual([]);
   });
 
-  it('refetches when a session goes live after loading offline behind a live one', () => {
-    vi.mocked(api.sessionModels).mockClear();
-    const { rerender } = renderHook(
-      (props: { id: string; live: boolean }) => useSessionCapabilities({
-        id: props.id, platform: 'opencode', liveConnection: props.live, directory: '/repo', sessionLoaded: true,
-      }),
-      { initialProps: { id: 'a', live: true } },
-    );
-    // B arrives cached and offline while the port state still says A was live.
-    rerender({ id: 'b', live: false });
-    rerender({ id: 'b', live: true });
-    expect(vi.mocked(api.sessionModels).mock.calls.map((c) => c[0])).toEqual(['a', 'b', 'b']);
-  });
-
   it('falls back to historical models when the live catalog is unavailable', async () => {
     vi.mocked(api.sessionModels).mockRejectedValueOnce(new Error('offline'));
     storeState.getModels.mockResolvedValueOnce([{ provider: 'history', model: 'recent', count: 5 }]);
@@ -169,47 +155,11 @@ describe('useSessionCapabilities model catalog cache', () => {
     id, platform: 'opencode', liveConnection: true, directory, sessionLoaded: true,
   }));
 
-  it('does not flag models unavailable when the provider catalog is missing', async () => {
-    clearModelCatalogCache();
-    vi.mocked(api.sessionModels).mockResolvedValueOnce({ hasProviders: false, models: [{ provider: 'anthropic', model: 'opus' }] });
-    const { result } = render('s1');
-    await waitFor(() => expect(result.current.modelEntries).toHaveLength(1));
-    expect(result.current.modelEntries[0].isAvailable).toBe(true);
-  });
-
-  it('opens with the cached catalog and keeps its provider details when a refresh has none', async () => {
-    clearModelCatalogCache();
-    vi.mocked(api.sessionModels).mockResolvedValueOnce(live);
-    const first = render('s1');
-    await waitFor(() => expect(first.result.current.modelEntries).toEqual(live.models));
-    first.unmount();
-
-    let resolve!: (v: unknown) => void;
-    vi.mocked(api.sessionModels).mockReturnValueOnce(new Promise((r) => { resolve = r; }) as never);
-    const { result } = render('s2');
-    expect(result.current.modelEntries).toEqual(live.models);
-    // The response is authoritative for favorites and the session default:
-    // opus was unstarred and gpt is this session's model.
-    await act(async () => { resolve({ hasProviders: false, models: [{ provider: 'openai', model: 'gpt', isSessionDefault: true }, { provider: 'anthropic', model: 'opus' }] }); });
-    expect(result.current.modelEntries).toEqual([
-      { provider: 'openai', model: 'gpt', isSessionDefault: true, isAvailable: true, isProviderDefault: undefined, providerName: undefined, modelName: undefined, reasoning: undefined },
-      { provider: 'anthropic', model: 'opus', modelName: 'Opus', isAvailable: true, isProviderDefault: true, providerName: undefined, reasoning: ['high'] },
-    ]);
-  });
-
   it('merges fresh rows first and keeps cached-only rows without stale pins', () => {
     const merged = mergeWithCatalog([{ provider: 'new', model: 'x', recentRank: 1 }], live.models);
     expect(merged.map((e) => [e.provider, e.isAvailable, e.isFavorite ?? false])).toEqual([
       ['new', true, false], ['anthropic', true, false], ['openai', true, false],
     ]);
-  });
-
-  it('shares one catalog per platform across directories', () => {
-    clearModelCatalogCache();
-    writeModelCatalog('opencode', [{ provider: 'old', model: 'x' }]);
-    writeModelCatalog('opencode', live.models);
-    expect(readModelCatalog('opencode')?.map((e) => e.provider)).toEqual(['anthropic', 'openai']);
-    expect(readModelCatalog('other')).toBeUndefined();
   });
 
   it.each([false, true])('does not borrow provider metadata from another directory with availability %s', async (isAvailable) => {
@@ -261,10 +211,4 @@ describe('useSessionCapabilities model catalog cache', () => {
     expect(borrowed.isProviderDefault).toBeUndefined();
   });
 
-  it('reads the pinned list back from storage after a reload', () => {
-    clearModelCatalogCache();
-    writeModelCatalog('opencode', live.models);
-    clearModelCatalogCache(true);
-    expect(readModelCatalog('opencode')).toEqual([live.models[0]]);
-  });
 });

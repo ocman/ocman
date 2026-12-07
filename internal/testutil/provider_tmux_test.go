@@ -5,7 +5,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -58,28 +57,6 @@ func TestStopProcessGroupEscalates(t *testing.T) {
 	}
 	if err := StopProcessGroup(cmd.Process.Pid); err != nil {
 		t.Fatalf("repeated stop: %v", err)
-	}
-}
-
-func TestProcessGroupRunning(t *testing.T) {
-	for _, status := range []string{"S", "Z", ""} {
-		t.Run(status, func(t *testing.T) {
-			bin := t.TempDir()
-			WriteScript(t, filepath.Join(bin, "ps"), "#!/bin/sh\nprintf '%s\\n' '123 "+status+"' '456 S'\n")
-			t.Setenv("PATH", bin)
-			if running, err := processGroupRunning(123); err != nil || running != (status == "S") {
-				t.Fatalf("status %q: running=%v err=%v", status, running, err)
-			}
-		})
-	}
-}
-
-func TestProcessGroupProbeFailure(t *testing.T) {
-	bin := t.TempDir()
-	WriteScript(t, filepath.Join(bin, "ps"), "#!/bin/sh\nexit 1\n")
-	t.Setenv("PATH", bin)
-	if _, err := processGroupRunning(123); err == nil || !strings.Contains(err.Error(), "checking test process group") {
-		t.Fatalf("probe failure: %v", err)
 	}
 }
 

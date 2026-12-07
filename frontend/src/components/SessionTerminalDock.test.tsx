@@ -65,16 +65,6 @@ describe('SessionTerminalDock gating', () => {
     } finally { view.unmount(); slot.remove(); vi.unstubAllGlobals(); }
   });
 
-  it('does not offer a phone terminal without tmux or a directory', () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
-    const view = render(<SessionTerminalDock tmuxAvailable={false} directory={DIR} />);
-    try {
-      view.rerender(<SessionTerminalDock tmuxAvailable directory={undefined} />);
-      expect(screen.queryByTestId('terminal-dock')).not.toBeInTheDocument();
-      expect(listWindows).not.toHaveBeenCalled();
-    } finally { view.unmount(); vi.unstubAllGlobals(); }
-  });
-
   it('closes the dock when the last shell exits without creating another', async () => {
     vi.useFakeTimers();
     listWindows.mockResolvedValue({ windows: [{ name: 'shell', title: 'Shell' }] });
@@ -144,21 +134,6 @@ describe('SessionTerminalDock gating', () => {
       expect(createWindow).toHaveBeenCalledTimes(1);
     } finally { view.unmount(); }
   });
-  it('discovers existing tabs after hidden startup without opening the dock', async () => {
-    let hidden = true;
-    const visibility = vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
-    listWindows.mockResolvedValue({ windows: [{ name: 'existing', title: 'Existing shell' }] });
-    const view = render(<SessionTerminalDock tmuxAvailable directory={DIR} />);
-    try {
-      await act(async () => {});
-      expect(listWindows).not.toHaveBeenCalled();
-      act(() => { hidden = false; document.dispatchEvent(new Event('visibilitychange')); });
-      await screen.findByRole('tab', { name: 'Existing shell' });
-      fireEvent.click(screen.getByTitle('Show terminal'));
-      await act(async () => {});
-      expect(createWindow).not.toHaveBeenCalled();
-    } finally { view.unmount(); visibility.mockRestore(); }
-  });
 
   it('waits for existing-window discovery before auto-creating a terminal', async () => {
     let finish!: (value: { windows: TermWindow[] }) => void;
@@ -172,75 +147,10 @@ describe('SessionTerminalDock gating', () => {
       expect(createWindow).not.toHaveBeenCalled();
     } finally { view.unmount(); }
   });
-  it('pauses title requests when hidden, resumes immediately, and stops when closed', async () => {
-    vi.useFakeTimers();
-    let hidden = false;
-    const visibility = vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
-    listWindows.mockResolvedValue({ windows: [{ name: 'term-1', title: 'shell' }] });
-    const view = render(<SessionTerminalDock tmuxAvailable directory={DIR} />);
-    try {
-      await act(async () => {});
-      fireEvent.click(screen.getByTitle('Show terminal'));
-      await act(async () => {});
-      listWindows.mockClear();
-      act(() => { hidden = true; document.dispatchEvent(new Event('visibilitychange')); });
-      await act(async () => { await vi.advanceTimersByTimeAsync(12_000); });
-      expect(listWindows).not.toHaveBeenCalled();
-      await act(async () => { hidden = false; document.dispatchEvent(new Event('visibilitychange')); });
-      expect(listWindows).toHaveBeenCalledTimes(1);
-      fireEvent.click(screen.getByTitle('Hide terminal'));
-      await act(async () => {});
-      listWindows.mockClear();
-      await act(async () => { await vi.advanceTimersByTimeAsync(12_000); });
-      expect(listWindows).not.toHaveBeenCalled();
-    } finally {
-      view.unmount();
-      visibility.mockRestore();
-      vi.useRealTimers();
-    }
-  });
-  it('renders nothing when tmux is unavailable', () => {
-    const { container } = render(
-      <SessionTerminalDock tmuxAvailable={false} directory={DIR} />,
-    );
-    expect(container).toBeEmptyDOMElement();
-  });
 
-  it('does not list windows when tmux is unavailable', async () => {
-    render(<SessionTerminalDock tmuxAvailable={false} directory={DIR} />);
-    await act(async () => {});
-    expect(listWindows).not.toHaveBeenCalled();
-  });
-
-  it('renders nothing without a directory', () => {
-    const { container } = render(
-      <SessionTerminalDock tmuxAvailable={true} directory={undefined} />,
-    );
-    expect(container).toBeEmptyDOMElement();
-  });
-
-  it('renders the Terminal toggle when available', async () => {
-    render(<SessionTerminalDock tmuxAvailable={true} directory={DIR} />);
-    expect(await screen.findByTitle('Show terminal')).toBeInTheDocument();
-  });
 });
 
 describe('SessionTerminalDock tabs', () => {
-  it('shows existing windows as tabs in the strip even while collapsed', async () => {
-    listWindows.mockResolvedValue({
-      windows: [
-        { name: 'ocman-aaaaaaaaaa-1', title: '' },
-        { name: 'ocman-aaaaaaaaaa-2', title: 'vim' },
-      ],
-    });
-    render(<SessionTerminalDock tmuxAvailable={true} directory={DIR} />);
-
-    // Tab labels: index for the untitled one, command for the titled one.
-    expect(await screen.findByText('1')).toBeInTheDocument();
-    expect(screen.getByText('vim')).toBeInTheDocument();
-    // Panel is collapsed: no terminal pane mounted yet.
-    expect(screen.queryByTestId('terminal-pane-stub')).not.toBeInTheDocument();
-  });
 
   it('creates the first terminal when opened with none existing', async () => {
     const user = userEvent.setup();

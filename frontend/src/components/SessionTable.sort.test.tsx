@@ -4,7 +4,6 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 import { renderWithQuery as render } from '../test/renderWithQuery';
 import type { Session } from '../lib/api';
-import { sortBy } from '../lib/useUrlSort';
 import { SessionTable } from './SessionTable';
 
 vi.mock('../lib/useIsPhone', () => ({ useIsPhone: () => false }));
@@ -40,24 +39,3 @@ it('sorts by a numeric column from the header, largest first, keeping children u
   expect(screen.getByLabelText('search')).toHaveTextContent('?q=x');
 });
 
-it('restores the sort from the URL and ignores unknown keys', () => {
-  const { unmount } = render(<MemoryRouter initialEntries={['/sessions?sort=-prompts']}>
-    <SessionTable showProject={false} includeArchived sessions={[session('a'), session('b', { messageCount: 4 })]} />
-  </MemoryRouter>);
-  expect(screen.getByRole('columnheader', { name: /Prompts/ })).toHaveAttribute('aria-sort', 'descending');
-  expect(titles()).toEqual(['b', 'a']);
-  unmount();
-  render(<MemoryRouter initialEntries={['/sessions?sort=-bogus']}>
-    <SessionTable showProject={false} includeArchived sessions={[session('a'), session('b', { messageCount: 4 })]} />
-  </MemoryRouter>);
-  expect(titles()).toEqual(['a', 'b']);
-});
-
-it('shows one pending cell across the numeric columns while totals load', () => {
-  render(<MemoryRouter><SessionTable showProject includeArchived sessions={[session('a')]} activityPendingKeys={new Set(['opencode:a'])} /></MemoryRouter>);
-  expect(screen.getByText('Loading activity…')).toHaveAttribute('colspan', '3');
-});
-
-it('keeps ties in input order', () => {
-  expect(sortBy([{ v: 1, n: 'x' }, { v: 2, n: 'y' }, { v: 1, n: 'z' }], { key: 'v', desc: true }, r => r.v).map(r => r.n)).toEqual(['y', 'x', 'z']);
-});

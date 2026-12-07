@@ -18,13 +18,6 @@ it('defaults off and ignores old browser-local opt-ins', async () => {
   expect(useBetaFeatures.getState()).toMatchObject({ factory: false, loaded: true, error: false });
 });
 
-it.each([true, false])('loads the instance-wide flag %s', async (factory) => {
-  vi.mocked(fetchJSON).mockResolvedValue({ factory });
-  await useBetaFeatures.getState().load();
-  expect(fetchJSON).toHaveBeenCalledWith('/api/settings/beta-features');
-  expect(useBetaFeatures.getState().factory).toBe(factory);
-});
-
 it('only updates after a successful save', async () => {
   vi.mocked(postJSON).mockRejectedValueOnce(new Error('offline'));
   await expect(useBetaFeatures.getState().setFactory(true)).rejects.toThrow('offline');

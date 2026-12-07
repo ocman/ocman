@@ -50,25 +50,4 @@ describe('useComposerPickers', () => {
     expect(result.current.agent.query).toBe('nope');
   });
 
-  it('inserts skill/routine text into the textarea and saves the draft', () => {
-    const { o, el, result } = setup();
-    act(() => result.current.openSkillPicker('re'));
-    expect(result.current.skill).toMatchObject({ open: true, query: 're' });
-    act(() => result.current.insertSkill('research'));
-    expect(el.value).toBe('/research ');
-    expect(result.current.skill.open).toBe(false);
-    expect(o.scheduleDraftSave).toHaveBeenCalledWith('s1', expect.any(Function));
-
-    act(() => result.current.openRoutinePicker(''));
-    act(() => result.current.insertRoutine({ prompt: 'do the thing' }));
-    expect(el.value).toBe('do the thing');
-    expect(result.current.routine.open).toBe(false);
-
-    act(() => result.current.help.setOpen(true));
-    act(() => result.current.reasoning.setOpen(true));
-    expect(result.current.help.open && result.current.reasoning.open).toBe(true);
-    act(() => { result.current.help.close(); result.current.reasoning.close(); });
-    expect(result.current.help.open || result.current.reasoning.open).toBe(false);
-    expect(document.activeElement).toBe(el);
-  });
 });

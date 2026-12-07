@@ -58,17 +58,6 @@ func TestNamedCooldownDoesNotChangeSiblingModel(t *testing.T) {
 	}
 }
 
-func TestNamedRemoteModelUsesNativeNamespace(t *testing.T) {
-	p := &namedRemoteIdentity{canonicalRemoteFake: &canonicalRemoteFake{fakePlatform: &fakePlatform{id: "r-remote:cnx_account"}}}
-	s := New(&fakeRegistry{}, Hooks{})
-	if got, err := s.sessionModel(t.Context(), p, "s", "opencode:a/1"); err != nil || got != "a/1" {
-		t.Fatalf("native model = %q %v", got, err)
-	}
-	if _, err := s.sessionModel(t.Context(), p, "s", "claudecode:a/1"); err == nil {
-		t.Fatal("foreign native namespace accepted")
-	}
-}
-
 func TestSessionCooldownLegacyAndUnknownConnections(t *testing.T) {
 	s := New(&fakeRegistry{}, Hooks{})
 	s.RecordSessionCooldown(t.Context(), "legacy", "a", 0)

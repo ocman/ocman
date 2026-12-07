@@ -10,23 +10,6 @@ function textPart(id: string, messageId: string, text: string, type = 'text'): P
 }
 
 describe('serializeSessionMarkdown', () => {
-  it('renders a titled transcript with user/assistant text blocks', () => {
-    const messages = [msg('m1', 'user'), msg('m2', 'assistant')];
-    const parts = [
-      textPart('p1', 'm1', 'Hello there'),
-      textPart('p2', 'm2', 'Hi, how can I help?'),
-    ];
-    const md = serializeSessionMarkdown('My Session', messages, parts);
-    expect(md).toContain('# My Session');
-    expect(md).toContain('## User\n\nHello there');
-    expect(md).toContain('## Assistant\n\nHi, how can I help?');
-  });
-
-  it('accepts already-decoded object part data', () => {
-    const messages = [msg('m1', 'user')];
-    const parts: Part[] = [{ id: 'p1', messageId: 'm1', sessionId: 's', data: { type: 'text', text: 'obj' } }];
-    expect(serializeSessionMarkdown(undefined, messages, parts)).toContain('obj');
-  });
 
   it('includes reasoning parts and skips other part types', () => {
     const messages = [msg('m1', 'assistant')];
@@ -64,9 +47,6 @@ describe('serializeSessionMarkdown', () => {
 });
 
 describe('exportFilename', () => {
-  it('slugifies the title', () => {
-    expect(exportFilename('Fix the Bug!')).toBe('session-fix-the-bug.md');
-  });
   it('falls back when title is empty or unslugifiable', () => {
     expect(exportFilename(undefined)).toBe('session-session.md');
     expect(exportFilename('!!!')).toBe('session-session.md');

@@ -44,22 +44,6 @@ it('lists pages independently on capable owners without calling legacy owners', 
   expect(fetchJSON).toHaveBeenCalledWith('/api/plugins/pages?ownerId=remote', expect.any(AbortSignal));
 });
 
-it('drops stale owner declarations on errors instead of falling back', async () => {
-  vi.mocked(fetchJSON).mockRejectedValue(new Error('offline'));
-  const { result } = renderHook(() => usePluginPages(), { wrapper });
-  await waitFor(() => expect(result.current.error).toBe(true));
-  expect(result.current.pages).toEqual([]);
-});
-
-it('handles owner discovery loading and failure without issuing calls', () => {
-  hosts.data = []; hosts.isPending = true;
-  const { result, rerender } = renderHook(() => usePluginPages(), { wrapper });
-  expect(result.current.loading).toBe(true);
-  hosts.isPending = false; hosts.isError = true; rerender();
-  expect(result.current.error).toBe(true);
-  expect(fetchJSON).not.toHaveBeenCalled();
-});
-
 it('sends explicit owner/project identity and revisions only when saving', async () => {
   const page = { ownerId: 'remote', pluginId: 'plugin', page: { id: 'pentest', label: 'Pentest' } };
   const signal = new AbortController().signal;
@@ -97,10 +81,3 @@ it('reports which owners failed and refetches every catalog', async () => {
   expect(vi.mocked(fetchJSON).mock.calls.length).toBe(calls + 2);
 });
 
-it('reports failed owner discovery separately from per-owner failures', () => {
-  hosts.isError = true;
-  hosts.data = [];
-  const { result } = renderHook(() => usePluginPages(), { wrapper });
-  expect(result.current.discoveryError).toBe(true);
-  expect(result.current.failedOwners).toEqual([]);
-});

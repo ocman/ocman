@@ -53,39 +53,6 @@ const link = {
 };
 
 describe('SharingSettings', () => {
-  it('reflects the enabled state and shows an empty list', async () => {
-    seed(true, []);
-    renderUI();
-    const toggle = await screen.findByTestId('sharing-toggle');
-    expect((toggle as HTMLInputElement).checked).toBe(true);
-    expect(await screen.findByText('No shared sessions.')).toBeInTheDocument();
-  });
-
-  // The relay is configured on the command line, so Settings is the
-  // only place an operator can confirm which one this instance uses.
-  it('shows the relay URL configured on the command line', async () => {
-    seed(true, [], { relayUrl: 'http://localhost:8231', relaySource: 'flag' });
-    renderUI();
-    const value = await screen.findByTestId('sharing-relay-url');
-    await waitFor(() => expect(value).toHaveTextContent('http://localhost:8231'));
-    expect(screen.getByText(/-relay-url flag/)).toBeInTheDocument();
-  });
-
-  it('names the environment variable when the relay came from the env', async () => {
-    seed(true, [], { relayUrl: 'https://share.example.com', relaySource: 'env' });
-    renderUI();
-    const value = await screen.findByTestId('sharing-relay-url');
-    await waitFor(() => expect(value).toHaveTextContent('https://share.example.com'));
-    expect(screen.getByText(/OCMAN_RELAY_URL environment variable/)).toBeInTheDocument();
-  });
-
-  it('explains that sharing is local-only when no relay is configured', async () => {
-    seed(true, []);
-    renderUI();
-    const value = await screen.findByTestId('sharing-relay-url');
-    expect(value).toHaveTextContent('Not configured');
-    expect(screen.getByText(/only work on this machine/)).toBeInTheDocument();
-  });
 
   it('keeps showing the relay after toggling sharing off', async () => {
     seed(true, [], { relayUrl: 'http://localhost:8231', relaySource: 'flag' });

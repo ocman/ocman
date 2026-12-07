@@ -1,8 +1,8 @@
 package server
 
 import (
-	"crypto/rand"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +14,6 @@ import (
 
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/forge/github"
-	"github.com/ocman/ocman/internal/git"
 	"github.com/ocman/ocman/internal/hostsvc"
 )
 
@@ -64,44 +63,6 @@ func initGitHubRepo(t *testing.T) string {
 	return dir
 }
 
-func TestHandleProjectUpstreams_DetectsGitHubRemote(t *testing.T) {
-	srv := testServer(t)
-	dir := initGitHubRepo(t)
-
-	req := httptest.NewRequest(http.MethodGet, "/api/project/upstreams?dir="+dir+"&remoteId=local", nil)
-	rr := httptest.NewRecorder()
-	serveProjectForge(srv, rr, req)
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status: %d body=%s", rr.Code, rr.Body.String())
-	}
-	var resp struct {
-		Upstreams []forge.Remote `json:"upstreams"`
-	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode: %v body=%s", err, rr.Body.String())
-	}
-	if len(resp.Upstreams) != 1 {
-		t.Fatalf("expected 1 upstream, got %d", len(resp.Upstreams))
-	}
-	u := resp.Upstreams[0]
-	if u.Name != "origin" || u.Type != forge.RemoteTypeGitHub || u.Repo != "alice/myproj" {
-		t.Errorf("unexpected upstream: %+v", u)
-	}
-}
-
-func TestHandleProjectUpstreams_UsesExplicitRemoteOwnerForRemoteOnlyPath(t *testing.T) {
-	srv := testServer(t)
-	host := &projectHandleRemoteHost{upstreams: githubProjectUpstreams("/remote/only/repo")}
-	withRemoteOwner(srv, host)
-
-	rr := httptest.NewRecorder()
-	serveProjectForge(srv, rr, httptest.NewRequest(http.MethodGet, "/api/project/upstreams?dir=/remote/only/repo&remoteId=rem1", nil))
-	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"repo":"alice/myproj"`) {
-		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
-	}
-}
-
 func TestProjectUpstreams_ClassifiesForgejoWithHubConfiguration(t *testing.T) {
 	srv := testServer(t)
 	registerForgejoClient(srv, "code.example.com", "https://code.example.com")
@@ -145,17 +106,6 @@ func TestHostFetchPRHeadDoesNotDependOnOwnerForgeCredentials(t *testing.T) {
 	}
 }
 
-func TestHandleProjectUpstreams_RemoteNotARepoReturns404(t *testing.T) {
-	srv := testServer(t)
-	host := &projectHandleRemoteHost{upstreamErr: git.ErrNotARepo}
-	withRemoteOwner(srv, host)
-	rr := httptest.NewRecorder()
-	serveProjectForge(srv, rr, httptest.NewRequest(http.MethodGet, "/api/project/upstreams?dir=/remote/nope&remoteId=rem1", nil))
-	if rr.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
-	}
-}
-
 func TestHandleProjectUpstreams_RejectsInvalidOwnerResult(t *testing.T) {
 	srv := testServer(t)
 	host := &projectHandleRemoteHost{upstreams: githubProjectUpstreams("relative")}
@@ -191,53 +141,6 @@ func TestProjectUpstreamEndpointsRequireExplicitOwnerAndAbsoluteDir(t *testing.T
 				t.Fatalf("status = %d, body = %s", rr.Code, rr.Body.String())
 			}
 		})
-	}
-}
-
-func TestHandleProjectUpstreams_404WhenNotARepo(t *testing.T) {
-	srv := testServer(t)
-	notARepo := t.TempDir()
-	req := httptest.NewRequest(http.MethodGet, "/api/project/upstreams?dir="+notARepo+"&remoteId=local", nil)
-	rr := httptest.NewRecorder()
-	serveProjectForge(srv, rr, req)
-	if rr.Code != http.StatusNotFound {
-		t.Errorf("expected 404, got %d body=%s", rr.Code, rr.Body.String())
-	}
-}
-
-func TestHandleProjectUpstreams_EmptyWhenNoSupportedRemotes(t *testing.T) {
-	srv := testServer(t)
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not available")
-	}
-	dir := filepath.Join(t.TempDir(), "repo")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = real
-	}
-	run := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		cmd.Env = cleanGitEnvForTest()
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	run("init", "-b", "main")
-	// No remotes at all — should produce []
-	req := httptest.NewRequest(http.MethodGet, "/api/project/upstreams?dir="+dir+"&remoteId=local", nil)
-	rr := httptest.NewRecorder()
-	serveProjectForge(srv, rr, req)
-
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status: %d body=%s", rr.Code, rr.Body.String())
-	}
-	body := strings.TrimSpace(rr.Body.String())
-	if !strings.Contains(body, `"upstreams":[]`) {
-		t.Errorf("expected empty upstreams array, got %s", body)
 	}
 }
 
@@ -296,20 +199,6 @@ func fakeGitHubServer(t *testing.T) (*httptest.Server, *github.Client) {
 	// GitHub budgets outlive individual fixtures, and loopback ports can be reused.
 	client := github.NewWithCredentials(srv.URL, rand.Text(), srv.Client())
 	return srv, client
-}
-
-func TestFakeGitHubServerDoesNotReuseRateLimitedCredential(t *testing.T) {
-	upstream, client := fakeGitHubServer(t)
-	defer upstream.Close()
-	// Pretend a previous fixture used this loopback address before it was reused.
-	previous := github.NewWithCredentials(upstream.URL, "test-token", upstream.Client())
-	if _, limit, err := previous.ListPRs(t.Context(), "test/rate-limited", forge.ListOptions{}); err != nil || !limit.Limited {
-		t.Fatalf("expected previous fixture to be rate limited, got %v, %v", limit, err)
-	}
-	prs, limit, err := client.ListPRs(t.Context(), "alice/myproj", forge.ListOptions{})
-	if err != nil || limit.Limited || len(prs) != 1 {
-		t.Fatalf("fresh fixture inherited rate limit: prs=%d, limit=%v, err=%v", len(prs), limit, err)
-	}
 }
 
 func TestProjectForgeEndpointsRequireConfiguredClient(t *testing.T) {

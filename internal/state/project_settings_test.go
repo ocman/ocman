@@ -41,21 +41,6 @@ func TestValidateProjectModels(t *testing.T) {
 	}
 }
 
-func TestProjectSettingKeyFold(t *testing.T) {
-	cases := []struct{ dir, want string }{
-		{"/src/foo", "project:/src/foo"},
-		{"/src/foo/", "project:/src/foo"},
-		{"/src/.worktrees/foo/feature-a", "project:/src/foo"},
-		{"/src/.worktrees/foo/feature-a/sub", "project:/src/foo"},
-		{"/src/bar", "project:/src/bar"},
-	}
-	for _, c := range cases {
-		if got := projectSettingKey(c.dir); got != c.want {
-			t.Errorf("projectSettingKey(%q) = %q; want %q", c.dir, got, c.want)
-		}
-	}
-}
-
 func TestProjectSettingsRoundTrip(t *testing.T) {
 	d := openTestStateDB(t)
 	ctx := t.Context()

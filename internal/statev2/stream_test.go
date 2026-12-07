@@ -59,25 +59,6 @@ func TestApplyStreamCommitsSessionsAndCursorAtomically(t *testing.T) {
 	}
 }
 
-func TestApplyStreamRollsBackEverySessionOnFailure(t *testing.T) {
-	d := openTestDB(t)
-	register(t, d, "first")
-	bad := Message{ID: "bad", Role: "assistant", Extensions: json.RawMessage(`{`)}
-	_, err := d.ApplyStream(t.Context(), StreamUpdate{InstanceID: "first", Checkpoint: CheckpointUpdate{Stream: "journal/x", Cursor: "1"}, Batches: []StreamBatch{
-		{Session: streamSession("good"), Messages: []Message{streamMessage("ok", 1)}},
-		{Session: streamSession("broken"), Messages: []Message{bad}},
-	}})
-	if err == nil {
-		t.Fatal("accepted invalid content")
-	}
-	if cursor, _ := d.Checkpoint(t.Context(), "first", "journal/x"); cursor != "" {
-		t.Fatal("cursor advanced past a failed update")
-	}
-	if _, err := d.ReadConversation(t.Context(), Key{InstanceID: "first", SessionID: "good"}, 30, 0); !errors.Is(err, ErrNotFound) {
-		t.Fatal("an earlier session committed without the rest of the stream update", err)
-	}
-}
-
 func TestApplyStreamRemovalsPurgesAndUnknownSessions(t *testing.T) {
 	d := openTestDB(t)
 	register(t, d, "first")

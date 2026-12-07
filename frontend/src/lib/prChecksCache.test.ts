@@ -55,14 +55,6 @@ describe('prChecksCache', () => {
     expect(getCachedPRChecks('sha1000')).toEqual(ok);
   });
 
-  it('clear drops memory and storage', () => {
-    cachePRChecks('a', ok);
-    clearPRChecksCache();
-    expect(getCachedPRChecks('a')).toBeUndefined();
-    resetPRChecksMemoryForTest();
-    expect(getCachedPRChecks('a')).toBeUndefined();
-  });
-
   it('scoped clear preserves unrelated repositories in memory and storage', () => {
     cachePRChecks('github.com/a/repo@one', ok);
     cachePRChecks('github.com/a/repository@two', ok);

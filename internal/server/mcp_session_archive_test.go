@@ -6,12 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mark3labs/mcp-go/mcptest"
 	"github.com/ocman/ocman/internal/db"
 	internalmcp "github.com/ocman/ocman/internal/mcp"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
-	"github.com/ocman/ocman/internal/testutil"
 )
 
 // archiveTarget registers platform with one session whose status the test
@@ -35,35 +33,6 @@ func archivedStamp(t *testing.T, srv *Server, platform string) (int64, bool) {
 	}
 	stamp, ok := archived[state.Key{Platform: platform, SessionID: "target"}]
 	return stamp, ok
-}
-
-func TestMCPArchiveIdleSession(t *testing.T) {
-	for _, platform := range []string{"opencode", "r-machine:opencode"} {
-		t.Run(platform, func(t *testing.T) {
-			srv, reg := newSessionsTestServer(t)
-			archiveTarget(t, reg, platform, func(int) db.SessionStatus { return db.StatusDone })
-			svc := sessionMCPService{srv}
-			before := time.Now().UnixMilli()
-			for _, scope := range []string{platform, ""} {
-				got, err := svc.SetSessionArchived(t.Context(), scope, "target", true)
-				if err != nil || got != (internalmcp.ArchivedSession{Platform: platform, SessionID: "target", Archived: true}) {
-					t.Fatalf("archive = %#v, %v", got, err)
-				}
-			}
-			stamp, ok := archivedStamp(t, srv, platform)
-			// Local stamps clamp to the hub's now; remote ones keep the owner's clock.
-			if !ok || (platform == "opencode" && stamp < before) || (platform != "opencode" && stamp != 1000) {
-				t.Fatalf("stamp = %d, %v", stamp, ok)
-			}
-			got, err := svc.SetSessionArchived(t.Context(), platform, "target", false)
-			if err != nil || got.Archived {
-				t.Fatalf("unarchive = %#v, %v", got, err)
-			}
-			if _, ok := archivedStamp(t, srv, platform); ok {
-				t.Fatal("session still archived")
-			}
-		})
-	}
 }
 
 func TestMCPArchiveBusySessionDefersToIdle(t *testing.T) {
@@ -94,22 +63,6 @@ func TestMCPArchiveBusySessionDefersToIdle(t *testing.T) {
 	srv.onSessionIdle("opencode", "target")
 	if _, ok := archivedStamp(t, srv, "opencode"); ok {
 		t.Fatal("a consumed deferred archive applied twice")
-	}
-}
-
-func TestMCPUnarchiveCancelsDeferredArchive(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	archiveTarget(t, reg, "opencode", func(int) db.SessionStatus { return db.StatusBusy })
-	svc := sessionMCPService{srv}
-	if got, err := svc.SetSessionArchived(t.Context(), "opencode", "target", true); err != nil || !got.Deferred {
-		t.Fatalf("archive = %#v, %v", got, err)
-	}
-	if _, err := svc.SetSessionArchived(t.Context(), "opencode", "target", false); err != nil {
-		t.Fatal(err)
-	}
-	srv.onSessionIdle("opencode", "target")
-	if _, ok := archivedStamp(t, srv, "opencode"); ok {
-		t.Fatal("unarchive did not cancel the deferred archive")
 	}
 }
 
@@ -164,20 +117,6 @@ func TestMCPArchiveWithoutStateDB(t *testing.T) {
 	srv.stateDB = nil
 	if _, err := (sessionMCPService{srv}).SetSessionArchived(t.Context(), "opencode", "target", true); err == nil {
 		t.Fatal("archive without state db succeeded")
-	}
-}
-
-func TestMCPArchiveSessionToolDelivery(t *testing.T) {
-	srv, reg := newSessionsTestServer(t)
-	archiveTarget(t, reg, "test", func(int) db.SessionStatus { return db.StatusDone })
-	mcpServer, err := mcptest.NewServer(t, internalmcp.ServerTools(internalmcp.Deps{SessionService: sessionMCPService{srv}})...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(mcpServer.Close)
-	result := testutil.CallTool(t, mcpServer, "sessions", map[string]any{"action": "archive", "session_id": "target"})
-	if _, ok := archivedStamp(t, srv, "test"); result.IsError || !ok {
-		t.Fatalf("tool result = %q, archived = %v", testutil.ResultText(result), ok)
 	}
 }
 

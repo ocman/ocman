@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { act, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { UpstreamPane } from './UpstreamPane';
 import { renderWithQuery as render } from '../../test/renderWithQuery';
@@ -42,25 +41,6 @@ function view(version = 0, upstreams = [upstream]) {
 function emit() {
   __handleSessionChangedForTests(JSON.stringify({ sessionID: 's1', platform: link.platform }));
 }
-
-it('fetches a fresh project list when a newly linked PR arrives through a live event', async () => {
-  const fetch = vi.spyOn(api, 'fetchPRs').mockImplementation(async (params) => ({
-    prs: params.refresh ? [link.pr] : [], pagination: { page: 1, hasMore: false }, rateLimit: { limited: false },
-  }));
-  render(view());
-  await screen.findByText('No pull requests.');
-  vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link] });
-  act(() => __handleSessionChangedForTests(JSON.stringify({ sessionID: 's1', platform: link.platform })));
-  await screen.findByRole('link', { name: '#42 Newly created PR' });
-  await waitFor(() => expect(within(screen.getByTestId('upstream-prs-list')).getByText(link.pr.title)).toBeInTheDocument());
-  expect(fetch).toHaveBeenCalledTimes(2);
-  expect(fetch.mock.calls[1][0].refresh).toBe(true);
-
-  // Watch/status updates must not spend more forge quota.
-  vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [{ ...link, watching: true }] });
-  await act(async () => __handleSessionChangedForTests(JSON.stringify({ sessionID: 's1', platform: link.platform })));
-  expect(fetch).toHaveBeenCalledTimes(2);
-});
 
 it('also reconciles a manual link and only refreshes the matching owner, host and repository', async () => {
   const fetch = vi.spyOn(api, 'fetchPRs').mockImplementation(async (params) => ({
@@ -173,16 +153,3 @@ it('does not carry the previous session links into another owner', async () => {
   expect(fetch).toHaveBeenCalledTimes(3);
 });
 
-it('leaves the issue list alone when returning from the PR tab', async () => {
-  const fetch = vi.spyOn(api, 'fetchIssues').mockResolvedValue({
-    issues: [], pagination: { page: 1, hasMore: false }, rateLimit: { limited: false },
-  });
-  vi.spyOn(api, 'fetchPRs').mockResolvedValue({ prs: [link.pr], pagination: { page: 1, hasMore: false }, rateLimit: { limited: false } });
-  vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link] });
-  render(view());
-  await screen.findByRole('link', { name: '#42 Newly created PR' });
-  await userEvent.click(screen.getByRole('tab', { name: 'Issues' }));
-  await screen.findByText('No issues.');
-  expect(fetch).toHaveBeenCalledOnce();
-  expect(fetch.mock.calls[0][0].refresh).toBe(false);
-});

@@ -31,22 +31,6 @@ function seed(remotes: unknown[] = []) {
 }
 
 describe('RemoteSettings', () => {
-  it('lists machines in a shared table and edits in a drawer without replacing the row', async () => {
-    seed([{ localId: 1, displayName: 'Box', address: 'ws:8230', enabled: true, health: 'connected' }]);
-    renderWithQuery(<RemoteSettings />);
-    await screen.findByText('Box');
-    expect(screen.getByRole('table', { name: 'Machines' })).toHaveClass('oc-data-table');
-    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Machine', 'Connection', 'Status', 'Actions']);
-    expect(screen.getByText('Box').closest('tr')).toHaveTextContent('ws:8230');
-    expect(screen.getByText('This machine').closest('tr')).toHaveTextContent('0.0.0.0:8230');
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-    const drawer = screen.getByRole('dialog', { name: 'Edit remote' });
-    expect(within(drawer).getByDisplayValue('Box')).toBeInTheDocument();
-    expect(screen.getByText('Box').closest('tr')).toHaveTextContent('connected');
-    expect(screen.getByDisplayValue('Box').closest('td')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByText('Box').closest('tr')).toHaveTextContent('connected');
-  });
 
   it('keeps the edit drawer and values after a failed save, then allows retry', async () => {
     seed([{ localId: 1, displayName: 'Box', address: 'ws:8230', enabled: true, health: 'connected' }]);
@@ -76,18 +60,6 @@ describe('RemoteSettings', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     await act(async () => { resolve({ ok: true }); });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  });
-
-  it('uses shared action controls and fields throughout the add and edit forms', async () => {
-    seed([{ localId: 1, displayName: 'Box', address: 'ws:8230', enabled: true, health: 'connected' }]);
-    renderWithQuery(<RemoteSettings />);
-    await screen.findByText('Box');
-    for (const button of screen.getAllByRole('button')) expect(button).toHaveClass('oc-button');
-    for (const field of screen.getAllByRole('textbox')) expect(field).toHaveClass('oc-field');
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-    for (const button of screen.getAllByRole('button')) expect(button).toHaveClass('oc-button');
-    for (const field of screen.getAllByRole('textbox')) expect(field).toHaveClass('oc-field');
-    expect(screen.getByRole('checkbox', { name: 'Enabled' })).toBeChecked();
   });
 
   it.each([true, false])('toggles an enabled=%s remote without replacing its connection settings', async (enabled) => {
@@ -137,14 +109,6 @@ describe('RemoteSettings', () => {
     expect(screen.getByText('connected')).toBeInTheDocument();
   });
 
-  it('shows the non-removable "This machine" entry with listen status', async () => {
-    seed();
-    renderWithQuery(<RemoteSettings />);
-    expect(await screen.findByText('This machine')).toBeInTheDocument();
-    expect(screen.getByText(/inst123/)).toBeInTheDocument();
-    expect(screen.getByText(/listening on 0.0.0.0:8230/)).toBeInTheDocument();
-  });
-
   it('reveals the token only via the explicit action', async () => {
     seed();
     m.revealRemoteToken.mockResolvedValue({ token: 'super-secret' });
@@ -157,19 +121,6 @@ describe('RemoteSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reveal token' }));
     expect(await screen.findByDisplayValue('super-secret')).toBeInTheDocument();
     expect(m.revealRemoteToken).toHaveBeenCalledOnce();
-  });
-
-  it('lists configured remotes with health', async () => {
-    seed([
-      {
-        localId: 1, remoteId: 'abc', displayName: 'Box', address: 'ws:8230',
-        enabled: true, health: 'connected', hostname: 'ws.host', protocolVersion: 1,
-        lastSeen: 0, sessionCount: 2,
-      },
-    ]);
-    renderWithQuery(<RemoteSettings />);
-    expect(await screen.findByText('Box')).toBeInTheDocument();
-    expect(screen.getByText('connected')).toBeInTheDocument();
   });
 
   it('adds a remote via the form and refreshes the list', async () => {

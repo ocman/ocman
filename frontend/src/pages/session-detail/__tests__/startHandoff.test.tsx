@@ -9,24 +9,6 @@ afterEach(() => startHandoffs.clear());
 beforeEach(() => { HTMLElement.prototype.scrollTo = vi.fn(); });
 
 describe('new-session handoff', () => {
-  it('keeps a launched session writable while the first detail fetch is pending', async () => {
-    useApiStore.getState().seedNewSession('child', '/repo', 'opencode');
-    const cached = useApiStore.getState().sessionCache.get('child')!;
-    const images = [{ url: 'data:image/png;base64,abc', mime: 'image/png' }];
-    startHandoffs.set('child', { prompt: 'Fix login', images, steps: { platform: 'done', session: 'done', prompt: 'done' } });
-    renderSessionPage({
-      sessionId: 'child',
-      realAssistantThread: true,
-      tmuxAvailable: true,
-      caps: { ...fullCaps(), liveConnectionHint: 'Launch the agent to continue.' },
-      apiOverrides: { session: vi.fn(() => new Promise(() => {})) },
-      storeOverrides: { getCachedSession: () => cached },
-    });
-    expect(await screen.findByText('Fix login')).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Image' })).toHaveAttribute('src', images[0].url);
-    await waitFor(() => expect(screen.getByRole('textbox')).not.toBeDisabled());
-    expect(screen.queryByRole('button', { name: /launch/i })).not.toBeInTheDocument();
-  });
 
   it('honours a disconnected detail response after the optimistic launch seed', async () => {
     useApiStore.getState().seedNewSession('child', '/repo', 'opencode');

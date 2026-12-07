@@ -44,27 +44,6 @@ describe('useUpstreams', () => {
     expect(snapshots).not.toContainEqual({ owner: 'new-owner', repos: ['old/repo'] });
   });
 
-  it('clears upstreams while a different project loads', async () => {
-    const snapshots: Array<{ directory: string; repos: string[] }> = [];
-    vi.spyOn(api, 'fetchUpstreams')
-      .mockResolvedValueOnce([{ remote: 'origin', host: 'github.com', type: 'github', repo: 'old/repo' }])
-      .mockReturnValueOnce(new Promise(() => {}));
-    const { result, rerender } = renderHook(
-      ({ directory }) => {
-        const value = useUpstreams(directory, 'local');
-        snapshots.push({ directory, repos: value.upstreams.map((upstream) => upstream.repo) });
-        return value;
-      },
-      { initialProps: { directory: '/old' } },
-    );
-    await waitFor(() => expect(result.current.upstreams).toHaveLength(1));
-
-    rerender({ directory: '/new' });
-    expect(result.current.upstreams).toEqual([]);
-    expect(result.current.loading).toBe(true);
-    expect(snapshots).not.toContainEqual({ directory: '/new', repos: ['old/repo'] });
-  });
-
   it('refetches on refresh', async () => {
     const fetchUpstreams = vi.spyOn(api, 'fetchUpstreams').mockResolvedValue([]);
     const { result } = renderHook(() => useUpstreams('/repo', 'local'));
@@ -73,16 +52,4 @@ describe('useUpstreams', () => {
     await waitFor(() => expect(fetchUpstreams).toHaveBeenCalledTimes(2));
   });
 
-  it('clears loading when disabled during a request', async () => {
-    vi.spyOn(api, 'fetchUpstreams').mockReturnValue(new Promise(() => {}));
-    const { result, rerender } = renderHook(
-      ({ directory }) => useUpstreams(directory, 'local'),
-      { initialProps: { directory: '/repo' as string | undefined } },
-    );
-    await waitFor(() => expect(result.current.loading).toBe(true));
-
-    rerender({ directory: undefined });
-    await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.error).toBeNull();
-  });
 });

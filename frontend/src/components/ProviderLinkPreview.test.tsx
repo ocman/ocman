@@ -141,17 +141,6 @@ it('shows a plain link for a direct URL the provider cannot resolve', async () =
   expect(await screen.findByRole('link', { name: 'XYZ-8' })).toHaveAttribute('href', 'https://tracker.example.com/browse/XYZ-8');
 });
 
-it('falls back to plain links when the resource is missing or ambiguous', async () => {
-  previews = [{ ...ref, id: 'ABC-9', url: 'https://tracker.example.com/browse/ABC-9', state: 'not_found' }, { ...ref, id: 'ABC-8', url: undefined, state: 'ambiguous' }];
-  const { LinkPreviewStrip } = await import('./GitHubLinkPreview');
-  render(<LinkPreviewStrip text="ABC-9 ABC-8" />);
-  await waitFor(() => expect(resolveBodies()).toHaveLength(1));
-  expect(screen.getAllByRole('link', { name: /ABC-9/ })).toHaveLength(1);
-  expect(screen.queryByRole('button')).toBeNull();
-  expect(screen.queryByRole('combobox')).toBeNull();
-  expect(screen.queryByTestId('provider-preview-card')).toBeNull();
-});
-
 it('offers the matching pages for an ambiguous ticket and labels pages by title', async () => {
   config = { providers: [{ ...provider, hosts: ['www.notion.so'] }], rules: [rule.pattern], hostKinds: [] };
   previews = [

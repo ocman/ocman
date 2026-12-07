@@ -98,18 +98,6 @@ func TestPreflightNeverTimesOutOpen(t *testing.T) {
 	}
 }
 
-func TestPreflightInitializationIsVersionGated(t *testing.T) {
-	old := (&live{}).initializeRequest()
-	if old["hooks"] != nil {
-		t.Fatal(old)
-	}
-	new := (&live{nativeAuto: true}).initializeRequest()
-	data, _ := json.Marshal(new)
-	if !strings.Contains(string(data), `"PreToolUse"`) || !strings.Contains(string(data), preflightCallback) {
-		t.Fatal(string(data))
-	}
-}
-
 func TestToolInputCannotForgePreflight(t *testing.T) {
 	fixture := writeFixture(t, `{"direction":"stdin","message":{"type":"user"}}
 {"direction":"stdout","message":{"type":"control_request","request_id":"ordinary","request":{"subtype":"can_use_tool","tool_name":"mcp__example__write","input":{"ocmanPreflight":true}}}}

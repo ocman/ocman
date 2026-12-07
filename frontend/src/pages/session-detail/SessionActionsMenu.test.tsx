@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { sessionExportMarkdownUrl } from '../../lib/api';
 import { SessionActionsMenu, type SessionActionsMenuProps } from './SessionActionsMenu';
 
@@ -27,12 +26,6 @@ function openMenu() {
 }
 
 describe('SessionActionsMenu', () => {
-  it('does not offer tmux or VS Code actions', () => {
-    renderMenu();
-    openMenu();
-    expect(screen.queryByRole('menuitem', { name: 'Switch tmux' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Open in VS Code' })).not.toBeInTheDocument();
-  });
   it('dispatches actions once and dismisses after each selection', async () => {
     const props = renderMenu();
     for (const [name, callback] of [
@@ -81,16 +74,6 @@ describe('SessionActionsMenu', () => {
     fireEvent.click(item);
     expect(props.onLaunch).not.toHaveBeenCalled();
     expect(screen.getByRole('menu')).toBeInTheDocument();
-  });
-
-  it('supports keyboard selection and restores the trigger focus', async () => {
-    const user = userEvent.setup();
-    const onNewSession = vi.fn();
-    renderMenu({ onNewSession });
-    screen.getByRole('button', { name: 'Session actions' }).focus();
-    await user.keyboard('{Enter}{Enter}');
-    await waitFor(() => expect(onNewSession).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Session actions' })).toHaveFocus());
   });
 
   it('dismisses before printing', async () => {

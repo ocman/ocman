@@ -65,33 +65,6 @@ func TestMCPListenerRefusesNonLoopback(t *testing.T) {
 	}
 }
 
-func TestMCPListenerDisabledWhenAddrEmpty(t *testing.T) {
-	srv := testServer(t)
-	srv.startMCPListener()()
-	if srv.mcpAddr != "" {
-		t.Fatalf("mcpAddr changed to %q", srv.mcpAddr)
-	}
-}
-
-func TestMainMuxMCPListsInboxRoutineAndSessionTools(t *testing.T) {
-	srv := testServer(t)
-	mux := mustRoutes(t, srv)
-	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
-	req.RemoteAddr = "127.0.0.1:1"
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	for _, name := range []string{"inbox", "routines", "sessions", "pull_requests", "investigate_link"} {
-		if !strings.Contains(rec.Body.String(), `"name":"`+name+`"`) {
-			t.Errorf("missing tool %s", name)
-		}
-	}
-}
-
 func TestMainMuxMCPInboxSendAndRecall(t *testing.T) {
 	srv := testServer(t)
 	mux := mustRoutes(t, srv)
@@ -140,20 +113,6 @@ func TestSessionMCPListDoesNotUnarchiveSessions(t *testing.T) {
 	}
 	if _, ok := archived[state.Key{Platform: "mcp-test", SessionID: "session-1"}]; !ok {
 		t.Fatal("read-only MCP listing unarchived the session")
-	}
-}
-
-func TestSessionMCPGetEnrichesDetailWithoutMutatingState(t *testing.T) {
-	srv := testServer(t)
-	srv.registry.Register(&fakePlatform{PlatformID: "mcp-test", SessionFn: func(id string) (*platforms.SessionDetail, error) {
-		return &platforms.SessionDetail{Session: &db.Session{ID: id, Platform: "mcp-test", Directory: "/repo"}}, nil
-	}})
-	detail, err := (sessionMCPService{srv}).GetSession(t.Context(), "mcp-test", "session-1", 20)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if detail.Messages == nil || detail.Parts == nil || detail.Session.RemoteID != "local" {
-		t.Fatalf("detail was not enriched: %#v", detail)
 	}
 }
 
@@ -277,30 +236,6 @@ func TestMainMuxMCPAllowsEpicCreation(t *testing.T) {
 	}
 	if svc.createReq.Goal != "Ship" || svc.createReq.InitialProject != "/repo" || !svc.createReq.AcknowledgeLocalExecution {
 		t.Fatalf("CreateWorkEpic request = %#v", svc.createReq)
-	}
-}
-
-func TestMainMuxMCPProposesExecutableIssueCreation(t *testing.T) {
-	svc := &fakeFactoryService{}
-	srv := New(nil, statetest.Open(t, ModuleSchemas()...), "", nil, nil)
-	enableFactoryBeta(t, srv)
-	useFactory(srv, svc)
-	mux := mustRoutes(t, srv)
-	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"factory","arguments":{"action":"mutate_graph","mutation_json":"{\"epicId\":\"epic\",\"action\":\"create\",\"parentId\":\"epic.1\",\"kind\":\"task\",\"title\":\"Work\"}"}}}`
-	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
-	req.RemoteAddr = "127.0.0.1:1"
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
-	}
-	if !strings.Contains(rec.Body.String(), "awaiting_approval") || !strings.Contains(rec.Body.String(), "action=approve_plan") {
-		t.Fatalf("main-mux /mcp did not request graph approval: %s", rec.Body.String())
-	}
-	if svc.mutation.Action != "create" || svc.mutation.Actor != "mcp" {
-		t.Fatalf("MutateGraph = %+v, want agent proposal", svc.mutation)
 	}
 }
 

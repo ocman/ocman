@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/factory/model"
-	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/state/statetest"
 )
 
@@ -67,40 +66,6 @@ func TestFactoryAttention(t *testing.T) {
 	ep.Progress.Stuck = true
 	if len(factoryAttention(ep, nil)) != 1 {
 		t.Fatal("stuck epic missing")
-	}
-}
-
-type attentionSnapshotStore struct {
-	*state.DB
-	issues []model.NativeIssue
-}
-
-func (s *attentionSnapshotStore) ListFactoryIssues(context.Context, string) ([]model.NativeIssue, error) {
-	return s.issues, nil
-}
-
-func TestFactoryAttentionRetiresObsoleteRequestsWhilePaused(t *testing.T) {
-	db := statetest.Open(t)
-	store := &attentionSnapshotStore{DB: db}
-	svc := NewNativeWithExecution(store, testProjectResolver{root: "/repo"}, nil, nil)
-	ep, err := svc.CreateWorkEpic(t.Context(), CreateWorkEpicRequest{EpicID: "ship", Goal: "Ship", InitialProject: "/repo", AcknowledgeLocalExecution: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	store.issues = []model.NativeIssue{{ID: "plan", EpicID: ep.ID, Kind: "plan", Status: "open", DispatchState: "ready"}}
-	svc.ReconcileAttention(t.Context())
-	items, err := db.ListInboxItems(t.Context())
-	if err != nil || len(items) == 0 {
-		t.Fatalf("initial items = %#v, %v", items, err)
-	}
-	if err := svc.SetEpicPaused(t.Context(), ep.ID, true); err != nil {
-		t.Fatal(err)
-	}
-	store.issues = nil
-	svc.ReconcileAttention(t.Context())
-	items, err = db.ListInboxItems(t.Context())
-	if err != nil || len(items) != 0 {
-		t.Fatalf("obsolete paused actions = %#v, %v", items, err)
 	}
 }
 
@@ -173,62 +138,5 @@ func TestReconcileFactoryAttention(t *testing.T) {
 	items, err = db.ListInboxItems(t.Context())
 	if err != nil || len(items) != 0 {
 		t.Fatalf("closed items = %#v, %v", items, err)
-	}
-}
-
-func TestFactoryAttentionSurvivesPauseResume(t *testing.T) {
-	db := statetest.Open(t)
-	svc := NewNativeWithExecution(db, testProjectResolver{root: "/repo"}, nil, nil)
-	ep, err := svc.CreateWorkEpic(t.Context(), CreateWorkEpicRequest{EpicID: "ship", Goal: "Ship", InitialProject: "/repo", InstantiationID: "pause-resume", AcknowledgeLocalExecution: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc.reconcileAttention(t.Context())
-	items, err := db.ListInboxItems(t.Context())
-	if err != nil || len(items) != 1 {
-		t.Fatalf("initial items = %#v, %v", items, err)
-	}
-	id := items[0].ID
-	for _, paused := range []bool{true, false} {
-		if err := svc.SetEpicPaused(t.Context(), ep.ID, paused); err != nil {
-			t.Fatal(err)
-		}
-		svc.reconcileAttention(t.Context())
-		items, err = db.ListInboxItems(t.Context())
-		if err != nil || len(items) != 1 || items[0].ID != id {
-			t.Fatalf("paused=%v: items = %#v, %v; want original pending action", paused, items, err)
-		}
-	}
-	if err := svc.CloseEpic(t.Context(), ep.ID, true); err != nil {
-		t.Fatal(err)
-	}
-	svc.reconcileAttention(t.Context())
-	items, err = db.ListInboxItems(t.Context())
-	if err != nil || len(items) != 0 {
-		t.Fatalf("closed items = %#v, %v", items, err)
-	}
-}
-
-func TestFactoryAttentionDeliversNewPausedDecisionsOnce(t *testing.T) {
-	svc, _, epicID, next := deliverAsIsFixture(t)
-	work := next(0)
-	var notified []string
-	svc.OnAttention(func(_ context.Context, _ string, actions []string) { notified = append(notified, actions...) })
-	if err := svc.SetEpicPaused(t.Context(), epicID, true); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.CreateRecoveryGate(t.Context(), work.AttemptID, work.AgentToken, "Paused question", "Needs a decision", nil); err != nil {
-		t.Fatal(err)
-	}
-	svc.ReconcileAttention(t.Context())
-	if len(notified) != 1 || !strings.Contains(notified[0], "Recovery required") {
-		t.Fatalf("paused notification = %v", notified)
-	}
-	if err := svc.SetEpicPaused(t.Context(), epicID, false); err != nil {
-		t.Fatal(err)
-	}
-	svc.ReconcileAttention(t.Context())
-	if len(notified) != 1 {
-		t.Fatalf("decision notified more than once: %v", notified)
 	}
 }

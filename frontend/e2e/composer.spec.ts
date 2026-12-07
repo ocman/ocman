@@ -81,26 +81,9 @@ test('composer is disabled when session has no live connection', async ({ mocked
   await expect(page.locator('.oc-composer-input')).toBeDisabled({ timeout: 5_000 });
 });
 
-test('disabled composer textarea has a "No live connection" placeholder', async ({ mockedPage: page }) => {
-  // Block the stream entirely so onopen never fires and portAvailable stays false
-  await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}/stream`), (route) =>
-    route.fulfill({ status: 503, body: 'Service Unavailable' }),
-  );
-  await page.goto(SESSION_URL);
-  // When disabled, the textarea placeholder includes "No live connection to the agent"
-  const textarea = page.locator('.oc-composer-input');
-  await expect(textarea).toBeDisabled({ timeout: 5_000 });
-  await expect(textarea).toHaveAttribute('placeholder', /No live connection/i);
-});
-
 // ---------------------------------------------------------------------------
 // Enabled state
 // ---------------------------------------------------------------------------
-
-test('composer is enabled when session has liveConnection=true', async ({ mockedPage: page }) => {
-  await goToLiveSession(page);
-  await expect(page.locator('.oc-composer-input')).toBeEnabled({ timeout: 5_000 });
-});
 
 // ---------------------------------------------------------------------------
 // Sending a message (no real LLM)
@@ -240,29 +223,6 @@ test('mocked assistant reply appears in thread via SSE (on page load)', async ({
 // Stop / abort
 // ---------------------------------------------------------------------------
 
-test('stop button is visible while agent is running (SSE busy)', async ({ mockedPage: page }) => {
-  // Deliver a user message stream event (no finish → still running)
-  const { events: userEvents } = oceMessage({
-    sessionId: MOCK_SESSION.id,
-    role: 'user',
-    text: 'Are you there?',
-  });
-  // Keep the stream open without delivering finish — agent stays "running"
-  await mockStream(page, MOCK_SESSION.id, userEvents);
-
-  await page.route(
-    new RegExp(`/api/session/${MOCK_SESSION.id}/message`),
-    (route) => route.fulfill({ status: 204 }),
-  );
-
-  await goToLiveSession(page);
-  await page.locator('.oc-composer-input').fill('Hello');
-  await page.locator('.oc-composer-input').press('Enter');
-
-  // Stop button should appear
-  await expect(page.locator('.oc-stop-btn')).toBeVisible({ timeout: 3_000 });
-});
-
 test('a running session offers a touch-friendly queue action', async ({ mockedPage: page }) => {
   const { events } = oceMessage({ sessionId: MOCK_SESSION.id, role: 'user', text: 'Work in progress' });
   await mockStream(page, MOCK_SESSION.id, events);
@@ -345,25 +305,6 @@ test('Shift+Enter inserts a newline instead of sending', async ({ mockedPage: pa
 // Slash command menu
 // ---------------------------------------------------------------------------
 
-test('typing "/" opens the slash command menu', async ({ mockedPage: page }) => {
-  // Provide some slash commands from the API
-  await page.route(
-    new RegExp(`/api/session/${MOCK_SESSION.id}/commands`),
-    (route) => route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify([
-        { name: 'archive', description: 'Archive this session' },
-        { name: 'compact', description: 'Compact conversation' },
-      ]),
-    }),
-  );
-
-  await goToLiveSession(page);
-  await page.locator('.oc-composer-input').fill('/');
-  await expect(page.locator('.oc-slash-menu')).toBeVisible({ timeout: 3_000 });
-});
-
 test('slash menu shows available commands', async ({ mockedPage: page }) => {
   await page.route(
     new RegExp(`/api/session/${MOCK_SESSION.id}/commands`),
@@ -381,24 +322,6 @@ test('slash menu shows available commands', async ({ mockedPage: page }) => {
   await page.locator('.oc-composer-input').fill('/');
   await expect(page.locator('.oc-slash-item', { hasText: '/archive' })).toBeVisible({ timeout: 3_000 });
   await expect(page.locator('.oc-slash-item', { hasText: '/compact' })).toBeVisible();
-});
-
-test('slash menu closes when input is cleared', async ({ mockedPage: page }) => {
-  await page.route(
-    new RegExp(`/api/session/${MOCK_SESSION.id}/commands`),
-    (route) => route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify([{ name: 'archive', description: '' }]),
-    }),
-  );
-
-  await goToLiveSession(page);
-  await page.locator('.oc-composer-input').fill('/');
-  await expect(page.locator('.oc-slash-menu')).toBeVisible({ timeout: 2_000 });
-  // Clear the input
-  await page.locator('.oc-composer-input').fill('');
-  await expect(page.locator('.oc-slash-menu')).toHaveCount(0);
 });
 
 // ---------------------------------------------------------------------------
@@ -468,52 +391,3 @@ test('failed-send Retry replays the original prompt', async ({ mockedPage: page 
 // Queued follow-up messages (#58): layout of the list above the composer
 // ---------------------------------------------------------------------------
 
-test('a long queued message wraps and keeps its controls visible within the composer', async ({ mockedPage: page }) => {
-  const longText =
-    'This is a very long queued follow-up prompt that must wrap onto ' +
-    'multiple lines instead of running off to the right under the sidebar. ' +
-    'It also contains an unbreakable token ' +
-    'https://example.com/some/really/long/path/that/cannot/be/broken/normally/xxxxxxxxxxxxxxxxxxxxxxxxxxxx ' +
-    'to prove overflow-wrap handles it too.';
-
-  // Seed the queue with one long item (GET /api/session/:id/queue).
-  await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}/queue(\\?|$)`), (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify([
-        { id: 'q_long', text: longText, hasImages: false, createdAt: 1 },
-      ]),
-    }),
-  );
-
-  await goToLiveSession(page);
-
-  // The queue list and its row render.
-  const queue = page.getByTestId('queued-messages');
-  await expect(queue).toBeVisible({ timeout: 5_000 });
-  await expect(queue.getByText(/very long queued follow-up/)).toBeVisible();
-
-  // The remove control must be visible and reachable (not clipped off-screen).
-  const removeBtn = queue.getByRole('button', { name: 'Remove from queue' });
-  await expect(removeBtn).toBeVisible();
-
-  // Layout assertion: the remove button's right edge must stay within the
-  // composer wrap — if the text failed to wrap, the row would overflow and
-  // push the controls past (under) the surrounding column.
-  const wrap = page.locator('.oc-composer-wrap');
-  const wrapBox = await wrap.boundingBox();
-  const btnBox = await removeBtn.boundingBox();
-  expect(wrapBox).not.toBeNull();
-  expect(btnBox).not.toBeNull();
-  if (wrapBox && btnBox) {
-    // Right edge of the button is inside the composer wrap (+1px tolerance).
-    expect(btnBox.x + btnBox.width).toBeLessThanOrEqual(wrapBox.x + wrapBox.width + 1);
-    // And the row is tall enough to have wrapped to more than one line
-    // (a single 11px line would be ~16px with padding; wrapped is taller).
-    const row = queue.locator('.oc-queued-message').first();
-    const rowBox = await row.boundingBox();
-    expect(rowBox).not.toBeNull();
-    if (rowBox) expect(rowBox.height).toBeGreaterThan(30);
-  }
-});

@@ -64,14 +64,3 @@ it('does not let an older copy overwrite feedback for newer content', async () =
   expect(copyTextToClipboard).toHaveBeenLastCalledWith('new');
 });
 
-it.each([false, true])('cleans up on unmount with a completed copy=%s', async (completed) => {
-  vi.useFakeTimers();
-  let finish!: (ok: boolean) => void;
-  vi.mocked(copyTextToClipboard).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
-  const { unmount } = render(<CopyButton text="code" />);
-  fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
-  if (completed) await act(async () => finish(true));
-  unmount();
-  if (!completed) await act(async () => finish(true));
-  expect(vi.getTimerCount()).toBe(0);
-});

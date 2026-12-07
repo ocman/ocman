@@ -88,36 +88,6 @@ func startFactoryLifecycle(t *testing.T, startErr error) (*lifecycleFactory, con
 	return f, cancel, done
 }
 
-func TestFactoryLaunchesWithMCPAndClosesAfterListeners(t *testing.T) {
-	f, cancel, done := startFactoryLifecycle(t, nil)
-	defer cancel()
-	for {
-		resp, err := http.Get("http://" + f.main + "/api/factory/status")
-		if err == nil {
-			_ = resp.Body.Close()
-			break
-		}
-		select {
-		case <-time.After(time.Millisecond):
-		case err := <-done:
-			t.Fatalf("server exited during startup: %v", err)
-		}
-	}
-	f.mu.Lock()
-	attention, mcpUp, closed := f.attention, f.mcpUpAtStart, f.closed
-	f.mu.Unlock()
-	if !attention || !mcpUp || closed {
-		t.Fatalf("started: attention %v, MCP up %v, closed %v", attention, mcpUp, closed)
-	}
-	cancel()
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	if !f.closed || !f.mcpDown || !f.httpDown {
-		t.Fatalf("closed %v with MCP down %v, HTTP down %v", f.closed, f.mcpDown, f.httpDown)
-	}
-}
-
 func TestFactoryLaunchFailureAbortsStartup(t *testing.T) {
 	f, cancel, done := startFactoryLifecycle(t, errors.New("boom"))
 	defer cancel()

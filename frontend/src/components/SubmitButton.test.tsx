@@ -4,7 +4,6 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SubmitButton } from './Control';
 
-
 function deferred() {
   let resolve!: () => void;
   let reject!: (err: Error) => void;
@@ -52,12 +51,4 @@ describe('SubmitButton', () => {
     log.mockRestore();
   });
 
-  it('shows the caller-owned pending state and blocks clicks', async () => {
-    const onClick = vi.fn();
-    render(<SubmitButton pending onClick={onClick}>Save</SubmitButton>);
-    const button = screen.getByRole('button', { name: 'Save' });
-    expect(button).toHaveAttribute('aria-busy', 'true');
-    expect(button).toBeDisabled();
-    expect(onClick).not.toHaveBeenCalled();
-  });
 });

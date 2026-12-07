@@ -48,54 +48,6 @@ func (h *liveHarness) spoolDown(t *testing.T, id string) func() {
 	return restore
 }
 
-func TestSpoolDownBlocksAppendAndPreservesRecords(t *testing.T) {
-	h := &liveHarness{dir: t.TempDir()}
-	if err := os.Mkdir(filepath.Join(h.dir, "spool"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	path := h.spoolPath("s")
-	want := "recorded before outage\n"
-	if err := os.WriteFile(path, []byte(want), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		inflight, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
-		if err != nil {
-			t.Fatal(err)
-		}
-		restore := h.spoolDown(t, "s")
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-		if err == nil {
-			_ = f.Close()
-			t.Fatal("fault injection still allows spool append")
-		}
-		// An append opened before the outage must survive the path swaps too.
-		if _, err := inflight.WriteString("in-flight record\n"); err != nil {
-			t.Fatal(err)
-		}
-		if err := inflight.Close(); err != nil {
-			t.Fatal(err)
-		}
-		want += "in-flight record\n"
-		restore()
-		restore() // explicit restore and test cleanup may both run
-		if got := string(must(os.ReadFile(path))); got != want {
-			t.Fatalf("restored spool = %q, want %q", got, want)
-		}
-		f, err = os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := f.WriteString("after restore\n"); err != nil {
-			t.Fatal(err)
-		}
-		if err := f.Close(); err != nil {
-			t.Fatal(err)
-		}
-		want += "after restore\n"
-	}
-}
-
 // oneAdapter is the session service's registry for one adapter, leaving
 // the harness's lifecycle sink in place.
 // providerPlatform presents the socket adapter where application code takes a

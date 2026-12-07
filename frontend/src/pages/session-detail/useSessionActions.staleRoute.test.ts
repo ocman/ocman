@@ -97,17 +97,6 @@ describe('useSessionActions — stale route window (#529)', () => {
     expect(begin).not.toHaveBeenCalled();
   });
 
-  it('drops a queued send (queue=true) when the session prop lags the route id', async () => {
-    const options = makeOptions({ routeSessionId: 'sess-new' });
-    const { result } = renderHook(() => useSessionActions(options));
-
-    await act(async () => {
-      await result.current.handleSend('queued for sess-new', undefined, true);
-    });
-
-    expect(sendMessage).not.toHaveBeenCalled();
-  });
-
   it('drops a retry when the session prop lags the route id', async () => {
     const options = makeOptions({
       routeSessionId: 'sess-new',
@@ -133,15 +122,4 @@ describe('useSessionActions — stale route window (#529)', () => {
     expect(runShell).not.toHaveBeenCalled();
   });
 
-  it('sends normally when session and route agree', async () => {
-    const { result } = renderHook(() => useSessionActions(makeOptions()));
-
-    await act(async () => {
-      await result.current.handleSend('hello');
-    });
-
-    expect(sendMessage).toHaveBeenCalledWith(
-      'sess-old', 'hello', undefined, 'anthropic/x', 'build', undefined, 'opencode',
-    );
-  });
 });

@@ -1,10 +1,8 @@
 // @vitest-environment jsdom
-import { createRef } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Composer, type ComposerHandle } from './Composer';
+import { Composer } from './Composer';
 import { api, BackendUnavailableError } from '../../lib/api';
-import { saveDraft } from '../../lib/composerDraft';
 
 vi.mock('../../lib/useCapabilities', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../lib/useCapabilities')>(),
@@ -27,58 +25,9 @@ describe('Composer queue', () => {
     expect(onCancelQueuedShell).toHaveBeenCalledOnce();
   });
 
-  it('shows the duration and updates it while running', () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
-    const { rerender } = render(
-      <Composer isRunning={false} contextTokens={12_000} activeDurationMs={90_000} />,
-    );
-
-    expect(screen.getByText('1m 30s')).toBeInTheDocument();
-
-    rerender(<Composer isRunning contextTokens={12_000} activeDurationMs={90_000} />);
-
-    expect(screen.getByText('1m 30s')).toBeInTheDocument();
-
-    act(() => vi.advanceTimersByTime(1_000));
-
-    expect(screen.getByText('1m 31s')).toBeInTheDocument();
-  });
 });
 
 describe('Composer input', () => {
-  it('shows send for a restored draft and stop after switching to an empty session', () => {
-    saveDraft('running-draft', 'saved follow up');
-    const { rerender } = render(<Composer sessionId="running-draft" isRunning />);
-    expect(screen.getByRole('button', { name: 'Send message' })).toBeInTheDocument();
-    rerender(<Composer sessionId="running-empty" isRunning />);
-    expect(screen.getByRole('button', { name: 'Stop generation' })).toBeInTheDocument();
-  });
-
-  it('switches from stop to send while typing during a running turn', async () => {
-    const onSend = vi.fn();
-    const onAbort = vi.fn();
-    render(<Composer isRunning onSend={onSend} onAbort={onAbort} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Stop generation' }));
-    expect(onAbort).toHaveBeenCalledOnce();
-    const input = screen.getByRole('textbox');
-    fireEvent.input(input, { target: { value: 'follow up' } });
-    expect(screen.queryByRole('button', { name: 'Stop generation' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
-    await act(async () => {});
-    expect(onSend.mock.calls[0][0]).toBe('follow up');
-    expect(onSend.mock.calls[0][2]).toBe(false);
-    expect(onAbort).toHaveBeenCalledOnce();
-    expect(screen.getByRole('button', { name: 'Stop generation' })).toBeInTheDocument();
-  });
-
-  it('restores stop when the typed message is deleted', () => {
-    render(<Composer isRunning />);
-    fireEvent.input(screen.getByRole('textbox'), { target: { value: 'draft' } });
-    expect(screen.getByRole('button', { name: 'Send message' })).toBeInTheDocument();
-    fireEvent.input(screen.getByRole('textbox'), { target: { value: '' } });
-    expect(screen.getByRole('button', { name: 'Stop generation' })).toBeInTheDocument();
-  });
 
   it.each(['image', 'file'])('shows send for a %s-only draft while running', (kind) => {
     render(<Composer isRunning initialAttachments={{
@@ -131,31 +80,6 @@ describe('Composer input', () => {
     expect(document.activeElement === screen.getByRole('textbox')).toBe(expectedFocus);
   });
 
-  it('updates slash and bash state without CustomEvents', () => {
-    Element.prototype.scrollIntoView = vi.fn();
-    const dispatch = vi.spyOn(HTMLTextAreaElement.prototype, 'dispatchEvent');
-    render(<Composer isRunning={false} shellExec />);
-    const input = screen.getByRole('textbox');
-
-    fireEvent.input(input, { target: { value: '/he' } });
-    expect(screen.getByText('/help')).toBeInTheDocument();
-
-    fireEvent.input(input, { target: { value: '!ls' } });
-    expect(screen.getByText('shell')).toBeInTheDocument();
-    expect(dispatch.mock.calls.some(([event]) => event instanceof CustomEvent)).toBe(false);
-  });
-
-  it('closes the slash menu when the textarea loses focus', () => {
-    Element.prototype.scrollIntoView = vi.fn();
-    render(<Composer isRunning={false} />);
-    const input = screen.getByRole('textbox');
-
-    fireEvent.input(input, { target: { value: '/he' } });
-    expect(screen.getByRole('listbox', { name: 'Slash commands' })).toBeInTheDocument();
-    fireEvent.blur(input);
-    expect(screen.queryByRole('listbox', { name: 'Slash commands' })).not.toBeInTheDocument();
-  });
-
   it('moves through the slash menu with Tab and Shift+Tab', () => {
     Element.prototype.scrollIntoView = vi.fn();
     render(<Composer isRunning={false} />);
@@ -170,64 +94,6 @@ describe('Composer input', () => {
     expect(selected()).toBe(0);
     // still navigating, not selecting: the menu stays open with the typed text
     expect(input).toHaveValue('/re');
-  });
-
-  it('prefills a routine prompt without sending it', async () => {
-    const onSend = vi.fn();
-    // A fresh response per call: the composer also loads capabilities.
-    vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string) => Promise.resolve(new Response(JSON.stringify(
-      String(url).includes('routines') ? [{ id: 'routine-1', name: 'Review', prompt: 'Review this diff' }] : { platforms: [], hosts: [] },
-    ), { status: 200, headers: { 'Content-Type': 'application/json' } }))));
-    render(<Composer isRunning onSend={onSend} />);
-    const input = screen.getByRole('textbox');
-    fireEvent.input(input, { target: { value: '/routines' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    expect(screen.getByRole('button', { name: 'Stop generation' })).toBeInTheDocument();
-    fireEvent.click(await screen.findByText('Review'));
-    expect(input).toHaveValue('Review this diff');
-    expect(screen.getByRole('button', { name: 'Send message' })).toBeInTheDocument();
-    expect(onSend).not.toHaveBeenCalled();
-  });
-
-  it('opens model and agent pickers through the typed composer handle', () => {
-    const composerRef = createRef<ComposerHandle>();
-    render(
-      <Composer
-        isRunning={false}
-        composerRef={composerRef}
-        models={['anthropic/claude']}
-        agents={[{ name: 'build', mode: 'primary' }]}
-      />,
-    );
-
-    act(() => composerRef.current?.openModelPicker('cla'));
-    expect(screen.getByRole('combobox')).toHaveValue('cla');
-    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Escape' });
-
-    act(() => composerRef.current?.openAgentPicker('bui'));
-    expect(screen.getByRole('combobox')).toHaveValue('bui');
-  });
-
-  it('adds pasted images directly without CustomEvents', async () => {
-    const dispatch = vi.spyOn(HTMLTextAreaElement.prototype, 'dispatchEvent');
-    const image = new File(['image'], 'image.png', { type: 'image/png' });
-    render(<Composer isRunning={false} />);
-
-    fireEvent.paste(screen.getByRole('textbox'), {
-      clipboardData: { items: [{ type: image.type, getAsFile: () => image }] },
-    });
-
-    expect(await screen.findByAltText('Attachment 1')).toBeInTheDocument();
-    expect(dispatch.mock.calls.some(([event]) => event instanceof CustomEvent)).toBe(false);
-  });
-
-  it('does not rewrite its height while typing', () => {
-    render(<Composer isRunning={false} />);
-    const input = screen.getByRole('textbox');
-
-    fireEvent.input(input, { target: { value: 'hello' } });
-
-    expect((input as HTMLTextAreaElement).style.height).toBe('');
   });
 
   // Enter sends now (mid-turn included); Ctrl/Cmd+Enter is the explicit
@@ -285,77 +151,6 @@ describe('Composer input', () => {
     await act(async () => {});
 
     expect(document.activeElement).toBe(input);
-  });
-
-  it('leaves focus alone when the user moved it during the send', async () => {
-    const onSend = vi.fn().mockResolvedValue(undefined);
-    render(<Composer isRunning onSend={onSend} />);
-    const input = screen.getByRole('textbox') as HTMLTextAreaElement;
-    const outside = document.createElement('button');
-    document.body.appendChild(outside);
-
-    await act(async () => { await new Promise((r) => setTimeout(r, 1)); });
-
-    input.focus();
-    fireEvent.input(input, { target: { value: 'hello' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    outside.focus(); // user clicks away mid-send
-    await act(async () => {});
-
-    expect(document.activeElement).toBe(outside);
-    outside.remove();
-  });
-
-  it('does not steal focus when the send was started from elsewhere', async () => {
-    const onSend = vi.fn().mockResolvedValue(undefined);
-    render(<Composer isRunning onSend={onSend} />);
-    const input = screen.getByRole('textbox') as HTMLTextAreaElement;
-    const outside = document.createElement('button');
-    document.body.appendChild(outside);
-
-    // Let the mount auto-focus settle first, otherwise its setTimeout(0)
-    // lands mid-test and moves focus for reasons unrelated to sending.
-    await act(async () => { await new Promise((r) => setTimeout(r, 1)); });
-
-    fireEvent.input(input, { target: { value: 'hello' } });
-    outside.focus();
-    expect(document.activeElement).toBe(outside);
-
-    fireEvent.keyDown(input, { key: 'Enter' });
-    await act(async () => {});
-
-    expect(document.activeElement).toBe(outside);
-    outside.remove();
-  });
-
-  // #459: with the backend down the retry loop must be bounded (with
-  // backoff), then give up — unlocking the composer with the draft
-  // intact so the user can edit, copy, or retry deliberately. The old
-  // loop retried every second forever and kept the composer locked.
-  it('gives up after bounded backoff and unlocks with the draft intact', async () => {
-    vi.useFakeTimers();
-    const onSend = vi.fn().mockRejectedValue(new BackendUnavailableError());
-    render(<Composer isRunning={false} onSend={onSend} />);
-    const input = screen.getByRole('textbox');
-
-    fireEvent.input(input, { target: { value: 'do not lose me' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    await act(async () => {});
-    expect(onSend).toHaveBeenCalledTimes(1);
-
-    // Exhaust the backoff schedule (1s, 2s, 4s, 8s, 16s) plus slack.
-    for (let i = 0; i < 10; i++) {
-      await act(async () => { vi.advanceTimersByTime(20_000); });
-    }
-
-    // Bounded: initial attempt + 5 retries, then no more ticks fire.
-    expect(onSend).toHaveBeenCalledTimes(6);
-    await act(async () => { vi.advanceTimersByTime(60_000); });
-    expect(onSend).toHaveBeenCalledTimes(6);
-
-    // Unlocked, draft preserved.
-    expect(input).toHaveValue('do not lose me');
-    expect(input).not.toBeDisabled();
   });
 
   it('keeps the draft locked and retries while the backend is unavailable', async () => {

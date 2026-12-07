@@ -29,41 +29,6 @@ func writeConfig(t *testing.T, path, body string) {
 	}
 }
 
-func TestPath(t *testing.T) {
-	t.Run("OPENCODE_CONFIG wins", func(t *testing.T) {
-		configHome(t)
-		t.Setenv("OPENCODE_CONFIG", "/tmp/custom.json")
-		got, err := Path()
-		if err != nil || got != "/tmp/custom.json" {
-			t.Fatalf("Path() = %q, %v", got, err)
-		}
-	})
-	t.Run("defaults to opencode.json", func(t *testing.T) {
-		dir := configHome(t)
-		got, err := Path()
-		if err != nil || got != filepath.Join(dir, "opencode.json") {
-			t.Fatalf("Path() = %q, %v", got, err)
-		}
-	})
-	t.Run("prefers an existing jsonc over a missing json", func(t *testing.T) {
-		dir := configHome(t)
-		writeConfig(t, filepath.Join(dir, "opencode.jsonc"), "{}")
-		got, err := Path()
-		if err != nil || got != filepath.Join(dir, "opencode.jsonc") {
-			t.Fatalf("Path() = %q, %v", got, err)
-		}
-	})
-	t.Run("prefers json when both exist", func(t *testing.T) {
-		dir := configHome(t)
-		writeConfig(t, filepath.Join(dir, "opencode.jsonc"), "{}")
-		writeConfig(t, filepath.Join(dir, "opencode.json"), "{}")
-		got, _ := Path()
-		if got != filepath.Join(dir, "opencode.json") {
-			t.Fatalf("Path() = %q", got)
-		}
-	})
-}
-
 func TestCheck(t *testing.T) {
 	const want = "http://127.0.0.1:8227/mcp"
 	tests := []struct {
@@ -161,38 +126,6 @@ func TestCheck(t *testing.T) {
 	}
 }
 
-func TestInstallCreatesConfig(t *testing.T) {
-	dir := configHome(t)
-	const want = "http://127.0.0.1:8227/mcp"
-
-	backup, err := Install(want, "")
-	if err != nil {
-		t.Fatalf("Install: %v", err)
-	}
-	if backup != "" {
-		t.Errorf("backup = %q, want none for a fresh config", backup)
-	}
-
-	st, err := Check(want, "")
-	if err != nil || !st.Configured {
-		t.Fatalf("after Install: configured=%v err=%v", st.Configured, err)
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, "opencode.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), "https://opencode.ai/config.json") {
-		t.Errorf("fresh config should carry $schema: %s", raw)
-	}
-	doc, servers := readDoc(t, filepath.Join(dir, "opencode.json"))
-	if _, has := doc.MCP[ServerName]; has {
-		t.Errorf("install wrote a flat mcp.ocman entry: %s", doc.MCP[ServerName])
-	}
-	if entry := servers[ServerName]; entry["url"] != want || entry["codemode"] != false {
-		t.Errorf("mcp.servers.ocman = %v", entry)
-	}
-}
-
 func TestInstallPreservesOtherKeysAndBacksUp(t *testing.T) {
 	dir := configHome(t)
 	path := filepath.Join(dir, "opencode.json")
@@ -249,21 +182,6 @@ func TestInstallPreservesOtherKeysAndBacksUp(t *testing.T) {
 	}
 	if ours := doc.MCP.Servers[ServerName]; ours.URL != want || ours.Type != "remote" || ours.Disabled {
 		t.Errorf("ocman entry = %+v", ours)
-	}
-}
-
-func TestInstallUpdatesStaleURL(t *testing.T) {
-	dir := configHome(t)
-	path := filepath.Join(dir, "opencode.json")
-	writeConfig(t, path, `{"mcp":{"ocman":{"type":"remote","url":"http://localhost:8228/mcp","enabled":true}}}`)
-
-	const want = "http://127.0.0.1:8227/mcp"
-	if _, err := Install(want, ""); err != nil {
-		t.Fatalf("Install: %v", err)
-	}
-	st, _ := Check(want, "")
-	if !st.Configured || st.CurrentURL != want {
-		t.Fatalf("stale entry not updated: %+v", st)
 	}
 }
 

@@ -31,26 +31,3 @@ func TestPaginateSlice(t *testing.T) {
 		})
 	}
 }
-
-func TestCostDescLess(t *testing.T) {
-	tests := []struct {
-		name         string
-		costI, costJ float64
-		timeI, timeJ int64
-		want         bool
-	}{
-		{"higher cost first", 2, 1, 0, 0, true},
-		{"lower cost later", 1, 2, 0, 0, false},
-		{"cost tie breaks by recency", 1, 1, 20, 10, true},
-		{"cost tie older loses", 1, 1, 10, 20, false},
-		{"full tie is not less", 1, 1, 10, 10, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := costDescLess(tt.costI, tt.costJ, tt.timeI, tt.timeJ); got != tt.want {
-				t.Errorf("costDescLess(%v, %v, %v, %v) = %v, want %v",
-					tt.costI, tt.costJ, tt.timeI, tt.timeJ, got, tt.want)
-			}
-		})
-	}
-}

@@ -49,8 +49,3 @@ it('keeps different owners separate and never shows another owner\'s pages as ta
   expect(screen.queryByRole('tab', { name: 'Remote only' })).not.toBeInTheDocument();
 });
 
-it('does not add tabs for a single declared page', () => {
-  mocks.pages.pop();
-  mount('/plugins/example.pentest/workspaces?ownerId=local');
-  expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
-});

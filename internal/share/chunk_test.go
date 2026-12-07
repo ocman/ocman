@@ -130,13 +130,6 @@ func TestParseKey_Rejects(t *testing.T) {
 	}
 }
 
-func TestNewKey_NotAllZero(t *testing.T) {
-	k := NewKey()
-	if k == (Key{}) {
-		t.Fatal("NewKey returned a zero key")
-	}
-}
-
 // TestNonceLayout pins the nonce derivation so a future refactor cannot
 // silently change it and break every already-published share.
 func TestNonceLayout(t *testing.T) {

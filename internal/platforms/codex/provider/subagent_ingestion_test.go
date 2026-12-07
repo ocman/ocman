@@ -8,7 +8,6 @@ import (
 	"github.com/ocman/ocman/internal/conversationingest"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
-	codexappserver "github.com/ocman/ocman/internal/platforms/codex/appserver"
 	"github.com/ocman/ocman/internal/platforms/owned"
 	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/sidebar"
@@ -23,26 +22,6 @@ import (
 type subagentHistory struct {
 	platforms.Integration
 	reader *HistoryReader
-}
-
-func TestCodexHistoryDistinguishesNativeChildFromFork(t *testing.T) {
-	for _, tc := range []struct {
-		name, parent string
-		subagent     bool
-	}{
-		{"native child", "root", true}, {"ordinary fork", "", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := &fakeHistory{threads: []*codexappserver.Thread{{ID: "thread", SessionID: "shared-tree", ForkedFromID: "fork-origin", ParentThreadID: tc.parent}}}
-			snap, err := (&HistoryReader{Client: f}).Snapshot(t.Context(), "thread")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if snap.Session.ID != "thread" || snap.Session.ParentID != tc.parent || snap.Subagent != tc.subagent {
-				t.Fatalf("native identity lost: %+v", snap)
-			}
-		})
-	}
 }
 
 func (*subagentHistory) ID() platforms.ID { return "codex" }

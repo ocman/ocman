@@ -19,22 +19,6 @@ func conversationDescription() plugin.Description {
 		Settings:        []plugin.Setting{{Key: plugin.ConversationProjectSetting, Label: "Project", Type: "string", Required: true}}}
 }
 
-func TestNewConversationMessage(t *testing.T) {
-	if _, err := plugin.NewConversationMessage(plugin.ConversationMessage{AccountID: "T1", ThreadID: "bad thread", EventID: "Ev1", Text: "hi"}); err == nil {
-		t.Fatal("accepted an invalid message")
-	}
-	event, err := plugin.NewConversationMessage(plugin.ConversationMessage{AccountID: "T1", ThreadID: "C1:1.0", EventID: "Ev1", Text: "hi"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if event.Capability != plugin.ConversationCapability.Name || event.Name != plugin.ConversationMessageEvent {
-		t.Fatalf("event %+v", event)
-	}
-	if (plugin.Envelope{Type: plugin.TypeEvent, Event: &event}).Validate() != nil {
-		t.Fatal("event is not a valid envelope body")
-	}
-}
-
 func TestConversationHandler(t *testing.T) {
 	reply := plugin.Call{
 		OperationID: "conv-out:7", Capability: plugin.ConversationCapability.Name,

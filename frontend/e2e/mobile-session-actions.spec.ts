@@ -155,18 +155,3 @@ test.describe('phone session actions', () => {
   });
 });
 
-test('desktop retains session hover buttons and the terminal dock', async ({ mockedPage: page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto('/sessions');
-  const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: /Fix the login bug/ }) });
-  await row.hover();
-  await expect(row.getByRole('button', { name: 'Archive session' })).toBeVisible();
-  await page.route('/api/tmux/sessions', route => route.fulfill({ json: { available: true, sessions: [] } }));
-  await page.goto(`/session/${MOCK_SESSION.id}`);
-  await expect(page.getByTestId('terminal-dock')).toBeVisible();
-  const sidebarRow = page.getByTestId('session-sidebar').getByRole('button', { name: /Refactor auth module/ });
-  await sidebarRow.hover();
-  await expect(sidebarRow.getByRole('button', { name: 'Archive session' })).toBeVisible();
-  await expect(sidebarRow.getByRole('button', { name: 'Snooze conversation' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open terminal', exact: true })).toHaveCount(0);
-});

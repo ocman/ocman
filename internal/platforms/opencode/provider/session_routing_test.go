@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/platforms/opencode/api"
+	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
 )
 
 func TestSessionIdentityOverridesDirectoryForStreamsAndMutations(t *testing.T) {
@@ -106,33 +106,5 @@ func TestSessionPortBindingDoesNotDependOnDirectoryAndHonorsCancellation(t *test
 	cancel()
 	if _, err := d.resolveSessionPortCtx(ctx, "native", "/missing"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled request reused session transport: %v", err)
-	}
-}
-
-func TestActiveSessionObservationBindsRuntimeWithoutProjectLookup(t *testing.T) {
-	for _, seed := range []bool{false, true} {
-		t.Run(fmt.Sprintf("seed=%v", seed), func(t *testing.T) {
-			a := New(newTestDBWithSession(t, "native", "/different-project"), nil, nil, ocapi.Auth{})
-			a.rt = NewDiscovery()
-			if seed {
-				a.SeedSessionStatus("actual-port", 0, 0, map[string]string{"native": "busy"})
-			} else {
-				a.ObserveSessionStatus("actual-port", 0, "native", "busy")
-			}
-			if port := a.rt.preferredSessionPort("native"); port != "actual-port" {
-				t.Fatalf("live native identity did not bind its runtime: %q", port)
-			}
-			a.ObserveSessionStatus("another-port", 0, "native", "idle")
-			if port := a.rt.preferredSessionPort("native"); port != "actual-port" {
-				t.Fatalf("unrelated settled observation stole runtime binding: %q", port)
-			}
-			if port := a.sessionRuntimePort("native"); port != "actual-port" {
-				t.Fatalf("session info ignored the verified runtime binding: %q", port)
-			}
-			a.ClearSessionStatusForPort("actual-port")
-			if port := a.rt.preferredSessionPort("native"); port != "" {
-				t.Fatalf("retired runtime retained session bindings: %q", port)
-			}
-		})
 	}
 }

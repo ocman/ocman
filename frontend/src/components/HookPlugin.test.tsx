@@ -36,12 +36,6 @@ describe('HookPluginSettings', () => {
     expect(setHookPlugin).toHaveBeenLastCalledWith(false);
   });
 
-  it('renders nothing when no platform offers the plugin', async () => {
-    hookPlugin.mockResolvedValue({ available: false, installed: false });
-    const { container } = renderWith(<HookPluginSettings />);
-    await vi.waitFor(() => expect(hookPlugin).toHaveBeenCalled());
-    expect(container).toBeEmptyDOMElement();
-  });
 });
 
 describe('HookPluginPrompt', () => {

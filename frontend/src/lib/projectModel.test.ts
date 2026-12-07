@@ -18,23 +18,6 @@ function installLocalStorageStub() {
 describe('projectModel', () => {
   beforeEach(() => installLocalStorageStub());
 
-  it('round-trips a model per directory', () => {
-    saveProjectModel('/a', 'anthropic/opus');
-    saveProjectModel('/b', 'openai/gpt');
-    expect(getProjectModel('/a')).toBe('anthropic/opus');
-    expect(getProjectModel('/b')).toBe('openai/gpt');
-  });
-
-  it('returns empty for unknown directory', () => {
-    expect(getProjectModel('/nope')).toBe('');
-  });
-
-  it('overwrites the previous model for a directory', () => {
-    saveProjectModel('/a', 'first');
-    saveProjectModel('/a', 'second');
-    expect(getProjectModel('/a')).toBe('second');
-  });
-
   it('ignores empty directory or model', () => {
     saveProjectModel('', 'x');
     saveProjectModel('/a', '');

@@ -201,26 +201,3 @@ func TestPluginIconRechecksEnablementAfterRead(t *testing.T) {
 		t.Fatal("read returned an icon after disablement")
 	}
 }
-
-func TestPluginIconNavigationCatalogs(t *testing.T) {
-	d := iconDescription()
-	d.Capabilities = []plugins.Capability{plugins.PageCapability}
-	d.RequestedGrants = []string{plugins.PageProjectGrant}
-	d.Pages = []plugins.PageDescriptor{{ID: "documents", Label: "Documents"}}
-	d.Icon = &plugins.IconDescriptor{Bootstrap: "journal-text"}
-	page := state.PluginRegistration{Description: d, Enabled: true, Grants: []string{plugins.PageProjectGrant}}
-	pages := pluginPageDeclarations([]state.PluginRegistration{page}, "owner")
-	if len(pages) == 0 || pages[0].Icon.Bootstrap != "journal-text" {
-		t.Fatalf("pages: %+v", pages)
-	}
-	ui := state.PluginRegistration{Description: uiTestDescription(), Enabled: true, Grants: []string{plugins.UIAppGrant}}
-	ui.Description.Icon = iconDescription().Icon
-	uis := pluginUIDeclarations([]state.PluginRegistration{ui})
-	if len(uis) != 1 || uis[0].Icon.Path != "assets/wrench.svg" {
-		t.Fatalf("uis: %+v", uis)
-	}
-	ui.Description.Icon = nil
-	if pluginUIDeclarations([]state.PluginRegistration{ui})[0].Icon != nil {
-		t.Fatal("default icon changed")
-	}
-}

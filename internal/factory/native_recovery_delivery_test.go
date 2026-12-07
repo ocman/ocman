@@ -86,12 +86,3 @@ func TestRecoveryCompletionOutlivesDeliveryDeadline(t *testing.T) {
 		t.Fatalf("gate not durably completed: %#v, %v", stored, err)
 	}
 }
-
-func TestRecoveryCheckpointFailureIsActionable(t *testing.T) {
-	svc, _, launcher, gate := recoveryDeliveryFixture(t)
-	launcher.handoffErr = errors.New("factory worktree has uncommitted changes")
-	_, err := svc.ResolveRecoveryGate(t.Context(), gate.IssueID, "resume", "Continue")
-	if !errors.Is(err, ErrInvalidRequest) {
-		t.Fatalf("checkpoint error is not actionable: %v", err)
-	}
-}

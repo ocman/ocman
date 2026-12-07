@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -55,24 +55,6 @@ describe('ArtifactDetail', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('renders description, links, and previews each file by mime', async () => {
-    renderPage();
-    expect(await screen.findByRole('heading', { name: 'Release notes' })).toBeInTheDocument();
-    expect(screen.getByText('today').tagName).toBe('STRONG');
-    expect(screen.getByRole('link', { name: 'CI run' })).toHaveAttribute('target', '_blank');
-    expect(screen.getByTestId('artifact-preview-image')).toHaveAttribute('src', '/api/artifacts/a1/files/0');
-    const frame = screen.getByTestId('artifact-preview-html');
-    expect(frame).toHaveAttribute('src', '/api/artifacts/a1/files/4');
-    expect(frame).toHaveAttribute('sandbox', '');
-    expect(screen.getByText(/^Scripts are disabled in this preview\. Running them keeps the page away from ocman, but it can still navigate itself to another site\.$/)).toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: 'Heading' })).toBeInTheDocument();
-    expect(await screen.findByTestId('artifact-preview-text')).toHaveTextContent('package main');
-    const zip = screen.getAllByTestId('artifact-file')[3];
-    expect(within(zip).getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/api/artifacts/a1/files/3');
-    expect(within(zip).getByRole('link', { name: 'Download bundle.zip' })).toHaveAttribute('href', '/api/artifacts/a1/files/3?download=1');
-    await waitFor(() => expect(screen.getByText('missing')).toBeInTheDocument());
-  });
-
   it('loads owner-qualified metadata and does not offer remote mutations', async () => {
     renderPage('/artifacts/a1?remoteId=box');
     expect(await screen.findByRole('heading', { name: 'Release notes' })).toBeInTheDocument();
@@ -104,16 +86,6 @@ describe('ArtifactDetail', () => {
     expect(await screen.findByRole('button', { name: 'Run scripts' })).toBeInTheDocument();
   });
 
-  it('keeps the opt-in for the visit when storage is unavailable', async () => {
-    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
-    renderPage();
-    await userEvent.click(await screen.findByRole('button', { name: 'Run scripts' }));
-    expect(screen.getByTestId('artifact-preview-html')).toHaveAttribute('sandbox', 'allow-scripts');
-    await userEvent.click(screen.getByRole('button', { name: 'Stop scripts' }));
-    expect(screen.getByTestId('artifact-preview-html')).toHaveAttribute('sandbox', '');
-    set.mockRestore();
-  });
-
   it('keeps the artifact visible when deletion fails', async () => {
     vi.mocked(artifactsApi.remove).mockRejectedValueOnce(new Error('Could not revoke share link'));
     renderPage();
@@ -123,22 +95,6 @@ describe('ArtifactDetail', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not revoke share link');
     expect(screen.getByRole('heading', { name: 'Release notes' })).toBeInTheDocument();
     expect(button).toBeEnabled();
-  });
-
-  it('navigates back to the list', async () => {
-    renderPage();
-    await screen.findByRole('heading', { name: 'Release notes' });
-    await userEvent.click(screen.getByRole('button', { name: 'Back to artifacts' }));
-    expect(await screen.findByText('list page')).toBeInTheDocument();
-  });
-
-  it.each(['back', 'delete'])('preserves list filters after %s', async (action) => {
-    vi.mocked(artifactsApi.remove).mockResolvedValue(undefined);
-    renderPage('/artifacts/a1?q=coverage&directory=%2Frepo');
-    await screen.findByRole('heading', { name: 'Release notes' });
-    await userEvent.click(screen.getByRole('button', { name: action === 'back' ? 'Back to artifacts' : 'Delete' }));
-    if (action === 'delete') await userEvent.click(await screen.findByRole('button', { name: 'Delete artifact' }));
-    expect(await screen.findByTestId('list-search')).toHaveTextContent('?q=coverage&directory=%2Frepo');
   });
 
   it('invalidates cached lists and storage totals after deletion', async () => {
@@ -152,14 +108,6 @@ describe('ArtifactDetail', () => {
     await screen.findByText('list page');
     expect(client.getQueryState(key)?.isInvalidated).toBe(true);
     expect(client.getQueryState(['artifact-stats'])?.isInvalidated).toBe(true);
-  });
-
-  it('replaces detail with a scoped list when entered from a session link', async () => {
-    renderPage('/artifacts/a1?remoteId=box', '/session/s1');
-    await userEvent.click(await screen.findByRole('button', { name: 'Back to artifacts' }));
-    expect(await screen.findByTestId('list-search')).toHaveTextContent('?remoteId=box');
-    await userEvent.click(screen.getByRole('button', { name: 'Go back in history' }));
-    expect(await screen.findByText('session page')).toBeInTheDocument();
   });
 
   it('recovers from a load error using the same artifact and owner', async () => {

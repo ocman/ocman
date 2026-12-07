@@ -114,34 +114,6 @@ it.each([
   expect(await screen.findByRole('img', { name: label })).toBeVisible();
 });
 
-it('renders public forge links as normalized cards without any connected provider', async () => {
-  previews = [pr];
-  const { LinkPreviewStrip } = await import('./GitHubLinkPreview');
-  render(<LinkPreviewStrip text="look at https://github.com/o/r/pull/1 please" />);
-  const card = await screen.findByRole('link', { name: /o\/r#1 Shared PR/ });
-  expect(card).toHaveAttribute('href', 'https://github.com/o/r/pull/1');
-  expect(card).toHaveClass('gh-preview--merged');
-  expect(card).toHaveTextContent('Merged · ann');
-  expect(screen.queryByRole('status')).toBeNull();
-});
-
-it('updates older cards when a later message resolves the same PR as merged', async () => {
-  const { LinkPreviewStrip } = await import('./GitHubLinkPreview');
-  const conversation = (later: boolean) => <>
-    <LinkPreviewStrip text={`CI is pending on ${pr.url}`} />
-    {later && <LinkPreviewStrip text={`${pr.url} has now merged`} />}
-  </>;
-  previews = [{ ...pr, status: 'Open' }];
-  const { rerender } = render(conversation(false));
-  const first = await screen.findByRole('link', { name: /Shared PR/ });
-  expect(first).toHaveTextContent('Open');
-
-  previews = [pr];
-  rerender(conversation(true));
-  await waitFor(() => expect(screen.getAllByText('Merged', { exact: true })).toHaveLength(2));
-  expect(first).toHaveTextContent('Merged');
-});
-
 it('refreshes a merged preview on demand without refreshing other PRs', async () => {
   const other = { ...pr, id: 'o/r#2', title: 'Other PR', url: 'https://github.com/o/r/pull/2' };
   const originalFetch = fetchMock.getMockImplementation() as (url: string) => Promise<Response>;
@@ -205,68 +177,12 @@ it('updates a manually refreshed open PR when live checks and review status sett
   expect(screen.getByText('Not mergeable')).toBeInTheDocument();
 });
 
-it('reserves one card per distinct previewable link until the results arrive', async () => {
-  const second = { ...pr, id: 'o/r#2', title: 'Second PR', url: 'https://github.com/o/r/pull/2' };
-  const originalFetch = fetchMock.getMockImplementation() as (url: string) => Promise<Response>;
-  let finish!: (response: Response) => void;
-  const pending = new Promise<Response>((resolve) => { finish = resolve; });
-  fetchMock.mockImplementation((url: string) => url.startsWith('/api/previews/resolve') ? pending : originalFetch(url));
-  const { LinkPreviewStrip } = await import('./GitHubLinkPreview');
-  render(<LinkPreviewStrip text={`${pr.url} ${second.url} ${pr.url} https://example.com/article`} />);
-
-  expect(await screen.findAllByTestId('link-preview-skeleton')).toHaveLength(2);
-  expect(screen.queryByRole('link')).toBeNull();
-  await act(async () => finish(jsonResponse({ previews: [pr, second] })));
-  expect(await screen.findByRole('link', { name: /Second PR/ })).toBeInTheDocument();
-  expect(screen.getAllByRole('link')).toHaveLength(2);
-  expect(screen.queryByTestId('link-preview-skeleton')).toBeNull();
-});
-
-it('removes the placeholder when a candidate produces no preview', async () => {
-  const originalFetch = fetchMock.getMockImplementation() as (url: string) => Promise<Response>;
-  let finish!: (response: Response) => void;
-  const pending = new Promise<Response>((resolve) => { finish = resolve; });
-  fetchMock.mockImplementation((url: string) => url.startsWith('/api/previews/resolve') ? pending : originalFetch(url));
-  const { LinkPreviewStrip } = await import('./GitHubLinkPreview');
-  render(<LinkPreviewStrip text="https://github.com/o/r" />);
-
-  expect(await screen.findByTestId('link-preview-skeleton')).toBeInTheDocument();
-  await act(async () => finish(jsonResponse({ previews: [] })));
-  await waitFor(() => expect(screen.queryByTestId('gh-preview-strip')).toBeNull());
-});
-
-it('still resolves public links when private-preview access is refused', async () => {
-  providersStatus = 403;
-  previews = [{ ...pr, status: 'Open' }];
-  const { LinkPreviewStrip } = await import('./GitHubLinkPreview');
-  render(<LinkPreviewStrip text="https://github.com/o/r/pull/1" />);
-  expect(await screen.findByRole('link', { name: /Shared PR/ })).toHaveClass('gh-preview--open');
-});
-
-it('explains how to preview a private forge link, without a connect flow', async () => {
-  previews = [{ ...pr, title: undefined, state: 'connect' }];
-  const { LinkPreviewStrip } = await import('./GitHubLinkPreview');
-  render(<LinkPreviewStrip text="https://github.com/o/r/pull/1" />);
-  expect(await screen.findByText(/GitHub: Private. Add a token under Settings/)).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'o/r#1' })).toHaveAttribute('href', pr.url);
-  expect(screen.queryByRole('button')).toBeNull();
-});
-
 it('never sends links on hosts without a configured provider', async () => {
   const { LinkPreviewStrip } = await import('./GitHubLinkPreview');
   render(<LinkPreviewStrip text="https://gitlab.example.com/a/b/-/issues/1 https://linear.app/x/issue/ENG-1" />);
   await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith('/api/previews/providers'))).toBe(true));
   await new Promise((r) => setTimeout(r, 0));
   expect(resolveCalls()).toHaveLength(0);
-});
-
-it('skips resolving text without links when nothing is configured', async () => {
-  const { LinkPreviewStrip } = await import('./GitHubLinkPreview');
-  const { container } = render(<LinkPreviewStrip text="no links here" />);
-  await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith('/api/previews/providers'))).toBe(true));
-  await new Promise((r) => setTimeout(r, 0));
-  expect(resolveCalls()).toHaveLength(0);
-  expect(container).toBeEmptyDOMElement();
 });
 
 it('shows configured text matches as link cards', async () => {

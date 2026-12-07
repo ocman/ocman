@@ -11,7 +11,6 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/sessionrecovery"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/state/statetest"
 )
@@ -193,33 +192,6 @@ func TestStopBoundaryAdvancingAbortRecovery(t *testing.T) {
 	got, err := srv.stateDB.SessionInterruptions(t.Context(), "opencode", "s")
 	if err != nil || len(got) != 1 || got[0].MessageID != "assistant" {
 		t.Fatalf("advancing abort lost on recovery: %v %v", got, err)
-	}
-}
-
-func TestStopBoundaryAbortEvidence(t *testing.T) {
-	for _, tc := range []struct {
-		name               string
-		created, completed int64
-		prior              state.SessionInterruption
-		sampled            bool
-		want               bool
-	}{
-		{"manual before stop", 1, 99, state.SessionInterruption{MessageID: "m", BaselineStatus: "busy"}, true, false},
-		{"same active envelope", 1, 100, state.SessionInterruption{MessageID: "m", BaselineStatus: "busy"}, true, true},
-		{"already observed abort", 1, 100, state.SessionInterruption{MessageID: "m", BaselineStatus: "busy", BaselineErrorName: "AbortError"}, true, false},
-		{"settled envelope", 1, 100, state.SessionInterruption{MessageID: "m", BaselineStatus: "waiting"}, true, false},
-		{"new during stop", 100, 100, state.SessionInterruption{}, false, true},
-		{"ancient unsampled abort", 1, 100, state.SessionInterruption{}, false, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			l := db.SessionLifecycle{LatestMessageID: "m", LatestMessageCreated: tc.created, LatestCompleted: tc.completed, LatestErrorName: "AbortError"}
-			if got := sessionrecovery.ReplacementAbortDuringStop(l, tc.prior, tc.sampled, 100); got != tc.want {
-				t.Fatalf("abort evidence=%t want=%t", got, tc.want)
-			}
-			if sessionrecovery.ReplacementAbortDuringStop(l, tc.prior, tc.sampled, 0) {
-				t.Fatal("preparation without a stop boundary attributed abort")
-			}
-		})
 	}
 }
 

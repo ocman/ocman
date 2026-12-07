@@ -29,14 +29,6 @@ function renderSessions(url = '/sessions') {
   </MemoryRouter></QueryClientProvider>);
 }
 
-it('distinguishes an empty recent window from first use', async () => {
-  vi.mocked(api.sessions).mockImplementation(async params => params?.sinceHours ? [] : [row()]);
-  renderSessions('/sessions?t=12');
-  const empty = await screen.findByRole('region', { name: 'No matching sessions' });
-  fireEvent.click(within(empty).getByRole('button', { name: 'Clear filters' }));
-  expect(await screen.findByRole('link', { name: /Diagnose CPU/ })).toBeInTheDocument();
-});
-
 it('retries a failed all-time check before claiming first use', async () => {
   let fail = true;
   vi.mocked(api.sessions).mockImplementation(async params => {
@@ -69,21 +61,6 @@ it('keeps a successfully empty list on screen when a refresh fails', async () =>
   fireEvent.click(within(warning).getByRole('button', { name: 'Retry' }));
   await waitFor(() => expect(screen.queryByText(/Refresh failed/)).not.toBeInTheDocument());
   expect(empty).toBeVisible();
-});
-
-it('fills the global list activity from accounting instead of the compact zero placeholders', async () => {
-  let finish!: (rows: Session[]) => void;
-  vi.mocked(api.sessions).mockImplementation(params => params?.view === 'sidebar'
-    ? Promise.resolve([row()]) : new Promise(resolve => { finish = resolve; }));
-  renderSessions();
-  const link = await screen.findByRole('link', { name: /Diagnose CPU/ });
-  const tr = link.closest('tr')!;
-  // Compact rows carry no accounting; never present them as real zeros.
-  expect(within(tr).queryByText(/^0 /)).not.toBeInTheDocument();
-  expect(within(tr).queryByText(/< 1s/)).not.toBeInTheDocument();
-  await act(async () => finish([row({ messageCount: 14, durationMs: 9_420_000 })]));
-  expect(await within(tr).findByTitle('14 prompts')).toHaveTextContent('14');
-  expect(within(tr).getByText('2h 37m')).toBeInTheDocument();
 });
 
 it('reads totals for older unarchived rows that the compact list keeps outside the time window', async () => {

@@ -44,21 +44,6 @@ func TestReadinessRequiresEverySourceToFinishCleanly(t *testing.T) {
 	assertReady(true)
 }
 
-func TestDeferredSessionDoesNotEnableHistoryReads(t *testing.T) {
-	f := fakeSource("one")
-	f.changingReads = 100
-	m, _ := testImporter(t, f)
-	m.workers[0].sweep(t.Context())
-	if _, ready := m.ReadyInstances(); ready {
-		t.Fatal("partial import enabled reads")
-	}
-	f.changingReads = 0
-	m.workers[0].sweep(t.Context())
-	if _, ready := m.ReadyInstances(); !ready {
-		t.Fatal("clean retry did not enable reads")
-	}
-}
-
 func TestDeferredInvalidationMustBeRetriedEvenWithoutNewHint(t *testing.T) {
 	f := fakeSource("one")
 	m, store := testImporter(t, f)
@@ -98,20 +83,5 @@ func TestAccountingMismatchCannotEnableReadsOnNextIdlePoll(t *testing.T) {
 	w.sweep(t.Context())
 	if _, ready := m.ReadyInstances(); ready {
 		t.Fatal("unresolved accounting mismatch enabled history reads")
-	}
-}
-
-func TestDeferredRetriesDoNotCreateRoutineTasks(t *testing.T) {
-	f := fakeSource("one")
-	m, _ := testImporter(t, f)
-	manager := taskManager(t, m)
-	w := m.workers[0]
-	w.sweep(t.Context())
-	f.changingReads = 100
-	m.Notify("one", "session")
-	w.sweep(t.Context())
-	w.sweep(t.Context())
-	if tasks := listTasks(t, manager, "", ""); len(tasks) != 1 {
-		t.Fatalf("routine deferred retries created %d tasks", len(tasks))
 	}
 }

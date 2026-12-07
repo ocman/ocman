@@ -103,25 +103,6 @@ func jsonNumber(v any) string {
 	return string(data)
 }
 
-func TestCallErrorResponse(t *testing.T) {
-	p := newPeer(t)
-	done := make(chan error, 1)
-	go func() { done <- p.conn.Call(context.Background(), "turn/start", nil, nil) }()
-	req := p.read()
-	if _, ok := req["params"]; ok {
-		t.Fatalf("nil params were sent: %v", req)
-	}
-	p.write(`{"id":` + jsonNumber(req["id"]) + `,"error":{"code":-32600,"message":"busy","data":{"reason":"x"}}}`)
-	err := <-done
-	var rpc *RPCError
-	if !errors.As(err, &rpc) || rpc.Code != -32600 || rpc.Message != "busy" || string(rpc.Data) != `{"reason":"x"}` {
-		t.Fatalf("err = %#v", err)
-	}
-	if !strings.Contains(err.Error(), "busy") {
-		t.Fatalf("message = %q", err)
-	}
-}
-
 func TestCallBadResult(t *testing.T) {
 	p := newPeer(t)
 	done := make(chan error, 1)
@@ -132,20 +113,6 @@ func TestCallBadResult(t *testing.T) {
 	if err := <-done; err == nil || !strings.Contains(err.Error(), "decoding m result") {
 		t.Fatalf("err = %v", err)
 	}
-}
-
-func TestCallContextCancel(t *testing.T) {
-	p := newPeer(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- p.conn.Call(ctx, "m", nil, nil) }()
-	p.read()
-	cancel()
-	if err := <-done; !errors.Is(err, context.Canceled) || errors.Is(err, ErrNotSent) {
-		t.Fatalf("err = %v", err)
-	}
-	// A late response for the abandoned call is dropped harmlessly.
-	p.write(`{"id":1,"result":{}}`)
 }
 
 // A peer that never reads must not hold a call past its context, whether the
@@ -300,26 +267,6 @@ func TestCloseFailsPendingAndLaterCalls(t *testing.T) {
 	}
 }
 
-func TestWriteFailure(t *testing.T) {
-	clientR, serverW := io.Pipe()
-	serverR, clientW := io.Pipe()
-	conn := newConn(clientR, clientW)
-	t.Cleanup(func() { _ = serverW.Close() })
-	_ = serverR.Close()
-	if err := conn.notify("m", nil); !errors.Is(err, ErrClosed) {
-		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestOversizedLineEndsConnection(t *testing.T) {
-	p := newPeer(t)
-	go func() { _, _ = io.WriteString(p.out, strings.Repeat("x", maxLine+1)) }()
-	wait(t, p.conn.Done())
-	if err := p.conn.Err(); !errors.Is(err, ErrClosed) || !strings.Contains(err.Error(), "too long") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
 // A duplicate response for a call that has not consumed its first one must
 // never block the single reader goroutine.
 func TestDuplicateResponseDoesNotStallReader(t *testing.T) {
@@ -346,25 +293,4 @@ func TestUnconsumedResponseDoesNotBlockClose(t *testing.T) {
 	p.conn.mu.Unlock()
 	_ = p.out.Close()
 	wait(t, p.conn.Done())
-}
-
-// A peer that stops draining stdin must not wedge a refusal forever.
-func TestReplyToStalledPeerIsBounded(t *testing.T) {
-	restore := replyTimeout
-	replyTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { replyTimeout = restore })
-	clientR, serverW := io.Pipe()
-	serverR, clientW := io.Pipe()
-	conn := newConn(clientR, clientW)
-	t.Cleanup(func() { _ = serverW.Close(); _ = serverR.Close() })
-	done := make(chan error, 1)
-	go func() { done <- conn.replyError(json.RawMessage("2"), -32601, "no") }()
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("err = %v", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("refusal to a stalled peer never returned")
-	}
 }

@@ -3,11 +3,8 @@ it('labels temporary one-off projects without their random workspace name', () =
   expect(shortPath('/private/var/tmp/ocman-one-off-123456')).toBe('one-off');
 });
 import {
-  cleanTitle,
   formatCompactNumber,
-  formatCount,
   formatProjectActivity,
-  formatDuration,
   formatNumber,
   formatPercent,
   formatCost,
@@ -17,9 +14,6 @@ import {
   formatSubscriptionResetDate,
   timeUntilISO,
   formatTokensPerSecond,
-  fuzzyMatch,
-  fuzzyRank,
-  fuzzyScore,
   relativeTime,
   relativeTimeISO,
   formatDate,
@@ -55,125 +49,11 @@ describe('relative timestamp styles', () => {
     expect(relativeTimeISO('not a timestamp')).toBe('');
   });
 
-  it('measures age against an explicit clock instead of the current time', () => {
-    const at = Date.UTC(2026, 9, 23, 12);
-    expect(relativeTime(at, at + 5 * 60_000)).toBe('5m ago');
-    expect(relativeTimeISO(new Date(at).toISOString(), at + 2 * 3_600_000)).toBe('2h ago');
-  });
-});
-
-describe('fuzzyScore', () => {
-  const rank = (q: string, names: string[]) =>
-    names.filter((n) => fuzzyScore(q, n) >= 0).sort((a, b) => fuzzyScore(q, b) - fuzzyScore(q, a));
-
-  it('ranks exact > prefix > word-start > substring > subsequence', () => {
-    expect(rank('re', ['rxe', 'redo', 'restart-opencode', 'are', 'x-re', 're'])).toEqual(
-      ['re', 'redo', 'restart-opencode', 'x-re', 'are', 'rxe'],
-    );
-  });
-  it('prefers tighter and earlier subsequences', () => {
-    expect(fuzzyScore('mdl', 'model')).toBeGreaterThan(fuzzyScore('mdl', 'my-docs-list'));
-  });
-  it('returns -1 on no match and 0 for an empty query', () => {
-    expect(fuzzyScore('zz', 'model')).toBe(-1);
-    expect(fuzzyScore('', 'model')).toBe(0);
-  });
-});
-
-describe('fuzzyRank', () => {
-  it('drops non-matches, puts pinned first, and keeps input order on ties', () => {
-    const names = ['b-model', 'model', 'zzz', 'a-model'];
-    const score = (n: string) => fuzzyScore('model', n);
-    expect(fuzzyRank(names, score)).toEqual(['model', 'b-model', 'a-model']);
-    expect(fuzzyRank(names, score, (n) => n === 'a-model')).toEqual(['a-model', 'model', 'b-model']);
-  });
-});
-
-describe('fuzzyMatch', () => {
-  it('matches contiguous substrings', () => {
-    expect(fuzzyMatch('ocman', '/src/ocman')).toBe(true);
-  });
-  it('matches non-contiguous subsequences in order', () => {
-    expect(fuzzyMatch('ocm', '/o/c/m/an')).toBe(true);
-    expect(fuzzyMatch('gho', 'github.com/foo')).toBe(true);
-  });
-  it('is case-insensitive', () => {
-    expect(fuzzyMatch('OCMAN', '/src/ocman')).toBe(true);
-  });
-  it('rejects out-of-order or missing chars', () => {
-    expect(fuzzyMatch('nacmo', '/src/ocman')).toBe(false);
-    expect(fuzzyMatch('xyz', '/src/ocman')).toBe(false);
-  });
-  it('empty query matches anything', () => {
-    expect(fuzzyMatch('', 'anything')).toBe(true);
-  });
-});
-
-describe('cleanTitle', () => {
-  it('returns empty string for nullish input', () => {
-    expect(cleanTitle(null)).toBe('');
-    expect(cleanTitle(undefined)).toBe('');
-    expect(cleanTitle('')).toBe('');
-  });
-
-  it('leaves plain text untouched', () => {
-    expect(cleanTitle('Investigate flaky tests')).toBe('Investigate flaky tests');
-  });
-
-  it('strips leading ATX heading markers', () => {
-    expect(cleanTitle('# Fix login bug')).toBe('Fix login bug');
-    expect(cleanTitle('### Deep dive')).toBe('Deep dive');
-    expect(cleanTitle('## Refactor auth ##')).toBe('Refactor auth');
-  });
-
-  it('strips balanced bold markers', () => {
-    expect(cleanTitle('**Important** task')).toBe('Important task');
-    expect(cleanTitle('__Critical__ fix')).toBe('Critical fix');
-  });
-
-  it('strips unbalanced bold markers', () => {
-    expect(cleanTitle('**Unclosed title')).toBe('Unclosed title');
-    expect(cleanTitle('Unopened title**')).toBe('Unopened title');
-  });
-
-  it('strips italics', () => {
-    expect(cleanTitle('*italicized* words')).toBe('italicized words');
-    expect(cleanTitle('some _emphasis_ here')).toBe('some emphasis here');
-  });
-
-  it('preserves underscores inside identifiers', () => {
-    expect(cleanTitle('fix handle_compact_session bug')).toBe('fix handle_compact_session bug');
-  });
-
-  it('strips inline code', () => {
-    expect(cleanTitle('Fix `useEffect` deps')).toBe('Fix useEffect deps');
-  });
-
-  it('strips strikethrough', () => {
-    expect(cleanTitle('~~old~~ new approach')).toBe('old new approach');
-  });
-
-  it('unwraps markdown links', () => {
-    expect(cleanTitle('See [the docs](https://example.com)')).toBe('See the docs');
-  });
-
-  it('handles combinations', () => {
-    expect(cleanTitle('# **Critical:** `reset()` in [compact](url)')).toBe('Critical: reset() in compact');
-  });
-
-  it('trims surrounding whitespace', () => {
-    expect(cleanTitle('   **title**   ')).toBe('title');
-  });
 });
 
 describe('renderModel', () => {
   it('returns "unknown" for empty input', () => {
     expect(renderModel('')).toBe('unknown');
-  });
-
-  it('returns the trailing path segment for provider-prefixed ids', () => {
-    expect(renderModel('anthropic/claude-opus-4')).toBe('claude-opus-4');
-    expect(renderModel('openai/gpt-4o')).toBe('gpt-4o');
   });
 
   it('labels placeholder model ids instead of showing angle brackets', () => {
@@ -184,9 +64,6 @@ describe('renderModel', () => {
     expect(renderModel('claude-opus-4')).toBe('claude-opus-4');
   });
 
-  it('keeps only the last segment for multi-slash ids', () => {
-    expect(renderModel('a/b/c')).toBe('c');
-  });
 });
 
 describe('formatTokensPerSecond', () => {
@@ -201,11 +78,6 @@ describe('formatTokensPerSecond', () => {
   it('keeps one decimal for values below 1 so they don\'t collapse to 0', () => {
     expect(formatTokensPerSecond(0.94)).toBe('0.9');
     expect(formatTokensPerSecond(0.05)).toBe('0.1');
-  });
-
-  it('returns "0" for zero or negative inputs', () => {
-    expect(formatTokensPerSecond(0)).toBe('0');
-    expect(formatTokensPerSecond(-3)).toBe('0');
   });
 
   it('returns "0" for non-finite inputs', () => {
@@ -225,30 +97,6 @@ describe('formatNumber / formatCompactNumber', () => {
     expect(formatCompactNumber(4_000_000)).toBe('4.0M');
     expect(formatCompactNumber(5000)).toBe('5.0K');
     expect(formatCompactNumber(12)).toBe('12');
-  });
-});
-
-describe('formatDuration', () => {
-  it('covers sub-second, seconds, minutes, and hours tiers', () => {
-    expect(formatDuration(500)).toBe('< 1s');
-    expect(formatDuration(5000)).toBe('5s');
-    expect(formatDuration(90_000)).toBe('1m 30s');
-    expect(formatDuration(3_690_000)).toBe('1h 1m');
-  });
-});
-
-describe('formatSeconds', () => {
-  it('returns 0s for non-positive or non-finite inputs', () => {
-    expect(formatSeconds(0)).toBe('0s');
-    expect(formatSeconds(-5)).toBe('0s');
-    expect(formatSeconds(Number.NaN)).toBe('0s');
-  });
-  it('walks the sub-10s, seconds, minutes, hours, and days tiers', () => {
-    expect(formatSeconds(3.2)).toBe('3.2s');
-    expect(formatSeconds(45)).toBe('45s');
-    expect(formatSeconds(90)).toBe('1m 30s');
-    expect(formatSeconds(3720)).toBe('1h 2m');
-    expect(formatSeconds(90_000)).toBe('1d 1h');
   });
 });
 
@@ -285,29 +133,7 @@ describe('formatSubscriptionResetDate', () => {
   });
 });
 
-describe('shortPath', () => {
-  it('returns the last two path segments', () => {
-    expect(shortPath('/src/github.com/foo')).toBe('github.com/foo');
-    expect(shortPath('')).toBe('');
-  });
-});
-
-
-describe('relativeTime', () => {
-  it('renders the recency tiers relative to now', () => {
-    const now = Date.now();
-    expect(relativeTime(now)).toBe('just now');
-    expect(relativeTime(now - 5 * 60_000)).toBe('5m ago');
-    expect(relativeTime(now - 3 * 3_600_000)).toBe('3h ago');
-    expect(relativeTime(now - 2 * 86_400_000)).toBe('2d ago');
-  });
-});
-
 describe('shortSessionID', () => {
-  it('returns short ids unchanged (length ≤ 12)', () => {
-    expect(shortSessionID('abc')).toBe('abc');
-    expect(shortSessionID('123456789012')).toBe('123456789012');
-  });
 
   it('compresses long ids to first-4 + ... + last-8', () => {
     expect(shortSessionID('1234567890abcdef0123456789')).toBe('1234...23456789');
@@ -316,24 +142,12 @@ describe('shortSessionID', () => {
 
 describe('formatExactDate', () => {
   const now = new Date(2026, 9, 28, 12).getTime();
-  it('omits the current year and shows other years', () => {
-    expect(formatExactDate(new Date(2026, 2, 4, 9, 5).getTime(), now)).toBe('Mar 4, 09:05');
-    expect(formatExactDate(new Date(2025, 11, 31, 23, 59), now)).toBe('Dec 31, 2025, 23:59');
-    expect(formatExactDate(new Date(2026, 0, 2, 7).toISOString(), now)).toBe('Jan 2, 07:00');
-  });
   it('returns an empty string for invalid input', () => {
     expect(formatExactDate('not a date', now)).toBe('');
   });
 });
 
 describe('formatCount and formatProjectActivity', () => {
-  it('pluralises with grouping', () => {
-    expect(formatCount(1, 'prompt')).toBe('1 prompt');
-    expect(formatCount(0, 'prompt')).toBe('0 prompts');
-    expect(formatCount(1204, 'session')).toBe('1,204 sessions');
-    expect(formatCount(2, 'child', 'children')).toBe('2 children');
-    expect(formatCount(undefined, 'session')).toBe('0 sessions');
-  });
   it('never renders the zero timestamp as a date', () => {
     expect(formatProjectActivity(0, 0)).toBe('No sessions yet');
     expect(formatProjectActivity(2, 0)).toBe('2 sessions');

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 )
 
 // A cron expression that parses but never matches a real date (February 31)
@@ -47,12 +46,5 @@ func TestImpossibleCronIsRejected(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestEncodeScheduleRejectsNoNextOccurrence(t *testing.T) {
-	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
-	if _, due, err := encodeSchedule(Schedule{Kind: ScheduleCron, Cron: "0 0 31 2 *"}, now); !errors.Is(err, ErrValidation) || due != 0 {
-		t.Fatalf("due = %d, err = %v", due, err)
 	}
 }

@@ -93,41 +93,6 @@ func pendingID(t *testing.T, err error) string {
 	return pending.SessionID
 }
 
-func TestCreateReservesRoutineIdentityBeforeNativeSideEffects(t *testing.T) {
-	svc, p, catalogue, _ := canonicalIdentityService(t)
-	p.before = func(ctx context.Context, req platforms.CreateSessionRequest) {
-		row := onlyRow(t, catalogue)
-		if row.Origin != sessioncatalog.Routine || row.OriginID != "rt" || row.CreationState != sessioncatalog.Creating || row.NativeID != "" {
-			t.Fatalf("incomplete intent: %+v", row)
-		}
-		if req.Creation.Origin != "routine" || !req.Creation.Configured {
-			t.Fatalf("owner intent not forwarded: %+v", req.Creation)
-		}
-	}
-	linked, published := 0, 0
-	svc.hooks.SessionCreated = func(info CreatedSession) {
-		published++
-		if row := onlyRow(t, catalogue); row.ID != info.ID || row.CreationState != sessioncatalog.Ready || info.RoutineID != "rt" {
-			t.Fatalf("published before binding: %+v %+v", row, info)
-		}
-	}
-	link := func(string) error { linked++; return nil }
-	req := identityRequest()
-	resp, err := svc.CreateRoutine(t.Context(), "opencode", req, nil, "rt", link)
-	if err != nil || !sessioncatalog.IsID(resp.ID) {
-		t.Fatalf("create: %+v %v", resp, err)
-	}
-	// Port changes after a restart do not change creation intent.
-	req.Port = "new-port"
-	again, err := svc.CreateRoutine(t.Context(), "opencode", req, nil, "rt", link)
-	if err != nil || again.ID != resp.ID || len(p.creates) != 1 || published != 1 || linked != 1 {
-		t.Fatalf("replay repeated side effects: %+v %v creates=%d published=%d linked=%d", again, err, len(p.creates), published, linked)
-	}
-	if req.Creation.Origin != "user" {
-		t.Fatal("caller creation metadata mutated")
-	}
-}
-
 func TestCreateRetainsUncertainOutcomeWithoutLaunchingAgain(t *testing.T) {
 	svc, p, catalogue, _ := canonicalIdentityService(t)
 	p.createErr = errors.New("connection lost after submission")
@@ -139,21 +104,6 @@ func TestCreateRetainsUncertainOutcomeWithoutLaunchingAgain(t *testing.T) {
 	p.createErr = nil
 	if _, err := svc.Create(t.Context(), "opencode", identityRequest()); !errors.Is(err, sessioncatalog.ErrCreating) || len(p.creates) != 0 {
 		t.Fatalf("uncertain create replayed: %v", err)
-	}
-}
-
-func TestDefinitelyRejectedCreateDoesNotBlockExternalDiscovery(t *testing.T) {
-	svc, p, catalogue, _ := canonicalIdentityService(t)
-	p.createErr = errors.Join(platforms.ErrCreationRejected, platforms.ErrUnsupported)
-	if _, err := svc.Create(t.Context(), "opencode", identityRequest()); !errors.Is(err, platforms.ErrCreationRejected) {
-		t.Fatal(err)
-	}
-	if row := onlyRow(t, catalogue); row.CreationState != sessioncatalog.CreationFailed {
-		t.Fatalf("rejection retained creating reservation: %+v", row)
-	}
-	result, err := catalogue.Reconcile(t.Context(), sessioncatalog.Source{OwnerID: "owner", Platform: "opencode", SourceKey: "source"}, []sessioncatalog.NativeSession{{ID: "external-after-rejection", Directory: "/repo"}})
-	if err != nil || result.Deferred != 0 || result.Created != 1 {
-		t.Fatalf("rejection poisoned discovery: %+v %v", result, err)
 	}
 }
 

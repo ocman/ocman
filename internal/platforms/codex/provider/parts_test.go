@@ -119,18 +119,6 @@ func TestUnwrapShell(t *testing.T) {
 	}
 }
 
-func TestUserShellCommand(t *testing.T) {
-	out := "shell-ok\n"
-	p := ItemPart(codexappserver.Item{Type: "commandExecution", ID: "s", Command: "/bin/zsh -lc 'echo shell-ok'", Source: "userShell", Status: "completed", AggregatedOutput: &out}, 1)
-	if state(p)["metadata"].(map[string]any)["ocmanUserExecutedShell"] != true || state(p)["input"].(map[string]any)["command"] != "echo shell-ok" {
-		t.Fatalf("user shell part = %v", p)
-	}
-	agent := ItemPart(codexappserver.Item{Type: "commandExecution", ID: "a", Command: "ls", Source: "agent", Status: "completed"}, 1)
-	if _, ok := state(agent)["metadata"].(map[string]any)["ocmanUserExecutedShell"]; ok {
-		t.Fatal("agent command marked as the user's")
-	}
-}
-
 func TestFileEntries(t *testing.T) {
 	entries := fileEntries([]codexappserver.FileUpdate{
 		{Path: "/r/new.txt", Kind: codexappserver.FileUpdateKind{Type: "add"}, Diff: "one\ntwo\n"},

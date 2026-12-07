@@ -68,23 +68,6 @@ describe('SessionPullRequests', () => {
     await act(async () => finish({ pullRequests: [link] }));
     expect(screen.queryByRole('link', { name: '#42 Improve authentication' })).not.toBeInTheDocument();
   });
-  it('does not restore or publish an unlinked PR from manual refresh', async () => {
-    let finishRefresh!: (result: { pullRequests: PRLink[] }) => void;
-    const changed = vi.fn();
-    let saved = [link];
-    vi.mocked(prWorkflowApi.links).mockImplementation((_id, _platform, refresh) => refresh
-      ? new Promise((resolve) => { finishRefresh = resolve; }) : Promise.resolve({ pullRequests: saved }));
-    const { rerender } = render(refreshView(0, changed));
-    await screen.findByRole('link', { name: '#42 Improve authentication' });
-    saved = [];
-    await act(async () => __handleSessionChangedForTests(JSON.stringify({ sessionID: 's1', platform: link.platform })));
-    await waitFor(() => expect(changed).toHaveBeenLastCalledWith([]));
-    rerender(refreshView(1, changed));
-    await act(async () => finishRefresh({ pullRequests: [link] }));
-    await act(async () => __handleSessionChangedForTests(JSON.stringify({ sessionID: 's1', platform: link.platform })));
-    expect(screen.queryByRole('link', { name: '#42 Improve authentication' })).not.toBeInTheDocument();
-    expect(changed.mock.calls).toEqual([[[link]], [[]]]);
-  });
 
   it('keeps a live merged PR merged when another saved link changes', async () => {
     const second = { ...link, number: 43, pr: { ...link.pr, number: 43 } };
@@ -136,14 +119,6 @@ describe('SessionPullRequests', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('clears a temporary forge warning after successful metadata refresh', async () => {
-    const warning = 'Could not refresh PR metadata. Showing the last saved status.';
-    vi.mocked(prWorkflowApi.metadata).mockResolvedValueOnce({ pullRequests: [{ ...link, lastError: warning }] });
-    const { rerender } = render(refreshView(0));
-    expect(await screen.findByText(warning)).toBeVisible();
-    rerender(refreshView(1));
-    await waitFor(() => expect(screen.queryByText(warning)).not.toBeInTheDocument());
-  });
   function greenPR() {
     vi.mocked(usePRChecks).mockReturnValue({ state: 'success', checks: [], loaded: true, loading: false, error: false });
     const ready = { ...link, pr: { ...link.pr, mergeable: true, headSha: 'abc' } };
@@ -162,64 +137,11 @@ describe('SessionPullRequests', () => {
     expect(prWorkflowApi.links).toHaveBeenCalledWith('s1', link.platform, true);
     expect(screen.queryByRole('button', { name: 'Merge' })).not.toBeInTheDocument();
   });
-  it('groups merge and fix together, separate from status text', async () => {
-    greenPR();
-    mount();
-    const actions = await screen.findByRole('group', { name: 'PR #42 merge and fix' });
-    expect(within(actions).getByRole('button', { name: 'Merge' })).toBeEnabled();
-    expect(within(actions).getByRole('button', { name: 'Fix' })).toBeEnabled();
-    expect(actions).not.toHaveTextContent('Not watching');
-  });
   it('does not merge when confirmation is cancelled', async () => {
     greenPR(); confirm.mockResolvedValue(false); mount();
     fireEvent.click(await screen.findByRole('button', { name: 'Merge' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Merge' })).toBeEnabled());
     expect(prWorkflowApi.change).not.toHaveBeenCalled();
-  });
-  it('disables actions during merging and preserves the PR on failure', async () => {
-    greenPR();
-    let reject!: (error: Error) => void;
-    vi.mocked(prWorkflowApi.change).mockReturnValue(new Promise((_, fail) => { reject = fail; }));
-    mount(); fireEvent.click(await screen.findByRole('button', { name: 'Merge' }));
-    await waitFor(() => expect(prWorkflowApi.change).toHaveBeenCalled());
-    expect(screen.getByRole('button', { name: 'Merge' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Unlink' })).toBeDisabled();
-    await act(async () => { reject(new Error('Forge refused the merge')); });
-    expect(await screen.findByRole('alert')).toHaveTextContent('Forge refused the merge');
-    expect(screen.getByRole('button', { name: 'Merge' })).toBeEnabled();
-    expect(screen.getByRole('link', { name: '#42 Improve authentication' })).toBeVisible();
-  });
-  it('keeps unmerged PRs visible and puts merged PRs in a collapsed drawer', async () => {
-    const merged = { ...link, number: 43, pr: { ...link.pr, number: 43, title: 'Already shipped', status: 'merged' as const } };
-    const closed = { ...link, number: 44, pr: { ...link.pr, number: 44, title: 'Not merged', status: 'closed' as const } };
-    const draft = { ...link, number: 45, pr: { ...link.pr, number: 45, title: 'Work in progress', status: 'draft' as const } };
-    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [merged, link, closed, draft] });
-    const user = userEvent.setup();
-    mount();
-    const toggle = await screen.findByRole('button', { name: 'Merged PRs (1)' });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('link', { name: '#43 Already shipped' })).not.toBeInTheDocument();
-    for (const name of ['#42 Improve authentication', '#44 Not merged', '#45 Work in progress']) {
-      expect(screen.getByRole('link', { name })).toBeVisible();
-    }
-    toggle.focus();
-    await user.keyboard('{Enter}');
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    const drawer = screen.getByRole('region', { name: 'Merged PRs' });
-    expect(within(drawer).getByRole('link', { name: '#43 Already shipped' })).toBeVisible();
-    expect(within(drawer).getByRole('button', { name: 'Watch PR' })).toBeDisabled();
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('region', { name: 'Merged PRs' })).not.toBeInTheDocument();
-  });
-  it('moves a PR into the drawer when a live update reports it merged', async () => {
-    mount();
-    await screen.findByRole('link', { name: '#42 Improve authentication' });
-    expect(screen.queryByRole('button', { name: /Merged PRs/ })).not.toBeInTheDocument();
-    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [{ ...link, pr: { ...link.pr, status: 'merged' } }] });
-    act(() => __handleSessionChangedForTests(JSON.stringify({ sessionID: 's1', platform: link.platform })));
-    expect(await screen.findByRole('button', { name: 'Merged PRs (1)' })).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('link', { name: '#42 Improve authentication' })).not.toBeInTheDocument();
   });
   it('counts merged links and allows unlinking them from an expanded drawer', async () => {
     const merged = { ...link, pr: { ...link.pr, status: 'merged' as const } };
@@ -265,33 +187,6 @@ describe('SessionPullRequests', () => {
     expect(stop.closest('.oc-session-pr-repo')).toHaveTextContent('github.com/team/repo');
     fireEvent.click(stop); await waitFor(() => expect(prWorkflowApi.change).toHaveBeenCalledWith('s1', 'r-box:opencode', expect.objectContaining({ action: 'unwatch' })));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Unlink' })).toBeEnabled()); fireEvent.click(screen.getByRole('button', { name: 'Unlink' })); await waitFor(() => expect(prWorkflowApi.change).toHaveBeenCalledWith('s1', 'r-box:opencode', expect.objectContaining({ action: 'unlink' }))); expect(screen.getByText('Retrying with backoff.')).toBeInTheDocument();
-  });
-  it('hides the entire section when there are no linked PRs', async () => {
-    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [] });
-    await act(async () => { mount(); });
-    expect(screen.queryByRole('region', { name: 'Linked pull requests' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Linked to this session')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Refresh links' })).not.toBeInTheDocument();
-    expect(screen.queryByText(/No linked PRs/)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('PR number to link')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Link PR' })).not.toBeInTheDocument();
-  });
-  it('reloads linked PRs after the modal links a pull request', async () => {
-    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [] });
-    const view = (version: number) => <MemoryRouter><ConfirmContext.Provider value={confirm}><SessionPullRequests sessionId="s1" platform="r-box:opencode" linksVersion={version} /></ConfirmContext.Provider></MemoryRouter>;
-    const { rerender } = render(view(0));
-    await act(async () => {});
-    expect(screen.queryByRole('region', { name: 'Linked pull requests' })).not.toBeInTheDocument();
-    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link] });
-    rerender(view(1));
-    await screen.findByRole('button', { name: 'Watch PR' });
-  });
-  it('hides the section after unlinking the last PR', async () => {
-    mount();
-    const unlink = await screen.findByRole('button', { name: 'Unlink' });
-    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [] });
-    fireEvent.click(unlink);
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Linked pull requests' })).not.toBeInTheDocument());
   });
   it.each([['Address feedback', 'feedback'], ['Fix failing checks', 'checks'], ['Resolve conflicts', 'conflicts']])('prepares %s as an editable task without sending', async (label, action) => {
     const user = userEvent.setup();

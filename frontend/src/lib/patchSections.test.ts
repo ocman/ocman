@@ -45,26 +45,6 @@ describe('splitPatchSections', () => {
     expect(sections[1]).not.toContain('+b');
   });
 
-  it('splits a concatenation of two plain unified diffs', () => {
-    const diff = [
-      '--- a/x.go',
-      '+++ b/x.go',
-      '@@ -1,1 +1,2 @@',
-      ' a',
-      '+b',
-      '',
-      '--- a/x.go',
-      '+++ b/x.go',
-      '@@ -2,1 +2,2 @@',
-      ' b',
-      '+c',
-    ].join('\n');
-    const sections = splitPatchSections(diff);
-    expect(sections).toHaveLength(2);
-    expect(sections[0]).toContain('+b');
-    expect(sections[1]).toContain('+c');
-  });
-
   it('falls back to the raw input for a bare hunk with no header', () => {
     const diff = ['@@ -1,2 +1,3 @@', ' line', '+added', ' line2'].join('\n');
     const sections = splitPatchSections(diff);

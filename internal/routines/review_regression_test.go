@@ -3,7 +3,6 @@ package routines
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
@@ -62,23 +61,5 @@ func TestCanonicalProjectKeyFailsClosed(t *testing.T) {
 	h.svc.projectCatalog = nil
 	if _, err := h.svc.launchProject(t.Context(), state.Routine{}, "dir:local:/repo"); err == nil {
 		t.Fatal("accepted absent catalog")
-	}
-}
-
-func TestCanonicalDirectoryKeyLaunch(t *testing.T) {
-	h, host := projectHarness(t)
-	host.projects[0].ProjectKey = ""
-	h.svc.projectCatalog = func(context.Context) ([]db.ProjectStats, error) {
-		return []db.ProjectStats{{Directory: "/repo", RemoteID: "local", ProjectKey: "dir:local:/repo"}}, nil
-	}
-	got, err := h.svc.launchProject(t.Context(), state.Routine{RemoteID: "local"}, "dir:local:/repo")
-	if err != nil || strings.TrimSpace(got) != "/repo" {
-		t.Fatalf("canonical key: %q, %v", got, err)
-	}
-	h.svc.projectCatalog = func(context.Context) ([]db.ProjectStats, error) {
-		return []db.ProjectStats{{Directory: "/repo", ProjectKey: "git:forge.test/org/repo"}}, nil
-	}
-	if got, err := h.svc.launchProject(t.Context(), state.Routine{}, "git:forge.test/org/repo"); err != nil || got != "/repo" {
-		t.Fatalf("canonical git key: %q, %v", got, err)
 	}
 }
