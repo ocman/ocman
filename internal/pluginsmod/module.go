@@ -11,6 +11,7 @@ import (
 	"context"
 	"maps"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -79,9 +80,11 @@ type Deps struct {
 // always taken before durable state, by discovery, management, admission and
 // delivery authorization alike.
 type Module struct {
-	deps    Deps
-	store   *state.DB
-	plugins *Store
+	navBadgeRevision atomic.Uint64
+	navBadgeDemand   atomic.Int64
+	deps             Deps
+	store            *state.DB
+	plugins          *Store
 	// workers are the idle replies and outbox kicks, joined by Run.
 	workers module.Workers
 

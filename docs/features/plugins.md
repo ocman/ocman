@@ -109,6 +109,7 @@ flowchart LR
     Plugin[Plugin serve backend] -->|Badge event| Owner[Owner process supervisor]
     Browser[Desktop or phone navigation] -->|Read by owner| Hub[Ocman hub]
     Hub -->|Local read or authenticated RPC| Owner
+    Hub -->|Local badge revision over app events| Browser
 ```
 
 - The backend publishes the badge without mounting a plugin page or UI bundle.
@@ -116,7 +117,9 @@ flowchart LR
   meeting data.
 - The owner keeps the badge in memory for that process. Disable, grant
   revocation, or process restart clears it. A new process must publish again.
-- Navigation checks for updates every few seconds while active and hides the
+- Navigation rereads hub-local badges when the app event stream reports a new
+  revision. If those signals stop, navigation returns to polling. Remote badges
+  still check for updates every few seconds while active. Navigation hides the
   badge when its owner cannot be reached. Remote badges work for declarative
   plugin links; in-app UI remains hub-local.
 

@@ -111,4 +111,8 @@ func (m *Module) FilterTools(ctx context.Context, tools []mcplib.Tool) []mcplib.
 	return visible
 }
 
-func (m *Module) changed() { m.Broadcast("ocman.inbox.changed", []byte(`{}`)) }
+func (m *Module) changed() {
+	if m.Broadcast != nil {
+		m.Broadcast("ocman.inbox.changed", []byte(`{}`))
+	}
+}

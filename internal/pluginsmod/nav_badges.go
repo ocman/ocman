@@ -16,9 +16,18 @@ func (m *Module) handlePluginNavBadges(w http.ResponseWriter, r *http.Request) {
 		writePluginResponse(w, pluginResponse(nil, plugins.ErrInvalidMessage))
 		return
 	}
+	if owner == "local" {
+		m.navBadgeDemand.Store(time.Now().Add(time.Minute).UnixNano())
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 	writePluginResponse(w, m.RouteOperation(ctx, owner, remote.PluginRequest{Operation: "nav-badges", Read: true}))
+}
+
+// NavBadgeRevision lets the global browser stream replace the hub-local
+// poll. Do not send badge heartbeats when no browser has asked for them.
+func (m *Module) NavBadgeRevision() (uint64, bool) {
+	return m.navBadgeRevision.Load(), time.Now().UnixNano() < m.navBadgeDemand.Load()
 }
 
 // localPluginNavBadges reads live snapshots without calling any plugin. Only

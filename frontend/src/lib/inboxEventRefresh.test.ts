@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement, type ReactNode } from 'react';
 import { renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
-import { INBOX_TIMEOUT_MS, inboxEventRefresh, useInbox } from './queries';
+import { INBOX_TIMEOUT_MS, inboxEventRefresh, useInbox, useMarkInboxItemRead } from './queries';
 import { api } from './api';
 
-vi.mock('./api', () => ({ api: { inbox: vi.fn() } }));
+vi.mock('./api', () => ({ api: { inbox: vi.fn(), markInboxItemRead: vi.fn() } }));
 
 // eventRefresh's trailing window.
 const INBOX_EVENT_DELAY_MS = 150;
@@ -70,6 +70,27 @@ describe('inboxEventRefresh', () => {
     expect(signals).toHaveLength(2);
     expect(signals[0].aborted).toBe(false);
     releases.shift()!();
+  });
+
+  it('joins a mutation settlement and the matching SSE event behind an in-flight poll', async () => {
+    vi.mocked(api.markInboxItemRead).mockResolvedValue(undefined);
+    const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children);
+    const { result, unmount } = renderHook(useMarkInboxItemRead, { wrapper });
+    try {
+      void client.refetchQueries({ queryKey: ['inbox'] });
+      const mutation = result.current.mutateAsync({ id: 'item', remoteId: 'local' });
+      inboxEventRefresh(client)();
+      await mutation;
+      await vi.advanceTimersByTimeAsync(INBOX_EVENT_DELAY_MS);
+      expect(signals).toHaveLength(1);
+      expect(signals[0].aborted).toBe(false);
+      releases.shift()!();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(signals).toHaveLength(2);
+      releases.shift()!();
+      await vi.advanceTimersByTimeAsync(INBOX_EVENT_DELAY_MS);
+      expect(signals).toHaveLength(2);
+    } finally { unmount(); }
   });
 
   it('recovers a queued event refresh after the inbox request stalls', async () => {

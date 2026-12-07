@@ -61,8 +61,14 @@ export function useInbox(archived = false, background = false) {
  * by one fresh fetch.
  */
 export function inboxEventRefresh(client: QueryClient) {
-  return queryEventRefresh(client, ['inbox']).schedule;
+  let schedule = inboxRefreshes.get(client);
+  if (!schedule) {
+    schedule = queryEventRefresh(client, ['inbox']).schedule;
+    inboxRefreshes.set(client, schedule);
+  }
+  return schedule;
 }
+const inboxRefreshes = new WeakMap<QueryClient, () => void>();
 
 export function useMarkInboxItemRead() {
   const client = useQueryClient();
@@ -71,11 +77,10 @@ export function useMarkInboxItemRead() {
     onMutate: ({ id, remoteId }) => {
       client.setQueryData<InboxResponse>(['inbox'], (data) => data && {
         ...data,
-        unreadTotal: 0,
         items: data.items.map((item) => item.id === id && item.remoteId === remoteId ? { ...item, readAt: Date.now() } : item),
       });
     },
-    onSettled: () => client.invalidateQueries({ queryKey: ['inbox'] }),
+    onSettled: inboxEventRefresh(client),
   });
 }
 
@@ -86,11 +91,10 @@ export function useMarkInboxItemUnread() {
     onSuccess: (_result, { id, remoteId }) => {
       client.setQueryData<InboxResponse>(['inbox'], (data) => data && {
         ...data,
-        unreadTotal: 0,
         items: data.items.map((item) => item.id === id && item.remoteId === remoteId ? { ...item, readAt: undefined } : item),
       });
     },
-    onSettled: () => client.invalidateQueries({ queryKey: ['inbox'] }),
+    onSettled: inboxEventRefresh(client),
   });
 }
 
@@ -108,7 +112,7 @@ export function usePinInboxItem() {
           || b.id.localeCompare(a.id)
           || b.remoteId.localeCompare(a.remoteId)),
     }),
-    onSettled: () => client.invalidateQueries({ queryKey: ['inbox'] }),
+    onSettled: inboxEventRefresh(client),
   });
 }
 
@@ -117,7 +121,7 @@ export function useRespondInboxPermission() {
   return useMutation({
     mutationFn: ({ permission, reply }: { permission: NonNullable<InboxItem['permission']>; reply: 'once' | 'always' | 'reject' }) =>
       api.respondPermission(permission.sessionId, permission.permissionId, reply, permission.platform),
-    onSettled: () => client.invalidateQueries({ queryKey: ['inbox'] }),
+    onSettled: inboxEventRefresh(client),
   });
 }
 
@@ -128,9 +132,8 @@ export function useArchiveInboxItems() {
     onSuccess: (_result, items) => client.setQueryData<InboxResponse>(['inbox'], (data) => data && {
       ...data,
       items: data.items.filter((item) => !items.some((selected) => selected.id === item.id && selected.remoteId === item.remoteId)),
-      unreadTotal: 0,
     }),
-    onSettled: () => client.invalidateQueries({ queryKey: ['inbox'] }),
+    onSettled: inboxEventRefresh(client),
   });
 }
 

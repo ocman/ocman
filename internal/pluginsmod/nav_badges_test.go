@@ -72,6 +72,9 @@ func TestPluginNavBadgesFromBackendLifecycle(t *testing.T) {
 	}
 	id := pagesTestDescription().ID
 	grants := []string{plugins.PageProjectGrant, plugins.NavBadgeGrant}
+	if _, demanded := m.NavBadgeRevision(); demanded {
+		t.Fatal("badge stream started before a browser read")
+	}
 	if err := db.SetPluginEnabled(ctx, id, true, grants); err != nil {
 		t.Fatal(err)
 	}
@@ -115,13 +118,19 @@ func TestPluginNavBadgesFromBackendLifecycle(t *testing.T) {
 		t.Fatalf("missing badge opt-in in page list: %s", w.Body)
 	}
 	wantBadge(plugins.NavBadge{})
+	revision, demanded := m.NavBadgeRevision()
+	if !demanded || revision != 0 {
+		t.Fatalf("initial badge lease = %d, %t", revision, demanded)
+	}
 	// No plugin page is mounted or called. The serve process alone emits updates.
 	send(`{"kind":"dot"}`)
 	wantBadge(plugins.NavBadge{Kind: plugins.NavBadgeDot})
+	waitForBadgeCondition(t, func() bool { return m.navBadgeRevision.Load() == revision+1 })
 	send(`{"kind":"count","count":12}`)
 	wantBadge(plugins.NavBadge{Kind: plugins.NavBadgeCount, Count: 12})
 	send(`{"kind":"clear"}`)
 	wantBadge(plugins.NavBadge{})
+	waitForBadgeCondition(t, func() bool { return m.navBadgeRevision.Load() == revision+3 })
 	send(`{"kind":"dot"}`)
 	wantBadge(plugins.NavBadge{Kind: plugins.NavBadgeDot})
 	send("exit")
@@ -147,6 +156,13 @@ func TestPluginNavBadgesFromBackendLifecycle(t *testing.T) {
 	wantBadge(plugins.NavBadge{})
 	if err := m.SyncPluginProcesses(ctx); err != nil || m.Process(id) != nil {
 		t.Fatalf("process survived disable: %v", err)
+	}
+	if got, _ := m.NavBadgeRevision(); got != revision+7 {
+		t.Fatalf("revision after restart and stop = %d, want %d", got, revision+7)
+	}
+	m.navBadgeDemand.Store(time.Now().Add(-time.Second).UnixNano())
+	if _, demanded := m.NavBadgeRevision(); demanded {
+		t.Fatal("badge lease did not expire")
 	}
 }
 

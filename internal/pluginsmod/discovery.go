@@ -142,11 +142,12 @@ func (m *Module) syncPluginProcessesLocked(ctx context.Context) error {
 			supported = append(supported, plugins.NoticeCapability)
 		}
 		process, err := plugins.StartProcess(m.ctx, plugins.LaunchConfig{
-			ReadyTimeout:  m.deps.ReadyTimeout,
-			Candidate:     plugins.Discovery{Path: registration.ExecutablePath, Checksum: registration.Checksum, Description: registration.Description},
-			Supported:     supported,
-			DataDir:       dir,
-			Configuration: configuration,
+			ReadyTimeout:     m.deps.ReadyTimeout,
+			Candidate:        plugins.Discovery{Path: registration.ExecutablePath, Checksum: registration.Checksum, Description: registration.Description},
+			Supported:        supported,
+			DataDir:          dir,
+			Configuration:    configuration,
+			OnNavBadgeChange: func() { m.navBadgeRevision.Add(1) },
 			OnHealth: func(h plugins.Health) {
 				writeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer cancel()

@@ -62,6 +62,7 @@ var coalescingEvents = map[string]bool{
 	"ocman.session.changed":  true,
 	"ocman.session.activity": true,
 	"ocman.projects.changed": true,
+	"ocman.inbox.changed":    true,
 }
 
 // broadcastSub is one connected /api/events client. Non-coalescing events
@@ -343,21 +344,27 @@ func (s *Server) handleGlobalEvents(w http.ResponseWriter, r *http.Request) {
 
 	rc := http.NewResponseController(w)
 
-	// Initial flush so the client's EventSource transitions to the
-	// open state immediately rather than waiting for the first event.
+	// Subscribe before asking clients to reconcile inbox changes they may
+	// have missed, so the snapshot and this stream overlap without a gap.
 	w.WriteHeader(http.StatusOK)
-	if writeSSE(w, rc, nil) != nil {
+	if writeSSE(w, rc, []byte("event: ocman.inbox.changed\ndata: {}\n\n")) != nil {
 		return
 	}
 
 	keepalive := time.NewTicker(sseKeepaliveInterval)
 	defer keepalive.Stop()
+	badgeTick := time.NewTicker(time.Second)
+	defer badgeTick.Stop()
 
 	ctx := r.Context()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-badgeTick.C:
+			if s.writeNavBadgeRevision(w, rc) != nil {
+				return
+			}
 		case <-keepalive.C:
 			if writeSSE(w, rc, []byte(httpx.SSEKeepalive)) != nil {
 				return

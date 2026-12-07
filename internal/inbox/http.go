@@ -195,7 +195,7 @@ func (m *Module) handleInboxList(w http.ResponseWriter, r *http.Request) {
 	if m.InstanceID != nil {
 		response["localInstanceId"] = m.InstanceID()
 	}
-	httpx.WriteJSON(w, response)
+	httpx.WriteConditionalJSON(w, r, response)
 }
 
 func acquireInboxSlot(ctx context.Context, sem chan struct{}) bool {
@@ -234,6 +234,7 @@ func (m *Module) handleInboxPin(w http.ResponseWriter, r *http.Request) {
 		httpx.ServerError(w, "updating pinned Inbox item state", err)
 		return
 	}
+	m.changed()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -260,6 +261,7 @@ func (m *Module) handleInboxRead(w http.ResponseWriter, r *http.Request) {
 		httpx.ServerError(w, "updating Inbox item read state", err)
 		return
 	}
+	m.changed()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -300,11 +302,18 @@ func (m *Module) handleInboxArchive(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	changed := false
+	defer func() {
+		if changed {
+			m.changed()
+		}
+	}()
 	for source, ids := range groups {
 		if err := m.inboxArchive(r.Context(), source, ids); err != nil {
 			httpx.ServerError(w, "archiving Inbox items", err)
 			return
 		}
+		changed = true
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

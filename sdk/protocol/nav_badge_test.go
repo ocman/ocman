@@ -1,10 +1,36 @@
 package protocol
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 )
+
+func TestNavBadgeChangeSignalsOnlyRealTransitions(t *testing.T) {
+	p := &Process{ctx: t.Context(), health: Health{Status: "ready"}}
+	var seen []NavBadge
+	p.config.OnNavBadgeChange = func() {
+		// A handler may inspect the badge without reentering the process lock.
+		badge, _ := p.NavigationBadge()
+		seen = append(seen, badge)
+	}
+	dot := NavBadge{Kind: NavBadgeDot}
+	p.setNavBadge(dot)
+	p.setNavBadge(dot)
+	p.setNavBadge(NavBadge{Kind: NavBadgeClear})
+	p.setNavBadge(NavBadge{})
+	if len(seen) != 2 || seen[0] != dot || seen[1] != (NavBadge{}) {
+		t.Fatalf("notifications: %+v", seen)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	p.ctx = ctx
+	p.setNavBadge(dot)
+	cancel()
+	if _, ok := p.NavigationBadge(); ok {
+		t.Fatal("cancelled process retained its badge")
+	}
+}
 
 func TestDecodeNavBadgeClosedPayload(t *testing.T) {
 	for _, raw := range []string{

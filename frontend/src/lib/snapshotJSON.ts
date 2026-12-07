@@ -1,7 +1,7 @@
 import { apiFetch, queryString, readJSON, throwForStatus } from './api.requests';
 import { record, templatePath } from './perfRing';
 
-// Only the session snapshot endpoints opt in. Never reuse data after an HTTP
+// Only endpoints with conditional snapshots opt in. Never reuse data after an HTTP
 // failure, and retain a bounded set of immutable server representations.
 const snapshots = new Map<string, { etag: string; data: unknown }>();
 const MAX_SNAPSHOTS = 64;

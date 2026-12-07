@@ -2,6 +2,7 @@ import { fetchJSON, postJSON, queryString } from './api.requests';
 import { settingsApi } from './api.settings';
 import { sessionApi } from './api.sessions';
 import { hostApi } from './api.host';
+import { snapshotJSON } from './snapshotJSON';
 import type { CachedProjectSettings } from './projectSettingsCache';
 import type { UsageDay } from './uiUsage';
 
@@ -71,7 +72,7 @@ export const api = {
   mergeProjects: (source: Pick<Project, 'directory' | 'remoteId'>, target: Pick<Project, 'directory' | 'remoteId'>) =>
     postJSON<{ ok: boolean }, { source: typeof source; target: typeof target }>('/api/project/merge', { source, target }),
   factoryEpics: (signal?: AbortSignal) => fetchJSON<FactoryEpic[]>('/api/factory/epics', signal),
-  inbox: (signal?: AbortSignal, archived = false) => fetchJSON<InboxResponse>(`/api/inbox${archived ? '?archived=true' : ''}`, signal),
+  inbox: (signal?: AbortSignal, archived = false) => snapshotJSON<InboxResponse>(`/api/inbox${archived ? '?archived=true' : ''}`, signal),
   markInboxItemRead: (id: string, remoteId: string) =>
     postJSON<void, { id: string; remoteId: string }>('/api/inbox/open', { id, remoteId }, { parseJSON: false }),
   markInboxItemUnread: (id: string, remoteId: string) =>

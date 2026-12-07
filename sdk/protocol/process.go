@@ -41,6 +41,9 @@ type LaunchConfig struct {
 	DataDir      string
 	Supported    []Capability
 	OnHealth     func(Health)
+	// OnNavBadgeChange signals a changed connection-local badge. It runs on
+	// the supervisor goroutine, outside its lock, and must not block.
+	OnNavBadgeChange func()
 	// Configuration is JSON delivered on inherited fd 3, never argv or env.
 	Configuration json.RawMessage
 }

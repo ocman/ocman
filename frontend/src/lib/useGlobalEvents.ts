@@ -11,6 +11,7 @@ import { queryClient } from './queryClient';
 import { acceptSessionEvent, resetSessionEventOrder } from './sessionEventOrder';
 import { applyBackendStartProgress, refreshBackendDrafts } from './backendConversationDrafts';
 import { remoteLog } from './remoteLog';
+import { attachLiveNavBadges, resetLiveNavBadges } from './liveNavBadges';
 
 /**
  * App-wide SSE subscriber for `/api/events`.
@@ -272,6 +273,7 @@ function open(): void {
   if (source) return;
   const next = new EventSource('/api/events');
   source = next;
+  attachLiveNavBadges(next);
   stopWatch = watchKeepalive(next, recycle);
   next.addEventListener('ocman.settings.changed', () => {
     clearSettingsCache();
@@ -330,6 +332,7 @@ function open(): void {
     stopWatch();
     next.close();
     source = null;
+    resetLiveNavBadges();
     const delay = nextReconnectDelay();
     if (delay >= 5_000) markBackendUnreachable('Live event stream disconnected.');
     reconnectTimer = setTimeout(() => {
@@ -357,6 +360,7 @@ function close(): void {
   stopWatch();
   source?.close();
   source = null;
+  resetLiveNavBadges();
   reconnectAttempt = 0;
 }
 

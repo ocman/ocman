@@ -86,6 +86,10 @@ func (p *Process) setNavBadge(badge NavBadge) {
 		badge = NavBadge{}
 	}
 	p.mu.Lock()
+	changed := p.navBadge != badge
 	p.navBadge = badge
 	p.mu.Unlock()
+	if changed && p.config.OnNavBadgeChange != nil {
+		p.config.OnNavBadgeChange()
+	}
 }

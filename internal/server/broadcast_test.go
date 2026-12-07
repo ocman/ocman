@@ -347,6 +347,9 @@ func TestHandleGlobalEventsStreamsBroadcast(t *testing.T) {
 	<-done
 
 	body := rr.Body.String()
+	if !strings.HasPrefix(body, "event: ocman.inbox.changed\n") {
+		t.Errorf("missing inbox reconciliation on connection: %q", body)
+	}
 	if !strings.Contains(body, "event: ocman.permission.resolved") {
 		t.Errorf("missing event line in body: %q", body)
 	}
@@ -355,6 +358,18 @@ func TestHandleGlobalEventsStreamsBroadcast(t *testing.T) {
 	}
 	if ct := rr.Header().Get("Content-Type"); ct != "text/event-stream" {
 		t.Errorf("Content-Type = %q, want text/event-stream", ct)
+	}
+}
+
+func TestNavBadgeRevisionFramesRequireBrowserDemand(t *testing.T) {
+	srv := testServer(t)
+	w := httptest.NewRecorder()
+	if err := srv.writeNavBadgeRevision(w, http.NewResponseController(w)); err != nil || w.Body.Len() != 0 {
+		t.Fatalf("frame without demand: %q, %v", w.Body, err)
+	}
+	serveRoutes(t, srv, httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/plugins/nav-badges?ownerId=local", nil))
+	if err := srv.writeNavBadgeRevision(w, http.NewResponseController(w)); err != nil || w.Body.String() != "event: b\ndata: 0\n\n" {
+		t.Fatalf("frame on demand: %q, %v", w.Body, err)
 	}
 }
 

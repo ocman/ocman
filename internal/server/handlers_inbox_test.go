@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,48 @@ import (
 	"github.com/ocman/ocman/internal/srvtiming"
 	"github.com/ocman/ocman/internal/state"
 )
+
+func TestInboxHTTPValidatorTracksRemoteAndReadChanges(t *testing.T) {
+	srv := testServer(t)
+	remote := state.InboxItem{ID: "remote-item", Title: "remote", Body: strings.Repeat("body ", 40), CreatedAt: 1}
+	online := true
+	useInboxRemotes(srv, []string{"local", "machine"}, func(_ context.Context, source string) ([]state.InboxItem, error) {
+		if source == "local" {
+			return nil, nil
+		}
+		if !online {
+			return nil, errors.New("test remote unavailable")
+		}
+		return []state.InboxItem{remote}, nil
+	})
+	mux := mustRoutes(t, srv)
+	get := func(tag string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "/api/inbox", nil)
+		if tag != "" {
+			r.Header.Set("If-None-Match", tag)
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w
+	}
+	first := get("")
+	tag := first.Header().Get("ETag")
+	if first.Code != 200 || tag == "" {
+		t.Fatalf("initial response = %d, tag %q", first.Code, tag)
+	}
+	if w := get(tag); w.Code != 304 || w.Body.Len() != 0 {
+		t.Fatalf("unchanged response = %d %q", w.Code, w.Body)
+	}
+	remote.ReadAt = 2
+	read := get(tag)
+	if read.Code != 200 || !bytes.Contains(read.Body.Bytes(), []byte(`"readAt":2`)) {
+		t.Fatalf("read response = %d %q", read.Code, read.Body)
+	}
+	online = false
+	if w := get(read.Header().Get("ETag")); w.Code != 200 || bytes.Contains(w.Body.Bytes(), []byte("remote-item")) {
+		t.Fatalf("remote failure response = %d %q", w.Code, w.Body)
+	}
+}
 
 func TestInboxHTTPKeepsSuccessfulSourcesWhenRemoteListFails(t *testing.T) {
 	srv := testServer(t)
