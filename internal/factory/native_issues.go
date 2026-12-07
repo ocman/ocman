@@ -49,6 +49,10 @@ type AuthorityEscalationGate = model.AuthorityEscalationGate
 type ProjectRequestGate = model.ProjectRequestGate
 type IssueComment = model.NativeIssueComment
 
+func (s *NativeService) ListGraphTargets(ctx context.Context) ([]model.GraphTarget, error) {
+	return s.store.ListFactoryGraphTargets(ctx)
+}
+
 func (s *NativeService) ListIssues(ctx context.Context, epicID string) ([]Issue, error) {
 	issues, err := s.store.ListFactoryIssues(ctx, epicID)
 	if errors.Is(err, model.ErrNativeEpicNotFound) {

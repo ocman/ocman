@@ -177,6 +177,7 @@ type nativeStore interface {
 	GetFactoryEpic(context.Context, string) (model.NativeEpic, error)
 	PourFactoryEpic(context.Context, string, model.NativeFormula) (model.NativeEpic, []model.NativeIssue, error)
 	ListFactoryIssues(context.Context, string) ([]model.NativeIssue, error)
+	ListFactoryGraphTargets(context.Context) ([]model.GraphTarget, error)
 	RemoveFactoryEpicProject(context.Context, string, string) error
 	CreateFactoryEpicWithProjectsAndPermissionRules(context.Context, string, string, string, string, string, model.NativeFormula, []string, []model.PermissionRule, ...string) (model.NativeEpic, error)
 	CreateFactoryProjectRequestGate(context.Context, string, string, string, time.Time) (model.ProjectRequestGate, error)

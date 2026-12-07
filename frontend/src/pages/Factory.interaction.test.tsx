@@ -47,6 +47,7 @@ vi.mock('../lib/api', () => ({ fetchJSON: vi.fn().mockResolvedValue({ total: { t
 		factoryControl: vi.fn(),
 		openFactoryControl: vi.fn(),
 		factoryIssues: vi.fn(),
+    factoryGraphTargets: vi.fn().mockResolvedValue([]),
 		factoryIssueComments: vi.fn(),
 		addFactoryIssueComment: vi.fn(),
     factoryRemovedIssues: vi.fn(),
@@ -101,6 +102,8 @@ beforeEach(() => {
 	vi.mocked(api.prepareSession).mockReset().mockResolvedValue({ platform: 'opencode', agents: [], commands: [], models: { models: [], hasProviders: false }, liveConnection: false });
 	vi.mocked(api.sessionModels).mockReset().mockResolvedValue({ models: [], hasProviders: false });
   vi.mocked(api.factoryEpic).mockReset();
+  vi.mocked(api.factoryEpics).mockReset();
+  vi.mocked(api.factoryGraphTargets).mockReset().mockResolvedValue([]);
   vi.mocked(api.projects).mockReset();
   vi.mocked(api.createFactoryEpic).mockReset();
 		vi.mocked(api.factoryClaimPlan).mockReset();
@@ -1173,7 +1176,12 @@ describe('Factory interactions', () => {
       { id: 'epic-2', goal: 'Review Factory', status: 'open', initialProject: '/review' },
     ] as never);
     vi.mocked(api.factoryEpic).mockResolvedValue({ id: 'epic-1', goal: 'Ship Factory', status: 'open', initialProject: '/repo' } as never);
-		vi.mocked(api.factoryIssues).mockImplementation((id) => Promise.resolve(id === 'epic-1' ? [{ id: 'epic-1.1', epicId: 'epic-1', project: '/app', kind: 'task', title: 'Plan', status: 'open', dependsOn: [{ id: 'epic-2.2', type: 'merge_gated' }] }] : [{ id: 'epic-2.1', epicId: 'epic-2', project: '/sdk', kind: 'task', title: 'Review', status: 'open' }, { id: 'epic-2.2', epicId: 'epic-2', project: '/sdk', kind: 'delivery', title: 'SDK delivery 1', status: 'closed', createdAt: 1 }, { id: 'epic-2.3', epicId: 'epic-2', project: '/sdk', kind: 'delivery', title: 'SDK delivery 2', status: 'open', createdAt: 2 }]) as never);
+    vi.mocked(api.factoryIssues).mockResolvedValue([{ id: 'epic-1.1', epicId: 'epic-1', project: '/app', kind: 'task', title: 'Plan', status: 'open', dependsOn: [{ id: 'epic-2.2', type: 'merge_gated' }] }]);
+    vi.mocked(api.factoryGraphTargets).mockResolvedValue([
+      { id: 'epic-2.1', epicId: 'epic-2', project: '/sdk', kind: 'task', title: 'Review', status: 'open' },
+      { id: 'epic-2.2', epicId: 'epic-2', project: '/sdk', kind: 'delivery', title: 'SDK delivery 1', status: 'closed', createdAt: 1 },
+      { id: 'epic-2.3', epicId: 'epic-2', project: '/sdk', kind: 'delivery', title: 'SDK delivery 2', status: 'open', createdAt: 2 },
+    ]);
     renderFactory(<MemoryRouter initialEntries={['/factory/epics/epic-1']}><Routes><Route path="/factory/epics/:id" element={<FactoryEpicDetail />} /></Routes></MemoryRouter>);
 
     const manage = await screen.findByRole('button', { name: 'Manage graph' });
@@ -1200,6 +1208,29 @@ describe('Factory interactions', () => {
     await waitFor(() => expect(api.mutateFactoryGraph).toHaveBeenCalledWith('epic-1', {
       action: 'create', issueId: 'epic-1.1', parentId: 'epic-1.1', kind: 'task', title: 'Implement controls', description: 'Keyboard accessible', requirement: 'required',
     }));
+    await waitFor(() => expect(api.factoryGraphTargets).toHaveBeenCalledTimes(2));
+    expect(api.factoryEpics).not.toHaveBeenCalled();
+    expect(vi.mocked(api.factoryIssues).mock.calls.map(([id]) => id)).toEqual(['epic-1', 'epic-1']);
+  });
+
+  it('lets graph edits work when the dependency catalog fails, and retries the picker', async () => {
+    const user = userEvent.setup();
+    const local = { id: 'local', epicId: 'epic-1', project: '/repo', kind: 'task', title: 'Local work', status: 'open' };
+    const target = { ...local, id: 'remote', epicId: 'epic-2', title: 'Other work' };
+    vi.mocked(api.factoryEpic).mockResolvedValue({ id: 'epic-1', goal: 'Ship Factory', status: 'open', initialProject: '/repo' } as never);
+    vi.mocked(api.factoryIssues).mockResolvedValue([local]);
+    vi.mocked(api.factoryGraphTargets).mockRejectedValueOnce(new Error('Targets unavailable')).mockResolvedValueOnce([target]);
+    renderFactory(<MemoryRouter initialEntries={['/factory/epics/epic-1']}><Routes><Route path="/factory/epics/:id" element={<FactoryEpicDetail />} /></Routes></MemoryRouter>);
+
+    await user.click(await screen.findByRole('button', { name: 'Manage graph' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Manage graph' }));
+    expect(dialog.getByRole('button', { name: 'Save graph change' })).toBeEnabled();
+    await user.selectOptions(dialog.getByLabelText('Graph action'), 'link');
+    expect(dialog.getByRole('alert')).toHaveTextContent('Targets unavailable');
+    expect(dialog.getByRole('button', { name: 'Save graph change' })).toBeDisabled();
+    await user.click(dialog.getByRole('button', { name: 'Retry' }));
+    expect(await dialog.findByRole('option', { name: 'Work Epic epic-2: Other work (remote)' })).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Save graph change' })).toBeEnabled();
   });
 
 	it('prevents unconfirmed deletion and announces graph mutation errors', async () => {

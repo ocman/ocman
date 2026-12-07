@@ -190,6 +190,8 @@ export interface FactoryIssue {
 	projectRequest?: FactoryProjectRequestGate;
 }
 
+export type FactoryGraphTarget = Pick<FactoryIssue, 'id' | 'epicId' | 'project' | 'kind' | 'title' | 'status' | 'createdAt'>;
+
 export interface FactoryIssueComment {
 	id: number;
 	issueId: string;

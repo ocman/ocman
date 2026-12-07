@@ -2,18 +2,39 @@ package factorymod
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/ocman/ocman/internal/factory"
+	"github.com/ocman/ocman/internal/factory/model"
 	"github.com/ocman/ocman/internal/module/moduletest"
 )
 
 type routeService struct {
 	Service
-	epicID string
-	paused bool
+	epicID     string
+	paused     bool
+	targetsErr error
+}
+
+func (s *routeService) ListGraphTargets(context.Context) ([]model.GraphTarget, error) {
+	return []model.GraphTarget{{ID: "issue", EpicID: "epic", Title: "Target", Status: "closed"}}, s.targetsErr
+}
+
+func TestFactoryGraphTargetsRoute(t *testing.T) {
+	svc := &routeService{}
+	mux, local := routeMux(t, svc)
+	const path = "/api/factory/graph-targets"
+	rec := moduletest.Do(mux, http.MethodGet, path, "", "")
+	if rec.Code != http.StatusOK || *local != 0 || !strings.Contains(rec.Body.String(), `"epicId":"epic"`) {
+		t.Fatalf("GET targets = %d (%d local checks): %s", rec.Code, *local, rec.Body.String())
+	}
+	svc.targetsErr = errors.New("unavailable")
+	if rec := moduletest.Do(mux, http.MethodGet, path, "", ""); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("GET targets with store failure = %d: %s", rec.Code, rec.Body.String())
+	}
 }
 
 func (s *routeService) GetWorkEpic(_ context.Context, id string) (factory.WorkEpic, error) {
@@ -51,6 +72,7 @@ func TestFactoryRoutesAnswerWrongMethodWith405DespiteCatchAll(t *testing.T) {
 		{http.MethodPut, "/api/factory/epics/e/proposals", "GET, HEAD, POST"},
 		{http.MethodGet, "/api/factory/recovery-gates/g/resume", "POST"},
 		{http.MethodDelete, "/api/factory/configuration", "GET, HEAD, POST"},
+		{http.MethodPost, "/api/factory/graph-targets", "GET, HEAD"},
 	} {
 		rec := moduletest.Do(mux, tt.method, tt.path, "", "")
 		if rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != tt.allow {

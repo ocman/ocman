@@ -4,12 +4,15 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './api';
+import { useCloseFactoryMol, useFactoryGraphTargets } from './factoryQueries';
 import { useAddFactoryIssueComment, useDecideFactoryPlanGate, useFactoryGraphIssues, useFactoryIssueComments, useFactoryIssues, useFactoryProposals, useFactoryQueue, useResolveFactoryAuthorityGate, useCancelFactoryIssueTransfer, useSetFactoryCapacityPolicy, useTransferFactoryIssue, useWorkEpic, useWorkEpics } from './queries';
 
 vi.mock('./api', () => ({ api: {
   factoryEpic: vi.fn(),
   factoryEpics: vi.fn(),
   factoryIssues: vi.fn(),
+  factoryGraphTargets: vi.fn(),
+  factoryCloseMol: vi.fn(),
   factoryIssueComments: vi.fn(),
   addFactoryIssueComment: vi.fn(),
   factoryQueue: vi.fn(),
@@ -45,6 +48,17 @@ describe('Factory query freshness', () => {
       const options = client.getQueryCache().find({ queryKey: key })?.options as { refetchInterval?: number } | undefined;
       expect(options?.refetchInterval).toBe(15_000);
     }
+  });
+
+  it('updates dependency targets after a Mol closes', async () => {
+    const target = { id: 'mol', epicId: 'epic-1', project: '/repo', title: 'Root', kind: 'mol', status: 'open' };
+    vi.mocked(api.factoryGraphTargets).mockResolvedValueOnce([target]).mockResolvedValueOnce([{ ...target, status: 'closed' }]);
+    vi.mocked(api.factoryCloseMol).mockResolvedValue(undefined);
+    const { wrapper } = setup();
+    const { result } = renderHook(() => ({ catalog: useFactoryGraphTargets(), close: useCloseFactoryMol('epic-1') }), { wrapper });
+    await waitFor(() => expect(result.current.catalog.data).toEqual([target]));
+    await act(() => result.current.close.mutateAsync('mol'));
+    await waitFor(() => expect(result.current.catalog.data?.[0].status).toBe('closed'));
   });
 
   it('refreshes Epics and the queue after mutations', async () => {

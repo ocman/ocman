@@ -39,6 +39,7 @@ type Service interface {
 	GetWorkEpic(context.Context, string) (factory.WorkEpic, error)
 	Pour(context.Context, string) ([]factory.Issue, error)
 	ListIssues(context.Context, string) ([]factory.Issue, error)
+	ListGraphTargets(context.Context) ([]model.GraphTarget, error)
 	ListIssueComments(context.Context, string, string) ([]factory.IssueComment, error)
 	AddIssueComment(context.Context, string, string, string, string) (factory.IssueComment, error)
 	ClaimPlan(context.Context, string, string) (factory.ClaimedPlan, error)

@@ -7,6 +7,7 @@ import type {
 } from './api';
 
 const factoryRefetchInterval = 15_000;
+const graphTargetsKey = ['factory-epics', { view: 'graph-targets' }] as const;
 
 export function useWorkEpics(enabled = true) {
   return useQuery<FactoryEpic[]>({
@@ -64,6 +65,14 @@ export function useFactoryGraphIssues(epics: FactoryEpic[] | undefined, enabled 
   return useQueries({ queries: (epics ?? []).map((epic) => ({ queryKey: ['factory-epics', epic.id, 'issues'], queryFn: ({ signal }: { signal: AbortSignal }) => api.factoryIssues(epic.id, signal), enabled, refetchInterval: factoryRefetchInterval })) });
 }
 
+export function useFactoryGraphTargets() {
+  return useQuery({
+    queryKey: graphTargetsKey,
+    queryFn: ({ signal }) => api.factoryGraphTargets(signal),
+    refetchInterval: factoryRefetchInterval,
+  });
+}
+
 export function useMutateFactoryGraph(id: string) {
   const client = useQueryClient();
   return useMutation({ mutationFn: (mutation: FactoryGraphMutation) => api.mutateFactoryGraph(id, mutation), onSuccess: () => client.invalidateQueries({ queryKey: ['factory-epics'] }) });
@@ -110,7 +119,10 @@ export function useDecideFactoryPlanGate(id: string) {
 }
 export function useCloseFactoryMol(id: string) {
   const client = useQueryClient();
-  return useMutation({ mutationFn: (molID: string) => api.factoryCloseMol(id, molID), onSuccess: () => client.invalidateQueries({ queryKey: ['factory-epics', id] }) });
+  return useMutation({ mutationFn: (molID: string) => api.factoryCloseMol(id, molID), onSuccess: () => Promise.all([
+    client.invalidateQueries({ queryKey: ['factory-epics', id] }),
+    client.invalidateQueries({ queryKey: graphTargetsKey }),
+  ]) });
 }
 export function useCloseFactoryEpic(id: string) {
   const client = useQueryClient();

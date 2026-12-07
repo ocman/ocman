@@ -14,7 +14,7 @@ import type {
   WebhookDelivery, WebhookInbox, WebhookSubscription, ClientActivity, Stats, MetricsPerformance,
   AnalyticsOverview, DatabaseSizeSample, SubscriptionUsageResponse, MetricsLog, MetricsLogKind,
   PermissionStats, Project, ProjectIdentity, InboxResponse, InboxItem, FactoryEpic, CreateWorkEpicRequest,
-  FactoryClaimedPlan, FactoryMaterialization, FactoryIssue, FactoryIssueComment, FactoryGraphMutation,
+  FactoryClaimedPlan, FactoryMaterialization, FactoryIssue, FactoryIssueComment, FactoryGraphMutation, FactoryGraphTarget,
   FactoryQueueItem, FactoryRecoveryGate, FactoryAuthorityEscalationGate, FactoryProjectRequestGate,
   FactoryProposal, FactoryPlanGateDecisionRequest, FactoryPlanGate, FactoryFormula,
   FactoryFormulaValidationRequest, FactoryFormulaSaveRequest, FactoryCapacityPolicy, DoctorReport,
@@ -110,6 +110,7 @@ export const api = {
   cancelFactoryIssueTransfer: (id: string, issueID: string) =>
     postJSON<void, undefined>(`/api/factory/epics/${encodeURIComponent(id)}/issues/${encodeURIComponent(issueID)}/transfer/cancel`, undefined, { parseJSON: false }),
   factoryIssues: (id: string, signal?: AbortSignal) => fetchJSON<FactoryIssue[]>(`/api/factory/epics/${encodeURIComponent(id)}/issues`, signal),
+  factoryGraphTargets: (signal?: AbortSignal) => fetchJSON<FactoryGraphTarget[]>('/api/factory/graph-targets', signal),
   factoryIssueComments: (epicID: string, issueID: string, signal?: AbortSignal) =>
     fetchJSON<FactoryIssueComment[]>(`/api/factory/epics/${encodeURIComponent(epicID)}/issues/${encodeURIComponent(issueID)}/comments`, signal),
   addFactoryIssueComment: (epicID: string, issueID: string, body: string) =>

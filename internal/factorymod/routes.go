@@ -18,6 +18,7 @@ func (m *Module) Routes(r module.Router) {
 
 	mux.HandleFunc("GET /api/factory/status", m.handleFactoryStatus)
 	mux.HandleFunc("GET /api/factory/queue", m.handleFactoryQueue)
+	mux.HandleFunc("GET /api/factory/graph-targets", m.handleListGraphTargets)
 	mux.HandleFunc("POST /api/factory/recovery-gates/{gate}/{action}", withLocal(m.handleFactoryRecoveryGate))
 	mux.HandleFunc("POST /api/factory/authority-gates/{gate}/{action}", withLocal(m.handleFactoryAuthorityGate))
 	mux.HandleFunc("POST /api/factory/project-gates/{gate}/{action}", withLocal(m.handleFactoryProjectGate))

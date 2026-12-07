@@ -747,6 +747,10 @@ kind = "plan"
 func (s *nativeStoreFake) ListFactoryIssues(context.Context, string) ([]model.NativeIssue, error) {
 	return s.issues, nil
 }
+
+func (*nativeStoreFake) ListFactoryGraphTargets(context.Context) ([]model.GraphTarget, error) {
+	panic("unexpected ListFactoryGraphTargets")
+}
 func (s *nativeStoreFake) ListFactoryIssueComments(context.Context, string, string) ([]model.NativeIssueComment, error) {
 	return s.comments, s.commentErr
 }

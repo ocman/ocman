@@ -625,6 +625,7 @@ flowchart TD
     Modules --> Routines[internal/routines<br/>saved prompts + schedules<br/>fixed or launch-time project]
     Server -->|injects project catalog + owner/account selection| Routines
     Modules -->|"factorymod: routes, tools, launchers, control sessions"| Factory[internal/factory<br/>YAML workflows + Issue dispatch]
+    Browser -->|"Factory Epic: board + compact dependency picker"| Modules
     Factory --> FactoryModel[internal/factory/model<br/>shared persistence records]
     Factory -->|graph + action Inbox reconciliation| State
     State --> FactoryModel
@@ -2126,6 +2127,9 @@ flowchart LR
    them into creation or human-action cards using
    the same TanStack Query state and REST mutations as the Factory pages.
    Resolved actions disappear on refresh; rendering a marker never executes it.
+   An Epic detail fetches its own full Issues and one compact dependency target
+   list in parallel. The picker reads current issue metadata, including closed
+   work but excluding soft-deleted work, without deriving dispatch for every Epic.
 
 ## 5. Plugin action and remote projection flow
 

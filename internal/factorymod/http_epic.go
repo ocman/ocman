@@ -32,6 +32,15 @@ func (m *Module) handleListIssues(w http.ResponseWriter, r *http.Request) {
 	writeIssues(w, issues, err)
 }
 
+func (m *Module) handleListGraphTargets(w http.ResponseWriter, r *http.Request) {
+	targets, err := m.svc.ListGraphTargets(r.Context())
+	if err != nil {
+		WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, targets)
+}
+
 func (m *Module) handleListRemovedIssues(w http.ResponseWriter, r *http.Request) {
 	issues, err := m.svc.ListRemovedIssues(r.Context(), r.PathValue("epic"))
 	writeIssues(w, issues, err)

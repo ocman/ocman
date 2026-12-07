@@ -17,15 +17,14 @@ import { useFactoryImplementationModel } from '../components/useFactoryImplement
 import { FactoryEpicModels } from '../components/FactoryEpicModels';
 import { FactoryUsage } from '../components/FactoryUsage';
 import { FactoryControlPanel } from '../components/FactoryControlPanel';
-import { useCloseFactoryEpic, useCloseFactoryMol, useCreateWorkEpic, useDeliverFactoryEpicAsIs, useDecideFactoryPlanGate, useFactoryFormulas, useFactoryGraphIssues, useFactoryIssues, useFactoryProposals, useFactoryRemovedIssues, useMutateFactoryGraph, useProjects, useSetFactoryEpicPaused, useWorkEpic, useWorkEpics } from '../lib/queries';
+import { useCloseFactoryEpic, useCloseFactoryMol, useCreateWorkEpic, useDeliverFactoryEpicAsIs, useDecideFactoryPlanGate, useFactoryFormulas, useFactoryGraphTargets, useFactoryIssues, useFactoryProposals, useFactoryRemovedIssues, useMutateFactoryGraph, useProjects, useSetFactoryEpicPaused, useWorkEpic, useWorkEpics } from '../lib/queries';
 import type { FactoryAttempt, FactoryEpic, FactoryFormula, FactoryGraphMutation, FactoryIssue } from '../lib/api';
 import { fuzzyMatch } from '../lib/format';
 import { FactoryIssueRow, IssueDrawer } from './FactoryIssues';
 import { TRACER_FORMULA_ID, isClosed, newInstantiationID, statusLabel } from './factoryHelpers';
 import { Drawer, FactoryPage, InventoryToolbar, QueryError } from './FactoryLayout';
 
-function IssueList({ epicID }: { epicID: string }) {
-  const issues = useFactoryIssues(epicID);
+function IssueList({ issues }: { issues: ReturnType<typeof useFactoryIssues> }) {
   // Keep the id, not the object, so the drawer follows live query data.
   const [selectedID, setSelectedID] = useState<string>();
   const selected = issues.data?.find((issue) => issue.id === selectedID);
@@ -48,7 +47,7 @@ function IssueList({ epicID }: { epicID: string }) {
 	return <><InventoryToolbar label="Find board issues" value={query} onChange={setQuery}><label>Board status<SelectField value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="active">Open only</option><option value="all">Open + closed</option><option value="closed">Closed only</option></SelectField></label><label>Board type<SelectField value={kind} onChange={(event) => setKind(event.target.value)}><option value="">All types</option>{kinds.map((value) => <option key={value} value={value}>{value}</option>)}</SelectField></label><span className="factory-result-count" aria-live="polite">{visible.length} shown{statusFilter === 'active' && closedCount > 0 ? ` · ${closedCount} closed hidden` : statusFilter === 'all' && closedCount > 0 ? ` · ${closedCount} closed` : ''}</span></InventoryToolbar>{!visible.length ? <EmptyState>{inventory.length ? 'No issues match these filters.' : 'This epic has no issues yet.'}</EmptyState> : <div className="factory-list" aria-label="Epic issues by status">{groups.map((group) => { const items = visible.filter((issue) => groupFor(issue) === group); return <DataTableGroup key={group} label={group} noun="issues" count={items.length} markerClassName={`factory-status-dot--${group.toLowerCase().replaceAll(' ', '-')}`}>{items.map((issue) => <FactoryIssueRow key={issue.id} issue={issue} onOpen={() => setSelectedID(issue.id)} />)}</DataTableGroup>; })}</div>}{selected && <IssueDrawer key={selected.id} issue={selected} onClose={() => setSelectedID(undefined)} />}</>;
 }
 
-function GraphControls({ epicID, issues, allIssues }: { epicID: string; issues: FactoryIssue[]; allIssues: FactoryIssue[] }) {
+function GraphControls({ epicID, issues, catalog }: { epicID: string; issues: FactoryIssue[]; catalog: ReturnType<typeof useFactoryGraphTargets> }) {
   const mutate = useMutateFactoryGraph(epicID);
   const [action, setAction] = useState<FactoryGraphMutation['action']>('create');
   const [confirmed, setConfirmed] = useState(false);
@@ -60,7 +59,8 @@ function GraphControls({ epicID, issues, allIssues }: { epicID: string; issues: 
   const selectedIssue = openIssues.find((issue) => issue.id === selectedIssueID);
   const selectedDependencyType = dependencyType === 'merge_gated' && selectedIssue?.kind !== 'implementation' && selectedIssue?.kind !== 'task' ? 'blocks' : dependencyType;
   const linkedTargets = new Set(selectedIssue?.dependsOn?.filter((dependency) => dependency.type === selectedDependencyType).map((dependency) => dependency.id));
-  const targets = allIssues.filter((issue) => action === 'unlink' ? linkedTargets.has(issue.id) : selectedDependencyType === 'merge_gated' ? issue.kind === 'delivery' && issue.project !== selectedIssue?.project : issue.status === 'open').sort((a, b) => action !== 'unlink' && selectedDependencyType === 'merge_gated' ? (b.createdAt ?? 0) - (a.createdAt ?? 0) || b.id.localeCompare(a.id) : 0);
+  const targets = (catalog.data ?? []).filter((issue) => action === 'unlink' ? linkedTargets.has(issue.id) : selectedDependencyType === 'merge_gated' ? issue.kind === 'delivery' && issue.project !== selectedIssue?.project : issue.status === 'open').sort((a, b) => action !== 'unlink' && selectedDependencyType === 'merge_gated' ? (b.createdAt ?? 0) - (a.createdAt ?? 0) || b.id.localeCompare(a.id) : 0);
+  const choosingTarget = action === 'link' || action === 'unlink';
   const noTarget = (action === 'reparent' && !openIssues.some((issue) => issue.id !== selectedIssueID)) || ((action === 'link' || action === 'unlink') && !targets.some((issue) => issue.id !== selectedIssueID));
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -83,7 +83,9 @@ function GraphControls({ epicID, issues, allIssues }: { epicID: string; issues: 
       {action === 'reparent' && <label>New parent<select aria-label="New parent" name="parentId">{openIssues.filter((issue) => issue.id !== selectedIssueID).map((issue) => <option key={issue.id} value={issue.id}>{issue.title} ({issue.id})</option>)}</select></label>}
       {(action === 'link' || action === 'unlink') && <><label>Dependency type<select name="dependencyType" value={selectedDependencyType} onChange={(event) => setDependencyType(event.target.value as typeof dependencyType)}><option value="blocks">Blocks</option><option value="on_failure">On failure</option>{(selectedIssue?.kind === 'implementation' || selectedIssue?.kind === 'task') && <option value="merge_gated">Merge gated</option>}</select></label><label>Dependency target<select aria-label="Dependency target" name="dependsOnId">{targets.filter((issue) => issue.id !== selectedIssueID).map((issue) => <option key={issue.id} value={issue.id}>{issue.epicId === epicID ? 'This Work Epic' : `Work Epic ${issue.epicId}`}: {issue.title} ({issue.id})</option>)}</select></label></>}
       {action === 'delete' && <label><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> I understand this soft-deletes this work and its descendants.</label>}
-      {noTarget && <p role="alert">Select another open work item for this change.</p>}
+      {choosingTarget && catalog.isPending && <p role="status">Loading dependency targets…</p>}
+      {choosingTarget && catalog.isError && <QueryError error={catalog.error} retry={() => void catalog.refetch()} />}
+      {noTarget && (!choosingTarget || catalog.isSuccess) && <p role="alert">Select another open work item for this change.</p>}
       <Button type="submit" variant="accent" aria-busy={mutate.isPending} disabled={mutate.isPending || noTarget || (action === 'delete' && !confirmed)}>{mutate.isPending ? 'Saving…' : action === 'delete' ? 'Soft-delete work' : 'Save graph change'}</Button>
     </form>}
     {mutate.isError && <p role="alert">{mutate.error instanceof Error ? mutate.error.message : 'Could not change the graph.'}</p>}
@@ -216,8 +218,9 @@ export function FactoryEpicDetail() {
   const closeEpic = useCloseFactoryEpic(id);
 	const setPaused = useSetFactoryEpicPaused(id);
 	const deliverAsIs = useDeliverFactoryEpicAsIs(id);
-	const allEpics = useWorkEpics();
-	const graphIssueQueries = useFactoryGraphIssues(allEpics.data);
+	// Start the compact picker read alongside the Board so opening Manage graph
+	// doesn't introduce a network round trip.
+	const graphTargets = useFactoryGraphTargets();
 	const graphIssues = useFactoryIssues(id);
 	const removedIssues = useFactoryRemovedIssues(id);
 	const [feedback, setFeedback] = useState('');
@@ -293,7 +296,7 @@ export function FactoryEpicDetail() {
     </TabsList>
     <TabsContent value="board" asChild><section>
       <div className="factory-toolbar"><h3>Issues</h3><Button type="button" onClick={() => setManaging(true)} disabled={!graphIssues.data}>Manage graph</Button></div>
-      <IssueList epicID={id} />
+      <IssueList issues={graphIssues} />
       {!!removedIssues.data?.length && <section aria-label="Removed work audit"><h3>Removed work audit</h3><ul className="factory-issues">{removedIssues.data.map((issue) => <li key={issue.id}><strong>{issue.title}</strong><span>{issue.kind} · Removed {issue.removedAt ? new Date(issue.removedAt).toISOString() : 'previously'}</span><span>Audit reference: {issue.id}</span></li>)}</ul></section>}
     </section></TabsContent>
     <TabsContent value="graph" asChild><section>{epic.data.planGate?.resolution === 'open' && gatedProposal ? <EpicGraph issues={proposalIssues(gatedProposal.manifest)} preview changes={changes} /> : <EpicGraph issues={graphIssues.data} />}</section></TabsContent>
@@ -304,7 +307,7 @@ export function FactoryEpicDetail() {
       <FactoryProposalHistory proposals={proposalHistory} gate={epic.data.planGate} disabled={epic.data.status === 'closed' || decideGate.isPending || implementation.loading} approving={decideGate.isPending && decideGate.variables?.action === 'approve'} onApprove={(proposal) => decidePlan('approve', proposal.revision, proposal.contentHash)} />
     </section></TabsContent>
     </Tabs>
-    {managing && graphIssues.data && <Drawer title="Manage graph" onClose={() => setManaging(false)}><GraphControls epicID={id} issues={graphIssues.data} allIssues={graphIssueQueries.flatMap((query) => query.data ?? [])} /></Drawer>}
+    {managing && graphIssues.data && <Drawer title="Manage graph" onClose={() => setManaging(false)}><GraphControls epicID={id} issues={graphIssues.data} catalog={graphTargets} /></Drawer>}
   </FactoryPage>;
 }
 

@@ -15,6 +15,7 @@ vi.mock('./lib/queries', () => ({
   useFactoryIssues: vi.fn(),
 	useFactoryRemovedIssues: vi.fn(),
 	useFactoryGraphIssues: vi.fn(),
+	useFactoryGraphTargets: vi.fn(() => ({ data: [] })),
 	useFactoryIssueComments: vi.fn(),
 	useAddFactoryIssueComment: vi.fn(),
 	useTransferFactoryIssue: vi.fn(),
