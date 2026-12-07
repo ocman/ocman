@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { ModalReturnFocusContext } from './ModalReturnFocusContext';
 import './Modal.css';
@@ -58,7 +58,7 @@ export function Modal({
   //    own way of removing background content from the tab order, the
   //    a11y tree and pointer events — no hand-rolled trap needed for it,
   //  - hand focus back to the owner's target or the opener on close.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const backdrop = backdropRef.current;
     const dialog = dialogRef.current;
     if (!backdrop || !dialog) return;
@@ -84,6 +84,8 @@ export function Modal({
 
     return () => {
       // Un-inert before restoring focus: an inert element can't take focus.
+      // Do this in the layout cleanup so a replacement view can claim focus
+      // in the same commit, after the outgoing dialog releases it.
       for (const node of inerted) node.removeAttribute('inert');
       if (returnTarget?.isConnected) returnTarget.focus({ preventScroll: true });
     };

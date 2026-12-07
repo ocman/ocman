@@ -43,6 +43,29 @@ test('a failed palette import is dismissible without moving the composer', async
   await expect(composer).toBeFocused();
 });
 
+test('a slow palette import hands focus from the loading dialog to search', async ({ mockedPage: page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/assets\/CommandPalette-[^/]+\.js$/, async route => {
+    await gate;
+    await route.continue();
+  });
+  try {
+    await page.goto('/sessions');
+    await expect(page.getByRole('searchbox', { name: 'Search sessions' })).toBeVisible();
+    const opener = page.getByRole('button', { name: 'Collapse navigation' });
+    await opener.focus();
+    await page.keyboard.press('Alt+Space');
+    await expect(page.getByRole('button', { name: 'Close command palette' })).toBeFocused();
+    release();
+    const input = page.getByRole('combobox', { name: 'Search commands and sessions' });
+    await expect(input).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(input).toHaveCount(0);
+    await expect(opener).toBeFocused();
+  } finally { release(); }
+});
+
 test('closing a failed phone sidebar restores the whole composer', async ({ mockedPage: page }) => {
   await page.route(/\/assets\/SessionSidebar-[^/]+\.js$/, route => route.abort());
   const composer = await openMobileThread(page);
