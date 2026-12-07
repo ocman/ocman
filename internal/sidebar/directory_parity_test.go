@@ -2,9 +2,12 @@ package sidebar
 
 import (
 	"database/sql"
+	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
+	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/statev2"
 )
 
@@ -71,5 +74,37 @@ func parityFixture(t *testing.T) (*Reader, *statev2.DB, [][]Scope) {
 		{{Owner: "foreign", Platform: "test", Source: "foreign", Generation: "g"}},
 		{{Owner: "missing", Platform: "test"}},
 		{{Owner: "owner", Platform: "test", Source: "source", Generation: "old"}},
+	}
+}
+
+func TestDirectoryPagesMatchGlobalScan(t *testing.T) {
+	r, history, scopes := parityFixture(t)
+	for _, live := range []bool{false, true} {
+		reader := *r
+		if live {
+			reader.snapshots = history.SidebarLiveJSON
+		}
+		for i, scope := range scopes {
+			for j, q := range []platforms.SidebarQuery{
+				{Directory: "/one", Limit: 50},
+				{Directory: "/two", Limit: 7, Offset: 3, Since: 150},
+				{Directory: "/one", Limit: 50, Origin: "routine", OriginID: "r"},
+				{Directory: "/two", Limit: 50, IncludeIDs: []string{"ocm_00000013-0000-0000-0000-000000000013"}},
+				{Directory: "/one", Limit: 5, Offset: 1000},
+				{Directory: "/missing", Limit: 5},
+				{Directory: "/one' OR 1=1 --", Limit: 5},
+			} {
+				t.Run(fmt.Sprintf("live=%v/scope=%d/query=%d", live, i, j), func(t *testing.T) {
+					want, err := reader.sessionsFor(t.Context(), scope, q, selectSessions)
+					if err != nil {
+						t.Fatal(err)
+					}
+					got, err := reader.SessionsFor(t.Context(), scope, q)
+					if err != nil || !reflect.DeepEqual(want, got) {
+						t.Fatalf("directory page changed rows or ordering: want=%d got=%d err=%v", len(want), len(got), err)
+					}
+				})
+			}
+		}
 	}
 }

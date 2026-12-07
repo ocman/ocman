@@ -104,3 +104,49 @@ func tableRows(t *testing.T, query func(string, ...any) (*sql.Rows, error), tabl
 	sort.Strings(out)
 	return out
 }
+
+func TestCompleteCommitRebuildsAnalytics(t *testing.T) {
+	d := openTestDB(t)
+	b := fixture("first")
+	b.Checkpoint = nil
+	extra := b.Messages[0]
+	extra.ID, extra.Position = "dropped", 1
+	b.Messages = append(b.Messages, extra)
+	revision := commit(t, d, b).Revision
+	// An authoritative snapshot that omits a message must remove its fact.
+	b.Messages, b.Complete, b.ExpectedRevision = b.Messages[:1], true, revision
+	commit(t, d, b)
+	var n int
+	if err := d.db.QueryRow(`SELECT count(*) FROM analytics_fact WHERE id='dropped'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("omitted message facts = %d, %v", n, err)
+	}
+}
+
+func TestPartialCommitLeavesUnrelatedAnalyticsUntouched(t *testing.T) {
+	d := openTestDB(t)
+	b := fixture("first")
+	b.Checkpoint = nil
+	old := b.Messages[0]
+	old.ID, old.Position, old.CreatedAt = "old", 1, 7200000
+	b.Messages = append(b.Messages, old)
+	b.Parts = append(b.Parts, Part{ID: "old-question", MessageID: "old", Kind: "tool", Extensions: json.RawMessage(`{"tool":"question","state":{"time":{"start":7200001,"end":7200009}}}`)})
+	revision := commit(t, d, b).Revision
+	for _, trigger := range []string{
+		`CREATE TRIGGER keep_fact BEFORE DELETE ON analytics_fact WHEN OLD.id='old' BEGIN SELECT RAISE(ABORT,'unrelated fact rebuilt'); END`,
+		`CREATE TRIGGER keep_question BEFORE DELETE ON analytics_question WHEN OLD.message_id='old' BEGIN SELECT RAISE(ABORT,'unrelated question rebuilt'); END`,
+		`CREATE TRIGGER keep_hour BEFORE DELETE ON analytics_hour WHEN OLD.bucket=7200000 BEGIN SELECT RAISE(ABORT,'unrelated hour rebuilt'); END`,
+	} {
+		if _, err := d.db.Exec(trigger); err != nil {
+			t.Fatal(err)
+		}
+	}
+	update := b.Messages[0]
+	update.Extensions = json.RawMessage(`{"role":"assistant","tokens":{"input":7,"output":9}}`)
+	if _, err := d.Commit(t.Context(), Batch{Session: b.Session, ExpectedRevision: revision, Messages: []Message{update}}); err != nil {
+		t.Fatalf("partial commit rebuilt unrelated history: %v", err)
+	}
+	var in, out int64
+	if err := d.db.QueryRow(`SELECT input_tokens,output_tokens FROM analytics_session`).Scan(&in, &out); err != nil || in != 7 || out != 9 {
+		t.Fatalf("session totals = %d %d, %v", in, out, err)
+	}
+}

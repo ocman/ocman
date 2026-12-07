@@ -508,3 +508,34 @@ func TestHandleFilesystemDirectorySearch_DeduplicatesExactAbsoluteDirectory(t *t
 		t.Fatalf("nested project %q not found in %+v", nestedDir, resp.Entries)
 	}
 }
+
+func TestDirectorySearchRootAndQuery(t *testing.T) {
+	root := t.TempDir()
+	existing := filepath.Join(root, "projects")
+	if err := os.Mkdir(existing, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	home := t.TempDir()
+
+	tests := []struct {
+		name, root, query, home string
+		wantRoot, wantQuery     string
+		wantExact               string
+	}{
+		{"empty query", root, "", home, root, "", ""},
+		{"relative query", root, "myapp", home, root, "myapp", ""},
+		{"existing absolute dir", root, existing, home, root, "projects", existing},
+		{"missing absolute path", root, filepath.Join(root, "gone"), home, root, "gone", ""},
+		{"missing absolute with slash", root, filepath.Join(root, "gone") + "/", home, filepath.Join(root, "gone"), "", ""},
+		{"tilde expands to home", root, "~", home, filepath.Dir(home), filepath.Base(home), home},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gotRoot, gotQuery, gotExact := directorySearchRootAndQuery(tt.root, tt.query, tt.home)
+			if gotRoot != tt.wantRoot || gotQuery != tt.wantQuery || gotExact != tt.wantExact {
+				t.Errorf("got (%q, %q, %q), want (%q, %q, %q)",
+					gotRoot, gotQuery, gotExact, tt.wantRoot, tt.wantQuery, tt.wantExact)
+			}
+		})
+	}
+}

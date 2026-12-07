@@ -134,3 +134,37 @@ func TestGetMetricsDashboard_DirFilter(t *testing.T) {
 // --- GetHourlyTokensByModel ---
 
 // --- GetHourlyActivity ---
+
+func TestDirectoryWhere(t *testing.T) {
+	cases := []struct {
+		name string
+		dir  string
+		want string
+	}{
+		{"empty dir produces empty fragment", "", ""},
+		{"non-empty dir produces two-predicate fragment", "/repo/foo", "(s.directory = ? OR s.directory LIKE ?)"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			frag, args := directoryWhere(tc.dir)
+			if frag != tc.want {
+				t.Errorf("fragment = %q, want %q", frag, tc.want)
+			}
+			if tc.dir == "" {
+				if len(args) != 0 {
+					t.Errorf("args for empty dir = %#v, want empty", args)
+				}
+				return
+			}
+			if len(args) != 2 {
+				t.Fatalf("args len = %d, want 2", len(args))
+			}
+			if args[0] != tc.dir {
+				t.Errorf("args[0] = %v, want %q", args[0], tc.dir)
+			}
+			if args[1] != tc.dir+"/%" {
+				t.Errorf("args[1] = %v, want %q", args[1], tc.dir+"/%")
+			}
+		})
+	}
+}

@@ -223,3 +223,14 @@ func migrateToLatestFrom(t *testing.T, previousVersion int, upgrade bool) *sql.D
 	}
 	return db
 }
+
+func TestSessionOverlayForRejectsClosedStore(t *testing.T) {
+	d := openTestStateDB(t)
+	_ = d.Close()
+	if _, err := d.RoutineSessionsFor(t.Context(), []Key{{Platform: "p", SessionID: "s"}}); err == nil {
+		t.Fatal("bounded routine overlay accepted a read on a closed store")
+	}
+	if _, err := d.FactorySessionsFor(t.Context(), []Key{{Platform: "p", SessionID: "s"}}); err == nil {
+		t.Fatal("bounded factory overlay accepted a read on a closed store")
+	}
+}

@@ -43,3 +43,30 @@ func TestSparseHaltsMatchCatalogueWalk(t *testing.T) {
 		}
 	}
 }
+
+// Halts are sparse user actions, not a reason to walk every retained session
+// on each sidebar poll, even when there are no halt settings at all.
+func TestSidebarHaltSeedUsesSparseLookups(t *testing.T) {
+	r, _, _ := sidebarInventory(t, 10000)
+	plan := queryPlan(t, r, selectSessions, sparseArgs(false))
+	inHalted, seed, found := false, false, false
+	for _, detail := range plan {
+		if detail == "MATERIALIZE halted" || detail == "CO-ROUTINE halted" {
+			inHalted = true
+		}
+		if inHalted && detail == "SETUP" {
+			seed = true
+			found = true
+		}
+		if seed && detail == "RECURSIVE STEP" {
+			seed = false
+			inHalted = false
+		}
+		if seed && (strings.Contains(detail, "SCAN c") || (strings.Contains(detail, "SEARCH c ") && !strings.Contains(detail, "(id=?)") && !strings.Contains(detail, "native_id=?"))) {
+			t.Errorf("halt seed walks catalogue instead of looking up halted identities: %s", detail)
+		}
+	}
+	if !found {
+		t.Fatal("halt seed missing from query plan")
+	}
+}

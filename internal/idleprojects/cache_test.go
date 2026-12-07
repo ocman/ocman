@@ -46,3 +46,40 @@ func TestPlatformWithoutProjectionIsUncertain(t *testing.T) {
 type unprojectedPlatform struct{ platforms.Platform }
 
 func (unprojectedPlatform) ID() platforms.ID { return "unprojected" }
+
+func TestProbeCacheExpires(t *testing.T) {
+	probed := map[string]int{}
+	m, _, _ := cachedSetup(t, probed)
+	sweep(t, m, time.Now())
+	if probed["/repo"] != 1 {
+		t.Fatalf("probes = %v", probed)
+	}
+	for key, hit := range m.probes {
+		hit.expiresAt = time.Now().Add(-time.Second)
+		m.probes[key] = hit
+	}
+	sweep(t, m, time.Now().Add(time.Minute))
+	if probed["/repo"] != 3 { // Expired main-pass probe plus the fresh stop probe.
+		t.Fatalf("probes = %v, want an expired entry to re-probe", probed)
+	}
+}
+
+func TestProbeCacheSurvivesPasses(t *testing.T) {
+	probed := map[string]int{}
+	m, p, r := cachedSetup(t, probed)
+	now := time.Now()
+	sweep(t, m, now)
+	sweep(t, m, now.Add(time.Minute)) // Past the timeout; the stop path must re-probe.
+	if probed["/repo"] != 2 {
+		t.Fatalf("probes = %v, want one cached pass plus one fresh stop probe", probed)
+	}
+	if r.stops != 1 {
+		t.Fatalf("stops = %d, want the cached pass to cull on deadline", r.stops)
+	}
+	if len(m.probes) != 1 {
+		t.Fatalf("probe cache = %v", m.probes)
+	}
+	if p.lists != 0 {
+		t.Fatalf("platform listings = %d, want zero", p.lists)
+	}
+}

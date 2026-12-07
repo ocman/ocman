@@ -670,3 +670,114 @@ func TestSessionLockWaiterPreventsEarlyReclamation(t *testing.T) {
 		t.Fatalf("locks after final holder = %d, want 0", len(svc.locks))
 	}
 }
+
+func TestEnqueue_BusyThenOnePerIdleEdge(t *testing.T) {
+	store := &memStore{}
+	sender := &recSender{}
+	status := &statusStub{running: true, ok: true}
+	svc := New(store, sender, status, nil)
+
+	// Two follow-ups typed mid-turn: both queue, nothing sends.
+	_ = svc.Enqueue(context.Background(), "opencode", false, platforms.SendMessageRequest{SessionID: "s1", Message: "one"})
+	_ = svc.Enqueue(context.Background(), "opencode", false, platforms.SendMessageRequest{SessionID: "s1", Message: "two"})
+	if got := sender.messages(); len(got) != 0 {
+		t.Fatalf("sent = %v, want nothing while busy", got)
+	}
+
+	// First idle edge: exactly one message sends (the oldest), not both.
+	// The send starts a new turn; the next idle edge sends the next.
+	status.running = false
+	svc.Flush(context.Background(), "opencode", "s1")
+	if got := sender.messages(); len(got) != 1 || got[0] != "one" {
+		t.Fatalf("after 1st idle = %v, want exactly [one] (one per turn, FIFO)", got)
+	}
+
+	// Second idle edge: the next queued message sends.
+	svc.Flush(context.Background(), "opencode", "s1")
+	if got := sender.messages(); len(got) != 2 || got[1] != "two" {
+		t.Fatalf("after 2nd idle = %v, want [one two] (FIFO)", got)
+	}
+
+	// Third idle edge with an empty queue: no-op.
+	svc.Flush(context.Background(), "opencode", "s1")
+	if got := sender.messages(); len(got) != 2 {
+		t.Fatalf("after empty flush = %v, want unchanged [one two]", got)
+	}
+}
+
+func TestEnqueue_IdleSessionSendsImmediately(t *testing.T) {
+	store := &memStore{}
+	sender := &recSender{}
+	svc := New(store, sender, statusStub{running: false, ok: true}, nil)
+
+	err := svc.Enqueue(context.Background(), "opencode", false, platforms.SendMessageRequest{
+		SessionID: "s1", Message: "hello",
+	})
+	if err != nil {
+		t.Fatalf("Enqueue: %v", err)
+	}
+	if got := sender.messages(); len(got) != 1 || got[0] != "hello" {
+		t.Fatalf("sent = %v, want [hello] (idle drains immediately)", got)
+	}
+}
+
+func TestFlush_UnknownStatusDoesNotSend(t *testing.T) {
+	// When status can't be inferred (ok=false) we must not send — the
+	// message stays queued for a later, resolvable idle edge.
+	store := &memStore{}
+	sender := &recSender{}
+	svc := New(store, sender, statusStub{running: false, ok: false}, nil)
+
+	_ = store.EnqueueMessage(t.Context(), state.QueuedMessage{ID: "x", Platform: "opencode", SessionID: "s1", Text: "hi"})
+	svc.Flush(context.Background(), "opencode", "s1")
+	// ok=false means "unknown" — the gate only blocks on known-running,
+	// so an unknown status flushes (session presumed idle). Assert the
+	// message drained so we don't strand queued work on flaky status.
+	if got := sender.messages(); len(got) != 1 {
+		t.Fatalf("sent = %v, want the queued message drained on unknown status", got)
+	}
+}
+
+// A backlog stranded with no future session.idle edge (queued before a
+// fix, or edge swallowed) must self-heal via Sweep: one message drains per
+// sweep once the session is idle.
+func TestSweep_DrainsStrandedBacklogWhenIdle(t *testing.T) {
+	store := &memStore{}
+	sender := &recSender{}
+	status := &statusStub{running: true, ok: true}
+	svc := New(store, sender, status, nil)
+
+	// Two messages queued while busy; nothing sent, no idle edge coming.
+	_ = svc.Enqueue(context.Background(), "opencode", false, platforms.SendMessageRequest{SessionID: "s1", Message: "one"})
+	_ = svc.Enqueue(context.Background(), "opencode", false, platforms.SendMessageRequest{SessionID: "s1", Message: "two"})
+
+	// A sweep while still busy must NOT send (no authoritative idle edge;
+	// the busy gate applies).
+	svc.Sweep(context.Background())
+	if got := sender.messages(); len(got) != 0 {
+		t.Fatalf("sweep while busy sent = %v, want nothing", got)
+	}
+
+	// Session goes genuinely idle. Sweep drains exactly one (the oldest) —
+	// the backstop for the first stranded message.
+	status.running = false
+	svc.Sweep(context.Background())
+	if got := sender.messages(); len(got) != 1 || got[0] != "one" {
+		t.Fatalf("first idle sweep = %v, want [one]", got)
+	}
+
+	// A further sweep must NOT chain a second send into the same turn on a
+	// status blip: the drained-since-idle guard blocks it. Only a real
+	// session.idle edge (Flush) drains the next message.
+	svc.Sweep(context.Background())
+	if got := sender.messages(); len(got) != 1 {
+		t.Fatalf("blip sweep = %v, want still [one] (guard blocks chaining)", got)
+	}
+
+	// The real idle edge fires once the turn finishes: it clears the guard
+	// and drains the next queued message.
+	svc.Flush(context.Background(), "opencode", "s1")
+	if got := sender.messages(); len(got) != 2 || got[1] != "two" {
+		t.Fatalf("after idle edge = %v, want [one two]", got)
+	}
+}

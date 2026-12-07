@@ -137,3 +137,15 @@ func crashChild(path string) {
 	fmt.Println("crash-child: ready")
 	select {}
 }
+
+// Only transient files (statement journals, temporary tables and sorter
+// spills) live in memory. Committed history stays in the synchronous WAL.
+func TestWriterKeepsDurableJournalWithMemoryTempStore(t *testing.T) {
+	d := openTestDB(t)
+	for pragma, want := range map[string]string{"temp_store": "2", "journal_mode": "wal", "synchronous": "2"} {
+		var got string
+		if err := d.db.QueryRow("PRAGMA " + pragma).Scan(&got); err != nil || got != want {
+			t.Errorf("PRAGMA %s = %q, %v; want %q", pragma, got, err, want)
+		}
+	}
+}

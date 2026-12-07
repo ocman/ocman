@@ -312,3 +312,65 @@ func BenchmarkSnapshotEventRevalidation(b *testing.B) {
 		s.writeSessionSnapshot(httptest.NewRecorder(), r, read)
 	}
 }
+
+// A due-but-unconsumed invalidation is never extended by later events:
+// otherwise sustained streaming could postpone the bump and make snapshot
+// staleness outlive one window indefinitely.
+func TestDueInvalidationIsNotExtendedByLaterEvents(t *testing.T) {
+	old := snapshotInvalidationWindow
+	snapshotInvalidationWindow = 300 * time.Millisecond
+	t.Cleanup(func() { snapshotInvalidationWindow = old })
+	now := time.Now()
+	c := httpSnapshots{now: func() time.Time { return now }}
+	reads := 0
+	read := func() (any, error) { reads++; return []string{"row"}, nil }
+	if _, _, err := c.get(t.Context(), "scope", read); err != nil {
+		t.Fatal(err)
+	}
+	c.invalidateSoon()
+	now = now.Add(400 * time.Millisecond) // due, no reader arrived yet
+	c.invalidateSoon()                    // must not push the due bump out
+	if _, _, err := c.get(t.Context(), "scope", read); err != nil {
+		t.Fatal(err)
+	}
+	if reads != 2 {
+		t.Fatalf("a due invalidation was postponed by a later event: reads=%d", reads)
+	}
+	if _, _, err := c.get(t.Context(), "scope", read); err != nil {
+		t.Fatal(err)
+	}
+	if reads != 2 {
+		t.Fatalf("second read after the consumed bump did not hit the cache: reads=%d", reads)
+	}
+}
+
+// A committed mutation fences publication immediately; its version bump
+// subsumes the pending event invalidation so no second bump follows.
+func TestImmediateInvalidateSubsumesPendingInvalidation(t *testing.T) {
+	old := snapshotInvalidationWindow
+	snapshotInvalidationWindow = 300 * time.Millisecond
+	t.Cleanup(func() { snapshotInvalidationWindow = old })
+	now := time.Now()
+	c := httpSnapshots{now: func() time.Time { return now }}
+	reads := 0
+	read := func() (any, error) { reads++; return []string{"row"}, nil }
+	if _, _, err := c.get(t.Context(), "scope", read); err != nil {
+		t.Fatal(err)
+	}
+	c.invalidateSoon()
+	now = now.Add(time.Millisecond)
+	c.invalidate()
+	if _, _, err := c.get(t.Context(), "scope", read); err != nil {
+		t.Fatal(err)
+	}
+	if reads != 2 {
+		t.Fatalf("immediate invalidation did not fence: %d reads", reads)
+	}
+	now = now.Add(2 * snapshotInvalidationWindow)
+	if _, _, err := c.get(t.Context(), "scope", read); err != nil {
+		t.Fatal(err)
+	}
+	if reads != 2 {
+		t.Fatal("subsumed pending invalidation fired a second bump")
+	}
+}

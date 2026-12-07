@@ -998,3 +998,19 @@ func TestCreateDefaultsToRemotePlatform(t *testing.T) {
 		t.Fatalf("local routine = %+v, %v", local, err)
 	}
 }
+
+func TestTickInterruptsMissingSession(t *testing.T) {
+	h := newHarness(t)
+	routine, _ := h.svc.Create(t.Context(), validInput())
+	if _, err := h.svc.RunNow(t.Context(), routine.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.platform.sessionErr = platforms.ErrNotFound
+	if err := h.svc.Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	runs, _ := h.db.ListRoutineRuns(t.Context(), routine.ID)
+	if runs[0].State != RunInterrupted {
+		t.Fatalf("run = %+v", runs[0])
+	}
+}

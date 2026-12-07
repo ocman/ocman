@@ -242,3 +242,16 @@ func serveSetting[T any](route httpx.SettingRoute[T]) http.Handler {
 	route.Mount(func(p string, h http.HandlerFunc) { mux.HandleFunc(p, h) }, "/")
 	return mux
 }
+
+func TestSweepNeverListsPlatformSessions(t *testing.T) {
+	m, p, r := setup(t)
+	now := time.Now()
+	sweep(t, m, now)
+	sweep(t, m, now.Add(time.Minute)) // Past the timeout: the stop path must stay bounded too.
+	if p.lists != 0 {
+		t.Fatalf("sweep listed the platform %d times, want the projection only", p.lists)
+	}
+	if r.stops != 1 {
+		t.Fatalf("stops=%d", r.stops)
+	}
+}

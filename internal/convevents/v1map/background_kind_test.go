@@ -1,6 +1,7 @@
 package v1map
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -29,6 +30,20 @@ func TestBackgroundEventsStayInTheirSession(t *testing.T) {
 					t.Errorf("%s count = %d, want %d", page, got.Count, count)
 				}
 			}
+		}
+	}
+}
+
+func TestBackgroundLifecycleDeclaration(t *testing.T) {
+	for _, lifecycle := range []string{"service", "task", "", "unknown"} {
+		raw := json.RawMessage(`{"id":"shell","description":"watch","lifecycle":"` + lifecycle + `"}`)
+		ev := background(1, []json.RawMessage{raw})
+		want := lifecycle
+		if lifecycle == "unknown" {
+			want = ""
+		}
+		if len(ev.Tasks) != 1 || ev.Tasks[0].Lifecycle != want {
+			t.Fatalf("lifecycle %q: %+v", lifecycle, ev)
 		}
 	}
 }

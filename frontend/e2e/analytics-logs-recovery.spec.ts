@@ -16,6 +16,32 @@ function logData(kind: string | null) {
 
 const unavailable = { status: 503, body: 'Metric logs temporarily unavailable' };
 
+test('restores the selected log tab on reload and Back without losing other parameters', async ({ mockedPage: page }) => {
+  await page.route('/api/metric-logs*', (route) => route.fulfill({ json: logData(new URL(route.request().url()).searchParams.get('kind')) }));
+  await page.goto('/analytics/logs?dir=%2Fdemo%2Frepo&owner=demo&tag=a&tag=b');
+  const projectTab = page.getByRole('tab', { name: 'Project Log' });
+  const requestTab = page.getByRole('tab', { name: 'Request Log' });
+  await expect(projectTab).toHaveAttribute('aria-selected', 'true');
+  await requestTab.click();
+  await expect(page.getByText('end_turn', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(requestTab).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText('end_turn', { exact: true })).toBeVisible();
+  const params = new URL(page.url()).searchParams;
+  expect(params.get('dir')).toBe('/demo/repo');
+  expect(params.get('owner')).toBe('demo');
+  expect(params.getAll('tag')).toEqual(['a', 'b']);
+
+  await page.goBack();
+  await expect(projectTab).toHaveAttribute('aria-selected', 'true');
+  await page.goForward();
+  await expect(requestTab).toHaveAttribute('aria-selected', 'true');
+  await projectTab.click();
+  await expect(projectTab).toHaveAttribute('aria-selected', 'true');
+  params.delete('log');
+  expect(new URL(page.url()).searchParams.toString()).toBe(params.toString());
+});
+
 test('retries a failed load with the same tab and filters without a document reload', async ({ mockedPage: page }) => {
   const failedUrls: string[] = [];
   let recovered = false;

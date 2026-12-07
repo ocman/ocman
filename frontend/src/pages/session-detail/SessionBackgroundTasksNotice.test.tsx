@@ -4,7 +4,6 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { renderWithQuery } from '../../test/renderWithQuery';
 import { prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
 import { SessionBackgroundTasksNotice } from './SessionBackgroundTasksNotice';
-import { __handleSessionChangedForTests } from '../../lib/useGlobalEvents';
 import { ComposerFooter } from '../../components/assistant/ComposerChrome';
 import { StatusBadge } from '../../components/StatusBadge';
 

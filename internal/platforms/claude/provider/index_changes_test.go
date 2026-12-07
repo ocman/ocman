@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -73,5 +74,37 @@ func TestSidecarEventRefreshesOnlyItsTranscriptAndIndexesParentLookups(t *testin
 	}
 	if !strings.Contains(plan, "session_parent") {
 		t.Fatalf("child lookup scans unrelated sessions: %s", plan)
+	}
+}
+
+func TestDirectoryWatcherReportsChangedPath(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("native watchers unavailable")
+	}
+	changes := make(chan string, 32)
+	w, err := newDirWatcher(func(path string) {
+		select {
+		case changes <- path:
+		default:
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	dir := t.TempDir()
+	w.Add(dir)
+	w.Add(dir)
+	path := filepath.Join(dir, "new.jsonl")
+	if err := os.WriteFile(path, []byte("{}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-changes:
+		if got != dir && got != path {
+			t.Fatalf("watch returned unrelated path %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("watcher did not report a directory change")
 	}
 }
