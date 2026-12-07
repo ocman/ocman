@@ -14,10 +14,12 @@ for (const size of [4, 80]) {
       description: 'Implementation notes, acceptance criteria, and links to supporting evidence. '.repeat(24),
     })));
     const tally = { requests: 0, bytes: 0 };
+    const graphReads: string[] = [];
     await page.route('/api/factory/**', async (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path.endsWith('/usage')) return route.fallback();
       const [, epicID] = path.match(/^\/api\/factory\/epics\/([^/]+)\/issues$/) ?? [];
+      if (epicID || path === '/api/factory/graph-targets') graphReads.push(path);
       const payload = path === '/api/factory/epics' ? epics : path === '/api/factory/epics/epic-0' ? epics[0]
         : epicID ? issues[Number(epicID.slice(5))]
         : path === '/api/factory/graph-targets' ? issues.flat().map(({ description: _, ...target }) => target)
@@ -38,10 +40,16 @@ for (const size of [4, 80]) {
     await expect(targets.locator(`option[value="epic-${size - 1}.0"]`)).toHaveCount(1);
     const ready = performance.now() - start;
     const initial = { ...tally };
+    graphReads.length = 0;
 
     issues[size - 1][0].title = 'Refreshed title';
     await page.clock.fastForward(16_000);
     await expect(targets.locator(`option[value="epic-${size - 1}.0"]`)).toContainText('Refreshed title', { timeout: 20_000 });
+    // The same fixture can measure the old build, before it had a catalog.
+    if (process.env.FACTORY_FANOUT_BASELINE !== '1') {
+      const expected = ['/api/factory/epics/epic-0/issues', '/api/factory/graph-targets'];
+      await expect.poll(() => [...graphReads].sort()).toEqual(expected);
+    }
     console.log(JSON.stringify({ size, boardMs: Math.round(board), targetMs: Math.round(ready), initial,
       refresh: { requests: tally.requests - initial.requests, bytes: tally.bytes - initial.bytes } }));
   });

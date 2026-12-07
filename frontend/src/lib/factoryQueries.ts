@@ -119,14 +119,15 @@ export function useDecideFactoryPlanGate(id: string) {
 }
 export function useCloseFactoryMol(id: string) {
   const client = useQueryClient();
-  return useMutation({ mutationFn: (molID: string) => api.factoryCloseMol(id, molID), onSuccess: () => Promise.all([
-    client.invalidateQueries({ queryKey: ['factory-epics', id] }),
-    client.invalidateQueries({ queryKey: graphTargetsKey }),
-  ]) });
+  return useMutation({ mutationFn: (molID: string) => api.factoryCloseMol(id, molID), onSuccess: () => {
+    // The Epic close POST follows this mutation. Don't wait for the picker.
+    void client.invalidateQueries({ queryKey: graphTargetsKey });
+    return client.invalidateQueries({ queryKey: ['factory-epics', id] });
+  } });
 }
 export function useCloseFactoryEpic(id: string) {
   const client = useQueryClient();
-  return useMutation({ mutationFn: (force: boolean) => api.factoryCloseEpic(id, force), onSuccess: () => invalidateFactoryState(client) });
+  return useMutation({ mutationFn: (force: boolean) => api.factoryCloseEpic(id, force), onSuccess: () => invalidateFactoryState(client, { backgroundCatalog: true }) });
 }
 export function useDeliverFactoryEpicAsIs(id: string) {
   const client = useQueryClient();
@@ -173,9 +174,11 @@ export function useCreateWorkEpic() {
   });
 }
 
-function invalidateFactoryState(client: QueryClient) {
+function invalidateFactoryState(client: QueryClient, { backgroundCatalog = false } = {}) {
+  const catalog = backgroundCatalog ? client.getQueryCache().find({ queryKey: graphTargetsKey, exact: true }) : undefined;
+  if (catalog) void client.invalidateQueries({ queryKey: graphTargetsKey });
   return Promise.all([
-    client.invalidateQueries({ queryKey: ['factory-epics'] }),
+    client.invalidateQueries({ queryKey: ['factory-epics'], ...(catalog && { predicate: (query) => query !== catalog }) }),
     client.invalidateQueries({ queryKey: ['factory-queue'] }),
     client.invalidateQueries({ queryKey: ['factory-control-action'] }),
     client.invalidateQueries({ queryKey: ['inbox'] }),

@@ -1051,6 +1051,26 @@ describe('Factory interactions', () => {
 		expect(window.confirm).toHaveBeenCalledWith('Stop this epic without delivery? All workers stop, unfinished work is cancelled, and partial files and history are preserved.');
 	});
 
+	it('finishes Epic closure while the dependency catalog refetch is pending', async () => {
+		const user = userEvent.setup();
+		const epic = { id: 'epic-1', goal: 'Ship Factory', status: 'open', initialProject: '/repo' } as const;
+		vi.mocked(api.factoryEpic).mockResolvedValue(epic as never);
+		vi.mocked(api.factoryIssues).mockResolvedValue([{ id: 'root', epicId: 'epic-1', kind: 'mol', title: 'Root Mol', status: 'open', project: '/repo' }]);
+		const pendingRefresh = vi.fn(() => new Promise<never>(() => {}));
+		vi.mocked(api.factoryGraphTargets).mockResolvedValueOnce([]).mockImplementation(pendingRefresh);
+		vi.mocked(api.factoryCloseEpic).mockImplementation(async () => {
+			expect(api.factoryCloseMol).toHaveBeenCalledWith('epic-1', 'root');
+			expect(pendingRefresh).toHaveBeenCalled();
+			vi.mocked(api.factoryEpic).mockResolvedValue({ ...epic, status: 'closed' } as never);
+		});
+		renderFactory(<MemoryRouter initialEntries={['/factory/epics/epic-1']}><Routes><Route path="/factory/epics/:id" element={<FactoryEpicDetail />} /></Routes></MemoryRouter>);
+		await waitFor(() => expect(screen.getByRole('button', { name: 'Manage graph' })).toBeEnabled());
+		await user.click(screen.getByRole('button', { name: 'Close epic' }));
+		await waitFor(() => expect(api.factoryCloseEpic).toHaveBeenCalledWith('epic-1', false));
+		await waitFor(() => expect(screen.getByTestId('epic-status')).toHaveTextContent('closed'));
+		expect(await screen.findByRole('button', { name: 'Close epic' })).toBeEnabled();
+	});
+
 	it('shows progressive delivery status for each changed project', async () => {
 		vi.mocked(api.factoryEpic).mockResolvedValue({
 			id: 'epic-1', goal: 'Ship Factory', status: 'open', initialProject: '/repo',
