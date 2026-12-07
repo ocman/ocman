@@ -26,7 +26,7 @@ import { InlineAlert } from '../InlineAlert';
 export type { AttachedImage } from './useComposerAttachments';
 export type { ComposerHandle } from './composerTypes';
 
-const ComposerDialogs = lazyComponent(() => import('./ComposerDialogs').then(m => m.ComposerDialogs));
+const ComposerDialogs = lazyComponent(() => import('./ComposerDialogs').then(m => m.ComposerDialogs), 'Loading picker…', 'composer-picker');
 
 export function Composer({
   onSend, onRetryChange, onCommand, onShell, shellExec, queuedShellCommand,

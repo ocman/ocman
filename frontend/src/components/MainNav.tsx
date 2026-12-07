@@ -16,7 +16,7 @@ import { OneOffSessionAction } from './OneOffSessionAction';
 import { useBetaFeatures } from '../lib/betaFeatures';
 import './MainNav.css';
 
-const SubscriptionUsageContent = lazyComponent<{ compact?: boolean }>(() => import('../pages/SubscriptionUsage').then((m) => m.SubscriptionUsageContent));
+const SubscriptionUsageContent = lazyComponent(() => import('../pages/SubscriptionUsage').then((m) => m.SubscriptionUsageContent), 'Loading usage…', 'subscription-usage-popover');
 
 
 export function MainNav({

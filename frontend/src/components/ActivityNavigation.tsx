@@ -8,7 +8,7 @@ import { lazyComponent } from './lazyComponent';
 import './ActivityNavigation.css';
 
 const BackgroundTasks = lazyComponent(() => import('../pages/BackgroundTasks').then((m) => m.BackgroundTasks));
-const ResourceViewer = lazyComponent(() => import('./ResourceViewer').then(m => m.ResourceViewer));
+const ResourceViewer = lazyComponent(() => import('./ResourceViewer').then(m => m.ResourceViewer), 'Loading resources…', 'activity-resources');
 
 export function ActivityNavigation({ onNavigate, triggerOnly = false }: { onNavigate?: () => void; triggerOnly?: boolean }) {
   const [params, setParams] = useSearchParams();

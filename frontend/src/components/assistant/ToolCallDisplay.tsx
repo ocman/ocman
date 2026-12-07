@@ -46,7 +46,7 @@ import { isA2UIToolResult } from '../../lib/a2uiTool';
 import { lazyComponent } from '../lazyComponent';
 import { parseDiffPayload, renderOutput, renderPatch, toolOutputPreview } from './toolOutputFormat';
 
-const A2UIToolResult = lazyComponent(() => import('./A2UIResult').then(m => m.A2UIToolResult), 'Loading tool result…');
+const A2UIToolResult = lazyComponent(() => import('./A2UIResult').then(m => m.A2UIToolResult), 'Loading tool result…', 'tool-result');
 /**
  * Tool-call renderer. Validated Ocman approval artifacts render as a lock
  * beside the tool row; argsText remains entirely user-visible and untrusted.

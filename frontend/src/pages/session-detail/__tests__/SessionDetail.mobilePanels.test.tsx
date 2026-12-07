@@ -112,6 +112,7 @@ describe('SessionDetail — phone overlay panels', () => {
   });
   it('keeps branch-only search and archive candidates when the mobile drawer closes', async () => {
     vi.stubGlobal('innerWidth', 390);
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
     vi.spyOn(gitInfoHook, 'useCheckoutGitInfos').mockImplementation((checkouts) =>
       checkouts.some(({ directory }) => directory === '/branch') ? { [checkoutKey('/branch', 'local')]: { branch: 'feature-only' } as never } : {});
     const current = makeSession({ id: 'sess_1', directory: '/current', title: 'Current', timeCreated: 300, timeUpdated: 300 });
@@ -120,7 +121,8 @@ describe('SessionDetail — phone overlay panels', () => {
     try {
       const { api } = renderSessionPage({ sessionId: current.id, detail: makeSessionDetail(current), sessions: [current, next, other] });
       await screen.findByRole('textbox');
-      fireEvent.click(screen.getByTestId('mobile-sessions-toggle'));
+      fireEvent.click(screen.getByRole('button', { name: 'Open session details' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Open session list' }));
       await screen.findByText('Matching branch');
       fireEvent.change(screen.getByRole('searchbox', { name: 'Search sessions' }), { target: { value: 'feature-only' } });
       await waitFor(() => expect(visibleSidebarSessions.current?.map(row => row.id)).toEqual([current.id, next.id]));

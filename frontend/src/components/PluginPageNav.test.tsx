@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { PluginPageNav, PluginPageTitle } from './PluginPageNav';
@@ -92,10 +92,12 @@ it('keeps declarative navigation for plugins whose interface cannot load', () =>
   expect(screen.getByRole('link', { name: 'Catalog (local)' })).toHaveAttribute('href', '/plugins/org.example.catalog/settings?ownerId=local');
 });
 
-it('uses optional icons from both UI and owner-local page catalogs', () => {
+it('uses optional icons from both UI and owner-local page catalogs', async () => {
   mocks.uis = [{ ...(mocks.uis[0] as object), icon: { bootstrap: 'journal-text' } }];
   mocks.pages = [{ ...(mocks.pages[1] as object), icon: { bootstrap: 'tools' } }];
   render(<MemoryRouter><PluginPageNav /></MemoryRouter>);
-  expect(screen.getByRole('link', { name: 'Catalog (local)' }).querySelector('i')).toHaveClass('bi-journal-text');
-  expect(screen.getByRole('link', { name: 'Catalog (machine)' }).querySelector('i')).toHaveClass('bi-tools');
+  await waitFor(() => {
+    expect(screen.getByRole('link', { name: 'Catalog (local)' }).querySelector('i')).toHaveClass('bi-journal-text');
+    expect(screen.getByRole('link', { name: 'Catalog (machine)' }).querySelector('i')).toHaveClass('bi-tools');
+  });
 });

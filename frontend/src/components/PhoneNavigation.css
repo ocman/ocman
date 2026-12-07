@@ -42,7 +42,8 @@
     z-index: 250;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    min-height: calc(64px + env(safe-area-inset-bottom, 0px));
+    grid-auto-rows: minmax(0, 1fr);
+    height: calc(64px + env(safe-area-inset-bottom, 0px));
     padding: 6px max(8px, env(safe-area-inset-left, 0px)) calc(6px + env(safe-area-inset-bottom, 0px));
     border-top: 1px solid var(--border);
     background: var(--mantle);

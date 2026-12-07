@@ -104,10 +104,11 @@ import { useSessionCommands } from '../../components/assistant/useSlashMenu';
 import { LinkedFileExplorer } from '../../components/LinkedFileExplorer';
 import { countRender, markSessionSwitchRendered, markSessionSwitchStart } from '../../lib/perfMonitor';
 import { PerfProfiler } from '../../components/PerfProfiler';
+import { useMountOnFirstOpen } from '../../lib/useMountOnFirstOpen';
 
-const RightPanel = lazyComponent(() => import('../../components/RightPanel').then(m => m.RightPanel));
-const SessionSidebar = lazyComponent(() => import('./SessionSidebar').then(m => m.SessionSidebar));
-const SessionModals = lazyComponent(() => import('./SessionModals').then(m => m.SessionModals));
+const RightPanel = lazyComponent(() => import('../../components/RightPanel').then(m => m.RightPanel), 'Loading details…', 'session-details');
+const SessionSidebar = lazyComponent(() => import('./SessionSidebar').then(m => m.SessionSidebar), 'Loading sessions…', 'session-sidebar');
+const SessionModals = lazyComponent(() => import('./SessionModals').then(m => m.SessionModals), 'Loading dialog…', 'session-dialogs');
 
 /** Memory bound on the in-memory message list. */
 const MAX_RETAINED_MESSAGES = 200;
@@ -157,6 +158,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
   const phone = useIsPhone();
   useEffect(() => { if (searchParams.has('notification')) closeMobilePanel(); }, [searchParams, closeMobilePanel]);
   const sidebarVisible = usePanelVisible(mobilePanel === 'sidebar');
+  const mountSidebar = useMountOnFirstOpen(!phone || mobilePanel === 'sidebar');
   const detailsVisible = usePanelOpen(mobilePanel === 'details');
   const documentVisible = useDocumentVisible();
   // Selecting a session from the drawer should reveal the conversation.
@@ -736,7 +738,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
           toggleMobileSidebar={toggleMobileSidebar}
           toggleMobileDetails={toggleMobileDetails}
         />
-        {(!phone || mobilePanel === 'sidebar') && <PerfProfiler id="SessionSidebar">
+        {mountSidebar && <PerfProfiler id="SessionSidebar">
         <SessionSidebar
           activeId={id}
           activePlatform={searchParams.get('platform') || (session?.id === id ? session?.platform : undefined)}

@@ -7,7 +7,7 @@ import { LoadingState } from './LoadingState';
 import styles from './AuthGate.module.css';
 
 const AUTH_BOOT_TIMEOUT_MS = 8_000;
-const Login = lazyComponent(() => import('../pages/Login').then(m => m.Login));
+const Login = lazyComponent(() => import('../pages/Login').then(m => m.Login), 'Loading sign-in…', 'sign-in');
 
 /** Keeps the app's initial requests behind the authentication probe. */
 export function AuthGate({ children }: { children: ReactNode }) {
