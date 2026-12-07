@@ -32,18 +32,25 @@ test('discards a failed remote draft from the production sidebar and keeps it di
 test('recovers server-only text and selections before allowing draft autosave', async ({ mockedPage: page }) => {
   const id = 'ocm_01234567-89ab-4cde-8fab-0123456789ab';
   const metadata = { draftId: id, directory: MOCK_SESSION.directory, platform: 'opencode', text: 'Server-only prompt', title: 'Saved title', agent: 'plan' };
+  const draft: BackendConversationDraft = { id, metadata, phase: 'draft', createdAt: 1, steps: {} };
   let release!: () => void;
   const recovery = new Promise<void>((resolve) => { release = resolve; });
   const writes: unknown[] = [];
+  const draftDetailPath = `/api/session-drafts/${id}`;
   await page.route('**/api/session-drafts**', async (route) => {
     if (route.request().method() === 'PUT') {
       writes.push(route.request().postDataJSON());
       return route.fulfill({ status: 204 });
     }
+    if (new URL(route.request().url()).pathname === draftDetailPath) return route.fulfill({ json: draft });
     await recovery;
-    return route.fulfill({ json: [{ id, metadata, phase: 'draft', createdAt: 1, steps: {} }] });
+    return route.fulfill({ json: [draft] });
   });
+  // Let the launch timeline's detail read complete while the recovery list is held.
+  const detail = page.waitForResponse(response => new URL(response.url()).pathname === draftDetailPath);
   await page.goto(`/session/${id}?dir=${encodeURIComponent(MOCK_SESSION.directory)}&platform=opencode&draftId=${id}`);
+  await (await detail).finished();
+  await expect(page.getByTestId('thread-skeleton')).toBeVisible();
   await expect(page.getByRole('textbox')).toHaveCount(0);
   expect(writes).toEqual([]);
   release();

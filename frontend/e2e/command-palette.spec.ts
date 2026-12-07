@@ -3,7 +3,7 @@
  *
  * Covers:
  *  - Palette is not visible on initial load
- *  - Palette can be opened via the Zustand store (programmatic open)
+ *  - Palette opens from a focused navigation control
  *  - Alt+Space keyboard shortcut opens the palette
  *  - ESC closes the palette
  *  - Clicking the backdrop closes the palette
@@ -14,15 +14,10 @@
  *  - Enter on a nav item navigates to that route
  *  - Typing "stat" keeps the old Stats command alias
  *
- * For palette-content tests we open programmatically via the Zustand store
- * to avoid OS-level shortcut interception.
+ * Wait for the session list before dispatching shortcuts on a cold load.
  */
 
 import { test, expect, MOCK_SESSION } from './fixtures';
-
-// We use a simple inline helper below to open the palette via the Zustand
-// store (reliable, avoids OS hotkey capture). A more general helper used to
-// live here but its signature was awkward; inline calls proved simpler.
 
 // ---------------------------------------------------------------------------
 // Visibility
@@ -33,25 +28,16 @@ test('command palette is hidden on page load', async ({ mockedPage: page }) => {
   await expect(page.locator('.oc-cmd-backdrop')).toHaveCount(0);
 });
 
-test('palette opens when Zustand openCommandPalette is called', async ({ mockedPage: page }) => {
+test('Alt+Space opens the palette from a focused navigation control', async ({ mockedPage: page }) => {
   await page.goto('/sessions');
-  // Programmatically open via the store — bypasses OS hotkey interception
-  await page.evaluate(() => {
-    // The store is accessible via window in dev builds because Zustand exposes
-    // getState() statically. We reach it through the module's export on window.
-    // If that's not available, we dispatch a custom DOM event that the app handles.
-    // The most reliable approach is to directly set the store state.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (window as any).__ocman_openPalette?.('command');
-  });
-  // Fallback: trigger via keyboard with body focused
-  await page.locator('body').press('Alt+Space');
-  await expect(page.locator('.oc-cmd-palette')).toBeVisible({ timeout: 3_000 });
+  await expect(page.getByRole('searchbox', { name: 'Search sessions' })).toBeVisible();
+  await page.getByRole('button', { name: 'Collapse navigation' }).press('Alt+Space');
+  await expect(page.getByRole('combobox', { name: 'Search commands and sessions' })).toBeFocused();
 });
 
 test('Alt+Space opens the command palette', async ({ mockedPage: page }) => {
   await page.goto('/sessions');
-  // Ensure the body has focus so the global hotkey can fire
+  await expect(page.getByRole('searchbox', { name: 'Search sessions' })).toBeVisible();
   await page.locator('body').click();
   await page.keyboard.press('Alt+Space');
   await expect(page.locator('.oc-cmd-palette')).toBeVisible({ timeout: 3_000 });
@@ -59,6 +45,7 @@ test('Alt+Space opens the command palette', async ({ mockedPage: page }) => {
 
 test('Escape closes the command palette and restores focus', async ({ mockedPage: page }) => {
   await page.goto('/sessions');
+  await expect(page.getByRole('searchbox', { name: 'Search sessions' })).toBeVisible();
   const origin = page.getByRole('button', { name: 'Collapse navigation' });
   await origin.focus();
   await page.keyboard.press('Alt+Space');
@@ -71,6 +58,7 @@ test('Escape closes the command palette and restores focus', async ({ mockedPage
 
 test('clicking backdrop closes the palette', async ({ mockedPage: page }) => {
   await page.goto('/sessions');
+  await expect(page.getByRole('searchbox', { name: 'Search sessions' })).toBeVisible();
   const origin = page.getByRole('button', { name: 'Collapse navigation' });
   await origin.focus();
   await page.keyboard.press('Alt+Space');
@@ -83,10 +71,11 @@ test('clicking backdrop closes the palette', async ({ mockedPage: page }) => {
 });
 
 // ---------------------------------------------------------------------------
-// Helper to open palette programmatically for content tests
+// Helper to open palette via shortcuts for content tests
 // ---------------------------------------------------------------------------
 
 async function openPaletteStore(page: import('@playwright/test').Page, mode: 'command' | 'search' | 'project' = 'command') {
+  await expect(page.getByRole('searchbox', { name: 'Search sessions' })).toBeVisible();
   await page.locator('body').click();
   if (mode === 'search') {
     await page.keyboard.press('Alt+f');
@@ -169,6 +158,7 @@ test('selecting wt opens the worktree form modal', async ({ mockedPage: page }) 
     return route.fulfill({ status: 409, json: { error: 'Test submission' } });
   });
   await page.goto('/sessions');
+  await expect(page.getByRole('searchbox', { name: 'Search sessions' })).toBeVisible();
   await page.getByRole('button', { name: 'Collapse navigation' }).focus();
   await page.keyboard.press('Alt+Space');
   const input = page.getByRole('combobox', { name: 'Search commands and sessions' });
@@ -263,6 +253,7 @@ test('ArrowUp stays at first item when already at top', async ({ mockedPage: pag
 
 test('Enter commits IME text without activating the selected command', async ({ mockedPage: page }) => {
   await page.goto('/sessions');
+  await expect(page.getByRole('searchbox', { name: 'Search sessions' })).toBeVisible();
   await page.getByRole('button', { name: 'Collapse navigation' }).focus();
   await page.keyboard.press('Alt+Space');
   const input = page.getByRole('combobox', { name: 'Search commands and sessions' });
