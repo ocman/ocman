@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { CIState, PR } from '../../lib/upstreamApi';
+import type { PR } from '../../lib/upstreamApi';
 import { fetchPRChecks } from '../../lib/upstreamApi';
 import { prChecksCacheKey } from '../../lib/prChecksCache';
-import { CI_LABEL, usePRChecks } from '../../lib/usePRChecks';
+import { usePRChecks } from '../../lib/usePRChecks';
 import { usePRMergeability } from '../../lib/usePRMergeability';
 import type { ChecksState } from '../../lib/usePRChecks';
 import { ExpandableRow } from './ExpandableRow';
@@ -46,9 +46,6 @@ export function PRRow({ pr, directory, checksDirectory = directory ?? '', remote
   const loadChecks = (signal: AbortSignal, refresh: boolean) => fetchPRChecks({ dir: checksDirectory, remoteId, remote, sha, signal, refresh });
   const checks = usePRChecks(prChecksCacheKey(pr.host, pr.repo, sha), `${remoteId}\0${checksDirectory}\0${remote}\0${sha}`, visible && !!sha, loadChecks);
   const { mergeable, approved } = usePRMergeability(pr, checksDirectory, remoteId, remote, visible);
-  const active = pr.status === 'open' || pr.status === 'draft';
-  const unmergeable = active && (pr.status === 'draft' || mergeable === false);
-  const mergeLabel = active ? (unmergeable ? 'Not mergeable' : mergeable === true ? 'Mergeable' : 'Mergeability unknown') : undefined;
 
   // Cross-fork PRs share their head branch name with the user's
   // local tree by coincidence at best (different repo entirely), so
@@ -56,12 +53,7 @@ export function PRRow({ pr, directory, checksDirectory = directory ?? '', remote
   const isCurrentBranch =
     !pr.crossFork && !!currentBranch && pr.branch === currentBranch;
 
-  // The CI dot is always rendered for PRs (grey/unknown until the
-  // fetch, which starts once the row is visible, resolves). We can only *fetch* a status when the forge
-  // reported a head SHA, so gate the fetch — not the dot — on that.
-  // This keeps the indicator visible (and its absence meaningful)
-  // even when a forge omits the SHA.
-  const canFetchCI = !!pr.headSha;
+  const badgeChecks = sha && !checks.error ? checks : undefined;
 
   return (
     <ExpandableRow
@@ -83,10 +75,7 @@ export function PRRow({ pr, directory, checksDirectory = directory ?? '', remote
       crossFork={pr.crossFork}
       className={isCurrentBranch ? 'current-branch' : undefined}
       onVisibleChange={setVisible}
-      summaryStatus={<>
-        <PRStatusBadge status={pr.status} ci={checks.error || !canFetchCI ? undefined : checks.state} mergeable={mergeable} showLabel />
-        <CIDot state={canFetchCI ? checks.state : 'unknown'} prNumber={pr.number} mergeLabel={mergeLabel} approved={approved === true} />
-      </>}
+      summaryStatus={<PRStatusBadge status={pr.status} ci={badgeChecks?.state ?? 'unknown'} checks={badgeChecks?.checks} mergeable={mergeable} approved={approved} showLabel />}
       summarySuffix={<>
         {pr.sessions?.map(session => (
           <Link
@@ -113,25 +102,8 @@ export function PRRow({ pr, directory, checksDirectory = directory ?? '', remote
           Cross-fork PR — worktree launch will fetch the PR ref.
         </div>
       ) : undefined}
-      detailAfterBody={canFetchCI ? <CIChecks checks={checks} prNumber={pr.number} /> : undefined}
+      detailAfterBody={sha ? <CIChecks checks={checks} prNumber={pr.number} /> : undefined}
     />
-  );
-}
-
-function CIDot({ state, prNumber, mergeLabel, approved }: { state: CIState; prNumber: number; mergeLabel?: string; approved: boolean }) {
-  const label = [CI_LABEL[state], mergeLabel, approved ? 'Approved' : undefined].filter(Boolean).join(' · ');
-  return (
-    <span
-      className={`oc-upstream-ci-dot oc-upstream-ci-dot-${state}`}
-      title={label}
-      aria-label={label}
-      role="img"
-      data-testid={`pr-row-${prNumber}-ci`}
-    >
-      {approved && <svg className="oc-upstream-ci-approved" width="9" height="9" viewBox="0 0 12 12" aria-hidden="true" data-testid={`pr-row-${prNumber}-approved`}>
-        <path d="m2 6 3 3 5-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>}
-    </span>
   );
 }
 

@@ -35,7 +35,7 @@ describe('PRRow current-branch highlight', () => {
     const summary = screen.getByRole('button', { expanded: false });
     const author = screen.getByText('by dries');
     const current = screen.getByTestId('pr-row-42-current-branch');
-    const status = screen.getByRole('img', { name: 'PR status: Open' });
+    const status = screen.getByRole('img', { name: 'PR status: Open, No CI status' });
     const label = screen.getByText('bug');
     expect(label.compareDocumentPosition(current) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(label.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -134,21 +134,17 @@ describe('PRRow detail slots', () => {
 
 describe('PRRow merge status', () => {
   it.each([
-    [false, 'open', true, 'Not mergeable'],
-    [true, 'open', false, 'Mergeable'],
-    [undefined, 'open', false, 'Mergeability unknown'],
-    [true, 'draft', true, 'Not mergeable'],
-    [false, 'merged', false, undefined],
-    [false, 'closed', false, undefined],
-  ] as const)('renders mergeable=%s status=%s', (mergeable, status, slashed, label) => {
+    [false, 'open', true],
+    [true, 'open', false],
+    [undefined, 'open', false],
+    [true, 'draft', false],
+    [false, 'merged', false],
+    [false, 'closed', false],
+  ] as const)('renders mergeable=%s status=%s', (mergeable, status, slashed) => {
     render(<PRRow pr={makePR({ mergeable, status })} directory="/repo" remoteId="local" remote="origin" />);
-    const dot = screen.getByTestId('pr-row-42-ci');
     const badge = screen.getByRole('img', { name: /^PR status:/ });
-    expect(badge.getAttribute('aria-label')?.includes('Not mergeable')).toBe(slashed);
-    if (label) {
-      expect(dot.getAttribute('aria-label')).toContain(label);
-      expect(dot.getAttribute('title')).toContain(label);
-    }
+    expect(badge.querySelector('[data-slashed]') !== null).toBe(slashed);
+    expect(badge.getAttribute('title')?.includes('Not mergeable')).toBe(slashed);
   });
 });
 
@@ -185,11 +181,11 @@ describe('PRRow CI build-status indicator', () => {
   const success = { state: 'success' as const, checks: [{ name: 'build', state: 'success' as const }] };
   const pending = { state: 'pending' as const, checks: [{ name: 'build', state: 'pending' as const }] };
 
-  it('renders a neutral CI dot and never fetches without a head SHA', () => {
+  it('shows no CI status and never fetches without a head SHA', () => {
     const spy = vi.spyOn(api, 'fetchPRChecks');
     render(<PRRow pr={makePR()} directory="/repo" remoteId="local" remote="origin" />);
     show(true);
-    expect(screen.getByTestId('pr-row-42-ci').className).toContain('oc-upstream-ci-dot-unknown');
+    expect(screen.getByRole('img', { name: /No CI status/ })).toBeVisible();
     expect(spy).not.toHaveBeenCalled();
   });
 
@@ -198,10 +194,10 @@ describe('PRRow CI build-status indicator', () => {
     render(<PRRow pr={makePR({ headSha: 'abc123' })} directory="/repo" remoteId="local" remote="origin" />);
     expect(spy).not.toHaveBeenCalled();
     expect(api.fetchPRMergeability).not.toHaveBeenCalled();
-    expect(screen.getByTestId('pr-row-42-ci').className).toContain('oc-upstream-ci-dot-unknown');
+    expect(screen.getByRole('img', { name: /No CI status/ })).toBeVisible();
 
     show(true);
-    await waitFor(() => expect(screen.getByTestId('pr-row-42-ci').className).toContain('oc-upstream-ci-dot-success'));
+    expect(await screen.findByRole('img', { name: /All checks passed/ })).toBeVisible();
     expect(spy).toHaveBeenCalledWith(expect.objectContaining({ dir: '/repo', remote: 'origin', sha: 'abc123' }));
     expect(screen.getByRole('button', { expanded: false })).toBeInTheDocument();
     expect(api.fetchPRMergeability).toHaveBeenCalledTimes(1);
@@ -229,7 +225,7 @@ describe('PRRow CI build-status indicator', () => {
     resetPRChecksMemoryForTest();
     render(<PRRow pr={makePR({ headSha: 'abc123' })} directory="/repo" remoteId="local" remote="origin" />);
     show(true);
-    await waitFor(() => expect(screen.getByTestId('pr-row-42-ci').className).toContain('oc-upstream-ci-dot-success'));
+    expect(await screen.findByRole('img', { name: /All checks passed/ })).toBeVisible();
     expect(spy).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { expanded: false }));
@@ -245,13 +241,13 @@ describe('PRRow CI build-status indicator', () => {
     show(true);
     await act(async () => {});
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('pr-row-42-ci').className).toContain('oc-upstream-ci-dot-pending');
+    expect(screen.getByRole('img', { name: /Checks running/ })).toBeVisible();
     expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ refresh: false }));
     expect(getCachedPRChecks(prChecksCacheKey('example.com', 'dries/ocman', 'abc123'))).toBeUndefined();
 
     await act(async () => { await vi.advanceTimersByTimeAsync(CI_POLL_MS); });
     expect(spy).toHaveBeenCalledTimes(2);
-    expect(screen.getByTestId('pr-row-42-ci').className).toContain('oc-upstream-ci-dot-success');
+    expect(screen.getByRole('img', { name: /All checks passed/ })).toBeVisible();
     // Polling never forces the server cache; only a Refresh click does.
     expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ refresh: false }));
     expect(getCachedPRChecks(prChecksCacheKey('example.com', 'dries/ocman', 'abc123'))?.state).toBe('success');
@@ -289,7 +285,7 @@ describe('PRRow CI build-status indicator', () => {
 
     await act(async () => { await vi.advanceTimersByTimeAsync(CI_POLL_MS); });
     expect(spy).toHaveBeenCalledTimes(2);
-    expect(screen.getByTestId('pr-row-42-ci').className).toContain('oc-upstream-ci-dot-failure');
+    expect(screen.getByRole('img', { name: /Some checks failed/ })).toBeVisible();
     expect(getCachedPRChecks(prChecksCacheKey('example.com', 'dries/ocman', 'abc123'))?.state).toBe('failure');
   });
 
@@ -298,12 +294,12 @@ describe('PRRow CI build-status indicator', () => {
     const spy = vi.spyOn(api, 'fetchPRChecks').mockResolvedValueOnce(success).mockResolvedValueOnce(failed);
     const first = render(<PRRow pr={makePR({ headSha: 'abc123' })} directory="/repo" remoteId="local" remote="origin" />);
     show(true);
-    await waitFor(() => expect(screen.getByTestId('pr-row-42-ci').className).toContain('oc-upstream-ci-dot-success'));
+    expect(await screen.findByRole('img', { name: /All checks passed/ })).toBeVisible();
     first.unmount();
 
     render(<PRRow pr={makePR({ headSha: 'abc123', host: 'code.example' })} directory="/repo" remoteId="local" remote="mirror" />);
     show(true);
-    await waitFor(() => expect(screen.getByTestId('pr-row-42-ci').className).toContain('oc-upstream-ci-dot-failure'));
+    expect(await screen.findByRole('img', { name: /Some checks failed/ })).toBeVisible();
     expect(spy).toHaveBeenCalledTimes(2);
   });
 
@@ -318,7 +314,7 @@ describe('PRRow CI build-status indicator', () => {
     show(false);
     await act(async () => { await vi.advanceTimersByTimeAsync(CI_POLL_MS * 3); });
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('pr-row-42-ci').className).toContain('oc-upstream-ci-dot-pending');
+    expect(screen.getByRole('img', { name: /Checks running/ })).toBeVisible();
 
     show(true);
     await act(async () => {});

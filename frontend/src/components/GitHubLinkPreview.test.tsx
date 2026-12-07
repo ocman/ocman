@@ -91,24 +91,26 @@ it('shows GitLab merge request lifecycle state without loading PR checks', async
 });
 
 it.each([
-  { state: 'pending', mergeable: null, label: 'PR status: Open, Checks running' },
-  { state: 'failure', mergeable: false, label: 'PR status: Open, Some checks failed, Not mergeable' },
-])('shows $label when CI is $state', async ({ state, mergeable, label }) => {
+  { status: 'Open', state: 'pending', running: true, mergeable: null, approved: false, label: 'PR status: Open, Checks running' },
+  { status: 'Open', state: 'failure', running: false, mergeable: false, approved: true, label: 'PR status: Open, Some checks failed, Not mergeable, Approved' },
+  { status: 'Open', state: 'failure', running: true, mergeable: null, approved: false, label: 'PR status: Open, Checks running, Some checks failed' },
+  { status: 'Draft', state: 'success', running: false, mergeable: false, approved: false, label: 'PR status: Draft, Not mergeable' },
+])('shows $label when CI is $state', async ({ status, state, running, mergeable, approved, label }) => {
   const { useUiStore } = await import('../lib/uiStore');
   useUiStore.setState({ showLinkPreviewCards: false });
-  const open = { ...pr, status: 'Open', headSha: 'abc123' };
+  const pull = { ...pr, status, headSha: 'abc123' };
   const originalFetch = fetchMock.getMockImplementation() as (url: string) => Promise<Response>;
   fetchMock.mockImplementation((url: string, init?: RequestInit) => {
     if (!url.startsWith('/api/previews/resolve')) return originalFetch(url);
     const body = JSON.parse(String(init?.body));
     const resolve = (req: typeof body) => ({ previews: [req.checksSha
-      ? { ...open, checks: { state, checks: [{ name: 'build', state }] } }
-      : req.prStatus ? { ...open, prStatus: { mergeable, approved: false } }
-        : open] });
+      ? { ...pull, checks: { state, checks: [{ name: 'lint', state }, ...(running ? [{ name: 'build', state: 'pending' }] : [])] } }
+      : req.prStatus ? { ...pull, prStatus: { mergeable, approved } }
+        : pull] });
     return Promise.resolve(jsonResponse(body.requests ? { results: body.requests.map(resolve) } : resolve(body)));
   });
   const { MarkdownText } = await import('./assistant/MarkdownText');
-  render(<MarkdownText text={open.url!} />);
+  render(<MarkdownText text={pull.url!} />);
   expect(await screen.findByRole('img', { name: label })).toBeVisible();
 });
 
@@ -186,6 +188,7 @@ it('updates a manually refreshed open PR when live checks and review status sett
   await act(async () => vi.advanceTimersByTimeAsync(10));
   expect(screen.getByLabelText('All checks passed')).toBeInTheDocument();
   expect(screen.getByText('Approved')).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: 'PR status: Open, Approved' })).toBeVisible();
 
   checks = 'pending';
   mergeable = null;

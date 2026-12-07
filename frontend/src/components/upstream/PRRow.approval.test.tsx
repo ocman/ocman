@@ -13,21 +13,16 @@ describe('PRRow approval indicator', () => {
   it.each([true, false, null, undefined])('shows a checkmark only for confirmed approval %s', (approved) => {
     vi.mocked(usePRMergeability).mockReturnValue({ mergeable: true, approved });
     render(<PRRow pr={pr} directory="/repo" remoteId="local" remote="origin" />);
-    const dot = screen.getByTestId('pr-row-42-ci');
-    expect(screen.queryByTestId('pr-row-42-approved') !== null).toBe(approved === true);
-    expect(dot.getAttribute('aria-label')?.includes('Approved')).toBe(approved === true);
-    expect(dot.getAttribute('title')?.includes('Approved')).toBe(approved === true);
-    if (approved) {
-      expect(dot).toContainElement(screen.getByTestId('pr-row-42-approved'));
-      expect(screen.getByTestId('pr-row-42-approved')).toHaveAttribute('aria-hidden', 'true');
-    }
+    const badge = screen.getByRole('img', { name: approved === true ? 'PR status: Open, No CI status, Approved' : 'PR status: Open, No CI status' });
+    expect(badge.querySelector('svg') !== null).toBe(approved === true);
+    expect(screen.getAllByRole('img')).toEqual([badge]);
   });
 
   it('keeps the unmergeable slash when an approved PR has conflicts', () => {
     vi.mocked(usePRMergeability).mockReturnValue({ mergeable: false, approved: true });
     render(<PRRow pr={pr} directory="/repo" remoteId="local" remote="origin" />);
-    expect(screen.getByRole('img', { name: /PR status: Open.*Not mergeable/ })).toBeVisible();
-    expect(screen.getByTestId('pr-row-42-ci').getAttribute('aria-label')).toContain('Not mergeable · Approved');
-    expect(screen.getByTestId('pr-row-42-approved')).toBeInTheDocument();
+    const badge = screen.getByRole('img', { name: 'PR status: Open, No CI status, Not mergeable, Approved' });
+    expect(badge).toBeVisible();
+    expect(badge.querySelector('[data-slashed] svg')).toHaveAttribute('aria-hidden', 'true');
   });
 });

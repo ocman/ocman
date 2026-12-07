@@ -55,8 +55,14 @@ as a compact link by default or a fallback-style card when full cards are on.
 
 PR badges are green for open or draft, purple for merged, and grey for closed.
 An open or draft PR's badge turns yellow while CI is running and red if checks
-fail. GitLab merge request badges show lifecycle state without loading CI.
-A strike-through marks drafts and PRs the forge reports as not mergeable.
+fail. Drafts keep their pencil icon in every color. GitLab merge request badges
+show lifecycle state without loading CI.
+A diagonal slash means the forge reports that the PR isn't mergeable, for
+example because of a merge conflict. Being a draft or failing a check does not
+add the slash on its own. If some checks have failed and others are still
+running, the badge stays yellow and its tooltip reports both.
+A small green checkmark in the icon's bottom-right corner marks confirmed
+review approval, even when the PR isn't mergeable.
 
 GitHub and Forgejo PR cards also show CI details for the PR's head commit.
 They update the sidebar's repository-and-SHA cache, but revalidate completed

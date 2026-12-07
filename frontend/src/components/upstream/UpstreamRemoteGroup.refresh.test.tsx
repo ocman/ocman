@@ -34,7 +34,7 @@ it('keeps an expanded PR row and its CI status mounted through list and checks r
     registerRefresh={(fn) => { refresh = fn; return () => {}; }} />);
   const row = await screen.findByTestId('pr-row-7');
   const badge = await screen.findByRole('img', { name: /All checks passed/ });
-  await waitFor(() => expect(badge).toHaveAttribute('aria-label', 'All checks passed · Mergeable'));
+  expect(badge).toHaveAccessibleName('PR status: Open, All checks passed');
   fireEvent.click(screen.getByRole('button', { expanded: false }));
   const details = screen.getByTestId('pr-detail-7');
   act(() => { clearPRChecksCache(); refresh(); });
@@ -51,5 +51,5 @@ it('keeps an expanded PR row and its CI status mounted through list and checks r
   expect(screen.getByRole('img', { name: /All checks passed/ })).toBe(badge);
   expect(await screen.findByText('Updated change')).toBeInTheDocument();
   await act(async () => finishChecks({ state: 'failure', checks: [{ name: 'build', state: 'failure' }] }));
-  expect(screen.getByRole('img', { name: /^Some checks failed/ })).toBe(badge);
+  expect(screen.getByRole('img', { name: /^PR status: Open, Some checks failed/ })).toBe(badge);
 });

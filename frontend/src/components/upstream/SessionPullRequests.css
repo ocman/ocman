@@ -7,7 +7,6 @@
 .oc-session-pr > a { font-weight: 600; overflow-wrap: anywhere; }
 .oc-session-pr-meta { color: var(--text-dim); }
 .oc-session-pr-statuses { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 11px; }
-.oc-session-pr-checks { display: inline-flex; align-items: center; gap: 5px; }
 .oc-session-pr-watch { color: var(--text-dim); }
 .oc-session-pr-watch.watching { color: var(--accent); }
 .oc-session-pr-link { display: grid; gap: 16px; }

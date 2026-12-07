@@ -34,5 +34,5 @@ export function usePreviewCI(preview: PreviewResult, owner: string, refreshOnMou
   const state = failed ? 'unknown' : saved?.state ?? checks.state;
   const label = !saved && checks.loading && !checks.loaded ? 'Loading checks…' : failed ? 'Failed to load checks' : CI_LABEL[state];
   const icon = failed ? 'bi-exclamation-circle' : state === 'success' ? 'bi-check-circle' : state === 'failure' ? 'bi-x-circle' : state === 'pending' ? 'bi-circle-half' : 'bi-question-circle';
-  return { ref, visible, state, label, icon };
+  return { ref, visible, state, label, icon, checks: failed ? undefined : saved?.checks ?? checks.checks };
 }

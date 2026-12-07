@@ -14,23 +14,52 @@
   content: "\2060";
 }
 
-.glyph > i::before {
-  display: inline;
-  vertical-align: baseline;
-}
-
 :is(.badge, .inline)[data-pr-tone="open"], :is(.badge, .inline)[data-pr-tone="draft"] { color: var(--gh-green); }
 :is(.badge, .inline)[data-pr-tone="merged"] { color: var(--mauve); }
 :is(.badge, .inline)[data-pr-tone="pending"] { color: var(--yellow); }
 :is(.badge, .inline)[data-pr-tone="failure"] { color: var(--gh-red); }
 
-.label { margin-inline-start: 0.35em; }
-.glyph[data-blocked] { position: relative; }
+:is(.badge, .inline):has(> .label) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+}
 
-.glyph[data-blocked]::before {
+.approval {
+  position: absolute;
+  inset-block-end: -0.16em;
+  inset-inline-end: -0.16em;
+  width: 0.64em;
+  height: 0.64em;
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--accent2);
+  pointer-events: none;
+}
+
+/* Anchor the slash and checkmark to the icon's box, not the text line. */
+.glyph {
+  display: inline-grid;
+  position: relative;
+}
+
+.glyph > i { display: grid; }
+
+.inline .glyph,
+.inline .glyph > i,
+.inline .glyph > i::before { display: inline; }
+
+.inline .glyph {
+  font-family: bootstrap-icons, sans-serif;
+}
+
+.inline .glyph > i::before { vertical-align: baseline; }
+
+.glyph[data-slashed]::before {
   content: "";
   position: absolute;
   inset-inline: 0;
   inset-block-start: 50%;
   border-block-start: 2px solid currentcolor;
+  transform: translateY(-50%) rotate(45deg);
 }

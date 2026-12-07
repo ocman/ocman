@@ -7,7 +7,6 @@
 .oc-upstream-ci-dot-failure { background: var(--danger); }
 .oc-upstream-ci-dot-pending { background: var(--warning); }
 .oc-upstream-ci-dot-unknown { background: color-mix(in srgb, var(--text-dim) 50%, transparent); }
-.oc-upstream-ci-approved { position: absolute; right: -4px; bottom: -4px; z-index: 1; color: var(--accent2); }
 .oc-upstream-ci-checks { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-family: 'SF Mono', Consolas, monospace; font-size: 11px; }
 .oc-upstream-ci-loading, .oc-upstream-ci-empty, .oc-upstream-ci-error { margin: 8px 0; font-family: 'SF Mono', Consolas, monospace; font-size: 11px; color: var(--text-dim); }
 .oc-upstream-ci-error { color: var(--danger); }

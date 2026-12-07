@@ -9,11 +9,12 @@ vi.mock('../../lib/usePRChecks', async (original) => ({ ...await original<typeof
 vi.mock('../../lib/prWorkflowApi', () => ({ prWorkflowApi: { checks: vi.fn() } }));
 const link = { platform: 'r-box:opencode', sessionId: 's1', remote: { host: 'code.example.com', repo: 'other/repo', remote: '' }, remoteId: 'box', directory: '/repo', number: 42, watching: true, pr: { status: 'open', headSha: 'abcdef' } } as PRLink;
 beforeEach(() => { vi.mocked(usePRChecks).mockReturnValue({ state: 'failure', checks: [], loaded: true, loading: false, error: false }); });
-it.each(['open', 'draft', 'merged', 'closed'] as const)('uses the shared %s badge and a colored check indicator', (status) => {
+it.each(['open', 'draft', 'merged', 'closed'] as const)('uses one shared status badge for a %s PR', (status) => {
   render(<LinkedPRStatus link={{ ...link, pr: { ...link.pr, status } }} />);
-  const expected = { open: 'Open, Some checks failed', draft: 'Draft, Some checks failed, Not mergeable', merged: 'Merged', closed: 'Closed' }[status];
-  expect(screen.getByRole('img', { name: `PR status: ${expected}` })).toBeVisible();
-  expect(screen.getByRole('img', { name: 'Checks failed' })).toHaveClass('oc-upstream-ci-dot-failure');
+  const expected = { open: 'Open, Some checks failed', draft: 'Draft, Some checks failed', merged: 'Merged', closed: 'Closed' }[status];
+  const badge = screen.getByRole('img', { name: `PR status: ${expected}` });
+  expect(badge).toBeVisible();
+  expect(screen.getAllByRole('img')).toEqual([badge]);
   expect(screen.getByText('Watching', { exact: true })).toHaveClass('watching');
 });
 it('reuses the owner-qualified shared check query and supports missing SHAs', () => {
@@ -27,11 +28,12 @@ it('reuses the owner-qualified shared check query and supports missing SHAs', ()
 });
 it('does not turn an unreadable check result into a red failure', () => {
   vi.mocked(usePRChecks).mockReturnValue({ state: 'failure', checks: [], loaded: true, loading: false, error: true }); render(<LinkedPRStatus link={link} />);
-  expect(screen.getByRole('img', { name: 'Could not load checks' })).toHaveClass('oc-upstream-ci-dot-unknown');
+  expect(screen.getByText('Could not load checks')).toBeVisible();
+  expect(screen.getByRole('img', { name: 'PR status: Open' })).toHaveAttribute('data-pr-tone', 'open');
 });
 it('names loading checks without implying they passed', () => {
   vi.mocked(usePRChecks).mockReturnValue({ state: 'unknown', checks: [], loaded: false, loading: true, error: false }); render(<LinkedPRStatus link={link} />);
-  expect(screen.getByRole('img', { name: 'Loading checks…' })).toBeInTheDocument();
+  expect(screen.getByText('Loading checks…')).toBeVisible();
 });
 it('offers merge only for an open, mergeable PR with green checks and disables duplicate submissions', () => {
   vi.mocked(usePRChecks).mockReturnValue({ state: 'success', checks: [], loaded: true, loading: false, error: false });
