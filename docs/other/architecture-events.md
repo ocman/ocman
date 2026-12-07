@@ -68,10 +68,13 @@ sequenceDiagram
     A->>I: persist owner-local commit observations / MCP inbox send
     A->>I: create permission Inbox item; archive on resolution
     Q->>I: commit run outcome and Routine Inbox notification
-    I-->>S: local state or owner-routed remote RPC
-    B->>S: REST Inbox list/read/archive and session permission reply
-    S-->>B: categorized Inbox JSON with owner-local metadata titles
-    E-->>B: SSE (ocman.inbox.changed); polling fallback
+    B->>S: GET /api/events on connect or reconnect
+    S->>E: subscribe before sending Inbox reconciliation hint
+    E-->>B: SSE (ocman.inbox.changed) on connect and changes
+    B->>S: GET /api/inbox with If-None-Match when available; 10 s polling fallback
+    S->>I: read current local state or owner-routed remote RPC
+    S-->>B: current categorized JSON or 304 (reuse previous body)
+    B->>S: REST Inbox mutations and session permission replies
     Note over B,S: inbox/notify event bursts coalesce;<br/>in-flight requests finish before one follow-up
     Note over S,E: queue snapshot invalidations coalesce;<br/>one owner-local read runs at a time
     B->>S: GET draft recovery before mounting composer
@@ -104,7 +107,12 @@ sequenceDiagram
   pending. Closed mobile drawers pause these reads without clearing known labels.
 - Inbox titles are indexed session-metadata reads on the owning machine,
   including native children. Remote owners enrich the existing Inbox RPC;
-  the hub does not fetch a session list or transcript for a title. Notify
+  the hub does not fetch a session list or transcript for a title. The app event
+  stream subscribes before sending an Inbox reconciliation hint on each connect,
+  so updates racing the snapshot can trigger a follow-up read. Each read checks
+  current owner state. A matching validator returns 304 and reuses the previous
+  body in browser memory; otherwise the hub sends current JSON. The 10-second
+  poll still covers missed hints and writes that don't publish them. Notify
   snapshots carry owner-qualified prompt request IDs so a resolution received
   mid-fetch clears only that request, including a child's prompt surfaced on
   an ancestor. Periodic polling pauses in hidden tabs, but event refreshes

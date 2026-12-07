@@ -27,6 +27,11 @@ async function sample(ownerCount, browser) {
   let count = 1;
   let remoteOnline = true;
   let latency = 0;
+  let reopenedAt = 0;
+  let lastInboxRead = 0;
+  let preReconnectRead = 0;
+  let firstReconnectRead = 0;
+  let awaitingReconnect = false;
   const totals = {};
   const tally = (path, requests, bytes) => {
     if (!measure) return;
@@ -48,6 +53,12 @@ async function sample(ownerCount, browser) {
     const path = url.pathname;
     const owner = url.searchParams.get('ownerId');
     if (path === '/api/events' && connected) {
+      if (awaitingReconnect) {
+        awaitingReconnect = false;
+        reopenedAt = performance.now();
+        preReconnectRead = lastInboxRead;
+        delete items[2].readAt;
+      }
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
       res.flushHeaders();
       if (!legacy) res.write('event: ocman.inbox.changed\ndata: {}\n\n');
@@ -57,6 +68,10 @@ async function sample(ownerCount, browser) {
       return;
     }
     if (path.startsWith('/api/')) {
+      if (path === '/api/inbox') {
+        lastInboxRead = performance.now();
+        if (reopenedAt && !firstReconnectRead) firstReconnectRead = lastInboxRead;
+      }
       const payload = {
         '/api/events': {},
         '/api/auth/me': { authenticated: true, authRequired: false },
@@ -130,7 +145,7 @@ async function sample(ownerCount, browser) {
     badgeHeartbeat = setInterval(badgePulse, 1000);
     async function visible(label, locator, mutate) {
       const start = performance.now();
-      mutate();
+      await mutate();
       await locator.waitFor({ timeout: 15_000 });
       console.log(JSON.stringify({ ownerCount, scenario: label, ms: Math.round(performance.now() - start) }));
     }
@@ -144,10 +159,18 @@ async function sample(ownerCount, browser) {
     connected = false;
     for (const stream of streams) stream.end();
     await visible('inbox without stream', page.getByRole('link', { name: 'Inbox, 2 unread messages' }), () => { delete items[1].readAt; });
-    await visible('reconnect after unannounced change', page.getByRole('link', { name: 'Inbox, 3 unread messages' }), () => {
-      delete items[2].readAt;
+    await visible('reconnect after unannounced change', page.getByRole('link', { name: 'Inbox, 3 unread messages' }), async () => {
+      awaitingReconnect = true;
       connected = true;
+      // Reopen just after the disconnected poll above, rather than let
+      // exponential backoff run into the next scheduled Inbox poll.
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
     });
+    const sinceLastRead = firstReconnectRead - preReconnectRead;
+    if (!reopenedAt || !firstReconnectRead || (!legacy && sinceLastRead >= 9_000)) {
+      throw new Error('Inbox result did not come from a read before the next fallback poll');
+    }
+    console.log(JSON.stringify({ ownerCount, scenario: 'new stream to Inbox GET', ms: Math.round(firstReconnectRead - reopenedAt), sinceLastReadMs: Math.round(sinceLastRead) }));
     latency = 400;
     measure = true;
     await visible('events overlapping a slow inbox read', page.getByRole('link', { name: 'Inbox, 4 unread messages' }), () => {
