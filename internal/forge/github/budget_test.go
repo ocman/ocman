@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ocman/ocman/internal/forge"
@@ -199,6 +200,48 @@ func TestRefreshClickAndAutoRefreshLimits(t *testing.T) {
 type budgetRoundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f budgetRoundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestRevalidationDoesNotReuseOlderInFlightRead(t *testing.T) {
+	credential := t.TempDir() // A distinct budget gate for each synctest bubble.
+	synctest.Test(t, func(t *testing.T) {
+		observedOld := make(chan struct{})
+		releaseOld := make(chan struct{})
+		calls := 0
+		transport := budgetRoundTripFunc(func(*http.Request) (*http.Response, error) {
+			calls++
+			sha := "new"
+			if calls == 1 {
+				sha = "old"
+				close(observedOld)
+				<-releaseOld
+			}
+			body := fmt.Sprintf(`{"number":1,"state":"open","head":{"sha":%q}}`, sha)
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+		})
+		c := NewWithCredentials("https://overlap.example", credential, &http.Client{Transport: transport})
+		oldDone := make(chan struct{})
+		go func() {
+			defer close(oldDone)
+			if pr, err := c.LookupPR(WithCache(t.Context()), "o/r", 1); err != nil || pr.HeadSHA != "old" {
+				t.Errorf("first lookup: head=%q, err=%v", pr.HeadSHA, err)
+			}
+		}()
+		<-observedOld
+		time.Sleep(time.Second)
+		revalidated := make(chan struct{})
+		go func() {
+			defer close(revalidated)
+			if pr, err := c.LookupPR(WithRevalidation(t.Context()), "o/r", 1); err != nil || pr.HeadSHA != "new" {
+				t.Errorf("revalidation: head=%q, err=%v; want new", pr.HeadSHA, err)
+			}
+		}()
+		synctest.Wait() // The newer read is waiting on the same credential gate.
+		time.Sleep(time.Second)
+		close(releaseOld)
+		<-oldDone
+		<-revalidated
+	})
+}
 
 func TestQuotaProbePreservesHalfAlreadyUsed(t *testing.T) {
 	for _, remaining := range []int{2, 3} {

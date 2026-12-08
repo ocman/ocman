@@ -168,15 +168,17 @@ func (t budgetTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	read := req.Method == http.MethodGet && req.Context().Value(cacheKey{}) == true
 	hit = hit && read
 	refresh := req.Context().Value(refreshKey{}) == true
+	revalidate := req.Context().Value(revalidateKey{}) == true
 	if hit {
 		switch {
-		case cached.at.After(started): // a concurrent caller just fetched it
+		case !revalidate && cached.at.After(started): // a concurrent caller just fetched it
+			// Strict revalidation cannot tell when that caller observed the head.
 			return cached.response(req), nil
 		case refresh:
 			if !take(&b.clickStart, &b.clicks, now, time.Minute, clicksPerMinute) {
 				return cached.stale(req, b.clickStart.Add(time.Minute)), nil
 			}
-		case req.Context().Value(revalidateKey{}) != true && now.Sub(cached.at) < cacheTTL:
+		case !revalidate && now.Sub(cached.at) < cacheTTL:
 			return cached.response(req), nil
 		default:
 			if !take(&b.autoStart, &b.autos, now, time.Hour, autoRefreshesPerHour) {
