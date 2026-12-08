@@ -99,9 +99,8 @@ func TestConversationAttentionNoticeIgnoresUnmappedSession(t *testing.T) {
 	// than posted under a key that would collide with the next one.
 	f.s.conversationPromptNeedsUser("opencode", "ses-chat", "permission", "")
 
-	time.Sleep(200 * time.Millisecond)
-	if got := f.countThread("in ocman"); got != 0 {
-		t.Fatalf("unrelated prompts posted %d notices: %q", got, f.replies())
+	if got := f.backlog(t); got.Pending != 0 || got.Dead != 0 {
+		t.Fatalf("unrelated prompts changed the durable outbox: %+v", got)
 	}
 }
 

@@ -3,6 +3,7 @@ package pluginsmod
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -12,6 +13,47 @@ import (
 	"github.com/ocman/ocman/internal/state"
 	plugins "github.com/ocman/ocman/sdk/protocol"
 )
+
+func TestConversationPumpPassesPausedHeads(t *testing.T) {
+	db := openStore(t)
+	m := NewModule(Deps{Store: db})
+	const enabled, paused = "org.example.active", "org.example.paused"
+	registerOutboxPlugin(t, db, enabled, true)
+	registerOutboxPlugin(t, db, paused, false)
+	for i := range outboxDeliveryBatch {
+		appendOutboxRows(t, m, paused, fmt.Sprintf("thread-%d", i), fmt.Sprintf("turn-%d", i))
+	}
+	want, _ := appendOutboxRows(t, m, enabled, "ready", "ready-turn")
+	var got []int64
+	m.conversationOutbox.enqueue = func(d state.PluginConversationDelivery) { got = append(got, d.ID) }
+	m.conversationOutbox.pump(t.Context())
+	if !slices.Equal(got, []int64{want}) {
+		t.Fatalf("admitted %v, want only conversation %d behind paused page", got, want)
+	}
+}
+
+func TestOutboxKeepsKnownDeadlineOnLaterPageError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		due := time.Now().Add(time.Second)
+		rows := make([]pumpRow, outboxDeliveryBatch)
+		for i := range rows {
+			rows[i] = pumpRow{int64(i + 1), "plugin"}
+		}
+		o := &outbox[pumpRow]{
+			page: func(_ context.Context, after int64, _ int, _ int64) ([]pumpRow, error) {
+				if after == 0 {
+					return rows, nil
+				}
+				return nil, errors.New("fixture page error")
+			},
+			row:     func(r pumpRow) (int64, string, int64) { return r.id, r.plugin, due.UnixMilli() },
+			allowed: func(context.Context, string) (bool, error) { return true, nil },
+		}
+		if got := o.pump(t.Context()); !got.Equal(due) {
+			t.Fatalf("next wake %s, want known deadline %s", got, due)
+		}
+	})
+}
 
 type pumpRow struct {
 	id     int64

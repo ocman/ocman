@@ -326,7 +326,6 @@ func (f *sessionFixture) ruleRequests() []platforms.SetPermissionRulesRequest {
 // repeats.
 func TestPluginSessionRunAndCompletion(t *testing.T) {
 	f := newSessionFixture(t)
-	runPluginsModule(t, f.s)
 	ctx := t.Context()
 	rules := []platforms.PermissionRule{{Permission: "bash", Pattern: "*", Action: "deny"}}
 	rulesJSON, err := json.Marshal(rules)
@@ -380,6 +379,10 @@ func TestPluginSessionRunAndCompletion(t *testing.T) {
 	// The completed turn reaches the plugin exactly once, with the sessionId
 	// the run started and the newest assistant text only.
 	f.s.replyToSession(ctx, "opencode", "ses-run-1")
+	if has, err := pluginsmod.NewStore(f.s.stateDB).HasPluginSessionCompletion(ctx, sessionPluginDescription().ID, "ses-run-1:m2"); err != nil || !has {
+		t.Fatalf("idle callback did not queue the completion: %v %v", has, err)
+	}
+	runPluginsModule(t, f.s)
 	f.awaitRecord(t, "completed\tses-run-1\tsess-out:1\tanswer\n")
 	// A repeated idle edge for the same turn (and a reconciliation pass over
 	// the durable mapping) appends nothing.

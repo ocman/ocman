@@ -95,7 +95,10 @@ func (o *outbox[T]) pump(ctx context.Context) time.Time {
 			if ctx.Err() == nil {
 				log.WithError(err).WithField("outbox", o.name).Warn("reading plugin delivery heads")
 			}
-			return recovery
+			if recovery.Before(next) {
+				return recovery
+			}
+			return next
 		}
 		for _, row := range rows {
 			id, pluginID, deadline := o.row(row)
