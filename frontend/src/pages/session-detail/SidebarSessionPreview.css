@@ -90,6 +90,5 @@ a.session-preview-pr-title {
 }
 
 .session-preview-pr-status {
-  color: var(--subtext0);
-  text-transform: capitalize;
+  max-width: 55%;
 }

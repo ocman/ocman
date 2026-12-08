@@ -7,6 +7,7 @@ import { Tooltip } from '../../components/Tooltip';
 import type { Session } from '../../lib/api';
 import { formatExactDate } from '../../lib/format';
 import { prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
+import { useLinkedPRChecks } from '../../lib/useLinkedPRChecks';
 import './SidebarSessionPreview.css';
 
 const PREVIEW_DELAY_MS = 350;
@@ -59,6 +60,17 @@ function PreviewPRTitle({ number, pr }: PRLink) {
   return <a className="session-preview-pr-title" href={pr.url} target="_blank" rel="noopener noreferrer">{title}</a>;
 }
 
+function PreviewPRRow({ link, current }: { link: PRLink; current: boolean }) {
+  const checks = useLinkedPRChecks(link, current);
+  return <li>
+    <PreviewPRTitle {...link} />
+    <span className="session-preview-pr-status">
+      <PRStatusBadge status={link.pr.status} ci={checks.loaded ? checks.state : undefined}
+        checks={checks.checks} checkError={checks.error} mergeable={link.pr.mergeable} showLabel showCheckLabel />
+    </span>
+  </li>;
+}
+
 function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>) {
   const saved = useQuery({
     queryKey: ['sidebar-session-preview-prs', platform, id],
@@ -87,12 +99,8 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
     {links.length > 0 && <ul>
       {visible.map(savedLink => {
         const key = prKey(savedLink);
-        const link = latest.get(key) ?? savedLink;
-        return <li key={key}>
-          <PRStatusBadge status={link.pr.status} mergeable={link.pr.mergeable} />
-          <PreviewPRTitle {...link} />
-          <span className="session-preview-pr-status">{link.pr.status}</span>
-        </li>;
+        const link = latest.get(key);
+        return <PreviewPRRow key={key} link={link ?? savedLink} current={!!link} />;
       })}
       {links.length > MAX_PREVIEW_PRS && <li>+{links.length - MAX_PREVIEW_PRS} more in the session</li>}
     </ul>}

@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { LinkedPRStatus } from '../../components/upstream/LinkedPRStatus';
 import { api, type Session } from '../../lib/api';
 import { prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
 import { SidebarSessionRow } from './SidebarSessionRow';
@@ -142,7 +143,7 @@ it.each([false, true])('shows session details before loading linked PRs (unsent 
   const items = card.getAllByRole('listitem');
   for (const [index, status] of ['Merged', 'Open', 'Draft', 'Closed'].entries()) {
     expect(within(items[index]).getByRole('img', { name: `PR status: ${status}` })).toBeVisible();
-    expect(within(items[index]).getByText(statuses[index])).toBeVisible();
+    expect(within(items[index]).getByText(status)).toBeVisible();
   }
   expect(card.getByText('+1 more in the session')).toBeVisible();
   expect(prWorkflowApi.metadata).toHaveBeenCalledExactlyOnceWith('preview', 'r-box:opencode', expect.any(AbortSignal), 4);
@@ -163,6 +164,44 @@ const savedLink = {
   number: 42, pr: { title: 'Ship the fix', status: 'open', url: 'https://code.example.com/team/repo/pulls/42' },
   remote: { host: 'code.example.com', repo: 'team/repo' },
 } as PRLink;
+
+it('shows the same running PR checks in the popover and sidebar', async () => {
+  const link = { ...savedLink, platform: 'opencode', sessionId: 'preview', pr: { ...savedLink.pr, headSha: 'pending-sha' } };
+  vi.spyOn(prWorkflowApi, 'checks').mockResolvedValue({ state: 'pending', checks: [] });
+  vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [savedLink] });
+  vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [link] });
+  const sidebar = render(<LinkedPRStatus link={link} />);
+  const status = 'PR status: Open, Checks running';
+  expect(await within(sidebar.container).findByRole('img', { name: status })).toBeVisible();
+
+  const row = renderRow();
+  act(() => row.focus());
+  const card = within(screen.getByTestId('sidebar-session-preview'));
+  expect(await card.findByRole('img', { name: status })).toHaveAttribute('data-pr-tone', 'pending');
+  expect(card.getByText('Checks running')).toBeVisible();
+  expect(prWorkflowApi.checks).toHaveBeenCalledOnce();
+});
+
+it('waits for the current PR head before loading checks and cancels on close', async () => {
+  const saved = { ...savedLink, platform: 'opencode', sessionId: 'preview', pr: { ...savedLink.pr, headSha: 'old-head' } };
+  const current = { ...saved, pr: { ...saved.pr, headSha: 'new-head' } };
+  const checks = vi.spyOn(prWorkflowApi, 'checks').mockReturnValue(new Promise(() => {}));
+  vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [saved] });
+  let resolve!: (value: { pullRequests: PRLink[] }) => void;
+  vi.mocked(prWorkflowApi.metadata).mockReturnValue(new Promise(res => { resolve = res; }));
+  const row = renderRow();
+  act(() => row.focus());
+  const card = within(screen.getByTestId('sidebar-session-preview'));
+  expect(await card.findByText('Linked pull requests (last known)')).toBeVisible();
+  expect(checks).not.toHaveBeenCalled();
+
+  resolve({ pullRequests: [current] });
+  await waitFor(() => expect(checks).toHaveBeenCalledExactlyOnceWith(current, expect.any(AbortSignal), false));
+  const signal = checks.mock.calls[0][1];
+  expect(signal.aborted).toBe(false);
+  fireEvent.keyDown(row, { key: 'Escape' });
+  expect(signal.aborted).toBe(true);
+});
 
 it('shows the saved PR as a link and updates its status when metadata arrives', async () => {
   vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [savedLink] });

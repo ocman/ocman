@@ -77,6 +77,18 @@ The sidebar's refresh button clears this shared cache and refreshes
 visible conversation cards too. Refresh reloads PR metadata first, so checks
 follow the current head commit after a new push.
 
+The session-details popover shows the same CI badge and check summary as the
+linked PR sidebar. It waits for current PR metadata before loading checks and
+shares the sidebar's requests for the same session and head commit.
+
+```mermaid
+flowchart LR
+    Popover[Session-details popover] --> Query[Shared linked PR check query]
+    Sidebar[Linked PR sidebar] --> Query
+    Query --> Hub[Hub PR checks endpoint]
+    Query <--> Cache[Repository and commit cache]
+```
+
 PR cards also show mergeability and review approval. Drafts show as not
 mergeable; closed and merged PRs make no mergeability claim. Approval uses the
 sidebar's rules: at least one current approval and no outstanding change request.
