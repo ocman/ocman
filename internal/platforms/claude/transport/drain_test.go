@@ -244,7 +244,16 @@ func TestOutOfRangeSupervisorDeliversPromptsWhileDraining(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "replaced after settling", func() bool { return e.endpoint(t) != "" && e.endpoint(t) != endpoint })
-	<-exited
+	// Bounded: a missed stop must fail here, not hang until the package
+	// timeout skips cleanup or pass when the sleeper exits by itself.
+	eventually(t, "old supervisor stopped", func() bool {
+		select {
+		case <-exited:
+			return true
+		default:
+			return false
+		}
+	})
 	eventually(t, "send on the replacement", func() bool {
 		return p.SendMessage(ctx, platforms.SendMessageRequest{SessionID: session, Message: "hi"}) == nil
 	})
