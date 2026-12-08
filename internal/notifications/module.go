@@ -32,6 +32,9 @@ type Candidate struct {
 type Deps struct {
 	Store    *state.DB
 	Snapshot func(context.Context) ([]Candidate, error)
+	// Relevant must read current state for the requested event keys. A read
+	// failure must return an error, not an empty result (which drops alerts).
+	Relevant func(context.Context, map[string]bool) (map[string]bool, error)
 }
 
 type Module struct {

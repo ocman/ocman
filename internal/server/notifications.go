@@ -17,7 +17,7 @@ import (
 func (s *Server) notificationsModule() *notifications.Module {
 	return s.notificationsMod.get(func() *notifications.Module {
 		return notifications.New(notifications.Deps{
-			Store: s.stateDB, Snapshot: s.pushSnapshot,
+			Store: s.stateDB, Snapshot: s.pushSnapshot, Relevant: s.pushRelevant,
 		})
 	})
 }
@@ -30,7 +30,26 @@ func (s *Server) PermissionNotificationDeferred(session, request string) bool {
 
 // Reuse the notification projection: it already folds child prompts into
 // visible parents, suppresses autoapproved permissions and routes remote owners.
-func (s *Server) pushSnapshot(ctx context.Context) (candidates []notifications.Candidate, err error) {
+func (s *Server) pushSnapshot(ctx context.Context) ([]notifications.Candidate, error) {
+	return s.readPushCandidates(ctx, nil)
+}
+
+func (s *Server) pushRelevant(ctx context.Context, due map[string]bool) (map[string]bool, error) {
+	if len(due) == 0 {
+		return nil, nil
+	}
+	candidates, err := s.readPushCandidates(ctx, due)
+	if err != nil {
+		return nil, err
+	}
+	relevant := make(map[string]bool, len(candidates))
+	for _, c := range candidates {
+		relevant[c.Key] = true
+	}
+	return relevant, nil
+}
+
+func (s *Server) readPushCandidates(ctx context.Context, due map[string]bool) (candidates []notifications.Candidate, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	phase, started := "session-rows", time.Now()
@@ -53,10 +72,13 @@ func (s *Server) pushSnapshot(ctx context.Context) (candidates []notifications.C
 	if err != nil {
 		return nil, err
 	}
-	phase, started = "badge-settings", time.Now()
-	settings, err := s.notificationsModule().BadgeSettings(ctx)
-	if err != nil {
-		return nil, err
+	var settings notifications.BadgeSettings
+	if due == nil {
+		phase, started = "badge-settings", time.Now()
+		settings, err = s.notificationsModule().BadgeSettings(ctx)
+		if err != nil {
+			return nil, err
+		}
 	}
 	var out []notifications.Candidate
 	for _, entry := range entries {
@@ -64,11 +86,21 @@ func (s *Server) pushSnapshot(ctx context.Context) (candidates []notifications.C
 		if id == "" {
 			continue
 		}
-		target := "/session/" + url.PathEscape(id) + "?platform=" + url.QueryEscape(entry.platform) + "&notification=1"
-		tag := "ocman:" + entry.platform + ":" + entry.ID
+		tag := "ocman:" + entry.platform + ":" + id
+		var target string
+		if due == nil {
+			target = "/session/" + url.PathEscape(id) + "?platform=" + url.QueryEscape(entry.platform) + "&notification=1"
+		}
 		add := func(key, kind, action string) {
+			key = tag + ":" + key
+			if due != nil {
+				if due[key] {
+					out = append(out, notifications.Candidate{Key: key})
+				}
+				return
+			}
 			title, body := notificationText(entry.Title, entry.Directory, action)
-			out = append(out, notifications.Candidate{Key: tag + ":" + key, Notification: notifications.Notification{
+			out = append(out, notifications.Candidate{Key: key, Notification: notifications.Notification{
 				Title: title, Body: body, URL: target, Tag: tag + ":" + kind, Kind: kind,
 			}})
 		}
@@ -87,6 +119,12 @@ func (s *Server) pushSnapshot(ctx context.Context) (candidates []notifications.C
 			continue // A prompt takes precedence over terminal status.
 		}
 		if entry.Seen || entry.SuppressTerminal || (entry.Status != db.StatusWaiting && entry.Status != db.StatusError && entry.Status != db.StatusDone) {
+			continue
+		}
+		// The strict sidebar and prompt projection above still runs on the
+		// same page. Only read lifecycle if a completion for this owner and
+		// session is due. Don't parse persisted keys: IDs can contain colons.
+		if due != nil && !hasPushKeyPrefix(due, tag+":completed:") {
 			continue
 		}
 		// Message identity survives seen/title changes and repeated idle edges.
@@ -121,6 +159,9 @@ func (s *Server) pushSnapshot(ctx context.Context) (candidates []notifications.C
 		}
 		add("completed:"+life.LatestMessageID, "completed", action)
 	}
+	if due != nil {
+		return out, nil // Delivery already has the payload and its badge.
+	}
 	attention := false
 	for _, entry := range entries {
 		// Match useNotifyData's attention filter; done envelopes only trigger alerts.
@@ -144,6 +185,15 @@ func (s *Server) pushSnapshot(ctx context.Context) (candidates []notifications.C
 		out[i].Notification.Badge = attention || inboxAttention
 	}
 	return out, nil
+}
+
+func hasPushKeyPrefix(keys map[string]bool, prefix string) bool {
+	for key := range keys {
+		if strings.HasPrefix(key, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func notificationText(title, directory, action string) (string, string) {

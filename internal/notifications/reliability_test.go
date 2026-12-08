@@ -10,6 +10,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/ocman/ocman/internal/state"
+	"github.com/ocman/ocman/internal/state/statetest"
 )
 
 func TestRemoveClearsDeliveriesWithForeignKeysOff(t *testing.T) {
@@ -172,6 +175,76 @@ func TestSeenSessionDoesNotGetRetriedPush(t *testing.T) {
 	}
 	if due, err := m.store.due(ctx); err != nil || len(due) != 0 {
 		t.Fatalf("seen session still waiting to retry: due=%d err=%v", len(due), err)
+	}
+}
+
+func TestDeliveryRechecksUniqueDueEventsAfterRestart(t *testing.T) {
+	ctx := t.Context()
+	path := statetest.Path(t, Schema)
+	open := func() *state.DB {
+		db, err := state.Open(path, Schema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return db
+	}
+	first := open()
+	t.Cleanup(func() { _ = first.Close() })
+	m := New(Deps{Store: first})
+	sub := subscription(t)
+	for _, endpoint := range []string{sub.Endpoint, "https://web.push.apple.com/device"} {
+		sub.Endpoint = endpoint
+		if err := m.store.save(ctx, sub); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, key := range []string{"resolved", "unread", "backoff"} {
+		if err := m.store.enqueue(ctx, Candidate{Key: key}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := first.SQL().Exec(`UPDATE push_delivery SET attempts=1, next_at=0;
+		UPDATE push_delivery SET next_at=? WHERE event='backoff'`, time.Now().Add(time.Hour).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened := open()
+	t.Cleanup(func() { _ = reopened.Close() })
+	readErr := errors.New("owner read failed")
+	checks, sends := 0, 0
+	m = New(Deps{Store: reopened, Relevant: func(_ context.Context, due map[string]bool) (map[string]bool, error) {
+		checks++
+		if len(due) != 2 || !due["resolved"] || !due["unread"] {
+			t.Fatalf("expected unique due keys only: %v", due)
+		}
+		if checks == 1 {
+			return nil, readErr
+		}
+		return map[string]bool{"unread": true}, nil
+	}})
+	m.client.Transport = transport(func(*http.Request) (*http.Response, error) {
+		sends++
+		return &http.Response{StatusCode: http.StatusCreated, Body: http.NoBody}, nil
+	})
+	if err := m.deliver(ctx); !errors.Is(err, readErr) || sends != 0 {
+		t.Fatalf("failed recheck: sends=%d err=%v", sends, err)
+	}
+	due, err := m.store.due(ctx)
+	if err != nil || len(due) != 4 {
+		t.Fatalf("failed read changed due deliveries: %v, %v", due, err)
+	}
+	for _, d := range due {
+		if d.attempts != 1 {
+			t.Fatalf("failed read consumed a delivery attempt: %+v", d)
+		}
+	}
+	if err := m.deliver(ctx); err != nil || sends != 2 {
+		t.Fatalf("only the unread retry should send to both devices: sends=%d err=%v", sends, err)
+	}
+	if err := m.deliver(ctx); err != nil || checks != 2 || sends != 2 {
+		t.Fatalf("no due alerts: checks=%d sends=%d err=%v", checks, sends, err)
 	}
 }
 

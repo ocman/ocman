@@ -18,15 +18,15 @@ func (m *Module) deliver(ctx context.Context) error {
 	if err != nil || len(due) == 0 {
 		return err
 	}
-	// Recheck before sending, including retries restored after restart. A
-	// failed snapshot is not evidence that an alert was seen or resolved.
-	candidates, err := m.d.Snapshot(ctx)
+	// Recheck before sending, including retries restored after restart. Many
+	// devices can owe the same event, but its relevance only needs one read.
+	events := make(map[string]bool, len(due))
+	for _, d := range due {
+		events[d.event] = true
+	}
+	relevant, err := m.d.Relevant(ctx, events)
 	if err != nil {
 		return fmt.Errorf("checking queued Web Push alerts: %w", err)
-	}
-	relevant := make(map[string]bool, len(candidates))
-	for _, candidate := range candidates {
-		relevant[candidate.Key] = true
 	}
 	private, public, err := m.store.keys(ctx)
 	if err != nil {

@@ -1280,6 +1280,8 @@ flowchart TD
   failed or stale owner reads preserve the baseline. It reuses the server's notification projection,
   identifies completions by the bounded platform lifecycle read, and persists
   VAPID keys, subscriptions and delivery receipts under its module schema.
+  Delivery and retries reread the owner-scoped notification page, but only
+  probe lifecycle for due completion keys. Payload and badge come from the queue.
   `webpush-go` handles encryption and signing. Known browser push-service hosts
   are allowlisted, redirects are refused, and transient sends have bounded retries.
   The page confirms server subscription state before suppressing local alerts.

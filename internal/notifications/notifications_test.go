@@ -22,7 +22,21 @@ import (
 func fixture(t *testing.T) *Module {
 	t.Helper()
 	db := statetest.Open(t, Schema)
-	return New(Deps{Store: db, Snapshot: func(context.Context) ([]Candidate, error) { return nil, nil }})
+	m := New(Deps{Store: db, Snapshot: func(context.Context) ([]Candidate, error) { return nil, nil }})
+	m.d.Relevant = func(ctx context.Context, due map[string]bool) (map[string]bool, error) {
+		candidates, err := m.d.Snapshot(ctx)
+		if err != nil {
+			return nil, err
+		}
+		relevant := make(map[string]bool)
+		for _, c := range candidates {
+			if due[c.Key] {
+				relevant[c.Key] = true
+			}
+		}
+		return relevant, nil
+	}
+	return m
 }
 
 func subscription(t *testing.T) webpush.Subscription {
