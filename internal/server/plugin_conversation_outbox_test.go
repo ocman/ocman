@@ -246,6 +246,11 @@ func TestConversationIntakePausesWhenBacklogIsFull(t *testing.T) {
 	f.install(t, f.project, []string{plugins.ConversationSessionGrant})
 	f.awaitPrompts(t, 1)
 	f.settle(t)
+	// This test drives delivery manually. Finish the initial turn's reply
+	// before filling the backlog so freeing one slot really brings it below
+	// the cap, regardless of when the idle subscriber runs.
+	f.s.pluginsModule().ReplyToConversation(t.Context(), "opencode", "ses-chat")
+	f.pump(t, f.s)
 
 	var first int64
 	for i := range state.PluginConversationOutboxMaxRows {

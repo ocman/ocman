@@ -25,16 +25,25 @@ func sessionOutboxOperation(id int64) string {
 
 func (m *Module) newSessionOutbox() *outbox[PluginSessionCompletion] {
 	return &outbox[PluginSessionCompletion]{
-		name:    "session",
-		claim:   m.claimSessionCompletions,
-		row:     func(c PluginSessionCompletion) (int64, string) { return c.ID, c.PluginID },
+		name: "session",
+		page: func(ctx context.Context, after int64, limit int, now int64) ([]PluginSessionCompletion, error) {
+			if m.plugins == nil {
+				return nil, nil
+			}
+			return m.plugins.sessionCompletionPage(ctx, after, limit, now, true)
+		},
+		row: func(c PluginSessionCompletion) (int64, string, int64) {
+			return c.ID, c.PluginID, c.nextAttemptAt
+		},
+		skip:    func(c PluginSessionCompletion) bool { return identity.IsPendingReference(c.SessionID) },
 		allowed: m.sessionDeliveryAllowed,
 		enqueue: func(c PluginSessionCompletion) { m.sessionDeliveryWorker().Enqueue(c) },
 		prune: func(ctx context.Context) error {
 			return m.plugins.PrunePluginSessionOutbox(ctx)
 		},
 		pruneFailed: "pruning delivered session completions",
-		workers:     &m.workers,
+		wake:        make(chan struct{}, 1),
+		recoverWake: make(chan struct{}, 1),
 	}
 }
 
@@ -143,56 +152,29 @@ func (m *Module) sessionCompletionAlreadyRecorded(ctx context.Context, adapter p
 	return lifecycle.LatestMessageID, recorded, err
 }
 
-// claimSessionCompletions pages through due head completions until a batch
-// has been admitted.
-func (m *Module) claimSessionCompletions(ctx context.Context, admit func(PluginSessionCompletion) bool) {
-	if m.store == nil {
-		return
-	}
-	var after int64
-	for admitted := 0; admitted < outboxDeliveryBatch && ctx.Err() == nil; {
-		claimed, err := m.plugins.sessionCompletionPage(ctx, after, outboxDeliveryBatch)
-		if err != nil {
-			log.WithError(err).Warn("claiming session completions for delivery")
-			return
-		}
-		for _, completion := range claimed {
-			after = completion.ID
-			if identity.IsPendingReference(completion.SessionID) {
-				continue
-			}
-			if admit(completion) {
-				admitted++
-				if admitted == outboxDeliveryBatch {
-					return
-				}
-			}
-		}
-		if len(claimed) < outboxDeliveryBatch {
-			return
-		}
-	}
-}
-
 // sessionDeliveryAllowed reports whether a plugin may be delivered to right
 // now. Disabling an instance or revoking its grant stops delivery at once
 // without spending the completion's retry budget: the row stays pending and
-// unattempted, and the next tick after re-enablement delivers exactly the work
+// unattempted, and re-enablement wakes the pump to deliver exactly the work
 // already owed. Fails closed: an unreadable registration pauses.
-func (m *Module) sessionDeliveryAllowed(ctx context.Context, pluginID string) bool {
-	return m.sessionCallbackAllowed(ctx, pluginID, plugins.SessionAllowed)
+func (m *Module) sessionDeliveryAllowed(ctx context.Context, pluginID string) (bool, error) {
+	return outboxAuthorization(m.sessionCallbackAuthorization(ctx, pluginID, plugins.SessionAllowed))
 }
 
 func (m *Module) sessionCallbackAllowed(ctx context.Context, pluginID string, allowed func(plugins.Description, []string) error) bool {
+	return m.sessionCallbackAuthorization(ctx, pluginID, allowed) == nil
+}
+
+func (m *Module) sessionCallbackAuthorization(ctx context.Context, pluginID string, allowed func(plugins.Description, []string) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.store == nil || m.stopping {
-		return false
+		return plugins.ErrUnavailable
 	}
 	return m.store.WithPluginConversation(ctx, pluginID,
 		func(d plugins.Description, grants []string, _ plugins.Config) error {
 			return allowed(d, grants)
-		}) == nil
+		})
 }
 
 // DeliverSessionCompletion attempts one delivery and then acknowledges or
@@ -200,19 +182,20 @@ func (m *Module) sessionCallbackAllowed(ctx context.Context, pluginID string, al
 // window replays the delivery, so the guarantee is at-least-once for the call
 // and the plugin recognizes the repeat by the stable operation id.
 func (m *Module) DeliverSessionCompletion(completion PluginSessionCompletion) {
-	defer m.sessionOutbox.end(completion.ID)
 	m.mu.Lock()
 	ctx := m.workerCtx
 	m.mu.Unlock()
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	m.deliverSessionCompletion(ctx, completion)
+	var changed bool
+	defer func() { m.sessionOutbox.settled(completion.ID, changed) }()
+	changed = m.deliverSessionCompletion(ctx, completion)
 }
 
-func (m *Module) deliverSessionCompletion(ctx context.Context, completion PluginSessionCompletion) {
+func (m *Module) deliverSessionCompletion(ctx context.Context, completion PluginSessionCompletion) bool {
 	if identity.IsPendingReference(completion.SessionID) {
-		return
+		return false
 	}
 	fields := log.Fields{"plugin_id": completion.PluginID, "delivery_id": completion.ID, "attempts": completion.Attempts}
 	current, err := m.plugins.PluginSessionCompletionCurrent(ctx, completion.ID, completion.Attempts)
@@ -220,11 +203,11 @@ func (m *Module) deliverSessionCompletion(ctx context.Context, completion Plugin
 		log.WithError(err).WithFields(fields).Warn("checking a claimed session completion")
 	}
 	if !current {
-		return
+		return false
 	}
 	wireID, err := m.pluginWireSession(ctx, completion.PlatformID, completion.SessionID)
 	if err != nil {
-		return // No broker delivery was attempted.
+		return false // No broker delivery was attempted.
 	}
 	err = m.completePluginSession(ctx, completion, wireID)
 	// Settle an admitted attempt durably even if shutdown cancelled the call.
@@ -233,21 +216,22 @@ func (m *Module) deliverSessionCompletion(ctx context.Context, completion Plugin
 	if err == nil {
 		if ack := m.plugins.AckPluginSessionCompletion(writeCtx, completion.ID); ack != nil {
 			log.WithError(ack).WithFields(fields).Warn("acknowledging a delivered session completion")
+			return false
 		}
-		m.sessionOutbox.kick()
-		return
+		return true
 	}
 	dead, failErr := m.plugins.FailPluginSessionCompletion(writeCtx, completion.ID,
 		conversationFailureReason(err), outboxRetryDelay(completion.Attempts), outboxMaxAttempts)
 	if failErr != nil {
 		log.WithError(failErr).WithFields(fields).Warn("recording a failed session completion")
-		return
+		return false
 	}
 	if dead {
 		log.WithError(err).WithFields(fields).Error("session completion exhausted its retries")
-		return
+		return true
 	}
 	log.WithError(err).WithFields(fields).Warn("retrying session completion delivery")
+	return true
 }
 
 // ReconcileSessionCompletions records every linked session's completed turn

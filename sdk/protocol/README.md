@@ -600,8 +600,8 @@ undeclared capability, or unapproved project returns `permission_denied`.
 The delivery pump asks the same question (`ConversationAllowed`) *before* it
 schedules a row, so disabling an installation or revoking its grant stops
 delivery at once without spending the reply's retry budget: the row stays
-pending and unattempted, keeping its mapping and its text, and the next pump
-tick after re-enablement delivers exactly the work that was already owed.
+pending and unattempted, keeping its mapping and its text. Re-enablement
+wakes the pump to resume owed work without skipping any persisted backoff.
 Session-starting work runs outside that section because it launches processes.
 Permission prompts remain in ocman and are never exposed to the provider.
 

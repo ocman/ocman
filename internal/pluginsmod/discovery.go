@@ -77,6 +77,7 @@ func (m *Module) SyncPluginProcesses(ctx context.Context) error {
 }
 
 func (m *Module) syncPluginProcessesLocked(ctx context.Context) error {
+	defer m.kickOutboxes()
 	if m.ctx == nil || m.ctx.Err() != nil || m.store == nil {
 		return nil
 	}
@@ -148,11 +149,7 @@ func (m *Module) syncPluginProcessesLocked(ctx context.Context) error {
 			DataDir:          dir,
 			Configuration:    configuration,
 			OnNavBadgeChange: func() { m.navBadgeRevision.Add(1) },
-			OnHealth: func(h plugins.Health) {
-				writeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-				defer cancel()
-				_ = m.store.SetPluginProcessHealth(writeCtx, id, state.PluginHealth{Status: h.Status, RestartCount: h.RestartCount, LastError: h.LastError})
-			},
+			OnHealth:         func(h plugins.Health) { m.recordPluginProcessHealth(id, h) },
 		})
 		if err != nil {
 			return err
@@ -168,6 +165,15 @@ func (m *Module) syncPluginProcessesLocked(ctx context.Context) error {
 		})
 	}
 	return nil
+}
+
+func (m *Module) recordPluginProcessHealth(id string, h plugins.Health) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = m.store.SetPluginProcessHealth(ctx, id, state.PluginHealth{Status: h.Status, RestartCount: h.RestartCount, LastError: h.LastError})
+	if h.Status == "ready" {
+		m.kickOutboxes()
+	}
 }
 
 // launchCatalog resolves the launch-time catalog snapshot a wantsCatalog serve

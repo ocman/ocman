@@ -56,15 +56,16 @@ func migratePluginSession(tx *sql.Tx) error {
 // acknowledgment. Group is its ordering group: completions for one session are
 // strictly ordered by Sequence, and unrelated sessions never block each other.
 type PluginSessionCompletion struct {
-	Usage      *plugins.SessionUsage `json:"usage,omitempty"`
-	ID         int64                 `json:"id"`
-	Sequence   int64                 `json:"sequence"`
-	PluginID   string                `json:"pluginId"`
-	PlatformID string                `json:"platformId"`
-	SessionID  string                `json:"sessionId"`
-	turnKey    string
-	Text       string `json:"text"`
-	Attempts   int    `json:"attempts"`
+	Usage         *plugins.SessionUsage `json:"usage,omitempty"`
+	ID            int64                 `json:"id"`
+	Sequence      int64                 `json:"sequence"`
+	PluginID      string                `json:"pluginId"`
+	PlatformID    string                `json:"platformId"`
+	SessionID     string                `json:"sessionId"`
+	turnKey       string
+	nextAttemptAt int64  // persisted Unix milliseconds
+	Text          string `json:"text"`
+	Attempts      int    `json:"attempts"`
 }
 
 // Group keys the ordering group: one started session.
@@ -214,20 +215,22 @@ func (d *Store) AppendPluginSessionCompletion(ctx context.Context, pluginID, pla
 // may not overtake an earlier one in the same session, and a head that is dead
 // or waiting out its backoff holds only its own session.
 func (d *Store) ClaimPluginSessionCompletions(ctx context.Context, limit int) ([]PluginSessionCompletion, error) {
-	return d.sessionCompletionPage(ctx, 0, limit)
+	return d.sessionCompletionPage(ctx, 0, limit, time.Now().UnixMilli(), false)
 }
 
-func (d *Store) sessionCompletionPage(ctx context.Context, after int64, limit int) ([]PluginSessionCompletion, error) {
+func (d *Store) sessionCompletionPage(ctx context.Context, after int64, limit int, now int64, includeFuture bool) ([]PluginSessionCompletion, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
-	rows, err := d.db.QueryContext(ctx, `SELECT id,plugin_id,platform_id,session_id,operation_id,text,attempts,usage_json
+	rows, err := d.db.QueryContext(ctx, `SELECT id,plugin_id,platform_id,session_id,operation_id,
+		CASE WHEN o.next_attempt_at<=?1 THEN text ELSE '' END,attempts,
+		CASE WHEN o.next_attempt_at<=?1 THEN usage_json END,next_attempt_at
 		FROM plugin_session_outbox o
-		WHERE o.status='pending' AND o.next_attempt_at<=? AND o.id>?
+		WHERE o.status='pending' AND (?2 OR o.next_attempt_at<=?1) AND o.id>?3
 		  AND o.id=(SELECT MIN(h.id) FROM plugin_session_outbox h
 			WHERE h.plugin_id=o.plugin_id AND h.platform_id=o.platform_id
 			  AND h.session_id=o.session_id AND h.status IN ('pending','dead'))
-		ORDER BY o.id LIMIT ?`, time.Now().UnixMilli(), after, limit)
+		ORDER BY o.id LIMIT ?4`, now, includeFuture, after, limit)
 	if err != nil {
 		return nil, state.ErrPluginState
 	}
@@ -236,7 +239,7 @@ func (d *Store) sessionCompletionPage(ctx context.Context, after int64, limit in
 	for rows.Next() {
 		var item PluginSessionCompletion
 		var metadata sql.NullString
-		if err := rows.Scan(&item.ID, &item.PluginID, &item.PlatformID, &item.SessionID, &item.turnKey, &item.Text, &item.Attempts, &metadata); err != nil {
+		if err := rows.Scan(&item.ID, &item.PluginID, &item.PlatformID, &item.SessionID, &item.turnKey, &item.Text, &item.Attempts, &metadata, &item.nextAttemptAt); err != nil {
 			return nil, state.ErrPluginState
 		}
 		if metadata.Valid && json.Unmarshal([]byte(metadata.String), &item.Usage) != nil {

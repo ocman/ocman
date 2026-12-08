@@ -33,27 +33,23 @@ func (m *Module) conversationDeliveryWorker() *worker.Worker[state.PluginConvers
 func (m *Module) newConversationOutbox() *outbox[state.PluginConversationDelivery] {
 	return &outbox[state.PluginConversationDelivery]{
 		name: "conversation",
-		claim: func(ctx context.Context, admit func(state.PluginConversationDelivery) bool) {
+		page: func(ctx context.Context, after int64, limit int, now int64) ([]state.PluginConversationDelivery, error) {
 			if m.store == nil {
-				return
+				return nil, nil
 			}
-			claimed, err := m.store.ClaimPluginConversationReplies(ctx, outboxDeliveryBatch)
-			if err != nil {
-				log.WithError(err).Warn("claiming conversation replies for delivery")
-				return
-			}
-			for _, delivery := range claimed {
-				admit(delivery)
-			}
+			return m.store.PluginConversationReplyHeads(ctx, after, limit, now)
 		},
-		row:     func(d state.PluginConversationDelivery) (int64, string) { return d.ID, d.Key.PluginID },
+		row: func(d state.PluginConversationDelivery) (int64, string, int64) {
+			return d.ID, d.Key.PluginID, d.NextAttemptAt
+		},
 		allowed: m.conversationDeliveryAllowed,
 		enqueue: func(d state.PluginConversationDelivery) { m.conversationDeliveryWorker().Enqueue(d) },
 		prune: func(ctx context.Context) error {
 			return m.store.PrunePluginConversationOutbox(ctx)
 		},
 		pruneFailed: "pruning delivered conversation replies",
-		workers:     &m.workers,
+		wake:        make(chan struct{}, 1),
+		recoverWake: make(chan struct{}, 1),
 	}
 }
 
@@ -63,22 +59,30 @@ func (m *Module) newConversationOutbox() *outbox[state.PluginConversationDeliver
 // disabling a plugin for an hour would otherwise return to find every owed
 // reply turned into a dead letter. An unauthorized delivery is left untouched
 // in its outbox: not attempted, not failed, not discarded, and picked up by the
-// next pump tick once the plugin is enabled and granted again. Re-enabling
+// pump once the plugin is enabled and granted again. Re-enabling
 // therefore resumes owed work rather than replaying anything that was denied.
 //
 // Fails closed: an unreadable registration pauses instead of posting.
-func (m *Module) conversationDeliveryAllowed(ctx context.Context, pluginID string) bool {
+func (m *Module) conversationDeliveryAllowed(ctx context.Context, pluginID string) (bool, error) {
 	// Lock order matches the broker's authorization: module lifecycle (mu), then
 	// durable state.
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.store == nil {
-		return false
+		return false, nil
 	}
-	return m.store.WithPluginConversation(ctx, pluginID,
+	err := m.store.WithPluginConversation(ctx, pluginID,
 		func(d plugins.Description, grants []string, _ plugins.Config) error {
 			return plugins.ConversationAllowed(d, grants)
-		}) == nil
+		})
+	return outboxAuthorization(err)
+}
+
+func outboxAuthorization(err error) (bool, error) {
+	if errors.Is(err, state.ErrPluginState) {
+		return false, err
+	}
+	return err == nil, nil
 }
 
 // deliverConversationReply attempts one delivery and then acknowledges or
@@ -86,7 +90,8 @@ func (m *Module) conversationDeliveryAllowed(ctx context.Context, pluginID strin
 // window replays the delivery, so the guarantee is at-least-once for the send
 // and the plugin is responsible for not repeating a post it already made.
 func (m *Module) deliverConversationReply(delivery state.PluginConversationDelivery) {
-	defer m.conversationOutbox.end(delivery.ID)
+	var changed bool
+	defer func() { m.conversationOutbox.settled(delivery.ID, changed) }()
 	ctx := context.Background()
 	fields := log.Fields{
 		"plugin_id": delivery.Key.PluginID, "delivery_id": delivery.ID, "attempts": delivery.Attempts,
@@ -107,9 +112,10 @@ func (m *Module) deliverConversationReply(delivery state.PluginConversationDeliv
 			// The post happened; only the receipt failed. The replay is a
 			// duplicate risk the plugin's own idempotency covers.
 			log.WithError(ack).WithFields(fields).Warn("acknowledging a delivered conversation reply")
+			return
 		}
 		// Advance the conversation: its next reply was held behind this one.
-		m.conversationOutbox.kick()
+		changed = true
 		return
 	}
 	dead, failErr := m.store.FailPluginConversationReply(ctx, delivery.ID,
@@ -118,6 +124,7 @@ func (m *Module) deliverConversationReply(delivery state.PluginConversationDeliv
 		log.WithError(failErr).WithFields(fields).Warn("recording a failed conversation reply")
 		return
 	}
+	changed = true
 	if dead {
 		log.WithError(err).WithFields(fields).Error("conversation reply exhausted its retries; awaiting retry or discard")
 		return

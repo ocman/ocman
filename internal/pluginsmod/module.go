@@ -85,7 +85,7 @@ type Module struct {
 	deps             Deps
 	store            *state.DB
 	plugins          *Store
-	// workers are the idle replies and outbox kicks, joined by Run.
+	// workers are the idle replies and plugin event consumers, joined by Run.
 	workers module.Workers
 
 	mu          sync.Mutex
@@ -151,6 +151,11 @@ func NewModule(deps Deps) *Module {
 }
 
 func (m *Module) Name() string { return "Plugins" }
+
+func (m *Module) kickOutboxes() {
+	m.conversationOutbox.kick()
+	m.sessionOutbox.kick()
+}
 
 func (m *Module) Routes(r module.Router) {
 	local := r.Guards().Localhost

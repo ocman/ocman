@@ -25,10 +25,11 @@ const (
 	// outboxMaxAttempts is where a poison delivery stops consuming its
 	// ordering slot and becomes a visible dead letter.
 	outboxMaxAttempts = 6
-	// outboxPumpInterval wakes deliveries whose backoff has elapsed. A fresh
-	// row kicks the pump directly, so this is only the retry clock and the
-	// recovery path after a restart.
-	outboxPumpInterval = 5 * time.Second
+	// Sweep heals missed notifications and wall-clock changes. Known retry
+	// deadlines and committed state changes don't wait for it.
+	outboxSafetySweep = time.Minute
+	// Keep the old recovery cadence for transient errors and full batches.
+	outboxRecoveryDelay = 5 * time.Second
 	// outboxPruneInterval drops delivered receipts past their retention.
 	outboxPruneInterval = time.Hour
 	// outboxReconcileInterval is the backstop for OpenCode instances that omit
@@ -54,17 +55,20 @@ func outboxRetryDelay(attempts int) time.Duration {
 type outbox[T any] struct {
 	// name labels the pump loop ("plugin-<name>-pump").
 	name string
-	// claim offers due head rows to admit, in order, until a batch is admitted.
-	claim func(ctx context.Context, admit func(T) bool)
+	// page reads pending ordering heads, in sequence, at a fixed cutoff. It
+	// includes future deadlines but only reads payloads for due heads.
+	page func(ctx context.Context, after int64, limit int, now int64) ([]T, error)
 	// row identifies a row and the plugin it is owed to.
-	row func(T) (id int64, pluginID string)
+	row  func(T) (id int64, pluginID string, nextAttemptAt int64)
+	skip func(T) bool
 	// allowed reports whether the plugin may be delivered to right now.
-	allowed func(ctx context.Context, pluginID string) bool
+	allowed func(ctx context.Context, pluginID string) (bool, error)
 	enqueue func(T)
 	// prune drops delivered receipts; pruneFailed is its warning.
 	prune       func(ctx context.Context) error
 	pruneFailed string
-	workers     *module.Workers
+	wake        chan struct{}
+	recoverWake chan struct{}
 
 	// inFlight keeps a pump tick during a slow send from delivering the same
 	// row twice. It is not state.
@@ -72,30 +76,82 @@ type outbox[T any] struct {
 	inFlight map[int64]bool
 }
 
-// pump enqueues every due head row that is not already in flight.
-func (o *outbox[T]) pump(ctx context.Context) {
+// pump admits due heads and returns the earliest eligible persisted deadline,
+// or the safety sweep if no eligible retry is pending.
+func (o *outbox[T]) pump(ctx context.Context) time.Time {
+	now := time.Now()
+	cutoff := now.UnixMilli()
+	next := now.Add(outboxSafetySweep)
+	recovery := now.Add(outboxRecoveryDelay)
 	allowed := map[string]bool{}
 	var queued int64
-	o.claim(ctx, func(row T) bool {
-		id, pluginID := o.row(row)
-		if _, asked := allowed[pluginID]; !asked {
-			allowed[pluginID] = o.allowed(ctx, pluginID)
+	var after int64
+	defer func() {
+		_ = module.ReportProgress(ctx, module.Progress{Phase: "Checking pending deliveries", Counters: map[string]int64{"queued-deliveries": queued}})
+	}()
+	for ctx.Err() == nil {
+		rows, err := o.page(ctx, after, outboxDeliveryBatch, cutoff)
+		if err != nil {
+			if ctx.Err() == nil {
+				log.WithError(err).WithField("outbox", o.name).Warn("reading plugin delivery heads")
+			}
+			return recovery
 		}
-		if !allowed[pluginID] || !o.begin(id) {
-			return false
+		for _, row := range rows {
+			id, pluginID, deadline := o.row(row)
+			after = id
+			if ctx.Err() != nil || (o.skip != nil && o.skip(row)) || o.active(id) {
+				continue
+			}
+			if _, asked := allowed[pluginID]; !asked {
+				permitted, err := o.allowed(ctx, pluginID)
+				allowed[pluginID] = permitted
+				if err != nil && ctx.Err() == nil {
+					log.WithError(err).WithFields(log.Fields{"outbox": o.name, "plugin_id": pluginID}).Warn("checking plugin delivery authorization")
+					if recovery.Before(next) {
+						next = recovery
+					}
+				}
+			}
+			if !allowed[pluginID] || ctx.Err() != nil {
+				continue
+			}
+			if deadline > cutoff {
+				if due := time.UnixMilli(deadline); due.Before(next) {
+					next = due
+				}
+				continue
+			}
+			if o.begin(id) {
+				o.enqueue(row)
+				queued++
+				if queued == outboxDeliveryBatch {
+					// Look for other groups even if this batch takes a long
+					// time to settle. Don't spin scanning a large backlog.
+					if recovery.Before(next) {
+						return recovery
+					}
+					return next
+				}
+			}
 		}
-		o.enqueue(row)
-		queued++
-		return true
-	})
-	_ = module.ReportProgress(ctx, module.Progress{Phase: "Checking pending deliveries", Counters: map[string]int64{"queued-deliveries": queued}})
+		if len(rows) < outboxDeliveryBatch {
+			break
+		}
+	}
+	return next
 }
 
-// kick pumps without waiting for the next tick.
+// kick coalesces changes and never blocks the producer (which may hold mu).
 func (o *outbox[T]) kick() {
-	o.workers.Go(func(ctx context.Context) {
-		module.RunWithRecover("plugin-"+o.name+"-pump", func() { o.pump(ctx) })
-	})
+	signalOutbox(o.wake)
+}
+
+func signalOutbox(ch chan<- struct{}) {
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
 }
 
 // run is the retry clock and the crash-recovery path: every unacknowledged row
@@ -105,17 +161,40 @@ func (o *outbox[T]) run(ctx context.Context) {
 	deliveryName, pruneName := "plugin-"+o.name+"-delivery", "plugin-"+o.name+"-prune"
 	defer module.StopSchedule(ctx, deliveryName)
 	defer module.StopSchedule(ctx, pruneName)
-	tick := time.NewTicker(outboxPumpInterval)
-	defer tick.Stop()
+	timer := time.NewTimer(outboxRecoveryDelay)
+	defer timer.Stop()
+	var next time.Time
+	reset := func(at time.Time) {
+		next = at
+		timer.Reset(time.Until(at))
+	}
+	pass := func(ctx context.Context) { reset(o.pump(ctx)) }
+	scheduledPass := func() {
+		// Keep recovery armed even if observation fails or work panics.
+		reset(time.Now().Add(outboxRecoveryDelay))
+		module.Scheduled(ctx, deliveryName, outboxSafetySweep, pass)
+	}
 	prune := time.NewTicker(outboxPruneInterval)
 	defer prune.Stop()
-	module.Scheduled(ctx, deliveryName, outboxPumpInterval, o.pump)
-	for {
+	// Startup covers any notification that arrived before the first scan.
+	select {
+	case <-o.wake:
+	default:
+	}
+	scheduledPass()
+	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
 			return
-		case <-tick.C:
-			module.Scheduled(ctx, deliveryName, outboxPumpInterval, o.pump)
+		case <-timer.C:
+			scheduledPass()
+		case <-o.wake:
+			reset(time.Now().Add(outboxRecoveryDelay))
+			module.RunWithRecover(deliveryName, func() { pass(ctx) })
+		case <-o.recoverWake:
+			if at := time.Now().Add(outboxRecoveryDelay); at.Before(next) {
+				reset(at)
+			}
 		case <-prune.C:
 			module.Scheduled(ctx, pruneName, outboxPruneInterval, func(ctx context.Context) {
 				if err := o.prune(ctx); err != nil {
@@ -125,6 +204,12 @@ func (o *outbox[T]) run(ctx context.Context) {
 			})
 		}
 	}
+}
+
+func (o *outbox[T]) active(id int64) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.inFlight[id]
 }
 
 func (o *outbox[T]) begin(id int64) bool {
@@ -144,4 +229,16 @@ func (o *outbox[T]) end(id int64) {
 	o.mu.Lock()
 	delete(o.inFlight, id)
 	o.mu.Unlock()
+}
+
+// settled wakes only after releasing the claim. If no durable transition was
+// made (e.g. identity resolution or a receipt write failed), retry soon but
+// don't spin on the same due row or spend its retry budget here.
+func (o *outbox[T]) settled(id int64, changed bool) {
+	o.end(id)
+	if changed {
+		o.kick()
+	} else {
+		signalOutbox(o.recoverWake)
+	}
 }

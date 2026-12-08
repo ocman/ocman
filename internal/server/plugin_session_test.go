@@ -326,6 +326,7 @@ func (f *sessionFixture) ruleRequests() []platforms.SetPermissionRulesRequest {
 // repeats.
 func TestPluginSessionRunAndCompletion(t *testing.T) {
 	f := newSessionFixture(t)
+	runPluginsModule(t, f.s)
 	ctx := t.Context()
 	rules := []platforms.PermissionRule{{Permission: "bash", Pattern: "*", Action: "deny"}}
 	rulesJSON, err := json.Marshal(rules)

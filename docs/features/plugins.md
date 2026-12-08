@@ -461,6 +461,11 @@ five-minute recovery scan catch missed events. Before loading a transcript,
 ocman checks the session lifecycle and durable receipt to skip replies already
 recorded in the outbox.
 
+Both plugin outboxes check pending deliveries on startup, wake on new work
+and plugin state changes, and use the persisted retry time of the next
+eligible delivery. A one-minute sweep catches missed wake signals. It is
+separate from the five-minute scan for missed session events.
+
 - **Ordering.** Replies for one conversation are delivered strictly in
   sequence, one at a time: a later reply never overtakes an earlier one. Every
   conversation is its own ordering group, so one failing thread never holds up

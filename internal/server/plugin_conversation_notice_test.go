@@ -32,6 +32,7 @@ func (f *conversationFixture) countThread(want string) int {
 // the notice by the reply that follows rather than by a retraction.
 func TestConversationAttentionNoticeReachesThread(t *testing.T) {
 	f := newConversationFixture(t)
+	runPluginsModule(t, f.s)
 	f.install(t, f.project, []string{plugins.ConversationSessionGrant})
 	f.awaitPrompts(t, 1)
 	f.settle(t)
@@ -108,6 +109,7 @@ func TestConversationAttentionNoticeIgnoresUnmappedSession(t *testing.T) {
 // the thread is told, once per failed turn.
 func TestConversationErrorOutcomeReachesThread(t *testing.T) {
 	f := newConversationFixture(t)
+	runPluginsModule(t, f.s)
 	f.install(t, f.project, []string{plugins.ConversationSessionGrant})
 	f.awaitPrompts(t, 1)
 
@@ -135,6 +137,7 @@ func TestConversationErrorOutcomeReachesThread(t *testing.T) {
 // redeliver it, so the thread must be told rather than left waiting.
 func TestConversationUnavailableOutcomeReachesThread(t *testing.T) {
 	f := newConversationFixture(t)
+	runPluginsModule(t, f.s)
 	f.install(t, f.project, []string{plugins.ConversationSessionGrant})
 	f.awaitPrompts(t, 1)
 	f.settle(t)

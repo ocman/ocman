@@ -316,6 +316,7 @@ func TestSlackPluginEndToEnd(t *testing.T) {
 	// The idle edge drains the follow-up onto the same session and records the
 	// completed answer for delivery.
 	f.setBusy(false)
+	runPluginsModule(t, f.s)
 	f.settle(t)
 	prompts := f.awaitPrompts(t, 2)
 	if prompts[1] != "and deploy it" {
@@ -326,14 +327,12 @@ func TestSlackPluginEndToEnd(t *testing.T) {
 			t.Fatalf("the thread's messages split across sessions: %v", f.sentTo())
 		}
 	}
-	f.pump(t, f.s)
 	post := workspace.awaitPost(t)
 	if post["channel"] != slackTestChan || post["thread_ts"] != slackThreadRoot || post["text"] != "first half\n\nsecondhalf" {
 		t.Fatalf("reply posted as %+v", post)
 	}
 	// A repeated idle edge for the same completed turn posts nothing more.
 	f.settle(t)
-	f.pump(t, f.s)
 	workspace.noFurtherPost(t)
 
 	// Restart recovery, inbound: a host with none of the previous process's

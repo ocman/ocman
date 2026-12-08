@@ -282,6 +282,9 @@ func approvedPluginGrants(p state.PluginRegistration, grants *[]string, all bool
 
 func (m *Module) mutatePluginLocked(ctx context.Context, p state.PluginRegistration, action string, input pluginManagementInput) error {
 	id := p.Description.ID
+	if action != "configuration/validate" {
+		defer m.kickOutboxes()
+	}
 	if action == "disable" || action == "grants" || action == "remove-data" {
 		m.toolConfirmations.revoke(id)
 	}

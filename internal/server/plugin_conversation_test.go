@@ -334,6 +334,7 @@ func (f *conversationFixture) replies() string {
 // session's completed assistant reply comes back in the originating thread.
 func TestConversationPluginRoundTrip(t *testing.T) {
 	f := newConversationFixture(t)
+	runPluginsModule(t, f.s)
 	f.install(t, f.project, []string{plugins.ConversationSessionGrant})
 
 	prompts := f.awaitPrompts(t, 1)

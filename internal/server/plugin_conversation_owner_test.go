@@ -69,6 +69,7 @@ func (f *conversationFixture) awaitReplies(t *testing.T, want int) {
 // have. Both are inferred ownership, and neither is consulted.
 func TestConversationRunsOnItsOwnerNotAnInferredOne(t *testing.T) {
 	f := newConversationFixture(t)
+	runPluginsModule(t, f.s)
 	elsewhere := &otherOwnerHost{}
 	f.s.router().RegisterRemote("machine", elsewhere)
 	claimed := "machine"
@@ -147,15 +148,10 @@ func TestConversationDeliveryPausesWhileUnauthorized(t *testing.T) {
 
 	// Restoring authority resumes the owed reply — and only it. Nothing that
 	// was denied in between is replayed, because nothing was ever attempted.
+	runPluginsModule(t, f.s)
 	f.enable(t, []string{plugins.ConversationSessionGrant})
-	deadline := time.Now().Add(20 * time.Second)
-	for strings.Count(f.replies(), "reply\t") == 0 {
-		if time.Now().After(deadline) {
-			t.Fatalf("re-enabling did not resume the owed reply: %q", f.replies())
-		}
-		f.pump(t, f.s)
-		time.Sleep(10 * time.Millisecond)
-	}
+	f.awaitReplies(t, 1)
+	f.pump(t, f.s) // also wait for the receipt after the fake provider posts
 	if got := strings.Count(f.replies(), "\n"); got != 1 {
 		t.Fatalf("re-enabling posted %d deliveries, want the one that was owed: %q", got, f.replies())
 	}

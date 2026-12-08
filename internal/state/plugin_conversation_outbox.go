@@ -62,11 +62,12 @@ var ErrPluginConversationBacklogFull = errors.New("plugin conversation backlog i
 // Group is its ordering group: deliveries for one conversation are strictly
 // ordered by Sequence, and unrelated conversations never block each other.
 type PluginConversationDelivery struct {
-	ID       int64 `json:"id"`
-	Sequence int64 `json:"sequence"`
-	Key      PluginConversationKey
-	Text     string `json:"text"`
-	Attempts int    `json:"attempts"`
+	ID            int64 `json:"id"`
+	Sequence      int64 `json:"sequence"`
+	Key           PluginConversationKey
+	Text          string `json:"text"`
+	Attempts      int    `json:"attempts"`
+	NextAttemptAt int64  `json:"-"` // persisted Unix milliseconds
 }
 
 // Group keys the ordering group: one provider conversation.
@@ -159,16 +160,27 @@ func (d *DB) AppendPluginConversationReply(ctx context.Context, key PluginConver
 // its own group. There is no lease: the host process owns this database, and an
 // unacknowledged row is simply claimed again after a crash.
 func (d *DB) ClaimPluginConversationReplies(ctx context.Context, limit int) ([]PluginConversationDelivery, error) {
+	return d.pluginConversationReplyHeads(ctx, 0, limit, time.Now().UnixMilli(), false)
+}
+
+// PluginConversationReplyHeads pages pending ordering heads, including future
+// retries. Future heads carry their deadline but not the reply text.
+func (d *DB) PluginConversationReplyHeads(ctx context.Context, after int64, limit int, now int64) ([]PluginConversationDelivery, error) {
+	return d.pluginConversationReplyHeads(ctx, after, limit, now, true)
+}
+
+func (d *DB) pluginConversationReplyHeads(ctx context.Context, after int64, limit int, now int64, includeFuture bool) ([]PluginConversationDelivery, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
-	rows, err := d.db.QueryContext(ctx, `SELECT id,plugin_id,account_id,thread_id,text,attempts
+	rows, err := d.db.QueryContext(ctx, `SELECT id,plugin_id,account_id,thread_id,
+		CASE WHEN o.next_attempt_at<=?1 THEN text ELSE '' END,attempts,next_attempt_at
 		FROM plugin_conversation_outbox o
-		WHERE o.status='pending' AND o.next_attempt_at<=?
+		WHERE o.status='pending' AND (?2 OR o.next_attempt_at<=?1) AND o.id>?3
 		  AND o.id=(SELECT MIN(h.id) FROM plugin_conversation_outbox h
 			WHERE h.plugin_id=o.plugin_id AND h.account_id=o.account_id
 			  AND h.thread_id=o.thread_id AND h.status IN ('pending','dead'))
-		ORDER BY o.id LIMIT ?`, time.Now().UnixMilli(), limit)
+		ORDER BY o.id LIMIT ?4`, now, includeFuture, after, limit)
 	if err != nil {
 		return nil, ErrPluginState
 	}
@@ -177,7 +189,7 @@ func (d *DB) ClaimPluginConversationReplies(ctx context.Context, limit int) ([]P
 	for rows.Next() {
 		var item PluginConversationDelivery
 		if err := rows.Scan(&item.ID, &item.Key.PluginID, &item.Key.AccountID, &item.Key.ThreadID,
-			&item.Text, &item.Attempts); err != nil {
+			&item.Text, &item.Attempts, &item.NextAttemptAt); err != nil {
 			return nil, ErrPluginState
 		}
 		item.Sequence = item.ID
