@@ -51,7 +51,6 @@ import {
   aggregateSessionTreeStats,
 } from '../../lib/sessionStatus';
 import { useSubagentTracking } from './useSubagentTracking';
-import { NewConversation } from './NewConversation';
 import { NEW_SESSION_ID, parseNewSessionParams } from '../../lib/newSessionPath';
 import { useTmuxActions } from './useTmuxActions';
 import { useSessionStatus } from './useSessionStatus';
@@ -110,6 +109,7 @@ import { subscribeBackendDraftSync } from '../../lib/backendConversationDrafts';
 const RightPanel = lazyComponent(() => import('../../components/RightPanel').then(m => m.RightPanel), 'Loading details…', 'session-details');
 const SessionSidebar = lazyComponent(() => import('./SessionSidebar').then(m => m.SessionSidebar), 'Loading sessions…', 'session-sidebar');
 const SessionModals = lazyComponent(() => import('./SessionModals').then(m => m.SessionModals), 'Loading dialog…', 'session-dialogs');
+const NewConversation = lazyComponent(() => import('./NewConversation').then(m => m.NewConversation), 'Loading draft…', 'new-conversation');
 
 /** Memory bound on the in-memory message list. */
 const MAX_RETAINED_MESSAGES = 200;

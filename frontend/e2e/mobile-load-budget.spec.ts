@@ -10,6 +10,33 @@ for (const view of ['home', 'thread'] as const) {
   test(`cold mobile ${view} stays within its transfer budget`, async ({ mockedPage: page }, testInfo) => {
     test.skip(process.env.E2E_USE_DEV_SERVER === '1', 'Measures the production build');
     await page.setViewportSize({ width: 390, height: 844 });
+    // Measure a cold load with a healthy hub connection. The shared empty
+    // /api/events response ends immediately and can trigger several rounds of
+    // reconnect reconciliation before networkidle on a loaded runner.
+    await page.addInitScript(() => {
+      const NativeEventSource = window.EventSource;
+      class HubEventSource extends EventTarget {
+        readyState = NativeEventSource.CONNECTING;
+        onopen: ((event: Event) => void) | null = null;
+
+        constructor(url: string | URL, options?: EventSourceInit) {
+          super();
+          if (new URL(url, location.href).pathname !== '/api/events') {
+            return new NativeEventSource(url, options) as unknown as HubEventSource;
+          }
+          queueMicrotask(() => {
+            if (this.readyState !== NativeEventSource.CONNECTING) return;
+            this.readyState = NativeEventSource.OPEN;
+            const event = new Event('open');
+            this.dispatchEvent(event);
+            this.onopen?.(event);
+          });
+        }
+
+        close() { this.readyState = NativeEventSource.CLOSED; }
+      }
+      window.EventSource = HubEventSource as unknown as typeof EventSource;
+    });
     await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}(\\?|$)`), route => {
       return route.fulfill({ json: {
         session: mockSessionWithLiveConnection(),

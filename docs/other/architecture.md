@@ -1629,6 +1629,10 @@ the owning project's PR/Issue pane.
 
 ## 4. Frontend composition
 
+An existing conversation does not load the draft-only composer module. The
+session route loads it on demand when opening a draft, with the shared loading
+and error boundary while the module arrives.
+
 Each production frontend build embeds the same build hash in its JavaScript and
 `/build-hash.json`. The authenticated shell checks this static file with browser
 caching disabled every three visible minutes and on visibility/online recovery.
