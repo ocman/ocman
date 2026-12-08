@@ -3,11 +3,13 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/ocman/ocman/internal/testutil"
@@ -18,7 +20,16 @@ func main() {
 		return
 	}
 	var err error
-	if os.Args[1] == "--stop" && len(os.Args) == 3 {
+	if os.Args[1] == "--watch" && len(os.Args) == 4 {
+		owner, oerr := strconv.Atoi(os.Args[2])
+		group, gerr := strconv.Atoi(os.Args[3])
+		if oerr != nil || gerr != nil || owner <= 1 || group <= 1 {
+			fmt.Fprintln(os.Stderr, "invalid --watch arguments")
+			os.Exit(1)
+		}
+		testutil.WatchOwner(owner, group)
+		return
+	} else if os.Args[1] == "--stop" && len(os.Args) == 3 {
 		var pid int
 		pid, err = strconv.Atoi(os.Args[2])
 		if err == nil {
@@ -48,6 +59,9 @@ func main() {
 			}
 		}
 		if err == nil {
+			err = startWatchdog()
+		}
+		if err == nil {
 			err = syscall.Exec(binary, args, os.Environ())
 		}
 	}
@@ -55,4 +69,26 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+// startWatchdog starts, inside this new group, a watcher that stops the
+// group once the test process named in fake-tmux-owner beside this launcher exits.
+// Without that file (a launcher used outside InstallProviderTmux) it does
+// nothing.
+func startWatchdog() error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(self), "fake-tmux-owner"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	watch := exec.Command(self, "--watch", strings.TrimSpace(string(data)), strconv.Itoa(os.Getpid()))
+	if err := watch.Start(); err != nil {
+		return err
+	}
+	return watch.Process.Release()
 }

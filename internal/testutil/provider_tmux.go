@@ -51,6 +51,13 @@ func InstallProviderTmux(t testing.TB, bin, pids string) {
 		t.Fatal(err)
 	}
 	WarmExecutable(t, launcher)
+	// The launcher's watchdog stops each provider group once this process is
+	// gone, so a test binary that dies before its cleanup (timeout panic,
+	// SIGKILL) orphans nothing. Code under test may run in a child process
+	// with its own environment, so the owner is a file beside the launcher.
+	if err := os.WriteFile(filepath.Join(bin, ownerFile), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	script, err := os.ReadFile(filepath.Join(fixtures, "provider-tmux"))
 	if err != nil {
 		t.Fatal(err)
@@ -137,6 +144,20 @@ func processGroupRunning(pid int) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// ownerFile, beside the launcher, holds the PID of the test process whose
+// exit stops every provider group it launched.
+const ownerFile = "fake-tmux-owner" // not *.pid: bin may double as the pid directory
+
+// WatchOwner kills process group group once owner has exited. It is the
+// launcher's watchdog and runs inside the group, so stopping the group also
+// ends it.
+func WatchOwner(owner, group int) {
+	for !errors.Is(syscall.Kill(owner, 0), syscall.ESRCH) { // EPERM: still exists
+		time.Sleep(200 * time.Millisecond)
+	}
+	_ = syscall.Kill(-group, syscall.SIGKILL)
 }
 
 var (

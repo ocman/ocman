@@ -83,6 +83,43 @@ func TestStopProcessGroupProbeFailureStillKills(t *testing.T) {
 	}
 }
 
+// A test binary that dies without running its cleanup (timeout panic,
+// SIGKILL, an aborted agent command) must not orphan its detached providers.
+func TestProviderGroupStopsWhenOwnerExits(t *testing.T) {
+	dir := t.TempDir()
+	bin, pids := filepath.Join(dir, "bin"), filepath.Join(dir, "pids")
+	InstallProviderTmux(t, bin, pids)
+	// A stand-in for the test binary, which the test can kill.
+	owner := exec.Command("sleep", "300")
+	if err := owner.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = owner.Process.Kill(); _ = owner.Wait() })
+	if err := os.WriteFile(filepath.Join(bin, "fake-tmux-owner"), []byte(strconv.Itoa(owner.Process.Pid)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OCMAN_FAKE_PROVIDER_PID_DIR", pids)
+	launch := exec.Command(filepath.Join(bin, "tmux"), "-L", "x", "-f", "/dev/null", "new-session", "-d", "-s", "orphan", "--", "sleep", "300")
+	if out, err := launch.CombinedOutput(); err != nil {
+		t.Fatalf("launch: %v\n%s", err, out)
+	}
+	data, err := os.ReadFile(filepath.Join(pids, "orphan.pid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	group, _ := strconv.Atoi(string(data))
+	if running, err := processGroupRunning(group); err != nil || !running {
+		t.Fatalf("provider not running: running=%v err=%v", running, err)
+	}
+
+	_ = owner.Process.Kill()
+	_ = owner.Wait()
+	WaitFor(t, 5*time.Second, "provider group stopped after its owner exited", func() bool {
+		running, err := processGroupRunning(group)
+		return err == nil && !running
+	})
+}
+
 func TestProviderLauncherRejectsUnsafeStop(t *testing.T) {
 	dir := t.TempDir()
 	InstallProviderTmux(t, dir, dir)
