@@ -63,6 +63,11 @@ func TestPushBadgeRejectsFailedSettingsAndLocalInboxReads(t *testing.T) {
 			if _, err := s.pushSnapshot(t.Context()); err == nil {
 				t.Fatal("failed badge read committed as a complete count")
 			}
+			const event = "ocman:fake:normal:completed:message"
+			relevant, err := s.pushRelevant(t.Context(), map[string]bool{event: true})
+			if err != nil || len(relevant) != 1 || !relevant[event] {
+				t.Fatalf("failed badge read affected delivery relevance: %v, %v", relevant, err)
+			}
 		})
 	}
 }
