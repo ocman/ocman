@@ -78,13 +78,17 @@ visible conversation cards too. Refresh reloads PR metadata first, so checks
 follow the current head commit after a new push.
 
 The session-details popover shows the same CI badge and check summary as the
-linked PR sidebar. Each opening revalidates the PR head before showing CI or
-requesting checks. Saved links remain visible without CI if metadata cannot be
-revalidated. Both views share requests for the same session and head commit.
+linked PR sidebar. Each opening revalidates the PR head against the forge before
+requesting checks, within the automatic read budget. If metadata or checks are
+stale or unavailable, the status badge keeps the last-known PR state, adds a `?`
+in its top-right corner, and hides unverified CI. Both views share check requests
+for the same session and head commit.
 
 ```mermaid
 flowchart LR
-    Popover[Session-details popover] --> Query[Shared linked PR check query]
+    Popover[Session-details popover] --> Metadata[Revalidate PR head through hub]
+    Metadata -->|Head verified| Query[Shared linked PR check query]
+    Metadata -->|Unverified| Unknown[Question mark badge]
     Sidebar[Linked PR sidebar] --> Query
     Query --> Hub[Hub PR checks endpoint]
     Query <--> Cache[Repository and commit cache]

@@ -17,6 +17,7 @@ import (
 
 type refreshKey struct{}
 type cacheKey struct{}
+type revalidateKey struct{}
 
 // WithCache lets sidebar and link-preview reads share one-minute snapshots.
 // Other callers (Factory delivery checks) always read live data.
@@ -30,6 +31,12 @@ type budgetHandledKey struct{}
 // (10 per minute), never the shared GitHub request budget.
 func WithRefresh(ctx context.Context) context.Context {
 	return context.WithValue(WithCache(ctx), refreshKey{}, true)
+}
+
+// WithRevalidation bypasses TTL hits under the automatic refresh budget.
+// Callers that cannot display stale fallbacks should also require fresh reads.
+func WithRevalidation(ctx context.Context) context.Context {
+	return context.WithValue(WithCache(ctx), revalidateKey{}, true)
 }
 
 type cachedRead struct {
@@ -169,7 +176,7 @@ func (t budgetTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			if !take(&b.clickStart, &b.clicks, now, time.Minute, clicksPerMinute) {
 				return cached.stale(req, b.clickStart.Add(time.Minute)), nil
 			}
-		case now.Sub(cached.at) < cacheTTL:
+		case req.Context().Value(revalidateKey{}) != true && now.Sub(cached.at) < cacheTTL:
 			return cached.response(req), nil
 		default:
 			if !take(&b.autoStart, &b.autos, now, time.Hour, autoRefreshesPerHour) {

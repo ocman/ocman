@@ -27,6 +27,20 @@
 
 .checkLabel { color: var(--subtext0); }
 
+[data-unverified]:is(.badge, .inline) {
+  position: relative;
+  padding-inline-end: 0.65em;
+}
+
+.unverified {
+  position: absolute;
+  inset-block-start: -0.25em;
+  inset-inline-end: 0;
+  color: var(--subtext0);
+  font-size: 0.8em;
+  font-weight: 700;
+}
+
 .approval {
   position: absolute;
   inset-block-end: -0.16em;

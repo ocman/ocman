@@ -62,12 +62,13 @@ function PreviewPRTitle({ number, pr }: PRLink) {
 
 function PreviewPRRow({ link, current }: { link: PRLink; current: boolean }) {
   const checks = useLinkedPRChecks(link, current);
-  const verified = current ? checks : undefined;
+  const unverified = !current ? 'status' : checks.error || checks.rateLimited ? 'checks' : undefined;
   return <li>
     <PreviewPRTitle {...link} />
     <span className="session-preview-pr-status">
-      <PRStatusBadge status={link.pr.status} ci={verified?.loaded ? verified.state : undefined}
-        checks={verified?.checks} checkError={verified?.error} mergeable={link.pr.mergeable} showLabel showCheckLabel />
+      <PRStatusBadge status={link.pr.status} ci={!unverified && checks.loaded ? checks.state : undefined}
+        checks={unverified ? undefined : checks.checks} mergeable={current ? link.pr.mergeable : undefined}
+        unverified={unverified} showLabel showCheckLabel />
     </span>
   </li>;
 }
@@ -82,7 +83,7 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
   const visible = links.slice(0, MAX_PREVIEW_PRS);
   const metadata = useQuery({
     queryKey: ['sidebar-session-preview-pr-metadata', platform, id, visible.map(prKey)],
-    queryFn: ({ signal }) => prWorkflowApi.metadata(id, platform, signal, MAX_PREVIEW_PRS),
+    queryFn: ({ signal }) => prWorkflowApi.metadata(id, platform, signal, MAX_PREVIEW_PRS, true),
     enabled: saved.isSuccess && visible.length > 0,
     staleTime: 0,
     refetchOnMount: 'always',

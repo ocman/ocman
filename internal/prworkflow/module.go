@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/forge"
-	"github.com/ocman/ocman/internal/forge/github"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/module"
@@ -97,13 +96,10 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 	if q.Get("sidebar") == "1" && !refresh {
 		links = limitSidebarMetadata(links, q)
 	}
+	metadataCtx := prMetadataContext(r.Context(), q, refresh)
 	for i := range links {
 		if f, ok := m.d.ResolveForge(links[i].Remote); ok {
-			ctx := github.WithCache(r.Context())
-			if refresh {
-				ctx = github.WithRefresh(ctx)
-			}
-			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			ctx, cancel := context.WithTimeout(metadataCtx, 10*time.Second)
 			pr, err := f.LookupPR(ctx, links[i].Remote.Repo, links[i].Number)
 			cancel()
 			if err == nil {

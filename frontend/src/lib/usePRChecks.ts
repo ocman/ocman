@@ -9,6 +9,7 @@ export interface ChecksState {
   loading: boolean;
   loaded: boolean;
   error: boolean;
+  rateLimited?: boolean;
 }
 
 const queryKey = (cacheKey: string, requestKey: string) => ['pr-checks', cacheKey.split('@')[0], cacheKey, requestKey];
@@ -52,6 +53,7 @@ export function usePRChecks(cacheKey: string, requestKey: string, visible: boole
     loading: query.isFetching,
     loaded: !!query.data?.value,
     error: !!query.data?.error,
+    rateLimited: !!(query.data?.value?.rateLimit?.limited || query.data?.value?.rateLimit?.stale),
   };
 }
 

@@ -3,14 +3,74 @@ package prworkflow
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ocman/ocman/internal/forge"
+	"github.com/ocman/ocman/internal/forge/github"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
 )
+
+func TestSidebarPRRevalidationRejectsCachedHeads(t *testing.T) {
+	for _, remote := range []bool{false, true} {
+		t.Run(fmt.Sprintf("remote=%t", remote), func(t *testing.T) {
+			x := ownerFixture(t)
+			x.link(t)
+			x.watch(t)
+			saved := ownerLink(t, x)
+			var upstream atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Path != "/repos/team/repo/pulls/42" {
+					t.Errorf("unexpected forge request: %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				switch upstream.Load() {
+				case 0:
+					fmt.Fprint(w, `{"number":42,"state":"open","head":{"sha":"abc"}}`)
+				case 1:
+					fmt.Fprint(w, `{"number":42,"state":"open","head":{"sha":"def"}}`)
+				default:
+					w.Header().Set("Retry-After", "60")
+					w.WriteHeader(http.StatusTooManyRequests)
+				}
+			}))
+			defer server.Close()
+			client := github.NewWithCredentials(server.URL, t.Name(), server.Client())
+			x.m.d.ResolveForge = func(forge.Remote) (forge.Forge, bool) { return client, true }
+			path := "pull-requests?sidebar=1&limit=1"
+			if remote {
+				path += "&platform=r-box:opencode"
+				x.m.d.SidebarLinks = func(string) ([]platforms.PullRequestSidebarLink, bool) {
+					return []platforms.PullRequestSidebarLink{{SessionID: saved.SessionID, Remote: saved.Remote, Number: saved.Number, PR: saved.PR, Watching: true}}, true
+				}
+			}
+			assertHead := func(path, sha string, unavailable bool) {
+				t.Helper()
+				w := x.request(t, path, "", http.StatusOK)
+				var result struct{ PullRequests []Link }
+				if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || len(result.PullRequests) != 1 ||
+					result.PullRequests[0].PR.HeadSHA != sha || result.PullRequests[0].MetadataUnavailable != unavailable {
+					t.Fatalf("expected head %s, unavailable=%t, got %s (%v)", sha, unavailable, w.Body, err)
+				}
+			}
+			assertHead(path, "abc", false)
+			upstream.Store(1)
+			assertHead(path, "abc", false)
+			assertHead(path+"&revalidate=true", "def", false)
+			upstream.Store(2)
+			assertHead(path+"&revalidate=true", "abc", true)
+			if stored := ownerLink(t, x); stored.PR.HeadSHA != saved.PR.HeadSHA || !stored.Watching {
+				t.Fatalf("revalidation mutated the saved watch: %+v", stored)
+			}
+		})
+	}
+}
 
 func TestSidebarMetadataLimitAndWatchError(t *testing.T) {
 	for _, owner := range []string{"local", "remote"} {

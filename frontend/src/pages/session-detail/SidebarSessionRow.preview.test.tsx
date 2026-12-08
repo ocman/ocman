@@ -142,11 +142,10 @@ it.each([false, true])('shows session details before loading linked PRs (unsent 
   expect(card.getByText('Linked pull requests (last known)')).toBeVisible();
   const items = card.getAllByRole('listitem');
   for (const [index, status] of ['Merged', 'Open', 'Draft', 'Closed'].entries()) {
-    expect(within(items[index]).getByRole('img', { name: `PR status: ${status}` })).toBeVisible();
-    expect(within(items[index]).getByText(status)).toBeVisible();
+    expect(within(items[index]).getByRole('img', { name: `PR status: ${status}, Last known` })).toHaveTextContent('?');
   }
   expect(card.getByText('+1 more in the session')).toBeVisible();
-  expect(prWorkflowApi.metadata).toHaveBeenCalledExactlyOnceWith('preview', 'r-box:opencode', expect.any(AbortSignal), 4);
+  expect(prWorkflowApi.metadata).toHaveBeenCalledExactlyOnceWith('preview', 'r-box:opencode', expect.any(AbortSignal), 4, true);
   expect(card.queryByText('Loading pull requests…')).toBeNull();
 });
 
@@ -216,7 +215,7 @@ it('hides cached passing checks when only saved PR metadata is available', async
   act(() => row.focus());
   const card = within(screen.getByTestId('sidebar-session-preview'));
   expect(await card.findByText('Pull request status may be outdated.')).toBeVisible();
-  expect(card.getByRole('img', { name: 'PR status: Open' })).toBeVisible();
+  expect(card.getByRole('img', { name: 'PR status: Open, Last known' })).toHaveTextContent('?');
   expect(card.queryByText('All checks passed')).not.toBeInTheDocument();
   expect(checks).toHaveBeenCalledOnce();
 });
@@ -250,6 +249,21 @@ it('revalidates cached metadata on reopen before polling checks for the current 
   expect(checks.mock.calls.map(([link]) => link.pr.headSha)).toEqual([first.pr.headSha, next.pr.headSha]);
 });
 
+it.each(['stale', 'limited', 'error'] as const)('uses ? when CI is %s', async (mode) => {
+  const link = { ...savedLink, platform: 'opencode', sessionId: 'preview', pr: { ...savedLink.pr, headSha: `ci-${mode}-head` } };
+  const checks = vi.spyOn(prWorkflowApi, 'checks');
+  if (mode === 'error') checks.mockRejectedValue(new Error('offline'));
+  else checks.mockResolvedValue({ state: 'success', checks: [], rateLimit: { limited: mode === 'limited', stale: mode === 'stale' } });
+  vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [link] });
+  vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [link] });
+  const row = renderRow();
+  act(() => row.focus());
+  const card = within(screen.getByTestId('sidebar-session-preview'));
+  await card.findByText('Linked pull requests', { exact: true });
+  expect(await card.findByRole('img', { name: 'PR status: Open, Checks unverified' })).toHaveTextContent('?');
+  expect(card.queryByText('All checks passed')).not.toBeInTheDocument();
+});
+
 it('shows the saved PR as a link and updates its status when metadata arrives', async () => {
   vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [savedLink] });
   let resolve!: (value: { pullRequests: PRLink[] }) => void;
@@ -261,7 +275,7 @@ it('shows the saved PR as a link and updates its status when metadata arrives', 
   expect(link).toHaveAttribute('href', savedLink.pr.url);
   expect(link).toHaveAttribute('target', '_blank');
   expect(card.getByText('Linked pull requests (last known)')).toBeVisible();
-  expect(prWorkflowApi.metadata).toHaveBeenCalledExactlyOnceWith('preview', 'r-box:opencode', expect.any(AbortSignal), 4);
+  expect(prWorkflowApi.metadata).toHaveBeenCalledExactlyOnceWith('preview', 'r-box:opencode', expect.any(AbortSignal), 4, true);
 
   act(() => link.focus());
   expect(link).toHaveFocus();
@@ -273,17 +287,18 @@ it('shows the saved PR as a link and updates its status when metadata arrives', 
   expect(screen.queryByTestId('sidebar-session-preview')).toBeNull();
 });
 
-it('uses a newer saved status when a metadata refetch fails', async () => {
+it('uses the saved link instead of cached metadata when a refetch fails', async () => {
   const client = new QueryClient();
   client.setQueryData(['sidebar-session-preview-pr-metadata', 'opencode', 'preview', ['code.example.com/team/repo#42']], { pullRequests: [savedLink] });
-  const merged = { ...savedLink, pr: { ...savedLink.pr, status: 'merged' } } as PRLink;
+  const merged = { ...savedLink, pr: { ...savedLink.pr, status: 'merged', title: 'Saved merged PR' } } as PRLink;
   vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [merged] });
   vi.mocked(prWorkflowApi.metadata).mockRejectedValue(new Error('offline'));
   const row = renderRow({}, { client });
   act(() => row.focus());
   const card = within(screen.getByTestId('sidebar-session-preview'));
   expect(await card.findByText('Pull request status may be outdated.')).toBeVisible();
-  await waitFor(() => expect(card.getByRole('img', { name: 'PR status: Merged' })).toBeVisible());
+  expect(card.getByRole('link', { name: '#42 Saved merged PR' })).toBeVisible();
+  expect(card.getByRole('img', { name: 'PR status: Merged, Last known' })).toHaveTextContent('?');
 });
 
 it('keeps saved PRs visible and marks them outdated when metadata fails', async () => {
@@ -294,7 +309,7 @@ it('keeps saved PRs visible and marks them outdated when metadata fails', async 
   const card = within(screen.getByTestId('sidebar-session-preview'));
   expect(await card.findByText('Pull request status may be outdated.')).toBeVisible();
   expect(card.getByRole('link', { name: '#42 Ship the fix' })).toBeVisible();
-  expect(card.getByRole('img', { name: 'PR status: Open' })).toBeVisible();
+  expect(card.getByRole('img', { name: 'PR status: Open, Last known' })).toHaveTextContent('?');
 });
 
 it('marks a per-PR fallback as outdated and does not link a non-web URL', async () => {

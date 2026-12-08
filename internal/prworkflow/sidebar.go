@@ -8,10 +8,21 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/forge"
+	"github.com/ocman/ocman/internal/forge/forgehttp"
 	"github.com/ocman/ocman/internal/forge/github"
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
 )
+
+func prMetadataContext(ctx context.Context, q url.Values, refresh bool) context.Context {
+	if refresh {
+		return github.WithRefresh(ctx)
+	}
+	if q.Get("sidebar") == "1" && q.Get("revalidate") == "true" {
+		return forgehttp.WithFreshReads(github.WithRevalidation(ctx))
+	}
+	return github.WithCache(ctx)
+}
 
 func limitSidebarMetadata(links []Link, q url.Values) []Link {
 	if limit, err := strconv.Atoi(q.Get("limit")); err == nil && limit > 0 && limit < len(links) {
@@ -71,13 +82,11 @@ func (m *Module) listRemoteSidebar(w http.ResponseWriter, r *http.Request, t Tar
 		httpx.WriteJSON(w, map[string]any{"pullRequests": links})
 		return
 	}
-	ctx := github.WithCache(r.Context())
-	if refreshRequested(q) {
-		ctx = github.WithRefresh(ctx)
-	} else {
+	refresh := refreshRequested(q)
+	if !refresh {
 		links = limitSidebarMetadata(links, q)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(prMetadataContext(r.Context(), q, refresh), 10*time.Second)
 	defer cancel()
 	for i := range links {
 		l := &links[i]
