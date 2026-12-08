@@ -62,11 +62,12 @@ function PreviewPRTitle({ number, pr }: PRLink) {
 
 function PreviewPRRow({ link, current }: { link: PRLink; current: boolean }) {
   const checks = useLinkedPRChecks(link, current);
+  const verified = current ? checks : undefined;
   return <li>
     <PreviewPRTitle {...link} />
     <span className="session-preview-pr-status">
-      <PRStatusBadge status={link.pr.status} ci={checks.loaded ? checks.state : undefined}
-        checks={checks.checks} checkError={checks.error} mergeable={link.pr.mergeable} showLabel showCheckLabel />
+      <PRStatusBadge status={link.pr.status} ci={verified?.loaded ? verified.state : undefined}
+        checks={verified?.checks} checkError={verified?.error} mergeable={link.pr.mergeable} showLabel showCheckLabel />
     </span>
   </li>;
 }
@@ -83,14 +84,18 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
     queryKey: ['sidebar-session-preview-pr-metadata', platform, id, visible.map(prKey)],
     queryFn: ({ signal }) => prWorkflowApi.metadata(id, platform, signal, MAX_PREVIEW_PRS),
     enabled: saved.isSuccess && visible.length > 0,
+    staleTime: 0,
+    refetchOnMount: 'always',
     retry: false,
   });
   if (!links.length && !saved.isPending && !saved.isError) return null;
 
-  const latest = new Map((metadata.isError ? [] : metadata.data?.pullRequests ?? [])
+  // React Query retains the previous head during revalidation.
+  const verified = metadata.isSuccess && metadata.isFetchedAfterMount && metadata.fetchStatus === 'idle';
+  const latest = new Map((verified ? metadata.data.pullRequests : [])
     .filter(link => !link.metadataUnavailable).map(link => [prKey(link), link]));
   const lastKnown = visible.some(link => !latest.has(prKey(link)));
-  const outdated = saved.isError || metadata.isError || (metadata.isSuccess && lastKnown);
+  const outdated = saved.isError || metadata.isError || (verified && lastKnown);
 
   return <div className="session-preview-prs">
     <div className="session-preview-label">Linked pull requests{links.length > 0 && (lastKnown || outdated) && ' (last known)'}</div>

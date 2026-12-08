@@ -203,6 +203,53 @@ it('waits for the current PR head before loading checks and cancels on close', a
   expect(signal.aborted).toBe(true);
 });
 
+it('hides cached passing checks when only saved PR metadata is available', async () => {
+  const link = { ...savedLink, platform: 'opencode', sessionId: 'preview', pr: { ...savedLink.pr, headSha: 'saved-passing-head' } };
+  const checks = vi.spyOn(prWorkflowApi, 'checks').mockResolvedValue({ state: 'success', checks: [{ name: 'CI', state: 'success' }] });
+  vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [link] });
+  vi.mocked(prWorkflowApi.metadata).mockRejectedValue(new Error('offline'));
+  const sidebar = render(<LinkedPRStatus link={link} />);
+  expect(await within(sidebar.container).findByText('All checks passed')).toBeVisible();
+  sidebar.unmount();
+
+  const row = renderRow();
+  act(() => row.focus());
+  const card = within(screen.getByTestId('sidebar-session-preview'));
+  expect(await card.findByText('Pull request status may be outdated.')).toBeVisible();
+  expect(card.getByRole('img', { name: 'PR status: Open' })).toBeVisible();
+  expect(card.queryByText('All checks passed')).not.toBeInTheDocument();
+  expect(checks).toHaveBeenCalledOnce();
+});
+
+it('revalidates cached metadata on reopen before polling checks for the current head', async () => {
+  const first = { ...savedLink, platform: 'opencode', sessionId: 'preview', pr: { ...savedLink.pr, headSha: 'reopen-old-head' } };
+  const next = { ...first, pr: { ...first.pr, headSha: 'reopen-new-head' } };
+  const checks = vi.spyOn(prWorkflowApi, 'checks').mockResolvedValue({ state: 'pending', checks: [] });
+  vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [first] });
+  let resolve!: (value: { pullRequests: PRLink[] }) => void;
+  vi.mocked(prWorkflowApi.metadata).mockResolvedValueOnce({ pullRequests: [first] })
+    .mockReturnValue(new Promise(res => { resolve = res; }));
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 10_000 } } });
+  const row = renderRow({}, { client });
+  act(() => row.focus());
+  const card = () => within(screen.getByTestId('sidebar-session-preview'));
+  expect(await card().findByText('Checks running')).toBeVisible();
+  fireEvent.keyDown(row, { key: 'Escape' });
+  expect(screen.queryByTestId('sidebar-session-preview')).not.toBeInTheDocument();
+
+  const now = Date.now();
+  vi.spyOn(Date, 'now').mockReturnValue(now + 6000);
+  act(() => { row.blur(); row.focus(); });
+  expect(prWorkflowApi.metadata).toHaveBeenCalledTimes(2);
+  expect(checks).toHaveBeenCalledOnce();
+  expect(card().getByText('Linked pull requests (last known)')).toBeVisible();
+  expect(card().queryByText('Checks running')).not.toBeInTheDocument();
+
+  resolve({ pullRequests: [next] });
+  expect(await card().findByText('Checks running')).toBeVisible();
+  expect(checks.mock.calls.map(([link]) => link.pr.headSha)).toEqual([first.pr.headSha, next.pr.headSha]);
+});
+
 it('shows the saved PR as a link and updates its status when metadata arrives', async () => {
   vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [savedLink] });
   let resolve!: (value: { pullRequests: PRLink[] }) => void;
