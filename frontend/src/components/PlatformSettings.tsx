@@ -19,21 +19,20 @@ export function PlatformSettings() {
   const [overridden, setOverridden] = useState(false);
   const [checking, setChecking] = useState<PlatformOption | null>(null);
   const [setup, setSetup] = useState<{ platform: PlatformOption; status: PlatformSetup | null; error: string } | null>(null);
-  async function toggle(platform: PlatformOption, checked: boolean) {
-    const { id } = platform;
-    setSaved(false);
-    if (!platform.setup || !checked) {
-      setEnabled(values => checked ? [...values, id] : values.filter(value => value !== id));
-      return;
-    }
+  async function checkSetup(platform: PlatformOption) {
     setChecking(platform);
     try {
-      const status = await checkPlatformSetup(id);
-      if (status.ready === true) setEnabled(values => [...values, id]);
+      const status = await checkPlatformSetup(platform.id);
+      if (status.ready && !platform.cliOnly) setEnabled(values => [...values, platform.id]);
       else setSetup({ platform, status, error: '' });
     } catch (err) {
       setSetup({ platform, status: null, error: err instanceof Error ? err.message : `Could not check ${platform.label} dependencies` });
     } finally { setChecking(null); }
+  }
+  function toggle(platform: PlatformOption, checked: boolean) {
+    setSaved(false);
+    if (platform.setup && checked) void checkSetup(platform);
+    else setEnabled(values => checked ? [...values, platform.id] : values.filter(value => value !== platform.id));
   }
   useEffect(() => {
     fetchJSON<Configuration>(endpoint).then((value) => {
@@ -66,14 +65,18 @@ export function PlatformSettings() {
           setError(error instanceof Error ? error.message : 'Failed to save platforms');
         }).finally(() => setSaving(false));
       }}>
-        {options.map((platform) =>
+        {options.filter(platform => !platform.cliOnly).map((platform) =>
           <div key={platform.id}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <ToggleField label={platform.label} checked={enabled.includes(platform.id)} disabled={!loaded || saving || !!checking || !!setup || overridden}
             onChange={(event) => {
-              void toggle(platform, event.target.checked);
+              toggle(platform, event.target.checked);
             }} />{platform.label}</div>
           </div>)}
+        {options.filter(platform => platform.cliOnly).map(platform => <div key={platform.id}>
+          <p>{platform.label} is opt-in. Include <code>{platform.id}</code> in the <code>-platforms</code> flag on the owning machine.</p>
+          <Button type="button" disabled={saving || !!checking || !!setup} onClick={() => { void checkSetup(platform); }}>Check {platform.label} dependencies</Button>
+        </div>)}
         {checking && <span role="status">Checking {checking.label} dependencies…</span>}
         <Button type="submit" disabled={!loaded || saving || !!checking || !!setup || overridden || enabled.length === 0}>{saving ? 'Saving…' : 'Save'}</Button>
         {loaded && enabled.length === 0 && <InlineAlert>Enable at least one platform.</InlineAlert>}
@@ -85,6 +88,7 @@ export function PlatformSettings() {
     {setup && <PlatformSetupModal platform={setup.platform} initial={setup.status} initialError={setup.error} onClose={ready => {
       const { id } = setup.platform;
       setSetup(null);
+      if (setup.platform.cliOnly) return;
       setEnabled(values => ready ? [...values.filter(value => value !== id), id] : values.filter(value => value !== id));
     }} />}
   </>;

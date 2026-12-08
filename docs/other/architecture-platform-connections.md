@@ -176,6 +176,35 @@ the selected private database using a uniquely named no-model metadata server.
 An ephemeral filtered store and bounded cancellation cleanup stop only the
 process launched for that inspection.
 
+### Antigravity
+
+```mermaid
+flowchart LR
+    Index[Antigravity conversation summary database] -->|read-only SQLite| Reader[Antigravity history index]
+    Logs[Antigravity text transcripts] -->|read-only JSONL| Reader
+    Reader --> Ingest[Conversation ingestion]
+    Ingest --> Store[Canonical history]
+    Store --> UI[Existing session views]
+    UI -->|create or send| Supervisor[Owner-local supervisor]
+    Supervisor <-->|ACP over stdio| CLI[agy acp]
+    CLI --> Owned[Private Antigravity store]
+    Owned --> Reader
+```
+
+- The index is scoped to one native data directory. It can discover sessions
+  created outside Ocman without starting `agy` or loading a conversation.
+- Summary rows describe retained conversations, not live execution ownership.
+  An unavailable index is a read error, not proof that all sessions were deleted.
+- `-platforms antigravity` enables the platform for the owner's current CLI
+  login. Imported conversations are read-only: `agy acp` can resume a session
+  while another client is writing to it and does not provide an exclusive claim.
+- The supervisor creates sessions in a private store under Ocman's data
+  directory, separate from the standalone CLI store. It resumes them by
+  native conversation ID. It uses ACP for live updates and input; canonical
+  history comes from native transcript ingestion, not browser replay.
+- The native store defaults to `~/.gemini/antigravity-cli`.
+  `OCMAN_ANTIGRAVITY_DATA_DIR` can point at a different absolute store path.
+
 ## Owner API and browser
 
 `/api/platform-connections?remoteId=<owner>` resolves an explicit owner. Localhost

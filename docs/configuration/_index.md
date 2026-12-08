@@ -452,6 +452,21 @@ terminal-session hooks, subscription usage and limits are described in
 [Claude Code](../features/claude-code.md). Codex is opt-in: add `codex` to the list or
 add a Codex connection in Settings → Platform connections; see [Codex](../features/codex.md).
 
+## Antigravity (optional)
+
+Install the [Antigravity CLI](https://antigravity.google/cli) and tmux on the
+machine that will run sessions. Run `agy` there and sign in. To opt in, include
+`antigravity` in Ocman's `-platforms` flag. For example,
+`ocman -platforms opencode,claudecode,antigravity` includes the two usual
+platforms. The flag replaces the saved selection for that launch.
+
+Antigravity uses the machine user's current sign-in. Ocman cannot pin that
+sign-in to a named account or set up a separate configuration. Settings and
+Doctor can check whether `agy` and `tmux` are on PATH; they don't verify login.
+Start new conversations with Antigravity in the composer. Ocman keeps those
+sessions in its own store so it can resume them safely. Conversations from
+your standalone Antigravity CLI appear in history but are read-only in Ocman.
+
 ## Remote machines (optional) {#multi-remote-support-optional}
 
 Attach other ocman instances over the network and manage every machine's

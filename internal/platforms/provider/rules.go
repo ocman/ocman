@@ -106,6 +106,14 @@ func (r *Rules) initLocked() {
 	}
 }
 
+// ForSession reads the stored rules without needing a running backend.
+func (r *Rules) ForSession(id string) []platforms.PermissionRule { return r.get(id) }
+
+// SetForSession replaces stored rules without needing a running backend.
+func (r *Rules) SetForSession(id string, rules []platforms.PermissionRule) error {
+	return r.set(id, rules)
+}
+
 func (r *Rules) get(id string) []platforms.PermissionRule {
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -1,7 +1,7 @@
 import { fetchJSON, postJSON } from './api.requests';
 
 /** A selectable platform from GET /api/settings/platforms. */
-export type PlatformOption = { id: string; label: string; setup?: boolean };
+export type PlatformOption = { id: string; label: string; setup?: boolean; cliOnly?: boolean };
 
 /** GET /api/settings/platforms. */
 export type PlatformConfiguration = {

@@ -44,7 +44,8 @@ func TestSettings(t *testing.T) {
 		}
 	}
 	request("GET", "", 200, `"enabled":["opencode","claudecode"]`)
-	request("GET", "", 200, `"platforms":[{"id":"opencode","label":"OpenCode"},{"id":"claudecode","label":"Claude Code"},{"id":"codex","label":"Codex","setup":true}]`)
+	request("GET", "", 200, `"platforms":[{"id":"opencode","label":"OpenCode"},{"id":"claudecode","label":"Claude Code"},{"id":"codex","label":"Codex","setup":true},{"id":"antigravity","label":"Antigravity","setup":true,"cliOnly":true}]`)
+	request("POST", `{"enabled":["antigravity"]}`, 400, "requires an explicit -platforms flag")
 	for _, body := range []string{`{}`, `{"enabled":[]}`, `{"enabled":["unknown"]}`, `{"enabled":["opencode","opencode"]}`, `invalid`} {
 		request("POST", body, 400, "")
 	}
@@ -68,6 +69,10 @@ func TestSettings(t *testing.T) {
 	selected, err = Resolve(t.Context(), store, "opencode", true)
 	if err != nil || selected != "opencode" {
 		t.Fatalf("CLI override: %q %v", selected, err)
+	}
+	selected, err = Resolve(t.Context(), store, "opencode,antigravity", true)
+	if err != nil || selected != "opencode,antigravity" {
+		t.Fatalf("Antigravity CLI override: %q %v", selected, err)
 	}
 	if err := store.SetSetting(t.Context(), setting, "unknown"); err != nil {
 		t.Fatal(err)

@@ -1,0 +1,296 @@
+package backend
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	acp "github.com/coder/acp-go-sdk"
+	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/platforms"
+	acpexec "github.com/ocman/ocman/internal/platforms/acp"
+	"github.com/ocman/ocman/internal/providerprotocol"
+	"github.com/ocman/ocman/internal/providersupervisor"
+)
+
+type binding struct {
+	Directory string `json:"directory"`
+	Created   int64  `json:"created"`
+}
+
+func bindingDirectory(stateDir, nativeRoot string) (string, error) {
+	if !filepath.IsAbs(stateDir) || !filepath.IsAbs(nativeRoot) {
+		return "", errors.New("binding paths must be absolute")
+	}
+	root, err := filepath.EvalSymlinks(nativeRoot)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(stateDir, fmt.Sprintf("managed-%x", sha256.Sum256([]byte(root)))), nil
+}
+
+// ManagedSession reports whether Ocman allocated id in this native root. It
+// doesn't prove exclusivity against standalone native clients.
+func ManagedSession(stateDir, nativeRoot, id string) (bool, error) {
+	if !validID(id) {
+		return false, nil
+	}
+	dir, err := bindingDirectory(stateDir, nativeRoot)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	_, err = readBinding(dir, id)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func readBinding(dir, id string) (binding, error) {
+	file := filepath.Join(dir, id+".json")
+	info, err := os.Lstat(file)
+	if err != nil {
+		return binding{}, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > 64<<10 {
+		return binding{}, errors.New("invalid Antigravity session binding file")
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return binding{}, err
+	}
+	var result binding
+	if json.Unmarshal(data, &result) != nil || !filepath.IsAbs(result.Directory) || result.Created <= 0 {
+		return binding{}, fmt.Errorf("invalid binding for Antigravity session %s", id)
+	}
+	return result, nil
+}
+
+func (b *backend) restore() error {
+	files, err := os.ReadDir(b.bindings)
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		id, ok := strings.CutSuffix(file.Name(), ".json")
+		if !ok || !validID(id) {
+			continue
+		}
+		info, err := readBinding(b.bindings, id)
+		if err != nil {
+			return err
+		}
+		b.sessions[id] = &session{id: id, dir: info.Directory, created: info.Created}
+	}
+	return nil
+}
+
+func (b *backend) bind(s *session) error {
+	data, err := json.Marshal(binding{Directory: s.dir, Created: s.created})
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(b.bindings, ".binding-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, writeErr := f.Write(data)
+	var syncErr error
+	if writeErr == nil {
+		syncErr = f.Sync()
+	}
+	if err := errors.Join(writeErr, syncErr, f.Close()); err != nil {
+		return err
+	}
+	// Link without replacing an earlier native ID's ownership record.
+	if err := os.Link(f.Name(), filepath.Join(b.bindings, s.id+".json")); err != nil {
+		return err
+	}
+	dir, err := os.Open(b.bindings)
+	if err != nil {
+		return err
+	}
+	return errors.Join(dir.Sync(), dir.Close())
+}
+
+func (b *backend) create(ctx context.Context, req platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
+	dir := req.Directory
+	if dir == "" {
+		dir = b.opts.Dir
+	}
+	if !filepath.IsAbs(dir) {
+		return nil, errors.Join(platforms.ErrCreationRejected, badRequest("workspace must be absolute"))
+	}
+	if req.Creation != nil && (req.Creation.Model != "" || req.Creation.Reasoning != "") {
+		return nil, errors.Join(platforms.ErrCreationRejected, platforms.ErrUnsupported)
+	}
+	s := &session{dir: filepath.Clean(dir), created: time.Now().UnixMilli(), status: db.StatusDone, fresh: true}
+	client, err := b.launch(ctx, s)
+	if err != nil {
+		return nil, errors.Join(platforms.ErrCreationRejected, err)
+	}
+	keep := false
+	defer func() {
+		if !keep {
+			_ = client.Close()
+		}
+	}()
+	response, err := client.NewSession(ctx, acp.NewSessionRequest{Cwd: s.dir})
+	if err != nil {
+		return nil, err
+	}
+	id := string(response.SessionId)
+	if !validID(id) {
+		return nil, errors.New("invalid native conversation ID returned by Antigravity")
+	}
+	s.client = client
+	b.mu.Lock()
+	s.id = id
+	b.mu.Unlock()
+	if err := b.bind(s); err != nil {
+		return nil, fmt.Errorf("recording Antigravity session %s: %w", id, err)
+	}
+	b.mu.Lock()
+	b.sessions[id] = s
+	b.mu.Unlock()
+	keep = true
+	return &platforms.CreateSessionResponse{ID: id}, nil
+}
+
+func (b *backend) ensureClient(ctx context.Context, s *session) (*acpexec.Client, error) {
+	if c := s.client; c != nil {
+		select {
+		case <-c.Done():
+			_ = c.Close()
+		default:
+			return c, nil
+		}
+	}
+	c, err := b.launch(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	_, err = c.ResumeSession(ctx, acp.ResumeSessionRequest{SessionId: acp.SessionId(s.id), Cwd: s.dir, McpServers: []acp.McpServer{}})
+	if err != nil {
+		_ = c.Close()
+		return nil, fmt.Errorf("resuming Antigravity session: %w", err)
+	}
+	b.mu.Lock()
+	s.client = c
+	b.mu.Unlock()
+	return c, nil
+}
+
+func badRequest(message string) error {
+	return providersupervisor.WithStatus(http.StatusBadRequest, errors.New(message))
+}
+
+func (b *backend) get(id string) *session {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.sessions[id]
+}
+
+func (b *backend) serve(w http.ResponseWriter, r *http.Request) {
+	var replies providersupervisor.Replies
+	if !b.enter() {
+		replies.Reply(w, nil, platforms.ErrBusy)
+		return
+	}
+	defer b.work.Done()
+	ctx, cancel := context.WithTimeout(r.Context(), controlTimeout)
+	stop := context.AfterFunc(b.ctx, cancel)
+	defer stop()
+	defer cancel()
+	v, err := b.route(ctx, r)
+	replies.Reply(w, v, err)
+}
+
+func (b *backend) route(ctx context.Context, r *http.Request) (any, error) {
+	switch r.Method + " " + r.URL.Path {
+	case "GET /sessions":
+		if r.URL.Query().Get("runtime") == "1" || r.URL.Query().Get("live") == "1" {
+			return b.inventory(r.URL.Query().Get("directory")), nil
+		}
+	case "GET /catalog":
+		return platforms.DirectoryCatalog{LiveConnection: true}, nil
+	case "GET /permissions", "GET /questions":
+		return b.pending(r.URL.Query().Get("sessionID"), r.URL.Path == "/questions"), nil
+	case "POST /sessions":
+		var req platforms.CreateSessionRequest
+		if err := providersupervisor.Decode(r, &req); err != nil {
+			return nil, errors.Join(platforms.ErrCreationRejected, err)
+		}
+		return b.create(ctx, req)
+	}
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	if len(parts) != 3 {
+		return nil, platforms.ErrUnsupported
+	}
+	if r.Method == http.MethodPost && (parts[0] == "permissions" || parts[0] == "questions") {
+		return nil, b.replyInteraction(r, parts[0], parts[1], parts[2])
+	}
+	if parts[0] != "sessions" {
+		return nil, platforms.ErrUnsupported
+	}
+	s := b.get(parts[1])
+	if s == nil {
+		return nil, platforms.ErrNotFound
+	}
+	switch r.Method + " " + parts[2] {
+	case "GET lifecycle":
+		return b.lifecycle(s), nil
+	case "POST send":
+		var req platforms.SendMessageRequest
+		if err := providersupervisor.Decode(r, &req); err != nil {
+			return nil, err
+		}
+		return nil, b.send(ctx, s, req)
+	case "POST abort":
+		var req platforms.AbortRequest
+		if err := providersupervisor.Decode(r, &req); err != nil {
+			return nil, err
+		}
+		if req.TaskID != "" {
+			return nil, platforms.ErrUnsupported
+		}
+		return nil, b.abort(ctx, s)
+	case "POST history-confirmed":
+		var req providerprotocol.HistoryConfirmation
+		if err := providersupervisor.Decode(r, &req); err != nil {
+			return nil, err
+		}
+		return nil, b.confirmHistory(ctx, s, req)
+	}
+	return nil, platforms.ErrUnsupported
+}
+
+func (b *backend) inventory(directory string) []db.Session {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	rows := []db.Session{}
+	for _, s := range b.sessions {
+		if directory == "" || s.dir == directory {
+			rows = append(rows, db.Session{ID: s.id, Directory: s.dir, Status: s.status, Platform: platformID,
+				TimeCreated: s.created, TimeUpdated: s.created})
+		}
+	}
+	return rows
+}
+
+func (b *backend) lifecycle(s *session) platforms.SessionLifecycle {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return s.lifecycle()
+}

@@ -1,0 +1,288 @@
+// Package antigravity integrates Antigravity's native conversation store.
+package antigravity
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+
+	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/platforms/antigravity/backend"
+	"github.com/ocman/ocman/internal/platforms/antigravity/history"
+	"github.com/ocman/ocman/internal/platforms/provider"
+)
+
+const ID = "antigravity"
+
+// Platform separates retained history from the managed execution runtime.
+type Platform struct {
+	external *antigravityhistory.Index
+	owned    *antigravityhistory.Index
+	runtime  *runtime
+}
+
+var (
+	_ platforms.Integration     = (*Platform)(nil)
+	_ platforms.HistoryReader   = (*Platform)(nil)
+	_ platforms.LifecycleReader = (*Platform)(nil)
+)
+
+func New(root string) (*Platform, error) {
+	index, err := antigravityhistory.NewIndex(root)
+	if err != nil {
+		return nil, err
+	}
+	return &Platform{external: index}, nil
+}
+
+func DefaultDataDir() string {
+	if root := os.Getenv("OCMAN_ANTIGRAVITY_DATA_DIR"); root != "" {
+		return root
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".gemini", "antigravity-cli")
+}
+
+func (*Platform) ID() platforms.ID    { return ID }
+func (*Platform) DisplayName() string { return platforms.DisplayName(ID) }
+func (p *Platform) Available(context.Context) bool {
+	return p.RuntimeAvailable() || p.external.Available()
+}
+func (p *Platform) Capabilities() platforms.Capabilities {
+	if p.runtime == nil {
+		return platforms.Capabilities{}
+	}
+	return platforms.Capabilities{Composer: true, Abort: true, RespondPermission: true,
+		RespondQuestion: true, Events: true, PermissionRules: true, ExactPatterns: true, PushPrompts: true}
+}
+
+func (p *Platform) Sessions(ctx context.Context, dir string, since int64) ([]db.Session, error) {
+	// This is the runtime inventory. Retained sessions come from HistoryInventory.
+	if a := p.current(); a != nil {
+		rows, err := a.RuntimeSessions(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := rows[:0]
+		for _, row := range rows {
+			if (dir == "" || dir == row.Directory) && row.TimeUpdated >= since {
+				out = append(out, row)
+			}
+		}
+		return out, nil
+	}
+	return nil, nil
+}
+
+func (p *Platform) SessionLifecycle(ctx context.Context, id string) (*platforms.SessionLifecycle, error) {
+	if a := p.current(); a != nil {
+		life, err := a.SessionLifecycle(ctx, id)
+		if err == nil {
+			return life, nil
+		}
+		if !errors.Is(err, platforms.ErrNotFound) && !errors.Is(err, platforms.ErrPlatformUnreachable) {
+			return nil, err
+		}
+	}
+	snapshot, err := p.HistorySnapshot(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	sendable, err := p.managed(id)
+	if err != nil {
+		return nil, err
+	}
+	life := &platforms.SessionLifecycle{ReadOnly: !sendable, Status: db.StatusDone}
+	if n := len(snapshot.Messages); n != 0 {
+		last := snapshot.Messages[n-1]
+		var data db.MessageData
+		if err := json.Unmarshal(last.Data, &data); err != nil {
+			return nil, err
+		}
+		life.LatestMessageID, life.LatestMessageCreated, life.LatestMessageRole = last.ID, last.TimeCreated, data.Role
+	}
+	return life, nil
+}
+
+func (p *Platform) LiveStatus(id string) *platforms.LiveState {
+	if a := p.current(); a != nil {
+		return a.LiveStatus(id)
+	}
+	return nil
+}
+func (p *Platform) ListPermissions(ctx context.Context, id string) ([]platforms.LivePrompt, error) {
+	if a := p.current(); a != nil {
+		return a.ListPermissions(ctx, id)
+	}
+	return nil, nil
+}
+func (p *Platform) ListQuestions(ctx context.Context, id string) ([]platforms.LivePrompt, error) {
+	if a := p.current(); a != nil {
+		return a.ListQuestions(ctx, id)
+	}
+	return nil, nil
+}
+
+func (p *Platform) RefreshPermissions(ctx context.Context, id string) ([]platforms.LivePrompt, error) {
+	if a := p.current(); a != nil {
+		return a.RefreshPermissions(ctx, id)
+	}
+	return nil, nil
+}
+
+func (p *Platform) ReplyOutcomes(ctx context.Context, id string) bool {
+	if a := p.current(); a != nil {
+		return a.ReplyOutcomes(ctx, id)
+	}
+	return false
+}
+func (p *Platform) SendMessage(ctx context.Context, req platforms.SendMessageRequest) error {
+	managed, err := p.managed(req.SessionID)
+	if err != nil {
+		return err
+	}
+	if !managed {
+		return platforms.ErrUnsupported
+	}
+	return p.execute(ctx, func(a *provider.Adapter) error { return a.SendMessage(ctx, req) })
+}
+
+func (p *Platform) managed(id string) (bool, error) {
+	if p.runtime == nil {
+		return false, nil
+	}
+	return backend.ManagedSession(p.runtime.stateDir, p.runtime.root, id)
+}
+
+func (p *Platform) HistoryCommitted(ctx context.Context, id string, snapshot *db.HistorySnapshot) error {
+	a := p.current()
+	if a == nil || snapshot == nil || !a.SupportsHistoryConfirmation() {
+		return nil
+	}
+	managed, err := p.managed(id)
+	if err != nil || !managed {
+		return err
+	}
+	return a.ConfirmHistory(ctx, id, backend.HistoryConfirmation(snapshot))
+}
+func (*Platform) ExecuteCommand(context.Context, platforms.ExecuteCommandRequest) error {
+	return platforms.ErrUnsupported
+}
+func (*Platform) RunShell(context.Context, platforms.RunShellRequest) error {
+	return platforms.ErrUnsupported
+}
+func (p *Platform) RespondPermission(ctx context.Context, req platforms.RespondPermissionRequest) error {
+	if a := p.current(); a != nil {
+		return a.RespondPermission(ctx, req)
+	}
+	return platforms.ErrNotFound
+}
+func (p *Platform) RespondQuestion(ctx context.Context, req platforms.RespondQuestionRequest) error {
+	if a := p.current(); a != nil {
+		return a.RespondQuestion(ctx, req)
+	}
+	return platforms.ErrNotFound
+}
+func (p *Platform) RejectQuestion(ctx context.Context, req platforms.RejectQuestionRequest) error {
+	if a := p.current(); a != nil {
+		return a.RejectQuestion(ctx, req)
+	}
+	return platforms.ErrNotFound
+}
+func (p *Platform) Abort(ctx context.Context, req platforms.AbortRequest) error {
+	if a := p.current(); a != nil {
+		return a.Abort(ctx, req)
+	}
+	return nil
+}
+func (*Platform) RenameSession(context.Context, platforms.RenameSessionRequest) error {
+	return platforms.ErrUnsupported
+}
+func (p *Platform) PermissionRules(ctx context.Context, id string) ([]platforms.PermissionRule, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	managed, err := p.managed(id)
+	if err != nil {
+		return nil, err
+	}
+	if !managed {
+		return nil, platforms.ErrUnsupported
+	}
+	return p.runtime.rules.ForSession(id), nil
+}
+func (p *Platform) SetPermissionRules(ctx context.Context, req platforms.SetPermissionRulesRequest) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	managed, err := p.managed(req.SessionID)
+	if err != nil {
+		return err
+	}
+	if !managed || req.NativeMode != nil {
+		return platforms.ErrUnsupported
+	}
+	return p.runtime.rules.SetForSession(req.SessionID, req.Rules)
+}
+func (*Platform) Compact(context.Context, platforms.CompactRequest) error {
+	return platforms.ErrUnsupported
+}
+func (*Platform) ForkSession(context.Context, platforms.ForkSessionRequest) (*platforms.CreateSessionResponse, error) {
+	return nil, platforms.ErrUnsupported
+}
+func (*Platform) MoveSession(context.Context, platforms.MoveSessionRequest) error {
+	return platforms.ErrUnsupported
+}
+func (p *Platform) CreateSession(ctx context.Context, req platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
+	var response *platforms.CreateSessionResponse
+	err := p.execute(ctx, func(a *provider.Adapter) error {
+		var err error
+		response, err = a.CreateSession(ctx, req)
+		return err
+	})
+	return response, err
+}
+func (p *Platform) ProxyEvents(ctx context.Context, id string, w io.Writer, flush func()) error {
+	if a := p.current(); a != nil {
+		return a.ProxyEvents(ctx, id, w, flush)
+	}
+	return platforms.ErrPlatformUnreachable
+}
+
+// EnrichStoredSessions overlays the current supervisor's state only for
+// sessions Ocman created. A running supervisor cannot make an imported row
+// writable. This read never starts or reattaches an agent.
+func (p *Platform) EnrichStoredSessions(ctx context.Context, rows []db.Session, parents map[string]string) error {
+	a := p.current()
+	canStart := p.RuntimeAvailable()
+	managed := make([]db.Session, 0, len(rows))
+	indices := make([]int, 0, len(rows))
+	for i, row := range rows {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if own, err := p.managed(row.ID); err == nil && own {
+			indices = append(indices, i)
+			managed = append(managed, row)
+		}
+	}
+	if a != nil {
+		if err := a.EnrichStoredSessions(ctx, managed, parents); err != nil {
+			return err
+		}
+	}
+	for i, index := range indices {
+		// A send can relaunch the supervisor; the UI need not offer an
+		// OpenCode-specific launch action before the first send after restart.
+		managed[i].LiveConnection = managed[i].LiveConnection || canStart
+		rows[index] = managed[i]
+	}
+	return nil
+}

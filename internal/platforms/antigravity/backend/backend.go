@@ -1,0 +1,184 @@
+// Package backend serves Antigravity's ACP execution over the owner-local socket.
+package backend
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	acp "github.com/coder/acp-go-sdk"
+	"github.com/google/uuid"
+	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/platforms"
+	acpexec "github.com/ocman/ocman/internal/platforms/acp"
+	antigravityhistory "github.com/ocman/ocman/internal/platforms/antigravity/history"
+	"github.com/ocman/ocman/internal/providerprotocol"
+	"github.com/ocman/ocman/internal/providersupervisor"
+	"golang.org/x/sys/unix"
+)
+
+const platformID = "antigravity"
+const controlTimeout = 20 * time.Second
+
+// Options binds one backend to an installed CLI and an Ocman-exclusive native
+// data directory. Standalone agy must not use Root: agy does not enforce writer
+// exclusivity. Dir is the default workspace; Version is the CLI version.
+type Options struct{ CLI, Root, Dir, Spool, StateDir, Version string }
+
+type backend struct {
+	ctx     context.Context
+	opts    Options
+	sup     *providersupervisor.Supervisor
+	history interface {
+		HistorySnapshot(context.Context, string) (*db.HistorySnapshot, error)
+	}
+	bindings string
+	mu       sync.Mutex // acquired after the supervisor publishing lock, never before
+	closing  bool
+	work     sync.WaitGroup
+	sessions map[string]*session
+	prompts  map[string]*interaction
+}
+
+type session struct {
+	id, dir  string
+	created  int64
+	op       sync.Mutex      // serializes admission, load and abort
+	ack      sync.Mutex      // fences acknowledgments against publishing idle
+	client   *acpexec.Client // assignment holds op and mu once published; shutdown reads under mu
+	turn     *turn           // guarded by backend.mu
+	status   db.SessionStatus
+	view     []messageView
+	latest   messageView
+	fresh    bool // true only for a native allocation in this process
+	retained []settledTurn
+	receipt  providerprotocol.HistoryConfirmation
+}
+
+// Run serves a private Unix socket until ctx is cancelled. Listing and probing
+// do not start agy; only allocation or an explicit send can start it.
+func Run(ctx context.Context, opts Options, socket string) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	b, lock, err := open(ctx, opts)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	err = b.serveSocket(ctx, socket)
+	cancel()
+	b.stop()
+	return err
+}
+
+func open(ctx context.Context, opts Options) (*backend, *os.File, error) {
+	if opts.CLI == "" || !filepath.IsAbs(opts.Root) || !filepath.IsAbs(opts.Dir) || !filepath.IsAbs(opts.Spool) || !filepath.IsAbs(opts.StateDir) {
+		return nil, nil, errors.New("CLI and absolute root, workspace, state and spool paths are required")
+	}
+	// Preserve the configured basename for app-data-dir, which is relative
+	// to gemini-dir. Canonicalization in the index scopes durable ownership.
+	opts.Root = filepath.Clean(opts.Root)
+	if opts.Root == filepath.VolumeName(opts.Root)+string(filepath.Separator) {
+		return nil, nil, errors.New("root must name an Antigravity application data directory")
+	}
+	if err := os.MkdirAll(opts.Root, 0700); err != nil {
+		return nil, nil, err
+	}
+	index, err := antigravityhistory.NewIndex(opts.Root)
+	if err != nil {
+		return nil, nil, err
+	}
+	bindings, err := bindingDirectory(opts.StateDir, opts.Root)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := os.MkdirAll(bindings, 0700); err != nil {
+		return nil, nil, err
+	}
+	lock, err := os.OpenFile(filepath.Join(bindings, "lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		_ = lock.Close()
+		return nil, nil, fmt.Errorf("locking Antigravity supervisor bindings: %w", err)
+	}
+	b := &backend{ctx: ctx, opts: opts, history: index, bindings: bindings,
+		sessions: map[string]*session{}, prompts: map[string]*interaction{}}
+	err = b.restore()
+	if err == nil {
+		b.sup, err = providersupervisor.New(opts.Spool, providersupervisor.Backend{
+			Hello: providerprotocol.Hello{ProtocolVersion: providerprotocol.CurrentVersion, PlatformID: platformID,
+				CLIVersion: opts.Version, Capabilities: providerprotocol.Capabilities{Replay: true, HistoryConfirm: true,
+					Capabilities: platforms.Capabilities{Composer: true, Events: true, Abort: true,
+						RespondPermission: true, RespondQuestion: true, ExactPatterns: true, PermissionRules: true}}},
+			Handler: http.HandlerFunc(b.serve), Snapshot: b.snapshot,
+		})
+	}
+	if err != nil {
+		_ = lock.Close()
+		return nil, nil, err
+	}
+	return b, lock, nil
+}
+
+func (b *backend) enter() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closing {
+		return false
+	}
+	b.work.Add(1)
+	return true
+}
+
+func (b *backend) stop() {
+	b.mu.Lock()
+	b.closing = true
+	var clients []*acpexec.Client
+	for _, s := range b.sessions {
+		if s.client != nil {
+			clients = append(clients, s.client)
+		}
+	}
+	b.mu.Unlock()
+	for _, c := range clients {
+		_ = c.Close()
+	}
+	b.work.Wait()
+	for _, s := range b.sessions {
+		if s.client != nil {
+			_ = s.client.Close()
+		}
+	}
+}
+
+func (b *backend) launch(ctx context.Context, s *session) (*acpexec.Client, error) {
+	return acpexec.Start(ctx, acpexec.Options{
+		Command: acpexec.Command{Executable: b.opts.CLI, Args: []string{
+			"acp", "--gemini-dir", filepath.Dir(b.opts.Root), "--app-data-dir", filepath.Base(b.opts.Root),
+		}}, Dir: s.dir, Stderr: os.Stderr,
+	}, acpexec.Handlers{
+		Update: func(ctx context.Context, p acp.SessionNotification) error { return b.update(s, p) },
+		Permission: func(ctx context.Context, p acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+			return b.permission(ctx, s, p)
+		},
+		Elicitation: func(ctx context.Context, p acpexec.ElicitationRequest) (acp.UnstableCreateElicitationResponse, error) {
+			return b.elicit(ctx, s, p)
+		},
+	})
+}
+
+func validID(id string) bool {
+	parsed, err := uuid.Parse(id)
+	return err == nil && parsed.String() == id
+}
+
+func statusEvent(id string, status db.SessionStatus) providerprotocol.Event {
+	return event("session.status", map[string]any{"sessionID": id, "status": map[string]any{"type": status}})
+}

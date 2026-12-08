@@ -59,6 +59,23 @@ it('loads saved platforms and applies a desktop selection', async () => {
   expect(screen.getByRole('alert')).toHaveTextContent('Enable at least one platform');
 });
 
+it('explains the Antigravity CLI opt-in and checks dependencies without enabling or installing it', async () => {
+  vi.mocked(fetchJSON).mockResolvedValueOnce({ platforms: [...platforms, { id: 'antigravity', label: 'Antigravity', setup: true, cliOnly: true }], enabled: ['opencode'], overridden: true })
+    .mockResolvedValueOnce({ ready: false, installable: false, checks: [{ id: 'agy', label: 'Antigravity CLI', ok: false, detail: 'agy missing' }] })
+    .mockResolvedValueOnce({ ready: true, installable: false, checks: [] });
+  render(<PlatformSettings />);
+  expect(await screen.findByText(/Antigravity is opt-in/)).toBeVisible();
+  expect(screen.queryByRole('checkbox', { name: 'Antigravity' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Check Antigravity dependencies' }));
+  expect(await screen.findByText(/agy missing/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Install' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+  expect(await screen.findByText('Dependencies are available.')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(postJSON).not.toHaveBeenCalled();
+});
+
 it('enables Codex immediately when dependencies are already available', async () => {
   vi.mocked(fetchJSON).mockResolvedValueOnce({ platforms, enabled: ['opencode'] }).mockResolvedValue({ ready: true });
   render(<PlatformSettings />);

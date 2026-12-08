@@ -63,3 +63,34 @@ func TestDoctorChecksCodexAdapterOnlyWhenEnabled(t *testing.T) {
 		}
 	}
 }
+
+func TestDoctorChecksAntigravityOnlyWhenEnabled(t *testing.T) {
+	original := lookPath
+	t.Cleanup(func() { lookPath = original })
+	lookPath = func(bin string) (string, error) {
+		if bin == "agy" {
+			return "", errors.New("missing")
+		}
+		return "/bin/" + bin, nil
+	}
+	for _, enabled := range []bool{false, true} {
+		checks := New(Deps{PlatformEnabled: func(id string) bool { return enabled && id == "antigravity" }}).Doctor(t.Context())
+		found := false
+		for _, check := range checks {
+			switch check.ID {
+			case "agy":
+				found = true
+				if check.OK || !check.Required || !strings.Contains(check.Hint, "https://antigravity.google/cli") {
+					t.Fatalf("CLI check = %+v", check)
+				}
+			case "tmux":
+				if check.Required != enabled {
+					t.Fatalf("tmux required = %v, Antigravity enabled = %v", check.Required, enabled)
+				}
+			}
+		}
+		if found != enabled {
+			t.Fatalf("Antigravity check present = %v, enabled = %v", found, enabled)
+		}
+	}
+}

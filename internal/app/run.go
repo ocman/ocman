@@ -22,6 +22,7 @@ import (
 	"github.com/ocman/ocman/internal/mcpauth"
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/platforms/antigravity"
 	"github.com/ocman/ocman/internal/platforms/claude/transport"
 	codextransport "github.com/ocman/ocman/internal/platforms/codex/transport"
 	"github.com/ocman/ocman/internal/platforms/opencode/api"
@@ -47,7 +48,7 @@ func Run(buildVersion string, skills map[string][]byte) {
 }
 
 func run() {
-	if codextransport.RunProviderCommand(os.Args[1:]) || claudecode.RunProviderCommand(os.Args[1:]) || claudecode.RunHookCommand(os.Args[1:], os.Stdin) {
+	if antigravity.RunProviderCommand(os.Args[1:]) || codextransport.RunProviderCommand(os.Args[1:]) || claudecode.RunProviderCommand(os.Args[1:]) || claudecode.RunHookCommand(os.Args[1:], os.Stdin) {
 		return
 	}
 	// Wails's binding generator runs the binary with WAILS_BINDINGS set to

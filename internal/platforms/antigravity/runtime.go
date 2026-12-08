@@ -1,0 +1,286 @@
+package antigravity
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/ocman/ocman/internal/hostsvc"
+	"github.com/ocman/ocman/internal/hostsvc/local"
+	"github.com/ocman/ocman/internal/ocruntime"
+	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/platforms/antigravity/history"
+	"github.com/ocman/ocman/internal/platforms/provider"
+	"github.com/ocman/ocman/internal/providerprotocol"
+	"github.com/ocman/ocman/internal/state"
+	"github.com/ocman/ocman/internal/tmux"
+	log "github.com/sirupsen/logrus"
+)
+
+type Config struct {
+	Root, DataDir, Version string
+	State                  *state.DB
+}
+
+type runtime struct {
+	ctx                 context.Context
+	stop                context.CancelFunc
+	manager             *local.ProviderManager
+	root, cli, stateDir string
+	rules               *provider.Rules
+	ensureMu            sync.Mutex
+	mu                  sync.Mutex
+	wg                  sync.WaitGroup
+	adapter             *provider.Adapter
+	endpoint            string
+	draining, closed    bool
+	watch               context.Context
+	unwatch             context.CancelFunc
+	handler             func(providerprotocol.Event)
+	sink                platforms.SessionEventSink
+}
+
+func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
+	if cfg.State == nil || !filepath.IsAbs(cfg.DataDir) {
+		return nil, errors.New("owner state and an absolute Ocman data directory are required for Antigravity")
+	}
+	p, err := New(cfg.Root)
+	if err != nil {
+		return nil, err
+	}
+	stateDir := filepath.Join(cfg.DataDir, "antigravity")
+	native := filepath.Join(stateDir, "native", "antigravity-cli")
+	if err := os.MkdirAll(native, 0o700); err != nil {
+		return nil, fmt.Errorf("preparing private Antigravity runtime: %w", err)
+	}
+	dataRoot, err := filepath.EvalSymlinks(cfg.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	privateRoot, err := filepath.EvalSymlinks(native)
+	if err != nil {
+		return nil, err
+	}
+	if privateRoot != filepath.Join(dataRoot, "antigravity", "native", "antigravity-cli") {
+		return nil, errors.New("private Antigravity runtime must not use a symlink")
+	}
+	p.owned, err = antigravityhistory.NewIndex(native)
+	if err != nil {
+		return nil, err
+	}
+	source, err := p.owned.HistoryIdentity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	binary, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	cli := "agy"
+	if path, err := exec.LookPath(cli); err == nil {
+		cli = path
+	}
+	rules, err := provider.OpenRules(filepath.Join(stateDir, "rules.json"))
+	if err != nil {
+		return nil, fmt.Errorf("opening Antigravity permission rules: %w", err)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	r := &runtime{ctx: ctx, stop: cancel, root: source.SourceKey, cli: cli, stateDir: stateDir, rules: rules}
+	backend := ocruntime.NewBackendRuntime(ID, binary, filepath.Join(cfg.DataDir, "p"))
+	backend.Args = func() []string {
+		return []string{"--agy", cli, "--agy-root", source.SourceKey,
+			"--agy-state", stateDir}
+	}
+	backend.Identity = func() string { return strings.Join([]string{cli, source.SourceKey, "1"}, "\x00") }
+	r.manager = &local.ProviderManager{Runtime: backend, State: cfg.State, CanonicalRoots: true, OnDrain: func(_, endpoint string, compatible bool) {
+		if _, err := r.attach(r.ctx, endpoint, true, compatible); err != nil {
+			log.WithError(err).Warn("attaching draining Antigravity supervisor")
+		}
+	}}
+	p.runtime = r
+	r.wg.Go(func() {
+		r.ensureMu.Lock()
+		defer r.ensureMu.Unlock()
+		result, found, err := r.manager.Recover(ctx, r.root)
+		if err == nil && found {
+			_, err = r.attach(ctx, result.Endpoint, false, true)
+		}
+		if err != nil && ctx.Err() == nil {
+			log.WithError(err).Warn("recovering Antigravity supervisor")
+		}
+	})
+	return p, nil
+}
+
+func (p *Platform) RuntimeAvailable() bool {
+	if p.runtime == nil {
+		return false
+	}
+	_, err := exec.LookPath(p.runtime.cli)
+	return err == nil && tmux.IsAvailable()
+}
+
+func (r *runtime) attach(ctx context.Context, endpoint string, draining, compatible bool) (*provider.Adapter, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return nil, context.Canceled
+	}
+	if r.adapter != nil && endpoint == r.endpoint && r.draining == draining {
+		return r.adapter, nil
+	}
+	connect := provider.New
+	if !compatible {
+		connect = provider.NewDraining
+	}
+	a, err := connect(ctx, strings.TrimPrefix(endpoint, "unix://"))
+	if err != nil {
+		return nil, err
+	}
+	if a.ID() != ID {
+		a.Close()
+		return nil, fmt.Errorf("unexpected provider at Antigravity supervisor socket")
+	}
+	if r.unwatch != nil {
+		r.unwatch()
+	}
+	if r.adapter != nil {
+		r.adapter.Close()
+	}
+	r.adapter, r.endpoint, r.draining, r.unwatch = a, endpoint, draining, nil
+	a.SetEventHandler(r.handler)
+	a.SetSessionEventSink(r.sink)
+	a.SetRules(r.rules)
+	r.watchLocked()
+	return a, nil
+}
+
+func (r *runtime) watchLocked() {
+	if r.watch == nil || r.adapter == nil || r.unwatch != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(r.watch)
+	a := r.adapter
+	r.unwatch = cancel
+	r.wg.Go(func() {
+		if err := a.WatchEvents(ctx); err != nil && ctx.Err() == nil {
+			log.WithError(err).Warn("Antigravity supervisor event stream ended")
+		}
+	})
+}
+
+func (p *Platform) EnsureRuntime(ctx context.Context, dir string) (*hostsvc.EnsureRuntimeResult, error) {
+	if p.runtime == nil {
+		return nil, platforms.ErrUnsupported
+	}
+	if !filepath.IsAbs(dir) {
+		return nil, errors.New("an absolute working directory is required for Antigravity")
+	}
+	result, _, err := p.runtime.ensure(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := *result
+	out.RepoRoot = dir
+	return &out, nil
+}
+
+func (r *runtime) ensure(ctx context.Context) (*hostsvc.EnsureRuntimeResult, *provider.Adapter, error) {
+	r.ensureMu.Lock()
+	defer r.ensureMu.Unlock()
+	result, err := r.manager.Ensure(ctx, r.root)
+	if err != nil {
+		return nil, nil, err
+	}
+	a, err := r.attach(ctx, result.Endpoint, false, true)
+	return result, a, err
+}
+
+func (p *Platform) current() *provider.Adapter {
+	if p.runtime == nil {
+		return nil
+	}
+	p.runtime.mu.Lock()
+	defer p.runtime.mu.Unlock()
+	return p.runtime.adapter
+}
+
+func (p *Platform) execute(ctx context.Context, fn func(*provider.Adapter) error) error {
+	if p.runtime == nil {
+		return platforms.ErrUnsupported
+	}
+	// Probe before sending; never retry an uncertain create or prompt.
+	_, a, err := p.runtime.ensure(ctx)
+	if err != nil {
+		return err
+	}
+	return fn(a)
+}
+
+func (p *Platform) Close() {
+	r := p.runtime
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.closed = true
+	if r.unwatch != nil {
+		r.unwatch()
+	}
+	a := r.adapter
+	r.adapter = nil
+	r.mu.Unlock()
+	r.stop()
+	if a != nil {
+		a.Close()
+	}
+	r.wg.Wait()
+}
+
+func (p *Platform) SetEventHandler(fn func(providerprotocol.Event)) {
+	if r := p.runtime; r != nil {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.handler = fn
+		if r.adapter != nil {
+			r.adapter.SetEventHandler(fn)
+		}
+	}
+}
+
+func (p *Platform) SetSessionEventSink(sink platforms.SessionEventSink) {
+	if r := p.runtime; r != nil {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.sink = sink
+		if r.adapter != nil {
+			r.adapter.SetSessionEventSink(sink)
+		}
+	}
+}
+
+func (p *Platform) WatchEvents(ctx context.Context) error {
+	r := p.runtime
+	if r == nil {
+		return platforms.ErrUnsupported
+	}
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return context.Canceled
+	}
+	r.watch = ctx
+	r.watchLocked()
+	r.mu.Unlock()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-r.ctx.Done():
+		return r.ctx.Err()
+	}
+}

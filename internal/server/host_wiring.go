@@ -55,6 +55,11 @@ func (s *Server) newLocalHost() hostsvc.Host {
 		WorktreeNamers:           namers,
 		HookPlugin:               func() hostsvc.HookPluginManager { return s.hookPlugin() },
 		PlatformEnabled: func(id string) bool {
+			// Doctor should explain missing prerequisites even when the opt-in
+			// integration could not register an adapter at startup.
+			if id == "antigravity" && s.platformSettingsModule().ExplicitlySelected(id) {
+				return true
+			}
 			if s.registry == nil {
 				return false
 			}

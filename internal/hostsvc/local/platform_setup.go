@@ -15,9 +15,22 @@ import (
 
 const adapterPackage = "@agentclientprotocol/codex-acp@2.5.0"
 
+const antigravityInstallHint = "Install the Antigravity CLI from https://antigravity.google/cli and ensure agy is on Ocman's PATH. On the owning machine, run agy and sign in before starting a session."
+
+func antigravityCLICheck() hostsvc.DoctorCheck {
+	return binCheck("agy", "Antigravity CLI", true, antigravityInstallHint)
+}
+
 var setupInstallMu sync.Mutex
 
 func (h *Host) CheckPlatformSetup(ctx context.Context, id string) (hostsvc.PlatformSetup, error) {
+	if id == "antigravity" {
+		agy := antigravityCLICheck()
+		tmux := binCheck("tmux", "tmux", true, "Install tmux on the machine running Ocman.")
+		return hostsvc.PlatformSetup{Ready: agy.OK && tmux.OK, Checks: []hostsvc.DoctorCheck{agy, tmux}, Notes: []string{
+			"Antigravity uses the existing sign-in on the machine running Ocman. Run agy and sign in first. This check only verifies that agy and tmux are on PATH.",
+		}}, nil
+	}
 	if id != "codex" {
 		return hostsvc.PlatformSetup{}, fmt.Errorf("unsupported platform setup %q", id)
 	}
@@ -55,6 +68,9 @@ var codexSetupNotes = []string{
 }
 
 func (h *Host) InstallPlatformSetup(ctx context.Context, id string) (hostsvc.PlatformSetup, error) {
+	if id == "antigravity" {
+		return hostsvc.PlatformSetup{}, fmt.Errorf("%s", antigravityInstallHint)
+	}
 	if !setupInstallMu.TryLock() {
 		return hostsvc.PlatformSetup{}, fmt.Errorf("an adapter installation is already running")
 	}

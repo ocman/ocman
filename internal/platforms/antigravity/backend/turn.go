@@ -1,0 +1,192 @@
+package backend
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	acp "github.com/coder/acp-go-sdk"
+	"github.com/google/uuid"
+	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/platforms"
+	acpexec "github.com/ocman/ocman/internal/platforms/acp"
+	"github.com/ocman/ocman/internal/providerprotocol"
+	"github.com/ocman/ocman/internal/providersupervisor"
+)
+
+type turn struct {
+	ctx          context.Context // owns interaction callbacks, not the ACP prompt request
+	cancel       context.CancelFunc
+	returned     chan struct{}
+	returnMu     sync.Mutex // fences a forced close against Prompt settlement
+	interactions sync.Mutex // fences new asks against turn settlement
+	aborting     bool       // guarded by session.op
+	baseline     map[string]bool
+	prefix       string
+}
+
+func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessageRequest) error {
+	if req.Delivery != "" || len(req.Images) != 0 || req.Model != "" || req.Reasoning != "" || strings.HasPrefix(strings.TrimSpace(req.Message), "!") {
+		return platforms.ErrUnsupported
+	}
+	if strings.TrimSpace(req.Message) == "" {
+		return badRequest("prompt is required")
+	}
+	if len(req.Message) > maxTextBytes {
+		return badRequest("prompt exceeds Antigravity's streaming limit")
+	}
+	if !s.op.TryLock() {
+		return platforms.ErrBusy
+	}
+	defer s.op.Unlock()
+	if b.sup.Active(s.id) {
+		return platforms.ErrBusy
+	}
+	b.mu.Lock()
+	tooMany := len(s.retained) >= 16
+	b.mu.Unlock()
+	if tooMany {
+		return providersupervisor.WithStatus(http.StatusConflict, errors.New("native Antigravity history has not caught up with earlier turns"))
+	}
+	c, err := b.ensureClient(ctx, s)
+	if err != nil {
+		return err
+	}
+	t := &turn{returned: make(chan struct{}), prefix: "agy-live-" + uuid.NewString()}
+	// An unknown baseline is not an empty history. Never match against old
+	// turns if the native transcript could not be read before admission.
+	t.baseline = b.historyBaseline(ctx, s)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	t.ctx, t.cancel = context.WithCancel(b.ctx)
+	if err := b.sup.BeginTurn(s.id, func() {
+		b.mu.Lock()
+		s.turn, s.status, s.view = t, db.StatusBusy, nil
+		b.mu.Unlock()
+	}); err != nil {
+		t.cancel()
+		return providersupervisor.WithStatus(http.StatusConflict, err)
+	}
+	b.work.Add(1) // the send handler holds a worker reference until return
+	go func() {
+		defer b.work.Done()
+		b.run(c, s, t, req.Message)
+	}()
+	return nil
+}
+
+func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string) {
+	defer t.cancel()
+	var response acp.PromptResponse
+	err := b.publishUser(s, t, text)
+	if err == nil && t.ctx.Err() == nil {
+		response, err = c.Prompt(b.ctx, acp.PromptRequest{SessionId: acp.SessionId(s.id), Prompt: []acp.ContentBlock{
+			{Text: &acp.ContentBlockText{Type: "text", Text: text}},
+		}})
+	}
+	interrupted := t.ctx.Err() != nil || response.StopReason == acp.StopReasonCancelled
+	t.returnMu.Lock()
+	close(t.returned)
+	t.returnMu.Unlock()
+	if b.ctx.Err() != nil {
+		return
+	}
+	if !b.finishInteractions(t) {
+		return
+	}
+	status := db.StatusDone
+	switch {
+	case interrupted:
+		status = db.StatusInterrupted
+	case err != nil:
+		status = db.StatusError
+		// RPC errors may include prompt text in their data.
+		slog.Warn("Antigravity prompt failed", "native_session_id", s.id, "error_type", errorType(err))
+	}
+	events, view := b.settledView(s, t, response.StopReason)
+	events = append(events, statusEvent(s.id, status), event("session.idle", map[string]any{"sessionID": s.id}))
+	s.ack.Lock()
+	defer s.ack.Unlock()
+	_, err = b.sup.PublishIf(func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return s.turn == t
+	}, func(e providerprotocol.Event) {
+		if e.Type != "session.idle" {
+			return
+		}
+		b.mu.Lock()
+		s.status, s.turn, s.view = status, nil, view
+		s.fresh = false
+		if len(view) != 0 {
+			s.latest = view[len(view)-1]
+			if !matchesReceipt(view, s.receipt) {
+				s.retained = append(s.retained, settledTurn{prefix: t.prefix, baseline: t.baseline, view: view})
+			}
+		}
+		s.view = nil
+		s.receipt = providerprotocol.HistoryConfirmation{}
+		b.mu.Unlock()
+	}, events...)
+	if err != nil {
+		slog.Error("Persisting Antigravity turn settlement", "native_session_id", s.id, "error", err)
+	}
+}
+
+func errorType(err error) string {
+	var rpc *acp.RequestError
+	if errors.As(err, &rpc) {
+		return "ACP request rejected"
+	}
+	return "transport or event recording failure"
+}
+
+func (b *backend) abort(ctx context.Context, s *session) error {
+	if !s.op.TryLock() {
+		return platforms.ErrBusy
+	}
+	defer s.op.Unlock()
+	b.mu.Lock()
+	t := s.turn
+	b.mu.Unlock()
+	if t == nil || t.aborting {
+		return nil
+	}
+	select {
+	case <-t.returned:
+		return nil
+	default:
+	}
+	t.aborting = true
+	t.cancel()
+	c := s.client
+	// A cancellation notification does not prove that the agent stopped.
+	// If it never answers, close this session's child before allowing resume.
+	b.work.Add(1)
+	go func() {
+		defer b.work.Done()
+		timer := time.NewTimer(5 * time.Second)
+		defer timer.Stop()
+		select {
+		case <-t.returned:
+			return
+		case <-b.ctx.Done():
+			return
+		case <-timer.C:
+		}
+		t.returnMu.Lock()
+		defer t.returnMu.Unlock()
+		select {
+		case <-t.returned:
+			return
+		default:
+			_ = c.Close()
+		}
+	}()
+	return c.Cancel(ctx, acp.SessionId(s.id))
+}

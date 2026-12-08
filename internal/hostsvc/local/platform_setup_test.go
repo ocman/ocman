@@ -54,6 +54,31 @@ func TestPlatformSetup(t *testing.T) {
 	}
 }
 
+func TestAntigravitySetupOnlyChecksExecutablePaths(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	marker := filepath.Join(dir, "launched")
+	h := New(Deps{})
+	check := func(wantReady bool) {
+		t.Helper()
+		setup, err := h.CheckPlatformSetup(t.Context(), "antigravity")
+		if err != nil || setup.Ready != wantReady || setup.Installable || setup.Command != "" || len(setup.Checks) != 2 {
+			t.Fatalf("setup=%+v err=%v", setup, err)
+		}
+	}
+	check(false)
+	writeSetupBin(t, dir, "agy", "echo launched > '"+marker+"'")
+	check(false)
+	writeSetupBin(t, dir, "tmux", "echo launched > '"+marker+"'")
+	check(true)
+	if _, err := h.InstallPlatformSetup(t.Context(), "antigravity"); err == nil {
+		t.Fatal("offered to install agy")
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("dependency check executed a binary: %v", err)
+	}
+}
+
 func TestPlatformSetupInstall(t *testing.T) {
 	dir := setupBins(t, "v22.0.0")
 	args := filepath.Join(dir, "args")

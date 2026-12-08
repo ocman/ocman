@@ -1,0 +1,147 @@
+package backend
+
+import (
+	"context"
+	"encoding/json"
+	"sort"
+
+	acp "github.com/coder/acp-go-sdk"
+	"github.com/ocman/ocman/internal/platforms"
+	acpexec "github.com/ocman/ocman/internal/platforms/acp"
+)
+
+type formField struct {
+	key, title, description string
+	choices                 map[string]any
+	labels                  []string
+	required                bool
+}
+
+func formFields(schema acp.UnstableElicitationSchema) ([]formField, error) {
+	if len(schema.Properties) == 0 || len(schema.Properties) > 20 {
+		return nil, platforms.ErrUnsupported
+	}
+	keys := make([]string, 0, len(schema.Properties))
+	for key := range schema.Properties {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	required := map[string]bool{}
+	for _, key := range schema.Required {
+		if _, ok := schema.Properties[key]; !ok {
+			return nil, platforms.ErrUnsupported
+		}
+		required[key] = true
+	}
+	fields := make([]formField, 0, len(keys))
+	for _, key := range keys {
+		raw, err := json.Marshal(schema.Properties[key])
+		if err != nil {
+			return nil, err
+		}
+		var property struct {
+			Type, Title, Description string
+			Enum                     []string
+			OneOf                    []struct{ Const, Title string }
+		}
+		var constraints map[string]json.RawMessage
+		if json.Unmarshal(raw, &property) != nil || json.Unmarshal(raw, &constraints) != nil {
+			return nil, platforms.ErrUnsupported
+		}
+		for name := range constraints {
+			switch name {
+			case "type", "title", "description", "enum", "oneOf", "default":
+			default:
+				return nil, platforms.ErrUnsupported // no constrained or secret values
+			}
+		}
+		f := formField{key: key, title: property.Title, description: property.Description, required: required[key], choices: map[string]any{}}
+		if f.title == "" {
+			f.title = key
+		}
+		switch property.Type {
+		case "boolean":
+			if len(property.Enum)+len(property.OneOf) != 0 {
+				return nil, platforms.ErrUnsupported
+			}
+			f.labels, f.choices = []string{"true", "false"}, map[string]any{"true": true, "false": false}
+		case "string":
+			if len(property.Enum) != 0 && len(property.OneOf) != 0 {
+				return nil, platforms.ErrUnsupported
+			}
+			for _, v := range property.Enum {
+				f.labels = append(f.labels, v)
+				f.choices[v] = v
+			}
+			for _, v := range property.OneOf {
+				label := v.Title
+				if label == "" {
+					label = v.Const
+				}
+				f.labels = append(f.labels, label)
+				f.choices[label] = v.Const
+			}
+			if len(f.labels) != len(f.choices) {
+				return nil, platforms.ErrUnsupported
+			}
+		default:
+			return nil, platforms.ErrUnsupported
+		}
+		fields = append(fields, f)
+	}
+	return fields, nil
+}
+
+func (b *backend) elicit(ctx context.Context, s *session, req acpexec.ElicitationRequest) (acp.UnstableCreateElicitationResponse, error) {
+	cancelled := acp.UnstableCreateElicitationResponse{Cancel: &acp.UnstableCreateElicitationCancel{Action: "cancel"}}
+	if req.Form == nil {
+		return cancelled, nil
+	}
+	fields, err := formFields(req.Form.RequestedSchema)
+	if err != nil {
+		return cancelled, nil
+	}
+	questions := make([]map[string]any, 0, len(fields))
+	for _, field := range fields {
+		options := make([]map[string]string, 0, len(field.labels))
+		for _, label := range field.labels {
+			options = append(options, map[string]string{"label": label, "description": ""})
+		}
+		questions = append(questions, map[string]any{"question": field.title, "header": field.description, "options": options,
+			"multiple": false, "custom": len(options) == 0})
+	}
+	p := &interaction{kind: "question", props: map[string]any{"questions": questions, "tool": map[string]any{"callID": req.ToolCallID}}}
+	p.resolve = func(decision string, answers [][]string) (any, error) {
+		if decision == "reject" {
+			return acp.UnstableCreateElicitationResponse{Decline: &acp.UnstableCreateElicitationDecline{Action: "decline"}}, nil
+		}
+		if len(answers) != len(fields) {
+			return nil, badRequest("invalid number of answers")
+		}
+		content := map[string]any{}
+		for i, f := range fields {
+			answer := answers[i]
+			if len(answer) == 0 && !f.required {
+				continue
+			}
+			if len(answer) != 1 {
+				return nil, badRequest("question needs one answer")
+			}
+			if len(f.choices) == 0 {
+				content[f.key] = answer[0]
+				continue
+			}
+			value, ok := f.choices[answer[0]]
+			if !ok {
+				return nil, badRequest("answer was not offered")
+			}
+			content[f.key] = value
+		}
+		return acp.UnstableCreateElicitationResponse{Accept: &acp.UnstableCreateElicitationAccept{Action: "accept", Content: content}}, nil
+	}
+	response, err := b.ask(ctx, s, req.SessionID, p)
+	if response == nil {
+		return cancelled, err
+	}
+	return response.(acp.UnstableCreateElicitationResponse), err
+}
