@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -116,7 +117,12 @@ func newDrainEnv(t *testing.T) *drainEnv {
 	old.publish(t, "permission.asked", drainPermission("per_old", "make"))
 
 	// It is persisted as running under the fake tmux (a sleep stands in).
+	// Like a real fake-tmux session it leads its own process group: the
+	// replacement's kill-session stops the group, and a sleeper outside one
+	// would survive, hang the test until its timeout panic skipped every
+	// cleanup, and orphan the replacement supervisor.
 	sleeper := exec.Command("sleep", "300")
+	sleeper.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := sleeper.Start(); err != nil {
 		t.Fatal(err)
 	}
