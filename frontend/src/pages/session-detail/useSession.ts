@@ -143,7 +143,7 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
   // Register the mirror cleanup before the connection cleanup, which saves
   // any not-yet-rendered events on top of this final rendered snapshot.
   useSessionCache(sessionId, view, totalMessages, pageSize);
-  const lifecycle = useSessionLifecycle({
+  const { historyGeneration, historyGenerationRef, ...lifecycle } = useSessionLifecycle({
     sessionId, routedPlatform, fetchSession, reconnectDelay, pageSize, debug,
     dispatch, viewRef, loadMoreAbortRef, loadMoreInFlightRef, storedIdsRef, setLoadingMore, setTotalMessages,
   });
@@ -219,12 +219,13 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
   const loadReadingGap = useCallback(() => loadHistory(true), [loadHistory]);
 
   const seekReadingPosition = useCallback(async (messageId: string, signal: AbortSignal): Promise<ReadingSeekResult> => {
-    if (!sessionId || !historyReady || signal.aborted) return 'aborted';
+    const superseded = () => signal.aborted || historyGenerationRef.current !== historyGeneration;
+    if (!sessionId || !historyReady || superseded()) return 'aborted';
     const before = viewRef.current;
     const page = await readHistoryPage(messageId, pageSize, signal, (limit, offset) =>
       fetchSession(sessionId, limit, offset, signal, routedPlatform, true));
     const current = viewRef.current;
-    if (signal.aborted || current.sessionId !== sessionId || current.session?.platform !== before.session?.platform) return 'aborted';
+    if (superseded() || current.sessionId !== sessionId || current.session?.platform !== before.session?.platform) return 'aborted';
     if (typeof page === 'string') return page;
     if (page.detail.session.id !== sessionId || page.detail.session.platform !== current.session?.platform) return 'failed';
     const existing = new Set(current.messages.map(message => message.id));
@@ -243,7 +244,8 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
       parts: [...page.detail.parts.filter(part => olderIds.has(part.messageId)), ...current.parts.filter(part => tailIds.has(part.messageId))] } });
     setTotalMessages(total => Math.max(total, page.detail.totalMessages || page.detail.session.messageCount || 0));
     return 'found';
-  }, [sessionId, historyReady, pageSize, fetchSession, routedPlatform, maxMessages, trimTo]);
+  // A new callback restarts the scroll hook with the same saved anchor.
+  }, [sessionId, historyReady, pageSize, fetchSession, routedPlatform, maxMessages, trimTo, historyGeneration, historyGenerationRef]);
 
   const hydrateHistory = useCallback((messages: Message[], parts: Part[], storedIds: readonly string[]) => {
     for (const id of storedIds) storedIdsRef.current.add(id);

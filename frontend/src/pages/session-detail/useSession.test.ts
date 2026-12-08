@@ -689,6 +689,41 @@ describe('useSession — initial load', () => {
     expect(result.current.messages[0]?.id).toBe('m-0');
   });
 
+  it('restarts reading seeks when a non-resumed stream replaces their history', async () => {
+    const messages = Array.from({ length: 60 }, (_, index) => ({
+      id: `m-${index}`, sessionId: SID, timeCreated: index, data: { role: 'assistant' as const },
+    }));
+    const older = makeDetail({ totalMessages: 60, messages: messages.slice(0, 30) });
+    const newest = makeDetail({ totalMessages: 60, messages: messages.slice(30) });
+    let finishOlder: ((detail: SessionDetail) => void) | undefined;
+    let holdOlder = false;
+    const fetchSession = vi.fn(async (_id: string, _limit: number, offset: number) => {
+      if (offset > 0 && holdOlder) return new Promise<SessionDetail>(resolve => { finishOlder = resolve; });
+      return offset > 0 ? older : newest;
+    });
+    const { result } = renderHook(() => useSession(SID, { fetchSession }));
+    await waitFor(() => expect(result.current.historyReady).toBe(true));
+    const seek = result.current.seekReadingPosition;
+    const signal = new AbortController().signal;
+    await act(async () => { expect(await seek('m-12', signal)).toBe('found'); });
+    expect(result.current.messages[0]?.id).toBe('m-0');
+
+    holdOlder = true;
+    const inFlight = seek('m-12', signal);
+    await waitFor(() => expect(finishOlder).toBeDefined());
+    await act(async () => FakeEventSource.latest()!.emitOce(hello(false), { epoch: 'replaced', seq: 1 }));
+    expect(result.current.messages[0]?.id).toBe('m-30');
+    await act(async () => {
+      finishOlder!(older);
+      expect(await inFlight).toBe('aborted');
+    });
+    expect(result.current.messages[0]?.id).toBe('m-30');
+    expect(result.current.seekReadingPosition).not.toBe(seek);
+    holdOlder = false;
+    await act(async () => { expect(await result.current.seekReadingPosition('m-12', signal)).toBe('found'); });
+    expect(result.current.messages[0]?.id).toBe('m-0');
+  });
+
   it('skips when id is undefined', () => {
     const fetchSession = vi.fn();
     const { result } = renderHook(() => useSession(undefined, { fetchSession }));

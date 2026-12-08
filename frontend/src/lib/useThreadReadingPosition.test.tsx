@@ -22,19 +22,28 @@ function thread(threadKey: string, messageTop?: number) {
   const viewport = document.createElement('div');
   Object.defineProperties(viewport, { clientHeight: { value: 500 }, scrollHeight: { value: 2000 } });
   vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue({ top: 20, bottom: 520 } as DOMRect);
-  const addMessage = (top: number) => {
+  const addMessage = (top: number, current = true) => {
     const row = document.createElement('div');
     row.dataset.messageId = 'reading';
     const rect = () => ({ top: top - viewport.scrollTop, bottom: top - viewport.scrollTop + 80, height: 80 }) as DOMRect;
     vi.spyOn(row, 'getBoundingClientRect').mockImplementation(rect);
     vi.spyOn(row, 'getClientRects').mockImplementation(() => [rect()] as unknown as DOMRectList);
     viewport.append(row);
+    if (current) markWindow();
+  };
+  const markWindow = () => {
+    const marker = document.createElement('span');
+    marker.dataset.readingWindow = 'reading';
+    viewport.append(marker);
   };
   if (messageTop !== undefined) addMessage(messageTop);
   const seek = vi.fn<NonNullable<Parameters<typeof useThreadReadingPosition>[1]['seek']>>();
   seek.mockResolvedValue('found');
   const ref = { current: viewport };
-  return { viewport, seek, addMessage, ...renderHook(() => useThreadReadingPosition(ref, { threadKey, seek })) };
+  return { viewport, seek, addMessage, markWindow, ...renderHook(
+    ({ seeker }) => useThreadReadingPosition(ref, { threadKey, seek: seeker }),
+    { initialProps: { seeker: seek } },
+  ) };
 }
 
 function leaveWhileReading(key: string) {
@@ -105,10 +114,27 @@ it('releases ordinary paging if the stored row cannot be rendered', async () => 
   paint();
   paint();
   expect(h.result.current.restoring).toBe(true);
-  const marker = document.createElement('span');
-  marker.dataset.readingWindow = 'reading';
-  await act(async () => h.viewport.append(marker));
+  await act(async () => h.markWindow());
   paint();
+  expect(h.result.current.restoring).toBe(false);
+});
+
+it('retries the same anchor when a replacement supersedes the fetched window', async () => {
+  leaveWhileReading('superseded');
+  const h = thread('superseded');
+  await act(async () => paint());
+  expect(h.result.current.restoring).toBe(true);
+
+  // React can still be showing the previous runtime's row after replacement.
+  h.addMessage(340, false);
+  const nextSeek = vi.fn<typeof h.seek>().mockResolvedValue('found');
+  h.rerender({ seeker: nextSeek });
+  await act(async () => paint());
+  expect(h.viewport.scrollTop).toBe(0);
+  expect(nextSeek).toHaveBeenCalledWith('reading', expect.any(AbortSignal));
+  await act(async () => h.markWindow());
+  paint();
+  expect(h.viewport.scrollTop).toBe(300);
   expect(h.result.current.restoring).toBe(false);
 });
 

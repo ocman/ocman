@@ -36,12 +36,13 @@ export function useThreadReadingPosition(viewportRef: RefObject<HTMLElement | nu
     const restore = () => {
       // The cached tail can be replaced by the authoritative opening snapshot.
       if (!seek || !viewport.clientHeight) return;
-      const message = Array.from(viewport.querySelectorAll<HTMLElement>(messageSelector))
+      const currentWindow = viewport.querySelector('[data-reading-window]')?.getAttribute('data-reading-window') === saved.id;
+      const message = currentWindow && Array.from(viewport.querySelectorAll<HTMLElement>(messageSelector))
         .find(node => node.dataset.messageId === saved.id && node.getClientRects().length > 0);
       if (message) {
         viewport.scrollTop += message.getBoundingClientRect().top - viewport.getBoundingClientRect().top - saved.offset;
         cancel();
-      } else if (found && viewport.querySelector('[data-reading-window]')?.getAttribute('data-reading-window') === saved.id) {
+      } else if (found && currentWindow) {
         // The runtime has rendered the fetched window without a visible row.
         if (threadKey) positions.delete(threadKey);
         cancel();
