@@ -55,8 +55,15 @@ func InstallProviderTmux(t testing.TB, bin, pids string) {
 	// gone, so a test binary that dies before its cleanup (timeout panic,
 	// SIGKILL) orphans nothing. Code under test may run in a child process
 	// with its own environment, so the owner is a file beside the launcher.
-	if err := os.WriteFile(filepath.Join(bin, ownerFile), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
-		t.Fatal(err)
+	// So is the absolute ps the watchdog probes with: a provider launched with
+	// OCMAN_FAKE_TMUX_ENV's environment may have no PATH.
+	if watchdogPS == "" {
+		t.Fatal("ps not found on PATH: the provider watchdog needs it")
+	}
+	for name, value := range map[string]string{ownerFile: strconv.Itoa(os.Getpid()), psFile: watchdogPS} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(value), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	script, err := os.ReadFile(filepath.Join(fixtures, "provider-tmux"))
 	if err != nil {
@@ -146,15 +153,22 @@ func processGroupRunning(pid int) (bool, error) {
 	return false, nil
 }
 
-// ownerFile, beside the launcher, holds the PID of the test process whose
-// exit stops every provider group it launched.
-const ownerFile = "fake-tmux-owner" // not *.pid: bin may double as the pid directory
+// Beside the launcher, ownerFile holds the PID of the test process whose exit
+// stops every provider group it launched, and psFile the absolute ps its
+// watchdog probes with. Neither is *.pid: bin may double as the pid directory.
+const (
+	ownerFile = "fake-tmux-owner"
+	psFile    = "fake-tmux-ps"
+)
 
-// WatchOwner kills process group group once owner has exited. It is the
-// launcher's watchdog and runs inside the group, so stopping the group also
-// ends it.
-func WatchOwner(owner, group int) {
-	for ownerRunning(owner) {
+// watchdogPS is resolved before any test can change PATH.
+var watchdogPS = func() string { path, _ := exec.LookPath("ps"); return path }()
+
+// WatchOwner kills process group group once owner has exited, probing with
+// the absolute ps. It is the launcher's watchdog and runs inside the group,
+// so stopping the group also ends it.
+func WatchOwner(owner, group int, ps string) {
+	for ownerRunning(owner, ps) {
 		time.Sleep(200 * time.Millisecond)
 	}
 	_ = syscall.Kill(-group, syscall.SIGKILL)
@@ -164,13 +178,13 @@ func WatchOwner(owner, group int) {
 // stay an unreaped zombie (a container PID 1 may never reap it), which a zero
 // signal still reaches, so the process state decides. An inconclusive probe
 // counts as running: the next poll retries.
-func ownerRunning(pid int) bool {
+func ownerRunning(pid int, ps string) bool {
 	if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) { // EPERM: still exists
 		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+	out, err := exec.CommandContext(ctx, ps, "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
 	return err != nil || !strings.HasPrefix(strings.TrimSpace(string(out)), "Z")
 }
 

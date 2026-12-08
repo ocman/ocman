@@ -20,14 +20,15 @@ func main() {
 		return
 	}
 	var err error
-	if os.Args[1] == "--watch" && len(os.Args) == 4 {
+	if os.Args[1] == "--watch" && len(os.Args) == 5 {
 		owner, oerr := strconv.Atoi(os.Args[2])
 		group, gerr := strconv.Atoi(os.Args[3])
-		if oerr != nil || gerr != nil || owner <= 1 || group <= 1 {
+		ps := os.Args[4]
+		if oerr != nil || gerr != nil || owner <= 1 || group <= 1 || !filepath.IsAbs(ps) {
 			fmt.Fprintln(os.Stderr, "invalid --watch arguments")
 			os.Exit(1)
 		}
-		testutil.WatchOwner(owner, group)
+		testutil.WatchOwner(owner, group, ps)
 		return
 	} else if os.Args[1] == "--stop" && len(os.Args) == 3 {
 		var pid int
@@ -72,21 +73,27 @@ func main() {
 }
 
 // startWatchdog starts, inside this new group, a watcher that stops the
-// group once the test process named in fake-tmux-owner beside this launcher exits.
-// Without that file (a launcher used outside InstallProviderTmux) it does
-// nothing.
+// group once the test process named in fake-tmux-owner beside this launcher
+// exits, probing with the absolute ps in fake-tmux-ps (this environment may
+// have no PATH). Without the owner file (a launcher used outside
+// InstallProviderTmux) it does nothing.
 func startWatchdog() error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(filepath.Join(filepath.Dir(self), "fake-tmux-owner"))
+	dir := filepath.Dir(self)
+	owner, err := os.ReadFile(filepath.Join(dir, "fake-tmux-owner"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-	watch := exec.Command(self, "--watch", strings.TrimSpace(string(data)), strconv.Itoa(os.Getpid()))
+	ps, err := os.ReadFile(filepath.Join(dir, "fake-tmux-ps"))
+	if err != nil {
+		return err
+	}
+	watch := exec.Command(self, "--watch", strings.TrimSpace(string(owner)), strconv.Itoa(os.Getpid()), strings.TrimSpace(string(ps)))
 	if err := watch.Start(); err != nil {
 		return err
 	}

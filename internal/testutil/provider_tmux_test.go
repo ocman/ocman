@@ -87,16 +87,37 @@ func TestStopProcessGroupProbeFailureStillKills(t *testing.T) {
 // A test binary that dies without running its cleanup (timeout panic,
 // SIGKILL, an aborted agent command) must not orphan its detached providers,
 // even while it is an unreaped zombie (a container PID 1 may never reap it).
+// A provider launched with only OCMAN_FAKE_TMUX_ENV's environment, which may
+// lack PATH, must not blind the watchdog either.
 func TestProviderGroupStopsWhenOwnerExits(t *testing.T) {
-	for _, reaped := range []bool{true, false} {
-		t.Run(map[bool]string{true: "reaped", false: "unreaped"}[reaped], func(t *testing.T) {
-			testProviderGroupStopsWhenOwnerExits(t, reaped)
+	for _, tc := range []struct {
+		name             string
+		reaped, isolated bool
+	}{
+		{"reaped", true, false},
+		{"unreaped", false, false},
+		{"unreaped without PATH", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testProviderGroupStopsWhenOwnerExits(t, tc.reaped, tc.isolated)
 		})
 	}
 }
 
-func testProviderGroupStopsWhenOwnerExits(t *testing.T, reaped bool) {
+func testProviderGroupStopsWhenOwnerExits(t *testing.T, reaped, isolated bool) {
 	dir := t.TempDir()
+	provider := "sleep"
+	if isolated {
+		env := filepath.Join(dir, "tmux.env")
+		if err := os.WriteFile(env, []byte("OCMAN_TEST_NO_PATH=1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("OCMAN_FAKE_TMUX_ENV", env)
+		var err error
+		if provider, err = exec.LookPath("sleep"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	bin, pids := filepath.Join(dir, "bin"), filepath.Join(dir, "pids")
 	InstallProviderTmux(t, bin, pids)
 	// A stand-in for the test binary, which the test can kill.
@@ -109,7 +130,7 @@ func testProviderGroupStopsWhenOwnerExits(t *testing.T, reaped bool) {
 		t.Fatal(err)
 	}
 	t.Setenv("OCMAN_FAKE_PROVIDER_PID_DIR", pids)
-	launch := exec.Command(filepath.Join(bin, "tmux"), "-L", "x", "-f", "/dev/null", "new-session", "-d", "-s", "orphan", "--", "sleep", "300")
+	launch := exec.Command(filepath.Join(bin, "tmux"), "-L", "x", "-f", "/dev/null", "new-session", "-d", "-s", "orphan", "--", provider, "300")
 	if out, err := launch.CombinedOutput(); err != nil {
 		t.Fatalf("launch: %v\n%s", err, out)
 	}
