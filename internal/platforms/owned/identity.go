@@ -15,6 +15,7 @@ import (
 	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/sidebar"
 	"github.com/ocman/ocman/internal/statev2"
+	"golang.org/x/sync/semaphore"
 )
 
 type sourceReader interface {
@@ -72,6 +73,7 @@ func New(ctx context.Context, native platforms.Integration, store *sessioncatalo
 
 func newAdapter(native platforms.Integration, store *sessioncatalog.Store, history *statev2.DB, owner string, source platforms.HistoryIdentity, reader sourceReader, unavailable error) *Adapter {
 	a := &Adapter{native: native, store: store, history: history, owner: owner, source: source, reader: reader, unavailable: unavailable}
+	a.background.refresh = semaphore.NewWeighted(1)
 	a.bindStoredHaltIdentity()
 	return a
 }

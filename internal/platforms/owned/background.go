@@ -9,6 +9,7 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessioncatalog"
+	"golang.org/x/sync/semaphore"
 )
 
 // Only joined headless consumers update this cache. Browser replay must never
@@ -21,8 +22,8 @@ type backgroundState struct {
 
 	// The derived cache belongs to this adapter's immutable owner and physical
 	// source. Serialize misses, but never block raw event ingestion on SQL.
-	deriveMu sync.Mutex
-	derived  *derivedBackground
+	refresh *semaphore.Weighted
+	derived *derivedBackground
 }
 
 type derivedBackground struct {
@@ -115,8 +116,10 @@ func (a *Adapter) backgroundSnapshot(ctx context.Context) (*derivedBackground, e
 		return nil, err
 	}
 	b := &a.background
-	b.deriveMu.Lock()
-	defer b.deriveMu.Unlock()
+	if err := b.refresh.Acquire(ctx, 1); err != nil {
+		return nil, err
+	}
+	defer b.refresh.Release(1)
 	revision := a.store.BackgroundLifecycleRevision()
 	var overrides map[string]map[string]string
 	if b.derived != nil && b.derived.overrideRevision == revision {
@@ -130,6 +133,9 @@ func (a *Adapter) backgroundSnapshot(ctx context.Context) (*derivedBackground, e
 	}
 	b.mu.RLock()
 	defer b.mu.RUnlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if b.derived != nil && b.derived.version == b.version && b.derived.overrideRevision == revision {
 		return b.derived, nil
 	}
@@ -162,6 +168,9 @@ func (a *Adapter) backgroundSnapshot(ctx context.Context) (*derivedBackground, e
 		next.counts[id] = [2]int{snapshot.Count, serviceCount(snapshot)}
 	}
 	b.derived = next
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return next, nil
 }
 

@@ -1,7 +1,9 @@
 package owned
 
 import (
+	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -11,7 +13,74 @@ import (
 	"github.com/ocman/ocman/internal/state/statetest"
 	"github.com/ocman/ocman/internal/statev2"
 	"github.com/ocman/ocman/internal/statev2/statev2test"
+	"github.com/ocman/ocman/internal/testutil"
 )
+
+type backgroundReaderContext struct {
+	context.Context
+	entered chan struct{}
+	once    sync.Once
+}
+
+func (c *backgroundReaderContext) Err() error {
+	err := c.Context.Err()
+	c.once.Do(func() { close(c.entered) })
+	return err
+}
+
+func TestBackgroundReaderCancelsWhileRefreshIsBlocked(t *testing.T) {
+	ctx := t.Context()
+	core := statetest.Open(t, sessioncatalog.Schema)
+	store, err := sessioncatalog.New(core)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(ctx, &nativePlatform{id: "test", source: "source"}, store, statev2test.Open(t), "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := core.SQL().Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workers sync.WaitGroup
+	defer func() {
+		_ = conn.Close()
+		workers.Wait()
+	}()
+	poolWaits := core.SQL().Stats().WaitCount
+	workers.Go(func() {
+		if _, err := a.backgroundSnapshot(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	testutil.WaitFor(t, 5*time.Second, "refresh waiting for the catalogue's only connection", func() bool {
+		return core.SQL().Stats().WaitCount > poolWaits
+	})
+
+	reader, cancel := context.WithCancel(ctx)
+	defer cancel()
+	started := &backgroundReaderContext{Context: reader, entered: make(chan struct{})}
+	result := make(chan error, 1)
+	workers.Go(func() {
+		_, err := a.backgroundSnapshot(started)
+		result <- err
+	})
+	select {
+	case <-started.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("reader did not reach the refresh gate")
+	}
+	cancel()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("queued reader returned %v, want context.Canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("canceled reader still waiting for the refresh")
+	}
+}
 
 func TestSidebarAndConversationShareBackgroundDerivation(t *testing.T) {
 	statements := trackSidebarStatements(t)
