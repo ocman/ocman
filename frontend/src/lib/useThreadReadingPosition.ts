@@ -31,7 +31,7 @@ export function useThreadReadingPosition(viewportRef: RefObject<HTMLElement | nu
     if (!viewport || !saved || !restoring || failed) return;
     const controller = new AbortController();
     let requested = false;
-    let settled = false;
+    let found = false;
     let frame = 0;
     const restore = () => {
       // The cached tail can be replaced by the authoritative opening snapshot.
@@ -41,8 +41,8 @@ export function useThreadReadingPosition(viewportRef: RefObject<HTMLElement | nu
       if (message) {
         viewport.scrollTop += message.getBoundingClientRect().top - viewport.getBoundingClientRect().top - saved.offset;
         cancel();
-      } else if (settled) {
-        // The row exists in storage but may be collapsed or filtered out.
+      } else if (found && viewport.querySelector('[data-reading-window]')?.getAttribute('data-reading-window') === saved.id) {
+        // The runtime has rendered the fetched window without a visible row.
         if (threadKey) positions.delete(threadKey);
         cancel();
       } else if (!requested) {
@@ -51,9 +51,8 @@ export function useThreadReadingPosition(viewportRef: RefObject<HTMLElement | nu
           if (controller.signal.aborted) return;
           if (result === 'failed') setFailed(true);
           if (result === 'found') {
-            // Give the external thread runtime time to commit the loaded page.
-            cancelAnimationFrame(frame);
-            frame = requestAnimationFrame(() => { settled = true; schedule(); });
+            found = true;
+            schedule();
           }
           if (result === 'missing') {
             if (threadKey) positions.delete(threadKey);
@@ -67,7 +66,7 @@ export function useThreadReadingPosition(viewportRef: RefObject<HTMLElement | nu
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(restore);
     };
-    const observer = new MutationObserver(() => { if (!settled && requested) return; schedule(); });
+    const observer = new MutationObserver(() => { if (!found && requested) return; schedule(); });
     observer.observe(viewport, { childList: true, subtree: true });
     const resize = new ResizeObserver(schedule);
     resize.observe(viewport);
@@ -104,5 +103,5 @@ export function useThreadReadingPosition(viewportRef: RefObject<HTMLElement | nu
     return () => viewport.removeEventListener('scroll', capture);
   }, [viewportRef, threadKey, restoring]);
 
-  return { restoring, startAtTail: !saved, failed, retry: () => setFailed(false), cancel };
+  return { restoring, readingMessageId: restoring ? saved?.id : undefined, startAtTail: !saved, failed, retry: () => setFailed(false), cancel };
 }

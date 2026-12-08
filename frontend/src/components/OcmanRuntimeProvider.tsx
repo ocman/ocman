@@ -16,6 +16,7 @@ import { createComputeTurnStats, ModelLabelsContext } from '../lib/turnStats';
 import { formatModelRef, isSessionRunning } from '../lib/sessionStatus';
 import { TurnSpeechContext, useTurnSpeech } from '../lib/turnSpeech';
 import { convertThreadMessage } from '../lib/threadMessageAdapter';
+import { ReadingWindowContext } from './assistant/readingWindowContext';
 import type { PendingSend } from '../pages/session-detail/usePendingSend';
 import { A2UIActionContext } from '../lib/a2uiActionContext';
 import type { A2UIAction } from '../lib/a2ui';
@@ -192,6 +193,7 @@ export function OcmanRuntimeProvider({
   }), [converted, isRunning, onNew]);
 
   const runtime = useExternalStoreRuntime(store);
+  const readingWindow = useMemo(() => ({ source: messages, converted }), [messages, converted]);
   const sendUIAction = useCallback(async (action: A2UIAction) => {
     if (!canSend || !platformId) throw new Error('The owning session is disconnected or read-only.');
     await sendMessage(sessionId, `A2UI user response:\n${JSON.stringify(action)}`, undefined, undefined, undefined, undefined, platformId);
@@ -204,7 +206,9 @@ export function OcmanRuntimeProvider({
         <ModelLabelsContext.Provider value={modelLabels}>
             <AssistantRuntimeProvider runtime={runtime}>
               <TurnSpeechContext.Provider value={speech}>
-                <A2UIActionContext.Provider value={uiActions}>{children}</A2UIActionContext.Provider>
+                <A2UIActionContext.Provider value={uiActions}>
+                  <ReadingWindowContext.Provider value={readingWindow}>{children}</ReadingWindowContext.Provider>
+                </A2UIActionContext.Provider>
               </TurnSpeechContext.Provider>
             </AssistantRuntimeProvider>
         </ModelLabelsContext.Provider>

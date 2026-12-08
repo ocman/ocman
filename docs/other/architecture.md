@@ -1726,6 +1726,8 @@ flowchart TD
   Turn accounting retains unchanged aggregates and attaches them to converted
   message metadata. Existing assistant-ui message selectors publish accounting,
   lifecycle and content together, without a separate full-map context or store.
+  Returning to a saved reading position waits for the fetched window to render
+  before deciding that a saved row was hidden or filtered out.
   The browser's optional collapsed activity view keeps user-facing Markdown
   inline and groups tool calls and reasoning between replies and questions.
   Question wait time is excluded when answer timing is available. A pending

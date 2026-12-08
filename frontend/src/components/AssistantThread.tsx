@@ -45,6 +45,7 @@ import { TurnSpeechContext } from '../lib/turnSpeech';
 import { TimelineMarker } from './assistant/TimelineMarker';
 import { ConversationLaunchContext } from './assistant/ConversationLaunchContext';
 import { SkillMentionText } from './assistant/SkillMention';
+import { ReadingWindowCommit } from './assistant/ReadingWindowCommit';
 
 interface MessageBookmarkContextValue {
   bookmarkedIds: Set<string>;
@@ -389,7 +390,7 @@ export function AssistantThread({
     isJumpingRef.current = false;
   }, [hasMore, loadingMore]);
 
-  const { restoring, startAtTail, failed: restoreFailed, retry, cancel } = useThreadReadingPosition(viewportRef, { threadKey: readingKey, seek: seekReadingPosition });
+  const { restoring, readingMessageId, startAtTail, failed: restoreFailed, retry, cancel } = useThreadReadingPosition(viewportRef, { threadKey: readingKey, seek: seekReadingPosition });
   const historyStartRef = useHistoryPagination(viewportRef, { oldestMessageId, hasMore, loadingMore, onLoadMore: restoring ? undefined : loadMore });
 
   // Companion auto-scroll, replacing ThreadPrimitive.Viewport's built-in
@@ -606,6 +607,7 @@ export function AssistantThread({
             <div className="oc-empty">No messages yet.</div>
           </ThreadPrimitive.Empty>}
           <AgentActivityMessages components={THREAD_MESSAGE_COMPONENTS} promptAliases={activityPromptAliases} />
+          {readingMessageId && <ReadingWindowCommit messageId={readingMessageId} />}
           {speech.error && <div role="status" className="oc-thread-error-note">{speech.error}</div>}
           {footer && <div className="oc-thread-footer">{footer}</div>}
         </ThreadPrimitive.Viewport>

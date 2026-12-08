@@ -104,6 +104,22 @@ it('releases ordinary paging if the stored row cannot be rendered', async () => 
   await act(async () => paint());
   paint();
   paint();
+  expect(h.result.current.restoring).toBe(true);
+  const marker = document.createElement('span');
+  marker.dataset.readingWindow = 'reading';
+  await act(async () => h.viewport.append(marker));
+  paint();
   expect(h.result.current.restoring).toBe(false);
 });
 
+it('waits for the fetched page to render even if the request finishes several frames earlier', async () => {
+  leaveWhileReading('delayed-render');
+  const h = thread('delayed-render');
+  await act(async () => paint());
+  for (let frame = 0; frame < 5; frame++) paint();
+  expect(h.result.current.restoring).toBe(true);
+  await act(async () => h.addMessage(340));
+  paint();
+  expect(h.viewport.scrollTop).toBe(300);
+  expect(h.result.current.restoring).toBe(false);
+});
