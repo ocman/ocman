@@ -154,10 +154,24 @@ const ownerFile = "fake-tmux-owner" // not *.pid: bin may double as the pid dire
 // launcher's watchdog and runs inside the group, so stopping the group also
 // ends it.
 func WatchOwner(owner, group int) {
-	for !errors.Is(syscall.Kill(owner, 0), syscall.ESRCH) { // EPERM: still exists
+	for ownerRunning(owner) {
 		time.Sleep(200 * time.Millisecond)
 	}
 	_ = syscall.Kill(-group, syscall.SIGKILL)
+}
+
+// ownerRunning reports whether pid is still executing. An exited owner may
+// stay an unreaped zombie (a container PID 1 may never reap it), which a zero
+// signal still reaches, so the process state decides. An inconclusive probe
+// counts as running: the next poll retries.
+func ownerRunning(pid int) bool {
+	if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) { // EPERM: still exists
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+	return err != nil || !strings.HasPrefix(strings.TrimSpace(string(out)), "Z")
 }
 
 var (

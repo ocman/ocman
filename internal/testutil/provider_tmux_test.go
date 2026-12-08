@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -84,8 +85,17 @@ func TestStopProcessGroupProbeFailureStillKills(t *testing.T) {
 }
 
 // A test binary that dies without running its cleanup (timeout panic,
-// SIGKILL, an aborted agent command) must not orphan its detached providers.
+// SIGKILL, an aborted agent command) must not orphan its detached providers,
+// even while it is an unreaped zombie (a container PID 1 may never reap it).
 func TestProviderGroupStopsWhenOwnerExits(t *testing.T) {
+	for _, reaped := range []bool{true, false} {
+		t.Run(map[bool]string{true: "reaped", false: "unreaped"}[reaped], func(t *testing.T) {
+			testProviderGroupStopsWhenOwnerExits(t, reaped)
+		})
+	}
+}
+
+func testProviderGroupStopsWhenOwnerExits(t *testing.T, reaped bool) {
 	dir := t.TempDir()
 	bin, pids := filepath.Join(dir, "bin"), filepath.Join(dir, "pids")
 	InstallProviderTmux(t, bin, pids)
@@ -113,7 +123,14 @@ func TestProviderGroupStopsWhenOwnerExits(t *testing.T) {
 	}
 
 	_ = owner.Process.Kill()
-	_ = owner.Wait()
+	if reaped {
+		_ = owner.Wait()
+	} else { // reaped only by the cleanup, after the assertion
+		WaitFor(t, 5*time.Second, "owner is an unreaped zombie", func() bool {
+			out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(owner.Process.Pid)).Output()
+			return err == nil && strings.Contains(string(out), "Z")
+		})
+	}
 	WaitFor(t, 5*time.Second, "provider group stopped after its owner exited", func() bool {
 		running, err := processGroupRunning(group)
 		return err == nil && !running
