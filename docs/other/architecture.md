@@ -1813,7 +1813,11 @@ flowchart LR
   `backgroundTaskLifecycle`, saves an owner-local per-session/task override through
   sessionlifecycle, sessionsvc and the owning Platform, including over gRPC.
   Only headless event consumers update archive activity; browser replay cannot
-  resurrect completed tasks. The sidebar worker checkpoints task/service counts
+  resurrect completed tasks. Each owner/source adapter shares one derived task
+  snapshot across conversation reads and sidebar ticks. Background events and
+  committed lifecycle override changes invalidate it. The sidebar still samples
+  foreground state and availability every 500 ms, and renews unchanged leases
+  without rebuilding or rewriting observation rows. The worker checkpoints task/service counts
   before broadcasting their changes, including the final task finishing without
   a foreground status change. Lists, conversation reads, remote overlays and
   notification polling share `db.ShouldResurfaceSession`; pending permissions

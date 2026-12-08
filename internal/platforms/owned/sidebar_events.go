@@ -2,7 +2,6 @@ package owned
 
 import (
 	"context"
-	"maps"
 
 	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/statev2"
@@ -28,7 +27,7 @@ func (w *sidebarWorker) publishSidebarChanges(ctx context.Context, observations 
 		}
 	}
 	previous := w.observations
-	w.observations, w.available = maps.Clone(observations), available
+	w.observations, w.available = observations, available
 	if notify == nil {
 		return
 	}

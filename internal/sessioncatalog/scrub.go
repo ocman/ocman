@@ -31,5 +31,9 @@ func (s *Store) Scrub(ctx context.Context, source Source, nativeID string) error
 	if err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.state.InvalidateBackgroundLifecycles()
+	return nil
 }

@@ -2,8 +2,6 @@ package owned
 
 import (
 	"context"
-	"encoding/json"
-	"maps"
 	"sort"
 	"time"
 
@@ -109,10 +107,10 @@ type sidebarWorker struct {
 	background   map[string][2]int
 	observations map[string]statev2.SidebarObservation
 	available    bool
-	// written is the generation and encoded observations last committed;
+	// writtenGeneration identifies the generation last committed;
 	// leaseUntil is the lease written with them (0 when unavailable).
-	written    string
-	leaseUntil time.Time
+	writtenGeneration string
+	leaseUntil        time.Time
 }
 
 func (w *sidebarWorker) Name() string       { return "sidebar-" + string(w.adapter.ID()) }
@@ -166,44 +164,71 @@ func (w *sidebarWorker) snapshot(ctx context.Context) error {
 	if !ok {
 		return nil
 	}
-	observations := map[string]statev2.SidebarObservation{}
-	liveRows := maps.Clone(observer.CachedSessionObservations())
-	if liveRows == nil {
-		liveRows = map[string]platforms.LiveState{}
-	}
-	if err := a.backgroundObservations(ctx, liveRows); err != nil {
+	liveRows := observer.CachedSessionObservations()
+	background, err := a.backgroundSnapshot(ctx)
+	if err != nil {
 		return err
-	}
-	for id, live := range liveRows {
-		observations[id] = statev2.SidebarObservation{Status: live.Status, ResetsAt: live.ResetsAt, PendingPermission: live.PendingPermission, PendingQuestion: live.PendingQuestion, BackgroundTasks: live.BackgroundTaskCount, BackgroundServices: live.BackgroundServiceCount}
 	}
 	now := time.Now()
 	leaseUntil := now.Add(sidebarLeaseTTL)
 	if source, ok := a.native.(platforms.CachedSessionAvailability); ok && !source.CachedSessionAvailable() {
 		leaseUntil = time.Time{}
 	}
-	raw, err := json.Marshal(observations)
-	if err != nil {
-		return err
-	}
-	written := a.sidebarGeneration + "\x00" + string(raw)
 	switch {
-	case written != w.written || leaseUntil.IsZero() != w.leaseUntil.IsZero():
+	case a.sidebarGeneration != w.writtenGeneration || w.observations == nil || !sidebarObservationsEqual(w.observations, liveRows, background.counts) || leaseUntil.IsZero() != w.leaseUntil.IsZero():
+		observations := make(map[string]statev2.SidebarObservation, max(len(liveRows), len(background.counts)))
+		for id, live := range liveRows {
+			counts, known := background.counts[id]
+			observations[id] = sidebarObservation(live, counts, known)
+		}
+		for id, counts := range background.counts {
+			if _, present := liveRows[id]; !present {
+				observations[id] = sidebarObservation(platforms.LiveState{}, counts, true)
+			}
+		}
 		if err := a.history.ReplaceSidebarObservations(ctx, a.observationScope(), a.sidebarGeneration, leaseMillis(leaseUntil), observations); err != nil {
-			w.written = ""
+			w.writtenGeneration = ""
 			return err
 		}
-		w.written, w.leaseUntil = written, leaseUntil
+		w.writtenGeneration, w.leaseUntil = a.sidebarGeneration, leaseUntil
+		w.publishBackgroundChanges(ctx, observations)
+		w.publishSidebarChanges(ctx, observations, !leaseUntil.IsZero())
 	case !leaseUntil.IsZero() && w.leaseUntil.Sub(now) < sidebarLeaseTTL-sidebarLeaseRenewEvery:
 		if err := a.history.RenewSidebarLease(ctx, a.observationScope(), a.sidebarGeneration, leaseMillis(leaseUntil)); err != nil {
-			w.written = ""
+			w.writtenGeneration = ""
 			return err
 		}
 		w.leaseUntil = leaseUntil
 	}
-	w.publishBackgroundChanges(ctx, observations)
-	w.publishSidebarChanges(ctx, observations, !leaseUntil.IsZero())
 	return nil
+}
+
+func sidebarObservation(live platforms.LiveState, counts [2]int, known bool) statev2.SidebarObservation {
+	if !known {
+		counts = [2]int{live.BackgroundTaskCount, live.BackgroundServiceCount}
+	}
+	return statev2.SidebarObservation{Status: live.Status, ResetsAt: live.ResetsAt, PendingPermission: live.PendingPermission, PendingQuestion: live.PendingQuestion, BackgroundTasks: counts[0], BackgroundServices: counts[1]}
+}
+
+// Compare the projected union without allocating, copying native maps or
+// encoding JSON just to learn whether a lease renewal is all we need.
+func sidebarObservationsEqual(previous map[string]statev2.SidebarObservation, liveRows map[string]platforms.LiveState, background map[string][2]int) bool {
+	n := len(liveRows)
+	for id, live := range liveRows {
+		counts, known := background[id]
+		if row, ok := previous[id]; !ok || row != sidebarObservation(live, counts, known) {
+			return false
+		}
+	}
+	for id, counts := range background {
+		if _, present := liveRows[id]; !present {
+			n++
+			if row, ok := previous[id]; !ok || row != sidebarObservation(platforms.LiveState{}, counts, true) {
+				return false
+			}
+		}
+	}
+	return n == len(previous)
 }
 
 // leaseMillis encodes an unavailable source's zero lease as 0.

@@ -59,7 +59,12 @@ func (s *Store) bindState(ctx context.Context, id string, b Binding, target Crea
 	if err != nil {
 		return Session{}, err
 	}
-	return row, tx.Commit()
+	err = tx.Commit()
+	if err == nil {
+		// A previously unbound override can now be found by native ID.
+		s.state.InvalidateBackgroundLifecycles()
+	}
+	return row, err
 }
 
 // Fail records a definite failure, not an authorization to retry creation.

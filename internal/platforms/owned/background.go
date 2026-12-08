@@ -17,6 +17,19 @@ type backgroundState struct {
 	mu       sync.RWMutex
 	sessions map[string]platforms.BackgroundSnapshot
 	ready    bool
+	version  uint64
+
+	// The derived cache belongs to this adapter's immutable owner and physical
+	// source. Serialize misses, but never block raw event ingestion on SQL.
+	deriveMu sync.Mutex
+	derived  *derivedBackground
+}
+
+type derivedBackground struct {
+	version, overrideRevision uint64
+	overrides                 map[string]map[string]string
+	sessions                  map[string]platforms.BackgroundSnapshot
+	counts                    map[string][2]int // total, services
 }
 
 func (a *Adapter) observeBackground(raw []byte, kind string) {
@@ -55,6 +68,7 @@ func (a *Adapter) observeBackground(raw []byte, kind string) {
 		}
 		clear(a.background.sessions)
 		a.background.ready = true
+		a.background.version++ // authoritative reconnect snapshot, including omissions
 		for id, count := range snapshot.Counts {
 			if count >= 0 {
 				a.background.sessions[id] = platforms.BackgroundSnapshot{Count: count, Tasks: decodeBackgroundTasks(snapshot.Details[id])}
@@ -67,7 +81,12 @@ func (a *Adapter) observeBackground(raw []byte, kind string) {
 			Tasks     json.RawMessage `json:"tasks"`
 		}
 		if json.Unmarshal(props, &update) == nil && update.SessionID != "" && update.Count != nil && *update.Count >= 0 {
-			a.background.sessions[update.SessionID] = platforms.BackgroundSnapshot{Count: *update.Count, Tasks: decodeBackgroundTasks(update.Tasks)}
+			next := platforms.BackgroundSnapshot{Count: *update.Count, Tasks: decodeBackgroundTasks(update.Tasks)}
+			previous, exists := a.background.sessions[update.SessionID]
+			if !exists || previous.Count != next.Count || !slices.Equal(previous.Tasks, next.Tasks) {
+				a.background.sessions[update.SessionID] = next
+				a.background.version++
+			}
 		}
 	}
 }
@@ -89,18 +108,42 @@ func decodeBackgroundTasks(raw json.RawMessage) []db.BackgroundTask {
 	return tasks
 }
 
-func (a *Adapter) backgroundSnapshots(ctx context.Context) (map[string]platforms.BackgroundSnapshot, error) {
-	overrides, err := a.store.BackgroundLifecycles(ctx, a.owner, a.source.Platform, a.source.SourceKey)
-	if err != nil {
+// backgroundSnapshot is immutable after publication. Conversation reads and
+// sidebar ticks share it, while native foreground state is sampled separately.
+func (a *Adapter) backgroundSnapshot(ctx context.Context) (*derivedBackground, error) {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	a.background.mu.RLock()
-	defer a.background.mu.RUnlock()
-	out := map[string]platforms.BackgroundSnapshot{}
-	for id, snapshot := range a.background.sessions {
-		snapshot.Tasks = slices.Clone(snapshot.Tasks)
+	b := &a.background
+	b.deriveMu.Lock()
+	defer b.deriveMu.Unlock()
+	revision := a.store.BackgroundLifecycleRevision()
+	var overrides map[string]map[string]string
+	if b.derived != nil && b.derived.overrideRevision == revision {
+		overrides = b.derived.overrides
+	} else {
+		var err error
+		overrides, err = a.store.BackgroundLifecycles(ctx, a.owner, a.source.Platform, a.source.SourceKey)
+		if err != nil {
+			return nil, err
+		}
+	}
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	if b.derived != nil && b.derived.version == b.version && b.derived.overrideRevision == revision {
+		return b.derived, nil
+	}
+	next := &derivedBackground{
+		version: b.version, overrideRevision: revision, overrides: overrides,
+		sessions: make(map[string]platforms.BackgroundSnapshot, len(b.sessions)),
+		counts:   make(map[string][2]int, len(b.sessions)),
+	}
+	for id, snapshot := range b.sessions {
 		seen := map[string]bool{}
-		tasks := snapshot.Tasks[:0]
+		var tasks []db.BackgroundTask
+		if snapshot.Tasks != nil {
+			tasks = make([]db.BackgroundTask, 0, len(snapshot.Tasks))
+		}
 		for _, task := range snapshot.Tasks {
 			if snapshot.Count == 0 || task.ID == "" || seen[task.ID] {
 				continue
@@ -115,9 +158,11 @@ func (a *Adapter) backgroundSnapshots(ctx context.Context) (map[string]platforms
 			tasks = append(tasks, task)
 		}
 		snapshot.Tasks = tasks
-		out[id] = snapshot
+		next.sessions[id] = snapshot
+		next.counts[id] = [2]int{snapshot.Count, serviceCount(snapshot)}
 	}
-	return out, nil
+	b.derived = next
+	return next, nil
 }
 
 func serviceCount(snapshot platforms.BackgroundSnapshot) int {
@@ -131,13 +176,13 @@ func serviceCount(snapshot platforms.BackgroundSnapshot) int {
 }
 
 func (a *Adapter) backgroundObservations(ctx context.Context, observations map[string]platforms.LiveState) error {
-	snapshots, err := a.backgroundSnapshots(ctx)
+	snapshot, err := a.backgroundSnapshot(ctx)
 	if err != nil {
 		return err
 	}
-	for id, snapshot := range snapshots {
+	for id, counts := range snapshot.counts {
 		live := observations[id]
-		live.BackgroundTaskCount, live.BackgroundServiceCount = snapshot.Count, serviceCount(snapshot)
+		live.BackgroundTaskCount, live.BackgroundServiceCount = counts[0], counts[1]
 		observations[id] = live
 	}
 	return nil
@@ -148,11 +193,12 @@ func (a *Adapter) BackgroundTasks(ctx context.Context, id string) (*platforms.Ba
 	if err != nil {
 		return nil, err
 	}
-	snapshots, err := a.backgroundSnapshots(ctx)
+	snapshots, err := a.backgroundSnapshot(ctx)
 	if err != nil {
 		return nil, err
 	}
-	snapshot := snapshots[native]
+	snapshot := snapshots.sessions[native]
+	snapshot.Tasks = slices.Clone(snapshot.Tasks)
 	return &snapshot, nil
 }
 

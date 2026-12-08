@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+
+	"github.com/ocman/ocman/internal/state"
 )
 
 var (
@@ -117,4 +119,7 @@ func (b Binding) valid() bool {
 	return nonempty(b.OwnerID) && nonempty(b.Platform) && nonempty(b.SourceKey) && nonempty(b.NativeID)
 }
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db    *sql.DB
+	state *state.DB
+}

@@ -13,7 +13,7 @@ func New(db *state.DB) (*Store, error) {
 	if db == nil {
 		return nil, ErrInvalid
 	}
-	return &Store{db: db.SQL()}, nil
+	return &Store{db: db.SQL(), state: db}, nil
 }
 
 const columns = `id,owner_id,platform,directory,title,COALESCE(parent_id,''),parent_native_id,purged,origin,origin_id,

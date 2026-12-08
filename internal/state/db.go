@@ -31,6 +31,8 @@ type DB struct {
 	dataDir string
 	// foreignKeys reports that the database was clean and enforcement on.
 	foreignKeys bool
+	// Shared by catalogue handles on this owner database.
+	backgroundLifecycleRevision atomic.Uint64
 	// ponytail: serialize plugin file changes per DB; shard by plugin if contention matters.
 	pluginMu sync.Mutex
 	// previewKeyMu serializes first-use generation of the preview credential key.
