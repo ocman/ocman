@@ -34,15 +34,26 @@ Archived messages remain readable, but opening them does not mark them read or
 change the navigation's unread indicator. Resolved permission actions are hidden.
 The Archived view loads 50 messages at a time, newest first, merged across
 machines. Scrolling to the end loads the next batch; while a search or category
-filter is active, choose **Load older messages** instead, so filters only match
-messages already loaded. Pinned archived messages keep their pin but stay in
-date order, and a link to an archived message only opens it once its batch is
-loaded.
+filter is active, or the last batch had nothing to show, choose **Load older
+messages** instead, so filters only match messages already loaded. Pinned
+archived messages keep their pin but stay in date order. A link to an archived
+message that is not in a loaded batch reads that one message from its machine.
+New Inbox activity refreshes only the newest archived batch while the view is
+open; otherwise the view starts again from the newest batch when shown.
 
-For an archived batch, the hub asks each machine for at most one batch older
-than the last message shown and merges the replies; a machine that answers with
-a shorter batch holds back older messages from the others until its next batch.
-Machines that predate batched reads send their full archive, which the hub trims.
+The hub orders archived messages by time, message ID, then machine. For an
+archived batch, it asks each machine for at most one batch after the last
+message shown and merges the replies:
+
+- The cursor names the last message and its machine, so machines holding a
+  message with the same time and ID continue from the right place.
+- A machine that answers with a shorter batch holds back older messages from
+  the others until its next batch.
+- If any machine fails to answer, the batch fails and **Load older messages**
+  retries it from the same place, so no machine's messages are skipped.
+- Machines that predate batched reads send their full archive, which the hub
+  trims. They cannot open a single linked message.
+
 The hub fetches active messages from each connected machine in one
 request when they fit. If the reply exceeds the size limit, an updated hub and
 machine can retry in batches. Initial reads and batch retries use separate
@@ -53,11 +64,17 @@ still connect, but their lists remain subject to the single-response limit.
 
 ```mermaid
 flowchart LR
-    Browser[Inbox page] --> Hub[Hub HTTP list]
+    Browser[Inbox page] -->|Active| Hub[Hub HTTP list]
     Hub --> Reply[Owner single reply]
     Reply -->|Fits| Hub
     Reply -->|Too large| Pages[Owner indexed pages in separate slots]
     Pages -->|Complete list| Hub
+    Browser -->|Archived, cursor| Batch[Hub archive batch]
+    Batch --> OwnerPage[One page per owner]
+    OwnerPage -->|Older owner| Legacy[Full list, trimmed]
+    OwnerPage --> Batch
+    Legacy --> Batch
+    Batch -->|Merged rows, next cursor| Browser
 ```
 
 ## Permission requests

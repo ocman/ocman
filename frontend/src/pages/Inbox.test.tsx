@@ -337,6 +337,15 @@ describe('Inbox', () => {
       expect(await screen.findByText('Archived 4')).toBeInTheDocument();
     });
 
+    it('opens a linked archived message that is not on a loaded page', async () => {
+      vi.spyOn(api, 'inboxItem').mockResolvedValue({ ...archivedPage(90, 1)[0], id: 'old', title: 'Old archived note', remoteId: 'laptop' });
+      renderInbox('/inbox?status=archived&q=nothing&item=laptop%3Aold');
+      expect(await screen.findByRole('heading', { name: 'Old archived note' })).toBeInTheDocument();
+      expect(vi.mocked(api.inboxItem).mock.calls[0].slice(0, 2)).toEqual(['laptop', 'old']);
+      expect(api.markInboxItemRead).not.toHaveBeenCalled();
+      expect(api.archivedInbox).toHaveBeenCalledTimes(1);
+    });
+
     it('loads the next page on scroll, but not while filtering', async () => {
       const observers: { callback: IntersectionObserverCallback; disconnected: boolean }[] = [];
       vi.stubGlobal('IntersectionObserver', class {
@@ -354,6 +363,33 @@ describe('Inbox', () => {
         const live = observers.find((o) => !o.disconnected)!;
         act(() => live.callback([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver));
         expect(await screen.findByText('Archived 4')).toBeInTheDocument();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+  
+    it('stops loading on scroll after a batch shows nothing new', async () => {
+      useBetaFeatures.setState({ factory: false });
+      const factoryPage = archivedPage(3, 2).map((item) => ({ ...item, category: 'factory' as const }));
+      vi.mocked(api.archivedInbox).mockImplementation(async (before) => before === 'c1'
+        ? { items: factoryPage, nextCursor: 'c2', unreadTotal: 0 }
+        : before ? pages.c1 : pages.first);
+      const observers: { callback: IntersectionObserverCallback; disconnected: boolean }[] = [];
+      vi.stubGlobal('IntersectionObserver', class {
+        entry: { callback: IntersectionObserverCallback; disconnected: boolean };
+        constructor(callback: IntersectionObserverCallback) { this.entry = { callback, disconnected: false }; observers.push(this.entry); }
+        observe() {}
+        disconnect() { this.entry.disconnected = true; }
+      });
+      try {
+        renderInbox('/inbox?status=archived');
+        await screen.findByText('Archived 1');
+        await waitFor(() => expect(observers.filter((o) => !o.disconnected)).toHaveLength(1));
+        act(() => observers.find((o) => !o.disconnected)!.callback([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver));
+        await waitFor(() => expect(api.archivedInbox).toHaveBeenCalledTimes(2));
+        expect(await screen.findByRole('button', { name: 'Load older messages' })).toBeEnabled();
+        expect(observers.filter((o) => !o.disconnected)).toHaveLength(0);
+        expect(screen.queryByText('Archived 3')).not.toBeInTheDocument();
       } finally {
         vi.unstubAllGlobals();
       }

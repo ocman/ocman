@@ -357,6 +357,9 @@ func (f *fakeInboxRemotes) InboxItemPage(ctx context.Context, _ string, archived
 	}
 	return items[:limit], true, nil
 }
+func (f *fakeInboxRemotes) InboxItem(ctx context.Context, _ string, id string) (state.InboxItem, bool, error) {
+	return f.store.GetInboxItem(ctx, id)
+}
 func (f *fakeInboxRemotes) MarkInboxItemRead(ctx context.Context, _, id string) error {
 	return f.store.MarkInboxItemRead(ctx, id)
 }

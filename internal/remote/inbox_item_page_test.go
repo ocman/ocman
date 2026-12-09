@@ -1,10 +1,12 @@
 package remote
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -109,4 +111,66 @@ func TestRemoteInboxItemPageRejectsBrokenReplies(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestManagerInboxItemReadsOneItemFromItsOwner(t *testing.T) {
+	localStore, remoteStore := openInboxStore(t), openInboxStore(t)
+	seedArchive(t, localStore, 1)
+	seedArchive(t, remoteStore, 2)
+	conn := connectInboxRemote(t, "remote-1", remoteStore.DB)
+	mgr := NewManager(platforms.NewRegistry(), hostsvc.NewRouter(localStubHost{}), localStore.DB, "opencode")
+	t.Cleanup(mgr.Stop)
+	mr := &managedRemote{localID: 1, conn: conn}
+	mgr.remotes[1] = mr
+	if !mgr.publishAdapters(1, mr, []*remotePlatform{newRemotePlatform(conn, "opencode", func() string { return "remote" })}, newRemoteHost(conn)) {
+		t.Fatal("publishing remote")
+	}
+	for _, tc := range []struct {
+		source, id string
+		found      bool
+	}{
+		{"local", "item-1", true},
+		{"local", "item-2", false},
+		{"remote-1", "item-2", true},
+		{"remote-1", "missing", false},
+	} {
+		item, found, err := mgr.InboxItem(t.Context(), tc.source, tc.id)
+		if err != nil || found != tc.found || found && (item.ID != tc.id || item.ArchivedAt == 0) {
+			t.Errorf("%s/%s = %+v, %t, %v", tc.source, tc.id, item, found, err)
+		}
+	}
+	if _, _, err := mgr.InboxItem(t.Context(), "gone", "item-1"); !errors.Is(err, platforms.ErrRemoteOffline) {
+		t.Fatalf("missing owner = %v", err)
+	}
+}
+
+func TestInboxItemRPCEdgeCases(t *testing.T) {
+	server := NewServer(platforms.NewRegistry(), localStubHost{}, "remote-1", "v-test")
+	if _, err := server.InboxItem(t.Context(), &pb.CallReq{}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("without store = %v", err)
+	}
+	server.UseInboxStore(openInboxStore(t).DB)
+	for _, payload := range []string{"{", `{}`} {
+		if _, err := server.InboxItem(t.Context(), &pb.CallReq{Payload: []byte(payload)}); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("payload %q = %v", payload, err)
+		}
+	}
+	for _, tc := range []struct {
+		code  codes.Code
+		fails bool
+	}{{codes.Unimplemented, false}, {codes.NotFound, false}, {codes.Unavailable, true}} {
+		conn := &RemoteConn{client: failingInboxClient{code: tc.code}}
+		if _, found, err := conn.inboxItem(t.Context(), "x"); found || (err != nil) != tc.fails {
+			t.Errorf("%s: found %t, err %v", tc.code, found, err)
+		}
+	}
+}
+
+type failingInboxClient struct {
+	pb.OcmanClient
+	code codes.Code
+}
+
+func (c failingInboxClient) Call(context.Context, *pb.CallReq, ...grpc.CallOption) (*pb.JsonResp, error) {
+	return nil, status.Error(c.code, "owner failed")
 }

@@ -10,7 +10,7 @@ import { InlineAlert } from '../components/InlineAlert';
 import { LoadingState } from '../components/LoadingState';
 import { ArchiveButton } from '../components/ArchiveButton';
 import { IconButton } from '../components/IconButton';
-import { useArchivedInbox } from '../lib/inboxQueries';
+import { useArchivedInbox, useInboxItem } from '../lib/inboxQueries';
 import { useArchiveInboxItems, useInbox, useMarkInboxItemRead, useMarkInboxItemUnread, usePinInboxItem, useRespondInboxPermission } from '../lib/queries';
 import type { InboxItem } from '../lib/api';
 import { fuzzyMatch } from '../lib/format';
@@ -72,7 +72,8 @@ function InboxEmpty({ filtered, archived, onClearFilters }: { filtered: boolean;
 
 /**
  * Reads the next archive page. Scrolling near the end loads it on its own;
- * a filtered list waits for a click, so a search cannot pull the whole archive.
+ * a filtered list, or one whose last batch showed nothing, waits for a click,
+ * so hidden rows cannot pull the whole archive.
  */
 function InboxLoadMore({ auto, loading, failed, onLoad }: { auto: boolean; loading: boolean; failed: boolean; onLoad: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -143,7 +144,10 @@ export function Inbox() {
   const filtered = filter === 'unread' || activeCategory !== 'all' || !!query;
   const items = useMemo(() => (archived ? archivedInbox.data?.pages.flatMap((page) => page.items) : active.data?.items) ?? [],
     [archived, archivedInbox.data, active.data]);
-  const activeItem = items.find((item) => itemKey(item) === activeKey);
+  const listedItem = items.find((item) => itemKey(item) === activeKey);
+  // A link to an archived message beyond the loaded pages reads just that message.
+  const linked = useInboxItem(archived && archivedInbox.isSuccess && !listedItem ? activeKey : null);
+  const activeItem = listedItem ?? (linked.data && itemKey(linked.data) === activeKey ? linked.data : undefined);
   const activeSession = activeItem?.session ?? (activeItem?.permission ? { ...activeItem.permission, title: '' } : undefined);
   const categoryItems = items.filter((item) => activeCategory === 'all' || itemCategory(item) === activeCategory);
   const visibleItems = categoryItems.filter((item) => (filter !== 'unread' || !item.readAt)
@@ -302,7 +306,7 @@ export function Inbox() {
                 onClick={() => archiveItem(item)} />}
             </span>
           </article>)}
-          {archived && archivedInbox.hasNextPage && <InboxLoadMore auto={!filtered} loading={archivedInbox.isFetching} failed={archivedInbox.isFetchNextPageError}
+          {archived && archivedInbox.hasNextPage && <InboxLoadMore auto={!filtered && !!archivedInbox.data?.pages.at(-1)?.items.length} loading={archivedInbox.isFetching} failed={archivedInbox.isFetchNextPageError}
             onLoad={() => { if (!archivedInbox.isFetching) void archivedInbox.fetchNextPage(); }} />}
         </div>
       </section>

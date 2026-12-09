@@ -239,6 +239,18 @@ func (d *DB) ListInboxItemPage(ctx context.Context, archived bool, before *Inbox
 	return items, nil
 }
 
+// GetInboxItem returns one item, active or archived; found is false for a missing ID.
+func (d *DB) GetInboxItem(ctx context.Context, id string) (item InboxItem, found bool, err error) {
+	item, err = scanInboxItem(d.reader().QueryRowContext(ctx, `SELECT `+inboxItemColumns+` FROM inbox_item WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return InboxItem{}, false, nil
+	}
+	if err != nil {
+		return InboxItem{}, false, fmt.Errorf("reading Inbox item: %w", err)
+	}
+	return item, true, nil
+}
+
 func (d *DB) PinInboxItem(ctx context.Context, remoteID, itemID string) error {
 	_, err := d.db.ExecContext(ctx, `INSERT INTO pinned_inbox_item (remote_id, item_id, pinned_at) VALUES (?, ?, ?) ON CONFLICT(remote_id, item_id) DO NOTHING`, remoteID, itemID, time.Now().UnixMilli())
 	return err

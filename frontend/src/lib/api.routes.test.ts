@@ -34,6 +34,7 @@ const rows: Array<[string, () => Promise<unknown>, string, string, unknown?]> = 
   ['projects', () => api.projects(), 'GET', '/api/projects'],
   ['resolveProjectIdentities', () => api.resolveProjectIdentities([{ directory: '/source', remoteId: 'box' }]), 'POST', '/api/projects/resolve', { checkouts: [{ directory: '/source', remoteId: 'box' }] }],
   ['archivedInbox', () => api.archivedInbox(), 'GET', '/api/inbox?archived=true&limit=50'],
+  ['inboxItem', () => api.inboxItem('laptop', 'a b'), 'GET', '/api/inbox/item?remoteId=laptop&id=a+b'],
   ['archivedInbox next page', () => api.archivedInbox('c1', undefined, 10), 'GET', '/api/inbox?archived=true&limit=10&before=c1'],
   ['markInboxItemRead', () => api.markInboxItemRead('i', 'local'), 'POST', '/api/inbox/open', { id: 'i', remoteId: 'local' }],
   ['markInboxItemUnread', () => api.markInboxItemUnread('i', 'local'), 'POST', '/api/inbox/unread', { id: 'i', remoteId: 'local' }],

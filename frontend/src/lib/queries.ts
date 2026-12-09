@@ -38,8 +38,8 @@ import type {
   InboxItem,
 } from './api';
 
-/** Bounds one inbox request so a stalled fetch cannot freeze later refreshes. */
-export const INBOX_TIMEOUT_MS = 20_000;
+import { INBOX_TIMEOUT_MS, archivedInboxRefresh, setArchivedInboxPin } from './inboxQueries';
+export { INBOX_TIMEOUT_MS };
 
 export function useInbox(background = false) {
   const factory = useBetaFeatures((s) => s.factory);
@@ -63,7 +63,10 @@ export function useInbox(background = false) {
 export function inboxEventRefresh(client: QueryClient) {
   let schedule = inboxRefreshes.get(client);
   if (!schedule) {
-    schedule = queryEventRefresh(client, ['inbox']).schedule;
+    // The archive has its own bounded refresh instead of replaying every page.
+    const active = queryEventRefresh(client, ['inbox'], (query) => query.queryKey[1] !== 'archived').schedule;
+    const archive = archivedInboxRefresh(client).schedule;
+    schedule = () => { active(); archive(); };
     inboxRefreshes.set(client, schedule);
   }
   return schedule;
@@ -102,16 +105,19 @@ export function usePinInboxItem() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, remoteId, pinned }: Pick<InboxItem, 'id' | 'remoteId'> & { pinned: boolean }) => api.pinInboxItem(id, remoteId, pinned),
-    onSuccess: (_result, { id, remoteId, pinned }) => client.setQueryData<InboxResponse>(['inbox'], (data) => data && {
-      ...data,
-      items: data.items
-        .map((item) => item.id === id && item.remoteId === remoteId ? { ...item, pinned, pinnedAt: pinned ? Date.now() : undefined } : item)
-        .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
-          || (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0)
-          || b.createdAt - a.createdAt
-          || b.id.localeCompare(a.id)
-          || b.remoteId.localeCompare(a.remoteId)),
-    }),
+    onSuccess: (_result, { id, remoteId, pinned }) => {
+      setArchivedInboxPin(client, { id, remoteId, pinned });
+      client.setQueryData<InboxResponse>(['inbox'], (data) => data && {
+        ...data,
+        items: data.items
+          .map((item) => item.id === id && item.remoteId === remoteId ? { ...item, pinned, pinnedAt: pinned ? Date.now() : undefined } : item)
+          .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
+            || (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0)
+            || b.createdAt - a.createdAt
+            || b.id.localeCompare(a.id)
+            || b.remoteId.localeCompare(a.remoteId)),
+      });
+    },
     onSettled: inboxEventRefresh(client),
   });
 }

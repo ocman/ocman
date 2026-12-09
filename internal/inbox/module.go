@@ -37,6 +37,8 @@ type Remotes interface {
 	// InboxItemPage reads up to limit items older than before, newest first,
 	// and reports whether the owner has more.
 	InboxItemPage(ctx context.Context, source string, archived bool, before *state.InboxCursor, limit int) ([]state.InboxItem, bool, error)
+	// InboxItem reads one item by ID; found is false when the owner has none.
+	InboxItem(ctx context.Context, source, id string) (item state.InboxItem, found bool, err error)
 	MarkInboxItemRead(ctx context.Context, source, id string) error
 	MarkInboxItemUnread(ctx context.Context, source, id string) error
 	ArchiveInboxItems(ctx context.Context, source string, ids []string) error
@@ -72,6 +74,7 @@ func (m *Module) Name() string { return "inbox" }
 
 func (m *Module) Routes(r module.Router) {
 	r.Handle("GET /api/inbox", m.handleInboxList)
+	r.Handle("GET /api/inbox/item", m.handleInboxItem)
 	r.Handle("POST /api/inbox/open", m.handleInboxRead)
 	r.Handle("POST /api/inbox/unread", m.handleInboxRead)
 	r.Handle("POST /api/inbox/pin", m.handleInboxPin)

@@ -76,6 +76,8 @@ export const api = {
   /** One page of archived messages, newest first; `before` is the previous page's `nextCursor`. */
   archivedInbox: (before?: string, signal?: AbortSignal, limit = 50) =>
     fetchJSON<InboxResponse>(`/api/inbox${queryString({ archived: 'true', limit, before })}`, signal),
+  inboxItem: (remoteId: string, id: string, signal?: AbortSignal) =>
+    fetchJSON<InboxItem>(`/api/inbox/item${queryString({ remoteId, id })}`, signal),
   markInboxItemRead: (id: string, remoteId: string) =>
     postJSON<void, { id: string; remoteId: string }>('/api/inbox/open', { id, remoteId }, { parseJSON: false }),
   markInboxItemUnread: (id: string, remoteId: string) =>
