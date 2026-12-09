@@ -17,7 +17,7 @@ type Reservation struct {
 // Reserve records owner-resolved metadata before setup can create a directory.
 // Pending reservations consume capacity, just like nonremoved connections.
 func (s *Store) Reserve(ctx context.Context, kind, configuration, directory string) (Reservation, error) {
-	input, err := validate(Input{Kind: kind, Name: "setup", Configuration: configuration, Directory: directory}, false)
+	input, err := s.validate(Input{Kind: kind, Name: "setup", Configuration: configuration, Directory: directory}, false)
 	if err != nil {
 		return Reservation{}, err
 	}
@@ -95,6 +95,12 @@ func (s *Store) SaveReservation(ctx context.Context, id, name string, enabled bo
 	if err != nil {
 		return Connection{}, err
 	}
+	if restored, ok, err := restoreAntigravity(ctx, tx, r, nativeDirectory, name, enabled); err != nil || ok {
+		if err != nil {
+			return Connection{}, err
+		}
+		return restored, tx.Commit()
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO platform_connection(id,kind,name,configuration,directory,enabled,native_directory)
 		VALUES(?,?,?,?,?,?,?)`, c.ID, c.Kind, c.Name, c.Configuration, c.Directory, c.Enabled, nativeDirectory); err != nil {
 		return Connection{}, configurationWriteError(err)
@@ -106,4 +112,39 @@ func (s *Store) SaveReservation(ctx context.Context, id, name string, enabled bo
 		return Connection{}, err
 	}
 	return c, nil
+}
+
+// restoreAntigravity re-adds a removed Antigravity connection under its
+// retained identity. agy cannot pin an account, so the owner's native store is
+// always the same sign-in and history source; a new identity could never bind
+// that source. The receipt adopts the retained ID so retries return it, and a
+// superseded receipt takes the unused one.
+func restoreAntigravity(ctx context.Context, tx *sql.Tx, r Reservation, nativeDirectory, name string, enabled bool) (Connection, bool, error) {
+	if r.Kind != "antigravity" {
+		return Connection{}, false, nil
+	}
+	c, err := scan(tx.QueryRowContext(ctx, `SELECT `+columns+` FROM platform_connection WHERE kind=? AND native_directory=? AND removed=1`, r.Kind, nativeDirectory))
+	if errors.Is(err, ErrNotFound) {
+		return Connection{}, false, nil
+	}
+	if err != nil {
+		return Connection{}, false, err
+	}
+	for _, update := range []struct {
+		query string
+		args  []any
+	}{
+		{`UPDATE platform_connection_setup SET connection_id=id WHERE id=?`, []any{r.ID}},
+		{`UPDATE platform_connection_setup SET connection_id=? WHERE connection_id=?`, []any{r.ConnectionID, c.ID}},
+		{`UPDATE platform_connection_setup SET connection_id=?,status='saved' WHERE id=?`, []any{c.ID, r.ID}},
+	} {
+		if _, err := tx.ExecContext(ctx, update.query, update.args...); err != nil {
+			return Connection{}, false, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE platform_connection SET removed=0,enabled=?,name=? WHERE id=?`, enabled, name, c.ID); err != nil {
+		return Connection{}, false, err
+	}
+	c.Name, c.Enabled, c.Removed = name, enabled, false
+	return c, true, nil
 }

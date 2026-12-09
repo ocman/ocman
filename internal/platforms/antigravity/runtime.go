@@ -22,6 +22,11 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
+// supervisorIdentity is part of the launch identity: a supervisor launched
+// with another CLI or an older backend is drained and replaced. Bump it when
+// the backend protocol or launch arguments change incompatibly.
+const supervisorIdentity = "1"
+
 type Config struct {
 	Root, DataDir, Version string
 	State                  *state.DB
@@ -96,7 +101,7 @@ func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
 		return []string{"--agy", cli, "--agy-root", source.SourceKey,
 			"--agy-state", stateDir}
 	}
-	backend.Identity = func() string { return strings.Join([]string{cli, source.SourceKey, "1"}, "\x00") }
+	backend.Identity = func() string { return strings.Join([]string{cli, source.SourceKey, supervisorIdentity}, "\x00") }
 	r.manager = &local.ProviderManager{Runtime: backend, State: cfg.State, CanonicalRoots: true, OnDrain: func(_, endpoint string, compatible bool) {
 		if _, err := r.attach(r.ctx, endpoint, true, compatible); err != nil {
 			log.WithError(err).Warn("attaching draining Antigravity supervisor")
@@ -207,6 +212,20 @@ func (p *Platform) current() *provider.Adapter {
 	}
 	p.runtime.mu.Lock()
 	defer p.runtime.mu.Unlock()
+	return p.runtime.adapter
+}
+
+// serving is the adapter for runtime status reads. A draining supervisor
+// only answers prompt replies, aborts and events, so reads use history.
+func (p *Platform) serving() *provider.Adapter {
+	if p.runtime == nil {
+		return nil
+	}
+	p.runtime.mu.Lock()
+	defer p.runtime.mu.Unlock()
+	if p.runtime.draining {
+		return nil
+	}
 	return p.runtime.adapter
 }
 

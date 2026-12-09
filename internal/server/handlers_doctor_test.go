@@ -143,3 +143,39 @@ func TestDoctorReportsUnsupportedOpenCodeVersion(t *testing.T) {
 		})
 	}
 }
+
+// An explicitly selected Antigravity that failed to build is reported, not
+// silently omitted, and blocks setup only when nothing else can run.
+func TestDoctorReportsUnavailableAntigravity(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		other    bool
+		required bool
+	}{{"only Antigravity", false, true}, {"with Claude", true, false}} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, reg := newSessionsTestServer(t)
+			if tt.other {
+				reg.Register(&fakePlatform{PlatformID: "claudecode"})
+			}
+			srv.WithStartupIssues(StartupIssue{ID: IssueAntigravityUnavailable, Message: "Antigravity could not start: boom", Hint: "Check"})
+			srv.hostRouter = hostsvc.NewRouter(doctorHost{})
+			rr := httptest.NewRecorder()
+			srv.handleDoctor(rr, httptest.NewRequest(http.MethodGet, "/api/doctor", nil))
+			var got struct {
+				Checks []hostsvc.DoctorCheck `json:"checks"`
+			}
+			if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range got.Checks {
+				if c.ID == IssueAntigravityUnavailable {
+					if c.OK || c.Required != tt.required || c.Detail != "Antigravity could not start: boom" || c.Hint != "Check" {
+						t.Fatalf("Antigravity check = %+v", c)
+					}
+					return
+				}
+			}
+			t.Fatalf("no Antigravity check in %+v", got.Checks)
+		})
+	}
+}

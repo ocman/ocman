@@ -12,6 +12,14 @@ type ConnectionInspection struct {
 	NativeVersion      string
 	IsolationSupported bool
 	Message            string
+	// Prerequisites are owner-local dependency checks. A failed one means setup,
+	// not sign-in, is incomplete.
+	Prerequisites []ConnectionPrerequisite
+}
+
+type ConnectionPrerequisite struct {
+	Label, Detail string
+	OK            bool
 }
 
 // ConnectionInspector is optional. Legacy machine integrations keep their

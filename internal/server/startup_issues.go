@@ -12,6 +12,9 @@ type StartupIssue struct {
 const (
 	IssueOpenCodeDBMissing   = "opencode-db-missing"
 	IssueOpenCodeUnsupported = "opencode-unsupported-version"
+	// IssueAntigravityUnavailable is an explicitly selected Antigravity
+	// integration that could not be built.
+	IssueAntigravityUnavailable = "antigravity-unavailable"
 )
 
 // WithStartupIssues records the non-fatal issues found at startup.

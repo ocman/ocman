@@ -15,7 +15,7 @@ import (
 var ErrConfigurationOwned = fmt.Errorf("%w: native configuration is already owned by another connection", ErrInvalid)
 
 func canonicalConfiguration(kind, directory string) (string, error) {
-	if directory == "" || (kind != "claudecode" && kind != "codex") {
+	if directory == "" || (kind != "claudecode" && kind != "codex" && kind != "antigravity") {
 		return directory, nil
 	}
 	if !filepath.IsAbs(directory) {

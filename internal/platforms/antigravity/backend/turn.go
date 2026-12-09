@@ -25,7 +25,7 @@ type turn struct {
 	returnMu     sync.Mutex // fences a forced close against Prompt settlement
 	interactions sync.Mutex // fences new asks against turn settlement
 	aborting     bool       // guarded by session.op
-	baseline     map[string]bool
+	baseline     baseline   // guarded by backend.mu once the turn is published
 	prefix       string
 }
 
@@ -57,16 +57,30 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 		return err
 	}
 	t := &turn{returned: make(chan struct{}), prefix: "agy-live-" + uuid.NewString()}
-	// An unknown baseline is not an empty history. Never match against old
-	// turns if the native transcript could not be read before admission.
+	// An unknown baseline is not an empty history. Admit such a turn only
+	// behind a known one: a retained turn hands over its native end when
+	// released, and otherwise the latest native message is the anchor.
 	t.baseline = b.historyBaseline(ctx, s)
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if !t.baseline.known {
+		b.mu.Lock()
+		anchored := len(s.retained) != 0 || s.latest.native
+		b.mu.Unlock()
+		if !anchored {
+			return providersupervisor.WithStatus(http.StatusServiceUnavailable, errors.New("native Antigravity history is temporarily unreadable; retry shortly"))
+		}
 	}
 	t.ctx, t.cancel = context.WithCancel(b.ctx)
 	if err := b.sup.BeginTurn(s.id, func() {
 		b.mu.Lock()
 		s.turn, s.status, s.view = t, db.StatusBusy, nil
+		// With nothing retained, the latest native message ends the transcript
+		// this turn follows, even when it could not be read.
+		if !t.baseline.known && len(s.retained) == 0 && s.latest.native {
+			t.baseline = baseline{after: s.latest.id, known: true}
+		}
 		b.mu.Unlock()
 	}); err != nil {
 		t.cancel()
@@ -125,7 +139,9 @@ func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string) {
 		s.fresh = false
 		if len(view) != 0 {
 			s.latest = view[len(view)-1]
-			if !matchesReceipt(view, s.receipt) {
+			// Keep the chain unbroken: a confirmed turn after a retained one
+			// still anchors the turns that follow it.
+			if len(s.retained) != 0 || !matchesReceipt(view, s.receipt) {
 				s.retained = append(s.retained, settledTurn{prefix: t.prefix, baseline: t.baseline, view: view})
 			}
 		}

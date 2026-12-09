@@ -73,6 +73,20 @@ describe('PlatformConnections', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it('offers only the existing configuration when the owner reports no account isolation', async () => {
+    const existingOnly: ConnectionPlatform = { id: 'antigravity', label: 'Antigravity', existingDirectory: '/home/user/.gemini/antigravity-cli', supportsIsolation: false, isolationNote: 'Uses the current sign-in. Separate accounts are not supported.' };
+    const { user, props } = mount({ connections: [], platforms: [existingOnly, ...platforms] });
+    expect(screen.getByText(/Connect Antigravity, OpenCode, Claude Code, or Codex\./)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Add connection' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Platform' }), 'antigravity');
+    const configuration = screen.getByRole('combobox', { name: 'Configuration' });
+    expect(within(configuration).queryByRole('option', { name: 'Create a separate configuration' })).not.toBeInTheDocument();
+    expect(screen.getByText(existingOnly.isolationNote)).toBeVisible();
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Antigravity');
+    await user.click(screen.getByRole('button', { name: 'Check setup' }));
+    expect(props.onCheck).toHaveBeenCalledWith({ kind: 'antigravity', name: 'Antigravity', configuration: 'existing', directory: '', enabled: true });
+  });
+
   it('rejects duplicate names across platforms ignoring whitespace and case', async () => {
     const { user, props } = mount();
     await user.click(screen.getByRole('button', { name: 'Add connection' }));

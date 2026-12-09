@@ -28,6 +28,9 @@ func (s *Server) handleDoctor(w http.ResponseWriter, r *http.Request) {
 		checks = append(checks, db)
 	}
 	checks = append(checks, s.router().Local().Doctor(r.Context())...)
+	if issue, ok := s.startupIssue(IssueAntigravityUnavailable); ok {
+		checks = append(checks, hostsvc.DoctorCheck{ID: issue.ID, Label: "Antigravity", Required: len(s.registry.Platforms()) == 0, Detail: issue.Message, Hint: issue.Hint})
+	}
 	checks = append(checks, s.mcpListenerCheck(), s.loginShellPathCheck())
 	httpx.WriteJSON(w, map[string]any{"checks": checks, "logPath": s.logPath})
 }

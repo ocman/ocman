@@ -51,7 +51,7 @@ Everything external that the ocman process touches.
 flowchart LR
     Browser[Browser SPA<br/>REST + SSE] --> Ocman[ocman<br/>Go binary :8228<br/>embedded public assets]
     Agent[Local MCP clients] -->|/mcp| Ocman
-    Ocman -->|HTTP/SSE or CLI protocols| Platforms[Local OpenCode, Claude Code<br/>and opt-in Codex]
+    Ocman -->|HTTP/SSE or CLI protocols| Platforms[Local OpenCode, Claude Code<br/>and opt-in Codex and Antigravity]
     Platforms --> Native[(Native databases,<br/>transcripts and rollouts)]
     Native -->|owner-local ingestion| Ocman
     Ocman --> Stores[(state.db + state_conv.db<br/>runtime state, encrypted secrets and history)]
@@ -297,6 +297,11 @@ flowchart LR
   Only rollout token accounting reads native files. Execution uses the user's
   own Codex login. Browsing uses retained history after ingestion, just like
   other platforms. See [Codex](../features/codex.md).
+- **Antigravity** (`-platforms antigravity` or one Settings connection, opt-in).
+  A read-only index lists conversations from the native `agy` store. An
+  owner-local tmux supervisor runs `agy acp` for sessions Ocman creates in its
+  private store; standalone conversations stay read-only. It uses the machine
+  user's current `agy` sign-in and cannot pin or isolate an account.
 - **Provider usage.** `/provider-usage` asks enabled platform adapters for their
   account and quota windows. Codex reads its installed app-server; Claude reads
   its own CLI account and observed rate-limit events. OpenCode V2 reads its own
@@ -656,6 +661,8 @@ flowchart TD
     Registry --> CodexPlatform[platforms/codex/transport<br/>machine-wide supervisor + history app-server]
     CodexPlatform -->|execute and drain idle owners| Provider
     Supervisor --> Codex[platforms/codex/provider + appserver<br/>ACP execution, native history + converter]
+    Registry --> AntigravityPlatform[platforms/antigravity<br/>read-only native index + owner-local supervisor]
+    AntigravityPlatform -->|execute through agy acp| Provider
     Registry -->|SessionEventSink: status + idle| Server
     Modules -->|Factory + routine usage via platforms.UsageReader| OC
     Modules -->|"analytics: Stats/Usage reads, size samples, OTel gauges"| OC
@@ -1462,8 +1469,11 @@ flowchart LR
     App[Application] --> Claude[claude/transport]
     App --> OpenCode[opencode/provider]
     App --> CodexT[codex/transport]
+    App --> Agy[antigravity]
     Claude --> Socket[platforms/provider]
     CodexT --> Socket
+    Agy --> Socket
+    Supervisor --> AgyB[antigravity/backend]
     Supervisor --> CodexB[codex/provider]
     CodexB --> AppServer[codex/appserver]
     Socket -->|Unix socket| Supervisor[providersupervisor]
@@ -1475,9 +1485,14 @@ flowchart LR
 ```
 
 - Platform-specific packages live under `internal/platforms/claude`,
-  `internal/platforms/codex` or `internal/platforms/opencode`. The platform IDs
-  are `claudecode`, `codex` and `opencode`; persisted identities, commands and
-  wire formats are unchanged.
+  `internal/platforms/codex`, `internal/platforms/opencode` or
+  `internal/platforms/antigravity`. The platform IDs are `claudecode`, `codex`,
+  `opencode` and `antigravity`; persisted identities, commands and wire formats
+  are unchanged.
+- Antigravity's package reads native history through `antigravity/history`
+  and runs one owner-local supervisor whose `antigravity/backend` drives
+  `agy acp` through `platforms/acp`. Its connection inspector checks only `agy`,
+  its version and tmux.
 - Codex's transport has no per-project routing: one supervisor serves every
   directory, and its history reads go to Codex directly, not through the socket.
 - Claude's transport selects the owning backend and retains session routing,

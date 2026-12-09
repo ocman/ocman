@@ -126,7 +126,7 @@ func TestNativeConfigurationMigrationValidatesRetainedOwnership(t *testing.T) {
 	for _, duplicate := range []bool{false, true} {
 		t.Run(map[bool]string{false: "canonicalize", true: "reject duplicate tombstone"}[duplicate], func(t *testing.T) {
 			previous := Schema
-			previous.Migrations = previous.Migrations[:len(previous.Migrations)-1]
+			previous.Migrations = previous.Migrations[:6] // Before native configuration ownership.
 			path := filepath.Join(t.TempDir(), "state.db")
 			directory := t.TempDir()
 			directory, err := filepath.EvalSymlinks(directory)

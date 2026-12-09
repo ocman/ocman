@@ -25,7 +25,7 @@ flowchart LR
 ```
 
 - `cnx_<uuid>` is an immutable owner-local connection ID. Names are presentation
-  only. Native kinds remain `opencode`, `claudecode` and `codex`.
+  only. Native kinds remain `opencode`, `claudecode`, `codex` and `antigravity`.
 - Registry entries retain their connection key separately from `Platform.ID()`.
   Remote routing keys are owner-qualified, such as `r-owner:cnx_<uuid>`. Saved
   model choices can use `cnx_<uuid>:provider/model` to select an account. Native
@@ -129,6 +129,7 @@ execution, helper commands and recovery use the selected account consistently.
 | Claude Code | Explicit canonical `CLAUDE_CONFIG_DIR`; scoped index, rules, ownership, usage, launch file and plugin marketplace | Claude 2.1.268+ within the 2.1 series; initialized native configuration and subscription login |
 | Codex | Explicit canonical `CODEX_HOME`; scoped rules and supervisor state | Codex 0.164.0 or newer stable release that passes account inspection; file-stored native ChatGPT login |
 | OpenCode | Explicit database and separate config/data/state/cache/runtime paths; private native server and API authentication | Verified OpenCode 2.1.x active saved key/OAuth metadata |
+| Antigravity | None. Only the existing configuration at the native store; `agy` cannot pin an account | `agy` and tmux on PATH and the `agy` version; no account verification or isolation |
 
 Unrecognized version strings, versions outside the listed ranges, and
 unsupported authentication modes or configuration overrides fail closed. A
@@ -195,8 +196,15 @@ flowchart LR
   created outside Ocman without starting `agy` or loading a conversation.
 - Summary rows describe retained conversations, not live execution ownership.
   An unavailable index is a read error, not proof that all sessions were deleted.
-- `-platforms antigravity` enables the platform for the owner's current CLI
-  login. Imported conversations are read-only: `agy acp` can resume a session
+- Settings → Platform connections offers Antigravity with only the existing
+  configuration. The store accepts the kind only for the owner's native data
+  directory, so each owner has at most one Antigravity connection, using the
+  machine user's current `agy` sign-in. `-platforms antigravity` still selects
+  it for one launch; a failed build is reported as a Doctor startup issue.
+- Connection inspection reports only local prerequisites: `agy` and tmux on
+  PATH and the `agy` version. It launches no ACP session and never reports an
+  account or isolation. Missing prerequisites show as setup required.
+- Imported conversations are read-only: `agy acp` can resume a session
   while another client is writing to it and does not provide an exclusive claim.
 - The supervisor creates sessions in a private store under Ocman's data
   directory, separate from the standalone CLI store. It resumes them by

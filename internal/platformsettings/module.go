@@ -51,11 +51,6 @@ func (m *Module) Configure(reload func(), active []string, overridden bool, idle
 	slices.Sort(m.active)
 }
 
-// ExplicitlySelected includes settings overrides whose adapter failed to start.
-func (m *Module) ExplicitlySelected(id string) bool {
-	return m.overridden && slices.ContainsFunc(m.active, func(value string) bool { return strings.TrimSpace(value) == id })
-}
-
 type drainKey struct{}
 
 // DrainContext lets previously queued work finish while new turns are fenced.
@@ -124,12 +119,8 @@ func validate(enabled []string) error {
 		return fmt.Errorf("enable at least one platform")
 	}
 	for i, id := range enabled {
-		o, ok := option(id)
-		if !ok {
+		if _, ok := option(id); !ok {
 			return fmt.Errorf("unknown platform %q", id)
-		}
-		if o.CLIOnly {
-			return fmt.Errorf("%s requires an explicit -platforms flag", id)
 		}
 		if slices.Contains(enabled[:i], id) {
 			return fmt.Errorf("duplicate platform %q", id)

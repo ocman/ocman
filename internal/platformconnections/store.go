@@ -45,9 +45,21 @@ type Collection struct {
 	Connections                     []Connection
 }
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db *sql.DB
+	// antigravityDirectory is the owner's native Antigravity store. agy cannot
+	// pin an account, so a connection may only reuse that existing sign-in.
+	antigravityDirectory string
+}
 
 func New(db *state.DB) *Store { return &Store{db: db.SQL()} }
+
+// WithAntigravityDirectory accepts Antigravity connections for the owner's
+// native data directory. Without it, every Antigravity configuration fails closed.
+func (s *Store) WithAntigravityDirectory(directory string) *Store {
+	s.antigravityDirectory = directory
+	return s
+}
 
 const columns = `id,kind,name,configuration,directory,enabled,removed,COALESCE(legacy_kind,'')`
 
@@ -103,9 +115,9 @@ func (s *Store) Legacy(ctx context.Context, kind string) (Connection, error) {
 	return scan(s.db.QueryRowContext(ctx, `SELECT `+columns+` FROM platform_connection WHERE legacy_kind=?`, kind))
 }
 
-func validate(input Input, allowUnbound bool) (Input, error) {
+func (s *Store) validate(input Input, allowUnbound bool) (Input, error) {
 	switch input.Kind {
-	case identity.OpenCode, "claudecode", "codex":
+	case identity.OpenCode, "claudecode", "codex", "antigravity":
 	default:
 		return input, fmt.Errorf("%w: unknown kind", ErrInvalid)
 	}
@@ -116,6 +128,14 @@ func validate(input Input, allowUnbound bool) (Input, error) {
 	}
 	if input.Configuration != "existing" && input.Configuration != "isolated" {
 		return input, fmt.Errorf("%w: unknown configuration mode", ErrInvalid)
+	}
+	if input.Kind == "antigravity" {
+		if input.Configuration != "existing" {
+			return input, fmt.Errorf("%w: Antigravity uses the machine's current agy sign-in and cannot use a separate account", ErrInvalid)
+		}
+		if !filepath.IsAbs(s.antigravityDirectory) || filepath.Clean(input.Directory) != filepath.Clean(s.antigravityDirectory) {
+			return input, fmt.Errorf("%w: Antigravity must use the owner's native data directory", ErrInvalid)
+		}
 	}
 	if allowUnbound && input.Directory == "" {
 		return input, nil
@@ -138,7 +158,7 @@ func validateName(name string) (string, error) {
 // Create stores an owner-prepared configuration. No filesystem or credential
 // operation happens here. Setup reservations and readiness belong to the owner.
 func (s *Store) Create(ctx context.Context, input Input) (Connection, error) {
-	input, err := validate(input, false)
+	input, err := s.validate(input, false)
 	if err != nil {
 		return Connection{}, err
 	}

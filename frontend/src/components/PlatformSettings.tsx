@@ -23,7 +23,7 @@ export function PlatformSettings() {
     setChecking(platform);
     try {
       const status = await checkPlatformSetup(platform.id);
-      if (status.ready && !platform.cliOnly) setEnabled(values => [...values, platform.id]);
+      if (status.ready) setEnabled(values => [...values, platform.id]);
       else setSetup({ platform, status, error: '' });
     } catch (err) {
       setSetup({ platform, status: null, error: err instanceof Error ? err.message : `Could not check ${platform.label} dependencies` });
@@ -65,7 +65,7 @@ export function PlatformSettings() {
           setError(error instanceof Error ? error.message : 'Failed to save platforms');
         }).finally(() => setSaving(false));
       }}>
-        {options.filter(platform => !platform.cliOnly).map((platform) =>
+        {options.map((platform) =>
           <div key={platform.id}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <ToggleField label={platform.label} checked={enabled.includes(platform.id)} disabled={!loaded || saving || !!checking || !!setup || overridden}
@@ -73,10 +73,6 @@ export function PlatformSettings() {
               toggle(platform, event.target.checked);
             }} />{platform.label}</div>
           </div>)}
-        {options.filter(platform => platform.cliOnly).map(platform => <div key={platform.id}>
-          <p>{platform.label} is opt-in. Include <code>{platform.id}</code> in the <code>-platforms</code> flag on the owning machine.</p>
-          <Button type="button" disabled={saving || !!checking || !!setup} onClick={() => { void checkSetup(platform); }}>Check {platform.label} dependencies</Button>
-        </div>)}
         {checking && <span role="status">Checking {checking.label} dependencies…</span>}
         <Button type="submit" disabled={!loaded || saving || !!checking || !!setup || overridden || enabled.length === 0}>{saving ? 'Saving…' : 'Save'}</Button>
         {loaded && enabled.length === 0 && <InlineAlert>Enable at least one platform.</InlineAlert>}
@@ -88,7 +84,6 @@ export function PlatformSettings() {
     {setup && <PlatformSetupModal platform={setup.platform} initial={setup.status} initialError={setup.error} onClose={ready => {
       const { id } = setup.platform;
       setSetup(null);
-      if (setup.platform.cliOnly) return;
       setEnabled(values => ready ? [...values.filter(value => value !== id), id] : values.filter(value => value !== id));
     }} />}
   </>;

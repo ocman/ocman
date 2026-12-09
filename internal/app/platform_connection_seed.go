@@ -8,6 +8,8 @@ import (
 
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platformconnections"
+	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/platforms/antigravity"
 	"github.com/ocman/ocman/internal/state"
 )
 
@@ -41,15 +43,21 @@ func connectionConfigurations() map[string]hostsvc.ConnectionConfiguration {
 	if openCode == "" {
 		openCode = filepath.Join(config, "opencode")
 	}
-	return map[string]hostsvc.ConnectionConfiguration{
+	configs := map[string]hostsvc.ConnectionConfiguration{
 		"opencode":   {Label: "OpenCode", ExistingDirectory: openCode, SeparateConfiguration: true, IsolationNote: "Uses explicit native paths and credentials. Readiness requires native inspection."},
 		"claudecode": {Label: "Claude Code", ExistingDirectory: claude, SeparateConfiguration: true, IsolationNote: "Uses a dedicated CLAUDE_CONFIG_DIR. Native account inspection must confirm isolation."},
 		"codex":      {Label: "Codex", ExistingDirectory: codex, SeparateConfiguration: true, IsolationNote: "Uses a dedicated CODEX_HOME. Native account inspection must confirm isolation."},
 	}
+	// agy cannot pin an account, so Antigravity offers only the current sign-in.
+	if dir := antigravity.DefaultDataDir(); filepath.IsAbs(dir) {
+		configs[antigravity.ID] = hostsvc.ConnectionConfiguration{Label: platforms.DisplayName(antigravity.ID), ExistingDirectory: filepath.Clean(dir),
+			IsolationNote: "Uses the machine's current agy sign-in. Separate accounts are not supported."}
+	}
+	return configs
 }
 
 func initializeConnections(ctx context.Context, db *state.DB, existed bool, enabled map[string]bool, configs map[string]hostsvc.ConnectionConfiguration) (*platformconnections.Store, error) {
-	store := platformconnections.New(db)
+	store := platformconnections.New(db).WithAntigravityDirectory(configs[antigravity.ID].ExistingDirectory)
 	seed := platformconnections.Seed{ExistingInstallation: existed}
 	if existed {
 		kinds := map[string]bool{}

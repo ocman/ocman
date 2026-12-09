@@ -14,6 +14,7 @@ import (
 	"github.com/ocman/ocman/internal/ocruntime"
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/platforms/antigravity"
 	claudecode "github.com/ocman/ocman/internal/platforms/claude/transport"
 	codextransport "github.com/ocman/ocman/internal/platforms/codex/transport"
 	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
@@ -65,6 +66,10 @@ func (f connectionFactory) buildNamed(ctx context.Context, c platformconnections
 		return p, nil
 	case "opencode":
 		return f.openCode(ctx, c)
+	case antigravity.ID:
+		// agy cannot pin an account: the connection reuses the owner's native
+		// store and sign-in. Its private execution store stays under dataDir.
+		return managedAntigravity(ctx, f.state, c.Directory, f.dataDir)
 	default:
 		return nil, platformconnections.ErrInvalid
 	}

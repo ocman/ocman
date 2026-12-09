@@ -1,0 +1,121 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/ocman/ocman/internal/platformconnections"
+	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/platforms/antigravity"
+	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
+	"github.com/ocman/ocman/internal/platforms/platformtest"
+	"github.com/ocman/ocman/internal/server"
+	"github.com/ocman/ocman/internal/state/statetest"
+	"github.com/ocman/ocman/internal/testutil"
+)
+
+func TestConnectionFactoryBuildsManagedAntigravity(t *testing.T) {
+	core := statetest.Open(t, platformconnections.Schema)
+	native := t.TempDir()
+	store := platformconnections.New(core).WithAntigravityDirectory(native)
+	if _, err := store.Initialize(t.Context(), platformconnections.Seed{}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := store.Create(t.Context(), platformconnections.Input{Kind: "antigravity", Name: "Antigravity", Configuration: "existing", Directory: native, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got antigravity.Config
+	previous := newManagedAntigravity
+	t.Cleanup(func() { newManagedAntigravity = previous })
+	newManagedAntigravity = func(ctx context.Context, cfg antigravity.Config) (*antigravity.Platform, error) {
+		got = cfg
+		return previous(ctx, cfg)
+	}
+	f := connectionFactory{state: core, dataDir: testutil.ShortTempDir(t, "agc-")}
+	p, err := f.build(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.(interface{ Close() }).Close)
+	if got.Root != native || got.DataDir != f.dataDir || got.State != core || p.ID() != antigravity.ID {
+		t.Fatalf("managed Antigravity config = %+v", got)
+	}
+	if _, ok := p.(platforms.ConnectionInspector); !ok {
+		t.Fatal("named Antigravity has no inspector")
+	}
+
+	newManagedAntigravity = func(context.Context, antigravity.Config) (*antigravity.Platform, error) {
+		return nil, errors.New("boom")
+	}
+	if p, err := f.build(t.Context(), c); err == nil || p != nil {
+		t.Fatalf("failed build returned %v %v", p, err)
+	}
+}
+
+func TestExplicitAntigravityBuildFailureIsAStartupIssue(t *testing.T) {
+	previous := newManagedAntigravity
+	t.Cleanup(func() { newManagedAntigravity = previous })
+	newManagedAntigravity = func(context.Context, antigravity.Config) (*antigravity.Platform, error) {
+		return nil, errors.New("private runtime must not use a symlink")
+	}
+	core := statetest.Open(t, platformconnections.Schema)
+	integrations, issues := explicitIntegrations(t.Context(), map[string]bool{antigravity.ID: true}, nil, core, ocapi.Auth{})
+	if len(integrations) != 0 || len(issues) != 1 || issues[0].ID != server.IssueAntigravityUnavailable ||
+		!strings.Contains(issues[0].Message, "symlink") || issues[0].Hint == "" {
+		t.Fatalf("integrations=%v issues=%+v", integrations, issues)
+	}
+
+	newManagedAntigravity = func(context.Context, antigravity.Config) (*antigravity.Platform, error) {
+		return antigravity.New(t.TempDir())
+	}
+	integrations, issues = explicitIntegrations(t.Context(), map[string]bool{antigravity.ID: true, "codex": false}, nil, core, ocapi.Auth{})
+	if len(integrations) != 1 || len(issues) != 0 {
+		t.Fatalf("integrations=%v issues=%+v", integrations, issues)
+	}
+}
+
+func TestConnectionLifecycleReportsPrerequisitesWithoutClaimingAnAccount(t *testing.T) {
+	core := statetest.Open(t, platformconnections.Schema)
+	c := platformconnections.Connection{ID: "cnx_agy", Kind: "antigravity", Configuration: "existing", Directory: t.TempDir()}
+	p := &lifecycleNative{Fake: &platformtest.Fake{PlatformID: "antigravity"}, inspection: platforms.ConnectionInspection{
+		Message:       "Uses the current agy sign-in.",
+		Prerequisites: []platforms.ConnectionPrerequisite{{Label: "Antigravity CLI", OK: true, Detail: "agy 1.5.25"}, {Label: "tmux", Detail: "tmux not found on PATH."}},
+	}}
+	lifecycle := connectionLifecycle(connectionFactory{state: core}, platformconnections.NewRouter(platformconnections.New(core)), []platforms.ID{platforms.ID(c.ID)}, []platforms.Integration{p})
+	result, err := lifecycle.Inspect(t.Context(), c)
+	if err != nil || result.Status != "dependencies-missing" || result.Account != "" || result.Instructions != p.inspection.Message {
+		t.Fatalf("missing tmux: %+v %v", result, err)
+	}
+	if len(result.Checks) != 2 || result.Checks[0].Label != "Antigravity CLI" || !result.Checks[0].OK || result.Checks[1].OK {
+		t.Fatalf("checks = %+v", result.Checks)
+	}
+	p.inspection.Ready = true
+	p.inspection.Prerequisites[1].OK = true
+	result, err = lifecycle.Inspect(t.Context(), c)
+	if err != nil || result.Status != "ready" || result.Account != "" || len(result.Checks) != 2 {
+		t.Fatalf("ready: %+v %v", result, err)
+	}
+}
+
+func TestConnectionConfigurationsOfferOnlyTheCurrentAntigravitySignIn(t *testing.T) {
+	native := t.TempDir()
+	t.Setenv("OCMAN_ANTIGRAVITY_DATA_DIR", native)
+	configs := connectionConfigurations()
+	config, ok := configs[antigravity.ID]
+	if !ok || config.ExistingDirectory != native || config.SeparateConfiguration || config.Label != "Antigravity" {
+		t.Fatalf("Antigravity configuration = %+v %v", config, ok)
+	}
+	store, err := initializeConnections(t.Context(), statetest.Open(t, platformconnections.Schema), false, nil, configs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Reserve(t.Context(), antigravity.ID, "existing", native); err != nil {
+		t.Fatalf("startup store rejected the native Antigravity store: %v", err)
+	}
+	if _, err := store.Reserve(t.Context(), antigravity.ID, "isolated", native); !errors.Is(err, platformconnections.ErrInvalid) {
+		t.Fatalf("startup store accepted a separate Antigravity account: %v", err)
+	}
+}

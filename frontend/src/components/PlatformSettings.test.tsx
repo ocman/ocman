@@ -59,21 +59,23 @@ it('loads saved platforms and applies a desktop selection', async () => {
   expect(screen.getByRole('alert')).toHaveTextContent('Enable at least one platform');
 });
 
-it('explains the Antigravity CLI opt-in and checks dependencies without enabling or installing it', async () => {
-  vi.mocked(fetchJSON).mockResolvedValueOnce({ platforms: [...platforms, { id: 'antigravity', label: 'Antigravity', setup: true, cliOnly: true }], enabled: ['opencode'], overridden: true })
+it('enables Antigravity from Settings after a dependency check without offering an installer', async () => {
+  vi.mocked(fetchJSON).mockResolvedValueOnce({ platforms: [...platforms, { id: 'antigravity', label: 'Antigravity', setup: true }], enabled: ['opencode'] })
     .mockResolvedValueOnce({ ready: false, installable: false, checks: [{ id: 'agy', label: 'Antigravity CLI', ok: false, detail: 'agy missing' }] })
-    .mockResolvedValueOnce({ ready: true, installable: false, checks: [] });
+    .mockResolvedValue({ ready: true, installable: false, checks: [] });
+  vi.mocked(postJSON).mockResolvedValue({ enabled: ['antigravity', 'opencode'] });
   render(<PlatformSettings />);
-  expect(await screen.findByText(/Antigravity is opt-in/)).toBeVisible();
-  expect(screen.queryByRole('checkbox', { name: 'Antigravity' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Check Antigravity dependencies' }));
+  const antigravity = await screen.findByRole('checkbox', { name: 'Antigravity' });
+  await waitFor(() => expect(antigravity).toBeEnabled());
+  fireEvent.click(antigravity);
   expect(await screen.findByText(/agy missing/)).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Install' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
-  expect(await screen.findByText('Dependencies are available.')).toBeVisible();
+  expect(await screen.findByText('Dependencies are available. Close to enable Antigravity.')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  expect(postJSON).not.toHaveBeenCalled();
+  await waitFor(() => expect(antigravity).toBeChecked());
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(postJSON).toHaveBeenCalledWith('/api/settings/platforms', { enabled: ['opencode', 'antigravity'] }));
 });
 
 it('enables Codex immediately when dependencies are already available', async () => {

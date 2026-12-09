@@ -1,0 +1,77 @@
+package antigravity
+
+import (
+	"context"
+	"errors"
+	"os/exec"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/ocman/ocman/internal/platforms"
+)
+
+const connectionMessage = "Uses the current agy sign-in on the machine running Ocman. Ocman cannot verify or isolate that account. Run agy and sign in there before starting a session."
+
+var _ platforms.ConnectionInspector = (*Platform)(nil)
+
+// lookPath is a seam so tests never depend on the real agy or tmux.
+var lookPath = exec.LookPath
+
+// InspectConfiguration checks the owner's prerequisites before a connection is
+// composed. It never starts a supervisor, ACP session or model request.
+func InspectConfiguration(ctx context.Context) (platforms.ConnectionInspection, error) {
+	return inspect(ctx, "agy")
+}
+
+// InspectConnection reports only what can be verified locally: the CLI the
+// supervisor launches, its version and tmux. agy cannot pin an account, so
+// the result never claims an account or isolation.
+func (p *Platform) InspectConnection(ctx context.Context) (platforms.ConnectionInspection, error) {
+	if p.runtime == nil {
+		return platforms.ConnectionInspection{Message: "Antigravity execution is unavailable for read-only history."}, nil
+	}
+	return inspect(ctx, p.runtime.cli)
+}
+
+func inspect(ctx context.Context, cli string) (platforms.ConnectionInspection, error) {
+	out := platforms.ConnectionInspection{Message: connectionMessage}
+	agy := platforms.ConnectionPrerequisite{Label: "Antigravity CLI", Detail: "agy not found on PATH. Install it from https://antigravity.google/cli."}
+	if path, err := lookPath(cli); err == nil {
+		agy.Detail = path
+		version, err := cliVersion(ctx, path)
+		if ctx.Err() != nil {
+			return platforms.ConnectionInspection{}, ctx.Err()
+		}
+		if err != nil || version == "" {
+			agy.Detail = "agy --version failed. Check the installed CLI."
+		} else {
+			agy.OK, out.NativeVersion = true, version
+			agy.Detail = "agy " + version
+		}
+	}
+	tmux := platforms.ConnectionPrerequisite{Label: "tmux", Detail: "tmux not found on PATH. Install tmux on the machine running Ocman."}
+	if path, err := lookPath("tmux"); err == nil {
+		tmux.OK, tmux.Detail = true, path
+	}
+	out.Prerequisites = []platforms.ConnectionPrerequisite{agy, tmux}
+	out.Ready = agy.OK && tmux.OK
+	return out, nil
+}
+
+func cliVersion(ctx context.Context, cli string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, cli, "--version")
+	cmd.WaitDelay = time.Second
+	data, err := cmd.Output()
+	if err != nil {
+		return "", err
+	}
+	line, _, _ := strings.Cut(strings.TrimSpace(string(data)), "\n")
+	line = strings.TrimSpace(line)
+	if len(line) > 64 || strings.ContainsFunc(line, unicode.IsControl) {
+		return "", errors.New("unrecognized agy version output")
+	}
+	return line, nil
+}

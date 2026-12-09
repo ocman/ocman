@@ -13,29 +13,6 @@ import (
 	"github.com/ocman/ocman/internal/state"
 )
 
-func TestDoctorReportsAntigravityWhenExplicitlySelectedButNotRegistered(t *testing.T) {
-	srv, _ := startTestServer(t, nil)
-	srv.registry = platforms.NewRegistry()
-	for _, tc := range []struct {
-		selected   string
-		overridden bool
-		want       bool
-	}{
-		{"opencode,claudecode", false, false},
-		{"opencode, antigravity", true, true},
-		{"opencode", true, false},
-	} {
-		srv.WithConfigReload(nil, tc.selected, tc.overridden)
-		found := false
-		for _, check := range srv.newLocalHost().Doctor(t.Context()) {
-			found = found || check.ID == "agy"
-		}
-		if found != tc.want {
-			t.Errorf("Doctor has agy check = %v, want %v for -platforms %s", found, tc.want, tc.selected)
-		}
-	}
-}
-
 type authoritativeReloadPlatform struct{ *fakePlatform }
 
 func (authoritativeReloadPlatform) ReloadIdle(context.Context) (bool, error) {

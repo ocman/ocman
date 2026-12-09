@@ -31,6 +31,12 @@ export type PlatformConnectionsProps = {
   onContinue?: () => void;
 };
 
+function emptyDescription(platforms: ConnectionPlatform[]) {
+  const reuse = 'Already signed in on this machine? Reuse that configuration, or create a separate one for another account.';
+  if (platforms.length === 0) return reuse;
+  return `Connect ${new Intl.ListFormat('en', { type: 'disjunction' }).format(platforms.map(value => value.label))}. ${reuse}`;
+}
+
 /** Shared by Settings and first-run onboarding; runtime and owner calls stay outside the view. */
 export function PlatformConnections({ connections, platforms, machineName, error, readOnlyReason, onboarding = false, recoveredInput, onAbandon, onRetry, onSave, onCheck, onRemove, onDefault, onEnabledChange, onSkip, onContinue }: PlatformConnectionsProps) {
   const [editor, setEditor] = useState<PlatformConnection | 'new' | null>(null);
@@ -70,7 +76,7 @@ export function PlatformConnections({ connections, platforms, machineName, error
     {readOnlyReason && <InlineAlert>{readOnlyReason}</InlineAlert>}
     {error && <InlineAlert>{error} <Button onClick={onRetry} size="small">Retry</Button></InlineAlert>}
     {connections.length === 0 ? <PageState compact icon="bi-plug" title="No platform connections"
-      description="Connect OpenCode, Claude Code or Codex. Already signed in on this machine? Reuse that configuration, or create a separate one for another account.">
+      description={emptyDescription(platforms)}>
       <Button variant="accent" disabled={!writable || platforms.length === 0} onClick={() => setEditor('new')}>Add connection</Button>
     </PageState> : <DataTableGroup label={machineName} noun="connections" count={connections.length}>
       {connections.map(connection => <DataTableRow key={connection.id}

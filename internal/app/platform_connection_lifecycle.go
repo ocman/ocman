@@ -10,6 +10,7 @@ import (
 	"github.com/ocman/ocman/internal/ocruntime"
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/platforms/antigravity"
 	claudecode "github.com/ocman/ocman/internal/platforms/claude/transport"
 	codextransport "github.com/ocman/ocman/internal/platforms/codex/transport"
 	opencode "github.com/ocman/ocman/internal/platforms/opencode/provider"
@@ -88,6 +89,8 @@ func connectionLifecycle(factory connectionFactory, router *platformconnections.
 					inspection, err = claudecode.InspectConfiguration(ctx, c.Directory)
 				case "codex":
 					inspection, err = codextransport.InspectConfiguration(ctx, c.Directory)
+				case antigravity.ID:
+					inspection, err = antigravity.InspectConfiguration(ctx)
 				case "opencode":
 					cfg := factory.openCodeConfig(c)
 					auth, authErr := factory.connectionAuth(ctx, c)
@@ -113,13 +116,24 @@ func connectionLifecycle(factory connectionFactory, router *platformconnections.
 			if inspection.Message != "" {
 				result.Instructions = inspection.Message
 			}
+			missing := false
+			for _, check := range inspection.Prerequisites {
+				missing = missing || !check.OK
+				result.Checks = append(result.Checks, hostsvc.ConnectionCheckItem{Label: check.Label, OK: check.OK, Detail: check.Detail})
+			}
 			result.Status = "sign-in-required"
 			if inspection.Ready {
 				result.Status = "ready"
+			} else if missing {
+				result.Status = "dependencies-missing"
 			} else if c.LegacyKind != c.Kind && !inspection.IsolationSupported {
 				result.Status = "error"
 			}
-			result.Checks = append(result.Checks, hostsvc.ConnectionCheckItem{Label: "Native account", OK: inspection.Ready, Detail: inspection.Message})
+			if len(inspection.Prerequisites) == 0 {
+				// Prerequisite-only inspections cannot verify an account, so they
+				// must not present one as checked.
+				result.Checks = append(result.Checks, hostsvc.ConnectionCheckItem{Label: "Native account", OK: inspection.Ready, Detail: inspection.Message})
+			}
 			return result, nil
 		},
 		Detach: func(ctx context.Context, c platformconnections.Connection, remove func() error) error {

@@ -46,7 +46,7 @@ func (s *Store) Initialize(ctx context.Context, seed Seed) (bool, error) {
 	for _, input := range seed.Connections {
 		// Legacy configurations may not have an explicit directory yet. Do not
 		// resolve paths or touch native state while recording the old identity.
-		input, err = validate(input, true)
+		input, err = s.validate(input, true)
 		if err != nil {
 			return false, err
 		}

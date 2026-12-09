@@ -173,6 +173,7 @@ function ConnectionFields({ input, platform, platforms, editing, duplicate, busy
         <TextField value={input.directory} disabled={editing || busy} placeholder={platform?.existingDirectory} onChange={event => update({ directory: event.target.value })} />
       </label>
       <p className={styles.hint}>Leave empty to use this machine’s default configuration. Credentials stay with the native tool; Ocman does not copy them.</p>
+      {platform && !platform.supportsIsolation && platform.isolationNote && <p className={styles.note}>{platform.isolationNote}</p>}
     </> : <p className={styles.note}>{platform?.isolationNote} You will sign in separately. Existing credentials will not be copied.</p>}
     {editing && <>
       <p className={styles.hint}>To use a different configuration or account, add a new connection. Existing sessions stay on this one.</p>

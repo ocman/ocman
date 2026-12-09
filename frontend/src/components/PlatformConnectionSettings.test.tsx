@@ -38,7 +38,6 @@ describe('owner connection settings', () => {
     vi.stubGlobal('fetch', fetch);
     mount();
     const user = userEvent.setup();
-    expect(await screen.findByText(/Antigravity uses the machine’s current sign-in/)).toBeVisible();
     await user.click(await screen.findByRole('button', { name: 'Edit Work' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Edit connection' }));
     await user.clear(dialog.getByRole('textbox', { name: 'Name' }));
@@ -78,7 +77,6 @@ describe('owner connection settings', () => {
     mount('box');
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Resume setup' }));
-    expect(screen.queryByText(/Antigravity uses the machine’s current sign-in/)).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Work');
     await user.click(screen.getByRole('button', { name: 'Check setup' }));
     await user.click(await within(screen.getByRole('dialog')).findByRole('button', { name: 'Add connection' }));

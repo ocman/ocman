@@ -7,13 +7,15 @@ import (
 
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
+	log "github.com/sirupsen/logrus"
 )
 
 var lookPath = exec.LookPath
 
 // Doctor reports this machine's prerequisite checks, in display order.
-func (h *Host) Doctor(context.Context) []hostsvc.DoctorCheck {
-	antigravity := h.deps.PlatformEnabled != nil && h.deps.PlatformEnabled("antigravity")
+func (h *Host) Doctor(ctx context.Context) []hostsvc.DoctorCheck {
+	kinds := h.enabledConnectionKinds(ctx)
+	antigravity := kinds["antigravity"] || (h.deps.PlatformEnabled != nil && h.deps.PlatformEnabled("antigravity"))
 	checks := []hostsvc.DoctorCheck{
 		binCheck("tmux", "tmux", antigravity, "brew install tmux"),
 		binCheck("git", "git", true, "brew install git"),
@@ -21,7 +23,7 @@ func (h *Host) Doctor(context.Context) []hostsvc.DoctorCheck {
 	if h.deps.PlatformEnabled == nil || h.deps.PlatformEnabled(string(platforms.OpenCodeID)) {
 		checks = append([]hostsvc.DoctorCheck{binCheck(string(platforms.OpenCodeID), "OpenCode", true, "Install OpenCode: https://opencode.ai")}, checks...)
 	}
-	if h.deps.PlatformEnabled != nil && h.deps.PlatformEnabled("codex") {
+	if kinds["codex"] || (h.deps.PlatformEnabled != nil && h.deps.PlatformEnabled("codex")) {
 		checks = append(checks,
 			binCheck("codex", "Codex CLI", true, "Install Codex CLI, then run codex login: https://developers.openai.com/codex/cli"),
 			binCheck("node", "Node.js for Codex ACP", true, "Install Node.js 22 or newer: https://nodejs.org"),
@@ -34,6 +36,24 @@ func (h *Host) Doctor(context.Context) []hostsvc.DoctorCheck {
 		checks = append(checks, stateDirCheck(h.deps.StateDir))
 	}
 	return checks
+}
+
+// enabledConnectionKinds lets named connections, registered under their
+// connection IDs, still show their native kind's prerequisites.
+func (h *Host) enabledConnectionKinds(ctx context.Context) map[string]bool {
+	kinds := map[string]bool{}
+	if h.deps.ConnectionStore == nil {
+		return kinds
+	}
+	collection, err := h.deps.ConnectionStore.Read(ctx)
+	if err != nil {
+		log.WithError(err).Warn("doctor: reading platform connections")
+		return kinds
+	}
+	for _, c := range collection.Connections {
+		kinds[c.Kind] = kinds[c.Kind] || c.Enabled
+	}
+	return kinds
 }
 
 func binCheck(bin, label string, required bool, hint string) hostsvc.DoctorCheck {

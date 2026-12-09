@@ -305,13 +305,9 @@ func run() {
 			startupIssues = append(startupIssues, issues...)
 		}
 		if platformsExplicit {
-			for id, enabled := range enabledPlatforms {
-				if enabled {
-					if p := knownPlatforms[id](ctx, database, stateDB, opencodeAuth); p != nil {
-						integrations = append(integrations, p)
-					}
-				}
-			}
+			var issues []server.StartupIssue
+			integrations, issues = explicitIntegrations(ctx, enabledPlatforms, database, stateDB, opencodeAuth)
+			startupIssues = append(startupIssues, issues...)
 		} else {
 			integrations, keys, err = factory.buildCollection(ctx, connections)
 			if err != nil {

@@ -65,7 +65,7 @@ func (p *Platform) Capabilities() platforms.Capabilities {
 
 func (p *Platform) Sessions(ctx context.Context, dir string, since int64) ([]db.Session, error) {
 	// This is the runtime inventory. Retained sessions come from HistoryInventory.
-	if a := p.current(); a != nil {
+	if a := p.serving(); a != nil {
 		rows, err := a.RuntimeSessions(ctx)
 		if err != nil {
 			return nil, err
@@ -82,12 +82,13 @@ func (p *Platform) Sessions(ctx context.Context, dir string, since int64) ([]db.
 }
 
 func (p *Platform) SessionLifecycle(ctx context.Context, id string) (*platforms.SessionLifecycle, error) {
-	if a := p.current(); a != nil {
+	if a := p.serving(); a != nil {
 		life, err := a.SessionLifecycle(ctx, id)
 		if err == nil {
 			return life, nil
 		}
-		if !errors.Is(err, platforms.ErrNotFound) && !errors.Is(err, platforms.ErrPlatformUnreachable) {
+		if !errors.Is(err, platforms.ErrNotFound) && !errors.Is(err, platforms.ErrPlatformUnreachable) &&
+			!errors.Is(err, platforms.ErrUnsupported) {
 			return nil, err
 		}
 	}

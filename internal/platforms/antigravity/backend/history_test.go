@@ -105,24 +105,24 @@ func TestUnreadableHistoryDoesNotAuthorizeMatchingOldTurns(t *testing.T) {
 	t.Cleanup(stop)
 	s := &session{id: fakeID, fresh: true}
 	b.history = &historyResult{err: errors.New("native transcript temporarily unavailable")}
-	if ids := b.historyBaseline(t.Context(), s); ids == nil || len(ids) != 0 {
-		t.Fatalf("a new allocation should have an empty history, got %v", ids)
+	if got := b.historyBaseline(t.Context(), s); got != (baseline{known: true}) {
+		t.Fatalf("a new allocation should have an empty history, got %+v", got)
 	}
 	s.fresh = false
-	baseline := b.historyBaseline(t.Context(), s)
-	if baseline != nil {
-		t.Fatalf("an unreadable prior transcript is not empty history, got %v", baseline)
+	unknown := b.historyBaseline(t.Context(), s)
+	if unknown.known {
+		t.Fatalf("an unreadable prior transcript is not empty history, got %+v", unknown)
 	}
 	native := nativeSnapshot(fakeID, "old prompt", "old answer")
 	b.history = &testHistory{snapshot: native}
 	s.status = db.StatusDone
 	s.view = []messageView{{id: "new-user", role: "user", text: "old prompt"}, {id: "new-answer", role: "assistant", text: "old answer"}}
-	events, view := b.settledView(s, &turn{baseline: baseline}, acp.StopReasonEndTurn)
+	events, view := b.settledView(s, &turn{baseline: unknown}, acp.StopReasonEndTurn)
 	if len(view) != 2 || view[1].id != "new-answer" || view[1].native || view[1].completed == 0 || len(events) != 1 || events[0].Type != "message.updated" {
 		t.Fatalf("unreadable baseline should settle with live IDs and no removals: %+v, %+v", view, events)
 	}
 	s.latest = view[1]
-	s.retained = []settledTurn{{baseline: baseline, view: view}}
+	s.retained = []settledTurn{{baseline: unknown, view: view}}
 	if err := b.confirmHistory(t.Context(), s, HistoryConfirmation(native)); err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestDelayedHistoryReceiptReplacesLiveIDs(t *testing.T) {
 	defer stop()
 	view := []messageView{{id: "live-user", role: "user", text: "same prompt"}, {id: "live-answer", role: "assistant", text: "new answer"}}
 	s := &session{id: fakeID, dir: dir, status: db.StatusDone, latest: view[1],
-		retained: []settledTurn{{prefix: "live", baseline: map[string]bool{}, view: view}}}
+		retained: []settledTurn{{prefix: "live", baseline: baseline{known: true}, view: view}}}
 	b.sessions[fakeID] = s
 	if err := b.sup.BeginTurn(fakeID, nil); err != nil {
 		t.Fatal(err)
@@ -152,7 +152,7 @@ func TestDelayedHistoryReceiptReplacesLiveIDs(t *testing.T) {
 	ackBody := fmt.Sprintf(`{"sequence":%d}`, snapshot.Cursor)
 	native := nativeSnapshot(fakeID, "same prompt", "new answer")
 	b.history = &testHistory{snapshot: native}
-	if got := matchNative(view, map[string]bool{native.Messages[0].ID: true}, native); got != nil {
+	if got := locate(native, []settledTurn{{baseline: baseline{after: native.Messages[0].ID, known: true}, view: view}})[0]; got != nil {
 		t.Fatalf("matched a turn without its user step: %+v", got)
 	}
 	if err := b.confirmHistory(t.Context(), s, HistoryConfirmation(nativeSnapshot(fakeID, "same prompt", "stale answer"))); err != nil {

@@ -44,8 +44,8 @@ func TestSettings(t *testing.T) {
 		}
 	}
 	request("GET", "", 200, `"enabled":["opencode","claudecode"]`)
-	request("GET", "", 200, `"platforms":[{"id":"opencode","label":"OpenCode"},{"id":"claudecode","label":"Claude Code"},{"id":"codex","label":"Codex","setup":true},{"id":"antigravity","label":"Antigravity","setup":true,"cliOnly":true}]`)
-	request("POST", `{"enabled":["antigravity"]}`, 400, "requires an explicit -platforms flag")
+	request("GET", "", 200, `"platforms":[{"id":"opencode","label":"OpenCode"},{"id":"claudecode","label":"Claude Code"},{"id":"codex","label":"Codex","setup":true},{"id":"antigravity","label":"Antigravity","setup":true}]`)
+	request("POST", `{"enabled":["antigravity"]}`, 200, `"enabled":["antigravity"]`)
 	for _, body := range []string{`{}`, `{"enabled":[]}`, `{"enabled":["unknown"]}`, `{"enabled":["opencode","opencode"]}`, `invalid`} {
 		request("POST", body, 400, "")
 	}

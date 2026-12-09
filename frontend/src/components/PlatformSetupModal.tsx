@@ -21,10 +21,6 @@ export function PlatformSetupModal({ platform, initial, initialError, onClose }:
   const { id, label } = platform;
   async function run(action: 'check' | 'install' | 'close') {
     if (active.current) return;
-    if (action === 'close' && platform.cliOnly) {
-      onClose(false);
-      return;
-    }
     active.current = true;
     setBusy(action);
     setError('');
@@ -53,11 +49,11 @@ export function PlatformSetupModal({ platform, initial, initialError, onClose }:
       {status && <ul>{status.checks.map(check => <li key={check.id}>
         {check.label}: {check.ok ? 'Available' : check.detail}{!check.ok && check.hint && <p>{check.hint}</p>}
       </li>)}</ul>}
-      {status?.ready && <p role="status">{platform.cliOnly ? 'Dependencies are available.' : `Dependencies are available. Close to enable ${label}.`}</p>}
+      {status?.ready && <p role="status">Dependencies are available. Close to enable {label}.</p>}
       {error && <InlineAlert>{error}</InlineAlert>}
     </div>
     <ModalFooter label={`${label} setup actions`}>
-      {!platform.cliOnly && <Button disabled={!!busy || !status?.installable || status.ready} onClick={() => { void run('install'); }}>{busy === 'install' ? 'Installing…' : 'Install'}</Button>}
+      {(!status || status.installable || !!status.command) && <Button disabled={!!busy || !status?.installable || status.ready} onClick={() => { void run('install'); }}>{busy === 'install' ? 'Installing…' : 'Install'}</Button>}
       <Button disabled={!!busy} onClick={() => { void run('check'); }}>{busy === 'check' ? 'Checking…' : 'Check again'}</Button>
       <Button disabled={!!busy} onClick={close}>{busy === 'close' ? 'Checking…' : 'Close'}</Button>
     </ModalFooter>

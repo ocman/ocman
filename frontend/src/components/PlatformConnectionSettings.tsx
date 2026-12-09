@@ -21,10 +21,10 @@ export type ConnectionInventory = {
 export function PlatformConnectionSettings() {
   const [params] = useSearchParams();
   const owner = params.get('remoteId') ?? 'local';
-  return <OwnerConnectionSettings key={owner} owner={owner} showCLIHelp={owner === 'local'} />;
+  return <OwnerConnectionSettings key={owner} owner={owner} />;
 }
 
-export function OwnerConnectionSettings({ owner, showCLIHelp = false }: { owner: string; showCLIHelp?: boolean }) {
+export function OwnerConnectionSettings({ owner }: { owner: string }) {
   const openProjectPalette = useUiStore(state => state.openProjectPalette);
   const endpoint = `/api/platform-connections`;
   const url = (path = '') => `${endpoint}${path}?remoteId=${encodeURIComponent(owner)}`;
@@ -90,13 +90,11 @@ export function OwnerConnectionSettings({ owner, showCLIHelp = false }: { owner:
   }
   if (!inventory) return error ? <PageState compact error title="Platform connections unavailable" description={error} onRetry={() => { void load(); }} /> : <LoadingState>Loading platform connections…</LoadingState>;
   if (!inventory.supported) return owner === 'local' ? <PlatformSettings /> : <PageState compact title="Connections unavailable" description="This owner does not support named platform connections." />;
-  return <><PlatformConnections connections={inventory.connections} platforms={inventory.platforms} machineName={owner === 'local' ? 'This machine' : owner}
+  return <PlatformConnections connections={inventory.connections} platforms={inventory.platforms} machineName={owner === 'local' ? 'This machine' : owner}
     error={error} onboarding={!inventory.onboardingComplete} recoveredInput={receipt} onAbandon={abandon}
     onRetry={() => { void load(); }} onCheck={check} onSave={save}
     onEnabledChange={(id, enabled) => update(id, { enabled })} onDefault={id => update(id, { default: true })}
     onRemove={async id => { await request(`/${encodeURIComponent(id)}`, 'DELETE'); await load(); }}
     onSkip={() => { void request('/onboarding', 'POST').then(load).catch(err => setError(String(err))); }}
-    onContinue={() => { void request('/onboarding', 'POST').then(async () => { await load(); openProjectPalette(); }).catch(err => setError(String(err))); }} />
-    {showCLIHelp && <p>Antigravity uses the machine’s current sign-in, not a named connection. To opt in, include <code>antigravity</code> in the <code>-platforms</code> flag. This flag replaces the saved platform selection for that run.</p>}
-  </>;
+    onContinue={() => { void request('/onboarding', 'POST').then(async () => { await load(); openProjectPalette(); }).catch(err => setError(String(err))); }} />;
 }
