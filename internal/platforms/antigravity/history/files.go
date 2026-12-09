@@ -85,6 +85,11 @@ type fingerprint struct {
 	ctime       int64
 }
 
+// Device numbers are signed on Darwin and unsigned on Linux.
+func deviceNumber[T ~int32 | ~uint32 | ~uint64](dev T) uint64 {
+	return uint64(dev)
+}
+
 func statFile(file *os.File) (fingerprint, error) {
 	var st unix.Stat_t
 	if err := unix.Fstat(int(file.Fd()), &st); err != nil {
@@ -93,7 +98,7 @@ func statFile(file *os.File) (fingerprint, error) {
 	if st.Mode&unix.S_IFMT != unix.S_IFREG {
 		return fingerprint{}, errors.New("native history path is not a regular file")
 	}
-	return fingerprint{true, uint64(st.Dev), st.Ino, st.Size, st.Mtim.Nano(), st.Ctim.Nano()}, nil
+	return fingerprint{true, deviceNumber(st.Dev), st.Ino, st.Size, st.Mtim.Nano(), st.Ctim.Nano()}, nil
 }
 
 func openRegular(root *os.Root, path string) (*os.File, fingerprint, error) {
