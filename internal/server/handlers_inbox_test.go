@@ -350,8 +350,8 @@ func (f *fakeInboxRemotes) ProbeInboxItems(ctx context.Context, source string, a
 func (f *fakeInboxRemotes) PageInboxItems(ctx context.Context, source string, archived bool) ([]state.InboxItem, error) {
 	return f.ProbeInboxItems(ctx, source, archived)
 }
-func (f *fakeInboxRemotes) InboxItemPage(ctx context.Context, _ string, archived bool, before *state.InboxCursor, limit int) ([]state.InboxItem, bool, error) {
-	items, err := f.store.ListInboxItemPage(ctx, archived, before, limit+1)
+func (f *fakeInboxRemotes) ArchivedInboxPage(ctx context.Context, _ string, before *state.ArchiveCursor, limit int) ([]state.InboxItem, bool, error) {
+	items, err := f.store.ListArchivedInboxPage(ctx, before, limit+1)
 	if err != nil || len(items) <= limit {
 		return items, false, err
 	}

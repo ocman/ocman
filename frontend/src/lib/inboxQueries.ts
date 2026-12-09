@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useQuery, type InfiniteData, type QueryClient } from '@tanstack/react-query';
+import { create } from 'zustand';
 import { api, type InboxItem, type InboxResponse } from './api';
 import { withDeadline } from './coalescedRefresh';
 import { eventRefresh } from './eventRefresh';
@@ -11,12 +12,17 @@ export const INBOX_TIMEOUT_MS = 20_000;
 const archivedKey = ['inbox', 'archived'];
 type ArchivePages = InfiniteData<InboxResponse, string | undefined>;
 const itemKey = (item: InboxItem) => `${item.remoteId}:${item.id}`;
-const newestFirst = (a: InboxItem, b: InboxItem) => b.createdAt - a.createdAt
+const newestFirst = (a: InboxItem, b: InboxItem) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0)
   || (a.id === b.id ? 0 : a.id < b.id ? 1 : -1)
   || (a.remoteId === b.remoteId ? 0 : a.remoteId < b.remoteId ? 1 : -1);
 
+/** The client whose last event refresh of a shown archive failed; its rows stay as last loaded. */
+export const useArchivedInboxRefresh = create<{ failed: QueryClient | null }>(() => ({ failed: null }));
+const settleRefresh = (client: QueryClient, failed: boolean) => useArchivedInboxRefresh.setState((state) =>
+  failed ? { failed: client } : { failed: state.failed === client ? null : state.failed });
+
 /**
- * Archived messages, read one page at a time. The archive grows without
+ * Archived messages, most recently archived first, read one page at a time. The archive grows without
  * bound (every resolved permission lands here), so it is never fetched
  * whole, and nothing refetches every loaded page: see archivedInboxRefresh.
  */
@@ -36,9 +42,10 @@ export function useArchivedInbox(enabled: boolean) {
 }
 
 /**
- * Inbox events cost one request however deep the archive was browsed: a
- * shown archive merges a fresh first page into the loaded rows, and a hidden
- * one is dropped so showing it again starts from the first page.
+ * Inbox events cost one request however deep the archive was browsed. Items
+ * are archived once and listed by archive time, so new ones only appear at
+ * the start: a shown archive merges a fresh first page into the loaded rows,
+ * and a hidden one is dropped so showing it again starts from the first page.
  */
 export function archivedInboxRefresh(client: QueryClient) {
   return eventRefresh(async () => {
@@ -46,13 +53,21 @@ export function archivedInboxRefresh(client: QueryClient) {
     if (!query?.state.data) return;
     if (!query.isActive()) {
       await client.resetQueries({ queryKey: archivedKey, exact: true });
+      settleRefresh(client, false);
       return;
     }
     await query.promise?.catch(() => {});
-    const fresh = await withDeadline(INBOX_TIMEOUT_MS, (deadline) => api.archivedInbox(undefined, deadline));
+    let fresh: InboxResponse;
+    try {
+      fresh = await withDeadline(INBOX_TIMEOUT_MS, (deadline) => api.archivedInbox(undefined, deadline));
+    } catch {
+      settleRefresh(client, true);
+      return;
+    }
     // A page appended meanwhile was built from older data; merge after it.
     await query.promise?.catch(() => {});
     client.setQueryData<ArchivePages>(archivedKey, (data) => data && mergeArchivedHead(data, fresh));
+    settleRefresh(client, false);
   });
 }
 

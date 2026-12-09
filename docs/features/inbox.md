@@ -32,27 +32,34 @@ filter. Every detail header includes the originating session link, or
 "Originating session unavailable" for messages without recorded session metadata.
 Archived messages remain readable, but opening them does not mark them read or
 change the navigation's unread indicator. Resolved permission actions are hidden.
-The Archived view loads 50 messages at a time, newest first, merged across
-machines. Scrolling to the end loads the next batch; while a search or category
-filter is active, or the last batch had nothing to show, choose **Load older
-messages** instead, so filters only match messages already loaded. Pinned
-archived messages keep their pin but stay in date order. A link to an archived
-message that is not in a loaded batch reads that one message from its machine.
-New Inbox activity refreshes only the newest archived batch while the view is
-open; otherwise the view starts again from the newest batch when shown.
+The Archived view loads 50 messages at a time, most recently archived first,
+merged across machines. A permission resolved long after it was asked therefore
+appears at the top. Scrolling to the end loads the next batch; while a search or
+category filter is active, or the last batch had nothing to show, choose **Load
+older messages** instead, so filters only match messages already loaded. Pinned
+archived messages keep their pin but stay in archive order. A link to an
+archived message that is not in a loaded batch reads that one message from its
+machine; a machine too old for that asks to be updated.
 
-The hub orders archived messages by time, message ID, then machine. For an
-archived batch, it asks each machine for at most one batch after the last
+Messages are archived once, so new ones only ever join the top of the archive.
+While the view is open, new Inbox activity refreshes only the newest batch and
+keeps the rest; if that refresh fails, the view keeps the loaded list and offers
+**Retry**. When the view is hidden, its batches are dropped and it starts again
+from the newest batch when shown.
+
+The hub orders archived messages by archive time, message ID, then machine. For
+an archived batch, it asks each machine for at most one batch after the last
 message shown and merges the replies:
 
 - The cursor names the last message and its machine, so machines holding a
   message with the same time and ID continue from the right place.
 - A machine that answers with a shorter batch holds back older messages from
   the others until its next batch.
-- If any machine fails to answer, the batch fails and **Load older messages**
-  retries it from the same place, so no machine's messages are skipped.
-- Machines that predate batched reads send their full archive, which the hub
-  trims. They cannot open a single linked message.
+- If any machine fails to answer, the batch fails and retrying resumes from the
+  same place, so no machine's messages are skipped.
+- Machines that predate archive batches send their full archive, which the hub
+  orders and trims. If that archive is too large to send, the machine is left
+  out of every batch and the view names it until it is updated.
 
 The hub fetches active messages from each connected machine in one
 request when they fit. If the reply exceeds the size limit, an updated hub and
@@ -71,7 +78,7 @@ flowchart LR
     Pages -->|Complete list| Hub
     Browser -->|Archived, cursor| Batch[Hub archive batch]
     Batch --> OwnerPage[One page per owner]
-    OwnerPage -->|Older owner| Legacy[Full list, trimmed]
+    OwnerPage -->|Older owner| Legacy[Full list, sorted and trimmed, or left out if too large]
     OwnerPage --> Batch
     Legacy --> Batch
     Batch -->|Merged rows, next cursor| Browser

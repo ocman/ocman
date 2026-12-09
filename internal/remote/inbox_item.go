@@ -35,7 +35,7 @@ func (s *Server) InboxItem(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, 
 }
 
 // InboxItem reads one item from its owner. An owner that predates the RPC
-// reports the item as missing.
+// reports ErrInboxItemLookupUnsupported rather than a missing item.
 func (m *Manager) InboxItem(ctx context.Context, source, id string) (state.InboxItem, bool, error) {
 	store, conn, err := m.inboxOwner(source)
 	if err != nil {
@@ -52,8 +52,10 @@ func (c *RemoteConn) inboxItem(ctx context.Context, id string) (state.InboxItem,
 	switch status.Code(err) {
 	case codes.OK:
 		return item, true, nil
-	case codes.NotFound, codes.Unimplemented:
+	case codes.NotFound:
 		return state.InboxItem{}, false, nil
+	case codes.Unimplemented:
+		return state.InboxItem{}, false, state.ErrInboxItemLookupUnsupported
 	default:
 		return state.InboxItem{}, false, err
 	}

@@ -81,7 +81,7 @@ func (m *Module) handleInboxList(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	} else if paged {
-		m.handleInboxPage(w, r, archived, before, limit)
+		m.handleArchivePage(w, r, before, limit)
 		return
 	}
 	sources := m.inboxSources()

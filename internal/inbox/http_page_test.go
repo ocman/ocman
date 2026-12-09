@@ -59,11 +59,12 @@ func walkArchive(t *testing.T, h http.Handler, limit int) (keys []string, pages 
 	return nil, 0
 }
 
-func TestArchivedInboxPagesLocalItemsNewestFirst(t *testing.T) {
+func TestArchivedInboxPagesLocalItemsByArchiveTime(t *testing.T) {
 	d := statetest.Open(t)
 	for i := 1; i <= 5; i++ {
+		// A permission resolved long after it was asked is archived last.
 		if _, err := d.SQL().ExecContext(t.Context(), `INSERT INTO inbox_item (id, title, body, created_at, archived_at, category, permission_json, session_json)
-			VALUES (?, 'title', 'body', ?, ?, 'general', '', '')`, fmt.Sprintf("item-%d", i), i, i); err != nil {
+			VALUES (?, 'title', 'body', ?, ?, 'general', '', '')`, fmt.Sprintf("item-%d", i), i, 10-i); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -73,12 +74,12 @@ func TestArchivedInboxPagesLocalItemsNewestFirst(t *testing.T) {
 	}
 	h := moduletest.Mount(NewModule(Deps{Store: d}))
 	keys, pages := walkArchive(t, h, 2)
-	want := []string{"local:item-5", "local:item-4", "local:item-3", "local:item-2", "local:item-1"}
+	want := []string{"local:item-1", "local:item-2", "local:item-3", "local:item-4", "local:item-5"}
 	if fmt.Sprint(keys) != fmt.Sprint(want) || pages != 3 {
 		t.Fatalf("walked %v in %d pages, want %v in 3", keys, pages, want)
 	}
-	for _, query := range []string{"limit=2&before=not-a-cursor", "limit=0", "limit=many", "before=e30"} {
-		if w := moduletest.Do(h, http.MethodGet, "/api/inbox?archived=true&"+query, "", ""); w.Code != http.StatusBadRequest {
+	for _, query := range []string{"archived=true&limit=2&before=not-a-cursor", "archived=true&limit=0", "archived=true&limit=many", "archived=true&before=e30", "limit=2"} {
+		if w := moduletest.Do(h, http.MethodGet, "/api/inbox?"+query, "", ""); w.Code != http.StatusBadRequest {
 			t.Fatalf("%s status = %d, want 400", query, w.Code)
 		}
 	}
@@ -97,6 +98,7 @@ type pagedRemotes struct {
 	items   map[string][]state.InboxItem
 	maxPage map[string]int
 	failing string
+	tooOld  string
 	sources []string
 }
 
@@ -111,6 +113,9 @@ func (r *pagedRemotes) InboxItem(_ context.Context, source, id string) (state.In
 	if source == r.failing {
 		return state.InboxItem{}, false, errors.New("owner unavailable")
 	}
+	if source == r.tooOld {
+		return state.InboxItem{}, false, state.ErrInboxItemLookupUnsupported
+	}
 	for _, item := range r.items[source] {
 		if item.ID == id {
 			return item, true, nil
@@ -119,19 +124,19 @@ func (r *pagedRemotes) InboxItem(_ context.Context, source, id string) (state.In
 	return state.InboxItem{}, false, nil
 }
 
-func (r *pagedRemotes) InboxItemPage(_ context.Context, source string, archived bool, before *state.InboxCursor, limit int) ([]state.InboxItem, bool, error) {
-	if !archived {
-		return nil, false, errors.New("unexpected active read")
-	}
+func (r *pagedRemotes) ArchivedInboxPage(_ context.Context, source string, before *state.ArchiveCursor, limit int) ([]state.InboxItem, bool, error) {
 	if source == r.failing {
 		return nil, false, errors.New("owner unavailable")
+	}
+	if source == r.tooOld {
+		return nil, false, fmt.Errorf("%w: oversized", state.ErrInboxArchiveTooLarge)
 	}
 	if n := r.maxPage[source]; n > 0 && n < limit {
 		limit = n
 	}
 	var page []state.InboxItem
 	for _, item := range r.items[source] {
-		if before == nil || item.CreatedAt < before.CreatedAt || item.CreatedAt == before.CreatedAt && item.ID < before.ID {
+		if before.Before(item) {
 			page = append(page, item)
 		}
 	}
@@ -154,7 +159,7 @@ func TestArchivedInboxPagesMergeOwnersWithoutSkippingItems(t *testing.T) {
 		want = append(want, source+":"+item.ID)
 	}
 	for _, items := range remotes.items {
-		sort.Slice(items, func(i, j int) bool { return items[i].CreatedAt > items[j].CreatedAt })
+		sort.Slice(items, func(i, j int) bool { return items[i].ArchivedAt > items[j].ArchivedAt })
 	}
 	h := moduletest.Mount(NewModule(Deps{Store: statetest.Open(t), Remotes: func() Remotes { return remotes }}))
 	keys, _ := walkArchive(t, h, 4)
@@ -174,7 +179,7 @@ func TestArchivedInboxPageFailsWhenLocalOwnerFails(t *testing.T) {
 func TestArchivedInboxPageRetriesAFailedOwnerAtTheSameBoundary(t *testing.T) {
 	remotes := &pagedRemotes{items: map[string][]state.InboxItem{}, sources: []string{"local", "laptop"}}
 	for i := 4; i >= 1; i-- {
-		remotes.items["laptop"] = append(remotes.items["laptop"], state.InboxItem{ID: fmt.Sprintf("item-%d", i), CreatedAt: int64(i), ArchivedAt: 1})
+		remotes.items["laptop"] = append(remotes.items["laptop"], state.InboxItem{ID: fmt.Sprintf("item-%d", i), ArchivedAt: int64(i)})
 	}
 	h := moduletest.Mount(NewModule(Deps{Store: statetest.Open(t), Remotes: func() Remotes { return remotes }}))
 	first := readPage(t, h, "archived=true&limit=2")
@@ -194,7 +199,7 @@ func TestArchivedInboxCursorKeepsOwnersWithTheSameItemKey(t *testing.T) {
 	var want []string
 	for _, source := range []string{"server", "local", "laptop"} {
 		for _, id := range []string{"b", "a"} {
-			remotes.items[source] = append(remotes.items[source], state.InboxItem{ID: id, CreatedAt: 5, ArchivedAt: 1})
+			remotes.items[source] = append(remotes.items[source], state.InboxItem{ID: id, CreatedAt: 1, ArchivedAt: 5})
 		}
 	}
 	for _, id := range []string{"b", "a"} {
@@ -216,8 +221,8 @@ func TestInboxStoreBoundAdmitsTheEqualKey(t *testing.T) {
 		VALUES ('same', 'title', 'body', 5, 5, 'general', '', '')`); err != nil {
 		t.Fatal(err)
 	}
-	for bound, want := range map[string]int{"same": 0, (&pageCursor{CreatedAt: 5, ID: "same", RemoteID: "z"}).bound("a").ID: 1} {
-		items, err := d.ListInboxItemPage(t.Context(), true, &state.InboxCursor{CreatedAt: 5, ID: bound}, 10)
+	for bound, want := range map[string]int{"same": 0, (&pageCursor{ArchivedAt: 5, ID: "same", RemoteID: "z"}).bound("a").ID: 1} {
+		items, err := d.ListArchivedInboxPage(t.Context(), &state.ArchiveCursor{ArchivedAt: 5, ID: bound}, 10)
 		if err != nil || len(items) != want {
 			t.Fatalf("bound %q returned %d items, %v; want %d", bound, len(items), err, want)
 		}
@@ -245,7 +250,9 @@ func TestInboxItemReadsOneMessageFromItsOwner(t *testing.T) {
 		{"missing", remote, "remoteId=laptop&id=gone", http.StatusNotFound, ""},
 		{"unknown owner", local, "remoteId=laptop&id=old", http.StatusServiceUnavailable, ""},
 		{"no id", local, "remoteId=local", http.StatusBadRequest, ""},
+		{"outdated owner", remote, "remoteId=server&id=old", http.StatusNotImplemented, `"code":"remote_outdated"`},
 	} {
+		remotes.tooOld = "server"
 		w := moduletest.Do(tc.h, http.MethodGet, "/api/inbox/item?"+tc.query, "", "")
 		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.want) {
 			t.Errorf("%s: %d %s", tc.name, w.Code, w.Body)
@@ -254,5 +261,18 @@ func TestInboxItemReadsOneMessageFromItsOwner(t *testing.T) {
 	remotes.failing = "laptop"
 	if w := moduletest.Do(remote, http.MethodGet, "/api/inbox/item?remoteId=laptop&id=old", "", ""); w.Code != http.StatusInternalServerError {
 		t.Fatalf("failed owner = %d", w.Code)
+	}
+}
+
+func TestArchivedInboxLeavesOutOwnersTooOldToPage(t *testing.T) {
+	remotes := &pagedRemotes{items: map[string][]state.InboxItem{"laptop": {{ID: "kept", ArchivedAt: 2}, {ID: "older", ArchivedAt: 1}}}, tooOld: "server"}
+	h := moduletest.Mount(NewModule(Deps{Store: statetest.Open(t), Remotes: func() Remotes { return remotes }}))
+	keys, _ := walkArchive(t, h, 1)
+	if fmt.Sprint(keys) != "[laptop:kept laptop:older]" {
+		t.Fatalf("walked %v", keys)
+	}
+	w := moduletest.Do(h, http.MethodGet, "/api/inbox?archived=true&limit=1", "", "")
+	if !strings.Contains(w.Body.String(), `"unavailableRemotes":["server"]`) {
+		t.Fatalf("page does not name the skipped owner: %s", w.Body)
 	}
 }

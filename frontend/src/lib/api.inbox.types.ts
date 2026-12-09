@@ -30,6 +30,8 @@ export interface InboxResponse {
   localInstanceId?: string;
   /** Present on a paged list when older messages remain. */
   nextCursor?: string;
+  /** Machines left out of an archive page because they must be updated to page it. */
+  unavailableRemotes?: string[];
   /** @deprecated Always zero. Read state lives on each item. */
   unreadTotal: number;
 }

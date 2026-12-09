@@ -3,7 +3,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
-import { api, type InboxItem } from '../lib/api';
+import { APIError, api, type InboxItem } from '../lib/api';
+import { useArchivedInboxRefresh } from '../lib/inboxQueries';
 import { useShortcutDispatcher } from '../lib/shortcutRegistry';
 import { Inbox } from './Inbox';
 import { useBetaFeatures } from '../lib/betaFeatures';
@@ -344,6 +345,49 @@ describe('Inbox', () => {
       expect(vi.mocked(api.inboxItem).mock.calls[0].slice(0, 2)).toEqual(['laptop', 'old']);
       expect(api.markInboxItemRead).not.toHaveBeenCalled();
       expect(api.archivedInbox).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not open or read a live message linked under Archived', async () => {
+      vi.spyOn(api, 'inboxItem').mockResolvedValue({ ...items[0], id: 'live', title: 'Live note', remoteId: 'laptop' });
+      renderInbox('/inbox?status=archived&q=nothing&item=laptop%3Alive');
+      await waitFor(() => expect(api.inboxItem).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.queryByRole('heading', { name: 'Live note' })).not.toBeInTheDocument();
+      expect(api.markInboxItemRead).not.toHaveBeenCalled();
+    });
+
+    it('opens a linked archived message even when the archive list fails', async () => {
+      vi.mocked(api.archivedInbox).mockRejectedValue(new Error('remote down'));
+      vi.spyOn(api, 'inboxItem').mockResolvedValue({ ...archivedPage(90, 1)[0], id: 'old', title: 'Old archived note', remoteId: 'laptop' });
+      renderInbox('/inbox?status=archived&item=laptop%3Aold');
+      expect(await screen.findByRole('heading', { name: 'Old archived note' })).toBeInTheDocument();
+      expect(screen.getByText('Could not load inbox.')).toBeInTheDocument();
+    });
+
+    it('explains a link to a machine that must be updated', async () => {
+      vi.spyOn(api, 'inboxItem').mockRejectedValue(new APIError('remote laptop must be updated', 501));
+      renderInbox('/inbox?status=archived&q=nothing&item=laptop%3Aold');
+      expect(await screen.findByText(/must be updated before it can be opened from a link/)).toBeInTheDocument();
+    });
+
+    it('names machines left out of the archive', async () => {
+      vi.mocked(api.archivedInbox).mockResolvedValue({ ...pages.c1, unavailableRemotes: ['laptop'] });
+      renderInbox('/inbox?status=archived');
+      expect(await screen.findByText("Archived messages from laptop can't be listed until it is updated.")).toBeInTheDocument();
+    });
+
+    it('offers a retry after a failed archive refresh', async () => {
+      try {
+        const { client } = renderInbox('/inbox?status=archived');
+        await screen.findByText('Archived 1');
+        act(() => useArchivedInboxRefresh.setState({ failed: client }));
+        const alert = screen.getByText('Could not refresh archived messages. Showing the last loaded list.');
+        fireEvent.click(within(alert.closest('[data-inline-alert]') as HTMLElement).getByRole('button', { name: 'Retry' }));
+        await waitFor(() => expect(screen.queryByText(/Could not refresh archived messages/)).not.toBeInTheDocument(), { timeout: 3000 });
+        expect(api.archivedInbox).toHaveBeenCalledTimes(2);
+      } finally {
+        useArchivedInboxRefresh.setState({ failed: null });
+      }
     });
 
     it('loads the next page on scroll, but not while filtering', async () => {

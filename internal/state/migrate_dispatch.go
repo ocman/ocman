@@ -12,7 +12,8 @@ import (
 // v137 indexes the routine and Factory session overlays by session identity.
 // v138 indexes the platform-scoped agent-wait read on the two
 // permission-growth tables.
-const latestSchemaVersion = 138
+// v139 indexes archived Inbox items in archive-time order.
+const latestSchemaVersion = 139
 
 // migrations maps each schema version to its DDL. Index 0 is unused.
 var migrations = []func(*sql.Tx) error{
@@ -154,6 +155,7 @@ var migrations = []func(*sql.Tx) error{
 	136: migratePendingShareAppend,
 	137: migrateSessionOverlayIndexes,
 	138: migratePermissionWaitIndexes,
+	139: migrateArchivedInboxTimeIndex,
 }
 
 // migratePermissionWaitIndexes bounds the two permission-growth tables'

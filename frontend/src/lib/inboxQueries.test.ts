@@ -4,13 +4,13 @@ import { createElement, type ReactNode } from 'react';
 import { renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, type InfiniteData } from '@tanstack/react-query';
 import { api, type InboxItem, type InboxResponse } from './api';
-import { mergeArchivedHead, setArchivedInboxPin, useArchivedInbox, useInboxItem } from './inboxQueries';
+import { mergeArchivedHead, setArchivedInboxPin, useArchivedInbox, useArchivedInboxRefresh, useInboxItem } from './inboxQueries';
 import { inboxEventRefresh } from './queries';
 import { useBetaFeatures } from './betaFeatures';
 
 vi.mock('./api', () => ({ api: { inbox: vi.fn(), archivedInbox: vi.fn(), inboxItem: vi.fn() } }));
 
-const row = (id: string, createdAt: number, remoteId = 'local'): InboxItem => ({ id, title: id, body: 'body', createdAt, archivedAt: 1, remoteId });
+const row = (id: string, archivedAt: number, remoteId = 'local'): InboxItem => ({ id, title: id, body: 'body', createdAt: 1, archivedAt, remoteId });
 type Pages = InfiniteData<InboxResponse, string | undefined>;
 const ids = (data?: Pages) => data?.pages.map((page) => page.items.map((item) => item.id));
 
@@ -45,6 +45,16 @@ describe('archived inbox queries', () => {
     inboxEventRefresh(client)();
     await waitFor(() => expect(ids(result.current.data)).toEqual([['new', 'd', 'c'], ['b', 'a']]));
     expect(vi.mocked(api.archivedInbox).mock.calls.map(([before]) => before)).toEqual([undefined]);
+  });
+
+  it('keeps the loaded rows and reports a failed refresh until one succeeds', async () => {
+    const { result } = await browseTwoPages();
+    vi.mocked(api.archivedInbox).mockRejectedValueOnce(new Error('offline'));
+    inboxEventRefresh(client)();
+    await waitFor(() => expect(useArchivedInboxRefresh.getState().failed).toBe(client));
+    expect(ids(result.current.data)).toEqual([['d', 'c'], ['b', 'a']]);
+    inboxEventRefresh(client)();
+    await waitFor(() => expect(useArchivedInboxRefresh.getState().failed).toBeNull());
   });
 
   it('drops a hidden archive on an inbox event so it reopens at the first page', async () => {

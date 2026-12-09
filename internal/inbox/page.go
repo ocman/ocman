@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"sync"
+	"time"
 
 	log "github.com/sirupsen/logrus"
 	"google.golang.org/grpc/codes"
@@ -23,6 +24,9 @@ const (
 	defaultPageSize = 50
 	// maxPageSize matches the largest page a remote owner serves in one reply.
 	maxPageSize = 100
+	// archivePageTimeout leaves an owner predating archive pages time to send
+	// its whole archive; current owners answer within their own reply bound.
+	archivePageTimeout = 15 * time.Second
 )
 
 type sourcePage struct {
@@ -33,32 +37,35 @@ type sourcePage struct {
 }
 
 // pageCursor is the merge key of the last item on a page. The owner breaks
-// ties between owners holding the same item key and timestamp.
+// ties between owners holding the same item key and archive time.
 type pageCursor struct {
-	CreatedAt int64  `json:"createdAt"`
-	ID        string `json:"id"`
-	RemoteID  string `json:"remoteId,omitempty"`
+	ArchivedAt int64  `json:"archivedAt"`
+	ID         string `json:"id"`
+	RemoteID   string `json:"remoteId,omitempty"`
 }
 
 // bound translates the cursor into one owner's strict bound. Owners sorted
 // after the cursor's owner still owe items with an equal key; appending NUL
 // yields the smallest ID above it, which admits exactly that key.
-func (c *pageCursor) bound(source string) *state.InboxCursor {
+func (c *pageCursor) bound(source string) *state.ArchiveCursor {
 	if c == nil {
 		return nil
 	}
 	if source < c.RemoteID {
-		return &state.InboxCursor{CreatedAt: c.CreatedAt, ID: c.ID + "\x00"}
+		return &state.ArchiveCursor{ArchivedAt: c.ArchivedAt, ID: c.ID + "\x00"}
 	}
-	return &state.InboxCursor{CreatedAt: c.CreatedAt, ID: c.ID}
+	return &state.ArchiveCursor{ArchivedAt: c.ArchivedAt, ID: c.ID}
 }
 
-// parsePageRequest reads the optional page bounds. An absent limit keeps the
-// legacy unpaged list for older clients.
+// parsePageRequest reads the optional archive page bounds. An absent limit
+// keeps the legacy unpaged list for older clients.
 func parsePageRequest(r *http.Request) (limit int, before *pageCursor, paged bool, err error) {
 	q := r.URL.Query()
 	if !q.Has("limit") && !q.Has("before") {
 		return 0, nil, false, nil
+	}
+	if q.Get("archived") != "true" {
+		return 0, nil, true, errors.New("only the archive is paged")
 	}
 	limit = defaultPageSize
 	if raw := q.Get("limit"); raw != "" {
@@ -78,29 +85,32 @@ func parsePageRequest(r *http.Request) (limit int, before *pageCursor, paged boo
 }
 
 func encodeCursor(item ItemView) string {
-	data, _ := json.Marshal(pageCursor{CreatedAt: item.CreatedAt, ID: item.ID, RemoteID: item.RemoteID})
+	data, _ := json.Marshal(pageCursor{ArchivedAt: item.ArchivedAt, ID: item.ID, RemoteID: item.RemoteID})
 	return base64.RawURLEncoding.EncodeToString(data)
 }
 
-func (m *Module) inboxItemPage(ctx context.Context, source string, archived bool, before *state.InboxCursor, limit int) ([]state.InboxItem, bool, error) {
+func (m *Module) archivePage(ctx context.Context, source string, before *state.ArchiveCursor, limit int) ([]state.InboxItem, bool, error) {
 	if r := m.remotes(); r != nil {
-		return r.InboxItemPage(ctx, source, archived, before, limit)
+		return r.ArchivedInboxPage(ctx, source, before, limit)
 	}
 	if source != "local" {
 		return nil, false, platforms.ErrRemoteOffline
 	}
-	items, err := m.Store.ListInboxItemPage(ctx, archived, before, limit+1)
+	items, err := m.Store.ListArchivedInboxPage(ctx, before, limit+1)
 	if err != nil || len(items) <= limit {
 		return items, false, err
 	}
 	return items[:limit], true, nil
 }
 
-// handleInboxPage lists one page of items older than the cursor, newest
-// first, across every owner. Pinned items keep their flag but are not
-// floated, because a page cannot see pins on later pages. A failed owner
-// fails the page: skipping it would move the cursor past its unread items.
-func (m *Module) handleInboxPage(w http.ResponseWriter, r *http.Request, archived bool, before *pageCursor, limit int) {
+// handleArchivePage lists one page of archived items after the cursor, most
+// recently archived first, across every owner. Archiving happens once, so new
+// items only appear at the start and a refresh of the first page finds them.
+// Pinned items keep their flag but are not floated, because a page cannot see
+// pins on later pages. A failed owner fails the page, since skipping it would
+// move the cursor past its items; an owner too old to page a large archive is
+// left out of every page and named in unavailableRemotes.
+func (m *Module) handleArchivePage(w http.ResponseWriter, r *http.Request, before *pageCursor, limit int) {
 	sources := m.inboxSources()
 	results := make([]sourcePage, len(sources))
 	slots := make(chan struct{}, fanoutLimit)
@@ -115,10 +125,10 @@ func (m *Module) handleInboxPage(w http.ResponseWriter, r *http.Request, archive
 			defer func() { <-slots }()
 			if source != "local" {
 				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, remoteTimeout)
+				ctx, cancel = context.WithTimeout(ctx, archivePageTimeout)
 				defer cancel()
 			}
-			items, more, err := m.inboxItemPage(ctx, source, archived, before.bound(source), limit)
+			items, more, err := m.archivePage(ctx, source, before.bound(source), limit)
 			if err == nil {
 				items = m.inboxSessionContext(ctx, source, items)
 			}
@@ -131,7 +141,7 @@ func (m *Module) handleInboxPage(w http.ResponseWriter, r *http.Request, archive
 		httpx.ServerError(w, "listing pinned Inbox items", err)
 		return
 	}
-	items := []ItemView{}
+	items, unavailable := []ItemView{}, []string{}
 	// An owner with more items only vouches for what it returned: nothing
 	// older than its last item may be listed before its next page is read.
 	var cutoff *ItemView
@@ -141,7 +151,11 @@ func (m *Module) handleInboxPage(w http.ResponseWriter, r *http.Request, archive
 				httpx.ServerError(w, "listing Inbox items", result.err)
 				return
 			}
-			m.logRemotePageFailure(r, result.source, archived, result.err)
+			if errors.Is(result.err, state.ErrInboxArchiveTooLarge) {
+				unavailable = append(unavailable, result.source)
+				continue
+			}
+			m.logRemotePageFailure(r, result.source, result.err)
 			httpx.WriteJSONStatus(w, http.StatusBadGateway, map[string]any{"error": map[string]string{
 				"code": "remote_unavailable", "remoteId": result.source, "message": "remote " + result.source + " did not answer"}})
 			return
@@ -152,21 +166,21 @@ func (m *Module) handleInboxPage(w http.ResponseWriter, r *http.Request, archive
 		}
 		if result.more && len(items) > start {
 			last := items[len(items)-1]
-			if cutoff == nil || newerItem(last, *cutoff) {
+			if cutoff == nil || newerArchived(last, *cutoff) {
 				cutoff = &last
 			}
 		}
 	}
-	sort.Slice(items, func(i, j int) bool { return newerItem(items[i], items[j]) })
+	sort.Slice(items, func(i, j int) bool { return newerArchived(items[i], items[j]) })
 	more := cutoff != nil
 	if cutoff != nil {
-		end := sort.Search(len(items), func(i int) bool { return newerItem(*cutoff, items[i]) })
+		end := sort.Search(len(items), func(i int) bool { return newerArchived(*cutoff, items[i]) })
 		items = items[:end]
 	}
 	if len(items) > limit {
 		items, more = items[:limit], true
 	}
-	response := map[string]any{"items": items, "unreadTotal": 0}
+	response := map[string]any{"items": items, "unreadTotal": 0, "unavailableRemotes": unavailable}
 	if more && len(items) > 0 {
 		response["nextCursor"] = encodeCursor(items[len(items)-1])
 	}
@@ -187,13 +201,24 @@ func newerItem(a, b ItemView) bool {
 	return a.RemoteID > b.RemoteID
 }
 
-func (m *Module) logRemotePageFailure(r *http.Request, source string, archived bool, err error) {
+// newerArchived orders the archive: most recently archived first, then by key.
+func newerArchived(a, b ItemView) bool {
+	if a.ArchivedAt != b.ArchivedAt {
+		return a.ArchivedAt > b.ArchivedAt
+	}
+	if a.ID != b.ID {
+		return a.ID > b.ID
+	}
+	return a.RemoteID > b.RemoteID
+}
+
+func (m *Module) logRemotePageFailure(r *http.Request, source string, err error) {
 	st, ok := status.FromError(err)
 	if !ok {
 		st = status.FromContextError(err)
 	}
 	if r.Context().Err() == nil && !errors.Is(err, platforms.ErrRemoteOffline) && st.Code() != codes.Canceled {
-		log.WithFields(log.Fields{"remote_id": source, "archived": archived, "code": st.Code()}).Warn("could not read remote Inbox page")
+		log.WithFields(log.Fields{"remote_id": source, "code": st.Code()}).Warn("could not read remote Inbox archive page")
 	}
 }
 
@@ -222,6 +247,11 @@ func (m *Module) handleInboxItem(w http.ResponseWriter, r *http.Request) {
 		item, found, err = remotes.InboxItem(ctx, source, id)
 	} else {
 		item, found, err = m.Store.GetInboxItem(ctx, id)
+	}
+	if errors.Is(err, state.ErrInboxItemLookupUnsupported) {
+		httpx.WriteJSONStatus(w, http.StatusNotImplemented, map[string]any{"error": map[string]string{
+			"code": "remote_outdated", "remoteId": source, "message": "remote " + source + " must be updated to open this message"}})
+		return
 	}
 	if err != nil {
 		httpx.ServerError(w, "reading Inbox item", err)

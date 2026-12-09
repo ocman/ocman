@@ -10,9 +10,10 @@ import { InlineAlert } from '../components/InlineAlert';
 import { LoadingState } from '../components/LoadingState';
 import { ArchiveButton } from '../components/ArchiveButton';
 import { IconButton } from '../components/IconButton';
-import { useArchivedInbox, useInboxItem } from '../lib/inboxQueries';
-import { useArchiveInboxItems, useInbox, useMarkInboxItemRead, useMarkInboxItemUnread, usePinInboxItem, useRespondInboxPermission } from '../lib/queries';
-import type { InboxItem } from '../lib/api';
+import { useQueryClient } from '@tanstack/react-query';
+import { useArchivedInbox, useArchivedInboxRefresh, useInboxItem } from '../lib/inboxQueries';
+import { inboxEventRefresh, useArchiveInboxItems, useInbox, useMarkInboxItemRead, useMarkInboxItemUnread, usePinInboxItem, useRespondInboxPermission } from '../lib/queries';
+import { APIError, type InboxItem } from '../lib/api';
 import { fuzzyMatch } from '../lib/format';
 import { useClickOutside } from '../lib/useClickOutside';
 import { useShortcut } from '../lib/shortcutRegistry';
@@ -146,8 +147,13 @@ export function Inbox() {
     [archived, archivedInbox.data, active.data]);
   const listedItem = items.find((item) => itemKey(item) === activeKey);
   // A link to an archived message beyond the loaded pages reads just that message.
-  const linked = useInboxItem(archived && archivedInbox.isSuccess && !listedItem ? activeKey : null);
-  const activeItem = listedItem ?? (linked.data && itemKey(linked.data) === activeKey ? linked.data : undefined);
+  const linked = useInboxItem(archived && !archivedInbox.isPending && !listedItem ? activeKey : null);
+  // Only an archived message may open here: the reader would mark a live one read.
+  const activeItem = listedItem ?? (linked.data?.archivedAt && itemKey(linked.data) === activeKey ? linked.data : undefined);
+  const linkOutdated = !activeItem && linked.error instanceof APIError && linked.error.status === 501;
+  const client = useQueryClient();
+  const archiveRefreshFailed = useArchivedInboxRefresh((state) => state.failed === client);
+  const unavailable = [...new Set(archivedInbox.data?.pages.flatMap((page) => page.unavailableRemotes ?? []))];
   const activeSession = activeItem?.session ?? (activeItem?.permission ? { ...activeItem.permission, title: '' } : undefined);
   const categoryItems = items.filter((item) => activeCategory === 'all' || itemCategory(item) === activeCategory);
   const visibleItems = categoryItems.filter((item) => (filter !== 'unread' || !item.readAt)
@@ -279,6 +285,8 @@ export function Inbox() {
         <div className="inbox-list">
           {inbox.isLoading && <LoadingState>Loading inbox…</LoadingState>}
           {inbox.isError && !(archived && archivedInbox.isFetchNextPageError) && <InlineAlert onRetry={() => { void inbox.refetch(); }} retrying={inbox.isFetching}>Could not load inbox.</InlineAlert>}
+          {archived && archiveRefreshFailed && <InlineAlert onRetry={inboxEventRefresh(client)}>Could not refresh archived messages. Showing the last loaded list.</InlineAlert>}
+          {archived && unavailable.length > 0 && <InlineAlert tone="warning">Archived messages from {unavailable.map(sourceLabel).join(', ')} can't be listed until {unavailable.length > 1 ? 'they are' : 'it is'} updated.</InlineAlert>}
           {inbox.isSuccess && !visibleItems.length && !archivedInbox.isFetchingNextPage && <InboxEmpty filtered={filtered} archived={archived} onClearFilters={clearFilters} />}
           {visibleItems.map((item) => <article key={itemKey(item)} className={`inbox-message${item.readAt ? '' : ' unread'}${activeKey === itemKey(item) ? ' active' : ''}`}>
             {/* The category icon doubles as the selection checkbox: clicking it
@@ -331,7 +339,9 @@ export function Inbox() {
             <div className="inbox-body"><MarkdownContent text={activeItem.body} preserveLineBreaks /></div>
             {activeItem.permission && !activeItem.archivedAt && <InboxPermissionActions permission={activeItem.permission} />}
           </article>
-        </> : <ReaderPlaceholder empty={inbox.isSuccess && !items.length && !archived} />}
+        </> : linkOutdated
+          ? <InlineAlert tone="warning">The machine that owns this message must be updated before it can be opened from a link.</InlineAlert>
+          : <ReaderPlaceholder empty={inbox.isSuccess && !items.length && !archived} />}
       </section>
     </div>
   </main>;
