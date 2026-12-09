@@ -127,6 +127,7 @@ describe('ArtifactDetail', () => {
     expect(previewKind({ kind: 'file', mime: 'application/json' })).toBe('text');
     expect(previewKind({ kind: 'file', mime: 'application/octet-stream', name: 'x.ts' })).toBe('text');
     expect(previewKind({ kind: 'file', mime: 'text/plain', size: 5 * 1024 * 1024 })).toBe('none');
+    expect(previewKind({ kind: 'file', mime: 'video/mp4', size: 5 * 1024 * 1024 })).toBe('video');
     expect(previewKind({ kind: 'file', mime: 'application/pdf' })).toBe('none');
   });
 });

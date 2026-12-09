@@ -23,6 +23,8 @@ import { PreviewOwnerContext } from '../../lib/previews';
 import { EXPLORE_FILE_PARAM, ExploreLinksContext, fileLinkPath } from '../../lib/exploreLinks';
 import { publishedResourceURL } from '../../lib/publishedResources';
 import { PreviewImage } from '../ImagePreview';
+import { InlineVideo } from '../InlineVideo';
+import { isPlayableVideoSource, isVideoType } from '../../lib/videoSource';
 import { CopyButton } from '../CopyButton';
 import { splitMarkdownBlocks } from './markdownBlocks';
 import { lazyModule, useLazyModule } from '../../lib/lazyModule';
@@ -130,9 +132,16 @@ function relativeFileURL(href: string | undefined, owner: string): string | unde
   return href;
 }
 
-function MarkdownImage({ node: _node, alt = '', src, ...props }: ComponentProps<'img'> & { node?: unknown }) {
+// Signed file URLs hide the extension, so embed_file marks videos with
+// their MIME type as the image title: ![label](url "video/mp4").
+function MarkdownImage({ node: _node, alt = '', src, title, ...props }: ComponentProps<'img'> & { node?: unknown }) {
   const owner = useContext(PreviewOwnerContext);
-  return <PreviewImage buttonClassName="oc-md-image" alt={alt} src={useFreshFileURL(relativeFileURL(src, owner))} {...props} />;
+  const fresh = useFreshFileURL(relativeFileURL(src, owner));
+  if (isVideoType(title)) {
+    if (isPlayableVideoSource(fresh)) return <InlineVideo src={fresh} label={alt} />;
+    return <MarkdownLink href={src}>{alt || src}</MarkdownLink>;
+  }
+  return <PreviewImage buttonClassName="oc-md-image" alt={alt} src={fresh} title={title} {...props} />;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

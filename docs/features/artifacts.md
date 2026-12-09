@@ -84,8 +84,8 @@ time.
   pagination. The command palette opens the same page.
 - An artifact's page (`/artifacts/<id>`) previews its files, lists its links,
   links back to the originating session, and offers download, share, and
-  delete. HTML files (`text/html`) render in a sandboxed frame with scripts
-  disabled; **Run scripts** opts that one file into an interactive preview
+  delete. Video files (`video/*`) play in an inline player. HTML files
+  (`text/html`) render in a sandboxed frame with scripts disabled; **Run scripts** opts that one file into an interactive preview
   (see below).
 - If the artifact fails to load, **Retry** requests it again from the same
   owner without reloading the page. **Back to artifacts** returns to the

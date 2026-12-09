@@ -45,6 +45,9 @@ func TestEmbedFile_Success(t *testing.T) {
 		{"chart.png", "12345", "", "![chart.png](http://x/api/file/tok-for-chart.png)"},
 		{"report.pdf", "%PDF-1.4", "Q3 report", "[Q3 report](http://x/api/file/tok-for-report.pdf)"},
 		{"diagram.svg", "<svg/>", "", "![diagram.svg](http://x/api/file/tok-for-diagram.svg)"},
+		{"demo.mp4", "mp4", "Demo", `![Demo](http://x/api/file/tok-for-demo.mp4 "video/mp4")`},
+		{"clip.WEBM", "webm", "", `![clip.WEBM](http://x/api/file/tok-for-clip.WEBM "video/webm")`},
+		{"screen.mov", "mov", "", `![screen.mov](http://x/api/file/tok-for-screen.mov "video/quicktime")`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.file, func(t *testing.T) {

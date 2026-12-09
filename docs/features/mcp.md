@@ -158,7 +158,7 @@ in `tools.ocman` calls; variables and computed values are not evaluated for disp
 | `sessions` | Session listing, search, detail inspection, creation, messaging, and archiving. Use `action: "help"` for schemas and examples. `list`, `search`, and `get` are read-only; search matches all available session IDs, titles, directories, platforms, and host names. With `content: true` it also scans user and assistant message text (not tool output) from the last `since_days` (default 7). Each hit returns up to five `{partId, messageId, role, snippet}` matches. Content search reads this machine's retained conversation history across platforms and never covers remote owners. Results depend on history ingestion progress. `get` and `send` need the recipient's `session_id`; pass `platform` when that ID is ambiguous. `create` starts a new session. `send` delivers `prompt` to an existing session. `archive` and `unarchive` take a `session_id` and optional `platform` and resolve the session's update time on the server. An idle session is archived immediately. A busy session on this machine, including one archiving itself, returns `deferred: true` and is archived when its current turn finishes, because activity after the archive time would resurface it; a restart before then drops the deferred archive. A busy remote session is rejected. The tool cannot cancel sessions. |
 | `investigate_link` | Prepare an [Investigate this link](#investigate-this-links). Requires `problem`, `project` (an absolute project directory), and `parent_session_id`. Optional `platform`, `model`, and `remote_id`. Returns `url` and `markdown`. |
 | `models` | Read the model catalog for an absolute `directory`, with optional `platform`. Pass the target's compound platform ID for a remote machine; omit it only when one platform is available. Returns `platform`, `models`, defaults, `hasProviders`, and `liveConnection`. Each model includes `provider`, `model`, `isAvailable`, and any reasoning variants. Use `provider/model` with `sessions` creation. Reads an existing instance without launching one; historical entries remain visible when live provider data is unavailable. |
-| `embed_file` | Make a file on disk viewable to the user in the ocman UI. Takes an absolute `path` (plus an optional `label`) and returns a signed URL and a markdown snippet the agent pastes into its reply. Images and SVGs render inline in the conversation; PDFs and other types open or download in the browser. See [Embedding generated assets](#embedding-generated-assets). |
+| `embed_file` | Make a file on disk viewable to the user in the ocman UI. Takes an absolute `path` (plus an optional `label`) and returns a signed URL and a markdown snippet the agent pastes into its reply. Images and SVGs render inline in the conversation, videos play in an inline player; PDFs and other types open or download in the browser. See [Embedding generated assets](#embedding-generated-assets). |
 | `render_ui` | Render a structured result directly below the tool call using A2UI v0.9.1 and Ocman's custom catalog. Call `action: "help"` for the catalog, schemas and examples, then `action: "render"` with `title`, `summary` and `messages`. Supports text, layouts, sortable tables, charts, stat tiles, text fields, checkboxes and buttons. See [Agent-generated results](#agent-generated-results). |
 | `plugin_session_tool` | Dispatcher for tools a plugin grants to a private session it started. Only usable with that session's binding. See [Plugin session tools](../session-tools/). |
 | Plugin agent tools | Tools declared by enabled plugins on this machine and approved with `tool.agent`, listed under their declared names. Arguments are validated against each tool's schema. Requests needing consent return `confirmation_required` until the user approves them in ocman; repeat the call with `confirmation_id`. See [Plugin agent tools](../plugin-agent-tools/). |
@@ -676,8 +676,15 @@ chart, an SVG diagram, a generated PDF. `embed_file` closes that gap.
 3. Ocman returns a domain-free URL under `/api/file/{token}` plus a `markdown`
    snippet, which the agent includes in its reply.
 4. The ocman UI renders that markdown: images and SVGs appear inline in
-   the conversation, other types become a link the browser opens or
-   downloads.
+   the conversation, videos (MP4, M4V, WebM, MOV, OGV) play in an inline
+   player, and other types become a link the browser opens or downloads.
+
+The token hides the file name, so a video embed is image markdown whose
+title is the video MIME type, for example
+`![demo](/api/file/{token} "video/mp4")`. The UI plays an image embed with a
+`video/*` title from the dashboard's own origin; other sources stay links.
+The file server answers HTTP range requests, also through a remote owner's
+published-resource proxy, so the player can seek.
 
 The token carries the absolute path and an expiry six to seven days out,
 both covered by an HMAC signed with a key persisted in `state.db`. Links

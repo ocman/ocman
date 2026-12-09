@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/state"
 )
 
@@ -84,6 +85,9 @@ func artifactMIME(explicit, name string, head []byte) string {
 	// previews key off this type, so pin it.
 	if ext == ".md" || ext == ".markdown" {
 		return "text/markdown; charset=utf-8"
+	}
+	if ct := httpx.VideoContentType(ext); ct != "" {
+		return ct
 	}
 	if ct := mime.TypeByExtension(ext); ct != "" {
 		return ct

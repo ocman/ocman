@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
+
+	"github.com/ocman/ocman/internal/httpx"
 )
 
 // FileSigner mints a browser-reachable URL for an absolute path. The
@@ -27,9 +29,9 @@ func embedFileTool() mcplib.Tool {
 			"Show a file from disk inside the conversation. Returns a URL plus a "+
 				"ready-to-paste markdown snippet — include that snippet in your reply "+
 				"so the user can actually see it. Images and SVGs render inline in the "+
-				"conversation; PDFs and other types become a link the browser opens or "+
-				"downloads. Use this whenever you generate or want to show a picture, "+
-				"diagram, SVG, PDF, chart or other non-text artifact — the user cannot "+
+				"conversation and videos (MP4, WebM, MOV) as an inline player; PDFs and "+
+				"other types become a link the browser opens or downloads. Use this "+
+				"whenever you generate or want to show a picture, diagram, SVG, video, PDF, chart or other non-text artifact — the user cannot "+
 				"open a file path, only what you embed."),
 		mcplib.WithString("path",
 			mcplib.Required(),
@@ -84,8 +86,12 @@ func (t *fileTools) handleEmbedFile(ctx context.Context, req mcplib.CallToolRequ
 }
 
 // fileMarkdown renders an image embed for renderable types and a plain
-// link for everything else.
+// link for everything else. The signed URL hides the file name, so a video
+// embed carries its MIME type as the image title for the dashboard to play.
 func fileMarkdown(label, url, name string) string {
+	if ct := httpx.VideoContentType(name); ct != "" {
+		return "![" + label + "](" + url + " \"" + ct + "\")"
+	}
 	if isInlineImage(name) {
 		return "![" + label + "](" + url + ")"
 	}

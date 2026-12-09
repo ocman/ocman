@@ -183,6 +183,35 @@ func TestFileContentType_UnknownExtension(t *testing.T) {
 	}
 }
 
+// Players request byte ranges to read metadata and seek; the type must not
+// depend on the host's mime.types.
+func TestHandleFileProxyServesVideoRanges(t *testing.T) {
+	s := newFileTestModule(t)
+	video := filepath.Join(t.TempDir(), "demo.MOV")
+	if err := os.WriteFile(video, []byte("0123456789"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	key, _ := s.fileTokenSecret(t.Context())
+	req := httptest.NewRequest(http.MethodGet, filePathPrefix+testSign(key, video), nil)
+	req.Header.Set("Range", "bytes=4-7")
+	rec := httptest.NewRecorder()
+
+	s.handleFileProxy(rec, req)
+
+	if rec.Code != http.StatusPartialContent || rec.Body.String() != "4567" {
+		t.Fatalf("range = %d %q, want 206 \"4567\"", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Content-Range"); got != "bytes 4-7/10" {
+		t.Errorf("Content-Range = %q", got)
+	}
+	if got := rec.Header().Get("Content-Type"); got != "video/quicktime" {
+		t.Errorf("Content-Type = %q, want video/quicktime", got)
+	}
+	if cd := rec.Header().Get("Content-Disposition"); !strings.HasPrefix(cd, "inline;") {
+		t.Errorf("Content-Disposition = %q, want inline", cd)
+	}
+}
+
 func TestFileURLRecoversAfterCanceledFirstLoad(t *testing.T) {
 	s := newFileTestModule(t)
 	ctx, cancel := context.WithCancel(t.Context())

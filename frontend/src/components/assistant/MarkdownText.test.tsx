@@ -23,6 +23,9 @@ vi.mock('mermaid', () => ({
   },
 }));
 
+const { postJSON } = vi.hoisted(() => ({ postJSON: vi.fn() }));
+vi.mock('../../lib/api.requests', async (orig) => ({ ...(await orig<typeof import('../../lib/api.requests')>()), postJSON }));
+
 import { MarkdownContent, MarkdownText } from './MarkdownText';
 
 describe('MarkdownText', () => {
@@ -113,6 +116,26 @@ describe('MarkdownText', () => {
     for (const image of screen.getAllByRole('img', { name: 'Chart' })) {
       expect(image).toHaveAttribute('src', expected);
     }
+  });
+
+  it('plays embedded videos inline from a refreshed file URL', async () => {
+    postJSON.mockResolvedValueOnce({ url: '/api/file/L3Yu.4102444800.fresh' });
+    const { container } = render(<MarkdownContent text={'![Demo clip](/api/file/L3Yu.sig "video/mp4")'} />);
+    const video = screen.getByTestId('inline-video');
+    expect(video).toHaveAccessibleName('Demo clip');
+    expect(video).toHaveAttribute('controls');
+    expect(video).toHaveAttribute('playsinline');
+    expect(video).toHaveAttribute('preload', 'metadata');
+    expect(container.querySelector('img')).toBeNull();
+    await waitFor(() => expect(video).toHaveAttribute('src', '/api/file/L3Yu.4102444800.fresh'));
+    expect(postJSON).toHaveBeenCalledWith('/api/files/refresh', { url: '/api/file/L3Yu.sig' });
+  });
+
+  it('keeps external videos as links and other titles on images', () => {
+    render(<MarkdownContent text={'![Remote clip](https://cdn.example/clip.mp4 "video/mp4") ![Chart](/chart.png "Quarterly")'} />);
+    expect(screen.queryByTestId('inline-video')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Remote clip' })).toHaveAttribute('href', 'https://cdn.example/clip.mp4');
+    expect(screen.getByRole('img', { name: 'Chart' })).toHaveAttribute('title', 'Quarterly');
   });
 
   it('shows the source when Mermaid cannot render it', async () => {

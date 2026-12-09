@@ -223,6 +223,9 @@ func (m *Module) handleFileProxy(w http.ResponseWriter, r *http.Request) {
 // fileContentType maps an extension to a MIME type, defaulting to a
 // generic binary type when the extension is unknown.
 func fileContentType(path string) string {
+	if ct := httpx.VideoContentType(path); ct != "" {
+		return ct
+	}
 	if ct := mime.TypeByExtension(filepath.Ext(path)); ct != "" {
 		return ct
 	}

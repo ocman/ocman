@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -84,6 +85,14 @@ func TestPublishedResourcesRemoteRoundTrip(t *testing.T) {
 		rr = serve(req)
 		if rr.Code != 206 || rr.Body.String() != tc.body[:5] {
 			t.Fatalf("range = %d %q", rr.Code, rr.Body.String())
+		}
+		// A player seeks with a mid-file range and needs Content-Range back.
+		req = httptest.NewRequest(http.MethodGet, "/api/remote-resources/owner"+tc.path, nil)
+		req.Header.Set("Range", "bytes=6-9")
+		rr = serve(req)
+		if want := fmt.Sprintf("bytes 6-9/%d", len(tc.body)); rr.Code != 206 || rr.Body.String() != tc.body[6:10] ||
+			rr.Header().Get("Content-Range") != want || rr.Header().Get("Accept-Ranges") != "bytes" {
+			t.Fatalf("seek = %d %q %v", rr.Code, rr.Body.String(), rr.Header())
 		}
 		rr = serve(httptest.NewRequest(http.MethodHead, "/api/remote-resources/owner"+tc.path, nil))
 		if rr.Code != 200 || rr.Body.Len() != 0 {

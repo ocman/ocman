@@ -21,3 +21,11 @@ it('announces loading and errors, then clears the error for a different preview'
   await act(async () => finish(new Response('Next preview loaded')));
   expect(await screen.findByTestId('artifact-preview-text')).toHaveTextContent('Next preview loaded');
 });
+
+it('plays video artifacts inline', () => {
+  render(<ArtifactPreview item={{ kind: 'file', name: 'demo.webm', mime: 'video/webm', url: '/api/artifacts/a1/files/2' }} />);
+  const video = screen.getByTestId('inline-video');
+  expect(video).toHaveAccessibleName('demo.webm');
+  expect(video).toHaveAttribute('src', '/api/artifacts/a1/files/2');
+  expect(video).toHaveAttribute('controls');
+});
