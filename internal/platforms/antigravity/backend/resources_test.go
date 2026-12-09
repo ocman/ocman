@@ -192,34 +192,68 @@ func snapshotBody(t *testing.T, b *backend) []byte {
 	return w.Body.Bytes()
 }
 
-// Retained views must not grow a snapshot past what the adapter decodes.
-func TestSnapshotStaysWithinAdapterDecodeLimit(t *testing.T) {
-	b, s := testInteractionTurn(t)
+// A snapshot's cursor covers every retained turn, so it must carry all of
+// them: a turn it left out would stay invisible to a fresh reader until
+// released. A live turn that would push retained and live views past what the
+// adapter decodes is refused instead.
+func TestSnapshotCarriesEveryRetainedTurnWithinAdapterDecodeLimit(t *testing.T) {
 	escaped := strings.Repeat("<", maxTextBytes-1) // six bytes each once JSON-encoded
-	for i := range maxRetainedTurns {
-		s.retained = append(s.retained, settledTurn{prefix: fmt.Sprint(i), view: []messageView{
-			{id: fmt.Sprintf("agy-live-%d:user", i), role: "user", text: escaped, created: 1}}})
-	}
-	s.view = []messageView{{id: "agy-live-now:user", role: "user", text: escaped, created: 1}}
-	var snapshot providerprotocol.Snapshot
-	w := snapshotBody(t, b)
-	if len(w) > 32<<20 {
-		t.Fatalf("snapshot encodes to %d bytes", len(w))
-	}
-	if err := json.Unmarshal(w, &snapshot); err != nil {
-		t.Fatal(err)
-	}
-	ids := map[string]bool{}
-	for _, ev := range snapshot.Events {
-		var props struct{ Info struct{ ID string } }
-		if json.Unmarshal(ev.Properties, &props) == nil {
-			ids[props.Info.ID] = true
+	retain := func(s *session) {
+		// About 21 MiB encoded, within the budget admission enforces.
+		for i, text := range []string{escaped, escaped, escaped, escaped[:maxTextBytes/2]} {
+			s.retained = append(s.retained, settledTurn{prefix: fmt.Sprint(i), view: []messageView{
+				{id: fmt.Sprintf("agy-live-%d:user", i), role: "user", text: text, created: 1}}})
 		}
 	}
-	last := fmt.Sprintf("agy-live-%d:user", maxRetainedTurns-1)
-	if !ids["agy-live-now:user"] || !ids[last] || ids["agy-live-0:user"] {
-		t.Fatalf("snapshot must keep the live and newest retained views, dropping the oldest: %v", ids)
+	complete := func(t *testing.T, b *backend, want ...string) {
+		t.Helper()
+		w := snapshotBody(t, b)
+		if len(w) > 32<<20 {
+			t.Fatalf("snapshot encodes to %d bytes", len(w))
+		}
+		var snapshot providerprotocol.Snapshot
+		if err := json.Unmarshal(w, &snapshot); err != nil {
+			t.Fatal(err)
+		}
+		ids := map[string]bool{}
+		for _, ev := range snapshot.Events {
+			var props struct{ Info struct{ ID string } }
+			if json.Unmarshal(ev.Properties, &props) == nil {
+				ids[props.Info.ID] = true
+			}
+		}
+		for _, id := range append(want, "agy-live-0:user", "agy-live-1:user", "agy-live-2:user", "agy-live-3:user") {
+			if !ids[id] {
+				t.Fatalf("snapshot omits %s: %v", id, ids)
+			}
+		}
 	}
+	t.Run("prompt", func(t *testing.T) {
+		b, s := testInteractionTurn(t)
+		s.turn.prefix = "agy-live-now"
+		retain(s)
+		if err := b.publishUser(s, s.turn, escaped); err == nil {
+			t.Fatal("accepted a prompt past the snapshot budget")
+		}
+		complete(t, b)
+	})
+	t.Run("stream", func(t *testing.T) {
+		b, s := testInteractionTurn(t)
+		s.turn.prefix = "agy-live-now"
+		retain(s)
+		if err := b.publishUser(s, s.turn, "question"); err != nil {
+			t.Fatal(err)
+		}
+		id := "one"
+		// Both chunks stay within the turn's own streaming limit.
+		if err := b.chunk(s, s.turn, "text", escaped[:maxTextBytes/4], &id); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.chunk(s, s.turn, "text", escaped[:maxTextBytes/2], &id); err == nil {
+			t.Fatal("accepted a chunk past the snapshot budget")
+		}
+		complete(t, b, "agy-live-now:user", "agy-live-now:1")
+	})
 }
 
 type closeRecorder struct{ closed atomic.Int32 }

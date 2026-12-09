@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/db"
@@ -99,10 +99,18 @@ func (b *backend) retractedView(s *session, t *turn) []providerprotocol.Event {
 
 func (b *backend) publishUser(s *session, t *turn, text string) error {
 	m := messageView{id: t.prefix + ":user", role: "user", text: text, created: time.Now().UnixMilli()}
+	cost := m.cost(s)
+	b.mu.Lock()
+	fits := b.fitsLocked(s, t, cost)
+	b.mu.Unlock()
+	if !fits {
+		return errSnapshotBudget
+	}
 	_, err := b.sup.PublishIf(nil, func(e providerprotocol.Event) {
 		if e.Type == "message.part.updated" {
 			b.mu.Lock()
 			s.view = append(s.view, m)
+			s.cost.live += cost
 			b.mu.Unlock()
 		}
 	}, m.upserts(s)...)
@@ -164,11 +172,18 @@ func (b *backend) chunk(s *session, t *turn, kind, text string, id *string) erro
 	}
 	newMessage := idx == len(s.view)
 	m := messageView{id: fmt.Sprintf("%s:%d", t.prefix, idx), role: "assistant", streamID: streamID, created: time.Now().UnixMilli()}
-	if !newMessage {
+	cost := jsonStringSize(text)
+	if newMessage {
+		cost += m.cost(s)
+	} else {
 		m = s.view[idx]
 	}
 	if m.streamID == "" {
 		m.streamID = streamID
+	}
+	if !b.fitsLocked(s, t, cost) {
+		b.mu.Unlock()
+		return errSnapshotBudget
 	}
 	b.mu.Unlock()
 	value, buf := &m.text, &m.textBuf
@@ -205,6 +220,7 @@ func (b *backend) chunk(s *session, t *turn, kind, text string, id *string) erro
 		} else {
 			s.view[idx] = m
 		}
+		s.cost.live += cost
 	}, events...)
 	return err
 }
@@ -235,33 +251,81 @@ func (b *backend) snapshot(_ context.Context, id string) ([]providerprotocol.Eve
 	if s.status != "" {
 		live = append(live, statusEvent(id, s.status))
 	}
-	// Retained turns go newest first, whole, while the budget lasts. An
-	// omitted turn reappears through the stream when it is released.
-	budget := maxSnapshotBytes - encodedSize(live)
-	var retained [][]providerprotocol.Event
-	for i := len(s.retained) - 1; i >= 0; i-- {
-		var turn []providerprotocol.Event
-		for _, m := range s.retained[i].view {
-			turn = append(turn, m.upserts(s)...)
-		}
-		if budget -= encodedSize(turn); budget < 0 {
-			slog.Warn("Omitting older Antigravity turns from snapshot", "native_session_id", id, "turns", i+1)
-			break
-		}
-		retained = append(retained, turn)
-	}
+	// The snapshot cursor covers every retained turn, so each one is sent
+	// whole. Admission keeps them within maxSnapshotBytes.
 	var out []providerprotocol.Event
-	for i := len(retained) - 1; i >= 0; i-- {
-		out = append(out, retained[i]...)
+	for _, turn := range s.retained {
+		for _, m := range turn.view {
+			out = append(out, m.upserts(s)...)
+		}
 	}
 	return append(out, live...), nil
 }
 
 // maxSnapshotBytes bounds a snapshot's message and status events below the
-// adapter's 32 MiB response limit, leaving room for pending prompts. One live
-// turn, at most maxTextBytes of text, always fits even when every byte is
-// escaped.
+// adapter's 32 MiB response limit, leaving room for pending prompts. Prompts
+// and chunks that would grow retained and live views past it are refused.
 const maxSnapshotBytes = 24 << 20
+
+var errSnapshotBudget = errors.New("antigravity turns awaiting native history exceed the snapshot limit")
+
+// snapshotCost bounds the encoded size of a session's message views for the
+// turn it was computed for. Retained turns only leave the chain while a turn
+// is live, so the retained figure can only overestimate.
+type snapshotCost struct {
+	turn           *turn
+	retained, live int
+}
+
+// fitsLocked reports whether views growing by cost still fit a snapshot.
+func (b *backend) fitsLocked(s *session, t *turn, cost int) bool {
+	if s.cost.turn != t {
+		s.cost = snapshotCost{turn: t}
+		for _, turn := range s.retained {
+			for _, m := range turn.view {
+				s.cost.retained += m.cost(s)
+			}
+		}
+		for _, m := range s.view {
+			s.cost.live += m.cost(s)
+		}
+	}
+	return s.cost.retained+s.cost.live+cost+statusCost <= maxSnapshotBytes
+}
+
+// statusCost bounds the snapshot's status event.
+const statusCost = 256
+
+// settleCost bounds what settlement adds to a message: completion time,
+// finish reason, model and a native ID.
+const settleCost = 512
+
+// cost bounds the encoded size of m's snapshot events once settled.
+func (m messageView) cost(s *session) int {
+	text, thought := m.text, m.thought
+	m.text, m.thought = "", ""
+	return encodedSize([]providerprotocol.Event{m.message(s), m.part(s, "text", ""), m.part(s, "reasoning", "")}) +
+		jsonStringSize(text) + jsonStringSize(thought) + settleCost
+}
+
+// jsonStringSize is an upper bound on the bytes encoding/json writes for the
+// contents of s, excluding quotes.
+func jsonStringSize(s string) int {
+	n := 0
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case r == utf8.RuneError && size == 1, r < 0x20, r == '<', r == '>', r == '&', r == '\u2028', r == '\u2029':
+			n += 6
+		case r == '"', r == '\\':
+			n += 2
+		default:
+			n += size
+		}
+		i += size
+	}
+	return n
+}
 
 // encodedSize is an upper bound on the JSON encoding of events.
 func encodedSize(events []providerprotocol.Event) int {

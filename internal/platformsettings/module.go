@@ -31,6 +31,7 @@ type Module struct {
 	inFlight            int
 	admitted            uint64 // Begin calls ever, so a reload sees one raced in
 	setup               func() hostsvc.PlatformSetupManager
+	named               func() bool
 }
 
 func New(store *state.DB) *Module { return &Module{store: store} }
@@ -43,6 +44,13 @@ func (m *Module) Routes(r module.Router) {
 
 func (m *Module) WithSetup(setup func() hostsvc.PlatformSetupManager) *Module {
 	m.setup = setup
+	return m
+}
+
+// WithNamedConnections reports whether named platform connections compose the
+// backend. They ignore the saved selection, so saving it is rejected then.
+func (m *Module) WithNamedConnections(named func() bool) *Module {
+	m.named = named
 	return m
 }
 
@@ -160,6 +168,10 @@ func (m *Module) settings(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		if m.overridden {
 			http.Error(w, "remove the explicit -platforms flag to configure platforms in Settings", http.StatusConflict)
+			return
+		}
+		if m.named != nil && m.named() {
+			http.Error(w, "platforms are managed as named connections; use Settings → Platform connections", http.StatusConflict)
 			return
 		}
 		var req struct {

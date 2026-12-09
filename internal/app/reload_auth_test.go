@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"flag"
 	"net"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
 	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
 	"github.com/ocman/ocman/internal/state"
@@ -138,8 +140,32 @@ func TestGeneratedOpenCodePasswordSurvivesReload(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("save: %d", resp.StatusCode)
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("legacy save with named connections: %d", resp.StatusCode)
+	}
+	// Re-activating the named connection is the reload path that remains.
+	resp, err = client.Get(base + "/api/platform-connections?remoteId=local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var inventory hostsvc.ConnectionInventory
+	err = json.NewDecoder(resp.Body).Decode(&inventory)
+	_ = resp.Body.Close()
+	if err != nil || len(inventory.Connections) != 1 || inventory.Connections[0].Kind != "claudecode" {
+		t.Fatalf("inventory: %+v %v", inventory.Connections, err)
+	}
+	patch, err := http.NewRequest(http.MethodPatch, base+"/api/platform-connections/"+inventory.Connections[0].ID+"?remoteId=local", strings.NewReader(`{"enabled":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch.Header.Set("Content-Type", "application/json")
+	resp, err = client.Do(patch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		t.Fatalf("activate: %d", resp.StatusCode)
 	}
 	for deadline := time.Now().Add(15 * time.Second); probes.Load() < 2 && time.Now().Before(deadline); {
 		time.Sleep(20 * time.Millisecond)

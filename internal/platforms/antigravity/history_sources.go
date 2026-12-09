@@ -25,7 +25,10 @@ func (p *Platform) HistoryIdentity(ctx context.Context) (platforms.HistoryIdenti
 	if err != nil {
 		return platforms.HistoryIdentity{}, err
 	}
-	owned.SourceKey = fmt.Sprintf("antigravity-stores:%x", sha256.Sum256([]byte(owned.SourceKey+"\x00"+external.SourceKey)))
+	// The key names only the private store, so moving the standalone store
+	// keeps managed bindings. Sessions imported from the old standalone path
+	// then leave the inventory and are retained as removed from the source.
+	owned.SourceKey = fmt.Sprintf("antigravity-managed:%x", sha256.Sum256([]byte(owned.SourceKey)))
 	return owned, nil
 }
 
@@ -76,6 +79,51 @@ func (r *runtime) hasBindings() (bool, error) {
 	return false, nil
 }
 
+// externalInventory records that the standalone store held history. Once
+// recorded, a missing or emptied store may be unmounted, so it is reported
+// as unavailable instead of deleting every session imported from it. Running
+// agy again recreates the store, which is then authoritative.
+func (r *runtime) externalInventory(ctx context.Context, i *antigravityhistory.Index) ([]db.HistoryEntry, error) {
+	identity, err := i.HistoryIdentity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	marker := filepath.Join(r.stateDir, fmt.Sprintf("standalone-%x.seen", sha256.Sum256([]byte(identity.SourceKey))))
+	fresh, err := uninitialized(identity.SourceKey)
+	if err != nil {
+		return nil, fmt.Errorf("%w: inspecting Antigravity data directory: %w", platforms.ErrHistoryUnavailable, err)
+	}
+	if fresh {
+		if _, err := os.Lstat(marker); !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("%w: Antigravity data directory %s is missing its history", platforms.ErrHistoryUnavailable, identity.SourceKey)
+		}
+		return nil, nil
+	}
+	if err := writeMarker(marker); err != nil {
+		return nil, fmt.Errorf("%w: recording Antigravity data directory: %w", platforms.ErrHistoryUnavailable, err)
+	}
+	return i.HistoryInventory(ctx)
+}
+
+func writeMarker(path string) error {
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
+}
+
 func (p *Platform) HistoryInventory(ctx context.Context) ([]db.HistoryEntry, error) {
 	if p.owned == nil {
 		return p.external.HistoryInventory(ctx)
@@ -88,7 +136,7 @@ func (p *Platform) HistoryInventory(ctx context.Context) ([]db.HistoryEntry, err
 	if err != nil {
 		return nil, err
 	}
-	external, err := inventory(ctx, p.external, false)
+	external, err := p.runtime.externalInventory(ctx, p.external)
 	if err != nil {
 		return nil, err
 	}

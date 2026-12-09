@@ -89,3 +89,29 @@ func TestSettings(t *testing.T) {
 	m.store = nil
 	request("GET", "", 503, "unavailable")
 }
+
+func TestSettingsRejectsSaveWhenNamedConnectionsAuthoritative(t *testing.T) {
+	store := statetest.Open(t)
+	named := true
+	m := New(store).WithNamedConnections(func() bool { return named })
+	m.Configure(func() {}, []string{"opencode", "claudecode"}, false, nil)
+	r := &router{}
+	m.Routes(r)
+	post := func(body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r.handler(w, httptest.NewRequest(http.MethodPost, r.path, strings.NewReader(body)))
+		return w
+	}
+	for _, id := range []string{"opencode", "claudecode", "codex", "antigravity"} {
+		if w := post(`{"enabled":["` + id + `"]}`); w.Code != 409 || !strings.Contains(w.Body.String(), "Platform connections") {
+			t.Fatalf("%s: %d %s", id, w.Code, w.Body.String())
+		}
+	}
+	if _, saved, err := store.GetSetting(t.Context(), setting); err != nil || saved || m.pending {
+		t.Fatalf("named save wrote %v pending=%v %v", saved, m.pending, err)
+	}
+	named = false
+	if w := post(`{"enabled":["codex"]}`); w.Code != 200 || !m.pending {
+		t.Fatalf("legacy save: %d %s", w.Code, w.Body.String())
+	}
+}

@@ -111,11 +111,43 @@ func TestReloadIdleFailsClosedForUnattachedOrRecoveringSupervisor(t *testing.T) 
 	})
 	t.Run("draining", func(t *testing.T) {
 		p, _ := newTestPlatform(t)
-		if _, err := p.runtime.attach(t.Context(), serveReloadSupervisor(t, p, false), true, false); err != nil {
+		p.runtime.wg.Wait()
+		endpoint := serveReloadSupervisor(t, p, false)
+		persistSupervisor(t, p, endpoint)
+		if _, err := p.runtime.attach(t.Context(), endpoint, true, false); err != nil {
 			t.Fatal(err)
 		}
+		holdEnsure(t, p)
 		if idle, err := reloadIdle(t.Context(), p); err == nil && idle {
 			t.Fatal("reload proceeded while a supervisor drains")
+		}
+	})
+	// A cancelled replacement leaves the old supervisor attached as draining.
+	// Once the ensure gate is free, its actual state decides.
+	for _, pending := range []bool{false, true} {
+		t.Run(fmt.Sprintf("cancelled replacement pending=%v", pending), func(t *testing.T) {
+			p, _ := newTestPlatform(t)
+			p.runtime.wg.Wait()
+			endpoint := serveReloadSupervisor(t, p, pending)
+			persistSupervisor(t, p, endpoint)
+			if _, err := p.runtime.attach(t.Context(), endpoint, true, true); err != nil {
+				t.Fatal(err)
+			}
+			if idle, err := reloadIdle(t.Context(), p); err != nil || idle == pending {
+				t.Fatalf("after cancelled replacement: idle=%v err=%v", idle, err)
+			}
+		})
+	}
+	t.Run("cancelled replacement after stop", func(t *testing.T) {
+		p, _ := newTestPlatform(t)
+		p.runtime.wg.Wait()
+		if _, err := p.runtime.attach(t.Context(), serveReloadSupervisor(t, p, false), true, true); err != nil {
+			t.Fatal(err)
+		}
+		// The drained supervisor was stopped; its successor never answered.
+		persistSupervisor(t, p, "unix://"+filepath.Join(testutil.ShortTempDir(t, "agu-"), "s"))
+		if idle, err := reloadIdle(t.Context(), p); err != nil || !idle {
+			t.Fatalf("dead successor: idle=%v err=%v", idle, err)
 		}
 	})
 	for _, pending := range []bool{false, true} {

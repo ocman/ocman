@@ -45,6 +45,10 @@ func TestFakeAgent(t *testing.T) {
 				return nil, acp.NewInvalidParams(nil)
 			}
 			if method == "session/resume" {
+				// A previous child still shutting down shares the native session.
+				if _, err := os.Stat("exiting"); err == nil {
+					return nil, acp.NewInternalError(nil)
+				}
 				if err := os.WriteFile("resumed", []byte(p.SessionID), 0600); err != nil {
 					return nil, acp.NewInternalError(nil)
 				}
@@ -97,6 +101,10 @@ func TestFakeAgent(t *testing.T) {
 	}, os.Stdout, os.Stdin)
 	close(ready)
 	<-c.Done()
+	if _, err := os.Stat("exiting"); err == nil {
+		time.Sleep(time.Second)
+		_ = os.Remove("exiting")
+	}
 	os.Exit(0) // no Go test output on the protocol pipe
 }
 

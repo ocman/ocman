@@ -63,6 +63,7 @@ type session struct {
 	fresh       bool // true only for a native allocation in this process
 	retained    []settledTurn
 	receipt     providerprotocol.HistoryConfirmation
+	cost        snapshotCost // guarded by backend.mu
 }
 
 // Run serves a private Unix socket until ctx is cancelled. Listing and probing

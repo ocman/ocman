@@ -15,7 +15,7 @@ func (s *Server) platformSettingsModule() *platformsettings.Module {
 		return platformsettings.New(s.stateDB).WithSetup(func() hostsvc.PlatformSetupManager {
 			host, _ := s.router().Local().(hostsvc.PlatformSetupManager)
 			return host
-		})
+		}).WithNamedConnections(func() bool { return s.connectionStore != nil })
 	})
 }
 

@@ -335,8 +335,7 @@ func (b *backend) reapClients(now time.Time) {
 		if excess <= 0 && now.Sub(b.lastUsed(s)) < clientIdleTimeout {
 			continue
 		}
-		if c := b.unbindIdle(s); c != nil {
-			_ = c.Close()
+		if b.stopIdle(s) {
 			excess--
 		}
 	}
@@ -361,19 +360,27 @@ func (b *backend) lastUsed(s *session) time.Time {
 	return s.used
 }
 
-// unbindIdle detaches the child of a session that no send, abort or turn
-// holds.
-func (b *backend) unbindIdle(s *session) *acpexec.Client {
+// stopIdle stops the child of a session that no send, abort or turn holds.
+// It keeps the session fenced until the child has exited, so a send cannot
+// resume the native conversation in a new child while the old one still
+// writes it. Close waits for exit, killing the child after its grace period.
+func (b *backend) stopIdle(s *session) bool {
 	if !s.op.TryLock() {
-		return nil
+		return false
 	}
 	defer s.op.Unlock()
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.busyLocked(s) {
-		return nil
-	}
 	c := s.client
-	s.client = nil
-	return c
+	if b.busyLocked(s) {
+		c = nil
+	}
+	if c != nil {
+		s.client = nil
+	}
+	b.mu.Unlock()
+	if c == nil {
+		return false
+	}
+	_ = c.Close()
+	return true
 }

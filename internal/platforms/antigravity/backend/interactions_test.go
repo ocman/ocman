@@ -217,7 +217,7 @@ func TestElicitationMapsOrderedAnswersAndDeclines(t *testing.T) {
 	fields := pending[0].Questions
 	if len(fields) != 4 || fields[0].Question != "branch" || len(fields[0].Options) != 2 || fields[0].Options[1].Label != "next" ||
 		fields[1].Question != "Release label: Name this release" || fields[1].Header != "Release label" || !fields[1].Custom ||
-		fields[2].Question != "notes" || len(fields[2].Options) != 1 || len(fields[3].Options) != 2 || fields[3].Options[0].Label != "Development" || fields[3].Options[1].Label != "prod" {
+		fields[2].Question != "notes" || !fields[2].Custom || len(fields[2].Options) != 0 || len(fields[3].Options) != 2 || fields[3].Options[0].Label != "Development" || fields[3].Options[1].Label != "prod" {
 		t.Fatalf("form fields = %+v", fields)
 	}
 	path := "/questions/" + id

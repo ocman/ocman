@@ -87,7 +87,7 @@ func TestTransientSpoolFailureDoesNotStrandSettledTurn(t *testing.T) {
 	done := runUnsent(b, s, tr)
 	time.Sleep(100 * time.Millisecond)
 	b.mu.Lock()
-	stillOwned := s.turn == tr && s.status == db.StatusBusy
+	stillOwned := s.turn == tr && (s.status == db.StatusBusy || s.status == db.StatusError)
 	b.mu.Unlock()
 	if !stillOwned || !b.sup.Active(fakeID) {
 		t.Fatal("an uncommitted settlement published idle state")
@@ -120,8 +120,8 @@ func TestSustainedSettlementFailureSurfacesSessionError(t *testing.T) {
 		t.Fatal("settlement gave up while the turn was still unsettled")
 	default:
 	}
-	if b.lifecycle(s).Status != db.StatusBusy || !b.sup.Active(fakeID) {
-		t.Fatal("a failed settlement published idle state")
+	if b.lifecycle(s).Status != db.StatusError || !b.sup.Active(fakeID) {
+		t.Fatal("a failed settlement published idle state or still reports busy")
 	}
 	errorsPublished := 0
 	for _, ev := range replay(t, b) {

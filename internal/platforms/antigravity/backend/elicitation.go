@@ -3,6 +3,7 @@ package backend
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 
 	acp "github.com/coder/acp-go-sdk"
@@ -10,14 +11,26 @@ import (
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 )
 
-// skipLabel is the option that leaves an optional form field unset.
+// skipLabel is the option that leaves an optional closed form field unset.
 const skipLabel = "Leave unset"
 
 type formField struct {
 	key, title, description string
 	choices                 map[string]any
 	labels                  []string
+	skip                    string // option leaving an optional closed field unset
 	required                bool
+}
+
+// skipOption names the skip option with a label no choice of f carries.
+func skipOption(f formField) string {
+	label := skipLabel
+	for n := 2; ; n++ {
+		if _, taken := f.choices[label]; !taken {
+			return label
+		}
+		label = fmt.Sprintf("%s (%d)", skipLabel, n)
+	}
 }
 
 func formFields(schema acp.UnstableElicitationSchema) ([]formField, error) {
@@ -90,8 +103,8 @@ func formFields(schema acp.UnstableElicitationSchema) ([]formField, error) {
 		default:
 			return nil, platforms.ErrUnsupported
 		}
-		if _, ambiguous := f.choices[skipLabel]; ambiguous && !f.required {
-			return nil, platforms.ErrUnsupported
+		if !f.required && len(f.choices) != 0 {
+			f.skip = skipOption(f)
 		}
 		fields = append(fields, f)
 	}
@@ -113,11 +126,13 @@ func (b *backend) elicit(ctx context.Context, s *session, req acpexec.Elicitatio
 		for _, label := range field.labels {
 			options = append(options, map[string]string{"label": label, "description": ""})
 		}
-		// Answering every question is required, so optional fields offer an
-		// explicit way to leave them unset. Only open fields take free text.
+		// Answering every question is required, so optional closed fields
+		// offer an explicit way to leave them unset. Only open fields take free
+		// text, which is never read as omission: they are left unset only by an
+		// empty answer.
 		open := len(options) == 0
-		if !field.required {
-			options = append(options, map[string]string{"label": skipLabel, "description": "Leave this field unset"})
+		if field.skip != "" {
+			options = append(options, map[string]string{"label": field.skip, "description": "Leave this field unset"})
 		}
 		questions = append(questions, map[string]any{"question": formQuestion(req.Form.Message, field), "header": field.title,
 			"options": options, "multiple": false, "custom": open})
@@ -133,7 +148,7 @@ func (b *backend) elicit(ctx context.Context, s *session, req acpexec.Elicitatio
 		content := map[string]any{}
 		for i, f := range fields {
 			answer := answers[i]
-			if !f.required && (len(answer) == 0 || len(answer) == 1 && answer[0] == skipLabel) {
+			if !f.required && (len(answer) == 0 || f.skip != "" && len(answer) == 1 && answer[0] == f.skip) {
 				continue
 			}
 			if len(answer) != 1 {

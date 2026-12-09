@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/state"
+	"github.com/ocman/ocman/internal/testutil"
 )
 
 // A store that has recorded conversations but has no readable summary index
@@ -122,5 +124,69 @@ func TestColdLifecycleReadsOnlyTheTranscriptTail(t *testing.T) {
 	life, err := p.SessionLifecycle(t.Context(), standaloneID)
 	if err != nil || !life.ReadOnly || life.LatestMessageRole != "user" || life.LatestMessageID != standaloneID+":step:1" {
 		t.Fatalf("cold lifecycle: %+v %v", life, err)
+	}
+}
+
+// The canonical catalogue binds sessions to HistoryIdentity. Moving the
+// standalone store must not re-key the private store's managed sessions.
+func TestMovingStandaloneStoreKeepsManagedIdentity(t *testing.T) {
+	root := testutil.ShortTempDir(t, "agm-")
+	storage, err := state.Open(filepath.Join(root, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = storage.Close() })
+	open := func(external string) *Platform {
+		p, err := NewManaged(t.Context(), Config{Root: external, DataDir: root, State: storage})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(p.Close)
+		return p
+	}
+	before := open(filepath.Join(root, "old"))
+	seedConversation(t, before.runtime.root, managedID, "Managed")
+	bindTestConversation(t, before)
+	identity, err := before.HistoryIdentity(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	before.Close()
+
+	after := open(filepath.Join(root, "new"))
+	moved, err := after.HistoryIdentity(t.Context())
+	if err != nil || moved != identity {
+		t.Fatalf("identity after moving the standalone store: %+v %v, want %+v", moved, err, identity)
+	}
+	life, err := after.SessionLifecycle(t.Context(), managedID)
+	if err != nil || life.ReadOnly {
+		t.Fatalf("managed session after move: %+v %v", life, err)
+	}
+	if rows, err := after.HistoryInventory(t.Context()); err != nil || len(rows) != 1 || rows[0].ID != managedID {
+		t.Fatalf("inventory after move: %+v %v", rows, err)
+	}
+}
+
+// A standalone store that once held conversations and is now missing may be
+// unmounted; an empty inventory would delete every session imported from it.
+func TestVanishedStandaloneStoreIsUnavailable(t *testing.T) {
+	p, external := newTestPlatform(t)
+	seedConversation(t, external, standaloneID, "Standalone")
+	if rows, err := p.HistoryInventory(t.Context()); err != nil || len(rows) != 1 {
+		t.Fatalf("inventory: %+v %v", rows, err)
+	}
+	if err := os.RemoveAll(external); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := p.HistoryInventory(t.Context()); !errors.Is(err, platforms.ErrHistoryUnavailable) {
+		t.Fatalf("inventory after the store vanished: %+v %v", rows, err)
+	}
+	// Running agy again recreates the store, which is then authoritative.
+	if err := os.MkdirAll(filepath.Join(external, "brain"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	seedConversation(t, external, managedID, "Recreated")
+	if rows, err := p.HistoryInventory(t.Context()); err != nil || len(rows) != 1 || rows[0].ID != managedID {
+		t.Fatalf("inventory of the recreated store: %+v %v", rows, err)
 	}
 }

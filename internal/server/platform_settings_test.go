@@ -9,8 +9,10 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
+	"github.com/ocman/ocman/internal/state/statetest"
 )
 
 type authoritativeReloadPlatform struct{ *fakePlatform }
@@ -75,6 +77,43 @@ func TestConfigReloadWaitsForLocalTurnsPromptsAndQueue(t *testing.T) {
 	_ = srv.stateDB.Close()
 	if idle, err := srv.configIdle(t.Context()); idle || err == nil {
 		t.Fatalf("closed store: %v %v", idle, err)
+	}
+}
+
+// Named connections ignore platforms.enabled, so a legacy save must not claim
+// an activation that never happens.
+func TestLegacyPlatformSaveRejectedWhileNamedConnectionsAuthoritative(t *testing.T) {
+	core := statetest.Open(t, ModuleSchemas()...)
+	store := platformconnections.New(core)
+	if _, err := store.Initialize(t.Context(), platformconnections.Seed{}); err != nil {
+		t.Fatal(err)
+	}
+	reloads := 0
+	s := New(nil, core, "127.0.0.1:0", platforms.NewRegistry(), nil)
+	s.connections, s.connectionStore = platformconnections.NewRouter(store), store
+	s.WithConfigReload(func() { reloads++ }, "opencode,claudecode", false)
+	mux, err := s.routes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"opencode", "claudecode", "codex", "antigravity"} {
+		r := httptest.NewRequest(http.MethodPost, "/api/settings/platforms", strings.NewReader(`{"enabled":["`+kind+`"]}`))
+		r.RemoteAddr = "127.0.0.1:1234"
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Platform connections") {
+			t.Fatalf("%s save: %d %s", kind, w.Code, w.Body.String())
+		}
+	}
+	if _, saved, err := core.GetSetting(t.Context(), "platforms.enabled"); err != nil || saved {
+		t.Fatalf("legacy selection written: %v %v", saved, err)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/api/settings/platforms", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), `"reloadPending":true`) || reloads != 0 {
+		t.Fatalf("get: %d %s reloads=%d", w.Code, w.Body.String(), reloads)
 	}
 }
 

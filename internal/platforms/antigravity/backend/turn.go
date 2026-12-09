@@ -25,6 +25,7 @@ type turn struct {
 	returnMu     sync.Mutex // fences a forced close against Prompt settlement
 	interactions sync.Mutex // fences new asks against turn settlement
 	aborting     bool       // guarded by session.op
+	stuck        bool       // settlement escalated uncommitted, guarded by backend.mu
 	baseline     baseline   // guarded by backend.mu once the turn is published
 	prefix       string
 }
@@ -89,6 +90,12 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	}
 	defer s.op.Unlock()
 	if b.sup.Active(s.id) {
+		b.mu.Lock()
+		stuck := s.turn != nil && s.turn.stuck
+		b.mu.Unlock()
+		if stuck {
+			return providersupervisor.WithStatus(http.StatusServiceUnavailable, errors.New("ocman cannot persist the previous Antigravity turn's settlement yet; retry shortly"))
+		}
 		return platforms.ErrBusy
 	}
 	if b.retainedFull(s) {
@@ -100,11 +107,19 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	if b.retainedFull(s) {
 		return providersupervisor.WithStatus(http.StatusConflict, errors.New("native Antigravity history has not caught up with earlier turns"))
 	}
+	t := &turn{returned: make(chan struct{}), prefix: "agy-live-" + uuid.NewString()}
+	// Refuse here a prompt publishUser would refuse after admission.
+	prompt := messageView{id: t.prefix + ":user", role: "user", text: req.Message, created: time.Now().UnixMilli()}
+	b.mu.Lock()
+	fits := b.fitsLocked(s, t, prompt.cost(s))
+	b.mu.Unlock()
+	if !fits {
+		return providersupervisor.WithStatus(http.StatusConflict, errors.New("this prompt would exceed the snapshot limit while earlier Antigravity turns await native history; retry once history catches up"))
+	}
 	c, err := b.ensureClient(ctx, s)
 	if err != nil {
 		return err
 	}
-	t := &turn{returned: make(chan struct{}), prefix: "agy-live-" + uuid.NewString()}
 	// An unknown baseline is not an empty history. Admit such a turn only
 	// behind a known one: a retained turn hands over its native end when
 	// released, and otherwise the latest native message is the anchor.
@@ -285,7 +300,8 @@ var settleRetry = retryPolicy{base: 200 * time.Millisecond, max: 30 * time.Secon
 
 // retrier paces retries of one settlement with exponential backoff. It logs
 // the first failure and the escalation, and once failure outlasts the policy,
-// surfaces a session error instead of publishing a false idle.
+// surfaces a session error instead of publishing a false idle. The spool may
+// refuse that event too, so escalation also marks the turn stuck in memory.
 type retrier struct {
 	b                *backend
 	session, what    string
@@ -308,6 +324,7 @@ func (r *retrier) failed(err error) bool {
 	if time.Since(r.started) >= settleRetry.escalate {
 		if !r.logged {
 			r.logged = true
+			r.b.markStuck(r.session)
 			slog.Error("Persisting Antigravity "+r.what+" keeps failing", "native_session_id", r.session, "error", err)
 		}
 		if !r.surfaced {
@@ -324,5 +341,16 @@ func (r *retrier) failed(err error) bool {
 		return true
 	case <-r.b.ctx.Done():
 		return false
+	}
+}
+
+// markStuck reports the session's turn as failed while its settlement is not
+// durable: lifecycle shows an error rather than busy, and sends get a
+// retryable error. The turn stays owned until its settlement commits.
+func (b *backend) markStuck(id string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if s := b.sessions[id]; s != nil && s.turn != nil {
+		s.turn.stuck, s.status = true, db.StatusError
 	}
 }

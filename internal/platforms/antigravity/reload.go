@@ -30,11 +30,11 @@ func (p *Platform) ReloadIdle(ctx context.Context) (bool, error) {
 	}
 	defer r.unlockEnsure()
 	r.mu.Lock()
-	attached, endpoint, draining := r.adapter != nil, r.endpoint, r.draining
+	// With the gate free, a draining adapter is left from an interrupted
+	// replacement. The persisted row names the supervisor that still owns
+	// turns: the old one, or a successor launched before the interruption.
+	attached, endpoint := r.adapter != nil && !r.draining, r.endpoint
 	r.mu.Unlock()
-	if draining {
-		return false, nil
-	}
 	var row state.ManagedInstance
 	if !attached {
 		var exists bool

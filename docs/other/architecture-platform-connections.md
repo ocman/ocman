@@ -212,6 +212,12 @@ flowchart LR
   history comes from native transcript ingestion, not browser replay.
 - The native store defaults to `~/.gemini/antigravity-cli`.
   `OCMAN_ANTIGRAVITY_DATA_DIR` can point at a different absolute store path.
+- The history source identity is derived from the private store only. Moving
+  the standalone store keeps managed sessions resumable; conversations
+  imported from the old path are retained as removed from their source.
+- Once a standalone store has been seen, Ocman records that in its private
+  state. If the store later disappears, history updates for Antigravity fail as
+  unavailable instead of marking its conversations deleted.
 
 ## Owner API and browser
 
