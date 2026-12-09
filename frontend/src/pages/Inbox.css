@@ -57,6 +57,7 @@
 .inbox-reader-empty > i { font-size: 32px; opacity: .5; }
 .inbox-reader-empty h3 { margin: 16px 0 8px; color: var(--text); font-size: 16px; font-weight: 500; }
 .inbox-reader-empty p { margin: 0; font-size: 13px; }
+.inbox-load-more { display: grid; justify-items: center; padding: 16px; }
 .inbox-first-use { display: grid; justify-items: center; gap: 8px; padding: 0 24px 24px; color: var(--text-dim); font-size: 13px; text-align: center; }
 .inbox-first-use .oc-empty { padding-bottom: 8px; }
 .inbox-first-use strong { color: var(--text); }

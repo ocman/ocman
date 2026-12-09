@@ -1,4 +1,4 @@
-import { startTransition, useDeferredValue, useEffect, useOptimistic, useRef, useState } from 'react';
+import { startTransition, useDeferredValue, useEffect, useMemo, useOptimistic, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams, type NavigateOptions } from 'react-router-dom';
 import { Button, RouteButton, SearchField } from '../components/Control';
 import { PermissionPrompt } from '../components/session/PermissionPrompt';
@@ -10,6 +10,7 @@ import { InlineAlert } from '../components/InlineAlert';
 import { LoadingState } from '../components/LoadingState';
 import { ArchiveButton } from '../components/ArchiveButton';
 import { IconButton } from '../components/IconButton';
+import { useArchivedInbox } from '../lib/inboxQueries';
 import { useArchiveInboxItems, useInbox, useMarkInboxItemRead, useMarkInboxItemUnread, usePinInboxItem, useRespondInboxPermission } from '../lib/queries';
 import type { InboxItem } from '../lib/api';
 import { fuzzyMatch } from '../lib/format';
@@ -69,6 +70,29 @@ function InboxEmpty({ filtered, archived, onClearFilters }: { filtered: boolean;
   </div>;
 }
 
+/**
+ * Reads the next archive page. Scrolling near the end loads it on its own;
+ * a filtered list waits for a click, so a search cannot pull the whole archive.
+ */
+function InboxLoadMore({ auto, loading, failed, onLoad }: { auto: boolean; loading: boolean; failed: boolean; onLoad: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const load = useRef(onLoad);
+  useEffect(() => { load.current = onLoad; });
+  useEffect(() => {
+    const el = ref.current;
+    if (!auto || loading || failed || !el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) load.current();
+    }, { root: el.closest('.inbox-list'), rootMargin: '400px 0px' });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [auto, loading, failed]);
+  return <div ref={ref} className="inbox-load-more">
+    {failed && <InlineAlert onRetry={onLoad} retrying={loading}>Could not load older messages.</InlineAlert>}
+    {!failed && <Button type="button" size="small" disabled={loading} onClick={onLoad}>{loading ? 'Loading older messages…' : 'Load older messages'}</Button>}
+  </div>;
+}
+
 /** Reader pane without an open message. An empty inbox has nothing to select, so it stays quiet. */
 function ReaderPlaceholder({ empty }: { empty: boolean }) {
   if (empty) return <div className="inbox-reader-empty"><i className="bi bi-inbox" aria-hidden="true" /></div>;
@@ -81,9 +105,12 @@ export function Inbox() {
   const fromInboxList = useLocation().state?.fromInboxList === true;
   const [searchParams, setSearchParams] = useSearchParams();
   const filter = filters.find(({ id }) => id === searchParams.get('status'))?.id ?? 'all';
-  const inbox = useInbox(filter === 'archived');
+  const archived = filter === 'archived';
+  const active = useInbox();
+  const archivedInbox = useArchivedInbox(archived);
+  const inbox = archived ? archivedInbox : active;
   const requestedItem = searchParams.get('item');
-  const localInstance = inbox.data?.localInstanceId;
+  const localInstance = (archived ? archivedInbox.data?.pages[0] : active.data)?.localInstanceId;
   const activeKey = localInstance && requestedItem?.startsWith(`${localInstance}:`)
     ? `local:${requestedItem.slice(localInstance.length + 1)}` : requestedItem;
   const setActiveKey = (key: string | null, options?: NavigateOptions) => {
@@ -97,8 +124,7 @@ export function Inbox() {
     if (fromInboxList) navigate(-1);
     else setActiveKey(null, { replace: true });
   };
-  const archived = filter === 'archived';
-  const archive = useArchiveInboxItems();
+  const archiveItems = useArchiveInboxItems();
   const markRead = useMarkInboxItemRead();
   const markUnread = useMarkInboxItemUnread();
   const pin = usePinInboxItem();
@@ -115,7 +141,8 @@ export function Inbox() {
   const requestedCategory = searchParams.get('category') ?? 'all';
   const activeCategory = !factory && requestedCategory === 'factory' ? 'all' : requestedCategory;
   const filtered = filter === 'unread' || activeCategory !== 'all' || !!query;
-  const items = inbox.data?.items ?? [];
+  const items = useMemo(() => (archived ? archivedInbox.data?.pages.flatMap((page) => page.items) : active.data?.items) ?? [],
+    [archived, archivedInbox.data, active.data]);
   const activeItem = items.find((item) => itemKey(item) === activeKey);
   const activeSession = activeItem?.session ?? (activeItem?.permission ? { ...activeItem.permission, title: '' } : undefined);
   const categoryItems = items.filter((item) => activeCategory === 'all' || itemCategory(item) === activeCategory);
@@ -138,7 +165,7 @@ export function Inbox() {
     const visibleKeys = new Set(visibleItems.map(itemKey));
     const next = items.slice(index + 1).find((candidate) => visibleKeys.has(itemKey(candidate)))
       ?? items.slice(0, index).reverse().find((candidate) => visibleKeys.has(itemKey(candidate)));
-    archive.mutate([{ id: item.id, remoteId: item.remoteId }], { onSuccess: () => {
+    archiveItems.mutate([{ id: item.id, remoteId: item.remoteId }], { onSuccess: () => {
       if (activeKeyRef.current !== key) return;
       // Advancing the reader must not insert another entry between it and the list.
       if (next) setActiveKey(itemKey(next), fromInboxList ? { replace: true, state: { fromInboxList } } : undefined);
@@ -153,11 +180,11 @@ export function Inbox() {
   });
   const archiveSelected = () => {
     actions.current?.removeAttribute('open');
-    archive.mutate(selectedItems.map(({ id, remoteId }) => ({ id, remoteId })), { onSuccess: () => setSelected(new Set()) });
+    archiveItems.mutate(selectedItems.map(({ id, remoteId }) => ({ id, remoteId })), { onSuccess: () => setSelected(new Set()) });
   };
   const archiveAllRead = () => {
     actions.current?.removeAttribute('open');
-    archive.mutate(readItems.map(({ id, remoteId }) => ({ id, remoteId })));
+    archiveItems.mutate(readItems.map(({ id, remoteId }) => ({ id, remoteId })));
   };
   const selectCategory = (id: string) => {
     setSearchParams((params) => { params.set('category', id); params.delete('item'); return params; }, { replace: true });
@@ -210,14 +237,14 @@ export function Inbox() {
     id: 'inbox.archive',
     scope: 'site',
     description: 'Archive the open message',
-    enabled: () => !!activeItem && !archived && !archive.isPending,
+    enabled: () => !!activeItem && !archived && !archiveItems.isPending,
     handler: () => {
       if (activeItem && !archived) archiveItem(activeItem);
     },
   });
 
   return <main className="inbox-page">
-    {archive.isError && <InlineAlert>Could not archive messages. Please try again.</InlineAlert>}
+    {archiveItems.isError && <InlineAlert>Could not archive messages. Please try again.</InlineAlert>}
     {markRead.isError && <InlineAlert>Could not mark the message as read. Open it again to retry.</InlineAlert>}
     {markUnread.isError && <InlineAlert>Could not mark the message as unread. Please try again.</InlineAlert>}
     {pin.isError && <InlineAlert>Could not update the pinned message. Please try again.</InlineAlert>}
@@ -239,16 +266,16 @@ export function Inbox() {
             }} onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}>
               <summary className="oc-button oc-button--default oc-button--small" aria-label="Inbox actions" title="Inbox actions"><i className="bi bi-three-dots" aria-hidden="true" /></summary>
               <div className="inbox-action-menu-items">
-                <Button type="button" size="small" disabled={!selectedItems.length || archive.isPending} onClick={archiveSelected}><i className="bi bi-archive" aria-hidden="true" />Archive selected{selectedItems.length > 0 && ` (${selectedItems.length})`}</Button>
-                <Button type="button" size="small" disabled={!readItems.length || archive.isPending} onClick={archiveAllRead}><i className="bi bi-check2-all" aria-hidden="true" />Archive all read</Button>
+                <Button type="button" size="small" disabled={!selectedItems.length || archiveItems.isPending} onClick={archiveSelected}><i className="bi bi-archive" aria-hidden="true" />Archive selected{selectedItems.length > 0 && ` (${selectedItems.length})`}</Button>
+                <Button type="button" size="small" disabled={!readItems.length || archiveItems.isPending} onClick={archiveAllRead}><i className="bi bi-check2-all" aria-hidden="true" />Archive all read</Button>
               </div>
             </details>
           </div>
         </div>
         <div className="inbox-list">
           {inbox.isLoading && <LoadingState>Loading inbox…</LoadingState>}
-          {inbox.isError && <InlineAlert onRetry={() => { void inbox.refetch(); }} retrying={inbox.isFetching}>Could not load inbox.</InlineAlert>}
-          {inbox.isSuccess && !visibleItems.length && <InboxEmpty filtered={filtered} archived={archived} onClearFilters={clearFilters} />}
+          {inbox.isError && !(archived && archivedInbox.isFetchNextPageError) && <InlineAlert onRetry={() => { void inbox.refetch(); }} retrying={inbox.isFetching}>Could not load inbox.</InlineAlert>}
+          {inbox.isSuccess && !visibleItems.length && !archivedInbox.isFetchingNextPage && <InboxEmpty filtered={filtered} archived={archived} onClearFilters={clearFilters} />}
           {visibleItems.map((item) => <article key={itemKey(item)} className={`inbox-message${item.readAt ? '' : ' unread'}${activeKey === itemKey(item) ? ' active' : ''}`}>
             {/* The category icon doubles as the selection checkbox: clicking it
                 swaps in a check mark, so no separate checkbox column is needed. */}
@@ -260,7 +287,7 @@ export function Inbox() {
               onAuxClick={(event) => {
                 if (event.button !== 1) return;
                 event.preventDefault();
-                if (!archived && !archive.isPending) archiveItem(item);
+                if (!archived && !archiveItems.isPending) archiveItem(item);
               }}>
               <span className="inbox-headline">
                 <span className="inbox-subject">{!item.readAt && <span className="inbox-unread-dot" aria-label="Unread" />}{item.title}</span>
@@ -271,10 +298,12 @@ export function Inbox() {
             <span className={`inbox-message-actions${item.pinned ? ' pinned' : ''}`}>
               <IconButton className="inbox-message-pin" label={item.pinned ? 'Unpin message' : 'Pin message'} icon={item.pinned ? 'bi-pin-fill' : 'bi-pin'} disabled={pin.isPending}
                 onClick={() => pin.mutate({ id: item.id, remoteId: item.remoteId, pinned: !item.pinned })} />
-              {!archived && <ArchiveButton className="inbox-message-archive" label="Archive" disabled={archive.isPending}
+              {!archived && <ArchiveButton className="inbox-message-archive" label="Archive" disabled={archiveItems.isPending}
                 onClick={() => archiveItem(item)} />}
             </span>
           </article>)}
+          {archived && archivedInbox.hasNextPage && <InboxLoadMore auto={!filtered} loading={archivedInbox.isFetching} failed={archivedInbox.isFetchNextPageError}
+            onLoad={() => { if (!archivedInbox.isFetching) void archivedInbox.fetchNextPage(); }} />}
         </div>
       </section>
       <section className="inbox-reader" aria-label="Message body">
@@ -284,7 +313,7 @@ export function Inbox() {
             <span className="inbox-meta">From {sourceLabel(activeItem.remoteId)}</span>
             <div className="inbox-actions">
              <Button type="button" size="small" disabled={archived || !activeItem.readAt || markRead.isPending || markUnread.isPending} onClick={() => markUnread.mutate({ id: activeItem.id, remoteId: activeItem.remoteId }, { onSuccess: () => setActiveKey(null) })}><i className="bi bi-envelope" aria-hidden="true" />Mark unread</Button>
-             <Button type="button" size="small" disabled={archived || archive.isPending} onClick={() => archiveItem(activeItem)}><i className="bi bi-archive" aria-hidden="true" />Archive message</Button>
+             <Button type="button" size="small" disabled={archived || archiveItems.isPending} onClick={() => archiveItem(activeItem)}><i className="bi bi-archive" aria-hidden="true" />Archive message</Button>
             </div>
           </div>
           <article className="inbox-letter" key={itemKey(activeItem)}>

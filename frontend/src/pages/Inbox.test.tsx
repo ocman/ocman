@@ -43,6 +43,7 @@ describe('Inbox', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(api, 'inbox').mockResolvedValue({ items, unreadTotal: 1 });
+    vi.spyOn(api, 'archivedInbox').mockResolvedValue({ items: [], unreadTotal: 0 });
     vi.spyOn(api, 'markInboxItemRead').mockResolvedValue(undefined);
     vi.spyOn(api, 'markInboxItemUnread').mockResolvedValue(undefined);
     vi.spyOn(api, 'pinInboxItem').mockResolvedValue(undefined);
@@ -276,9 +277,7 @@ describe('Inbox', () => {
 
   it('browses archived messages without changing unread counts or offering resolved permission actions', async () => {
     const permission = { platform: 'opencode', sessionId: 'session', permissionId: 'request', permission: 'bash', patterns: [] };
-    vi.mocked(api.inbox).mockImplementation(async (_signal, archived) => archived
-      ? { items: [{ ...items[0], title: 'Archived permission', archivedAt: Date.now(), permission }], unreadTotal: 0 }
-      : { items, unreadTotal: 1 });
+    vi.mocked(api.archivedInbox).mockResolvedValue({ items: [{ ...items[0], title: 'Archived permission', archivedAt: Date.now(), permission }], unreadTotal: 0 });
     const { client } = renderInbox();
     await screen.findByText('Remote note');
     await waitFor(() => expect(api.markInboxItemRead).toHaveBeenCalledWith('1', 'local'));
@@ -297,5 +296,67 @@ describe('Inbox', () => {
     fireEvent.click(statusFilter('All'));
     expect(await screen.findByText('Remote note')).toBeInTheDocument();
     expect(screen.queryByText('Archived permission')).not.toBeInTheDocument();
+  });
+
+  describe('archived pages', () => {
+    const archivedPage = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({
+      id: `a${from + i}`, title: `Archived ${from + i}`, body: 'body', createdAt: 1_000 - from - i, archivedAt: 1, readAt: 1, remoteId: 'local', category: 'general' as const,
+    }));
+    const pages: Record<string, { items: InboxItem[]; nextCursor?: string; unreadTotal: number }> = {
+      first: { items: archivedPage(1, 2), nextCursor: 'c1', unreadTotal: 0 },
+      c1: { items: archivedPage(3, 2), unreadTotal: 0 },
+    };
+    beforeEach(() => {
+      vi.mocked(api.archivedInbox).mockImplementation(async (before) => pages[before ?? 'first']);
+    });
+
+    it('reads the archive one page at a time and only when it is shown', async () => {
+      renderInbox();
+      await screen.findByText('Remote note');
+      expect(api.archivedInbox).not.toHaveBeenCalled();
+      fireEvent.click(statusFilter('Archived'));
+      expect(await screen.findByText('Archived 2')).toBeInTheDocument();
+      expect(api.archivedInbox).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('Archived 3')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Load older messages' }));
+      expect(await screen.findByText('Archived 4')).toBeInTheDocument();
+      expect(vi.mocked(api.archivedInbox).mock.calls.map(([before]) => before)).toEqual([undefined, 'c1']);
+      expect(screen.queryByRole('button', { name: 'Load older messages' })).not.toBeInTheDocument();
+    });
+
+    it('offers a retry when an older page fails', async () => {
+      vi.mocked(api.archivedInbox).mockImplementation(async (before) => {
+        if (before) throw new Error('offline');
+        return pages.first;
+      });
+      renderInbox('/inbox?status=archived');
+      fireEvent.click(await screen.findByRole('button', { name: 'Load older messages' }));
+      expect(await screen.findByText('Could not load older messages.')).toBeInTheDocument();
+      vi.mocked(api.archivedInbox).mockImplementation(async (before) => pages[before ?? 'first']);
+      fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+      expect(await screen.findByText('Archived 4')).toBeInTheDocument();
+    });
+
+    it('loads the next page on scroll, but not while filtering', async () => {
+      const observers: { callback: IntersectionObserverCallback; disconnected: boolean }[] = [];
+      vi.stubGlobal('IntersectionObserver', class {
+        entry: { callback: IntersectionObserverCallback; disconnected: boolean };
+        constructor(callback: IntersectionObserverCallback) { this.entry = { callback, disconnected: false }; observers.push(this.entry); }
+        observe() {}
+        disconnect() { this.entry.disconnected = true; }
+      });
+      try {
+        renderInbox('/inbox?status=archived&q=Archived');
+        await screen.findByText('Archived 1');
+        expect(observers.filter((o) => !o.disconnected)).toHaveLength(0);
+        fireEvent.change(screen.getByRole('searchbox', { name: 'Search inbox' }), { target: { value: '' } });
+        await waitFor(() => expect(observers.filter((o) => !o.disconnected)).toHaveLength(1));
+        const live = observers.find((o) => !o.disconnected)!;
+        act(() => live.callback([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver));
+        expect(await screen.findByText('Archived 4')).toBeInTheDocument();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
   });
 });

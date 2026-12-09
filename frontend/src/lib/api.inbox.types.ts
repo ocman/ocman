@@ -28,6 +28,8 @@ export interface InboxItem {
 export interface InboxResponse {
   items: InboxItem[];
   localInstanceId?: string;
+  /** Present on a paged list when older messages remain. */
+  nextCursor?: string;
   /** @deprecated Always zero. Read state lives on each item. */
   unreadTotal: number;
 }

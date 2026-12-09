@@ -72,7 +72,10 @@ export const api = {
   mergeProjects: (source: Pick<Project, 'directory' | 'remoteId'>, target: Pick<Project, 'directory' | 'remoteId'>) =>
     postJSON<{ ok: boolean }, { source: typeof source; target: typeof target }>('/api/project/merge', { source, target }),
   factoryEpics: (signal?: AbortSignal) => fetchJSON<FactoryEpic[]>('/api/factory/epics', signal),
-  inbox: (signal?: AbortSignal, archived = false) => snapshotJSON<InboxResponse>(`/api/inbox${archived ? '?archived=true' : ''}`, signal),
+  inbox: (signal?: AbortSignal) => snapshotJSON<InboxResponse>('/api/inbox', signal),
+  /** One page of archived messages, newest first; `before` is the previous page's `nextCursor`. */
+  archivedInbox: (before?: string, signal?: AbortSignal, limit = 50) =>
+    fetchJSON<InboxResponse>(`/api/inbox${queryString({ archived: 'true', limit, before })}`, signal),
   markInboxItemRead: (id: string, remoteId: string) =>
     postJSON<void, { id: string; remoteId: string }>('/api/inbox/open', { id, remoteId }, { parseJSON: false }),
   markInboxItemUnread: (id: string, remoteId: string) =>

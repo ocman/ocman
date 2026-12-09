@@ -41,11 +41,11 @@ import type {
 /** Bounds one inbox request so a stalled fetch cannot freeze later refreshes. */
 export const INBOX_TIMEOUT_MS = 20_000;
 
-export function useInbox(archived = false, background = false) {
+export function useInbox(background = false) {
   const factory = useBetaFeatures((s) => s.factory);
   return useQuery<InboxResponse>({
-    queryKey: archived ? ['inbox', 'archived'] : ['inbox'],
-    queryFn: ({ signal }) => withDeadline(INBOX_TIMEOUT_MS, (deadline) => api.inbox(deadline, archived), signal),
+    queryKey: ['inbox'],
+    queryFn: ({ signal }) => withDeadline(INBOX_TIMEOUT_MS, (deadline) => api.inbox(deadline), signal),
     refetchInterval: 10_000,
     refetchIntervalInBackground: background,
     select: factory ? undefined : withoutFactoryInbox,

@@ -34,6 +34,9 @@ type Remotes interface {
 	ArchivedInboxItems(ctx context.Context, source string) ([]state.InboxItem, error)
 	ProbeInboxItems(ctx context.Context, source string, archived bool) ([]state.InboxItem, error)
 	PageInboxItems(ctx context.Context, source string, archived bool) ([]state.InboxItem, error)
+	// InboxItemPage reads up to limit items older than before, newest first,
+	// and reports whether the owner has more.
+	InboxItemPage(ctx context.Context, source string, archived bool, before *state.InboxCursor, limit int) ([]state.InboxItem, bool, error)
 	MarkInboxItemRead(ctx context.Context, source, id string) error
 	MarkInboxItemUnread(ctx context.Context, source, id string) error
 	ArchiveInboxItems(ctx context.Context, source string, ids []string) error

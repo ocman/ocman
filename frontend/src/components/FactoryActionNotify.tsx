@@ -13,7 +13,7 @@ const key = (item: InboxItem) => `${item.remoteId}:${item.id}`;
 const target = (item: InboxItem) => item.remoteId === 'local' ? '/factory/overview' : '/inbox?category=factory';
 
 export function FactoryActionNotify() {
-  const inbox = useInbox(false, true);
+  const inbox = useInbox(true);
   const client = useQueryClient();
   const navigate = useNavigate();
   const [toasts, setToasts] = useState<InboxItem[]>([]);

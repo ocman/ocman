@@ -76,10 +76,17 @@ func (m *Module) inboxItems(ctx context.Context, source string, archived bool) (
 }
 
 func (m *Module) handleInboxList(w http.ResponseWriter, r *http.Request) {
+	archived := r.URL.Query().Get("archived") == "true"
+	if limit, before, paged, err := parsePageRequest(r); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	} else if paged {
+		m.handleInboxPage(w, r, archived, before, limit)
+		return
+	}
 	sources := m.inboxSources()
 	remoteCtx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	archived := r.URL.Query().Get("archived") == "true"
 	type result struct {
 		source string
 		items  []state.InboxItem
@@ -159,21 +166,7 @@ func (m *Module) handleInboxList(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		for _, item := range result.items {
-			if result.source != "local" && item.Category == state.InboxFactory && strings.HasPrefix(item.ID, "factory-action-") {
-				// Factory is owner-local; a remote's relative link would open the hub's graph.
-				body, _, _ := strings.Cut(item.Body, "\n\n[Open Factory actions](/factory/epics/")
-				item.Body = body + "\n\nOpen Factory on the owning machine to resolve this action."
-			}
-			if item.Category == "" {
-				item.Category = state.InboxGeneral
-			}
-			if item.Permission != nil && result.source != "local" {
-				permission := *item.Permission
-				permission.Platform = platforms.CompoundPlatformID(result.source, permission.Platform)
-				item.Permission = &permission
-			}
-			pinnedAt := pinned[state.InboxKey{RemoteID: result.source, ItemID: item.ID}]
-			items = append(items, ItemView{item.ID, item.Title, item.Body, item.CreatedAt, item.ReadAt, item.ArchivedAt, result.source, item.Category, item.Permission, item.Session, pinnedAt > 0, pinnedAt})
+			items = append(items, m.itemView(result.source, item, pinned))
 		}
 	}
 	sort.Slice(items, func(i, j int) bool {
@@ -183,19 +176,31 @@ func (m *Module) handleInboxList(w http.ResponseWriter, r *http.Request) {
 		if items[i].PinnedAt != items[j].PinnedAt {
 			return items[i].PinnedAt > items[j].PinnedAt
 		}
-		if items[i].CreatedAt != items[j].CreatedAt {
-			return items[i].CreatedAt > items[j].CreatedAt
-		}
-		if items[i].ID != items[j].ID {
-			return items[i].ID > items[j].ID
-		}
-		return items[i].RemoteID > items[j].RemoteID
+		return newerItem(items[i], items[j])
 	})
 	response := map[string]any{"items": items, "unreadTotal": 0} // Deprecated numeric field.
 	if m.InstanceID != nil {
 		response["localInstanceId"] = m.InstanceID()
 	}
 	httpx.WriteConditionalJSON(w, r, response)
+}
+
+func (m *Module) itemView(source string, item state.InboxItem, pinned map[state.InboxKey]int64) ItemView {
+	if source != "local" && item.Category == state.InboxFactory && strings.HasPrefix(item.ID, "factory-action-") {
+		// Factory is owner-local; a remote's relative link would open the hub's graph.
+		body, _, _ := strings.Cut(item.Body, "\n\n[Open Factory actions](/factory/epics/")
+		item.Body = body + "\n\nOpen Factory on the owning machine to resolve this action."
+	}
+	if item.Category == "" {
+		item.Category = state.InboxGeneral
+	}
+	if item.Permission != nil && source != "local" {
+		permission := *item.Permission
+		permission.Platform = platforms.CompoundPlatformID(source, permission.Platform)
+		item.Permission = &permission
+	}
+	pinnedAt := pinned[state.InboxKey{RemoteID: source, ItemID: item.ID}]
+	return ItemView{item.ID, item.Title, item.Body, item.CreatedAt, item.ReadAt, item.ArchivedAt, source, item.Category, item.Permission, item.Session, pinnedAt > 0, pinnedAt}
 }
 
 func acquireInboxSlot(ctx context.Context, sem chan struct{}) bool {

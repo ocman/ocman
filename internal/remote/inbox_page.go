@@ -156,6 +156,66 @@ func (c *RemoteConn) readInboxPages(ctx context.Context, archived bool) ([]state
 	}
 }
 
+// InboxItemPage reads up to limit items older than before from one owner.
+func (m *Manager) InboxItemPage(ctx context.Context, source string, archived bool, before *state.InboxCursor, limit int) ([]state.InboxItem, bool, error) {
+	store, conn, err := m.inboxOwner(source)
+	if err != nil {
+		return nil, false, err
+	}
+	if store == nil {
+		return conn.inboxItemPage(ctx, archived, before, limit)
+	}
+	items, err := store.ListInboxItemPage(ctx, archived, before, limit+1)
+	if err != nil || len(items) <= limit {
+		return items, false, err
+	}
+	return items[:limit], true, nil
+}
+
+func (c *RemoteConn) inboxItemPage(ctx context.Context, archived bool, before *state.InboxCursor, limit int) ([]state.InboxItem, bool, error) {
+	request := inboxPageRequest{Archived: archived, Before: before, Limit: min(limit, inboxPageSize)}
+	for {
+		page, err := inboxCall[inboxPage](ctx, c, "InboxItemPage", request)
+		switch {
+		case status.Code(err) == codes.ResourceExhausted && request.Limit > 1:
+			// A shorter page still advances; the hub reads the rest next time.
+			request.Limit /= 2
+			continue
+		case status.Code(err) == codes.Unimplemented:
+			return c.legacyInboxItemPage(ctx, archived, before, limit)
+		case err != nil:
+			return nil, false, err
+		case page.More && len(page.Items) == 0:
+			return nil, false, status.Error(codes.Internal, "remote Inbox page did not advance")
+		}
+		return page.Items, page.More, nil
+	}
+}
+
+// legacyInboxItemPage pages an owner that predates InboxItemPage by reading
+// its whole list, which that owner could only serve in one reply anyway.
+func (c *RemoteConn) legacyInboxItemPage(ctx context.Context, archived bool, before *state.InboxCursor, limit int) ([]state.InboxItem, bool, error) {
+	method := "InboxItems"
+	if archived {
+		method = "ArchivedInboxItems"
+	}
+	items, err := c.listInboxItems(ctx, archived, method)
+	if err != nil {
+		return nil, false, err
+	}
+	page := make([]state.InboxItem, 0, min(len(items), limit))
+	for _, item := range items {
+		if before != nil && (item.CreatedAt > before.CreatedAt || item.CreatedAt == before.CreatedAt && item.ID >= before.ID) {
+			continue
+		}
+		if len(page) == limit {
+			return page, true, nil
+		}
+		page = append(page, item)
+	}
+	return page, false, nil
+}
+
 func inboxCall[T any](ctx context.Context, c *RemoteConn, method string, args any) (T, error) {
 	var out T
 	payload, err := c.call(ctx, &pb.CallReq{Method: method}, args)

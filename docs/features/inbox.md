@@ -32,8 +32,18 @@ filter. Every detail header includes the originating session link, or
 "Originating session unavailable" for messages without recorded session metadata.
 Archived messages remain readable, but opening them does not mark them read or
 change the navigation's unread indicator. Resolved permission actions are hidden.
+The Archived view loads 50 messages at a time, newest first, merged across
+machines. Scrolling to the end loads the next batch; while a search or category
+filter is active, choose **Load older messages** instead, so filters only match
+messages already loaded. Pinned archived messages keep their pin but stay in
+date order, and a link to an archived message only opens it once its batch is
+loaded.
 
-The hub fetches active and archived messages from each connected machine in one
+For an archived batch, the hub asks each machine for at most one batch older
+than the last message shown and merges the replies; a machine that answers with
+a shorter batch holds back older messages from the others until its next batch.
+Machines that predate batched reads send their full archive, which the hub trims.
+The hub fetches active messages from each connected machine in one
 request when they fit. If the reply exceeds the size limit, an updated hub and
 machine can retry in batches. Initial reads and batch retries use separate
 concurrency limits, so neither has to wait for the other to finish.
