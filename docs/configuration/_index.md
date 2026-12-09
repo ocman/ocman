@@ -466,7 +466,8 @@ Antigravity uses the machine user's current sign-in. Ocman cannot pin that
 sign-in to a named account or set up a separate configuration, so a machine has
 at most one Antigravity connection and it always uses the existing
 configuration. The connection check and Doctor show whether `agy` and `tmux` are
-on PATH and which `agy` version is installed; they don't verify login. If an
+on PATH, and the connection check also shows the installed `agy` version.
+Neither verifies login. If an
 Antigravity selected with `-platforms` cannot start, Doctor reports why.
 Start new conversations with Antigravity in the composer. Ocman keeps those
 sessions in its own store so it can resume them safely. Conversations from

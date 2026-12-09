@@ -29,6 +29,51 @@ type turn struct {
 	prefix       string
 }
 
+// maxRetainedTurns bounds the settled turns awaiting native history.
+const maxRetainedTurns = 16
+
+func (b *backend) retainedFull(s *session) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(s.retained) >= maxRetainedTurns
+}
+
+// releaseExpired lets an expired head go without a receipt, for when
+// ingestion has nothing new to confirm.
+func (b *backend) releaseExpired(ctx context.Context, s *session) error {
+	return b.reconcile(ctx, s, providerprotocol.HistoryConfirmation{})
+}
+
+// sweepRetained releases expired heads of idle sessions nobody acknowledges.
+func (b *backend) sweepRetained(ctx context.Context) {
+	b.mu.Lock()
+	var expired []*session
+	for _, s := range b.sessions {
+		if len(s.retained) != 0 && time.Since(s.retained[0].settled) >= retainTimeout {
+			expired = append(expired, s)
+		}
+	}
+	b.mu.Unlock()
+	for _, s := range expired {
+		if err := b.releaseExpired(ctx, s); err != nil {
+			slog.Error("Releasing expired Antigravity turns", "native_session_id", s.id, "error", err)
+		}
+	}
+}
+
+func (b *backend) sweepRetainedEvery(ctx context.Context, period time.Duration) {
+	ticker := time.NewTicker(period)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			b.sweepRetained(ctx)
+		}
+	}
+}
+
 func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessageRequest) error {
 	if req.Delivery != "" || len(req.Images) != 0 || req.Model != "" || req.Reasoning != "" || strings.HasPrefix(strings.TrimSpace(req.Message), "!") {
 		return platforms.ErrUnsupported
@@ -46,10 +91,13 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	if b.sup.Active(s.id) {
 		return platforms.ErrBusy
 	}
-	b.mu.Lock()
-	tooMany := len(s.retained) >= 16
-	b.mu.Unlock()
-	if tooMany {
+	if b.retainedFull(s) {
+		// Ingestion may have stopped confirming; let expired turns go.
+		if err := b.releaseExpired(ctx, s); err != nil {
+			return err
+		}
+	}
+	if b.retainedFull(s) {
 		return providersupervisor.WithStatus(http.StatusConflict, errors.New("native Antigravity history has not caught up with earlier turns"))
 	}
 	c, err := b.ensureClient(ctx, s)
@@ -98,7 +146,8 @@ func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string) {
 	defer t.cancel()
 	var response acp.PromptResponse
 	err := b.publishUser(s, t, text)
-	if err == nil && t.ctx.Err() == nil {
+	sent := err == nil && t.ctx.Err() == nil
+	if sent {
 		response, err = c.Prompt(b.ctx, acp.PromptRequest{SessionId: acp.SessionId(s.id), Prompt: []acp.ContentBlock{
 			{Text: &acp.ContentBlockText{Type: "text", Text: text}},
 		}})
@@ -122,7 +171,14 @@ func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string) {
 		// RPC errors may include prompt text in their data.
 		slog.Warn("Antigravity prompt failed", "native_session_id", s.id, "error_type", errorType(err))
 	}
-	events, view := b.settledView(s, t, response.StopReason)
+	// A prompt never sent cannot reach native history, so nothing is retained.
+	var events []providerprotocol.Event
+	var view []messageView
+	if sent {
+		events, view = b.settledView(s, t, response.StopReason, status != db.StatusDone)
+	} else {
+		events = b.retractedView(s, t)
+	}
 	events = append(events, statusEvent(s.id, status), event("session.idle", map[string]any{"sessionID": s.id}))
 	s.ack.Lock()
 	defer s.ack.Unlock()
@@ -142,7 +198,8 @@ func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string) {
 			// Keep the chain unbroken: a confirmed turn after a retained one
 			// still anchors the turns that follow it.
 			if len(s.retained) != 0 || !matchesReceipt(view, s.receipt) {
-				s.retained = append(s.retained, settledTurn{prefix: t.prefix, baseline: t.baseline, view: view})
+				s.retained = append(s.retained, settledTurn{prefix: t.prefix, baseline: t.baseline, view: view,
+					unfinished: status != db.StatusDone, settled: time.Now()})
 			}
 		}
 		s.view = nil

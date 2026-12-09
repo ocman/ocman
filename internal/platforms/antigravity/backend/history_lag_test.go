@@ -33,6 +33,15 @@ func nativeTranscript(texts ...string) *db.HistorySnapshot {
 	return snapshot
 }
 
+// twoAnswers is a prompt followed by an interrupted answer step and a
+// completed one.
+func twoAnswers() *db.HistorySnapshot {
+	native := nativeTranscript("p", "a", "b")
+	native.Messages[1].Data = json.RawMessage(`{"role":"assistant","time":{"created":2}}`)
+	native.Messages[2].Data = json.RawMessage(`{"role":"assistant","time":{"created":3,"completed":3},"finish":"stop"}`)
+	return native
+}
+
 func settleTurn(t *testing.T, b *backend, prompt string) {
 	t.Helper()
 	call(t, b, http.MethodPost, "/sessions/"+fakeID+"/send", fmt.Sprintf(`{"Message":%q}`, prompt), 204, nil)
@@ -88,19 +97,35 @@ func TestLocatePlacesOnlyUnambiguousTurns(t *testing.T) {
 		turn.baseline = baseline{after: id, known: true}
 		return turn
 	}
+	skip := func(turn settledTurn, n int) settledTurn {
+		turn.baseline.skip = n
+		return turn
+	}
+	unfinished := func(turn settledTurn) settledTurn {
+		turn.unfinished = true
+		return turn
+	}
 	step := func(n int) string { return fmt.Sprintf("%s:step:%d", fakeID, n) }
 	for name, tc := range map[string]struct {
 		native *db.HistorySnapshot
 		turns  []settledTurn
 		placed []string // first native ID per turn, "" when unplaced
 	}{
-		"later turn already written":      {nativeTranscript("p", "a", "q", "a"), []settledTurn{after(live("p"), "")}, []string{step(1)}},
-		"chained turns":                   {nativeTranscript("p", "a", "q", "a"), []settledTurn{after(live("p"), ""), live("q")}, []string{step(1), step(3)}},
-		"repeated prompt not yet written": {nativeTranscript("p", "a"), []settledTurn{after(live("p"), step(2))}, []string{""}},
-		"unknown baseline alone":          {nativeTranscript("p", "a"), []settledTurn{live("p")}, []string{""}},
-		"unknown first turn":              {nativeTranscript("o", "a", "p", "a", "q", "a"), []settledTurn{live("p"), after(live("q"), step(4))}, []string{"", ""}},
-		"stops at first mismatch":         {nativeTranscript("p", "a", "x", "a", "q", "a"), []settledTurn{after(live("p"), ""), live("q"), live("q")}, []string{step(1), "", ""}},
-		"missing baseline message":        {nativeTranscript("p", "a"), []settledTurn{after(live("p"), "gone")}, []string{""}},
+		"later turn already written":       {nativeTranscript("p", "a", "q", "a"), []settledTurn{after(live("p"), "")}, []string{step(1)}},
+		"chained turns":                    {nativeTranscript("p", "a", "q", "a"), []settledTurn{after(live("p"), ""), live("q")}, []string{step(1), step(3)}},
+		"repeated prompt not yet written":  {nativeTranscript("p", "a"), []settledTurn{after(live("p"), step(2))}, []string{""}},
+		"unknown baseline alone":           {nativeTranscript("p", "a"), []settledTurn{live("p")}, []string{""}},
+		"unknown first turn":               {nativeTranscript("o", "a", "p", "a", "q", "a"), []settledTurn{live("p"), after(live("q"), step(4))}, []string{"", ""}},
+		"stops at first mismatch":          {nativeTranscript("p", "a", "x", "a", "q", "a"), []settledTurn{after(live("p"), ""), live("q"), live("q")}, []string{step(1), "", ""}},
+		"missing baseline message":         {nativeTranscript("p", "a"), []settledTurn{after(live("p"), "gone")}, []string{""}},
+		"skips a dropped turn":             {nativeTranscript("x", "y", "p", "a", "q", "a"), []settledTurn{skip(after(live("p"), ""), 2), live("q")}, []string{step(3), step(5)}},
+		"skips no further than dropped":    {nativeTranscript("x", "y", "x", "y", "p", "a"), []settledTurn{skip(after(live("p"), ""), 2)}, []string{""}},
+		"skipping turn not yet written":    {nativeTranscript("p", "a"), []settledTurn{skip(after(live("p"), step(2)), 2)}, []string{""}},
+		"finished turn, unfinished answer": {interruptedAnswer(nativeTranscript("p", "a")), []settledTurn{after(live("p"), "")}, []string{""}},
+		"unfinished turn, unfinished answer": {interruptedAnswer(nativeTranscript("p", "a")), []settledTurn{unfinished(after(live("p"), ""))},
+			[]string{step(1)}},
+		"unfinished turn, earlier answer unfinished": {twoAnswers(), []settledTurn{unfinished(after(settledTurn{view: []messageView{
+			{role: "user", text: "p"}, {role: "assistant", text: "a"}, {role: "assistant", text: "b"}}}, ""))}, []string{""}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := locate(tc.native, tc.turns)

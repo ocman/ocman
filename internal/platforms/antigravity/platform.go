@@ -8,12 +8,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/antigravity/backend"
 	"github.com/ocman/ocman/internal/platforms/antigravity/history"
 	"github.com/ocman/ocman/internal/platforms/provider"
+	log "github.com/sirupsen/logrus"
 )
 
 const ID = "antigravity"
@@ -23,7 +25,15 @@ type Platform struct {
 	external *antigravityhistory.Index
 	owned    *antigravityhistory.Index
 	runtime  *runtime
+
+	// bindingWarned holds sessions whose unreadable binding was logged,
+	// until it reads again, so list refreshes don't repeat the warning.
+	bindingMu     sync.Mutex
+	bindingWarned map[string]struct{}
 }
+
+// maxBindingWarned bounds bindingWarned; past it, warnings may repeat.
+const maxBindingWarned = 1024
 
 var (
 	_ platforms.Integration     = (*Platform)(nil)
@@ -269,7 +279,15 @@ func (p *Platform) EnrichStoredSessions(ctx context.Context, rows []db.Session, 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if own, err := p.managed(row.ID); err == nil && own {
+		own, err := p.managed(row.ID)
+		if p.noteBindingError(row.ID, err) {
+			// One unreadable binding must not hide the other sessions.
+			log.WithError(err).WithField("session_id", row.ID).Warn("reading Antigravity session binding")
+		}
+		if err != nil {
+			continue
+		}
+		if own {
 			indices = append(indices, i)
 			managed = append(managed, row)
 		}
@@ -286,4 +304,23 @@ func (p *Platform) EnrichStoredSessions(ctx context.Context, rows []db.Session, 
 		rows[index] = managed[i]
 	}
 	return nil
+}
+
+// noteBindingError records id's binding read result and reports whether
+// err is a new failure to log.
+func (p *Platform) noteBindingError(id string, err error) bool {
+	p.bindingMu.Lock()
+	defer p.bindingMu.Unlock()
+	if err == nil {
+		delete(p.bindingWarned, id)
+		return false
+	}
+	if _, ok := p.bindingWarned[id]; ok {
+		return false
+	}
+	if p.bindingWarned == nil || len(p.bindingWarned) >= maxBindingWarned {
+		p.bindingWarned = map[string]struct{}{}
+	}
+	p.bindingWarned[id] = struct{}{}
+	return true
 }

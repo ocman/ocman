@@ -59,6 +59,28 @@ func (m messageView) upserts(s *session) []providerprotocol.Event {
 	return out
 }
 
+func removals(s *session, view []messageView) []providerprotocol.Event {
+	events := make([]providerprotocol.Event, 0, len(view))
+	for _, m := range view {
+		events = append(events, event("message.removed", map[string]any{"sessionID": s.id, "messageID": m.id}))
+	}
+	return events
+}
+
+// retractedView removes the live messages of a turn whose prompt never
+// reached agy, including a user message published only in part.
+func (b *backend) retractedView(s *session, t *turn) []providerprotocol.Event {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	view := []messageView{{id: t.prefix + ":user"}}
+	for _, m := range s.view {
+		if m.id != view[0].id {
+			view = append(view, m)
+		}
+	}
+	return removals(s, view)
+}
+
 func (b *backend) publishUser(s *session, t *turn, text string) error {
 	m := messageView{id: t.prefix + ":user", role: "user", text: text, created: time.Now().UnixMilli()}
 	_, err := b.sup.PublishIf(nil, func(e providerprotocol.Event) {

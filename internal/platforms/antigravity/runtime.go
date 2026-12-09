@@ -38,16 +38,18 @@ type runtime struct {
 	manager             *local.ProviderManager
 	root, cli, stateDir string
 	rules               *provider.Rules
-	ensureMu            sync.Mutex
-	mu                  sync.Mutex
-	wg                  sync.WaitGroup
-	adapter             *provider.Adapter
-	endpoint            string
-	draining, closed    bool
-	watch               context.Context
-	unwatch             context.CancelFunc
-	handler             func(providerprotocol.Event)
-	sink                platforms.SessionEventSink
+	// ensureSem serializes Ensure; unlike a mutex, waiting honors the
+	// caller's context while a recovery drains an old supervisor.
+	ensureSem        chan struct{}
+	mu               sync.Mutex
+	wg               sync.WaitGroup
+	adapter          *provider.Adapter
+	endpoint         string
+	draining, closed bool
+	watch            context.Context
+	unwatch          context.CancelFunc
+	handler          func(providerprotocol.Event)
+	sink             platforms.SessionEventSink
 }
 
 func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
@@ -95,7 +97,7 @@ func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
 		return nil, fmt.Errorf("opening Antigravity permission rules: %w", err)
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	r := &runtime{ctx: ctx, stop: cancel, root: source.SourceKey, cli: cli, stateDir: stateDir, rules: rules}
+	r := &runtime{ctx: ctx, stop: cancel, root: source.SourceKey, cli: cli, stateDir: stateDir, rules: rules, ensureSem: make(chan struct{}, 1)}
 	backend := ocruntime.NewBackendRuntime(ID, binary, filepath.Join(cfg.DataDir, "p"))
 	backend.Args = func() []string {
 		return []string{"--agy", cli, "--agy-root", source.SourceKey,
@@ -109,8 +111,10 @@ func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
 	}}
 	p.runtime = r
 	r.wg.Go(func() {
-		r.ensureMu.Lock()
-		defer r.ensureMu.Unlock()
+		if r.lockEnsure(ctx) != nil {
+			return
+		}
+		defer r.unlockEnsure()
 		result, found, err := r.manager.Recover(ctx, r.root)
 		if err == nil && found {
 			_, err = r.attach(ctx, result.Endpoint, false, true)
@@ -132,17 +136,21 @@ func (p *Platform) RuntimeAvailable() bool {
 
 func (r *runtime) attach(ctx context.Context, endpoint string, draining, compatible bool) (*provider.Adapter, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if r.closed {
+		r.mu.Unlock()
 		return nil, context.Canceled
 	}
 	if r.adapter != nil && endpoint == r.endpoint && r.draining == draining {
-		return r.adapter, nil
+		a := r.adapter
+		r.mu.Unlock()
+		return a, nil
 	}
+	r.mu.Unlock()
 	connect := provider.New
 	if !compatible {
 		connect = provider.NewDraining
 	}
+	// Dial without the state lock: /hello may take seconds.
 	a, err := connect(ctx, strings.TrimPrefix(endpoint, "unix://"))
 	if err != nil {
 		return nil, err
@@ -150,6 +158,16 @@ func (r *runtime) attach(ctx context.Context, endpoint string, draining, compati
 	if a.ID() != ID {
 		a.Close()
 		return nil, fmt.Errorf("unexpected provider at Antigravity supervisor socket")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch {
+	case r.closed:
+		a.Close()
+		return nil, context.Canceled
+	case r.adapter != nil && endpoint == r.endpoint && r.draining == draining: // a concurrent attach won
+		a.Close()
+		return r.adapter, nil
 	}
 	if r.unwatch != nil {
 		r.unwatch()
@@ -196,8 +214,14 @@ func (p *Platform) EnsureRuntime(ctx context.Context, dir string) (*hostsvc.Ensu
 }
 
 func (r *runtime) ensure(ctx context.Context) (*hostsvc.EnsureRuntimeResult, *provider.Adapter, error) {
-	r.ensureMu.Lock()
-	defer r.ensureMu.Unlock()
+	if err := r.lockEnsure(ctx); err != nil {
+		return nil, nil, err
+	}
+	defer r.unlockEnsure()
+	return r.ensureLocked(ctx)
+}
+
+func (r *runtime) ensureLocked(ctx context.Context) (*hostsvc.EnsureRuntimeResult, *provider.Adapter, error) {
 	result, err := r.manager.Ensure(ctx, r.root)
 	if err != nil {
 		return nil, nil, err
@@ -205,6 +229,19 @@ func (r *runtime) ensure(ctx context.Context) (*hostsvc.EnsureRuntimeResult, *pr
 	a, err := r.attach(ctx, result.Endpoint, false, true)
 	return result, a, err
 }
+
+func (r *runtime) lockEnsure(ctx context.Context) error {
+	select {
+	case r.ensureSem <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-r.ctx.Done():
+		return r.ctx.Err()
+	}
+}
+
+func (r *runtime) unlockEnsure() { <-r.ensureSem }
 
 func (p *Platform) current() *provider.Adapter {
 	if p.runtime == nil {
@@ -233,8 +270,26 @@ func (p *Platform) execute(ctx context.Context, fn func(*provider.Adapter) error
 	if p.runtime == nil {
 		return platforms.ErrUnsupported
 	}
+	r := p.runtime
+	select {
+	case r.ensureSem <- struct{}{}:
+	default:
+		// While an ensure drains the old supervisor it accepts no new
+		// turns. A drain that was interrupted holds no lock; the ensure
+		// below retries the replacement.
+		r.mu.Lock()
+		draining := r.draining
+		r.mu.Unlock()
+		if draining {
+			return platforms.ErrBusy
+		}
+		if err := r.lockEnsure(ctx); err != nil {
+			return err
+		}
+	}
 	// Probe before sending; never retry an uncertain create or prompt.
-	_, a, err := p.runtime.ensure(ctx)
+	_, a, err := r.ensureLocked(ctx)
+	r.unlockEnsure()
 	if err != nil {
 		return err
 	}

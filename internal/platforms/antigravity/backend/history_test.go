@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/db"
@@ -117,12 +118,12 @@ func TestUnreadableHistoryDoesNotAuthorizeMatchingOldTurns(t *testing.T) {
 	b.history = &testHistory{snapshot: native}
 	s.status = db.StatusDone
 	s.view = []messageView{{id: "new-user", role: "user", text: "old prompt"}, {id: "new-answer", role: "assistant", text: "old answer"}}
-	events, view := b.settledView(s, &turn{baseline: unknown}, acp.StopReasonEndTurn)
+	events, view := b.settledView(s, &turn{baseline: unknown}, acp.StopReasonEndTurn, false)
 	if len(view) != 2 || view[1].id != "new-answer" || view[1].native || view[1].completed == 0 || len(events) != 1 || events[0].Type != "message.updated" {
 		t.Fatalf("unreadable baseline should settle with live IDs and no removals: %+v, %+v", view, events)
 	}
 	s.latest = view[1]
-	s.retained = []settledTurn{{baseline: unknown, view: view}}
+	s.retained = []settledTurn{{baseline: unknown, view: view, settled: time.Now()}}
 	if err := b.confirmHistory(t.Context(), s, HistoryConfirmation(native)); err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +139,7 @@ func TestDelayedHistoryReceiptReplacesLiveIDs(t *testing.T) {
 	defer stop()
 	view := []messageView{{id: "live-user", role: "user", text: "same prompt"}, {id: "live-answer", role: "assistant", text: "new answer"}}
 	s := &session{id: fakeID, dir: dir, status: db.StatusDone, latest: view[1],
-		retained: []settledTurn{{prefix: "live", baseline: baseline{known: true}, view: view}}}
+		retained: []settledTurn{{prefix: "live", baseline: baseline{known: true}, view: view, settled: time.Now()}}}
 	b.sessions[fakeID] = s
 	if err := b.sup.BeginTurn(fakeID, nil); err != nil {
 		t.Fatal(err)

@@ -2,12 +2,14 @@ package backend
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
@@ -72,7 +74,10 @@ func TestRuntimeInventoryAndControlRequests(t *testing.T) {
 		call(t, b, http.MethodPost, path+"/abort", `{}`, 409, nil)
 	})
 	t.Run("history backpressure", func(t *testing.T) {
-		s.retained = make([]settledTurn, 16)
+		for i := range maxRetainedTurns {
+			s.retained = append(s.retained, settledTurn{prefix: fmt.Sprint(i), baseline: baseline{known: true},
+				view: []messageView{{id: fmt.Sprint(i), role: "user", text: "hello"}}, settled: time.Now()})
+		}
 		defer func() { s.retained = nil }()
 		var failure providerprotocol.Error
 		call(t, b, http.MethodPost, path+"/send", `{"Message":"hello"}`, 409, &failure)
