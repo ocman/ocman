@@ -77,6 +77,13 @@ describe('archived inbox queries', () => {
     expect(mergeArchivedHead(data, { items: [row('d', 4)], unreadTotal: 0 }).pages[0].items).toHaveLength(2);
   });
 
+  it('orders new rows by archive time, then message ID, then machine', () => {
+    const data: Pages = { pages: [{ items: [row('m', 5, 'b')], unreadTotal: 0 }], pageParams: [undefined] };
+    const fresh = [row('m', 5, 'a'), row('m', 5, 'c'), row('z', 5), row('a', 5), { ...row('none', 0), archivedAt: undefined }];
+    const merged = mergeArchivedHead(data, { items: fresh, unreadTotal: 0 });
+    expect(merged.pages[0].items.map((item) => `${item.remoteId}:${item.id}`)).toEqual(['local:z', 'c:m', 'b:m', 'a:m', 'local:a', 'local:none']);
+  });
+
   it('pins a message on any loaded archive page', () => {
     client.setQueryData<Pages>(['inbox', 'archived'], { pages: [pages.first, pages.c1], pageParams: [undefined, 'c1'] });
     setArchivedInboxPin(client, { id: 'a', remoteId: 'local', pinned: true });
