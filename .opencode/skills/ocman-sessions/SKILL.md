@@ -24,9 +24,7 @@ previews or `artifacts` for a copy that should outlive the checkout.
 
 After creating a pull request with the repository's forge CLI or API, link it to
 the current session using `pull_requests` before reporting completion. This makes
-the PR visible in ocman's session controls. Start with
-`{"action":"help","intent":"Check how to link the created PR to this session"}`
-for the tool's current inputs.
+the PR visible in ocman's session controls.
 
 Use your current session's `session_id` and `platform`, including the compound platform ID
 for a remote session, the PR's number, and its explicit forge `host` and `repo`
@@ -41,13 +39,11 @@ ambiguous, ask rather than linking to another session.
 
 `{"action":"link","intent":"Attach the created PR to this session","platform":"opencode","session_id":"ses_caller","host":"github.com","repo":"other/project","number":42}`
 
-Then verify with `{"action":"linked","intent":"Verify the created PR is linked to this session","platform":"opencode","session_id":"ses_caller","number":42}`.
-`linked` returns compact entries; `number` limits it to that PR and
-`detail: true` returns full metadata only when you need it.
-Confirm that the returned links contain the matching repository and PR number
-before reporting completion. If linking or verification fails, report that
-failure alongside the PR URL. Do not recreate an already-created PR to retry
-linking. Do not enable watching unless requested.
+A `link` response with `status: "linked"` confirms the saved session and PR.
+Report success from that response without calling `linked` again. Use `linked`
+when you need to look up existing links. If linking fails, report that failure
+alongside the PR URL. Do not recreate an already-created PR to retry linking.
+Do not enable watching unless requested.
 
 ## Watch pull requests instead of polling
 
@@ -58,7 +54,7 @@ A request to watch or babysit authorizes watching that PR. Creating, linking
 or inspecting a PR alone does not.
 
 Confirm the current session identity and matching PR link as described above.
-Reuse an existing link, or link the requested PR and verify it with `linked`.
+Reuse an existing link, or link the requested PR and use the saved link in the response.
 Call `watch` with `session_id`, `platform`, the PR `number`, and `host` and
 `repo` from that link's `remote.host` and `remote.repo`. Verify the saved watch
 state in the response or with `linked` before reporting success.

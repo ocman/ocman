@@ -28,7 +28,7 @@ func (m *Module) Tools() []server.ServerTool {
 		mux.Handle("/api/project/", m.d.ProjectHandler)
 	}
 	return []server.ServerTool{{Tool: mcplib.NewTool("pull_requests",
-		mcplib.WithDescription("Browse PRs and checks, launch PR sessions, link PRs to sessions, watch changes, and prepare feedback/check/conflict task drafts. After creating a PR, use action link with host, repo and number to attach it to the current session, even when its project is another repository, then verify with action linked before reporting completion. Alternatively link by remote from the session checkout. "+prSessionIdentityGuidance+" If linking or verification fails, report the failure alongside the PR URL. Do not enable watching unless requested. Use action help for inputs and safety rules. Never merges or changes credentials."),
+		mcplib.WithDescription("Browse PRs and checks, launch PR sessions, link PRs to sessions, watch changes, and prepare feedback/check/conflict task drafts. After creating a PR, use action link with host, repo and number to attach it to the current session, even when its project is another repository. Alternatively link by remote from the session checkout. A link response with status linked confirms the saved link; no follow-up lookup is needed. "+prSessionIdentityGuidance+" If linking fails, report the failure alongside the PR URL. Do not enable watching unless requested. Use action help for inputs and safety rules. Never merges or changes credentials."),
 		mcplib.WithString("action", mcplib.Required()),
 		mcplib.WithString("directory", mcplib.Description("Absolute project path, or current checkout path for automatic session lookup when identity is missing.")),
 		mcplib.WithString("remote_id", mcplib.Description("Project owner, or optional owner scope for session lookup; local means this machine.")), mcplib.WithString("remote"),
@@ -71,6 +71,22 @@ func handlePRTool(ctx context.Context, handler http.Handler, req mcplib.CallTool
 	handler.ServeHTTP(w, r)
 	if w.Code >= http.StatusBadRequest {
 		return mcplib.NewToolResultError(fmt.Sprintf("PR request failed (%d): %s", w.Code, strings.TrimSpace(w.Body.String())))
+	}
+	if action == "link" {
+		// The owner returns the link only after saving it or finding it already saved.
+		var receipt struct {
+			Link
+			Status  string `json:"status"`
+			Message string `json:"message"`
+		}
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &receipt.Link) != nil ||
+			receipt.Platform == "" || receipt.SessionID == "" || receipt.Number <= 0 ||
+			receipt.Remote.Host == "" || receipt.Remote.Repo == "" {
+			return mcplib.NewToolResultError("invalid PR link response")
+		}
+		receipt.Status = "linked"
+		receipt.Message = "PR link saved to the session. No follow-up lookup is needed."
+		return internalmcp.ToolResultJSON(receipt)
 	}
 	if w.Code == http.StatusNoContent {
 		return internalmcp.ToolResultJSON(map[string]string{"status": "unlinked"})

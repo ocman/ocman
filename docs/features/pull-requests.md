@@ -146,8 +146,8 @@ The `pull_requests` tool exposes these workflows to local agents. Start with
   when applicable. Mutations also need `number`; `link` accepts either `remote`
   from the session's checkout or explicit `host` and `repo`, not both. Use the
   latter for a PR created in another repository. Other mutations use the `host`
-  and `repo` returned by `linked`. `linked` returns a compact entry per PR
-  (`number`, `title`, `state`, `url`, `remote`, `watching` and any
+  and `repo` from the saved link returned by `link` or `linked`. `linked` returns
+  a compact entry per PR (`number`, `title`, `state`, `url`, `remote`, `watching` and any
   `lastError`). Optional `number`, `host` and `repo` filter it to matching PRs;
   `detail: true` returns the full saved metadata.
 - `feedback`, `checks_prompt`, `conflicts_prompt` return unsent task prompts.
@@ -161,8 +161,10 @@ For example, to attach another repository's PR to the session that created it:
 {"action":"link","platform":"opencode","session_id":"ses_example","host":"github.com","repo":"other/project","number":42}
 ```
 
-After creating a PR, agents must link it and verify the repository and number
-with `action: "linked"` before reporting completion. Linking does not start a watch.
+After creating a PR, agents link it before reporting completion. The `link`
+response returns `status: "linked"` and the saved link, including the session,
+repository, PR number and URL. No separate `linked` call is needed. Linking does
+not start a watch.
 
 If the session identity is missing, supply `directory` with the current checkout's
 absolute path. The tool looks up the session in the same call. Optional `platform`

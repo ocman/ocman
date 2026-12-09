@@ -158,11 +158,34 @@ func TestPRToolSessionLifecycle(t *testing.T) {
 		}
 		return result
 	}
-	call("link", false)
+	assertLinked := func(watching bool) {
+		t.Helper()
+		result := call("link", false)
+		var receipt struct {
+			Link
+			Status  string `json:"status"`
+			Message string `json:"message"`
+		}
+		text := result.Content[0].(mcplib.TextContent).Text
+		if err := json.Unmarshal([]byte(text), &receipt); err != nil {
+			t.Fatal(err)
+		}
+		if receipt.Status != "linked" || !strings.Contains(receipt.Message, "No follow-up lookup is needed") ||
+			receipt.Platform != "r-box:opencode" || receipt.SessionID != "s1" || receipt.Number != 42 ||
+			receipt.Remote.Host != "github.com" || receipt.Remote.Repo != "team/repo" ||
+			receipt.PR.URL != "https://github.com/team/repo/pull/42" || receipt.Watching != watching {
+			t.Fatalf("unexpected link receipt: %s", text)
+		}
+		if saved := x.only(t); saved.Number != receipt.Number || saved.Remote.Repo != receipt.Remote.Repo || saved.Watching != watching {
+			t.Fatalf("link was not saved as confirmed: %+v", saved)
+		}
+	}
+	assertLinked(false)
 	call("watch", false)
 	if !x.only(t).Watching {
 		t.Fatal("watch not persisted")
 	}
+	assertLinked(true)
 	call("linked", false)
 	for _, action := range []string{"feedback", "checks_prompt", "conflicts_prompt"} {
 		result := call(action, false)
@@ -181,4 +204,31 @@ func TestPRToolSessionLifecycle(t *testing.T) {
 	call("unlink", false)
 	call("watch", true)
 	call("linked", false)
+	x.m.d.DB = nil
+	if result := call("link", true); strings.Contains(result.Content[0].(mcplib.TextContent).Text, `"status": "linked"`) {
+		t.Fatalf("failed link returned a success receipt: %+v", result)
+	}
+}
+
+func TestPRToolLinkRejectsMissingReceipt(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		code int
+		body string
+	}{
+		{"no content", http.StatusNoContent, ""},
+		{"invalid JSON", http.StatusOK, "not JSON"},
+		{"missing link", http.StatusOK, `{}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.code)
+				_, _ = w.Write([]byte(tc.body))
+			})
+			result := handlePRTool(t.Context(), h, toolRequest(map[string]any{"action": "link", "session_id": "s1", "platform": "opencode", "remote": "origin", "number": float64(42)}))
+			if !result.IsError {
+				t.Fatalf("confirmed a missing link: %+v", result)
+			}
+		})
+	}
 }
