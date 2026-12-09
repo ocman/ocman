@@ -17,19 +17,23 @@ const prefersReducedMotion = () => typeof window.matchMedia === 'function' && wi
 /** ocman's animated mascot. It morphs between emotions, including the logo. */
 export function Mascot({ emotion = 'logo', size = 128, label }: MascotProps) {
   const host = useRef<HTMLSpanElement>(null);
-  const engine = useRef<MascotEngine | null>(null);
+  const engine = useRef<{ instance: MascotEngine; wake(): void } | null>(null);
   const initial = useRef(emotion);
 
   useEffect(() => {
     const instance = new MascotEngine({ emotion: initial.current, reducedMotion: prefersReducedMotion() });
     instance.svg.setAttribute('aria-hidden', 'true');
     host.current?.appendChild(instance.svg);
-    engine.current = instance;
     const start = performance.now();
-    let frame = requestAnimationFrame(function tick(now) {
+    let frame = 0;
+    // Request frames only while something moves; a settled reduced-motion mascot stays idle until woken.
+    const tick = (now: number) => {
       instance.render((now - start) / 1000);
-      frame = requestAnimationFrame(tick);
-    });
+      frame = instance.animating ? requestAnimationFrame(tick) : 0;
+    };
+    const wake = () => { if (!frame) frame = requestAnimationFrame(tick); };
+    engine.current = { instance, wake };
+    wake();
     return () => {
       cancelAnimationFrame(frame);
       instance.svg.remove();
@@ -38,7 +42,10 @@ export function Mascot({ emotion = 'logo', size = 128, label }: MascotProps) {
   }, []);
 
   useEffect(() => {
-    void engine.current?.set(emotion);
+    const current = engine.current;
+    if (!current) return;
+    void current.instance.set(emotion);
+    current.wake();
   }, [emotion]);
 
   const name = label ?? `ocman mascot, ${emotion}`;

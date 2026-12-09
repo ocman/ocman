@@ -49,6 +49,18 @@ describe('MascotEngine', () => {
     expect(part(e, 'eyeL').getAttribute('fill-opacity')).toBe('1');
   });
 
+  it('keeps the drawn squint and squash when retargeted mid-change', () => {
+    const e = new MascotEngine({ emotion: 'happy' });
+    void e.set('sad');
+    e.render(0.374); // eyes near their deepest squint
+    const body = e.svg.querySelector('g')!;
+    const before = { eye: part(e, 'eyeL').getAttribute('d'), body: body.getAttribute('transform') };
+    void e.set('love');
+    e.render(0.374);
+    expect(part(e, 'eyeL').getAttribute('d')).toBe(before.eye);
+    expect(body.getAttribute('transform')).toBe(before.body);
+  });
+
   it('ignores a request for the current emotion', async () => {
     const e = new MascotEngine({ emotion: 'sad' });
     await e.set('sad');
@@ -94,6 +106,27 @@ describe('MascotEngine', () => {
     e.render(0.6 + 0.33);
     await done;
     expect(e.emotion).toBe('sad');
+    expect(e.animating).toBe(false);
+  });
+
+  it('holds accessories in a fixed visible pose under reduced motion', () => {
+    for (const [emotion, name] of [['crying', 'tears'], ['sleepy', 'zzz'], ['worried', 'sweat'], ['thinking', 'think'], ['cool', 'shades']] as const) {
+      const e = new MascotEngine({ emotion, reducedMotion: true });
+      const snapshot = () => accessory(e, name).innerHTML;
+      e.render(1);
+      const first = snapshot();
+      e.render(2.3);
+      expect(snapshot(), name).toBe(first);
+      expect(accessory(e, name).getAttribute('opacity')).toBe('1');
+    }
+  });
+
+  it('only needs frames while moving', () => {
+    expect(new MascotEngine({ emotion: 'happy' }).animating).toBe(true);
+    const still = new MascotEngine({ emotion: 'happy', reducedMotion: true });
+    expect(still.animating).toBe(false);
+    void still.set('sad');
+    expect(still.animating).toBe(true);
   });
 
   it('draws only finite values for every possible change', () => {

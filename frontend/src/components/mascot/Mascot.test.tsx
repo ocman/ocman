@@ -37,9 +37,19 @@ it('animates on frames and stops when unmounted', () => {
   expect(container.querySelector('svg')).toBeNull();
 });
 
-it('honors reduced motion', () => {
+it('stops requesting frames once a reduced-motion mascot settles', () => {
   vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} }));
-  render(<Mascot emotion="happy" />);
-  expect(screen.getByRole('img')).toBeInTheDocument();
+  const frames: FrameRequestCallback[] = [];
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { frames.push(cb); return frames.length; });
+  const { rerender } = render(<Mascot emotion="happy" />);
+  frames.shift()?.(performance.now());
+  expect(frames).toHaveLength(0);
+
+  rerender(<Mascot emotion="sad" />);
+  expect(frames).toHaveLength(1);
+  frames.shift()?.(performance.now() + 100);
+  expect(frames).toHaveLength(1);
+  frames.shift()?.(performance.now() + 2000);
+  expect(frames).toHaveLength(0);
   vi.unstubAllGlobals();
 });

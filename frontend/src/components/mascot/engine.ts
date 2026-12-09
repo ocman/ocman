@@ -23,6 +23,10 @@ const TIMING: Record<Kind, Record<Part, [number, number]>> = {
   toLogo: { eyes: [0, 0.45], mouth: [0.1, 0.5], brows: [0, 0.3], accOut: [0, 0.3], accIn: [0.7, 1], blush: [0, 0.4], phi: [0.15, 0.65], logo: [0.55, 1], body: [0.5, 1] },
 };
 const DURATION: Record<Kind, number> = { face: 0.65, fromLogo: 1.5, toLogo: 1.3 };
+/** After a retarget, the last drawn motion blends into the new transition over this fraction of it. */
+const CARRY = 0.35;
+/** Fixed accessory clock under reduced motion: every accessory is visible at this moment. */
+const ACCESSORY_REST = 0.9;
 
 interface Pose {
   logo: number;
@@ -98,6 +102,9 @@ export class MascotEngine {
   private pose: Pose;
   private tr: Transition | null = null;
   private time = 0;
+  /** The motion modifiers of the last drawn frame, and those carried into a retargeted transition. */
+  private lastMods: Mods = { ...MOD_DEFAULTS };
+  private carry: Mods | null = null;
   private readonly reduced: boolean;
   private readonly dom: Dom;
 
@@ -138,6 +145,11 @@ export class MascotEngine {
     return this.target;
   }
 
+  /** Whether frames change over time: always with idle motion, otherwise only during a transition. */
+  get animating(): boolean {
+    return !this.reduced || this.tr !== null;
+  }
+
   /** Animate from the current on-screen state to `name`. Resolves when it settles or is superseded. */
   set(name: MascotEmotion, opts: { duration?: number } = {}): Promise<void> {
     if (name === this.target) return Promise.resolve();
@@ -146,6 +158,8 @@ export class MascotEngine {
     const kind: Kind = from.logo > 0.5 && to.logo < 0.5 ? 'fromLogo' : to.logo > 0.5 && from.logo < 0.5 ? 'toLogo' : 'face';
     const dur = (opts.duration ?? DURATION[kind]) * (this.reduced ? 0.5 : 1);
     this.tr?.resolve();
+    // Squint, squash and idle offsets are draw-time motion, not pose; keep the drawn values continuous too.
+    this.carry = { ...this.lastMods };
     return new Promise((resolve) => {
       this.tr = { from, to, fromName: this.target, kind, start: this.time, dur, resolve };
       this.target = name;
@@ -166,6 +180,12 @@ export class MascotEngine {
     } else if (this.target === 'logo' && !this.reduced) {
       mods.mouthOp = t % 1.1 < 0.7 ? 1 : 0; // terminal cursor blink
     }
+    if (this.carry) {
+      const f = k ? ease(seg(k.u, 0, CARRY)) : 1;
+      mods = mixMods(this.carry, mods, f);
+      if (f >= 1) this.carry = null;
+    }
+    this.lastMods = mods;
     this.draw(pose, mods, t);
     if (tr && k && k.u >= 1) {
       this.pose = tr.to;
@@ -208,7 +228,7 @@ export class MascotEngine {
       const a = d.acc[name], op = pose.acc[name] * live;
       attr(a.g, { opacity: op });
       a.g.style.display = op > 0.001 ? '' : 'none';
-      if (op > 0.001) a.update(t);
+      if (op > 0.001) a.update(this.reduced ? ACCESSORY_REST : t);
     }
   }
 
