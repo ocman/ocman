@@ -468,7 +468,7 @@ the user away; browser Back is not intercepted. Show recent activity with
 | Tables and lists | `DataTable` (`framed`), `DataTableGroup` and `DataTableRow` (stacked on phones) |
 | States | `PageState`, `InlineAlert`, `SkeletonTable`, `SkeletonLines`, `EmptyState`, `LoadingState`, `ErrorState` |
 | Overlays and navigation | `Drawer`, `RouteTabs` (links), `Tabs`, `TabsList`, `TabsTrigger`, `TabsContent` (in-page panels) |
-| Display | `Icon`, `RelativeTime`, `StatusBadge`, `SeverityPill`, `Pill` (`neutral`, `accent`, `success`, `warning`, `danger`) |
+| Display | `Icon`, `RelativeTime`, `StatusBadge`, `SeverityPill`, `Pill` (`neutral`, `accent`, `success`, `warning`, `danger`), `Mascot` and `MASCOT_EMOTIONS` |
 | Layout | `Page`, `Section`, `Properties`, `CodeBlock` |
 | Hooks and helpers | `usePluginContext`, `usePluginCall`, `usePluginMutation`, `usePluginAction`, `useSessionDraft`, `usePageTitle`, `useConfirm`, `useUnsavedChangesGuard`, `formatExactDate` |
 
@@ -482,6 +482,25 @@ ships, without the `bi-` prefix; use them rather than relying on the icon font
 directly. Exports marked "Since 1.1.0" in the declarations need
 `NewUIDescriptor("^1.1.0", ...)`, and those marked "Since 1.2.0" need
 `NewUIDescriptor("^1.2.0", ...)`.
+
+### Show the mascot
+
+`Mascot` draws ocman's animated mascot; it needs `NewUIDescriptor("^1.5.0", ...)`.
+Set `emotion` to one of `MASCOT_EMOTIONS`, such as `happy`, `thinking` or
+`error`. Changing it animates from whatever is on screen, so emotions can follow
+each other in any order, and `logo` turns it back into ocman's logo. Each
+emotion has a subtle idle loop, which stops when the user prefers reduced
+motion. Give a `label` that says what the mascot means in your UI, or `""` when
+it is decorative.
+
+```tsx
+import { Mascot } from '@ocman/plugin-ui';
+
+function SyncStatus({ state }: { state: 'idle' | 'running' | 'failed' | 'done' }) {
+  const emotion = { idle: 'sleepy', running: 'thinking', failed: 'error', done: 'happy' } as const;
+  return <Mascot emotion={emotion[state]} size={64} label={`Sync ${state}`} />;
+}
+```
 
 ### Hand work to the user as a draft
 

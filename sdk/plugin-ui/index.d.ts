@@ -1,4 +1,4 @@
-// @ocman/plugin-ui 1.4.0: the public, semver-versioned surface a plugin UI
+// @ocman/plugin-ui 1.5.0: the public, semver-versioned surface a plugin UI
 // bundle may import. The host provides the implementation at runtime; plugin
 // builds keep this module external (see @ocman/plugin-vite). Additions are
 // minor releases; removals or changed meaning are major releases.
@@ -232,6 +232,30 @@ export declare function Icon(props: { name: string; label?: string }): JSX.Eleme
 export declare function RelativeTime(props: { value: string | number | Date }): JSX.Element | null;
 /** ocman's exact date for records, e.g. "Oct 28, 21:32"; the year only when it differs. Since 1.1.0. */
 export declare function formatExactDate(value: string | number | Date): string;
+
+// --- Mascot ---------------------------------------------------------------
+
+export type MascotEmotion =
+  | 'logo' | 'flustered' | 'happy' | 'idle' | 'prompt' | 'sleepy' | 'surprised' | 'sad' | 'crying' | 'angry' | 'love'
+  | 'wink' | 'thinking' | 'confused' | 'starstruck' | 'smug' | 'error' | 'laughing' | 'worried' | 'shy' | 'cool';
+
+/** Every emotion the mascot can show, in display order, starting with `logo`. Since 1.5.0. */
+export declare const MASCOT_EMOTIONS: readonly MascotEmotion[];
+
+export interface MascotProps {
+  /** Changing it animates from whatever is on screen to the new emotion. Defaults to `logo`. */
+  emotion?: MascotEmotion;
+  /** Width and height in pixels. Defaults to 128. */
+  size?: number;
+  /** Accessible name. Defaults to "ocman mascot, <emotion>"; pass "" when it is decorative. */
+  label?: string;
+}
+
+/**
+ * ocman's animated mascot. Any emotion morphs into any other, including the
+ * logo, and each has a subtle idle loop. Honors reduced motion. Since 1.5.0.
+ */
+export declare function Mascot(props: MascotProps): JSX.Element;
 
 // --- Layout ---------------------------------------------------------------
 

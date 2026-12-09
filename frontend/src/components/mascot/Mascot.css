@@ -1,0 +1,11 @@
+.oc-mascot {
+  display: inline-block;
+  flex: none;
+  line-height: 0;
+  vertical-align: middle;
+}
+
+.oc-mascot > svg {
+  display: block;
+  overflow: visible;
+}

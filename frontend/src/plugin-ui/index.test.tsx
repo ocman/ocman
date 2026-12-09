@@ -20,6 +20,17 @@ it('exposes exactly the published contract at runtime', () => {
   expect(PluginUI.PLUGIN_UI_VERSION).toBe(packageJSON.version);
 });
 
+it('publishes the same mascot emotions the host can draw', () => {
+  const union = contract.match(/export type MascotEmotion =([^;]+);/)?.[1] ?? '';
+  expect([...union.matchAll(/'(\w+)'/g)].map((m) => m[1])).toEqual([...PluginUI.MASCOT_EMOTIONS]);
+});
+
+it('renders the mascot for plugins', () => {
+  render(<><PluginUI.Mascot emotion="thinking" size={48} label="Syncing" /><PluginUI.Mascot label="" /></>);
+  expect(screen.getByRole('img', { name: 'Syncing' })).toHaveAttribute('data-emotion', 'thinking');
+  expect(screen.getAllByRole('img')).toHaveLength(1);
+});
+
 const host: PluginHostValue = { pluginId: 'org.example.catalog', pluginLabel: 'Catalog', ownerId: 'local', basePath: '/plugins/org.example.catalog', runAction: () => Promise.resolve() };
 
 function mount(children: ReactNode) {

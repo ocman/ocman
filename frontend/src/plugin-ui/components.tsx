@@ -1,7 +1,7 @@
 // Deliberate public wrappers around host components. Their props are the
 // @ocman/plugin-ui contract, so internal components can change freely.
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
-import type { DataTableProps, PageProps, PickerProps, PillTone, RouteButtonProps, Severity, SubmitButtonProps, TabsProps } from '@ocman/plugin-ui';
+import type { DataTableProps, MascotProps, PageProps, PickerProps, PillTone, RouteButtonProps, Severity, SubmitButtonProps, TabsProps } from '@ocman/plugin-ui';
 import * as Control from '../components/Control';
 import { DataTable as HostDataTable } from '../components/DataTable';
 import { EmptyState as HostEmptyState } from '../components/EmptyState';
@@ -13,6 +13,7 @@ import { StatusBadge as HostStatusBadge } from '../components/StatusBadge';
 import { PluginProjectPicker } from '../components/PluginProjectPicker';
 import { PluginModelPicker } from '../components/PluginModelPicker';
 import { PluginPageValue } from '../components/PluginPageValue';
+import { Mascot as HostMascot } from '../components/mascot';
 import { usePluginHost } from './context';
 import { usePageTitle } from './hooks';
 import '../pages/PluginPage.css';
@@ -119,6 +120,10 @@ export function Properties({ items }: { items: { label: string; value: ReactNode
   return <HostDataTable framed><tbody>{items.map((item, i) => <tr key={i}>
     <th scope="row">{item.label}</th><td className="plugin-detail-value">{item.value}</td>
   </tr>)}</tbody></HostDataTable>;
+}
+
+export function Mascot({ emotion, size, label }: MascotProps) {
+  return <HostMascot emotion={emotion} size={size} label={label} />;
 }
 
 export function CodeBlock({ children, language }: { children: ReactNode; language?: string }) {

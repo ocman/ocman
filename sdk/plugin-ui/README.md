@@ -19,6 +19,9 @@ for the component list and hooks, and
 
 ## Changes
 
+- **1.5.0**: Adds `Mascot`, ocman's animated mascot, and `MASCOT_EMOTIONS`.
+  Changing `emotion` animates from the current state, so any emotion can follow
+  any other, including `logo`. Idle motion stops under reduced motion.
 - **1.4.0**: Adds `Markdown` with a `text` prop. It uses ocman's prose renderer
   and `.oc-md` styles for GFM and code blocks. Raw HTML stays inert. It does not
   expand session-specific Factory cards or append link-preview strips.
