@@ -2,6 +2,7 @@ package inbox
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -78,7 +79,8 @@ func TestArchivedInboxPagesLocalItemsByArchiveTime(t *testing.T) {
 	if fmt.Sprint(keys) != fmt.Sprint(want) || pages != 3 {
 		t.Fatalf("walked %v in %d pages, want %v in 3", keys, pages, want)
 	}
-	for _, query := range []string{"archived=true&limit=2&before=not-a-cursor", "archived=true&limit=0", "archived=true&limit=many", "archived=true&before=e30", "limit=2"} {
+	for _, query := range []string{"archived=true&limit=2&before=not-a-cursor", "archived=true&limit=0", "archived=true&limit=many", "archived=true&before=e30", "limit=2",
+		"archived=true&limit=2&before=" + base64.RawURLEncoding.EncodeToString([]byte(`{"createdAt":3,"id":"item-3","remoteId":"local"}`))} {
 		if w := moduletest.Do(h, http.MethodGet, "/api/inbox?"+query, "", ""); w.Code != http.StatusBadRequest {
 			t.Fatalf("%s status = %d, want 400", query, w.Code)
 		}

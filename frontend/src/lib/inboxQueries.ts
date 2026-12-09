@@ -73,9 +73,13 @@ export function archivedInboxRefresh(client: QueryClient) {
 
 /**
  * The fresh first page holds only new arrivals and rows of the loaded first
- * page, so new rows join that page and the later cursors stay valid.
+ * page, so new rows join that page and the later cursors stay valid. When the
+ * machines left out of the archive change, the loaded pages describe another
+ * set of owners, so browsing restarts from the fresh page and its cursor.
  */
 export function mergeArchivedHead(data: ArchivePages, fresh: InboxResponse): ArchivePages {
+  const omitted = (pages: InboxResponse[]) => [...new Set(pages.flatMap((page) => page.unavailableRemotes ?? []))].sort().join('\n');
+  if (omitted(data.pages) !== omitted([fresh])) return { pages: [fresh], pageParams: [undefined] };
   const latest = new Map(fresh.items.map((item) => [itemKey(item), item]));
   const pages = data.pages.map((page) => ({ ...page, items: page.items.map((item) => latest.get(itemKey(item)) ?? item) }));
   const loaded = new Set(pages.flatMap((page) => page.items.map(itemKey)));

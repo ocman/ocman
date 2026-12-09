@@ -93,11 +93,19 @@ func TestRemoteArchivedInboxPage(t *testing.T) {
 		}
 	}
 
+	// An owner that can still page by creation time must not be walked in full
+	// on every archive batch.
+	walked := false
 	tooLarge := &RemoteConn{client: archiveClient{conn.Client(), map[string]func(*pb.CallReq) (*pb.JsonResp, error){
-		"ArchivedInboxPage": failWith(codes.Unimplemented), "InboxItemPage": failWith(codes.Unimplemented), "ArchivedInboxItems": failWith(codes.ResourceExhausted),
+		"ArchivedInboxPage":  failWith(codes.Unimplemented),
+		"ArchivedInboxItems": failWith(codes.ResourceExhausted),
+		"InboxItemPage": func(req *pb.CallReq) (*pb.JsonResp, error) {
+			walked = true
+			return conn.Client().Call(t.Context(), req)
+		},
 	}}}
-	if _, _, err := tooLarge.archivedInboxPage(t.Context(), nil, 2); !errors.Is(err, state.ErrInboxArchiveTooLarge) {
-		t.Fatalf("oversized legacy archive = %v, want ErrInboxArchiveTooLarge", err)
+	if _, _, err := tooLarge.archivedInboxPage(t.Context(), nil, 2); !errors.Is(err, state.ErrInboxArchiveTooLarge) || walked {
+		t.Fatalf("oversized legacy archive = %v, walked pages %t; want ErrInboxArchiveTooLarge without a walk", err, walked)
 	}
 	broken := &RemoteConn{client: archiveClient{conn.Client(), map[string]func(*pb.CallReq) (*pb.JsonResp, error){
 		"ArchivedInboxPage": failWith(codes.Unimplemented), "ArchivedInboxItems": failWith(codes.Unavailable),

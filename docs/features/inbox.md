@@ -57,9 +57,13 @@ message shown and merges the replies:
   the others until its next batch.
 - If any machine fails to answer, the batch fails and retrying resumes from the
   same place, so no machine's messages are skipped.
-- Machines that predate archive batches send their full archive, which the hub
-  orders and trims. If that archive is too large to send, the machine is left
-  out of every batch and the view names it until it is updated.
+- Machines that predate archive batches send their full archive in one reply,
+  which the hub orders and trims. If that archive is too large for one reply,
+  the machine is left out of every batch and the view names it until it is
+  updated; the hub never walks such a machine's whole archive per batch. When
+  the set of left-out machines changes, the view restarts from the newest batch.
+- A cursor from a hub that ordered the archive by creation time is rejected,
+  and retrying restarts from the newest batch.
 
 The hub fetches active messages from each connected machine in one
 request when they fit. If the reply exceeds the size limit, an updated hub and

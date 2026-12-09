@@ -370,6 +370,20 @@ describe('Inbox', () => {
       expect(await screen.findByText(/must be updated before it can be opened from a link/)).toBeInTheDocument();
     });
 
+    it('restarts the archive when an older page cursor is rejected', async () => {
+      vi.mocked(api.archivedInbox).mockImplementation(async (before) => {
+        if (before) throw new APIError('invalid cursor', 400);
+        return pages.first;
+      });
+      renderInbox('/inbox?status=archived');
+      fireEvent.click(await screen.findByRole('button', { name: 'Load older messages' }));
+      await screen.findByText('Could not load older messages.');
+      vi.mocked(api.archivedInbox).mockClear();
+      fireEvent.click(within(screen.getByText('Could not load older messages.').closest('[data-inline-alert]') as HTMLElement).getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(api.archivedInbox).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(api.archivedInbox).mock.calls[0][0]).toBeUndefined();
+    });
+
     it('names machines left out of the archive', async () => {
       vi.mocked(api.archivedInbox).mockResolvedValue({ ...pages.c1, unavailableRemotes: ['laptop'] });
       renderInbox('/inbox?status=archived');

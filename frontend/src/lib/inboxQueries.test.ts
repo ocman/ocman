@@ -84,6 +84,14 @@ describe('archived inbox queries', () => {
     expect(merged.pages[0].items.map((item) => `${item.remoteId}:${item.id}`)).toEqual(['local:z', 'c:m', 'b:m', 'a:m', 'local:a', 'local:none']);
   });
 
+  it('restarts browsing when the machines left out of the archive change', () => {
+    const partial: Pages = { pages: [{ items: [row('d', 4)], unavailableRemotes: ['laptop'], unreadTotal: 0 }], pageParams: [undefined] };
+    const recovered = { items: [row('e', 5, 'laptop'), row('d', 4)], nextCursor: 'r1', unreadTotal: 0 };
+    expect(mergeArchivedHead(partial, recovered)).toEqual({ pages: [recovered], pageParams: [undefined] });
+    const same = { ...recovered, unavailableRemotes: ['laptop'] };
+    expect(mergeArchivedHead(partial, same).pages[0].nextCursor).toBeUndefined();
+  });
+
   it('pins a message on any loaded archive page', () => {
     client.setQueryData<Pages>(['inbox', 'archived'], { pages: [pages.first, pages.c1], pageParams: [undefined, 'c1'] });
     setArchivedInboxPin(client, { id: 'a', remoteId: 'local', pinned: true });

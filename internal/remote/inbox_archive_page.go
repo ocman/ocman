@@ -78,11 +78,12 @@ func (c *RemoteConn) archivedInboxPage(ctx context.Context, before *state.Archiv
 	}
 }
 
-// legacyArchivedInboxPage pages an owner that predates ArchivedInboxPage by
-// reading its whole archive. An archive too large for that owner to send is
-// reported as permanent, so the hub can leave the owner out consistently.
+// legacyArchivedInboxPage pages an owner that predates ArchivedInboxPage
+// from its single-reply archive. It never walks the owner's creation-order
+// pages: an archive too large for one reply is reported as permanent, so the
+// hub leaves the owner out consistently until it is updated.
 func (c *RemoteConn) legacyArchivedInboxPage(ctx context.Context, before *state.ArchiveCursor, limit int) ([]state.InboxItem, bool, error) {
-	items, err := c.listInboxItems(ctx, true, "ArchivedInboxItems")
+	items, err := c.probeInboxItems(ctx, "ArchivedInboxItems")
 	if status.Code(err) == codes.ResourceExhausted {
 		return nil, false, fmt.Errorf("%w: %w", state.ErrInboxArchiveTooLarge, err)
 	}

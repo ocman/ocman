@@ -77,7 +77,9 @@ func parsePageRequest(r *http.Request) (limit int, before *pageCursor, paged boo
 	if raw := q.Get("before"); raw != "" {
 		before = &pageCursor{}
 		data, decodeErr := base64.RawURLEncoding.DecodeString(raw)
-		if decodeErr != nil || json.Unmarshal(data, before) != nil || before.ID == "" {
+		// A cursor without an archive time comes from the earlier creation-time
+		// order; rejecting it makes the browser restart instead of ending early.
+		if decodeErr != nil || json.Unmarshal(data, before) != nil || before.ID == "" || before.ArchivedAt <= 0 {
 			return 0, nil, true, errors.New("invalid cursor")
 		}
 	}

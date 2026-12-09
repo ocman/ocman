@@ -315,7 +315,12 @@ export function Inbox() {
             </span>
           </article>)}
           {archived && archivedInbox.hasNextPage && <InboxLoadMore auto={!filtered && !!archivedInbox.data?.pages.at(-1)?.items.length} loading={archivedInbox.isFetching} failed={archivedInbox.isFetchNextPageError}
-            onLoad={() => { if (!archivedInbox.isFetching) void archivedInbox.fetchNextPage(); }} />}
+            onLoad={() => {
+              if (archivedInbox.isFetching) return;
+              // A cursor from before a hub upgrade is rejected; start over from the newest batch.
+              if (archivedInbox.error instanceof APIError && archivedInbox.error.status === 400) void client.resetQueries({ queryKey: ['inbox', 'archived'], exact: true });
+              else void archivedInbox.fetchNextPage();
+            }} />}
         </div>
       </section>
       <section className="inbox-reader" aria-label="Message body">
