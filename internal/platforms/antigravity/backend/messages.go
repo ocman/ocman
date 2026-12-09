@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
@@ -20,6 +22,20 @@ type messageView struct {
 	id, role, streamID, text, thought, model, finish string
 	created, completed                               int64
 	native                                           bool
+	// Streaming appends to these buffers; text and thought alias them.
+	textBuf, thoughtBuf *strings.Builder
+}
+
+// appendStream appends text to the streamed value old, which buf extends in
+// place unless buf no longer holds exactly old (a rejected chunk).
+func appendStream(buf **strings.Builder, old, text string) string {
+	if *buf == nil || (*buf).Len() != len(old) {
+		*buf = new(strings.Builder)
+		(*buf).Grow(len(old) + len(text))
+		(*buf).WriteString(old)
+	}
+	(*buf).WriteString(text)
+	return (*buf).String()
 }
 
 func event(kind string, props map[string]any) providerprotocol.Event {
@@ -155,16 +171,18 @@ func (b *backend) chunk(s *session, t *turn, kind, text string, id *string) erro
 		m.streamID = streamID
 	}
 	b.mu.Unlock()
-	value := &m.text
+	value, buf := &m.text, &m.textBuf
 	if kind == "reasoning" {
-		value = &m.thought
+		value, buf = &m.thought, &m.thoughtBuf
 	}
-	old := *value
-	*value += text
-	upsert := m.part(s, kind, *value)
-	if old != "" {
+	continuation := *value != ""
+	*value = appendStream(buf, *value, text)
+	var upsert providerprotocol.Event
+	if continuation {
 		upsert = event("message.part.delta", map[string]any{"sessionID": s.id, "messageID": m.id,
 			"partID": m.id + ":" + kind, "field": "text", "delta": text})
+	} else {
+		upsert = m.part(s, kind, text)
 	}
 	events := []providerprotocol.Event{upsert}
 	if newMessage {
@@ -210,17 +228,46 @@ func (b *backend) snapshot(_ context.Context, id string) ([]providerprotocol.Eve
 	if s == nil {
 		return nil, nil
 	}
-	var out []providerprotocol.Event
-	for _, record := range s.retained {
-		for _, m := range record.view {
-			out = append(out, m.upserts(s)...)
-		}
-	}
+	var live []providerprotocol.Event
 	for _, m := range s.view {
-		out = append(out, m.upserts(s)...)
+		live = append(live, m.upserts(s)...)
 	}
 	if s.status != "" {
-		out = append(out, statusEvent(id, s.status))
+		live = append(live, statusEvent(id, s.status))
 	}
-	return out, nil
+	// Retained turns go newest first, whole, while the budget lasts. An
+	// omitted turn reappears through the stream when it is released.
+	budget := maxSnapshotBytes - encodedSize(live)
+	var retained [][]providerprotocol.Event
+	for i := len(s.retained) - 1; i >= 0; i-- {
+		var turn []providerprotocol.Event
+		for _, m := range s.retained[i].view {
+			turn = append(turn, m.upserts(s)...)
+		}
+		if budget -= encodedSize(turn); budget < 0 {
+			slog.Warn("Omitting older Antigravity turns from snapshot", "native_session_id", id, "turns", i+1)
+			break
+		}
+		retained = append(retained, turn)
+	}
+	var out []providerprotocol.Event
+	for i := len(retained) - 1; i >= 0; i-- {
+		out = append(out, retained[i]...)
+	}
+	return append(out, live...), nil
+}
+
+// maxSnapshotBytes bounds a snapshot's message and status events below the
+// adapter's 32 MiB response limit, leaving room for pending prompts. One live
+// turn, at most maxTextBytes of text, always fits even when every byte is
+// escaped.
+const maxSnapshotBytes = 24 << 20
+
+// encodedSize is an upper bound on the JSON encoding of events.
+func encodedSize(events []providerprotocol.Event) int {
+	n := 0
+	for _, ev := range events {
+		n += len(ev.Type) + len(ev.Properties) + 32
+	}
+	return n
 }

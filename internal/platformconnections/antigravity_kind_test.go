@@ -155,3 +155,80 @@ func TestRemovedAntigravityConnectionCanBeAddedAgain(t *testing.T) {
 		t.Fatal("superseded receipt saved a connection")
 	}
 }
+
+func TestAntigravityPathChangeKeepsOneConnectionIdentity(t *testing.T) {
+	s, _ := openStore(t)
+	initialize(t, s)
+	old := t.TempDir()
+	s.WithAntigravityDirectory(old)
+	r, err := s.Reserve(t.Context(), "antigravity", "existing", old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.SaveReservation(t.Context(), r.ID, "Antigravity", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The owner moves the standalone store. Ocman's private execution runtime
+	// is the same, so a second identity would split its managed sessions.
+	moved := t.TempDir()
+	s.WithAntigravityDirectory(moved)
+	if _, err := s.Create(t.Context(), Input{Kind: "antigravity", Name: "Second", Configuration: "existing", Directory: moved, Enabled: true}); !errors.Is(err, ErrConfigurationOwned) {
+		t.Fatalf("second Antigravity connection created: %v", err)
+	}
+	second, err := s.Reserve(t.Context(), "antigravity", "existing", moved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveReservation(t.Context(), second.ID, "Second", true); !errors.Is(err, ErrConfigurationOwned) {
+		t.Fatalf("second Antigravity setup saved: %v", err)
+	}
+	if err := s.Remove(t.Context(), c.ID); err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.Reserve(t.Context(), "antigravity", "existing", moved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := s.SaveReservation(t.Context(), again.ID, "Moved", true)
+	if err != nil || restored.ID != c.ID || restored.Directory != moved || restored.Removed {
+		t.Fatalf("re-add after a path change: %+v %v", restored, err)
+	}
+	if got, err := s.Get(t.Context(), c.ID); err != nil || got.Directory != moved {
+		t.Fatalf("restored connection kept the obsolete path: %+v %v", got, err)
+	}
+}
+
+func TestPendingAntigravitySetupFailsAfterOwnerPathChange(t *testing.T) {
+	s, _ := openStore(t)
+	initialize(t, s)
+	old := t.TempDir()
+	s.WithAntigravityDirectory(old)
+	r, err := s.Reserve(t.Context(), "antigravity", "existing", old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.WithAntigravityDirectory(t.TempDir())
+	if _, err := s.SaveReservation(t.Context(), r.ID, "Antigravity", true); !errors.Is(err, ErrSetupStale) {
+		t.Fatalf("stale receipt saved the obsolete path: %v", err)
+	}
+	collection, err := s.Read(t.Context())
+	if err != nil || len(collection.Connections) != 0 {
+		t.Fatalf("stale receipt created a connection: %+v %v", collection, err)
+	}
+
+	// A receipt saved under the old policy stays idempotent.
+	s.WithAntigravityDirectory(old)
+	saved, err := s.Reserve(t.Context(), "antigravity", "existing", old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.SaveReservation(t.Context(), saved.ID, "Antigravity", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.WithAntigravityDirectory(t.TempDir())
+	if again, err := s.SaveReservation(t.Context(), saved.ID, "Antigravity", true); err != nil || again.ID != c.ID {
+		t.Fatalf("saved receipt retry: %+v %v", again, err)
+	}
+}

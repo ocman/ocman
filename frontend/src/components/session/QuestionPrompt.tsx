@@ -45,6 +45,8 @@ export function QuestionPrompt({
   const isStepped = totalSteps > 1;
   const currentQ = question.questions[currentStep];
   const isMulti = !!currentQ?.multiple;
+  // Free text is allowed unless the source explicitly disallows it.
+  const allowCustom = currentQ?.custom !== false;
 
   const isStepAnswered = useCallback((qi: number) => {
     const q = question.questions[qi];
@@ -162,7 +164,8 @@ export function QuestionPrompt({
 
   const moveFocus = useCallback((direction: 1 | -1) => {
     if (!currentQ) return;
-    const rows: number[] = [...currentQ.options.map((_, i) => i), CUSTOM_ROW];
+    const rows: number[] = currentQ.options.map((_, i) => i);
+    if (allowCustom) rows.push(CUSTOM_ROW);
     const currentIdx = rows.indexOf(focusedRow);
     const nextIdx = (currentIdx + direction + rows.length) % rows.length;
     const next = rows[nextIdx];
@@ -176,7 +179,7 @@ export function QuestionPrompt({
       }
       wrapRef.current?.focus();
     }
-  }, [currentQ, focusedRow]);
+  }, [allowCustom, currentQ, focusedRow]);
 
   const handleKeyDown = useCallback((e: KeyEvent) => {
     if (disabled || wasHandledByPrompt(e)) return;
@@ -341,27 +344,29 @@ export function QuestionPrompt({
               </button>
             );
           })}
-          <div
-            className={`oc-question-opt-custom${customTexts[currentStep]?.trim() ? ' oc-question-opt-custom-active' : ''}${focusedRow === CUSTOM_ROW ? ' oc-question-opt-focused' : ''}`}
-          >
-            <span className="oc-question-opt-num" aria-hidden="true">
-              {isMulti ? '[ ]' : `${currentQ.options.length + 1}.`}
-            </span>
-            <input
-              ref={customInputRef}
-              type="text"
-              className="oc-question-inline-input"
-              placeholder="Type your own answer"
-              value={customTexts[currentStep] || ''}
-              onChange={(e) => setCustomTexts(prev => ({ ...prev, [currentStep]: e.target.value }))}
-              onFocus={() => {
-                setFocusedRow(CUSTOM_ROW);
-                setSelectedIndices(prev => ({ ...prev, [currentStep]: null }));
-                setMultiSelected(prev => (prev[currentStep]?.length ? { ...prev, [currentStep]: [] } : prev));
-              }}
-              disabled={disabled}
-            />
-          </div>
+          {allowCustom && (
+            <div
+              className={`oc-question-opt-custom${customTexts[currentStep]?.trim() ? ' oc-question-opt-custom-active' : ''}${focusedRow === CUSTOM_ROW ? ' oc-question-opt-focused' : ''}`}
+            >
+              <span className="oc-question-opt-num" aria-hidden="true">
+                {isMulti ? '[ ]' : `${currentQ.options.length + 1}.`}
+              </span>
+              <input
+                ref={customInputRef}
+                type="text"
+                className="oc-question-inline-input"
+                placeholder="Type your own answer"
+                value={customTexts[currentStep] || ''}
+                onChange={(e) => setCustomTexts(prev => ({ ...prev, [currentStep]: e.target.value }))}
+                onFocus={() => {
+                  setFocusedRow(CUSTOM_ROW);
+                  setSelectedIndices(prev => ({ ...prev, [currentStep]: null }));
+                  setMultiSelected(prev => (prev[currentStep]?.length ? { ...prev, [currentStep]: [] } : prev));
+                }}
+                disabled={disabled}
+              />
+            </div>
+          )}
         </div>
         <div className="oc-question-box-actions">
           {isStepped && currentStep > 0 && (

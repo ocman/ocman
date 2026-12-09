@@ -27,11 +27,14 @@ func selectedPlatforms(value, knownNames string) (map[string]bool, error) {
 	return enabled, nil
 }
 
-func (f connectionFactory) buildCollection(ctx context.Context, store *platformconnections.Store) ([]platforms.Integration, []platforms.ID, error) {
+// buildCollection records each enabled connection that failed to build, so
+// inspection can report why it is unbound instead of probing prerequisites.
+func (f *connectionFactory) buildCollection(ctx context.Context, store *platformconnections.Store) ([]platforms.Integration, []platforms.ID, error) {
 	collection, err := store.Read(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
+	f.buildErrors = map[string]error{}
 	var integrations []platforms.Integration
 	var keys []platforms.ID
 	for _, c := range collection.Connections {
@@ -41,6 +44,7 @@ func (f connectionFactory) buildCollection(ctx context.Context, store *platformc
 		p, err := f.build(ctx, c)
 		if err != nil {
 			log.WithError(err).WithField("connection", c.ID).Warn("connection unavailable at startup")
+			f.buildErrors[c.ID] = err
 			continue
 		}
 		integrations = append(integrations, p)

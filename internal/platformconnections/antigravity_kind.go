@@ -26,6 +26,9 @@ func migrateAntigravityKind(tx *sql.Tx) error {
 		ALTER TABLE platform_connection_next RENAME TO platform_connection;
 		CREATE UNIQUE INDEX platform_connection_native_directory ON platform_connection(kind,native_directory)
 			WHERE kind IN ('claudecode','codex','antigravity') AND native_directory<>'';
+		-- agy cannot pin an account and Ocman's private Antigravity runtime is
+		-- owner-wide, so even a moved native store is the same identity.
+		CREATE UNIQUE INDEX platform_connection_antigravity_owner ON platform_connection(kind) WHERE kind='antigravity';
 		CREATE TRIGGER platform_connection_native_identity_required BEFORE INSERT ON platform_connection
 		WHEN NEW.kind IN ('claudecode','codex','antigravity') AND NEW.directory<>'' AND NEW.native_directory=''
 		BEGIN SELECT RAISE(ABORT,'native configuration physical identity is required'); END;

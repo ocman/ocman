@@ -4,9 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 )
+
+// ErrSetupStale rejects a pending receipt that no longer matches the owner's
+// current configuration policy, such as a moved Antigravity store.
+var ErrSetupStale = fmt.Errorf("%w: the owner's configuration changed after setup started; restart setup", ErrInvalid)
 
 // Reservation pins the owner's configuration choice through setup retries and
 // restart. It is not an account observation or execution authorization.
@@ -90,6 +95,11 @@ func (s *Store) SaveReservation(ctx context.Context, id, name string, enabled bo
 		}
 		return c, err
 	}
+	// The receipt was valid when reserved, but owner policy may have changed
+	// since, including across restart. Never persist an obsolete path.
+	if _, err := s.validate(Input{Kind: r.Kind, Name: name, Configuration: r.Configuration, Directory: r.Directory}, false); err != nil {
+		return Connection{}, ErrSetupStale
+	}
 	c := Connection{ID: r.ConnectionID, Kind: r.Kind, Name: name, Configuration: r.Configuration, Directory: r.Directory, Enabled: enabled}
 	nativeDirectory, err := canonicalConfiguration(c.Kind, c.Directory)
 	if err != nil {
@@ -117,13 +127,15 @@ func (s *Store) SaveReservation(ctx context.Context, id, name string, enabled bo
 // restoreAntigravity re-adds a removed Antigravity connection under its
 // retained identity. agy cannot pin an account, so the owner's native store is
 // always the same sign-in and history source; a new identity could never bind
-// that source. The receipt adopts the retained ID so retries return it, and a
-// superseded receipt takes the unused one.
+// that source. Ocman's private execution runtime is owner-wide too, so the
+// identity survives a moved native store and adopts the current path. The
+// receipt adopts the retained ID so retries return it, and a superseded
+// receipt takes the unused one.
 func restoreAntigravity(ctx context.Context, tx *sql.Tx, r Reservation, nativeDirectory, name string, enabled bool) (Connection, bool, error) {
 	if r.Kind != "antigravity" {
 		return Connection{}, false, nil
 	}
-	c, err := scan(tx.QueryRowContext(ctx, `SELECT `+columns+` FROM platform_connection WHERE kind=? AND native_directory=? AND removed=1`, r.Kind, nativeDirectory))
+	c, err := scan(tx.QueryRowContext(ctx, `SELECT `+columns+` FROM platform_connection WHERE kind=? AND removed=1`, r.Kind))
 	if errors.Is(err, ErrNotFound) {
 		return Connection{}, false, nil
 	}
@@ -142,9 +154,10 @@ func restoreAntigravity(ctx context.Context, tx *sql.Tx, r Reservation, nativeDi
 			return Connection{}, false, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE platform_connection SET removed=0,enabled=?,name=? WHERE id=?`, enabled, name, c.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE platform_connection SET removed=0,enabled=?,name=?,directory=?,native_directory=? WHERE id=?`,
+		enabled, name, r.Directory, nativeDirectory, c.ID); err != nil {
 		return Connection{}, false, err
 	}
-	c.Name, c.Enabled, c.Removed = name, enabled, false
+	c.Name, c.Enabled, c.Removed, c.Directory = name, enabled, false, r.Directory
 	return c, true, nil
 }

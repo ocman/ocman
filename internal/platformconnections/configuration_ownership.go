@@ -46,7 +46,14 @@ func canonicalConfiguration(kind, directory string) (string, error) {
 }
 
 func configurationWriteError(err error) error {
-	if err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed: platform_connection.kind, platform_connection.native_directory") {
+	if err == nil {
+		return nil
+	}
+	// Both the physical-store index and the kind-only owner-wide Antigravity
+	// index start with this column list.
+	const unique = "UNIQUE constraint failed: platform_connection.kind"
+	if _, rest, ok := strings.Cut(err.Error(), unique); ok && (rest == "" || strings.HasPrefix(rest, " ") ||
+		strings.HasPrefix(rest, ", platform_connection.native_directory")) {
 		return ErrConfigurationOwned
 	}
 	return err

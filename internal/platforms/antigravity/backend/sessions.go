@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -154,7 +155,7 @@ func (b *backend) create(ctx context.Context, req platforms.CreateSessionRequest
 	if !validID(id) {
 		return nil, errors.New("invalid native conversation ID returned by Antigravity")
 	}
-	s.client = client
+	s.client, s.used = client, time.Now()
 	b.mu.Lock()
 	s.id = id
 	b.mu.Unlock()
@@ -165,6 +166,7 @@ func (b *backend) create(ctx context.Context, req platforms.CreateSessionRequest
 	b.sessions[id] = s
 	b.mu.Unlock()
 	keep = true
+	b.reapClients(time.Now())
 	return &platforms.CreateSessionResponse{ID: id}, nil
 }
 
@@ -174,6 +176,9 @@ func (b *backend) ensureClient(ctx context.Context, s *session) (*acpexec.Client
 		case <-c.Done():
 			_ = c.Close()
 		default:
+			b.mu.Lock()
+			s.used = time.Now()
+			b.mu.Unlock()
 			return c, nil
 		}
 	}
@@ -187,8 +192,9 @@ func (b *backend) ensureClient(ctx context.Context, s *session) (*acpexec.Client
 		return nil, fmt.Errorf("resuming Antigravity session: %w", err)
 	}
 	b.mu.Lock()
-	s.client = c
+	s.client, s.used = c, time.Now()
 	b.mu.Unlock()
+	b.reapClients(time.Now())
 	return c, nil
 }
 
@@ -271,7 +277,11 @@ func (b *backend) route(ctx context.Context, r *http.Request) (any, error) {
 		if err := providersupervisor.Decode(r, &req); err != nil {
 			return nil, err
 		}
-		return nil, b.confirmHistory(ctx, s, req)
+		if err := b.confirmHistory(ctx, s, req); err != nil {
+			return nil, err
+		}
+		b.completeAck(ctx, s)
+		return nil, nil
 	}
 	return nil, platforms.ErrUnsupported
 }
@@ -293,4 +303,77 @@ func (b *backend) lifecycle(s *session) platforms.SessionLifecycle {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return s.lifecycle()
+}
+
+// Each resident session holds an agy child. Idle children stop after
+// clientIdleTimeout, or least recently used first beyond maxResidentClients.
+// A stopped session keeps its binding and resumes on its next send.
+const (
+	clientIdleTimeout  = 10 * time.Minute
+	maxResidentClients = 8
+)
+
+func (b *backend) reapClients(now time.Time) {
+	b.mu.Lock()
+	resident := 0
+	var idle []*session
+	for _, s := range b.sessions {
+		if s.client == nil {
+			continue
+		}
+		resident++
+		if b.busyLocked(s) {
+			s.used = now
+		} else {
+			idle = append(idle, s)
+		}
+	}
+	slices.SortFunc(idle, func(x, y *session) int { return x.used.Compare(y.used) })
+	b.mu.Unlock()
+	excess := resident - maxResidentClients
+	for _, s := range idle {
+		if excess <= 0 && now.Sub(b.lastUsed(s)) < clientIdleTimeout {
+			continue
+		}
+		if c := b.unbindIdle(s); c != nil {
+			_ = c.Close()
+			excess--
+		}
+	}
+}
+
+// busyLocked reports whether s has a turn or an unresolved prompt.
+func (b *backend) busyLocked(s *session) bool {
+	if s.turn != nil {
+		return true
+	}
+	for _, p := range b.prompts {
+		if p.session == s.id {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *backend) lastUsed(s *session) time.Time {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return s.used
+}
+
+// unbindIdle detaches the child of a session that no send, abort or turn
+// holds.
+func (b *backend) unbindIdle(s *session) *acpexec.Client {
+	if !s.op.TryLock() {
+		return nil
+	}
+	defer s.op.Unlock()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.busyLocked(s) {
+		return nil
+	}
+	c := s.client
+	s.client = nil
+	return c
 }

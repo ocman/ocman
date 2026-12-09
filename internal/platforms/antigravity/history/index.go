@@ -23,7 +23,8 @@ const platformID = "antigravity"
 // Index is bound to a native application data directory, not a running
 // Antigravity process. The directory need not exist before first use.
 type Index struct {
-	root string
+	root    string
+	summary summaryCache
 }
 
 var _ platforms.SessionIdentityProbe = (*Index)(nil)
@@ -66,7 +67,7 @@ func (i *Index) HistoryInventory(ctx context.Context) ([]db.HistoryEntry, error)
 		return nil, indexError(err)
 	}
 	defer root.Close()
-	conn, cleanup, err := openSummary(ctx, root)
+	conn, cleanup, err := i.openSummary(ctx, root)
 	if err != nil {
 		return nil, indexError(err)
 	}
@@ -107,12 +108,12 @@ func (i *Index) SessionIdentityMetadata(ctx context.Context, id string) (*db.Ses
 		return nil, indexError(err)
 	}
 	defer root.Close()
-	session, _, err := readMetadata(ctx, root, id)
+	session, _, err := i.readMetadata(ctx, root, id)
 	return session, err
 }
 
-func readMetadata(ctx context.Context, root *os.Root, id string) (*db.Session, string, error) {
-	conn, cleanup, err := openSummary(ctx, root)
+func (i *Index) readMetadata(ctx context.Context, root *os.Root, id string) (*db.Session, string, error) {
+	conn, cleanup, err := i.openSummary(ctx, root)
 	if err != nil {
 		return nil, "", indexError(err)
 	}

@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -37,6 +39,7 @@ type backend struct {
 	history interface {
 		HistorySnapshot(context.Context, string) (*db.HistorySnapshot, error)
 	}
+	index    io.Closer // the history index's private summary copy
 	bindings string
 	mu       sync.Mutex // acquired after the supervisor publishing lock, never before
 	closing  bool
@@ -46,18 +49,20 @@ type backend struct {
 }
 
 type session struct {
-	id, dir  string
-	created  int64
-	op       sync.Mutex      // serializes admission, load and abort
-	ack      sync.Mutex      // fences acknowledgments against publishing idle
-	client   *acpexec.Client // assignment holds op and mu once published; shutdown reads under mu
-	turn     *turn           // guarded by backend.mu
-	status   db.SessionStatus
-	view     []messageView
-	latest   messageView
-	fresh    bool // true only for a native allocation in this process
-	retained []settledTurn
-	receipt  providerprotocol.HistoryConfirmation
+	id, dir     string
+	created     int64
+	op          sync.Mutex      // serializes admission, load and abort
+	ack         sync.Mutex      // fences acknowledgments against publishing idle
+	deferredAck uint64          // refused acknowledgment to complete once released, guarded by ack
+	client      *acpexec.Client // assignment holds op and mu once published; shutdown reads under mu
+	used        time.Time       // last observed activity of client, guarded by backend.mu
+	turn        *turn           // guarded by backend.mu
+	status      db.SessionStatus
+	view        []messageView
+	latest      messageView
+	fresh       bool // true only for a native allocation in this process
+	retained    []settledTurn
+	receipt     providerprotocol.HistoryConfirmation
 }
 
 // Run serves a private Unix socket until ctx is cancelled. Listing and probing
@@ -93,6 +98,12 @@ func open(ctx context.Context, opts Options) (*backend, *os.File, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	opened := false
+	defer func() {
+		if !opened {
+			_ = index.Close()
+		}
+	}()
 	bindings, err := bindingDirectory(opts.StateDir, opts.Root)
 	if err != nil {
 		return nil, nil, err
@@ -108,7 +119,7 @@ func open(ctx context.Context, opts Options) (*backend, *os.File, error) {
 		_ = lock.Close()
 		return nil, nil, fmt.Errorf("locking Antigravity supervisor bindings: %w", err)
 	}
-	b := &backend{ctx: ctx, opts: opts, history: index, bindings: bindings,
+	b := &backend{ctx: ctx, opts: opts, history: index, index: index, bindings: bindings,
 		sessions: map[string]*session{}, prompts: map[string]*interaction{}}
 	err = b.restore()
 	if err == nil {
@@ -124,6 +135,7 @@ func open(ctx context.Context, opts Options) (*backend, *os.File, error) {
 		_ = lock.Close()
 		return nil, nil, err
 	}
+	opened = true
 	return b, lock, nil
 }
 
@@ -155,6 +167,9 @@ func (b *backend) stop() {
 		if s.client != nil {
 			_ = s.client.Close()
 		}
+	}
+	if err := b.index.Close(); err != nil {
+		slog.Warn("Removing Antigravity summary index copy", "error", err)
 	}
 }
 

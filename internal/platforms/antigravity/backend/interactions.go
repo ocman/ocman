@@ -3,10 +3,8 @@ package backend
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"sync"
-	"time"
 
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/google/uuid"
@@ -72,11 +70,15 @@ func (b *backend) pending(sessionID string, questions bool) []platforms.LiveProm
 	return out
 }
 
+// finishInteractions cancels the turn's pending prompts, retrying
+// cancellations the spool did not commit. It reports false when the backend
+// is stopping.
 func (b *backend) finishInteractions(t *turn) bool {
 	t.interactions.Lock()
 	t.cancel()
 	t.interactions.Unlock()
-	for b.ctx.Err() == nil {
+	var retry *retrier
+	for {
 		b.mu.Lock()
 		var pending []*interaction
 		for _, p := range b.prompts {
@@ -86,21 +88,22 @@ func (b *backend) finishInteractions(t *turn) bool {
 		}
 		b.mu.Unlock()
 		if len(pending) == 0 {
-			return true
+			return b.ctx.Err() == nil
 		}
+		var err error
 		for _, p := range pending {
-			if err := b.resolveInteraction(p, "cancelled", nil); err != nil {
-				slog.Error("Persisting Antigravity prompt cancellation", "native_session_id", p.session, "prompt_id", p.id, "error", err)
-			}
+			err = errors.Join(err, b.resolveInteraction(p, "cancelled", nil))
 		}
-		timer := time.NewTimer(200 * time.Millisecond)
-		select {
-		case <-timer.C:
-		case <-b.ctx.Done():
-			timer.Stop()
+		if err == nil {
+			continue
+		}
+		if retry == nil {
+			retry = b.retrier(pending[0].session, "prompt cancellation")
+		}
+		if !retry.failed(err) {
+			return false
 		}
 	}
-	return false
 }
 
 func (b *backend) resolveInteraction(p *interaction, decision string, answers [][]string) error {

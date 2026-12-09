@@ -44,6 +44,16 @@ func createNativeIndex(t *testing.T, root string) *sql.DB {
 	return db
 }
 
+func openIndex(t *testing.T, root string) *antigravityhistory.Index {
+	t.Helper()
+	r, err := antigravityhistory.NewIndex(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	return r
+}
+
 const rootID = "bc587aa5-f234-4b1e-9d04-3a1f8c2b9e41"
 
 func insertSummary(t *testing.T, conn *sql.DB, title string) {
@@ -62,10 +72,7 @@ func TestDiscoversNativeConversations(t *testing.T) {
 		(?, '', 'Child preview', '2026-12-08 15:47:29+00:00', '["file:///workspace/my%20project"]', ?, '0001-01-01 00:00:00+00:00')`, rootID, childID, rootID); err != nil {
 		t.Fatal(err)
 	}
-	r, err := antigravityhistory.NewIndex(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := openIndex(t, root)
 	identity, err := r.HistoryIdentity(t.Context())
 	if err != nil || identity.Platform != "antigravity" || filepath.Base(identity.SourceKey) != "native # store" {
 		t.Fatalf("identity = %+v, %v", identity, err)
@@ -85,10 +92,7 @@ func TestDiscoversNativeConversations(t *testing.T) {
 
 func TestIndexBecomesAvailableWhenStoreIsCreated(t *testing.T) {
 	root := filepath.Join(t.TempDir(), ".gemini", "antigravity-cli")
-	r, err := antigravityhistory.NewIndex(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := openIndex(t, root)
 	before, err := r.HistoryIdentity(t.Context())
 	if err != nil || r.Available() {
 		t.Fatalf("before store creation: identity = %+v, %v; available = %v", before, err, r.Available())
@@ -118,10 +122,7 @@ func TestSummaryIndexReadsCommittedWAL(t *testing.T) {
 		t.Fatalf("setting WAL journal mode: %q, %v", mode, err)
 	}
 	insertSummary(t, conn, "Committed in WAL")
-	r, err := antigravityhistory.NewIndex(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := openIndex(t, root)
 	entries, err := r.HistoryInventory(t.Context())
 	if err != nil || len(entries) != 1 || entries[0].ID != rootID {
 		t.Fatalf("WAL inventory = %+v, %v", entries, err)
@@ -135,10 +136,7 @@ func TestSummaryIndexReadsCommittedWAL(t *testing.T) {
 func TestSummaryIndexDoesNotReadUncommittedRollbackTransaction(t *testing.T) {
 	root, conn := nativeIndex(t)
 	insertSummary(t, conn, "Committed title")
-	r, err := antigravityhistory.NewIndex(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := openIndex(t, root)
 	tx, err := conn.Begin()
 	if err != nil {
 		t.Fatal(err)
@@ -165,10 +163,8 @@ func TestRefusesUnsafeSummaryFiles(t *testing.T) {
 	for _, kind := range []string{"symlink", "FIFO", "WAL symlink", "root later symlinked"} {
 		t.Run(kind, func(t *testing.T) {
 			root := filepath.Join(t.TempDir(), "root")
-			r, err := antigravityhistory.NewIndex(root)
-			if err != nil {
-				t.Fatal(err)
-			}
+			r := openIndex(t, root)
+			var err error
 			if kind == "root later symlinked" {
 				err = os.Symlink(outside, root)
 			} else {
@@ -198,10 +194,7 @@ func TestRefusesUnsafeSummaryFiles(t *testing.T) {
 
 func TestUnavailableIndexDoesNotBecomeEmptyInventory(t *testing.T) {
 	root := t.TempDir()
-	r, err := antigravityhistory.NewIndex(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := openIndex(t, root)
 	if entries, err := r.HistoryInventory(t.Context()); !errors.Is(err, platforms.ErrHistoryUnavailable) || entries != nil {
 		t.Fatalf("inventory = %+v, %v", entries, err)
 	}

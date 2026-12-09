@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -117,5 +119,45 @@ func TestConnectionConfigurationsOfferOnlyTheCurrentAntigravitySignIn(t *testing
 	}
 	if _, err := store.Reserve(t.Context(), antigravity.ID, "isolated", native); !errors.Is(err, platformconnections.ErrInvalid) {
 		t.Fatalf("startup store accepted a separate Antigravity account: %v", err)
+	}
+}
+
+func TestUnboundEnabledAntigravityIsNotReadyDespitePrerequisites(t *testing.T) {
+	bin := t.TempDir()
+	for name, script := range map[string]string{"agy": "#!/bin/sh\necho 1.5.25\n", "tmux": "#!/bin/sh\n"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	core := statetest.Open(t, platformconnections.Schema)
+	native := t.TempDir()
+	store := platformconnections.New(core).WithAntigravityDirectory(native)
+	if _, err := store.Initialize(t.Context(), platformconnections.Seed{}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := store.Create(t.Context(), platformconnections.Input{Kind: "antigravity", Name: "Antigravity", Configuration: "existing", Directory: native, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := newManagedAntigravity
+	t.Cleanup(func() { newManagedAntigravity = previous })
+	newManagedAntigravity = func(context.Context, antigravity.Config) (*antigravity.Platform, error) {
+		return nil, errors.New("private runtime must not use a symlink")
+	}
+	f := connectionFactory{state: core, dataDir: testutil.ShortTempDir(t, "agc-")}
+	integrations, keys, err := f.buildCollection(t.Context(), store)
+	if err != nil || len(integrations) != 0 {
+		t.Fatalf("failed build composed: %v %v", integrations, err)
+	}
+	lifecycle := connectionLifecycle(f, platformconnections.NewRouter(store), keys, integrations)
+	check, err := lifecycle.Inspect(t.Context(), c)
+	if err != nil || check.Status == "ready" || !strings.Contains(check.Instructions, "symlink") {
+		t.Fatalf("failed build qualified as ready: %+v %v", check, err)
+	}
+	// An unsaved setup inspection still reports prerequisite readiness.
+	c.Enabled = false
+	if check, err := lifecycle.Inspect(t.Context(), c); err != nil || check.Status != "ready" {
+		t.Fatalf("setup inspection: %+v %v", check, err)
 	}
 }

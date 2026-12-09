@@ -11,7 +11,6 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/ocman/ocman/internal/platforms"
-	antigravityhistory "github.com/ocman/ocman/internal/platforms/antigravity/history"
 )
 
 func TestReadsExternalConversationTranscript(t *testing.T) {
@@ -21,10 +20,7 @@ func TestReadsExternalConversationTranscript(t *testing.T) {
 		(?, 'Terminal session', '', '2026-12-08 15:46:28.242751+00:00', '["file:///workspace"]', '', '2026-12-08 15:46:28+00:00')`, id); err != nil {
 		t.Fatal(err)
 	}
-	r, err := antigravityhistory.NewIndex(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := openIndex(t, root)
 	missing, err := r.HistorySnapshot(t.Context(), id)
 	if err != nil || !missing.Partial || len(missing.Messages) != 0 {
 		t.Fatalf("missing transcript = %+v, %v", missing, err)

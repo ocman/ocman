@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/ocman/ocman/internal/db"
 	_ "modernc.org/sqlite"
@@ -15,37 +16,143 @@ import (
 
 const summaryPath = "conversation_summaries.db"
 
+// summaryCache keeps one private copy of the summary index per store, so
+// backfilling N conversations does not copy the index N times. A copy is
+// reused only while the source files still have the fingerprints it was taken
+// at; readers hold a reference, and a replaced copy is removed after its last
+// reader releases it.
+type summaryCache struct {
+	mu      sync.Mutex
+	current *summaryView
+	closed  bool
+}
+
+type summaryView struct {
+	key  [2]fingerprint
+	dir  string
+	conn *sql.DB
+	refs int
+	// stale views are removed once refs reaches zero.
+	stale bool
+}
+
+var summaryPaths = [...]string{summaryPath, summaryPath + "-wal"}
+
+// Close removes the private summary copy. Later reads still work but no
+// longer keep a copy between calls.
+func (i *Index) Close() error {
+	c := &i.summary
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closed = true
+	c.retire(c.current)
+	c.current = nil
+	return nil
+}
+
+func (i *Index) openSummary(ctx context.Context, root *os.Root) (*sql.DB, func(), error) {
+	c := &i.summary
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if view := c.current; view != nil {
+		key, err := summaryFingerprints(root)
+		if err == nil && key == view.key {
+			return view.conn, c.acquire(view), nil
+		}
+		c.retire(view)
+		c.current = nil
+	}
+	view, err := copySummary(ctx, root)
+	if err != nil {
+		return nil, nil, err
+	}
+	if c.closed {
+		view.stale = true
+	} else {
+		c.current = view
+	}
+	return view.conn, c.acquire(view), nil
+}
+
+func (c *summaryCache) acquire(view *summaryView) func() {
+	view.refs++
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			view.refs--
+			if view.stale && view.refs == 0 {
+				view.remove()
+			}
+		})
+	}
+}
+
+func (c *summaryCache) retire(view *summaryView) {
+	if view == nil {
+		return
+	}
+	view.stale = true
+	if view.refs == 0 {
+		view.remove()
+	}
+}
+
+func (v *summaryView) remove() {
+	_ = v.conn.Close()
+	_ = os.RemoveAll(v.dir)
+}
+
+// summaryFingerprints validates a cached copy with the same checks a new copy
+// passes: no rollback journal, and unchanged index and WAL files.
+func summaryFingerprints(root *os.Root) ([2]fingerprint, error) {
+	var key [2]fingerprint
+	if err := checkRollbackJournal(root); err != nil {
+		return key, err
+	}
+	file, fp, err := openRegular(root, summaryPath)
+	if err != nil {
+		return key, err
+	}
+	_ = file.Close()
+	key[0] = fp
+	if key[1], err = fileFingerprint(root, summaryPaths[1]); err != nil {
+		return key, err
+	}
+	return key, checkRollbackJournal(root)
+}
+
 // SQLite opens its own path and sidecars, so passing it the native path would
 // bypass os.Root. Copy only confined regular files into a private directory,
 // and reject the copy if any file changed while it was being taken. Include
 // the WAL for committed pages SQLite has not yet written to the main file.
 // SQLite can rebuild its shared-memory index in the private directory.
-func openSummary(ctx context.Context, root *os.Root) (*sql.DB, func(), error) {
+func copySummary(ctx context.Context, root *os.Root) (*summaryView, error) {
 	// Fail closed during rollback-journal writes. A rollback journal can also
 	// name a super-journal outside the copy, so never pass it to SQLite.
 	if err := checkRollbackJournal(root); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	paths := [...]string{summaryPath, summaryPath + "-wal"}
-	var files [len(paths)]*os.File
-	var before [len(paths)]fingerprint
-	for n, path := range paths {
+	var files [len(summaryPaths)]*os.File
+	var before [len(summaryPaths)]fingerprint
+	for n, path := range summaryPaths {
 		file, fp, err := openRegular(root, path)
 		if n != 0 && errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		defer file.Close()
 		files[n], before[n] = file, fp
 	}
 	if err := checkRollbackJournal(root); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	dir, err := os.MkdirTemp("", "ocman-antigravity-index-")
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	keep := false
 	defer func() {
@@ -57,26 +164,23 @@ func openSummary(ctx context.Context, root *os.Root) (*sql.DB, func(), error) {
 		if file == nil {
 			continue
 		}
-		if err := copySummaryFile(ctx, filepath.Join(dir, paths[n]), file, before[n].size); err != nil {
-			return nil, nil, err
+		if err := copySummaryFile(ctx, filepath.Join(dir, summaryPaths[n]), file, before[n].size); err != nil {
+			return nil, err
 		}
 	}
-	for n, path := range paths {
+	for n, path := range summaryPaths {
 		after, err := fileFingerprint(root, path)
 		if err != nil || after != before[n] {
-			return nil, nil, db.ErrHistoryChanged
+			return nil, db.ErrHistoryChanged
 		}
 	}
-	u := url.URL{Scheme: "file", Path: filepath.Join(dir, summaryPath), RawQuery: "mode=ro&_pragma=query_only(1)&_pragma=trusted_schema(0)"}
+	u := url.URL{Scheme: "file", Path: filepath.Join(dir, summaryPath), RawQuery: "mode=ro&_pragma=query_only(1)&_pragma=trusted_schema(0)&_pragma=busy_timeout(10000)"}
 	conn, err := sql.Open("sqlite", u.String())
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	keep = true
-	return conn, func() {
-		_ = conn.Close()
-		_ = os.RemoveAll(dir)
-	}, nil
+	return &summaryView{key: before, dir: dir, conn: conn}, nil
 }
 
 func checkRollbackJournal(root *os.Root) error {

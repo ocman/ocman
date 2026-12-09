@@ -10,6 +10,9 @@ import (
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 )
 
+// skipLabel is the option that leaves an optional form field unset.
+const skipLabel = "Leave unset"
+
 type formField struct {
 	key, title, description string
 	choices                 map[string]any
@@ -87,6 +90,9 @@ func formFields(schema acp.UnstableElicitationSchema) ([]formField, error) {
 		default:
 			return nil, platforms.ErrUnsupported
 		}
+		if _, ambiguous := f.choices[skipLabel]; ambiguous && !f.required {
+			return nil, platforms.ErrUnsupported
+		}
 		fields = append(fields, f)
 	}
 	return fields, nil
@@ -103,12 +109,18 @@ func (b *backend) elicit(ctx context.Context, s *session, req acpexec.Elicitatio
 	}
 	questions := make([]map[string]any, 0, len(fields))
 	for _, field := range fields {
-		options := make([]map[string]string, 0, len(field.labels))
+		options := make([]map[string]string, 0, len(field.labels)+1)
 		for _, label := range field.labels {
 			options = append(options, map[string]string{"label": label, "description": ""})
 		}
-		questions = append(questions, map[string]any{"question": field.title, "header": field.description, "options": options,
-			"multiple": false, "custom": len(options) == 0})
+		// Answering every question is required, so optional fields offer an
+		// explicit way to leave them unset. Only open fields take free text.
+		open := len(options) == 0
+		if !field.required {
+			options = append(options, map[string]string{"label": skipLabel, "description": "Leave this field unset"})
+		}
+		questions = append(questions, map[string]any{"question": formQuestion(req.Form.Message, field), "header": field.title,
+			"options": options, "multiple": false, "custom": open})
 	}
 	p := &interaction{kind: "question", props: map[string]any{"questions": questions, "tool": map[string]any{"callID": req.ToolCallID}}}
 	p.resolve = func(decision string, answers [][]string) (any, error) {
@@ -121,7 +133,7 @@ func (b *backend) elicit(ctx context.Context, s *session, req acpexec.Elicitatio
 		content := map[string]any{}
 		for i, f := range fields {
 			answer := answers[i]
-			if len(answer) == 0 && !f.required {
+			if !f.required && (len(answer) == 0 || len(answer) == 1 && answer[0] == skipLabel) {
 				continue
 			}
 			if len(answer) != 1 {
@@ -144,4 +156,17 @@ func (b *backend) elicit(ctx context.Context, s *session, req acpexec.Elicitatio
 		return cancelled, err
 	}
 	return response.(acp.UnstableCreateElicitationResponse), err
+}
+
+// formQuestion shows the form's message with each field, since the question
+// prompt presents fields one at a time.
+func formQuestion(message string, f formField) string {
+	text := f.title
+	if f.description != "" {
+		text += ": " + f.description
+	}
+	if message != "" {
+		text = message + "\n\n" + text
+	}
+	return text
 }

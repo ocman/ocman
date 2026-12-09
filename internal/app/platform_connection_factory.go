@@ -29,6 +29,7 @@ type connectionFactory struct {
 	dataDir, mcpAddr, openCodeDB string
 	legacyAuth                   ocapi.Auth
 	blockedKinds                 map[string]bool
+	buildErrors                  map[string]error
 	runtimeBuilder               func(ocruntime.NativeConnectionConfig, ocapi.Auth) (ocruntime.Runtime, error)
 	adapterBuilder               func(platformconnections.Connection, opencode.ConnectionConfig) (*opencode.Adapter, error)
 }

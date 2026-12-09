@@ -34,7 +34,8 @@ type QuestionItem struct {
 	Header   string           `json:"header"`
 	Options  []QuestionOption `json:"options"`
 	Multiple bool             `json:"multiple,omitempty"`
-	Custom   bool             `json:"custom,omitempty"`
+	// Custom is nil when the source did not say; consumers then allow free text.
+	Custom *bool `json:"custom,omitempty"`
 }
 
 type QuestionOption struct {

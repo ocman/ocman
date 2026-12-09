@@ -119,13 +119,19 @@ func applySession(ctx context.Context, tx *sql.Tx, batch Batch, result *CommitRe
 		return ErrConflict
 	}
 	result.Revision = revision + 1
+	// A partial snapshot may omit or late-bind creation time, so it can only
+	// fill an unknown value or move a known one earlier.
 	_, err = tx.ExecContext(ctx, `INSERT INTO session(instance_id,id,title,directory,created_at,updated_at,source_deleted,revision,extensions,parent_id,project_id,read_format,is_subagent)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(instance_id,id) DO UPDATE SET
-		title=excluded.title,directory=excluded.directory,created_at=excluded.created_at,updated_at=excluded.updated_at,
+		title=excluded.title,directory=excluded.directory,
+		created_at=CASE WHEN ? OR session.created_at=0 THEN excluded.created_at
+			WHEN excluded.created_at=0 THEN session.created_at
+			ELSE MIN(session.created_at,excluded.created_at) END,
+		updated_at=excluded.updated_at,
 		source_deleted=excluded.source_deleted,revision=excluded.revision,extensions=excluded.extensions,
 		parent_id=excluded.parent_id,project_id=excluded.project_id,read_format=excluded.read_format,is_subagent=excluded.is_subagent`,
 		s.InstanceID, s.SessionID, s.Title, s.Directory, s.CreatedAt, s.UpdatedAt, s.SourceDeleted, result.Revision, jsonValue(s.Extensions),
-		s.ParentID, s.ProjectID, s.ReadFormat, s.Subagent)
+		s.ParentID, s.ProjectID, s.ReadFormat, s.Subagent, batch.Complete)
 	return err
 }
 

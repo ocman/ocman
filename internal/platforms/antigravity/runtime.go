@@ -297,6 +297,15 @@ func (p *Platform) execute(ctx context.Context, fn func(*provider.Adapter) error
 }
 
 func (p *Platform) Close() {
+	p.closeRuntime()
+	// History reads may still run after Close; they only stop caching copies.
+	_ = p.external.Close()
+	if p.owned != nil {
+		_ = p.owned.Close()
+	}
+}
+
+func (p *Platform) closeRuntime() {
 	r := p.runtime
 	if r == nil {
 		return

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,13 +31,32 @@ func serveTestSupervisor(t *testing.T, p *Platform, hello func()) string {
 
 func serveTestSupervisorWith(t *testing.T, p *Platform, hello func(), sent chan<- struct{}) string {
 	t.Helper()
-	listen, err := net.Listen("unix", filepath.Join(testutil.ShortTempDir(t, "agl-"), "s"))
+	return serveTestSupervisorOn(t, p, filepath.Join(testutil.ShortTempDir(t, "agl-"), "s"), hello, sent, nil)
+}
+
+func serveTestSupervisorOn(t *testing.T, p *Platform, socket string, hello func(), sent chan<- struct{}, drain func() bool) string {
+	t.Helper()
+	listen, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return serveTestSupervisorAt(t, p, listen, hello, sent, drain)
+}
+
+// serveTestSupervisorAt serves a supervisor whose /drain reports drain().
+func serveTestSupervisorAt(t *testing.T, p *Platform, listen net.Listener, hello func(), sent chan<- struct{}, drain func() bool) string {
+	t.Helper()
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /hello":
+		case "POST /drain":
+			if drain == nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(providerprotocol.DrainState{Idle: drain()})
+			return
 		case "POST /sessions/" + managedID + "/send":
 			if sent == nil {
 				http.NotFound(w, r)
@@ -105,35 +125,112 @@ func TestDrainingSupervisorRejectsNewTurnsAsBusy(t *testing.T) {
 }
 
 // An interrupted drain (its ensure was cancelled or Drain failed) leaves
-// draining set with no ensure running; the next send must retry replacement.
+// draining set with no ensure running; the next send must retry replacement
+// and reach a new supervisor, never the draining one.
 func TestInterruptedDrainRetriesReplacementOnSend(t *testing.T) {
+	launches := installLaunchRecorder(t)
 	p, _ := newTestPlatform(t)
 	bindTestConversation(t, p)
+	p.runtime.wg.Wait() // startup recovery found no supervisor
 	ctx := t.Context()
-	sent := make(chan struct{}, 1)
-	endpoint := serveTestSupervisorWith(t, p, nil, sent)
+	drained, release := make(chan struct{}, 8), make(chan struct{})
+	staleSent := make(chan struct{}, 1)
+	stale := serveTestSupervisorOn(t, p, filepath.Join(testutil.ShortTempDir(t, "agl-"), "s"), nil, staleSent, func() bool {
+		drained <- struct{}{}
+		select {
+		case <-release:
+			return true
+		default:
+			return false
+		}
+	})
 	identity := sha256.Sum256([]byte(p.runtime.manager.Runtime.Identity()))
+	staleIdentity := "000000"
+	if fmt.Sprintf("%x", identity[:3]) == staleIdentity {
+		staleIdentity = "ffffff"
+	}
 	if err := p.runtime.manager.State.UpsertManagedProvider(ctx, ID, p.runtime.root, state.ManagedInstance{
-		RuntimeID: fmt.Sprintf("antigravity-test-%x-existing", identity[:3]), Endpoint: endpoint, Kind: ocruntime.KindProviderTmux,
+		RuntimeID: "antigravity-test-" + staleIdentity + "-old", Endpoint: stale, Kind: ocruntime.KindProviderTmux,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.runtime.attach(ctx, endpoint, true, false); err != nil {
-		t.Fatal(err)
+
+	ensureCtx, cancel := context.WithCancel(ctx)
+	ensured := make(chan error, 1)
+	go func() {
+		_, err := p.EnsureRuntime(ensureCtx, "/workspace")
+		ensured <- err
+	}()
+	<-drained
+	cancel()
+	if err := <-ensured; !errors.Is(err, context.Canceled) {
+		t.Fatalf("interrupted drain: %v", err)
 	}
-	if err := within(t, "SendMessage", func() error {
-		return p.SendMessage(ctx, platforms.SendMessageRequest{SessionID: managedID, Message: "Continue"})
-	}); err != nil {
+	if p.serving() != nil || p.current() == nil {
+		t.Fatal("interrupted drain did not leave the stale supervisor draining")
+	}
+
+	close(release)
+	replacementSent := make(chan struct{}, 1)
+	replacement := make(chan string, 1)
+	go func() {
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			if data, err := os.ReadFile(launches); err == nil && strings.HasSuffix(string(data), "\n") {
+				listen, err := net.Listen("unix", strings.TrimSpace(string(data)))
+				if err != nil {
+					t.Error(err)
+					break
+				}
+				replacement <- serveTestSupervisorAt(t, p, listen, nil, replacementSent, nil)
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		replacement <- ""
+	}()
+	if err := p.SendMessage(ctx, platforms.SendMessageRequest{SessionID: managedID, Message: "Continue"}); err != nil {
 		t.Fatalf("send after interrupted drain: %v", err)
 	}
+	endpoint := <-replacement
 	select {
-	case <-sent:
+	case <-replacementSent:
 	default:
 		t.Fatal("send was not delivered to the replacement")
 	}
-	if p.serving() == nil {
-		t.Fatal("replacement was not attached as serving")
+	select {
+	case <-staleSent:
+		t.Fatal("send reached the draining supervisor")
+	default:
 	}
+	p.runtime.mu.Lock()
+	attached := p.runtime.endpoint
+	p.runtime.mu.Unlock()
+	if endpoint == "" || endpoint == stale || attached != endpoint || p.serving() == nil {
+		t.Fatalf("replacement %q not attached as serving (attached %q, stale %q)", endpoint, attached, stale)
+	}
+}
+
+// installLaunchRecorder puts a fake tmux on PATH that records each launched
+// supervisor's socket path instead of starting a process.
+func installLaunchRecorder(t *testing.T) string {
+	t.Helper()
+	bin := t.TempDir()
+	launches := filepath.Join(bin, "launches")
+	testutil.WriteScript(t, filepath.Join(bin, "tmux"), `#!/bin/sh
+case " $* " in
+*" new-session "*)
+	while [ $# -gt 1 ]; do
+		[ "$1" = "--socket" ] && printf '%s\n' "$2" >> "$OCMAN_TEST_LAUNCHES"
+		shift
+	done ;;
+*" has-session "*) exit 1 ;;
+esac
+exit 0
+`)
+	t.Setenv("OCMAN_TEST_LAUNCHES", launches)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return launches
 }
 
 func TestEnsureWaitHonorsCancellation(t *testing.T) {

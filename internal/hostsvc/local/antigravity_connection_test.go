@@ -48,11 +48,9 @@ func TestAntigravityConnectionUsesTheExistingSignInAndShowsPrerequisites(t *test
 	if !doctorHas() {
 		t.Fatal("Doctor omitted agy for an enabled Antigravity connection")
 	}
-	tmuxRequired := false
 	for _, check := range h.Doctor(t.Context()) {
-		tmuxRequired = tmuxRequired || (check.ID == "tmux" && check.Required)
-	}
-	if !tmuxRequired {
-		t.Fatal("Doctor did not require tmux for Antigravity")
+		if (check.ID == "tmux" || check.ID == "agy") && check.Required {
+			t.Fatalf("Doctor made an Antigravity execution dependency block the dashboard: %+v", check)
+		}
 	}
 }

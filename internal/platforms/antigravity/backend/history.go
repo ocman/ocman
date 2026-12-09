@@ -24,6 +24,9 @@ const (
 	// Past it, the turn is released if native history holds it, and its live
 	// messages are retracted otherwise.
 	retainTimeout = 2 * time.Minute
+	// unreadableGrace is how long past retainTimeout an expired turn waits
+	// for unreadable native history before its live messages are retracted.
+	unreadableGrace = retainTimeout
 )
 
 // baseline marks where a turn's native messages begin in the append-only
@@ -269,7 +272,8 @@ func (b *backend) confirmHistory(ctx context.Context, s *session, req providerpr
 // reconcile releases the longest confirmed prefix of the retained chain.
 // Releasing in order keeps every unreleased turn directly after a known one.
 // A head retained past retainTimeout no longer waits for the receipt: it is
-// released if native history holds it and dropped otherwise.
+// released if native history holds it and dropped otherwise. While native
+// history stays unreadable, it is dropped once unreadableGrace also passed.
 func (b *backend) reconcile(ctx context.Context, s *session, req providerprotocol.HistoryConfirmation) error {
 	// A turn may settle onto the chain while earlier ones are released.
 	for {
@@ -287,8 +291,16 @@ func (b *backend) reconcile(ctx context.Context, s *session, req providerprotoco
 				if natives == nil {
 					var err error
 					if snapshot, err = b.history.HistorySnapshot(ctx, s.id); err != nil {
-						return nil
-					} // ingestion may retry after the native file stops changing
+						// Ingestion may retry after the native file stops changing.
+						if ctx.Err() != nil || time.Since(turn.settled) < retainTimeout+unreadableGrace {
+							return nil
+						}
+						slog.Warn("Retracting Antigravity turn while native history is unreadable", "native_session_id", s.id, "error", err)
+						if dropped, err := b.drop(s, turn, nil); !dropped || err != nil {
+							return err
+						}
+						break
+					}
 					natives = locate(snapshot, turns)
 				}
 				native = natives[i]
@@ -298,6 +310,7 @@ func (b *backend) reconcile(ctx context.Context, s *session, req providerprotoco
 				return nil
 			}
 			if native == nil {
+				slog.Warn("Retracting Antigravity turn missing from native history", "native_session_id", s.id, "messages", len(turn.view))
 				// Dropping re-anchors the rest of the chain, so locate again.
 				if dropped, err := b.drop(s, turn, snapshot); !dropped || err != nil {
 					return err
@@ -319,10 +332,10 @@ func (b *backend) release(s *session, turn settledTurn, native []messageView) (b
 }
 
 // drop retracts the live messages of a head turn that native history never
-// placed. The next turn starts somewhere after the dropped turn's baseline,
-// since agy may still have recorded part of the dropped turn.
+// placed, or that could not be read. It removes no native message. The next
+// turn starts somewhere after the dropped turn's baseline, since agy may
+// still have recorded part of the dropped turn.
 func (b *backend) drop(s *session, turn settledTurn, snapshot *db.HistorySnapshot) (bool, error) {
-	slog.Warn("Retracting Antigravity turn missing from native history", "native_session_id", s.id, "messages", len(turn.view))
 	next := turn.baseline
 	next.skip += len(turn.view)
 	var latest messageView

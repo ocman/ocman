@@ -53,7 +53,7 @@ func samples() []Event {
 		PromptAsked{Prompt: prompt},
 		PromptAsked{Prompt: Prompt{ID: "que1", Kind: PromptQuestion, SessionID: "ses1", AskedAt: 1,
 			Question: &QuestionRequest{Questions: []QuestionItem{{Question: "Q?", Header: "H",
-				Options: []QuestionOption{{Label: "a", Description: "A"}}, Multiple: true, Custom: true}}}}},
+				Options: []QuestionOption{{Label: "a", Description: "A"}}, Multiple: true, Custom: ptr(true)}}}}},
 		judge,
 		PromptJudge{PromptID: "per1", Phase: JudgeFlagged, Reasoning: "risky"},
 		PromptResolved{PromptID: "per1", Kind: PromptPermission, Outcome: ResolvedOnce, By: ByAI},

@@ -25,6 +25,9 @@ type transcriptStep struct {
 	Content string    `json:"content"`
 }
 
+// maxRecord bounds one transcript line in memory.
+const maxRecord = 8 << 20
+
 func transcriptPath(id string) (string, error) {
 	if parsed, err := uuid.Parse(id); err != nil || parsed.String() != id {
 		return "", errors.New("unexpected native conversation ID")
@@ -49,7 +52,7 @@ func (i *Index) HistorySnapshot(ctx context.Context, id string) (*db.HistorySnap
 	if file != nil {
 		defer file.Close()
 	}
-	session, modified, err := readMetadata(ctx, root, id)
+	session, modified, err := i.readMetadata(ctx, root, id)
 	if err != nil {
 		return nil, err
 	}
@@ -66,20 +69,33 @@ func (i *Index) HistorySnapshot(ctx context.Context, id string) (*db.HistorySnap
 	if err != nil {
 		return nil, err
 	}
+	if snapshot.Session.TimeCreated == 0 {
+		snapshot.Session.TimeCreated = fallbackCreated(session)
+	}
 	return snapshot, nil
+}
+
+// Ingestion stores the snapshot's creation time as-is, so a conversation
+// without timestamped transcript steps must not report zero. The summary has
+// no creation time; its earliest known activity bounds it from above.
+func fallbackCreated(session *db.Session) int64 {
+	if session.LastUserPromptAt != 0 && (session.TimeUpdated == 0 || session.LastUserPromptAt < session.TimeUpdated) {
+		return session.LastUserPromptAt
+	}
+	return session.TimeUpdated
 }
 
 func readTranscript(ctx context.Context, file *os.File, snapshot *db.HistorySnapshot) error {
 	scanner := bufio.NewScanner(file)
-	scanner.Buffer(make([]byte, 64<<10), 8<<20)
+	scanner.Buffer(make([]byte, 64<<10), maxRecord)
 	seen := make(map[uint64]bool)
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		var step transcriptStep
-		if err := json.Unmarshal(scanner.Bytes(), &step); err != nil || step.Index == nil {
-			return indexError(errors.New("invalid native transcript record"))
+		step, err := parseStep(scanner.Bytes())
+		if err != nil {
+			return err
 		}
 		if seen[*step.Index] {
 			return indexError(errors.New("duplicate native transcript step"))
@@ -103,6 +119,22 @@ func appendStep(out *db.HistorySnapshot, step transcriptStep) error {
 	if out.Session.TimeCreated == 0 || created < out.Session.TimeCreated {
 		out.Session.TimeCreated = created
 	}
+	message, part, err := stepMessage(out.Session.ID, step)
+	if err != nil || message == nil {
+		return err
+	}
+	out.Messages = append(out.Messages, *message)
+	out.Parts = append(out.Parts, *part)
+	return nil
+}
+
+// stepMessage projects one transcript step, returning nil for steps that are
+// not user or assistant text.
+func stepMessage(sessionID string, step transcriptStep) (*db.Message, *db.Part, error) {
+	if step.At.IsZero() {
+		return nil, nil, nil
+	}
+	created := step.At.UnixMilli()
 	data := db.MessageData{Time: &db.TimeInfo{Created: created}}
 	text := step.Content
 	switch {
@@ -111,7 +143,7 @@ func appendStep(out *db.HistorySnapshot, step transcriptStep) error {
 		if body, ok := strings.CutPrefix(text, "<USER_REQUEST>\n"); ok {
 			end := strings.LastIndex(body, "\n</USER_REQUEST>")
 			if end < 0 {
-				return indexError(errors.New("unclosed native user request"))
+				return nil, nil, indexError(errors.New("unclosed native user request"))
 			}
 			text = body[:end]
 		}
@@ -122,21 +154,28 @@ func appendStep(out *db.HistorySnapshot, step transcriptStep) error {
 			data.Finish = "stop"
 		}
 	default:
-		return nil
+		return nil, nil, nil
 	}
 	if text == "" {
-		return nil
+		return nil, nil, nil
 	}
-	id := fmt.Sprintf("%s:step:%d", out.Session.ID, *step.Index)
+	id := fmt.Sprintf("%s:step:%d", sessionID, *step.Index)
 	message, err := json.Marshal(data)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	part, err := json.Marshal(map[string]string{"type": "text", "text": text})
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	out.Messages = append(out.Messages, db.Message{ID: id, SessionID: out.Session.ID, TimeCreated: created, Data: message})
-	out.Parts = append(out.Parts, db.Part{ID: id + ":text", MessageID: id, SessionID: out.Session.ID, TimeCreated: created, Data: part})
-	return nil
+	return &db.Message{ID: id, SessionID: sessionID, TimeCreated: created, Data: message},
+		&db.Part{ID: id + ":text", MessageID: id, SessionID: sessionID, TimeCreated: created, Data: part}, nil
+}
+
+func parseStep(line []byte) (transcriptStep, error) {
+	var step transcriptStep
+	if err := json.Unmarshal(line, &step); err != nil || step.Index == nil {
+		return step, indexError(errors.New("invalid native transcript record"))
+	}
+	return step, nil
 }

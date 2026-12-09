@@ -102,17 +102,20 @@ func (p *Platform) SessionLifecycle(ctx context.Context, id string) (*platforms.
 			return nil, err
 		}
 	}
-	snapshot, err := p.HistorySnapshot(ctx, id)
-	if err != nil {
-		return nil, err
-	}
 	sendable, err := p.managed(id)
 	if err != nil {
 		return nil, err
 	}
+	index := p.external
+	if sendable {
+		index = p.owned
+	}
+	last, err := index.LatestMessage(ctx, id)
+	if err != nil {
+		return nil, err
+	}
 	life := &platforms.SessionLifecycle{ReadOnly: !sendable, Status: db.StatusDone}
-	if n := len(snapshot.Messages); n != 0 {
-		last := snapshot.Messages[n-1]
+	if last != nil {
 		var data db.MessageData
 		if err := json.Unmarshal(last.Data, &data); err != nil {
 			return nil, err

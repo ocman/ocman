@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
+	"github.com/google/uuid"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/antigravity/history"
@@ -27,29 +29,66 @@ func (p *Platform) HistoryIdentity(ctx context.Context) (platforms.HistoryIdenti
 	return owned, nil
 }
 
-func inventory(ctx context.Context, i *antigravityhistory.Index) ([]db.HistoryEntry, error) {
+// inventory treats a store as empty only before it has recorded anything.
+// A missing summary index beside transcripts or Ocman bindings is reported
+// as unavailable, so ingestion never mistakes it for deleted sessions.
+func inventory(ctx context.Context, i *antigravityhistory.Index, bound bool) ([]db.HistoryEntry, error) {
 	identity, err := i.HistoryIdentity(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := os.Stat(filepath.Join(identity.SourceKey, "conversation_summaries.db")); errors.Is(err, os.ErrNotExist) {
-		// A data directory may not have had its first native session yet.
-		return nil, nil
-	} else if err != nil {
-		return nil, err
+	if !bound {
+		fresh, err := uninitialized(identity.SourceKey)
+		if err != nil {
+			return nil, fmt.Errorf("%w: inspecting Antigravity data directory: %w", platforms.ErrHistoryUnavailable, err)
+		}
+		if fresh {
+			return nil, nil
+		}
 	}
 	return i.HistoryInventory(ctx)
+}
+
+func uninitialized(root string) (bool, error) {
+	for _, name := range []string{"conversation_summaries.db", "brain"} {
+		if _, err := os.Lstat(filepath.Join(root, name)); !errors.Is(err, os.ErrNotExist) {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// hasBindings reports whether Ocman has allocated a session in its store.
+func (r *runtime) hasBindings() (bool, error) {
+	entries, err := os.ReadDir(filepath.Join(r.stateDir, fmt.Sprintf("managed-%x", sha256.Sum256([]byte(r.root)))))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("%w: reading Antigravity session bindings: %w", platforms.ErrHistoryUnavailable, err)
+	}
+	for _, entry := range entries {
+		// The supervisor's lock and temporary files exist before any session.
+		if id, ok := strings.CutSuffix(entry.Name(), ".json"); ok && entry.Type().IsRegular() && uuid.Validate(id) == nil {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (p *Platform) HistoryInventory(ctx context.Context) ([]db.HistoryEntry, error) {
 	if p.owned == nil {
 		return p.external.HistoryInventory(ctx)
 	}
-	local, err := inventory(ctx, p.owned)
+	bound, err := p.runtime.hasBindings()
 	if err != nil {
 		return nil, err
 	}
-	external, err := inventory(ctx, p.external)
+	local, err := inventory(ctx, p.owned, bound)
+	if err != nil {
+		return nil, err
+	}
+	external, err := inventory(ctx, p.external, false)
 	if err != nil {
 		return nil, err
 	}

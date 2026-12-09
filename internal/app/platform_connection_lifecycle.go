@@ -134,6 +134,9 @@ func connectionLifecycle(factory connectionFactory, router *platformconnections.
 				// must not present one as checked.
 				result.Checks = append(result.Checks, hostsvc.ConnectionCheckItem{Label: "Native account", OK: inspection.Ready, Detail: inspection.Message})
 			}
+			if c.Enabled && adapters[c.ID] == nil {
+				unboundConnection(&result, factory.buildErrors[c.ID])
+			}
 			return result, nil
 		},
 		Detach: func(ctx context.Context, c platformconnections.Connection, remove func() error) error {
@@ -146,6 +149,20 @@ func connectionLifecycle(factory connectionFactory, router *platformconnections.
 				return remove()
 			})
 		},
+	}
+}
+
+// unboundConnection keeps passing native probes from qualifying an enabled
+// connection that has no running adapter, such as one whose build failed.
+func unboundConnection(result *hostsvc.ConnectionCheck, buildErr error) {
+	if buildErr != nil {
+		result.Status = "error"
+		result.Instructions = "This connection could not start: " + buildErr.Error() + ". Fix the cause on the owning machine, then restart ocman."
+		return
+	}
+	if result.Status == "ready" {
+		result.Status = "error"
+		result.Instructions = "This connection is enabled but not running yet. Ocman starts it after a reload; check again shortly."
 	}
 }
 

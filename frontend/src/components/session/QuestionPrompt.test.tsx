@@ -60,6 +60,34 @@ describe('QuestionPrompt', () => {
     expect(onReply).not.toHaveBeenCalled();
   });
 
+  describe('free-text answers', () => {
+    const withCustom = (custom: boolean | undefined): PendingQuestion => ({
+      ...question,
+      questions: [{ ...question.questions[0], custom }],
+    });
+
+    it('hides the free-text input when custom answers are disallowed', () => {
+      render(<QuestionPrompt question={withCustom(false)} onReply={vi.fn()} onReject={vi.fn()} />);
+
+      expect(screen.queryByPlaceholderText('Type your own answer')).toBeNull();
+    });
+
+    it('shows the free-text input when custom is omitted', () => {
+      render(<QuestionPrompt question={withCustom(undefined)} onReply={vi.fn()} onReject={vi.fn()} />);
+
+      screen.getByPlaceholderText('Type your own answer');
+    });
+
+    it('keeps arrow navigation within the options when custom answers are disallowed', async () => {
+      const user = userEvent.setup();
+      render(<QuestionPrompt question={withCustom(false)} onReply={vi.fn()} onReject={vi.fn()} />);
+
+      await user.keyboard('{ArrowDown}{ArrowDown}');
+
+      expect(screen.getByRole('radio', { name: /Option A/ }).className).toContain('oc-question-opt-focused');
+    });
+  });
+
   describe('multiple-choice questions', () => {
     const multiQuestion: PendingQuestion = {
       requestId: 'q-multi',

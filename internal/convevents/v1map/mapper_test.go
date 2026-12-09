@@ -201,6 +201,28 @@ func TestPromptEdgeCases(t *testing.T) {
 	}
 }
 
+func TestQuestionCustomIsTriState(t *testing.T) {
+	m := newTestMapper(Options{})
+	evs := mapAll(m,
+		`{"type":"question.asked","properties":{"id":"q","questions":[`+
+			`{"question":"closed","options":[],"custom":false},`+
+			`{"question":"open","options":[],"custom":true},`+
+			`{"question":"unset","options":[]},`+
+			`{"question":"bad","options":[],"custom":"no"}]}}`,
+	)
+	b, err := json.Marshal(evs[0].(convevents.PromptAsked).Prompt.Question.Questions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"question":"closed","header":"","options":[],"custom":false},` +
+		`{"question":"open","header":"","options":[],"custom":true},` +
+		`{"question":"unset","header":"","options":[]},` +
+		`{"question":"bad","header":"","options":[]}]`
+	if string(b) != want {
+		t.Fatalf("wire\n got  %s\n want %s", b, want)
+	}
+}
+
 func TestSessionErrorShapes(t *testing.T) {
 	m := newTestMapper(Options{})
 	evs := mapAll(m,
