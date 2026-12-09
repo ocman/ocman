@@ -48,6 +48,13 @@ func TestFakeAgent(t *testing.T) {
 				if err := os.WriteFile("resumed", []byte(p.SessionID), 0600); err != nil {
 					return nil, acp.NewInternalError(nil)
 				}
+			} else {
+				switch os.Getenv("OCMAN_FAKE_AGY_ALLOCATION") {
+				case "rpc-error":
+					return nil, acp.NewInternalError(nil)
+				case "invalid-id":
+					return map[string]string{"sessionId": "not-a-uuid"}, nil
+				}
 			}
 			return map[string]string{"sessionId": fakeID}, nil
 		case "session/cancel":
@@ -59,6 +66,9 @@ func TestFakeAgent(t *testing.T) {
 				return nil, acp.NewInvalidParams(nil)
 			}
 			text := p.Prompt[0].Text.Text
+			if text == "rpc-error" {
+				return nil, acp.NewInternalError(map[string]string{"private": text})
+			}
 			for _, chunk := range []string{"first ", "second"} {
 				_ = c.SendNotification(ctx, "session/update", map[string]any{"sessionId": fakeID, "update": map[string]any{
 					"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": chunk},
@@ -108,11 +118,18 @@ func testBackend(t *testing.T, opts Options) (*backend, func()) {
 	return b, func() { cancel(); b.stop(); _ = lock.Close() }
 }
 
-func TestExecutionPermissionsResumeAndAbort(t *testing.T) {
+func testOptions(t *testing.T) Options {
+	t.Helper()
 	dir := t.TempDir()
-	opts := Options{CLI: filepath.Join(dir, "fake-agy"), Root: filepath.Join(dir, "gemini", "managed"), Dir: dir,
+	return Options{CLI: filepath.Join(dir, "fake-agy"), Root: filepath.Join(dir, "gemini", "managed"), Dir: dir,
 		Spool: filepath.Join(dir, "spool"), StateDir: filepath.Join(dir, "state"), Version: "fake-v1"}
+}
+
+func installFakeAgent(t *testing.T, opts Options) {
+	t.Helper()
 	t.Setenv("OCMAN_FAKE_AGY", "1")
+	t.Setenv("OCMAN_FAKE_AGY_LOAD_ONLY", "0")
+	t.Setenv("OCMAN_FAKE_AGY_ALLOCATION", "")
 	t.Setenv("OCMAN_FAKE_EXE", os.Args[0])
 	t.Setenv("OCMAN_FAKE_CONFIG", filepath.Dir(opts.Root))
 	if err := os.WriteFile(opts.CLI, []byte(`#!/bin/sh
@@ -121,6 +138,12 @@ exec "$OCMAN_FAKE_EXE" -test.run '^TestFakeAgent$'
 `), 0700); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestExecutionPermissionsResumeAndAbort(t *testing.T) {
+	opts := testOptions(t)
+	installFakeAgent(t, opts)
+	dir := opts.Dir
 	path := "/sessions/" + fakeID
 	func() {
 		b, stop := testBackend(t, opts)
