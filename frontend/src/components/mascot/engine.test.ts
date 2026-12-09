@@ -61,6 +61,14 @@ describe('MascotEngine', () => {
     expect(body.getAttribute('transform')).toBe(before.body);
   });
 
+  it('can start a change at an explicit time', () => {
+    const e = new MascotEngine({ emotion: 'happy' });
+    void e.set('sad', { at: 10 });
+    e.render(10.1);
+    expect(e.animating).toBe(true);
+    expect(part(e, 'mouth').getAttribute('d')).not.toBe(new MascotEngine({ emotion: 'sad' }).svg.querySelector('[data-part="mouth"]')!.getAttribute('d'));
+  });
+
   it('ignores a request for the current emotion', async () => {
     const e = new MascotEngine({ emotion: 'sad' });
     await e.set('sad');

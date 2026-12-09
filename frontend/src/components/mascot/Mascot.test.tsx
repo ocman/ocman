@@ -53,3 +53,20 @@ it('stops requesting frames once a reduced-motion mascot settles', () => {
   expect(frames).toHaveLength(0);
   vi.unstubAllGlobals();
 });
+
+it('does not count time spent at rest towards the next change', () => {
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} }));
+  const frames: FrameRequestCallback[] = [];
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { frames.push(cb); return frames.length; });
+  const base = 1000;
+  const now = vi.spyOn(performance, 'now').mockReturnValue(base);
+  const { rerender } = render(<Mascot emotion="happy" />);
+  frames.shift()?.(base);
+  expect(frames).toHaveLength(0);
+
+  now.mockReturnValue(base + 5000); // five seconds at rest
+  rerender(<Mascot emotion="sad" />);
+  frames.shift()?.(base + 5016);
+  expect(frames, 'the change is still running after its first frame').toHaveLength(1);
+  vi.unstubAllGlobals();
+});

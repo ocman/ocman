@@ -17,7 +17,7 @@ const prefersReducedMotion = () => typeof window.matchMedia === 'function' && wi
 /** ocman's animated mascot. It morphs between emotions, including the logo. */
 export function Mascot({ emotion = 'logo', size = 128, label }: MascotProps) {
   const host = useRef<HTMLSpanElement>(null);
-  const engine = useRef<{ instance: MascotEngine; wake(): void } | null>(null);
+  const engine = useRef<{ instance: MascotEngine; clock(): number; wake(): void } | null>(null);
   const initial = useRef(emotion);
 
   useEffect(() => {
@@ -25,6 +25,7 @@ export function Mascot({ emotion = 'logo', size = 128, label }: MascotProps) {
     instance.svg.setAttribute('aria-hidden', 'true');
     host.current?.appendChild(instance.svg);
     const start = performance.now();
+    const clock = () => (performance.now() - start) / 1000;
     let frame = 0;
     // Request frames only while something moves; a settled reduced-motion mascot stays idle until woken.
     const tick = (now: number) => {
@@ -32,7 +33,7 @@ export function Mascot({ emotion = 'logo', size = 128, label }: MascotProps) {
       frame = instance.animating ? requestAnimationFrame(tick) : 0;
     };
     const wake = () => { if (!frame) frame = requestAnimationFrame(tick); };
-    engine.current = { instance, wake };
+    engine.current = { instance, clock, wake };
     wake();
     return () => {
       cancelAnimationFrame(frame);
@@ -44,7 +45,8 @@ export function Mascot({ emotion = 'logo', size = 128, label }: MascotProps) {
   useEffect(() => {
     const current = engine.current;
     if (!current) return;
-    void current.instance.set(emotion);
+    // Start on the current clock: frames may have paused while at rest.
+    void current.instance.set(emotion, { at: current.clock() });
     current.wake();
   }, [emotion]);
 

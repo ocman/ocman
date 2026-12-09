@@ -150,8 +150,11 @@ export class MascotEngine {
     return !this.reduced || this.tr !== null;
   }
 
-  /** Animate from the current on-screen state to `name`. Resolves when it settles or is superseded. */
-  set(name: MascotEmotion, opts: { duration?: number } = {}): Promise<void> {
+  /**
+   * Animate from the current on-screen state to `name`, starting at `at` seconds on the render
+   * clock (default: the last rendered frame). Resolves when it settles or is superseded.
+   */
+  set(name: MascotEmotion, opts: { duration?: number; at?: number } = {}): Promise<void> {
     if (name === this.target) return Promise.resolve();
     const from = this.currentPose();
     const to = poseOf(name);
@@ -161,7 +164,7 @@ export class MascotEngine {
     // Squint, squash and idle offsets are draw-time motion, not pose; keep the drawn values continuous too.
     this.carry = { ...this.lastMods };
     return new Promise((resolve) => {
-      this.tr = { from, to, fromName: this.target, kind, start: this.time, dur, resolve };
+      this.tr = { from, to, fromName: this.target, kind, start: opts.at ?? this.time, dur, resolve };
       this.target = name;
     });
   }
