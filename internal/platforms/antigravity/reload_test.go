@@ -121,6 +121,9 @@ func TestReloadIdleFailsClosedForUnattachedOrRecoveringSupervisor(t *testing.T) 
 	for _, pending := range []bool{false, true} {
 		t.Run(fmt.Sprintf("attached pending=%v", pending), func(t *testing.T) {
 			p, _ := newTestPlatform(t)
+			// Startup recovery holds the ensure lock; reload is correctly
+			// not idle until it finishes.
+			p.runtime.wg.Wait()
 			endpoint := serveReloadSupervisor(t, p, pending)
 			persistSupervisor(t, p, endpoint)
 			if _, err := p.runtime.attach(t.Context(), endpoint, false, true); err != nil {
