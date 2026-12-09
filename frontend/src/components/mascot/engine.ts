@@ -169,7 +169,7 @@ export class MascotEngine {
     });
   }
 
-  /** Draw the frame at `t` seconds. Transitions start at the time of the last rendered frame. */
+  /** Draw the frame at `t` seconds on the render clock. */
   render(t: number): void {
     this.time = t;
     const k = this.progress();
