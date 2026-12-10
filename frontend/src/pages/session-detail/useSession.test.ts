@@ -262,6 +262,19 @@ describe('useSession — bounded stream work (#722)', () => {
     unmount();
   });
 
+  it('offers Retry instead of loading indefinitely when sync stalls', async () => {
+    vi.useFakeTimers();
+    const fetchSession = vi.fn().mockRejectedValue(new APIError('syncing', 503, 'history-syncing'));
+    const { result, unmount } = renderHook(() => useSession(SID, { fetchSession }));
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(result.current).toMatchObject({ loading: false, status: 'error', loadError: expect.stringMatching(/retry/i) });
+    fetchSession.mockResolvedValue(makeDetail());
+    await act(async () => result.current.reload());
+    expect(result.current.loadError).toBeNull();
+    expect(result.current.historyReady).toBe(true);
+    unmount();
+  });
+
   it('retains cached streamed text when retrying a failed page restoration', async () => {
     vi.useFakeTimers();
     const message = { id: 'm', sessionId: SID, timeCreated: 1, data: { role: 'assistant' as const } };

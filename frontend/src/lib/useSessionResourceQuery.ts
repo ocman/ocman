@@ -3,6 +3,7 @@ import { hashKey, useQuery, useQueryClient, type QueryKey } from '@tanstack/reac
 import { coalescedRefresh } from './coalescedRefresh';
 import { useDocumentVisible } from './usePanelVisible';
 import { isHistorySyncing } from './api.requests';
+import { HISTORY_SYNC_RETRIES, HISTORY_SYNC_STALLED } from './historySyncRetry';
 
 // Window that folds a burst of dirty ticks (edit/write part updates) into
 // one refetch.
@@ -42,13 +43,18 @@ export function useSessionResourceQuery<T>(
   const client = useQueryClient();
   const queryKey = key ?? ['session-resource', 'none'];
   const active = enabled && !!key;
+  const defaultRetry = client.getDefaultOptions().queries?.retry ?? 3;
   const query = useQuery({
     queryKey,
     queryFn: ({ signal }) => fetch(signal),
     enabled: active && visible,
     staleTime: 0,
     refetchOnWindowFocus: false,
-    refetchInterval: (q) => isHistorySyncing(q.state.error) ? 5_000 : false,
+    retry: (count, error) => {
+      if (isHistorySyncing(error)) return count < HISTORY_SYNC_RETRIES;
+      return typeof defaultRetry === 'function' ? defaultRetry(count, error)
+        : defaultRetry === true || typeof defaultRetry === 'number' && count < defaultRetry;
+    },
   });
 
   const keyHash = hashKey(queryKey);
@@ -73,11 +79,10 @@ export function useSessionResourceQuery<T>(
 
   if (!enabled) return { data: emptyValue, loading: false, error: null, refresh: () => {} };
   const { error } = query;
-  const syncing = isHistorySyncing(error);
   return {
     data: query.data ?? null,
-    loading: active && (query.isPending || query.isFetching || syncing && query.data === undefined),
-    error: error && !syncing ? (error instanceof Error ? error.message : fallbackError) : null,
+    loading: active && (query.isPending || query.isFetching),
+    error: isHistorySyncing(error) ? HISTORY_SYNC_STALLED : error instanceof Error ? error.message : error ? fallbackError : null,
     refresh: () => {
       if (active && visible) void query.refetch();
     },

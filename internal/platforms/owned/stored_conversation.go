@@ -51,18 +51,8 @@ func (a *Adapter) storedConversation(ctx context.Context, id string, limit, offs
 	page, err := a.readStoredConversation(ctx, id, limit, offset)
 	if errors.Is(err, platforms.ErrHistoryUnavailable) && a.waitStored(ctx, id) {
 		page, err = a.readStoredConversation(ctx, id, limit, offset)
-	} else if err == nil && offset == 0 && limit > 0 && a.conversationBehindSource(ctx, page) {
-		refreshCtx, cancel := context.WithTimeout(ctx, conversationReadWait)
-		refreshErr := a.refreshStored(refreshCtx, id)
-		cancel()
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		if refreshErr == nil {
-			page, err = a.readStoredConversation(ctx, id, limit, offset)
-		} else if page.TotalMessages == 0 {
-			return nil, platforms.ErrHistorySyncing
-		}
+	} else if err == nil && offset == 0 && limit > 0 {
+		page, err = a.refreshLatestConversation(ctx, page, limit)
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -116,18 +106,35 @@ func (a *Adapter) storedConversation(ctx context.Context, id string, limit, offs
 // Compare the cheap native sequence with the receipt from the same stored
 // snapshot. A readable header alone does not mean history has caught up.
 // Ingestion still owns the repair; browsing never reads native transcripts.
-func (a *Adapter) conversationBehindSource(ctx context.Context, page *statev2.Detail) bool {
+func (a *Adapter) refreshLatestConversation(ctx context.Context, page *statev2.Detail, limit int) (*statev2.Detail, error) {
 	if a.historyRefresh == nil || a.unavailable != nil || page.Session.SourceDeleted {
-		return false
+		return page, nil
 	}
 	// Do not perform a source-wide inventory on the conversation read path.
 	if _, ok := a.native.(platforms.HistorySequenceReader); !ok {
-		return false
+		return page, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, conversationReadWait)
+	readCtx, cancel := context.WithTimeout(ctx, conversationReadWait)
 	defer cancel()
-	seq, found, err := a.HistorySequence(ctx, page.Session.SessionID)
-	return err == nil && found && page.ReadyVersion != db.SequenceVersion(seq, true)
+	id := page.Session.SessionID
+	seq, found, err := a.HistorySequence(readCtx, id)
+	if readCtx.Err() == context.DeadlineExceeded && ctx.Err() == nil && page.TotalMessages == 0 {
+		// The probe used the full budget. Queue repair without waiting again.
+		if a.historyNotify != nil {
+			a.historyNotify(id)
+		}
+		return nil, platforms.ErrHistorySyncing
+	}
+	if err != nil || !found || page.ReadyVersion == db.SequenceVersion(seq, true) {
+		return page, nil
+	}
+	if err := a.refreshStored(readCtx, id); err == nil {
+		return a.readStoredConversation(ctx, id, limit, 0)
+	}
+	if page.TotalMessages == 0 {
+		return nil, platforms.ErrHistorySyncing
+	}
+	return page, nil
 }
 
 // The conversation already contains totals and hierarchy. Its header needs

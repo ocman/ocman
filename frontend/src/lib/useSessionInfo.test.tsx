@@ -52,4 +52,20 @@ describe('useSessionInfo', () => {
       expect(result.current).toMatchObject({ loading: false, error: null, data: info });
     } finally { unmount(); vi.useRealTimers(); }
   });
+
+  it('offers a manual refresh when syncing persists', async () => {
+    vi.useFakeTimers();
+    getSessionInfo.mockRejectedValue(new APIError('syncing', 503, 'history-syncing'));
+    const { result, unmount } = renderHookWithQuery(() => useSessionInfo('sess-1'));
+    try {
+      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+      expect(result.current).toMatchObject({ loading: false, error: expect.stringMatching(/retry/i) });
+      const attempts = getSessionInfo.mock.calls.length;
+      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+      expect(getSessionInfo).toHaveBeenCalledTimes(attempts);
+      getSessionInfo.mockResolvedValue(info);
+      await act(async () => { result.current.refresh(); await vi.advanceTimersByTimeAsync(10); });
+      expect(result.current).toMatchObject({ data: info, error: null });
+    } finally { getSessionInfo.mockResolvedValue(info); unmount(); vi.useRealTimers(); }
+  });
 });

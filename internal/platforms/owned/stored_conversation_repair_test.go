@@ -12,6 +12,29 @@ import (
 	"github.com/ocman/ocman/internal/statev2"
 )
 
+type slowSequencePlatform struct{ *sequencePlatform }
+
+func (*slowSequencePlatform) HistorySequence(ctx context.Context, _ string) (int64, bool, error) {
+	<-ctx.Done()
+	return 0, false, ctx.Err()
+}
+
+func TestEmptyConversationWithTimedOutSequenceRequestsRepair(t *testing.T) {
+	a, p := historyFixture(t)
+	a.native = &slowSequencePlatform{&sequencePlatform{historyPlatform: p}}
+	initial := p.snapshot.Session
+	initial.ParentID = ""
+	id := ingest(t, a, &db.HistorySnapshot{Session: initial})
+	var queued string
+	a.BindStoredHistory(platforms.StoredHistoryHooks{Notify: func(id string) { queued = id }, Refresh: func(context.Context, string) error {
+		t.Fatal("an expired probe must not wait for a second budget")
+		return nil
+	}})
+	if detail, err := a.Session(t.Context(), id, 30, 0); detail != nil || !errors.Is(err, platforms.ErrHistorySyncing) || queued != id {
+		t.Fatalf("empty read = %v, %v; queued %q, want syncing and queued repair for %q", detail, err, queued, id)
+	}
+}
+
 func TestOpeningConversationRepairsUnimportedHistory(t *testing.T) {
 	a, p := historyFixture(t)
 	single := &sequencePlatform{historyPlatform: p}

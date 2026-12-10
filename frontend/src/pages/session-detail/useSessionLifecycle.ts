@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject } from 'react';
 import { useApiStore } from '../../lib/apiStore';
 import { APIError, AuthError, isHistorySyncing } from '../../lib/api.requests';
+import { HISTORY_SYNC_RETRIES, HISTORY_SYNC_STALLED } from '../../lib/historySyncRetry';
 import type { SessionDetail } from '../../lib/api.types';
 import { initialSessionView, seedDeltaOwnedFields, type SessionView } from '../../lib/sessionReducer';
 import { onPageResume } from '../../lib/pageResume';
@@ -183,15 +184,17 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
       } catch (err) {
         if (cancelled || controller.signal.aborted) return false;
         if (err instanceof DOMException && err.name === 'AbortError') return false;
-        const message = err instanceof Error ? err.message : 'Failed to load session';
+        const syncing = isHistorySyncing(err);
+        const waitForSync = syncing && fetchRetryAttempt < HISTORY_SYNC_RETRIES;
+        const message = syncing ? HISTORY_SYNC_STALLED : err instanceof Error ? err.message : 'Failed to load session';
         // A live HTTP stream can stay healthy after a REST repair fails. Do
         // not depend on another lifecycle edge to heal the missing content.
         readBlocked = err instanceof AuthError || (err instanceof APIError && err.status < 500 && err.status !== 408 && err.status !== 429);
-        if (!readBlocked) {
+        if (!readBlocked && (!syncing || waitForSync)) {
           const delay = Math.min(1_000 * 2 ** Math.min(fetchRetryAttempt++, 4), 15_000);
           fetchRetryTimer = setTimeout(() => { void doFetch(mode === 'replace' ? 'replace' : 'reconcile'); }, delay);
         }
-        if (isHistorySyncing(err)) {
+        if (waitForSync) {
           setRefreshError(null);
           setLoadError(null);
           if (!hasContent()) {
@@ -241,8 +244,8 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
       isBusy: () => !readBlocked && viewRef.current.sessionId === sessionId && viewRef.current.session?.status === 'busy',
       debug: debug ? (rows) => setSseDebugEvents((prev) => [...prev, ...rows].slice(-50)) : undefined,
     });
-    reloadRef.current = async () => { if (hasContent()) setRefreshing(true); await doFetch('replace'); };
-    refreshRef.current = async () => { if (hasContent()) setRefreshing(true); await doFetch('reconcile'); };
+    reloadRef.current = async () => { fetchRetryAttempt = 0; if (hasContent()) setRefreshing(true); await doFetch('replace'); };
+    refreshRef.current = async () => { fetchRetryAttempt = 0; if (hasContent()) setRefreshing(true); await doFetch('reconcile'); };
     const connect = () => {
       if (cancelled) return;
       stopWatch();

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { useSubagentTracking } from './useSubagentTracking';
 import { api, type Part } from '../../lib/api';
+import { APIError } from '../../lib/api.requests';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -11,6 +12,19 @@ afterEach(() => {
 });
 
 describe('useSubagentTracking', () => {
+  it('retries a syncing completed preview without changing the task IDs', async () => {
+    vi.useFakeTimers();
+    const data = { messages: [], parts: [], status: 'done' as const };
+    const request = vi.spyOn(api, 'sessionTasks')
+      .mockRejectedValueOnce(new APIError('syncing', 503, 'history-syncing'))
+      .mockResolvedValue({ tasks: { child: data } });
+    const parts = [{ id: 'tool', messageId: 'message', sessionId: 'parent', timeCreated: 1000,
+      data: JSON.stringify({ type: 'tool', tool: 'task', state: { status: 'completed', metadata: { taskId: 'child' } } }) }] satisfies Part[];
+    const { result } = renderHook(() => useSubagentTracking(parts, 'parent'));
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(result.current.taskLiveOutput.child).toEqual(data);
+  });
 
   it('continues tracking a busy child after the launch tool completes', async () => {
     vi.useFakeTimers();

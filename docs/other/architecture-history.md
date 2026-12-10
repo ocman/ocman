@@ -272,10 +272,11 @@ snapshots. No opt-in or legacy opt-out is available.
 - A session without a stored snapshot waits, bounded, for ingestion's first
   read of that session, then returns HTTP 503 with
   `X-Ocman-Conversation-Error: history-unavailable`, never a native transcript.
-  When a new session has stored metadata but its conversation is still
-  catching up to the source, detail, info and changes use a shorter repair
-  wait and return `history-syncing` if the empty page is still stale. The UI
-  keeps loading and retries instead of showing an error.
+  For an empty latest page, detail, info and changes return HTTP 503 with
+  `X-Ocman-Conversation-Error: history-syncing` if the live sequence probe
+  times out or reveals stale history that repair cannot refresh within the
+  interactive budget. Previously stored messages remain visible. The UI
+  retries transient syncing before offering a manual retry if it persists.
   Successful local reads expose `X-Ocman-Conversation-Source: statev2`; remote
   reads expose `remote`, and the owner fails closed the same way.
 - Schema v8 preserves part timestamps, text-field presence and displayable

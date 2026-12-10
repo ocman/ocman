@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import type { Part, TaskSessionData } from '../../lib/api';
 import { api } from '../../lib/api';
+import { isHistorySyncing } from '../../lib/api.requests';
+import { HISTORY_SYNC_RETRIES } from '../../lib/historySyncRetry';
 import { parsePart } from '../../lib/convertMessages';
 import { extractTaskId, isTaskTool } from '../../lib/taskId';
 
@@ -46,7 +48,7 @@ export interface UseSubagentTrackingResult {
  * preview of the subagent conversation.
  *
  * The hook runs a 2-second poll against /api/session/{id}/tasks for
- * running child sessions, and a one-shot fetch for completed launch calls.
+ * running child sessions, and a bounded fetch for completed launch calls.
  * A completed launch can still have a busy child, which continues polling.
  */
 export function useSubagentTracking(
@@ -132,7 +134,8 @@ export function useSubagentTracking(
     const needed = completedTaskIds.filter((id) => !fetchedCompletedRef.current.has(id));
     if (needed.length === 0) return;
     const controller = new AbortController();
-    (async () => {
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const fetchCompleted = async (attempt: number) => {
       try {
         const resp = await api.sessionTasks(sessionId, needed, controller.signal);
         if (controller.signal.aborted) return;
@@ -144,11 +147,14 @@ export function useSubagentTracking(
           }
           setTaskLiveOutput((prev) => mergeTaskData(prev, entries));
         }
-      } catch {
-        /* ignore — will retry on next parts change */
+      } catch (error) {
+        if (!controller.signal.aborted && isHistorySyncing(error) && attempt < HISTORY_SYNC_RETRIES) {
+          retryTimer = setTimeout(() => { void fetchCompleted(attempt + 1); }, 1_000 * 2 ** attempt);
+        }
       }
-    })();
-    return () => { controller.abort(); };
+    };
+    void fetchCompleted(0);
+    return () => { controller.abort(); clearTimeout(retryTimer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [completedTaskKey, sessionId]);
 
