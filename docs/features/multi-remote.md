@@ -192,6 +192,10 @@ list with its host badge.
   that remote is not connected, the page shows as unavailable instead of
   falling back to this machine. It becomes available when the remote
   reconnects, without a reload.
+- **Plugins.** The dashboard polls plugin pages and notices only on hosts that
+  report plugin support. When a remote drops out of host discovery, these polls
+  pause for that remote. The dashboard keeps checking which hosts are available
+  and resumes plugin polling when the remote reconnects.
 - **Relaunch.** When a send finds a session's OpenCode instance gone, the
   instance is relaunched on the machine that owns the session, never on
   another machine that happens to have the same directory.

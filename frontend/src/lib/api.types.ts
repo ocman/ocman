@@ -1230,6 +1230,7 @@ export interface HostCapabilityEntry {
 
 export interface CapabilitiesResponse {
   ownedSessionIds?: boolean;
+  hasEnabledRemotes?: boolean;
   platforms: PlatformCapabilityEntry[];
   /**
    * Host-scoped capabilities per machine (additive; multi-remote

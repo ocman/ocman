@@ -51,6 +51,38 @@ func TestPluginManagementOwnerCapabilities(t *testing.T) {
 	check(false)
 }
 
+func TestCapabilitiesAdvertiseEnabledRemotesWhileDisconnected(t *testing.T) {
+	hub := newPluginManagementTest(t).s
+	hub.registry = platforms.NewRegistry()
+	hub.SetRemoteManager(remote.NewManager(hub.registry, hub.router(), hub.stateDB, "opencode"))
+	check := func(want bool) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		hub.handleCapabilities(w, httptest.NewRequest(http.MethodGet, "/api/capabilities", nil))
+		var response struct {
+			Hosts             []hostCapabilityEntry `json:"hosts"`
+			HasEnabledRemotes bool                  `json:"hasEnabledRemotes"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+			t.Fatal(err)
+		}
+		if len(response.Hosts) != 1 || response.Hosts[0].RemoteID != "local" || response.HasEnabledRemotes != want {
+			t.Fatalf("capabilities = %+v, want only local host and hasEnabledRemotes=%t", response, want)
+		}
+	}
+	check(false)
+	const addr = "grpc://remote.example:8230"
+	id, err := hub.stateDB.AddRemote(t.Context(), addr, "fixture-token", "Owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+	if err := hub.stateDB.UpdateRemoteConfig(t.Context(), id, "Owner", addr, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+}
+
 func connectPluginOwner(t *testing.T, hub, owner *Server) func() {
 	return connectPluginOwnerHandler(t, hub, owner.RemotePluginOperation)
 }

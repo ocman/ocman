@@ -37,6 +37,11 @@ export function useSharingSettings() {
 export function useHostCapabilities() {
   return useQuery({
     queryKey: ['capabilities', 'hosts'],
-    queryFn: async ({ signal }) => (await api.capabilities(signal)).hosts ?? [],
+    queryFn: ({ signal }) => api.capabilities(signal),
+    select: (data) => data.hosts ?? [],
+    // Keep discovering owners even when all configured remotes are offline.
+    // A disconnected owner disappears from hosts, stopping its plugin polls.
+    refetchInterval: ({ state: { data } }) =>
+      data && (data.hasEnabledRemotes || data.hosts?.some(host => host.remoteId !== 'local')) ? 10_000 : false,
   });
 }

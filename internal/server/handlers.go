@@ -198,13 +198,33 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.WriteJSON(w, map[string]interface{}{
-		"platforms":        out,
-		"ownedSessionIds":  s.registry.CanonicalSessionIDs(),
-		"hosts":            hosts,
-		"worktreeSessions": gitmod.SessionsAvailable(s.registry),
+		"platforms":         out,
+		"ownedSessionIds":   s.registry.CanonicalSessionIDs(),
+		"hosts":             hosts,
+		"hasEnabledRemotes": len(hosts) > 1 || s.hasEnabledRemotes(ctx),
+		"worktreeSessions":  gitmod.SessionsAvailable(s.registry),
 		"mcpServer": map[string]interface{}{
 			"enabled": true,
 			"url":     s.mcpServerURL(),
 		},
 	})
+}
+
+func (s *Server) hasEnabledRemotes(ctx context.Context) bool {
+	if s.remotes == nil || s.stateDB == nil {
+		return false
+	}
+	configured, err := s.stateDB.ListRemotes(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			log.WithError(err).Warn("could not read configured remotes for capabilities")
+		}
+		return false
+	}
+	for _, owner := range configured {
+		if owner.Enabled {
+			return true
+		}
+	}
+	return false
 }
