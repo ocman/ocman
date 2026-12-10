@@ -1162,6 +1162,10 @@
         "omitempty": true
       },
       {
+        "name": "optional",
+        "omitempty": true
+      },
+      {
         "name": "options",
         "omitempty": false
       },

@@ -138,4 +138,77 @@ describe('QuestionPrompt', () => {
     });
 
   });
+
+  describe('optional questions', () => {
+    const twoStep = (optional: boolean | undefined): PendingQuestion => ({
+      ...question,
+      questions: [
+        { ...question.questions[0], optional },
+        { ...question.questions[0], question: 'Second?' },
+      ],
+    });
+
+    it('records an empty answer when an optional question is skipped', async () => {
+      const user = userEvent.setup();
+      const onReply = vi.fn();
+      render(<QuestionPrompt question={twoStep(true)} onReply={onReply} onReject={vi.fn()} />);
+
+      await user.click(screen.getByRole('button', { name: 'Skip' }));
+      screen.getByText('Second?');
+      expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull();
+      await user.click(screen.getByRole('radio', { name: /Option B/ }));
+
+      expect(onReply).toHaveBeenCalledWith([[], ['Option B']]);
+    });
+
+    it('submits a skipped optional last question', async () => {
+      const user = userEvent.setup();
+      const onReply = vi.fn();
+      const single: PendingQuestion = { ...question, questions: [{ ...question.questions[0], optional: true }] };
+      render(<QuestionPrompt question={single} onReply={onReply} onReject={vi.fn()} />);
+
+      await user.click(screen.getByRole('button', { name: 'Skip' }));
+
+      expect(onReply).toHaveBeenCalledWith([[]]);
+    });
+
+    it('clears an earlier pick when skipping', async () => {
+      const user = userEvent.setup();
+      const onReply = vi.fn();
+      render(<QuestionPrompt question={twoStep(true)} onReply={onReply} onReject={vi.fn()} />);
+
+      await user.click(screen.getByRole('radio', { name: /Option A/ }));
+      await user.click(screen.getByRole('button', { name: 'Back' }));
+      await user.click(screen.getByRole('button', { name: 'Skip' }));
+      await user.click(screen.getByRole('radio', { name: /Option B/ }));
+
+      expect(onReply).toHaveBeenCalledWith([[], ['Option B']]);
+    });
+
+    it('keeps required questions blocking without a Skip action', async () => {
+      const user = userEvent.setup();
+      const onReply = vi.fn();
+      render(<QuestionPrompt question={twoStep(undefined)} onReply={onReply} onReject={vi.fn()} />);
+
+      expect(screen.queryByRole('button', { name: 'Skip' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Next' })).toHaveProperty('disabled', true);
+      await user.keyboard('n');
+      screen.getByText('Which approach?');
+      expect(onReply).not.toHaveBeenCalled();
+    });
+
+    it('skips with the s key', async () => {
+      const user = userEvent.setup();
+      const onReply = vi.fn();
+      render(<QuestionPrompt question={twoStep(true)} onReply={onReply} onReject={vi.fn()} />);
+
+      await user.keyboard('s');
+      screen.getByText('Second?');
+      await user.keyboard('s');
+      expect(onReply).not.toHaveBeenCalled();
+      await user.keyboard('2');
+
+      expect(onReply).toHaveBeenCalledWith([[], ['Option B']]);
+    });
+  });
 });

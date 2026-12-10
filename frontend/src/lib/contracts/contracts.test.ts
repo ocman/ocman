@@ -94,7 +94,7 @@ const ts: Record<keyof typeof goDtos.dtos, Record<string, boolean>> = {
   }),
   OcePermissionRequest: flags<Oce.OcePermissionRequest>()({ permission: false, patterns: false, always: true, metadata: true }),
   OceQuestionRequest: flags<Oce.OceQuestionRequest>()({ questions: false }),
-  QuestionItem: flags<QuestionItem>()({ question: false, header: false, options: false, multiple: true, custom: true }),
+  QuestionItem: flags<QuestionItem>()({ question: false, header: false, options: false, multiple: true, custom: true, optional: true }),
   QuestionOption: flags<QuestionItem['options'][number]>()({ label: false, description: false }),
   OceChild: flags<Oce.OceChild>()({
     id: false, parentId: true, title: false, timeCreated: false, timeUpdated: false, agent: true, deleted: true,

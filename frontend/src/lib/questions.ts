@@ -11,6 +11,8 @@ export interface QuestionItem {
   options: QuestionOption[];
   multiple?: boolean;
   custom?: boolean;
+  /** Optional questions may be skipped, answering with an empty list. */
+  optional?: boolean;
 }
 
 /**

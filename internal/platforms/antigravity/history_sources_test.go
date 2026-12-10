@@ -167,6 +167,67 @@ func TestMovingStandaloneStoreKeepsManagedIdentity(t *testing.T) {
 	}
 }
 
+// The configured path, not its symlink target, identifies the standalone
+// store. After an unmount the link may dangle or lead somewhere empty; a
+// restarted Ocman must still know the store once held history.
+func TestRestartAfterSymlinkedStoreUnmountedIsUnavailable(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		after func(t *testing.T, link, root string)
+	}{
+		{"dangling", func(*testing.T, string, string) {}},
+		{"retargeted to an empty directory", func(t *testing.T, link, root string) {
+			empty := filepath.Join(root, "empty")
+			if err := os.MkdirAll(empty, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(link); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(empty, link); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := testutil.ShortTempDir(t, "ags-")
+			storage, err := state.Open(filepath.Join(root, "state.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = storage.Close() })
+			mount := filepath.Join(root, "mount", "agy")
+			seedConversation(t, mount, standaloneID, "Standalone")
+			link := filepath.Join(root, "agy")
+			if err := os.Symlink(mount, link); err != nil {
+				t.Fatal(err)
+			}
+			cfg := Config{Root: link, DataDir: root, State: storage}
+			before, err := NewManaged(t.Context(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rows, err := before.HistoryInventory(t.Context()); err != nil || len(rows) != 1 {
+				t.Fatalf("inventory: %+v %v", rows, err)
+			}
+			before.Close()
+
+			if err := os.RemoveAll(filepath.Join(root, "mount")); err != nil {
+				t.Fatal(err)
+			}
+			tc.after(t, link, root)
+			after, err := NewManaged(t.Context(), cfg)
+			if err != nil {
+				return // Not building the integration also keeps its history.
+			}
+			t.Cleanup(after.Close)
+			if rows, err := after.HistoryInventory(t.Context()); !errors.Is(err, platforms.ErrHistoryUnavailable) {
+				t.Fatalf("inventory after restart: %+v %v", rows, err)
+			}
+		})
+	}
+}
+
 // A standalone store that once held conversations and is now missing may be
 // unmounted; an empty inventory would delete every session imported from it.
 func TestVanishedStandaloneStoreIsUnavailable(t *testing.T) {

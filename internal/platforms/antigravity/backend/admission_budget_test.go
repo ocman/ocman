@@ -34,3 +34,25 @@ func TestSendRefusesPromptBeyondSnapshotBudget(t *testing.T) {
 		t.Fatal("a prompt beyond the snapshot budget started a turn")
 	}
 }
+
+// Releasing a retained turn during a live one frees its share of the budget,
+// so a chunk that then fits is accepted.
+func TestReleasedRetainedTurnFreesSnapshotBudget(t *testing.T) {
+	b, _ := lagSession(t)
+	s := b.get(fakeID)
+	tr := beginTestTurn(t, b, s, "agy-live-now")
+	old := settledTurn{prefix: "agy-live-old", baseline: baseline{known: true}, settled: time.Now(),
+		view: []messageView{{id: "agy-live-old:1", role: "assistant", text: strings.Repeat("x", maxSnapshotBytes-1024), created: 1}}}
+	b.mu.Lock()
+	s.retained = append(s.retained, old)
+	b.mu.Unlock()
+	if err := b.chunk(s, tr, "text", "answer", nil); !errors.Is(err, errSnapshotBudget) {
+		t.Fatalf("chunk beside a full retained turn = %v, want the budget error", err)
+	}
+	if dropped, err := b.drop(s, old, nil); !dropped || err != nil {
+		t.Fatalf("drop = %v, %v", dropped, err)
+	}
+	if err := b.chunk(s, tr, "text", "answer", nil); err != nil {
+		t.Fatalf("chunk after the retained turn left = %v", err)
+	}
+}

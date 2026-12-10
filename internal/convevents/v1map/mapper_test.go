@@ -223,6 +223,28 @@ func TestQuestionCustomIsTriState(t *testing.T) {
 	}
 }
 
+func TestQuestionOptionalDefaultsToRequired(t *testing.T) {
+	m := newTestMapper(Options{})
+	evs := mapAll(m,
+		`{"type":"question.asked","properties":{"id":"q","questions":[`+
+			`{"question":"skip","options":[],"optional":true},`+
+			`{"question":"required","options":[],"optional":false},`+
+			`{"question":"unset","options":[]},`+
+			`{"question":"bad","options":[],"optional":"yes"}]}}`,
+	)
+	b, err := json.Marshal(evs[0].(convevents.PromptAsked).Prompt.Question.Questions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"question":"skip","header":"","options":[],"optional":true},` +
+		`{"question":"required","header":"","options":[]},` +
+		`{"question":"unset","header":"","options":[]},` +
+		`{"question":"bad","header":"","options":[]}]`
+	if string(b) != want {
+		t.Fatalf("wire\n got  %s\n want %s", b, want)
+	}
+}
+
 func TestSessionErrorShapes(t *testing.T) {
 	m := newTestMapper(Options{})
 	evs := mapAll(m,

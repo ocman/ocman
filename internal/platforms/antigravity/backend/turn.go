@@ -94,7 +94,9 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 		stuck := s.turn != nil && s.turn.stuck
 		b.mu.Unlock()
 		if stuck {
-			return providersupervisor.WithStatus(http.StatusServiceUnavailable, errors.New("ocman cannot persist the previous Antigravity turn's settlement yet; retry shortly"))
+			// Refusals use 409: the provider adapter turns it into a busy error
+			// that keeps this message, where other statuses become a generic 502.
+			return providersupervisor.WithStatus(http.StatusConflict, errors.New("ocman cannot persist the previous Antigravity turn's settlement yet; retry shortly"))
 		}
 		return platforms.ErrBusy
 	}
@@ -132,7 +134,7 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 		anchored := len(s.retained) != 0 || s.latest.native
 		b.mu.Unlock()
 		if !anchored {
-			return providersupervisor.WithStatus(http.StatusServiceUnavailable, errors.New("native Antigravity history is temporarily unreadable; retry shortly"))
+			return providersupervisor.WithStatus(http.StatusConflict, errors.New("native Antigravity history is temporarily unreadable; retry shortly"))
 		}
 	}
 	t.ctx, t.cancel = context.WithCancel(b.ctx)
@@ -301,7 +303,8 @@ var settleRetry = retryPolicy{base: 200 * time.Millisecond, max: 30 * time.Secon
 // retrier paces retries of one settlement with exponential backoff. It logs
 // the first failure and the escalation, and once failure outlasts the policy,
 // surfaces a session error instead of publishing a false idle. The spool may
-// refuse that event too, so escalation also marks the turn stuck in memory.
+// refuse that event too, so escalation also marks the turn stuck in memory
+// for sends to report.
 type retrier struct {
 	b                *backend
 	session, what    string
@@ -344,13 +347,14 @@ func (r *retrier) failed(err error) bool {
 	}
 }
 
-// markStuck reports the session's turn as failed while its settlement is not
-// durable: lifecycle shows an error rather than busy, and sends get a
-// retryable error. The turn stays owned until its settlement commits.
+// markStuck flags the session's turn as unable to persist its settlement, so
+// sends explain why they must retry. Status stays busy: the turn still owns
+// the session until its settlement commits, and reload and detach must stay
+// fenced. The failure reaches the UI through the escalated session error.
 func (b *backend) markStuck(id string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if s := b.sessions[id]; s != nil && s.turn != nil {
-		s.turn.stuck, s.status = true, db.StatusError
+		s.turn.stuck = true
 	}
 }

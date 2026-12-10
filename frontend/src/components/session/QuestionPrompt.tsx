@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { markHandledByPrompt, numberKeyIndex, wasHandledByPrompt, type PromptKeyEvent as KeyEvent } from './promptKeyboard';
 import type { QuestionItem } from '../../lib/questions';
+import { useQuestionAnswers } from './useQuestionAnswers';
 import './QuestionPrompt.css';
 
 export interface PendingQuestion {
@@ -25,12 +26,11 @@ export function QuestionPrompt({
   disabled?: boolean;
   error?: string | null;
 }) {
-  // Single-select questions keep a single committed index (or null).
-  const [selectedIndices, setSelectedIndices] = useState<Record<number, number | null>>({});
-  // Multi-select questions keep a set of committed indices. Kept separate so a
-  // question can switch nothing of single-select semantics.
-  const [multiSelected, setMultiSelected] = useState<Record<number, number[]>>({});
-  const [customTexts, setCustomTexts] = useState<Record<number, string>>({});
+  const {
+    selectedIndices, multiSelected, customTexts,
+    isStepAnswered, computeAnswers, isComplete,
+    toggleOption: toggleAnswer, chooseOption, clearPicks, setCustomText, markSkipped,
+  } = useQuestionAnswers(question.questions);
   const [currentStep, setCurrentStep] = useState(0);
   // Keyboard-focused row (option index or CUSTOM_ROW). Distinct from the
   // committed "selected" answer — focus moves freely with arrow keys,
@@ -48,45 +48,6 @@ export function QuestionPrompt({
   // Free text is allowed unless the source explicitly disallows it.
   const allowCustom = currentQ?.custom !== false;
 
-  const isStepAnswered = useCallback((qi: number) => {
-    const q = question.questions[qi];
-    const custom = customTexts[qi]?.trim();
-    if (q?.multiple) {
-      const sel = multiSelected[qi];
-      return (Array.isArray(sel) && sel.length > 0) || !!custom;
-    }
-    const sel = selectedIndices[qi];
-    return (sel != null && sel >= 0 && (!q || sel < q.options.length)) || !!custom;
-  }, [selectedIndices, multiSelected, customTexts, question.questions]);
-
-  // Compute the full answers array for given overrides of the selection maps.
-  // Used by the click handler to submit with a freshly chosen option without
-  // waiting for React state to flush.
-  const computeAnswers = useCallback((
-    indicesOverride?: Record<number, number | null>,
-    multiOverride?: Record<number, number[]>,
-  ): string[][] => {
-    const indices = indicesOverride ?? selectedIndices;
-    const multi = multiOverride ?? multiSelected;
-    return question.questions.map((q, qi) => {
-      const custom = customTexts[qi]?.trim();
-      if (q.multiple) {
-        const picks = (multi[qi] ?? [])
-          .filter(oi => oi >= 0 && oi < q.options.length)
-          .map(oi => q.options[oi].label);
-        if (picks.length > 0) return picks;
-        if (custom) return [custom];
-        return [];
-      }
-      const sel = indices[qi];
-      if (sel != null && sel >= 0 && sel < q.options.length) {
-        return [q.options[sel].label];
-      }
-      if (custom) return [custom];
-      return [];
-    });
-  }, [question.questions, selectedIndices, multiSelected, customTexts]);
-
   const getAnswers = useCallback(() => computeAnswers(), [computeAnswers]);
 
   const goNext = useCallback(() => {
@@ -100,21 +61,14 @@ export function QuestionPrompt({
   const submit = useCallback(() => {
     if (disabled) return;
     const answers = getAnswers();
-    if (answers.every(a => a.length > 0)) onReply(answers);
-  }, [disabled, getAnswers, onReply]);
+    if (isComplete(answers)) onReply(answers);
+  }, [disabled, getAnswers, isComplete, onReply]);
 
   // Toggle an option in a multi-select question. Never auto-advances — the
   // user picks any number of options, then presses Next/Submit explicitly.
   const toggleOption = useCallback((qi: number, oi: number) => {
-    if (disabled) return;
-    setMultiSelected(prev => {
-      const cur = prev[qi] ?? [];
-      const next = cur.includes(oi) ? cur.filter(i => i !== oi) : [...cur, oi].sort((a, b) => a - b);
-      return { ...prev, [qi]: next };
-    });
-    // Picking an option supersedes any typed custom answer for this question.
-    setCustomTexts(prev => (prev[qi] ? { ...prev, [qi]: '' } : prev));
-  }, [disabled]);
+    if (!disabled) toggleAnswer(qi, oi);
+  }, [disabled, toggleAnswer]);
 
   // Select an option, then auto-advance (or submit on the last step). Used by
   // click and keyboard selection on single-select questions — lets the user
@@ -127,9 +81,7 @@ export function QuestionPrompt({
       toggleOption(qi, oi);
       return;
     }
-    const nextIndices = { ...selectedIndices, [qi]: oi };
-    setSelectedIndices(nextIndices);
-    setCustomTexts(prev => ({ ...prev, [qi]: '' }));
+    const nextIndices = chooseOption(qi, oi);
 
     // Auto-advance only when selecting on the current step (guards against
     // stale clicks during animations).
@@ -141,8 +93,21 @@ export function QuestionPrompt({
     }
     // Last step — submit if every question has an answer.
     const answers = computeAnswers(nextIndices);
-    if (answers.every(a => a.length > 0)) onReply(answers);
-  }, [disabled, question.questions, toggleOption, selectedIndices, currentStep, totalSteps, computeAnswers, onReply]);
+    if (isComplete(answers)) onReply(answers);
+  }, [disabled, question.questions, toggleOption, chooseOption, currentStep, totalSteps, computeAnswers, isComplete, onReply]);
+
+  // Skip the current optional question: drop its answer, then advance or submit.
+  const skip = useCallback(() => {
+    if (disabled || !currentQ?.optional) return;
+    const qi = currentStep;
+    const next = markSkipped(qi);
+    if (qi < totalSteps - 1) {
+      setCurrentStep(qi + 1);
+      return;
+    }
+    const answers = computeAnswers(next.indices, next.multi, next.custom);
+    if (isComplete(answers, next.skipped)) onReply(answers);
+  }, [disabled, currentQ, currentStep, markSkipped, totalSteps, computeAnswers, isComplete, onReply]);
 
   // Reset row focus & move DOM focus onto the wrapper whenever the visible
   // step changes (or on mount). Sync focusedRow to whatever's currently
@@ -201,8 +166,7 @@ export function QuestionPrompt({
         // Typed custom answer — clear any previously selected option, then
         // advance/submit if the text is non-empty.
         if (customTexts[currentStep]?.trim()) {
-          setSelectedIndices(prev => ({ ...prev, [currentStep]: null }));
-          setMultiSelected(prev => (prev[currentStep]?.length ? { ...prev, [currentStep]: [] } : prev));
+          clearPicks(currentStep);
           if (currentStep < totalSteps - 1) goNext();
           else submit();
         }
@@ -250,6 +214,12 @@ export function QuestionPrompt({
       return;
     }
 
+    if ((e.key === 's' || e.key === 'S') && currentQ.optional) {
+      e.preventDefault();
+      skip();
+      return;
+    }
+
     // Tab between steps
     if (isStepped) {
       if ((e.key === 'n' || e.key === 'N') && isStepAnswered(currentStep)) {
@@ -260,7 +230,7 @@ export function QuestionPrompt({
         goPrev();
       }
     }
-  }, [currentQ.options.length, currentStep, disabled, goNext, goPrev, isStepAnswered, isStepped, isMulti, moveFocus, onReject, selectOption, submit, totalSteps, focusedRow, customTexts]);
+  }, [currentQ.optional, currentQ.options.length, currentStep, disabled, goNext, goPrev, isStepAnswered, isStepped, isMulti, moveFocus, onReject, selectOption, skip, submit, totalSteps, focusedRow, customTexts, clearPicks]);
 
   // Keep a stable ref so the window listener always calls the latest version
   // of handleKeyDown, avoiding the "stale closure" problem when deps change
@@ -279,7 +249,7 @@ export function QuestionPrompt({
     return () => window.removeEventListener('keydown', onWindowKeyDown, true);
   }, []);
 
-  const allAnswered = getAnswers().every(a => a.length > 0);
+  const allAnswered = isComplete(getAnswers());
   const isLastStep = currentStep === totalSteps - 1;
 
   return (
@@ -357,11 +327,10 @@ export function QuestionPrompt({
                 className="oc-question-inline-input"
                 placeholder="Type your own answer"
                 value={customTexts[currentStep] || ''}
-                onChange={(e) => setCustomTexts(prev => ({ ...prev, [currentStep]: e.target.value }))}
+                onChange={(e) => setCustomText(currentStep, e.target.value)}
                 onFocus={() => {
                   setFocusedRow(CUSTOM_ROW);
-                  setSelectedIndices(prev => ({ ...prev, [currentStep]: null }));
-                  setMultiSelected(prev => (prev[currentStep]?.length ? { ...prev, [currentStep]: [] } : prev));
+                  clearPicks(currentStep);
                 }}
                 disabled={disabled}
               />
@@ -395,6 +364,15 @@ export function QuestionPrompt({
               tabIndex={-1}
             >Submit</button>
           )}
+          {currentQ.optional && (
+            <button
+              type="button"
+              className="oc-question-dismiss-btn"
+              onClick={skip}
+              disabled={disabled}
+              tabIndex={-1}
+            >Skip</button>
+          )}
           <button
             type="button"
             className="oc-question-dismiss-btn"
@@ -403,7 +381,7 @@ export function QuestionPrompt({
             tabIndex={-1}
           >Dismiss</button>
           <span className="oc-question-keys">
-            <kbd>↑↓</kbd> move &middot; <kbd>{isMulti ? 'space' : '1-9'}</kbd> {isMulti ? 'toggle' : 'pick'} &middot; <kbd>enter</kbd> {isStepped && !isLastStep ? 'next' : 'submit'} &middot; <kbd>esc</kbd> dismiss
+            <kbd>↑↓</kbd> move &middot; <kbd>{isMulti ? 'space' : '1-9'}</kbd> {isMulti ? 'toggle' : 'pick'} &middot; <kbd>enter</kbd> {isStepped && !isLastStep ? 'next' : 'submit'}{currentQ.optional && <> &middot; <kbd>s</kbd> skip</>} &middot; <kbd>esc</kbd> dismiss
           </span>
         </div>
         {error && (

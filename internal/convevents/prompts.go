@@ -36,6 +36,8 @@ type QuestionItem struct {
 	Multiple bool             `json:"multiple,omitempty"`
 	// Custom is nil when the source did not say; consumers then allow free text.
 	Custom *bool `json:"custom,omitempty"`
+	// Optional questions may be answered with an empty answer list.
+	Optional bool `json:"optional,omitempty"`
 }
 
 type QuestionOption struct {

@@ -213,11 +213,15 @@ flowchart LR
 - The native store defaults to `~/.gemini/antigravity-cli`.
   `OCMAN_ANTIGRAVITY_DATA_DIR` can point at a different absolute store path.
 - The history source identity is derived from the private store only. Moving
-  the standalone store keeps managed sessions resumable; conversations
-  imported from the old path are retained as removed from their source.
+  the standalone store keeps managed sessions resumable. When the standalone
+  path changes, only imported conversations absent from the new store's
+  inventory are retained as removed from their source. Relocating an intact
+  store keeps native conversation IDs, so its conversations stay current.
 - Once a standalone store has been seen, Ocman records that in its private
-  state. If the store later disappears, history updates for Antigravity fail as
-  unavailable instead of marking its conversations deleted.
+  state, keyed by the configured path rather than its symlink target. If the
+  store later disappears, including when a symlinked mount is unmounted,
+  history updates for Antigravity fail as unavailable instead of marking its
+  conversations deleted.
 
 ## Owner API and browser
 

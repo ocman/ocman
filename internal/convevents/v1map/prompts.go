@@ -87,6 +87,7 @@ func questionItems(raw json.RawMessage) []convevents.QuestionItem {
 		}
 		qi := convevents.QuestionItem{Question: s, Header: q.str("header"), Options: []convevents.QuestionOption{}}
 		_ = json.Unmarshal(q["multiple"], &qi.Multiple)
+		_ = json.Unmarshal(q["optional"], &qi.Optional)
 		var custom bool
 		if json.Unmarshal(q["custom"], &custom) == nil {
 			qi.Custom = &custom

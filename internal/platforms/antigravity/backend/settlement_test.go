@@ -87,7 +87,7 @@ func TestTransientSpoolFailureDoesNotStrandSettledTurn(t *testing.T) {
 	done := runUnsent(b, s, tr)
 	time.Sleep(100 * time.Millisecond)
 	b.mu.Lock()
-	stillOwned := s.turn == tr && (s.status == db.StatusBusy || s.status == db.StatusError)
+	stillOwned := s.turn == tr && s.status == db.StatusBusy
 	b.mu.Unlock()
 	if !stillOwned || !b.sup.Active(fakeID) {
 		t.Fatal("an uncommitted settlement published idle state")
@@ -104,7 +104,7 @@ func TestTransientSpoolFailureDoesNotStrandSettledTurn(t *testing.T) {
 }
 
 // A settlement the spool keeps refusing surfaces a session error, once, and
-// never a false idle.
+// never a false idle or a non-busy status while the turn is owned.
 func TestSustainedSettlementFailureSurfacesSessionError(t *testing.T) {
 	fastSettleRetry(t)
 	b, _ := lagSession(t)
@@ -120,8 +120,10 @@ func TestSustainedSettlementFailureSurfacesSessionError(t *testing.T) {
 		t.Fatal("settlement gave up while the turn was still unsettled")
 	default:
 	}
-	if b.lifecycle(s).Status != db.StatusError || !b.sup.Active(fakeID) {
-		t.Fatal("a failed settlement published idle state or still reports busy")
+	// The error is presented through the session error event; the unsettled
+	// turn still owns the session, so its status stays busy.
+	if b.lifecycle(s).Status != db.StatusBusy || !b.sup.Active(fakeID) {
+		t.Fatal("a failed settlement released its turn's busy status")
 	}
 	errorsPublished := 0
 	for _, ev := range replay(t, b) {

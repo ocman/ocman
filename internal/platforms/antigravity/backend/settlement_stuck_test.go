@@ -11,9 +11,10 @@ import (
 	"github.com/ocman/ocman/internal/providersupervisor"
 )
 
-// When the spool refuses a settlement and its escalation alike, the session
-// reports an error in memory instead of busy, refuses sends with a retryable
-// error, never claims idle, and settles once the spool recovers.
+// When the spool refuses a settlement and its escalation alike, the turn
+// stays owned: lifecycle and runtime inventory keep reporting busy so reload
+// and detach stay fenced, sends get a retryable conflict carrying the reason,
+// nothing claims idle, and the turn settles once the spool recovers.
 func TestUnwritableSpoolReportsStuckSettlement(t *testing.T) {
 	fastSettleRetry(t)
 	b, _ := lagSession(t)
@@ -21,12 +22,25 @@ func TestUnwritableSpoolReportsStuckSettlement(t *testing.T) {
 	tr := beginTestTurn(t, b, s, "agy-live-stuck")
 	restore := breakSpool(t, b)
 	done := runUnsent(b, s, tr)
+	stuck := func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return tr.stuck
+	}
 	deadline := time.Now().Add(5 * time.Second)
-	for b.lifecycle(s).Status != db.StatusError && time.Now().Before(deadline) {
+	for !stuck() && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if got := b.lifecycle(s).Status; got != db.StatusError {
-		t.Fatalf("lifecycle status %s while settlement cannot be persisted, want error", got)
+	if !stuck() {
+		t.Fatal("settlement never escalated")
+	}
+	if got := b.lifecycle(s).Status; got != db.StatusBusy {
+		t.Fatalf("lifecycle status %s while the turn is still owned, want busy", got)
+	}
+	for _, row := range b.inventory("") {
+		if row.ID == fakeID && !platforms.ReloadSessionActive(row) {
+			t.Fatalf("runtime inventory lets reload proceed while the turn is owned: %+v", row)
+		}
 	}
 	b.mu.Lock()
 	owned := s.turn == tr
@@ -36,8 +50,9 @@ func TestUnwritableSpoolReportsStuckSettlement(t *testing.T) {
 	}
 	err := b.send(t.Context(), s, platforms.SendMessageRequest{Message: "again"})
 	var status providersupervisor.StatusError
-	if errors.Is(err, platforms.ErrBusy) || !errors.As(err, &status) || status.Status != http.StatusServiceUnavailable {
-		t.Fatalf("send during stuck settlement = %v, want a retryable 503", err)
+	if !errors.As(err, &status) || status.Status != http.StatusConflict || status.Err == nil ||
+		status.Err.Error() == platforms.ErrBusy.Error() {
+		t.Fatalf("send during stuck settlement = %v, want a 409 explaining the retry", err)
 	}
 	restore()
 	select {

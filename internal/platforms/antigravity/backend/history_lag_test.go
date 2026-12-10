@@ -211,7 +211,7 @@ func TestUnanchoredTurnNeedsReadableBaseline(t *testing.T) {
 	history.snapshot.Store(nativeTranscript("old", "first second"))
 	history.failures.Store(1 << 20)
 	b.history = history
-	call(t, b, http.MethodPost, "/sessions/"+fakeID+"/send", `{"Message":"one"}`, http.StatusServiceUnavailable, nil)
+	call(t, b, http.MethodPost, "/sessions/"+fakeID+"/send", `{"Message":"one"}`, http.StatusConflict, nil)
 	if b.sup.Active(fakeID) || b.lifecycle(s).Status != db.StatusDone {
 		t.Fatalf("a refused send was admitted: %+v", b.lifecycle(s))
 	}

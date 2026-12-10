@@ -357,6 +357,7 @@ func (b *backend) popHead(s *session, turn settledTurn, native []messageView, ne
 	}
 	apply := func() {
 		s.retained = slices.Delete(s.retained, 0, 1)
+		s.cost.turn = nil // recount without the removed turn
 		if len(s.retained) != 0 {
 			s.retained[0].baseline = next
 		} else if s.turn != nil {

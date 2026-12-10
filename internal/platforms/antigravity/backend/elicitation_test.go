@@ -12,8 +12,8 @@ import (
 )
 
 // A form question carries the form's message and each field's description,
-// lets optional closed fields be skipped and offers free text only for open
-// fields, which an empty answer leaves unset.
+// marks optional fields so an empty answer leaves them unset, and offers free
+// text only for open fields.
 func TestElicitationKeepsFormContext(t *testing.T) {
 	b, s := testInteractionTurn(t)
 	form := testForm(`{"required":["branch"],"properties":{
@@ -27,9 +27,9 @@ func TestElicitationKeepsFormContext(t *testing.T) {
 	id := waitPrompt(t, b, true)["id"].(string)
 	var pending []struct {
 		Questions []struct {
-			Question, Header string
-			Custom, Multiple bool
-			Options          []struct{ Label, Description string }
+			Question, Header           string
+			Custom, Multiple, Optional bool
+			Options                    []struct{ Label, Description string }
 		}
 	}
 	call(t, b, http.MethodGet, "/questions?sessionID="+fakeID, "", 200, &pending)
@@ -43,24 +43,24 @@ func TestElicitationKeepsFormContext(t *testing.T) {
 	}
 	for i, want := range []struct {
 		header, description string
-		custom              bool
+		custom, optional    bool
 		labels              []string
 	}{
-		{"Branch", "Branch to ship", false, []string{"main", "next"}},
-		{"Release label", "Name this release", true, nil},
-		{"target", "", false, []string{"Development", "prod", skipLabel}},
+		{"Branch", "Branch to ship", false, false, []string{"main", "next"}},
+		{"Release label", "Name this release", true, true, nil},
+		{"target", "", false, true, []string{"Development", "prod"}},
 	} {
 		q := questions[i]
 		if !strings.Contains(q.Question, form.Message) || !strings.Contains(q.Question, want.header) ||
-			!strings.Contains(q.Question, want.description) || q.Header != want.header || q.Custom != want.custom || q.Multiple ||
+			!strings.Contains(q.Question, want.description) || q.Header != want.header || q.Custom != want.custom || q.Optional != want.optional || q.Multiple ||
 			!slices.Equal(labels(i), want.labels) {
 			t.Fatalf("question %d = %+v, want %+v", i, q, want)
 		}
 	}
 	path := "/questions/" + id + "/reply"
 	call(t, b, http.MethodPost, path, `{"Answers":[["main"],["v1"],["staging"]]}`, 400, nil)
-	call(t, b, http.MethodPost, path, `{"Answers":[["`+skipLabel+`"],["v1"],["prod"]]}`, 400, nil)
-	call(t, b, http.MethodPost, path, `{"Answers":[["next"],[],["`+skipLabel+`"]]}`, 204, nil)
+	call(t, b, http.MethodPost, path, `{"Answers":[[],["v1"],["prod"]]}`, 400, nil)
+	call(t, b, http.MethodPost, path, `{"Answers":[["next"],[],[]]}`, 204, nil)
 	if got := answer(); got.Accept == nil || !maps.Equal(got.Accept.Content, map[string]any{"branch": "next"}) {
 		t.Fatalf("native form result = %+v", got.Accept)
 	}

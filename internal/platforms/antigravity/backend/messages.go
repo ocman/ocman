@@ -270,8 +270,8 @@ const maxSnapshotBytes = 24 << 20
 var errSnapshotBudget = errors.New("antigravity turns awaiting native history exceed the snapshot limit")
 
 // snapshotCost bounds the encoded size of a session's message views for the
-// turn it was computed for. Retained turns only leave the chain while a turn
-// is live, so the retained figure can only overestimate.
+// turn it was computed for. Removing a retained turn clears turn, so the next
+// check recounts both figures.
 type snapshotCost struct {
 	turn           *turn
 	retained, live int

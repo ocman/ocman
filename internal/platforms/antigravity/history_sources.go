@@ -82,13 +82,15 @@ func (r *runtime) hasBindings() (bool, error) {
 // externalInventory records that the standalone store held history. Once
 // recorded, a missing or emptied store may be unmounted, so it is reported
 // as unavailable instead of deleting every session imported from it. Running
-// agy again recreates the store, which is then authoritative.
+// agy again recreates the store, which is then authoritative. The record is
+// keyed by the configured path, so a symlink retargeted after an unmount
+// still finds it.
 func (r *runtime) externalInventory(ctx context.Context, i *antigravityhistory.Index) ([]db.HistoryEntry, error) {
 	identity, err := i.HistoryIdentity(ctx)
 	if err != nil {
 		return nil, err
 	}
-	marker := filepath.Join(r.stateDir, fmt.Sprintf("standalone-%x.seen", sha256.Sum256([]byte(identity.SourceKey))))
+	marker := filepath.Join(r.stateDir, fmt.Sprintf("standalone-%x.seen", sha256.Sum256([]byte(r.standalone))))
 	fresh, err := uninitialized(identity.SourceKey)
 	if err != nil {
 		return nil, fmt.Errorf("%w: inspecting Antigravity data directory: %w", platforms.ErrHistoryUnavailable, err)
