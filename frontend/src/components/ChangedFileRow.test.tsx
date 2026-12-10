@@ -3,11 +3,12 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
-import type { FileChange } from '../lib/api';
+import { api, type FileChange } from '../lib/api';
 import { ChangedFileRow } from './ChangedFileRow';
 import { SessionChangesSidebar } from './SessionChangesSidebar';
 import { WorkingTreeChangesSidebar } from './WorkingTreeChangesSidebar';
 
+vi.mock('../lib/api', () => ({ api: { repoFile: vi.fn() } }));
 vi.mock('./RawDiffView', () => ({
   RawDiffView: ({ diff, filePath }: { diff: string; filePath: string }) => <pre aria-label={filePath}>{diff}</pre>,
 }));
@@ -26,6 +27,9 @@ vi.mock('../lib/useWorkingTreeDiff', () => ({
     data: { files: [
       { path: 'src/new.ts', oldPath: 'src/old.ts', status: 'renamed', additions: 3, deletions: 2, diff: 'working patch' },
       { path: 'image.png', status: 'untracked', additions: 0, deletions: 0, isBinary: true },
+      { path: 'icon.SVG', status: 'modified', additions: 1, deletions: 1, diff: 'svg patch' },
+      { path: 'archive.bin', status: 'modified', additions: 0, deletions: 0, isBinary: true },
+      { path: 'deleted.png', status: 'deleted', additions: 0, deletions: 0, isBinary: true },
     ] },
     loading: false, error: null, notRepo: false, refresh: vi.fn(),
   }),
@@ -70,23 +74,48 @@ it('opens the session changes modal on the clicked file with its individual edit
   expect(dialog().queryByText('first edit')).not.toBeInTheDocument();
 });
 
-it('opens the working tree modal on the clicked file, keeping badges and binary fallback', async () => {
+it('opens the working tree on the clicked image and keeps the rename diff and badges', async () => {
   const user = userEvent.setup();
-  render(<WorkingTreeChangesSidebar directory="/repo" />);
+  vi.mocked(api.repoFile).mockClear().mockResolvedValue({ path: 'image.png', content: 'aW1hZ2U=', size: 5, binary: true, mimeType: 'image/png' });
+  render(<WorkingTreeChangesSidebar directory="/repo/subdir" remoteId="remote-box" />);
   const renamed = screen.getByRole('button', { name: 'Rsrc/old.ts → src/new.ts+3-2' });
   const binary = screen.getByRole('button', { name: '?image.png' });
   expect(within(renamed).getByTitle('renamed')).toHaveTextContent('R');
   expect(within(renamed).getByTitle('src/new.ts')).toHaveTextContent('src/old.ts → src/new.ts');
   expect(within(binary).getByTitle('untracked')).toHaveTextContent('?');
   expect(screen.queryByText('working patch')).not.toBeInTheDocument();
+  expect(api.repoFile).not.toHaveBeenCalled();
 
   // The binary file is second in the list, so this proves the modal
   // opens on the clicked row rather than the first file.
   await user.click(binary);
-  expect(dialog().getByText('Binary file — diff not shown.')).toBeInTheDocument();
+  expect(await dialog().findByRole('img', { name: 'image.png' })).toHaveAttribute('src', 'data:image/png;base64,aW1hZ2U=');
+  expect(api.repoFile).toHaveBeenCalledWith('/repo/subdir', 'image.png', 'remote-box', expect.any(AbortSignal));
   expect(dialog().queryByText('working patch')).not.toBeInTheDocument();
   await user.click(dialog().getByRole('button', { name: 'Close' }));
 
   await user.click(renamed);
   expect(await dialog().findByLabelText('src/new.ts')).toHaveTextContent('working patch');
+  expect(api.repoFile).toHaveBeenCalledTimes(1);
+});
+
+it('previews text SVGs, retains the non-image binary fallback, and does not fetch deleted files', async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.repoFile).mockClear().mockImplementation(async (_dir, path) => path === 'icon.SVG'
+    ? { path, content: '', size: 11 * 1024 * 1024, truncated: true, mimeType: 'image/svg+xml' }
+    : { path, content: '', size: 3, binary: true });
+  render(<WorkingTreeChangesSidebar directory="/repo" />);
+
+  await user.click(screen.getByTitle('icon.SVG'));
+  expect(await dialog().findByText('Image exceeds the 10 MiB preview limit.')).toBeInTheDocument();
+  expect(dialog().queryByText('svg patch')).not.toBeInTheDocument();
+  await user.click(dialog().getByRole('button', { name: 'Close' }));
+
+  await user.click(screen.getByTitle('archive.bin'));
+  expect(await dialog().findByText('Binary file — diff not shown.')).toBeInTheDocument();
+  await user.click(dialog().getByRole('button', { name: 'Close' }));
+
+  await user.click(screen.getByTitle('deleted.png'));
+  expect(dialog().getByText('Binary file — diff not shown.')).toBeInTheDocument();
+  expect(vi.mocked(api.repoFile).mock.calls.map(([, path, owner]) => [path, owner])).toEqual([['icon.SVG', 'local'], ['archive.bin', 'local']]);
 });

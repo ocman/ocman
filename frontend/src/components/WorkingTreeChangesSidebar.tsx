@@ -1,11 +1,12 @@
 import { useMemo } from 'react';
-import type { WorkingTreeFile } from '../lib/api';
+import { api, type WorkingTreeFile } from '../lib/api';
 import { useWorkingTreeDiff } from '../lib/useWorkingTreeDiff';
 import { lazyComponent } from './lazyComponent';
 import type { FullscreenDiffFile } from './DiffFullscreenModal';
 import { groupWorkingTreeFiles } from './groupWorkingTreeFiles';
 import { ChangedFileRow } from './ChangedFileRow';
 import { ChangesListPane, type ChangesPaneCallbacks } from './ChangesListPane';
+import { FilePreview } from './FilePreview';
 
 // @pierre/diffs (with Shiki) loads with the first diff on screen.
 const RawDiffView = lazyComponent(() => import('./RawDiffView').then((m) => m.RawDiffView), 'Loading diff…');
@@ -62,7 +63,7 @@ export function WorkingTreeChangesSidebar({ directory, remoteId, dirtyTick, ...c
     return { add, del, files: files.length };
   }, [files]);
 
-  const fullscreenFiles = useMemo(() => toFullscreenFiles(files), [files]);
+  const fullscreenFiles = useMemo(() => toFullscreenFiles(files, directory, remoteId || 'local', dirtyTick), [files, directory, remoteId, dirtyTick]);
 
   return (
     <ChangesListPane
@@ -126,8 +127,8 @@ export function WorkingTreeChangesSidebar({ directory, remoteId, dirtyTick, ...c
 
 // toFullscreenFiles adapts working-tree files to the fullscreen diff
 // browser's file shape, matching the inline rows' rename labels,
-// status badges and binary fallback.
-function toFullscreenFiles(files: WorkingTreeFile[]): FullscreenDiffFile[] {
+// status badges and loading the current image only when selected.
+function toFullscreenFiles(files: WorkingTreeFile[], directory: string | undefined, remoteId: string, dirtyTick?: number): FullscreenDiffFile[] {
   return files.map((f) => ({
     key: f.path,
     path: f.path,
@@ -137,10 +138,17 @@ function toFullscreenFiles(files: WorkingTreeFile[]): FullscreenDiffFile[] {
     statusLabel: STATUS_LABELS[f.status],
     additions: f.additions,
     deletions: f.deletions,
-    body: f.isBinary
-      ? <div className="oc-diff-empty">Binary file — diff not shown.</div>
-      : <RawDiffView diff={f.diff} filePath={f.path} />,
+    body: workingTreeFileBody(f, directory, remoteId, dirtyTick),
   }));
+}
+
+function workingTreeFileBody(file: WorkingTreeFile, directory: string | undefined, remoteId: string, dirtyTick?: number) {
+  const diff = file.isBinary ? <div className="oc-diff-empty">Binary file — diff not shown.</div>
+    : <RawDiffView diff={file.diff} filePath={file.path} />;
+  // Git can treat SVG and files marked as text via attributes as text diffs.
+  if (!directory || file.status === 'deleted' || (!file.isBinary && !/\.(png|jpe?g|gif|webp|bmp|ico|svg)$/i.test(file.path))) return diff;
+  return <FilePreview sourceKey={JSON.stringify([directory, remoteId, file.path, dirtyTick])}
+    load={(signal) => api.repoFile(directory, file.path, remoteId, signal)} renderNonImage={() => diff} />;
 }
 
 interface WorkingTreeFileRowProps {

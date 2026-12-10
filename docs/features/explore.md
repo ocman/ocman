@@ -46,6 +46,10 @@ path into `.git` is refused, even when the link's own name is listed.
   SVGs render as images, without running scripts or loading external resources.
 - Other binary files (a NUL byte in the first 8 KB) are not displayed.
 
+The Working tree review uses the same image preview for changed files, reading
+the current file on the session's machine. It still shows Git diffs for text
+files and does not preview deleted images.
+
 ## API
 
 - `GET /api/git/files?dir=<abs>&remoteId=<id>` lists the files.

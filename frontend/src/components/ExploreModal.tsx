@@ -1,10 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { File } from '@pierre/diffs/react';
 import { FileTree, useFileTree } from '@pierre/trees/react';
 import { api } from '../lib/api';
 import type { RepoFileContent, RepoFileList } from '../lib/api.types';
 import { shortPath } from '../lib/format';
+import { useLoad } from '../lib/useLoad';
 import { FileBrowserModal, FILE_TREE_SELECTION_CSS } from './FileBrowserModal';
+import { FilePreview } from './FilePreview';
 import { CheckboxField } from './CheckboxField';
 import { EmptyState } from './EmptyState';
 import { LoadingState } from './LoadingState';
@@ -12,25 +14,6 @@ import { Button } from './Control';
 import { MarkdownContent } from './assistant/MarkdownText';
 import { FILE_OPTIONS } from './diffOptions';
 import styles from './ExploreModal.module.css';
-
-type Load<T> = { data?: T; error?: string };
-
-// useLoad fetches once per key change, dropping stale responses.
-function useLoad<T>(key: string | null, load: (signal: AbortSignal) => Promise<T>): Load<T> & { loading: boolean } {
-  const [state, setState] = useState<Load<T> & { key?: string }>({});
-  const loadRef = useRef(load);
-  useLayoutEffect(() => { loadRef.current = load; });
-  useEffect(() => {
-    if (key === null) return;
-    const ctrl = new AbortController();
-    loadRef.current(ctrl.signal).then(
-      (data) => { if (!ctrl.signal.aborted) setState({ key, data }); },
-      (err: unknown) => { if (!ctrl.signal.aborted) setState({ key, error: err instanceof Error ? err.message : String(err) }); },
-    );
-    return () => ctrl.abort();
-  }, [key]);
-  return state.key === key ? { ...state, loading: false } : { loading: key !== null };
-}
 
 function RepoTree({ files, initialFile, onSelect, label }: { files: string[]; initialFile?: string; onSelect: (path: string) => void; label: string }) {
   const onSelectRef = useRef(onSelect);
@@ -53,13 +36,7 @@ function RepoTree({ files, initialFile, onSelect, label }: { files: string[]; in
   return <FileTree model={model} className={styles.tree} aria-label={label} data-testid="explore-tree" />;
 }
 
-function FileBody({ file }: { file: RepoFileContent }) {
-  const [imageError, setImageError] = useState(false);
-  if (file.mimeType?.startsWith('image/')) {
-    if (file.truncated) return <EmptyState>Image exceeds the 10 MiB preview limit.</EmptyState>;
-    if (imageError) return <EmptyState>Unable to display this image.</EmptyState>;
-    return <div className={styles.image}><img src={`data:${file.mimeType};base64,${file.content}`} alt={file.path} onError={() => setImageError(true)} /></div>;
-  }
+function renderFileBody(file: RepoFileContent) {
   if (file.binary) return <EmptyState>Binary file, not shown.</EmptyState>;
   return (
     <>
@@ -71,17 +48,8 @@ function FileBody({ file }: { file: RepoFileContent }) {
   );
 }
 
-function ExplorerPreview({ file, list, initialFile, selection, onRetry }: {
-  file: Load<RepoFileContent> & { loading: boolean };
-  list: Load<RepoFileList> & { loading: boolean };
-  initialFile?: string;
-  selection?: string | null;
-  onRetry: () => void;
-}) {
-  if (file.data) return <FileBody key={file.data.path} file={file.data} />;
-  if (file.error) return <EmptyState>{file.error} <Button size="compact" onClick={onRetry}>Retry</Button></EmptyState>;
-  if (file.loading) return <LoadingState>Loading…</LoadingState>;
-  if (!initialFile || selection !== undefined) return <EmptyState>Select a file to view it.</EmptyState>;
+function NoFileSelected({ findingLinkedFile, list }: { findingLinkedFile: boolean; list: ReturnType<typeof useLoad<RepoFileList>> }) {
+  if (!findingLinkedFile) return <EmptyState>Select a file to view it.</EmptyState>;
   if (list.loading) return <LoadingState>Finding linked file…</LoadingState>;
   if (list.error) return null;
   return <EmptyState>The linked file is not listed in this checkout.</EmptyState>;
@@ -104,14 +72,11 @@ export function FileExplorerModal({ title, scope, initialFile, onClose, showIgno
 }) {
   const [ignored, setIgnored] = useState(false);
   const [listAttempt, setListAttempt] = useState(0);
-  const [fileAttempt, setFileAttempt] = useState(0);
   const listKey = JSON.stringify([scope, ignored, listAttempt]);
   const list = useLoad<RepoFileList>(listKey, (signal) => loadList(signal, ignored));
   const [selection, setSelected] = useState<string | null | undefined>();
   const defaultFile = initialFile && (loadInitialWithoutList || list.data?.files.includes(initialFile)) ? initialFile : null;
   const selected = selection === undefined ? defaultFile : selection;
-  const file = useLoad<RepoFileContent>(selected ? JSON.stringify([scope, ignored, selected, fileAttempt]) : null,
-    (signal) => loadFile(selected ?? '', signal, ignored));
   const toggleIgnored = () => { setIgnored((v) => !v); setSelected(null); };
 
   return (
@@ -127,7 +92,9 @@ export function FileExplorerModal({ title, scope, initialFile, onClose, showIgno
             : <LoadingState className={styles.tree}>Loading files…</LoadingState>}
         </div>
       }>
-      <ExplorerPreview file={file} list={list} initialFile={initialFile} selection={selection} onRetry={() => setFileAttempt(n => n + 1)} />
+      {selected ? <FilePreview sourceKey={JSON.stringify([scope, ignored, selected])}
+        load={(signal) => loadFile(selected, signal, ignored)} renderNonImage={renderFileBody} />
+        : <NoFileSelected findingLinkedFile={!!initialFile && selection === undefined} list={list} />}
     </FileBrowserModal>
   );
 }
