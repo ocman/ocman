@@ -57,28 +57,35 @@ export function ModelPicker({
   const { rich: useRich, multiPlatform, entries } = buildModelEntries(models, modelEntries, currentModel);
   const { tabs, visibleEntries } = useModelPlatformTabs(entries);
   const optionsFor = (model: string) => describeModel(model, modelEntries).reasoningOptions;
-  // Two-step pick: the first click on a model with reasoning levels arms it
-  // so an effort can be chosen; clicking it again (or Enter) confirms.
-  const [armed, setArmed] = useState(currentModel ?? '');
-  const [level, setLevel] = useState(reasoning?.current ?? '');
-  const armedOptions = reasoning && !context?.status ? optionsFor(armed) : [];
-  const levelFor = (model: string) => (optionsFor(model).includes(level) ? level : '');
-  const armedEntry = entries.find((e) => e.value === armed);
+  // Two-step pick: the first click on a model with reasoning levels makes
+  // it the active row so an effort can be chosen; clicking it again (or
+  // Enter) confirms. A pending effort belongs to the model it was chosen
+  // for: other models start at their current or default effort.
+  const [pending, setPending] = useState({ model: currentModel ?? '', level: reasoning?.current ?? '' });
+  const effortOptions = (model: string | undefined) => (model && reasoning && !context?.status ? optionsFor(model) : []);
+  const levelFor = (model: string) => {
+    const level = pending.model === model ? pending.level : model === currentModel ? reasoning?.current ?? '' : '';
+    return optionsFor(model).includes(level) ? level : '';
+  };
   const confirm = (model: string, next: string) => {
     const options = reasoning ? optionsFor(model) : [];
     if (model !== currentModel || options.length === 0) onSelect(model);
     if (options.length > 0 && (model !== currentModel || next !== (reasoning?.current ?? ''))) reasoning?.onSelect(next);
   };
-  const footer = armedOptions.length > 0 && (
-    <div className="oc-model-picker-effort">
-      <EffortSlider options={armedOptions} value={levelFor(armed)} onChange={setLevel}
-        onConfirm={(next) => { confirm(armed, next); onClose(); }} />
-      <div className="oc-model-picker-effort-hint">
-        <span><b>{armedEntry?.modelName ?? armed}</b> selected · click it again or press <kbd className="oc-cmd-kbd">Enter</kbd> to use</span>
-        <span><kbd className="oc-cmd-kbd">←</kbd><kbd className="oc-cmd-kbd">→</kbd> effort</span>
+  const footer = (active: ModelEntry | undefined) => {
+    const options = effortOptions(active?.value);
+    if (!active || options.length === 0) return null;
+    return (
+      <div className="oc-model-picker-effort">
+        <EffortSlider options={options} value={levelFor(active.value)} onChange={(level) => setPending({ model: active.value, level })}
+          onConfirm={(level) => { confirm(active.value, level); onClose(); }} />
+        <div className="oc-model-picker-effort-hint">
+          <span><b>{active.modelName}</b> selected · click it again or press <kbd className="oc-cmd-kbd">Enter</kbd> to use</span>
+          <span><kbd className="oc-cmd-kbd">←</kbd><kbd className="oc-cmd-kbd">→</kbd> effort</span>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   // Re-render every second while a cooldown is running so the countdown
   // moves and the badge drops the moment it expires.
@@ -144,14 +151,13 @@ export function ModelPicker({
       isCurrent={(e) => e.isCurrent}
       initialQuery={initialQuery}
       verticalTabs
-      footer={footer || undefined}
+      footer={footer}
       dialogClassName={(context?.tabs ?? tabs) ? 'oc-model-picker--rail' : undefined}
       armable={reasoning ? (model) => optionsFor(model).length > 0 : undefined}
-      armedValue={armed}
-      onArm={setArmed}
-      onHorizontalKey={(direction) => {
-        if (!footer) return false;
-        setLevel(stepEffort(armedOptions, levelFor(armed), direction));
+      onHorizontalKey={(direction, active) => {
+        const options = effortOptions(active?.value);
+        if (!active || options.length === 0) return false;
+        setPending({ model: active.value, level: stepEffort(options, levelFor(active.value), direction) });
         return true;
       }}
       onSelect={(model) => confirm(model, levelFor(model))}

@@ -38,6 +38,9 @@
   color: var(--text-dim);
 }
 .oc-picker-rail > .oc-tabs-list {
+  /* Shrink below the dialog height so long account lists scroll. */
+  flex: 1 1 auto;
+  min-height: 0;
   flex-direction: column;
   overflow-y: auto;
   border-bottom: 0;

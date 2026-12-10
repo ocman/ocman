@@ -23,6 +23,8 @@
 /* The list takes the space left by search and the effort footer. */
 .oc-model-picker .oc-cmd-results { flex: 1 1 auto; min-height: 0; }
 
+/* Two-step mode: hover does not move the active row, so rows show it themselves. */
+.oc-model-picker .oc-model-picker-row:hover:not(.oc-cmd-item--selected) { background: var(--bg-hover); }
 /* The armed model waits for an effort before it is used. */
 .oc-model-picker .oc-model-picker-row[data-armed="true"] {
   background: color-mix(in srgb, var(--accent) 14%, transparent);

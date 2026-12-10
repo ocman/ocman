@@ -14,7 +14,9 @@ const FOCUSABLE = [
 ].join(',');
 
 function focusableItems(dialog: HTMLElement) {
-  return Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((item) => !item.matches(':disabled') && !item.closest('[hidden]'));
+  return Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((item) => !item.matches(':disabled') && !item.closest('[hidden]')
+    // Roving widgets park non-current items at tabindex=-1; they are not tab stops.
+    && item.getAttribute('tabindex') !== '-1');
 }
 
 export function Modal({

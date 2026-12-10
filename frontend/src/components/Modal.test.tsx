@@ -38,6 +38,23 @@ describe('Modal focus management', () => {
     expect(screen.getByRole('button', { name: 'Dismiss notification' }).closest('[inert]')).toBeNull();
   });
 
+  it('wraps Tab only among tab stops, skipping roving tabindex="-1" controls', async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness>
+        <button type="button">First</button>
+        <button type="button">Checked</button>
+        <button type="button" tabIndex={-1}>Unchecked</button>
+      </Harness>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    expect(screen.getByRole('button', { name: 'First' })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(screen.getByRole('button', { name: 'Checked' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'First' })).toHaveFocus();
+  });
+
   it('focuses its content, keeps Tab inside and restores focus on close', async () => {
     const user = userEvent.setup();
     render(

@@ -1,7 +1,7 @@
 import type { CSSProperties, KeyboardEvent } from 'react';
 import { Button } from '../Control';
 import { effortDescription, stepEffort } from './effortLevels';
-import './EffortSlider.css';
+import styles from './EffortSlider.module.css';
 
 export interface EffortSliderProps {
   options: string[];
@@ -33,15 +33,15 @@ export function EffortSlider({ options, value, onChange, onConfirm }: EffortSlid
     event.currentTarget.querySelectorAll<HTMLButtonElement>('button')[levels.indexOf(next)]?.focus();
   };
   return (
-    <div className="oc-effort">
-      <div className="oc-effort-row">
-        <span className="oc-effort-label" aria-hidden="true">Effort</span>
-        <div className="oc-effort-track" role="radiogroup" aria-label="Reasoning level" onKeyDown={onKeyDown}
+    <div className={styles.root}>
+      <div className={styles.row}>
+        <span className={styles.label} aria-hidden="true">Effort</span>
+        <div className={styles.track} role="radiogroup" aria-label="Reasoning level" onKeyDown={onKeyDown}
           style={{ '--oc-effort-fill': fill, '--oc-effort-count': levels.length } as CSSProperties}>
           {levels.map((level, i) => (
             <Button key={level} type="button" variant="ghost" size="compact" role="radio" aria-checked={i === index} data-index={i}
               tabIndex={i === index ? 0 : -1}
-              className={`oc-effort-stop${i < index ? ' oc-effort-stop--passed' : ''}${level ? '' : ' oc-effort-stop--default'}`}
+              className={[styles.stop, i < index && styles.passed, !level && styles.isDefault].filter(Boolean).join(' ')}
               onClick={() => onChange(level)}>
               <i aria-hidden="true" />
               <span>{level || 'default'}</span>
@@ -49,7 +49,7 @@ export function EffortSlider({ options, value, onChange, onConfirm }: EffortSlid
           ))}
         </div>
       </div>
-      <div className="oc-effort-desc" aria-live="polite">{effortDescription(levels[index])}</div>
+      <div className={styles.desc} aria-live="polite">{effortDescription(levels[index])}</div>
     </div>
   );
 }

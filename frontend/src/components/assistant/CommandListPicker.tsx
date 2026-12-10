@@ -99,12 +99,11 @@ export interface CommandListPickerProps<T extends PickerEntryBase> {
   initialQuery?: string;
   onSelect: (value: string) => void;
   /**
-   * Two-step selection: activating an armable entry that is not yet armed
-   * only arms it (onArm); activating the armed entry selects it.
+   * Two-step selection. The active row starts on the current entry and moves
+   * with the keyboard and clicks, not hover. Clicking an armable row that is
+   * not active only activates it; clicking the active row, or Enter, selects.
    */
   armable?: (value: string) => boolean;
-  armedValue?: string;
-  onArm?: (value: string) => void;
   onClose: () => void;
   /** Backspace-on-empty handler (model picker uses it to step back). */
   onBack?: () => void;
@@ -112,10 +111,10 @@ export interface CommandListPickerProps<T extends PickerEntryBase> {
   /** Shows the tabs as a rail beside the list instead of above it. */
   verticalTabs?: boolean;
   status?: ReactNode;
-  /** Rendered below the list, inside the tab content. */
-  footer?: ReactNode;
+  /** Rendered below the list, inside the tab content, for the active entry. */
+  footer?: (active: T | undefined) => ReactNode;
   /** Handles ArrowLeft (-1) / ArrowRight (1) from search; true when consumed. */
-  onHorizontalKey?: (direction: 1 | -1) => boolean;
+  onHorizontalKey?: (direction: 1 | -1, active: T | undefined) => boolean;
 }
 
 /**
@@ -142,8 +141,6 @@ export function CommandListPicker<T extends PickerEntryBase>({
   initialQuery,
   onSelect,
   armable,
-  armedValue,
-  onArm,
   onClose,
   onBack,
   tabs,
@@ -155,11 +152,10 @@ export function CommandListPicker<T extends PickerEntryBase>({
   // Parent remounts on open (conditional render), so useState picks up
   // initialQuery fresh each invocation without resurrecting stale state.
   const [query, setQuery] = useState(searchable ? (initialQuery ?? '') : '');
-  // ponytail: the non-searching start index is computed over `entries`,
-  // which only equals the rendered order when there are no sections.
-  const [selectedIndex, setSelectedIndex] = useState(
-    () => (searchable ? 0 : Math.max(0, entries.findIndex(isCurrent))),
-  );
+  // null starts on the first row, or on the current entry when the list
+  // is not searchable or selection is two-step.
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const startOnCurrent = !searchable || !!armable;
   const listRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   // The list is a listbox driven from the input (combobox +
@@ -184,10 +180,16 @@ export function CommandListPicker<T extends PickerEntryBase>({
   }, []);
 
   // selectedIndex indexes into entryIndexes, so we never land on a header.
+  const currentIndex = startOnCurrent ? entryIndexes.findIndex((i) => {
+    const item = items[i];
+    return item.kind === 'entry' && isCurrent(item.entry);
+  }) : -1;
   const effectiveIndex = entryIndexes.length === 0
     ? 0
-    : Math.min(Math.max(selectedIndex, 0), entryIndexes.length - 1);
+    : Math.min(Math.max(selectedIndex ?? currentIndex, 0), entryIndexes.length - 1);
   const activeItemIndex = entryIndexes[effectiveIndex] ?? -1;
+  const activeItem = items[activeItemIndex];
+  const activeEntry = activeItem?.kind === 'entry' ? activeItem.entry : undefined;
 
   useEffect(() => {
     if (!listRef.current || activeItemIndex < 0) return;
@@ -195,9 +197,10 @@ export function CommandListPicker<T extends PickerEntryBase>({
     item?.scrollIntoView({ block: 'nearest' });
   }, [activeItemIndex]);
 
-  const pick = (value: string) => {
-    if (armable?.(value) && value !== armedValue) {
-      onArm?.(value);
+  // `index` is the entry's position in entryIndexes.
+  const pick = (value: string, index: number) => {
+    if (armable?.(value) && index !== effectiveIndex) {
+      setSelectedIndex(index);
       searchRef.current?.focus();
       return;
     }
@@ -209,7 +212,7 @@ export function CommandListPicker<T extends PickerEntryBase>({
     if (e.key === 'Escape') {
       e.preventDefault();
       onClose();
-    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && onHorizontalKey?.(e.key === 'ArrowRight' ? 1 : -1)) {
+    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && onHorizontalKey?.(e.key === 'ArrowRight' ? 1 : -1, activeEntry)) {
       e.preventDefault();
     } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && tabs && tabs.items.length > 1) {
       e.preventDefault();
@@ -226,8 +229,7 @@ export function CommandListPicker<T extends PickerEntryBase>({
       setSelectedIndex(Math.max(effectiveIndex - 1, 0));
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      const picked = items[activeItemIndex];
-      if (picked && picked.kind === 'entry') pick(picked.entry.value);
+      if (activeEntry) pick(activeEntry.value, effectiveIndex);
     } else if (e.key === 'Backspace' && !query && onBack) {
       e.preventDefault();
       onBack();
@@ -291,10 +293,10 @@ export function CommandListPicker<T extends PickerEntryBase>({
               id={optionId(i)}
               role="option"
               aria-selected={i === activeItemIndex}
-              data-armed={armable && e.value === armedValue ? 'true' : undefined}
+              data-armed={armable && i === activeItemIndex ? 'true' : undefined}
               className={`oc-cmd-item oc-model-picker-row${i === activeItemIndex ? ' oc-cmd-item--selected' : ''}`}
-              onClick={() => pick(e.value)}
-              onMouseEnter={() => {
+              onClick={() => pick(e.value, entryIndexes.indexOf(i))}
+              onMouseEnter={armable ? undefined : () => {
                 const idx = entryIndexes.indexOf(i);
                 if (idx >= 0) setSelectedIndex(idx);
               }}
@@ -311,7 +313,7 @@ export function CommandListPicker<T extends PickerEntryBase>({
           );
         })}
       </div>
-      {footer}
+      {footer?.(activeEntry)}
     </>
   );
 

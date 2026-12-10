@@ -10,7 +10,7 @@ describe('ModelPicker effort', () => {
   const modelEntries: SessionModelEntry[] = [
     { provider: 'a', model: 'plain' },
     { provider: 'a', model: 'think', reasoning: ['low', 'high'] },
-    { provider: 'b', model: 'deep', reasoning: ['max'] },
+    { provider: 'b', model: 'deep', reasoning: ['low', 'max'] },
   ];
 
   function setup(initialModel = 'a/think', onToggleFavorite?: () => void) {
@@ -63,10 +63,10 @@ describe('ModelPicker effort', () => {
     expect(onModel).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
     expect(deep).toHaveAttribute('data-armed', 'true');
-    expect(screen.getAllByRole('radio').map((r) => r.textContent)).toEqual(['default', 'max']);
+    expect(screen.getAllByRole('radio').map((r) => r.textContent)).toEqual(['default', 'low', 'max']);
     expect(level('default')).toBeChecked(); // "high" is not offered by deep
     expect(screen.getByRole('combobox')).toHaveFocus();
-    await user.keyboard('{ArrowRight}');
+    await user.keyboard('{ArrowRight}{ArrowRight}');
     expect(level('max')).toBeChecked();
     await user.click(deep);
     expect(onModel).toHaveBeenCalledWith('b/deep');
@@ -89,6 +89,39 @@ describe('ModelPicker effort', () => {
     expect(onModel).not.toHaveBeenCalled();
     expect(onLevel).toHaveBeenCalledWith('low');
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('starts Enter on the current model named in the footer, and the footer follows the keyboard', async () => {
+    const user = userEvent.setup();
+    const { onModel, onLevel, onClose } = setup();
+    expect(screen.getByText('think', { selector: '.oc-model-picker-effort-hint b' })).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    expect(onModel).not.toHaveBeenCalled();
+    expect(onLevel).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('moves the footer with arrow keys and uses the highlighted model on Enter', async () => {
+    const user = userEvent.setup();
+    const { onModel, onLevel } = setup();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByText('deep', { selector: '.oc-model-picker-effort-hint b' })).toBeInTheDocument();
+    await user.keyboard('{ArrowUp}{ArrowUp}');
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument(); // plain has no levels
+    await user.keyboard('{Enter}');
+    expect(onModel).toHaveBeenCalledWith('a/plain');
+    expect(onLevel).not.toHaveBeenCalled();
+  });
+
+  it('does not carry an effort chosen for one model to another that offers it', async () => {
+    const user = userEvent.setup();
+    const { onModel, onLevel } = setup();
+    await user.click(level('low'));
+    await user.click(screen.getByRole('option', { name: /deep/ }));
+    expect(level('default')).toBeChecked();
+    await user.click(screen.getByRole('option', { name: /deep/ }));
+    expect(onModel).toHaveBeenCalledWith('b/deep');
+    expect(onLevel).toHaveBeenLastCalledWith('');
   });
 
   it('uses a model without levels on the first click', async () => {
