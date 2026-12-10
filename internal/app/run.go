@@ -267,6 +267,9 @@ func run() {
 			fatal("Failed to configure OpenCode v2 server auth: %v", err)
 		}
 		opencodeAuth := ocapi.New(opencodePassword)
+		if useService && startupPassword == "" {
+			opencodeAuth = opencodeAuth.WithRegisteredService()
+		}
 
 		// Ensure this instance has a stable random identity + remote-access
 		// token (multi-remote support). Generated and persisted on first

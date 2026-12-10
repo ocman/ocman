@@ -289,14 +289,16 @@ var runningProbeBudget = 15 * time.Second
 // within runningProbeBudget. A server stalled on its database answers again
 // within seconds; giving up on the first timeout fails session starts.
 func (h *Host) probeRunning(ctx context.Context, inst *ocruntime.Instance) error {
-	deadline := time.Now().Add(runningProbeBudget)
+	// One deadline bounds the waits and the probe in flight.
+	budget, cancel := context.WithTimeout(ctx, runningProbeBudget)
+	defer cancel()
 	for {
-		err := h.runtime.Probe(ctx, inst)
-		if err == nil || !ambiguousProbe(err) || ctx.Err() != nil || time.Now().After(deadline) {
+		err := h.runtime.Probe(budget, inst)
+		if err == nil || !ambiguousProbe(err) || budget.Err() != nil {
 			return err
 		}
 		select {
-		case <-ctx.Done():
+		case <-budget.Done():
 			return err
 		case <-time.After(h.portWaitInterval):
 		}

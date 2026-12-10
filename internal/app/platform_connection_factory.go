@@ -181,8 +181,13 @@ func (f connectionFactory) connectionAuth(ctx context.Context, c platformconnect
 		if f.legacyAuth.Enabled() {
 			return f.legacyAuth, nil
 		}
-		password, err := startupOpenCodePassword(ctx, f.state, "", true, sharesServiceDB(f.openCodeDB))
-		return ocapi.New(password), err
+		shared := sharesServiceDB(f.openCodeDB)
+		password, err := startupOpenCodePassword(ctx, f.state, "", true, shared)
+		auth := ocapi.New(password)
+		if shared {
+			auth = auth.WithRegisteredService()
+		}
+		return auth, err
 	}
 	key := "platform-connection." + c.ID + ".server-password"
 	password, ok, err := f.state.GetSecretSetting(ctx, key)

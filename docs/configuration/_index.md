@@ -380,8 +380,13 @@ native server and database.
   never reuses a server writing another file). A server that is still starting is never
   killed and replaced. When the service appears after ocman started its own server, ocman
   switches to the service once its own server runs no turns, checking at most once a minute,
-  because two servers on one database slow each other down. A server that stops answering
-  for a few seconds is waited for, up to 15 seconds, before a session start fails.
+  because two servers on one database slow each other down. It checks again just before
+  stopping its server and keeps it if a turn started meanwhile. OpenCode cannot refuse new
+  turns, so a turn a client such as the TUI starts in the moment before the stop is still
+  interrupted. Ocman sends the service its own password from
+  `~/.config/opencode/service.json`, even when the service registered after ocman started,
+  unless you configured a password. A server that stops answering is waited for, up to
+  15 seconds in total, before a session start fails.
   To use ocman's server from the TUI, run `opencode --server http://127.0.0.1:<port>`.
 - **Only on the default database.** Ocman uses the background service only when it reads
   OpenCode's default database. With `-db` or `OPENCODE_DB` pointing elsewhere it always runs

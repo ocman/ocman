@@ -70,8 +70,7 @@ func (h *Host) useService(ctx context.Context, root string) (res *hostsvc.Ensure
 // stall each other. It never interrupts work: the service must answer and the
 // own server must report no active turns. Checks run once per handoverRetry.
 func (h *Host) serviceHandoverReady(ctx context.Context, root string, inst *ocruntime.Instance) bool {
-	idleReader, ok := h.runtime.(ocruntime.IdleReader)
-	if !ok || isService(inst) || h.deps.OpenCodeService == nil || root != h.machineRoot() {
+	if _, ok := h.runtime.(ocruntime.IdleReader); !ok || isService(inst) || h.deps.OpenCodeService == nil || root != h.machineRoot() {
 		return false
 	}
 	now := time.Now()
@@ -93,7 +92,7 @@ func (h *Host) serviceHandoverReady(ctx context.Context, root string, inst *ocru
 		log.WithError(err).WithFields(fields).Debug("host: OpenCode background service not ready for handover")
 		return false
 	}
-	idle, err := idleReader.Idle(ctx, inst)
+	idle, err := h.runtimeIdle(ctx, inst)
 	if err != nil || !idle {
 		log.WithError(err).WithFields(fields).Debug("host: keeping ocman's OpenCode server until it is idle")
 		return false
@@ -101,14 +100,33 @@ func (h *Host) serviceHandoverReady(ctx context.Context, root string, inst *ocru
 	return true
 }
 
+// runtimeIdle fails closed when the runtime cannot report idleness.
+func (h *Host) runtimeIdle(ctx context.Context, inst *ocruntime.Instance) (bool, error) {
+	reader, ok := h.runtime.(ocruntime.IdleReader)
+	if !ok {
+		return false, errors.ErrUnsupported
+	}
+	return reader.Idle(ctx, inst)
+}
+
 // handOverToService retires ocman's own server through the replacement path
 // and routes to the service. Preparation failures keep the own server.
+// OpenCode cannot refuse new turns, so idleness is read again just before the
+// stop: preparation can take long enough for a client to start a turn.
 func (h *Host) handOverToService(ctx context.Context, root string, inst *ocruntime.Instance) (*hostsvc.EnsureRuntimeResult, error) {
 	fields := log.Fields{"repoRoot": root, "endpoint": inst.Endpoint, "instanceID": inst.ID}
-	if err := h.beforeReplace(ctx, root, "OpenCode background service registered", inst); err != nil {
-		log.WithError(err).WithFields(fields).Warn("host: preparing OpenCode service handover; keeping ocman's server")
+	keep := func() (*hostsvc.EnsureRuntimeResult, error) {
 		h.authorizeInstance(root, inst)
 		return &hostsvc.EnsureRuntimeResult{Endpoint: inst.Endpoint, RepoRoot: root, Runtime: *inst}, nil
+	}
+	if err := h.beforeReplace(ctx, root, "OpenCode background service registered", inst); err != nil {
+		log.WithError(err).WithFields(fields).Warn("host: preparing OpenCode service handover; keeping ocman's server")
+		return keep()
+	}
+	// A prepared attempt is not yet stopping; the next preparation replaces it.
+	if idle, err := h.runtimeIdle(ctx, inst); err != nil || !idle {
+		log.WithError(err).WithFields(fields).Info("host: a turn started during OpenCode service handover; keeping ocman's server")
+		return keep()
 	}
 	if err := h.stopForReplacement(ctx, root, inst); err != nil {
 		return nil, err

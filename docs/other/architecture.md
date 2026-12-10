@@ -1218,7 +1218,12 @@ flowchart TD
   returns an error without launching a competing server; a busy service is awaited.
   The service is never persisted, stopped or restarted by ocman. A server ocman
   launched before the service registered is replaced by it once the runtime's
-  `IdleReader` reports no running turns, at most one check a minute.
+  `IdleReader` reports no running turns, at most one check a minute, and again
+  after replacement preparation. OpenCode has no admission fence, so the last
+  check narrows, but cannot close, the window for an external client's turn.
+  Without configured credentials, `ocapi.Auth.WithRegisteredService` sends the
+  registration's endpoint its own password per request and every other server
+  ocman's, so a late service is authenticated without rebuilding clients.
   The local Host probes the machine runtime at startup and every minute, with
   a two-second deadline. Inventory reads use the validated
   in-memory routing map without network probes. Definite failures revoke routing

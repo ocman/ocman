@@ -134,7 +134,10 @@ own OpenCode. Tests stub `installedOpenCodeMajor` and never run the real binary.
   launched server instead of killing and relaunching it; retry its probe within
   `runningProbeBudget` before failing the caller. A healthy launched server
   hands over to a service registered later only when `ocruntime.IdleReader`
-  reports no running turns, never while busy.
+  reports no running turns, rechecked after preparation and before the stop.
+  Ocman-chosen credentials use `ocapi.Auth.WithRegisteredService` so the
+  service gets its own password per request; configured passwords and named
+  connections stay static and fail closed.
 - Otherwise generate the required password once and store it in state.db when
   none is configured. Follow-ups use the native inbox unless ocman's queue
   already contains messages. See [sessions.md](sessions.md).

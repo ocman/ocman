@@ -19,7 +19,11 @@ var ErrAuthentication = fmt.Errorf("OpenCode authentication failed: %w", platfor
 
 // Auth keeps the OpenCode server password opaque outside this package.
 // Its formatting methods deliberately redact the value.
-type Auth struct{ password string }
+type Auth struct {
+	password string
+	// service, when set, overrides password for the registered service.
+	service *serviceCredentials
+}
 
 func New(password string) Auth { return Auth{password: password} }
 
@@ -63,8 +67,14 @@ func (a Auth) basic(base http.RoundTripper) http.RoundTripper {
 	return roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		clone := req.Clone(req.Context())
 		clone.Header = req.Header.Clone()
-		if a.password != "" {
-			clone.SetBasicAuth(DefaultUsername, a.password)
+		password := a.password
+		if a.service != nil {
+			if servicePassword, ok := a.service.passwordFor(req.URL.Host); ok {
+				password = servicePassword
+			}
+		}
+		if password != "" {
+			clone.SetBasicAuth(DefaultUsername, password)
 		}
 		resp, err := base.RoundTrip(clone)
 		if err != nil {

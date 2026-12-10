@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/ocruntime"
 	ocv2 "github.com/ocman/ocman/internal/platforms/opencode/apiv2"
@@ -114,6 +115,65 @@ func TestHandoverPreparationFailureKeepsOwnServer(t *testing.T) {
 	res, err := s.ensure(t)
 	if err != nil || res.Endpoint != ownServerURL || s.rt.stopCount() != 0 || s.rec.last() != "7777" {
 		t.Fatalf("res=%+v err=%v stops=%d published=%q; want the own server kept", res, err, s.rt.stopCount(), s.rec.last())
+	}
+}
+
+// OpenCode cannot refuse new turns, so one admitted while the replacement was
+// prepared must keep the own server running.
+func TestTurnStartedDuringHandoverPreparationKeepsOwnServer(t *testing.T) {
+	s := newOwnServerHost(t)
+	idle := true
+	s.setIdle(func() (bool, error) { return idle, nil })
+	s.deps.BeforeReplace = func(context.Context, string, string) error { idle = false; return nil }
+	res, err := s.ensure(t)
+	if err != nil || res.Endpoint != ownServerURL || s.rt.stopCount() != 0 || s.rec.last() != "7777" {
+		t.Fatalf("res=%+v err=%v stops=%d published=%q; want the own server kept for the new turn", res, err, s.rt.stopCount(), s.rec.last())
+	}
+	idle = true
+	if res, err := s.ensure(t); err != nil || res.Endpoint != ownServerURL {
+		t.Fatalf("res=%+v err=%v; want the preparation hook to admit another turn", res, err)
+	}
+	s.deps.BeforeReplace = nil
+	idle = true
+	if res, err := s.ensure(t); err != nil || res.Endpoint != serviceURL || s.rt.stopCount() != 1 {
+		t.Fatalf("res=%+v err=%v stops=%d; want the handover once idle through the stop", res, err, s.rt.stopCount())
+	}
+}
+
+func TestRuntimeWithoutIdleReaderNeverHandsOver(t *testing.T) {
+	h := &Host{runtime: &fakeRuntime{}}
+	if idle, err := h.runtimeIdle(t.Context(), &ocruntime.Instance{}); idle || !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("idle=%v err=%v; want unsupported", idle, err)
+	}
+}
+
+// blockingProbeRuntime models a server whose probe never answers.
+type blockingProbeRuntime struct{ *endpointRuntime }
+
+func (r blockingProbeRuntime) Probe(ctx context.Context, inst *ocruntime.Instance) error {
+	if inst.Endpoint != ownServerURL {
+		return r.endpointRuntime.Probe(ctx, inst)
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestRunningProbeBudgetBoundsProbeInFlight(t *testing.T) {
+	s := newServiceHost(t)
+	s.setService(nil)
+	if _, err := s.ensure(t); err != nil {
+		t.Fatal(err)
+	}
+	s.runtime = blockingProbeRuntime{s.rt}
+	started := time.Now()
+	if _, err := s.ensure(t); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v; want the budget's deadline", err)
+	}
+	if elapsed := time.Since(started); elapsed > runningProbeBudget+time.Second {
+		t.Fatalf("ensure took %s; want the in-flight probe bounded by %s", elapsed, runningProbeBudget)
+	}
+	if s.rt.launchCount() != 1 || s.rt.stopCount() != 0 {
+		t.Fatalf("launches=%d stops=%d; want the stalled server kept", s.rt.launchCount(), s.rt.stopCount())
 	}
 }
 
