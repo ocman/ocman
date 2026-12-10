@@ -5,6 +5,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 
 export interface SessionActionsMenuProps {
   sessionId: string;
+  triggerClassName?: string;
   tmuxAvailable: boolean;
   /** Composer is live; hides the launch item. */
   portAvailable: boolean;
@@ -19,6 +20,7 @@ export interface SessionActionsMenuProps {
 /** Secondary conversation actions. */
 export function SessionActionsMenu({
   sessionId,
+  triggerClassName,
   tmuxAvailable,
   portAvailable,
   liveConnectionHint,
@@ -32,7 +34,7 @@ export function SessionActionsMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton label="Session actions" icon="bi-three-dots" variant="ghost" />
+        <IconButton label="Session actions" icon="bi-three-dots" variant="ghost" className={triggerClassName} />
       </DropdownMenuTrigger>
       <DropdownMenuContent onCloseAutoFocus={() => {
         const action = afterClose.current;

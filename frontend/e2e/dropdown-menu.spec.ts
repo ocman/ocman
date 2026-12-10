@@ -42,9 +42,17 @@ test('a project-backed draft can explore files before sending a prompt', async (
 });
 
 test('printing hides the action bar but preserves conversation content', async ({ mockedPage: page }) => {
+  const text = 'Keep this conversation in the printed transcript.';
+  const sessionId = MOCK_SESSION.id;
+  await page.route(new RegExp(`/api/session/${sessionId}(\\?|$)`), route => route.fulfill({ json: {
+    session: MOCK_SESSION,
+    messages: [{ id: 'm', sessionId, timeCreated: 2000, data: { role: 'user', time: { created: 2000 } } }],
+    parts: [{ id: 'p', messageId: 'm', sessionId, data: { type: 'text', text } }],
+    totalMessages: 1,
+  } }));
   await page.goto(`/session/${MOCK_SESSION.id}`);
   const bar = page.getByRole('group', { name: 'Conversation actions' });
-  const thread = page.getByText('No messages yet.', { exact: true });
+  const thread = page.getByText(text, { exact: true });
   await expect(bar).toBeVisible();
   await expect(thread).toBeVisible();
   await page.emulateMedia({ media: 'print' });

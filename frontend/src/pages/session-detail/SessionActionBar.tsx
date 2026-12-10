@@ -24,14 +24,14 @@ export function SessionActionBar({ directory, remoteId = 'local', ...menuProps }
   return (
     <>
       <div className={styles.bar} data-conversation-actions="" role="group" aria-label="Conversation actions">
-        {directory && <Button type="button" size="small" aria-haspopup="dialog" onClick={(event) => openDialog(event, 'explore')}>
+        {directory && <Button type="button" size="small" className={styles.action} aria-haspopup="dialog" onClick={(event) => openDialog(event, 'explore')}>
           <i className="bi bi-folder2-open" aria-hidden="true" /> Explore
         </Button>}
         {menuProps.sessionId !== undefined && <>
-          <Button type="button" size="small" aria-haspopup="dialog" onClick={(event) => openDialog(event, 'share')}>
+          <Button type="button" size="small" className={styles.action} aria-haspopup="dialog" onClick={(event) => openDialog(event, 'share')}>
             <i className="bi bi-share" aria-hidden="true" /> Share
           </Button>
-          <SessionActionsMenu {...menuProps} />
+          <SessionActionsMenu {...menuProps} triggerClassName={styles.action} />
         </>}
       </div>
       {directory && dialog === 'explore' && <ExploreModal
