@@ -2,7 +2,6 @@ package autoarchive
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -164,33 +163,38 @@ func TestInitialImportFailuresAndDisabled(t *testing.T) {
 
 func TestDailyArchiveWaitsForImportAndPreservesFirstDay(t *testing.T) {
 	store := statetest.Open(t)
-	scanned := false
+	sessions, projects := 0, 0
 	p := &archivePlatform{id: "opencode", inactive: func(context.Context) ([]db.SessionArchiveCandidate, error) {
-		scanned = true
-		return nil, errors.New("should not read")
+		sessions++
+		return nil, nil
 	}}
 	m := newModule(store, nil, p)
-	m.d.Local = func() hostsvc.Host { t.Fatal("project sweep hid initial selection"); return nil }
-	m.d.SessionReady = func(string) bool { return false }
-	m.ArchiveSessions(t.Context())
-	m.ArchiveProjects(t.Context())
-	if scanned {
-		t.Fatal("scanned partial import")
+	m.d.Entries = func() []platforms.RegistryEntry {
+		return []platforms.RegistryEntry{{Key: "cnx_work", Platform: p}}
 	}
-	m.d.SessionReady = func(string) bool { return true }
-	if err := store.ArchiveInitialSessions(t.Context(), "opencode", nil); err != nil {
+	m.d.Local = func() hostsvc.Host { projects++; return &projectHost{} }
+	ready := false
+	m.d.SessionReady = func(key string) bool { return key != "cnx_work" || ready }
+	check := func(stage string, want int) {
+		t.Helper()
+		m.ArchiveSessions(t.Context())
+		m.ArchiveProjects(t.Context())
+		if sessions != want || projects != want {
+			t.Fatalf("%s: session scans=%d, project scans=%d; want %d each", stage, sessions, projects, want)
+		}
+	}
+	check("partial import", 0)
+	ready = true
+	if err := store.ArchiveInitialConnectionSessions(t.Context(), "cnx_work", "opencode", nil); err != nil {
 		t.Fatal(err)
 	}
-	m.ArchiveSessions(t.Context())
-	m.ArchiveProjects(t.Context())
-	if scanned {
-		t.Fatal("daily policy undid first import")
-	}
-	if err := store.SetSetting(t.Context(), "initial_import_archive/opencode", "bad"); err != nil {
+	check("recent connection receipt", 0)
+	if err := store.SetSetting(t.Context(), "initial_import_archive/cnx_work", "bad"); err != nil {
 		t.Fatal(err)
 	}
-	m.ArchiveSessions(t.Context())
-	if scanned {
-		t.Fatal("invalid marker did not fail closed")
+	check("invalid connection receipt", 0)
+	if err := store.SetSetting(t.Context(), "initial_import_archive/cnx_work", "1"); err != nil {
+		t.Fatal(err)
 	}
+	check("expired connection receipt", 1)
 }

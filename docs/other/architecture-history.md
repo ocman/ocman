@@ -48,7 +48,7 @@ flowchart LR
     Import -->|confirmed-absence refresh results| Adapters
     Import -->|first complete fresh import callback| Archive[autoarchive<br/>one-time session selection]
     Adapters -->|canonical observation snapshot<br/>after status, prompt and background bootstrap| Archive
-    Archive -->|archive rows + host/platform receipt atomically| State[(state.db)]
+    Archive -->|archive rows + connection receipt atomically| State[(state.db)]
     History --> Reader[conversationread<br/>read-only WAL snapshots]
     Adapters -->|indexed metadata, status inputs,<br/>bounded lifecycle and version| Reader
     Reader -->|bounded wait for initial import or a stale sequence| Import
@@ -97,8 +97,10 @@ flowchart LR
   a complete successful import invokes the server-injected archive callback.
   Existing histories opt out; interrupted imports retain their eligibility.
   The callback keeps sessions active in the last 24 hours and the latest 20
-  visible sessions, plus pinned and live sessions. Archive rows and a once-per-
-  host/platform receipt commit together in `state.db`. Native data is unchanged.
+  visible sessions, plus pinned and live sessions. Archive rows keep their
+  native platform keys and commit atomically with an owner-local receipt keyed
+  by connection in `state.db`. Connections of the same kind get independent
+  receipts. Native data is unchanged.
   Inactivity maintenance waits for a clean import and does not override the
   first-import selection during its first 24 hours. The normal configured
   inactivity policy applies afterward.

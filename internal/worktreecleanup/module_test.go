@@ -120,7 +120,9 @@ func TestNamedConnectionCheckoutAdmission(t *testing.T) {
 			f.m.d.Entries = func() []platforms.RegistryEntry {
 				return []platforms.RegistryEntry{{Key: "cnx_work", Platform: f.p}}
 			}
+			requests := 0
 			f.h.beforeRemove = func(ctx context.Context, req hostsvc.CleanupWorktreeRequest) error {
+				requests++
 				_, release, err := f.m.AdmitCleanup(ctx, req)
 				if release != nil {
 					release()
@@ -138,6 +140,9 @@ func TestNamedConnectionCheckoutAdmission(t *testing.T) {
 					t.Fatal("owner admitted cleanup with queued work")
 				}
 				f.sweep(t, 0)
+				if requests != 0 {
+					t.Fatalf("sweep sent %d cleanup requests with queued work", requests)
+				}
 				return
 			}
 			f.sweep(t, 1)

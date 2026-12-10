@@ -78,9 +78,19 @@ func TestRunRetriesReadinessDeferredMaintenance(t *testing.T) {
 		return nil, nil
 	}}
 	m := newModule(store, &projectHost{}, p)
+	m.d.Entries = func() []platforms.RegistryEntry {
+		return []platforms.RegistryEntry{{Key: "cnx_work", Platform: p}}
+	}
 	m.readinessRetry = time.Millisecond
 	calls := 0
-	m.d.SessionReady = func(string) bool { calls++; return calls > 2 }
+	m.d.SessionReady = func(key string) bool {
+		if key != "cnx_work" {
+			t.Errorf("readiness checked %q instead of cnx_work", key)
+			return false
+		}
+		calls++
+		return calls > 2
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); m.Run(ctx) }()
