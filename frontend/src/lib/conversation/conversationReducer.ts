@@ -70,8 +70,10 @@ function applyOverlay(view: SessionView, overlay: LiveOverlay): SessionView {
   for (const message of overlay.inflight?.messages ?? []) messages = upsertMessage(messages, message);
   s = { ...s, messages };
   for (const part of overlay.inflight?.parts ?? []) s = upsertPart(s, part, false);
-  if (s.session && s.session.liveConnection !== overlay.liveConnection) {
-    s = { ...s, session: { ...s.session, liveConnection: overlay.liveConnection } };
+  // A read-only session's stream carries history notifications, not write access.
+  const liveConnection = overlay.liveConnection && !s.session?.readOnly;
+  if (s.session && s.session.liveConnection !== liveConnection) {
+    s = { ...s, session: { ...s.session, liveConnection } };
   }
   return s;
 }

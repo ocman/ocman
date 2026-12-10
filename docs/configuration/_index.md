@@ -485,7 +485,9 @@ Neither verifies login. If an
 Antigravity selected with `-platforms` cannot start, Doctor reports why.
 Start new conversations with Antigravity in the composer. Ocman keeps those
 sessions in its own store so it can resume them safely. Conversations from
-your standalone Antigravity CLI appear in history but are read-only in Ocman.
+your standalone Antigravity CLI appear in history but are read-only in Ocman:
+their composer is disabled and marked **Read-only**. An open conversation still
+refreshes as the CLI adds turns. Start a new conversation in Ocman to continue.
 
 ## Remote machines (optional) {#multi-remote-support-optional}
 

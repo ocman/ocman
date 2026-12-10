@@ -28,6 +28,8 @@ export interface ComposerProps {
   isRunning: boolean;
   disabled?: boolean;
   disabledHint?: string;
+  /** Short reason shown in the toolbar while disabled. */
+  disabledLabel?: string;
   initialAttachments?: { images: AttachedImage[]; files: AttachedFileRef[]; pending?: number };
   onAttachmentsChange?: (payload: { images: AttachedImage[]; files: AttachedFileRef[] }) => void;
   onAttachmentProcessing?: () => (batch: { images: AttachedImage[]; files: AttachedFileRef[] }) => void;

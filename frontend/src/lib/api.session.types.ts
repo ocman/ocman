@@ -42,6 +42,8 @@ export interface Session {
   liveConnection: boolean;
   /** Conversation-detail override when rule support varies within the platform. */
   permissionRules?: boolean;
+  /** Ocman can show this session but never send to it. */
+  readOnly?: boolean;
   pendingPermission: boolean;
   pendingQuestion: boolean;
   backgroundTaskCount?: number;

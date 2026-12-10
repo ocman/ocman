@@ -192,7 +192,7 @@ flowchart LR
     Reader --> Ingest[Conversation ingestion]
     Ingest --> Store[Canonical history]
     Store --> UI[Existing session views]
-    UI -->|create or send| Supervisor[Owner-local supervisor]
+    UI -->|create, send or open a managed stream| Supervisor[Owner-local supervisor]
     Supervisor <-->|ACP over stdio| CLI[agy acp]
     CLI --> Owned[Private Antigravity store]
     Owned --> Reader
@@ -212,6 +212,11 @@ flowchart LR
   account or isolation. Missing prerequisites show as setup required.
 - Imported conversations are read-only: `agy acp` can resume a session
   while another client is writing to it and does not provide an exclusive claim.
+  Their detail reports `readOnly` without a live connection. Their event
+  stream stays open without platform events, so history notifications still
+  refresh the page, but it never launches the supervisor and never makes the
+  session live. Opening a managed session's stream re-probes through the
+  serialized ensure, attaching or relaunching the supervisor as a send would.
 - The supervisor creates sessions in a private store under Ocman's data
   directory, separate from the standalone CLI store. It resumes them by
   native conversation ID. It uses ACP for live updates and input; canonical

@@ -36,7 +36,7 @@ export function Composer({
   selectedAgent, onAgentChange, agents, agentsLoaded, commands, contextTokens,
   activeDurationMs, timeCreated, durationMs, sessionId, platform, draftKey: draftKeyProp, tokensPerSecond, initialAttachments, onAttachmentsChange, onAttachmentProcessing,
   tokenStats, estimatedCost, sessionTreeStats, selectedReasoning, onReasoningChange,
-  disabledHint, onLaunchRequest, launching, directory, newConversation,
+  disabledHint, disabledLabel, onLaunchRequest, launching, directory, newConversation,
   worktreesSupported, worktrees, permissionControl, footerStatus, composerRef, target, onTargetChange,
   remoteId, remoteName, remoteStale, onMachineChange, machineSource,
 }: ComposerProps) {
@@ -348,7 +348,7 @@ export function Composer({
             autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} {...slash.inputAria}
             onBlur={slash.close} onKeyDown={handleInputKeyDown} onInput={handleInput} onPaste={attachments.handlePaste}
             data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
-          <ComposerToolbar platform={platform} isBashMode={isBashMode} uiDisabled={uiDisabled} disabled={disabled} disabledHint={disabledHint}
+          <ComposerToolbar platform={platform} isBashMode={isBashMode} uiDisabled={uiDisabled} disabled={disabled} disabledHint={disabledHint} disabledLabel={disabledLabel}
             machineControl={newConversation && directory && onMachineChange ? (
               <ComposerMachineSelector
                 key={`${sessionId}:${directory}:${remoteId}`}

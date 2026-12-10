@@ -78,3 +78,22 @@ type SessionObservationReadiness interface {
 // CachedSessionAvailability reports whether this source can accept a new turn.
 // It is separate from the event stream's authority to establish busy status.
 type CachedSessionAvailability interface{ CachedSessionAvailable() bool }
+
+// SessionAccess is whether one session can accept a new turn.
+type SessionAccess int
+
+const (
+	SessionWritable SessionAccess = iota
+	// SessionUnavailable accepts turns once its runtime can start.
+	SessionUnavailable
+	// SessionReadOnly never accepts turns from Ocman, such as a conversation
+	// another client owns.
+	SessionReadOnly
+)
+
+// SessionAccessReader reports one session's access, for sources whose
+// retained history includes sessions they can never write to. It never
+// launches or resumes execution.
+type SessionAccessReader interface {
+	SessionAccess(ctx context.Context, id string) (SessionAccess, error)
+}

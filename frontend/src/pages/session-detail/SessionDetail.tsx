@@ -113,6 +113,7 @@ const NewConversation = lazyComponent(() => import('./NewConversation').then(m =
 /** Memory bound on the in-memory message list. */
 const MAX_RETAINED_MESSAGES = 200;
 const TRIMMED_RETAINED_MESSAGES = 150;
+const READ_ONLY_HINT = 'This conversation was started outside Ocman and is read-only in Ocman. Start a new conversation to continue.';
 const ALL_MESSAGES_LIMIT = 2_147_483_647;
 
 /**
@@ -264,6 +265,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
 
   // Capability flags for the owning platform.
   const caps = usePlatformCapabilities(session?.platform);
+  // Launching cannot make a read-only session writable.
+  const liveConnectionHint = session?.readOnly ? undefined : caps.liveConnectionHint;
   const platformName = usePlatformName(session?.platform);
   const commands = useSessionCommands(session?.id, session?.platform, session?.liveConnection);
 
@@ -714,7 +717,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
   // required: the launch endpoint rejects an empty path and
   // handleLaunchOpencode returns without one, so the button would be dead.
   const launchHintActive = !portAvailable && !hasPendingPrompt && tmux.available
-    && !!caps.liveConnectionHint && !!session?.directory;
+    && !!liveConnectionHint && !!session?.directory;
 
   // Project membership for the sidebar filter and move dialog.
   const {
@@ -772,7 +775,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
               sessionId={session.id}
               tmuxAvailable={tmux.available}
               portAvailable={portAvailable}
-              liveConnectionHint={caps.liveConnectionHint}
+              liveConnectionHint={liveConnectionHint}
               platformName={platformName}
               launching={launchingOpencode}
               onNewSession={() => { void handleNewSession(); }}
@@ -910,7 +913,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
                         disabled: !portAvailable || hasPendingPrompt,
                         disabledHint: hasPendingPrompt
                           ? 'Respond to the pending prompt above before sending a new message.'
-                          : caps.liveConnectionHint,
+                          : session.readOnly ? READ_ONLY_HINT : liveConnectionHint,
+                        disabledLabel: session.readOnly && !hasPendingPrompt ? 'Read-only' : undefined,
                         models: composerModels,
                         modelEntries,
                         selectedModel,
@@ -1072,7 +1076,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
           {...toasts.state}
           {...toasts.setters}
           tmuxAvailable={tmux.available}
-          liveConnectionHint={!!caps.liveConnectionHint}
+          liveConnectionHint={!!liveConnectionHint}
           hasDirectory={!!session?.directory}
           platformName={platformName}
           launching={launchingOpencode}

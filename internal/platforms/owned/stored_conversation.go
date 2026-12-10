@@ -69,7 +69,7 @@ func (a *Adapter) storedConversation(ctx context.Context, id string, limit, offs
 	if err != nil {
 		return nil, err
 	}
-	a.overlayStoredObservation(row, observations)
+	a.overlayStoredObservation(ctx, row, observations)
 	if support, scoped := a.native.(platforms.SessionPermissionRulesSupport); scoped {
 		native, ok := a.byID.Load(id)
 		allowed := ok && support.SupportsSessionPermissionRules(native.(string))
@@ -98,7 +98,7 @@ func (a *Adapter) storedConversation(ctx context.Context, id string, limit, offs
 		}
 		detail.SessionTree[i].RoutineID = row.RoutineID
 		detail.SessionTree[i].FactoryAttemptID = row.FactoryAttemptID
-		a.overlayStoredObservation(&detail.SessionTree[i], observations)
+		a.overlayStoredObservation(ctx, &detail.SessionTree[i], observations)
 	}
 	return detail, nil
 }
@@ -139,7 +139,7 @@ func (a *Adapter) refreshLatestConversation(ctx context.Context, page *statev2.D
 
 // The conversation already contains totals and hierarchy. Its header needs
 // only identity metadata and memory-only observations, not another summary pass.
-func (a *Adapter) overlayStoredObservation(row *db.Session, lookup func(string) *platforms.LiveState) {
+func (a *Adapter) overlayStoredObservation(ctx context.Context, row *db.Session, lookup func(string) *platforms.LiveState) {
 	native, ok := a.byID.Load(row.ID)
 	if !ok {
 		platforms.OverlaySessionObservation(row, nil, false)
@@ -154,6 +154,11 @@ func (a *Adapter) overlayStoredObservation(row *db.Session, lookup func(string) 
 	connected := a.unavailable == nil
 	if source, ok := a.native.(platforms.CachedSessionAvailability); ok {
 		connected = connected && source.CachedSessionAvailable()
+	}
+	if source, ok := a.native.(platforms.SessionAccessReader); ok && connected {
+		access, err := source.SessionAccess(ctx, native.(string))
+		connected = err == nil && access == platforms.SessionWritable
+		row.ReadOnly = err == nil && access == platforms.SessionReadOnly
 	}
 	platforms.OverlaySessionObservation(row, live, connected)
 }

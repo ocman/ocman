@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -36,9 +35,10 @@ type Platform struct {
 const maxBindingWarned = 1024
 
 var (
-	_ platforms.Integration     = (*Platform)(nil)
-	_ platforms.HistoryReader   = (*Platform)(nil)
-	_ platforms.LifecycleReader = (*Platform)(nil)
+	_ platforms.Integration         = (*Platform)(nil)
+	_ platforms.HistoryReader       = (*Platform)(nil)
+	_ platforms.LifecycleReader     = (*Platform)(nil)
+	_ platforms.SessionAccessReader = (*Platform)(nil)
 )
 
 func New(root string) (*Platform, error) {
@@ -269,12 +269,6 @@ func (p *Platform) CreateSession(ctx context.Context, req platforms.CreateSessio
 		return err
 	})
 	return response, err
-}
-func (p *Platform) ProxyEvents(ctx context.Context, id string, w io.Writer, flush func()) error {
-	if a := p.current(); a != nil {
-		return a.ProxyEvents(ctx, id, w, flush)
-	}
-	return platforms.ErrPlatformUnreachable
 }
 
 // EnrichStoredSessions overlays the current supervisor's state only for

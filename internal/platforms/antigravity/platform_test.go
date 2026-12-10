@@ -200,7 +200,9 @@ func TestStandalonePlatformDoesNotOfferExecution(t *testing.T) {
 			t.Fatalf("unexpected result for a missing prompt: %v", err)
 		}
 	}
-	if err := p.ProxyEvents(ctx, standaloneID, io.Discard, func() {}); !errors.Is(err, platforms.ErrPlatformUnreachable) {
+	streamCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	if err := p.ProxyEvents(streamCtx, standaloneID, io.Discard, func() {}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("unexpected event stream result: %v", err)
 	}
 }

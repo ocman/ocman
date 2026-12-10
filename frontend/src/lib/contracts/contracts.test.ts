@@ -35,7 +35,7 @@ const ts: Record<keyof typeof goDtos.dtos, Record<string, boolean>> = {
     lastMessageAt: true, branch: true, origin: true, originId: true,
     summaryAdditions: false, summaryDeletions: false, summaryFiles: false, shareUrl: false, messageCount: false,
     durationMs: false, activeDurationMs: false, totalInputTokens: false, totalOutputTokens: false, totalCost: false,
-    totalEstCost: true, totalEffectiveCost: true, status: false, resetsAt: true, liveConnection: false, permissionRules: true,
+    totalEstCost: true, totalEffectiveCost: true, status: false, resetsAt: true, liveConnection: false, permissionRules: true, readOnly: true,
     pendingPermission: false, pendingQuestion: false, backgroundTaskCount: true, backgroundServiceCount: true, archived: false, snoozedUntil: true, seen: false, pinned: false,
     pinnedAt: false, routineId: true, factoryAttemptId: true, seenTimeUpdated: false, unreadCount: false, notice: true,
     projectDefaultModel: true, remoteId: true, remoteName: true, stale: true,

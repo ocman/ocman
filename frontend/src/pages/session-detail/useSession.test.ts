@@ -1076,6 +1076,19 @@ describe('useSession — keepalive watchdog before first open', () => {
   });
 });
 
+describe('useSession — read-only sessions', () => {
+  it('keeps the history stream without making the session live', async () => {
+    const detail = makeDetail();
+    const fetchSession = vi.fn().mockResolvedValue({ ...detail, session: { ...detail.session, liveConnection: false, readOnly: true } });
+    const { result } = renderHook(() => useSession(SID, { fetchSession }));
+    await waitFor(() => expect(result.current.session?.readOnly).toBe(true));
+    const source = FakeEventSource.latest()!;
+    await act(async () => { source.open(); source.emitOce(hello(false, { status: { type: 'session.status', status: 'done' }, prompts: [], judge: [], background: { type: 'background.changed', count: 0, tasks: [] }, inflight: { messages: [], parts: [] }, liveConnection: true })); });
+    expect(result.current.sseReconnecting).toBe(false);
+    expect(result.current.session?.liveConnection).toBe(false);
+  });
+});
+
 describe('useSession — retryNow', () => {
 
   it('is a no-op after unmount', async () => {

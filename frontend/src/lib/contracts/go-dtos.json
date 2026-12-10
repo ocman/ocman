@@ -1384,6 +1384,10 @@
         "omitempty": false
       },
       {
+        "name": "readOnly",
+        "omitempty": true
+      },
+      {
         "name": "remoteId",
         "omitempty": true
       },

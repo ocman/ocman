@@ -178,6 +178,7 @@ interface ComposerToolbarProps {
   uiDisabled: boolean;
   disabled?: boolean;
   disabledHint?: string;
+  disabledLabel?: string;
   effectiveAgent: string;
   agentsLoaded?: boolean;
   agents?: AgentInfo[];
@@ -203,7 +204,7 @@ interface ComposerToolbarProps {
 }
 
 export function ComposerToolbar({
-  isBashMode, uiDisabled, disabled, disabledHint, effectiveAgent, agentsLoaded,
+  isBashMode, uiDisabled, disabled, disabledHint, disabledLabel, effectiveAgent, agentsLoaded,
   agents, openAgentPicker, hasModels, modelUnavailable, openModelPicker,
   modelButtonLabel, effectiveModel, hasReasoning,
   selectedReasoning, permissionControl, onLaunchRequest, launching, fileInputRef,
@@ -252,7 +253,7 @@ export function ComposerToolbar({
                 {launching ? 'Launching…' : 'Launch session'}
               </button>
             ) : disabled ? (
-              <span className="oc-bar-hint" title={disabledHint || undefined}>No live connection</span>
+              <span className="oc-bar-hint" title={disabledHint || undefined}>{disabledLabel || 'No live connection'}</span>
             ) : null}
           </>
         )}

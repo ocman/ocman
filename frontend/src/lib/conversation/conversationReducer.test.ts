@@ -196,6 +196,13 @@ describe('stream.hello', () => {
     expect(sparse.backgroundTaskCount).toBe(0);
   });
 
+  it('never lets a stream make a read-only session live', () => {
+    const view = seed();
+    const readOnly = { ...view, session: { ...view.session!, liveConnection: false, readOnly: true } };
+    expect(fold(readOnly, hello(false, overlay({ liveConnection: true }))).session?.liveConnection).toBe(false);
+    expect(fold(view, hello(false, overlay({ liveConnection: true }))).session?.liveConnection).toBe(true);
+  });
+
   it('keeps a still-open prompt, replaces closed ones and replays judge phases', () => {
     let view = fold(seed(), { type: 'prompt.asked', prompt: permission('keep') }, { type: 'prompt.judge', promptId: 'keep', phase: 'flagged', reasoning: 'r' }, { type: 'prompt.asked', prompt: question('gone') });
     const kept = fold(view, hello(false, overlay({ prompts: [permission('new'), permission('keep')] })));
