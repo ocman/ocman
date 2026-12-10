@@ -393,6 +393,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
   // and per-prompt error messages). Routes the post-success clear
   // through the reducer's clearPrompt action.
   const {
+    visiblePermission,
+    visibleQuestion,
     answeringPermission,
     permissionError,
     setPermissionError,
@@ -408,8 +410,6 @@ export function SessionDetail({ id }: SessionDetailProps) {
     pendingPermission,
     pendingQuestion,
     clearPrompt,
-    restorePermission: setPendingPermission,
-    restoreQuestion: setPendingQuestion,
   });
 
   // Auto-approve enabled/disabled state. The actual judge runs server-side;
@@ -685,8 +685,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
     }
   }, [lastMsg, session?.status, setAwaitingAssistantResponse]);
 
-  const hasPendingPrompt = pendingPermission !== null || pendingQuestion !== null;
-  const showPendingPrompt = !!(pendingPermission && caps.respondPermission || pendingQuestion && portAvailable && caps.respondQuestion);
+  const hasPendingPrompt = visiblePermission !== null || visibleQuestion !== null;
+  const showPendingPrompt = !!(visiblePermission && caps.respondPermission || visibleQuestion && portAvailable && caps.respondQuestion);
   const isRunning = isSessionRunning(lastMsg, session?.status, awaitingAssistantResponse);
 
   // Keep the ref handleShell reads in sync, and flush any queued
@@ -704,8 +704,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
     sessionStatus: session?.status,
     awaitingAssistantResponse,
     isRunning,
-    pendingPermission,
-    pendingQuestion,
+    pendingPermission: visiblePermission,
+    pendingQuestion: visibleQuestion,
   });
   // No status mirror into recentSessions. `displayStatus` layers a send
   // affordance and the errored-tail signal on top of the reported
@@ -972,8 +972,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
                       )}
                       <ErrorBoundary name="session:prompt" inline resetKey={session.id}>
                         <SessionPromptSlot
-                          permission={pendingPermission && caps.respondPermission ? {
-                            permission: pendingPermission,
+                          permission={visiblePermission && caps.respondPermission ? {
+                            permission: visiblePermission,
                             onReply: handlePermissionReply,
                             disabled: answeringPermission,
                             error: permissionError,
@@ -984,8 +984,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
                             judgeReasoning,
                             onEnableAutoApprove: () => autoApprove.setEnabled(true),
                           } : null}
-                          question={pendingQuestion && portAvailable && caps.respondQuestion ? {
-                            question: pendingQuestion,
+                          question={visibleQuestion && portAvailable && caps.respondQuestion ? {
+                            question: visibleQuestion,
                             onReply: handleQuestionReply,
                             onReject: handleQuestionReject,
                             disabled: answeringQuestion,

@@ -1742,9 +1742,17 @@ flowchart TD
     Comp -->|owner-routed task stop + task/service override| API
     Comp --> Caps[useCapabilities<br/>capability gating]
     Comp --> Speech[Browser speech synthesis<br/>local or online voice]
+    Comp -->|diff highlighting: ES module worker pool| DiffWorkers[Web Workers<br/>@pierre/diffs + Shiki]
     Comp <-->|image preview query, Back/Forward| Shell
 ```
 
+- **Diff syntax highlighting workers.** `DiffView` and `RawDiffView` wrap
+  `@pierre/diffs` in `DiffWorkerPoolProvider`, which initializes a shared
+  two-worker ES module pool (`worker: { format: 'es' }` in `vite.config.ts`) so
+  Shiki diff highlighting runs off the main thread while staying lazy-loaded
+  with the first diff chunk. In environments without `Worker` support (or if
+  worker initialization fails), rendering falls back cleanly to main-thread
+  highlighting.
 - **Shared query cache.** PR checks and review status use the application
   QueryClient for request deduplication, polling and last-reader cancellation.
   Inactive rows unsubscribe; poll deadlines survive viewport and tab changes.

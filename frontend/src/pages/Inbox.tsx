@@ -13,6 +13,7 @@ import { IconButton } from '../components/IconButton';
 import { useQueryClient } from '@tanstack/react-query';
 import { useArchivedInbox, useArchivedInboxRefresh, useInboxItem } from '../lib/inboxQueries';
 import { inboxEventRefresh, useArchiveInboxItems, useInbox, useMarkInboxItemRead, useMarkInboxItemUnread, usePinInboxItem, useRespondInboxPermission } from '../lib/queries';
+import { useInboxPermissionError } from '../lib/inboxOptimistic';
 import { APIError, type InboxItem } from '../lib/api';
 import { fuzzyMatch } from '../lib/format';
 import { useClickOutside } from '../lib/useClickOutside';
@@ -48,9 +49,10 @@ const categories = [
 
 function InboxPermissionActions({ permission }: { permission: NonNullable<InboxItem['permission']> }) {
   const respond = useRespondInboxPermission();
+  const persistedError = useInboxPermissionError(permission.permissionId);
   return <section className="inbox-permission-actions" aria-label="Permission actions">
     <PermissionPrompt permission={permission} disabled={respond.isPending || respond.isSuccess}
-      error={respond.isError ? 'Could not send your response. Please try again.' : null}
+      error={respond.isError ? 'Could not send your response. Please try again.' : persistedError}
       onReply={(reply) => respond.mutate({ permission, reply })} />
     {respond.isSuccess && <p role="status">Response sent. Waiting for the request to close.</p>}
   </section>;

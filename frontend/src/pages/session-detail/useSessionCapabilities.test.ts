@@ -33,6 +33,7 @@ vi.mock('../../lib/api', () => ({
 }));
 
 beforeEach(() => {
+  clearModelCatalogCache();
   queryClient.removeQueries({ queryKey: ['session-agents'] });
   queryClient.removeQueries({ queryKey: ['session-models'] });
 });
@@ -71,7 +72,7 @@ describe('useSessionCapabilities.reloadCapabilities', () => {
     expect(result.current.modelEntries[0].isFavorite).toBe(false);
   });
 
-  it('fetches models once a session loads, again when it goes live, and reuses the [platform, directory] cache across sessions', async () => {
+  it('fetches models per session, reuses cached agents per [platform, directory], and reuses cached session-models on return', async () => {
     vi.mocked(api.sessionModels).mockClear();
     vi.mocked(api.agents).mockClear();
     const { rerender } = renderHook(
@@ -89,15 +90,50 @@ describe('useSessionCapabilities.reloadCapabilities', () => {
     rerender({ id: 'a', live: false, loaded: true, dir: '/repo' });
     await waitFor(() => expect(calls()).toEqual(['a', 'a']));
     await waitFor(() => expect(vi.mocked(api.agents)).toHaveBeenCalledTimes(1));
-    // Switching to another session in the same [platform, directory] hits the
-    // TanStack Query cache for both agents and session-models.
+    // Switching to another session in the same [platform, directory] reuses
+    // cached agents without re-fetching, while fetching session-specific models.
     rerender({ id: 'b', live: true, loaded: true, dir: '/repo' });
-    expect(calls()).toEqual(['a', 'a']);
-    expect(vi.mocked(api.agents)).toHaveBeenCalledTimes(1);
-    // Switching to a different directory fetches fresh models and agents.
-    rerender({ id: 'b', live: true, loaded: true, dir: '/other' });
     await waitFor(() => expect(calls()).toEqual(['a', 'a', 'b']));
+    expect(vi.mocked(api.agents)).toHaveBeenCalledTimes(1);
+    // Returning to session 'a' reuses its fresh TanStack Query model cache.
+    rerender({ id: 'a', live: true, loaded: true, dir: '/repo' });
+    expect(calls()).toEqual(['a', 'a', 'b']);
+    expect(vi.mocked(api.agents)).toHaveBeenCalledTimes(1);
+    // Switching to a different directory fetches fresh agents.
+    rerender({ id: 'b', live: true, loaded: true, dir: '/other' });
     await waitFor(() => expect(vi.mocked(api.agents)).toHaveBeenCalledTimes(2));
+  });
+
+  it('rejects superseded model responses before writing the TanStack Query cache', async () => {
+    let resolveFirst!: (v: { hasProviders: boolean; models: { provider: string; model: string; isFavorite?: boolean }[] }) => void;
+    let resolveSecond!: (v: { hasProviders: boolean; models: { provider: string; model: string; isFavorite?: boolean }[] }) => void;
+    vi.mocked(api.sessionModels).mockClear();
+    vi.mocked(api.sessionModels)
+      .mockImplementationOnce(() => new Promise((r) => { resolveFirst = r; }))
+      .mockImplementationOnce(() => new Promise((r) => { resolveSecond = r; }));
+
+    const { result } = renderHook(() => useSessionCapabilities({
+      id: 'race-sess', platform: 'opencode', liveConnection: true, directory: '/race', sessionLoaded: true,
+    }));
+
+    // Trigger a newer refresh before the first resolves.
+    act(() => result.current.reloadCapabilities());
+
+    // Newer response settles first with isFavorite: true.
+    await act(async () => {
+      resolveSecond({ hasProviders: true, models: [{ provider: 'p', model: 'm', isFavorite: true }] });
+    });
+    expect(result.current.modelEntries[0]?.isFavorite).toBe(true);
+
+    // Superseded first response arrives last with stale isFavorite: false.
+    await act(async () => {
+      resolveFirst({ hasProviders: true, models: [{ provider: 'p', model: 'm', isFavorite: false }] });
+    });
+    expect(result.current.modelEntries[0]?.isFavorite).toBe(true);
+
+    // A subsequent non-forced refresh must read the newer cached state, not the stale one.
+    act(() => result.current.refreshModels());
+    expect(result.current.modelEntries[0]?.isFavorite).toBe(true);
   });
 
   it('drops the previous session catalog when the route changes before the next loads', async () => {

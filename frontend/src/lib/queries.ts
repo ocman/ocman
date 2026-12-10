@@ -39,16 +39,26 @@ import type {
 } from './api';
 
 import { INBOX_TIMEOUT_MS, archivedInboxRefresh, setArchivedInboxPin } from './inboxQueries';
+import {
+  dismissInboxPermission,
+  failInboxPermission,
+  filterDismissedInbox,
+  useInboxOptimisticState,
+} from './inboxOptimistic';
 export { INBOX_TIMEOUT_MS };
 
 export function useInbox(background = false) {
   const factory = useBetaFeatures((s) => s.factory);
+  const { dismissedIds } = useInboxOptimisticState();
   return useQuery<InboxResponse>({
     queryKey: ['inbox'],
     queryFn: ({ signal }) => withDeadline(INBOX_TIMEOUT_MS, (deadline) => api.inbox(deadline), signal),
     refetchInterval: 10_000,
     refetchIntervalInBackground: background,
-    select: factory ? undefined : withoutFactoryInbox,
+    select: (data) => {
+      const visible = factory ? data : withoutFactoryInbox(data);
+      return filterDismissedInbox(visible, dismissedIds);
+    },
   });
 }
 
@@ -155,26 +165,11 @@ export function useRespondInboxPermission() {
   return useMutation({
     mutationFn: ({ permission, reply }: { permission: NonNullable<InboxItem['permission']>; reply: 'once' | 'always' | 'reject' }) =>
       api.respondPermission(permission.sessionId, permission.permissionId, reply, permission.platform),
-    onMutate: async ({ permission }) => {
-      await client.cancelQueries({ queryKey: ['inbox'] });
-      const previous = client.getQueryData<InboxResponse>(['inbox']);
-      client.setQueryData<InboxResponse>(['inbox'], (data) => {
-        if (!data) return data;
-        const removedUnread = data.items.filter(
-          (item) => item.permission?.permissionId === permission.permissionId && !item.readAt,
-        ).length;
-        return {
-          ...data,
-          items: data.items.filter((item) => item.permission?.permissionId !== permission.permissionId),
-          unreadTotal: Math.max(0, data.unreadTotal - removedUnread),
-        };
-      });
-      return { previous };
+    onMutate: ({ permission }) => {
+      dismissInboxPermission(permission.permissionId);
     },
-    onError: (_err, _vars, context) => {
-      if (context?.previous !== undefined) {
-        client.setQueryData(['inbox'], context.previous);
-      }
+    onError: (_err, { permission }) => {
+      failInboxPermission(permission.permissionId, 'Could not send your response. Please try again.');
     },
     onSettled: inboxEventRefresh(client),
   });

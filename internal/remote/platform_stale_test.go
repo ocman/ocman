@@ -139,6 +139,27 @@ func (c *errSessionsClient) Sessions(_ context.Context, _ *pb.SessionsReq, _ ...
 	return nil, c.err
 }
 
+func (c *errSessionsClient) Session(_ context.Context, _ *pb.SessionReq, _ ...grpc.CallOption) (*pb.JsonResp, error) {
+	return nil, c.err
+}
+
+func TestRemotePlatform_SessionCallerCancelDoesNotMarkOffline(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	conn := &RemoteConn{
+		client:   &errSessionsClient{err: status.Error(codes.Canceled, "context canceled")},
+		health:   HealthConnected,
+		remoteID: "rid",
+	}
+	rp := newRemotePlatform(conn, "opencode", func() string { return "Box" })
+	if _, err := rp.Session(ctx, "s1", 10, 0); err == nil {
+		t.Fatal("expected error from canceled Session call")
+	}
+	if got := conn.Health(); got != HealthConnected {
+		t.Fatalf("conn.Health() = %q, want %q", got, HealthConnected)
+	}
+}
+
 func TestRemotePlatform_SessionsCallerContextDoesNotMarkOffline(t *testing.T) {
 	cases := []struct {
 		name      string

@@ -6,12 +6,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/encoding/gzip"
+	"google.golang.org/grpc/metadata"
 
 	pb "github.com/ocman/ocman/internal/remote/proto"
 )
@@ -34,6 +36,11 @@ const (
 	HealthDuplicateID Health = "duplicate-identity"
 )
 
+// compressHeader is sent by Hello on remotes that register gRPC gzip
+// decompression so mixed-version hubs never send compressed requests to an
+// older remote that cannot decode them.
+const compressHeader = "x-ocman-compress"
+
 // RemoteConn owns one long-lived gRPC client connection to a remote
 // ocman: dial, Hello handshake, health state, and the typed client.
 // Commands are unary RPCs and event/project updates are server-streams
@@ -55,6 +62,7 @@ type RemoteConn struct {
 	lastSeen            time.Time
 	platforms           []string
 	connectionPlatforms []ConnectionPlatformMetadata
+	supportsGzip        atomic.Bool
 }
 
 // NewRemoteConn creates a RemoteConn for the given address and token.
@@ -106,6 +114,7 @@ func (c *RemoteConn) Connect(ctx context.Context) error {
 		old.Close()
 	}
 
+	c.supportsGzip.Store(false)
 	transport := insecure.NewCredentials()
 	if c.useTLS() {
 		transport = credentials.NewTLS(nil)
@@ -114,7 +123,12 @@ func (c *RemoteConn) Connect(ctx context.Context) error {
 		dialTarget(c.address),
 		grpc.WithTransportCredentials(transport),
 		grpc.WithPerRPCCredentials(bearerCreds{token: c.token, requireTLS: c.useTLS()}),
-		grpc.WithDefaultCallOptions(grpc.UseCompressor(gzip.Name)),
+		grpc.WithChainUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+			if c.supportsGzip.Load() {
+				opts = append(opts, grpc.UseCompressor(gzip.Name))
+			}
+			return invoker(ctx, method, req, reply, cc, opts...)
+		}),
 	)
 	if err != nil {
 		c.setHealth(HealthOffline)
@@ -122,7 +136,8 @@ func (c *RemoteConn) Connect(ctx context.Context) error {
 	}
 
 	client := pb.NewOcmanClient(conn)
-	hello, err := client.Hello(ctx, &pb.HelloReq{ProtocolVersion: ProtocolVersion})
+	var helloHeader metadata.MD
+	hello, err := client.Hello(ctx, &pb.HelloReq{ProtocolVersion: ProtocolVersion}, grpc.Header(&helloHeader))
 	if err != nil {
 		conn.Close()
 		c.setHealth(classifyHandshakeError(err))
@@ -133,6 +148,7 @@ func (c *RemoteConn) Connect(ctx context.Context) error {
 		c.setHealth(HealthIncompatible)
 		return fmt.Errorf("remote: incompatible protocol version %d (hub requires %d); upgrade ocman on both machines", hello.ProtocolVersion, ProtocolVersion)
 	}
+	c.supportsGzip.Store(slices.Contains(helloHeader.Get(compressHeader), gzip.Name))
 	metadata, err := loadConnectionPlatforms(ctx, client, hello.Platforms)
 	if err == nil && c.RemoteID() == hello.InstanceId {
 		err = validateConnectionSourceContinuity(c.ConnectionPlatforms(), metadata)

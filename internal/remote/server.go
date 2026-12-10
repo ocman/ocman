@@ -15,7 +15,9 @@ import (
 	"github.com/ocman/ocman/internal/sessionsvc"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/tasksvc"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
 
@@ -115,7 +117,8 @@ func jsonResp(v any, err error) (*pb.JsonResp, error) {
 	}
 	return &pb.JsonResp{Payload: b}, nil
 }
-func (s *Server) Hello(_ context.Context, _ *pb.HelloReq) (*pb.HelloResp, error) {
+func (s *Server) Hello(ctx context.Context, _ *pb.HelloReq) (*pb.HelloResp, error) {
+	_ = grpc.SetHeader(ctx, metadata.Pairs(compressHeader, "gzip"))
 	hostname, _ := os.Hostname()
 	protocol := ProtocolVersion
 	if !s.registry.CanonicalSessionIDs() {

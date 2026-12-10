@@ -189,6 +189,9 @@ func (p *remotePlatform) readSession(ctx context.Context, id string, limit, offs
 	}
 	resp, err := client.Session(ctx, &pb.SessionReq{Platform: p.base, SessionId: id, Limit: int32(limit), Offset: int32(offset), RefreshHistory: refresh})
 	if err != nil {
+		if isCallerContextError(ctx, err) {
+			return nil, err
+		}
 		return nil, conversationReadError(p.conn, err)
 	}
 	p.conn.markSeen()

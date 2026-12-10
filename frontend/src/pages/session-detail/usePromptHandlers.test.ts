@@ -40,21 +40,20 @@ const question: PendingQuestion = {
   questions: [{ question: 'pick one', header: 'h', options: [{ label: 'a' }] }],
 } as unknown as PendingQuestion;
 
-function makeHook(clearPrompt = vi.fn(), restorePermission = vi.fn()) {
+function makeHook(clearPrompt = vi.fn()) {
   return renderHook(() =>
     usePromptHandlers({
       session: { id: 'sess-1' },
       portAvailable: true,
       caps,
-      pendingPermission: { permissionId: 'perm-1', permission: 'Run shell', patterns: [], sessionId: '', askedAt: 0 },
+      pendingPermission: { permissionId: 'perm-1', permission: 'Run shell', patterns: [], sessionId: 'child-1', askedAt: 0 },
       pendingQuestion: null,
       clearPrompt,
-      restorePermission,
     }),
   );
 }
 
-function makeQuestionHook(clearPrompt = vi.fn(), restoreQuestion = vi.fn()) {
+function makeQuestionHook(clearPrompt = vi.fn()) {
   return renderHook(() =>
     usePromptHandlers({
       session: { id: 'sess-1' },
@@ -63,7 +62,6 @@ function makeQuestionHook(clearPrompt = vi.fn(), restoreQuestion = vi.fn()) {
       pendingPermission: null,
       pendingQuestion: question,
       clearPrompt,
-      restoreQuestion,
     }),
   );
 }
@@ -86,16 +84,27 @@ describe('usePromptHandlers — permission reply', () => {
     expect(result.current.permissionError).toBeNull();
   });
 
-  it('uses the generic fallback message and restores the prompt when a non-Error is thrown', async () => {
-    respondPermission.mockRejectedValue('boom');
+  it('optimistically hides a child-owned permission and re-exposes it with error on failure without calling clearPrompt', async () => {
+    let rejectPost!: (err: unknown) => void;
+    respondPermission.mockReturnValueOnce(new Promise((_res, rej) => { rejectPost = rej; }));
     const clearPrompt = vi.fn();
-    const restorePermission = vi.fn();
-    const { result } = makeHook(clearPrompt, restorePermission);
+    const { result } = makeHook(clearPrompt);
+    expect(result.current.visiblePermission?.permissionId).toBe('perm-1');
+
+    let replyPromise!: Promise<void>;
     await act(async () => {
-      await result.current.handlePermissionReply('once');
+      replyPromise = result.current.handlePermissionReply('once');
     });
-    expect(clearPrompt).toHaveBeenCalledWith('permission', 'perm-1');
-    expect(restorePermission).toHaveBeenCalledWith(expect.objectContaining({ permissionId: 'perm-1' }));
+    expect(result.current.visiblePermission).toBeNull();
+    expect(clearPrompt).not.toHaveBeenCalled();
+
+    await act(async () => {
+      rejectPost('boom');
+      await replyPromise;
+    });
+    expect(clearPrompt).not.toHaveBeenCalled();
+    expect(result.current.visiblePermission?.permissionId).toBe('perm-1');
+    expect(result.current.visiblePermission?.sessionId).toBe('child-1');
     expect(result.current.permissionError).toBe('Failed to respond to permission request');
   });
 
@@ -137,17 +146,54 @@ describe('usePromptHandlers — question reply', () => {
     expect(result.current.questionError).toBeNull();
   });
 
-  it('surfaces the error and restores the prompt when respondQuestion rejects', async () => {
-    respondQuestion.mockRejectedValue(new Error('nope'));
+  it('surfaces the error and restores visibility when respondQuestion rejects, without clobbering a newer question B', async () => {
+    let rejectA!: (err: Error) => void;
+    respondQuestion.mockReturnValueOnce(new Promise((_res, rej) => { rejectA = rej; }));
     const clearPrompt = vi.fn();
-    const restoreQuestion = vi.fn();
-    const { result } = makeQuestionHook(clearPrompt, restoreQuestion);
+    const questionB: PendingQuestion = { ...question, requestId: 'q-2' };
+    const { result, rerender } = renderHook(
+      ({ pendingQuestion }) => usePromptHandlers({
+        session: { id: 'sess-1' },
+        portAvailable: true,
+        caps,
+        pendingPermission: null,
+        pendingQuestion,
+        clearPrompt,
+      }),
+      { initialProps: { pendingQuestion: question as PendingQuestion | null } },
+    );
+
+    let replyPromise!: Promise<void>;
+    await act(async () => {
+      replyPromise = result.current.handleQuestionReply([['a']]);
+    });
+    // Optimistically hidden while POST is in flight; reducer untouched.
+    expect(result.current.visibleQuestion).toBeNull();
+    expect(clearPrompt).not.toHaveBeenCalled();
+
+    // Newer question B arrives before A's POST rejects.
+    rerender({ pendingQuestion: questionB });
+    expect(result.current.visibleQuestion?.requestId).toBe('q-2');
+
+    await act(async () => {
+      rejectA(new Error('nope'));
+      await replyPromise;
+    });
+    // Delayed rejection of A does not clobber B.
+    expect(result.current.visibleQuestion?.requestId).toBe('q-2');
+    expect(result.current.questionError).toBe('nope');
+  });
+
+  it('keeps an answered question hidden even if authoritative state still holds the same id before SSE catches up', async () => {
+    respondQuestion.mockResolvedValueOnce(undefined);
+    const clearPrompt = vi.fn();
+    const { result } = makeQuestionHook(clearPrompt);
     await act(async () => {
       await result.current.handleQuestionReply([['a']]);
     });
     expect(clearPrompt).toHaveBeenCalledWith('question', 'q-1');
-    expect(restoreQuestion).toHaveBeenCalledWith(question);
-    expect(result.current.questionError).toBe('nope');
+    // Even though the test harness kept pendingQuestion = q-1, visibleQuestion stays null.
+    expect(result.current.visibleQuestion).toBeNull();
   });
 
   it('falls back to a generic message for a non-Error rejection', async () => {
@@ -184,16 +230,15 @@ describe('usePromptHandlers — question reject', () => {
     expect(clearPrompt).toHaveBeenCalledWith('question', 'q-1');
   });
 
-  it('optimistically clears and restores the prompt when rejectQuestion rejects', async () => {
+  it('optimistically hides and restores visibility when rejectQuestion rejects', async () => {
     rejectQuestion.mockRejectedValue(new Error('fail'));
     const clearPrompt = vi.fn();
-    const restoreQuestion = vi.fn();
-    const { result } = makeQuestionHook(clearPrompt, restoreQuestion);
+    const { result } = makeQuestionHook(clearPrompt);
     await act(async () => {
       await result.current.handleQuestionReject();
     });
-    expect(clearPrompt).toHaveBeenCalledWith('question', 'q-1');
-    expect(restoreQuestion).toHaveBeenCalledWith(question);
+    expect(clearPrompt).not.toHaveBeenCalled();
+    expect(result.current.visibleQuestion?.requestId).toBe('q-1');
   });
 
   it('no-ops when there is no pending question', async () => {

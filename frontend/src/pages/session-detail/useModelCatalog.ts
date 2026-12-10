@@ -9,8 +9,8 @@ import {
 
 export const SESSION_MODELS_STALE_MS = 60_000;
 
-export function sessionModelsQueryKey(platform: string | undefined, directory: string | undefined) {
-  return ['session-models', platform ?? '', directory ?? ''] as const;
+export function sessionModelsQueryKey(platform: string | undefined, directory: string | undefined, sessionId: string | undefined) {
+  return ['session-models', platform ?? '', directory ?? '', sessionId ?? ''] as const;
 }
 
 interface CachedSessionModels {
@@ -72,7 +72,7 @@ export function useModelCatalog(id: string | undefined, platform: string | undef
     if (!id || activeScope.current !== scope) return;
     const force = options?.force ?? false;
     const live = options?.live ?? false;
-    const queryKey = sessionModelsQueryKey(platform, directory);
+    const queryKey = sessionModelsQueryKey(platform, directory, id);
     if (!force && directory) {
       const state = appQueryClient.getQueryState<CachedSessionModels>(queryKey);
       const fresh = state?.data !== undefined
@@ -87,10 +87,11 @@ export function useModelCatalog(id: string | undefined, platform: string | undef
     const generation = ++requestGeneration.current;
     const isCurrent = () => activeScope.current === scope && requestGeneration.current === generation && !signal?.aborted;
     api.sessionModels(id, platform).then((resp) => {
+      if (!isCurrent()) return;
       if (directory) {
         appQueryClient.setQueryData<CachedSessionModels>(queryKey, { resp, live: live || Boolean(resp.hasProviders) });
       }
-      if (isCurrent()) receiveModels(resp);
+      receiveModels(resp);
     }).catch(() => {
       if (!isCurrent()) return;
       // Fallback: the cached catalog, else the historical-only list.

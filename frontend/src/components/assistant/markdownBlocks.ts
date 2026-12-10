@@ -46,19 +46,24 @@ export function splitMarkdownBlocks(text: string): string[] {
 
 /**
  * Reports whether `text` ends inside an unclosed fenced code block (including
- * blockquote-prefixed fences). Used to defer syntax highlighting while a code
- * fence is still streaming.
+ * blockquote-prefixed fences) with no already-closed fenced block earlier in
+ * the same chunk. Preserves syntax highlighting for completed fences when a
+ * reference definition keeps multiple fences in one chunk.
  */
 export function hasUnclosedCodeFence(text: string): boolean {
   let fence: { char: string; len: number } | null = null;
+  let hasClosedFence = false;
   for (const rawLine of text.split('\n')) {
     const line = rawLine.replace(/^(?: {0,3}> ?)+/, '');
     const m = FENCE.exec(line);
     if (fence) {
-      if (m && m[1][0] === fence.char && m[1].length >= fence.len && !m[2].trim()) fence = null;
+      if (m && m[1][0] === fence.char && m[1].length >= fence.len && !m[2].trim()) {
+        fence = null;
+        hasClosedFence = true;
+      }
       continue;
     }
     if (m && !(m[1][0] === '`' && m[2].includes('`'))) fence = { char: m[1][0], len: m[1].length };
   }
-  return fence !== null;
+  return fence !== null && !hasClosedFence;
 }

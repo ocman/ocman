@@ -4,12 +4,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InboxResponse } from './api';
-import { useRespondInboxPermission } from './queries';
+import { resetInboxOptimistic, useInboxPermissionError } from './inboxOptimistic';
+import { useInbox, useRespondInboxPermission } from './queries';
 
 const respondPermission = vi.fn();
 
 vi.mock('./api', () => ({
   api: {
+    inbox: vi.fn().mockResolvedValue({ items: [], unreadTotal: 0 }),
     respondPermission: (...args: unknown[]) => respondPermission(...args),
   },
 }));
@@ -22,10 +24,11 @@ vi.mock('./useGlobalEvents', () => ({
 describe('useRespondInboxPermission', () => {
   beforeEach(() => {
     respondPermission.mockReset();
+    resetInboxOptimistic();
   });
 
-  it('optimistically removes the permission item and rolls back on failure', async () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  it('optimistically hides only the replied permission, preserves concurrent pins on rollback, and keeps failure error visible', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
     const initial: InboxResponse = {
       items: [
         {
@@ -50,6 +53,7 @@ describe('useRespondInboxPermission', () => {
           title: 'Other',
           body: 'details',
           createdAt: 90,
+          pinned: false,
         },
       ],
       unreadTotal: 2,
@@ -62,27 +66,39 @@ describe('useRespondInboxPermission', () => {
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     );
-    const { result } = renderHook(() => useRespondInboxPermission(), { wrapper });
+    const { result } = renderHook(() => ({
+      inbox: useInbox(),
+      respond: useRespondInboxPermission(),
+      error: useInboxPermissionError('perm-1'),
+    }), { wrapper });
 
     let promise!: Promise<unknown>;
     await act(async () => {
-      promise = result.current.mutateAsync({
+      promise = result.current.respond.mutateAsync({
         permission: initial.items[0].permission!,
         reply: 'once',
       }).catch(() => {});
     });
 
-    // Dismissed immediately before POST settles.
-    const optimistic = client.getQueryData<InboxResponse>(['inbox']);
-    expect(optimistic?.items.map((i) => i.id)).toEqual(['i2']);
-    expect(optimistic?.unreadTotal).toBe(1);
+    // Item A is hidden immediately in the view without mutating the authoritative cache.
+    expect(result.current.inbox.data?.items.map((i) => i.id)).toEqual(['i2']);
+
+    // Concurrent pin on item B lands while reply A is still in flight.
+    act(() => {
+      client.setQueryData<InboxResponse>(['inbox'], (data) => data && {
+        ...data,
+        items: data.items.map((item) => (item.id === 'i2' ? { ...item, pinned: true, pinnedAt: 500 } : item)),
+      });
+    });
 
     await act(async () => {
       rejectPost(new Error('network error'));
       await promise;
     });
 
-    // Rolled back on error.
-    expect(client.getQueryData<InboxResponse>(['inbox'])).toEqual(initial);
+    // Item A reappears with its persisted error message AND item B stays pinned.
+    expect(result.current.inbox.data?.items.map((i) => i.id)).toEqual(['i1', 'i2']);
+    expect(result.current.inbox.data?.items.find((i) => i.id === 'i2')?.pinned).toBe(true);
+    expect(result.current.error).toBe('Could not send your response. Please try again.');
   });
 });
