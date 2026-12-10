@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { api, type InboxItem, type InboxResponse } from './api';
@@ -36,7 +36,7 @@ describe('Inbox surgical optimistic rollback', () => {
     });
 
     let rejectPin!: (err: Error) => void;
-    vi.spyOn(api, 'pinInboxItem').mockImplementation(
+    const pinSpy = vi.spyOn(api, 'pinInboxItem').mockImplementation(
       () => new Promise((_, reject) => { rejectPin = reject; }),
     );
     vi.spyOn(api, 'archiveInboxItems').mockResolvedValue(undefined);
@@ -49,9 +49,13 @@ describe('Inbox surgical optimistic rollback', () => {
       archive: useArchiveInboxItems(),
     }), { wrapper });
 
-    // Start pinning item 'a' (optimistically pinned).
+    // Start pinning item 'a' and wait for onMutate + mutationFn to run.
+    let pinPromise!: Promise<unknown>;
     act(() => {
-      result.current.pin.mutate({ id: 'a', remoteId: 'local', pinned: true });
+      pinPromise = result.current.pin.mutateAsync({ id: 'a', remoteId: 'local', pinned: true }).catch(() => {});
+    });
+    await waitFor(() => {
+      expect(pinSpy).toHaveBeenCalledTimes(1);
     });
     expect(client.getQueryData<InboxResponse>(['inbox'])?.items.find((i) => i.id === 'a')?.pinned).toBe(true);
 
@@ -61,10 +65,11 @@ describe('Inbox surgical optimistic rollback', () => {
     });
     expect(client.getQueryData<InboxResponse>(['inbox'])?.items.map((i) => i.id)).toEqual(['a']);
 
-    // Now the pin on 'a' fails: 'a' must roll back to unpinned, while 'b' stays archived!
+    // Now the pin on 'a' fails: await full rejection/onError, then verify 'a'
+    // rolled back to unpinned while 'b' stays archived.
     await act(async () => {
       rejectPin(new Error('network error'));
-      await Promise.resolve();
+      await pinPromise;
     });
 
     const finalItems = client.getQueryData<InboxResponse>(['inbox'])?.items ?? [];

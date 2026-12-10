@@ -346,7 +346,8 @@ func TestHandleGlobalEventsBatchesWakeEventsInSingleFlush(t *testing.T) {
 				close(initialStarted)
 				<-releaseInitial
 			})
-			if strings.Contains(writes[len(writes)-1], `"n":19`) {
+			joined := strings.Join(writes[1:], "")
+			if strings.Contains(joined, `"n":16`) && strings.Contains(joined, `"sessionID":"s2"`) {
 				cancel()
 			}
 		},
@@ -359,26 +360,66 @@ func TestHandleGlobalEventsBatchesWakeEventsInSingleFlush(t *testing.T) {
 	}()
 	<-initialStarted
 
-	// While the handler is paused in the initial flush, overflow the 16-slot
-	// channel buffer with coalesced events so sub.wake is signaled with both
-	// buffered and parked events ready for takeBatch().
-	for i := range 20 {
+	// Fill the 16-slot buffer with buffered events for s1, then park TWO
+	// distinct coalescing keys (s1 latest + s2 latest) so sub.wake always
+	// delivers both parked frames in one batched write even if sub.ch drains first.
+	for i := range 16 {
+		srv.broadcastGlobalEvent("ocman.queue.updated", fmt.Appendf(nil, `{"sessionID":"s1","n":%d}`, i))
+	}
+	srv.broadcastGlobalEvent("ocman.queue.updated", []byte(`{"sessionID":"s1","n":16}`))
+	srv.broadcastGlobalEvent("ocman.queue.updated", []byte(`{"sessionID":"s2","n":17}`))
+	close(releaseInitial)
+	<-done
+
+	all := strings.Join(rec.writes[1:], "")
+	idxBuf := strings.Index(all, `"n":15`)
+	idxPark1 := strings.Index(all, `"n":16`)
+	idxPark2 := strings.Index(all, `"sessionID":"s2"`)
+	if idxBuf < 0 || idxPark1 < 0 || idxPark2 < 0 || !(idxBuf < idxPark1 && idxBuf < idxPark2) {
+		t.Fatalf("expected buffered-before-parked order (buf=%d park1=%d park2=%d)", idxBuf, idxPark1, idxPark2)
+	}
+	var batchWrite string
+	for _, w := range rec.writes[1:] {
+		if strings.Contains(w, `"sessionID":"s2"`) {
+			batchWrite = w
+			break
+		}
+	}
+	if !strings.Contains(batchWrite, `"n":16`) || !strings.Contains(batchWrite, `"sessionID":"s2"`) {
+		t.Fatalf("expected both parked keys in one batched wake write, got:\n%s", batchWrite)
+	}
+}
+
+func TestHandleGlobalEventsUnsubscribesOnWakeWriteError(t *testing.T) {
+	srv := &Server{broadcastHub: newBroadcastHub()}
+	initialStarted := make(chan struct{})
+	releaseInitial := make(chan struct{})
+	var once sync.Once
+	rec := &recordingBroadcastWriter{
+		ResponseRecorder: httptest.NewRecorder(),
+		failAt:           2, // succeed on initial inbox.changed, fail on wake batch write
+		onFlush: func([]string) {
+			once.Do(func() {
+				close(initialStarted)
+				<-releaseInitial
+			})
+		},
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		srv.handleGlobalEvents(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/events", nil))
+	}()
+	<-initialStarted
+
+	for i := range 18 {
 		srv.broadcastGlobalEvent("ocman.queue.updated", fmt.Appendf(nil, `{"sessionID":"s1","n":%d}`, i))
 	}
 	close(releaseInitial)
 	<-done
 
-	var batchWrite string
-	for _, w := range rec.writes[1:] {
-		if strings.Contains(w, `"n":19`) {
-			batchWrite = w
-			break
-		}
-	}
-	if batchWrite == "" {
-		t.Fatalf("never received final parked event; writes=%d", len(rec.writes))
-	}
-	if strings.Count(batchWrite, "event: ocman.queue.updated\n") < 2 {
-		t.Fatalf("expected multiple wake events in one write, got:\n%s", batchWrite)
+	if got := srv.broadcastHub.subscriberCount(); got != 0 {
+		t.Fatalf("subscriberCount = %d after wake write failure, want 0", got)
 	}
 }

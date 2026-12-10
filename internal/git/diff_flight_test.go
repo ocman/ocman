@@ -34,12 +34,19 @@ func TestDiffCacheSingleflightCallerCancellationDoesNotCancelPeer(t *testing.T) 
 	runDiffFn = func(ctx context.Context, target string) (*Diff, error) {
 		calls++
 		close(started)
-		<-release
-		return &Diff{Repo: target, Branch: "main", Files: []DiffFile{}}, nil
+		// Respect ctx.Done() so the test fails if diffCache forwards caller 1's
+		// context instead of detaching the shared flight.
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-release:
+			return &Diff{Repo: target, Branch: "main", Files: []DiffFile{}}, nil
+		}
 	}
 	t.Cleanup(func() { runDiffFn = prev })
 
-	var cache diffCache
+	waiters := make(chan struct{}, 2)
+	cache := diffCache{onWait: func() { waiters <- struct{}{} }}
 	ctx1, cancel1 := context.WithCancel(t.Context())
 	defer cancel1()
 
@@ -48,10 +55,11 @@ func TestDiffCacheSingleflightCallerCancellationDoesNotCancelPeer(t *testing.T) 
 		_, err := cache.get(ctx1, dir, false)
 		err1Ch <- err
 	}()
-	// Wait until caller 1 is executing inside the singleflight.
+	// Wait until caller 1 is executing inside the singleflight and waiting.
 	<-started
+	<-waiters
 
-	// Caller 2 joins the same in-flight computation.
+	// Caller 2 joins the same in-flight computation; wait until it is registered.
 	type res2 struct {
 		diff *Diff
 		err  error
@@ -61,9 +69,10 @@ func TestDiffCacheSingleflightCallerCancellationDoesNotCancelPeer(t *testing.T) 
 		d, err := cache.get(t.Context(), dir, false)
 		res2Ch <- res2{diff: d, err: err}
 	}()
+	<-waiters
 
-	// Cancel caller 1 while the shared computation is still blocked; caller 1
-	// must exit immediately with context.Canceled without canceling caller 2.
+	// Cancel caller 1 while both callers share the blocked flight; caller 1
+	// exits with context.Canceled without canceling the shared work or caller 2.
 	cancel1()
 	if err1 := <-err1Ch; !errors.Is(err1, context.Canceled) {
 		t.Fatalf("caller 1 err = %v, want context.Canceled", err1)

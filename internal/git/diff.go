@@ -101,6 +101,7 @@ const diffCacheTTL = 1 * time.Second
 // pollinating two unrelated lifetimes.
 type diffCache struct {
 	flight singleflight.Group
+	onWait func() // test-only hook invoked once a caller is registered on flight.DoChan
 }
 
 var runDiffFn = runDiff
@@ -132,6 +133,9 @@ func (d *diffCache) get(ctx context.Context, dir string, force bool) (*Diff, err
 		d.put(dir, out)
 		return out, nil
 	})
+	if d.onWait != nil {
+		d.onWait()
+	}
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()

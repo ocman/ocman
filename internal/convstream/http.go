@@ -155,15 +155,10 @@ func (o *sseOut) pump(ctx context.Context, sub *Subscription, keepalive <-chan t
 			// A reconnect stops this subscription's producer. Deliver its
 			// queued frames, including stream.error, before the epoch reset.
 			if reason == convevents.ResetSourceRestarted {
-				for len(sub.ch) > 0 {
-					f := <-sub.C()
-					if batch.Len() > 0 && batch.Len()+len(f.frame) > maxSSEBatchBytes {
-						if !flushBatch() {
-							return "", false
-						}
-					}
-					batch.Write(f.frame)
-					last = max(last, f.seq)
+				var ok bool
+				last, ok = o.drainRestart(sub, &batch, last, flushBatch)
+				if !ok {
+					return "", false
 				}
 			}
 			batch.Write(sub.controlFrame(convevents.StreamReset{Reason: reason}, last))
@@ -174,6 +169,22 @@ func (o *sseOut) pump(ctx context.Context, sub *Subscription, keepalive <-chan t
 			}
 		}
 	}
+}
+
+// drainRestart flushes queued frames from a restarted subscription in
+// byte-bounded batches so the caller can append StreamReset afterwards.
+func (o *sseOut) drainRestart(sub *Subscription, batch *bytes.Buffer, last uint64, flush func() bool) (uint64, bool) {
+	for len(sub.ch) > 0 {
+		f := <-sub.C()
+		if batch.Len() > 0 && batch.Len()+len(f.frame) > maxSSEBatchBytes {
+			if !flush() {
+				return last, false
+			}
+		}
+		batch.Write(f.frame)
+		last = max(last, f.seq)
+	}
+	return last, true
 }
 
 func subscribeError(w http.ResponseWriter, key Key, err error) {
