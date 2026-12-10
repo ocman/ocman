@@ -149,7 +149,6 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		routeKey = key
 	}
 	s.enrichSessionCreator(r.Context(), string(routeKey), sessionID, detail)
-	peek := r.URL.Query().Get("peek") == "1"
 	if detail.Session != nil {
 		detail.Session.ProjectDefaultModel = s.projectDefaultModel(r.Context(), detail.Session.Directory)
 		if s.stateDB == nil {
@@ -175,9 +174,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		detail.Session.Seen = row.Seen
 		detail.Session.SeenTimeUpdated = row.SeenTimeUpdated
 		detail.Session.RoutineID = row.RoutineID
-		if !peek {
-			detail.Session.FactoryAttemptID = row.FactoryAttemptID
-		}
+		detail.Session.FactoryAttemptID = row.FactoryAttemptID
 	}
 
 	if key, ok := s.registry.KeyFor(adapter); ok {

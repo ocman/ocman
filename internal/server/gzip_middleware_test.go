@@ -2,6 +2,7 @@ package server
 
 import (
 	"compress/gzip"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -164,5 +165,49 @@ func TestWithGzipSkipsIneligibleRequestsAndResponses(t *testing.T) {
 				t.Fatalf("body mismatch: got %d bytes, want %d", rec.Body.Len(), len(tc.body))
 			}
 		})
+	}
+}
+
+func TestWithGzipBypassesSnapshotResponses(t *testing.T) {
+	payload := strings.Repeat(`{"id":"s1","status":"waiting"}`, 80)
+	h := withGzip(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Ocman-Snapshot-Age-Ms", "0")
+		w.Header().Set("ETag", `"strong-tag"`)
+		w.Header().Set("Content-Length", "2480")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, payload)
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/api/sessions/notify", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Header().Get("Content-Encoding") != "" {
+		t.Fatalf("expected snapshot response to remain uncompressed, got %q", rec.Header().Get("Content-Encoding"))
+	}
+	if got := rec.Header().Get("ETag"); got != `"strong-tag"` {
+		t.Fatalf("ETag = %q, want strong tag preserved", got)
+	}
+	if rec.Header().Get("Content-Length") != "2480" {
+		t.Fatalf("Content-Length = %q, want 2480", rec.Header().Get("Content-Length"))
+	}
+}
+
+type failingFlushWriter struct {
+	http.ResponseWriter
+	err error
+}
+
+func (f *failingFlushWriter) FlushError() error { return f.err }
+
+func TestGzipResponseWriterPropagatesFlushError(t *testing.T) {
+	want := errors.New("broken pipe")
+	base := &failingFlushWriter{ResponseWriter: httptest.NewRecorder(), err: want}
+	gw := &gzipResponseWriter{ResponseWriter: base}
+	gw.Header().Set("Content-Type", "text/event-stream")
+	gw.WriteHeader(http.StatusOK)
+	if err := http.NewResponseController(gw).Flush(); !errors.Is(err, want) {
+		t.Fatalf("Flush() err = %v, want %v", err, want)
 	}
 }

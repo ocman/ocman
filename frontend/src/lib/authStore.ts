@@ -79,14 +79,27 @@ type AuthStore = {
   /** True while a /api/auth/login request is in flight. */
   submitting: boolean;
 
-  bootstrap: () => Promise<boolean>;
+  bootstrap: (options?: { force?: boolean; reuseStartup?: boolean }) => Promise<boolean>;
   login: (password: string) => Promise<boolean>;
   logout: () => Promise<void>;
   /** Internal: flip to unauthenticated after observing a 401 mid-session. */
   handleAuthError: () => void;
 };
 
-let inFlightBootstrap: Promise<boolean> | null = null;
+let inFlightBootstrap: { promise: Promise<boolean>; epoch: number } | null = null;
+let startupBootstrap: Promise<boolean> | null = null;
+let authEpoch = 0;
+
+/**
+ * Starts the initial /api/auth/me probe before React mounts so it overlaps
+ * with IndexedDB draft hydration. AuthGate consumes this one-shot promise
+ * on mount instead of issuing a second probe.
+ */
+export function startAuthBootstrap(): Promise<boolean> {
+  const promise = useAuthStore.getState().bootstrap();
+  startupBootstrap = promise;
+  return promise;
+}
 
 export const useAuthStore = create<AuthStore>((set, get) => ({
   checking: initialChecking,
@@ -95,11 +108,20 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
   error: null,
   submitting: false,
 
-  bootstrap: () => {
-    if (inFlightBootstrap) return inFlightBootstrap;
+  bootstrap: (options) => {
+    if (options?.reuseStartup && startupBootstrap) {
+      const pending = startupBootstrap;
+      startupBootstrap = null;
+      return pending;
+    }
+    if (!options?.force && inFlightBootstrap) {
+      return inFlightBootstrap.promise;
+    }
+    const epoch = ++authEpoch;
     const run = Promise.resolve().then(async () => {
       try {
         const me = await api.authMe();
+        if (epoch !== authEpoch) return true;
         writeCachedAuthRequired(me.authRequired);
         set({
           checking: false,
@@ -108,6 +130,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         });
         return true;
       } catch (error) {
+        if (epoch !== authEpoch) return true;
         // A starting/restarting backend is not evidence that auth is disabled.
         // Keep confirmed sessions mounted and initial clients behind auth until
         // a retry succeeds. Only a missing legacy endpoint allows auth-off mode.
@@ -116,14 +139,17 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         set({ checking: false, authRequired: false, authenticated: true });
         return true;
       } finally {
-        if (inFlightBootstrap === run) inFlightBootstrap = null;
+        if (inFlightBootstrap?.epoch === epoch) inFlightBootstrap = null;
       }
     });
-    inFlightBootstrap = run;
+    inFlightBootstrap = { promise: run, epoch };
     return run;
   },
 
   login: async (password: string) => {
+    authEpoch++;
+    inFlightBootstrap = null;
+    startupBootstrap = null;
     set({ submitting: true, error: null });
     try {
       await api.authLogin(password);
@@ -139,6 +165,9 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
   },
 
   logout: async () => {
+    authEpoch++;
+    inFlightBootstrap = null;
+    startupBootstrap = null;
     try {
       await api.authLogout();
     } catch {
@@ -154,6 +183,9 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     // request) wouldn't flip us into the lockscreen unexpectedly.
     if (!get().authRequired) return;
     if (!get().authenticated) return;
+    authEpoch++;
+    inFlightBootstrap = null;
+    startupBootstrap = null;
     set({ authenticated: false });
   },
 }));

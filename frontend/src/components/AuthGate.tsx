@@ -20,11 +20,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const probe = async () => {
-      const confirmed = await bootstrap();
-      if (!stopped && !confirmed) timer = setTimeout(() => void probe(), 2_000);
+    const probe = async (reuseStartup: boolean) => {
+      const confirmed = await bootstrap(reuseStartup ? { reuseStartup: true } : undefined);
+      if (!stopped && !confirmed) timer = setTimeout(() => void probe(false), 2_000);
     };
-    void probe();
+    void probe(true);
     return () => { stopped = true; clearTimeout(timer); };
   }, [bootstrap]);
 
@@ -35,7 +35,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [checking]);
 
   if (checking) {
-    if (timedOut) return <BackendStatusBanner force onRetry={() => void bootstrap()} />;
+    if (timedOut) return <BackendStatusBanner force onRetry={() => void bootstrap({ force: true })} />;
     return <LoadingState className={styles.checking}>Checking authentication…</LoadingState>;
   }
   if (authRequired && !authenticated) return <Login />;

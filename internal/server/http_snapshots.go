@@ -148,6 +148,7 @@ func (c *httpSnapshots) get(ctx context.Context, key string, read func() (any, e
 		c.bytes -= len(entry.body) + len(entry.gzipBody)
 		entry.body = nil
 		entry.gzipBody = nil
+		entry.etag = ""
 		entry.done, entry.version = make(chan struct{}), c.version
 		version, epoch := c.version, c.epoch
 		c.mu.Unlock()
@@ -166,7 +167,7 @@ func (c *httpSnapshots) get(ctx context.Context, key string, read func() (any, e
 			// may finish, but cannot give its older response a reusable version.
 			return body, "", err
 		}
-		entry.body, entry.at, entry.used = body, now, now
+		entry.body, entry.gzipBody, entry.at, entry.used = body, nil, now, now
 		entry.etag = fmt.Sprintf(`"%s-%x"`, epoch, sha256.Sum256(body))
 		c.bytes += len(body)
 		c.evict(snapshotEntryLimit)
@@ -257,7 +258,7 @@ func (c *httpSnapshots) gzipped(key, etag string, body []byte) []byte {
 		return gzipSnapshot(body)
 	}
 	c.mu.Lock()
-	if entry := c.entries[key]; entry != nil && entry.etag == etag && entry.gzipBody != nil {
+	if entry := c.entries[key]; entry != nil && entry.done == nil && entry.etag == etag && entry.gzipBody != nil {
 		gz := entry.gzipBody
 		c.mu.Unlock()
 		return gz
@@ -269,7 +270,7 @@ func (c *httpSnapshots) gzipped(key, etag string, body []byte) []byte {
 		return nil
 	}
 	c.mu.Lock()
-	if entry := c.entries[key]; entry != nil && entry.etag == etag && entry.gzipBody == nil {
+	if entry := c.entries[key]; entry != nil && entry.done == nil && entry.etag == etag && entry.gzipBody == nil {
 		entry.gzipBody = gz
 		c.bytes += len(gz)
 		c.evict(snapshotEntryLimit)

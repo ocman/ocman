@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { api } from '../../lib/api';
 import { useApiStore } from '../../lib/apiStore';
-import { latestPage } from './useSession';
+import { latestPage } from './sessionView';
 
 /** Hover dwell before a sidebar row warms its session. Filters a pointer sweep. */
 export const PREFETCH_DELAY_MS = 150;

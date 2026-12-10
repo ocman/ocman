@@ -1,4 +1,4 @@
-import { Navigate, Outlet, useSearchParams, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, matchPath, useSearchParams, useLocation } from 'react-router-dom';
 import type { Project, Session } from '../lib/api';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { useSessionListUrlFilters } from '../lib/useSessionListUrlFilters';
@@ -22,7 +22,7 @@ const EMPTY_PROJECTS: Project[] = [];
 export function DashboardLayout() {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const showsSessions = location.pathname === '/sessions' || location.pathname === '/projects';
+  const showsSessions = Boolean(matchPath('/sessions', location.pathname) || matchPath('/projects', location.pathname));
 
   const { timeRange, sinceHours, setTimeRange, showArchived, setShowArchived } = useSessionListUrlFilters();
   const dirScope = searchParams.get('dir') ?? '';

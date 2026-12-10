@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -81,6 +81,26 @@ describe('MarkdownText', () => {
 
     await user.click(screen.getByRole('button', { name: 'Close diagram' }));
     expect(dialog).not.toBeInTheDocument();
+  });
+
+  it('debounces rapid Mermaid diagram updates during streaming', async () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = render(<MarkdownText text={'```mermaid\nflowchart LR\n  A --> B\n```'} />);
+      expect(screen.queryByRole('button', { name: 'Expand Mermaid diagram' })).toBeNull();
+
+      // Update source before the 150ms debounce elapses: prior render is canceled.
+      act(() => { vi.advanceTimersByTime(100); });
+      rerender(<MarkdownText text={'```mermaid\nflowchart LR\n  A --> B\n  B --> C\n```'} />);
+      act(() => { vi.advanceTimersByTime(100); });
+      expect(screen.queryByRole('button', { name: 'Expand Mermaid diagram' })).toBeNull();
+
+      // Once settled for 150ms, mermaid renders the latest source.
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      expect(screen.getByRole('button', { name: 'Expand Mermaid diagram' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('rewrites only checkout-relative Ocman file links into session Explorer links', () => {

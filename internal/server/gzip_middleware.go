@@ -61,10 +61,14 @@ func (w *gzipResponseWriter) WriteHeader(status int) {
 		w.ResponseWriter.WriteHeader(status)
 		return
 	}
-	// If the handler already selected an encoding or is starting an SSE stream,
-	// bypass buffering immediately so streaming flushes work without delay.
+	// If the handler already selected an encoding, owns its own snapshot
+	// encoding/validator policy, or is starting an SSE stream, bypass
+	// buffering immediately so streaming flushes and exact Content-Length /
+	// strong ETag invariants stay intact.
 	h := w.Header()
-	if h.Get("Content-Encoding") != "" || strings.HasPrefix(strings.ToLower(h.Get("Content-Type")), "text/event-stream") {
+	if h.Get("Content-Encoding") != "" ||
+		h.Get("X-Ocman-Snapshot-Age-Ms") != "" ||
+		strings.HasPrefix(strings.ToLower(h.Get("Content-Type")), "text/event-stream") {
 		w.decided = true
 		w.ResponseWriter.WriteHeader(status)
 	}
@@ -104,6 +108,12 @@ func (w *gzipResponseWriter) Write(p []byte) (int, error) {
 }
 
 func (w *gzipResponseWriter) Flush() {
+	_ = w.FlushError()
+}
+
+// FlushError implements http.ResponseController's flush hook so streaming
+// writers (e.g. SSE pumps) observe real flush errors instead of silent success.
+func (w *gzipResponseWriter) FlushError() error {
 	if !w.decided {
 		if !w.wroteHdr {
 			w.WriteHeader(http.StatusOK)
@@ -112,21 +122,27 @@ func (w *gzipResponseWriter) Flush() {
 		// pass through uncompressed.
 		w.decide(false, nil)
 		if w.buf.Len() > 0 {
-			_, _ = w.ResponseWriter.Write(w.buf.Bytes())
+			_, err := w.ResponseWriter.Write(w.buf.Bytes())
 			w.buf.Reset()
+			if err != nil {
+				return err
+			}
 		}
 	} else if w.compress && w.gz != nil {
-		_ = w.gz.Flush()
+		if err := w.gz.Flush(); err != nil {
+			return err
+		}
 	}
-	if f, ok := w.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
+	return http.NewResponseController(w.ResponseWriter).Flush()
 }
 
 func (w *gzipResponseWriter) decide(allowCompress bool, sample []byte) {
 	w.decided = true
 	h := w.Header()
-	if !allowCompress || h.Get("Content-Encoding") != "" || !isCompressibleContentType(h.Get("Content-Type"), w.buf.Bytes(), sample) {
+	if !allowCompress ||
+		h.Get("Content-Encoding") != "" ||
+		h.Get("X-Ocman-Snapshot-Age-Ms") != "" ||
+		!isCompressibleContentType(h.Get("Content-Type"), w.buf.Bytes(), sample) {
 		w.ResponseWriter.WriteHeader(w.status)
 		return
 	}

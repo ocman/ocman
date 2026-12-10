@@ -12,13 +12,13 @@ import './GitHubLinkPreview.css';
 
 // Share custom link-preview rules across every LinkPreviewStrip instance so
 // mounting 100 messages registers one window listener instead of 100.
+// Reload whenever the first subscriber mounts so edits saved in Settings
+// while no strips were mounted are picked up immediately on return.
 let cachedCustomRules: LinkPreviewRule[] = [];
-let customRulesLoaded = false;
 const customRuleListeners = new Set<() => void>();
 let customRulesBound = false;
 
 function reloadSharedCustomRules() {
-  customRulesLoaded = true;
   loadLinkPreviewRules()
     .then((rules) => {
       cachedCustomRules = rules;
@@ -28,12 +28,13 @@ function reloadSharedCustomRules() {
 }
 
 function subscribeCustomRules(listener: () => void) {
+  const wasEmpty = customRuleListeners.size === 0;
   customRuleListeners.add(listener);
   if (!customRulesBound) {
     customRulesBound = true;
     window.addEventListener('ocman:link-preview-rules-changed', reloadSharedCustomRules);
   }
-  if (!customRulesLoaded) {
+  if (wasEmpty) {
     reloadSharedCustomRules();
   }
   return () => {

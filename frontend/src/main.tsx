@@ -12,7 +12,7 @@ import App from './App'
 import { warmDirectSessionRoute } from './pages/loadSessionDetail'
 import { installRemoteLogHandlers, remoteLog } from './lib/remoteLog'
 import { hydrateDrafts } from './lib/newConversationDrafts'
-import { installAuthIntegration, useAuthStore } from './lib/authStore'
+import { installAuthIntegration, startAuthBootstrap } from './lib/authStore'
 import { registerServiceWorker } from './lib/registerServiceWorker'
 import { installDesktopShell } from './lib/desktopShell'
 import { installExternalLinks } from './lib/externalLinks'
@@ -37,7 +37,7 @@ installRemoteLogHandlers()
 installAuthIntegration()
 // Start /api/auth/me in parallel with IndexedDB draft hydration so AuthGate
 // doesn't sit behind a sequential waterfall on cold boot.
-void useAuthStore.getState().bootstrap()
+void startAuthBootstrap()
 
 // Register the PWA service worker (production builds only). Enables
 // the browser's install affordance + our in-app Install button.

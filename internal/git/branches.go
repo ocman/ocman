@@ -30,11 +30,10 @@ func ListBranches(ctx context.Context, dir string) ([]string, error) {
 	cctx, cancel := context.WithTimeout(ctx, branchCommandTimeout)
 	defer cancel()
 
-	// %(HEAD) is "*" for the checked-out branch and " " otherwise;
-	// %(refname:short) yields "main", "feature/x", etc. Sorted by most
-	// recent commit so the list is roughly usefulness-ordered in one subprocess.
+	// Prefix with "-" so leading whitespace on non-HEAD lines is never
+	// trimmed by gitexec.Output: HEAD yields "-*:main", others "- :feat".
 	out, err := gitexec.Output(cctx, dir,
-		"for-each-ref", "--format=%(HEAD) %(refname:short)",
+		"for-each-ref", "--format=-%(HEAD):%(refname:short)",
 		"--sort=-committerdate", "refs/heads/")
 	if err != nil {
 		// Not a repo (or git missing): empty list, no error, matching
@@ -44,15 +43,15 @@ func ListBranches(ctx context.Context, dir string) ([]string, error) {
 	var branches []string
 	var cur string
 	for _, line := range strings.Split(out, "\n") {
-		if len(line) < 2 {
+		marker, name, ok := strings.Cut(line, ":")
+		if !ok {
 			continue
 		}
-		isHead := line[0] == '*'
-		b := strings.TrimSpace(line[1:])
+		b := strings.TrimSpace(name)
 		if b == "" {
 			continue
 		}
-		if isHead {
+		if marker == "-*" {
 			cur = b
 		}
 		branches = append(branches, b)

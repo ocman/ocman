@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
-import { installAuthIntegration, useAuthStore } from './authStore';
+import { installAuthIntegration, startAuthBootstrap, useAuthStore } from './authStore';
+import { api } from './api';
 import { raiseAuthError, registerAuthErrorHandler } from './api.requests';
 
 // The store is a singleton across tests; reset it between cases so
@@ -126,5 +127,47 @@ describe('handleAuthError', () => {
     useAuthStore.setState({ authRequired: true, authenticated: false });
     useAuthStore.getState().handleAuthError();
     expect(useAuthStore.getState().authenticated).toBe(false);
+  });
+
+  it('reuses a completed startup bootstrap without issuing a second probe', async () => {
+    vi.spyOn(api, 'authMe').mockResolvedValue({ authRequired: false, authenticated: true });
+    await startAuthBootstrap();
+    const confirmed = await useAuthStore.getState().bootstrap({ reuseStartup: true });
+    expect(confirmed).toBe(true);
+    expect(api.authMe).toHaveBeenCalledTimes(1);
+  });
+
+  it('replaces a stalled bootstrap when force is passed and ignores stale replies', async () => {
+    let resolveStale!: (v: { authRequired: boolean; authenticated: boolean }) => void;
+    const stale = new Promise<{ authRequired: boolean; authenticated: boolean }>((r) => { resolveStale = r; });
+    vi.spyOn(api, 'authMe')
+      .mockReturnValueOnce(stale)
+      .mockResolvedValueOnce({ authRequired: true, authenticated: true });
+
+    const first = useAuthStore.getState().bootstrap();
+    const forced = await useAuthStore.getState().bootstrap({ force: true });
+    expect(forced).toBe(true);
+    expect(useAuthStore.getState().authenticated).toBe(true);
+
+    // Late resolution of the superseded probe must not overwrite newer state.
+    resolveStale({ authRequired: true, authenticated: false });
+    await first;
+    expect(useAuthStore.getState().authenticated).toBe(true);
+  });
+
+  it('ignores a stale bootstrap response after login succeeds', async () => {
+    let resolveStale!: (v: { authRequired: boolean; authenticated: boolean }) => void;
+    const stale = new Promise<{ authRequired: boolean; authenticated: boolean }>((r) => { resolveStale = r; });
+    vi.spyOn(api, 'authMe').mockReturnValueOnce(stale);
+    vi.spyOn(api, 'authLogin').mockResolvedValue(undefined);
+
+    const pending = useAuthStore.getState().bootstrap();
+    const ok = await useAuthStore.getState().login('secret');
+    expect(ok).toBe(true);
+    expect(useAuthStore.getState().authenticated).toBe(true);
+
+    resolveStale({ authRequired: true, authenticated: false });
+    await pending;
+    expect(useAuthStore.getState().authenticated).toBe(true);
   });
 });

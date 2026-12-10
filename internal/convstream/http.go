@@ -82,18 +82,39 @@ func (o *sseOut) write(b []byte) bool {
 	return o.rc.Flush() == nil
 }
 
+const maxSSEBatchBytes = 64 << 10
+
 // pump writes the hello, the replay and then live frames until the
 // subscription ends. It returns the reset reason and whether the response
 // is still writable.
 func (o *sseOut) pump(ctx context.Context, sub *Subscription, keepalive <-chan time.Time) (string, bool) {
 	var batch bytes.Buffer
+	flushBatch := func() bool {
+		if batch.Len() == 0 {
+			return true
+		}
+		ok := o.write(batch.Bytes())
+		// Release oversized scratch buffers so idle streams don't retain MBs.
+		if batch.Cap() > maxSSEBatchBytes {
+			batch = bytes.Buffer{}
+		} else {
+			batch.Reset()
+		}
+		return ok
+	}
+
 	batch.Write(sub.Hello.frame)
 	last := sub.Hello.seq
 	for _, f := range sub.Replay {
+		if batch.Len() > 0 && batch.Len()+len(f.frame) > maxSSEBatchBytes {
+			if !flushBatch() {
+				return "", false
+			}
+		}
 		batch.Write(f.frame)
 		last = f.seq
 	}
-	if !o.write(batch.Bytes()) {
+	if !flushBatch() {
 		return "", false
 	}
 	const maxLiveBatch = 32
@@ -102,14 +123,17 @@ func (o *sseOut) pump(ctx context.Context, sub *Subscription, keepalive <-chan t
 		case <-ctx.Done():
 			return "", false
 		case f := <-sub.C():
-			batch.Reset()
 			batch.Write(f.frame)
 			if f.seq > last {
 				last = f.seq
 			}
-			// Drain already-queued frames so bursts flush in a single syscall.
+			// Drain already-queued frames up to the byte and count caps so
+			// bursts flush in a single syscall without exceeding write deadlines.
 		drain:
 			for range maxLiveBatch - 1 {
+				if batch.Len() >= maxSSEBatchBytes {
+					break
+				}
 				select {
 				case next := <-sub.C():
 					batch.Write(next.frame)
@@ -120,7 +144,7 @@ func (o *sseOut) pump(ctx context.Context, sub *Subscription, keepalive <-chan t
 					break drain
 				}
 			}
-			if !o.write(batch.Bytes()) {
+			if !flushBatch() {
 				return "", false
 			}
 		case <-sub.Done():
@@ -130,16 +154,20 @@ func (o *sseOut) pump(ctx context.Context, sub *Subscription, keepalive <-chan t
 			}
 			// A reconnect stops this subscription's producer. Deliver its
 			// queued frames, including stream.error, before the epoch reset.
-			batch.Reset()
 			if reason == convevents.ResetSourceRestarted {
 				for len(sub.ch) > 0 {
 					f := <-sub.C()
+					if batch.Len() > 0 && batch.Len()+len(f.frame) > maxSSEBatchBytes {
+						if !flushBatch() {
+							return "", false
+						}
+					}
 					batch.Write(f.frame)
 					last = max(last, f.seq)
 				}
 			}
 			batch.Write(sub.controlFrame(convevents.StreamReset{Reason: reason}, last))
-			return reason, o.write(batch.Bytes())
+			return reason, flushBatch()
 		case <-keepalive:
 			if !o.write([]byte(httpx.SSEKeepalive)) {
 				return "", false

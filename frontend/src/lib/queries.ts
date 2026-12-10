@@ -87,20 +87,33 @@ export function useMarkInboxItemRead() {
   });
 }
 
+function sortInboxItems(items: InboxItem[]): InboxItem[] {
+  return [...items].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
+    || (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0)
+    || b.createdAt - a.createdAt
+    || b.id.localeCompare(a.id)
+    || b.remoteId.localeCompare(a.remoteId));
+}
+
 export function useMarkInboxItemUnread() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, remoteId }: Pick<InboxItem, 'id' | 'remoteId'>) => api.markInboxItemUnread(id, remoteId),
     onMutate: ({ id, remoteId }) => {
-      const previous = client.getQueryData<InboxResponse>(['inbox']);
+      const existing = client.getQueryData<InboxResponse>(['inbox'])?.items.find((item) => item.id === id && item.remoteId === remoteId);
+      const prevReadAt = existing?.readAt;
       client.setQueryData<InboxResponse>(['inbox'], (data) => data && {
         ...data,
         items: data.items.map((item) => item.id === id && item.remoteId === remoteId ? { ...item, readAt: undefined } : item),
       });
-      return { previous };
+      return { prevReadAt };
     },
-    onError: (_err, _vars, ctx) => {
-      if (ctx?.previous) client.setQueryData(['inbox'], ctx.previous);
+    onError: (_err, { id, remoteId }, ctx) => {
+      if (ctx?.prevReadAt === undefined) return;
+      client.setQueryData<InboxResponse>(['inbox'], (data) => data && {
+        ...data,
+        items: data.items.map((item) => item.id === id && item.remoteId === remoteId ? { ...item, readAt: ctx.prevReadAt } : item),
+      });
     },
     onSettled: inboxEventRefresh(client),
   });
@@ -111,23 +124,27 @@ export function usePinInboxItem() {
   return useMutation({
     mutationFn: ({ id, remoteId, pinned }: Pick<InboxItem, 'id' | 'remoteId'> & { pinned: boolean }) => api.pinInboxItem(id, remoteId, pinned),
     onMutate: ({ id, remoteId, pinned }) => {
-      const previous = client.getQueryData<InboxResponse>(['inbox']);
+      const existing = client.getQueryData<InboxResponse>(['inbox'])?.items.find((item) => item.id === id && item.remoteId === remoteId);
+      const prevPinned = existing?.pinned;
+      const prevPinnedAt = existing?.pinnedAt;
       setArchivedInboxPin(client, { id, remoteId, pinned });
       client.setQueryData<InboxResponse>(['inbox'], (data) => data && {
         ...data,
-        items: data.items
-          .map((item) => item.id === id && item.remoteId === remoteId ? { ...item, pinned, pinnedAt: pinned ? Date.now() : undefined } : item)
-          .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))
-            || (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0)
-            || b.createdAt - a.createdAt
-            || b.id.localeCompare(a.id)
-            || b.remoteId.localeCompare(a.remoteId)),
+        items: sortInboxItems(
+          data.items.map((item) => item.id === id && item.remoteId === remoteId ? { ...item, pinned, pinnedAt: pinned ? Date.now() : undefined } : item),
+        ),
       });
-      return { previous };
+      return { prevPinned, prevPinnedAt };
     },
     onError: (_err, { id, remoteId, pinned }, ctx) => {
-      if (ctx?.previous) client.setQueryData(['inbox'], ctx.previous);
       setArchivedInboxPin(client, { id, remoteId, pinned: !pinned });
+      if (!ctx) return;
+      client.setQueryData<InboxResponse>(['inbox'], (data) => data && {
+        ...data,
+        items: sortInboxItems(
+          data.items.map((item) => item.id === id && item.remoteId === remoteId ? { ...item, pinned: ctx.prevPinned, pinnedAt: ctx.prevPinnedAt } : item),
+        ),
+      });
     },
     onSettled: inboxEventRefresh(client),
   });
@@ -147,15 +164,22 @@ export function useArchiveInboxItems() {
   return useMutation({
     mutationFn: (items: Pick<InboxItem, 'id' | 'remoteId'>[]) => api.archiveInboxItems(items),
     onMutate: (items) => {
-      const previous = client.getQueryData<InboxResponse>(['inbox']);
+      const current = client.getQueryData<InboxResponse>(['inbox'])?.items ?? [];
+      const removed = current.filter((item) => items.some((selected) => selected.id === item.id && selected.remoteId === item.remoteId));
       client.setQueryData<InboxResponse>(['inbox'], (data) => data && {
         ...data,
         items: data.items.filter((item) => !items.some((selected) => selected.id === item.id && selected.remoteId === item.remoteId)),
       });
-      return { previous };
+      return { removed };
     },
     onError: (_err, _vars, ctx) => {
-      if (ctx?.previous) client.setQueryData(['inbox'], ctx.previous);
+      if (!ctx?.removed?.length) return;
+      client.setQueryData<InboxResponse>(['inbox'], (data) => {
+        if (!data) return data;
+        const missing = ctx.removed.filter((item) => !data.items.some((cur) => cur.id === item.id && cur.remoteId === item.remoteId));
+        if (missing.length === 0) return data;
+        return { ...data, items: sortInboxItems([...data.items, ...missing]) };
+      });
     },
     onSettled: inboxEventRefresh(client),
   });

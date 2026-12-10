@@ -2,6 +2,7 @@ package state
 
 import (
 	"testing"
+	"time"
 )
 
 func TestSessionStateForPointLookup(t *testing.T) {
@@ -53,14 +54,15 @@ func TestSessionStateForPointLookup(t *testing.T) {
 	}
 
 	// Snooze overrides archived_session row with snoozed_until > 0.
-	if err := d.SnoozeSession(ctx, "opencode", "ses_1", 9999); err != nil {
+	until := time.Now().Add(time.Hour).UnixMilli()
+	if err := d.SnoozeSession(ctx, "opencode", "ses_1", until); err != nil {
 		t.Fatal(err)
 	}
 	got, err = d.SessionStateFor(ctx, "opencode", "ses_1", ProjectKey{RemoteID: "local", Root: "/repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.SnoozedUntil != 9999 {
-		t.Fatalf("snoozedUntil = %d, want 9999", got.SnoozedUntil)
+	if got.SnoozedUntil != until {
+		t.Fatalf("snoozedUntil = %d, want %d", got.SnoozedUntil, until)
 	}
 }

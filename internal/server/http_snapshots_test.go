@@ -374,3 +374,45 @@ func TestImmediateInvalidateSubsumesPendingInvalidation(t *testing.T) {
 		t.Fatal("subsumed pending invalidation fired a second bump")
 	}
 }
+
+func TestHTTPSnapshotGzippedDoesNotInstallStaleBytesAcrossRefresh(t *testing.T) {
+	var c httpSnapshots
+	v1Body := map[string]string{"v": string(make([]byte, 5000))}
+	body1, etag1, err := c.get(t.Context(), "scope", func() (any, error) { return v1Body, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.invalidate()
+
+	started, release := make(chan struct{}), make(chan struct{})
+	var body2 []byte
+	var etag2 string
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		var err error
+		body2, etag2, err = c.get(t.Context(), "scope", func() (any, error) {
+			close(started)
+			<-release
+			return map[string]string{"v": "v2-" + string(make([]byte, 5000))}, nil
+		})
+		if err != nil {
+			t.Error(err)
+		}
+	})
+	<-started
+
+	// While refresh is in flight, a late caller with old etag1 must not install
+	// old gzip bytes onto the refreshing entry.
+	_ = c.gzipped("scope", etag1, body1)
+	close(release)
+	wg.Wait()
+
+	if etag2 == "" || etag2 == etag1 {
+		t.Fatalf("expected fresh etag2, got %q", etag2)
+	}
+	gz2 := c.gzipped("scope", etag2, body2)
+	want2 := gzipSnapshot(body2)
+	if string(gz2) != string(want2) {
+		t.Fatalf("served stale gzip bytes under new etag2")
+	}
+}

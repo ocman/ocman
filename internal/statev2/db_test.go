@@ -17,10 +17,16 @@ func TestDatabaseLifecycle(t *testing.T) {
 	register(t, d, "first")
 	b := fixture("first")
 	commit(t, d, b)
-	for pragma, want := range map[string]string{"journal_mode": "wal", "foreign_keys": "1", "synchronous": "2", "auto_vacuum": "2", "user_version": fmt.Sprint(len(migrations))} {
+	for pragma, want := range map[string]string{"journal_mode": "wal", "foreign_keys": "1", "synchronous": "2", "auto_vacuum": "2", "cache_size": "-16000", "user_version": fmt.Sprint(len(migrations))} {
 		var got string
 		if err := d.db.QueryRow("PRAGMA " + pragma).Scan(&got); err != nil || got != want {
 			t.Fatalf("%s = %q, want %q: %v", pragma, got, want, err)
+		}
+	}
+	for pragma, want := range map[string]string{"query_only": "1", "temp_store": "2", "cache_size": "-16000"} {
+		var got string
+		if err := d.read.QueryRow("PRAGMA " + pragma).Scan(&got); err != nil || got != want {
+			t.Fatalf("read %s = %q, want %q: %v", pragma, got, want, err)
 		}
 	}
 	for _, file := range []string{path, path + "-wal", path + "-shm"} {
