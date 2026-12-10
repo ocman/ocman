@@ -89,8 +89,10 @@ exit 2
 		}
 	})
 	client := &http.Client{Timeout: 25 * time.Second}
+	// The sidebar view is served while session data is still preparing, so it
+	// cannot gate a start; the full list stays fenced until sessions are ready.
 	eventually(t, "Antigravity session routes ready", func() bool {
-		resp, err := client.Get(base + "/api/sessions?view=sidebar")
+		resp, err := client.Get(base + "/api/sessions")
 		if err != nil {
 			return false
 		}
