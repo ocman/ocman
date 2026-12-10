@@ -69,22 +69,24 @@ func (h *Host) restartRecorded(ctx context.Context, root string) (*hostsvc.Ensur
 	return res, err
 }
 
-// replacedResult returns, without changing any runtime, the result of the
-// restart that replaced target, else the currently routed server.
+// replacedResult returns, without changing any runtime, the server that now
+// replaces target: the recorded result of the restart that replaced it while
+// it is still the routed server, else the currently routed server. A stale
+// recorded endpoint is never returned, so it is never republished.
 func (h *Host) replacedResult(ctx context.Context, dir string, target ocruntime.Instance) (*hostsvc.EnsureRuntimeResult, error) {
 	root := h.machineRoot()
+	endpoint := h.authorizedEndpoint(root)
+	inst := h.currentInstance(root)
+	if endpoint == "" || inst == nil || sameInstance(*inst, target) {
+		return nil, errRestartTargetReplaced
+	}
 	h.mu.Lock()
 	recorded, ok := h.lastRestart[root]
 	h.mu.Unlock()
-	if ok && sameInstance(recorded.from, target) {
+	if ok && sameInstance(recorded.from, target) && recorded.res.Endpoint == endpoint {
 		return forProject(ctx, dir, &recorded.res), nil
 	}
-	if inst := h.currentInstance(root); inst != nil && !sameInstance(*inst, target) {
-		if endpoint := h.authorizedEndpoint(root); endpoint != "" {
-			return forProject(ctx, dir, &hostsvc.EnsureRuntimeResult{Endpoint: endpoint, RepoRoot: root, Runtime: *inst}), nil
-		}
-	}
-	return nil, errRestartTargetReplaced
+	return forProject(ctx, dir, &hostsvc.EnsureRuntimeResult{Endpoint: endpoint, RepoRoot: root, Runtime: *inst}), nil
 }
 
 func sameInstance(a, b ocruntime.Instance) bool { return a.Endpoint == b.Endpoint && a.ID == b.ID }

@@ -210,8 +210,23 @@ func trackFlights(s *serviceHost) *flightTracker {
 	return f
 }
 
+// testWait bounds every gate and flight wait; t.Context() alone cannot end a
+// wait that blocks the test from finishing.
+const testWait = 5 * time.Second
+
+// newGate returns a channel and an idempotent release that also runs at
+// cleanup, so a failing test never leaves a goroutine blocked on it.
+func newGate(t *testing.T) (chan struct{}, func()) {
+	ch := make(chan struct{})
+	var once sync.Once
+	release := func() { once.Do(func() { close(ch) }) }
+	t.Cleanup(release)
+	return ch, release
+}
+
 func (f *flightTracker) wait(t *testing.T, n int) {
 	t.Helper()
+	deadline := time.After(testWait)
 	for {
 		f.mu.Lock()
 		joined, change := f.joined, f.change
@@ -221,7 +236,7 @@ func (f *flightTracker) wait(t *testing.T, n int) {
 		}
 		select {
 		case <-change:
-		case <-t.Context().Done():
+		case <-deadline:
 			t.Fatalf("only %d of %d callers joined the restart flight", joined, n)
 		}
 	}
@@ -238,7 +253,7 @@ func receive[T any](t *testing.T, ch <-chan T) T {
 	select {
 	case v := <-ch:
 		return v
-	case <-t.Context().Done():
+	case <-time.After(testWait):
 		t.Fatal("timed out")
 		panic("unreachable")
 	}
@@ -249,14 +264,15 @@ func receive[T any](t *testing.T, ch <-chan T) T {
 func TestOverlappingRestartsShareOneStop(t *testing.T) {
 	s := newOwnServerHost(t)
 	s.rt.setIdle(func(*ocruntime.Instance) (bool, error) { return true, nil })
-	gate := gatedStopRuntime{s.rt, make(chan struct{}), make(chan struct{})}
+	stopGate, releaseStop := newGate(t)
+	gate := gatedStopRuntime{s.rt, make(chan struct{}), stopGate}
 	s.runtime = gate
 	flights := trackFlights(s)
 	confirmed := startRestart(s, s.RestartProjectOpencode)
 	receive(t, gate.stopping)
 	checked := startRestart(s, s.RestartIdleProjectOpencode)
 	flights.wait(t, 2)
-	close(gate.release)
+	releaseStop()
 	for name, done := range map[string]chan restartOutcome{"confirmed": confirmed, "checked": checked} {
 		if out := receive(t, done); out.err != nil || out.res.Endpoint != serviceURL {
 			t.Fatalf("%s: res=%+v err=%v; want the shared switch to the service", name, out.res, out.err)
@@ -271,7 +287,8 @@ func TestOverlappingRestartsShareOneStop(t *testing.T) {
 // current server itself instead of reporting the other caller's refusal.
 func TestConfirmedRestartRetriesAfterDeclinedCheckedRestart(t *testing.T) {
 	s := newOwnServerHost(t)
-	checking, release := make(chan struct{}), make(chan struct{})
+	checking := make(chan struct{})
+	release, releaseCheck := newGate(t)
 	var once bool
 	s.rt.setIdle(func(*ocruntime.Instance) (bool, error) {
 		if !once {
@@ -286,7 +303,7 @@ func TestConfirmedRestartRetriesAfterDeclinedCheckedRestart(t *testing.T) {
 	receive(t, checking)
 	confirmed := startRestart(s, s.RestartProjectOpencode)
 	flights.wait(t, 2)
-	close(release)
+	releaseCheck()
 	if out := receive(t, checked); !errors.Is(out.err, hostsvc.ErrRuntimeBusy) {
 		t.Fatalf("checked: res=%+v err=%v; want the busy refusal", out.res, out.err)
 	}
@@ -302,7 +319,8 @@ func TestConfirmedRestartRetriesAfterDeclinedCheckedRestart(t *testing.T) {
 // whichever retries later must share the switch, not stop the new runtime.
 func TestConfirmedRetriesAfterDeclinedCheckShareOneStop(t *testing.T) {
 	s := newOwnServerHost(t)
-	checking, release := make(chan struct{}), make(chan struct{})
+	checking := make(chan struct{})
+	release, releaseCheck := newGate(t)
 	var once bool
 	s.rt.setIdle(func(*ocruntime.Instance) (bool, error) {
 		if !once {
@@ -318,7 +336,7 @@ func TestConfirmedRetriesAfterDeclinedCheckShareOneStop(t *testing.T) {
 	first := startRestart(s, s.RestartProjectOpencode)
 	second := startRestart(s, s.RestartProjectOpencode)
 	flights.wait(t, 3)
-	close(release)
+	releaseCheck()
 	if out := receive(t, checked); !errors.Is(out.err, hostsvc.ErrRuntimeBusy) {
 		t.Fatalf("checked: err=%v; want the busy refusal", out.err)
 	}
@@ -340,27 +358,29 @@ func TestDelayedConfirmedWaiterNeverStopsBusyReplacement(t *testing.T) {
 	s.setService(nil) // the replacement is ocman's own server again
 	const replacementURL = "http://127.0.0.1:7778"
 	s.rt.launchEndpoint = func() string { return replacementURL }
-	oldChecked, releaseOld := make(chan struct{}), make(chan struct{})
-	newChecked, releaseNew := make(chan struct{}), make(chan struct{})
+	oldChecked, newChecked := make(chan struct{}), make(chan struct{})
+	oldServerGate, releaseOld := newGate(t)
+	replacementGate, releaseNew := newGate(t)
 	s.rt.setIdle(func(inst *ocruntime.Instance) (bool, error) {
 		if inst.Endpoint == ownServerURL {
 			close(oldChecked)
-			<-releaseOld
+			<-oldServerGate
 		} else {
 			close(newChecked)
-			<-releaseNew
+			<-replacementGate
 		}
 		return false, nil
 	})
 	flights := trackFlights(s)
-	retrying, resumeRetry := make(chan struct{}), make(chan struct{})
-	flights.onJoin(2, func() { close(retrying); <-resumeRetry }) // the waiter's retry
+	retrying := make(chan struct{})
+	retryGate, resumeRetry := newGate(t)
+	flights.onJoin(2, func() { close(retrying); <-retryGate }) // the waiter's retry
 
 	checkOld := startRestart(s, s.RestartIdleProjectOpencode) // join 0
 	receive(t, oldChecked)
 	waiter := startRestart(s, s.RestartProjectOpencode) // join 1
 	flights.wait(t, 2)
-	close(releaseOld)
+	releaseOld()
 	if out := receive(t, checkOld); !errors.Is(out.err, hostsvc.ErrRuntimeBusy) {
 		t.Fatalf("old check: err=%v; want the busy refusal", out.err)
 	}
@@ -371,9 +391,9 @@ func TestDelayedConfirmedWaiterNeverStopsBusyReplacement(t *testing.T) {
 	}
 	checkNew := startRestart(s, s.RestartIdleProjectOpencode) // join 4
 	receive(t, newChecked)
-	close(resumeRetry)
+	resumeRetry()
 	flights.wait(t, 5) // the waiter joined the replacement's check
-	close(releaseNew)
+	releaseNew()
 	if out := receive(t, checkNew); !errors.Is(out.err, hostsvc.ErrRuntimeBusy) {
 		t.Fatalf("new check: err=%v; want the busy refusal", out.err)
 	}
@@ -383,6 +403,27 @@ func TestDelayedConfirmedWaiterNeverStopsBusyReplacement(t *testing.T) {
 	}
 	if s.rt.stopCount() != 1 || s.rec.last() != "7778" {
 		t.Fatalf("stops=%d published=%q; want the busy replacement kept", s.rt.stopCount(), s.rec.last())
+	}
+}
+
+// A recorded restart result whose endpoint is no longer routed must never be
+// returned (and so republished); the routed server is shared instead, and
+// nothing is shared once routing is lost.
+func TestRestartBoundToReplacedServerNeverReturnsStaleEndpoint(t *testing.T) {
+	s := newOwnServerHost(t)
+	old := *s.currentInstance(machineRoot())
+	if res, err := s.RestartProjectOpencode(t.Context(), hostsvc.EnsureProjectOpencodeRequest{}); err != nil || res.Endpoint != serviceURL {
+		t.Fatalf("res=%+v err=%v; want the switch to the service", res, err)
+	}
+	moved := &ocruntime.Instance{Endpoint: "http://127.0.0.1:49999", Kind: ocruntime.KindService, PID: 4243}
+	s.setInstance(machineRoot(), moved)
+	s.authorizeInstance(machineRoot(), moved)
+	if res, err := s.replacedResult(t.Context(), "", old); err != nil || res.Endpoint != moved.Endpoint {
+		t.Fatalf("res=%+v err=%v; want the currently routed service, not the recorded one", res, err)
+	}
+	s.revokeInstanceAuthorization(machineRoot())
+	if res, err := s.replacedResult(t.Context(), "", old); !errors.Is(err, errRestartTargetReplaced) {
+		t.Fatalf("res=%+v err=%v; want no result once routing is lost", res, err)
 	}
 }
 

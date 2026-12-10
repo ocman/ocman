@@ -1233,8 +1233,9 @@ flowchart TD
   one singleflight key, so overlapping requests stop the server once and share
   the result. A confirmed request that joined a declined check retries bound
   to the server that check kept, and stays bound to it; if another restart
-  already replaced it, the retry returns that restart's recorded result without
-  changing any runtime, even when a check of the replacement declines. Without configured credentials, `ocapi.Auth.WithRegisteredService` sends the
+  already replaced it, the retry returns the currently routed server without
+  changing any runtime, even when a check of the replacement declines. A
+  recorded restart result is reused only while its endpoint is still routed. Without configured credentials, `ocapi.Auth.WithRegisteredService` sends the
   registration's endpoint its own password per request and every other server
   ocman's, so a late service is authenticated without rebuilding clients.
   The local Host probes the machine runtime at startup and every minute, with
