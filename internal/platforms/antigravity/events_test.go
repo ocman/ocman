@@ -130,6 +130,48 @@ func TestEventStreamReplacesAnExitedSupervisor(t *testing.T) {
 	}
 }
 
+// A viewer leaving while its stream launches a supervisor must not strand the
+// launch: the supervisor is still recorded and attached.
+func TestEventStreamLaunchSurvivesViewerCancellation(t *testing.T) {
+	installRuntimeTools(t)
+	launches := installLaunchRecorder(t)
+	p, _ := newTestPlatform(t)
+	bindTestConversation(t, p)
+	p.runtime.wg.Wait()
+	ctx, cancel := context.WithCancel(t.Context())
+	streamed := make(chan error, 1)
+	go func() { streamed <- p.ProxyEvents(ctx, managedID, io.Discard, func() {}) }()
+	var socket string
+	for deadline := time.Now().Add(10 * time.Second); socket == ""; time.Sleep(10 * time.Millisecond) {
+		if data, err := os.ReadFile(launches); err == nil && strings.HasSuffix(string(data), "\n") {
+			socket = strings.TrimSpace(string(data))
+		} else if time.Now().After(deadline) {
+			t.Fatal("stream did not launch a supervisor")
+		}
+	}
+	cancel()
+	listen, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint := serveTestSupervisorAt(t, p, listen, nil, nil, nil)
+	select {
+	case <-streamed:
+	case <-time.After(15 * time.Second):
+		t.Fatal("stream did not end after its viewer left")
+	}
+	recorded, found, err := p.runtime.manager.State.GetManagedProvider(t.Context(), ID, p.runtime.root)
+	if err != nil || !found || recorded.Endpoint != endpoint {
+		t.Fatalf("launched supervisor not recorded: %+v %v %v", recorded, found, err)
+	}
+	p.runtime.mu.Lock()
+	attached := p.runtime.endpoint
+	p.runtime.mu.Unlock()
+	if attached != endpoint {
+		t.Fatalf("launched supervisor not attached: %q, want %q", attached, endpoint)
+	}
+}
+
 // While an ensure drains the old supervisor, events still come from it.
 func TestEventStreamUsesTheDrainingSupervisor(t *testing.T) {
 	p, _ := newTestPlatform(t)

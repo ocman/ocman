@@ -1077,15 +1077,41 @@ describe('useSession — keepalive watchdog before first open', () => {
 });
 
 describe('useSession — read-only sessions', () => {
-  it('keeps the history stream without making the session live', async () => {
-    const detail = makeDetail();
-    const fetchSession = vi.fn().mockResolvedValue({ ...detail, session: { ...detail.session, liveConnection: false, readOnly: true } });
-    const { result } = renderHook(() => useSession(SID, { fetchSession }));
-    await waitFor(() => expect(result.current.session?.readOnly).toBe(true));
-    const source = FakeEventSource.latest()!;
-    await act(async () => { source.open(); source.emitOce(hello(false, { status: { type: 'session.status', status: 'done' }, prompts: [], judge: [], background: { type: 'background.changed', count: 0, tasks: [] }, inflight: { messages: [], parts: [] }, liveConnection: true })); });
+  const readOnly = (extra: Partial<SessionDetail> = {}): SessionDetail => {
+    const detail = makeDetail(extra);
+    return { ...detail, session: { ...detail.session, liveConnection: false, readOnly: true } };
+  };
+  const liveHello = () => hello(false, { status: { type: 'session.status', status: 'done' }, prompts: [], judge: [],
+    background: { type: 'background.changed', count: 0, tasks: [] }, inflight: { messages: [], parts: [] }, liveConnection: true });
+
+  // A conversation another client writes stays current through history
+  // notifications, from a cached open and across reconnects, and never
+  // becomes writable.
+  it('shows history committed after a cached open and a reconnect without becoming writable', async () => {
+    vi.useFakeTimers();
+    useApiStore.getState().setCachedSession(SID, readOnly());
+    const fetchSession = vi.fn().mockResolvedValue(readOnly());
+    const { result, unmount } = renderHook(() => useSession(SID, { fetchSession, reconnectDelay: () => 10 }));
+    expect(result.current.session?.readOnly).toBe(true);
+    const first = FakeEventSource.latest()!;
+    await act(async () => { first.open(); first.emitOce(liveHello()); });
+    act(() => first.error());
+    await act(async () => vi.advanceTimersByTimeAsync(10));
+    const reconnected = FakeEventSource.latest()!;
+    expect(reconnected).not.toBe(first);
+    await act(async () => { reconnected.open(); reconnected.emitOce(liveHello()); });
     expect(result.current.sseReconnecting).toBe(false);
     expect(result.current.session?.liveConnection).toBe(false);
+    fetchSession.mockResolvedValue(readOnly({
+      messages: [{ id: 'cli', sessionId: SID, timeCreated: 5, data: { role: 'assistant' } }],
+      parts: [{ id: 'cli-part', messageId: 'cli', sessionId: SID, data: { type: 'text', text: 'Written by the CLI' } }],
+    }));
+    act(() => reconnected.emitOce({ type: 'history.committed', revision: 4 }));
+    await act(async () => vi.advanceTimersByTimeAsync(COMMIT_READ_DELAY_MS));
+    expect(result.current.parts.find((p) => p.id === 'cli-part')?.data).toEqual({ type: 'text', text: 'Written by the CLI' });
+    expect(result.current.session?.liveConnection).toBe(false);
+    expect(result.current.session?.readOnly).toBe(true);
+    unmount();
   });
 });
 

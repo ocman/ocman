@@ -3,11 +3,16 @@ package antigravity
 import (
 	"context"
 	"io"
+	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/provider"
 	log "github.com/sirupsen/logrus"
 )
+
+// eventEnsureTimeout bounds a stream-triggered supervisor handoff, which
+// includes the launch's wait for the new supervisor's socket.
+const eventEnsureTimeout = 30 * time.Second
 
 // ProxyEvents streams a managed session from its supervisor, attaching or
 // relaunching it as a send would. A standalone conversation is read-only:
@@ -54,7 +59,15 @@ func (p *Platform) eventAdapter(ctx context.Context) (*provider.Adapter, error) 
 		}
 		return nil, platforms.ErrPlatformUnreachable
 	}
-	_, a, err := r.ensureLocked(ctx)
+	// A launch hands the supervisor to the runtime manager. Finish that
+	// handoff even if the viewer leaves, but not past runtime shutdown.
+	handoff, cancel := context.WithTimeout(context.WithoutCancel(ctx), eventEnsureTimeout)
+	defer cancel()
+	defer context.AfterFunc(r.ctx, cancel)()
+	_, a, err := r.ensureLocked(handoff)
+	if err == nil {
+		err = ctx.Err()
+	}
 	return a, err
 }
 

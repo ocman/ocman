@@ -217,6 +217,9 @@ flowchart LR
   refresh the page, but it never launches the supervisor and never makes the
   session live. Opening a managed session's stream re-probes through the
   serialized ensure, attaching or relaunching the supervisor as a send would.
+  While another ensure holds that lock, the stream reuses the attached
+  supervisor instead, which may be draining. A launch the stream started
+  finishes its handoff even if the viewer leaves.
 - The supervisor creates sessions in a private store under Ocman's data
   directory, separate from the standalone CLI store. It resumes them by
   native conversation ID. It uses ACP for live updates and input; canonical
