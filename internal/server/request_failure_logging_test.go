@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,26 @@ import (
 	log "github.com/sirupsen/logrus"
 	logtest "github.com/sirupsen/logrus/hooks/test"
 )
+
+func TestSessionPreparationRejectionDoesNotWarn(t *testing.T) {
+	oldHooks := log.StandardLogger().ReplaceHooks(make(log.LevelHooks))
+	oldLevel := log.GetLevel()
+	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(oldHooks); log.SetLevel(oldLevel) })
+	hook := logtest.NewGlobal()
+	log.SetLevel(log.InfoLevel)
+	s := (&Server{}).WithSessionPreparation(func(context.Context) error { return nil })
+	h := withRequestTiming(s.withSessionReadiness(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("session route reached during preparation")
+	})))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/session-drafts", nil))
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") != "2" || !strings.Contains(w.Body.String(), `"session_preparing"`) {
+		t.Fatalf("unexpected preparation response: %d %v %s", w.Code, w.Header(), w.Body)
+	}
+	if entries := hook.AllEntries(); len(entries) != 0 {
+		t.Fatalf("expected preparation rejection warned: %v", entries)
+	}
+}
 
 func TestRequestFailuresVisibleWithoutDebug(t *testing.T) {
 	oldHooks := log.StandardLogger().ReplaceHooks(make(log.LevelHooks))

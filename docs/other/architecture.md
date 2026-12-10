@@ -706,6 +706,10 @@ flowchart TD
 
 - **internal/app.** Application startup owns flags, database selection,
   authentication, logging, platform registration and HTTP/desktop composition.
+  The startup gateway can serve auth and background-task status before the
+  canonical session cutover finishes. `/api/startup` stays `starting` until
+  session preparation and deferred service startup open the application fence.
+  On preparation failure, it reports `failed` and the fence remains closed.
   It disables the OpenCode platform when the installed binary is older than v2.
   The root entrypoint only supplies embedded skills and the build version.
   `internal/gui` links Wails only under the `gui` build tag, which

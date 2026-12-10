@@ -38,6 +38,7 @@ func TestStartupHTTPBeforeAndAfterApplicationHandoff(t *testing.T) {
 				// The real guarded handler still owns authentication.
 				w.WriteHeader(http.StatusUnauthorized)
 			})})
+			MarkReady(ctx)
 			return Serve(ctx, server, ln)
 		})
 	}()

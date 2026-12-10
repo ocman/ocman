@@ -82,13 +82,12 @@ func Run(ctx context.Context, ln net.Listener, assets fs.FS, compose func(contex
 	return serveErr
 }
 
-// ApplicationServer publishes the fully initialized application's guarded
-// handler. Called only after migrations and module startup succeed.
+// ApplicationServer publishes the application's guarded handler. The caller
+// signals readiness separately, once any remaining admission fences open.
 func ApplicationServer(ctx context.Context, app *http.Server) *http.Server {
 	if g, ok := ctx.Value(httpKey{}).(*gateway); ok {
 		g.mu.Lock()
 		g.app = app.Handler
-		g.progress.finish("ready", "Ready")
 		g.mu.Unlock()
 		return g.server
 	}

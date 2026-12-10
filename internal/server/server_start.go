@@ -103,12 +103,14 @@ func (s *Server) StartOnListener(ctx context.Context, ln net.Listener) error {
 		url, tokenFile, webURL := s.mcpServerURL(), s.mcpClientTokenFile(), "http://"+ln.Addr().String()+"/mcp"
 		ensureOpenCodeMCPLayout(url, tokenFile, webURL)
 	}
-	closeModules, err := s.launchServingServices(ctx)
-	if err != nil {
-		stopMCP()
-		return err
+	if s.sessionPreparation == nil {
+		closeFactory, err := s.launchFactory(ctx)
+		if err != nil {
+			stopMCP()
+			return err
+		}
+		defer closeFactory()
 	}
-	defer closeModules()
 	// Both listeners are closed (forcibly past their grace) before admitted
 	// handlers are joined, and those finish before module teardown.
 	defer func() { stopMCP(); s.requests.close() }()
@@ -132,6 +134,11 @@ func (s *Server) StartOnListener(ctx context.Context, ln net.Listener) error {
 			"auth": authMode,
 		}).Info("ocman server started")
 		close(s.pluginMCPReady)
+		if p := s.sessionPreparation; p != nil {
+			close(p.mcpReady)
+		} else {
+			startup.MarkReady(ctx)
+		}
 		if err := startup.Serve(ctx, httpServer, ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}

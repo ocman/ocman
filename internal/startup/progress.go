@@ -1,5 +1,5 @@
-// Package startup exposes pre-serving progress without opening application
-// routes or starting workers against databases being migrated.
+// Package startup exposes application readiness and progress while databases
+// are being migrated or application services are starting.
 package startup
 
 import (
@@ -29,8 +29,8 @@ type progressKey struct{}
 
 type reporterKey struct{}
 
-// WithReporter redirects phase observations to background task progress once
-// historical preparation no longer belongs to blocking application startup.
+// WithReporter redirects phase observations, for example to also report them
+// through background task progress during deferred preparation.
 // report must not block or write to databases used by the caller.
 func WithReporter(ctx context.Context, report func(string, int, int)) context.Context {
 	return context.WithValue(ctx, reporterKey{}, report)
@@ -68,6 +68,21 @@ func (p *Progress) Snapshot() Snapshot {
 	s := p.status
 	s.Elapsed = int64(time.Since(p.started).Seconds())
 	return s
+}
+
+// MarkReady ends startup progress once the application admits normal traffic.
+func MarkReady(ctx context.Context) {
+	if p, ok := ctx.Value(progressKey{}).(*Progress); ok {
+		p.finish("ready", "Ready")
+	}
+}
+
+// MarkFailed reports a safe diagnostic phase when the application must stay
+// fenced. The caller logs the underlying error separately.
+func MarkFailed(ctx context.Context, phase string) {
+	if p, ok := ctx.Value(progressKey{}).(*Progress); ok {
+		p.finish("failed", phase)
+	}
 }
 
 func (p *Progress) finish(state, phase string) {

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -37,6 +38,96 @@ func (m *startupBodyModule) Routes(r module.Router) {
 		close(m.entered)
 		_, _ = io.Copy(io.Discard, r.Body)
 	})
+}
+
+func TestGatewayReadinessTracksSessionPreparation(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		t.Run(fmt.Sprintf("fail=%t", fail), func(t *testing.T) {
+			t.Setenv("OCMAN_PLUGIN_DIR", t.TempDir())
+			started, release := make(chan struct{}), make(chan struct{})
+			s := testServer(t).WithSessionPreparation(func(ctx context.Context) error {
+				startup.Report(ctx, "Migrating session references", 1, 3)
+				close(started)
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-release:
+				}
+				if fail {
+					return errors.New("test migration failed")
+				}
+				return nil
+			})
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+			go func() {
+				done <- startup.Run(ctx, ln, fstest.MapFS{}, func(ctx context.Context) error { return s.StartOnListener(ctx, ln) })
+			}()
+			defer func() { cancel(); joinPreparationTestServer(t, done) }()
+			base := "http://" + ln.Addr().String()
+			client := &http.Client{Transport: unpooledTransport(), Timeout: time.Second}
+			get := func(path string) *http.Response {
+				t.Helper()
+				resp, err := client.Get(base + path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return resp
+			}
+			// Task status must be served by the application, not the pre-app gateway.
+			for deadline := time.Now().Add(5 * time.Second); ; {
+				resp := get("/api/background-tasks")
+				resp.Body.Close()
+				if resp.StatusCode == http.StatusOK {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("task status unavailable: %s", resp.Status)
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			readProgress := func() startup.Snapshot {
+				t.Helper()
+				resp := get("/api/startup")
+				defer resp.Body.Close()
+				var p startup.Snapshot
+				if err := json.NewDecoder(resp.Body).Decode(&p); resp.StatusCode != http.StatusOK || err != nil {
+					t.Fatalf("startup progress unavailable: %s %v", resp.Status, err)
+				}
+				return p
+			}
+			preparationHTTP(t, base+"/api/sessions", http.StatusServiceUnavailable)
+			select {
+			case <-started:
+			case <-time.After(5 * time.Second):
+				t.Fatal("session preparation did not start")
+			}
+			if p := readProgress(); p.State != "starting" || p.Phase != "Migrating session references" || p.Completed != 1 || p.Total != 3 {
+				t.Errorf("startup progress while session routes are fenced: %+v", p)
+			}
+			close(release)
+			want, code := "ready", http.StatusOK
+			if fail {
+				want, code = "failed", http.StatusServiceUnavailable
+			}
+			for deadline := time.Now().Add(5 * time.Second); ; {
+				p := readProgress()
+				if p.State == want {
+					break
+				}
+				if p.State != "starting" || time.Now().After(deadline) {
+					t.Fatalf("startup progress after preparation: %+v, want %s", p, want)
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			preparationHTTP(t, base+"/api/sessions", code)
+			preparationHTTP(t, base+"/api/background-tasks", http.StatusOK)
+		})
+	}
 }
 
 func TestGatewayRetainsFailurePageAfterActualModuleStartFailure(t *testing.T) {

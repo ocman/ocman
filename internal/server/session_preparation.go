@@ -60,6 +60,7 @@ func (s *Server) withSessionReadiness(next http.Handler) http.Handler {
 		if !s.SessionsReady() && !preparationSafeRequest(r) {
 			w.Header().Set("Retry-After", "2")
 			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set(headerExpectedRejection, "session-preparing")
 			httpx.WriteJSONStatus(w, http.StatusServiceUnavailable, map[string]string{
 				"error": "Session data is updating; see background tasks", "code": "session_preparing",
 			})
@@ -114,6 +115,7 @@ func (s *Server) startServingServices(ctx context.Context, workers *sync.WaitGro
 	if err := s.taskManager().Start(ctx); err != nil {
 		return err
 	}
+	startup.Report(ctx, "Preparing session data", 0, 0)
 	ctx, p.cancel = context.WithCancel(ctx)
 	s.modules() // materialize lazy dependencies before concurrent startup
 	workers.Go(func() { s.runSessionPreparation(ctx, p) })
@@ -138,6 +140,7 @@ func (s *Server) runSessionPreparation(ctx context.Context, p *sessionPreparatio
 		if err := reportPreparation(ctx, reporter, p.work); err != nil {
 			return err
 		}
+		startup.Report(lifetime, "Starting session services", 0, 0)
 		if err := s.startSessionServices(lifetime, &workers); err != nil {
 			return err
 		}
@@ -156,23 +159,17 @@ func (s *Server) runSessionPreparation(ctx context.Context, p *sessionPreparatio
 			return err
 		}
 		p.ready.Store(true)
+		startup.MarkReady(lifetime)
 		close(p.readyCh)
 		return nil
 	})
 	if err != nil && ctx.Err() == nil {
 		if !p.ready.Load() {
 			p.prepared.Store(false)
+			startup.MarkFailed(lifetime, "Session preparation failed. See background tasks.")
 		}
 		log.WithError(err).WithField("sessionsReady", p.ready.Load()).Error("session preparation task failed; see background tasks")
 	}
-}
-
-func (s *Server) launchServingServices(ctx context.Context) (func(), error) {
-	if p := s.sessionPreparation; p != nil {
-		close(p.mcpReady)
-		return s.stopSessionPreparation, nil
-	}
-	return s.launchFactory(ctx)
 }
 
 func (s *Server) stopSessionPreparation() {
@@ -195,12 +192,12 @@ func reportPreparation(ctx context.Context, reporter *tasksvc.Reporter, work fun
 		}
 	}()
 	defer func() { close(updates); <-done }()
-	ctx = startup.WithReporter(ctx, func(phase string, completed, total int) {
+	return work(startup.WithReporter(ctx, func(phase string, completed, total int) {
+		startup.Report(ctx, phase, completed, total)
 		progress := tasksvc.Progress{Phase: phase, Counters: map[string]int64{"processed": int64(completed), "phase-total": int64(total)}}
 		select {
 		case updates <- progress:
 		default:
 		}
-	})
-	return work(ctx)
+	}))
 }
