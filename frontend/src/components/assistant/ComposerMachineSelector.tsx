@@ -4,7 +4,6 @@ import type { ResolveTargetsResponse, TargetCandidate } from '../../lib/api.type
 import { SearchSelect } from '../SearchSelect';
 import { useShortcut } from '../../lib/shortcutRegistry';
 import { HostBadge } from '../HostBadge';
-import { CloneProjectDialog } from './CloneProjectDialog';
 
 export function ComposerMachineSelector({ directory, remoteId = 'local', source, disabled, onSelect }: {
   directory: string;
@@ -15,7 +14,6 @@ export function ComposerMachineSelector({ directory, remoteId = 'local', source,
 }) {
   const [targets, setTargets] = useState<ResolveTargetsResponse | null>(null);
   const [error, setError] = useState('');
-  const [cloneMachine, setCloneMachine] = useState<TargetCandidate>();
   const sourceDirectory = source?.directory || directory;
   const sourceRemote = source?.remoteId || remoteId;
   const selectorRef = useRef<HTMLSpanElement>(null);
@@ -68,23 +66,17 @@ export function ComposerMachineSelector({ directory, remoteId = 'local', source,
               <HostBadge alwaysShow showIcon remoteId={machine.remoteId} remoteName={machine.remoteName} />
               {!current && !matched ? ' · no matching project' : ''}
             </>,
-            disabled: disabled,
+            disabled: disabled || (!current && !matched),
           };
         })}
         onChange={(value) => {
           const target = candidates.find((c) => c.remoteId === value);
-          if (value === remoteId || disabled) return;
-          if (!target) {
-            const machine = machines.find((m) => m.remoteId === value);
-            if (machine) setCloneMachine({ ...machine, platform: remotes.find((m) => m.remoteId === value)?.platform || '', dir: '' });
-            return;
-          }
+          if (value === remoteId || disabled || !target) return;
           setError('');
           void onSelect(target).catch(() => setError('Could not start a session on that machine'));
         }}
       />
     </span>
     {error && <span role="alert">{error}</span>}
-    {cloneMachine && <CloneProjectDialog machine={cloneMachine} suggestedURL={targets?.cloneUrl} onClose={() => setCloneMachine(undefined)} onSelect={onSelect} />}
   </span>;
 }

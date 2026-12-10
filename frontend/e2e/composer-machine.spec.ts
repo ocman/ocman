@@ -44,12 +44,13 @@ test('machine selection re-points the new conversation and the first prompt crea
     }
   }
   await machine.click();
-  await expect(page.getByRole('option', { name: 'Other · no matching project' })).toBeEnabled();
+  await expect(page.getByRole('option', { name: 'Other · no matching project' })).toBeDisabled();
   await machine.click();
   const composer = page.getByRole('textbox');
   await composer.fill('Continue on the build box');
   await machine.click();
   await page.getByRole('option', { name: 'Build box' }).click();
+  await expect(page.getByRole('dialog', { name: /Clone project/ })).toHaveCount(0);
   // No session was created by the switch; the route now names the machine.
   await expect(page).toHaveURL(/\/session\/ocm_[0-9a-f-]{36}\?.*remoteId=box/);
   const id = new URL(page.url()).searchParams.get('draftId')!;

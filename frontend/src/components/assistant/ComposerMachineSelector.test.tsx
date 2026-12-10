@@ -36,44 +36,29 @@ it('does not open the host picker while controls are locked', async () => {
   expect(screen.getByRole('listbox')).toBeInTheDocument();
 });
 
-it('shows unmatched machines without launching and ignores the current choice', async () => {
+it('does not open a clone dialog or plan a clone for an unmatched machine', async () => {
   const onSelect = vi.fn();
-  vi.mocked(api.resolveTargets).mockResolvedValue({ candidates: [], remotes: [unmatched] });
+  vi.mocked(api.resolveTargets).mockResolvedValue({ candidates: [local], remotes: [unmatched], cloneUrl: 'https://example.com/repo.git' });
+  vi.mocked(postJSON).mockRejectedValue(new Error('clone destination already exists'));
   render(<ComposerMachineSelector directory="/local/repo" onSelect={onSelect} />);
   const select = await screen.findByRole('combobox');
   pick(select, /Other box/);
-  expect(screen.getByRole('dialog')).toHaveTextContent('Local uncommitted changes and unpushed commits will not transfer');
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-  pick(select, 'This machine');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.getByRole('option', { name: /Other box/ })).toBeDisabled();
+  expect(postJSON).not.toHaveBeenCalled();
   expect(onSelect).not.toHaveBeenCalled();
 });
 
-it('checks a destination and confirms cloning on submit without starting a session', async () => {
-  vi.mocked(api.resolveTargets).mockResolvedValue({ candidates: [local], remotes: [unmatched], cloneUrl: 'https://example.com/Org/Repo.git' });
-  vi.mocked(postJSON).mockResolvedValue({ url: 'https://example.com/Org/Repo.git', directory: '/owner/src/repo' });
+it('uses the existing checkout directly when a machine matches', async () => {
   const onSelect = vi.fn().mockResolvedValue(undefined);
   render(<ComposerMachineSelector directory="/local/repo" onSelect={onSelect} />);
-  pick(await screen.findByRole('combobox'), /Other box/);
-  await waitFor(() => expect(screen.getByLabelText('Destination directory')).toHaveValue('/owner/src/repo'));
+  const select = await screen.findByRole('combobox');
+  pick(select, 'This machine');
   expect(onSelect).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText('Destination directory'), { target: { value: '/chosen/repo' } });
-  vi.mocked(postJSON).mockResolvedValueOnce({ url: 'https://example.com/Org/Repo.git', directory: '/chosen/repo' });
-  fireEvent.click(screen.getByRole('button', { name: 'Use machine and clone on submit' }));
-  await waitFor(() => expect(onSelect).toHaveBeenCalledWith({ ...unmatched, dir: '/chosen/repo', cloneUrl: 'https://example.com/Org/Repo.git' }));
-  expect(postJSON).toHaveBeenLastCalledWith('/api/sessions/plan-clone', { remoteId: 'other', url: 'https://example.com/Org/Repo.git', directory: '/chosen/repo' });
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-});
-
-it('keeps planning failures retryable and cancellation does not select a machine', async () => {
-  vi.mocked(api.resolveTargets).mockResolvedValue({ candidates: [local], remotes: [unmatched], cloneUrl: 'https://example.com/repo' });
-  vi.mocked(postJSON).mockRejectedValueOnce(new Error('Destination already exists'));
-  const onSelect = vi.fn();
-  render(<ComposerMachineSelector directory="/local/repo" onSelect={onSelect} />);
-  pick(await screen.findByRole('combobox'), /Other box/);
-  expect(await screen.findByRole('alert')).toHaveTextContent('Destination already exists');
-  expect(screen.getByRole('button', { name: 'Use machine and clone on submit' })).not.toBeDisabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-  expect(onSelect).not.toHaveBeenCalled();
+  pick(select, 'Build box');
+  expect(onSelect).toHaveBeenCalledWith(remote);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(postJSON).not.toHaveBeenCalled();
 });
 
 it('reports resolution and launch failures, and can retry on focus', async () => {

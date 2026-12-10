@@ -45,42 +45,28 @@ own Claude account. Codex likewise runs with the remote's own installation,
 `CODEX_HOME` and login; enabling it only on the hub does not enable it remotely.
 See [Claude Code](claude-code.md) and [Codex](codex.md).
 
-## Clone a project onto another machine
+## Switch machines in a new conversation
 
-In a new conversation, the machine picker also lists connected machines with
-**no matching project**. Select one to review the repository URL and destination.
-Ocman suggests `~/src/<host>/<repository>` on that machine. HTTPS and SSH URLs
-are supported; embedded HTTPS credentials are removed. The destination must not
-already exist, even if it is empty.
+The machine picker switches the draft to an existing matching checkout.
+Machines with **no matching project** are listed but cannot be selected. To use
+one, open the desired checkout on that machine and start the conversation there.
+Switching machines never opens a clone dialog or plans a clone.
 
-Confirming only saves the choice in the conversation draft. You can pick a
-model from the selected machine before the checkout exists. Models that require
-repository configuration may only appear after cloning. The first prompt clones
-the repository on the selected machine, then starts the session in that checkout.
-Clone progress and errors appear below the prompt. Reloading keeps the machine
-and model choices, and a failed clone leaves the prompt available for an explicit retry.
-If cloning succeeds but launching fails, retry reuses that completed clone.
-
-The destination machine needs Git, repository access, and its own credentials.
-Local uncommitted changes and unpushed commits do not transfer. Nothing is copied
-from the source checkout. Older remotes without clone support report an error
-without creating a session.
+Drafts that already have a saved clone plan can still be submitted or retried.
+They use the selected machine's Git credentials, and do not transfer local
+changes or unpushed commits.
 
 ```mermaid
 sequenceDiagram
     participant Browser
     participant Hub
     participant Owner as Selected machine
-    Browser->>Hub: Plan clone URL and destination
-    Hub->>Owner: Host.PlanProjectClone over gRPC
-    Owner-->>Hub: Validated URL and absolute destination
-    Hub-->>Browser: Clone plan
-    Note over Browser: Confirm and save in shared draft storage
-    Browser->>Hub: Prepare catalog for pending clone
-    Hub->>Owner: Read models without scoping to the missing checkout
-    Browser->>Hub: First prompt with clone consent
-    Hub->>Owner: Host.CloneProject over gRPC
-    Owner->>Owner: Clone using owner-local Git credentials
+    Browser->>Hub: Resolve existing checkouts
+    Hub-->>Browser: Matching directories and machines
+    Note over Browser: Select machine and keep draft
+    Browser->>Hub: Prepare catalog for selected checkout
+    Hub->>Owner: Read models for the checkout
+    Browser->>Hub: Submit first prompt
     Hub->>Owner: Start session and deliver prompt
 ```
 

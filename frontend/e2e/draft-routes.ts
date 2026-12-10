@@ -6,8 +6,9 @@ import type { StartSessionRequest, StartSessionResponse } from '../src/lib/api.t
 export async function mockDraftRoutes(page: Page,
   start?: (request: StartSessionRequest, id: string) => StartSessionResponse | { setupError: string },
   retrySetup?: (request: StartSessionRequest, id: string) => StartSessionResponse,
+  initialDrafts: BackendConversationDraft[] = [],
 ) {
-  const drafts = new Map<string, BackendConversationDraft>();
+  const drafts = new Map(initialDrafts.map((draft) => [draft.id, draft]));
   await page.route('**/api/session-drafts**', async (route) => {
     const request = route.request();
     const [, id, action] = new URL(request.url()).pathname.split('/').slice(2);
