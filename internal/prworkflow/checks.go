@@ -11,6 +11,7 @@ import (
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/forge/github"
 	"github.com/ocman/ocman/internal/httpx"
+	"github.com/ocman/ocman/internal/platforms"
 )
 
 // checks uses the saved repository identity, not the session checkout remote.
@@ -34,9 +35,10 @@ func (m *Module) checks(w http.ResponseWriter, r *http.Request) {
 	}
 	var links []Link
 	if remote {
-		var ok bool
-		links, ok = m.remoteSidebarLinks(w, t)
-		if !ok {
+		var status platforms.PullRequestSidebarStatus
+		links, status = m.remoteSidebarLinks(t)
+		if status != platforms.PRSidebarReady {
+			http.Error(w, "PR sidebar links unavailable", http.StatusServiceUnavailable)
 			return
 		}
 	} else {

@@ -17,11 +17,11 @@ func (s *Server) sidebarPRLinkedSessions(ctx context.Context, owner, host, repo 
 	return s.readPRLinkedSessions(ctx, owner, host, repo, true)
 }
 
-func (s *Server) cachedPRSidebarLinks(platform string) ([]platforms.PullRequestSidebarLink, bool) {
+func (s *Server) cachedPRSidebarLinks(platform string) ([]platforms.PullRequestSidebarLink, platforms.PullRequestSidebarStatus) {
 	p, registered := s.registry.Get(platforms.ID(platform))
 	reader, ok := p.(platforms.PullRequestSidebarReader)
 	if !registered || !ok {
-		return nil, false
+		return nil, platforms.PRSidebarUnavailable
 	}
 	return reader.PullRequestSidebar()
 }
@@ -41,8 +41,8 @@ func (s *Server) readPRLinkedSessions(ctx context.Context, owner, host, repo str
 			continue
 		}
 		if sidebar && owner != "local" {
-			links, ready := s.cachedPRSidebarLinks(string(key))
-			if !ready {
+			links, status := s.cachedPRSidebarLinks(string(key))
+			if status != platforms.PRSidebarReady {
 				return nil, fmt.Errorf("PR sidebar link snapshot unavailable for platform %q", key)
 			}
 			for _, link := range links {

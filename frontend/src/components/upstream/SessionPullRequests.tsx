@@ -6,7 +6,7 @@ import { ModalFooter } from '../ModalFooter';
 import { CopyButton } from '../CopyButton';
 import { IconButton } from '../IconButton';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../DropdownMenu';
-import { prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
+import { prSnapshotMessage, prWorkflowApi, type PRLink, type PRSidebarResponse } from '../../lib/prWorkflowApi';
 import { useConfirm } from '../../lib/useConfirm';
 import { useSessionLiveRefresh } from '../../lib/useSessionLiveRefresh';
 import { LinkedPRStatus } from './LinkedPRStatus';
@@ -41,6 +41,7 @@ export function SessionPullRequests(props: Props) {
 
 function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, onLinksLoaded }: Props) {
   const [links, setLinks] = useState<PRLink[] | null>(null);
+  const [snapshotStatus, setSnapshotStatus] = useState<PRSidebarResponse['snapshotStatus']>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [prompt, setPrompt] = useState<string | null>(null);
@@ -57,9 +58,11 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
   const readSaved = useCallback((enrich = true, clearError = true) => {
     const version = ++loadVersion.current;
     const current = () => mounted.current && version === loadVersion.current;
-    return prWorkflowApi.links(sessionId, platform, false).then(({ pullRequests }) => {
+    return prWorkflowApi.links(sessionId, platform, false).then(({ pullRequests, snapshotStatus }) => {
       if (!current()) return;
       if (clearError && (!enrich || !explicit.current)) setError('');
+      setSnapshotStatus(snapshotStatus);
+      if (snapshotStatus) return;
       // Re-reading an unchanged snapshot must not replace live metadata with
       // older saved status while the next forge request runs.
       const previous = lastSaved.current;
@@ -108,8 +111,9 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
       explicit.current = null;
       return false;
     };
-    const done: Promise<void> = prWorkflowApi.links(sessionId, platform, true).then(({ pullRequests }) => {
+    const done: Promise<void> = prWorkflowApi.links(sessionId, platform, true).then(({ pullRequests, snapshotStatus }) => {
       if (!isCurrent()) return;
+      if (snapshotStatus) return reconcile(true);
       const saved = lastSaved.current;
       if (saved === null) openingMetadata.current = pullRequests;
       else setLinks((displayed) => displayed && applyMetadata(displayed, pullRequests, saved));
@@ -143,7 +147,7 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
   };
   const change = (link: PRLink, action: string) => prWorkflowApi.change(sessionId, platform, { action, number: link.number, host: link.remote.host, repo: link.remote.repo });
   const feedback = (link: PRLink, action: string) => run(async () => { const result = await prWorkflowApi.feedback(sessionId, platform, link, action); if (mounted.current) setPrompt(result.prompt); });
-  if (links?.length === 0 && !error) return null;
+  if (links?.length === 0 && !error && !snapshotStatus) return null;
   const mergedLinks = links?.filter((link) => link.pr.status === 'merged') ?? [];
   const renderLink = (link: PRLink) => <article className="oc-session-pr" key={linkKey(link)}>
       <a href={link.pr.url} target="_blank" rel="noreferrer noopener">#{link.number} {link.pr.title}</a>
@@ -177,7 +181,7 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
     </article>;
   return <section className="oc-session-prs" aria-label="Linked pull requests">
     {error && <p role="alert">{error} <Button variant="ghost" onClick={() => void run(load, false)}>Retry links</Button></p>}
-    {links === null && !error && <p role="status">Loading linked PRs…</p>}
+    {!error && (snapshotStatus || links === null) && <p role="status">{snapshotStatus ? prSnapshotMessage[snapshotStatus] : 'Loading linked PRs…'}</p>}
     {links?.filter((link) => link.pr.status !== 'merged').map(renderLink)}
     {mergedLinks.length > 0 && <>
       <Button variant="ghost" size="small" aria-expanded={mergedExpanded} aria-controls={mergedId} onClick={() => setMergedExpanded((expanded) => !expanded)}>

@@ -40,8 +40,16 @@ type PullRequestSidebarLink struct {
 	LastError string       `json:"lastError,omitempty"`
 }
 
-// PullRequestSidebarReader reads the last synced snapshot without doing I/O
-// to the owner. ready distinguishes an empty snapshot from an unavailable one.
+type PullRequestSidebarStatus string
+
+const (
+	PRSidebarUnavailable PullRequestSidebarStatus = ""
+	PRSidebarPending     PullRequestSidebarStatus = "pending"
+	PRSidebarUnsupported PullRequestSidebarStatus = "unsupported"
+	PRSidebarReady       PullRequestSidebarStatus = "ready"
+)
+
+// PullRequestSidebarReader reads the last synced snapshot without owner I/O.
 type PullRequestSidebarReader interface {
-	PullRequestSidebar() (links []PullRequestSidebarLink, ready bool)
+	PullRequestSidebar() ([]PullRequestSidebarLink, PullRequestSidebarStatus)
 }

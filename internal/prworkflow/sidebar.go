@@ -54,26 +54,33 @@ func remoteSidebarTarget(r *http.Request) (Target, bool) {
 	return Target{Platform: platform, RemoteID: owner, SessionID: r.PathValue("id")}, owner != "" && q.Get("sidebar") == "1"
 }
 
-func (m *Module) remoteSidebarLinks(w http.ResponseWriter, t Target) ([]Link, bool) {
-	if m.d.SidebarLinks != nil {
-		if snapshot, ready := m.d.SidebarLinks(t.Platform); ready {
-			links := []Link{}
-			for _, row := range snapshot {
-				if row.SessionID == t.SessionID && row.Number > 0 && forge.ValidRepo(row.Remote.Repo) {
-					links = append(links, Link{Platform: t.Platform, RemoteID: t.RemoteID, SessionID: t.SessionID, Directory: row.Directory,
-						Remote: row.Remote, Number: row.Number, PR: row.PR, Watching: row.Watching, LastError: row.LastError})
-				}
+func (m *Module) remoteSidebarLinks(t Target) ([]Link, platforms.PullRequestSidebarStatus) {
+	if m.d.SidebarLinks == nil {
+		return nil, platforms.PRSidebarUnavailable
+	}
+	snapshot, status := m.d.SidebarLinks(t.Platform)
+	links := []Link{}
+	if status == platforms.PRSidebarReady {
+		for _, row := range snapshot {
+			if row.SessionID == t.SessionID && row.Number > 0 && forge.ValidRepo(row.Remote.Repo) {
+				links = append(links, Link{Platform: t.Platform, RemoteID: t.RemoteID, SessionID: t.SessionID, Directory: row.Directory,
+					Remote: row.Remote, Number: row.Number, PR: row.PR, Watching: row.Watching, LastError: row.LastError})
 			}
-			return links, true
 		}
 	}
-	http.Error(w, "PR sidebar links unavailable", http.StatusServiceUnavailable)
-	return nil, false
+	return links, status
 }
 
 func (m *Module) listRemoteSidebar(w http.ResponseWriter, r *http.Request, t Target) {
-	links, ok := m.remoteSidebarLinks(w, t)
-	if !ok {
+	links, status := m.remoteSidebarLinks(t)
+	switch status {
+	case platforms.PRSidebarPending, platforms.PRSidebarUnsupported:
+		httpx.WriteJSON(w, map[string]any{"pullRequests": links, "snapshotStatus": status})
+		return
+	case platforms.PRSidebarReady:
+		// Only enrich links from an authoritative snapshot.
+	default:
+		http.Error(w, "PR sidebar links unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	q := r.URL.Query()

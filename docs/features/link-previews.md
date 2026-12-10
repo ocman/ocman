@@ -84,12 +84,19 @@ stale or unavailable, the status badge keeps the last-known PR state, adds a `?`
 in its top-right corner, and hides unverified CI. Both views share check requests
 for the same session and head commit.
 
+For remote sessions, both views read saved links from the hub's background
+snapshot, not from the owner on demand. They distinguish a snapshot still
+syncing or unsupported by the owner from a confirmed empty list. A disconnected
+owner remains unavailable.
+
 ```mermaid
 flowchart LR
-    Popover[Session-details popover] --> Metadata[Revalidate PR head through hub]
+    Popover[Session-details popover] --> Saved[Saved PR links from hub]
+    Sidebar[Linked PR sidebar] --> Saved
+    Saved -->|Links available| Metadata[Revalidate PR head through hub]
+    Saved -->|Pending, unsupported, or disconnected| Notice[Show snapshot status]
     Metadata -->|Head verified| Query[Shared linked PR check query]
     Metadata -->|Unverified| Unknown[Question mark badge]
-    Sidebar[Linked PR sidebar] --> Query
     Query --> Hub[Hub PR checks endpoint]
     Query <--> Cache[Repository and commit cache]
 ```

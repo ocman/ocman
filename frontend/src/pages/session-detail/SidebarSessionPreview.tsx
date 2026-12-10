@@ -6,7 +6,7 @@ import { PRStatusBadge } from '../../components/PRStatusBadge';
 import { Tooltip } from '../../components/Tooltip';
 import type { Session } from '../../lib/api';
 import { formatExactDate } from '../../lib/format';
-import { prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
+import { prSnapshotMessage, prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
 import { useLinkedPRChecks } from '../../lib/useLinkedPRChecks';
 import './SidebarSessionPreview.css';
 
@@ -80,6 +80,7 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
     retry: false,
   });
   const links = saved.data?.pullRequests ?? [];
+  const snapshotStatus = saved.isSuccess ? saved.data.snapshotStatus : undefined;
   const visible = links.slice(0, MAX_PREVIEW_PRS);
   const metadata = useQuery({
     queryKey: ['sidebar-session-preview-pr-metadata', platform, id, visible.map(prKey)],
@@ -89,10 +90,10 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
     refetchOnMount: 'always',
     retry: false,
   });
-  if (!links.length && !saved.isPending && !saved.isError) return null;
+  if (!links.length && !saved.isPending && !saved.isError && !snapshotStatus) return null;
 
   // React Query retains the previous head during revalidation.
-  const verified = metadata.isSuccess && metadata.isFetchedAfterMount && metadata.fetchStatus === 'idle';
+  const verified = metadata.isSuccess && metadata.isFetchedAfterMount && metadata.fetchStatus === 'idle' && !metadata.data.snapshotStatus;
   const latest = new Map((verified ? metadata.data.pullRequests : [])
     .filter(link => !link.metadataUnavailable).map(link => [prKey(link), link]));
   const lastKnown = visible.some(link => !latest.has(prKey(link)));
@@ -101,6 +102,7 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
   return <div className="session-preview-prs">
     <div className="session-preview-label">Linked pull requests{links.length > 0 && (lastKnown || outdated) && ' (last known)'}</div>
     {saved.isPending && <div>Loading pull requests…</div>}
+    {snapshotStatus && <div role="status">{prSnapshotMessage[snapshotStatus]}</div>}
     {outdated && <div>{links.length ? 'Pull request status may be outdated.' : 'Pull requests unavailable.'}</div>}
     {links.length > 0 && <ul>
       {visible.map(savedLink => {

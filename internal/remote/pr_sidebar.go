@@ -16,19 +16,29 @@ import (
 )
 
 type prSidebarCache struct {
-	rows    map[string][]platforms.PullRequestSidebarLink // nil until synced; immutable after publication
-	refresh chan struct{}
+	rows        map[string][]platforms.PullRequestSidebarLink // nil until synced; immutable after publication
+	unsupported bool
+	refresh     chan struct{}
 }
 
-func (p *remotePlatform) PullRequestSidebar() ([]platforms.PullRequestSidebarLink, bool) {
+func (p *remotePlatform) PullRequestSidebar() ([]platforms.PullRequestSidebarLink, platforms.PullRequestSidebarStatus) {
+	if p.conn.Health() != HealthConnected || p.conn.Client() == nil {
+		return nil, platforms.PRSidebarUnavailable
+	}
 	p.mu.RLock()
-	snapshot := p.prSidebar.rows
+	snapshot, unsupported := p.prSidebar.rows, p.prSidebar.unsupported
 	p.mu.RUnlock()
+	if unsupported {
+		return nil, platforms.PRSidebarUnsupported
+	}
+	if snapshot == nil {
+		return nil, platforms.PRSidebarPending
+	}
 	var rows []platforms.PullRequestSidebarLink
 	for _, links := range snapshot {
 		rows = append(rows, links...)
 	}
-	return rows, snapshot != nil
+	return rows, platforms.PRSidebarReady
 }
 
 // Sync independently of both the browser and the stream of session changes.
@@ -60,6 +70,9 @@ func (p *remotePlatform) syncPRSidebar(ctx context.Context) bool {
 	defer cancel()
 	response, err := p.PullRequestOperation(ctx, platforms.PullRequestRequest{Operation: "sidebar-links"})
 	if errors.Is(err, platforms.ErrUnsupported) || response.Status == http.StatusBadRequest {
+		p.mu.Lock()
+		p.prSidebar.unsupported = true
+		p.mu.Unlock()
 		return false
 	}
 	if err != nil || response.Status != http.StatusOK {

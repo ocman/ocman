@@ -46,8 +46,8 @@ func TestSidebarPRRevalidationRejectsCachedHeads(t *testing.T) {
 			path := "pull-requests?sidebar=1&limit=1"
 			if remote {
 				path += "&platform=r-box:opencode"
-				x.m.d.SidebarLinks = func(string) ([]platforms.PullRequestSidebarLink, bool) {
-					return []platforms.PullRequestSidebarLink{{SessionID: saved.SessionID, Remote: saved.Remote, Number: saved.Number, PR: saved.PR, Watching: true}}, true
+				x.m.d.SidebarLinks = func(string) ([]platforms.PullRequestSidebarLink, platforms.PullRequestSidebarStatus) {
+					return []platforms.PullRequestSidebarLink{{SessionID: saved.SessionID, Remote: saved.Remote, Number: saved.Number, PR: saved.PR, Watching: true}}, platforms.PRSidebarReady
 				}
 			}
 			assertHead := func(path, sha string, unavailable bool) {
@@ -89,11 +89,11 @@ func TestSidebarMetadataLimitAndWatchError(t *testing.T) {
 			path := "pull-requests?sidebar=1&limit=1"
 			if owner == "remote" {
 				path += "&platform=r-box:opencode"
-				x.m.d.SidebarLinks = func(string) ([]platforms.PullRequestSidebarLink, bool) {
+				x.m.d.SidebarLinks = func(string) ([]platforms.PullRequestSidebarLink, platforms.PullRequestSidebarStatus) {
 					return []platforms.PullRequestSidebarLink{
 						{SessionID: l.SessionID, Remote: l.Remote, Number: l.Number, PR: l.PR, LastError: l.LastError},
 						{SessionID: extra.SessionID, Remote: extra.Remote, Number: extra.Number, PR: extra.PR},
-					}, true
+					}, platforms.PRSidebarReady
 				}
 			}
 			read := func(wantUnavailable bool, wantTitle string) {
@@ -143,8 +143,8 @@ func TestSavedSidebarLinksDoNotReadForgeMetadata(t *testing.T) {
 			}
 			path := "pull-requests?sidebar=1&snapshot=true"
 			if remote {
-				x.m.d.SidebarLinks = func(string) ([]platforms.PullRequestSidebarLink, bool) {
-					return []platforms.PullRequestSidebarLink{{SessionID: l.SessionID, Remote: l.Remote, Number: l.Number, PR: l.PR}}, true
+				x.m.d.SidebarLinks = func(string) ([]platforms.PullRequestSidebarLink, platforms.PullRequestSidebarStatus) {
+					return []platforms.PullRequestSidebarLink{{SessionID: l.SessionID, Remote: l.Remote, Number: l.Number, PR: l.PR}}, platforms.PRSidebarReady
 				}
 				path += "&platform=r-box:opencode"
 			} else {

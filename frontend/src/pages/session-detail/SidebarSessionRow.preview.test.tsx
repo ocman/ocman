@@ -355,6 +355,15 @@ it('keeps session details visible when PRs are unavailable', async () => {
   expect(card.getByText(title)).toBeVisible();
 });
 
+it('explains when the owner does not support PR snapshots without requesting metadata', async () => {
+  vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [], snapshotStatus: 'unsupported' });
+  const row = renderRow();
+  act(() => row.focus());
+  const card = within(screen.getByTestId('sidebar-session-preview'));
+  expect(await card.findByText('The session owner does not support linked PR snapshots.')).toBeVisible();
+  expect(prWorkflowApi.metadata).not.toHaveBeenCalled();
+});
+
 it('labels a prepared draft timestamp as creation, not start', () => {
   const row = renderRow({}, { draft: true, syntheticDraft: true });
   act(() => row.focus());

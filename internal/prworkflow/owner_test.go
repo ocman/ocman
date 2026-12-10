@@ -77,7 +77,9 @@ func TestSidebarLinkedPRReadsDoNotCallOwner(t *testing.T) {
 	hub.request(t, "pull-requests"+sidebar, "", http.StatusServiceUnavailable)
 	hub.request(t, "pull-requests"+sidebar+"&snapshot=true", "", http.StatusServiceUnavailable)
 	hub.request(t, "pull-request-checks"+sidebar+"&number=0", "", http.StatusBadRequest)
-	hub.m.d.SidebarLinks = func(string) ([]platforms.PullRequestSidebarLink, bool) { return snapshot, true }
+	hub.m.d.SidebarLinks = func(string) ([]platforms.PullRequestSidebarLink, platforms.PullRequestSidebarStatus) {
+		return snapshot, platforms.PRSidebarReady
+	}
 	before := hub.f.reads
 	saved := hub.request(t, "pull-requests"+sidebar+"&snapshot=true", "", http.StatusOK)
 	if !strings.Contains(saved.Body.String(), snapshot[0].PR.Title) || !strings.Contains(saved.Body.String(), "r-box:opencode") || hub.f.reads != before {

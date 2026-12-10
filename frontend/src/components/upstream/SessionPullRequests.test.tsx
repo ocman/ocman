@@ -10,7 +10,7 @@ import { SessionPullRequests } from './SessionPullRequests';
 import { __handleSessionChangedForTests } from '../../lib/useGlobalEvents';
 import { usePRChecks } from '../../lib/usePRChecks';
 
-vi.mock('../../lib/prWorkflowApi', () => ({ prWorkflowApi: { links: vi.fn(), metadata: vi.fn(), change: vi.fn(), feedback: vi.fn() } }));
+vi.mock('../../lib/prWorkflowApi', async (original) => ({ ...await original<typeof import('../../lib/prWorkflowApi')>(), prWorkflowApi: { links: vi.fn(), metadata: vi.fn(), change: vi.fn(), feedback: vi.fn() } }));
 vi.mock('../../lib/usePRChecks', async (original) => ({ ...await original<typeof import('../../lib/usePRChecks')>(), usePRChecks: vi.fn() }));
 const confirm = vi.fn();
 const upstream = { remote: 'origin', host: 'github.com', type: 'github' as const, repo: 'team/repo' };
@@ -21,6 +21,15 @@ beforeEach(() => { vi.resetAllMocks(); vi.mocked(prWorkflowApi.links).mockResolv
 
 describe('SessionPullRequests', () => {
   beforeEach(() => { vi.mocked(usePRChecks).mockReturnValue({ state: 'unknown', checks: [], loaded: true, loading: false, error: false }); });
+  it('distinguishes an unsynced snapshot from an empty list and recovers on invalidation', async () => {
+    vi.mocked(prWorkflowApi.links).mockResolvedValueOnce({ pullRequests: [], snapshotStatus: 'pending' });
+    mount();
+    expect(await screen.findByText('Syncing linked pull requests…')).toBeVisible();
+    expect(prWorkflowApi.metadata).not.toHaveBeenCalled();
+    await act(async () => __handleSessionChangedForTests(JSON.stringify({ sessionID: 's1', platform: link.platform })));
+    expect(await screen.findByRole('link', { name: '#42 Improve authentication' })).toBeVisible();
+    expect(screen.queryByText('Syncing linked pull requests…')).not.toBeInTheDocument();
+  });
   it('renders saved PRs while live metadata is still pending', async () => {
     let finish!: (result: { pullRequests: PRLink[] }) => void;
     vi.mocked(prWorkflowApi.metadata).mockReturnValue(new Promise((resolve) => { finish = resolve; }));

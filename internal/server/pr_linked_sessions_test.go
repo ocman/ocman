@@ -15,12 +15,12 @@ import (
 
 type prSidebarSnapshotPlatform struct {
 	*fakePlatform
-	ready bool
-	links []platforms.PullRequestSidebarLink
+	status platforms.PullRequestSidebarStatus
+	links  []platforms.PullRequestSidebarLink
 }
 
-func (p *prSidebarSnapshotPlatform) PullRequestSidebar() ([]platforms.PullRequestSidebarLink, bool) {
-	return p.links, p.ready
+func (p *prSidebarSnapshotPlatform) PullRequestSidebar() ([]platforms.PullRequestSidebarLink, platforms.PullRequestSidebarStatus) {
+	return p.links, p.status
 }
 
 type unavailablePRSidebarOwner struct {
@@ -42,7 +42,7 @@ func TestRemotePRSidebarReadsUseSnapshotThroughModuleRouter(t *testing.T) {
 	s, _, _ := identityHTTPFixture(t)
 	id := eventCatalogueRow(t, s, "box", "source")
 	p := &unavailablePRSidebarOwner{prSidebarSnapshotPlatform: &prSidebarSnapshotPlatform{
-		fakePlatform: &fakePlatform{PlatformID: "r-box:claudecode"}, ready: true,
+		fakePlatform: &fakePlatform{PlatformID: "r-box:claudecode"}, status: platforms.PRSidebarReady,
 		links: []platforms.PullRequestSidebarLink{{SessionID: id, Remote: forge.Remote{Host: "github.com", Repo: "team/repo"}, Number: 42, PR: forge.PR{Title: "Saved PR"}}},
 	}}
 	s.registry.Register(p)
@@ -74,14 +74,47 @@ func TestRemotePRSidebarReadsUseSnapshotThroughModuleRouter(t *testing.T) {
 
 func TestSidebarPRLinkedSessionsDistinguishesUnavailableFromEmpty(t *testing.T) {
 	s, reg := newSessionsTestServer(t)
-	p := &prSidebarSnapshotPlatform{fakePlatform: &fakePlatform{PlatformID: "r-box:fake"}}
+	p := &prSidebarSnapshotPlatform{fakePlatform: &fakePlatform{PlatformID: "r-box:fake"}, status: platforms.PRSidebarPending}
 	reg.Register(p)
 	if got, err := s.sidebarPRLinkedSessions(t.Context(), "box", "github.com", "team/repo"); err == nil || got != nil {
 		t.Fatalf("before sync: links=%+v err=%v", got, err)
 	}
-	p.ready = true
+	p.status = platforms.PRSidebarReady
 	if got, err := s.sidebarPRLinkedSessions(t.Context(), "box", "github.com", "team/repo"); err != nil || got == nil || len(got) != 0 {
 		t.Fatalf("after empty sync: links=%+v err=%v", got, err)
+	}
+}
+
+func TestRemotePRSidebarListDistinguishesPendingAndDisconnected(t *testing.T) {
+	s, _, _ := identityHTTPFixture(t)
+	id := eventCatalogueRow(t, s, "box", "source")
+	mux := http.NewServeMux()
+	s.prWorkflowModule().Routes(moduleRouter{s: s, mux: mux})
+	for _, tc := range []struct {
+		name, query, body string
+		status            platforms.PullRequestSidebarStatus
+		code              int
+	}{
+		{"pending", "&snapshot=true", `{"pullRequests":[],"snapshotStatus":"pending"}`, platforms.PRSidebarPending, http.StatusOK},
+		{"pending refresh", "&refresh=true", `{"pullRequests":[],"snapshotStatus":"pending"}`, platforms.PRSidebarPending, http.StatusOK},
+		{"unsupported", "&snapshot=true", `{"pullRequests":[],"snapshotStatus":"unsupported"}`, platforms.PRSidebarUnsupported, http.StatusOK},
+		{"ready empty", "&snapshot=true", `{"pullRequests":[]}`, platforms.PRSidebarReady, http.StatusOK},
+		{"disconnected", "&snapshot=true", "PR sidebar links unavailable", platforms.PRSidebarUnavailable, http.StatusServiceUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.status != platforms.PRSidebarUnavailable {
+				p := &prSidebarSnapshotPlatform{fakePlatform: &fakePlatform{PlatformID: "r-box:claudecode"}, status: tc.status}
+				s.registry.Register(p)
+				t.Cleanup(func() { s.registry.Unregister(p.ID()) })
+			}
+			req := httptest.NewRequest(http.MethodGet, "/api/session/"+id+"/pull-requests?platform=r-box:claudecode&sidebar=1"+tc.query, nil)
+			req.RemoteAddr = "127.0.0.1:12345"
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, req)
+			if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.body) {
+				t.Fatalf("got %d %s; want %d containing %s", w.Code, w.Body, tc.code, tc.body)
+			}
+		})
 	}
 }
 
