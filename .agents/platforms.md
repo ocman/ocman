@@ -132,9 +132,10 @@ own OpenCode. Tests stub `installedOpenCodeMajor` and never run the real binary.
   return `ErrServiceNotManaged`. Wait for a busy service, never duplicate it.
   Re-read registration after failed probes. Keep an inconclusively probed
   launched server instead of killing and relaunching it; retry its probe within
-  `runningProbeBudget` before failing the caller. A healthy launched server
-  hands over to a service registered later only when `ocruntime.IdleReader`
-  reports no running turns, rechecked after preparation and before the stop.
+  `runningProbeBudget` before failing the caller. Never stop a healthy launched
+  server automatically for a service registered later: OpenCode cannot refuse
+  new turns. Warn instead; `/restart-opencode` switches, reaching connection
+  runtimes through `hostsvc.RuntimeRestarter`.
   Ocman-chosen credentials use `ocapi.Auth.WithRegisteredService` so the
   service gets its own password per request; configured passwords and named
   connections stay static and fail closed.

@@ -140,6 +140,9 @@ func TestConnectionFactoryUsesScopedRuntimeAndExplicitPaths(t *testing.T) {
 	if err != nil || result == nil || runtime.launches != 1 {
 		t.Fatalf("runtime not shared by connection: %+v %v", result, err)
 	}
+	if result, err := p.(*openCodeConnection).HostServices().Restart.RestartRuntime(t.Context(), t.TempDir()); err != nil || result == nil || !result.Launched || runtime.launches != 2 {
+		t.Fatalf("connection restart did not relaunch its own runtime: %+v %v launches=%d", result, err, runtime.launches)
+	}
 	scoped, err := platformconnections.NewRuntimeStore(t.Context(), core, c)
 	if err != nil {
 		t.Fatal(err)

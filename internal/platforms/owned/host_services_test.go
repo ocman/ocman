@@ -28,6 +28,9 @@ func (*hostNative) EnsureRuntime(context.Context, string) (*hostsvc.EnsureRuntim
 func (*hostNative) WorktreeName(context.Context, string, string) (string, error) {
 	return "worktree", nil
 }
+func (*hostNative) RestartRuntime(context.Context, string) (*hostsvc.EnsureRuntimeResult, error) {
+	return &hostsvc.EnsureRuntimeResult{Endpoint: "unix://restarted"}, nil
+}
 func (p *hostNative) SetEventHandler(handler func(providerprotocol.Event)) { p.handler = handler }
 func (p *hostNative) WatchEvents(context.Context) error {
 	for _, event := range p.events {
@@ -42,7 +45,7 @@ func TestCanonicalHostCapabilitiesAndProviderEventsSurviveComposition(t *testing
 	a.native = native
 	a.SetMCPAddr("127.0.0.1:1234")
 	services := a.HostServices()
-	if native.addr != "127.0.0.1:1234" || a.RuntimeAvailable() || services.Runtime == nil || services.Namer == nil || services.Hooks == nil || services.Idle == nil {
+	if native.addr != "127.0.0.1:1234" || a.RuntimeAvailable() || services.Runtime == nil || services.Namer == nil || services.Hooks == nil || services.Idle == nil || services.Restart == nil {
 		t.Fatal("host composition lost optional services")
 	}
 	row, err := a.canonical(t.Context(), "native")
@@ -73,7 +76,7 @@ func TestCanonicalHostCapabilitiesAndProviderEventsSurviveComposition(t *testing
 		t.Fatal(err)
 	}
 	services = a.HostServices()
-	if !a.RuntimeAvailable() || services.Runtime != nil || services.Namer != nil || services.Hooks != nil {
+	if !a.RuntimeAvailable() || services.Runtime != nil || services.Namer != nil || services.Hooks != nil || services.Restart != nil {
 		t.Fatal("invented host capability")
 	}
 }

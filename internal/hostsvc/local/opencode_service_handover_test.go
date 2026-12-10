@@ -3,11 +3,15 @@ package local
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/ocruntime"
 	ocv2 "github.com/ocman/ocman/internal/platforms/opencode/apiv2"
+	log "github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 )
 
 const ownServerURL = "http://127.0.0.1:7777"
@@ -23,127 +27,92 @@ func newOwnServerHost(t *testing.T) *serviceHost {
 		t.Fatalf("setup launch: res=%+v err=%v", res, err)
 	}
 	s.setService(&ocv2.Service{URL: serviceURL, PID: 4242, Version: "2.2.7"})
-	s.handoverRetry = 0
 	return s
 }
 
-func (s *serviceHost) setIdle(fn func() (bool, error)) {
-	s.rt.pmu.Lock()
-	defer s.rt.pmu.Unlock()
-	s.rt.idle = func(inst *ocruntime.Instance) (bool, error) {
-		if inst.Endpoint != ownServerURL {
-			return false, errors.New("idle asked about another server")
+func serviceNotices(hook *logtest.Hook) int {
+	n := 0
+	for _, entry := range hook.AllEntries() {
+		if entry.Level == log.WarnLevel && strings.Contains(entry.Message, "/restart-opencode") {
+			n++
 		}
-		return fn()
 	}
+	return n
 }
 
-// Two servers on one database stall each other; a service registered after
-// ocman's own launch must take over once ocman's server is idle.
-func TestIdleOwnServerHandsOverToLaterService(t *testing.T) {
+// OpenCode cannot refuse new turns, so ocman never stops its own server for a
+// later service on its own. It warns, at most once per interval, and keeps it.
+func TestLaterServiceIsReportedNotTakenOver(t *testing.T) {
+	hook := logtest.NewGlobal()
+	t.Cleanup(hook.Reset)
 	s := newOwnServerHost(t)
-	s.setIdle(func() (bool, error) { return true, nil })
-	res, err := s.ensure(t)
-	if err != nil || res.Endpoint != serviceURL || res.Runtime.Kind != ocruntime.KindService {
-		t.Fatalf("res=%+v err=%v; want the background service", res, err)
+	for range 3 {
+		res, err := s.ensure(t)
+		if err != nil || res.Endpoint != ownServerURL || s.rt.stopCount() != 0 || s.rec.last() != "7777" {
+			t.Fatalf("res=%+v err=%v stops=%d published=%q; want the own server kept", res, err, s.rt.stopCount(), s.rec.last())
+		}
 	}
-	if s.rt.stopCount() != 1 || s.store.has(machineRoot()) || s.rec.last() != "49374" || s.rt.launchCount() != 1 {
-		t.Fatalf("stops=%d persisted=%v published=%q launches=%d; want own server stopped, forgotten and the service routed",
-			s.rt.stopCount(), s.store.has(machineRoot()), s.rec.last(), s.rt.launchCount())
+	if got := serviceNotices(hook); got != 1 {
+		t.Fatalf("notices = %d; want one per interval", got)
 	}
-}
-
-func TestPersistedOwnServerHandsOverAfterRestart(t *testing.T) {
-	s := newOwnServerHost(t)
-	s.clearInstance(machineRoot()) // a restarted ocman knows only the persisted row
-	s.setIdle(func() (bool, error) { return true, nil })
-	if res, err := s.ensure(t); err != nil || res.Endpoint != serviceURL || s.rt.stopCount() != 1 {
-		t.Fatalf("res=%+v err=%v stops=%d; want the persisted own server replaced by the service", res, err, s.rt.stopCount())
+	s.mu.Lock()
+	s.serviceNoticeAt = time.Now() // the interval has passed
+	s.mu.Unlock()
+	if _, err := s.ensure(t); err != nil || serviceNotices(hook) != 2 {
+		t.Fatalf("err=%v notices=%d; want another notice after the interval", err, serviceNotices(hook))
 	}
 }
 
-func TestBusyOwnServerIsKeptUntilIdle(t *testing.T) {
-	s := newOwnServerHost(t)
-	idle := false
-	s.setIdle(func() (bool, error) { return idle, nil })
-	if res, err := s.ensure(t); err != nil || res.Endpoint != ownServerURL || s.rt.stopCount() != 0 {
-		t.Fatalf("res=%+v err=%v stops=%d; want the busy own server kept", res, err, s.rt.stopCount())
-	}
-	idle = true
-	if res, err := s.ensure(t); err != nil || res.Endpoint != serviceURL || s.rt.stopCount() != 1 {
-		t.Fatalf("res=%+v err=%v stops=%d; want the handover once idle", res, err, s.rt.stopCount())
-	}
-}
-
-func TestOwnServerKeptWithoutHandoverEvidence(t *testing.T) {
+func TestNoServiceNoticeWithoutUsableService(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		setup func(*serviceHost)
 	}{
-		{"idleness unknown", func(*serviceHost) {}},
-		{"idleness read fails", func(s *serviceHost) {
-			s.setIdle(func() (bool, error) { return false, errors.New("status unavailable") })
-		}},
-		{"service unreachable", func(s *serviceHost) {
-			s.setIdle(func() (bool, error) { t.Error("idleness read for an unusable service"); return true, nil })
-			s.rt.setProbe(serviceURL, ocruntime.ErrProbeUnreachable)
-		}},
-		{"service busy", func(s *serviceHost) {
-			s.setIdle(func() (bool, error) { t.Error("idleness read for an unready service"); return true, nil })
-			s.rt.setProbe(serviceURL, context.DeadlineExceeded)
-		}},
-		{"service gone", func(s *serviceHost) {
-			s.setIdle(func() (bool, error) { return true, nil })
-			s.setService(nil)
-		}},
+		{"service unreachable", func(s *serviceHost) { s.rt.setProbe(serviceURL, ocruntime.ErrProbeUnreachable) }},
+		{"service rejects credentials", func(s *serviceHost) { s.rt.setProbe(serviceURL, errors.New("authentication failed")) }},
+		{"service gone", func(s *serviceHost) { s.setService(nil) }},
+		{"service not used on this database", func(s *serviceHost) { s.deps.OpenCodeService = nil }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			hook := logtest.NewGlobal()
+			t.Cleanup(hook.Reset)
 			s := newOwnServerHost(t)
 			tc.setup(s)
-			res, err := s.ensure(t)
-			if err != nil || res.Endpoint != ownServerURL || s.rt.stopCount() != 0 || s.rec.last() != "7777" {
-				t.Fatalf("res=%+v err=%v stops=%d published=%q; want the own server kept and routed", res, err, s.rt.stopCount(), s.rec.last())
+			if res, err := s.ensure(t); err != nil || res.Endpoint != ownServerURL || s.rt.stopCount() != 0 {
+				t.Fatalf("res=%+v err=%v stops=%d; want the own server kept", res, err, s.rt.stopCount())
+			}
+			if got := serviceNotices(hook); got != 0 {
+				t.Fatalf("notices = %d; want none without a usable service", got)
 			}
 		})
 	}
 }
 
-func TestHandoverPreparationFailureKeepsOwnServer(t *testing.T) {
+// /restart-opencode is the user's switch: it accepts interrupting turns.
+func TestRestartSwitchesOwnServerToLaterService(t *testing.T) {
 	s := newOwnServerHost(t)
-	s.setIdle(func() (bool, error) { return true, nil })
-	s.deps.BeforeReplace = func(context.Context, string, string) error { return errors.New("history unavailable") }
-	res, err := s.ensure(t)
-	if err != nil || res.Endpoint != ownServerURL || s.rt.stopCount() != 0 || s.rec.last() != "7777" {
-		t.Fatalf("res=%+v err=%v stops=%d published=%q; want the own server kept", res, err, s.rt.stopCount(), s.rec.last())
+	res, err := s.RestartProjectOpencode(t.Context(), hostsvc.EnsureProjectOpencodeRequest{})
+	if err != nil || res.Endpoint != serviceURL || res.Runtime.Kind != ocruntime.KindService {
+		t.Fatalf("res=%+v err=%v; want the background service", res, err)
+	}
+	if s.rt.stopCount() != 1 || s.rt.launchCount() != 1 || s.store.has(machineRoot()) || s.rec.last() != "49374" {
+		t.Fatalf("stops=%d launches=%d persisted=%v published=%q; want own server stopped and the service routed",
+			s.rt.stopCount(), s.rt.launchCount(), s.store.has(machineRoot()), s.rec.last())
 	}
 }
 
-// OpenCode cannot refuse new turns, so one admitted while the replacement was
-// prepared must keep the own server running.
-func TestTurnStartedDuringHandoverPreparationKeepsOwnServer(t *testing.T) {
-	s := newOwnServerHost(t)
-	idle := true
-	s.setIdle(func() (bool, error) { return idle, nil })
-	s.deps.BeforeReplace = func(context.Context, string, string) error { idle = false; return nil }
+// A running server stalled on its database answers again within seconds;
+// one timed-out probe must not fail the caller's session start.
+func TestStalledRunningServerIsAwaited(t *testing.T) {
+	s := newServiceHost(t)
+	s.setService(nil)
+	if _, err := s.ensure(t); err != nil {
+		t.Fatal(err)
+	}
+	s.rt.stall(ownServerURL, 3)
 	res, err := s.ensure(t)
-	if err != nil || res.Endpoint != ownServerURL || s.rt.stopCount() != 0 || s.rec.last() != "7777" {
-		t.Fatalf("res=%+v err=%v stops=%d published=%q; want the own server kept for the new turn", res, err, s.rt.stopCount(), s.rec.last())
-	}
-	idle = true
-	if res, err := s.ensure(t); err != nil || res.Endpoint != ownServerURL {
-		t.Fatalf("res=%+v err=%v; want the preparation hook to admit another turn", res, err)
-	}
-	s.deps.BeforeReplace = nil
-	idle = true
-	if res, err := s.ensure(t); err != nil || res.Endpoint != serviceURL || s.rt.stopCount() != 1 {
-		t.Fatalf("res=%+v err=%v stops=%d; want the handover once idle through the stop", res, err, s.rt.stopCount())
-	}
-}
-
-func TestRuntimeWithoutIdleReaderNeverHandsOver(t *testing.T) {
-	h := &Host{runtime: &fakeRuntime{}}
-	if idle, err := h.runtimeIdle(t.Context(), &ocruntime.Instance{}); idle || !errors.Is(err, errors.ErrUnsupported) {
-		t.Fatalf("idle=%v err=%v; want unsupported", idle, err)
+	if err != nil || res.Endpoint != ownServerURL || s.rt.launchCount() != 1 || s.rt.stopCount() != 0 {
+		t.Fatalf("res=%+v err=%v launches=%d stops=%d; want the same server after its stall", res, err, s.rt.launchCount(), s.rt.stopCount())
 	}
 }
 
@@ -174,47 +143,5 @@ func TestRunningProbeBudgetBoundsProbeInFlight(t *testing.T) {
 	}
 	if s.rt.launchCount() != 1 || s.rt.stopCount() != 0 {
 		t.Fatalf("launches=%d stops=%d; want the stalled server kept", s.rt.launchCount(), s.rt.stopCount())
-	}
-}
-
-func TestHandoverStopFailureIsReported(t *testing.T) {
-	s := newOwnServerHost(t)
-	s.setIdle(func() (bool, error) { return true, nil })
-	s.rt.stopErr = errors.New("tmux unavailable")
-	if res, err := s.ensure(t); !errors.Is(err, s.rt.stopErr) || res != nil {
-		t.Fatalf("res=%+v err=%v; want the stop failure", res, err)
-	}
-	if s.rec.last() == "49374" {
-		t.Fatal("service routed while the own server may still run")
-	}
-}
-
-func TestHandoverAttemptsAreThrottled(t *testing.T) {
-	s := newOwnServerHost(t)
-	s.handoverRetry = defaultHandoverRetry
-	reads := 0
-	s.setIdle(func() (bool, error) { reads++; return false, nil })
-	for range 3 {
-		if _, err := s.ensure(t); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if reads != 1 {
-		t.Fatalf("idleness reads = %d; want one per retry interval", reads)
-	}
-}
-
-// A running server stalled on its database answers again within seconds;
-// one timed-out probe must not fail the caller's session start.
-func TestStalledRunningServerIsAwaited(t *testing.T) {
-	s := newServiceHost(t)
-	s.setService(nil)
-	if _, err := s.ensure(t); err != nil {
-		t.Fatal(err)
-	}
-	s.rt.stall(ownServerURL, 3)
-	res, err := s.ensure(t)
-	if err != nil || res.Endpoint != ownServerURL || s.rt.launchCount() != 1 || s.rt.stopCount() != 0 {
-		t.Fatalf("res=%+v err=%v launches=%d stops=%d; want the same server after its stall", res, err, s.rt.launchCount(), s.rt.stopCount())
 	}
 }

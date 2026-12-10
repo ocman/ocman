@@ -105,7 +105,14 @@ func (r *NativeRuntime) Probe(ctx context.Context, inst *Instance) error {
 	if inst == nil || inst.Endpoint == "" {
 		return ErrProbeUnreachable
 	}
-	client := r.probeClient()
+	client := r.httpClient
+	if client == nil {
+		transport := r.auth.Transport(http.DefaultTransport)
+		if r.connection != nil {
+			transport = r.auth.IsolatedTransport(http.DefaultTransport)
+		}
+		client = &http.Client{Timeout: defaultProbeClient.Timeout, Transport: transport}
+	}
 	if err := probeConfig(ctx, client, inst.Endpoint); err != nil {
 		return err
 	}
@@ -113,17 +120,6 @@ func (r *NativeRuntime) Probe(ctx context.Context, inst *Instance) error {
 		return nil
 	}
 	return probeIdentity(ctx, client, inst.Endpoint, inst.RepoRoot)
-}
-
-func (r *NativeRuntime) probeClient() *http.Client {
-	if r.httpClient != nil {
-		return r.httpClient
-	}
-	transport := r.auth.Transport(http.DefaultTransport)
-	if r.connection != nil {
-		transport = r.auth.IsolatedTransport(http.DefaultTransport)
-	}
-	return &http.Client{Timeout: defaultProbeClient.Timeout, Transport: transport}
 }
 
 // Stop kills the owned tmux session. An already-missing session also requires

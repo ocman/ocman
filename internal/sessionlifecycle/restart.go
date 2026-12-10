@@ -37,6 +37,10 @@ func (m *Module) HandleSessionRestartOpencode(w http.ResponseWriter, r *http.Req
 			http.Error(w, "session not found", http.StatusNotFound)
 			return
 		}
+		if restarter := ownRuntimeRestarter(adapter, detail.Session.RemoteID); restarter != nil && !all {
+			m.restartOwnRuntime(w, r, adapter, restarter, detail.Session.Directory, force, confirmed)
+			return
+		}
 		targets, err := m.RestartTargets(r.Context(), detail.Session.Directory, detail.Session.RemoteID, all)
 		if err != nil {
 			httpx.ServerError(w, "listing managed opencode", err)
@@ -46,7 +50,7 @@ func (m *Module) HandleSessionRestartOpencode(w http.ResponseWriter, r *http.Req
 			http.Error(w, "no managed OpenCode instance found", http.StatusNotFound)
 			return
 		}
-		busy, err := m.waitForRestartIdle(r.Context(), targets, force)
+		busy, err := waitForRestartIdle(r.Context(), func(ctx context.Context) ([]string, error) { return m.restartBusySessions(ctx, targets) }, force)
 		if err != nil {
 			httpx.ServerError(w, "checking OpenCode sessions", err)
 			return
@@ -111,9 +115,43 @@ func (m *Module) RestartTargets(ctx context.Context, dir, remoteID string, all b
 	return targets, nil
 }
 
-func (m *Module) waitForRestartIdle(ctx context.Context, targets []RestartTarget, force bool) ([]string, error) {
+// ownRuntimeRestarter returns the runtime a local platform manages itself,
+// such as a platform connection's OpenCode server. The host's managed
+// inventory does not list it.
+func ownRuntimeRestarter(adapter platforms.Platform, remoteID string) hostsvc.RuntimeRestarter {
+	if remoteID != "" && remoteID != "local" {
+		return nil
+	}
+	if provider, ok := adapter.(hostsvc.PlatformServiceProvider); ok {
+		return provider.HostServices().Restart
+	}
+	return nil
+}
+
+// restartOwnRuntime restarts a platform's own runtime once that platform's
+// sessions are idle, with the same force and confirmation rules.
+func (m *Module) restartOwnRuntime(w http.ResponseWriter, r *http.Request, adapter platforms.Platform, restarter hostsvc.RuntimeRestarter, dir string, force, confirmed bool) {
+	busy, err := waitForRestartIdle(r.Context(), func(ctx context.Context) ([]string, error) {
+		return busySessions(ctx, adapter, func(db.Session) bool { return true })
+	}, force)
+	if err != nil {
+		httpx.ServerError(w, "checking OpenCode sessions", err)
+		return
+	}
+	if force && !confirmed && len(busy) > 0 {
+		httpx.WriteJSON(w, map[string]any{"confirmationRequired": true, "busySessions": busy})
+		return
+	}
+	if _, err := restarter.RestartRuntime(r.Context(), dir); err != nil {
+		httpx.ServerError(w, "restarting opencode", err)
+		return
+	}
+	httpx.WriteJSON(w, map[string]any{"restarted": 1})
+}
+
+func waitForRestartIdle(ctx context.Context, busySessions func(context.Context) ([]string, error), force bool) ([]string, error) {
 	for {
-		busy, err := m.restartBusySessions(ctx, targets)
+		busy, err := busySessions(ctx)
 		if err != nil || force || len(busy) == 0 {
 			return busy, err
 		}
@@ -128,25 +166,35 @@ func (m *Module) waitForRestartIdle(ctx context.Context, targets []RestartTarget
 func (m *Module) restartBusySessions(ctx context.Context, targets []RestartTarget) ([]string, error) {
 	var busy []string
 	for _, adapter := range m.d.Platforms() {
-		sessions, err := adapter.Sessions(ctx, "", 0)
-		if err != nil {
-			return nil, err
-		}
-		for _, session := range sessions {
-			if session.Status != db.StatusBusy {
-				continue
-			}
+		ids, err := busySessions(ctx, adapter, func(session db.Session) bool {
 			owner := session.RemoteID
 			if owner == "" {
 				owner = "local"
 			}
 			for _, target := range targets {
-				if target.Host.RemoteID() != owner || (!target.Machine && !SameProject(target.Root, session.Directory)) {
-					continue
+				if target.Host.RemoteID() == owner && (target.Machine || SameProject(target.Root, session.Directory)) {
+					return true
 				}
-				busy = append(busy, session.ID)
-				break
 			}
+			return false
+		})
+		if err != nil {
+			return nil, err
+		}
+		busy = append(busy, ids...)
+	}
+	return busy, nil
+}
+
+func busySessions(ctx context.Context, adapter platforms.Platform, affected func(db.Session) bool) ([]string, error) {
+	sessions, err := adapter.Sessions(ctx, "", 0)
+	if err != nil {
+		return nil, err
+	}
+	var busy []string
+	for _, session := range sessions {
+		if session.Status == db.StatusBusy && affected(session) {
+			busy = append(busy, session.ID)
 		}
 	}
 	return busy, nil

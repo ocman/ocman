@@ -222,11 +222,17 @@ func (p *openCodeConnection) Close() {
 	}
 }
 func (p *openCodeConnection) HostServices() hostsvc.PlatformServices {
-	return hostsvc.PlatformServices{Runtime: p, Namer: p}
+	return hostsvc.PlatformServices{Runtime: p, Namer: p, Restart: p}
 }
 
 func (p *openCodeConnection) EnsureRuntime(ctx context.Context, dir string) (*hostsvc.EnsureRuntimeResult, error) {
 	return p.host.EnsureProjectOpencode(ctx, hostsvc.EnsureProjectOpencodeRequest{ProjectDir: dir})
+}
+
+// RestartRuntime restarts this connection's server. On the shared database a
+// running background service replaces ocman's own server.
+func (p *openCodeConnection) RestartRuntime(ctx context.Context, dir string) (*hostsvc.EnsureRuntimeResult, error) {
+	return p.host.RestartProjectOpencode(ctx, hostsvc.EnsureProjectOpencodeRequest{ProjectDir: dir})
 }
 
 func (p *openCodeConnection) WorktreeName(ctx context.Context, dir, prompt string) (string, error) {

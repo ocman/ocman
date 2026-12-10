@@ -378,12 +378,12 @@ native server and database.
   relaunching it within 30 seconds if it stops. It runs in a tmux session with its own working
   directory under `~/.local/share/ocman/opencode-v2` (one per database, so a different `-db`
   never reuses a server writing another file). A server that is still starting is never
-  killed and replaced. When the service appears after ocman started its own server, ocman
-  switches to the service once its own server runs no turns, checking at most once a minute,
-  because two servers on one database slow each other down. It checks again just before
-  stopping its server and keeps it if a turn started meanwhile. OpenCode cannot refuse new
-  turns, so a turn a client such as the TUI starts in the moment before the stop is still
-  interrupted. Ocman sends the service its own password from
+  killed and replaced. When the service appears after ocman started its own server, two
+  servers share one database and slow each other down. Ocman keeps its server, because
+  OpenCode cannot refuse new turns and stopping it could interrupt one, and logs a warning
+  at most every ten minutes. Run `/restart-opencode` in a session when it is idle to switch
+  to the service; it also restarts a platform connection's own server. Ocman sends the
+  service its own password from
   `~/.config/opencode/service.json`, even when the service registered after ocman started,
   unless you configured a password. A server that stops answering is waited for, up to
   15 seconds in total, before a session start fails.

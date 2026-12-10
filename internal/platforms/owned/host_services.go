@@ -19,7 +19,8 @@ func (a *Adapter) HostServices() hostsvc.PlatformServices {
 	namer, _ := a.native.(hostsvc.WorktreeNamer)
 	hooks, _ := a.native.(hostsvc.PlatformHooks)
 	idle, _ := a.native.(hostsvc.IdleProjectRuntime)
-	return hostsvc.PlatformServices{Runtime: runtime, Namer: namer, Hooks: hooks, Idle: idle}
+	restart, _ := a.native.(hostsvc.RuntimeRestarter)
+	return hostsvc.PlatformServices{Runtime: runtime, Namer: namer, Hooks: hooks, Idle: idle, Restart: restart}
 }
 
 func (a *Adapter) RuntimeAvailable() bool {

@@ -829,6 +829,70 @@ func TestHandleSessionRestartOpencode_ForceNeedsConfirmationWhenBusy(t *testing.
 	}
 }
 
+// restartingPlatform owns its runtime, like a platform connection's OpenCode.
+type restartingPlatform struct {
+	*fakePlatform
+	restarted []string
+}
+
+func (p *restartingPlatform) HostServices() hostsvc.PlatformServices {
+	return hostsvc.PlatformServices{Restart: p}
+}
+
+func (p *restartingPlatform) RestartRuntime(_ context.Context, dir string) (*hostsvc.EnsureRuntimeResult, error) {
+	p.restarted = append(p.restarted, dir)
+	return &hostsvc.EnsureRuntimeResult{}, nil
+}
+
+// A connection's server is not in the host's managed inventory, which may
+// even hold a stale machine row; the restart must reach the connection.
+func TestHandleSessionRestartOpencode_RestartsConnectionRuntime(t *testing.T) {
+	for _, tc := range []struct {
+		name, query string
+		otherBusy   bool
+		wantRestart bool
+		wantBody    string
+	}{
+		{name: "idle connection", wantRestart: true, wantBody: `"restarted":1`},
+		{name: "other platform busy does not block", otherBusy: true, wantRestart: true, wantBody: `"restarted":1`},
+		{name: "busy connection needs confirmation", query: "?force=true", wantBody: "confirmationRequired"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, reg := newSessionsTestServer(t)
+			host := &restartTestHost{managed: []hostsvc.ManagedOpencode{{RepoRoot: "/stale", Machine: true}}}
+			srv.hostRouter = hostsvc.NewRouter(host)
+			status := db.StatusDone
+			if tc.query != "" {
+				status = db.StatusBusy
+			}
+			connection := &restartingPlatform{fakePlatform: &fakePlatform{
+				PlatformID:  "cnx_opencode",
+				SessionList: []db.Session{{ID: "s1", Directory: "/repo", Status: status}},
+				SessionFn: func(string) (*platforms.SessionDetail, error) {
+					return &platforms.SessionDetail{Session: &db.Session{ID: "s1", Directory: "/repo"}}, nil
+				},
+			}}
+			reg.Register(connection)
+			if tc.otherBusy {
+				reg.Register(&fakePlatform{PlatformID: "claudecode", SessionList: []db.Session{{ID: "c1", Directory: "/repo", Status: db.StatusBusy}}})
+			}
+			req := httptest.NewRequest(http.MethodPost, "/api/session/s1/restart-opencode"+tc.query, nil)
+			req.RemoteAddr = "127.0.0.1:1234"
+			rr := httptest.NewRecorder()
+			serveSessionRoute(srv.sessionLifecycleModule().HandleSessionRestartOpencode, rr, req)
+			if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), tc.wantBody) {
+				t.Fatalf("status=%d body=%s; want %s", rr.Code, rr.Body.String(), tc.wantBody)
+			}
+			if len(host.restarted) != 0 {
+				t.Fatalf("host restarted %v; want only the connection's runtime", host.restarted)
+			}
+			if got := len(connection.restarted) == 1 && connection.restarted[0] == "/repo"; got != tc.wantRestart {
+				t.Fatalf("connection restarted %v; want restart=%v", connection.restarted, tc.wantRestart)
+			}
+		})
+	}
+}
+
 func TestHandleSessionRestartOpencode_AllIncludesConnectedRemoteHosts(t *testing.T) {
 	srv, reg := newSessionsTestServer(t)
 	local := &restartTestHost{managed: []hostsvc.ManagedOpencode{{RepoRoot: "/local"}}}

@@ -94,10 +94,8 @@ func (h *Host) ensureLocked(ctx context.Context, repoRoot string) (*hostsvc.Ensu
 		h.setInstance(repoRoot, inst)
 		probeErr := h.probeRunning(ctx, inst)
 		if probeErr == nil {
-			if h.serviceHandoverReady(ctx, repoRoot, inst) {
-				return h.handOverToService(ctx, repoRoot, inst)
-			}
 			h.authorizeInstance(repoRoot, inst)
+			h.noteServiceAlongside(ctx, repoRoot, inst)
 			return &hostsvc.EnsureRuntimeResult{Endpoint: inst.Endpoint, RepoRoot: repoRoot, Runtime: *inst}, nil
 		}
 		if isService(inst) {

@@ -1216,12 +1216,13 @@ flowchart TD
   the default database. Ocman authenticates it using the service configuration's
   password unless credentials were explicitly configured. Authentication rejection
   returns an error without launching a competing server; a busy service is awaited.
-  The service is never persisted, stopped or restarted by ocman. A server ocman
-  launched before the service registered is replaced by it once the runtime's
-  `IdleReader` reports no running turns, at most one check a minute, and again
-  after replacement preparation. OpenCode has no admission fence, so the last
-  check narrows, but cannot close, the window for an external client's turn.
-  Without configured credentials, `ocapi.Auth.WithRegisteredService` sends the
+  The service is never persisted, stopped or restarted by ocman. A healthy
+  server ocman launched before the service registered is kept, because OpenCode
+  has no admission fence and an automatic stop could interrupt a turn; the host
+  logs a throttled warning and `/restart-opencode` switches to the service.
+  Platforms that own their runtime, such as platform connections, expose
+  `hostsvc.RuntimeRestarter`, which that command uses for local sessions
+  instead of the host's managed inventory. Without configured credentials, `ocapi.Auth.WithRegisteredService` sends the
   registration's endpoint its own password per request and every other server
   ocman's, so a late service is authenticated without rebuilding clients.
   The local Host probes the machine runtime at startup and every minute, with
