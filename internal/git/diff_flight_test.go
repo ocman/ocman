@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 )
@@ -24,42 +23,59 @@ func initFlightRepo(t *testing.T) string {
 
 func TestDiffCacheSingleflightCallerCancellationDoesNotCancelPeer(t *testing.T) {
 	dir := initFlightRepo(t)
-	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("hello\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// Clear any cached entry for dir.
 	diffCacheMu.Lock()
 	delete(diffCacheStorage, dir)
 	diffCacheMu.Unlock()
 
-	var cache diffCache
-	ctxCanceled, cancel := context.WithCancel(t.Context())
-	cancel()
-
-	// Caller 1 starts a flight with an already-canceled context; caller 2
-	// with a live context joins or runs and must succeed.
-	var (
-		wg      sync.WaitGroup
-		err1    error
-		diff2   *Diff
-		err2    error
-	)
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		_, err1 = cache.get(ctxCanceled, dir, false)
-	}()
-	go func() {
-		defer wg.Done()
-		diff2, err2 = cache.get(t.Context(), dir, false)
-	}()
-	wg.Wait()
-
-	if err1 != nil && !errors.Is(err1, context.Canceled) {
-		t.Fatalf("caller 1 unexpected error: %v", err1)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	calls := 0
+	prev := runDiffFn
+	runDiffFn = func(ctx context.Context, target string) (*Diff, error) {
+		calls++
+		close(started)
+		<-release
+		return &Diff{Repo: target, Branch: "main", Files: []DiffFile{}}, nil
 	}
-	if err2 != nil || diff2 == nil {
-		t.Fatalf("caller 2 failed: diff=%v err=%v", diff2, err2)
+	t.Cleanup(func() { runDiffFn = prev })
+
+	var cache diffCache
+	ctx1, cancel1 := context.WithCancel(t.Context())
+	defer cancel1()
+
+	err1Ch := make(chan error, 1)
+	go func() {
+		_, err := cache.get(ctx1, dir, false)
+		err1Ch <- err
+	}()
+	// Wait until caller 1 is executing inside the singleflight.
+	<-started
+
+	// Caller 2 joins the same in-flight computation.
+	type res2 struct {
+		diff *Diff
+		err  error
+	}
+	res2Ch := make(chan res2, 1)
+	go func() {
+		d, err := cache.get(t.Context(), dir, false)
+		res2Ch <- res2{diff: d, err: err}
+	}()
+
+	// Cancel caller 1 while the shared computation is still blocked; caller 1
+	// must exit immediately with context.Canceled without canceling caller 2.
+	cancel1()
+	if err1 := <-err1Ch; !errors.Is(err1, context.Canceled) {
+		t.Fatalf("caller 1 err = %v, want context.Canceled", err1)
+	}
+
+	close(release)
+	r2 := <-res2Ch
+	if r2.err != nil || r2.diff == nil || r2.diff.Repo != dir {
+		t.Fatalf("caller 2 failed: diff=%v err=%v", r2.diff, r2.err)
+	}
+	if calls != 1 {
+		t.Fatalf("runDiffFn calls = %d, want 1 shared flight", calls)
 	}
 }
 

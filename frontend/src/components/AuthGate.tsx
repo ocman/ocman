@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useAuthStore } from '../lib/authStore';
 import { lazyComponent } from './lazyComponent';
@@ -17,16 +17,33 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const bootstrap = useAuthStore((s) => s.bootstrap);
   const [timedOut, setTimedOut] = useState(false);
 
-  useEffect(() => {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const probe = async (reuseStartup: boolean) => {
-      const confirmed = await bootstrap(reuseStartup ? { reuseStartup: true } : undefined);
-      if (!stopped && !confirmed) timer = setTimeout(() => void probe(false), 2_000);
-    };
-    void probe(true);
-    return () => { stopped = true; clearTimeout(timer); };
+  // Single retry owner shared by initial mount, automatic backoff, and manual
+  // Retry clicks so a failed forced retry still schedules automatic recovery.
+  const stoppedRef = useRef(false);
+  const attemptRef = useRef(0);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const runProbe = useCallback(function probe(options?: { force?: boolean; reuseStartup?: boolean }) {
+    clearTimeout(timerRef.current);
+    timerRef.current = undefined;
+    const attempt = ++attemptRef.current;
+    void bootstrap(options).then((confirmed) => {
+      if (stoppedRef.current || attempt !== attemptRef.current || confirmed) return;
+      timerRef.current = setTimeout(() => {
+        probe();
+      }, 2_000);
+    });
   }, [bootstrap]);
+
+  useEffect(() => {
+    stoppedRef.current = false;
+    runProbe({ reuseStartup: true });
+    return () => {
+      stoppedRef.current = true;
+      clearTimeout(timerRef.current);
+      timerRef.current = undefined;
+    };
+  }, [runProbe]);
 
   useEffect(() => {
     if (!checking) return;
@@ -35,7 +52,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [checking]);
 
   if (checking) {
-    if (timedOut) return <BackendStatusBanner force onRetry={() => void bootstrap({ force: true })} />;
+    if (timedOut) return <BackendStatusBanner force onRetry={() => runProbe({ force: true })} />;
     return <LoadingState className={styles.checking}>Checking authentication…</LoadingState>;
   }
   if (authRequired && !authenticated) return <Login />;

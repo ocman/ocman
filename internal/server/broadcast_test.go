@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -301,5 +302,83 @@ func TestBroadcastHubConcurrentPublicationsKeepOneOrder(t *testing.T) {
 		}
 		unsubA()
 		unsubB()
+	}
+}
+
+type recordingBroadcastWriter struct {
+	*httptest.ResponseRecorder
+	writes  []string
+	flushes int
+	failAt  int
+	onFlush func(writes []string)
+}
+
+func (r *recordingBroadcastWriter) Write(p []byte) (int, error) {
+	if r.failAt > 0 && len(r.writes)+1 >= r.failAt {
+		return 0, errors.New("write failed")
+	}
+	r.writes = append(r.writes, string(p))
+	return r.ResponseRecorder.Write(p)
+}
+
+func (r *recordingBroadcastWriter) Flush() {
+	r.flushes++
+	r.ResponseRecorder.Flush()
+	if r.onFlush != nil {
+		r.onFlush(r.writes)
+	}
+}
+
+func TestHandleGlobalEventsBatchesWakeEventsInSingleFlush(t *testing.T) {
+	srv := &Server{broadcastHub: newBroadcastHub()}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	watchdog := time.AfterFunc(2*time.Second, cancel)
+	defer watchdog.Stop()
+
+	initialStarted := make(chan struct{})
+	releaseInitial := make(chan struct{})
+	var once sync.Once
+	rec := &recordingBroadcastWriter{
+		ResponseRecorder: httptest.NewRecorder(),
+		onFlush: func(writes []string) {
+			once.Do(func() {
+				close(initialStarted)
+				<-releaseInitial
+			})
+			if strings.Contains(writes[len(writes)-1], `"n":19`) {
+				cancel()
+			}
+		},
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		srv.handleGlobalEvents(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/events", nil))
+	}()
+	<-initialStarted
+
+	// While the handler is paused in the initial flush, overflow the 16-slot
+	// channel buffer with coalesced events so sub.wake is signaled with both
+	// buffered and parked events ready for takeBatch().
+	for i := range 20 {
+		srv.broadcastGlobalEvent("ocman.queue.updated", fmt.Appendf(nil, `{"sessionID":"s1","n":%d}`, i))
+	}
+	close(releaseInitial)
+	<-done
+
+	var batchWrite string
+	for _, w := range rec.writes[1:] {
+		if strings.Contains(w, `"n":19`) {
+			batchWrite = w
+			break
+		}
+	}
+	if batchWrite == "" {
+		t.Fatalf("never received final parked event; writes=%d", len(rec.writes))
+	}
+	if strings.Count(batchWrite, "event: ocman.queue.updated\n") < 2 {
+		t.Fatalf("expected multiple wake events in one write, got:\n%s", batchWrite)
 	}
 }

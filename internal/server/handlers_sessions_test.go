@@ -499,6 +499,11 @@ func TestHandleSession_TagsFactoryAttempt(t *testing.T) {
 	if body := get(); !strings.Contains(body, `"factoryAttemptId":"`+attempt.ID+`"`) {
 		t.Fatalf("tagged session body = %s", body)
 	}
+	rrPeek := httptest.NewRecorder()
+	serveSessionRoute(srv.handleSession, rrPeek, httptest.NewRequest(http.MethodGet, "/api/session/s1?peek=1", nil))
+	if rrPeek.Code != http.StatusOK || !strings.Contains(rrPeek.Body.String(), `"factoryAttemptId":"`+attempt.ID+`"`) {
+		t.Fatalf("peek tagged session (%d) body = %s", rrPeek.Code, rrPeek.Body.String())
+	}
 }
 
 func TestHandleSession_FactoryTagLookupFailure(t *testing.T) {

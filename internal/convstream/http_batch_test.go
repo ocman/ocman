@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ocman/ocman/internal/convevents"
 )
 
 type recordingSSEWriter struct {
@@ -15,6 +17,7 @@ type recordingSSEWriter struct {
 	writes  []string
 	flushes int
 	failAt  int
+	onFlush func(writes []string)
 }
 
 func (r *recordingSSEWriter) Write(p []byte) (int, error) {
@@ -28,11 +31,16 @@ func (r *recordingSSEWriter) Write(p []byte) (int, error) {
 func (r *recordingSSEWriter) Flush() {
 	r.flushes++
 	r.ResponseRecorder.Flush()
+	if r.onFlush != nil {
+		r.onFlush(r.writes)
+	}
 }
 
-func TestSSEOutPumpBatchesReplayAndBoundsChunkSize(t *testing.T) {
+func TestSSEOutPumpBatchesReplayAndLiveBurstDeterministically(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	watchdog := time.AfterFunc(2*time.Second, cancel)
+	defer watchdog.Stop()
 
 	// Build replay frames that exceed maxSSEBatchBytes so replay splits into
 	// multiple bounded writes instead of one giant write.
@@ -48,13 +56,15 @@ func TestSSEOutPumpBatchesReplayAndBoundsChunkSize(t *testing.T) {
 	sub.ch <- frameMsg{seq: 5, frame: []byte("event: oce\ndata: live2\n\n")}
 	sub.ch <- frameMsg{seq: 6, frame: []byte("event: oce\ndata: live3\n\n")}
 
-	rec := &recordingSSEWriter{ResponseRecorder: httptest.NewRecorder()}
+	rec := &recordingSSEWriter{
+		ResponseRecorder: httptest.NewRecorder(),
+		onFlush: func(writes []string) {
+			if strings.Contains(writes[len(writes)-1], "live3") {
+				cancel()
+			}
+		},
+	}
 	out := &sseOut{w: rec, rc: http.NewResponseController(rec)}
-	go func() {
-		// Wait briefly for replay + live burst to flush, then stop pump.
-		time.Sleep(25 * time.Millisecond)
-		cancel()
-	}()
 	out.pump(ctx, sub, make(chan time.Time))
 
 	// Replay: hello+bigFrame (~40 KiB) in write 1, second bigFrame (~40 KiB) in write 2,
@@ -70,6 +80,90 @@ func TestSSEOutPumpBatchesReplayAndBoundsChunkSize(t *testing.T) {
 	}
 	if !strings.Contains(rec.writes[2], "live1") || !strings.Contains(rec.writes[2], "live3") {
 		t.Fatalf("expected live burst in single batch write, got %q", rec.writes[2])
+	}
+}
+
+func TestSSEOutPumpSplitsLiveBurstAtByteLimit(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	watchdog := time.AfterFunc(2*time.Second, cancel)
+	defer watchdog.Stop()
+
+	big1 := []byte("event: oce\ndata: B1-" + strings.Repeat("a", 40<<10) + "\n\n")
+	big2 := []byte("event: oce\ndata: B2-" + strings.Repeat("b", 40<<10) + "\n\n")
+	big3 := []byte("event: oce\ndata: B3-" + strings.Repeat("c", 10<<10) + "\n\n")
+	sub := &Subscription{
+		Hello: frameMsg{seq: 1, frame: []byte("event: oce\ndata: hello\n\n")},
+		ch:    make(chan frameMsg, 4),
+		done:  make(chan struct{}),
+	}
+	sub.ch <- frameMsg{seq: 2, frame: big1}
+	sub.ch <- frameMsg{seq: 3, frame: big2}
+	sub.ch <- frameMsg{seq: 4, frame: big3}
+
+	rec := &recordingSSEWriter{
+		ResponseRecorder: httptest.NewRecorder(),
+		onFlush: func(writes []string) {
+			if strings.Contains(writes[len(writes)-1], "B3-") {
+				cancel()
+			}
+		},
+	}
+	out := &sseOut{w: rec, rc: http.NewResponseController(rec)}
+	out.pump(ctx, sub, make(chan time.Time))
+
+	// Write 1: hello; Write 2: B1+B2 (~80 KiB hits >= 64 KiB cap and stops drain); Write 3: B3.
+	if len(rec.writes) != 3 || rec.flushes != 3 {
+		t.Fatalf("writes=%d flushes=%d, want 3", len(rec.writes), rec.flushes)
+	}
+	if !strings.Contains(rec.writes[1], "B1-") || !strings.Contains(rec.writes[1], "B2-") || strings.Contains(rec.writes[1], "B3-") {
+		t.Fatalf("expected B1+B2 in write 2 and B3 deferred to write 3")
+	}
+	if !strings.Contains(rec.writes[2], "B3-") {
+		t.Fatalf("expected B3 in write 3")
+	}
+}
+
+func TestSSEOutPumpSplitsRestartDrainAtByteLimitAndHandlesFailure(t *testing.T) {
+	big1 := []byte("event: oce\ndata: R1-" + strings.Repeat("x", 40<<10) + "\n\n")
+	big2 := []byte("event: oce\ndata: R2-" + strings.Repeat("y", 40<<10) + "\n\n")
+
+	makeSub := func() *Subscription {
+		done := make(chan struct{})
+		close(done)
+		sub := &Subscription{
+			Epoch:  "ep1",
+			Hello:  frameMsg{seq: 1, frame: []byte("event: oce\ndata: hello\n\n")},
+			ch:     make(chan frameMsg, 2),
+			done:   done,
+			reason: convevents.ResetSourceRestarted,
+			s:      &session{hub: NewHub(Options{})},
+		}
+		sub.ch <- frameMsg{seq: 2, frame: big1}
+		sub.ch <- frameMsg{seq: 3, frame: big2}
+		return sub
+	}
+
+	// Success path: hello (write 1), R1 (write 2), R2 + stream.reset (write 3).
+	rec := &recordingSSEWriter{ResponseRecorder: httptest.NewRecorder()}
+	out := &sseOut{w: rec, rc: http.NewResponseController(rec)}
+	reason, ok := out.pump(t.Context(), makeSub(), make(chan time.Time))
+	if !ok || reason != convevents.ResetSourceRestarted {
+		t.Fatalf("pump = (%q, %v), want (%q, true)", reason, ok, convevents.ResetSourceRestarted)
+	}
+	if len(rec.writes) != 3 || rec.flushes != 3 {
+		t.Fatalf("writes=%d flushes=%d, want 3", len(rec.writes), rec.flushes)
+	}
+	if !strings.Contains(rec.writes[1], "R1-") || !strings.Contains(rec.writes[2], "R2-") || !strings.Contains(rec.writes[2], convevents.ResetSourceRestarted) {
+		t.Fatalf("unexpected restart drain grouping/order")
+	}
+
+	// Intermediate write failure during restart drain stops cleanly.
+	failRec := &recordingSSEWriter{ResponseRecorder: httptest.NewRecorder(), failAt: 2}
+	failOut := &sseOut{w: failRec, rc: http.NewResponseController(failRec)}
+	reason, ok = failOut.pump(t.Context(), makeSub(), make(chan time.Time))
+	if ok || reason != "" {
+		t.Fatalf("expected failure return on intermediate write error, got (%q, %v)", reason, ok)
 	}
 }
 

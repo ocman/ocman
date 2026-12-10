@@ -103,9 +103,11 @@ type diffCache struct {
 	flight singleflight.Group
 }
 
+var runDiffFn = runDiff
+
 func (d *diffCache) get(ctx context.Context, dir string, force bool) (*Diff, error) {
 	if force {
-		out, err := runDiff(ctx, dir)
+		out, err := runDiffFn(ctx, dir)
 		if err != nil {
 			return nil, err
 		}
@@ -123,7 +125,7 @@ func (d *diffCache) get(ctx context.Context, dir string, force bool) (*Diff, err
 		}
 		// Decouple from a single caller's cancellation so one aborted request
 		// doesn't fail other waiters sharing the flight; runDiff enforces its own timeout.
-		out, err := runDiff(context.WithoutCancel(ctx), dir)
+		out, err := runDiffFn(context.WithoutCancel(ctx), dir)
 		if err != nil {
 			return nil, err
 		}
