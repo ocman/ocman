@@ -71,6 +71,34 @@ describe('owner connection settings', () => {
     expect(screen.queryByText('Owner offline')).not.toBeInTheDocument();
   });
 
+  it('keeps tracking a saved connection when Check setup sees startup before inventory does', async () => {
+    const connection = { id: 'cnx_work', kind: 'codex', name: 'Work', configuration: 'existing', directory: '/owner/default', isDefault: false, status: 'ready' };
+    let checked = false;
+    let disconnected = false;
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      expect(url).toContain('remoteId=box');
+      if (url.includes('/check')) {
+        expect(JSON.parse(String(init?.body))).toEqual({ id: connection.id });
+        checked = true;
+        disconnected = true;
+        return json({ status: 'starting', checks: [] });
+      }
+      if (url.includes('/startup')) return json([]);
+      if (disconnected) {
+        disconnected = false;
+        return new Response('Owner offline', { status: 503 });
+      }
+      return json({ ...inventory, connections: [{ ...connection, enabled: checked }] });
+    });
+    vi.stubGlobal('fetch', fetch);
+    mount('box');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit Work' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Check setup' }));
+    expect(await screen.findByText('Ready', {}, { timeout: 1500 })).toBeVisible();
+    expect(fetch).toHaveBeenCalledWith('/api/platform-connections/startup?remoteId=box', expect.anything());
+  });
+
   it('renames, sets the default, toggles intent and removes only the explicitly selected account', async () => {
     const connection = { id: 'cnx_work', kind: 'codex', name: 'Work', configuration: 'existing', directory: '/owner/default', enabled: true, isDefault: false, status: 'ready' };
     let rows = [connection];

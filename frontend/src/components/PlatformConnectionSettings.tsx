@@ -110,7 +110,7 @@ export function OwnerConnectionSettings({ owner }: { owner: string }) {
     const result = await readJSON<ConnectionCheck>(response);
     if (value.reservationId && result.reservationId !== value.reservationId) throw new Error('The owner returned a different setup reservation. Your original setup is kept.');
     if (result.reservationId) remember({ ...input, reservationId: result.reservationId });
-    if (result.status === 'starting') void query.refetch();
+    if (result.status === 'starting') void load(true);
     return result;
   }
   async function update(id: string, body: { enabled: boolean } | { default: true }) {
