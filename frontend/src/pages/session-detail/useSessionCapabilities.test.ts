@@ -4,10 +4,11 @@
 // even though the session identity did not change — that's what makes
 // a restarted OpenCode instance's config show up in the pickers.
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useSessionCapabilities } from './useSessionCapabilities';
 import { api } from '../../lib/api';
+import { queryClient } from '../../lib/queryClient';
 import {
   clearModelCatalogCache, mergeWithCatalog, readModelCatalog, writeModelCatalog,
 } from '../../lib/modelCatalogCache';
@@ -30,6 +31,11 @@ vi.mock('../../lib/api', () => ({
     removeFavorite: vi.fn().mockResolvedValue(undefined),
   },
 }));
+
+beforeEach(() => {
+  queryClient.removeQueries({ queryKey: ['session-agents'] });
+  queryClient.removeQueries({ queryKey: ['session-models'] });
+});
 
 describe('useSessionCapabilities.reloadCapabilities', () => {
   it('re-fetches agents and models', async () => {
@@ -65,24 +71,33 @@ describe('useSessionCapabilities.reloadCapabilities', () => {
     expect(result.current.modelEntries[0].isFavorite).toBe(false);
   });
 
-  it('fetches models once a session loads and again only when it goes live', async () => {
+  it('fetches models once a session loads, again when it goes live, and reuses the [platform, directory] cache across sessions', async () => {
     vi.mocked(api.sessionModels).mockClear();
+    vi.mocked(api.agents).mockClear();
     const { rerender } = renderHook(
-      (props: { id: string; live: boolean; loaded: boolean }) => useSessionCapabilities({
-        id: props.id, platform: 'opencode', liveConnection: props.live, directory: '/repo', sessionLoaded: props.loaded,
+      (props: { id: string; live: boolean; loaded: boolean; dir?: string }) => useSessionCapabilities({
+        id: props.id, platform: 'opencode', liveConnection: props.live, directory: props.dir ?? '/repo', sessionLoaded: props.loaded,
       }),
-      { initialProps: { id: 'a', live: false, loaded: false } },
+      { initialProps: { id: 'a', live: false, loaded: false, dir: '/repo' } },
     );
     const calls = () => vi.mocked(api.sessionModels).mock.calls.map((c) => c[0]);
     expect(calls()).toEqual([]);
-    rerender({ id: 'a', live: false, loaded: true });
-    rerender({ id: 'a', live: false, loaded: true });
-    expect(calls()).toEqual(['a']);
-    rerender({ id: 'a', live: true, loaded: true });
-    rerender({ id: 'a', live: false, loaded: true });
+    rerender({ id: 'a', live: false, loaded: true, dir: '/repo' });
+    rerender({ id: 'a', live: false, loaded: true, dir: '/repo' });
+    await waitFor(() => expect(calls()).toEqual(['a']));
+    rerender({ id: 'a', live: true, loaded: true, dir: '/repo' });
+    rerender({ id: 'a', live: false, loaded: true, dir: '/repo' });
+    await waitFor(() => expect(calls()).toEqual(['a', 'a']));
+    await waitFor(() => expect(vi.mocked(api.agents)).toHaveBeenCalledTimes(1));
+    // Switching to another session in the same [platform, directory] hits the
+    // TanStack Query cache for both agents and session-models.
+    rerender({ id: 'b', live: true, loaded: true, dir: '/repo' });
     expect(calls()).toEqual(['a', 'a']);
-    rerender({ id: 'b', live: true, loaded: true });
-    expect(calls()).toEqual(['a', 'a', 'b']);
+    expect(vi.mocked(api.agents)).toHaveBeenCalledTimes(1);
+    // Switching to a different directory fetches fresh models and agents.
+    rerender({ id: 'b', live: true, loaded: true, dir: '/other' });
+    await waitFor(() => expect(calls()).toEqual(['a', 'a', 'b']));
+    await waitFor(() => expect(vi.mocked(api.agents)).toHaveBeenCalledTimes(2));
   });
 
   it('drops the previous session catalog when the route changes before the next loads', async () => {

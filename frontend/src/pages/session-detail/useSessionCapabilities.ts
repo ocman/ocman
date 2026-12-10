@@ -1,9 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import type { AgentInfo, SessionModelEntry } from '../../lib/api';
 import { NEW_SESSION_ID } from '../../lib/newSessionPath';
+import { queryClient as appQueryClient } from '../../lib/queryClient';
 import { useModelCatalog } from './useModelCatalog';
+
+const SESSION_AGENTS_STALE_MS = 60_000;
+const EMPTY_AGENTS: AgentInfo[] = [];
+
+export function sessionAgentsQueryKey(platform: string | undefined, directory: string | undefined) {
+  return ['session-agents', platform ?? '', directory ?? ''] as const;
+}
 
 export interface UseSessionCapabilitiesOptions {
   /** Active session id from the URL. */
@@ -80,11 +89,6 @@ export function useSessionCapabilities({
   const [selectedModel, setSelectedModel] = useState('');
   const [selectedAgent, setSelectedAgent] = useState('');
   const [selectedReasoning, setSelectedReasoning] = useState('');
-  const [agents, setAgents] = useState<AgentInfo[]>([]);
-  const [agentsLoaded, setAgentsLoaded] = useState(false);
-  // Bumped to force a re-fetch of the agent catalog when nothing in
-  // the session identity changed (e.g. after an OpenCode restart).
-  const [reloadNonce, setReloadNonce] = useState(0);
 
   // Ref-mirror for callers that must read portAvailable without
   // re-running on every change (palette commands, SSE handler).
@@ -102,47 +106,25 @@ export function useSessionCapabilities({
     setPortAvailable(liveConnection);
   }, [id, liveConnection]);
 
-  // Fetch the platform's composer-agent catalog. Platforms without
-  // an agent catalog return an empty list, leaving agentColor to
-  // fall back to its deterministic defaults. The synchronous
-  // setAgents/setAgentsLoaded calls in the early-return branches
-  // mirror the pre-extraction behaviour: they fire once per
-  // session-change, not on every render.
-  /* eslint-disable react-hooks/set-state-in-effect */
-  useEffect(() => {
-    if (!directory) {
-      setAgents([]);
-      setAgentsLoaded(false);
-      return;
-    }
-    if (!portAvailable) {
-      // No live instance to query — fallback colours are all we'll
-      // get, mark loaded so UI can apply them without flicker.
-      setAgents([]);
-      setAgentsLoaded(true);
-      return;
-    }
-    if (!id) {
-      setAgents([]);
-      setAgentsLoaded(true);
-      return;
-    }
-    setAgentsLoaded(false);
-    const controller = new AbortController();
-    api.agents(id, controller.signal, platform)
-      .then((list) => {
-        if (controller.signal.aborted) return;
-        setAgents(list || []);
-        setAgentsLoaded(true);
-      })
-      .catch((e) => {
-        if (e instanceof DOMException && e.name === 'AbortError') return;
-        setAgents([]);
-        setAgentsLoaded(true);
-      });
-    return () => controller.abort();
-  }, [id, directory, platform, portAvailable, reloadNonce]);
-  /* eslint-enable react-hooks/set-state-in-effect */
+  // Cache the platform's composer-agent catalog in TanStack Query keyed by
+  // [platform, directory] so switching between sessions in the same repo
+  // reuses it without re-fetching.
+  const canFetchAgents = Boolean(directory && portAvailable && id);
+  const agentsKey = sessionAgentsQueryKey(platform, directory);
+  const agentsQuery = useQuery<AgentInfo[]>({
+    queryKey: agentsKey,
+    queryFn: async ({ signal }) => (await api.agents(id!, signal, platform)) || [],
+    enabled: canFetchAgents,
+    staleTime: SESSION_AGENTS_STALE_MS,
+    retry: false,
+  }, appQueryClient);
+
+  const agents = canFetchAgents ? (agentsQuery.data ?? EMPTY_AGENTS) : EMPTY_AGENTS;
+  const agentsLoaded = !directory
+    ? false
+    : !portAvailable || !id
+      ? true
+      : !agentsQuery.isPending || agentsQuery.isError;
 
   // Fetch the session-scoped model list once the session has loaded,
   // and once more if OpenCode becomes reachable afterwards so the
@@ -168,13 +150,13 @@ export function useSessionCapabilities({
     last?.controller.abort();
     const controller = new AbortController();
     modelsFetchRef.current = { id, platform, directory, live, controller };
-    refreshModels(controller.signal);
+    refreshModels(controller.signal, { live });
   }, [id, platform, directory, live, sessionLoaded, refreshModels]);
 
-  const reloadCapabilities = () => {
-    setReloadNonce((n) => n + 1);
-    refreshModels();
-  };
+  const reloadCapabilities = useCallback(() => {
+    void appQueryClient.invalidateQueries({ queryKey: sessionAgentsQueryKey(platform, directory) });
+    refreshModels(undefined, { force: true, live });
+  }, [platform, directory, refreshModels, live]);
 
   return {
     portAvailable,

@@ -29,6 +29,7 @@ vi.mock('../lib/uiStore', () => ({
 }));
 
 import { OcmanRuntimeProvider } from './OcmanRuntimeProvider';
+import { MarkdownContent } from './assistant/MarkdownText';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -60,7 +61,7 @@ describe('A2UI action delivery', () => {
 });
 
 describe('OcmanRuntimeProvider reasoning timer', () => {
-  it('updates active reasoning elapsed time without SSE events', () => {
+  it('updates active reasoning elapsed time in a leaf component without rebuilding the runtime store', () => {
     vi.useFakeTimers();
     vi.setSystemTime(8800);
     const messages: Message[] = [{
@@ -81,9 +82,14 @@ describe('OcmanRuntimeProvider reasoning timer', () => {
         <div />
       </OcmanRuntimeProvider>,
     );
-    expect(runtimeMessages[0].content).toBe('> **Thinking:** working · 7.8s');
+    const initialMessages = runtimeMessages;
+    expect(initialMessages[0].content).toBe('> **Thinking:** working · @since:1000');
+
+    const { container } = render(<MarkdownContent text={initialMessages[0].content as string} />);
+    expect(container.querySelector('.oc-reasoning-duration')).toHaveTextContent('· 7.8s');
 
     act(() => vi.advanceTimersByTime(1000));
-    expect(runtimeMessages[0].content).toBe('> **Thinking:** working · 8.8s');
+    expect(runtimeMessages).toBe(initialMessages);
+    expect(container.querySelector('.oc-reasoning-duration')).toHaveTextContent('· 8.8s');
   });
 });

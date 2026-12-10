@@ -19,7 +19,9 @@ func (p *remotePlatform) SessionInventory(ctx context.Context, directory string)
 	}
 	response, err := client.Sessions(ctx, &pb.SessionsReq{Platform: p.base, Dir: directory})
 	if err != nil {
-		p.conn.markOffline()
+		if !isCallerContextError(ctx, err) {
+			p.conn.markOffline()
+		}
 		return nil, err
 	}
 	var rows []db.Session

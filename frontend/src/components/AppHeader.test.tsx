@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { HeaderContext, type HeaderInfo } from '../lib/headerContext';
+import { HeaderValueContext, type HeaderInfo } from '../lib/headerContext';
 import { AppHeader } from './AppHeader';
 
 const inventory = vi.hoisted(() => ({ projects: [] as { directory: string; remoteId?: string; remoteName?: string }[] }));
@@ -60,9 +60,9 @@ it.each([
   const onOpenNav = vi.fn();
   render(
     <MemoryRouter initialEntries={[path]}>
-      <HeaderContext.Provider value={{ info, setInfo: vi.fn() }}>
+      <HeaderValueContext.Provider value={info}>
         <AppHeader onOpenNav={onOpenNav} />
-      </HeaderContext.Provider>
+      </HeaderValueContext.Provider>
     </MemoryRouter>,
   );
   expect(screen.getByRole('banner')).toHaveClass('app-header');
@@ -79,9 +79,9 @@ it.each([false, true])('shows matching session metadata, with optional platform 
   };
   const { container } = render(
     <MemoryRouter initialEntries={['/session/session%20one']}>
-      <HeaderContext.Provider value={{ info, setInfo: vi.fn() }}>
+      <HeaderValueContext.Provider value={info}>
         <AppHeader onOpenNav={vi.fn()} />
-      </HeaderContext.Provider>
+      </HeaderValueContext.Provider>
     </MemoryRouter>,
   );
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Working session');

@@ -408,6 +408,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
     pendingPermission,
     pendingQuestion,
     clearPrompt,
+    restorePermission: setPendingPermission,
+    restoreQuestion: setPendingQuestion,
   });
 
   // Auto-approve enabled/disabled state. The actual judge runs server-side;

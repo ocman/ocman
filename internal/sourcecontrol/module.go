@@ -92,7 +92,7 @@ func (m *Module) load(ctx context.Context) error {
 	}
 	clients := map[string]Discovered{}
 	if m.d.DB != nil {
-		rows, err := m.d.DB.SQL().QueryContext(ctx, `SELECT host, provider, token FROM source_control_credential`)
+		rows, err := m.d.DB.ReadOnlySQL().QueryContext(ctx, `SELECT host, provider, token FROM source_control_credential`)
 		if err != nil {
 			return err
 		}

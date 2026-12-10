@@ -76,7 +76,7 @@ func (m *Module) handleSubscriptionUsageHistory(w http.ResponseWriter, r *http.R
 		http.Error(w, "subscription history unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	history, err := readSubscriptionUsageHistory(r.Context(), m.deps.Store.SQL(), time.Now(), days)
+	history, err := readSubscriptionUsageHistory(r.Context(), m.deps.Store.ReadOnlySQL(), time.Now(), days)
 	if err != nil {
 		httpx.ServerError(w, "failed to read subscription history", err)
 		return

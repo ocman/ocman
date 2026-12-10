@@ -75,7 +75,7 @@ func scan(row interface{ Scan(...any) error }) (Connection, error) {
 
 // Get includes tombstones so retained references never resolve to a sibling.
 func (s *Store) Get(ctx context.Context, id string) (Connection, error) {
-	return scan(s.db.QueryRowContext(ctx, `SELECT `+columns+` FROM platform_connection WHERE id=?`, id))
+	return scan(s.read.QueryRowContext(ctx, `SELECT `+columns+` FROM platform_connection WHERE id=?`, id))
 }
 
 // Read distinguishes an absent collection from an intentionally empty one.
@@ -113,7 +113,7 @@ func (s *Store) Read(ctx context.Context) (Collection, error) {
 // Legacy returns the original mapping even after removal. New connections can
 // never acquire that mapping, including when they share its kind or name.
 func (s *Store) Legacy(ctx context.Context, kind string) (Connection, error) {
-	return scan(s.db.QueryRowContext(ctx, `SELECT `+columns+` FROM platform_connection WHERE legacy_kind=?`, kind))
+	return scan(s.read.QueryRowContext(ctx, `SELECT `+columns+` FROM platform_connection WHERE legacy_kind=?`, kind))
 }
 
 func (s *Store) validate(input Input, allowUnbound bool) (Input, error) {

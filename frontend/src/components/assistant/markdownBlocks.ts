@@ -43,3 +43,22 @@ export function splitMarkdownBlocks(text: string): string[] {
   blocks.push(lines.slice(start).join('\n'));
   return blocks;
 }
+
+/**
+ * Reports whether `text` ends inside an unclosed fenced code block (including
+ * blockquote-prefixed fences). Used to defer syntax highlighting while a code
+ * fence is still streaming.
+ */
+export function hasUnclosedCodeFence(text: string): boolean {
+  let fence: { char: string; len: number } | null = null;
+  for (const rawLine of text.split('\n')) {
+    const line = rawLine.replace(/^(?: {0,3}> ?)+/, '');
+    const m = FENCE.exec(line);
+    if (fence) {
+      if (m && m[1][0] === fence.char && m[1].length >= fence.len && !m[2].trim()) fence = null;
+      continue;
+    }
+    if (m && !(m[1][0] === '`' && m[2].includes('`'))) fence = { char: m[1][0], len: m[1].length };
+  }
+  return fence !== null;
+}

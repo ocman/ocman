@@ -1,10 +1,22 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import type { SessionModelEntry, SessionModelsResponse } from '../../lib/api';
+import { queryClient as appQueryClient } from '../../lib/queryClient';
 import { formatModelRef } from '../../lib/sessionStatus';
 import {
   availabilityUnknown, mergeWithCatalog, readModelCatalog, writeModelCatalog,
 } from '../../lib/modelCatalogCache';
+
+export const SESSION_MODELS_STALE_MS = 60_000;
+
+export function sessionModelsQueryKey(platform: string | undefined, directory: string | undefined) {
+  return ['session-models', platform ?? '', directory ?? ''] as const;
+}
+
+interface CachedSessionModels {
+  resp: SessionModelsResponse;
+  live: boolean;
+}
 
 const refsOf = (entries: SessionModelEntry[]) => Array.from(new Set(entries.map((m) => formatModelRef(m.provider, m.model))));
 
@@ -56,11 +68,28 @@ export function useModelCatalog(id: string | undefined, platform: string | undef
     applyModels(cached ? mergeWithCatalog(entries, cached) : availabilityUnknown(entries));
   }, [platform, directory, applyModels]);
 
-  const refreshModels = useCallback((signal?: AbortSignal) => {
+  const refreshModels = useCallback((signal?: AbortSignal, options?: { force?: boolean; live?: boolean }) => {
     if (!id || activeScope.current !== scope) return;
+    const force = options?.force ?? false;
+    const live = options?.live ?? false;
+    const queryKey = sessionModelsQueryKey(platform, directory);
+    if (!force && directory) {
+      const state = appQueryClient.getQueryState<CachedSessionModels>(queryKey);
+      const fresh = state?.data !== undefined
+        && !state.isInvalidated
+        && (Date.now() - state.dataUpdatedAt) < SESSION_MODELS_STALE_MS
+        && (state.data.live || !live);
+      if (fresh && state.data) {
+        receiveModels(state.data.resp);
+        return;
+      }
+    }
     const generation = ++requestGeneration.current;
     const isCurrent = () => activeScope.current === scope && requestGeneration.current === generation && !signal?.aborted;
     api.sessionModels(id, platform).then((resp) => {
+      if (directory) {
+        appQueryClient.setQueryData<CachedSessionModels>(queryKey, { resp, live: live || Boolean(resp.hasProviders) });
+      }
       if (isCurrent()) receiveModels(resp);
     }).catch(() => {
       if (!isCurrent()) return;
@@ -100,7 +129,7 @@ export function useModelCatalog(id: string | undefined, platform: string | undef
       } else {
         await api.removeFavorite(platform, provider, model);
       }
-      if (isCurrent()) refreshModels();
+      if (isCurrent()) refreshModels(undefined, { force: true });
     } catch {
       if (isCurrent()) flip(!nextFavorite);
     } finally {

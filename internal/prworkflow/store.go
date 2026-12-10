@@ -85,7 +85,7 @@ func (m *Module) queryLinks(ctx context.Context, where string, args ...any) ([]L
 		return result, nil
 	}
 	query := `SELECT payload FROM session_pull_request` + where + ` ORDER BY host,repo,number,session_id`
-	rows, err := m.d.DB.SQL().QueryContext(ctx, query, args...)
+	rows, err := m.d.DB.ReadOnlySQL().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

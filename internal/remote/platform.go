@@ -143,6 +143,17 @@ func (p *remotePlatform) loadCapabilities(ctx context.Context) (platforms.Capabi
 	return caps, nil
 }
 
+func isCallerContextError(ctx context.Context, err error) bool {
+	if errors.Is(ctx.Err(), context.Canceled) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return true
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	code := status.Code(err)
+	return code == codes.Canceled || code == codes.DeadlineExceeded
+}
+
 func (p *remotePlatform) Sessions(ctx context.Context, dir string, since int64) ([]db.Session, error) {
 	client := p.conn.Client()
 	if client == nil {
@@ -150,7 +161,9 @@ func (p *remotePlatform) Sessions(ctx context.Context, dir string, since int64) 
 	}
 	resp, err := client.Sessions(ctx, &pb.SessionsReq{Platform: p.base, Dir: dir, Since: since})
 	if err != nil {
-		p.conn.markOffline()
+		if !isCallerContextError(ctx, err) {
+			p.conn.markOffline()
+		}
 		return p.checkedStaleSessions(dir, since)
 	}
 	p.conn.markSeen()

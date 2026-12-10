@@ -164,4 +164,28 @@ describe('MarkdownText', () => {
 
     expect(await screen.findByText('not a diagram')).toBeInTheDocument();
   });
+
+  it('defers syntax highlighting on an unclosed trailing code fence while streaming', async () => {
+    const unclosed = '```ts\nconst answer = 42;\n';
+    const { container, rerender } = render(
+      <MarkdownText text={unclosed} status={{ type: 'running' }} />,
+    );
+    expect(container.querySelector('.hljs')).toBeNull();
+
+    // Closing the fence while still streaming triggers syntax highlighting.
+    rerender(<MarkdownText text={`${unclosed}\`\`\``} status={{ type: 'running' }} />);
+    await waitFor(() => {
+      expect(container.querySelector('.hljs')).not.toBeNull();
+    });
+
+    // Once highlight.js is loaded, a new unclosed streaming fence still defers
+    // highlighting until streaming completes.
+    rerender(<MarkdownText text={'```ts\nconst next = 99;\n'} status={{ type: 'running' }} />);
+    expect(container.querySelector('.hljs')).toBeNull();
+
+    rerender(<MarkdownText text={'```ts\nconst next = 99;\n'} status={{ type: 'complete' }} />);
+    await waitFor(() => {
+      expect(container.querySelector('.hljs')).not.toBeNull();
+    });
+  });
 });

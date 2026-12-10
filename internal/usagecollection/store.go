@@ -45,7 +45,7 @@ func (m *Module) record(ctx context.Context, day string) error {
 func (m *Module) pending(ctx context.Context, now time.Time) (*usagewire.Report, error) {
 	var report usagewire.Report
 	var seed string
-	err := m.deps.Store.SQL().QueryRowContext(ctx, `SELECT seed,pending_date FROM usage_collection
+	err := m.deps.Store.ReadOnlySQL().QueryRowContext(ctx, `SELECT seed,pending_date FROM usage_collection
 	 CROSS JOIN usage_identity WHERE usage_collection.id=1 AND usage_identity.id=1`).Scan(&seed, &report.Date)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

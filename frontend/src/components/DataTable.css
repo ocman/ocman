@@ -13,7 +13,7 @@
 .oc-data-table-group-title { color: var(--text); font: 600 11px 'SF Mono', Consolas, monospace; letter-spacing: .4px; text-transform: uppercase; }
 .oc-data-table-group-count { margin-left: auto; padding: 1px 6px; border-radius: 8px; background: color-mix(in srgb, var(--text-dim) 12%, transparent); color: var(--overlay0); font-size: 10px; font-weight: 600; }
 .oc-data-table-marker { width: 10px; height: 10px; border: 1.5px solid var(--text-dim); border-radius: 50%; }
-.oc-data-table-row { display: grid; grid-template-columns: minmax(280px, 1fr) auto; align-items: center; gap: 16px; min-height: 46px; padding: 6px 12px; border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
+.oc-data-table-row { display: grid; grid-template-columns: minmax(280px, 1fr) auto; align-items: center; gap: 16px; min-height: 46px; padding: 6px 12px; border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); content-visibility: auto; contain-intrinsic-size: auto 46px; }
 .oc-data-table-row-main { display: grid; gap: 3px; min-width: 0; }
 .oc-data-table-row-main a, .oc-data-table-row-main button { overflow: hidden; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 550; text-align: left; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .oc-data-table-row-main a:hover, .oc-data-table-row-main button:hover { color: var(--accent); }

@@ -58,7 +58,7 @@ func (m *Module) localSessionLinks(ctx context.Context, platform, host, repo str
 	if m.d.DB == nil {
 		return result, nil
 	}
-	rows, err := m.d.DB.SQL().QueryContext(ctx, `SELECT session_id, number FROM session_pull_request WHERE platform=? AND host=? AND repo=? ORDER BY number, session_id`, platform, host, repo)
+	rows, err := m.d.DB.ReadOnlySQL().QueryContext(ctx, `SELECT session_id, number FROM session_pull_request WHERE platform=? AND host=? AND repo=? ORDER BY number, session_id`, platform, host, repo)
 	if err != nil {
 		return nil, err
 	}

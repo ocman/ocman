@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
-import { useHeaderInfo } from '../lib/headerContext';
+import { useHeaderValue } from '../lib/headerContext';
 import { routeProjectDir, routeTitle } from '../lib/routeTitle';
 import { ProjectLabel } from './ProjectLabel';
 import { PlatformBadge } from './PlatformBadge';
@@ -21,7 +21,7 @@ export function AppHeader({ onOpenNav }: { onOpenNav: () => void }) {
   const location = useLocation();
   const path = location.pathname;
   const factory = useBetaFeatures((s) => s.factory);
-  const { info } = useHeaderInfo();
+  const info = useHeaderValue();
   const routeSessionId = path.startsWith('/session/')
     ? decodeURIComponent(path.slice('/session/'.length).split('/')[0])
     : undefined;

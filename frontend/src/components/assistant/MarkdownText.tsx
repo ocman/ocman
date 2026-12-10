@@ -26,7 +26,8 @@ import { PreviewImage } from '../ImagePreview';
 import { InlineVideo } from '../InlineVideo';
 import { isPlayableVideoSource, isVideoType } from '../../lib/videoSource';
 import { CopyButton } from '../CopyButton';
-import { splitMarkdownBlocks } from './markdownBlocks';
+import { hasUnclosedCodeFence, splitMarkdownBlocks } from './markdownBlocks';
+import { formatSeconds } from '../../lib/format';
 import { lazyModule, useLazyModule } from '../../lib/lazyModule';
 import './Reasoning.css';
 
@@ -254,6 +255,17 @@ function containsReasoningImage(node: ReactNode): boolean {
   ));
 }
 
+function ReasoningDuration({ startMs }: { startMs: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs with wall clock when timer starts; Date.now() is impure in render
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [startMs]);
+  return <span className="oc-reasoning-duration">{` · ${formatSeconds(Math.max(0, now - startMs) / 1000)}`}</span>;
+}
+
 function MarkdownQuote({ children, node: _node, ...props }: ComponentProps<'blockquote'> & ExtraProps) {
   const blocks: ReactNode[] = Children.toArray(children);
   const firstIndex = blocks.findIndex(child => isValidElement(child));
@@ -264,13 +276,19 @@ function MarkdownQuote({ children, node: _node, ...props }: ComponentProps<'bloc
     return <blockquote {...props}>{children}</blockquote>;
   }
   const lastIndex = blocks.findLastIndex(child => isValidElement(child));
-  const duration = nodeText(blocks[lastIndex]).trimEnd().match(/(?:^| )· \d+(?:\.\d+)?[smhd](?: \d+[smhd])?$/)?.[0];
-  if (duration) blocks[lastIndex] = removeTrailingDuration(blocks[lastIndex], duration);
+  const tailText = nodeText(blocks[lastIndex]).trimEnd();
+  const liveMatch = tailText.match(/(?:^| )· @since:(\d+)$/);
+  const staticDuration = liveMatch ? undefined : tailText.match(/(?:^| )· \d+(?:\.\d+)?[smhd](?: \d+[smhd])?$/)?.[0];
+  const trailingToken = liveMatch?.[0] ?? staticDuration;
+  if (trailingToken) blocks[lastIndex] = removeTrailingDuration(blocks[lastIndex], trailingToken);
+  const liveStartMs = liveMatch ? Number(liveMatch[1]) : undefined;
   const previewBlock = blocks[firstIndex];
   const preview = (
     <span className="oc-reasoning-preview">
       <span>{isValidElement<{ children?: ReactNode }>(previewBlock) ? previewBlock.props.children : null}</span>
-      {duration && <span className="oc-reasoning-duration">{` ${duration.trimStart()}`}</span>}
+      {liveStartMs !== undefined
+        ? <ReasoningDuration startMs={liveStartMs} />
+        : staticDuration && <span className="oc-reasoning-duration">{` ${staticDuration.trimStart()}`}</span>}
     </span>
   );
   const body = blocks.slice(firstIndex + 1).filter(child => {
@@ -308,17 +326,30 @@ function ProseMarkdownLink(props: ComponentProps<'a'> & ExtraProps) {
 }
 
 const PROSE_COMPONENTS = { ...MARKDOWN_COMPONENTS, a: ProseMarkdownLink };
-type MarkdownContentProps = { text: string; preserveLineBreaks?: boolean; factoryCards?: boolean };
+type MarkdownContentProps = { text: string; preserveLineBreaks?: boolean; factoryCards?: boolean; streaming?: boolean };
 
 // One independently parsed chunk. memo: while an answer streams only the
 // last chunk's text changes, so earlier chunks skip re-parsing.
-const MarkdownBlock = memo(function MarkdownBlock({ text, preserveLineBreaks, factoryCards }: Required<MarkdownContentProps>) {
+const MarkdownBlock = memo(function MarkdownBlock({
+  text,
+  preserveLineBreaks,
+  factoryCards,
+  deferHighlight,
+}: {
+  text: string;
+  preserveLineBreaks: boolean;
+  factoryCards: boolean;
+  deferHighlight: boolean;
+}) {
   const exploreLinks = useContext(ExploreLinksContext);
   const plugins = factoryCards ? REMARK_PLUGINS : PROSE_PLUGINS;
   const pluginsWithBreaks = factoryCards ? REMARK_PLUGINS_WITH_BREAKS : PROSE_PLUGINS_WITH_BREAKS;
-  // Only language-tagged fences can be highlighted. Match quoted and nested
-  // fences too; false positives are cheaper than leaving a block unhighlighted.
-  const rehypePlugins = useLazyModule(highlightPlugins, /(?:`{3,}|~{3,})[^\S\n]*[\w+.-]/.test(text)) ?? NO_REHYPE_PLUGINS;
+  // Only language-tagged fences can be highlighted. Defer highlighting on an
+  // unclosed trailing fence while streaming so highlight.js runs once when the
+  // fence closes or the message finishes rather than on every token.
+  const wantHighlight = !deferHighlight && /(?:`{3,}|~{3,})[^\S\n]*[\w+.-]/.test(text);
+  const loadedHighlight = useLazyModule(highlightPlugins, wantHighlight);
+  const rehypePlugins = wantHighlight ? (loadedHighlight ?? NO_REHYPE_PLUGINS) : NO_REHYPE_PLUGINS;
   return (
     <ReactMarkdown
       urlTransform={exploreLinks ? exploreUrlTransform : undefined}
@@ -331,18 +362,24 @@ const MarkdownBlock = memo(function MarkdownBlock({ text, preserveLineBreaks, fa
   );
 });
 
-export const MarkdownContent: FC<MarkdownContentProps> = ({ text, preserveLineBreaks = false, factoryCards = true }) => {
+export const MarkdownContent: FC<MarkdownContentProps> = ({ text, preserveLineBreaks = false, factoryCards = true, streaming = false }) => {
   if (!text.trim()) return null;
   // The '\n' between chunks is the whitespace node a single parse emits
   // between top-level blocks, so the DOM is identical.
-  return splitMarkdownBlocks(text).map((block, i) => (
+  const blocks = splitMarkdownBlocks(text);
+  return blocks.map((block, i) => (
     <Fragment key={i}>
       {i > 0 && '\n'}
-      <MarkdownBlock text={block} preserveLineBreaks={preserveLineBreaks} factoryCards={factoryCards} />
+      <MarkdownBlock
+        text={block}
+        preserveLineBreaks={preserveLineBreaks}
+        factoryCards={factoryCards}
+        deferHighlight={streaming && i === blocks.length - 1 && hasUnclosedCodeFence(block)}
+      />
     </Fragment>
   ));
 };
 
-export const MarkdownText: FC<{ text: string }> = ({ text }) => text.trim() ? (
-  <LinkPreviewStrip text={text}><MarkdownContent text={text} /></LinkPreviewStrip>
+export const MarkdownText: FC<{ text: string; status?: { type: string } }> = ({ text, status }) => text.trim() ? (
+  <LinkPreviewStrip text={text}><MarkdownContent text={text} streaming={status?.type === 'running'} /></LinkPreviewStrip>
 ) : null;

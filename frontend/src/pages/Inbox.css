@@ -12,7 +12,7 @@
 .inbox-action-menu-items .oc-button { justify-content: flex-start; border-color: transparent; }
 .inbox-permission-actions { padding: 0 var(--inbox-letter-padding) var(--inbox-letter-padding); }
 .inbox-list { overflow-y: auto; flex: 1; min-height: 0; }
-.inbox-message { position: relative; display: flex; align-items: flex-start; border-bottom: 1px solid var(--border); padding-left: 14px; border-left: 3px solid transparent; }
+.inbox-message { position: relative; display: flex; align-items: flex-start; border-bottom: 1px solid var(--border); padding-left: 14px; border-left: 3px solid transparent; content-visibility: auto; contain-intrinsic-size: auto 96px; }
 .inbox-message:hover { background: var(--bg-card); }
 .inbox-message.active { background: color-mix(in srgb, var(--accent) 12%, var(--bg)); border-left-color: var(--accent); }
 .inbox-select { flex-shrink: 0; padding: 16px 0 0; border: 0; background: transparent; color: var(--text-dim); font-size: 15px; line-height: 1; cursor: pointer; }

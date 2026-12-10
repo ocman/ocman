@@ -146,6 +146,9 @@ export default defineConfig({
     babel({ presets: [reactCompilerPreset()] }),
   ],
   resolve: profileBuild ? { alias: { 'react-dom/client': 'react-dom/profiling' } } : undefined,
+  worker: {
+    format: 'es',
+  },
   build: {
     // The go:embed source; the desktop app serves the same embedded assets.
     outDir: '../internal/webui/static',

@@ -126,7 +126,7 @@ func (m *Module) outcome(ctx context.Context, owner, path, reason string, remove
 
 func (m *Module) checkpoint(ctx context.Context, owner, path string) (*hostsvc.WorktreeCheckpoint, error) {
 	var out hostsvc.WorktreeCheckpoint
-	err := m.d.Store.SQL().QueryRowContext(ctx, `SELECT project, path, branch, head
+	err := m.d.Store.ReadOnlySQL().QueryRowContext(ctx, `SELECT project, path, branch, head
 		FROM worktree_cleanup_checkout WHERE owner = ? AND (path = ? OR substr(?,1,length(path)+1) = path||'/')
 		ORDER BY length(path) DESC LIMIT 1`, owner, path, path).Scan(&out.Project, &out.Path, &out.Branch, &out.Head)
 	if err == sql.ErrNoRows {

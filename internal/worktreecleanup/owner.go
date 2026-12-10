@@ -66,7 +66,7 @@ func (m *Module) verifyOwner(ctx context.Context, req hostsvc.CleanupWorktreeReq
 		}
 		seen++
 		var at int64
-		if err := m.d.Store.SQL().QueryRowContext(ctx, `SELECT COALESCE(MAX(activity_at), 0) FROM worktree_cleanup_activity WHERE platform = ? AND session_id = ?`, s.key.Platform, s.ID).Scan(&at); err != nil {
+		if err := m.d.Store.ReadOnlySQL().QueryRowContext(ctx, `SELECT COALESCE(MAX(activity_at), 0) FROM worktree_cleanup_activity WHERE platform = ? AND session_id = ?`, s.key.Platform, s.ID).Scan(&at); err != nil {
 			return err
 		}
 		if at+retention.Milliseconds() > m.now().UnixMilli() {

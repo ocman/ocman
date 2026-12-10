@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { TargetCandidate } from '../../lib/api.types';
 import { shortPath } from '../../lib/format';
-import { useHeaderInfo } from '../../lib/headerContext';
+import { useSetHeaderInfo } from '../../lib/headerContext';
 import { newSessionPath, NEW_SESSION_ID, type NewSessionParams } from '../../lib/newSessionPath';
 import { getConversationDraft, rememberConversationDraft, useNewConversationDrafts, type ConversationDraft } from '../../lib/newConversationDrafts';
 import { projectRootForDirectory } from '../../lib/worktrees';
@@ -29,7 +29,7 @@ export function useDraftMachine(params: NewSessionParams, selections: Pick<Conve
     // remain available for completion to move into a replacement draft.
     if (machineEdit.current && machineEdit.current === JSON.stringify(getConversationDraft(draftId))) saveDraft();
   }, [draftId, saveDraft]);
-  const { setInfo } = useHeaderInfo();
+  const setInfo = useSetHeaderInfo();
   const routeId = draftId.startsWith('ocm_') ? draftId : NEW_SESSION_ID;
   useEffect(() => {
     setInfo({ sessionId: routeId, sessionProject: shortPath(projectRootForDirectory(directory)), sessionProjectFull: directory, sessionRemoteId: remoteId });

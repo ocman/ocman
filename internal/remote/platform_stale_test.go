@@ -6,8 +6,11 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/ocman/ocman/internal/db"
 	pb "github.com/ocman/ocman/internal/remote/proto"
@@ -124,5 +127,68 @@ func TestRemotePlatform_StaleFallbackHonoursFilters(t *testing.T) {
 	expect("broad after delete", list("", 0), false, "a-old")
 	if rp.Owns(ctx, "b-new") {
 		t.Error("Owns(b-new) = true after a broad listing dropped it")
+	}
+}
+
+type errSessionsClient struct {
+	pb.OcmanClient
+	err error
+}
+
+func (c *errSessionsClient) Sessions(_ context.Context, _ *pb.SessionsReq, _ ...grpc.CallOption) (*pb.JsonResp, error) {
+	return nil, c.err
+}
+
+func TestRemotePlatform_SessionsCallerContextDoesNotMarkOffline(t *testing.T) {
+	cases := []struct {
+		name      string
+		makeCtx   func() (context.Context, context.CancelFunc)
+		rpcErr    error
+		wantState Health
+	}{
+		{
+			name: "caller canceled",
+			makeCtx: func() (context.Context, context.CancelFunc) {
+				ctx, cancel := context.WithCancel(context.Background())
+				cancel()
+				return ctx, cancel
+			},
+			rpcErr:    status.Error(codes.Canceled, "context canceled"),
+			wantState: HealthConnected,
+		},
+		{
+			name: "caller deadline exceeded",
+			makeCtx: func() (context.Context, context.CancelFunc) {
+				ctx, cancel := context.WithDeadline(context.Background(), time.Unix(0, 0))
+				return ctx, cancel
+			},
+			rpcErr:    status.Error(codes.DeadlineExceeded, "context deadline exceeded"),
+			wantState: HealthConnected,
+		},
+		{
+			name: "transport unavailable still marks offline",
+			makeCtx: func() (context.Context, context.CancelFunc) {
+				return context.Background(), func() {}
+			},
+			rpcErr:    status.Error(codes.Unavailable, "connection refused"),
+			wantState: HealthOffline,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := tc.makeCtx()
+			defer cancel()
+			conn := &RemoteConn{
+				client:   &errSessionsClient{err: tc.rpcErr},
+				health:   HealthConnected,
+				remoteID: "rid",
+			}
+			rp := newRemotePlatform(conn, "opencode", func() string { return "Box" })
+			_, _ = rp.Sessions(ctx, "", 0)
+			if got := conn.Health(); got != tc.wantState {
+				t.Fatalf("conn.Health() = %q, want %q", got, tc.wantState)
+			}
+		})
 	}
 }

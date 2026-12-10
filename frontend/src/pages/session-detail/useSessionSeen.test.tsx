@@ -36,7 +36,7 @@ vi.mock('../../lib/useGlobalEvents', () => ({
 
 import { useApiStore } from '../../lib/apiStore';
 import { useUiStore } from '../../lib/uiStore';
-import { HeaderContext } from '../../lib/headerContext';
+import { HeaderSetterContext } from '../../lib/headerContext';
 import type { SessionMetadata } from '../../lib/sessionReducer';
 import type { Session } from '../../lib/api';
 import { useSessionSeen } from './useSessionSeen';
@@ -60,7 +60,7 @@ describe('useSessionSeen', () => {
   const patchRecentSession = vi.mocked(patchSessionLists);
   const setInfo = vi.fn();
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <HeaderContext.Provider value={{ info: {}, setInfo }}>{children}</HeaderContext.Provider>
+    <HeaderSetterContext.Provider value={setInfo}>{children}</HeaderSetterContext.Provider>
   );
 
   beforeEach(() => {

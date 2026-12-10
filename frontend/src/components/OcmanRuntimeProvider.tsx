@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import {
   AssistantRuntimeProvider,
   useExternalStoreRuntime,
@@ -11,7 +11,7 @@ import { useConversationViewSetting } from '../lib/conversationView';
 import { AgentsContext } from '../lib/agentColor';
 import { FailedSendsContext, type FailedSendsContextValue } from '../lib/failedSendsContext';
 import type { FailedSend } from '../lib/failedSends';
-import { computeIsRunning, createConvertMessages, parsePart } from '../lib/convertMessages';
+import { computeIsRunning, createConvertMessages } from '../lib/convertMessages';
 import { createComputeTurnStats, ModelLabelsContext } from '../lib/turnStats';
 import { formatModelRef, isSessionRunning } from '../lib/sessionStatus';
 import { TurnSpeechContext, useTurnSpeech } from '../lib/turnSpeech';
@@ -89,18 +89,6 @@ export function OcmanRuntimeProvider({
   const sendMessage = useApiStore((state) => state.sendMessage);
   // Display-only reasoning visibility (the `/thinking` toggle, #290).
   const showReasoning = useConversationViewSetting('showReasoning');
-  const hasActiveReasoning = useMemo(() => showReasoning && parts.some((part) => {
-    const data = parsePart(part);
-    return data.type === 'reasoning' && data.time?.start !== undefined && data.time.end === undefined;
-  }), [parts, showReasoning]);
-  const [reasoningNow, setReasoningNow] = useState(Date.now);
-  useEffect(() => {
-    if (!hasActiveReasoning) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs with the wall clock when the timer starts; Date.now() is impure in render
-    setReasoningNow(Date.now());
-    const timer = window.setInterval(() => setReasoningNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [hasActiveReasoning]);
 
   // Index failed sends by their optimistic message id so convertMessages can
   // attach the failure metadata (and the AssistantThread renderer can pull
@@ -141,7 +129,7 @@ export function OcmanRuntimeProvider({
   );
 
   const converted = useMemo(() => {
-    const serverMessages = convert(messages, parts, pendingAgent, taskLiveOutput, projectDirectory, failedById, showReasoning, reasoningNow, turnStatsMap);
+    const serverMessages = convert(messages, parts, pendingAgent, taskLiveOutput, projectDirectory, failedById, showReasoning, turnStatsMap);
     const serverIds = new Set(serverMessages.map((message) => message.id));
     const missingFailures = (failedSends ?? []).filter((entry) => !serverIds.has(entry.id) && entry.id !== pendingSend?.id);
     if (missingFailures.length === 0 && !pendingSend) return serverMessages;
@@ -162,7 +150,7 @@ export function OcmanRuntimeProvider({
       createdAt: new Date(entry.failedAt),
       metadata: { custom: { failed: { error: entry.error, imagesDropped: !!entry.imagesDropped } } },
     })), ...optimistic];
-  }, [convert, messages, parts, pendingAgent, taskLiveOutput, projectDirectory, failedById, failedSends, pendingSend, showReasoning, reasoningNow, turnStatsMap]);
+  }, [convert, messages, parts, pendingAgent, taskLiveOutput, projectDirectory, failedById, failedSends, pendingSend, showReasoning, turnStatsMap]);
   const speech = useTurnSpeech(messages, parts, turnStatsMap,
     `${platformId ?? ''}:${sessionId}`, sessionStatus, speechConnected, speechReconciled);
 

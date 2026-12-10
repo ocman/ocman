@@ -121,8 +121,6 @@ type ConvertedCacheEntry = {
   timelineAt: number;
   /** Whether reasoning parts were rendered into this result (#290). */
   showReasoning: boolean;
-  /** Current clock value when this message contains active reasoning. */
-  reasoningNow: number;
   /** Signature of the AI approvals footnoted onto this message's tools. */
   approvalSig: string;
   result: ThreadMessageLike;
@@ -392,7 +390,6 @@ export type ConvertMessagesFn = (
   projectDirectory?: string,
   failedById?: Record<string, FailedSend>,
   showReasoning?: boolean,
-  now?: number,
   turnStats?: TurnStatsMap,
 ) => ThreadMessageLike[];
 
@@ -435,7 +432,6 @@ export function createConvertMessages(): ConvertMessagesFn {
     // from the rendered content (the `/thinking` toggle, #290). Defaults
     // to true so non-React callers and the default instance are unchanged.
     showReasoning: boolean = true,
-    now: number = Date.now(),
     turnStats?: TurnStatsMap,
   ): ThreadMessageLike[] {
     // Reuse the bucketed `partsByMsg` index when the input parts
@@ -522,10 +518,6 @@ export function createConvertMessages(): ConvertMessagesFn {
       return id ? [taskLiveOutput?.[id]] : [];
     });
     const failedEntry = role === 'user' ? failedById?.[m.id] : undefined;
-    const reasoningNow = showReasoning && msgPartsRaw.some((part) => {
-      const data = parsePart(part);
-      return data.type === 'reasoning' && data.time?.start !== undefined && data.time.end === undefined;
-    }) ? now : 0;
     // Approvals arrive after the tool part they annotate, so they must
     // participate in the cache key or the footnote never shows up.
     const approvalSig = hasApprovals
@@ -549,8 +541,7 @@ export function createConvertMessages(): ConvertMessagesFn {
       cached.msgAgent === msgAgent &&
       cached.modelChangedTo === modelChangedTo &&
       cached.timelineAt === timelineAt &&
-      cached.showReasoning === showReasoning &&
-      cached.reasoningNow === reasoningNow
+      cached.showReasoning === showReasoning
     ) {
       return cached.result;
     }
@@ -600,7 +591,9 @@ export function createConvertMessages(): ConvertMessagesFn {
           if (showReasoning && pd.text?.trim()) {
             const { start, end } = pd.time ?? {};
             const duration = start !== undefined
-              ? ` · ${formatSeconds(Math.max(0, (end ?? now) - start) / 1000)}`
+              ? end !== undefined
+                ? ` · ${formatSeconds(Math.max(0, end - start) / 1000)}`
+                : ` · @since:${Math.round(start)}`
               : '';
             textPieces.push(`> **${end !== undefined ? 'Thought' : 'Thinking'}:** ${pd.text.replace(/\n/g, '\n> ')}${duration}`);
           }
@@ -705,7 +698,6 @@ export function createConvertMessages(): ConvertMessagesFn {
       modelChangedTo,
       timelineAt,
       showReasoning,
-      reasoningNow,
       approvalSig,
       result,
     });

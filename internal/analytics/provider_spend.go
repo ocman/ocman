@@ -94,7 +94,7 @@ func (m *Module) fetchTypeSafeUsage(ctx context.Context) (subscriptionProviderUs
 	if !configured {
 		return subscriptionProviderUsage{}, false
 	}
-	spend, err := readTypeSafeSpend(ctx, m.deps.Store.SQL(), time.Now())
+	spend, err := readTypeSafeSpend(ctx, m.deps.Store.ReadOnlySQL(), time.Now())
 	if err != nil {
 		if ctx.Err() == nil {
 			log.WithError(err).Warn("failed to read TypeSafe usage ledger")

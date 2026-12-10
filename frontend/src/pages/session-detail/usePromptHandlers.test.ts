@@ -40,7 +40,7 @@ const question: PendingQuestion = {
   questions: [{ question: 'pick one', header: 'h', options: [{ label: 'a' }] }],
 } as unknown as PendingQuestion;
 
-function makeHook(clearPrompt = vi.fn()) {
+function makeHook(clearPrompt = vi.fn(), restorePermission = vi.fn()) {
   return renderHook(() =>
     usePromptHandlers({
       session: { id: 'sess-1' },
@@ -49,11 +49,12 @@ function makeHook(clearPrompt = vi.fn()) {
       pendingPermission: { permissionId: 'perm-1', permission: 'Run shell', patterns: [], sessionId: '', askedAt: 0 },
       pendingQuestion: null,
       clearPrompt,
+      restorePermission,
     }),
   );
 }
 
-function makeQuestionHook(clearPrompt = vi.fn()) {
+function makeQuestionHook(clearPrompt = vi.fn(), restoreQuestion = vi.fn()) {
   return renderHook(() =>
     usePromptHandlers({
       session: { id: 'sess-1' },
@@ -62,6 +63,7 @@ function makeQuestionHook(clearPrompt = vi.fn()) {
       pendingPermission: null,
       pendingQuestion: question,
       clearPrompt,
+      restoreQuestion,
     }),
   );
 }
@@ -84,14 +86,16 @@ describe('usePromptHandlers — permission reply', () => {
     expect(result.current.permissionError).toBeNull();
   });
 
-  it('uses the generic fallback message when a non-Error is thrown', async () => {
+  it('uses the generic fallback message and restores the prompt when a non-Error is thrown', async () => {
     respondPermission.mockRejectedValue('boom');
     const clearPrompt = vi.fn();
-    const { result } = makeHook(clearPrompt);
+    const restorePermission = vi.fn();
+    const { result } = makeHook(clearPrompt, restorePermission);
     await act(async () => {
       await result.current.handlePermissionReply('once');
     });
-    expect(clearPrompt).not.toHaveBeenCalled();
+    expect(clearPrompt).toHaveBeenCalledWith('permission', 'perm-1');
+    expect(restorePermission).toHaveBeenCalledWith(expect.objectContaining({ permissionId: 'perm-1' }));
     expect(result.current.permissionError).toBe('Failed to respond to permission request');
   });
 
@@ -133,14 +137,16 @@ describe('usePromptHandlers — question reply', () => {
     expect(result.current.questionError).toBeNull();
   });
 
-  it('surfaces the error when respondQuestion rejects', async () => {
+  it('surfaces the error and restores the prompt when respondQuestion rejects', async () => {
     respondQuestion.mockRejectedValue(new Error('nope'));
     const clearPrompt = vi.fn();
-    const { result } = makeQuestionHook(clearPrompt);
+    const restoreQuestion = vi.fn();
+    const { result } = makeQuestionHook(clearPrompt, restoreQuestion);
     await act(async () => {
       await result.current.handleQuestionReply([['a']]);
     });
-    expect(clearPrompt).not.toHaveBeenCalled();
+    expect(clearPrompt).toHaveBeenCalledWith('question', 'q-1');
+    expect(restoreQuestion).toHaveBeenCalledWith(question);
     expect(result.current.questionError).toBe('nope');
   });
 
@@ -178,14 +184,16 @@ describe('usePromptHandlers — question reject', () => {
     expect(clearPrompt).toHaveBeenCalledWith('question', 'q-1');
   });
 
-  it('swallows rejection errors without clearing the prompt', async () => {
+  it('optimistically clears and restores the prompt when rejectQuestion rejects', async () => {
     rejectQuestion.mockRejectedValue(new Error('fail'));
     const clearPrompt = vi.fn();
-    const { result } = makeQuestionHook(clearPrompt);
+    const restoreQuestion = vi.fn();
+    const { result } = makeQuestionHook(clearPrompt, restoreQuestion);
     await act(async () => {
       await result.current.handleQuestionReject();
     });
-    expect(clearPrompt).not.toHaveBeenCalled();
+    expect(clearPrompt).toHaveBeenCalledWith('question', 'q-1');
+    expect(restoreQuestion).toHaveBeenCalledWith(question);
   });
 
   it('no-ops when there is no pending question', async () => {

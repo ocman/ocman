@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApiStore } from '../../lib/apiStore';
 import { useUiStore } from '../../lib/uiStore';
 import { cleanTitle, shortPath } from '../../lib/format';
-import { useHeaderInfo, usePageTitle } from '../../lib/headerContext';
+import { usePageTitle, useSetHeaderInfo } from '../../lib/headerContext';
 import { recheckNotifyData } from '../../lib/useNotifyData';
 import { onSessionChanged, onSseConnect } from '../../lib/useGlobalEvents';
 import { remoteLog } from '../../lib/remoteLog';
@@ -32,7 +32,7 @@ export function useSessionSeen({ session, patchSession }: UseSessionSeenOptions)
   }, []);
   const recordOpenedSession = useUiStore((state) => state.recordOpenedSession);
   const markSessionSeen = useApiStore((state) => state.markSessionSeen);
-  const { setInfo } = useHeaderInfo();
+  const setInfo = useSetHeaderInfo();
   usePageTitle(cleanTitle(session?.title) || 'Session');
 
   // Read acknowledgements never change archive or snooze state.

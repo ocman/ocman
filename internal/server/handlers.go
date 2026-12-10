@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -13,6 +14,7 @@ import (
 	"github.com/ocman/ocman/internal/gitmod"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/httpx"
+	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/remote"
 )
@@ -153,49 +155,86 @@ type hostCapabilityEntry struct {
 
 func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	out := make([]capabilityEntry, 0)
-	for _, entry := range s.registry.Entries() {
-		p := entry.Platform
-		remoteID, _ := platforms.SplitPlatformID(string(entry.Key))
-		name, available := p.DisplayName(), p.Available(ctx)
-		kind := p.ID()
-		if native, ok := p.(interface{ NativeKind() platforms.ID }); ok {
-			kind = native.NativeKind()
-		}
-		if s.connections != nil && remoteID == "" {
-			if c, err := s.connectionStore.Get(ctx, string(entry.Key)); err == nil {
-				name, available = c.Name, available && c.Enabled && !c.Removed
+	entries := s.registry.Entries()
+
+	// Batch local connection metadata in one snapshot read instead of N
+	// sequential Get queries inside the registry loop.
+	var localConns map[string]platformconnections.Connection
+	if s.connections != nil && s.connectionStore != nil {
+		if col, err := s.connectionStore.Read(ctx); err == nil {
+			localConns = make(map[string]platformconnections.Connection, len(col.Connections))
+			for _, c := range col.Connections {
+				localConns[c.ID] = c
 			}
 		}
-		out = append(out, capabilityEntry{
-			ID:           string(entry.Key),
-			Kind:         string(kind),
-			RemoteID:     remoteID,
-			DisplayName:  name,
-			Available:    available,
-			Capabilities: p.Capabilities(),
-		})
+	}
+
+	out := make([]capabilityEntry, len(entries))
+	var platformWG sync.WaitGroup
+	for i, entry := range entries {
+		platformWG.Add(1)
+		go func(idx int, entry platforms.RegistryEntry) {
+			defer platformWG.Done()
+			p := entry.Platform
+			remoteID, _ := platforms.SplitPlatformID(string(entry.Key))
+			name, available := p.DisplayName(), p.Available(ctx)
+			kind := p.ID()
+			if native, ok := p.(interface{ NativeKind() platforms.ID }); ok {
+				kind = native.NativeKind()
+			}
+			if s.connections != nil && remoteID == "" {
+				if c, ok := localConns[string(entry.Key)]; ok {
+					name, available = c.Name, available && c.Enabled && !c.Removed
+				} else if s.connectionStore != nil {
+					if c, err := s.connectionStore.Get(ctx, string(entry.Key)); err == nil {
+						name, available = c.Name, available && c.Enabled && !c.Removed
+					}
+				}
+			}
+			out[idx] = capabilityEntry{
+				ID:           string(entry.Key),
+				Kind:         string(kind),
+				RemoteID:     remoteID,
+				DisplayName:  name,
+				Available:    available,
+				Capabilities: p.Capabilities(),
+			}
+		}(i, entry)
 	}
 
 	// Host capabilities, grouped per machine. v1 surfaces the local
 	// machine; remote hosts are appended once registered (Phase 6).
-	hosts := []hostCapabilityEntry{{
+	remotes := s.router().Remotes()
+	hosts := make([]hostCapabilityEntry, 1+len(remotes))
+	hosts[0] = hostCapabilityEntry{
 		RemoteID:         "local",
 		RemoteName:       "This machine",
 		Capabilities:     s.hostCaps(),
 		PluginManagement: s.stateDB != nil,
-	}}
-	pluginCtx, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-	for id, h := range s.router().Remotes() {
-		available := s.routePluginOperation(pluginCtx, id, remote.PluginRequest{Operation: "available"})
-		hosts = append(hosts, hostCapabilityEntry{
-			RemoteID:         id,
-			RemoteName:       id,
-			Capabilities:     h.Capabilities(),
-			PluginManagement: available.Error == nil && string(available.Value) == "true",
-		})
 	}
+	remoteIDs := make([]string, 0, len(remotes))
+	for id := range remotes {
+		remoteIDs = append(remoteIDs, id)
+	}
+	var hostWG sync.WaitGroup
+	for i, id := range remoteIDs {
+		h := remotes[id]
+		hostWG.Add(1)
+		go func(idx int, id string, h hostsvc.Host) {
+			defer hostWG.Done()
+			pluginCtx, cancel := context.WithTimeout(ctx, time.Second)
+			defer cancel()
+			available := s.routePluginOperation(pluginCtx, id, remote.PluginRequest{Operation: "available"})
+			hosts[idx] = hostCapabilityEntry{
+				RemoteID:         id,
+				RemoteName:       id,
+				Capabilities:     h.Capabilities(),
+				PluginManagement: available.Error == nil && string(available.Value) == "true",
+			}
+		}(i+1, id, h)
+	}
+	platformWG.Wait()
+	hostWG.Wait()
 
 	httpx.WriteJSON(w, map[string]interface{}{
 		"platforms":         out,

@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/encoding/gzip"
 
 	pb "github.com/ocman/ocman/internal/remote/proto"
 )
@@ -113,6 +114,7 @@ func (c *RemoteConn) Connect(ctx context.Context) error {
 		dialTarget(c.address),
 		grpc.WithTransportCredentials(transport),
 		grpc.WithPerRPCCredentials(bearerCreds{token: c.token, requireTLS: c.useTLS()}),
+		grpc.WithDefaultCallOptions(grpc.UseCompressor(gzip.Name)),
 	)
 	if err != nil {
 		c.setHealth(HealthOffline)

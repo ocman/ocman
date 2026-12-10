@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/ocman/ocman/internal/convstream"
 	"github.com/ocman/ocman/internal/db"
@@ -265,14 +266,20 @@ func (s *Server) handleSessionTasks(w http.ResponseWriter, r *http.Request) {
 		Messages json.RawMessage  `json:"messages"`
 		Parts    json.RawMessage  `json:"parts"`
 	}
-	result := make(map[string]taskData, len(ids))
+	type resolvedTask struct {
+		taskID    string
+		sessionID string
+		adapter   platforms.Platform
+	}
+	queryPlatform := r.URL.Query().Get("platform")
+	resolved := make([]resolvedTask, 0, len(ids))
 	for _, taskID := range ids {
 		taskID = strings.TrimSpace(taskID)
 		if taskID == "" {
 			continue
 		}
 
-		sessionID, platform := taskID, r.URL.Query().Get("platform")
+		sessionID, platform := taskID, queryPlatform
 		if strings.HasPrefix(taskID, "ocm_") || s.sessions.CanonicalSessionReferences(platform) {
 			identity, err := s.sessions.LookupSessionReference(r.Context(), platform, taskID)
 			if err != nil {
@@ -299,43 +306,77 @@ func (s *Server) handleSessionTasks(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			continue
 		}
+		resolved = append(resolved, resolvedTask{taskID: taskID, sessionID: sessionID, adapter: adapter})
+	}
 
-		detail, err := adapter.Session(r.Context(), sessionID, limit, 0)
-		if err != nil {
-			if errors.Is(err, platforms.ErrHistoryUnavailable) {
-				httpx.WritePlatformError(w, "fetching stored task conversation", err)
+	type taskOutcome struct {
+		taskID     string
+		data       taskData
+		ok         bool
+		historyErr error
+	}
+	outcomes := make([]taskOutcome, len(resolved))
+	fetchCtx, cancelFetch := context.WithCancel(r.Context())
+	defer cancelFetch()
+
+	var wg sync.WaitGroup
+	for i, item := range resolved {
+		wg.Add(1)
+		go func(idx int, item resolvedTask) {
+			defer wg.Done()
+			detail, err := item.adapter.Session(fetchCtx, item.sessionID, limit, 0)
+			if err != nil {
+				if errors.Is(err, platforms.ErrHistoryUnavailable) {
+					outcomes[idx].historyErr = err
+					cancelFetch()
+				}
 				return
 			}
-			continue
-		}
 
-		msgs := detail.Messages
-		if msgs == nil {
-			msgs = []db.Message{}
-		}
-		pts := detail.Parts
-		if pts == nil {
-			pts = []db.Part{}
-		}
+			msgs := detail.Messages
+			if msgs == nil {
+				msgs = []db.Message{}
+			}
+			pts := detail.Parts
+			if pts == nil {
+				pts = []db.Part{}
+			}
 
-		msgsJSON, err := json.Marshal(msgs)
-		if err != nil {
-			continue
-		}
-		ptsJSON, err := json.Marshal(pts)
-		if err != nil {
-			continue
-		}
+			msgsJSON, err := json.Marshal(msgs)
+			if err != nil {
+				return
+			}
+			ptsJSON, err := json.Marshal(pts)
+			if err != nil {
+				return
+			}
 
-		var status db.SessionStatus
-		if detail.Session != nil {
-			status = detail.Session.Status
+			var status db.SessionStatus
+			if detail.Session != nil {
+				status = detail.Session.Status
+			}
+			routeKey := item.adapter.ID()
+			if key, ok := s.registry.KeyFor(item.adapter); ok {
+				routeKey = key
+			}
+			outcomes[idx] = taskOutcome{
+				taskID: item.taskID,
+				data:   taskData{Platform: string(routeKey), Status: status, Messages: msgsJSON, Parts: ptsJSON},
+				ok:     true,
+			}
+		}(i, item)
+	}
+	wg.Wait()
+
+	result := make(map[string]taskData, len(outcomes))
+	for _, out := range outcomes {
+		if out.historyErr != nil {
+			httpx.WritePlatformError(w, "fetching stored task conversation", out.historyErr)
+			return
 		}
-		routeKey := adapter.ID()
-		if key, ok := s.registry.KeyFor(adapter); ok {
-			routeKey = key
+		if out.ok {
+			result[out.taskID] = out.data
 		}
-		result[taskID] = taskData{Platform: string(routeKey), Status: status, Messages: msgsJSON, Parts: ptsJSON}
 	}
 
 	httpx.WriteJSON(w, map[string]interface{}{"tasks": result})

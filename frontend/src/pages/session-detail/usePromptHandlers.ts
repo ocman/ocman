@@ -67,8 +67,12 @@ export interface UsePromptHandlersOptions {
   caps: PlatformCapabilities;
   pendingPermission: PendingPermission | null;
   pendingQuestion: PendingQuestion | null;
-  /** Clears the prompt in the reducer once the reply POST succeeds. */
+  /** Clears the prompt in the reducer immediately (optimistically). */
   clearPrompt: ClearPromptFn;
+  /** Restores the permission prompt if the reply POST fails. */
+  restorePermission?: (permission: PendingPermission) => void;
+  /** Restores the question prompt if the reply/reject POST fails. */
+  restoreQuestion?: (question: PendingQuestion) => void;
 }
 
 export interface UsePromptHandlersResult {
@@ -106,6 +110,8 @@ export function usePromptHandlers({
   pendingPermission,
   pendingQuestion,
   clearPrompt,
+  restorePermission,
+  restoreQuestion,
 }: UsePromptHandlersOptions): UsePromptHandlersResult {
   const { respondPermission, respondQuestion, rejectQuestion } = api;
 
@@ -118,18 +124,17 @@ export function usePromptHandlers({
     if (!pendingPermission || answeringPermission || !caps.respondPermission || !session) return;
     setPermissionError(null);
     setAnsweringPermission(true);
-    const repliedId = pendingPermission.permissionId;
+    const snapshot = pendingPermission;
+    const repliedId = snapshot.permissionId;
     // OpenCode's permission API is session-scoped: route subagent
     // replies to the subagent's session.
-    const targetSessionId = pendingPermission.sessionId || session.id;
+    const targetSessionId = snapshot.sessionId || session.id;
+    // Optimistically dismiss the prompt so the UI responds immediately.
+    // The reducer's clearPrompt action no-ops if a follow-up prompt arrived.
+    clearPrompt('permission', repliedId);
+    notifyPromptDismissed(targetSessionId);
     try {
       await respondPermission(targetSessionId, repliedId, reply);
-      // The reducer's clearPrompt action no-ops if the currently
-      // pending permission has a different id (e.g. an SSE
-      // `permission.asked` for a follow-up arrived while the POST
-      // was in flight). No extra guard needed here.
-      clearPrompt('permission', repliedId);
-      notifyPromptDismissed(targetSessionId);
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Failed to respond to permission request';
       // The prompt outlived the actual permission request server-side
@@ -137,53 +142,56 @@ export function usePromptHandlers({
       // another client) and the SSE clearing event never arrived, so
       // it sat on screen as a stale prompt. OpenCode answers the reply
       // with PermissionNotFoundError. Treat that as "already resolved":
-      // clear the dead prompt instead of showing the raw error and
-      // leaving it stuck forever.
-      if (/PermissionNotFoundError|not found/i.test(msg)) {
-        clearPrompt('permission', repliedId);
-        notifyPromptDismissed(targetSessionId);
-      } else {
+      // keep the dead prompt cleared instead of restoring it with an error.
+      if (!/PermissionNotFoundError|not found/i.test(msg)) {
+        restorePermission?.(snapshot);
         setPermissionError(msg);
       }
     } finally {
       setAnsweringPermission(false);
     }
-  }, [answeringPermission, caps.respondPermission, pendingPermission, respondPermission, session, clearPrompt]);
+  }, [answeringPermission, caps.respondPermission, pendingPermission, respondPermission, session, clearPrompt, restorePermission]);
 
   const handleQuestionReply = useCallback(async (answers: string[][]) => {
     if (!pendingQuestion || answeringQuestion || !portAvailable || !caps.respondQuestion || !session) return;
     setQuestionError(null);
     setAnsweringQuestion(true);
-    const repliedId = pendingQuestion.requestId;
+    const snapshot = pendingQuestion;
+    const repliedId = snapshot.requestId;
+    clearPrompt('question', repliedId);
+    clearPendingQuestion(session.id, repliedId);
+    notifyPromptDismissed(session.id);
     try {
       await respondQuestion(session.id, repliedId, answers);
-      clearPrompt('question', repliedId);
       setQuestionError(null);
-      clearPendingQuestion(session.id, repliedId);
-      notifyPromptDismissed(session.id);
     } catch (e) {
       remoteLog.error('Failed to respond to question', e);
+      restoreQuestion?.(snapshot);
+      storePendingQuestion(session.id, snapshot);
       setQuestionError(e instanceof Error ? e.message : 'Failed to submit answer');
     } finally {
       setAnsweringQuestion(false);
     }
-  }, [answeringQuestion, caps.respondQuestion, pendingQuestion, portAvailable, respondQuestion, session, clearPrompt]);
+  }, [answeringQuestion, caps.respondQuestion, pendingQuestion, portAvailable, respondQuestion, session, clearPrompt, restoreQuestion]);
 
   const handleQuestionReject = useCallback(async () => {
     if (!pendingQuestion || answeringQuestion || !portAvailable || !caps.respondQuestion || !session) return;
     setAnsweringQuestion(true);
-    const repliedId = pendingQuestion.requestId;
+    const snapshot = pendingQuestion;
+    const repliedId = snapshot.requestId;
+    clearPrompt('question', repliedId);
+    clearPendingQuestion(session.id, repliedId);
+    notifyPromptDismissed(session.id);
     try {
       await rejectQuestion(session.id, repliedId);
-      clearPrompt('question', repliedId);
-      clearPendingQuestion(session.id, repliedId);
-      notifyPromptDismissed(session.id);
     } catch (e) {
       remoteLog.error('Failed to dismiss question', e);
+      restoreQuestion?.(snapshot);
+      storePendingQuestion(session.id, snapshot);
     } finally {
       setAnsweringQuestion(false);
     }
-  }, [answeringQuestion, caps.respondQuestion, pendingQuestion, portAvailable, rejectQuestion, session, clearPrompt]);
+  }, [answeringQuestion, caps.respondQuestion, pendingQuestion, portAvailable, rejectQuestion, session, clearPrompt, restoreQuestion]);
 
   return {
     answeringPermission,

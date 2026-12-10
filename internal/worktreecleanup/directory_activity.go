@@ -17,7 +17,7 @@ func (m *Module) touchDirectory(ctx context.Context, owner, path string) error {
 func (m *Module) directoryActivity(ctx context.Context, owner, path string) (int64, error) {
 	path = filepath.Clean(path)
 	var at int64
-	err := m.d.Store.SQL().QueryRowContext(ctx, `SELECT COALESCE(MAX(activity_at),0)
+	err := m.d.Store.ReadOnlySQL().QueryRowContext(ctx, `SELECT COALESCE(MAX(activity_at),0)
 		FROM worktree_cleanup_directory_activity WHERE owner=?
 		AND (path=? OR substr(?,1,length(path)+1)=path||?)`, owner, path, path, string(filepath.Separator)).Scan(&at)
 	return at, err

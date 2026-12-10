@@ -27,13 +27,15 @@ export interface HeaderInfo {
   sessionRemoteStale?: boolean;
 }
 
-export const HeaderContext = createContext<{
-  info: HeaderInfo;
-  setInfo: (info: HeaderInfo) => void;
-}>({ info: {}, setInfo: () => {} });
+export const HeaderValueContext = createContext<HeaderInfo>({});
+export const HeaderSetterContext = createContext<(info: HeaderInfo) => void>(() => {});
 
-export function useHeaderInfo() {
-  return useContext(HeaderContext);
+export function useHeaderValue(): HeaderInfo {
+  return useContext(HeaderValueContext);
+}
+
+export function useSetHeaderInfo(): (info: HeaderInfo) => void {
+  return useContext(HeaderSetterContext);
 }
 
 export function usePageTitle(title: string) {

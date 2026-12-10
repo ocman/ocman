@@ -23,7 +23,7 @@ func (m *Module) BeginSession(ctx context.Context, p platforms.Platform, id stri
 	owner, _ := platforms.SplitPlatformID(string(p.ID()))
 	owner = state.NormalizeRemoteID(owner)
 	var pending bool
-	err := m.d.Store.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM worktree_cleanup_checkout WHERE owner = ?)`, owner).Scan(&pending)
+	err := m.d.Store.ReadOnlySQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM worktree_cleanup_checkout WHERE owner = ?)`, owner).Scan(&pending)
 	if err != nil {
 		release()
 		return ctx, nil, err

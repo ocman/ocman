@@ -1,5 +1,6 @@
 import { PatchDiff } from '@pierre/diffs/react';
 import { DIFF_OPTIONS } from './diffOptions';
+import { DiffWorkerPoolProvider } from './DiffWorkerPoolProvider';
 import { splitPatchSections } from '../lib/patchSections';
 
 // RawDiffView renders a unified-diff string using the @pierre/diffs
@@ -33,24 +34,26 @@ export function RawDiffView({ diff }: RawDiffViewProps) {
 
   if (sections.length <= 1) {
     return (
-      <PatchDiff
-        patch={sections[0] ?? diff}
-        options={DIFF_OPTIONS}
-        disableWorkerPool
-      />
+      <DiffWorkerPoolProvider>
+        <PatchDiff
+          patch={sections[0] ?? diff}
+          options={DIFF_OPTIONS}
+        />
+      </DiffWorkerPoolProvider>
     );
   }
 
   return (
-    <div className="oc-raw-diff-sections">
-      {sections.map((section, index) => (
-        <PatchDiff
-          key={index}
-          patch={section}
-          options={DIFF_OPTIONS}
-          disableWorkerPool
-        />
-      ))}
-    </div>
+    <DiffWorkerPoolProvider>
+      <div className="oc-raw-diff-sections">
+        {sections.map((section, index) => (
+          <PatchDiff
+            key={index}
+            patch={section}
+            options={DIFF_OPTIONS}
+          />
+        ))}
+      </div>
+    </DiffWorkerPoolProvider>
   );
 }
