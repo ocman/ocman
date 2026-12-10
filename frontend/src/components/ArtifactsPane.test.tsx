@@ -40,14 +40,35 @@ beforeEach(() => {
   useUiStore.setState({ changesSidebarOpenTabs: ['artifacts'], changesSidebarTabOrder: [], changesSidebarTabSizes: {}, artifactsSidebarScope: 'session' });
 });
 
-const renderPanel = () => render(
+const panel = (sessionId: string, platformId: string, session?: Session) => (
   <MemoryRouter>
-    <RightPanel sessionId="ses 1" platformId="r-a:opencode" directory="/src/.worktrees/repo/feat" messageBookmarkGroups={[]}
+    <RightPanel sessionId={sessionId} platformId={platformId} session={session} directory="/src/.worktrees/repo/feat" messageBookmarkGroups={[]}
       selectedMessageBookmarkKey={null} onRemoveMessageBookmark={vi.fn()} onScrollToMessageBookmark={vi.fn()} />
-  </MemoryRouter>,
+  </MemoryRouter>
 );
+const renderPanel = () => render(panel('ses 1', 'r-a:opencode', { id: 'ses 1' } as Session));
 
 const listParams = () => urls.filter((u) => u.startsWith('/api/artifacts?')).map((u) => Object.fromEntries(new URL(u, 'http://x').searchParams));
+
+it.each(['new', 'ocm_draft'])('skips session artifact requests for draft %s but allows project scope', async (id) => {
+  const { rerender } = render(panel(id, 'opencode'));
+  await act(async () => {});
+  expect(listParams()).toEqual([]);
+  expect(screen.getByText('No artifacts yet.')).toBeInTheDocument();
+
+  // Picking a model can change the platform while the route is still a draft.
+  rerender(panel(id, 'claude', { id: 'previous-session' } as Session));
+  await act(async () => {});
+  expect(listParams()).toEqual([]);
+
+  await userEvent.click(screen.getByRole('radio', { name: 'This project' }));
+  await waitFor(() => expect(listParams()).toEqual([{ directory: '/src/repo' }]));
+  await userEvent.click(screen.getByRole('radio', { name: 'This session' }));
+  expect(listParams()).toEqual([{ directory: '/src/repo' }]);
+
+  rerender(panel('ses 1', 'claude', { id: 'ses 1' } as Session));
+  await waitFor(() => expect(listParams().at(-1)).toEqual({ platform: 'claude', sessionId: 'ses 1', includeDescendants: '1' }));
+});
 
 it('retains the remote owner across session and project scope, previews and page links', async () => {
   pages[''] = { artifacts: [artifact('remote')], nextCursor: '' };

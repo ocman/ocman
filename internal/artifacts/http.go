@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/ocman/ocman/internal/httpx"
+	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
 )
 
@@ -57,6 +58,10 @@ func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
 		f.SessionIDs = []string{id}
 		if q.Get("includeDescendants") == "1" && m.Descendants != nil {
 			ids, err := m.Descendants(r.Context(), id)
+			if errors.Is(err, platforms.ErrNotFound) {
+				httpx.WriteJSON(w, map[string]any{"artifacts": []state.Artifact{}, "nextCursor": ""})
+				return
+			}
 			if err != nil {
 				httpx.ServerError(w, "resolving descendant sessions", err)
 				return

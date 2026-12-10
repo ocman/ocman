@@ -237,7 +237,7 @@ export function Pane({
             />
           )}
           {tab === 'artifacts' && (
-            <ArtifactsPane sessionId={sessionId} platformId={platformId} directory={directory} remoteId={session?.remoteId || upstreamTarget.remoteId} />
+            <ArtifactsPane sessionId={session?.id === sessionId ? session.id : undefined} platformId={platformId} directory={directory} remoteId={session?.remoteId || upstreamTarget.remoteId} />
           )}
         </ErrorBoundary>
       </div>

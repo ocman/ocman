@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/module/moduletest"
+	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/state/statetest"
 )
@@ -161,6 +163,27 @@ func TestCreateArtifactStoresItemsAndBroadcasts(t *testing.T) {
 type artifactList struct {
 	Artifacts  []state.Artifact `json:"artifacts"`
 	NextCursor string           `json:"nextCursor"`
+}
+
+func TestArtifactListMissingDescendantSession(t *testing.T) {
+	srv, do := artifactServer(t)
+	mustArtifact(t, srv, Input{
+		Title: "Unrelated artifact", Platform: "opencode", SessionID: "top",
+		Links: []LinkInput{{URL: "https://example.com"}},
+	})
+	srv.Descendants = func(context.Context, string) ([]string, error) {
+		return nil, fmt.Errorf("resolving session: %w", platforms.ErrNotFound)
+	}
+	const query = "?platform=opencode&sessionId=new&includeDescendants=1"
+	if got := listArtifacts(t, do, query); got.Artifacts == nil || len(got.Artifacts) != 0 || got.NextCursor != "" {
+		t.Fatalf("list = %+v, want an empty array and no cursor", got)
+	}
+	srv.Descendants = func(context.Context, string) ([]string, error) {
+		return nil, errors.New("lookup failed")
+	}
+	if rec := do(http.MethodGet, "/api/artifacts"+query); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("list with unexpected error = %d %s, want 500", rec.Code, rec.Body)
+	}
 }
 
 func listArtifacts(t *testing.T, do func(string, string) *httptest.ResponseRecorder, query string) artifactList {

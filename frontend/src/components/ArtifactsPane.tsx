@@ -23,7 +23,7 @@ const SCOPES = [
 const PAGE_TIMEOUT_MS = 15_000;
 
 interface ArtifactsPaneProps {
-  sessionId: string;
+  sessionId: string | undefined;
   platformId: string | undefined;
   directory: string | undefined;
   remoteId?: string;
@@ -43,7 +43,7 @@ export function ArtifactsPane({ sessionId, platformId, directory, remoteId = 'lo
 
   const root = directory ? projectRootForDirectory(directory) : '';
   const params: ArtifactListParams | null = scope === 'session'
-    ? (platformId ? { platform: platformId, sessionId, includeDescendants: true } : null)
+    ? (platformId && sessionId ? { platform: platformId, sessionId, includeDescendants: true } : null)
     : (root ? { directory: root } : null);
   if (params && remoteId !== 'local') {
     params.remoteId = remoteId;
