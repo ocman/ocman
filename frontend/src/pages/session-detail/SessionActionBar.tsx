@@ -1,0 +1,44 @@
+import { useState } from 'react';
+import type { MouseEvent } from 'react';
+import { Button } from '../../components/Control';
+import { lazyComponent } from '../../components/lazyComponent';
+import { ShareLinkModal } from '../../components/ShareExportMenu';
+import { SessionActionsMenu, type SessionActionsMenuProps } from './SessionActionsMenu';
+import './SessionActionBar.css';
+
+const ExploreModal = lazyComponent(() => import('../../components/ExploreModal').then(m => m.ExploreModal), 'Loading files…');
+
+type SessionActionBarProps = SessionActionsMenuProps & {
+  directory?: string;
+  remoteId?: string;
+};
+
+export function SessionActionBar({ directory, remoteId = 'local', ...menuProps }: SessionActionBarProps) {
+  const [dialog, setDialog] = useState<'explore' | 'share' | null>(null);
+  const closeDialog = () => setDialog(null);
+  const openDialog = (event: MouseEvent<HTMLButtonElement>, next: 'explore' | 'share') => {
+    // Safari doesn't focus buttons on click; Modal restores the focused opener.
+    event.currentTarget.focus({ preventScroll: true });
+    setDialog(next);
+  };
+  return (
+    <>
+      <div className="oc-conversation-actions" role="group" aria-label="Conversation actions">
+        {directory && <Button type="button" size="small" aria-haspopup="dialog" onClick={(event) => openDialog(event, 'explore')}>
+          <i className="bi bi-folder2-open" aria-hidden="true" /> Explore
+        </Button>}
+        <Button type="button" size="small" aria-haspopup="dialog" onClick={(event) => openDialog(event, 'share')}>
+          <i className="bi bi-share" aria-hidden="true" /> Share
+        </Button>
+        <SessionActionsMenu {...menuProps} />
+      </div>
+      {directory && dialog === 'explore' && <ExploreModal
+        key={JSON.stringify([remoteId, directory])}
+        dir={directory}
+        remoteId={remoteId}
+        onClose={closeDialog}
+      />}
+      {dialog === 'share' && <ShareLinkModal sessionId={menuProps.sessionId} onClose={closeDialog} />}
+    </>
+  );
+}

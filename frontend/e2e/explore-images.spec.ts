@@ -14,7 +14,7 @@ test('explorer decodes images, fits the preview, and keeps SVG scripts inert', a
     } });
   });
   await page.goto(`/session/${MOCK_SESSION.id}`);
-  await page.getByRole('button', { name: 'Explore files' }).click();
+  await page.getByRole('group', { name: 'Conversation actions' }).getByRole('button', { name: 'Explore' }).click();
   const dialog = page.getByRole('dialog', { name: 'Explore', exact: true });
   for (const name of ['pixel.png', 'preview.svg']) {
     await dialog.getByRole('treeitem', { name }).click();

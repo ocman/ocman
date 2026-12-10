@@ -3,16 +3,14 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { HeaderContext } from '../lib/headerContext';
 import { api } from '../lib/api';
-import { AppHeader } from './AppHeader';
+import { SessionActionBar } from '../pages/session-detail/SessionActionBar';
 import { LinkedFileExplorer } from './LinkedFileExplorer';
 import checkboxStyles from './CheckboxField.module.css';
 // Test modal behavior without timing the first lazy module transform.
 import './ExploreModal';
 
 // Shiki highlighting is not the subject here.
-vi.mock('./SetupPrompt', () => ({ SetupStatus: () => null }));
 vi.mock('@pierre/diffs/react', () => ({
   File: ({ file }: { file: { name: string; contents: string } }) => <pre>{file.contents}</pre>,
 }));
@@ -21,19 +19,14 @@ function tree() {
   return within(screen.getByTestId('explore-tree').shadowRoot as unknown as HTMLElement);
 }
 
-function header(remoteId?: string, dir = '/repo/wt') {
-  const info = { sessionId: 's1', sessionTitle: 'T', sessionProject: 'repo', sessionProjectFull: dir, sessionRemoteId: remoteId };
+function actionBar(remoteId?: string, dir = '/repo/wt') {
   return (
     <MemoryRouter initialEntries={['/session/s1']}>
-      <HeaderContext.Provider value={{ info, setInfo: vi.fn() }}>
-        <AppHeader onOpenNav={vi.fn()} />
-      </HeaderContext.Provider>
+      <SessionActionBar sessionId="s1" directory={dir} remoteId={remoteId} tmuxAvailable={false}
+        portAvailable liveConnectionHint={undefined} platformName="Agent" launching={false}
+        onNewSession={vi.fn()} onLaunch={vi.fn()} />
     </MemoryRouter>
   );
-}
-
-function renderHeader(remoteId?: string) {
-  return render(header(remoteId));
 }
 
 beforeEach(() => {
@@ -46,10 +39,11 @@ beforeEach(() => {
   })[path]!);
 });
 
-it('opens from the header and shows the selected file', async () => {
+it('opens from the conversation action bar and shows the selected file', async () => {
   const user = userEvent.setup();
-  renderHeader('rem1');
-  await user.click(screen.getByRole('button', { name: 'Explore files' }));
+  render(actionBar('rem1'));
+  const explore = screen.getByRole('button', { name: 'Explore' });
+  await user.click(explore);
 
   await waitFor(() => expect(tree().getByRole('treeitem', { name: 'src' })).toBeInTheDocument());
   expect(api.repoFiles).toHaveBeenCalledWith('/repo/wt', 'rem1', expect.anything(), false);
@@ -64,6 +58,7 @@ it('opens from the header and shows the selected file', async () => {
 
   await user.click(screen.getByRole('button', { name: 'Close' }));
   expect(screen.queryByTestId('explore-modal')).not.toBeInTheDocument();
+  expect(explore).toHaveFocus();
 });
 
 function renderLinkedFile(path: string) {
@@ -102,21 +97,21 @@ it.each([
   ['owner', 'rem2', '/repo/wt'],
 ])('drops the open file when the %s changes', async (_what, remoteId, dir) => {
   const user = userEvent.setup();
-  const { rerender } = renderHeader('rem1');
-  await user.click(screen.getByRole('button', { name: 'Explore files' }));
+  const { rerender } = render(actionBar('rem1'));
+  await user.click(screen.getByRole('button', { name: 'Explore' }));
   await waitFor(() => expect(tree().getByRole('treeitem', { name: 'img.png' })).toBeInTheDocument());
   await user.click(tree().getByRole('treeitem', { name: 'img.png' }));
   expect(await screen.findByText('Binary file, not shown.')).toBeInTheDocument();
 
-  rerender(header(remoteId, dir));
+  rerender(actionBar(remoteId, dir));
   await waitFor(() => expect(screen.queryByText('Binary file, not shown.')).not.toBeInTheDocument());
   expect(api.repoFiles).toHaveBeenLastCalledWith(dir, remoteId, expect.anything(), false);
 });
 
 it('toggles gitignored files', async () => {
   const user = userEvent.setup();
-  renderHeader('rem1');
-  await user.click(screen.getByRole('button', { name: 'Explore files' }));
+  render(actionBar('rem1'));
+  await user.click(screen.getByRole('button', { name: 'Explore' }));
   await waitFor(() => expect(tree().getByRole('treeitem', { name: 'img.png' })).toBeInTheDocument());
   expect(api.repoFiles).toHaveBeenLastCalledWith('/repo/wt', 'rem1', expect.anything(), false);
   expect(screen.getByRole('checkbox', { name: 'Show ignored files' })).toHaveClass(checkboxStyles.input);
@@ -141,8 +136,8 @@ it('previews images from the owner and resets decode errors on selection', async
     mimeType: path.endsWith('.svg') ? 'image/svg+xml' : 'image/png',
   }));
   const user = userEvent.setup();
-  renderHeader('rem1');
-  await user.click(screen.getByRole('button', { name: 'Explore files' }));
+  render(actionBar('rem1'));
+  await user.click(screen.getByRole('button', { name: 'Explore' }));
   await waitFor(() => expect(tree().getByRole('treeitem', { name: 'a.png' })).toBeInTheDocument());
   await user.click(tree().getByRole('treeitem', { name: 'a.png' }));
   const img = await screen.findByRole('img', { name: 'a.png' });
@@ -158,10 +153,25 @@ it('previews images from the owner and resets decode errors on selection', async
 it('does not render a truncated image', async () => {
   vi.mocked(api.repoFile).mockResolvedValue({ path: 'img.png', content: '', size: 11e6, truncated: true, mimeType: 'image/png' });
   const user = userEvent.setup();
-  renderHeader();
-  await user.click(screen.getByRole('button', { name: 'Explore files' }));
+  render(actionBar());
+  await user.click(screen.getByRole('button', { name: 'Explore' }));
   await waitFor(() => expect(tree().getByRole('treeitem', { name: 'img.png' })).toBeInTheDocument());
   await user.click(tree().getByRole('treeitem', { name: 'img.png' }));
   expect(await screen.findByText('Image exceeds the 10 MiB preview limit.')).toBeInTheDocument();
   expect(screen.queryByRole('img')).not.toBeInTheDocument();
+});
+
+it('opens the conversation share dialog without creating a link even when there is no workspace', async () => {
+  vi.spyOn(api, 'listShareLinks').mockResolvedValue([]);
+  const create = vi.spyOn(api, 'createShareLink');
+  render(actionBar(undefined, ''));
+  const user = userEvent.setup();
+  const share = screen.getByRole('button', { name: 'Share' });
+  expect(screen.queryByRole('button', { name: 'Explore' })).not.toBeInTheDocument();
+  await user.click(share);
+  expect(screen.getByRole('dialog', { name: 'Public share link' })).toBeVisible();
+  expect(api.listShareLinks).toHaveBeenCalledWith('s1');
+  expect(create).not.toHaveBeenCalled();
+  await user.keyboard('{Escape}');
+  expect(share).toHaveFocus();
 });

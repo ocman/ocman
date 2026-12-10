@@ -7,7 +7,7 @@ import { MovePathDialog, MovePicker } from './MovePicker';
 import type { UsePendingSendResult } from './usePendingSend';
 import { patchSessionLists } from '../../lib/sessionsCache';
 
-export type SessionModal = 'share' | 'rename' | 'fork' | 'jump' | 'move' | 'movePath';
+export type SessionModal = 'rename' | 'fork' | 'jump' | 'move' | 'movePath';
 
 export interface MessageJumpHistory {
   sessionId: string;

@@ -30,8 +30,7 @@ for (const width of [1280, 390]) {
     sessionFailed = false;
     await sessionError.getByRole('button', { name: 'Retry', exact: true }).click();
     await expect(sessionError).toBeHidden();
-    if (width <= 640) await page.getByRole('button', { name: 'Open session details' }).click();
-    await expect(page.getByRole('button', { name: 'Session actions' })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Conversation actions' })).toBeVisible();
     await page.goto('/session/new');
     await expect(page.getByTestId('empty-detail')).toContainText('No session open.');
     expect(creates).toBe(0);

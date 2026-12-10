@@ -17,7 +17,7 @@ interface ShareLinkModalProps {
  * ShareLinkModal manages public read-only share links for a session:
  * create / list / copy / revoke. The link is unauthenticated — anyone
  * with the URL can view the conversation. Rendered as a modal dialog
- * opened from the header actions menu.
+ * opened from the conversation action bar.
  */
 export function ShareLinkModal({ sessionId, onClose }: ShareLinkModalProps) {
   const load = useCallback(() => api.listShareLinks(sessionId), [sessionId]);

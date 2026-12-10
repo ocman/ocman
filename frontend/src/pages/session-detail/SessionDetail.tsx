@@ -25,7 +25,6 @@ import { useMessageBookmarks } from './useMessageBookmarks';
 import { storedMessageIds } from './sessionView';
 import { OcmanRuntimeProvider } from '../../components/OcmanRuntimeProvider';
 import { AssistantThread } from '../../components/AssistantThread';
-import { ShareLinkModal } from '../../components/ShareExportMenu';
 import type { ComposerHandle } from '../../components/assistant/Composer';
 import { lazyComponent } from '../../components/lazyComponent';
 import { SessionTerminalDock } from '../../components/SessionTerminalDock';
@@ -72,8 +71,8 @@ import { sessionWarningKey, useSessionWarnings } from './useSessionWarnings';
 import { useThreadBoundaryRecovery } from './useThreadBoundaryRecovery';
 import { SessionToasts } from './SessionToasts';
 import { useSessionToasts } from './useSessionToasts';
-import { SessionActionsMenu } from './SessionActionsMenu';
-import { HeaderPortal, MobileHeaderControls } from './MobileHeaderControls';
+import { SessionActionBar } from './SessionActionBar';
+import { MobileHeaderControls } from './MobileHeaderControls';
 import { StatusBadge } from '../../components/StatusBadge';
 import { useMobilePanel } from './useMobilePanel';
 import { useIsPhone } from '../../lib/useIsPhone';
@@ -768,8 +767,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
         />
         </PerfProfiler></div>}
         <div className="session-main" data-testid="session-main">
-          {session && mobilePanel !== 'sidebar' && (!phone || mobilePanel === 'details') && <HeaderPortal key={mobilePanel} slot={phone ? 'phone-session-tools-slot' : 'header-actions-slot'}>
-            <SessionActionsMenu
+          {session && !mobilePanel && (
+            <SessionActionBar key={`${session.platform}:${session.id}`} directory={session.directory} remoteId={session.remoteId || 'local'}
               sessionId={session.id}
               tmuxAvailable={tmux.available}
               portAvailable={portAvailable}
@@ -777,12 +776,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
               platformName={platformName}
               launching={launchingOpencode}
               onNewSession={() => { void handleNewSession(); }}
-              onShare={() => setOpenModal('share')}
               onLaunch={() => { void handleLaunchOpencode(); }}
             />
-          </HeaderPortal>}
-          {session && openModal === 'share' && (
-            <ShareLinkModal sessionId={session.id} onClose={closeModal} />
           )}
           {loading ? (
             <SkeletonLines rows={10} label="Loading conversation" testId="thread-skeleton" />
@@ -1002,7 +997,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
               </ErrorBoundary>
               {session.directory && <LinkedFileExplorer dir={session.directory} remoteId={session.remoteId || 'local'} />}
               <SessionPermissions key={`${session.platform}/${session.id}`} sessionId={session.id} platform={session.platform} />
-              {openModal && openModal !== 'share' && <SessionModals
+              {openModal && <SessionModals
                 session={session}
                 messages={messages}
                 parts={parts}

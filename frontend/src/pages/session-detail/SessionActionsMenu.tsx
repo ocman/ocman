@@ -13,11 +13,10 @@ export interface SessionActionsMenuProps {
   platformName: string;
   launching: boolean;
   onNewSession: () => void;
-  onShare: () => void;
   onLaunch: () => void;
 }
 
-/** The "⋯" session actions menu mounted into the header slot. */
+/** Secondary conversation actions. */
 export function SessionActionsMenu({
   sessionId,
   tmuxAvailable,
@@ -26,7 +25,6 @@ export function SessionActionsMenu({
   platformName,
   launching,
   onNewSession,
-  onShare,
   onLaunch,
 }: SessionActionsMenuProps) {
   const afterClose = useRef<(() => void) | undefined>(undefined);
@@ -61,7 +59,6 @@ export function SessionActionsMenu({
             window.setTimeout(() => window.print(), 50);
           }}
         >Print / Save as PDF</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => { afterClose.current = onShare; }}>Share link…</DropdownMenuItem>
 
         {tmuxAvailable && !portAvailable && liveConnectionHint && (
           <>

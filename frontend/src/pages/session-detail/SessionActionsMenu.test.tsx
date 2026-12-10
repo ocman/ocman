@@ -13,7 +13,6 @@ function renderMenu(over: Partial<SessionActionsMenuProps> = {}) {
     platformName: 'OpenCode',
     launching: false,
     onNewSession: vi.fn(),
-    onShare: vi.fn(),
     onLaunch: vi.fn(),
     ...over,
   };
@@ -30,7 +29,6 @@ describe('SessionActionsMenu', () => {
     const props = renderMenu();
     for (const [name, callback] of [
       ['New session', props.onNewSession],
-      ['Share link…', props.onShare],
       ['Launch OpenCode', props.onLaunch],
     ] as const) {
       openMenu();

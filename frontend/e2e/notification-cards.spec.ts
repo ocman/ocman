@@ -70,11 +70,8 @@ for (const width of [1280, 390]) {
     await expect(heading).toBeVisible();
     const headerBox = (await page.getByRole('banner').boundingBox())!;
     expect((await heading.boundingBox())!.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height);
-    if (width <= 640) await page.getByRole('button', { name: 'Open session details' }).click();
-    // The notification floats over the phone's details toolbar. Open the
-    // modal by keyboard so the notice remains available to dismiss afterward.
-    await page.getByRole('button', { name: 'Session actions' }).press('Enter');
-    await page.getByRole('menuitem', { name: 'Share link…' }).press('Enter');
+    // Open by keyboard so the floating notice remains available to dismiss.
+    await page.getByRole('button', { name: 'Share', exact: true }).press('Enter');
     const dialog = page.getByRole('dialog', { name: 'Public share link' });
     await expect(dialog).toBeVisible();
     await page.getByRole('button', { name: 'Dismiss', exact: true }).click();

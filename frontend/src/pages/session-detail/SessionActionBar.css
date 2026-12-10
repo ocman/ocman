@@ -1,0 +1,16 @@
+.oc-conversation-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 6px max(12px, env(safe-area-inset-right, 0px)) 6px max(12px, env(safe-area-inset-left, 0px));
+  background: transparent;
+}
+
+@media (width <= 768px) {
+  .oc-conversation-actions > button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

@@ -3,9 +3,9 @@ title: Explore files
 weight: 66
 ---
 
-The folder icon left of the project label in a session's header opens
-**Explore**: a searchable tree of the session's repository with the selected
-file shown syntax-highlighted, rendered as Markdown for `.md` and `.markdown`
+The **Explore** button above the conversation opens a searchable tree of the
+session's repository in a dialog. The selected file is syntax-highlighted,
+rendered as Markdown for `.md` and `.markdown`
 files, or previewed for images. Markdown extensions are case-insensitive.
 It is rooted at the repository or worktree root
 that contains the session's directory, and for a session on another machine
