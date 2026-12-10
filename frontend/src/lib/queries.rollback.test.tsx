@@ -32,14 +32,14 @@ describe('Inbox surgical optimistic rollback', () => {
         makeItem('a', { pinned: false, createdAt: 2000 }),
         makeItem('b', { pinned: false, createdAt: 1000 }),
       ],
-      unreadCount: 2,
+      unreadTotal: 0,
     });
 
     let rejectPin!: (err: Error) => void;
     vi.spyOn(api, 'pinInboxItem').mockImplementation(
       () => new Promise((_, reject) => { rejectPin = reject; }),
     );
-    vi.spyOn(api, 'archiveInboxItems').mockResolvedValue({ ok: true });
+    vi.spyOn(api, 'archiveInboxItems').mockResolvedValue(undefined);
 
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>

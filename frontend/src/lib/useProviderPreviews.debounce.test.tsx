@@ -67,8 +67,8 @@ describe('useProviderPreviews debounce and pending-state timing', () => {
         id: 'o/r#2',
         url: 'https://github.com/o/r/pull/2',
         title: 'PR 2',
-        state: 'open',
-      } as previews.PreviewResult]);
+        state: 'ok',
+      }]);
       await Promise.resolve();
     });
     expect(result.current.pendingCandidates).toEqual([]);
