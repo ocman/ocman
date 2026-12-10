@@ -48,7 +48,7 @@ func TestProviderUsageNamedConnections(t *testing.T) {
 	s := New(nil, core, "127.0.0.1:0", registry, nil)
 	s.connectionStore = store
 	s.connections = platformconnections.NewRouter(store)
-	read := func() []struct {
+	read := func(t *testing.T) []struct {
 		ID, Name string
 		Windows  []struct{ UsedPercent float64 }
 	} {
@@ -68,28 +68,41 @@ func TestProviderUsageNamedConnections(t *testing.T) {
 		}
 		return result.Providers
 	}
-	got := read()
+	got := read(t)
 	if len(got) != 2 || got[0].ID != connections[0].ID || got[0].Name != "Claude Work" || got[1].ID != connections[1].ID || got[1].Name != "Claude Personal" || got[0].Windows[0].UsedPercent != 25 || got[1].Windows[0].UsedPercent != 50 {
 		t.Fatalf("account identity lost: %+v", got)
 	}
+	t.Run("reads committed connections while the writer is occupied", func(t *testing.T) {
+		tx, err := core.SQL().BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(t.Context(), `UPDATE platform_connection SET name='Uncommitted' WHERE id=?`, connections[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(t); len(got) != 2 || got[0].ID != connections[0].ID || got[0].Name != "Claude Work" {
+			t.Fatalf("usage did not read the committed inventory: %+v", got)
+		}
+	})
 	if err := store.Rename(t.Context(), connections[0].ID, "Claude Office"); err != nil {
 		t.Fatal(err)
 	}
-	got = read()
+	got = read(t)
 	if got[0].ID != connections[0].ID || got[0].Name != "Claude Office" || adapters[0].calls != 1 || adapters[1].calls != 1 {
 		t.Fatalf("rename invalidated account identity or cached quota: %+v, calls %d/%d", got, adapters[0].calls, adapters[1].calls)
 	}
 	if err := store.SetEnabled(t.Context(), connections[0].ID, false); err != nil {
 		t.Fatal(err)
 	}
-	got = read()
+	got = read(t)
 	if len(got) != 1 || got[0].ID != connections[1].ID {
 		t.Fatalf("disabled account still shown: %+v", got)
 	}
 	if err := store.Remove(t.Context(), connections[1].ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(); len(got) != 0 {
+	if got := read(t); len(got) != 0 {
 		t.Fatalf("removed account still shown: %+v", got)
 	}
 }

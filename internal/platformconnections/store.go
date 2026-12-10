@@ -46,13 +46,14 @@ type Collection struct {
 }
 
 type Store struct {
-	db *sql.DB
+	db   *sql.DB
+	read *sql.DB
 	// antigravityDirectory is the owner's native Antigravity store. agy cannot
 	// pin an account, so a connection may only reuse that existing sign-in.
 	antigravityDirectory string
 }
 
-func New(db *state.DB) *Store { return &Store{db: db.SQL()} }
+func New(db *state.DB) *Store { return &Store{db: db.SQL(), read: db.ReadOnlySQL()} }
 
 // WithAntigravityDirectory accepts Antigravity connections for the owner's
 // native data directory. Without it, every Antigravity configuration fails closed.
@@ -81,7 +82,7 @@ func (s *Store) Get(ctx context.Context, id string) (Connection, error) {
 // Its metadata and active rows come from one consistent snapshot.
 func (s *Store) Read(ctx context.Context) (Collection, error) {
 	result := Collection{Connections: []Connection{}}
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := s.read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return result, err
 	}

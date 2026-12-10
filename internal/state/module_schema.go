@@ -35,6 +35,10 @@ type ModuleSchema struct {
 // Use it only for the tables of that module's ModuleSchema.
 func (d *DB) SQL() *sql.DB { return d.db }
 
+// ReadOnlySQL gives module queries a committed snapshot without waiting for
+// the writer connection. Use SQL for writes and read-modify-write transactions.
+func (d *DB) ReadOnlySQL() *sql.DB { return d.reader() }
+
 // migrateModules applies every module's pending migrations after the core
 // sequence, as one batch: modules in the given order, versions ascending,
 // all in one transaction with the ledger rows, after the same pre-migration
