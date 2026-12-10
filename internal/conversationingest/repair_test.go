@@ -74,6 +74,7 @@ func TestSourceWideRepairRetriesOnlyUnfinishedSessions(t *testing.T) {
 	w := m.workers[0]
 	w.journaled = true
 	m.Notify(f.key, "")
+	m.Notify(f.key, "session-0")
 	second := f.snapshots["session-1"]
 	delete(f.snapshots, "session-1") // fail normalization after session-0 commits
 	if err := w.sweepChecked(t.Context()); err == nil {
@@ -87,6 +88,28 @@ func TestSourceWideRepairRetriesOnlyUnfinishedSessions(t *testing.T) {
 	m.Notify(f.key, "")
 	if err := w.sweepChecked(t.Context()); err != nil || f.reads != 5 {
 		t.Fatalf("new request did not start a fresh repair: %d reads, %v", f.reads, err)
+	}
+}
+
+func TestSourceWideRepairKeepsInvalidationArrivingDuringRead(t *testing.T) {
+	f := bulkHistory(2)
+	m, _ := testImporter(t, f)
+	w := m.workers[0]
+	m.Notify(f.key, "")
+	m.Notify(f.key, "session-0")
+	f.afterSnapshot = func() {
+		if f.reads == 1 {
+			m.Notify(f.key, "session-0")
+		}
+	}
+	second := f.snapshots["session-1"]
+	delete(f.snapshots, "session-1")
+	if err := w.sweepChecked(t.Context()); err == nil {
+		t.Fatal("incomplete repair succeeded")
+	}
+	f.snapshots["session-1"] = second
+	if err := w.sweepChecked(t.Context()); err != nil || f.reads != 4 {
+		t.Fatalf("repair lost a newer invalidation: %d reads, %v", f.reads, err)
 	}
 }
 

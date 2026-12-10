@@ -3,9 +3,35 @@ package conversationingest
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/tasksvc"
 )
+
+func TestVerificationRetriesRecordIdenticalFailureOnce(t *testing.T) {
+	f := bulkHistory(2)
+	m, _ := testImporter(t, f)
+	manager := taskManager(t, m)
+	w := m.workers[0]
+	if err := w.sweepChecked(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	w.verifiedAt = time.Time{}
+	second := f.snapshots["session-1"]
+	delete(f.snapshots, "session-1")
+	for range 3 {
+		if err := w.sweepInventory(t.Context()); err == nil || !w.verifiedAt.IsZero() {
+			t.Fatalf("failed verification looked complete: %v", err)
+		}
+	}
+	if tasks := listTasks(t, manager, tasksvc.Failed, ""); len(tasks) != 1 || tasks[0].Kind != verifyTaskKind {
+		t.Fatalf("identical retries should record one failed verification task, got %+v", tasks)
+	}
+	f.snapshots["session-1"] = second
+	if err := w.sweepInventory(t.Context()); err != nil || w.verifiedAt.IsZero() {
+		t.Fatalf("verification did not finish after recovery: %v", err)
+	}
+}
 
 func TestLiveSessionUpdateIsNotRecordedAsTask(t *testing.T) {
 	f := fakeSource("first")

@@ -70,6 +70,8 @@ type pass struct {
 	deferred       int               // unresolved creation identities; never authorize absence markers
 	absenceTickets map[string]uint64 // captured before the inventory proving absence
 	checkpoint     map[string]string // completed reads in the current source-wide scan
+	resuming       bool
+	dirty          map[string]bool // detached invalidations, consumed only after a successful read
 }
 
 func (w *sourceWorker) run(ctx context.Context) {
@@ -210,10 +212,12 @@ func (w *sourceWorker) prepare(ctx context.Context, dirty map[string]bool) (pass
 	}
 	p.verify = deferred == 0 && !w.journaled && time.Since(w.verifiedAt) >= deps.VerifyInterval
 	if p.verify || p.full {
+		p.resuming = w.scanProgress != nil
 		if w.scanProgress == nil {
 			w.scanProgress = make(map[string]string, len(entries))
 		}
 		p.checkpoint = w.scanProgress
+		p.dirty = dirty
 	}
 	for _, entry := range entries {
 		version, seen := w.versions[entry.ID]

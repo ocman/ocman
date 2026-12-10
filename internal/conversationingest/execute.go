@@ -94,6 +94,7 @@ func (w *sourceWorker) execute(ctx context.Context, p pass, report func(tasksvc.
 				delete(p.checkpoint, entry.ID)
 				w.failing[entry.ID] = cause
 			} else {
+				delete(p.dirty, entry.ID)
 				delete(w.failing, entry.ID)
 			}
 		}()
@@ -125,6 +126,7 @@ func (w *sourceWorker) execute(ctx context.Context, p pass, report func(tasksvc.
 			return err
 		}
 		w.forget(ctx, session.SessionID)
+		delete(p.dirty, session.SessionID)
 		delete(w.failing, session.SessionID)
 		progress.Completed++
 		progress.Counters["source-deleted"]++

@@ -35,6 +35,10 @@ func (w *sourceWorker) runPrepared(ctx context.Context, p pass) error {
 	if w.module.deps.Tasks == nil {
 		return w.executePrepared(ctx, p, nil)
 	}
+	spec := w.taskSpec(syncTaskKind, "Sync conversation history: ")
+	if p.verify {
+		spec = w.taskSpec(verifyTaskKind, "Verify conversation history: ")
+	}
 	// Retrying only sessions that already failed is not new work: it is
 	// recorded again only if the failure changes.
 	deferredOnly := p.deferred > 0 && len(p.reads) == 0 && len(p.deletions) == 0 && !p.verify
@@ -44,11 +48,7 @@ func (w *sourceWorker) runPrepared(ctx context.Context, p pass) error {
 			w.lastFailure = ""
 			return nil
 		}
-		return w.recordFailure(ctx, err, w.last)
-	}
-	spec := w.taskSpec(syncTaskKind, "Sync conversation history: ")
-	if p.verify {
-		spec = w.taskSpec(verifyTaskKind, "Verify conversation history: ")
+		return w.recordTaskFailure(ctx, spec, err, w.last)
 	}
 	err := w.module.deps.Tasks.Do(ctx, spec, func(ctx context.Context, reporter *tasksvc.Reporter) error {
 		return w.executePrepared(ctx, p, reporter.Report)
@@ -72,7 +72,7 @@ func (w *sourceWorker) executePrepared(ctx context.Context, p pass, report func(
 
 // retrying reports whether a pass only rereads sessions whose last read failed.
 func (w *sourceWorker) retrying(p pass) bool {
-	if p.verify || len(p.deletions) > 0 || len(p.reads) == 0 {
+	if p.verify && !p.resuming || len(p.deletions) > 0 || len(p.reads) == 0 {
 		return false
 	}
 	for _, entry := range p.reads {
@@ -97,6 +97,10 @@ func (w *sourceWorker) failureSignature(err error) string {
 // recordFailure records a failing pass once per distinct failure, so an
 // unavailable source or a broken session does not add a task every poll.
 func (w *sourceWorker) recordFailure(ctx context.Context, err error, final tasksvc.Progress) error {
+	return w.recordTaskFailure(ctx, w.taskSpec(syncTaskKind, "Sync conversation history: "), err, final)
+}
+
+func (w *sourceWorker) recordTaskFailure(ctx context.Context, spec tasksvc.Spec, err error, final tasksvc.Progress) error {
 	if err == nil {
 		w.lastFailure = ""
 		return nil
@@ -109,7 +113,7 @@ func (w *sourceWorker) recordFailure(ctx context.Context, err error, final tasks
 	if w.module.deps.Tasks == nil {
 		return err
 	}
-	_ = w.module.deps.Tasks.Do(ctx, w.taskSpec(syncTaskKind, "Sync conversation history: "),
+	_ = w.module.deps.Tasks.Do(ctx, spec,
 		func(_ context.Context, reporter *tasksvc.Reporter) error {
 			if rerr := reporter.Report(final); rerr != nil {
 				return rerr

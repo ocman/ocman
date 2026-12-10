@@ -110,9 +110,10 @@ late imports that do not advance a session's timestamp. Persistent
 per-session snapshot fingerprints use statev2 checkpoints to avoid rewriting
 unchanged content, including after restart. The `history/snapshot-v1/` stream
 names this normalization contract; incompatible normalization changes must use
-a new version. Source-wide inventory and feed sequence listings each have a
-two-minute budget by default, separate from the 30-second transcript read
-budget. There is no deadline for the whole pass beyond caller cancellation.
+a new version. Inventory for scan planning and feed catch-up, and the feed
+sequence listing, each have a two-minute budget by default. Per-session reads,
+including absence checks, retain a 30-second budget. There is no deadline for
+the whole pass beyond caller cancellation.
 Within a worker lifetime, interrupted source-wide scans skip sessions already
 checked unless the inventory or an invalidation calls for another read. The
 verification timestamp advances only after the scan finishes without failures
