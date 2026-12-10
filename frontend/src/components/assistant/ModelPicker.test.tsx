@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { SessionModelEntry } from '../../lib/api';
 import { ModelPicker } from './ModelPicker';
 
-describe('ModelPicker reasoning sidebar', () => {
+describe('ModelPicker effort', () => {
   const modelEntries: SessionModelEntry[] = [
     { provider: 'a', model: 'plain' },
     { provider: 'a', model: 'think', reasoning: ['low', 'high'] },
@@ -29,59 +29,87 @@ describe('ModelPicker reasoning sidebar', () => {
     return { onModel, onLevel, onClose };
   }
 
-  it('marks the current level and clears the override with Default without reselecting the model', async () => {
+  const level = (name: string) => screen.getByRole('radio', { name });
+
+  it('opens on the current model and level; clicking the model again applies a changed level', async () => {
     const user = userEvent.setup();
     const { onModel, onLevel, onClose } = setup();
-    expect(screen.getByRole('button', { name: 'high', pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: 'Reasoning level' })).toBeInTheDocument();
+    expect(level('high')).toBeChecked();
+    await user.click(level('default'));
+    expect(level('default')).toBeChecked();
+    expect(onLevel).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
     await user.click(screen.getByRole('option', { name: /think/ }));
     expect(onModel).not.toHaveBeenCalled();
-    expect(onClose).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Default' }));
     expect(onLevel).toHaveBeenCalledWith('');
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it('wraps backward from the active level and returns to search without applying a change', async () => {
+  it('confirms the current model and unchanged level without callbacks', async () => {
     const user = userEvent.setup();
-    const { onLevel, onClose } = setup();
-    const search = screen.getByRole('combobox');
-    expect(search).toHaveFocus();
-    await user.tab({ shift: true });
-    expect(screen.getByRole('button', { name: 'low' })).toHaveFocus();
-    await user.tab({ shift: true });
-    expect(screen.getByRole('button', { name: 'Default' })).toHaveFocus();
-    await user.tab({ shift: true });
-    expect(screen.getByRole('button', { name: 'high', pressed: true })).toHaveFocus();
-    await user.keyboard('{ArrowLeft}');
-    expect(search).toHaveFocus();
+    const { onModel, onLevel, onClose } = setup();
+    await user.click(screen.getByRole('option', { name: /think/ }));
+    expect(onModel).not.toHaveBeenCalled();
     expect(onLevel).not.toHaveBeenCalled();
-    expect(onClose).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it('can reach every favorite by tabbing past the reasoning levels', async () => {
+  it('arms another model on the first click and uses it with the chosen level on the second', async () => {
     const user = userEvent.setup();
-    const onToggleFavorite = vi.fn();
-    const { onLevel, onModel, onClose } = setup('a/think', onToggleFavorite);
-    const favorites = screen.getAllByRole('button', { name: 'Add to favorites' });
-    await user.tab();
-    expect(screen.getByRole('button', { name: 'Default' })).toHaveFocus();
-    await user.tab({ shift: true });
-    expect(favorites.at(-1)).toHaveFocus();
-    await user.tab();
-    await user.tab();
-    await user.tab();
-    expect(screen.getByRole('button', { name: 'high' })).toHaveFocus();
-    for (const favorite of favorites) {
-      await user.tab();
-      expect(favorite).toHaveFocus();
-      await user.keyboard('{Enter}');
-    }
-    expect(onToggleFavorite.mock.calls.map(([, model]) => model)).toEqual(['plain', 'think', 'deep']);
-    expect(onLevel).not.toHaveBeenCalled();
+    const { onModel, onLevel, onClose } = setup();
+    const deep = screen.getByRole('option', { name: /deep/ });
+    await user.click(deep);
     expect(onModel).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+    expect(deep).toHaveAttribute('data-armed', 'true');
+    expect(screen.getAllByRole('radio').map((r) => r.textContent)).toEqual(['default', 'max']);
+    expect(level('default')).toBeChecked(); // "high" is not offered by deep
+    expect(screen.getByRole('combobox')).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(level('max')).toBeChecked();
+    await user.click(deep);
+    expect(onModel).toHaveBeenCalledWith('b/deep');
+    expect(onLevel).toHaveBeenLastCalledWith('max');
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('steps effort with arrow keys, clamps at the ends and confirms with Enter on a level', async () => {
+    const user = userEvent.setup();
+    const { onModel, onLevel, onClose } = setup();
+    await user.keyboard('{ArrowRight}{ArrowRight}');
+    expect(level('high')).toBeChecked();
+    await user.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}');
+    expect(level('default')).toBeChecked();
     await user.tab();
-    expect(screen.getByRole('button', { name: 'Default' })).toHaveFocus();
+    expect(level('default')).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(level('low')).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(onModel).not.toHaveBeenCalled();
+    expect(onLevel).toHaveBeenCalledWith('low');
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('uses a model without levels on the first click', async () => {
+    const user = userEvent.setup();
+    const { onModel, onLevel, onClose } = setup();
+    await user.click(screen.getByRole('option', { name: /plain/ }));
+    expect(onModel).toHaveBeenCalledWith('a/plain');
+    expect(onLevel).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('keeps favorites reachable by keyboard without picking a model', async () => {
+    const user = userEvent.setup();
+    const onToggleFavorite = vi.fn();
+    const { onModel, onClose } = setup('a/think', onToggleFavorite);
+    const favorite = screen.getAllByRole('button', { name: 'Add to favorites' })[0];
+    favorite.focus();
+    await user.keyboard('{Enter}');
+    expect(onToggleFavorite).toHaveBeenCalledWith('a', 'plain', true, undefined);
+    expect(onModel).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });
 

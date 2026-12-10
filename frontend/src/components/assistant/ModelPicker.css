@@ -13,35 +13,37 @@
   visibility: hidden;
 }
 
-.oc-model-picker--reasoning {
+.oc-model-picker--rail {
+  width: 760px;
+  max-width: 94vw;
+  height: min(480px, 80dvh);
+  max-height: none;
   align-self: flex-start;
-  max-height: min(420px, 78dvh);
 }
-.oc-picker-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  min-height: 0;
-}
-.oc-picker-layout--with-sidebar { grid-template-columns: minmax(0, 1fr) minmax(130px, 29%); }
-.oc-picker-main {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-.oc-picker-main .oc-cmd-input { min-width: 0; }
-.oc-model-reasoning {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  overflow: auto;
-  border-inline-start: 1px solid var(--border);
-  padding: 8px;
-}
-.oc-model-reasoning .oc-button { flex-shrink: 0; justify-content: space-between; color: var(--text); }
-.oc-model-reasoning .oc-button[aria-pressed="true"] { background: var(--bg-hover); color: var(--accent); }
+/* The list takes the space left by search and the effort footer. */
+.oc-model-picker .oc-cmd-results { flex: 1 1 auto; min-height: 0; }
 
-/* Static title for the non-searching picker and the reasoning sidebar. */
+/* The armed model waits for an effort before it is used. */
+.oc-model-picker .oc-model-picker-row[data-armed="true"] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.oc-model-picker-effort { flex: none; background: var(--mantle); }
+.oc-model-picker-effort-hint {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px 10px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+.oc-model-picker-effort-hint b { font-weight: 500; color: var(--subtext1); }
+.oc-model-picker-effort-hint kbd { margin-inline: 2px; }
+@media (width <= 560px) {
+  .oc-model-picker-effort-hint > :last-child { display: none; }
+}
+
+/* Static title for the non-searching picker. */
 .oc-model-picker .oc-model-picker-title {
   flex: 1;
   font-size: 12px;
@@ -49,14 +51,6 @@
   color: var(--subtext0);
   padding: 4px 0;
 }
-.oc-model-picker .oc-model-reasoning .oc-model-picker-title { flex: none; padding-inline: 6px; }
-
-@media (width <= 560px) {
-  .oc-picker-layout--with-sidebar { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
-  .oc-model-reasoning { flex-flow: row wrap; max-height: 135px; border-inline-start: 0; border-top: 1px solid var(--border); }
-  .oc-model-picker .oc-model-reasoning .oc-model-picker-title { flex-basis: 100%; }
-}
-
 /* Section headers (Recent / Recommended / All models / Archived), and, in
    search mode, per-provider group labels. Non-interactive, dimmed, small. */
 .oc-model-picker .oc-model-picker-header {

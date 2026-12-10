@@ -19,40 +19,41 @@ for (const width of [1280, 390]) {
     const composer = page.getByTestId('conversation-composer');
     await composer.getByRole('button', { name: 'Sonnet' }).click();
     const picker = page.getByRole('dialog', { name: /Select a model/ });
-    const levels = picker.getByRole('group', { name: 'Reasoning level' });
+    const levels = picker.getByRole('radiogroup', { name: 'Reasoning level' });
     await expect(levels).toBeHidden();
-    await picker.getByRole('option', { name: 'Opus anthropic' }).click();
-    await expect(levels.getByRole('button', { name: 'Default', pressed: true })).toBeFocused();
+
+    // First click arms Opus and shows its levels below the list.
+    const opus = picker.getByRole('option', { name: 'Opus anthropic' });
+    await opus.click();
+    await expect(levels.getByRole('radio', { name: 'default', checked: true })).toBeVisible();
+    await expect(picker.getByRole('combobox')).toBeFocused();
     const listBox = (await picker.getByRole('listbox').boundingBox())!;
     const levelsBox = (await levels.boundingBox())!;
-    if (width > 560) expect(levelsBox.x).toBeGreaterThanOrEqual(listBox.x + listBox.width - 1);
-    else expect(levelsBox.y).toBeGreaterThanOrEqual(listBox.y + listBox.height - 1);
+    expect(levelsBox.y).toBeGreaterThanOrEqual(listBox.y + listBox.height - 1);
+    await levels.getByRole('radio', { name: 'high' }).click();
     await picker.screenshot({ path: testInfo.outputPath('model-picker-reasoning.png'), animations: 'disabled' });
-    await levels.getByRole('button', { name: 'high' }).click();
+    await expect(picker).toBeVisible();
+
+    // Second click uses it with the chosen level.
+    await opus.click();
     await expect(picker).toBeHidden();
     await expect(composer.getByRole('button', { name: 'Opus' })).toBeVisible();
+
+    // Reopening starts on the current level; arrows step it and Enter on a level applies it.
     await composer.getByRole('button', { name: 'high', exact: true }).click();
-    await expect(levels.getByRole('button', { name: 'high', pressed: true })).toBeVisible();
+    await expect(levels.getByRole('radio', { name: 'high', checked: true })).toBeVisible();
     await expect(picker.getByRole('combobox')).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(levels.getByRole('button', { name: 'max', exact: true })).toBeFocused();
-    const favorites = picker.getByRole('button', { name: 'Add to favorites' });
-    await expect(favorites).toHaveCount(2);
-    for (const favorite of await favorites.all()) {
-      await page.keyboard.press('Tab');
-      await expect(favorite).toBeFocused();
-    }
-    await page.keyboard.press('Tab');
-    await expect(levels.getByRole('button', { name: 'Default' })).toBeFocused();
-    await page.keyboard.press('Shift+Tab');
-    await expect(favorites.last()).toBeFocused();
-    await expect(levels.getByRole('button', { name: 'high', pressed: true })).toBeVisible();
-    await page.keyboard.press('Tab');
+    await page.keyboard.press('ArrowRight');
+    await expect(levels.getByRole('radio', { name: 'max', checked: true })).toBeVisible();
+    await levels.getByRole('radio', { name: 'max' }).focus();
     await page.keyboard.press('ArrowLeft');
-    await expect(picker.getByRole('combobox')).toBeFocused();
-    await levels.getByRole('button', { name: 'Default' }).click();
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await expect(levels.getByRole('radio', { name: 'default' })).toBeFocused();
+    await page.keyboard.press('Enter');
     await expect(picker).toBeHidden();
     await composer.getByRole('button', { name: 'Opus' }).click();
-    await expect(levels.getByRole('button', { name: 'Default', pressed: true })).toBeVisible();
+    await expect(levels.getByRole('radio', { name: 'default', checked: true })).toBeVisible();
   });
 }

@@ -1,13 +1,14 @@
-import { useEffect, useReducer, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useReducer, useState, type ReactNode } from 'react';
 import type { SessionModelEntry } from '../../lib/api';
 import { ModelLabel } from '../ModelLogo';
 import { PlatformLogo } from '../PlatformBadge';
-import { Button } from '../Control';
 import { CommandListPicker } from './CommandListPicker';
 import { buildModelEntries, isPinnedModel, modelSearchKeys, modelSectionOf, type ModelEntry } from './modelEntries';
 import { ModelBadges } from './ModelBadges';
 import { useModelPlatformTabs } from './useModelPlatformTabs';
 import { describeModel } from './composerModel';
+import { EffortSlider } from './EffortSlider';
+import { stepEffort } from './effortLevels';
 import type { PickerTabsConfig } from '../PickerTabs';
 import './ModelPicker.css';
 
@@ -38,34 +39,6 @@ export interface ModelPickerProps {
   onBack?: () => void;
 }
 
-function handleReasoningKey(event: KeyboardEvent<HTMLDivElement>) {
-  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-  const { currentTarget, target, key } = event;
-  if (key !== 'Tab' && key !== 'ArrowLeft') return;
-  const levels = Array.from(currentTarget.querySelectorAll<HTMLButtonElement>('.oc-model-reasoning button'));
-  if (levels.length === 0) return;
-  const search = currentTarget.querySelector<HTMLInputElement>('[role="combobox"]');
-  const focused = levels.findIndex((button) => button === target);
-  if (key === 'Tab') {
-    if (focused < 0 && target !== search) return;
-    const index = focused >= 0 ? focused : levels.findIndex((button) => button.getAttribute('aria-pressed') === 'true');
-    const next = index + (event.shiftKey ? -1 : 1);
-    const firstFavorite = currentTarget.querySelector<HTMLButtonElement>('.oc-model-picker-fav');
-    // At the ends of the reasoning list, give keyboard users a way to reach
-    // the row actions. Backward traversal already follows DOM order.
-    if (focused >= 0 && next < 0 && firstFavorite) return;
-    const destination = focused >= 0 && next === levels.length && firstFavorite
-      ? firstFavorite : levels[(next + levels.length) % levels.length];
-    destination.focus();
-  } else if (key === 'ArrowLeft' && focused >= 0) {
-    search?.focus();
-  } else {
-    return;
-  }
-  event.preventDefault();
-  event.stopPropagation();
-}
-
 // Command-palette–style modal for picking a model. Reuses the visual styling
 // of `CommandPalette` so it feels consistent with the rest of the app.
 export function ModelPicker({
@@ -83,22 +56,27 @@ export function ModelPicker({
 }: ModelPickerProps) {
   const { rich: useRich, multiPlatform, entries } = buildModelEntries(models, modelEntries, currentModel);
   const { tabs, visibleEntries } = useModelPlatformTabs(entries);
-  const currentLevelRef = useRef<HTMLButtonElement>(null);
   const optionsFor = (model: string) => describeModel(model, modelEntries).reasoningOptions;
-  const options = optionsFor(currentModel ?? '');
-  const level = reasoning?.current ?? '';
-  const activeLevel = options.includes(level) ? level : '';
-  const sidebar = !context?.status && reasoning && options.length > 0 && (
-    <div className="oc-model-reasoning" role="group" aria-label="Reasoning level">
-      <div className="oc-model-picker-title">Reasoning level</div>
-      {['', ...options].map((value) => (
-        <Button key={value} ref={value === activeLevel ? currentLevelRef : undefined}
-          type="button" variant="ghost" size="small" aria-pressed={value === activeLevel}
-          onClick={() => { reasoning.onSelect(value); onClose(); }}>
-          {value || 'Default'}
-          {value === activeLevel && <i className="bi bi-check2" aria-hidden="true" />}
-        </Button>
-      ))}
+  // Two-step pick: the first click on a model with reasoning levels arms it
+  // so an effort can be chosen; clicking it again (or Enter) confirms.
+  const [armed, setArmed] = useState(currentModel ?? '');
+  const [level, setLevel] = useState(reasoning?.current ?? '');
+  const armedOptions = reasoning && !context?.status ? optionsFor(armed) : [];
+  const levelFor = (model: string) => (optionsFor(model).includes(level) ? level : '');
+  const armedEntry = entries.find((e) => e.value === armed);
+  const confirm = (model: string, next: string) => {
+    const options = reasoning ? optionsFor(model) : [];
+    if (model !== currentModel || options.length === 0) onSelect(model);
+    if (options.length > 0 && (model !== currentModel || next !== (reasoning?.current ?? ''))) reasoning?.onSelect(next);
+  };
+  const footer = armedOptions.length > 0 && (
+    <div className="oc-model-picker-effort">
+      <EffortSlider options={armedOptions} value={levelFor(armed)} onChange={setLevel}
+        onConfirm={(next) => { confirm(armed, next); onClose(); }} />
+      <div className="oc-model-picker-effort-hint">
+        <span><b>{armedEntry?.modelName ?? armed}</b> selected · click it again or press <kbd className="oc-cmd-kbd">Enter</kbd> to use</span>
+        <span><kbd className="oc-cmd-kbd">←</kbd><kbd className="oc-cmd-kbd">→</kbd> effort</span>
+      </div>
     </div>
   );
 
@@ -165,16 +143,18 @@ export function ModelPicker({
       emptyMessage="No models found"
       isCurrent={(e) => e.isCurrent}
       initialQuery={initialQuery}
-      sidebar={reasoning ? sidebar || null : undefined}
-      onLayoutKeyDown={sidebar ? handleReasoningKey : undefined}
-      dialogClassName={reasoning ? 'oc-model-picker--reasoning' : undefined}
-      keepOpenOnSelect={(model) => !!reasoning && optionsFor(model).length > 0}
-      onSelect={(model) => {
-        if (!reasoning || model !== currentModel || options.length === 0) onSelect(model);
-        if (reasoning && optionsFor(model).length > 0) {
-          requestAnimationFrame(() => currentLevelRef.current?.focus());
-        }
+      verticalTabs
+      footer={footer || undefined}
+      dialogClassName={(context?.tabs ?? tabs) ? 'oc-model-picker--rail' : undefined}
+      armable={reasoning ? (model) => optionsFor(model).length > 0 : undefined}
+      armedValue={armed}
+      onArm={setArmed}
+      onHorizontalKey={(direction) => {
+        if (!footer) return false;
+        setLevel(stepEffort(armedOptions, levelFor(armed), direction));
+        return true;
       }}
+      onSelect={(model) => confirm(model, levelFor(model))}
       onClose={onClose}
       onBack={onBack}
     />

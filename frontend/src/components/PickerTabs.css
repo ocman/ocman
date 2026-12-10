@@ -16,3 +16,60 @@
   gap: 6px;
   white-space: nowrap;
 }
+
+/* Vertical: a labelled rail of tabs beside the list. Rows, header and
+   selection match the picker's own list rows. */
+.oc-picker-tabs--vertical { flex-direction: row; flex: 1; }
+.oc-picker-tabs--vertical > .oc-tabs-content { flex: 1; }
+.oc-picker-rail {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 180px;
+  min-height: 0;
+  padding: 4px 0;
+  border-inline-end: 1px solid var(--border);
+}
+.oc-picker-rail-title {
+  padding: 8px 16px 4px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+.oc-picker-rail > .oc-tabs-list {
+  flex-direction: column;
+  overflow-y: auto;
+  border-bottom: 0;
+}
+.oc-picker-rail .oc-tabs-trigger {
+  gap: 10px;
+  margin: 0;
+  padding: 8px 16px;
+  border: 0;
+  color: var(--text);
+  font-weight: 400;
+  text-align: start;
+  overflow: hidden;
+  transition: background 0.1s;
+}
+.oc-picker-rail .oc-tabs-trigger > img { flex: none; }
+.oc-picker-rail .oc-tabs-trigger:hover:not(:disabled) { background: var(--bg-hover); }
+.oc-picker-rail .oc-tabs-trigger[data-state="active"] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
+  color: var(--text);
+}
+
+/* Narrow screens: the rail becomes a scrolling row above the list. */
+@media (width <= 560px) {
+  .oc-picker-tabs--vertical { flex-direction: column; }
+  .oc-picker-rail { flex: none; padding: 0; border-inline-end: 0; border-bottom: 1px solid var(--border); }
+  .oc-picker-rail-title { display: none; }
+  .oc-picker-rail > .oc-tabs-list { flex-direction: row; overflow-x: auto; }
+  .oc-picker-rail .oc-tabs-trigger { flex: none; }
+  .oc-picker-rail .oc-tabs-trigger[data-state="active"] { box-shadow: inset 0 -2px 0 var(--accent); }
+}
+
+/* Icon-font tab glyphs occupy the same 16px box as platform logos. */
+.oc-picker-tab-icon { flex: none; width: 16px; font-size: 14px; line-height: 1; text-align: center; color: var(--subtext0); }

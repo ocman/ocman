@@ -23,7 +23,7 @@ export function useModelPlatformTabs(entries: ModelEntry[]): { tabs?: PickerTabs
   const active = showTabs && platforms.some((tab) => tab.value === platform) ? platform : 'all';
   const inTab = (entry: ModelEntry) => active === 'all' || platformOf(entry) === active;
   return {
-    tabs: showTabs ? { label: 'Model platforms', value: active, items: [{ value: 'all', label: 'All' }, ...platforms], onChange: setPlatform } : undefined,
+    tabs: showTabs ? { label: 'Model platforms', value: active, items: [{ value: 'all', label: <><i className="bi bi-grid oc-picker-tab-icon" aria-hidden="true" />All</> }, ...platforms], onChange: setPlatform } : undefined,
     visibleEntries: active === 'all' ? entries : entries.filter(inTab),
     inTab,
   };

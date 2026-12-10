@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { weightedSearch, type SearchKey } from '../../lib/weightedSearch';
 import { Modal } from '../Modal';
@@ -98,14 +98,24 @@ export interface CommandListPickerProps<T extends PickerEntryBase> {
   isCurrent: (e: T) => boolean;
   initialQuery?: string;
   onSelect: (value: string) => void;
-  keepOpenOnSelect?: (value: string) => boolean;
+  /**
+   * Two-step selection: activating an armable entry that is not yet armed
+   * only arms it (onArm); activating the armed entry selects it.
+   */
+  armable?: (value: string) => boolean;
+  armedValue?: string;
+  onArm?: (value: string) => void;
   onClose: () => void;
   /** Backspace-on-empty handler (model picker uses it to step back). */
   onBack?: () => void;
   tabs?: PickerTabsConfig;
+  /** Shows the tabs as a rail beside the list instead of above it. */
+  verticalTabs?: boolean;
   status?: ReactNode;
-  sidebar?: ReactNode;
-  onLayoutKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
+  /** Rendered below the list, inside the tab content. */
+  footer?: ReactNode;
+  /** Handles ArrowLeft (-1) / ArrowRight (1) from search; true when consumed. */
+  onHorizontalKey?: (direction: 1 | -1) => boolean;
 }
 
 /**
@@ -117,7 +127,6 @@ export interface CommandListPickerProps<T extends PickerEntryBase> {
  * keyboard nav, Escape/Backspace handling, the portal shell) lives here.
  */
 export function CommandListPicker<T extends PickerEntryBase>({
-  status,
   open,
   entries,
   fuseKeys,
@@ -132,12 +141,16 @@ export function CommandListPicker<T extends PickerEntryBase>({
   isCurrent,
   initialQuery,
   onSelect,
-  keepOpenOnSelect,
+  armable,
+  armedValue,
+  onArm,
   onClose,
   onBack,
   tabs,
-  sidebar,
-  onLayoutKeyDown,
+  verticalTabs,
+  status,
+  footer,
+  onHorizontalKey,
 }: CommandListPickerProps<T>) {
   // Parent remounts on open (conditional render), so useState picks up
   // initialQuery fresh each invocation without resurrecting stale state.
@@ -148,6 +161,7 @@ export function CommandListPicker<T extends PickerEntryBase>({
     () => (searchable ? 0 : Math.max(0, entries.findIndex(isCurrent))),
   );
   const listRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   // The list is a listbox driven from the input (combobox +
   // aria-activedescendant): focus stays in the search field, which is
   // what the arrow keys already assume. Without an input the listbox
@@ -182,14 +196,21 @@ export function CommandListPicker<T extends PickerEntryBase>({
   }, [activeItemIndex]);
 
   const pick = (value: string) => {
+    if (armable?.(value) && value !== armedValue) {
+      onArm?.(value);
+      searchRef.current?.focus();
+      return;
+    }
     onSelect(value);
-    if (!keepOpenOnSelect?.(value)) onClose();
+    onClose();
   };
 
   const onInputKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.preventDefault();
       onClose();
+    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && onHorizontalKey?.(e.key === 'ArrowRight' ? 1 : -1)) {
+      e.preventDefault();
     } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && tabs && tabs.items.length > 1) {
       e.preventDefault();
       const current = tabs.items.findIndex((tab) => tab.value === tabs.value);
@@ -224,6 +245,7 @@ export function CommandListPicker<T extends PickerEntryBase>({
           <>
             <i className="bi bi-search oc-cmd-search-icon" />
             <input
+              ref={searchRef}
               data-autofocus
               className="oc-cmd-input"
               type="text"
@@ -269,6 +291,7 @@ export function CommandListPicker<T extends PickerEntryBase>({
               id={optionId(i)}
               role="option"
               aria-selected={i === activeItemIndex}
+              data-armed={armable && e.value === armedValue ? 'true' : undefined}
               className={`oc-cmd-item oc-model-picker-row${i === activeItemIndex ? ' oc-cmd-item--selected' : ''}`}
               onClick={() => pick(e.value)}
               onMouseEnter={() => {
@@ -288,10 +311,11 @@ export function CommandListPicker<T extends PickerEntryBase>({
           );
         })}
       </div>
+      {footer}
     </>
   );
 
-  const picker = <PickerTabs tabs={tabs} onChange={() => setSelectedIndex(0)}>{content}</PickerTabs>;
+  const picker = <PickerTabs tabs={tabs} vertical={verticalTabs} onChange={() => setSelectedIndex(0)}>{content}</PickerTabs>;
   return createPortal(
     <Modal
       label={placeholder(total)}
@@ -299,12 +323,7 @@ export function CommandListPicker<T extends PickerEntryBase>({
       backdropClassName="oc-cmd-backdrop"
       dialogClassName={`oc-cmd-palette oc-model-picker${dialogClassName ? ` ${dialogClassName}` : ''}`}
     >
-      {sidebar === undefined ? picker : (
-        <div className={`oc-picker-layout${sidebar ? ' oc-picker-layout--with-sidebar' : ''}`} onKeyDown={onLayoutKeyDown}>
-          <div className="oc-picker-main">{picker}</div>
-          {sidebar}
-        </div>
-      )}
+      {picker}
     </Modal>,
     document.body,
   );

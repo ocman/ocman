@@ -9,17 +9,24 @@ export interface PickerTabsConfig {
   onChange: (value: string) => void;
 }
 
-/** Tabs that filter a picker's list; the list itself is the tab content. */
-export function PickerTabs({ tabs, onChange, children }: { tabs?: PickerTabsConfig; onChange?: () => void; children: ReactNode }) {
+/**
+ * Tabs that filter a picker's list; the list itself is the tab content.
+ * `vertical` puts the tabs in a labelled rail beside the list.
+ */
+export function PickerTabs({ tabs, onChange, vertical, children }: { tabs?: PickerTabsConfig; onChange?: () => void; vertical?: boolean; children: ReactNode }) {
   if (!tabs) return <>{children}</>;
+  const list = (
+    <TabsList aria-label={tabs.label}>
+      {tabs.items.map((tab) => <TabsTrigger key={tab.value} value={tab.value} disabled={tab.disabled}>{tab.label}</TabsTrigger>)}
+    </TabsList>
+  );
   return (
-    <Tabs className="oc-picker-tabs" value={tabs.value} onValueChange={(value) => {
-      onChange?.();
-      tabs.onChange(value);
-    }}>
-      <TabsList aria-label={tabs.label}>
-        {tabs.items.map((tab) => <TabsTrigger key={tab.value} value={tab.value} disabled={tab.disabled}>{tab.label}</TabsTrigger>)}
-      </TabsList>
+    <Tabs className={`oc-picker-tabs${vertical ? ' oc-picker-tabs--vertical' : ''}`} value={tabs.value}
+      orientation={vertical ? 'vertical' : 'horizontal'} onValueChange={(value) => {
+        onChange?.();
+        tabs.onChange(value);
+      }}>
+      {vertical ? <div className="oc-picker-rail"><div className="oc-picker-rail-title" aria-hidden="true">{tabs.label}</div>{list}</div> : list}
       <TabsContent value={tabs.value}>{children}</TabsContent>
     </Tabs>
   );
