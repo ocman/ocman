@@ -98,6 +98,9 @@ export function StlViewer({ url, name }: { url: string; name: string }) {
     {status === 'loading' && <LoadingState>Loading STL…</LoadingState>}
     {typeof status === 'object' && <InlineAlert>{status.error} Download the file to view it.</InlineAlert>}
     <div className={styles.canvas} ref={host} hidden={status !== 'ready'} />
-    {status === 'ready' && <Button size="small" onClick={() => reset.current?.()}>Reset view</Button>}
+    {status === 'ready' && <>
+      <small>Focus the model and use arrow keys to rotate, + and − to zoom.</small>
+      <Button size="small" onClick={() => reset.current?.()}>Reset view</Button>
+    </>}
   </section>;
 }

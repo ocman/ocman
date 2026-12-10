@@ -196,6 +196,8 @@ flowchart LR
   refresh only; remote cookies and arbitrary HTTP routes never cross it. File
   signatures are checked on the owner, with inert/interactive CSP and range
   semantics preserved. Disconnected owners fail closed.
+  [STL previews](../features/artifacts.md#stl-previews) fetch model bytes through
+  this path only after a click, then parse them in a browser worker.
 - **Conversation PR previews.** The backend caches metadata by viewer, owner and
   resource; cards for that resource share updates in the browser. Merged cards
   stop background revalidation, but their per-card refresh still works. The browser bundles simultaneous lookups

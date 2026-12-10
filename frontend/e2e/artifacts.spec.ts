@@ -30,10 +30,14 @@ test('loads the STL viewer, worker and owner-routed file only after Preview 3D',
   const viewer = page.getByRole('region', { name: '3D preview of plate.STL' });
   // WebKit can run on a host without a WebGL context. Verify the fallback there.
   if (browserName === 'webkit') {
-    await expect(viewer.getByRole('alert').or(viewer.getByRole('button', { name: 'Reset view' }))).toBeVisible();
+    await expect(viewer.getByText('Could not render STL. WebGL 2 may be unavailable.', { exact: false }).or(viewer.getByRole('button', { name: 'Reset view' }))).toBeVisible();
   } else {
     await expect(viewer.getByRole('button', { name: 'Reset view' })).toBeVisible();
-    await expect(viewer.getByLabel('STL model')).toBeVisible();
+    const model = viewer.getByLabel('STL model');
+    await expect(model).toBeVisible();
+    await page.getByRole('button', { name: 'Close 3D preview' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(model).toBeFocused();
     await viewer.getByRole('button', { name: 'Reset view' }).click();
   }
   expect(viewerAssets().some(path => path.includes('StlViewer'))).toBe(true);

@@ -18,6 +18,21 @@ export function mountStlScene(host: HTMLDivElement, positions: Float32Array, onC
   controls.minDistance = 0.3;
   controls.maxDistance = 20;
 
+  const onKey = (event: KeyboardEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const step = Math.PI / 12;
+    switch (event.key) {
+      case 'ArrowLeft': controls.rotateLeft(step); break;
+      case 'ArrowRight': controls.rotateLeft(-step); break;
+      case 'ArrowUp': controls.rotateUp(step); break;
+      case 'ArrowDown': controls.rotateUp(-step); break;
+      case '+': case '=': controls.dollyIn(0.85); break;
+      case '-': controls.dollyOut(0.85); break;
+      default: return;
+    }
+    event.preventDefault();
+  };
+
   const draw = () => renderer.render(scene, camera);
   const reset = () => {
     const distance = 3.2 / Math.min(1, camera.aspect);
@@ -39,6 +54,7 @@ export function mountStlScene(host: HTMLDivElement, positions: Float32Array, onC
     resize.disconnect();
     controls.removeEventListener('change', draw);
     controls.dispose();
+    canvas.removeEventListener('keydown', onKey);
     canvas.removeEventListener('webglcontextlost', onContextLost);
     mesh.geometry.dispose();
     mesh.material.dispose();
@@ -51,6 +67,9 @@ export function mountStlScene(host: HTMLDivElement, positions: Float32Array, onC
     mesh.geometry.setAttribute('position', new BufferAttribute(positions, 3));
     mesh.geometry.computeVertexNormals();
     canvas.setAttribute('aria-label', 'STL model');
+    canvas.setAttribute('aria-description', 'Use the arrow keys to rotate, plus and minus to zoom.');
+    canvas.tabIndex = 0;
+    canvas.addEventListener('keydown', onKey);
     host.append(canvas);
     controls.addEventListener('change', draw);
     canvas.addEventListener('webglcontextlost', onContextLost);

@@ -33,6 +33,30 @@ it('draws at the viewport size, resets the camera and releases graphics resource
   gpu.render.mockClear();
   view.reset();
   expect(gpu.render).toHaveBeenCalled();
+  const canvas = host.querySelector('canvas')!;
+  expect(canvas.tabIndex).toBe(0);
+  const camera = gpu.render.mock.lastCall?.[1];
+  const start = camera.position.clone();
+  canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', cancelable: true }));
+  const orbit = camera.position.clone();
+  expect(orbit.distanceTo(start)).toBeGreaterThan(0.1);
+  expect(orbit.length()).toBeCloseTo(start.length());
+  canvas.dispatchEvent(new KeyboardEvent('keydown', { key: '+', cancelable: true }));
+  expect(camera.position.length()).toBeLessThan(orbit.length());
+  canvas.dispatchEvent(new KeyboardEvent('keydown', { key: '-', cancelable: true }));
+  expect(camera.position.length()).toBeCloseTo(orbit.length());
+  canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true }));
+  expect(camera.position.distanceTo(start)).toBeCloseTo(0);
+  canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', cancelable: true }));
+  expect(camera.position.distanceTo(start)).toBeGreaterThan(0.1);
+  canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', cancelable: true }));
+  expect(camera.position.distanceTo(start)).toBeCloseTo(0);
+  for (const options of [{ key: 'Tab' }, { key: 'ArrowLeft', metaKey: true }]) {
+    const event = new KeyboardEvent('keydown', { ...options, cancelable: true });
+    canvas.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(camera.position.distanceTo(start)).toBeCloseTo(0);
+  }
   host.querySelector('canvas')?.dispatchEvent(new Event('webglcontextlost'));
   expect(lost).toHaveBeenCalledOnce();
   view.dispose();

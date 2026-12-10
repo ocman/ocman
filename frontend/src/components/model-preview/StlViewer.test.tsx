@@ -1,20 +1,26 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { StlViewer } from './StlViewer';
 import { MAX_STL_BYTES } from './limits';
 
 const scene = vi.hoisted(() => ({ reset: vi.fn(), dispose: vi.fn() }));
-vi.mock('./stlScene', () => ({ mountStlScene: () => scene }));
+const worker = vi.hoisted(() => ({
+  receive: undefined as ((event: { data: { positions: Float32Array } }) => void) | undefined,
+  post: vi.fn(), terminate: vi.fn(), mount: vi.fn(),
+}));
+vi.mock('./stlScene', () => ({ mountStlScene: () => { worker.mount(); return scene; } }));
 vi.mock('./stl.worker?worker', () => ({
   default: class {
     onmessage?: (event: { data: { positions: Float32Array } }) => void;
-    postMessage() { this.onmessage?.({ data: { positions: new Float32Array(9) } }); }
-    terminate() {}
+    postMessage() { worker.receive = this.onmessage; worker.post(); }
+    terminate() { worker.terminate(); }
   },
 }));
 
-afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
+afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); vi.useRealTimers(); worker.receive = undefined; });
+
+const completeParse = () => worker.receive?.({ data: { positions: new Float32Array(9) } });
 
 it('loads the owner file, then lets the user reset and close the view', async () => {
   const fetchFile = vi.fn().mockResolvedValue(new Response(new Uint8Array(100)));
@@ -22,11 +28,35 @@ it('loads the owner file, then lets the user reset and close the view', async ()
   const path = '/api/remote-resources/owner/api/artifacts/a/files/0';
   const { unmount } = render(<StlViewer url={path} name="Part.STL" />);
   expect(screen.getByRole('status')).toHaveTextContent('Loading STL');
+  await waitFor(() => expect(worker.post).toHaveBeenCalledOnce());
+  act(completeParse);
   fireEvent.click(await screen.findByRole('button', { name: 'Reset view' }));
   expect(scene.reset).toHaveBeenCalledOnce();
   expect(fetchFile.mock.calls[0][0].pathname).toBe(path);
   unmount();
   expect(scene.dispose).toHaveBeenCalledOnce();
+});
+
+it('terminates an active parser on close and discards a late result', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(new Uint8Array(100))));
+  const { unmount } = render(<StlViewer url="/api/artifacts/a/files/0" name="Part.STL" />);
+  await waitFor(() => expect(worker.post).toHaveBeenCalledOnce());
+  unmount();
+  expect(worker.terminate).toHaveBeenCalledOnce();
+  act(completeParse);
+  expect(worker.mount).not.toHaveBeenCalled();
+});
+
+it('terminates an active parser on timeout and keeps the error when a late result arrives', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(new Uint8Array(100))));
+  render(<StlViewer url="/api/artifacts/a/files/0" name="Part.STL" />);
+  await vi.waitFor(() => expect(worker.post).toHaveBeenCalledOnce());
+  act(() => vi.advanceTimersByTime(20_000));
+  expect(worker.terminate).toHaveBeenCalledOnce();
+  act(completeParse);
+  expect(screen.getByRole('alert')).toHaveTextContent('STL preview timed out');
+  expect(worker.mount).not.toHaveBeenCalled();
 });
 
 it('reports an unavailable owner without providing a broken canvas', async () => {

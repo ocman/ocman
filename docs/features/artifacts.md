@@ -113,7 +113,8 @@ from remote artifact pages retain their `remoteId` filter.
 
 On an artifact's detail page, choose **Preview 3D** on an ASCII or binary STL.
 Drag to rotate, scroll or pinch to zoom, and choose **Reset view** to return to
-the starting angle. The preview is read-only and does not infer physical units.
+the starting angle. With the model focused, use the arrow keys to rotate and
+the plus and minus keys to zoom. The preview is read-only and does not infer physical units.
 Files over 16 MiB or 300,000 triangles, and browsers without WebGL 2, can still
 download the original. Public share pages offer download without the 3D preview.
 
