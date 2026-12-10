@@ -73,6 +73,11 @@ func (a *Adapter) storedConversation(ctx context.Context, id string, limit, offs
 		return nil, err
 	}
 	a.overlayStoredObservation(row, observations)
+	if support, scoped := a.native.(platforms.SessionPermissionRulesSupport); scoped {
+		native, ok := a.byID.Load(id)
+		allowed := ok && support.SupportsSessionPermissionRules(native.(string))
+		row.PermissionRules = &allowed
+	}
 	// Directory warnings are current observations, so only the live
 	// physical source contributes them.
 	directory := ""

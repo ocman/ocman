@@ -40,6 +40,8 @@ export interface Session {
   status: SessionStatus;
   resetsAt?: number;
   liveConnection: boolean;
+  /** Conversation-detail override when rule support varies within the platform. */
+  permissionRules?: boolean;
   pendingPermission: boolean;
   pendingQuestion: boolean;
   backgroundTaskCount?: number;

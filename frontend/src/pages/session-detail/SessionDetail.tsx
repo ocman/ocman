@@ -660,7 +660,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
   const hasMore = platformMessageCount(messages) < totalMessages;
   const lastMsg = messages.length > 0 ? messages[messages.length - 1] : null;
   const sessionId = session?.id;
-  const permissionControl = caps.permissionRules && portAvailable && sessionId ? <PermissionModeLock sessionId={sessionId} /> : null;
+  const permissionControl = caps.permissionRules && session?.permissionRules !== false && portAvailable && sessionId
+    ? <PermissionModeLock sessionId={sessionId} /> : null;
   const showSseNotice = portAvailable && !sseActive;
   const showSseDebug = debugMode && sseDebugEvents.length > 0;
 

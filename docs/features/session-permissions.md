@@ -30,7 +30,10 @@ or **YOLO**. The mode is applied when the session is created, before the first
 prompt runs. **Default** keeps the machine and project permission defaults;
 any other mode replaces them for that session. YOLO asks for confirmation.
 The pick is saved with the draft. Change it later from the same button in the
-session.
+session, when it supports permission rules. A platform can support the lock for
+some sessions but not others: for example, Antigravity supports it for sessions
+managed by Ocman, not for imported conversations. The session detail tells the
+browser whether to show the lock and fetch rules for that session.
 
 ## Rule behavior
 
@@ -66,7 +69,7 @@ not advertise a native classifier mode.
 
 ```mermaid
 flowchart LR
-    UI[Session permission menu] -->|owner-routed rules and native mode| Adapter[Platform adapter]
+    UI[Session permission menu] -->|owner-routed rules and native mode, when supported| Adapter[Platform adapter]
     Claude[Claude tool call] --> Hook[PreToolUse callback]
     Hook -->|durable permission event| Adapter
     Adapter --> Rules[Ocman rules]

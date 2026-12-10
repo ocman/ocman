@@ -18,3 +18,30 @@ it('opens Ocman permissions from the palette without native rules or a live comp
   await screen.findByRole('dialog', { name: 'Session permissions' });
   expect(sessionPermissionPolicy.get).toHaveBeenCalledWith('sess_1', 'opencode');
 });
+
+it.each([
+  { platformAllows: true, sessionAllows: false },
+  { platformAllows: false, sessionAllows: undefined },
+])('does not request rules on mount or refresh with capabilities $platformAllows/$sessionAllows', async ({ platformAllows, sessionAllows }) => {
+  const getPermissionRules = vi.fn().mockRejectedValue(new Error('HTTP 501'));
+  const session = { ...makeSession(), permissionRules: sessionAllows };
+  renderSessionPage({
+    detail: makeSessionDetail(session),
+    caps: { ...fullCaps(), permissionRules: platformAllows },
+    apiOverrides: { getPermissionRules },
+  });
+  await screen.findByTestId('assistant-thread');
+  act(() => window.dispatchEvent(new Event('focus')));
+  expect(getPermissionRules).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: /Permission mode/ })).not.toBeInTheDocument();
+});
+
+it.each([true, undefined])('reads and refreshes rules for a supported session (override %s)', async (permissionRules) => {
+  const getPermissionRules = vi.fn().mockResolvedValue({ rules: [] });
+  const session = { ...makeSession(), permissionRules };
+  renderSessionPage({ detail: makeSessionDetail(session), apiOverrides: { getPermissionRules } });
+  await screen.findByRole('button', { name: 'Permission mode: Default' });
+  expect(getPermissionRules).toHaveBeenCalledExactlyOnceWith(session.id);
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(getPermissionRules).toHaveBeenCalledTimes(2);
+});

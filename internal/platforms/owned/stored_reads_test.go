@@ -32,6 +32,39 @@ func storedFixture(t *testing.T) (*Adapter, *nativePlatform, string) {
 	return a, p, row.ID
 }
 
+type scopedRulesPlatform struct {
+	*nativePlatform
+	allowedID string
+}
+
+func (p scopedRulesPlatform) SupportsSessionPermissionRules(id string) bool { return id == p.allowedID }
+
+func TestStoredConversationReportsSessionPermissionRulesSupport(t *testing.T) {
+	for _, tc := range []struct {
+		name, allowedID string
+		offline, want   bool
+	}{
+		{name: "imported"},
+		{name: "managed", allowedID: "native", want: true},
+		{name: "offline", allowedID: "native", offline: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, p, id := storedFixture(t)
+			a.native = scopedRulesPlatform{nativePlatform: p, allowedID: tc.allowedID}
+			if tc.offline {
+				a.unavailable = errors.New("owner source disconnected")
+			}
+			detail, err := a.Session(t.Context(), id, 10, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := detail.Session.PermissionRules; got == nil || *got != tc.want {
+				t.Fatalf("session permission rules override: %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestRetainedReadsDoNotBorrowExecutionAuthorityFromOfflineSources(t *testing.T) {
 	a, p, id := storedFixture(t)
 	a.unavailable = errors.New("owner source disconnected")

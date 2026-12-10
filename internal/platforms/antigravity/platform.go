@@ -219,6 +219,13 @@ func (p *Platform) Abort(ctx context.Context, req platforms.AbortRequest) error 
 func (*Platform) RenameSession(context.Context, platforms.RenameSessionRequest) error {
 	return platforms.ErrUnsupported
 }
+
+func (p *Platform) SupportsSessionPermissionRules(nativeID string) bool {
+	managed, err := p.managed(nativeID)
+	p.logBindingError(nativeID, err)
+	return err == nil && managed
+}
+
 func (p *Platform) PermissionRules(ctx context.Context, id string) ([]platforms.PermissionRule, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -283,10 +290,8 @@ func (p *Platform) EnrichStoredSessions(ctx context.Context, rows []db.Session, 
 			return err
 		}
 		own, err := p.managed(row.ID)
-		if p.noteBindingError(row.ID, err) {
-			// One unreadable binding must not hide the other sessions.
-			log.WithError(err).WithField("session_id", row.ID).Warn("reading Antigravity session binding")
-		}
+		// One unreadable binding must not hide the other sessions.
+		p.logBindingError(row.ID, err)
 		if err != nil {
 			continue
 		}
@@ -307,6 +312,12 @@ func (p *Platform) EnrichStoredSessions(ctx context.Context, rows []db.Session, 
 		rows[index] = managed[i]
 	}
 	return nil
+}
+
+func (p *Platform) logBindingError(id string, err error) {
+	if p.noteBindingError(id, err) {
+		log.WithError(err).WithField("session_id", id).Warn("reading Antigravity session binding")
+	}
 }
 
 // noteBindingError records id's binding read result and reports whether

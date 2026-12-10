@@ -134,6 +134,8 @@ type Session struct {
 	UnreadCount         int            `json:"unreadCount"` // Deprecated: always zero; retained for wire compatibility.
 	Notice              *SessionNotice `json:"notice,omitempty"`
 	ProjectDefaultModel string         `json:"projectDefaultModel,omitempty"`
+	// PermissionRules overrides platform support in conversation detail when it varies by session.
+	PermissionRules *bool `json:"permissionRules,omitempty"`
 	// Display-only owner attributes. Capabilities control host behavior.
 	RemoteID   string `json:"remoteId,omitempty"`
 	RemoteName string `json:"remoteName,omitempty"`

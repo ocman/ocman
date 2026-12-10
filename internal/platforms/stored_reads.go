@@ -58,6 +58,12 @@ type StoredHistoryHooks struct {
 }
 type StoredHistoryBinder interface{ BindStoredHistory(StoredHistoryHooks) }
 
+// SessionPermissionRulesSupport refines the platform-wide permission rules
+// capability using owner-local session metadata without contacting the agent.
+type SessionPermissionRulesSupport interface {
+	SupportsSessionPermissionRules(nativeID string) bool
+}
+
 // OverlaySessionObservation is the shared event-cache rule for stored reads.
 // Persisted message shape alone can never establish that a turn is running.
 func OverlaySessionObservation(row *db.Session, live *LiveState, connected bool) {

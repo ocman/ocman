@@ -122,6 +122,9 @@ func TestManagedHistoryKeepsStandaloneSessionsReadOnly(t *testing.T) {
 		if err != nil || life.ReadOnly != tc.readOnly || life.LatestMessageRole != "user" {
 			t.Fatalf("lifecycle: %+v, %v", life, err)
 		}
+		if got := p.SupportsSessionPermissionRules(tc.id); got == tc.readOnly {
+			t.Fatalf("permission rules support for %s: %v", tc.title, got)
+		}
 	}
 	if err := p.SendMessage(ctx, platforms.SendMessageRequest{SessionID: standaloneID, Message: "do not send"}); !errors.Is(err, platforms.ErrUnsupported) {
 		t.Fatalf("external send: %v", err)
