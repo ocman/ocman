@@ -16,6 +16,92 @@ import (
 
 type initialImportPlatform struct{ fakePlatform }
 
+type cleanupImportConnection struct {
+	initialImportPlatform
+	source string
+	reads  int
+}
+
+func (p *cleanupImportConnection) HistoryIdentity(context.Context) (platforms.HistoryIdentity, error) {
+	return platforms.HistoryIdentity{Platform: "codex", SourceKey: p.source}, nil
+}
+
+func (p *cleanupImportConnection) HistoryInventory(context.Context) ([]db.HistoryEntry, error) {
+	entries := make([]db.HistoryEntry, 21)
+	for i := range entries {
+		entries[i] = db.HistoryEntry{ID: fmt.Sprintf("%s-%02d", p.source, i), Version: "1"}
+	}
+	return entries, nil
+}
+
+func (p *cleanupImportConnection) WorktreeSessions(context.Context) ([]db.Session, error) {
+	p.reads++
+	return nil, nil
+}
+
+func TestWorktreeCleanupUsesConnectionImportReadiness(t *testing.T) {
+	core := statetest.Open(t, ModuleSchemas()...)
+	history, err := statev2.Open(filepath.Join(t.TempDir(), "history.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer history.Close()
+	registry := platforms.NewRegistry()
+	connections := map[platforms.ID]*cleanupImportConnection{}
+	for _, key := range []platforms.ID{"cnx_personal", "cnx_work"} {
+		p := &cleanupImportConnection{source: string(key)}
+		p.PlatformID = "codex"
+		if err := registry.RegisterConnection(key, p); err != nil {
+			t.Fatal(err)
+		}
+		connections[key] = p
+	}
+	s := New(nil, core, "127.0.0.1:0", registry, nil).WithConversationHistory(history, "owner")
+	cleanup := s.worktreeCleanupModule()
+	if err := cleanup.Sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for key, p := range connections {
+		if p.reads != 0 {
+			t.Fatalf("%s inventoried before import completed", key)
+		}
+	}
+	if err := s.taskManager().Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer s.taskManager().Stop()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { s.historyIngest.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		if s.historyIngest.InitialImportReady("cnx_personal") && s.historyIngest.InitialImportReady("cnx_work") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("connection imports never completed")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if err := cleanup.Sweep(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for key, p := range connections {
+		if p.reads != 1 {
+			t.Errorf("%s inventory reads after successful import = %d, want 1", key, p.reads)
+		}
+	}
+	archives, err := core.ArchivedSessions(t.Context())
+	if err != nil || len(archives) != len(connections) {
+		t.Fatalf("expected one initial archive per connection: %v, %v", archives, err)
+	}
+	for key := range archives {
+		if key.Platform != "codex" {
+			t.Errorf("archive used routing key rather than native state namespace: %v", key)
+		}
+	}
+}
+
 func (*initialImportPlatform) HistoryIdentity(context.Context) (platforms.HistoryIdentity, error) {
 	return platforms.HistoryIdentity{Platform: "test", SourceKey: "initial"}, nil
 }

@@ -19,7 +19,8 @@ import (
 
 type session struct {
 	db.Session
-	key state.Key
+	key   state.Key // archive and activity namespace
+	route string    // connection identity (compound for remotes)
 }
 
 func within(root, path string) bool {
@@ -34,8 +35,8 @@ type inventoryBlocker struct {
 // a complete inventory. A disconnected remote never falls back to local paths.
 func (m *Module) inventory(ctx context.Context) (map[string][]session, map[string][]inventoryBlocker) {
 	owners, failed := map[string][]session{}, map[string][]inventoryBlocker{}
-	for _, p := range m.d.Platforms() {
-		id := string(p.ID())
+	for _, entry := range m.d.Entries() {
+		p, id := entry.Platform, string(entry.Key)
 		remote, _ := platforms.SplitPlatformID(id)
 		owner := state.NormalizeRemoteID(remote)
 		if m.d.Ready != nil && !m.d.Ready(id) {
@@ -56,7 +57,7 @@ func (m *Module) inventory(ctx context.Context) (map[string][]session, map[strin
 			continue
 		}
 		for _, row := range rows {
-			owners[owner] = append(owners[owner], session{Session: row, key: state.Key{Platform: id, SessionID: row.ID}})
+			owners[owner] = append(owners[owner], session{Session: row, key: state.Key{Platform: string(p.ID()), SessionID: row.ID}, route: id})
 		}
 	}
 	return owners, failed
@@ -88,7 +89,7 @@ func archiveFor(s session, rows []session, archives map[state.Key]state.Archived
 		}
 		found := false
 		for _, parent := range rows {
-			if parent.key.Platform == s.key.Platform && parent.ID == s.ParentID && parent.Directory == s.Directory {
+			if parent.route == s.route && parent.ID == s.ParentID && parent.Directory == s.Directory {
 				s = parent
 				found = true
 				break
@@ -131,20 +132,29 @@ func (m *Module) eligible(ctx context.Context, owner, path string, rows []sessio
 		if max(a.ArchivedAt, at)+retention.Milliseconds() > m.now().UnixMilli() {
 			return nil, cleanupError("session_grace_period", fmt.Errorf("session %s is within its seven-day grace period", s.ID))
 		}
-		queued, err := m.d.Store.CountQueuedMessages(ctx, s.key.Platform, s.ID)
+		queued, err := m.hasQueuedWork(ctx, s)
 		if err != nil {
 			return nil, err
 		}
-		if queued != 0 || !settled(s.Session) {
+		if queued || !settled(s.Session) {
 			return nil, cleanupError("session_pending_work", fmt.Errorf("session %s still has active or pending work", s.ID))
 		}
-		_, base := platforms.SplitPlatformID(s.key.Platform)
+		_, base := platforms.SplitPlatformID(s.route)
 		checks = append(checks, hostsvc.WorktreeSessionCheck{Platform: base, SessionID: s.ID, TimeUpdated: activityStamp(s.Session)})
 	}
 	if len(checks) == 0 {
 		return nil, cleanupError("no_owning_sessions", fmt.Errorf("no owning sessions"))
 	}
 	return checks, nil
+}
+
+func (m *Module) hasQueuedWork(ctx context.Context, s session) (bool, error) {
+	count, err := m.d.Store.CountQueuedMessages(ctx, s.key.Platform, s.ID)
+	if count != 0 || err != nil || s.route == s.key.Platform {
+		return count != 0, err
+	}
+	count, err = m.d.Store.CountQueuedMessages(ctx, s.route, s.ID)
+	return count != 0, err
 }
 
 func settled(s db.Session) bool {

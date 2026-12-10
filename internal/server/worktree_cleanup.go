@@ -11,9 +11,9 @@ import (
 
 func (s *Server) worktreeCleanupModule() *worktreecleanup.Module {
 	return worktreecleanup.New(worktreecleanup.Deps{
-		Store:     s.stateDB,
-		Platforms: func() []platforms.Platform { return s.registry.Platforms() },
-		Router:    s.router,
+		Store:   s.stateDB,
+		Entries: s.registry.Entries,
+		Router:  s.router,
 		Idle: func(ctx context.Context) error {
 			count, err := s.taskManager().MaintenanceBlockers(ctx)
 			if err != nil {

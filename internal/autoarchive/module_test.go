@@ -48,8 +48,14 @@ func (h *projectHost) StopProjectOpencode(_ context.Context, req hostsvc.EnsureP
 
 func newModule(store *state.DB, host *projectHost, ps ...platforms.Platform) *Module {
 	return NewModule(Deps{
-		Store:         store,
-		Platforms:     func() []platforms.Platform { return ps },
+		Store: store,
+		Entries: func() []platforms.RegistryEntry {
+			entries := make([]platforms.RegistryEntry, 0, len(ps))
+			for _, p := range ps {
+				entries = append(entries, platforms.RegistryEntry{Key: p.ID(), Platform: p})
+			}
+			return entries
+		},
 		Local:         func() hostsvc.Host { return host },
 		StoredHistory: func() bool { return true },
 	})

@@ -86,10 +86,11 @@ func (m *Module) ArchiveSessions(ctx context.Context) {
 		keep = nil
 	}
 
-	for _, adapter := range m.d.Platforms() {
-		if m.deferMaintenance(ctx, string(adapter.ID())) {
+	for _, entry := range m.d.Entries() {
+		if m.deferMaintenance(ctx, string(entry.Key)) {
 			continue
 		}
+		adapter := entry.Platform
 		if !adapter.Available(ctx) {
 			continue
 		}
@@ -169,8 +170,8 @@ func (m *Module) ArchiveProjects(ctx context.Context) {
 
 	// Otherwise the project sweep could hide the sessions retained by the
 	// initial selection, even when the session sweep correctly waits.
-	for _, adapter := range m.d.Platforms() {
-		if remoteID, _ := platforms.SplitPlatformID(string(adapter.ID())); remoteID == "" && m.deferMaintenance(ctx, string(adapter.ID())) {
+	for _, entry := range m.d.Entries() {
+		if remoteID, _ := platforms.SplitPlatformID(string(entry.Key)); remoteID == "" && m.deferMaintenance(ctx, string(entry.Key)) {
 			return
 		}
 	}

@@ -11,10 +11,14 @@ type InitialArchiveSession struct {
 	TimeUpdated int64
 }
 
-// ArchiveInitialSessions commits the one-time marker and archive rows together.
-// A retry cannot hide a session the user restored after the first cleanup.
-// The state database is owner-local; platform completes the host/platform key.
 func (d *DB) ArchiveInitialSessions(ctx context.Context, platform string, sessions []InitialArchiveSession) error {
+	return d.ArchiveInitialConnectionSessions(ctx, platform, platform, sessions)
+}
+
+// ArchiveInitialConnectionSessions commits the one-time receipt and archive rows
+// together, so retries cannot re-archive a restored session. The receipt is scoped
+// to the connection; durable session state keeps its native platform namespace.
+func (d *DB) ArchiveInitialConnectionSessions(ctx context.Context, connection, platform string, sessions []InitialArchiveSession) error {
 	tx, err := d.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -22,7 +26,7 @@ func (d *DB) ArchiveInitialSessions(ctx context.Context, platform string, sessio
 	defer func() { _ = tx.Rollback() }()
 	now := time.Now().UnixMilli()
 	result, err := tx.ExecContext(ctx, `INSERT INTO setting (key, value, updated_at)
-		VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING`, initialImportArchiveKey(platform), strconv.FormatInt(now, 10), now)
+		VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING`, initialImportArchiveKey(connection), strconv.FormatInt(now, 10), now)
 	if err != nil {
 		return err
 	}

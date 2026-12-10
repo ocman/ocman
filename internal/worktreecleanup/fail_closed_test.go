@@ -141,11 +141,11 @@ func TestOwnerRejectsUnverifiableBackgroundAndNativeWork(t *testing.T) {
 	}{
 		{"background task", func(_ *testing.T, f *fixture) {
 			p := &backgroundCleanupPlatform{cleanupPlatform: f.p, snapshot: &platforms.BackgroundSnapshot{Count: 1}}
-			f.m.d.Platforms = func() []platforms.Platform { return []platforms.Platform{p} }
+			f.m.d.Entries = legacyEntry(p)
 		}},
 		{"background read failed", func(_ *testing.T, f *fixture) {
 			p := &backgroundCleanupPlatform{cleanupPlatform: f.p, err: errors.New("cannot inspect background work")}
-			f.m.d.Platforms = func() []platforms.Platform { return []platforms.Platform{p} }
+			f.m.d.Entries = legacyEntry(p)
 		}},
 		{"native inventory failed", func(_ *testing.T, f *fixture) {
 			f.p.SessionIdentitiesFn = func(context.Context) ([]db.Session, error) { return nil, errors.New("native inventory unavailable") }
@@ -156,7 +156,7 @@ func TestOwnerRejectsUnverifiableBackgroundAndNativeWork(t *testing.T) {
 			}
 		}},
 		{"bounded lifecycle unsupported", func(_ *testing.T, f *fixture) {
-			f.m.d.Platforms = func() []platforms.Platform { return []platforms.Platform{f.p.Fake} }
+			f.m.d.Entries = legacyEntry(f.p.Fake)
 		}},
 		{"queue read failed", func(t *testing.T, f *fixture) { execFixtureSQL(t, f, "DROP TABLE queued_message") }},
 		{"activity read failed", func(t *testing.T, f *fixture) { execFixtureSQL(t, f, "DROP TABLE worktree_cleanup_activity") }},

@@ -80,7 +80,9 @@ func TestInitialArchiveUsesActualOpenCodeCacheWithCanonicalIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := autoarchive.NewModule(autoarchive.Deps{Store: core, Platforms: func() []platforms.Platform { return []platforms.Platform{a} }})
+	m := autoarchive.NewModule(autoarchive.Deps{Store: core, Entries: func() []platforms.RegistryEntry {
+		return []platforms.RegistryEntry{{Key: a.ID(), Platform: a}}
+	}})
 	if err := m.InitialImport(t.Context(), "test", rows); err == nil {
 		t.Fatal("unseeded native cache accepted")
 	}

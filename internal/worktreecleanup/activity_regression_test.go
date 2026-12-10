@@ -51,7 +51,7 @@ func TestNestedDirectoryActivityIncludesHiddenMaintenanceRows(t *testing.T) {
 	f := newFixture(t)
 	p := &completeActivityInventory{Platform: f.p, rows: append(f.p.SessionList, db.Session{ID: "hidden", ParentID: "s1", SourceChild: true, Directory: testPath + "/sibling", TimeUpdated: 100, Status: db.StatusDone})}
 	f.archive(t, "hidden", f.now.Add(-retention-time.Hour))
-	f.m.d.Platforms = func() []platforms.Platform { return []platforms.Platform{p} }
+	f.m.d.Entries = legacyEntry(p)
 	_, release, err := f.m.BeginDirectory(t.Context(), testPath+"/nested")
 	if err != nil {
 		t.Fatal(err)

@@ -13,7 +13,7 @@ import (
 
 // InitialImport tidies only a newly imported owner-local history. It does not
 // change the separate, configurable inactivity policy or native source data.
-func (m *Module) InitialImport(ctx context.Context, platform string, sessions []statev2.Session) error {
+func (m *Module) InitialImport(ctx context.Context, connection string, sessions []statev2.Session) error {
 	if m.d.Store == nil {
 		return nil
 	}
@@ -22,17 +22,17 @@ func (m *Module) InitialImport(ctx context.Context, platform string, sessions []
 		return err
 	}
 	if !settings.Enabled {
-		return m.d.Store.ArchiveInitialSessions(ctx, platform, nil)
+		return m.d.Store.ArchiveInitialSessions(ctx, connection, nil)
 	}
 	var adapter platforms.Platform
-	for _, p := range m.d.Platforms() {
-		if string(p.ID()) == platform {
-			adapter = p
+	for _, entry := range m.d.Entries() {
+		if string(entry.Key) == connection {
+			adapter = entry.Platform
 			break
 		}
 	}
 	if adapter == nil || !adapter.Available(ctx) {
-		return fmt.Errorf("initial import platform %q unavailable", platform)
+		return fmt.Errorf("initial import platform %q unavailable", connection)
 	}
 	// Hidden children and deleted sources must not consume the twenty slots.
 	rows := make([]statev2.Session, 0, len(sessions))
@@ -70,5 +70,5 @@ func (m *Module) InitialImport(ctx context.Context, platform string, sessions []
 		}
 		candidates = append(candidates, state.InitialArchiveSession{ID: s.SessionID, TimeUpdated: s.UpdatedAt})
 	}
-	return m.d.Store.ArchiveInitialSessions(ctx, platform, candidates)
+	return m.d.Store.ArchiveInitialConnectionSessions(ctx, connection, string(adapter.ID()), candidates)
 }

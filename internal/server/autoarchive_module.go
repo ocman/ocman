@@ -11,7 +11,7 @@ import (
 func (s *Server) autoArchiveModule() *autoarchive.Module {
 	return autoarchive.NewModule(autoarchive.Deps{
 		Store:         s.stateDB,
-		Platforms:     func() []platforms.Platform { return s.registry.Platforms() },
+		Entries:       s.registry.Entries,
 		Local:         func() hostsvc.Host { return s.router().Local() },
 		StoredHistory: s.hasStoredHistory,
 		SessionReady: func(id string) bool {

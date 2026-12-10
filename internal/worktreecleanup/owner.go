@@ -60,7 +60,7 @@ func (m *Module) verifyOwner(ctx context.Context, req hostsvc.CleanupWorktreeReq
 		if !within(req.Path, s.Directory) {
 			continue
 		}
-		updated, ok := expected[s.key]
+		updated, ok := expected[state.Key{Platform: s.route, SessionID: s.ID}]
 		if !ok || updated != activityStamp(s.Session) || !settled(s.Session) {
 			return fmt.Errorf("session inventory changed or work is active")
 		}
@@ -72,17 +72,17 @@ func (m *Module) verifyOwner(ctx context.Context, req hostsvc.CleanupWorktreeReq
 		if at+retention.Milliseconds() > m.now().UnixMilli() {
 			return fmt.Errorf("recent owner-local session activity")
 		}
-		count, err := m.d.Store.CountQueuedMessages(ctx, s.key.Platform, s.ID)
+		queued, err := m.hasQueuedWork(ctx, s)
 		if err != nil {
 			return err
 		}
-		if count != 0 {
+		if queued {
 			return fmt.Errorf("session has queued work")
 		}
 		var p platforms.Platform
-		for _, adapter := range m.d.Platforms() {
-			if string(adapter.ID()) == s.key.Platform {
-				p = adapter
+		for _, entry := range m.d.Entries() {
+			if string(entry.Key) == s.route {
+				p = entry.Platform
 				break
 			}
 		}
@@ -129,11 +129,11 @@ func (m *Module) verifyOwner(ctx context.Context, req hostsvc.CleanupWorktreeReq
 }
 
 func (m *Module) verifyRuntimeInventory(ctx context.Context, path string, expected map[state.Key]int64) error {
-	for _, p := range m.d.Platforms() {
-		if remote, _ := platforms.SplitPlatformID(string(p.ID())); remote != "" {
+	for _, entry := range m.d.Entries() {
+		if remote, _ := platforms.SplitPlatformID(string(entry.Key)); remote != "" {
 			continue
 		}
-		reader, ok := p.(platforms.RuntimeSessionReader)
+		reader, ok := entry.Platform.(platforms.RuntimeSessionReader)
 		if !ok {
 			return fmt.Errorf("owner cannot verify native session inventory")
 		}
@@ -145,7 +145,7 @@ func (m *Module) verifyRuntimeInventory(ctx context.Context, path string, expect
 			if !within(path, row.Directory) {
 				continue
 			}
-			updated, ok := expected[state.Key{Platform: string(p.ID()), SessionID: row.ID}]
+			updated, ok := expected[state.Key{Platform: string(entry.Key), SessionID: row.ID}]
 			if !ok {
 				return fmt.Errorf("new native session uses this checkout")
 			}

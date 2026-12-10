@@ -16,12 +16,12 @@ import (
 const retention = 7 * 24 * time.Hour
 
 type Deps struct {
-	Store     *state.DB
-	Platforms func() []platforms.Platform
-	Router    func() *hostsvc.Router
-	Ready     func(string) bool
-	Now       func() time.Time
-	Idle      func(context.Context) error
+	Store   *state.DB
+	Entries func() []platforms.RegistryEntry
+	Router  func() *hostsvc.Router
+	Ready   func(string) bool
+	Now     func() time.Time
+	Idle    func(context.Context) error
 }
 
 type Module struct{ d Deps }

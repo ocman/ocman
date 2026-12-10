@@ -31,8 +31,8 @@ type Deps struct {
 	// Store is nil without a state database; the worker then idles and
 	// the settings route answers 503.
 	Store *state.DB
-	// Platforms lists the registered adapters at call time.
-	Platforms func() []platforms.Platform
+	// Entries lists the registered connections at call time.
+	Entries func() []platforms.RegistryEntry
 	// Local is this machine's host, whose projects the project pass archives.
 	Local func() hostsvc.Host
 	// StoredHistory reports whether project activity is persisted, which
@@ -78,8 +78,8 @@ func (m *Module) Run(ctx context.Context) {
 		next := interval
 		module.RunWithRecover("auto-archive", func() {
 			if m.d.SessionReady != nil {
-				for _, adapter := range m.d.Platforms() {
-					if remote, _ := platforms.SplitPlatformID(string(adapter.ID())); remote == "" && !m.d.SessionReady(string(adapter.ID())) {
+				for _, entry := range m.d.Entries() {
+					if remote, _ := platforms.SplitPlatformID(string(entry.Key)); remote == "" && !m.d.SessionReady(string(entry.Key)) {
 						next = m.readinessRetry
 					}
 				}

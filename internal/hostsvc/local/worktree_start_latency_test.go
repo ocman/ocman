@@ -30,8 +30,8 @@ func TestWarmWorktreeStartDoesNotReadHistory(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 	cleanup := worktreecleanup.New(worktreecleanup.Deps{
 		Store: store,
-		Platforms: func() []platforms.Platform {
-			return []platforms.Platform{&blockedStartInventory{Platform: &platformtest.Fake{PlatformID: "opencode"}}}
+		Entries: func() []platforms.RegistryEntry {
+			return []platforms.RegistryEntry{{Key: "opencode", Platform: &blockedStartInventory{Platform: &platformtest.Fake{PlatformID: "opencode"}}}}
 		},
 	})
 	runtime := &fakeRuntime{}

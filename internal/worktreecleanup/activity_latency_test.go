@@ -23,7 +23,7 @@ func (p *slowActivityInventory) WorktreeSessions(ctx context.Context) ([]db.Sess
 func TestDirectoryActivityDoesNotWaitForSessionInventory(t *testing.T) {
 	f := newFixture(t)
 	p := &slowActivityInventory{Platform: f.p}
-	f.m.d.Platforms = func() []platforms.Platform { return []platforms.Platform{p} }
+	f.m.d.Entries = legacyEntry(p)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	started := time.Now()

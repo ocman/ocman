@@ -104,9 +104,48 @@ func newFixture(t *testing.T, schemas ...state.ModuleSchema) *fixture {
 	}
 	f.h = &cleanupHost{entries: []git.Worktree{{Path: testPath, Branch: "retained", Head: "abc"}}}
 	router := hostsvc.NewRouter(f.h)
-	f.m = New(Deps{Store: store, Platforms: func() []platforms.Platform { return []platforms.Platform{f.p} }, Router: func() *hostsvc.Router { return router }, Now: func() time.Time { return f.now }})
+	f.m = New(Deps{Store: store, Entries: legacyEntry(f.p), Router: func() *hostsvc.Router { return router }, Now: func() time.Time { return f.now }})
 	f.archive(t, "s1", f.now.Add(-retention-time.Hour))
 	return f
+}
+
+func legacyEntry(p platforms.Platform) func() []platforms.RegistryEntry {
+	return func() []platforms.RegistryEntry { return []platforms.RegistryEntry{{Key: p.ID(), Platform: p}} }
+}
+
+func TestNamedConnectionCheckoutAdmission(t *testing.T) {
+	for _, queuePlatform := range []string{"", "fake", "cnx_work"} {
+		t.Run("queued="+queuePlatform, func(t *testing.T) {
+			f := newFixture(t)
+			f.m.d.Entries = func() []platforms.RegistryEntry {
+				return []platforms.RegistryEntry{{Key: "cnx_work", Platform: f.p}}
+			}
+			f.h.beforeRemove = func(ctx context.Context, req hostsvc.CleanupWorktreeRequest) error {
+				_, release, err := f.m.AdmitCleanup(ctx, req)
+				if release != nil {
+					release()
+				}
+				return err
+			}
+			if queuePlatform != "" {
+				if err := f.store.EnqueueMessage(t.Context(), state.QueuedMessage{ID: "held", Platform: queuePlatform, SessionID: "s1", Text: "held"}); err != nil {
+					t.Fatal(err)
+				}
+				req := cleanupRequest()
+				req.Sessions[0].Platform = "cnx_work"
+				if _, release, err := f.m.AdmitCleanup(t.Context(), req); err == nil {
+					release()
+					t.Fatal("owner admitted cleanup with queued work")
+				}
+				f.sweep(t, 0)
+				return
+			}
+			f.sweep(t, 1)
+			if got := f.h.removed[0].Sessions[0].Platform; got != "cnx_work" {
+				t.Fatalf("cleanup check sent %q instead of the owner-local connection key", got)
+			}
+		})
+	}
 }
 func (f *fixture) archive(t *testing.T, id string, at time.Time) {
 	t.Helper()
