@@ -29,3 +29,25 @@ for (const width of [390, 1280]) test(`conversation actions open on the thread a
   await expect(dialog).toHaveCount(0);
   await expect(trigger).toBeFocused();
 });
+
+test('a project-backed draft can explore files before sending a prompt', async ({ mockedPage: page }) => {
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await page.goto(`/session/new?dir=${encodeURIComponent(MOCK_SESSION.directory)}&draftId=explore-before-send`);
+  const bar = page.getByRole('group', { name: 'Conversation actions' });
+  await bar.getByRole('button', { name: 'Explore' }).click({ timeout: 5000 });
+  await expect(page.getByRole('dialog', { name: 'Explore' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(bar.getByRole('button', { name: 'Share' })).toHaveCount(0);
+  await expect(bar.getByRole('button', { name: 'Session actions' })).toHaveCount(0);
+});
+
+test('printing hides the action bar but preserves conversation content', async ({ mockedPage: page }) => {
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+  const bar = page.getByRole('group', { name: 'Conversation actions' });
+  const thread = page.getByText('No messages yet.', { exact: true });
+  await expect(bar).toBeVisible();
+  await expect(thread).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(bar).toBeHidden();
+  await expect(thread).toBeVisible();
+});

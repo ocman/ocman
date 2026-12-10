@@ -787,6 +787,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
             <NewConversation
               key={newConversation.draftId || NEW_SESSION_ID}
               params={newConversation}
+              showActions={!mobilePanel}
               composerRef={composerRef}
               navigate={navigate}
               navigateToSession={navigateToSession}

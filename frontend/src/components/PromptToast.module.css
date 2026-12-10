@@ -1,5 +1,18 @@
 .viewport { position: fixed; top: 60px; right: 22px; display: flex; flex-direction: column; gap: 10px; width: 320px; max-width: calc(100vw - 44px); margin: 0; padding: 0; list-style: none; z-index: 2147483647; outline: none; pointer-events: none; }
 .viewport > * { pointer-events: auto; }
+
+/* Fixed notices must start below the conversation action row, even when
+   the right panel is collapsed and the row extends underneath the stack. */
+:global(body:has([data-conversation-actions])) .viewport {
+  top: calc(var(--header-height) + 48px);
+}
+
+@media (width <= 768px) {
+  :global(body:has([data-conversation-actions])) .viewport {
+    /* Allow for touch controls and the taller phone header. */
+    top: calc(var(--header-height) + 80px);
+  }
+}
 .toast { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; background: var(--bg-card); color: var(--text); border-left: 4px solid var(--accent); font-size: 13px; box-shadow: 0 6px 20px rgb(0 0 0 / 35%); }
 .toast[data-kind='permission'] { border-left-color: var(--warning); }
 .toast[data-kind='error'] { border-left-color: var(--danger); }

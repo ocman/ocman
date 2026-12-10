@@ -70,8 +70,14 @@ for (const width of [1280, 390]) {
     await expect(heading).toBeVisible();
     const headerBox = (await page.getByRole('banner').boundingBox())!;
     expect((await heading.boundingBox())!.y).toBeGreaterThanOrEqual(headerBox.y + headerBox.height);
-    // Open by keyboard so the floating notice remains available to dismiss.
-    await page.getByRole('button', { name: 'Share', exact: true }).press('Enter');
+    if (width > 640) {
+      await page.getByRole('tab', { name: 'Session changes', selected: true }).click();
+      await expect(page.getByRole('complementary', { name: 'Changes (collapsed)' })).toBeVisible();
+    }
+    await page.getByRole('button', { name: 'Session actions' }).click({ timeout: 5000 });
+    await expect(page.getByRole('menuitem', { name: 'Download Markdown' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Share', exact: true }).click({ timeout: 5000 });
     const dialog = page.getByRole('dialog', { name: 'Public share link' });
     await expect(dialog).toBeVisible();
     await page.getByRole('button', { name: 'Dismiss', exact: true }).click();

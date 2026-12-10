@@ -1,4 +1,4 @@
-.oc-conversation-actions {
+.bar {
   display: flex;
   flex: none;
   align-items: center;
@@ -9,7 +9,7 @@
 }
 
 @media (width <= 768px) {
-  .oc-conversation-actions > button {
+  .bar > button {
     min-width: 44px;
     min-height: 44px;
   }

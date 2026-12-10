@@ -4,11 +4,11 @@ import { Button } from '../../components/Control';
 import { lazyComponent } from '../../components/lazyComponent';
 import { ShareLinkModal } from '../../components/ShareExportMenu';
 import { SessionActionsMenu, type SessionActionsMenuProps } from './SessionActionsMenu';
-import './SessionActionBar.css';
+import styles from './SessionActionBar.module.css';
 
 const ExploreModal = lazyComponent(() => import('../../components/ExploreModal').then(m => m.ExploreModal), 'Loading files…');
 
-type SessionActionBarProps = SessionActionsMenuProps & {
+type SessionActionBarProps = (SessionActionsMenuProps | { sessionId?: never }) & {
   directory?: string;
   remoteId?: string;
 };
@@ -23,14 +23,16 @@ export function SessionActionBar({ directory, remoteId = 'local', ...menuProps }
   };
   return (
     <>
-      <div className="oc-conversation-actions" role="group" aria-label="Conversation actions">
+      <div className={styles.bar} data-conversation-actions="" role="group" aria-label="Conversation actions">
         {directory && <Button type="button" size="small" aria-haspopup="dialog" onClick={(event) => openDialog(event, 'explore')}>
           <i className="bi bi-folder2-open" aria-hidden="true" /> Explore
         </Button>}
-        <Button type="button" size="small" aria-haspopup="dialog" onClick={(event) => openDialog(event, 'share')}>
-          <i className="bi bi-share" aria-hidden="true" /> Share
-        </Button>
-        <SessionActionsMenu {...menuProps} />
+        {menuProps.sessionId !== undefined && <>
+          <Button type="button" size="small" aria-haspopup="dialog" onClick={(event) => openDialog(event, 'share')}>
+            <i className="bi bi-share" aria-hidden="true" /> Share
+          </Button>
+          <SessionActionsMenu {...menuProps} />
+        </>}
       </div>
       {directory && dialog === 'explore' && <ExploreModal
         key={JSON.stringify([remoteId, directory])}
@@ -38,7 +40,7 @@ export function SessionActionBar({ directory, remoteId = 'local', ...menuProps }
         remoteId={remoteId}
         onClose={closeDialog}
       />}
-      {dialog === 'share' && <ShareLinkModal sessionId={menuProps.sessionId} onClose={closeDialog} />}
+      {menuProps.sessionId !== undefined && dialog === 'share' && <ShareLinkModal sessionId={menuProps.sessionId} onClose={closeDialog} />}
     </>
   );
 }

@@ -10,6 +10,7 @@ files, or previewed for images. Markdown extensions are case-insensitive.
 It is rooted at the repository or worktree root
 that contains the session's directory, and for a session on another machine
 it reads that machine's files.
+You can also open Explore from a project-backed draft before sending the first message.
 
 In a session conversation, `[README](docs/README.md)` opens that file in Explore.
 The path starts at the repository or worktree root, not the session's working

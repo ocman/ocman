@@ -31,6 +31,7 @@ import { startHandoffs, startModels } from './startHandoffs';
 import { PreparedDraftLifecycle } from './PreparedDraftLifecycle';
 import { navigateAfterDraftDiscard } from './navigateAfterDraftDiscard';
 import { useDraftMachine } from './useDraftMachine';
+import { SessionActionBar } from './SessionActionBar';
 import { usePendingDraftPayload, pendingAttachmentWriter, rememberPendingDraftPayload, updateDraftAttachments } from '../../lib/pendingDraftPayloads';
 import { durableStartRequest, resolveTarget, type Ready, type Submission } from './newConversationSubmission';
 import { useDurableConversation } from './useDurableConversation';
@@ -43,18 +44,22 @@ import { DraftSetupError } from './DraftSetupError';
 
 export interface NewConversationProps {
   params: NewSessionParams;
+  showActions?: boolean;
   composerRef: React.Ref<ComposerHandle>;
   navigate: (path: string, options?: { replace?: boolean }) => void;
   navigateToSession: (id: string) => void;
 }
 
-export function NewConversation({ params, composerRef, navigate, navigateToSession }: NewConversationProps) {
+export function NewConversation({ params, showActions = true, composerRef, navigate, navigateToSession }: NewConversationProps) {
   const recovered = useBackendConversationDrafts((state) => state.recovered[params.draftId ?? ''] ?? 0);
-  if (isBackendDraft(params.draftId)) return <DurableDraftRecovery key={params.draftId} params={params}><PreparedConversation key={recovered} params={params} composerRef={composerRef} navigate={navigate} navigateToSession={navigateToSession} /></DurableDraftRecovery>;
-  return <PreparedDraftLifecycle key={params.draftId || NEW_SESSION_ID} params={params} navigate={navigate} navigateToSession={navigateToSession}>
-    <PreparedConversation key={params.draftId || NEW_SESSION_ID} params={params}
-      composerRef={composerRef} navigate={navigate} navigateToSession={navigateToSession} />
-  </PreparedDraftLifecycle>;
+  return <>
+    {showActions && params.directory && <SessionActionBar key={JSON.stringify([params.directory, params.remoteId])} directory={params.directory} remoteId={params.remoteId || 'local'} />}
+    {isBackendDraft(params.draftId)
+      ? <DurableDraftRecovery key={params.draftId} params={params}><PreparedConversation key={recovered} params={params} composerRef={composerRef} navigate={navigate} navigateToSession={navigateToSession} /></DurableDraftRecovery>
+      : <PreparedDraftLifecycle key={params.draftId || NEW_SESSION_ID} params={params} navigate={navigate} navigateToSession={navigateToSession}>
+        <PreparedConversation key={params.draftId || NEW_SESSION_ID} params={params} composerRef={composerRef} navigate={navigate} navigateToSession={navigateToSession} />
+      </PreparedDraftLifecycle>}
+  </>;
 }
 
 function PreparedConversation({ params, composerRef, navigate }: NewConversationProps) {
