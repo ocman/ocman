@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -464,9 +465,13 @@ func diffHeaderPath(value, prefix string) (string, bool) {
 // reuse the same renderer; for files over untrackedSizeCap or for
 // detected binary content we set IsBinary=true and emit no body.
 func buildUntrackedFile(repoRoot, relPath string) DiffFile {
-	abs := filepath.Join(repoRoot, relPath)
-	st, err := os.Stat(abs)
-	if err != nil || st.IsDir() {
+	f, err := openNoFollow(repoRoot, relPath)
+	if err != nil {
+		return DiffFile{Path: relPath, Status: "untracked"}
+	}
+	defer func() { _ = f.Close() }()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() {
 		return DiffFile{Path: relPath, Status: "untracked"}
 	}
 	if st.Size() > untrackedSizeCap {
@@ -475,11 +480,11 @@ func buildUntrackedFile(repoRoot, relPath string) DiffFile {
 			IsBinary: true, // treat over-cap as "won't show body"
 		}
 	}
-	body, err := os.ReadFile(abs)
+	body, err := io.ReadAll(io.LimitReader(f, untrackedSizeCap+1))
 	if err != nil {
 		return DiffFile{Path: relPath, Status: "untracked"}
 	}
-	if isLikelyBinary(body) {
+	if len(body) > untrackedSizeCap || isLikelyBinary(body) {
 		return DiffFile{Path: relPath, Status: "untracked", IsBinary: true}
 	}
 	text := string(body)

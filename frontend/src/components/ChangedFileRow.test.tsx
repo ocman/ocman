@@ -30,6 +30,7 @@ vi.mock('../lib/useWorkingTreeDiff', () => ({
       { path: 'icon.SVG', status: 'modified', additions: 1, deletions: 1, diff: 'svg patch' },
       { path: 'archive.bin', status: 'modified', additions: 0, deletions: 0, isBinary: true },
       { path: 'deleted.png', status: 'deleted', additions: 0, deletions: 0, isBinary: true },
+      { path: 'no-patch.png', status: 'untracked', additions: 0, deletions: 0, diff: '' },
     ] },
     loading: false, error: null, notRepo: false, refresh: vi.fn(),
   }),
@@ -127,4 +128,17 @@ it('keeps the text patch when the file reader refuses an image-named symlink', a
   await userEvent.setup().click(screen.getByTitle('icon.SVG'));
   expect(await dialog().findByLabelText('icon.SVG')).toHaveTextContent('svg patch');
   expect(api.repoFile).toHaveBeenCalledWith('/repo', 'icon.SVG', 'local', expect.any(AbortSignal));
+});
+
+it('offers a retry when a preview read fails and no patch is available', async () => {
+  const user = userEvent.setup();
+  vi.mocked(api.repoFile).mockClear()
+    .mockRejectedValueOnce(new Error('File not found'))
+    .mockResolvedValueOnce({ path: 'no-patch.png', content: 'aW1hZ2U=', size: 5, mimeType: 'image/png' });
+  render(<WorkingTreeChangesSidebar directory="/repo" />);
+
+  await user.click(screen.getByTitle('no-patch.png'));
+  expect(await dialog().findByText('File not found')).toBeInTheDocument();
+  await user.click(dialog().getByRole('button', { name: 'Retry' }));
+  expect(await dialog().findByRole('img', { name: 'no-patch.png' })).toBeInTheDocument();
 });

@@ -145,6 +145,36 @@ func TestGetDiff_UntrackedImageInNestedDirectory(t *testing.T) {
 	}
 }
 
+func TestGetDiff_UntrackedEntriesWithoutPatch(t *testing.T) {
+	root := t.TempDir()
+	gitInit(t, root)
+	dir := filepath.Join(root, "nested")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "large.txt"), []byte(strings.Repeat("a", untrackedSizeCap+1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../foo.txt", filepath.Join(dir, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	diff, err := GetDiff(context.Background(), dir, DiffOptions{Force: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"nested/large.txt": true, "nested/link.txt": false}
+	for _, file := range diff.Files {
+		binary, ok := want[file.Path]
+		if !ok || file.Status != "untracked" || file.Diff != "" || file.Additions != 0 || file.IsBinary != binary {
+			t.Errorf("unexpected entry: %+v", file)
+		}
+		delete(want, file.Path)
+	}
+	if len(want) != 0 {
+		t.Errorf("missing entries: %v", want)
+	}
+}
+
 func TestParseUnifiedDiff_BinaryMarker(t *testing.T) {
 	in := `diff --git a/img.png b/img.png
 index 0000..1111 100644
