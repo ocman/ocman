@@ -3,6 +3,7 @@ package conversationingest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -248,19 +249,19 @@ func (w *sourceWorker) drainFeed(ctx context.Context) {
 // deleted). The inventory is a list of identities, not conversation content.
 func (w *sourceWorker) catchUpFeed(ctx context.Context, dirty map[string]bool, pending map[string]*platforms.HistoryChange) error {
 	store := w.module.deps.Store
-	readCtx, cancel := context.WithTimeout(ctx, w.module.deps.ReadTimeout)
-	defer cancel()
 	tickets := w.module.readTickets(w.source.AdapterID)
 	known, err := store.Sessions(ctx, w.instance.ID)
 	if err != nil {
 		return err
 	}
+	readCtx, cancel := context.WithTimeout(ctx, w.module.deps.InventoryTimeout)
 	sequences, err := w.feed.HistorySequences(readCtx)
+	cancel()
 	sequenceDeferred, err := inventoryDeferrals(err)
 	if err != nil {
-		return err
+		return fmt.Errorf("listing history sequences: %w", err)
 	}
-	inventory, deferred, err := readInventory(readCtx, w.source.Reader)
+	inventory, deferred, err := w.inventory(ctx)
 	if err != nil {
 		return err
 	}

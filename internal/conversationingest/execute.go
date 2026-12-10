@@ -82,12 +82,16 @@ func (w *sourceWorker) execute(ctx context.Context, p pass, report func(tasksvc.
 						Warn("conversation history accounting differs from source; investigate the mapping")
 				default:
 					w.readReady(entry.ID, ticket)
+					if p.checkpoint != nil {
+						p.checkpoint[entry.ID] = entry.Version
+					}
 				}
 			}
 			if cause == "" && result.outcome == "deferred" {
 				cause = errDeferred.Error()
 			}
 			if cause != "" {
+				delete(p.checkpoint, entry.ID)
 				w.failing[entry.ID] = cause
 			} else {
 				delete(w.failing, entry.ID)
@@ -98,6 +102,9 @@ func (w *sourceWorker) execute(ctx context.Context, p pass, report func(tasksvc.
 		if err := update(); err != nil {
 			return err
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	progress.Phase = "retaining removed history"
 	if err := update(); err != nil {
@@ -125,13 +132,20 @@ func (w *sourceWorker) execute(ctx context.Context, p pass, report func(tasksvc.
 			return err
 		}
 	}
+	if failed > 0 {
+		return fmt.Errorf("%d sessions failed; history was not fully verified", failed)
+	}
+	if (p.verify || p.checkpoint != nil) && progress.Counters["deferred"] > 0 {
+		return errDeferred
+	}
 	if p.verify {
 		if err := w.markVerified(ctx); err != nil {
 			return err
 		}
 	}
-	if failed > 0 {
-		return fmt.Errorf("%d sessions failed; history was not fully verified", failed)
+	if p.checkpoint != nil {
+		w.scanProgress = nil
+		w.repairing = false
 	}
 	return nil
 }

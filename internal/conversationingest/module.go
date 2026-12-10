@@ -29,6 +29,8 @@ type Deps struct {
 	VerifyInterval time.Duration
 	Debounce       time.Duration
 	ReadTimeout    time.Duration
+	// InventoryTimeout bounds one source-wide listing, not the repair pass.
+	InventoryTimeout time.Duration
 	// BackfillDutyPercent bounds background work relative to rest time. Zero
 	// defaults to 20; 100 disables pauses but still serializes backfill sources.
 	BackfillDutyPercent int
@@ -69,6 +71,9 @@ func NewModule(deps Deps) *Module {
 	}
 	if deps.ReadTimeout <= 0 {
 		deps.ReadTimeout = 30 * time.Second
+	}
+	if deps.InventoryTimeout <= 0 {
+		deps.InventoryTimeout = max(2*time.Minute, deps.ReadTimeout)
 	}
 	if deps.BackfillDutyPercent <= 0 || deps.BackfillDutyPercent > 100 {
 		deps.BackfillDutyPercent = 20

@@ -37,7 +37,11 @@ type sourceWorker struct {
 	loaded        bool
 	initialImport string
 	verifiedAt    time.Time
-	lastFailure   string
+	// scanProgress tracks completed reads in a source-wide scan until it finishes.
+	// Ordinary commits and version hints are durable; this scan state is not.
+	scanProgress map[string]string
+	repairing    bool
+	lastFailure  string
 	// failing maps each session whose last read failed to its error. It is
 	// independent of version hints, which a failure clears to force a retry,
 	// so retries of known failures do not record a new task each poll.
@@ -65,6 +69,7 @@ type pass struct {
 	skipped        int64
 	deferred       int               // unresolved creation identities; never authorize absence markers
 	absenceTickets map[string]uint64 // captured before the inventory proving absence
+	checkpoint     map[string]string // completed reads in the current source-wide scan
 }
 
 func (w *sourceWorker) run(ctx context.Context) {
@@ -119,7 +124,7 @@ func (w *sourceWorker) sweepWithInventory(ctx context.Context, inventory bool) e
 	w.mu.Unlock()
 	var err error
 	_, sourceWide := dirty[""]
-	if !inventory && w.loaded && w.initialImport != "pending" && len(dirty) > 0 && !sourceWide && (w.journaled || time.Since(w.verifiedAt) < w.module.deps.VerifyInterval) {
+	if !inventory && w.loaded && w.initialImport != "pending" && len(dirty) > 0 && !sourceWide && !w.repairing && (w.journaled || time.Since(w.verifiedAt) < w.module.deps.VerifyInterval) {
 		err = w.runTargetedPass(ctx, dirty)
 	} else {
 		err = w.runPass(ctx, dirty)
@@ -136,7 +141,9 @@ func (w *sourceWorker) sweepWithInventory(ctx context.Context, inventory bool) e
 		// Keep explicit invalidations for the next poll, without a busy loop.
 		w.mu.Lock()
 		for id := range dirty {
-			w.dirty[id] = true
+			if id != "" { // source-wide demand is tracked by repairing
+				w.dirty[id] = true
+			}
 		}
 		w.mu.Unlock()
 	}
@@ -159,20 +166,21 @@ func (w *sourceWorker) reportPass(err error) {
 // sessions. A verify pass rereads everything to measure missed changes.
 func (w *sourceWorker) prepare(ctx context.Context, dirty map[string]bool) (pass, error) {
 	var p pass
-	p.full = dirty[""]
+	if dirty[""] {
+		w.repairing = true
+		w.scanProgress = nil
+	}
+	p.full = w.repairing
 	deps := w.module.deps
 	if err := w.ensureInstance(ctx); err != nil {
 		return p, err
 	}
-	readCtx, cancel := context.WithTimeout(ctx, deps.ReadTimeout)
-	defer cancel()
 	p.absenceTickets = w.module.readTickets(w.source.AdapterID)
 	known, err := deps.Store.Sessions(ctx, w.instance.ID)
 	if err != nil {
 		return p, err
 	}
-	entries, deferred, err := readInventory(readCtx, w.source.Reader)
-	cancel()
+	entries, deferred, err := w.inventory(ctx)
 	if err != nil {
 		return p, err
 	}
@@ -201,11 +209,18 @@ func (w *sourceWorker) prepare(ctx context.Context, dirty map[string]bool) (pass
 		}
 	}
 	p.verify = deferred == 0 && !w.journaled && time.Since(w.verifiedAt) >= deps.VerifyInterval
+	if p.verify || p.full {
+		if w.scanProgress == nil {
+			w.scanProgress = make(map[string]string, len(entries))
+		}
+		p.checkpoint = w.scanProgress
+	}
 	for _, entry := range entries {
 		version, seen := w.versions[entry.ID]
 		_, touched := dirty[entry.ID]
-		// dirty[""] is the queue-overflow sentinel: every session is invalidated.
-		if p.verify || dirty[""] || touched || refresh[entry.ID] || !seen || version != entry.Version || deleted[entry.ID] {
+		checked, done := p.checkpoint[entry.ID]
+		if touched || refresh[entry.ID] || !seen || version != entry.Version || deleted[entry.ID] ||
+			p.checkpoint != nil && (!done || checked != entry.Version) {
 			p.reads = append(p.reads, entry)
 		} else {
 			p.skipped++
@@ -232,7 +247,7 @@ func (w *sourceWorker) ensureInstance(ctx context.Context) error {
 	identity, err := w.source.Reader.HistoryIdentity(identityCtx)
 	stopIdentity()
 	if err != nil {
-		return err
+		return fmt.Errorf("identifying history source: %w", err)
 	}
 	if w.instance.ID != "" && (identity.Platform != w.instance.Platform || identity.SourceKey != w.instance.SourceKey) {
 		return statev2.ErrIdentityConflict
@@ -277,8 +292,12 @@ func (w *sourceWorker) load(ctx context.Context) error {
 }
 
 func (w *sourceWorker) markVerified(ctx context.Context) error {
-	w.verifiedAt = time.Now()
-	return w.module.deps.Store.SetSourceState(ctx, w.instance.ID, verifiedAtKey, strconv.FormatInt(w.verifiedAt.UnixMilli(), 10))
+	now := time.Now()
+	if err := w.module.deps.Store.SetSourceState(ctx, w.instance.ID, verifiedAtKey, strconv.FormatInt(now.UnixMilli(), 10)); err != nil {
+		return err
+	}
+	w.verifiedAt = now
+	return nil
 }
 
 func (w *sourceWorker) forget(ctx context.Context, id string) {

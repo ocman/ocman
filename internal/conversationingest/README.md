@@ -110,14 +110,23 @@ late imports that do not advance a session's timestamp. Persistent
 per-session snapshot fingerprints use statev2 checkpoints to avoid rewriting
 unchanged content, including after restart. The `history/snapshot-v1/` stream
 names this normalization contract; incompatible normalization changes must use
-a new version.
+a new version. Source-wide inventory and feed sequence listings each have a
+two-minute budget by default, separate from the 30-second transcript read
+budget. There is no deadline for the whole pass beyond caller cancellation.
+Within a worker lifetime, interrupted source-wide scans skip sessions already
+checked unless the inventory or an invalidation calls for another read. The
+verification timestamp advances only after the scan finishes without failures
+or deferred work. After a restart, unfinished verification can reread sessions,
+but committed content and incremental checkpoints are not lost.
 
 The importer reads the retained revision and checkpoint before taking a source
 snapshot. One statev2 transaction commits normalized content, revision, fingerprint
 and invalidation. A concurrent writer cannot be overwritten by a stale
-snapshot. Failed reads, normalization or commits are retried; progress is recorded
-only after success. Retrying sessions that already failed records a new failed
-task only when the failure changes. A restart safely revisits all sources using persisted progress.
+snapshot. A commit conflict retries the session from a fresh snapshot, with a
+bounded number of attempts. Failed reads, normalization or commits are retried;
+progress is recorded only after success. Retrying sessions that already failed
+records a new failed task only when the failure changes. A restart safely
+revisits all sources using persisted progress.
 
 A source not-found result can race deliberate cleanup of a temporary helper.
 Ingestion confirms absence with a complete inventory before treating that read

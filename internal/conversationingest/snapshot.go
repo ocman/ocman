@@ -28,6 +28,25 @@ type snapshotCursor struct {
 }
 
 func (w *sourceWorker) importSession(ctx context.Context, entry db.HistoryEntry, full ...bool) (importResult, error) {
+	for attempt := 1; ; attempt++ {
+		result, err := w.importSnapshot(ctx, entry, len(full) > 0 && full[0])
+		if !errors.Is(err, statev2.ErrConflict) || attempt == snapshotAttempts {
+			return result, err
+		}
+		// Another writer moved the revision or checkpoint. Never retry the
+		// stale batch with a new revision: capture a fresh source snapshot.
+		if w.feed != nil {
+			read, cancel := context.WithTimeout(ctx, w.module.deps.ReadTimeout)
+			entry.Version, err = w.sessionVersion(read, entry.ID)
+			cancel()
+			if err != nil {
+				return importResult{}, err
+			}
+		}
+	}
+}
+
+func (w *sourceWorker) importSnapshot(ctx context.Context, entry db.HistoryEntry, full bool) (importResult, error) {
 	ticket := w.module.readTicket(w.source.AdapterID, entry.ID)
 	store := w.module.deps.Store
 	key := statev2.Key{InstanceID: w.instance.ID, SessionID: entry.ID}
@@ -41,7 +60,7 @@ func (w *sourceWorker) importSession(ctx context.Context, entry db.HistoryEntry,
 	}
 	var saved snapshotCursor
 	_ = json.Unmarshal([]byte(cursor), &saved) // legacy fingerprints have no source cursor
-	fullRead := stored.ReadFormat != statev2.ConversationReadFormat || len(full) > 0 && full[0]
+	fullRead := stored.ReadFormat != statev2.ConversationReadFormat || full
 	if fullRead {
 		saved.Source = ""
 	}

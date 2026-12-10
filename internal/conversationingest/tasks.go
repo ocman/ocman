@@ -28,7 +28,7 @@ func (w *sourceWorker) runPass(ctx context.Context, dirty map[string]bool) error
 func (w *sourceWorker) runPrepared(ctx context.Context, p pass) error {
 	p.background = !p.routine
 	w.last = tasksvc.Progress{}
-	if len(p.reads) == 0 && len(p.deletions) == 0 && !p.verify && p.deferred == 0 {
+	if len(p.reads) == 0 && len(p.deletions) == 0 && p.checkpoint == nil && !p.verify && p.deferred == 0 {
 		w.lastFailure = ""
 		return nil
 	}

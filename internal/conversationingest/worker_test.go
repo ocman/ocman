@@ -238,7 +238,7 @@ func TestFailedInventoriesAndSnapshotsPreserveHistory(t *testing.T) {
 	}
 }
 
-func TestConcurrentRepairCannotOverwriteNewerCommit(t *testing.T) {
+func TestConcurrentRepairRereadsAfterNewerCommit(t *testing.T) {
 	f := fakeSource("first")
 	m, store := testImporter(t, f)
 	w := m.workers[0]
@@ -254,15 +254,16 @@ func TestConcurrentRepairCannotOverwriteNewerCommit(t *testing.T) {
 			if _, err := store.Commit(t.Context(), batch); err != nil {
 				t.Fatal(err)
 			}
+			f.snapshots["session"] = historySnapshot("newer commit")
 		})
 	}
 	f.snapshots["session"] = historySnapshot("stale snapshot")
 	var failure error
 	m.deps.OnError = func(_, _ string, err error) { failure = err }
-	if err := w.repair(t.Context(), map[string]bool{"session": true}); err == nil {
-		t.Fatal("conflicting snapshot looked like a successful scan")
+	if err := w.repair(t.Context(), map[string]bool{"session": true}); err != nil {
+		t.Fatalf("repair did not recover from the conflict: %v", err)
 	}
-	if text, _ := importText(t, store, sourceKey("first")); text != "newer commit" || !errors.Is(failure, statev2.ErrConflict) {
+	if text, _ := importText(t, store, sourceKey("first")); text != "newer commit" || failure != nil || f.reads != 3 {
 		t.Fatalf("concurrent write overwritten: %q %v", text, failure)
 	}
 }
