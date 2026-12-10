@@ -884,9 +884,14 @@ func TestHandleSessionRestartOpencode_RestartsConnectionRuntime(t *testing.T) {
 			if tc.listedBusy {
 				status = db.StatusBusy
 			}
+			inventoryReads := 0
 			connection := &restartingPlatform{runtimeBusy: tc.runtimeBusy, fakePlatform: &fakePlatform{
 				PlatformID:  "cnx_opencode",
 				SessionList: []db.Session{{ID: "s1", Directory: "/repo", Status: status}},
+				SessionsFn: func(context.Context, string, int64) ([]db.Session, error) {
+					inventoryReads++
+					return []db.Session{{ID: "s1", Directory: "/repo", Status: status}}, nil
+				},
 				SessionFn: func(string) (*platforms.SessionDetail, error) {
 					return &platforms.SessionDetail{Session: &db.Session{ID: "s1", Directory: "/repo"}}, nil
 				},
@@ -910,6 +915,9 @@ func TestHandleSessionRestartOpencode_RestartsConnectionRuntime(t *testing.T) {
 			}
 			if tc.wantRestart && connection.interrupted[0] != tc.wantInterrupt {
 				t.Fatalf("interrupt=%v; want %v", connection.interrupted[0], tc.wantInterrupt)
+			}
+			if !tc.listedBusy && inventoryReads != 1 {
+				t.Fatalf("inventory reads = %d; want one, with only the runtime check retried", inventoryReads)
 			}
 		})
 	}

@@ -383,8 +383,10 @@ native server and database.
   OpenCode cannot refuse new turns and stopping it could interrupt one, and logs a warning
   at most every ten minutes. Run `/restart-opencode` in a session to switch to the service;
   it also restarts a platform connection's own server. For a connection it waits until the
-  server itself reports no running turns, or keeps it when that cannot be read; with force it
-  asks before interrupting them. OpenCode cannot refuse new turns, so a turn that ocman or a
+  server itself reports no running turns. A server whose port refuses connections has
+  definitely stopped and is restarted; when its turns cannot be read for any other reason,
+  such as a timeout or rejected credentials, it is kept. With force it asks before
+  interrupting them. OpenCode cannot refuse new turns, so a turn that ocman or a
   client such as the TUI starts in the moment between that check and the stop is still
   interrupted. Ocman sends the
   service its own password from

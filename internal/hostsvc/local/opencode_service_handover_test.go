@@ -3,12 +3,16 @@ package local
 import (
 	"context"
 	"errors"
+	"fmt"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/ocruntime"
+	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
 	ocv2 "github.com/ocman/ocman/internal/platforms/opencode/apiv2"
 	log "github.com/sirupsen/logrus"
 	logtest "github.com/sirupsen/logrus/hooks/test"
@@ -120,7 +124,9 @@ func TestIdleRestartChecksOutgoingServer(t *testing.T) {
 		{name: "running turn", idle: func(*ocruntime.Instance) (bool, error) { return false, nil }},
 		{name: "activity unknown", idle: func(*ocruntime.Instance) (bool, error) { return false, errors.New("timeout") }},
 		{name: "idleness unsupported"},
-		{name: "server gone", idle: func(*ocruntime.Instance) (bool, error) { return false, errors.New("refused") }, ownProbe: ocruntime.ErrProbeUnreachable, restart: true},
+		{name: "server gone", idle: func(*ocruntime.Instance) (bool, error) { return false, errors.New("refused") }, ownProbe: fmt.Errorf("%w: %w", ocruntime.ErrProbeUnreachable, syscall.ECONNREFUSED), restart: true},
+		{name: "live server rejects credentials", idle: func(*ocruntime.Instance) (bool, error) { return false, ocapi.ErrAuthentication }, ownProbe: ocapi.ErrAuthentication},
+		{name: "unreachable without refusal", idle: func(*ocruntime.Instance) (bool, error) { return false, errors.New("timeout") }, ownProbe: ocruntime.ErrProbeUnreachable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newOwnServerHost(t)
@@ -170,8 +176,23 @@ func startRestart(s *serviceHost, restart func(context.Context, hostsvc.EnsurePr
 	return done
 }
 
-// joinWindow lets a second restart reach the shared flight before release.
-const joinWindow = 50 * time.Millisecond
+// waitFlightCallers waits until n goroutines are inside the shared restart
+// flight, so followers have joined before the leader is released.
+func waitFlightCallers(t *testing.T, n int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		buf := make([]byte, 1<<20)
+		buf = buf[:runtime.Stack(buf, true)]
+		if strings.Count(string(buf), "singleflight.(*Group).Do(") >= n {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("fewer than %d callers joined the restart flight", n)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
 
 // A checked restart overlapping a confirmed one must not stop the server the
 // confirmed restart just switched to: both share one stop and its result.
@@ -183,7 +204,7 @@ func TestOverlappingRestartsShareOneStop(t *testing.T) {
 	confirmed := startRestart(s, s.RestartProjectOpencode)
 	<-gate.stopping
 	checked := startRestart(s, s.RestartIdleProjectOpencode)
-	time.Sleep(joinWindow)
+	waitFlightCallers(t, 2)
 	close(gate.release)
 	for name, done := range map[string]chan restartOutcome{"confirmed": confirmed, "checked": checked} {
 		if out := <-done; out.err != nil || out.res.Endpoint != serviceURL {
@@ -212,7 +233,7 @@ func TestConfirmedRestartRetriesAfterDeclinedCheckedRestart(t *testing.T) {
 	checked := startRestart(s, s.RestartIdleProjectOpencode)
 	<-checking
 	confirmed := startRestart(s, s.RestartProjectOpencode)
-	time.Sleep(joinWindow)
+	waitFlightCallers(t, 2)
 	close(release)
 	if out := <-checked; !errors.Is(out.err, hostsvc.ErrRuntimeBusy) {
 		t.Fatalf("checked: res=%+v err=%v; want the busy refusal", out.res, out.err)
@@ -222,6 +243,55 @@ func TestConfirmedRestartRetriesAfterDeclinedCheckedRestart(t *testing.T) {
 	}
 	if s.rt.stopCount() != 1 {
 		t.Fatalf("stops=%d; want the server stopped once", s.rt.stopCount())
+	}
+}
+
+// Two confirmed restarts that joined one declined check retry independently;
+// whichever retries later must share the switch, not stop the new runtime.
+func TestConfirmedRetriesAfterDeclinedCheckShareOneStop(t *testing.T) {
+	s := newOwnServerHost(t)
+	checking, release := make(chan struct{}), make(chan struct{})
+	var once bool
+	s.rt.setIdle(func(*ocruntime.Instance) (bool, error) {
+		if !once {
+			once = true
+			close(checking)
+			<-release
+		}
+		return false, nil
+	})
+	checked := startRestart(s, s.RestartIdleProjectOpencode)
+	<-checking
+	first := startRestart(s, s.RestartProjectOpencode)
+	second := startRestart(s, s.RestartProjectOpencode)
+	waitFlightCallers(t, 3)
+	close(release)
+	if out := <-checked; !errors.Is(out.err, hostsvc.ErrRuntimeBusy) {
+		t.Fatalf("checked: err=%v; want the busy refusal", out.err)
+	}
+	for name, done := range map[string]chan restartOutcome{"first": first, "second": second} {
+		if out := <-done; out.err != nil || out.res.Endpoint != serviceURL {
+			t.Fatalf("%s: res=%+v err=%v; want the shared switch to the service", name, out.res, out.err)
+		}
+	}
+	if s.rt.stopCount() != 1 || s.rt.launchCount() != 1 {
+		t.Fatalf("stops=%d launches=%d; want one stop and no relaunch", s.rt.stopCount(), s.rt.launchCount())
+	}
+}
+
+// A retry bound to a server another restart already replaced shares the
+// current runtime instead of stopping it.
+func TestRestartBoundToReplacedServerSharesCurrentRuntime(t *testing.T) {
+	s := newOwnServerHost(t)
+	old := *s.currentInstance(machineRoot())
+	if _, err := s.RestartProjectOpencode(t.Context(), hostsvc.EnsureProjectOpencodeRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.ensureMachine(t.Context(), "", func(ctx context.Context, root string) (*hostsvc.EnsureRuntimeResult, error) {
+		return s.restartIfCurrent(ctx, root, old)
+	}, restartFlight)
+	if err != nil || res.Endpoint != serviceURL || s.rt.stopCount() != 1 {
+		t.Fatalf("res=%+v err=%v stops=%d; want the current service shared without another stop", res, err, s.rt.stopCount())
 	}
 }
 

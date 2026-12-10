@@ -1226,11 +1226,14 @@ flowchart TD
   instead of the host's managed inventory. Unless a forced restart was
   confirmed, the connection's host reads the outgoing server's own active turns
   (`ocruntime.IdleReader`) inside the restart flight and returns
-  `hostsvc.ErrRuntimeBusy` on running or unknown activity. Without an
+  `hostsvc.ErrRuntimeBusy` on running or unknown activity; only a refused
+  connection counts as a definitely stopped server. Without an
   admission fence, a turn admitted between that check and the stop is still
   interrupted; this is an accepted limit. Checked and confirmed restarts share
   one singleflight key, so overlapping requests stop the server once and share
-  the result; a confirmed request that joined a declined check runs again. Without configured credentials, `ocapi.Auth.WithRegisteredService` sends the
+  the result. A confirmed request that joined a declined check retries bound
+  to the server that check kept; if another restart already replaced it, the
+  retry shares the current runtime instead of stopping it. Without configured credentials, `ocapi.Auth.WithRegisteredService` sends the
   registration's endpoint its own password per request and every other server
   ocman's, so a late service is authenticated without rebuilding clients.
   The local Host probes the machine runtime at startup and every minute, with
