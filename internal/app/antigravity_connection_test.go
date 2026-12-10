@@ -140,20 +140,33 @@ func TestUnboundEnabledAntigravityIsNotReadyDespitePrerequisites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	reloadPending := true
+	pending := connectionLifecycle(connectionFactory{state: core, reloadPending: func(id string) bool { return id == c.ID && reloadPending }}, platformconnections.NewRouter(store), nil, nil)
+	if check, err := pending.Inspect(t.Context(), c); err != nil || check.Status != "starting" {
+		t.Fatalf("waiting for composition should be shown as startup, not failure: %+v %v", check, err)
+	}
+	reloadPending = false
+	if check, err := pending.Inspect(t.Context(), c); err != nil || check.Status != "error" {
+		t.Fatalf("an unscheduled connection should not show startup progress: %+v %v", check, err)
+	}
 	previous := newManagedAntigravity
 	t.Cleanup(func() { newManagedAntigravity = previous })
 	newManagedAntigravity = func(context.Context, antigravity.Config) (*antigravity.Platform, error) {
 		return nil, errors.New("private runtime must not use a symlink")
 	}
-	f := connectionFactory{state: core, dataDir: testutil.ShortTempDir(t, "agc-")}
+	f := connectionFactory{state: core, dataDir: testutil.ShortTempDir(t, "agc-"), reloadPending: func(id string) bool { return id == c.ID && reloadPending }}
 	integrations, keys, err := f.buildCollection(t.Context(), store)
 	if err != nil || len(integrations) != 0 {
 		t.Fatalf("failed build composed: %v %v", integrations, err)
 	}
 	lifecycle := connectionLifecycle(f, platformconnections.NewRouter(store), keys, integrations)
 	check, err := lifecycle.Inspect(t.Context(), c)
-	if err != nil || check.Status == "ready" || !strings.Contains(check.Instructions, "symlink") {
+	if err != nil || check.Status != "error" || !strings.Contains(check.Instructions, "symlink") {
 		t.Fatalf("failed build qualified as ready: %+v %v", check, err)
+	}
+	reloadPending = true
+	if check, err := lifecycle.Inspect(t.Context(), c); err != nil || check.Status != "starting" {
+		t.Fatalf("a scheduled retry should supersede the old failure: %+v %v", check, err)
 	}
 	// An unsaved setup inspection still reports prerequisite readiness.
 	c.Enabled = false

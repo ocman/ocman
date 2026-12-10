@@ -126,4 +126,15 @@ func TestNamedConnectionServerWiresOwnerAndExactDefault(t *testing.T) {
 	if err := s.connectionLifecycle.Activate(context.Background(), c); !errors.Is(err, platformconnections.ErrUnavailable) {
 		t.Fatal("unconfigured reload claimed activation", err)
 	}
+	if s.ConnectionReloadPending(c.ID) {
+		t.Fatal("rejected activation appeared pending")
+	}
+	s.WithConfigReload(func() {}, "", false)
+	enabled := true
+	if err := local.(hostsvc.ConnectionHost).UpdatePlatformConnection(t.Context(), hostsvc.ConnectionUpdate{ID: c.ID, Enabled: &enabled}); err != nil {
+		t.Fatal(err)
+	}
+	if !s.ConnectionReloadPending(c.ID) || s.ConnectionReloadPending("cnx_sibling") {
+		t.Fatal("activation did not schedule exactly the requested connection")
+	}
 }

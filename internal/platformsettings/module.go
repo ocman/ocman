@@ -25,6 +25,7 @@ type Module struct {
 	mu                  sync.Mutex
 	pending, overridden bool
 	recoveryPending     bool
+	connectionReloads   map[string]struct{}
 	active              []string
 	reload              func()
 	idle                func(context.Context) (bool, error)

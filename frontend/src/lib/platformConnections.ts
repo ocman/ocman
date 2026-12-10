@@ -7,7 +7,7 @@ export type PlatformConnection = {
   directory: string;
   enabled: boolean;
   isDefault: boolean;
-  status: 'ready' | 'sign-in-required' | 'dependencies-missing' | 'unchecked' | 'error';
+  status: 'ready' | 'starting' | 'sign-in-required' | 'dependencies-missing' | 'unchecked' | 'error';
   account?: string;
 };
 
@@ -38,11 +38,14 @@ export type ConnectionCheck = {
 
 export const connectionStatusLabel: Record<PlatformConnection['status'], string> = {
   ready: 'Ready',
+  starting: 'Starting…',
   'sign-in-required': 'Sign-in required',
   'dependencies-missing': 'Setup required',
   unchecked: 'Not checked',
   error: 'Check failed',
 };
+
+export const connectionStartingHint = 'Ocman will start this connection when active work on its machine finishes. The status updates automatically.';
 
 export function connectionAvailabilityLabel(connection: PlatformConnection): string {
   if (connection.enabled) return connectionStatusLabel[connection.status];

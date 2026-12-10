@@ -32,7 +32,7 @@ func (h *Host) inspectConnection(ctx context.Context, c platformconnections.Conn
 		check = hostsvc.ConnectionCheck{Status: "error", Instructions: "Account inspection failed on the owning machine. Review its diagnostics and check again."}
 	}
 	switch check.Status {
-	case "ready", "unchecked", "sign-in-required", "dependencies-missing", "error":
+	case "ready", "unchecked", "sign-in-required", "dependencies-missing", "error", hostsvc.ConnectionStarting:
 	default:
 		return hostsvc.ConnectionCheck{}, fmt.Errorf("invalid connection inspection status")
 	}

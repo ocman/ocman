@@ -2,8 +2,11 @@ package hostsvc
 
 import (
 	"context"
+
 	"github.com/ocman/ocman/internal/platformconnections"
 )
+
+const ConnectionStarting = "starting"
 
 // Inspection contains display-safe observations, never credentials.
 type ConnectionCheck struct {

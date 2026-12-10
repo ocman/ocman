@@ -3,21 +3,25 @@ package server
 import (
 	"context"
 	"fmt"
-	"github.com/ocman/ocman/internal/platforms"
 	"net/http"
 
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platformconnections"
+	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessioncatalog"
 )
+
+func (s *Server) ConnectionReloadPending(id string) bool {
+	return s.platformSettingsModule().ConnectionReloadPending(id)
+}
 
 // WithPlatformConnections activates named routing before the Host or modules
 // are constructed. Inspection remains an owner-native probe, not Available.
 func (s *Server) WithPlatformConnections(router *platformconnections.Router, store *platformconnections.Store, owner string, lifecycle hostsvc.ConnectionLifecycle, configs map[string]hostsvc.ConnectionConfiguration) *Server {
 	s.connections, s.connectionStore = router, store
 	if lifecycle.Activate == nil {
-		lifecycle.Activate = func(context.Context, platformconnections.Connection) error {
-			if !s.platformSettingsModule().RequestRecoveryReload() {
+		lifecycle.Activate = func(_ context.Context, c platformconnections.Connection) error {
+			if !s.platformSettingsModule().RequestConnectionReload(c.ID) {
 				return platformconnections.ErrUnavailable
 			}
 			return nil

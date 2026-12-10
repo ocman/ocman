@@ -128,12 +128,21 @@ func TestConnectionInventoryDoesNotInferReadiness(t *testing.T) {
 	if current.Removed {
 		t.Fatal("removed without drain policy")
 	}
+	status := hostsvc.ConnectionStarting
 	h.deps.ConnectionLifecycle.Inspect = func(_ context.Context, actual platformconnections.Connection) (hostsvc.ConnectionCheck, error) {
 		if actual.ID != c.ID || actual.Directory != c.Directory {
 			t.Fatalf("inspected sibling %+v", actual)
 		}
-		return hostsvc.ConnectionCheck{Status: "ready", Account: "work"}, nil
+		return hostsvc.ConnectionCheck{Status: status, Account: "work"}, nil
 	}
+	got, err = h.InventoryPlatformConnections(t.Context())
+	if err != nil || len(got.Connections) != 1 || got.Connections[0].Status != hostsvc.ConnectionStarting {
+		t.Fatalf("startup status did not reach inventory: %+v %v", got, err)
+	}
+	if err := h.UpdatePlatformConnection(t.Context(), hostsvc.ConnectionUpdate{ID: c.ID, Default: true}); !errors.Is(err, platformconnections.ErrUnavailable) {
+		t.Fatalf("starting connection became the default: %v", err)
+	}
+	status = "ready"
 	if err := h.UpdatePlatformConnection(t.Context(), hostsvc.ConnectionUpdate{ID: c.ID, Default: true}); err != nil {
 		t.Fatal(err)
 	}

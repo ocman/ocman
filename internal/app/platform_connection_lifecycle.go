@@ -61,6 +61,12 @@ func connectionLifecycle(factory connectionFactory, router *platformconnections.
 	return hostsvc.ConnectionLifecycle{
 		Inspect: func(ctx context.Context, c platformconnections.Connection) (hostsvc.ConnectionCheck, error) {
 			result := hostsvc.ConnectionCheck{Status: "unchecked", Directory: c.Directory, Checks: []hostsvc.ConnectionCheckItem{}}
+			if c.Enabled && adapters[c.ID] == nil {
+				// Probing an unbound account cannot make it ready. In particular,
+				// polling must not launch an OpenCode inspection runtime while waiting.
+				result.Status, result.Instructions = factory.unboundConnection(c)
+				return result, nil
+			}
 			result.Command = factory.loginCommand(c)
 			result.Instructions = "Run this sign-in command on this connection's owning machine, then check again."
 			if c.LegacyKind == "opencode" && c.Kind == "opencode" && adapters[c.ID] == nil {
@@ -134,9 +140,6 @@ func connectionLifecycle(factory connectionFactory, router *platformconnections.
 				// must not present one as checked.
 				result.Checks = append(result.Checks, hostsvc.ConnectionCheckItem{Label: "Native account", OK: inspection.Ready, Detail: inspection.Message})
 			}
-			if c.Enabled && adapters[c.ID] == nil {
-				unboundConnection(&result, factory.buildErrors[c.ID])
-			}
 			return result, nil
 		},
 		Detach: func(ctx context.Context, c platformconnections.Connection, remove func() error) error {
@@ -152,18 +155,17 @@ func connectionLifecycle(factory connectionFactory, router *platformconnections.
 	}
 }
 
-// unboundConnection keeps passing native probes from qualifying an enabled
-// connection that has no running adapter, such as one whose build failed.
-func unboundConnection(result *hostsvc.ConnectionCheck, buildErr error) {
-	if buildErr != nil {
-		result.Status = "error"
-		result.Instructions = "This connection could not start: " + buildErr.Error() + ". Fix the cause on the owning machine, then restart ocman."
-		return
+func (f connectionFactory) unboundConnection(c platformconnections.Connection) (status, instructions string) {
+	if f.reloadPending != nil && f.reloadPending(c.ID) {
+		return hostsvc.ConnectionStarting, "Ocman will start this connection when active work on the owning machine finishes."
 	}
-	if result.Status == "ready" {
-		result.Status = "error"
-		result.Instructions = "This connection is enabled but not running yet. Ocman starts it after a reload; check again shortly."
+	if err := f.buildErrors[c.ID]; err != nil {
+		return "error", "This connection could not start: " + err.Error() + ". Fix the cause on the owning machine, then restart Ocman."
 	}
+	if f.blockedKinds[c.Kind] {
+		return "dependencies-missing", "This platform was blocked at startup. See Doctor on the owning machine for details."
+	}
+	return "error", "Ocman did not schedule this connection to start. Disable it, then enable it again to retry."
 }
 
 func waitConnectionIdle(ctx context.Context, db *state.DB, id string, p platforms.Integration) error {

@@ -28,7 +28,24 @@ export function OwnerConnectionSettings({ owner }: { owner: string }) {
   const openProjectPalette = useUiStore(state => state.openProjectPalette);
   const endpoint = `/api/platform-connections`;
   const url = (path = '') => `${endpoint}${path}?remoteId=${encodeURIComponent(owner)}`;
-  const query = useQuery({ queryKey: ['platform-connections', owner], queryFn: () => fetchJSON<ConnectionInventory>(url()), retry: false }, queryClient);
+  const query = useQuery({
+    queryKey: ['platform-connections', owner],
+    queryFn: async ({ queryKey, signal }) => {
+      const previous = queryClient.getQueryData<ConnectionInventory>(queryKey);
+      const next = await fetchJSON<ConnectionInventory>(url(), signal);
+      const wasReady = new Set(previous?.connections.filter(row => row.enabled && row.status === 'ready').map(row => row.id));
+      if (previous && next.connections.some(row => row.enabled && row.status === 'ready' && !wasReady.has(row.id))) {
+        void queryClient.invalidateQueries({ queryKey: ['capabilities'] }, { cancelRefetch: false });
+      }
+      return next;
+    },
+    retry: false,
+    refetchInterval: ({ state }) => {
+      if (state.data?.connections.some(row => row.enabled && row.status === 'starting')) return 2_000;
+      // The reload can interrupt even the first refresh after Save or Enable.
+      return state.data && state.status === 'error' ? 5_000 : false;
+    },
+  }, queryClient);
   const inventory = query.data;
   const [actionError, setError] = useState('');
   const error = actionError || (query.error instanceof Error ? query.error.message : '');
@@ -73,6 +90,7 @@ export function OwnerConnectionSettings({ owner }: { owner: string }) {
     const result = await readJSON<ConnectionCheck>(response);
     if (value.reservationId && result.reservationId !== value.reservationId) throw new Error('The owner returned a different setup reservation. Your original setup is kept.');
     if (result.reservationId) remember({ ...input, reservationId: result.reservationId });
+    if (result.status === 'starting') void query.refetch();
     return result;
   }
   async function update(id: string, body: unknown) { await request(`/${encodeURIComponent(id)}`, 'PATCH', body); await load(); }

@@ -336,7 +336,6 @@ func run() {
 				return err
 			}
 		}
-		lifecycle := connectionLifecycle(factory, connectionRouter, keys, integrations)
 		auth, err := buildAuth(ctx, stateDB, *authPassword, *authPasswordFile, *authSessionTTL, *addr, *authTrustLocalhost)
 		if err != nil {
 			fatal("Failed to configure auth: %v", err)
@@ -345,7 +344,10 @@ func run() {
 		// In GUI mode the server listens on an ephemeral loopback port that
 		// is only reachable from the Wails WebView proxy.  In headless mode
 		// it listens on *addr as before.
-		srv := server.New(database, stateDB, listener.Addr().String(), registry, auth).
+		srv := server.New(database, stateDB, listener.Addr().String(), registry, auth)
+		factory.reloadPending = srv.ConnectionReloadPending
+		lifecycle := connectionLifecycle(factory, connectionRouter, keys, integrations)
+		srv.
 			WithPlatformConnections(connectionRouter, connections, ident.InstanceID, lifecycle, configs).
 			WithSessionPreparation(preparation).
 			WithConversationHistory(historyDB, ident.InstanceID).

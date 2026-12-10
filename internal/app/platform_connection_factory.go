@@ -30,6 +30,7 @@ type connectionFactory struct {
 	legacyAuth                   ocapi.Auth
 	blockedKinds                 map[string]bool
 	buildErrors                  map[string]error
+	reloadPending                func(string) bool
 	runtimeBuilder               func(ocruntime.NativeConnectionConfig, ocapi.Auth) (ocruntime.Runtime, error)
 	adapterBuilder               func(platformconnections.Connection, opencode.ConnectionConfig) (*opencode.Adapter, error)
 }

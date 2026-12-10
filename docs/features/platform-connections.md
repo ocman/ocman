@@ -15,8 +15,10 @@ can use the same tool and project without sharing execution state.
 4. Run the displayed native sign-in command on that machine if sign-in is needed.
    Ocman produces the command for the exact configuration you selected. It does
    not copy credentials or sign in to the native account for you.
-5. Check the configuration again, then save it. Choose **Set default** if you
-   want new conversations to use it when no connection is explicitly selected.
+5. Check the configuration again, then save it. If the connection shows
+   **Starting…**, Ocman waits for active work on that machine to finish and
+   updates its status automatically. Once it shows **Ready**, choose **Set default**
+   if you want new conversations to use it when no connection is explicitly selected.
 
 Setup can be resumed after a browser reload. Retrying a check or Save reuses the
 same setup receipt; it does not allocate another account directory. Canceling

@@ -17,6 +17,26 @@ beforeEach(() => { queryClient.clear(); localStorage.clear(); });
 afterEach(() => { vi.unstubAllGlobals(); queryClient.clear(); });
 
 describe('owner connection settings', () => {
+  it('updates a starting connection through an owner reload without another click', async () => {
+    const connection = { id: 'cnx_work', kind: 'codex', name: 'Work', configuration: 'existing', directory: '/owner/default', enabled: true, isDefault: false, status: 'starting' };
+    const fetch = vi.fn(async (url: string) => {
+      expect(url).toBe('/api/platform-connections?remoteId=box');
+      return json({ ...inventory, connections: [connection] });
+    });
+    fetch.mockResolvedValueOnce(json({ ...inventory, connections: [connection] }));
+    fetch.mockResolvedValueOnce(new Response('Owner offline', { status: 503 }));
+    vi.stubGlobal('fetch', fetch);
+    mount('box');
+
+    expect(await screen.findByText('Starting…')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Set default' })).toBeDisabled();
+    connection.status = 'ready';
+    await screen.findByText('Owner offline', {}, { timeout: 3500 });
+    expect(screen.getByText('Starting…')).toBeVisible();
+    await screen.findByText('Ready', {}, { timeout: 3500 });
+    expect(screen.getByRole('button', { name: 'Set default' })).toBeEnabled();
+  }, 10_000);
+
   it('renames, sets the default, toggles intent and removes only the explicitly selected account', async () => {
     const connection = { id: 'cnx_work', kind: 'codex', name: 'Work', configuration: 'existing', directory: '/owner/default', enabled: true, isDefault: false, status: 'ready' };
     let rows = [connection];

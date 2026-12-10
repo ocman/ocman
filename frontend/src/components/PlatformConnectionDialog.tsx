@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { ConnectionCheck, ConnectionInput, ConnectionPlatform, PlatformConnection } from '../lib/platformConnections';
-import { connectionStatusLabel } from '../lib/platformConnections';
+import { connectionStartingHint, connectionStatusLabel } from '../lib/platformConnections';
 import { useUnsavedChangesGuard } from '../lib/useUnsavedChangesGuard';
 import { Button, CheckboxField, SelectField, TextField } from './Control';
 import { CopyButton } from './CopyButton';
@@ -52,6 +52,7 @@ export function PlatformConnectionDialog({ platforms, connections, connection, r
   const reservation = useRef<string | undefined>(initial.reservationId);
   const [error, setError] = useState('');
   const platform = platforms.find(value => value.id === input.kind);
+  const starting = !!connection && connections.some(row => row.id === connection.id && row.enabled && row.status === 'starting');
   const dirty = JSON.stringify(input) !== JSON.stringify(initial);
   const { confirmDiscard } = useUnsavedChangesGuard(dirty);
   const duplicate = connections.some(value => value.id !== connection?.id && value.name.toLocaleLowerCase() === input.name.trim().toLocaleLowerCase());
@@ -85,7 +86,8 @@ export function PlatformConnectionDialog({ platforms, connections, connection, r
       throw new Error('The setup reservation changed. Retry the check or close this dialog and start again.');
     }
     reservation.current = result.reservationId;
-    setCheck(result);
+    // Startup progress comes from the live inventory, not this check snapshot.
+    setCheck(result.status === 'starting' ? null : result);
   }
 
   async function submit() {
@@ -128,12 +130,13 @@ export function PlatformConnectionDialog({ platforms, connections, connection, r
         </ol>}
         {!check ? <ConnectionFields input={input} platform={platform} platforms={platforms} editing={!!connection} duplicate={duplicate} busy={busy} update={update} />
           : <ConnectionCheckResult input={input} platform={platform} check={check} />}
+        {starting && <p className={styles.note} role="status">{connectionStartingHint}</p>}
         {error && <InlineAlert>{error}</InlineAlert>}
       </div>
       <ModalFooter label="Connection setup actions">
         <Button type="button" onClick={() => { void close(); }} disabled={busy}>Cancel</Button>
         {check && <Button type="button" onClick={() => setCheck(null)} disabled={busy}>Back</Button>}
-        {(connection || check) && <Button type="button" disabled={!valid || busy} onClick={() => { void inspect(); }}>{check ? 'Check again' : 'Check setup'}</Button>}
+        {(connection || check) && <Button type="button" disabled={!valid || busy || starting} onClick={() => { void inspect(); }}>{check ? 'Check again' : 'Check setup'}</Button>}
         <Button type="submit" variant="accent" disabled={!valid || busy} aria-busy={busy}>
           {operation === 'checking' ? 'Checking…' : operation === 'saving' ? 'Saving…' : saveLabel(!!connection, check)}
         </Button>
