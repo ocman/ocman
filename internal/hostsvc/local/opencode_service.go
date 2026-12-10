@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/ocruntime"
@@ -15,6 +16,8 @@ import (
 // ErrServiceNotManaged refuses lifecycle actions on OpenCode's own
 // background service, which other OpenCode clients share.
 var ErrServiceNotManaged = errors.New("OpenCode's background service is not managed by ocman; restart it from OpenCode")
+
+const defaultHandoverRetry = time.Minute
 
 func isService(inst *ocruntime.Instance) bool {
 	return inst != nil && inst.Kind == ocruntime.KindService
@@ -60,6 +63,58 @@ func (h *Host) useService(ctx context.Context, root string) (res *hostsvc.Ensure
 		log.WithError(probeErr).WithFields(fields).Warn("host: OpenCode background service unusable; launching ocman's own server")
 		return nil, false, nil
 	}
+}
+
+// serviceHandoverReady reports whether ocman's own healthy server should give
+// way to a service registered after it launched: two servers on one database
+// stall each other. It never interrupts work: the service must answer and the
+// own server must report no active turns. Checks run once per handoverRetry.
+func (h *Host) serviceHandoverReady(ctx context.Context, root string, inst *ocruntime.Instance) bool {
+	idleReader, ok := h.runtime.(ocruntime.IdleReader)
+	if !ok || isService(inst) || h.deps.OpenCodeService == nil || root != h.machineRoot() {
+		return false
+	}
+	now := time.Now()
+	h.mu.Lock()
+	due := !now.Before(h.handoverAt)
+	if due {
+		h.handoverAt = now.Add(h.handoverRetry)
+	}
+	h.mu.Unlock()
+	if !due {
+		return false
+	}
+	svc, err := h.deps.OpenCodeService()
+	if err != nil {
+		return false
+	}
+	fields := log.Fields{"repoRoot": root, "endpoint": inst.Endpoint, "service": svc.URL}
+	if err := h.runtime.Probe(ctx, &ocruntime.Instance{Endpoint: svc.URL, Kind: ocruntime.KindService, PID: svc.PID}); err != nil {
+		log.WithError(err).WithFields(fields).Debug("host: OpenCode background service not ready for handover")
+		return false
+	}
+	idle, err := idleReader.Idle(ctx, inst)
+	if err != nil || !idle {
+		log.WithError(err).WithFields(fields).Debug("host: keeping ocman's OpenCode server until it is idle")
+		return false
+	}
+	return true
+}
+
+// handOverToService retires ocman's own server through the replacement path
+// and routes to the service. Preparation failures keep the own server.
+func (h *Host) handOverToService(ctx context.Context, root string, inst *ocruntime.Instance) (*hostsvc.EnsureRuntimeResult, error) {
+	fields := log.Fields{"repoRoot": root, "endpoint": inst.Endpoint, "instanceID": inst.ID}
+	if err := h.beforeReplace(ctx, root, "OpenCode background service registered", inst); err != nil {
+		log.WithError(err).WithFields(fields).Warn("host: preparing OpenCode service handover; keeping ocman's server")
+		h.authorizeInstance(root, inst)
+		return &hostsvc.EnsureRuntimeResult{Endpoint: inst.Endpoint, RepoRoot: root, Runtime: *inst}, nil
+	}
+	if err := h.stopForReplacement(ctx, root, inst); err != nil {
+		return nil, err
+	}
+	log.WithFields(fields).Info("host: handed ocman's OpenCode server over to the background service")
+	return h.launchOrUseService(ctx, root)
 }
 
 // launchOrUseService prefers the background service over a launch.

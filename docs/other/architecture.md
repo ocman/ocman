@@ -1216,7 +1216,9 @@ flowchart TD
   the default database. Ocman authenticates it using the service configuration's
   password unless credentials were explicitly configured. Authentication rejection
   returns an error without launching a competing server; a busy service is awaited.
-  The service is never persisted, stopped or restarted by ocman.
+  The service is never persisted, stopped or restarted by ocman. A server ocman
+  launched before the service registered is replaced by it once the runtime's
+  `IdleReader` reports no running turns, at most one check a minute.
   The local Host probes the machine runtime at startup and every minute, with
   a two-second deadline. Inventory reads use the validated
   in-memory routing map without network probes. Definite failures revoke routing

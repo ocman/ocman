@@ -114,6 +114,9 @@ type Host struct {
 	stopped          map[string]bool
 	portWaitTimeout  time.Duration
 	portWaitInterval time.Duration
+	// handoverAt throttles service handover checks to one per handoverRetry.
+	handoverAt    time.Time
+	handoverRetry time.Duration
 }
 
 func New(deps Deps) *Host {
@@ -129,6 +132,7 @@ func New(deps Deps) *Host {
 		mutating:        map[string]bool{},
 		stopped:         map[string]bool{},
 		portWaitTimeout: 15 * time.Second, portWaitInterval: 200 * time.Millisecond,
+		handoverRetry: defaultHandoverRetry,
 	}
 }
 

@@ -131,7 +131,10 @@ own OpenCode. Tests stub `installedOpenCodeMajor` and never run the real binary.
 - Track it as `ocruntime.KindService`. Never persist, stop or restart it;
   return `ErrServiceNotManaged`. Wait for a busy service, never duplicate it.
   Re-read registration after failed probes. Keep an inconclusively probed
-  launched server instead of killing and relaunching it.
+  launched server instead of killing and relaunching it; retry its probe within
+  `runningProbeBudget` before failing the caller. A healthy launched server
+  hands over to a service registered later only when `ocruntime.IdleReader`
+  reports no running turns, never while busy.
 - Otherwise generate the required password once and store it in state.db when
   none is configured. Follow-ups use the native inbox unless ocman's queue
   already contains messages. See [sessions.md](sessions.md).

@@ -378,8 +378,11 @@ native server and database.
   relaunching it within 30 seconds if it stops. It runs in a tmux session with its own working
   directory under `~/.local/share/ocman/opencode-v2` (one per database, so a different `-db`
   never reuses a server writing another file). A server that is still starting is never
-  killed and replaced. Ocman keeps a healthy server it started even if the service appears
-  later. To use ocman's server from the TUI, run `opencode --server http://127.0.0.1:<port>`.
+  killed and replaced. When the service appears after ocman started its own server, ocman
+  switches to the service once its own server runs no turns, checking at most once a minute,
+  because two servers on one database slow each other down. A server that stops answering
+  for a few seconds is waited for, up to 15 seconds, before a session start fails.
+  To use ocman's server from the TUI, run `opencode --server http://127.0.0.1:<port>`.
 - **Only on the default database.** Ocman uses the background service only when it reads
   OpenCode's default database. With `-db` or `OPENCODE_DB` pointing elsewhere it always runs
   its own server.

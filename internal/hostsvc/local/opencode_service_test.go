@@ -21,12 +21,39 @@ type endpointRuntime struct {
 	fakeRuntime
 	pmu    sync.Mutex
 	probes map[string]error
+	// stalls answers that many probes per endpoint with a timeout first.
+	stalls map[string]int
+	// idle answers IdleReader; nil reports idleness as unsupported.
+	idle func(*ocruntime.Instance) (bool, error)
+}
+
+func (r *endpointRuntime) Idle(_ context.Context, inst *ocruntime.Instance) (bool, error) {
+	r.pmu.Lock()
+	idle := r.idle
+	r.pmu.Unlock()
+	if idle == nil {
+		return false, errors.ErrUnsupported
+	}
+	return idle(inst)
 }
 
 func (r *endpointRuntime) Probe(_ context.Context, inst *ocruntime.Instance) error {
 	r.pmu.Lock()
 	defer r.pmu.Unlock()
+	if r.stalls[inst.Endpoint] > 0 {
+		r.stalls[inst.Endpoint]--
+		return context.DeadlineExceeded
+	}
 	return r.probes[inst.Endpoint]
+}
+
+func (r *endpointRuntime) stall(endpoint string, n int) {
+	r.pmu.Lock()
+	defer r.pmu.Unlock()
+	if r.stalls == nil {
+		r.stalls = map[string]int{}
+	}
+	r.stalls[endpoint] = n
 }
 
 func (r *endpointRuntime) setProbe(endpoint string, err error) {

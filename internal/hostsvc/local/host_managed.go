@@ -92,8 +92,11 @@ func (h *Host) ensureLocked(ctx context.Context, repoRoot string) (*hostsvc.Ensu
 	if inst := h.reuseCandidate(ctx, repoRoot); inst != nil {
 		// A recovered candidate remains retained until replacement actually stops it.
 		h.setInstance(repoRoot, inst)
-		probeErr := h.runtime.Probe(ctx, inst)
+		probeErr := h.probeRunning(ctx, inst)
 		if probeErr == nil {
+			if h.serviceHandoverReady(ctx, repoRoot, inst) {
+				return h.handOverToService(ctx, repoRoot, inst)
+			}
 			h.authorizeInstance(repoRoot, inst)
 			return &hostsvc.EnsureRuntimeResult{Endpoint: inst.Endpoint, RepoRoot: repoRoot, Runtime: *inst}, nil
 		}
@@ -274,6 +277,27 @@ func (h *Host) waitForProbe(ctx context.Context, inst *ocruntime.Instance) error
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-time.After(h.portWaitInterval):
+		}
+	}
+}
+
+// runningProbeBudget bounds probeRunning's retries.
+var runningProbeBudget = 15 * time.Second
+
+// probeRunning retries an inconclusive probe of an already running server
+// within runningProbeBudget. A server stalled on its database answers again
+// within seconds; giving up on the first timeout fails session starts.
+func (h *Host) probeRunning(ctx context.Context, inst *ocruntime.Instance) error {
+	deadline := time.Now().Add(runningProbeBudget)
+	for {
+		err := h.runtime.Probe(ctx, inst)
+		if err == nil || !ambiguousProbe(err) || ctx.Err() != nil || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
 		case <-time.After(h.portWaitInterval):
 		}
 	}

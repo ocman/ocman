@@ -3,6 +3,7 @@ package local
 import (
 	"os"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/testutil"
 )
@@ -12,6 +13,8 @@ import (
 // and no runtime reaches the user's tmux servers.
 func TestMain(m *testing.M) {
 	isolated := testutil.IsolateHost()
+	// Scripted timeouts are permanent; keep their retries short.
+	runningProbeBudget = 50 * time.Millisecond
 	code := m.Run()
 	isolated()
 	os.Exit(code)
