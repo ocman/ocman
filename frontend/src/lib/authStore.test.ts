@@ -159,7 +159,7 @@ describe('handleAuthError', () => {
     let resolveStale!: (v: { authRequired: boolean; authenticated: boolean }) => void;
     const stale = new Promise<{ authRequired: boolean; authenticated: boolean }>((r) => { resolveStale = r; });
     vi.spyOn(api, 'authMe').mockReturnValueOnce(stale);
-    vi.spyOn(api, 'authLogin').mockResolvedValue(undefined);
+    vi.spyOn(api, 'authLogin').mockResolvedValue({ ok: true });
 
     const pending = useAuthStore.getState().bootstrap();
     const ok = await useAuthStore.getState().login('secret');

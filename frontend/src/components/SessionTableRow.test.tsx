@@ -7,7 +7,7 @@ import { SessionTableRow } from './SessionTableRow';
 import { PREFETCH_DELAY_MS } from '../pages/session-detail/sessionPrefetch';
 import { api, type Session } from '../lib/api';
 
-const session: Session = {
+const session = {
   id: 'ses_table_prefetch',
   platform: 'opencode',
   title: 'Table row session',
@@ -19,7 +19,7 @@ const session: Session = {
   durationMs: 1200,
   totalCost: 0.01,
   liveConnection: true,
-};
+} as unknown as Session;
 
 function renderRow() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
