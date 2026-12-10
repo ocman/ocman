@@ -27,8 +27,8 @@ interface ExpandableRowProps {
   /** Called as the row enters or leaves the viewport. */
   onVisibleChange?: (visible: boolean) => void;
   summaryPrefix?: ReactNode;
-  summarySuffix?: ReactNode;
   summaryStatus?: ReactNode;
+  sessionLinks?: ReactNode;
   detailBeforeBody?: ReactNode;
   detailAfterBody?: ReactNode;
 }
@@ -53,14 +53,15 @@ export function ExpandableRow({
   className = '',
   onVisibleChange,
   summaryPrefix,
-  summarySuffix,
   summaryStatus,
+  sessionLinks,
   detailBeforeBody,
   detailAfterBody,
 }: ExpandableRowProps) {
   const [expanded, setExpanded] = useState(false);
   const rowId = `${type}-row-${number}`;
   const rowRef = useRef<HTMLLIElement>(null);
+  const forgeLink = <OpenInBrowser url={url} host={host} testId={`${rowId}-open`} />;
 
   useEffect(() => {
     const el = rowRef.current;
@@ -95,17 +96,15 @@ export function ExpandableRow({
           <span className="oc-upstream-row-number">#{number}</span>
           <span className="oc-upstream-row-title">{title}</span>
         </button>
-        <OpenInBrowser url={url} host={host} testId={`${rowId}-open`} />
+        {type === 'issue' && forgeLink}
       </div>
       <RowMeta
         author={author}
+        beforeTime={type === 'pr' ? <>{sessionLinks}{forgeLink}</> : undefined}
         updatedAt={updatedAt}
         labels={labels}
         assignees={assignees}
-        badges={<>
-          {summarySuffix}
-          {summaryStatus ?? <span className={`oc-upstream-status oc-upstream-status-${status}`}>{status}</span>}
-        </>}
+        badges={summaryStatus ?? <span className={`oc-upstream-status oc-upstream-status-${status}`}>{status}</span>}
       />
       {expanded && (
         <div className="oc-upstream-row-detail" data-testid={`${type}-detail-${number}`}>

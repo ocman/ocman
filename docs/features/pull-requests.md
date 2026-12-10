@@ -37,10 +37,11 @@ preview shows saved statuses first, then checks the forge for up to four visible
 If the check fails, the last known statuses stay visible. Select a PR title to
 open it on the forge in a new tab.
 
-Project PR rows show **Open session** for associated sessions on that machine,
-including sessions in sibling worktrees. If several sessions share a PR, each
-has its own link. These links preserve the session's platform and remote owner
-and support opening in a new tab. Refresh the sidebar to reload associations.
+Use the session icon just left of the PR timestamp, beside the forge link, to
+open a linked session, including sessions in sibling worktrees on that machine.
+If several sessions share a PR, each has its own icon. Links preserve the session's platform and
+remote owner and can open in a new tab. The current branch's PR row stays
+highlighted. Refresh the sidebar to reload associations.
 
 Agents can also link PRs from other repositories through the MCP tool by supplying
 the forge `host`, `repo` in `owner/name` format, and PR `number`. The relationship

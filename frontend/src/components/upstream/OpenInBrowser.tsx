@@ -10,11 +10,7 @@ interface OpenInBrowserProps {
 }
 
 /**
- * OpenInBrowser is the small external-link icon shown in a row's
- * summary. It opens the PR/Issue on the forge in a new tab WITHOUT
- * expanding the row — `stopPropagation` keeps the click off the
- * surrounding expand button, and it sits as a sibling of (not inside)
- * that button so it isn't a nested-interactive-element.
+ * Opens the PR or issue on the forge in a new tab without expanding the row.
  */
 export function OpenInBrowser({ url, host, testId }: OpenInBrowserProps) {
   return (

@@ -34,12 +34,12 @@ describe('PRRow current-branch highlight', () => {
 
     const summary = screen.getByRole('button', { expanded: false });
     const author = screen.getByText('by dries');
-    const current = screen.getByTestId('pr-row-42-current-branch');
+    expect(screen.getByTestId('pr-row-42')).toHaveClass('current-branch');
+    expect(screen.queryByText('current', { exact: true })).not.toBeInTheDocument();
     const status = screen.getByRole('img', { name: 'PR status: Open, No CI status' });
     const label = screen.getByText('bug');
-    expect(label.compareDocumentPosition(current) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(label.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    for (const badge of [current, status, label]) {
+    for (const badge of [status, label]) {
       expect(summary).not.toContainElement(badge);
       expect(badge.compareDocumentPosition(author) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
@@ -60,7 +60,6 @@ describe('PRRow current-branch highlight', () => {
     );
 
     expect(screen.getByTestId('pr-row-42').className).not.toContain('current-branch');
-    expect(screen.queryByTestId('pr-row-42-current-branch')).not.toBeInTheDocument();
   });
 
 });

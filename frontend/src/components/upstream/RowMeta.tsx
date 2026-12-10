@@ -6,6 +6,7 @@ import './RowMeta.css';
 
 interface RowMetaProps {
   author: string;
+  beforeTime?: ReactNode;
   updatedAt: string;
   labels?: Label[] | null;
   assignees?: ForgeUser[] | null;
@@ -16,7 +17,7 @@ interface RowMetaProps {
  * Shared metadata for PR and issue rows, with forge labels directly
  * below the title and author and timestamp kept together.
  */
-export function RowMeta({ author, updatedAt, labels, assignees, badges }: RowMetaProps) {
+export function RowMeta({ author, beforeTime, updatedAt, labels, assignees, badges }: RowMetaProps) {
   return (
     <div className="oc-upstream-row-meta">
       {labels && labels.length > 0 ? (
@@ -36,7 +37,10 @@ export function RowMeta({ author, updatedAt, labels, assignees, badges }: RowMet
       {badges}
       <span className="oc-upstream-row-attribution">
         <span className="oc-upstream-row-author">by {author}</span>
-        <span className="oc-upstream-row-time"><RelativeTime iso={updatedAt} /></span>
+        <span className="oc-upstream-row-time-group">
+          {beforeTime}
+          <span className="oc-upstream-row-time"><RelativeTime iso={updatedAt} /></span>
+        </span>
         {assignees && assignees.length > 0 ? (
           <span className="oc-upstream-row-assignees">
             {assignees.slice(0, 3).map((u) => (

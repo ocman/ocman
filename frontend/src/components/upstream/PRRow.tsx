@@ -76,27 +76,17 @@ export function PRRow({ pr, directory, checksDirectory = directory ?? '', remote
       className={isCurrentBranch ? 'current-branch' : undefined}
       onVisibleChange={setVisible}
       summaryStatus={<PRStatusBadge status={pr.status} ci={ci} checks={checks.checks} checkError={checks.error} mergeable={mergeable} approved={approved} showLabel />}
-      summarySuffix={<>
-        {pr.sessions?.map(session => (
-          <Link
-            key={`${session.platform}:${session.sessionId}`}
-            className="oc-upstream-session-link"
-            to={`/session/${encodeURIComponent(session.sessionId)}?platform=${encodeURIComponent(session.platform)}`}
-            title={`${session.platform}: ${session.sessionId}`}
-          >
-            {(pr.sessions?.length ?? 0) > 1 ? `Open session ${session.sessionId}` : 'Open session'}
-          </Link>
-        ))}
-        {isCurrentBranch ? (
-          <span
-            className="oc-upstream-row-current-branch"
-            title={`Matches your current branch: ${pr.branch}`}
-            data-testid={`pr-row-${pr.number}-current-branch`}
-          >
-            current
-          </span>
-        ) : undefined}
-      </>}
+      sessionLinks={pr.sessions?.map(session => (
+        <Link
+          key={`${session.platform}:${session.sessionId}`}
+          className="oc-upstream-session-icon"
+          to={`/session/${encodeURIComponent(session.sessionId)}?platform=${encodeURIComponent(session.platform)}`}
+          aria-label={(pr.sessions?.length ?? 0) > 1 ? `Open session ${session.sessionId}` : 'Open session'}
+          title={`Open session: ${session.platform}: ${session.sessionId}`}
+        >
+          <i className="bi bi-chat-left-text" aria-hidden="true" />
+        </Link>
+      ))}
       detailBeforeBody={pr.crossFork ? (
         <div className="oc-upstream-row-fork-note">
           Cross-fork PR — worktree launch will fetch the PR ref.

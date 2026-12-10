@@ -7,7 +7,7 @@ import type { PR } from '../../lib/upstreamApi';
 
 const pr: PR = {
   number: 42, title: 'Improve setup', body: '', author: 'dries', status: 'open',
-  updatedAt: '', labels: null, assignees: null, requestedReviewers: null,
+  updatedAt: new Date(Date.now() - 3_600_000).toISOString(), labels: null, assignees: null, requestedReviewers: null,
   branch: 'feature', url: 'https://code.example/team/repo/pulls/42',
   host: 'code.example', repo: 'team/repo', crossFork: false,
 };
@@ -17,14 +17,18 @@ function Location() {
   return <output aria-label="Location">{location.pathname}{location.search}</output>;
 }
 
-function mount(sessions?: PR['sessions']) {
-  render(<MemoryRouter><PRRow pr={{ ...pr, sessions }} directory="/repo" remoteId="box" remote="origin" /><Location /></MemoryRouter>);
+function mount(sessions?: PR['sessions'], currentBranch?: string) {
+  render(<MemoryRouter><PRRow pr={{ ...pr, sessions }} directory="/repo" remoteId="box" remote="origin" currentBranch={currentBranch} /><Location /></MemoryRouter>);
 }
 
 describe('PR sidebar linked sessions', () => {
   it('opens the owner-qualified session without expanding the PR', () => {
     mount([{ platform: 'r-box:claude', sessionId: 'session /one' }]);
     const link = screen.getByRole('link', { name: 'Open session' });
+    const forge = screen.getByRole('link', { name: 'Open on code.example' });
+    expect(link.nextElementSibling).toBe(forge);
+    expect(forge.nextElementSibling).toBe(screen.getByText(/ago$/));
+    expect(link.textContent).toBe('');
     expect(link).toHaveAttribute('href', '/session/session%20%2Fone?platform=r-box%3Aclaude');
     expect(screen.getByRole('button', { expanded: false })).toBeInTheDocument();
     fireEvent.click(link, { ctrlKey: true });
@@ -39,5 +43,15 @@ describe('PR sidebar linked sessions', () => {
     expect(screen.getByRole('link', { name: 'Open session one' })).toHaveAttribute('href', '/session/one?platform=opencode');
     expect(screen.getByRole('link', { name: 'Open session two' })).toHaveAttribute('href', '/session/two?platform=claude');
   });
+  it('does not show a session link for an unlinked PR', () => {
+    mount();
+    expect(screen.queryByRole('link', { name: /Open session/ })).not.toBeInTheDocument();
+  });
 
+  it('uses the same icon-only link on the highlighted PR', () => {
+    mount([{ platform: 'claude', sessionId: 'one' }], 'feature');
+    expect(screen.getByTestId('pr-row-42')).toHaveClass('current-branch');
+    const link = screen.getByRole('link', { name: 'Open session' });
+    expect(link.textContent).toBe('');
+  });
 });
