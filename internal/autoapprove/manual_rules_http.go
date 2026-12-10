@@ -73,7 +73,8 @@ func (m *Module) SessionPermissionPolicy(ctx context.Context, adapter platforms.
 	if m.Store == nil {
 		return nil, fmt.Errorf("state database unavailable")
 	}
-	detail, err := adapter.Session(ctx, id, 1, 0)
+	// Policy needs the session tree, not a fresh transcript page.
+	detail, err := adapter.Session(ctx, id, 0, 0)
 	if err != nil {
 		return nil, err
 	}

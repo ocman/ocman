@@ -33,6 +33,10 @@ func TestEmptyConversationWithTimedOutSequenceRequestsRepair(t *testing.T) {
 	if detail, err := a.Session(t.Context(), id, 30, 0); detail != nil || !errors.Is(err, platforms.ErrHistorySyncing) || queued != id {
 		t.Fatalf("empty read = %v, %v; queued %q, want syncing and queued repair for %q", detail, err, queued, id)
 	}
+	queued = ""
+	if detail, err := a.Session(t.Context(), id, 0, 0); err != nil || detail == nil || detail.Session == nil || detail.Session.ID != id || len(detail.SessionTree) == 0 || queued != "" {
+		t.Fatalf("metadata-only read = %v, %v; queued %q", detail, err, queued)
+	}
 }
 
 func TestOpeningConversationRepairsUnimportedHistory(t *testing.T) {

@@ -201,6 +201,37 @@ func (p manualPolicyPlatform) ListPermissions(context.Context, string) ([]platfo
 	return p.pending, nil
 }
 
+type syncingManualPolicyPlatform struct{ manualPolicyPlatform }
+
+func (p syncingManualPolicyPlatform) Session(ctx context.Context, id string, limit, offset int) (*platforms.SessionDetail, error) {
+	if limit > 0 {
+		return nil, platforms.ErrHistorySyncing // latest transcript freshness probe stalled
+	}
+	return p.manualPolicyPlatform.Session(ctx, id, limit, offset)
+}
+
+func TestManualPolicyHTTPWhileHistorySyncs(t *testing.T) {
+	store := statetest.Open(t)
+	adapter := syncingManualPolicyPlatform{manualPolicyPlatform{fakePlatform: &fakePlatform{
+		detail: &platforms.SessionDetail{Session: &db.Session{ID: "s"}},
+	}}}
+	m := newTestModule(store)
+	m.Session = func(http.ResponseWriter, *http.Request, string) platforms.Platform { return adapter }
+	for _, method := range []string{http.MethodPut, http.MethodGet} {
+		t.Run(method, func(t *testing.T) {
+			const body = `{"rules":[{"permission":"bash","pattern":"tea do *","action":"ask"}]}`
+			resp := serve(m, method, "/api/session/s/permission-policy", body)
+			if resp.Code != http.StatusOK {
+				t.Fatalf("policy status %d: %s", resp.Code, resp.Body)
+			}
+			var policy PermissionPolicy
+			if err := json.Unmarshal(resp.Body.Bytes(), &policy); err != nil || len(policy.Rules) != 1 || policy.Rules[0].Action != "ask" {
+				t.Fatalf("policy = %+v, %v", policy, err)
+			}
+		})
+	}
+}
+
 func TestManualPolicyHTTP(t *testing.T) {
 	store := statetest.Open(t)
 	adapter := manualPolicyPlatform{fakePlatform: &fakePlatform{detail: &platforms.SessionDetail{Session: &db.Session{ID: "s"}}}}
