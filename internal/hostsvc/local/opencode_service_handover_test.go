@@ -142,6 +142,13 @@ func TestIdleRestartChecksOutgoingServer(t *testing.T) {
 	}
 }
 
+func TestIdleRestartRefusedWhenOpenCodeDisabled(t *testing.T) {
+	h := New(Deps{Runtime: &fakeRuntime{}, PlatformEnabled: func(string) bool { return false }})
+	if _, err := h.RestartIdleProjectOpencode(t.Context(), hostsvc.EnsureProjectOpencodeRequest{}); err == nil {
+		t.Fatal("disabled OpenCode restarted")
+	}
+}
+
 // /restart-opencode is the user's switch: it accepts interrupting turns.
 func TestRestartSwitchesOwnServerToLaterService(t *testing.T) {
 	s := newOwnServerHost(t)

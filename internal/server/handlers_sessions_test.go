@@ -837,6 +837,7 @@ type restartingPlatform struct {
 	restarted   []string
 	interrupted []bool
 	runtimeBusy int
+	restartErr  error
 }
 
 func (p *restartingPlatform) HostServices() hostsvc.PlatformServices {
@@ -844,6 +845,9 @@ func (p *restartingPlatform) HostServices() hostsvc.PlatformServices {
 }
 
 func (p *restartingPlatform) RestartRuntime(_ context.Context, dir string, interrupt bool) (*hostsvc.EnsureRuntimeResult, error) {
+	if p.restartErr != nil {
+		return nil, p.restartErr
+	}
 	if !interrupt && p.runtimeBusy > 0 {
 		p.runtimeBusy--
 		return nil, hostsvc.ErrRuntimeBusy
@@ -906,6 +910,51 @@ func TestHandleSessionRestartOpencode_RestartsConnectionRuntime(t *testing.T) {
 			}
 			if tc.wantRestart && connection.interrupted[0] != tc.wantInterrupt {
 				t.Fatalf("interrupt=%v; want %v", connection.interrupted[0], tc.wantInterrupt)
+			}
+		})
+	}
+}
+
+func TestHandleSessionRestartOpencode_ConnectionRuntimeFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		sessionsErr error
+		restartErr  error
+		runtimeBusy int
+		cancel      bool
+	}{
+		{name: "session read fails", sessionsErr: errors.New("status unavailable")},
+		{name: "restart fails", restartErr: errors.New("tmux unavailable")},
+		{name: "request ends while the runtime is busy", runtimeBusy: 1000, cancel: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, reg := newSessionsTestServer(t)
+			srv.hostRouter = hostsvc.NewRouter(&restartTestHost{})
+			connection := &restartingPlatform{runtimeBusy: tc.runtimeBusy, restartErr: tc.restartErr, fakePlatform: &fakePlatform{
+				PlatformID:  "cnx_opencode",
+				SessionList: []db.Session{{ID: "s1"}},
+				SessionsFn:  func(context.Context, string, int64) ([]db.Session, error) { return nil, tc.sessionsErr },
+				SessionFn: func(string) (*platforms.SessionDetail, error) {
+					return &platforms.SessionDetail{Session: &db.Session{ID: "s1", Directory: "/repo"}}, nil
+				},
+			}}
+			reg.Register(connection)
+			ctx, cancel := context.WithCancel(t.Context())
+			if tc.cancel {
+				time.AfterFunc(50*time.Millisecond, cancel)
+			} else {
+				defer cancel()
+			}
+			req := httptest.NewRequest(http.MethodPost, "/api/session/s1/restart-opencode", nil).WithContext(ctx)
+			req.RemoteAddr = "127.0.0.1:1234"
+			rr := httptest.NewRecorder()
+			serveSessionRoute(srv.sessionLifecycleModule().HandleSessionRestartOpencode, rr, req)
+			want := http.StatusInternalServerError
+			if tc.cancel {
+				want = 499 // client closed request
+			}
+			if rr.Code != want || len(connection.restarted) != 0 {
+				t.Fatalf("status=%d restarted=%v; want %d without a restart", rr.Code, connection.restarted, want)
 			}
 		})
 	}

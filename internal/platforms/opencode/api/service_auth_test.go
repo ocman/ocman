@@ -1,10 +1,15 @@
 package ocapi
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"testing"
+
+	ocv2 "github.com/ocman/ocman/internal/platforms/opencode/apiv2"
 )
 
 func passwordEcho(t *testing.T) *httptest.Server {
@@ -73,6 +78,29 @@ func TestRegisteredServiceLookup(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	if _, _, ok := registeredService(); ok {
 		t.Fatal("no registration resolved a service")
+	}
+	record := fmt.Sprintf(`{"url":"http://127.0.0.1:49374","pid":%d,"version":"2.2.7"}`, os.Getpid())
+	writeFile(t, ocv2.ServiceStatePath(), record)
+	if _, _, ok := registeredService(); ok {
+		t.Fatal("service without a password resolved credentials")
+	}
+	writeFile(t, ocv2.ServiceConfigPath(), `{"password":"service"}`)
+	if host, password, ok := registeredService(); !ok || host != "127.0.0.1:49374" || password != "service" {
+		t.Fatalf("host=%q ok=%v; want the registered service and its password", host, ok)
+	}
+	writeFile(t, ocv2.ServiceConfigPath(), `not json`)
+	if _, _, ok := registeredService(); ok {
+		t.Fatal("unreadable service config resolved credentials")
+	}
+}
+
+func writeFile(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
