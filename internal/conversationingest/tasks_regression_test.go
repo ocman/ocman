@@ -8,7 +8,7 @@ import (
 	"github.com/ocman/ocman/internal/tasksvc"
 )
 
-func TestVerificationRetriesRecordIdenticalFailureOnce(t *testing.T) {
+func TestVerificationRetriesRecordFailureOnceAndReportRecovery(t *testing.T) {
 	f := bulkHistory(2)
 	m, _ := testImporter(t, f)
 	manager := taskManager(t, m)
@@ -28,8 +28,16 @@ func TestVerificationRetriesRecordIdenticalFailureOnce(t *testing.T) {
 		t.Fatalf("identical retries should record one failed verification task, got %+v", tasks)
 	}
 	f.snapshots["session-1"] = second
+	before := f.reads
 	if err := w.sweepInventory(t.Context()); err != nil || w.verifiedAt.IsZero() {
 		t.Fatalf("verification did not finish after recovery: %v", err)
+	}
+	if f.reads != before+1 {
+		t.Fatalf("recovery read %d sessions, want 1", f.reads-before)
+	}
+	if tasks := listTasks(t, manager, tasksvc.Succeeded, verifyTaskKind); len(tasks) != 1 ||
+		tasks[0].Progress.Completed != 1 || tasks[0].Progress.Counters["matched"] != 1 || tasks[0].Progress.Counters["skipped"] != 1 {
+		t.Fatalf("recovery did not record its completed verification: %+v", tasks)
 	}
 }
 

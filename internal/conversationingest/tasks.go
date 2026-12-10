@@ -39,13 +39,19 @@ func (w *sourceWorker) runPrepared(ctx context.Context, p pass) error {
 	if p.verify {
 		spec = w.taskSpec(verifyTaskKind, "Verify conversation history: ")
 	}
-	// Retrying only sessions that already failed is not new work: it is
-	// recorded again only if the failure changes.
+	// Retrying only sessions that already failed is not new work: record a
+	// changed failure or the verification's eventual recovery.
 	deferredOnly := p.deferred > 0 && len(p.reads) == 0 && len(p.deletions) == 0 && !p.verify
 	if p.routine || deferredOnly || w.retrying(p) {
 		err := w.executePrepared(ctx, p, nil)
 		if err == nil {
 			w.lastFailure = ""
+			if p.verify {
+				final := w.last
+				return w.module.deps.Tasks.Do(ctx, spec, func(_ context.Context, reporter *tasksvc.Reporter) error {
+					return reporter.Report(final)
+				})
+			}
 			return nil
 		}
 		return w.recordTaskFailure(ctx, spec, err, w.last)
