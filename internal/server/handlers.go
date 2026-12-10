@@ -201,7 +201,7 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		"platforms":         out,
 		"ownedSessionIds":   s.registry.CanonicalSessionIDs(),
 		"hosts":             hosts,
-		"hasEnabledRemotes": len(hosts) > 1 || s.hasEnabledRemotes(ctx),
+		"hasEnabledRemotes": s.hasEnabledRemotes(ctx, len(hosts) > 1),
 		"worktreeSessions":  gitmod.SessionsAvailable(s.registry),
 		"mcpServer": map[string]interface{}{
 			"enabled": true,
@@ -210,21 +210,24 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) hasEnabledRemotes(ctx context.Context) bool {
+func (s *Server) hasEnabledRemotes(ctx context.Context, connected bool) *bool {
+	if connected {
+		return new(true)
+	}
 	if s.remotes == nil || s.stateDB == nil {
-		return false
+		return new(false)
 	}
 	configured, err := s.stateDB.ListRemotes(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			log.WithError(err).Warn("could not read configured remotes for capabilities")
 		}
-		return false
+		return nil // Unknown, so clients can keep discovering hosts.
 	}
 	for _, owner := range configured {
 		if owner.Enabled {
-			return true
+			return new(true)
 		}
 	}
-	return false
+	return new(false)
 }

@@ -42,6 +42,8 @@ export function useHostCapabilities() {
     // Keep discovering owners even when all configured remotes are offline.
     // A disconnected owner disappears from hosts, stopping its plugin polls.
     refetchInterval: ({ state: { data } }) =>
-      data && (data.hasEnabledRemotes || data.hosts?.some(host => host.remoteId !== 'local')) ? 10_000 : false,
+      data && (data.hasEnabledRemotes !== undefined
+        ? data.hasEnabledRemotes !== false
+        : data.hosts?.some(host => host.remoteId !== 'local')) ? 10_000 : false,
   });
 }

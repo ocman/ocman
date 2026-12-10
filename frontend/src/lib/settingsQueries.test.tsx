@@ -20,12 +20,12 @@ it('reads only the host entries from the capabilities response', async () => {
   await waitFor(() => expect(result.current.data).toEqual([]));
 });
 
-it.each([true, false])('only checks for a remote on a local-only snapshot if one is enabled (%s)', async (hasEnabledRemotes) => {
+it.each([true, false, null])('keeps discovering remote hosts unless none are enabled (%s)', async (hasEnabledRemotes) => {
   vi.useFakeTimers();
   const capabilities = vi.spyOn(api, 'capabilities').mockResolvedValue({ platforms: [], hasEnabledRemotes });
   renderHook(() => useHostCapabilities(), { wrapper });
   await act(async () => { await vi.advanceTimersByTimeAsync(10_100); });
-  expect(capabilities).toHaveBeenCalledTimes(hasEnabledRemotes ? 2 : 1);
+  expect(capabilities).toHaveBeenCalledTimes(hasEnabledRemotes === false ? 1 : 2);
 });
 
 it('stops polling plugin endpoints for a disconnected remote and resumes after rediscovery', async () => {

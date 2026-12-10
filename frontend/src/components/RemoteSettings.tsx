@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import styles from './RemoteSettings.module.css';
 import { api } from '../lib/api';
 import type { RemoteStatus } from '../lib/api.types';
@@ -26,6 +27,7 @@ const MANAGED_SETTINGS_LABELS: Record<NonNullable<RemoteStatus['managedSettings'
 };
 
 export function RemoteSettings() {
+  const client = useQueryClient();
   const access = useRemoteAccess().data ?? null;
   const remotesQ = useRemotes();
   const remotes = remotesQ.data ?? EMPTY_REMOTES;
@@ -33,7 +35,10 @@ export function RemoteSettings() {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<RemoteStatus | null>(null);
 
-  const refresh = () => { void remotesQ.refetch(); };
+  const refresh = () => {
+    void remotesQ.refetch();
+    void client.invalidateQueries({ queryKey: ['capabilities'] });
+  };
 
   async function revealToken() {
     try {

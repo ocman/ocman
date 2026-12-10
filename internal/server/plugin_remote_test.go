@@ -55,32 +55,36 @@ func TestCapabilitiesAdvertiseEnabledRemotesWhileDisconnected(t *testing.T) {
 	hub := newPluginManagementTest(t).s
 	hub.registry = platforms.NewRegistry()
 	hub.SetRemoteManager(remote.NewManager(hub.registry, hub.router(), hub.stateDB, "opencode"))
-	check := func(want bool) {
+	check := func(want string) {
 		t.Helper()
 		w := httptest.NewRecorder()
 		hub.handleCapabilities(w, httptest.NewRequest(http.MethodGet, "/api/capabilities", nil))
 		var response struct {
 			Hosts             []hostCapabilityEntry `json:"hosts"`
-			HasEnabledRemotes bool                  `json:"hasEnabledRemotes"`
+			HasEnabledRemotes json.RawMessage       `json:"hasEnabledRemotes"`
 		}
 		if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
 			t.Fatal(err)
 		}
-		if len(response.Hosts) != 1 || response.Hosts[0].RemoteID != "local" || response.HasEnabledRemotes != want {
-			t.Fatalf("capabilities = %+v, want only local host and hasEnabledRemotes=%t", response, want)
+		if len(response.Hosts) != 1 || response.Hosts[0].RemoteID != "local" || !response.Hosts[0].PluginManagement || string(response.HasEnabledRemotes) != want {
+			t.Fatalf("capabilities = %s, want only local host with plugin management and hasEnabledRemotes=%s", w.Body, want)
 		}
 	}
-	check(false)
+	check("false")
 	const addr = "grpc://remote.example:8230"
 	id, err := hub.stateDB.AddRemote(t.Context(), addr, "fixture-token", "Owner")
 	if err != nil {
 		t.Fatal(err)
 	}
-	check(true)
+	check("true")
 	if err := hub.stateDB.UpdateRemoteConfig(t.Context(), id, "Owner", addr, false, nil); err != nil {
 		t.Fatal(err)
 	}
-	check(false)
+	check("false")
+	if err := hub.stateDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	check("null")
 }
 
 func connectPluginOwner(t *testing.T, hub, owner *Server) func() {

@@ -3,9 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { renderWithQuery } from '../test/renderWithQuery';
 import { RemoteSettings } from './RemoteSettings';
+import { usePluginPages } from '../lib/pluginPages';
+import { usePluginNotices } from '../lib/pluginNotices';
 
 vi.mock('../lib/api', () => ({
+  fetchJSON: vi.fn(),
   api: {
+    capabilities: vi.fn(),
     remoteAccess: vi.fn(),
     revealRemoteToken: vi.fn(),
     listRemotes: vi.fn(),
@@ -15,12 +19,13 @@ vi.mock('../lib/api', () => ({
     reconnectRemote: vi.fn(),
   },
 }));
-import { api } from '../lib/api';
+import { api, fetchJSON } from '../lib/api';
 
 const m = api as unknown as Record<string, ReturnType<typeof vi.fn>>;
 
 afterEach(() => {
   vi.clearAllMocks();
+  vi.useRealTimers();
 });
 
 function seed(remotes: unknown[] = []) {
@@ -87,6 +92,50 @@ describe('RemoteSettings', () => {
       expect(screen.queryByText('connected')).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Reconnect' })).toBeDisabled();
     }
+  });
+
+  it('resumes page and notice polling after the only remote is disabled and re-enabled', async () => {
+    vi.useFakeTimers();
+    const remote = { localId: 1, remoteId: 'abc', displayName: 'Box', address: 'grpc://ws:8230', enabled: true, health: 'connected' };
+    let enabled = true;
+    let connected = true;
+    seed([remote]);
+    m.updateRemote.mockImplementation(async (_id, update: { enabled: boolean }) => {
+      enabled = update.enabled;
+      connected = false;
+      m.listRemotes.mockResolvedValue([{ ...remote, enabled, health: 'offline' }]);
+      return { ok: true };
+    });
+    m.capabilities.mockImplementation(async () => ({
+      platforms: [], hasEnabledRemotes: enabled,
+      hosts: (connected ? ['local', remote.remoteId] : ['local']).map(remoteId => ({ remoteId, pluginManagement: true })),
+    }));
+    vi.mocked(fetchJSON).mockImplementation(async (url) => (url.includes('/pages?') ? [] : {}) as never);
+    function PluginPolls() {
+      usePluginPages();
+      usePluginNotices();
+      return null;
+    }
+    const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const remoteReads = () => ['pages', 'notices'].map(endpoint => vi.mocked(fetchJSON).mock.calls.filter(([url]) => url === `/api/plugins/${endpoint}?ownerId=abc`).length);
+    renderWithQuery(<><PluginPolls /><RemoteSettings /></>);
+    await advance(100);
+    expect(remoteReads()).toEqual([1, 1]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Disable' }));
+    await advance(10_100);
+    const paused = remoteReads();
+    const discoveryCalls = m.capabilities.mock.calls.length;
+    await advance(20_000);
+    expect(remoteReads()).toEqual(paused);
+    expect(m.capabilities).toHaveBeenCalledTimes(discoveryCalls);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Enable' }));
+    await advance(100);
+    expect(remoteReads()).toEqual(paused);
+    connected = true;
+    await advance(10_000);
+    expect(remoteReads()).toEqual(paused.map(reads => reads + 1));
   });
 
   it.each([

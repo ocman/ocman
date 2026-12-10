@@ -1230,7 +1230,8 @@ export interface HostCapabilityEntry {
 
 export interface CapabilitiesResponse {
   ownedSessionIds?: boolean;
-  hasEnabledRemotes?: boolean;
+  /** Null when the hub could not read the remote configuration. */
+  hasEnabledRemotes?: boolean | null;
   platforms: PlatformCapabilityEntry[];
   /**
    * Host-scoped capabilities per machine (additive; multi-remote
