@@ -364,6 +364,28 @@ it('explains when the owner does not support PR snapshots without requesting met
   expect(prWorkflowApi.metadata).not.toHaveBeenCalled();
 });
 
+it.each(['linked', 'empty', 'unsupported', 'offline'] as const)('refreshes an open syncing preview until the snapshot is %s', async (outcome) => {
+  vi.useFakeTimers();
+  const snapshot = vi.mocked(prWorkflowApi.snapshot);
+  snapshot.mockResolvedValueOnce({ pullRequests: [], snapshotStatus: 'pending' });
+  if (outcome === 'offline') snapshot.mockRejectedValueOnce(new Error('offline'));
+  else snapshot.mockResolvedValueOnce({ pullRequests: outcome === 'linked' ? [savedLink] : [], snapshotStatus: outcome === 'unsupported' ? 'unsupported' : undefined });
+  const row = renderRow({ stale: false });
+  act(() => row.focus());
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  const card = within(screen.getByTestId('sidebar-session-preview'));
+  expect(card.getByText('Syncing linked pull requests…')).toBeVisible();
+  expect(prWorkflowApi.metadata).not.toHaveBeenCalled();
+  await act(() => vi.advanceTimersByTimeAsync(5_100));
+  expect(card.queryByText('Syncing linked pull requests…')).toBeNull();
+  if (outcome === 'linked') expect(card.getByRole('link', { name: '#42 Ship the fix' })).toBeVisible();
+  if (outcome === 'offline') expect(card.getByText('Pull requests unavailable.')).toBeVisible();
+  if (outcome === 'unsupported') expect(card.getByText('The session owner does not support linked PR snapshots.')).toBeVisible();
+  if (outcome === 'empty') expect(card.queryByText('Linked pull requests')).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(5_100));
+  expect(snapshot).toHaveBeenCalledTimes(2);
+});
+
 it('labels a prepared draft timestamp as creation, not start', () => {
   const row = renderRow({}, { draft: true, syntheticDraft: true });
   act(() => row.focus());

@@ -153,15 +153,15 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
       <a href={link.pr.url} target="_blank" rel="noreferrer noopener">#{link.number} {link.pr.title}</a>
       <div className="oc-session-pr-repo">
       <p className="oc-session-pr-meta">{link.remote.host}/{link.remote.repo}</p>
-      <ButtonGroup label={`PR #${link.number} actions`}>
+      {!snapshotStatus && <ButtonGroup label={`PR #${link.number} actions`}>
         <IconButton variant="ghost" icon={link.watching ? 'bi-sign-stop' : 'bi-eye'} label={link.watching ? 'Stop watching' : 'Watch PR'} disabled={busy || (!link.watching && link.pr.status !== 'open' && link.pr.status !== 'draft')} onClick={() => void run(async () => {
           if (!link.watching && !await confirm({ title: 'Watch this PR?', description: 'Ocman will queue agent follow-ups when checks, review comments or conflicts change, even with the browser closed. This can use model credits. Existing comments are not replayed. Merging stays manual.', confirmLabel: 'Start watching' })) return;
           await change(link, link.watching ? 'unwatch' : 'watch');
         })} />
         <IconButton variant="ghost" icon="bi-x-lg" label="Unlink" disabled={busy} onClick={() => void run(() => change(link, 'unlink'))} />
-      </ButtonGroup>
+      </ButtonGroup>}
       </div>
-      <LinkedPRStatus link={link} busy={busy} onMerge={() => void run(async () => {
+      {!snapshotStatus && <LinkedPRStatus link={link} busy={busy} onMerge={() => void run(async () => {
         if (!await confirm({ title: `Merge PR #${link.number}?`, description: `Merge "${link.pr.title}" using the forge's default merge method. Current checks will be verified again before merging.`, confirmLabel: 'Merge PR' })) return;
         await prWorkflowApi.change(sessionId, platform, { action: 'merge', number: link.number, host: link.remote.host, repo: link.remote.repo, headSha: link.pr.headSha });
         await refresh();
@@ -176,12 +176,13 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
             <DropdownMenuItem disabled={busy} onSelect={() => void feedback(link, 'conflicts')}>Resolve conflicts</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-      </LinkedPRStatus>
+      </LinkedPRStatus>}
       {link.lastError && <p role="status">{link.lastError}</p>}
     </article>;
   return <section className="oc-session-prs" aria-label="Linked pull requests">
     {error && <p role="alert">{error} <Button variant="ghost" onClick={() => void run(load, false)}>Retry links</Button></p>}
     {!error && (snapshotStatus || links === null) && <p role="status">{snapshotStatus ? prSnapshotMessage[snapshotStatus] : 'Loading linked PRs…'}</p>}
+    {snapshotStatus && !!links?.length && <p role="status">Showing last known linked pull requests.</p>}
     {links?.filter((link) => link.pr.status !== 'merged').map(renderLink)}
     {mergedLinks.length > 0 && <>
       <Button variant="ghost" size="small" aria-expanded={mergedExpanded} aria-controls={mergedId} onClick={() => setMergedExpanded((expanded) => !expanded)}>

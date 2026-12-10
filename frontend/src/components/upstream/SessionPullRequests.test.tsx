@@ -30,6 +30,18 @@ describe('SessionPullRequests', () => {
     expect(await screen.findByRole('link', { name: '#42 Improve authentication' })).toBeVisible();
     expect(screen.queryByText('Syncing linked pull requests…')).not.toBeInTheDocument();
   });
+  it('keeps prior links read-only while a reconnecting owner syncs', async () => {
+    mount();
+    const changed = () => __handleSessionChangedForTests(JSON.stringify({ sessionID: 's1', platform: link.platform }));
+    await screen.findByRole('button', { name: 'Unlink' });
+    vi.mocked(prWorkflowApi.links).mockResolvedValueOnce({ pullRequests: [], snapshotStatus: 'pending' });
+    await act(async () => changed());
+    expect(screen.getByText('Showing last known linked pull requests.')).toBeVisible();
+    expect(screen.getByRole('link', { name: '#42 Improve authentication' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Unlink' })).not.toBeInTheDocument();
+    await act(async () => changed());
+    expect(screen.getByRole('button', { name: 'Unlink' })).toBeEnabled();
+  });
   it('renders saved PRs while live metadata is still pending', async () => {
     let finish!: (result: { pullRequests: PRLink[] }) => void;
     vi.mocked(prWorkflowApi.metadata).mockReturnValue(new Promise((resolve) => { finish = resolve; }));

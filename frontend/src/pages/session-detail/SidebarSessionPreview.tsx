@@ -52,6 +52,7 @@ function PreviewTime({ value, relative }: { value: number; relative?: boolean })
 }
 
 const MAX_PREVIEW_PRS = 4;
+const PR_SNAPSHOT_RETRY_MS = 5_000;
 const prKey = ({ remote, number }: PRLink) => `${remote.host}/${remote.repo}#${number}`;
 
 function PreviewPRTitle({ number, pr }: PRLink) {
@@ -78,6 +79,7 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
     queryKey: ['sidebar-session-preview-prs', platform, id],
     queryFn: ({ signal }) => prWorkflowApi.snapshot(id, platform, signal),
     retry: false,
+    refetchInterval: ({ state }) => state.status === 'success' && state.data?.snapshotStatus === 'pending' ? PR_SNAPSHOT_RETRY_MS : false,
   });
   const links = saved.data?.pullRequests ?? [];
   const snapshotStatus = saved.isSuccess ? saved.data.snapshotStatus : undefined;

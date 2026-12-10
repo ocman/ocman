@@ -87,14 +87,17 @@ for the same session and head commit.
 For remote sessions, both views read saved links from the hub's background
 snapshot, not from the owner on demand. They distinguish a snapshot still
 syncing or unsupported by the owner from a confirmed empty list. A disconnected
-owner remains unavailable.
+owner remains unavailable. An open popover rechecks a pending snapshot on the
+hub until it settles. Previously loaded sidebar links remain visible but
+read-only until the owner confirms the list again.
 
 ```mermaid
 flowchart LR
     Popover[Session-details popover] --> Saved[Saved PR links from hub]
     Sidebar[Linked PR sidebar] --> Saved
     Saved -->|Links available| Metadata[Revalidate PR head through hub]
-    Saved -->|Pending, unsupported, or disconnected| Notice[Show snapshot status]
+    Saved -->|Pending or unsupported| Notice[Show snapshot status]
+    Saved -->|Owner disconnected: HTTP 503| Unavailable[Show pull requests unavailable]
     Metadata -->|Head verified| Query[Shared linked PR check query]
     Metadata -->|Unverified| Unknown[Question mark badge]
     Query --> Hub[Hub PR checks endpoint]
