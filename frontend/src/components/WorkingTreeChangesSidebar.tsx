@@ -148,7 +148,8 @@ function workingTreeFileBody(file: WorkingTreeFile, directory: string | undefine
   // Git can treat SVG and files marked as text via attributes as text diffs.
   if (!directory || file.status === 'deleted' || (!file.isBinary && !/\.(png|jpe?g|gif|webp|bmp|ico|svg)$/i.test(file.path))) return diff;
   return <FilePreview sourceKey={JSON.stringify([directory, remoteId, file.path, dirtyTick])}
-    load={(signal) => api.repoFile(directory, file.path, remoteId, signal)} renderNonImage={() => diff} />;
+    load={(signal) => api.repoFile(directory, file.path, remoteId, signal)} renderNonImage={() => diff}
+    readErrorFallback={file.isBinary ? undefined : diff} />;
 }
 
 interface WorkingTreeFileRowProps {

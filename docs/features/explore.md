@@ -48,7 +48,17 @@ path into `.git` is refused, even when the link's own name is listed.
 
 The Working tree review uses the same image preview for changed files, reading
 the current file on the session's machine. It still shows Git diffs for text
-files and does not preview deleted images.
+files and does not preview deleted images. If reading a possible image fails,
+Working tree shows the text diff when one is available.
+
+```mermaid
+flowchart LR
+    Explore -->|Selected repository-relative path| File[Repository file API on session owner]
+    WorkingTree[Working tree] -->|Selected possible image| File
+    File -->|Image bytes| Preview[Shared image preview]
+    File -->|Explorer text| Text[Explorer text preview]
+    WorkingTree -->|Ordinary text or preview read fails| Diff[Git text diff, if available]
+```
 
 ## API
 

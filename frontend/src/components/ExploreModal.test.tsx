@@ -8,6 +8,8 @@ import { api } from '../lib/api';
 import { AppHeader } from './AppHeader';
 import { LinkedFileExplorer } from './LinkedFileExplorer';
 import checkboxStyles from './CheckboxField.module.css';
+// Test modal behavior without timing the first lazy module transform.
+import './ExploreModal';
 
 // Shiki highlighting is not the subject here.
 vi.mock('./SetupPrompt', () => ({ SetupStatus: () => null }));
@@ -163,4 +165,3 @@ it('does not render a truncated image', async () => {
   expect(await screen.findByText('Image exceeds the 10 MiB preview limit.')).toBeInTheDocument();
   expect(screen.queryByRole('img')).not.toBeInTheDocument();
 });
-

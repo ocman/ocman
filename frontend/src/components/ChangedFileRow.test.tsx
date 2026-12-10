@@ -119,3 +119,12 @@ it('previews text SVGs, retains the non-image binary fallback, and does not fetc
   expect(dialog().getByText('Binary file — diff not shown.')).toBeInTheDocument();
   expect(vi.mocked(api.repoFile).mock.calls.map(([, path, owner]) => [path, owner])).toEqual([['icon.SVG', 'local'], ['archive.bin', 'local']]);
 });
+
+it('keeps the text patch when the file reader refuses an image-named symlink', async () => {
+  vi.mocked(api.repoFile).mockClear().mockRejectedValue(new Error('File not found'));
+  render(<WorkingTreeChangesSidebar directory="/repo" />);
+
+  await userEvent.setup().click(screen.getByTitle('icon.SVG'));
+  expect(await dialog().findByLabelText('icon.SVG')).toHaveTextContent('svg patch');
+  expect(api.repoFile).toHaveBeenCalledWith('/repo', 'icon.SVG', 'local', expect.any(AbortSignal));
+});

@@ -14,14 +14,15 @@ function ImagePreview({ file }: { file: RepoFileContent }) {
 }
 
 // The loader and non-image rendering are supplied by the file browser.
-export function FilePreview({ sourceKey, load, renderNonImage }: {
+export function FilePreview({ sourceKey, load, renderNonImage, readErrorFallback }: {
   sourceKey: string;
   load: (signal: AbortSignal) => Promise<RepoFileContent>;
   renderNonImage: (file: RepoFileContent) => ReactNode;
+  readErrorFallback?: ReactNode;
 }) {
   const [attempt, setAttempt] = useState(0);
   const { data, error, loading } = useLoad(JSON.stringify([sourceKey, attempt]), load);
   if (loading) return <LoadingState>Loading…</LoadingState>;
-  if (!data) return <EmptyState>{error} <Button size="compact" onClick={() => setAttempt(n => n + 1)}>Retry</Button></EmptyState>;
+  if (!data) return readErrorFallback ?? <EmptyState>{error} <Button size="compact" onClick={() => setAttempt(n => n + 1)}>Retry</Button></EmptyState>;
   return data.mimeType?.startsWith('image/') ? <ImagePreview file={data} /> : renderNonImage(data);
 }

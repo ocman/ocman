@@ -226,8 +226,9 @@ func runDiff(ctx context.Context, dir string) (*Diff, error) {
 
 	// -z: NUL-separated, verbatim names (no C-quoting, no trimming of
 	// names that begin or end with whitespace).
+	// --full-name keeps paths repo-relative, even when listing a subdirectory.
 	untrackedOut, _ := gitOutput(cctx, dir,
-		"ls-files", "-z", "--others", "--exclude-standard",
+		"ls-files", "-z", "--others", "--exclude-standard", "--full-name",
 	)
 	for _, name := range strings.Split(untrackedOut, "\x00") {
 		if name == "" {

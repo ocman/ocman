@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"encoding/base64"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -108,6 +109,39 @@ func TestGetDiff_WorkingTreeChanges(t *testing.T) {
 	}
 	if f := files["blob.bin"]; !f.IsBinary || f.Diff != "" {
 		t.Errorf("blob.bin = %+v, want IsBinary with no embedded diff", f)
+	}
+}
+
+func TestGetDiff_UntrackedImageInNestedDirectory(t *testing.T) {
+	root := t.TempDir()
+	gitInit(t, root)
+	dir := filepath.Join(root, "nested")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const nested = "\x89PNG\r\n\x1a\n\x00nested"
+	for path, content := range map[string]string{
+		"image.png":        "\x89PNG\r\n\x1a\n\x00root",
+		"nested/image.png": nested,
+	} {
+		if err := os.WriteFile(filepath.Join(root, path), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+	diff, err := GetDiff(ctx, dir, DiffOptions{Force: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(diff.Files) != 1 || diff.Files[0].Status != "untracked" || !diff.Files[0].IsBinary {
+		t.Fatalf("expected only the nested untracked image, got %+v", diff.Files)
+	}
+	preview, err := ReadFile(ctx, dir, diff.Files[0].Path, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.Path != "nested/image.png" || preview.Content != base64.StdEncoding.EncodeToString([]byte(nested)) {
+		t.Fatalf("expected the nested image, got %+v", preview)
 	}
 }
 
