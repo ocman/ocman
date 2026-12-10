@@ -26,6 +26,9 @@ func (p *modelCatalogPlatform) DirectoryCatalog(_ context.Context, req platforms
 		panic("model picker must not require a project or runtime")
 	}
 	p.reads++
+	if !req.ModelsOnly {
+		return nil, errors.New("agent catalog unavailable")
+	}
 	return p.catalog, p.err
 }
 

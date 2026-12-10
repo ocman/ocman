@@ -16,6 +16,25 @@ import (
 	"strings"
 )
 
+const pluginDataDirectory = "plugin-data"
+
+// PluginDataRoot returns the canonical parent of private plugin directories.
+// Resolve the state directory, not the plugin data itself, which may have been
+// removed while historical sessions still refer to it.
+func (d *DB) PluginDataRoot() string {
+	if d.dataDir == "" {
+		return ""
+	}
+	root, err := filepath.Abs(d.dataDir)
+	if err != nil {
+		return ""
+	}
+	if canonical, err := filepath.EvalSymlinks(root); err == nil {
+		root = canonical
+	}
+	return filepath.Join(root, pluginDataDirectory)
+}
+
 // Plugin-owned data and host-owned secret snapshots are siblings. A plugin's
 // working directory must never contain the host's secret store.
 func (d *DB) pluginDirectory(id, kind string) (*os.Root, error) {
@@ -60,7 +79,7 @@ func (d *DB) PluginDataDir(ctx context.Context, id string) (string, error) {
 	if !exists {
 		return "", ErrPluginNotFound
 	}
-	root, err := d.pluginDirectory(id, "plugin-data")
+	root, err := d.pluginDirectory(id, pluginDataDirectory)
 	if err != nil {
 		return "", err
 	}
@@ -260,7 +279,7 @@ func (d *DB) DeletePluginPermanently(ctx context.Context, id string) error {
 		return ErrPluginState
 	}
 	sum := sha256.Sum256([]byte(id))
-	for _, kind := range []string{"plugin-data", "plugin-secrets"} {
+	for _, kind := range []string{pluginDataDirectory, "plugin-secrets"} {
 		if err := root.RemoveAll(filepath.Join(kind, hex.EncodeToString(sum[:]))); err != nil {
 			return ErrPluginState
 		}

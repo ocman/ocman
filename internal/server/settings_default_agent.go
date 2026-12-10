@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -61,6 +63,14 @@ func (s *Server) defaultAgentSetting() httpx.SettingRoute[defaultAgentBody] {
 				return nil, err
 			}
 			directories := s.storedDirectories(ctx)
+			// Stored sessions include private plugin workspaces, even after the
+			// plugin removes its source. They are not inputs to global suggestions.
+			if root := s.stateDB.PluginDataRoot(); root != "" {
+				directories = slices.DeleteFunc(directories, func(directory string) bool {
+					rel, err := filepath.Rel(root, directory)
+					return err == nil && filepath.IsLocal(rel)
+				})
+			}
 			var adapters []platforms.Platform
 			if s.registry != nil {
 				adapters = s.registry.Platforms()

@@ -43,7 +43,7 @@ func (m *Module) pluginModelCatalog(ctx context.Context, input remote.PluginInpu
 	}
 	// Empty directory asks the adapter for its platform-wide catalog. Never
 	// resolve a project, ensure a runtime, or create a session for a picker.
-	catalog, err := adapter.DirectoryCatalog(ctx, platforms.DirectoryCatalogRequest{})
+	catalog, err := adapter.DirectoryCatalog(ctx, platforms.DirectoryCatalogRequest{ModelsOnly: true})
 	if err != nil {
 		return nil, plugins.ErrUnavailable
 	}

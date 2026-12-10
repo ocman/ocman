@@ -4,6 +4,9 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,7 +22,27 @@ func TestDefaultAgentOptionsIncludeStoredDirectories(t *testing.T) {
 	if err := history.RegisterInstance(t.Context(), statev2.Instance{ID: "options", OwnerID: "owner", Platform: "test", SourceKey: "options"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, dir := range []string{"/alpha", "/beta"} {
+	plugin := sessionPluginDescription()
+	if err := srv.stateDB.DiscoverPlugin(t.Context(), plugin, "/plugin", strings.Repeat("a", 64), nil); err != nil {
+		t.Fatal(err)
+	}
+	data, err := srv.stateDB.PluginDataDir(t.Context(), plugin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err = filepath.EvalSymlinks(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace := filepath.Join(data, "model-workspaces", strings.Repeat("b", 64))
+	active := filepath.Join(workspace, "source-1557117401")
+	if err := os.MkdirAll(active, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	similarProject := filepath.Dir(data) + "-other/project"
+	want := []string{"/alpha", "/beta", similarProject}
+	slices.Sort(want)
+	for _, dir := range slices.Concat(want, []string{active, filepath.Join(workspace, "source-2449874274")}) {
 		if _, err := history.Commit(t.Context(), statev2.Batch{Session: statev2.Session{Key: statev2.Key{InstanceID: "options", SessionID: dir}, Directory: dir}}); err != nil {
 			t.Fatal(err)
 		}
@@ -27,8 +50,8 @@ func TestDefaultAgentOptionsIncludeStoredDirectories(t *testing.T) {
 	previous := defaultAgentOptions
 	t.Cleanup(func() { defaultAgentOptions = previous })
 	defaultAgentOptions = func(_ context.Context, _ []platforms.Platform, dirs []string) []string {
-		if strings.Join(dirs, ",") != "/alpha,/beta" {
-			t.Fatal(dirs)
+		if !slices.Equal(dirs, want) {
+			t.Fatalf("agent lookup directories = %v, want %v", dirs, want)
 		}
 		return []string{"custom"}
 	}
