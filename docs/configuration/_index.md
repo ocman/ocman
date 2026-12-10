@@ -381,8 +381,10 @@ native server and database.
   killed and replaced. When the service appears after ocman started its own server, two
   servers share one database and slow each other down. Ocman keeps its server, because
   OpenCode cannot refuse new turns and stopping it could interrupt one, and logs a warning
-  at most every ten minutes. Run `/restart-opencode` in a session when it is idle to switch
-  to the service; it also restarts a platform connection's own server. Ocman sends the
+  at most every ten minutes. Run `/restart-opencode` in a session to switch to the service;
+  it also restarts a platform connection's own server. For a connection it waits until the
+  server itself reports no running turns, or keeps it when that cannot be read; with force it
+  asks before interrupting them. Ocman sends the
   service its own password from
   `~/.config/opencode/service.json`, even when the service registered after ocman started,
   unless you configured a password. A server that stops answering is waited for, up to

@@ -135,7 +135,9 @@ own OpenCode. Tests stub `installedOpenCodeMajor` and never run the real binary.
   `runningProbeBudget` before failing the caller. Never stop a healthy launched
   server automatically for a service registered later: OpenCode cannot refuse
   new turns. Warn instead; `/restart-opencode` switches, reaching connection
-  runtimes through `hostsvc.RuntimeRestarter`.
+  runtimes through `hostsvc.RuntimeRestarter`. Gate stops on the outgoing
+  runtime's own `ocruntime.IdleReader`, not browsing status, unless the user
+  confirmed interruption.
   Ocman-chosen credentials use `ocapi.Auth.WithRegisteredService` so the
   service gets its own password per request; configured passwords and named
   connections stay static and fail closed.

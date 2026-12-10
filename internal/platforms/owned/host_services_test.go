@@ -28,7 +28,7 @@ func (*hostNative) EnsureRuntime(context.Context, string) (*hostsvc.EnsureRuntim
 func (*hostNative) WorktreeName(context.Context, string, string) (string, error) {
 	return "worktree", nil
 }
-func (*hostNative) RestartRuntime(context.Context, string) (*hostsvc.EnsureRuntimeResult, error) {
+func (*hostNative) RestartRuntime(context.Context, string, bool) (*hostsvc.EnsureRuntimeResult, error) {
 	return &hostsvc.EnsureRuntimeResult{Endpoint: "unix://restarted"}, nil
 }
 func (p *hostNative) SetEventHandler(handler func(providerprotocol.Event)) { p.handler = handler }

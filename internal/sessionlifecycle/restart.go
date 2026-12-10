@@ -2,6 +2,7 @@ package sessionlifecycle
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -129,25 +130,47 @@ func ownRuntimeRestarter(adapter platforms.Platform, remoteID string) hostsvc.Ru
 }
 
 // restartOwnRuntime restarts a platform's own runtime once that platform's
-// sessions are idle, with the same force and confirmation rules.
+// sessions are idle, with the same force and confirmation rules. Browsing
+// status can miss running turns, so the runtime itself has the final say:
+// only a confirmed force interrupts it.
 func (m *Module) restartOwnRuntime(w http.ResponseWriter, r *http.Request, adapter platforms.Platform, restarter hostsvc.RuntimeRestarter, dir string, force, confirmed bool) {
-	busy, err := waitForRestartIdle(r.Context(), func(ctx context.Context) ([]string, error) {
-		return busySessions(ctx, adapter, func(db.Session) bool { return true })
-	}, force)
-	if err != nil {
-		httpx.ServerError(w, "checking OpenCode sessions", err)
+	for {
+		busy, err := waitForRestartIdle(r.Context(), func(ctx context.Context) ([]string, error) {
+			return busySessions(ctx, adapter, func(db.Session) bool { return true })
+		}, force)
+		if err != nil {
+			httpx.ServerError(w, "checking OpenCode sessions", err)
+			return
+		}
+		if force && !confirmed && len(busy) > 0 {
+			httpx.WriteJSON(w, map[string]any{"confirmationRequired": true, "busySessions": busy})
+			return
+		}
+		_, err = restarter.RestartRuntime(r.Context(), dir, force && confirmed)
+		if errors.Is(err, hostsvc.ErrRuntimeBusy) {
+			if force {
+				httpx.WriteJSON(w, map[string]any{"confirmationRequired": true, "busySessions": append([]string{}, busy...)})
+				return
+			}
+			select {
+			case <-r.Context().Done():
+				httpx.ServerError(w, "restarting opencode", r.Context().Err())
+				return
+			case <-time.After(restartBusyRetry):
+				continue
+			}
+		}
+		if err != nil {
+			httpx.ServerError(w, "restarting opencode", err)
+			return
+		}
+		httpx.WriteJSON(w, map[string]any{"restarted": 1})
 		return
 	}
-	if force && !confirmed && len(busy) > 0 {
-		httpx.WriteJSON(w, map[string]any{"confirmationRequired": true, "busySessions": busy})
-		return
-	}
-	if _, err := restarter.RestartRuntime(r.Context(), dir); err != nil {
-		httpx.ServerError(w, "restarting opencode", err)
-		return
-	}
-	httpx.WriteJSON(w, map[string]any{"restarted": 1})
 }
+
+// restartBusyRetry paces restart attempts while the runtime reports turns.
+var restartBusyRetry = time.Second
 
 func waitForRestartIdle(ctx context.Context, busySessions func(context.Context) ([]string, error), force bool) ([]string, error) {
 	for {

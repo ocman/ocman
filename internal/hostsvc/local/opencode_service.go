@@ -19,6 +19,9 @@ var ErrServiceNotManaged = errors.New("OpenCode's background service is not mana
 
 const defaultServiceNoticeEvery = 10 * time.Minute
 
+// serviceCheckEvery paces checks that found no usable service.
+var serviceCheckEvery = time.Minute
+
 func isService(inst *ocruntime.Instance) bool {
 	return inst != nil && inst.Kind == ocruntime.KindService
 }
@@ -70,6 +73,8 @@ func (h *Host) useService(ctx context.Context, root string) (res *hostsvc.Ensure
 // on the same database: two servers there stall each other. Ocman never stops
 // its server for this on its own, because OpenCode cannot refuse new turns and
 // a stop could interrupt one; /restart-opencode switches to the service.
+// A check that finds no usable service is retried after serviceCheckEvery, so
+// a service that becomes ready later is reported promptly.
 func (h *Host) noteServiceAlongside(ctx context.Context, root string, inst *ocruntime.Instance) {
 	if isService(inst) || h.deps.OpenCodeService == nil || root != h.machineRoot() {
 		return
@@ -78,7 +83,7 @@ func (h *Host) noteServiceAlongside(ctx context.Context, root string, inst *ocru
 	h.mu.Lock()
 	due := !now.Before(h.serviceNoticeAt)
 	if due {
-		h.serviceNoticeAt = now.Add(h.serviceNoticeEvery)
+		h.serviceNoticeAt = now.Add(serviceCheckEvery)
 	}
 	h.mu.Unlock()
 	if !due {
@@ -91,6 +96,9 @@ func (h *Host) noteServiceAlongside(ctx context.Context, root string, inst *ocru
 	if err := h.runtime.Probe(ctx, &ocruntime.Instance{Endpoint: svc.URL, Kind: ocruntime.KindService, PID: svc.PID}); err != nil {
 		return
 	}
+	h.mu.Lock()
+	h.serviceNoticeAt = now.Add(h.serviceNoticeEvery)
+	h.mu.Unlock()
 	log.WithFields(log.Fields{"repoRoot": root, "endpoint": inst.Endpoint, "service": svc.URL}).
 		Warn("host: OpenCode's background service runs next to ocman's OpenCode server on the same database, which slows both; run /restart-opencode in a session when it is idle to switch to the service")
 }

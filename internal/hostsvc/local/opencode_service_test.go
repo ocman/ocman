@@ -23,6 +23,24 @@ type endpointRuntime struct {
 	probes map[string]error
 	// stalls answers that many probes per endpoint with a timeout first.
 	stalls map[string]int
+	// idle answers IdleReader; nil reports idleness as unsupported.
+	idle func(*ocruntime.Instance) (bool, error)
+}
+
+func (r *endpointRuntime) Idle(_ context.Context, inst *ocruntime.Instance) (bool, error) {
+	r.pmu.Lock()
+	idle := r.idle
+	r.pmu.Unlock()
+	if idle == nil {
+		return false, errors.ErrUnsupported
+	}
+	return idle(inst)
+}
+
+func (r *endpointRuntime) setIdle(fn func(*ocruntime.Instance) (bool, error)) {
+	r.pmu.Lock()
+	defer r.pmu.Unlock()
+	r.idle = fn
 }
 
 func (r *endpointRuntime) Probe(_ context.Context, inst *ocruntime.Instance) error {

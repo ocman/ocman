@@ -88,6 +88,60 @@ func TestNoServiceNoticeWithoutUsableService(t *testing.T) {
 	}
 }
 
+// A service that becomes usable after a failed check is reported at the next
+// check, not after the full warning interval.
+func TestServiceNoticeRetriesSoonAfterFailedCheck(t *testing.T) {
+	hook := logtest.NewGlobal()
+	t.Cleanup(hook.Reset)
+	old := serviceCheckEvery
+	serviceCheckEvery = 0
+	t.Cleanup(func() { serviceCheckEvery = old })
+	s := newOwnServerHost(t)
+	s.rt.setProbe(serviceURL, ocruntime.ErrProbeUnreachable)
+	if _, err := s.ensure(t); err != nil || serviceNotices(hook) != 0 {
+		t.Fatalf("err=%v notices=%d; want no notice while the service is unusable", err, serviceNotices(hook))
+	}
+	s.rt.setProbe(serviceURL, nil)
+	if _, err := s.ensure(t); err != nil || serviceNotices(hook) != 1 {
+		t.Fatalf("err=%v notices=%d; want the ready service reported at the next check", err, serviceNotices(hook))
+	}
+}
+
+// An idle-checked restart reads the outgoing server itself: browsing status
+// can miss running turns. Unknown activity keeps the server.
+func TestIdleRestartChecksOutgoingServer(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		idle     func(*ocruntime.Instance) (bool, error)
+		ownProbe error
+		restart  bool
+	}{
+		{name: "idle", idle: func(*ocruntime.Instance) (bool, error) { return true, nil }, restart: true},
+		{name: "running turn", idle: func(*ocruntime.Instance) (bool, error) { return false, nil }},
+		{name: "activity unknown", idle: func(*ocruntime.Instance) (bool, error) { return false, errors.New("timeout") }},
+		{name: "idleness unsupported"},
+		{name: "server gone", idle: func(*ocruntime.Instance) (bool, error) { return false, errors.New("refused") }, ownProbe: ocruntime.ErrProbeUnreachable, restart: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newOwnServerHost(t)
+			s.rt.setIdle(tc.idle)
+			if tc.ownProbe != nil {
+				s.rt.setProbe(ownServerURL, tc.ownProbe)
+			}
+			res, err := s.RestartIdleProjectOpencode(t.Context(), hostsvc.EnsureProjectOpencodeRequest{})
+			if tc.restart {
+				if err != nil || res.Endpoint != serviceURL || s.rt.stopCount() != 1 {
+					t.Fatalf("res=%+v err=%v stops=%d; want the switch to the service", res, err, s.rt.stopCount())
+				}
+				return
+			}
+			if !errors.Is(err, hostsvc.ErrRuntimeBusy) || s.rt.stopCount() != 0 || s.rec.last() != "7777" {
+				t.Fatalf("err=%v stops=%d published=%q; want the busy server kept", err, s.rt.stopCount(), s.rec.last())
+			}
+		})
+	}
+}
+
 // /restart-opencode is the user's switch: it accepts interrupting turns.
 func TestRestartSwitchesOwnServerToLaterService(t *testing.T) {
 	s := newOwnServerHost(t)

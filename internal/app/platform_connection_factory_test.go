@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/ocruntime"
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
@@ -140,8 +141,11 @@ func TestConnectionFactoryUsesScopedRuntimeAndExplicitPaths(t *testing.T) {
 	if err != nil || result == nil || runtime.launches != 1 {
 		t.Fatalf("runtime not shared by connection: %+v %v", result, err)
 	}
-	if result, err := p.(*openCodeConnection).HostServices().Restart.RestartRuntime(t.Context(), t.TempDir()); err != nil || result == nil || !result.Launched || runtime.launches != 2 {
+	if result, err := p.(*openCodeConnection).HostServices().Restart.RestartRuntime(t.Context(), t.TempDir(), true); err != nil || result == nil || !result.Launched || runtime.launches != 2 {
 		t.Fatalf("connection restart did not relaunch its own runtime: %+v %v launches=%d", result, err, runtime.launches)
+	}
+	if _, err := p.(*openCodeConnection).HostServices().Restart.RestartRuntime(t.Context(), t.TempDir(), false); !errors.Is(err, hostsvc.ErrRuntimeBusy) || runtime.launches != 2 {
+		t.Fatalf("err=%v launches=%d; want an unchecked restart refused for a runtime without idleness", err, runtime.launches)
 	}
 	scoped, err := platformconnections.NewRuntimeStore(t.Context(), core, c)
 	if err != nil {

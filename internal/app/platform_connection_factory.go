@@ -231,8 +231,12 @@ func (p *openCodeConnection) EnsureRuntime(ctx context.Context, dir string) (*ho
 
 // RestartRuntime restarts this connection's server. On the shared database a
 // running background service replaces ocman's own server.
-func (p *openCodeConnection) RestartRuntime(ctx context.Context, dir string) (*hostsvc.EnsureRuntimeResult, error) {
-	return p.host.RestartProjectOpencode(ctx, hostsvc.EnsureProjectOpencodeRequest{ProjectDir: dir})
+func (p *openCodeConnection) RestartRuntime(ctx context.Context, dir string, interrupt bool) (*hostsvc.EnsureRuntimeResult, error) {
+	req := hostsvc.EnsureProjectOpencodeRequest{ProjectDir: dir}
+	if interrupt {
+		return p.host.RestartProjectOpencode(ctx, req)
+	}
+	return p.host.RestartIdleProjectOpencode(ctx, req)
 }
 
 func (p *openCodeConnection) WorktreeName(ctx context.Context, dir, prompt string) (string, error) {

@@ -625,7 +625,8 @@ flowchart TD
     Modules --> Lifecycle[internal/sessionlifecycle<br/>prepare, start + direct actions]
     Lifecycle -->|mutations + first delivery callback| Sessions[internal/sessionsvc<br/>shared agent mutations]
     Modules -->|"queuemod: bounded preparation, then admitted delivery"| Sessions
-    Lifecycle -->|creation, streamed attachments, restart + reload| Router
+    Lifecycle -->|creation, streamed attachments, inventory restart + reload| Router
+    Lifecycle -->|"local connection restart: hostsvc.RuntimeRestarter, idle-checked"| Registry
     Server --> Recovery[internal/sessionrecovery<br/>interruption history + replacement fences]
     Recovery -->|owner-local lifecycle reads| Registry
     Recovery --> State
@@ -1222,7 +1223,10 @@ flowchart TD
   logs a throttled warning and `/restart-opencode` switches to the service.
   Platforms that own their runtime, such as platform connections, expose
   `hostsvc.RuntimeRestarter`, which that command uses for local sessions
-  instead of the host's managed inventory. Without configured credentials, `ocapi.Auth.WithRegisteredService` sends the
+  instead of the host's managed inventory. Unless a forced restart was
+  confirmed, the connection's host reads the outgoing server's own active turns
+  (`ocruntime.IdleReader`) inside the restart flight and returns
+  `hostsvc.ErrRuntimeBusy` on running or unknown activity. Without configured credentials, `ocapi.Auth.WithRegisteredService` sends the
   registration's endpoint its own password per request and every other server
   ocman's, so a late service is authenticated without rebuilding clients.
   The local Host probes the machine runtime at startup and every minute, with

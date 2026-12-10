@@ -830,17 +830,26 @@ func TestHandleSessionRestartOpencode_ForceNeedsConfirmationWhenBusy(t *testing.
 }
 
 // restartingPlatform owns its runtime, like a platform connection's OpenCode.
+// runtimeBusy refuses that many unchecked restarts, as the runtime itself
+// reports turns the browsing list may miss.
 type restartingPlatform struct {
 	*fakePlatform
-	restarted []string
+	restarted   []string
+	interrupted []bool
+	runtimeBusy int
 }
 
 func (p *restartingPlatform) HostServices() hostsvc.PlatformServices {
 	return hostsvc.PlatformServices{Restart: p}
 }
 
-func (p *restartingPlatform) RestartRuntime(_ context.Context, dir string) (*hostsvc.EnsureRuntimeResult, error) {
+func (p *restartingPlatform) RestartRuntime(_ context.Context, dir string, interrupt bool) (*hostsvc.EnsureRuntimeResult, error) {
+	if !interrupt && p.runtimeBusy > 0 {
+		p.runtimeBusy--
+		return nil, hostsvc.ErrRuntimeBusy
+	}
 	p.restarted = append(p.restarted, dir)
+	p.interrupted = append(p.interrupted, interrupt)
 	return &hostsvc.EnsureRuntimeResult{}, nil
 }
 
@@ -848,24 +857,30 @@ func (p *restartingPlatform) RestartRuntime(_ context.Context, dir string) (*hos
 // even hold a stale machine row; the restart must reach the connection.
 func TestHandleSessionRestartOpencode_RestartsConnectionRuntime(t *testing.T) {
 	for _, tc := range []struct {
-		name, query string
-		otherBusy   bool
-		wantRestart bool
-		wantBody    string
+		name, query   string
+		listedBusy    bool
+		runtimeBusy   int
+		otherBusy     bool
+		wantRestart   bool
+		wantInterrupt bool
+		wantBody      string
 	}{
 		{name: "idle connection", wantRestart: true, wantBody: `"restarted":1`},
 		{name: "other platform busy does not block", otherBusy: true, wantRestart: true, wantBody: `"restarted":1`},
-		{name: "busy connection needs confirmation", query: "?force=true", wantBody: "confirmationRequired"},
+		{name: "busy connection needs confirmation", query: "?force=true", listedBusy: true, wantBody: "confirmationRequired"},
+		{name: "unlisted runtime turn is awaited", runtimeBusy: 2, wantRestart: true, wantBody: `"restarted":1`},
+		{name: "unlisted runtime turn needs confirmation", query: "?force=true", runtimeBusy: 1, wantBody: `"busySessions":[]`},
+		{name: "confirmed force interrupts", query: "?force=true&confirmed=true", listedBusy: true, runtimeBusy: 1, wantRestart: true, wantInterrupt: true, wantBody: `"restarted":1`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, reg := newSessionsTestServer(t)
 			host := &restartTestHost{managed: []hostsvc.ManagedOpencode{{RepoRoot: "/stale", Machine: true}}}
 			srv.hostRouter = hostsvc.NewRouter(host)
 			status := db.StatusDone
-			if tc.query != "" {
+			if tc.listedBusy {
 				status = db.StatusBusy
 			}
-			connection := &restartingPlatform{fakePlatform: &fakePlatform{
+			connection := &restartingPlatform{runtimeBusy: tc.runtimeBusy, fakePlatform: &fakePlatform{
 				PlatformID:  "cnx_opencode",
 				SessionList: []db.Session{{ID: "s1", Directory: "/repo", Status: status}},
 				SessionFn: func(string) (*platforms.SessionDetail, error) {
@@ -888,6 +903,9 @@ func TestHandleSessionRestartOpencode_RestartsConnectionRuntime(t *testing.T) {
 			}
 			if got := len(connection.restarted) == 1 && connection.restarted[0] == "/repo"; got != tc.wantRestart {
 				t.Fatalf("connection restarted %v; want restart=%v", connection.restarted, tc.wantRestart)
+			}
+			if tc.wantRestart && connection.interrupted[0] != tc.wantInterrupt {
+				t.Fatalf("interrupt=%v; want %v", connection.interrupted[0], tc.wantInterrupt)
 			}
 		})
 	}
