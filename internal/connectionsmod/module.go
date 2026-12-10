@@ -24,6 +24,7 @@ func NewModule(d Deps) *Module { return &Module{d: d} }
 func (m *Module) Name() string { return "platform-connections" }
 func (m *Module) Routes(r module.Router) {
 	r.Handle("GET /api/platform-connections", m.list)
+	r.Handle("GET /api/platform-connections/startup", m.startup)
 	r.Local("POST /api/platform-connections/check", m.check)
 	r.Local("POST /api/platform-connections", m.save)
 	r.Local("PATCH /api/platform-connections/{id}", m.update)
@@ -103,6 +104,24 @@ func (m *Module) check(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, v)
+}
+
+func (m *Module) startup(w http.ResponseWriter, r *http.Request) {
+	h := m.owner(w, r)
+	if h == nil {
+		return
+	}
+	startup, ok := h.(hostsvc.ConnectionStartupHost)
+	if !ok {
+		writeError(w, platforms.ErrUnsupported)
+		return
+	}
+	pending, err := startup.PendingPlatformConnections(r.Context())
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, pending)
 }
 func (m *Module) save(w http.ResponseWriter, r *http.Request) {
 	h := m.owner(w, r)

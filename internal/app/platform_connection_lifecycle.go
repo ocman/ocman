@@ -58,13 +58,28 @@ func connectionLifecycle(factory connectionFactory, router *platformconnections.
 	for i, key := range keys {
 		adapters[string(key)] = native[i]
 	}
+	starting := func(c platformconnections.Connection) bool {
+		return c.Enabled && factory.reloadPending != nil && factory.reloadPending(c.ID) &&
+			(adapters[c.ID] == nil || router.AdmissionFenced(c.ID))
+	}
 	return hostsvc.ConnectionLifecycle{
+		Starting: starting,
 		Inspect: func(ctx context.Context, c platformconnections.Connection) (hostsvc.ConnectionCheck, error) {
 			result := hostsvc.ConnectionCheck{Status: "unchecked", Directory: c.Directory, Checks: []hostsvc.ConnectionCheckItem{}}
+			if starting(c) {
+				result.Status = hostsvc.ConnectionStarting
+				result.Instructions = "Ocman will start this connection when active work on the owning machine finishes."
+				return result, nil
+			}
 			if c.Enabled && adapters[c.ID] == nil {
 				// Probing an unbound account cannot make it ready. In particular,
 				// polling must not launch an OpenCode inspection runtime while waiting.
 				result.Status, result.Instructions = factory.unboundConnection(c)
+				return result, nil
+			}
+			if c.Enabled && router.AdmissionFenced(c.ID) {
+				result.Status = "error"
+				result.Instructions = "This connection is not accepting new sessions. If it stays unavailable, disable it and enable it again."
 				return result, nil
 			}
 			result.Command = factory.loginCommand(c)
@@ -156,9 +171,6 @@ func connectionLifecycle(factory connectionFactory, router *platformconnections.
 }
 
 func (f connectionFactory) unboundConnection(c platformconnections.Connection) (status, instructions string) {
-	if f.reloadPending != nil && f.reloadPending(c.ID) {
-		return hostsvc.ConnectionStarting, "Ocman will start this connection when active work on the owning machine finishes."
-	}
 	if err := f.buildErrors[c.ID]; err != nil {
 		return "error", "This connection could not start: " + err.Error() + ". Fix the cause on the owning machine, then restart Ocman."
 	}

@@ -18,6 +18,14 @@ type connectionLease struct {
 	idle     chan struct{}
 }
 
+// AdmissionFenced reports whether the current generation has detached the connection.
+func (r *Router) AdmissionFenced(id string) bool {
+	r.lifecycle.mu.Lock()
+	defer r.lifecycle.mu.Unlock()
+	e := r.lifecycle.entries[id]
+	return e != nil && e.fenced
+}
+
 func (l *connectionLifecycle) entry(id string) *connectionLease {
 	if l.entries == nil {
 		l.entries = make(map[string]*connectionLease)

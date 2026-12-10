@@ -8,6 +8,7 @@ import (
 )
 
 var _ hostsvc.ConnectionHost = (*remoteHost)(nil)
+var _ hostsvc.ConnectionStartupHost = (*remoteHost)(nil)
 
 type connectionOperation struct {
 	Action   string
@@ -25,6 +26,9 @@ type connectionCheckResult struct {
 
 func (h *remoteHost) InventoryPlatformConnections(ctx context.Context) (hostsvc.ConnectionInventory, error) {
 	return hostCall[hostsvc.ConnectionInventory](ctx, h.conn, "PlatformConnections", connectionOperation{Action: "list"})
+}
+func (h *remoteHost) PendingPlatformConnections(ctx context.Context) ([]string, error) {
+	return hostCall[[]string](ctx, h.conn, "PlatformConnections", connectionOperation{Action: "startup"})
 }
 func (h *remoteHost) CheckPlatformConnection(ctx context.Context, req hostsvc.ConnectionCheckRequest) (hostsvc.ConnectionCheck, error) {
 	result, err := hostCall[connectionCheckResult](ctx, h.conn, "PlatformConnections", connectionOperation{Action: "check", Check: req})

@@ -19,23 +19,57 @@ afterEach(() => { vi.unstubAllGlobals(); queryClient.clear(); });
 describe('owner connection settings', () => {
   it('updates a starting connection through an owner reload without another click', async () => {
     const connection = { id: 'cnx_work', kind: 'codex', name: 'Work', configuration: 'existing', directory: '/owner/default', enabled: true, isDefault: false, status: 'starting' };
+    let startupReads = 0;
+    let inventoryReads = 0;
+    let ready = false;
     const fetch = vi.fn(async (url: string) => {
+      if (url === '/api/platform-connections/startup?remoteId=box') {
+        startupReads++;
+        if (startupReads === 1) return new Response('Owner offline', { status: 503 });
+        return json(ready ? [] : [connection.id]);
+      }
       expect(url).toBe('/api/platform-connections?remoteId=box');
-      return json({ ...inventory, connections: [connection] });
+      inventoryReads++;
+      return json({ ...inventory, connections: [{ ...connection, status: ready ? 'ready' : 'starting' }] });
     });
-    fetch.mockResolvedValueOnce(json({ ...inventory, connections: [connection] }));
-    fetch.mockResolvedValueOnce(new Response('Owner offline', { status: 503 }));
     vi.stubGlobal('fetch', fetch);
     mount('box');
 
     expect(await screen.findByText('Starting…')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Set default' })).toBeDisabled();
-    connection.status = 'ready';
-    await screen.findByText('Owner offline', {}, { timeout: 3500 });
+    await waitFor(() => expect(startupReads).toBeGreaterThanOrEqual(2), { timeout: 3500 });
+    expect(inventoryReads).toBe(1);
     expect(screen.getByText('Starting…')).toBeVisible();
+    ready = true;
     await screen.findByText('Ready', {}, { timeout: 3500 });
+    expect(inventoryReads).toBe(2);
     expect(screen.getByRole('button', { name: 'Set default' })).toBeEnabled();
   }, 10_000);
+
+  it('recovers when the first inventory refresh after enabling is interrupted', async () => {
+    const connection = { id: 'cnx_work', kind: 'codex', name: 'Work', configuration: 'existing', directory: '/owner/default', isDefault: false, status: 'ready' };
+    let enabled = false;
+    let disconnected = false;
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') {
+        enabled = true;
+        disconnected = true;
+        return json({ saved: true });
+      }
+      if (url.includes('/startup')) return json([]);
+      if (disconnected) {
+        disconnected = false;
+        return new Response('Owner offline', { status: 503 });
+      }
+      return json({ ...inventory, connections: [{ ...connection, enabled }] });
+    });
+    vi.stubGlobal('fetch', fetch);
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: 'Enable Work' }));
+    expect(await screen.findByText('Ready')).toBeVisible();
+    expect(fetch).toHaveBeenCalledWith('/api/platform-connections/startup?remoteId=local', expect.anything());
+    expect(screen.queryByText('Owner offline')).not.toBeInTheDocument();
+  });
 
   it('renames, sets the default, toggles intent and removes only the explicitly selected account', async () => {
     const connection = { id: 'cnx_work', kind: 'codex', name: 'Work', configuration: 'existing', directory: '/owner/default', enabled: true, isDefault: false, status: 'ready' };

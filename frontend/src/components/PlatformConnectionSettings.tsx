@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { apiFetch, fetchJSON, raiseForUnauthorized, readJSON, throwForStatus } from '../lib/api.requests';
+import { APIError, apiFetch, fetchJSON, raiseForUnauthorized, readJSON, throwForStatus } from '../lib/api.requests';
 import type { ConnectionCheck, ConnectionInput, ConnectionPlatform, PlatformConnection } from '../lib/platformConnections';
 import { readConnectionSetup, writeConnectionSetup } from '../lib/connectionSetupReceipt';
 import { PlatformConnections } from './PlatformConnections';
@@ -40,19 +40,39 @@ export function OwnerConnectionSettings({ owner }: { owner: string }) {
       return next;
     },
     retry: false,
-    refetchInterval: ({ state }) => {
-      if (state.data?.connections.some(row => row.enabled && row.status === 'starting')) return 2_000;
-      // The reload can interrupt even the first refresh after Save or Enable.
-      return state.data && state.status === 'error' ? 5_000 : false;
-    },
   }, queryClient);
   const inventory = query.data;
+  const [recoveringActivation, setRecoveringActivation] = useState(false);
+  const starting = inventory?.connections.filter(row => row.enabled && row.status === 'starting').map(row => row.id) ?? [];
+  const trackingStartup = recoveringActivation || starting.length > 0;
+  const startup = useQuery({
+    queryKey: ['platform-connection-startup', owner, starting, recoveringActivation],
+    enabled: trackingStartup,
+    queryFn: async ({ signal }) => {
+      const pending = await fetchJSON<string[]>(url('/startup'), signal).catch((err: unknown): string[] => {
+        // An older owner cannot report pending IDs. Recover the interrupted
+        // inventory read once; older owners never return Starting rows.
+        if (recoveringActivation && starting.length === 0 && err instanceof APIError && [400, 404, 501].includes(err.status)) return [];
+        throw err;
+      });
+      if (recoveringActivation || starting.some(id => !pending.includes(id))) {
+        await query.refetch({ cancelRefetch: false, throwOnError: true });
+        setRecoveringActivation(false);
+      }
+      return pending;
+    },
+    retry: 3,
+    retryDelay: attempt => Math.min(1_000 * 2 ** attempt, 8_000),
+    refetchInterval: ({ state }) => state.status === 'error' ? 15_000 : 2_000,
+  }, queryClient);
   const [actionError, setError] = useState('');
-  const error = actionError || (query.error instanceof Error ? query.error.message : '');
+  const refreshError = query.error ?? (trackingStartup ? startup.error : null);
+  const error = actionError || (refreshError instanceof Error ? refreshError.message : '');
   const [receipt, setReceipt] = useState(() => readConnectionSetup(owner));
-  async function load() {
+  async function load(activation = false) {
     setError('');
-    await query.refetch();
+    const result = await query.refetch();
+    if (result.isSuccess || activation) setRecoveringActivation(result.isError);
     await queryClient.invalidateQueries({ queryKey: ['capabilities'] });
   }
 
@@ -93,7 +113,10 @@ export function OwnerConnectionSettings({ owner }: { owner: string }) {
     if (result.status === 'starting') void query.refetch();
     return result;
   }
-  async function update(id: string, body: unknown) { await request(`/${encodeURIComponent(id)}`, 'PATCH', body); await load(); }
+  async function update(id: string, body: { enabled: boolean } | { default: true }) {
+    await request(`/${encodeURIComponent(id)}`, 'PATCH', body);
+    await load('enabled' in body && body.enabled);
+  }
   async function save(input: ConnectionInput, id?: string) {
     if (id) {
       await request(`/${encodeURIComponent(id)}`, 'PATCH', { name: input.name });
@@ -104,7 +127,7 @@ export function OwnerConnectionSettings({ owner }: { owner: string }) {
       await request('', 'POST', { reservationId, name: input.name, enabled: input.enabled });
       remember();
     }
-    await load();
+    await load(input.enabled);
   }
   if (!inventory) return error ? <PageState compact error title="Platform connections unavailable" description={error} onRetry={() => { void load(); }} /> : <LoadingState>Loading platform connections…</LoadingState>;
   if (!inventory.supported) return owner === 'local' ? <PlatformSettings /> : <PageState compact title="Connections unavailable" description="This owner does not support named platform connections." />;
@@ -113,6 +136,6 @@ export function OwnerConnectionSettings({ owner }: { owner: string }) {
     onRetry={() => { void load(); }} onCheck={check} onSave={save}
     onEnabledChange={(id, enabled) => update(id, { enabled })} onDefault={id => update(id, { default: true })}
     onRemove={async id => { await request(`/${encodeURIComponent(id)}`, 'DELETE'); await load(); }}
-    onSkip={() => { void request('/onboarding', 'POST').then(load).catch(err => setError(String(err))); }}
+    onSkip={() => { void request('/onboarding', 'POST').then(() => load()).catch(err => setError(String(err))); }}
     onContinue={() => { void request('/onboarding', 'POST').then(async () => { await load(); openProjectPalette(); }).catch(err => setError(String(err))); }} />;
 }

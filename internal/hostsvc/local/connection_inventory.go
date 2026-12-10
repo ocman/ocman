@@ -15,6 +15,24 @@ import (
 )
 
 var _ hostsvc.ConnectionHost = (*Host)(nil)
+var _ hostsvc.ConnectionStartupHost = (*Host)(nil)
+
+func (h *Host) PendingPlatformConnections(ctx context.Context) ([]string, error) {
+	if h.deps.ConnectionStore == nil || h.deps.ConnectionLifecycle.Starting == nil {
+		return nil, platforms.ErrUnsupported
+	}
+	collection, err := h.deps.ConnectionStore.Read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pending := []string{}
+	for _, c := range collection.Connections {
+		if h.deps.ConnectionLifecycle.Starting(c) {
+			pending = append(pending, c.ID)
+		}
+	}
+	return pending, nil
+}
 
 func (h *Host) inspectConnection(ctx context.Context, c platformconnections.Connection) (hostsvc.ConnectionCheck, error) {
 	if h.deps.ConnectionLifecycle.Inspect == nil {

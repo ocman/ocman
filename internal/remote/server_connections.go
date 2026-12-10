@@ -34,6 +34,12 @@ func (s *Server) PlatformConnections(ctx context.Context, req *pb.CallReq) (resp
 	switch op.Action {
 	case "list":
 		return jsonResp(h.InventoryPlatformConnections(ctx))
+	case "startup":
+		startup, ok := h.(hostsvc.ConnectionStartupHost)
+		if !ok {
+			return nil, status.Error(codes.Unimplemented, "connection startup unsupported")
+		}
+		return jsonResp(startup.PendingPlatformConnections(ctx))
 	case "check":
 		check, err := h.CheckPlatformConnection(ctx, op.Check)
 		if err != nil && check.ReservationID == "" {

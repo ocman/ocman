@@ -12,7 +12,7 @@ can use the same project without sharing execution state.
 ```mermaid
 flowchart LR
     Browser[Settings, routines, Factory, plugins and composer] --> Owner[Explicit owner resolution]
-    Browser -->|refresh inventory while starting| Owner
+    Browser -->|poll pending activation IDs| Owner
     Owner --> Setup[ConnectionHost setup and inspection]
     Setup --> Store[(Owner state.db: connections,<br/>receipts and source bindings)]
     Owner -->|account-scoped catalogs and session operations| Sessions[Shared session service]
@@ -104,9 +104,11 @@ registering two accounts does not duplicate their histories across both entries.
 Activation requests safe composition reload because ingestion sources are fixed
 for a running generation. Activation is idempotent; a failure retains the saved
 identity and receipt rather than allocating another connection on retry.
-The owner reports `starting` for an enabled, unbound connection awaiting reload.
-Settings refreshes that owner's inventory during startup. Failed builds keep
-their diagnostics, and `starting` never qualifies a connection for new work.
+The owner reports `starting` for an enabled connection awaiting reload if its
+adapter is missing or still fenced after a disable. Settings polls that owner's
+`GET /api/platform-connections/startup` for pending IDs without probing native
+accounts, then refreshes inventory when an activation leaves that set. Failed
+builds keep their diagnostics, and `starting` never qualifies for new work.
 
 ## Startup compatibility
 

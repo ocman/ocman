@@ -71,10 +71,16 @@ type ConnectionHost interface {
 	CompletePlatformConnectionOnboarding(context.Context) error
 }
 
+// ConnectionStartupHost reports pending activation without native account inspection.
+type ConnectionStartupHost interface {
+	PendingPlatformConnections(context.Context) ([]string, error)
+}
+
 // Nil inspection is unchecked; nil detach refuses removal. Detach must close
 // admission and drain before invoking remove, restoring admission on failure.
 type ConnectionLifecycle struct {
-	Inspect func(context.Context, platformconnections.Connection) (ConnectionCheck, error)
+	Inspect  func(context.Context, platformconnections.Connection) (ConnectionCheck, error)
+	Starting func(platformconnections.Connection) bool
 	// Activate publishes this exact saved configuration. It must be idempotent.
 	// Failure leaves the saved identity intact so retry never allocates a sibling.
 	Activate func(context.Context, platformconnections.Connection) error

@@ -28,6 +28,10 @@ func (o *operationOwner) InventoryPlatformConnections(context.Context) (hostsvc.
 	o.operation = "list"
 	return hostsvc.ConnectionInventory{Supported: true, Connections: []hostsvc.ConnectionView{{ID: "cnx_work", Kind: "codex"}}}, o.err
 }
+func (o *operationOwner) PendingPlatformConnections(context.Context) ([]string, error) {
+	o.operation = "startup"
+	return []string{"cnx_work"}, o.err
+}
 func (o *operationOwner) CheckPlatformConnection(_ context.Context, r hostsvc.ConnectionCheckRequest) (hostsvc.ConnectionCheck, error) {
 	o.operation, o.check = "check", r
 	return hostsvc.ConnectionCheck{Status: "sign-in-required"}, o.err
@@ -55,6 +59,7 @@ func (o *operationOwner) CompletePlatformConnectionOnboarding(context.Context) e
 
 var connectionOperations = []struct{ operation, method, path, body, response string }{
 	{"list", "GET", "/api/platform-connections", "", `"cnx_work"`},
+	{"startup", "GET", "/api/platform-connections/startup", "", `["cnx_work"]`},
 	{"check", "POST", "/api/platform-connections/check", `{"kind":"codex","reservationId":"stp_work"}`, `"sign-in-required"`},
 	{"save", "POST", "/api/platform-connections", `{"reservationId":"stp_work","name":"Work","enabled":true}`, `"saved":true`},
 	{"update", "PATCH", "/api/platform-connections/cnx_work", `{"id":"cnx_untrusted","default":true}`, `"saved":true`},

@@ -152,6 +152,30 @@ func TestConnectionInventoryDoesNotInferReadiness(t *testing.T) {
 	}
 }
 
+func TestPendingPlatformConnectionsDoesNotInspectNativeAccounts(t *testing.T) {
+	h, store := connectionHost(t)
+	var pendingID string
+	for _, name := range []string{"Work", "Disabled"} {
+		enabled := name == "Work"
+		c, err := store.Create(t.Context(), platformconnections.Input{Kind: "opencode", Name: name, Configuration: "isolated", Directory: t.TempDir(), Enabled: enabled})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if enabled {
+			pendingID = c.ID
+		}
+	}
+	h.deps.ConnectionLifecycle.Starting = func(c platformconnections.Connection) bool { return c.ID == pendingID }
+	h.deps.ConnectionLifecycle.Inspect = func(context.Context, platformconnections.Connection) (hostsvc.ConnectionCheck, error) {
+		t.Fatal("startup poll invoked native inspection")
+		return hostsvc.ConnectionCheck{}, nil
+	}
+	ids, err := h.PendingPlatformConnections(t.Context())
+	if err != nil || len(ids) != 1 || ids[0] != pendingID {
+		t.Fatalf("pending IDs: %v, %v", ids, err)
+	}
+}
+
 func TestConnectionRemovalRequiresSuccessfulDrain(t *testing.T) {
 	h, store := connectionHost(t)
 	r, _ := h.PreparePlatformConnection(t.Context(), hostsvc.ConnectionSetupRequest{Kind: "codex", Configuration: "existing"})

@@ -74,6 +74,41 @@ func TestConnectionLifecycleNativeDrainCancellationRestoresAdmission(t *testing.
 	}
 }
 
+func TestReenabledConnectionReportsStartingWhileItsOldAdapterIsFenced(t *testing.T) {
+	core := statetest.Open(t, platformconnections.Schema)
+	store := platformconnections.New(core)
+	ctx := t.Context()
+	if _, err := store.Initialize(ctx, platformconnections.Seed{}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := store.Create(ctx, platformconnections.Input{Kind: "claudecode", Name: "Work", Configuration: "isolated", Directory: t.TempDir(), Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &lifecycleNative{Fake: &platformtest.Fake{PlatformID: "claudecode"}, inspection: platforms.ConnectionInspection{Ready: true}}
+	router := platformconnections.NewRouter(store)
+	if err := router.Bind(ctx, c.ID, p); err != nil {
+		t.Fatal(err)
+	}
+	f := connectionFactory{state: core, reloadPending: func(id string) bool { return id == c.ID }}
+	lifecycle := connectionLifecycle(f, router, []platforms.ID{platforms.ID(c.ID)}, []platforms.Integration{p})
+	if check, err := lifecycle.Inspect(ctx, c); err != nil || check.Status != "ready" {
+		t.Fatalf("unfenced adapter lost readiness: %+v %v", check, err)
+	}
+	if err := lifecycle.Detach(ctx, c, func() error { return store.SetEnabled(ctx, c.ID, false) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetEnabled(ctx, c.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := router.Begin(ctx, c.ID); !errors.Is(err, platformconnections.ErrUnavailable) {
+		t.Fatalf("expected old adapter to remain fenced: %v", err)
+	}
+	if check, err := lifecycle.Inspect(ctx, c); err != nil || check.Status != "starting" {
+		t.Fatalf("fenced adapter advertised readiness before reload: %+v %v", check, err)
+	}
+}
+
 func TestConnectionLifecycleInspectionUsesNativeAccountNotAvailability(t *testing.T) {
 	core := statetest.Open(t, platformconnections.Schema)
 	c := platformconnections.Connection{ID: "cnx_test", Kind: "claudecode", Directory: t.TempDir()}
