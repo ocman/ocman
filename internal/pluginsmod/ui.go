@@ -73,14 +73,9 @@ func pluginUIDeclarations(registrations []state.PluginRegistration) []listedPlug
 }
 
 func (m *Module) handlePluginUIs(w http.ResponseWriter, r *http.Request) {
-	response := m.RouteOperation(r.Context(), uiOwner, remote.PluginRequest{Operation: "catalog"})
-	if response.Error != nil {
-		writePluginResponse(w, response)
-		return
-	}
-	var registrations []state.PluginRegistration
-	if json.Unmarshal(response.Value, &registrations) != nil {
-		writePluginResponse(w, pluginResponse(nil, plugins.ErrUnavailable))
+	registrations, err := m.pluginDeclarations(r.Context(), uiOwner)
+	if err != nil {
+		writePluginResponse(w, pluginResponse(nil, err))
 		return
 	}
 	writePluginResponse(w, pluginResponse(pluginUIDeclarations(registrations), nil))

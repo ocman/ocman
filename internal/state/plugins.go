@@ -7,12 +7,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
 	plugins "github.com/ocman/ocman/sdk/protocol"
+	log "github.com/sirupsen/logrus"
 )
 
 var (
@@ -326,6 +328,37 @@ func (d *DB) ListPlugins(ctx context.Context) ([]PluginRegistration, error) {
 			return nil, err
 		}
 		out = append(out, p)
+	}
+	return out, nil
+}
+
+// ListPluginDeclarations returns only the registration fields needed for UI
+// discovery. It never waits on the plugin lifecycle or reads secret files.
+func (d *DB) ListPluginDeclarations(ctx context.Context) ([]PluginRegistration, error) {
+	rows, err := d.reader().QueryContext(ctx, `SELECT id, description_json, grants_json, health_json
+		FROM plugin_registration WHERE enabled=1 AND removed=0 ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("query plugin declarations: %w", err)
+	}
+	defer rows.Close()
+	out := []PluginRegistration{}
+	for rows.Next() {
+		var id, description, grants, health string
+		if err := rows.Scan(&id, &description, &grants, &health); err != nil {
+			return nil, fmt.Errorf("scan plugin declarations: %w", err)
+		}
+		p := PluginRegistration{Enabled: true}
+		var status struct{ Status string }
+		if json.Unmarshal([]byte(description), &p.Description) != nil || p.Description.ID != id ||
+			json.Unmarshal([]byte(grants), &p.Grants) != nil || json.Unmarshal([]byte(health), &status) != nil {
+			log.WithError(ErrPluginState).WithField("plugin_id", id).Warn("skipping invalid plugin declaration")
+			continue
+		}
+		p.Health.Status = status.Status
+		out = append(out, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read plugin declarations: %w", err)
 	}
 	return out, nil
 }

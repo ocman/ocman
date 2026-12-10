@@ -973,9 +973,10 @@ by the hub. The optional `icon` is the plugin's own declared icon descriptor so
 pane headers and tabs can identify the owning plugin with the same glyph
 navigation renders.
 
-Discovery projects pane declarations from the owner's existing `catalog`
-operation. Older protocol-7 owners therefore contribute no panes without
-breaking plugin management or displaying a false owner-disconnection error.
+Discovery requests only declaration metadata from the owner's existing `catalog`
+operation (`read: true`). This mode omits malformed registrations without
+hiding valid ones. Older owners can ignore the flag and return their full
+catalog; the hub still projects pane declarations and bounds the owner request.
 
 Read authorization is checked against the current registration while admitting
 the call under the lifecycle lock, and checked again before returning results.

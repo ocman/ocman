@@ -112,6 +112,9 @@ func (m *Module) localPluginOperation(ctx context.Context, req remote.PluginRequ
 		if m.store == nil {
 			return pluginResponse(nil, plugins.ErrUnavailable)
 		}
+		if req.Operation == "catalog" && req.Read {
+			return pluginResponse(m.readPluginDeclarations(ctx))
+		}
 		if req.Operation == "rescan" {
 			if _, err := m.RescanPlugins(ctx); err != nil {
 				return pluginResponse(nil, err)

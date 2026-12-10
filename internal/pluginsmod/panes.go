@@ -4,9 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"time"
-
 	"net/http"
+	"time"
 
 	"github.com/ocman/ocman/internal/remote"
 	"github.com/ocman/ocman/internal/state"
@@ -28,15 +27,8 @@ func (m *Module) handlePluginPanes(w http.ResponseWriter, r *http.Request) {
 		writePluginResponse(w, pluginResponse(nil, plugins.ErrInvalidMessage))
 		return
 	}
-	// Catalog is supported by older protocol-7 owners; their descriptions simply
-	// have no pane declarations. Discovery must not require a new RPC envelope.
-	response := m.RouteOperation(r.Context(), owner, remote.PluginRequest{Operation: "catalog"})
-	if response.Error != nil {
-		writePluginResponse(w, response)
-		return
-	}
-	var registrations []state.PluginRegistration
-	if err := json.Unmarshal(response.Value, &registrations); err != nil {
+	registrations, err := m.pluginDeclarations(r.Context(), owner)
+	if err != nil {
 		writePluginResponse(w, pluginResponse(nil, err))
 		return
 	}
