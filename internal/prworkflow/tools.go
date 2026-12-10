@@ -38,7 +38,7 @@ func (m *Module) Tools() []server.ServerTool {
 		mcplib.WithString("sha"), mcplib.WithString("state"), mcplib.WithString("mine"),
 		mcplib.WithNumber("page"), mcplib.WithBoolean("refresh"),
 		mcplib.WithString("mode"), mcplib.WithString("task"),
-		mcplib.WithBoolean("detail", mcplib.Description("linked only: return full saved PR metadata instead of the compact default."))),
+		mcplib.WithBoolean("detail", mcplib.Description("linked only: return full PR metadata instead of the compact default."))),
 		Handler: func(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 			req, err := m.lookupToolSession(ctx, req)
 			if err != nil {

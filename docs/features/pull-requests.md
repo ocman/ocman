@@ -150,7 +150,9 @@ The `pull_requests` tool exposes these workflows to local agents. Start with
   and `repo` from the saved link returned by `link` or `linked`. `linked` returns
   a compact entry per PR (`number`, `title`, `state`, `url`, `remote`, `watching` and any
   `lastError`). Optional `number`, `host` and `repo` filter it to matching PRs;
-  `detail: true` returns the full saved metadata.
+  `detail: true` returns the full metadata. For remote sessions, the hub asks the
+  owner for the saved links and refreshes PR metadata with the hub's forge
+  credentials. If the forge read fails, Ocman returns the saved metadata instead.
 - `feedback`, `checks_prompt`, `conflicts_prompt` return unsent task prompts.
   Supply the session identifiers, `host`, `repo` and `number`.
 
@@ -199,7 +201,7 @@ flowchart LR
     Workflow --> Links[(PR links and watch snapshots)]
     Links -->|unfinished task counts| UI
     Workflow -->|session invalidation: local SSE or owner gRPC to hub SSE| UI
-    Workflow -->|owner check; checkout upstream when needed| Host[Owning Host]
+    Workflow -->|remote saved links; owner checks and checkout operations| Host[Owning Host]
     Workflow -->|cached metadata and checks; selective feedback| Forge[GitHub or Forgejo API]
     Workflow -->|confirmed merge: fresh checks, expected head, forge default| Forge
     Setup --> Forge

@@ -115,7 +115,7 @@ func TestOwnerWorkflowHasSameLocalAndRemoteActions(t *testing.T) {
 	owner.f.checks = forge.CIStatus{State: forge.CIStateFailure, Checks: []forge.Check{{Name: "tests", State: forge.CIStateFailure}}}
 	hub.m.sweep(t.Context())
 	owner.m.sweep(t.Context())
-	if len(hub.sent) != 0 || hub.f.reads != 0 || len(owner.sent) != 1 {
+	if len(hub.sent) != 0 || hub.f.reads != 1 || len(owner.sent) != 1 {
 		t.Fatalf("hub reads=%d sends=%v owner sends=%v", hub.f.reads, hub.sent, owner.sent)
 	}
 	bridge.err = platforms.ErrRemoteOffline
@@ -130,6 +130,43 @@ func TestOwnerWorkflowHasSameLocalAndRemoteActions(t *testing.T) {
 	if err != nil || len(links) != 0 {
 		t.Fatalf("unlink: %+v %v", links, err)
 	}
+}
+
+func TestRemoteLinkedPRListUsesHubForge(t *testing.T) {
+	hub, owner, bridge := bridgeFixtures(t)
+	hub.link(t)
+	hub.watch(t)
+	saved := ownerLink(t, owner)
+	owner.m.d.ResolveForge = func(forge.Remote) (forge.Forge, bool) {
+		t.Error("remote list tried to resolve the forge on the session owner")
+		return nil, false
+	}
+	hub.f.pr.Title = "Live title from hub"
+	const path = "pull-requests?platform=r-box:opencode&host=github.com&repo=team/repo&number=42"
+	read := func(query, title string, unavailable bool) {
+		t.Helper()
+		w := hub.request(t, query, "", http.StatusOK)
+		var result struct{ PullRequests []Link }
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || len(result.PullRequests) != 1 {
+			t.Fatalf("expected one linked PR, got %s (%v)", w.Body, err)
+		}
+		l := result.PullRequests[0]
+		if l.Platform != "r-box:opencode" || l.RemoteID != "box" || !l.Watching || l.PR.Title != title || l.MetadataUnavailable != unavailable {
+			t.Fatalf("unexpected linked PR: %+v", l)
+		}
+	}
+	read(path+"&background=true", saved.PR.Title, false)
+	if hub.f.reads != 0 {
+		t.Fatal("background read consulted the hub forge")
+	}
+	read(path+"&refresh=1", hub.f.pr.Title, false)
+	hub.m.d.ResolveForge = func(forge.Remote) (forge.Forge, bool) { return nil, false }
+	read(path, saved.PR.Title, true)
+	if l := ownerLink(t, owner); !l.Watching || l.PR.Title != saved.PR.Title {
+		t.Fatalf("metadata read changed the owner's saved link: %+v", l)
+	}
+	bridge.err = platforms.ErrRemoteOffline
+	hub.request(t, path, "", http.StatusServiceUnavailable)
 }
 
 func TestLegacyWatchTransferPreservesProgressAndDoesNotPollOnHub(t *testing.T) {

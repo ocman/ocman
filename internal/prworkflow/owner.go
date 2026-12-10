@@ -61,7 +61,14 @@ func (m *Module) forward(w http.ResponseWriter, r *http.Request, t Target, opera
 		http.Error(w, "Could not transfer PR state to its owner", http.StatusServiceUnavailable)
 		return true
 	}
-	response, err := owner.PullRequestOperation(r.Context(), platforms.PullRequestRequest{Operation: operation, SessionID: t.SessionID, Query: r.URL.Query(), Body: body})
+	query := r.URL.Query()
+	readMetadata := operation == "list" && !savedLinksRequested(query)
+	if readMetadata {
+		// Only the owner can answer which PRs are linked. The hub already has
+		// forge clients and can refresh those PRs without touching the watch.
+		query.Set("snapshot", "true")
+	}
+	response, err := owner.PullRequestOperation(r.Context(), platforms.PullRequestRequest{Operation: operation, SessionID: t.SessionID, Query: query, Body: body})
 	if err != nil {
 		http.Error(w, "PR workflow owner unavailable", http.StatusServiceUnavailable)
 		return true
@@ -77,12 +84,18 @@ func (m *Module) forward(w http.ResponseWriter, r *http.Request, t Target, opera
 			var result struct {
 				PullRequests []Link `json:"pullRequests"`
 			}
-			if json.Unmarshal(response.Body, &result) == nil {
-				for i := range result.PullRequests {
-					result.PullRequests[i].Platform, result.PullRequests[i].RemoteID = t.Platform, t.RemoteID
-				}
-				response.Body, _ = json.Marshal(result)
+			if json.Unmarshal(response.Body, &result) != nil || result.PullRequests == nil {
+				http.Error(w, "Could not read linked PRs from the session owner", http.StatusBadGateway)
+				return true
 			}
+			for i := range result.PullRequests {
+				result.PullRequests[i].Platform, result.PullRequests[i].RemoteID = t.Platform, t.RemoteID
+			}
+			if readMetadata {
+				m.refreshRemoteMetadata(r.Context(), query, result.PullRequests, refreshRequested(query))
+			}
+			httpx.WriteJSON(w, result)
+			return true
 		case "change":
 			var link Link
 			if json.Unmarshal(response.Body, &link) == nil {

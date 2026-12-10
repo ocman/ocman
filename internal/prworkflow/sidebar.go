@@ -38,6 +38,10 @@ func (l *Link) markMetadataUnavailable() {
 	}
 }
 
+func savedLinksRequested(q url.Values) bool {
+	return q.Get("background") == "true" || q.Get("snapshot") == "true"
+}
+
 func (m *Module) writeSavedLinks(w http.ResponseWriter, r *http.Request, t Target) {
 	links, err := m.links(r.Context(), t.Platform, t.SessionID)
 	if err != nil {
@@ -93,10 +97,19 @@ func (m *Module) listRemoteSidebar(w http.ResponseWriter, r *http.Request, t Tar
 	if !refresh {
 		links = limitSidebarMetadata(links, q)
 	}
-	ctx, cancel := context.WithTimeout(prMetadataContext(r.Context(), q, refresh), 10*time.Second)
+	m.refreshRemoteMetadata(r.Context(), q, links, refresh)
+	httpx.WriteJSON(w, map[string]any{"pullRequests": links})
+}
+
+func (m *Module) refreshRemoteMetadata(ctx context.Context, q url.Values, links []Link, refresh bool) {
+	ctx, cancel := context.WithTimeout(prMetadataContext(ctx, q, refresh), 10*time.Second)
 	defer cancel()
 	for i := range links {
 		l := &links[i]
+		if l.Number <= 0 || !forge.ValidRepo(l.Remote.Repo) {
+			l.markMetadataUnavailable()
+			continue
+		}
 		if f, ok := m.d.ResolveForge(l.Remote); ok {
 			if pr, err := f.LookupPR(ctx, l.Remote.Repo, l.Number); err == nil {
 				l.PR = pr
@@ -105,7 +118,6 @@ func (m *Module) listRemoteSidebar(w http.ResponseWriter, r *http.Request, t Tar
 		}
 		l.markMetadataUnavailable()
 	}
-	httpx.WriteJSON(w, map[string]any{"pullRequests": links})
 }
 
 func (m *Module) sidebarLinksOperation(w http.ResponseWriter, r *http.Request, platform string) {

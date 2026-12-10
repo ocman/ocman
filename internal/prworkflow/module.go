@@ -77,7 +77,7 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 	}
 	// Passive reads use durable state without waiting for the workflow mutex
 	// or contacting a forge.
-	if q.Get("background") == "true" || q.Get("snapshot") == "true" {
+	if savedLinksRequested(q) {
 		m.writeSavedLinks(w, r, t)
 		return
 	}
