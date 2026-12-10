@@ -7,14 +7,25 @@ import { LoadingState } from './LoadingState';
 import { PreviewImage } from './ImagePreview';
 import { InlineVideo } from './InlineVideo';
 import { readStorage, writeStorage } from '../lib/storage';
+import { lazyComponent } from './lazyComponent';
+import { MAX_STL_BYTES } from './model-preview/limits';
 import styles from './ArtifactPreview.module.css';
+
+const StlViewer = lazyComponent(() => import('./model-preview/StlViewer').then(m => m.StlViewer), 'Loading 3D viewer…', 'stl-preview');
 
 /**
  * Inline preview of one artifact file; renders nothing for unsupported types.
  * interactiveUrl, when given, lets the user opt an HTML file into running its
  * scripts (see HtmlPreview); shared views never pass it.
  */
-export function ArtifactPreview({ item, interactiveUrl }: { item: ArtifactItem; interactiveUrl?: string }) {
+export function ArtifactPreview({ item, interactiveUrl, allow3D }: { item: ArtifactItem; interactiveUrl?: string; allow3D?: boolean }) {
+  if (allow3D && item.url && item.name && /\.stl$/i.test(item.name)) {
+    return <StlPreview key={item.url} url={item.url} name={item.name} size={item.size} />;
+  }
+  return <StandardArtifactPreview item={item} interactiveUrl={interactiveUrl} />;
+}
+
+function StandardArtifactPreview({ item, interactiveUrl }: { item: ArtifactItem; interactiveUrl?: string }) {
   const kind = previewKind(item);
   const [loaded, setLoaded] = useState<{ url: string; text?: string; error?: boolean }>();
   const current = loaded?.url === item.url ? loaded : undefined;
@@ -39,6 +50,15 @@ export function ArtifactPreview({ item, interactiveUrl }: { item: ArtifactItem; 
   if (text === undefined) return <LoadingState>Loading preview…</LoadingState>;
   if (kind === 'markdown') return <div className={`${styles.markdown} oc-md`} data-testid="artifact-preview-markdown"><MarkdownContent text={text} /></div>;
   return <pre className={styles.text} data-testid="artifact-preview-text">{text}</pre>;
+}
+
+function StlPreview({ url, name, size }: { url: string; name: string; size?: number }) {
+  const [open, setOpen] = useState(false);
+  if ((size ?? 0) > MAX_STL_BYTES) return <InlineAlert>STL exceeds the 16 MiB preview limit. Download it to view it.</InlineAlert>;
+  return <>
+    <Button size="small" onClick={() => setOpen(!open)}>{open ? 'Close 3D preview' : 'Preview 3D'}</Button>
+    {open && <StlViewer url={url} name={name} />}
+  </>;
 }
 
 /**

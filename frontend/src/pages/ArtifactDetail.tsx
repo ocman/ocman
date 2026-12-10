@@ -95,7 +95,7 @@ function ArtifactDetailContent({ id, remoteId }: { id: string; remoteId: string 
       </header>
       {error && <InlineAlert>{error}</InlineAlert>}
       {sharing && <ArtifactShareModal artifact={artifact} onClose={() => setSharing(false)} />}
-      <ArtifactContent description={artifact.description} links={artifact.items.filter((it) => it.kind === 'link')}
+      <ArtifactContent allow3D description={artifact.description} links={artifact.items.filter((it) => it.kind === 'link')}
         files={artifact.items.filter((it) => it.kind === 'file')} downloadHref={(f) => `${f.url}?download=1`} interactiveHref={(f) => `${f.url}/interactive`} />
     </main>
   );

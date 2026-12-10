@@ -29,3 +29,14 @@ it('plays video artifacts inline', () => {
   expect(video).toHaveAttribute('src', '/api/artifacts/a1/files/2');
   expect(video).toHaveAttribute('controls');
 });
+
+it('offers STL preview only in opted-in artifact views and does not fetch before a click', () => {
+  const fetchPreview = vi.fn();
+  vi.stubGlobal('fetch', fetchPreview);
+  const item = { kind: 'file' as const, name: 'Bracket.STL', mime: 'application/octet-stream', url: '/api/artifacts/a1/files/3' };
+  const { rerender } = render(<ArtifactPreview item={item} />);
+  expect(screen.queryByRole('button', { name: 'Preview 3D' })).not.toBeInTheDocument();
+  rerender(<ArtifactPreview item={item} allow3D />);
+  expect(screen.getByRole('button', { name: 'Preview 3D' })).toBeVisible();
+  expect(fetchPreview).not.toHaveBeenCalled();
+});

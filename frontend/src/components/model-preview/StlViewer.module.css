@@ -1,0 +1,20 @@
+.viewer {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  min-width: 0;
+}
+
+.canvas {
+  width: 100%;
+  height: clamp(14rem, 45vh, 30rem);
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.canvas canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}

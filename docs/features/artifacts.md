@@ -109,6 +109,29 @@ artifact. Remote artifact pages are read-only: sharing and deletion must be done
 on the owning instance. The main Artifacts page defaults to this machine; links
 from remote artifact pages retain their `remoteId` filter.
 
+### STL previews
+
+On an artifact's detail page, choose **Preview 3D** on an ASCII or binary STL.
+Drag to rotate, scroll or pinch to zoom, and choose **Reset view** to return to
+the starting angle. The preview is read-only and does not infer physical units.
+Files over 16 MiB or 300,000 triangles, and browsers without WebGL 2, can still
+download the original. Public share pages offer download without the 3D preview.
+
+The browser fetches the STL through the existing owner-routed artifact file
+endpoint only after the click. It loads a separate Three.js viewer chunk and
+parses geometry in a dedicated worker. Closing the preview releases the worker
+and graphics resources. No CAD tools are required on the machine storing the file.
+
+```mermaid
+flowchart LR
+  Detail[Artifact detail] -->|Preview 3D click| Viewer[Lazy Three.js viewer]
+  Viewer -->|Read STL| File[Owner-routed artifact file]
+  File -->|Bounded bytes| Viewer
+  Viewer -->|Transfer buffer| Worker[STL parser worker]
+  Worker -->|Transfer positions| Viewer
+  Viewer --> Canvas[WebGL canvas]
+```
+
 ### HTML previews
 
 Artifact HTML is treated as untrusted, even when an agent wrote it.

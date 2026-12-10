@@ -12,10 +12,11 @@ interface Props {
   downloadHref?: (file: ArtifactItem) => string | undefined;
   /** Opt-in script-running preview URL for HTML files; the public share view omits it. */
   interactiveHref?: (file: ArtifactItem) => string | undefined;
+  allow3D?: boolean;
 }
 
 /** Description, links and file previews of one artifact; shared by the detail page and the public share view. */
-export function ArtifactContent({ description, links, files, downloadHref = (f) => f.url, interactiveHref }: Props) {
+export function ArtifactContent({ description, links, files, downloadHref = (f) => f.url, interactiveHref, allow3D }: Props) {
   return <>
     {description && <section className={`${styles.description} oc-md`}><MarkdownContent text={description} /></section>}
     {links.length > 0 && (
@@ -36,7 +37,7 @@ export function ArtifactContent({ description, links, files, downloadHref = (f) 
                 {download && <AnchorButton size="small" href={download} download={f.name} aria-label={`Download ${f.name}`}><i className="bi bi-download" aria-hidden="true" />Download</AnchorButton>}
               </ButtonGroup>}
             </header>
-            {f.url && <ArtifactPreview item={f} interactiveUrl={interactiveHref?.(f)} />}
+            {f.url && <ArtifactPreview item={f} interactiveUrl={interactiveHref?.(f)} allow3D={allow3D} />}
           </article>;
         })}
       </section>

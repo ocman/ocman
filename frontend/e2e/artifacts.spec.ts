@@ -9,6 +9,41 @@ const artifact = {
   ],
 };
 
+test('loads the STL viewer, worker and owner-routed file only after Preview 3D', async ({ mockedPage: page, browserName }) => {
+  const ownerPath = '/api/remote-resources/build-box/api/artifacts/art-1';
+  const filePath = `${ownerPath}/files/0`;
+  const body = 'solid plate\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid plate\n';
+  const requests: string[] = [];
+  page.context().on('request', request => { requests.push(new URL(request.url()).pathname); });
+  await page.route(ownerPath, route => route.fulfill({ json: {
+    ...artifact, items: [{ kind: 'file', name: 'plate.STL', mime: 'application/octet-stream', size: body.length, url: '/api/artifacts/art-1/files/0' }],
+  } }));
+  await page.route(filePath, route => route.fulfill({ contentType: 'application/octet-stream', body }));
+
+  await page.goto('/artifacts/art-1?remoteId=build-box');
+  const open = page.getByRole('button', { name: 'Preview 3D' });
+  await expect(open).toBeVisible();
+  const viewerAssets = () => requests.filter(path => /\b(?:StlViewer|stl\.worker)(?:[-.]|$)/.test(path));
+  expect(viewerAssets()).toEqual([]);
+  expect(requests).not.toContain(filePath);
+  await open.click();
+  const viewer = page.getByRole('region', { name: '3D preview of plate.STL' });
+  // WebKit can run on a host without a WebGL context. Verify the fallback there.
+  if (browserName === 'webkit') {
+    await expect(viewer.getByRole('alert').or(viewer.getByRole('button', { name: 'Reset view' }))).toBeVisible();
+  } else {
+    await expect(viewer.getByRole('button', { name: 'Reset view' })).toBeVisible();
+    await expect(viewer.getByLabel('STL model')).toBeVisible();
+    await viewer.getByRole('button', { name: 'Reset view' }).click();
+  }
+  expect(viewerAssets().some(path => path.includes('StlViewer'))).toBe(true);
+  expect(viewerAssets().some(path => path.includes('stl.worker'))).toBe(true);
+  expect(requests.filter(path => path === filePath)).toHaveLength(1);
+  await page.getByRole('button', { name: 'Close 3D preview' }).click();
+  await expect(viewer).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Download plate.STL' })).toBeVisible();
+});
+
 test('retries artifact detail in place on the same owner at 320px', async ({ mockedPage: page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   const requests: string[] = [];
