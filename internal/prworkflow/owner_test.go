@@ -4,12 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/forge"
+	"github.com/ocman/ocman/internal/forge/github"
 	"github.com/ocman/ocman/internal/platforms"
 )
 
@@ -137,10 +142,7 @@ func TestRemoteLinkedPRListUsesHubForge(t *testing.T) {
 	hub.link(t)
 	hub.watch(t)
 	saved := ownerLink(t, owner)
-	owner.m.d.ResolveForge = func(forge.Remote) (forge.Forge, bool) {
-		t.Error("remote list tried to resolve the forge on the session owner")
-		return nil, false
-	}
+	owner.m.d.ResolveForge = func(forge.Remote) (forge.Forge, bool) { return nil, false }
 	hub.f.pr.Title = "Live title from hub"
 	const path = "pull-requests?platform=r-box:opencode&host=github.com&repo=team/repo&number=42"
 	read := func(query, title string, unavailable bool) {
@@ -159,6 +161,7 @@ func TestRemoteLinkedPRListUsesHubForge(t *testing.T) {
 	if hub.f.reads != 0 {
 		t.Fatal("background read consulted the hub forge")
 	}
+	read(path, hub.f.pr.Title, false)
 	read(path+"&refresh=1", hub.f.pr.Title, false)
 	hub.m.d.ResolveForge = func(forge.Remote) (forge.Forge, bool) { return nil, false }
 	read(path, saved.PR.Title, true)
@@ -167,6 +170,65 @@ func TestRemoteLinkedPRListUsesHubForge(t *testing.T) {
 	}
 	bridge.err = platforms.ErrRemoteOffline
 	hub.request(t, path, "", http.StatusServiceUnavailable)
+}
+
+func TestRemoteLinkedPRRefreshProcessesWatchOnOwner(t *testing.T) {
+	hub, owner, _ := bridgeFixtures(t)
+	hub.link(t)
+	hub.watch(t)
+	saved := ownerLink(t, owner)
+	saved.NextAt = owner.m.now().Add(time.Hour).UnixMilli()
+	if err := owner.m.put(t.Context(), saved); err != nil {
+		t.Fatal(err)
+	}
+	owner.f.pr.Status = "closed"
+	ordinary := hub.request(t, "pull-requests", "", http.StatusOK)
+	if !strings.Contains(ordinary.Body.String(), `"watching":true`) || len(owner.sent) != 0 {
+		t.Fatalf("ordinary read advanced watch: %s (%v)", ordinary.Body, owner.sent)
+	}
+	refreshed := hub.request(t, "pull-requests?refresh=1", "", http.StatusOK)
+	if !strings.Contains(refreshed.Body.String(), `"status":"closed"`) || !strings.Contains(refreshed.Body.String(), `"watching":false`) ||
+		ownerLink(t, owner).Watching || len(owner.sent) != 1 || len(hub.sent) != 0 || hub.f.reads != 1 {
+		t.Fatalf("explicit refresh did not stop the owner watch: %s (owner notices: %v; hub notices: %v; hub reads: %d)", refreshed.Body, owner.sent, hub.sent, hub.f.reads)
+	}
+}
+
+func TestRemoteLinkedPRRejectsRateLimitedStaleHubMetadata(t *testing.T) {
+	hub, owner, _ := bridgeFixtures(t)
+	hub.link(t)
+	saved := ownerLink(t, owner)
+	saved.PR.Status, saved.PR.Title = "merged", "Newer saved metadata"
+	if err := owner.m.put(t.Context(), saved); err != nil {
+		t.Fatal(err)
+	}
+	var limited atomic.Bool
+	forgeServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/team/repo/pulls/42" {
+			t.Errorf("unexpected forge path: %s", r.URL.Path)
+		}
+		if limited.Load() {
+			w.Header().Set("Retry-After", "60")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		fmt.Fprint(w, `{"number":42,"state":"open","title":"Old cached metadata"}`)
+	}))
+	t.Cleanup(forgeServer.Close)
+	now := time.Now()
+	client := github.NewWithCredentials(forgeServer.URL, t.Name(), github.BudgetClient(forgeServer.Client(), func() time.Time { return now }))
+	if _, err := client.LookupPR(github.WithCache(t.Context()), saved.Remote.Repo, saved.Number); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(2 * time.Minute)
+	limited.Store(true)
+	owner.m.d.ResolveForge = func(forge.Remote) (forge.Forge, bool) { return nil, false }
+	hub.m.d.ResolveForge = func(forge.Remote) (forge.Forge, bool) { return client, true }
+	for _, query := range []string{"?refresh=1", ""} {
+		w := hub.request(t, "pull-requests"+query, "", http.StatusOK)
+		if !strings.Contains(w.Body.String(), `"status":"merged"`) || !strings.Contains(w.Body.String(), `"metadataUnavailable":true`) {
+			t.Fatalf("%q: stale hub cache replaced newer saved metadata: %s", query, w.Body)
+		}
+	}
 }
 
 func TestLegacyWatchTransferPreservesProgressAndDoesNotPollOnHub(t *testing.T) {

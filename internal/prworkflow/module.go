@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/forge"
+	"github.com/ocman/ocman/internal/forge/forgehttp"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/module"
@@ -97,6 +98,9 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 		links = limitSidebarMetadata(links, q)
 	}
 	metadataCtx := prMetadataContext(r.Context(), q, refresh)
+	if refresh && q.Get("sidebar") != "1" {
+		metadataCtx = forgehttp.WithFreshReads(metadataCtx)
+	}
 	for i := range links {
 		if f, ok := m.d.ResolveForge(links[i].Remote); ok {
 			ctx, cancel := context.WithTimeout(metadataCtx, 10*time.Second)
@@ -110,7 +114,7 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 			} else {
 				links[i].markMetadataUnavailable()
 			}
-		} else if q.Get("sidebar") == "1" {
+		} else if refresh || q.Get("sidebar") == "1" {
 			links[i].markMetadataUnavailable()
 		}
 	}

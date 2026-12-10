@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 
 	"github.com/ocman/ocman/internal/forge"
+	"github.com/ocman/ocman/internal/forge/forgehttp"
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
 )
@@ -63,9 +64,10 @@ func (m *Module) forward(w http.ResponseWriter, r *http.Request, t Target, opera
 	}
 	query := r.URL.Query()
 	readMetadata := operation == "list" && !savedLinksRequested(query)
-	if readMetadata {
-		// Only the owner can answer which PRs are linked. The hub already has
-		// forge clients and can refresh those PRs without touching the watch.
+	refresh := refreshRequested(query)
+	if readMetadata && !refresh {
+		// Routine reads hydrate on the hub; explicit refresh also advances
+		// watches on the owner and only falls back to the hub for metadata.
 		query.Set("snapshot", "true")
 	}
 	response, err := owner.PullRequestOperation(r.Context(), platforms.PullRequestRequest{Operation: operation, SessionID: t.SessionID, Query: query, Body: body})
@@ -92,7 +94,8 @@ func (m *Module) forward(w http.ResponseWriter, r *http.Request, t Target, opera
 				result.PullRequests[i].Platform, result.PullRequests[i].RemoteID = t.Platform, t.RemoteID
 			}
 			if readMetadata {
-				m.refreshRemoteMetadata(r.Context(), query, result.PullRequests, refreshRequested(query))
+				ctx := forgehttp.WithFreshReads(prMetadataContext(r.Context(), query, refresh))
+				m.refreshRemoteMetadata(ctx, result.PullRequests, refresh)
 			}
 			httpx.WriteJSON(w, result)
 			return true

@@ -31,10 +31,12 @@ func limitSidebarMetadata(links []Link, q url.Values) []Link {
 	return links
 }
 
+const metadataUnavailableMessage = "Could not refresh PR metadata. Showing the last saved status."
+
 func (l *Link) markMetadataUnavailable() {
 	l.MetadataUnavailable = true
 	if l.LastError == "" {
-		l.LastError = "Could not refresh PR metadata. Showing the last saved status."
+		l.LastError = metadataUnavailableMessage
 	}
 }
 
@@ -97,15 +99,18 @@ func (m *Module) listRemoteSidebar(w http.ResponseWriter, r *http.Request, t Tar
 	if !refresh {
 		links = limitSidebarMetadata(links, q)
 	}
-	m.refreshRemoteMetadata(r.Context(), q, links, refresh)
+	m.refreshRemoteMetadata(prMetadataContext(r.Context(), q, refresh), links, false)
 	httpx.WriteJSON(w, map[string]any{"pullRequests": links})
 }
 
-func (m *Module) refreshRemoteMetadata(ctx context.Context, q url.Values, links []Link, refresh bool) {
-	ctx, cancel := context.WithTimeout(prMetadataContext(ctx, q, refresh), 10*time.Second)
+func (m *Module) refreshRemoteMetadata(ctx context.Context, links []Link, onlyUnavailable bool) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	for i := range links {
 		l := &links[i]
+		if onlyUnavailable && !l.MetadataUnavailable {
+			continue
+		}
 		if l.Number <= 0 || !forge.ValidRepo(l.Remote.Repo) {
 			l.markMetadataUnavailable()
 			continue
@@ -113,6 +118,10 @@ func (m *Module) refreshRemoteMetadata(ctx context.Context, q url.Values, links 
 		if f, ok := m.d.ResolveForge(l.Remote); ok {
 			if pr, err := f.LookupPR(ctx, l.Remote.Repo, l.Number); err == nil {
 				l.PR = pr
+				l.MetadataUnavailable = false
+				if l.LastError == metadataUnavailableMessage {
+					l.LastError = ""
+				}
 				continue
 			}
 		}
