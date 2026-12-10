@@ -2,17 +2,31 @@ package owned
 
 import (
 	"context"
+	"errors"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 )
 
 // Persisted session reads come only from statev2. The native integration
 // contributes live observations, never a historical fallback.
 
 func (a *Adapter) Owns(ctx context.Context, id string) bool {
+	owns, _ := a.ProbeSessionOwnership(ctx, id)
+	return owns
+}
+
+// ProbeSessionOwnership separates catalogue read failures from rows that
+// don't belong to this adapter or aren't ready to be routed.
+func (a *Adapter) ProbeSessionOwnership(ctx context.Context, id string) (bool, error) {
 	_, err := a.storedIdentity(ctx, id)
-	return err == nil
+	// storedIdentity uses ErrHistoryUnavailable for a different platform kind.
+	if errors.Is(err, platforms.ErrNotFound) || errors.Is(err, platforms.ErrHistoryUnavailable) ||
+		errors.Is(err, sessioncatalog.ErrInvalid) || errors.Is(err, sessioncatalog.ErrCreating) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func (a *Adapter) Sessions(ctx context.Context, directory string, since int64) ([]db.Session, error) {

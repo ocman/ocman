@@ -38,12 +38,18 @@ func (s *Server) sessionMetadata(ctx context.Context, scope, id string) (*db.Ses
 }
 
 func (s *Server) sessionDescendants(ctx context.Context, id string) ([]string, error) {
-	adapter, ok := s.metadataAdapter(ctx, "", id)
-	if !ok {
-		if s.registry == nil && s.db == nil && !identity.IsPendingReference(id) && !identity.IsSessionID(id) {
+	if identity.IsPendingReference(id) {
+		return nil, platforms.ErrNotFound
+	}
+	if s.registry == nil {
+		if s.db == nil && !identity.IsSessionID(id) {
 			return []string{id}, nil
 		}
 		return nil, platforms.ErrNotFound
+	}
+	adapter, err := s.registry.ResolveSessionOwner(ctx, id)
+	if err != nil {
+		return nil, err
 	}
 	if reader, ok := adapter.(platforms.SessionDescendantReader); ok {
 		return reader.SessionDescendants(ctx, id)

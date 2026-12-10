@@ -200,10 +200,17 @@ func (r *Registry) RememberSessions(platformID ID, sessions []db.Session) {
 // fetch (lsof port discovery + 2 HTTP calls) just to identify the
 // owner — adding hundreds of milliseconds to every cold-cache request.
 func (r *Registry) PlatformForSession(ctx context.Context, sessionID string) (Platform, bool) {
+	p, err := r.ResolveSessionOwner(ctx, sessionID)
+	return p, err == nil
+}
+
+// ResolveSessionOwner uses the same cache and probes as PlatformForSession,
+// but preserves probe failures when no adapter can claim the session.
+func (r *Registry) ResolveSessionOwner(ctx context.Context, sessionID string) (Platform, error) {
 	r.mu.RLock()
 	if r.canonical && !identity.IsSessionID(sessionID) {
 		r.mu.RUnlock()
-		return nil, false
+		return nil, ErrNotFound
 	}
 	id, ok := r.bySID[sessionID]
 	r.mu.RUnlock()
@@ -212,7 +219,7 @@ func (r *Registry) PlatformForSession(ctx context.Context, sessionID string) (Pl
 		if p, ok := r.Get(id); ok {
 			cached := srvtiming.Begin(ctx, "resolve_cached")
 			cached.EndWithDesc("sid->platform cache hit")
-			return p, true
+			return p, nil
 		}
 	}
 
@@ -225,19 +232,39 @@ func (r *Registry) PlatformForSession(ctx context.Context, sessionID string) (Pl
 	// we know which case we're in — in practice that means measuring
 	// the work with time.Since on a small stack-local start time.
 	start := time.Now()
+	var probeErr error
 	for _, entry := range r.Entries() {
 		p := entry.Platform
 		if !r.CanonicalSessionIDs() && !p.Available(ctx) {
 			continue
 		}
-		if p.Owns(ctx, sessionID) {
+		var owns bool
+		if probe, ok := p.(interface {
+			ProbeSessionOwnership(context.Context, string) (bool, error)
+		}); ok {
+			claimed, err := probe.ProbeSessionOwnership(ctx, sessionID)
+			if err != nil {
+				if probeErr == nil {
+					probeErr = fmt.Errorf("checking session ownership on %s: %w", entry.Key, err)
+				}
+				continue
+			}
+			owns = claimed
+		} else {
+			owns = p.Owns(ctx, sessionID)
+		}
+		if owns {
 			r.mu.Lock()
 			r.bySID[sessionID] = entry.Key
 			r.mu.Unlock()
 			srvtiming.Record(ctx, "resolve_owns", time.Since(start), "cold-cache Owns fan-out")
-			return p, true
+			return p, nil
 		}
 	}
+	if probeErr != nil {
+		srvtiming.Record(ctx, "resolve_error", time.Since(start), "session ownership probe failed")
+		return nil, probeErr
+	}
 	srvtiming.Record(ctx, "resolve_miss", time.Since(start), "no adapter claimed session")
-	return nil, false
+	return nil, ErrNotFound
 }
