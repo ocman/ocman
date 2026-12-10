@@ -52,7 +52,7 @@ func TestMCPCreateSession(t *testing.T) {
 	callerModel := ""
 	sendErr := error(nil)
 	reg := platforms.NewRegistry()
-	reg.Register(&fakePlatform{PlatformID: "opencode", DirectoryCatalogFn: mcpTestCatalog("p/override", "p/m", "p/explicit"),
+	reg.Register(&fakePlatform{PlatformID: "opencode", DirectoryCatalogFn: mcpTestCatalog("p/override", "p/m", "p/explicit", "p/current"),
 		SessionFn: func(id string) (*platforms.SessionDetail, error) {
 			if id != "ses-caller" {
 				return nil, platforms.ErrNotFound
@@ -156,7 +156,7 @@ func TestMCPCreateSessionRemote(t *testing.T) {
 	srv.hostRouter = hostsvc.NewRouter(nil)
 	srv.hostRouter.RegisterRemote("machine", owner)
 	var sent platforms.SendMessageRequest
-	reg.Register(&fakePlatform{PlatformID: "r-machine:opencode", SessionFn: func(id string) (*platforms.SessionDetail, error) {
+	reg.Register(&fakePlatform{PlatformID: "r-machine:opencode", DirectoryCatalogFn: mcpTestCatalog("p/remote-current", "p/project"), SessionFn: func(id string) (*platforms.SessionDetail, error) {
 		return &platforms.SessionDetail{Session: &db.Session{ID: id, Directory: "/remote/repo"}, DefaultModel: "p/remote-current"}, nil
 	}, SendMessageFn: func(req platforms.SendMessageRequest) error {
 		sent = req

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -16,16 +17,30 @@ func mcpSelectionError(format string, args ...any) error {
 // Explicit models must resolve on the destination before any runtime or worktree
 // is launched. Admission of an asynchronous prompt is not proof it can execute.
 func (s sessionMCPService) validateCreateModel(ctx context.Context, platformID, directory, ref string) error {
-	catalog, _, err := s.server.sessions.DirectoryCatalog(ctx, platformID, platforms.DirectoryCatalogRequest{Directory: directory})
-	if err != nil || catalog == nil || catalog.Models == nil {
+	available, err := s.createModelAvailable(ctx, platformID, directory, ref)
+	if err != nil {
 		return mcpSelectionError("cannot verify model %q on platform %q", ref, platformID)
+	}
+	if !available {
+		return mcpSelectionError("model %q is not available on platform %q", ref, platformID)
+	}
+	return nil
+}
+
+func (s sessionMCPService) createModelAvailable(ctx context.Context, platformID, directory, ref string) (bool, error) {
+	catalog, _, err := s.server.sessions.DirectoryCatalog(ctx, platformID, platforms.DirectoryCatalogRequest{Directory: directory})
+	if err != nil {
+		return false, err
+	}
+	if catalog == nil || catalog.Models == nil {
+		return false, errors.New("directory catalog has no model inventory")
 	}
 	_, model := platforms.SplitModel(ref)
 	model, _, _ = strings.Cut(model, "#")
 	for _, entry := range catalog.Models.Models {
 		if entry.Provider+"/"+entry.Model == model && entry.IsAvailable {
-			return nil
+			return true, nil
 		}
 	}
-	return mcpSelectionError("model %q is not available on platform %q", ref, platformID)
+	return false, nil
 }

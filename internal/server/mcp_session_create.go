@@ -95,7 +95,11 @@ func (s sessionMCPService) CreateSession(ctx context.Context, in internalmcp.Cre
 				caller.Messages, caller.DefaultModel = detail.Messages, detail.DefaultModel
 			}
 		}
-		in.Model = mcpCallerModel(caller)
+		if model := mcpCallerModel(caller); model != "" {
+			if available, _ := s.createModelAvailable(ctx, platformID, dir, model); available {
+				in.Model = model
+			}
+		}
 	}
 	if in.Model == "" {
 		// The project default only applies when it runs on this platform.

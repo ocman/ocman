@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +15,8 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/owned"
 	"github.com/ocman/ocman/internal/sessioncatalog"
+	"github.com/ocman/ocman/internal/state"
+	"github.com/ocman/ocman/internal/statev2"
 	"github.com/ocman/ocman/internal/statev2/statev2test"
 )
 
@@ -27,7 +30,7 @@ func (*provenanceNative) HistoryIdentity(context.Context) (platforms.HistoryIden
 	return platforms.HistoryIdentity{Platform: "opencode", SourceKey: "source"}, nil
 }
 
-func provenanceFixture(t *testing.T) (*Server, string, *mcpCreateHost) {
+func provenanceFixture(t *testing.T) (*Server, string, *mcpCreateHost, *statev2.DB) {
 	t.Helper()
 	s, reg := newSessionsTestServer(t)
 	store, err := sessioncatalog.New(s.stateDB)
@@ -46,7 +49,8 @@ func provenanceFixture(t *testing.T) (*Server, string, *mcpCreateHost) {
 		t.Fatal("provenance must not load conversation history")
 		return nil, platforms.ErrHistoryUnavailable
 	}}}
-	adapter, err := owned.New(t.Context(), native, store, statev2test.Open(t), "owner")
+	history := statev2test.Open(t)
+	adapter, err := owned.New(t.Context(), native, store, history, "owner")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +72,66 @@ func provenanceFixture(t *testing.T) (*Server, string, *mcpCreateHost) {
 	reg.Register(&fakePlatform{PlatformID: "claudecode", DirectoryCatalogFn: mcpTestCatalog("p/model"), SessionFn: func(id string) (*platforms.SessionDetail, error) {
 		return &platforms.SessionDetail{Session: &db.Session{ID: id, Directory: "/another/project"}}, nil
 	}, SendMessageFn: func(platforms.SendMessageRequest) error { return nil }})
-	return s, row.ID, host
+	return s, row.ID, host, history
+}
+
+func TestMCPCreateSessionRemoteModelInheritance(t *testing.T) {
+	const remotePlatform = "r-machine:opencode"
+	const directory = "/remote/repo"
+	for _, tc := range []struct {
+		name, projectModel, want  string
+		catalogError, unavailable bool
+	}{
+		{name: "absent model uses project default", projectModel: "p/project", want: "p/project"},
+		{name: "unavailable model uses project default", projectModel: "p/project", want: "p/project", unavailable: true},
+		{name: "catalog error leaves platform default", catalogError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, caller, _, history := provenanceFixture(t)
+			if err := history.RegisterInstance(t.Context(), statev2.Instance{ID: "source", OwnerID: "owner", Platform: "opencode", SourceKey: "source"}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := history.Commit(t.Context(), statev2.Batch{
+				Session:  statev2.Session{Key: statev2.Key{InstanceID: "source", SessionID: caller}, Directory: "/source/project", ReadFormat: statev2.ConversationReadFormat},
+				Messages: []statev2.Message{{ID: "assistant", Role: "assistant", ConversationVisible: true, Extensions: json.RawMessage(`{"role":"assistant","providerID":"p","modelID":"caller-only"}`)}},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.projectModel != "" {
+				if err := s.stateDB.SetProjectSettings(t.Context(), directory, state.ProjectSettings{Models: []string{tc.projectModel}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			owner := &autoWorktreeOwner{}
+			s.hostRouter.RegisterRemote("machine", owner)
+			var sent platforms.SendMessageRequest
+			s.registry.Register(&fakePlatform{PlatformID: remotePlatform,
+				DirectoryCatalogFn: func(req platforms.DirectoryCatalogRequest) (*platforms.DirectoryCatalog, error) {
+					if req.Directory != directory {
+						t.Fatalf("catalog directory = %q, want %q", req.Directory, directory)
+					}
+					if tc.catalogError {
+						return nil, errors.New("catalog unavailable")
+					}
+					catalog, _ := mcpTestCatalog("p/project")(req)
+					if tc.unavailable {
+						catalog.Models.Models = append(catalog.Models.Models, platforms.SessionModel{Provider: "p", Model: "caller-only"})
+					}
+					return catalog, nil
+				},
+				SendMessageFn: func(req platforms.SendMessageRequest) error { sent = req; return nil },
+			})
+			w := callProvenanceCreate(t, s, map[string]any{"ai.opencode/sessionID": "native-caller"}, map[string]any{
+				"action": "create", "prompt": "fix it", "directory": directory, "platform": remotePlatform, "worktree": true,
+			})
+			if strings.Contains(w.Body.String(), `"isError":true`) || sent.SessionID != "child" || !sent.FirstPrompt || sent.Model != tc.want {
+				t.Fatalf("remote first prompt = %#v, want model %q; response %s", sent, tc.want, w.Body.String())
+			}
+			if owner.request.Creation.Model != tc.want {
+				t.Fatalf("remote creation model = %q, want %q", owner.request.Creation.Model, tc.want)
+			}
+		})
+	}
 }
 
 func callProvenanceCreate(t *testing.T, s *Server, meta map[string]any, args map[string]any, headers ...map[string]string) *httptest.ResponseRecorder {
@@ -97,7 +160,7 @@ func (investigationMCPHost) Projects(context.Context) ([]db.ProjectStats, error)
 }
 
 func TestMCPInvestigationLinkValidatesParent(t *testing.T) {
-	s, parent, host := provenanceFixture(t)
+	s, parent, host, _ := provenanceFixture(t)
 	s.hostRouter = hostsvc.NewRouter(investigationMCPHost{host})
 	mux := mustRoutes(t, s)
 	for _, tc := range []struct {
@@ -137,7 +200,7 @@ func TestMCPInvestigationLinkValidatesParent(t *testing.T) {
 func TestMCPCreateRejectsUnresolvedHiddenCallerBeforeLaunch(t *testing.T) {
 	for _, scenario := range []string{"unknown", "malformed", "conflicting argument", "disconnected", "storage failure"} {
 		t.Run(scenario, func(t *testing.T) {
-			s, _, host := provenanceFixture(t)
+			s, _, host, _ := provenanceFixture(t)
 			args := map[string]any{"action": "create", "prompt": "fix", "directory": "/another/project", "platform": "claudecode", "model": "p/model", "worktree": true}
 			meta := map[string]any{"ai.opencode/sessionID": "native-caller"}
 			switch scenario {
@@ -174,7 +237,7 @@ func (h *cancellingProvenanceHost) CreateWorktreeSession(ctx context.Context, re
 }
 
 func TestMCPCreateCancellationAfterAllocationKeepsProvenance(t *testing.T) {
-	s, parent, host := provenanceFixture(t)
+	s, parent, host, _ := provenanceFixture(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	s.hostRouter = hostsvc.NewRouter(&cancellingProvenanceHost{host, cancel})
@@ -193,7 +256,7 @@ func TestMCPCreateCancellationAfterAllocationKeepsProvenance(t *testing.T) {
 }
 
 func TestMCPHiddenCallerKeepsAccountWithExplicitModel(t *testing.T) {
-	s, parent, _ := provenanceFixture(t)
+	s, parent, _, _ := provenanceFixture(t)
 	w := callProvenanceCreate(t, s, map[string]any{"ai.opencode/sessionID": "native-caller"}, map[string]any{
 		"action": "create", "prompt": "fix", "model": "p/model", "worktree": true,
 	})
@@ -225,7 +288,7 @@ func (h *provenanceIdentityHost) CreateWorktreeSession(ctx context.Context, req 
 }
 
 func TestMCPCreateRecordsResolvedDestinationAccount(t *testing.T) {
-	s, parent, host := provenanceFixture(t)
+	s, parent, host, _ := provenanceFixture(t)
 	store, err := sessioncatalog.New(s.stateDB)
 	if err != nil {
 		t.Fatal(err)

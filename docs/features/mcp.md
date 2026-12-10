@@ -520,10 +520,10 @@ rejected rather than silently selecting defaults. This requirement applies only
 to MCP creation, not the plugin session API. Caller context is correlation and
 inheritance context, not authentication or authorization. `agent`, `worktree`,
 and `title` are optional.
-With caller identity, an omitted model inherits the calling
-session's current model when available, even with an explicit `directory`.
-Without an available caller model, it uses the project's first
-configured model, then the platform's default selection. An omitted agent uses
+With caller identity, an omitted model inherits the calling session's current
+model only if the catalog for the target platform and directory confirms it is
+available. If the catalog is unreadable or the model is unavailable, the usual
+project and platform defaults apply. An omitted agent uses
 Settings' default agent. Explicit model and agent values override those defaults.
 Explicit models are checked against the destination catalog before launching a
 runtime, worktree or session. An unknown platform, unavailable model or failed
