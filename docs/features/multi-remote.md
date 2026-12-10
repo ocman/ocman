@@ -225,7 +225,8 @@ conversation at that machine's matching checkout; the draft text stays and
 no session is created by the switch. Matching uses every Git fetch remote,
 so checkout paths and remote names can differ. One shared upstream is enough,
 including when a fork's `upstream` matches another checkout's `origin`.
-For machines without a matching project, review and confirm a clone plan first.
+If the picker [doesn't find a matching checkout](#switch-machines-in-a-new-conversation),
+open the checkout on the destination machine and start the conversation there.
 Remove any attachments before switching machines; uploaded files belong to
 the original host. The first prompt creates the session on the selected
 machine, and from then on it stays on its owner.
