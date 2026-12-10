@@ -83,28 +83,37 @@ func (r *runtime) hasBindings() (bool, error) {
 // recorded, a missing or emptied store may be unmounted, so it is reported
 // as unavailable instead of deleting every session imported from it. Running
 // agy again recreates the store, which is then authoritative. The record is
-// keyed by the configured path, so a symlink retargeted after an unmount
-// still finds it.
+// kept under both the configured path and its resolved target: a symlink
+// retargeted after an unmount still finds the first, and a new alias of the
+// same emptied mountpoint still finds the second.
 func (r *runtime) externalInventory(ctx context.Context, i *antigravityhistory.Index) ([]db.HistoryEntry, error) {
 	identity, err := i.HistoryIdentity(ctx)
 	if err != nil {
 		return nil, err
 	}
-	marker := filepath.Join(r.stateDir, fmt.Sprintf("standalone-%x.seen", sha256.Sum256([]byte(r.standalone))))
+	markers := []string{r.seenMarker(r.standalone), r.seenMarker(identity.SourceKey)}
 	fresh, err := uninitialized(identity.SourceKey)
 	if err != nil {
 		return nil, fmt.Errorf("%w: inspecting Antigravity data directory: %w", platforms.ErrHistoryUnavailable, err)
 	}
 	if fresh {
-		if _, err := os.Lstat(marker); !errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("%w: Antigravity data directory %s is missing its history", platforms.ErrHistoryUnavailable, identity.SourceKey)
+		for _, marker := range markers {
+			if _, err := os.Lstat(marker); !errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("%w: Antigravity data directory %s is missing its history", platforms.ErrHistoryUnavailable, identity.SourceKey)
+			}
 		}
 		return nil, nil
 	}
-	if err := writeMarker(marker); err != nil {
-		return nil, fmt.Errorf("%w: recording Antigravity data directory: %w", platforms.ErrHistoryUnavailable, err)
+	for _, marker := range markers {
+		if err := writeMarker(marker); err != nil {
+			return nil, fmt.Errorf("%w: recording Antigravity data directory: %w", platforms.ErrHistoryUnavailable, err)
+		}
 	}
 	return i.HistoryInventory(ctx)
+}
+
+func (r *runtime) seenMarker(path string) string {
+	return filepath.Join(r.stateDir, fmt.Sprintf("standalone-%x.seen", sha256.Sum256([]byte(path))))
 }
 
 func writeMarker(path string) error {

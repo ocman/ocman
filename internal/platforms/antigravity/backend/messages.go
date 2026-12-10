@@ -248,7 +248,13 @@ func (b *backend) snapshot(_ context.Context, id string) ([]providerprotocol.Eve
 	for _, m := range s.view {
 		live = append(live, m.upserts(s)...)
 	}
-	if s.status != "" {
+	if notice := s.stuckNotice(); notice != nil {
+		// A v1 retry status is busy with a notice: it explains the stuck turn
+		// without ending it.
+		live = append(live, event("session.status", map[string]any{"sessionID": id, "status": map[string]any{
+			"type": "retry", "message": notice.Message, "attempt": 0, "next": 0,
+		}}))
+	} else if s.status != "" {
 		live = append(live, statusEvent(id, s.status))
 	}
 	// The snapshot cursor covers every retained turn, so each one is sent

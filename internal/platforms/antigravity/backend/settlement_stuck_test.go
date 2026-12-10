@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"testing"
@@ -14,7 +15,8 @@ import (
 // When the spool refuses a settlement and its escalation alike, the turn
 // stays owned: lifecycle and runtime inventory keep reporting busy so reload
 // and detach stay fenced, sends get a retryable conflict carrying the reason,
-// nothing claims idle, and the turn settles once the spool recovers.
+// nothing claims idle, and the turn settles once the spool recovers. Fresh
+// snapshots and inventory carry a nonterminal notice that needs no spool write.
 func TestUnwritableSpoolReportsStuckSettlement(t *testing.T) {
 	fastSettleRetry(t)
 	b, _ := lagSession(t)
@@ -41,6 +43,12 @@ func TestUnwritableSpoolReportsStuckSettlement(t *testing.T) {
 		if row.ID == fakeID && !platforms.ReloadSessionActive(row) {
 			t.Fatalf("runtime inventory lets reload proceed while the turn is owned: %+v", row)
 		}
+		if row.ID == fakeID && (row.Notice == nil || row.Notice.Message == "") {
+			t.Fatalf("runtime inventory hides the stuck settlement: %+v", row)
+		}
+	}
+	if statuses := snapshotStatuses(t, b); len(statuses) != 1 || statuses[0].Type != "retry" || statuses[0].Message == "" {
+		t.Fatalf("snapshot statuses %+v during stuck settlement, want one nonterminal retry notice", statuses)
 	}
 	b.mu.Lock()
 	owned := s.turn == tr
@@ -63,4 +71,43 @@ func TestUnwritableSpoolReportsStuckSettlement(t *testing.T) {
 	if got := b.lifecycle(s).Status; got != db.StatusInterrupted || b.sup.Active(fakeID) {
 		t.Fatalf("status %s, active %v after recovery", got, b.sup.Active(fakeID))
 	}
+	if statuses := snapshotStatuses(t, b); len(statuses) != 1 || statuses[0].Type != string(db.StatusInterrupted) {
+		t.Fatalf("snapshot statuses %+v after recovery, want interrupted without a notice", statuses)
+	}
+	for _, row := range b.inventory("") {
+		if row.ID == fakeID && row.Notice != nil {
+			t.Fatalf("runtime inventory keeps a notice after settlement: %+v", row)
+		}
+	}
+}
+
+type snapshotStatus struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
+}
+
+// snapshotStatuses returns the session.status payloads of a fresh snapshot,
+// failing on any session.idle it carries.
+func snapshotStatuses(t *testing.T, b *backend) []snapshotStatus {
+	t.Helper()
+	events, err := b.snapshot(t.Context(), fakeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var statuses []snapshotStatus
+	for _, e := range events {
+		switch e.Type {
+		case "session.idle":
+			t.Fatalf("snapshot carries an idle edge: %s", e.Properties)
+		case "session.status":
+			var p struct {
+				Status snapshotStatus `json:"status"`
+			}
+			if err := json.Unmarshal(e.Properties, &p); err != nil {
+				t.Fatal(err)
+			}
+			statuses = append(statuses, p.Status)
+		}
+	}
+	return statuses
 }

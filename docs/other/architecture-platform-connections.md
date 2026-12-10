@@ -218,10 +218,11 @@ flowchart LR
   inventory are retained as removed from their source. Relocating an intact
   store keeps native conversation IDs, so its conversations stay current.
 - Once a standalone store has been seen, Ocman records that in its private
-  state, keyed by the configured path rather than its symlink target. If the
-  store later disappears, including when a symlinked mount is unmounted,
-  history updates for Antigravity fail as unavailable instead of marking its
-  conversations deleted.
+  state, keyed by both the configured path and its resolved symlink target.
+  If the store later disappears, including when a symlinked mount is
+  unmounted or the configuration switches to another alias of the emptied
+  mountpoint, history updates for Antigravity fail as unavailable instead of
+  marking its conversations deleted.
 
 ## Owner API and browser
 

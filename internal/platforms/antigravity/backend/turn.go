@@ -350,11 +350,24 @@ func (r *retrier) failed(err error) bool {
 // markStuck flags the session's turn as unable to persist its settlement, so
 // sends explain why they must retry. Status stays busy: the turn still owns
 // the session until its settlement commits, and reload and detach must stay
-// fenced. The failure reaches the UI through the escalated session error.
+// fenced. The failure reaches the UI through the escalated session error and,
+// since the spool may refuse that too, through stuckNotice.
 func (b *backend) markStuck(id string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if s := b.sessions[id]; s != nil && s.turn != nil {
 		s.turn.stuck = true
 	}
+}
+
+const stuckMessage = "Ocman cannot persist this Antigravity turn's settlement; it keeps retrying."
+
+// stuckNotice describes a stuck settlement for snapshots and inventory without
+// a spool write. It goes with the turn once settlement commits. Callers hold
+// b.mu.
+func (s *session) stuckNotice() *db.SessionNotice {
+	if s.turn == nil || !s.turn.stuck {
+		return nil
+	}
+	return &db.SessionNotice{Kind: "retry", Message: stuckMessage}
 }

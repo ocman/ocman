@@ -293,7 +293,7 @@ func (b *backend) inventory(directory string) []db.Session {
 	for _, s := range b.sessions {
 		if directory == "" || s.dir == directory {
 			rows = append(rows, db.Session{ID: s.id, Directory: s.dir, Status: s.status, Platform: platformID,
-				TimeCreated: s.created, TimeUpdated: s.created})
+				TimeCreated: s.created, TimeUpdated: s.created, Notice: s.stuckNotice()})
 		}
 	}
 	return rows

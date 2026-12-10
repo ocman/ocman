@@ -210,5 +210,15 @@ describe('QuestionPrompt', () => {
 
       expect(onReply).toHaveBeenCalledWith([[], ['Option B']]);
     });
+
+    it.each(['{Control>}s{/Control}', '{Meta>}s{/Meta}', '{Alt>}s{/Alt}'])('ignores modified S (%s)', async (keys) => {
+      const user = userEvent.setup();
+      const onReply = vi.fn();
+      render(<QuestionPrompt question={{ ...twoStep(true), questions: [twoStep(true).questions[0]] }} onReply={onReply} onReject={vi.fn()} />);
+
+      await user.keyboard(keys);
+      expect(onReply).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Submit' })).toHaveProperty('disabled', true);
+    });
   });
 });

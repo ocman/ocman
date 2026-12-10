@@ -214,7 +214,8 @@ export function QuestionPrompt({
       return;
     }
 
-    if ((e.key === 's' || e.key === 'S') && currentQ.optional) {
+    // Unmodified only: Ctrl/Cmd+S is the browser's Save shortcut.
+    if ((e.key === 's' || e.key === 'S') && currentQ.optional && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       skip();
       return;
