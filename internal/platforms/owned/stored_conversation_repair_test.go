@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/conversationingest"
 	"github.com/ocman/ocman/internal/db"
@@ -28,6 +29,9 @@ func TestOpeningConversationRepairsUnimportedHistory(t *testing.T) {
 			t.Fatalf("refreshed the wrong session: %s", requested)
 		}
 		if calls != 2 {
+			if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > time.Second {
+				t.Errorf("browser read inherited the background refresh deadline: %v", deadline)
+			}
 			return context.DeadlineExceeded
 		}
 		snapshot, err := a.HistorySnapshot(ctx, id)
@@ -43,7 +47,7 @@ func TestOpeningConversationRepairsUnimportedHistory(t *testing.T) {
 		_, err = a.history.Commit(ctx, batch)
 		return err
 	}})
-	if detail, err := a.Session(t.Context(), id, 30, 0); !errors.Is(err, platforms.ErrHistoryUnavailable) || detail != nil {
+	if detail, err := a.Session(t.Context(), id, 30, 0); !errors.Is(err, platforms.ErrHistorySyncing) || detail != nil {
 		t.Fatalf("stale empty history must be retryable, got %v, %v", detail, err)
 	}
 	for range 2 { // The retry repairs history; reopening current history does not refresh again.

@@ -19,6 +19,10 @@ var ErrNotFound = errors.New("platforms: not found")
 // their validated owner-local snapshot is not ready. Never retry on a platform.
 var ErrHistoryUnavailable = errors.New("platforms: conversation history unavailable")
 
+// ErrHistorySyncing means ingestion has been requested for a known session
+// whose stored conversation is not ready to display yet.
+var ErrHistorySyncing = fmt.Errorf("%w: history is still syncing; retry to load this conversation", ErrHistoryUnavailable)
+
 // ErrBusy is returned by interactive operations (SendMessage on
 // platforms that can't interleave) when the target session is mid-turn and
 // accepting another prompt would corrupt the conversation tree. Handlers

@@ -37,3 +37,16 @@ func TestPurgedRemoteConversationDoesNotDisconnectOwner(t *testing.T) {
 		t.Fatal("purged history disconnected owner", err, conn.Health())
 	}
 }
+
+func TestHistorySyncingSurvivesRemoteReads(t *testing.T) {
+	conn := &RemoteConn{health: HealthConnected}
+	_, wireErr := jsonResp(nil, platforms.ErrHistorySyncing)
+	for _, err := range []error{conversationReadError(conn, wireErr), remotePlatformError(wireErr)} {
+		if !errors.Is(err, platforms.ErrHistorySyncing) || !errors.Is(err, platforms.ErrHistoryUnavailable) {
+			t.Fatalf("lost syncing classification: %v", err)
+		}
+	}
+	if conn.Health() != HealthConnected {
+		t.Fatal("syncing conversation marked its owner offline")
+	}
+}

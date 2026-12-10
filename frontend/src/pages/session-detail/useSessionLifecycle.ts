@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject } from 'react';
 import { useApiStore } from '../../lib/apiStore';
-import { APIError, AuthError } from '../../lib/api.requests';
+import { APIError, AuthError, isHistorySyncing } from '../../lib/api.requests';
 import type { SessionDetail } from '../../lib/api.types';
 import { initialSessionView, seedDeltaOwnedFields, type SessionView } from '../../lib/sessionReducer';
 import { onPageResume } from '../../lib/pageResume';
@@ -190,6 +190,15 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
         if (!readBlocked) {
           const delay = Math.min(1_000 * 2 ** Math.min(fetchRetryAttempt++, 4), 15_000);
           fetchRetryTimer = setTimeout(() => { void doFetch(mode === 'replace' ? 'replace' : 'reconcile'); }, delay);
+        }
+        if (isHistorySyncing(err)) {
+          setRefreshError(null);
+          setLoadError(null);
+          if (!hasContent()) {
+            setLoading(true);
+            setStatus('loading');
+          }
+          return false;
         }
         setRefreshing(false);
         setLoading(false);

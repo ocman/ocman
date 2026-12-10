@@ -206,6 +206,12 @@ func (w *sourceWorker) drainFeed(ctx context.Context) {
 	defer func() { finish(err, items) }()
 	if err == nil && (catchUp || dirty[""]) {
 		w.readiness(false)
+		// Catch-up inventories the whole source before its first backfill
+		// yield. Serve queued reads first when they can look up a single
+		// sequence without doing their own full sequence scan.
+		if _, targeted := w.feed.(platforms.HistorySequenceReader); targeted {
+			w.serveFeedRequests(ctx, pending, dirty)
+		}
 		err = w.catchUpFeed(ctx, dirty, pending)
 	}
 	if err == nil {

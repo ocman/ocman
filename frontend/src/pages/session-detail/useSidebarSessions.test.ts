@@ -18,6 +18,8 @@ vi.hoisted(() => {
 });
 
 import { api, type Session, type SessionDetail } from '../../lib/api';
+import { APIError } from '../../lib/api.requests';
+import { remoteLog } from '../../lib/remoteLog';
 import { useApiStore as store } from '../../lib/apiStore';
 
 // Keep each test's scheduling fixtures separate from the real store state.
@@ -64,10 +66,40 @@ vi.mock('../../lib/useGlobalEvents', () => ({
 }));
 
 import { useSidebarSessions } from './useSidebarSessions';
+import { useSidebarEvents } from './useSidebarEvents';
 import { SIDEBAR_SESSIONS_KEY, getSidebarSessions, patchSessionLists } from '../../lib/sessionsCache';
 import { queryClient } from '../../lib/queryClient';
 
 describe('useSidebarSessions project visibility', () => {
+  it('retries the durable list without logging a syncing completion peek', async () => {
+    vi.useFakeTimers();
+    const previousPeek = store.getState().peekSession;
+    const row = { id: 'syncing', platform: 'opencode', status: 'busy', timeUpdated: Date.now() } as Session;
+    const peekSession = vi.fn().mockRejectedValue(new APIError(
+      'platforms: conversation history unavailable: history is still syncing; retry to load this conversation', 503,
+    ));
+    const loadRecentSessions = vi.fn().mockResolvedValue(undefined);
+    const logError = vi.spyOn(remoteLog, 'error').mockImplementation(() => {});
+    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [row]);
+    useApiStore.setState({ peekSession });
+    const options = { enabled: true, enabledRef: { current: true }, loadRecentSessions,
+      abortSignalRef: { current: new AbortController() }, recentRequest: { current: null },
+      showArchivedRecentRef: { current: false }, sidebarRecentHoursRef: { current: 72 }, archiveRevisionRef: { current: 0 } };
+    const view = renderHook(() => useSidebarEvents(options));
+    try {
+      await act(async () => sessionChanged?.(row.id, undefined, { status: 'done' }, row.platform));
+      expect(peekSession).toHaveBeenCalledOnce();
+      expect(logError).not.toHaveBeenCalled();
+      await act(async () => vi.advanceTimersByTimeAsync(150));
+      expect(loadRecentSessions).toHaveBeenCalledOnce();
+    } finally {
+      view.unmount();
+      useApiStore.setState({ peekSession: previousPeek });
+      logError.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('does not let an older list response rewind a committed compact event', async () => {
     const row = { id: 'compact-race', platform: 'opencode', status: 'busy', title: 'old',
       seen: false, seenTimeUpdated: 0, timeUpdated: 10 } as Session;

@@ -51,7 +51,7 @@ flowchart LR
     Archive -->|archive rows + connection receipt atomically| State[(state.db)]
     History --> Reader[conversationread<br/>read-only WAL snapshots]
     Adapters -->|indexed metadata, status inputs,<br/>bounded lifecycle and version| Reader
-    Reader -->|bounded wait for initial import or a stale sequence| Import
+    Reader -->|bounded priority wait for initial import or a stale sequence| Import
     Reader -->|active sessions only| Live[Platform live transcript]
     History -->|owner-scoped metadata, affected facts<br/>and UTC-hour summaries| Analytics[Projects, text search,<br/>analytics and telemetry]
     History --> Changes[Change outbox revision<br/>cache invalidation only]
@@ -82,6 +82,8 @@ flowchart LR
   work/rest duty cycle. They yield between snapshots without holding database
   transactions during the pause. Requested conversation reads interrupt the
   background wait and bypass its budget; live updates are not CPU-throttled.
+  Feed workers with indexed session sequences also service queued reads before
+  starting a reconnect inventory.
   Shutdown cancels the wait, preserving each completed snapshot's checkpoint.
 - Source deletion never removes retained history.
   After a missing OpenCode snapshot, ingestion checks the bound native ID with
@@ -270,6 +272,10 @@ snapshots. No opt-in or legacy opt-out is available.
 - A session without a stored snapshot waits, bounded, for ingestion's first
   read of that session, then returns HTTP 503 with
   `X-Ocman-Conversation-Error: history-unavailable`, never a native transcript.
+  When a new session has stored metadata but its conversation is still
+  catching up to the source, detail, info and changes use a shorter repair
+  wait and return `history-syncing` if the empty page is still stale. The UI
+  keeps loading and retries instead of showing an error.
   Successful local reads expose `X-Ocman-Conversation-Source: statev2`; remote
   reads expose `remote`, and the owner fails closed the same way.
 - Schema v8 preserves part timestamps, text-field presence and displayable

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import type { MutableRefObject } from 'react';
 import { useApiStore } from '../../lib/apiStore';
+import { isHistorySyncing } from '../../lib/api.requests';
 import { compareSidebarActivity, filterInactiveChildren, mergeSidebarSessions } from '../../lib/sidebarHelpers';
 import { filterVisibleSessions, hasBackgroundWork, hasPendingPrompt } from '../../lib/sessionVisibility';
 import { onInboxChanged, onSessionActivity, onSessionChanged, onSseConnect } from '../../lib/useGlobalEvents';
@@ -36,6 +37,12 @@ export function useSidebarEvents({ enabled, enabledRef, id, loadRecentSessions,
       if (subscribed) await refresh();
     };
     const changedRefresh = eventRefresh(refreshAfterCurrent);
+    const handlePeekFailure = (message: string, err: unknown) => {
+      if (!subscribed) return;
+      // The sidebar only needs the durable row, not the in-flight conversation.
+      if (isHistorySyncing(err)) changedRefresh.schedule();
+      else remoteLog.error(message, err);
+    };
     const unsubscribeInbox = onInboxChanged(() => {
       if (enabledRef.current && !document.hidden) changedRefresh.schedule();
     });
@@ -74,7 +81,7 @@ export function useSidebarEvents({ enabled, enabledRef, id, loadRecentSessions,
           patchSessionLists(sessionID, { ...(sameInterruption ? { seen: readState.seen, seenTimeUpdated: readState.seenTimeUpdated } : {}), lastTurnCompletedAt: Math.max(
             row.lastTurnCompletedAt ?? 0, current?.lastTurnCompletedAt ?? 0,
           ), lastUserPromptAt: readState.lastUserPromptAt, lastHaltAt: readState.lastHaltAt }, owner);
-        }).catch((err) => remoteLog.error('Failed to refresh completed session', err));
+        }).catch((err) => handlePeekFailure('Failed to refresh completed session', err));
         return;
       }
       changedRefresh.schedule();
@@ -117,7 +124,7 @@ export function useSidebarEvents({ enabled, enabledRef, id, loadRecentSessions,
             : row;
           const next = mergeSidebarSessions([updated, ...current.filter((s) => s.id !== sessionID)], current, id);
           setSidebarSessions(next);
-        }).catch((err) => remoteLog.error('Failed to refresh active session', err))
+        }).catch((err) => handlePeekFailure('Failed to refresh active session', err))
           .finally(() => { pendingActivity.delete(sessionID); });
       }
     });

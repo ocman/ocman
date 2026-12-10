@@ -27,11 +27,19 @@ export class BackendUnavailableError extends Error {
 
 export class APIError extends Error {
   readonly status: number;
-  constructor(message: string, status: number) {
+  readonly conversationError?: string;
+  constructor(message: string, status: number, conversationError?: string) {
     super(message);
     this.name = 'APIError';
     this.status = status;
+    this.conversationError = conversationError;
   }
+}
+
+export function isHistorySyncing(err: unknown): boolean {
+  // Older hubs sent the same condition as an untyped 503.
+  return err instanceof APIError && err.status === 503 && (err.conversationError === 'history-syncing' ||
+    err.message.trim() === 'platforms: conversation history unavailable: history is still syncing; retry to load this conversation');
 }
 
 function toBackendError(err: unknown, stage: 'connect' | 'response'): unknown {
@@ -95,7 +103,8 @@ export async function raiseForUnauthorized(resp: Response): Promise<void> {
 export async function throwForStatus(resp: Response): Promise<never> {
   const body = await resp.text().catch(() => '');
   if (resp.status === 401) throw raiseAuthError(body || 'unauthorized');
-  throw new APIError(envelopeMessage(body) ?? (body || statusLine(resp)), resp.status);
+  throw new APIError(envelopeMessage(body) ?? (body || statusLine(resp)), resp.status,
+    resp.headers.get('X-Ocman-Conversation-Error') ?? undefined);
 }
 
 function envelopeMessage(body: string): string | undefined {

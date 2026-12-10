@@ -101,6 +101,9 @@ func (s *Server) platformFor(id string) (platforms.Platform, error) {
 }
 func jsonResp(v any, err error) (*pb.JsonResp, error) {
 	if err != nil {
+		if errors.Is(err, platforms.ErrHistorySyncing) {
+			return nil, status.Error(codes.Unavailable, platforms.ErrHistorySyncing.Error())
+		}
 		if errors.Is(err, platforms.ErrPlatformUnreachable) {
 			return nil, status.Error(codes.Unavailable, err.Error())
 		}

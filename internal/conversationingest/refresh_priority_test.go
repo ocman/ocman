@@ -2,12 +2,63 @@ package conversationingest
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
 )
+
+type catchUpPriorityFeed struct {
+	*fakeFeed
+	beforeInventory func() error
+}
+
+func (f *catchUpPriorityFeed) HistorySequence(_ context.Context, id string) (int64, bool, error) {
+	seq, ok := f.sequences[id]
+	return seq, ok, nil
+}
+
+func (f *catchUpPriorityFeed) HistorySequences(ctx context.Context) (map[string]int64, error) {
+	if err := f.beforeInventory(); err != nil {
+		return nil, err
+	}
+	return f.fakeFeed.HistorySequences(ctx)
+}
+
+func TestQueuedLaunchRefreshRunsBeforeFeedCatchUpInventory(t *testing.T) {
+	base := newFakeFeed()
+	w, _ := feedImporter(t, base)
+	w.drainFeed(t.Context())
+	base.snapshots["session"] = historySnapshot("new prompt")
+	base.sequences["session"]++
+	w.feedState.catchUp = true
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	queued := make(chan struct{}, 1)
+	go func() {
+		result <- w.module.RefreshStored(&queuedRefreshContext{Context: ctx, queued: queued}, "feed", "session")
+	}()
+	<-queued
+	f := &catchUpPriorityFeed{fakeFeed: base, beforeInventory: func() error {
+		select {
+		case err := <-result:
+			return err
+		case <-ctx.Done():
+			return errors.New("inventory blocked the targeted launch refresh")
+		}
+	}}
+	w.source.Reader, w.feed = f, f
+	w.drainFeed(t.Context())
+	if w.lastFailure != "" {
+		t.Fatal(w.lastFailure)
+	}
+	if text, _ := importText(t, w.module.deps.Store, feedKey(w)); text != "new prompt" || base.reads != 2 {
+		t.Fatalf("launch refresh = %q after %d reads; want one additional snapshot", text, base.reads)
+	}
+}
 
 // Use actual concurrent RefreshStored calls, as the new-row and title watcher
 // callbacks do, while a live batch is already draining on the source worker.

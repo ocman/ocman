@@ -379,7 +379,9 @@ func withRequestTimingClock(next http.Handler, now func() time.Time) http.Handle
 			msg = fmt.Sprintf("slow endpoint: %s", r.URL.Path)
 		}
 		if rec.status >= http.StatusInternalServerError {
-			if rec.Header().Get(headerExpectedRejection) != "" {
+			if rec.Header().Get(httpx.ConversationErrorHeader) == httpx.HistorySyncingCode {
+				msg = "session history still syncing"
+			} else if rec.Header().Get(headerExpectedRejection) != "" {
 				msg = "request rejected" // expected backpressure, not a failure
 			} else {
 				level = log.WarnLevel

@@ -9,6 +9,11 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 )
 
+const (
+	ConversationErrorHeader = "X-Ocman-Conversation-Error"
+	HistorySyncingCode      = "history-syncing"
+)
+
 // WritePlatformError maps a Platform error to an appropriate HTTP response.
 func WritePlatformError(w http.ResponseWriter, msg string, err error) {
 	if WriteCancellation(w, msg, err) {
@@ -22,8 +27,13 @@ func WritePlatformError(w http.ResponseWriter, msg string, err error) {
 		http.Error(w, "session not found", http.StatusNotFound)
 		return
 	}
+	if errors.Is(err, platforms.ErrHistorySyncing) {
+		w.Header().Set(ConversationErrorHeader, HistorySyncingCode)
+		http.Error(w, platforms.ErrHistorySyncing.Error(), http.StatusServiceUnavailable)
+		return
+	}
 	if errors.Is(err, platforms.ErrHistoryUnavailable) {
-		w.Header().Set("X-Ocman-Conversation-Error", "history-unavailable")
+		w.Header().Set(ConversationErrorHeader, "history-unavailable")
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}

@@ -4,12 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/ocman/ocman/internal/conversationread"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/statev2"
 )
+
+// Interactive reads (including both panels) should not spend the watcher's
+// full read-your-writes budget waiting for ingestion to catch up.
+const conversationReadWait = 500 * time.Millisecond
 
 func (a *Adapter) waitStored(ctx context.Context, id string) bool {
 	if a.historyWait == nil {
@@ -47,14 +52,16 @@ func (a *Adapter) storedConversation(ctx context.Context, id string, limit, offs
 	if errors.Is(err, platforms.ErrHistoryUnavailable) && a.waitStored(ctx, id) {
 		page, err = a.readStoredConversation(ctx, id, limit, offset)
 	} else if err == nil && offset == 0 && limit > 0 && a.conversationBehindSource(ctx, page) {
-		refreshErr := a.refreshStored(ctx, id)
+		refreshCtx, cancel := context.WithTimeout(ctx, conversationReadWait)
+		refreshErr := a.refreshStored(refreshCtx, id)
+		cancel()
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		if refreshErr == nil {
 			page, err = a.readStoredConversation(ctx, id, limit, offset)
 		} else if page.TotalMessages == 0 {
-			return nil, fmt.Errorf("%w: history is still syncing; retry to load this conversation", platforms.ErrHistoryUnavailable)
+			return nil, platforms.ErrHistorySyncing
 		}
 	}
 	if ctx.Err() != nil {
@@ -117,7 +124,7 @@ func (a *Adapter) conversationBehindSource(ctx context.Context, page *statev2.De
 	if _, ok := a.native.(platforms.HistorySequenceReader); !ok {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(ctx, platforms.StoredHistoryWait)
+	ctx, cancel := context.WithTimeout(ctx, conversationReadWait)
 	defer cancel()
 	seq, found, err := a.HistorySequence(ctx, page.Session.SessionID)
 	return err == nil && found && page.ReadyVersion != db.SequenceVersion(seq, true)

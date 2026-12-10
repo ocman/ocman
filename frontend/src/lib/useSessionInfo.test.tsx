@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { waitFor } from '@testing-library/react';
+import { act, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionInfo } from './api';
+import { APIError } from './api.requests';
 import { renderHookWithQuery } from '../test/renderWithQuery';
 
 const info: SessionInfo = {
@@ -37,5 +38,18 @@ describe('useSessionInfo', () => {
   it('skips the fetch when sessionId is missing', () => {
     renderHookWithQuery(() => useSessionInfo(undefined));
     expect(getSessionInfo).not.toHaveBeenCalled();
+  });
+
+  it('keeps the panel loading and retries while history syncs', async () => {
+    vi.useFakeTimers();
+    getSessionInfo.mockRejectedValueOnce(new APIError('syncing', 503, 'history-syncing'));
+    const { result, unmount } = renderHookWithQuery(() => useSessionInfo('sess-1'));
+    try {
+      await act(async () => vi.advanceTimersByTimeAsync(10));
+      expect(result.current).toMatchObject({ loading: true, error: null, data: null });
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+      expect(getSessionInfo).toHaveBeenCalledTimes(2);
+      expect(result.current).toMatchObject({ loading: false, error: null, data: info });
+    } finally { unmount(); vi.useRealTimers(); }
   });
 });

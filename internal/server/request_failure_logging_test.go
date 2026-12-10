@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ocman/ocman/internal/httpx"
+	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/srvtiming"
 	log "github.com/sirupsen/logrus"
 	logtest "github.com/sirupsen/logrus/hooks/test"
@@ -30,6 +32,25 @@ func TestSessionPreparationRejectionDoesNotWarn(t *testing.T) {
 	}
 	if entries := hook.AllEntries(); len(entries) != 0 {
 		t.Fatalf("expected preparation rejection warned: %v", entries)
+	}
+}
+
+func TestSyncingHistory503IsNotLoggedAsFailure(t *testing.T) {
+	oldHooks := log.StandardLogger().ReplaceHooks(make(log.LevelHooks))
+	oldLevel := log.GetLevel()
+	t.Cleanup(func() { log.StandardLogger().ReplaceHooks(oldHooks); log.SetLevel(oldLevel) })
+	hook := logtest.NewGlobal()
+	log.SetLevel(log.InfoLevel)
+	h := withRequestTiming(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		httpx.WritePlatformError(w, "fetching stored conversation", platforms.ErrHistorySyncing)
+	}))
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/session/s1", nil))
+	if rr.Code != http.StatusServiceUnavailable || rr.Header().Get(httpx.ConversationErrorHeader) != "history-syncing" {
+		t.Fatalf("syncing response = %d, %v", rr.Code, rr.Header())
+	}
+	if entries := hook.AllEntries(); len(entries) != 0 {
+		t.Fatalf("syncing history warned: %v", entries)
 	}
 }
 

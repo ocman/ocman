@@ -20,7 +20,7 @@ import { PROGRESS_RECONCILE_MS, SETTLE_RECONCILE_MS, STALE_RECONCILE_MS } from '
 import { COMMIT_READ_DELAY_MS } from './useSessionLifecycle';
 import { onQueueUpdated } from '../../lib/useGlobalEvents';
 import { remoteLog } from '../../lib/remoteLog';
-import { APIError, AuthError } from '../../lib/api.requests';
+import { APIError, AuthError, throwForStatus } from '../../lib/api.requests';
 import { hello, oceEnvelope, partUpserted, streamSessionId, textDelta } from '../../test/oce';
 
 // ---------- Fake EventSource ----------
@@ -241,6 +241,24 @@ describe('useSession — bounded stream work (#722)', () => {
     const reads = fetchSession.mock.calls.length;
     await act(async () => vi.advanceTimersByTimeAsync(PROGRESS_RECONCILE_MS * 2));
     expect(fetchSession).toHaveBeenCalledTimes(reads);
+    unmount();
+  });
+
+  it('keeps a syncing session loading and retries until history is available', async () => {
+    vi.useFakeTimers();
+    const fetchSession = vi.fn().mockImplementationOnce(() => throwForStatus(new Response(
+      'Waiting for ingested history',
+      { status: 503, headers: { 'X-Ocman-Conversation-Error': 'history-syncing' } },
+    ))).mockResolvedValue(makeDetail());
+    const { result, unmount } = renderHook(() => useSession(SID, { fetchSession }));
+    await act(async () => {});
+    expect(result.current.loading).toBe(true);
+    expect(result.current.status).toBe('loading');
+    expect(result.current.loadError).toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    expect(fetchSession).toHaveBeenCalledTimes(2);
+    expect(result.current.historyReady).toBe(true);
+    expect(result.current.loading).toBe(false);
     unmount();
   });
 

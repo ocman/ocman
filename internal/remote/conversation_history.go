@@ -18,6 +18,10 @@ func conversationReadError(conn *RemoteConn, err error) error {
 		return errors.Join(platforms.ErrNotFound, err)
 	}
 	message := status.Convert(err).Message()
+	if historySyncingRPC(err) {
+		conn.markSeen()
+		return platforms.ErrHistorySyncing
+	}
 	sentinel := platforms.ErrHistoryUnavailable.Error()
 	if status.Code(err) == codes.Unavailable && (message == sentinel || strings.HasPrefix(message, sentinel+":")) {
 		conn.markSeen()
@@ -25,4 +29,8 @@ func conversationReadError(conn *RemoteConn, err error) error {
 	}
 	conn.markOffline()
 	return err
+}
+
+func historySyncingRPC(err error) bool {
+	return status.Code(err) == codes.Unavailable && status.Convert(err).Message() == platforms.ErrHistorySyncing.Error()
 }

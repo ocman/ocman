@@ -428,6 +428,9 @@ func remotePlatformError(err error) (out error) {
 	if err == nil {
 		return nil
 	}
+	if historySyncingRPC(err) {
+		return platforms.ErrHistorySyncing
+	}
 	switch status.Code(err) {
 	case codes.NotFound:
 		return errors.Join(platforms.ErrNotFound, err)
