@@ -42,6 +42,13 @@ describe('SessionPullRequests', () => {
     await act(async () => changed());
     expect(screen.getByRole('button', { name: 'Unlink' })).toBeEnabled();
   });
+  it('marks saved links read-only if automatic metadata finds a non-ready snapshot', async () => {
+    vi.mocked(prWorkflowApi.metadata).mockResolvedValueOnce({ pullRequests: [], snapshotStatus: 'pending' });
+    mount();
+    expect(await screen.findByText('Showing last known linked pull requests.')).toBeVisible();
+    expect(screen.getByRole('img', { name: 'PR status: Open, Last known' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Unlink' })).not.toBeInTheDocument();
+  });
   it('renders saved PRs while live metadata is still pending', async () => {
     let finish!: (result: { pullRequests: PRLink[] }) => void;
     vi.mocked(prWorkflowApi.metadata).mockReturnValue(new Promise((resolve) => { finish = resolve; }));

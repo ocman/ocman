@@ -95,10 +95,12 @@ read-only until the owner confirms the list again.
 flowchart LR
     Popover[Session-details popover] --> Saved[Saved PR links from hub]
     Sidebar[Linked PR sidebar] --> Saved
-    Saved -->|Links available| Metadata[Revalidate PR head through hub]
+    Saved -->|Popover: links available| Metadata[Revalidate PR head through hub]
+    Saved -->|Sidebar: saved head SHA| Query[Shared linked PR check query]
     Saved -->|Pending or unsupported| Notice[Show snapshot status]
     Saved -->|Owner disconnected: HTTP 503| Unavailable[Show pull requests unavailable]
-    Metadata -->|Head verified| Query[Shared linked PR check query]
+    Metadata -->|Head verified| Query
+    Metadata -->|Snapshot no longer ready| Saved
     Metadata -->|Unverified| Unknown[Question mark badge]
     Query --> Hub[Hub PR checks endpoint]
     Query <--> Cache[Repository and commit cache]

@@ -386,6 +386,27 @@ it.each(['linked', 'empty', 'unsupported', 'offline'] as const)('refreshes an op
   expect(snapshot).toHaveBeenCalledTimes(2);
 });
 
+it('reconciles a fresh cached list if metadata discovers the hub is syncing again', async () => {
+  vi.useFakeTimers();
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000 } } });
+  client.setQueryData(['sidebar-session-preview-prs', 'opencode', 'preview'], { pullRequests: [savedLink] });
+  vi.mocked(prWorkflowApi.metadata).mockResolvedValueOnce({ pullRequests: [], snapshotStatus: 'pending' });
+  const snapshot = vi.mocked(prWorkflowApi.snapshot);
+  snapshot.mockResolvedValueOnce({ pullRequests: [], snapshotStatus: 'pending' });
+  const row = renderRow({ stale: false }, { client });
+  act(() => row.focus());
+  await act(() => vi.advanceTimersByTimeAsync(10));
+  const card = within(screen.getByTestId('sidebar-session-preview'));
+  expect(prWorkflowApi.metadata).toHaveBeenCalledOnce();
+  expect(snapshot).toHaveBeenCalledOnce();
+  expect(card.getByText('Syncing linked pull requests…')).toBeVisible();
+  await act(() => vi.advanceTimersByTimeAsync(5_100));
+  expect(card.queryByText('Syncing linked pull requests…')).toBeNull();
+  expect(card.queryByText('#42 Ship the fix')).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(5_100));
+  expect(snapshot).toHaveBeenCalledTimes(2);
+});
+
 it('labels a prepared draft timestamp as creation, not start', () => {
   const row = renderRow({}, { draft: true, syntheticDraft: true });
   act(() => row.focus());

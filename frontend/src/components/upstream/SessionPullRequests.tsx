@@ -5,6 +5,7 @@ import { ModalHeader } from '../ModalHeader';
 import { ModalFooter } from '../ModalFooter';
 import { CopyButton } from '../CopyButton';
 import { IconButton } from '../IconButton';
+import { PRStatusBadge } from '../PRStatusBadge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../DropdownMenu';
 import { prSnapshotMessage, prWorkflowApi, type PRLink, type PRSidebarResponse } from '../../lib/prWorkflowApi';
 import { useConfirm } from '../../lib/useConfirm';
@@ -76,7 +77,12 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
       if (enrich && !opening && !explicit.current && pullRequests.length > 0) {
         const refreshAtStart = refreshVersionRef.current;
         void prWorkflowApi.metadata(sessionId, platform).then((result) => {
-          if (current() && refreshVersionRef.current === refreshAtStart) setLinks((displayed) => displayed && applyMetadata(displayed, result.pullRequests, pullRequests));
+          if (!current() || refreshVersionRef.current !== refreshAtStart) return;
+          if (result.snapshotStatus) {
+            setSnapshotStatus(result.snapshotStatus);
+            return;
+          }
+          setLinks((displayed) => displayed && applyMetadata(displayed, result.pullRequests, pullRequests));
         }).catch(() => {
           if (current() && refreshVersionRef.current === refreshAtStart) setError('Could not refresh linked PRs.');
         });
@@ -161,7 +167,7 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
         <IconButton variant="ghost" icon="bi-x-lg" label="Unlink" disabled={busy} onClick={() => void run(() => change(link, 'unlink'))} />
       </ButtonGroup>}
       </div>
-      {!snapshotStatus && <LinkedPRStatus link={link} busy={busy} onMerge={() => void run(async () => {
+      {snapshotStatus ? <PRStatusBadge status={link.pr.status} unverified="status" showLabel /> : <LinkedPRStatus link={link} busy={busy} onMerge={() => void run(async () => {
         if (!await confirm({ title: `Merge PR #${link.number}?`, description: `Merge "${link.pr.title}" using the forge's default merge method. Current checks will be verified again before merging.`, confirmLabel: 'Merge PR' })) return;
         await prWorkflowApi.change(sessionId, platform, { action: 'merge', number: link.number, host: link.remote.host, repo: link.remote.repo, headSha: link.pr.headSha });
         await refresh();

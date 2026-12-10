@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { RelativeTime } from '../../components/RelativeTime';
 import { StatusBadge } from '../../components/StatusBadge';
 import { PRStatusBadge } from '../../components/PRStatusBadge';
@@ -75,8 +75,10 @@ function PreviewPRRow({ link, current }: { link: PRLink; current: boolean }) {
 }
 
 function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>) {
+  const queryClient = useQueryClient();
+  const savedKey = ['sidebar-session-preview-prs', platform, id];
   const saved = useQuery({
-    queryKey: ['sidebar-session-preview-prs', platform, id],
+    queryKey: savedKey,
     queryFn: ({ signal }) => prWorkflowApi.snapshot(id, platform, signal),
     retry: false,
     refetchInterval: ({ state }) => state.status === 'success' && state.data?.snapshotStatus === 'pending' ? PR_SNAPSHOT_RETRY_MS : false,
@@ -86,7 +88,15 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
   const visible = links.slice(0, MAX_PREVIEW_PRS);
   const metadata = useQuery({
     queryKey: ['sidebar-session-preview-pr-metadata', platform, id, visible.map(prKey)],
-    queryFn: ({ signal }) => prWorkflowApi.metadata(id, platform, signal, MAX_PREVIEW_PRS, true),
+    queryFn: async ({ signal }) => {
+      const result = await prWorkflowApi.metadata(id, platform, signal, MAX_PREVIEW_PRS, true);
+      // Metadata can discover a reconnect even when saved membership is still
+      // fresh in the browser cache. Re-read membership; it alone drives retries.
+      if (result.snapshotStatus && !signal.aborted) {
+        void queryClient.invalidateQueries({ queryKey: savedKey, exact: true });
+      }
+      return result;
+    },
     enabled: saved.isSuccess && visible.length > 0,
     staleTime: 0,
     refetchOnMount: 'always',
