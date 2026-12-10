@@ -91,11 +91,16 @@ export function useMarkInboxItemUnread() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, remoteId }: Pick<InboxItem, 'id' | 'remoteId'>) => api.markInboxItemUnread(id, remoteId),
-    onSuccess: (_result, { id, remoteId }) => {
+    onMutate: ({ id, remoteId }) => {
+      const previous = client.getQueryData<InboxResponse>(['inbox']);
       client.setQueryData<InboxResponse>(['inbox'], (data) => data && {
         ...data,
         items: data.items.map((item) => item.id === id && item.remoteId === remoteId ? { ...item, readAt: undefined } : item),
       });
+      return { previous };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previous) client.setQueryData(['inbox'], ctx.previous);
     },
     onSettled: inboxEventRefresh(client),
   });
@@ -105,7 +110,8 @@ export function usePinInboxItem() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, remoteId, pinned }: Pick<InboxItem, 'id' | 'remoteId'> & { pinned: boolean }) => api.pinInboxItem(id, remoteId, pinned),
-    onSuccess: (_result, { id, remoteId, pinned }) => {
+    onMutate: ({ id, remoteId, pinned }) => {
+      const previous = client.getQueryData<InboxResponse>(['inbox']);
       setArchivedInboxPin(client, { id, remoteId, pinned });
       client.setQueryData<InboxResponse>(['inbox'], (data) => data && {
         ...data,
@@ -117,6 +123,11 @@ export function usePinInboxItem() {
             || b.id.localeCompare(a.id)
             || b.remoteId.localeCompare(a.remoteId)),
       });
+      return { previous };
+    },
+    onError: (_err, { id, remoteId, pinned }, ctx) => {
+      if (ctx?.previous) client.setQueryData(['inbox'], ctx.previous);
+      setArchivedInboxPin(client, { id, remoteId, pinned: !pinned });
     },
     onSettled: inboxEventRefresh(client),
   });
@@ -135,10 +146,17 @@ export function useArchiveInboxItems() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (items: Pick<InboxItem, 'id' | 'remoteId'>[]) => api.archiveInboxItems(items),
-    onSuccess: (_result, items) => client.setQueryData<InboxResponse>(['inbox'], (data) => data && {
-      ...data,
-      items: data.items.filter((item) => !items.some((selected) => selected.id === item.id && selected.remoteId === item.remoteId)),
-    }),
+    onMutate: (items) => {
+      const previous = client.getQueryData<InboxResponse>(['inbox']);
+      client.setQueryData<InboxResponse>(['inbox'], (data) => data && {
+        ...data,
+        items: data.items.filter((item) => !items.some((selected) => selected.id === item.id && selected.remoteId === item.remoteId)),
+      });
+      return { previous };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previous) client.setQueryData(['inbox'], ctx.previous);
+    },
     onSettled: inboxEventRefresh(client),
   });
 }

@@ -1,6 +1,7 @@
 package convstream
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -85,26 +86,42 @@ func (o *sseOut) write(b []byte) bool {
 // subscription ends. It returns the reset reason and whether the response
 // is still writable.
 func (o *sseOut) pump(ctx context.Context, sub *Subscription, keepalive <-chan time.Time) (string, bool) {
-	if !o.write(sub.Hello.frame) {
-		return "", false
-	}
+	var batch bytes.Buffer
+	batch.Write(sub.Hello.frame)
 	last := sub.Hello.seq
 	for _, f := range sub.Replay {
-		if !o.write(f.frame) {
-			return "", false
-		}
+		batch.Write(f.frame)
 		last = f.seq
 	}
+	if !o.write(batch.Bytes()) {
+		return "", false
+	}
+	const maxLiveBatch = 32
 	for {
 		select {
 		case <-ctx.Done():
 			return "", false
 		case f := <-sub.C():
-			if !o.write(f.frame) {
-				return "", false
-			}
+			batch.Reset()
+			batch.Write(f.frame)
 			if f.seq > last {
 				last = f.seq
+			}
+			// Drain already-queued frames so bursts flush in a single syscall.
+		drain:
+			for range maxLiveBatch - 1 {
+				select {
+				case next := <-sub.C():
+					batch.Write(next.frame)
+					if next.seq > last {
+						last = next.seq
+					}
+				default:
+					break drain
+				}
+			}
+			if !o.write(batch.Bytes()) {
+				return "", false
 			}
 		case <-sub.Done():
 			reason := sub.Reason()
@@ -113,16 +130,16 @@ func (o *sseOut) pump(ctx context.Context, sub *Subscription, keepalive <-chan t
 			}
 			// A reconnect stops this subscription's producer. Deliver its
 			// queued frames, including stream.error, before the epoch reset.
+			batch.Reset()
 			if reason == convevents.ResetSourceRestarted {
 				for len(sub.ch) > 0 {
 					f := <-sub.C()
-					if !o.write(f.frame) {
-						return "", false
-					}
+					batch.Write(f.frame)
 					last = max(last, f.seq)
 				}
 			}
-			return reason, o.write(sub.controlFrame(convevents.StreamReset{Reason: reason}, last))
+			batch.Write(sub.controlFrame(convevents.StreamReset{Reason: reason}, last))
+			return reason, o.write(batch.Bytes())
 		case <-keepalive:
 			if !o.write([]byte(httpx.SSEKeepalive)) {
 				return "", false

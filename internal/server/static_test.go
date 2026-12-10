@@ -56,3 +56,33 @@ func TestStaticCacheSafety(t *testing.T) {
 		}
 	}
 }
+
+func TestStaticETagAndNotModified(t *testing.T) {
+	files := fstest.MapFS{
+		"index.html":               {Data: []byte("<html>current deployment</html>")},
+		"assets/index-Abcd1234.js": {Data: []byte("console.log('hashed')")},
+	}
+	h := staticHandler(files)
+
+	// Initial GET returns ETag.
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	etag := w.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("expected ETag on index.html")
+	}
+
+	// Matching If-None-Match (including weak ETag from gzipped responses) returns 304.
+	for _, inm := range []string{etag, "W/" + etag, `"other", ` + etag} {
+		req := httptest.NewRequest(http.MethodGet, "/session/abc", nil)
+		req.Header.Set("If-None-Match", inm)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotModified {
+			t.Fatalf("If-None-Match %q: status = %d, want 304", inm, rec.Code)
+		}
+		if rec.Body.Len() != 0 {
+			t.Fatalf("If-None-Match %q: expected empty body, got %d bytes", inm, rec.Body.Len())
+		}
+	}
+}

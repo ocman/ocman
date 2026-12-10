@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/ocman/ocman/internal/gitexec"
 )
 
@@ -97,24 +99,46 @@ const diffCacheTTL = 1 * time.Second
 // stores Diff values, has a much shorter TTL, and accepts a Force
 // override. Reusing the existing cache type would mean cross-
 // pollinating two unrelated lifetimes.
-type diffCache struct{}
+type diffCache struct {
+	flight singleflight.Group
+}
 
 func (d *diffCache) get(ctx context.Context, dir string, force bool) (*Diff, error) {
 	if force {
-		return runDiff(ctx, dir)
+		out, err := runDiff(ctx, dir)
+		if err != nil {
+			return nil, err
+		}
+		d.put(dir, out)
+		return out, nil
 	}
-	// Re-use the Lookup cache shape: stash the *Diff in a
-	// type-asserted holder via a per-call closure. Cheap.
-	cached := d.lookupCached(dir)
-	if cached != nil {
+	if cached := d.lookupCached(dir); cached != nil {
 		return cached, nil
 	}
-	out, err := runDiff(ctx, dir)
-	if err != nil {
-		return nil, err
+	// Coalesce concurrent cache misses for the same directory so simultaneous
+	// tabs/requests share one set of git subprocesses.
+	ch := d.flight.DoChan(dir, func() (any, error) {
+		if cached := d.lookupCached(dir); cached != nil {
+			return cached, nil
+		}
+		// Decouple from a single caller's cancellation so one aborted request
+		// doesn't fail other waiters sharing the flight; runDiff enforces its own timeout.
+		out, err := runDiff(context.WithoutCancel(ctx), dir)
+		if err != nil {
+			return nil, err
+		}
+		d.put(dir, out)
+		return out, nil
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		return res.Val.(*Diff), nil
 	}
-	d.put(dir, out)
-	return out, nil
 }
 
 // Internal trivial cache; we don't reuse the existing `cache` type
@@ -194,43 +218,64 @@ func runDiff(ctx context.Context, dir string) (*Diff, error) {
 	}
 	repo = strings.TrimSpace(repo)
 
-	branch, ahead, behind := readBranchSummary(cctx, dir)
-
-	// `git diff HEAD --no-color --no-ext-diff` covers staged + unstaged.
-	// `--find-renames` keeps the response compact when files moved.
-	// The output is streamed with a byte budget: a diff past the budget
-	// marks the result truncated instead of landing in memory whole.
-	files, diffTruncated, err := streamDiff(cctx, dir,
-		"diff", "HEAD",
-		"--no-color", "--no-ext-diff",
-		"--find-renames",
+	// Run branch summary, working-tree diff, and untracked file listing
+	// concurrently so total latency is max(...) rather than sum(...).
+	var (
+		branch        string
+		ahead, behind int
+		files         []DiffFile
+		diffTruncated bool
+		diffErr       error
+		untrackedOut  string
+		wg            sync.WaitGroup
 	)
-	if err != nil {
-		// HEAD may not exist (fresh repo). Fall back to diff
-		// against an empty tree using the standard empty-tree
-		// hash. Failing to do this would make the endpoint return
-		// 502 on every brand-new project.
-		emptyTree, _ := gitOutput(cctx, dir, "hash-object", "-t", "tree", "/dev/null")
-		emptyTree = strings.TrimSpace(emptyTree)
-		if emptyTree == "" {
-			emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904" // git's well-known empty tree
-		}
-		files, diffTruncated, err = streamDiff(cctx, dir,
-			"diff", emptyTree,
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		branch, ahead, behind = readBranchSummary(cctx, dir)
+	}()
+	go func() {
+		defer wg.Done()
+		// `git diff HEAD --no-color --no-ext-diff` covers staged + unstaged.
+		// `--find-renames` keeps the response compact when files moved.
+		// The output is streamed with a byte budget: a diff past the budget
+		// marks the result truncated instead of landing in memory whole.
+		files, diffTruncated, diffErr = streamDiff(cctx, dir,
+			"diff", "HEAD",
 			"--no-color", "--no-ext-diff",
 			"--find-renames",
 		)
-		if err != nil {
-			return nil, fmt.Errorf("git diff: %w", err)
+		if diffErr != nil {
+			// HEAD may not exist (fresh repo). Fall back to diff
+			// against an empty tree using the standard empty-tree
+			// hash. Failing to do this would make the endpoint return
+			// 502 on every brand-new project.
+			emptyTree, _ := gitOutput(cctx, dir, "hash-object", "-t", "tree", "/dev/null")
+			emptyTree = strings.TrimSpace(emptyTree)
+			if emptyTree == "" {
+				emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904" // git's well-known empty tree
+			}
+			files, diffTruncated, diffErr = streamDiff(cctx, dir,
+				"diff", emptyTree,
+				"--no-color", "--no-ext-diff",
+				"--find-renames",
+			)
 		}
+	}()
+	go func() {
+		defer wg.Done()
+		// -z: NUL-separated, verbatim names (no C-quoting, no trimming of
+		// names that begin or end with whitespace).
+		// --full-name keeps paths repo-relative, even when listing a subdirectory.
+		untrackedOut, _ = gitOutput(cctx, dir,
+			"ls-files", "-z", "--others", "--exclude-standard", "--full-name",
+		)
+	}()
+	wg.Wait()
+	if diffErr != nil {
+		return nil, fmt.Errorf("git diff: %w", diffErr)
 	}
 
-	// -z: NUL-separated, verbatim names (no C-quoting, no trimming of
-	// names that begin or end with whitespace).
-	// --full-name keeps paths repo-relative, even when listing a subdirectory.
-	untrackedOut, _ := gitOutput(cctx, dir,
-		"ls-files", "-z", "--others", "--exclude-standard", "--full-name",
-	)
 	for _, name := range strings.Split(untrackedOut, "\x00") {
 		if name == "" {
 			continue
@@ -273,7 +318,7 @@ func runDiff(ctx context.Context, dir string) (*Diff, error) {
 // is the user-visible payload.
 func readBranchSummary(ctx context.Context, dir string) (string, int, int) {
 	out, err := gitOutput(ctx, dir,
-		"status", "--porcelain=v2", "--branch",
+		"status", "--porcelain=v2", "--branch", "--untracked-files=no",
 	)
 	if err != nil {
 		return "", 0, 0

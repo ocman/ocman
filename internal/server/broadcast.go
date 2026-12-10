@@ -373,9 +373,14 @@ func (s *Server) handleGlobalEvents(w http.ResponseWriter, r *http.Request) {
 			// Coalesced last-write-wins events that didn't fit the buffer —
 			// flush the freshest snapshot per key so state (e.g. the queue
 			// list) is never lost under load. Buffered events are older than
-			// any parked one for the same key, so write them first.
-			for _, ev := range sub.takeBatch() {
-				if writeSSE(w, rc, sseEventChunk(ev)) != nil {
+			// any parked one for the same key, so write them first in one flush.
+			batch := sub.takeBatch()
+			if len(batch) > 0 {
+				var payload []byte
+				for _, ev := range batch {
+					payload = append(payload, sseEventChunk(ev)...)
+				}
+				if writeSSE(w, rc, payload) != nil {
 					return
 				}
 			}

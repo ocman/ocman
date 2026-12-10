@@ -197,6 +197,82 @@ func (s *Server) handlePinSession(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, map[string]bool{"ok": true})
 }
 
+// applySingleSessionState overlays user state for one session using indexed
+// point lookups instead of scanning full state tables.
+func (s *Server) applySingleSessionState(ctx context.Context, session *db.Session) error {
+	row := []db.Session{*session}
+	if err := s.overlayPRWatchTasks(ctx, row); err != nil {
+		return err
+	}
+	*session = row[0]
+	session.UnreadCount = 0
+	if session.RemoteID == "" {
+		session.RemoteID = "local"
+		session.RemoteName = "This machine"
+	}
+
+	mode, err := s.archiveResurfaceMode(ctx)
+	if err != nil {
+		return err
+	}
+	key := state.Key{Platform: s.sessionStatePlatform(session.Platform), SessionID: session.ID}
+	projKey := projectsmod.ArchiveKey(session.RemoteID, session.Directory)
+	st, err := s.stateDB.SessionStateFor(ctx, key.Platform, key.SessionID, projKey)
+	if err != nil {
+		return err
+	}
+	if err := s.sessions.WaitForRoutineCreation(ctx); err != nil {
+		return err
+	}
+	overlayKeys := s.sessionOverlayKeys([]db.Session{*session})
+	routineSessions, err := s.stateDB.RoutineSessionsFor(ctx, overlayKeys)
+	if err != nil {
+		return err
+	}
+	factorySessions, err := s.stateDB.FactorySessionsFor(ctx, overlayKeys)
+	if err != nil {
+		return err
+	}
+
+	if st.HasSeen {
+		session.SeenTimeUpdated = st.Seen.TimeUpdated
+		if st.Seen.TimeUpdated >= session.TimeUpdated && (session.Status != db.StatusInterrupted || st.Seen.Interrupted) {
+			session.Seen = true
+		}
+	}
+	if st.Pinned {
+		session.Pinned = true
+		session.PinnedAt = st.PinnedAt
+	}
+	routineID := s.sessionAssociationID(routineSessions, session.Platform, session.ID)
+	if !isRemotePlatformID(session.Platform) || routineID != "" {
+		session.RoutineID = routineID
+	}
+	if session.RoutineID == "" && session.ParentID != "" {
+		session.RoutineID = s.sessionAssociationID(routineSessions, session.Platform, session.ParentID)
+	}
+	session.SnoozedUntil = st.SnoozedUntil
+	session.FactoryAttemptID = s.sessionAssociationID(factorySessions, session.Platform, session.ID)
+	if session.FactoryAttemptID == "" && session.ParentID != "" {
+		session.FactoryAttemptID = s.sessionAssociationID(factorySessions, session.Platform, session.ParentID)
+	}
+
+	if st.Archived {
+		if s.shouldResurfaceSession(ctx, *session, st.ArchivedAtUpdate, mode) {
+			if err := s.stateDB.UnarchiveSession(ctx, key.Platform, key.SessionID); err != nil {
+				return err
+			}
+		} else {
+			session.Archived = true
+			return nil
+		}
+	}
+	if st.ProjectArchived && session.TimeUpdated <= st.ProjectArchivedAt {
+		session.Archived = true
+	}
+	return nil
+}
+
 // applySessionState overlays archive/seen/pin flags from state.db onto a
 // session slice. Newer activity resurfaces archived sessions according to
 // the user's preference: any activity, or only after the session halts.

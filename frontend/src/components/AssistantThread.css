@@ -16,11 +16,10 @@
      dropping older rows needs. Disabling it would make that a visible
      jump. See lib/useStickyBottom.ts for why the anchoring adjustment
      no longer confuses the follow logic. */
-  /* On-mount fade signals "you just switched sessions". The viewport is
-     remounted on every id change (OcmanRuntimeProvider has key={session.id}),
-     so this plays naturally on navigation. Opacity-only to avoid layout
-     shifts inside the scroll container. */
-  animation: oc-thread-enter 300ms ease-out;
+  /* Subtle on-mount fade signals "you just switched sessions" without adding
+     sluggishness to cached or hover-prefetched switches. Opacity-only to avoid
+     layout shifts inside the scroll container. */
+  animation: oc-thread-enter 90ms ease-out;
 }
 
 @keyframes oc-thread-enter {

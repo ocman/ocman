@@ -29,36 +29,63 @@ function imageKey(src: string) {
   return `${(first >>> 0).toString(36)}.${(second >>> 0).toString(36)}`;
 }
 
+type RegisteredEntry = ImageEntry & { key: string };
+
+function buildSortedImages(entries: Iterable<RegisteredEntry>) {
+  const counts = new Map<string, number>();
+  return [...entries]
+    .sort((a, b) => a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)
+    .map(entry => {
+      const key = entry.key;
+      const occurrence = counts.get(key) ?? 0;
+      counts.set(key, occurrence + 1);
+      return { ...entry, id: `${key}-${occurrence}` };
+    });
+}
+
 function GalleryProvider({ children, selected, select }: {
   children: ReactNode;
   selected: string | null;
   select: (id: string | null, replace?: boolean) => void;
 }) {
-  const [entries, setEntries] = useState<(ImageEntry & { key: string })[]>([]);
+  // Store registered images in a ref so mounting N images never triggers
+  // O(N^2) state updates or re-renders of every PreviewImage. Only compute
+  // sorted state when a preview modal is actually open (or URL has ?image=).
+  const entriesRef = useRef<Set<RegisteredEntry>>(new Set());
+  const selectedRef = useRef(selected);
+  const selectRef = useRef(select);
+  const [images, setImages] = useState<(RegisteredEntry & { id: string })[]>([]);
+
+  useEffect(() => {
+    selectedRef.current = selected;
+    selectRef.current = select;
+    setImages(selected !== null ? buildSortedImages(entriesRef.current) : []);
+  }, [selected, select]);
+
   const register = useCallback((entry: ImageEntry) => {
     // Scope duplicate ordinals to their persistent message, not loaded history.
     const messageId = entry.element.closest('[data-message-id]')?.getAttribute('data-message-id') ?? '';
-    const registered = { ...entry, key: `${imageKey(messageId)}.${imageKey(entry.src)}` };
-    setEntries(current => [...current, registered]);
-    return () => setEntries(current => current.filter(item => item !== registered));
+    const registered: RegisteredEntry = { ...entry, key: `${imageKey(messageId)}.${imageKey(entry.src)}` };
+    entriesRef.current.add(registered);
+    if (selectedRef.current !== null) setImages(buildSortedImages(entriesRef.current));
+    return () => {
+      entriesRef.current.delete(registered);
+      if (selectedRef.current !== null) setImages(buildSortedImages(entriesRef.current));
+    };
   }, []);
-  const images = useMemo(() => {
-    const counts = new Map<string, number>();
-    return [...entries].sort((a, b) => a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)
-      .map(entry => {
-        const key = entry.key;
-        const occurrence = counts.get(key) ?? 0;
-        counts.set(key, occurrence + 1);
-        return { ...entry, id: `${key}-${occurrence}` };
-      });
-  }, [entries]);
-  const index = images.findIndex(image => image.id === selected);
-  const active = images[index];
+
   const open = useCallback((element: HTMLButtonElement) => {
-    const image = images.find(item => item.element === element);
-    if (image) select(image.id);
-  }, [images, select]);
+    const sorted = buildSortedImages(entriesRef.current);
+    const image = sorted.find(item => item.element === element);
+    if (image) {
+      setImages(sorted);
+      selectRef.current(image.id);
+    }
+  }, []);
+
   const gallery = useMemo(() => ({ register, open }), [register, open]);
+  const index = selected !== null ? images.findIndex(image => image.id === selected) : -1;
+  const active = index >= 0 ? images[index] : undefined;
 
   useEffect(() => {
     if (!active) return;
@@ -92,13 +119,18 @@ function GalleryProvider({ children, selected, select }: {
 function RoutedProvider({ children }: { children: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const locationRef = useRef(location);
+  useEffect(() => {
+    locationRef.current = location;
+  }, [location]);
   const selected = new URLSearchParams(location.search).get('image');
   const select = useCallback((id: string | null, replace = false) => {
-    const params = new URLSearchParams(location.search);
+    const loc = locationRef.current;
+    const params = new URLSearchParams(loc.search);
     if (id === null) params.delete('image');
     else params.set('image', id);
-    void navigate({ pathname: location.pathname, search: params.toString(), hash: location.hash }, { replace, preventScrollReset: true });
-  }, [location, navigate]);
+    void navigate({ pathname: loc.pathname, search: params.toString(), hash: loc.hash }, { replace, preventScrollReset: true });
+  }, [navigate]);
   return <GalleryProvider selected={selected} select={select}>{children}</GalleryProvider>;
 }
 

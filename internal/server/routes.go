@@ -1,6 +1,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -102,27 +104,67 @@ var hashedAssetPath = regexp.MustCompile(`^/assets/[^/]+-[A-Za-z0-9_-]{8,}\.(js|
 
 func staticHandler(staticContent fs.FS) http.Handler {
 	fileServer := http.FileServer(http.FS(staticContent))
+	etags := buildStaticETags(staticContent)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
-		// Try to serve the file directly
 		path := r.URL.Path
+		target := "index.html"
+		spaFallback := true
 		if path == "/" {
-			fileServer.ServeHTTP(w, r)
-			return
-		}
-		// Check if the file exists in static
-		f, err := staticContent.Open(strings.TrimPrefix(path, "/"))
-		if err == nil {
-			info, statErr := f.Stat()
-			f.Close()
-			if statErr == nil && !info.IsDir() && hashedAssetPath.MatchString(path) {
-				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			spaFallback = false
+		} else if rel := strings.TrimPrefix(path, "/"); rel != "" {
+			if _, ok := etags[rel]; ok {
+				target = rel
+				spaFallback = false
+				if hashedAssetPath.MatchString(path) {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				}
 			}
-			fileServer.ServeHTTP(w, r)
-			return
 		}
-		// SPA fallback: serve index.html for client-side routes
-		r.URL.Path = "/"
+		if etag, ok := etags[target]; ok {
+			w.Header().Set("ETag", etag)
+			if (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+				r.Header.Get("Range") == "" &&
+				etagMatches(r.Header.Get("If-None-Match"), etag) {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
+		}
+		if spaFallback {
+			// SPA fallback: serve index.html for client-side routes
+			r.URL.Path = "/"
+		}
 		fileServer.ServeHTTP(w, r)
 	})
+}
+
+func buildStaticETags(staticContent fs.FS) map[string]string {
+	etags := make(map[string]string)
+	_ = fs.WalkDir(staticContent, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		data, readErr := fs.ReadFile(staticContent, path)
+		if readErr != nil {
+			return nil
+		}
+		sum := sha256.Sum256(data)
+		etags[path] = `"` + hex.EncodeToString(sum[:8]) + `"`
+		return nil
+	})
+	return etags
+}
+
+func etagMatches(header, target string) bool {
+	if header == "" || target == "" {
+		return false
+	}
+	target = strings.TrimPrefix(target, "W/")
+	for part := range strings.SplitSeq(header, ",") {
+		cand := strings.TrimSpace(part)
+		if cand == "*" || strings.TrimPrefix(cand, "W/") == target {
+			return true
+		}
+	}
+	return false
 }

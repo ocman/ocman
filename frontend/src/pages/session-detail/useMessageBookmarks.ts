@@ -3,7 +3,7 @@
 // handlers, and the cross-project grouping shown in the sidebar.
 // Scroll-to-bookmark state stays in SessionDetail because it must
 // exist before useSession runs (it feeds protectedMessageId).
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import type { Message, Part, Session } from '../../lib/api';
 import { onSessionBrowserStateAdopted } from '../../lib/sessionIdentityState';
 import {
@@ -35,19 +35,24 @@ export function useMessageBookmarks({
   parts: Part[];
   recentSessions: Session[];
 }) {
-  const currentMessageBookmarks = buildMessageBookmarks(messages, parts, {
-    sessionId: session?.id ?? id,
-    directory: session?.directory,
-    sessionTitle: session?.title,
-  });
+  // Keep latest conversation inputs in a ref so we only build bookmark snapshots
+  // on demand when the user toggles a bookmark, rather than on every SSE frame.
+  const latestRef = useRef({ id, session, messages, parts });
+  useEffect(() => {
+    latestRef.current = { id, session, messages, parts };
+  }, [id, session, messages, parts]);
 
-  const loadedMessageBookmarks = loadMessageBookmarks(id);
+  const [messageBookmarkStorageTick, setMessageBookmarkStorageTick] = useState(0);
+  const loadedMessageBookmarks = useMemo(
+    () => loadMessageBookmarks(id),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- messageBookmarkStorageTick invalidates localStorage reads
+    [id, messageBookmarkStorageTick],
+  );
   const [messageBookmarkState, setMessageBookmarkState] = useState<MessageBookmarkState>(() => ({
     sessionId: id,
     bookmarks: loadedMessageBookmarks,
     selectedKey: loadedMessageBookmarks[0] ? messageBookmarkKey(loadedMessageBookmarks[0]) : null,
   }));
-  const [messageBookmarkStorageTick, setMessageBookmarkStorageTick] = useState(0);
 
   useEffect(() => onSessionBrowserStateAdopted((adoptedId) => {
     if (adoptedId !== id) return;
@@ -82,7 +87,10 @@ export function useMessageBookmarks({
     saveMessageBookmarks(id, messageBookmarks);
   }, [id, messageBookmarks]);
 
-  const bookmarkedMessageIds = new Set(messageBookmarks.map((bookmark) => bookmark.id));
+  const bookmarkedMessageIds = useMemo(
+    () => new Set(messageBookmarks.map((bookmark) => bookmark.id)),
+    [messageBookmarks],
+  );
 
   const handleToggleMessageBookmark = (messageId: string) => {
     setMessageBookmarkState((current) => {
@@ -97,7 +105,15 @@ export function useMessageBookmarks({
             : state.selectedKey,
         };
       }
-      const bookmark = currentMessageBookmarks.get(messageId);
+      const { id: curId, session: curSession, messages: curMessages, parts: curParts } = latestRef.current;
+      const targetMessage = curMessages.find((m) => m.id === messageId);
+      if (!targetMessage) return state;
+      const targetParts = curParts.filter((p) => p.messageId === messageId);
+      const bookmark = buildMessageBookmarks([targetMessage], targetParts, {
+        sessionId: curSession?.id ?? curId,
+        directory: curSession?.directory,
+        sessionTitle: curSession?.title,
+      }).get(messageId);
       if (!bookmark) return state;
       return {
         ...state,
@@ -131,11 +147,17 @@ export function useMessageBookmarks({
     });
   };
 
-  const allMessageBookmarks = loadAllMessageBookmarks(id, messageBookmarks, messageBookmarkStorageTick);
-  const messageBookmarkGroups = groupMessageBookmarks(
-    allMessageBookmarks,
-    session?.directory,
-    [session, ...recentSessions].filter((s): s is Session => !!s),
+  const allMessageBookmarks = useMemo(
+    () => loadAllMessageBookmarks(id, messageBookmarks, messageBookmarkStorageTick),
+    [id, messageBookmarks, messageBookmarkStorageTick],
+  );
+  const messageBookmarkGroups = useMemo(
+    () => groupMessageBookmarks(
+      allMessageBookmarks,
+      session?.directory,
+      [session, ...recentSessions].filter((s): s is Session => !!s),
+    ),
+    [allMessageBookmarks, session, recentSessions],
   );
 
   return {

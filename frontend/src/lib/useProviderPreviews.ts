@@ -59,17 +59,23 @@ export function useProviderPreviews(text: string, openGraph = false): { previews
     refreshPending.current = true;
     setGeneration((g) => g + 1);
   };
-  // Keep matching identity available to the event listener during refresh.
+  // Keep matching identity available to the event listener during refresh
+  // without rebinding window listeners on every streaming text update.
   const lastResolved = useRef<Resolved | null>(null);
+  const latestParams = useRef({ text, owner, session });
+  useEffect(() => {
+    latestParams.current = { text, owner, session };
+  }, [text, owner, session]);
 
   useEffect(() => {
     const reset = () => { setResolved(null); setGeneration((g) => g + 1); };
-    const refresh = (event: Event) => {
+    const handleChecksRefresh = (event: Event) => {
       const repositories = (event as CustomEvent<string[]>).detail;
+      const { text: curText, owner: curOwner, session: curSession } = latestParams.current;
       const previous = lastResolved.current;
-      const known = previous?.text === text && previous.owner === owner && previous.session === session ? previous.previews : [];
+      const known = previous?.text === curText && previous.owner === curOwner && previous.session === curSession ? previous.previews : [];
       // Raw canonical links also match before the first lookup has finished.
-      if (repositories && !repositories.some((repo) => text.includes(`https://${repo}/`)) && !known.some((preview) => {
+      if (repositories && !repositories.some((repo) => curText.includes(`https://${repo}/`)) && !known.some((preview) => {
         if (preview.kind !== 'pr' || !preview.url) return false;
         try {
           return repositories.includes(`${new URL(preview.url).host}/${preview.id.split('#')[0]}`);
@@ -79,22 +85,21 @@ export function useProviderPreviews(text: string, openGraph = false): { previews
       setGeneration((g) => g + 1);
     };
     window.addEventListener(PREVIEW_AUTH_EVENT, reset);
-    window.addEventListener(PR_CHECKS_REFRESH_EVENT, refresh);
-    return () => { window.removeEventListener(PREVIEW_AUTH_EVENT, reset); window.removeEventListener(PR_CHECKS_REFRESH_EVENT, refresh); };
-  }, [text, owner, session]);
+    window.addEventListener(PR_CHECKS_REFRESH_EVENT, handleChecksRefresh);
+    return () => { window.removeEventListener(PREVIEW_AUTH_EVENT, reset); window.removeEventListener(PR_CHECKS_REFRESH_EVENT, handleChecksRefresh); };
+  }, []);
 
   useEffect(() => {
     if (!visible || waiting) return;
     const abort = new AbortController();
-    const configReady = loadPreviewConfig(owner).catch((): PreviewConfig | null => null).then((config) => {
-      const candidates = !openGraph && config ? previewCandidates(text, config) : [];
-      if (!abort.signal.aborted && candidates.length) setPending({ lookup, candidates });
-      return { config, candidates };
-    });
     const timer = setTimeout(() => {
-      // Without app access the catalog is refused, but public forge links
-      // may still resolve, so any https link is worth one call.
-      configReady.then(async ({ config, candidates }) => {
+      // Wait for text to settle before scanning candidates and triggering
+      // pending skeleton state, avoiding per-token regex and state churn.
+      loadPreviewConfig(owner).catch((): PreviewConfig | null => null).then(async (config) => {
+        const candidates = !openGraph && config ? previewCandidates(text, config) : [];
+        if (!abort.signal.aborted && candidates.length) setPending({ lookup, candidates });
+        // Without app access the catalog is refused, but public forge links
+        // may still resolve, so any https link is worth one call.
         const worth = openGraph ? /^https?:\/\//.test(text) : config ? candidates.length > 0 : /https:\/\//.test(text);
         if (!worth || abort.signal.aborted) return;
         const refresh = refreshPending.current;

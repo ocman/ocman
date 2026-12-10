@@ -157,7 +157,7 @@ export function Inbox() {
   const activeSession = activeItem?.session ?? (activeItem?.permission ? { ...activeItem.permission, title: '' } : undefined);
   const categoryItems = items.filter((item) => activeCategory === 'all' || itemCategory(item) === activeCategory);
   const visibleItems = categoryItems.filter((item) => (filter !== 'unread' || !item.readAt)
-    && fuzzyMatch(query, `${item.title} ${item.body} ${sourceLabel(item.remoteId)} ${JSON.stringify(item.session ?? {})} ${JSON.stringify(item.permission ?? {})}`));
+    && (!query || fuzzyMatch(query, `${item.title} ${item.body} ${sourceLabel(item.remoteId)} ${JSON.stringify(item.session ?? {})} ${JSON.stringify(item.permission ?? {})}`)));
   // Bulk actions only touch what the filters show; hidden selections stay put.
   const selectedItems = visibleItems.filter((item) => !item.archivedAt && selected.has(itemKey(item)));
   const readItems = archived ? [] : visibleItems.filter((item) => item.readAt);

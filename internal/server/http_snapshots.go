@@ -34,12 +34,13 @@ func invalidatesSessionSnapshots(event string) bool {
 }
 
 type httpSnapshot struct {
-	body    []byte
-	etag    string
-	at      time.Time
-	used    time.Time
-	done    chan struct{}
-	version uint64
+	body     []byte
+	gzipBody []byte
+	etag     string
+	at       time.Time
+	used     time.Time
+	done     chan struct{}
+	version  uint64
 }
 
 // Request-owned refreshes are joined by concurrent consumers. There is no
@@ -144,8 +145,9 @@ func (c *httpSnapshots) get(ctx context.Context, key string, read func() (any, e
 			entry = &httpSnapshot{}
 			c.entries[key] = entry
 		}
-		c.bytes -= len(entry.body)
+		c.bytes -= len(entry.body) + len(entry.gzipBody)
 		entry.body = nil
+		entry.gzipBody = nil
 		entry.done, entry.version = make(chan struct{}), c.version
 		version, epoch := c.version, c.epoch
 		c.mu.Unlock()
@@ -245,9 +247,35 @@ func (c *httpSnapshots) evict(maxEntries int) {
 		if oldest == nil {
 			return
 		}
-		c.bytes -= len(oldest.body)
+		c.bytes -= len(oldest.body) + len(oldest.gzipBody)
 		delete(c.entries, key)
 	}
+}
+
+func (c *httpSnapshots) gzipped(key, etag string, body []byte) []byte {
+	if etag == "" {
+		return gzipSnapshot(body)
+	}
+	c.mu.Lock()
+	if entry := c.entries[key]; entry != nil && entry.etag == etag && entry.gzipBody != nil {
+		gz := entry.gzipBody
+		c.mu.Unlock()
+		return gz
+	}
+	c.mu.Unlock()
+
+	gz := gzipSnapshot(body)
+	if len(gz) >= len(body) {
+		return nil
+	}
+	c.mu.Lock()
+	if entry := c.entries[key]; entry != nil && entry.etag == etag && entry.gzipBody == nil {
+		entry.gzipBody = gz
+		c.bytes += len(gz)
+		c.evict(snapshotEntryLimit)
+	}
+	c.mu.Unlock()
+	return gz
 }
 
 func (s *Server) writeSessionSnapshot(w http.ResponseWriter, r *http.Request, read func() (any, error)) {
@@ -285,7 +313,7 @@ func (s *Server) writeSessionSnapshot(w http.ResponseWriter, r *http.Request, re
 	// Keep the browser's decoded snapshot retention bound unchanged. Its
 	// cache admission currently uses Content-Length, which is on-wire size.
 	if encode && len(body) >= 4096 && len(body) <= 2<<20 && acceptsSnapshotGzip(r.Header.Values("Accept-Encoding")) {
-		if compressed := gzipSnapshot(body); len(compressed) < len(body) {
+		if compressed := s.sessionSnapshots.gzipped(key, etag, body); len(compressed) > 0 && len(compressed) < len(body) {
 			w.Header().Set("Content-Encoding", "gzip")
 			body = compressed
 		}

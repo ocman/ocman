@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useSyncExternalStore } from 'react';
 import type { FC, ReactNode } from 'react';
 import { extractCustomLinks, loadLinkPreviewRules } from '../lib/linkPreviewRules';
 import type { LinkPreviewRule } from '../lib/linkPreviewRules';
@@ -10,13 +10,52 @@ import { Skeleton } from './Skeleton';
 import { hasRichPreview, needsCard, useProviderPreviews } from '../lib/useProviderPreviews';
 import './GitHubLinkPreview.css';
 
+// Share custom link-preview rules across every LinkPreviewStrip instance so
+// mounting 100 messages registers one window listener instead of 100.
+let cachedCustomRules: LinkPreviewRule[] = [];
+let customRulesLoaded = false;
+const customRuleListeners = new Set<() => void>();
+let customRulesBound = false;
+
+function reloadSharedCustomRules() {
+  customRulesLoaded = true;
+  loadLinkPreviewRules()
+    .then((rules) => {
+      cachedCustomRules = rules;
+      for (const listener of customRuleListeners) listener();
+    })
+    .catch(() => {});
+}
+
+function subscribeCustomRules(listener: () => void) {
+  customRuleListeners.add(listener);
+  if (!customRulesBound) {
+    customRulesBound = true;
+    window.addEventListener('ocman:link-preview-rules-changed', reloadSharedCustomRules);
+  }
+  if (!customRulesLoaded) {
+    reloadSharedCustomRules();
+  }
+  return () => {
+    customRuleListeners.delete(listener);
+    if (customRuleListeners.size === 0 && customRulesBound) {
+      customRulesBound = false;
+      window.removeEventListener('ocman:link-preview-rules-changed', reloadSharedCustomRules);
+    }
+  };
+}
+
+function getSharedCustomRules() {
+  return cachedCustomRules;
+}
+
 /**
  * Shares resolved provider status with links in the message. Shows full
  * cards when enabled, or compact links for references without an anchor.
  */
 export const LinkPreviewStrip: FC<{ text: string; children?: ReactNode }> = ({ text, children }) => {
   const showCards = useUiStore((s) => s.showLinkPreviewCards);
-  const [customRules, setCustomRules] = useState<LinkPreviewRule[]>([]);
+  const customRules = useSyncExternalStore(subscribeCustomRules, getSharedCustomRules, getSharedCustomRules);
   const [anchors, setAnchors] = useState<ReadonlyMap<string, number>>(() => new Map());
   const registerAnchor = useCallback((href: string) => {
     const change = (delta: number) => setAnchors((current) => {
@@ -28,16 +67,6 @@ export const LinkPreviewStrip: FC<{ text: string; children?: ReactNode }> = ({ t
     });
     change(1);
     return () => change(-1);
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    const reload = () => { loadLinkPreviewRules().then((rules) => {
-      if (active) setCustomRules(rules);
-    }).catch(() => {}); };
-    reload();
-    window.addEventListener('ocman:link-preview-rules-changed', reload);
-    return () => { active = false; window.removeEventListener('ocman:link-preview-rules-changed', reload); };
   }, []);
 
   const provider = useProviderPreviews(text);

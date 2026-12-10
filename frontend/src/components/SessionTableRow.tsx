@@ -5,7 +5,9 @@ import { cleanTitle, formatCount, formatDuration } from '../lib/format';
 import { formatCost, sessionActivityDetails, sessionCost } from '../lib/listActivity';
 import { isTerminalStatus } from '../lib/sessionStatus';
 import { useIsPhone } from '../lib/useIsPhone';
+import { useHoverPrefetch } from '../pages/session-detail/sessionPrefetch';
 import { useSessionSwipe } from '../lib/useSessionSwipe';
+import { loadSessionDetail } from '../pages/loadSessionDetail';
 import { StatusBadge } from './StatusBadge';
 import { PhoneSessionMeta } from './PhoneSessionMeta';
 import { ShortPath } from './SessionTableDetails';
@@ -31,11 +33,20 @@ export function SessionTableRow({ session, depth, showProject, archiving, onArch
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [snoozing, setSnoozing] = useState(false);
   const title = cleanTitle(session.title) || 'Untitled';
+  const prefetch = useHoverPrefetch(session.id, session.platform);
+  const warmSession = () => {
+    void loadSessionDetail();
+    prefetch.onPointerEnter();
+  };
   const swipe = useSessionSwipe({ disabled: archiving || snoozeOpen || snoozing,
     onArchive: event => onArchive(event, session), onSnooze: () => setSnoozeOpen(true) });
   return <tr {...swipe}
     aria-busy={archiving || snoozing}
     className={`session-swipe-row ${session.liveConnection ? '' : 'no-port'}${depth > 0 ? ' session-row-child' : ''}`}
+    onPointerEnter={warmSession}
+    onPointerLeave={prefetch.onPointerLeave}
+    onFocus={() => { void loadSessionDetail(); prefetch.onFocus(); }}
+    onBlur={prefetch.onBlur}
     onClick={() => navigate(`/session/${session.id}`)}>
     <td>
       <Link className="session-row-link" to={`/session/${session.id}`} onClick={event => event.stopPropagation()}>

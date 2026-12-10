@@ -152,7 +152,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 	peek := r.URL.Query().Get("peek") == "1"
 	if detail.Session != nil {
 		detail.Session.ProjectDefaultModel = s.projectDefaultModel(r.Context(), detail.Session.Directory)
-		if !peek || s.stateDB == nil {
+		if s.stateDB == nil {
 			detail.Session.FactoryAttemptID, err = s.factoryAttemptID(r.Context(), string(routeKey), sessionID, detail.Session.ParentID)
 			if err != nil {
 				httpx.ServerError(w, "fetching Factory session tag", err)
@@ -164,18 +164,20 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 	// Browsing preserves archive/snooze state. Use the same overlay and
 	// activity-based resurface policy as the sidebar for local and remote rows.
 	if s.stateDB != nil && detail.Session != nil {
-		row := []db.Session{*detail.Session}
-		row[0].Platform = string(routeKey)
-		if err := s.applySessionState(r.Context(), row); err != nil {
+		row := *detail.Session
+		row.Platform = string(routeKey)
+		if err := s.applySingleSessionState(r.Context(), &row); err != nil {
 			httpx.ServerError(w, "applying session state", err)
 			return
 		}
-		detail.Session.Archived = row[0].Archived
-		detail.Session.SnoozedUntil = row[0].SnoozedUntil
-		detail.Session.Seen = row[0].Seen
-		detail.Session.SeenTimeUpdated = row[0].SeenTimeUpdated
-		detail.Session.RoutineID = row[0].RoutineID
-		detail.Session.FactoryAttemptID = row[0].FactoryAttemptID
+		detail.Session.Archived = row.Archived
+		detail.Session.SnoozedUntil = row.SnoozedUntil
+		detail.Session.Seen = row.Seen
+		detail.Session.SeenTimeUpdated = row.SeenTimeUpdated
+		detail.Session.RoutineID = row.RoutineID
+		if !peek {
+			detail.Session.FactoryAttemptID = row.FactoryAttemptID
+		}
 	}
 
 	if key, ok := s.registry.KeyFor(adapter); ok {

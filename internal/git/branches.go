@@ -30,10 +30,11 @@ func ListBranches(ctx context.Context, dir string) ([]string, error) {
 	cctx, cancel := context.WithTimeout(ctx, branchCommandTimeout)
 	defer cancel()
 
+	// %(HEAD) is "*" for the checked-out branch and " " otherwise;
 	// %(refname:short) yields "main", "feature/x", etc. Sorted by most
-	// recent commit so the list is roughly usefulness-ordered.
+	// recent commit so the list is roughly usefulness-ordered in one subprocess.
 	out, err := gitexec.Output(cctx, dir,
-		"for-each-ref", "--format=%(refname:short)",
+		"for-each-ref", "--format=%(HEAD) %(refname:short)",
 		"--sort=-committerdate", "refs/heads/")
 	if err != nil {
 		// Not a repo (or git missing): empty list, no error, matching
@@ -41,16 +42,25 @@ func ListBranches(ctx context.Context, dir string) ([]string, error) {
 		return nil, nil
 	}
 	var branches []string
+	var cur string
 	for _, line := range strings.Split(out, "\n") {
-		b := strings.TrimSpace(line)
-		if b != "" {
-			branches = append(branches, b)
+		if len(line) < 2 {
+			continue
 		}
+		isHead := line[0] == '*'
+		b := strings.TrimSpace(line[1:])
+		if b == "" {
+			continue
+		}
+		if isHead {
+			cur = b
+		}
+		branches = append(branches, b)
 	}
 
 	// Float the current branch to the front so the UI can preselect it
 	// without a second lookup.
-	if cur := Lookup(ctx, dir).Branch; cur != "" && cur != "(detached)" {
+	if cur != "" {
 		sort.SliceStable(branches, func(i, j int) bool {
 			return branches[i] == cur && branches[j] != cur
 		})

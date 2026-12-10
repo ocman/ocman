@@ -85,11 +85,13 @@ function MermaidDiagram({ source }: { source: string }) {
 
   useEffect(() => {
     let active = true;
-    loadMermaid().then((mermaid) => mermaid.render(id, source)).then(
-      ({ svg }) => { if (active) setResult({ source, svg, failed: false }); },
-      () => { if (active) setResult({ source, svg: '', failed: true }); },
-    );
-    return () => { active = false; };
+    const timer = window.setTimeout(() => {
+      loadMermaid().then((mermaid) => mermaid.render(id, source)).then(
+        ({ svg }) => { if (active) setResult({ source, svg, failed: false }); },
+        () => { if (active) setResult({ source, svg: '', failed: true }); },
+      );
+    }, 150);
+    return () => { active = false; window.clearTimeout(timer); };
   }, [id, source]);
 
   if (result.source === source && result.failed) return <pre><code>{source}</code></pre>;

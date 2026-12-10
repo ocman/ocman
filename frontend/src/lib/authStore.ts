@@ -86,6 +86,8 @@ type AuthStore = {
   handleAuthError: () => void;
 };
 
+let inFlightBootstrap: Promise<boolean> | null = null;
+
 export const useAuthStore = create<AuthStore>((set, get) => ({
   checking: initialChecking,
   authRequired: cachedAuthRequired ?? false,
@@ -93,25 +95,32 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
   error: null,
   submitting: false,
 
-  bootstrap: async () => {
-    try {
-      const me = await api.authMe();
-      writeCachedAuthRequired(me.authRequired);
-      set({
-        checking: false,
-        authRequired: me.authRequired,
-        authenticated: me.authenticated,
-      });
-      return true;
-    } catch (error) {
-      // A starting/restarting backend is not evidence that auth is disabled.
-      // Keep confirmed sessions mounted and initial clients behind auth until
-      // a retry succeeds. Only a missing legacy endpoint allows auth-off mode.
-      if (!(error instanceof APIError && error.status === 404)) return false;
-      writeCachedAuthRequired(false);
-      set({ checking: false, authRequired: false, authenticated: true });
-      return true;
-    }
+  bootstrap: () => {
+    if (inFlightBootstrap) return inFlightBootstrap;
+    const run = Promise.resolve().then(async () => {
+      try {
+        const me = await api.authMe();
+        writeCachedAuthRequired(me.authRequired);
+        set({
+          checking: false,
+          authRequired: me.authRequired,
+          authenticated: me.authenticated,
+        });
+        return true;
+      } catch (error) {
+        // A starting/restarting backend is not evidence that auth is disabled.
+        // Keep confirmed sessions mounted and initial clients behind auth until
+        // a retry succeeds. Only a missing legacy endpoint allows auth-off mode.
+        if (!(error instanceof APIError && error.status === 404)) return false;
+        writeCachedAuthRequired(false);
+        set({ checking: false, authRequired: false, authenticated: true });
+        return true;
+      } finally {
+        if (inFlightBootstrap === run) inFlightBootstrap = null;
+      }
+    });
+    inFlightBootstrap = run;
+    return run;
   },
 
   login: async (password: string) => {

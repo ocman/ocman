@@ -12,7 +12,7 @@ import App from './App'
 import { warmDirectSessionRoute } from './pages/loadSessionDetail'
 import { installRemoteLogHandlers, remoteLog } from './lib/remoteLog'
 import { hydrateDrafts } from './lib/newConversationDrafts'
-import { installAuthIntegration } from './lib/authStore'
+import { installAuthIntegration, useAuthStore } from './lib/authStore'
 import { registerServiceWorker } from './lib/registerServiceWorker'
 import { installDesktopShell } from './lib/desktopShell'
 import { installExternalLinks } from './lib/externalLinks'
@@ -33,9 +33,11 @@ installPreloadRecovery(__OCMAN_BUILD_HASH__)
 installRemoteLogHandlers()
 
 // Wire the auth store to the api layer so a 401 from any fetch flips
-// the client into the lockscreen. Must run before the first request
-// — App's effect-based bootstrap fires the first one.
+// the client into the lockscreen. Must run before the first request.
 installAuthIntegration()
+// Start /api/auth/me in parallel with IndexedDB draft hydration so AuthGate
+// doesn't sit behind a sequential waterfall on cold boot.
+void useAuthStore.getState().bootstrap()
 
 // Register the PWA service worker (production builds only). Enables
 // the browser's install affordance + our in-app Install button.

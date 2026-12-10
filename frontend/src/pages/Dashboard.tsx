@@ -22,7 +22,7 @@ const EMPTY_PROJECTS: Project[] = [];
 export function DashboardLayout() {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const isOnDashboard = location.pathname === '/sessions' || location.pathname === '/projects' || location.pathname.startsWith('/analytics') || location.pathname === '/routines' || location.pathname === '/settings';
+  const showsSessions = location.pathname === '/sessions' || location.pathname === '/projects';
 
   const { timeRange, sinceHours, setTimeRange, showArchived, setShowArchived } = useSessionListUrlFilters();
   const dirScope = searchParams.get('dir') ?? '';
@@ -41,7 +41,7 @@ export function DashboardLayout() {
 
   const sessionsQ = useTQSessions(
     { sinceHours },
-    { poll: isOnDashboard },
+    { enabled: showsSessions, poll: showsSessions },
   );
   // An empty recent window doesn't tell us whether this is first use.
   const checkAllTime = location.pathname === '/sessions' && sinceHours !== undefined && sessionsQ.data?.length === 0;

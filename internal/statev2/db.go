@@ -49,7 +49,7 @@ func Open(path string) (*DB, error) {
 	// temp_store keeps statement journals, temporary tables and sorter spills
 	// in memory. They only roll back or stage work inside an open transaction;
 	// committed history is durable in the synchronous WAL either way.
-	q := url.Values{"_pragma": {"busy_timeout(5000)", "foreign_keys(1)", "synchronous(FULL)", "temp_store(MEMORY)"}}
+	q := url.Values{"_pragma": {"busy_timeout(5000)", "foreign_keys(1)", "synchronous(FULL)", "temp_store(MEMORY)", "cache_size(-16000)"}}
 	u.RawQuery = q.Encode()
 	conn, err := telemetry.OpenSQL(u.String(), "statev2")
 	if err != nil {
@@ -71,7 +71,7 @@ func Open(path string) (*DB, error) {
 		conn.Close()
 		return nil, err
 	}
-	u.RawQuery = url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(1000)", "foreign_keys(1)", "query_only(1)"}}.Encode()
+	u.RawQuery = url.Values{"mode": {"ro"}, "_pragma": {"busy_timeout(1000)", "foreign_keys(1)", "query_only(1)", "temp_store(MEMORY)", "cache_size(-16000)"}}.Encode()
 	read, err := sqliteutil.OpenPool(u.String(), "statev2-read", sqliteutil.Pool{MaxOpen: 4, MaxIdle: 4})
 	if err != nil {
 		_ = conn.Close()

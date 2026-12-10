@@ -78,7 +78,7 @@ func Open(path string, modules ...ModuleSchema) (*DB, error) {
 		return nil, err
 	}
 
-	dsn := fmt.Sprintf("file:%s?_busy_timeout=5000&_journal_mode=WAL", path)
+	dsn := fmt.Sprintf("file:%s?_busy_timeout=5000&_journal_mode=WAL&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-16000)", path)
 	db, err := openStateSQL(dsn)
 	if err != nil {
 		return nil, err
@@ -107,7 +107,7 @@ func Open(path string, modules ...ModuleSchema) (*DB, error) {
 	}
 	// Readers share the writer's busy timeout and see only committed WAL
 	// snapshots; query_only rejects a write routed here by mistake.
-	read, err := sqliteutil.OpenPool(fmt.Sprintf("file:%s?mode=ro&_busy_timeout=5000&_pragma=query_only(1)", path),
+	read, err := sqliteutil.OpenPool(fmt.Sprintf("file:%s?mode=ro&_busy_timeout=5000&_pragma=query_only(1)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-16000)", path),
 		"ocman", sqliteutil.Pool{MaxOpen: 4, MaxIdle: 4})
 	if err != nil {
 		db.Close()

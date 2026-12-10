@@ -57,26 +57,28 @@ export function useComposerModel({
   // Prefer explicit session choices over models observed in message history.
   // A new session seeds the project's configured default, then the
   // last pick in this project, then the session's default model.
-  const turnStatsMap = computeTurnStats(messages, parts);
   const { activeAgent } = deriveActiveModelAndAgent(messages, session);
   const sessionModel = id ? getSessionModel(id) : '';
   const activeModel = useMemo(
     () => {
-      const latestUser = messages.findLast((message) => message.data?.role === 'user');
       // New-conversation and project picks may name their platform; this
       // session takes only its own platform's (prefix stripped).
       const own = (ref: string | undefined) => formatModelRef(undefined, modelRefForSession(ref || '', modelKind, session?.platform));
+      const direct = own(sessionModel) || own(session?.id === id && id ? startModels.get(id) : '');
+      if (direct) return direct;
+      const latestUser = messages.findLast((message) => message.data?.role === 'user');
+      const userModel = latestUser ? messageModelRef(latestUser) : '';
+      if (userModel) return userModel;
+      // Only scan parts for turn stats when higher-priority sources had no model.
+      const turnModel = messages.length > 0 ? latestTurnModel(messages, computeTurnStats(messages, parts)) : '';
+      if (turnModel) return turnModel;
       const projectModel = own(session?.projectDefaultModel) || own(getProjectModel(session?.directory || ''));
-      return own(sessionModel) ||
-        own(session?.id === id && id ? startModels.get(id) : '') ||
-        (latestUser ? messageModelRef(latestUser) : '') ||
-        latestTurnModel(messages, turnStatsMap) ||
-        (messages.length === 0 ? projectModel : '') ||
+      return (messages.length === 0 ? projectModel : '') ||
         own(session?.defaultModel) ||
         projectModel ||
         '';
     },
-    [id, sessionModel, messages, turnStatsMap, session?.id, session?.platform, session?.directory, session?.projectDefaultModel, session?.defaultModel, modelKind],
+    [id, sessionModel, messages, parts, session?.id, session?.platform, session?.directory, session?.projectDefaultModel, session?.defaultModel, modelKind],
   );
 
   useEffect(() => {
