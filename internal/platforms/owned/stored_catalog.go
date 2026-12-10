@@ -97,7 +97,11 @@ func historicalCatalog(recents []db.RecentModel, defaults db.SessionDefaults) *p
 	models := &platforms.SessionModelsResponse{SessionDefault: defaults.Model, Models: []platforms.SessionModel{}}
 	seen := map[string]bool{}
 	for i, row := range recents {
-		ref := row.Provider + "/" + row.Model
+		// Match the session default's form: providerless models stay bare.
+		ref := row.Model
+		if row.Provider != "" {
+			ref = row.Provider + "/" + row.Model
+		}
 		seen[ref] = true
 		models.Models = append(models.Models, platforms.SessionModel{Provider: row.Provider, Model: row.Model, RecentRank: i + 1, IsSessionDefault: ref == defaults.Model})
 	}

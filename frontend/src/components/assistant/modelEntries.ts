@@ -25,10 +25,15 @@ export interface ModelEntry {
 
 // The server already sorts rich entries (session default → recents →
 // provider defaults → available), so we just tag `isCurrent`.
+// A model reported twice (e.g. as recent and as session default) is listed
+// once, at its first (highest-ranked) position.
 function fromRich(modelEntries: SessionModelEntry[], currentModel: string | undefined): ModelEntry[] {
-  return modelEntries.filter((m) => !m.hidden).map((m) => {
+  const seen = new Set<string>();
+  return modelEntries.filter((m) => !m.hidden).flatMap((m) => {
     const value = qualifyModelRef(m.platform, m.provider ? `${m.provider}/${m.model}` : m.model);
-    return {
+    if (seen.has(value)) return [];
+    seen.add(value);
+    return [{
       value,
       platform: m.platform || '',
       platformName: m.platformName || m.platform || '',
@@ -44,7 +49,7 @@ function fromRich(modelEntries: SessionModelEntry[], currentModel: string | unde
       isCurrent: !!currentModel && value === currentModel,
       cooldownUntil: m.cooldownUntil || '',
       description: m.description || '',
-    };
+    }];
   });
 }
 
