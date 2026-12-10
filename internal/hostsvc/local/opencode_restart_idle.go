@@ -18,22 +18,81 @@ const restartFlight = "restart"
 // joining checked restarts that declined.
 const restartJoinAttempts = 3
 
+// errRestartTargetReplaced reports that the server a confirmed restart was
+// bound to is gone and its replacement is not known.
+var errRestartTargetReplaced = errors.New("the OpenCode server to restart was already replaced")
+
 // confirmedRestart runs a confirmed restart. One that joined a declined
-// checked restart restarts the server that check kept, bound to it, so a late
-// retry never stops a server another restart already switched to.
+// checked restart is bound to the server that check kept, for good: a later
+// decline about another server means the target was already replaced, so it
+// shares that replacement's result instead of stopping the new server.
 func (h *Host) confirmedRestart(ctx context.Context, dir string) (*hostsvc.EnsureRuntimeResult, error) {
-	res, err := h.ensureMachine(ctx, dir, h.restartLocked, restartFlight)
+	res, err := h.ensureMachine(ctx, dir, h.restartRecorded, restartFlight)
+	var target *ocruntime.Instance
 	for attempt := 1; attempt < restartJoinAttempts; attempt++ {
 		var declined *busyRuntimeError
 		if !errors.As(err, &declined) {
 			return res, err
 		}
-		expected := declined.inst
+		if target == nil {
+			kept := declined.inst
+			target = &kept
+		} else if !sameInstance(declined.inst, *target) {
+			return h.replacedResult(ctx, dir, *target)
+		}
+		expected := *target
 		res, err = h.ensureMachine(ctx, dir, func(ctx context.Context, root string) (*hostsvc.EnsureRuntimeResult, error) {
 			return h.restartIfCurrent(ctx, root, expected)
 		}, restartFlight)
 	}
 	return res, err
+}
+
+type replacedRuntime struct {
+	from ocruntime.Instance
+	res  hostsvc.EnsureRuntimeResult
+}
+
+// restartRecorded restarts and records the server it replaced with the
+// result, so restarts bound to that server share it.
+func (h *Host) restartRecorded(ctx context.Context, root string) (*hostsvc.EnsureRuntimeResult, error) {
+	outgoing := h.reuseCandidate(ctx, root)
+	res, err := h.restartLocked(ctx, root)
+	if err == nil && outgoing != nil {
+		h.mu.Lock()
+		if h.lastRestart == nil {
+			h.lastRestart = map[string]replacedRuntime{}
+		}
+		h.lastRestart[root] = replacedRuntime{from: *outgoing, res: *res}
+		h.mu.Unlock()
+	}
+	return res, err
+}
+
+// replacedResult returns, without changing any runtime, the result of the
+// restart that replaced target, else the currently routed server.
+func (h *Host) replacedResult(ctx context.Context, dir string, target ocruntime.Instance) (*hostsvc.EnsureRuntimeResult, error) {
+	root := h.machineRoot()
+	h.mu.Lock()
+	recorded, ok := h.lastRestart[root]
+	h.mu.Unlock()
+	if ok && sameInstance(recorded.from, target) {
+		return forProject(ctx, dir, &recorded.res), nil
+	}
+	if inst := h.currentInstance(root); inst != nil && !sameInstance(*inst, target) {
+		if endpoint := h.authorizedEndpoint(root); endpoint != "" {
+			return forProject(ctx, dir, &hostsvc.EnsureRuntimeResult{Endpoint: endpoint, RepoRoot: root, Runtime: *inst}), nil
+		}
+	}
+	return nil, errRestartTargetReplaced
+}
+
+func sameInstance(a, b ocruntime.Instance) bool { return a.Endpoint == b.Endpoint && a.ID == b.ID }
+
+func (h *Host) observeFlight(stage, key string) {
+	if h.flightHook != nil {
+		h.flightHook(stage, key)
+	}
 }
 
 // RestartIdleProjectOpencode restarts like RestartProjectOpencode, but only
@@ -53,7 +112,7 @@ func (h *Host) restartIdleLocked(ctx context.Context, root string) (*hostsvc.Ens
 			return nil, err
 		}
 	}
-	return h.restartLocked(ctx, root)
+	return h.restartRecorded(ctx, root)
 }
 
 // busyRuntimeError declines a checked restart and names the server it kept,
@@ -70,7 +129,12 @@ func (e *busyRuntimeError) Error() string {
 	return hostsvc.ErrRuntimeBusy.Error() + ": " + e.cause.Error()
 }
 
-func (e *busyRuntimeError) Unwrap() []error { return []error{hostsvc.ErrRuntimeBusy, e.cause} }
+func (e *busyRuntimeError) Unwrap() []error {
+	if e.cause == nil {
+		return []error{hostsvc.ErrRuntimeBusy}
+	}
+	return []error{hostsvc.ErrRuntimeBusy, e.cause}
+}
 
 // requireIdle accepts a server reporting no turns, or one whose port refuses
 // connections. Anything else, including a live server rejecting credentials,
@@ -95,10 +159,11 @@ func (h *Host) requireIdle(ctx context.Context, inst *ocruntime.Instance) error 
 }
 
 // restartIfCurrent restarts the server a declined check kept, unless another
-// restart already replaced it; then it shares the current runtime.
+// restart already replaced it; then it shares that restart's result without
+// changing any runtime.
 func (h *Host) restartIfCurrent(ctx context.Context, root string, expected ocruntime.Instance) (*hostsvc.EnsureRuntimeResult, error) {
-	if inst := h.reuseCandidate(ctx, root); inst == nil || inst.Endpoint != expected.Endpoint || inst.ID != expected.ID {
-		return h.ensureLocked(ctx, root)
+	if inst := h.reuseCandidate(ctx, root); inst == nil || !sameInstance(*inst, expected) {
+		return h.replacedResult(ctx, "", expected)
 	}
-	return h.restartLocked(ctx, root)
+	return h.restartRecorded(ctx, root)
 }

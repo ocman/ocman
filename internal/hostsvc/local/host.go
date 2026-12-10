@@ -114,6 +114,11 @@ type Host struct {
 	stopped          map[string]bool
 	portWaitTimeout  time.Duration
 	portWaitInterval time.Duration
+	// lastRestart records the server each root's latest restart replaced and
+	// its result, so restarts bound to that server share it.
+	lastRestart map[string]replacedRuntime
+	// flightHook lets tests observe callers joining a runtime flight.
+	flightHook func(stage, key string)
 	// serviceNoticeAt throttles noteServiceAlongside.
 	serviceNoticeAt    time.Time
 	serviceNoticeEvery time.Duration

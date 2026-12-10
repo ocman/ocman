@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -176,21 +176,71 @@ func startRestart(s *serviceHost, restart func(context.Context, hostsvc.EnsurePr
 	return done
 }
 
-// waitFlightCallers waits until n goroutines are inside the shared restart
-// flight, so followers have joined before the leader is released.
-func waitFlightCallers(t *testing.T, n int) {
+// flightTracker counts callers registered with a runtime flight, so a test
+// releases a leader only after its followers actually joined it.
+type flightTracker struct {
+	mu     sync.Mutex
+	joined int
+	change chan struct{}
+	// beforeJoin, when set, runs before the nth (0-based) join attempt.
+	beforeJoin map[int]func()
+	joins      int
+}
+
+func trackFlights(s *serviceHost) *flightTracker {
+	f := &flightTracker{change: make(chan struct{}), beforeJoin: map[int]func(){}}
+	s.flightHook = func(stage, _ string) {
+		f.mu.Lock()
+		switch stage {
+		case "join":
+			hook := f.beforeJoin[f.joins]
+			f.joins++
+			f.mu.Unlock()
+			if hook != nil {
+				hook()
+			}
+			return
+		case "joined":
+			f.joined++
+			close(f.change)
+			f.change = make(chan struct{})
+		}
+		f.mu.Unlock()
+	}
+	return f
+}
+
+func (f *flightTracker) wait(t *testing.T, n int) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
 	for {
-		buf := make([]byte, 1<<20)
-		buf = buf[:runtime.Stack(buf, true)]
-		if strings.Count(string(buf), "singleflight.(*Group).Do(") >= n {
+		f.mu.Lock()
+		joined, change := f.joined, f.change
+		f.mu.Unlock()
+		if joined >= n {
 			return
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("fewer than %d callers joined the restart flight", n)
+		select {
+		case <-change:
+		case <-t.Context().Done():
+			t.Fatalf("only %d of %d callers joined the restart flight", joined, n)
 		}
-		time.Sleep(time.Millisecond)
+	}
+}
+
+func (f *flightTracker) onJoin(n int, hook func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.beforeJoin[n] = hook
+}
+
+func receive[T any](t *testing.T, ch <-chan T) T {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-t.Context().Done():
+		t.Fatal("timed out")
+		panic("unreachable")
 	}
 }
 
@@ -201,13 +251,14 @@ func TestOverlappingRestartsShareOneStop(t *testing.T) {
 	s.rt.setIdle(func(*ocruntime.Instance) (bool, error) { return true, nil })
 	gate := gatedStopRuntime{s.rt, make(chan struct{}), make(chan struct{})}
 	s.runtime = gate
+	flights := trackFlights(s)
 	confirmed := startRestart(s, s.RestartProjectOpencode)
-	<-gate.stopping
+	receive(t, gate.stopping)
 	checked := startRestart(s, s.RestartIdleProjectOpencode)
-	waitFlightCallers(t, 2)
+	flights.wait(t, 2)
 	close(gate.release)
 	for name, done := range map[string]chan restartOutcome{"confirmed": confirmed, "checked": checked} {
-		if out := <-done; out.err != nil || out.res.Endpoint != serviceURL {
+		if out := receive(t, done); out.err != nil || out.res.Endpoint != serviceURL {
 			t.Fatalf("%s: res=%+v err=%v; want the shared switch to the service", name, out.res, out.err)
 		}
 	}
@@ -230,15 +281,16 @@ func TestConfirmedRestartRetriesAfterDeclinedCheckedRestart(t *testing.T) {
 		}
 		return false, nil
 	})
+	flights := trackFlights(s)
 	checked := startRestart(s, s.RestartIdleProjectOpencode)
-	<-checking
+	receive(t, checking)
 	confirmed := startRestart(s, s.RestartProjectOpencode)
-	waitFlightCallers(t, 2)
+	flights.wait(t, 2)
 	close(release)
-	if out := <-checked; !errors.Is(out.err, hostsvc.ErrRuntimeBusy) {
+	if out := receive(t, checked); !errors.Is(out.err, hostsvc.ErrRuntimeBusy) {
 		t.Fatalf("checked: res=%+v err=%v; want the busy refusal", out.res, out.err)
 	}
-	if out := <-confirmed; out.err != nil || out.res.Endpoint != serviceURL {
+	if out := receive(t, confirmed); out.err != nil || out.res.Endpoint != serviceURL {
 		t.Fatalf("confirmed: res=%+v err=%v; want its own switch to the service", out.res, out.err)
 	}
 	if s.rt.stopCount() != 1 {
@@ -260,22 +312,86 @@ func TestConfirmedRetriesAfterDeclinedCheckShareOneStop(t *testing.T) {
 		}
 		return false, nil
 	})
+	flights := trackFlights(s)
 	checked := startRestart(s, s.RestartIdleProjectOpencode)
-	<-checking
+	receive(t, checking)
 	first := startRestart(s, s.RestartProjectOpencode)
 	second := startRestart(s, s.RestartProjectOpencode)
-	waitFlightCallers(t, 3)
+	flights.wait(t, 3)
 	close(release)
-	if out := <-checked; !errors.Is(out.err, hostsvc.ErrRuntimeBusy) {
+	if out := receive(t, checked); !errors.Is(out.err, hostsvc.ErrRuntimeBusy) {
 		t.Fatalf("checked: err=%v; want the busy refusal", out.err)
 	}
 	for name, done := range map[string]chan restartOutcome{"first": first, "second": second} {
-		if out := <-done; out.err != nil || out.res.Endpoint != serviceURL {
+		if out := receive(t, done); out.err != nil || out.res.Endpoint != serviceURL {
 			t.Fatalf("%s: res=%+v err=%v; want the shared switch to the service", name, out.res, out.err)
 		}
 	}
 	if s.rt.stopCount() != 1 || s.rt.launchCount() != 1 {
 		t.Fatalf("stops=%d launches=%d; want one stop and no relaunch", s.rt.stopCount(), s.rt.launchCount())
+	}
+}
+
+// A confirmed waiter bound to a server another restart replaced can later join
+// a checked restart of the replacement that declines. It must keep its
+// original target and share that replacement's result, not stop the new server.
+func TestDelayedConfirmedWaiterNeverStopsBusyReplacement(t *testing.T) {
+	s := newOwnServerHost(t)
+	s.setService(nil) // the replacement is ocman's own server again
+	const replacementURL = "http://127.0.0.1:7778"
+	s.rt.launchEndpoint = func() string { return replacementURL }
+	oldChecked, releaseOld := make(chan struct{}), make(chan struct{})
+	newChecked, releaseNew := make(chan struct{}), make(chan struct{})
+	s.rt.setIdle(func(inst *ocruntime.Instance) (bool, error) {
+		if inst.Endpoint == ownServerURL {
+			close(oldChecked)
+			<-releaseOld
+		} else {
+			close(newChecked)
+			<-releaseNew
+		}
+		return false, nil
+	})
+	flights := trackFlights(s)
+	retrying, resumeRetry := make(chan struct{}), make(chan struct{})
+	flights.onJoin(2, func() { close(retrying); <-resumeRetry }) // the waiter's retry
+
+	checkOld := startRestart(s, s.RestartIdleProjectOpencode) // join 0
+	receive(t, oldChecked)
+	waiter := startRestart(s, s.RestartProjectOpencode) // join 1
+	flights.wait(t, 2)
+	close(releaseOld)
+	if out := receive(t, checkOld); !errors.Is(out.err, hostsvc.ErrRuntimeBusy) {
+		t.Fatalf("old check: err=%v; want the busy refusal", out.err)
+	}
+	receive(t, retrying)
+	replaced := receive(t, startRestart(s, s.RestartProjectOpencode)) // join 3
+	if replaced.err != nil || replaced.res.Endpoint != replacementURL {
+		t.Fatalf("replacement: res=%+v err=%v; want ocman's new server", replaced.res, replaced.err)
+	}
+	checkNew := startRestart(s, s.RestartIdleProjectOpencode) // join 4
+	receive(t, newChecked)
+	close(resumeRetry)
+	flights.wait(t, 5) // the waiter joined the replacement's check
+	close(releaseNew)
+	if out := receive(t, checkNew); !errors.Is(out.err, hostsvc.ErrRuntimeBusy) {
+		t.Fatalf("new check: err=%v; want the busy refusal", out.err)
+	}
+	out := receive(t, waiter)
+	if out.err != nil || out.res.Endpoint != replacementURL {
+		t.Fatalf("waiter: res=%+v err=%v; want the replacement's result", out.res, out.err)
+	}
+	if s.rt.stopCount() != 1 || s.rec.last() != "7778" {
+		t.Fatalf("stops=%d published=%q; want the busy replacement kept", s.rt.stopCount(), s.rec.last())
+	}
+}
+
+func TestRestartBoundToUnknownReplacementFails(t *testing.T) {
+	s := newOwnServerHost(t)
+	gone := ocruntime.Instance{Endpoint: "http://127.0.0.1:1", ID: "gone"}
+	s.clearInstance(machineRoot())
+	if _, err := s.replacedResult(t.Context(), "", gone); !errors.Is(err, errRestartTargetReplaced) {
+		t.Fatalf("err=%v; want the unknown replacement reported", err)
 	}
 }
 

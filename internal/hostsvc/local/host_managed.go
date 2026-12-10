@@ -47,12 +47,16 @@ func (h *Host) sfDoDetached(ctx context.Context, repoRoot string, fn func(contex
 	}
 	go func() {
 		defer finish()
-		v, err, _ := h.sf.Do(operation+"\x00"+repoRoot, func() (any, error) {
+		key := operation + "\x00" + repoRoot
+		h.observeFlight("join", key)
+		ch := h.sf.DoChan(key, func() (any, error) {
 			finish := h.beginRuntimeMutation(repoRoot)
 			defer finish()
 			return fn(detached, repoRoot)
 		})
-		done <- sfResult{v, err}
+		h.observeFlight("joined", key)
+		r := <-ch
+		done <- sfResult{r.Val, r.Err}
 	}()
 	select {
 	case r := <-done:

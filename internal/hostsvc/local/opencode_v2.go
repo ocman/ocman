@@ -77,6 +77,11 @@ func (h *Host) ensureMachine(ctx context.Context, projectDir string,
 	if err != nil {
 		return nil, err
 	}
+	return forProject(ctx, projectDir, res), nil
+}
+
+// forProject reports the machine server's result for projectDir.
+func forProject(ctx context.Context, projectDir string, res *hostsvc.EnsureRuntimeResult) *hostsvc.EnsureRuntimeResult {
 	out := *res
 	out.RepoRoot = projectDir
 	if projectDir != "" {
@@ -86,7 +91,7 @@ func (h *Host) ensureMachine(ctx context.Context, projectDir string,
 			log.WithError(err).WithField("dir", projectDir).Debug("host: resolving project root for v2 session")
 		}
 	}
-	return &out, nil
+	return &out
 }
 
 // publishMachineServer tells port discovery which server answers every
