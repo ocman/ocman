@@ -74,6 +74,7 @@ export function PRRow({ pr, directory, checksDirectory = directory ?? '', remote
       remote={remote}
       crossFork={pr.crossFork}
       className={isCurrentBranch ? 'current-branch' : undefined}
+      summaryDescription={isCurrentBranch ? 'Matches current branch' : undefined}
       onVisibleChange={setVisible}
       summaryStatus={<PRStatusBadge status={pr.status} ci={ci} checks={checks.checks} checkError={checks.error} mergeable={mergeable} approved={approved} showLabel />}
       sessionLinks={pr.sessions?.map(session => (

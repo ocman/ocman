@@ -26,8 +26,9 @@ describe('PR sidebar linked sessions', () => {
     mount([{ platform: 'r-box:claude', sessionId: 'session /one' }]);
     const link = screen.getByRole('link', { name: 'Open session' });
     const forge = screen.getByRole('link', { name: 'Open on code.example' });
-    expect(link.nextElementSibling).toBe(forge);
-    expect(forge.nextElementSibling).toBe(screen.getByText(/ago$/));
+    const time = screen.getByText(/ago$/);
+    expect(link.nextElementSibling).toBe(time);
+    expect(time).toContainElement(forge);
     expect(link.textContent).toBe('');
     expect(link).toHaveAttribute('href', '/session/session%20%2Fone?platform=r-box%3Aclaude');
     expect(screen.getByRole('button', { expanded: false })).toBeInTheDocument();

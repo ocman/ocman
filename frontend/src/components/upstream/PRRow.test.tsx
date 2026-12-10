@@ -35,6 +35,7 @@ describe('PRRow current-branch highlight', () => {
     const summary = screen.getByRole('button', { expanded: false });
     const author = screen.getByText('by dries');
     expect(screen.getByTestId('pr-row-42')).toHaveClass('current-branch');
+    expect(summary).toHaveAccessibleDescription('Matches current branch');
     expect(screen.queryByText('current', { exact: true })).not.toBeInTheDocument();
     const status = screen.getByRole('img', { name: 'PR status: Open, No CI status' });
     const label = screen.getByText('bug');
@@ -60,6 +61,7 @@ describe('PRRow current-branch highlight', () => {
     );
 
     expect(screen.getByTestId('pr-row-42').className).not.toContain('current-branch');
+    expect(screen.getByRole('button', { expanded: false })).not.toHaveAccessibleDescription();
   });
 
 });

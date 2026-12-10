@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { MarkdownContent } from '../assistant/MarkdownText';
 import type { ForgeUser, Label } from '../../lib/upstreamApi';
 import { LaunchSplitButton } from './LaunchSplitButton';
@@ -27,6 +27,7 @@ interface ExpandableRowProps {
   /** Called as the row enters or leaves the viewport. */
   onVisibleChange?: (visible: boolean) => void;
   summaryPrefix?: ReactNode;
+  summaryDescription?: string;
   summaryStatus?: ReactNode;
   sessionLinks?: ReactNode;
   detailBeforeBody?: ReactNode;
@@ -53,6 +54,7 @@ export function ExpandableRow({
   className = '',
   onVisibleChange,
   summaryPrefix,
+  summaryDescription,
   summaryStatus,
   sessionLinks,
   detailBeforeBody,
@@ -61,6 +63,7 @@ export function ExpandableRow({
   const [expanded, setExpanded] = useState(false);
   const rowId = `${type}-row-${number}`;
   const rowRef = useRef<HTMLLIElement>(null);
+  const descriptionId = useId();
   const forgeLink = <OpenInBrowser url={url} host={host} testId={`${rowId}-open`} />;
 
   useEffect(() => {
@@ -91,16 +94,19 @@ export function ExpandableRow({
           className="oc-upstream-row-summary"
           onClick={() => setExpanded((value) => !value)}
           aria-expanded={expanded}
+          aria-describedby={summaryDescription ? descriptionId : undefined}
         >
           {summaryPrefix}
           <span className="oc-upstream-row-number">#{number}</span>
           <span className="oc-upstream-row-title">{title}</span>
         </button>
+        {summaryDescription && <span id={descriptionId} hidden>{summaryDescription}</span>}
         {type === 'issue' && forgeLink}
       </div>
       <RowMeta
         author={author}
-        beforeTime={type === 'pr' ? <>{sessionLinks}{forgeLink}</> : undefined}
+        beforeTime={sessionLinks}
+        timeLink={type === 'pr' ? forgeLink : undefined}
         updatedAt={updatedAt}
         labels={labels}
         assignees={assignees}

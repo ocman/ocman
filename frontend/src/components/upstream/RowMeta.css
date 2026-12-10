@@ -1,8 +1,9 @@
 .oc-upstream-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; font-family: 'SF Mono', Consolas, monospace; font-size: 11px; color: var(--text-dim); }
 .oc-upstream-row-attribution { display: flex; flex: 1 1 auto; align-items: center; gap: 8px; min-width: 0; }
 .oc-upstream-row-author { color: var(--subtext0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.oc-upstream-row-time-group { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; flex-shrink: 0; }
-.oc-upstream-row-time { white-space: nowrap; }
+.oc-upstream-row-pr .oc-upstream-row-attribution { flex-wrap: wrap; }
+.oc-upstream-row-time-group { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; margin-left: auto; flex-shrink: 0; max-width: 100%; }
+.oc-upstream-row-time { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .oc-upstream-row-labels { display: flex; flex: 0 0 100%; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .oc-upstream-row-label { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border-radius: 0; border: 1px solid transparent; font-family: 'SF Mono', Consolas, monospace; font-size: 10px; background: var(--surface1); color: var(--text); }
 .oc-upstream-row-assignees { display: inline-flex; gap: 2px; flex-shrink: 0; }
