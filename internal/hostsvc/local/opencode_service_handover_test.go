@@ -142,6 +142,89 @@ func TestIdleRestartChecksOutgoingServer(t *testing.T) {
 	}
 }
 
+// gatedStopRuntime holds Stop until released, so a second restart can join
+// the first one's flight.
+type gatedStopRuntime struct {
+	*endpointRuntime
+	stopping chan struct{}
+	release  chan struct{}
+}
+
+func (r gatedStopRuntime) Stop(ctx context.Context, inst *ocruntime.Instance) error {
+	close(r.stopping)
+	<-r.release
+	return r.endpointRuntime.Stop(ctx, inst)
+}
+
+type restartOutcome struct {
+	res *hostsvc.EnsureRuntimeResult
+	err error
+}
+
+func startRestart(s *serviceHost, restart func(context.Context, hostsvc.EnsureProjectOpencodeRequest) (*hostsvc.EnsureRuntimeResult, error)) chan restartOutcome {
+	done := make(chan restartOutcome, 1)
+	go func() {
+		res, err := restart(context.Background(), hostsvc.EnsureProjectOpencodeRequest{})
+		done <- restartOutcome{res, err}
+	}()
+	return done
+}
+
+// joinWindow lets a second restart reach the shared flight before release.
+const joinWindow = 50 * time.Millisecond
+
+// A checked restart overlapping a confirmed one must not stop the server the
+// confirmed restart just switched to: both share one stop and its result.
+func TestOverlappingRestartsShareOneStop(t *testing.T) {
+	s := newOwnServerHost(t)
+	s.rt.setIdle(func(*ocruntime.Instance) (bool, error) { return true, nil })
+	gate := gatedStopRuntime{s.rt, make(chan struct{}), make(chan struct{})}
+	s.runtime = gate
+	confirmed := startRestart(s, s.RestartProjectOpencode)
+	<-gate.stopping
+	checked := startRestart(s, s.RestartIdleProjectOpencode)
+	time.Sleep(joinWindow)
+	close(gate.release)
+	for name, done := range map[string]chan restartOutcome{"confirmed": confirmed, "checked": checked} {
+		if out := <-done; out.err != nil || out.res.Endpoint != serviceURL {
+			t.Fatalf("%s: res=%+v err=%v; want the shared switch to the service", name, out.res, out.err)
+		}
+	}
+	if s.rt.stopCount() != 1 || s.rt.launchCount() != 1 || s.rec.last() != "49374" {
+		t.Fatalf("stops=%d launches=%d published=%q; want one stop and the service routed", s.rt.stopCount(), s.rt.launchCount(), s.rec.last())
+	}
+}
+
+// A confirmed restart that joined a declined checked one restarts the still
+// current server itself instead of reporting the other caller's refusal.
+func TestConfirmedRestartRetriesAfterDeclinedCheckedRestart(t *testing.T) {
+	s := newOwnServerHost(t)
+	checking, release := make(chan struct{}), make(chan struct{})
+	var once bool
+	s.rt.setIdle(func(*ocruntime.Instance) (bool, error) {
+		if !once {
+			once = true
+			close(checking)
+			<-release
+		}
+		return false, nil
+	})
+	checked := startRestart(s, s.RestartIdleProjectOpencode)
+	<-checking
+	confirmed := startRestart(s, s.RestartProjectOpencode)
+	time.Sleep(joinWindow)
+	close(release)
+	if out := <-checked; !errors.Is(out.err, hostsvc.ErrRuntimeBusy) {
+		t.Fatalf("checked: res=%+v err=%v; want the busy refusal", out.res, out.err)
+	}
+	if out := <-confirmed; out.err != nil || out.res.Endpoint != serviceURL {
+		t.Fatalf("confirmed: res=%+v err=%v; want its own switch to the service", out.res, out.err)
+	}
+	if s.rt.stopCount() != 1 {
+		t.Fatalf("stops=%d; want the server stopped once", s.rt.stopCount())
+	}
+}
+
 func TestIdleRestartRefusedWhenOpenCodeDisabled(t *testing.T) {
 	h := New(Deps{Runtime: &fakeRuntime{}, PlatformEnabled: func(string) bool { return false }})
 	if _, err := h.RestartIdleProjectOpencode(t.Context(), hostsvc.EnsureProjectOpencodeRequest{}); err == nil {

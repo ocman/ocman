@@ -344,7 +344,14 @@ func (h *Host) RestartProjectOpencode(ctx context.Context, req hostsvc.EnsurePro
 	if !h.opencodeEnabled() {
 		return nil, fmt.Errorf("OpenCode is disabled")
 	}
-	return h.ensureMachine(ctx, req.ProjectDir, h.restartLocked, "restart")
+	// A confirmed restart can join an idle-checked one. If that declined, the
+	// server it meant to stop is still current, so restart it again.
+	for attempt := 1; ; attempt++ {
+		res, err := h.ensureMachine(ctx, req.ProjectDir, h.restartLocked, restartFlight)
+		if !errors.Is(err, hostsvc.ErrRuntimeBusy) || attempt == restartJoinAttempts {
+			return res, err
+		}
+	}
 }
 
 func (h *Host) ManagedOpencodes(ctx context.Context) ([]hostsvc.ManagedOpencode, error) {

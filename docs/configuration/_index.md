@@ -384,7 +384,9 @@ native server and database.
   at most every ten minutes. Run `/restart-opencode` in a session to switch to the service;
   it also restarts a platform connection's own server. For a connection it waits until the
   server itself reports no running turns, or keeps it when that cannot be read; with force it
-  asks before interrupting them. Ocman sends the
+  asks before interrupting them. OpenCode cannot refuse new turns, so a turn that ocman or a
+  client such as the TUI starts in the moment between that check and the stop is still
+  interrupted. Ocman sends the
   service its own password from
   `~/.config/opencode/service.json`, even when the service registered after ocman started,
   unless you configured a password. A server that stops answering is waited for, up to

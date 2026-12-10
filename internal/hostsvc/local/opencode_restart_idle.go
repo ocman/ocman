@@ -8,14 +8,23 @@ import (
 	"github.com/ocman/ocman/internal/ocruntime"
 )
 
+// restartFlight is the singleflight operation both restart modes share, so
+// overlapping restarts of one server stop it once and share the result.
+const restartFlight = "restart"
+
+// restartJoinAttempts bounds how often a confirmed restart retries after
+// joining checked restarts that declined.
+const restartJoinAttempts = 3
+
 // RestartIdleProjectOpencode restarts like RestartProjectOpencode, but only
 // when the outgoing server itself reports no running turns. Browsing status
 // can miss turns, so the check reads the runtime inside the restart flight.
+// Joining a confirmed restart in flight shares its result.
 func (h *Host) RestartIdleProjectOpencode(ctx context.Context, req hostsvc.EnsureProjectOpencodeRequest) (*hostsvc.EnsureRuntimeResult, error) {
 	if !h.opencodeEnabled() {
 		return nil, fmt.Errorf("OpenCode is disabled")
 	}
-	return h.ensureMachine(ctx, req.ProjectDir, h.restartIdleLocked, "restart-idle")
+	return h.ensureMachine(ctx, req.ProjectDir, h.restartIdleLocked, restartFlight)
 }
 
 func (h *Host) restartIdleLocked(ctx context.Context, root string) (*hostsvc.EnsureRuntimeResult, error) {
