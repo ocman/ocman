@@ -85,6 +85,7 @@ func TestMCPCreateSessionRemoteModelInheritance(t *testing.T) {
 		{name: "absent model uses project default", projectModel: "p/project", want: "p/project"},
 		{name: "unavailable model uses project default", projectModel: "p/project", want: "p/project", unavailable: true},
 		{name: "catalog error leaves platform default", catalogError: true},
+		{name: "available model despite ancillary catalog error", projectModel: "p/project", want: "p/caller-only"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, caller, _, history := provenanceFixture(t)
@@ -102,9 +103,12 @@ func TestMCPCreateSessionRemoteModelInheritance(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			owner := &autoWorktreeOwner{}
+			owner := &ensureHost{owner: "machine", ensure: func(context.Context, hostsvc.EnsureProjectOpencodeRequest) (*hostsvc.EnsureRuntimeResult, error) {
+				return &hostsvc.EnsureRuntimeResult{}, nil
+			}}
 			s.hostRouter.RegisterRemote("machine", owner)
 			var sent platforms.SendMessageRequest
+			var allocationModel string
 			s.registry.Register(&fakePlatform{PlatformID: remotePlatform,
 				DirectoryCatalogFn: func(req platforms.DirectoryCatalogRequest) (*platforms.DirectoryCatalog, error) {
 					if req.Directory != directory {
@@ -113,22 +117,32 @@ func TestMCPCreateSessionRemoteModelInheritance(t *testing.T) {
 					if tc.catalogError {
 						return nil, errors.New("catalog unavailable")
 					}
+					if tc.want == "p/caller-only" {
+						if !req.ModelsOnly {
+							return nil, errors.New("command listing unavailable")
+						}
+						return mcpTestCatalog("p/project", "p/caller-only")(req)
+					}
 					catalog, _ := mcpTestCatalog("p/project")(req)
 					if tc.unavailable {
 						catalog.Models.Models = append(catalog.Models.Models, platforms.SessionModel{Provider: "p", Model: "caller-only"})
 					}
 					return catalog, nil
 				},
+				CreateSessionFn: func(req platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
+					allocationModel = req.Creation.Model
+					return &platforms.CreateSessionResponse{ID: "child"}, nil
+				},
 				SendMessageFn: func(req platforms.SendMessageRequest) error { sent = req; return nil },
 			})
 			w := callProvenanceCreate(t, s, map[string]any{"ai.opencode/sessionID": "native-caller"}, map[string]any{
-				"action": "create", "prompt": "fix it", "directory": directory, "platform": remotePlatform, "worktree": true,
+				"action": "create", "prompt": "fix it", "directory": directory, "platform": remotePlatform, "worktree": false,
 			})
 			if strings.Contains(w.Body.String(), `"isError":true`) || sent.SessionID != "child" || !sent.FirstPrompt || sent.Model != tc.want {
 				t.Fatalf("remote first prompt = %#v, want model %q; response %s", sent, tc.want, w.Body.String())
 			}
-			if owner.request.Creation.Model != tc.want {
-				t.Fatalf("remote creation model = %q, want %q", owner.request.Creation.Model, tc.want)
+			if allocationModel != tc.want {
+				t.Fatalf("remote creation model = %q, want %q", allocationModel, tc.want)
 			}
 		})
 	}

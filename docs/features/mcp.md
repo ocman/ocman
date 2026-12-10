@@ -521,8 +521,9 @@ to MCP creation, not the plugin session API. Caller context is correlation and
 inheritance context, not authentication or authorization. `agent`, `worktree`,
 and `title` are optional.
 With caller identity, an omitted model inherits the calling session's current
-model only if the catalog for the target platform and directory confirms it is
-available. If the catalog is unreadable or the model is unavailable, the usual
+model only if the target platform's model inventory confirms it is available in
+the checkout where the session will run, including a newly created worktree.
+If the inventory is unreadable or the model is unavailable, the usual
 project and platform defaults apply. An omitted agent uses
 Settings' default agent. Explicit model and agent values override those defaults.
 Explicit models are checked against the destination catalog before launching a
@@ -590,7 +591,8 @@ flowchart LR
     Caller --> Selection[Validate explicit selection]
     Target[Explicit destination or caller defaults] --> Selection
     Selection -->|unresolved| Refuse
-    Selection --> Launch[Owner-routed child creation]
+    Selection --> Checkout[Owner prepares target checkout]
+    Checkout --> Launch[Check optional inherited model, allocate child]
     Launch --> Link[Persist creator link]
     Link --> Prompt[First prompt]
 ```

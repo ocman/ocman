@@ -30,6 +30,7 @@ type Deps struct {
 	Runtimes                map[string]func(context.Context, string) (*hostsvc.EnsureRuntimeResult, error)
 	WorktreeNamers          map[string]func(context.Context, string, string) (string, error)
 	HookPlugin              func() hostsvc.HookPluginManager
+	ModelAvailable          func(context.Context, string, platforms.DirectoryCatalogRequest, string) (bool, error)
 	CreatePlatformSession   func(context.Context, string, platforms.CreateSessionRequest, []platforms.PermissionRule) (*platforms.CreateSessionResponse, error)
 	CreateSession           func(context.Context, platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error)
 	CreateConfiguredSession func(context.Context, platforms.CreateSessionRequest, []platforms.PermissionRule) (*platforms.CreateSessionResponse, error)

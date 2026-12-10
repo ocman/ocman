@@ -61,3 +61,49 @@ func TestWorktreeRetainsWorkspaceAfterFailedNativeDisposal(t *testing.T) {
 		t.Fatalf("workspace removed while native execution may still exist: %v", err)
 	}
 }
+
+func TestWorktreeChecksInheritedModelInNewCheckoutBeforeAllocation(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		available bool
+		err       error
+	}{
+		{name: "available", available: true},
+		{name: "unavailable"},
+		{name: "catalog error", err: errors.New("inventory unavailable")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := initRepo(t)
+			var checkedDir string
+			creation := &platforms.CreationIdentity{Origin: "user", Model: "p/default", Agent: "plan"}
+			wantModel := creation.Model
+			if tc.available {
+				wantModel = "p/caller"
+			}
+			h := New(Deps{Runtime: &fakeRuntime{endpoint: "http://127.0.0.1:4242"},
+				ModelAvailable: func(_ context.Context, platform string, req platforms.DirectoryCatalogRequest, model string) (bool, error) {
+					if req.Directory == repo || !req.ModelsOnly || req.Port != "4242" || platform != "opencode" || model != "p/caller" {
+						t.Fatalf("wrong model lookup: %q, %+v, %q", platform, req, model)
+					}
+					if _, err := os.Stat(req.Directory); err != nil {
+						t.Fatalf("checkout not ready for lookup: %v", err)
+					}
+					checkedDir = req.Directory
+					return tc.available, tc.err
+				},
+				CreatePlatformSession: func(_ context.Context, _ string, req platforms.CreateSessionRequest, _ []platforms.PermissionRule) (*platforms.CreateSessionResponse, error) {
+					if req.Directory != checkedDir || req.Creation.Model != wantModel || req.Creation.Agent != "plan" {
+						t.Fatalf("allocation = %+v, %+v; checked %q, want model %q", req, req.Creation, checkedDir, wantModel)
+					}
+					return &platforms.CreateSessionResponse{ID: "child"}, nil
+				},
+			})
+			res, err := h.CreateWorktreeSession(t.Context(), hostsvc.WorktreeSessionRequest{
+				ProjectDir: repo, Branch: "inherit", NewBranch: true, BaseRef: "main", Creation: creation, InheritModel: "p/caller",
+			})
+			if err != nil || res.WorktreePath != checkedDir || res.InheritedModelApplied != tc.available || creation.Model != "p/default" {
+				t.Fatalf("worktree result = %+v, %v; original intent %+v", res, err, creation)
+			}
+		})
+	}
+}

@@ -120,6 +120,7 @@ func (h *Host) CreateWorktreeSession(ctx context.Context, req hostsvc.WorktreeSe
 		return nil, fmt.Errorf("CreateWorktreeSession: CreateSession dep not wired")
 	}
 	request := platforms.CreateSessionRequest{Directory: res.Path, Port: port, Title: req.Title, Creation: req.Creation}
+	inherited := h.inheritWorktreeModel(ctx, req.Platform, req.InheritModel, &request)
 	// Automatic sessions keep OpenCode's default title so OpenCode titles
 	// them from the first message; the branch name is no title.
 	if request.Title == "" && !req.AutoName {
@@ -159,7 +160,25 @@ func (h *Host) CreateWorktreeSession(ctx context.Context, req hostsvc.WorktreeSe
 	return &hostsvc.WorktreeSessionResult{
 		SessionID: created.ID, WorktreePath: res.Path, Branch: res.Branch,
 		Reused: res.Reused, BranchExisted: res.BranchExisted,
+		InheritedModelApplied: inherited,
 	}, nil
+}
+
+func (h *Host) inheritWorktreeModel(ctx context.Context, platform, candidate string, req *platforms.CreateSessionRequest) bool {
+	if candidate == "" || h.deps.ModelAvailable == nil {
+		return false
+	}
+	available, err := h.deps.ModelAvailable(ctx, platform, platforms.DirectoryCatalogRequest{Directory: req.Directory, Port: req.Port, ModelsOnly: true}, candidate)
+	if err != nil || !available {
+		return false
+	}
+	var creation platforms.CreationIdentity
+	if req.Creation != nil {
+		creation = *req.Creation
+	}
+	creation.Model = candidate
+	req.Creation = &creation
+	return true
 }
 
 // seedOpencodeDeps copies the main checkout's untracked .opencode

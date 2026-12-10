@@ -121,7 +121,9 @@ type FetchPRHeadRequest struct {
 
 // WorktreeSessionRequest captures a create-worktree-and-launch action.
 type WorktreeSessionRequest struct {
-	Creation         *platforms.CreationIdentity `json:"creation,omitempty"`
+	Creation *platforms.CreationIdentity `json:"creation,omitempty"`
+	// InheritModel overrides Creation.Model only if available in the new checkout.
+	InheritModel     string `json:"inheritModel,omitempty"`
 	Platform         string
 	ProjectDir       string
 	AutoName         bool
@@ -147,6 +149,8 @@ type WorktreeSessionResult struct {
 	Branch        string `json:"branch"`
 	Reused        bool   `json:"reused"`
 	BranchExisted bool   `json:"branchExisted"`
+	// Older owners omit this flag and create with the original model selection.
+	InheritedModelApplied bool `json:"inheritedModelApplied,omitempty"`
 }
 
 // RemoveWorktreeRequest captures a remove-worktree action. Dir is any

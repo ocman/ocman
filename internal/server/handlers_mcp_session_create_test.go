@@ -152,11 +152,22 @@ func TestMCPCreateSession(t *testing.T) {
 
 func TestMCPCreateSessionRemote(t *testing.T) {
 	srv, reg := newSessionsTestServer(t)
-	owner := &autoWorktreeOwner{}
+	owner := &autoWorktreeOwner{inherit: func(ctx context.Context, req hostsvc.WorktreeSessionRequest, checkout string) bool {
+		available, err := srv.sessions.ModelAvailable(ctx, "r-machine:opencode", platforms.DirectoryCatalogRequest{Directory: checkout, ModelsOnly: true}, req.InheritModel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return available
+	}}
 	srv.hostRouter = hostsvc.NewRouter(nil)
 	srv.hostRouter.RegisterRemote("machine", owner)
 	var sent platforms.SendMessageRequest
-	reg.Register(&fakePlatform{PlatformID: "r-machine:opencode", DirectoryCatalogFn: mcpTestCatalog("p/remote-current", "p/project"), SessionFn: func(id string) (*platforms.SessionDetail, error) {
+	reg.Register(&fakePlatform{PlatformID: "r-machine:opencode", DirectoryCatalogFn: func(req platforms.DirectoryCatalogRequest) (*platforms.DirectoryCatalog, error) {
+		if req.Directory == "/remote/worktree" {
+			return mcpTestCatalog("p/remote-current", "p/project")(req)
+		}
+		return mcpTestCatalog("p/project")(req)
+	}, SessionFn: func(id string) (*platforms.SessionDetail, error) {
 		return &platforms.SessionDetail{Session: &db.Session{ID: id, Directory: "/remote/repo"}, DefaultModel: "p/remote-current"}, nil
 	}, SendMessageFn: func(req platforms.SendMessageRequest) error {
 		sent = req
@@ -181,9 +192,20 @@ func TestMCPCreateSessionRemote(t *testing.T) {
 	if err != nil || sent.Model != "p/remote-current" {
 		t.Fatalf("remote inheritance = %#v, %v", sent, err)
 	}
+	if owner.request.InheritModel != "p/remote-current" || owner.request.Creation.Model != "p/project" {
+		t.Fatalf("remote candidate and fallback = %#v, %#v", owner.request, owner.request.Creation)
+	}
 	creator, err := srv.stateDB.GetSessionCreator(t.Context(), "r-machine:opencode", "child")
 	if err != nil || creator == nil || creator.CreatorPlatform != "r-machine:opencode" || creator.CreatorSessionID != "caller" {
 		t.Fatalf("remote creator = %#v, %v", creator, err)
+	}
+	// An older owner omits the inheritance receipt and uses the fallback.
+	owner.inherit = nil
+	_, err = (sessionMCPService{srv}).CreateSession(t.Context(), internalmcp.CreateSessionRequest{
+		Prompt: "inherit", Directory: "/remote/repo", Platform: "r-machine:opencode", SessionID: "caller", Worktree: &useWorktree,
+	})
+	if err != nil || sent.Model != "p/project" {
+		t.Fatalf("remote fallback = %#v, %v", sent, err)
 	}
 }
 

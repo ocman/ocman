@@ -75,6 +75,9 @@ func (s *Server) newLocalHost() hostsvc.Host {
 		OpenCodeAuth:            func() ocapi.Auth { return s.openCodeAuth },
 		OpenCodeReloaded:        opencode.InvalidateCatalogsForPort,
 		RuntimeInventoryChanged: s.openCodeInventoryChanged,
+		ModelAvailable: func(ctx context.Context, id string, req platforms.DirectoryCatalogRequest, ref string) (bool, error) {
+			return s.sessions.ModelAvailable(ctx, id, req, ref)
+		},
 		// CreateSession routes worktree-session creation through the shared
 		// session-mutation service (same validated path + hooks as REST/gRPC).
 		// Resolved lazily: s.sessions is assigned after newLocalHost runs.

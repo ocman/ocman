@@ -86,6 +86,7 @@ func (s sessionMCPService) CreateSession(ctx context.Context, in internalmcp.Cre
 	if !ok {
 		return internalmcp.CreatedSession{}, fmt.Errorf("%w: remote %s is not connected", internalmcp.ErrInvalidSessionCreate, owner)
 	}
+	var callerModel string
 	if in.Model == "" && caller != nil {
 		stage = "model inheritance"
 		// Only optional model inheritance needs history. Provenance and explicit
@@ -95,11 +96,7 @@ func (s sessionMCPService) CreateSession(ctx context.Context, in internalmcp.Cre
 				caller.Messages, caller.DefaultModel = detail.Messages, detail.DefaultModel
 			}
 		}
-		if model := mcpCallerModel(caller); model != "" {
-			if available, _ := s.createModelAvailable(ctx, platformID, dir, model); available {
-				in.Model = model
-			}
-		}
+		callerModel = mcpCallerModel(caller)
 	}
 	if in.Model == "" {
 		// The project default only applies when it runs on this platform.
@@ -126,18 +123,26 @@ func (s sessionMCPService) CreateSession(ctx context.Context, in internalmcp.Cre
 			return internalmcp.CreatedSession{}, err
 		}
 	}
+	if !worktree && callerModel != "" {
+		if available, _ := s.server.sessions.ModelAvailable(ctx, platformID, platforms.DirectoryCatalogRequest{Directory: dir, ModelsOnly: true}, callerModel); available {
+			in.Model = callerModel
+		}
+	}
 	created := internalmcp.CreatedSession{Platform: platformID, Directory: dir}
 	creation := &platforms.CreationIdentity{Origin: "user", Model: in.Model, Agent: in.Agent}
 	if worktree {
 		stage = "worktree setup"
 		res, err := host.CreateWorktreeSession(ctx, hostsvc.WorktreeSessionRequest{
-			Creation: creation,
+			Creation: creation, InheritModel: callerModel,
 			Platform: base, ProjectDir: dir, AutoName: true, Prompt: in.Prompt, Title: in.Title,
 		})
 		if err != nil {
 			return internalmcp.CreatedSession{}, err
 		}
 		created.SessionID, created.Directory = res.SessionID, res.WorktreePath
+		if callerModel != "" && res.InheritedModelApplied {
+			in.Model = callerModel
+		}
 	} else {
 		stage = "runtime preparation"
 		var port string

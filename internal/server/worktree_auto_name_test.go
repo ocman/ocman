@@ -17,13 +17,18 @@ import (
 type autoWorktreeOwner struct {
 	hostsvc.Host
 	request hostsvc.WorktreeSessionRequest
+	inherit func(context.Context, hostsvc.WorktreeSessionRequest, string) bool
 }
 
 func (h *autoWorktreeOwner) RemoteID() string { return "machine" }
 
-func (h *autoWorktreeOwner) CreateWorktreeSession(_ context.Context, request hostsvc.WorktreeSessionRequest) (*hostsvc.WorktreeSessionResult, error) {
+func (h *autoWorktreeOwner) CreateWorktreeSession(ctx context.Context, request hostsvc.WorktreeSessionRequest) (*hostsvc.WorktreeSessionResult, error) {
 	h.request = request
-	return &hostsvc.WorktreeSessionResult{SessionID: "child", Branch: "fix-login-1234", WorktreePath: "/remote/worktree"}, nil
+	res := &hostsvc.WorktreeSessionResult{SessionID: "child", Branch: "fix-login-1234", WorktreePath: "/remote/worktree"}
+	if request.InheritModel != "" && h.inherit != nil {
+		res.InheritedModelApplied = h.inherit(ctx, request, res.WorktreePath)
+	}
+	return res, nil
 }
 
 // The first message rides on create-and-launch and is delivered to the
