@@ -153,8 +153,9 @@ The `pull_requests` tool exposes these workflows to local agents. Start with
   `detail: true` returns the full metadata. For remote sessions, the hub asks the
   owner for the saved links and refreshes PR metadata with the hub's forge
   credentials. An explicit `refresh: true` runs watch processing on the owner
-  and uses the hub for metadata the owner cannot refresh. If no fresh read is
-  available, Ocman returns the saved metadata instead.
+  and uses the hub when the owner cannot confirm a fresh read, including on
+  older versions. If no fresh read is available, Ocman returns the saved
+  metadata instead.
 - `feedback`, `checks_prompt`, `conflicts_prompt` return unsent task prompts.
   Supply the session identifiers, `host`, `repo` and `number`.
 

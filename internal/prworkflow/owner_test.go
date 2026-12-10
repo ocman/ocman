@@ -19,14 +19,18 @@ import (
 )
 
 type workflowBridge struct {
-	owner   *fixture
-	err     error
-	lostAck bool
+	owner      *fixture
+	err        error
+	lostAck    bool
+	legacyList json.RawMessage
 }
 
 func (b *workflowBridge) PullRequestOperation(ctx context.Context, req platforms.PullRequestRequest) (platforms.PullRequestResponse, error) {
 	if b.err != nil {
 		return platforms.PullRequestResponse{}, b.err
+	}
+	if req.Operation == "list" && refreshRequested(req.Query) && b.legacyList != nil {
+		return platforms.PullRequestResponse{Status: http.StatusOK, ContentType: "application/json", Body: b.legacyList}, nil
 	}
 	response := b.owner.m.Operation(ctx, "opencode", req)
 	if b.lostAck {
@@ -188,8 +192,26 @@ func TestRemoteLinkedPRRefreshProcessesWatchOnOwner(t *testing.T) {
 	}
 	refreshed := hub.request(t, "pull-requests?refresh=1", "", http.StatusOK)
 	if !strings.Contains(refreshed.Body.String(), `"status":"closed"`) || !strings.Contains(refreshed.Body.String(), `"watching":false`) ||
-		ownerLink(t, owner).Watching || len(owner.sent) != 1 || len(hub.sent) != 0 || hub.f.reads != 1 {
+		strings.Contains(refreshed.Body.String(), `"freshMetadata"`) || ownerLink(t, owner).Watching || len(owner.sent) != 1 || len(hub.sent) != 0 || hub.f.reads != 1 {
 		t.Fatalf("explicit refresh did not stop the owner watch: %s (owner notices: %v; hub notices: %v; hub reads: %d)", refreshed.Body, owner.sent, hub.sent, hub.f.reads)
+	}
+}
+
+func TestRemoteLinkedPRRefreshFallsBackForLegacyOwner(t *testing.T) {
+	hub, owner, bridge := bridgeFixtures(t)
+	hub.link(t)
+	saved := ownerLink(t, owner)
+	// Older owners with no forge client return the saved link without any
+	// indication of whether metadata was fetched.
+	var err error
+	bridge.legacyList, err = json.Marshal(map[string][]Link{"pullRequests": {saved}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub.f.pr.Status = "merged"
+	w := hub.request(t, "pull-requests?refresh=1", "", http.StatusOK)
+	if !strings.Contains(w.Body.String(), `"status":"merged"`) || hub.f.reads != 1 || ownerLink(t, owner).PR.Status != "open" {
+		t.Fatalf("expected fresh hub metadata without changing the saved link: %s (%d hub reads)", w.Body, hub.f.reads)
 	}
 }
 

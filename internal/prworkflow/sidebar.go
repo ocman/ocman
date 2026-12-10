@@ -99,16 +99,16 @@ func (m *Module) listRemoteSidebar(w http.ResponseWriter, r *http.Request, t Tar
 	if !refresh {
 		links = limitSidebarMetadata(links, q)
 	}
-	m.refreshRemoteMetadata(prMetadataContext(r.Context(), q, refresh), links, false)
+	m.refreshRemoteMetadata(prMetadataContext(r.Context(), q, refresh), links, nil)
 	httpx.WriteJSON(w, map[string]any{"pullRequests": links})
 }
 
-func (m *Module) refreshRemoteMetadata(ctx context.Context, links []Link, onlyUnavailable bool) {
+func (m *Module) refreshRemoteMetadata(ctx context.Context, links []Link, freshMetadata []bool) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	for i := range links {
 		l := &links[i]
-		if onlyUnavailable && !l.MetadataUnavailable {
+		if i < len(freshMetadata) && freshMetadata[i] {
 			continue
 		}
 		if l.Number <= 0 || !forge.ValidRepo(l.Remote.Repo) {

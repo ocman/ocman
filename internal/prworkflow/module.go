@@ -58,6 +58,10 @@ func (m *Module) Routes(r module.Router) {
 }
 
 func (m *Module) list(w http.ResponseWriter, r *http.Request) {
+	m.listLinks(w, r, false)
+}
+
+func (m *Module) listLinks(w http.ResponseWriter, r *http.Request, ownerRPC bool) {
 	if t, remote := remoteSidebarTarget(r); remote {
 		m.listRemoteSidebar(w, r, t)
 		return
@@ -98,8 +102,12 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 		links = limitSidebarMetadata(links, q)
 	}
 	metadataCtx := prMetadataContext(r.Context(), q, refresh)
+	result := linkList{PullRequests: links}
 	if refresh && q.Get("sidebar") != "1" {
 		metadataCtx = forgehttp.WithFreshReads(metadataCtx)
+		if ownerRPC && len(links) > 0 {
+			result.FreshMetadata = make([]bool, len(links))
+		}
 	}
 	for i := range links {
 		if f, ok := m.d.ResolveForge(links[i].Remote); ok {
@@ -108,6 +116,9 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 			cancel()
 			if err == nil {
 				links[i].PR = pr
+				if result.FreshMetadata != nil {
+					result.FreshMetadata[i] = true
+				}
 				if refresh && links[i].Watching {
 					m.processLinks(r.Context(), links[i:i+1], true)
 				}
@@ -118,7 +129,7 @@ func (m *Module) list(w http.ResponseWriter, r *http.Request) {
 			links[i].markMetadataUnavailable()
 		}
 	}
-	httpx.WriteJSON(w, map[string]any{"pullRequests": links})
+	httpx.WriteJSON(w, result)
 }
 
 // filterLinks narrows links by the optional number, host and repo query values.

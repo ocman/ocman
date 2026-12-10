@@ -24,6 +24,13 @@ type createdLink struct {
 	Known  []*forge.PR
 }
 
+type linkList struct {
+	PullRequests []Link `json:"pullRequests"`
+	// An explicit owner RPC refresh reports successful fresh reads by row.
+	// Older owners omit this field; their metadata still needs a hub lookup.
+	FreshMetadata []bool `json:"freshMetadata,omitempty"`
+}
+
 func (m *Module) remote(t Target) (platforms.PullRequestWorkflow, error) {
 	if m.d.Remote == nil {
 		return nil, nil
@@ -83,9 +90,7 @@ func (m *Module) forward(w http.ResponseWriter, r *http.Request, t Target, opera
 	if response.Status == http.StatusOK {
 		switch operation {
 		case "list":
-			var result struct {
-				PullRequests []Link `json:"pullRequests"`
-			}
+			var result linkList
 			if json.Unmarshal(response.Body, &result) != nil || result.PullRequests == nil {
 				http.Error(w, "Could not read linked PRs from the session owner", http.StatusBadGateway)
 				return true
@@ -95,8 +100,9 @@ func (m *Module) forward(w http.ResponseWriter, r *http.Request, t Target, opera
 			}
 			if readMetadata {
 				ctx := forgehttp.WithFreshReads(prMetadataContext(r.Context(), query, refresh))
-				m.refreshRemoteMetadata(ctx, result.PullRequests, refresh)
+				m.refreshRemoteMetadata(ctx, result.PullRequests, result.FreshMetadata)
 			}
+			result.FreshMetadata = nil
 			httpx.WriteJSON(w, result)
 			return true
 		case "change":
@@ -174,7 +180,7 @@ func (m *Module) Operation(ctx context.Context, platform string, req platforms.P
 		}
 		httpx.WriteJSON(w, result)
 	case "list":
-		m.list(w, r)
+		m.listLinks(w, r, true)
 	case "change":
 		m.change(w, r)
 	case "checks":
