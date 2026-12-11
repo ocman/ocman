@@ -38,6 +38,7 @@ type runtime struct {
 	ctx                 context.Context
 	stop                context.CancelFunc
 	manager             *local.ProviderManager
+	state               *state.DB
 	root, cli, stateDir string
 	// standalone is the configured standalone path, cleaned but not
 	// symlink-resolved, so it stays stable when a link's target changes.
@@ -47,6 +48,7 @@ type runtime struct {
 	// caller's context while a recovery drains an old supervisor.
 	ensureSem        chan struct{}
 	mu               sync.Mutex
+	historyState     platforms.HistoryStateStore
 	wg               sync.WaitGroup
 	adapter          *provider.Adapter
 	endpoint         string
@@ -132,7 +134,7 @@ func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
 		return nil, fmt.Errorf("opening Antigravity permission rules: %w", err)
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	r := &runtime{ctx: ctx, stop: cancel, root: source.SourceKey, cli: cli, stateDir: stateDir,
+	r := &runtime{ctx: ctx, stop: cancel, state: cfg.State, root: source.SourceKey, cli: cli, stateDir: stateDir,
 		standalone: filepath.Clean(cfg.Root), rules: rules, ensureSem: make(chan struct{}, 1)}
 	backend := ocruntime.NewBackendRuntime(ID, binary, filepath.Join(cfg.DataDir, "p"))
 	backend.Args = func() []string {

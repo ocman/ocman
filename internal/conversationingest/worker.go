@@ -264,8 +264,24 @@ func (w *sourceWorker) ensureInstance(ctx context.Context) error {
 		}
 		w.instance = instance
 		w.module.setInstance(w.source.AdapterID, instance.ID)
+		if binder, ok := w.source.Reader.(platforms.HistoryStateBinder); ok {
+			binder.BindHistoryState(instanceStateStore{store: deps.Store, instanceID: instance.ID})
+		}
 	}
 	return w.load(ctx)
+}
+
+type instanceStateStore struct {
+	store      *statev2.DB
+	instanceID string
+}
+
+func (s instanceStateStore) Get(ctx context.Context, key string) (string, error) {
+	return s.store.SourceValue(ctx, s.instanceID, key)
+}
+
+func (s instanceStateStore) Set(ctx context.Context, key, value string) error {
+	return s.store.SetSourceState(ctx, s.instanceID, key, value)
 }
 
 // load reads persisted hints once per worker. A source without a recorded

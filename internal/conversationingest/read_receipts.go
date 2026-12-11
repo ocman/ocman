@@ -22,11 +22,15 @@ func conversationRefreshes(sessions []statev2.Session) map[string]bool {
 // once its accounting is checked. sourceUpdate commits the hint, the receipt
 // and the feed sequence with the content; a failed check removes both the
 // receipt and the hint in that same transaction.
-func (w *sourceWorker) sourceUpdate(id, version string, verify *statev2.Usage) *statev2.SourceUpdate {
+func (w *sourceWorker) sourceUpdate(id, version string, verify *statev2.Usage, extra map[string]string) *statev2.SourceUpdate {
+	verified := map[string]string{versionKey + id: version, readReadyPrefix + id: version}
+	for k, v := range extra {
+		verified[k] = v
+	}
 	u := &statev2.SourceUpdate{
 		State:    map[string]string{versionKey + id: "", readReadyPrefix + id: ""},
 		Verify:   verify,
-		Verified: map[string]string{versionKey + id: version, readReadyPrefix + id: version},
+		Verified: verified,
 	}
 	if w.feed != nil {
 		u.Streams = map[string]string{sequencePrefix + id: version}
@@ -35,8 +39,8 @@ func (w *sourceWorker) sourceUpdate(id, version string, verify *statev2.Usage) *
 }
 
 // recordSource commits the bookkeeping for content that did not change.
-func (w *sourceWorker) recordSource(ctx context.Context, key statev2.Key, result importResult, verify *statev2.Usage) (importResult, error) {
-	mismatch, err := w.module.deps.Store.ApplySource(ctx, key, *w.sourceUpdate(key.SessionID, result.version, verify))
+func (w *sourceWorker) recordSource(ctx context.Context, key statev2.Key, result importResult, verify *statev2.Usage, extra map[string]string) (importResult, error) {
+	mismatch, err := w.module.deps.Store.ApplySource(ctx, key, *w.sourceUpdate(key.SessionID, result.version, verify, extra))
 	if err != nil {
 		return importResult{}, err
 	}

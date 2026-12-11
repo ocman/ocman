@@ -99,3 +99,16 @@ type HistoryDeltaReader interface {
 type HistoryCommitObserver interface {
 	HistoryCommitted(context.Context, string, *db.HistorySnapshot) error
 }
+
+// HistoryStateStore reads and writes per-source bookkeeping in Ocman's
+// canonical SQLite history store (statev2.source_state).
+type HistoryStateStore interface {
+	Get(ctx context.Context, key string) (string, error)
+	Set(ctx context.Context, key, value string) error
+}
+
+// HistoryStateBinder receives a handle to the source's SQLite bookkeeping
+// store when conversation ingestion registers the reader.
+type HistoryStateBinder interface {
+	BindHistoryState(HistoryStateStore)
+}

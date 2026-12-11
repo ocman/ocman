@@ -41,10 +41,20 @@ const maxBindingWarned = 1024
 var (
 	_ platforms.Integration                = (*Platform)(nil)
 	_ platforms.HistoryReader              = (*Platform)(nil)
+	_ platforms.HistoryStateBinder         = (*Platform)(nil)
 	_ platforms.LifecycleReader            = (*Platform)(nil)
 	_ platforms.SessionAccessReader        = (*Platform)(nil)
 	_ platforms.LiveDirectoryCatalogReader = (*Platform)(nil)
 )
+
+func (p *Platform) BindHistoryState(store platforms.HistoryStateStore) {
+	if p.runtime == nil {
+		return
+	}
+	p.runtime.mu.Lock()
+	p.runtime.historyState = store
+	p.runtime.mu.Unlock()
+}
 
 func New(root string) (*Platform, error) {
 	index, err := antigravityhistory.NewIndex(root)
@@ -201,9 +211,9 @@ func (p *Platform) HistoryCommitted(ctx context.Context, id string, snapshot *db
 		return err
 	}
 	if !managed {
-		if p.runtime != nil && strings.HasPrefix(snapshot.Version, "acp:") && len(snapshot.Messages) > 0 {
+		if p.runtime != nil && p.runtime.boundHistoryState() == nil && strings.HasPrefix(snapshot.Version, "acp:") && len(snapshot.Messages) > 0 {
 			if identity, idErr := p.external.HistoryIdentity(ctx); idErr == nil {
-				if err := p.runtime.markACPSeen(identity.SourceKey); err != nil {
+				if err := p.runtime.markACPSeen(ctx, identity.SourceKey); err != nil {
 					return err
 				}
 			}

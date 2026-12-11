@@ -80,8 +80,8 @@ func (r *runtime) hasBindings() (bool, error) {
 	return false, nil
 }
 
-// externalInventory records that the standalone store held history. Once
-// recorded, a missing or emptied store may be unmounted, so it is reported
+// externalInventory records in SQLite that the standalone store held history.
+// Once recorded, a missing or emptied store may be unmounted, so it is reported
 // as unavailable instead of deleting every session imported from it. Running
 // agy again recreates the store, which is then authoritative. The record is
 // kept under both the configured path and its resolved target: a symlink
@@ -92,21 +92,25 @@ func (r *runtime) externalInventory(ctx context.Context, i *antigravityhistory.I
 	if err != nil {
 		return nil, err
 	}
-	markers := []string{r.seenMarker(r.standalone), r.seenMarker(identity.SourceKey)}
+	keys := []string{standaloneSeenKey(r.standalone), standaloneSeenKey(identity.SourceKey)}
 	fresh, err := uninitialized(identity.SourceKey)
 	if err != nil {
 		return nil, fmt.Errorf("%w: inspecting Antigravity data directory: %w", platforms.ErrHistoryUnavailable, err)
 	}
 	if fresh {
-		for _, marker := range markers {
-			if _, err := os.Lstat(marker); !errors.Is(err, os.ErrNotExist) {
+		for _, key := range keys {
+			seen, err := r.hasBookkeeping(ctx, key)
+			if err != nil {
+				return nil, fmt.Errorf("%w: reading Antigravity history state: %w", platforms.ErrHistoryUnavailable, err)
+			}
+			if seen {
 				return nil, fmt.Errorf("%w: Antigravity data directory %s is missing its history", platforms.ErrHistoryUnavailable, identity.SourceKey)
 			}
 		}
 		return nil, nil
 	}
-	for _, marker := range markers {
-		if err := writeMarker(marker); err != nil {
+	for _, key := range keys {
+		if err := r.setBookkeeping(ctx, key, "1"); err != nil {
 			return nil, fmt.Errorf("%w: recording Antigravity data directory: %w", platforms.ErrHistoryUnavailable, err)
 		}
 	}
@@ -115,41 +119,72 @@ func (r *runtime) externalInventory(ctx context.Context, i *antigravityhistory.I
 		if err == nil {
 			return entries, nil
 		}
-		if !r.canFallbackToNative(identity.SourceKey, err) {
+		if !r.canFallbackToNative(ctx, identity.SourceKey, err) {
 			return nil, err
 		}
-	} else if r.hasACPSeen(identity.SourceKey) {
+	} else if r.hasACPSeen(ctx, identity.SourceKey) {
 		return nil, fmt.Errorf("%w: Antigravity ACP reader is unavailable for previously ACP-imported history", platforms.ErrHistoryUnavailable)
 	}
 	return i.HistoryInventory(ctx)
 }
 
-func (r *runtime) seenMarker(path string) string {
-	return filepath.Join(r.stateDir, fmt.Sprintf("standalone-%x.seen", sha256.Sum256([]byte(path))))
+func standaloneSeenKey(path string) string {
+	return fmt.Sprintf("antigravity-standalone-seen/%x", sha256.Sum256([]byte(path)))
 }
 
-func (r *runtime) acpMarker(path string) string {
-	return filepath.Join(r.stateDir, fmt.Sprintf("standalone-acp-%x.seen", sha256.Sum256([]byte(path))))
+func acpCommittedKey(path string) string {
+	return fmt.Sprintf("antigravity-acp-committed/%x", sha256.Sum256([]byte(path)))
 }
 
-func (r *runtime) hasACPSeen(resolved string) bool {
+func (r *runtime) boundHistoryState() platforms.HistoryStateStore {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.historyState
+}
+
+func (r *runtime) hasBookkeeping(ctx context.Context, key string) (bool, error) {
+	if store := r.boundHistoryState(); store != nil {
+		val, err := store.Get(ctx, key)
+		return val != "", err
+	}
+	if r == nil || r.state == nil {
+		return false, nil
+	}
+	val, ok, err := r.state.GetSetting(ctx, key)
+	return ok && val != "", err
+}
+
+func (r *runtime) setBookkeeping(ctx context.Context, key, val string) error {
+	if store := r.boundHistoryState(); store != nil {
+		return store.Set(ctx, key, val)
+	}
+	if r == nil || r.state == nil {
+		return nil
+	}
+	return r.state.SetSetting(ctx, key, val)
+}
+
+func (r *runtime) hasACPSeen(ctx context.Context, resolved string) bool {
 	if r == nil {
 		return false
 	}
-	for _, marker := range []string{r.acpMarker(r.standalone), r.acpMarker(resolved)} {
-		if _, err := os.Lstat(marker); err == nil {
+	for _, key := range []string{acpCommittedKey(r.standalone), acpCommittedKey(resolved)} {
+		if seen, err := r.hasBookkeeping(ctx, key); err == nil && seen {
 			return true
 		}
 	}
 	return false
 }
 
-func (r *runtime) markACPSeen(resolved string) error {
+func (r *runtime) markACPSeen(ctx context.Context, resolved string) error {
 	if r == nil {
 		return nil
 	}
-	for _, marker := range []string{r.acpMarker(r.standalone), r.acpMarker(resolved)} {
-		if err := writeMarker(marker); err != nil {
+	for _, key := range []string{acpCommittedKey(r.standalone), acpCommittedKey(resolved)} {
+		if err := r.setBookkeeping(ctx, key, "1"); err != nil {
 			return err
 		}
 	}
@@ -159,30 +194,11 @@ func (r *runtime) markACPSeen(resolved string) error {
 // canFallbackToNative reports whether an ACP error may safely fall back to
 // native SQLite/JSONL reads. Once ACP has committed history for a store,
 // falling back to partial native writes would duplicate rows under native IDs.
-func (r *runtime) canFallbackToNative(resolved string, err error) bool {
-	if r.hasACPSeen(resolved) {
+func (r *runtime) canFallbackToNative(ctx context.Context, resolved string, err error) bool {
+	if r.hasACPSeen(ctx, resolved) {
 		return false
 	}
 	return errors.Is(err, platforms.ErrUnsupported) || errors.Is(err, acpexec.ErrHistoryStart)
-}
-
-func writeMarker(path string) error {
-	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
 }
 
 func (p *Platform) HistoryInventory(ctx context.Context) ([]db.HistoryEntry, error) {
@@ -248,13 +264,19 @@ func (p *Platform) HistorySnapshot(ctx context.Context, id string) (*db.HistoryS
 	if p.acpExternal != nil {
 		snap, err := p.acpExternal.HistorySnapshot(ctx, id)
 		if err == nil {
+			if p.runtime != nil && resolved != "" && len(snap.Messages) > 0 {
+				snap.SourceState = map[string]string{
+					acpCommittedKey(p.runtime.standalone): "1",
+					acpCommittedKey(resolved):             "1",
+				}
+			}
 			enrichWithNativeMetadata(ctx, p.external, id, snap)
 			return snap, nil
 		}
-		if p.runtime == nil || !p.runtime.canFallbackToNative(resolved, err) {
+		if p.runtime == nil || !p.runtime.canFallbackToNative(ctx, resolved, err) {
 			return nil, err
 		}
-	} else if p.runtime != nil && resolved != "" && p.runtime.hasACPSeen(resolved) {
+	} else if p.runtime != nil && resolved != "" && p.runtime.hasACPSeen(ctx, resolved) {
 		return nil, fmt.Errorf("%w: Antigravity ACP reader is unavailable for previously ACP-imported history", platforms.ErrHistoryUnavailable)
 	}
 	return p.external.HistorySnapshot(ctx, id)

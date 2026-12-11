@@ -406,4 +406,8 @@ func TestCommittedACPStoreDoesNotFallBackToPartialNativeWrites(t *testing.T) {
 	if _, err := p3.HistorySnapshot(t.Context(), standaloneID); !errors.Is(err, platforms.ErrHistoryUnavailable) {
 		t.Fatalf("snapshot with nil ACP reader = %v, want ErrHistoryUnavailable", err)
 	}
+	matches, err := filepath.Glob(filepath.Join(root, "antigravity", "*.seen"))
+	if err != nil || len(matches) != 0 {
+		t.Fatalf("unexpected .seen marker files on disk: %v (%v)", matches, err)
+	}
 }

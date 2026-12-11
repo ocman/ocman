@@ -32,6 +32,9 @@ type HistorySnapshot struct {
 	MessageOffset int64
 	// SourceCursor is opaque resumable source progress, committed with the content.
 	SourceCursor string
+	// SourceState holds adapter bookkeeping committed atomically in the same
+	// SQLite transaction as this snapshot's content.
+	SourceState map[string]string
 	// SourceChild distinguishes native descendants from application child links.
 	SourceChild      *bool
 	ProjectDirectory string

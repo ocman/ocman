@@ -90,7 +90,7 @@ func (w *sourceWorker) importSnapshot(ctx context.Context, entry db.HistoryEntry
 		}
 		// Runtime bootstrap cannot validate absent content. Keep the committed
 		// accounting and every previously retained message, unverified.
-		return w.recordSource(ctx, key, importResult{outcome: "unchanged", version: snapshot.Version}, nil)
+		return w.recordSource(ctx, key, importResult{outcome: "unchanged", version: snapshot.Version}, nil, snapshot.SourceState)
 	}
 	batch, digest, err := Normalize(key, snapshot)
 	if err != nil {
@@ -124,7 +124,7 @@ func (w *sourceWorker) importSnapshot(ctx context.Context, entry db.HistoryEntry
 		if next != cursor {
 			batch.Checkpoint = &statev2.CheckpointUpdate{Stream: snapshotStream(entry.ID), ExpectedCursor: cursor, Cursor: next}
 		}
-		batch.Source = w.sourceUpdate(entry.ID, version, verify)
+		batch.Source = w.sourceUpdate(entry.ID, version, verify, snapshot.SourceState)
 		committed, err := store.Commit(ctx, batch)
 		if err != nil {
 			return importResult{}, fmt.Errorf("committing conversation history: %w", err)
@@ -142,7 +142,7 @@ func (w *sourceWorker) importSnapshot(ctx context.Context, entry db.HistoryEntry
 	if err := w.confirmSnapshot(ctx, entry.ID, snapshot); err != nil {
 		return importResult{}, err
 	}
-	return w.recordSource(ctx, key, result, verify)
+	return w.recordSource(ctx, key, result, verify, snapshot.SourceState)
 }
 
 func (w *sourceWorker) confirmSnapshot(ctx context.Context, id string, snapshot *db.HistorySnapshot) error {

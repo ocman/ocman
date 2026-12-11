@@ -11,7 +11,16 @@ import (
 	"github.com/ocman/ocman/internal/sessioncatalog"
 )
 
-var _ platforms.HistoryReader = (*Adapter)(nil)
+var (
+	_ platforms.HistoryReader      = (*Adapter)(nil)
+	_ platforms.HistoryStateBinder = (*Adapter)(nil)
+)
+
+func (a *Adapter) BindHistoryState(store platforms.HistoryStateStore) {
+	if binder, ok := a.native.(platforms.HistoryStateBinder); ok {
+		binder.BindHistoryState(store)
+	}
+}
 
 func (a *Adapter) HistoryIdentity(ctx context.Context) (platforms.HistoryIdentity, error) {
 	if err := a.checkSource(ctx); err != nil {
