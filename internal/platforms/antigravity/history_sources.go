@@ -98,10 +98,15 @@ func (r *runtime) externalInventory(ctx context.Context, i *antigravityhistory.I
 		return nil, fmt.Errorf("%w: inspecting Antigravity data directory: %w", platforms.ErrHistoryUnavailable, err)
 	}
 	if fresh {
-		for _, key := range keys {
+		paths := []string{r.standalone, identity.SourceKey}
+		for idx, key := range keys {
 			seen, err := r.hasBookkeeping(ctx, key)
 			if err != nil {
 				return nil, fmt.Errorf("%w: reading Antigravity history state: %w", platforms.ErrHistoryUnavailable, err)
+			}
+			if !seen && r.hasLegacySeenFile(paths[idx]) {
+				_ = r.setBookkeeping(ctx, key, "1")
+				seen = true
 			}
 			if seen {
 				return nil, fmt.Errorf("%w: Antigravity data directory %s is missing its history", platforms.ErrHistoryUnavailable, identity.SourceKey)
@@ -130,6 +135,18 @@ func (r *runtime) externalInventory(ctx context.Context, i *antigravityhistory.I
 
 func standaloneSeenKey(path string) string {
 	return fmt.Sprintf("antigravity-standalone-seen/%x", sha256.Sum256([]byte(path)))
+}
+
+// hasLegacySeenFile honors pre-upgrade standalone-*.seen files in Ocman's
+// stateDir so an upgraded install never treats an already-unmounted store as
+// fresh. New markers are stored only in SQLite.
+func (r *runtime) hasLegacySeenFile(path string) bool {
+	if r == nil || r.stateDir == "" {
+		return false
+	}
+	legacy := filepath.Join(r.stateDir, fmt.Sprintf("standalone-%x.seen", sha256.Sum256([]byte(path))))
+	_, err := os.Lstat(legacy)
+	return err == nil
 }
 
 func acpCommittedKey(path string) string {

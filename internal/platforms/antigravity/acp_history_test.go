@@ -2,9 +2,11 @@ package antigravity
 
 import (
 	"bufio"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -409,5 +411,36 @@ func TestCommittedACPStoreDoesNotFallBackToPartialNativeWrites(t *testing.T) {
 	matches, err := filepath.Glob(filepath.Join(root, "antigravity", "*.seen"))
 	if err != nil || len(matches) != 0 {
 		t.Fatalf("unexpected .seen marker files on disk: %v (%v)", matches, err)
+	}
+}
+
+func TestLegacyStandaloneSeenFileFailsClosedAfterUpgrade(t *testing.T) {
+	root := testutil.ShortTempDir(t, "agleg-")
+	storage, err := state.Open(filepath.Join(root, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = storage.Close() })
+
+	unmounted := filepath.Join(root, "unmounted-store")
+	p, err := NewManaged(t.Context(), Config{Root: unmounted, DataDir: root, State: storage, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+
+	legacy := filepath.Join(p.runtime.stateDir, fmt.Sprintf("standalone-%x.seen", sha256.Sum256([]byte(filepath.Clean(unmounted)))))
+	if err := os.WriteFile(legacy, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.HistoryInventory(t.Context()); !errors.Is(err, platforms.ErrHistoryUnavailable) {
+		t.Fatalf("unmounted store with legacy .seen = %v, want ErrHistoryUnavailable", err)
+	}
+	// Removing the legacy file after migration still fails closed via SQLite.
+	if err := os.Remove(legacy); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.HistoryInventory(t.Context()); !errors.Is(err, platforms.ErrHistoryUnavailable) {
+		t.Fatalf("unmounted store after SQLite migration = %v, want ErrHistoryUnavailable", err)
 	}
 }

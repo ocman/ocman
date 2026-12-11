@@ -109,7 +109,7 @@ type CheckpointUpdate struct {
 type Batch struct {
 	Session                  Session
 	Complete                 bool // authoritative full content snapshot; omitted records become source-deleted
-	PreserveEarlierCreatedAt bool // keep an earlier stored created_at even on Complete commits
+	PreserveEarlierCreatedAt bool `json:",omitempty"` // keep an earlier stored created_at even on Complete commits
 	ExpectedRevision         int64
 	Messages         []Message
 	Parts            []Part

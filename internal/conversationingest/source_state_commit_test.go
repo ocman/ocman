@@ -2,7 +2,9 @@ package conversationingest
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,5 +66,23 @@ func TestSnapshotSourceStateCommitsAtomicallyAndBindsStore(t *testing.T) {
 	saved, err := store.SourceValue(t.Context(), w.instance.ID, "adapter-seen/store")
 	if err != nil || saved != "1" {
 		t.Fatalf("persisted source state = %q, %v (want \"1\")", saved, err)
+	}
+}
+
+func TestNormalizeOmitsFalsePreserveEarlierCreatedAtFromFingerprint(t *testing.T) {
+	key := statev2.Key{InstanceID: "inst", SessionID: "s1"}
+	snap := &db.HistorySnapshot{
+		Session: db.Session{ID: "s1", Title: "T", Directory: "/repo", TimeCreated: 10, TimeUpdated: 20},
+	}
+	batch, _, err := Normalize(key, snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "PreserveEarlierCreatedAt") {
+		t.Fatalf("batch JSON unexpectedly serialized false PreserveEarlierCreatedAt: %s", raw)
 	}
 }
