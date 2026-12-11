@@ -18,8 +18,8 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
 });
 
-function nativeAutoIndicator() {
-  return screen.getByRole('option', { name: /Native Auto/i }).querySelector('[data-active]');
+async function nativeAutoIndicator() {
+  return (await screen.findByRole('option', { name: /Native Auto/i })).querySelector('[data-active]');
 }
 
 it('changes the native engine without replacing ocman restrictions', async () => {
@@ -28,14 +28,14 @@ it('changes the native engine without replacing ocman restrictions', async () =>
   mocks.setNative.mockResolvedValue(undefined);
   render(<PermissionModeLock sessionId="s" />);
   await userEvent.click(await screen.findByLabelText('Permission mode: Custom'));
-  expect(screen.getByText('Ocman modes')).toBeInTheDocument();
+  expect(await screen.findByText('Ocman modes')).toBeInTheDocument();
   expect(screen.getByText('Platform modes')).toBeInTheDocument();
-  expect(nativeAutoIndicator()).toHaveAttribute('data-active', 'false');
+  expect(await nativeAutoIndicator()).toHaveAttribute('data-active', 'false');
   await userEvent.click(screen.getByRole('option', { name: /Native Auto/i }));
   await waitFor(() => expect(mocks.setNative).toHaveBeenCalledWith('s', 'auto'));
   expect(await screen.findByLabelText('Permission mode: Custom + native Auto')).toBeInTheDocument();
   await userEvent.click(screen.getByLabelText('Permission mode: Custom + native Auto'));
-  expect(nativeAutoIndicator()).toHaveAttribute('data-active', 'true');
+  expect(await nativeAutoIndicator()).toHaveAttribute('data-active', 'true');
   expect(mocks.setRules).not.toHaveBeenCalled();
 });
 
@@ -44,14 +44,14 @@ it('can disable native Auto independently of ocman rules', async () => {
   mocks.setNative.mockResolvedValue(undefined);
   render(<PermissionModeLock sessionId="s" />);
   await userEvent.click(await screen.findByLabelText('Permission mode: Default + native Auto'));
-  expect(nativeAutoIndicator()).toHaveAttribute('data-active', 'true');
+  expect(await nativeAutoIndicator()).toHaveAttribute('data-active', 'true');
   expect(screen.getByRole('option', { name: /^Default/ }).querySelector('[data-active]')).toHaveAttribute('data-active', 'true');
   await userEvent.click(screen.getByRole('option', { name: /Native Auto/i }));
   expect(await screen.findByLabelText('Permission mode: Default')).toBeInTheDocument();
   expect(mocks.setNative).toHaveBeenCalledWith('s', 'default');
   expect(mocks.setRules).not.toHaveBeenCalled();
   await userEvent.click(screen.getByLabelText('Permission mode: Default'));
-  expect(nativeAutoIndicator()).toHaveAttribute('data-active', 'false');
+  expect(await nativeAutoIndicator()).toHaveAttribute('data-active', 'false');
 });
 
 it('keeps the effective mode when the CLI rejects an unsupported model', async () => {
@@ -59,11 +59,11 @@ it('keeps the effective mode when the CLI rejects an unsupported model', async (
   mocks.setNative.mockRejectedValue(new Error('auto mode unavailable for this model'));
   render(<PermissionModeLock sessionId="s" />);
   await userEvent.click(await screen.findByLabelText('Permission mode: Default'));
-  await userEvent.click(screen.getByRole('option', { name: /Native Auto/i }));
+  await userEvent.click(await screen.findByRole('option', { name: /Native Auto/i }));
   expect(await screen.findByText('auto mode unavailable for this model')).toBeInTheDocument();
   expect(screen.getByLabelText('Permission mode: Default')).toBeInTheDocument();
   await userEvent.click(screen.getByLabelText('Permission mode: Default'));
-  expect(nativeAutoIndicator()).toHaveAttribute('data-active', 'false');
+  expect(await nativeAutoIndicator()).toHaveAttribute('data-active', 'false');
 });
 
 it('refreshes the effective mode after a session change broadcast', async () => {
@@ -81,7 +81,6 @@ it('marks saved Auto as pending until a child accepts it', async () => {
   render(<PermissionModeLock sessionId="s" />);
   expect(await screen.findByLabelText('Permission mode: Default + native Auto (next turn)')).toBeInTheDocument();
   await userEvent.click(screen.getByLabelText('Permission mode: Default + native Auto (next turn)'));
-  expect(nativeAutoIndicator()).toHaveAttribute('data-active', 'true');
+  expect(await nativeAutoIndicator()).toHaveAttribute('data-active', 'true');
   expect(screen.getByText(/Applies on the next turn/)).toBeInTheDocument();
 });
-

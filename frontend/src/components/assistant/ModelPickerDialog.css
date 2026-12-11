@@ -1,0 +1,112 @@
+/* Loaded with the composer picker, not the shared horizontal tab list. */
+.oc-cmd-palette.oc-model-picker--rail {
+  width: 760px;
+  max-width: 94vw;
+  height: min(480px, 74dvh);
+  max-height: none;
+  align-self: flex-start;
+  border-radius: var(--radius);
+}
+.oc-model-picker--rail .oc-cmd-input { min-width: 0; }
+.oc-model-picker--rail .oc-model-picker-row { margin-inline: 6px; border-radius: var(--radius); }
+.oc-model-picker-effort { flex: none; }
+.oc-model-picker-effort-hint {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 0 16px 6px;
+  font-size: 10px;
+  color: var(--text-dim);
+}
+.oc-model-picker-effort-hint b,
+.oc-model-picker-effort-hint kbd { font: inherit; }
+
+/* Two-step mode highlights the hovered row without moving the active row. */
+.oc-model-picker .oc-model-picker-row:hover:not(.oc-cmd-item--selected) { background: var(--bg-hover); }
+.oc-model-picker .oc-model-picker-row .oc-cmd-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.oc-model-picker .oc-model-picker-fav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  opacity: 0.35;
+  transition: opacity 80ms ease, color 80ms ease;
+  font-size: 14px;
+}
+.oc-model-picker .oc-model-picker-row:hover .oc-model-picker-fav,
+.oc-model-picker .oc-cmd-item--selected .oc-model-picker-fav,
+.oc-model-picker .oc-model-picker-fav:focus-visible { opacity: 0.9; }
+.oc-model-picker .oc-model-picker-fav:hover,
+.oc-model-picker .oc-model-picker-fav--on { color: var(--yellow); opacity: 1; }
+
+.oc-picker-tabs--vertical { flex-direction: row; flex: 1; }
+.oc-picker-tabs--vertical > .oc-tabs-content { flex: 1; }
+.oc-picker-rail {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 180px;
+  min-height: 0;
+  padding: 10px 8px;
+  background: var(--mantle);
+  border-inline-end: 1px solid var(--border);
+}
+.oc-picker-rail-title {
+  padding: 4px 10px 10px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+.oc-picker-rail > .oc-tabs-list {
+  /* Shrink below the dialog height so long account lists scroll. */
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  border-bottom: 0;
+}
+.oc-picker-rail .oc-tabs-trigger {
+  gap: 10px;
+  margin: 0;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--text);
+  font-weight: 400;
+  text-align: start;
+  overflow: hidden;
+  transition: background 0.1s;
+}
+.oc-picker-rail .oc-tabs-trigger > img { flex: none; }
+.oc-picker-rail .oc-tabs-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.oc-picker-rail .oc-tabs-trigger:hover:not(:disabled) { background: var(--bg-hover); }
+.oc-picker-rail .oc-tabs-trigger[data-state="active"] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text);
+}
+
+/* Narrow screens: the rail becomes a scrolling row above the list. */
+@media (width <= 560px) {
+  .oc-picker-tabs--vertical { flex-direction: column; }
+  .oc-picker-rail { flex: none; padding: 6px; border-inline-end: 0; border-bottom: 1px solid var(--border); }
+  .oc-picker-rail-title { display: none; }
+  .oc-picker-rail > .oc-tabs-list { flex-direction: row; overflow-x: auto; }
+  .oc-picker-rail .oc-tabs-trigger { flex: none; }
+}

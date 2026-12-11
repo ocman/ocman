@@ -9,7 +9,7 @@ import { InlineAlert } from '../../components/InlineAlert';
 import { LoadingState } from '../../components/LoadingState';
 import { PlatformLogo } from '../../components/PlatformBadge';
 import type { ModelPickerContext } from '../../components/assistant/ModelPicker';
-import { favoritesTab } from '../../components/assistant/useModelPlatformTabs';
+import { favoritesTab } from '../../components/assistant/favoritesTab';
 import { connectionForModel, ownerConnectionID } from './connectionSelection';
 import { connectionAvailabilityLabel } from '../../lib/platformConnections';
 

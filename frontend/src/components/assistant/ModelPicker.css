@@ -13,33 +13,8 @@
   visibility: hidden;
 }
 
-.oc-cmd-palette.oc-model-picker--rail {
-  width: 760px;
-  max-width: 94vw;
-  height: min(480px, 74dvh);
-  max-height: none;
-  align-self: flex-start;
-  border-radius: var(--radius);
-}
 /* The list takes the space left by search and the effort footer. */
 .oc-model-picker .oc-cmd-results { flex: 1 1 auto; min-height: 0; }
-.oc-model-picker--rail .oc-cmd-input { min-width: 0; }
-.oc-model-picker--rail .oc-model-picker-row { margin-inline: 6px; border-radius: var(--radius); }
-
-/* Two-step mode: hover does not move the active row, so rows show it themselves. */
-.oc-model-picker .oc-model-picker-row:hover:not(.oc-cmd-item--selected) { background: var(--bg-hover); }
-.oc-model-picker-effort { flex: none; }
-.oc-model-picker-effort-hint {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 2px 12px;
-  padding: 0 16px 6px;
-  font-size: 10px;
-  color: var(--text-dim);
-}
-.oc-model-picker-effort-hint b,
-.oc-model-picker-effort-hint kbd { font: inherit; }
 
 /* Static title for the non-searching picker. */
 .oc-model-picker .oc-model-picker-title {
@@ -68,15 +43,6 @@
 }
 
 /* Badges are unscoped: ModelSelect's inline list renders them too. */
-
-/* Tight row so the badges line up with the model name and provider-name
-   meta line stays compact. */
-.oc-model-picker .oc-model-picker-row .oc-cmd-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
 
 .oc-model-picker-badge {
   display: inline-flex;
@@ -110,39 +76,6 @@
   opacity: 0.75;
 }
 
-/* Favorite-toggle star button. Sits at the end of each row. Dim by
-   default, yellow when favorited, and brightens on hover so users know
-   it's interactive. Opacity transitions in on row hover so the row
-   stays visually quiet until the user is actually targeting it. */
-.oc-model-picker .oc-model-picker-fav {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-left: auto;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-dim);
-  cursor: pointer;
-  opacity: 0.35;
-  transition: opacity 80ms ease, color 80ms ease;
-  font-size: 14px;
-}
-.oc-model-picker .oc-model-picker-row:hover .oc-model-picker-fav,
-.oc-model-picker .oc-cmd-item--selected .oc-model-picker-fav,
-.oc-model-picker .oc-model-picker-fav:focus-visible {
-  opacity: 0.9;
-}
-.oc-model-picker .oc-model-picker-fav:hover {
-  color: var(--yellow);
-  opacity: 1;
-}
-.oc-model-picker .oc-model-picker-fav--on {
-  color: var(--yellow);
-  opacity: 1;
-}
 .oc-model-picker .oc-model-picker-badge--cooldown {
   background: transparent;
   color: var(--warning);

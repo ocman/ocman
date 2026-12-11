@@ -50,12 +50,12 @@ describe('PermissionModeLock', () => {
     render(<PermissionModeLock sessionId="s1" />);
     await userEvent.click(await screen.findByLabelText('Permission mode: Default'));
 
-    await userEvent.click(screen.getByText('YOLO'));
+    await userEvent.click(await screen.findByText('YOLO'));
     const lock = await screen.findByTitle('save offline');
     expect(lock).toHaveAccessibleName('Permission mode: Default');
     expect(lock).toBeEnabled();
     await userEvent.click(lock);
-    await userEvent.click(screen.getByText('YOLO'));
+    await userEvent.click(await screen.findByText('YOLO'));
     await waitFor(() => expect(screen.getByLabelText('Permission mode: YOLO')).toBeInTheDocument());
   });
 
@@ -66,7 +66,7 @@ describe('DraftPermissionMode', () => {
     const onChange = vi.fn();
     render(<DraftPermissionMode value="default" onChange={onChange} />);
     await userEvent.click(screen.getByLabelText('Permission mode: Default'));
-    await userEvent.click(screen.getByText('Plan only'));
+    await userEvent.click(await screen.findByText('Plan only'));
     expect(onChange).toHaveBeenCalledWith('plan');
     expect(setPermissionRules).not.toHaveBeenCalled();
     expect(getPermissionRules).not.toHaveBeenCalled();

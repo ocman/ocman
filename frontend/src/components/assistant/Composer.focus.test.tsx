@@ -69,7 +69,7 @@ it.each(['agent', 'reasoning', 'skills', 'routines', 'permission'])(
       await user.keyboard('{ArrowRight}{Enter}');
       expect(changed).toHaveBeenCalledWith('high');
     } else {
-      const search = screen.getByRole('combobox');
+      const search = await screen.findByRole('combobox');
       await waitFor(() => expect(search).toHaveFocus());
       await user.type(search, menu === 'agent' || menu === 'permission' ? 'plan' : 'review');
       await screen.findByRole('option', { selected: true });
@@ -115,4 +115,3 @@ it.each(['model', 'agent', 'reasoning', 'skills', 'routines', 'help', 'permissio
     expect(input).toHaveValue('Next prompt');
   },
 );
-

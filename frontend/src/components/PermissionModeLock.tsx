@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type PermissionRule } from '../lib/api';
 import { classifyPermissionMode, PERMISSION_MODES, type PermissionMode } from '../lib/permissionModes';
-import { CommandListPicker } from './assistant/CommandListPicker';
+import { lazyComponent } from './lazyComponent';
 import { onSessionChanged } from '../lib/useGlobalEvents';
 import './PermissionModeLock.css';
+
+const PermissionModePicker = lazyComponent(() => import('./PermissionModePicker').then(m => m.default), 'Loading permission modes…', 'permission-mode-picker');
 
 /**
  * Session permission-mode lock: shows the current permission posture
@@ -119,14 +121,13 @@ export function PermissionModeLock({ sessionId }: { sessionId: string }) {
   return (
     <>
       <PermissionModeButton modeId={modeId} label={label} error={error} disabled={saving} onOpen={() => setPickerOpen(true)} />
-      <PermissionModePicker
-        open={pickerOpen}
+      {pickerOpen && <PermissionModePicker
         entries={entries}
         sectioned={nativeMode !== null}
         isCurrent={(m) => m.id === modeId || (m.id === 'native-default' && nativeMode === 'auto')}
         onSelect={(id) => { void apply(id); }}
         onClose={() => setPickerOpen(false)}
-      />
+      />}
       {error && <div className="oc-permission-lock-error">{error}</div>}
     </>
   );
@@ -157,18 +158,17 @@ export function DraftPermissionMode({ value, onChange, disabled }: {
   return (
     <>
       <PermissionModeButton modeId={modeId} label={label} disabled={disabled} onOpen={() => setPickerOpen(true)} />
-      <PermissionModePicker
-        open={pickerOpen}
+      {pickerOpen && <PermissionModePicker
         entries={entries}
         isCurrent={(m) => m.id === modeId}
         onSelect={select}
         onClose={() => setPickerOpen(false)}
-      />
+      />}
     </>
   );
 }
 
-type ModeEntry = PermissionMode & { value: string; iconClass: string };
+export type ModeEntry = PermissionMode & { value: string; iconClass: string };
 const modeEntries = (modes: PermissionMode[]): ModeEntry[] => modes.map((m) => ({ ...m, value: m.id, iconClass: permissionModeIconClass(m.id) }));
 
 function PermissionModeButton({ modeId, label, error, disabled, onOpen }: {
@@ -186,34 +186,6 @@ function PermissionModeButton({ modeId, label, error, disabled, onOpen }: {
     >
       <i className={`bi ${permissionModeIconClass(modeId)}`} aria-hidden="true" />
     </button>
-  );
-}
-
-function PermissionModePicker({ open, entries, sectioned, isCurrent, onSelect, onClose }: {
-  open: boolean; entries: ModeEntry[]; sectioned?: boolean; isCurrent: (m: ModeEntry) => boolean;
-  onSelect: (id: string) => void; onClose: () => void;
-}) {
-  return (
-    <CommandListPicker
-      open={open}
-      entries={entries}
-      sectionOf={sectioned ? (m) => m.id.startsWith('native-') ? 'Platform modes' : 'Ocman modes' : undefined}
-      fuseKeys={[{ name: 'label', weight: 1 }, { name: 'description', weight: 0.5 }]}
-      renderRow={(m) => (
-        <>
-          <span className={`oc-permission-mode-icon oc-permission-mode-${m.id}`} aria-hidden="true"><i className={`bi ${m.iconClass}`} /></span>
-          <span className="oc-permission-mode-copy">
-            <span className="oc-cmd-title">{m.label}</span>
-            <span className="oc-cmd-meta">{m.description}</span>
-          </span>
-        </>
-      )}
-      placeholder={() => 'Permission mode...'}
-      emptyMessage="No permission modes"
-      isCurrent={isCurrent}
-      onSelect={onSelect}
-      onClose={onClose}
-    />
   );
 }
 

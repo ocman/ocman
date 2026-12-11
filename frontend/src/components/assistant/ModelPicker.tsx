@@ -5,18 +5,22 @@ import { PlatformLogo } from '../PlatformBadge';
 import { CommandListPicker } from './CommandListPicker';
 import { buildModelEntries, isPinnedModel, modelSearchKeys, modelSectionOf, modelSectionOrder, type ModelEntry } from './modelEntries';
 import { ModelBadges } from './ModelBadges';
-import { favoritesTab, useModelPlatformTabs } from './useModelPlatformTabs';
+import { useModelPlatformTabs } from './useModelPlatformTabs';
+import { favoritesTab } from './favoritesTab';
 import { describeModel } from './composerModel';
 import { EffortSlider } from './EffortSlider';
 import { stepEffort } from './effortLevels';
 import type { PickerTabsConfig } from '../PickerTabs';
 import './ModelPicker.css';
+import './ModelPickerDialog.css';
 
 export interface ModelPickerContext {
   tabs?: PickerTabsConfig;
   status?: ReactNode;
   favorites?: { entries: SessionModelEntry[]; status?: ReactNode };
 }
+
+const favoritesFacet = { ...favoritesTab, matches: (entry: ModelEntry) => entry.isFavorite };
 
 export interface ModelPickerProps {
   context?: ModelPickerContext;
@@ -57,7 +61,7 @@ export function ModelPicker({
 }: ModelPickerProps) {
   const catalog = context?.favorites?.entries ?? modelEntries;
   const { rich: useRich, multiPlatform, entries } = buildModelEntries(context?.favorites ? [] : models, catalog, currentModel);
-  const { tabs, visibleEntries } = useModelPlatformTabs(entries, !context?.tabs);
+  const { tabs, visibleEntries } = useModelPlatformTabs(entries, context?.tabs ? undefined : favoritesFacet);
   const activeTabs = context?.tabs ?? tabs;
   const viewingFavorites = activeTabs?.value === favoritesTab.value;
   const optionsFor = (model: string) => describeModel(model, catalog).reasoningOptions;
