@@ -24,9 +24,11 @@ import (
 // legitimately take much longer on a slow link than httpx.BodyReadTimeout.
 var uploadReadTimeout = 5 * time.Minute
 
-// capabilitiesPluginTimeout bounds each remote's plugin availability probe in
+// capabilitiesPluginContext bounds each remote's plugin availability probe in
 // GET /api/capabilities so one slow remote cannot starve healthy peers.
-var capabilitiesPluginTimeout = time.Second
+var capabilitiesPluginContext = func(parent context.Context, _ string) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(parent, time.Second)
+}
 
 // --- Platform dispatch helpers ---
 
@@ -226,7 +228,7 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		hostWG.Add(1)
 		go func(idx int, id string, h hostsvc.Host) {
 			defer hostWG.Done()
-			pluginCtx, cancel := context.WithTimeout(ctx, capabilitiesPluginTimeout)
+			pluginCtx, cancel := capabilitiesPluginContext(ctx, id)
 			defer cancel()
 			available := s.routePluginOperation(pluginCtx, id, remote.PluginRequest{Operation: "available"})
 			hosts[idx] = hostCapabilityEntry{

@@ -15,9 +15,14 @@ import (
 )
 
 func TestHandleCapabilities_ParallelRemoteProbesWithIndependentTimeouts(t *testing.T) {
-	origTimeout := capabilitiesPluginTimeout
-	capabilitiesPluginTimeout = 150 * time.Millisecond
-	t.Cleanup(func() { capabilitiesPluginTimeout = origTimeout })
+	origCtx := capabilitiesPluginContext
+	capabilitiesPluginContext = func(parent context.Context, ownerID string) (context.Context, context.CancelFunc) {
+		if ownerID == "slow-owner" {
+			return context.WithTimeout(parent, 50*time.Millisecond)
+		}
+		return context.WithTimeout(parent, 2*time.Second)
+	}
+	t.Cleanup(func() { capabilitiesPluginContext = origCtx })
 
 	hub := newPluginManagementTest(t).s
 	hub.registry = platforms.NewRegistry()
@@ -27,7 +32,7 @@ func TestHandleCapabilities_ParallelRemoteProbesWithIndependentTimeouts(t *testi
 	hub.SetRemoteManager(mgr)
 	t.Cleanup(mgr.Stop)
 
-	slowStarted := make(chan struct{})
+	slowExpired := make(chan struct{})
 	startRemote := func(instanceID string, handler remote.PluginHandler) {
 		t.Helper()
 		reg := platforms.NewRegistry()
@@ -58,20 +63,23 @@ func TestHandleCapabilities_ParallelRemoteProbesWithIndependentTimeouts(t *testi
 
 	startRemote("slow-owner", func(ctx context.Context, req remote.PluginRequest) remote.PluginResponse {
 		if req.Operation == "available" {
-			select {
-			case <-slowStarted:
-			default:
-				close(slowStarted)
-			}
 			<-ctx.Done()
+			select {
+			case <-slowExpired:
+			default:
+				close(slowExpired)
+			}
 			return remote.PluginResponse{}
 		}
 		return remote.PluginResponse{Value: []byte("[]")}
 	})
 	startRemote("fast-owner", func(ctx context.Context, req remote.PluginRequest) remote.PluginResponse {
 		if req.Operation == "available" {
+			// Wait until slow-owner's deadline has actually expired before
+			// answering, proving fast-owner has an independent deadline rather
+			// than sharing one with slow-owner.
 			select {
-			case <-slowStarted:
+			case <-slowExpired:
 			case <-ctx.Done():
 				return remote.PluginResponse{}
 			}

@@ -43,21 +43,28 @@ import {
   dismissInboxPermission,
   failInboxPermission,
   filterDismissedInbox,
+  retireSettledInboxPermissions,
+  settleInboxPermission,
   useInboxOptimisticState,
 } from './inboxOptimistic';
 export { INBOX_TIMEOUT_MS };
 
 export function useInbox(background = false) {
   const factory = useBetaFeatures((s) => s.factory);
-  const { dismissedIds } = useInboxOptimisticState();
+  const { dismissed } = useInboxOptimisticState();
   return useQuery<InboxResponse>({
     queryKey: ['inbox'],
-    queryFn: ({ signal }) => withDeadline(INBOX_TIMEOUT_MS, (deadline) => api.inbox(deadline), signal),
+    queryFn: async ({ signal }) => {
+      const startedAt = Date.now();
+      const data = await withDeadline(INBOX_TIMEOUT_MS, (deadline) => api.inbox(deadline), signal);
+      retireSettledInboxPermissions(startedAt);
+      return data;
+    },
     refetchInterval: 10_000,
     refetchIntervalInBackground: background,
     select: (data) => {
       const visible = factory ? data : withoutFactoryInbox(data);
-      return filterDismissedInbox(visible, dismissedIds);
+      return filterDismissedInbox(visible, dismissed);
     },
   });
 }
@@ -167,6 +174,9 @@ export function useRespondInboxPermission() {
       api.respondPermission(permission.sessionId, permission.permissionId, reply, permission.platform),
     onMutate: ({ permission }) => {
       dismissInboxPermission(permission.permissionId);
+    },
+    onSuccess: (_result, { permission }) => {
+      settleInboxPermission(permission.permissionId);
     },
     onError: (_err, { permission }) => {
       failInboxPermission(permission.permissionId, 'Could not send your response. Please try again.');

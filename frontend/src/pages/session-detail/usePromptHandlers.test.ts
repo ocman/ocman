@@ -179,9 +179,9 @@ describe('usePromptHandlers — question reply', () => {
       rejectA(new Error('nope'));
       await replyPromise;
     });
-    // Delayed rejection of A does not clobber B.
+    // Delayed rejection of A does not clobber B or show A's error on B.
     expect(result.current.visibleQuestion?.requestId).toBe('q-2');
-    expect(result.current.questionError).toBe('nope');
+    expect(result.current.questionError).toBeNull();
   });
 
   it('keeps an answered question hidden even if authoritative state still holds the same id before SSE catches up', async () => {

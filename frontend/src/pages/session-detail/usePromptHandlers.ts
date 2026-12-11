@@ -114,9 +114,9 @@ export function usePromptHandlers({
   const { respondPermission, respondQuestion, rejectQuestion } = api;
 
   const [answeringPermission, setAnsweringPermission] = useState(false);
-  const [permissionError, setPermissionError] = useState<string | null>(null);
+  const [permissionErrorState, setPermissionErrorState] = useState<{ id: string; message: string } | null>(null);
   const [answeringQuestion, setAnsweringQuestion] = useState(false);
-  const [questionError, setQuestionError] = useState<string | null>(null);
+  const [questionErrorState, setQuestionErrorState] = useState<{ id: string; message: string } | null>(null);
   // Optimistic dismissal overlays keyed by prompt ID. Keeping authoritative
   // reducer state intact until the POST settles preserves child-owned
   // permission retries, prevents usePromptSync from reopening an in-flight
@@ -130,8 +130,8 @@ export function usePromptHandlers({
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset per-session optimistic overlay on route switch
     setDismissedPermissionId(null);
     setDismissedQuestionId(null);
-    setPermissionError(null);
-    setQuestionError(null);
+    setPermissionErrorState(null);
+    setQuestionErrorState(null);
   }, [sessionId]);
 
   const visiblePermission = pendingPermission && pendingPermission.permissionId !== dismissedPermissionId
@@ -141,9 +141,24 @@ export function usePromptHandlers({
     ? pendingQuestion
     : null;
 
+  const permissionError = visiblePermission && permissionErrorState?.id === visiblePermission.permissionId
+    ? permissionErrorState.message
+    : null;
+  const questionError = visibleQuestion && questionErrorState?.id === visibleQuestion.requestId
+    ? questionErrorState.message
+    : null;
+
+  const setPermissionError: Dispatch<SetStateAction<string | null>> = useCallback((value) => {
+    setPermissionErrorState((prev) => {
+      const next = typeof value === 'function' ? value(prev?.message ?? null) : value;
+      if (!next) return null;
+      return { id: visiblePermission?.permissionId ?? prev?.id ?? '', message: next };
+    });
+  }, [visiblePermission?.permissionId]);
+
   const handlePermissionReply = useCallback(async (reply: 'once' | 'always' | 'reject') => {
     if (!visiblePermission || answeringPermission || !caps.respondPermission || !session) return;
-    setPermissionError(null);
+    setPermissionErrorState(null);
     setAnsweringPermission(true);
     const repliedId = visiblePermission.permissionId;
     // OpenCode's permission API is session-scoped: route subagent
@@ -166,7 +181,7 @@ export function usePromptHandlers({
         clearPrompt('permission', repliedId);
       } else {
         setDismissedPermissionId((prev) => (prev === repliedId ? null : prev));
-        setPermissionError(msg);
+        setPermissionErrorState({ id: repliedId, message: msg });
       }
     } finally {
       setAnsweringPermission(false);
@@ -175,7 +190,7 @@ export function usePromptHandlers({
 
   const handleQuestionReply = useCallback(async (answers: string[][]) => {
     if (!visibleQuestion || answeringQuestion || !portAvailable || !caps.respondQuestion || !session) return;
-    setQuestionError(null);
+    setQuestionErrorState(null);
     setAnsweringQuestion(true);
     const repliedId = visibleQuestion.requestId;
     setDismissedQuestionId(repliedId);
@@ -184,11 +199,14 @@ export function usePromptHandlers({
       await respondQuestion(session.id, repliedId, answers);
       clearPrompt('question', repliedId);
       clearPendingQuestion(session.id, repliedId);
-      setQuestionError(null);
+      setQuestionErrorState(null);
     } catch (e) {
       remoteLog.error('Failed to respond to question', e);
       setDismissedQuestionId((prev) => (prev === repliedId ? null : prev));
-      setQuestionError(e instanceof Error ? e.message : 'Failed to submit answer');
+      setQuestionErrorState({
+        id: repliedId,
+        message: e instanceof Error ? e.message : 'Failed to submit answer',
+      });
     } finally {
       setAnsweringQuestion(false);
     }

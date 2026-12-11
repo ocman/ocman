@@ -136,6 +136,34 @@ describe('useSessionCapabilities.reloadCapabilities', () => {
     expect(result.current.modelEntries[0]?.isFavorite).toBe(true);
   });
 
+  it('invalidates sibling session model caches when a favorite is toggled (A -> B -> A)', async () => {
+    vi.mocked(api.sessionModels).mockClear();
+    vi.mocked(api.sessionModels)
+      .mockResolvedValueOnce({ hasProviders: true, models: [{ provider: 'p', model: 'm', isFavorite: false }] })
+      .mockResolvedValueOnce({ hasProviders: true, models: [{ provider: 'p', model: 'm', isFavorite: false }] })
+      .mockResolvedValueOnce({ hasProviders: true, models: [{ provider: 'p', model: 'm', isFavorite: true }] })
+      .mockResolvedValueOnce({ hasProviders: true, models: [{ provider: 'p', model: 'm', isFavorite: true }] });
+
+    const { result, rerender } = renderHook(
+      ({ id }) => useSessionCapabilities({
+        id, platform: 'opencode', liveConnection: true, directory: '/repo', sessionLoaded: true,
+      }),
+      { initialProps: { id: 'sess-a' } },
+    );
+    await waitFor(() => expect(result.current.modelEntries[0]?.isFavorite).toBe(false));
+
+    rerender({ id: 'sess-b' });
+    await waitFor(() => expect(api.sessionModels).toHaveBeenCalledWith('sess-b', 'opencode'));
+    await act(() => result.current.handleToggleFavorite('p', 'm', true));
+    await waitFor(() => expect(result.current.modelEntries[0]?.isFavorite).toBe(true));
+
+    // Returning to session A within the freshness window must re-fetch rather
+    // than serving A's pre-toggle cached star.
+    rerender({ id: 'sess-a' });
+    await waitFor(() => expect(result.current.modelEntries[0]?.isFavorite).toBe(true));
+    expect(vi.mocked(api.sessionModels).mock.calls.filter((c) => c[0] === 'sess-a')).toHaveLength(2);
+  });
+
   it('drops the previous session catalog when the route changes before the next loads', async () => {
     let resolveA!: (value: { models: { provider: string; model: string }[] }) => void;
     vi.mocked(api.sessionModels).mockClear();

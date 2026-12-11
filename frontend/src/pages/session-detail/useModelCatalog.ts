@@ -18,6 +18,19 @@ interface CachedSessionModels {
   live: boolean;
 }
 
+// Per-platform epoch bumped whenever a favorite mutation succeeds so older
+// in-flight session-model reads cannot repopulate caches with stale stars.
+const platformFavoriteEpochs = new Map<string, number>();
+
+function getPlatformFavoriteEpoch(platform: string | undefined): number {
+  return platformFavoriteEpochs.get(platform ?? '') ?? 0;
+}
+
+function bumpPlatformFavoriteEpoch(platform: string | undefined): void {
+  const key = platform ?? '';
+  platformFavoriteEpochs.set(key, (platformFavoriteEpochs.get(key) ?? 0) + 1);
+}
+
 const refsOf = (entries: SessionModelEntry[]) => Array.from(new Set(entries.map((m) => formatModelRef(m.provider, m.model))));
 
 /** The session's model picker contents: the platform's cached catalog first,
@@ -85,7 +98,11 @@ export function useModelCatalog(id: string | undefined, platform: string | undef
       }
     }
     const generation = ++requestGeneration.current;
-    const isCurrent = () => activeScope.current === scope && requestGeneration.current === generation && !signal?.aborted;
+    const favoriteEpoch = getPlatformFavoriteEpoch(platform);
+    const isCurrent = () => activeScope.current === scope
+      && requestGeneration.current === generation
+      && getPlatformFavoriteEpoch(platform) === favoriteEpoch
+      && !signal?.aborted;
     api.sessionModels(id, platform).then((resp) => {
       if (!isCurrent()) return;
       if (directory) {
@@ -130,6 +147,8 @@ export function useModelCatalog(id: string | undefined, platform: string | undef
       } else {
         await api.removeFavorite(platform, provider, model);
       }
+      bumpPlatformFavoriteEpoch(platform);
+      void appQueryClient.invalidateQueries({ queryKey: ['session-models', platform] });
       if (isCurrent()) refreshModels(undefined, { force: true });
     } catch {
       if (isCurrent()) flip(!nextFavorite);
