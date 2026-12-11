@@ -92,7 +92,7 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
   const openWorktreeForm = useUiStore((state) => state.openWorktreeForm);
   const worktreesCapable = useWorktreeLaunch(remoteId);
   const { selectedModel, setSelectedModel, selectedAgent, setSelectedAgent, selectedReasoning, setSelectedReasoning,
-    targetPick, setTarget, permissionMode, setPermissionMode, selectConnection } = useConversationSelections(params, savedSelections, navigate);
+    targetPick, setTarget, permissionMode, setPermissionMode } = useConversationSelections(params, savedSelections);
   const [error, setError] = useState('');
   // The submitted prompt, shown as the conversation's first message while
   // the session starts. Keyed by route so a machine switch mid-start hides it.
@@ -131,7 +131,7 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
   const attachmentPayload = usePendingDraftPayload(draftId);
   const agents = useMemo(() => catalog?.agents ?? [], [catalog]);
 
-  const { platformForModel, modelPicker, named: namedConnections, account } = useConnectionSelection(remoteId, platform, selectConnection, durable.submitted,
+  const { platformForModel, modelPicker, named: namedConnections, account } = useConnectionSelection(remoteId, platform, durable.submitted,
     { ready: catalogReady || (catalog?.models.models.length ?? 0) > 0, error: catalogError, retry: () => setCatalogAttempt((value) => value + 1) }, { directory, pendingClone });
   const entries = catalog?.models.models;
   const modelEntries = useMemo(() => account ? entries?.map(m => ({ ...m, platform: account.id, platformName: account.name })) : entries, [account, entries]);
@@ -173,6 +173,7 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
     try {
       await (next ? api.addFavorite(owner, provider, model) : api.removeFavorite(owner, provider, model));
       void queryClient.invalidateQueries({ queryKey: ['picker-favorites', remoteId] });
+      void queryClient.invalidateQueries({ queryKey: ['picker-catalog', remoteId] });
       setCatalogAttempt((value) => value + 1);
     } catch (err) {
       remoteLog.error('Failed to toggle favorite', err);

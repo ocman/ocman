@@ -18,16 +18,8 @@ const mocks = vi.hoisted(() => ({
   prepare: vi.fn(), start: vi.fn(), info: vi.fn(), worktrees: vi.fn(), baseRef: vi.fn(), post: vi.fn(), seed: vi.fn(),
   openWorktreeForm: vi.fn(), addFavorite: vi.fn(), removeFavorite: vi.fn(), settings: vi.fn(), caps: { shellExec: true },
   progress: new Set<(id: string, step: string, state: string) => void>(),
-  selectConnection: undefined as undefined | ((id: string, compatible: boolean) => void),
   namedPlatforms: false, showModelPicker: false,
 }));
-vi.mock('./useConnectionSelection', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./useConnectionSelection')>();
-  return { useConnectionSelection: (...args: Parameters<typeof actual.useConnectionSelection>) => {
-    mocks.selectConnection = args[2];
-    return actual.useConnectionSelection(...args);
-  } };
-});
 vi.mock('../../lib/useGlobalEvents', () => ({
   onSessionStartProgress: (cb: (id: string, step: string, state: string) => void) => {
     mocks.progress.add(cb);
@@ -134,7 +126,7 @@ describe('NewConversation', () => {
     }
   });
 
-  it('submits on the explicitly chosen account after picking a favorite bound to the previous account', async () => {
+  it('submits on the account of a model picked while browsing it, after a favorite bound to the previous account', async () => {
     mocks.namedPlatforms = true;
     queryClient.clear();
     const accounts = ['work', 'personal'].map(name => ({ id: `cnx_${name}`, kind: 'codex', name, enabled: true, status: 'ready' }));
@@ -151,13 +143,16 @@ describe('NewConversation', () => {
         composer.onReasoningChange!('high');
       });
       act(() => composer.modelPicker!.tabs!.onChange('r-machine:cnx_personal'));
+      expect(composer.modelPicker?.tabs?.value).toBe('r-machine:cnx_personal');
+      expect(navigate).not.toHaveBeenCalled();
+      act(() => composer.onModelChange!('cnx_personal:openai/default'));
       expect(navigate).toHaveBeenLastCalledWith(expect.stringContaining('platform=r-machine%3Acnx_personal'));
       view.rerender(<NewConversation params={{ ...props, platform: 'r-machine:cnx_personal' }} composerRef={null} navigate={navigate} navigateToSession={navigateToSession} />);
       await waitFor(() => expect(composer.modelPicker?.tabs?.value).toBe('r-machine:cnx_personal'));
       await ready();
       await act(() => composer.onSend!('Use the personal account'));
       expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({ platform: 'r-machine:cnx_personal',
-        send: expect.objectContaining({ model: 'codex:openai/default', reasoning: undefined }) }));
+        send: expect.objectContaining({ model: 'cnx_personal:openai/default', reasoning: undefined }) }));
     } finally {
       view.unmount();
       vi.unstubAllGlobals();
@@ -290,31 +285,6 @@ describe('NewConversation', () => {
     expect(composer.machineSource).toEqual({ directory: '/repo', remoteId: 'machine' });
     expect(screen.getByRole('status')).toHaveTextContent('clone https://example.com/repo.git');
     expect(mocks.prepare).toHaveBeenLastCalledWith({ directory: '/clone', remoteId: 'box', platform: 'r-box:opencode', selectedOnly: true, pendingClone: true }, expect.any(AbortSignal));
-  });
-
-  it.each([false, true])('submits destination defaults after an explicit cross-kind switch, preserving same-kind picks (%s)', async (compatible) => {
-    const view = mount();
-    await ready();
-    act(() => {
-      composer.onModelChange!('codex:openai/gpt');
-      composer.onAgentChange!('build');
-      composer.onReasoningChange!('high');
-    });
-    await act(() => mocks.selectConnection!('cnx_destination', compatible));
-    mocks.prepare.mockResolvedValue({ platform: 'cnx_destination', defaultModel: compatible ? 'codex:openai/default' : 'claudecode:anthropic/sonnet', defaultAgent: compatible ? 'build' : 'assistant',
-      agents: [{ name: compatible ? 'build' : 'assistant' }], commands: [], liveConnection: true, models: { hasProviders: true, models: [compatible
-        ? { platform: 'codex', provider: 'openai', model: 'default' } : { platform: 'claudecode', provider: 'anthropic', model: 'sonnet' }] } });
-    view.rerender(<NewConversation params={{ directory: '/repo', remoteId: 'machine', platform: 'cnx_destination', draftId: 'new' }} composerRef={null} navigate={navigate} navigateToSession={navigateToSession} />);
-    await waitFor(() => expect(composer.platform).toBe('cnx_destination'));
-    const images = [{ id: 'image', url: 'data:image/png;base64,aW1hZ2U=', mime: 'image/png', name: 'Keep this image' }];
-    mocks.start.mockRejectedValueOnce(new Error('Temporary setup failure'));
-    await act(async () => { await expect(composer.onSend!('Keep this prompt', images)).rejects.toThrow('Temporary setup failure'); });
-    await act(() => composer.onSend!('Keep this prompt', images));
-    expect(mocks.start).toHaveBeenCalledTimes(2);
-    expect(mocks.start).toHaveBeenNthCalledWith(2, expect.objectContaining({ platform: compatible ? 'cnx_destination' : 'r-machine:claudecode', send: expect.objectContaining({
-      images,
-      model: compatible ? 'codex:openai/gpt' : 'claudecode:anthropic/sonnet', agent: compatible ? 'build' : 'assistant', reasoning: compatible ? 'high' : undefined,
-    }) }));
   });
 
   it('keeps base lookup failures retryable instead of assuming worktrees are available', async () => {

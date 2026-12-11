@@ -19,14 +19,14 @@ const connections = [
 ];
 const inventory = { supported: true, connections };
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
-function Selection({ onSelect = vi.fn(), onModel = vi.fn(), frozen = false, catalog }: {
-  onSelect?: (id: string, compatible: boolean) => void; onModel?: (model: string) => void; frozen?: boolean;
+function Selection({ onModel = vi.fn(), frozen = false, catalog, open = true }: {
+  onModel?: (model: string) => void; frozen?: boolean; open?: boolean;
   catalog?: { ready: boolean; error: string; retry: () => void };
 }) {
-  const { platformForModel, modelPicker } = useConnectionSelection('box', 'r-box:cnx_work', onSelect, frozen, catalog, { directory: '/repo' });
+  const { platformForModel, modelPicker } = useConnectionSelection('box', 'r-box:cnx_work', frozen, catalog, { directory: '/repo' });
   return <><output data-testid="route">{platformForModel('codex:openai/model')}</output>
-    <ModelPicker open models={[]} modelEntries={[{ platform: 'codex', provider: 'openai', model: 'model' }]}
-      context={modelPicker} onSelect={onModel} onClose={vi.fn()} reasoning={{ onSelect: vi.fn() }} /></>;
+    {open && <ModelPicker open models={[]} modelEntries={[{ platform: 'codex', provider: 'openai', model: 'model' }]}
+      context={modelPicker} onSelect={onModel} onClose={vi.fn()} reasoning={{ onSelect: vi.fn() }} />}</>;
 }
 beforeEach(() => {
   queryClient.clear();
@@ -48,9 +48,8 @@ describe('named platforms in the model picker', () => {
         ...(request.platform === 'r-box:cnx_work' ? [] : [{ provider: 'p', model: 'starred' }]), { provider: 'p', model: 'plain' },
       ] } });
     }));
-    const onSelect = vi.fn();
     const onModel = vi.fn();
-    render(<Selection onSelect={onSelect} onModel={onModel} />);
+    render(<Selection onModel={onModel} />);
     const user = userEvent.setup();
     const favorites = await screen.findByRole('tab', { name: 'Favorites' });
     expect(screen.getAllByRole('tab')[0]).toBe(favorites);
@@ -58,7 +57,6 @@ describe('named platforms in the model picker', () => {
     await user.click(await screen.findByRole('option', { name: /starred.*Claude/ }));
     expect(await screen.findByRole('option', { name: /starred.*Personal/ })).toBeVisible();
     expect(screen.getAllByRole('option')).toHaveLength(2);
-    expect(onSelect).not.toHaveBeenCalled();
     expect(onModel).toHaveBeenCalledWith('cnx_claude:p/starred');
   });
 
@@ -140,9 +138,8 @@ describe('named platforms in the model picker', () => {
       expect(url).toBe('/api/platform-connections?remoteId=box');
       return json(inventory);
     }));
-    const onSelect = vi.fn();
     const onModel = vi.fn();
-    const view = render(<Selection onSelect={onSelect} onModel={onModel} />);
+    const view = render(<Selection onModel={onModel} />);
     expect(await screen.findByRole('tab', { name: 'Work' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('combobox', { name: 'Platform connection' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'All' })).not.toBeInTheDocument();
@@ -150,15 +147,43 @@ describe('named platforms in the model picker', () => {
     for (const label of ['Disabled (Disabled)', 'Login (Sign-in required)', 'Broken (Check failed)', 'Disabled Broken (Disabled · Check failed)']) {
       expect(screen.getByRole('tab', { name: label })).toBeDisabled();
     }
-    const user = userEvent.setup();
-    await user.click(screen.getByRole('tab', { name: 'Personal' }));
-    expect(onSelect).toHaveBeenCalledExactlyOnceWith('r-box:cnx_personal', true);
-    await user.click(screen.getByRole('tab', { name: 'Claude' }));
-    expect(onSelect).toHaveBeenLastCalledWith('r-box:cnx_claude', false);
-    await user.click(screen.getByRole('option'));
+    await userEvent.setup().click(screen.getByRole('option'));
     expect(onModel).toHaveBeenCalledWith('codex:openai/model');
-    view.rerender(<Selection onSelect={onSelect} frozen />);
+    view.rerender(<Selection frozen />);
     expect(screen.getByRole('tab', { name: 'Personal' })).toBeDisabled();
+  });
+
+  it('browses another account without switching the draft until a model is picked', async () => {
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/platform-connections')) return json(inventory);
+      const { platform } = JSON.parse(String(init?.body));
+      if (platform === 'r-box:cnx_personal') return new Response('Offline', { status: 503 });
+      return json({ platform, models: { models: [{ platform: 'claudecode', provider: 'anthropic', model: 'sonnet', reasoning: ['high'] },
+        { platform: 'claudecode', provider: 'anthropic', model: 'sonnet-high', hidden: true }] } });
+    });
+    vi.stubGlobal('fetch', fetch);
+    const onModel = vi.fn();
+    const user = userEvent.setup();
+    const view = render(<Selection onModel={onModel} />);
+    await user.click(await screen.findByRole('tab', { name: 'Claude' }));
+    expect(screen.getByRole('tab', { name: 'Claude' })).toHaveAttribute('aria-selected', 'true');
+    const option = await screen.findByRole('option', { name: /sonnet/ });
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    expect(screen.getByTestId('route')).toHaveTextContent('r-box:cnx_work');
+    expect(onModel).not.toHaveBeenCalled();
+    await user.click(option);
+    await user.click(option);
+    expect(onModel).toHaveBeenCalledExactlyOnceWith('cnx_claude:anthropic/sonnet');
+
+    await user.click(screen.getByRole('tab', { name: 'Personal' }));
+    expect(await screen.findByText('Could not load models for Personal.')).toBeVisible();
+    expect(screen.queryByRole('option')).not.toBeInTheDocument();
+
+    // Closing the picker forgets the browsed account.
+    view.rerender(<Selection onModel={onModel} open={false} />);
+    view.rerender(<Selection onModel={onModel} />);
+    expect(await screen.findByRole('tab', { name: 'Work' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('option', { name: /model/ })).toBeVisible();
   });
 
   it('offers retry on inventory failure without replacing the selected account with a sibling', async () => {

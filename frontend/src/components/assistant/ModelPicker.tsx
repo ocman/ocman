@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useState, type ReactNode } from 'react';
+import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import type { SessionModelEntry } from '../../lib/api';
 import { ModelLabel } from '../ModelLogo';
 import { PlatformLogo } from '../PlatformBadge';
@@ -17,7 +17,10 @@ import './ModelPickerDialog.css';
 export interface ModelPickerContext {
   tabs?: PickerTabsConfig;
   status?: ReactNode;
-  favorites?: { entries: SessionModelEntry[]; status?: ReactNode };
+  /** Replaces the selected account's list while a tab browses another source (favorites, a sibling account). */
+  view?: { entries: SessionModelEntry[]; status?: ReactNode };
+  /** Called when the picker closes, so browsing never outlives it. */
+  onDismiss?: () => void;
 }
 
 const favoritesFacet = { ...favoritesTab, matches: (entry: ModelEntry) => entry.isFavorite };
@@ -59,12 +62,17 @@ export function ModelPicker({
   context,
   reasoning,
 }: ModelPickerProps) {
-  const catalog = context?.favorites?.entries ?? modelEntries;
-  const { rich: useRich, multiPlatform, entries } = buildModelEntries(context?.favorites ? [] : models, catalog, currentModel);
+  const catalog = context?.view?.entries ?? modelEntries;
+  const { rich: useRich, multiPlatform, entries } = buildModelEntries(context?.view ? [] : models, catalog, currentModel);
   const { tabs, visibleEntries } = useModelPlatformTabs(entries, context?.tabs ? undefined : favoritesFacet);
   const activeTabs = context?.tabs ?? tabs;
   const viewingFavorites = activeTabs?.value === favoritesTab.value;
-  const accountStatus = context?.favorites ? undefined : context?.status;
+  const accountStatus = context?.view ? undefined : context?.status;
+  const dismiss = useRef(context?.onDismiss);
+  useEffect(() => { dismiss.current = context?.onDismiss; });
+  useEffect(() => {
+    if (open) return () => dismiss.current?.();
+  }, [open]);
   const optionsFor = (model: string) => describeModel(model, catalog).reasoningOptions;
   // Two-step pick: the first click on a model with reasoning levels makes
   // it the active row so an effort can be chosen; clicking it again (or
@@ -148,7 +156,7 @@ export function ModelPicker({
       open={open}
       entries={accountStatus ? [] : context?.tabs ? entries : visibleEntries}
       tabs={activeTabs}
-      status={accountStatus ?? context?.favorites?.status}
+      status={accountStatus ?? context?.view?.status}
       fuseKeys={modelSearchKeys}
       pinned={isPinnedModel}
       // Section only when we have rich data (string fallback has no section
