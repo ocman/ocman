@@ -116,10 +116,11 @@ func TestLiveDirectoryCatalog(t *testing.T) {
 	p.runtime.cli = cli
 
 	cat, err := p.LiveDirectoryCatalog(t.Context(), platforms.DirectoryCatalogRequest{Directory: "/workspace"})
-	if err != nil || cat == nil || !cat.LiveConnection || cat.Models == nil || !cat.Models.HasProviders || len(cat.Models.Models) != 1 {
+	if err != nil || cat == nil || !cat.LiveConnection || cat.Models == nil || !cat.Models.HasProviders || len(cat.Models.Models) != 2 {
 		t.Fatalf("managed catalog = %+v, %v", cat, err)
 	}
-	if cat.Models.Models[0].Provider != "antigravity" || cat.Models.Models[0].Model != "gemini-4-neon-high" || cat.Models.Models[0].ModelName != "Gemini 4 Neon (High)" {
+	if cat.Models.Models[0].Provider != "antigravity" || cat.Models.Models[0].Model != "gemini-4-neon" || cat.Models.Models[0].ModelName != "Gemini 4 Neon" ||
+		!slices.Equal(cat.Models.Models[0].Reasoning, []string{"high"}) || !cat.Models.Models[1].Hidden {
 		t.Fatalf("model = %+v", cat.Models.Models[0])
 	}
 	if p.current() != nil {
@@ -261,6 +262,8 @@ func TestAttachedSupervisorKeepsLiveOperationsScoped(t *testing.T) {
 	bindTestConversation(t, p)
 	ctx := t.Context()
 	watched := make(chan struct{}, 1)
+	// Model and effort of each forwarded create and send, as "model|reasoning".
+	forwarded := make(chan string, 8)
 	listen, err := net.Listen("unix", filepath.Join(testutil.ShortTempDir(t, "ags-"), "s"))
 	if err != nil {
 		t.Fatal(err)
@@ -292,6 +295,11 @@ func TestAttachedSupervisorKeepsLiveOperationsScoped(t *testing.T) {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		case "POST /sessions":
+			var req platforms.CreateSessionRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			if req.Creation != nil {
+				forwarded <- req.Creation.Model + "|" + req.Creation.Reasoning
+			}
 			data = platforms.CreateSessionResponse{ID: managedID}
 		case "POST /sessions/" + managedID + "/send":
 			var req platforms.SendMessageRequest
@@ -299,6 +307,7 @@ func TestAttachedSupervisorKeepsLiveOperationsScoped(t *testing.T) {
 				http.Error(w, "unexpected send", http.StatusBadRequest)
 				return
 			}
+			forwarded <- req.Model + "|" + req.Reasoning
 			w.WriteHeader(http.StatusNoContent)
 			return
 		default:
@@ -324,6 +333,36 @@ func TestAttachedSupervisorKeepsLiveOperationsScoped(t *testing.T) {
 	}
 	if err := p.SendMessage(ctx, platforms.SendMessageRequest{SessionID: managedID, Message: "Continue"}); err != nil {
 		t.Fatal(err)
+	}
+	if got := <-forwarded; got != "|" {
+		t.Fatalf("plain send forwarded %q", got)
+	}
+
+	// Efforts resolve to agy's per-effort IDs before reaching the supervisor.
+	agy := filepath.Join(t.TempDir(), "fake-agy")
+	testutil.WriteScript(t, agy, "#!/bin/sh\nprintf 'gemini-4-neon-low\\tGemini 4 Neon (Low)\\ngemini-4-neon-high\\tGemini 4 Neon (High)\\n'\n")
+	p.runtime.cli = agy
+	if _, err := p.CreateSession(ctx, platforms.CreateSessionRequest{Directory: "/workspace",
+		Creation: &platforms.CreationIdentity{Model: "antigravity/gemini-4-neon", Reasoning: "high"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-forwarded; got != "gemini-4-neon-high|" {
+		t.Fatalf("create forwarded %q", got)
+	}
+	if err := p.SendMessage(ctx, platforms.SendMessageRequest{SessionID: managedID, Message: "Continue",
+		Model: "antigravity/gemini-4-neon", Reasoning: "low"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-forwarded; got != "gemini-4-neon-low|" {
+		t.Fatalf("send forwarded %q", got)
+	}
+	if err := p.SendMessage(ctx, platforms.SendMessageRequest{SessionID: managedID, Message: "Continue",
+		Model: "antigravity/gemini-4-neon", Reasoning: "xhigh"}); !errors.Is(err, platforms.ErrUnsupported) {
+		t.Fatalf("unoffered effort = %v", err)
+	}
+	if _, err := p.CreateSession(ctx, platforms.CreateSessionRequest{Directory: "/workspace",
+		Creation: &platforms.CreationIdentity{Model: "antigravity/gemini-4-neon", Reasoning: "xhigh"}}); !errors.Is(err, platforms.ErrCreationRejected) {
+		t.Fatalf("unoffered creation effort = %v", err)
 	}
 	p.SetEventHandler(func(providerprotocol.Event) {})
 	p.SetSessionEventSink(platforms.SessionEventSink{})

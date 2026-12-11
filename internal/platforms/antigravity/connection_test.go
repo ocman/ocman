@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/testutil"
 )
 
 func fakeConnectionTools(t *testing.T, version string, tmux bool) string {
@@ -93,5 +94,39 @@ func TestManagedConnectionInspectsTheSupervisorCLI(t *testing.T) {
 	}
 	if got, err := standalone.InspectConnection(t.Context()); err != nil || got.Ready {
 		t.Fatalf("read-only inspection = %+v %v", got, err)
+	}
+}
+
+func TestConnectionCheckRefreshesModelCatalog(t *testing.T) {
+	p, _ := newTestPlatform(t)
+	list := filepath.Join(t.TempDir(), "models")
+	agy := filepath.Join(t.TempDir(), "fake-agy")
+	testutil.WriteScript(t, agy, "#!/bin/sh\n[ \"$1\" = models ] && cat '"+list+"'\nexit 0\n")
+	p.runtime.cli = agy
+	models := func() string {
+		t.Helper()
+		cat, err := p.LiveDirectoryCatalog(t.Context(), platforms.DirectoryCatalogRequest{})
+		if err != nil || len(cat.Models.Models) != 1 {
+			t.Fatalf("catalog = %+v, %v", cat, err)
+		}
+		return cat.Models.Models[0].Model
+	}
+	if err := os.WriteFile(list, []byte("old-model  Old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := models(); got != "old-model" {
+		t.Fatalf("first = %q", got)
+	}
+	if err := os.WriteFile(list, []byte("new-model  New\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := models(); got != "old-model" {
+		t.Fatalf("cached = %q", got)
+	}
+	if _, err := p.InspectConnection(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := models(); got != "new-model" {
+		t.Fatalf("after connection check = %q", got)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -59,7 +60,7 @@ func TestModelCatalogCachingAndErrors(t *testing.T) {
 	failNext := atomic.Bool{}
 	failNext.Store(true)
 	cat := &ModelCatalog{
-		list: func(_ context.Context, cli string) ([]byte, error) {
+		run: func(_ context.Context, cli string) ([]byte, error) {
 			calls.Add(1)
 			if failNext.Load() {
 				return nil, errors.New("not signed in")
@@ -109,11 +110,11 @@ func TestModelCatalogCachingAndErrors(t *testing.T) {
 func TestModelCatalogDoesNotCacheEmptyOutput(t *testing.T) {
 	var calls atomic.Int32
 	cat := &ModelCatalog{
-		list: func(context.Context, string) ([]byte, error) {
+		run: func(context.Context, string) ([]byte, error) {
 			if calls.Add(1) == 1 {
 				return []byte("   \n"), nil
 			}
-			return []byte("gemini-4-neon-high\tGemini 4 Neon (High)\n"), nil
+			return []byte("gemini-4-neon\tGemini 4 Neon\n"), nil
 		},
 	}
 
@@ -122,7 +123,7 @@ func TestModelCatalogDoesNotCacheEmptyOutput(t *testing.T) {
 		t.Fatalf("first = %+v, %v", first, err)
 	}
 	second, err := cat.DirectoryCatalog(t.Context(), "agy")
-	if err != nil || second == nil || len(second.Models.Models) != 1 || second.Models.Models[0].Model != "gemini-4-neon-high" {
+	if err != nil || second == nil || len(second.Models.Models) != 1 || second.Models.Models[0].Model != "gemini-4-neon" {
 		t.Fatalf("second = %+v, %v", second, err)
 	}
 	if calls.Load() != 2 {
@@ -151,12 +152,12 @@ func TestModelCatalogSingleflightCancellationIsolation(t *testing.T) {
 	var calls atomic.Int32
 	cat := &ModelCatalog{
 		joined: func() { joined <- struct{}{} },
-		list: func(ctx context.Context, _ string) ([]byte, error) {
+		run: func(ctx context.Context, _ string) ([]byte, error) {
 			calls.Add(1)
 			close(started)
 			select {
 			case <-release:
-				return []byte("gemini-4-neon-medium  Gemini 4 Neon (Medium)\n"), nil
+				return []byte("gemini-4-neon  Gemini 4 Neon\n"), nil
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
@@ -210,10 +211,11 @@ func TestBackendCatalogEndpoint(t *testing.T) {
 	t.Setenv("OCMAN_FAKE_AGY_MODELS_ERROR", "0")
 	var cat platforms.DirectoryCatalog
 	call(t, b, http.MethodGet, "/catalog", "", 200, &cat)
-	if !cat.LiveConnection || cat.Models == nil || !cat.Models.HasProviders || len(cat.Models.Models) != 2 {
+	if !cat.LiveConnection || cat.Models == nil || !cat.Models.HasProviders || len(cat.Models.Models) != 4 {
 		t.Fatalf("catalog = %+v", cat)
 	}
-	if cat.Models.Models[0].Model != "gemini-4-neon-high" || cat.Models.Models[1].Model != "claude-sonnet-5-5-medium" {
+	if m := cat.Models.Models; m[0].Model != "gemini-4-neon" || m[1].Model != "claude-sonnet-5-5" ||
+		m[2].Model != "gemini-4-neon-high" || !m[2].Hidden || m[3].Model != "claude-sonnet-5-5-medium" || !m[3].Hidden {
 		t.Fatalf("models = %+v", cat.Models.Models)
 	}
 }
@@ -347,4 +349,186 @@ func TestModelRejectionReturnsWithoutWaitingForSpoolRecovery(t *testing.T) {
 
 	call(t, b, http.MethodPost, path+"/send", `{"Message":"retry after recovery","Model":"antigravity/gemini-4-neon-high"}`, 204, nil)
 	waitStatus(t, b, db.StatusDone)
+}
+
+// Output of agy 1.5.25 `models`: levels arrive unordered, and the
+// orchestrators' parenthesised suffixes are not efforts.
+const agyModels = "gemini-4-neon-high\tGemini 4 Neon (High)\n" +
+	"gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)\n" +
+	"gemini-4-neon-medium\tGemini 4 Neon (Medium)\n" +
+	"gemini-4-neon-low\tGemini 4 Neon (Low)\n" +
+	"gemini-pro-orchestrator-neon\tOrchestrator (Neon)\n" +
+	"gemini-pro-orchestrator\tOrchestrator (Carbon)\n" +
+	"claude-opus-5-5-low\tClaude Opus 5.5 (Low)\n" +
+	"claude-opus-5-5-high\tClaude Opus 5.5 (High)\n" +
+	"mislabeled-high\tMislabeled (Low)\n"
+
+func TestGroupEffortsFoldsLevelsIntoReasoning(t *testing.T) {
+	got := GroupEfforts(ParseModels([]byte(agyModels)))
+	type entry struct {
+		id, name  string
+		reasoning []string
+		hidden    bool
+	}
+	want := []entry{
+		{"gemini-4-neon", "Gemini 4 Neon", []string{"low", "medium", "high", "xhigh"}, false},
+		{"gemini-pro-orchestrator-neon", "Orchestrator (Neon)", nil, false},
+		{"gemini-pro-orchestrator", "Orchestrator (Carbon)", nil, false},
+		{"claude-opus-5-5", "Claude Opus 5.5", []string{"low", "high"}, false},
+		{"mislabeled-high", "Mislabeled (Low)", nil, false},
+		{"gemini-4-neon-high", "Gemini 4 Neon (High)", nil, true},
+		{"gemini-4-neon-xhigh", "Gemini 4 Neon (XHigh)", nil, true},
+		{"gemini-4-neon-medium", "Gemini 4 Neon (Medium)", nil, true},
+		{"gemini-4-neon-low", "Gemini 4 Neon (Low)", nil, true},
+		{"claude-opus-5-5-low", "Claude Opus 5.5 (Low)", nil, true},
+		{"claude-opus-5-5-high", "Claude Opus 5.5 (High)", nil, true},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("GroupEfforts = %+v", got)
+	}
+	for i, w := range want {
+		g := got[i]
+		if g.Model != w.id || g.ModelName != w.name || !slices.Equal(g.Reasoning, w.reasoning) || g.Hidden != w.hidden ||
+			g.Provider != ModelProvider || !g.IsAvailable {
+			t.Errorf("model[%d] = %+v, want %+v", i, g, w)
+		}
+	}
+}
+
+func TestResolveModel(t *testing.T) {
+	cat := &ModelCatalog{run: func(context.Context, string) ([]byte, error) { return []byte(agyModels), nil }}
+	for _, tc := range []struct {
+		model, level, want string
+		err                error
+	}{
+		{"gemini-4-neon", "low", "gemini-4-neon-low", nil},
+		{"gemini-4-neon", "", "gemini-4-neon-medium", nil},
+		{"claude-opus-5-5", "", "claude-opus-5-5-low", nil},
+		{"gemini-4-neon-high", "low", "gemini-4-neon-low", nil},
+		{"gemini-4-neon-high", "", "gemini-4-neon-high", nil},
+		{"gemini-pro-orchestrator-neon", "", "gemini-pro-orchestrator-neon", nil},
+		{"unknown-model", "", "unknown-model", nil},
+		{"", "", "", nil},
+		{"claude-opus-5-5", "medium", "", platforms.ErrUnsupported},
+		{"gemini-pro-orchestrator", "high", "", platforms.ErrUnsupported},
+		{"gemini-4-neon", "turbo", "", platforms.ErrUnsupported},
+		{"", "high", "", platforms.ErrUnsupported},
+	} {
+		got, err := cat.ResolveModel(t.Context(), "agy", tc.model, tc.level)
+		if got != tc.want || !errors.Is(err, tc.err) {
+			t.Errorf("ResolveModel(%q, %q) = %q, %v; want %q, %v", tc.model, tc.level, got, err, tc.want, tc.err)
+		}
+	}
+
+	failing := &ModelCatalog{run: func(context.Context, string) ([]byte, error) { return nil, errors.New("offline") }}
+	if got, err := failing.ResolveModel(t.Context(), "agy", "gemini-4-neon-high", ""); got != "gemini-4-neon-high" || err != nil {
+		t.Errorf("unlisted catalog without level = %q, %v", got, err)
+	}
+	if _, err := failing.ResolveModel(t.Context(), "agy", "gemini-4-neon", "high"); err == nil {
+		t.Error("unlisted catalog with level succeeded")
+	}
+}
+
+func TestReasoningSelectionOnCreateAndSend(t *testing.T) {
+	opts := testOptions(t)
+	installFakeAgent(t, opts)
+	b, stop := testBackend(t, opts)
+	defer stop()
+
+	call(t, b, http.MethodPost, "/sessions", `{"Creation":{"Model":"antigravity/claude-sonnet-5-5","Reasoning":"turbo"}}`, 501, nil)
+	var created platforms.CreateSessionResponse
+	call(t, b, http.MethodPost, "/sessions", `{"Creation":{"Model":"antigravity/gemini-4-neon","Reasoning":"high"}}`, 200, &created)
+
+	path := "/sessions/" + created.ID
+	selected := func() string {
+		t.Helper()
+		waitStatus(t, b, db.StatusDone)
+		data, err := os.ReadFile(filepath.Join(opts.Dir, "selected-model"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	call(t, b, http.MethodPost, path+"/send", `{"Message":"hello"}`, 204, nil)
+	if got := selected(); got != "gemini-4-neon-high" {
+		t.Fatalf("creation level = %q", got)
+	}
+	call(t, b, http.MethodPost, path+"/send", `{"Message":"again","Model":"antigravity/claude-sonnet-5-5","Reasoning":"medium"}`, 204, nil)
+	if got := selected(); got != "claude-sonnet-5-5-medium" {
+		t.Fatalf("send level = %q", got)
+	}
+	call(t, b, http.MethodPost, path+"/send", `{"Message":"default","Model":"antigravity/claude-sonnet-5-5"}`, 204, nil)
+	if got := selected(); got != "claude-sonnet-5-5-medium" {
+		t.Fatalf("default level = %q", got)
+	}
+	call(t, b, http.MethodPost, path+"/send", `{"Message":"bad","Model":"antigravity/gemini-4-neon","Reasoning":"low"}`, 501, nil)
+}
+
+func TestModelCatalogKeepsListUntilInvalidated(t *testing.T) {
+	var calls atomic.Int32
+	cat := &ModelCatalog{run: func(context.Context, string) ([]byte, error) {
+		calls.Add(1)
+		return []byte(agyModels), nil
+	}}
+	for range 3 {
+		if _, err := cat.DirectoryCatalog(t.Context(), "agy"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := cat.ResolveModel(t.Context(), "agy", "antigravity/gemini-4-neon", "low"); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("calls before invalidation = %d, want 1", calls.Load())
+	}
+	cat.Invalidate()
+	if _, err := cat.DirectoryCatalog(t.Context(), "agy"); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("calls after invalidation = %d, want 2", calls.Load())
+	}
+}
+
+func TestModelCatalogInvalidateDropsInFlightList(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	cat := &ModelCatalog{run: func(context.Context, string) ([]byte, error) {
+		if calls.Add(1) == 1 {
+			close(started)
+			<-release
+			return []byte("old-model  Old\n"), nil
+		}
+		return []byte("new-model  New\n"), nil
+	}}
+	done := make(chan *platforms.DirectoryCatalog)
+	go func() {
+		got, _ := cat.DirectoryCatalog(t.Context(), "agy")
+		done <- got
+	}()
+	<-started
+	cat.Invalidate()
+	// A read after Invalidate starts its own run instead of joining the old one.
+	fresh, err := cat.DirectoryCatalog(t.Context(), "agy")
+	if err != nil || fresh.Models.Models[0].Model != "new-model" {
+		t.Fatalf("fresh = %+v, %v", fresh, err)
+	}
+	close(release)
+	if stale := <-done; stale.Models.Models[0].Model != "old-model" {
+		t.Fatalf("stale caller = %+v", stale)
+	}
+	again, err := cat.DirectoryCatalog(t.Context(), "agy")
+	if err != nil || again.Models.Models[0].Model != "new-model" || calls.Load() != 2 {
+		t.Fatalf("cached after stale run = %+v, %v, calls %d", again, err, calls.Load())
+	}
+}
+
+func TestResolveModelSkipsListForPerEffortIDs(t *testing.T) {
+	cat := &ModelCatalog{run: func(context.Context, string) ([]byte, error) {
+		t.Error("resolving a per-effort ID listed models")
+		return nil, errors.New("unexpected")
+	}}
+	if got, err := cat.ResolveModel(t.Context(), "agy", "antigravity/gemini-4-neon-high", ""); got != "gemini-4-neon-high" || err != nil {
+		t.Fatalf("ResolveModel = %q, %v", got, err)
+	}
 }

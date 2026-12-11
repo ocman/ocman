@@ -192,6 +192,11 @@ func (p *Platform) SendMessage(ctx context.Context, req platforms.SendMessageReq
 	if !managed {
 		return platforms.ErrUnsupported
 	}
+	model, err := p.catalog.ResolveModel(ctx, p.runtime.cli, req.Model, req.Reasoning)
+	if err != nil {
+		return err
+	}
+	req.Model, req.Reasoning = model, ""
 	return p.execute(ctx, func(a *provider.Adapter) error { return a.SendMessage(ctx, req) })
 }
 
@@ -302,6 +307,15 @@ func (*Platform) MoveSession(context.Context, platforms.MoveSessionRequest) erro
 	return platforms.ErrUnsupported
 }
 func (p *Platform) CreateSession(ctx context.Context, req platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
+	if req.Creation != nil && p.runtime != nil {
+		model, err := p.catalog.ResolveModel(ctx, p.runtime.cli, req.Creation.Model, req.Creation.Reasoning)
+		if err != nil {
+			return nil, errors.Join(platforms.ErrCreationRejected, err)
+		}
+		creation := *req.Creation
+		creation.Model, creation.Reasoning = model, ""
+		req.Creation = &creation
+	}
 	var response *platforms.CreateSessionResponse
 	err := p.execute(ctx, func(a *provider.Adapter) error {
 		var err error

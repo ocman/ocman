@@ -77,7 +77,7 @@ func (b *backend) sweepRetainedEvery(ctx context.Context, period time.Duration) 
 }
 
 func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessageRequest) error {
-	if req.Delivery != "" || len(req.Images) != 0 || req.Reasoning != "" || strings.HasPrefix(strings.TrimSpace(req.Message), "!") {
+	if req.Delivery != "" || len(req.Images) != 0 || strings.HasPrefix(strings.TrimSpace(req.Message), "!") {
 		return platforms.ErrUnsupported
 	}
 	if strings.TrimSpace(req.Message) == "" {
@@ -113,6 +113,10 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	model := normalizeModel(req.Model)
 	if model == "" {
 		model = s.defaultModel
+	}
+	model, err := b.catalog.ResolveModel(ctx, b.opts.CLI, model, req.Reasoning)
+	if err != nil {
+		return err
 	}
 	t := &turn{returned: make(chan struct{}), prefix: "agy-live-" + uuid.NewString(), model: model}
 	// Refuse here a prompt publishUser would refuse after admission.

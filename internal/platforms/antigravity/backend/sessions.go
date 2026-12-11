@@ -134,12 +134,13 @@ func (b *backend) create(ctx context.Context, req platforms.CreateSessionRequest
 	if !filepath.IsAbs(dir) {
 		return nil, errors.Join(platforms.ErrCreationRejected, badRequest("workspace must be absolute"))
 	}
-	if req.Creation != nil && req.Creation.Reasoning != "" {
-		return nil, errors.Join(platforms.ErrCreationRejected, platforms.ErrUnsupported)
-	}
 	var defaultModel string
 	if req.Creation != nil {
-		defaultModel = normalizeModel(req.Creation.Model)
+		model, err := b.catalog.ResolveModel(ctx, b.opts.CLI, normalizeModel(req.Creation.Model), req.Creation.Reasoning)
+		if err != nil {
+			return nil, errors.Join(platforms.ErrCreationRejected, err)
+		}
+		defaultModel = model
 	}
 	s := &session{dir: filepath.Clean(dir), defaultModel: defaultModel, created: time.Now().UnixMilli(), status: db.StatusDone, fresh: true}
 	client, err := b.launch(ctx, s)
