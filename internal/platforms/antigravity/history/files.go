@@ -144,5 +144,5 @@ func historyVersion(modified string, fp fingerprint) string {
 	if !fp.present {
 		return fmt.Sprintf("%q:missing", modified)
 	}
-	return fmt.Sprintf("%q:%d:%d:%d:%d:%d", modified, fp.dev, fp.inode, fp.size, fp.mtime, fp.ctime)
+	return fmt.Sprintf("v2:%q:%d:%d:%d:%d:%d", modified, fp.dev, fp.inode, fp.size, fp.mtime, fp.ctime)
 }

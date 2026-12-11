@@ -113,6 +113,20 @@ func TestLocatePlacesOnlyUnambiguousTurns(t *testing.T) {
 		snap.Parts = append(snap.Parts, db.Part{ID: toolOnly.ID + ":tool:0", MessageID: toolOnly.ID, SessionID: fakeID, Data: json.RawMessage(`{"type":"tool","tool":"read"}`)})
 		return snap
 	}
+	withBoundaryTool := func() *db.HistorySnapshot {
+		snap := nativeTranscript("p", "a", "q", "a")
+		toolOnly := db.Message{ID: fakeID + ":step:boundary", SessionID: fakeID, TimeCreated: 3, Data: json.RawMessage(`{"role":"assistant","time":{"created":3,"completed":3},"finish":"stop"}`)}
+		snap.Messages = append([]db.Message{snap.Messages[0], snap.Messages[1], toolOnly}, snap.Messages[2:]...)
+		snap.Parts = append(snap.Parts, db.Part{ID: toolOnly.ID + ":tool:0", MessageID: toolOnly.ID, SessionID: fakeID, Data: json.RawMessage(`{"type":"tool","tool":"read"}`)})
+		return snap
+	}
+	withDroppedTool := func() *db.HistorySnapshot {
+		snap := nativeTranscript("x", "y", "p", "a", "q", "a")
+		toolOnly := db.Message{ID: fakeID + ":step:dropped-tool", SessionID: fakeID, TimeCreated: 2, Data: json.RawMessage(`{"role":"assistant","time":{"created":2,"completed":2},"finish":"stop"}`)}
+		snap.Messages = append([]db.Message{snap.Messages[0], toolOnly}, snap.Messages[1:]...)
+		snap.Parts = append(snap.Parts, db.Part{ID: toolOnly.ID + ":tool:0", MessageID: toolOnly.ID, SessionID: fakeID, Data: json.RawMessage(`{"type":"tool","tool":"read"}`)})
+		return snap
+	}
 	for name, tc := range map[string]struct {
 		native *db.HistorySnapshot
 		turns  []settledTurn
@@ -121,6 +135,8 @@ func TestLocatePlacesOnlyUnambiguousTurns(t *testing.T) {
 		"later turn already written":       {nativeTranscript("p", "a", "q", "a"), []settledTurn{after(live("p"), "")}, []string{step(1)}},
 		"chained turns":                    {nativeTranscript("p", "a", "q", "a"), []settledTurn{after(live("p"), ""), live("q")}, []string{step(1), step(3)}},
 		"skips tool-only assistant steps":  {withToolOnly(), []settledTurn{after(live("p"), ""), live("q")}, []string{step(1), step(3)}},
+		"skips tool-only step at boundary": {withBoundaryTool(), []settledTurn{after(live("p"), ""), live("q")}, []string{step(1), step(3)}},
+		"skip budget ignores tool-only":    {withDroppedTool(), []settledTurn{skip(after(live("p"), ""), 2), live("q")}, []string{step(3), step(5)}},
 		"repeated prompt not yet written":  {nativeTranscript("p", "a"), []settledTurn{after(live("p"), step(2))}, []string{""}},
 		"unknown baseline alone":           {nativeTranscript("p", "a"), []settledTurn{live("p")}, []string{""}},
 		"unknown first turn":               {nativeTranscript("o", "a", "p", "a", "q", "a"), []settledTurn{live("p"), after(live("q"), step(4))}, []string{"", ""}},

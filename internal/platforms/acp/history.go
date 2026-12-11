@@ -13,10 +13,10 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 )
 
-const (
-	defaultHistoryIdleTimeout = 30 * time.Second
-	maxListPages              = 1000
-)
+const defaultHistoryIdleTimeout = 30 * time.Second
+
+// maxListPages bounds paginated session/list traversal. Overridable in tests.
+var maxListPages = 1000
 
 // HistoryConfig configures a reusable ACP-backed platforms.HistoryReader.
 // It is driven by Ocman's periodic conversation importer so the UI always
@@ -204,17 +204,17 @@ func (r *HistoryReader) listSessionsLocked(ctx context.Context, c *Client) ([]ac
 		}
 		all = append(all, resp.Sessions...)
 		if resp.NextCursor == nil || *resp.NextCursor == "" {
-			break
+			r.mu.Lock()
+			r.sessions = make(map[string]acp.SessionInfo, len(all))
+			for _, info := range all {
+				r.sessions[string(info.SessionId)] = info
+			}
+			r.mu.Unlock()
+			return all, nil
 		}
 		cursor = resp.NextCursor
 	}
-	r.mu.Lock()
-	r.sessions = make(map[string]acp.SessionInfo, len(all))
-	for _, info := range all {
-		r.sessions[string(info.SessionId)] = info
-	}
-	r.mu.Unlock()
-	return all, nil
+	return nil, errors.New("ACP session list exceeded page limit")
 }
 
 func (r *HistoryReader) cachedInfo(id string) (acp.SessionInfo, bool) {

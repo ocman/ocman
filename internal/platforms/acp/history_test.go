@@ -138,6 +138,24 @@ func TestHistoryReaderUnsupportedCapabilitiesFailClosed(t *testing.T) {
 	}
 }
 
+func TestHistoryReaderRejectsTruncatedPagination(t *testing.T) {
+	prev := maxListPages
+	maxListPages = 1
+	t.Cleanup(func() { maxListPages = prev })
+
+	reader := NewHistoryReader(HistoryConfig{
+		PlatformID: "antigravity",
+		SourceKey:  "acp:truncated",
+		Name:       "Antigravity",
+		Options:    testOptions(t, "history"),
+	})
+	t.Cleanup(func() { _ = reader.Close() })
+
+	if _, err := reader.HistoryInventory(t.Context()); !errors.Is(err, platforms.ErrHistoryUnavailable) {
+		t.Fatalf("truncated pagination = %v, want ErrHistoryUnavailable", err)
+	}
+}
+
 func TestListAndCloseSessionValidation(t *testing.T) {
 	c, err := Start(t.Context(), testOptions(t, "ok"), Handlers{
 		Update: func(context.Context, acp.SessionNotification) error { return nil },

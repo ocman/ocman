@@ -187,15 +187,16 @@ process launched for that inspection.
 
 ```mermaid
 flowchart LR
-    Index[Antigravity conversation summary database] -->|read-only SQLite| Reader[Antigravity history index]
-    Logs[Antigravity text transcripts] -->|read-only JSONL| Reader
-    Reader --> Ingest[Conversation ingestion]
+    StandaloneCLI[Standalone agy acp<br/>read-only reader] -->|ACP list/load/close| ACPReader[Shared ACP history reader]
+    Index[Antigravity summary DB &<br/>JSONL transcripts] -->|read-only fallback &<br/>native metadata| NativeReader[Antigravity history index]
+    ACPReader --> Ingest[Conversation ingestion]
+    NativeReader --> Ingest
     Ingest --> Store[Canonical history]
     Store --> UI[Existing session views]
     UI -->|create, send or open a managed stream| Supervisor[Owner-local supervisor]
-    Supervisor <-->|ACP over stdio| CLI[agy acp]
+    Supervisor <-->|ACP over stdio| CLI[Managed agy acp]
     CLI --> Owned[Private Antigravity store]
-    Owned --> Reader
+    Owned --> NativeReader
 ```
 
 - External Antigravity sessions are imported periodically by Ocman's

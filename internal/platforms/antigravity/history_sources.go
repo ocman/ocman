@@ -111,8 +111,12 @@ func (r *runtime) externalInventory(ctx context.Context, i *antigravityhistory.I
 		}
 	}
 	if acpReader != nil {
-		if entries, err := acpReader.HistoryInventory(ctx); err == nil {
+		entries, err := acpReader.HistoryInventory(ctx)
+		if err == nil {
 			return entries, nil
+		}
+		if !errors.Is(err, platforms.ErrUnsupported) {
+			return nil, err
 		}
 	}
 	return i.HistoryInventory(ctx)
@@ -195,9 +199,42 @@ func (p *Platform) HistorySnapshot(ctx context.Context, id string) (*db.HistoryS
 		return p.owned.HistorySnapshot(ctx, id)
 	}
 	if p.acpExternal != nil {
-		if snap, err := p.acpExternal.HistorySnapshot(ctx, id); err == nil {
+		snap, err := p.acpExternal.HistorySnapshot(ctx, id)
+		if err == nil {
+			enrichWithNativeMetadata(ctx, p.external, id, snap)
 			return snap, nil
+		}
+		if !errors.Is(err, platforms.ErrUnsupported) {
+			return nil, err
 		}
 	}
 	return p.external.HistorySnapshot(ctx, id)
+}
+
+// enrichWithNativeMetadata preserves authoritative fields from Antigravity's
+// native summary index (ParentID, LastUserPromptAt, earlier creation time, and
+// fallback Title) that ACP's SessionInfo does not carry.
+func enrichWithNativeMetadata(ctx context.Context, index *antigravityhistory.Index, id string, snap *db.HistorySnapshot) {
+	if index == nil || snap == nil {
+		return
+	}
+	native, err := index.SessionIdentityMetadata(ctx, id)
+	if err != nil || native == nil {
+		return
+	}
+	if snap.Session.ParentID == "" && native.ParentID != "" {
+		snap.Session.ParentID = native.ParentID
+	}
+	if snap.Session.LastUserPromptAt == 0 && native.LastUserPromptAt != 0 {
+		snap.Session.LastUserPromptAt = native.LastUserPromptAt
+	}
+	if snap.Session.Title == "" && native.Title != "" {
+		snap.Session.Title = native.Title
+	}
+	if native.LastUserPromptAt != 0 && (snap.Session.TimeCreated == 0 || native.LastUserPromptAt < snap.Session.TimeCreated) {
+		snap.Session.TimeCreated = native.LastUserPromptAt
+	}
+	if native.TimeUpdated != 0 && (snap.Session.TimeCreated == 0 || native.TimeUpdated < snap.Session.TimeCreated) {
+		snap.Session.TimeCreated = native.TimeUpdated
+	}
 }

@@ -121,7 +121,11 @@ func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
 		resolvedCLI = path
 	}
 	if newACPHistoryReader != nil && resolvedCLI != "" {
-		p.acpExternal = newACPHistoryReader(resolvedCLI, filepath.Clean(cfg.Root), cfg.Version)
+		externalID, err := p.external.HistoryIdentity(ctx)
+		if err != nil {
+			return nil, err
+		}
+		p.acpExternal = newACPHistoryReader(resolvedCLI, externalID.SourceKey, cfg.Version)
 	}
 	rules, err := provider.OpenRules(filepath.Join(stateDir, "rules.json"))
 	if err != nil {

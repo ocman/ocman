@@ -159,6 +159,14 @@ func locate(snapshot *db.HistorySnapshot, turns []settledTurn) [][]messageView {
 	for i, turn := range turns {
 		placed, consumed := place(native[cursor:], turn)
 		for skip := turns[0].baseline.skip; i == 0 && placed == nil && skip > 0 && cursor < len(native); skip-- {
+			// Advance past one comparable text message so non-text steps do not
+			// exhaust the re-anchor budget computed from len(turn.view).
+			for cursor < len(native) && native[cursor] == nil {
+				cursor++
+			}
+			if cursor >= len(native) {
+				break
+			}
 			cursor++
 			placed, consumed = place(native[cursor:], turn)
 		}
@@ -172,20 +180,15 @@ func locate(snapshot *db.HistorySnapshot, turns []settledTurn) [][]messageView {
 
 // place matches turn against the start of native, returning nil on mismatch.
 // Non-text native steps (such as tool-only or thinking-only assistant steps)
-// between matched messages are skipped. Every native answer must be complete,
-// except the final one of an unfinished turn: interrupting or failing a turn
-// stops only its last step.
+// before or between matched messages are skipped. Every native answer must be
+// complete, except the final one of an unfinished turn: interrupting or failing
+// a turn stops only its last step.
 func place(native []*messageView, turn settledTurn) ([]messageView, int) {
-	if len(turn.view) > len(native) {
-		return nil, 0
-	}
 	placed := make([]messageView, len(turn.view))
 	j := 0
 	for k, old := range turn.view {
-		if k > 0 {
-			for j < len(native) && native[j] == nil {
-				j++
-			}
+		for j < len(native) && native[j] == nil {
+			j++
 		}
 		if j >= len(native) {
 			return nil, 0
@@ -193,7 +196,7 @@ func place(native []*messageView, turn settledTurn) ([]messageView, int) {
 		m := native[j]
 		j++
 		stopped := turn.unfinished && k == len(turn.view)-1
-		if m == nil || m.role != old.role || m.text != old.text || (old.native && m.id != old.id) ||
+		if m.role != old.role || m.text != old.text || (old.native && m.id != old.id) ||
 			(m.role == "assistant" && m.completed == 0 && !stopped) {
 			return nil, 0
 		}
