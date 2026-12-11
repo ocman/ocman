@@ -277,8 +277,9 @@ unsupported owners and successfully empty inventory remain distinct. The
 composer's model picker uses named-account tabs from the explicit owner's
 inventory. A named-account tab prepares that account's catalog for browsing
 without changing the draft route; the Favorites tab reads across ready
-accounts the same way. Only confirming a model selects its account, and closing
-the picker returns it to the draft's account. Unavailable account tabs are
+accounts the same way. Only confirming a model selects its account. Closing the
+picker while it shows another account returns it to the draft's account, while
+Favorites stays selected for the same draft. Unavailable account tabs are
 disabled, and the connection is frozen after the first submission.
 
 ## Subscription usage identity
