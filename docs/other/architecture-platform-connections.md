@@ -221,8 +221,9 @@ flowchart LR
   supervisor instead, which may be draining. A launch the stream started
   finishes its handoff even if the viewer leaves. The shared provider
   manager records a launched supervisor, or stops it when it cannot,
-  regardless of caller cancellation, and shutdown joins that handoff before
-  owner state closes.
+  regardless of caller cancellation. Antigravity's shutdown waits up to 25
+  seconds for that handoff before owner state closes, and logs a warning if
+  it is still running.
 - The supervisor creates sessions in a private store under Ocman's data
   directory, separate from the standalone CLI store. It resumes them by
   native conversation ID. It uses ACP for live updates and input; canonical
