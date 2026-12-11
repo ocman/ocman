@@ -96,7 +96,7 @@
 }
 .oc-picker-rail .oc-tabs-trigger > img { flex: none; }
 .oc-picker-rail .oc-tabs-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.oc-picker-rail .oc-tabs-trigger:hover:not(:disabled) { background: var(--bg-hover); }
+.oc-picker-rail .oc-tabs-trigger[data-state="inactive"]:hover:not(:disabled) { background: var(--bg-hover); }
 .oc-picker-rail .oc-tabs-trigger[data-state="active"] {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--text);

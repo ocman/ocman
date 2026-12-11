@@ -134,6 +134,37 @@ describe('NewConversation', () => {
     }
   });
 
+  it('submits on the explicitly chosen account after picking a favorite bound to the previous account', async () => {
+    mocks.namedPlatforms = true;
+    queryClient.clear();
+    const accounts = ['work', 'personal'].map(name => ({ id: `cnx_${name}`, kind: 'codex', name, enabled: true, status: 'ready' }));
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ supported: true, connections: accounts })));
+    const props = { directory: '/repo', remoteId: 'machine', draftId: 'new' };
+    mocks.prepare.mockImplementation(async ({ platform }) => ({ platform, agents: [], commands: [],
+      defaultModel: 'codex:openai/default', models: { hasProviders: true, models: [{ platform: 'codex', provider: 'openai', model: 'default' }] } }));
+    const view = mount({ ...props, platform: 'r-machine:cnx_work' });
+    try {
+      await ready();
+      await waitFor(() => expect(composer.modelPicker?.tabs?.value).toBe('r-machine:cnx_work'));
+      act(() => {
+        composer.onModelChange!('cnx_work:openai/starred');
+        composer.onReasoningChange!('high');
+      });
+      act(() => composer.modelPicker!.tabs!.onChange('r-machine:cnx_personal'));
+      expect(navigate).toHaveBeenLastCalledWith(expect.stringContaining('platform=r-machine%3Acnx_personal'));
+      view.rerender(<NewConversation params={{ ...props, platform: 'r-machine:cnx_personal' }} composerRef={null} navigate={navigate} navigateToSession={navigateToSession} />);
+      await waitFor(() => expect(composer.modelPicker?.tabs?.value).toBe('r-machine:cnx_personal'));
+      await ready();
+      await act(() => composer.onSend!('Use the personal account'));
+      expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({ platform: 'r-machine:cnx_personal',
+        send: expect.objectContaining({ model: 'codex:openai/default', reasoning: undefined }) }));
+    } finally {
+      view.unmount();
+      vi.unstubAllGlobals();
+      queryClient.clear();
+    }
+  });
+
   it.each([false, true])('applies a chosen permission mode at creation, else keeps defaults (chosen=%s)', async (chosen) => {
     mocks.caps = { shellExec: true, permissionRules: true } as typeof mocks.caps;
     try {

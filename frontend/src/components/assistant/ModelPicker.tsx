@@ -64,13 +64,14 @@ export function ModelPicker({
   const { tabs, visibleEntries } = useModelPlatformTabs(entries, context?.tabs ? undefined : favoritesFacet);
   const activeTabs = context?.tabs ?? tabs;
   const viewingFavorites = activeTabs?.value === favoritesTab.value;
+  const accountStatus = context?.favorites ? undefined : context?.status;
   const optionsFor = (model: string) => describeModel(model, catalog).reasoningOptions;
   // Two-step pick: the first click on a model with reasoning levels makes
   // it the active row so an effort can be chosen; clicking it again (or
   // Enter) confirms. A pending effort belongs to the model it was chosen
   // for: other models start at their current or default effort.
   const [pending, setPending] = useState({ model: currentModel ?? '', level: reasoning?.current ?? '' });
-  const effortOptions = (model: string | undefined) => (model && reasoning && !context?.status ? optionsFor(model) : []);
+  const effortOptions = (model: string | undefined) => (model && reasoning && !accountStatus ? optionsFor(model) : []);
   const levelFor = (model: string) => {
     const level = pending.model === model ? pending.level : model === currentModel ? reasoning?.current ?? '' : '';
     return optionsFor(model).includes(level) ? level : '';
@@ -145,9 +146,9 @@ export function ModelPicker({
   return (
     <CommandListPicker<ModelEntry>
       open={open}
-      entries={context?.status ? [] : context?.tabs ? entries : visibleEntries}
+      entries={accountStatus ? [] : context?.tabs ? entries : visibleEntries}
       tabs={activeTabs}
-      status={context?.status ?? context?.favorites?.status}
+      status={accountStatus ?? context?.favorites?.status}
       fuseKeys={modelSearchKeys}
       pinned={isPinnedModel}
       // Section only when we have rich data (string fallback has no section

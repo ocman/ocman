@@ -26,7 +26,7 @@ function Selection({ onSelect = vi.fn(), onModel = vi.fn(), frozen = false, cata
   const { platformForModel, modelPicker } = useConnectionSelection('box', 'r-box:cnx_work', onSelect, frozen, catalog, { directory: '/repo' });
   return <><output data-testid="route">{platformForModel('codex:openai/model')}</output>
     <ModelPicker open models={[]} modelEntries={[{ platform: 'codex', provider: 'openai', model: 'model' }]}
-      context={modelPicker} onSelect={onModel} onClose={vi.fn()} /></>;
+      context={modelPicker} onSelect={onModel} onClose={vi.fn()} reasoning={{ onSelect: vi.fn() }} /></>;
 }
 beforeEach(() => {
   queryClient.clear();
@@ -60,6 +60,53 @@ describe('named platforms in the model picker', () => {
     expect(screen.getAllByRole('option')).toHaveLength(2);
     expect(onSelect).not.toHaveBeenCalled();
     expect(onModel).toHaveBeenCalledWith('cnx_claude:p/starred');
+  });
+
+  it('keeps a sibling favorite selectable with effort when the selected catalog fails', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/platform-connections')) return json(inventory);
+      if (url.startsWith('/api/favorites?')) return json([{ provider: 'p', model: 'starred' }]);
+      const { platform } = JSON.parse(String(init?.body));
+      if (platform === 'r-box:cnx_work') return new Response('Offline', { status: 503 });
+      return json({ platform, models: { models: platform === 'r-box:cnx_personal'
+        ? [{ provider: 'p', model: 'starred', reasoning: ['high'] }] : [] } });
+    }));
+    const onModel = vi.fn();
+    const user = userEvent.setup();
+    render(<Selection catalog={{ ready: false, error: 'Selected catalog offline', retry: vi.fn() }} onModel={onModel} />);
+    expect(await screen.findByText('Selected catalog offline')).toBeVisible();
+    await user.click(await screen.findByRole('tab', { name: 'Favorites' }));
+    const option = await screen.findByRole('option', { name: /starred.*Personal/ });
+    expect(screen.getByText('Some favorites could not be loaded.')).toBeVisible();
+    expect(screen.queryByText('Selected catalog offline')).not.toBeInTheDocument();
+    await user.click(option);
+    expect(screen.getByRole('radio', { name: 'high' })).toBeVisible();
+    expect(onModel).not.toHaveBeenCalled();
+    await user.click(option);
+    expect(onModel).toHaveBeenCalledWith('cnx_personal:p/starred');
+  });
+
+  it('retries only the failed favorites source and never lists models returned for the wrong account', async () => {
+    let attempts = 0;
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/platform-connections')) return json(inventory);
+      if (url.startsWith('/api/favorites?')) return json([{ provider: 'p', model: 'starred' }]);
+      const { platform } = JSON.parse(String(init?.body));
+      if (platform !== 'r-box:cnx_personal') return json({ platform, models: { models: [] } });
+      return json({ platform: ++attempts === 1 ? 'r-box:cnx_work' : platform,
+        models: { models: [{ provider: 'p', model: 'starred' }] } });
+    });
+    vi.stubGlobal('fetch', fetch);
+    render(<Selection />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('tab', { name: 'Favorites' }));
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.queryByRole('option')).not.toBeInTheDocument();
+    const beforeRetry = fetch.mock.calls.length;
+    await user.click(retry);
+    expect(await screen.findByRole('option', { name: /starred.*Personal/ })).toBeVisible();
+    expect(fetch.mock.calls.slice(beforeRetry)).toHaveLength(2);
+    expect(attempts).toBe(2);
   });
 
   it('uses named tabs instead of a connection dropdown and disables unavailable accounts', async () => {

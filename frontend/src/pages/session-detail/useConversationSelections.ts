@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import type { ConversationDraft } from '../../lib/newConversationDrafts';
 import { NEW_SESSION_ID, newSessionPath } from '../../lib/newSessionPath';
+import { basePlatform, splitModelRef } from '../../lib/modelRef';
 import type { SessionTarget } from '../../components/assistant/ComposerSelectorRow';
 import type { NewConversationProps } from './NewConversation';
 
@@ -20,11 +21,13 @@ export function useConversationSelections(params: NewConversationProps['params']
     setTarget(saved?.target as SessionTarget | undefined);
   }
   const selectConnection = useCallback((id: string, compatible: boolean) => {
-    if (!compatible) {
-      setSelectedModel(''); setSelectedAgent(''); setSelectedReasoning('');
+    const modelAccount = splitModelRef(selectedModel).platform;
+    if (!compatible || (modelAccount.startsWith('cnx_') && modelAccount !== basePlatform(id))) {
+      setSelectedModel(''); setSelectedReasoning('');
     }
+    if (!compatible) setSelectedAgent('');
     navigate(newSessionPath({ ...params, draftId: params.draftId || NEW_SESSION_ID, platform: id }));
-  }, [params, navigate]);
+  }, [params, navigate, selectedModel]);
   return { selectedModel, setSelectedModel, selectedAgent, setSelectedAgent, selectedReasoning, setSelectedReasoning,
     targetPick, setTarget, permissionMode, setPermissionMode, selectConnection };
 }
