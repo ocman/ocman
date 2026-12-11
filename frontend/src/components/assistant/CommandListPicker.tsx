@@ -100,8 +100,10 @@ export interface CommandListPickerProps<T extends PickerEntryBase> {
   onSelect: (value: string) => void;
   /**
    * Two-step selection. The active row starts on the current entry and moves
-   * with the keyboard and clicks, not hover. Clicking an armable row that is
-   * not active only activates it; clicking the active row, or Enter, selects.
+   * with the keyboard and clicks, not hover. Clicking an armable row arms it
+   * (and makes it active); clicking the armed row selects it. A row that is
+   * only highlighted by a search or tab reset is not armed. Enter selects
+   * the active row.
    */
   armable?: (value: string) => boolean;
   onClose: () => void;
@@ -156,6 +158,8 @@ export function CommandListPicker<T extends PickerEntryBase>({
   // is not searchable or selection is two-step.
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const startOnCurrent = !searchable || !!armable;
+  // Value explicitly armed by a click or arrow key; null means the current entry.
+  const [armedValue, setArmedValue] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   // The list is a listbox driven from the input (combobox +
@@ -190,6 +194,13 @@ export function CommandListPicker<T extends PickerEntryBase>({
   const activeItemIndex = entryIndexes[effectiveIndex] ?? -1;
   const activeItem = items[activeItemIndex];
   const activeEntry = activeItem?.kind === 'entry' ? activeItem.entry : undefined;
+  const currentItem = items[entryIndexes[currentIndex] ?? -1];
+  const armed = armedValue ?? (currentItem?.kind === 'entry' ? currentItem.entry.value : undefined);
+  const moveTo = (index: number) => {
+    setSelectedIndex(index);
+    const item = items[entryIndexes[index] ?? -1];
+    if (armable && item?.kind === 'entry') setArmedValue(item.entry.value);
+  };
 
   useEffect(() => {
     if (!listRef.current || activeItemIndex < 0) return;
@@ -199,8 +210,8 @@ export function CommandListPicker<T extends PickerEntryBase>({
 
   // `index` is the entry's position in entryIndexes.
   const pick = (value: string, index: number) => {
-    if (armable?.(value) && index !== effectiveIndex) {
-      setSelectedIndex(index);
+    if (armable?.(value) && value !== armed) {
+      moveTo(index);
       searchRef.current?.focus();
       return;
     }
@@ -212,7 +223,8 @@ export function CommandListPicker<T extends PickerEntryBase>({
     if (e.key === 'Escape') {
       e.preventDefault();
       onClose();
-    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && onHorizontalKey?.(e.key === 'ArrowRight' ? 1 : -1, activeEntry)) {
+    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !query && !(e.shiftKey || e.altKey || e.ctrlKey || e.metaKey)
+      && onHorizontalKey?.(e.key === 'ArrowRight' ? 1 : -1, activeEntry)) {
       e.preventDefault();
     } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && tabs && tabs.items.length > 1) {
       e.preventDefault();
@@ -223,13 +235,16 @@ export function CommandListPicker<T extends PickerEntryBase>({
       tabs.onChange(tabs.items[next].value);
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setSelectedIndex(Math.min(effectiveIndex + 1, entryIndexes.length - 1));
+      moveTo(Math.min(effectiveIndex + 1, entryIndexes.length - 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setSelectedIndex(Math.max(effectiveIndex - 1, 0));
+      moveTo(Math.max(effectiveIndex - 1, 0));
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (activeEntry) pick(activeEntry.value, effectiveIndex);
+      if (activeEntry) {
+        onSelect(activeEntry.value);
+        onClose();
+      }
     } else if (e.key === 'Backspace' && !query && onBack) {
       e.preventDefault();
       onBack();

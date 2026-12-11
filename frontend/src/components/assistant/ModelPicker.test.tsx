@@ -124,6 +124,35 @@ describe('ModelPicker effort', () => {
     expect(onLevel).toHaveBeenLastCalledWith('');
   });
 
+  it('selects, not uses, a search result that is only highlighted automatically', async () => {
+    const user = userEvent.setup();
+    const { onModel, onClose } = setup();
+    await user.type(screen.getByRole('combobox'), 'deep');
+    const deep = screen.getByRole('option', { name: /deep/ });
+    expect(deep).toHaveAttribute('aria-selected', 'true');
+    await user.click(deep);
+    expect(onModel).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(deep);
+    expect(onModel).toHaveBeenCalledWith('b/deep');
+  });
+
+  it('leaves Left/Right to the search text once something is typed', async () => {
+    const user = userEvent.setup();
+    const { onLevel } = setup();
+    const search = screen.getByRole('combobox');
+    await user.type(search, 'th');
+    await user.keyboard('{ArrowLeft}{ArrowLeft}');
+    expect((search as HTMLInputElement).selectionStart).toBe(0);
+    expect(level('high')).toBeChecked();
+    await user.keyboard('{Shift>}{ArrowRight}{/Shift}');
+    expect(level('high')).toBeChecked();
+    await user.clear(search); // back to the first row, which has no levels
+    await user.keyboard('{ArrowDown}{ArrowLeft}');
+    expect(level('low')).toBeChecked();
+    expect(onLevel).not.toHaveBeenCalled();
+  });
+
   it('uses a model without levels on the first click', async () => {
     const user = userEvent.setup();
     const { onModel, onLevel, onClose } = setup();
