@@ -2,16 +2,21 @@ package backend
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
 func TestParseModels(t *testing.T) {
@@ -245,4 +250,53 @@ func TestRefusedSendDoesNotMutateModel(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(opts.Dir, "selected-model")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("accepted send without model inherited refused send model: %v", err)
 	}
+}
+
+func TestModelRejectionReturnsWithoutWaitingForSpoolRecovery(t *testing.T) {
+	saved := settleRetry
+	settleRetry = retryPolicy{base: 5 * time.Millisecond, max: 10 * time.Millisecond, escalate: 20 * time.Millisecond}
+	t.Cleanup(func() { settleRetry = saved })
+
+	opts := testOptions(t)
+	installFakeAgent(t, opts)
+	hash := sha256.Sum256([]byte(fakeID))
+	spoolPath := filepath.Join(opts.Spool, hex.EncodeToString(hash[:])+".jsonl")
+	t.Setenv("OCMAN_FAKE_AGY_BREAK_SPOOL", spoolPath)
+	b, stop := testBackend(t, opts)
+	defer stop()
+
+	var created platforms.CreateSessionResponse
+	call(t, b, http.MethodPost, "/sessions", `{}`, 200, &created)
+	restored := false
+	restore := func() {
+		if restored {
+			return
+		}
+		restored = true
+		_ = os.Remove(spoolPath)
+		_ = os.Rename(spoolPath+".moved", spoolPath)
+	}
+	defer restore()
+
+	path := "/sessions/" + fakeID
+	call(t, b, http.MethodPost, path+"/send", `{"Message":"fail model","Model":"bad-model"}`, 500, nil)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var failure providerprotocol.Error
+		call(t, b, http.MethodPost, path+"/send", `{"Message":"retry while stuck"}`, 409, &failure)
+		if strings.Contains(failure.Message, "cannot persist") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("follow-up send never saw stuck-settlement conflict: %+v", failure)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	restore()
+	waitStatus(t, b, db.StatusError)
+
+	call(t, b, http.MethodPost, path+"/send", `{"Message":"retry after recovery","Model":"antigravity/gemini-4-neon-high"}`, 204, nil)
+	waitStatus(t, b, db.StatusDone)
 }

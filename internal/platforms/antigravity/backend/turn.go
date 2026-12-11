@@ -162,13 +162,17 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 		close(t.returned)
 		t.returnMu.Unlock()
 		if b.ctx.Err() == nil {
-			events := append(b.retractedView(s, t), statusEvent(s.id, db.StatusError), event("session.idle", map[string]any{"sessionID": s.id}))
-			b.publishSettlement(s, t, events, func() {
-				b.mu.Lock()
-				s.status, s.turn, s.view = db.StatusError, nil, nil
-				s.receipt = providerprotocol.HistoryConfirmation{}
-				b.mu.Unlock()
-			})
+			b.work.Add(1)
+			go func() {
+				defer b.work.Done()
+				events := append(b.retractedView(s, t), statusEvent(s.id, db.StatusError), event("session.idle", map[string]any{"sessionID": s.id}))
+				b.publishSettlement(s, t, events, func() {
+					b.mu.Lock()
+					s.status, s.turn, s.view = db.StatusError, nil, nil
+					s.receipt = providerprotocol.HistoryConfirmation{}
+					b.mu.Unlock()
+				})
+			}()
 		}
 		return err
 	}

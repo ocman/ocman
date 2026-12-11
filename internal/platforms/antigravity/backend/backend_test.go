@@ -67,6 +67,10 @@ func TestFakeAgent(t *testing.T) {
 				return nil, acp.NewInvalidParams(nil)
 			}
 			if string(p.ValueId.Value) == "bad-model" {
+				if spool := os.Getenv("OCMAN_FAKE_AGY_BREAK_SPOOL"); spool != "" {
+					_ = os.Rename(spool, spool+".moved")
+					_ = os.Mkdir(spool, 0700)
+				}
 				return nil, acp.NewInternalError(nil)
 			}
 			if err := os.WriteFile("selected-model", []byte(p.ValueId.Value), 0600); err != nil {
