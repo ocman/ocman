@@ -135,7 +135,7 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
   const agents = useMemo(() => catalog?.agents ?? [], [catalog]);
 
   const { platformForModel, modelPicker, named: namedConnections } = useConnectionSelection(remoteId, platform, selectConnection, durable.submitted,
-    { ready: !!catalog, error: catalogError, retry: () => setCatalogAttempt((value) => value + 1) });
+    { ready: catalogReady || (catalog?.models.models.length ?? 0) > 0, error: catalogError, retry: () => setCatalogAttempt((value) => value + 1) });
   // Re-points the route when model runs on another platform; reports whether it did.
   const repoint = useCallback((model: string) => {
     if (durable.submitted) return false;

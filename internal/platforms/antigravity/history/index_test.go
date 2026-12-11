@@ -90,6 +90,19 @@ func TestDiscoversNativeConversations(t *testing.T) {
 	}
 }
 
+func TestEmptyWorkspaceURIListReturnsEmptyDirectory(t *testing.T) {
+	root, conn := nativeIndex(t)
+	if _, err := conn.Exec(`INSERT INTO conversation_summaries VALUES
+		(?, 'No workspace', '', '2026-12-08 15:46:28+00:00', '', '', '2026-12-08 15:46:28+00:00')`, rootID); err != nil {
+		t.Fatal(err)
+	}
+	r := openIndex(t, root)
+	metadata, err := r.SessionIdentityMetadata(t.Context(), rootID)
+	if err != nil || metadata.Directory != "" || metadata.Title != "No workspace" {
+		t.Fatalf("metadata = %+v, %v", metadata, err)
+	}
+}
+
 func TestIndexBecomesAvailableWhenStoreIsCreated(t *testing.T) {
 	root := filepath.Join(t.TempDir(), ".gemini", "antigravity-cli")
 	r := openIndex(t, root)

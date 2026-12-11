@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"os/exec"
 	"strings"
 	"sync"
@@ -59,6 +61,10 @@ func (c *ModelCatalog) DirectoryCatalog(ctx context.Context, cli string) (*platf
 			return nil, fmt.Errorf("listing Antigravity models: %w", err)
 		}
 		models := ParseModels(data)
+		if len(models) == 0 {
+			slog.Warn("Antigravity model catalog returned no models", "cli", cli, "bytes", len(data))
+			return models, nil
+		}
 		c.mu.Lock()
 		c.cli, c.models, c.at = cli, models, time.Now()
 		c.mu.Unlock()
@@ -93,7 +99,17 @@ func (c *ModelCatalog) runList(ctx context.Context, cli string) ([]byte, error) 
 	}
 	cmd := exec.CommandContext(ctx, cli, "models")
 	cmd.WaitDelay = time.Second
-	return cmd.Output()
+	out, err := cmd.Output()
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			if detail := strings.TrimSpace(string(exitErr.Stderr)); detail != "" {
+				return nil, fmt.Errorf("%w: %s", err, detail)
+			}
+		}
+		return nil, err
+	}
+	return out, nil
 }
 
 // ParseModels parses the two-column stdout table produced by `agy models`.

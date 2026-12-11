@@ -10,7 +10,10 @@ export function useDraftCatalog(target: NewSessionTarget, key: string, request: 
   catalog: DraftCatalog | undefined; defaultCatalog: DraftCatalog | undefined; catalogReady: boolean; catalogError: string;
 } {
   const { directory, remoteId, platform } = target;
-  const cached = useMemo(() => getNewSessionCatalog(key), [key]);
+  const cached = useMemo(() => {
+    const entry = getNewSessionCatalog(key);
+    return entry && entry.models.models.length > 0 ? entry : undefined;
+  }, [key]);
   const [prepared, setPrepared] = useState<{ key: string; request: string; catalog: DraftCatalog }>();
   const [inventory, setInventory] = useState<{ request: string; models: SessionModelsResponse }>();
   const [failure, setFailure] = useState<{ request: string; message: string }>();
@@ -26,7 +29,7 @@ export function useDraftCatalog(target: NewSessionTarget, key: string, request: 
       const result = selected ? await api.prepareSession({ ...target, platform: !remoteId || remoteId === 'local' ? preferred : `r-${remoteId}:${preferred}`, selectedOnly: true }, controller.signal) : initial;
       if (controller.signal.aborted) return;
       const catalog = prepareDraftCatalog(result, settings);
-      cacheNewSessionCatalog(key, catalog);
+      if (catalog.models.models.length > 0) cacheNewSessionCatalog(key, catalog);
       setPrepared({ key, request, catalog });
       if (result.additionalModels === false) return;
       // The existing full inventory remains available to the picker. Its
@@ -34,7 +37,7 @@ export function useDraftCatalog(target: NewSessionTarget, key: string, request: 
       void api.prepareSession({ ...target, platform: result.platform }, controller.signal).then((inventory) => {
         if (controller.signal.aborted || inventory.platform !== result.platform) return;
         const enriched = { ...catalog, models: prepareDraftCatalog(inventory, settings).models };
-        cacheNewSessionCatalog(key, enriched);
+        if (enriched.models.models.length > 0) cacheNewSessionCatalog(key, enriched);
         setInventory({ request, models: enriched.models });
       }).catch(() => {});
     }).catch((err) => {

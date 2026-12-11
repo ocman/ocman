@@ -106,6 +106,43 @@ func TestModelCatalogCachingAndErrors(t *testing.T) {
 	}
 }
 
+func TestModelCatalogDoesNotCacheEmptyOutput(t *testing.T) {
+	var calls atomic.Int32
+	cat := &ModelCatalog{
+		list: func(context.Context, string) ([]byte, error) {
+			if calls.Add(1) == 1 {
+				return []byte("   \n"), nil
+			}
+			return []byte("gemini-4-neon-high\tGemini 4 Neon (High)\n"), nil
+		},
+	}
+
+	first, err := cat.DirectoryCatalog(t.Context(), "agy")
+	if err != nil || first == nil || len(first.Models.Models) != 0 {
+		t.Fatalf("first = %+v, %v", first, err)
+	}
+	second, err := cat.DirectoryCatalog(t.Context(), "agy")
+	if err != nil || second == nil || len(second.Models.Models) != 1 || second.Models.Models[0].Model != "gemini-4-neon-high" {
+		t.Fatalf("second = %+v, %v", second, err)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("calls = %d, want 2 (empty output must not be cached)", calls.Load())
+	}
+}
+
+func TestModelCatalogIncludesStderrOnCommandFailure(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "fake-agy")
+	script := "#!/bin/sh\necho 'not signed in' >&2\nexit 1\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var cat ModelCatalog
+	_, err := cat.DirectoryCatalog(t.Context(), bin)
+	if err == nil || !strings.Contains(err.Error(), "not signed in") {
+		t.Fatalf("err = %v, want stderr detail", err)
+	}
+}
+
 func TestModelCatalogSingleflightCancellationIsolation(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})

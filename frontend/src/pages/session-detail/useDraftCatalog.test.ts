@@ -2,6 +2,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, type PrepareSessionResponse } from '../../lib/api';
+import { cacheNewSessionCatalog, getNewSessionCatalog } from '../../lib/newSessionCatalogCache';
 import { useDraftCatalog } from './useDraftCatalog';
 import { loadProjectSettings } from '../../lib/projectSettingsCache';
 
@@ -67,6 +68,32 @@ describe('independent draft catalogs', () => {
     expect(signal?.aborted).toBe(true);
     expect(result.current.catalog?.platform).toBe('r-box:opencode');
     expect(result.current.catalog?.models.models).toHaveLength(1);
+  });
+
+  it('ignores stale empty cached catalogs while fetching and does not persist empty model lists', async () => {
+    const empty: PrepareSessionResponse = {
+      platform: 'cnx_agy', agents: [], commands: [], liveConnection: true,
+      models: { hasProviders: true, models: [] },
+    };
+    cacheNewSessionCatalog('agy-key', empty);
+    const pending = deferred<PrepareSessionResponse>();
+    vi.mocked(api.prepareSession).mockReturnValueOnce(pending.promise);
+    const { result } = renderHook(() => useDraftCatalog({ directory: '/repo', platform: 'cnx_agy' }, 'agy-key', 'req-1'));
+    // While fetching, a stale empty cache must not masquerade as a ready catalog.
+    expect(result.current.catalog).toBeUndefined();
+    expect(result.current.catalogReady).toBe(false);
+
+    await act(async () => pending.resolve({ ...empty, additionalModels: false }));
+    await waitFor(() => expect(result.current.catalogReady).toBe(true));
+    expect(result.current.catalog?.models.models).toHaveLength(0);
+    // Empty responses are not cached for future opens.
+    localStorage.clear();
+    const pending2 = deferred<PrepareSessionResponse>();
+    vi.mocked(api.prepareSession).mockReturnValueOnce(pending2.promise);
+    renderHook(() => useDraftCatalog({ directory: '/repo', platform: 'cnx_agy' }, 'agy-key-2', 'req-2'));
+    await act(async () => pending2.resolve({ ...empty, additionalModels: false }));
+    await waitFor(() => expect(api.prepareSession).toHaveBeenCalledTimes(2));
+    expect(getNewSessionCatalog('agy-key-2')).toBeUndefined();
   });
 
 });

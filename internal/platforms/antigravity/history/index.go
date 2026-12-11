@@ -149,6 +149,9 @@ func (i *Index) readMetadata(ctx context.Context, root *os.Root, id string) (*db
 }
 
 func workspaceDirectory(raw string) (string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return "", nil
+	}
 	var workspaces []string
 	if err := json.Unmarshal([]byte(raw), &workspaces); err != nil {
 		return "", fmt.Errorf("invalid workspace URI list")
