@@ -158,8 +158,13 @@ export function CommandListPicker<T extends PickerEntryBase>({
   // is not searchable or selection is two-step.
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const startOnCurrent = !searchable || !!armable;
-  // Value explicitly armed by a click or arrow key; null means the current entry.
+  // Value explicitly armed by a click or arrow key; null means the current
+  // entry and '' means none (after a search or tab reset).
   const [armedValue, setArmedValue] = useState<string | null>(null);
+  const resetSelection = () => {
+    setSelectedIndex(0);
+    setArmedValue('');
+  };
   const listRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   // The list is a listbox driven from the input (combobox +
@@ -210,7 +215,7 @@ export function CommandListPicker<T extends PickerEntryBase>({
 
   // `index` is the entry's position in entryIndexes.
   const pick = (value: string, index: number) => {
-    if (armable?.(value) && value !== armed) {
+    if (armable?.(value) && (value !== armed || index !== effectiveIndex)) {
       moveTo(index);
       searchRef.current?.focus();
       return;
@@ -223,15 +228,16 @@ export function CommandListPicker<T extends PickerEntryBase>({
     if (e.key === 'Escape') {
       e.preventDefault();
       onClose();
-    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !query && !(e.shiftKey || e.altKey || e.ctrlKey || e.metaKey)
-      && onHorizontalKey?.(e.key === 'ArrowRight' ? 1 : -1, activeEntry)) {
-      e.preventDefault();
-    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && tabs && tabs.items.length > 1) {
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      // Text editing keeps the arrows; only an empty, unmodified search hands them over.
+      if (!query && !(e.shiftKey || e.altKey || e.ctrlKey || e.metaKey)
+        && onHorizontalKey?.(e.key === 'ArrowRight' ? 1 : -1, activeEntry)) e.preventDefault();
+    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.altKey && tabs && tabs.items.length > 1) {
       e.preventDefault();
       const current = tabs.items.findIndex((tab) => tab.value === tabs.value);
-      const direction = e.key === 'ArrowRight' ? 1 : -1;
+      const direction = e.key === 'ArrowDown' ? 1 : -1;
       const next = (current + direction + tabs.items.length) % tabs.items.length;
-      setSelectedIndex(0);
+      resetSelection();
       tabs.onChange(tabs.items[next].value);
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -273,7 +279,7 @@ export function CommandListPicker<T extends PickerEntryBase>({
               aria-activedescendant={activeItemIndex >= 0 ? optionId(activeItemIndex) : undefined}
               placeholder={placeholder(total)}
               value={query}
-              onChange={(e) => { setQuery(e.target.value); setSelectedIndex(0); }}
+              onChange={(e) => { setQuery(e.target.value); resetSelection(); }}
               onKeyDown={onInputKeyDown}
             />
           </>
@@ -332,7 +338,7 @@ export function CommandListPicker<T extends PickerEntryBase>({
     </>
   );
 
-  const picker = <PickerTabs tabs={tabs} vertical={verticalTabs} onChange={() => setSelectedIndex(0)}>{content}</PickerTabs>;
+  const picker = <PickerTabs tabs={tabs} vertical={verticalTabs} onChange={resetSelection}>{content}</PickerTabs>;
   return createPortal(
     <Modal
       label={placeholder(total)}

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render, screen } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -137,6 +137,30 @@ describe('ModelPicker effort', () => {
     expect(onModel).toHaveBeenCalledWith('b/deep');
   });
 
+  it('drops an earlier pick when a search changes the results', async () => {
+    const user = userEvent.setup();
+    const { onModel, onClose } = setup();
+    const search = screen.getByRole('combobox');
+    await user.click(screen.getByRole('option', { name: /deep/ })); // armed
+    await user.type(search, 'zzz');
+    await user.clear(search);
+    await user.click(screen.getByRole('option', { name: /deep/ }));
+    expect(onModel).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('option', { name: /deep/ }));
+    expect(onModel).toHaveBeenCalledWith('b/deep');
+  });
+
+  it('only uses a clicked model when it is the active row', async () => {
+    const user = userEvent.setup();
+    const { onModel } = setup();
+    await user.click(screen.getByRole('option', { name: /deep/ })); // armed and active
+    await user.keyboard('{ArrowUp}'); // think is now armed and active
+    await user.click(screen.getByRole('option', { name: /deep/ }));
+    expect(onModel).not.toHaveBeenCalled();
+    expect(screen.getByRole('option', { name: /deep/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('leaves Left/Right to the search text once something is typed', async () => {
     const user = userEvent.setup();
     const { onLevel } = setup();
@@ -229,9 +253,9 @@ describe('ModelPicker platforms', () => {
   ];
 
   it.each([
-    ['ArrowRight', ['OpenCode', 'Claude Code', 'All']],
-    ['ArrowLeft', ['Claude Code', 'OpenCode', 'All']],
-  ] as const)('cycles platform tabs with %s without moving focus or clearing search', async (key, names) => {
+    ['ArrowDown', ['OpenCode', 'Claude Code', 'All']],
+    ['ArrowUp', ['Claude Code', 'OpenCode', 'All']],
+  ] as const)('cycles platform tabs with Alt+%s without moving focus or clearing search', async (key, names) => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
     const onClose = vi.fn();
@@ -240,7 +264,7 @@ describe('ModelPicker platforms', () => {
     await user.click(input);
     await user.type(input, 'Sonnet');
     for (const name of names) {
-      await user.keyboard(`{${key}}`);
+      await user.keyboard(`{Alt>}{${key}}{/Alt}`);
       expect(screen.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
       expect(input).toHaveFocus();
       expect(input).toHaveValue('Sonnet');
@@ -248,8 +272,24 @@ describe('ModelPicker platforms', () => {
     }
     expect(onSelect).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
-    await user.keyboard('{ArrowLeft}{Enter}');
+    await user.keyboard('{Alt>}{ArrowUp}{/Alt}{Enter}');
     expect(onSelect).toHaveBeenCalledWith('claudecode:anthropic/sonnet');
+  });
+
+  it('keeps Left/Right and Shift selection for the search text when tabs are shown', async () => {
+    const user = userEvent.setup();
+    render(<ModelPicker open models={[]} modelEntries={mixed} onSelect={vi.fn()} onClose={vi.fn()} />);
+    const input = screen.getByRole('combobox') as HTMLInputElement;
+    await user.type(input, 'Son');
+    await user.keyboard('{ArrowLeft}');
+    expect(input.selectionStart).toBe(2);
+    // jsdom does not extend selections itself; the picker must leave the key alone.
+    for (const init of [{ key: 'ArrowLeft', shiftKey: true }, { key: 'ArrowRight', shiftKey: true }, { key: 'ArrowRight' }]) {
+      const event = createEvent.keyDown(input, init);
+      fireEvent(input, event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(screen.getByRole('tab', { name: 'All' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it.each([
