@@ -167,12 +167,13 @@ func (r *HistoryReader) HistorySnapshot(ctx context.Context, id string) (*db.His
 		session.TimeCreated = session.TimeUpdated
 	}
 	return &db.HistorySnapshot{
-		Session:          session,
-		Messages:         messages,
-		Parts:            parts,
-		Partial:          len(messages) == 0,
-		ProjectDirectory: session.Directory,
-		Version:          sessionVersion(info),
+		Session:            session,
+		Messages:           messages,
+		Parts:              parts,
+		Partial:            len(messages) == 0,
+		EstimatedCreatedAt: true,
+		ProjectDirectory:   session.Directory,
+		Version:            sessionVersion(info),
 	}, nil
 }
 

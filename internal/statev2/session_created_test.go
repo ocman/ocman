@@ -5,13 +5,16 @@ import "testing"
 func TestPartialBatchKeepsKnownSessionCreation(t *testing.T) {
 	for name, tc := range map[string]struct {
 		complete bool
+		preserve bool
 		incoming int64
 		want     int64
 	}{
-		"complete overwrites later":     {complete: true, incoming: 30, want: 30},
-		"partial unknown keeps known":   {incoming: 0, want: 10},
-		"partial later keeps earlier":   {incoming: 30, want: 10},
-		"partial earlier takes earlier": {incoming: 5, want: 5},
+		"complete overwrites later":        {complete: true, incoming: 30, want: 30},
+		"complete estimated keeps earlier": {complete: true, preserve: true, incoming: 30, want: 10},
+		"complete estimated takes earlier": {complete: true, preserve: true, incoming: 5, want: 5},
+		"partial unknown keeps known":      {incoming: 0, want: 10},
+		"partial later keeps earlier":      {incoming: 30, want: 10},
+		"partial earlier takes earlier":    {incoming: 5, want: 5},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := openTestDB(t)
@@ -20,6 +23,7 @@ func TestPartialBatchKeepsKnownSessionCreation(t *testing.T) {
 			commit(t, d, first)
 			next := fixture("first")
 			next.Complete = tc.complete
+			next.PreserveEarlierCreatedAt = tc.preserve
 			next.ExpectedRevision = 1
 			next.Checkpoint = &CheckpointUpdate{Stream: "runtime/generation", Cursor: "2", ExpectedCursor: "1"}
 			next.Session.CreatedAt = tc.incoming

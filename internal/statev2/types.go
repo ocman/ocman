@@ -107,9 +107,10 @@ type CheckpointUpdate struct {
 // must coordinate snapshot reads with events before constructing a repair batch;
 // the revision guard rejects overlapping writes but cannot order source events.
 type Batch struct {
-	Session          Session
-	Complete         bool // authoritative full content snapshot; omitted records become source-deleted
-	ExpectedRevision int64
+	Session                  Session
+	Complete                 bool // authoritative full content snapshot; omitted records become source-deleted
+	PreserveEarlierCreatedAt bool // keep an earlier stored created_at even on Complete commits
+	ExpectedRevision         int64
 	Messages         []Message
 	Parts            []Part
 	RawReplay        *rawhistory.Snapshot

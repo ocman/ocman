@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/ocman/ocman/internal/db"
@@ -192,13 +193,26 @@ func (p *Platform) managed(id string) (bool, error) {
 }
 
 func (p *Platform) HistoryCommitted(ctx context.Context, id string, snapshot *db.HistorySnapshot) error {
-	a := p.current()
-	if a == nil || snapshot == nil || !a.SupportsHistoryConfirmation() {
+	if snapshot == nil {
 		return nil
 	}
 	managed, err := p.managed(id)
-	if err != nil || !managed {
+	if err != nil {
 		return err
+	}
+	if !managed {
+		if p.runtime != nil && strings.HasPrefix(snapshot.Version, "acp:") && len(snapshot.Messages) > 0 {
+			if identity, idErr := p.external.HistoryIdentity(ctx); idErr == nil {
+				if err := p.runtime.markACPSeen(identity.SourceKey); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	a := p.current()
+	if a == nil || !a.SupportsHistoryConfirmation() {
+		return nil
 	}
 	return a.ConfirmHistory(ctx, id, backend.HistoryConfirmation(snapshot))
 }

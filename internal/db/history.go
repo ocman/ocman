@@ -24,6 +24,10 @@ type HistorySnapshot struct {
 	InferredStatus SessionStatus
 	// Partial snapshots may add metadata/content but never authorize removals.
 	Partial bool
+	// EstimatedCreatedAt marks Session.TimeCreated as an estimate rather than an
+	// authoritative creation timestamp, so complete commits fill an unknown
+	// created_at or move it earlier without overwriting an earlier stored value.
+	EstimatedCreatedAt bool
 	// MessageOffset is the absolute position of the first message in a tail read.
 	MessageOffset int64
 	// SourceCursor is opaque resumable source progress, committed with the content.

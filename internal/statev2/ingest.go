@@ -131,7 +131,7 @@ func applySession(ctx context.Context, tx *sql.Tx, batch Batch, result *CommitRe
 		source_deleted=excluded.source_deleted,revision=excluded.revision,extensions=excluded.extensions,
 		parent_id=excluded.parent_id,project_id=excluded.project_id,read_format=excluded.read_format,is_subagent=excluded.is_subagent`,
 		s.InstanceID, s.SessionID, s.Title, s.Directory, s.CreatedAt, s.UpdatedAt, s.SourceDeleted, result.Revision, jsonValue(s.Extensions),
-		s.ParentID, s.ProjectID, s.ReadFormat, s.Subagent, batch.Complete)
+		s.ParentID, s.ProjectID, s.ReadFormat, s.Subagent, batch.Complete && !batch.PreserveEarlierCreatedAt)
 	return err
 }
 

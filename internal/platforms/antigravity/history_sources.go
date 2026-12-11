@@ -113,9 +113,6 @@ func (r *runtime) externalInventory(ctx context.Context, i *antigravityhistory.I
 	if acpReader != nil {
 		entries, err := acpReader.HistoryInventory(ctx)
 		if err == nil {
-			if err := r.markACPSeen(identity.SourceKey); err != nil {
-				return nil, fmt.Errorf("%w: recording Antigravity ACP history source: %w", platforms.ErrHistoryUnavailable, err)
-			}
 			return entries, nil
 		}
 		if !r.canFallbackToNative(identity.SourceKey, err) {
@@ -202,6 +199,9 @@ func (p *Platform) HistoryInventory(ctx context.Context) ([]db.HistoryEntry, err
 	}
 	external, err := p.runtime.externalInventory(ctx, p.external, p.acpExternal)
 	if err != nil {
+		if len(local) > 0 && errors.Is(err, platforms.ErrHistoryUnavailable) {
+			return local, &platforms.HistoryDeferred{Count: 1, Err: err}
+		}
 		return nil, err
 	}
 	// An explicitly opened copy in the standalone store never supersedes
@@ -248,9 +248,6 @@ func (p *Platform) HistorySnapshot(ctx context.Context, id string) (*db.HistoryS
 	if p.acpExternal != nil {
 		snap, err := p.acpExternal.HistorySnapshot(ctx, id)
 		if err == nil {
-			if p.runtime != nil && resolved != "" {
-				_ = p.runtime.markACPSeen(resolved)
-			}
 			enrichWithNativeMetadata(ctx, p.external, id, snap)
 			return snap, nil
 		}
@@ -271,9 +268,8 @@ func enrichWithNativeMetadata(ctx context.Context, index *antigravityhistory.Ind
 		return
 	}
 	if firstAt, err := index.FirstStepTime(ctx, id); err == nil && firstAt > 0 {
-		if snap.Session.TimeCreated == 0 || firstAt < snap.Session.TimeCreated {
-			snap.Session.TimeCreated = firstAt
-		}
+		snap.Session.TimeCreated = firstAt
+		snap.EstimatedCreatedAt = false
 	}
 	native, err := index.SessionIdentityMetadata(ctx, id)
 	if err != nil || native == nil {

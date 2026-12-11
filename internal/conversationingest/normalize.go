@@ -39,7 +39,7 @@ func Normalize(key statev2.Key, snapshot *db.HistorySnapshot) (statev2.Batch, st
 	if err != nil {
 		return batch, "", err
 	}
-	batch = statev2.Batch{Complete: !snapshot.Partial, Session: statev2.Session{Key: key, Title: s.Title, Directory: s.Directory,
+	batch = statev2.Batch{Complete: !snapshot.Partial, PreserveEarlierCreatedAt: snapshot.EstimatedCreatedAt, Session: statev2.Session{Key: key, Title: s.Title, Directory: s.Directory,
 		ParentID: s.ParentID, ProjectID: s.ProjectID, CreatedAt: s.TimeCreated, UpdatedAt: s.TimeUpdated, Extensions: ext, ReadFormat: statev2.ConversationReadFormat,
 		Subagent: snapshot.Subagent}}
 	messages := map[string]bool{}

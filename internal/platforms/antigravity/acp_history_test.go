@@ -224,8 +224,17 @@ func TestExternalACPHistoryResolvesSymlinkAndPreservesNativeMetadata(t *testing.
 	}
 	wantFirstAt := time.Date(2026, 12, 11, 13, 0, 0, 0, time.UTC).UnixMilli()
 	wantPromptAt := time.Date(2026, 12, 11, 14, 0, 0, 0, time.UTC).UnixMilli()
-	if snap.Session.LastUserPromptAt != wantPromptAt || snap.Session.TimeCreated != wantFirstAt {
-		t.Fatalf("timestamps: created=%d (want %d), promptAt=%d (want %d)", snap.Session.TimeCreated, wantFirstAt, snap.Session.LastUserPromptAt, wantPromptAt)
+	if snap.Session.LastUserPromptAt != wantPromptAt || snap.Session.TimeCreated != wantFirstAt || snap.EstimatedCreatedAt {
+		t.Fatalf("timestamps: created=%d (want %d), promptAt=%d (want %d), estimated=%v", snap.Session.TimeCreated, wantFirstAt, snap.Session.LastUserPromptAt, wantPromptAt, snap.EstimatedCreatedAt)
+	}
+	// Removing the native transcript leaves only an estimated creation time, so
+	// EstimatedCreatedAt must stay true to avoid overwriting an earlier canonical date.
+	if err := os.Remove(filepath.Join(txDir, "transcript.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	estSnap, err := p.HistorySnapshot(t.Context(), standaloneID)
+	if err != nil || !estSnap.EstimatedCreatedAt {
+		t.Fatalf("snapshot without transcript: estimated=%v, err=%v", estSnap != nil && estSnap.EstimatedCreatedAt, err)
 	}
 	if len(snap.Messages) != 2 || len(snap.Parts) != 3 {
 		t.Fatalf("messages=%d parts=%d, want 2 and 3", len(snap.Messages), len(snap.Parts))
@@ -322,15 +331,46 @@ func TestCommittedACPStoreDoesNotFallBackToPartialNativeWrites(t *testing.T) {
 	prev := newACPHistoryReader
 	t.Cleanup(func() { newACPHistoryReader = prev })
 
-	// First run succeeds via ACP and records the ACP representation marker.
+	// Listing alone (without committing any ACP snapshot) must NOT fence native fallback.
+	newACPHistoryReader = fakeACPReaderFactory(t, "load-error", nil)
+	p0, err := NewManaged(t.Context(), Config{Root: store, DataDir: root, State: storage, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := p0.HistoryInventory(t.Context()); err != nil || len(entries) != 1 {
+		p0.Close()
+		t.Fatalf("list-only ACP inventory = %+v, %v", entries, err)
+	}
+	if _, err := p0.HistorySnapshot(t.Context(), standaloneID); !errors.Is(err, platforms.ErrHistoryUnavailable) {
+		p0.Close()
+		t.Fatalf("failed load = %v, want ErrHistoryUnavailable", err)
+	}
+	p0.Close()
+	newACPHistoryReader = nil
+	pFallback, err := NewManaged(t.Context(), Config{Root: store, DataDir: root, State: storage, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := pFallback.HistoryInventory(t.Context()); err != nil || len(entries) != 1 {
+		pFallback.Close()
+		t.Fatalf("native fallback before ACP commit = %+v, %v", entries, err)
+	}
+	pFallback.Close()
+
+	// Once ACP content is actually committed via HistoryCommitted, the fence is set.
 	newACPHistoryReader = fakeACPReaderFactory(t, "ok", nil)
 	p1, err := NewManaged(t.Context(), Config{Root: store, DataDir: root, State: storage, Version: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if entries, err := p1.HistoryInventory(t.Context()); err != nil || len(entries) != 1 {
+	snap, err := p1.HistorySnapshot(t.Context(), standaloneID)
+	if err != nil {
 		p1.Close()
-		t.Fatalf("initial ACP inventory = %+v, %v", entries, err)
+		t.Fatal(err)
+	}
+	if err := p1.HistoryCommitted(t.Context(), standaloneID, snap); err != nil {
+		p1.Close()
+		t.Fatal(err)
 	}
 	p1.Close()
 
@@ -348,15 +388,20 @@ func TestCommittedACPStoreDoesNotFallBackToPartialNativeWrites(t *testing.T) {
 		t.Fatalf("snapshot after losing ACP capability = %v, want ErrHistoryUnavailable", err)
 	}
 
-	// Removing the ACP reader (e.g. agy uninstalled) must also fail closed.
+	// Removing the ACP reader must also fail closed for standalone, while still
+	// returning managed rows as a deferred inventory so managed polling continues.
+	seedConversation(t, p2.runtime.root, managedID, "Managed")
 	newACPHistoryReader = nil
 	p3, err := NewManaged(t.Context(), Config{Root: store, DataDir: root, State: storage, Version: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(p3.Close)
-	if _, err := p3.HistoryInventory(t.Context()); !errors.Is(err, platforms.ErrHistoryUnavailable) {
-		t.Fatalf("inventory with nil ACP reader = %v, want ErrHistoryUnavailable", err)
+	rows, err := p3.HistoryInventory(t.Context())
+	var deferred *platforms.HistoryDeferred
+	if !errors.As(err, &deferred) || deferred.Count != 1 || !errors.Is(err, platforms.ErrHistoryUnavailable) ||
+		len(rows) != 1 || rows[0].ID != managedID {
+		t.Fatalf("deferred managed inventory = %+v, %v", rows, err)
 	}
 	if _, err := p3.HistorySnapshot(t.Context(), standaloneID); !errors.Is(err, platforms.ErrHistoryUnavailable) {
 		t.Fatalf("snapshot with nil ACP reader = %v, want ErrHistoryUnavailable", err)
