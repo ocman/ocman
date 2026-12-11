@@ -99,10 +99,11 @@ test('mounted composer keeps the chosen same-kind connection through model chang
   await expect(page.getByRole('tab', { name: personal.name, exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('tab', { name: work.name, exact: true }).click();
   await expect(page.getByRole('tab', { name: work.name, exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect.poll(() => new URL(page.url()).searchParams.get('platform')).toBe(work.id);
+  // Browsing a tab leaves the draft on its account until a model is picked.
+  expect(new URL(page.url()).searchParams.get('platform')).toBe(personal.id);
   await page.getByRole('option', { name: /beta/ }).click();
   await expect(page.getByRole('button', { name: 'beta', exact: true })).toBeVisible();
-  expect(new URL(page.url()).searchParams.get('platform')).toBe(work.id);
+  await expect.poll(() => new URL(page.url()).searchParams.get('platform')).toBe(work.id);
   unavailable = true;
   await page.reload();
   await page.getByTitle('Model (click to change)', { exact: true }).click();
