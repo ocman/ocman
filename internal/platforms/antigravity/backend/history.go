@@ -157,38 +157,50 @@ func locate(snapshot *db.HistorySnapshot, turns []settledTurn) [][]messageView {
 		return out
 	}
 	for i, turn := range turns {
-		placed := place(native[cursor:], turn)
+		placed, consumed := place(native[cursor:], turn)
 		for skip := turns[0].baseline.skip; i == 0 && placed == nil && skip > 0 && cursor < len(native); skip-- {
 			cursor++
-			placed = place(native[cursor:], turn)
+			placed, consumed = place(native[cursor:], turn)
 		}
 		if placed == nil {
 			return out
 		}
-		out[i], cursor = placed, cursor+len(turn.view)
+		out[i], cursor = placed, cursor+consumed
 	}
 	return out
 }
 
 // place matches turn against the start of native, returning nil on mismatch.
-// Every native answer must be complete, except the final one of an unfinished
-// turn: interrupting or failing a turn stops only its last step.
-func place(native []*messageView, turn settledTurn) []messageView {
+// Non-text native steps (such as tool-only or thinking-only assistant steps)
+// between matched messages are skipped. Every native answer must be complete,
+// except the final one of an unfinished turn: interrupting or failing a turn
+// stops only its last step.
+func place(native []*messageView, turn settledTurn) ([]messageView, int) {
 	if len(turn.view) > len(native) {
-		return nil
+		return nil, 0
 	}
 	placed := make([]messageView, len(turn.view))
+	j := 0
 	for k, old := range turn.view {
-		m := native[k]
+		if k > 0 {
+			for j < len(native) && native[j] == nil {
+				j++
+			}
+		}
+		if j >= len(native) {
+			return nil, 0
+		}
+		m := native[j]
+		j++
 		stopped := turn.unfinished && k == len(turn.view)-1
 		if m == nil || m.role != old.role || m.text != old.text || (old.native && m.id != old.id) ||
 			(m.role == "assistant" && m.completed == 0 && !stopped) {
-			return nil
+			return nil, 0
 		}
 		placed[k] = *m
 		placed[k].thought = old.thought
 	}
-	return placed
+	return placed, j
 }
 
 // nativeViews indexes the snapshot's text messages in transcript order, with

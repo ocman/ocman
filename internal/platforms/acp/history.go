@@ -1,0 +1,347 @@
+package acpexec
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"sync"
+	"time"
+
+	acp "github.com/coder/acp-go-sdk"
+	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/platforms"
+)
+
+const (
+	defaultHistoryIdleTimeout = 30 * time.Second
+	maxListPages              = 1000
+)
+
+// HistoryConfig configures a reusable ACP-backed platforms.HistoryReader.
+// It is driven by Ocman's periodic conversation importer so the UI always
+// reads from Ocman's canonical database rather than spawning agent processes.
+type HistoryConfig struct {
+	PlatformID  string
+	SourceKey   string
+	Name        string
+	Options     Options
+	IdleTimeout time.Duration
+}
+
+// HistoryReader imports external sessions from any ACP agent that supports
+// session/list and session/load (with optional session/close).
+type HistoryReader struct {
+	cfg HistoryConfig
+
+	opMu sync.Mutex // serializes ACP list/load operations
+
+	mu        sync.Mutex
+	client    *Client
+	idleTimer *time.Timer
+	closed    bool
+	loadingID acp.SessionId
+	loader    *ReplayConverter
+	sessions  map[string]acp.SessionInfo
+}
+
+var _ platforms.HistoryReader = (*HistoryReader)(nil)
+
+// NewHistoryReader constructs a lazy, idle-reaped ACP history reader.
+func NewHistoryReader(cfg HistoryConfig) *HistoryReader {
+	if cfg.IdleTimeout <= 0 {
+		cfg.IdleTimeout = defaultHistoryIdleTimeout
+	}
+	return &HistoryReader{
+		cfg:      cfg,
+		sessions: map[string]acp.SessionInfo{},
+	}
+}
+
+func (r *HistoryReader) HistoryIdentity(context.Context) (platforms.HistoryIdentity, error) {
+	return platforms.HistoryIdentity{
+		Platform:  r.cfg.PlatformID,
+		SourceKey: r.cfg.SourceKey,
+		Name:      r.cfg.Name,
+	}, nil
+}
+
+// Close stops any active ACP reader client and prevents new ones from starting.
+func (r *HistoryReader) Close() error {
+	r.mu.Lock()
+	r.closed = true
+	if r.idleTimer != nil {
+		r.idleTimer.Stop()
+		r.idleTimer = nil
+	}
+	c := r.client
+	r.client = nil
+	r.mu.Unlock()
+	if c != nil {
+		return c.Close()
+	}
+	return nil
+}
+
+func (r *HistoryReader) HistoryInventory(ctx context.Context) ([]db.HistoryEntry, error) {
+	r.opMu.Lock()
+	defer r.opMu.Unlock()
+	c, err := r.ensureClient(ctx)
+	if err != nil {
+		return nil, unavailableError(err)
+	}
+	defer r.scheduleIdle()
+	list, err := r.listSessionsLocked(ctx, c)
+	if err != nil {
+		return nil, unavailableError(err)
+	}
+	entries := make([]db.HistoryEntry, 0, len(list))
+	for _, info := range list {
+		entries = append(entries, db.HistoryEntry{
+			ID:      string(info.SessionId),
+			Version: sessionVersion(info),
+		})
+	}
+	return entries, nil
+}
+
+func (r *HistoryReader) HistorySnapshot(ctx context.Context, id string) (*db.HistorySnapshot, error) {
+	r.opMu.Lock()
+	defer r.opMu.Unlock()
+	c, err := r.ensureClient(ctx)
+	if err != nil {
+		return nil, unavailableError(err)
+	}
+	defer r.scheduleIdle()
+	info, ok := r.cachedInfo(id)
+	if !ok {
+		if _, err := r.listSessionsLocked(ctx, c); err != nil {
+			return nil, unavailableError(err)
+		}
+		info, ok = r.cachedInfo(id)
+		if !ok {
+			return nil, platforms.ErrNotFound
+		}
+	}
+	if !filepath.IsAbs(info.Cwd) {
+		return nil, unavailableError(errors.New("ACP session cwd is not absolute"))
+	}
+	updatedAt := sessionUpdatedAt(info)
+	conv := NewReplayConverter(id, updatedAt)
+	r.setLoader(acp.SessionId(id), conv)
+	_, err = c.LoadSession(ctx, acp.LoadSessionRequest{
+		SessionId:  acp.SessionId(id),
+		Cwd:        info.Cwd,
+		McpServers: []acp.McpServer{},
+	})
+	r.setLoader("", nil)
+	if err != nil {
+		return nil, unavailableError(err)
+	}
+	if _, closeErr := c.CloseSession(ctx, acp.CloseSessionRequest{SessionId: acp.SessionId(id)}); closeErr != nil && !errors.Is(closeErr, platforms.ErrUnsupported) {
+		// Best-effort release; a closed/errored transport will be restarted on next call.
+		r.dropClient(c)
+	}
+	messages, parts, replayTitle, replayUpdated := conv.Build()
+	session := sessionFromInfo(r.cfg.PlatformID, info)
+	if replayTitle != "" && session.Title == "" {
+		session.Title = replayTitle
+	}
+	if replayUpdated > session.TimeUpdated {
+		session.TimeUpdated = replayUpdated
+	}
+	if len(messages) > 0 {
+		session.TimeCreated = messages[0].TimeCreated
+		if session.TimeUpdated == 0 {
+			session.TimeUpdated = messages[len(messages)-1].TimeCreated
+		}
+	} else if session.TimeCreated == 0 {
+		session.TimeCreated = session.TimeUpdated
+	}
+	return &db.HistorySnapshot{
+		Session:          session,
+		Messages:         messages,
+		Parts:            parts,
+		Partial:          len(messages) == 0,
+		ProjectDirectory: session.Directory,
+		Version:          sessionVersion(info),
+	}, nil
+}
+
+// SessionIdentityMetadata returns metadata for id from the cached or refreshed
+// ACP session list.
+func (r *HistoryReader) SessionIdentityMetadata(ctx context.Context, id string) (*db.Session, error) {
+	r.opMu.Lock()
+	defer r.opMu.Unlock()
+	if info, ok := r.cachedInfo(id); ok {
+		s := sessionFromInfo(r.cfg.PlatformID, info)
+		return &s, nil
+	}
+	c, err := r.ensureClient(ctx)
+	if err != nil {
+		return nil, unavailableError(err)
+	}
+	defer r.scheduleIdle()
+	if _, err := r.listSessionsLocked(ctx, c); err != nil {
+		return nil, unavailableError(err)
+	}
+	info, ok := r.cachedInfo(id)
+	if !ok {
+		return nil, platforms.ErrNotFound
+	}
+	s := sessionFromInfo(r.cfg.PlatformID, info)
+	return &s, nil
+}
+
+func (r *HistoryReader) listSessionsLocked(ctx context.Context, c *Client) ([]acp.SessionInfo, error) {
+	var all []acp.SessionInfo
+	var cursor *string
+	for page := 0; page < maxListPages; page++ {
+		resp, err := c.ListSessions(ctx, acp.ListSessionsRequest{Cursor: cursor})
+		if err != nil {
+			r.dropClient(c)
+			return nil, err
+		}
+		all = append(all, resp.Sessions...)
+		if resp.NextCursor == nil || *resp.NextCursor == "" {
+			break
+		}
+		cursor = resp.NextCursor
+	}
+	r.mu.Lock()
+	r.sessions = make(map[string]acp.SessionInfo, len(all))
+	for _, info := range all {
+		r.sessions[string(info.SessionId)] = info
+	}
+	r.mu.Unlock()
+	return all, nil
+}
+
+func (r *HistoryReader) cachedInfo(id string) (acp.SessionInfo, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	info, ok := r.sessions[id]
+	return info, ok
+}
+
+func (r *HistoryReader) setLoader(id acp.SessionId, conv *ReplayConverter) {
+	r.mu.Lock()
+	r.loadingID = id
+	r.loader = conv
+	r.mu.Unlock()
+}
+
+func (r *HistoryReader) handleUpdate(_ context.Context, p acp.SessionNotification) error {
+	r.mu.Lock()
+	conv := r.loader
+	match := conv != nil && p.SessionId == r.loadingID
+	r.mu.Unlock()
+	if match {
+		conv.Apply(p.Update)
+	}
+	return nil
+}
+
+func (r *HistoryReader) ensureClient(ctx context.Context) (*Client, error) {
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return nil, context.Canceled
+	}
+	if r.idleTimer != nil {
+		r.idleTimer.Stop()
+		r.idleTimer = nil
+	}
+	c := r.client
+	r.mu.Unlock()
+	if c != nil {
+		select {
+		case <-c.Done():
+			_ = c.Close()
+		default:
+			return c, nil
+		}
+	}
+	c, err := Start(ctx, r.cfg.Options, Handlers{Update: r.handleUpdate})
+	if err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		_ = c.Close()
+		return nil, context.Canceled
+	}
+	r.client = c
+	r.mu.Unlock()
+	return c, nil
+}
+
+func (r *HistoryReader) dropClient(c *Client) {
+	r.mu.Lock()
+	if r.client == c {
+		r.client = nil
+	}
+	r.mu.Unlock()
+	_ = c.Close()
+}
+
+func (r *HistoryReader) scheduleIdle() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed || r.client == nil {
+		return
+	}
+	if r.idleTimer != nil {
+		r.idleTimer.Stop()
+	}
+	r.idleTimer = time.AfterFunc(r.cfg.IdleTimeout, r.reapIdle)
+}
+
+func (r *HistoryReader) reapIdle() {
+	if !r.opMu.TryLock() {
+		return
+	}
+	defer r.opMu.Unlock()
+	r.mu.Lock()
+	c := r.client
+	r.client = nil
+	r.idleTimer = nil
+	r.mu.Unlock()
+	if c != nil {
+		_ = c.Close()
+	}
+}
+
+func unavailableError(err error) error {
+	if errors.Is(err, db.ErrHistoryChanged) || errors.Is(err, platforms.ErrNotFound) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", platforms.ErrHistoryUnavailable, err)
+}
+
+func sessionFromInfo(platformID string, info acp.SessionInfo) db.Session {
+	updated := sessionUpdatedAt(info)
+	return db.Session{
+		ID:          string(info.SessionId),
+		Platform:    platformID,
+		Title:       derefString(info.Title),
+		Directory:   filepath.Clean(info.Cwd),
+		TimeCreated: updated,
+		TimeUpdated: updated,
+	}
+}
+
+func sessionUpdatedAt(info acp.SessionInfo) int64 {
+	if info.UpdatedAt == nil {
+		return 0
+	}
+	if ts, ok := parseACPTime(*info.UpdatedAt); ok {
+		return ts
+	}
+	return 0
+}
+
+func sessionVersion(info acp.SessionInfo) string {
+	return fmt.Sprintf("acp:%q:%q:%q", derefString(info.UpdatedAt), derefString(info.Title), info.Cwd)
+}

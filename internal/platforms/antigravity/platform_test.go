@@ -31,6 +31,7 @@ const (
 
 func TestMain(m *testing.M) {
 	restore := testutil.IsolateHost()
+	newACPHistoryReader = nil
 	code := m.Run()
 	restore()
 	os.Exit(code)

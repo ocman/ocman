@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	"github.com/ocman/ocman/internal/platforms/antigravity/history"
 )
 
@@ -86,7 +87,7 @@ func (r *runtime) hasBindings() (bool, error) {
 // kept under both the configured path and its resolved target: a symlink
 // retargeted after an unmount still finds the first, and a new alias of the
 // same emptied mountpoint still finds the second.
-func (r *runtime) externalInventory(ctx context.Context, i *antigravityhistory.Index) ([]db.HistoryEntry, error) {
+func (r *runtime) externalInventory(ctx context.Context, i *antigravityhistory.Index, acpReader *acpexec.HistoryReader) ([]db.HistoryEntry, error) {
 	identity, err := i.HistoryIdentity(ctx)
 	if err != nil {
 		return nil, err
@@ -107,6 +108,11 @@ func (r *runtime) externalInventory(ctx context.Context, i *antigravityhistory.I
 	for _, marker := range markers {
 		if err := writeMarker(marker); err != nil {
 			return nil, fmt.Errorf("%w: recording Antigravity data directory: %w", platforms.ErrHistoryUnavailable, err)
+		}
+	}
+	if acpReader != nil {
+		if entries, err := acpReader.HistoryInventory(ctx); err == nil {
+			return entries, nil
 		}
 	}
 	return i.HistoryInventory(ctx)
@@ -147,7 +153,7 @@ func (p *Platform) HistoryInventory(ctx context.Context) ([]db.HistoryEntry, err
 	if err != nil {
 		return nil, err
 	}
-	external, err := p.runtime.externalInventory(ctx, p.external)
+	external, err := p.runtime.externalInventory(ctx, p.external, p.acpExternal)
 	if err != nil {
 		return nil, err
 	}
@@ -181,9 +187,17 @@ func (p *Platform) SessionIdentityMetadata(ctx context.Context, id string) (*db.
 }
 
 func (p *Platform) HistorySnapshot(ctx context.Context, id string) (*db.HistorySnapshot, error) {
-	index, err := p.source(id)
+	managed, err := p.managed(id)
 	if err != nil {
 		return nil, err
 	}
-	return index.HistorySnapshot(ctx, id)
+	if managed {
+		return p.owned.HistorySnapshot(ctx, id)
+	}
+	if p.acpExternal != nil {
+		if snap, err := p.acpExternal.HistorySnapshot(ctx, id); err == nil {
+			return snap, nil
+		}
+	}
+	return p.external.HistorySnapshot(ctx, id)
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	"github.com/ocman/ocman/internal/platforms/antigravity/backend"
 	"github.com/ocman/ocman/internal/platforms/antigravity/history"
 	"github.com/ocman/ocman/internal/platforms/provider"
@@ -21,10 +22,11 @@ const ID = "antigravity"
 
 // Platform separates retained history from the managed execution runtime.
 type Platform struct {
-	external *antigravityhistory.Index
-	owned    *antigravityhistory.Index
-	runtime  *runtime
-	catalog  backend.ModelCatalog
+	external    *antigravityhistory.Index
+	acpExternal *acpexec.HistoryReader
+	owned       *antigravityhistory.Index
+	runtime     *runtime
+	catalog     backend.ModelCatalog
 
 	// bindingWarned holds sessions whose unreadable binding was logged,
 	// until it reads again, so list refreshes don't repeat the warning.

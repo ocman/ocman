@@ -198,8 +198,15 @@ flowchart LR
     Owned --> Reader
 ```
 
-- The index is scoped to one native data directory. It can discover sessions
-  created outside Ocman without starting `agy` or loading a conversation.
+- External Antigravity sessions are imported periodically by Ocman's
+  conversation importer (`conversationingest`) into Ocman's canonical database
+  so the UI always reads from Ocman's database. When `agy` is available,
+  external history uses the shared ACP `HistoryReader` (`session/list`,
+  `session/load`, `session/close` with an idle-reaped read-only process) so
+  reasoning, tool calls and tool outputs are imported through ACP; when `agy`
+  is unavailable, it falls back to the read-only SQLite summary index and
+  `transcript.jsonl` reader (which also projects thinking, tool calls and tool
+  results).
 - Summary rows describe retained conversations, not live execution ownership.
   An unavailable index is a read error, not proof that all sessions were deleted.
 - Settings → Platform connections offers Antigravity with only the existing

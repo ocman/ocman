@@ -79,6 +79,29 @@ func (c *Client) ResumeSession(ctx context.Context, p acp.ResumeSessionRequest) 
 	})
 }
 
+// ListSessions queries sessions advertised by the ACP agent.
+func (c *Client) ListSessions(ctx context.Context, p acp.ListSessionsRequest) (acp.ListSessionsResponse, error) {
+	if c.info.AgentCapabilities.SessionCapabilities.List == nil {
+		return acp.ListSessionsResponse{}, platforms.ErrUnsupported
+	}
+	if p.Cwd != nil && *p.Cwd != "" {
+		if err := absoluteDirectory(*p.Cwd); err != nil {
+			return acp.ListSessionsResponse{}, err
+		}
+	}
+	return c.conn.ListSessions(ctx, p)
+}
+
+// CloseSession releases a loaded session from the ACP agent's memory.
+func (c *Client) CloseSession(ctx context.Context, p acp.CloseSessionRequest) (acp.CloseSessionResponse, error) {
+	if c.info.AgentCapabilities.SessionCapabilities.Close == nil {
+		return acp.CloseSessionResponse{}, platforms.ErrUnsupported
+	}
+	return sessionCall(ctx, c, p.SessionId, false, func() (acp.CloseSessionResponse, error) {
+		return c.conn.CloseSession(ctx, p)
+	})
+}
+
 // Prompt returns after the turn's preceding Update callbacks have finished.
 // A context cancellation requests cancellation of the remote turn too, but is
 // not proof the turn stopped. Callers must not retry or release ownership on it.

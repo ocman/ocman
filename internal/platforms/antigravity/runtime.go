@@ -15,6 +15,7 @@ import (
 	"github.com/ocman/ocman/internal/hostsvc/local"
 	"github.com/ocman/ocman/internal/ocruntime"
 	"github.com/ocman/ocman/internal/platforms"
+	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	"github.com/ocman/ocman/internal/platforms/antigravity/history"
 	"github.com/ocman/ocman/internal/platforms/provider"
 	"github.com/ocman/ocman/internal/providerprotocol"
@@ -56,6 +57,27 @@ type runtime struct {
 	sink             platforms.SessionEventSink
 }
 
+// newACPHistoryReader builds the ACP history reader for external sessions.
+// Tests replace it so unit tests never launch a real agy binary.
+var newACPHistoryReader = func(cli, standaloneRoot, version string) *acpexec.HistoryReader {
+	if cli == "" || !filepath.IsAbs(standaloneRoot) {
+		return nil
+	}
+	clean := filepath.Clean(standaloneRoot)
+	return acpexec.NewHistoryReader(acpexec.HistoryConfig{
+		PlatformID: ID,
+		SourceKey:  clean,
+		Name:       "Antigravity",
+		Options: acpexec.Options{
+			Command: acpexec.Command{
+				Executable: cli,
+				Args:       []string{"acp", "--gemini-dir", filepath.Dir(clean), "--app-data-dir", filepath.Base(clean)},
+			},
+			Version: version,
+		},
+	})
+}
+
 func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
 	if cfg.State == nil || !filepath.IsAbs(cfg.DataDir) {
 		return nil, errors.New("owner state and an absolute Ocman data directory are required for Antigravity")
@@ -93,8 +115,13 @@ func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
 		return nil, err
 	}
 	cli := "agy"
+	resolvedCLI := ""
 	if path, err := exec.LookPath(cli); err == nil {
 		cli = path
+		resolvedCLI = path
+	}
+	if newACPHistoryReader != nil && resolvedCLI != "" {
+		p.acpExternal = newACPHistoryReader(resolvedCLI, filepath.Clean(cfg.Root), cfg.Version)
 	}
 	rules, err := provider.OpenRules(filepath.Join(stateDir, "rules.json"))
 	if err != nil {
@@ -305,6 +332,9 @@ func (p *Platform) Close() {
 	p.closeRuntime()
 	// History reads may still run after Close; they only stop caching copies.
 	_ = p.external.Close()
+	if p.acpExternal != nil {
+		_ = p.acpExternal.Close()
+	}
 	if p.owned != nil {
 		_ = p.owned.Close()
 	}

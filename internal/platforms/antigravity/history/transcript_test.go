@@ -121,3 +121,91 @@ func TestReadsExternalConversationTranscript(t *testing.T) {
 		t.Fatalf("FIFO transcript inventory = %+v, %v", entries, err)
 	}
 }
+
+func TestReadsThinkingAndToolSteps(t *testing.T) {
+	root, conn := nativeIndex(t)
+	const id = "bc587aa5-f234-4b1e-9d04-3a1f8c2b9e42"
+	if _, err := conn.Exec(`INSERT INTO conversation_summaries VALUES
+		(?, 'Tool session', '', '2026-12-11 14:55:14+00:00', '["file:///workspace"]', '', '2026-12-11 14:42:00+00:00')`, id); err != nil {
+		t.Fatal(err)
+	}
+	r := openIndex(t, root)
+	dir := filepath.Join(root, "brain", id, ".system_generated", "logs")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "transcript.jsonl")
+	log := strings.Join([]string{
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-11T14:42:00Z","content":"<USER_REQUEST>\ninvestigate model picker\n</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-11T14:42:03Z","model":"gemini-test","thinking":"Checking files first.","tool_calls":[{"name":"read_file","args":{"Path":"\"/workspace/a.go\"","StartLine":"1"}},{"name":"run_command","args":{"CommandLine":"\"rg model\"","toolSummary":"\"Search models\""}}]}`,
+		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-11T14:42:04Z","content":"Created At: 2026-12-11T15:42:04+01:00\nCompleted At: 2026-12-11T15:42:04+01:00\npackage a"}`,
+		`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"ERROR","error":"exit status 1","created_at":"2026-12-11T14:42:05Z","content":"Created At: 2026-12-11T15:42:05+01:00\nCompleted At: 2026-12-11T15:42:05+01:00\nfailed"}`,
+		`{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-11T14:42:06Z","model":"gemini-test","tool_calls":[{"name":"custom_tool","args":{"flag":"true"}}]}`,
+		`{"step_index":5,"source":"MODEL","type":"GENERIC","status":"RUNNING","created_at":"2026-12-11T14:42:07Z","content":""}`,
+		`{"step_index":6,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-11T14:42:08Z","model":"gemini-test","thinking":"Done.","content":"Found it."}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(path, []byte(log), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := r.HistorySnapshot(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Messages) != 4 {
+		t.Fatalf("messages = %d, want 4", len(snapshot.Messages))
+	}
+	if len(snapshot.Parts) != 7 {
+		t.Fatalf("parts = %d, want 7", len(snapshot.Parts))
+	}
+	var p1 struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(snapshot.Parts[1].Data, &p1); err != nil || p1.Type != "reasoning" || p1.Text != "Checking files first." {
+		t.Fatalf("reasoning part = %s, %v", snapshot.Parts[1].Data, err)
+	}
+	var readTool struct {
+		Type  string `json:"type"`
+		Tool  string `json:"tool"`
+		State struct {
+			Status string         `json:"status"`
+			Input  map[string]any `json:"input"`
+			Output string         `json:"output"`
+		} `json:"state"`
+	}
+	if err := json.Unmarshal(snapshot.Parts[2].Data, &readTool); err != nil || readTool.Type != "tool" || readTool.Tool != "read" ||
+		readTool.State.Status != "completed" || readTool.State.Input["filePath"] != "/workspace/a.go" || readTool.State.Output != "package a" {
+		t.Fatalf("read tool part = %s, %v", snapshot.Parts[2].Data, err)
+	}
+	var bashTool struct {
+		Tool  string `json:"tool"`
+		State struct {
+			Status string         `json:"status"`
+			Title  string         `json:"title"`
+			Input  map[string]any `json:"input"`
+			Error  string         `json:"error"`
+		} `json:"state"`
+	}
+	if err := json.Unmarshal(snapshot.Parts[3].Data, &bashTool); err != nil || bashTool.Tool != "bash" ||
+		bashTool.State.Status != "error" || bashTool.State.Title != "Search models" || bashTool.State.Input["command"] != "rg model" || bashTool.State.Error != "exit status 1" {
+		t.Fatalf("bash tool part = %s, %v", snapshot.Parts[3].Data, err)
+	}
+	var runningTool struct {
+		Tool  string `json:"tool"`
+		State struct {
+			Status string         `json:"status"`
+			Input  map[string]any `json:"input"`
+		} `json:"state"`
+	}
+	if err := json.Unmarshal(snapshot.Parts[4].Data, &runningTool); err != nil || runningTool.Tool != "custom_tool" ||
+		runningTool.State.Status != "running" || runningTool.State.Input["flag"] != true {
+		t.Fatalf("running tool part = %s, %v", snapshot.Parts[4].Data, err)
+	}
+	var finalText struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(snapshot.Parts[6].Data, &finalText); err != nil || finalText.Type != "text" || finalText.Text != "Found it." || snapshot.Parts[6].ID != id+":step:6:text" {
+		t.Fatalf("final text part = %s (id=%s), %v", snapshot.Parts[6].Data, snapshot.Parts[6].ID, err)
+	}
+}

@@ -52,8 +52,11 @@ func TestLatestMessageMatchesSnapshot(t *testing.T) {
 	// Trailing non-message steps, larger than one read chunk, must be skipped.
 	filler := strings.Repeat("x", 100<<10)
 	log := userStep + "\n" + assistantStep + "\n" + fmt.Sprintf(toolStep, 2, filler) + "\n" + fmt.Sprintf(toolStep, 3, filler)
+	plannerToolStep := `{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-08T15:46:29Z","model":"gemini-test","tool_calls":[{"name":"read_file","args":{"Path":"\"/a\""}}]}`
+	genericStep := `{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-08T15:46:30Z","content":"ok"}`
 	for _, tc := range []struct{ name, log, want, role string }{
 		{"assistant behind tool steps", log + "\n", rootID + ":step:1", "assistant"},
+		{"assistant tool call behind generic result", userStep + "\n" + plannerToolStep + "\n" + genericStep + "\n", rootID + ":step:1", "assistant"},
 		{"no trailing newline", log, rootID + ":step:1", "assistant"},
 		{"only user", userStep + "\n", rootID + ":step:0", "user"},
 		{"no messages", fmt.Sprintf(toolStep, 0, "x") + "\n", "", ""},

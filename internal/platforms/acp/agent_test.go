@@ -84,7 +84,12 @@ func TestACPAgentProcess(t *testing.T) {
 			caps := map[string]any{}
 			if mode != "no-capabilities" {
 				caps["loadSession"] = true
-				caps["sessionCapabilities"] = map[string]any{"resume": map[string]any{}, "fork": map[string]any{}}
+				caps["sessionCapabilities"] = map[string]any{
+					"resume": map[string]any{},
+					"fork":   map[string]any{},
+					"list":   map[string]any{},
+					"close":  map[string]any{},
+				}
 			}
 			reply(map[string]any{"protocolVersion": version, "agentInfo": map[string]any{"name": "fake", "version": "test"},
 				"agentCapabilities": caps, "authMethods": []any{map[string]any{"id": "test-login", "name": "Test login"}}})
@@ -94,8 +99,27 @@ func TestACPAgentProcess(t *testing.T) {
 			reply(map[string]any{})
 		case "session/fork":
 			reply(map[string]any{"sessionId": "forked"})
+		case "session/list":
+			var params acp.ListSessionsRequest
+			_ = json.Unmarshal(m.Params, &params)
+			title1, title2 := "Investigate Model Picker", "Empty Session"
+			updated1, updated2 := "2026-12-11T14:55:14Z", "2026-12-11T14:40:00Z"
+			if params.Cursor == nil || *params.Cursor == "" {
+				next := "page-2"
+				reply(acp.ListSessionsResponse{
+					Sessions:   []acp.SessionInfo{{SessionId: "ses-1", Cwd: "/workspace", Title: &title1, UpdatedAt: &updated1}},
+					NextCursor: &next,
+				})
+			} else {
+				reply(acp.ListSessionsResponse{
+					Sessions: []acp.SessionInfo{{SessionId: "ses-2", Cwd: "/workspace", Title: &title2, UpdatedAt: &updated2}},
+				})
+			}
+		case "session/close":
+			reply(map[string]any{})
 		case "session/new", "session/load", "session/resume":
 			var params struct {
+				SessionId  string `json:"sessionId"`
 				Cwd        string `json:"cwd"`
 				McpServers []any  `json:"mcpServers"`
 			}
@@ -105,7 +129,34 @@ func TestACPAgentProcess(t *testing.T) {
 				continue
 			}
 			if m.Method == "session/load" {
-				update("history")
+				if mode == "history" {
+					sid := acp.SessionId(params.SessionId)
+					if sid == "ses-1" {
+						send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": acp.SessionNotification{
+							SessionId: sid, Update: acp.UpdateUserMessageText("<USER_REQUEST>\ninvestigate model picker\n</USER_REQUEST>"),
+						}})
+						send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": acp.SessionNotification{
+							SessionId: sid, Update: acp.UpdateAgentThoughtText("Checking files first."),
+						}})
+						send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": acp.SessionNotification{
+							SessionId: sid, Update: acp.StartToolCall("tc-1", "Read a.go", acp.WithStartKind(acp.ToolKindRead), acp.WithStartRawInput(map[string]any{"Path": "\"/workspace/a.go\""})),
+						}})
+						send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": acp.SessionNotification{
+							SessionId: sid, Update: acp.UpdateToolCall("tc-1", acp.WithUpdateStatus(acp.ToolCallStatusCompleted), acp.WithUpdateContent([]acp.ToolCallContent{acp.ToolContent(acp.TextBlock("package a"))})),
+						}})
+						send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": acp.SessionNotification{
+							SessionId: sid, Update: acp.StartToolCall("tc-2", "Search models", acp.WithStartKind(acp.ToolKindExecute), acp.WithStartRawInput(map[string]any{"CommandLine": "\"rg model\""})),
+						}})
+						send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": acp.SessionNotification{
+							SessionId: sid, Update: acp.UpdateToolCall("tc-2", acp.WithUpdateStatus(acp.ToolCallStatusFailed), acp.WithUpdateRawOutput("exit status 1")),
+						}})
+						send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": acp.SessionNotification{
+							SessionId: sid, Update: acp.UpdateAgentMessageText("Found the issue."),
+						}})
+					}
+				} else {
+					update("history")
+				}
 			}
 			reply(map[string]any{"sessionId": "native-session"})
 		case "session/prompt":

@@ -1,0 +1,412 @@
+package acpexec
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	acp "github.com/coder/acp-go-sdk"
+	"github.com/ocman/ocman/internal/db"
+)
+
+// ReplayConverter folds ACP session/update notifications (such as those
+// replayed during session/load) into Ocman's canonical v1 messages and parts.
+type ReplayConverter struct {
+	sessionID string
+	baseTime  int64
+	title     string
+	updatedAt int64
+	messages  []*replayMessage
+	tools     map[acp.ToolCallId]*replayPart
+}
+
+type replayMessage struct {
+	role     string
+	streamID string
+	parts    []*replayPart
+}
+
+type replayPart struct {
+	kind string // "text", "reasoning", "tool"
+	text strings.Builder
+	tool acp.SessionUpdateToolCall
+}
+
+// NewReplayConverter creates a converter for one session's replayed updates.
+// baseTime is the fallback timestamp in Unix milliseconds when updates carry
+// no timestamp of their own.
+func NewReplayConverter(sessionID string, baseTime int64) *ReplayConverter {
+	return &ReplayConverter{
+		sessionID: sessionID,
+		baseTime:  baseTime,
+		tools:     map[acp.ToolCallId]*replayPart{},
+	}
+}
+
+// Apply folds one ACP SessionUpdate into the converter.
+func (c *ReplayConverter) Apply(u acp.SessionUpdate) {
+	switch {
+	case u.UserMessageChunk != nil:
+		text := contentBlockText(u.UserMessageChunk.Content)
+		if text == "" {
+			return
+		}
+		m := c.ensureMessage("user", derefString(u.UserMessageChunk.MessageId))
+		c.appendTextPart(m, "text", text)
+	case u.AgentMessageChunk != nil:
+		text := contentBlockText(u.AgentMessageChunk.Content)
+		if text == "" {
+			return
+		}
+		m := c.ensureMessage("assistant", derefString(u.AgentMessageChunk.MessageId))
+		c.appendTextPart(m, "text", text)
+	case u.AgentThoughtChunk != nil:
+		text := contentBlockText(u.AgentThoughtChunk.Content)
+		if text == "" {
+			return
+		}
+		m := c.ensureMessage("assistant", derefString(u.AgentThoughtChunk.MessageId))
+		c.appendTextPart(m, "reasoning", text)
+	case u.ToolCall != nil:
+		tc := *u.ToolCall
+		if existing := c.tools[tc.ToolCallId]; existing != nil {
+			existing.tool = tc
+			return
+		}
+		m := c.ensureMessage("assistant", "")
+		p := &replayPart{kind: "tool", tool: tc}
+		m.parts = append(m.parts, p)
+		if tc.ToolCallId != "" {
+			c.tools[tc.ToolCallId] = p
+		}
+	case u.ToolCallUpdate != nil:
+		upd := u.ToolCallUpdate
+		p := c.tools[upd.ToolCallId]
+		if p == nil {
+			m := c.ensureMessage("assistant", "")
+			p = &replayPart{kind: "tool", tool: acp.SessionUpdateToolCall{ToolCallId: upd.ToolCallId}}
+			m.parts = append(m.parts, p)
+			if upd.ToolCallId != "" {
+				c.tools[upd.ToolCallId] = p
+			}
+		}
+		MergeToolCall(&p.tool, upd)
+	case u.SessionInfoUpdate != nil:
+		if u.SessionInfoUpdate.Title != nil && *u.SessionInfoUpdate.Title != "" {
+			c.title = *u.SessionInfoUpdate.Title
+		}
+		if u.SessionInfoUpdate.UpdatedAt != nil && *u.SessionInfoUpdate.UpdatedAt != "" {
+			if ts, ok := parseACPTime(*u.SessionInfoUpdate.UpdatedAt); ok {
+				c.updatedAt = ts
+			}
+		}
+	}
+}
+
+func (c *ReplayConverter) ensureMessage(role, streamID string) *replayMessage {
+	if n := len(c.messages); n > 0 {
+		last := c.messages[n-1]
+		if last.role == role && (streamID == "" || last.streamID == "" || last.streamID == streamID) {
+			if last.streamID == "" {
+				last.streamID = streamID
+			}
+			return last
+		}
+	}
+	m := &replayMessage{role: role, streamID: streamID}
+	c.messages = append(c.messages, m)
+	return m
+}
+
+func (c *ReplayConverter) appendTextPart(m *replayMessage, kind, text string) {
+	if n := len(m.parts); n > 0 && m.parts[n-1].kind == kind {
+		m.parts[n-1].text.WriteString(text)
+		return
+	}
+	p := &replayPart{kind: kind}
+	p.text.WriteString(text)
+	m.parts = append(m.parts, p)
+}
+
+// Build materializes the replayed updates into canonical v1 messages and parts,
+// along with any updated title or timestamp reported via SessionInfoUpdate.
+func (c *ReplayConverter) Build() ([]db.Message, []db.Part, string, int64) {
+	base := c.baseTime
+	if base <= 0 && c.updatedAt > 0 {
+		base = c.updatedAt
+	}
+	if base <= 0 {
+		base = time.Now().UnixMilli()
+	}
+	// Space synthetic timestamps monotonically up to base so ordering is stable
+	// and never exceeds the session's last updated time.
+	start := base - int64(len(c.messages))
+	if start < 1 {
+		start = 1
+	}
+	messages := make([]db.Message, 0, len(c.messages))
+	parts := make([]db.Part, 0, len(c.messages)*2)
+	for i, m := range c.messages {
+		ts := start + int64(i)
+		msgID := fmt.Sprintf("%s:acp:%d", c.sessionID, i)
+		builtParts := make([]db.Part, 0, len(m.parts))
+		textCount, reasonCount := 0, 0
+		for j, p := range m.parts {
+			switch p.kind {
+			case "text":
+				text := p.text.String()
+				if m.role == "user" {
+					text = unwrapUserRequest(text)
+				}
+				if text == "" {
+					continue
+				}
+				partID := msgID + ":text"
+				if textCount > 0 {
+					partID = fmt.Sprintf("%s:text:%d", msgID, textCount)
+				}
+				textCount++
+				data, err := json.Marshal(map[string]any{"type": "text", "text": text})
+				if err != nil {
+					continue
+				}
+				builtParts = append(builtParts, db.Part{ID: partID, MessageID: msgID, SessionID: c.sessionID, TimeCreated: ts, Data: data})
+			case "reasoning":
+				text := p.text.String()
+				if strings.TrimSpace(text) == "" {
+					continue
+				}
+				partID := msgID + ":reasoning"
+				if reasonCount > 0 {
+					partID = fmt.Sprintf("%s:reasoning:%d", msgID, reasonCount)
+				}
+				reasonCount++
+				data, err := json.Marshal(map[string]any{"type": "reasoning", "text": text, "time": map[string]any{"start": ts, "end": ts}})
+				if err != nil {
+					continue
+				}
+				builtParts = append(builtParts, db.Part{ID: partID, MessageID: msgID, SessionID: c.sessionID, TimeCreated: ts, Data: data})
+			case "tool":
+				callID := string(p.tool.ToolCallId)
+				if callID == "" {
+					callID = fmt.Sprintf("%s:tool:%d", msgID, j)
+				}
+				partID := fmt.Sprintf("%s:tool:%s", msgID, callID)
+				data, err := json.Marshal(ToolCallPart(p.tool, callID, ts))
+				if err != nil {
+					continue
+				}
+				builtParts = append(builtParts, db.Part{ID: partID, MessageID: msgID, SessionID: c.sessionID, TimeCreated: ts, Data: data})
+			}
+		}
+		if len(builtParts) == 0 {
+			continue
+		}
+		md := db.MessageData{Role: m.role, Time: &db.TimeInfo{Created: ts}}
+		if m.role == "assistant" {
+			md.Time.Completed = ts
+			md.Finish = "stop"
+		}
+		msgData, err := json.Marshal(md)
+		if err != nil {
+			continue
+		}
+		messages = append(messages, db.Message{ID: msgID, SessionID: c.sessionID, TimeCreated: ts, Data: msgData})
+		parts = append(parts, builtParts...)
+	}
+	return messages, parts, c.title, c.updatedAt
+}
+
+// MergeToolCall applies an ACP SessionToolCallUpdate to tool in place.
+func MergeToolCall(tool *acp.SessionUpdateToolCall, update *acp.SessionToolCallUpdate) {
+	if update.Title != nil {
+		tool.Title = *update.Title
+	}
+	if update.Kind != nil {
+		tool.Kind = *update.Kind
+	}
+	if update.Status != nil {
+		tool.Status = *update.Status
+	}
+	if update.RawInput != nil {
+		tool.RawInput = update.RawInput
+	}
+	if update.RawOutput != nil {
+		tool.RawOutput = update.RawOutput
+	}
+	if update.Content != nil {
+		tool.Content = update.Content
+	}
+	if update.Locations != nil {
+		tool.Locations = update.Locations
+	}
+}
+
+// ToolCallPart converts an ACP tool call into Ocman's v1 tool part payload.
+func ToolCallPart(tool acp.SessionUpdateToolCall, callID string, ts int64) map[string]any {
+	name := mapToolKind(tool.Kind)
+	input := normalizeToolInput(tool.RawInput, tool.Locations)
+	output := extractToolOutput(tool.Content, tool.RawOutput)
+	title := tool.Title
+	state := map[string]any{
+		"input":    input,
+		"title":    title,
+		"metadata": map[string]any{},
+		"time":     map[string]any{"start": ts},
+	}
+	switch tool.Status {
+	case acp.ToolCallStatusCompleted:
+		state["status"] = "completed"
+		state["output"] = output
+		state["metadata"].(map[string]any)["output"] = output
+		state["time"].(map[string]any)["end"] = ts
+	case acp.ToolCallStatusFailed:
+		state["status"] = "error"
+		state["error"] = output
+		state["time"].(map[string]any)["end"] = ts
+	default:
+		state["status"] = "running"
+		if output != "" {
+			state["output"] = output
+		}
+	}
+	return map[string]any{
+		"type":   "tool",
+		"tool":   name,
+		"callID": callID,
+		"state":  state,
+	}
+}
+
+func mapToolKind(kind acp.ToolKind) string {
+	switch kind {
+	case acp.ToolKindRead:
+		return "read"
+	case acp.ToolKindEdit:
+		return "edit"
+	case acp.ToolKindExecute:
+		return "bash"
+	case acp.ToolKindSearch:
+		return "grep"
+	case acp.ToolKindFetch:
+		return "webfetch"
+	case acp.ToolKindDelete, acp.ToolKindMove, acp.ToolKindThink, acp.ToolKindSwitchMode, acp.ToolKindOther:
+		return string(kind)
+	default:
+		if kind != "" {
+			return string(kind)
+		}
+		return "tool"
+	}
+}
+
+func normalizeToolInput(raw any, locations []acp.ToolCallLocation) map[string]any {
+	out := map[string]any{}
+	if m, ok := raw.(map[string]any); ok {
+		for k, v := range m {
+			out[k] = decodeMaybeJSON(v)
+		}
+	} else if raw != nil {
+		out["input"] = decodeMaybeJSON(raw)
+	}
+	if _, ok := out["filePath"]; !ok {
+		for _, key := range []string{"file_path", "Path", "path"} {
+			if v, exists := out[key]; exists {
+				out["filePath"] = v
+				break
+			}
+		}
+	}
+	if _, ok := out["filePath"]; !ok && len(locations) > 0 && locations[0].Path != "" {
+		out["filePath"] = locations[0].Path
+	}
+	if _, ok := out["command"]; !ok {
+		if v, exists := out["CommandLine"]; exists {
+			out["command"] = v
+		}
+	}
+	if _, ok := out["description"]; !ok {
+		if v, exists := out["toolSummary"]; exists {
+			out["description"] = v
+		}
+	}
+	return out
+}
+
+func decodeMaybeJSON(v any) any {
+	s, ok := v.(string)
+	if !ok || len(s) == 0 {
+		return v
+	}
+	var decoded any
+	if err := json.Unmarshal([]byte(s), &decoded); err == nil {
+		return decoded
+	}
+	return v
+}
+
+func extractToolOutput(contents []acp.ToolCallContent, rawOutput any) string {
+	var parts []string
+	for _, item := range contents {
+		switch {
+		case item.Content != nil:
+			if t := contentBlockText(item.Content.Content); t != "" {
+				parts = append(parts, t)
+			}
+		case item.Diff != nil:
+			if item.Diff.Path != "" {
+				parts = append(parts, item.Diff.Path)
+			}
+		}
+	}
+	if len(parts) > 0 {
+		return strings.Join(parts, "\n")
+	}
+	switch v := rawOutput.(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	default:
+		if data, err := json.Marshal(v); err == nil {
+			return string(data)
+		}
+		return ""
+	}
+}
+
+func contentBlockText(b acp.ContentBlock) string {
+	if b.Text != nil {
+		return b.Text.Text
+	}
+	return ""
+}
+
+func unwrapUserRequest(text string) string {
+	if body, ok := strings.CutPrefix(text, "<USER_REQUEST>\n"); ok {
+		if end := strings.LastIndex(body, "\n</USER_REQUEST>"); end >= 0 {
+			return body[:end]
+		}
+	}
+	return text
+}
+
+func derefString(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+func parseACPTime(raw string) (int64, bool) {
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04:05Z07:00"} {
+		if ts, err := time.Parse(layout, raw); err == nil {
+			if ts.IsZero() {
+				return 0, false
+			}
+			return ts.UnixMilli(), true
+		}
+	}
+	return 0, false
+}

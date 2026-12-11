@@ -17,9 +17,17 @@ must be supplied on the owning machine through the child environment.
 - `Start` launches one process, negotiates ACP v1 and exposes its handshake through
   `Info`. A failed handshake closes the pipes and reaps the child. The start
   context controls only initialization; the supervisor must call `Close`.
-- `NewSession`, `LoadSession` and `ResumeSession` preserve native session IDs and
-  require absolute working directories. Load and resume are capability-gated.
-  Load replays history; resume does not. There is no implicit substitution.
+- `NewSession`, `LoadSession`, `ResumeSession`, `ListSessions` and `CloseSession`
+  preserve native session IDs and require absolute working directories. Load,
+  resume, list and close are capability-gated. Load replays history; resume does
+  not. There is no implicit substitution.
+- `HistoryReader` provides a reusable `platforms.HistoryReader` for ACP agents
+  that support `session/list` and `session/load` (releasing sessions via
+  `session/close` and reaping idle reader processes). It is driven only by
+  Ocman's periodic conversation importer (`internal/conversationingest`) so the
+  UI always reads from Ocman's canonical database. `ReplayConverter` folds
+  replayed `UserMessageChunk`, `AgentMessageChunk`, `AgentThoughtChunk`,
+  `ToolCall` and `ToolCallUpdate` notifications into v1 messages and parts.
 - An update that cannot be recorded fails every operation active on its
   session, including a load replaying history. A failure while no operation
   runs fails the session's next operation; it is never silently discarded.

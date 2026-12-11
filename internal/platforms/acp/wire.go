@@ -147,6 +147,14 @@ func (w *wire) ResumeSession(ctx context.Context, p acp.ResumeSessionRequest) (a
 	return acp.SendRequest[acp.ResumeSessionResponse](w.conn, ctx, acp.AgentMethodSessionResume, p)
 }
 
+func (w *wire) ListSessions(ctx context.Context, p acp.ListSessionsRequest) (acp.ListSessionsResponse, error) {
+	return acp.SendRequest[acp.ListSessionsResponse](w.conn, ctx, acp.AgentMethodSessionList, p)
+}
+
+func (w *wire) CloseSession(ctx context.Context, p acp.CloseSessionRequest) (acp.CloseSessionResponse, error) {
+	return acp.SendRequest[acp.CloseSessionResponse](w.conn, ctx, acp.AgentMethodSessionClose, p)
+}
+
 func (w *wire) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptResponse, error) {
 	result, err := acp.SendRequest[acp.PromptResponse](w.conn, ctx, acp.AgentMethodSessionPrompt, p)
 	if err != nil && ctx.Err() != nil {
