@@ -92,6 +92,34 @@ func bindTestConversation(t *testing.T, p *Platform) {
 	}
 }
 
+func TestLiveDirectoryCatalog(t *testing.T) {
+	ro, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	roCat, err := ro.LiveDirectoryCatalog(t.Context(), platforms.DirectoryCatalogRequest{})
+	if err != nil || roCat == nil || roCat.LiveConnection || roCat.Models == nil || len(roCat.Models.Models) != 0 {
+		t.Fatalf("read-only catalog = %+v, %v", roCat, err)
+	}
+
+	p, _ := newTestPlatform(t)
+	cli := filepath.Join(t.TempDir(), "fake-agy")
+	testutil.WriteScript(t, cli, "#!/bin/sh\n[ \"$1\" = models ] || exit 2\nprintf 'gemini-4-neon-high  Gemini 4 Neon (High)\\n'\n")
+	p.runtime.cli = cli
+
+	cat, err := p.LiveDirectoryCatalog(t.Context(), platforms.DirectoryCatalogRequest{Directory: "/workspace"})
+	if err != nil || cat == nil || !cat.LiveConnection || cat.Models == nil || !cat.Models.HasProviders || len(cat.Models.Models) != 1 {
+		t.Fatalf("managed catalog = %+v, %v", cat, err)
+	}
+	if cat.Models.Models[0].Provider != "antigravity" || cat.Models.Models[0].Model != "gemini-4-neon-high" || cat.Models.Models[0].ModelName != "Gemini 4 Neon (High)" {
+		t.Fatalf("model = %+v", cat.Models.Models[0])
+	}
+	if p.current() != nil {
+		t.Fatal("LiveDirectoryCatalog launched a supervisor")
+	}
+}
+
 func TestManagedHistoryKeepsStandaloneSessionsReadOnly(t *testing.T) {
 	p, external := newTestPlatform(t)
 	ctx := t.Context()

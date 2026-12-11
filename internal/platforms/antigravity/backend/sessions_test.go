@@ -40,11 +40,6 @@ func TestRuntimeInventoryAndControlRequests(t *testing.T) {
 			t.Fatalf("%s: unmatched inventory = %+v", query, rows)
 		}
 	}
-	var catalog platforms.DirectoryCatalog
-	call(t, b, http.MethodGet, "/catalog", "", 200, &catalog)
-	if !catalog.LiveConnection {
-		t.Fatalf("catalog = %+v", catalog)
-	}
 
 	path := "/sessions/" + fakeID
 	for _, tc := range []struct {
@@ -102,7 +97,7 @@ func TestAllocationFailureDistinguishesSafeRetry(t *testing.T) {
 	}{
 		{"malformed request", `{`, 400},
 		{"relative workspace", `{"Directory":"relative"}`, 400},
-		{"unsupported model selection", `{"Creation":{"Model":"explicit"}}`, 501},
+		{"unsupported reasoning selection", `{"Creation":{"Reasoning":"high"}}`, 501},
 		{"missing binary", `{}`, 500},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

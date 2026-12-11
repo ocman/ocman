@@ -46,6 +46,7 @@ type backend struct {
 	work     sync.WaitGroup
 	sessions map[string]*session
 	prompts  map[string]*interaction
+	catalog  ModelCatalog
 }
 
 type session struct {

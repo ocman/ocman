@@ -1,0 +1,187 @@
+package backend
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/platforms"
+)
+
+func TestParseModels(t *testing.T) {
+	raw := []byte("\n" +
+		"gemini-4-neon-high             Gemini 4 Neon (High)\n" +
+		"gemini-4-neon-high             Duplicate Ignored\n" +
+		"bare-model\n" +
+		"bad\x1b[31m-line                Control Char Ignored\n" +
+		"claude-sonnet-5-5-medium       Claude Sonnet 5.5 (Medium)\n")
+	got := ParseModels(raw)
+	if len(got) != 3 {
+		t.Fatalf("len(ParseModels) = %d, want 3: %+v", len(got), got)
+	}
+	want := []struct{ id, name string }{
+		{"gemini-4-neon-high", "Gemini 4 Neon (High)"},
+		{"bare-model", "bare-model"},
+		{"claude-sonnet-5-5-medium", "Claude Sonnet 5.5 (Medium)"},
+	}
+	for i, w := range want {
+		if got[i].Provider != ModelProvider || got[i].ProviderName != ModelProviderName ||
+			got[i].Model != w.id || got[i].ModelName != w.name || !got[i].IsAvailable {
+			t.Errorf("model[%d] = %+v, want id=%q name=%q", i, got[i], w.id, w.name)
+		}
+	}
+}
+
+func TestModelCatalogCachingAndErrors(t *testing.T) {
+	var calls atomic.Int32
+	failNext := atomic.Bool{}
+	failNext.Store(true)
+	cat := &ModelCatalog{
+		list: func(_ context.Context, cli string) ([]byte, error) {
+			calls.Add(1)
+			if failNext.Load() {
+				return nil, errors.New("not signed in")
+			}
+			return []byte(cli + "-model  Display Name\n"), nil
+		},
+	}
+
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := cat.DirectoryCatalog(canceled, "agy"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled ctx err = %v, want context.Canceled", err)
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("canceled call invoked list %d times", calls.Load())
+	}
+
+	if _, err := cat.DirectoryCatalog(t.Context(), "agy"); err == nil {
+		t.Fatal("expected error on failing list")
+	}
+	failNext.Store(false)
+
+	got, err := cat.DirectoryCatalog(t.Context(), "agy")
+	if err != nil || got == nil || !got.LiveConnection || got.Models == nil || !got.Models.HasProviders || len(got.Models.Models) != 1 {
+		t.Fatalf("DirectoryCatalog = %+v, %v", got, err)
+	}
+	if got.Models.Models[0].Model != "agy-model" {
+		t.Fatalf("model = %+v", got.Models.Models[0])
+	}
+	// Cached hit should not invoke list again.
+	if _, err := cat.DirectoryCatalog(t.Context(), "agy"); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("calls = %d, want 2 (1 failed + 1 cached)", calls.Load())
+	}
+	// Changing CLI path invalidates cache.
+	got2, err := cat.DirectoryCatalog(t.Context(), "agy-other")
+	if err != nil || got2.Models.Models[0].Model != "agy-other-model" {
+		t.Fatalf("other cli = %+v, %v", got2, err)
+	}
+	if calls.Load() != 3 {
+		t.Fatalf("calls = %d, want 3", calls.Load())
+	}
+}
+
+func TestModelCatalogSingleflightCancellationIsolation(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var calls atomic.Int32
+	cat := &ModelCatalog{
+		list: func(ctx context.Context, _ string) ([]byte, error) {
+			calls.Add(1)
+			close(started)
+			select {
+			case <-release:
+				return []byte("gemini-4-neon-medium  Gemini 4 Neon (Medium)\n"), nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		},
+	}
+
+	ctxA, cancelA := context.WithCancel(t.Context())
+	var wg sync.WaitGroup
+	var errA, errB error
+	var gotB *platforms.DirectoryCatalog
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		_, errA = cat.DirectoryCatalog(ctxA, "agy")
+	}()
+	<-started
+	go func() {
+		defer wg.Done()
+		gotB, errB = cat.DirectoryCatalog(t.Context(), "agy")
+	}()
+	// Wait briefly so caller B joins the singleflight before caller A cancels.
+	time.Sleep(20 * time.Millisecond)
+	cancelA()
+	close(release)
+	wg.Wait()
+
+	if !errors.Is(errA, context.Canceled) {
+		t.Fatalf("caller A err = %v, want context.Canceled", errA)
+	}
+	if errB != nil || gotB == nil || len(gotB.Models.Models) != 1 {
+		t.Fatalf("caller B = %+v, %v", gotB, errB)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("calls = %d, want 1", calls.Load())
+	}
+}
+
+func TestBackendCatalogEndpoint(t *testing.T) {
+	opts := testOptions(t)
+	installFakeAgent(t, opts)
+	b, stop := testBackend(t, opts)
+	defer stop()
+
+	t.Setenv("OCMAN_FAKE_AGY_MODELS_ERROR", "1")
+	call(t, b, http.MethodGet, "/catalog", "", 500, nil)
+
+	t.Setenv("OCMAN_FAKE_AGY_MODELS_ERROR", "0")
+	var cat platforms.DirectoryCatalog
+	call(t, b, http.MethodGet, "/catalog", "", 200, &cat)
+	if !cat.LiveConnection || cat.Models == nil || !cat.Models.HasProviders || len(cat.Models.Models) != 2 {
+		t.Fatalf("catalog = %+v", cat)
+	}
+	if cat.Models.Models[0].Model != "gemini-4-neon-high" || cat.Models.Models[1].Model != "claude-sonnet-5-5-medium" {
+		t.Fatalf("models = %+v", cat.Models.Models)
+	}
+}
+
+func TestModelSelectionOnCreateAndSend(t *testing.T) {
+	opts := testOptions(t)
+	installFakeAgent(t, opts)
+	b, stop := testBackend(t, opts)
+	defer stop()
+
+	var created platforms.CreateSessionResponse
+	call(t, b, http.MethodPost, "/sessions", `{"Creation":{"Model":"antigravity/gemini-4-neon-high"}}`, 200, &created)
+	if created.ID != fakeID {
+		t.Fatalf("created = %+v", created)
+	}
+	selected, err := os.ReadFile(filepath.Join(opts.Dir, "selected-model"))
+	if err != nil || string(selected) != "gemini-4-neon-high" {
+		t.Fatalf("selected-model after create = %q, %v", selected, err)
+	}
+
+	path := "/sessions/" + fakeID
+	call(t, b, http.MethodPost, path+"/send", `{"Message":"hello","Model":"antigravity/claude-sonnet-5-5-medium"}`, 204, nil)
+	waitStatus(t, b, db.StatusDone)
+	selected, err = os.ReadFile(filepath.Join(opts.Dir, "selected-model"))
+	if err != nil || string(selected) != "claude-sonnet-5-5-medium" {
+		t.Fatalf("selected-model after send = %q, %v", selected, err)
+	}
+
+	call(t, b, http.MethodPost, path+"/send", `{"Message":"fail model","Model":"bad-model"}`, 500, nil)
+}

@@ -133,7 +133,7 @@ func (b *backend) create(ctx context.Context, req platforms.CreateSessionRequest
 	if !filepath.IsAbs(dir) {
 		return nil, errors.Join(platforms.ErrCreationRejected, badRequest("workspace must be absolute"))
 	}
-	if req.Creation != nil && (req.Creation.Model != "" || req.Creation.Reasoning != "") {
+	if req.Creation != nil && req.Creation.Reasoning != "" {
 		return nil, errors.Join(platforms.ErrCreationRejected, platforms.ErrUnsupported)
 	}
 	s := &session{dir: filepath.Clean(dir), created: time.Now().UnixMilli(), status: db.StatusDone, fresh: true}
@@ -154,6 +154,11 @@ func (b *backend) create(ctx context.Context, req platforms.CreateSessionRequest
 	id := string(response.SessionId)
 	if !validID(id) {
 		return nil, errors.New("invalid native conversation ID returned by Antigravity")
+	}
+	if req.Creation != nil {
+		if err := configureModel(ctx, client, id, req.Creation.Model); err != nil {
+			return nil, err
+		}
 	}
 	s.client, s.used = client, time.Now()
 	b.mu.Lock()
@@ -230,7 +235,7 @@ func (b *backend) route(ctx context.Context, r *http.Request) (any, error) {
 			return b.inventory(r.URL.Query().Get("directory")), nil
 		}
 	case "GET /catalog":
-		return platforms.DirectoryCatalog{LiveConnection: true}, nil
+		return b.catalog.DirectoryCatalog(ctx, b.opts.CLI)
 	case "GET /permissions", "GET /questions":
 		return b.pending(r.URL.Query().Get("sessionID"), r.URL.Path == "/questions"), nil
 	case "POST /sessions":

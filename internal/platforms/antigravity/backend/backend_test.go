@@ -61,6 +61,18 @@ func TestFakeAgent(t *testing.T) {
 				}
 			}
 			return map[string]string{"sessionId": fakeID}, nil
+		case "session/set_config_option":
+			var p acp.SetSessionConfigOptionRequest
+			if json.Unmarshal(raw, &p) != nil || p.ValueId == nil || string(p.ValueId.SessionId) != fakeID || string(p.ValueId.ConfigId) != "model" {
+				return nil, acp.NewInvalidParams(nil)
+			}
+			if string(p.ValueId.Value) == "bad-model" {
+				return nil, acp.NewInternalError(nil)
+			}
+			if err := os.WriteFile("selected-model", []byte(p.ValueId.Value), 0600); err != nil {
+				return nil, acp.NewInternalError(nil)
+			}
+			return acp.SetSessionConfigOptionResponse{}, nil
 		case "session/cancel":
 			cancelTurn <- struct{}{}
 			return nil, nil
@@ -138,9 +150,15 @@ func installFakeAgent(t *testing.T, opts Options) {
 	t.Setenv("OCMAN_FAKE_AGY", "1")
 	t.Setenv("OCMAN_FAKE_AGY_LOAD_ONLY", "0")
 	t.Setenv("OCMAN_FAKE_AGY_ALLOCATION", "")
+	t.Setenv("OCMAN_FAKE_AGY_MODELS_ERROR", "0")
 	t.Setenv("OCMAN_FAKE_EXE", os.Args[0])
 	t.Setenv("OCMAN_FAKE_CONFIG", filepath.Dir(opts.Root))
 	if err := os.WriteFile(opts.CLI, []byte(`#!/bin/sh
+if [ "$#" = 1 ] && [ "$1" = models ]; then
+  [ "$OCMAN_FAKE_AGY_MODELS_ERROR" = 1 ] && exit 1
+  printf 'gemini-4-neon-high             Gemini 4 Neon (High)\nclaude-sonnet-5-5-medium       Claude Sonnet 5.5 (Medium)\n'
+  exit 0
+fi
 [ "$#" = 5 ] && [ "$1" = acp ] && [ "$2" = --gemini-dir ] && [ "$3" = "$OCMAN_FAKE_CONFIG" ] && [ "$4" = --app-data-dir ] && [ "$5" = managed ] || exit 3
 exec "$OCMAN_FAKE_EXE" -test.run '^TestFakeAgent$'
 `), 0700); err != nil {

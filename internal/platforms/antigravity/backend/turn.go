@@ -76,7 +76,7 @@ func (b *backend) sweepRetainedEvery(ctx context.Context, period time.Duration) 
 }
 
 func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessageRequest) error {
-	if req.Delivery != "" || len(req.Images) != 0 || req.Model != "" || req.Reasoning != "" || strings.HasPrefix(strings.TrimSpace(req.Message), "!") {
+	if req.Delivery != "" || len(req.Images) != 0 || req.Reasoning != "" || strings.HasPrefix(strings.TrimSpace(req.Message), "!") {
 		return platforms.ErrUnsupported
 	}
 	if strings.TrimSpace(req.Message) == "" {
@@ -120,6 +120,9 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	}
 	c, err := b.ensureClient(ctx, s)
 	if err != nil {
+		return err
+	}
+	if err := configureModel(ctx, c, s.id, req.Model); err != nil {
 		return err
 	}
 	// An unknown baseline is not an empty history. Admit such a turn only

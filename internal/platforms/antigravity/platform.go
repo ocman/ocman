@@ -24,6 +24,7 @@ type Platform struct {
 	external *antigravityhistory.Index
 	owned    *antigravityhistory.Index
 	runtime  *runtime
+	catalog  backend.ModelCatalog
 
 	// bindingWarned holds sessions whose unreadable binding was logged,
 	// until it reads again, so list refreshes don't repeat the warning.
@@ -35,10 +36,11 @@ type Platform struct {
 const maxBindingWarned = 1024
 
 var (
-	_ platforms.Integration         = (*Platform)(nil)
-	_ platforms.HistoryReader       = (*Platform)(nil)
-	_ platforms.LifecycleReader     = (*Platform)(nil)
-	_ platforms.SessionAccessReader = (*Platform)(nil)
+	_ platforms.Integration                = (*Platform)(nil)
+	_ platforms.HistoryReader              = (*Platform)(nil)
+	_ platforms.LifecycleReader            = (*Platform)(nil)
+	_ platforms.SessionAccessReader        = (*Platform)(nil)
+	_ platforms.LiveDirectoryCatalogReader = (*Platform)(nil)
 )
 
 func New(root string) (*Platform, error) {
@@ -71,6 +73,17 @@ func (p *Platform) Capabilities() platforms.Capabilities {
 	}
 	return platforms.Capabilities{Composer: true, Abort: true, RespondPermission: true,
 		RespondQuestion: true, Events: true, PermissionRules: true, ExactPatterns: true, PushPrompts: true}
+}
+
+func (p *Platform) LiveDirectoryCatalog(ctx context.Context, _ platforms.DirectoryCatalogRequest) (*platforms.DirectoryCatalog, error) {
+	if p.runtime == nil {
+		return &platforms.DirectoryCatalog{
+			Models:   &platforms.SessionModelsResponse{Models: []platforms.SessionModel{}},
+			Agents:   []platforms.AgentCatalogEntry{},
+			Commands: []platforms.SlashCommandEntry{},
+		}, nil
+	}
+	return p.catalog.DirectoryCatalog(ctx, p.runtime.cli)
 }
 
 func (p *Platform) Sessions(ctx context.Context, dir string, since int64) ([]db.Session, error) {
