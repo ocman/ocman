@@ -443,4 +443,21 @@ func TestLegacyStandaloneSeenFileFailsClosedAfterUpgrade(t *testing.T) {
 	if _, err := p.HistoryInventory(t.Context()); !errors.Is(err, platforms.ErrHistoryUnavailable) {
 		t.Fatalf("unmounted store after SQLite migration = %v, want ErrHistoryUnavailable", err)
 	}
+
+	// A non-ErrNotExist Lstat error (such as ENOTDIR when stateDir is unreadable
+	// as a directory) must fail closed even with no SQLite marker.
+	unmounted2 := filepath.Join(root, "unmounted-store-2")
+	p2, err := NewManaged(t.Context(), Config{Root: unmounted2, DataDir: root, State: storage, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p2.Close)
+	notDir := filepath.Join(root, "not-a-dir")
+	if err := os.WriteFile(notDir, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p2.runtime.stateDir = notDir
+	if _, err := p2.HistoryInventory(t.Context()); !errors.Is(err, platforms.ErrHistoryUnavailable) {
+		t.Fatalf("legacy marker lookup error = %v, want ErrHistoryUnavailable", err)
+	}
 }
