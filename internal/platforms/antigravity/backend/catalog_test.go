@@ -43,6 +43,17 @@ func TestParseModels(t *testing.T) {
 	}
 }
 
+// agy 1.5.25 separates the columns with a tab.
+func TestParseModelsTabSeparated(t *testing.T) {
+	got := ParseModels([]byte("gemini-4-neon-high\tGemini 4 Neon (High)\n" +
+		"claude-opus-5-5-low\tClaude Opus 5.5 (Low)\n" +
+		"bad\x1b[31m-line\tControl Char Ignored\n"))
+	if len(got) != 2 || got[0].Model != "gemini-4-neon-high" || got[0].ModelName != "Gemini 4 Neon (High)" ||
+		got[1].Model != "claude-opus-5-5-low" || got[1].ModelName != "Claude Opus 5.5 (Low)" {
+		t.Fatalf("ParseModels = %+v", got)
+	}
+}
+
 func TestModelCatalogCachingAndErrors(t *testing.T) {
 	var calls atomic.Int32
 	failNext := atomic.Bool{}

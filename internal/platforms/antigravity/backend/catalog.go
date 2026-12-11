@@ -103,7 +103,7 @@ func ParseModels(data []byte) []platforms.SessionModel {
 	models := []platforms.SessionModel{}
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.ContainsFunc(line, unicode.IsControl) {
+		if line == "" || strings.ContainsFunc(line, isUnsafeControl) {
 			continue
 		}
 		sep := strings.IndexFunc(line, unicode.IsSpace)
@@ -131,6 +131,9 @@ func ParseModels(data []byte) []platforms.SessionModel {
 	}
 	return models
 }
+
+// isUnsafeControl rejects escape sequences but allows the tab column separator.
+func isUnsafeControl(r rune) bool { return r != '\t' && unicode.IsControl(r) }
 
 func directoryCatalog(models []platforms.SessionModel) *platforms.DirectoryCatalog {
 	copied := make([]platforms.SessionModel, len(models))
