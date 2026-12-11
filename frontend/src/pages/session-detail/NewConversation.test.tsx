@@ -165,6 +165,39 @@ describe('NewConversation', () => {
     }
   });
 
+  it.each(['cnx_work', 'cnx_personal'])('restores a remembered model in a fresh draft only for its own account (%s)', async (account) => {
+    mocks.namedPlatforms = true;
+    queryClient.clear();
+    const accounts = ['work', 'personal'].map(name => ({ id: `cnx_${name}`, kind: 'codex', name, enabled: true, status: 'ready' }));
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ supported: true, connections: accounts })));
+    mocks.prepare.mockImplementation(async ({ platform }) => ({ platform, agents: [], commands: [], additionalModels: false,
+      defaultModel: 'codex:openai/default', models: { hasProviders: true, models: [
+        { platform: 'codex', provider: 'openai', model: 'default' }, { platform: 'codex', provider: 'openai', model: 'manual' },
+      ] } }));
+    const first = mount({ directory: '/repo', remoteId: 'machine', platform: 'r-machine:cnx_work' });
+    try {
+      await ready();
+      await waitFor(() => expect(composer.modelPicker?.tabs?.value).toBe('r-machine:cnx_work'));
+      act(() => composer.onModelChange!('cnx_work:openai/manual'));
+      first.unmount();
+
+      const platform = `r-machine:${account}`;
+      const fresh = mount({ directory: '/repo', remoteId: 'machine', platform, draftId: 'fresh-draft' });
+      try {
+        await ready();
+        await act(() => composer.onSend!('Use the remembered model if it belongs to this account'));
+        expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({ platform,
+          send: expect.objectContaining({ model: account === 'cnx_work' ? 'cnx_work:openai/manual' : 'codex:openai/default' }) }));
+      } finally {
+        fresh.unmount();
+      }
+    } finally {
+      first.unmount();
+      vi.unstubAllGlobals();
+      queryClient.clear();
+    }
+  });
+
   it.each([undefined, 'r-machine:cnx_work'])('uses the exact favorite route and respects a restored account (%s)', async (initial) => {
     mocks.namedPlatforms = true;
     queryClient.clear();

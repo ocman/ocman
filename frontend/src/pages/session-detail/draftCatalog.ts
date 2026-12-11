@@ -14,11 +14,22 @@ function eligibleDefault(catalog: DraftCatalog | undefined, model: string | unde
   return model && (!entry || defaultEligible(entry)) ? model : '';
 }
 
+function matchesRemembered(catalog: DraftCatalog | undefined, entry: SessionModelEntry, remembered: string): boolean {
+  const { platform: account, model } = splitModelRef(remembered);
+  const ref = modelRef(entry);
+  if (!account.startsWith('cnx_')) return ref === remembered;
+  // Named catalogs report native model refs, but only their exact prepared
+  // account can restore a pick saved under a connection ID.
+  if (!catalog || account !== basePlatform(catalog.platform)) return false;
+  const entryRef = splitModelRef(ref);
+  return entryRef.model === model && (!entryRef.platform.startsWith('cnx_') || entryRef.platform === account);
+}
+
 export function draftDefaultModel(catalog: DraftCatalog | undefined, remembered: string | undefined): string {
   const models = catalog?.models.models.filter(defaultEligible) ?? [];
   const providerDefault = models.find((entry) => entry.isProviderDefault);
   return eligibleDefault(catalog, catalog?.projectDefaultModel)
-    || (remembered && models.some((entry) => modelRef(entry) === remembered) ? remembered : '')
+    || (remembered && models.some((entry) => matchesRemembered(catalog, entry, remembered)) ? remembered : '')
     || eligibleDefault(catalog, catalog?.defaultModel)
     || (providerDefault ? modelRef(providerDefault) : '');
 }
