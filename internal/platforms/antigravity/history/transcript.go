@@ -126,12 +126,10 @@ func readTranscript(ctx context.Context, file *os.File, snapshot *db.HistorySnap
 			pending = pending[1:]
 			continue
 		}
-		pending = nil
-		added, err := appendStep(snapshot, step)
+		pending, err = appendStep(snapshot, step)
 		if err != nil {
 			return err
 		}
-		pending = added
 	}
 	if err := scanner.Err(); err != nil {
 		return indexError(err)
