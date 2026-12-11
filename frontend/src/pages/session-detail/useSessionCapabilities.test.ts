@@ -26,7 +26,7 @@ vi.mock('../../lib/api', () => ({
   api: {
     models: () => storeState.getModels(),
     agents: vi.fn().mockResolvedValue([{ name: 'build' }]),
-    sessionModels: vi.fn().mockResolvedValue({ models: [{ provider: 'p', model: 'm' }] }),
+    sessionModels: vi.fn().mockResolvedValue({ hasProviders: true, models: [{ provider: 'p', model: 'm' }] }),
     addFavorite: vi.fn().mockResolvedValue(undefined),
     removeFavorite: vi.fn().mockResolvedValue(undefined),
   },
@@ -74,6 +74,7 @@ describe('useSessionCapabilities.reloadCapabilities', () => {
 
   it('fetches models per session, reuses cached agents per [platform, directory], and reuses cached session-models on return', async () => {
     vi.mocked(api.sessionModels).mockClear();
+    vi.mocked(api.sessionModels).mockResolvedValueOnce({ hasProviders: false, models: [{ provider: 'p', model: 'm' }] });
     vi.mocked(api.agents).mockClear();
     const { rerender } = renderHook(
       (props: { id: string; live: boolean; loaded: boolean; dir?: string }) => useSessionCapabilities({
@@ -200,6 +201,29 @@ describe('useSessionCapabilities.reloadCapabilities', () => {
     });
     await waitFor(() => expect(result.current.modelEntries[0]?.isFavorite).toBe(true));
     expect(vi.mocked(api.sessionModels).mock.calls.filter((c) => c[0] === 'sess-b')).toHaveLength(2);
+  });
+
+  it('revalidates a live session historical fallback on refresh and does not overwrite newer shared catalogs on cache hit', async () => {
+    vi.mocked(api.sessionModels).mockClear();
+    vi.mocked(api.sessionModels)
+      .mockResolvedValueOnce({ hasProviders: false, models: [{ provider: 'hist', model: 'm1' }] })
+      .mockResolvedValueOnce({ hasProviders: true, models: [{ provider: 'live', model: 'm2', isAvailable: true }] });
+
+    const { result } = renderHook(() => useSessionCapabilities({
+      id: 'degraded-sess', platform: 'opencode', liveConnection: true, directory: '/degraded', sessionLoaded: true,
+    }));
+    await waitFor(() => expect(result.current.modelOptions).toEqual(['hist/m1']));
+
+    // A non-forced refresh on a live session with a historical-only fallback must
+    // still fetch fresh provider data rather than serving the degraded cache.
+    act(() => result.current.refreshModels());
+    await waitFor(() => expect(result.current.modelOptions).toEqual(['live/m2']));
+
+    // Returning to session A on a cache hit must not overwrite a newer shared
+    // directory catalog written afterwards.
+    writeModelCatalog('opencode', [{ provider: 'newer', model: 'm3', isAvailable: true }], '/degraded');
+    act(() => result.current.refreshModels());
+    expect(readModelCatalog('opencode', '/degraded')?.[0]?.model).toBe('m3');
   });
 
   it('drops the previous session catalog when the route changes before the next loads', async () => {

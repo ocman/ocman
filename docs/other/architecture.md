@@ -391,9 +391,13 @@ flowchart LR
   connection; the hub serves it only for its own installations.
   See [Plugins](../features/plugins.md) for installation and operations.
 - **Remote ocman instances.** The hub dials remotes over gRPC and re-exposes
-  their sessions and hosts transparently. Unary JSON operations share one
-  generic `Call` RPC dispatched by method name on the owner; typed RPCs remain
-  for the handshake, typed session reads and streams. The owning remote enriches session
+  their sessions and hosts transparently. `Hello` is always sent uncompressed
+  for mixed-version compatibility; remotes that advertise
+  `x-ocman-compress: gzip` in the `Hello` response header opt into gzip
+  compression for subsequent unary RPCs, while legacy peers remain uncompressed.
+  Unary JSON operations share one generic `Call` RPC dispatched by method name
+  on the owner; typed RPCs remain for the handshake, typed session reads and
+  streams. The owning remote enriches session
   detail with its persisted approvals and tees synthetic approval events into
   the gRPC event stream before the hub forwards them to the browser.
   Plugin catalog, management, health, actions and artifact reads use the same
@@ -1750,9 +1754,8 @@ flowchart TD
   `@pierre/diffs` in `DiffWorkerPoolProvider`, which initializes a shared
   two-worker ES module pool (`worker: { format: 'es' }` in `vite.config.ts`) so
   Shiki diff highlighting runs off the main thread while staying lazy-loaded
-  with the first diff chunk. In environments without `Worker` support (or if
-  worker initialization fails), rendering falls back cleanly to main-thread
-  highlighting.
+  with the first diff chunk. In environments without `Worker` support, rendering
+  falls back cleanly to main-thread highlighting.
 - **Shared query cache.** PR checks and review status use the application
   QueryClient for request deduplication, polling and last-reader cancellation.
   Inactive rows unsubscribe; poll deadlines survive viewport and tab changes.

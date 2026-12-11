@@ -45,7 +45,7 @@ func savedLinksRequested(q url.Values) bool {
 }
 
 func (m *Module) writeSavedLinks(w http.ResponseWriter, r *http.Request, t Target) {
-	links, err := m.links(r.Context(), t.Platform, t.SessionID)
+	links, err := m.readLinks(r.Context(), t.Platform, t.SessionID)
 	if err != nil {
 		http.Error(w, "Could not load linked PRs", http.StatusInternalServerError)
 		return
@@ -130,7 +130,7 @@ func (m *Module) refreshRemoteMetadata(ctx context.Context, links []Link, freshM
 }
 
 func (m *Module) sidebarLinksOperation(w http.ResponseWriter, r *http.Request, platform string) {
-	links, err := m.platformLinks(r.Context(), platform)
+	links, err := m.readPlatformLinks(r.Context(), platform)
 	if err != nil {
 		http.Error(w, "Could not read PR sidebar links", http.StatusInternalServerError)
 		return

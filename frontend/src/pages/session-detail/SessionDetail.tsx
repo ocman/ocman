@@ -984,13 +984,14 @@ export function SessionDetail({ id }: SessionDetailProps) {
                             judgeReasoning,
                             onEnableAutoApprove: () => autoApprove.setEnabled(true),
                           } : null}
-                          question={visibleQuestion && portAvailable && caps.respondQuestion ? {
-                            question: visibleQuestion,
+                          question={pendingQuestion && portAvailable && caps.respondQuestion ? {
+                            question: pendingQuestion,
                             onReply: handleQuestionReply,
                             onReject: handleQuestionReject,
                             disabled: answeringQuestion,
                             error: questionError,
                           } : null}
+                          questionHidden={visibleQuestion === null}
                         />
                       </ErrorBoundary>
                     </>

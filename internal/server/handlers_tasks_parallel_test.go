@@ -55,3 +55,27 @@ func TestHandleSessionTasks_FetchesTasksInParallel(t *testing.T) {
 		t.Fatalf("got %d tasks, want 2: %+v", len(body.Tasks), body.Tasks)
 	}
 }
+
+func TestHandleSessionTasks_PreservesEarlierHistoryErrorBeforeLaterIdentityError(t *testing.T) {
+	s, local, _ := identityHTTPFixture(t)
+	local.SessionFn = func(id string) (*platforms.SessionDetail, error) {
+		if id == "task-syncing" {
+			return nil, platforms.ErrHistoryUnavailable
+		}
+		return &platforms.SessionDetail{Session: &db.Session{ID: id}, Messages: []db.Message{}, Parts: []db.Part{}}, nil
+	}
+
+	// First task returns ErrHistoryUnavailable; second is an unknown canonical ID.
+	// Request-order precedence must surface the earlier history-unavailable error.
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/api/session/root/tasks?platform="+string(local.ID())+"&ids=task-syncing,ocm_00000000-0000-0000-0000-000000000000",
+		nil,
+	)
+	w := httptest.NewRecorder()
+	s.handleSessionTasks(w, req)
+
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503 (history unavailable): %s", w.Code, w.Body.String())
+	}
+}

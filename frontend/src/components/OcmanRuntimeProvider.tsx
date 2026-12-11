@@ -17,6 +17,7 @@ import { formatModelRef, isSessionRunning } from '../lib/sessionStatus';
 import { TurnSpeechContext, useTurnSpeech } from '../lib/turnSpeech';
 import { convertThreadMessage } from '../lib/threadMessageAdapter';
 import { ReadingWindowContext } from './assistant/readingWindowContext';
+import { LiveReasoningContext } from './assistant/liveReasoningContext';
 import type { PendingSend } from '../pages/session-detail/usePendingSend';
 import { A2UIActionContext } from '../lib/a2uiActionContext';
 import type { A2UIAction } from '../lib/a2ui';
@@ -195,7 +196,9 @@ export function OcmanRuntimeProvider({
             <AssistantRuntimeProvider runtime={runtime}>
               <TurnSpeechContext.Provider value={speech}>
                 <A2UIActionContext.Provider value={uiActions}>
-                  <ReadingWindowContext.Provider value={readingWindow}>{children}</ReadingWindowContext.Provider>
+                  <LiveReasoningContext.Provider value={true}>
+                    <ReadingWindowContext.Provider value={readingWindow}>{children}</ReadingWindowContext.Provider>
+                  </LiveReasoningContext.Provider>
                 </A2UIActionContext.Provider>
               </TurnSpeechContext.Provider>
             </AssistantRuntimeProvider>

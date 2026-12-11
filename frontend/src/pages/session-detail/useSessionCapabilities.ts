@@ -85,7 +85,7 @@ export function useSessionCapabilities({
   const [portAvailable, setPortAvailable] = useState(false);
   const {
     modelOptions, modelEntries, refreshModels, handleToggleFavorite,
-  } = useModelCatalog(id, platform, directory, sessionLoaded);
+  } = useModelCatalog(id, platform, directory, sessionLoaded, liveConnection);
   const [selectedModel, setSelectedModel] = useState('');
   const [selectedAgent, setSelectedAgent] = useState('');
   const [selectedReasoning, setSelectedReasoning] = useState('');

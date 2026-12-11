@@ -27,6 +27,7 @@ import { InlineVideo } from '../InlineVideo';
 import { isPlayableVideoSource, isVideoType } from '../../lib/videoSource';
 import { CopyButton } from '../CopyButton';
 import { hasUnclosedCodeFence, splitMarkdownBlocks } from './markdownBlocks';
+import { LiveReasoningContext } from './liveReasoningContext';
 import { formatSeconds } from '../../lib/format';
 import { lazyModule, useLazyModule } from '../../lib/lazyModule';
 import './Reasoning.css';
@@ -267,6 +268,7 @@ function ReasoningDuration({ startMs }: { startMs: number }) {
 }
 
 function MarkdownQuote({ children, node: _node, ...props }: ComponentProps<'blockquote'> & ExtraProps) {
+  const liveReasoning = useContext(LiveReasoningContext);
   const blocks: ReactNode[] = Children.toArray(children);
   const firstIndex = blocks.findIndex(child => isValidElement(child));
   const first = blocks[firstIndex];
@@ -277,7 +279,7 @@ function MarkdownQuote({ children, node: _node, ...props }: ComponentProps<'bloc
   }
   const lastIndex = blocks.findLastIndex(child => isValidElement(child));
   const tailText = nodeText(blocks[lastIndex]).trimEnd();
-  const liveMatch = tailText.match(/(?:^| )· @since:(\d+)$/);
+  const liveMatch = liveReasoning ? tailText.match(/(?:^| )· @since:(\d+)$/) : null;
   const staticDuration = liveMatch ? undefined : tailText.match(/(?:^| )· \d+(?:\.\d+)?[smhd](?: \d+[smhd])?$/)?.[0];
   const trailingToken = liveMatch?.[0] ?? staticDuration;
   if (trailingToken) blocks[lastIndex] = removeTrailingDuration(blocks[lastIndex], trailingToken);

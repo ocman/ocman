@@ -4,7 +4,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InboxResponse } from './api';
-import { resetInboxOptimistic, useInboxOptimisticState, useInboxPermissionError } from './inboxOptimistic';
+import {
+  inboxPermissionKey,
+  resetInboxOptimistic,
+  useInboxOptimisticState,
+  useInboxPermissionState,
+} from './inboxOptimistic';
 import { useInbox, useRespondInboxPermission } from './queries';
 
 const respondPermission = vi.fn();
@@ -73,7 +78,7 @@ describe('useRespondInboxPermission', () => {
     const { result } = renderHook(() => ({
       inbox: useInbox(),
       respond: useRespondInboxPermission(),
-      error: useInboxPermissionError('perm-1'),
+      permState: useInboxPermissionState(sampleInbox.items[0].permission!),
     }), { wrapper });
 
     let promise!: Promise<unknown>;
@@ -103,13 +108,24 @@ describe('useRespondInboxPermission', () => {
     // Item A reappears with its persisted error message AND item B stays pinned.
     expect(result.current.inbox.data?.items.map((i) => i.id)).toEqual(['i1', 'i2']);
     expect(result.current.inbox.data?.items.find((i) => i.id === 'i2')?.pinned).toBe(true);
-    expect(result.current.error).toBe('Could not send your response. Please try again.');
+    expect(result.current.permState.error).toBe('Could not send your response. Please try again.');
+    expect(result.current.permState.acknowledged).toBe(false);
   });
 
   it.each([
-    { name: 'omits the resolved row', fresh: { items: [sampleInbox.items[1]], unreadTotal: 1 }, wantIds: ['i2'] },
-    { name: 'still contains the row after a failed backend archive', fresh: sampleInbox, wantIds: ['i1', 'i2'] },
-  ])('retires the dismissal overlay after a fresh post-settlement read that $name', async ({ fresh, wantIds }) => {
+    {
+      name: 'omits the resolved row',
+      fresh: { items: [sampleInbox.items[1]], unreadTotal: 1 },
+      wantIds: ['i2'],
+      wantAcknowledged: false,
+    },
+    {
+      name: 'still contains the row after a failed backend archive',
+      fresh: sampleInbox,
+      wantIds: ['i1', 'i2'],
+      wantAcknowledged: true,
+    },
+  ])('retires dismissal and tracks acknowledged state after a fresh post-settlement read that $name', async ({ fresh, wantIds, wantAcknowledged }) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
     client.setQueryData(['inbox'], sampleInbox);
     respondPermission.mockResolvedValueOnce(undefined);
@@ -122,6 +138,7 @@ describe('useRespondInboxPermission', () => {
       inbox: useInbox(),
       respond: useRespondInboxPermission(),
       optimistic: useInboxOptimisticState(),
+      permState: useInboxPermissionState(sampleInbox.items[0].permission!),
     }), { wrapper });
 
     await act(async () => {
@@ -133,6 +150,7 @@ describe('useRespondInboxPermission', () => {
 
     await waitFor(() => expect(result.current.optimistic.dismissed.size).toBe(0));
     expect(result.current.inbox.data?.items.map((i) => i.id)).toEqual(wantIds);
+    expect(result.current.permState.acknowledged).toBe(wantAcknowledged);
   });
 
   it('keeps an acknowledged permission hidden while post-settlement inbox refresh fails', async () => {
@@ -157,9 +175,8 @@ describe('useRespondInboxPermission', () => {
       });
     });
 
-    // Even after the failed refresh settles, the acknowledged permission stays
-    // masked so stale pre-reply controls are not re-exposed.
-    expect(result.current.optimistic.dismissed.get('perm-1')?.status).toBe('settled');
+    const key = inboxPermissionKey(sampleInbox.items[0].permission!);
+    expect(result.current.optimistic.dismissed.get(key)?.status).toBe('settled');
     expect(result.current.inbox.data?.items.map((i) => i.id)).toEqual(['i2']);
   });
 });

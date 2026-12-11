@@ -68,7 +68,7 @@ export function ActivityMessage({ slice, components, decorations, actions }: {
       {...(inline ? { 'data-message-id': message.id } : { 'data-activity-message-id': message.id })}>
       <div className="oc-msg-body oc-md">
         {wholeWork ? <ExplorationContent components={components} /> : <>
-          {parts.text[slice] && <MarkdownText text={parts.text[slice]} />}
+          {parts.text[slice] && <MarkdownText text={parts.text[slice]} status={message.status} />}
           {indices.map((index) => <MessagePrimitive.PartByIndex key={index} index={index} components={components} />)}
         </>}
       </div>

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { InboxResponse } from './api';
+import type { InboxItem, InboxResponse } from './api';
 
 interface DismissalEntry {
   status: 'pending' | 'settled';
@@ -8,11 +8,17 @@ interface DismissalEntry {
 
 interface InboxOptimisticSnapshot {
   dismissed: ReadonlyMap<string, DismissalEntry>;
+  acknowledged: ReadonlySet<string>;
   errors: Readonly<Record<string, string>>;
+}
+
+export function inboxPermissionKey(permission: Pick<NonNullable<InboxItem['permission']>, 'platform' | 'sessionId' | 'permissionId'>): string {
+  return `${permission.platform}:${permission.sessionId}:${permission.permissionId}`;
 }
 
 let snapshot: InboxOptimisticSnapshot = {
   dismissed: new Map(),
+  acknowledged: new Set(),
   errors: {},
 };
 
@@ -31,51 +37,73 @@ function getSnapshot() {
   return snapshot;
 }
 
-export function dismissInboxPermission(permissionId: string): void {
+export function dismissInboxPermission(key: string): void {
   const nextDismissed = new Map(snapshot.dismissed);
-  nextDismissed.set(permissionId, { status: 'pending' });
+  nextDismissed.set(key, { status: 'pending' });
   const nextErrors = { ...snapshot.errors };
-  delete nextErrors[permissionId];
-  snapshot = { dismissed: nextDismissed, errors: nextErrors };
+  delete nextErrors[key];
+  snapshot = { ...snapshot, dismissed: nextDismissed, errors: nextErrors };
   emit();
 }
 
-export function settleInboxPermission(permissionId: string): void {
-  const existing = snapshot.dismissed.get(permissionId);
+export function settleInboxPermission(key: string): void {
+  const existing = snapshot.dismissed.get(key);
   if (!existing) return;
   const settledAt = Date.now();
   const nextDismissed = new Map(snapshot.dismissed);
-  nextDismissed.set(permissionId, { status: 'settled', settledAt });
-  snapshot = { ...snapshot, dismissed: nextDismissed };
+  nextDismissed.set(key, { status: 'settled', settledAt });
+  const nextAcknowledged = new Set(snapshot.acknowledged);
+  nextAcknowledged.add(key);
+  snapshot = { ...snapshot, dismissed: nextDismissed, acknowledged: nextAcknowledged };
   emit();
 }
 
-export function retireSettledInboxPermissions(fetchStartedAt: number): void {
+export function retireSettledInboxPermissions(fetchStartedAt: number, freshItems: InboxItem[]): void {
+  const presentKeys = new Set<string>();
+  for (const item of freshItems) {
+    if (item.permission) presentKeys.add(inboxPermissionKey(item.permission));
+  }
+
   let changed = false;
   const nextDismissed = new Map(snapshot.dismissed);
-  for (const [id, entry] of snapshot.dismissed) {
+  const nextAcknowledged = new Set(snapshot.acknowledged);
+
+  for (const [key, entry] of snapshot.dismissed) {
     if (entry.status === 'settled' && (entry.settledAt ?? 0) <= fetchStartedAt) {
-      nextDismissed.delete(id);
+      nextDismissed.delete(key);
+      if (!presentKeys.has(key)) {
+        nextAcknowledged.delete(key);
+      }
       changed = true;
     }
   }
+  for (const key of snapshot.acknowledged) {
+    if (!nextDismissed.has(key) && !presentKeys.has(key)) {
+      nextAcknowledged.delete(key);
+      changed = true;
+    }
+  }
+
   if (!changed) return;
-  snapshot = { ...snapshot, dismissed: nextDismissed };
+  snapshot = { ...snapshot, dismissed: nextDismissed, acknowledged: nextAcknowledged };
   emit();
 }
 
-export function failInboxPermission(permissionId: string, message: string): void {
+export function failInboxPermission(key: string, message: string): void {
   const nextDismissed = new Map(snapshot.dismissed);
-  nextDismissed.delete(permissionId);
+  nextDismissed.delete(key);
+  const nextAcknowledged = new Set(snapshot.acknowledged);
+  nextAcknowledged.delete(key);
   snapshot = {
     dismissed: nextDismissed,
-    errors: { ...snapshot.errors, [permissionId]: message },
+    acknowledged: nextAcknowledged,
+    errors: { ...snapshot.errors, [key]: message },
   };
   emit();
 }
 
 export function resetInboxOptimistic(): void {
-  snapshot = { dismissed: new Map(), errors: {} };
+  snapshot = { dismissed: new Map(), acknowledged: new Set(), errors: {} };
   emit();
 }
 
@@ -83,9 +111,16 @@ export function useInboxOptimisticState(): InboxOptimisticSnapshot {
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
-export function useInboxPermissionError(permissionId: string): string | null {
-  const { errors } = useInboxOptimisticState();
-  return errors[permissionId] ?? null;
+export function useInboxPermissionState(permission: Pick<NonNullable<InboxItem['permission']>, 'platform' | 'sessionId' | 'permissionId'>): {
+  acknowledged: boolean;
+  error: string | null;
+} {
+  const { acknowledged, errors } = useInboxOptimisticState();
+  const key = inboxPermissionKey(permission);
+  return {
+    acknowledged: acknowledged.has(key),
+    error: errors[key] ?? null,
+  };
 }
 
 export function filterDismissedInbox(
@@ -96,8 +131,8 @@ export function filterDismissedInbox(
   let removed = 0;
   let removedUnread = 0;
   const items = data.items.filter((item) => {
-    const pid = item.permission?.permissionId;
-    if (pid && dismissed.has(pid)) {
+    const key = item.permission ? inboxPermissionKey(item.permission) : null;
+    if (key && dismissed.has(key)) {
       removed++;
       if (!item.readAt) removedUnread++;
       return false;

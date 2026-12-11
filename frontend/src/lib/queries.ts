@@ -43,6 +43,7 @@ import {
   dismissInboxPermission,
   failInboxPermission,
   filterDismissedInbox,
+  inboxPermissionKey,
   retireSettledInboxPermissions,
   settleInboxPermission,
   useInboxOptimisticState,
@@ -57,7 +58,7 @@ export function useInbox(background = false) {
     queryFn: async ({ signal }) => {
       const startedAt = Date.now();
       const data = await withDeadline(INBOX_TIMEOUT_MS, (deadline) => api.inbox(deadline), signal);
-      retireSettledInboxPermissions(startedAt);
+      retireSettledInboxPermissions(startedAt, data.items);
       return data;
     },
     refetchInterval: 10_000,
@@ -173,13 +174,13 @@ export function useRespondInboxPermission() {
     mutationFn: ({ permission, reply }: { permission: NonNullable<InboxItem['permission']>; reply: 'once' | 'always' | 'reject' }) =>
       api.respondPermission(permission.sessionId, permission.permissionId, reply, permission.platform),
     onMutate: ({ permission }) => {
-      dismissInboxPermission(permission.permissionId);
+      dismissInboxPermission(inboxPermissionKey(permission));
     },
     onSuccess: (_result, { permission }) => {
-      settleInboxPermission(permission.permissionId);
+      settleInboxPermission(inboxPermissionKey(permission));
     },
     onError: (_err, { permission }) => {
-      failInboxPermission(permission.permissionId, 'Could not send your response. Please try again.');
+      failInboxPermission(inboxPermissionKey(permission), 'Could not send your response. Please try again.');
     },
     onSettled: inboxEventRefresh(client),
   });

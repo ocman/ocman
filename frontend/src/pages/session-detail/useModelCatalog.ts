@@ -35,7 +35,13 @@ const refsOf = (entries: SessionModelEntry[]) => Array.from(new Set(entries.map(
 
 /** The session's model picker contents: the platform's cached catalog first,
  *  replaced by the server's list, with favorites toggled in place. */
-export function useModelCatalog(id: string | undefined, platform: string | undefined, directory: string | undefined, sessionLoaded: boolean) {
+export function useModelCatalog(
+  id: string | undefined,
+  platform: string | undefined,
+  directory: string | undefined,
+  sessionLoaded: boolean,
+  liveConnection = false,
+) {
   const scope = useMemo(() => ({ id, platform, directory }), [id, platform, directory]);
   const activeScope = useRef<typeof scope | null>(scope);
   const requestGeneration = useRef(0);
@@ -87,12 +93,22 @@ export function useModelCatalog(id: string | undefined, platform: string | undef
       const queryKey = sessionModelsQueryKey(platform, directory, id);
       if (!force && directory) {
         const state = appQueryClient.getQueryState<CachedSessionModels>(queryKey);
+        const hasAuthoritativeProviders = Boolean(state?.data?.resp.hasProviders);
         const fresh = state?.data !== undefined
           && !state.isInvalidated
           && (Date.now() - state.dataUpdatedAt) < SESSION_MODELS_STALE_MS
-          && (state.data.live || !live);
+          && (hasAuthoritativeProviders || !live);
         if (fresh && state.data) {
-          receiveModels(state.data.resp);
+          // Apply cached session entries to the active picker without writing
+          // back to the shared directory catalog (which may hold a newer entry
+          // from another session).
+          const entries = state.data.resp.models || [];
+          if (state.data.resp.hasProviders) {
+            applyModels(entries);
+          } else {
+            const shared = readModelCatalog(platform, directory);
+            applyModels(shared ? mergeWithCatalog(entries, shared) : availabilityUnknown(entries));
+          }
           return;
         }
       }
@@ -132,8 +148,8 @@ export function useModelCatalog(id: string | undefined, platform: string | undef
           .catch(() => { /* keep existing data on failure */ });
       });
     };
-    run(options?.force ?? false, options?.live ?? false);
-  }, [id, platform, directory, receiveModels, seedModels, scope]);
+    run(options?.force ?? false, options?.live ?? liveConnection);
+  }, [id, platform, directory, liveConnection, applyModels, receiveModels, seedModels, scope]);
 
   // Toggle a favorite model. Optimistic flip in the picker first,
   // then re-fetch for authoritative ordering. On error revert.

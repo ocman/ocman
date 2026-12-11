@@ -69,23 +69,39 @@ func (m *Module) put(ctx context.Context, l Link) error {
 }
 
 func (m *Module) links(ctx context.Context, platform, id string) ([]Link, error) {
-	if platform != "" {
-		return m.queryLinks(ctx, " WHERE platform=? AND session_id=?", platform, id)
-	}
-	return m.queryLinks(ctx, "")
-}
-
-func (m *Module) platformLinks(ctx context.Context, platform string) ([]Link, error) {
-	return m.queryLinks(ctx, " WHERE platform=?", platform)
-}
-
-func (m *Module) queryLinks(ctx context.Context, where string, args ...any) ([]Link, error) {
-	result := []Link{}
 	if m.d.DB == nil {
+		return []Link{}, nil
+	}
+	if platform != "" {
+		return m.queryLinksOn(ctx, m.d.DB.SQL(), " WHERE platform=? AND session_id=?", platform, id)
+	}
+	return m.queryLinksOn(ctx, m.d.DB.SQL(), "")
+}
+
+func (m *Module) readLinks(ctx context.Context, platform, id string) ([]Link, error) {
+	if m.d.DB == nil {
+		return []Link{}, nil
+	}
+	if platform != "" {
+		return m.queryLinksOn(ctx, m.d.DB.ReadOnlySQL(), " WHERE platform=? AND session_id=?", platform, id)
+	}
+	return m.queryLinksOn(ctx, m.d.DB.ReadOnlySQL(), "")
+}
+
+func (m *Module) readPlatformLinks(ctx context.Context, platform string) ([]Link, error) {
+	if m.d.DB == nil {
+		return []Link{}, nil
+	}
+	return m.queryLinksOn(ctx, m.d.DB.ReadOnlySQL(), " WHERE platform=?", platform)
+}
+
+func (m *Module) queryLinksOn(ctx context.Context, db *sql.DB, where string, args ...any) ([]Link, error) {
+	result := []Link{}
+	if m.d.DB == nil || db == nil {
 		return result, nil
 	}
 	query := `SELECT payload FROM session_pull_request` + where + ` ORDER BY host,repo,number,session_id`
-	rows, err := m.d.DB.ReadOnlySQL().QueryContext(ctx, query, args...)
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

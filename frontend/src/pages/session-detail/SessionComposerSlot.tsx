@@ -19,12 +19,21 @@ export interface SessionComposerSlotProps {
   composer: ComponentProps<typeof Composer> | null;
 }
 
-export function SessionPromptSlot({ permission, question }: {
+export function SessionPromptSlot({ permission, question, questionHidden = false }: {
   permission: ComponentProps<typeof PermissionPrompt> | null;
   question: ComponentProps<typeof QuestionPrompt> | null;
+  questionHidden?: boolean;
 }) {
-  return permission ? <PermissionPrompt {...permission} />
-    : question ? <QuestionPrompt {...question} /> : null;
+  return (
+    <>
+      {permission ? <PermissionPrompt {...permission} /> : null}
+      {question ? (
+        <div hidden={questionHidden || Boolean(permission)}>
+          <QuestionPrompt {...question} />
+        </div>
+      ) : null}
+    </>
+  );
 }
 
 /**

@@ -30,6 +30,7 @@ vi.mock('../lib/uiStore', () => ({
 
 import { OcmanRuntimeProvider } from './OcmanRuntimeProvider';
 import { MarkdownContent } from './assistant/MarkdownText';
+import { LiveReasoningContext } from './assistant/liveReasoningContext';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -85,11 +86,20 @@ describe('OcmanRuntimeProvider reasoning timer', () => {
     const initialMessages = runtimeMessages;
     expect(initialMessages[0].content).toBe('> **Thinking:** working · @since:1000');
 
-    const { container } = render(<MarkdownContent text={initialMessages[0].content as string} />);
+    const { container } = render(
+      <LiveReasoningContext.Provider value={true}>
+        <MarkdownContent text={initialMessages[0].content as string} />
+      </LiveReasoningContext.Provider>,
+    );
     expect(container.querySelector('.oc-reasoning-duration')).toHaveTextContent('· 7.8s');
 
     act(() => vi.advanceTimersByTime(1000));
     expect(runtimeMessages).toBe(initialMessages);
     expect(container.querySelector('.oc-reasoning-duration')).toHaveTextContent('· 8.8s');
+
+    // Shared Markdown surfaces without LiveReasoningContext preserve literal text.
+    const plain = render(<MarkdownContent text="> **Thinking:** literal · @since:1000" />);
+    expect(plain.container.querySelector('.oc-reasoning-duration')).toBeNull();
+    expect(plain.container).toHaveTextContent('literal · @since:1000');
   });
 });

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,11 +18,16 @@ import (
 
 func TestHandleCapabilities_ParallelRemoteProbesWithIndependentTimeouts(t *testing.T) {
 	origCtx := capabilitiesPluginContext
+	var cancelSlowMu sync.Mutex
+	var cancelSlow context.CancelFunc
 	capabilitiesPluginContext = func(parent context.Context, ownerID string) (context.Context, context.CancelFunc) {
+		ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 		if ownerID == "slow-owner" {
-			return context.WithTimeout(parent, 50*time.Millisecond)
+			cancelSlowMu.Lock()
+			cancelSlow = cancel
+			cancelSlowMu.Unlock()
 		}
-		return context.WithTimeout(parent, 2*time.Second)
+		return ctx, cancel
 	}
 	t.Cleanup(func() { capabilitiesPluginContext = origCtx })
 
@@ -69,12 +75,18 @@ func TestHandleCapabilities_ParallelRemoteProbesWithIndependentTimeouts(t *testi
 			if inFlight.Add(1) == 2 {
 				close(bothInFlight)
 			}
-			// Wait until both probes are in flight concurrently before allowing
-			// slow-owner's deadline to expire; serial execution cannot pass.
+			// Wait until both probes are in flight concurrently before expiring
+			// slow-owner's per-owner context; serial execution cannot pass.
 			select {
 			case <-bothInFlight:
 			case <-ctx.Done():
 				return remote.PluginResponse{}
+			}
+			cancelSlowMu.Lock()
+			cancel := cancelSlow
+			cancelSlowMu.Unlock()
+			if cancel != nil {
+				cancel()
 			}
 			<-ctx.Done()
 			select {
@@ -124,6 +136,12 @@ func TestHandleCapabilities_ParallelRemoteProbesWithIndependentTimeouts(t *testi
 	got := map[string]bool{}
 	for _, h := range response.Hosts {
 		got[h.RemoteID] = h.PluginManagement
+	}
+	if _, ok := got["fast-owner"]; !ok {
+		t.Fatalf("fast-owner missing from response: %v", got)
+	}
+	if _, ok := got["slow-owner"]; !ok {
+		t.Fatalf("slow-owner missing from response: %v", got)
 	}
 	if !got["fast-owner"] {
 		t.Fatalf("fast-owner PluginManagement = false, want true (all: %v)", got)

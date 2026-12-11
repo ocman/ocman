@@ -266,15 +266,24 @@ func (s *Server) handleSessionTasks(w http.ResponseWriter, r *http.Request) {
 		Messages json.RawMessage  `json:"messages"`
 		Parts    json.RawMessage  `json:"parts"`
 	}
-	type resolvedTask struct {
+	type taskOutcome struct {
+		taskID      string
+		data        taskData
+		ok          bool
+		identityErr error
+		historyErr  error
+	}
+	type taskWork struct {
+		idx       int
 		taskID    string
 		sessionID string
 		adapter   platforms.Platform
 	}
 	queryPlatform := r.URL.Query().Get("platform")
-	resolved := make([]resolvedTask, 0, len(ids))
-	for _, taskID := range ids {
-		taskID = strings.TrimSpace(taskID)
+	outcomes := make([]taskOutcome, len(ids))
+	work := make([]taskWork, 0, len(ids))
+	for i, rawID := range ids {
+		taskID := strings.TrimSpace(rawID)
 		if taskID == "" {
 			continue
 		}
@@ -283,8 +292,8 @@ func (s *Server) handleSessionTasks(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(taskID, "ocm_") || s.sessions.CanonicalSessionReferences(platform) {
 			identity, err := s.sessions.LookupSessionReference(r.Context(), platform, taskID)
 			if err != nil {
-				writeIdentityError(w, err)
-				return
+				outcomes[i].identityErr = err
+				continue
 			}
 			sessionID, platform = s.sessions.CoreSessionReference(identity), identity.Platform
 			_, kind := platforms.SplitPlatformID(identity.Platform)
@@ -297,8 +306,8 @@ func (s *Server) handleSessionTasks(w http.ResponseWriter, r *http.Request) {
 		if platform != "" {
 			adapter, ok = s.registry.Get(platforms.ID(platform))
 			if !ok {
-				writeIdentityError(w, platforms.ErrPlatformUnreachable)
-				return
+				outcomes[i].identityErr = platforms.ErrPlatformUnreachable
+				continue
 			}
 		} else {
 			adapter, ok = s.registry.PlatformForSession(r.Context(), sessionID)
@@ -306,29 +315,18 @@ func (s *Server) handleSessionTasks(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			continue
 		}
-		resolved = append(resolved, resolvedTask{taskID: taskID, sessionID: sessionID, adapter: adapter})
+		work = append(work, taskWork{idx: i, taskID: taskID, sessionID: sessionID, adapter: adapter})
 	}
-
-	type taskOutcome struct {
-		taskID     string
-		data       taskData
-		ok         bool
-		historyErr error
-	}
-	outcomes := make([]taskOutcome, len(resolved))
-	fetchCtx, cancelFetch := context.WithCancel(r.Context())
-	defer cancelFetch()
 
 	var wg sync.WaitGroup
-	for i, item := range resolved {
+	for _, item := range work {
 		wg.Add(1)
-		go func(idx int, item resolvedTask) {
+		go func(item taskWork) {
 			defer wg.Done()
-			detail, err := item.adapter.Session(fetchCtx, item.sessionID, limit, 0)
+			detail, err := item.adapter.Session(r.Context(), item.sessionID, limit, 0)
 			if err != nil {
 				if errors.Is(err, platforms.ErrHistoryUnavailable) {
-					outcomes[idx].historyErr = err
-					cancelFetch()
+					outcomes[item.idx].historyErr = err
 				}
 				return
 			}
@@ -359,17 +357,21 @@ func (s *Server) handleSessionTasks(w http.ResponseWriter, r *http.Request) {
 			if key, ok := s.registry.KeyFor(item.adapter); ok {
 				routeKey = key
 			}
-			outcomes[idx] = taskOutcome{
+			outcomes[item.idx] = taskOutcome{
 				taskID: item.taskID,
 				data:   taskData{Platform: string(routeKey), Status: status, Messages: msgsJSON, Parts: ptsJSON},
 				ok:     true,
 			}
-		}(i, item)
+		}(item)
 	}
 	wg.Wait()
 
 	result := make(map[string]taskData, len(outcomes))
 	for _, out := range outcomes {
+		if out.identityErr != nil {
+			writeIdentityError(w, out.identityErr)
+			return
+		}
 		if out.historyErr != nil {
 			httpx.WritePlatformError(w, "fetching stored task conversation", out.historyErr)
 			return
