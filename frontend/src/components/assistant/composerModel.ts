@@ -1,5 +1,6 @@
 import type { SessionModelEntry } from '../../lib/api';
 import { qualifyModelRef } from '../../lib/modelRef';
+import { orderEffortOptions } from './effortLevels';
 
 export interface ModelDescription {
   /** Human-readable label for the model button ('' when no model). */
@@ -26,6 +27,6 @@ export function describeModel(effectiveModel: string, modelEntries: SessionModel
     // Only trust the rich entries; the string fallback has no
     // availability data so we stay silent there.
     unavailable: match?.isAvailable === false,
-    reasoningOptions: match?.reasoning ?? [],
+    reasoningOptions: orderEffortOptions(match?.reasoning ?? []),
   };
 }

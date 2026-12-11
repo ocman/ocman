@@ -1,4 +1,5 @@
 import { CommandListPicker, type PickerEntryBase } from './CommandListPicker';
+import { orderEffortOptions } from './effortLevels';
 import './ReasoningPicker.css';
 
 /** Sentinel value for the "use platform default" option. */
@@ -29,7 +30,7 @@ export function ReasoningPicker({
   onSelect,
   onClose,
 }: ReasoningPickerProps) {
-  const entries: ReasoningEntry[] = [DEFAULT_VALUE, ...options].map((value) => ({ value, label: value || DEFAULT_LABEL }));
+  const entries: ReasoningEntry[] = [DEFAULT_VALUE, ...orderEffortOptions(options)].map((value) => ({ value, label: value || DEFAULT_LABEL }));
 
   if (!open || options.length === 0) return null;
 

@@ -40,6 +40,7 @@ import { DurableDraftRecovery } from './DurableDraftRecovery';
 import { DraftSaveError } from './DraftSaveError';
 import { DraftPermissionMode } from '../../components/PermissionModeLock';
 import { PERMISSION_MODES } from '../../lib/permissionModes';
+import { queryClient } from '../../lib/queryClient';
 import { DraftSetupError } from './DraftSetupError';
 
 export interface NewConversationProps {
@@ -135,7 +136,7 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
   const agents = useMemo(() => catalog?.agents ?? [], [catalog]);
 
   const { platformForModel, modelPicker, named: namedConnections } = useConnectionSelection(remoteId, platform, selectConnection, durable.submitted,
-    { ready: catalogReady || (catalog?.models.models.length ?? 0) > 0, error: catalogError, retry: () => setCatalogAttempt((value) => value + 1) });
+    { ready: catalogReady || (catalog?.models.models.length ?? 0) > 0, error: catalogError, retry: () => setCatalogAttempt((value) => value + 1) }, { directory, pendingClone });
   // Re-points the route when model runs on another platform; reports whether it did.
   const repoint = useCallback((model: string) => {
     if (durable.submitted) return false;
@@ -168,11 +169,12 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
     if (!owner) return;
     try {
       await (next ? api.addFavorite(owner, provider, model) : api.removeFavorite(owner, provider, model));
+      void queryClient.invalidateQueries({ queryKey: ['picker-favorites', remoteId] });
       setCatalogAttempt((value) => value + 1);
     } catch (err) {
       remoteLog.error('Failed to toggle favorite', err);
     }
-  }, [platform, platformForModel, setCatalogAttempt]);
+  }, [platform, platformForModel, remoteId, setCatalogAttempt]);
 
   // 'default' and platforms without rule support keep the owner/project defaults.
   const permissionRules = caps.permissionRules && permissionMode !== 'default' ? PERMISSION_MODES.find((m) => m.id === permissionMode)?.rules : undefined;

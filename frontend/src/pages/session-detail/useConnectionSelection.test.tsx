@@ -7,7 +7,7 @@ import { ModelPicker } from '../../components/assistant/ModelPicker';
 import { useConnectionSelection } from './useConnectionSelection';
 
 const { machinePlatforms } = vi.hoisted(() => ({ machinePlatforms: vi.fn() }));
-vi.mock('../../lib/useCapabilities', () => ({ useMachinePlatforms: machinePlatforms }));
+vi.mock('../../lib/useCapabilities', () => ({ useMachinePlatforms: machinePlatforms, useCapabilities: () => undefined }));
 const connections = [
   { id: 'cnx_personal', kind: 'codex', name: 'Personal', enabled: true, status: 'ready' },
   { id: 'cnx_work', kind: 'codex', name: 'Work', enabled: true, status: 'ready' },
@@ -23,7 +23,7 @@ function Selection({ onSelect = vi.fn(), onModel = vi.fn(), frozen = false, cata
   onSelect?: (id: string, compatible: boolean) => void; onModel?: (model: string) => void; frozen?: boolean;
   catalog?: { ready: boolean; error: string; retry: () => void };
 }) {
-  const { platformForModel, modelPicker } = useConnectionSelection('box', 'r-box:cnx_work', onSelect, frozen, catalog);
+  const { platformForModel, modelPicker } = useConnectionSelection('box', 'r-box:cnx_work', onSelect, frozen, catalog, { directory: '/repo' });
   return <><output data-testid="route">{platformForModel('codex:openai/model')}</output>
     <ModelPicker open models={[]} modelEntries={[{ platform: 'codex', provider: 'openai', model: 'model' }]}
       context={modelPicker} onSelect={onModel} onClose={vi.fn()} /></>;
@@ -36,6 +36,32 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); queryClient.clear(); });
 
 describe('named platforms in the model picker', () => {
+  it('browses favorites on other accounts without changing the draft connection', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/platform-connections')) return json(inventory);
+      if (url.startsWith('/api/favorites?')) return json([{ provider: 'p', model: 'starred' }]);
+      expect(url).toBe('/api/sessions/prepare');
+      const request = JSON.parse(String(init?.body));
+      expect(request).toMatchObject({ directory: '/repo', remoteId: 'box', selectedOnly: true });
+      expect(['r-box:cnx_claude', 'r-box:cnx_personal', 'r-box:cnx_work']).toContain(request.platform);
+      return json({ platform: request.platform, models: { models: [
+        ...(request.platform === 'r-box:cnx_work' ? [] : [{ provider: 'p', model: 'starred' }]), { provider: 'p', model: 'plain' },
+      ] } });
+    }));
+    const onSelect = vi.fn();
+    const onModel = vi.fn();
+    render(<Selection onSelect={onSelect} onModel={onModel} />);
+    const user = userEvent.setup();
+    const favorites = await screen.findByRole('tab', { name: 'Favorites' });
+    expect(screen.getAllByRole('tab')[0]).toBe(favorites);
+    await user.click(favorites);
+    await user.click(await screen.findByRole('option', { name: /starred.*Claude/ }));
+    expect(await screen.findByRole('option', { name: /starred.*Personal/ })).toBeVisible();
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onModel).toHaveBeenCalledWith('cnx_claude:p/starred');
+  });
+
   it('uses named tabs instead of a connection dropdown and disables unavailable accounts', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       expect(url).toBe('/api/platform-connections?remoteId=box');

@@ -1,5 +1,6 @@
-import { useCallback } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useCallback, useState } from 'react';
+import { useQueries, useQuery } from '@tanstack/react-query';
+import { api } from '../../lib/api';
 import { fetchJSON } from '../../lib/api.requests';
 import { queryClient } from '../../lib/queryClient';
 import { useMachinePlatforms } from '../../lib/useCapabilities';
@@ -8,23 +9,58 @@ import { InlineAlert } from '../../components/InlineAlert';
 import { LoadingState } from '../../components/LoadingState';
 import { PlatformLogo } from '../../components/PlatformBadge';
 import type { ModelPickerContext } from '../../components/assistant/ModelPicker';
+import { favoritesTab } from '../../components/assistant/useModelPlatformTabs';
 import { connectionForModel, ownerConnectionID } from './connectionSelection';
 import { connectionAvailabilityLabel } from '../../lib/platformConnections';
 
 export function useConnectionSelection(owner: string, selected: string | undefined, onSelect: (id: string, compatible: boolean) => void, frozen: boolean,
-  catalog?: { ready: boolean; error: string; retry: () => void }) {
+  catalog?: { ready: boolean; error: string; retry: () => void }, target?: { directory: string; pendingClone?: boolean }) {
   const legacy = useMachinePlatforms(owner);
   const supported = legacy.some(entry => !!entry.kind);
   const inventory = useQuery({ queryKey: ['platform-connections', owner], queryFn: () => fetchJSON<ConnectionInventory>(`/api/platform-connections?remoteId=${encodeURIComponent(owner)}`), enabled: supported, retry: false }, queryClient);
   const connections = inventory.data?.supported ? inventory.data.connections : undefined;
+  const [favoriteScope, setFavoriteScope] = useState('');
+  const scope = JSON.stringify([owner, selected, target?.directory]);
+  const viewingFavorites = !!connections && !!target && favoriteScope === scope;
+  // Reading favorites never switches the draft account. Each candidate is
+  // checked against its own catalog so picks keep their exact account and effort.
+  const sources = viewingFavorites && target ? connections.filter(c => c.enabled && c.status === 'ready' && (!frozen || ownerConnectionID(owner, c.id) === selected)).map(c => ({ c, target })) : [];
+  const results = useQueries({ queries: sources.map(({ c, target }) => {
+    const platform = ownerConnectionID(owner, c.id);
+    return {
+      queryKey: ['picker-favorites', owner, platform, target.directory, target.pendingClone],
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        const [favorites, result] = await Promise.all([
+          api.listFavorites(platform),
+          api.prepareSession({ directory: target.directory, remoteId: owner, platform, selectedOnly: true, ...(target.pendingClone ? { pendingClone: true } : {}) }, signal),
+        ]);
+        if (result.platform !== platform) throw new Error('Model catalog returned a different connection');
+        const starred = new Set(favorites.map(f => JSON.stringify([f.provider, f.model])));
+        return result.models.models.filter(m => !m.hidden && (m.isFavorite || starred.has(JSON.stringify([m.provider, m.model]))))
+          .map(m => ({ ...m, isFavorite: true, platform: c.id, platformName: c.name }));
+      },
+      retry: false,
+    };
+  }) }, queryClient);
+  const failed = results.filter(result => result.isError);
+  const loadingFavorites = results.some(result => result.isPending);
+  const favorites = viewingFavorites ? {
+    entries: loadingFavorites ? [] : results.flatMap(result => result.data ?? []),
+    status: loadingFavorites ? <LoadingState>Loading favorites...</LoadingState>
+      : failed.length ? <InlineAlert onRetry={() => { failed.forEach(result => { void result.refetch(); }); }}>Some favorites could not be loaded.</InlineAlert> : undefined,
+  } : undefined;
   const platformForModel = useCallback((model: string) => connectionForModel(model, selected, owner, connections, legacy), [selected, owner, connections, legacy]);
   const tabs = connections ? {
-    label: 'Model platforms', value: selected ?? '',
-    items: connections.map(c => ({ value: ownerConnectionID(owner, c.id),
-      label: <><PlatformLogo platform={c.kind} />{c.name}{!c.enabled || c.status !== 'ready' ? ` (${connectionAvailabilityLabel(c)})` : ''}</>,
-      disabled: frozen || !c.enabled || c.status !== 'ready',
-    })),
+    label: 'Model platforms', value: viewingFavorites ? favoritesTab.value : selected ?? '',
+    items: [...(target ? [favoritesTab] : []), ...connections.map(c => {
+      const label = `${c.name}${!c.enabled || c.status !== 'ready' ? ` (${connectionAvailabilityLabel(c)})` : ''}`;
+      return { value: ownerConnectionID(owner, c.id), label: <><PlatformLogo platform={c.kind} /><span title={label}>{label}</span></>,
+        disabled: (frozen && ownerConnectionID(owner, c.id) !== selected) || !c.enabled || c.status !== 'ready' };
+    })],
     onChange: (id: string) => {
+      if (id === favoritesTab.value) { setFavoriteScope(scope); return; }
+      setFavoriteScope('');
+      if (id === selected) return;
       const previous = connections.find(c => ownerConnectionID(owner, c.id) === selected);
       const next = connections.find(c => ownerConnectionID(owner, c.id) === id);
       if (!frozen && next?.enabled && next.status === 'ready') onSelect(id, !!previous && previous.kind === next.kind);
@@ -34,6 +70,6 @@ export function useConnectionSelection(owner: string, selected: string | undefin
     ? <InlineAlert onRetry={() => { void inventory.refetch(); }}>Could not load platform connections. Retry before selecting an account.</InlineAlert>
     : catalog?.error ? <InlineAlert onRetry={catalog.retry}>{catalog.error}</InlineAlert>
     : (supported && inventory.isPending) || (catalog && !catalog.ready) ? <LoadingState>Loading models...</LoadingState> : undefined;
-  const modelPicker: ModelPickerContext | undefined = tabs || status ? { tabs, status } : undefined;
+  const modelPicker: ModelPickerContext | undefined = tabs || status ? { tabs, status, favorites } : undefined;
   return { platformForModel, modelPicker, named: !!connections };
 }

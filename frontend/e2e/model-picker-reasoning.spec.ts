@@ -10,8 +10,8 @@ for (const width of [1280, 390]) {
     await page.route(new RegExp(`${url}/models(\\?|$)`), (route) => route.fulfill({ json: {
       hasProviders: true,
       models: [
-        { provider: 'anthropic', model: 'sonnet', modelName: 'Sonnet', isAvailable: true },
-        { provider: 'anthropic', model: 'opus', modelName: 'Opus', isAvailable: true, reasoning: ['low', 'medium', 'high', 'max'] },
+        { provider: 'anthropic', model: 'sonnet', modelName: 'Sonnet', isAvailable: true, isFavorite: true },
+        { provider: 'anthropic', model: 'opus', modelName: 'Opus', isAvailable: true, reasoning: ['high', 'max', 'low', 'medium'] },
       ],
     } }));
 
@@ -19,12 +19,17 @@ for (const width of [1280, 390]) {
     const composer = page.getByTestId('conversation-composer');
     await composer.getByRole('button', { name: 'Sonnet' }).click();
     const picker = page.getByRole('dialog', { name: /Select a model/ });
+    await expect(picker.getByRole('tab').first()).toHaveAccessibleName('Favorites');
+    await expect(picker.getByRole('combobox')).toBeFocused();
+    const pickerBox = (await picker.boundingBox())!;
+    expect(pickerBox.x + pickerBox.width).toBeLessThanOrEqual(width);
     const levels = picker.getByRole('radiogroup', { name: 'Reasoning level' });
     await expect(levels).toBeHidden();
 
     // First click arms Opus and shows its levels below the list.
     const opus = picker.getByRole('option', { name: 'Opus anthropic' });
     await opus.click();
+    await expect(levels.getByRole('radio')).toHaveText(['default', 'low', 'medium', 'high', 'max']);
     await expect(levels.getByRole('radio', { name: 'default', checked: true })).toBeVisible();
     await expect(picker.getByRole('combobox')).toBeFocused();
     const listBox = (await picker.getByRole('listbox').boundingBox())!;

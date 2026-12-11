@@ -95,6 +95,8 @@ export function buildModelEntries(models: string[], modelEntries: SessionModelEn
 
 // A favorited model always wins the Favorites bucket even when it's also a
 // recent/default — the star is the stronger opt-in.
+export const modelSectionOrder = ['Favorites', 'Recent', 'Recommended', 'All models', 'Disconnected providers'];
+
 export function modelSectionOf(e: ModelEntry): string {
   if (e.isFavorite) return 'Favorites';
   if (e.isSessionDefault || e.recentRank > 0) return 'Recent';

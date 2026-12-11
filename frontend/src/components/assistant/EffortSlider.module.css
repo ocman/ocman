@@ -1,64 +1,73 @@
-/* Stepped reasoning-level track in the model picker footer. */
-.root { padding: 10px 16px 8px; border-top: 1px solid var(--border); background: var(--mantle); }
-.row { display: flex; align-items: flex-start; gap: 12px; }
-.label { flex: none; width: 48px; padding-top: 1px; font-weight: 600; color: var(--text); }
+.root {
+  padding: 6px 16px 0;
+  border-top: 1px solid var(--border);
+}
+
+.label { font-size: 13px; font-weight: 600; color: var(--text); }
+
+.scroller { overflow-x: auto; }
+
 .track {
-  --oc-effort-dot: 14px;
+  --oc-effort-inset: calc(50% / var(--oc-effort-count));
   position: relative;
   display: flex;
-  flex: 1;
-  justify-content: space-between;
+  min-width: calc(36px * var(--oc-effort-count));
 }
-/* Rail and fill run between the first and last dot centres. Each stop is
-   equally wide, so those centres sit half a stop in from the edges. */
+
 .track::before,
 .track::after {
   content: '';
   position: absolute;
-  top: calc(var(--oc-effort-dot) / 2 - 1px);
-  left: var(--oc-effort-inset);
+  inset-block-start: 12px;
+  inset-inline-start: var(--oc-effort-inset);
   height: 2px;
+  border-radius: 2px;
   pointer-events: none;
 }
-.track { --oc-effort-inset: calc(50% / var(--oc-effort-count, 6)); }
-.track::before { right: var(--oc-effort-inset); background: var(--surface2); }
-.track::after { width: calc((100% - 2 * var(--oc-effort-inset)) * var(--oc-effort-fill, 0)); background: var(--peach); }
+
+.track::before { inset-inline-end: var(--oc-effort-inset); background: var(--surface2); }
+.track::after { width: calc((100% - 2 * var(--oc-effort-inset)) * var(--oc-effort-fill)); background: var(--accent); }
+
 .track .stop {
   position: relative;
-  z-index: 1;
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
-  align-items: center;
-  gap: 4px;
+  justify-content: flex-start;
+  gap: 3px;
   min-width: 0;
   height: auto;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
+  padding: 5px 2px 4px;
+  border-color: transparent;
   background: transparent;
   color: var(--subtext0);
-  font: inherit;
-  font-size: 11.5px;
-  cursor: pointer;
+  font-size: 11px;
 }
-.track .stop i {
-  width: var(--oc-effort-dot);
-  height: var(--oc-effort-dot);
+
+.level {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-transform: capitalize;
+}
+
+.dot {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
   border: 2px solid var(--surface2);
   border-radius: 50%;
   background: var(--bg-card);
 }
-.track .passed i { border-color: var(--peach); background: var(--peach); }
-.track .stop[aria-checked="true"] { color: var(--peach); font-weight: 700; }
-.track .stop[aria-checked="true"] i {
-  border-color: var(--peach);
-  background: radial-gradient(circle, var(--peach) 0 3px, var(--bg-card) 3.5px);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--peach) 30%, transparent);
+
+.stop[data-passed] .dot { border-color: var(--accent); background: var(--accent); }
+.track .stop[aria-checked="true"] { color: var(--text); font-weight: 600; }
+.stop[aria-checked="true"] .dot {
+  border-color: var(--accent);
+  background: radial-gradient(circle, var(--accent) 0 3px, var(--bg-card) 3.5px);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
 }
-.track .isDefault:not([aria-checked="true"]) span { font-style: italic; color: var(--text-dim); }
-.track .stop:hover:not(:disabled) { border-color: transparent; background: transparent; }
-.track .stop:hover span { color: var(--text); }
+
+.track .stop:hover:not(:disabled) { border-color: transparent; background: transparent; color: var(--text); }
 .track .stop:focus-visible { outline: none; }
-.track .stop:focus-visible i { outline: 2px solid var(--accent); outline-offset: 2px; }
-.desc { min-height: 1.35em; margin-top: 4px; text-align: center; font-size: 12px; font-style: italic; color: var(--subtext0); }
+.stop:focus-visible .dot { outline: 2px solid var(--accent); outline-offset: 3px; }

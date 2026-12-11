@@ -31,6 +31,28 @@ describe('ModelPicker effort', () => {
 
   const level = (name: string) => screen.getByRole('radio', { name });
 
+  it('orders shuffled effort levels lightest first and steps through that same order', async () => {
+    const user = userEvent.setup();
+    const onLevel = vi.fn();
+    Element.prototype.scrollIntoView = vi.fn();
+    render(<ModelPicker open models={[]} currentModel="p/model"
+      modelEntries={[{ provider: 'p', model: 'model', reasoning: ['high', 'custom-b', 'ultra', 'low', 'max', 'medium', 'none', 'custom-a', 'minimal', 'xhigh', 'high'] }]}
+      onSelect={vi.fn()} onClose={vi.fn()} reasoning={{ onSelect: onLevel }} />);
+
+    expect(screen.getAllByRole('radio').map(radio => radio.textContent)).toEqual([
+      'default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'custom-b', 'custom-a',
+    ]);
+    expect(level('default')).toBeChecked();
+    await user.keyboard('{ArrowRight}');
+    expect(level('none')).toBeChecked();
+    await user.tab();
+    await user.keyboard('{ArrowRight}{ArrowRight}');
+    expect(level('low')).toBeChecked();
+    expect(level('low')).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(onLevel).toHaveBeenCalledWith('low');
+  });
+
   it('opens on the current model and level; clicking the model again applies a changed level', async () => {
     const user = userEvent.setup();
     const { onModel, onLevel, onClose } = setup();
@@ -251,6 +273,31 @@ describe('ModelPicker platforms', () => {
     { platform: 'opencode', platformName: 'OpenCode', provider: 'anthropic', model: 'sonnet', modelName: 'Sonnet' },
     { platform: 'claudecode', platformName: 'Claude Code', provider: 'anthropic', model: 'sonnet', modelName: 'Sonnet' },
   ];
+
+  it('puts Favorites first and lists only starred models across platforms and providers', async () => {
+    const user = userEvent.setup();
+    render(<ModelPicker open models={[]} modelEntries={[
+      { ...mixed[0], model: 'plain', modelName: 'Plain' },
+      { ...mixed[0], modelName: 'Starred Sonnet', isFavorite: true },
+      { platform: 'antigravity', platformName: 'Antigravity', provider: 'google', model: 'gemini', modelName: 'Gemini', isFavorite: true },
+    ]} onSelect={vi.fn()} onClose={vi.fn()} />);
+
+    const favorites = screen.getByRole('tab', { name: 'Favorites' });
+    expect(screen.getAllByRole('tab')[0]).toBe(favorites);
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent('Starred Sonnet');
+    await user.click(favorites);
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    expect(screen.getByRole('option', { name: /Starred Sonnet/ })).toBeVisible();
+    expect(screen.getByRole('option', { name: /Gemini.*Antigravity/ })).toBeVisible();
+    expect(screen.getByRole('tab', { name: 'Antigravity' }).querySelector('img')).not.toBeNull();
+  });
+
+  it('offers Favorites even when all starred models belong to one platform', async () => {
+    render(<ModelPicker open models={[]} modelEntries={[{ ...mixed[0], isFavorite: true }]}
+      onSelect={vi.fn()} onClose={vi.fn()} />);
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Favorites' }));
+    expect(screen.getByRole('option', { name: /Sonnet/ })).toBeVisible();
+  });
 
   it.each([
     ['ArrowDown', ['OpenCode', 'Claude Code', 'All']],

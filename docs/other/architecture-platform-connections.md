@@ -65,6 +65,9 @@ favorites API resolves registered connection keys to that namespace for reads,
 adds and removals, preserving existing favorites. Legacy native names remain
 accepted when a matching adapter is registered on the same owner; unknown or
 disconnected owner aliases do not fall back to another owner.
+The composer's Favorites tab reads favorites and catalogs for ready connections
+on the draft's machine. Browsing the tab does not switch accounts. Picking a
+favorite uses its catalog's exact connection ID.
 Project fallback lists are filtered to the current session's account; fallthrough
 never changes that session's account. A reviewer's explicit account selects only
 the judge's catalog and authenticated helper transport, not the watched session's

@@ -3,9 +3,9 @@ import type { SessionModelEntry } from '../../lib/api';
 import { ModelLabel } from '../ModelLogo';
 import { PlatformLogo } from '../PlatformBadge';
 import { CommandListPicker } from './CommandListPicker';
-import { buildModelEntries, isPinnedModel, modelSearchKeys, modelSectionOf, type ModelEntry } from './modelEntries';
+import { buildModelEntries, isPinnedModel, modelSearchKeys, modelSectionOf, modelSectionOrder, type ModelEntry } from './modelEntries';
 import { ModelBadges } from './ModelBadges';
-import { useModelPlatformTabs } from './useModelPlatformTabs';
+import { favoritesTab, useModelPlatformTabs } from './useModelPlatformTabs';
 import { describeModel } from './composerModel';
 import { EffortSlider } from './EffortSlider';
 import { stepEffort } from './effortLevels';
@@ -15,6 +15,7 @@ import './ModelPicker.css';
 export interface ModelPickerContext {
   tabs?: PickerTabsConfig;
   status?: ReactNode;
+  favorites?: { entries: SessionModelEntry[]; status?: ReactNode };
 }
 
 export interface ModelPickerProps {
@@ -54,9 +55,12 @@ export function ModelPicker({
   context,
   reasoning,
 }: ModelPickerProps) {
-  const { rich: useRich, multiPlatform, entries } = buildModelEntries(models, modelEntries, currentModel);
-  const { tabs, visibleEntries } = useModelPlatformTabs(entries);
-  const optionsFor = (model: string) => describeModel(model, modelEntries).reasoningOptions;
+  const catalog = context?.favorites?.entries ?? modelEntries;
+  const { rich: useRich, multiPlatform, entries } = buildModelEntries(context?.favorites ? [] : models, catalog, currentModel);
+  const { tabs, visibleEntries } = useModelPlatformTabs(entries, !context?.tabs);
+  const activeTabs = context?.tabs ?? tabs;
+  const viewingFavorites = activeTabs?.value === favoritesTab.value;
+  const optionsFor = (model: string) => describeModel(model, catalog).reasoningOptions;
   // Two-step pick: the first click on a model with reasoning levels makes
   // it the active row so an effort can be chosen; clicking it again (or
   // Enter) confirms. A pending effort belongs to the model it was chosen
@@ -80,8 +84,8 @@ export function ModelPicker({
         <EffortSlider options={options} value={levelFor(active.value)} onChange={(level) => setPending({ model: active.value, level })}
           onConfirm={(level) => { confirm(active.value, level); onClose(); }} />
         <div className="oc-model-picker-effort-hint">
-          <span><b>{active.modelName}</b> selected · click it again or press <kbd className="oc-cmd-kbd">Enter</kbd> to use</span>
-          <span><kbd className="oc-cmd-kbd">←</kbd><kbd className="oc-cmd-kbd">→</kbd> effort</span>
+          <span><kbd>Enter</kbd> to use <b>{active.modelName}</b></span>
+          <span><kbd aria-label="Left and Right arrow keys">← / →</kbd> to adjust effort</span>
         </div>
       </div>
     );
@@ -112,7 +116,7 @@ export function ModelPicker({
         <span className="oc-cmd-meta">
           {e.providerName || e.provider || ''}
           {e.description && <> · {e.description}</>}
-          {multiPlatform && e.platformName && <span className="oc-model-picker-badge oc-model-picker-badge--platform" data-testid="model-platform-badge"><PlatformLogo platform={e.platform} />{e.platformName}</span>}
+          {(multiPlatform || viewingFavorites) && e.platformName && <span className="oc-model-picker-badge oc-model-picker-badge--platform" data-testid="model-platform-badge"><PlatformLogo platform={e.platform} />{e.platformName}</span>}
         </span>
       </div>
       {onToggleFavorite && e.provider && (
@@ -138,21 +142,22 @@ export function ModelPicker({
     <CommandListPicker<ModelEntry>
       open={open}
       entries={context?.status ? [] : context?.tabs ? entries : visibleEntries}
-      tabs={context?.tabs ?? tabs}
-      status={context?.status}
+      tabs={activeTabs}
+      status={context?.status ?? context?.favorites?.status}
       fuseKeys={modelSearchKeys}
       pinned={isPinnedModel}
       // Section only when we have rich data (string fallback has no section
       // metadata, so a flat alphabetical list is the right default).
-      sectionOf={useRich ? modelSectionOf : undefined}
+      sectionOf={useRich && !viewingFavorites ? modelSectionOf : undefined}
+      sectionOrder={modelSectionOrder}
       renderRow={renderRow}
       placeholder={(total) => total > 0 ? `Select a model (${total} available)...` : 'Select a model...'}
-      emptyMessage="No models found"
+      emptyMessage={viewingFavorites ? 'No matching favorites. Star a model to add it here.' : 'No models found'}
       isCurrent={(e) => e.isCurrent}
       initialQuery={initialQuery}
       verticalTabs
       footer={footer}
-      dialogClassName={(context?.tabs ?? tabs) ? 'oc-model-picker--rail' : undefined}
+      dialogClassName={activeTabs ? 'oc-model-picker--rail' : undefined}
       armable={reasoning ? (model) => optionsFor(model).length > 0 : undefined}
       onHorizontalKey={(direction, active) => {
         const options = effortOptions(active?.value);

@@ -2,14 +2,13 @@ import { useMemo } from 'react';
 import type { SessionModelEntry } from '../lib/api';
 import { weightedSearch } from '../lib/weightedSearch';
 import { refPlatformOrDefault, splitModelRef } from '../lib/modelRef';
-import { buildModelEntries, fromStrings, isPinnedModel, modelSearchKeys, modelSectionOf, type ModelEntry } from './assistant/modelEntries';
+import { buildModelEntries, fromStrings, isPinnedModel, modelSearchKeys, modelSectionOf, modelSectionOrder, type ModelEntry } from './assistant/modelEntries';
 import { ModelBadges } from './assistant/ModelBadges';
 import { useModelPlatformTabs } from './assistant/useModelPlatformTabs';
 import { ModelLabel } from './ModelLogo';
 import { PlatformLogo } from './PlatformBadge';
 import { SearchSelect, type SearchSelectOption } from './SearchSelect';
 
-const sectionOrder = ['Favorites', 'Recent', 'Recommended', 'All models', 'Disconnected providers'];
 
 interface ModelSelectProps {
   value: string;
@@ -32,7 +31,7 @@ export function ModelSelect({ value, onChange, models, modelEntries, ariaLabel =
   const { rich, multiPlatform, entries } = useMemo(() => {
     const built = buildModelEntries(models, modelEntries, value);
     // Group by section (stable) so a favorite anywhere in the server order gets one header.
-    if (built.rich) built.entries.sort((a, b) => sectionOrder.indexOf(modelSectionOf(a)) - sectionOrder.indexOf(modelSectionOf(b)));
+    if (built.rich) built.entries.sort((a, b) => modelSectionOrder.indexOf(modelSectionOf(a)) - modelSectionOrder.indexOf(modelSectionOf(b)));
     // Keep a saved value selectable even when the catalog no longer lists it.
     if (!value || built.entries.some((e) => e.value === value)) return built;
     const [saved] = fromStrings([value], value);

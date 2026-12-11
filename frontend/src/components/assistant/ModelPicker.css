@@ -13,37 +13,33 @@
   visibility: hidden;
 }
 
-.oc-model-picker--rail {
+.oc-cmd-palette.oc-model-picker--rail {
   width: 760px;
   max-width: 94vw;
-  height: min(480px, 80dvh);
+  height: min(480px, 74dvh);
   max-height: none;
   align-self: flex-start;
+  border-radius: var(--radius);
 }
 /* The list takes the space left by search and the effort footer. */
 .oc-model-picker .oc-cmd-results { flex: 1 1 auto; min-height: 0; }
+.oc-model-picker--rail .oc-cmd-input { min-width: 0; }
+.oc-model-picker--rail .oc-model-picker-row { margin-inline: 6px; border-radius: var(--radius); }
 
 /* Two-step mode: hover does not move the active row, so rows show it themselves. */
 .oc-model-picker .oc-model-picker-row:hover:not(.oc-cmd-item--selected) { background: var(--bg-hover); }
-/* The armed model waits for an effort before it is used. */
-.oc-model-picker .oc-model-picker-row[data-armed="true"] {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-.oc-model-picker-effort { flex: none; background: var(--mantle); }
+.oc-model-picker-effort { flex: none; }
 .oc-model-picker-effort-hint {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px;
-  padding: 0 16px 10px;
-  font-size: 11.5px;
+  gap: 2px 12px;
+  padding: 0 16px 6px;
+  font-size: 10px;
   color: var(--text-dim);
 }
-.oc-model-picker-effort-hint b { font-weight: 500; color: var(--subtext1); }
-.oc-model-picker-effort-hint kbd { margin-inline: 2px; }
-@media (width <= 560px) {
-  .oc-model-picker-effort-hint > :last-child { display: none; }
-}
+.oc-model-picker-effort-hint b,
+.oc-model-picker-effort-hint kbd { font: inherit; }
 
 /* Static title for the non-searching picker. */
 .oc-model-picker .oc-model-picker-title {
@@ -135,7 +131,8 @@
   font-size: 14px;
 }
 .oc-model-picker .oc-model-picker-row:hover .oc-model-picker-fav,
-.oc-model-picker .oc-cmd-item--selected .oc-model-picker-fav {
+.oc-model-picker .oc-cmd-item--selected .oc-model-picker-fav,
+.oc-model-picker .oc-model-picker-fav:focus-visible {
   opacity: 0.9;
 }
 .oc-model-picker .oc-model-picker-fav:hover {

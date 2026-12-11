@@ -1,4 +1,5 @@
 import './PlatformBadge.css';
+import antigravityLogo from '@lobehub/icons-static-svg/icons/antigravity-color.svg';
 import { basePlatform } from '../lib/modelRef';
 import { useCapabilities, useMultiPlatform } from '../lib/useCapabilities';
 import { Tooltip } from './Tooltip';
@@ -13,6 +14,7 @@ const META: Record<string, { label: string; short: string; icon: string }> = {
   opencode: { label: 'OpenCode', short: 'OC', icon: '/platform-opencode.svg' },
   claudecode: { label: 'Claude Code', short: 'CC', icon: '/platform-claudecode.svg' },
   codex: { label: 'Codex', short: 'CX', icon: '/platform-codex.svg' },
+  antigravity: { label: 'Antigravity', short: 'AG', icon: antigravityLogo },
 };
 /* eslint-enable no-restricted-syntax */
 

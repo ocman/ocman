@@ -232,13 +232,15 @@ export function CommandListPicker<T extends PickerEntryBase>({
       // Text editing keeps the arrows; only an empty, unmodified search hands them over.
       if (!query && !(e.shiftKey || e.altKey || e.ctrlKey || e.metaKey)
         && onHorizontalKey?.(e.key === 'ArrowRight' ? 1 : -1, activeEntry)) e.preventDefault();
-    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.altKey && tabs && tabs.items.length > 1) {
+    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.altKey && tabs) {
       e.preventDefault();
-      const current = tabs.items.findIndex((tab) => tab.value === tabs.value);
+      const available = tabs.items.filter((tab) => !tab.disabled);
+      if (available.length < 2) return;
+      const current = available.findIndex((tab) => tab.value === tabs.value);
       const direction = e.key === 'ArrowDown' ? 1 : -1;
-      const next = (current + direction + tabs.items.length) % tabs.items.length;
+      const next = current < 0 ? (direction > 0 ? 0 : available.length - 1) : (current + direction + available.length) % available.length;
       resetSelection();
-      tabs.onChange(tabs.items[next].value);
+      tabs.onChange(available[next].value);
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       moveTo(Math.min(effectiveIndex + 1, entryIndexes.length - 1));
