@@ -307,17 +307,20 @@ func TestBroadcastHubConcurrentPublicationsKeepOneOrder(t *testing.T) {
 
 type recordingBroadcastWriter struct {
 	*httptest.ResponseRecorder
-	writes  []string
-	flushes int
-	failAt  int
-	onFlush func(writes []string)
+	writes         []string
+	flushes        int
+	failContaining string
+	failed         bool
+	onFlush        func(writes []string)
 }
 
 func (r *recordingBroadcastWriter) Write(p []byte) (int, error) {
-	if r.failAt > 0 && len(r.writes)+1 >= r.failAt {
+	s := string(p)
+	if r.failContaining != "" && strings.Contains(s, r.failContaining) {
+		r.failed = true
 		return 0, errors.New("write failed")
 	}
-	r.writes = append(r.writes, string(p))
+	r.writes = append(r.writes, s)
 	return r.ResponseRecorder.Write(p)
 }
 
@@ -375,7 +378,7 @@ func TestHandleGlobalEventsBatchesWakeEventsInSingleFlush(t *testing.T) {
 	idxBuf := strings.Index(all, `"n":15`)
 	idxPark1 := strings.Index(all, `"n":16`)
 	idxPark2 := strings.Index(all, `"sessionID":"s2"`)
-	if idxBuf < 0 || idxPark1 < 0 || idxPark2 < 0 || !(idxBuf < idxPark1 && idxBuf < idxPark2) {
+	if idxBuf < 0 || idxPark1 < 0 || idxPark2 < 0 || idxBuf >= idxPark1 || idxBuf >= idxPark2 {
 		t.Fatalf("expected buffered-before-parked order (buf=%d park1=%d park2=%d)", idxBuf, idxPark1, idxPark2)
 	}
 	var batchWrite string
@@ -397,7 +400,9 @@ func TestHandleGlobalEventsUnsubscribesOnWakeWriteError(t *testing.T) {
 	var once sync.Once
 	rec := &recordingBroadcastWriter{
 		ResponseRecorder: httptest.NewRecorder(),
-		failAt:           2, // succeed on initial inbox.changed, fail on wake batch write
+		// Fail only when writing the parked event delivered via sub.wake,
+		// not ordinary sub.ch writes.
+		failContaining: `"n":17`,
 		onFlush: func([]string) {
 			once.Do(func() {
 				close(initialStarted)
@@ -419,6 +424,9 @@ func TestHandleGlobalEventsUnsubscribesOnWakeWriteError(t *testing.T) {
 	close(releaseInitial)
 	<-done
 
+	if !rec.failed {
+		t.Fatal("expected wake write containing parked event n:17 to fail")
+	}
 	if got := srv.broadcastHub.subscriberCount(); got != 0 {
 		t.Fatalf("subscriberCount = %d after wake write failure, want 0", got)
 	}

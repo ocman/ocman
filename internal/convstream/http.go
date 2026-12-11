@@ -148,21 +148,7 @@ func (o *sseOut) pump(ctx context.Context, sub *Subscription, keepalive <-chan t
 				return "", false
 			}
 		case <-sub.Done():
-			reason := sub.Reason()
-			if reason == "" {
-				return "", false
-			}
-			// A reconnect stops this subscription's producer. Deliver its
-			// queued frames, including stream.error, before the epoch reset.
-			if reason == convevents.ResetSourceRestarted {
-				var ok bool
-				last, ok = o.drainRestart(sub, &batch, last, flushBatch)
-				if !ok {
-					return "", false
-				}
-			}
-			batch.Write(sub.controlFrame(convevents.StreamReset{Reason: reason}, last))
-			return reason, flushBatch()
+			return o.finishStopped(sub, &batch, last, flushBatch)
 		case <-keepalive:
 			if !o.write([]byte(httpx.SSEKeepalive)) {
 				return "", false
@@ -171,20 +157,28 @@ func (o *sseOut) pump(ctx context.Context, sub *Subscription, keepalive <-chan t
 	}
 }
 
-// drainRestart flushes queued frames from a restarted subscription in
-// byte-bounded batches so the caller can append StreamReset afterwards.
-func (o *sseOut) drainRestart(sub *Subscription, batch *bytes.Buffer, last uint64, flush func() bool) (uint64, bool) {
-	for len(sub.ch) > 0 {
-		f := <-sub.C()
-		if batch.Len() > 0 && batch.Len()+len(f.frame) > maxSSEBatchBytes {
-			if !flush() {
-				return last, false
-			}
-		}
-		batch.Write(f.frame)
-		last = max(last, f.seq)
+// finishStopped drains queued frames from a restarted subscription in
+// byte-bounded batches and writes the final StreamReset control frame.
+// If any intermediate flush fails, it returns false without emitting StreamReset.
+func (o *sseOut) finishStopped(sub *Subscription, batch *bytes.Buffer, last uint64, flush func() bool) (string, bool) {
+	reason := sub.Reason()
+	if reason == "" {
+		return "", false
 	}
-	return last, true
+	if reason == convevents.ResetSourceRestarted {
+		for len(sub.ch) > 0 {
+			f := <-sub.C()
+			if batch.Len() > 0 && batch.Len()+len(f.frame) > maxSSEBatchBytes {
+				if !flush() {
+					return "", false
+				}
+			}
+			batch.Write(f.frame)
+			last = max(last, f.seq)
+		}
+	}
+	batch.Write(sub.controlFrame(convevents.StreamReset{Reason: reason}, last))
+	return reason, flush()
 }
 
 func subscribeError(w http.ResponseWriter, key Key, err error) {

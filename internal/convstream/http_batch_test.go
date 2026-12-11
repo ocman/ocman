@@ -15,17 +15,26 @@ import (
 
 type recordingSSEWriter struct {
 	*httptest.ResponseRecorder
-	writes  []string
-	flushes int
-	failAt  int
-	onFlush func(writes []string)
+	writes          []string
+	attempts        []string
+	flushes         int
+	failAt          int
+	failOnceContain string
+	failedOnce      bool
+	onFlush         func(writes []string)
 }
 
 func (r *recordingSSEWriter) Write(p []byte) (int, error) {
+	s := string(p)
+	r.attempts = append(r.attempts, s)
+	if r.failOnceContain != "" && !r.failedOnce && strings.Contains(s, r.failOnceContain) {
+		r.failedOnce = true
+		return 0, errors.New("write failed")
+	}
 	if r.failAt > 0 && len(r.writes)+1 >= r.failAt {
 		return 0, errors.New("write failed")
 	}
-	r.writes = append(r.writes, string(p))
+	r.writes = append(r.writes, s)
 	return r.ResponseRecorder.Write(p)
 }
 
@@ -145,7 +154,7 @@ func TestSSEOutPumpSplitsRestartDrainAtByteLimitAndHandlesFailure(t *testing.T) 
 		return sub
 	}
 
-	runDrain := func(rec *recordingSSEWriter) (uint64, bool) {
+	runFinish := func(rec *recordingSSEWriter) (string, bool) {
 		out := &sseOut{w: rec, rc: http.NewResponseController(rec)}
 		sub := makeSub()
 		var batch bytes.Buffer
@@ -157,19 +166,14 @@ func TestSSEOutPumpSplitsRestartDrainAtByteLimitAndHandlesFailure(t *testing.T) 
 			batch.Reset()
 			return ok
 		}
-		last, ok := out.drainRestart(sub, &batch, sub.Hello.seq, flush)
-		if !ok {
-			return last, false
-		}
-		batch.Write(sub.controlFrame(convevents.StreamReset{Reason: convevents.ResetSourceRestarted}, last))
-		return last, flush()
+		return out.finishStopped(sub, &batch, sub.Hello.seq, flush)
 	}
 
 	// Success path: R1 (40 KiB) flushes in write 1, R2 (40 KiB) + stream.reset in write 2.
 	rec := &recordingSSEWriter{ResponseRecorder: httptest.NewRecorder()}
-	last, ok := runDrain(rec)
-	if !ok || last != 3 {
-		t.Fatalf("runDrain = (%d, %v), want (3, true)", last, ok)
+	reason, ok := runFinish(rec)
+	if !ok || reason != convevents.ResetSourceRestarted {
+		t.Fatalf("finishStopped = (%q, %v), want (%q, true)", reason, ok, convevents.ResetSourceRestarted)
 	}
 	if len(rec.writes) != 2 || rec.flushes != 2 {
 		t.Fatalf("writes=%d flushes=%d, want 2", len(rec.writes), rec.flushes)
@@ -181,15 +185,18 @@ func TestSSEOutPumpSplitsRestartDrainAtByteLimitAndHandlesFailure(t *testing.T) 
 		t.Fatalf("expected R2 + stream.reset in write 2")
 	}
 
-	// Intermediate write failure on the first drained batch stops cleanly and
-	// never emits StreamReset.
-	failRec := &recordingSSEWriter{ResponseRecorder: httptest.NewRecorder(), failAt: 1}
-	_, ok = runDrain(failRec)
-	if ok {
-		t.Fatalf("expected failure return on intermediate restart write error")
+	// One-shot write failure on the intermediate R1 batch stops cleanly and
+	// never attempts a subsequent StreamReset write.
+	failRec := &recordingSSEWriter{ResponseRecorder: httptest.NewRecorder(), failOnceContain: "R1-"}
+	reason, ok = runFinish(failRec)
+	if ok || reason != "" {
+		t.Fatalf("expected failure return on intermediate restart write error, got (%q, %v)", reason, ok)
 	}
-	if strings.Contains(strings.Join(failRec.writes, ""), convevents.ResetSourceRestarted) {
-		t.Fatalf("StreamReset must not be written after intermediate drain failure")
+	if !failRec.failedOnce || len(failRec.attempts) != 1 {
+		t.Fatalf("expected exactly 1 failed write attempt on R1, got failedOnce=%v attempts=%d", failRec.failedOnce, len(failRec.attempts))
+	}
+	if strings.Contains(strings.Join(failRec.attempts, ""), convevents.ResetSourceRestarted) {
+		t.Fatalf("StreamReset must not be attempted after intermediate drain failure")
 	}
 }
 

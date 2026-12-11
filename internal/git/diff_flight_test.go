@@ -40,6 +40,9 @@ func TestDiffCacheSingleflightCallerCancellationDoesNotCancelPeer(t *testing.T) 
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-release:
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			return &Diff{Repo: target, Branch: "main", Files: []DiffFile{}}, nil
 		}
 	}
