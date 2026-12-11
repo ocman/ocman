@@ -97,7 +97,7 @@ func TestManagedConnectionInspectsTheSupervisorCLI(t *testing.T) {
 	}
 }
 
-func TestConnectionCheckRefreshesModelCatalog(t *testing.T) {
+func TestExplicitRecheckRefreshesModelCatalog(t *testing.T) {
 	p, _ := newTestPlatform(t)
 	list := filepath.Join(t.TempDir(), "models")
 	agy := filepath.Join(t.TempDir(), "fake-agy")
@@ -123,10 +123,15 @@ func TestConnectionCheckRefreshesModelCatalog(t *testing.T) {
 	if got := models(); got != "old-model" {
 		t.Fatalf("cached = %q", got)
 	}
+	// Routine readiness inspection keeps the warm catalog.
 	if _, err := p.InspectConnection(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	if got := models(); got != "old-model" {
+		t.Fatalf("after inspection = %q", got)
+	}
+	p.RefreshModelCatalog()
 	if got := models(); got != "new-model" {
-		t.Fatalf("after connection check = %q", got)
+		t.Fatalf("after explicit recheck = %q", got)
 	}
 }

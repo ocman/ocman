@@ -174,3 +174,35 @@ func TestUnboundEnabledAntigravityIsNotReadyDespitePrerequisites(t *testing.T) {
 		t.Fatalf("setup inspection: %+v %v", check, err)
 	}
 }
+
+type refreshingNative struct {
+	*platformtest.Fake
+	refreshed int
+}
+
+func (n *refreshingNative) RefreshModelCatalog() { n.refreshed++ }
+
+func TestConnectionRecheckRefreshesBoundModelCatalog(t *testing.T) {
+	core := statetest.Open(t, platformconnections.Schema)
+	named := &refreshingNative{Fake: &platformtest.Fake{PlatformID: "antigravity"}}
+	migrated := &refreshingNative{Fake: &platformtest.Fake{PlatformID: "antigravity"}}
+	plain := &platformtest.Fake{PlatformID: "claudecode"}
+	lifecycle := connectionLifecycle(connectionFactory{state: core}, platformconnections.NewRouter(platformconnections.New(core)),
+		[]platforms.ID{"cnx_named", "antigravity", "cnx_plain"}, []platforms.Integration{named, migrated, plain})
+
+	lifecycle.Recheck(platformconnections.Connection{ID: "cnx_named", Kind: "antigravity"})
+	// Migrated connections skip InspectConnection, but an explicit recheck
+	// still reaches their adapter.
+	lifecycle.Recheck(platformconnections.Connection{ID: "antigravity", Kind: "antigravity", LegacyKind: "antigravity"})
+	lifecycle.Recheck(platformconnections.Connection{ID: "cnx_plain", Kind: "claudecode"})
+	lifecycle.Recheck(platformconnections.Connection{ID: "cnx_unbound", Kind: "antigravity"})
+	if named.refreshed != 1 || migrated.refreshed != 1 {
+		t.Fatalf("refreshed named=%d migrated=%d, want 1 each", named.refreshed, migrated.refreshed)
+	}
+	if _, err := lifecycle.Inspect(t.Context(), platformconnections.Connection{ID: "cnx_named", Kind: "antigravity", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if named.refreshed != 1 {
+		t.Fatalf("routine inspection refreshed the catalog (%d)", named.refreshed)
+	}
+}

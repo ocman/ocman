@@ -105,6 +105,9 @@ func (h *Host) CheckPlatformConnection(ctx context.Context, req hostsvc.Connecti
 		if c.Removed {
 			return hostsvc.ConnectionCheck{}, platformconnections.ErrUnavailable
 		}
+		if h.deps.ConnectionLifecycle.Recheck != nil {
+			h.deps.ConnectionLifecycle.Recheck(c)
+		}
 		return h.inspectConnection(ctx, c)
 	}
 	if req.Directory != "" {

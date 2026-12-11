@@ -279,3 +279,36 @@ func TestConnectionActivationRetriesSavedIdentity(t *testing.T) {
 		t.Fatal("enable did not activate exact connection")
 	}
 }
+
+func TestOnlyExplicitConnectionCheckRechecks(t *testing.T) {
+	h, store := connectionHost(t)
+	c, err := store.Create(t.Context(), platformconnections.Input{Kind: "codex", Name: "Account", Configuration: "isolated", Directory: t.TempDir(), Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rechecked []string
+	h.deps.ConnectionLifecycle.Inspect = func(context.Context, platformconnections.Connection) (hostsvc.ConnectionCheck, error) {
+		return hostsvc.ConnectionCheck{Status: "ready"}, nil
+	}
+	h.deps.ConnectionLifecycle.Recheck = func(c platformconnections.Connection) { rechecked = append(rechecked, c.ID) }
+
+	// Routine readiness reads keep adapter caches warm.
+	if _, err := h.InventoryPlatformConnections(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.UpdatePlatformConnection(t.Context(), hostsvc.ConnectionUpdate{ID: c.ID, Default: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.CheckPlatformConnection(t.Context(), hostsvc.ConnectionCheckRequest{Kind: "codex", Configuration: "isolated"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(rechecked) != 0 {
+		t.Fatalf("routine reads rechecked %v", rechecked)
+	}
+	if check, err := h.CheckPlatformConnection(t.Context(), hostsvc.ConnectionCheckRequest{ID: c.ID}); err != nil || check.Status != "ready" {
+		t.Fatalf("check = %+v, %v", check, err)
+	}
+	if len(rechecked) != 1 || rechecked[0] != c.ID {
+		t.Fatalf("rechecked = %v, want [%s]", rechecked, c.ID)
+	}
+}

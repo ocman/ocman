@@ -26,13 +26,11 @@ func InspectConfiguration(ctx context.Context) (platforms.ConnectionInspection, 
 
 // InspectConnection reports only what can be verified locally: the CLI the
 // supervisor launches, its version and tmux. agy cannot pin an account, so
-// the result never claims an account or isolation. Checking also drops the
-// cached model list, so models of a new sign-in appear without restarting.
+// the result never claims an account or isolation.
 func (p *Platform) InspectConnection(ctx context.Context) (platforms.ConnectionInspection, error) {
 	if p.runtime == nil {
 		return platforms.ConnectionInspection{Message: "Antigravity execution is unavailable for read-only history."}, nil
 	}
-	p.catalog.Invalidate()
 	return inspect(ctx, p.runtime.cli)
 }
 
@@ -77,3 +75,9 @@ func cliVersion(ctx context.Context, cli string) (string, error) {
 	}
 	return line, nil
 }
+
+var _ platforms.ModelCatalogRefresher = (*Platform)(nil)
+
+// RefreshModelCatalog drops the cached `agy models` list on an explicit
+// connection check, so models of a new sign-in appear without restarting.
+func (p *Platform) RefreshModelCatalog() { p.catalog.Invalidate() }

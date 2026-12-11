@@ -27,3 +27,11 @@ type ConnectionPrerequisite struct {
 type ConnectionInspector interface {
 	InspectConnection(context.Context) (ConnectionInspection, error)
 }
+
+// ModelCatalogRefresher is optional. An explicit owner-side connection check
+// calls it so a model list cached for the adapter's lifetime is read again,
+// e.g. after the user signs in or switches account. Routine readiness
+// inspection never calls it, so warm catalogs survive inventory reads.
+type ModelCatalogRefresher interface {
+	RefreshModelCatalog()
+}

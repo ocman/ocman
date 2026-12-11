@@ -157,6 +157,11 @@ func connectionLifecycle(factory connectionFactory, router *platformconnections.
 			}
 			return result, nil
 		},
+		Recheck: func(c platformconnections.Connection) {
+			if r, ok := adapters[c.ID].(platforms.ModelCatalogRefresher); ok {
+				r.RefreshModelCatalog()
+			}
+		},
 		Detach: func(ctx context.Context, c platformconnections.Connection, remove func() error) error {
 			return router.Detach(ctx, c.ID, func() error {
 				if p := adapters[c.ID]; p != nil {

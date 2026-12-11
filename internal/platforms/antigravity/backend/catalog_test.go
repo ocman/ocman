@@ -492,16 +492,24 @@ func TestModelCatalogKeepsListUntilInvalidated(t *testing.T) {
 
 func TestModelCatalogInvalidateDropsInFlightList(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	// An early failure must not leave the old run or its caller blocked.
+	t.Cleanup(unblock)
 	var calls atomic.Int32
-	cat := &ModelCatalog{run: func(context.Context, string) ([]byte, error) {
+	cat := &ModelCatalog{run: func(ctx context.Context, _ string) ([]byte, error) {
 		if calls.Add(1) == 1 {
 			close(started)
-			<-release
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
 			return []byte("old-model  Old\n"), nil
 		}
 		return []byte("new-model  New\n"), nil
 	}}
-	done := make(chan *platforms.DirectoryCatalog)
+	done := make(chan *platforms.DirectoryCatalog, 1)
 	go func() {
 		got, _ := cat.DirectoryCatalog(t.Context(), "agy")
 		done <- got
@@ -513,7 +521,7 @@ func TestModelCatalogInvalidateDropsInFlightList(t *testing.T) {
 	if err != nil || fresh.Models.Models[0].Model != "new-model" {
 		t.Fatalf("fresh = %+v, %v", fresh, err)
 	}
-	close(release)
+	unblock()
 	if stale := <-done; stale.Models.Models[0].Model != "old-model" {
 		t.Fatalf("stale caller = %+v", stale)
 	}
