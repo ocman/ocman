@@ -67,7 +67,7 @@ test('cross-kind connection switch submits destination defaults and pins durable
   await expect(page.getByRole('button', { name: 'Remove image attachment 1', exact: true })).toBeVisible();
   await input.press('Enter');
   await expect.poll(() => starts.length).toBe(1);
-  expect(starts[0]).toMatchObject({ platform: 'cnx_claude', prompt: 'Keep my prompt', send: { model: 'claudecode:anthropic/sonnet', agent: 'assistant' } });
+  expect(starts[0]).toMatchObject({ platform: 'cnx_claude', prompt: 'Keep my prompt', send: { model: 'cnx_claude:anthropic/sonnet', agent: 'assistant' } });
   expect((starts[0] as { send: object }).send).not.toHaveProperty('reasoning');
   expect((starts[0] as { send: { images: unknown[] } }).send.images).toHaveLength(1);
   await page.getByTitle('Model (click to change)', { exact: true }).click();
