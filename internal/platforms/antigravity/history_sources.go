@@ -113,17 +113,60 @@ func (r *runtime) externalInventory(ctx context.Context, i *antigravityhistory.I
 	if acpReader != nil {
 		entries, err := acpReader.HistoryInventory(ctx)
 		if err == nil {
+			if err := r.markACPSeen(identity.SourceKey); err != nil {
+				return nil, fmt.Errorf("%w: recording Antigravity ACP history source: %w", platforms.ErrHistoryUnavailable, err)
+			}
 			return entries, nil
 		}
-		if !errors.Is(err, platforms.ErrUnsupported) {
+		if !r.canFallbackToNative(identity.SourceKey, err) {
 			return nil, err
 		}
+	} else if r.hasACPSeen(identity.SourceKey) {
+		return nil, fmt.Errorf("%w: Antigravity ACP reader is unavailable for previously ACP-imported history", platforms.ErrHistoryUnavailable)
 	}
 	return i.HistoryInventory(ctx)
 }
 
 func (r *runtime) seenMarker(path string) string {
 	return filepath.Join(r.stateDir, fmt.Sprintf("standalone-%x.seen", sha256.Sum256([]byte(path))))
+}
+
+func (r *runtime) acpMarker(path string) string {
+	return filepath.Join(r.stateDir, fmt.Sprintf("standalone-acp-%x.seen", sha256.Sum256([]byte(path))))
+}
+
+func (r *runtime) hasACPSeen(resolved string) bool {
+	if r == nil {
+		return false
+	}
+	for _, marker := range []string{r.acpMarker(r.standalone), r.acpMarker(resolved)} {
+		if _, err := os.Lstat(marker); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *runtime) markACPSeen(resolved string) error {
+	if r == nil {
+		return nil
+	}
+	for _, marker := range []string{r.acpMarker(r.standalone), r.acpMarker(resolved)} {
+		if err := writeMarker(marker); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// canFallbackToNative reports whether an ACP error may safely fall back to
+// native SQLite/JSONL reads. Once ACP has committed history for a store,
+// falling back to partial native writes would duplicate rows under native IDs.
+func (r *runtime) canFallbackToNative(resolved string, err error) bool {
+	if r.hasACPSeen(resolved) {
+		return false
+	}
+	return errors.Is(err, platforms.ErrUnsupported) || errors.Is(err, acpexec.ErrHistoryStart)
 }
 
 func writeMarker(path string) error {
@@ -198,25 +241,39 @@ func (p *Platform) HistorySnapshot(ctx context.Context, id string) (*db.HistoryS
 	if managed {
 		return p.owned.HistorySnapshot(ctx, id)
 	}
+	resolved := ""
+	if identity, err := p.external.HistoryIdentity(ctx); err == nil {
+		resolved = identity.SourceKey
+	}
 	if p.acpExternal != nil {
 		snap, err := p.acpExternal.HistorySnapshot(ctx, id)
 		if err == nil {
+			if p.runtime != nil && resolved != "" {
+				_ = p.runtime.markACPSeen(resolved)
+			}
 			enrichWithNativeMetadata(ctx, p.external, id, snap)
 			return snap, nil
 		}
-		if !errors.Is(err, platforms.ErrUnsupported) {
+		if p.runtime == nil || !p.runtime.canFallbackToNative(resolved, err) {
 			return nil, err
 		}
+	} else if p.runtime != nil && resolved != "" && p.runtime.hasACPSeen(resolved) {
+		return nil, fmt.Errorf("%w: Antigravity ACP reader is unavailable for previously ACP-imported history", platforms.ErrHistoryUnavailable)
 	}
 	return p.external.HistorySnapshot(ctx, id)
 }
 
 // enrichWithNativeMetadata preserves authoritative fields from Antigravity's
-// native summary index (ParentID, LastUserPromptAt, earlier creation time, and
-// fallback Title) that ACP's SessionInfo does not carry.
+// native store (ParentID, LastUserPromptAt, earliest transcript creation time,
+// and fallback Title) that ACP's SessionInfo does not carry.
 func enrichWithNativeMetadata(ctx context.Context, index *antigravityhistory.Index, id string, snap *db.HistorySnapshot) {
 	if index == nil || snap == nil {
 		return
+	}
+	if firstAt, err := index.FirstStepTime(ctx, id); err == nil && firstAt > 0 {
+		if snap.Session.TimeCreated == 0 || firstAt < snap.Session.TimeCreated {
+			snap.Session.TimeCreated = firstAt
+		}
 	}
 	native, err := index.SessionIdentityMetadata(ctx, id)
 	if err != nil || native == nil {

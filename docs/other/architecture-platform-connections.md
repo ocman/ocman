@@ -204,10 +204,12 @@ flowchart LR
   so the UI always reads from Ocman's database. When `agy` is available,
   external history uses the shared ACP `HistoryReader` (`session/list`,
   `session/load`, `session/close` with an idle-reaped read-only process) so
-  reasoning, tool calls and tool outputs are imported through ACP; when `agy`
-  is unavailable, it falls back to the read-only SQLite summary index and
-  `transcript.jsonl` reader (which also projects thinking, tool calls and tool
-  results).
+  reasoning, tool calls and tool outputs are imported through ACP, enriched
+  with authoritative native metadata. Before ACP has imported a store, startup
+  or capability-unsupported failures fall back to the read-only SQLite summary
+  index and `transcript.jsonl` reader; once ACP has imported a store, losing
+  ACP fails closed rather than mixing partial native writes with ACP message
+  identities.
 - Summary rows describe retained conversations, not live execution ownership.
   An unavailable index is a read error, not proof that all sessions were deleted.
 - Settings → Platform connections offers Antigravity with only the existing

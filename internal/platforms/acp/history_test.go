@@ -125,16 +125,21 @@ func TestHistoryReaderImportsPaginatedListAndFullReplay(t *testing.T) {
 }
 
 func TestHistoryReaderUnsupportedCapabilitiesFailClosed(t *testing.T) {
-	reader := NewHistoryReader(HistoryConfig{
-		PlatformID: "antigravity",
-		SourceKey:  "acp:unsupported",
-		Name:       "Antigravity",
-		Options:    testOptions(t, "no-capabilities"),
-	})
-	t.Cleanup(func() { _ = reader.Close() })
+	for _, mode := range []string{"no-capabilities", "list-only"} {
+		t.Run(mode, func(t *testing.T) {
+			reader := NewHistoryReader(HistoryConfig{
+				PlatformID: "antigravity",
+				SourceKey:  "acp:" + mode,
+				Name:       "Antigravity",
+				Options:    testOptions(t, mode),
+			})
+			t.Cleanup(func() { _ = reader.Close() })
 
-	if _, err := reader.HistoryInventory(t.Context()); !errors.Is(err, platforms.ErrHistoryUnavailable) {
-		t.Fatalf("inventory without list capability = %v, want ErrHistoryUnavailable", err)
+			_, err := reader.HistoryInventory(t.Context())
+			if !errors.Is(err, platforms.ErrHistoryUnavailable) || !errors.Is(err, platforms.ErrUnsupported) {
+				t.Fatalf("inventory (%s) = %v, want ErrHistoryUnavailable+ErrUnsupported", mode, err)
+			}
+		})
 	}
 }
 

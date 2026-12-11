@@ -208,4 +208,14 @@ func TestReadsThinkingAndToolSteps(t *testing.T) {
 	if err := json.Unmarshal(snapshot.Parts[6].Data, &finalText); err != nil || finalText.Type != "text" || finalText.Text != "Found it." || snapshot.Parts[6].ID != id+":step:6:text" {
 		t.Fatalf("final text part = %s (id=%s), %v", snapshot.Parts[6].Data, snapshot.Parts[6].ID, err)
 	}
+	firstAt, err := r.FirstStepTime(t.Context(), id)
+	if err != nil || firstAt != snapshot.Session.TimeCreated {
+		t.Fatalf("FirstStepTime = %d, %v (want %d)", firstAt, err, snapshot.Session.TimeCreated)
+	}
+	if missingAt, err := r.FirstStepTime(t.Context(), "63fabe9b-8151-48fe-bd10-5d7fdcd78d2a"); err != nil || missingAt != 0 {
+		t.Fatalf("missing FirstStepTime = %d, %v", missingAt, err)
+	}
+	if _, err := r.FirstStepTime(t.Context(), "not-a-uuid"); !errors.Is(err, platforms.ErrHistoryUnavailable) {
+		t.Fatalf("invalid FirstStepTime = %v, want ErrHistoryUnavailable", err)
+	}
 }

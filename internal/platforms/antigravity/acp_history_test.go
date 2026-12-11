@@ -25,6 +25,9 @@ func TestFakeAntigravityACPReader(t *testing.T) {
 		return
 	}
 	mode := os.Args[len(os.Args)-1]
+	if mode == "start-error" {
+		os.Exit(1)
+	}
 	enc := json.NewEncoder(os.Stdout)
 	send := func(v any) {
 		if err := enc.Encode(v); err != nil {
@@ -157,6 +160,17 @@ func TestExternalACPHistoryResolvesSymlinkAndPreservesNativeMetadata(t *testing.
 
 	realStore := filepath.Join(root, "real-store")
 	seedStandaloneWithParent(t, realStore, standaloneID, "parent-conv-1")
+	// Seed an earlier transcript step (13:00Z, before last_user_input_time 14:00Z)
+	// to verify ACP enrichment preserves the authoritative creation time.
+	txDir := filepath.Join(realStore, "brain", standaloneID, ".system_generated", "logs")
+	if err := os.MkdirAll(txDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(txDir, "transcript.jsonl"), []byte(
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-11T13:00:00Z","content":"first turn"}`+"\n",
+	), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	aliasStore := filepath.Join(root, "alias-store")
 	if err := os.Symlink(realStore, aliasStore); err != nil {
 		t.Fatal(err)
@@ -208,9 +222,10 @@ func TestExternalACPHistoryResolvesSymlinkAndPreservesNativeMetadata(t *testing.
 	if snap.Session.ParentID != "parent-conv-1" {
 		t.Fatalf("ParentID = %q, want parent-conv-1", snap.Session.ParentID)
 	}
+	wantFirstAt := time.Date(2026, 12, 11, 13, 0, 0, 0, time.UTC).UnixMilli()
 	wantPromptAt := time.Date(2026, 12, 11, 14, 0, 0, 0, time.UTC).UnixMilli()
-	if snap.Session.LastUserPromptAt != wantPromptAt || snap.Session.TimeCreated != wantPromptAt {
-		t.Fatalf("timestamps: created=%d promptAt=%d, want %d", snap.Session.TimeCreated, snap.Session.LastUserPromptAt, wantPromptAt)
+	if snap.Session.LastUserPromptAt != wantPromptAt || snap.Session.TimeCreated != wantFirstAt {
+		t.Fatalf("timestamps: created=%d (want %d), promptAt=%d (want %d)", snap.Session.TimeCreated, wantFirstAt, snap.Session.LastUserPromptAt, wantPromptAt)
 	}
 	if len(snap.Messages) != 2 || len(snap.Parts) != 3 {
 		t.Fatalf("messages=%d parts=%d, want 2 and 3", len(snap.Messages), len(snap.Parts))
@@ -225,6 +240,7 @@ func TestExternalACPHistoryFallbackAndFailClosed(t *testing.T) {
 		wantSnapshotErr bool
 	}{
 		{"unsupported falls back cleanly to native", "unsupported", false, false},
+		{"startup failure falls back cleanly to native before ACP commit", "start-error", false, false},
 		{"list failure fails closed", "list-error", true, false},
 		{"load failure fails closed without cross-representation fallback", "load-error", false, true},
 	} {
@@ -280,5 +296,69 @@ func TestExternalACPHistoryFallbackAndFailClosed(t *testing.T) {
 				t.Fatalf("snapshot = %+v (err=%v), want version %q", snap, snapErr, entries[0].Version)
 			}
 		})
+	}
+}
+
+func TestCommittedACPStoreDoesNotFallBackToPartialNativeWrites(t *testing.T) {
+	root := testutil.ShortTempDir(t, "agpin-")
+	storage, err := state.Open(filepath.Join(root, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = storage.Close() })
+
+	store := filepath.Join(root, "store")
+	seedStandaloneWithParent(t, store, standaloneID, "")
+
+	bin := filepath.Join(root, "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "agy"), []byte("#!/bin/sh\necho 1.5.25\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	prev := newACPHistoryReader
+	t.Cleanup(func() { newACPHistoryReader = prev })
+
+	// First run succeeds via ACP and records the ACP representation marker.
+	newACPHistoryReader = fakeACPReaderFactory(t, "ok", nil)
+	p1, err := NewManaged(t.Context(), Config{Root: store, DataDir: root, State: storage, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := p1.HistoryInventory(t.Context()); err != nil || len(entries) != 1 {
+		p1.Close()
+		t.Fatalf("initial ACP inventory = %+v, %v", entries, err)
+	}
+	p1.Close()
+
+	// Losing ACP capability later must fail closed instead of switching to partial native writes.
+	newACPHistoryReader = fakeACPReaderFactory(t, "unsupported", nil)
+	p2, err := NewManaged(t.Context(), Config{Root: store, DataDir: root, State: storage, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p2.Close)
+	if _, err := p2.HistoryInventory(t.Context()); !errors.Is(err, platforms.ErrHistoryUnavailable) {
+		t.Fatalf("inventory after losing ACP capability = %v, want ErrHistoryUnavailable", err)
+	}
+	if _, err := p2.HistorySnapshot(t.Context(), standaloneID); !errors.Is(err, platforms.ErrHistoryUnavailable) {
+		t.Fatalf("snapshot after losing ACP capability = %v, want ErrHistoryUnavailable", err)
+	}
+
+	// Removing the ACP reader (e.g. agy uninstalled) must also fail closed.
+	newACPHistoryReader = nil
+	p3, err := NewManaged(t.Context(), Config{Root: store, DataDir: root, State: storage, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p3.Close)
+	if _, err := p3.HistoryInventory(t.Context()); !errors.Is(err, platforms.ErrHistoryUnavailable) {
+		t.Fatalf("inventory with nil ACP reader = %v, want ErrHistoryUnavailable", err)
+	}
+	if _, err := p3.HistorySnapshot(t.Context(), standaloneID); !errors.Is(err, platforms.ErrHistoryUnavailable) {
+		t.Fatalf("snapshot with nil ACP reader = %v, want ErrHistoryUnavailable", err)
 	}
 }

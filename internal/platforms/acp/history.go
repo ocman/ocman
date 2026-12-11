@@ -13,6 +13,11 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 )
 
+// ErrHistoryStart wraps errors that occur while starting or handshaking the
+// read-only ACP history process, distinguishing startup failures from
+// incomplete inventories or mid-session read errors.
+var ErrHistoryStart = errors.New("starting ACP history reader")
+
 const defaultHistoryIdleTimeout = 30 * time.Second
 
 // maxListPages bounds paginated session/list traversal. Overridable in tests.
@@ -91,6 +96,9 @@ func (r *HistoryReader) HistoryInventory(ctx context.Context) ([]db.HistoryEntry
 		return nil, unavailableError(err)
 	}
 	defer r.scheduleIdle()
+	if !c.info.AgentCapabilities.LoadSession || c.info.AgentCapabilities.SessionCapabilities.List == nil {
+		return nil, unavailableError(platforms.ErrUnsupported)
+	}
 	list, err := r.listSessionsLocked(ctx, c)
 	if err != nil {
 		return nil, unavailableError(err)
@@ -264,7 +272,7 @@ func (r *HistoryReader) ensureClient(ctx context.Context) (*Client, error) {
 	}
 	c, err := Start(ctx, r.cfg.Options, Handlers{Update: r.handleUpdate})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrHistoryStart, err)
 	}
 	r.mu.Lock()
 	if r.closed {

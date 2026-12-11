@@ -83,6 +83,46 @@ func (i *Index) HistorySnapshot(ctx context.Context, id string) (*db.HistorySnap
 	return snapshot, nil
 }
 
+// FirstStepTime reads only the first timestamped record of id's native
+// transcript, returning 0 when the transcript is absent or has no timestamp.
+func (i *Index) FirstStepTime(ctx context.Context, id string) (int64, error) {
+	path, err := transcriptPath(id)
+	if err != nil {
+		return 0, indexError(err)
+	}
+	root, err := i.openRoot()
+	if err != nil {
+		return 0, indexError(err)
+	}
+	defer root.Close()
+	file, _, err := openRegular(root, path)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, indexError(err)
+	}
+	defer file.Close()
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 64<<10), maxRecord)
+	for scanner.Scan() {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		step, err := parseStep(scanner.Bytes())
+		if err != nil {
+			return 0, err
+		}
+		if !step.At.IsZero() {
+			return step.At.UnixMilli(), nil
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return 0, indexError(err)
+	}
+	return 0, nil
+}
+
 // Ingestion stores the snapshot's creation time as-is, so a conversation
 // without timestamped transcript steps must not report zero. The summary has
 // no creation time; its earliest known activity bounds it from above.

@@ -82,7 +82,9 @@ func TestACPAgentProcess(t *testing.T) {
 				version = 2
 			}
 			caps := map[string]any{}
-			if mode != "no-capabilities" {
+			if mode == "list-only" {
+				caps["sessionCapabilities"] = map[string]any{"list": map[string]any{}}
+			} else if mode != "no-capabilities" {
 				caps["loadSession"] = true
 				caps["sessionCapabilities"] = map[string]any{
 					"resume": map[string]any{},
