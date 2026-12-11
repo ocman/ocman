@@ -24,6 +24,7 @@
 
 /* Two-step mode highlights the hovered row without moving the active row. */
 .oc-model-picker .oc-model-picker-row:hover:not(.oc-cmd-item--selected) { background: var(--bg-hover); }
+.oc-model-picker .oc-model-picker-row.oc-cmd-item--selected { background: var(--surface2); }
 .oc-model-picker .oc-model-picker-row .oc-cmd-title {
   display: inline-flex;
   align-items: center;

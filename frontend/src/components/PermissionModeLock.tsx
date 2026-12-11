@@ -1,11 +1,31 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { api, type PermissionRule } from '../lib/api';
 import { classifyPermissionMode, PERMISSION_MODES, type PermissionMode } from '../lib/permissionModes';
-import { lazyComponent } from './lazyComponent';
+import { ErrorBoundary } from './ErrorBoundary';
+import { LoadingState } from './LoadingState';
 import { onSessionChanged } from '../lib/useGlobalEvents';
 import './PermissionModeLock.css';
 
-const PermissionModePicker = lazyComponent(() => import('./PermissionModePicker').then(m => m.default), 'Loading permission modes…', 'permission-mode-picker');
+const LazyPermissionModePicker = lazy(() => import('./PermissionModePicker'));
+
+function PermissionModePickerLoading({ onClose }: { onClose: () => void }) {
+  useLayoutEffect(() => {
+    function dismiss(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      onClose();
+    }
+    window.addEventListener('keydown', dismiss, true);
+    return () => window.removeEventListener('keydown', dismiss, true);
+  }, [onClose]);
+  return <LoadingState>Loading permission modes…</LoadingState>;
+}
+
+function PermissionModePicker(props: ComponentProps<typeof LazyPermissionModePicker>) {
+  return <ErrorBoundary name="permission-mode-picker" inline>
+    <Suspense fallback={<PermissionModePickerLoading onClose={props.onClose} />}><LazyPermissionModePicker {...props} /></Suspense>
+  </ErrorBoundary>;
+}
 
 /**
  * Session permission-mode lock: shows the current permission posture

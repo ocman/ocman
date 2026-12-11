@@ -16,6 +16,8 @@ flowchart LR
     Owner --> Setup[ConnectionHost setup and inspection]
     Setup --> Store[(Owner state.db: connections,<br/>receipts and source bindings)]
     Owner -->|account-scoped catalogs and session operations| Sessions[Shared session service]
+    Browser -->|Favorites: read stars per ready account| Favorites[Favorites API]
+    Browser -->|Favorites: read each ready account's catalog| Owner
     Sessions --> Router[Connection router and admission leases]
     Router --> Canonical[Source-scoped canonical adapter]
     Canonical --> Native[Account-configured native adapter]
@@ -273,9 +275,10 @@ browser. The application does not perform interactive login for the user.
 Settings and onboarding share the same controller and dialog. Loading, errors,
 unsupported owners and successfully empty inventory remain distinct. The
 composer's model picker uses named-account tabs from the explicit owner's
-inventory. Tab changes update the draft's connection route and prepare only
-that account's catalog. Picking a model preserves that account; unavailable
-tabs are disabled, and the connection is frozen after the first submission.
+inventory. Named-account tabs change the draft route and prepare that account's
+catalog. The Favorites tab reads across ready accounts without changing the
+route; only confirming a favorite selects its account. Unavailable account tabs
+are disabled, and the connection is frozen after the first submission.
 
 ## Subscription usage identity
 

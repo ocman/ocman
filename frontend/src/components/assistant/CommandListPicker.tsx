@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { weightedSearch, type SearchKey } from '../../lib/weightedSearch';
 import { Modal } from '../Modal';
@@ -156,17 +156,22 @@ export function CommandListPicker<T extends PickerEntryBase>({
   const [query, setQuery] = useState(searchable ? (initialQuery ?? '') : '');
   // null starts on the first row, or on the current entry when the list
   // is not searchable or selection is two-step.
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const [selectedValue, setSelectedValue] = useState<string | null>(null);
   const startOnCurrent = !searchable || !!armable;
   // Value explicitly armed by a click or arrow key; null means the current
   // entry and '' means none (after a search or tab reset).
   const [armedValue, setArmedValue] = useState<string | null>(null);
   const resetSelection = () => {
-    setSelectedIndex(0);
+    setSelectedValue('');
     setArmedValue('');
   };
   const listRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const hasTabs = !!tabs;
+  useLayoutEffect(() => {
+    // Adding the first Favorites tab replaces the focused list subtree.
+    if (open && document.activeElement === document.body) searchRef.current?.focus();
+  }, [open, hasTabs]);
   // The list is a listbox driven from the input (combobox +
   // aria-activedescendant): focus stays in the search field, which is
   // what the arrow keys already assume. Without an input the listbox
@@ -188,23 +193,22 @@ export function CommandListPicker<T extends PickerEntryBase>({
     return acc;
   }, []);
 
-  // selectedIndex indexes into entryIndexes, so we never land on a header.
+  // Keep the active model stable when independently loaded rows arrive.
   const currentIndex = startOnCurrent ? entryIndexes.findIndex((i) => {
     const item = items[i];
     return item.kind === 'entry' && isCurrent(item.entry);
   }) : -1;
-  const effectiveIndex = entryIndexes.length === 0
-    ? 0
-    : Math.min(Math.max(selectedIndex ?? currentIndex, 0), entryIndexes.length - 1);
+  const effectiveIndex = Math.max(0, selectedValue === null ? currentIndex : entryIndexes.findIndex(i => items[i].key === selectedValue));
   const activeItemIndex = entryIndexes[effectiveIndex] ?? -1;
   const activeItem = items[activeItemIndex];
   const activeEntry = activeItem?.kind === 'entry' ? activeItem.entry : undefined;
   const currentItem = items[entryIndexes[currentIndex] ?? -1];
   const armed = armedValue ?? (currentItem?.kind === 'entry' ? currentItem.entry.value : undefined);
   const moveTo = (index: number) => {
-    setSelectedIndex(index);
     const item = items[entryIndexes[index] ?? -1];
-    if (armable && item?.kind === 'entry') setArmedValue(item.entry.value);
+    if (item?.kind !== 'entry') return;
+    setSelectedValue(item.entry.value);
+    if (armable) setArmedValue(item.entry.value);
   };
 
   useEffect(() => {
@@ -320,8 +324,7 @@ export function CommandListPicker<T extends PickerEntryBase>({
               className={`oc-cmd-item oc-model-picker-row${i === activeItemIndex ? ' oc-cmd-item--selected' : ''}`}
               onClick={() => pick(e.value, entryIndexes.indexOf(i))}
               onMouseEnter={armable ? undefined : () => {
-                const idx = entryIndexes.indexOf(i);
-                if (idx >= 0) setSelectedIndex(idx);
+                setSelectedValue(e.value);
               }}
             >
               <span

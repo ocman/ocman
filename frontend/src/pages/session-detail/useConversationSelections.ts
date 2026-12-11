@@ -15,19 +15,26 @@ export function useConversationSelections(params: NewConversationProps['params']
   // Model-driven route changes retain the pick; machine changes cannot reuse it.
   const machineKey = JSON.stringify([params.remoteId || 'local', params.directory]);
   const [selectionKey, setSelectionKey] = useState(machineKey);
+  const [routeAccount, setRouteAccount] = useState(params.platform);
+  const modelAccount = splitModelRef(selectedModel).platform;
+  if (routeAccount !== params.platform) {
+    setRouteAccount(params.platform);
+    if (modelAccount.startsWith('cnx_') && (!params.platform || modelAccount !== basePlatform(params.platform))) {
+      setSelectedModel(''); setSelectedAgent(''); setSelectedReasoning('');
+    }
+  }
   if (selectionKey !== machineKey) {
     setSelectionKey(machineKey);
     setSelectedModel(''); setSelectedAgent(''); setSelectedReasoning('');
     setTarget(saved?.target as SessionTarget | undefined);
   }
   const selectConnection = useCallback((id: string, compatible: boolean) => {
-    const modelAccount = splitModelRef(selectedModel).platform;
     if (!compatible || (modelAccount.startsWith('cnx_') && modelAccount !== basePlatform(id))) {
       setSelectedModel(''); setSelectedReasoning('');
     }
     if (!compatible) setSelectedAgent('');
     navigate(newSessionPath({ ...params, draftId: params.draftId || NEW_SESSION_ID, platform: id }));
-  }, [params, navigate, selectedModel]);
+  }, [params, navigate, modelAccount]);
   return { selectedModel, setSelectedModel, selectedAgent, setSelectedAgent, selectedReasoning, setSelectedReasoning,
     targetPick, setTarget, permissionMode, setPermissionMode, selectConnection };
 }

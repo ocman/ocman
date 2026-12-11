@@ -165,6 +165,43 @@ describe('NewConversation', () => {
     }
   });
 
+  it.each([undefined, 'r-machine:cnx_work'])('uses the exact favorite route and respects a restored account (%s)', async (initial) => {
+    mocks.namedPlatforms = true;
+    queryClient.clear();
+    const accounts = ['work', 'personal'].map(name => ({ id: `cnx_${name}`, kind: 'codex', name, enabled: true, status: 'ready' }));
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ supported: true, connections: accounts })));
+    const props = { directory: '/repo', remoteId: 'machine', draftId: 'new' };
+    mocks.prepare.mockImplementation(async ({ platform }) => {
+      if (!platform) throw new Error('Implicit account offline');
+      return { platform, agents: [], commands: [], defaultModel: 'codex:openai/default',
+        models: { hasProviders: true, models: [{ platform: 'codex', provider: 'openai', model: 'starred', reasoning: ['high'] }] } };
+    });
+    const view = mount({ ...props, platform: initial });
+    const route = (platform: string) => view.rerender(<NewConversation params={{ ...props, platform }} composerRef={null} navigate={navigate} navigateToSession={navigateToSession} />);
+    try {
+      if (initial) await ready();
+      else expect(await screen.findByText('Implicit account offline')).toBeVisible();
+      await waitFor(() => expect(composer.modelPicker?.tabs).toBeDefined());
+      act(() => {
+        composer.onModelChange!('cnx_personal:openai/starred');
+        composer.onReasoningChange!('high');
+      });
+      expect(navigate).toHaveBeenLastCalledWith(expect.stringContaining('platform=r-machine%3Acnx_personal'));
+      route('r-machine:cnx_personal');
+      await ready();
+      expect(composer.selectedReasoning).toBe('high');
+      expect(composer.modelEntries).toEqual(expect.arrayContaining([expect.objectContaining({ platform: 'cnx_personal', model: 'starred', reasoning: ['high'] })]));
+      if (initial) { route(initial); await ready(); }
+      await act(() => composer.onSend!('Use the active account'));
+      expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({ platform: initial || 'r-machine:cnx_personal',
+        send: expect.objectContaining({ reasoning: initial ? undefined : 'high' }) }));
+    } finally {
+      view.unmount();
+      vi.unstubAllGlobals();
+      queryClient.clear();
+    }
+  });
+
   it.each([false, true])('applies a chosen permission mode at creation, else keeps defaults (chosen=%s)', async (chosen) => {
     mocks.caps = { shellExec: true, permissionRules: true } as typeof mocks.caps;
     try {

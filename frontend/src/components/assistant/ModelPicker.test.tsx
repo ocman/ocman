@@ -219,6 +219,21 @@ describe('ModelPicker effort', () => {
     expect(onModel).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  it('restores search focus when starring the first model adds tabs', async () => {
+    const user = userEvent.setup();
+    Element.prototype.scrollIntoView = vi.fn();
+    function Picker() {
+      const [starred, setStarred] = useState(false);
+      return <ModelPicker open models={[]} modelEntries={[{ provider: 'p', model: 'm', isFavorite: starred }]}
+        onSelect={vi.fn()} onClose={vi.fn()} onToggleFavorite={() => setStarred(true)} />;
+    }
+    render(<Picker />);
+    screen.getByRole('button', { name: 'Add to favorites' }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('tab', { name: 'Favorites' })).toBeVisible();
+    expect(screen.getByRole('combobox')).toHaveFocus();
+  });
 });
 
 describe('ModelPicker cooldown', () => {

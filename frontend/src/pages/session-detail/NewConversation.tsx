@@ -12,7 +12,7 @@ import { remoteLog } from '../../lib/remoteLog';
 import { agentModelRef, formatModelRef } from '../../lib/sessionStatus';
 import { useUiStore } from '../../lib/uiStore';
 import { useWorktreeLaunch, usePlatformCapabilities } from '../../lib/useCapabilities';
-import { basePlatform, qualifyModelRef } from '../../lib/modelRef';
+import { basePlatform, qualifyModelRef, refPlatformOrDefault, splitModelRef } from '../../lib/modelRef';
 import { useConnectionSelection } from './useConnectionSelection';
 import { onSessionStartProgress } from '../../lib/useGlobalEvents';
 import { projectRootForDirectory } from '../../lib/worktrees';
@@ -33,7 +33,7 @@ import { navigateAfterDraftDiscard } from './navigateAfterDraftDiscard';
 import { useDraftMachine } from './useDraftMachine';
 import { SessionActionBar } from './SessionActionBar';
 import { usePendingDraftPayload, pendingAttachmentWriter, rememberPendingDraftPayload, updateDraftAttachments } from '../../lib/pendingDraftPayloads';
-import { durableStartRequest, resolveTarget, type Ready, type Submission } from './newConversationSubmission';
+import { durableStartRequest, resolveStartPlatform, resolveTarget, type Ready, type Submission } from './newConversationSubmission';
 import { useDurableConversation } from './useDurableConversation';
 import { archiveBackendDraft, discardBackendDraft, isBackendDraft, shouldArchiveBackendDraft, useBackendConversationDrafts } from '../../lib/backendConversationDrafts';
 import { DurableDraftRecovery } from './DurableDraftRecovery';
@@ -129,22 +129,25 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
   // the last pick in this project, then the directory's most recent model.
   const activeModel = draftDefaultModel(defaultCatalog, getProjectModel(directory));
   const attachmentPayload = usePendingDraftPayload(draftId);
-  const models = useMemo(() => {
-    const entries = catalog?.models.models ?? [];
-    return Array.from(new Set([activeModel, ...entries.map((m) => qualifyModelRef(m.platform, formatModelRef(m.provider, m.model)))].filter(Boolean)));
-  }, [activeModel, catalog]);
   const agents = useMemo(() => catalog?.agents ?? [], [catalog]);
 
-  const { platformForModel, modelPicker, named: namedConnections } = useConnectionSelection(remoteId, platform, selectConnection, durable.submitted,
+  const { platformForModel, modelPicker, named: namedConnections, account } = useConnectionSelection(remoteId, platform, selectConnection, durable.submitted,
     { ready: catalogReady || (catalog?.models.models.length ?? 0) > 0, error: catalogError, retry: () => setCatalogAttempt((value) => value + 1) }, { directory, pendingClone });
+  const entries = catalog?.models.models;
+  const modelEntries = useMemo(() => account ? entries?.map(m => ({ ...m, platform: account.id, platformName: account.name })) : entries, [account, entries]);
+  const { platform: modelKind, model: bareModel } = splitModelRef(selectedModel || activeModel);
+  const displayModel = account && refPlatformOrDefault(modelKind) === account.kind ? qualifyModelRef(account.id, bareModel) : selectedModel || activeModel;
+  const models = useMemo(() => Array.from(new Set([displayModel, ...(modelEntries ?? []).map(m => qualifyModelRef(m.platform, formatModelRef(m.provider, m.model)))].filter(Boolean))), [displayModel, modelEntries]);
   // Re-points the route when model runs on another platform; reports whether it did.
   const repoint = useCallback((model: string) => {
     if (durable.submitted) return false;
     const next = platformForModel(model);
-    if (!next || !platform || basePlatform(next) === basePlatform(platform)) return false;
+    if (!next) return false;
+    const exactAccount = splitModelRef(model).platform.startsWith('cnx_');
+    if (exactAccount ? next === params.platform : (!platform || basePlatform(next) === basePlatform(platform))) return false;
     navigate(newSessionPath({ directory, remoteId, platform: next, title, draftId }));
     return true;
-  }, [directory, remoteId, title, draftId, platform, platformForModel, navigate, durable.submitted]);
+  }, [directory, remoteId, title, draftId, platform, params.platform, platformForModel, navigate, durable.submitted]);
   // A default model of another platform (the project's or the last pick)
   // opens the conversation on that platform.
   useEffect(() => {
@@ -247,7 +250,7 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
       const res = await api.startSession({
         directory: startTarget.startsWith('dir:') ? startTarget.slice(4) : directory,
         // The model picks the platform; a pick racing its route change still lands there.
-        platform: (model && platformForModel(model)) || ready.platform, remoteId, title, prompt: text, send, startId,
+         platform: resolveStartPlatform(ready, model, platformForModel), remoteId, title, prompt: text, send, startId,
         worktree: startTarget === 'worktree', cloneUrl: cloneURL, ...(permissionRules ? { permissionRules } : {}),
       });
       if (!res.sessionId) throw new Error('Session creation returned no session');
@@ -355,8 +358,8 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
            queuedMessages={durable.queue.queue} onRemoveQueuedMessage={durable.queue.remove} onMoveQueuedMessage={durable.queue.move}
           disabled={!!draftStart && !draftStart.sessionId && !draftStart.error}
           models={models}
-          modelEntries={catalog?.models.models ?? []} modelPicker={modelPicker}
-          selectedModel={selectedModel || activeModel}
+          modelEntries={modelEntries ?? []} modelPicker={modelPicker}
+          selectedModel={displayModel}
           onModelChange={handleModelChange}
           onToggleFavorite={handleToggleFavorite}
           onRefreshModels={() => setCatalogAttempt((value) => value + 1)}

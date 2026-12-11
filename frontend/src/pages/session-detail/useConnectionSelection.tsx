@@ -45,9 +45,11 @@ export function useConnectionSelection(owner: string, selected: string | undefin
   const failed = results.filter(result => result.isError);
   const loadingFavorites = results.some(result => result.isPending);
   const favorites = viewingFavorites ? {
-    entries: loadingFavorites ? [] : results.flatMap(result => result.data ?? []),
-    status: loadingFavorites ? <LoadingState>Loading favorites...</LoadingState>
-      : failed.length ? <InlineAlert onRetry={() => { failed.forEach(result => { void result.refetch(); }); }}>Some favorites could not be loaded.</InlineAlert> : undefined,
+    entries: results.flatMap(result => result.data ?? []),
+    status: loadingFavorites || failed.length ? <>
+      {loadingFavorites && <LoadingState>Loading favorites...</LoadingState>}
+      {failed.length > 0 && <InlineAlert onRetry={() => { failed.forEach(result => { void result.refetch(); }); }}>Some favorites could not be loaded.</InlineAlert>}
+    </> : undefined,
   } : undefined;
   const platformForModel = useCallback((model: string) => connectionForModel(model, selected, owner, connections, legacy), [selected, owner, connections, legacy]);
   const tabs = connections ? {
@@ -71,5 +73,6 @@ export function useConnectionSelection(owner: string, selected: string | undefin
     : catalog?.error ? <InlineAlert onRetry={catalog.retry}>{catalog.error}</InlineAlert>
     : (supported && inventory.isPending) || (catalog && !catalog.ready) ? <LoadingState>Loading models...</LoadingState> : undefined;
   const modelPicker: ModelPickerContext | undefined = tabs || status ? { tabs, status, favorites } : undefined;
-  return { platformForModel, modelPicker, named: !!connections };
+  const account = connections?.find(c => ownerConnectionID(owner, c.id) === selected);
+  return { platformForModel, modelPicker, named: !!connections, account };
 }

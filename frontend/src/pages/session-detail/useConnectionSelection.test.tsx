@@ -109,6 +109,32 @@ describe('named platforms in the model picker', () => {
     expect(attempts).toBe(2);
   });
 
+  it('shows healthy favorites and Retry without waiting for a slow account', async () => {
+    let finishSlow!: (response: Response) => void;
+    const slow = new Promise<Response>(resolve => { finishSlow = resolve; });
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/platform-connections')) return json(inventory);
+      if (url.startsWith('/api/favorites?')) return json([{ provider: 'p', model: 'starred' }]);
+      const { platform } = JSON.parse(String(init?.body));
+      if (platform === 'r-box:cnx_personal') return slow;
+      if (platform === 'r-box:cnx_claude') return new Response('Offline', { status: 503 });
+      return json({ platform, models: { models: [{ provider: 'p', model: 'starred', reasoning: ['high'] }] } });
+    }));
+    const user = userEvent.setup();
+    const onModel = vi.fn();
+    render(<Selection onModel={onModel} />);
+    await user.click(await screen.findByRole('tab', { name: 'Favorites' }));
+    const work = await screen.findByRole('option', { name: /starred.*Work/ });
+    expect(work).toBeVisible();
+    expect(screen.getByText('Loading favorites...')).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
+    await user.click(work);
+    finishSlow(json({ platform: 'r-box:cnx_personal', models: { models: [{ provider: 'p', model: 'starred' }] } }));
+    expect(await screen.findByRole('option', { name: /starred.*Personal/ })).toBeVisible();
+    await user.keyboard('{Enter}');
+    expect(onModel).toHaveBeenCalledWith('cnx_work:p/starred');
+  });
+
   it('uses named tabs instead of a connection dropdown and disables unavailable accounts', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       expect(url).toBe('/api/platform-connections?remoteId=box');
