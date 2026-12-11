@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"sync"
 
 	"github.com/ocman/ocman/internal/convstream"
 	"github.com/ocman/ocman/internal/db"
@@ -320,7 +319,12 @@ func (s *Server) handleSessionTasks(w http.ResponseWriter, r *http.Request) {
 
 	taskCtxs := make([]context.Context, len(ids))
 	taskCancels := make([]context.CancelFunc, len(ids))
+	settled := make([]bool, len(ids))
+	for i := range settled {
+		settled[i] = true
+	}
 	for _, item := range work {
+		settled[item.idx] = false
 		taskCtxs[item.idx], taskCancels[item.idx] = context.WithCancel(r.Context())
 	}
 	defer func() {
@@ -331,22 +335,22 @@ func (s *Server) handleSessionTasks(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	var wg sync.WaitGroup
+	type indexedOutcome struct {
+		idx     int
+		outcome taskOutcome
+	}
+	// Buffer all launched workers so returning early on a settled fatal prefix
+	// never blocks or leaks later workers that cannot exit immediately on cancel.
+	done := make(chan indexedOutcome, len(work))
 	for _, item := range work {
-		wg.Add(1)
 		go func(item taskWork) {
-			defer wg.Done()
+			var out taskOutcome
+			defer func() { done <- indexedOutcome{idx: item.idx, outcome: out} }()
+
 			detail, err := item.adapter.Session(taskCtxs[item.idx], item.sessionID, limit, 0)
 			if err != nil {
 				if errors.Is(err, platforms.ErrHistoryUnavailable) {
-					outcomes[item.idx].historyErr = err
-					// Cancel only later tasks that cannot affect request-order
-					// precedence; earlier tasks still finish normally.
-					for j := item.idx + 1; j < len(taskCancels); j++ {
-						if taskCancels[j] != nil {
-							taskCancels[j]()
-						}
-					}
+					out.historyErr = err
 				}
 				return
 			}
@@ -377,25 +381,54 @@ func (s *Server) handleSessionTasks(w http.ResponseWriter, r *http.Request) {
 			if key, ok := s.registry.KeyFor(item.adapter); ok {
 				routeKey = key
 			}
-			outcomes[item.idx] = taskOutcome{
+			out = taskOutcome{
 				taskID: item.taskID,
 				data:   taskData{Platform: string(routeKey), Status: status, Messages: msgsJSON, Parts: ptsJSON},
 				ok:     true,
 			}
 		}(item)
 	}
-	wg.Wait()
+
+	writeFatalPrefix := func() bool {
+		for i, out := range outcomes {
+			if !settled[i] {
+				return false
+			}
+			if out.identityErr != nil {
+				writeIdentityError(w, out.identityErr)
+				return true
+			}
+			if out.historyErr != nil {
+				httpx.WritePlatformError(w, "fetching stored task conversation", out.historyErr)
+				return true
+			}
+		}
+		return false
+	}
+
+	if writeFatalPrefix() {
+		return
+	}
+	for remaining := len(work); remaining > 0; remaining-- {
+		ev := <-done
+		outcomes[ev.idx] = ev.outcome
+		settled[ev.idx] = true
+		if ev.outcome.historyErr != nil {
+			// Cancel only later tasks that cannot affect request-order
+			// precedence; earlier tasks still finish normally.
+			for j := ev.idx + 1; j < len(taskCancels); j++ {
+				if taskCancels[j] != nil {
+					taskCancels[j]()
+				}
+			}
+		}
+		if writeFatalPrefix() {
+			return
+		}
+	}
 
 	result := make(map[string]taskData, len(outcomes))
 	for _, out := range outcomes {
-		if out.identityErr != nil {
-			writeIdentityError(w, out.identityErr)
-			return
-		}
-		if out.historyErr != nil {
-			httpx.WritePlatformError(w, "fetching stored task conversation", out.historyErr)
-			return
-		}
 		if out.ok {
 			result[out.taskID] = out.data
 		}

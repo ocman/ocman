@@ -55,7 +55,21 @@ describe('SessionPromptSlot', () => {
       questions: [{ question: 'Pick?', header: 'One', options: [{ label: 'Alpha', description: 'first' }] }],
     } as unknown as PendingQuestion;
 
-    render(
+    const questionProps = {
+      question,
+      onReply: vi.fn(),
+      onReject: onRejectQuestion,
+      disabled: false,
+      error: null,
+    };
+
+    // Mount the question first so its window keydown listener would precede
+    // the permission listener if it remained registered while hidden.
+    const { rerender } = render(
+      <SessionPromptSlot permission={null} question={questionProps} questionHidden={false} />,
+    );
+
+    rerender(
       <SessionPromptSlot
         permission={{
           permission: { permissionId: 'p1', permission: 'bash', patterns: ['ls'], askedAt: 0 },
@@ -69,18 +83,13 @@ describe('SessionPromptSlot', () => {
           judgeReasoning: '',
           onEnableAutoApprove: vi.fn(),
         }}
-        question={{
-          question,
-          onReply: vi.fn(),
-          onReject: onRejectQuestion,
-          disabled: false,
-          error: null,
-        }}
+        question={questionProps}
         questionHidden={false}
       />,
     );
 
     await user.keyboard('{Escape}');
     expect(onRejectQuestion).not.toHaveBeenCalled();
+    expect(onReplyPermission).toHaveBeenCalledWith('reject');
   });
 });

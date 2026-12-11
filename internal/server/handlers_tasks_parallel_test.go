@@ -160,7 +160,56 @@ func TestHandleSessionTasks_CancelsLaterTaskOnEarlierHistoryError(t *testing.T) 
 	}
 	select {
 	case <-laterCanceled:
-	default:
+	case <-time.After(2 * time.Second):
 		t.Fatal("expected later task context to be canceled")
+	}
+}
+
+func TestHandleSessionTasks_ReturnsSettledHistoryErrorBeforeLaterWorkerExits(t *testing.T) {
+	s, local, _ := identityHTTPFixture(t)
+
+	laterStarted := make(chan struct{})
+	releaseLater := make(chan struct{})
+	laterExited := make(chan struct{})
+	defer func() {
+		close(releaseLater)
+		<-laterExited
+	}()
+
+	wrapped := &ctxAwareTaskPlatform{
+		fakePlatform: local,
+		sessionCtxFn: func(_ context.Context, id string) (*platforms.SessionDetail, error) {
+			if id == "task-1" {
+				select {
+				case <-laterStarted:
+				case <-time.After(2 * time.Second):
+					t.Errorf("timed out waiting for task-2 to start")
+				}
+				return nil, platforms.ErrHistoryUnavailable
+			}
+			close(laterStarted)
+			// Simulate a synchronous lookup that ignores context cancellation.
+			<-releaseLater
+			close(laterExited)
+			return &platforms.SessionDetail{Session: &db.Session{ID: id}}, nil
+		},
+	}
+	s.registry.Register(wrapped)
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/api/session/root/tasks?platform="+string(local.ID())+"&ids=task-1,task-2",
+		nil,
+	)
+	w := httptest.NewRecorder()
+	s.handleSessionTasks(w, req)
+
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503: %s", w.Code, w.Body.String())
+	}
+	select {
+	case <-laterExited:
+		t.Fatal("handler waited for unrelated later worker to exit before returning 503")
+	default:
 	}
 }
