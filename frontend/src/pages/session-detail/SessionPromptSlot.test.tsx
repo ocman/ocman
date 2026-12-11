@@ -45,4 +45,42 @@ describe('SessionPromptSlot', () => {
     expect(screen.getByText('Step 2?')).toBeVisible();
     expect(screen.getByText('Submit failed')).toBeVisible();
   });
+
+  it('does not let a hidden question consume Escape when a permission prompt is visible', async () => {
+    const user = userEvent.setup();
+    const onRejectQuestion = vi.fn();
+    const onReplyPermission = vi.fn();
+    const question: PendingQuestion = {
+      requestId: 'q-covered',
+      questions: [{ question: 'Pick?', header: 'One', options: [{ label: 'Alpha', description: 'first' }] }],
+    } as unknown as PendingQuestion;
+
+    render(
+      <SessionPromptSlot
+        permission={{
+          permission: { permissionId: 'p1', permission: 'bash', patterns: ['ls'], askedAt: 0 },
+          onReply: onReplyPermission,
+          disabled: false,
+          error: null,
+          autoApproveCapable: false,
+          autoApproveEnabled: false,
+          autoApproveChecking: false,
+          judgeStartsAt: null,
+          judgeReasoning: '',
+          onEnableAutoApprove: vi.fn(),
+        }}
+        question={{
+          question,
+          onReply: vi.fn(),
+          onReject: onRejectQuestion,
+          disabled: false,
+          error: null,
+        }}
+        questionHidden={false}
+      />,
+    );
+
+    await user.keyboard('{Escape}');
+    expect(onRejectQuestion).not.toHaveBeenCalled();
+  });
 });

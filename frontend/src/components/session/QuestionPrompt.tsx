@@ -18,12 +18,14 @@ export function QuestionPrompt({
   onReply,
   onReject,
   disabled,
+  hidden = false,
   error,
 }: {
   question: PendingQuestion;
   onReply: (answers: string[][]) => void;
   onReject: () => void;
   disabled?: boolean;
+  hidden?: boolean;
   error?: string | null;
 }) {
   const {
@@ -241,6 +243,7 @@ export function QuestionPrompt({
   });
 
   useLayoutEffect(() => {
+    if (hidden) return;
     const onWindowKeyDown = (e: KeyboardEvent) => {
       if (wasHandledByPrompt(e)) return;
       handleKeyDownRef.current?.(e);
@@ -248,7 +251,7 @@ export function QuestionPrompt({
     };
     window.addEventListener('keydown', onWindowKeyDown, true);
     return () => window.removeEventListener('keydown', onWindowKeyDown, true);
-  }, []);
+  }, [hidden]);
 
   const allAnswered = isComplete(getAnswers());
   const isLastStep = currentStep === totalSteps - 1;

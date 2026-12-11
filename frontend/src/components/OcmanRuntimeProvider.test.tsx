@@ -30,7 +30,6 @@ vi.mock('../lib/uiStore', () => ({
 
 import { OcmanRuntimeProvider } from './OcmanRuntimeProvider';
 import { MarkdownContent } from './assistant/MarkdownText';
-import { LiveReasoningContext } from './assistant/liveReasoningContext';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -78,19 +77,17 @@ describe('OcmanRuntimeProvider reasoning timer', () => {
       data: { type: 'reasoning', text: 'working', time: { start: 1000 } },
     }];
 
-    render(
+    function RenderedReasoning() {
+      return <MarkdownContent text={runtimeMessages[0].content as string} />;
+    }
+
+    const { container } = render(
       <OcmanRuntimeProvider messages={messages} parts={parts} sessionId="s1" canSend={false}>
-        <div />
+        <RenderedReasoning />
       </OcmanRuntimeProvider>,
     );
     const initialMessages = runtimeMessages;
     expect(initialMessages[0].content).toBe('> **Thinking:** working · @since:1000');
-
-    const { container } = render(
-      <LiveReasoningContext.Provider value={true}>
-        <MarkdownContent text={initialMessages[0].content as string} />
-      </LiveReasoningContext.Provider>,
-    );
     expect(container.querySelector('.oc-reasoning-duration')).toHaveTextContent('· 7.8s');
 
     act(() => vi.advanceTimersByTime(1000));

@@ -293,7 +293,7 @@ func (s *Server) handleSessionTasks(w http.ResponseWriter, r *http.Request) {
 			identity, err := s.sessions.LookupSessionReference(r.Context(), platform, taskID)
 			if err != nil {
 				outcomes[i].identityErr = err
-				continue
+				break
 			}
 			sessionID, platform = s.sessions.CoreSessionReference(identity), identity.Platform
 			_, kind := platforms.SplitPlatformID(identity.Platform)
@@ -307,7 +307,7 @@ func (s *Server) handleSessionTasks(w http.ResponseWriter, r *http.Request) {
 			adapter, ok = s.registry.Get(platforms.ID(platform))
 			if !ok {
 				outcomes[i].identityErr = platforms.ErrPlatformUnreachable
-				continue
+				break
 			}
 		} else {
 			adapter, ok = s.registry.PlatformForSession(r.Context(), sessionID)
@@ -318,15 +318,35 @@ func (s *Server) handleSessionTasks(w http.ResponseWriter, r *http.Request) {
 		work = append(work, taskWork{idx: i, taskID: taskID, sessionID: sessionID, adapter: adapter})
 	}
 
+	taskCtxs := make([]context.Context, len(ids))
+	taskCancels := make([]context.CancelFunc, len(ids))
+	for _, item := range work {
+		taskCtxs[item.idx], taskCancels[item.idx] = context.WithCancel(r.Context())
+	}
+	defer func() {
+		for _, cancel := range taskCancels {
+			if cancel != nil {
+				cancel()
+			}
+		}
+	}()
+
 	var wg sync.WaitGroup
 	for _, item := range work {
 		wg.Add(1)
 		go func(item taskWork) {
 			defer wg.Done()
-			detail, err := item.adapter.Session(r.Context(), item.sessionID, limit, 0)
+			detail, err := item.adapter.Session(taskCtxs[item.idx], item.sessionID, limit, 0)
 			if err != nil {
 				if errors.Is(err, platforms.ErrHistoryUnavailable) {
 					outcomes[item.idx].historyErr = err
+					// Cancel only later tasks that cannot affect request-order
+					// precedence; earlier tasks still finish normally.
+					for j := item.idx + 1; j < len(taskCancels); j++ {
+						if taskCancels[j] != nil {
+							taskCancels[j]()
+						}
+					}
 				}
 				return
 			}

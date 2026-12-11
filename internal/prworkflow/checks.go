@@ -43,7 +43,7 @@ func (m *Module) checks(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		m.mu.Lock()
-		links, err = m.links(r.Context(), t.Platform, t.SessionID)
+		links, err = m.readLinks(r.Context(), t.Platform, t.SessionID)
 		m.mu.Unlock()
 		if err != nil {
 			http.Error(w, "Could not load linked PRs", http.StatusInternalServerError)

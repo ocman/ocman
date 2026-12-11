@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,18 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 )
+
+type ctxAwareTaskPlatform struct {
+	*fakePlatform
+	sessionCtxFn func(ctx context.Context, id string) (*platforms.SessionDetail, error)
+}
+
+func (p *ctxAwareTaskPlatform) Session(ctx context.Context, id string, limit, offset int) (*platforms.SessionDetail, error) {
+	if p.sessionCtxFn != nil {
+		return p.sessionCtxFn(ctx, id)
+	}
+	return p.fakePlatform.Session(ctx, id, limit, offset)
+}
 
 func TestHandleSessionTasks_FetchesTasksInParallel(t *testing.T) {
 	s, local, _ := identityHTTPFixture(t)
@@ -77,5 +90,77 @@ func TestHandleSessionTasks_PreservesEarlierHistoryErrorBeforeLaterIdentityError
 
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503 (history unavailable): %s", w.Code, w.Body.String())
+	}
+}
+
+func TestHandleSessionTasks_StopsAtFatalIdentityErrorBeforeFetchingLaterTasks(t *testing.T) {
+	s, local, _ := identityHTTPFixture(t)
+	var fetched atomic.Int32
+	local.SessionFn = func(id string) (*platforms.SessionDetail, error) {
+		fetched.Add(1)
+		return &platforms.SessionDetail{Session: &db.Session{ID: id}, Messages: []db.Message{}, Parts: []db.Part{}}, nil
+	}
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/api/session/root/tasks?platform="+string(local.ID())+"&ids=ocm_00000000-0000-0000-0000-000000000000,task-after",
+		nil,
+	)
+	w := httptest.NewRecorder()
+	s.handleSessionTasks(w, req)
+
+	if w.Code != http.StatusNotImplemented {
+		t.Fatalf("status = %d, want 501: %s", w.Code, w.Body.String())
+	}
+	if got := fetched.Load(); got != 0 {
+		t.Fatalf("fetched %d later tasks after fatal identity error, want 0", got)
+	}
+}
+
+func TestHandleSessionTasks_CancelsLaterTaskOnEarlierHistoryError(t *testing.T) {
+	s, local, _ := identityHTTPFixture(t)
+
+	laterStarted := make(chan struct{})
+	laterCanceled := make(chan struct{})
+	wrapped := &ctxAwareTaskPlatform{
+		fakePlatform: local,
+		sessionCtxFn: func(ctx context.Context, id string) (*platforms.SessionDetail, error) {
+			if id == "task-1" {
+				// Wait until task-2 is in flight before returning ErrHistoryUnavailable.
+				select {
+				case <-laterStarted:
+				case <-time.After(2 * time.Second):
+					t.Errorf("timed out waiting for task-2 to start")
+				}
+				return nil, platforms.ErrHistoryUnavailable
+			}
+			close(laterStarted)
+			select {
+			case <-ctx.Done():
+				close(laterCanceled)
+				return nil, ctx.Err()
+			case <-time.After(2 * time.Second):
+				t.Errorf("task-2 context was not canceled after earlier task returned ErrHistoryUnavailable")
+				return &platforms.SessionDetail{Session: &db.Session{ID: id}}, nil
+			}
+		},
+	}
+	s.registry.Register(wrapped)
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/api/session/root/tasks?platform="+string(local.ID())+"&ids=task-1,task-2",
+		nil,
+	)
+	w := httptest.NewRecorder()
+	s.handleSessionTasks(w, req)
+
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503: %s", w.Code, w.Body.String())
+	}
+	select {
+	case <-laterCanceled:
+	default:
+		t.Fatal("expected later task context to be canceled")
 	}
 }

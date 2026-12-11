@@ -24,12 +24,13 @@ export function SessionPromptSlot({ permission, question, questionHidden = false
   question: ComponentProps<typeof QuestionPrompt> | null;
   questionHidden?: boolean;
 }) {
+  const hideQuestion = questionHidden || Boolean(permission);
   return (
     <>
       {permission ? <PermissionPrompt {...permission} /> : null}
       {question ? (
-        <div hidden={questionHidden || Boolean(permission)}>
-          <QuestionPrompt {...question} />
+        <div hidden={hideQuestion}>
+          <QuestionPrompt {...question} hidden={hideQuestion} />
         </div>
       ) : null}
     </>
