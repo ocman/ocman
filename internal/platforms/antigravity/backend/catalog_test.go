@@ -199,10 +199,17 @@ func TestModelSelectionOnCreateAndSend(t *testing.T) {
 		t.Fatalf("selected-model after override = %q, %v", selected, err)
 	}
 
-	// Model configuration failure after admission settles the turn with error
-	// without sending the prompt.
-	call(t, b, http.MethodPost, path+"/send", `{"Message":"fail model","Model":"bad-model"}`, 204, nil)
+	// Model configuration failure after admission settles the turn with error,
+	// returns an error to the caller without prompting, and allows retrying the
+	// same prompt with a valid model.
+	call(t, b, http.MethodPost, path+"/send", `{"Message":"fail model","Model":"bad-model"}`, 500, nil)
 	waitStatus(t, b, db.StatusError)
+	call(t, b, http.MethodPost, path+"/send", `{"Message":"fail model","Model":"antigravity/gemini-4-neon-high"}`, 204, nil)
+	waitStatus(t, b, db.StatusDone)
+	selected, err = os.ReadFile(filepath.Join(opts.Dir, "selected-model"))
+	if err != nil || string(selected) != "gemini-4-neon-high" {
+		t.Fatalf("selected-model after retry = %q, %v", selected, err)
+	}
 }
 
 type failingHistory struct{ err error }

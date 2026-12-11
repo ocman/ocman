@@ -156,6 +156,22 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 		t.cancel()
 		return providersupervisor.WithStatus(http.StatusConflict, err)
 	}
+	if err := configureModel(ctx, c, s.id, t.model); err != nil {
+		t.cancel()
+		t.returnMu.Lock()
+		close(t.returned)
+		t.returnMu.Unlock()
+		if b.ctx.Err() == nil {
+			events := append(b.retractedView(s, t), statusEvent(s.id, db.StatusError), event("session.idle", map[string]any{"sessionID": s.id}))
+			b.publishSettlement(s, t, events, func() {
+				b.mu.Lock()
+				s.status, s.turn, s.view = db.StatusError, nil, nil
+				s.receipt = providerprotocol.HistoryConfirmation{}
+				b.mu.Unlock()
+			})
+		}
+		return err
+	}
 	b.work.Add(1) // the send handler holds a worker reference until return
 	go func() {
 		defer b.work.Done()
@@ -167,12 +183,8 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string) {
 	defer t.cancel()
 	var response acp.PromptResponse
-	err := configureModel(t.ctx, c, s.id, t.model)
-	sent := false
-	if err == nil && t.ctx.Err() == nil {
-		err = b.publishUser(s, t, text)
-		sent = err == nil && t.ctx.Err() == nil
-	}
+	err := b.publishUser(s, t, text)
+	sent := err == nil && t.ctx.Err() == nil
 	if sent {
 		response, err = c.Prompt(b.ctx, acp.PromptRequest{SessionId: acp.SessionId(s.id), Prompt: []acp.ContentBlock{
 			{Text: &acp.ContentBlockText{Type: "text", Text: text}},
