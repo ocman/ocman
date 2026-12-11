@@ -96,4 +96,39 @@ describe('independent draft catalogs', () => {
     expect(getNewSessionCatalog('agy-key-2')).toBeUndefined();
   });
 
+  it('invalidates previously cached choices when authoritative discovery settles empty', async () => {
+    cacheNewSessionCatalog('stale-key', selected);
+    const empty: PrepareSessionResponse = {
+      platform: 'opencode', agents: [], commands: [], liveConnection: true,
+      models: { hasProviders: true, models: [] }, additionalModels: false,
+    };
+    vi.mocked(api.prepareSession).mockResolvedValueOnce(empty);
+    const first = renderHook(() => useDraftCatalog({ directory: '/repo', platform: 'opencode' }, 'stale-key', 'req-1'));
+    await waitFor(() => expect(first.result.current.catalogReady).toBe(true));
+    expect(getNewSessionCatalog('stale-key')).toBeUndefined();
+    first.unmount();
+
+    const pending = deferred<PrepareSessionResponse>();
+    vi.mocked(api.prepareSession).mockReturnValueOnce(pending.promise);
+    const reopened = renderHook(() => useDraftCatalog({ directory: '/repo', platform: 'opencode' }, 'stale-key', 'req-2'));
+    expect(reopened.result.current.catalog).toBeUndefined();
+    reopened.unmount();
+  });
+
+  it('keeps cached selected models when optional inventory settles empty for the same platform', async () => {
+    const optional = deferred<PrepareSessionResponse>();
+    const emptyInventory: PrepareSessionResponse = {
+      platform: 'opencode', agents: [], commands: [], liveConnection: true,
+      models: { hasProviders: true, models: [] },
+    };
+    vi.mocked(api.prepareSession).mockImplementation((target) => target.selectedOnly ? Promise.resolve(selected) : optional.promise);
+    const { result } = renderHook(() => useDraftCatalog({ directory: '/repo' }, 'opt-key', 'req-1'));
+    await waitFor(() => expect(result.current.catalogReady).toBe(true));
+    expect(getNewSessionCatalog('opt-key')?.models.models).toHaveLength(1);
+
+    await act(async () => optional.resolve(emptyInventory));
+    await waitFor(() => expect(result.current.catalog?.models.models).toHaveLength(0));
+    expect(getNewSessionCatalog('opt-key')?.models.models).toHaveLength(1);
+  });
+
 });

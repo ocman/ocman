@@ -25,3 +25,9 @@ export function cacheNewSessionCatalog(key: string, catalog: PrepareSessionRespo
   // Disabled storage or quota exhaustion must not prevent preparation.
   writeStorage(STORAGE_KEY, JSON.stringify([...entries].slice(-20)));
 }
+
+export function forgetNewSessionCatalog(key: string): void {
+  const entries = load();
+  if (!entries.delete(key)) return;
+  writeStorage(STORAGE_KEY, JSON.stringify([...entries].slice(-20)));
+}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api, type NewSessionTarget, type SessionModelsResponse } from '../../lib/api';
-import { cacheNewSessionCatalog, getNewSessionCatalog } from '../../lib/newSessionCatalogCache';
+import { cacheNewSessionCatalog, forgetNewSessionCatalog, getNewSessionCatalog } from '../../lib/newSessionCatalogCache';
 import { loadProjectSettings } from '../../lib/projectSettingsCache';
 import { prepareDraftCatalog, type DraftCatalog } from './draftCatalog';
 import { basePlatform, splitModelRef } from '../../lib/modelRef';
@@ -30,6 +30,7 @@ export function useDraftCatalog(target: NewSessionTarget, key: string, request: 
       if (controller.signal.aborted) return;
       const catalog = prepareDraftCatalog(result, settings);
       if (catalog.models.models.length > 0) cacheNewSessionCatalog(key, catalog);
+      else forgetNewSessionCatalog(key);
       setPrepared({ key, request, catalog });
       if (result.additionalModels === false) return;
       // The existing full inventory remains available to the picker. Its
