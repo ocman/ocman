@@ -275,10 +275,11 @@ browser. The application does not perform interactive login for the user.
 Settings and onboarding share the same controller and dialog. Loading, errors,
 unsupported owners and successfully empty inventory remain distinct. The
 composer's model picker uses named-account tabs from the explicit owner's
-inventory. Named-account tabs change the draft route and prepare that account's
-catalog. The Favorites tab reads across ready accounts without changing the
-route; only confirming a favorite selects its account. Unavailable account tabs
-are disabled, and the connection is frozen after the first submission.
+inventory. A named-account tab prepares that account's catalog for browsing
+without changing the draft route; the Favorites tab reads across ready
+accounts the same way. Only confirming a model selects its account, and closing
+the picker returns it to the draft's account. Unavailable account tabs are
+disabled, and the connection is frozen after the first submission.
 
 ## Subscription usage identity
 

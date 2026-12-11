@@ -174,11 +174,12 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
       await (next ? api.addFavorite(owner, provider, model) : api.removeFavorite(owner, provider, model));
       void queryClient.invalidateQueries({ queryKey: ['picker-favorites', remoteId] });
       void queryClient.invalidateQueries({ queryKey: ['picker-catalog', remoteId] });
-      setCatalogAttempt((value) => value + 1);
+      // A star on a browsed sibling account must not re-prepare the draft's own account.
+      if (!namedConnections || owner === platform) setCatalogAttempt((value) => value + 1);
     } catch (err) {
       remoteLog.error('Failed to toggle favorite', err);
     }
-  }, [platform, platformForModel, remoteId, setCatalogAttempt]);
+  }, [platform, platformForModel, remoteId, setCatalogAttempt, namedConnections]);
 
   // 'default' and platforms without rule support keep the owner/project defaults.
   const permissionRules = caps.permissionRules && permissionMode !== 'default' ? PERMISSION_MODES.find((m) => m.id === permissionMode)?.rules : undefined;

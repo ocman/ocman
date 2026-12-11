@@ -160,6 +160,32 @@ describe('NewConversation', () => {
     }
   });
 
+  it('refreshes only the starred account, so a sibling star never re-prepares the draft account', async () => {
+    mocks.namedPlatforms = true;
+    queryClient.clear();
+    const accounts = ['work', 'personal'].map(name => ({ id: `cnx_${name}`, kind: 'codex', name, enabled: true, status: 'ready' }));
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ supported: true, connections: accounts })));
+    mocks.prepare.mockImplementation(async ({ platform }) => ({ platform, agents: [], commands: [], additionalModels: false,
+      models: { hasProviders: true, models: [{ platform: 'codex', provider: 'openai', model: 'default' }] } }));
+    mocks.addFavorite.mockResolvedValue(undefined);
+    const view = mount({ directory: '/repo', remoteId: 'machine', platform: 'r-machine:cnx_work' });
+    try {
+      await ready();
+      await waitFor(() => expect(composer.modelPicker?.tabs?.value).toBe('r-machine:cnx_work'));
+      const prepared = mocks.prepare.mock.calls.length;
+      await act(() => composer.onToggleFavorite!('openai', 'default', true, 'cnx_personal'));
+      expect(mocks.addFavorite).toHaveBeenLastCalledWith('r-machine:cnx_personal', 'openai', 'default');
+      expect(mocks.prepare).toHaveBeenCalledTimes(prepared);
+      await act(() => composer.onToggleFavorite!('openai', 'default', true, 'cnx_work'));
+      expect(mocks.addFavorite).toHaveBeenLastCalledWith('r-machine:cnx_work', 'openai', 'default');
+      await waitFor(() => expect(mocks.prepare.mock.calls.length).toBeGreaterThan(prepared));
+    } finally {
+      view.unmount();
+      vi.unstubAllGlobals();
+      queryClient.clear();
+    }
+  });
+
   it.each([
     { account: 'cnx_work', discoveryPending: false },
     { account: 'cnx_work', discoveryPending: true },

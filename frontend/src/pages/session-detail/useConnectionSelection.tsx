@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { fetchJSON } from '../../lib/api.requests';
+import { availabilityUnknown } from '../../lib/modelCatalogCache';
 import { queryClient } from '../../lib/queryClient';
 import { useMachinePlatforms } from '../../lib/useCapabilities';
 import type { ConnectionInventory } from '../../components/PlatformConnectionSettings';
@@ -19,7 +20,7 @@ type Target = { directory: string; pendingClone?: boolean };
 async function accountModels(owner: string, platform: string, target: Target, signal: AbortSignal) {
   const result = await api.prepareSession({ directory: target.directory, remoteId: owner, platform, selectedOnly: true, ...(target.pendingClone ? { pendingClone: true } : {}) }, signal);
   if (result.platform !== platform) throw new Error('Model catalog returned a different connection');
-  return result.models.models;
+  return result.models.hasProviders ? result.models.models : availabilityUnknown(result.models.models);
 }
 
 // Picker tabs only browse: the draft's account changes when a model is picked.
@@ -34,7 +35,7 @@ export function useConnectionSelection(owner: string, selected: string | undefin
   const scope = JSON.stringify([owner, selected, target?.directory]);
   const viewingFavorites = !!connections && !!target && favoriteScope === scope;
   const ready = (id: string) => connections?.find(c => ownerConnectionID(owner, c.id) === id && c.enabled && c.status === 'ready');
-  const browsed = !viewingFavorites && target && browse?.scope === scope ? ready(browse.id) : undefined;
+  const browsed = !viewingFavorites && !frozen && target && browse?.scope === scope ? ready(browse.id) : undefined;
   const browsedID = browsed ? ownerConnectionID(owner, browsed.id) : '';
   const other = useQuery({
     queryKey: ['picker-catalog', owner, browsedID, target?.directory, target?.pendingClone],

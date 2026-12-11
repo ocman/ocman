@@ -38,7 +38,7 @@ export interface ComposerProps {
   modelPicker?: ModelPickerContext;
   selectedModel?: string;
   onModelChange?: (model: string) => void;
-  onToggleFavorite?: (provider: string, model: string, nextFavorite: boolean) => void;
+  onToggleFavorite?: (provider: string, model: string, nextFavorite: boolean, platform?: string) => void;
   /** Refresh the session-scoped catalog whenever its picker opens. */
   onRefreshModels?: () => void;
   activeAgent?: string;

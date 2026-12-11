@@ -158,7 +158,7 @@ describe('named platforms in the model picker', () => {
       if (url.startsWith('/api/platform-connections')) return json(inventory);
       const { platform } = JSON.parse(String(init?.body));
       if (platform === 'r-box:cnx_personal') return new Response('Offline', { status: 503 });
-      return json({ platform, models: { models: [{ platform: 'claudecode', provider: 'anthropic', model: 'sonnet', reasoning: ['high'] },
+      return json({ platform, models: { hasProviders: false, models: [{ platform: 'claudecode', provider: 'anthropic', model: 'sonnet', reasoning: ['high'], isAvailable: false },
         { platform: 'claudecode', provider: 'anthropic', model: 'sonnet-high', hidden: true }] } });
     });
     vi.stubGlobal('fetch', fetch);
@@ -169,6 +169,8 @@ describe('named platforms in the model picker', () => {
     expect(screen.getByRole('tab', { name: 'Claude' })).toHaveAttribute('aria-selected', 'true');
     const option = await screen.findByRole('option', { name: /sonnet/ });
     expect(screen.getAllByRole('option')).toHaveLength(1);
+    // Without provider data, availability is unknown rather than disconnected.
+    expect(screen.queryByText('Disconnected providers')).not.toBeInTheDocument();
     expect(screen.getByTestId('route')).toHaveTextContent('r-box:cnx_work');
     expect(onModel).not.toHaveBeenCalled();
     await user.click(option);
@@ -184,6 +186,23 @@ describe('named platforms in the model picker', () => {
     view.rerender(<Selection onModel={onModel} />);
     expect(await screen.findByRole('tab', { name: 'Work' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('option', { name: /model/ })).toBeVisible();
+  });
+
+  it('drops a browsed sibling view as soon as the draft freezes', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/platform-connections')) return json(inventory);
+      const { platform } = JSON.parse(String(init?.body));
+      return json({ platform, models: { hasProviders: true, models: [{ platform: 'claudecode', provider: 'anthropic', model: 'sonnet', reasoning: ['high'] }] } });
+    }));
+    const onModel = vi.fn();
+    const view = render(<Selection onModel={onModel} />);
+    await userEvent.setup().click(await screen.findByRole('tab', { name: 'Claude' }));
+    expect(await screen.findByRole('option', { name: /sonnet/ })).toBeVisible();
+    view.rerender(<Selection onModel={onModel} frozen />);
+    expect(screen.getByRole('tab', { name: 'Work' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('option', { name: /sonnet/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /model/ })).toBeVisible();
+    expect(screen.queryByRole('radio', { name: 'high' })).not.toBeInTheDocument();
   });
 
   it('offers retry on inventory failure without replacing the selected account with a sibling', async () => {
