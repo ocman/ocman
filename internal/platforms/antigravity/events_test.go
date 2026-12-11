@@ -172,6 +172,32 @@ func TestEventStreamLaunchSurvivesViewerCancellation(t *testing.T) {
 	}
 }
 
+// Owner state closes after the platform, so Close joins a running supervisor
+// handoff instead of leaving it to record into a closed database.
+func TestCloseJoinsARunningEnsure(t *testing.T) {
+	p, _ := newTestPlatform(t)
+	p.runtime.wg.Wait()
+	if err := p.runtime.lockEnsure(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	closed := make(chan struct{})
+	go func() { p.Close(); close(closed) }()
+	select {
+	case <-closed:
+		t.Fatal("Close returned while an ensure was still running")
+	case <-time.After(100 * time.Millisecond):
+	}
+	p.runtime.unlockEnsure()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not return after the ensure finished")
+	}
+	if err := within(t, "second Close", func() error { p.Close(); return nil }); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // While an ensure drains the old supervisor, events still come from it.
 func TestEventStreamUsesTheDrainingSupervisor(t *testing.T) {
 	p, _ := newTestPlatform(t)

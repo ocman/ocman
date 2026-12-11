@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/hostsvc/local"
@@ -315,6 +316,7 @@ func (p *Platform) closeRuntime() {
 		return
 	}
 	r.mu.Lock()
+	first := !r.closed
 	r.closed = true
 	if r.unwatch != nil {
 		r.unwatch()
@@ -323,10 +325,28 @@ func (p *Platform) closeRuntime() {
 	r.adapter = nil
 	r.mu.Unlock()
 	r.stop()
+	if first {
+		r.joinEnsure()
+	}
 	if a != nil {
 		a.Close()
 	}
 	r.wg.Wait()
+}
+
+// closeJoinTimeout covers a supervisor handoff's registration and rollback.
+const closeJoinTimeout = 25 * time.Second
+
+// joinEnsure waits for a running ensure, which may still be recording a
+// launched supervisor in owner state, and keeps the lock so none starts.
+func (r *runtime) joinEnsure() {
+	timer := time.NewTimer(closeJoinTimeout)
+	defer timer.Stop()
+	select {
+	case r.ensureSem <- struct{}{}:
+	case <-timer.C:
+		log.Warn("closing Antigravity while a supervisor handoff is still running")
+	}
 }
 
 func (p *Platform) SetEventHandler(fn func(providerprotocol.Event)) {

@@ -14,6 +14,7 @@ import (
 	"github.com/ocman/ocman/internal/ocruntime"
 	"github.com/ocman/ocman/internal/providerprotocol"
 	"github.com/ocman/ocman/internal/state"
+	log "github.com/sirupsen/logrus"
 )
 
 // ProviderManager is wired into hostsvc/local.Deps.Runtimes by provider
@@ -181,10 +182,7 @@ func (m *ProviderManager) ensureRoot(ctx context.Context, root string) (*hostsvc
 	if err != nil {
 		return nil, err
 	}
-	// Persist before readiness so a timeout/restart still finds and probes the
-	// launched supervisor rather than silently creating another one.
-	if err := m.State.UpsertManagedProvider(ctx, r.PlatformID, root, state.ManagedInstance{Endpoint: inst.Endpoint, Kind: inst.Kind, RuntimeID: inst.ID, PID: inst.PID, LaunchedAt: time.Now()}); err != nil {
-		_ = r.Stop(ctx, inst)
+	if err := m.register(ctx, root, inst); err != nil {
 		return nil, err
 	}
 	deadline := time.NewTimer(10 * time.Second)
@@ -204,4 +202,30 @@ func (m *ProviderManager) ensureRoot(ctx context.Context, root string) (*hostsvc
 		case <-timer.C:
 		}
 	}
+}
+
+// Budgets for the launch handoff, each independent of the caller: an
+// untracked supervisor would keep running and hold its binding lock.
+const (
+	providerRegisterTimeout = 10 * time.Second
+	providerRollbackTimeout = 10 * time.Second
+)
+
+// register persists a launched supervisor before readiness, so a timeout or
+// restart still finds and probes it rather than creating another one. If it
+// cannot be recorded it is stopped, with a budget of its own.
+func (m *ProviderManager) register(ctx context.Context, root string, inst *ocruntime.Instance) error {
+	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), providerRegisterTimeout)
+	defer cancel()
+	err := m.State.UpsertManagedProvider(persist, m.Runtime.PlatformID, root, state.ManagedInstance{Endpoint: inst.Endpoint, Kind: inst.Kind, RuntimeID: inst.ID, PID: inst.PID, LaunchedAt: time.Now()})
+	if err == nil {
+		return nil
+	}
+	rollback, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), providerRollbackTimeout)
+	defer cancelRollback()
+	if stopErr := m.Runtime.Stop(rollback, inst); stopErr != nil {
+		log.WithError(stopErr).WithFields(log.Fields{"platform": m.Runtime.PlatformID, "runtime_id": inst.ID}).
+			Error("stopping a provider supervisor that could not be recorded")
+	}
+	return err
 }
