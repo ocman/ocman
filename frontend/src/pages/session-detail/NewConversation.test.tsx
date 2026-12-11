@@ -165,7 +165,11 @@ describe('NewConversation', () => {
     }
   });
 
-  it.each(['cnx_work', 'cnx_personal'])('restores a remembered model in a fresh draft only for its own account (%s)', async (account) => {
+  it.each([
+    { account: 'cnx_work', discoveryPending: false },
+    { account: 'cnx_work', discoveryPending: true },
+    { account: 'cnx_personal', discoveryPending: false },
+  ])('restores a remembered account model in a fresh draft ($account, discovery pending: $discoveryPending)', async ({ account, discoveryPending }) => {
     mocks.namedPlatforms = true;
     queryClient.clear();
     const accounts = ['work', 'personal'].map(name => ({ id: `cnx_${name}`, kind: 'codex', name, enabled: true, status: 'ready' }));
@@ -180,6 +184,11 @@ describe('NewConversation', () => {
       await waitFor(() => expect(composer.modelPicker?.tabs?.value).toBe('r-machine:cnx_work'));
       act(() => composer.onModelChange!('cnx_work:openai/manual'));
       first.unmount();
+      if (discoveryPending) {
+        // The fresh draft has its prepared catalog before capabilities arrive.
+        mocks.namedPlatforms = false;
+        queryClient.clear();
+      }
 
       const platform = `r-machine:${account}`;
       const fresh = mount({ directory: '/repo', remoteId: 'machine', platform, draftId: 'fresh-draft' });

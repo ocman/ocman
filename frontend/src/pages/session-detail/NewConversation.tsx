@@ -208,7 +208,7 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
       const submission = build(r);
       if (submission.send) {
         try {
-          await durable.send(durableStartRequest(r, submission, { directory, remoteId, title, target: targetPick, platformForModel, cloneURL, permissionRules }, text), submission.files);
+          await durable.send(durableStartRequest(r, submission, { directory, remoteId, title, target: targetPick, platformForModel, inventoryKnown: namedConnections, cloneURL, permissionRules }, text), submission.files);
           if (submission.model) saveSessionModel(draftId, submission.model);
           setError('');
           return;
@@ -250,7 +250,7 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
       const res = await api.startSession({
         directory: startTarget.startsWith('dir:') ? startTarget.slice(4) : directory,
         // The model picks the platform; a pick racing its route change still lands there.
-         platform: resolveStartPlatform(ready, model, platformForModel), remoteId, title, prompt: text, send, startId,
+        platform: resolveStartPlatform(ready, model, platformForModel, namedConnections), remoteId, title, prompt: text, send, startId,
         worktree: startTarget === 'worktree', cloneUrl: cloneURL, ...(permissionRules ? { permissionRules } : {}),
       });
       if (!res.sessionId) throw new Error('Session creation returned no session');
@@ -286,7 +286,7 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
     }
   // waitReady only reads refs.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [directory, remoteId, title, routeKey, targetPick, selectedModel, selectedAgent, selectedReasoning, permissionMode, permissionRules, seedNewSession, draftId, platformForModel, cloneURL, saveDraft, durable]);
+  }, [directory, remoteId, title, routeKey, targetPick, selectedModel, selectedAgent, selectedReasoning, permissionMode, permissionRules, seedNewSession, draftId, platformForModel, namedConnections, cloneURL, saveDraft, durable]);
 
   const onSend = (text: string, images?: AttachedImage[], _queue?: boolean, files?: File[]) => {
     rememberPendingDraftPayload(draftId, images, files);
