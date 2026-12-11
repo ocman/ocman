@@ -98,21 +98,10 @@ func (r *runtime) externalInventory(ctx context.Context, i *antigravityhistory.I
 		return nil, fmt.Errorf("%w: inspecting Antigravity data directory: %w", platforms.ErrHistoryUnavailable, err)
 	}
 	if fresh {
-		paths := []string{r.standalone, identity.SourceKey}
-		for idx, key := range keys {
+		for _, key := range keys {
 			seen, err := r.hasBookkeeping(ctx, key)
 			if err != nil {
 				return nil, fmt.Errorf("%w: reading Antigravity history state: %w", platforms.ErrHistoryUnavailable, err)
-			}
-			if !seen {
-				legacy, err := r.hasLegacySeenFile(paths[idx])
-				if err != nil {
-					return nil, fmt.Errorf("%w: inspecting legacy Antigravity history marker: %w", platforms.ErrHistoryUnavailable, err)
-				}
-				if legacy {
-					_ = r.setBookkeeping(ctx, key, "1")
-					seen = true
-				}
 			}
 			if seen {
 				return nil, fmt.Errorf("%w: Antigravity data directory %s is missing its history", platforms.ErrHistoryUnavailable, identity.SourceKey)
@@ -141,24 +130,6 @@ func (r *runtime) externalInventory(ctx context.Context, i *antigravityhistory.I
 
 func standaloneSeenKey(path string) string {
 	return fmt.Sprintf("antigravity-standalone-seen/%x", sha256.Sum256([]byte(path)))
-}
-
-// hasLegacySeenFile honors pre-upgrade standalone-*.seen files in Ocman's
-// stateDir so an upgraded install never treats an already-unmounted store as
-// fresh. New markers are stored only in SQLite.
-func (r *runtime) hasLegacySeenFile(path string) (bool, error) {
-	if r == nil || r.stateDir == "" {
-		return false, nil
-	}
-	legacy := filepath.Join(r.stateDir, fmt.Sprintf("standalone-%x.seen", sha256.Sum256([]byte(path))))
-	_, err := os.Lstat(legacy)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return true, nil
 }
 
 func acpCommittedKey(path string) string {

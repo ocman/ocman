@@ -2,14 +2,11 @@ package antigravity
 
 import (
 	"bufio"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 	"time"
 
@@ -412,53 +409,5 @@ func TestCommittedACPStoreDoesNotFallBackToPartialNativeWrites(t *testing.T) {
 	matches, err := filepath.Glob(filepath.Join(root, "antigravity", "*.seen"))
 	if err != nil || len(matches) != 0 {
 		t.Fatalf("unexpected .seen marker files on disk: %v (%v)", matches, err)
-	}
-}
-
-func TestLegacyStandaloneSeenFileFailsClosedAfterUpgrade(t *testing.T) {
-	root := testutil.ShortTempDir(t, "agleg-")
-	storage, err := state.Open(filepath.Join(root, "state.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = storage.Close() })
-
-	unmounted := filepath.Join(root, "unmounted-store")
-	p, err := NewManaged(t.Context(), Config{Root: unmounted, DataDir: root, State: storage, Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(p.Close)
-
-	legacy := filepath.Join(p.runtime.stateDir, fmt.Sprintf("standalone-%x.seen", sha256.Sum256([]byte(filepath.Clean(unmounted)))))
-	if err := os.WriteFile(legacy, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.HistoryInventory(t.Context()); !errors.Is(err, platforms.ErrHistoryUnavailable) {
-		t.Fatalf("unmounted store with legacy .seen = %v, want ErrHistoryUnavailable", err)
-	}
-	// Removing the legacy file after migration still fails closed via SQLite.
-	if err := os.Remove(legacy); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.HistoryInventory(t.Context()); !errors.Is(err, platforms.ErrHistoryUnavailable) {
-		t.Fatalf("unmounted store after SQLite migration = %v, want ErrHistoryUnavailable", err)
-	}
-
-	// A non-ErrNotExist Lstat error (such as ENOTDIR when stateDir is unreadable
-	// as a directory) must fail closed even with no SQLite marker.
-	unmounted2 := filepath.Join(root, "unmounted-store-2")
-	p2, err := NewManaged(t.Context(), Config{Root: unmounted2, DataDir: root, State: storage, Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(p2.Close)
-	notDir := filepath.Join(root, "not-a-dir")
-	if err := os.WriteFile(notDir, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	p2.runtime.stateDir = notDir
-	if _, err := p2.runtime.externalInventory(t.Context(), p2.external, nil); !errors.Is(err, platforms.ErrHistoryUnavailable) || !errors.Is(err, syscall.ENOTDIR) {
-		t.Fatalf("legacy marker lookup error = %v, want ErrHistoryUnavailable + ENOTDIR", err)
 	}
 }
