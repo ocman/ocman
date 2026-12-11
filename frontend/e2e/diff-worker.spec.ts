@@ -1,11 +1,48 @@
 import { test, expect, mockSessionWithLiveConnection } from './fixtures';
 
+interface WorkerTrace {
+  requestedDiffFiles: string[];
+  completedDiffIds: string[];
+}
+
 test('diff rendering highlights code in a real @pierre/diffs Web Worker', async ({ mockedPage: page }) => {
   const session = mockSessionWithLiveConnection();
   const workerUrls: string[] = [];
   const pageErrors: string[] = [];
   page.on('worker', (worker) => workerUrls.push(worker.url()));
   page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  // Observe real Worker postMessage requests and completed diff responses
+  // without altering Worker execution.
+  await page.addInitScript(() => {
+    const trace: WorkerTrace = { requestedDiffFiles: [], completedDiffIds: [] };
+    (window as unknown as { __diffWorkerTrace?: WorkerTrace }).__diffWorkerTrace = trace;
+    const NativeWorker = window.Worker;
+    class TracedWorker extends NativeWorker {
+      constructor(scriptURL: string | URL, options?: WorkerOptions) {
+        super(scriptURL, options);
+        this.addEventListener('message', (event: MessageEvent) => {
+          const data = event.data as { type?: string; requestType?: string; id?: string } | null;
+          if (data?.type === 'success' && data.requestType === 'diff' && data.id) {
+            trace.completedDiffIds.push(data.id);
+          }
+        });
+      }
+
+      override postMessage(message: unknown, transfer?: Transferable[] | StructuredSerializeOptions): void {
+        const req = message as { type?: string; diff?: { name?: string } } | null;
+        if (req?.type === 'diff' && req.diff?.name) {
+          trace.requestedDiffFiles.push(req.diff.name);
+        }
+        if (Array.isArray(transfer)) {
+          super.postMessage(message, transfer);
+        } else {
+          super.postMessage(message, transfer);
+        }
+      }
+    }
+    window.Worker = TracedWorker as typeof Worker;
+  });
 
   await page.route(`**/api/session/${session.id}*`, (route) => route.fulfill({
     json: {
@@ -56,9 +93,20 @@ test('diff rendering highlights code in a real @pierre/diffs Web Worker', async 
     await editButton.click();
   }
 
-  // Verify the real diff worker is spawned and Shiki highlights tokens inside
-  // @pierre/diffs' shadow DOM without any page errors.
+  // Verify the real diff worker handled the helper.ts diff request, returned a
+  // successful diff highlight response, and rendered colored Shiki tokens.
   await expect.poll(() => workerUrls.length, { timeout: 10_000 }).toBeGreaterThan(0);
+  await expect.poll(async () => page.evaluate(() => {
+    const trace = (window as unknown as { __diffWorkerTrace?: WorkerTrace }).__diffWorkerTrace;
+    return {
+      requestedHelper: trace?.requestedDiffFiles.some((name) => name.endsWith('helper.ts')) ?? false,
+      completedCount: trace?.completedDiffIds.length ?? 0,
+    };
+  }), { timeout: 10_000 }).toEqual({ requestedHelper: true, completedCount: expect.any(Number) });
+  await expect.poll(async () => page.evaluate(() => {
+    const trace = (window as unknown as { __diffWorkerTrace?: WorkerTrace }).__diffWorkerTrace;
+    return trace?.completedDiffIds.length ?? 0;
+  }), { timeout: 10_000 }).toBeGreaterThan(0);
   await expect(page.getByTestId('conversation-viewport').getByText('answer = 42', { exact: false }).first()).toBeVisible();
   await expect.poll(async () => page.evaluate(() => {
     const hosts = Array.from(document.querySelectorAll('diffs-container'));

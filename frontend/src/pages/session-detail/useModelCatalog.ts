@@ -82,49 +82,57 @@ export function useModelCatalog(id: string | undefined, platform: string | undef
   }, [platform, directory, applyModels]);
 
   const refreshModels = useCallback((signal?: AbortSignal, options?: { force?: boolean; live?: boolean }) => {
-    if (!id || activeScope.current !== scope) return;
-    const force = options?.force ?? false;
-    const live = options?.live ?? false;
-    const queryKey = sessionModelsQueryKey(platform, directory, id);
-    if (!force && directory) {
-      const state = appQueryClient.getQueryState<CachedSessionModels>(queryKey);
-      const fresh = state?.data !== undefined
-        && !state.isInvalidated
-        && (Date.now() - state.dataUpdatedAt) < SESSION_MODELS_STALE_MS
-        && (state.data.live || !live);
-      if (fresh && state.data) {
-        receiveModels(state.data.resp);
-        return;
+    const run = (force: boolean, live: boolean) => {
+      if (!id || activeScope.current !== scope) return;
+      const queryKey = sessionModelsQueryKey(platform, directory, id);
+      if (!force && directory) {
+        const state = appQueryClient.getQueryState<CachedSessionModels>(queryKey);
+        const fresh = state?.data !== undefined
+          && !state.isInvalidated
+          && (Date.now() - state.dataUpdatedAt) < SESSION_MODELS_STALE_MS
+          && (state.data.live || !live);
+        if (fresh && state.data) {
+          receiveModels(state.data.resp);
+          return;
+        }
       }
-    }
-    const generation = ++requestGeneration.current;
-    const favoriteEpoch = getPlatformFavoriteEpoch(platform);
-    const isCurrent = () => activeScope.current === scope
-      && requestGeneration.current === generation
-      && getPlatformFavoriteEpoch(platform) === favoriteEpoch
-      && !signal?.aborted;
-    api.sessionModels(id, platform).then((resp) => {
-      if (!isCurrent()) return;
-      if (directory) {
-        appQueryClient.setQueryData<CachedSessionModels>(queryKey, { resp, live: live || Boolean(resp.hasProviders) });
-      }
-      receiveModels(resp);
-    }).catch(() => {
-      if (!isCurrent()) return;
-      // Fallback: the cached catalog, else the historical-only list.
-      const cached = readModelCatalog(platform, directory);
-      if (cached) {
-        seedModels(cached);
-        return;
-      }
-      api.models()
-        .then((models) => {
-          if (!isCurrent()) return;
-          const ordered = [...models].sort((a, b) => b.count - a.count);
-          seedModels(availabilityUnknown(ordered.map(({ provider, model }) => ({ provider, model }))));
-        })
-        .catch(() => { /* keep existing data on failure */ });
-    });
+      const generation = ++requestGeneration.current;
+      const favoriteEpoch = getPlatformFavoriteEpoch(platform);
+      const isCurrentRequest = () => activeScope.current === scope
+        && requestGeneration.current === generation
+        && !signal?.aborted;
+      const isCurrent = () => isCurrentRequest() && getPlatformFavoriteEpoch(platform) === favoriteEpoch;
+      api.sessionModels(id, platform).then((resp) => {
+        if (!isCurrentRequest()) return;
+        if (getPlatformFavoriteEpoch(platform) !== favoriteEpoch) {
+          // A favorite mutation landed on this platform while this read was in
+          // flight. Reissue so the active session receives up-to-date stars
+          // rather than leaving the picker empty.
+          run(true, live);
+          return;
+        }
+        if (directory) {
+          appQueryClient.setQueryData<CachedSessionModels>(queryKey, { resp, live: live || Boolean(resp.hasProviders) });
+        }
+        receiveModels(resp);
+      }).catch(() => {
+        if (!isCurrent()) return;
+        // Fallback: the cached catalog, else the historical-only list.
+        const cached = readModelCatalog(platform, directory);
+        if (cached) {
+          seedModels(cached);
+          return;
+        }
+        api.models()
+          .then((models) => {
+            if (!isCurrent()) return;
+            const ordered = [...models].sort((a, b) => b.count - a.count);
+            seedModels(availabilityUnknown(ordered.map(({ provider, model }) => ({ provider, model }))));
+          })
+          .catch(() => { /* keep existing data on failure */ });
+      });
+    };
+    run(options?.force ?? false, options?.live ?? false);
   }, [id, platform, directory, receiveModels, seedModels, scope]);
 
   // Toggle a favorite model. Optimistic flip in the picker first,

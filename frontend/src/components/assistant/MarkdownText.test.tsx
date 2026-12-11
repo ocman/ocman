@@ -188,4 +188,27 @@ describe('MarkdownText', () => {
       expect(container.querySelector('.hljs')).not.toBeNull();
     });
   });
+
+  it('keeps completed labeled fences highlighted in reference-linked chunks when a later fence is still open', async () => {
+    const mixed = [
+      'See [docs][ref].',
+      '',
+      '```ts',
+      'const completed = 1;',
+      '```',
+      '',
+      '```ts',
+      'const streaming = 2;',
+      '',
+      '[ref]: https://example.com',
+    ].join('\n');
+    const { container } = render(
+      <MarkdownText text={mixed} status={{ type: 'running' }} />,
+    );
+    await waitFor(() => {
+      const highlighted = container.querySelectorAll('code.hljs');
+      expect(highlighted.length).toBeGreaterThanOrEqual(1);
+      expect(highlighted[0]).toHaveTextContent('const completed = 1;');
+    });
+  });
 });

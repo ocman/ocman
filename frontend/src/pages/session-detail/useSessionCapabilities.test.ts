@@ -164,6 +164,44 @@ describe('useSessionCapabilities.reloadCapabilities', () => {
     expect(vi.mocked(api.sessionModels).mock.calls.filter((c) => c[0] === 'sess-a')).toHaveLength(2);
   });
 
+  it('reissues an active session model read when a favorite change bumps the platform epoch mid-flight', async () => {
+    let resolveInFlight!: (v: { hasProviders: boolean; models: { provider: string; model: string; isFavorite?: boolean }[] }) => void;
+    let resolveFavoriteWrite!: () => void;
+    vi.mocked(api.sessionModels).mockClear();
+    vi.mocked(api.addFavorite).mockImplementationOnce(() => new Promise<void>((r) => { resolveFavoriteWrite = r; }));
+    vi.mocked(api.sessionModels)
+      .mockResolvedValueOnce({ hasProviders: true, models: [{ provider: 'p', model: 'm', isFavorite: false }] })
+      .mockImplementationOnce(() => new Promise((r) => { resolveInFlight = r; }))
+      .mockResolvedValueOnce({ hasProviders: true, models: [{ provider: 'p', model: 'm', isFavorite: true }] });
+
+    const { result, rerender } = renderHook(
+      ({ id, dir }) => useSessionCapabilities({
+        id, platform: 'opencode', liveConnection: true, directory: dir, sessionLoaded: true,
+      }),
+      { initialProps: { id: 'sess-a', dir: '/repo-a' } },
+    );
+    await waitFor(() => expect(result.current.modelEntries[0]?.isFavorite).toBe(false));
+
+    // Start favorite write in session A, then navigate to session B before it resolves.
+    let favPromise!: Promise<void>;
+    act(() => { favPromise = result.current.handleToggleFavorite('p', 'm', true); });
+    rerender({ id: 'sess-b', dir: '/repo-b' });
+    await waitFor(() => expect(api.sessionModels).toHaveBeenCalledWith('sess-b', 'opencode'));
+
+    // Session A's favorite write completes, bumping the platform epoch while B's read is in flight.
+    await act(async () => {
+      resolveFavoriteWrite();
+      await favPromise;
+    });
+
+    // Session B's stale-epoch response arrives; it must be replaced by a fresh read.
+    await act(async () => {
+      resolveInFlight({ hasProviders: true, models: [{ provider: 'p', model: 'm', isFavorite: false }] });
+    });
+    await waitFor(() => expect(result.current.modelEntries[0]?.isFavorite).toBe(true));
+    expect(vi.mocked(api.sessionModels).mock.calls.filter((c) => c[0] === 'sess-b')).toHaveLength(2);
+  });
+
   it('drops the previous session catalog when the route changes before the next loads', async () => {
     let resolveA!: (value: { models: { provider: string; model: string }[] }) => void;
     vi.mocked(api.sessionModels).mockClear();

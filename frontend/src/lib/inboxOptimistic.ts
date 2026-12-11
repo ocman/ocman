@@ -1,8 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { InboxResponse } from './api';
 
-const SETTLED_FALLBACK_MS = 15_000;
-
 interface DismissalEntry {
   status: 'pending' | 'settled';
   settledAt?: number;
@@ -18,7 +16,6 @@ let snapshot: InboxOptimisticSnapshot = {
   errors: {},
 };
 
-const fallbackTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -34,16 +31,7 @@ function getSnapshot() {
   return snapshot;
 }
 
-function clearFallbackTimer(permissionId: string) {
-  const timer = fallbackTimers.get(permissionId);
-  if (timer !== undefined) {
-    clearTimeout(timer);
-    fallbackTimers.delete(permissionId);
-  }
-}
-
 export function dismissInboxPermission(permissionId: string): void {
-  clearFallbackTimer(permissionId);
   const nextDismissed = new Map(snapshot.dismissed);
   nextDismissed.set(permissionId, { status: 'pending' });
   const nextErrors = { ...snapshot.errors };
@@ -60,18 +48,6 @@ export function settleInboxPermission(permissionId: string): void {
   nextDismissed.set(permissionId, { status: 'settled', settledAt });
   snapshot = { ...snapshot, dismissed: nextDismissed };
   emit();
-
-  clearFallbackTimer(permissionId);
-  fallbackTimers.set(permissionId, setTimeout(() => {
-    fallbackTimers.delete(permissionId);
-    const current = snapshot.dismissed.get(permissionId);
-    if (current?.status === 'settled' && current.settledAt === settledAt) {
-      const retired = new Map(snapshot.dismissed);
-      retired.delete(permissionId);
-      snapshot = { ...snapshot, dismissed: retired };
-      emit();
-    }
-  }, SETTLED_FALLBACK_MS));
 }
 
 export function retireSettledInboxPermissions(fetchStartedAt: number): void {
@@ -80,7 +56,6 @@ export function retireSettledInboxPermissions(fetchStartedAt: number): void {
   for (const [id, entry] of snapshot.dismissed) {
     if (entry.status === 'settled' && (entry.settledAt ?? 0) <= fetchStartedAt) {
       nextDismissed.delete(id);
-      clearFallbackTimer(id);
       changed = true;
     }
   }
@@ -90,7 +65,6 @@ export function retireSettledInboxPermissions(fetchStartedAt: number): void {
 }
 
 export function failInboxPermission(permissionId: string, message: string): void {
-  clearFallbackTimer(permissionId);
   const nextDismissed = new Map(snapshot.dismissed);
   nextDismissed.delete(permissionId);
   snapshot = {
@@ -101,8 +75,6 @@ export function failInboxPermission(permissionId: string, message: string): void
 }
 
 export function resetInboxOptimistic(): void {
-  for (const timer of fallbackTimers.values()) clearTimeout(timer);
-  fallbackTimers.clear();
   snapshot = { dismissed: new Map(), errors: {} };
   emit();
 }

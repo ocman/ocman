@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,6 +33,8 @@ func TestHandleCapabilities_ParallelRemoteProbesWithIndependentTimeouts(t *testi
 	hub.SetRemoteManager(mgr)
 	t.Cleanup(mgr.Stop)
 
+	var inFlight atomic.Int32
+	bothInFlight := make(chan struct{})
 	slowExpired := make(chan struct{})
 	startRemote := func(instanceID string, handler remote.PluginHandler) {
 		t.Helper()
@@ -63,6 +66,16 @@ func TestHandleCapabilities_ParallelRemoteProbesWithIndependentTimeouts(t *testi
 
 	startRemote("slow-owner", func(ctx context.Context, req remote.PluginRequest) remote.PluginResponse {
 		if req.Operation == "available" {
+			if inFlight.Add(1) == 2 {
+				close(bothInFlight)
+			}
+			// Wait until both probes are in flight concurrently before allowing
+			// slow-owner's deadline to expire; serial execution cannot pass.
+			select {
+			case <-bothInFlight:
+			case <-ctx.Done():
+				return remote.PluginResponse{}
+			}
 			<-ctx.Done()
 			select {
 			case <-slowExpired:
@@ -75,9 +88,17 @@ func TestHandleCapabilities_ParallelRemoteProbesWithIndependentTimeouts(t *testi
 	})
 	startRemote("fast-owner", func(ctx context.Context, req remote.PluginRequest) remote.PluginResponse {
 		if req.Operation == "available" {
-			// Wait until slow-owner's deadline has actually expired before
-			// answering, proving fast-owner has an independent deadline rather
-			// than sharing one with slow-owner.
+			if inFlight.Add(1) == 2 {
+				close(bothInFlight)
+			}
+			// Wait until both probes overlap AND slow-owner's deadline has
+			// expired before answering, proving concurrent fan-out with
+			// independent per-owner deadlines.
+			select {
+			case <-bothInFlight:
+			case <-ctx.Done():
+				return remote.PluginResponse{}
+			}
 			select {
 			case <-slowExpired:
 			case <-ctx.Done():

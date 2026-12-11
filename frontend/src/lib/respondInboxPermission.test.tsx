@@ -134,4 +134,32 @@ describe('useRespondInboxPermission', () => {
     await waitFor(() => expect(result.current.optimistic.dismissed.size).toBe(0));
     expect(result.current.inbox.data?.items.map((i) => i.id)).toEqual(wantIds);
   });
+
+  it('keeps an acknowledged permission hidden while post-settlement inbox refresh fails', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    client.setQueryData(['inbox'], sampleInbox);
+    respondPermission.mockResolvedValueOnce(undefined);
+    fetchInbox.mockRejectedValueOnce(new Error('offline'));
+
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(() => ({
+      inbox: useInbox(),
+      respond: useRespondInboxPermission(),
+      optimistic: useInboxOptimisticState(),
+    }), { wrapper });
+
+    await act(async () => {
+      await result.current.respond.mutateAsync({
+        permission: sampleInbox.items[0].permission!,
+        reply: 'once',
+      });
+    });
+
+    // Even after the failed refresh settles, the acknowledged permission stays
+    // masked so stale pre-reply controls are not re-exposed.
+    expect(result.current.optimistic.dismissed.get('perm-1')?.status).toBe('settled');
+    expect(result.current.inbox.data?.items.map((i) => i.id)).toEqual(['i2']);
+  });
 });
