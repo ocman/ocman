@@ -24,6 +24,7 @@ import (
 type binding struct {
 	Directory string `json:"directory"`
 	Created   int64  `json:"created"`
+	Model     string `json:"model,omitempty"`
 }
 
 func bindingDirectory(stateDir, nativeRoot string) (string, error) {
@@ -91,13 +92,13 @@ func (b *backend) restore() error {
 		if err != nil {
 			return err
 		}
-		b.sessions[id] = &session{id: id, dir: info.Directory, created: info.Created}
+		b.sessions[id] = &session{id: id, dir: info.Directory, defaultModel: info.Model, created: info.Created}
 	}
 	return nil
 }
 
 func (b *backend) bind(s *session) error {
-	data, err := json.Marshal(binding{Directory: s.dir, Created: s.created})
+	data, err := json.Marshal(binding{Directory: s.dir, Created: s.created, Model: s.defaultModel})
 	if err != nil {
 		return err
 	}
@@ -136,7 +137,11 @@ func (b *backend) create(ctx context.Context, req platforms.CreateSessionRequest
 	if req.Creation != nil && req.Creation.Reasoning != "" {
 		return nil, errors.Join(platforms.ErrCreationRejected, platforms.ErrUnsupported)
 	}
-	s := &session{dir: filepath.Clean(dir), created: time.Now().UnixMilli(), status: db.StatusDone, fresh: true}
+	var defaultModel string
+	if req.Creation != nil {
+		defaultModel = normalizeModel(req.Creation.Model)
+	}
+	s := &session{dir: filepath.Clean(dir), defaultModel: defaultModel, created: time.Now().UnixMilli(), status: db.StatusDone, fresh: true}
 	client, err := b.launch(ctx, s)
 	if err != nil {
 		return nil, errors.Join(platforms.ErrCreationRejected, err)
@@ -154,11 +159,6 @@ func (b *backend) create(ctx context.Context, req platforms.CreateSessionRequest
 	id := string(response.SessionId)
 	if !validID(id) {
 		return nil, errors.New("invalid native conversation ID returned by Antigravity")
-	}
-	if req.Creation != nil {
-		if err := configureModel(ctx, client, id, req.Creation.Model); err != nil {
-			return nil, err
-		}
 	}
 	s.client, s.used = client, time.Now()
 	b.mu.Lock()

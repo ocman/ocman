@@ -9,7 +9,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
@@ -94,8 +93,11 @@ func TestModelCatalogCachingAndErrors(t *testing.T) {
 func TestModelCatalogSingleflightCancellationIsolation(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
+	joined := make(chan struct{}, 2)
+	doneA := make(chan struct{})
 	var calls atomic.Int32
 	cat := &ModelCatalog{
+		joined: func() { joined <- struct{}{} },
 		list: func(ctx context.Context, _ string) ([]byte, error) {
 			calls.Add(1)
 			close(started)
@@ -115,16 +117,20 @@ func TestModelCatalogSingleflightCancellationIsolation(t *testing.T) {
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
+		defer close(doneA)
 		_, errA = cat.DirectoryCatalog(ctxA, "agy")
 	}()
 	<-started
+	<-joined
 	go func() {
 		defer wg.Done()
 		gotB, errB = cat.DirectoryCatalog(t.Context(), "agy")
 	}()
-	// Wait briefly so caller B joins the singleflight before caller A cancels.
-	time.Sleep(20 * time.Millisecond)
+	// Wait until caller B has joined the in-flight refresh, then cancel A and
+	// prove A returns context.Canceled before releasing the loader.
+	<-joined
 	cancelA()
+	<-doneA
 	close(release)
 	wg.Wait()
 
@@ -170,18 +176,66 @@ func TestModelSelectionOnCreateAndSend(t *testing.T) {
 	if created.ID != fakeID {
 		t.Fatalf("created = %+v", created)
 	}
-	selected, err := os.ReadFile(filepath.Join(opts.Dir, "selected-model"))
-	if err != nil || string(selected) != "gemini-4-neon-high" {
-		t.Fatalf("selected-model after create = %q, %v", selected, err)
+	// Creation binds the model without calling SetConfigOption before the
+	// binding is persisted, so a bad model cannot strand native allocation.
+	if _, err := os.Stat(filepath.Join(opts.Dir, "selected-model")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("selected-model should not be written during create: %v", err)
 	}
 
 	path := "/sessions/" + fakeID
-	call(t, b, http.MethodPost, path+"/send", `{"Message":"hello","Model":"antigravity/claude-sonnet-5-5-medium"}`, 204, nil)
+	// First send omitting Model applies the bound creation model.
+	call(t, b, http.MethodPost, path+"/send", `{"Message":"hello"}`, 204, nil)
+	waitStatus(t, b, db.StatusDone)
+	selected, err := os.ReadFile(filepath.Join(opts.Dir, "selected-model"))
+	if err != nil || string(selected) != "gemini-4-neon-high" {
+		t.Fatalf("selected-model after first send = %q, %v", selected, err)
+	}
+
+	// Explicit model on send overrides the bound creation model.
+	call(t, b, http.MethodPost, path+"/send", `{"Message":"override","Model":"antigravity/claude-sonnet-5-5-medium"}`, 204, nil)
 	waitStatus(t, b, db.StatusDone)
 	selected, err = os.ReadFile(filepath.Join(opts.Dir, "selected-model"))
 	if err != nil || string(selected) != "claude-sonnet-5-5-medium" {
-		t.Fatalf("selected-model after send = %q, %v", selected, err)
+		t.Fatalf("selected-model after override = %q, %v", selected, err)
 	}
 
-	call(t, b, http.MethodPost, path+"/send", `{"Message":"fail model","Model":"bad-model"}`, 500, nil)
+	// Model configuration failure after admission settles the turn with error
+	// without sending the prompt.
+	call(t, b, http.MethodPost, path+"/send", `{"Message":"fail model","Model":"bad-model"}`, 204, nil)
+	waitStatus(t, b, db.StatusError)
+}
+
+type failingHistory struct{ err error }
+
+func (h *failingHistory) HistorySnapshot(context.Context, string) (*db.HistorySnapshot, error) {
+	if h.err != nil {
+		return nil, h.err
+	}
+	return &db.HistorySnapshot{}, nil
+}
+
+func TestRefusedSendDoesNotMutateModel(t *testing.T) {
+	opts := testOptions(t)
+	installFakeAgent(t, opts)
+	b, stop := testBackend(t, opts)
+	defer stop()
+
+	// Create a non-fresh restored session with unreadable history and no anchor.
+	b.sessions[fakeID] = &session{id: fakeID, dir: opts.Dir, created: 1, status: db.StatusDone}
+	history := &failingHistory{err: errors.New("unreadable history")}
+	b.history = history
+
+	path := "/sessions/" + fakeID
+	call(t, b, http.MethodPost, path+"/send", `{"Message":"rejected","Model":"antigravity/claude-sonnet-5-5-medium"}`, 409, nil)
+	if _, err := os.Stat(filepath.Join(opts.Dir, "selected-model")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("refused send mutated ACP model: %v", err)
+	}
+
+	// Once history recovers, a send omitting Model must not inherit the refused send's model.
+	history.err = nil
+	call(t, b, http.MethodPost, path+"/send", `{"Message":"accepted"}`, 204, nil)
+	waitStatus(t, b, db.StatusDone)
+	if _, err := os.Stat(filepath.Join(opts.Dir, "selected-model")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("accepted send without model inherited refused send model: %v", err)
+	}
 }

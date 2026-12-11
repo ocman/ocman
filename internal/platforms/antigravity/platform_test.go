@@ -98,12 +98,18 @@ func TestLiveDirectoryCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ro.Close()
+	if ro.Capabilities().ModelCatalog {
+		t.Fatal("read-only platform advertised ModelCatalog")
+	}
 	roCat, err := ro.LiveDirectoryCatalog(t.Context(), platforms.DirectoryCatalogRequest{})
 	if err != nil || roCat == nil || roCat.LiveConnection || roCat.Models == nil || len(roCat.Models.Models) != 0 {
 		t.Fatalf("read-only catalog = %+v, %v", roCat, err)
 	}
 
 	p, _ := newTestPlatform(t)
+	if !p.Capabilities().ModelCatalog {
+		t.Fatal("managed platform did not advertise ModelCatalog")
+	}
 	cli := filepath.Join(t.TempDir(), "fake-agy")
 	testutil.WriteScript(t, cli, "#!/bin/sh\n[ \"$1\" = models ] || exit 2\nprintf 'gemini-4-neon-high  Gemini 4 Neon (High)\\n'\n")
 	p.runtime.cli = cli
@@ -117,6 +123,20 @@ func TestLiveDirectoryCatalog(t *testing.T) {
 	}
 	if p.current() != nil {
 		t.Fatal("LiveDirectoryCatalog launched a supervisor")
+	}
+}
+
+func TestPreUpgradeSupervisorIdentityIsNotCurrent(t *testing.T) {
+	p, _ := newTestPlatform(t)
+	hashOf := func(version string) string {
+		sum := sha256.Sum256([]byte(p.runtime.cli + "\x00" + p.runtime.root + "\x00" + version))
+		return fmt.Sprintf("ocman-antigravity-%x-root", sum[:3])
+	}
+	if p.runtime.manager.Runtime.Current(&ocruntime.Instance{ID: hashOf("1")}) {
+		t.Fatal("pre-upgrade supervisor identity was treated as current")
+	}
+	if !p.runtime.manager.Runtime.Current(&ocruntime.Instance{ID: hashOf(supervisorIdentity)}) {
+		t.Fatal("current supervisor identity was rejected")
 	}
 }
 

@@ -72,7 +72,8 @@ func (p *Platform) Capabilities() platforms.Capabilities {
 		return platforms.Capabilities{}
 	}
 	return platforms.Capabilities{Composer: true, Abort: true, RespondPermission: true,
-		RespondQuestion: true, Events: true, PermissionRules: true, ExactPatterns: true, PushPrompts: true}
+		RespondQuestion: true, Events: true, PermissionRules: true, ExactPatterns: true, PushPrompts: true,
+		ModelCatalog: true}
 }
 
 func (p *Platform) LiveDirectoryCatalog(ctx context.Context, _ platforms.DirectoryCatalogRequest) (*platforms.DirectoryCatalog, error) {

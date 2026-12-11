@@ -28,6 +28,7 @@ type turn struct {
 	stuck        bool       // settlement escalated uncommitted, guarded by backend.mu
 	baseline     baseline   // guarded by backend.mu once the turn is published
 	prefix       string
+	model        string
 }
 
 // maxRetainedTurns bounds the settled turns awaiting native history.
@@ -109,7 +110,11 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	if b.retainedFull(s) {
 		return providersupervisor.WithStatus(http.StatusConflict, errors.New("native Antigravity history has not caught up with earlier turns"))
 	}
-	t := &turn{returned: make(chan struct{}), prefix: "agy-live-" + uuid.NewString()}
+	model := normalizeModel(req.Model)
+	if model == "" {
+		model = s.defaultModel
+	}
+	t := &turn{returned: make(chan struct{}), prefix: "agy-live-" + uuid.NewString(), model: model}
 	// Refuse here a prompt publishUser would refuse after admission.
 	prompt := messageView{id: t.prefix + ":user", role: "user", text: req.Message, created: time.Now().UnixMilli()}
 	b.mu.Lock()
@@ -120,9 +125,6 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	}
 	c, err := b.ensureClient(ctx, s)
 	if err != nil {
-		return err
-	}
-	if err := configureModel(ctx, c, s.id, req.Model); err != nil {
 		return err
 	}
 	// An unknown baseline is not an empty history. Admit such a turn only
@@ -165,8 +167,12 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string) {
 	defer t.cancel()
 	var response acp.PromptResponse
-	err := b.publishUser(s, t, text)
-	sent := err == nil && t.ctx.Err() == nil
+	err := configureModel(t.ctx, c, s.id, t.model)
+	sent := false
+	if err == nil && t.ctx.Err() == nil {
+		err = b.publishUser(s, t, text)
+		sent = err == nil && t.ctx.Err() == nil
+	}
 	if sent {
 		response, err = c.Prompt(b.ctx, acp.PromptRequest{SessionId: acp.SessionId(s.id), Prompt: []acp.ContentBlock{
 			{Text: &acp.ContentBlockText{Type: "text", Text: text}},

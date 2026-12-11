@@ -50,8 +50,9 @@ type backend struct {
 }
 
 type session struct {
-	id, dir     string
-	created     int64
+	id, dir      string
+	defaultModel string
+	created      int64
 	op          sync.Mutex      // serializes admission, load and abort
 	ack         sync.Mutex      // fences acknowledgments against publishing idle
 	deferredAck uint64          // refused acknowledgment to complete once released, guarded by ack
@@ -129,7 +130,8 @@ func open(ctx context.Context, opts Options) (*backend, *os.File, error) {
 			Hello: providerprotocol.Hello{ProtocolVersion: providerprotocol.CurrentVersion, PlatformID: platformID,
 				CLIVersion: opts.Version, Capabilities: providerprotocol.Capabilities{Replay: true, HistoryConfirm: true,
 					Capabilities: platforms.Capabilities{Composer: true, Events: true, Abort: true,
-						RespondPermission: true, RespondQuestion: true, ExactPatterns: true, PermissionRules: true}}},
+						RespondPermission: true, RespondQuestion: true, ExactPatterns: true, PermissionRules: true,
+						ModelCatalog: true}}},
 			Handler: http.HandlerFunc(b.serve), Snapshot: b.snapshot,
 		})
 	}

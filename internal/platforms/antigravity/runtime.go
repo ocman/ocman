@@ -26,7 +26,7 @@ import (
 // supervisorIdentity is part of the launch identity: a supervisor launched
 // with another CLI or an older backend is drained and replaced. Bump it when
 // the backend protocol or launch arguments change incompatibly.
-const supervisorIdentity = "1"
+const supervisorIdentity = "2"
 
 type Config struct {
 	Root, DataDir, Version string

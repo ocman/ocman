@@ -36,6 +36,7 @@ type ModelCatalog struct {
 	at     time.Time
 	flight singleflight.Group
 	list   func(context.Context, string) ([]byte, error)
+	joined func() // test seam: called after joining flight.DoChan
 }
 
 // DirectoryCatalog returns the cached Antigravity model catalog, refreshing it
@@ -63,6 +64,9 @@ func (c *ModelCatalog) DirectoryCatalog(ctx context.Context, cli string) (*platf
 		c.mu.Unlock()
 		return models, nil
 	})
+	if c.joined != nil {
+		c.joined()
+	}
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
