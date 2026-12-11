@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -457,7 +458,7 @@ func TestLegacyStandaloneSeenFileFailsClosedAfterUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	p2.runtime.stateDir = notDir
-	if _, err := p2.HistoryInventory(t.Context()); !errors.Is(err, platforms.ErrHistoryUnavailable) {
-		t.Fatalf("legacy marker lookup error = %v, want ErrHistoryUnavailable", err)
+	if _, err := p2.runtime.externalInventory(t.Context(), p2.external, nil); !errors.Is(err, platforms.ErrHistoryUnavailable) || !errors.Is(err, syscall.ENOTDIR) {
+		t.Fatalf("legacy marker lookup error = %v, want ErrHistoryUnavailable + ENOTDIR", err)
 	}
 }
