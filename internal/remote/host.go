@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 
@@ -282,4 +283,81 @@ func (h *remoteHost) TermAttach(ctx context.Context, req hostsvc.TermAttachReque
 // by the Manager's inventory cache, Phase 8).
 func (h *remoteHost) ProjectIdentities(ctx context.Context) ([]ProjectIdentity, error) {
 	return hostCall[[]ProjectIdentity](ctx, h.conn, "Projects", nil)
+}
+
+func (h *remoteHost) CreateOneOffDirectory(ctx context.Context) (string, error) {
+	return hostCall[string](ctx, h.conn, "CreateOneOffDirectory", struct{}{})
+}
+
+func (h *remoteHost) PlanProjectClone(ctx context.Context, req hostsvc.ProjectClone) (*hostsvc.ProjectClone, error) {
+	return ptr(hostCall[hostsvc.ProjectClone](ctx, h.conn, "PlanProjectClone", req))
+}
+
+func (h *remoteHost) CloneProject(ctx context.Context, req hostsvc.ProjectClone) error {
+	return hostExec(ctx, h.conn, "CloneProject", req)
+}
+
+func (h *remoteHost) ReloadOpencode(ctx context.Context) error {
+	_, err := h.conn.call(ctx, &pb.CallReq{Method: "ReloadOpencode"}, nil)
+	if status.Code(err) == codes.FailedPrecondition {
+		var rejection platforms.UpstreamError
+		if json.Unmarshal([]byte(status.Convert(err).Message()), &rejection) == nil {
+			return &rejection
+		}
+	}
+	return remotePlatformError(err)
+}
+
+// maxRepoResponseBytes lifts gRPC's 4 MiB default for the file RPCs. The
+// producer bounds the payload: git.MaxListedBytes (8 MiB) of paths or
+// git.MaxFileBytes (1 MiB) of text or MaxImageBytes (10 MiB) of base64
+// image bytes. JSON escaping grows a text byte to at most 6 (\u003c).
+const maxRepoResponseBytes = 6*8<<20 + 16<<20
+
+func (h *remoteHost) GitInfo(ctx context.Context, dirs []string) (map[string]git.Info, error) {
+	return hostCall[map[string]git.Info](ctx, h.conn, "GitInfo", dirs)
+}
+
+func (h *remoteHost) GitDiff(ctx context.Context, dir string, opts hostsvc.GitDiffOptions) (*git.Diff, error) {
+	return ptr(hostCall[git.Diff](ctx, h.conn, "GitDiff", map[string]any{"dir": dir, "force": opts.Force}))
+}
+
+func (h *remoteHost) GitBranches(ctx context.Context, dir string) ([]string, error) {
+	return hostCall[[]string](ctx, h.conn, "GitBranches", map[string]any{"dir": dir})
+}
+
+func (h *remoteHost) ListRepoFiles(ctx context.Context, dir string, ignored bool) (*git.FileList, error) {
+	out, err := hostCall[git.FileList](ctx, h.conn, "ListRepoFiles", map[string]any{"dir": dir, "ignored": ignored}, grpc.MaxCallRecvMsgSize(maxRepoResponseBytes))
+	return ptr(out, notFoundAs(err, git.ErrNotARepo))
+}
+
+func (h *remoteHost) ReadRepoFile(ctx context.Context, dir, path string, ignored bool) (*git.FileContent, error) {
+	out, err := hostCall[git.FileContent](ctx, h.conn, "ReadRepoFile", map[string]any{"dir": dir, "path": path, "ignored": ignored}, grpc.MaxCallRecvMsgSize(maxRepoResponseBytes))
+	return ptr(out, notFoundAs(err, git.ErrFileNotFound))
+}
+
+func (h *remoteHost) GitCheckout(ctx context.Context, dir, branch string) error {
+	return hostExec(ctx, h.conn, "GitCheckout", map[string]any{"dir": dir, "branch": branch})
+}
+
+func (h *remoteHost) CleanupWorktree(ctx context.Context, req hostsvc.CleanupWorktreeRequest) error {
+	err := hostExec(ctx, h.conn, "CleanupWorktree", req)
+	if status.Code(err) == codes.Unimplemented {
+		return platforms.ErrUnsupported
+	}
+	return err
+}
+
+func (h *remoteHost) RestoreWorktree(ctx context.Context, checkpoint hostsvc.WorktreeCheckpoint) error {
+	return hostExec(ctx, h.conn, "RestoreWorktree", checkpoint)
+}
+
+// Resources reads the owner's managed process tree. Session links are added
+// by the hub against its own catalogue, so the owner's raw sample is enough.
+func (h *remoteHost) Resources(ctx context.Context) (hostsvc.ResourceSnapshot, error) {
+	snapshot, err := hostCall[hostsvc.ResourceSnapshot](ctx, h.conn, "Resources", nil)
+	if status.Code(err) == codes.Unimplemented {
+		return hostsvc.ResourceSnapshot{}, platforms.ErrUnsupported
+	}
+	return snapshot, err
 }

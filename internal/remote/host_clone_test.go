@@ -61,8 +61,8 @@ func TestProjectCloneOwnerRoundTrip(t *testing.T) {
 
 func TestProjectCloneRPCRejectsInvalidJSON(t *testing.T) {
 	srv := NewServer(platforms.NewRegistry(), &cloneRoundTripHost{}, "rid", "v")
-	for _, call := range []func(context.Context, *pb.CallReq) (*pb.JsonResp, error){srv.PlanProjectClone, srv.CloneProject} {
-		if _, err := call(t.Context(), &pb.CallReq{Payload: []byte(`{`)}); err == nil {
+	for _, method := range []string{"PlanProjectClone", "CloneProject"} {
+		if _, err := srv.Call(t.Context(), &pb.CallReq{Method: method, Payload: []byte(`{`)}); err == nil {
 			t.Fatal("accepted malformed JSON")
 		}
 	}

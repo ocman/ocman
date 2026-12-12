@@ -16,18 +16,18 @@ import (
 
 func TestCanonicalReadRPCsRejectNativeAndPendingBeforeAdapterCalls(t *testing.T) {
 	s := canonicalRPCServer(t)
-	reads := map[string]func(context.Context, *pb.CallReq) (*pb.JsonResp, error){
-		"changes": s.SessionChanges, "info": s.SessionInfo, "agents": s.AgentCatalog, "commands": s.SlashCommands, "models": s.SessionModels,
-		"permissions": s.ListPermissions, "refresh permissions": s.RefreshPermissions, "questions": s.ListQuestions, "queue": s.NativeQueued, "rules": s.PermissionRules,
-		"summary": s.SessionSummary, "lifecycle": s.SessionLifecycle, "usage": s.SessionUsage,
+	methods := []string{
+		"SessionChanges", "SessionInfo", "AgentCatalog", "SlashCommands", "SessionModels",
+		"ListPermissions", "RefreshPermissions", "ListQuestions", "NativeQueued", "PermissionRules",
+		"SessionSummary", "SessionLifecycle", "SessionUsage",
 	}
-	for name, read := range reads {
-		t.Run(name, func(t *testing.T) {
+	for _, method := range methods {
+		t.Run(method, func(t *testing.T) {
 			for _, tc := range []struct {
 				id   string
 				code codes.Code
 			}{{"native", codes.InvalidArgument}, {identity.PendingReference(), codes.Unavailable}, {"", codes.InvalidArgument}} {
-				if _, err := read(t.Context(), &pb.CallReq{Platform: "opencode", SessionId: tc.id}); status.Code(err) != tc.code {
+				if _, err := s.Call(t.Context(), &pb.CallReq{Method: method, Platform: "opencode", SessionId: tc.id}); status.Code(err) != tc.code {
 					t.Errorf("%q reached read adapter: %v", tc.id, err)
 				}
 			}

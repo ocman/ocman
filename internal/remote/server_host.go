@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 
@@ -26,63 +27,11 @@ func (s *Server) GitInfo(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, er
 	}
 	return jsonResp(s.host.GitInfo(ctx, dirs))
 }
-func (s *Server) GitDiff(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
-	var args struct {
-		Dir   string `json:"dir"`
-		Force bool   `json:"force"`
-	}
-	if err := unmarshalJSON(req.Payload, &args); err != nil {
-		return nil, err
-	}
-	return jsonResp(s.host.GitDiff(ctx, args.Dir, hostsvc.GitDiffOptions{Force: args.Force}))
-}
-func (s *Server) GitBranches(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
-	var args struct {
-		Dir string `json:"dir"`
-	}
-	if err := unmarshalJSON(req.Payload, &args); err != nil {
-		return nil, err
-	}
-	return jsonResp(s.host.GitBranches(ctx, args.Dir))
-}
-func (s *Server) ListRepoFiles(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
-	var args struct {
-		Dir     string `json:"dir"`
-		Ignored bool   `json:"ignored"`
-	}
-	if err := unmarshalJSON(req.Payload, &args); err != nil {
-		return nil, err
-	}
-	return jsonResp(notFoundStatus(s.host.ListRepoFiles(ctx, args.Dir, args.Ignored)))
-}
-func (s *Server) ReadRepoFile(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
-	var args struct {
-		Dir     string `json:"dir"`
-		Path    string `json:"path"`
-		Ignored bool   `json:"ignored"`
-	}
-	if err := unmarshalJSON(req.Payload, &args); err != nil {
-		return nil, err
-	}
-	return jsonResp(notFoundStatus(s.host.ReadRepoFile(ctx, args.Dir, args.Path, args.Ignored)))
-}
 func notFoundStatus[T any](v T, err error) (T, error) {
 	if errors.Is(err, git.ErrNotARepo) || errors.Is(err, git.ErrFileNotFound) {
 		return v, status.Error(codes.NotFound, err.Error())
 	}
 	return v, err
-}
-func (s *Server) GitCheckout(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
-	var args struct {
-		Dir    string `json:"dir"`
-		Branch string `json:"branch"`
-	}
-	if err := unmarshalJSON(req.Payload, &args); err != nil {
-		return nil, err
-	}
-	// ponytail: dirty-checkout errors are re-matched by the HTTP handler; add
-	// gRPC status details if callers need a typed sentinel across the wire.
-	return &pb.JsonResp{}, s.host.GitCheckout(ctx, args.Dir, args.Branch)
 }
 func (s *Server) ProjectUpstreams(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
 	var args struct {
@@ -122,29 +71,6 @@ func requireAbsoluteHostPath(path, label string) error {
 	}
 	return nil
 }
-func (s *Server) ListWorktrees(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
-	var args struct {
-		Dir string `json:"dir"`
-	}
-	if err := unmarshalJSON(req.Payload, &args); err != nil {
-		return nil, err
-	}
-	trees, err := s.host.ListWorktrees(ctx, args.Dir)
-	if errors.Is(err, git.ErrNotARepo) {
-		return nil, status.Error(codes.NotFound, err.Error())
-	}
-	return jsonResp(trees, err)
-}
-func (s *Server) WorktreeDefaultBaseRef(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
-	var args struct {
-		Dir string `json:"dir"`
-	}
-	if err := unmarshalJSON(req.Payload, &args); err != nil {
-		return nil, err
-	}
-	ref, err := s.host.WorktreeDefaultBaseRef(ctx, args.Dir)
-	return jsonResp(map[string]string{"baseRef": ref}, err)
-}
 func (s *Server) CreateWorktreeSession(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
 	var wr hostsvc.WorktreeSessionRequest
 	if err := unmarshalJSON(req.Payload, &wr); err != nil {
@@ -158,13 +84,6 @@ func (s *Server) CreateWorktreeSession(ctx context.Context, req *pb.CallReq) (*p
 	}
 	return jsonResp(s.host.CreateWorktreeSession(ctx, wr))
 }
-func (s *Server) RemoveWorktree(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
-	var wr hostsvc.RemoveWorktreeRequest
-	if err := unmarshalJSON(req.Payload, &wr); err != nil {
-		return nil, err
-	}
-	return &pb.JsonResp{}, s.host.RemoveWorktree(ctx, wr)
-}
 func (s *Server) EnsureProjectOpencode(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
 	var er hostsvc.EnsureProjectOpencodeRequest
 	if err := unmarshalJSON(req.Payload, &er); err != nil {
@@ -172,17 +91,6 @@ func (s *Server) EnsureProjectOpencode(ctx context.Context, req *pb.CallReq) (*p
 	}
 	log.WithField("projectDir", er.ProjectDir).Info("remote: ensure-project-opencode request from hub")
 	return jsonResp(s.host.EnsureRuntime(ctx, string(platforms.OpenCodeID), er.ProjectDir))
-}
-
-func (s *Server) EnsureRuntime(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
-	var in struct {
-		Platform   string `json:"platform"`
-		ProjectDir string `json:"projectDir"`
-	}
-	if err := unmarshalJSON(req.Payload, &in); err != nil {
-		return nil, err
-	}
-	return jsonResp(s.host.EnsureRuntime(ctx, in.Platform, in.ProjectDir))
 }
 func (s *Server) StopProjectOpencode(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
 	var er hostsvc.EnsureProjectOpencodeRequest
@@ -200,13 +108,22 @@ func (s *Server) RestartProjectOpencode(ctx context.Context, req *pb.CallReq) (*
 	log.WithField("projectDir", er.ProjectDir).Info("remote: restart-project-opencode request from hub")
 	return jsonResp(s.host.RestartProjectOpencode(ctx, er))
 }
-func (s *Server) ManagedOpencodes(ctx context.Context, _ *pb.CallReq) (*pb.JsonResp, error) {
-	return jsonResp(s.host.ManagedOpencodes(ctx))
+func (s *Server) CloneProject(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
+	var args hostsvc.ProjectClone
+	if err := unmarshalJSON(req.Payload, &args); err != nil {
+		return nil, err
+	}
+	if err := requireAbsoluteHostPath(args.Directory, "clone destination"); err != nil {
+		return nil, err
+	}
+	return &pb.JsonResp{}, s.host.CloneProject(ctx, args)
 }
-
-func (s *Server) TmuxSessions(ctx context.Context, _ *pb.CallReq) (*pb.JsonResp, error) {
-	return jsonResp(s.host.TmuxSessions(ctx))
-}
-func (s *Server) HostCapabilities(_ context.Context, _ *pb.CallReq) (*pb.JsonResp, error) {
-	return jsonResp(s.host.Capabilities().WithLegacyFields(), nil)
+func (s *Server) ReloadOpencode(ctx context.Context, _ *pb.CallReq) (*pb.JsonResp, error) {
+	err := s.host.ReloadOpencode(ctx)
+	var rejection *platforms.UpstreamError
+	if errors.As(err, &rejection) {
+		payload, _ := json.Marshal(rejection)
+		return nil, status.Error(codes.FailedPrecondition, string(payload))
+	}
+	return &pb.JsonResp{}, svcErr(err)
 }

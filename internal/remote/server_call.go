@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 
+	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
 	pb "github.com/ocman/ocman/internal/remote/proto"
 	"google.golang.org/grpc"
@@ -12,94 +13,227 @@ import (
 
 type callHandler func(*Server, context.Context, *pb.CallReq) (*pb.JsonResp, error)
 
+func handleSessionRead[Resp any](fn func(platforms.Platform, context.Context, string) (Resp, error)) callHandler {
+	return func(s *Server, ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
+		p, err := s.sessionPlatformFor(req.Platform, req.SessionId)
+		if err != nil {
+			return nil, err
+		}
+		return jsonResp(fn(p, ctx, req.SessionId))
+	}
+}
+
+func handleSessionOptRead[Iface, Resp any](unimplMsg string, mapErr bool, fn func(Iface, context.Context, string) (Resp, error)) callHandler {
+	return func(s *Server, ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
+		p, err := s.sessionPlatformFor(req.Platform, req.SessionId)
+		if err != nil {
+			return nil, err
+		}
+		impl, ok := p.(Iface)
+		if !ok {
+			if unimplMsg != "" {
+				return nil, status.Error(codes.Unimplemented, unimplMsg)
+			}
+			return nil, svcErr(platforms.ErrUnsupported)
+		}
+		v, err := fn(impl, ctx, req.SessionId)
+		if mapErr {
+			return jsonResp(v, svcErr(err))
+		}
+		return jsonResp(v, err)
+	}
+}
+
+func handleSessionMut[Req any](fn func(*Server, context.Context, string, Req) error) callHandler {
+	return func(s *Server, ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
+		var in Req
+		if err := s.decodeSessionRequest(req, &in); err != nil {
+			return nil, err
+		}
+		return &pb.JsonResp{}, svcErr(fn(s, ctx, req.Platform, in))
+	}
+}
+
+func handleSessionMutResp[Req, Resp any](fn func(*Server, context.Context, string, Req) (Resp, error)) callHandler {
+	return func(s *Server, ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
+		var in Req
+		if err := s.decodeSessionRequest(req, &in); err != nil {
+			return nil, err
+		}
+		resp, err := fn(s, ctx, req.Platform, in)
+		return jsonResp(resp, svcErr(err))
+	}
+}
+
+func handleHostRead[Req, Resp any](fn func(*Server, context.Context, Req) (Resp, error)) callHandler {
+	return func(s *Server, ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
+		var in Req
+		if err := unmarshalJSON(req.Payload, &in); err != nil {
+			return nil, err
+		}
+		return jsonResp(fn(s, ctx, in))
+	}
+}
+
+func handleHostExec[Req any](fn func(*Server, context.Context, Req) error) callHandler {
+	return func(s *Server, ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
+		var in Req
+		if err := unmarshalJSON(req.Payload, &in); err != nil {
+			return nil, err
+		}
+		return &pb.JsonResp{}, fn(s, ctx, in)
+	}
+}
+
+func handleHostNoArg[Resp any](fn func(*Server, context.Context) (Resp, error)) callHandler {
+	return func(s *Server, ctx context.Context, _ *pb.CallReq) (*pb.JsonResp, error) {
+		return jsonResp(fn(s, ctx))
+	}
+}
+
+type dirArg struct {
+	Dir string `json:"dir"`
+}
+
 // callHandlers is the closed set of unary operations served by Call.
 var callHandlers = map[string]callHandler{
 	"ConnectionPlatforms":     (*Server).ConnectionPlatforms,
 	"PlatformConnections":     (*Server).PlatformConnections,
 	"ApplicationTasks":        (*Server).ApplicationTasks,
 	"PullRequestOperation":    (*Server).PullRequestOperation,
-	"SessionLifecycle":        (*Server).SessionLifecycle,
+	"SessionLifecycle":        handleSessionOptRead("platform has no bounded lifecycle read", false, platforms.LifecycleReader.SessionLifecycle),
 	"WorktreeSessions":        (*Server).WorktreeSessions,
 	"SessionSummary":          (*Server).SessionSummary,
-	"SessionMetadata":         (*Server).SessionMetadata,
+	"SessionMetadata":         handleSessionOptRead("platform has no metadata read", false, platforms.SessionMetadataReader.SessionMetadata),
 	"RunningSessionCount":     (*Server).RunningSessionCount,
-	"SessionChanges":          (*Server).SessionChanges,
+	"SessionChanges":          handleSessionRead(platforms.Platform.SessionChanges),
 	"SessionInfo":             (*Server).SessionInfo,
-	"AgentCatalog":            (*Server).AgentCatalog,
-	"SlashCommands":           (*Server).SlashCommands,
+	"AgentCatalog":            handleSessionRead(platforms.Platform.AgentCatalog),
+	"SlashCommands":           handleSessionRead(platforms.Platform.SlashCommands),
 	"SkillFiles":              (*Server).SkillFiles,
-	"SessionModels":           (*Server).SessionModels,
+	"SessionModels":           handleSessionRead(platforms.Platform.SessionModels),
 	"DirectoryCatalog":        (*Server).DirectoryCatalog,
 	"ListPermissions":         (*Server).ListPermissions,
-	"RefreshPermissions":      (*Server).RefreshPermissions,
-	"ListQuestions":           (*Server).ListQuestions,
-	"PermissionRules":         (*Server).PermissionRules,
+	"RefreshPermissions":      handleSessionOptRead("platform has no authoritative permission list", false, platforms.PermissionRefresher.RefreshPermissions),
+	"ListQuestions":           handleSessionRead(platforms.Platform.ListQuestions),
+	"PermissionRules":         handleSessionRead(platforms.Platform.PermissionRules),
 	"NativePermissionState":   (*Server).NativePermissionState,
 	"SessionPermissionPolicy": (*Server).SessionPermissionPolicy,
 	"SessionAutoApprove":      (*Server).SessionAutoApprove,
 	"ApplyManagedSettings":    (*Server).ApplyManagedSettings,
 	"Capabilities":            (*Server).Capabilities,
-	"NativeQueued":            (*Server).NativeQueued,
+	"NativeQueued":            handleSessionOptRead("", true, platforms.NativeQueue.NativeQueued),
 	"SessionUsage":            (*Server).SessionUsage,
-	"SendMessage":             (*Server).SendMessage,
-	"ExecuteCommand":          (*Server).ExecuteCommand,
-	"RunShell":                (*Server).RunShell,
+	"SendMessage":             handleSessionMut(func(s *Server, ctx context.Context, p string, r platforms.SendMessageRequest) error { return s.sessions.SendMessage(ctx, p, r) }),
+	"ExecuteCommand":          handleSessionMut(func(s *Server, ctx context.Context, p string, r platforms.ExecuteCommandRequest) error { return s.sessions.ExecuteCommand(ctx, p, r) }),
+	"RunShell":                handleSessionMut(func(s *Server, ctx context.Context, p string, r platforms.RunShellRequest) error { return s.sessions.RunShell(ctx, p, r) }),
 	"RespondPermission":       (*Server).RespondPermission,
-	"RespondQuestion":         (*Server).RespondQuestion,
-	"RejectQuestion":          (*Server).RejectQuestion,
-	"Abort":                   (*Server).Abort,
+	"RespondQuestion":         handleSessionMut(func(s *Server, ctx context.Context, p string, r platforms.RespondQuestionRequest) error { return s.sessions.RespondQuestion(ctx, p, r) }),
+	"RejectQuestion":          handleSessionMut(func(s *Server, ctx context.Context, p string, r platforms.RejectQuestionRequest) error { return s.sessions.RejectQuestion(ctx, p, r) }),
+	"Abort":                   handleSessionMut(func(s *Server, ctx context.Context, p string, r platforms.AbortRequest) error { return s.sessions.Abort(ctx, p, r) }),
 	"BackgroundTasks":         (*Server).BackgroundTasks,
-	"SetBackgroundLifecycle":  (*Server).SetBackgroundLifecycle,
-	"RenameSession":           (*Server).RenameSession,
-	"SetPermissionRules":      (*Server).SetPermissionRules,
-	"SetNativePermissionMode": (*Server).SetPermissionRules,
-	"Compact":                 (*Server).Compact,
-	"ForkSession":             (*Server).ForkSession,
-	"MoveSession":             (*Server).MoveSession,
+	"SetBackgroundLifecycle":  handleSessionMut(func(s *Server, ctx context.Context, p string, r platforms.SetBackgroundLifecycleRequest) error { return s.sessions.SetBackgroundLifecycle(ctx, p, r) }),
+	"RenameSession":           handleSessionMut(func(s *Server, ctx context.Context, p string, r platforms.RenameSessionRequest) error { return s.sessions.Rename(ctx, p, r) }),
+	"SetPermissionRules":      handleSessionMut(func(s *Server, ctx context.Context, p string, r platforms.SetPermissionRulesRequest) error { return s.sessions.SetPermissionRules(ctx, p, r) }),
+	"SetNativePermissionMode": handleSessionMut(func(s *Server, ctx context.Context, p string, r platforms.SetPermissionRulesRequest) error { return s.sessions.SetPermissionRules(ctx, p, r) }),
+	"Compact":                 handleSessionMut(func(s *Server, ctx context.Context, p string, r platforms.CompactRequest) error { return s.sessions.Compact(ctx, p, r) }),
+	"ForkSession":             handleSessionMutResp(func(s *Server, ctx context.Context, p string, r platforms.ForkSessionRequest) (*platforms.CreateSessionResponse, error) { return s.sessions.Fork(ctx, p, r) }),
+	"MoveSession":             handleSessionMut(func(s *Server, ctx context.Context, p string, r platforms.MoveSessionRequest) error { return s.sessions.Move(ctx, p, r) }),
 	"CreateSession":           (*Server).CreateSession,
 	"CancelNativeQueued":      (*Server).CancelNativeQueued,
-	"DisposeSession":          (*Server).DisposeSession,
+	"DisposeSession":          handleSessionMut(func(s *Server, ctx context.Context, p string, r platforms.DisposeSessionRequest) error { return s.sessions.Dispose(ctx, p, r) }),
 	"SessionIdentity":         (*Server).SessionIdentity,
 	"SessionIdentities":       (*Server).SessionIdentities,
 	"GitInfo":                 (*Server).GitInfo,
-	"GitDiff":                 (*Server).GitDiff,
-	"GitBranches":             (*Server).GitBranches,
-	"GitCheckout":             (*Server).GitCheckout,
-	"ListRepoFiles":           (*Server).ListRepoFiles,
-	"ReadRepoFile":            (*Server).ReadRepoFile,
-	"ProjectUpstreams":        (*Server).ProjectUpstreams,
-	"PlanProjectClone":        (*Server).PlanProjectClone,
-	"CloneProject":            (*Server).CloneProject,
-	"CreateOneOffDirectory":   (*Server).CreateOneOffDirectory,
-	"FetchPRHead":             (*Server).FetchPRHead,
-	"ListWorktrees":           (*Server).ListWorktrees,
-	"WorktreeDefaultBaseRef":  (*Server).WorktreeDefaultBaseRef,
-	"CreateWorktreeSession":   (*Server).CreateWorktreeSession,
-	"RemoveWorktree":          (*Server).RemoveWorktree,
-	"CleanupWorktree":         (*Server).CleanupWorktree,
-	"RestoreWorktree":         (*Server).RestoreWorktree,
-	"EnsureProjectOpencode":   (*Server).EnsureProjectOpencode,
-	"EnsureRuntime":           (*Server).EnsureRuntime,
-	"StopProjectOpencode":     (*Server).StopProjectOpencode,
-	"RestartProjectOpencode":  (*Server).RestartProjectOpencode,
-	"ReloadOpencode":          (*Server).ReloadOpencode,
-	"ManagedOpencodes":        (*Server).ManagedOpencodes,
-	"TmuxSessions":            (*Server).TmuxSessions,
-	"HostCapabilities":        (*Server).HostCapabilities,
-	"InboxItems":              (*Server).InboxItems,
-	"ArchivedInboxItems":      (*Server).ArchivedInboxItems,
-	"InboxItemPage":           (*Server).InboxItemPage,
-	"InboxItem":               (*Server).InboxItem,
-	"ArchivedInboxPage":       (*Server).ArchivedInboxPage,
-	"MarkInboxItemRead":       (*Server).MarkInboxItemRead,
-	"MarkInboxItemUnread":     (*Server).MarkInboxItemUnread,
-	"ArchiveInboxItems":       (*Server).ArchiveInboxItems,
-	"PluginOperation":         (*Server).PluginOperation,
-	"TermWindows":             (*Server).TermWindows,
-	"TermCreateWindow":        (*Server).TermCreateWindow,
-	"TermKillWindow":          (*Server).TermKillWindow,
-	"Projects":                (*Server).Projects,
-	"Resources":               (*Server).Resources,
+	"GitDiff": handleHostRead(func(s *Server, ctx context.Context, a struct {
+		Dir   string `json:"dir"`
+		Force bool   `json:"force"`
+	}) (any, error) {
+		return s.host.GitDiff(ctx, a.Dir, hostsvc.GitDiffOptions{Force: a.Force})
+	}),
+	"GitBranches": handleHostRead(func(s *Server, ctx context.Context, a dirArg) ([]string, error) {
+		return s.host.GitBranches(ctx, a.Dir)
+	}),
+	"GitCheckout": handleHostExec(func(s *Server, ctx context.Context, a struct {
+		Dir    string `json:"dir"`
+		Branch string `json:"branch"`
+	}) error {
+		return s.host.GitCheckout(ctx, a.Dir, a.Branch)
+	}),
+	"ListRepoFiles": handleHostRead(func(s *Server, ctx context.Context, a struct {
+		Dir     string `json:"dir"`
+		Ignored bool   `json:"ignored"`
+	}) (any, error) {
+		return notFoundStatus(s.host.ListRepoFiles(ctx, a.Dir, a.Ignored))
+	}),
+	"ReadRepoFile": handleHostRead(func(s *Server, ctx context.Context, a struct {
+		Dir     string `json:"dir"`
+		Path    string `json:"path"`
+		Ignored bool   `json:"ignored"`
+	}) (any, error) {
+		return notFoundStatus(s.host.ReadRepoFile(ctx, a.Dir, a.Path, a.Ignored))
+	}),
+	"ProjectUpstreams":      (*Server).ProjectUpstreams,
+	"PlanProjectClone":      handleHostRead(func(s *Server, ctx context.Context, a hostsvc.ProjectClone) (*hostsvc.ProjectClone, error) { return s.host.PlanProjectClone(ctx, a) }),
+	"CloneProject":          (*Server).CloneProject,
+	"CreateOneOffDirectory": handleHostNoArg(func(s *Server, ctx context.Context) (string, error) { return s.host.CreateOneOffDirectory(ctx) }),
+	"FetchPRHead":           (*Server).FetchPRHead,
+	"ListWorktrees": handleHostRead(func(s *Server, ctx context.Context, a dirArg) (any, error) {
+		return notFoundStatus(s.host.ListWorktrees(ctx, a.Dir))
+	}),
+	"WorktreeDefaultBaseRef": handleHostRead(func(s *Server, ctx context.Context, a dirArg) (map[string]string, error) {
+		ref, err := s.host.WorktreeDefaultBaseRef(ctx, a.Dir)
+		return map[string]string{"baseRef": ref}, err
+	}),
+	"CreateWorktreeSession":  (*Server).CreateWorktreeSession,
+	"RemoveWorktree":         handleHostExec(func(s *Server, ctx context.Context, a hostsvc.RemoveWorktreeRequest) error { return s.host.RemoveWorktree(ctx, a) }),
+	"CleanupWorktree": handleHostExec(func(s *Server, ctx context.Context, a hostsvc.CleanupWorktreeRequest) error {
+		host, ok := s.host.(hostsvc.WorktreeMaintenance)
+		if !ok {
+			return status.Error(codes.Unimplemented, "owner does not support guarded worktree cleanup")
+		}
+		return host.CleanupWorktree(ctx, a)
+	}),
+	"RestoreWorktree": handleHostExec(func(s *Server, ctx context.Context, a hostsvc.WorktreeCheckpoint) error {
+		host, ok := s.host.(hostsvc.WorktreeMaintenance)
+		if !ok {
+			return platforms.ErrUnsupported
+		}
+		return host.RestoreWorktree(ctx, a)
+	}),
+	"EnsureProjectOpencode":  (*Server).EnsureProjectOpencode,
+	"EnsureRuntime": handleHostRead(func(s *Server, ctx context.Context, a struct {
+		Platform   string `json:"platform"`
+		ProjectDir string `json:"projectDir"`
+	}) (any, error) {
+		return s.host.EnsureRuntime(ctx, a.Platform, a.ProjectDir)
+	}),
+	"StopProjectOpencode":    (*Server).StopProjectOpencode,
+	"RestartProjectOpencode": (*Server).RestartProjectOpencode,
+	"ReloadOpencode":         (*Server).ReloadOpencode,
+	"ManagedOpencodes":       handleHostNoArg(func(s *Server, ctx context.Context) (any, error) { return s.host.ManagedOpencodes(ctx) }),
+	"TmuxSessions":           handleHostNoArg(func(s *Server, ctx context.Context) (any, error) { return s.host.TmuxSessions(ctx) }),
+	"HostCapabilities":       handleHostNoArg(func(s *Server, _ context.Context) (any, error) { return s.host.Capabilities().WithLegacyFields(), nil }),
+	"InboxItems":             (*Server).InboxItems,
+	"ArchivedInboxItems":     (*Server).ArchivedInboxItems,
+	"InboxItemPage":          (*Server).InboxItemPage,
+	"InboxItem":              (*Server).InboxItem,
+	"ArchivedInboxPage":      (*Server).ArchivedInboxPage,
+	"MarkInboxItemRead":      (*Server).MarkInboxItemRead,
+	"MarkInboxItemUnread":    (*Server).MarkInboxItemUnread,
+	"ArchiveInboxItems":      (*Server).ArchiveInboxItems,
+	"PluginOperation":        (*Server).PluginOperation,
+	"TermWindows":            (*Server).TermWindows,
+	"TermCreateWindow":       (*Server).TermCreateWindow,
+	"TermKillWindow":         (*Server).TermKillWindow,
+	"Projects":               (*Server).Projects,
+	"Resources": handleHostNoArg(func(s *Server, ctx context.Context) (hostsvc.ResourceSnapshot, error) {
+		viewer, ok := s.host.(hostsvc.ResourceViewer)
+		if !ok {
+			return hostsvc.ResourceSnapshot{}, status.Error(codes.Unimplemented, "owner does not support resource inspection")
+		}
+		return viewer.Resources(ctx)
+	}),
 }
 
 // Call dispatches a unary operation. An unknown method answers
