@@ -55,7 +55,7 @@ func TestCodexSidebarUsesCachedNativeChildObservations(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(adapter.Close)
-	p.adapter = adapter
+	p.slot.SetAdapter(adapter)
 	seen := make(chan struct{}, 10)
 	adapter.SetEventHandler(func(providerprotocol.Event) { seen <- struct{}{} })
 	go func() { _ = adapter.WatchEvents(ctx) }()

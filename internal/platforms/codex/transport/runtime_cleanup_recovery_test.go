@@ -28,10 +28,7 @@ func TestCleanupRejectsUnattachedLiveCodexSupervisor(t *testing.T) {
 	p.history = native.history
 	p.ensureMu.Lock()
 	defer p.ensureMu.Unlock()
-	p.mu.Lock()
-	attached := p.adapter
-	p.adapter = nil
-	p.mu.Unlock()
+	attached := p.slot.SetAdapter(nil)
 	t.Cleanup(attached.Close)
 	rows, err := p.WorktreeRuntimeSessions(t.Context())
 	if err != nil || len(rows) != 1 || rows[0].ID != created.ID {
@@ -81,7 +78,7 @@ func TestSupervisorCrashRetainsOnlyGroupCleanupRecords(t *testing.T) {
 func TestCleanupRejectsCodexDrainWithoutAttachment(t *testing.T) {
 	p, s := cleanupCodex(t)
 	fakeCodex(s)
-	p.draining = true
+	p.slot.SetDraining(true)
 	if _, err := p.WorktreeRuntimeSessions(t.Context()); err == nil {
 		t.Fatal("draining supervisor accepted")
 	}

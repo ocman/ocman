@@ -22,7 +22,6 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 	codexprovider "github.com/ocman/ocman/internal/platforms/codex/provider"
 	"github.com/ocman/ocman/internal/platforms/provider"
-	"github.com/ocman/ocman/internal/providerprotocol"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/tmux"
 )
@@ -91,7 +90,11 @@ func newPlatform(ctx context.Context, cfg Config, l launcher) (*Platform, error)
 		return nil, fmt.Errorf("permission rules unreadable: %w", err) // never start without the saved denies
 	}
 	ctx, stop := context.WithCancel(ctx)
-	p := &Platform{ctx: ctx, stop: stop, cli: l.cli, acpCLI: l.acp, root: paths.root, home: paths.home, rules: rules, history: newHistory(l.cli, cfg.Version, paths.home, paths.named)}
+	p := &Platform{
+		ctx: ctx, stop: stop, cli: l.cli, acpCLI: l.acp, root: paths.root, home: paths.home,
+		history: newHistory(l.cli, cfg.Version, paths.home, paths.named),
+		slot:    provider.SupervisorSlot{Rules: rules, LogPrefix: "codex", ClosedErr: errors.New("codex platform closed")},
+	}
 	// Keep sockets short. Their per-instance names include the scoped root hash;
 	// MCP authentication still belongs to this owner, not a named account.
 	runtime := ocruntime.NewBackendRuntime(codexprovider.PlatformID, l.exe, filepath.Join(cfg.DataDir, "p"))
@@ -135,7 +138,7 @@ func newPlatform(ctx context.Context, cfg Config, l launcher) (*Platform, error)
 	}
 	p.mgr = &local.ProviderManager{Runtime: runtime, State: runtimeState, OnDrain: p.onDrain, CanonicalRoots: paths.named}
 	if cfg.State != nil {
-		p.wg.Go(p.recover)
+		p.slot.Go(p.recover)
 	}
 	return p, nil
 }
@@ -150,22 +153,12 @@ type Platform struct {
 	root    string
 	home    string
 	mgr     *local.ProviderManager
-	rules   *provider.Rules
 	history *history
 	mcpAddr atomic.Value // string: ocman's bound MCP listener
-	wg      sync.WaitGroup
+	mcpMu   sync.Mutex
 
 	ensureMu sync.Mutex // one launch at a time
-
-	mu       sync.Mutex
-	adapter  *provider.Adapter
-	endpoint string
-	unwatch  context.CancelFunc // stops the current adapter's headless stream
-	watch    context.Context    // the server's headless watch, once started
-	handler  func(providerprotocol.Event)
-	sink     platforms.SessionEventSink
-	closed   bool
-	draining bool
+	slot     provider.SupervisorSlot
 }
 
 func (*Platform) ID() platforms.ID { return codexprovider.PlatformID }
@@ -191,14 +184,15 @@ func (p *Platform) RuntimeAvailable() bool {
 
 // SetMCPAddr replaces a surviving supervisor safely if its listener changed.
 func (p *Platform) SetMCPAddr(addr string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.closed || p.mcpAddr.Load() == addr {
+	p.mcpMu.Lock()
+	defer p.mcpMu.Unlock()
+	_, _, _, closed := p.slot.State()
+	if closed || p.mcpAddr.Load() == addr {
 		return
 	}
 	p.mcpAddr.Store(addr)
 	if p.mgr.State != nil {
-		p.wg.Go(p.recover)
+		p.slot.Go(p.recover)
 	}
 }
 
@@ -248,77 +242,11 @@ func (p *Platform) ensure(ctx context.Context) (*hostsvc.EnsureRuntimeResult, *p
 // an earlier one. A new adapter starts with empty caches (the replacement's
 // sequence restarts) and gets the rules, sink, handler and headless stream.
 func (p *Platform) attach(ctx context.Context, endpoint string) (*provider.Adapter, error) {
-	return p.attachMode(ctx, endpoint, false, true)
-}
-
-func (p *Platform) attachMode(ctx context.Context, endpoint string, draining, compatible bool) (*provider.Adapter, error) {
-	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
-		return nil, errors.New("codex platform closed")
-	}
-	if p.adapter != nil && p.endpoint == endpoint && p.draining == draining {
-		a := p.adapter
-		p.mu.Unlock()
-		return a, nil
-	}
-	p.mu.Unlock()
-	connect := provider.New
-	if !compatible {
-		connect = provider.NewDraining
-	}
-	a, err := connect(ctx, strings.TrimPrefix(endpoint, "unix://"))
-	if err != nil {
-		return nil, err
-	}
-	a.SetRules(p.rules)
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	switch {
-	case p.closed:
-		a.Close()
-		return nil, errors.New("codex platform closed")
-	case p.adapter != nil && p.endpoint == endpoint && p.draining == draining: // a concurrent attach won
-		a.Close()
-		return p.adapter, nil
-	}
-	a.SetSessionEventSink(p.sink)
-	if p.handler != nil {
-		a.SetEventHandler(p.handler)
-	}
-	old, unwatch := p.adapter, p.unwatch
-	p.adapter, p.endpoint, p.unwatch = a, endpoint, nil
-	p.draining = draining
-	if unwatch != nil {
-		unwatch()
-	}
-	if old != nil {
-		old.Close()
-	}
-	p.startWatchLocked()
-	return a, nil
-}
-
-func (p *Platform) startWatchLocked() {
-	if p.watch == nil || p.adapter == nil {
-		return
-	}
-	ctx, cancel := context.WithCancel(p.watch)
-	a := p.adapter
-	p.unwatch = cancel
-	p.wg.Go(func() {
-		if err := a.WatchEvents(ctx); err != nil && ctx.Err() == nil {
-			log.WithError(err).Warn("codex: headless event stream ended")
-		}
-	})
+	return p.slot.Attach(ctx, endpoint, false, true)
 }
 
 // current is the attached adapter, nil before the supervisor first runs.
-func (p *Platform) current() *provider.Adapter {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.adapter
-}
+func (p *Platform) current() *provider.Adapter { return p.slot.Current() }
 
 // do runs fn on the supervisor, launching it when none is attached. A call
 // that could not reach the supervisor relaunches one that has gone away, so
@@ -326,11 +254,9 @@ func (p *Platform) current() *provider.Adapter {
 // request, is retried: a request lost on an open connection may have started
 // a turn before the supervisor died.
 func (p *Platform) do(ctx context.Context, fn func(*provider.Adapter) error) error {
-	p.mu.Lock()
-	a, draining := p.adapter, p.draining
-	inst := &ocruntime.Instance{ID: filepath.Base(filepath.Dir(strings.TrimPrefix(p.endpoint, "unix://")))}
+	a, endpoint, draining, _ := p.slot.State()
+	inst := &ocruntime.Instance{ID: filepath.Base(filepath.Dir(strings.TrimPrefix(endpoint, "unix://")))}
 	current := p.mgr.Runtime.Current(inst)
-	p.mu.Unlock()
 	if draining {
 		return platforms.ErrBusy
 	}
@@ -354,7 +280,7 @@ func (p *Platform) do(ctx context.Context, fn func(*provider.Adapter) error) err
 // onDrain attaches before the manager waits for active turns and prompts.
 // A version-skewed supervisor exposes only version-independent routes.
 func (p *Platform) onDrain(_, endpoint string, compatible bool) {
-	if _, err := p.attachMode(p.ctx, endpoint, true, compatible); err != nil {
+	if _, err := p.slot.Attach(p.ctx, endpoint, true, compatible); err != nil {
 		log.WithError(err).Warn("codex: attaching a draining supervisor")
 	}
 }
@@ -377,16 +303,11 @@ func undelivered(err error) bool {
 // Close stops the event streams and history reader; the supervisor keeps
 // running for the next dashboard (AD-4).
 func (p *Platform) Close() {
-	p.mu.Lock()
-	p.closed = true
-	a := p.adapter
-	p.adapter, p.endpoint = nil, ""
-	if p.unwatch != nil {
-		p.unwatch()
-	}
-	p.mu.Unlock()
+	p.mcpMu.Lock()
+	a, _ := p.slot.BeginClose()
+	p.mcpMu.Unlock()
 	p.stop()
-	p.wg.Wait()
+	p.slot.Wait()
 	if a != nil {
 		a.Close()
 	}

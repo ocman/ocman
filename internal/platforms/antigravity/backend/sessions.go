@@ -349,15 +349,7 @@ func (b *backend) reapClients(now time.Time) {
 
 // busyLocked reports whether s has a turn or an unresolved prompt.
 func (b *backend) busyLocked(s *session) bool {
-	if s.turn != nil {
-		return true
-	}
-	for _, p := range b.prompts {
-		if p.session == s.id {
-			return true
-		}
-	}
-	return false
+	return s.turn != nil || b.prompts.HasSession(s.id)
 }
 
 func (b *backend) lastUsed(s *session) time.Time {

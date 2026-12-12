@@ -81,7 +81,7 @@ type live struct {
 	procs     map[string]*proc
 	status    map[string]db.Session // Status and ResetsAt from the process
 	view      map[string][]viewEntry
-	prompts   map[string]*prompt              // unanswered can_use_tool requests, by ocman prompt id
+	prompts   *providersupervisor.PromptStore // unanswered can_use_tool requests, by ocman prompt id
 	hooks     map[string]hookState            // terminal sessions' hook-reported status (FR-6)
 	waits     map[string]map[*waitTicket]bool // turns not yet written to a child
 	tails     map[string]chan struct{}        // closed when the session's last turn was written
@@ -111,9 +111,17 @@ type viewEntry struct {
 
 func newLive(idx *Index, opts Options, version string) *live {
 	l := &live{idx: idx, opts: opts, versionErr: checkCLI(version), account: newAccount(opts), owned: map[string]*owned{},
-		procs: map[string]*proc{}, status: map[string]db.Session{}, view: map[string][]viewEntry{}, prompts: map[string]*prompt{}, hooks: map[string]hookState{},
+		procs: map[string]*proc{}, status: map[string]db.Session{}, view: map[string][]viewEntry{}, hooks: map[string]hookState{},
 		waits: map[string]map[*waitTicket]bool{}, tails: map[string]chan struct{}{}, subs: map[string][]string{}, subagents: map[string]subagentSession{}, accepted: map[string]uint64{},
 		deferred: map[string]db.SessionStatus{}, unsettled: map[string]settlement{}, settling: map[string]bool{}, unrecorded: map[string]bool{}, done: make(chan struct{})}
+	l.prompts = &providersupervisor.PromptStore{
+		SupFunc:      func() *providersupervisor.Supervisor { return l.sup },
+		PlatformName: "claude",
+		Done:         l.done,
+		RetryDelay:   func() time.Duration { return time.Duration(recordRetry.Load()) },
+		OnRecorded:   func(pr *providersupervisor.Prompt) { l.settleIfDeferred(pr.SessionID) },
+		OnHook:       testHook,
+	}
 	l.cmds = newCommands(opts)
 	l.nativeAuto = supportsNativeAuto(version)
 	l.ctx, l.stop = context.WithCancel(context.Background())

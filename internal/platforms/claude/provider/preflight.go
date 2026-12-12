@@ -3,6 +3,8 @@ package claudeprovider
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/ocman/ocman/internal/providersupervisor"
 )
 
 const preflightCallback = "ocman-preflight"
@@ -52,38 +54,37 @@ func (l *live) preflight(p *proc, raw []byte) bool {
 		"input": req.Input.Input, "tool_use_id": req.ToolUseID,
 	}})
 	l.ask(p, translated)
-	l.mu.Lock()
-	var pending *prompt
-	for _, pr := range l.prompts {
-		if pr.proc == p && pr.request == message.ID {
-			pending = pr
-			break
-		}
-	}
-	l.mu.Unlock()
-	if pending != nil {
-		go l.guardPreflight(pending, 30*time.Minute)
+	matches := l.prompts.Find(func(pr *providersupervisor.Prompt) bool {
+		meta := pr.Meta.(*promptMeta)
+		return meta.proc == p && meta.request == message.ID
+	})
+	if len(matches) > 0 {
+		go l.guardPreflight(matches[0], 30*time.Minute)
 	}
 	return true
 }
 
 // Stop the child before Claude's hook timeout, which would otherwise fail open.
 // This also bounds a callback waiting while the ocman owner is disconnected.
-func (l *live) guardPreflight(pr *prompt, timeout time.Duration) {
+func (l *live) guardPreflight(pr *providersupervisor.Prompt, timeout time.Duration) {
+	meta := pr.Meta.(*promptMeta)
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
-	case <-pr.resolved:
-	case <-pr.proc.done:
+	case <-pr.Resolved:
+	case <-meta.proc.done:
 	case <-l.done:
 	case <-timer.C:
-		_ = pr.proc.cmd.Process.Kill()
+		_ = meta.proc.cmd.Process.Kill()
 	}
 }
 
 func (l *live) stopPreflightsLocked(p *proc) {
-	for _, pr := range l.prompts {
-		if pr.proc == p && pr.preflight && pr.reply == nil {
+	for _, pr := range l.prompts.Find(func(pr *providersupervisor.Prompt) bool {
+		meta := pr.Meta.(*promptMeta)
+		return meta.proc == p && meta.preflight
+	}) {
+		if !l.prompts.Delivered(pr) {
 			_ = p.cmd.Process.Kill()
 			return
 		}

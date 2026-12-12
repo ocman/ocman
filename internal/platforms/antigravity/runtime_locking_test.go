@@ -131,7 +131,7 @@ func TestInterruptedDrainRetriesReplacementOnSend(t *testing.T) {
 	launches := installLaunchRecorder(t)
 	p, _ := newTestPlatform(t)
 	bindTestConversation(t, p)
-	p.runtime.wg.Wait() // startup recovery found no supervisor
+	p.runtime.slot.Wait() // startup recovery found no supervisor
 	ctx := t.Context()
 	drained, release := make(chan struct{}, 8), make(chan struct{})
 	staleSent := make(chan struct{}, 1)
@@ -203,9 +203,7 @@ func TestInterruptedDrainRetriesReplacementOnSend(t *testing.T) {
 		t.Fatal("send reached the draining supervisor")
 	default:
 	}
-	p.runtime.mu.Lock()
-	attached := p.runtime.endpoint
-	p.runtime.mu.Unlock()
+	_, attached, _, _ := p.runtime.slot.State()
 	if endpoint == "" || endpoint == stale || attached != endpoint || p.serving() == nil {
 		t.Fatalf("replacement %q not attached as serving (attached %q, stale %q)", endpoint, attached, stale)
 	}

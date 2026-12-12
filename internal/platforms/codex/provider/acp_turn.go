@@ -140,19 +140,14 @@ func (a *acpExecution) run(c *acpexec.Client, id string, input []acp.ContentBloc
 // spool keeps admission held until persistence recovers or the supervisor stops.
 func (a *acpExecution) finishInteractions(sessionID string) bool {
 	for {
-		a.b.mu.Lock()
-		var pending []string
-		for id, prompt := range a.b.prompts {
-			if prompt.session == sessionID && prompt.deliver != nil {
-				pending = append(pending, id)
-			}
-		}
-		a.b.mu.Unlock()
+		pending := a.b.prompts.Find(func(pr *providersupervisor.Prompt) bool {
+			return pr.SessionID == sessionID && pr.Deliver != nil
+		})
 		if len(pending) == 0 {
 			return true
 		}
-		for _, id := range pending {
-			a.b.cancelPrompt(id)
+		for _, pr := range pending {
+			a.b.cancelPrompt(pr.ID)
 		}
 		timer := time.NewTimer(100 * time.Millisecond)
 		select {

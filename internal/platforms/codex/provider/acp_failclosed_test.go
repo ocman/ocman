@@ -36,10 +36,8 @@ func TestACPPermissionOptionsAndCancellation(t *testing.T) {
 			if kind == acp.ToolKindEdit && asked["patterns"].([]any)[0] != "/repo/x" {
 				t.Fatal(asked)
 			}
-			h.b.mu.Lock()
-			pr := h.b.prompts[id]
-			h.b.mu.Unlock()
-			if err := pr.deliver("invalid"); err == nil {
+			pr := h.b.prompts.Get(id)
+			if err := pr.Deliver("invalid"); err == nil {
 				t.Fatal("accepted invalid approval")
 			}
 			if err := h.b.replyPermission(id, "once"); !errors.Is(err, platforms.ErrUnsupported) {
@@ -94,10 +92,8 @@ func TestACPQuestionValidationAndTypedAnswers(t *testing.T) {
 	go func() { response, _ := h.b.acp.question(t.Context(), req); result <- response }()
 	asked := h.next("question.asked", nil)
 	id := asked["id"].(string)
-	h.b.mu.Lock()
-	pr := h.b.prompts[id]
-	h.b.mu.Unlock()
-	if err := pr.deliver("invalid"); err == nil {
+	pr := h.b.prompts.Get(id)
+	if err := pr.Deliver("invalid"); err == nil {
 		t.Fatal("invalid response accepted")
 	}
 	for _, answers := range [][][]string{{{"one", "two"}}, {{"not offered"}}} {
@@ -105,11 +101,11 @@ func TestACPQuestionValidationAndTypedAnswers(t *testing.T) {
 			t.Fatal("invalid answers accepted")
 		}
 	}
-	pr.answering = true
+	h.b.prompts.SetAnswering(pr, true)
 	if err := h.b.replyQuestion(id, nil); err == nil {
 		t.Fatal("concurrent answer accepted")
 	}
-	pr.answering = false
+	h.b.prompts.SetAnswering(pr, false)
 	if err := h.b.replyQuestion(id, [][]string{{"one"}, {"true"}, {"free text"}}); err != nil {
 		t.Fatal(err)
 	}

@@ -64,10 +64,7 @@ func TestACPDisconnectedChildPromptsRecoverBeforeReplacement(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("child callback did not cancel")
 			}
-			h.b.mu.Lock()
-			pending := h.b.prompts[id] != nil
-			h.b.mu.Unlock()
-			if !pending {
+			if h.b.prompts.Get(id) == nil {
 				t.Fatal("unrecorded child prompt disappeared")
 			}
 			previous := h.b.acp.client
@@ -97,10 +94,7 @@ func TestACPDisconnectedChildPromptsRecoverBeforeReplacement(t *testing.T) {
 			if h.b.acp.client == previous {
 				t.Fatal("disconnected ACP connection was reused")
 			}
-			h.b.mu.Lock()
-			pending = h.b.prompts[id] != nil
-			h.b.mu.Unlock()
-			if pending {
+			if h.b.prompts.Get(id) != nil {
 				t.Fatal("disconnected child prompt survived spool recovery and connection replacement")
 			}
 			assertChild(t, h, "child", "thr", db.StatusInterrupted)

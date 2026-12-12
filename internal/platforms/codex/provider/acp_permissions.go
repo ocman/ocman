@@ -2,90 +2,46 @@ package codexprovider
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/google/uuid"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/providerprotocol"
+	acpexec "github.com/ocman/ocman/internal/platforms/acp"
+	"github.com/ocman/ocman/internal/providersupervisor"
 )
 
 func (a *acpExecution) permission(ctx context.Context, req acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+	cancelled := acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}
 	sessionID, active := a.interactionSession(ctx, string(req.SessionId))
 	if !active {
-		return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}, nil
+		return cancelled, nil
 	}
 	id := "per_" + uuid.NewString()
-	input, _ := json.Marshal(req.ToolCall.RawInput)
-	metadata := arguments(input)
-	kind, patterns := "acp_tool", []string{}
-	if command, ok := metadata["command"].(string); ok && command != "" {
-		kind = "bash"
-		patterns = append(patterns, providerprotocol.ExactPattern(command))
-	} else if req.ToolCall.Kind != nil && *req.ToolCall.Kind == acp.ToolKindEdit {
-		kind = "edit"
-		for _, location := range req.ToolCall.Locations {
-			patterns = append(patterns, providerprotocol.ExactPattern(location.Path))
-		}
-	}
-	// Unknown tool inputs get their own exact opaque pattern, never a wildcard
-	// that could inherit an unrelated command/file grant.
-	if len(patterns) == 0 {
-		patterns = []string{providerprotocol.ExactPattern(string(req.ToolCall.ToolCallId))}
-	}
-	metadata["acpOptions"], metadata["acpToolCall"] = req.Options, req.ToolCall
-	props := map[string]any{"id": id, "sessionID": sessionID, "permission": kind,
-		"patterns": patterns, "always": patterns, "metadata": metadata, "tool": map[string]any{"callID": req.ToolCall.ToolCallId}}
+	props := acpexec.PermissionProperties(req, acpexec.PermissionPropsOptions{
+		MergeRawInput: true, AllowEditLocations: true, FallbackToCallID: true,
+	})
+	props["id"], props["sessionID"] = id, sessionID
 	responses := make(chan acp.RequestPermissionResponse, 1)
-	pr := &prompt{session: sessionID, props: props, recorded: make(chan struct{})}
-	pr.deliver = func(value any) error {
-		decision, ok := value.(approval)
-		if !ok {
-			return errors.New("invalid ACP approval response")
-		}
-		outcome := acp.NewRequestPermissionOutcomeCancelled()
-		want := acp.PermissionOptionKindRejectOnce
-		if decision.accept {
-			want = acp.PermissionOptionKindAllowOnce
-		}
-		found := false
-		for _, option := range req.Options {
-			if option.Kind == want {
-				outcome = acp.NewRequestPermissionOutcomeSelected(option.OptionId)
-				found = true
-				break
+	pr := &providersupervisor.Prompt{
+		ID: id, SessionID: sessionID, Props: props, Resolved: make(chan struct{}),
+		Deliver: func(value any) error {
+			decision, ok := value.(approval)
+			if !ok {
+				return errors.New("invalid ACP approval response")
 			}
-		}
-		if want == acp.PermissionOptionKindAllowOnce && !found {
-			return fmt.Errorf("%w: adapter offers no allow-once option", platforms.ErrUnsupported)
-		}
-		select {
-		case responses <- acp.RequestPermissionResponse{Outcome: outcome}:
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+			response, ok := acpexec.SelectPermissionOption(req.Options, decision.accept)
+			if !ok {
+				return fmt.Errorf("%w: adapter offers no allow-once option", platforms.ErrUnsupported)
+			}
+			select {
+			case responses <- response:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		},
 	}
-	data, _ := json.Marshal(props)
-	if err := a.b.sup.Publish(providerprotocol.Event{Type: "permission.asked", Properties: data}, func() {
-		a.b.mu.Lock()
-		a.b.prompts[id] = pr
-		a.b.mu.Unlock()
-	}); err != nil {
-		return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}, nil
-	}
-	defer a.b.cancelPrompt(id)
-	select {
-	case response := <-responses:
-		// Codex cannot finish this interaction before its resolution is durable.
-		select {
-		case <-pr.recorded:
-			return response, nil
-		case <-ctx.Done():
-		}
-	case <-ctx.Done():
-	}
-	return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}, nil
+	return awaitPrompt(ctx, a.b, "permission.asked", pr, responses, cancelled)
 }

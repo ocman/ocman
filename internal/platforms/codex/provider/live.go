@@ -52,7 +52,11 @@ func NewSupervisor(ctx context.Context, opts Options, spool string) (*providersu
 }
 
 func newSupervisor(ctx context.Context, opts Options, spool string) (*providersupervisor.Supervisor, *backend, error) {
-	b := &backend{opts: opts, ctx: ctx, sessions: map[string]*session{}, prompts: map[string]*prompt{}}
+	b := &backend{opts: opts, ctx: ctx, sessions: map[string]*session{}}
+	b.prompts = &providersupervisor.PromptStore{
+		SupFunc:      func() *providersupervisor.Supervisor { return b.sup },
+		PlatformName: "codex",
+	}
 	b.acp = newACPExecution(b)
 	sup, err := providersupervisor.New(spool, providersupervisor.Backend{
 		Hello: providerprotocol.Hello{ProtocolVersion: providerprotocol.CurrentVersion, PlatformID: PlatformID, CLIVersion: cliVersion(opts),
@@ -90,7 +94,7 @@ type backend struct {
 	client   *codexappserver.Client
 	gen      uint64 // client generation; events of older clients are dropped
 	sessions map[string]*session
-	prompts  map[string]*prompt
+	prompts  *providersupervisor.PromptStore
 }
 
 // session is one thread this supervisor has driven or observed.

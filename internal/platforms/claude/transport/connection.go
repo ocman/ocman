@@ -12,6 +12,7 @@ import (
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
 	claudeprovider "github.com/ocman/ocman/internal/platforms/claude/provider"
+	"github.com/ocman/ocman/internal/platforms/provider"
 	"github.com/ocman/ocman/internal/state"
 )
 
@@ -63,40 +64,7 @@ func connectionIdentity(opts claudeprovider.Options, dataDir string) string {
 }
 
 func connectionDataDir(owner, id string) (string, error) {
-	base, err := filepath.EvalSymlinks(owner)
-	if err != nil {
-		return "", err
-	}
-	root, err := os.OpenRoot(base)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = root.Close() }()
-	parts := []string{"platform-connections", id, "runtime"}
-	for _, part := range parts {
-		if err := root.Mkdir(part, 0o700); err != nil && !os.IsExist(err) {
-			return "", err
-		}
-		info, err := root.Lstat(part)
-		if err != nil {
-			return "", err
-		}
-		if !info.IsDir() || info.Mode().Perm() != 0o700 {
-			return "", fmt.Errorf("named Claude runtime directory must be private and not a symlink")
-		}
-		next, err := root.OpenRoot(part)
-		if err != nil {
-			return "", err
-		}
-		opened, err := next.Stat(".")
-		if err != nil || !os.SameFile(info, opened) {
-			_ = next.Close()
-			return "", fmt.Errorf("named Claude runtime directory changed during preparation")
-		}
-		_ = root.Close()
-		root = next
-	}
-	return filepath.Join(base, "platform-connections", id, "runtime"), nil
+	return provider.EnsurePrivateRuntimeDir(owner, "named Claude", "platform-connections", id, "runtime")
 }
 
 func (p *claudePlatform) ensureAccountPlugin(ctx context.Context) (string, error) {

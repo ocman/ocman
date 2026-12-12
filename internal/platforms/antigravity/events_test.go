@@ -72,7 +72,7 @@ func TestEventStreamAttachesSupervisorForManagedSessions(t *testing.T) {
 	installRuntimeTools(t)
 	p, _ := newTestPlatform(t)
 	bindTestConversation(t, p)
-	p.runtime.wg.Wait() // startup recovery ran before the supervisor was recorded
+	p.runtime.slot.Wait() // startup recovery ran before the supervisor was recorded
 	registerEventSupervisor(t, p)
 	if p.current() != nil {
 		t.Fatal("supervisor attached before the stream opened")
@@ -91,7 +91,7 @@ func TestEventStreamAttachesSupervisorForManagedSessions(t *testing.T) {
 func TestEventStreamStaysIdleForStandaloneSessions(t *testing.T) {
 	installRuntimeTools(t)
 	p, _ := newTestPlatform(t)
-	p.runtime.wg.Wait()
+	p.runtime.slot.Wait()
 	registerEventSupervisor(t, p)
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
@@ -109,7 +109,7 @@ func TestEventStreamReplacesAnExitedSupervisor(t *testing.T) {
 	installRuntimeTools(t)
 	p, _ := newTestPlatform(t)
 	bindTestConversation(t, p)
-	p.runtime.wg.Wait()
+	p.runtime.slot.Wait()
 	exited := http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(providerprotocol.Hello{ProtocolVersion: providerprotocol.CurrentVersion, PlatformID: ID, CLIVersion: "test", Capabilities: providerprotocol.Capabilities{Capabilities: p.Capabilities()}})
@@ -137,7 +137,7 @@ func TestEventStreamLaunchSurvivesViewerCancellation(t *testing.T) {
 	launches := installLaunchRecorder(t)
 	p, _ := newTestPlatform(t)
 	bindTestConversation(t, p)
-	p.runtime.wg.Wait()
+	p.runtime.slot.Wait()
 	ctx, cancel := context.WithCancel(t.Context())
 	streamed := make(chan error, 1)
 	go func() { streamed <- p.ProxyEvents(ctx, managedID, io.Discard, func() {}) }()
@@ -164,9 +164,7 @@ func TestEventStreamLaunchSurvivesViewerCancellation(t *testing.T) {
 	if err != nil || !found || recorded.Endpoint != endpoint {
 		t.Fatalf("launched supervisor not recorded: %+v %v %v", recorded, found, err)
 	}
-	p.runtime.mu.Lock()
-	attached := p.runtime.endpoint
-	p.runtime.mu.Unlock()
+	_, attached, _, _ := p.runtime.slot.State()
 	if attached != endpoint {
 		t.Fatalf("launched supervisor not attached: %q, want %q", attached, endpoint)
 	}
@@ -176,7 +174,7 @@ func TestEventStreamLaunchSurvivesViewerCancellation(t *testing.T) {
 // handoff instead of leaving it to record into a closed database.
 func TestCloseJoinsARunningEnsure(t *testing.T) {
 	p, _ := newTestPlatform(t)
-	p.runtime.wg.Wait()
+	p.runtime.slot.Wait()
 	if err := p.runtime.lockEnsure(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +200,7 @@ func TestCloseJoinsARunningEnsure(t *testing.T) {
 func TestEventStreamUsesTheDrainingSupervisor(t *testing.T) {
 	p, _ := newTestPlatform(t)
 	bindTestConversation(t, p)
-	p.runtime.wg.Wait()
+	p.runtime.slot.Wait()
 	if _, err := p.runtime.attach(t.Context(), serveTestSupervisor(t, p, nil), true, false); err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +215,7 @@ func TestEventStreamWithoutRuntimeToolsIsUnreachable(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	p, _ := newTestPlatform(t)
 	bindTestConversation(t, p)
-	p.runtime.wg.Wait()
+	p.runtime.slot.Wait()
 	if err := p.ProxyEvents(t.Context(), managedID, io.Discard, func() {}); !errors.Is(err, platforms.ErrPlatformUnreachable) {
 		t.Fatalf("managed stream without agy: %v", err)
 	}

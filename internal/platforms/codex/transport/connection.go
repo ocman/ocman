@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/ocman/ocman/internal/hostsvc/local"
+	"github.com/ocman/ocman/internal/platforms/provider"
 )
 
 // ConnectionConfig pins a named account to its owner-resolved Codex home.
@@ -54,49 +55,11 @@ func resolveNamedPaths(ctx context.Context, cfg Config) (connectionPaths, error)
 	}
 	// The owner state directory is trusted. Below it, refuse symlink aliases
 	// so two account roots cannot accidentally become one recovery key.
-	base, err := filepath.EvalSymlinks(cfg.DataDir)
+	root, err := provider.EnsurePrivateRuntimeDir(cfg.DataDir, "named Codex", "platform-connections", c.ID, "runtime", "codex-supervisor")
 	if err != nil {
 		return connectionPaths{}, err
 	}
-	root, err := os.OpenRoot(base)
-	if err != nil {
-		return connectionPaths{}, err
-	}
-	defer func() { _ = root.Close() }()
-	parts := []string{"platform-connections", c.ID, "runtime", "codex-supervisor"}
-	for _, part := range parts {
-		next, err := privateRuntimeDirectory(root, part)
-		if err != nil {
-			return connectionPaths{}, err
-		}
-		_ = root.Close()
-		root = next
-	}
-	data := filepath.Join(append([]string{base}, parts[:3]...)...)
-	return connectionPaths{home: home, data: data, root: filepath.Join(data, "codex-supervisor"), named: true}, nil
-}
-
-func privateRuntimeDirectory(root *os.Root, name string) (*os.Root, error) {
-	if err := root.Mkdir(name, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-		return nil, err
-	}
-	info, err := root.Lstat(name)
-	if err != nil {
-		return nil, err
-	}
-	if !info.IsDir() || info.Mode().Perm() != 0o700 {
-		return nil, errors.New("named Codex runtime directory must be private and not a symlink")
-	}
-	next, err := root.OpenRoot(name)
-	if err != nil {
-		return nil, err
-	}
-	opened, err := next.Stat(".")
-	if err != nil || !os.SameFile(info, opened) {
-		_ = next.Close()
-		return nil, errors.New("named Codex runtime directory changed during preparation")
-	}
-	return next, nil
+	return connectionPaths{home: home, data: filepath.Dir(root), root: root, named: true}, nil
 }
 
 func (p connectionPaths) runtimeIdentity(base string) string {

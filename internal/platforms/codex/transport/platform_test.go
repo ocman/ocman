@@ -201,9 +201,7 @@ func TestRestartReattaches(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	second.mu.Lock()
-	endpoint := second.endpoint
-	second.mu.Unlock()
+	_, endpoint, _, _ := second.slot.State()
 	if endpoint != res.Endpoint {
 		t.Fatalf("reattached %q, launched %q", endpoint, res.Endpoint)
 	}

@@ -12,6 +12,7 @@ import (
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
@@ -133,20 +134,13 @@ func (b *backend) update(s *session, p acp.SessionNotification) error {
 	if t == nil || !match {
 		return nil
 	}
-	var text, kind string
-	var id *string
-	switch {
-	case p.Update.AgentMessageChunk != nil && p.Update.AgentMessageChunk.Content.Text != nil:
-		u := p.Update.AgentMessageChunk
-		text, kind, id = u.Content.Text.Text, "text", u.MessageId
-	case p.Update.AgentThoughtChunk != nil && p.Update.AgentThoughtChunk.Content.Text != nil:
-		u := p.Update.AgentThoughtChunk
-		text, kind, id = u.Content.Text.Text, "reasoning", u.MessageId
-	default:
+	text, id, thought, ok := acpexec.TextChunk(p.Update)
+	if !ok || text == "" {
 		return nil
 	}
-	if text == "" {
-		return nil
+	kind := "text"
+	if thought {
+		kind = "reasoning"
 	}
 	return b.chunk(s, t, kind, text, id)
 }

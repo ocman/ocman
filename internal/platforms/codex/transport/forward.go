@@ -14,34 +14,20 @@ import (
 // Session operations go to the supervisor, launching it when needed. Reads of
 // in-memory state never launch one: before it runs there is nothing live.
 
-func (p *Platform) LiveStatus(id string) *platforms.LiveState {
-	if a := p.current(); a != nil {
-		return a.LiveStatus(id)
-	}
-	return nil
-}
+func (p *Platform) LiveStatus(id string) *platforms.LiveState { return p.slot.LiveStatus(id) }
 
 func (p *Platform) ListPermissions(ctx context.Context, id string) ([]platforms.LivePrompt, error) {
-	if a := p.current(); a != nil {
-		return a.ListPermissions(ctx, id)
-	}
-	return nil, nil
+	return p.slot.ListPermissions(ctx, id)
 }
 
 func (p *Platform) ListQuestions(ctx context.Context, id string) ([]platforms.LivePrompt, error) {
-	if a := p.current(); a != nil {
-		return a.ListQuestions(ctx, id)
-	}
-	return nil, nil
+	return p.slot.ListQuestions(ctx, id)
 }
 
 // RefreshPermissions reconciles with the supervisor; with none running no
 // prompt can be pending.
 func (p *Platform) RefreshPermissions(ctx context.Context, id string) ([]platforms.LivePrompt, error) {
-	if a := p.current(); a != nil {
-		return a.RefreshPermissions(ctx, id)
-	}
-	return nil, nil
+	return p.slot.RefreshPermissions(ctx, id)
 }
 
 func (p *Platform) ReplyOutcomes(ctx context.Context, id string) bool {
@@ -130,10 +116,7 @@ func (p *Platform) RejectQuestion(ctx context.Context, req platforms.RejectQuest
 
 // Abort never launches a supervisor: without one nothing is running.
 func (p *Platform) Abort(ctx context.Context, req platforms.AbortRequest) error {
-	if a := p.current(); a != nil {
-		return a.Abort(ctx, req)
-	}
-	return nil
+	return p.slot.Abort(ctx, req)
 }
 
 func (p *Platform) RenameSession(ctx context.Context, req platforms.RenameSessionRequest) error {
@@ -184,36 +167,15 @@ func (p *Platform) ProxyEvents(ctx context.Context, id string, w io.Writer, flus
 // SetEventHandler and SetSessionEventSink apply to the current adapter and
 // every later one.
 func (p *Platform) SetEventHandler(handler func(providerprotocol.Event)) {
-	p.mu.Lock()
-	p.handler = handler
-	a := p.adapter
-	p.mu.Unlock()
-	if a != nil {
-		a.SetEventHandler(handler)
-	}
+	p.slot.SetEventHandler(handler)
 }
 
 func (p *Platform) SetSessionEventSink(sink platforms.SessionEventSink) {
-	p.mu.Lock()
-	p.sink = sink
-	a := p.adapter
-	p.mu.Unlock()
-	if a != nil {
-		a.SetSessionEventSink(sink)
-	}
+	p.slot.SetSessionEventSink(sink)
 }
 
 // WatchEvents runs the headless stream of the current supervisor and of any
 // that replaces it, until ctx ends.
 func (p *Platform) WatchEvents(ctx context.Context) error {
-	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
-		return context.Canceled
-	}
-	p.watch = ctx
-	p.startWatchLocked()
-	p.mu.Unlock()
-	<-ctx.Done()
-	return ctx.Err()
+	return p.slot.WatchEvents(ctx, nil)
 }

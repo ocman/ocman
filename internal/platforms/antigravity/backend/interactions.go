@@ -9,7 +9,7 @@ import (
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/google/uuid"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/providerprotocol"
+	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	"github.com/ocman/ocman/internal/providersupervisor"
 )
 
@@ -22,6 +22,7 @@ type interaction struct {
 	mu                sync.Mutex
 	settled           bool
 	ctx               context.Context
+	prompt            *providersupervisor.Prompt
 }
 
 func (b *backend) ask(ctx context.Context, s *session, nativeID acp.SessionId, p *interaction) (any, error) {
@@ -40,11 +41,10 @@ func (b *backend) ask(ctx context.Context, s *session, nativeID acp.SessionId, p
 	p.id, p.session, p.turn = p.kind+"-"+uuid.NewString(), s.id, t
 	p.props["id"], p.props["sessionID"] = p.id, s.id
 	p.response, p.ctx = make(chan any, 1), ctx
-	err := b.sup.Publish(event(p.kind+".asked", p.props), func() {
-		b.mu.Lock()
-		b.prompts[p.id] = p
-		b.mu.Unlock()
-	})
+	p.prompt = &providersupervisor.Prompt{
+		ID: p.id, SessionID: s.id, Question: p.kind == "question", Props: p.props, Meta: p,
+	}
+	err := b.prompts.Ask(p.kind+".asked", p.prompt)
 	t.interactions.Unlock()
 	if err != nil {
 		return nil, err
@@ -59,13 +59,10 @@ func (b *backend) ask(ctx context.Context, s *session, nativeID acp.SessionId, p
 }
 
 func (b *backend) pending(sessionID string, questions bool) []platforms.LivePrompt {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	out := []platforms.LivePrompt{}
-	for _, p := range b.prompts {
-		if (p.kind == "question") == questions && (sessionID == "" || p.session == sessionID) {
-			out = append(out, p.props)
-		}
+	raw := b.prompts.Pending(sessionID, questions)
+	out := make([]platforms.LivePrompt, len(raw))
+	for i, props := range raw {
+		out[i] = props
 	}
 	return out
 }
@@ -79,26 +76,21 @@ func (b *backend) finishInteractions(t *turn) bool {
 	t.interactions.Unlock()
 	var retry *retrier
 	for {
-		b.mu.Lock()
-		var pending []*interaction
-		for _, p := range b.prompts {
-			if p.turn == t {
-				pending = append(pending, p)
-			}
-		}
-		b.mu.Unlock()
+		pending := b.prompts.Find(func(pr *providersupervisor.Prompt) bool {
+			return pr.Meta.(*interaction).turn == t
+		})
 		if len(pending) == 0 {
 			return b.ctx.Err() == nil
 		}
 		var err error
-		for _, p := range pending {
-			err = errors.Join(err, b.resolveInteraction(p, "cancelled", nil))
+		for _, pr := range pending {
+			err = errors.Join(err, b.resolveInteraction(pr.Meta.(*interaction), "cancelled", nil))
 		}
 		if err == nil {
 			continue
 		}
 		if retry == nil {
-			retry = b.retrier(pending[0].session, "prompt cancellation")
+			retry = b.retrier(pending[0].SessionID, "prompt cancellation")
 		}
 		if !retry.failed(err) {
 			return false
@@ -139,18 +131,18 @@ func (b *backend) resolveInteraction(p *interaction, decision string, answers []
 	// The native callback receives the answer only after its event is durable.
 	return b.sup.Publish(event(typ, props), func() {
 		p.settled = true
-		b.mu.Lock()
-		delete(b.prompts, p.id)
-		b.mu.Unlock()
+		b.prompts.Delete(p.id, p.prompt)
 		p.response <- response
 	})
 }
 
 func (b *backend) replyInteraction(r *http.Request, kind, id, action string) error {
-	b.mu.Lock()
-	p := b.prompts[id]
-	b.mu.Unlock()
-	if p == nil || p.kind+"s" != kind {
+	pr := b.prompts.Get(id)
+	if pr == nil {
+		return platforms.ErrNotFound
+	}
+	p := pr.Meta.(*interaction)
+	if p.kind+"s" != kind {
 		return platforms.ErrNotFound
 	}
 	var sessionID, requestID, decision string
@@ -162,8 +154,8 @@ func (b *backend) replyInteraction(r *http.Request, kind, id, action string) err
 			return err
 		}
 		sessionID, requestID, decision = req.SessionID, req.PermissionID, req.Reply
-		if decision != "once" && decision != "always" && decision != "reject" {
-			return badRequest("invalid permission reply")
+		if err := providersupervisor.ValidatePermissionReply(decision); err != nil {
+			return err
 		}
 	case "questions/reply":
 		var req platforms.RespondQuestionRequest
@@ -188,44 +180,17 @@ func (b *backend) replyInteraction(r *http.Request, kind, id, action string) err
 
 func (b *backend) permission(ctx context.Context, s *session, req acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
 	cancelled := acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}
-	p := &interaction{kind: "permission", props: permissionProperties(req)}
+	p := &interaction{kind: "permission", props: acpexec.PermissionProperties(req, acpexec.PermissionPropsOptions{})}
 	p.resolve = func(decision string, _ [][]string) (any, error) {
-		want := acp.PermissionOptionKindAllowOnce
-		if decision == "reject" {
-			want = acp.PermissionOptionKindRejectOnce
+		response, ok := acpexec.SelectPermissionOption(req.Options, decision != "reject")
+		if !ok {
+			return nil, providersupervisor.WithStatus(http.StatusNotImplemented, errors.New("temporary approval is not offered by Antigravity"))
 		}
-		for _, option := range req.Options {
-			if option.Kind == want {
-				return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeSelected(option.OptionId)}, nil
-			}
-		}
-		if decision == "reject" {
-			return cancelled, nil
-		}
-		return nil, providersupervisor.WithStatus(http.StatusNotImplemented, errors.New("temporary approval is not offered by Antigravity"))
+		return response, nil
 	}
 	response, err := b.ask(ctx, s, req.SessionId, p)
 	if response == nil {
 		return cancelled, err
 	}
 	return response.(acp.RequestPermissionResponse), err
-}
-
-func permissionProperties(req acp.RequestPermissionRequest) map[string]any {
-	// No untrusted input is allowed to supply internal permission metadata
-	// keys (such as ocmanPreflight). Unknown inputs never wildcard match.
-	metadata := map[string]any{"acpToolCall": req.ToolCall, "acpOptions": req.Options}
-	kind, patterns := "acp_tool", []string{}
-	if req.ToolCall.Kind != nil && *req.ToolCall.Kind == acp.ToolKindExecute {
-		input, _ := req.ToolCall.RawInput.(map[string]any)
-		if command, _ := input["command"].(string); command != "" {
-			kind, patterns = "bash", []string{providerprotocol.ExactPattern(command)}
-			metadata["command"] = command
-		}
-	}
-	if len(patterns) == 0 {
-		patterns = []string{providerprotocol.ExactPattern(uuid.NewString())}
-	}
-	return map[string]any{"permission": kind, "patterns": patterns, "always": patterns, "metadata": metadata,
-		"tool": map[string]any{"callID": req.ToolCall.ToolCallId}}
 }

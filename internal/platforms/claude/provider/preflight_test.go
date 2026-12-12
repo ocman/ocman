@@ -8,6 +8,7 @@ import (
 
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/providerprotocol"
+	"github.com/ocman/ocman/internal/providersupervisor"
 )
 
 // The simulated CLI requests PreToolUse before its native classifier. An ocman
@@ -67,27 +68,27 @@ func TestPreflightNeverTimesOutOpen(t *testing.T) {
 			if err := h.adapter.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: id, Message: "go"}); err != nil {
 				t.Fatal(err)
 			}
-			var pr *prompt
+			var pr *providersupervisor.Prompt
 			waitFor(t, "preflight waiting for disconnected owner", func() bool {
-				h.live.mu.Lock()
-				defer h.live.mu.Unlock()
-				for _, p := range h.live.prompts {
-					if p.request == "preflight-wait" {
-						pr = p
-						return true
-					}
+				matches := h.live.prompts.Find(func(p *providersupervisor.Prompt) bool {
+					return p.Meta.(*promptMeta).request == "preflight-wait"
+				})
+				if len(matches) > 0 {
+					pr = matches[0]
+					return true
 				}
 				return false
 			})
+			proc := pr.Meta.(*promptMeta).proc
 			if stop == "deadline" {
 				h.live.guardPreflight(pr, time.Millisecond)
 			} else {
 				h.live.mu.Lock()
-				h.live.stopLocked(pr.proc)
+				h.live.stopLocked(proc)
 				h.live.mu.Unlock()
 			}
 			select {
-			case <-pr.proc.done:
+			case <-proc.done:
 			case <-time.After(5 * time.Second):
 				t.Fatal("unanswered hook continued instead of stopping its child")
 			}

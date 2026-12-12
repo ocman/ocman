@@ -17,9 +17,9 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/db"
-	"github.com/ocman/ocman/internal/providerprotocol"
-
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/providerprotocol"
+	"github.com/ocman/ocman/internal/providersupervisor"
 )
 
 const oneTurn = `{"direction":"stdin","message":{"type":"user"}}
@@ -233,10 +233,8 @@ func TestDeferredSettleSurvivesFailedRecord(t *testing.T) {
 	restore := h.spoolDown(t, id)
 	close(release) // the record fails and enters backoff
 	waitFor(t, "record in backoff", func() bool {
-		h.live.mu.Lock()
-		defer h.live.mu.Unlock()
-		for _, pr := range h.live.prompts {
-			if pr.retrying {
+		for _, pr := range h.live.prompts.Find(func(*providersupervisor.Prompt) bool { return true }) {
+			if h.live.prompts.Retrying(pr) {
 				return true
 			}
 		}

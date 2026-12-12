@@ -45,7 +45,7 @@ type backend struct {
 	closing  bool
 	work     sync.WaitGroup
 	sessions map[string]*session
-	prompts  map[string]*interaction
+	prompts  *providersupervisor.PromptStore
 	catalog  ModelCatalog
 }
 
@@ -123,7 +123,11 @@ func open(ctx context.Context, opts Options) (*backend, *os.File, error) {
 		return nil, nil, fmt.Errorf("locking Antigravity supervisor bindings: %w", err)
 	}
 	b := &backend{ctx: ctx, opts: opts, history: index, index: index, bindings: bindings,
-		sessions: map[string]*session{}, prompts: map[string]*interaction{}}
+		sessions: map[string]*session{}}
+	b.prompts = &providersupervisor.PromptStore{
+		SupFunc:      func() *providersupervisor.Supervisor { return b.sup },
+		PlatformName: "antigravity",
+	}
 	err = b.restore()
 	if err == nil {
 		b.sup, err = providersupervisor.New(opts.Spool, providersupervisor.Backend{

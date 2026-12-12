@@ -46,17 +46,10 @@ type runtime struct {
 	rules      *provider.Rules
 	// ensureSem serializes Ensure; unlike a mutex, waiting honors the
 	// caller's context while a recovery drains an old supervisor.
-	ensureSem        chan struct{}
-	mu               sync.Mutex
-	historyState     platforms.HistoryStateStore
-	wg               sync.WaitGroup
-	adapter          *provider.Adapter
-	endpoint         string
-	draining, closed bool
-	watch            context.Context
-	unwatch          context.CancelFunc
-	handler          func(providerprotocol.Event)
-	sink             platforms.SessionEventSink
+	ensureSem    chan struct{}
+	mu           sync.Mutex
+	historyState platforms.HistoryStateStore
+	slot         provider.SupervisorSlot
 }
 
 // newACPHistoryReader builds the ACP history reader for external sessions.
@@ -134,8 +127,11 @@ func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
 		return nil, fmt.Errorf("opening Antigravity permission rules: %w", err)
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	r := &runtime{ctx: ctx, stop: cancel, state: cfg.State, root: source.SourceKey, cli: cli, stateDir: stateDir,
-		standalone: filepath.Clean(cfg.Root), rules: rules, ensureSem: make(chan struct{}, 1)}
+	r := &runtime{
+		ctx: ctx, stop: cancel, state: cfg.State, root: source.SourceKey, cli: cli, stateDir: stateDir,
+		standalone: filepath.Clean(cfg.Root), rules: rules, ensureSem: make(chan struct{}, 1),
+		slot: provider.SupervisorSlot{ExpectedID: ID, Rules: rules, LogPrefix: "Antigravity"},
+	}
 	backend := ocruntime.NewBackendRuntime(ID, binary, filepath.Join(cfg.DataDir, "p"))
 	backend.Args = func() []string {
 		return []string{"--agy", cli, "--agy-root", source.SourceKey,
@@ -148,7 +144,7 @@ func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
 		}
 	}}
 	p.runtime = r
-	r.wg.Go(func() {
+	r.slot.Go(func() {
 		if r.lockEnsure(ctx) != nil {
 			return
 		}
@@ -173,66 +169,7 @@ func (p *Platform) RuntimeAvailable() bool {
 }
 
 func (r *runtime) attach(ctx context.Context, endpoint string, draining, compatible bool) (*provider.Adapter, error) {
-	r.mu.Lock()
-	if r.closed {
-		r.mu.Unlock()
-		return nil, context.Canceled
-	}
-	if r.adapter != nil && endpoint == r.endpoint && r.draining == draining {
-		a := r.adapter
-		r.mu.Unlock()
-		return a, nil
-	}
-	r.mu.Unlock()
-	connect := provider.New
-	if !compatible {
-		connect = provider.NewDraining
-	}
-	// Dial without the state lock: /hello may take seconds.
-	a, err := connect(ctx, strings.TrimPrefix(endpoint, "unix://"))
-	if err != nil {
-		return nil, err
-	}
-	if a.ID() != ID {
-		a.Close()
-		return nil, fmt.Errorf("unexpected provider at Antigravity supervisor socket")
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	switch {
-	case r.closed:
-		a.Close()
-		return nil, context.Canceled
-	case r.adapter != nil && endpoint == r.endpoint && r.draining == draining: // a concurrent attach won
-		a.Close()
-		return r.adapter, nil
-	}
-	if r.unwatch != nil {
-		r.unwatch()
-	}
-	if r.adapter != nil {
-		r.adapter.Close()
-	}
-	r.adapter, r.endpoint, r.draining, r.unwatch = a, endpoint, draining, nil
-	a.SetEventHandler(r.handler)
-	a.SetSessionEventSink(r.sink)
-	a.SetRules(r.rules)
-	r.watchLocked()
-	return a, nil
-}
-
-func (r *runtime) watchLocked() {
-	if r.watch == nil || r.adapter == nil || r.unwatch != nil {
-		return
-	}
-	ctx, cancel := context.WithCancel(r.watch)
-	a := r.adapter
-	r.unwatch = cancel
-	r.wg.Go(func() {
-		if err := a.WatchEvents(ctx); err != nil && ctx.Err() == nil {
-			log.WithError(err).Warn("Antigravity supervisor event stream ended")
-		}
-	})
+	return r.slot.Attach(ctx, endpoint, draining, compatible)
 }
 
 func (p *Platform) EnsureRuntime(ctx context.Context, dir string) (*hostsvc.EnsureRuntimeResult, error) {
@@ -281,28 +218,14 @@ func (r *runtime) lockEnsure(ctx context.Context) error {
 
 func (r *runtime) unlockEnsure() { <-r.ensureSem }
 
-func (p *Platform) current() *provider.Adapter {
+func (p *Platform) slot() *provider.SupervisorSlot {
 	if p.runtime == nil {
 		return nil
 	}
-	p.runtime.mu.Lock()
-	defer p.runtime.mu.Unlock()
-	return p.runtime.adapter
+	return &p.runtime.slot
 }
-
-// serving is the adapter for runtime status reads. A draining supervisor
-// only answers prompt replies, aborts and events, so reads use history.
-func (p *Platform) serving() *provider.Adapter {
-	if p.runtime == nil {
-		return nil
-	}
-	p.runtime.mu.Lock()
-	defer p.runtime.mu.Unlock()
-	if p.runtime.draining {
-		return nil
-	}
-	return p.runtime.adapter
-}
+func (p *Platform) current() *provider.Adapter { return p.slot().Current() }
+func (p *Platform) serving() *provider.Adapter { return p.slot().Serving() }
 
 func (p *Platform) execute(ctx context.Context, fn func(*provider.Adapter) error) error {
 	if p.runtime == nil {
@@ -315,9 +238,7 @@ func (p *Platform) execute(ctx context.Context, fn func(*provider.Adapter) error
 		// While an ensure drains the old supervisor it accepts no new
 		// turns. A drain that was interrupted holds no lock; the ensure
 		// below retries the replacement.
-		r.mu.Lock()
-		draining := r.draining
-		r.mu.Unlock()
+		_, _, draining, _ := r.slot.State()
 		if draining {
 			return platforms.ErrBusy
 		}
@@ -351,15 +272,7 @@ func (p *Platform) closeRuntime() {
 	if r == nil {
 		return
 	}
-	r.mu.Lock()
-	first := !r.closed
-	r.closed = true
-	if r.unwatch != nil {
-		r.unwatch()
-	}
-	a := r.adapter
-	r.adapter = nil
-	r.mu.Unlock()
+	a, first := r.slot.BeginClose()
 	r.stop()
 	if first {
 		r.joinEnsure()
@@ -367,7 +280,7 @@ func (p *Platform) closeRuntime() {
 	if a != nil {
 		a.Close()
 	}
-	r.wg.Wait()
+	r.slot.Wait()
 }
 
 // closeJoinTimeout covers a supervisor handoff's registration and rollback.
@@ -387,43 +300,19 @@ func (r *runtime) joinEnsure() {
 
 func (p *Platform) SetEventHandler(fn func(providerprotocol.Event)) {
 	if r := p.runtime; r != nil {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		r.handler = fn
-		if r.adapter != nil {
-			r.adapter.SetEventHandler(fn)
-		}
+		r.slot.SetEventHandler(fn)
 	}
 }
 
 func (p *Platform) SetSessionEventSink(sink platforms.SessionEventSink) {
 	if r := p.runtime; r != nil {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		r.sink = sink
-		if r.adapter != nil {
-			r.adapter.SetSessionEventSink(sink)
-		}
+		r.slot.SetSessionEventSink(sink)
 	}
 }
 
 func (p *Platform) WatchEvents(ctx context.Context) error {
-	r := p.runtime
-	if r == nil {
-		return platforms.ErrUnsupported
+	if r := p.runtime; r != nil {
+		return r.slot.WatchEvents(ctx, r.ctx)
 	}
-	r.mu.Lock()
-	if r.closed {
-		r.mu.Unlock()
-		return context.Canceled
-	}
-	r.watch = ctx
-	r.watchLocked()
-	r.mu.Unlock()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-r.ctx.Done():
-		return r.ctx.Err()
-	}
+	return platforms.ErrUnsupported
 }

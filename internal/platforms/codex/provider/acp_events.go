@@ -10,6 +10,7 @@ import (
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
+	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	codexappserver "github.com/ocman/ocman/internal/platforms/codex/appserver"
 	log "github.com/sirupsen/logrus"
 )
@@ -39,29 +40,29 @@ func (a *acpExecution) update(ctx context.Context, p acp.SessionNotification) er
 	defer turn.mu.Unlock()
 	u := p.Update
 	var itemID string
-	switch {
-	case u.AgentMessageChunk != nil:
-		itemID = a.chunk(turn, u.AgentMessageChunk.Content, u.AgentMessageChunk.MessageId, false)
-	case u.AgentThoughtChunk != nil:
-		itemID = a.chunk(turn, u.AgentThoughtChunk.Content, u.AgentThoughtChunk.MessageId, true)
-	case u.ToolCall != nil:
-		itemID = string(u.ToolCall.ToolCallId)
-		turn.items[itemID] = &acpItem{tool: *u.ToolCall}
-		turn.items[itemID].native = acpToolItem(*u.ToolCall, turn.started)
-	case u.ToolCallUpdate != nil:
-		itemID = string(u.ToolCallUpdate.ToolCallId)
-		entry := turn.items[itemID]
-		if entry == nil {
-			// The start may predate this turn's admission. Synthesize the item;
-			// native reconciliation publishes the authoritative tool at settlement.
-			log.WithFields(log.Fields{"session": id, "tool": itemID}).Warn("Codex ACP updated an unseen tool call")
-			entry = &acpItem{tool: acp.SessionUpdateToolCall{ToolCallId: u.ToolCallUpdate.ToolCallId}}
-			turn.items[itemID] = entry
+	if text, msgID, thought, ok := acpexec.TextChunk(u); ok {
+		itemID = a.chunk(turn, text, msgID, thought)
+	} else {
+		switch {
+		case u.ToolCall != nil:
+			itemID = string(u.ToolCall.ToolCallId)
+			turn.items[itemID] = &acpItem{tool: *u.ToolCall}
+			turn.items[itemID].native = acpToolItem(*u.ToolCall, turn.started)
+		case u.ToolCallUpdate != nil:
+			itemID = string(u.ToolCallUpdate.ToolCallId)
+			entry := turn.items[itemID]
+			if entry == nil {
+				// The start may predate this turn's admission. Synthesize the item;
+				// native reconciliation publishes the authoritative tool at settlement.
+				log.WithFields(log.Fields{"session": id, "tool": itemID}).Warn("Codex ACP updated an unseen tool call")
+				entry = &acpItem{tool: acp.SessionUpdateToolCall{ToolCallId: u.ToolCallUpdate.ToolCallId}}
+				turn.items[itemID] = entry
+			}
+			acpexec.MergeToolCallUpdate(&entry.tool, u.ToolCallUpdate)
+			entry.native = acpToolItem(entry.tool, turn.started)
+		default:
+			return nil
 		}
-		mergeACPTool(&entry.tool, u.ToolCallUpdate)
-		entry.native = acpToolItem(entry.tool, turn.started)
-	default:
-		return nil
 	}
 	if itemID == "" {
 		return nil
@@ -95,14 +96,11 @@ func (a *acpExecution) publishItem(id string, turn *acpTurn, itemID string) erro
 	return nil
 }
 
-func (a *acpExecution) chunk(turn *acpTurn, content acp.ContentBlock, messageID *string, thought bool) string {
-	if content.Text == nil {
-		return ""
-	}
+func (a *acpExecution) chunk(turn *acpTurn, text string, messageID *string, thought bool) string {
 	if messageID == nil || *messageID == "" {
 		// The adapter also emits notices without a native message identity.
 		// Keep them in diagnostics, not as unconfirmable conversation messages.
-		log.WithField("notice", content.Text.Text).Warn("Codex ACP notice")
+		log.WithField("notice", text).Warn("Codex ACP notice")
 		return ""
 	}
 	id := *messageID
@@ -119,35 +117,11 @@ func (a *acpExecution) chunk(turn *acpTurn, content acp.ContentBlock, messageID 
 		if len(entry.native.Summary) == 0 {
 			entry.native.Summary = []string{""}
 		}
-		entry.native.Summary[0] += content.Text.Text
+		entry.native.Summary[0] += text
 	} else {
-		entry.native.Text += content.Text.Text
+		entry.native.Text += text
 	}
 	return id
-}
-
-func mergeACPTool(tool *acp.SessionUpdateToolCall, update *acp.SessionToolCallUpdate) {
-	if update.Title != nil {
-		tool.Title = *update.Title
-	}
-	if update.Kind != nil {
-		tool.Kind = *update.Kind
-	}
-	if update.Status != nil {
-		tool.Status = *update.Status
-	}
-	if update.RawInput != nil {
-		tool.RawInput = update.RawInput
-	}
-	if update.RawOutput != nil {
-		tool.RawOutput = update.RawOutput
-	}
-	if update.Content != nil {
-		tool.Content = update.Content
-	}
-	if update.Locations != nil {
-		tool.Locations = update.Locations
-	}
 }
 
 func acpToolItem(tool acp.SessionUpdateToolCall, started int64) codexappserver.Item {

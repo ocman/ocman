@@ -309,7 +309,7 @@ func TestACPQuestionSchemasFailClosed(t *testing.T) {
 		if err := json.Unmarshal([]byte(raw), &schema); err != nil {
 			t.Fatal(err)
 		}
-		fields, err := acpQuestionFields(schema)
+		fields, err := acpexec.ParseElicitationSchema(schema, acpexec.ElicitationParseOptions{RejectCodexSecret: true})
 		if err != nil || len(fields) != 1 {
 			t.Fatalf("%+v %v", fields, err)
 		}
@@ -318,7 +318,7 @@ func TestACPQuestionSchemasFailClosed(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"type":"object","properties":{"password":{"type":"string","_meta":{"codex":{"isSecret":true}}}}}`), &secret); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := acpQuestionFields(secret); !errors.Is(err, platforms.ErrUnsupported) {
+	if _, err := acpexec.ParseElicitationSchema(secret, acpexec.ElicitationParseOptions{RejectCodexSecret: true}); !errors.Is(err, platforms.ErrUnsupported) {
 		t.Fatal(err)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 	codexappserver "github.com/ocman/ocman/internal/platforms/codex/appserver"
 	codexprovider "github.com/ocman/ocman/internal/platforms/codex/provider"
+	"github.com/ocman/ocman/internal/platforms/provider"
 )
 
 var _ platforms.WorktreeRuntimeReader = (*Platform)(nil)
@@ -41,24 +42,7 @@ func (p *Platform) WorktreeRuntimeSessions(ctx context.Context) ([]db.Session, e
 	if err != nil {
 		return nil, err
 	}
-	seen := map[string]string{}
-	for _, row := range rows {
-		seen[row.ID] = row.Directory
-	}
-	for _, row := range live {
-		if row.ID == "" || row.Directory == "" {
-			return nil, platforms.ErrHistoryUnavailable
-		}
-		if dir, ok := seen[row.ID]; ok {
-			if dir != row.Directory {
-				return nil, fmt.Errorf("codex runtime directory disagrees with its source")
-			}
-			continue
-		}
-		rows = append(rows, row)
-		seen[row.ID] = row.Directory
-	}
-	return rows, nil
+	return provider.MergeWorktreeRuntimeSessions(rows, live, "codex")
 }
 
 func (p *Platform) WorktreeRuntimeLifecycle(ctx context.Context, id string) (db.SessionLifecycle, error) {
@@ -92,23 +76,9 @@ func (p *Platform) WorktreeRuntimeLifecycle(ctx context.Context, id string) (db.
 	if err != nil {
 		return db.SessionLifecycle{}, err
 	}
-	for _, session := range runtime {
-		if session.ID != id {
-			continue
-		}
-		if session.Directory != out.Directory {
-			return db.SessionLifecycle{}, fmt.Errorf("codex runtime directory disagrees with its source")
-		}
-		if session.Status == db.StatusBusy || session.Status == db.StatusWaiting {
-			out.Status = session.Status
-		}
-		if session.PendingPermission || session.PendingQuestion {
-			out.Status = db.StatusWaiting
-		}
-		if session.BackgroundTaskCount != 0 || session.BackgroundServiceCount != 0 {
-			out.Status = db.StatusBusy
-		}
-		out.LatestMessageCreated = max(out.LatestMessageCreated, session.TimeUpdated)
+	out, err = provider.MergeWorktreeRuntimeLifecycle(out, id, runtime, "codex", false)
+	if err != nil {
+		return db.SessionLifecycle{}, err
 	}
 	if adapter := p.current(); adapter != nil {
 		life, err := adapter.SessionLifecycle(ctx, id)

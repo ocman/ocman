@@ -141,18 +141,13 @@ func TestStopRetiresRetryWorkers(t *testing.T) {
 	// Both workers are retrying what the down spool cannot take.
 	waitFor(t, "settle worker running", func() bool { h.live.mu.Lock(); defer h.live.mu.Unlock(); return h.live.settling[id] })
 	waitFor(t, "record worker running", func() bool {
-		h.live.mu.Lock()
-		defer h.live.mu.Unlock()
-		pr := h.live.prompts[p[0]["id"].(string)]
-		return pr != nil && pr.retrying
+		return h.live.prompts.Retrying(h.live.prompts.Get(p[0]["id"].(string)))
 	})
 	h.live.stopAll()
 	waitFor(t, "settle worker retired", func() bool { h.live.mu.Lock(); defer h.live.mu.Unlock(); return !h.live.settling[id] })
 	waitFor(t, "record worker retired", func() bool {
-		h.live.mu.Lock()
-		defer h.live.mu.Unlock()
-		pr := h.live.prompts[p[0]["id"].(string)]
-		return pr != nil && !pr.retrying
+		pr := h.live.prompts.Get(p[0]["id"].(string))
+		return pr != nil && !h.live.prompts.Retrying(pr)
 	})
 }
 
@@ -182,10 +177,7 @@ func TestCancellationDuringOutageIsRecorded(t *testing.T) {
 				t.Fatal(err)
 			}
 			holdOutage(t, h, id)
-			h.live.mu.Lock()
-			held := len(h.live.prompts)
-			h.live.mu.Unlock()
-			if held != 1 {
+			if h.live.prompts.Len() != 1 {
 				t.Fatal("the cancelled prompt was dropped before its cancellation was recorded")
 			}
 			if err := h.adapter.RespondPermission(t.Context(), platforms.RespondPermissionRequest{SessionID: id, PermissionID: p[0]["id"].(string), Reply: "once"}); !errors.Is(err, platforms.ErrNotFound) {
@@ -245,10 +237,7 @@ func TestCancelDuringReplyWriteResolvesOnce(t *testing.T) {
 	}()
 	<-g.entered
 	h.live.cancel(proc, "r1") // claude's control_cancel_request
-	h.live.mu.Lock()
-	held := len(h.live.prompts)
-	h.live.mu.Unlock()
-	if held != 1 {
+	if h.live.prompts.Len() != 1 {
 		t.Fatal("a prompt being answered was dropped by its cancellation")
 	}
 	close(g.release)

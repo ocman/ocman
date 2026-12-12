@@ -9,10 +9,8 @@ import (
 )
 
 func (p *Platform) cleanupRuntimeInventory(ctx context.Context) ([]db.Session, error) {
-	p.mu.Lock()
-	adapter, blocked := p.adapter, p.closed || p.draining
-	p.mu.Unlock()
-	if blocked {
+	adapter, _, draining, closed := p.slot.State()
+	if closed || draining {
 		return nil, fmt.Errorf("codex supervisor is closed or draining")
 	}
 	var rows []db.Session
@@ -33,10 +31,8 @@ func (p *Platform) cleanupRuntimeInventory(ctx context.Context) ([]db.Session, e
 		}
 		rows = append(rows, persisted...)
 	}
-	p.mu.Lock()
-	blocked = p.closed || p.draining
-	p.mu.Unlock()
-	if blocked {
+	_, _, draining, closed = p.slot.State()
+	if closed || draining {
 		return nil, fmt.Errorf("codex supervisor is closed or draining")
 	}
 	return rows, nil

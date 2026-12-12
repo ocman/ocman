@@ -6,6 +6,7 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/platforms/provider"
 )
 
 var _ platforms.WorktreeRuntimeReader = (*claudePlatform)(nil)
@@ -22,7 +23,6 @@ func (p *claudePlatform) WorktreeRuntimeSessions(ctx context.Context) ([]db.Sess
 		return nil, err
 	}
 	rows := make([]db.Session, 0, len(entries))
-	seen := map[string]string{}
 	for _, entry := range entries {
 		row, err := p.SessionIdentityMetadata(ctx, entry.ID)
 		if err != nil {
@@ -32,25 +32,15 @@ func (p *claudePlatform) WorktreeRuntimeSessions(ctx context.Context) ([]db.Sess
 			return nil, fmt.Errorf("incomplete Claude runtime identity")
 		}
 		rows = append(rows, *row)
-		seen[row.ID] = row.Directory
 	}
 	if p.projects != nil {
 		live, err := p.projects.cleanupRuntimeInventory(ctx)
 		if err != nil {
 			return nil, err
 		}
-		for _, row := range live {
-			if row.ID == "" || row.Directory == "" {
-				return nil, platforms.ErrHistoryUnavailable
-			}
-			if dir, ok := seen[row.ID]; ok {
-				if dir != row.Directory {
-					return nil, fmt.Errorf("claude runtime directory disagrees with its source")
-				}
-				continue
-			}
-			rows = append(rows, row)
-			seen[row.ID] = row.Directory
+		rows, err = provider.MergeWorktreeRuntimeSessions(rows, live, "claude")
+		if err != nil {
+			return nil, err
 		}
 	}
 	return rows, nil
@@ -72,25 +62,9 @@ func (p *claudePlatform) WorktreeRuntimeLifecycle(ctx context.Context, id string
 		if err != nil {
 			return db.SessionLifecycle{}, err
 		}
-		active := false
-		for _, runtime := range rows {
-			if runtime.ID != id {
-				continue
-			}
-			if runtime.Directory != row.Directory {
-				return db.SessionLifecycle{}, fmt.Errorf("claude runtime directory disagrees with its source")
-			}
-			if !active || runtime.Status == db.StatusBusy || runtime.Status == db.StatusWaiting {
-				out.Status = runtime.Status
-			}
-			if runtime.PendingPermission || runtime.PendingQuestion {
-				out.Status = db.StatusWaiting
-			}
-			if runtime.BackgroundTaskCount != 0 || runtime.BackgroundServiceCount != 0 {
-				out.Status = db.StatusBusy
-			}
-			active = out.Status == db.StatusBusy || out.Status == db.StatusWaiting
-			out.LatestMessageCreated = max(out.LatestMessageCreated, runtime.TimeUpdated)
+		out, err = provider.MergeWorktreeRuntimeLifecycle(out, id, rows, "claude", true)
+		if err != nil {
+			return db.SessionLifecycle{}, err
 		}
 		if live := p.LiveStatus(id); live != nil {
 			if live.Status == "busy" || live.Status == "waiting" {

@@ -80,7 +80,7 @@ func persistSupervisor(t *testing.T, p *Platform, endpoint string) {
 func TestReloadIdleFailsClosedForUnattachedOrRecoveringSupervisor(t *testing.T) {
 	t.Run("no supervisor", func(t *testing.T) {
 		p, _ := newTestPlatform(t)
-		p.runtime.wg.Wait()
+		p.runtime.slot.Wait()
 		if idle, err := reloadIdle(t.Context(), p); err != nil || !idle {
 			t.Fatalf("no supervisor: %v %v", idle, err)
 		}
@@ -95,7 +95,7 @@ func TestReloadIdleFailsClosedForUnattachedOrRecoveringSupervisor(t *testing.T) 
 	t.Run("persisted but not attached", func(t *testing.T) {
 		p, _ := newTestPlatform(t)
 		// Startup recovery is the only goroutine yet; it found no supervisor.
-		p.runtime.wg.Wait()
+		p.runtime.slot.Wait()
 		persistSupervisor(t, p, serveReloadSupervisor(t, p, true))
 		if idle, err := reloadIdle(t.Context(), p); err == nil && idle {
 			t.Fatal("reload ignored a pending prompt on an unattached supervisor")
@@ -103,7 +103,7 @@ func TestReloadIdleFailsClosedForUnattachedOrRecoveringSupervisor(t *testing.T) 
 	})
 	t.Run("persisted unreachable", func(t *testing.T) {
 		p, _ := newTestPlatform(t)
-		p.runtime.wg.Wait()
+		p.runtime.slot.Wait()
 		persistSupervisor(t, p, "unix://"+filepath.Join(testutil.ShortTempDir(t, "agu-"), "s"))
 		if idle, err := reloadIdle(t.Context(), p); err != nil || !idle {
 			t.Fatalf("dead persisted supervisor: %v %v", idle, err)
@@ -111,7 +111,7 @@ func TestReloadIdleFailsClosedForUnattachedOrRecoveringSupervisor(t *testing.T) 
 	})
 	t.Run("draining", func(t *testing.T) {
 		p, _ := newTestPlatform(t)
-		p.runtime.wg.Wait()
+		p.runtime.slot.Wait()
 		endpoint := serveReloadSupervisor(t, p, false)
 		persistSupervisor(t, p, endpoint)
 		if _, err := p.runtime.attach(t.Context(), endpoint, true, false); err != nil {
@@ -127,7 +127,7 @@ func TestReloadIdleFailsClosedForUnattachedOrRecoveringSupervisor(t *testing.T) 
 	for _, pending := range []bool{false, true} {
 		t.Run(fmt.Sprintf("cancelled replacement pending=%v", pending), func(t *testing.T) {
 			p, _ := newTestPlatform(t)
-			p.runtime.wg.Wait()
+			p.runtime.slot.Wait()
 			endpoint := serveReloadSupervisor(t, p, pending)
 			persistSupervisor(t, p, endpoint)
 			if _, err := p.runtime.attach(t.Context(), endpoint, true, true); err != nil {
@@ -140,7 +140,7 @@ func TestReloadIdleFailsClosedForUnattachedOrRecoveringSupervisor(t *testing.T) 
 	}
 	t.Run("cancelled replacement after stop", func(t *testing.T) {
 		p, _ := newTestPlatform(t)
-		p.runtime.wg.Wait()
+		p.runtime.slot.Wait()
 		if _, err := p.runtime.attach(t.Context(), serveReloadSupervisor(t, p, false), true, true); err != nil {
 			t.Fatal(err)
 		}
@@ -155,7 +155,7 @@ func TestReloadIdleFailsClosedForUnattachedOrRecoveringSupervisor(t *testing.T) 
 			p, _ := newTestPlatform(t)
 			// Startup recovery holds the ensure lock; reload is correctly
 			// not idle until it finishes.
-			p.runtime.wg.Wait()
+			p.runtime.slot.Wait()
 			endpoint := serveReloadSupervisor(t, p, pending)
 			persistSupervisor(t, p, endpoint)
 			if _, err := p.runtime.attach(t.Context(), endpoint, false, true); err != nil {

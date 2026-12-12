@@ -108,10 +108,7 @@ func TestCodexReloadIdleFencesAcknowledgedSendAndUnattachedSupervisor(t *testing
 	// Simulate restart before background recovery attaches. Persistent native
 	// ownership, rather than browser history or a request lease, must hold it.
 	p.ensureMu.Lock()
-	p.mu.Lock()
-	a := p.adapter
-	p.adapter = nil
-	p.mu.Unlock()
+	a := p.slot.SetAdapter(nil)
 	p.ensureMu.Unlock()
 	t.Cleanup(a.Close)
 	if idle, err := reader.ReloadIdle(t.Context()); err != nil || idle {
@@ -144,9 +141,7 @@ func TestCodexReloadIdleFailsClosedWithoutOwnershipOrDuringDrain(t *testing.T) {
 	}
 	r := newRig(t)
 	p := r.platform(t.Context())
-	p.mu.Lock()
-	p.draining = true
-	p.mu.Unlock()
+	p.slot.SetDraining(true)
 	reader = p
 	if idle, err := reader.ReloadIdle(t.Context()); err == nil || idle {
 		t.Fatalf("draining owner idle=%v err=%v", idle, err)

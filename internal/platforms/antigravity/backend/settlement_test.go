@@ -16,6 +16,7 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/providerprotocol"
+	"github.com/ocman/ocman/internal/providersupervisor"
 )
 
 // beginTestTurn admits a turn the test settles itself through run.
@@ -151,9 +152,9 @@ func TestUnpersistableCancellationEscalates(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	id := "question-" + strings.Repeat("x", providerprotocol.MaxEventBytes)
-	b.mu.Lock()
-	b.prompts[id] = &interaction{id: id, kind: "question", session: fakeID, turn: s.turn, response: make(chan any, 1), ctx: ctx}
-	b.mu.Unlock()
+	inter := &interaction{id: id, kind: "question", session: fakeID, turn: s.turn, response: make(chan any, 1), ctx: ctx}
+	inter.prompt = &providersupervisor.Prompt{ID: id, SessionID: fakeID, Question: true, Meta: inter}
+	b.prompts.Put(inter.prompt)
 	finished := make(chan bool, 1)
 	b.work.Add(1)
 	go func() {

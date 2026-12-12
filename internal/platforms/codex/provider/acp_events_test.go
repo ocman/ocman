@@ -13,6 +13,7 @@ import (
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/platforms"
 	codexappserver "github.com/ocman/ocman/internal/platforms/codex/appserver"
+	"github.com/ocman/ocman/internal/providersupervisor"
 )
 
 func TestACPToolAndThoughtUpdatesUseNativeConverter(t *testing.T) {
@@ -217,21 +218,21 @@ func TestACPControlRoutes(t *testing.T) {
 
 func TestACPFinishInteractionsBeforeIdle(t *testing.T) {
 	h, _ := acpHarness(t)
-	pr := &prompt{session: "thr", recorded: make(chan struct{}), deliver: func(any) error { return nil }}
-	h.b.mu.Lock()
-	h.b.prompts["pending"] = pr
-	h.b.mu.Unlock()
+	pr := &providersupervisor.Prompt{ID: "pending", SessionID: "thr", Resolved: make(chan struct{}), Deliver: func(any) error { return nil }}
+	h.b.prompts.Put(pr)
 	if !h.b.acp.finishInteractions("thr") {
 		t.Fatal("failed to persist cancellation")
 	}
 	select {
-	case <-pr.recorded:
+	case <-pr.Resolved:
 	default:
 		t.Fatal("resolution not recorded")
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	b := &backend{ctx: ctx, sup: h.b.sup, prompts: map[string]*prompt{"pending": {session: "thr", recorded: make(chan struct{}), deliver: func(any) error { return nil }}}}
+	ps := &providersupervisor.PromptStore{Sup: h.b.sup, PlatformName: "codex"}
+	ps.Put(&providersupervisor.Prompt{ID: "pending", SessionID: "thr", Resolved: make(chan struct{}), Deliver: func(any) error { return nil }})
+	b := &backend{ctx: ctx, sup: h.b.sup, prompts: ps}
 	if newACPExecution(b).finishInteractions("thr") {
 		t.Fatal("supervisor shutdown was ignored")
 	}
