@@ -60,6 +60,22 @@ func TestHistoryReceiptArrivingBeforeIdle(t *testing.T) {
 		t.Fatal(err)
 	}
 	call(t, b, http.MethodPost, path+"/history-confirmed", string(data), 204, nil)
+	events, err := b.snapshot(t.Context(), fakeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range events {
+		if ev.Type != "message.updated" {
+			continue
+		}
+		var p struct{ Info struct{ ID, Role string } }
+		if err := json.Unmarshal(ev.Properties, &p); err != nil {
+			t.Fatal(err)
+		}
+		if p.Info.ID != native.Messages[0].ID && p.Info.ID != native.Messages[1].ID {
+			t.Errorf("duplicate %s while busy: stored history plus live %s", p.Info.Role, p.Info.ID)
+		}
+	}
 	call(t, b, http.MethodPost, "/questions/"+question+"/reply", `{"Answers":[["true"]]}`, 204, nil)
 	waitStatus(t, b, db.StatusDone)
 	if lifecycle := b.lifecycle(s); lifecycle.LatestMessageID != native.Messages[1].ID || lifecycle.LatestMessageCreated != 2 {

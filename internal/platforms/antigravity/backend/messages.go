@@ -22,6 +22,7 @@ type messageView struct {
 	id, role, streamID, text, thought, model, finish string
 	created, completed                               int64
 	native                                           bool
+	covered                                          bool // committed while ACP is still running
 	// Streaming appends to these buffers; text and thought alias them.
 	textBuf, thoughtBuf *strings.Builder
 }
@@ -65,6 +66,9 @@ func (m messageView) part(s *session, kind, value string) providerprotocol.Event
 }
 
 func (m messageView) upserts(s *session) []providerprotocol.Event {
+	if m.covered {
+		return nil
+	}
 	out := []providerprotocol.Event{m.message(s)}
 	if m.text != "" {
 		out = append(out, m.part(s, "text", m.text))
@@ -78,6 +82,9 @@ func (m messageView) upserts(s *session) []providerprotocol.Event {
 func removals(s *session, view []messageView) []providerprotocol.Event {
 	events := make([]providerprotocol.Event, 0, len(view))
 	for _, m := range view {
+		if m.covered {
+			continue
+		}
 		events = append(events, event("message.removed", map[string]any{"sessionID": s.id, "messageID": m.id}))
 	}
 	return events
@@ -145,6 +152,8 @@ func (b *backend) update(s *session, p acp.SessionNotification) error {
 }
 
 func (b *backend) chunk(s *session, t *turn, kind, text string, id *string) error {
+	t.content.Lock()
+	defer t.content.Unlock()
 	b.mu.Lock()
 	if s.turn != t {
 		b.mu.Unlock()
@@ -155,7 +164,7 @@ func (b *backend) chunk(s *session, t *turn, kind, text string, id *string) erro
 		streamID = *id
 	}
 	idx := len(s.view)
-	if idx > 1 && (streamID == "" || s.view[idx-1].streamID == "" || streamID == s.view[idx-1].streamID) {
+	if idx > 1 && !s.view[idx-1].covered && (streamID == "" || s.view[idx-1].streamID == "" || streamID == s.view[idx-1].streamID) {
 		idx--
 	}
 	if idx >= maxMessagesPerTurn {

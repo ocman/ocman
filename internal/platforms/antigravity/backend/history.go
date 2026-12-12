@@ -116,7 +116,7 @@ func (b *backend) settledView(s *session, t *turn, reason acp.StopReason, unfini
 	}
 	for i := range view {
 		m := &view[i]
-		if m.role == "assistant" {
+		if m.role == "assistant" && !m.covered {
 			m.completed = time.Now().UnixMilli()
 			m.finish = string(reason)
 			events = append(events, m.message(s))
@@ -281,7 +281,10 @@ func (b *backend) confirmHistory(ctx context.Context, s *session, req providerpr
 		s.receipt = req
 	}
 	b.mu.Unlock()
-	return b.reconcile(ctx, s, req)
+	if err := b.reconcile(ctx, s, req); err != nil {
+		return err
+	}
+	return b.confirmActive(ctx, s, req)
 }
 
 // reconcile releases the longest confirmed prefix of the retained chain.

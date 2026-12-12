@@ -173,6 +173,19 @@ describe('useSessionActions — handleSend queue behaviour (#58)', () => {
     await expect(act(async () => result.current.handleSend('keep queued', undefined, true))).rejects.toBe(failure);
   });
 
+  it('leaves a busy rejection in the composer without a duplicate failed message', async () => {
+    const failure = new Error('platforms: session is currently processing a prompt');
+    sendMessage.mockRejectedValueOnce(failure);
+    const options = makeOptions({ current: false });
+    options.refreshThread = vi.fn().mockResolvedValue(undefined);
+    const { result } = renderHook(() => useSessionActions(options));
+    await expect(act(async () => result.current.handleSend('make pr when done'))).rejects.toBe(failure);
+    expect(options.pending.clear).toHaveBeenCalledOnce();
+    expect(options.refreshThread).toHaveBeenCalledOnce();
+    expect(options.setFailedSends).not.toHaveBeenCalled();
+    expect(options.pending.fail).not.toHaveBeenCalled();
+  });
+
   it('records and propagates immediate failures so the composer does not clear', async () => {
     const failure = new Error('send rejected');
     sendMessage.mockRejectedValueOnce(failure);

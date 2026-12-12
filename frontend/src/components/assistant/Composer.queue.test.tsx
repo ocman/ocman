@@ -15,6 +15,22 @@ afterEach(() => {
 });
 
 describe('Composer queue', () => {
+  it('offers to queue a rejected message even when the session looks idle', async () => {
+    const onSend = vi.fn().mockRejectedValueOnce(new Error('platforms: session is currently processing a prompt'));
+    render(<Composer sessionId="busy" isRunning={false} onSend={onSend} />);
+    const input = screen.getByRole('textbox');
+    fireEvent.input(input, { target: { value: 'make pr when done' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    const queue = await screen.findByRole('button', { name: 'Queue message' });
+    expect(screen.getByText(/agent is still working/i)).toBeVisible();
+    expect(input).toHaveValue('make pr when done');
+    expect(onSend).toHaveBeenCalledOnce();
+    fireEvent.click(queue);
+    expect(onSend).toHaveBeenLastCalledWith('make pr when done', undefined, true, undefined);
+    expect(input).toHaveValue('');
+    expect(screen.queryByText(/agent is still working/i)).toBeNull();
+  });
+
   it('renders queued shell commands in the follow-up queue', () => {
     const onCancelQueuedShell = vi.fn();
     render(<Composer isRunning queuedShellCommand="git status" onCancelQueuedShell={onCancelQueuedShell} />);
@@ -59,6 +75,7 @@ describe('Composer input', () => {
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(onSend.mock.calls[0][2]).toBe(true);
     expect(input).toHaveValue('later');
+    expect(screen.getByRole('alert')).toHaveTextContent('Check the conversation and queue before retrying');
     expect(input).not.toBeDisabled();
   });
   it.each([

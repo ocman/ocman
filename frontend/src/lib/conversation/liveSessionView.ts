@@ -57,7 +57,7 @@ function recover(view: SessionView, action: RecoverAction): SessionView {
       judgeStartsAt: live.judgeStartsAt, checkingPermissionId: live.checkingPermissionId, judgeReasoning: live.judgeReasoning,
       backgroundTaskCount: live.backgroundTaskCount, backgroundTasks: live.backgroundTasks,
       _deltaOwnedFields: live._deltaOwnedFields,
-      session: incoming.session && live.session && live._statusRevision !== undefined ? { ...incoming.session, status: live.session.status,
+      session: !action.covered && incoming.session && live.session && live._statusRevision !== undefined ? { ...incoming.session, status: live.session.status,
         notice: live.session.notice, resetsAt: live.session.resetsAt, liveConnection: live.session.liveConnection } : incoming.session };
     // A composed read already holds the live turn up to its cursor.
     for (const message of action.covered ? [] : live.messages) incoming = { ...incoming, messages: upsertMessage(incoming.messages, message) };

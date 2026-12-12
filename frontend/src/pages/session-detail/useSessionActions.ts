@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction, MutableRefObject } from 'react';
+import { isPromptBusy } from '../../lib/promptBusy';
 import { api, BackendUnavailableError, type PlatformCapabilities } from '../../lib/api';
 import type { AttachedImage } from '../../components/assistant/Composer';
 import type { PendingPermission } from '../../lib/sseHelpers';
@@ -218,6 +219,11 @@ export function useSessionActions({
     } catch (e) {
       setAwaitingAssistantResponse(false);
       if (e instanceof BackendUnavailableError) throw e;
+      if (isPromptBusy(e)) {
+        pending.clear();
+        void refreshThread?.();
+        throw e;
+      }
       remoteLog.error('Failed to send message', e);
       const msg = e instanceof Error ? e.message : '';
       if (msg.includes('no running OpenCode instance')) {
@@ -248,7 +254,7 @@ export function useSessionActions({
       recordFailedSend(session.id, failed);
       throw e;
     }
-  }, [pendingPermission, pendingQuestion, portAvailable, sendMessage, session, setFailedSends, pending, setShowDisconnectedToast]);
+  }, [pendingPermission, pendingQuestion, portAvailable, sendMessage, session, setFailedSends, pending, refreshThread, setShowDisconnectedToast]);
 
   const handleSend = useCallback(async (text: string, images?: AttachedImage[], queue?: boolean) => {
     if (!session) return;

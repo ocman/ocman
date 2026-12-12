@@ -23,6 +23,7 @@ type turn struct {
 	cancel       context.CancelFunc
 	returned     chan struct{}
 	returnMu     sync.Mutex // fences a forced close against Prompt settlement
+	content      sync.Mutex // serializes chunks with replacement by committed history
 	interactions sync.Mutex // fences new asks against turn settlement
 	aborting     bool       // guarded by session.op
 	stuck        bool       // settlement escalated uncommitted, guarded by backend.mu
@@ -199,9 +200,11 @@ func (b *backend) run(c *acpexec.Client, s *session, t *turn, text string) {
 		}})
 	}
 	interrupted := t.ctx.Err() != nil || response.StopReason == acp.StopReasonCancelled
+	t.content.Lock()
 	t.returnMu.Lock()
 	close(t.returned)
 	t.returnMu.Unlock()
+	t.content.Unlock()
 	if b.ctx.Err() != nil {
 		return
 	}

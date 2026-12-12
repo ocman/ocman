@@ -21,6 +21,7 @@ import type { ComposerProps } from './composerTypes';
 import { ComposerMachineSelector } from './ComposerMachineSelector';
 import { HostBadge } from '../HostBadge';
 import { usePlatformCapabilities } from '../../lib/useCapabilities';
+import { isPromptBusy } from '../../lib/promptBusy';
 import { InlineAlert } from '../InlineAlert';
 
 export type { AttachedImage } from './useComposerAttachments';
@@ -44,6 +45,7 @@ export function Composer({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [sending, setSending] = useState(false);
+  const [sendNotice, setSendNotice] = useState<'busy' | 'queueFailed' | null>(null);
   const [hasText, setHasText] = useState(false);
   const [commandDraft, setCommandDraft] = useState(false);
   const [switchingMachine, setSwitchingMachine] = useState(false);
@@ -154,7 +156,7 @@ export function Composer({
     attachments.clear();
   };
 
-  const runSubmit = async (execute: () => void | Promise<void>, retryBackend = false) => {
+  const runSubmit = async (execute: () => void | Promise<void>, queue?: boolean) => {
     if (disabled || sendingRef.current || attachments.pending > 0) return;
     const el = inputRef.current;
     if (!el) return;
@@ -169,9 +171,9 @@ export function Composer({
     if (key) clearDraftNow(key, text, draftVersion);
     sendingRef.current = true;
     setSending(true);
+    setSendNotice(null);
     onRetryChange?.(null);
     let retries = 0;
-    const MAX_BACKEND_RETRIES = 5;
     while (mountedRef.current) {
       try {
         const submitted = execute();
@@ -189,7 +191,11 @@ export function Composer({
         if (mountedRef.current && key && draftKeyRef.current === key) syncDraftNow(key);
         // Back on the initiating key with an empty box: show the failed prompt again.
         if (mountedRef.current && draftKeyRef.current === key && !el.value.trim()) { el.value = text; syncInputRef.current(text); }
-        if (!retryBackend || !(err instanceof BackendUnavailableError) || retries >= MAX_BACKEND_RETRIES) break;
+        if (queue === undefined || !(err instanceof BackendUnavailableError) || retries >= 5) {
+          if (mountedRef.current && !newConversation && draftKeyRef.current === key && queue !== undefined)
+            setSendNotice(queue ? 'queueFailed' : isPromptBusy(err) ? 'busy' : null);
+          break;
+        }
         retries += 1;
         const delaySeconds = 2 ** (retries - 1);
         onRetryChange?.(delaySeconds);
@@ -232,7 +238,7 @@ export function Composer({
     } else {
       const text = route.kind === 'send' ? route.text : route.kind === 'noop' ? '' : raw.trim();
       void runSubmit(() => onSend?.(withFileReferences(text), images.length > 0 ? images : undefined, queue,
-        attachments.deferredFiles.length > 0 ? attachments.deferredFiles : undefined), true);
+        attachments.deferredFiles.length > 0 ? attachments.deferredFiles : undefined), queue);
     }
   };
 
@@ -268,6 +274,7 @@ export function Composer({
   };
 
   const syncInput = (text: string) => {
+    setSendNotice(null);
     setHasText(text.length > 0);
     setCommandDraft(text.trimStart().startsWith('/') || (!!shellExec && text.trimStart().startsWith('!')));
     setIsBashMode(text.startsWith('!') && !!shellExec);
@@ -320,6 +327,10 @@ export function Composer({
         onClick={disabled && onLaunchRequest ? onLaunchRequest : undefined}
         style={disabled && onLaunchRequest ? { cursor: 'pointer' } : undefined}>
         {draftWriteError && <InlineAlert compact>Draft not saved: {draftWriteError}. Your text is retained in this tab; editing retries the save.</InlineAlert>}
+        {sendNotice === 'busy' && <InlineAlert compact tone="warning" retryLabel="Queue message" retrying={uiDisabled} onRetry={() => submit(true)}>
+          The agent is still working. Queue this message to send when it finishes.
+        </InlineAlert>}
+        {sendNotice === 'queueFailed' && <InlineAlert compact>Could not confirm delivery. Check the conversation and queue before retrying.</InlineAlert>}
         {(pickers.model.open || pickers.agent.open || pickers.skill.open || pickers.routine.open || pickers.reasoning.open || pickers.help.open) && <ComposerDialogs pickers={pickers} models={models} modelEntries={modelEntries} modelPicker={modelPicker}
           effectiveModel={effectiveModel} onModelChange={onModelChange} onToggleFavorite={onToggleFavorite}
           agentOptions={agentOptions} agents={agents} activeAgent={activeAgent} effectiveAgent={effectiveAgent}

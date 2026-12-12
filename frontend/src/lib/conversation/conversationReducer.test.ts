@@ -230,6 +230,14 @@ describe('streamed tool input during snapshot merges', () => {
   };
   const rest = (): SessionView => ({ ...cached(), parts: [tool('{"comm', 'a\n', 'completed')], _deltaOwnedFields: new Map() });
 
+  it('uses the current busy status over a previous turn on recovery, then applies newer events', () => {
+    const old = fold(seed(), status('done'));
+    const running = fold(seed(), status('busy'));
+    const action = { type: 'recover' as const, view: running, covered: true, sinceFence: [] };
+    expect(reduceLiveSessionView(old, action).session?.status).toBe('busy');
+    expect(reduceLiveSessionView(old, { ...action, sinceFence: [env(status('done'))] }).session?.status).toBe('done');
+  });
+
   it('keeps the longer cached value on a restore', () => {
     const view = reduceLiveSessionView(cached(), { type: 'recover', view: rest(), sinceFence: [], restoreLiveFields: true });
     expect(dataOf(view, 'tool')).toMatchObject({ state: { status: 'completed', raw: '{"command":"ls -la"}', output: 'a\nb\n' } });

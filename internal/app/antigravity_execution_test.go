@@ -177,6 +177,16 @@ exit 2
 		}) {
 			t.Fatalf("turn %d did not stream %q: %v\nRecent events:\n%s", n, reply, scan.Err(), strings.Join(recent, "\n"))
 		}
+		active, err := client.Get(path + "?platform=antigravity")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var running platforms.SessionDetail
+		err = json.NewDecoder(active.Body).Decode(&running)
+		active.Body.Close()
+		if err != nil || running.Session == nil || running.Session.Status != db.StatusBusy {
+			t.Errorf("turn %d still streaming, got session %+v, error %v", n, running.Session, err)
+		}
 		// Only now can the fake write its transcript and complete the prompt.
 		if err := os.WriteFile(fakeAgyGate(root, n), nil, 0o600); err != nil {
 			t.Fatal(err)
