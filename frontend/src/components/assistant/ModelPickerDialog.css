@@ -5,10 +5,8 @@
   height: min(480px, 74dvh);
   max-height: none;
   align-self: flex-start;
-  border-radius: var(--radius);
 }
 .oc-model-picker--rail .oc-cmd-input { min-width: 0; }
-.oc-model-picker--rail .oc-model-picker-row { margin-inline: 6px; border-radius: var(--radius); }
 .oc-model-picker-effort { flex: none; }
 .oc-model-picker-effort-hint {
   display: flex;
@@ -24,7 +22,6 @@
 
 /* Two-step mode highlights the hovered row without moving the active row. */
 .oc-model-picker .oc-model-picker-row:hover:not(.oc-cmd-item--selected) { background: var(--bg-hover); }
-.oc-model-picker .oc-model-picker-row.oc-cmd-item--selected { background: var(--surface2); }
 .oc-model-picker .oc-model-picker-row .oc-cmd-title {
   display: inline-flex;
   align-items: center;
@@ -88,7 +85,7 @@
   min-height: 34px;
   padding: 6px 10px;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: 0;
   color: var(--text);
   font-weight: 400;
   text-align: start;
@@ -98,6 +95,7 @@
 .oc-picker-rail .oc-tabs-trigger > img { flex: none; }
 .oc-picker-rail .oc-tabs-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .oc-picker-rail .oc-tabs-trigger[data-state="inactive"]:hover:not(:disabled) { background: var(--bg-hover); }
+.oc-model-picker .oc-model-picker-row.oc-cmd-item--selected,
 .oc-picker-rail .oc-tabs-trigger[data-state="active"] {
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--text);

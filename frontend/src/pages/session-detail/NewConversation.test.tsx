@@ -107,11 +107,15 @@ describe('NewConversation', () => {
     ];
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ supported: true, connections }), { headers: { 'Content-Type': 'application/json' } })));
     mocks.prepare.mockResolvedValue({ platform: 'r-machine:cnx_work', agents: [], commands: [],
-      defaultModel: 'codex:openai/model', models: { hasProviders: true, models: [{ platform: 'codex', provider: 'openai', model: 'model' }] } });
+      defaultModel: 'codex:openai/model', models: { hasProviders: true, models: [
+        { platform: 'codex', provider: 'openai', model: 'model', isFavorite: true },
+        { platform: 'claudecode', provider: 'anthropic', model: 'sonnet', isFavorite: true },
+      ] } });
     const view = mount({ directory: '/repo', remoteId: 'machine', platform: 'r-machine:cnx_work' });
     try {
       await ready();
       await waitFor(() => expect(composer.modelPicker?.tabs).toBeDefined());
+      expect(composer.modelEntries?.filter(m => m.isFavorite).map(m => m.model)).toEqual(['model']);
       act(() => composer.onModelChange!('claudecode:anthropic/sonnet'));
       expect(screen.queryByText('Choose a connection for this model before changing platforms.')).not.toBeInTheDocument();
       expect(navigate).toHaveBeenLastCalledWith(expect.stringContaining('platform=r-machine%3Acnx_claude'));

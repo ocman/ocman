@@ -32,7 +32,9 @@ for (const width of [1280, 390]) {
     await expect(levels.getByRole('radio')).toHaveText(['default', 'low', 'medium', 'high', 'max']);
     await expect(levels.getByRole('radio', { name: 'default', checked: true })).toBeVisible();
     await expect(picker.getByRole('combobox')).toBeFocused();
-    const listBox = (await picker.getByRole('listbox').boundingBox())!;
+    const list = picker.getByRole('listbox');
+    expect(await list.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    const listBox = (await list.boundingBox())!;
     const levelsBox = (await levels.boundingBox())!;
     expect(levelsBox.y).toBeGreaterThanOrEqual(listBox.y + listBox.height - 1);
     await levels.getByRole('radio', { name: 'high' }).click();

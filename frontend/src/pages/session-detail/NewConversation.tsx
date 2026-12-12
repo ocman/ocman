@@ -134,7 +134,12 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
   const { platformForModel, modelPicker, named: namedConnections, account } = useConnectionSelection(remoteId, platform, durable.submitted,
     { ready: catalogReady || (catalog?.models.models.length ?? 0) > 0, error: catalogError, retry: () => setCatalogAttempt((value) => value + 1) }, { directory, pendingClone });
   const entries = catalog?.models.models;
-  const modelEntries = useMemo(() => account ? entries?.map(m => ({ ...m, platform: account.id, platformName: account.name })) : entries, [account, entries]);
+  const modelEntries = useMemo(() => {
+    if (!account) return entries;
+    // The enriched catalog includes other platforms. Filter before assigning the account ID.
+    return entries?.filter(m => !m.platform || m.platform === account.kind || m.platform === account.id)
+      .map(m => ({ ...m, platform: account.id, platformName: account.name }));
+  }, [account, entries]);
   const { platform: modelKind, model: bareModel } = splitModelRef(selectedModel || activeModel);
   const displayModel = account && refPlatformOrDefault(modelKind) === account.kind ? qualifyModelRef(account.id, bareModel) : selectedModel || activeModel;
   const models = useMemo(() => Array.from(new Set([displayModel, ...(modelEntries ?? []).map(m => qualifyModelRef(m.platform, formatModelRef(m.provider, m.model)))].filter(Boolean))), [displayModel, modelEntries]);
