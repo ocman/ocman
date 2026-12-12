@@ -55,6 +55,12 @@ func (b *backend) ask(ctx context.Context, s *session, nativeID acp.SessionId, p
 	case <-t.ctx.Done():
 	case <-ctx.Done():
 	}
+	// Prefer a reply that already committed to the spool over cancellation.
+	select {
+	case answer := <-p.response:
+		return answer, nil
+	default:
+	}
 	return nil, b.resolveInteraction(p, "cancelled", nil)
 }
 
@@ -128,6 +134,9 @@ func (b *backend) resolveInteraction(p *interaction, decision string, answers []
 	switch {
 	case p.kind == "permission":
 		props["reply"] = decision
+		if decision == "cancelled" {
+			props["reason"] = "cancelled"
+		}
 	case decision != "reply":
 		typ = "question.rejected"
 	default:
@@ -185,7 +194,7 @@ func (b *backend) replyInteraction(r *http.Request, kind, id, action string) err
 
 func (b *backend) permission(ctx context.Context, s *session, req acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
 	cancelled := acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}
-	p := &interaction{kind: "permission", props: acpexec.PermissionProperties(req, acpexec.PermissionPropsOptions{})}
+	p := &interaction{kind: "permission", props: acpexec.PermissionProperties(req, acpexec.PermissionPropsOptions{AllowEditLocations: true})}
 	p.resolve = func(decision string, _ [][]string) (any, error) {
 		response, ok := acpexec.SelectPermissionOption(req.Options, decision != "reject")
 		if !ok {

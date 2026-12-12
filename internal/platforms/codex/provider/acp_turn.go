@@ -62,13 +62,13 @@ func (a *acpExecution) send(ctx context.Context, id string, req platforms.SendMe
 	}
 	// Capture the preceding user's identity before admitting this prompt. Never
 	// fabricate a user item ID that native ingestion cannot later confirm.
-	turn := &acpTurn{items: map[string]*acpItem{}, started: now(), command: strings.HasPrefix(req.Message, "/")}
+	turn := &acpTurn{items: map[string]*acpItem{}, started: now(), command: strings.HasPrefix(strings.TrimSpace(req.Message), "/")}
 	a.mu.Lock()
 	fresh := a.fresh[id]
 	a.mu.Unlock()
 	if !fresh {
 		before, err := native.ListItems(ctx, id)
-		if err != nil {
+		if err != nil && !acpHistoryPending(err) {
 			return err
 		}
 		for _, entry := range before {
@@ -77,7 +77,7 @@ func (a *acpExecution) send(ctx context.Context, id string, req platforms.SendMe
 			}
 		}
 		turns, err := native.ListTurns(ctx, id, "notLoaded")
-		if err != nil {
+		if err != nil && !acpHistoryPending(err) {
 			return err
 		}
 		if len(turns) > 0 {
@@ -125,14 +125,19 @@ func (a *acpExecution) run(c *acpexec.Client, id string, input []acp.ContentBloc
 	if err == nil {
 		err = a.reconcile(a.b.ctx, id, turn, response.StopReason == acp.StopReasonCancelled)
 	}
+	materialized := turn.nativeID != "" || turn.userSeeded || err == nil
 	turn.mu.Unlock()
-	a.settle(id, turn, err, response.StopReason == acp.StopReasonCancelled)
+	// Clear turn ownership and fresh status BEFORE settle() publishes idle so
+	// an immediate follow-up SendMessage never observes stale a.fresh/a.turns.
 	a.mu.Lock()
-	delete(a.fresh, id)
+	if materialized {
+		delete(a.fresh, id)
+	}
 	if a.turns[id] == turn {
 		delete(a.turns, id)
 	}
 	a.mu.Unlock()
+	a.settle(id, turn, err, response.StopReason == acp.StopReasonCancelled)
 }
 
 // On disconnect the SDK releases the prompt waiter before all cancelled
@@ -159,17 +164,38 @@ func (a *acpExecution) finishInteractions(sessionID string) bool {
 	}
 }
 
+func (a *acpExecution) cachedModels(ctx context.Context) ([]codexappserver.Model, error) {
+	a.mu.Lock()
+	if len(a.models) > 0 && time.Since(a.modelsAt) < modelCacheTTL {
+		models := a.models
+		a.mu.Unlock()
+		return models, nil
+	}
+	a.mu.Unlock()
+	native, _, err := a.b.conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	models, err := native.ListModels(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	a.mu.Lock()
+	a.models, a.modelsAt = models, time.Now()
+	a.mu.Unlock()
+	return models, nil
+}
+
 func (a *acpExecution) configure(ctx context.Context, c *acpexec.Client, id string, req platforms.SendMessageRequest) error {
 	model := req.Model
 	if _, slug, ok := strings.Cut(model, "/"); ok {
 		model = slug
 	}
-	if model != "" {
-		native, _, err := a.b.conn(ctx)
-		if err != nil {
-			return err
-		}
-		models, err := native.ListModels(ctx, false)
+	a.mu.Lock()
+	prev := a.configured[id]
+	a.mu.Unlock()
+	if model != "" && model != prev.model {
+		models, err := a.cachedModels(ctx)
 		if err != nil {
 			return err
 		}
@@ -183,11 +209,20 @@ func (a *acpExecution) configure(ctx context.Context, c *acpexec.Client, id stri
 		if _, err := c.SetConfigOption(ctx, acp.SetSessionConfigOptionRequest{ValueId: &acp.SetSessionConfigOptionValueId{SessionId: acp.SessionId(id), ConfigId: "model", Value: acp.SessionConfigValueId(choice)}}); err != nil {
 			return err
 		}
+		prev.model = model
 	}
-	if req.Reasoning != "" {
+	if req.Reasoning != "" && req.Reasoning != prev.reasoning {
 		if _, err := c.SetConfigOption(ctx, acp.SetSessionConfigOptionRequest{ValueId: &acp.SetSessionConfigOptionValueId{SessionId: acp.SessionId(id), ConfigId: "reasoning_effort", Value: acp.SessionConfigValueId(req.Reasoning)}}); err != nil {
 			return err
 		}
+		prev.reasoning = req.Reasoning
+	}
+	if model != "" || req.Reasoning != "" {
+		a.mu.Lock()
+		if a.client == c {
+			a.configured[id] = prev
+		}
+		a.mu.Unlock()
 	}
 	if model != "" {
 		a.b.mu.Lock()

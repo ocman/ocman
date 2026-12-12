@@ -10,6 +10,7 @@ import (
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
+	"github.com/ocman/ocman/internal/db"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	codexappserver "github.com/ocman/ocman/internal/platforms/codex/appserver"
 	log "github.com/sirupsen/logrus"
@@ -20,8 +21,13 @@ import (
 const acpSeedTimeout = 5 * time.Second
 
 type acpItem struct {
-	native codexappserver.Item
-	tool   acp.SessionUpdateToolCall
+	native        codexappserver.Item
+	tool          acp.SessionUpdateToolCall
+	textBuf       strings.Builder
+	summaryBuf    strings.Builder
+	startedAt     int64
+	completedAt   int64
+	infoPublished bool
 }
 
 func (a *acpExecution) update(ctx context.Context, p acp.SessionNotification) error {
@@ -46,8 +52,10 @@ func (a *acpExecution) update(ctx context.Context, p acp.SessionNotification) er
 		switch {
 		case u.ToolCall != nil:
 			itemID = string(u.ToolCall.ToolCallId)
-			turn.items[itemID] = &acpItem{tool: *u.ToolCall}
-			turn.items[itemID].native = acpToolItem(*u.ToolCall, turn.started)
+			startedAt := now()
+			entry := &acpItem{tool: *u.ToolCall, startedAt: startedAt}
+			entry.native = acpToolItem(*u.ToolCall, entry)
+			turn.items[itemID] = entry
 		case u.ToolCallUpdate != nil:
 			itemID = string(u.ToolCallUpdate.ToolCallId)
 			entry := turn.items[itemID]
@@ -55,11 +63,11 @@ func (a *acpExecution) update(ctx context.Context, p acp.SessionNotification) er
 				// The start may predate this turn's admission. Synthesize the item;
 				// native reconciliation publishes the authoritative tool at settlement.
 				log.WithFields(log.Fields{"session": id, "tool": itemID}).Warn("Codex ACP updated an unseen tool call")
-				entry = &acpItem{tool: acp.SessionUpdateToolCall{ToolCallId: u.ToolCallUpdate.ToolCallId}}
+				entry = &acpItem{tool: acp.SessionUpdateToolCall{ToolCallId: u.ToolCallUpdate.ToolCallId}, startedAt: now()}
 				turn.items[itemID] = entry
 			}
 			acpexec.MergeToolCallUpdate(&entry.tool, u.ToolCallUpdate)
-			entry.native = acpToolItem(entry.tool, turn.started)
+			entry.native = acpToolItem(entry.tool, entry)
 		default:
 			return nil
 		}
@@ -86,6 +94,11 @@ func (a *acpExecution) publishItem(id string, turn *acpTurn, itemID string) erro
 	entry := turn.items[itemID]
 	turn.conv.AddItem(entry.native, turn.started)
 	info, parts := turn.conv.Live(itemID)
+	if entry.infoPublished {
+		info = nil
+	} else if info != nil {
+		entry.infoPublished = true
+	}
 	a.b.publishMessage(id, info, parts)
 	a.b.publicationMu.Lock()
 	pending := len(a.b.pending[id]) != 0
@@ -114,19 +127,22 @@ func (a *acpExecution) chunk(turn *acpTurn, text string, messageID *string, thou
 		turn.items[id] = entry
 	}
 	if thought {
+		entry.summaryBuf.WriteString(text)
 		if len(entry.native.Summary) == 0 {
-			entry.native.Summary = []string{""}
+			entry.native.Summary = []string{entry.summaryBuf.String()}
+		} else {
+			entry.native.Summary[0] = entry.summaryBuf.String()
 		}
-		entry.native.Summary[0] += text
 	} else {
-		entry.native.Text += text
+		entry.textBuf.WriteString(text)
+		entry.native.Text = entry.textBuf.String()
 	}
 	return id
 }
 
-func acpToolItem(tool acp.SessionUpdateToolCall, started int64) codexappserver.Item {
+func acpToolItem(tool acp.SessionUpdateToolCall, entry *acpItem) codexappserver.Item {
 	it := codexappserver.Item{ID: string(tool.ToolCallId), Type: codexappserver.ItemDynamicToolCall,
-		Tool: tool.Title, Status: "inProgress", StartedAtMs: started}
+		Tool: tool.Title, Status: "inProgress", StartedAtMs: entry.startedAt}
 	it.Arguments, _ = json.Marshal(tool.RawInput)
 	input := arguments(it.Arguments)
 	if command, ok := input["command"].(string); ok {
@@ -146,9 +162,15 @@ func acpToolItem(tool acp.SessionUpdateToolCall, started int64) codexappserver.I
 	it.Result, _ = json.Marshal(map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}})
 	switch tool.Status {
 	case acp.ToolCallStatusCompleted:
-		it.Status, it.CompletedAtMs = "completed", now()
+		if entry.completedAt == 0 {
+			entry.completedAt = now()
+		}
+		it.Status, it.CompletedAtMs = "completed", entry.completedAt
 	case acp.ToolCallStatusFailed:
-		it.Status, it.CompletedAtMs = "failed", now()
+		if entry.completedAt == 0 {
+			entry.completedAt = now()
+		}
+		it.Status, it.CompletedAtMs = "failed", entry.completedAt
 	}
 	return it
 }
@@ -310,7 +332,11 @@ func (a *acpExecution) reconcile(parent context.Context, id string, turn *acpTur
 	conv := &Converter{SessionID: id, ProviderID: turn.conv.ProviderID, ModelID: turn.conv.ModelID}
 	if thread, err := native.ReadThread(ctx, id, false); err == nil {
 		conv.defaults(thread)
-		conv.Usage, _ = a.usage.read(thread.Path)
+		usage, uerr := a.usage.read(thread.Path)
+		if errors.Is(uerr, db.ErrHistoryChanged) {
+			usage, _ = a.usage.read(thread.Path)
+		}
+		conv.Usage = usage
 	}
 	if err := turn.persistTitle(ctx, native, id); err != nil {
 		return err

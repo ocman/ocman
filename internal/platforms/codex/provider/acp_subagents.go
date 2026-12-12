@@ -10,6 +10,7 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
+	codexappserver "github.com/ocman/ocman/internal/platforms/codex/appserver"
 	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
@@ -40,13 +41,28 @@ func (a *acpExecution) subagent(ctx context.Context, p acpexec.SubagentNotificat
 		if !ok || rootErr != nil || err != nil || decodedRoot != root || id == "" || id == parent || id == root {
 			return errors.New("invalid Codex ACP subagent identity")
 		}
-		native, _, err := a.b.conn(ctx)
+		proofCtx, cancel := context.WithTimeout(ctx, acpSeedTimeout)
+		defer cancel()
+		native, _, err := a.b.conn(proofCtx)
 		if err != nil {
 			return err
 		}
-		thread, err := native.ReadThread(ctx, id, false)
-		if err != nil {
-			return err
+		var thread *codexappserver.Thread
+		for {
+			thread, err = native.ReadThread(proofCtx, id, false)
+			if err == nil {
+				break
+			}
+			if !acpHistoryPending(err) {
+				return err
+			}
+			timer := time.NewTimer(25 * time.Millisecond)
+			select {
+			case <-proofCtx.Done():
+				timer.Stop()
+				return err
+			case <-timer.C:
+			}
 		}
 		if thread.ID != id || thread.ParentThreadID != parent {
 			return errors.New("codex subagent native parent mismatch")

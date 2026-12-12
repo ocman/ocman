@@ -22,6 +22,7 @@ import type { TmuxState } from '../../lib/useTmux';
 import type { GitInfo } from '../../lib/api';
 import { checkoutKey } from '../../lib/projectIdentity';
 import { countRender } from '../../lib/perfMonitor';
+import { remoteLog } from '../../lib/remoteLog';
 import { SidebarConversationDrafts } from './SidebarConversationDrafts';
 import { useStableDraftSidebar } from './useStableDraftSidebar';
 import { useNavigate } from 'react-router-dom';
@@ -138,12 +139,27 @@ export const SessionSidebar = memo(function SessionSidebar({
     });
     return () => cancelAnimationFrame(raf);
   }, [activeId, activePlatform, loadingRecentSessions]);
+  // Keep refs so row callbacks stay stable across 300ms sidebar updates and
+  // session switches, preserving React.memo on SidebarSessionRow.
+  const allRecentSessionsRef = useRef(allRecentSessions);
+  allRecentSessionsRef.current = allRecentSessions;
+  const activeIdRef = useRef(activeId);
+  activeIdRef.current = activeId;
+  const debugModeRef = useRef(debugMode);
+  debugModeRef.current = debugMode;
   // Share live status, archive and navigation across every session view.
   const navigateRow = useCallback((id: string, platform?: string) => {
+    if (debugModeRef.current) {
+      remoteLog.info('[ocman:nav] sidebar navigate', {
+        from: activeIdRef.current,
+        to: id,
+        at: performance.now(),
+      });
+    }
     if (stableDrafts.open(id)) return;
-    if (allRecentSessions.some((row) => row.id === id && row.platform !== platform)) onNavigateToSession(id, platform);
+    if (allRecentSessionsRef.current.some((row) => row.id === id && row.platform !== platform)) onNavigateToSession(id, platform);
     else onNavigateToSession(id);
-  }, [stableDrafts.open, allRecentSessions, onNavigateToSession]);
+  }, [stableDrafts.open, onNavigateToSession]);
   const archiveRow = useCallback((event: React.MouseEvent, session: Session) => {
     event.stopPropagation();
     if (!stableDrafts.discard(session.id)) onArchiveSession(event, session);
@@ -158,12 +174,10 @@ export const SessionSidebar = memo(function SessionSidebar({
       session={sib}
       depth={Math.max(depth, sessionDepths.get(sessionAttentionKey(sib)) ?? 0)}
       active={sib.id === activeId && (!activePlatform || sib.platform === activePlatform)}
-      activeId={activeId}
       activeDisplayStatus={stableDrafts.ids.has(sib.id) || sib.id !== activeId ? sib.status : activeDisplayStatus}
       archiving={archivingSessionIds.has(sib.id) || stableDrafts.discarding.has(sib.id)}
       draft={draftSessionIds.has(sib.id) || stableDrafts.ids.has(sib.id)}
       syntheticDraft={stableDrafts.ids.has(sib.id)}
-      debugMode={debugMode}
       gitInfo={siblingGitInfos[checkoutKey(sib.directory, sib.remoteId)] ?? siblingGitInfos[sib.directory]}
       onNavigateToSession={navigateRow}
       onArchiveSession={archiveRow}

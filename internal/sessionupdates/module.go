@@ -66,7 +66,7 @@ func (m *Module) Run(ctx context.Context) {
 			return
 		case <-m.wake:
 		}
-		timer := time.NewTimer(100 * time.Millisecond)
+		timer := time.NewTimer(20 * time.Millisecond)
 		select {
 		case <-ctx.Done():
 			timer.Stop()

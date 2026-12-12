@@ -141,11 +141,7 @@ func ElicitationV1Questions(fields []ElicitationField, formMessage string, inclu
 	for _, f := range fields {
 		options := make([]map[string]any, 0, len(f.Options))
 		for _, o := range f.Options {
-			desc := o.Description
-			if includeOptional {
-				desc = ""
-			}
-			options = append(options, map[string]any{"label": o.Label, "description": desc})
+			options = append(options, map[string]any{"label": o.Label, "description": o.Description})
 		}
 		if includeOptional {
 			text := f.Title
@@ -155,7 +151,7 @@ func ElicitationV1Questions(fields []ElicitationField, formMessage string, inclu
 			if formMessage != "" {
 				text = formMessage + "\n\n" + text
 			}
-			out = append(out, map[string]any{"question": text, "header": f.Title, "options": options, "multiple": false, "custom": len(options) == 0, "optional": !f.Required})
+			out = append(out, map[string]any{"question": text, "header": f.Title, "options": options, "multiple": false, "custom": f.AllowOther || len(options) == 0, "optional": !f.Required})
 			continue
 		}
 		out = append(out, map[string]any{"question": f.Title, "header": f.Description, "options": options, "multiple": false, "custom": f.AllowOther || len(options) == 0})
@@ -205,7 +201,7 @@ func PermissionProperties(req acp.RequestPermissionRequest, opts PermissionProps
 	metadata["acpToolCall"], metadata["acpOptions"] = req.ToolCall, req.Options
 	kind, patterns := "acp_tool", []string{}
 	if opts.MergeRawInput {
-		if command, ok := metadata["command"].(string); ok && command != "" {
+		if command := extractCommand(metadata); command != "" {
 			kind, patterns = "bash", []string{providerprotocol.ExactPattern(command)}
 		} else if opts.AllowEditLocations && req.ToolCall.Kind != nil && *req.ToolCall.Kind == acp.ToolKindEdit {
 			kind = "edit"
@@ -215,8 +211,15 @@ func PermissionProperties(req acp.RequestPermissionRequest, opts PermissionProps
 		}
 	} else if req.ToolCall.Kind != nil && *req.ToolCall.Kind == acp.ToolKindExecute {
 		if input, _ := req.ToolCall.RawInput.(map[string]any); input != nil {
-			if command, _ := input["command"].(string); command != "" {
+			if command := extractCommand(input); command != "" {
 				kind, patterns, metadata["command"] = "bash", []string{providerprotocol.ExactPattern(command)}, command
+			}
+		}
+	} else if opts.AllowEditLocations && req.ToolCall.Kind != nil && *req.ToolCall.Kind == acp.ToolKindEdit {
+		kind = "edit"
+		for _, loc := range req.ToolCall.Locations {
+			if loc.Path != "" {
+				patterns = append(patterns, providerprotocol.ExactPattern(loc.Path))
 			}
 		}
 	}
@@ -244,28 +247,17 @@ func SelectPermissionOption(options []acp.PermissionOption, accept bool) (acp.Re
 	return cancelled, !accept
 }
 
+func extractCommand(m map[string]any) string {
+	for _, key := range []string{"command", "CommandLine"} {
+		if cmd, ok := m[key].(string); ok && cmd != "" {
+			return cmd
+		}
+	}
+	return ""
+}
+
 func MergeToolCallUpdate(tool *acp.SessionUpdateToolCall, u *acp.SessionToolCallUpdate) {
-	if u.Title != nil {
-		tool.Title = *u.Title
-	}
-	if u.Kind != nil {
-		tool.Kind = *u.Kind
-	}
-	if u.Status != nil {
-		tool.Status = *u.Status
-	}
-	if u.RawInput != nil {
-		tool.RawInput = u.RawInput
-	}
-	if u.RawOutput != nil {
-		tool.RawOutput = u.RawOutput
-	}
-	if u.Content != nil {
-		tool.Content = u.Content
-	}
-	if u.Locations != nil {
-		tool.Locations = u.Locations
-	}
+	MergeToolCall(tool, u)
 }
 
 func TextChunk(u acp.SessionUpdate) (text string, messageID *string, thought, ok bool) {

@@ -14,6 +14,11 @@ import (
 // Replies are recorded with their provenance like OpenCode's and broadcast
 // as resolved under the adapter's platform.
 func (s *Service) HandleProviderEvent(ctx context.Context, adapter platforms.Platform, event providerprotocol.Event) {
+	switch event.Type {
+	case "permission.asked", "permission.replied", "question.asked", "question.replied", "question.rejected":
+	default:
+		return
+	}
 	var prompt platforms.LivePrompt
 	if json.Unmarshal(event.Properties, &prompt) != nil {
 		return

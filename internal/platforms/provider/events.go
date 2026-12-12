@@ -117,6 +117,14 @@ func (a *Adapter) streamURL(ctx context.Context, id string, after uint64, w io.W
 	isolated := a.hello.Capabilities.Replay && !acknowledge
 	for scanner.Scan() {
 		line := strings.TrimSuffix(scanner.Text(), "\r")
+		if line == ": connected" {
+			if !acknowledge && w != io.Discard {
+				if _, err := fmt.Fprint(w, ": connected\n\n"); err != nil {
+					return err
+				}
+			}
+			continue
+		}
 		if line == "" {
 			if data.Len() > 0 {
 				if seq <= after {
@@ -170,15 +178,17 @@ func (a *Adapter) streamURL(ctx context.Context, id string, after uint64, w io.W
 						seq = 0
 						continue
 					}
-					payload, err := json.Marshal(event)
-					if err != nil {
-						return err
-					}
-					if _, err := fmt.Fprintf(w, "id: %d\ndata: %s\n\n", seq, payload); err != nil {
-						return err
-					}
-					if flush != nil {
-						flush()
+					if w != io.Discard {
+						payload, err := json.Marshal(event)
+						if err != nil {
+							return err
+						}
+						if _, err := fmt.Fprintf(w, "id: %d\ndata: %s\n\n", seq, payload); err != nil {
+							return err
+						}
+						if flush != nil {
+							flush()
+						}
 					}
 				}
 				after = seq

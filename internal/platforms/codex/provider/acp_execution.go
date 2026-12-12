@@ -8,14 +8,23 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/mcpauth"
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
+	codexappserver "github.com/ocman/ocman/internal/platforms/codex/appserver"
 	"github.com/ocman/ocman/internal/providersupervisor"
 )
+
+type sessionConfig struct {
+	model     string
+	reasoning string
+}
+
+const modelCacheTTL = 5 * time.Minute
 
 // acpExecution owns the sole execution connection. backend.conn remains a
 // separate native reader; it must never load these threads for execution.
@@ -34,6 +43,9 @@ type acpExecution struct {
 	childChanged chan struct{}                 // wakes interactions queued behind native identity proof
 	commands     map[string]advertisedCommands // latest commands by ACP root session
 	commandSeq   uint64
+	configured   map[string]sessionConfig // last-applied config per loaded session
+	models       []codexappserver.Model
+	modelsAt     time.Time
 }
 
 type acpTurn struct {
@@ -59,7 +71,7 @@ type acpTurn struct {
 }
 
 func newACPExecution(b *backend) *acpExecution {
-	return &acpExecution{b: b, loaded: map[string]bool{}, loading: map[string]bool{}, fresh: map[string]bool{}, turns: map[string]*acpTurn{}, children: map[string]acpChild{}, childChanged: make(chan struct{}), commands: map[string]advertisedCommands{}}
+	return &acpExecution{b: b, loaded: map[string]bool{}, loading: map[string]bool{}, fresh: map[string]bool{}, turns: map[string]*acpTurn{}, children: map[string]acpChild{}, childChanged: make(chan struct{}), commands: map[string]advertisedCommands{}, configured: map[string]sessionConfig{}}
 }
 
 func (a *acpExecution) conn(ctx context.Context) (*acpexec.Client, error) {
@@ -139,6 +151,7 @@ func (a *acpExecution) conn(ctx context.Context) (*acpexec.Client, error) {
 	a.client, a.loaded = c, map[string]bool{}
 	a.loading = map[string]bool{}
 	a.children = map[string]acpChild{}
+	a.configured = map[string]sessionConfig{}
 	close(a.childChanged)
 	a.childChanged = make(chan struct{})
 	a.mu.Unlock()

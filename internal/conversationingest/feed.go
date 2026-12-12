@@ -76,17 +76,19 @@ func (w *sourceWorker) runFeed(ctx context.Context) {
 				w.readiness(true) // live and current: nothing to read
 			}
 		case <-w.wake:
-			// Live changes are cheap targeted reads; coalesce them briefly
-			// so a just-finished turn is readable without a visible delay.
-			timer := time.NewTimer(min(w.module.deps.Debounce, feedDebounce))
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				if retryTimer != nil {
-					retryTimer.Stop()
+			// Live changes are cheap targeted reads; bypass debounce when a
+			// foreground conversation read is waiting in priority.
+			if !w.hasPriority() {
+				timer := time.NewTimer(min(w.module.deps.Debounce, feedDebounce))
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					if retryTimer != nil {
+						retryTimer.Stop()
+					}
+					return
+				case <-timer.C:
 				}
-				return
-			case <-timer.C:
 			}
 		}
 		if retryTimer != nil {

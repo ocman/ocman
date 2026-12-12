@@ -22,8 +22,8 @@ function renderRow(overrides: Partial<Session> = {}, { dirty = false, draft = fa
     title, status: 'done', timeCreated: created, timeUpdated: updated, lastMessageAt: lastMessage,
     branch: 'feat/session-sync', remoteId: 'r1', remoteName: 'studio-mini', stale: true, ...overrides,
   };
-  render(<QueryClientProvider client={client}><MemoryRouter><SidebarSessionRow session={session as Session} active={active} activeId="preview"
-    activeDisplayStatus="busy" archiving={false} draft={draft} syntheticDraft={syntheticDraft} debugMode={false}
+  render(<QueryClientProvider client={client}><MemoryRouter><SidebarSessionRow session={session as Session} active={active}
+    activeDisplayStatus="busy" archiving={false} draft={draft} syntheticDraft={syntheticDraft}
     gitInfo={dirty ? { branch: 'feat/session-sync', dirty, ahead: 1, behind: 0 } : undefined}
     onNavigateToSession={vi.fn()} onArchiveSession={vi.fn()} onPinSession={vi.fn()} />
   </MemoryRouter></QueryClientProvider>);

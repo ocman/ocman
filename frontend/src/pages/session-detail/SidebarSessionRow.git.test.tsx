@@ -14,8 +14,8 @@ function renderRow(gitInfo?: GitInfo, stale = false) {
     title: 'Review sidebar', status: 'done', timeCreated: 1, timeUpdated: 1, stale } as Session;
   const navigate = vi.fn();
   render(<MemoryRouter><SidebarSessionRow session={session}
-    active={false} activeId={undefined} activeDisplayStatus="done" archiving={false}
-    draft={false} debugMode={false} gitInfo={gitInfo} onNavigateToSession={navigate}
+    active={false} activeDisplayStatus="done" archiving={false}
+    draft={false} gitInfo={gitInfo} onNavigateToSession={navigate}
     onArchiveSession={vi.fn()} onPinSession={vi.fn()} /></MemoryRouter>);
   return navigate;
 }

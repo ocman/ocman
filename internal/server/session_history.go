@@ -33,6 +33,11 @@ func injectApprovalNotices(ctx context.Context, platform, sessionID string, stat
 			oldestMessageAt = msg.TimeCreated
 		}
 	}
+	added := false
+	existing := make(map[string]struct{}, len(*msgs))
+	for _, m := range *msgs {
+		existing[m.ID] = struct{}{}
+	}
 	for _, p := range approved {
 		if p.ApprovedAt < oldestMessageAt {
 			continue
@@ -40,6 +45,10 @@ func injectApprovalNotices(ctx context.Context, platform, sessionID string, stat
 		keyPart := p.PermissionID
 		if keyPart == "" {
 			keyPart = p.JudgeSessionID
+		}
+		id := "ocman-notice-" + keyPart
+		if _, dup := existing[id]; dup {
+			continue
 		}
 		patterns := p.Patterns
 		if patterns == nil {
@@ -54,7 +63,14 @@ func injectApprovalNotices(ctx context.Context, platform, sessionID string, stat
 			"reasoning": reasoning, "approvedBy": p.ApprovedBy, "reply": p.Reply,
 			"metadata": p.Metadata, "askedAt": p.AskedAt, "approvedAt": p.ApprovedAt,
 		})
-		injectHistoryNotice(sessionID, "ocman-notice-"+keyPart, p.ApprovedAt, partData, msgs, parts)
+		*msgs = append(*msgs, db.Message{ID: id, SessionID: sessionID, TimeCreated: p.ApprovedAt, Data: json.RawMessage(`{"role":"notice"}`)})
+		*parts = append(*parts, db.Part{ID: id + "-part", MessageID: id, SessionID: sessionID, TimeCreated: p.ApprovedAt, Data: partData})
+		existing[id] = struct{}{}
+		added = true
+	}
+	if added {
+		slices.SortStableFunc(*msgs, func(a, b db.Message) int { return cmp.Compare(a.TimeCreated, b.TimeCreated) })
+		slices.SortStableFunc(*parts, func(a, b db.Part) int { return cmp.Compare(a.TimeCreated, b.TimeCreated) })
 	}
 }
 

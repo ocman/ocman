@@ -95,16 +95,24 @@ func (w *sourceWorker) run(ctx context.Context) {
 			_ = w.sweepInventory(ctx)
 			continue
 		case <-w.wake:
-			timer := time.NewTimer(w.module.deps.Debounce)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return
-			case <-timer.C:
+			if !w.hasPriority() {
+				timer := time.NewTimer(w.module.deps.Debounce)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return
+				case <-timer.C:
+				}
 			}
 		}
 		w.sweep(ctx)
 	}
+}
+
+func (w *sourceWorker) hasPriority() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.priority) > 0
 }
 
 func (w *sourceWorker) sweep(ctx context.Context) { _ = w.sweepChecked(ctx) }

@@ -44,6 +44,7 @@ type HistoryReader struct {
 	mu        sync.Mutex
 	client    *Client
 	idleTimer *time.Timer
+	idleGen   uint64
 	closed    bool
 	loadingID acp.SessionId
 	loader    *ReplayConverter
@@ -144,6 +145,7 @@ func (r *HistoryReader) HistorySnapshot(ctx context.Context, id string) (*db.His
 	})
 	r.setLoader("", nil)
 	if err != nil {
+		r.dropClient(c)
 		return nil, unavailableError(err)
 	}
 	if _, closeErr := c.CloseSession(ctx, acp.CloseSessionRequest{SessionId: acp.SessionId(id)}); closeErr != nil && !errors.Is(closeErr, platforms.ErrUnsupported) {
@@ -242,11 +244,9 @@ func (r *HistoryReader) setLoader(id acp.SessionId, conv *ReplayConverter) {
 
 func (r *HistoryReader) handleUpdate(_ context.Context, p acp.SessionNotification) error {
 	r.mu.Lock()
-	conv := r.loader
-	match := conv != nil && p.SessionId == r.loadingID
-	r.mu.Unlock()
-	if match {
-		conv.Apply(p.Update)
+	defer r.mu.Unlock()
+	if r.loader != nil && p.SessionId == r.loadingID {
+		r.loader.Apply(p.Update)
 	}
 	return nil
 }
@@ -261,12 +261,13 @@ func (r *HistoryReader) ensureClient(ctx context.Context) (*Client, error) {
 		r.idleTimer.Stop()
 		r.idleTimer = nil
 	}
+	r.idleGen++
 	c := r.client
 	r.mu.Unlock()
 	if c != nil {
 		select {
 		case <-c.Done():
-			_ = c.Close()
+			r.dropClient(c)
 		default:
 			return c, nil
 		}
@@ -304,15 +305,21 @@ func (r *HistoryReader) scheduleIdle() {
 	if r.idleTimer != nil {
 		r.idleTimer.Stop()
 	}
-	r.idleTimer = time.AfterFunc(r.cfg.IdleTimeout, r.reapIdle)
+	r.idleGen++
+	gen := r.idleGen
+	r.idleTimer = time.AfterFunc(r.cfg.IdleTimeout, func() { r.reapIdle(gen) })
 }
 
-func (r *HistoryReader) reapIdle() {
+func (r *HistoryReader) reapIdle(gen uint64) {
 	if !r.opMu.TryLock() {
 		return
 	}
 	defer r.opMu.Unlock()
 	r.mu.Lock()
+	if r.idleGen != gen {
+		r.mu.Unlock()
+		return
+	}
 	c := r.client
 	r.client = nil
 	r.idleTimer = nil

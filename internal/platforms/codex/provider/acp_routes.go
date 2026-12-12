@@ -107,10 +107,14 @@ func (a *acpExecution) fork(ctx context.Context, id, messageID, caller string) (
 		return nil, errors.New("codex ACP fork returned an invalid session ID")
 	}
 	a.mu.Lock()
-	a.loaded[forkID] = true
+	if a.client == c {
+		a.loaded[forkID] = true
+	}
 	a.mu.Unlock()
 	a.b.mu.Lock()
-	a.b.sessionLocked(forkID).dir = dir
+	parent := a.b.sessionLocked(id)
+	forked := a.b.sessionLocked(forkID)
+	forked.dir, forked.provider, forked.model = dir, parent.provider, parent.model
 	a.b.mu.Unlock()
 	return &platforms.CreateSessionResponse{ID: forkID}, nil
 }

@@ -52,7 +52,9 @@ type backend struct {
 type session struct {
 	id, dir      string
 	defaultModel string
+	activeModel  string // last model configured on current client, guarded by backend.mu
 	created      int64
+	updated      int64 // last activity timestamp in ms, guarded by backend.mu
 	op          sync.Mutex      // serializes admission, load and abort
 	ack         sync.Mutex      // fences acknowledgments against publishing idle
 	deferredAck uint64          // refused acknowledgment to complete once released, guarded by ack

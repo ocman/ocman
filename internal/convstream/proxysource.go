@@ -88,6 +88,9 @@ func (f *feeder) Write(b []byte) (int, error) {
 	}
 	frame := v1map.ParseFrame(bytes.TrimRight(b, "\r\n"))
 	if len(frame.Data) == 0 {
+		if !f.connected && bytes.Contains(b, []byte(": connected")) {
+			f.connectLocked(nil)
+		}
 		return len(b), nil
 	}
 	f.capture.write(frame)

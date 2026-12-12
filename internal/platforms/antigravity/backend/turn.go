@@ -151,6 +151,7 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	if err := b.sup.BeginTurn(s.id, func() {
 		b.mu.Lock()
 		s.turn, s.status, s.view = t, db.StatusBusy, nil
+		s.updated = time.Now().UnixMilli()
 		// With nothing retained, the latest native message ends the transcript
 		// this turn follows, even when it could not be read.
 		if !t.baseline.known && len(s.retained) == 0 && s.latest.native {
@@ -161,25 +162,35 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 		t.cancel()
 		return providersupervisor.WithStatus(http.StatusConflict, err)
 	}
-	if err := configureModel(ctx, c, s.id, t.model); err != nil {
-		t.cancel()
-		t.returnMu.Lock()
-		close(t.returned)
-		t.returnMu.Unlock()
-		if b.ctx.Err() == nil {
-			b.work.Add(1)
-			go func() {
-				defer b.work.Done()
-				events := append(b.retractedView(s, t), statusEvent(s.id, db.StatusError), event("session.idle", map[string]any{"sessionID": s.id}))
-				b.publishSettlement(s, t, events, func() {
-					b.mu.Lock()
-					s.status, s.turn, s.view = db.StatusError, nil, nil
-					s.receipt = providerprotocol.HistoryConfirmation{}
-					b.mu.Unlock()
-				})
-			}()
+	b.mu.Lock()
+	needModel := t.model != "" && s.activeModel != t.model
+	b.mu.Unlock()
+	if needModel {
+		if err := configureModel(ctx, c, s.id, t.model); err != nil {
+			t.cancel()
+			t.returnMu.Lock()
+			close(t.returned)
+			t.returnMu.Unlock()
+			if b.ctx.Err() == nil {
+				b.work.Add(1)
+				go func() {
+					defer b.work.Done()
+					events := append(b.retractedView(s, t), statusEvent(s.id, db.StatusError), event("session.idle", map[string]any{"sessionID": s.id}))
+					b.publishSettlement(s, t, events, func() {
+						b.mu.Lock()
+						s.status, s.turn, s.view = db.StatusError, nil, nil
+						s.receipt = providerprotocol.HistoryConfirmation{}
+						b.mu.Unlock()
+					})
+				}()
+			}
+			return err
 		}
-		return err
+		b.mu.Lock()
+		if s.client == c {
+			s.activeModel = t.model
+		}
+		b.mu.Unlock()
 	}
 	b.work.Add(1) // the send handler holds a worker reference until return
 	go func() {

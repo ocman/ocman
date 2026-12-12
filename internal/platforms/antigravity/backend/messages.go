@@ -206,16 +206,10 @@ func (b *backend) chunk(s *session, t *turn, kind, text string, id *string) erro
 	if newMessage {
 		events = append([]providerprotocol.Event{m.message(s)}, events...)
 	}
-	// The transport orders updates for this session. A snapshot only sees a
-	// chunk once its initializer/delta is durably published.
-	_, err := b.sup.PublishIf(func() bool {
-		b.mu.Lock()
-		defer b.mu.Unlock()
-		return s.turn == t
-	}, func(e providerprotocol.Event) {
-		if e.Type == "message.updated" {
-			return
-		}
+	// The transport orders updates for this session, and t.content serializes
+	// chunks against confirmActive. Use non-barrier Publish for single-event
+	// continuation deltas so streaming does not block other sessions.
+	apply := func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		if newMessage {
@@ -224,6 +218,20 @@ func (b *backend) chunk(s *session, t *turn, kind, text string, id *string) erro
 			s.view[idx] = m
 		}
 		s.cost.live += cost
+		s.updated = time.Now().UnixMilli()
+	}
+	if !newMessage {
+		return b.sup.Publish(upsert, apply)
+	}
+	_, err := b.sup.PublishIf(func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return s.turn == t
+	}, func(e providerprotocol.Event) {
+		if e.Type == "message.updated" {
+			return
+		}
+		apply()
 	}, events...)
 	return err
 }

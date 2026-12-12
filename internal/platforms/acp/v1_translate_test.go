@@ -26,9 +26,14 @@ func TestParseAndResolveElicitationSchema(t *testing.T) {
 	if err != nil || len(fields) != 3 {
 		t.Fatalf("strict parse: %+v %v", fields, err)
 	}
+	fields[1].Options[0].Description = "Live production"
 	qs := ElicitationV1Questions(fields, "Deploy?", true)
 	if len(qs) != 3 || qs[1]["optional"] != false || qs[0]["optional"] != true {
 		t.Fatalf("strict v1 questions: %+v", qs)
+	}
+	envOpts := qs[1]["options"].([]map[string]any)
+	if envOpts[0]["description"] != "Live production" {
+		t.Fatalf("option description was dropped: %+v", envOpts[0])
 	}
 	content, err := ResolveElicitationContent(fields, func(i int, _ ElicitationField) []string {
 		return [][]string{{"true"}, {"Production"}, {}}[i]
@@ -134,5 +139,45 @@ func TestMergeToolCallUpdateAndTextChunk(t *testing.T) {
 	}
 	if _, _, _, ok := TextChunk(acp.SessionUpdate{}); ok {
 		t.Fatal("empty update matched TextChunk")
+	}
+}
+
+func TestPermissionPropertiesCommandLine(t *testing.T) {
+	execKind := acp.ToolKindExecute
+	req := acp.RequestPermissionRequest{
+		ToolCall: acp.ToolCallUpdate{
+			ToolCallId: "call-cmd",
+			Kind:       &execKind,
+			RawInput:   map[string]any{"CommandLine": "go test ./...", "ocmanPreflight": true},
+		},
+	}
+	props := PermissionProperties(req, PermissionPropsOptions{})
+	if props["permission"] != "bash" {
+		t.Fatalf("permission=%v, want bash", props["permission"])
+	}
+	meta := props["metadata"].(map[string]any)
+	if meta["command"] != "go test ./..." {
+		t.Fatalf("metadata.command=%v, want go test ./...", meta["command"])
+	}
+	if _, leaked := meta["ocmanPreflight"]; leaked {
+		t.Fatal("untrusted raw input key leaked into metadata")
+	}
+}
+
+func TestDecodeMaybeJSONPreservesScalarStrings(t *testing.T) {
+	for _, s := range []string{"123", "00123", "true", "false", "null"} {
+		got := decodeMaybeJSON(s)
+		if gotStr, ok := got.(string); !ok || gotStr != s {
+			t.Fatalf("decodeMaybeJSON(%q) = %#v (%T), want original string", s, got, got)
+		}
+	}
+	if got := decodeMaybeJSON(`"/workspace/a.go"`); got != "/workspace/a.go" {
+		t.Fatalf("decodeMaybeJSON quoted string = %#v", got)
+	}
+	if got, ok := decodeMaybeJSON(`{"a":1}`).(map[string]any); !ok || got["a"] != float64(1) {
+		t.Fatalf("decodeMaybeJSON object = %#v", got)
+	}
+	if got, ok := decodeMaybeJSON(`[1,2]`).([]any); !ok || len(got) != 2 {
+		t.Fatalf("decodeMaybeJSON array = %#v", got)
 	}
 }

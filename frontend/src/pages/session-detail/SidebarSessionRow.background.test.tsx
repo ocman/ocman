@@ -15,8 +15,8 @@ const session = {
 
 function row(overrides: Partial<SidebarSessionRowProps> = {}) {
   return <MemoryRouter><SidebarSessionRow
-    session={session} active={false} activeId="other"
-    activeDisplayStatus="done" archiving={false} draft={false} debugMode={false}
+    session={session} active={false}
+    activeDisplayStatus="done" archiving={false} draft={false}
     gitInfo={undefined} onNavigateToSession={vi.fn()} onArchiveSession={vi.fn()}
     onPinSession={vi.fn()} {...overrides}
   /></MemoryRouter>;

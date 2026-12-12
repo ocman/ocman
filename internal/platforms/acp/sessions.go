@@ -62,6 +62,12 @@ func sessionCall[T any](ctx context.Context, c *Client, sessionID acp.SessionId,
 	if recordErr := c.endSessionOp(sessionID, op); recordErr != nil {
 		return zero, recordErr
 	}
+	c.mu.Lock()
+	updateErr := c.updateErr
+	c.mu.Unlock()
+	if updateErr != nil {
+		return zero, fmt.Errorf("recording ACP update: %w", updateErr)
+	}
 	return result, err
 }
 
@@ -106,16 +112,9 @@ func (c *Client) CloseSession(ctx context.Context, p acp.CloseSessionRequest) (a
 // A context cancellation requests cancellation of the remote turn too, but is
 // not proof the turn stopped. Callers must not retry or release ownership on it.
 func (c *Client) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptResponse, error) {
-	result, err := sessionCall(ctx, c, p.SessionId, true, func() (acp.PromptResponse, error) {
+	return sessionCall(ctx, c, p.SessionId, true, func() (acp.PromptResponse, error) {
 		return c.conn.Prompt(ctx, p)
 	})
-	c.mu.Lock()
-	updateErr := c.updateErr
-	c.mu.Unlock()
-	if updateErr != nil {
-		return acp.PromptResponse{}, fmt.Errorf("recording ACP update: %w", updateErr)
-	}
-	return result, err
 }
 
 // Cancel requests interruption. The eventual Prompt result confirms settlement.

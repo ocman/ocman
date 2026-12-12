@@ -54,6 +54,9 @@ type settledTurn struct {
 // historyBaseline reads where the next turn starts, retrying briefly because
 // the native transcript is unreadable while the agent rewrites it.
 func (b *backend) historyBaseline(ctx context.Context, s *session) baseline {
+	if s.fresh {
+		return baseline{known: true}
+	}
 	ctx, cancel := context.WithTimeout(ctx, baselineTimeout)
 	defer cancel()
 	for {
@@ -337,6 +340,9 @@ func (b *backend) reconcile(ctx context.Context, s *session, req providerprotoco
 			}
 			if released, err := b.release(s, turn, native); !released || err != nil {
 				return err
+			}
+			if i+1 < len(turns) {
+				turns[i+1].baseline = baseline{after: native[len(native)-1].id, known: true}
 			}
 		}
 	}

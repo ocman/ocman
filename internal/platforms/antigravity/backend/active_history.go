@@ -62,7 +62,7 @@ func (b *backend) confirmActive(ctx context.Context, s *session, receipt provide
 	_, err = b.sup.PublishIf(func() bool {
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		return s.turn == t && !s.view[indices[0]].covered && s.view[last].text == view[last].text
+		return s.turn == t && !s.view[indices[0]].covered && s.view[last].text == view[last].text && s.view[last].thought == view[last].thought
 	}, func(providerprotocol.Event) {
 		b.mu.Lock()
 		s.view[indices[n]].covered = true

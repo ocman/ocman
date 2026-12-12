@@ -207,15 +207,18 @@ export function useSidebarSessions({
     if (!signal?.aborted) await loadRecentSessions(signal);
   }, [id, loadRecentSessions]);
 
-  // Initial load when the active session changes (or is set the
-  // first time).
+  // Initial load when the sidebar is empty or the active session isn't present
+  // yet. Global SSE keeps an already-loaded sidebar live without refetching all
+  // 500 rows on every session click.
   useEffect(() => {
     if (!sessionId || !enabled) return;
+    const current = getSidebarSessions();
+    if (current.length > 0 && current.some((row) => row.id === id)) return;
     void reconcileRecentSessions(abortSignalRef.current?.signal)
       .catch((err) => remoteLog.error('Failed to refresh recent sessions', err));
     // abortSignalRef is intentionally read at call-time, not as a dep.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, reconcileRecentSessions, enabled]);
+  }, [sessionId, id, reconcileRecentSessions, enabled]);
 
   // Re-fetch when the user toggles the archived view (skip the very
   // first render — the sessionId effect above already loaded once).
@@ -249,13 +252,15 @@ export function useSidebarSessions({
     retry: false,
   }, queryClient);
 
+  const archivingSessionIdsRef = useRef(archivingSessionIds);
+  archivingSessionIdsRef.current = archivingSessionIds;
   const handleArchiveSession = useCallback((e: React.MouseEvent, target: Session) => {
     e.stopPropagation();
-    if (archivingSessionIds.has(target.id)) return;
+    if (archivingSessionIdsRef.current.has(target.id)) return;
     // Capture the adjacent visible session before the archived row disappears.
     const isCurrent = target.id === id;
     const nextSession = isCurrent
-      ? pickNextSessionAfterArchive(sidebarNavigableSessions(recentSessions), target.id)
+      ? pickNextSessionAfterArchive(sidebarNavigableSessions(recentSessionsRef.current), target.id)
       : undefined;
     setArchiveError(null);
     setArchivingSessionIds((prev) => new Set(prev).add(target.id));
@@ -289,7 +294,7 @@ export function useSidebarSessions({
           return next;
         });
       });
-  }, [archiveSession, archivingSessionIds, id, navigate, recentSessions]);
+  }, [archiveSession, id, navigate]);
 
   const handlePinSession = useCallback((e: React.MouseEvent, target: Session) => {
     e.stopPropagation();

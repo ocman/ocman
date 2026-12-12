@@ -92,7 +92,7 @@ func (b *backend) restore() error {
 		if err != nil {
 			return err
 		}
-		b.sessions[id] = &session{id: id, dir: info.Directory, defaultModel: info.Model, created: info.Created}
+		b.sessions[id] = &session{id: id, dir: info.Directory, defaultModel: info.Model, created: info.Created, updated: info.Created, status: db.StatusDone}
 	}
 	return nil
 }
@@ -142,7 +142,8 @@ func (b *backend) create(ctx context.Context, req platforms.CreateSessionRequest
 		}
 		defaultModel = model
 	}
-	s := &session{dir: filepath.Clean(dir), defaultModel: defaultModel, created: time.Now().UnixMilli(), status: db.StatusDone, fresh: true}
+	nowMs := time.Now().UnixMilli()
+	s := &session{dir: filepath.Clean(dir), defaultModel: defaultModel, created: nowMs, updated: nowMs, status: db.StatusDone, fresh: true}
 	client, err := b.launch(ctx, s)
 	if err != nil {
 		return nil, errors.Join(platforms.ErrCreationRejected, err)
@@ -172,7 +173,7 @@ func (b *backend) create(ctx context.Context, req platforms.CreateSessionRequest
 	b.sessions[id] = s
 	b.mu.Unlock()
 	keep = true
-	b.reapClients(time.Now())
+	b.scheduleReap(time.Now())
 	return &platforms.CreateSessionResponse{ID: id}, nil
 }
 
@@ -180,6 +181,12 @@ func (b *backend) ensureClient(ctx context.Context, s *session) (*acpexec.Client
 	if c := s.client; c != nil {
 		select {
 		case <-c.Done():
+			b.mu.Lock()
+			if s.client == c {
+				s.client = nil
+				s.activeModel = ""
+			}
+			b.mu.Unlock()
 			_ = c.Close()
 		default:
 			b.mu.Lock()
@@ -198,9 +205,9 @@ func (b *backend) ensureClient(ctx context.Context, s *session) (*acpexec.Client
 		return nil, fmt.Errorf("resuming Antigravity session: %w", err)
 	}
 	b.mu.Lock()
-	s.client, s.used = c, time.Now()
+	s.client, s.activeModel, s.used = c, "", time.Now()
 	b.mu.Unlock()
-	b.reapClients(time.Now())
+	b.scheduleReap(time.Now())
 	return c, nil
 }
 
@@ -298,8 +305,12 @@ func (b *backend) inventory(directory string) []db.Session {
 	rows := []db.Session{}
 	for _, s := range b.sessions {
 		if directory == "" || s.dir == directory {
+			updated := s.updated
+			if updated < s.created {
+				updated = s.created
+			}
 			rows = append(rows, db.Session{ID: s.id, Directory: s.dir, Status: s.status, Platform: platformID,
-				TimeCreated: s.created, TimeUpdated: s.created, Notice: s.stuckNotice()})
+				TimeCreated: s.created, TimeUpdated: updated, Notice: s.stuckNotice()})
 		}
 	}
 	return rows
@@ -318,6 +329,16 @@ const (
 	clientIdleTimeout  = 10 * time.Minute
 	maxResidentClients = 8
 )
+
+func (b *backend) scheduleReap(now time.Time) {
+	if !b.enter() {
+		return
+	}
+	go func() {
+		defer b.work.Done()
+		b.reapClients(now)
+	}()
+}
 
 func (b *backend) reapClients(now time.Time) {
 	b.mu.Lock()

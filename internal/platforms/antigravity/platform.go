@@ -122,6 +122,17 @@ func (p *Platform) SessionLifecycle(ctx context.Context, id string) (*platforms.
 	if a := p.serving(); a != nil {
 		life, err := a.SessionLifecycle(ctx, id)
 		if err == nil {
+			if life.Status == "" {
+				life.Status = db.StatusDone
+			}
+			if life.LatestMessageID == "" {
+				if last, lerr := p.owned.LatestMessage(ctx, id); lerr == nil && last != nil {
+					var data db.MessageData
+					if json.Unmarshal(last.Data, &data) == nil {
+						life.LatestMessageID, life.LatestMessageCreated, life.LatestMessageRole = last.ID, last.TimeCreated, data.Role
+					}
+				}
+			}
 			return life, nil
 		}
 		if !errors.Is(err, platforms.ErrNotFound) && !errors.Is(err, platforms.ErrPlatformUnreachable) &&

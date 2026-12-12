@@ -1,6 +1,7 @@
 package acpexec
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,24 +37,26 @@ func (w *wire) handle(ctx context.Context, method string, raw json.RawMessage) (
 	var err error
 	switch method {
 	case acp.ClientMethodSessionUpdate:
-		var kind struct {
-			Update struct {
-				Kind string `json:"sessionUpdate"`
-			} `json:"update"`
-		}
-		if err := json.Unmarshal(raw, &kind); err != nil {
-			return nil, acp.NewInvalidParams(nil)
-		}
-		if kind.Update.Kind == "subagent_update" && w.callbacks.handlers.Subagent != nil {
-			var p SubagentNotification
-			if err := json.Unmarshal(raw, &p); err != nil || p.SessionID == "" || p.Update.SessionID == "" {
+		if w.callbacks.handlers.Subagent != nil && bytes.Contains(raw, []byte("subagent_update")) {
+			var kind struct {
+				Update struct {
+					Kind string `json:"sessionUpdate"`
+				} `json:"update"`
+			}
+			if err := json.Unmarshal(raw, &kind); err != nil {
 				return nil, acp.NewInvalidParams(nil)
 			}
-			err = w.callbacks.handlers.Subagent(ctx, p)
-			if err != nil && w.callbacks.failed != nil {
-				w.callbacks.failed(err)
+			if kind.Update.Kind == "subagent_update" {
+				var p SubagentNotification
+				if err := json.Unmarshal(raw, &p); err != nil || p.SessionID == "" || p.Update.SessionID == "" {
+					return nil, acp.NewInvalidParams(nil)
+				}
+				err = w.callbacks.handlers.Subagent(ctx, p)
+				if err != nil && w.callbacks.failed != nil {
+					w.callbacks.failed(err)
+				}
+				break
 			}
-			break
 		}
 		var p acp.SessionNotification
 		if err := decodeACP(raw, &p); err != nil {
@@ -158,7 +161,9 @@ func (w *wire) CloseSession(ctx context.Context, p acp.CloseSessionRequest) (acp
 func (w *wire) Prompt(ctx context.Context, p acp.PromptRequest) (acp.PromptResponse, error) {
 	result, err := acp.SendRequest[acp.PromptResponse](w.conn, ctx, acp.AgentMethodSessionPrompt, p)
 	if err != nil && ctx.Err() != nil {
-		_ = w.Cancel(context.Background(), acp.CancelNotification{SessionId: p.SessionId})
+		cancelCtx, cancel := context.WithTimeout(context.Background(), sessionCancelTimeout)
+		_ = w.Cancel(cancelCtx, acp.CancelNotification{SessionId: p.SessionId})
+		cancel()
 	}
 	return result, err
 }

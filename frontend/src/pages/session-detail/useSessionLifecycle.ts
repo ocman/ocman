@@ -213,6 +213,7 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
         if (readEvents === fence) readEvents = null;
       }
     };
+    let initialHelloRecover = true;
     const events = createConversationStream({
       sessionId, dispatch: (action) => {
         recoveryEvents?.push(...action.envelopes);
@@ -220,7 +221,18 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
         dispatch(action);
       },
       reconcile: () => doFetch('reconcile'),
-      recover: () => doFetch('recover'),
+      recover: () => {
+        // When the initial restore fetch is still in flight as the first
+        // stream.hello arrives, let it finish instead of aborting and
+        // issuing a duplicate GET /api/session/{id}.
+        if (initialHelloRecover) {
+          initialHelloRecover = false;
+          if (readEvents !== null && recoveryMode === 'restore') {
+            return Promise.resolve(true);
+          }
+        }
+        return doFetch('recover');
+      },
       upstream: (error) => {
         if (cancelled) return;
         upstreamFailed = !!error;

@@ -86,9 +86,9 @@ func (a *Adapter) proxySnapshot(ctx context.Context, id string, w io.Writer, flu
 		if _, err := fmt.Fprintf(w, "%s\ndata: %s\n\n", httpx.SSESnapshotComment, data); err != nil {
 			return err
 		}
-		if flush != nil {
-			flush()
-		}
+	}
+	if len(snapshot.Events) > 0 && flush != nil {
+		flush()
 	}
 	query := url.Values{"after": {strconv.FormatUint(snapshot.Cursor, 10)}, "lease": {snapshot.Lease}}
 	return a.streamURL(ctx, id, snapshot.Cursor, w, flush, "/events?"+query.Encode(), false, limited)

@@ -106,10 +106,21 @@ func (c *rolloutUsageCache) readMode(path string, force bool) (map[string]TurnUs
 	return maps.Clone(next.usage), nil
 }
 
+const rolloutSampleBytes = 4 << 10
+
 func rolloutFingerprint(f *os.File, offset, size int64) [32]byte {
 	h := sha256.New()
-	if _, err := io.Copy(h, io.NewSectionReader(f, offset, size)); err != nil {
-		return [32]byte{}
+	if size <= 2*rolloutSampleBytes {
+		if _, err := io.Copy(h, io.NewSectionReader(f, offset, size)); err != nil {
+			return [32]byte{}
+		}
+	} else {
+		if _, err := io.Copy(h, io.NewSectionReader(f, offset, rolloutSampleBytes)); err != nil {
+			return [32]byte{}
+		}
+		if _, err := io.Copy(h, io.NewSectionReader(f, offset+size-rolloutSampleBytes, rolloutSampleBytes)); err != nil {
+			return [32]byte{}
+		}
 	}
 	var sum [32]byte
 	copy(sum[:], h.Sum(nil))

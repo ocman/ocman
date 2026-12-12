@@ -5,7 +5,6 @@ import { projectRootForDirectory } from '../../lib/worktrees';
 import { isTerminalStatus } from '../../lib/sessionStatus';
 import { StatusBadge } from '../../components/StatusBadge';
 import { ShortPath, GitStatusLine } from '../../components/SessionTable';
-import { remoteLog } from '../../lib/remoteLog';
 import { ArchiveButton } from '../../components/ArchiveButton';
 import { SnoozeButton } from '../../components/SnoozeButton';
 import { SidebarRestoreButton } from './SidebarRestoreButton';
@@ -23,13 +22,11 @@ export interface SidebarSessionRowProps {
   /** Nesting depth for child sessions. */
   depth?: number;
   active: boolean;
-  activeId: string | undefined;
   /** SSE-derived status for the active row; the poll value lags it. */
   activeDisplayStatus: Session['status'];
   archiving: boolean;
   draft: boolean;
   syntheticDraft?: boolean;
-  debugMode: boolean;
   gitInfo: GitInfo | undefined;
   onNavigateToSession: (id: string, platform?: string) => void;
   onArchiveSession: (e: React.MouseEvent, session: Session) => void;
@@ -41,12 +38,10 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
   session: sib,
   depth = 0,
   active,
-  activeId,
   activeDisplayStatus,
   archiving,
   draft,
   syntheticDraft,
-  debugMode,
   gitInfo: currentGitInfo,
   onNavigateToSession,
   onArchiveSession,
@@ -95,6 +90,7 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
       flat={flat}
       className={`session-swipe-row${depth > 0 ? ' session-sidebar-item-child' : ''}`}
       onPointerEnter={active ? undefined : prefetch.onPointerEnter}
+      onPointerDown={active ? undefined : prefetch.onPointerDown}
       onRowPointerLeave={active ? undefined : prefetch.onPointerLeave}
       onBlur={active ? undefined : prefetch.onBlur}
       onFocus={(event) => {
@@ -103,13 +99,6 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
         if (!active) prefetch.onFocus();
       }}
       onClick={() => {
-        if (debugMode) {
-          remoteLog.info('[ocman:nav] sidebar click', {
-            from: activeId,
-            to: sib.id,
-            at: performance.now(),
-          });
-        }
         onNavigateToSession(sib.id, sib.platform);
       }}
       // Middle click archives the row. preventDefault on mousedown stops
@@ -123,13 +112,6 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          if (debugMode) {
-            remoteLog.info('[ocman:nav] sidebar key', {
-              from: activeId,
-              to: sib.id,
-              at: performance.now(),
-            });
-          }
           onNavigateToSession(sib.id, sib.platform);
         }
       }}

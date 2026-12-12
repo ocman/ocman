@@ -178,3 +178,60 @@ func TestListAndCloseSessionValidation(t *testing.T) {
 		t.Fatalf("CloseSession failed: %v", err)
 	}
 }
+
+func TestHistoryReaderDropsClientOnLoadFailure(t *testing.T) {
+	reader := NewHistoryReader(HistoryConfig{
+		PlatformID:  "antigravity",
+		SourceKey:   "acp:load-fail",
+		Name:        "Antigravity",
+		Options:     testOptions(t, "history"),
+		IdleTimeout: time.Minute,
+	})
+	t.Cleanup(func() { _ = reader.Close() })
+
+	if _, err := reader.HistoryInventory(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// Cancel context before LoadSession to force a LoadSession failure.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := reader.HistorySnapshot(ctx, "ses-1"); err == nil {
+		t.Fatal("expected error from cancelled HistorySnapshot")
+	}
+	reader.mu.Lock()
+	cached := reader.client
+	reader.mu.Unlock()
+	if cached != nil {
+		t.Fatal("expected failed LoadSession to drop cached client")
+	}
+}
+
+func TestHistoryReaderReapIdleIgnoresStaleGeneration(t *testing.T) {
+	reader := NewHistoryReader(HistoryConfig{
+		PlatformID:  "antigravity",
+		SourceKey:   "acp:stale-reap",
+		Name:        "Antigravity",
+		Options:     testOptions(t, "history"),
+		IdleTimeout: time.Minute,
+	})
+	t.Cleanup(func() { _ = reader.Close() })
+
+	if _, err := reader.HistoryInventory(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate an older timer firing after a newer operation rescheduled idle reaping.
+	reader.mu.Lock()
+	beforeClient := reader.client
+	reader.mu.Unlock()
+	if beforeClient == nil {
+		t.Fatal("expected active client")
+	}
+	reader.scheduleIdle()
+	reader.reapIdle(0)
+	reader.mu.Lock()
+	afterClient := reader.client
+	reader.mu.Unlock()
+	if afterClient != beforeClient {
+		t.Fatal("stale reapIdle generation killed active client")
+	}
+}

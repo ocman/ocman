@@ -24,7 +24,7 @@ func (a *acpExecution) question(ctx context.Context, req acpexec.ElicitationRequ
 	id := "que_" + uuid.NewString()
 	props := map[string]any{
 		"id": id, "sessionID": sessionID,
-		"questions": acpexec.ElicitationV1Questions(fields, "", false),
+		"questions": acpexec.ElicitationV1Questions(fields, req.Form.Message, false),
 		"tool":      map[string]any{"callID": req.ToolCallID},
 	}
 	responses := make(chan acp.UnstableCreateElicitationResponse, 1)
@@ -44,9 +44,11 @@ func (a *acpExecution) question(ctx context.Context, req acpexec.ElicitationRequ
 					return err
 				}
 				raw, _ := json.Marshal(map[string]any{"action": "accept", "content": content})
-				if err := json.Unmarshal(raw, &result); err != nil {
+				var accepted acp.UnstableCreateElicitationResponse
+				if err := json.Unmarshal(raw, &accepted); err != nil {
 					return err
 				}
+				result = accepted
 			}
 			select {
 			case responses <- result:

@@ -336,11 +336,15 @@ func normalizeToolInput(raw any, locations []acp.ToolCallLocation) map[string]an
 
 func decodeMaybeJSON(v any) any {
 	s, ok := v.(string)
-	if !ok || len(s) == 0 {
+	if !ok {
+		return v
+	}
+	trimmed := strings.TrimSpace(s)
+	if len(trimmed) < 2 || (trimmed[0] != '{' && trimmed[0] != '[' && trimmed[0] != '"') {
 		return v
 	}
 	var decoded any
-	if err := json.Unmarshal([]byte(s), &decoded); err == nil {
+	if err := json.Unmarshal([]byte(trimmed), &decoded); err == nil {
 		return decoded
 	}
 	return v

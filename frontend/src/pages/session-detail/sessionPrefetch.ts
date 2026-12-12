@@ -55,6 +55,10 @@ export function useHoverPrefetch(id: string, platform?: string) {
       void prefetchSession(id, platform);
     }, PREFETCH_DELAY_MS);
   };
+  const warmNow = () => {
+    cancel();
+    void prefetchSession(id, platform);
+  };
   useEffect(() => cancel, [cancel]);
-  return { onPointerEnter: start, onPointerLeave: cancel, onFocus: start, onBlur: cancel };
+  return { onPointerEnter: start, onPointerDown: warmNow, onPointerLeave: cancel, onFocus: start, onBlur: cancel };
 }

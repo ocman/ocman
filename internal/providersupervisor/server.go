@@ -261,9 +261,11 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 		wireError(w, 500, fmt.Errorf("streaming unsupported"))
 		return
 	}
+	_, _ = fmt.Fprint(w, ": connected\n\n")
 	flusher.Flush()
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
+	controller := http.NewResponseController(w)
 	// advance moves the lease to cursor and prunes what it no longer pins. A
 	// lease the retention cap invalidated ends the stream: the consumer may
 	// have missed pruned records and must take a new snapshot.
@@ -308,19 +310,20 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 		notify := s.changed
 		s.mu.Unlock()
 		sort.Slice(batch, func(i, j int) bool { return batch[i].Sequence < batch[j].Sequence })
-		for _, rec := range batch {
-			data, encodeErr := json.Marshal(rec.Event)
-			if encodeErr != nil {
-				return
+		if len(batch) > 0 {
+			for _, rec := range batch {
+				data, encodeErr := json.Marshal(rec.Event)
+				if encodeErr != nil {
+					return
+				}
+				// A slow browser cannot hold a spool forever or prevent draining.
+				_ = controller.SetWriteDeadline(time.Now().Add(30 * time.Second))
+				if _, err := fmt.Fprintf(w, "id: %d\ndata: %s\n\n", rec.Sequence, data); err != nil {
+					return
+				}
+				flusher.Flush()
+				after = rec.Sequence
 			}
-			// A slow browser cannot hold a spool forever or prevent draining.
-			controller := http.NewResponseController(w)
-			_ = controller.SetWriteDeadline(time.Now().Add(30 * time.Second))
-			if _, err := fmt.Fprintf(w, "id: %d\ndata: %s\n\n", rec.Sequence, data); err != nil {
-				return
-			}
-			flusher.Flush()
-			after = rec.Sequence
 			if advance(after) != nil {
 				return
 			}
