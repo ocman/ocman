@@ -23,6 +23,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/claude/provider/claudetest"
 	"github.com/ocman/ocman/internal/testutil"
+	"github.com/ocman/ocman/internal/toolpath"
 )
 
 const claudeFixtureSession = "11111111-1111-4111-8111-111111111111"
@@ -249,6 +250,23 @@ func runOcmanChild() bool {
 	return true
 }
 
+func TestStartupPreservesIsolatedPath(t *testing.T) {
+	if os.Getenv("OCMAN_TEST_CLAUDE_ADDR") != "" {
+		before := os.Getenv("PATH")
+		if err := toolpath.Ensure(); err != nil {
+			t.Fatal(err)
+		}
+		if got := os.Getenv("PATH"); got != before {
+			t.Fatalf("login shell changed startup PATH from %q to %q", before, got)
+		}
+		return
+	}
+	_, out, cmd, _ := startClaudeOcmanCmd(t, t.Name(), t.TempDir())
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("startup child: %v\n%s", err, out)
+	}
+}
+
 // startClaudeOcman runs `ocman -platforms claudecode` in a subprocess with
 // home and data under dir and only dir/bin (no opencode) on PATH.
 func startClaudeOcman(t *testing.T, test, dir string, env ...string) (string, *bytes.Buffer, func()) {
@@ -270,9 +288,13 @@ func startClaudeOcmanCmd(t *testing.T, test, dir string, env ...string) (string,
 	out := &bytes.Buffer{}
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+test+"$")
 	cmd.Stdout, cmd.Stderr = out, out
+	// A real login shell can add host tools like Homebrew's agy back to PATH
+	// during toolpath.Ensure, even with a temporary HOME.
+	shell := filepath.Join(t.TempDir(), "login-shell")
+	testutil.WriteScript(t, shell, "#!/bin/sh\nprintf '%s' \"$PATH\"\n")
 	cmd.Env = testutil.IsolatedEnv("OCMAN_TEST_CLAUDE_ADDR="+addr,
 		"PATH="+filepath.Join(dir, "bin")+":/usr/bin:/bin", "HOME="+dir, "CLAUDE_CONFIG_DIR=",
-		"XDG_DATA_HOME="+dir, "XDG_CONFIG_HOME="+dir, "XDG_STATE_HOME="+dir, "SHELL=/bin/sh",
+		"XDG_DATA_HOME="+dir, "XDG_CONFIG_HOME="+dir, "XDG_STATE_HOME="+dir, "SHELL="+shell,
 		"OCMAN_AUTH_PASSWORD=", "OPENCODE_SERVER_PASSWORD=", "OPENCODE_CONFIG=", "OPENCODE_CONFIG_DIR=", "OCMAN_RELAY_URL=", "OCMAN_PUBLIC_BASE_URL=", "WAILS_BINDINGS=", "OCMAN_TEST_MCP_ADDR=")
 	cmd.Env = append(cmd.Env, env...)
 	if err := cmd.Start(); err != nil {
