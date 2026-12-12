@@ -90,7 +90,10 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
       flat={flat}
       className={`session-swipe-row${depth > 0 ? ' session-sidebar-item-child' : ''}`}
       onPointerEnter={active ? undefined : prefetch.onPointerEnter}
-      onPointerDown={active ? undefined : prefetch.onPointerDown}
+      onPointerDown={(e) => {
+        swipe.onPointerDown?.(e);
+        if (!active) prefetch.onPointerDown();
+      }}
       onRowPointerLeave={active ? undefined : prefetch.onPointerLeave}
       onBlur={active ? undefined : prefetch.onBlur}
       onFocus={(event) => {
