@@ -133,6 +133,18 @@ exit 2
 		t.Fatalf("start = %+v", started)
 	}
 	path := base + "/api/session/" + started.SessionID
+	waitRunningCount := func(want int) {
+		t.Helper()
+		eventually(t, fmt.Sprintf("Antigravity running count %d", want), func() bool {
+			resp, err := client.Get(base + "/api/sessions?view=running-count")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			var result struct{ Count int }
+			return resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&result) == nil && result.Count == want
+		})
+	}
 	finishTurn := func(n int, want ...string) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
@@ -177,6 +189,7 @@ exit 2
 		}) {
 			t.Fatalf("turn %d did not stream %q: %v\nRecent events:\n%s", n, reply, scan.Err(), strings.Join(recent, "\n"))
 		}
+		waitRunningCount(1)
 		active, err := client.Get(path + "?platform=antigravity")
 		if err != nil {
 			t.Fatal(err)
@@ -209,6 +222,7 @@ exit 2
 			texts = partTexts(detail)
 			return detail.Session.Status == db.StatusDone && slices.Contains(texts, reply)
 		})
+		waitRunningCount(0)
 		if detail.Session.ID != started.SessionID || len(detail.Messages) != len(want) || !slices.Equal(texts, want) {
 			t.Fatalf("turn %d history = session %q, %d messages, %q, want %q", n, detail.Session.ID, len(detail.Messages), texts, want)
 		}

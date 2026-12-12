@@ -74,6 +74,9 @@ func TestEventStreamAttachesSupervisorForManagedSessions(t *testing.T) {
 	bindTestConversation(t, p)
 	p.runtime.slot.Wait() // startup recovery ran before the supervisor was recorded
 	registerEventSupervisor(t, p)
+	if p.CachedSessionAvailable() || len(p.CachedSessionObservations()) != 0 {
+		t.Fatal("sidebar reported a live supervisor before attachment")
+	}
 	if p.current() != nil {
 		t.Fatal("supervisor attached before the stream opened")
 	}
@@ -83,6 +86,9 @@ func TestEventStreamAttachesSupervisorForManagedSessions(t *testing.T) {
 	}
 	if p.current() == nil || !strings.Contains(out.String(), managedID) {
 		t.Fatalf("managed stream did not reach the supervisor: %q", out.String())
+	}
+	if !p.CachedSessionAvailable() || p.CachedSessionObservations() == nil {
+		t.Fatal("sidebar cache unavailable after supervisor attachment")
 	}
 }
 
