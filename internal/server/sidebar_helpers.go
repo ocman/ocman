@@ -1,0 +1,126 @@
+package server
+
+import (
+	"context"
+	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/forge"
+	"github.com/ocman/ocman/internal/git"
+	"github.com/ocman/ocman/internal/hostsvc"
+	"github.com/ocman/ocman/internal/idleprojects"
+	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/projectsmod"
+	"github.com/ocman/ocman/internal/sidebar"
+	"github.com/ocman/ocman/internal/state"
+	log "github.com/sirupsen/logrus"
+	"net/http"
+	"path/filepath"
+	"strconv"
+	"time"
+)
+
+func (s *Server) sidebarUpstreams(owner, dir string) ([]forge.Remote, bool) {
+	if _, connected := s.router().LookupRemote(owner); !connected || s.remotes == nil {
+		return nil, false
+	}
+	return s.remotes.CachedForgeRemotes(owner, filepath.Clean(dir), state.ProjectRootForDirectory(filepath.Clean(dir)))
+}
+
+func (s *Server) persistSidebarBranches(ctx context.Context, owner string, infos map[string]git.Info, observedAt int64) {
+	if owner != "local" || s.historyAnalytics == nil || s.historyAnalytics.Store == nil {
+		return
+	}
+	// A cache write must not queue a Git-info response behind ingestion.
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
+	defer cancel()
+	for directory, info := range infos {
+		if err := s.historyAnalytics.Store.SetSidebarBranch(ctx, s.historyOwner, directory, info.Branch, observedAt); err != nil {
+			log.WithError(err).Debug("saving sidebar branch observation")
+			return
+		}
+	}
+}
+
+// Remote execution observations belong to their owner. Display flags belong to
+// the hub where the user viewed, pinned, snoozed or archived that remote row.
+func applyRemoteSidebarFlags(rows []db.Session, flags state.SidebarFlags, durablePlatform ...string) {
+	for i := range rows {
+		row := &rows[i]
+		key := state.Key{Platform: row.Platform, SessionID: row.ID}
+		if len(durablePlatform) > 0 {
+			key.Platform = durablePlatform[0]
+		}
+		seen, known := flags.Seen[key]
+		row.SeenTimeUpdated = seen.TimeUpdated
+		row.PinnedAt = flags.Pinned[key]
+		row.SnoozedUntil = flags.Snoozed[key]
+		at, archived := flags.Archived[key]
+		sidebar.ApplyFlags(row, sidebar.Flags{Seen: known, SeenInterrupted: seen.Interrupted, Archived: archived, ArchivedAt: at, Mode: flags.Mode,
+			ProjectArchivedAt: flags.Projects[projectsmod.ArchiveKey(row.RemoteID, row.Directory)]})
+	}
+}
+
+func (s *Server) enrichSidebarCreators(ctx context.Context, rows []db.Session) error {
+	if s.stateDB == nil || len(rows) == 0 {
+		return nil
+	}
+	keys := make([]state.Key, len(rows))
+	for i, row := range rows {
+		keys[i] = state.Key{Platform: row.Platform, SessionID: row.ID}
+	}
+	creators, err := s.stateDB.SessionCreators(ctx, keys)
+	if err != nil {
+		return err
+	}
+	for i := range rows {
+		if creator, ok := creators[keys[i]]; ok {
+			rows[i].Creator = &db.SessionCreator{
+				Platform: creator.CreatorPlatform, SessionID: creator.CreatorSessionID, CreatedAt: creator.CreatedAt,
+			}
+		}
+	}
+	return nil
+}
+
+// Short frame because it is also a lease. An open but silent stream must not
+// keep showing a stale badge for 40 seconds until the global watchdog notices.
+func (s *Server) writeNavBadgeRevision(w http.ResponseWriter, rc *http.ResponseController) error {
+	if s.stateDB == nil {
+		return nil
+	}
+	revision, demanded := s.pluginsModule().NavBadgeRevision()
+	if !demanded {
+		return nil
+	}
+	frame := strconv.AppendUint([]byte("event: b\ndata: "), revision, 10)
+	return writeSSE(w, rc, append(frame, '\n', '\n'))
+}
+
+func (s *Server) idleProjectsModule() *idleprojects.Module {
+	return s.idleProjects.get(func() *idleprojects.Module {
+		if s.stateDB == nil {
+			return nil
+		}
+		return idleprojects.New(idleprojects.Deps{Store: s.stateDB, Targets: s.idleProjectTargets})
+	})
+}
+
+func (s *Server) idleProjectTargets() []idleprojects.Target {
+	if s.registry == nil {
+		return nil
+	}
+	var targets []idleprojects.Target
+	for _, platform := range s.registry.Platforms() {
+		runtime, _ := platform.(hostsvc.IdleProjectRuntime)
+		if provider, ok := platform.(hostsvc.PlatformServiceProvider); ok {
+			runtime = provider.HostServices().Idle
+		}
+		// The sweep derives candidates from the compact local projection, so a
+		// runtime without one (e.g. an unowned transport under test) is never
+		// a culling target.
+		if _, projected := platform.(platforms.SidebarReader); runtime == nil || !projected {
+			continue
+		}
+		targets = append(targets, idleprojects.Target{Platform: platform, Runtime: runtime})
+	}
+	return targets
+}

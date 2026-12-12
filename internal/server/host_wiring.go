@@ -163,27 +163,12 @@ func managedStoreOrNil(db *state.DB) hostlocal.ManagedStore {
 }
 
 func (m managedStore) Upsert(ctx context.Context, repoRoot string, inst hostlocal.ManagedInstance) error {
-	return m.db.UpsertManagedOpencode(ctx, repoRoot, state.ManagedInstance{
-		Endpoint:   inst.Endpoint,
-		Kind:       inst.Kind,
-		RuntimeID:  inst.RuntimeID,
-		PID:        inst.PID,
-		LaunchedAt: inst.LaunchedAt,
-	}, inst.LaunchedAt)
+	return m.db.UpsertManagedOpencode(ctx, repoRoot, state.ManagedInstance(inst), inst.LaunchedAt)
 }
 
 func (m managedStore) Get(ctx context.Context, repoRoot string) (hostlocal.ManagedInstance, bool, error) {
 	mi, ok, err := m.db.GetManagedOpencode(ctx, repoRoot)
-	if err != nil || !ok {
-		return hostlocal.ManagedInstance{}, ok, err
-	}
-	return hostlocal.ManagedInstance{
-		Endpoint:   mi.Endpoint,
-		Kind:       mi.Kind,
-		RuntimeID:  mi.RuntimeID,
-		PID:        mi.PID,
-		LaunchedAt: mi.LaunchedAt,
-	}, true, nil
+	return hostlocal.ManagedInstance(mi), ok, err
 }
 
 func (m managedStore) Delete(ctx context.Context, repoRoot string) error {
@@ -197,7 +182,7 @@ func (m managedStore) List(ctx context.Context) (map[string]hostlocal.ManagedIns
 	}
 	out := make(map[string]hostlocal.ManagedInstance, len(instances))
 	for root, inst := range instances {
-		out[root] = hostlocal.ManagedInstance{Endpoint: inst.Endpoint, Kind: inst.Kind, RuntimeID: inst.RuntimeID, PID: inst.PID, LaunchedAt: inst.LaunchedAt}
+		out[root] = hostlocal.ManagedInstance(inst)
 	}
 	return out, nil
 }
