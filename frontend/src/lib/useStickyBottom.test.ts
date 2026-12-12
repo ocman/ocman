@@ -253,11 +253,22 @@ describe('useStickyBottom — rAF coalescing', () => {
       expect(fv.scrollToCalls).toBe(1);
   });
 
-  it('keeps a slow upward scroll in place as the reply grows', () => {
-    const fv = makeFakeViewport({ scrollTop: 1000, scrollHeight: 2000 });
+  it.each([
+    [1000, 'wheel'], [950, 'wheel'], [950, 'touch'],
+  ] as const)('keeps a slow upward scroll in place after following from %i with %s', (scrollTop, input) => {
+    const fv = makeFakeViewport({ scrollTop, scrollHeight: 2000 });
     setupHook(fv);
+    // The browser can combine the automatic scroll and wheel movement into one event.
+    resizeCbs[0]?.();
+    vi.advanceTimersByTime(20);
+    expect(fv.el.scrollTop).toBe(1000);
     act(() => {
-      fv.el.dispatchEvent(new WheelEvent('wheel', { deltaY: -1 }));
+      if (input === 'touch') {
+        fv.el.dispatchEvent(new TouchEvent('touchstart', { touches: [{ clientY: 10 } as Touch] }));
+        fv.el.dispatchEvent(new TouchEvent('touchmove', { touches: [{ clientY: 11 } as Touch] }));
+      } else {
+        fv.el.dispatchEvent(new WheelEvent('wheel', { deltaY: -1 }));
+      }
       fv.setScrollTop(999);
       fv.el.dispatchEvent(new Event('scroll'));
       fv.setScrollHeight(2020);

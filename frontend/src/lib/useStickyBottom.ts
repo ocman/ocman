@@ -183,6 +183,8 @@ export function useStickyBottom(
     };
 
     const disengage = () => {
+      // An automatic scroll may have moved the viewport before its event arrives.
+      lastTop = el.scrollTop;
       const { nextSticky } = decideStickyAction({ kind: 'gesture' });
       stickyRef.current = nextSticky;
     };
