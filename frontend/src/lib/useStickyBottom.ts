@@ -59,7 +59,7 @@ interface UseStickyBottomOptions {
  *   - On DOM growth: scroll to the bottom iff still engaged. No
  *     geometry is read, so a shrink above the fold or growth below it
  *     can no longer be mistaken for intent.
- *   - On the offset landing back inside the near-bottom band: re-engage
+ *   - On scrolling back down into the near-bottom band: re-engage
  *     without scrolling (the user is already where they want to be).
  *
  * The viewport's own `autoScroll` is disabled by the caller (its 1px
@@ -127,7 +127,9 @@ export function useStickyBottom(
     // blindly assuming the user starts at the bottom. If the hook mounts
     // while the user is far up (e.g. an already-scrolled conversation), we
     // must not drag them back down on the first content event.
-    stickyRef.current = !startDetached && isNearBottom(metrics(), threshold);
+    const initial = metrics();
+    let lastTop = initial.scrollTop;
+    stickyRef.current = !startDetached && isNearBottom(initial, threshold);
 
     // Follow-the-tail scroll. Distinct from the exported `scrollToBottom`
     // above: this one is the automatic path and must not touch sticky
@@ -142,13 +144,16 @@ export function useStickyBottom(
 
     const onScroll = () => {
       const m = metrics();
+      // Small upward steps can stay inside the near-bottom band for many frames.
+      const movingDown = m.scrollTop > lastTop;
+      lastTop = m.scrollTop;
       // A scroll event has no source: browser anchoring, content shrinking,
       // focus, and user input all produce the same event. Only an explicit
       // upward gesture may leave follow mode; landing at the tail re-arms it.
       // The jump's own scroll event is not a request to resume following.
       if (m.scrollTop !== historyLandingTop.current) {
         historyLandingTop.current = null;
-        if (isNearBottom(m, threshold)) stickyRef.current = true;
+        if (movingDown && isNearBottom(m, threshold)) stickyRef.current = true;
       }
       const distance = distanceFromBottom(m);
       setShowScrollToBottom((visible) => nextPillVisible(visible, distance));

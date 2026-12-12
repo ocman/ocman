@@ -253,6 +253,29 @@ describe('useStickyBottom — rAF coalescing', () => {
       expect(fv.scrollToCalls).toBe(1);
   });
 
+  it('keeps a slow upward scroll in place as the reply grows', () => {
+    const fv = makeFakeViewport({ scrollTop: 1000, scrollHeight: 2000 });
+    setupHook(fv);
+    act(() => {
+      fv.el.dispatchEvent(new WheelEvent('wheel', { deltaY: -1 }));
+      fv.setScrollTop(999);
+      fv.el.dispatchEvent(new Event('scroll'));
+      fv.setScrollHeight(2020);
+      resizeCbs[0]?.();
+      vi.advanceTimersByTime(20);
+    });
+    expect(fv.el.scrollTop).toBe(999);
+
+    act(() => {
+      fv.setScrollTop(1020);
+      fv.el.dispatchEvent(new Event('scroll'));
+      fv.setScrollHeight(2040);
+      resizeCbs[0]?.();
+      vi.advanceTimersByTime(20);
+    });
+    expect(fv.el.scrollTop).toBe(1040);
+  });
+
   it('ignores gestures from an excluded subtree, so typing does not stop the follow', () => {
     // The composer renders inside the scroll container, so a pointerdown
     // on the textarea bubbles up to the viewport. Treating that as
