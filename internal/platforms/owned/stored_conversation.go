@@ -149,16 +149,15 @@ func (a *Adapter) overlayStoredObservation(ctx context.Context, row *db.Session,
 	if live != nil {
 		row.ResetsAt = live.ResetsAt
 	}
-	// A current source can adopt an idle external session on first send. Lack
-	// of a running observation must not make that historical session read-only.
+	// Per-session access can distinguish launchable and read-only history
+	// even before a supervisor attaches and populates its cache.
 	connected := a.unavailable == nil
-	if source, ok := a.native.(platforms.CachedSessionAvailability); ok {
-		connected = connected && source.CachedSessionAvailable()
-	}
 	if source, ok := a.native.(platforms.SessionAccessReader); ok && connected {
 		access, err := source.SessionAccess(ctx, native.(string))
 		connected = err == nil && access == platforms.SessionWritable
 		row.ReadOnly = err == nil && access == platforms.SessionReadOnly
+	} else if source, ok := a.native.(platforms.CachedSessionAvailability); ok && connected {
+		connected = source.CachedSessionAvailable()
 	}
 	platforms.OverlaySessionObservation(row, live, connected)
 }

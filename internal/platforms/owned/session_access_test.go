@@ -15,6 +15,12 @@ type sessionAccessNative struct {
 	asked  []string
 }
 
+type coldAccessNative struct{ *sessionAccessNative }
+
+func (*coldAccessNative) CachedSessionAvailable() bool { return false }
+
+func (*coldAccessNative) CachedSessionObservations() map[string]platforms.LiveState { return nil }
+
 func (n *sessionAccessNative) SessionAccess(_ context.Context, id string) (platforms.SessionAccess, error) {
 	n.asked = append(n.asked, id)
 	return n.access, n.err
@@ -26,7 +32,10 @@ func TestConversationReportsSessionAccess(t *testing.T) {
 		access         platforms.SessionAccess
 		err            error
 		live, readOnly bool
+		cold           bool
 	}{
+		{name: "managed before attachment", cold: true, access: platforms.SessionWritable, live: true},
+		{name: "standalone before attachment", cold: true, access: platforms.SessionReadOnly, readOnly: true},
 		{name: "writable", access: platforms.SessionWritable, live: true},
 		{name: "unavailable", access: platforms.SessionUnavailable},
 		{name: "read-only", access: platforms.SessionReadOnly, readOnly: true},
@@ -36,6 +45,9 @@ func TestConversationReportsSessionAccess(t *testing.T) {
 			a, p, id := storedFixture(t)
 			native := &sessionAccessNative{nativePlatform: p, access: tc.access, err: tc.err}
 			a.native = native
+			if tc.cold {
+				a.native = &coldAccessNative{native}
+			}
 			detail, err := a.Session(t.Context(), id, 10, 0)
 			if err != nil || detail.Session == nil {
 				t.Fatalf("detail: %+v %v", detail, err)
