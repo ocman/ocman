@@ -252,9 +252,15 @@ func runOcmanChild() bool {
 
 func TestStartupPreservesIsolatedPath(t *testing.T) {
 	if os.Getenv("OCMAN_TEST_CLAUDE_ADDR") != "" {
+		// A host login shell may happen to leave PATH unchanged.
+		marker := filepath.Join(t.TempDir(), "shell-called")
+		t.Setenv("OCMAN_TEST_SHELL_MARKER", marker)
 		before := os.Getenv("PATH")
 		if err := toolpath.Ensure(); err != nil {
 			t.Fatal(err)
+		}
+		if _, err := os.Stat(marker); err != nil {
+			t.Fatalf("isolated login shell did not run: %v", err)
 		}
 		if got := os.Getenv("PATH"); got != before {
 			t.Fatalf("login shell changed startup PATH from %q to %q", before, got)
@@ -291,10 +297,15 @@ func startClaudeOcmanCmd(t *testing.T, test, dir string, env ...string) (string,
 	// A real login shell can add host tools like Homebrew's agy back to PATH
 	// during toolpath.Ensure, even with a temporary HOME.
 	shell := filepath.Join(t.TempDir(), "login-shell")
-	testutil.WriteScript(t, shell, "#!/bin/sh\nprintf '%s' \"$PATH\"\n")
+	testutil.WriteScript(t, shell, `#!/bin/sh
+if [ -n "$OCMAN_TEST_SHELL_MARKER" ]; then
+    : > "$OCMAN_TEST_SHELL_MARKER"
+fi
+printf '%s' "$PATH"
+`)
 	cmd.Env = testutil.IsolatedEnv("OCMAN_TEST_CLAUDE_ADDR="+addr,
 		"PATH="+filepath.Join(dir, "bin")+":/usr/bin:/bin", "HOME="+dir, "CLAUDE_CONFIG_DIR=",
-		"XDG_DATA_HOME="+dir, "XDG_CONFIG_HOME="+dir, "XDG_STATE_HOME="+dir, "SHELL="+shell,
+		"XDG_DATA_HOME="+dir, "XDG_CONFIG_HOME="+dir, "XDG_STATE_HOME="+dir, "SHELL="+shell, "OCMAN_TEST_SHELL_MARKER=",
 		"OCMAN_AUTH_PASSWORD=", "OPENCODE_SERVER_PASSWORD=", "OPENCODE_CONFIG=", "OPENCODE_CONFIG_DIR=", "OCMAN_RELAY_URL=", "OCMAN_PUBLIC_BASE_URL=", "WAILS_BINDINGS=", "OCMAN_TEST_MCP_ADDR=")
 	cmd.Env = append(cmd.Env, env...)
 	if err := cmd.Start(); err != nil {
