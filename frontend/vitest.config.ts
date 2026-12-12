@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
+import { partitionTestFiles, vitestMaxWorkers } from './test/vitestProjects.ts';
 import { workerExecArgv } from './test/workerExecArgv.ts';
 
 // Vitest runs the unit-test suite (Zustand stores, pure helpers, small
@@ -24,20 +25,37 @@ const compiledInTests = [
   /\/src\/components\/Plugin(Configuration|Settings|SettingsCard)\.tsx$/,
 ];
 
+const excludedDirs = new Set([
+  'node_modules',
+  'dist',
+  'coverage',
+  'e2e',
+  'e2e-docs', // Hugo-only Playwright suite, never unit tests.
+  'component-e2e', // Isolated Playwright UI reviews, never unit tests.
+  'perf', // Playwright interaction bench (`pnpm perf`).
+]);
+
+const { nodeShared, jsdomShared, isolated } = partitionTestFiles(import.meta.dirname, excludedDirs);
+const maxWorkers = vitestMaxWorkers(process.env);
+
 export default defineConfig({
   plugins: [
     react(),
-    babel({ presets: [reactCompilerPreset({ sources: (file) => compiledInTests.some((re) => re.test(file)) })] }),
+    babel({
+      include: compiledInTests,
+      presets: [reactCompilerPreset({ sources: (file) => compiledInTests.some((re) => re.test(file)) })],
+    }),
   ],
   // The plugin UI contract tests read the published packages in ../sdk.
   server: { fs: { allow: ['.', '../sdk'] } },
   test: {
     environment: 'node',
-    // Worker threads instead of forked processes: same isolation per
-    // file, ~15% less CPU for the suite (matters on the shared CI
-    // runner). `isolate: false` would cut CPU ~3x more but 57 tests
-    // rely on fresh module state per file.
+    // Worker threads instead of forked processes: lower CPU on shared CI
+    // runners. Tests without module mocks or global stubs share workers in
+    // environment-grouped projects (`isolate: false`) so jsdom and setup
+    // imports are reused instead of re-evaluated per file.
     pool: 'threads',
+    ...(maxWorkers !== undefined ? { maxWorkers } : {}),
     setupFiles: ['./vitest.setup.ts'],
     // Node 25 ships a global `localStorage` that is unusable without
     // `--localstorage-file`, warns on first access, and shadows jsdom's
@@ -53,6 +71,35 @@ export default defineConfig({
       'e2e-docs/**', // Hugo-only Playwright suite, never unit tests.
       'component-e2e/**', // Isolated Playwright UI reviews, never unit tests.
       'perf/**', // Playwright interaction bench (`pnpm perf`).
+    ],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'node-shared',
+          environment: 'node',
+          isolate: false,
+          include: nodeShared,
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'jsdom-shared',
+          environment: 'jsdom',
+          isolate: false,
+          include: jsdomShared,
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'isolated',
+          environment: 'node',
+          isolate: true,
+          include: isolated,
+        },
+      },
     ],
     coverage: {
       // @vitest/coverage-v8 is a devDependency. The CI coverage

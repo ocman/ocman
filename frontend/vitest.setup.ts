@@ -1,13 +1,14 @@
 // Shared state isolation applies to both Node and jsdom tests. Only jsdom
 // tests load DOM matchers and React Testing Library.
 import './test/broadcastChannel';
-import 'fake-indexeddb/auto';
-import { IDBFactory } from 'fake-indexeddb';
+import { installLazyIndexedDb } from './test/lazyIndexedDb';
 import { closeDraftDbForTests } from './src/lib/draftDb';
 import { queryClient } from './src/lib/queryClient';
 import defaultKeybindings from '../internal/keybindings/defaults.json';
 
 import { afterEach, beforeEach } from 'vitest';
+
+const lazyIndexedDb = installLazyIndexedDb();
 
 // Component tests start with the same catalog the backend serves. Loader tests
 // remove this cached value to exercise real pending/error/request behavior.
@@ -41,5 +42,5 @@ afterEach(() => {
   closeDraftDbForTests();
   // The app-wide session cache (lib/sessionsCache) starts empty per test.
   queryClient.clear();
-  globalThis.indexedDB = new IDBFactory();
+  lazyIndexedDb.reset();
 });
