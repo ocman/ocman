@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
-import { partitionTestFiles, shouldPartitionProjects, vitestMaxWorkers } from './test/vitestProjects.ts';
+import { vitestMaxWorkers } from './test/vitestMaxWorkers.ts';
 import { workerExecArgv } from './test/workerExecArgv.ts';
 
 // Vitest runs the unit-test suite (Zustand stores, pure helpers, small
@@ -25,19 +25,6 @@ const compiledInTests = [
   /\/src\/components\/Plugin(Configuration|Settings|SettingsCard)\.tsx$/,
 ];
 
-const excludedDirs = new Set([
-  'node_modules',
-  'dist',
-  'coverage',
-  'e2e',
-  'e2e-docs', // Hugo-only Playwright suite, never unit tests.
-  'component-e2e', // Isolated Playwright UI reviews, never unit tests.
-  'perf', // Playwright interaction bench (`pnpm perf`).
-]);
-
-const partitioned = shouldPartitionProjects(process.env)
-  ? partitionTestFiles(import.meta.dirname, excludedDirs)
-  : undefined;
 const maxWorkers = vitestMaxWorkers(process.env);
 
 export default defineConfig({
@@ -52,10 +39,10 @@ export default defineConfig({
   server: { fs: { allow: ['.', '../sdk'] } },
   test: {
     environment: 'node',
-    // Worker threads instead of forked processes: lower CPU on shared CI
-    // runners. Tests without module mocks or global stubs share workers in
-    // environment-grouped projects (`isolate: false`) so jsdom and setup
-    // imports are reused instead of re-evaluated per file.
+    // Worker threads instead of forked processes: same isolation per
+    // file, lower CPU for the suite (matters on the shared CI runner).
+    // Capped in CI via vitestMaxWorkers so Vitest does not oversubscribe
+    // runners shared with Go and Playwright jobs.
     pool: 'threads',
     ...(maxWorkers !== undefined ? { maxWorkers } : {}),
     setupFiles: ['./vitest.setup.ts'],
@@ -74,39 +61,6 @@ export default defineConfig({
       'component-e2e/**', // Isolated Playwright UI reviews, never unit tests.
       'perf/**', // Playwright interaction bench (`pnpm perf`).
     ],
-    ...(partitioned
-      ? {
-          projects: [
-            {
-              extends: true,
-              test: {
-                name: 'node-shared',
-                environment: 'node',
-                isolate: false,
-                include: partitioned.nodeShared,
-              },
-            },
-            {
-              extends: true,
-              test: {
-                name: 'jsdom-shared',
-                environment: 'jsdom',
-                isolate: false,
-                include: partitioned.jsdomShared,
-              },
-            },
-            {
-              extends: true,
-              test: {
-                name: 'isolated',
-                environment: 'node',
-                isolate: true,
-                include: partitioned.isolated,
-              },
-            },
-          ],
-        }
-      : {}),
     coverage: {
       // @vitest/coverage-v8 is a devDependency. The CI coverage
       // ratchet (spec/ci-coverage-ratchet) reads total.lines.pct from

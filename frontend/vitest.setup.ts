@@ -38,9 +38,6 @@ if (!('ResizeObserver' in globalThis)) {
 // Keep DOM cleanup before shared state resets so unmount effects finish first.
 afterEach(() => {
   cleanup?.();
-  // Remove any DOM nodes appended directly to document.body outside RTL so
-  // shared jsdom workers cannot leak focusable elements into later tests.
-  if (typeof document !== 'undefined') document.body.innerHTML = '';
   // Each test gets an empty draft database; module memory is reset by the tests that use it.
   closeDraftDbForTests();
   // The app-wide session cache (lib/sessionsCache) starts empty per test.
