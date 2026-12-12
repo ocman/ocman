@@ -106,59 +106,44 @@ const FactoryTransferPendingReason = "Transferring to the issue tracker"
 // RecordFactoryIssueTransfer stores the created tracker issue on the pending
 // receipt. It fails when the reservation was cancelled meanwhile.
 func (d *DB) RecordFactoryIssueTransfer(ctx context.Context, epicID, issueID, claim, url string) error {
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
+	return d.withTx(ctx, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `UPDATE factory_external_mapping SET external_id = ? WHERE system = ? AND external_kind = ? AND entity_kind = 'issue' AND entity_id = ? AND external_id = ?`, url, factoryTransferSystem, factoryTransferKind, issueID, claim)
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			return errors.New("the transfer was cancelled before its tracker issue was recorded")
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE factory_issue SET outcome_reason = ? WHERE id = ? AND epic_id = ? AND status = 'deferred'`, FactoryTransferRecordedReason+url, issueID, epicID)
 		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	result, err := tx.ExecContext(ctx, `UPDATE factory_external_mapping SET external_id = ? WHERE system = ? AND external_kind = ? AND entity_kind = 'issue' AND entity_id = ? AND external_id = ?`, url, factoryTransferSystem, factoryTransferKind, issueID, claim)
-	if err != nil {
-		return err
-	}
-	if n, err := result.RowsAffected(); err != nil || n != 1 {
-		return errors.New("the transfer was cancelled before its tracker issue was recorded")
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_issue SET outcome_reason = ? WHERE id = ? AND epic_id = ? AND status = 'deferred'`, FactoryTransferRecordedReason+url, issueID, epicID); err != nil {
-		return err
-	}
-	return tx.Commit()
+	})
 }
 
 // ReleaseFactoryIssueTransfer undoes a pending reservation: after a failed
 // tracker call, or when the user cancels an in-flight or uncertain transfer.
 // An empty claim releases whatever reservation is pending (the user's cancel).
 func (d *DB) ReleaseFactoryIssueTransfer(ctx context.Context, epicID, issueID, claim string) error {
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	result, err := tx.ExecContext(ctx, `DELETE FROM factory_external_mapping WHERE system = ? AND external_kind = ? AND entity_kind = 'issue' AND entity_id = ? AND substr(external_id, 1, length(?)) = ? AND (? = '' OR external_id = ?)
-		AND EXISTS (SELECT 1 FROM factory_issue WHERE id = ? AND epic_id = ?)`, factoryTransferSystem, factoryTransferKind, issueID, factoryTransferPending, factoryTransferPending, claim, claim, issueID, epicID)
-	if err != nil {
-		return err
-	}
-	if n, _ := result.RowsAffected(); n == 1 {
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_issue SET status = 'open', outcome_reason = '' WHERE id = ? AND epic_id = ? AND status = 'deferred'`, issueID, epicID); err != nil {
+	return d.withTx(ctx, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `DELETE FROM factory_external_mapping WHERE system = ? AND external_kind = ? AND entity_kind = 'issue' AND entity_id = ? AND substr(external_id, 1, length(?)) = ? AND (? = '' OR external_id = ?)
+			AND EXISTS (SELECT 1 FROM factory_issue WHERE id = ? AND epic_id = ?)`, factoryTransferSystem, factoryTransferKind, issueID, factoryTransferPending, factoryTransferPending, claim, claim, issueID, epicID)
+		if err != nil {
 			return err
 		}
-	}
-	return tx.Commit()
+		if n, _ := result.RowsAffected(); n == 1 {
+			_, err = tx.ExecContext(ctx, `UPDATE factory_issue SET status = 'open', outcome_reason = '' WHERE id = ? AND epic_id = ? AND status = 'deferred'`, issueID, epicID)
+			return err
+		}
+		return nil
+	})
 }
 
 // CompleteFactoryIssueTransfer links the tracker issue and removes the ticket
 // in one transaction.
 func (d *DB) CompleteFactoryIssueTransfer(ctx context.Context, epicID, issueID, url string, at time.Time) error {
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_issue_comment (issue_id, actor, body, created_at) VALUES (?, 'user', ?, ?)`, issueID, "Transferred to "+url, at.UnixMilli()); err != nil {
-		return err
-	}
-	if err := mutateFactoryGraphTx(ctx, tx, model.GraphMutation{Action: "delete", EpicID: epicID, IssueID: issueID, Actor: "user"}, false); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return d.withTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_issue_comment (issue_id, actor, body, created_at) VALUES (?, 'user', ?, ?)`, issueID, "Transferred to "+url, at.UnixMilli()); err != nil {
+			return err
+		}
+		return mutateFactoryGraphTx(ctx, tx, model.GraphMutation{Action: "delete", EpicID: epicID, IssueID: issueID, Actor: "user"}, false)
+	})
 }

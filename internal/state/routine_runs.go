@@ -130,37 +130,15 @@ func (d *DB) LatestRoutineRuns(ctx context.Context) (map[string]RoutineRun, erro
 }
 
 func (d *DB) queryRoutineRuns(ctx context.Context, query string, args ...any) ([]RoutineRun, error) {
-	rows, err := d.db.QueryContext(ctx, query, args...)
+	runs, err := queryAll(ctx, d.db, scanRoutineRun, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("listing routine runs: %w", err)
 	}
-	defer rows.Close()
-	var runs []RoutineRun
-	for rows.Next() {
-		run, err := scanRoutineRun(rows)
-		if err != nil {
-			return nil, fmt.Errorf("scanning routine run: %w", err)
-		}
-		runs = append(runs, run)
-	}
-	return runs, rows.Err()
+	return runs, nil
 }
 
 func (d *DB) ListRunningRoutineRuns(ctx context.Context) ([]RoutineRun, error) {
-	rows, err := d.db.QueryContext(ctx, `SELECT `+routineRunColumns+` FROM routine_run WHERE state = 'running' ORDER BY created_at, id`)
-	if err != nil {
-		return nil, fmt.Errorf("listing running routine runs: %w", err)
-	}
-	defer rows.Close()
-	var runs []RoutineRun
-	for rows.Next() {
-		run, err := scanRoutineRun(rows)
-		if err != nil {
-			return nil, fmt.Errorf("scanning running routine run: %w", err)
-		}
-		runs = append(runs, run)
-	}
-	return runs, rows.Err()
+	return d.queryRoutineRuns(ctx, `SELECT `+routineRunColumns+` FROM routine_run WHERE state = 'running' ORDER BY created_at, id`)
 }
 
 // RoutineSessions maps each session a routine launched to its routine ID.
@@ -235,52 +213,40 @@ func (d *DB) RoutineSessionsFor(ctx context.Context, keys []Key) (map[Key]string
 }
 
 func (d *DB) scanRoutineSessions(ctx context.Context, query string, args ...any) (map[Key]string, error) {
-	rows, err := d.db.QueryContext(ctx, query, args...)
+	sessions, err := queryMap(ctx, d.db, func(s rowScanner) (Key, string, error) {
+		var key Key
+		var routineID string
+		return key, routineID, s.Scan(&key.Platform, &key.SessionID, &routineID)
+	}, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("listing routine sessions: %w", err)
 	}
-	defer rows.Close()
-	sessions := make(map[Key]string)
-	for rows.Next() {
-		var key Key
-		var routineID string
-		if err := rows.Scan(&key.Platform, &key.SessionID, &routineID); err != nil {
-			return nil, fmt.Errorf("scanning routine session: %w", err)
-		}
-		sessions[key] = routineID
-	}
-	return sessions, rows.Err()
+	return sessions, nil
 }
 
 func (d *DB) LinkRoutineRun(ctx context.Context, id, platform, sessionID string, startedAt int64, bindRoutine bool) error {
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("beginning routine run link: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if bindRoutine {
-		if _, err := tx.ExecContext(ctx, `UPDATE routine SET session_id = ? WHERE id = (
-			SELECT routine_id FROM routine_run WHERE id = ? AND session_mode = 'reuse' AND target_session_id = ''
-		) AND directory = (SELECT directory FROM routine_run WHERE id = ?) AND remote_id = (SELECT remote_id FROM routine_run WHERE id = ?)
-		AND session_mode = 'reuse' AND session_id = ''`, sessionID, id, id, id); err != nil {
-			return fmt.Errorf("binding routine session: %w", err)
+	return d.withTx(ctx, func(tx *sql.Tx) error {
+		if bindRoutine {
+			if _, err := tx.ExecContext(ctx, `UPDATE routine SET session_id = ? WHERE id = (
+				SELECT routine_id FROM routine_run WHERE id = ? AND session_mode = 'reuse' AND target_session_id = ''
+			) AND directory = (SELECT directory FROM routine_run WHERE id = ?) AND remote_id = (SELECT remote_id FROM routine_run WHERE id = ?)
+			AND session_mode = 'reuse' AND session_id = ''`, sessionID, id, id, id); err != nil {
+				return fmt.Errorf("binding routine session: %w", err)
+			}
 		}
-	}
-	result, err := tx.ExecContext(ctx, `UPDATE routine_run SET platform = ?, session_id = ?, started_at = ? WHERE id = ? AND state = 'running'`, platform, sessionID, startedAt, id)
-	if err != nil {
-		return fmt.Errorf("linking routine run: %w", err)
-	}
-	changed, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if changed == 0 {
-		return ErrRoutineRunNotFound
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("committing routine run link: %w", err)
-	}
-	return nil
+		result, err := tx.ExecContext(ctx, `UPDATE routine_run SET platform = ?, session_id = ?, started_at = ? WHERE id = ? AND state = 'running'`, platform, sessionID, startedAt, id)
+		if err != nil {
+			return fmt.Errorf("linking routine run: %w", err)
+		}
+		changed, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if changed == 0 {
+			return ErrRoutineRunNotFound
+		}
+		return nil
+	})
 }
 
 // FinishRoutineRun settles a claimed occurrence and advances its routine in

@@ -266,3 +266,62 @@ func factoryChildIndex(id string) (int, error) {
 	}
 	return index, nil
 }
+
+// The blocker queries use alias b. A proposed removal remains effective until
+// its source graph is approved, but approved removals never revive on later edits.
+const effectiveFactoryBlockerSQL = `(NOT EXISTS (SELECT 1 FROM factory_removed_issue WHERE issue_id = b.id)
+	OR EXISTS (SELECT 1 FROM factory_removed_issue r JOIN factory_plan_gate source_gate ON source_gate.epic_id = r.plan_id
+		JOIN factory_proposal_revision source_plan ON source_plan.epic_id = source_gate.epic_id AND source_plan.revision = source_gate.proposal_revision
+		WHERE r.issue_id = b.id AND r.plan_revision > 0 AND r.plan_revision <= source_gate.proposal_revision
+		AND source_gate.resolution <> 'approved' AND json_type(source_plan.manifest_json, '$.issues') = 'array'
+		AND r.plan_revision > COALESCE(json_extract(source_plan.manifest_json, '$.baseRevision'), 0)))`
+
+func removeFactoryGraphSubtreeTx(ctx context.Context, tx *sql.Tx, mutation model.GraphMutation, requiresApproval bool) error {
+	revision := 0
+	if requiresApproval {
+		// The snapshot allocator runs later in this same transaction.
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(revision), 0) + 1 FROM factory_proposal_revision WHERE epic_id = ?`, mutation.EpicID).Scan(&revision); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, `WITH RECURSIVE descendants(id) AS (SELECT ? UNION ALL SELECT h.child_issue_id FROM factory_issue_hierarchy h JOIN descendants d ON h.parent_issue_id = d.id)
+		INSERT INTO factory_removed_issue (issue_id, plan_id, plan_revision, removed_at) SELECT id, epic_id, ?, ? FROM factory_issue WHERE id IN (SELECT id FROM descendants) ON CONFLICT(issue_id) DO NOTHING`, mutation.IssueID, revision, time.Now().UnixMilli())
+	return err
+}
+
+// ListFactoryGraphTargets keeps closed issues (existing links can be removed
+// and closed deliveries can be merge-gated), but excludes soft-deleted work.
+// The picker uses raw status, not derived dispatch state.
+func (d *DB) ListFactoryGraphTargets(ctx context.Context) ([]model.GraphTarget, error) {
+	targets, err := queryAll(ctx, d.db, func(s rowScanner) (model.GraphTarget, error) {
+		var target model.GraphTarget
+		return target, s.Scan(&target.ID, &target.EpicID, &target.Project, &target.Kind, &target.Title, &target.Status, &target.CreatedAt)
+	}, `SELECT i.id, i.epic_id, i.project_path, i.kind, i.title, i.status, i.created_at
+		FROM factory_epic e JOIN factory_issue i ON i.epic_id = e.id
+		LEFT JOIN factory_removed_issue r ON r.issue_id = i.id WHERE r.issue_id IS NULL
+		ORDER BY e.created_at, e.id, CASE i.kind WHEN 'mol' THEN 0 WHEN 'plan' THEN 1 WHEN 'gate' THEN 2 ELSE 3 END, i.created_at, i.rowid`)
+	if err != nil {
+		return nil, fmt.Errorf("listing Factory graph targets: %w", err)
+	}
+	if targets == nil {
+		return []model.GraphTarget{}, nil
+	}
+	return targets, nil
+}
+
+// A successful validator proves its frozen revision, not a later amendment.
+const staleFactoryVerificationsSQL = `SELECT v.id FROM factory_issue v
+	JOIN factory_workflow_step w ON w.issue_id = v.id AND json_extract(w.definition_json, '$.kind') = 'verification'
+	JOIN factory_plan_gate g ON g.epic_id = v.epic_id AND g.resolution = 'approved'
+	JOIN factory_proposal_revision p ON p.epic_id = g.epic_id AND p.revision = g.proposal_revision
+	WHERE v.epic_id = ? AND v.kind = 'task' AND v.status = 'closed' AND v.outcome = 'succeeded'
+	AND NOT EXISTS (SELECT 1 FROM factory_removed_issue WHERE issue_id = v.id)
+	AND json_type(p.manifest_json, '$.issues') = 'array'
+	AND NOT EXISTS (SELECT 1 FROM factory_external_mapping m WHERE m.system = 'factory' AND m.external_kind = 'verification_waiver' AND m.entity_kind = 'issue' AND m.entity_id = v.id AND m.external_id = v.id || '@' || g.proposal_revision)
+	AND g.proposal_revision <> COALESCE((SELECT json_extract(a.frozen_policy_json, '$.planRevision') FROM factory_attempt a
+		WHERE a.work_item_id = v.id AND a.terminal_outcome = 'succeeded' ORDER BY a.sequence DESC LIMIT 1), 0)`
+
+func reopenStaleFactoryVerificationsTx(ctx context.Context, tx *sql.Tx, epicID string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE factory_issue SET status = 'open', outcome = '', outcome_reason = 'Graph revision requires fresh verification' WHERE id IN (`+staleFactoryVerificationsSQL+`)`, epicID)
+	return err
+}

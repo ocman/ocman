@@ -42,24 +42,14 @@ type SeenSessionState struct {
 }
 
 func (d *DB) SeenSessionStates(ctx context.Context) (map[Key]SeenSessionState, error) {
-	rows, err := d.reader().QueryContext(ctx, `SELECT platform, session_id, session_time_updated, interrupted FROM seen_session`)
+	seen, err := queryMap(ctx, d.reader(), func(s rowScanner) (Key, SeenSessionState, error) {
+		var k Key
+		var record SeenSessionState
+		err := s.Scan(&k.Platform, &k.SessionID, &record.TimeUpdated, &record.Interrupted)
+		return k, record, err
+	}, `SELECT platform, session_id, session_time_updated, interrupted FROM seen_session`)
 	if err != nil {
 		return nil, fmt.Errorf("listing seen sessions: %w", err)
 	}
-	defer rows.Close()
-
-	seen := make(map[Key]SeenSessionState)
-	for rows.Next() {
-		var platform, sessionID string
-		var record SeenSessionState
-		if err := rows.Scan(&platform, &sessionID, &record.TimeUpdated, &record.Interrupted); err != nil {
-			return nil, fmt.Errorf("scanning seen session: %w", err)
-		}
-		seen[Key{Platform: platform, SessionID: sessionID}] = record
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("reading seen sessions: %w", err)
-	}
-
 	return seen, nil
 }

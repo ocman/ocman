@@ -59,7 +59,7 @@ func (d *DB) ApplyStream(ctx context.Context, u StreamUpdate) (_ StreamResult, r
 	defer func() { finish(retErr, int64(len(u.Batches))) }()
 	result := StreamResult{Sessions: map[Key]int64{}}
 	c := u.Checkpoint
-	if u.InstanceID == "" || c.Stream == "" || c.Cursor == "" || c.Cursor == c.ExpectedCursor {
+	if u.InstanceID == "" || !validCheckpoint(c) {
 		return result, fmt.Errorf("statev2: stream update must advance a named stream")
 	}
 	for _, b := range u.Batches {
@@ -89,8 +89,7 @@ func (d *DB) ApplyStream(ctx context.Context, u StreamUpdate) (_ StreamResult, r
 		}
 		result.Sessions[b.key()] = revision
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO checkpoint(instance_id,stream,cursor) VALUES(?,?,?)
-		ON CONFLICT(instance_id,stream) DO UPDATE SET cursor=excluded.cursor`, u.InstanceID, c.Stream, c.Cursor); err != nil {
+	if err := saveCheckpoint(ctx, tx, u.InstanceID, c); err != nil {
 		return StreamResult{}, err
 	}
 	if _, err := applySource(ctx, tx, Key{InstanceID: u.InstanceID}, &SourceUpdate{State: u.SourceState}); err != nil {
@@ -107,13 +106,12 @@ func (d *DB) ApplyStream(ctx context.Context, u StreamUpdate) (_ StreamResult, r
 
 func (d *DB) applyStreamBatch(ctx context.Context, tx *sql.Tx, b StreamBatch) (int64, error) {
 	key := b.key()
-	var revision int64
-	err := tx.QueryRowContext(ctx, `SELECT revision FROM session WHERE instance_id=? AND id=?`, key.InstanceID, key.SessionID).Scan(&revision)
-	switch {
-	case errors.Is(err, sql.ErrNoRows) && b.Session == nil:
-		return 0, fmt.Errorf("%w: stream event for session %s without captured metadata", ErrNotFound, key.SessionID)
-	case err != nil && !errors.Is(err, sql.ErrNoRows):
+	revision, found, err := sessionRevision(ctx, tx, key)
+	if err != nil {
 		return 0, err
+	}
+	if !found && b.Session == nil {
+		return 0, fmt.Errorf("%w: stream event for session %s without captured metadata", ErrNotFound, key.SessionID)
 	}
 	b.Messages = expireRawMessages(b.Messages, rawHistoryCutoff(time.Now()))
 	changes, err := projectionChanges(ctx, tx, b)
@@ -148,14 +146,7 @@ func (d *DB) applyStreamBatch(ctx context.Context, tx *sql.Tx, b StreamBatch) (i
 		return 0, err
 	}
 	if b.Session != nil {
-		s := *b.Session
-		if _, err := tx.ExecContext(ctx, `INSERT INTO session(instance_id,id,title,directory,created_at,updated_at,source_deleted,revision,extensions,parent_id,project_id,read_format,is_subagent)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(instance_id,id) DO UPDATE SET
-			title=excluded.title,directory=excluded.directory,created_at=excluded.created_at,updated_at=excluded.updated_at,
-			source_deleted=excluded.source_deleted,revision=excluded.revision,extensions=excluded.extensions,
-			parent_id=excluded.parent_id,project_id=excluded.project_id,read_format=excluded.read_format,is_subagent=excluded.is_subagent`,
-			s.InstanceID, s.SessionID, s.Title, s.Directory, s.CreatedAt, s.UpdatedAt, s.SourceDeleted, revision, jsonValue(s.Extensions),
-			s.ParentID, s.ProjectID, s.ReadFormat, s.Subagent); err != nil {
+		if err := upsertSession(ctx, tx, *b.Session, revision, true); err != nil {
 			return 0, err
 		}
 	} else if _, err := tx.ExecContext(ctx, `UPDATE session SET revision=? WHERE instance_id=? AND id=?`, revision, key.InstanceID, key.SessionID); err != nil {
@@ -197,9 +188,7 @@ func (d *DB) applyStreamBatch(ctx context.Context, tx *sql.Tx, b StreamBatch) (i
 			return 0, err
 		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO change_outbox(instance_id,session_id,revision,kind) VALUES(?,?,?,'updated')`,
-		key.InstanceID, key.SessionID, revision)
-	return revision, err
+	return revision, recordOutboxUpdate(ctx, tx, key, revision)
 }
 
 // assignStreamPositions keeps a known record's position and appends new ones

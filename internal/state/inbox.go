@@ -67,7 +67,7 @@ type InboxKey struct {
 
 const inboxItemColumns = `id, title, body, created_at, read_at, archived_at, category, permission_json, session_json`
 
-func scanInboxItem(scanner interface{ Scan(...any) error }) (InboxItem, error) {
+func scanInboxItem(scanner rowScanner) (InboxItem, error) {
 	var item InboxItem
 	var readAt, archivedAt sql.NullInt64
 	var permissionJSON, sessionJSON string
@@ -220,35 +220,20 @@ func (d *DB) ListInboxItemPage(ctx context.Context, archived bool, before *Inbox
 		args = append(args, before.CreatedAt, before.ID)
 	}
 	args = append(args, limit)
-	rows, err := d.reader().QueryContext(ctx, `SELECT `+inboxItemColumns+` FROM inbox_item WHERE `+condition+` ORDER BY created_at DESC, id DESC LIMIT ?`, args...)
+	items, err := queryAll(ctx, d.reader(), scanInboxItem, `SELECT `+inboxItemColumns+` FROM inbox_item WHERE `+condition+` ORDER BY created_at DESC, id DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("listing Inbox items: %w", err)
-	}
-	defer rows.Close()
-	var items []InboxItem
-	for rows.Next() {
-		item, err := scanInboxItem(rows)
-		if err != nil {
-			return nil, fmt.Errorf("scanning Inbox item: %w", err)
-		}
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("reading Inbox items: %w", err)
 	}
 	return items, nil
 }
 
 // GetInboxItem returns one item, active or archived; found is false for a missing ID.
-func (d *DB) GetInboxItem(ctx context.Context, id string) (item InboxItem, found bool, err error) {
-	item, err = scanInboxItem(d.reader().QueryRowContext(ctx, `SELECT `+inboxItemColumns+` FROM inbox_item WHERE id = ?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return InboxItem{}, false, nil
-	}
+func (d *DB) GetInboxItem(ctx context.Context, id string) (InboxItem, bool, error) {
+	item, found, err := queryOne(ctx, d.reader(), scanInboxItem, `SELECT `+inboxItemColumns+` FROM inbox_item WHERE id = ?`, id)
 	if err != nil {
 		return InboxItem{}, false, fmt.Errorf("reading Inbox item: %w", err)
 	}
-	return item, true, nil
+	return item, found, nil
 }
 
 func (d *DB) PinInboxItem(ctx context.Context, remoteID, itemID string) error {
@@ -262,21 +247,11 @@ func (d *DB) UnpinInboxItem(ctx context.Context, remoteID, itemID string) error 
 }
 
 func (d *DB) PinnedInboxItems(ctx context.Context) (map[InboxKey]int64, error) {
-	rows, err := d.reader().QueryContext(ctx, `SELECT remote_id, item_id, pinned_at FROM pinned_inbox_item`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	pinned := map[InboxKey]int64{}
-	for rows.Next() {
+	return queryMap(ctx, d.reader(), func(s rowScanner) (InboxKey, int64, error) {
 		var key InboxKey
 		var pinnedAt int64
-		if err := rows.Scan(&key.RemoteID, &key.ItemID, &pinnedAt); err != nil {
-			return nil, err
-		}
-		pinned[key] = pinnedAt
-	}
-	return pinned, rows.Err()
+		return key, pinnedAt, s.Scan(&key.RemoteID, &key.ItemID, &pinnedAt)
+	}, `SELECT remote_id, item_id, pinned_at FROM pinned_inbox_item`)
 }
 
 // MarkInboxItemUnread clears the read state of an active item. Missing IDs are no-ops.
@@ -327,4 +302,28 @@ func (d *DB) ArchiveAllReadInboxItems(ctx context.Context) error {
 		return fmt.Errorf("archiving read Inbox items: %w", err)
 	}
 	return nil
+}
+
+const pendingInboxPermissionsSQL = `SELECT permission_json FROM inbox_item
+	WHERE archived_at IS NULL AND category='permission' AND permission_json!=''
+	ORDER BY created_at DESC,id DESC`
+
+// PendingInboxPermissions reads only actionable permission payloads. Display
+// bodies and session context are not needed by the recovery sweep.
+func (d *DB) PendingInboxPermissions(ctx context.Context) ([]InboxPermission, error) {
+	raws, err := queryAll(ctx, d.reader(), scanScalar[string], pendingInboxPermissionsSQL)
+	if err != nil {
+		return nil, err
+	}
+	permissions := []InboxPermission{}
+	for _, raw := range raws {
+		var permission *InboxPermission
+		if err := json.Unmarshal([]byte(raw), &permission); err != nil {
+			return nil, err
+		}
+		if permission != nil {
+			permissions = append(permissions, *permission)
+		}
+	}
+	return permissions, nil
 }

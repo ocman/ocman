@@ -12,46 +12,36 @@ import (
 )
 
 func (d *DB) ListFactoryIssues(ctx context.Context, epicID string) ([]model.NativeIssue, error) {
-	var exists int
-	err := d.db.QueryRowContext(ctx, `SELECT 1 FROM factory_epic WHERE id = ?`, epicID).Scan(&exists)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, model.ErrNativeEpicNotFound
-	}
+	exists, err := queryExists(ctx, d.db, `SELECT 1 FROM factory_epic WHERE id = ?`, epicID)
 	if err != nil {
 		return nil, err
+	}
+	if !exists {
+		return nil, model.ErrNativeEpicNotFound
 	}
 	return listFactoryIssues(ctx, d.db, epicID)
 }
 
 // The claim path uses the same dispatch calculation inside its transaction.
 func listFactoryIssues(ctx context.Context, reader rowsQuerier, epicID string) ([]model.NativeIssue, error) {
-	rows, err := reader.QueryContext(ctx, `SELECT i.id, i.epic_id, i.project_path, COALESCE(h.parent_issue_id, ''), COALESCE(h.requirement, ''), i.kind, i.title, i.status, i.description, COALESCE(f.formula_id, ''), COALESCE(f.formula_version, 0), COALESCE(f.formula_hash, ''), COALESCE(f.bindings_json, '{}'), COALESCE(m.proposal_revision, 0), COALESCE(p.manifest_key, ''), i.outcome, i.outcome_reason, COALESCE(g.resolution, pg.resolution, ''), i.retry_at, i.retry_attempts, i.created_at, COALESCE(pg.attempt_id, ''), COALESCE(pg.work_item_id, ''), COALESCE(pg.requested_project, ''), COALESCE(pg.canonical_project, ''), COALESCE(pg.reason, ''), COALESCE(pg.response, ''), COALESCE(pg.resolution, ''), COALESCE(pg.plan_issue_id, '') FROM factory_issue i LEFT JOIN factory_issue_hierarchy h ON h.child_issue_id = i.id LEFT JOIN factory_mol_formula f ON f.mol_id = i.id LEFT JOIN factory_materialization_provenance p ON p.entity_kind = 'issue' AND p.entity_id = i.id LEFT JOIN factory_materialization m ON m.id = p.materialization_id LEFT JOIN factory_plan_gate g ON g.issue_id = i.id LEFT JOIN factory_project_request_gate pg ON pg.issue_id = i.id LEFT JOIN factory_removed_issue r ON r.issue_id = i.id WHERE i.epic_id = ? AND r.issue_id IS NULL ORDER BY CASE i.kind WHEN 'mol' THEN 0 WHEN 'plan' THEN 1 WHEN 'gate' THEN 2 ELSE 3 END`, epicID)
-	if err != nil {
-		return nil, fmt.Errorf("listing Factory issues: %w", err)
-	}
-	defer rows.Close()
-	var issues []model.NativeIssue
-	for rows.Next() {
+	issues, err := queryAll(ctx, reader, func(s rowScanner) (model.NativeIssue, error) {
 		var issue model.NativeIssue
 		var bindings string
 		var projectGate model.ProjectRequestGate
-		if err := rows.Scan(&issue.ID, &issue.EpicID, &issue.Project, &issue.ParentID, &issue.Requirement, &issue.Kind, &issue.Title, &issue.Status, &issue.Description, &issue.FormulaID, &issue.FormulaVersion, &issue.FormulaHash, &bindings, &issue.PlanRevision, &issue.ManifestKey, &issue.Outcome, &issue.OutcomeReason, &issue.GateResolution, &issue.RetryAt, &issue.RetryAttempts, &issue.CreatedAt, &projectGate.AttemptID, &projectGate.WorkID, &projectGate.RequestedProject, &projectGate.CanonicalProject, &projectGate.Reason, &projectGate.Response, &projectGate.Resolution, &projectGate.PlanIssueID); err != nil {
-			return nil, fmt.Errorf("scanning Factory issue: %w", err)
+		if err := s.Scan(&issue.ID, &issue.EpicID, &issue.Project, &issue.ParentID, &issue.Requirement, &issue.Kind, &issue.Title, &issue.Status, &issue.Description, &issue.FormulaID, &issue.FormulaVersion, &issue.FormulaHash, &bindings, &issue.PlanRevision, &issue.ManifestKey, &issue.Outcome, &issue.OutcomeReason, &issue.GateResolution, &issue.RetryAt, &issue.RetryAttempts, &issue.CreatedAt, &projectGate.AttemptID, &projectGate.WorkID, &projectGate.RequestedProject, &projectGate.CanonicalProject, &projectGate.Reason, &projectGate.Response, &projectGate.Resolution, &projectGate.PlanIssueID); err != nil {
+			return model.NativeIssue{}, fmt.Errorf("scanning Factory issue: %w", err)
 		}
 		if projectGate.AttemptID != "" {
 			projectGate.IssueID, projectGate.EpicID = issue.ID, issue.EpicID
 			issue.ProjectRequestGate = &projectGate
 		}
 		if err := json.Unmarshal([]byte(bindings), &issue.Bindings); err != nil {
-			return nil, fmt.Errorf("decoding Factory Mol bindings: %w", err)
+			return model.NativeIssue{}, fmt.Errorf("decoding Factory Mol bindings: %w", err)
 		}
-		issues = append(issues, issue)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
+		return issue, nil
+	}, `SELECT i.id, i.epic_id, i.project_path, COALESCE(h.parent_issue_id, ''), COALESCE(h.requirement, ''), i.kind, i.title, i.status, i.description, COALESCE(f.formula_id, ''), COALESCE(f.formula_version, 0), COALESCE(f.formula_hash, ''), COALESCE(f.bindings_json, '{}'), COALESCE(m.proposal_revision, 0), COALESCE(p.manifest_key, ''), i.outcome, i.outcome_reason, COALESCE(g.resolution, pg.resolution, ''), i.retry_at, i.retry_attempts, i.created_at, COALESCE(pg.attempt_id, ''), COALESCE(pg.work_item_id, ''), COALESCE(pg.requested_project, ''), COALESCE(pg.canonical_project, ''), COALESCE(pg.reason, ''), COALESCE(pg.response, ''), COALESCE(pg.resolution, ''), COALESCE(pg.plan_issue_id, '') FROM factory_issue i LEFT JOIN factory_issue_hierarchy h ON h.child_issue_id = i.id LEFT JOIN factory_mol_formula f ON f.mol_id = i.id LEFT JOIN factory_materialization_provenance p ON p.entity_kind = 'issue' AND p.entity_id = i.id LEFT JOIN factory_materialization m ON m.id = p.materialization_id LEFT JOIN factory_plan_gate g ON g.issue_id = i.id LEFT JOIN factory_project_request_gate pg ON pg.issue_id = i.id LEFT JOIN factory_removed_issue r ON r.issue_id = i.id WHERE i.epic_id = ? AND r.issue_id IS NULL ORDER BY CASE i.kind WHEN 'mol' THEN 0 WHEN 'plan' THEN 1 WHEN 'gate' THEN 2 ELSE 3 END`, epicID)
+	if err != nil {
+		return nil, fmt.Errorf("listing Factory issues: %w", err)
 	}
 	if err := attachWorkflowSteps(ctx, reader, epicID, issues); err != nil {
 		return nil, err
@@ -64,20 +54,14 @@ func (d *DB) ListRemovedFactoryIssues(ctx context.Context, epicID string) ([]mod
 	if _, err := d.GetFactoryEpic(ctx, epicID); err != nil {
 		return nil, err
 	}
-	rows, err := d.db.QueryContext(ctx, `SELECT i.id, i.epic_id, i.project_path, i.kind, i.title, i.description, i.status, i.outcome, i.outcome_reason, r.removed_at FROM factory_removed_issue r JOIN factory_issue i ON i.id = r.issue_id WHERE i.epic_id = ? ORDER BY r.removed_at DESC, i.id`, epicID)
+	issues, err := queryAll(ctx, d.db, func(s rowScanner) (model.NativeIssue, error) {
+		var issue model.NativeIssue
+		return issue, s.Scan(&issue.ID, &issue.EpicID, &issue.Project, &issue.Kind, &issue.Title, &issue.Description, &issue.Status, &issue.Outcome, &issue.OutcomeReason, &issue.RemovedAt)
+	}, `SELECT i.id, i.epic_id, i.project_path, i.kind, i.title, i.description, i.status, i.outcome, i.outcome_reason, r.removed_at FROM factory_removed_issue r JOIN factory_issue i ON i.id = r.issue_id WHERE i.epic_id = ? ORDER BY r.removed_at DESC, i.id`, epicID)
 	if err != nil {
 		return nil, fmt.Errorf("listing removed Factory issues: %w", err)
 	}
-	defer rows.Close()
-	var issues []model.NativeIssue
-	for rows.Next() {
-		var issue model.NativeIssue
-		if err := rows.Scan(&issue.ID, &issue.EpicID, &issue.Project, &issue.Kind, &issue.Title, &issue.Description, &issue.Status, &issue.Outcome, &issue.OutcomeReason, &issue.RemovedAt); err != nil {
-			return nil, fmt.Errorf("scanning removed Factory issue: %w", err)
-		}
-		issues = append(issues, issue)
-	}
-	return issues, rows.Err()
+	return issues, nil
 }
 
 func deriveFactoryIssueDispatch(ctx context.Context, reader rowsQuerier, epicID string, issues []model.NativeIssue) ([]model.NativeIssue, error) {
@@ -231,25 +215,20 @@ func (d *DB) WakeFactoryRetries(ctx context.Context, at time.Time) error {
 // CloseFactoryMol closes a successful Mol. Open optional descendants are
 // cancelled here so a closed container cannot later dispatch them.
 func (d *DB) CloseFactoryMol(ctx context.Context, epicID, molID string) error {
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
+	return d.withTx(ctx, func(tx *sql.Tx) error {
+		var kind, status string
+		if err := tx.QueryRowContext(ctx, `SELECT kind, status FROM factory_issue WHERE id = ? AND epic_id = ?`, molID, epicID).Scan(&kind, &status); err != nil {
+			return fmt.Errorf("reading Factory Mol for closure: %w", err)
+		}
+		if kind != "mol" || status != "open" {
+			return errors.New("factory Mol is unavailable for closure")
+		}
+		if err := closeFactoryDescendants(ctx, tx, molID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE factory_issue SET status = 'closed', outcome = 'succeeded', outcome_reason = '' WHERE id = ?`, molID)
 		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	var kind, status string
-	if err := tx.QueryRowContext(ctx, `SELECT kind, status FROM factory_issue WHERE id = ? AND epic_id = ?`, molID, epicID).Scan(&kind, &status); err != nil {
-		return fmt.Errorf("reading Factory Mol for closure: %w", err)
-	}
-	if kind != "mol" || status != "open" {
-		return errors.New("factory Mol is unavailable for closure")
-	}
-	if err := closeFactoryDescendants(ctx, tx, molID); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_issue SET status = 'closed', outcome = 'succeeded', outcome_reason = '' WHERE id = ?`, molID); err != nil {
-		return err
-	}
-	return tx.Commit()
+	})
 }
 
 func closeFactoryDescendants(ctx context.Context, tx *sql.Tx, molID string) error {
@@ -286,37 +265,31 @@ func closeFactoryDescendants(ctx context.Context, tx *sql.Tx, molID string) erro
 // CloseFactoryEpic requires the root Mol to have been explicitly closed unless
 // the operator explicitly overrides the remaining work guard.
 func (d *DB) CloseFactoryEpic(ctx context.Context, epicID string, force bool) error {
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	now := time.Now().UnixMilli()
-	result, err := tx.ExecContext(ctx, `UPDATE factory_epic SET status = 'closed', updated_at = ?
-		WHERE id = ? AND status IN ('open', 'paused') AND (? OR EXISTS (
-			SELECT 1 FROM factory_issue i WHERE i.epic_id = factory_epic.id AND i.kind = 'mol' AND i.status = 'closed' AND i.outcome = 'succeeded'
-				AND NOT EXISTS (SELECT 1 FROM factory_issue_hierarchy h WHERE h.child_issue_id = i.id)
-		))`, now, epicID, force)
-	if err != nil {
-		return err
-	}
-	changed, err := result.RowsAffected()
-	if err != nil || changed != 1 {
-		return fmt.Errorf("%w: close the root Mol successfully before closing the Epic", model.ErrEpicClosureBlocked)
-	}
-	if force {
-		if err := cancelFactoryEpicTx(ctx, tx, epicID, now); err != nil {
+	return d.withTx(ctx, func(tx *sql.Tx) error {
+		now := time.Now().UnixMilli()
+		result, err := tx.ExecContext(ctx, `UPDATE factory_epic SET status = 'closed', updated_at = ?
+			WHERE id = ? AND status IN ('open', 'paused') AND (? OR EXISTS (
+				SELECT 1 FROM factory_issue i WHERE i.epic_id = factory_epic.id AND i.kind = 'mol' AND i.status = 'closed' AND i.outcome = 'succeeded'
+					AND NOT EXISTS (SELECT 1 FROM factory_issue_hierarchy h WHERE h.child_issue_id = i.id)
+			))`, now, epicID, force)
+		if err != nil {
 			return err
 		}
-	}
-	// A closed Epic has nothing left to watch; sweep every session it spawned.
-	if err := archiveFactorySessionsTx(ctx, tx, now, `epic_id = ?`, epicID); err != nil {
-		return err
-	}
-	if err := archiveFactoryControlSessionTx(ctx, tx, now, epicID); err != nil {
-		return err
-	}
-	return tx.Commit()
+		changed, err := result.RowsAffected()
+		if err != nil || changed != 1 {
+			return fmt.Errorf("%w: close the root Mol successfully before closing the Epic", model.ErrEpicClosureBlocked)
+		}
+		if force {
+			if err := cancelFactoryEpicTx(ctx, tx, epicID, now); err != nil {
+				return err
+			}
+		}
+		// A closed Epic has nothing left to watch; sweep every session it spawned.
+		if err := archiveFactorySessionsTx(ctx, tx, now, `epic_id = ?`, epicID); err != nil {
+			return err
+		}
+		return archiveFactoryControlSessionTx(ctx, tx, now, epicID)
+	})
 }
 
 func (d *DB) SetFactoryEpicPaused(ctx context.Context, epicID string, paused bool) error {
@@ -336,4 +309,56 @@ func (d *DB) SetFactoryEpicPaused(ctx context.Context, epicID string, paused boo
 		return errors.New("factory Epic cannot be paused or resumed")
 	}
 	return nil
+}
+
+// ListFactoryUsageIssues retains phase identity for removed work and avoids
+// calculating current dispatch state for historical accounting.
+func (d *DB) ListFactoryUsageIssues(ctx context.Context, epicID string) ([]model.NativeIssue, error) {
+	issues, err := queryAll(ctx, d.db, func(s rowScanner) (model.NativeIssue, error) {
+		var issue model.NativeIssue
+		var raw string
+		if err := s.Scan(&issue.ID, &issue.Kind, &raw); err != nil {
+			return model.NativeIssue{}, err
+		}
+		return issue, json.Unmarshal([]byte(raw), &issue.Workflow)
+	}, `SELECT i.id, i.kind, COALESCE(w.definition_json, 'null')
+		FROM factory_issue i LEFT JOIN factory_workflow_step w ON w.issue_id = i.id
+		WHERE i.epic_id = ?`, epicID)
+	if err != nil {
+		return nil, err
+	}
+	if issues == nil {
+		return []model.NativeIssue{}, nil
+	}
+	return issues, nil
+}
+
+// Preserve completed work and partial files; cancellation is never success.
+func cancelFactoryEpicTx(ctx context.Context, tx *sql.Tx, epicID string, now int64) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_attempt SET phase = 'terminal', terminal_outcome = 'cancelled', finished_at = ?, updated_at = ? WHERE epic_id = ? AND phase <> 'terminal'`, now, now, epicID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_issue SET status = 'closed', outcome = 'cancelled', outcome_reason = 'Epic stopped by user; unfinished work cancelled', retry_at = 0 WHERE epic_id = ? AND status <> 'closed'`, epicID); err != nil {
+		return err
+	}
+	for _, gate := range []struct{ table, resolution, terminal string }{
+		{"factory_recovery_gate", "cancel", "'resume', 'retry', 'cancel'"},
+		{"factory_authority_escalation_gate", "reject", "'approve', 'reject'"},
+		{"factory_project_request_gate", "rejected", "'approved', 'rejected'"},
+	} {
+		if _, err := tx.ExecContext(ctx, `UPDATE `+gate.table+` SET resolution = ?, resolved_at = ? WHERE epic_id = ? AND resolution NOT IN (`+gate.terminal+`)`, gate.resolution, now, epicID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_plan_gate SET resolution = 'rejected', outcome = 'cancelled', feedback = 'Epic stopped by user', updated_at = ? WHERE epic_id = ? AND resolution NOT IN ('approved', 'rejected')`, now, epicID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE inbox_item SET archived_at = ? WHERE substr(id, 1, ?) = ? AND archived_at IS NULL`, now, len("factory-action-"+epicID+":"), "factory-action-"+epicID+":"); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_external_mapping SET metadata_json = json_set(metadata_json, '$.status', 'dismissed', '$.result', 'Epic stopped by user') WHERE system = 'factory' AND external_kind = ? AND json_extract(metadata_json, '$.epicId') = ? AND json_extract(metadata_json, '$.status') = 'pending'`, factoryControlActionKind, epicID); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO factory_audit_record (epic_id, work_item_id, actor, action, details_json, created_at) VALUES (?, '', 'user', 'epic.stop', '{"unfinishedWork":"cancelled","delivery":"not_requested"}', ?)`, epicID, now)
+	return err
 }

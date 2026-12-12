@@ -249,7 +249,7 @@ type pluginRow struct {
 	enableApproved                                      bool
 }
 
-func scanPluginRow(scanner interface{ Scan(...any) error }) (pluginRow, error) {
+func scanPluginRow(scanner rowScanner) (pluginRow, error) {
 	var row pluginRow
 	p := &row.p
 	err := scanner.Scan(&row.id, &row.desc, &p.ExecutablePath, &p.Checksum, &p.Enabled, &p.Removed, &row.instances, &row.grants, &row.config, &row.secret, &row.working, &row.workingSecret, &row.health, &row.enableApproved)
@@ -300,25 +300,10 @@ func (d *DB) decodePlugin(row pluginRow) (PluginRegistration, error) {
 
 // ListPlugins includes tombstones so retained configuration remains manageable.
 func (d *DB) ListPlugins(ctx context.Context) ([]PluginRegistration, error) {
-	rows, err := d.db.QueryContext(ctx, `SELECT id,`+pluginRegistrationColumns+` FROM plugin_registration ORDER BY id`)
+	// queryAll closes rows before returning so secret redaction (which takes
+	// pluginMu) never holds the writer's SQL connection.
+	buffered, err := queryAll(ctx, d.db, scanPluginRow, `SELECT id,`+pluginRegistrationColumns+` FROM plugin_registration ORDER BY id`)
 	if err != nil {
-		return nil, ErrPluginState
-	}
-	defer rows.Close()
-	var buffered []pluginRow
-	for rows.Next() {
-		row, err := scanPluginRow(rows)
-		if err != nil {
-			return nil, err
-		}
-		buffered = append(buffered, row)
-	}
-	if rows.Err() != nil {
-		return nil, ErrPluginState
-	}
-	// Secret redaction takes pluginMu; never hold the writer's SQL connection
-	// while acquiring that lock, since configuration writes take it first.
-	if rows.Close() != nil {
 		return nil, ErrPluginState
 	}
 	out := make([]PluginRegistration, 0, len(buffered))

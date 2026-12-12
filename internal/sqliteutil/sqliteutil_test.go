@@ -1,6 +1,9 @@
 package sqliteutil
 
 import (
+	"context"
+	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,4 +91,58 @@ func TestSecurePaths_RejectsSymlinks(t *testing.T) {
 		t.Fatalf("symlinked sidecar error = %v", err)
 	}
 	assertFileMode(t, target, 0o644)
+}
+
+func TestOpenPoolSizeBytesAndVacuumSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "test.db")
+	db, err := OpenPool("file:"+dbPath+"?_journal_mode=WAL", "test", Pool{MaxOpen: 1, MaxIdle: 1})
+	if err != nil {
+		t.Fatalf("OpenPool: %v", err)
+	}
+	defer db.Close()
+
+	if _, err := db.Exec(`CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT); INSERT INTO kv VALUES ('a', 'b');`); err != nil {
+		t.Fatalf("seed db: %v", err)
+	}
+	size, err := SizeBytes(context.Background(), db, "test")
+	if err != nil || size <= 0 {
+		t.Fatalf("SizeBytes = (%d, %v), want > 0", size, err)
+	}
+
+	// Default vacuum + rename publish.
+	dest := filepath.Join(dir, "snap.db")
+	if err := VacuumSnapshot(db, dir, "snap-*.tmp", nil, func(tmp string) error {
+		return os.Rename(tmp, dest)
+	}); err != nil {
+		t.Fatalf("VacuumSnapshot: %v", err)
+	}
+	assertFileMode(t, dest, 0o600)
+
+	// Vacuum error cleans up temp file.
+	if err := VacuumSnapshot(db, dir, "fail-*.tmp", func(*sql.DB, string) error {
+		return errors.New("boom")
+	}, func(string) error { return nil }); err == nil || !strings.Contains(err.Error(), "snapshotting") {
+		t.Fatalf("VacuumSnapshot vacuum error = %v", err)
+	}
+
+	// Publish error cleans up temp file.
+	if err := VacuumSnapshot(db, dir, "pub-*.tmp", nil, func(string) error {
+		return errors.New("publish failed")
+	}); err == nil || !strings.Contains(err.Error(), "publishing") {
+		t.Fatalf("VacuumSnapshot publish error = %v", err)
+	}
+
+	matches, _ := filepath.Glob(filepath.Join(dir, "*.tmp"))
+	if len(matches) != 0 {
+		t.Fatalf("leftover temp files: %v", matches)
+	}
+
+	if err := SyncDir(filepath.Join(dir, "missing")); err == nil {
+		t.Fatal("SyncDir on missing directory succeeded")
+	}
+	_ = db.Close()
+	if _, err := SizeBytes(context.Background(), db, "test"); err == nil {
+		t.Fatal("SizeBytes on closed db succeeded")
+	}
 }

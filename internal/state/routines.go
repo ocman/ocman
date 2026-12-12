@@ -112,21 +112,11 @@ func (d *DB) ListRoutines(ctx context.Context, includeDeleted bool) ([]Routine, 
 	if !includeDeleted {
 		query += ` WHERE deleted = 0`
 	}
-	query += ` ORDER BY deleted, name COLLATE NOCASE, id`
-	rows, err := d.db.QueryContext(ctx, query)
+	routines, err := queryAll(ctx, d.db, scanRoutine, query+` ORDER BY deleted, name COLLATE NOCASE, id`)
 	if err != nil {
 		return nil, fmt.Errorf("listing routines: %w", err)
 	}
-	defer rows.Close()
-	var routines []Routine
-	for rows.Next() {
-		routine, err := scanRoutine(rows)
-		if err != nil {
-			return nil, fmt.Errorf("scanning routine: %w", err)
-		}
-		routines = append(routines, routine)
-	}
-	return routines, rows.Err()
+	return routines, nil
 }
 
 func (d *DB) UpdateRoutine(ctx context.Context, routine Routine) error {
@@ -144,25 +134,19 @@ func (d *DB) UpdateRoutine(ctx context.Context, routine Routine) error {
 }
 
 func (d *DB) SoftDeleteRoutine(ctx context.Context, id string, now int64) error {
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("beginning routine deletion: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	result, err := tx.ExecContext(ctx, `UPDATE routine SET enabled = 0, deleted = 1, deleted_at = ?, updated_at = ? WHERE id = ? AND deleted = 0`, now, now, id)
-	if err != nil {
-		return fmt.Errorf("deleting routine: %w", err)
-	}
-	if err := requireRoutineChange(result); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE webhook_dispatch SET state='cancelled', finished_at=? WHERE routine_id=? AND state='queued'`, now, id); err != nil {
-		return fmt.Errorf("cancelling webhook dispatches: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("committing routine deletion: %w", err)
-	}
-	return nil
+	return d.withTx(ctx, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `UPDATE routine SET enabled = 0, deleted = 1, deleted_at = ?, updated_at = ? WHERE id = ? AND deleted = 0`, now, now, id)
+		if err != nil {
+			return fmt.Errorf("deleting routine: %w", err)
+		}
+		if err := requireRoutineChange(result); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE webhook_dispatch SET state='cancelled', finished_at=? WHERE routine_id=? AND state='queued'`, now, id); err != nil {
+			return fmt.Errorf("cancelling webhook dispatches: %w", err)
+		}
+		return nil
+	})
 }
 
 func requireRoutineChange(result sql.Result) error {
@@ -177,23 +161,14 @@ func requireRoutineChange(result sql.Result) error {
 }
 
 func (d *DB) ListDueRoutines(ctx context.Context, now int64) ([]Routine, error) {
-	rows, err := d.db.QueryContext(ctx, `SELECT `+routineColumns+` FROM routine
+	routines, err := queryAll(ctx, d.db, scanRoutine, `SELECT `+routineColumns+` FROM routine
 		WHERE enabled = 1 AND deleted = 0 AND next_due_at > 0 AND next_due_at <= ?
 		AND NOT EXISTS (SELECT 1 FROM routine_run WHERE routine_id = routine.id AND state = 'running' AND session_mode <> 'new')
 		ORDER BY next_due_at, id`, now)
 	if err != nil {
 		return nil, fmt.Errorf("listing due routines: %w", err)
 	}
-	defer rows.Close()
-	var routines []Routine
-	for rows.Next() {
-		routine, err := scanRoutine(rows)
-		if err != nil {
-			return nil, fmt.Errorf("scanning due routine: %w", err)
-		}
-		routines = append(routines, routine)
-	}
-	return routines, rows.Err()
+	return routines, nil
 }
 
 func (d *DB) ExpireOverdueTimeoutRoutines(ctx context.Context, now int64) error {

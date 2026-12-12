@@ -18,32 +18,25 @@ const webhookMaxAttempts = 8
 // it accepted, so a retry after a lost acknowledgement is not a duplicate.
 // A delivery is only logged; the Inbox hears about failures, not traffic.
 func (d *DB) AcceptWebhookDelivery(ctx context.Context, inboxID, deliveryID, title, body, headersJSON, queryJSON string, createdAt int64) (bool, error) {
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	var existing string
-	err = tx.QueryRowContext(ctx, `SELECT item_id FROM webhook_delivery WHERE inbox_id = ? AND delivery_id = ?`, inboxID, deliveryID).Scan(&existing)
-	if err == nil {
-		if existing != "" {
-			return false, nil
-		}
-		if _, err = tx.ExecContext(ctx, `DELETE FROM webhook_delivery WHERE inbox_id = ? AND delivery_id = ?`, inboxID, deliveryID); err != nil {
+	return withTxResult(ctx, d.db, func(tx *sql.Tx) (bool, error) {
+		var existing string
+		err := tx.QueryRowContext(ctx, `SELECT item_id FROM webhook_delivery WHERE inbox_id = ? AND delivery_id = ?`, inboxID, deliveryID).Scan(&existing)
+		if err == nil {
+			if existing != "" {
+				return false, nil
+			}
+			if _, err = tx.ExecContext(ctx, `DELETE FROM webhook_delivery WHERE inbox_id = ? AND delivery_id = ?`, inboxID, deliveryID); err != nil {
+				return false, err
+			}
+		} else if !errors.Is(err, sql.ErrNoRows) {
 			return false, err
 		}
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return false, err
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO webhook_delivery (inbox_id, delivery_id, item_id, title, body, headers_json, query_json, accepted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		inboxID, deliveryID, inboxID+":"+deliveryID, title, body, headersJSON, queryJSON, time.Now().UnixMilli()); err != nil {
-		return false, fmt.Errorf("recording webhook delivery: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return false, fmt.Errorf("committing webhook delivery: %w", err)
-	}
-	return true, nil
+		if _, err = tx.ExecContext(ctx, `INSERT INTO webhook_delivery (inbox_id, delivery_id, item_id, title, body, headers_json, query_json, accepted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			inboxID, deliveryID, inboxID+":"+deliveryID, title, body, headersJSON, queryJSON, time.Now().UnixMilli()); err != nil {
+			return false, fmt.Errorf("recording webhook delivery: %w", err)
+		}
+		return true, nil
+	})
 }
 
 // RecordWebhookDeliveryError schedules a retry. Retries are quiet; the attempt
@@ -142,41 +135,30 @@ func (d *DB) FindWebhookDelivery(ctx context.Context, inboxID, deliveryID string
 }
 
 func (d *DB) readWebhookDeliveries(ctx context.Context, inboxID, clause string, arg any) ([]WebhookDelivery, error) {
-	rows, err := d.db.QueryContext(ctx, `SELECT delivery_id, item_id != '', accepted_at, attempts, last_error, headers_json, body
+	result, err := queryAll(ctx, d.db, func(s rowScanner) (WebhookDelivery, error) {
+		x := WebhookDelivery{Dispatches: []WebhookDispatchResult{}}
+		return x, s.Scan(&x.DeliveryID, &x.Accepted, &x.AcceptedAt, &x.Attempts, &x.LastError, &x.HeadersJSON, &x.Body)
+	}, `SELECT delivery_id, item_id != '', accepted_at, attempts, last_error, headers_json, body
 		FROM webhook_delivery WHERE inbox_id=? `+clause, inboxID, arg)
 	if err != nil {
 		return nil, err
 	}
-	result := []WebhookDelivery{}
-	for rows.Next() {
-		x := WebhookDelivery{Dispatches: []WebhookDispatchResult{}}
-		if err := rows.Scan(&x.DeliveryID, &x.Accepted, &x.AcceptedAt, &x.Attempts, &x.LastError, &x.HeadersJSON, &x.Body); err != nil {
-			_ = rows.Close()
-			return nil, err
-		}
-		result = append(result, x)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return nil, err
+	if result == nil {
+		result = []WebhookDelivery{}
 	}
 	// ponytail: one query per delivery; limit keeps it to a handful.
 	for i := range result {
-		drows, err := d.db.QueryContext(ctx, `SELECT x.routine_id, x.state, x.error, COALESCE(r.platform, ''), COALESCE(r.session_id, '')
+		dispatches, err := queryAll(ctx, d.db, func(s rowScanner) (WebhookDispatchResult, error) {
+			var r WebhookDispatchResult
+			return r, s.Scan(&r.RoutineID, &r.State, &r.Error, &r.Platform, &r.SessionID)
+		}, `SELECT x.routine_id, x.state, x.error, COALESCE(r.platform, ''), COALESCE(r.session_id, '')
 			FROM webhook_dispatch x LEFT JOIN routine_run r ON r.routine_id = x.routine_id AND r.occurrence_at = ? AND x.routine_id != ''
 			WHERE x.inbox_id=? AND x.delivery_id=? ORDER BY x.routine_id`, WebhookOccurrence(inboxID, result[i].DeliveryID), inboxID, result[i].DeliveryID)
 		if err != nil {
 			return nil, err
 		}
-		for drows.Next() {
-			var r WebhookDispatchResult
-			if err := drows.Scan(&r.RoutineID, &r.State, &r.Error, &r.Platform, &r.SessionID); err != nil {
-				_ = drows.Close()
-				return nil, err
-			}
-			result[i].Dispatches = append(result[i].Dispatches, r)
-		}
-		if err := errors.Join(drows.Err(), drows.Close()); err != nil {
-			return nil, err
+		if dispatches != nil {
+			result[i].Dispatches = dispatches
 		}
 	}
 	return result, nil

@@ -10,9 +10,10 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/XSAM/otelsql"
 	"github.com/ocman/ocman/internal/sqliteutil"
-	"github.com/ocman/ocman/internal/telemetry"
 	log "github.com/sirupsen/logrus"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	_ "modernc.org/sqlite"
 )
@@ -51,11 +52,10 @@ func Open(path string) (*DB, error) {
 	// committed history is durable in the synchronous WAL either way.
 	q := url.Values{"_pragma": {"busy_timeout(5000)", "foreign_keys(1)", "synchronous(FULL)", "temp_store(MEMORY)", "cache_size(-16000)"}}
 	u.RawQuery = q.Encode()
-	conn, err := telemetry.OpenSQL(u.String(), "statev2")
+	conn, err := sqliteutil.OpenPool(u.String(), "statev2", sqliteutil.Pool{MaxOpen: 1, MaxIdle: 1})
 	if err != nil {
 		return nil, err
 	}
-	conn.SetMaxOpenConns(1)
 	d := &DB{db: conn, path: abs}
 	if err := d.migrate(); err != nil {
 		conn.Close()
@@ -105,6 +105,25 @@ func (d *DB) reader() *sql.DB {
 
 // FilePath identifies this store for independently owned, read-only readers.
 func (d *DB) FilePath() string { return d.path }
+
+// SizeBytes reports SQLite's logical size, including pages committed in WAL.
+func (d *DB) SizeBytes(ctx context.Context) (int64, error) {
+	return sqliteutil.SizeBytes(ctx, d.reader(), "history")
+}
+
+func (d *DB) registerPoolMetrics() {
+	for _, pool := range []struct {
+		name string
+		conn *sql.DB
+	}{{"statev2", d.db}, {"statev2-read", d.read}} {
+		registration, err := otelsql.RegisterDBStatsMetrics(pool.conn, otelsql.WithAttributes(attribute.String("db.name", pool.name)))
+		if err != nil {
+			log.WithError(err).WithField("db", pool.name).Warn("conversation pool metrics unavailable")
+			continue
+		}
+		d.poolMetrics = append(d.poolMetrics, registration)
+	}
+}
 
 // applicationID (OCv2) identifies this file and prevents opening legacy or
 // foreign data.

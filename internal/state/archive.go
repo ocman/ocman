@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -94,25 +95,20 @@ func (d *DB) UnarchiveSession(ctx context.Context, platform, sessionID string) e
 func (d *DB) UnarchiveAfterUserMessage(ctx context.Context, platform, sessionID string) (bool, error) {
 	ctx, release := d.WorktreeActivity(ctx)
 	defer release()
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	result, err := tx.ExecContext(ctx, `DELETE FROM archived_session
-		WHERE platform = ? AND session_id = ? AND snoozed_until = 0`, platform, sessionID)
-	if err != nil {
-		return false, err
-	}
-	n, err := result.RowsAffected()
-	if err != nil || n == 0 {
-		return false, err
-	}
-	if _, err := tx.ExecContext(ctx, recordUnarchiveSQL,
-		unarchiveKindSession, LocalRemoteID, sessionKey(platform, sessionID), time.Now().UnixMilli()); err != nil {
-		return false, err
-	}
-	return true, tx.Commit()
+	return withTxResult(ctx, d.db, func(tx *sql.Tx) (bool, error) {
+		result, err := tx.ExecContext(ctx, `DELETE FROM archived_session
+			WHERE platform = ? AND session_id = ? AND snoozed_until = 0`, platform, sessionID)
+		if err != nil {
+			return false, err
+		}
+		n, err := result.RowsAffected()
+		if err != nil || n == 0 {
+			return false, err
+		}
+		_, err = tx.ExecContext(ctx, recordUnarchiveSQL,
+			unarchiveKindSession, LocalRemoteID, sessionKey(platform, sessionID), time.Now().UnixMilli())
+		return err == nil, err
+	})
 }
 
 const (
@@ -205,24 +201,12 @@ func (d *DB) ProjectsUnarchivedSince(ctx context.Context, cutoff int64) (map[Pro
 }
 
 func (d *DB) unarchivedSince(ctx context.Context, kind string, cutoff int64) (map[ProjectKey]bool, error) {
-	rows, err := d.reader().QueryContext(ctx,
-		`SELECT remote_id, entity_key FROM unarchived_entity WHERE kind = ? AND unarchived_at >= ?`,
-		kind, cutoff,
-	)
+	out, err := queryMap(ctx, d.reader(), func(s rowScanner) (ProjectKey, bool, error) {
+		var key ProjectKey
+		return key, true, s.Scan(&key.RemoteID, &key.Root)
+	}, `SELECT remote_id, entity_key FROM unarchived_entity WHERE kind = ? AND unarchived_at >= ?`, kind, cutoff)
 	if err != nil {
 		return nil, fmt.Errorf("listing unarchived entities: %w", err)
-	}
-	defer rows.Close()
-	out := map[ProjectKey]bool{}
-	for rows.Next() {
-		var key ProjectKey
-		if err := rows.Scan(&key.RemoteID, &key.Root); err != nil {
-			return nil, fmt.Errorf("scanning unarchived entity: %w", err)
-		}
-		out[key] = true
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("reading unarchived entities: %w", err)
 	}
 	return out, nil
 }
@@ -237,25 +221,14 @@ func (d *DB) IsSessionArchived(ctx context.Context, platform, sessionID string) 
 // ArchivedSessions returns every archived session's time_updated,
 // keyed by (platform, session-id).
 func (d *DB) ArchivedSessions(ctx context.Context) (map[Key]int64, error) {
-	rows, err := d.reader().QueryContext(ctx, `SELECT platform, session_id, session_time_updated FROM archived_session`)
+	archived, err := queryMap(ctx, d.reader(), func(s rowScanner) (Key, int64, error) {
+		var key Key
+		var sessionTimeUpdated int64
+		return key, sessionTimeUpdated, s.Scan(&key.Platform, &key.SessionID, &sessionTimeUpdated)
+	}, `SELECT platform, session_id, session_time_updated FROM archived_session`)
 	if err != nil {
 		return nil, fmt.Errorf("listing archived sessions: %w", err)
 	}
-	defer rows.Close()
-
-	archived := make(map[Key]int64)
-	for rows.Next() {
-		var platform, sessionID string
-		var sessionTimeUpdated int64
-		if err := rows.Scan(&platform, &sessionID, &sessionTimeUpdated); err != nil {
-			return nil, fmt.Errorf("scanning archived session: %w", err)
-		}
-		archived[Key{Platform: platform, SessionID: sessionID}] = sessionTimeUpdated
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("reading archived sessions: %w", err)
-	}
-
 	return archived, nil
 }
 
@@ -292,24 +265,13 @@ func (d *DB) UnarchiveProject(ctx context.Context, remoteID, projectRoot string)
 // ArchivedProjects returns every archived project's archived_at time, keyed
 // by (remoteID, folded project root).
 func (d *DB) ArchivedProjects(ctx context.Context) (map[ProjectKey]int64, error) {
-	rows, err := d.reader().QueryContext(ctx, `SELECT remote_id, project_root, archived_at FROM archived_project`)
+	archived, err := queryMap(ctx, d.reader(), func(s rowScanner) (ProjectKey, int64, error) {
+		var key ProjectKey
+		var archivedAt int64
+		return key, archivedAt, s.Scan(&key.RemoteID, &key.Root, &archivedAt)
+	}, `SELECT remote_id, project_root, archived_at FROM archived_project`)
 	if err != nil {
 		return nil, fmt.Errorf("listing archived projects: %w", err)
 	}
-	defer rows.Close()
-
-	archived := make(map[ProjectKey]int64)
-	for rows.Next() {
-		var key ProjectKey
-		var archivedAt int64
-		if err := rows.Scan(&key.RemoteID, &key.Root, &archivedAt); err != nil {
-			return nil, fmt.Errorf("scanning archived project: %w", err)
-		}
-		archived[key] = archivedAt
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("reading archived projects: %w", err)
-	}
-
 	return archived, nil
 }

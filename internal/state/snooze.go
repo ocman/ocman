@@ -36,21 +36,12 @@ func (d *DB) SnoozeSession(ctx context.Context, platform, sessionID string, unti
 
 // SnoozedSessions returns deadlines keyed by owner-qualified session identity.
 func (d *DB) SnoozedSessions(ctx context.Context) (map[Key]int64, error) {
-	rows, err := d.reader().QueryContext(ctx, `SELECT platform, session_id, snoozed_until FROM archived_session WHERE snoozed_until > 0`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	deadlines := make(map[Key]int64)
-	for rows.Next() {
+	return queryMap(ctx, d.reader(), func(s rowScanner) (Key, int64, error) {
 		var key Key
 		var until int64
-		if err := rows.Scan(&key.Platform, &key.SessionID, &until); err != nil {
-			return nil, err
-		}
-		deadlines[key] = until
-	}
-	return deadlines, rows.Err()
+		err := s.Scan(&key.Platform, &key.SessionID, &until)
+		return key, until, err
+	}, `SELECT platform, session_id, snoozed_until FROM archived_session WHERE snoozed_until > 0`)
 }
 
 // WakeSnoozedSessions atomically removes due archives and protects the woken
@@ -58,39 +49,23 @@ func (d *DB) SnoozedSessions(ctx context.Context) (map[Key]int64, error) {
 func (d *DB) WakeSnoozedSessions(ctx context.Context, now int64) ([]Key, error) {
 	ctx, release := d.WorktreeActivity(ctx)
 	defer release()
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	rows, err := tx.QueryContext(ctx, `DELETE FROM archived_session
-		WHERE snoozed_until > 0 AND snoozed_until <= ? RETURNING platform, session_id`, now)
-	if err != nil {
-		return nil, err
-	}
-	var keys []Key
-	for rows.Next() {
-		var key Key
-		if err := rows.Scan(&key.Platform, &key.SessionID); err != nil {
-			_ = rows.Close()
+	return withTxResult(ctx, d.db, func(tx *sql.Tx) ([]Key, error) {
+		keys, err := queryAll(ctx, tx, func(s rowScanner) (Key, error) {
+			var key Key
+			return key, s.Scan(&key.Platform, &key.SessionID)
+		}, `DELETE FROM archived_session
+			WHERE snoozed_until > 0 AND snoozed_until <= ? RETURNING platform, session_id`, now)
+		if err != nil {
 			return nil, err
 		}
-		keys = append(keys, key)
-	}
-	err = rows.Err()
-	if closeErr := rows.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return nil, err
-	}
-	for _, key := range keys {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO unarchived_entity
-			(kind, remote_id, entity_key, unarchived_at) VALUES ('session', 'local', ?, ?)
-			ON CONFLICT(kind, remote_id, entity_key) DO UPDATE SET unarchived_at = excluded.unarchived_at`,
-			sessionKey(key.Platform, key.SessionID), now); err != nil {
-			return nil, err
+		for _, key := range keys {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO unarchived_entity
+				(kind, remote_id, entity_key, unarchived_at) VALUES ('session', 'local', ?, ?)
+				ON CONFLICT(kind, remote_id, entity_key) DO UPDATE SET unarchived_at = excluded.unarchived_at`,
+				sessionKey(key.Platform, key.SessionID), now); err != nil {
+				return nil, err
+			}
 		}
-	}
-	return keys, tx.Commit()
+		return keys, nil
+	})
 }

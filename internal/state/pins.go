@@ -39,24 +39,14 @@ func (d *DB) UnpinSession(ctx context.Context, platform, sessionID string) error
 // PinnedSessions returns every pinned session's pinned_at timestamp,
 // keyed by (platform, session-id).
 func (d *DB) PinnedSessions(ctx context.Context) (map[Key]int64, error) {
-	rows, err := d.reader().QueryContext(ctx, `SELECT platform, session_id, pinned_at FROM pinned_session`)
+	pinned, err := queryMap(ctx, d.reader(), func(s rowScanner) (Key, int64, error) {
+		var k Key
+		var pinnedAt int64
+		err := s.Scan(&k.Platform, &k.SessionID, &pinnedAt)
+		return k, pinnedAt, err
+	}, `SELECT platform, session_id, pinned_at FROM pinned_session`)
 	if err != nil {
 		return nil, fmt.Errorf("listing pinned sessions: %w", err)
 	}
-	defer rows.Close()
-
-	pinned := make(map[Key]int64)
-	for rows.Next() {
-		var platform, sessionID string
-		var pinnedAt int64
-		if err := rows.Scan(&platform, &sessionID, &pinnedAt); err != nil {
-			return nil, fmt.Errorf("scanning pinned session: %w", err)
-		}
-		pinned[Key{Platform: platform, SessionID: sessionID}] = pinnedAt
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("reading pinned sessions: %w", err)
-	}
-
 	return pinned, nil
 }

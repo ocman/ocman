@@ -146,24 +146,9 @@ func (d *DB) ListFactoryDispatchEpics(ctx context.Context) ([]model.NativeEpic, 
 }
 
 func (d *DB) listFactoryEpics(ctx context.Context, dispatchOnly bool) ([]model.NativeEpic, error) {
-	rows, err := d.db.QueryContext(ctx, `SELECT id, status, goal, brief, project_path, instantiation_id, formula_id, formula_version, formula_hash, platform FROM factory_epic WHERE (? = 0 OR status = 'open') ORDER BY created_at, id`, dispatchOnly)
+	epics, err := queryAll(ctx, d.db, scanFactoryEpic, `SELECT id, status, goal, brief, project_path, instantiation_id, formula_id, formula_version, formula_hash, platform FROM factory_epic WHERE (? = 0 OR status = 'open') ORDER BY created_at, id`, dispatchOnly)
 	if err != nil {
 		return nil, fmt.Errorf("listing Factory Epics: %w", err)
-	}
-	defer rows.Close()
-	var epics []model.NativeEpic
-	for rows.Next() {
-		epic, err := scanFactoryEpic(rows)
-		if err != nil {
-			return nil, fmt.Errorf("scanning Factory Epic: %w", err)
-		}
-		epics = append(epics, epic)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
 	}
 	if len(epics) == 0 {
 		return epics, nil
@@ -219,20 +204,17 @@ const factoryProjectColumns = `p.project_path, p.is_epic = 0 AND NOT EXISTS (
 	)`
 
 func listFactoryEpicProjectsWith(ctx context.Context, queryer rowsQuerier, epicID string) ([]model.EpicProject, error) {
-	rows, err := queryer.QueryContext(ctx, `SELECT `+factoryProjectColumns+` FROM factory_epic_project p WHERE p.epic_id = ? ORDER BY p.is_epic DESC, p.project_path`, epicID)
+	projects, err := queryAll(ctx, queryer, func(s rowScanner) (model.EpicProject, error) {
+		var project model.EpicProject
+		return project, s.Scan(&project.Path, &project.Removable)
+	}, `SELECT `+factoryProjectColumns+` FROM factory_epic_project p WHERE p.epic_id = ? ORDER BY p.is_epic DESC, p.project_path`, epicID)
 	if err != nil {
 		return nil, fmt.Errorf("listing Factory Epic projects: %w", err)
 	}
-	defer rows.Close()
-	projects := []model.EpicProject{}
-	for rows.Next() {
-		var project model.EpicProject
-		if err := rows.Scan(&project.Path, &project.Removable); err != nil {
-			return nil, err
-		}
-		projects = append(projects, project)
+	if projects == nil {
+		return []model.EpicProject{}, nil
 	}
-	return projects, rows.Err()
+	return projects, nil
 }
 
 func factoryProjectSetMatches(projects []model.EpicProject, epicProject string, secondary []string) bool {
@@ -252,39 +234,33 @@ func factoryProjectSetMatches(projects []model.EpicProject, epicProject string, 
 }
 
 func (d *DB) RemoveFactoryEpicProject(ctx context.Context, epicID, project string) error {
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	var permanent bool
-	if err := tx.QueryRowContext(ctx, `SELECT is_epic FROM factory_epic_project WHERE epic_id = ? AND project_path = ?`, epicID, project).Scan(&permanent); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return model.ErrEpicProjectNotFound
+	return d.withTx(ctx, func(tx *sql.Tx) error {
+		var permanent bool
+		if err := tx.QueryRowContext(ctx, `SELECT is_epic FROM factory_epic_project WHERE epic_id = ? AND project_path = ?`, epicID, project).Scan(&permanent); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return model.ErrEpicProjectNotFound
+			}
+			return err
 		}
-		return err
-	}
-	if permanent {
-		return model.ErrEpicProjectPermanent
-	}
-	var blocked bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(
-		SELECT 1 FROM factory_attempt WHERE epic_id = ? AND started_at > 0 AND json_extract(frozen_policy_json, '$.repository') = ?
-		UNION ALL SELECT 1 FROM factory_delivery WHERE epic_id = ? AND project_id = ?
-		UNION ALL SELECT 1 FROM factory_issue WHERE epic_id = ? AND project_path = ? AND status <> 'closed' AND kind IN ('implementation', 'task', 'delivery') AND NOT EXISTS (SELECT 1 FROM factory_removed_issue WHERE issue_id = factory_issue.id)
-	)`, epicID, project, epicID, project, epicID, project).Scan(&blocked)
-	if err != nil {
-		return err
-	}
-	if blocked {
-		return model.ErrEpicProjectHistory
-	}
-	_, err = tx.ExecContext(ctx, `DELETE FROM factory_epic_project WHERE epic_id = ? AND project_path = ?`, epicID, project)
-	if err != nil {
-		if strings.Contains(err.Error(), model.ErrEpicProjectPermanent.Error()) {
+		if permanent {
+			return model.ErrEpicProjectPermanent
+		}
+		var blocked bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(
+			SELECT 1 FROM factory_attempt WHERE epic_id = ? AND started_at > 0 AND json_extract(frozen_policy_json, '$.repository') = ?
+			UNION ALL SELECT 1 FROM factory_delivery WHERE epic_id = ? AND project_id = ?
+			UNION ALL SELECT 1 FROM factory_issue WHERE epic_id = ? AND project_path = ? AND status <> 'closed' AND kind IN ('implementation', 'task', 'delivery') AND NOT EXISTS (SELECT 1 FROM factory_removed_issue WHERE issue_id = factory_issue.id)
+		)`, epicID, project, epicID, project, epicID, project).Scan(&blocked)
+		if err != nil {
+			return err
+		}
+		if blocked {
+			return model.ErrEpicProjectHistory
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM factory_epic_project WHERE epic_id = ? AND project_path = ?`, epicID, project)
+		if err != nil && strings.Contains(err.Error(), model.ErrEpicProjectPermanent.Error()) {
 			return model.ErrEpicProjectPermanent
 		}
 		return err
-	}
-	return tx.Commit()
+	})
 }

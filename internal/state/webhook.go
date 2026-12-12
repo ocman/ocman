@@ -59,20 +59,10 @@ func (d *DB) ListWebhookSubscriptions(ctx context.Context, inboxID string) ([]We
 }
 
 func (d *DB) listWebhookSubscriptions(ctx context.Context, column, value string) ([]WebhookSubscription, error) {
-	rows, err := d.db.QueryContext(ctx, `SELECT id,inbox_id,routine_id,header_predicates_json,json_predicates_json,created_at,project_pointer FROM webhook_subscription WHERE `+column+`=? ORDER BY id`, value)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var result []WebhookSubscription
-	for rows.Next() {
-		var s WebhookSubscription
-		if err := rows.Scan(&s.ID, &s.InboxID, &s.RoutineID, &s.HeaderPredicatesJSON, &s.JSONPredicatesJSON, &s.CreatedAt, &s.ProjectPointer); err != nil {
-			return nil, err
-		}
-		result = append(result, s)
-	}
-	return result, rows.Err()
+	return queryAll(ctx, d.db, func(s rowScanner) (WebhookSubscription, error) {
+		var sub WebhookSubscription
+		return sub, s.Scan(&sub.ID, &sub.InboxID, &sub.RoutineID, &sub.HeaderPredicatesJSON, &sub.JSONPredicatesJSON, &sub.CreatedAt, &sub.ProjectPointer)
+	}, `SELECT id,inbox_id,routine_id,header_predicates_json,json_predicates_json,created_at,project_pointer FROM webhook_subscription WHERE `+column+`=? ORDER BY id`, value)
 }
 
 func (d *DB) DeleteWebhookSubscription(ctx context.Context, inboxID, routineID string) error {
@@ -193,12 +183,18 @@ func (d *DB) GetWebhookInboxByID(ctx context.Context, id string) (WebhookInbox, 
 	return d.getWebhookInbox(ctx, "id", id)
 }
 
-func (d *DB) getWebhookInbox(ctx context.Context, column, value string) (WebhookInbox, error) {
+const webhookInboxColumns = `id, name, routine_id, relay_url, management_token, fetch_token,
+	acknowledgment_token, identity, ingestion_url, key_version, created_at, secret_header, secret, pending_identity`
+
+func scanWebhookInbox(s rowScanner) (WebhookInbox, error) {
 	var inbox WebhookInbox
-	err := d.db.QueryRowContext(ctx, `SELECT id, name, routine_id, relay_url, management_token, fetch_token,
-		acknowledgment_token, identity, ingestion_url, key_version, created_at, secret_header, secret, pending_identity FROM webhook_inbox WHERE `+column+` = ?`, value).
-		Scan(&inbox.ID, &inbox.Name, &inbox.RoutineID, &inbox.RelayURL, &inbox.ManagementToken, &inbox.FetchToken,
-			&inbox.AcknowledgmentToken, &inbox.Identity, &inbox.IngestionURL, &inbox.KeyVersion, &inbox.CreatedAt, &inbox.SecretHeader, &inbox.Secret, &inbox.PendingIdentity)
+	err := s.Scan(&inbox.ID, &inbox.Name, &inbox.RoutineID, &inbox.RelayURL, &inbox.ManagementToken, &inbox.FetchToken,
+		&inbox.AcknowledgmentToken, &inbox.Identity, &inbox.IngestionURL, &inbox.KeyVersion, &inbox.CreatedAt, &inbox.SecretHeader, &inbox.Secret, &inbox.PendingIdentity)
+	return inbox, err
+}
+
+func (d *DB) getWebhookInbox(ctx context.Context, column, value string) (WebhookInbox, error) {
+	inbox, err := scanWebhookInbox(d.db.QueryRowContext(ctx, `SELECT `+webhookInboxColumns+` FROM webhook_inbox WHERE `+column+` = ?`, value))
 	if err != nil {
 		return WebhookInbox{}, err
 	}
@@ -206,22 +202,7 @@ func (d *DB) getWebhookInbox(ctx context.Context, column, value string) (Webhook
 }
 
 func (d *DB) ListWebhookInboxes(ctx context.Context) ([]WebhookInbox, error) {
-	rows, err := d.db.QueryContext(ctx, `SELECT id, name, routine_id, relay_url, management_token, fetch_token,
-		acknowledgment_token, identity, ingestion_url, key_version, created_at, secret_header, secret, pending_identity FROM webhook_inbox ORDER BY name COLLATE NOCASE, id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var result []WebhookInbox
-	for rows.Next() {
-		var inbox WebhookInbox
-		if err := rows.Scan(&inbox.ID, &inbox.Name, &inbox.RoutineID, &inbox.RelayURL, &inbox.ManagementToken, &inbox.FetchToken,
-			&inbox.AcknowledgmentToken, &inbox.Identity, &inbox.IngestionURL, &inbox.KeyVersion, &inbox.CreatedAt, &inbox.SecretHeader, &inbox.Secret, &inbox.PendingIdentity); err != nil {
-			return nil, err
-		}
-		result = append(result, inbox)
-	}
-	return result, rows.Err()
+	return queryAll(ctx, d.db, scanWebhookInbox, `SELECT `+webhookInboxColumns+` FROM webhook_inbox ORDER BY name COLLATE NOCASE, id`)
 }
 
 // RenameWebhookInbox and UpdateWebhookInboxSecret each change only their own
@@ -277,19 +258,9 @@ func (d *DB) DeleteWebhookInboxByID(ctx context.Context, id string) error {
 }
 
 func (d *DB) WebhookDispatchCounts(ctx context.Context, inboxID string) (map[string]int, error) {
-	rows, err := d.db.QueryContext(ctx, `SELECT state, COUNT(*) FROM webhook_dispatch WHERE inbox_id=? GROUP BY state`, inboxID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	counts := map[string]int{}
-	for rows.Next() {
+	return queryMap(ctx, d.db, func(s rowScanner) (string, int, error) {
 		var state string
 		var count int
-		if err := rows.Scan(&state, &count); err != nil {
-			return nil, err
-		}
-		counts[state] = count
-	}
-	return counts, rows.Err()
+		return state, count, s.Scan(&state, &count)
+	}, `SELECT state, COUNT(*) FROM webhook_dispatch WHERE inbox_id=? GROUP BY state`, inboxID)
 }

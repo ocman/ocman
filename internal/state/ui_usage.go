@@ -52,86 +52,69 @@ func (d *DB) RecordUIUsage(ctx context.Context, intervals []UIUsageInterval, now
 	if len(intervals) == 0 {
 		return 0, nil
 	}
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM ui_usage_interval WHERE end <= ?`, cutoff); err != nil {
-		return 0, err
-	}
-	var credited int64
-	for _, interval := range intervals {
-		interval.End = min(interval.End, until)
-		if interval.End <= interval.Start {
-			continue
-		}
-		rows, err := tx.QueryContext(ctx, `SELECT start, end FROM ui_usage_interval
-			WHERE end >= ? AND start <= ? ORDER BY start`, interval.Start, interval.End)
-		if err != nil {
+	return withTxResult(ctx, d.db, func(tx *sql.Tx) (int64, error) {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM ui_usage_interval WHERE end <= ?`, cutoff); err != nil {
 			return 0, err
 		}
-		start, end, cursor := interval.Start, interval.End, interval.Start
-		var uncovered []UIUsageInterval
-		for rows.Next() {
-			var from, to int64
-			if err := rows.Scan(&from, &to); err != nil {
-				rows.Close()
+		var credited int64
+		for _, interval := range intervals {
+			interval.End = min(interval.End, until)
+			if interval.End <= interval.Start {
+				continue
+			}
+			existing, err := queryAll(ctx, tx, func(s rowScanner) (UIUsageInterval, error) {
+				var iv UIUsageInterval
+				return iv, s.Scan(&iv.Start, &iv.End)
+			}, `SELECT start, end FROM ui_usage_interval WHERE end >= ? AND start <= ? ORDER BY start`, interval.Start, interval.End)
+			if err != nil {
 				return 0, err
 			}
-			if from > cursor {
-				uncovered = append(uncovered, UIUsageInterval{cursor, min(from, interval.End)})
-			}
-			cursor = max(cursor, to)
-			start, end = min(start, from), max(end, to)
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return 0, err
-		}
-		if cursor < interval.End {
-			uncovered = append(uncovered, UIUsageInterval{cursor, interval.End})
-		}
-		for _, gap := range uncovered {
-			for gap.Start < gap.End {
-				day := time.UnixMilli(gap.Start).UTC()
-				midnight := time.Date(day.Year(), day.Month(), day.Day()+1, 0, 0, 0, 0, time.UTC).UnixMilli()
-				to := min(gap.End, midnight)
-				if _, err := tx.ExecContext(ctx, `INSERT INTO ui_usage_daily(date, active_ms) VALUES (?, ?)
-					ON CONFLICT(date) DO UPDATE SET active_ms = active_ms + excluded.active_ms`, day.Format(time.DateOnly), to-gap.Start); err != nil {
-					return 0, err
+			start, end, cursor := interval.Start, interval.End, interval.Start
+			var uncovered []UIUsageInterval
+			for _, iv := range existing {
+				if iv.Start > cursor {
+					uncovered = append(uncovered, UIUsageInterval{cursor, min(iv.Start, interval.End)})
 				}
-				credited += to - gap.Start
-				gap.Start = to
+				cursor = max(cursor, iv.End)
+				start, end = min(start, iv.Start), max(end, iv.End)
+			}
+			if cursor < interval.End {
+				uncovered = append(uncovered, UIUsageInterval{cursor, interval.End})
+			}
+			for _, gap := range uncovered {
+				for gap.Start < gap.End {
+					day := time.UnixMilli(gap.Start).UTC()
+					midnight := time.Date(day.Year(), day.Month(), day.Day()+1, 0, 0, 0, 0, time.UTC).UnixMilli()
+					to := min(gap.End, midnight)
+					if _, err := tx.ExecContext(ctx, `INSERT INTO ui_usage_daily(date, active_ms) VALUES (?, ?)
+						ON CONFLICT(date) DO UPDATE SET active_ms = active_ms + excluded.active_ms`, day.Format(time.DateOnly), to-gap.Start); err != nil {
+						return 0, err
+					}
+					credited += to - gap.Start
+					gap.Start = to
+				}
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM ui_usage_interval WHERE end >= ? AND start <= ?`, interval.Start, interval.End); err != nil {
+				return 0, err
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO ui_usage_interval(start, end) VALUES (?, ?)`, start, end); err != nil {
+				return 0, err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM ui_usage_interval WHERE end >= ? AND start <= ?`, interval.Start, interval.End); err != nil {
-			return 0, err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO ui_usage_interval(start, end) VALUES (?, ?)`, start, end); err != nil {
-			return 0, err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, err
-	}
-	return credited, nil
+		return credited, nil
+	})
 }
 
 func (d *DB) UIUsageDays(ctx context.Context, since time.Time) ([]UIUsageDay, error) {
-	rows, err := d.reader().QueryContext(ctx, `SELECT date, active_ms / 1000.0 FROM ui_usage_daily WHERE date >= ? ORDER BY date`, since.UTC().Format(time.DateOnly))
+	days, err := queryAll(ctx, d.reader(), func(s rowScanner) (UIUsageDay, error) {
+		var day UIUsageDay
+		return day, s.Scan(&day.Date, &day.ActiveSeconds)
+	}, `SELECT date, active_ms / 1000.0 FROM ui_usage_daily WHERE date >= ? ORDER BY date`, since.UTC().Format(time.DateOnly))
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	days := []UIUsageDay{}
-	for rows.Next() {
-		var day UIUsageDay
-		if err := rows.Scan(&day.Date, &day.ActiveSeconds); err != nil {
-			return nil, err
-		}
-		days = append(days, day)
+	if days == nil {
+		return []UIUsageDay{}, nil
 	}
-	return days, rows.Err()
+	return days, nil
 }

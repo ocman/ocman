@@ -12,7 +12,6 @@ import (
 
 	"github.com/XSAM/otelsql"
 	"github.com/ocman/ocman/internal/sqliteutil"
-	"github.com/ocman/ocman/internal/telemetry"
 	log "github.com/sirupsen/logrus"
 	"go.opentelemetry.io/otel/attribute"
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
@@ -124,25 +123,12 @@ func Open(path string, modules ...ModuleSchema) (*DB, error) {
 	return stateDB, nil
 }
 
-// openStateSQL opens and pings one state handle.
+// openStateSQL opens and pings one single-writer state handle.
 func openStateSQL(dsn string) (*sql.DB, error) {
-	// See internal/db.Open for the otelsql rationale; same trade-off
-	// applies. db.name="ocman" distinguishes ocman's own state from
-	// the upstream OpenCode database in trace and metric attributes.
-	db, err := telemetry.OpenSQL(dsn, "ocman")
+	db, err := sqliteutil.OpenPool(dsn, "ocman", sqliteutil.Pool{MaxOpen: 1, MaxIdle: 1})
 	if err != nil {
 		return nil, fmt.Errorf("opening state database: %w", err)
 	}
-	if err := db.Ping(); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("pinging state database: %w", err)
-	}
-	// Serialize writes on a single connection. The state DB is written
-	// concurrently (HTTP handlers + the background remote dial goroutine),
-	// and SQLite allows only one writer at a time — with a multi-connection
-	// pool that races into SQLITE_BUSY despite WAL + busy_timeout. Hot
-	// read-only methods use the separate read pool (see reader).
-	db.SetMaxOpenConns(1)
 	return db, nil
 }
 
@@ -252,11 +238,7 @@ func (d *DB) reader() *sql.DB {
 
 // SizeBytes returns SQLite's current logical database size.
 func (d *DB) SizeBytes(ctx context.Context) (int64, error) {
-	var size int64
-	if err := d.db.QueryRowContext(ctx, `SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()`).Scan(&size); err != nil {
-		return 0, fmt.Errorf("reading state database size: %w", err)
-	}
-	return size, nil
+	return sqliteutil.SizeBytes(ctx, d.db, "state")
 }
 
 // Key identifies a session by its owning platform + session ID. Used
@@ -266,3 +248,11 @@ type Key struct {
 	Platform  string
 	SessionID string
 }
+
+// BackgroundLifecycleRevision invalidates process-local catalogue snapshots.
+// This does not track out-of-process writes to the state database.
+func (d *DB) BackgroundLifecycleRevision() uint64 { return d.backgroundLifecycleRevision.Load() }
+
+// InvalidateBackgroundLifecycles is called by the catalogue after a commit
+// that can change the native-keyed override set.
+func (d *DB) InvalidateBackgroundLifecycles() { d.backgroundLifecycleRevision.Add(1) }

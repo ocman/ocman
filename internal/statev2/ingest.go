@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -65,13 +66,11 @@ func (d *DB) Commit(ctx context.Context, batch Batch) (CommitResult, error) {
 	if err := refreshCommittedAnalytics(ctx, tx, batch); err != nil {
 		return CommitResult{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO change_outbox(instance_id,session_id,revision,kind) VALUES(?,?,?,'updated')`,
-		s.InstanceID, s.SessionID, result.Revision); err != nil {
+	if err := recordOutboxUpdate(ctx, tx, s.Key, result.Revision); err != nil {
 		return CommitResult{}, err
 	}
 	if c := batch.Checkpoint; c != nil {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO checkpoint(instance_id,stream,cursor) VALUES(?,?,?)
-			ON CONFLICT(instance_id,stream) DO UPDATE SET cursor=excluded.cursor`, s.InstanceID, c.Stream, c.Cursor); err != nil {
+		if err := saveCheckpoint(ctx, tx, s.InstanceID, *c); err != nil {
 			return CommitResult{}, err
 		}
 	}
@@ -110,9 +109,8 @@ func markSnapshotContent(ctx context.Context, tx *sql.Tx, key Key) error {
 
 func applySession(ctx context.Context, tx *sql.Tx, batch Batch, result *CommitResult) error {
 	s := batch.Session
-	var revision int64
-	err := tx.QueryRowContext(ctx, `SELECT revision FROM session WHERE instance_id=? AND id=?`, s.InstanceID, s.SessionID).Scan(&revision)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	revision, _, err := sessionRevision(ctx, tx, s.Key)
+	if err != nil {
 		return err
 	}
 	if revision != batch.ExpectedRevision {
@@ -121,7 +119,20 @@ func applySession(ctx context.Context, tx *sql.Tx, batch Batch, result *CommitRe
 	result.Revision = revision + 1
 	// A partial snapshot may omit or late-bind creation time, so it can only
 	// fill an unknown value or move a known one earlier.
-	_, err = tx.ExecContext(ctx, `INSERT INTO session(instance_id,id,title,directory,created_at,updated_at,source_deleted,revision,extensions,parent_id,project_id,read_format,is_subagent)
+	return upsertSession(ctx, tx, s, result.Revision, batch.Complete && !batch.PreserveEarlierCreatedAt)
+}
+
+func sessionRevision(ctx context.Context, tx *sql.Tx, key Key) (int64, bool, error) {
+	var revision int64
+	err := tx.QueryRowContext(ctx, `SELECT revision FROM session WHERE instance_id=? AND id=?`, key.InstanceID, key.SessionID).Scan(&revision)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	return revision, err == nil, err
+}
+
+func upsertSession(ctx context.Context, tx *sql.Tx, s Session, revision int64, replaceCreatedAt bool) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO session(instance_id,id,title,directory,created_at,updated_at,source_deleted,revision,extensions,parent_id,project_id,read_format,is_subagent)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(instance_id,id) DO UPDATE SET
 		title=excluded.title,directory=excluded.directory,
 		created_at=CASE WHEN ? OR session.created_at=0 THEN excluded.created_at
@@ -130,9 +141,25 @@ func applySession(ctx context.Context, tx *sql.Tx, batch Batch, result *CommitRe
 		updated_at=excluded.updated_at,
 		source_deleted=excluded.source_deleted,revision=excluded.revision,extensions=excluded.extensions,
 		parent_id=excluded.parent_id,project_id=excluded.project_id,read_format=excluded.read_format,is_subagent=excluded.is_subagent`,
-		s.InstanceID, s.SessionID, s.Title, s.Directory, s.CreatedAt, s.UpdatedAt, s.SourceDeleted, result.Revision, jsonValue(s.Extensions),
-		s.ParentID, s.ProjectID, s.ReadFormat, s.Subagent, batch.Complete && !batch.PreserveEarlierCreatedAt)
+		s.InstanceID, s.SessionID, s.Title, s.Directory, s.CreatedAt, s.UpdatedAt, s.SourceDeleted, revision, jsonValue(s.Extensions),
+		s.ParentID, s.ProjectID, s.ReadFormat, s.Subagent, replaceCreatedAt)
 	return err
+}
+
+func recordOutboxUpdate(ctx context.Context, tx *sql.Tx, key Key, revision int64) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO change_outbox(instance_id,session_id,revision,kind) VALUES(?,?,?,'updated')`,
+		key.InstanceID, key.SessionID, revision)
+	return err
+}
+
+func saveCheckpoint(ctx context.Context, tx *sql.Tx, instanceID string, c CheckpointUpdate) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO checkpoint(instance_id,stream,cursor) VALUES(?,?,?)
+		ON CONFLICT(instance_id,stream) DO UPDATE SET cursor=excluded.cursor`, instanceID, c.Stream, c.Cursor)
+	return err
+}
+
+func validCheckpoint(c CheckpointUpdate) bool {
+	return c.Stream != "" && c.Cursor != "" && c.Cursor != c.ExpectedCursor
 }
 
 func applyContent(ctx context.Context, tx *sql.Tx, batch Batch) error {
@@ -182,6 +209,49 @@ func (d *DB) Checkpoint(ctx context.Context, instanceID, stream string) (string,
 	return checkpoint(ctx, d.reader(), instanceID, stream)
 }
 
+// Checkpoints reads every cursor of an instance whose stream starts with
+// prefix, keyed by the remainder. Catch-up compares many sessions at once
+// without one query per session.
+func (d *DB) Checkpoints(ctx context.Context, instanceID, prefix string) (map[string]string, error) {
+	// substr() avoids LIKE wildcards in caller-supplied prefixes.
+	rows, err := d.reader().QueryContext(ctx, `SELECT stream,cursor FROM checkpoint WHERE instance_id=? AND substr(stream,1,?)=?`,
+		instanceID, len(prefix), prefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var stream, cursor string
+		if err := rows.Scan(&stream, &cursor); err != nil {
+			return nil, err
+		}
+		out[strings.TrimPrefix(stream, prefix)] = cursor
+	}
+	return out, rows.Err()
+}
+
+// CommitObserver learns each session revision after its transaction commits.
+// It runs on the committing goroutine and must not block or call back into
+// the store; hand the notification to another goroutine instead.
+type CommitObserver func(Key, int64)
+
+// OnCommitted installs the observer for later commits, replacing any earlier
+// one. A nil observer stops notifications.
+func (d *DB) OnCommitted(fn CommitObserver) {
+	if fn == nil {
+		d.committed.Store(nil)
+		return
+	}
+	d.committed.Store(&fn)
+}
+
+func (d *DB) notifyCommitted(key Key, revision int64) {
+	if fn := d.committed.Load(); fn != nil && revision > 0 {
+		(*fn)(key, revision)
+	}
+}
+
 func jsonValue(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return "{}"
@@ -193,7 +263,7 @@ func validateBatch(b Batch) error {
 	if b.Session.InstanceID == "" || b.Session.SessionID == "" || b.ExpectedRevision < 0 {
 		return fmt.Errorf("statev2: invalid session identity or revision")
 	}
-	if c := b.Checkpoint; c != nil && (c.Stream == "" || c.Cursor == "" || c.Cursor == c.ExpectedCursor) {
+	if c := b.Checkpoint; c != nil && !validCheckpoint(*c) {
 		return fmt.Errorf("statev2: checkpoint must advance a named stream")
 	}
 	// Content constraints, JSON validity and parent identities are checked by

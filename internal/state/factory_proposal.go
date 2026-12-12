@@ -114,15 +114,11 @@ func (d *DB) GetFactoryPlanGate(ctx context.Context, epicID string) (model.Nativ
 }
 
 func (d *DB) GetFactoryProjectRequestGateForPlan(ctx context.Context, planID string) (model.ProjectRequestGate, bool, error) {
-	var gateID string
-	err := d.db.QueryRowContext(ctx, `SELECT issue_id FROM factory_project_request_gate WHERE plan_issue_id = ? AND resolution = 'approved'`, planID).Scan(&gateID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return model.ProjectRequestGate{}, false, nil
-	}
-	if err != nil {
+	gateID, found, err := queryOne(ctx, d.db, scanScalar[string], `SELECT issue_id FROM factory_project_request_gate WHERE plan_issue_id = ? AND resolution = 'approved'`, planID)
+	if err != nil || !found {
 		return model.ProjectRequestGate{}, false, err
 	}
-	gate, err := d.getFactoryProjectRequestGate(ctx, gateID)
+	gate, err := loadFactoryProjectRequestGate(ctx, d.db, gateID)
 	return gate, err == nil, err
 }
 

@@ -44,27 +44,12 @@ func (d *DB) RemoveModelFavorite(ctx context.Context, platform, provider, model 
 // ModelFavorites returns every favorited model for the given platform,
 // ordered by creation time ascending (oldest favorite first).
 func (d *DB) ModelFavorites(ctx context.Context, platform string) ([]ModelFavorite, error) {
-	rows, err := d.reader().QueryContext(ctx,
-		`SELECT platform, provider_id, model_id FROM model_favorite
-		 WHERE platform = ?
-		 ORDER BY created_at ASC`,
-		platform,
-	)
+	out, err := queryAll(ctx, d.reader(), func(s rowScanner) (ModelFavorite, error) {
+		var f ModelFavorite
+		return f, s.Scan(&f.Platform, &f.Provider, &f.Model)
+	}, `SELECT platform, provider_id, model_id FROM model_favorite WHERE platform = ? ORDER BY created_at ASC`, platform)
 	if err != nil {
 		return nil, fmt.Errorf("listing model favorites: %w", err)
-	}
-	defer rows.Close()
-
-	var out []ModelFavorite
-	for rows.Next() {
-		var f ModelFavorite
-		if err := rows.Scan(&f.Platform, &f.Provider, &f.Model); err != nil {
-			return nil, fmt.Errorf("scanning model favorite: %w", err)
-		}
-		out = append(out, f)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("reading model favorites: %w", err)
 	}
 	return out, nil
 }

@@ -19,64 +19,48 @@ const factoryAttemptColumns = `id, epic_id, work_item_id, sequence, phase, termi
 // GetFactoryCapacityPolicy returns the configured policy, filling absent values
 // with the service-level defaults.
 func (d *DB) GetFactoryCapacityPolicy(ctx context.Context) (model.FactoryCapacityPolicy, error) {
-	policy := model.FactoryCapacityPolicy{GlobalCapacity: 10, ProjectCapacity: 4, ProjectOverrides: map[string]int{}}
+	policy := model.FactoryCapacityPolicy{GlobalCapacity: 10, ProjectCapacity: 4}
 	err := d.db.QueryRowContext(ctx, `SELECT global_capacity, project_capacity FROM factory_capacity_policy WHERE id = 1`).Scan(&policy.GlobalCapacity, &policy.ProjectCapacity)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return model.FactoryCapacityPolicy{}, fmt.Errorf("getting Factory capacity policy: %w", err)
 	}
-	rows, err := d.db.QueryContext(ctx, `SELECT project_path, capacity FROM factory_project_capacity_override ORDER BY project_path`)
+	overrides, err := queryMap(ctx, d.db, func(s rowScanner) (string, int, error) {
+		var path string
+		var capacity int
+		return path, capacity, s.Scan(&path, &capacity)
+	}, `SELECT project_path, capacity FROM factory_project_capacity_override ORDER BY project_path`)
 	if err != nil {
 		return model.FactoryCapacityPolicy{}, fmt.Errorf("listing Factory project capacity overrides: %w", err)
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var path string
-		var capacity int
-		if err := rows.Scan(&path, &capacity); err != nil {
-			return model.FactoryCapacityPolicy{}, fmt.Errorf("scanning Factory project capacity override: %w", err)
-		}
-		policy.ProjectOverrides[path] = capacity
-	}
-	if err := rows.Err(); err != nil {
-		return model.FactoryCapacityPolicy{}, fmt.Errorf("listing Factory project capacity overrides: %w", err)
-	}
+	policy.ProjectOverrides = overrides
 	return policy, nil
 }
 
 // SetFactoryCapacityPolicy atomically replaces the policy and all overrides.
 func (d *DB) SetFactoryCapacityPolicy(ctx context.Context, policy model.FactoryCapacityPolicy) error {
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("beginning Factory capacity policy update: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_capacity_policy (id, global_capacity, project_capacity) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET global_capacity = excluded.global_capacity, project_capacity = excluded.project_capacity`, policy.GlobalCapacity, policy.ProjectCapacity); err != nil {
-		return fmt.Errorf("saving Factory capacity policy: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM factory_project_capacity_override`); err != nil {
-		return fmt.Errorf("clearing Factory project capacity overrides: %w", err)
-	}
-	for path, capacity := range policy.ProjectOverrides {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_project_capacity_override (project_path, capacity) VALUES (?, ?)`, path, capacity); err != nil {
-			return fmt.Errorf("saving Factory project capacity override: %w", err)
+	return d.withTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_capacity_policy (id, global_capacity, project_capacity) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET global_capacity = excluded.global_capacity, project_capacity = excluded.project_capacity`, policy.GlobalCapacity, policy.ProjectCapacity); err != nil {
+			return fmt.Errorf("saving Factory capacity policy: %w", err)
 		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("committing Factory capacity policy update: %w", err)
-	}
-	return nil
+		if _, err := tx.ExecContext(ctx, `DELETE FROM factory_project_capacity_override`); err != nil {
+			return fmt.Errorf("clearing Factory project capacity overrides: %w", err)
+		}
+		for path, capacity := range policy.ProjectOverrides {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO factory_project_capacity_override (project_path, capacity) VALUES (?, ?)`, path, capacity); err != nil {
+				return fmt.Errorf("saving Factory project capacity override: %w", err)
+			}
+		}
+		return nil
+	})
 }
 
 // GetFactoryAttempt returns one durable attempt by ID.
 func (d *DB) GetFactoryAttempt(ctx context.Context, id string) (model.FactoryAttempt, bool, error) {
-	attempt, err := scanFactoryAttempt(d.db.QueryRowContext(ctx, `SELECT `+factoryAttemptColumns+` FROM factory_attempt WHERE id = ?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return model.FactoryAttempt{}, false, nil
-	}
+	attempt, found, err := queryOne(ctx, d.db, scanFactoryAttempt, `SELECT `+factoryAttemptColumns+` FROM factory_attempt WHERE id = ?`, id)
 	if err != nil {
 		return model.FactoryAttempt{}, false, fmt.Errorf("getting Factory attempt: %w", err)
 	}
-	return attempt, true, nil
+	return attempt, found, nil
 }
 
 // ListFactoryAttempts returns attempts in durable creation order. An empty epic ID lists all epics.
@@ -87,20 +71,8 @@ func (d *DB) ListFactoryAttempts(ctx context.Context, epicID string) ([]model.Fa
 		query += ` WHERE epic_id = ?`
 		args = append(args, epicID)
 	}
-	rows, err := d.db.QueryContext(ctx, query+` ORDER BY created_at, id`, args...)
+	attempts, err := queryAll(ctx, d.db, scanFactoryAttempt, query+` ORDER BY created_at, id`, args...)
 	if err != nil {
-		return nil, fmt.Errorf("listing Factory attempts: %w", err)
-	}
-	defer rows.Close()
-	var attempts []model.FactoryAttempt
-	for rows.Next() {
-		attempt, err := scanFactoryAttempt(rows)
-		if err != nil {
-			return nil, fmt.Errorf("scanning Factory attempt: %w", err)
-		}
-		attempts = append(attempts, attempt)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("listing Factory attempts: %w", err)
 	}
 	return attempts, nil
@@ -141,34 +113,31 @@ func (d *DB) StopFactoryAttempt(ctx context.Context, id string, at time.Time) (b
 }
 
 func (d *DB) SetFactoryAttemptDeliveryTarget(ctx context.Context, id, remoteType, host, repo string, at time.Time) error {
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	var savedType, savedHost, savedRepo string
-	err = tx.QueryRowContext(ctx, `SELECT json_extract(frozen_policy_json, '$.deliveryRemoteType'),
-		json_extract(frozen_policy_json, '$.deliveryRemoteHost'), json_extract(frozen_policy_json, '$.deliveryRemoteRepo')
-		FROM factory_attempt WHERE epic_id = (SELECT epic_id FROM factory_attempt WHERE id = ?)
-		AND json_extract(frozen_policy_json, '$.repository') = (SELECT json_extract(frozen_policy_json, '$.repository') FROM factory_attempt WHERE id = ?)
-		AND json_extract(frozen_policy_json, '$.deliveryRemoteRepo') <> '' ORDER BY sequence LIMIT 1`, id, id).Scan(&savedType, &savedHost, &savedRepo)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	if savedRepo != "" {
-		remoteType, host, repo = savedType, savedHost, savedRepo
-	}
-	result, err := tx.ExecContext(ctx, `UPDATE factory_attempt SET frozen_policy_json = json_set(frozen_policy_json,
-		'$.deliveryRemoteType', ?, '$.deliveryRemoteHost', ?, '$.deliveryRemoteRepo', ?), updated_at = ?
-		WHERE id = ? AND phase = 'prepared'`, remoteType, host, repo, at.UnixMilli(), id)
-	changed, err := factoryAttemptChanged(result, err, "setting Factory delivery target")
-	if err != nil {
-		return err
-	}
-	if !changed {
-		return errors.New("factory attempt is not prepared")
-	}
-	return tx.Commit()
+	return d.withTx(ctx, func(tx *sql.Tx) error {
+		var savedType, savedHost, savedRepo string
+		err := tx.QueryRowContext(ctx, `SELECT json_extract(frozen_policy_json, '$.deliveryRemoteType'),
+			json_extract(frozen_policy_json, '$.deliveryRemoteHost'), json_extract(frozen_policy_json, '$.deliveryRemoteRepo')
+			FROM factory_attempt WHERE epic_id = (SELECT epic_id FROM factory_attempt WHERE id = ?)
+			AND json_extract(frozen_policy_json, '$.repository') = (SELECT json_extract(frozen_policy_json, '$.repository') FROM factory_attempt WHERE id = ?)
+			AND json_extract(frozen_policy_json, '$.deliveryRemoteRepo') <> '' ORDER BY sequence LIMIT 1`, id, id).Scan(&savedType, &savedHost, &savedRepo)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if savedRepo != "" {
+			remoteType, host, repo = savedType, savedHost, savedRepo
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE factory_attempt SET frozen_policy_json = json_set(frozen_policy_json,
+			'$.deliveryRemoteType', ?, '$.deliveryRemoteHost', ?, '$.deliveryRemoteRepo', ?), updated_at = ?
+			WHERE id = ? AND phase = 'prepared'`, remoteType, host, repo, at.UnixMilli(), id)
+		changed, err := factoryAttemptChanged(result, err, "setting Factory delivery target")
+		if err != nil {
+			return err
+		}
+		if !changed {
+			return errors.New("factory attempt is not prepared")
+		}
+		return nil
+	})
 }
 
 // CompleteFactoryImplementationAttempt records success and closes its work item atomically.
@@ -177,74 +146,59 @@ func (d *DB) CompleteFactoryImplementationAttempt(ctx context.Context, id, agent
 	if err != nil {
 		return false, fmt.Errorf("encoding Factory attempt result: %w", err)
 	}
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	updated, err := tx.ExecContext(ctx, `UPDATE factory_attempt
-		SET phase = 'terminal', terminal_outcome = 'succeeded', result_json = ?, finished_at = ?, updated_at = ?
-		WHERE id = ? AND phase = 'stopping' AND json_extract(frozen_policy_json, '$.profile') = 'factory-implement/v1'
-		AND EXISTS (SELECT 1 FROM factory_external_mapping WHERE system = 'factory' AND external_kind = 'attempt_token' AND external_id = ? AND entity_kind = 'attempt' AND entity_id = factory_attempt.id)
-		AND NOT EXISTS (SELECT 1 FROM factory_recovery_gate WHERE attempt_id = ? AND resolution NOT IN ('resume', 'retry', 'cancel'))
-		AND NOT EXISTS (SELECT 1 FROM factory_authority_escalation_gate WHERE attempt_id = ? AND resolution NOT IN ('approve', 'reject'))
-		AND NOT EXISTS (SELECT 1 FROM factory_project_request_gate WHERE attempt_id = ? AND resolution NOT IN ('approved', 'rejected'))`, string(resultJSON), at.UnixMilli(), at.UnixMilli(), id, agentToken, id, id, id)
-	changed, err := factoryAttemptChanged(updated, err, "completing Factory implementation attempt")
-	if err != nil || !changed {
-		return changed, err
-	}
-	// Adopt the verified workspace of a pre-checkpoint attempt atomically with
-	// its result, so subsequent issues reuse the same branch and target.
-	if result.Branch != "" && result.TargetBranch != "" {
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_attempt SET frozen_policy_json = json_set(frozen_policy_json, '$.branch', ?, '$.targetBranch', ?) WHERE id = ? AND COALESCE(json_extract(frozen_policy_json, '$.branch'), '') = ''`, result.Branch, result.TargetBranch, id); err != nil {
+	return withTxResult(ctx, d.db, func(tx *sql.Tx) (bool, error) {
+		updated, err := tx.ExecContext(ctx, `UPDATE factory_attempt
+			SET phase = 'terminal', terminal_outcome = 'succeeded', result_json = ?, finished_at = ?, updated_at = ?
+			WHERE id = ? AND phase = 'stopping' AND json_extract(frozen_policy_json, '$.profile') = 'factory-implement/v1'
+			AND EXISTS (SELECT 1 FROM factory_external_mapping WHERE system = 'factory' AND external_kind = 'attempt_token' AND external_id = ? AND entity_kind = 'attempt' AND entity_id = factory_attempt.id)
+			AND NOT EXISTS (SELECT 1 FROM factory_recovery_gate WHERE attempt_id = ? AND resolution NOT IN ('resume', 'retry', 'cancel'))
+			AND NOT EXISTS (SELECT 1 FROM factory_authority_escalation_gate WHERE attempt_id = ? AND resolution NOT IN ('approve', 'reject'))
+			AND NOT EXISTS (SELECT 1 FROM factory_project_request_gate WHERE attempt_id = ? AND resolution NOT IN ('approved', 'rejected'))`, string(resultJSON), at.UnixMilli(), at.UnixMilli(), id, agentToken, id, id, id)
+		changed, err := factoryAttemptChanged(updated, err, "completing Factory implementation attempt")
+		if err != nil || !changed {
+			return changed, err
+		}
+		// Adopt the verified workspace of a pre-checkpoint attempt atomically with
+		// its result, so subsequent issues reuse the same branch and target.
+		if result.Branch != "" && result.TargetBranch != "" {
+			if _, err := tx.ExecContext(ctx, `UPDATE factory_attempt SET frozen_policy_json = json_set(frozen_policy_json, '$.branch', ?, '$.targetBranch', ?) WHERE id = ? AND COALESCE(json_extract(frozen_policy_json, '$.branch'), '') = ''`, result.Branch, result.TargetBranch, id); err != nil {
+				return false, err
+			}
+		}
+		issue, err := tx.ExecContext(ctx, `UPDATE factory_issue SET status = 'closed', outcome = 'succeeded', outcome_reason = ''
+			WHERE id = (SELECT work_item_id FROM factory_attempt WHERE id = ?) AND status = 'in_progress'`, id)
+		if err != nil {
 			return false, err
 		}
-	}
-	issue, err := tx.ExecContext(ctx, `UPDATE factory_issue SET status = 'closed', outcome = 'succeeded', outcome_reason = ''
-		WHERE id = (SELECT work_item_id FROM factory_attempt WHERE id = ?) AND status = 'in_progress'`, id)
-	if err != nil {
-		return false, err
-	}
-	n, err := issue.RowsAffected()
-	if err != nil || n != 1 {
-		return false, errors.New("completing Factory implementation issue failed")
-	}
-	now := at.UnixMilli()
-	// The agent's final response lands after complete_attempt; keep that tail
-	// activity from immediately auto-unarchiving the completed session.
-	if _, err := tx.ExecContext(ctx, `INSERT INTO archived_session (platform, session_id, session_time_updated, archived_at)
-		SELECT session_platform, session_id, 9223372036854775807, ? FROM factory_attempt WHERE id = ? AND session_id <> ''
-		ON CONFLICT(platform, session_id) DO UPDATE SET session_time_updated = excluded.session_time_updated, archived_at = excluded.archived_at, snoozed_until = 0`, now, id); err != nil {
-		return false, fmt.Errorf("archiving completed Factory session: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM unarchived_entity WHERE kind = 'session' AND remote_id = 'local' AND entity_key = (SELECT session_platform || char(0) || session_id FROM factory_attempt WHERE id = ?)`, id); err != nil {
-		return false, fmt.Errorf("clearing completed Factory session unarchive: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return false, err
-	}
-	return true, nil
+		n, err := issue.RowsAffected()
+		if err != nil || n != 1 {
+			return false, errors.New("completing Factory implementation issue failed")
+		}
+		now := at.UnixMilli()
+		// The agent's final response lands after complete_attempt; keep that tail
+		// activity from immediately auto-unarchiving the completed session.
+		if _, err := tx.ExecContext(ctx, `INSERT INTO archived_session (platform, session_id, session_time_updated, archived_at)
+			SELECT session_platform, session_id, 9223372036854775807, ? FROM factory_attempt WHERE id = ? AND session_id <> ''
+			ON CONFLICT(platform, session_id) DO UPDATE SET session_time_updated = excluded.session_time_updated, archived_at = excluded.archived_at, snoozed_until = 0`, now, id); err != nil {
+			return false, fmt.Errorf("archiving completed Factory session: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM unarchived_entity WHERE kind = 'session' AND remote_id = 'local' AND entity_key = (SELECT session_platform || char(0) || session_id FROM factory_attempt WHERE id = ?)`, id); err != nil {
+			return false, fmt.Errorf("clearing completed Factory session unarchive: %w", err)
+		}
+		return true, nil
+	})
 }
 
 func (d *DB) FactoryEpicPRURL(ctx context.Context, epicID, project string) (string, error) {
-	var prURL string
-	err := d.db.QueryRowContext(ctx, `SELECT json_extract(CASE WHEN json_valid(result_json) THEN result_json ELSE '{}' END, '$.prUrl') FROM factory_attempt
+	prURL, _, err := queryOne(ctx, d.db, scanScalar[string], `SELECT json_extract(CASE WHEN json_valid(result_json) THEN result_json ELSE '{}' END, '$.prUrl') FROM factory_attempt
 		WHERE epic_id = ? AND json_extract(frozen_policy_json, '$.repository') = ? AND terminal_outcome = 'succeeded'
 		AND json_extract(CASE WHEN json_valid(result_json) THEN result_json ELSE '{}' END, '$.prUrl') <> ''
-		ORDER BY finished_at DESC, rowid DESC LIMIT 1`, epicID, project).Scan(&prURL)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
+		ORDER BY finished_at DESC, rowid DESC LIMIT 1`, epicID, project)
 	return prURL, err
 }
 
 func (d *DB) ValidateFactoryAttemptToken(ctx context.Context, attemptID, token string) (bool, error) {
-	var found int
-	err := d.db.QueryRowContext(ctx, `SELECT 1 FROM factory_external_mapping WHERE system = 'factory' AND external_kind = 'attempt_token' AND external_id = ? AND entity_kind = 'attempt' AND entity_id = ?`, token, attemptID).Scan(&found)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return err == nil, err
+	return queryExists(ctx, d.db, `SELECT 1 FROM factory_external_mapping WHERE system = 'factory' AND external_kind = 'attempt_token' AND external_id = ? AND entity_kind = 'attempt' AND entity_id = ?`, token, attemptID)
 }
 
 // factoryRetryBackoff is the wait before each automatic relaunch of failed
@@ -256,120 +210,110 @@ func (d *DB) FailFactoryAttempt(ctx context.Context, id string, failure model.Fa
 	if failure.Type == "" {
 		return false, errors.New("failing Factory attempt: failure type is required")
 	}
-	tx, err := d.db.BeginTx(ctx, nil)
+	return withTxResult(ctx, d.db, func(tx *sql.Tx) (bool, error) {
+		result, err := tx.ExecContext(ctx, `UPDATE factory_attempt
+			SET phase = 'terminal', terminal_outcome = 'failed', failure_type = ?, failure_message = ?, finished_at = ?, updated_at = ?
+			WHERE id = ? AND phase IN ('prepared', 'active', 'stopping')`, failure.Type, failure.Message, at.UnixMilli(), at.UnixMilli(), id)
+		changed, err := factoryAttemptChanged(result, err, "failing Factory attempt")
+		if err != nil || !changed {
+			return changed, err
+		}
+		if failure.Type == "launch_failed" || failure.Type == "activation_failed" || failure.Type == "prompt_failed" || failure.Type == "interrupted_startup" || failure.Type == "interrupted_runtime" || failure.Type == "handoff_finalize_failed" || failure.Type == "delivery_migration" {
+			// ponytail: fixed 1s/30s/5m backoff so a restarting opencode instance
+			// doesn't burn the whole budget in two seconds; ReopenFactoryIssue is
+			// the human escape hatch once it is exhausted. A retry failing with the
+			// exact same message is deterministic (forge/branch state), so the
+			// budget ends there; restart interruptions share one fixed message and
+			// keep the full budget.
+			budget := len(factoryRetryBackoff)
+			deterministic := failure.Type != "interrupted_startup" && failure.Type != "interrupted_runtime"
+			if _, err := tx.ExecContext(ctx, `UPDATE factory_issue SET
+				retry_attempts = CASE WHEN ? AND retry_attempts > 0 AND outcome_reason = ? THEN ? ELSE retry_attempts END
+				WHERE id = (SELECT work_item_id FROM factory_attempt WHERE id = ? AND json_extract(frozen_policy_json, '$.profile') = 'factory-implement/v1') AND status = 'in_progress'`,
+				deterministic, failure.Message, budget, id); err != nil {
+				return false, err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE factory_issue SET
+				status = CASE WHEN retry_attempts < ? THEN 'retry_wait' ELSE 'closed' END,
+				outcome = CASE WHEN retry_attempts < ? THEN '' ELSE 'failed' END,
+				outcome_reason = ?, retry_at = CASE retry_attempts WHEN 0 THEN ? WHEN 1 THEN ? WHEN 2 THEN ? ELSE 0 END,
+				retry_attempts = retry_attempts + 1
+				WHERE id = (SELECT work_item_id FROM factory_attempt WHERE id = ? AND json_extract(frozen_policy_json, '$.profile') = 'factory-implement/v1') AND status = 'in_progress'`,
+				budget, budget, failure.Message, at.Add(factoryRetryBackoff[0]).UnixMilli(), at.Add(factoryRetryBackoff[1]).UnixMilli(), at.Add(factoryRetryBackoff[2]).UnixMilli(), id); err != nil {
+				return false, err
+			}
+		}
+		if failure.Type == "prompt_failed" || strings.HasPrefix(failure.Type, "scope_") {
+			if _, err := tx.ExecContext(ctx, `UPDATE factory_issue SET status = 'open'
+				WHERE id = (SELECT work_item_id FROM factory_attempt WHERE id = ? AND json_extract(frozen_policy_json, '$.profile') = 'factory-plan/v1') AND status = 'in_progress'`, id); err != nil {
+				return false, err
+			}
+		}
+		return true, nil
+	})
+}
+
+// createFactoryGateIssue allocates a child gate issue, links it into the
+// hierarchy as a reference child, and connects it to the originating work item.
+func createFactoryGateIssue(ctx context.Context, tx *sql.Tx, parentID, attemptID, project, title, description string, now int64) (string, error) {
+	gateID, err := factoryChildID(ctx, tx, parentID)
 	if err != nil {
-		return false, err
+		return "", err
 	}
-	defer func() { _ = tx.Rollback() }()
-	result, err := tx.ExecContext(ctx, `UPDATE factory_attempt
-		SET phase = 'terminal', terminal_outcome = 'failed', failure_type = ?, failure_message = ?, finished_at = ?, updated_at = ?
-		WHERE id = ? AND phase IN ('prepared', 'active', 'stopping')`, failure.Type, failure.Message, at.UnixMilli(), at.UnixMilli(), id)
-	changed, err := factoryAttemptChanged(result, err, "failing Factory attempt")
-	if err != nil || !changed {
-		return changed, err
+	index, err := factoryChildIndex(gateID)
+	if err != nil {
+		return "", err
 	}
-	if failure.Type == "launch_failed" || failure.Type == "activation_failed" || failure.Type == "prompt_failed" || failure.Type == "interrupted_startup" || failure.Type == "interrupted_runtime" || failure.Type == "handoff_finalize_failed" || failure.Type == "delivery_migration" {
-		// ponytail: fixed 1s/30s/5m backoff so a restarting opencode instance
-		// doesn't burn the whole budget in two seconds; ReopenFactoryIssue is
-		// the human escape hatch once it is exhausted. A retry failing with the
-		// exact same message is deterministic (forge/branch state), so the
-		// budget ends there; restart interruptions share one fixed message and
-		// keep the full budget.
-		budget := len(factoryRetryBackoff)
-		deterministic := failure.Type != "interrupted_startup" && failure.Type != "interrupted_runtime"
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_issue SET
-			retry_attempts = CASE WHEN ? AND retry_attempts > 0 AND outcome_reason = ? THEN ? ELSE retry_attempts END
-			WHERE id = (SELECT work_item_id FROM factory_attempt WHERE id = ? AND json_extract(frozen_policy_json, '$.profile') = 'factory-implement/v1') AND status = 'in_progress'`,
-			deterministic, failure.Message, budget, id); err != nil {
-			return false, err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_issue SET
-			status = CASE WHEN retry_attempts < ? THEN 'retry_wait' ELSE 'closed' END,
-			outcome = CASE WHEN retry_attempts < ? THEN '' ELSE 'failed' END,
-			outcome_reason = ?, retry_at = CASE retry_attempts WHEN 0 THEN ? WHEN 1 THEN ? WHEN 2 THEN ? ELSE 0 END,
-			retry_attempts = retry_attempts + 1
-			WHERE id = (SELECT work_item_id FROM factory_attempt WHERE id = ? AND json_extract(frozen_policy_json, '$.profile') = 'factory-implement/v1') AND status = 'in_progress'`,
-			budget, budget, failure.Message, at.Add(factoryRetryBackoff[0]).UnixMilli(), at.Add(factoryRetryBackoff[1]).UnixMilli(), at.Add(factoryRetryBackoff[2]).UnixMilli(), id); err != nil {
-			return false, err
-		}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_issue (id, epic_id, project_path, kind, title, description, status, created_at) SELECT ?, epic_id, ?, 'gate', ?, ?, 'open', ? FROM factory_attempt WHERE id = ?`, gateID, project, title, description, now, attemptID); err != nil {
+		return "", err
 	}
-	if failure.Type == "prompt_failed" || strings.HasPrefix(failure.Type, "scope_") {
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_issue SET status = 'open'
-			WHERE id = (SELECT work_item_id FROM factory_attempt WHERE id = ? AND json_extract(frozen_policy_json, '$.profile') = 'factory-plan/v1') AND status = 'in_progress'`, id); err != nil {
-			return false, err
-		}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_issue_hierarchy (parent_issue_id, child_issue_id, child_index, requirement) VALUES (?, ?, ?, 'reference')`, parentID, gateID, index); err != nil {
+		return "", err
 	}
-	if err := tx.Commit(); err != nil {
-		return false, err
+	if err := linkFactoryGateToWork(ctx, tx, gateID, attemptID); err != nil {
+		return "", err
 	}
-	return true, nil
+	return gateID, nil
 }
 
 // CreateFactoryRecoveryGate records an agent-requested human decision without
 // terminating its live implementation session.
 func (d *DB) CreateFactoryRecoveryGate(ctx context.Context, attemptID, question, reason string, choices []string, at time.Time) (model.RecoveryGate, error) {
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return model.RecoveryGate{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	var existingID string
-	err = tx.QueryRowContext(ctx, `SELECT issue_id FROM factory_recovery_gate WHERE attempt_id = ? AND resolution NOT IN ('resume', 'retry', 'cancel')`, attemptID).Scan(&existingID)
-	if err == nil {
-		return loadFactoryRecoveryGate(ctx, tx, existingID)
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return model.RecoveryGate{}, err
-	}
-	var parentID string
-	if err := tx.QueryRowContext(ctx, `SELECT h.parent_issue_id FROM factory_attempt a JOIN factory_issue i ON i.id = a.work_item_id JOIN factory_issue_hierarchy h ON h.child_issue_id = i.id WHERE a.id = ? AND a.phase = 'active' AND json_extract(a.frozen_policy_json, '$.profile') = 'factory-implement/v1' AND NOT EXISTS (SELECT 1 FROM factory_project_request_gate p WHERE p.attempt_id = a.id AND p.resolution NOT IN ('approved', 'rejected'))`, attemptID).Scan(&parentID); err != nil {
-		return model.RecoveryGate{}, errors.New("factory implementation attempt is unavailable for recovery")
-	}
-	gateID, err := factoryChildID(ctx, tx, parentID)
-	if err != nil {
-		return model.RecoveryGate{}, err
-	}
-	if choices == nil {
-		choices = []string{}
-	}
-	choicesJSON, err := json.Marshal(choices)
-	if err != nil {
-		return model.RecoveryGate{}, err
-	}
-	now := at.UnixMilli()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_issue (id, epic_id, kind, title, description, status, created_at) SELECT ?, epic_id, 'gate', 'Recovery gate', ?, 'open', ? FROM factory_attempt WHERE id = ?`, gateID, question, now, attemptID); err != nil {
-		return model.RecoveryGate{}, err
-	}
-	index, err := factoryChildIndex(gateID)
-	if err != nil {
-		return model.RecoveryGate{}, err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_issue_hierarchy (parent_issue_id, child_issue_id, child_index, requirement) VALUES (?, ?, ?, 'reference')`, parentID, gateID, index); err != nil {
-		return model.RecoveryGate{}, err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_recovery_gate (issue_id, epic_id, attempt_id, work_item_id, question, reason, choices_json, created_at) SELECT ?, epic_id, id, work_item_id, ?, ?, ?, ? FROM factory_attempt WHERE id = ?`, gateID, question, reason, string(choicesJSON), now, attemptID); err != nil {
-		return model.RecoveryGate{}, err
-	}
-	if err := linkFactoryGateToWork(ctx, tx, gateID, attemptID); err != nil {
-		return model.RecoveryGate{}, err
-	}
-	details, _ := json.Marshal(map[string]any{"question": question, "reason": reason, "choices": choices})
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_audit_record (epic_id, work_item_id, attempt_id, actor, action, details_json, created_at) SELECT epic_id, work_item_id, id, 'agent', 'recovery.requested', ?, ? FROM factory_attempt WHERE id = ?`, string(details), now, attemptID); err != nil {
-		return model.RecoveryGate{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return model.RecoveryGate{}, err
-	}
-	return d.getFactoryRecoveryGate(ctx, gateID)
+	return withTxResult(ctx, d.db, func(tx *sql.Tx) (model.RecoveryGate, error) {
+		if existingID, found, err := queryOne(ctx, tx, scanScalar[string], `SELECT issue_id FROM factory_recovery_gate WHERE attempt_id = ? AND resolution NOT IN ('resume', 'retry', 'cancel')`, attemptID); err != nil {
+			return model.RecoveryGate{}, err
+		} else if found {
+			return loadFactoryRecoveryGate(ctx, tx, existingID)
+		}
+		var parentID string
+		if err := tx.QueryRowContext(ctx, `SELECT h.parent_issue_id FROM factory_attempt a JOIN factory_issue i ON i.id = a.work_item_id JOIN factory_issue_hierarchy h ON h.child_issue_id = i.id WHERE a.id = ? AND a.phase = 'active' AND json_extract(a.frozen_policy_json, '$.profile') = 'factory-implement/v1' AND NOT EXISTS (SELECT 1 FROM factory_project_request_gate p WHERE p.attempt_id = a.id AND p.resolution NOT IN ('approved', 'rejected'))`, attemptID).Scan(&parentID); err != nil {
+			return model.RecoveryGate{}, errors.New("factory implementation attempt is unavailable for recovery")
+		}
+		if choices == nil {
+			choices = []string{}
+		}
+		choicesJSON, err := json.Marshal(choices)
+		if err != nil {
+			return model.RecoveryGate{}, err
+		}
+		now := at.UnixMilli()
+		gateID, err := createFactoryGateIssue(ctx, tx, parentID, attemptID, "", "Recovery gate", question, now)
+		if err != nil {
+			return model.RecoveryGate{}, err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_recovery_gate (issue_id, epic_id, attempt_id, work_item_id, question, reason, choices_json, created_at) SELECT ?, epic_id, id, work_item_id, ?, ?, ?, ? FROM factory_attempt WHERE id = ?`, gateID, question, reason, string(choicesJSON), now, attemptID); err != nil {
+			return model.RecoveryGate{}, err
+		}
+		details, _ := json.Marshal(map[string]any{"question": question, "reason": reason, "choices": choices})
+		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_audit_record (epic_id, work_item_id, attempt_id, actor, action, details_json, created_at) SELECT epic_id, work_item_id, id, 'agent', 'recovery.requested', ?, ? FROM factory_attempt WHERE id = ?`, string(details), now, attemptID); err != nil {
+			return model.RecoveryGate{}, err
+		}
+		return loadFactoryRecoveryGate(ctx, tx, gateID)
+	})
 }
 
 func (d *DB) IsFactoryAttemptRecoveryPaused(ctx context.Context, attemptID string) (bool, error) {
-	var found int
-	err := d.db.QueryRowContext(ctx, `SELECT 1 WHERE EXISTS (SELECT 1 FROM factory_recovery_gate WHERE attempt_id = ? AND resolution NOT IN ('resume', 'retry', 'cancel')) OR EXISTS (SELECT 1 FROM factory_authority_escalation_gate WHERE attempt_id = ? AND resolution NOT IN ('approve', 'reject')) OR EXISTS (SELECT 1 FROM factory_project_request_gate WHERE attempt_id = ? AND resolution NOT IN ('approved', 'rejected'))`, attemptID, attemptID, attemptID).Scan(&found)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return err == nil, err
+	return queryExists(ctx, d.db, `SELECT 1 WHERE EXISTS (SELECT 1 FROM factory_recovery_gate WHERE attempt_id = ? AND resolution NOT IN ('resume', 'retry', 'cancel')) OR EXISTS (SELECT 1 FROM factory_authority_escalation_gate WHERE attempt_id = ? AND resolution NOT IN ('approve', 'reject')) OR EXISTS (SELECT 1 FROM factory_project_request_gate WHERE attempt_id = ? AND resolution NOT IN ('approved', 'rejected'))`, attemptID, attemptID, attemptID)
 }
 
 // CreateFactoryProjectRequestGate records an implementation attempt's request
@@ -378,51 +322,29 @@ func (d *DB) CreateFactoryProjectRequestGate(ctx context.Context, attemptID, req
 	if strings.TrimSpace(requestedProject) == "" {
 		return model.ProjectRequestGate{}, errors.New("factory project request requires a project")
 	}
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return model.ProjectRequestGate{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	var existingID string
-	err = tx.QueryRowContext(ctx, `SELECT issue_id FROM factory_project_request_gate WHERE attempt_id = ? AND resolution NOT IN ('approved', 'rejected')`, attemptID).Scan(&existingID)
-	if err == nil {
-		return loadFactoryProjectRequestGate(ctx, tx, existingID)
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return model.ProjectRequestGate{}, err
-	}
-	var parentID, project string
-	if err := tx.QueryRowContext(ctx, `SELECT h.parent_issue_id, i.project_path FROM factory_attempt a JOIN factory_issue i ON i.id = a.work_item_id JOIN factory_issue_hierarchy h ON h.child_issue_id = i.id WHERE a.id = ? AND a.phase = 'active' AND i.status = 'in_progress' AND json_extract(a.frozen_policy_json, '$.profile') = 'factory-implement/v1' AND NOT EXISTS (SELECT 1 FROM factory_recovery_gate r WHERE r.attempt_id = a.id AND r.resolution NOT IN ('resume', 'retry', 'cancel')) AND NOT EXISTS (SELECT 1 FROM factory_authority_escalation_gate g WHERE g.attempt_id = a.id AND g.resolution NOT IN ('approve', 'reject'))`, attemptID).Scan(&parentID, &project); err != nil {
-		return model.ProjectRequestGate{}, errors.New("factory implementation attempt is unavailable for project request")
-	}
-	gateID, err := factoryChildID(ctx, tx, parentID)
-	if err != nil {
-		return model.ProjectRequestGate{}, err
-	}
-	index, err := factoryChildIndex(gateID)
-	if err != nil {
-		return model.ProjectRequestGate{}, err
-	}
-	now := at.UnixMilli()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_issue (id, epic_id, project_path, kind, title, description, status, created_at) SELECT ?, epic_id, ?, 'gate', 'Project scope request', ?, 'open', ? FROM factory_attempt WHERE id = ?`, gateID, project, reason, now, attemptID); err != nil {
-		return model.ProjectRequestGate{}, err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_issue_hierarchy (parent_issue_id, child_issue_id, child_index, requirement) VALUES (?, ?, ?, 'reference')`, parentID, gateID, index); err != nil {
-		return model.ProjectRequestGate{}, err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_project_request_gate (issue_id, epic_id, attempt_id, work_item_id, requested_project, reason, created_at) SELECT ?, epic_id, id, work_item_id, ?, ?, ? FROM factory_attempt WHERE id = ?`, gateID, requestedProject, reason, now, attemptID); err != nil {
-		return model.ProjectRequestGate{}, err
-	}
-	if err := linkFactoryGateToWork(ctx, tx, gateID, attemptID); err != nil {
-		return model.ProjectRequestGate{}, err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_audit_record (epic_id, work_item_id, attempt_id, actor, action, details_json, created_at) SELECT epic_id, work_item_id, id, 'agent', 'project.requested', json_object('project', ?, 'reason', ?), ? FROM factory_attempt WHERE id = ?`, requestedProject, reason, now, attemptID); err != nil {
-		return model.ProjectRequestGate{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return model.ProjectRequestGate{}, err
-	}
-	return d.getFactoryProjectRequestGate(ctx, gateID)
+	return withTxResult(ctx, d.db, func(tx *sql.Tx) (model.ProjectRequestGate, error) {
+		if existingID, found, err := queryOne(ctx, tx, scanScalar[string], `SELECT issue_id FROM factory_project_request_gate WHERE attempt_id = ? AND resolution NOT IN ('approved', 'rejected')`, attemptID); err != nil {
+			return model.ProjectRequestGate{}, err
+		} else if found {
+			return loadFactoryProjectRequestGate(ctx, tx, existingID)
+		}
+		var parentID, project string
+		if err := tx.QueryRowContext(ctx, `SELECT h.parent_issue_id, i.project_path FROM factory_attempt a JOIN factory_issue i ON i.id = a.work_item_id JOIN factory_issue_hierarchy h ON h.child_issue_id = i.id WHERE a.id = ? AND a.phase = 'active' AND i.status = 'in_progress' AND json_extract(a.frozen_policy_json, '$.profile') = 'factory-implement/v1' AND NOT EXISTS (SELECT 1 FROM factory_recovery_gate r WHERE r.attempt_id = a.id AND r.resolution NOT IN ('resume', 'retry', 'cancel')) AND NOT EXISTS (SELECT 1 FROM factory_authority_escalation_gate g WHERE g.attempt_id = a.id AND g.resolution NOT IN ('approve', 'reject'))`, attemptID).Scan(&parentID, &project); err != nil {
+			return model.ProjectRequestGate{}, errors.New("factory implementation attempt is unavailable for project request")
+		}
+		now := at.UnixMilli()
+		gateID, err := createFactoryGateIssue(ctx, tx, parentID, attemptID, project, "Project scope request", reason, now)
+		if err != nil {
+			return model.ProjectRequestGate{}, err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_project_request_gate (issue_id, epic_id, attempt_id, work_item_id, requested_project, reason, created_at) SELECT ?, epic_id, id, work_item_id, ?, ?, ? FROM factory_attempt WHERE id = ?`, gateID, requestedProject, reason, now, attemptID); err != nil {
+			return model.ProjectRequestGate{}, err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_audit_record (epic_id, work_item_id, attempt_id, actor, action, details_json, created_at) SELECT epic_id, work_item_id, id, 'agent', 'project.requested', json_object('project', ?, 'reason', ?), ? FROM factory_attempt WHERE id = ?`, requestedProject, reason, now, attemptID); err != nil {
+			return model.ProjectRequestGate{}, err
+		}
+		return loadFactoryProjectRequestGate(ctx, tx, gateID)
+	})
 }
 
 // ResolveFactoryProjectRequestGate approves or rejects a scope expansion. An
@@ -523,74 +445,56 @@ func (d *DB) ResolveFactoryProjectRequestGate(ctx context.Context, gateID, actio
 }
 
 func (d *DB) CompleteFactoryProjectRequestRejection(ctx context.Context, gateID string, at time.Time) (model.ProjectRequestGate, error) {
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return model.ProjectRequestGate{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	result, err := tx.ExecContext(ctx, `UPDATE factory_project_request_gate SET resolution = 'rejected', resolved_at = ? WHERE issue_id = ? AND resolution = 'reject_pending'`, at.UnixMilli(), gateID)
-	changed, err := factoryAttemptChanged(result, err, "completing project request rejection")
-	if err != nil || !changed {
-		return model.ProjectRequestGate{}, errors.New("factory project request gate is unavailable")
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_issue SET status = 'closed', outcome = 'cancelled', outcome_reason = 'reject' WHERE id = ?`, gateID); err != nil {
-		return model.ProjectRequestGate{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return model.ProjectRequestGate{}, err
-	}
-	return d.getFactoryProjectRequestGate(ctx, gateID)
+	return withTxResult(ctx, d.db, func(tx *sql.Tx) (model.ProjectRequestGate, error) {
+		result, err := tx.ExecContext(ctx, `UPDATE factory_project_request_gate SET resolution = 'rejected', resolved_at = ? WHERE issue_id = ? AND resolution = 'reject_pending'`, at.UnixMilli(), gateID)
+		changed, err := factoryAttemptChanged(result, err, "completing project request rejection")
+		if err != nil || !changed {
+			return model.ProjectRequestGate{}, errors.New("factory project request gate is unavailable")
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_issue SET status = 'closed', outcome = 'cancelled', outcome_reason = 'reject' WHERE id = ?`, gateID); err != nil {
+			return model.ProjectRequestGate{}, err
+		}
+		return loadFactoryProjectRequestGate(ctx, tx, gateID)
+	})
 }
 
 // FailFactoryProjectRequestRejection closes a rejection whose original
 // session was lost and schedules the retained work with the user's feedback.
 func (d *DB) FailFactoryProjectRequestRejection(ctx context.Context, gateID string, at time.Time) (model.ProjectRequestGate, error) {
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return model.ProjectRequestGate{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	gate, err := loadFactoryProjectRequestGate(ctx, tx, gateID)
-	if err != nil || gate.Resolution != "reject_pending" {
-		return model.ProjectRequestGate{}, errors.New("factory project request gate is unavailable")
-	}
-	now := at.UnixMilli()
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_project_request_gate SET resolution = 'rejected', resolved_at = ? WHERE issue_id = ?`, now, gateID); err != nil {
-		return model.ProjectRequestGate{}, err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_issue SET status = 'closed', outcome = 'cancelled', outcome_reason = 'reject' WHERE id = ?`, gateID); err != nil {
-		return model.ProjectRequestGate{}, err
-	}
-	message := "Project request rejected: " + gate.Response
-	result, err := tx.ExecContext(ctx, `UPDATE factory_attempt SET phase = 'terminal', terminal_outcome = 'failed', failure_type = 'interrupted_runtime', failure_message = ?, finished_at = ?, updated_at = ? WHERE id = ? AND phase = 'active'`, message, now, now, gate.AttemptID)
-	changed, err := factoryAttemptChanged(result, err, "failing unavailable project request attempt")
-	if err != nil || !changed {
-		return model.ProjectRequestGate{}, errors.New("factory project request attempt is unavailable")
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_issue SET status = CASE WHEN retry_attempts < ? THEN 'retry_wait' ELSE 'closed' END, outcome = CASE WHEN retry_attempts < ? THEN '' ELSE 'failed' END, outcome_reason = ?, retry_at = CASE retry_attempts WHEN 0 THEN ? WHEN 1 THEN ? WHEN 2 THEN ? ELSE 0 END, retry_attempts = retry_attempts + 1 WHERE id = ? AND status = 'in_progress'`, len(factoryRetryBackoff), len(factoryRetryBackoff), message, at.Add(factoryRetryBackoff[0]).UnixMilli(), at.Add(factoryRetryBackoff[1]).UnixMilli(), at.Add(factoryRetryBackoff[2]).UnixMilli(), gate.WorkID); err != nil {
-		return model.ProjectRequestGate{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return model.ProjectRequestGate{}, err
-	}
-	return d.getFactoryProjectRequestGate(ctx, gateID)
+	return withTxResult(ctx, d.db, func(tx *sql.Tx) (model.ProjectRequestGate, error) {
+		gate, err := loadFactoryProjectRequestGate(ctx, tx, gateID)
+		if err != nil || gate.Resolution != "reject_pending" {
+			return model.ProjectRequestGate{}, errors.New("factory project request gate is unavailable")
+		}
+		now := at.UnixMilli()
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_project_request_gate SET resolution = 'rejected', resolved_at = ? WHERE issue_id = ?`, now, gateID); err != nil {
+			return model.ProjectRequestGate{}, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_issue SET status = 'closed', outcome = 'cancelled', outcome_reason = 'reject' WHERE id = ?`, gateID); err != nil {
+			return model.ProjectRequestGate{}, err
+		}
+		message := "Project request rejected: " + gate.Response
+		result, err := tx.ExecContext(ctx, `UPDATE factory_attempt SET phase = 'terminal', terminal_outcome = 'failed', failure_type = 'interrupted_runtime', failure_message = ?, finished_at = ?, updated_at = ? WHERE id = ? AND phase = 'active'`, message, now, now, gate.AttemptID)
+		changed, err := factoryAttemptChanged(result, err, "failing unavailable project request attempt")
+		if err != nil || !changed {
+			return model.ProjectRequestGate{}, errors.New("factory project request attempt is unavailable")
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_issue SET status = CASE WHEN retry_attempts < ? THEN 'retry_wait' ELSE 'closed' END, outcome = CASE WHEN retry_attempts < ? THEN '' ELSE 'failed' END, outcome_reason = ?, retry_at = CASE retry_attempts WHEN 0 THEN ? WHEN 1 THEN ? WHEN 2 THEN ? ELSE 0 END, retry_attempts = retry_attempts + 1 WHERE id = ? AND status = 'in_progress'`, len(factoryRetryBackoff), len(factoryRetryBackoff), message, at.Add(factoryRetryBackoff[0]).UnixMilli(), at.Add(factoryRetryBackoff[1]).UnixMilli(), at.Add(factoryRetryBackoff[2]).UnixMilli(), gate.WorkID); err != nil {
+			return model.ProjectRequestGate{}, err
+		}
+		return loadFactoryProjectRequestGate(ctx, tx, gateID)
+	})
 }
 
 func (d *DB) GetFactoryProjectRequestGate(ctx context.Context, gateID string) (model.ProjectRequestGate, bool, error) {
-	gate, err := d.getFactoryProjectRequestGate(ctx, gateID)
+	gate, err := loadFactoryProjectRequestGate(ctx, d.db, gateID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.ProjectRequestGate{}, false, nil
 	}
 	return gate, err == nil, err
 }
 
-func (d *DB) getFactoryProjectRequestGate(ctx context.Context, gateID string) (model.ProjectRequestGate, error) {
-	return loadFactoryProjectRequestGate(ctx, d.db, gateID)
-}
-
-func loadFactoryProjectRequestGate(ctx context.Context, scanner interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, gateID string) (model.ProjectRequestGate, error) {
+func loadFactoryProjectRequestGate(ctx context.Context, scanner rowQuerier, gateID string) (model.ProjectRequestGate, error) {
 	var gate model.ProjectRequestGate
 	err := scanner.QueryRowContext(ctx, `SELECT issue_id, epic_id, attempt_id, work_item_id, requested_project, canonical_project, reason, response, resolution, plan_issue_id FROM factory_project_request_gate WHERE issue_id = ?`, gateID).Scan(&gate.IssueID, &gate.EpicID, &gate.AttemptID, &gate.WorkID, &gate.RequestedProject, &gate.CanonicalProject, &gate.Reason, &gate.Response, &gate.Resolution, &gate.PlanIssueID)
 	return gate, err
@@ -599,149 +503,113 @@ func loadFactoryProjectRequestGate(ctx context.Context, scanner interface {
 // CreateFactoryAuthorityEscalationGate persists an out-of-profile request.
 // The unique request key makes duplicate platform events idempotent.
 func (d *DB) IsFactoryImplementationSession(ctx context.Context, session string) (bool, error) {
-	var found int
-	err := d.db.QueryRowContext(ctx, `SELECT 1 FROM factory_attempt WHERE session_id = ? AND phase = 'active' AND json_extract(frozen_policy_json, '$.profile') = 'factory-implement/v1'`, session).Scan(&found)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return err == nil, err
+	return queryExists(ctx, d.db, `SELECT 1 FROM factory_attempt WHERE session_id = ? AND phase = 'active' AND json_extract(frozen_policy_json, '$.profile') = 'factory-implement/v1'`, session)
 }
 
 func (d *DB) CreateFactoryAuthorityEscalationGate(ctx context.Context, session, requestID, permission, target string, at time.Time) (model.AuthorityEscalationGate, bool, error) {
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return model.AuthorityEscalationGate{}, false, err
+	type res struct {
+		gate    model.AuthorityEscalationGate
+		created bool
 	}
-	defer func() { _ = tx.Rollback() }()
-	var attemptID, parentID string
-	err = tx.QueryRowContext(ctx, `SELECT a.id, h.parent_issue_id FROM factory_attempt a JOIN factory_issue i ON i.id = a.work_item_id JOIN factory_issue_hierarchy h ON h.child_issue_id = i.id WHERE a.session_id = ? AND a.phase = 'active' AND json_extract(a.frozen_policy_json, '$.profile') = 'factory-implement/v1'`, session).Scan(&attemptID, &parentID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return model.AuthorityEscalationGate{}, false, nil
-	}
-	if err != nil {
-		return model.AuthorityEscalationGate{}, false, err
-	}
-	if permission != "external_directory" {
-		return model.AuthorityEscalationGate{}, false, nil
-	}
-	var existing string
-	err = tx.QueryRowContext(ctx, `SELECT issue_id FROM factory_authority_escalation_gate WHERE attempt_id = ? AND request_id = ?`, attemptID, requestID).Scan(&existing)
-	if err == nil {
-		gate, err := loadFactoryAuthorityEscalationGate(ctx, tx, existing)
-		return gate, true, err
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return model.AuthorityEscalationGate{}, false, err
-	}
-	gateID, err := factoryChildID(ctx, tx, parentID)
-	if err != nil {
-		return model.AuthorityEscalationGate{}, false, err
-	}
-	index, err := factoryChildIndex(gateID)
-	if err != nil {
-		return model.AuthorityEscalationGate{}, false, err
-	}
-	now := at.UnixMilli()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO factory_issue (id, epic_id, kind, title, description, status, created_at) SELECT ?, epic_id, 'gate', 'Authority escalation gate', ?, 'open', ? FROM factory_attempt WHERE id = ?`, gateID, permission+": "+target, now, attemptID); err != nil {
-		return model.AuthorityEscalationGate{}, false, err
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO factory_issue_hierarchy (parent_issue_id, child_issue_id, child_index, requirement) VALUES (?, ?, ?, 'reference')`, parentID, gateID, index); err != nil {
-		return model.AuthorityEscalationGate{}, false, err
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO factory_authority_escalation_gate (issue_id, epic_id, attempt_id, work_item_id, request_id, permission, target, created_at) SELECT ?, epic_id, id, work_item_id, ?, ?, ?, ? FROM factory_attempt WHERE id = ?`, gateID, requestID, permission, target, now, attemptID); err != nil {
-		return model.AuthorityEscalationGate{}, false, err
-	}
-	if err = linkFactoryGateToWork(ctx, tx, gateID, attemptID); err != nil {
-		return model.AuthorityEscalationGate{}, false, err
-	}
-	details, _ := json.Marshal(map[string]string{"requestId": requestID, "permission": permission, "target": target})
-	if _, err = tx.ExecContext(ctx, `INSERT INTO factory_audit_record (epic_id, work_item_id, attempt_id, actor, action, details_json, created_at) SELECT epic_id, work_item_id, id, 'agent', 'authority.requested', ?, ? FROM factory_attempt WHERE id = ?`, string(details), now, attemptID); err != nil {
-		return model.AuthorityEscalationGate{}, false, err
-	}
-	if err = tx.Commit(); err != nil {
-		return model.AuthorityEscalationGate{}, false, err
-	}
-	gate, err := d.getFactoryAuthorityEscalationGate(ctx, gateID)
-	return gate, true, err
+	out, err := withTxResult(ctx, d.db, func(tx *sql.Tx) (res, error) {
+		var attemptID, parentID string
+		err := tx.QueryRowContext(ctx, `SELECT a.id, h.parent_issue_id FROM factory_attempt a JOIN factory_issue i ON i.id = a.work_item_id JOIN factory_issue_hierarchy h ON h.child_issue_id = i.id WHERE a.session_id = ? AND a.phase = 'active' AND json_extract(a.frozen_policy_json, '$.profile') = 'factory-implement/v1'`, session).Scan(&attemptID, &parentID)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && permission != "external_directory") {
+			return res{}, nil
+		}
+		if err != nil {
+			return res{}, err
+		}
+		if existing, found, err := queryOne(ctx, tx, scanScalar[string], `SELECT issue_id FROM factory_authority_escalation_gate WHERE attempt_id = ? AND request_id = ?`, attemptID, requestID); err != nil {
+			return res{}, err
+		} else if found {
+			gate, err := loadFactoryAuthorityEscalationGate(ctx, tx, existing)
+			return res{gate, true}, err
+		}
+		now := at.UnixMilli()
+		gateID, err := createFactoryGateIssue(ctx, tx, parentID, attemptID, "", "Authority escalation gate", permission+": "+target, now)
+		if err != nil {
+			return res{}, err
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO factory_authority_escalation_gate (issue_id, epic_id, attempt_id, work_item_id, request_id, permission, target, created_at) SELECT ?, epic_id, id, work_item_id, ?, ?, ?, ? FROM factory_attempt WHERE id = ?`, gateID, requestID, permission, target, now, attemptID); err != nil {
+			return res{}, err
+		}
+		details, _ := json.Marshal(map[string]string{"requestId": requestID, "permission": permission, "target": target})
+		if _, err = tx.ExecContext(ctx, `INSERT INTO factory_audit_record (epic_id, work_item_id, attempt_id, actor, action, details_json, created_at) SELECT epic_id, work_item_id, id, 'agent', 'authority.requested', ?, ? FROM factory_attempt WHERE id = ?`, string(details), now, attemptID); err != nil {
+			return res{}, err
+		}
+		gate, err := loadFactoryAuthorityEscalationGate(ctx, tx, gateID)
+		return res{gate, true}, err
+	})
+	return out.gate, out.created, err
 }
 
 func (d *DB) ResolveFactoryAuthorityEscalationGate(ctx context.Context, gateID, action string, at time.Time) (model.AuthorityEscalationGate, model.FactoryAttempt, error) {
 	if action != "approve" && action != "reject" {
 		return model.AuthorityEscalationGate{}, model.FactoryAttempt{}, errors.New("invalid authority escalation action")
 	}
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return model.AuthorityEscalationGate{}, model.FactoryAttempt{}, err
+	type res struct {
+		gate    model.AuthorityEscalationGate
+		attempt model.FactoryAttempt
 	}
-	defer func() { _ = tx.Rollback() }()
-	gate, err := loadFactoryAuthorityEscalationGate(ctx, tx, gateID)
-	if err != nil {
-		return model.AuthorityEscalationGate{}, model.FactoryAttempt{}, fmt.Errorf("reading authority escalation gate: %w", err)
-	}
-	if gate.Resolution != "open" {
-		return model.AuthorityEscalationGate{}, model.FactoryAttempt{}, errors.New("authority escalation gate is unavailable")
-	}
-	attempt, err := scanFactoryAttempt(tx.QueryRowContext(ctx, `SELECT `+factoryAttemptColumns+` FROM factory_attempt WHERE id = ? AND phase = 'active'`, gate.AttemptID))
-	if err != nil {
-		return model.AuthorityEscalationGate{}, model.FactoryAttempt{}, errors.New("authority escalation attempt is unavailable")
-	}
-	now := at.UnixMilli()
-	gate.Resolution = action + "_pending"
-	if _, err = tx.ExecContext(ctx, `UPDATE factory_authority_escalation_gate SET resolution = ?, resolved_at = ? WHERE issue_id = ?`, gate.Resolution, now, gateID); err != nil {
-		return model.AuthorityEscalationGate{}, model.FactoryAttempt{}, err
-	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO factory_audit_record (epic_id, work_item_id, attempt_id, actor, action, details_json, created_at) VALUES (?, ?, ?, 'user', ?, '{}', ?)`, gate.EpicID, gate.WorkID, gate.AttemptID, "authority."+action, now); err != nil {
-		return model.AuthorityEscalationGate{}, model.FactoryAttempt{}, err
-	}
-	if err = tx.Commit(); err != nil {
-		return model.AuthorityEscalationGate{}, model.FactoryAttempt{}, err
-	}
-	return gate, attempt, nil
+	out, err := withTxResult(ctx, d.db, func(tx *sql.Tx) (res, error) {
+		gate, err := loadFactoryAuthorityEscalationGate(ctx, tx, gateID)
+		if err != nil {
+			return res{}, fmt.Errorf("reading authority escalation gate: %w", err)
+		}
+		if gate.Resolution != "open" {
+			return res{}, errors.New("authority escalation gate is unavailable")
+		}
+		attempt, err := scanFactoryAttempt(tx.QueryRowContext(ctx, `SELECT `+factoryAttemptColumns+` FROM factory_attempt WHERE id = ? AND phase = 'active'`, gate.AttemptID))
+		if err != nil {
+			return res{}, errors.New("authority escalation attempt is unavailable")
+		}
+		now := at.UnixMilli()
+		gate.Resolution = action + "_pending"
+		if _, err = tx.ExecContext(ctx, `UPDATE factory_authority_escalation_gate SET resolution = ?, resolved_at = ? WHERE issue_id = ?`, gate.Resolution, now, gateID); err != nil {
+			return res{}, err
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO factory_audit_record (epic_id, work_item_id, attempt_id, actor, action, details_json, created_at) VALUES (?, ?, ?, 'user', ?, '{}', ?)`, gate.EpicID, gate.WorkID, gate.AttemptID, "authority."+action, now); err != nil {
+			return res{}, err
+		}
+		return res{gate, attempt}, nil
+	})
+	return out.gate, out.attempt, err
 }
 
 func (d *DB) CompleteFactoryAuthorityEscalationGate(ctx context.Context, gateID, action string, at time.Time) (model.AuthorityEscalationGate, error) {
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return model.AuthorityEscalationGate{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	result, err := tx.ExecContext(ctx, `UPDATE factory_authority_escalation_gate SET resolution = ?, resolved_at = ? WHERE issue_id = ? AND resolution = ?`, action, at.UnixMilli(), gateID, action+"_pending")
-	changed, err := factoryAttemptChanged(result, err, "completing authority escalation delivery")
-	if err != nil {
-		return model.AuthorityEscalationGate{}, err
-	}
-	if !changed {
-		return model.AuthorityEscalationGate{}, errors.New("authority escalation gate is unavailable")
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_issue SET status = 'closed', outcome = ?, outcome_reason = ? WHERE id = ?`, map[bool]string{true: "succeeded", false: "cancelled"}[action == "approve"], action, gateID); err != nil {
-		return model.AuthorityEscalationGate{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return model.AuthorityEscalationGate{}, err
-	}
-	return d.getFactoryAuthorityEscalationGate(ctx, gateID)
+	return withTxResult(ctx, d.db, func(tx *sql.Tx) (model.AuthorityEscalationGate, error) {
+		result, err := tx.ExecContext(ctx, `UPDATE factory_authority_escalation_gate SET resolution = ?, resolved_at = ? WHERE issue_id = ? AND resolution = ?`, action, at.UnixMilli(), gateID, action+"_pending")
+		changed, err := factoryAttemptChanged(result, err, "completing authority escalation delivery")
+		if err != nil {
+			return model.AuthorityEscalationGate{}, err
+		}
+		if !changed {
+			return model.AuthorityEscalationGate{}, errors.New("authority escalation gate is unavailable")
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_issue SET status = 'closed', outcome = ?, outcome_reason = ? WHERE id = ?`, map[bool]string{true: "succeeded", false: "cancelled"}[action == "approve"], action, gateID); err != nil {
+			return model.AuthorityEscalationGate{}, err
+		}
+		return loadFactoryAuthorityEscalationGate(ctx, tx, gateID)
+	})
 }
 
-func (d *DB) getFactoryAuthorityEscalationGate(ctx context.Context, gateID string) (model.AuthorityEscalationGate, error) {
-	return loadFactoryAuthorityEscalationGate(ctx, d.db, gateID)
-}
 func (d *DB) GetFactoryAuthorityEscalationGate(ctx context.Context, gateID string) (model.AuthorityEscalationGate, bool, error) {
-	gate, err := d.getFactoryAuthorityEscalationGate(ctx, gateID)
+	gate, err := loadFactoryAuthorityEscalationGate(ctx, d.db, gateID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.AuthorityEscalationGate{}, false, nil
 	}
 	return gate, err == nil, err
 }
-func loadFactoryAuthorityEscalationGate(ctx context.Context, scanner interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, gateID string) (model.AuthorityEscalationGate, error) {
+
+func loadFactoryAuthorityEscalationGate(ctx context.Context, scanner rowQuerier, gateID string) (model.AuthorityEscalationGate, error) {
 	var gate model.AuthorityEscalationGate
 	err := scanner.QueryRowContext(ctx, `SELECT issue_id, epic_id, attempt_id, work_item_id, request_id, permission, target, resolution FROM factory_authority_escalation_gate WHERE issue_id = ?`, gateID).Scan(&gate.IssueID, &gate.EpicID, &gate.AttemptID, &gate.WorkID, &gate.RequestID, &gate.Permission, &gate.Target, &gate.Resolution)
 	return gate, err
 }
 
 func (d *DB) GetFactoryRecoveryGate(ctx context.Context, gateID string) (model.RecoveryGate, bool, error) {
-	gate, err := d.getFactoryRecoveryGate(ctx, gateID)
+	gate, err := loadFactoryRecoveryGate(ctx, d.db, gateID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.RecoveryGate{}, false, nil
 	}
@@ -749,35 +617,23 @@ func (d *DB) GetFactoryRecoveryGate(ctx context.Context, gateID string) (model.R
 }
 
 func (d *DB) CompleteFactoryRecoveryGate(ctx context.Context, gateID string, at time.Time) (model.RecoveryGate, error) {
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return model.RecoveryGate{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	result, err := tx.ExecContext(ctx, `UPDATE factory_recovery_gate SET resolution = 'resume', resolved_at = ? WHERE issue_id = ? AND resolution = 'resume_pending'`, at.UnixMilli(), gateID)
-	changed, err := factoryAttemptChanged(result, err, "completing recovery response delivery")
-	if err != nil {
-		return model.RecoveryGate{}, err
-	}
-	if !changed {
-		return model.RecoveryGate{}, errors.New("factory recovery gate is unavailable")
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_issue SET status = 'closed', outcome = 'succeeded', outcome_reason = 'resume' WHERE id = ?`, gateID); err != nil {
-		return model.RecoveryGate{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return model.RecoveryGate{}, err
-	}
-	return d.getFactoryRecoveryGate(ctx, gateID)
+	return withTxResult(ctx, d.db, func(tx *sql.Tx) (model.RecoveryGate, error) {
+		result, err := tx.ExecContext(ctx, `UPDATE factory_recovery_gate SET resolution = 'resume', resolved_at = ? WHERE issue_id = ? AND resolution = 'resume_pending'`, at.UnixMilli(), gateID)
+		changed, err := factoryAttemptChanged(result, err, "completing recovery response delivery")
+		if err != nil {
+			return model.RecoveryGate{}, err
+		}
+		if !changed {
+			return model.RecoveryGate{}, errors.New("factory recovery gate is unavailable")
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_issue SET status = 'closed', outcome = 'succeeded', outcome_reason = 'resume' WHERE id = ?`, gateID); err != nil {
+			return model.RecoveryGate{}, err
+		}
+		return loadFactoryRecoveryGate(ctx, tx, gateID)
+	})
 }
 
-func (d *DB) getFactoryRecoveryGate(ctx context.Context, gateID string) (model.RecoveryGate, error) {
-	return loadFactoryRecoveryGate(ctx, d.db, gateID)
-}
-
-func loadFactoryRecoveryGate(ctx context.Context, scanner interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, gateID string) (model.RecoveryGate, error) {
+func loadFactoryRecoveryGate(ctx context.Context, scanner rowQuerier, gateID string) (model.RecoveryGate, error) {
 	var gate model.RecoveryGate
 	var choices string
 	err := scanner.QueryRowContext(ctx, `SELECT issue_id, epic_id, attempt_id, work_item_id, question, reason, choices_json, response, resolution FROM factory_recovery_gate WHERE issue_id = ?`, gateID).Scan(&gate.IssueID, &gate.EpicID, &gate.AttemptID, &gate.WorkID, &gate.Question, &gate.Reason, &choices, &gate.Response, &gate.Resolution)

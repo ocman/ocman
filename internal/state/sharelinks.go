@@ -45,7 +45,7 @@ const shareLinkColumns = `token, platform, session_id, created_at, expires_at, r
 		relay_id, relay_key, relay_delete_token, relay_url, relay_last_seq, relay_follows_turns,
 		relay_turn_cursor, relay_turn_cursor_at, relay_max_chunk_bytes`
 
-func scanShareLink(scanner interface{ Scan(...any) error }) (ShareLink, sql.NullInt64, sql.NullInt64, error) {
+func scanShareLink(scanner rowScanner) (ShareLink, sql.NullInt64, sql.NullInt64, error) {
 	var link ShareLink
 	var expiresAt, revokedAt sql.NullInt64
 	err := scanner.Scan(
@@ -125,36 +125,23 @@ func (d *DB) GetActiveShareLink(ctx context.Context, token string) (ShareLink, b
 	return link, true, nil
 }
 
+func scanActiveShareLink(scanner rowScanner) (ShareLink, error) {
+	link, expiresAt, _, err := scanShareLink(scanner)
+	if expiresAt.Valid {
+		link.ExpiresAt = expiresAt.Int64
+	}
+	return link, err
+}
+
 // ListActiveShareLinks returns all non-revoked, non-expired share links
 // for a session, newest first.
 func (d *DB) ListActiveShareLinks(ctx context.Context, platform, sessionID string) ([]ShareLink, error) {
-	now := time.Now().UnixMilli()
-	rows, err := d.db.QueryContext(ctx, `
-		SELECT `+shareLinkColumns+`
-		FROM share_link
-		WHERE platform = ? AND session_id = ?
-		  AND revoked_at IS NULL
-		  AND (expires_at IS NULL OR expires_at > ?)
-		ORDER BY created_at DESC
-	`, platform, sessionID, now)
+	out, err := queryAll(ctx, d.db, scanActiveShareLink, `
+		SELECT `+shareLinkColumns+` FROM share_link
+		WHERE platform = ? AND session_id = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)
+		ORDER BY created_at DESC`, platform, sessionID, time.Now().UnixMilli())
 	if err != nil {
 		return nil, fmt.Errorf("listing share links: %w", err)
-	}
-	defer rows.Close()
-
-	var out []ShareLink
-	for rows.Next() {
-		link, expiresAt, _, err := scanShareLink(rows)
-		if err != nil {
-			return nil, fmt.Errorf("scanning share link: %w", err)
-		}
-		if expiresAt.Valid {
-			link.ExpiresAt = expiresAt.Int64
-		}
-		out = append(out, link)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("reading share links: %w", err)
 	}
 	return out, nil
 }
@@ -163,32 +150,12 @@ func (d *DB) ListActiveShareLinks(ctx context.Context, platform, sessionID strin
 // link across all sessions, newest first. Used by the global "shared
 // sessions" list in Settings.
 func (d *DB) ListAllActiveShareLinks(ctx context.Context) ([]ShareLink, error) {
-	now := time.Now().UnixMilli()
-	rows, err := d.db.QueryContext(ctx, `
-		SELECT `+shareLinkColumns+`
-		FROM share_link
-		WHERE revoked_at IS NULL
-		  AND (expires_at IS NULL OR expires_at > ?)
-		ORDER BY created_at DESC
-	`, now)
+	out, err := queryAll(ctx, d.db, scanActiveShareLink, `
+		SELECT `+shareLinkColumns+` FROM share_link
+		WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)
+		ORDER BY created_at DESC`, time.Now().UnixMilli())
 	if err != nil {
 		return nil, fmt.Errorf("listing share links: %w", err)
-	}
-	defer rows.Close()
-
-	var out []ShareLink
-	for rows.Next() {
-		link, expiresAt, _, err := scanShareLink(rows)
-		if err != nil {
-			return nil, fmt.Errorf("scanning share link: %w", err)
-		}
-		if expiresAt.Valid {
-			link.ExpiresAt = expiresAt.Int64
-		}
-		out = append(out, link)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("reading share links: %w", err)
 	}
 	return out, nil
 }

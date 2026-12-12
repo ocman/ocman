@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ocman/ocman/internal/sqliteutil"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -96,44 +97,11 @@ func writeSnapshot(db *sql.DB, dest string) error {
 		return err
 	}
 	// The staging name stays short so it fits wherever the published name does.
-	file, err := os.CreateTemp(filepath.Dir(dest), "statev2-backup-*.tmp")
-	if err != nil {
-		return fmt.Errorf("reserving snapshot: %w", err)
-	}
-	tmp := file.Name()
-	published := false
-	defer func() {
-		_ = file.Close()
-		if !published {
-			_ = os.Remove(tmp)
+	return sqliteutil.VacuumSnapshot(db, filepath.Dir(dest), "statev2-backup-*.tmp", vacuumInto, func(tmp string) error {
+		if err := os.Link(tmp, dest); err != nil {
+			return err
 		}
-	}()
-	// SQLite accepts an empty destination file for VACUUM INTO.
-	if err := vacuumInto(db, tmp); err != nil {
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		return fmt.Errorf("syncing snapshot: %w", err)
-	}
-	if err := file.Close(); err != nil {
-		return fmt.Errorf("closing snapshot: %w", err)
-	}
-	if err := os.Link(tmp, dest); err != nil {
-		return fmt.Errorf("publishing snapshot: %w", err)
-	}
-	published = true
-	_ = os.Remove(tmp)
-	return syncDir(filepath.Dir(dest))
-}
-
-func syncDir(path string) error {
-	dir, err := os.Open(path)
-	if err != nil {
-		return fmt.Errorf("opening snapshot directory: %w", err)
-	}
-	defer dir.Close()
-	if err := dir.Sync(); err != nil {
-		return fmt.Errorf("syncing snapshot directory: %w", err)
-	}
-	return nil
+		_ = os.Remove(tmp)
+		return nil
+	})
 }

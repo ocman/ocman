@@ -143,27 +143,24 @@ func (d *DB) CreateArtifact(ctx context.Context, a Artifact) (Artifact, error) {
 		a.RemoteID = "local"
 	}
 	a.CreatedAt = time.UnixMilli(time.Now().UnixMilli())
-	tx, err := d.db.BeginTx(ctx, nil)
-	if err != nil {
-		return Artifact{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO artifact (id,title,description,directory,platform,session_id,remote_id,created_at) VALUES (?,?,?,?,?,?,?,?)`,
-		a.ID, a.Title, a.Description, a.Directory, a.Platform, a.SessionID, a.RemoteID, a.CreatedAt.UnixMilli()); err != nil {
-		return Artifact{}, err
-	}
-	for i, it := range a.Items {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO artifact_item (artifact_id,ordinal,kind,name,mime,size,sha256,url,label) VALUES (?,?,?,?,?,?,?,?,?)`,
-			a.ID, i, it.Kind, it.Name, it.MIME, it.Size, it.SHA256, it.URL, it.Label); err != nil {
-			return Artifact{}, err
+	return a, d.withTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO artifact (id,title,description,directory,platform,session_id,remote_id,created_at) VALUES (?,?,?,?,?,?,?,?)`,
+			a.ID, a.Title, a.Description, a.Directory, a.Platform, a.SessionID, a.RemoteID, a.CreatedAt.UnixMilli()); err != nil {
+			return err
 		}
-	}
-	return a, tx.Commit()
+		for i, it := range a.Items {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO artifact_item (artifact_id,ordinal,kind,name,mime,size,sha256,url,label) VALUES (?,?,?,?,?,?,?,?,?)`,
+				a.ID, i, it.Kind, it.Name, it.MIME, it.Size, it.SHA256, it.URL, it.Label); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 const artifactColumns = `id,title,description,directory,platform,session_id,remote_id,created_at`
 
-func scanArtifact(row interface{ Scan(...any) error }) (Artifact, error) {
+func scanArtifact(row rowScanner) (Artifact, error) {
 	var a Artifact
 	var ms int64
 	err := row.Scan(&a.ID, &a.Title, &a.Description, &a.Directory, &a.Platform, &a.SessionID, &a.RemoteID, &ms)
@@ -264,23 +261,13 @@ func (d *DB) ListArtifacts(ctx context.Context, f ArtifactFilter) ([]Artifact, s
 		}
 		where, args = append(where, "(created_at < ? OR (created_at = ? AND id > ?))"), append(args, ms, ms, id)
 	}
-	rows, err := d.db.QueryContext(ctx, `SELECT `+artifactColumns+` FROM artifact WHERE `+strings.Join(where, " AND ")+
+	list, err := queryAll(ctx, d.db, scanArtifact, `SELECT `+artifactColumns+` FROM artifact WHERE `+strings.Join(where, " AND ")+
 		` ORDER BY created_at DESC, id LIMIT ?`, append(args, limit+1)...)
 	if err != nil {
 		return nil, "", err
 	}
-	list := []Artifact{}
-	for rows.Next() {
-		a, err := scanArtifact(rows)
-		if err != nil {
-			rows.Close()
-			return nil, "", err
-		}
-		list = append(list, a)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, "", err
+	if list == nil {
+		list = []Artifact{}
 	}
 	next := ""
 	if len(list) > limit {
@@ -309,52 +296,37 @@ func (d *DB) CountArtifacts(ctx context.Context) (int, error) {
 func (d *DB) DeleteArtifact(ctx context.Context, id string) error {
 	d.artifactMu.Lock()
 	defer d.artifactMu.Unlock()
-	tx, err := d.db.BeginTx(ctx, nil)
+	orphans, err := withTxResult(ctx, d.db, func(tx *sql.Tx) ([]string, error) {
+		sums, err := queryAll(ctx, tx, scanScalar[string], `SELECT DISTINCT sha256 FROM artifact_item WHERE artifact_id=? AND kind='file'`, id)
+		if err != nil {
+			return nil, err
+		}
+		// Explicit child deletes keep this correct even without foreign_keys=ON.
+		for _, q := range []string{`DELETE FROM artifact_item WHERE artifact_id=?`, `DELETE FROM artifact_share WHERE artifact_id=?`} {
+			if _, err := tx.ExecContext(ctx, q, id); err != nil {
+				return nil, err
+			}
+		}
+		res, err := tx.ExecContext(ctx, `DELETE FROM artifact WHERE id=?`, id)
+		if err != nil {
+			return nil, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return nil, ErrArtifactNotFound
+		}
+		var orphans []string
+		for _, s := range sums {
+			var used bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM artifact_item WHERE sha256=?)`, s).Scan(&used); err != nil {
+				return nil, err
+			}
+			if !used {
+				orphans = append(orphans, s)
+			}
+		}
+		return orphans, nil
+	})
 	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT sha256 FROM artifact_item WHERE artifact_id=? AND kind='file'`, id)
-	if err != nil {
-		return err
-	}
-	var sums []string
-	for rows.Next() {
-		var s string
-		if err := rows.Scan(&s); err != nil {
-			rows.Close()
-			return err
-		}
-		sums = append(sums, s)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	// Explicit child deletes keep this correct even without foreign_keys=ON.
-	for _, q := range []string{`DELETE FROM artifact_item WHERE artifact_id=?`, `DELETE FROM artifact_share WHERE artifact_id=?`} {
-		if _, err := tx.ExecContext(ctx, q, id); err != nil {
-			return err
-		}
-	}
-	res, err := tx.ExecContext(ctx, `DELETE FROM artifact WHERE id=?`, id)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrArtifactNotFound
-	}
-	var orphans []string
-	for _, s := range sums {
-		var used bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM artifact_item WHERE sha256=?)`, s).Scan(&used); err != nil {
-			return err
-		}
-		if !used {
-			orphans = append(orphans, s)
-		}
-	}
-	if err := tx.Commit(); err != nil {
 		return err
 	}
 	return d.removeArtifactBlobs(orphans)
