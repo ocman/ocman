@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
-import { partitionTestFiles, vitestMaxWorkers } from './test/vitestProjects.ts';
+import { isVitestWatchMode, partitionTestFiles, vitestMaxWorkers } from './test/vitestProjects.ts';
 import { workerExecArgv } from './test/workerExecArgv.ts';
 
 // Vitest runs the unit-test suite (Zustand stores, pure helpers, small
@@ -35,7 +35,8 @@ const excludedDirs = new Set([
   'perf', // Playwright interaction bench (`pnpm perf`).
 ]);
 
-const { nodeShared, jsdomShared, isolated } = partitionTestFiles(import.meta.dirname, excludedDirs);
+const watchMode = isVitestWatchMode(process.argv, process.env);
+const partitioned = watchMode ? undefined : partitionTestFiles(import.meta.dirname, excludedDirs);
 const maxWorkers = vitestMaxWorkers(process.env);
 
 export default defineConfig({
@@ -72,35 +73,39 @@ export default defineConfig({
       'component-e2e/**', // Isolated Playwright UI reviews, never unit tests.
       'perf/**', // Playwright interaction bench (`pnpm perf`).
     ],
-    projects: [
-      {
-        extends: true,
-        test: {
-          name: 'node-shared',
-          environment: 'node',
-          isolate: false,
-          include: nodeShared,
-        },
-      },
-      {
-        extends: true,
-        test: {
-          name: 'jsdom-shared',
-          environment: 'jsdom',
-          isolate: false,
-          include: jsdomShared,
-        },
-      },
-      {
-        extends: true,
-        test: {
-          name: 'isolated',
-          environment: 'node',
-          isolate: true,
-          include: isolated,
-        },
-      },
-    ],
+    ...(partitioned
+      ? {
+          projects: [
+            {
+              extends: true,
+              test: {
+                name: 'node-shared',
+                environment: 'node',
+                isolate: false,
+                include: partitioned.nodeShared,
+              },
+            },
+            {
+              extends: true,
+              test: {
+                name: 'jsdom-shared',
+                environment: 'jsdom',
+                isolate: false,
+                include: partitioned.jsdomShared,
+              },
+            },
+            {
+              extends: true,
+              test: {
+                name: 'isolated',
+                environment: 'node',
+                isolate: true,
+                include: partitioned.isolated,
+              },
+            },
+          ],
+        }
+      : {}),
     coverage: {
       // @vitest/coverage-v8 is a devDependency. The CI coverage
       // ratchet (spec/ci-coverage-ratchet) reads total.lines.pct from
