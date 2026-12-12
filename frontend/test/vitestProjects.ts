@@ -34,19 +34,14 @@ export function vitestMaxWorkers(env: NodeJS.ProcessEnv): number | undefined {
 }
 
 /**
- * Watch mode needs live glob discovery so tests added during a session are
- * picked up without restarting Vitest. Partitioned projects are only used for
- * single-shot (`vitest run` / CI) invocations.
+ * Partitioned projects use launch-time file lists to reuse workers across
+ * one-shot runs (`pnpm test`, `pnpm test:coverage`, and CI). Watch mode and
+ * ad-hoc invocations keep Vitest's live glob discovery by default so newly
+ * created test files are picked up without restarting.
  */
-export function isVitestWatchMode(argv: readonly string[], env: NodeJS.ProcessEnv): boolean {
-  const args = argv.slice(2);
-  if (args.some((arg) => arg === 'run' || arg === '--run' || arg === '--watch=false' || arg === '--no-watch')) {
-    return false;
-  }
-  if (args.some((arg) => arg === 'watch' || arg === '--watch' || arg === '--watch=true')) {
-    return true;
-  }
-  return !env.CI;
+export function shouldPartitionProjects(env: NodeJS.ProcessEnv): boolean {
+  if (env.VITEST_PARTITION === '0') return false;
+  return env.VITEST_PARTITION === '1' || Boolean(env.CI);
 }
 
 export function classifyTestFile(source: string): VitestProjectKind {

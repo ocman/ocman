@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
-import { isVitestWatchMode, partitionTestFiles, vitestMaxWorkers } from './test/vitestProjects.ts';
+import { partitionTestFiles, shouldPartitionProjects, vitestMaxWorkers } from './test/vitestProjects.ts';
 import { workerExecArgv } from './test/workerExecArgv.ts';
 
 // Vitest runs the unit-test suite (Zustand stores, pure helpers, small
@@ -35,8 +35,9 @@ const excludedDirs = new Set([
   'perf', // Playwright interaction bench (`pnpm perf`).
 ]);
 
-const watchMode = isVitestWatchMode(process.argv, process.env);
-const partitioned = watchMode ? undefined : partitionTestFiles(import.meta.dirname, excludedDirs);
+const partitioned = shouldPartitionProjects(process.env)
+  ? partitionTestFiles(import.meta.dirname, excludedDirs)
+  : undefined;
 const maxWorkers = vitestMaxWorkers(process.env);
 
 export default defineConfig({
