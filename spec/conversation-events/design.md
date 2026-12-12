@@ -215,7 +215,7 @@ It stays below 2^53 because it resets with each epoch.
 | `stream.reset` | live | The server cannot continue the cursor (epoch changed, log evicted, slow consumer). Client must reconcile. |
 | `stream.error` | live | Non-fatal source problem, e.g. platform unreachable mid-stream or remote offline |
 | `message.upserted` | durable | Full message envelope (no parts) |
-| `message.removed` | durable | Message no longer visible (deleted, reverted, superseded) |
+| `message.removed` | durable | Retire a deleted, reverted or superseded ID. An optional `replacementId` identifies the saved message. |
 | `part.upserted` | durable | Full part, with a `final` flag |
 | `part.removed` | durable | Part no longer visible |
 | `part.delta` | ephemeral | Offset-anchored append to `text`, `tool.input` or `tool.output` |
@@ -259,7 +259,7 @@ export interface OcePart {
 }
 
 export interface MessageUpserted { type: 'message.upserted'; message: Message; position?: number }
-export interface MessageRemoved  { type: 'message.removed'; messageId: string; reason: 'deleted' | 'reverted' | 'superseded' }
+export interface MessageRemoved  { type: 'message.removed'; messageId: string; reason: 'deleted' | 'reverted' | 'superseded'; replacementId?: string }
 export interface PartUpserted {
   type: 'part.upserted';
   part: OcePart;
@@ -303,8 +303,9 @@ type MessageUpserted struct {
 	Position *int64     `json:"position,omitempty"`
 }
 type MessageRemoved struct {
-	MessageID string `json:"messageId"`
-	Reason    string `json:"reason"`
+	MessageID     string `json:"messageId"`
+	Reason        string `json:"reason"`
+	ReplacementID string `json:"replacementId,omitempty"`
 }
 type PartUpserted struct {
 	Part  Part `json:"part"`
@@ -546,7 +547,12 @@ revision.** For a busy session, durable events may run ahead of statev2,
 never behind it. The browser's reconcile-on-turn-end (§7.3) closes any
 divergence.
 
-`message.removed`/`part.removed` correspond to `StreamBatch.RemovedMessages`
+When `message.removed` has reason `superseded` and a `replacementId`, the
+replacement is already stored, but the viewer may not have loaded it yet.
+Move the live message and its parts to the saved ID in one update, preferring
+any saved rows already present. This keeps one copy visible throughout.
+
+Ordinary `message.removed`/`part.removed` events correspond to `StreamBatch.RemovedMessages`
 / `RemovedParts`, which are retained as `source_deleted` and are not visible.
 
 ### 5.2 Ephemeral deltas and reconciliation
@@ -1190,7 +1196,7 @@ export function reduceConversation(view: SessionView, batch: OceEnvelope[]): Ses
       case 'message.upserted':   s = upsertMessageIndexed(s, idx, e.message); break;
       case 'part.upserted':      s = upsertPartIndexed(s, idx, e.part, e.final); break;
       case 'part.delta':         s = applyAnchoredDelta(s, idx, e); break;
-      case 'message.removed':    s = removeMessage(s, idx, e.messageId); break;
+      case 'message.removed':    s = removeMessage(s, idx, e.messageId, e.replacementId); break;
       case 'part.removed':       s = removePart(s, idx, e.partId); break;
       case 'session.status':     s = applyStatus(s, e); break;          // bumps _statusRevision
       case 'turn.ended':         s = { ...s, _refetchRequested: needsTurnReconcile(s) }; break;
