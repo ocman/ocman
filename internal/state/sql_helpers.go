@@ -19,7 +19,8 @@ type rowScanner interface{ Scan(...any) error }
 
 func scanScalar[T any](s rowScanner) (T, error) {
 	var v T
-	return v, s.Scan(&v)
+	err := s.Scan(&v)
+	return v, err
 }
 
 // withTx runs fn inside a transaction on d.db and commits if fn returns nil.

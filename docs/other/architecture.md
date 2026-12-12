@@ -744,7 +744,9 @@ flowchart TD
   `appserver/codextest`. `platforms/codex/provider` converts Codex thread items
   into v1 messages and parts through one converter shared by stored and live
   items. Its supervisor drives a shared installed `codex-acp` process through
-  `platforms/acp` by default. Native app-server connections supply history and
+  `platforms/acp` by default, which also hosts the shared ACP-to-v1 elicitation,
+  permission, and tool/text update translation used by Codex and Antigravity.
+  Native app-server connections supply history and
   account metadata and persist title changes. They never resume ACP-owned threads
   for execution. An explicit creation title is used for ingestion while the
   native name is absent. The supervisor attempts to save it when the first user
@@ -1075,8 +1077,10 @@ flowchart TD
   caches; `WatchEvents` replays sequenced v1 events and feeds the shared status and
   idle sinks even without a browser. Runtime management owns the watch context.
 - **providersupervisor / ocruntime.BackendRuntime.** A supervisor wraps a
-  platform backend and serves it on a private unix socket. Claude browsing
-  runs inside the ocman process, one per machine. Sessions ocman launches run
+  platform backend and serves it on a private unix socket. `PromptStore` in
+  `providersupervisor` owns shared pending-prompt bookkeeping, reply idempotency,
+  and spool-publish retry across Claude, Codex, and Antigravity backends. Claude
+  browsing runs inside the ocman process, one per machine. Sessions ocman launches run
   in `ocman provider claudecode`, which `ocruntime.BackendRuntime` hosts in
   tmux, one per repository root, persisted in `managed_provider` and re-probed
   with `/hello` on recovery, so turns and prompts survive an ocman restart.

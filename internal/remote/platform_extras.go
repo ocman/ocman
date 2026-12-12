@@ -60,7 +60,8 @@ func (p *remotePlatform) SessionUsage(ctx context.Context, id string) (map[strin
 		return nil, remotePlatformError(err)
 	}
 	var usage map[string]platforms.Usage
-	return usage, unmarshalJSON(payload, &usage)
+	err = unmarshalJSON(payload, &usage)
+	return usage, err
 }
 
 func (s *Server) SessionUsage(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {

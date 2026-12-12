@@ -47,6 +47,9 @@ func TestPromptStoreLifecycle(t *testing.T) {
 	if !store.HasSession("s1") || len(store.Pending("s1", false)) != 1 || len(store.Pending("s1", true)) != 0 {
 		t.Fatalf("unexpected store state after Ask")
 	}
+	if len(store.Pending("", false)) != 0 || len(store.PendingAll(false)) != 1 {
+		t.Fatalf("blank session filter must be exact while PendingAll lists all: blank=%v all=%v", store.Pending("", false), store.PendingAll(false))
+	}
 
 	// Concurrent answer guard returns 409.
 	store.SetAnswering(pr, true)

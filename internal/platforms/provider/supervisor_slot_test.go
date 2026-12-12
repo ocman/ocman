@@ -2,11 +2,15 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/ocruntime"
@@ -215,4 +219,83 @@ func TestSupervisorSlotLifecycle(t *testing.T) {
 		t.Fatal("closed slot accepted Attach")
 	}
 	_ = http.StatusOK
+}
+
+func TestSupervisorSlotSingleWatcherAdmission(t *testing.T) {
+	f := newFake(t, allCapabilities())
+	var connections atomic.Int32
+	connected := make(chan struct{}, 2)
+	release := make(chan struct{})
+	f.mu.Lock()
+	f.events = func(w http.ResponseWriter, r *http.Request) {
+		connections.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		flusher, _ := w.(http.Flusher)
+		if flusher != nil {
+			flusher.Flush()
+		}
+		select {
+		case connected <- struct{}{}:
+		default:
+		}
+		<-release
+		ev := providerprotocol.Event{Type: "session.status", Properties: json.RawMessage(`{"sessionID":"s1","status":{"type":"busy"}}`)}
+		data, _ := json.Marshal(ev)
+		_, _ = fmt.Fprintf(w, "id: 1\ndata: %s\n\n", data)
+		if flusher != nil {
+			flusher.Flush()
+		}
+		<-r.Context().Done()
+	}
+	f.mu.Unlock()
+
+	received := make(chan providerprotocol.Event, 4)
+	slot := &SupervisorSlot{ExpectedID: "fake", LogPrefix: "test"}
+	slot.SetEventHandler(func(ev providerprotocol.Event) { received <- ev })
+	a, err := slot.Attach(t.Context(), "unix://"+f.socket, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		detached, _ := slot.BeginClose()
+		if detached != nil {
+			detached.Close()
+		}
+		slot.Wait()
+	})
+	_ = a
+
+	ctx1, cancel1 := context.WithCancel(t.Context())
+	defer cancel1()
+	done1 := make(chan error, 1)
+	go func() { done1 <- slot.WatchEvents(ctx1, nil) }()
+	select {
+	case <-connected:
+	case <-time.After(3 * time.Second):
+		t.Fatal("first watcher did not connect")
+	}
+
+	// Second WatchEvents registration while first stream is active must not open
+	// a second supervisor /events stream.
+	ctx2, cancel2 := context.WithCancel(t.Context())
+	done2 := make(chan error, 1)
+	go func() { done2 <- slot.WatchEvents(ctx2, nil) }()
+
+	close(release)
+	select {
+	case ev := <-received:
+		if ev.Type != "session.status" {
+			t.Fatalf("unexpected event: %+v", ev)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("live event was not delivered")
+	}
+	if got := connections.Load(); got != 1 {
+		t.Fatalf("expected single /events stream, got %d", got)
+	}
+	cancel2()
+	<-done2
+	cancel1()
+	<-done1
 }

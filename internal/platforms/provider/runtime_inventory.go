@@ -127,6 +127,7 @@ func ForEachPersistedSupervisor(ctx context.Context, platform string, store Mana
 	if err != nil {
 		return false, err
 	}
+	allOK := true
 	for _, root := range roots {
 		if skip != nil && skip(root) {
 			continue
@@ -145,13 +146,16 @@ func ForEachPersistedSupervisor(ctx context.Context, platform string, store Mana
 			}
 			continue
 		}
-		cont, err := visit(root, a)
+		ok, err := visit(root, a)
 		a.Close()
-		if err != nil || !cont {
+		if err != nil {
 			return false, err
 		}
+		if !ok {
+			allOK = false
+		}
 	}
-	return true, ctx.Err()
+	return allOK, ctx.Err()
 }
 
 // EnsurePrivateRuntimeDir creates and verifies a chain of 0700 non-symlink

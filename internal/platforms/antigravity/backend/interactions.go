@@ -59,7 +59,12 @@ func (b *backend) ask(ctx context.Context, s *session, nativeID acp.SessionId, p
 }
 
 func (b *backend) pending(sessionID string, questions bool) []platforms.LivePrompt {
-	raw := b.prompts.Pending(sessionID, questions)
+	var raw []map[string]any
+	if sessionID == "" {
+		raw = b.prompts.PendingAll(questions)
+	} else {
+		raw = b.prompts.Pending(sessionID, questions)
+	}
 	out := make([]platforms.LivePrompt, len(raw))
 	for i, props := range raw {
 		out[i] = props

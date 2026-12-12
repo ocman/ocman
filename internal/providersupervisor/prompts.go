@@ -162,7 +162,21 @@ func (s *PromptStore) Pending(sessionID string, questions bool) []map[string]any
 	defer s.mu.Unlock()
 	out := []map[string]any{}
 	for _, pr := range s.prompts {
-		if pr.Question == questions && (sessionID == "" || pr.SessionID == sessionID) && !pr.cancelled {
+		if pr.Question == questions && pr.SessionID == sessionID && !pr.cancelled {
+			out = append(out, pr.Props)
+		}
+	}
+	return out
+}
+
+// PendingAll returns every uncancelled pending prompt of the requested kind
+// across all sessions.
+func (s *PromptStore) PendingAll(questions bool) []map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []map[string]any{}
+	for _, pr := range s.prompts {
+		if pr.Question == questions && !pr.cancelled {
 			out = append(out, pr.Props)
 		}
 	}

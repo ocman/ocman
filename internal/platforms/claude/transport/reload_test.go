@@ -96,3 +96,27 @@ func TestReloadIdleInspectsUnindexedAndRecoveringProjects(t *testing.T) {
 		}
 	}
 }
+
+func TestReloadIdleSurfacesProbeErrorAfterBusyPersistedRoot(t *testing.T) {
+	browse, _ := reloadTestAdapter(t, func(w http.ResponseWriter, _ *http.Request) { _ = json.NewEncoder(w).Encode([]db.Session{}) })
+	_, busySocket := reloadTestAdapter(t, func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode([]db.Session{{ID: "running", Status: db.StatusBusy}})
+	})
+	_, failingSocket := reloadTestAdapter(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	store := statetest.Open(t)
+	if err := store.UpsertManagedProvider(t.Context(), "claudecode", "/repo-a", state.ManagedInstance{Endpoint: "unix://" + busySocket}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpsertManagedProvider(t.Context(), "claudecode", "/repo-b", state.ManagedInstance{Endpoint: "unix://" + failingSocket}); err != nil {
+		t.Fatal(err)
+	}
+	p := &claudePlatform{Adapter: browse, projects: &claudeProjects{
+		roots: map[string]*claudeProject{},
+		mgr:   &hostlocal.ProviderManager{State: store, Runtime: ocruntime.NewBackendRuntime("claudecode", "", "")},
+	}}
+	if idle, err := p.ReloadIdle(t.Context()); idle || err == nil {
+		t.Fatalf("expected probe error from /repo-b after busy /repo-a, got idle=%v err=%v", idle, err)
+	}
+}
