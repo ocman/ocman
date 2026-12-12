@@ -46,7 +46,8 @@ func (d *DB) RemoveModelFavorite(ctx context.Context, platform, provider, model 
 func (d *DB) ModelFavorites(ctx context.Context, platform string) ([]ModelFavorite, error) {
 	out, err := queryAll(ctx, d.reader(), func(s rowScanner) (ModelFavorite, error) {
 		var f ModelFavorite
-		return f, s.Scan(&f.Platform, &f.Provider, &f.Model)
+		err := s.Scan(&f.Platform, &f.Provider, &f.Model)
+		return f, err
 	}, `SELECT platform, provider_id, model_id FROM model_favorite WHERE platform = ? ORDER BY created_at ASC`, platform)
 	if err != nil {
 		return nil, fmt.Errorf("listing model favorites: %w", err)

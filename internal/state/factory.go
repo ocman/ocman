@@ -27,7 +27,8 @@ func (d *DB) GetFactoryCapacityPolicy(ctx context.Context) (model.FactoryCapacit
 	overrides, err := queryMap(ctx, d.db, func(s rowScanner) (string, int, error) {
 		var path string
 		var capacity int
-		return path, capacity, s.Scan(&path, &capacity)
+		err := s.Scan(&path, &capacity)
+		return path, capacity, err
 	}, `SELECT project_path, capacity FROM factory_project_capacity_override ORDER BY project_path`)
 	if err != nil {
 		return model.FactoryCapacityPolicy{}, fmt.Errorf("listing Factory project capacity overrides: %w", err)

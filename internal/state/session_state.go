@@ -9,15 +9,15 @@ import (
 // SingleSessionState holds the user-state overlays for one session, fetched
 // via indexed primary-key lookups instead of scanning entire state tables.
 type SingleSessionState struct {
-	Archived           bool
-	ArchivedAtUpdate   int64
-	SnoozedUntil       int64
-	HasSeen            bool
-	Seen               SeenSessionState
-	Pinned             bool
-	PinnedAt           int64
-	ProjectArchived    bool
-	ProjectArchivedAt  int64
+	Archived          bool
+	ArchivedAtUpdate  int64
+	SnoozedUntil      int64
+	HasSeen           bool
+	Seen              SeenSessionState
+	Pinned            bool
+	PinnedAt          int64
+	ProjectArchived   bool
+	ProjectArchivedAt int64
 }
 
 // SessionStateFor loads archive, snooze, seen, pin, and project-archive state

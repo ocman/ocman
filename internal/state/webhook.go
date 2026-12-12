@@ -61,7 +61,8 @@ func (d *DB) ListWebhookSubscriptions(ctx context.Context, inboxID string) ([]We
 func (d *DB) listWebhookSubscriptions(ctx context.Context, column, value string) ([]WebhookSubscription, error) {
 	return queryAll(ctx, d.db, func(s rowScanner) (WebhookSubscription, error) {
 		var sub WebhookSubscription
-		return sub, s.Scan(&sub.ID, &sub.InboxID, &sub.RoutineID, &sub.HeaderPredicatesJSON, &sub.JSONPredicatesJSON, &sub.CreatedAt, &sub.ProjectPointer)
+		err := s.Scan(&sub.ID, &sub.InboxID, &sub.RoutineID, &sub.HeaderPredicatesJSON, &sub.JSONPredicatesJSON, &sub.CreatedAt, &sub.ProjectPointer)
+		return sub, err
 	}, `SELECT id,inbox_id,routine_id,header_predicates_json,json_predicates_json,created_at,project_pointer FROM webhook_subscription WHERE `+column+`=? ORDER BY id`, value)
 }
 
@@ -261,6 +262,7 @@ func (d *DB) WebhookDispatchCounts(ctx context.Context, inboxID string) (map[str
 	return queryMap(ctx, d.db, func(s rowScanner) (string, int, error) {
 		var state string
 		var count int
-		return state, count, s.Scan(&state, &count)
+		err := s.Scan(&state, &count)
+		return state, count, err
 	}, `SELECT state, COUNT(*) FROM webhook_dispatch WHERE inbox_id=? GROUP BY state`, inboxID)
 }

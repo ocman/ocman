@@ -63,7 +63,8 @@ func TestSQLHelpers(t *testing.T) {
 	}
 	m, err := queryMap(ctx, db.db, func(s rowScanner) (string, string, error) {
 		var k, v string
-		return k, v, s.Scan(&k, &v)
+		err := s.Scan(&k, &v)
+		return k, v, err
 	}, `SELECT key, value FROM setting WHERE key = ?`, "k1")
 	if err != nil || m["k1"] != "v1" {
 		t.Fatalf("queryMap = (%v, %v), want (map[k1:v1], nil)", m, err)

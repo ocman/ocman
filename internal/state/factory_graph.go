@@ -295,7 +295,8 @@ func removeFactoryGraphSubtreeTx(ctx context.Context, tx *sql.Tx, mutation model
 func (d *DB) ListFactoryGraphTargets(ctx context.Context) ([]model.GraphTarget, error) {
 	targets, err := queryAll(ctx, d.db, func(s rowScanner) (model.GraphTarget, error) {
 		var target model.GraphTarget
-		return target, s.Scan(&target.ID, &target.EpicID, &target.Project, &target.Kind, &target.Title, &target.Status, &target.CreatedAt)
+		err := s.Scan(&target.ID, &target.EpicID, &target.Project, &target.Kind, &target.Title, &target.Status, &target.CreatedAt)
+		return target, err
 	}, `SELECT i.id, i.epic_id, i.project_path, i.kind, i.title, i.status, i.created_at
 		FROM factory_epic e JOIN factory_issue i ON i.epic_id = e.id
 		LEFT JOIN factory_removed_issue r ON r.issue_id = i.id WHERE r.issue_id IS NULL

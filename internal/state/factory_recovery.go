@@ -80,7 +80,8 @@ func (d *DB) QueueFactoryRecoveryResume(ctx context.Context, gateID, response st
 func (d *DB) ListFactoryQueuedRecoveryResumes(ctx context.Context) ([]model.RecoveryGate, error) {
 	return queryAll(ctx, d.db, func(s rowScanner) (model.RecoveryGate, error) {
 		var gate model.RecoveryGate
-		return gate, s.Scan(&gate.IssueID, &gate.Response)
+		err := s.Scan(&gate.IssueID, &gate.Response)
+		return gate, err
 	}, `SELECT issue_id, response FROM factory_recovery_gate WHERE resolution = 'open' AND response <> '' ORDER BY created_at, issue_id`)
 }
 

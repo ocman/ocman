@@ -276,11 +276,22 @@ func TestSupervisorSlotSingleWatcherAdmission(t *testing.T) {
 		t.Fatal("first watcher did not connect")
 	}
 
-	// Second WatchEvents registration while first stream is active must not open
-	// a second supervisor /events stream.
+	// Synchronously verify that a second watcher admission while the first
+	// stream is active does not start a second watch goroutine.
+	slot.mu.Lock()
+	startedSecond := slot.startWatchLocked()
+	slot.mu.Unlock()
+	if startedSecond {
+		t.Fatal("startWatchLocked admitted a second watcher while first stream was active")
+	}
+
+	// Run a second WatchEvents call synchronously with a cancelled context so
+	// its full lock/admit path executes before we release the live stream.
 	ctx2, cancel2 := context.WithCancel(t.Context())
-	done2 := make(chan error, 1)
-	go func() { done2 <- slot.WatchEvents(ctx2, nil) }()
+	cancel2()
+	if err := slot.WatchEvents(ctx2, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("second WatchEvents: got %v, want context.Canceled", err)
+	}
 
 	close(release)
 	select {
@@ -294,8 +305,6 @@ func TestSupervisorSlotSingleWatcherAdmission(t *testing.T) {
 	if got := connections.Load(); got != 1 {
 		t.Fatalf("expected single /events stream, got %d", got)
 	}
-	cancel2()
-	<-done2
 	cancel1()
 	<-done1
 }

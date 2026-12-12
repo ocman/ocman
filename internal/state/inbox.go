@@ -250,7 +250,8 @@ func (d *DB) PinnedInboxItems(ctx context.Context) (map[InboxKey]int64, error) {
 	return queryMap(ctx, d.reader(), func(s rowScanner) (InboxKey, int64, error) {
 		var key InboxKey
 		var pinnedAt int64
-		return key, pinnedAt, s.Scan(&key.RemoteID, &key.ItemID, &pinnedAt)
+		err := s.Scan(&key.RemoteID, &key.ItemID, &pinnedAt)
+		return key, pinnedAt, err
 	}, `SELECT remote_id, item_id, pinned_at FROM pinned_inbox_item`)
 }
 

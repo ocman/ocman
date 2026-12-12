@@ -216,7 +216,8 @@ func (d *DB) scanRoutineSessions(ctx context.Context, query string, args ...any)
 	sessions, err := queryMap(ctx, d.db, func(s rowScanner) (Key, string, error) {
 		var key Key
 		var routineID string
-		return key, routineID, s.Scan(&key.Platform, &key.SessionID, &routineID)
+		err := s.Scan(&key.Platform, &key.SessionID, &routineID)
+		return key, routineID, err
 	}, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("listing routine sessions: %w", err)

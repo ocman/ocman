@@ -52,7 +52,8 @@ func (d *DB) WakeSnoozedSessions(ctx context.Context, now int64) ([]Key, error) 
 	return withTxResult(ctx, d.db, func(tx *sql.Tx) ([]Key, error) {
 		keys, err := queryAll(ctx, tx, func(s rowScanner) (Key, error) {
 			var key Key
-			return key, s.Scan(&key.Platform, &key.SessionID)
+			err := s.Scan(&key.Platform, &key.SessionID)
+			return key, err
 		}, `DELETE FROM archived_session
 			WHERE snoozed_until > 0 AND snoozed_until <= ? RETURNING platform, session_id`, now)
 		if err != nil {

@@ -203,7 +203,8 @@ func (d *DB) ProjectsUnarchivedSince(ctx context.Context, cutoff int64) (map[Pro
 func (d *DB) unarchivedSince(ctx context.Context, kind string, cutoff int64) (map[ProjectKey]bool, error) {
 	out, err := queryMap(ctx, d.reader(), func(s rowScanner) (ProjectKey, bool, error) {
 		var key ProjectKey
-		return key, true, s.Scan(&key.RemoteID, &key.Root)
+		err := s.Scan(&key.RemoteID, &key.Root)
+		return key, true, err
 	}, `SELECT remote_id, entity_key FROM unarchived_entity WHERE kind = ? AND unarchived_at >= ?`, kind, cutoff)
 	if err != nil {
 		return nil, fmt.Errorf("listing unarchived entities: %w", err)
@@ -224,7 +225,8 @@ func (d *DB) ArchivedSessions(ctx context.Context) (map[Key]int64, error) {
 	archived, err := queryMap(ctx, d.reader(), func(s rowScanner) (Key, int64, error) {
 		var key Key
 		var sessionTimeUpdated int64
-		return key, sessionTimeUpdated, s.Scan(&key.Platform, &key.SessionID, &sessionTimeUpdated)
+		err := s.Scan(&key.Platform, &key.SessionID, &sessionTimeUpdated)
+		return key, sessionTimeUpdated, err
 	}, `SELECT platform, session_id, session_time_updated FROM archived_session`)
 	if err != nil {
 		return nil, fmt.Errorf("listing archived sessions: %w", err)
@@ -268,7 +270,8 @@ func (d *DB) ArchivedProjects(ctx context.Context) (map[ProjectKey]int64, error)
 	archived, err := queryMap(ctx, d.reader(), func(s rowScanner) (ProjectKey, int64, error) {
 		var key ProjectKey
 		var archivedAt int64
-		return key, archivedAt, s.Scan(&key.RemoteID, &key.Root, &archivedAt)
+		err := s.Scan(&key.RemoteID, &key.Root, &archivedAt)
+		return key, archivedAt, err
 	}, `SELECT remote_id, project_root, archived_at FROM archived_project`)
 	if err != nil {
 		return nil, fmt.Errorf("listing archived projects: %w", err)

@@ -56,7 +56,8 @@ func (d *DB) ListRemovedFactoryIssues(ctx context.Context, epicID string) ([]mod
 	}
 	issues, err := queryAll(ctx, d.db, func(s rowScanner) (model.NativeIssue, error) {
 		var issue model.NativeIssue
-		return issue, s.Scan(&issue.ID, &issue.EpicID, &issue.Project, &issue.Kind, &issue.Title, &issue.Description, &issue.Status, &issue.Outcome, &issue.OutcomeReason, &issue.RemovedAt)
+		err := s.Scan(&issue.ID, &issue.EpicID, &issue.Project, &issue.Kind, &issue.Title, &issue.Description, &issue.Status, &issue.Outcome, &issue.OutcomeReason, &issue.RemovedAt)
+		return issue, err
 	}, `SELECT i.id, i.epic_id, i.project_path, i.kind, i.title, i.description, i.status, i.outcome, i.outcome_reason, r.removed_at FROM factory_removed_issue r JOIN factory_issue i ON i.id = r.issue_id WHERE i.epic_id = ? ORDER BY r.removed_at DESC, i.id`, epicID)
 	if err != nil {
 		return nil, fmt.Errorf("listing removed Factory issues: %w", err)

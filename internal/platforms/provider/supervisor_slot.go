@@ -91,9 +91,9 @@ func (s *SupervisorSlot) closedErr() error {
 	return context.Canceled
 }
 
-func (s *SupervisorSlot) startWatchLocked() {
+func (s *SupervisorSlot) startWatchLocked() bool {
 	if s.watch == nil || s.adapter == nil || s.unwatch != nil {
-		return
+		return false
 	}
 	ctx, cancel := context.WithCancel(s.watch)
 	a := s.adapter
@@ -103,6 +103,7 @@ func (s *SupervisorSlot) startWatchLocked() {
 			log.WithError(err).Warnf("%s: headless event stream ended", s.LogPrefix)
 		}
 	})
+	return true
 }
 
 func (s *SupervisorSlot) Current() *Adapter {

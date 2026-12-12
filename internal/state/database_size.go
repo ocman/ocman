@@ -30,7 +30,8 @@ func (d *DB) RecordDatabaseSizeSamples(ctx context.Context, samples []DatabaseSi
 func (d *DB) DatabaseSizeSamples(ctx context.Context, since int64) ([]DatabaseSizeSample, error) {
 	samples, err := queryAll(ctx, d.db, func(s rowScanner) (DatabaseSizeSample, error) {
 		var sample DatabaseSizeSample
-		return sample, s.Scan(&sample.Database, &sample.SampledAt, &sample.SizeBytes)
+		err := s.Scan(&sample.Database, &sample.SampledAt, &sample.SizeBytes)
+		return sample, err
 	}, `SELECT database, sampled_at, size_bytes FROM database_size_sample WHERE sampled_at >= ? ORDER BY sampled_at, database`, since)
 	if err != nil {
 		return nil, fmt.Errorf("listing database size samples: %w", err)

@@ -206,7 +206,8 @@ const factoryProjectColumns = `p.project_path, p.is_epic = 0 AND NOT EXISTS (
 func listFactoryEpicProjectsWith(ctx context.Context, queryer rowsQuerier, epicID string) ([]model.EpicProject, error) {
 	projects, err := queryAll(ctx, queryer, func(s rowScanner) (model.EpicProject, error) {
 		var project model.EpicProject
-		return project, s.Scan(&project.Path, &project.Removable)
+		err := s.Scan(&project.Path, &project.Removable)
+		return project, err
 	}, `SELECT `+factoryProjectColumns+` FROM factory_epic_project p WHERE p.epic_id = ? ORDER BY p.is_epic DESC, p.project_path`, epicID)
 	if err != nil {
 		return nil, fmt.Errorf("listing Factory Epic projects: %w", err)

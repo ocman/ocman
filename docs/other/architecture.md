@@ -1548,14 +1548,14 @@ Codex uses the shared ACP execution transport inside its existing supervisor:
 
 ```mermaid
 flowchart LR
-    Executor[codex/provider<br/>ACP execution] --> ACP[platforms/acp]
+    Executor[codex/provider<br/>ACP execution + policy] --> ACP["platforms/acp<br/>transport + shared v1 translation"]
     ACP --> SDK[coder/acp-go-sdk<br/>JSON-RPC framing + subagent extension]
     SDK -->|stdio| Adapter[Installed codex-acp]
     Adapter --> Writer[Codex execution app-server]
     Executor --> Reader[Native history + title metadata]
     Executor --> Converter[Single Codex converter]
     Reader --> Converter
-    Converter --> Spool[Existing supervisor spool]
+    Converter --> Spool["providersupervisor<br/>PromptStore + sequenced spool"]
     ACP -->|verified native child identities + live status| Spool
     ACP -->|available_commands_update| Executor
 ```

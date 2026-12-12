@@ -64,7 +64,8 @@ func (d *DB) RecordUIUsage(ctx context.Context, intervals []UIUsageInterval, now
 			}
 			existing, err := queryAll(ctx, tx, func(s rowScanner) (UIUsageInterval, error) {
 				var iv UIUsageInterval
-				return iv, s.Scan(&iv.Start, &iv.End)
+				err := s.Scan(&iv.Start, &iv.End)
+				return iv, err
 			}, `SELECT start, end FROM ui_usage_interval WHERE end >= ? AND start <= ? ORDER BY start`, interval.Start, interval.End)
 			if err != nil {
 				return 0, err
@@ -108,7 +109,8 @@ func (d *DB) RecordUIUsage(ctx context.Context, intervals []UIUsageInterval, now
 func (d *DB) UIUsageDays(ctx context.Context, since time.Time) ([]UIUsageDay, error) {
 	days, err := queryAll(ctx, d.reader(), func(s rowScanner) (UIUsageDay, error) {
 		var day UIUsageDay
-		return day, s.Scan(&day.Date, &day.ActiveSeconds)
+		err := s.Scan(&day.Date, &day.ActiveSeconds)
+		return day, err
 	}, `SELECT date, active_ms / 1000.0 FROM ui_usage_daily WHERE date >= ? ORDER BY date`, since.UTC().Format(time.DateOnly))
 	if err != nil {
 		return nil, err

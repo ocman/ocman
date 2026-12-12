@@ -137,7 +137,8 @@ func (d *DB) FindWebhookDelivery(ctx context.Context, inboxID, deliveryID string
 func (d *DB) readWebhookDeliveries(ctx context.Context, inboxID, clause string, arg any) ([]WebhookDelivery, error) {
 	result, err := queryAll(ctx, d.db, func(s rowScanner) (WebhookDelivery, error) {
 		x := WebhookDelivery{Dispatches: []WebhookDispatchResult{}}
-		return x, s.Scan(&x.DeliveryID, &x.Accepted, &x.AcceptedAt, &x.Attempts, &x.LastError, &x.HeadersJSON, &x.Body)
+		err := s.Scan(&x.DeliveryID, &x.Accepted, &x.AcceptedAt, &x.Attempts, &x.LastError, &x.HeadersJSON, &x.Body)
+		return x, err
 	}, `SELECT delivery_id, item_id != '', accepted_at, attempts, last_error, headers_json, body
 		FROM webhook_delivery WHERE inbox_id=? `+clause, inboxID, arg)
 	if err != nil {
@@ -150,7 +151,8 @@ func (d *DB) readWebhookDeliveries(ctx context.Context, inboxID, clause string, 
 	for i := range result {
 		dispatches, err := queryAll(ctx, d.db, func(s rowScanner) (WebhookDispatchResult, error) {
 			var r WebhookDispatchResult
-			return r, s.Scan(&r.RoutineID, &r.State, &r.Error, &r.Platform, &r.SessionID)
+			err := s.Scan(&r.RoutineID, &r.State, &r.Error, &r.Platform, &r.SessionID)
+			return r, err
 		}, `SELECT x.routine_id, x.state, x.error, COALESCE(r.platform, ''), COALESCE(r.session_id, '')
 			FROM webhook_dispatch x LEFT JOIN routine_run r ON r.routine_id = x.routine_id AND r.occurrence_at = ? AND x.routine_id != ''
 			WHERE x.inbox_id=? AND x.delivery_id=? ORDER BY x.routine_id`, WebhookOccurrence(inboxID, result[i].DeliveryID), inboxID, result[i].DeliveryID)
