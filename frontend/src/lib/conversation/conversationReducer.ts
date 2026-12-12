@@ -86,7 +86,7 @@ const requestRefetch = (s: SessionView): SessionView => ({ ...s, _refetchRequest
 const HANDLERS: Handlers = {
   'stream.hello': (s, e) => (e.resumed || !e.overlay ? s : applyOverlay(s, e.overlay)),
   'message.upserted': (s, e) => ({ ...s, messages: upsertMessage(s.messages, e.message) }),
-  'message.removed': (s, e) => removeMessage(s, e.messageId),
+  'message.removed': (s, e) => removeMessage(s, e.messageId, e.replacementId),
   'part.upserted': (s, e) => upsertPart(s, e.part, e.final),
   'part.removed': (s, e) => removePart(s, e.partId),
   'part.delta': applyAnchoredDelta,

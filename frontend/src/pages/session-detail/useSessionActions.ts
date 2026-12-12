@@ -74,6 +74,7 @@ export interface UseSessionActionsOptions extends CommandOptions {
    *  bubble here instead of injecting temp-id messages into the
    *  page's messages array. */
   pending: UsePendingSendResult;
+  reconcileThread?: () => Promise<void>;
   refreshMessageQueue?: (sessionId: string, platform: string) => void;
 }
 
@@ -158,6 +159,7 @@ export function useSessionActions({
   reloadCapabilities,
   setCopyToastMessage,
   refreshThread,
+  reconcileThread,
   refreshMessageQueue,
 }: UseSessionActionsOptions): UseSessionActionsResult {
   const scope = useMemo(() => ({ id: session?.id, platform: session?.platform, directory: session?.directory, routeSessionId }), [session?.id, session?.platform, session?.directory, routeSessionId]);
@@ -221,7 +223,7 @@ export function useSessionActions({
       if (e instanceof BackendUnavailableError) throw e;
       if (isPromptBusy(e)) {
         pending.clear();
-        void refreshThread?.();
+        void reconcileThread?.();
         throw e;
       }
       remoteLog.error('Failed to send message', e);
@@ -254,7 +256,7 @@ export function useSessionActions({
       recordFailedSend(session.id, failed);
       throw e;
     }
-  }, [pendingPermission, pendingQuestion, portAvailable, sendMessage, session, setFailedSends, pending, refreshThread, setShowDisconnectedToast]);
+  }, [pendingPermission, pendingQuestion, portAvailable, sendMessage, session, setFailedSends, pending, reconcileThread, setShowDisconnectedToast]);
 
   const handleSend = useCallback(async (text: string, images?: AttachedImage[], queue?: boolean) => {
     if (!session) return;

@@ -903,6 +903,19 @@ describe('useSession — loadMore', () => {
   }
 
 
+  it('updates busy status without dropping the older page on a follow-up refresh', async () => {
+    const head = makeDetail({ messages: [msg('m2', SID)], totalMessages: 2 });
+    const fetchSession = vi.fn().mockResolvedValueOnce(head)
+      .mockResolvedValueOnce(makeDetail({ messages: [msg('m1', SID)], totalMessages: 2 }))
+      .mockResolvedValue({ ...head, session: { ...head.session, status: 'busy' } });
+    const { result } = renderHook(() => useSession(SID, { fetchSession }));
+    await waitFor(() => expect(result.current.messages).toHaveLength(1));
+    await act(async () => { await result.current.loadMore(); });
+    await act(async () => { await result.current.refresh(); });
+    expect(result.current.session?.status).toBe('busy');
+    expect(result.current.messages.map(m => m.id)).toEqual(['m1', 'm2']);
+  });
+
   it('keeps loaded older history when stored history commits', async () => {
     const head = makeDetail({ messages: [msg('m2', SID)], totalMessages: 2 });
     const fetchSession = vi.fn().mockResolvedValueOnce(head)

@@ -178,10 +178,12 @@ describe('useSessionActions — handleSend queue behaviour (#58)', () => {
     sendMessage.mockRejectedValueOnce(failure);
     const options = makeOptions({ current: false });
     options.refreshThread = vi.fn().mockResolvedValue(undefined);
+    options.reconcileThread = vi.fn().mockResolvedValue(undefined);
     const { result } = renderHook(() => useSessionActions(options));
     await expect(act(async () => result.current.handleSend('make pr when done'))).rejects.toBe(failure);
     expect(options.pending.clear).toHaveBeenCalledOnce();
-    expect(options.refreshThread).toHaveBeenCalledOnce();
+    expect(options.refreshThread).not.toHaveBeenCalled();
+    expect(options.reconcileThread).toHaveBeenCalledOnce();
     expect(options.setFailedSends).not.toHaveBeenCalled();
     expect(options.pending.fail).not.toHaveBeenCalled();
   });

@@ -204,7 +204,11 @@ func (m *Mapper) messageRemoved(r *Result, p obj) {
 			m.removeAnchor(id)
 		}
 	}
-	m.emit(r, convevents.MessageRemoved{MessageID: mid, Reason: convevents.RemovedDeleted})
+	removed := convevents.MessageRemoved{MessageID: mid, Reason: convevents.RemovedDeleted}
+	if replacement := p.str("replacementID"); replacement != "" {
+		removed.Reason, removed.ReplacementID = convevents.RemovedSuperseded, replacement
+	}
+	m.emit(r, removed)
 }
 
 func (m *Mapper) partRemoved(r *Result, p obj) {

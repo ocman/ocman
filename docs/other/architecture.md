@@ -951,7 +951,7 @@ flowchart TD
       History --> Read[GET /api/session/id]
       Ledger --> Read
       Read -->|snapshot + stream.cursor| Browser
-      Hub -->|events after cursor, history.committed| Browser
+      Hub -->|events after cursor, ID replacements, history.committed| Browser
   ```
 
   - The hub's per-session ledger holds streamed messages and parts that history
@@ -984,6 +984,9 @@ flowchart TD
   - `statev2.DB.OnCommitted` notifies the owner after each commit. Owner session
     streams forward a coalesced `ocman.history.committed` synthetic frame,
     mapped to `history.committed`, including through remote tunnels.
+  - When Antigravity confirms a saved step mid-turn, `message.removed`
+    carries its `replacementId`. The browser moves the live message and
+    its parts to the saved ID in one update, preferring already loaded rows.
   - Every browser read replays only the content events after its cursor, so
     older stream copies never overwrite newer stored metadata. Metadata, child
     and status events always replay; the read does not compose them. A settled conversation rereads

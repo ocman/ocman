@@ -316,6 +316,10 @@
         "omitempty": false
       },
       {
+        "name": "replacementId",
+        "omitempty": true
+      },
+      {
         "name": "type",
         "omitempty": false
       }

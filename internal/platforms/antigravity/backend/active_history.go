@@ -33,6 +33,7 @@ func (b *backend) confirmActive(ctx context.Context, s *session, receipt provide
 	start := slices.IndexFunc(snapshot.Messages, func(m db.Message) bool { return m.ID == prompt[0].id })
 	native := nativeViews(snapshot)[start:]
 	var indices []int
+	var events []providerprotocol.Event
 	for i, m := range view {
 		placed, used := place(native, settledTurn{view: view[i : i+1]})
 		if placed == nil || !matchesReceipt(placed, receipt) {
@@ -41,6 +42,9 @@ func (b *backend) confirmActive(ctx context.Context, s *session, receipt provide
 		native = native[used:]
 		if !m.covered {
 			indices = append(indices, i)
+			events = append(events, event("message.removed", map[string]any{
+				"sessionID": s.id, "messageID": m.id, "replacementID": placed[0].id,
+			}))
 		}
 	}
 	if len(indices) == 0 {
@@ -54,7 +58,6 @@ func (b *backend) confirmActive(ctx context.Context, s *session, receipt provide
 	default:
 	}
 	last := indices[len(indices)-1]
-	events := removals(s, view[:last+1])
 	n := 0
 	_, err = b.sup.PublishIf(func() bool {
 		b.mu.Lock()

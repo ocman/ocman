@@ -210,6 +210,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
     sseDebugEvents,
     changesDirtyTick,
     reload,
+    refresh,
     loadMore,
     hydrateHistory,
     clearPrompt,
@@ -592,6 +593,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
     ...toasts.setters,
     reloadCapabilities,
     refreshThread: reload,
+    reconcileThread: refresh,
     refreshMessageQueue,
   });
 

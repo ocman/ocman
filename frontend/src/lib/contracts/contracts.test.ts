@@ -115,7 +115,7 @@ const ts: Record<keyof typeof goDtos.dtos, Record<string, boolean>> = {
   StreamReset: flags<Oce.StreamReset>()({ type: false, reason: false }),
   StreamError: flags<Oce.StreamError>()({ type: false, code: false, message: false, retryable: false }),
   MessageUpserted: flags<Oce.MessageUpserted>()({ type: false, message: false, position: true }),
-  MessageRemoved: flags<Oce.MessageRemoved>()({ type: false, messageId: false, reason: false }),
+  MessageRemoved: flags<Oce.MessageRemoved>()({ type: false, messageId: false, reason: false, replacementId: true }),
   PartUpserted: flags<Oce.PartUpserted>()({ type: false, part: false, final: false }),
   PartRemoved: flags<Oce.PartRemoved>()({ type: false, messageId: false, partId: false }),
   PartDelta: flags<Oce.PartDelta>()({

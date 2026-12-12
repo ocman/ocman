@@ -176,3 +176,11 @@ func checkWellFormed(t testing.TB, jsonl []byte) {
 		}
 	}
 }
+func TestCommittedReplacement(t *testing.T) {
+	m := New(Options{SessionID: "s"})
+	r := m.Map(Frame{Data: []byte(`{"type":"message.removed","properties":{"sessionID":"s","messageID":"live","replacementID":"saved"}}`)})
+	want := convevents.MessageRemoved{MessageID: "live", Reason: convevents.RemovedSuperseded, ReplacementID: "saved"}
+	if len(r.Events) != 1 || r.Events[0] != want {
+		t.Fatalf("replacement events: %+v", r.Events)
+	}
+}

@@ -19,8 +19,9 @@ const (
 )
 
 type MessageRemoved struct {
-	MessageID string `json:"messageId"`
-	Reason    string `json:"reason"`
+	MessageID     string `json:"messageId"`
+	Reason        string `json:"reason"`
+	ReplacementID string `json:"replacementId,omitempty"`
 }
 
 type PartUpserted struct {

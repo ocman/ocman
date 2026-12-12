@@ -78,8 +78,22 @@ export function applyAnchoredDelta(view: SessionView, delta: PartDelta): Session
   return { ...view, messages, parts, _deltaOwnedFields: ownField(view._deltaOwnedFields, delta.partId, path) };
 }
 
-export function removeMessage(view: SessionView, messageId: string): SessionView {
+export function removeMessage(view: SessionView, messageId: string, replacementId?: string): SessionView {
   if (findIndexById(view.messages, messageId) < 0 && !view.parts.some((p) => p.messageId === messageId)) return view;
+  // The committed read can arrive on either side of the identity change.
+  // Prefer saved rows, otherwise move the live content in the same render.
+  if (replacementId && replacementId !== messageId) {
+    const saved = findIndexById(view.messages, replacementId) >= 0;
+    const messages = saved ? view.messages.filter(m => m.id !== messageId)
+      : view.messages.map(m => m.id === messageId ? { ...m, id: replacementId } : m);
+    const parts = view.parts.flatMap(p => {
+      if (p.messageId !== messageId) return [p];
+      const id = p.id.startsWith(`${messageId}:`) ? replacementId + p.id.slice(messageId.length) : p.id;
+      if (id !== p.id && findIndexById(view.parts, id) >= 0) return [];
+      return [{ ...p, id, messageId: replacementId }];
+    });
+    return { ...view, messages, parts };
+  }
   return {
     ...view,
     messages: view.messages.filter((m) => m.id !== messageId),

@@ -101,6 +101,25 @@ describe('reduceConversation', () => {
     expect(fold(view, { type: 'child.upserted', child: { ...child, id: 'x', deleted: true } })).toBe(view);
   });
 
+  it('keeps one visible reply through the live to saved handoff before idle', () => {
+    const message = { id: 'm', sessionId: 's', timeCreated: 1, data: { role: 'assistant' as const } };
+    const live = fold(seed(), status('busy'), { type: 'message.upserted', message }, part('m:text', { type: 'text', text: 'reply' }));
+    const saved: OceEvent[] = [
+      { type: 'message.upserted', message: { ...message, id: 'saved' } },
+      { type: 'part.upserted', final: true, part: { id: 'saved:text', sessionId: 's', messageId: 'saved', data: { type: 'text', text: 'reply' } } },
+    ];
+    const handoff: OceEvent = { type: 'message.removed', reason: 'superseded', messageId: 'm', replacementId: 'saved' };
+    for (const before of [live, fold(live, ...saved)]) {
+      const after = fold(before, handoff);
+      for (const view of [after, fold(after, ...saved)]) {
+        expect(view.session?.status).toBe('busy');
+        expect(view.messages.map(m => m.id)).toEqual(['saved']);
+        expect(view.parts.map(p => p.messageId)).toEqual(['saved']);
+        expect(dataOf(view, 'saved:text').text).toBe('reply');
+      }
+    }
+  });
+
   it('removes messages and parts', () => {
     let view = fold(seed(), { type: 'message.upserted', message: { id: 'm', sessionId: 's', timeCreated: 1, data: { role: 'assistant' } } }, part('p', { type: 'text', text: 'x' }));
     expect(fold(view, { type: 'message.removed', messageId: 'nope', reason: 'deleted' })).toBe(view);

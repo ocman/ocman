@@ -59,7 +59,21 @@ func TestHistoryReceiptArrivingBeforeIdle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	before := len(replay(t, b))
 	call(t, b, http.MethodPost, path+"/history-confirmed", string(data), 204, nil)
+	var replacements []string
+	for _, ev := range replay(t, b)[before:] {
+		if ev.Type == "message.removed" {
+			var p struct{ ReplacementID string }
+			if err := json.Unmarshal(ev.Properties, &p); err != nil {
+				t.Fatal(err)
+			}
+			replacements = append(replacements, p.ReplacementID)
+		}
+	}
+	if !slices.Equal(replacements, []string{native.Messages[0].ID, native.Messages[1].ID}) {
+		t.Errorf("subscriber lost content before idle: replacements %q", replacements)
+	}
 	events, err := b.snapshot(t.Context(), fakeID)
 	if err != nil {
 		t.Fatal(err)

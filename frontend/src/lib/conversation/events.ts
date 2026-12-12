@@ -36,7 +36,7 @@ export interface OcePart extends Omit<Part, 'data'> {
 }
 
 export interface MessageUpserted { type: 'message.upserted'; message: Message; position?: number }
-export interface MessageRemoved { type: 'message.removed'; messageId: string; reason: 'deleted' | 'reverted' | 'superseded' }
+export interface MessageRemoved { type: 'message.removed'; messageId: string; reason: 'deleted' | 'reverted' | 'superseded'; replacementId?: string }
 export interface PartUpserted {
   type: 'part.upserted';
   part: OcePart;
