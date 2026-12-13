@@ -262,6 +262,28 @@ describe('useSession — bounded stream work (#722)', () => {
     unmount();
   });
 
+  it('keeps the stalled history warning when only the cache says busy', async () => {
+    vi.useFakeTimers();
+    const detail = makeDetail();
+    useApiStore.getState().setCachedSession(SID, { ...detail, session: { ...detail.session, status: 'busy' } });
+    const fetchSession = vi.fn().mockRejectedValue(new APIError('syncing', 503, 'history-syncing'));
+    const { result, unmount } = renderHook(() => useSession(SID, { fetchSession }));
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(result.current.session?.status).toBe('busy');
+    expect(result.current.refreshError).toMatch(/retry/i);
+    unmount();
+  });
+
+  it('keeps unrelated refresh errors visible during a live turn', async () => {
+    const { result, sse, fetchSession, unmount } = await setup();
+    act(() => sse.emitOce({ type: 'session.status', status: 'busy' }));
+    fetchSession.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => result.current.refresh());
+    expect(result.current.session?.status).toBe('busy');
+    expect(result.current.refreshError).toBe('offline');
+    unmount();
+  });
+
   it('defers stalled history warnings while streaming', async () => {
     vi.useFakeTimers();
     useApiStore.getState().setCachedSession(SID, makeDetail());
