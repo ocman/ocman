@@ -262,6 +262,29 @@ describe('useSession — bounded stream work (#722)', () => {
     unmount();
   });
 
+  it('defers stalled history warnings while streaming', async () => {
+    vi.useFakeTimers();
+    useApiStore.getState().setCachedSession(SID, makeDetail());
+    const fetchSession = vi.fn().mockRejectedValue(new APIError('syncing', 503, 'history-syncing'));
+    const { result, unmount } = renderHook(() => useSession(SID, { fetchSession }));
+    const sse = FakeEventSource.latest()!;
+    act(() => {
+      sse.emitOce({ type: 'session.status', status: 'busy' });
+      sse.emitOce(textDelta('p', 0, 'live'));
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(textOf(result.current.parts)).toBe('live');
+    expect(result.current.session?.status).toBe('busy');
+    expect(result.current.refreshError).toBeNull();
+    act(() => sse.emitOce({ type: 'session.status', status: 'done' }));
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    expect(result.current.refreshError).toMatch(/retry/i);
+    fetchSession.mockResolvedValue(makeDetail());
+    await act(async () => result.current.refresh());
+    expect(result.current.refreshError).toBeNull();
+    unmount();
+  });
+
   it('offers Retry instead of loading indefinitely when sync stalls', async () => {
     vi.useFakeTimers();
     const fetchSession = vi.fn().mockRejectedValue(new APIError('syncing', 503, 'history-syncing'));

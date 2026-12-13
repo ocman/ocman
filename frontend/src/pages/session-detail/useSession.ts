@@ -10,6 +10,7 @@ import { markSseCommit } from '../../lib/perfMonitor';
 import { computeReconnectDelay } from './sseBackoff';
 import { reduceLiveSessionView } from '../../lib/conversation/liveSessionView';
 import type { StreamDebugEvent } from '../../lib/conversation/conversationStream';
+import { HISTORY_SYNC_STALLED } from '../../lib/historySyncRetry';
 import { platformMessageCount, storedMessageIds } from './sessionView';
 import { readAdjacentHistory, readHistoryPage, type HistoryBoundary, type ReadingSeekResult } from './readingHistory';
 import { useSessionCache } from './useSessionCache';
@@ -264,6 +265,9 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
     setTotalMessages((total) => Math.max(total, messages.length));
   }, [setTotalMessages]);
 
-  return { ...view, ...lifecycle, loadMore, loadReadingGap: window?.gap ? loadReadingGap : undefined, readingGapError, seekReadingPosition, hydrateHistory, loadingMore, totalMessages,
+  // Stored history can trail a live turn. Keep the warning for when it settles.
+  const liveTurn = lifecycle.status === 'live' && view._statusFresh && liveStatus === 'busy';
+  const refreshError = liveTurn && lifecycle.refreshError === HISTORY_SYNC_STALLED ? null : lifecycle.refreshError;
+  return { ...view, ...lifecycle, refreshError, loadMore, loadReadingGap: window?.gap ? loadReadingGap : undefined, readingGapError, seekReadingPosition, hydrateHistory, loadingMore, totalMessages,
     clearPrompt, setPendingPermission, setPendingQuestion, patchSession, dispatch };
 }
