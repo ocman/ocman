@@ -206,21 +206,41 @@ func (a *acpExecution) configure(ctx context.Context, c *acpexec.Client, id stri
 				break
 			}
 		}
+		// Invalidate before mutating so an uncertain failure never leaves a stale cache.
+		a.mu.Lock()
+		if a.client == c {
+			cfg := a.configured[id]
+			cfg.model = ""
+			a.configured[id] = cfg
+		}
+		a.mu.Unlock()
 		if _, err := c.SetConfigOption(ctx, acp.SetSessionConfigOptionRequest{ValueId: &acp.SetSessionConfigOptionValueId{SessionId: acp.SessionId(id), ConfigId: "model", Value: acp.SessionConfigValueId(choice)}}); err != nil {
 			return err
 		}
-		prev.model = model
+		a.mu.Lock()
+		if a.client == c {
+			cfg := a.configured[id]
+			cfg.model = model
+			a.configured[id] = cfg
+		}
+		a.mu.Unlock()
 	}
 	if req.Reasoning != "" && req.Reasoning != prev.reasoning {
+		a.mu.Lock()
+		if a.client == c {
+			cfg := a.configured[id]
+			cfg.reasoning = ""
+			a.configured[id] = cfg
+		}
+		a.mu.Unlock()
 		if _, err := c.SetConfigOption(ctx, acp.SetSessionConfigOptionRequest{ValueId: &acp.SetSessionConfigOptionValueId{SessionId: acp.SessionId(id), ConfigId: "reasoning_effort", Value: acp.SessionConfigValueId(req.Reasoning)}}); err != nil {
 			return err
 		}
-		prev.reasoning = req.Reasoning
-	}
-	if model != "" || req.Reasoning != "" {
 		a.mu.Lock()
 		if a.client == c {
-			a.configured[id] = prev
+			cfg := a.configured[id]
+			cfg.reasoning = req.Reasoning
+			a.configured[id] = cfg
 		}
 		a.mu.Unlock()
 	}

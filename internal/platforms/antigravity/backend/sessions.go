@@ -173,7 +173,7 @@ func (b *backend) create(ctx context.Context, req platforms.CreateSessionRequest
 	b.sessions[id] = s
 	b.mu.Unlock()
 	keep = true
-	b.scheduleReap(time.Now())
+	b.scheduleReap(time.Now(), s)
 	return &platforms.CreateSessionResponse{ID: id}, nil
 }
 
@@ -207,7 +207,7 @@ func (b *backend) ensureClient(ctx context.Context, s *session) (*acpexec.Client
 	b.mu.Lock()
 	s.client, s.activeModel, s.used = c, "", time.Now()
 	b.mu.Unlock()
-	b.scheduleReap(time.Now())
+	b.scheduleReap(time.Now(), s)
 	return c, nil
 }
 
@@ -330,17 +330,21 @@ const (
 	maxResidentClients = 8
 )
 
-func (b *backend) scheduleReap(now time.Time) {
+func (b *backend) scheduleReap(now time.Time, exclude *session) {
 	if !b.enter() {
 		return
 	}
 	go func() {
 		defer b.work.Done()
-		b.reapClients(now)
+		b.reapClients(now, exclude)
 	}()
 }
 
-func (b *backend) reapClients(now time.Time) {
+func (b *backend) reapClients(now time.Time, exclude ...*session) {
+	var protected *session
+	if len(exclude) > 0 {
+		protected = exclude[0]
+	}
 	b.mu.Lock()
 	resident := 0
 	var idle []*session
@@ -349,7 +353,7 @@ func (b *backend) reapClients(now time.Time) {
 			continue
 		}
 		resident++
-		if b.busyLocked(s) {
+		if b.busyLocked(s) || s == protected {
 			s.used = now
 		} else {
 			idle = append(idle, s)

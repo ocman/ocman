@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { type Session } from './api';
+import { useApiStore } from './apiStore';
 import { queryClient } from './queryClient';
 import {
   SIDEBAR_SESSIONS_KEY, getSidebarSessions, patchSessionLists, seedSessionLists,
@@ -42,5 +43,20 @@ describe('session cache', () => {
     expect(queryClient.getQueryData<Session[]>(['sessions', { limit: 100 }])?.map((s) => s.id)).toEqual(['new', 'old']);
     expect(queryClient.getQueryData<Session[]>(['sessions', { dir: '/elsewhere' }])?.map((s) => s.id)).toEqual(['x']);
     expect(queryClient.getQueryData(['sessions', { sinceHours: 1 }])).toBeUndefined();
+  });
+
+  it('advances status revision when notice changes or clears even with unchanged status', () => {
+    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [row('n', { status: 'busy' })]);
+    const key = 'opencode:n';
+    const before = useApiStore.getState().recentStatusRevisions[key] ?? 0;
+    patchSessionLists('n', { status: 'busy', notice: { kind: 'retry', message: 'Retrying', retryAt: 0, attempt: 1 } }, 'opencode');
+    const afterSet = useApiStore.getState().recentStatusRevisions[key] ?? 0;
+    expect(afterSet).toBe(before + 1);
+    patchSessionLists('n', { status: 'busy', notice: undefined }, 'opencode');
+    const afterClear = useApiStore.getState().recentStatusRevisions[key] ?? 0;
+    expect(afterClear).toBe(afterSet + 1);
+    // True no-op does not bump revision.
+    patchSessionLists('n', { status: 'busy', notice: undefined }, 'opencode');
+    expect(useApiStore.getState().recentStatusRevisions[key] ?? 0).toBe(afterClear);
   });
 });

@@ -266,16 +266,24 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
 	controller := http.NewResponseController(w)
-	// advance moves the lease to cursor and prunes what it no longer pins. A
-	// lease the retention cap invalidated ends the stream: the consumer may
-	// have missed pruned records and must take a new snapshot.
-	advance := func(cursor uint64) error {
+	// advanceLease publishes frame progress immediately so ACK-driven pruning
+	// never evicts a stream that already flushed an acknowledged turn.
+	advanceLease := func(cursor uint64) error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.evicted[lease] {
 			return errLeaseEvicted
 		}
 		s.leases[lease] = cursorLease{cursor: cursor, session: scope}
+		return nil
+	}
+	// pruneAfterBatch runs spool pruning once per flushed batch.
+	pruneAfterBatch := func() error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.evicted[lease] {
+			return errLeaseEvicted
+		}
 		return s.prune()
 	}
 	for {
@@ -323,8 +331,11 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 				}
 				flusher.Flush()
 				after = rec.Sequence
+				if advanceLease(after) != nil {
+					return
+				}
 			}
-			if advance(after) != nil {
+			if pruneAfterBatch() != nil {
 				return
 			}
 		}
@@ -332,7 +343,7 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 		// watermark, so it does not pin other sessions' records below it.
 		if scope != "" && mark > after {
 			after = mark
-			if advance(after) != nil {
+			if advanceLease(after) != nil || pruneAfterBatch() != nil {
 				return
 			}
 		}

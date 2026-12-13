@@ -99,7 +99,7 @@ export function useSidebarSessions({
     sidebarRecentHoursRef.current = sidebarRecentHours;
   }, [sidebarRecentHours]);
 
-  const [loadingRecentSessions, setLoadingRecentSessions] = useState(true);
+  const [loadingRecentSessions, setLoadingRecentSessions] = useState(() => getSidebarSessions().length === 0);
   const [archivingSessionIds, setArchivingSessionIds] = useState<Set<string>>(new Set());
   const recentSessions = useMemo(() => cachedSessions.filter(session => !archivingSessionIds.has(session.id)), [cachedSessions, archivingSessionIds]);
   const [archiveError, setArchiveError] = useState<string | null>(null);
@@ -213,7 +213,10 @@ export function useSidebarSessions({
   useEffect(() => {
     if (!sessionId || !enabled) return;
     const current = getSidebarSessions();
-    if (current.length > 0 && current.some((row) => row.id === id)) return;
+    if (current.length > 0 && current.some((row) => row.id === id)) {
+      setLoadingRecentSessions(false);
+      return;
+    }
     void reconcileRecentSessions(abortSignalRef.current?.signal)
       .catch((err) => remoteLog.error('Failed to refresh recent sessions', err));
     // abortSignalRef is intentionally read at call-time, not as a dep.

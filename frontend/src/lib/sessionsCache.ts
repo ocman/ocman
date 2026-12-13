@@ -85,19 +85,17 @@ export function patchSessionLists(id: string, patch: Partial<Session>, platform?
   if (patchEntries.length === 0) return;
   const changesRow = (s: Session) => patchEntries.some(([k, v]) => !Object.is(s[k], v));
   const sidebarRow = getSidebarSessions().find(matches);
-  let statusChanged = false;
+  let sidebarUpdated = false;
   for (const [key, rows] of queryClient.getQueriesData<Session[]>({ queryKey: SESSIONS_KEY })) {
     if (!Array.isArray(rows) || !rows.some((s) => matches(s) && changesRow(s))) continue;
     const next = rows.map(s => matches(s) ? { ...s, ...patch } : s);
     if (isSidebarSessionsKey(key)) {
       next.sort(compareSidebarCompletion);
-      if (sidebarRow && patch.status !== undefined && !Object.is(sidebarRow.status, patch.status)) {
-        statusChanged = true;
-      }
+      sidebarUpdated = true;
     }
     queryClient.setQueryData(key, next);
   }
-  if (sidebarRow && statusChanged) {
+  if (sidebarRow && sidebarUpdated && (patch.status !== undefined || 'notice' in patch)) {
     const rev = `${sidebarRow.platform}:${id}`;
     useApiStore.setState(state => ({ recentStatusRevisions: { ...state.recentStatusRevisions, [rev]: (state.recentStatusRevisions[rev] ?? 0) + 1 } }));
   }

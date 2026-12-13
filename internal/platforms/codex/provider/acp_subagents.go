@@ -12,11 +12,18 @@ import (
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	codexappserver "github.com/ocman/ocman/internal/platforms/codex/appserver"
 	"github.com/ocman/ocman/internal/providerprotocol"
+	log "github.com/sirupsen/logrus"
 )
 
 type acpChild struct {
 	native, parent, root string
 	running              bool // observed lifecycle, including a busy event still waiting for the spool
+}
+
+type pendingACPChild struct {
+	native, parent, root string
+	title                *string
+	state                *acpexec.SubagentState
 }
 
 // ACP v1's subagent extension uses a connection-scoped wrapper, not a native
@@ -30,6 +37,24 @@ func (a *acpExecution) subagent(ctx context.Context, p acpexec.SubagentNotificat
 	}
 	knownRoot := a.loaded[root] || a.loading[root]
 	child, known := a.children[p.Update.SessionID]
+	pendingChild := a.pendingChildren[p.Update.SessionID]
+	generation := a.generation
+	if !known && pendingChild != nil {
+		if pendingChild.parent != parent || pendingChild.root != root {
+			a.mu.Unlock()
+			return errors.New("codex subagent changed parent")
+		}
+		if p.Update.Title != nil {
+			title := *p.Update.Title
+			pendingChild.title = &title
+		}
+		if p.Update.State != nil {
+			state := *p.Update.State
+			pendingChild.state = &state
+		}
+		a.mu.Unlock()
+		return nil
+	}
 	a.mu.Unlock()
 	if !knownRoot {
 		return errors.New("codex subagent has an unknown parent")
@@ -47,61 +72,165 @@ func (a *acpExecution) subagent(ctx context.Context, p acpexec.SubagentNotificat
 		if err != nil {
 			return err
 		}
-		var thread *codexappserver.Thread
-		for {
-			thread, err = native.ReadThread(proofCtx, id, false)
-			if err == nil {
-				break
+		thread, err := native.ReadThread(proofCtx, id, false)
+		if err != nil {
+			if acpHistoryPending(err) {
+				// Never block the shared ACP notification dispatcher on retry
+				// polling. Finish proof asynchronously under generation fencing.
+				a.startChildProof(generation, p.Update.SessionID, id, parent, root, p.Update.Title, p.Update.State)
+				return nil
 			}
-			if !acpHistoryPending(err) {
-				return err
-			}
-			timer := time.NewTimer(25 * time.Millisecond)
-			select {
-			case <-proofCtx.Done():
-				timer.Stop()
-				return err
-			case <-timer.C:
-			}
-		}
-		if thread.ID != id || thread.ParentThreadID != parent {
-			return errors.New("codex subagent native parent mismatch")
-		}
-		row := Session(thread)
-		if p.Update.Title != nil {
-			row.Title = *p.Update.Title
-		}
-		props, _ := json.Marshal(map[string]any{"sessionID": id, "info": map[string]any{
-			"id": id, "parentID": parent, "directory": row.Directory, "title": row.Title,
-			"time": map[string]any{"created": row.TimeCreated, "updated": row.TimeUpdated},
-		}})
-		if err := a.b.sup.Publish(providerprotocol.Event{Type: "session.created", Properties: props}, func() {
-			a.b.mu.Lock()
-			s := a.b.sessionLocked(id)
-			s.metadata, s.dir, s.title = row, row.Directory, row.Title
-			a.b.mu.Unlock()
-		}); err != nil {
 			return err
 		}
-		child = acpChild{native: id, parent: parent, root: root}
-		a.mu.Lock()
-		a.children[p.Update.SessionID] = child
-		close(a.childChanged)
-		a.childChanged = make(chan struct{})
-		a.mu.Unlock()
+		child, err = a.publishProvenChild(generation, p.Update.SessionID, id, parent, root, thread, p.Update.Title)
+		if err != nil {
+			return err
+		}
 	} else if child.parent != parent || child.root != root {
 		return errors.New("codex subagent changed parent")
 	}
-	if p.Update.State == nil {
+	return a.applyChildState(p.Update.SessionID, child, p.Update.State)
+}
+
+func (a *acpExecution) startChildProof(generation uint64, acpID, id, parent, root string, title *string, state *acpexec.SubagentState) {
+	entry := &pendingACPChild{native: id, parent: parent, root: root}
+	if title != nil {
+		t := *title
+		entry.title = &t
+	}
+	if state != nil {
+		s := *state
+		entry.state = &s
+	}
+	a.mu.Lock()
+	if a.generation != generation || a.pendingChildren[acpID] != nil {
+		a.mu.Unlock()
+		return
+	}
+	a.pendingChildren[acpID] = entry
+	a.mu.Unlock()
+	go a.retryChildProof(generation, acpID, id, parent, root)
+}
+
+func (a *acpExecution) retryChildProof(generation uint64, acpID, id, parent, root string) {
+	ctx, cancel := context.WithTimeout(a.b.ctx, acpSeedTimeout)
+	defer cancel()
+	clearPending := func() {
+		a.mu.Lock()
+		if a.generation == generation {
+			delete(a.pendingChildren, acpID)
+			close(a.childChanged)
+			a.childChanged = make(chan struct{})
+		}
+		a.mu.Unlock()
+	}
+	native, _, err := a.b.conn(ctx)
+	if err != nil {
+		clearPending()
+		log.WithError(err).WithField("session", id).Warn("Codex ACP async subagent proof failed")
+		return
+	}
+	var thread *codexappserver.Thread
+	for {
+		a.mu.Lock()
+		stale := a.generation != generation
+		a.mu.Unlock()
+		if stale {
+			return
+		}
+		thread, err = native.ReadThread(ctx, id, false)
+		if err == nil {
+			break
+		}
+		if !acpHistoryPending(err) {
+			clearPending()
+			log.WithError(err).WithField("session", id).Warn("Codex ACP async subagent proof failed")
+			return
+		}
+		timer := time.NewTimer(25 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			clearPending()
+			log.WithError(err).WithField("session", id).Warn("Codex ACP async subagent proof timed out")
+			return
+		case <-timer.C:
+		}
+	}
+	a.mu.Lock()
+	if a.generation != generation {
+		a.mu.Unlock()
+		return
+	}
+	pending := a.pendingChildren[acpID]
+	var title *string
+	var state *acpexec.SubagentState
+	if pending != nil {
+		title, state = pending.title, pending.state
+	}
+	a.mu.Unlock()
+	child, err := a.publishProvenChild(generation, acpID, id, parent, root, thread, title)
+	if err != nil {
+		clearPending()
+		log.WithError(err).WithField("session", id).Warn("Codex ACP async subagent publication failed")
+		return
+	}
+	if err := a.applyChildState(acpID, child, state); err != nil {
+		log.WithError(err).WithField("session", id).Warn("Codex ACP async subagent state failed")
+	}
+}
+
+func (a *acpExecution) publishProvenChild(generation uint64, acpID, id, parent, root string, thread *codexappserver.Thread, title *string) (acpChild, error) {
+	if thread.ID != id || thread.ParentThreadID != parent {
+		return acpChild{}, errors.New("codex subagent native parent mismatch")
+	}
+	row := Session(thread)
+	if title != nil {
+		row.Title = *title
+	}
+	props, _ := json.Marshal(map[string]any{"sessionID": id, "info": map[string]any{
+		"id": id, "parentID": parent, "directory": row.Directory, "title": row.Title,
+		"time": map[string]any{"created": row.TimeCreated, "updated": row.TimeUpdated},
+	}})
+	a.mu.Lock()
+	if a.generation != generation {
+		a.mu.Unlock()
+		return acpChild{}, context.Canceled
+	}
+	a.mu.Unlock()
+	if err := a.b.sup.Publish(providerprotocol.Event{Type: "session.created", Properties: props}, func() {
+		a.b.mu.Lock()
+		s := a.b.sessionLocked(id)
+		s.metadata, s.dir, s.title = row, row.Directory, row.Title
+		a.b.mu.Unlock()
+	}); err != nil {
+		return acpChild{}, err
+	}
+	child := acpChild{native: id, parent: parent, root: root}
+	a.mu.Lock()
+	if a.generation != generation {
+		a.mu.Unlock()
+		return acpChild{}, context.Canceled
+	}
+	delete(a.pendingChildren, acpID)
+	a.children[acpID] = child
+	close(a.childChanged)
+	a.childChanged = make(chan struct{})
+	a.mu.Unlock()
+	return child, nil
+}
+
+func (a *acpExecution) applyChildState(acpID string, child acpChild, st *acpexec.SubagentState) error {
+	if st == nil {
 		return nil
 	}
 	status := db.StatusInterrupted
-	switch p.Update.State.State {
+	switch st.State {
 	case "running", "requires_action":
 		status = db.StatusBusy
 	case "idle":
 		status = db.StatusDone
-		switch p.Update.State.StopReason {
+		switch st.StopReason {
 		case "error":
 			status = db.StatusError
 		case "cancelled":
@@ -113,7 +242,7 @@ func (a *acpExecution) subagent(ctx context.Context, p acpexec.SubagentNotificat
 	}
 	a.mu.Lock()
 	child.running = status == db.StatusBusy
-	a.children[p.Update.SessionID] = child
+	a.children[acpID] = child
 	a.mu.Unlock()
 	a.b.emit(child.native, "", "session.status", map[string]any{"sessionID": child.native, "status": map[string]any{"type": status}})
 	if status != db.StatusBusy {

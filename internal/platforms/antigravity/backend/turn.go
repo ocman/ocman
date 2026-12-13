@@ -164,6 +164,11 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	}
 	b.mu.Lock()
 	needModel := t.model != "" && s.activeModel != t.model
+	if needModel {
+		// Invalidate before mutating so an uncertain/failed acknowledgment
+		// never leaves a stale model cached.
+		s.activeModel = ""
+	}
 	b.mu.Unlock()
 	if needModel {
 		if err := configureModel(ctx, c, s.id, t.model); err != nil {

@@ -228,3 +228,18 @@ func TestProxySourceSerialisesConcurrentRawAndSyntheticFrames(t *testing.T) {
 		t.Fatalf("queue changes = %d, judge phases = %d, want %d each", sink.queue, judged, n)
 	}
 }
+
+func TestProxySourceConnectsImmediatelyOnConnectedComment(t *testing.T) {
+	fp := &fakePlatform{id: "codex", frames: []string{": connected\n\n"}}
+	src := &proxyLiveSource{key: testKey, adapter: fp, grace: time.Hour,
+		proxy: func(ctx context.Context, sid string, a platforms.Platform, raw, _ io.Writer, flush func()) error {
+			return a.ProxyEvents(ctx, sid, raw, flush)
+		}}
+	sink := &recordSink{}
+	if err := src.Watch(t.Context(), sink); err != nil {
+		t.Fatal(err)
+	}
+	if sink.seed == nil {
+		t.Fatal("expected : connected comment to establish stream immediately without waiting for grace")
+	}
+}
