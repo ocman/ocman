@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LinkedPRStatus } from '../../components/upstream/LinkedPRStatus';
 import { SessionPullRequests } from '../../components/upstream/SessionPullRequests';
 import { ConfirmContext } from '../../lib/useConfirm';
+import { beginLinkedPRRead } from '../../lib/linkedPRState';
 import { api, type Session } from '../../lib/api';
 import { prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
 import { SidebarSessionRow } from './SidebarSessionRow';
@@ -338,6 +339,21 @@ it('keeps saved PRs visible and marks them outdated when metadata fails', async 
   expect(await card.findByText('Pull request status may be outdated.')).toBeVisible();
   expect(card.getByRole('link', { name: '#42 Ship the fix' })).toBeVisible();
   expect(card.getByRole('img', { name: 'PR status: Open, Last known' })).toHaveTextContent('?');
+});
+
+it('marks a warm per-PR fallback as outdated without polling its old head', async () => {
+  const client = new QueryClient();
+  const cached = { ...savedLink, pr: { ...savedLink.pr, headSha: 'old' } };
+  beginLinkedPRRead(client)([cached]);
+  const checks = vi.spyOn(prWorkflowApi, 'checks').mockReturnValue(new Promise(() => {}));
+  vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [savedLink] });
+  vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [{ ...savedLink, metadataUnavailable: true }] });
+  const row = renderRow({}, { client });
+  act(() => row.focus());
+  const card = within(screen.getByTestId('sidebar-session-preview'));
+  expect(await card.findByText('Pull request status may be outdated.')).toBeVisible();
+  expect(card.getByRole('img', { name: 'PR status: Open, Last known' })).toBeVisible();
+  expect(checks).not.toHaveBeenCalled();
 });
 
 it('marks a per-PR fallback as outdated and does not link a non-web URL', async () => {

@@ -161,7 +161,8 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
       </div>
       {pending ? null : snapshotStatus ? <PRStatusBadge status={link.pr.status} unverified="status" showLabel /> : <LinkedPRStatus link={link} busy={busy} onMerge={() => void run(async () => {
         if (!await confirm({ title: `Merge PR #${link.number}?`, description: `Merge "${link.pr.title}" using the forge's default merge method. Current checks will be verified again before merging.`, confirmLabel: 'Merge PR' })) return;
-        await prWorkflowApi.change(sessionId, platform, { action: 'merge', number: link.number, host: link.remote.host, repo: link.remote.repo, headSha: link.pr.headSha });
+        const merged = await prWorkflowApi.change(sessionId, platform, { action: 'merge', number: link.number, host: link.remote.host, repo: link.remote.repo, headSha: link.pr.headSha });
+        if (merged) beginLinkedPRRead(client)([merged]);
         await refresh();
       }, false)}>
         <DropdownMenu>

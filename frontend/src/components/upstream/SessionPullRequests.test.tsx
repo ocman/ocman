@@ -169,6 +169,19 @@ describe('SessionPullRequests', () => {
     expect(prWorkflowApi.links).toHaveBeenCalledWith('s1', link.platform, true);
     expect(screen.queryByRole('button', { name: 'Merge' })).not.toBeInTheDocument();
   });
+  it.each(['mutation', 'snapshot'])('retains the merge from the %s if refresh fails', async source => {
+    const ready = greenPR();
+    const merged = { ...ready, pr: { ...ready.pr, status: 'merged' as const } };
+    mount();
+    const button = await screen.findByRole('button', { name: 'Merge' });
+    vi.mocked(prWorkflowApi.change).mockResolvedValue(source === 'mutation' ? merged : undefined);
+    vi.mocked(prWorkflowApi.links).mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ pullRequests: [source === 'snapshot' ? merged : ready] });
+    fireEvent.click(button);
+    await screen.findByRole('alert');
+    expect(await screen.findByRole('button', { name: 'Merged PRs (1)' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
+  });
   it('does not merge when confirmation is cancelled', async () => {
     greenPR(); confirm.mockResolvedValue(false); mount();
     fireEvent.click(await screen.findByRole('button', { name: 'Merge' }));

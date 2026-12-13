@@ -123,7 +123,8 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
 
   // React Query retains the previous head during revalidation.
   const verified = metadata.isSuccess && metadata.isFetchedAfterMount && metadata.fetchStatus === 'idle' && !metadata.data.snapshotStatus;
-  const lastKnown = !verified || shared.some(link => !link);
+  const confirmed = new Set(verified ? metadata.data.pullRequests.filter(link => !link.metadataUnavailable).map(prKey) : []);
+  const lastKnown = visible.some(link => !confirmed.has(prKey(link)));
   const outdated = saved.isError || metadata.isError || (verified && lastKnown);
 
   return <div className="session-preview-prs">
@@ -135,7 +136,7 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
       {visible.map((savedLink, index) => {
         const key = prKey(savedLink);
         const link = shared[index];
-        return <PreviewPRRow key={key} link={link ?? savedLink} current={!!link && verified} pending={!link && metadata.isFetching} />;
+        return <PreviewPRRow key={key} link={link ?? savedLink} current={!!link && confirmed.has(key)} pending={!link && metadata.isFetching} />;
       })}
       {links.length > MAX_PREVIEW_PRS && <li>+{links.length - MAX_PREVIEW_PRS} more in the session</li>}
     </ul>}
