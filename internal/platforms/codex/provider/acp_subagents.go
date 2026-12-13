@@ -20,41 +20,88 @@ type acpChild struct {
 	running              bool // observed lifecycle, including a busy event still waiting for the spool
 }
 
-type pendingACPChild struct {
-	native, parent, root string
-	title                *string
-	state                *acpexec.SubagentState
-}
-
 // ACP v1's subagent extension uses a connection-scoped wrapper, not a native
 // thread ID. Decode only this adapter's pinned format, then prove the native
 // parent against the read-only app-server before publishing a child identity.
 func (a *acpExecution) subagent(ctx context.Context, p acpexec.SubagentNotification) error {
 	a.mu.Lock()
+	generation := a.generation
+	if a.proofRunning || len(a.proofQueue) > 0 {
+		// Preserve strict FIFO ordering across parents, grandchildren, and
+		// terminal updates while an earlier child's native proof is retrying.
+		a.proofQueue = append(a.proofQueue, p)
+		a.mu.Unlock()
+		return nil
+	}
+	a.mu.Unlock()
+	err := a.handleSubagent(ctx, generation, p, false)
+	if errors.Is(err, errSubagentProofPending) {
+		a.enqueueSubagentProof(generation, p)
+		return nil
+	}
+	return err
+}
+
+var errSubagentProofPending = errors.New("codex subagent native proof pending")
+
+func (a *acpExecution) enqueueSubagentProof(generation uint64, p acpexec.SubagentNotification) {
+	a.mu.Lock()
+	if a.generation != generation {
+		a.mu.Unlock()
+		return
+	}
+	a.proofQueue = append(a.proofQueue, p)
+	if a.proofRunning {
+		a.mu.Unlock()
+		return
+	}
+	genCtx, cancel := context.WithCancel(a.b.ctx)
+	done := make(chan struct{})
+	a.proofRunning = true
+	a.genCancel = cancel
+	a.proofDone = done
+	a.mu.Unlock()
+	go a.runProofWorker(genCtx, cancel, done, generation)
+}
+
+func (a *acpExecution) runProofWorker(ctx context.Context, cancel context.CancelFunc, done chan struct{}, generation uint64) {
+	defer close(done)
+	defer cancel()
+	for {
+		a.mu.Lock()
+		if a.generation != generation || len(a.proofQueue) == 0 {
+			a.proofRunning = false
+			a.genCancel = nil
+			a.proofDone = nil
+			a.proofQueue = nil
+			a.mu.Unlock()
+			return
+		}
+		p := a.proofQueue[0]
+		a.mu.Unlock()
+		if err := a.handleSubagent(ctx, generation, p, true); err != nil && !errors.Is(err, context.Canceled) {
+			log.WithError(err).WithField("session", p.Update.SessionID).Warn("Codex ACP async subagent update failed")
+		}
+		a.mu.Lock()
+		if a.generation == generation && len(a.proofQueue) > 0 {
+			a.proofQueue = a.proofQueue[1:]
+		}
+		a.mu.Unlock()
+	}
+}
+
+func (a *acpExecution) handleSubagent(ctx context.Context, generation uint64, p acpexec.SubagentNotification, retryPending bool) error {
+	a.mu.Lock()
+	if a.generation != generation {
+		a.mu.Unlock()
+		return context.Canceled
+	}
 	parent, root := p.SessionID, p.SessionID
 	if c, ok := a.children[parent]; ok {
 		parent, root = c.native, c.root
 	}
 	knownRoot := a.loaded[root] || a.loading[root]
 	child, known := a.children[p.Update.SessionID]
-	pendingChild := a.pendingChildren[p.Update.SessionID]
-	generation := a.generation
-	if !known && pendingChild != nil {
-		if pendingChild.parent != parent || pendingChild.root != root {
-			a.mu.Unlock()
-			return errors.New("codex subagent changed parent")
-		}
-		if p.Update.Title != nil {
-			title := *p.Update.Title
-			pendingChild.title = &title
-		}
-		if p.Update.State != nil {
-			state := *p.Update.State
-			pendingChild.state = &state
-		}
-		a.mu.Unlock()
-		return nil
-	}
 	a.mu.Unlock()
 	if !knownRoot {
 		return errors.New("codex subagent has an unknown parent")
@@ -72,15 +119,28 @@ func (a *acpExecution) subagent(ctx context.Context, p acpexec.SubagentNotificat
 		if err != nil {
 			return err
 		}
-		thread, err := native.ReadThread(proofCtx, id, false)
-		if err != nil {
-			if acpHistoryPending(err) {
-				// Never block the shared ACP notification dispatcher on retry
-				// polling. Finish proof asynchronously under generation fencing.
-				a.startChildProof(generation, p.Update.SessionID, id, parent, root, p.Update.Title, p.Update.State)
-				return nil
+		var thread *codexappserver.Thread
+		for {
+			if err := proofCtx.Err(); err != nil {
+				return err
 			}
-			return err
+			thread, err = native.ReadThread(proofCtx, id, false)
+			if err == nil {
+				break
+			}
+			if !acpHistoryPending(err) {
+				return err
+			}
+			if !retryPending {
+				return errSubagentProofPending
+			}
+			timer := time.NewTimer(25 * time.Millisecond)
+			select {
+			case <-proofCtx.Done():
+				timer.Stop()
+				return err
+			case <-timer.C:
+			}
 		}
 		child, err = a.publishProvenChild(generation, p.Update.SessionID, id, parent, root, thread, p.Update.Title)
 		if err != nil {
@@ -89,95 +149,7 @@ func (a *acpExecution) subagent(ctx context.Context, p acpexec.SubagentNotificat
 	} else if child.parent != parent || child.root != root {
 		return errors.New("codex subagent changed parent")
 	}
-	return a.applyChildState(p.Update.SessionID, child, p.Update.State)
-}
-
-func (a *acpExecution) startChildProof(generation uint64, acpID, id, parent, root string, title *string, state *acpexec.SubagentState) {
-	entry := &pendingACPChild{native: id, parent: parent, root: root}
-	if title != nil {
-		t := *title
-		entry.title = &t
-	}
-	if state != nil {
-		s := *state
-		entry.state = &s
-	}
-	a.mu.Lock()
-	if a.generation != generation || a.pendingChildren[acpID] != nil {
-		a.mu.Unlock()
-		return
-	}
-	a.pendingChildren[acpID] = entry
-	a.mu.Unlock()
-	go a.retryChildProof(generation, acpID, id, parent, root)
-}
-
-func (a *acpExecution) retryChildProof(generation uint64, acpID, id, parent, root string) {
-	ctx, cancel := context.WithTimeout(a.b.ctx, acpSeedTimeout)
-	defer cancel()
-	clearPending := func() {
-		a.mu.Lock()
-		if a.generation == generation {
-			delete(a.pendingChildren, acpID)
-			close(a.childChanged)
-			a.childChanged = make(chan struct{})
-		}
-		a.mu.Unlock()
-	}
-	native, _, err := a.b.conn(ctx)
-	if err != nil {
-		clearPending()
-		log.WithError(err).WithField("session", id).Warn("Codex ACP async subagent proof failed")
-		return
-	}
-	var thread *codexappserver.Thread
-	for {
-		a.mu.Lock()
-		stale := a.generation != generation
-		a.mu.Unlock()
-		if stale {
-			return
-		}
-		thread, err = native.ReadThread(ctx, id, false)
-		if err == nil {
-			break
-		}
-		if !acpHistoryPending(err) {
-			clearPending()
-			log.WithError(err).WithField("session", id).Warn("Codex ACP async subagent proof failed")
-			return
-		}
-		timer := time.NewTimer(25 * time.Millisecond)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			clearPending()
-			log.WithError(err).WithField("session", id).Warn("Codex ACP async subagent proof timed out")
-			return
-		case <-timer.C:
-		}
-	}
-	a.mu.Lock()
-	if a.generation != generation {
-		a.mu.Unlock()
-		return
-	}
-	pending := a.pendingChildren[acpID]
-	var title *string
-	var state *acpexec.SubagentState
-	if pending != nil {
-		title, state = pending.title, pending.state
-	}
-	a.mu.Unlock()
-	child, err := a.publishProvenChild(generation, acpID, id, parent, root, thread, title)
-	if err != nil {
-		clearPending()
-		log.WithError(err).WithField("session", id).Warn("Codex ACP async subagent publication failed")
-		return
-	}
-	if err := a.applyChildState(acpID, child, state); err != nil {
-		log.WithError(err).WithField("session", id).Warn("Codex ACP async subagent state failed")
-	}
+	return a.applyChildState(generation, p.Update.SessionID, child, p.Update.State)
 }
 
 func (a *acpExecution) publishProvenChild(generation uint64, acpID, id, parent, root string, thread *codexappserver.Thread, title *string) (acpChild, error) {
@@ -212,7 +184,6 @@ func (a *acpExecution) publishProvenChild(generation uint64, acpID, id, parent, 
 		a.mu.Unlock()
 		return acpChild{}, context.Canceled
 	}
-	delete(a.pendingChildren, acpID)
 	a.children[acpID] = child
 	close(a.childChanged)
 	a.childChanged = make(chan struct{})
@@ -220,7 +191,7 @@ func (a *acpExecution) publishProvenChild(generation uint64, acpID, id, parent, 
 	return child, nil
 }
 
-func (a *acpExecution) applyChildState(acpID string, child acpChild, st *acpexec.SubagentState) error {
+func (a *acpExecution) applyChildState(generation uint64, acpID string, child acpChild, st *acpexec.SubagentState) error {
 	if st == nil {
 		return nil
 	}
@@ -241,6 +212,10 @@ func (a *acpExecution) applyChildState(acpID string, child acpChild, st *acpexec
 		return errors.New("unknown Codex subagent state")
 	}
 	a.mu.Lock()
+	if a.generation != generation {
+		a.mu.Unlock()
+		return context.Canceled
+	}
 	child.running = status == db.StatusBusy
 	a.children[acpID] = child
 	a.mu.Unlock()
@@ -295,6 +270,22 @@ func (a *acpExecution) retireChildren(generation uint64) {
 }
 
 func (a *acpExecution) retireChildrenLocked(generation uint64) {
+	a.mu.Lock()
+	if a.generation != generation {
+		a.mu.Unlock()
+		return
+	}
+	// Cancel and drain any async proof worker for this generation before
+	// retiring children so it can never publish busy after retirement.
+	cancelProof, proofDone := a.genCancel, a.proofDone
+	a.proofQueue = nil
+	a.mu.Unlock()
+	if cancelProof != nil {
+		cancelProof()
+	}
+	if proofDone != nil {
+		<-proofDone
+	}
 	a.mu.Lock()
 	if a.generation != generation {
 		a.mu.Unlock()

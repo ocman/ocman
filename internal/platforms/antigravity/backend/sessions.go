@@ -353,7 +353,7 @@ func (b *backend) reapClients(now time.Time, exclude ...*session) {
 			continue
 		}
 		resident++
-		if b.busyLocked(s) || s == protected {
+		if b.busyLocked(s) || s == protected || (s.fresh && now.Sub(s.used) < 30*time.Second) {
 			s.used = now
 		} else {
 			idle = append(idle, s)

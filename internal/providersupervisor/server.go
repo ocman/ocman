@@ -266,24 +266,16 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
 	controller := http.NewResponseController(w)
-	// advanceLease publishes frame progress immediately so ACK-driven pruning
-	// never evicts a stream that already flushed an acknowledged turn.
-	advanceLease := func(cursor uint64) error {
+	// advance moves the lease to cursor and prunes what it no longer pins. A
+	// lease the retention cap invalidated ends the stream: the consumer may
+	// have missed pruned records and must take a new snapshot.
+	advance := func(cursor uint64) error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.evicted[lease] {
 			return errLeaseEvicted
 		}
 		s.leases[lease] = cursorLease{cursor: cursor, session: scope}
-		return nil
-	}
-	// pruneAfterBatch runs spool pruning once per flushed batch.
-	pruneAfterBatch := func() error {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.evicted[lease] {
-			return errLeaseEvicted
-		}
 		return s.prune()
 	}
 	for {
@@ -318,24 +310,19 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 		notify := s.changed
 		s.mu.Unlock()
 		sort.Slice(batch, func(i, j int) bool { return batch[i].Sequence < batch[j].Sequence })
-		if len(batch) > 0 {
-			for _, rec := range batch {
-				data, encodeErr := json.Marshal(rec.Event)
-				if encodeErr != nil {
-					return
-				}
-				// A slow browser cannot hold a spool forever or prevent draining.
-				_ = controller.SetWriteDeadline(time.Now().Add(30 * time.Second))
-				if _, err := fmt.Fprintf(w, "id: %d\ndata: %s\n\n", rec.Sequence, data); err != nil {
-					return
-				}
-				flusher.Flush()
-				after = rec.Sequence
-				if advanceLease(after) != nil {
-					return
-				}
+		for _, rec := range batch {
+			data, encodeErr := json.Marshal(rec.Event)
+			if encodeErr != nil {
+				return
 			}
-			if pruneAfterBatch() != nil {
+			// A slow browser cannot hold a spool forever or prevent draining.
+			_ = controller.SetWriteDeadline(time.Now().Add(30 * time.Second))
+			if _, err := fmt.Fprintf(w, "id: %d\ndata: %s\n\n", rec.Sequence, data); err != nil {
+				return
+			}
+			flusher.Flush()
+			after = rec.Sequence
+			if advance(after) != nil {
 				return
 			}
 		}
@@ -343,7 +330,7 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 		// watermark, so it does not pin other sessions' records below it.
 		if scope != "" && mark > after {
 			after = mark
-			if advanceLease(after) != nil || pruneAfterBatch() != nil {
+			if advance(after) != nil {
 				return
 			}
 		}

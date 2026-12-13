@@ -172,6 +172,15 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	b.mu.Unlock()
 	if needModel {
 		if err := configureModel(ctx, c, s.id, t.model); err != nil {
+			// Discard the child whose model state is now uncertain so a later
+			// model-less send never reuses an unacknowledged override.
+			b.mu.Lock()
+			if s.client == c {
+				s.client = nil
+				s.activeModel = ""
+			}
+			b.mu.Unlock()
+			_ = c.Close()
 			t.cancel()
 			t.returnMu.Lock()
 			close(t.returned)

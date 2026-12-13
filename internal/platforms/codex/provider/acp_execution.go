@@ -38,10 +38,13 @@ type acpExecution struct {
 	loading      map[string]bool // verified roots whose resume notifications precede the response
 	fresh        map[string]bool
 	generation   uint64
-	turns           map[string]*acpTurn
-	children        map[string]acpChild          // ACP ID to proven native identity
-	pendingChildren map[string]*pendingACPChild  // ACP ID awaiting async native proof retry
-	childChanged    chan struct{}                // wakes interactions queued behind native identity proof
+	turns        map[string]*acpTurn
+	children     map[string]acpChild           // ACP ID to proven native identity
+	proofQueue   []acpexec.SubagentNotification // FIFO queue when a child's native proof is pending
+	proofRunning bool
+	proofDone    chan struct{}
+	genCancel    context.CancelFunc
+	childChanged chan struct{}                 // wakes interactions queued behind native identity proof
 	commands     map[string]advertisedCommands // latest commands by ACP root session
 	commandSeq   uint64
 	configured   map[string]sessionConfig // last-applied config per loaded session
@@ -72,7 +75,7 @@ type acpTurn struct {
 }
 
 func newACPExecution(b *backend) *acpExecution {
-	return &acpExecution{b: b, loaded: map[string]bool{}, loading: map[string]bool{}, fresh: map[string]bool{}, turns: map[string]*acpTurn{}, children: map[string]acpChild{}, pendingChildren: map[string]*pendingACPChild{}, childChanged: make(chan struct{}), commands: map[string]advertisedCommands{}, configured: map[string]sessionConfig{}}
+	return &acpExecution{b: b, loaded: map[string]bool{}, loading: map[string]bool{}, fresh: map[string]bool{}, turns: map[string]*acpTurn{}, children: map[string]acpChild{}, childChanged: make(chan struct{}), commands: map[string]advertisedCommands{}, configured: map[string]sessionConfig{}}
 }
 
 func (a *acpExecution) conn(ctx context.Context) (*acpexec.Client, error) {
@@ -152,7 +155,7 @@ func (a *acpExecution) conn(ctx context.Context) (*acpexec.Client, error) {
 	a.client, a.loaded = c, map[string]bool{}
 	a.loading = map[string]bool{}
 	a.children = map[string]acpChild{}
-	a.pendingChildren = map[string]*pendingACPChild{}
+	a.proofQueue = nil
 	a.configured = map[string]sessionConfig{}
 	close(a.childChanged)
 	a.childChanged = make(chan struct{})
