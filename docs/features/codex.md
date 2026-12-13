@@ -151,7 +151,7 @@ none of these, prompts are left to you.
 - ACP notices without native message IDs go to diagnostics rather than creating
   conversation messages that cannot be reconciled with native history.
 - The session info panel lists no MCP or LSP servers, and Codex reports no
-  price, so cost is estimated from token counts where a price is known.
+  price. Session Info shows an ACP-reported cost when supplied, otherwise it estimates cost from token counts where a price is known.
 - Usage windows the plan does not have show as "not reported yet".
 - One Codex home per machine: ocman reads the `CODEX_HOME` it was started with.
 - Measured only through recorded fixtures and fakes. There is no automated

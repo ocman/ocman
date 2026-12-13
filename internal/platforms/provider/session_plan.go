@@ -15,7 +15,7 @@ func (a *Adapter) observeSessionPlan(seq uint64, event providerprotocol.Event, r
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := record(ctx, p.SessionID, p.Change); err != nil {
-			return err
+			return a.observationError(event.Type, p.SessionID, err)
 		}
 	}
 	a.mu.Lock()

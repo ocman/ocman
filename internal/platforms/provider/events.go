@@ -127,12 +127,19 @@ func (a *Adapter) streamURL(ctx context.Context, id string, after uint64, w io.W
 		}
 		if line == "" {
 			if data.Len() > 0 {
-				if seq <= after {
-					return fmt.Errorf("provider event sequence %d is not after %d", seq, after)
-				}
 				var event providerprotocol.Event
 				if err := json.Unmarshal([]byte(data.String()), &event); err != nil {
 					return fmt.Errorf("provider event: %w", err)
+				}
+				if event.Type == providerprotocol.EventSessionNotice && seq == 0 {
+					if err := a.forwardNotice(w, flush, id, event, acknowledge); err != nil {
+						return err
+					}
+					data.Reset()
+					continue
+				}
+				if seq <= after {
+					return fmt.Errorf("provider event sequence %d is not after %d", seq, after)
 				}
 				if event, err = a.exactEvent(event); err != nil {
 					return fmt.Errorf("provider event: %w", err)

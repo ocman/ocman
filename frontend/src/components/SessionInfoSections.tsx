@@ -201,13 +201,11 @@ export function CommitsSection({
 
 export function LiveSection({
   loading,
-  error,
   data,
   ctxTokens,
   pct,
 }: {
   loading: boolean;
-  error: string | null;
   data: SessionInfo | null;
   ctxTokens: number;
   pct: number | null;
@@ -218,11 +216,6 @@ export function LiveSection({
     <>
       {loading && !data && (
         <SkeletonLines rows={8} label="Loading session info" />
-      )}
-      {error && (
-        <section className="oc-info-section">
-          <div className="oc-changes-sidebar-error">Failed to load live info: {error}</div>
-        </section>
       )}
       {data && (data.supported || pct !== null) && (
           <section className="oc-info-section">

@@ -53,6 +53,7 @@ export interface UseSessionResult extends SessionView {
   seekReadingPosition: (messageId: string, signal: AbortSignal) => Promise<ReadingSeekResult>;
   /** `storedIds` names the messages that are stored history, for paging. */
   hydrateHistory: (messages: Message[], parts: Part[], storedIds: readonly string[]) => void;
+  oldestStoredAt?: number;
   loading: boolean;
   loadingMore: boolean;
   /** The first server read has established which messages count toward paging. */
@@ -110,6 +111,8 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
   const loadMoreInFlightRef = useRef(false);
   // Messages known to be stored history; paging offsets count only these.
   const storedIdsRef = useRef<Set<string>>(new Set());
+  const [storedIds, setStoredIds] = useState<ReadonlySet<string>>(() => new Set());
+  const syncStoredIds = useCallback(() => setStoredIds(new Set(storedIdsRef.current)), []);
   const [readingWindow, setReadingWindow] = useState<{ sessionId: string; platform?: string; oldest: HistoryBoundary; newest: HistoryBoundary; gap: boolean } | null>(null);
   const [readingGapError, setReadingGapError] = useState(false);
   const window = readingWindow?.sessionId === sessionId && readingWindow?.platform === view.session?.platform &&
@@ -148,7 +151,7 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
   useSessionCache(sessionId, view, totalMessages, pageSize);
   const { historyGeneration, historyGenerationRef, ...lifecycle } = useSessionLifecycle({
     sessionId, routedPlatform, fetchSession, reconnectDelay, pageSize, debug,
-    dispatch, viewRef, loadMoreAbortRef, loadMoreInFlightRef, storedIdsRef, setLoadingMore, setTotalMessages,
+    dispatch, viewRef, loadMoreAbortRef, loadMoreInFlightRef, storedIdsRef, syncStoredIds, setLoadingMore, setTotalMessages,
   });
   const { historyReady } = lifecycle;
 
@@ -190,6 +193,7 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
       const newParts = detail.parts || [];
       const ids = storedMessageIds(detail);
       for (const id of ids) storedIdsRef.current.add(id);
+      syncStoredIds();
       if (newMsgs.length === 0) return;
       const existingIds = new Set(current.messages.map((m) => m.id));
       const fresh = newMsgs.filter(m => !existingIds.has(m.id) && (!window || ids.includes(m.id)));
@@ -217,7 +221,7 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
       loadMoreInFlightRef.current = false;
       setLoadingMore(false);
     }
-  }, [sessionId, historyReady, fetchSession, pageSize, routedPlatform, maxMessages, trimTo, window]);
+  }, [sessionId, historyReady, fetchSession, pageSize, routedPlatform, maxMessages, trimTo, window, syncStoredIds]);
   const loadMore = useCallback(() => loadHistory(false), [loadHistory]);
   const loadReadingGap = useCallback(() => loadHistory(true), [loadHistory]);
 
@@ -237,6 +241,7 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
     if (!older.length) return 'found';
     const olderIds = new Set(older.map(message => message.id));
     for (const id of ids) storedIdsRef.current.add(id);
+    syncStoredIds();
     const tail = maxMessages > 0 ? current.messages.slice(-Math.max(1, trimTo - older.length)) : current.messages;
     const tailIds = new Set(tail.map(message => message.id));
     setReadingGapError(false);
@@ -248,10 +253,11 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
     setTotalMessages(total => Math.max(total, page.detail.totalMessages || page.detail.session.messageCount || 0));
     return 'found';
   // A new callback restarts the scroll hook with the same saved anchor.
-  }, [sessionId, historyReady, pageSize, fetchSession, routedPlatform, maxMessages, trimTo, historyGeneration, historyGenerationRef]);
+  }, [sessionId, historyReady, pageSize, fetchSession, routedPlatform, maxMessages, trimTo, historyGeneration, historyGenerationRef, syncStoredIds]);
 
   const hydrateHistory = useCallback((messages: Message[], parts: Part[], storedIds: readonly string[]) => {
     for (const id of storedIds) storedIdsRef.current.add(id);
+    syncStoredIds();
     const current = viewRef.current;
     const currentMessages = new Map(current.messages.map((message) => [message.id, message]));
     const currentParts = new Map(current.parts.map((part) => [part.id, part]));
@@ -265,11 +271,13 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
         ...current.parts.filter((part) => !fetchedPartIDs.has(part.id))],
     } });
     setTotalMessages((total) => Math.max(total, messages.length));
-  }, [setTotalMessages]);
+  }, [setTotalMessages, syncStoredIds]);
 
   // Stored history can trail a live turn. Keep the warning for when it settles.
   const liveTurn = lifecycle.status === 'live' && view._statusFresh && liveStatus === 'busy';
   const refreshError = liveTurn && lifecycle.refreshError === HISTORY_SYNC_STALLED ? null : lifecycle.refreshError;
-  return { ...view, ...lifecycle, refreshError, loadMore, loadReadingGap: window?.gap ? loadReadingGap : undefined, readingGapError, seekReadingPosition, hydrateHistory, loadingMore, totalMessages,
+  const stored = view.compactions?.length ? view.messages.filter(m => storedIds.has(m.id)) : [];
+  const oldestStoredAt = window?.gap || stored.length < totalMessages ? stored[0]?.timeCreated ?? Infinity : undefined;
+  return { ...view, ...lifecycle, refreshError, oldestStoredAt, loadMore, loadReadingGap: window?.gap ? loadReadingGap : undefined, readingGapError, seekReadingPosition, hydrateHistory, loadingMore, totalMessages,
     clearPrompt, setPendingPermission, setPendingQuestion, patchSession, dispatch };
 }

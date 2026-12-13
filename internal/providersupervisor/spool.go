@@ -127,6 +127,7 @@ func (l cursorLease) delivering(target uint64) bool {
 // Supervisor serializes snapshot reads with publishing. Provider state must be
 // updated only through Publish's apply callback, so snapshots cannot race deltas.
 type Supervisor struct {
+	notices        noticeFanout
 	mu             sync.Mutex
 	dir            string
 	seq            uint64
@@ -291,14 +292,21 @@ func parseEvent(event providerprotocol.Event) (eventMeta, error) {
 		Part struct {
 			SessionID string `json:"sessionID"`
 		} `json:"part"`
-		Status struct {
-			Type string `json:"type"`
-		} `json:"status"`
+		Status json.RawMessage `json:"status"`
 	}
 	if err := json.Unmarshal(event.Properties, &props); err != nil {
 		return eventMeta{}, err
 	}
-	meta := eventMeta{session: props.SessionID, id: props.ID, requestID: props.RequestID, status: props.Status.Type}
+	meta := eventMeta{session: props.SessionID, id: props.ID, requestID: props.RequestID}
+	if event.Type == "session.status" && len(props.Status) != 0 {
+		var status struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal(props.Status, &status); err != nil {
+			return eventMeta{}, err
+		}
+		meta.status = status.Type
+	}
 	if meta.session == "" {
 		meta.session = props.Info.SessionID
 	}

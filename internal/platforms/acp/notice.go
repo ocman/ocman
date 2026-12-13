@@ -3,7 +3,6 @@ package acpexec
 import (
 	"bytes"
 	"encoding/json"
-	"log/slog"
 	"strings"
 
 	"github.com/ocman/ocman/internal/providerprotocol"
@@ -34,9 +33,6 @@ func (w *wire) handleNotice(raw json.RawMessage) bool {
 }
 
 // PublishNotice is best effort. A notice can never fail a session operation.
-func PublishNotice(n NoticeNotification, publish func(providerprotocol.Event, func()) error) {
-	props, _ := json.Marshal(providerprotocol.SessionNotice{SessionID: n.SessionID, Severity: n.Update.Severity, Title: n.Update.Title, Description: n.Update.Description})
-	if err := publish(providerprotocol.Event{Type: providerprotocol.EventSessionNotice, Properties: props}, nil); err != nil {
-		slog.Warn("Publishing ACP session notice", "native_session_id", n.SessionID, "error", err)
-	}
+func PublishNotice(n NoticeNotification, publish func(providerprotocol.SessionNotice)) {
+	publish(providerprotocol.SessionNotice{SessionID: n.SessionID, Severity: n.Update.Severity, Title: n.Update.Title, Description: n.Update.Description})
 }

@@ -136,7 +136,8 @@ snapshot before advancing its replay cursor. `cost` is an optional cumulative
 amount and currency or credit unit, separate from message accounting. A
 context-only update keeps the most recently reported cost.
 
-`ocman.session.notice` carries a live ACP notice for the session. It is not sent
+`ocman.session.notice` carries a live ACP notice on a bounded in-memory feed,
+separate from the durable spool. It is not sent
 to the headless consumer or replayed to new subscribers. Conversation streams
 forward it without advancing the browser cursor or adding it to history.
 
@@ -147,7 +148,7 @@ plans from that store, separately from tool-call todos and chat history.
 
 `ocman.session.compaction` carries an ACP context-compaction patch or summary
 chunk. The owner watcher stores it before acknowledging the provider sequence.
-Session detail returns the resulting entries separately from paginated messages.
+Session detail returns a bounded set of recent entries separately from paginated messages.
 
 A permission prompt's `patterns` and `always` use OpenCode's wildcard syntax
 plus one escape (`ExactPattern`, `PatternValue` in `pattern.go`): a backslash

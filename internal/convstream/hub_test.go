@@ -1,6 +1,7 @@
 package convstream
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"testing"
@@ -55,6 +56,23 @@ func TestLingerKeepsSourceThenDetaches(t *testing.T) {
 	}
 	if w, _ := src.counts(); w != 1 {
 		t.Fatalf("watches = %d; a resubscribe within the linger must reuse the upstream", w)
+	}
+}
+
+func TestNoticeDoesNotEnterConversationReplay(t *testing.T) {
+	h := newTestHub(t, Options{})
+	src := newFakeSource()
+	sub := subscribe(t, h, src, "")
+	sink := nextSink(t, src)
+	sink.Emit(convevents.SessionNotice{Title: "live"}, Meta{})
+	sink.Emit(textPart("p", "durable", true), Meta{})
+	frames := drain(sub)
+	if len(frames) != 2 || bytes.HasPrefix(frames[0].frame, []byte("id:")) || decode(t, frames[0].frame).Event.EventType() != convevents.TypeSessionNotice {
+		t.Fatalf("expected unsequenced notice and durable frame: %+v", frames)
+	}
+	replay := subscribe(t, h, src, sub.Epoch+":0").Replay
+	if len(replay) != 1 || decode(t, replay[0].frame).Seq != 1 {
+		t.Fatalf("replay contains more than the durable frame: %+v", replay)
 	}
 }
 

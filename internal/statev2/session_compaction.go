@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/ocman/ocman/internal/sessioncompaction"
 )
@@ -93,12 +94,16 @@ func applyCompaction(e *storedCompaction, p sessioncompaction.Patch) error {
 }
 
 func (d *DB) SessionCompactions(ctx context.Context, instanceID, nativeID string) ([]sessioncompaction.Entry, error) {
-	rows, err := d.reader().QueryContext(ctx, `SELECT body FROM session_compaction WHERE instance_id=? AND native_id=? ORDER BY inserted_at,compaction_id`, instanceID, nativeID)
+	// This is supplemental data on the conversation response. Reserve at most
+	// 512 KiB for the newest entries so older summaries cannot strand message paging.
+	const maxBytes = 512 << 10
+	rows, err := d.reader().QueryContext(ctx, `SELECT body FROM session_compaction WHERE instance_id=? AND native_id=? ORDER BY inserted_at DESC,compaction_id DESC LIMIT 128`, instanceID, nativeID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var entries []sessioncompaction.Entry
+	bytes := 2
 	for rows.Next() {
 		var body []byte
 		var e sessioncompaction.Entry
@@ -108,7 +113,19 @@ func (d *DB) SessionCompactions(ctx context.Context, instanceID, nativeID string
 		if err := json.Unmarshal(body, &e); err != nil {
 			return nil, err
 		}
+		if len(entries) == 0 && len(body)+3 > maxBytes {
+			e.Summary, e.Error = nil, ""
+			body, err = json.Marshal(e)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if bytes+len(body)+1 > maxBytes {
+			break
+		}
+		bytes += len(body) + 1
 		entries = append(entries, e)
 	}
+	slices.Reverse(entries)
 	return entries, rows.Err()
 }

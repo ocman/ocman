@@ -234,7 +234,8 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 	// The barrier collects them once earlier writes settled: a reply still
 	// syncing resolves its prompt, which must not be replayed.
 	headless := r.URL.Query().Get("consumer") == "headless"
-	liveAfter := s.seq
+	notices, unsubscribe := s.notices.subscribe(scope, headless)
+	defer unsubscribe()
 	if headless {
 		pending := func() []providerprotocol.Event {
 			var events []providerprotocol.Event
@@ -327,7 +328,7 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 		sort.Slice(batch, func(i, j int) bool { return batch[i].Sequence < batch[j].Sequence })
 		if len(batch) > 0 {
 			for _, rec := range batch {
-				if rec.Event.Type == providerprotocol.EventSessionNotice && (headless || rec.Sequence <= liveAfter) {
+				if rec.Event.Type == providerprotocol.EventSessionNotice { // Old spools may still contain notices.
 					after = rec.Sequence
 					continue
 				}
@@ -366,6 +367,10 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-notify:
+		case data := <-notices:
+			if writeNotice(w, controller, flusher, data) != nil {
+				return
+			}
 		case <-heartbeat.C:
 			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
 			if _, err := fmt.Fprint(w, ": heartbeat\n\n"); err != nil {

@@ -1568,10 +1568,11 @@ flowchart LR
     Converter --> Spool["providersupervisor<br/>PromptStore + sequenced spool"]
     ACP -->|verified native child identities + live status| Spool
     ACP -->|available_commands_update| Executor
-    ACP -->|usage, plans, compaction, notices| Spool
+    ACP -->|usage, plans, compaction| Spool
     Spool -->|usage, plans, compaction| Store[Owner conversation database]
     Store -->|session detail and info| UI[Browser]
-    Spool -->|live notices only| UI
+    ACP --> Live[Supervisor live notice feed]
+    Live -->|no replay| UI
 ```
 
 - `platforms/acp` launches an explicit executable, negotiates capabilities and

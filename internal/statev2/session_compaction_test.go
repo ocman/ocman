@@ -2,6 +2,7 @@ package statev2
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/ocman/ocman/internal/sessioncompaction"
@@ -41,5 +42,23 @@ func TestCompactionPatchesKeepFirstPositionAndIgnoreReplay(t *testing.T) {
 	put(104, sessioncompaction.Patch{Summary: json.RawMessage(`null`), Error: json.RawMessage(`null`), Status: "completed"})
 	if got := get(); got.At != 100 || len(got.Summary) != 0 || got.Error != "" {
 		t.Fatalf("null patches did not clear fields: %+v", got)
+	}
+}
+
+func TestSessionCompactionsStayWithinResponseBudget(t *testing.T) {
+	d := openTestDB(t)
+	ctx := t.Context()
+	block, err := json.Marshal([]map[string]string{{"type": "text", "text": strings.Repeat("a", 300<<10)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, id := range []string{"old", "new"} {
+		if err := d.RecordCompaction(ctx, "first", "thread", sessioncompaction.Patch{ID: id, Status: "completed", Summary: block, ObservedAt: int64(i+1) * 1e6}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := d.SessionCompactions(ctx, "first", "thread")
+	if err != nil || len(got) != 1 || got[0].ID != "new" || len(got[0].Summary) != 1 {
+		t.Fatalf("expected latest summary only: %d entries, %v", len(got), err)
 	}
 }

@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SessionInfoSidebar } from './SessionInfoSidebar';
 import type { Session } from '../lib/api';
 import { __handleSessionChangedForTests } from '../lib/useGlobalEvents';
 
 const useGitInfo = vi.hoisted(() => vi.fn(() => ({ infos: {}, loading: false, error: null })));
-const sessionInfoResult = vi.hoisted(() => ({ data: null as null | Record<string, unknown>, loading: false, error: null, refresh: vi.fn() }));
+const sessionInfoResult = vi.hoisted(() => ({ data: null as null | Record<string, unknown>, loading: false, error: null as string | null, refresh: vi.fn() }));
 const useSessionInfo = vi.hoisted(() => vi.fn(() => sessionInfoResult));
 
 vi.mock('../lib/useCapabilities', () => ({
@@ -59,6 +59,18 @@ describe('SessionInfoSidebar costs', () => {
     sessionInfoResult.data = null;
   });
 
+});
+
+it('offers a retry when saved Session Info fails without live diagnostics', () => {
+  sessionInfoResult.error = 'Connection lost';
+  try {
+    renderSidebar(makeSession());
+    expect(screen.getByRole('alert')).toHaveTextContent('Connection lost');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(sessionInfoResult.refresh).toHaveBeenCalled();
+  } finally {
+    sessionInfoResult.error = null;
+  }
 });
 
 it('shows both item and Markdown plans without live host capabilities', () => {

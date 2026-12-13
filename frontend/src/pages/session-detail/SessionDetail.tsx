@@ -806,7 +806,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
             <OcmanRuntimeProvider
               key={`${session.platform}:${session.id}`}
               compactions={view.compactions}
-              hasOlderMessages={messages.length < view.totalMessages}
+              oldestStoredAt={view.oldestStoredAt}
               messages={messages}
               parts={parts}
               sessionId={session.id}

@@ -9,6 +9,8 @@ import { onSessionChanged } from '../lib/useGlobalEvents';
 import type { PaneSummary } from './SessionChangesSidebar';
 import { TodoList } from './TodoList';
 import { MarkdownContent } from './assistant/MarkdownText';
+import { PreviewOwnerContext } from '../lib/previews';
+import { Button } from './Control';
 import { SessionSection, TokensSection, CommitsSection, LiveSection } from './SessionInfoSections';
 import type { Session, SessionInfoCommit } from '../lib/api';
 import type { TodoItem } from '../lib/todos';
@@ -215,12 +217,16 @@ export function SessionInfoSidebar({
   // useful information.
   const liveDataUnavailable = (!liveEnabled || (data && !data.supported)) && ctxLimit <= 0;
   const liveSection = liveEnabled || ctxLimit > 0 ? (
-    <LiveSection loading={loading} error={error} data={data} ctxTokens={ctxTokens} pct={pct} />
+    <LiveSection loading={loading} data={data} ctxTokens={ctxTokens} pct={pct} />
   ) : null;
 
   const Body = (
     <div className="oc-changes-sidebar-body oc-info-body">
       {sessionSection}
+      {error && <section className="oc-info-section">
+        <p role="alert" className="oc-changes-sidebar-error">Failed to load session info: {error}</p>
+        <Button size="small" onClick={refresh}>Retry</Button>
+      </section>}
       {liveEnabled && loading && !data ? (
         <section className="oc-info-section"><div className="oc-info-empty">Loading commits...</div></section>
       ) : null}
@@ -233,7 +239,9 @@ export function SessionInfoSidebar({
         return <section className="oc-info-section" key={plan.id}>
           <header className="oc-info-section-header">Plan</header>
           {plan.kind === 'markdown'
-            ? <div className="oc-md"><MarkdownContent text={plan.markdown ?? ''} factoryCards={false} /></div>
+            ? <PreviewOwnerContext.Provider value={session?.remoteId || 'local'}>
+                <div className="oc-md"><MarkdownContent text={plan.markdown ?? ''} factoryCards={false} /></div>
+              </PreviewOwnerContext.Provider>
             : <TodoList todos={(plan.entries ?? []) as TodoItem[]} />}
         </section>;
       })}

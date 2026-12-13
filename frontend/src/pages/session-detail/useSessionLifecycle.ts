@@ -38,13 +38,14 @@ interface Options {
   loadMoreAbortRef: MutableRefObject<AbortController | null>;
   loadMoreInFlightRef: MutableRefObject<boolean>;
   storedIdsRef: MutableRefObject<Set<string>>;
+  syncStoredIds: () => void;
   setLoadingMore: (loading: boolean) => void;
   setTotalMessages: Dispatch<import('react').SetStateAction<number>>;
 }
 
 /** Owns the initial load, reconciliation, and the session event connection. */
 export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, reconnectDelay, pageSize, debug,
-  dispatch, viewRef, loadMoreAbortRef, loadMoreInFlightRef, storedIdsRef, setLoadingMore, setTotalMessages }: Options) {
+  dispatch, viewRef, loadMoreAbortRef, loadMoreInFlightRef, storedIdsRef, syncStoredIds, setLoadingMore, setTotalMessages }: Options) {
   const candidate = sessionId ? useApiStore.getState().getCachedSession(sessionId) : null;
   const cached = candidate && (!routedPlatform || candidate.session.platform === routedPlatform) ? candidate : null;
   const [status, setStatus] = useState<UseSessionStatus>(cached ? 'live' : 'loading');
@@ -73,9 +74,11 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
   const retryNow = useCallback(() => retryNowRef.current(), []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- notices belong to this stream, not the next session
+    setNotice(null);
     if (entryRef.current.id !== sessionId || entryRef.current.platform !== routedPlatform) entryRef.current = { id: sessionId, platform: routedPlatform, opened: false };
     storedIdsRef.current = new Set();
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- resets view state on session switch in the same effect that owns the SSE connection; deriving it in render would need a full lifecycle rewrite
+    syncStoredIds();
     if (!sessionId) { setStatus('loading'); return; }
     setHistoryReady(false);
     if (sessionId === 'new') {
@@ -150,6 +153,7 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
         // The owner composes streamed content history lacks up to the cursor;
         // only later events are newer than the read.
         const cursor = readCoverage(detail, storedIdsRef.current);
+        syncStoredIds();
         setHistoryReady(true);
         // Fence reading seeks before a replacement can discard their window.
         if (mode !== 'reconcile') {
@@ -217,7 +221,7 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
       }
     };
     const events = createConversationStream({
-      notice: (notice) => setNotice({ sessionId, platform: routedPlatform, notice }),
+      notice: (notice) => { if (!cancelled) setNotice({ sessionId, platform: routedPlatform, notice }); },
       sessionId, dispatch: (action) => {
         recoveryEvents?.push(...action.envelopes);
         readEvents?.push(...action.envelopes);

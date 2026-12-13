@@ -130,7 +130,7 @@ func (a *acpExecution) conn(ctx context.Context) (*acpexec.Client, error) {
 		},
 		Notice: func(n acpexec.NoticeNotification) {
 			if current() {
-				acpexec.PublishNotice(n, a.b.sup.Publish)
+				acpexec.PublishNotice(n, a.b.sup.PublishNotice)
 			}
 		},
 		Plan: func(_ context.Context, p providerprotocol.SessionPlanEvent) error {

@@ -26,7 +26,7 @@ import type { SessionCompaction } from '../lib/api.types';
 
 interface Props {
   compactions?: SessionCompaction[];
-  hasOlderMessages?: boolean;
+  oldestStoredAt?: number;
   messages: Message[];
   parts: Part[];
   sessionId: string;
@@ -64,7 +64,7 @@ interface Props {
 
 export function OcmanRuntimeProvider({
   compactions,
-  hasOlderMessages,
+  oldestStoredAt,
   messages,
   parts,
   sessionId,
@@ -136,7 +136,7 @@ export function OcmanRuntimeProvider({
   );
 
   const converted = useMemo(() => {
-    const serverMessages = withCompactionTimeline(convert(messages, parts, pendingAgent, taskLiveOutput, projectDirectory, failedById, showReasoning, turnStatsMap), compactions, hasOlderMessages);
+    const serverMessages = withCompactionTimeline(convert(messages, parts, pendingAgent, taskLiveOutput, projectDirectory, failedById, showReasoning, turnStatsMap), compactions, oldestStoredAt);
     const serverIds = new Set(serverMessages.map((message) => message.id));
     const missingFailures = (failedSends ?? []).filter((entry) => !serverIds.has(entry.id) && entry.id !== pendingSend?.id);
     if (missingFailures.length === 0 && !pendingSend) return serverMessages;
@@ -157,7 +157,7 @@ export function OcmanRuntimeProvider({
       createdAt: new Date(entry.failedAt),
       metadata: { custom: { failed: { error: entry.error, imagesDropped: !!entry.imagesDropped } } },
     })), ...optimistic];
-  }, [convert, messages, parts, pendingAgent, taskLiveOutput, projectDirectory, failedById, failedSends, pendingSend, showReasoning, turnStatsMap, compactions, hasOlderMessages]);
+  }, [convert, messages, parts, pendingAgent, taskLiveOutput, projectDirectory, failedById, failedSends, pendingSend, showReasoning, turnStatsMap, compactions, oldestStoredAt]);
   const speech = useTurnSpeech(messages, parts, turnStatsMap,
     `${platformId ?? ''}:${sessionId}`, sessionStatus, speechConnected, speechReconciled);
 

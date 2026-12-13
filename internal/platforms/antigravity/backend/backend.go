@@ -205,7 +205,7 @@ func (b *backend) launch(ctx context.Context, s *session) (*acpexec.Client, erro
 			match := n.SessionID == s.id
 			b.mu.Unlock()
 			if match {
-				acpexec.PublishNotice(n, b.sup.Publish)
+				acpexec.PublishNotice(n, b.sup.PublishNotice)
 			}
 		},
 		Plan: func(_ context.Context, p providerprotocol.SessionPlanEvent) error {
