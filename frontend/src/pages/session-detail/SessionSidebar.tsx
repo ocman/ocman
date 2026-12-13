@@ -53,6 +53,8 @@ export interface SidebarProjectGroup {
 export interface SessionSidebarProps {
   /** Currently active session id from the URL. */
   activeId: string | undefined;
+  /** False while the phone drawer is closed; pauses the machine usage poll. */
+  visible?: boolean;
   activePlatform?: string;
   sidebarWidth: number;
   showArchivedRecent: boolean;
@@ -78,6 +80,7 @@ export interface SessionSidebarProps {
 
 export const SessionSidebar = memo(function SessionSidebar({
   activeId,
+  visible = true,
   activePlatform,
   sidebarWidth,
   showArchivedRecent,
@@ -277,7 +280,7 @@ export const SessionSidebar = memo(function SessionSidebar({
       </div>
       {!loadingRecentSessions && <SidebarDrawers drawers={runningDrawers.drawers} expanded={runningDrawers.expanded}
         onToggle={runningDrawers.toggle} renderRow={renderRow} />}
-      <SidebarMachines />
+      <SidebarMachines visible={visible} />
     </div></SidebarSessionPreviewGroup>
   );
 });

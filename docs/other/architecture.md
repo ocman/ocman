@@ -58,11 +58,11 @@ flowchart LR
     Ocman <-->|startup migration and setting reads/writes| Config[config.yaml<br/>declarative settings and secret references]
     Ocman -->|owner-routed execution| Tools[git, tmux and host tools]
     Browser -->|virtual one-off project or Option+O, then normal draft| Ocman
-    Browser -->|Activity resources and durable<br/>session background-count reads| Ocman
+    Browser -->|Activity resources, sidebar machine usage<br/>and durable session background-count reads| Ocman
     Ocman <-->|supervised NDJSON,<br/>UI bundles, scoped sessions and tool callbacks| Plugins[Trusted native plugins]
     Plugins -.->|standard asset/read: inert SVG icons| Ocman
     Ocman -->|bounded HTTP + Web Push| Services[Forge, preview, reviewer<br/>and notification services]
-    Ocman <-->|authenticated gRPC:<br/>sessions, PR workflows, tasks and resource streams| Remotes[Remote ocman instances]
+    Ocman <-->|authenticated gRPC:<br/>sessions, PR workflows, tasks,<br/>resource streams and machine stats| Remotes[Remote ocman instances]
     Ocman -->|encrypted shares + webhook poll| Relay[ocman-relay]
     Ocman -.->|OTLP when configured and allowed at startup| Otel[Telemetry collector]
 ```
@@ -190,13 +190,18 @@ flowchart LR
   sessions against its catalogue for that owner. Disconnected remotes, and
   older owners without the RPC, return 503 rather than falling back.
 - **Machine usage.** The session sidebar footer lists this machine and every
-  enabled remote with whole-machine CPU and memory. `GET /api/machines` in
-  `resourcemod` reads each registered Host's optional `MachineStatsViewer` in
-  parallel; remotes forward it through the closed `MachineStats` RPC. The local
+  enabled remote with whole-machine CPU and memory, polling every five seconds
+  only while the sidebar and document are visible. `GET /api/machines` in
+  `resourcemod` reads each published Host's optional `MachineStatsViewer` in
+  parallel; remotes forward it through the closed `MachineStats` RPC. Rows bind
+  to the Host the remote manager published for that configuration row, never
+  the router's instance-ID key, so a refused duplicate stays offline. The local
   host reads counters through `gopsutil` (no cgo), derives CPU from deltas
-  between reads, shares a sample for two seconds and adds its managed process
-  totals. Unregistered remotes are reported offline with their last-seen time,
-  and owners without the RPC report no stats rather than failing the list.
+  between reads, shares a sample for two seconds and re-samples a baseline older
+  than thirty seconds. Its ocman share, normalised to whole-machine capacity,
+  walks the process tree at most every thirty seconds. Offline rows carry their
+  last-seen time; older owners report `unsupported`; unexpected failures are
+  logged once per outage.
 - **Remote published resources.** Transcript embeds and artifact links retain
   their session owner. Authenticated `/api/remote-resources/<owner>/…` reads
   resolve the owning Host's optional published-resource seam and stream over

@@ -14,11 +14,14 @@ export interface MachineStats {
   memoryAvailable?: number;
   swapUsed?: number;
   swapTotal?: number;
+  /** cpuPercent is a share of the whole machine, like cpuPercent above. */
   managed?: { cpuPercent: number; memoryBytes: number; processes: number };
 }
 
 export interface Machine {
-  remoteId: string;
+  /** Unique per configured machine; remoteId can repeat for a refused duplicate. */
+  key: string;
+  remoteId?: string;
   name: string;
   local?: boolean;
   online: boolean;
@@ -33,11 +36,15 @@ export function machines(signal?: AbortSignal) {
   return fetchJSON<Machine[]>('/api/machines', signal);
 }
 
-/** Polls machine usage while the document is visible. */
-export function useMachines() {
+/**
+ * Polls machine usage while the sidebar is shown. React Query already pauses
+ * the interval while the document is hidden.
+ */
+export function useMachines(visible = true) {
   return useQuery({
     queryKey: ['machines'],
     queryFn: ({ signal }) => machines(signal),
+    enabled: visible,
     refetchInterval: MACHINES_POLL_MS,
   });
 }

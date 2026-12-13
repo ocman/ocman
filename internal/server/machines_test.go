@@ -7,36 +7,51 @@ import (
 	"github.com/ocman/ocman/internal/remote"
 )
 
-type machineTestHost struct{ hostsvc.Host }
+type machineTestHost struct {
+	hostsvc.Host
+	name string
+}
 
-func TestMachineTargetsListsLocalThenEnabledRemotes(t *testing.T) {
+func TestMachineTargetsListsLocalFirst(t *testing.T) {
 	srv := testServer(t)
-	local := machineTestHost{}
+	local := machineTestHost{name: "local"}
 	srv.hostRouter = hostsvc.NewRouter(local)
-	fractal := machineTestHost{}
-	srv.hostRouter.RegisterRemote("r-fractal", fractal)
-
 	targets := srv.machineTargets(t.Context())
-	if len(targets) != 1 || !targets[0].Local || targets[0].RemoteID != "local" || targets[0].Host != local || targets[0].Name == "" {
+	if len(targets) != 1 || !targets[0].Local || targets[0].Key != "local" || targets[0].Host != local || targets[0].Name == "" {
 		t.Fatalf("single-host targets = %+v", targets)
 	}
+}
 
-	got := srv.remoteMachineTargets([]remote.RemoteStatus{
-		{LocalID: 1, RemoteID: "r-fractal", Hostname: "fractal", Enabled: true, LastSeen: 5},
-		{LocalID: 2, RemoteID: "r-pi", DisplayName: "pi-lab", Enabled: true, LastSeen: 7},
-		{LocalID: 3, Address: "buildbox:8230", Enabled: true},
-		{LocalID: 4, RemoteID: "r-off", Hostname: "disabled", Enabled: false},
-	})
-	if len(got) != 3 {
+func TestRemoteMachineTargetsBindHostsToTheirConfigurationRow(t *testing.T) {
+	fractal := machineTestHost{name: "fractal"}
+	published := func(localID int64) (hostsvc.Host, bool) {
+		if localID == 1 {
+			return fractal, true
+		}
+		return nil, false
+	}
+	got := remoteMachineTargets([]remote.RemoteStatus{
+		{LocalID: 1, RemoteID: "shared", Hostname: "fractal", Enabled: true, LastSeen: 5},
+		// A refused duplicate shares the accepted owner's instance ID but
+		// must not borrow its Host or row key.
+		{LocalID: 2, RemoteID: "shared", Hostname: "clone", Enabled: true, Health: "duplicate-identity"},
+		{LocalID: 3, RemoteID: "r-pi", DisplayName: "pi-lab", Enabled: true, LastSeen: 7},
+		{LocalID: 4, Address: "buildbox:8230", Enabled: true},
+		{LocalID: 5, RemoteID: "r-off", Hostname: "disabled", Enabled: false},
+	}, published)
+	if len(got) != 4 {
 		t.Fatalf("targets = %+v", got)
 	}
-	if got[0].Name != "fractal" || got[0].Host != fractal || got[0].LastSeen != 5 {
+	if got[0].Key != "remote-1" || got[0].Name != "fractal" || got[0].Host != fractal || got[0].LastSeen != 5 {
 		t.Errorf("connected remote = %+v", got[0])
 	}
-	if got[1].Name != "pi-lab" || got[1].Host != nil || got[1].RemoteID != "r-pi" {
-		t.Errorf("offline remote = %+v", got[1])
+	if got[1].Key != "remote-2" || got[1].Name != "clone" || got[1].Host != nil {
+		t.Errorf("duplicate remote = %+v", got[1])
 	}
-	if got[2].Name != "buildbox:8230" || got[2].RemoteID != "remote-3" || got[2].Host != nil {
-		t.Errorf("never-connected remote = %+v", got[2])
+	if got[2].Name != "pi-lab" || got[2].Host != nil || got[2].RemoteID != "r-pi" {
+		t.Errorf("offline remote = %+v", got[2])
+	}
+	if got[3].Name != "buildbox:8230" || got[3].Key != "remote-4" || got[3].Host != nil {
+		t.Errorf("never-connected remote = %+v", got[3])
 	}
 }

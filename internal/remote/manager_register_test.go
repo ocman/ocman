@@ -263,6 +263,15 @@ func TestPublishAdapters_RejectsDuplicateRemoteIdentity(t *testing.T) {
 	if second.platforms != nil || second.host != nil {
 		t.Fatal("rejected remote retained published adapters")
 	}
+	if host, ok := m.PublishedHost(1); !ok || host != firstHost {
+		t.Fatal("accepted remote has no published host")
+	}
+	if host, ok := m.PublishedHost(2); ok || host != nil {
+		t.Fatal("refused duplicate borrowed a published host")
+	}
+	if _, ok := m.PublishedHost(99); ok {
+		t.Fatal("unknown remote has a published host")
+	}
 	// The refused remote is closed and abandoned, so its health is the
 	// only signal the operator gets: it must not read "connected".
 	if got := second.conn.Health(); got != HealthDuplicateID {

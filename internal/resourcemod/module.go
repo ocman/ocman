@@ -18,6 +18,8 @@ type Module struct {
 	Sessions     func(context.Context, string, int, int) ([]sessioncatalog.Session, error)
 	// Machines lists this machine first, then every enabled remote.
 	Machines func(context.Context) []MachineTarget
+
+	machineFailures machineFailures
 }
 
 func (*Module) Name() string { return "resources" }

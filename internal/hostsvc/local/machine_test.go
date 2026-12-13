@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/host"
 	"github.com/shirou/gopsutil/v4/load"
@@ -146,5 +147,54 @@ func TestHostMachineStatsIncludesManagedUsage(t *testing.T) {
 	probe.memory = func(context.Context) (*mem.VirtualMemoryStat, error) { return nil, errors.New("boom") }
 	if _, err := (&Host{machine: machineSampler{probe: probe}}).MachineStats(t.Context()); err == nil {
 		t.Fatal("memory failure hidden")
+	}
+}
+
+func TestMachineSamplerResamplesAStaleBaseline(t *testing.T) {
+	probe, reads, sleeps := fakeMachineProbe([]cpu.TimesStat{
+		{User: 10, Idle: 90},
+		{User: 30, Idle: 170},
+		{User: 1030, Idle: 170}, // long gap: mostly busy on average
+		{User: 1040, Idle: 260}, // fresh pair: +10 busy of +100 = 10%
+	})
+	s := &machineSampler{probe: probe}
+	now := time.Unix(1000, 0)
+	clock := func() time.Time { return now }
+	if _, err := s.read(t.Context(), clock); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(machineBaselineMaxAge + time.Second)
+	stats, err := s.read(t.Context(), clock)
+	if err != nil || stats.CPUPercent != 10 || *sleeps != 2 || *reads != 4 {
+		t.Fatalf("stats=%+v err=%v sleeps=%d reads=%d", stats, err, *sleeps, *reads)
+	}
+}
+
+func TestManagedUsageIsCachedAndNormalised(t *testing.T) {
+	var s machineSampler
+	calls := 0
+	read := func(context.Context) (hostsvc.ResourceSnapshot, error) {
+		calls++
+		return hostsvc.ResourceSnapshot{
+			ResourcePoint: hostsvc.ResourcePoint{CPUPercent: 200, MemoryBytes: 2048},
+			Processes:     []hostsvc.ResourceProcess{{PID: 1}, {PID: 2}},
+		}, nil
+	}
+	start := time.Unix(1000, 0)
+	got := s.managedUsage(t.Context(), start, 8, read)
+	if got == nil || got.CPUPercent != 25 || got.MemoryBytes != 2048 || got.Processes != 2 {
+		t.Fatalf("managed = %+v", got)
+	}
+	if s.managedUsage(t.Context(), start.Add(managedUsageTTL-time.Second), 8, read) != got || calls != 1 {
+		t.Fatalf("process walk repeated within the TTL: calls=%d", calls)
+	}
+	if again := s.managedUsage(t.Context(), start.Add(managedUsageTTL), 0, read); again == got || again.CPUPercent != 100 || calls != 2 {
+		t.Fatalf("expired summary not refreshed or unknown cores not clamped: %+v calls=%d", again, calls)
+	}
+	failing := func(context.Context) (hostsvc.ResourceSnapshot, error) {
+		return hostsvc.ResourceSnapshot{}, errors.New("ps failed")
+	}
+	if s.managedUsage(t.Context(), start.Add(2*managedUsageTTL), 8, failing) != nil {
+		t.Fatal("stale summary survived a failed walk")
 	}
 }

@@ -25,7 +25,8 @@ type MachineStats struct {
 	Managed         *ManagedUsage `json:"managed,omitempty"`
 }
 
-// ManagedUsage summarises ocman's own process tree on a machine.
+// ManagedUsage summarises ocman's own process tree on a machine. CPUPercent
+// is a share of the whole machine (0-100), comparable to MachineStats.CPUPercent.
 type ManagedUsage struct {
 	CPUPercent  float64 `json:"cpuPercent"`
 	MemoryBytes uint64  `json:"memoryBytes"`

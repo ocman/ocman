@@ -63,9 +63,21 @@ type machineSampler struct {
 	sampled  bool
 	at       time.Time
 	stats    hostsvc.MachineStats
+
+	managedMu sync.Mutex
+	managed   *hostsvc.ManagedUsage
+	managedAt time.Time
 }
 
-const machineStatsCacheTTL = 2 * time.Second
+const (
+	machineStatsCacheTTL = 2 * time.Second
+	// A baseline older than this would report a long-window average as
+	// current usage, so the next read samples afresh.
+	machineBaselineMaxAge = 30 * time.Second
+	// Walking every process is far heavier than reading machine counters,
+	// so the ocman share in the hover card refreshes on its own slower clock.
+	managedUsageTTL = 30 * time.Second
+)
 
 // MachineStats reports machine-wide CPU, memory and swap usage together with
 // the share used by ocman's own process tree.
@@ -74,12 +86,29 @@ func (h *Host) MachineStats(ctx context.Context) (hostsvc.MachineStats, error) {
 	if err != nil {
 		return stats, err
 	}
-	if snapshot, err := h.Resources(ctx); err == nil {
-		stats.Managed = &hostsvc.ManagedUsage{
-			CPUPercent: snapshot.CPUPercent, MemoryBytes: snapshot.MemoryBytes, Processes: len(snapshot.Processes),
-		}
-	}
+	stats.Managed = h.machine.managedUsage(ctx, time.Now(), stats.Cores, h.Resources)
 	return stats, nil
+}
+
+// managedUsage summarises ocman's process tree at most once per TTL. CPU is
+// normalised to a share of the whole machine, like MachineStats.CPUPercent,
+// rather than the per-core sum the process viewer shows.
+func (s *machineSampler) managedUsage(ctx context.Context, now time.Time, cores int, read func(context.Context) (hostsvc.ResourceSnapshot, error)) *hostsvc.ManagedUsage {
+	s.managedMu.Lock()
+	defer s.managedMu.Unlock()
+	if !s.managedAt.IsZero() && now.Sub(s.managedAt) < managedUsageTTL {
+		return s.managed
+	}
+	s.managedAt = now
+	snapshot, err := read(ctx)
+	if err != nil {
+		s.managed = nil
+		return nil
+	}
+	s.managed = &hostsvc.ManagedUsage{
+		CPUPercent: min(100, snapshot.CPUPercent/float64(max(1, cores))), MemoryBytes: snapshot.MemoryBytes, Processes: len(snapshot.Processes),
+	}
+	return s.managed
 }
 
 func (s *machineSampler) read(ctx context.Context, now func() time.Time) (hostsvc.MachineStats, error) {
@@ -98,9 +127,9 @@ func (s *machineSampler) read(ctx context.Context, now func() time.Time) (hostsv
 	if err != nil {
 		return hostsvc.MachineStats{}, fmt.Errorf("read CPU times: %w", err)
 	}
-	if !s.sampled {
-		// The first read has no baseline; a short second sample avoids
-		// reporting the average since boot.
+	if !s.sampled || now().Sub(s.at) > machineBaselineMaxAge {
+		// Without a recent baseline, a short second sample avoids reporting
+		// the average since boot or since the last poll long ago.
 		s.previous, s.sampled = times, true
 		probe.sleep(ctx, 250*time.Millisecond)
 		if times, err = probe.cpuTimes(ctx); err != nil {

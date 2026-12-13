@@ -1,5 +1,6 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import { Button } from '../../components/Control';
+import { InlineAlert } from '../../components/InlineAlert';
 import { Tooltip } from '../../components/Tooltip';
 import { formatExactDate, relativeTime } from '../../lib/format';
 import { formatGigabytes, formatUptime, memoryPercent, useMachines, type Machine, type MachineStats } from '../../lib/machines';
@@ -44,7 +45,7 @@ function MachineCard({ machine, stats }: { machine: Machine; stats?: MachineStat
           <dl>
             <Detail label="CPU" value={`${Math.round(stats.cpuPercent)}%${stats.cores ? ` of ${stats.cores} cores` : ''}`} />
             <Detail label="Load" value={stats.load?.map((value) => value.toFixed(2)).join(' · ')} />
-            <Detail label="ocman" value={stats.managed && `${Math.round(stats.managed.cpuPercent)}% · ${stats.managed.processes} processes`} />
+            <Detail label="ocman" value={stats.managed && `${Math.round(stats.managed.cpuPercent)}% of total · ${stats.managed.processes} processes`} />
           </dl>
           <dl>
             <Detail label="Memory" value={`${formatGigabytes(stats.memoryUsed, '')} / ${formatGigabytes(stats.memoryTotal, ' GB')} (${Math.round(memoryPercent(stats))}%)`} />
@@ -96,23 +97,42 @@ function MachineRow({ machine, onToggle, pressed, hintId }: { machine: Machine; 
  * memory bars. Clicking anywhere in the section shows or hides offline
  * machines; the choice persists.
  */
-export function SidebarMachines() {
-  const { data } = useMachines();
+export function SidebarMachines({ visible = true }: { visible?: boolean }) {
+  const { data, isError, isFetching, refetch } = useMachines(visible);
   const showOffline = useUiStore((s) => s.showOfflineMachines);
-  const toggle = useUiStore((s) => s.toggleOfflineMachines);
+  const toggleOffline = useUiStore((s) => s.toggleOfflineMachines);
+  const disclosure = useRef<HTMLButtonElement>(null);
   const hintId = useId();
-  if (!data?.length) return null;
+  const retry = () => { void refetch(); };
+  if (!data) {
+    return isError ? (
+      <section className="sidebar-machines" aria-label="Machines" data-testid="sidebar-machines">
+        <InlineAlert compact onRetry={retry} retrying={isFetching}>Machine usage unavailable</InlineAlert>
+      </section>
+    ) : null;
+  }
+  if (!data.length) return null;
   const offline = data.filter((machine) => !machine.online).length;
   const rows = showOffline ? data : data.filter((machine) => machine.online);
+  const toggle = (removing: boolean) => {
+    // Hiding offline rows unmounts the focused one; keep focus in the footer.
+    if (removing && offline > 0) disclosure.current?.focus();
+    toggleOffline();
+  };
   return (
     <section className="sidebar-machines" aria-label="Machines" data-testid="sidebar-machines">
+      {isError && (
+        <InlineAlert compact tone="warning" onRetry={retry} retrying={isFetching}>Machine usage may be out of date</InlineAlert>
+      )}
       <span id={hintId} hidden>{showOffline ? 'Activate to hide offline machines' : 'Activate to show offline machines'}</span>
       {rows.map((machine) => (
-        <MachineRow key={machine.remoteId} machine={machine} onToggle={toggle} pressed={showOffline} hintId={hintId} />
+        <MachineRow key={machine.key} machine={machine} pressed={showOffline} hintId={hintId}
+          onToggle={() => toggle(showOffline && !machine.online)} />
       ))}
-      {!showOffline && offline > 0 && (
-        <Button type="button" variant="ghost" size="small" className="sidebar-machines-more" aria-pressed={false} onClick={toggle}>
-          +{offline} offline
+      {offline > 0 && (
+        <Button ref={disclosure} type="button" variant="ghost" size="small" className="sidebar-machines-more"
+          aria-expanded={showOffline} onClick={() => toggle(false)}>
+          {showOffline ? 'Hide offline' : `+${offline} offline`}
         </Button>
       )}
     </section>

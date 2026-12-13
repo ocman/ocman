@@ -21,6 +21,10 @@ import { hello, partUpserted, textDelta } from '../../../test/oce';
 import type { OceEvent } from '../../../lib/conversation/events';
 
 // Pass-through spy: the real patch still runs, calls are recorded.
+// The machines footer polls its own endpoint; its Retry would collide with the
+// conversation retry assertions below.
+vi.mock('../SidebarMachines', () => ({ SidebarMachines: () => null }));
+
 vi.mock('../../../lib/sessionsCache', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../lib/sessionsCache')>();
   return { ...actual, patchSessionLists: vi.fn(actual.patchSessionLists) };

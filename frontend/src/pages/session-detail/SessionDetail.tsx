@@ -749,6 +749,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
         />
         {mountSidebar && <div className="session-sidebar-region" hidden={phone && mobilePanel !== 'sidebar'}><PerfProfiler id="SessionSidebar">
         <SessionSidebar
+          visible={!phone || mobilePanel === 'sidebar'}
           activeId={id}
           activePlatform={searchParams.get('platform') || (session?.id === id ? session?.platform : undefined)}
           sidebarWidth={sidebarWidth}
