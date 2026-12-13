@@ -171,12 +171,13 @@ it.each([
   expect(container.querySelector('.oc-msg-system')?.classList.contains('oc-msg-tools')).toBe(name !== 'subagent');
 });
 
-it.each([true, false])('distinguishes restart instructions by source, synthetic=%s', (synthetic) => {
+it.each(['message', 'part', 'user'])('distinguishes restart instructions by source: %s', (source) => {
+  const synthetic = source !== 'user';
   threadState.renderUser = true;
   const text = 'The server restarted while you were working. Continue from where you left off without repeating completed work.';
   const [converted] = createConvertMessages()([
-    { id: message.id, sessionId: 's1', timeCreated: 1000, data: { role: 'user' } },
-  ], [{ id: 'p', messageId: message.id, sessionId: 's1', timeCreated: 1000, data: { type: 'text', text, synthetic } }]);
+    { id: message.id, sessionId: 's1', timeCreated: 1000, data: { role: 'user', synthetic: source === 'message' } },
+  ], [{ id: 'p', messageId: message.id, sessionId: 's1', timeCreated: 1000, data: { type: 'text', text, synthetic: source === 'part' } }]);
   message.metadata.custom = converted.metadata?.custom ?? {};
   message.content = [{ type: 'text', text }];
   const { container } = render(<AssistantThread />);

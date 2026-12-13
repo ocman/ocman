@@ -109,9 +109,9 @@
 .oc-thread-viewport > .oc-msg:first-of-type {
   margin-top: 16px;
 }
-.oc-system-note {
-  color: var(--text-dim);
-  font-size: 0.9em;
+.oc-msg-body.oc-system-note {
+  color: color-mix(in srgb, var(--text) 60%, var(--text-dim));
+  font-size: 12px;
   line-height: 1.5;
 }
 
