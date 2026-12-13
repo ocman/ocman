@@ -28,13 +28,26 @@ func TestCapPruneKeepsLeaseFlushingAcknowledgedFrame(t *testing.T) {
 	idle := s.seq
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
 	w := &steppedWriter{header: http.Header{}, writing: make(chan []byte), release: make(chan struct{}), stop: ctx.Done()}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/events?after=%d&lease=%s", snapshot.Cursor, snapshot.Lease), nil).WithContext(ctx))
 	}()
+	// Stop and join the handler before fixture cleanup restores retainLimit.
+	defer func() {
+		cancel()
+		<-done
+	}()
+	// release lets the pending write finish; false means the request ended.
+	release := func() bool {
+		select {
+		case w.release <- struct{}{}:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
 	frame := func() []byte {
 		t.Helper()
 		select {
@@ -47,7 +60,9 @@ func TestCapPruneKeepsLeaseFlushingAcknowledgedFrame(t *testing.T) {
 	}
 	for range 2 { // busy and part flush normally
 		frame()
-		w.release <- struct{}{}
+		if !release() {
+			t.Fatal("stream ended before its frame was released")
+		}
 	}
 	if b := frame(); !bytes.Contains(b, fmt.Appendf(nil, "id: %d\n", idle)) {
 		t.Fatalf("third frame %q, want the idle event", b)
@@ -57,7 +72,10 @@ func TestCapPruneKeepsLeaseFlushingAcknowledgedFrame(t *testing.T) {
 	var once sync.Once
 	evictProgressTestHook = func() {
 		once.Do(func() {
-			w.release <- struct{}{}
+			if !release() {
+				t.Error("stream ended before the idle frame was released")
+				return
+			}
 			deadline := time.Now().Add(3 * time.Second)
 			for s.leases[snapshot.Lease].inFlight.Load() != 0 { // s.mu is held by the pruner
 				if time.Now().After(deadline) {
@@ -83,9 +101,9 @@ func TestCapPruneKeepsLeaseFlushingAcknowledgedFrame(t *testing.T) {
 	if b := frame(); !bytes.Contains(b, fmt.Appendf(nil, "id: %d\n", s.seq)) {
 		t.Fatalf("next frame %q, want sequence %d", b, s.seq)
 	}
-	w.release <- struct{}{}
-	cancel()
-	<-done
+	if !release() {
+		t.Fatal("stream ended before the next frame was released")
+	}
 }
 
 // steppedWriter is an SSE client that releases each event write on demand.
