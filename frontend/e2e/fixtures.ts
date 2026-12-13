@@ -84,6 +84,9 @@ export async function installDefaultRoutes(page: Page, factoryBeta = false) {
   );
   await mockDraftRoutes(page);
   await page.route('/api/keybindings', (route) => route.fulfill({ json: defaultKeybindings }));
+  // Every backend serves machine usage; an empty list keeps the sidebar footer
+  // (and its unavailable alert) out of specs that do not exercise it.
+  await page.route('/api/machines', (route) => route.fulfill({ json: [] }));
 
   const zeroUsage = { tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, cost: 0, estCost: 0 };
   await page.route(/\/api\/factory\/epics(\?|$)/, (route) => route.fulfill({ json: [] }));
