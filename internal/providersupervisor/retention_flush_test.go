@@ -29,7 +29,7 @@ func TestCapPruneKeepsLeaseFlushingAcknowledgedFrame(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	w := &steppedWriter{header: http.Header{}, writing: make(chan []byte), release: make(chan struct{})}
+	w := &steppedWriter{header: http.Header{}, writing: make(chan []byte), release: make(chan struct{}), stop: ctx.Done()}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -89,10 +89,13 @@ func TestCapPruneKeepsLeaseFlushingAcknowledgedFrame(t *testing.T) {
 }
 
 // steppedWriter is an SSE client that releases each event write on demand.
+// Closing stop fails any pending write, so a failed assertion cannot leave the
+// SSE handler blocked in Write.
 type steppedWriter struct {
 	header  http.Header
 	writing chan []byte
 	release chan struct{}
+	stop    <-chan struct{}
 }
 
 func (w *steppedWriter) Header() http.Header { return w.header }
@@ -102,7 +105,15 @@ func (w *steppedWriter) Write(b []byte) (int, error) {
 	if bytes.HasPrefix(b, []byte(": ")) {
 		return len(b), nil
 	}
-	w.writing <- append([]byte(nil), b...)
-	<-w.release
-	return len(b), nil
+	select {
+	case w.writing <- append([]byte(nil), b...):
+	case <-w.stop:
+		return 0, context.Canceled
+	}
+	select {
+	case <-w.release:
+		return len(b), nil
+	case <-w.stop:
+		return 0, context.Canceled
+	}
 }
