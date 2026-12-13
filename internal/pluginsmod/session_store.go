@@ -138,7 +138,22 @@ func (d *Store) pluginSessionPlatform(ctx context.Context, pluginID, sessionID s
 // ListPluginSessionSessions returns the durable session identities that may owe
 // a completed turn after an event edge was missed or the host restarted.
 func (d *Store) ListPluginSessionSessions(ctx context.Context) ([]PluginSessionCompletion, error) {
-	rows, err := d.db.QueryContext(ctx, `SELECT DISTINCT platform_id,session_id,plugin_id FROM plugin_session`)
+	return d.listPluginSessionSessions(ctx, `SELECT DISTINCT platform_id,session_id,plugin_id FROM plugin_session`)
+}
+
+// ListRecentPluginSessionSessions narrows ListPluginSessionSessions to
+// sessions linked, or given a receipt, at or after since: the sessions still
+// likely to take another turn. Older sessions wait for the next full sweep.
+func (d *Store) ListRecentPluginSessionSessions(ctx context.Context, since time.Time) ([]PluginSessionCompletion, error) {
+	return d.listPluginSessionSessions(ctx, `SELECT platform_id,session_id,plugin_id FROM plugin_session s
+		WHERE s.created_at>=?1 OR EXISTS (
+			SELECT 1 FROM plugin_session_outbox o
+			WHERE o.plugin_id=s.plugin_id AND o.platform_id=s.platform_id AND o.session_id=s.session_id
+			  AND o.updated_at>=?1)`, since.UnixMilli())
+}
+
+func (d *Store) listPluginSessionSessions(ctx context.Context, query string, args ...any) ([]PluginSessionCompletion, error) {
+	rows, err := d.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, state.ErrPluginState
 	}
@@ -333,22 +348,37 @@ func (d *Store) PluginSessionBacklogFull(ctx context.Context, pluginID string) e
 	return nil
 }
 
-// PrunePluginSessionOutbox drops delivered receipts past their retention, but
-// only once a later turn has superseded them, so the latest turn's receipt
-// always survives reconciliation.
-func (d *Store) PrunePluginSessionOutbox(ctx context.Context) error {
+// pruneSessionOutboxSQL deletes superseded delivered receipts. The correlated
+// lookup must use plugin_session_outbox_session: without it SQLite probes the
+// (plugin_id, operation_id) index and scans every row of the plugin per row.
+var pruneSessionOutboxSQL = func() string {
 	const turn = `substr(%[1]s.operation_id, length(rtrim(%[1]s.operation_id, replace(%[1]s.operation_id, ':', ''))) + 1)`
-	_, err := d.db.ExecContext(ctx, `DELETE FROM plugin_session_outbox
+	return `DELETE FROM plugin_session_outbox
 		WHERE status='done' AND updated_at<? AND EXISTS (
 			SELECT 1 FROM plugin_session_outbox n
 			WHERE n.plugin_id=plugin_session_outbox.plugin_id
 			  AND n.platform_id=plugin_session_outbox.platform_id
 			  AND n.session_id=plugin_session_outbox.session_id
 			  AND n.id>plugin_session_outbox.id
-			  AND `+fmt.Sprintf(turn, "n")+` <> `+fmt.Sprintf(turn, "plugin_session_outbox")+`)`,
-		time.Now().Add(-sessionDoneRetention).UnixMilli())
+			  AND ` + fmt.Sprintf(turn, "n") + ` <> ` + fmt.Sprintf(turn, "plugin_session_outbox") + `)`
+}()
+
+// PrunePluginSessionOutbox drops delivered receipts past their retention, but
+// only once a later turn has superseded them, so the latest turn's receipt
+// always survives reconciliation.
+func (d *Store) PrunePluginSessionOutbox(ctx context.Context) error {
+	_, err := d.db.ExecContext(ctx, pruneSessionOutboxSQL, time.Now().Add(-sessionDoneRetention).UnixMilli())
 	if err != nil {
 		return state.ErrPluginState
 	}
 	return nil
+}
+
+// migratePluginSessionOutboxSessionIndex orders each session's receipts by
+// id regardless of status, for the prune's superseding-turn lookup and the
+// reconciliation sweep's recent-receipt lookup.
+func migratePluginSessionOutboxSessionIndex(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS plugin_session_outbox_session
+		ON plugin_session_outbox(plugin_id, platform_id, session_id, id)`)
+	return err
 }

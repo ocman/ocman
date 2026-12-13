@@ -234,13 +234,37 @@ func (m *Module) deliverSessionCompletion(ctx context.Context, completion Plugin
 	return true
 }
 
-// ReconcileSessionCompletions records every linked session's completed turn
-// that has no receipt yet.
+const (
+	// recentSessionWindow bounds the frequent sweep to sessions linked or
+	// given a receipt this recently.
+	recentSessionWindow = 24 * time.Hour
+	// fullSessionSweepInterval caps how long a missed idle edge on an older
+	// session waits for recovery. The first sweep after start is always full.
+	fullSessionSweepInterval = 6 * time.Hour
+)
+
+// ReconcileSessionCompletions records linked sessions' completed turns that
+// have no receipt yet. It checks every linked session on the first sweep and
+// every fullSessionSweepInterval, and otherwise only recent sessions: each
+// check reads the session's lifecycle, and checking thousands of settled
+// sessions every few minutes was most of the module's idle CPU.
 func (m *Module) ReconcileSessionCompletions(ctx context.Context) {
 	if m.store == nil {
 		return
 	}
-	sessions, err := m.plugins.ListPluginSessionSessions(ctx)
+	m.sessionSweepMu.Lock()
+	defer m.sessionSweepMu.Unlock()
+	now := time.Now()
+	var sessions []PluginSessionCompletion
+	var err error
+	if m.lastFullSessionSweep.IsZero() || now.Sub(m.lastFullSessionSweep) >= fullSessionSweepInterval {
+		sessions, err = m.plugins.ListPluginSessionSessions(ctx)
+		if err == nil {
+			m.lastFullSessionSweep = now
+		}
+	} else {
+		sessions, err = m.plugins.ListRecentPluginSessionSessions(ctx, now.Add(-recentSessionWindow))
+	}
 	if err != nil {
 		log.WithError(err).Warn("listing plugin sessions for completion reconciliation")
 		return
