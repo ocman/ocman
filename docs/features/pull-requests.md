@@ -33,8 +33,10 @@ platform, owning machine, repository and PR number. Launching a session or
 worktree from a PR also saves its link. Multiple PRs can be linked to one session.
 
 Hover or focus a session row in the sidebar to preview its linked PRs. The
-preview shows saved statuses first, then checks the forge for up to four visible PRs.
-If the check fails, the last known statuses stay visible. Select a PR title to
+preview shows links immediately and checks the forge for up to four visible PRs.
+The preview and linked PR panel share status for the same PR on the same host
+and machine. Until the first response, a new link has no status badge.
+If the check fails, the preview marks saved statuses as last known. Select a PR title to
 open it on the forge in a new tab.
 
 Use the session icon just left of the PR timestamp, beside the forge link, to

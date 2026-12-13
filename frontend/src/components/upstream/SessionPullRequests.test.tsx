@@ -17,7 +17,7 @@ const upstream = { remote: 'origin', host: 'github.com', type: 'github' as const
 const link: PRLink = { platform: 'r-box:opencode', sessionId: 's1', remoteId: 'box', directory: '/repo', remote: upstream, number: 42, watching: false, pr: { number: 42, title: 'Improve authentication', body: '', author: 'dries', status: 'open', url: 'https://github.com/team/repo/pull/42', branch: 'feature', updatedAt: '', host: 'github.com', repo: 'team/repo', labels: [], assignees: [], requestedReviewers: [], crossFork: false } };
 function mount() { return render(<MemoryRouter><ConfirmContext.Provider value={confirm}><SessionPullRequests sessionId="s1" platform="r-box:opencode" /></ConfirmContext.Provider></MemoryRouter>); }
 function refreshView(refreshVersion: number, onLinksLoaded?: (links: PRLink[]) => void) { return <MemoryRouter><ConfirmContext.Provider value={confirm}><SessionPullRequests sessionId="s1" platform={link.platform} refreshVersion={refreshVersion} onLinksLoaded={onLinksLoaded} /></ConfirmContext.Provider></MemoryRouter>; }
-beforeEach(() => { vi.resetAllMocks(); vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link] }); vi.mocked(prWorkflowApi.metadata).mockImplementation(() => new Promise(() => {})); vi.mocked(prWorkflowApi.change).mockResolvedValue(link); vi.mocked(prWorkflowApi.feedback).mockResolvedValue({ prompt: 'Investigate the failed tests. Do not merge.' }); confirm.mockResolvedValue(true); });
+beforeEach(() => { vi.resetAllMocks(); vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link] }); vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [link] }); vi.mocked(prWorkflowApi.change).mockResolvedValue(link); vi.mocked(prWorkflowApi.feedback).mockResolvedValue({ prompt: 'Investigate the failed tests. Do not merge.' }); confirm.mockResolvedValue(true); });
 
 describe('SessionPullRequests', () => {
   beforeEach(() => { vi.mocked(usePRChecks).mockReturnValue({ state: 'unknown', checks: [], loaded: true, loading: false, error: false }); });
@@ -55,6 +55,7 @@ describe('SessionPullRequests', () => {
     mount();
     expect(await screen.findByRole('link', { name: '#42 Improve authentication' })).toBeVisible();
     expect(prWorkflowApi.metadata).toHaveBeenCalled();
+    expect(screen.queryByRole('img', { name: /PR status:/ })).toBeNull();
     await act(async () => finish({ pullRequests: [{ ...link, pr: { ...link.pr, status: 'merged' } }] }));
     expect(screen.getByRole('button', { name: 'Merged PRs (1)' })).toBeVisible();
   });
@@ -69,6 +70,7 @@ describe('SessionPullRequests', () => {
     rerender(refreshView(1));
     await act(async () => finishSaved({ pullRequests: [link] }));
     expect(screen.getByRole('link', { name: '#42 Improve authentication' })).toBeVisible();
+    expect(screen.queryByRole('img', { name: /PR status:/ })).toBeNull();
     await act(async () => finishRefresh({ pullRequests: [{ ...link, pr: { ...link.pr, status: 'merged' } }] }));
     expect(screen.getByRole('button', { name: 'Merged PRs (1)' })).toBeVisible();
   });
@@ -102,6 +104,7 @@ describe('SessionPullRequests', () => {
     const merged = { ...link, pr: { ...link.pr, status: 'merged' as const } };
     vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link, second] });
     vi.mocked(prWorkflowApi.metadata).mockResolvedValueOnce({ pullRequests: [merged, second] });
+    vi.mocked(prWorkflowApi.metadata).mockReturnValue(new Promise(() => {}));
     mount();
     await screen.findByRole('button', { name: 'Merged PRs (1)' });
     vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link, { ...second, watching: true }] });
@@ -151,6 +154,7 @@ describe('SessionPullRequests', () => {
     vi.mocked(usePRChecks).mockReturnValue({ state: 'success', checks: [], loaded: true, loading: false, error: false });
     const ready = { ...link, pr: { ...link.pr, mergeable: true, headSha: 'abc' } };
     vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [ready] });
+    vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [ready] });
     return ready;
   }
   it('confirms merging with the forge default and refreshes the linked status', async () => {
@@ -174,6 +178,7 @@ describe('SessionPullRequests', () => {
   it('counts merged links and allows unlinking them from an expanded drawer', async () => {
     const merged = { ...link, pr: { ...link.pr, status: 'merged' as const } };
     vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [merged, { ...merged, number: 43, pr: { ...merged.pr, number: 43 } }] });
+    vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [merged, { ...merged, number: 43, pr: { ...merged.pr, number: 43 } }] });
     mount();
     fireEvent.click(await screen.findByRole('button', { name: 'Merged PRs (2)' }));
     const drawer = screen.getByRole('region', { name: 'Merged PRs' });

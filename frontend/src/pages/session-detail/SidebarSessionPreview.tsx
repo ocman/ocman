@@ -11,6 +11,7 @@ import { usePlatformName } from '../../lib/useCapabilities';
 import { ModelLabel } from '../../components/ModelLogo';
 import { prSnapshotMessage, prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
 import { useLinkedPRChecks } from '../../lib/useLinkedPRChecks';
+import { beginLinkedPRRead, useLinkedPRState } from '../../lib/linkedPRState';
 import './SidebarSessionPreview.css';
 
 const PREVIEW_DELAY_MS = 350;
@@ -74,16 +75,16 @@ function PreviewPRTitle({ number, pr }: PRLink) {
   return <a className="session-preview-pr-title" href={pr.url} target="_blank" rel="noopener noreferrer">{title}</a>;
 }
 
-function PreviewPRRow({ link, current }: { link: PRLink; current: boolean }) {
+function PreviewPRRow({ link, current, pending }: { link: PRLink; current: boolean; pending: boolean }) {
   const checks = useLinkedPRChecks(link, current);
   const unverified = !current ? 'status' : checks.error || checks.rateLimited ? 'checks' : undefined;
   return <li>
     <PreviewPRTitle {...link} />
-    <span className="session-preview-pr-status">
+    {!pending && <span className="session-preview-pr-status">
       <PRStatusBadge status={link.pr.status} ci={!unverified && checks.loaded ? checks.state : undefined}
         checks={unverified ? undefined : checks.checks} mergeable={current ? link.pr.mergeable : undefined}
         unverified={unverified} showLabel showCheckLabel />
-    </span>
+    </span>}
   </li>;
 }
 
@@ -99,10 +100,13 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
   const links = saved.data?.pullRequests ?? [];
   const snapshotStatus = saved.isSuccess ? saved.data.snapshotStatus : undefined;
   const visible = links.slice(0, MAX_PREVIEW_PRS);
+  const shared = useLinkedPRState(visible.map(link => ({ ...link, sessionId: id, platform })));
   const metadata = useQuery({
     queryKey: ['sidebar-session-preview-pr-metadata', platform, id, visible.map(prKey)],
     queryFn: async ({ signal }) => {
+      const publish = beginLinkedPRRead(queryClient);
       const result = await prWorkflowApi.metadata(id, platform, signal, MAX_PREVIEW_PRS, true);
+      if (!signal.aborted && !result.snapshotStatus) publish(result.pullRequests);
       // Metadata can discover a reconnect even when saved membership is still
       // fresh in the browser cache. Re-read membership; it alone drives retries.
       if (result.snapshotStatus && !signal.aborted) {
@@ -119,9 +123,7 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
 
   // React Query retains the previous head during revalidation.
   const verified = metadata.isSuccess && metadata.isFetchedAfterMount && metadata.fetchStatus === 'idle' && !metadata.data.snapshotStatus;
-  const latest = new Map((verified ? metadata.data.pullRequests : [])
-    .filter(link => !link.metadataUnavailable).map(link => [prKey(link), link]));
-  const lastKnown = visible.some(link => !latest.has(prKey(link)));
+  const lastKnown = !verified || shared.some(link => !link);
   const outdated = saved.isError || metadata.isError || (verified && lastKnown);
 
   return <div className="session-preview-prs">
@@ -130,10 +132,10 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
     {snapshotStatus && <div role="status">{prSnapshotMessage[snapshotStatus]}</div>}
     {outdated && <div>{links.length ? 'Pull request status may be outdated.' : 'Pull requests unavailable.'}</div>}
     {links.length > 0 && <ul>
-      {visible.map(savedLink => {
+      {visible.map((savedLink, index) => {
         const key = prKey(savedLink);
-        const link = latest.get(key);
-        return <PreviewPRRow key={key} link={link ?? savedLink} current={!!link} />;
+        const link = shared[index];
+        return <PreviewPRRow key={key} link={link ?? savedLink} current={!!link && verified} pending={!link && metadata.isFetching} />;
       })}
       {links.length > MAX_PREVIEW_PRS && <li>+{links.length - MAX_PREVIEW_PRS} more in the session</li>}
     </ul>}
