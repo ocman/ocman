@@ -74,6 +74,10 @@ sequenceDiagram
 
 - ocman running on each machine you want to manage. The same version is
   safest; a protocol-version handshake flags incompatible builds.
+  During an upgrade, updated remotes omit unlinked private plugin workspaces
+  from the inventory they send to older hubs. Updated hubs request those rows
+  to count saved merges without listing the workspaces as separate projects.
+  Older remotes may still show plugin workspaces until you upgrade them.
 - Network reachability from the hub to each remote's gRPC port. ocman does
   not manage networking, so use direct reachability, a VPN, or a trusted
   overlay such as Tailscale or WireGuard.

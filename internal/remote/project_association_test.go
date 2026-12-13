@@ -4,8 +4,37 @@ import (
 	"context"
 	"testing"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/platforms"
 )
+
+type pluginInventoryHost struct{ localStubHost }
+
+func (pluginInventoryHost) Projects(context.Context) ([]db.ProjectStats, error) {
+	return []db.ProjectStats{
+		{Directory: "/repo"},
+		{Directory: "/linked", PrivatePlugin: true, AssociatedDirectory: "/repo"},
+		{Directory: "/private", PrivatePlugin: true, SessionCount: 3},
+	}, nil
+}
+
+func TestProjectsRequiresOptInForPrivateInventory(t *testing.T) {
+	conn := connectWorkOwner(t, NewServer(platforms.NewRegistry(), pluginInventoryHost{}, "owner", "test"))
+	if _, err := hostCall[[]ProjectIdentity](t.Context(), conn, "Projects", "invalid"); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("malformed inventory options: %v", err)
+	}
+	legacy, err := hostCall[[]ProjectIdentity](t.Context(), conn, "Projects", nil)
+	if err != nil || len(legacy) != 2 || legacy[0].Dir != "/repo" || legacy[1].AssociatedDirectory != "/repo" {
+		t.Fatalf("legacy inventory: %+v, %v", legacy, err)
+	}
+	current, err := (&remoteHost{conn: conn}).Projects(t.Context())
+	if err != nil || len(current) != 3 || !current[2].PrivatePlugin || current[2].Directory != "/private" || current[2].SessionCount != 3 {
+		t.Fatalf("merge-aware inventory: %+v, %v", current, err)
+	}
+}
 
 func TestAssociatedSourceSkipsGitDiscoveryAndClearsInheritedRemotes(t *testing.T) {
 	previous := projectUpstreamsCache

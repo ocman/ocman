@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"sync"
 
 	"github.com/ocman/ocman/internal/hostsvc"
@@ -233,10 +234,26 @@ func (c *streamTermConn) Write(p []byte) error {
 	return c.stream.Send(&pb.TermServerMsg{Data: chunk})
 }
 func (c *streamTermConn) Close() error { return nil }
-func (s *Server) Projects(ctx context.Context, _ *pb.CallReq) (*pb.JsonResp, error) {
+
+type projectsRequest struct {
+	IncludePrivatePluginSources bool `json:"includePrivatePluginSources"`
+}
+
+func (s *Server) Projects(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
+	var opts projectsRequest
+	if err := unmarshalJSON(req.GetPayload(), &opts); err != nil {
+		return nil, status.Error(codes.InvalidArgument, "invalid project inventory request")
+	}
 	projects, err := s.host.Projects(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return jsonResp(projectIdentities(projects), nil)
+	rows := projectIdentities(projects)
+	// Older hubs ignore the private marker and would list these as projects.
+	if !opts.IncludePrivatePluginSources {
+		rows = slices.DeleteFunc(rows, func(p ProjectIdentity) bool {
+			return p.PrivatePlugin && p.AssociatedDirectory == ""
+		})
+	}
+	return jsonResp(rows, nil)
 }

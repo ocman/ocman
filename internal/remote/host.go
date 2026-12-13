@@ -283,7 +283,7 @@ func (h *remoteHost) TermAttach(ctx context.Context, req hostsvc.TermAttachReque
 // ProjectIdentities fetches the remote's project inventory directly (used
 // by the Manager's inventory cache, Phase 8).
 func (h *remoteHost) ProjectIdentities(ctx context.Context) ([]ProjectIdentity, error) {
-	return hostCall[[]ProjectIdentity](ctx, h.conn, "Projects", nil)
+	return hostCall[[]ProjectIdentity](ctx, h.conn, "Projects", projectsRequest{IncludePrivatePluginSources: true})
 }
 
 func (h *remoteHost) CreateOneOffDirectory(ctx context.Context) (string, error) {
