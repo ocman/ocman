@@ -93,9 +93,11 @@ func attachConfiguring(t *testing.T, a *Adapter, nativeID string) sessioncatalog
 	return row
 }
 
-// A creation abandoned while configuring deferred every catch-up forever, so
-// a feed source re-read its whole inventory every 30 seconds.
-func TestHistoryInventoryResolvesAbandonedConfiguringCreation(t *testing.T) {
+// A creation stuck configuring deferred every catch-up forever, so a feed
+// source re-read its whole inventory every 30 seconds. After a day it stops
+// deferring the inventory but stays configuring, so the original request key
+// can still recover the native session it created.
+func TestHistoryInventoryStopsDeferringStaleConfiguringCreation(t *testing.T) {
 	a, p := historyFixture(t)
 	row := attachConfiguring(t, a, "hidden-child")
 	p.entries = []db.HistoryEntry{{ID: "hidden-child", Version: "v"}}
@@ -107,57 +109,85 @@ func TestHistoryInventoryResolvesAbandonedConfiguringCreation(t *testing.T) {
 		t.Fatalf("recent configuring creation: %+v %v", entries, err)
 	}
 
-	a.now = func() time.Time { return time.Now().Add(configuringAbandonedAfter + time.Minute) }
+	a.now = func() time.Time { return time.Now().Add(configuringStaleAfter + time.Minute) }
 	entries, err = a.HistoryInventory(t.Context())
 	if err != nil || len(entries) != 0 {
-		t.Fatalf("abandoned configuring creation still blocks the inventory: %+v %v", entries, err)
-	}
-	failed, err := a.store.Get(t.Context(), row.ID)
-	if err != nil || failed.CreationState != sessioncatalog.CreationFailed || failed.NativeID != "hidden-child" {
-		t.Fatalf("abandoned creation not recorded as failed with its binding: %+v %v", failed, err)
+		t.Fatalf("stale configuring creation still blocks the inventory: %+v %v", entries, err)
 	}
 	sequences, err := a.HistorySequences(t.Context())
 	if err != nil || len(sequences) != 0 {
-		t.Fatalf("failed creation in sequences: %+v %v", sequences, err)
+		t.Fatalf("stale configuring creation in sequences: %+v %v", sequences, err)
 	}
-	if seq, found, err := a.HistorySequence(t.Context(), row.ID); err != nil || found || seq != 0 {
-		t.Fatalf("failed creation sequence: %d %v %v", seq, found, err)
+	kept, err := a.store.Get(t.Context(), row.ID)
+	if err != nil || kept.CreationState != sessioncatalog.Configuring || kept.NativeID != "hidden-child" {
+		t.Fatalf("history changed the creation outcome: %+v %v", kept, err)
 	}
 }
 
-// The creator may complete or fail the binding between the inventory's
-// lookup and the abandonment; the settled state wins over the stale row.
-func TestAbandonedConfiguringCreationYieldsToConcurrentTransition(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		settle func(*Adapter, sessioncatalog.Session) error
-		want   sessioncatalog.CreationState
-	}{
-		{name: "completed", want: sessioncatalog.Ready, settle: func(a *Adapter, row sessioncatalog.Session) error {
-			_, err := a.store.Bind(t.Context(), row.ID, a.binding(row.NativeID))
-			return err
-		}},
-		{name: "failed", want: sessioncatalog.CreationFailed, settle: func(a *Adapter, row sessioncatalog.Session) error {
-			_, err := a.store.Fail(t.Context(), row.ID, "disposed")
-			return err
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			a, _ := historyFixture(t)
-			stale := attachConfiguring(t, a, "hidden-child")
-			if err := tc.settle(a, stale); err != nil {
-				t.Fatal(err)
-			}
-			a.now = func() time.Time { return time.Now().Add(configuringAbandonedAfter + time.Minute) }
-			row, err := a.settledHistoryIdentity(t.Context(), stale)
-			if err != nil || row.CreationState != tc.want {
-				t.Fatalf("settled %+v %v, want %s", row, err, tc.want)
-			}
-		})
+type plannedHistoryNative struct{ *plannedNative }
+
+func (p plannedHistoryNative) HistoryInventory(context.Context) ([]db.HistoryEntry, error) {
+	entries := make([]db.HistoryEntry, 0, len(p.rows))
+	for _, row := range p.rows {
+		entries = append(entries, db.HistoryEntry{ID: row.ID, Version: "v"})
 	}
+	return entries, nil
+}
+
+func (p plannedHistoryNative) HistorySnapshot(_ context.Context, id string) (*db.HistorySnapshot, error) {
+	return &db.HistorySnapshot{Session: db.Session{ID: id, Directory: "/repo"}, Messages: []db.Message{}, Parts: []db.Part{}}, nil
+}
+
+// OpenCode can commit a planned creation whose response is lost. A catch-up
+// a day later must leave the same-key retry able to finish that session.
+func TestStaleCatchUpPreservesSameKeyCreationRecovery(t *testing.T) {
+	a, native, _ := fixture(t)
+	p := &plannedNative{nativePlatform: native, loseResponse: true}
+	native.rows = nil
+	a.native = plannedHistoryNative{p}
+	req := platforms.CreateSessionRequest{Directory: "/repo", Creation: &platforms.CreationIdentity{Origin: "user", RequestKey: "lost-response"}}
+	if _, err := a.CreateSession(t.Context(), req); err == nil {
+		t.Fatal("lost create response reported success")
+	}
+
+	a.now = func() time.Time { return time.Now().Add(configuringStaleAfter + time.Minute) }
+	if entries, err := a.HistoryInventory(t.Context()); err != nil || len(entries) != 0 {
+		t.Fatalf("delayed catch-up: %+v %v", entries, err)
+	}
+
+	p.loseResponse = false
+	recovered, err := a.CreateSession(t.Context(), req)
+	if err != nil || recovered.Replayed || p.creates != 1 {
+		t.Fatalf("same-key recovery after catch-up: %+v creates=%d %v", recovered, p.creates, err)
+	}
+	if err := a.CommitCreation(t.Context(), recovered.ID); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := a.HistoryInventory(t.Context())
+	if err != nil || len(entries) != 1 || entries[0].ID != recovered.ID {
+		t.Fatalf("recovered session missing from history: %+v %v", entries, err)
+	}
+}
+
+func TestSettledHistoryIdentityHidesOnlySettledOrStaleRows(t *testing.T) {
 	a, _ := historyFixture(t)
-	if _, err := a.settledHistoryIdentity(t.Context(), sessioncatalog.Session{CreationState: sessioncatalog.Creating}); !errors.Is(err, sessioncatalog.ErrCreating) {
-		t.Fatalf("creating identity: %v", err)
+	now := time.Now()
+	a.now = func() time.Time { return now }
+	for _, tc := range []struct {
+		row    sessioncatalog.Session
+		defers bool
+		hidden bool
+	}{
+		{row: sessioncatalog.Session{CreationState: sessioncatalog.Ready}},
+		{row: sessioncatalog.Session{CreationState: sessioncatalog.Creating, UpdatedAt: now.Add(-48 * time.Hour).UnixMilli()}, defers: true},
+		{row: sessioncatalog.Session{CreationState: sessioncatalog.Configuring, UpdatedAt: now.UnixMilli()}, defers: true},
+		{row: sessioncatalog.Session{CreationState: sessioncatalog.Configuring, UpdatedAt: now.Add(-configuringStaleAfter).UnixMilli()}, hidden: true},
+		{row: sessioncatalog.Session{CreationState: sessioncatalog.CreationFailed}, hidden: true},
+	} {
+		row, err := a.settledHistoryIdentity(tc.row)
+		if errors.Is(err, sessioncatalog.ErrCreating) != tc.defers || (err == nil && historyHidden(row) != tc.hidden) {
+			t.Errorf("%s updated %d: err=%v hidden=%v", tc.row.CreationState, tc.row.UpdatedAt, err, historyHidden(row))
+		}
 	}
 }
 

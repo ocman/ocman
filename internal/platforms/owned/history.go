@@ -10,7 +10,6 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessioncatalog"
-	log "github.com/sirupsen/logrus"
 )
 
 var (
@@ -94,46 +93,31 @@ func (a *Adapter) boundHistoryIdentity(ctx context.Context, nativeID string, row
 	if err != nil {
 		return row, err
 	}
-	return a.settledHistoryIdentity(ctx, row)
+	return a.settledHistoryIdentity(row)
 }
 
-// settledHistoryIdentity defers only creations that may still complete. A
-// failed creation is settled and hidden like a purged identity. A creation
-// still configuring after configuringAbandonedAfter will not be completed by
-// its creator, so it is recorded as failed rather than deferring every
-// inventory forever; its native binding stays reserved.
-func (a *Adapter) settledHistoryIdentity(ctx context.Context, row sessioncatalog.Session) (sessioncatalog.Session, error) {
+// settledHistoryIdentity defers only creations that may still complete soon.
+// A failed creation is settled. A creation still configuring after
+// configuringStaleAfter is no longer in flight, but its outcome stays
+// uncertain: history never fails it, so a keyed retry can still recover and
+// bind it. Until then it is hidden instead of deferring every inventory.
+func (a *Adapter) settledHistoryIdentity(row sessioncatalog.Session) (sessioncatalog.Session, error) {
 	switch row.CreationState {
 	case sessioncatalog.Ready, sessioncatalog.CreationFailed:
 		return row, nil
 	case sessioncatalog.Configuring:
-		if a.clock().Sub(time.UnixMilli(row.UpdatedAt)) < configuringAbandonedAfter {
-			return row, sessioncatalog.ErrCreating
+		if a.clock().Sub(time.UnixMilli(row.UpdatedAt)) >= configuringStaleAfter {
+			return row, nil
 		}
-		failed, err := a.store.Fail(ctx, row.ID, abandonedConfiguringCause)
-		if errors.Is(err, sessioncatalog.ErrTransition) {
-			// Bound or failed concurrently: settle the current state instead.
-			current, err := a.store.Get(ctx, row.ID)
-			if err != nil || current.CreationState == sessioncatalog.Configuring {
-				return row, errors.Join(sessioncatalog.ErrCreating, err)
-			}
-			return a.settledHistoryIdentity(ctx, current)
-		}
-		if err != nil {
-			return row, err
-		}
-		log.WithFields(log.Fields{"session_id": row.ID, "platform": a.ID(), "origin": row.Origin}).
-			Warn("session creation abandoned while configuring; recorded as failed")
-		return failed, nil
-	default:
-		return row, sessioncatalog.ErrCreating
 	}
+	return row, sessioncatalog.ErrCreating
 }
 
 // historyHidden reports identities that are not history: purged sessions and
-// creations that failed after their native session was bound.
+// bound creations that did not complete. Only settled rows reach callers, so
+// an unready row here is failed or stale.
 func historyHidden(row sessioncatalog.Session) bool {
-	return row.Purged || row.CreationState == sessioncatalog.CreationFailed
+	return row.Purged || row.CreationState != sessioncatalog.Ready
 }
 
 func (a *Adapter) catalogSource() sessioncatalog.Source {
@@ -301,9 +285,7 @@ func (a *Adapter) historySnapshot(ctx context.Context, nativeID string, snapshot
 	return &out, nil
 }
 
-// configuringAbandonedAfter bounds how long a creation may stay configuring.
-// Configuration and application linkage take seconds; after a day no creator
-// or keyed retry is still going to complete the binding.
-const configuringAbandonedAfter = 24 * time.Hour
-
-const abandonedConfiguringCause = "creation abandoned: configuration did not complete"
+// configuringStaleAfter bounds how long a configuring creation defers history.
+// Configuration and application linkage take seconds, so after a day the
+// creation is not in flight; only an explicit keyed retry can still finish it.
+const configuringStaleAfter = 24 * time.Hour

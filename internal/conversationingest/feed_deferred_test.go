@@ -1,11 +1,14 @@
 package conversationingest
 
 import (
+	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/statev2"
 )
 
 // An identity deferred while its creation is in progress made every feed
@@ -82,5 +85,76 @@ func TestDeferredCatchUpBacksOffToItsLimit(t *testing.T) {
 	}
 	if r.delay != 4*time.Second || time.Until(r.next) > 4*time.Second {
 		t.Fatalf("delay %v next in %v", r.delay, time.Until(r.next))
+	}
+}
+
+// While a catch-up waits on a pending identity, the running worker still
+// retries a failed live read promptly, without repeated inventories or
+// reporting the source's history complete.
+func TestDeferredCatchUpKeepsRetryingLiveChanges(t *testing.T) {
+	f := newFakeFeed()
+	f.inventoryErr = &platforms.HistoryDeferred{Count: 1, Err: errors.New("creation in progress")}
+	store, err := statev2.Open(t.TempDir() + "/statev2.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	m := NewModule(Deps{Store: store, OwnerID: "owner", PollInterval: time.Hour, Debounce: time.Millisecond, ReadTimeout: time.Second,
+		Sources: []Source{{AdapterID: "feed", Reader: f}}})
+	var done sync.WaitGroup
+	defer done.Wait()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done.Go(func() { m.Run(ctx) })
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal(what)
+			}
+		}
+	}
+	receipt := func(want string) func() bool {
+		return func() bool {
+			got, err := store.SourceValue(t.Context(), m.instanceFor("feed"), "read-ready/session")
+			return err == nil && got == want
+		}
+	}
+	counts := func() (inventories, connects, liveReads int) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.inventories, f.connects, len(f.messageReads)
+	}
+	waitFor("readable session was not imported", receipt("seq:3"))
+	waitFor("feed never connected", func() bool { _, connects, _ := counts(); return connects == 1 })
+	// The connection's own catch-up is also deferred; wait until it settles.
+	settled := -1
+	waitFor("catch-ups kept repeating", func() bool {
+		inventories, _, _ := counts()
+		stable := inventories == settled
+		settled = inventories
+		if !stable {
+			time.Sleep(200 * time.Millisecond)
+		}
+		return stable
+	})
+
+	f.mu.Lock()
+	f.messageErr = errors.New("transient read failure")
+	f.mu.Unlock()
+	f.changes <- platforms.HistoryChange{SessionID: "session", Seq: 4, MessageIDs: []string{"message"}}
+	waitFor("live read was not attempted", func() bool { _, _, reads := counts(); return reads >= 1 })
+	f.mu.Lock()
+	f.messageErr = nil
+	f.mu.Unlock()
+	waitFor("failed live read was not retried", receipt("seq:4"))
+
+	// A failed drain requests one catch-up, as it always has; the deferred
+	// identity must not turn that into repeated full inventories.
+	if inventories, _, reads := counts(); inventories != settled+1 || reads < 2 {
+		t.Fatalf("live retry: inventories %d -> %d, live reads %d", settled, inventories, reads)
+	}
+	if _, ready := m.ReadyInstances(); ready {
+		t.Fatal("source with a deferred identity reported complete history")
 	}
 }
