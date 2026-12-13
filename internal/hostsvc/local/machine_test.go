@@ -198,3 +198,27 @@ func TestManagedUsageIsCachedAndNormalised(t *testing.T) {
 		t.Fatal("stale summary survived a failed walk")
 	}
 }
+
+func TestManagedUsageIgnoresCancelledWalks(t *testing.T) {
+	var s machineSampler
+	start := time.Unix(1000, 0)
+	good := s.managedUsage(t.Context(), start, 1, func(context.Context) (hostsvc.ResourceSnapshot, error) {
+		return hostsvc.ResourceSnapshot{ResourcePoint: hostsvc.ResourcePoint{CPUPercent: 10}}, nil
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancelled := func(context.Context) (hostsvc.ResourceSnapshot, error) {
+		cancel()
+		return hostsvc.ResourceSnapshot{}, context.Canceled
+	}
+	if got := s.managedUsage(ctx, start.Add(managedUsageTTL), 1, cancelled); got != good {
+		t.Fatalf("cancelled walk replaced the shared summary: %+v", got)
+	}
+	calls := 0
+	live := func(context.Context) (hostsvc.ResourceSnapshot, error) {
+		calls++
+		return hostsvc.ResourceSnapshot{ResourcePoint: hostsvc.ResourcePoint{CPUPercent: 20}}, nil
+	}
+	if got := s.managedUsage(t.Context(), start.Add(managedUsageTTL+time.Second), 1, live); calls != 1 || got.CPUPercent != 20 {
+		t.Fatalf("next live poll did not retry: calls=%d got=%+v", calls, got)
+	}
+}

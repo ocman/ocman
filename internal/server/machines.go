@@ -32,8 +32,10 @@ func (s *Server) machineTargets(ctx context.Context) []resourcemod.MachineTarget
 // remoteMachineTargets binds each configuration row to the Host published
 // for that row, keyed by its hub-local ID. Looking the instance ID up in the
 // router instead would let a refused duplicate show the accepted owner's
-// readings.
-func remoteMachineTargets(statuses []remote.RemoteStatus, published func(int64) (hostsvc.Host, bool)) []resourcemod.MachineTarget {
+// readings. A row that reconnected to a different instance since the status
+// list was read stays offline until the next poll, so its remoteId and stats
+// always describe the same owner.
+func remoteMachineTargets(statuses []remote.RemoteStatus, published func(int64) (hostsvc.Host, string, bool)) []resourcemod.MachineTarget {
 	var targets []resourcemod.MachineTarget
 	for _, st := range statuses {
 		if !st.Enabled {
@@ -42,7 +44,7 @@ func remoteMachineTargets(statuses []remote.RemoteStatus, published func(int64) 
 		target := resourcemod.MachineTarget{
 			Key: "remote-" + strconv.FormatInt(st.LocalID, 10), RemoteID: st.RemoteID, Name: st.Hostname, LastSeen: st.LastSeen,
 		}
-		if host, ok := published(st.LocalID); ok {
+		if host, id, ok := published(st.LocalID); ok && id == st.RemoteID {
 			target.Host = host
 		}
 		for _, fallback := range []string{st.DisplayName, st.Address} {

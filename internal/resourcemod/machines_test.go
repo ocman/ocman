@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
+
+	logtest "github.com/sirupsen/logrus/hooks/test"
 
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/module/moduletest"
@@ -73,7 +76,7 @@ func TestMachinesRoute(t *testing.T) {
 		t.Errorf("offline row = %+v", rows[6])
 	}
 	// Only the unexpected failure is remembered for logging.
-	if len(m.machineFailures.failing) != 1 || !m.machineFailures.failing["remote-2"] {
+	if _, ok := m.machineFailures.failing["remote-2"]; len(m.machineFailures.failing) != 1 || !ok {
 		t.Fatalf("failing = %v", m.machineFailures.failing)
 	}
 
@@ -83,17 +86,36 @@ func TestMachinesRoute(t *testing.T) {
 	}
 }
 
-func TestMachineFailuresLogOncePerOutage(t *testing.T) {
-	var f machineFailures
-	target := MachineTarget{Key: "remote-1"}
-	f.record(target, errors.New("boom"))
-	f.record(target, errors.New("boom again"))
-	if !f.failing["remote-1"] {
-		t.Fatal("failure not remembered")
+func TestMachineFailuresAreRateLimitedPerInstance(t *testing.T) {
+	hook := logtest.NewGlobal()
+	t.Cleanup(hook.Reset)
+	now := time.Unix(1000, 0)
+	f := machineFailures{now: func() time.Time { return now }}
+	fractal := MachineTarget{Key: "remote-1", RemoteID: "r-fractal"}
+	boom := errors.New("boom")
+
+	f.record(fractal, boom)
+	f.record(fractal, boom)
+	if len(hook.AllEntries()) != 1 {
+		t.Fatalf("repeated failure logged %d times", len(hook.AllEntries()))
 	}
-	f.record(target, nil)
-	if f.failing["remote-1"] {
+	// A different instance on the same row logs its first failure at once.
+	f.record(MachineTarget{Key: "remote-1", RemoteID: "r-new"}, boom)
+	if len(hook.AllEntries()) != 2 {
+		t.Fatalf("replacement instance failure suppressed: %d", len(hook.AllEntries()))
+	}
+	// Markers expire, so a removed row does not linger and a long outage
+	// is logged again after the cooldown.
+	f.record(MachineTarget{Key: "remote-9", RemoteID: "r-gone"}, boom)
+	now = now.Add(machineFailureCooldown)
+	f.record(fractal, boom)
+	if _, ok := f.failing["remote-9"]; ok || len(hook.AllEntries()) != 4 {
+		t.Fatalf("expired markers kept or cooldown ignored: %v logs=%d", f.failing, len(hook.AllEntries()))
+	}
+	f.record(fractal, nil)
+	if _, ok := f.failing["remote-1"]; ok {
 		t.Fatal("recovery not recorded")
 	}
-	f.record(target, nil) // recovery without a failure is a no-op
+	f.record(fractal, nil)                     // recovery without a failure is a no-op
+	(&machineFailures{}).record(fractal, boom) // real clock
 }

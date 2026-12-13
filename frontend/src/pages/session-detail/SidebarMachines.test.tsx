@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchJSON } from '../../lib/api.requests';
-import { formatUptime, memoryPercent, type Machine, type MachineStats } from '../../lib/machines';
+import { formatUptime, MACHINES_POLL_MS, memoryPercent, type Machine, type MachineStats } from '../../lib/machines';
 import { useUiStore } from '../../lib/uiStore';
 import { renderWithQuery } from '../../test/renderWithQuery';
 import { SidebarMachines } from './SidebarMachines';
@@ -104,6 +104,29 @@ describe('SidebarMachines', () => {
     await act(async () => { await client.refetchQueries({ queryKey: ['machines'] }); });
     expect(await screen.findByRole('status')).toHaveTextContent('Machine usage may be out of date');
     expect(screen.getByRole('button', { name: /dries-mbp/ })).toBeInTheDocument();
+  });
+
+  it('pauses polling while the phone drawer is closed and resumes when it reopens', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.mocked(fetchJSON).mockResolvedValue(machines);
+      const { rerender } = renderWithQuery(<SidebarMachines visible />);
+      await screen.findByRole('button', { name: /dries-mbp/ });
+      expect(fetchJSON).toHaveBeenCalledTimes(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(MACHINES_POLL_MS); });
+      expect(fetchJSON).toHaveBeenCalledTimes(2);
+
+      rerender(<SidebarMachines visible={false} />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(3 * MACHINES_POLL_MS); });
+      expect(fetchJSON).toHaveBeenCalledTimes(2);
+
+      rerender(<SidebarMachines visible />);
+      await waitFor(() => expect(fetchJSON).toHaveBeenCalledTimes(3));
+      await act(async () => { await vi.advanceTimersByTimeAsync(MACHINES_POLL_MS); });
+      expect(fetchJSON).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not poll while the sidebar is hidden', async () => {

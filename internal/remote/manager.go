@@ -843,14 +843,15 @@ func displayName(r state.Remote) string {
 	return r.Address
 }
 
-// PublishedHost returns the Host published for one configured remote. A
-// connection refused as a duplicate instance ID never publishes, so its row
-// cannot borrow the accepted owner's Host through the shared router key.
-func (m *Manager) PublishedHost(localID int64) (hostsvc.Host, bool) {
+// PublishedHost returns the Host published for one configured remote and
+// the instance ID it was published under, read together. A connection
+// refused as a duplicate instance ID never publishes, so its row cannot
+// borrow the accepted owner's Host through the shared router key.
+func (m *Manager) PublishedHost(localID int64) (hostsvc.Host, string, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	if mr, ok := m.remotes[localID]; ok && mr.host != nil {
-		return mr.host, true
+		return mr.host, mr.conn.RemoteID(), true
 	}
-	return nil, false
+	return nil, "", false
 }

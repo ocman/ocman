@@ -99,8 +99,13 @@ func (s *machineSampler) managedUsage(ctx context.Context, now time.Time, cores 
 	if !s.managedAt.IsZero() && now.Sub(s.managedAt) < managedUsageTTL {
 		return s.managed
 	}
-	s.managedAt = now
 	snapshot, err := read(ctx)
+	if ctx.Err() != nil {
+		// The requesting browser went away: keep the last good summary for
+		// other viewers and let the next live poll try again.
+		return s.managed
+	}
+	s.managedAt = now
 	if err != nil {
 		s.managed = nil
 		return nil

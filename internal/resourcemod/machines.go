@@ -40,11 +40,22 @@ type Machine struct {
 
 const machineStatsTimeout = 4 * time.Second
 
-// machineFailures remembers which rows are failing so a sidebar polling a
-// broken owner logs once per outage, not every few seconds.
+// machineFailureCooldown bounds how often one failing owner is logged while
+// a sidebar keeps polling it.
+const machineFailureCooldown = 10 * time.Minute
+
+// machineFailures rate-limits failure logs per row and owner instance. A
+// marker expires after the cooldown, so removed rows do not accumulate and a
+// replacement instance on the same row logs its first failure at once.
 type machineFailures struct {
 	mu      sync.Mutex
-	failing map[string]bool
+	now     func() time.Time
+	failing map[string]machineFailure
+}
+
+type machineFailure struct {
+	remoteID string
+	at       time.Time
 }
 
 func (f *machineFailures) record(target MachineTarget, err error) {
@@ -54,13 +65,22 @@ func (f *machineFailures) record(target MachineTarget, err error) {
 		delete(f.failing, target.Key)
 		return
 	}
-	if f.failing[target.Key] {
+	now := time.Now()
+	if f.now != nil {
+		now = f.now()
+	}
+	for key, mark := range f.failing {
+		if now.Sub(mark.at) >= machineFailureCooldown {
+			delete(f.failing, key)
+		}
+	}
+	if mark, ok := f.failing[target.Key]; ok && mark.remoteID == target.RemoteID {
 		return
 	}
 	if f.failing == nil {
-		f.failing = map[string]bool{}
+		f.failing = map[string]machineFailure{}
 	}
-	f.failing[target.Key] = true
+	f.failing[target.Key] = machineFailure{remoteID: target.RemoteID, at: now}
 	log.WithError(err).WithFields(log.Fields{"machine": target.Key, "remoteId": target.RemoteID}).
 		Warn("machines: read machine stats")
 }
