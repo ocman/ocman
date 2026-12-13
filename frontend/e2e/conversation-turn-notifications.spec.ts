@@ -1,5 +1,27 @@
 import { test, expect, MOCK_SESSION } from './fixtures';
 
+test('restart notices use smaller, distinct text than user prompts', async ({ mockedPage: page }) => {
+  const sessionId = MOCK_SESSION.id;
+  const messages = [
+    { id: 'prompt', sessionId, timeCreated: 1000, data: { role: 'user' } },
+    { id: 'restart', sessionId, timeCreated: 2000, data: { role: 'user' } },
+  ];
+  const parts = [
+    { id: 'p1', messageId: 'prompt', sessionId, data: { type: 'text', text: 'Run the checks.' } },
+    { id: 'p2', messageId: 'restart', sessionId, data: { type: 'text', synthetic: true, text: 'The server restarted.' } },
+  ];
+  await page.route(new RegExp(`/api/session/${sessionId}(\\?|$)`), route => route.fulfill({ json: {
+    session: MOCK_SESSION, messages, parts, totalMessages: messages.length,
+  } }));
+  await page.goto(`/session/${sessionId}`);
+  const viewport = page.getByTestId('conversation-viewport');
+  const prompt = viewport.getByText('Run the checks.', { exact: true });
+  const notice = viewport.getByText('The server restarted.', { exact: true });
+  await expect(prompt).toHaveCSS('font-size', '13px');
+  await expect(notice).toHaveCSS('font-size', '12px');
+  await expect(notice).not.toHaveCSS('color', await prompt.evaluate(el => getComputedStyle(el).color));
+});
+
 test('background completion notices do not split the turn metadata', async ({ mockedPage: page }) => {
   const sessionId = MOCK_SESSION.id;
   const messages = [
