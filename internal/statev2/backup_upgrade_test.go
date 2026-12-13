@@ -102,7 +102,12 @@ func TestUpgradeAbortsWhenBackupCannotBeCreated(t *testing.T) {
 func TestUpgradeSkipsBackupWhenOnlyIndexesArePending(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "state_conv.db")
-	downgradeToBefore(t, path, outboxRetentionSchema)
+	version := downgradeToBefore(t, path, outboxRetentionSchema)
+	// Later data migrations would rightly require a snapshot; upgrade only to
+	// the index migration under test.
+	shipped := migrations
+	migrations = migrations[:version+1]
+	t.Cleanup(func() { migrations = shipped })
 	original := vacuumInto
 	vacuumInto = func(*sql.DB, string) error { return errors.New("index-only upgrade took a snapshot") }
 	t.Cleanup(func() { vacuumInto = original })

@@ -6,6 +6,9 @@ import { PRStatusBadge } from '../../components/PRStatusBadge';
 import { Tooltip } from '../../components/Tooltip';
 import type { Session } from '../../lib/api';
 import { formatExactDate } from '../../lib/format';
+import { useModelLabel } from '../../lib/turnStats';
+import { usePlatformName } from '../../lib/useCapabilities';
+import { ModelLabel } from '../../components/ModelLogo';
 import { prSnapshotMessage, prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
 import { useLinkedPRChecks } from '../../lib/useLinkedPRChecks';
 import './SidebarSessionPreview.css';
@@ -49,6 +52,16 @@ function PreviewTime({ value, relative }: { value: number; relative?: boolean })
   return <time dateTime={iso}>
     {relative ? <><RelativeTime iso={iso} /> <span className="session-preview-exact">({exact})</span></> : exact}
   </time>;
+}
+
+function PreviewModel({ platform, model }: { platform: string; model?: string }) {
+  const platformName = usePlatformName(platform);
+  const modelLabel = useModelLabel(model ?? '');
+  if (!model) return platformName || '—';
+  return <>
+    {platformName && <>{platformName} · </>}
+    <ModelLabel model={model} muted><span title={model}>{modelLabel}</span></ModelLabel>
+  </>;
 }
 
 const MAX_PREVIEW_PRS = 4;
@@ -152,6 +165,7 @@ function PreviewContent({ session, title, projectRoot, branch, status, activityA
     <dl className="session-preview-properties">
       <dt>Project</dt><dd>{project || '—'}</dd>
       <dt>Branch</dt><dd>{branch || '—'}</dd>
+      <dt>Model</dt><dd><PreviewModel platform={session.platform} model={session.lastModel} /></dd>
       <dt>Host</dt><dd>{host}{session.stale ? ' (offline)' : ''}</dd>
       <dt>{syntheticDraft ? 'Draft created' : 'Started'}</dt><dd><PreviewTime value={session.timeCreated} /></dd>
       <dt>Last active</dt><dd><PreviewTime value={activityAt} relative /></dd>

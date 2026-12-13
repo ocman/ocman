@@ -22,7 +22,10 @@ func refreshSidebarRow(ctx context.Context, tx *sql.Tx, key Key) error {
 	 source_deleted=excluded.source_deleted,is_subagent=excluded.is_subagent,source_child=excluded.source_child,
 	 project_directory=excluded.project_directory,inferred_status=excluded.inferred_status,
 	 last_role=excluded.last_role,last_finish=excluded.last_finish,last_error=excluded.last_error`, key.InstanceID, key.SessionID)
-	return err
+	if err != nil {
+		return err
+	}
+	return refreshSidebarModel(ctx, tx, key)
 }
 
 type SidebarObservation struct {

@@ -46,7 +46,7 @@ const sessionColumns = ` SELECT s.id,COALESCE((SELECT NULLIF(r.routing_key,'') F
  COALESCE(b.branch,''),c.origin,c.origin_id,
  CASE WHEN c.origin='routine' THEN c.origin_id WHEN pc.origin='routine' THEN pc.origin_id ELSE '' END,
  CASE WHEN c.origin='factory' THEN c.origin_id WHEN pc.origin='factory' THEN pc.origin_id ELSE '' END,
- s.inferred_status,s.last_role,s.last_finish,s.last_error,COALESCE(o.status,''),COALESCE(o.resets_at,0),x.source_key IS NOT NULL,
+ s.inferred_status,s.last_role,s.last_finish,s.last_error,COALESCE(lm.last_model,''),COALESCE(o.status,''),COALESCE(o.resets_at,0),x.source_key IS NOT NULL,
  COALESCE(f.permission,0),COALESCE(f.question,0),COALESCE(bg.background_tasks,0),COALESCE(bg.background_services,0),COALESCE(pin.pinned_at,0),a.session_id IS NOT NULL,
  COALESCE(a.session_time_updated,0),COALESCE(a.snoozed_until,0),COALESCE(ap.archived_at,0),
    COALESCE(v.session_time_updated,0),v.session_id IS NOT NULL,COALESCE(v.interrupted,0),COALESCE((SELECT value FROM core.setting WHERE key='session.archive_resurface'),'halt')`
@@ -108,6 +108,7 @@ const sessionJoins = `
   LEFT JOIN main.sidebar_observation bg ON bg.native_id=c.native_id AND bg.owner_id=c.owner_id AND bg.platform=c.platform AND bg.source_key=c.source_key AND bg.generation=(SELECT generation FROM runtime WHERE owner=c.owner_id AND platform=c.platform AND source=c.source_key)
   LEFT JOIN halt_flags hlt ON hlt.id=s.id
    LEFT JOIN main.sidebar_attention att ON att.instance_id=s.instance_id AND att.session_id=s.id
+   LEFT JOIN main.session_sidebar_model lm ON lm.instance_id=s.instance_id AND lm.session_id=s.id
    LEFT JOIN main.sidebar_background_completion bgc ON bgc.owner_id=c.owner_id AND bgc.platform=c.platform AND bgc.source_key=c.source_key AND bgc.native_id=c.native_id
  LEFT JOIN main.sidebar_branch b ON b.owner_id=i.owner_id AND b.directory=s.directory
  LEFT JOIN core.pinned_session pin ON pin.platform=i.platform AND pin.session_id=s.id

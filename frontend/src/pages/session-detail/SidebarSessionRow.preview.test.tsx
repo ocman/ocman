@@ -9,7 +9,7 @@ import { prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
 import { SidebarSessionRow } from './SidebarSessionRow';
 import { SidebarSessionPreview, SidebarSessionPreviewGroup } from './SidebarSessionPreview';
 
-vi.mock('../../lib/useCapabilities', () => ({ useMultiHost: () => false }));
+vi.mock('../../lib/useCapabilities', () => ({ useMultiHost: () => false, usePlatformName: (id?: string) => id === 'opencode' ? 'OpenCode' : '' }));
 
 const title = 'Refactor session sync to preserve unread state across worktrees';
 const created = new Date(2026, 11, 1, 14, 32).getTime();
@@ -20,7 +20,7 @@ function renderRow(overrides: Partial<Session> = {}, { dirty = false, draft = fa
   const session: Partial<Session> = {
     id: 'preview', platform: 'opencode', directory: '/projects/.worktrees/ocman/sync',
     title, status: 'done', timeCreated: created, timeUpdated: updated, lastMessageAt: lastMessage,
-    branch: 'feat/session-sync', remoteId: 'r1', remoteName: 'studio-mini', stale: true, ...overrides,
+    branch: 'feat/session-sync', remoteId: 'r1', remoteName: 'studio-mini', stale: true, lastModel: 'anthropic/claude-sonnet-4-5', ...overrides,
   };
   render(<QueryClientProvider client={client}><MemoryRouter><SidebarSessionRow session={session as Session} active={active}
     activeDisplayStatus="busy" archiving={false} draft={draft} syntheticDraft={syntheticDraft}
@@ -86,6 +86,8 @@ it('waits for a 350 ms dwell and cancels short or touch hovers', () => {
   expect(card.getByText('ocman')).toBeVisible();
   expect(card.getByText('feat/session-sync')).toBeVisible();
   expect(card.getByText('studio-mini (offline)')).toBeVisible();
+  expect(card.getByText('Claude Sonnet 4.5').closest('dd')).toHaveTextContent('OpenCode · Claude Sonnet 4.5');
+  expect(card.getByText('Claude Sonnet 4.5')).toHaveAttribute('title', 'anthropic/claude-sonnet-4-5');
   expect(card.getByText('Dec 1, 14:32')).toHaveAttribute('datetime', new Date(created).toISOString());
   expect(card.getByText('4m ago')).toHaveAttribute('datetime', new Date(lastMessage).toISOString());
   expect(card.getByText('(Dec 1, 14:49)')).toBeVisible();
@@ -104,10 +106,11 @@ it.each([false, true])('keeps the Git hint after the row dwell (previous row hov
 });
 
 it('opens immediately on row focus and dismisses on Escape without moving focus', () => {
-  const row = renderRow({ directory: '', branch: undefined, timeCreated: 0, remoteId: 'local', remoteName: undefined, stale: false }, { draft: true });
+  const row = renderRow({ directory: '', branch: undefined, timeCreated: 0, remoteId: 'local', remoteName: undefined, stale: false, lastModel: undefined }, { draft: true });
   act(() => row.focus());
   const card = within(screen.getByTestId('sidebar-session-preview'));
   expect(card.getByText('Local')).toBeVisible();
+  expect(card.getByText('OpenCode')).toBeVisible();
   expect(card.getByText('Unsent draft')).toBeVisible();
   expect(card.getByText('Started')).toBeVisible();
   expect(card.getAllByText('—')).toHaveLength(3);

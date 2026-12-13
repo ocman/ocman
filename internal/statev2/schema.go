@@ -109,7 +109,7 @@ CREATE TABLE analytics_part (
 	FOREIGN KEY(instance_id,session_id) REFERENCES session(instance_id,id) ON DELETE CASCADE
 );
 CREATE INDEX analytics_part_message ON analytics_part(instance_id,message_id);
-`, analyticsSummarySchema, analyticsIdentitySchema, conversationSchema, sessionSubagentSchema, projectsCacheSchema, sidebarSchema, sidebarStreamRepair, sidebarAttentionSchema, analyticsIncrementalSchema, preparationSchema, contextTokensSchema, sidebarBackgroundSchema, sidebarAttentionTerminalRepair, analyticsDashboardSchema, retirePurgedSessionSchema, sidebarBackgroundCompletionSchema, sidebarGlobalRecencySchema, sidebarDirectoryRecencySchema, searchIndexSchema, rawReplaySchema, rawSweepProgressSchema, outboxRetentionSchema}
+`, analyticsSummarySchema, analyticsIdentitySchema, conversationSchema, sessionSubagentSchema, projectsCacheSchema, sidebarSchema, sidebarStreamRepair, sidebarAttentionSchema, analyticsIncrementalSchema, preparationSchema, contextTokensSchema, sidebarBackgroundSchema, sidebarAttentionTerminalRepair, analyticsDashboardSchema, retirePurgedSessionSchema, sidebarBackgroundCompletionSchema, sidebarGlobalRecencySchema, sidebarDirectoryRecencySchema, searchIndexSchema, rawReplaySchema, rawSweepProgressSchema, outboxRetentionSchema, sidebarModelSchema}
 
 // Sparse conflict markers make strict reader validation independent of history
 // size. Triggers keep them atomic through refreshes, cascade purges and repairs.

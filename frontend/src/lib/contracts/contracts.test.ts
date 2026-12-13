@@ -38,7 +38,7 @@ const ts: Record<keyof typeof goDtos.dtos, Record<string, boolean>> = {
     totalEstCost: true, totalEffectiveCost: true, status: false, resetsAt: true, liveConnection: false, permissionRules: true, readOnly: true,
     pendingPermission: false, pendingQuestion: false, backgroundTaskCount: true, backgroundServiceCount: true, archived: false, snoozedUntil: true, seen: false, pinned: false,
     pinnedAt: false, routineId: true, factoryAttemptId: true, seenTimeUpdated: false, unreadCount: false, notice: true,
-    projectDefaultModel: true, remoteId: true, remoteName: true, stale: true,
+    projectDefaultModel: true, lastModel: true, remoteId: true, remoteName: true, stale: true,
   }),
   SessionNotice: flags<SessionNotice>()({ kind: false, message: false, retryAt: false, attempt: false }),
   Message: flags<Message>()({ id: false, sessionId: false, timeCreated: false, data: false }),

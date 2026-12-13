@@ -1324,6 +1324,10 @@
         "omitempty": true
       },
       {
+        "name": "lastModel",
+        "omitempty": true
+      },
+      {
         "name": "lastTurnCompletedAt",
         "omitempty": false
       },

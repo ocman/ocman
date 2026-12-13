@@ -71,7 +71,9 @@ client-side filters, sorting, or archive navigation. The page size stays the sam
 after normalized messages change. It contains scalar display metadata, latest
 visible message metadata, native-child visibility and project-directory scope.
 It never stores a second conversation payload. The appended migration backfills
-the projection without resetting history or ingestion checkpoints.
+the projection without resetting history or ingestion checkpoints. The sparse
+`session_sidebar_model` table, refreshed with each row, holds the latest visible
+assistant model for the preview card's `lastModel`.
 
 The read connection opens both databases read-only. It attaches the authoritative
 `state.db` as `core`, joining catalogue publication/purge/source checks and user
