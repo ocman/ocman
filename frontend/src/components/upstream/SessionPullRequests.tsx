@@ -26,8 +26,10 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
   const client = useQueryClient();
   const [savedLinks, setLinks] = useState<PRLink[] | null>(null);
   const shared = useLinkedPRState(savedLinks ?? []);
-  const [errors, setErrors] = useState(new Map<string, string | undefined>());
-  const updateErrors = (metadata: PRLink[]) => setErrors(new Map(metadata.map(link => [linkKey(link), link.lastError])));
+  const [outcomes, setOutcomes] = useState(new Map<string, Pick<PRLink, 'lastError' | 'metadataUnavailable'>>());
+  const recordResults = (metadata: PRLink[], failed = false) => setOutcomes(new Map(metadata.map(link => [linkKey(link), {
+    lastError: link.lastError, metadataUnavailable: failed || link.metadataUnavailable,
+  }])));
   const [snapshotStatus, setSnapshotStatus] = useState<PRSidebarResponse['snapshotStatus']>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -68,9 +70,11 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
             return;
           }
           publish(result.pullRequests);
-          updateErrors(result.pullRequests);
+          recordResults(result.pullRequests);
         }).catch(() => {
-          if (current() && refreshVersionRef.current === refreshAtStart) setError('Could not refresh linked PRs.');
+          if (!current() || refreshVersionRef.current !== refreshAtStart) return;
+          recordResults(pullRequests, true);
+          setError('Could not refresh linked PRs.');
         });
       }
     }).catch(() => {
@@ -110,10 +114,11 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
       const saved = lastSaved.current;
       if (saved === null) openingMetadata.current = pullRequests;
       publish(pullRequests);
-      updateErrors(pullRequests);
+      recordResults(pullRequests);
       return reconcile(true);
     }, () => {
       if (!isCurrent()) return;
+      recordResults(lastSaved.current ?? [], true);
       setError('Could not refresh linked PRs.');
       return reconcile(false);
     });
@@ -142,12 +147,17 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
   const change = (link: PRLink, action: string) => prWorkflowApi.change(sessionId, platform, { action, number: link.number, host: link.remote.host, repo: link.remote.repo });
   const feedback = (link: PRLink, action: string) => run(async () => { const result = await prWorkflowApi.feedback(sessionId, platform, link, action); if (mounted.current) setPrompt(result.prompt); });
   if (savedLinks?.length === 0 && !error && !snapshotStatus) return null;
-  const links = savedLinks?.map((link, index) => ({
-    link: { ...(shared[index] ?? link), lastError: errors.get(linkKey(link)) ?? link.lastError },
-    pending: !shared[index] && !snapshotStatus,
-  })) ?? null;
+  const links = savedLinks?.map((link, index) => {
+    const outcome = outcomes.get(linkKey(link));
+    const lastKnown = !!snapshotStatus || !!outcome?.metadataUnavailable;
+    return {
+      link: { ...(shared[index] ?? link), lastError: outcome?.lastError ?? link.lastError },
+      pending: !shared[index] && !lastKnown,
+      lastKnown,
+    };
+  }) ?? null;
   const mergedLinks = links?.filter(({ link, pending }) => !pending && link.pr.status === 'merged') ?? [];
-  const renderLink = ({ link, pending }: { link: PRLink; pending: boolean }) => <article className="oc-session-pr" key={linkKey(link)}>
+  const renderLink = ({ link, pending, lastKnown }: NonNullable<typeof links>[number]) => <article className="oc-session-pr" key={linkKey(link)}>
       <a href={link.pr.url} target="_blank" rel="noreferrer noopener">#{link.number} {link.pr.title}</a>
       <div className="oc-session-pr-repo">
       <p className="oc-session-pr-meta">{link.remote.host}/{link.remote.repo}</p>
@@ -159,7 +169,7 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
         <IconButton variant="ghost" icon="bi-x-lg" label="Unlink" disabled={busy} onClick={() => void run(() => change(link, 'unlink'))} />
       </ButtonGroup>}
       </div>
-      {pending ? null : snapshotStatus ? <PRStatusBadge status={link.pr.status} unverified="status" showLabel /> : <LinkedPRStatus link={link} busy={busy} onMerge={() => void run(async () => {
+      {pending ? null : lastKnown ? <PRStatusBadge status={link.pr.status} unverified="status" showLabel /> : <LinkedPRStatus link={link} busy={busy} onMerge={() => void run(async () => {
         if (!await confirm({ title: `Merge PR #${link.number}?`, description: `Merge "${link.pr.title}" using the forge's default merge method. Current checks will be verified again before merging.`, confirmLabel: 'Merge PR' })) return;
         const merged = await prWorkflowApi.change(sessionId, platform, { action: 'merge', number: link.number, host: link.remote.host, repo: link.remote.repo, headSha: link.pr.headSha });
         if (merged) beginLinkedPRRead(client)([merged]);

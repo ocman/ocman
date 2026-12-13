@@ -60,6 +60,15 @@ describe('SessionPullRequests', () => {
     await act(async () => finish({ pullRequests: [{ ...link, pr: { ...link.pr, status: 'merged' } }] }));
     expect(screen.getByRole('button', { name: 'Merged PRs (1)' })).toBeVisible();
   });
+  it.each(['unavailable', 'rejected'])('marks a saved merge as last known after an %s lookup', async failure => {
+    const merged = { ...link, pr: { ...link.pr, status: 'merged' as const } };
+    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [merged] });
+    if (failure === 'unavailable') vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [{ ...merged, metadataUnavailable: true }] });
+    else vi.mocked(prWorkflowApi.metadata).mockRejectedValue(new Error('offline'));
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Merged PRs (1)' }));
+    expect(screen.getByRole('img', { name: 'PR status: Merged, Last known' })).toBeVisible();
+  });
   it('renders the opening snapshot while a manual refresh is pending', async () => {
     let finishSaved!: (result: { pullRequests: PRLink[] }) => void;
     let finishRefresh!: (result: { pullRequests: PRLink[] }) => void;
