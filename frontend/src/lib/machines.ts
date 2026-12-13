@@ -14,8 +14,6 @@ export interface MachineStats {
   memoryAvailable?: number;
   swapUsed?: number;
   swapTotal?: number;
-  /** cpuPercent is a share of the whole machine, like cpuPercent above. */
-  managed?: { cpuPercent: number; memoryBytes: number; processes: number };
 }
 
 export interface Machine {

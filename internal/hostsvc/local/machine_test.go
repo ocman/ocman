@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/host"
 	"github.com/shirou/gopsutil/v4/load"
@@ -137,19 +136,6 @@ func TestDefaultMachineProbeReadsThisMachine(t *testing.T) {
 	defaultMachineProbe.sleep(ctx, time.Hour) // returns at once when cancelled
 }
 
-func TestHostMachineStatsIncludesManagedUsage(t *testing.T) {
-	probe, _, _ := fakeMachineProbe([]cpu.TimesStat{{User: 1}})
-	h := &Host{machine: machineSampler{probe: probe}}
-	stats, err := h.MachineStats(t.Context())
-	if err != nil || stats.Managed == nil || stats.Managed.Processes == 0 {
-		t.Fatalf("stats=%+v err=%v", stats, err)
-	}
-	probe.memory = func(context.Context) (*mem.VirtualMemoryStat, error) { return nil, errors.New("boom") }
-	if _, err := (&Host{machine: machineSampler{probe: probe}}).MachineStats(t.Context()); err == nil {
-		t.Fatal("memory failure hidden")
-	}
-}
-
 func TestMachineSamplerResamplesAStaleBaseline(t *testing.T) {
 	probe, reads, sleeps := fakeMachineProbe([]cpu.TimesStat{
 		{User: 10, Idle: 90},
@@ -170,55 +156,14 @@ func TestMachineSamplerResamplesAStaleBaseline(t *testing.T) {
 	}
 }
 
-func TestManagedUsageIsCachedAndNormalised(t *testing.T) {
-	var s machineSampler
-	calls := 0
-	read := func(context.Context) (hostsvc.ResourceSnapshot, error) {
-		calls++
-		return hostsvc.ResourceSnapshot{
-			ResourcePoint: hostsvc.ResourcePoint{CPUPercent: 200, MemoryBytes: 2048},
-			Processes:     []hostsvc.ResourceProcess{{PID: 1}, {PID: 2}},
-		}, nil
+func TestHostMachineStatsReadsCountersOnly(t *testing.T) {
+	probe, _, _ := fakeMachineProbe([]cpu.TimesStat{{User: 1}})
+	h := &Host{machine: machineSampler{probe: probe}}
+	stats, err := h.MachineStats(t.Context())
+	if err != nil || stats.MemoryTotal != 32 || stats.Hostname != "dries-mbp" {
+		t.Fatalf("stats=%+v err=%v", stats, err)
 	}
-	start := time.Unix(1000, 0)
-	got := s.managedUsage(t.Context(), start, 8, read)
-	if got == nil || got.CPUPercent != 25 || got.MemoryBytes != 2048 || got.Processes != 2 {
-		t.Fatalf("managed = %+v", got)
-	}
-	if s.managedUsage(t.Context(), start.Add(managedUsageTTL-time.Second), 8, read) != got || calls != 1 {
-		t.Fatalf("process walk repeated within the TTL: calls=%d", calls)
-	}
-	if again := s.managedUsage(t.Context(), start.Add(managedUsageTTL), 0, read); again == got || again.CPUPercent != 100 || calls != 2 {
-		t.Fatalf("expired summary not refreshed or unknown cores not clamped: %+v calls=%d", again, calls)
-	}
-	failing := func(context.Context) (hostsvc.ResourceSnapshot, error) {
-		return hostsvc.ResourceSnapshot{}, errors.New("ps failed")
-	}
-	if s.managedUsage(t.Context(), start.Add(2*managedUsageTTL), 8, failing) != nil {
-		t.Fatal("stale summary survived a failed walk")
-	}
-}
-
-func TestManagedUsageIgnoresCancelledWalks(t *testing.T) {
-	var s machineSampler
-	start := time.Unix(1000, 0)
-	good := s.managedUsage(t.Context(), start, 1, func(context.Context) (hostsvc.ResourceSnapshot, error) {
-		return hostsvc.ResourceSnapshot{ResourcePoint: hostsvc.ResourcePoint{CPUPercent: 10}}, nil
-	})
-	ctx, cancel := context.WithCancel(t.Context())
-	cancelled := func(context.Context) (hostsvc.ResourceSnapshot, error) {
-		cancel()
-		return hostsvc.ResourceSnapshot{}, context.Canceled
-	}
-	if got := s.managedUsage(ctx, start.Add(managedUsageTTL), 1, cancelled); got != good {
-		t.Fatalf("cancelled walk replaced the shared summary: %+v", got)
-	}
-	calls := 0
-	live := func(context.Context) (hostsvc.ResourceSnapshot, error) {
-		calls++
-		return hostsvc.ResourceSnapshot{ResourcePoint: hostsvc.ResourcePoint{CPUPercent: 20}}, nil
-	}
-	if got := s.managedUsage(t.Context(), start.Add(managedUsageTTL+time.Second), 1, live); calls != 1 || got.CPUPercent != 20 {
-		t.Fatalf("next live poll did not retry: calls=%d got=%+v", calls, got)
+	if !h.resources.at.IsZero() {
+		t.Fatal("machine stats walked the process table")
 	}
 }

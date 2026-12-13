@@ -20,7 +20,6 @@ const machines: Machine[] = [
   { key: 'remote-1', remoteId: 'r-fractal', name: 'fractal', online: true, stats: {
     timestamp: now, hostname: 'fractal', os: 'arch', uptimeSeconds: 12 * 86_400, cpuPercent: 34, cores: 16, load: [5.42, 4.8, 4.11],
     memoryUsed: 13.1 * GIB, memoryTotal: 32 * GIB, memoryAvailable: 18.9 * GIB, swapUsed: 0.4 * GIB, swapTotal: 8 * GIB,
-    managed: { cpuPercent: 9, memoryBytes: 2.3 * GIB, processes: 6 },
   } },
   { key: 'remote-2', remoteId: 'r-build', name: 'buildbox', online: true, stats: {
     timestamp: now, hostname: 'buildbox', cpuPercent: 93, memoryUsed: 60 * GIB, memoryTotal: 64 * GIB,
@@ -140,10 +139,10 @@ describe('SidebarMachines', () => {
     await renderMachines();
     act(() => screen.getByRole('button', { name: /fractal/ }).focus());
     const card = within(await screen.findByRole('tooltip'));
-    for (const text of ['arch · up 12d', '34% of 16 cores', '5.42 · 4.80 · 4.11', '9% of total · 6 processes',
-      '13.1 / 32.0 GB (41%)', '18.9 GB', '0.4 / 8.0 GB', '2.3 GB']) {
+    for (const text of ['arch · up 12d', '34% of 16 cores', '5.42 · 4.80 · 4.11', '13.1 / 32.0 GB (41%)', '18.9 GB', '0.4 / 8.0 GB']) {
       expect(card.getAllByText(text).length).toBeGreaterThan(0);
     }
+    expect(card.queryByText('ocman')).toBeNull();
   });
 
   it('explains missing usage in the hover card', async () => {

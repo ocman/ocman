@@ -12,7 +12,6 @@ test('sidebar footer shows machine usage, details on hover and toggles offline m
     { key: 'remote-1', remoteId: 'r-fractal', name: 'fractal', online: true, stats: {
       timestamp: now, hostname: 'fractal', os: 'arch', uptimeSeconds: 12 * 86_400, cpuPercent: 34, cores: 16, load: [5.42, 4.8, 4.11],
       memoryUsed: 13.1 * GIB, memoryTotal: 32 * GIB, memoryAvailable: 18.9 * GIB, swapUsed: 0.4 * GIB, swapTotal: 8 * GIB,
-      managed: { cpuPercent: 9, memoryBytes: 2.3 * GIB, processes: 6 },
     } },
     { key: 'remote-2', remoteId: 'r-build', name: 'buildbox', online: true, stats: {
       timestamp: now, hostname: 'buildbox', cpuPercent: 93, memoryUsed: 55.8 * GIB, memoryTotal: 64 * GIB,

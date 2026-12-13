@@ -45,13 +45,11 @@ function MachineCard({ machine, stats }: { machine: Machine; stats?: MachineStat
           <dl>
             <Detail label="CPU" value={`${Math.round(stats.cpuPercent)}%${stats.cores ? ` of ${stats.cores} cores` : ''}`} />
             <Detail label="Load" value={stats.load?.map((value) => value.toFixed(2)).join(' · ')} />
-            <Detail label="ocman" value={stats.managed && `${Math.round(stats.managed.cpuPercent)}% of total · ${stats.managed.processes} processes`} />
           </dl>
           <dl>
             <Detail label="Memory" value={`${formatGigabytes(stats.memoryUsed, '')} / ${formatGigabytes(stats.memoryTotal, ' GB')} (${Math.round(memoryPercent(stats))}%)`} />
             <Detail label="Available" value={stats.memoryAvailable ? formatGigabytes(stats.memoryAvailable, ' GB') : undefined} />
             <Detail label="Swap" value={stats.swapTotal ? `${formatGigabytes(stats.swapUsed ?? 0, '')} / ${formatGigabytes(stats.swapTotal, ' GB')}` : undefined} />
-            <Detail label="ocman" value={stats.managed && formatGigabytes(stats.managed.memoryBytes, ' GB')} />
           </dl>
           <dl>
             <Detail label="Updated" value={relativeTime(stats.timestamp)} />

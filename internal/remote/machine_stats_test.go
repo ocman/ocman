@@ -23,7 +23,7 @@ func (h machineOwnerHost) MachineStats(context.Context) (hostsvc.MachineStats, e
 func TestMachineStatsOwnerRoundTrip(t *testing.T) {
 	owner := machineOwnerHost{stats: hostsvc.MachineStats{
 		Timestamp: 42, Hostname: "fractal", OS: "arch", CPUPercent: 34, Cores: 16, Load: []float64{1, 2, 3},
-		MemoryUsed: 13 << 30, MemoryTotal: 32 << 30, Managed: &hostsvc.ManagedUsage{CPUPercent: 9, MemoryBytes: 2 << 30, Processes: 6},
+		MemoryUsed: 13 << 30, MemoryTotal: 32 << 30,
 	}}
 	server := NewServer(platforms.NewRegistry(), owner, "remote", "test")
 	host := newRemoteHost(&RemoteConn{client: pb.NewOcmanClient(startTestServer(t, "token", server))})
@@ -31,7 +31,7 @@ func TestMachineStatsOwnerRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Hostname != "fractal" || got.MemoryTotal != 32<<30 || len(got.Load) != 3 || got.Managed == nil || got.Managed.Processes != 6 {
+	if got.Hostname != "fractal" || got.MemoryTotal != 32<<30 || len(got.Load) != 3 {
 		t.Fatalf("lost owner sample: %+v", got)
 	}
 

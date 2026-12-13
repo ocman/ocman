@@ -196,10 +196,9 @@ flowchart LR
   parallel; remotes forward it through the closed `MachineStats` RPC. Rows bind
   to the Host the remote manager published for that configuration row, never
   the router's instance-ID key, so a refused duplicate stays offline. The local
-  host reads counters through `gopsutil` (no cgo), derives CPU from deltas
-  between reads, shares a sample for two seconds and re-samples a baseline older
-  than thirty seconds. Its ocman share, normalised to whole-machine capacity,
-  walks the process tree at most every thirty seconds. Offline rows carry their
+  host reads only OS counters through `gopsutil` (no cgo), never the process
+  table, derives CPU from deltas between reads, shares a sample for two seconds
+  and re-samples a baseline older than thirty seconds. Offline rows carry their
   last-seen time; older owners report `unsupported`; unexpected failures are
   logged once per outage.
 - **Remote published resources.** Transcript embeds and artifact links retain

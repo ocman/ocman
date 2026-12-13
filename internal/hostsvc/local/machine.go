@@ -63,10 +63,6 @@ type machineSampler struct {
 	sampled  bool
 	at       time.Time
 	stats    hostsvc.MachineStats
-
-	managedMu sync.Mutex
-	managed   *hostsvc.ManagedUsage
-	managedAt time.Time
 }
 
 const (
@@ -74,46 +70,12 @@ const (
 	// A baseline older than this would report a long-window average as
 	// current usage, so the next read samples afresh.
 	machineBaselineMaxAge = 30 * time.Second
-	// Walking every process is far heavier than reading machine counters,
-	// so the ocman share in the hover card refreshes on its own slower clock.
-	managedUsageTTL = 30 * time.Second
 )
 
-// MachineStats reports machine-wide CPU, memory and swap usage together with
-// the share used by ocman's own process tree.
+// MachineStats reports machine-wide CPU, memory and swap usage. It reads
+// only OS counters, never the process table, so passive polling stays cheap.
 func (h *Host) MachineStats(ctx context.Context) (hostsvc.MachineStats, error) {
-	stats, err := h.machine.read(ctx, time.Now)
-	if err != nil {
-		return stats, err
-	}
-	stats.Managed = h.machine.managedUsage(ctx, time.Now(), stats.Cores, h.Resources)
-	return stats, nil
-}
-
-// managedUsage summarises ocman's process tree at most once per TTL. CPU is
-// normalised to a share of the whole machine, like MachineStats.CPUPercent,
-// rather than the per-core sum the process viewer shows.
-func (s *machineSampler) managedUsage(ctx context.Context, now time.Time, cores int, read func(context.Context) (hostsvc.ResourceSnapshot, error)) *hostsvc.ManagedUsage {
-	s.managedMu.Lock()
-	defer s.managedMu.Unlock()
-	if !s.managedAt.IsZero() && now.Sub(s.managedAt) < managedUsageTTL {
-		return s.managed
-	}
-	snapshot, err := read(ctx)
-	if ctx.Err() != nil {
-		// The requesting browser went away: keep the last good summary for
-		// other viewers and let the next live poll try again.
-		return s.managed
-	}
-	s.managedAt = now
-	if err != nil {
-		s.managed = nil
-		return nil
-	}
-	s.managed = &hostsvc.ManagedUsage{
-		CPUPercent: min(100, snapshot.CPUPercent/float64(max(1, cores))), MemoryBytes: snapshot.MemoryBytes, Processes: len(snapshot.Processes),
-	}
-	return s.managed
+	return h.machine.read(ctx, time.Now)
 }
 
 func (s *machineSampler) read(ctx context.Context, now func() time.Time) (hostsvc.MachineStats, error) {
