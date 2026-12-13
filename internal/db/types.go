@@ -267,6 +267,7 @@ type ModelCostPoint struct {
 type ProjectStats struct {
 	// AssociatedDirectory attributes a plugin source copy to an owner-local project.
 	AssociatedDirectory string `json:"associatedDirectory,omitempty"`
+	PrivatePlugin       bool   `json:"privatePlugin,omitempty"`
 	MergedIntoDirectory string `json:"mergedIntoDirectory,omitempty"`
 	MergedIntoRemoteID  string `json:"mergedIntoRemoteId,omitempty"`
 

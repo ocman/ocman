@@ -791,6 +791,7 @@ func (m *Manager) RemoteProjects() []db.ProjectStats {
 			}
 			out = append(out, db.ProjectStats{
 				AssociatedDirectory: p.AssociatedDirectory,
+				PrivatePlugin:       p.PrivatePlugin,
 				Directory:           p.Dir,
 				UpstreamKeys:        identityUpstreams(p),
 				SessionCount:        p.SessionCount,

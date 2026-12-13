@@ -189,6 +189,7 @@ func (h *remoteHost) Projects(ctx context.Context) ([]db.ProjectStats, error) {
 		out = append(out, db.ProjectStats{
 			UpstreamKeys: id.UpstreamKeys, UpstreamOrigin: id.Origin,
 			AssociatedDirectory: id.AssociatedDirectory,
+			PrivatePlugin:       id.PrivatePlugin,
 			Directory:           id.Dir,
 			SessionCount:        id.SessionCount,
 			MessageCount:        id.MessageCount,

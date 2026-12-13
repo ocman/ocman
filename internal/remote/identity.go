@@ -19,6 +19,7 @@ type ProjectIdentity struct {
 	UpstreamKeys        []string       `json:"upstreamKeys,omitempty"`
 	ForgeRemotes        []forge.Remote `json:"forgeRemotes,omitempty"`
 	AssociatedDirectory string         `json:"associatedDirectory,omitempty"`
+	PrivatePlugin       bool           `json:"privatePlugin,omitempty"`
 	Platform            string         `json:"platform,omitempty"`
 
 	// Aggregate stats carried across the wire so the hub's project list

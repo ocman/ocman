@@ -196,7 +196,7 @@ func EnrichProjectStats(ctx context.Context, stats []db.ProjectStats) error {
 	g, ctx := errgroup.WithContext(ctx)
 	g.SetLimit(enrichParallelism)
 	for i := range stats {
-		if stats[i].AssociatedDirectory != "" {
+		if stats[i].AssociatedDirectory != "" || stats[i].PrivatePlugin {
 			stats[i].UpstreamKeys = nil
 			stats[i].UpstreamOrigin = ""
 			stats[i].ForgeRemotes = nil
@@ -238,6 +238,7 @@ func projectIdentities(stats []db.ProjectStats) []ProjectIdentity {
 		}
 		out = append(out, ProjectIdentity{
 			AssociatedDirectory: p.AssociatedDirectory,
+			PrivatePlugin:       p.PrivatePlugin,
 			Key:                 key,
 			Origin:              origin,
 			Basename:            basenameOf(p.Directory),

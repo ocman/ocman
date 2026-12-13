@@ -23,11 +23,12 @@ func TestAssociatedSourceSkipsGitDiscoveryAndClearsInheritedRemotes(t *testing.T
 	projects := []db.ProjectStats{
 		{Directory: "/deleted/source", AssociatedDirectory: target, UpstreamKeys: []string{"unrelated/parent"}, UpstreamOrigin: "unrelated/parent"},
 		{Directory: target},
+		{Directory: t.TempDir(), PrivatePlugin: true, UpstreamKeys: []string{"unrelated/parent"}},
 	}
 	if err := EnrichProjectStats(t.Context(), projects); err != nil {
 		t.Fatal(err)
 	}
-	if reads != 1 || len(projects[0].UpstreamKeys) != 0 || projects[0].UpstreamOrigin != "" || len(projects[1].UpstreamKeys) != 1 {
+	if reads != 1 || len(projects[0].UpstreamKeys) != 0 || projects[0].UpstreamOrigin != "" || len(projects[1].UpstreamKeys) != 1 || len(projects[2].UpstreamKeys) != 0 {
 		t.Fatalf("associated discovery: reads=%d projects=%+v", reads, projects)
 	}
 }
@@ -35,12 +36,12 @@ func TestAssociatedSourceSkipsGitDiscoveryAndClearsInheritedRemotes(t *testing.T
 func TestRemoteInventoryPreservesAssociationAndNeverOffersSourceAsTarget(t *testing.T) {
 	m := newInvManager(t)
 	stats := []db.ProjectStats{
-		{Directory: "/private/source", AssociatedDirectory: "/remote/project", SessionCount: 2},
+		{Directory: "/private/source", PrivatePlugin: true, AssociatedDirectory: "/remote/project", SessionCount: 2},
 		{Directory: "/remote/project", UpstreamKeys: []string{"host/project"}},
 	}
 	m.inventory["box"] = projectIdentities(stats)
 	projects := m.RemoteProjects()
-	if len(projects) != 2 || projects[0].AssociatedDirectory != "/remote/project" || projects[0].RemoteID != "box" || projects[0].SessionCount != 2 {
+	if len(projects) != 2 || !projects[0].PrivatePlugin || projects[0].AssociatedDirectory != "/remote/project" || projects[0].RemoteID != "box" || projects[0].SessionCount != 2 {
 		t.Fatalf("remote inventory lost attribution: %+v", projects)
 	}
 	AssignProjectKeys(projects)

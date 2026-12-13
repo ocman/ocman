@@ -44,6 +44,11 @@ func finalCatalog(checkouts []db.ProjectStats) projectCatalog {
 	byCheckout := make(map[string]db.ProjectStats, len(checkouts))
 	for _, p := range checkouts {
 		byCheckout[state.ProjectMergeKey(p.RemoteID, p.Directory)] = p
+		// Private sources can contribute to a group but cannot represent one
+		// without an explicit association or saved merge destination.
+		if p.PrivatePlugin && p.AssociatedDirectory == "" {
+			continue
+		}
 		previous, ok := representatives[p.ProjectKey]
 		if !ok || (state.NormalizeRemoteID(previous.RemoteID) != state.LocalRemoteID && state.NormalizeRemoteID(p.RemoteID) == state.LocalRemoteID) {
 			representative := p
@@ -64,7 +69,10 @@ func finalCatalog(checkouts []db.ProjectStats) projectCatalog {
 	groups := make(map[string]*db.ProjectStats, len(representatives))
 	index := make(map[string]projectIdentity, len(checkouts))
 	for _, p := range checkouts {
-		target := representatives[p.ProjectKey]
+		target, visible := representatives[p.ProjectKey]
+		if !visible {
+			continue
+		}
 		identity := projectIdentity{Key: p.ProjectKey, Directory: target.Directory, RemoteID: target.RemoteID, RemoteName: target.RemoteName, Platform: target.Platform}
 		index[state.ProjectMergeKey(p.RemoteID, p.Directory)] = identity
 		index[state.ProjectMergeKey(target.RemoteID, target.Directory)] = identity

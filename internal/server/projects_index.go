@@ -186,7 +186,7 @@ func (s *Server) refreshProjectsIndexOnce(ctx context.Context) error {
 		projects, err = s.pluginsModule().AssociateProjects(ctx, projects)
 	}
 	if err == nil {
-		projects = s.visibleProjects(projects)
+		s.markPrivateProjects(projects)
 		enrich := s.projects.enrich
 		if enrich == nil {
 			enrich = remote.EnrichProjectStats
@@ -222,20 +222,20 @@ func (s *Server) refreshProjectsIndexOnce(ctx context.Context) error {
 	return nil
 }
 
-// Keep linked sources for project totals, but don't publish private plugin
-// directories as standalone projects. Historical sources may no longer exist.
-func (s *Server) visibleProjects(projects []db.ProjectStats) []db.ProjectStats {
+// Only the owner knows its plugin root. Keep private rows in the inventory
+// because a hub may have saved merges for them, even after the source is gone.
+func (s *Server) markPrivateProjects(projects []db.ProjectStats) {
 	if s.stateDB == nil {
-		return projects
+		return
 	}
 	root := s.stateDB.PluginDataRoot()
 	if root == "" {
-		return projects
+		return
 	}
-	return slices.DeleteFunc(projects, func(p db.ProjectStats) bool {
-		rel, err := filepath.Rel(root, p.Directory)
-		return p.AssociatedDirectory == "" && err == nil && filepath.IsLocal(rel)
-	})
+	for i := range projects {
+		rel, err := filepath.Rel(root, projects[i].Directory)
+		projects[i].PrivatePlugin = err == nil && filepath.IsLocal(rel)
+	}
 }
 
 func (s *Server) loadProjectsIndexCache(ctx context.Context) {
@@ -255,7 +255,7 @@ func (s *Server) loadProjectsIndexCache(ctx context.Context) {
 		log.WithError(err).Warn("decoding projects cache")
 		return
 	}
-	projects = s.visibleProjects(projects)
+	s.markPrivateProjects(projects)
 	s.projects.mu.Lock()
 	s.projects.data = projects
 	s.projects.loaded = true

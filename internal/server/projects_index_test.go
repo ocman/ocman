@@ -3,14 +3,17 @@ package server
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
-	"reflect"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/state"
 )
 
 func TestProjectsSharedRefreshSurvivesInitiatorCancellation(t *testing.T) {
@@ -100,26 +103,62 @@ func TestProjectsIndexHidesUnassociatedPluginWorkspaces(t *testing.T) {
 	srv, _, _ := identityHTTPFixture(t)
 	root := srv.stateDB.PluginDataRoot()
 	workspace := filepath.Join(root, "reader", "model-workspaces", "hash")
-	want := []db.ProjectStats{
-		{Directory: root + "-other/model-workspaces"},
-		{Directory: filepath.Join(workspace, "linked"), AssociatedDirectory: "/repo", SessionCount: 2},
-		{Directory: "/repo"},
+	merged := filepath.Join(workspace, "merged")
+	target := state.ProjectMergeTarget{Key: state.ProjectMergeKey("", "/repo"), Directory: "/repo"}
+	if err := srv.stateDB.MergeProjects(t.Context(), []string{state.ProjectMergeKey("", merged)}, target); err != nil {
+		t.Fatal(err)
 	}
 	rows := func() []db.ProjectStats {
-		return append([]db.ProjectStats{{Directory: workspace}, {Directory: filepath.Join(workspace, "deleted-source")}}, want...)
+		return []db.ProjectStats{
+			{Directory: workspace}, {Directory: filepath.Join(workspace, "deleted-source")},
+			{Directory: root + "-other/model-workspaces"},
+			{Directory: filepath.Join(workspace, "linked"), AssociatedDirectory: "/repo", SessionCount: 2},
+			{Directory: merged, SessionCount: 3, TotalCost: 9},
+			{Directory: "/repo", SessionCount: 1, LastUsed: 1},
+		}
+	}
+	check := func(stage string) {
+		got := getProjects(t, srv)
+		if len(got) != 2 || got[0].Directory != "/repo" || got[0].SessionCount != 6 || got[0].TotalCost != 9 || got[1].Directory != root+"-other/model-workspaces" {
+			t.Errorf("%s projects: %+v", stage, got)
+		}
+		rr := httptest.NewRecorder()
+		body := `{"checkouts":[{"directory":"` + merged + `"}]}`
+		serveModule(srv, srv.projectsModule(), rr, httptest.NewRequest(http.MethodPost, "/api/projects/resolve", strings.NewReader(body)))
+		if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"directory":"/repo"`) {
+			t.Errorf("%s resolution: %s", stage, rr.Body)
+		}
 	}
 	srv.persistProjectsIndex(t.Context(), rows(), time.Now())
 	srv.loadProjectsIndexCache(t.Context())
-	if got, _ := srv.projectsSnapshot(); !reflect.DeepEqual(got, want) {
-		t.Errorf("cached projects: %+v", got)
-	}
+	srv.projects.dirty = false // Read the upgrade cache without scheduling a refresh.
 	srv.projects.fetch = func() ([]db.ProjectStats, error) { return rows(), nil }
+	srv.projects.enrich = func(context.Context, []db.ProjectStats) error { return nil }
+	check("cached")
+	if err := srv.refreshProjectsIndex(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check("refreshed")
+}
+
+func TestProjectsIndexUnchangedPrivateInventory(t *testing.T) {
+	srv, _, _ := identityHTTPFixture(t)
+	srv.projects.fetch = func() ([]db.ProjectStats, error) {
+		return []db.ProjectStats{{Directory: filepath.Join(srv.stateDB.PluginDataRoot(), "reader")}}, nil
+	}
 	srv.projects.enrich = func(context.Context, []db.ProjectStats) error { return nil }
 	if err := srv.refreshProjectsIndex(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := srv.projectsSnapshot(); !reflect.DeepEqual(got, want) {
-		t.Errorf("refreshed projects: %+v", got)
+	sub, unsubscribe := srv.broadcastHub.subscribe()
+	defer unsubscribe()
+	if err := srv.refreshProjectsIndex(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case event := <-sub.ch:
+		t.Errorf("unexpected unchanged event: %q", event.event)
+	default:
 	}
 }
 
