@@ -134,10 +134,10 @@ func TestPreUpgradeSupervisorIdentityIsNotCurrent(t *testing.T) {
 		sum := sha256.Sum256([]byte(p.runtime.cli + "\x00" + p.runtime.root + "\x00" + version))
 		return fmt.Sprintf("ocman-antigravity-%x-root", sum[:3])
 	}
-	if p.runtime.manager.Runtime.Current(&ocruntime.Instance{ID: hashOf("1")}) {
+	if p.runtime.manager.Runtime.Current(&ocruntime.Instance{ID: hashOf("2")}) {
 		t.Fatal("pre-upgrade supervisor identity was treated as current")
 	}
-	if !p.runtime.manager.Runtime.Current(&ocruntime.Instance{ID: hashOf(supervisorIdentity)}) {
+	if !p.runtime.manager.Runtime.Current(&ocruntime.Instance{ID: hashOf(supervisorIdentity + "\x00")}) {
 		t.Fatal("current supervisor identity was rejected")
 	}
 }

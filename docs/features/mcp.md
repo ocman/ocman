@@ -62,10 +62,13 @@ and writes it on every start to `mcp-token` in the state directory
   once to the dedicated listener or use an already-connected web fallback.
   If neither is available, Ocman returns a retryable launch error without
   allocating a session or submitting a prompt.
-- Claude Code and Codex sessions that ocman launches receive the token from
-  ocman itself: Claude through a private `--mcp-config` file in the state
-  directory, Codex through ACP session setup. Neither puts it on a command
-  line.
+- Ocman passes the token to Claude Code through a private `--mcp-config` file
+  and to Codex and Antigravity through ACP session setup. The token stays off
+  the command line. History readers receive no MCP credentials.
+- Ocman installs its bundled skills in `$CODEX_HOME/skills` and in the private
+  `antigravity/native/config/skills` directory under Ocman's data directory.
+  Standalone Codex sessions using the same home can also see these skills.
+  Ocman updates or removes only unmodified copies that it installed.
 - The Claude hook plugin's `ocman hook` command reads the token from the file
   named by `--token-file` (default: the state directory's `mcp-token`).
 - Any other client, for example a Claude Code you start in a terminal, needs
@@ -509,7 +512,7 @@ uncertain, since that can send the same prompt twice.
 
 `create` sends `prompt` to the new session. OpenCode supplies the invoking session
 through its per-call `_meta["ai.opencode/sessionID"]`, including in Code Mode.
-Managed Claude and Codex sessions receive caller headers through their MCP
+Managed Claude, Codex and Antigravity sessions receive caller headers through their MCP
 configuration when launched or resumed. The agent does not need to discover or
 repeat its identity. No prompt injection, extra process or polling is involved.
 
@@ -585,7 +588,7 @@ are not backfilled.
 ```mermaid
 flowchart LR
     OC[OpenCode per-call metadata] --> Resolve[Catalogue caller lookup]
-    Managed[Claude / Codex session headers] --> Resolve
+    Managed[Claude / Codex / Antigravity session headers] --> Resolve
     Resolve -->|unique local owner and source| Caller[Canonical caller and account]
     Resolve -->|unresolved or conflicting| Refuse[Refuse before launch]
     Caller --> Selection[Validate explicit selection]

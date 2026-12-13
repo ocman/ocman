@@ -91,7 +91,7 @@ func (a *acpExecution) fork(ctx context.Context, id, messageID, caller string) (
 	dir := a.b.sessionLocked(id).dir
 	a.b.mu.Unlock()
 	var servers []acp.UnstableMcpServer
-	raw, err := json.Marshal(a.servers(caller))
+	raw, err := json.Marshal(a.b.opts.MCP.Servers(caller))
 	if err != nil {
 		return nil, err
 	}

@@ -26,7 +26,7 @@ func (c *Client) NewSession(ctx context.Context, p acp.NewSessionRequest) (acp.N
 		return acp.NewSessionResponse{}, err
 	}
 	if p.McpServers == nil {
-		p.McpServers = []acp.McpServer{}
+		p.McpServers = c.mcp.Servers("")
 	}
 	return c.conn.NewSession(ctx, p)
 }
@@ -42,7 +42,7 @@ func (c *Client) LoadSession(ctx context.Context, p acp.LoadSessionRequest) (acp
 		return acp.LoadSessionResponse{}, err
 	}
 	if p.McpServers == nil {
-		p.McpServers = []acp.McpServer{}
+		p.McpServers = c.mcp.Servers(string(p.SessionId))
 	}
 	return sessionCall(ctx, c, p.SessionId, false, func() (acp.LoadSessionResponse, error) {
 		return c.conn.LoadSession(ctx, p)
@@ -79,6 +79,9 @@ func (c *Client) ResumeSession(ctx context.Context, p acp.ResumeSessionRequest) 
 	}
 	if err := absoluteDirectory(p.Cwd); err != nil {
 		return acp.ResumeSessionResponse{}, err
+	}
+	if p.McpServers == nil {
+		p.McpServers = c.mcp.Servers(string(p.SessionId))
 	}
 	return sessionCall(ctx, c, p.SessionId, false, func() (acp.ResumeSessionResponse, error) {
 		return c.conn.ResumeSession(ctx, p)

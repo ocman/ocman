@@ -38,13 +38,18 @@ func installRuntimeTools(t *testing.T) {
 
 // registerEventSupervisor records a running supervisor that streams one
 // status frame for the managed session.
-func registerEventSupervisor(t *testing.T, p *Platform) {
+func registerEventSupervisor(t *testing.T, p *Platform) (string, <-chan string) {
 	t.Helper()
+	requests := make(chan string, 16)
 	listen, err := net.Listen("unix", filepath.Join(testutil.ShortTempDir(t, "age-"), "s"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case requests <- r.URL.Path:
+		default:
+		}
 		switch r.Method + " " + r.URL.Path {
 		case "GET /hello":
 			w.Header().Set("Content-Type", "application/json")
@@ -59,11 +64,13 @@ func registerEventSupervisor(t *testing.T, p *Platform) {
 	go func() { _ = server.Serve(listen) }()
 	t.Cleanup(func() { _ = server.Close() })
 	identity := sha256.Sum256([]byte(p.runtime.manager.Runtime.Identity()))
+	endpoint := "unix://" + listen.Addr().String()
 	if err := p.runtime.manager.State.UpsertManagedProvider(t.Context(), ID, p.runtime.root, state.ManagedInstance{
-		RuntimeID: fmt.Sprintf("antigravity-test-%x-events", identity[:3]), Endpoint: "unix://" + listen.Addr().String(), Kind: ocruntime.KindProviderTmux,
+		RuntimeID: fmt.Sprintf("antigravity-test-%x-events", identity[:3]), Endpoint: endpoint, Kind: ocruntime.KindProviderTmux,
 	}); err != nil {
 		t.Fatal(err)
 	}
+	return endpoint, requests
 }
 
 // After a restart no supervisor is attached until something needs one. A

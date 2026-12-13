@@ -154,7 +154,7 @@ func (b *backend) create(ctx context.Context, req platforms.CreateSessionRequest
 			_ = client.Close()
 		}
 	}()
-	response, err := client.NewSession(ctx, acp.NewSessionRequest{Cwd: s.dir})
+	response, err := client.CreateSession(ctx, s.dir, req.Creation)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +200,7 @@ func (b *backend) ensureClient(ctx context.Context, s *session) (*acpexec.Client
 	if err != nil {
 		return nil, err
 	}
-	_, err = c.ResumeSession(ctx, acp.ResumeSessionRequest{SessionId: acp.SessionId(s.id), Cwd: s.dir, McpServers: []acp.McpServer{}})
+	_, err = c.ResumeSession(ctx, acp.ResumeSessionRequest{SessionId: acp.SessionId(s.id), Cwd: s.dir})
 	if err != nil {
 		_ = c.Close()
 		return nil, fmt.Errorf("resuming Antigravity session: %w", err)

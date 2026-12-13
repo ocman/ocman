@@ -15,7 +15,9 @@ import (
 
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/mcpauth"
 	"github.com/ocman/ocman/internal/platforms"
+	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
@@ -38,6 +40,24 @@ func TestFakeAgent(t *testing.T) {
 			}
 			return json.RawMessage(`{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"resume":{}}}}`), nil
 		case "session/new", "session/resume":
+			if os.Getenv("OCMAN_FAKE_CHECK_MCP") == "1" {
+				var req struct{ McpServers []acp.McpServer }
+				if json.Unmarshal(raw, &req) != nil || len(req.McpServers) != 1 || req.McpServers[0].Http == nil {
+					return nil, acp.NewInvalidParams(nil)
+				}
+				server := req.McpServers[0].Http
+				caller := "draft"
+				if method == "session/resume" {
+					caller = fakeID
+				}
+				headers := http.Header{}
+				for _, h := range server.Headers {
+					headers.Set(h.Name, h.Value)
+				}
+				if server.Name != "ocman" || server.Url != "http://127.0.0.1:42/mcp" || headers.Get("Authorization") != "Bearer test-token" || headers.Get(mcpauth.CallerPlatformHeader) != platformID || headers.Get(mcpauth.CallerSessionHeader) != caller {
+					return nil, acp.NewInvalidParams(nil)
+				}
+			}
 			var p struct{ Cwd, SessionID string }
 			cwd, _ := os.Getwd()
 			_ = json.Unmarshal(raw, &p)
@@ -172,6 +192,11 @@ exec "$OCMAN_FAKE_EXE" -test.run '^TestFakeAgent$'
 
 func TestExecutionPermissionsResumeAndAbort(t *testing.T) {
 	opts := testOptions(t)
+	opts.MCP = acpexec.MCPConfig{Platform: platformID, MCPAddr: "127.0.0.1:42", MCPTokenFile: mcpauth.TokenPath(t.TempDir())}
+	if err := mcpauth.WritePrivateFile(opts.MCP.MCPTokenFile, []byte("test-token")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OCMAN_FAKE_CHECK_MCP", "1")
 	installFakeAgent(t, opts)
 	dir := opts.Dir
 	path := "/sessions/" + fakeID
@@ -185,7 +210,7 @@ func TestExecutionPermissionsResumeAndAbort(t *testing.T) {
 		}
 		call(t, b, http.MethodPost, "/sessions/"+foreignID+"/send", `{"Message":"forbidden"}`, 404, nil)
 		var created platforms.CreateSessionResponse
-		call(t, b, http.MethodPost, "/sessions", `{}`, 200, &created)
+		call(t, b, http.MethodPost, "/sessions", `{"creation":{"sessionId":"draft"}}`, 200, &created)
 		if created.ID != fakeID {
 			t.Fatalf("created %+v", created)
 		}

@@ -69,7 +69,7 @@ flowchart LR
 
 - MCP session creation resolves hidden per-call caller context from the local
   session catalogue, separately from destination routing. OpenCode supplies native
-  request metadata; managed Claude and Codex sessions use session-specific MCP
+  request metadata; managed Claude, Codex and Antigravity sessions use session-specific MCP
   headers. Indexed identity reads avoid conversation scans and runtime probes.
   Unproven context blocks creation. See [MCP caller provenance](../features/mcp.md#sessions).
 - **Plugin-owned session tools.** The session broker pins deny-all permissions
@@ -670,6 +670,10 @@ flowchart TD
     Supervisor --> Codex[platforms/codex/provider + appserver<br/>ACP execution, native history + converter]
     Registry --> AntigravityPlatform[platforms/antigravity<br/>read-only native index + owner-local supervisor]
     AntigravityPlatform -->|execute through agy acp| Provider
+    Provider -->|Codex and Antigravity| ManagedACP[Shared ACP session setup]
+    ManagedACP -->|Bearer token and caller headers| OwnerMCP[Owner-local MCP listener]
+    AntigravityPlatform -->|history only| Readers[History readers without MCP credentials]
+    CodexPlatform -->|history only| Readers
     Registry -->|SessionEventSink: status + idle| Server
     Modules -->|Factory + routine usage via platforms.UsageReader| OC
     Modules -->|"analytics: Stats/Usage reads, size samples, OTel gauges"| OC
@@ -746,6 +750,12 @@ flowchart TD
   items. Its supervisor drives a shared installed `codex-acp` process through
   `platforms/acp` by default, which also hosts the shared ACP-to-v1 elicitation,
   permission, and tool/text update translation used by Codex and Antigravity.
+  Both adapters use `platforms/acp` to sync embedded skills into their agent's
+  skill directory and supply the owner's MCP listener to execution clients.
+  Antigravity waits for the listener to bind or report that it is disabled
+  before checking a surviving supervisor's launch identity. The client reads
+  the bearer token for each session setup and sends the draft
+  ID on creation or the native ID on resume. History clients omit MCP setup.
   Native app-server connections supply history and
   account metadata and persist title changes. They never resume ACP-owned threads
   for execution. An explicit creation title is used for ingestion while the

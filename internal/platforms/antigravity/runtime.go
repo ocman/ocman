@@ -27,14 +27,17 @@ import (
 // supervisorIdentity is part of the launch identity: a supervisor launched
 // with another CLI or an older backend is drained and replaced. Bump it when
 // the backend protocol or launch arguments change incompatibly.
-const supervisorIdentity = "2"
+const supervisorIdentity = "3"
 
 type Config struct {
+	WaitForMCP             bool // server publishes the final listener outcome via SetMCPAddr
+	Skills                 map[string][]byte
 	Root, DataDir, Version string
 	State                  *state.DB
 }
 
 type runtime struct {
+	mcpReady            chan struct{}
 	ctx                 context.Context
 	stop                context.CancelFunc
 	manager             *local.ProviderManager
@@ -48,6 +51,7 @@ type runtime struct {
 	// caller's context while a recovery drains an old supervisor.
 	ensureSem    chan struct{}
 	mu           sync.Mutex
+	mcpAddr      string
 	historyState platforms.HistoryStateStore
 	slot         provider.SupervisorSlot
 }
@@ -97,6 +101,16 @@ func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
 	if privateRoot != filepath.Join(dataRoot, "antigravity", "native", "antigravity-cli") {
 		return nil, errors.New("private Antigravity runtime must not use a symlink")
 	}
+	if cfg.Skills != nil {
+		config := filepath.Join(filepath.Dir(privateRoot), "config")
+		if err := os.Mkdir(config, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+			log.WithError(err).Warn("preparing Antigravity skill directory")
+		} else if info, err := os.Lstat(config); err != nil || !info.IsDir() {
+			log.WithError(err).WithField("path", config).Warn("skipping unsafe Antigravity skill directory")
+		} else if err := acpexec.SyncSkills(config, cfg.Skills); err != nil {
+			log.WithError(err).Warn("installing Antigravity skills")
+		}
+	}
 	p.owned, err = antigravityhistory.NewIndex(native)
 	if err != nil {
 		return nil, err
@@ -134,18 +148,23 @@ func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
 	}
 	backend := ocruntime.NewBackendRuntime(ID, binary, filepath.Join(cfg.DataDir, "p"))
 	backend.Args = func() []string {
-		return []string{"--agy", cli, "--agy-root", source.SourceKey,
-			"--agy-state", stateDir}
+		return append([]string{"--agy", cli, "--agy-root", source.SourceKey,
+			"--agy-state", stateDir}, acpexec.MCPArgs(r.listener(), cfg.DataDir)...)
 	}
-	backend.Identity = func() string { return strings.Join([]string{cli, source.SourceKey, supervisorIdentity}, "\x00") }
+	backend.Identity = func() string {
+		return strings.Join([]string{cli, source.SourceKey, supervisorIdentity, r.listener()}, "\x00")
+	}
 	r.manager = &local.ProviderManager{Runtime: backend, State: cfg.State, CanonicalRoots: true, OnDrain: func(_, endpoint string, compatible bool) {
 		if _, err := r.attach(r.ctx, endpoint, true, compatible); err != nil {
 			log.WithError(err).Warn("attaching draining Antigravity supervisor")
 		}
 	}}
+	if cfg.WaitForMCP {
+		r.mcpReady = make(chan struct{})
+	}
 	p.runtime = r
 	r.slot.Go(func() {
-		if r.lockEnsure(ctx) != nil {
+		if r.waitMCP(ctx) != nil || r.lockEnsure(ctx) != nil {
 			return
 		}
 		defer r.unlockEnsure()
@@ -158,6 +177,41 @@ func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
 		}
 	})
 	return p, nil
+}
+
+func (p *Platform) SetMCPAddr(addr string) {
+	if r := p.runtime; r != nil {
+		r.mu.Lock()
+		r.mcpAddr = addr
+		if r.mcpReady != nil {
+			close(r.mcpReady)
+			r.mcpReady = nil
+		}
+		r.mu.Unlock()
+	}
+}
+
+func (r *runtime) waitMCP(ctx context.Context) error {
+	r.mu.Lock()
+	ready := r.mcpReady
+	r.mu.Unlock()
+	if ready == nil {
+		return nil
+	}
+	select {
+	case <-ready:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-r.ctx.Done():
+		return r.ctx.Err()
+	}
+}
+
+func (r *runtime) listener() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.mcpAddr
 }
 
 func (p *Platform) RuntimeAvailable() bool {
@@ -197,6 +251,9 @@ func (r *runtime) ensure(ctx context.Context) (*hostsvc.EnsureRuntimeResult, *pr
 }
 
 func (r *runtime) ensureLocked(ctx context.Context) (*hostsvc.EnsureRuntimeResult, *provider.Adapter, error) {
+	if err := r.waitMCP(ctx); err != nil {
+		return nil, nil, err
+	}
 	result, err := r.manager.Ensure(ctx, r.root)
 	if err != nil {
 		return nil, nil, err

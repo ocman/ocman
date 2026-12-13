@@ -16,10 +16,10 @@ import (
 
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/hostsvc/local"
-	"github.com/ocman/ocman/internal/mcpauth"
 	"github.com/ocman/ocman/internal/ocruntime"
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
+	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	codexprovider "github.com/ocman/ocman/internal/platforms/codex/provider"
 	"github.com/ocman/ocman/internal/platforms/provider"
 	"github.com/ocman/ocman/internal/state"
@@ -34,6 +34,7 @@ const supervisorIdentity = "codex-supervisor/acp-v1-subagents/mcp-token-v1/comma
 
 // Config is what New needs from the application.
 type Config struct {
+	Skills  map[string][]byte
 	State   *state.DB
 	DataDir string
 	Version string // ocman's version, reported to Codex as its client
@@ -84,6 +85,9 @@ func newPlatform(ctx context.Context, cfg Config, l launcher) (*Platform, error)
 	if err != nil {
 		return nil, err
 	}
+	if err := acpexec.SyncSkills(paths.home, cfg.Skills); err != nil {
+		log.WithError(err).Warn("installing Codex skills")
+	}
 	var rules *provider.Rules
 	rules, err = provider.OpenRules(filepath.Join(paths.data, "codex-rules.json"))
 	if err != nil {
@@ -103,10 +107,8 @@ func newPlatform(ctx context.Context, cfg Config, l launcher) (*Platform, error)
 		if paths.named {
 			args = append(args, "--connection-account")
 		}
-		if addr, _ := p.mcpAddr.Load().(string); addr != "" {
-			args = append(args, "--mcp-addr", addr, "--mcp-token-file", mcpauth.TokenPath(cfg.DataDir))
-		}
-		return args
+		addr, _ := p.mcpAddr.Load().(string)
+		return append(args, acpexec.MCPArgs(addr, cfg.DataDir)...)
 	}
 	runtime.Identity = func() string {
 		addr, _ := p.mcpAddr.Load().(string)

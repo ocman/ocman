@@ -372,6 +372,14 @@ func (s *Server) WithMCPAddr(addr string) *Server {
 // dedicated listener is skipped: /mcp stays available on the main port
 // under the normal auth rules, so this fails closed, never open.
 func (s *Server) startMCPListener() func() {
+	// An empty result releases waiting supervisors on disabled or failed binds.
+	defer func() {
+		for _, p := range s.registryPlatforms() {
+			if sink, ok := p.(interface{ SetMCPAddr(string) }); ok {
+				sink.SetMCPAddr(s.mcpAddr)
+			}
+		}
+	}()
 	noop := func() {}
 	if s.mcpAddr == "" {
 		return noop
@@ -414,11 +422,6 @@ func (s *Server) startMCPListener() func() {
 	// Resolve the bound address so a ":0" request reports the real port
 	// through mcpServerURL / the boot log.
 	s.mcpAddr = ln.Addr().String()
-	for _, p := range s.registryPlatforms() {
-		if sink, ok := p.(interface{ SetMCPAddr(string) }); ok {
-			sink.SetMCPAddr(s.mcpAddr)
-		}
-	}
 
 	mux := http.NewServeMux()
 	// requireLoopbackPeer is belt-and-braces: the listener is already

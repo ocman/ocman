@@ -33,6 +33,7 @@ func runProvider(ctx context.Context, args []string) error {
 	var opts backend.Options
 	var socket string
 	fs := flag.NewFlagSet("provider antigravity", flag.ContinueOnError)
+	opts.MCP.BindFlags(fs, ID)
 	fs.StringVar(&socket, "socket", "", "private Unix socket path")
 	fs.StringVar(&opts.Spool, "spool", "", "supervisor event spool")
 	fs.StringVar(&opts.Dir, "repo", "", "native execution root")

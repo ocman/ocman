@@ -82,9 +82,9 @@ func lossyRelayPair(t *testing.T, m *Module) (*lossyRelay, *httptest.Server, sha
 	}
 	inner := httptest.NewServer(server)
 	lossy := &lossyRelay{inner: inner, released: make(chan struct{})}
-	lossy.proxy = &httputil.ReverseProxy{Director: func(req *http.Request) {
-		req.URL.Scheme = "http"
-		req.URL.Host = inner.Listener.Addr().String()
+	lossy.proxy = &httputil.ReverseProxy{Rewrite: func(req *httputil.ProxyRequest) {
+		req.Out.URL.Scheme = "http"
+		req.Out.URL.Host = inner.Listener.Addr().String()
 	}}
 	outer := httptest.NewServer(lossy)
 	t.Cleanup(func() { close(lossy.released); outer.Close(); inner.Close() })

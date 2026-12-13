@@ -20,11 +20,11 @@ func TestParseSupervisorArgs(t *testing.T) {
 		t.Fatalf("args = %+v %v", a, err)
 	}
 	opts := a.options()
-	if opts.Dir != "/r" || !slices.Contains(opts.Env, "CODEX_HOME=/codex-home") || opts.MCPAddr != "127.0.0.1:9" || opts.MCPTokenFile != "/d/mcp-token" || opts.ACPCommand.Executable != "codex-acp" {
+	if opts.Dir != "/r" || !slices.Contains(opts.Env, "CODEX_HOME=/codex-home") || opts.MCP.MCPAddr != "127.0.0.1:9" || opts.MCP.MCPTokenFile != "/d/mcp-token" || opts.ACPCommand.Executable != "codex-acp" {
 		t.Fatalf("options = %+v", opts)
 	}
 	a.MCPAddr = ""
-	if a.options().MCPAddr != "" {
+	if a.options().MCP.MCPAddr != "" {
 		t.Fatal("MCP offered without an address")
 	}
 	for _, args := range [][]string{

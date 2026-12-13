@@ -17,6 +17,7 @@ import (
 // environment; nil inherits the parent's. Config/home isolation belongs to the
 // caller, as does routing remote launches to their owner.
 type Options struct {
+	MCP     MCPConfig
 	Command Command
 	Dir     string
 	Env     []string
@@ -29,6 +30,7 @@ type Options struct {
 // There is deliberately no automatic retry, native fallback or session-ID
 // conversion: a failed mutation may already have reached the agent.
 type Client struct {
+	mcp       MCPConfig
 	conn      *wire
 	info      acp.InitializeResponse
 	proc      *process
@@ -78,7 +80,7 @@ func Start(ctx context.Context, opts Options, handlers Handlers) (*Client, error
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{proc: p, sessions: map[acp.SessionId]*sessionState{}}
+	c := &Client{proc: p, mcp: opts.MCP, sessions: map[acp.SessionId]*sessionState{}}
 	c.conn = newWire(callbacks{handlers: handlers, failed: c.failUpdate, sessionFailed: c.failSessionUpdate}, p.stdin, p.stdout)
 	if opts.Logger != nil {
 		c.conn.SetLogger(opts.Logger)

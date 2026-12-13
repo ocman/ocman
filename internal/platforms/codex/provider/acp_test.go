@@ -33,7 +33,7 @@ func acpHarness(t *testing.T) (*harness, string) {
 	h := newHarness(t, func(s *codextest.Server) {
 		scripted(s)
 		acptest.ConfigureNative(s, path)
-	}, Options{CLI: exe, ACPCommand: acpexec.Command{Executable: exe}, Home: t.TempDir(), MCPAddr: "127.0.0.1:42"})
+	}, Options{CLI: exe, ACPCommand: acpexec.Command{Executable: exe}, Home: t.TempDir(), MCP: acpexec.MCPConfig{Platform: PlatformID, MCPAddr: "127.0.0.1:42"}})
 	return h, path
 }
 

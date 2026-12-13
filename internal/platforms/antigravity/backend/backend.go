@@ -30,7 +30,10 @@ const controlTimeout = 20 * time.Second
 // Options binds one backend to an installed CLI and an Ocman-exclusive native
 // data directory. Standalone agy must not use Root: agy does not enforce writer
 // exclusivity. Dir is the default workspace; Version is the CLI version.
-type Options struct{ CLI, Root, Dir, Spool, StateDir, Version string }
+type Options struct {
+	CLI, Root, Dir, Spool, StateDir, Version string
+	MCP                                      acpexec.MCPConfig
+}
 
 type backend struct {
 	ctx     context.Context
@@ -191,6 +194,7 @@ func (b *backend) stop() {
 
 func (b *backend) launch(ctx context.Context, s *session) (*acpexec.Client, error) {
 	return acpexec.Start(ctx, acpexec.Options{
+		MCP: b.opts.MCP,
 		Command: acpexec.Command{Executable: b.opts.CLI, Args: []string{
 			"acp", "--gemini-dir", filepath.Dir(b.opts.Root), "--app-data-dir", filepath.Base(b.opts.Root),
 		}}, Dir: s.dir, Stderr: os.Stderr,

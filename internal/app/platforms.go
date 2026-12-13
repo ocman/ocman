@@ -34,7 +34,7 @@ var knownPlatforms = map[string]func(context.Context, *db.DB, *state.DB, ocapi.A
 		return claudecode.New(ctx, stateDB, skillCatalog, addr, pricing.Load())
 	},
 	codexprovider.PlatformID: func(ctx context.Context, _ *db.DB, stateDB *state.DB, _ ocapi.Auth) platforms.Integration {
-		return codextransport.New(ctx, codextransport.Config{State: stateDB, DataDir: state.DefaultDataDir(), Version: version})
+		return codextransport.New(ctx, codextransport.Config{State: stateDB, DataDir: state.DefaultDataDir(), Version: version, Skills: skillCatalog})
 	},
 	antigravity.ID: func(ctx context.Context, _ *db.DB, stateDB *state.DB, _ ocapi.Auth) platforms.Integration {
 		p, err := managedAntigravity(ctx, stateDB, antigravity.DefaultDataDir(), state.DefaultDataDir())
@@ -50,7 +50,7 @@ var knownPlatforms = map[string]func(context.Context, *db.DB, *state.DB, ocapi.A
 var newManagedAntigravity = antigravity.NewManaged
 
 func managedAntigravity(ctx context.Context, stateDB *state.DB, root, dataDir string) (platforms.Integration, error) {
-	p, err := newManagedAntigravity(ctx, antigravity.Config{Root: root, DataDir: dataDir, State: stateDB, Version: version})
+	p, err := newManagedAntigravity(ctx, antigravity.Config{Root: root, DataDir: dataDir, State: stateDB, Version: version, Skills: skillCatalog, WaitForMCP: true})
 	if err != nil {
 		return nil, err
 	}

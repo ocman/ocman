@@ -12,7 +12,6 @@ import (
 
 	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/db"
-	"github.com/ocman/ocman/internal/mcpauth"
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	codexappserver "github.com/ocman/ocman/internal/platforms/codex/appserver"
@@ -115,7 +114,7 @@ func (a *acpExecution) conn(ctx context.Context) (*acpexec.Client, error) {
 	a.mu.Unlock()
 	current := func() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.generation == generation }
 	c, err := acpexec.Start(ctx, acpexec.Options{Command: command, Dir: a.b.opts.Dir, Env: env,
-		Version: a.b.opts.Version, Stderr: os.Stderr}, acpexec.Handlers{
+		Version: a.b.opts.Version, MCP: a.b.opts.MCP, Stderr: os.Stderr}, acpexec.Handlers{
 		Update: func(ctx context.Context, p acp.SessionNotification) error {
 			if !current() {
 				return nil
@@ -175,19 +174,6 @@ func (a *acpExecution) close() {
 	}
 }
 
-func (a *acpExecution) servers(sessionID string) []acp.McpServer {
-	if a.b.opts.MCPAddr == "" {
-		return []acp.McpServer{}
-	}
-	headers := []acp.HttpHeader{}
-	if token := mcpauth.ReadToken(a.b.opts.MCPTokenFile); token != "" {
-		for name, value := range mcpauth.SessionHeaders(token, "codex", sessionID) {
-			headers = append(headers, acp.HttpHeader{Name: name, Value: value})
-		}
-	}
-	return []acp.McpServer{{Http: &acp.McpServerHttpInline{Name: "ocman", Url: "http://" + a.b.opts.MCPAddr + "/mcp", Headers: headers}}}
-}
-
 func (a *acpExecution) create(ctx context.Context, req platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
 	if err := absoluteACPDirectory(req.Directory); err != nil {
 		return nil, errors.Join(platforms.ErrCreationRejected, providersupervisor.WithStatus(http.StatusBadRequest, err))
@@ -199,7 +185,7 @@ func (a *acpExecution) create(ctx context.Context, req platforms.CreateSessionRe
 	if err != nil {
 		return nil, errors.Join(platforms.ErrCreationRejected, err)
 	}
-	resp, err := c.NewSession(ctx, acp.NewSessionRequest{Cwd: req.Directory, McpServers: a.servers(creationCaller(req.Creation))})
+	resp, err := c.CreateSession(ctx, req.Directory, req.Creation)
 	if err != nil {
 		return nil, err // allocation may have happened; never replay
 	}
@@ -282,7 +268,7 @@ func (a *acpExecution) resume(ctx context.Context, c *acpexec.Client, id string)
 	a.loading[id] = true
 	a.mu.Unlock()
 	defer func() { a.mu.Lock(); delete(a.loading, id); a.mu.Unlock() }()
-	_, err = c.ResumeSession(ctx, acp.ResumeSessionRequest{SessionId: acp.SessionId(id), Cwd: thread.Cwd, McpServers: a.servers(id)})
+	_, err = c.ResumeSession(ctx, acp.ResumeSessionRequest{SessionId: acp.SessionId(id), Cwd: thread.Cwd})
 	if err != nil {
 		return threadLoadError(err) // ownership rejection never authorizes a native resume
 	}

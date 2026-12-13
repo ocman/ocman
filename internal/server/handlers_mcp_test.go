@@ -248,6 +248,19 @@ func (p *mcpAddrPlatform) SetMCPAddr(addr string) { p.addr = addr }
 
 // Platforms that launch agents get the bound listener address, never the
 // configured ":0".
+func TestMCPListenerPublishesDisabledOutcome(t *testing.T) {
+	for _, addr := range []string{"", "invalid", "0.0.0.0:0"} {
+		srv := testServer(t)
+		p := &mcpAddrPlatform{fakePlatform: &fakePlatform{PlatformID: "launcher"}, addr: "waiting"}
+		srv.registry.Register(p)
+		srv.mcpAddr = addr
+		srv.startMCPListener()()
+		if p.addr != "" {
+			t.Errorf("listener %q left platform at %q", addr, p.addr)
+		}
+	}
+}
+
 func TestMCPListenerTellsPlatformsBoundAddress(t *testing.T) {
 	srv := testServer(t)
 	p := &mcpAddrPlatform{fakePlatform: &fakePlatform{PlatformID: "launcher"}}

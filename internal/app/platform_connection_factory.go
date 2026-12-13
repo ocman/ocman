@@ -61,7 +61,7 @@ func (f connectionFactory) buildNamed(ctx context.Context, c platformconnections
 	case "claudecode":
 		return claudecode.NewConnection(ctx, c, f.dataDir, f.state, skillCatalog, f.mcpAddr, pricing.Load())
 	case "codex":
-		p := codextransport.New(ctx, codextransport.Config{State: f.state, DataDir: f.dataDir, Version: version, Connection: &codextransport.ConnectionConfig{ID: c.ID, Home: c.Directory}})
+		p := codextransport.New(ctx, codextransport.Config{State: f.state, DataDir: f.dataDir, Version: version, Skills: skillCatalog, Connection: &codextransport.ConnectionConfig{ID: c.ID, Home: c.Directory}})
 		if p == nil {
 			return nil, platformconnections.ErrUnavailable
 		}

@@ -24,10 +24,7 @@ type Options struct {
 	Version           string          // ocman version reported as clientInfo
 	ACPCommand        acpexec.Command // installed adapter; empty uses codex-acp
 	Home              string          // canonical Codex home shared with native history
-	MCPAddr           string          // bound ocman MCP listener
-	// MCPTokenFile holds that listener's bearer token (mcpauth), read for
-	// each session so a regenerated token is picked up.
-	MCPTokenFile string
+	MCP               acpexec.MCPConfig
 	// Start connects the native reader. Nil spawns CLI; tests attach a fake.
 	Start func(context.Context) (*codexappserver.Client, error)
 }
