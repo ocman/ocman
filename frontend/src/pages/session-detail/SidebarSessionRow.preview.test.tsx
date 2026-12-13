@@ -292,8 +292,8 @@ it.each(['stale', 'limited', 'error'] as const)('uses ? when CI is %s', async (m
   expect(card.queryByText('All checks passed')).not.toBeInTheDocument();
 });
 
-it('shows the saved PR as a link and updates its status when metadata arrives', async () => {
-  vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [savedLink] });
+it.each(['open', 'merged'] as const)('shows the saved %s link before the preview status arrives', async status => {
+  vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [{ ...savedLink, pr: { ...savedLink.pr, status } }] });
   let resolve!: (value: { pullRequests: PRLink[] }) => void;
   vi.mocked(prWorkflowApi.metadata).mockReturnValue(new Promise(res => { resolve = res; }));
   const row = renderRow({ platform: 'r-box:opencode' });

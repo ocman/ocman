@@ -30,7 +30,8 @@ export function useLinkedPRState(links: PRLink[]) {
   const results = useQueries({ queries: links.map(link => ({ queryKey: key(link), queryFn: skipToken })) });
   return links.map((link, index) => {
     const pr = (results[index].data as Snapshot | undefined)?.pr;
-    if (link.pr.status === 'merged' && pr?.status !== 'merged') return link;
-    return pr ? { ...link, pr } : undefined;
+    if (!pr) return undefined;
+    if (link.pr.status === 'merged' && pr.status !== 'merged') return link;
+    return { ...link, pr };
   });
 }

@@ -49,7 +49,8 @@ describe('SessionPullRequests', () => {
     expect(screen.getByRole('img', { name: 'PR status: Open, Last known' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Unlink' })).not.toBeInTheDocument();
   });
-  it('renders saved PRs while live metadata is still pending', async () => {
+  it.each(['open', 'merged'] as const)('shows a saved %s link without status while metadata is pending', async status => {
+    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [{ ...link, pr: { ...link.pr, status } }] });
     let finish!: (result: { pullRequests: PRLink[] }) => void;
     vi.mocked(prWorkflowApi.metadata).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
     mount();
