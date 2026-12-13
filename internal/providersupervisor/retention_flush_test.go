@@ -1,0 +1,108 @@
+package providersupervisor
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+)
+
+// A healthy stream that finishes flushing the acknowledged frame while ACK
+// pruning at the retention cap inspects its lease keeps that lease: the
+// pruner must not combine a pre-flush cursor with the post-flush clear of
+// the in-flight marker and evict a caught-up consumer.
+func TestCapPruneKeepsLeaseFlushingAcknowledgedFrame(t *testing.T) {
+	s := supervisor(t)
+	oldLimit, oldHook := retainLimit, evictProgressTestHook
+	t.Cleanup(func() { retainLimit, evictProgressTestHook = oldLimit, oldHook })
+	retainLimit = 2
+	publish(t, s, "message.part.updated", `{"part":{"sessionID":"a","id":"open"}}`)
+	snapshot := takeSnapshot(t, s, "a")
+	publish(t, s, "session.status", `{"sessionID":"a","status":{"type":"busy"}}`)
+	publish(t, s, "message.part.updated", `{"part":{"sessionID":"a","id":"p"}}`)
+	publish(t, s, "session.idle", `{"sessionID":"a"}`)
+	idle := s.seq
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	w := &steppedWriter{header: http.Header{}, writing: make(chan []byte), release: make(chan struct{})}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/events?after=%d&lease=%s", snapshot.Cursor, snapshot.Lease), nil).WithContext(ctx))
+	}()
+	frame := func() []byte {
+		t.Helper()
+		select {
+		case b := <-w.writing:
+			return b
+		case <-time.After(3 * time.Second):
+			t.Fatal("stream wrote no frame")
+			return nil
+		}
+	}
+	for range 2 { // busy and part flush normally
+		frame()
+		w.release <- struct{}{}
+	}
+	if b := frame(); !bytes.Contains(b, fmt.Appendf(nil, "id: %d\n", idle)) {
+		t.Fatalf("third frame %q, want the idle event", b)
+	}
+	// The idle frame is mid-write. The pruner completes that flush between
+	// its two progress reads; the writer then waits for s.mu to record it.
+	var once sync.Once
+	evictProgressTestHook = func() {
+		once.Do(func() {
+			w.release <- struct{}{}
+			deadline := time.Now().Add(3 * time.Second)
+			for s.leases[snapshot.Lease].inFlight.Load() != 0 { // s.mu is held by the pruner
+				if time.Now().After(deadline) {
+					t.Error("writer never finished the flush")
+					return
+				}
+				time.Sleep(time.Millisecond)
+			}
+		})
+	}
+	if rec := request(s, "POST", "/sessions/a/ack", fmt.Sprintf(`{"sequence":%d}`, idle)); rec.Code != http.StatusNoContent {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	evictProgressTestHook = func() {}
+	s.mu.Lock()
+	_, leased := s.leases[snapshot.Lease]
+	evicted := s.evicted[snapshot.Lease]
+	s.mu.Unlock()
+	if !leased || evicted {
+		t.Fatalf("caught-up stream was evicted (leased=%v evicted=%v)", leased, evicted)
+	}
+	publish(t, s, "session.status", `{"sessionID":"a","status":{"type":"busy"}}`)
+	if b := frame(); !bytes.Contains(b, fmt.Appendf(nil, "id: %d\n", s.seq)) {
+		t.Fatalf("next frame %q, want sequence %d", b, s.seq)
+	}
+	w.release <- struct{}{}
+	cancel()
+	<-done
+}
+
+// steppedWriter is an SSE client that releases each event write on demand.
+type steppedWriter struct {
+	header  http.Header
+	writing chan []byte
+	release chan struct{}
+}
+
+func (w *steppedWriter) Header() http.Header { return w.header }
+func (w *steppedWriter) WriteHeader(int)     {}
+func (w *steppedWriter) Flush()              {}
+func (w *steppedWriter) Write(b []byte) (int, error) {
+	if bytes.HasPrefix(b, []byte(": ")) {
+		return len(b), nil
+	}
+	w.writing <- append([]byte(nil), b...)
+	<-w.release
+	return len(b), nil
+}

@@ -386,10 +386,6 @@ func (b *backend) lastUsed(s *session) time.Time {
 	return s.used
 }
 
-// stopIdle stops the child of a session that no send, abort or turn holds.
-// It keeps the session fenced until the child has exited, so a send cannot
-// resume the native conversation in a new child while the old one still
-// writes it. Close waits for exit, killing the child after its grace period.
 // tryLockOp atomically acquires s.op and records whether the owner is an idle
 // reaper, so concurrent sends always see a coherent reaper classification.
 func (b *backend) tryLockOp(s *session, reaping bool) (bool, chan struct{}) {
@@ -437,12 +433,19 @@ func (b *backend) unlockOp(s *session) {
 	}
 }
 
+// stopIdle stops the child of a session that no send, abort or turn holds.
+// It keeps the session fenced until the child has exited, so a send cannot
+// resume the native conversation in a new child while the old one still
+// writes it. Close waits for exit, killing the child after its grace period.
 func (b *backend) stopIdle(s *session) bool {
 	acquired, _ := b.tryLockOp(s, true)
 	if !acquired {
 		return false
 	}
 	defer b.unlockOp(s)
+	if b.reaperOwned != nil {
+		b.reaperOwned(s)
+	}
 	b.mu.Lock()
 	c := s.client
 	if b.busyLocked(s) || time.Now().Before(s.freshUntil) {

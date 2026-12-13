@@ -47,6 +47,9 @@ type backend struct {
 	sessions map[string]*session
 	prompts  *providersupervisor.PromptStore
 	catalog  ModelCatalog
+	// reaperOwned, when set by tests, runs once stopIdle owns a session's op
+	// and before it inspects or closes the child.
+	reaperOwned func(*session)
 }
 
 type session struct {

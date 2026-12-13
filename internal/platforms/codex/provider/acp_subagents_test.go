@@ -1,6 +1,7 @@
 package codexprovider
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -89,6 +90,41 @@ func TestACPNativeSubagentQueuedDescendantsAndTerminalOrdering(t *testing.T) {
 	h.next("session.status", func(p map[string]any) bool { return p["sessionID"] == "grandchild" })
 	assertChild(t, h, "child", "thr", db.StatusDone)
 	assertChild(t, h, "grandchild", "child", db.StatusBusy)
+}
+
+// A sibling whose native thread is already materialized must not wait behind
+// an unrelated sibling's pending proof, or its prompt times out as cancelled.
+func TestACPNativeSubagentReadySiblingAsksWhileSiblingProofPending(t *testing.T) {
+	h, _, notify := subagentHarness(t)
+	var holdChild atomic.Bool
+	holdChild.Store(true)
+	h.fake().Handle(codexappserver.MethodThreadRead, func(raw json.RawMessage) (any, error) {
+		var req struct {
+			ID string `json:"threadId"`
+		}
+		_ = json.Unmarshal(raw, &req)
+		if req.ID == "child" && holdChild.Load() {
+			return nil, &codexappserver.RPCError{Code: -32600, Message: "thread not materialized"}
+		}
+		return map[string]any{"thread": codexappserver.Thread{ID: req.ID, SessionID: "thr", ParentThreadID: "thr", Cwd: "/repo", CreatedAt: 1, UpdatedAt: 2}}, nil
+	})
+	t.Cleanup(func() { holdChild.Store(false) })
+	notify("thr", "thr:subagent:child", "running")
+	notify("thr", "thr:subagent:sibling", "running")
+	req := formRequest(t, `{"type":"object","properties":{"choice":{"type":"string"}}}`)
+	req.SessionID = "thr:subagent:sibling"
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan struct{})
+	go func() { _, _ = h.b.acp.question(ctx, req); close(done) }()
+	// The pending sibling's proof is still held while this prompt is asked.
+	h.next("question.asked", func(p map[string]any) bool { return p["sessionID"] == "sibling" })
+	assertChild(t, h, "sibling", "thr", db.StatusBusy)
+	cancel()
+	<-done
+	holdChild.Store(false)
+	h.next("session.status", func(p map[string]any) bool { return p["sessionID"] == "child" })
+	assertChild(t, h, "child", "thr", db.StatusBusy)
 }
 
 func assertChild(t *testing.T, h *harness, id, parent string, status db.SessionStatus) {

@@ -53,22 +53,29 @@ func (s *Supervisor) floor(id string) uint64 {
 // leases behind the session's acknowledged turns are invalidated instead.
 var retainLimit = 2048
 
+// evictProgressTestHook runs between evictBehind's two reads of a lease's
+// delivery progress, so tests can complete a flush in that window.
+var evictProgressTestHook = func() {}
+
 // evictBehind invalidates the leases that hold session id below cursor: an
 // unclaimed snapshot lease then fails with 409, and an attached stream ends,
 // so either consumer takes a new snapshot.
 func (s *Supervisor) evictBehind(id string, cursor uint64) {
 	for lid, lease := range s.leases {
+		if lease.session != "" && lease.session != id {
+			continue
+		}
 		// Read inFlight BEFORE effectiveCursor (flushed): the writer stores
 		// flushed before clearing inFlight, so sequential consistency guarantees
 		// that seeing inFlight < cursor makes the preceding flushed store visible.
-		if (lease.session == "" || lease.session == id) && !lease.delivering(cursor) {
-			if cur := lease.effectiveCursor(); cur < cursor {
-				delete(s.leases, lid)
-				if lease.expires.IsZero() {
-					s.evicted[lid] = true
-				}
-				log.WithFields(log.Fields{"session": id, "cursor": cur}).Warn("provider supervisor: lease fell behind the retention cap; consumer must refresh its snapshot")
+		delivering := lease.delivering(cursor)
+		evictProgressTestHook()
+		if cur := lease.effectiveCursor(); !delivering && cur < cursor {
+			delete(s.leases, lid)
+			if lease.expires.IsZero() {
+				s.evicted[lid] = true
 			}
+			log.WithFields(log.Fields{"session": id, "cursor": cur}).Warn("provider supervisor: lease fell behind the retention cap; consumer must refresh its snapshot")
 		}
 	}
 }
