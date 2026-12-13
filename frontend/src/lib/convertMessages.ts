@@ -658,7 +658,11 @@ export function createConvertMessages(): ConvertMessagesFn {
     const model = role === 'assistant' ? messageModelRef(m) : '';
     const [output, modelMs] = throughputSample(m, msgParts);
     const planMode = planModeReminder(m, msgParts);
+    const syntheticText = role === 'user' && msgParts.length > 0 && msgParts.every(
+      (part) => part.type === 'text' && (m.data.synthetic || part.synthetic),
+    );
     const customMeta = {
+      ...(syntheticText ? { syntheticText: true } : {}),
       ...(planMode ? { planMode } : {}),
       ...(inlineText.size ? { activityInlineText: textPieces.filter((_, i) => inlineText.has(i)).join('\n\n'), activityWorkText: textPieces.filter((_, i) => !inlineText.has(i)).join('\n\n') } : {}),
       ...(role === 'user' && !isTurnNotification(m, msgParts) ? { activityPrompt: true } : {}),

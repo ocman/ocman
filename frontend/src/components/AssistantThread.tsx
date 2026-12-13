@@ -187,7 +187,9 @@ const UserMessage: FC = () => {
     <PlanModeDivider entered={custom.planMode === 'entered'} />
   </div>;
   if (!hasContent && !failed) return null;
-  const systemNotification = !failed && content.every((p) => p.type === 'text' && (parsePRWatchNotification(p.text) || parseAgentMessage(p.text) || parseV2Notification(p.text) || parseTaskNotification(p.text) || parseSkillInstructions(p.text)?.rest === ''));
+  const formattedNotification = !failed && content.every((p) => p.type === 'text' && (parsePRWatchNotification(p.text) || parseAgentMessage(p.text) || parseV2Notification(p.text) || parseTaskNotification(p.text) || parseSkillInstructions(p.text)?.rest === ''));
+  const systemNote = !failed && !formattedNotification && custom?.syntheticText === true;
+  const systemNotification = formattedNotification || systemNote;
   const onlyTools = systemNotification && content.every((p) => p.type === 'text' &&
     (parseV2Notification(p.text)?.kind === 'shell' || parseSkillInstructions(p.text)?.rest === ''));
 
@@ -201,7 +203,8 @@ const UserMessage: FC = () => {
       style={systemNotification ? undefined : borderStyle}
     >
       {!systemNotification && <MessageBookmarkButton messageId={id} />}
-      <div className="oc-msg-body">
+      <div className={systemNote ? 'oc-msg-body oc-system-note' : 'oc-msg-body'}>
+        {systemNote && <strong><i className="bi bi-info-circle" aria-hidden="true" /> System</strong>}
         <MessagePrimitive.Content components={USER_PART_COMPONENTS} />
       </div>
       {failed && id && (

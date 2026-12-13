@@ -109,6 +109,12 @@
 .oc-thread-viewport > .oc-msg:first-of-type {
   margin-top: 16px;
 }
+.oc-system-note {
+  color: var(--text-dim);
+  font-size: 0.9em;
+  line-height: 1.5;
+}
+
 .oc-msg-user {
   overflow-wrap: anywhere;
   background: var(--bg-card);

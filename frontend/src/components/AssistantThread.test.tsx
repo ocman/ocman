@@ -171,6 +171,19 @@ it.each([
   expect(container.querySelector('.oc-msg-system')?.classList.contains('oc-msg-tools')).toBe(name !== 'subagent');
 });
 
+it.each([true, false])('distinguishes restart instructions by source, synthetic=%s', (synthetic) => {
+  threadState.renderUser = true;
+  const text = 'The server restarted while you were working. Continue from where you left off without repeating completed work.';
+  const [converted] = createConvertMessages()([
+    { id: message.id, sessionId: 's1', timeCreated: 1000, data: { role: 'user' } },
+  ], [{ id: 'p', messageId: message.id, sessionId: 's1', timeCreated: 1000, data: { type: 'text', text, synthetic } }]);
+  message.metadata.custom = converted.metadata?.custom ?? {};
+  message.content = [{ type: 'text', text }];
+  const { container } = render(<AssistantThread />);
+  expect(container.querySelector(synthetic ? '.oc-msg-system' : '.oc-msg-user')).toHaveTextContent(text);
+  expect(!!screen.queryByText('System')).toBe(synthetic);
+});
+
 it('shows the handback enforcement reminder as a system notice rather than a user message', () => {
   threadState.renderUser = true;
   message.content = [{ type: 'text', text: '[handback-send-enforce] Your report has not been delivered. Call SubagentHandback({message: <your full report>}) now; the call ends your run.' }];
@@ -563,4 +576,3 @@ describe('AssistantThread message metadata', () => {
     expect(screen.getAllByText('Prompt cache rebuilt')).toHaveLength(1);
   });
 });
-
