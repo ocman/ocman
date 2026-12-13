@@ -20,10 +20,13 @@ func TestACPChildFailedRunningWriteCannotSurviveDisconnect(t *testing.T) {
 		t.Fatal("failed running publication was acknowledged")
 	}
 	assertChild(t, h, "child", "thr", db.StatusDone) // The persisted status still lags.
+	h.b.acp.mu.Lock()
+	gen := h.b.acp.generation
+	h.b.acp.mu.Unlock()
 	if err := h.b.acp.client.Close(); err != nil {
 		t.Fatal(err)
 	}
-	h.b.acp.retireChildren(h.b.acp.generation)
+	h.b.acp.retireChildren(gen)
 	restore()
 	h.next("session.status", func(p map[string]any) bool {
 		return p["sessionID"] == "child" && p["status"].(map[string]any)["type"] == "interrupted"

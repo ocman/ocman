@@ -58,12 +58,17 @@ var retainLimit = 2048
 // so either consumer takes a new snapshot.
 func (s *Supervisor) evictBehind(id string, cursor uint64) {
 	for lid, lease := range s.leases {
-		if cur := lease.effectiveCursor(); (lease.session == "" || lease.session == id) && cur < cursor && !lease.delivering(cursor) {
-			delete(s.leases, lid)
-			if lease.expires.IsZero() {
-				s.evicted[lid] = true
+		// Read inFlight BEFORE effectiveCursor (flushed): the writer stores
+		// flushed before clearing inFlight, so sequential consistency guarantees
+		// that seeing inFlight < cursor makes the preceding flushed store visible.
+		if (lease.session == "" || lease.session == id) && !lease.delivering(cursor) {
+			if cur := lease.effectiveCursor(); cur < cursor {
+				delete(s.leases, lid)
+				if lease.expires.IsZero() {
+					s.evicted[lid] = true
+				}
+				log.WithFields(log.Fields{"session": id, "cursor": cur}).Warn("provider supervisor: lease fell behind the retention cap; consumer must refresh its snapshot")
 			}
-			log.WithFields(log.Fields{"session": id, "cursor": cur}).Warn("provider supervisor: lease fell behind the retention cap; consumer must refresh its snapshot")
 		}
 	}
 }

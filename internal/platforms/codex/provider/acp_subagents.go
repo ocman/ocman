@@ -21,38 +21,39 @@ type acpChild struct {
 }
 
 type rootProofQueue struct {
-	items  []acpexec.SubagentNotification
-	cancel context.CancelFunc
-	done   chan struct{}
-}
-
-func subagentRootKey(acpID, fallback string) string {
-	if prefix, _, ok := strings.Cut(acpID, ":subagent:"); ok {
-		if decoded, err := url.PathUnescape(prefix); err == nil && decoded != "" {
-			return decoded
-		}
-	}
-	return fallback
+	items      []acpexec.SubagentNotification
+	parentDone <-chan struct{} // optional immediate-parent proof worker to wait for
+	cancel     context.CancelFunc
+	done       chan struct{}
 }
 
 // ACP v1's subagent extension uses a connection-scoped wrapper, not a native
 // thread ID. Decode only this adapter's pinned format, then prove the native
 // parent against the read-only app-server before publishing a child identity.
 func (a *acpExecution) subagent(ctx context.Context, p acpexec.SubagentNotification) error {
-	rootKey := subagentRootKey(p.Update.SessionID, p.SessionID)
+	childKey := p.Update.SessionID
 	a.mu.Lock()
 	generation := a.generation
-	if q := a.proofQueues[rootKey]; q != nil {
-		// Preserve strict FIFO ordering within this root's ancestry while
-		// leaving unrelated roots unblocked.
+	if q := a.proofQueues[childKey]; q != nil {
+		// Preserve strict FIFO ordering for this child's updates while its
+		// own proof is pending.
 		q.items = append(q.items, p)
+		a.mu.Unlock()
+		return nil
+	}
+	if parentQ := a.proofQueues[p.SessionID]; parentQ != nil {
+		// Order a descendant behind its actual parent's proof without
+		// blocking unrelated sibling children.
+		a.enqueueSubagentProofLocked(generation, childKey, parentQ.done, p)
 		a.mu.Unlock()
 		return nil
 	}
 	a.mu.Unlock()
 	err := a.handleSubagent(ctx, generation, p, false)
 	if errors.Is(err, errSubagentProofPending) {
-		a.enqueueSubagentProof(generation, rootKey, p)
+		a.mu.Lock()
+		a.enqueueSubagentProofLocked(generation, childKey, nil, p)
+		a.mu.Unlock()
 		return nil
 	}
 	return err
@@ -60,33 +61,42 @@ func (a *acpExecution) subagent(ctx context.Context, p acpexec.SubagentNotificat
 
 var errSubagentProofPending = errors.New("codex subagent native proof pending")
 
-func (a *acpExecution) enqueueSubagentProof(generation uint64, rootKey string, p acpexec.SubagentNotification) {
-	a.mu.Lock()
+// enqueueSubagentProofLocked requires a.mu.
+func (a *acpExecution) enqueueSubagentProofLocked(generation uint64, childKey string, parentDone <-chan struct{}, p acpexec.SubagentNotification) {
 	if a.generation != generation {
-		a.mu.Unlock()
 		return
 	}
-	if q := a.proofQueues[rootKey]; q != nil {
+	if q := a.proofQueues[childKey]; q != nil {
 		q.items = append(q.items, p)
-		a.mu.Unlock()
 		return
 	}
 	qCtx, cancel := context.WithCancel(a.b.ctx)
 	done := make(chan struct{})
-	q := &rootProofQueue{items: []acpexec.SubagentNotification{p}, cancel: cancel, done: done}
-	a.proofQueues[rootKey] = q
-	a.mu.Unlock()
-	go a.runProofWorker(qCtx, q, rootKey, generation)
+	q := &rootProofQueue{items: []acpexec.SubagentNotification{p}, parentDone: parentDone, cancel: cancel, done: done}
+	a.proofQueues[childKey] = q
+	go a.runProofWorker(qCtx, q, childKey, generation)
 }
 
-func (a *acpExecution) runProofWorker(ctx context.Context, q *rootProofQueue, rootKey string, generation uint64) {
+func (a *acpExecution) runProofWorker(ctx context.Context, q *rootProofQueue, childKey string, generation uint64) {
 	defer close(q.done)
 	defer q.cancel()
+	if q.parentDone != nil {
+		select {
+		case <-q.parentDone:
+		case <-ctx.Done():
+			a.mu.Lock()
+			if a.proofQueues[childKey] == q {
+				delete(a.proofQueues, childKey)
+			}
+			a.mu.Unlock()
+			return
+		}
+	}
 	for {
 		a.mu.Lock()
 		if a.generation != generation || len(q.items) == 0 {
-			if a.proofQueues[rootKey] == q {
-				delete(a.proofQueues, rootKey)
+			if a.proofQueues[childKey] == q {
+				delete(a.proofQueues, childKey)
 			}
 			a.mu.Unlock()
 			return

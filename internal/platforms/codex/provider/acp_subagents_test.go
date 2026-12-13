@@ -86,6 +86,7 @@ func TestACPNativeSubagentQueuedDescendantsAndTerminalOrdering(t *testing.T) {
 	notify("thr", "thr:subagent:child", "idle")
 	holdChild.Store(false)
 	h.next("session.idle", func(p map[string]any) bool { return p["sessionID"] == "child" })
+	h.next("session.status", func(p map[string]any) bool { return p["sessionID"] == "grandchild" })
 	assertChild(t, h, "child", "thr", db.StatusDone)
 	assertChild(t, h, "grandchild", "child", db.StatusBusy)
 }

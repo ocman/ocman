@@ -390,34 +390,72 @@ func (b *backend) lastUsed(s *session) time.Time {
 // It keeps the session fenced until the child has exited, so a send cannot
 // resume the native conversation in a new child while the old one still
 // writes it. Close waits for exit, killing the child after its grace period.
-func (b *backend) stopIdle(s *session) bool {
+// tryLockOp atomically acquires s.op and records whether the owner is an idle
+// reaper, so concurrent sends always see a coherent reaper classification.
+func (b *backend) tryLockOp(s *session, reaping bool) (bool, chan struct{}) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if s.opHeld {
+		return false, s.opReaping
+	}
 	if !s.op.TryLock() {
+		return false, nil
+	}
+	s.opHeld = true
+	if reaping {
+		s.opReaping = make(chan struct{})
+	}
+	return true, nil
+}
+
+func (b *backend) lockOp(ctx context.Context, s *session) error {
+	for {
+		acquired, reaping := b.tryLockOp(s, false)
+		if acquired {
+			return nil
+		}
+		if reaping == nil {
+			return platforms.ErrBusy
+		}
+		select {
+		case <-reaping:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+func (b *backend) unlockOp(s *session) {
+	b.mu.Lock()
+	s.opHeld = false
+	ch := s.opReaping
+	s.opReaping = nil
+	s.op.Unlock()
+	b.mu.Unlock()
+	if ch != nil {
+		close(ch)
+	}
+}
+
+func (b *backend) stopIdle(s *session) bool {
+	acquired, _ := b.tryLockOp(s, true)
+	if !acquired {
 		return false
 	}
+	defer b.unlockOp(s)
 	b.mu.Lock()
 	c := s.client
 	if b.busyLocked(s) || time.Now().Before(s.freshUntil) {
 		c = nil
 	}
-	var reaping chan struct{}
 	if c != nil {
 		s.client = nil
 		s.activeModel = ""
-		reaping = make(chan struct{})
-		s.reaping = reaping
 	}
 	b.mu.Unlock()
 	if c == nil {
-		s.op.Unlock()
 		return false
 	}
 	_ = c.Close()
-	b.mu.Lock()
-	if s.reaping == reaping {
-		s.reaping = nil
-	}
-	b.mu.Unlock()
-	s.op.Unlock()
-	close(reaping)
 	return true
 }
