@@ -15,7 +15,14 @@ import (
 	"github.com/ocman/ocman/internal/statev2"
 )
 
+const fixtureAssistant = `{"role":"assistant","finish":"stop","tokens":{"input":10,"output":5,"reasoning":3,"cache":{"read":2,"write":1}},"time":{"created":3,"completed":6}}`
+
 func readFixture(t *testing.T) (*statev2.DB, statev2.Batch) {
+	t.Helper()
+	return readFixtureWith(t, fixtureAssistant)
+}
+
+func readFixtureWith(t *testing.T, assistant string) (*statev2.DB, statev2.Batch) {
 	t.Helper()
 	store, err := statev2.Open(filepath.Join(t.TempDir(), "history.db"))
 	if err != nil {
@@ -28,7 +35,7 @@ func readFixture(t *testing.T) (*statev2.DB, statev2.Batch) {
 	snapshot := &db.HistorySnapshot{Session: db.Session{ID: "s", Title: "Stored", Directory: "/repo", TimeCreated: 1, TimeUpdated: 6},
 		Messages: []db.Message{{ID: "u", SessionID: "s", TimeCreated: 1, Data: json.RawMessage(`{"role":"user","model":{"providerID":"p","modelID":"m"}}`)},
 			{ID: "opaque", SessionID: "s", TimeCreated: 2, Data: json.RawMessage(`{"role":"unknown"}`)},
-			{ID: "a", SessionID: "s", TimeCreated: 3, Data: json.RawMessage(`{"role":"assistant","finish":"stop","tokens":{"input":10,"output":5,"reasoning":3,"cache":{"read":2,"write":1}},"time":{"created":3,"completed":6}}`)}},
+			{ID: "a", SessionID: "s", TimeCreated: 3, Data: json.RawMessage(assistant)}},
 		Parts: []db.Part{{ID: "text", MessageID: "a", SessionID: "s", TimeCreated: 4, Data: json.RawMessage(`{"type":"text","text":"","extra":1234567890123456789}`)},
 			{ID: "tool", MessageID: "a", SessionID: "s", TimeCreated: 5, Data: json.RawMessage(`{"type":"tool","tool":"bash","state":{"input":{"cmd":"ok"},"output":"done"}}`)}},
 		NativeMessages: map[string]json.RawMessage{
@@ -86,6 +93,18 @@ func TestStoredConversationRestoresWireFields(t *testing.T) {
 	// A settled stored read never reports a running turn on its own.
 	if d.Session.Status == db.StatusBusy {
 		t.Fatalf("stored inference claimed a running turn: %s", d.Session.Status)
+	}
+}
+
+func TestStoredConversationCarriesAssistantLastModel(t *testing.T) {
+	store, _ := readFixtureWith(t, `{"role":"assistant","providerID":"q","modelID":"answer","finish":"stop"}`)
+	// The assistant's model, not the user's selection, survives a live head row.
+	if d := readStored(t, store, &platforms.ConversationHead{DirectoryDefaults: true}, 1); d.Session.LastModel != "q/answer" || d.DefaultModel != "p/m" {
+		t.Fatalf("last model = %q default = %q", d.Session.LastModel, d.DefaultModel)
+	}
+	live := readStored(t, store, &platforms.ConversationHead{Session: &db.Session{ID: "s", Title: "Live"}}, 1)
+	if live.Session.Title != "Live" || live.Session.LastModel != "q/answer" {
+		t.Fatalf("head session dropped last model: %+v", live.Session)
 	}
 }
 
