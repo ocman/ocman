@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"sync"
@@ -185,6 +186,7 @@ func (s *Server) refreshProjectsIndexOnce(ctx context.Context) error {
 		projects, err = s.pluginsModule().AssociateProjects(ctx, projects)
 	}
 	if err == nil {
+		projects = s.visibleProjects(projects)
 		enrich := s.projects.enrich
 		if enrich == nil {
 			enrich = remote.EnrichProjectStats
@@ -220,6 +222,22 @@ func (s *Server) refreshProjectsIndexOnce(ctx context.Context) error {
 	return nil
 }
 
+// Keep linked sources for project totals, but don't publish private plugin
+// directories as standalone projects. Historical sources may no longer exist.
+func (s *Server) visibleProjects(projects []db.ProjectStats) []db.ProjectStats {
+	if s.stateDB == nil {
+		return projects
+	}
+	root := s.stateDB.PluginDataRoot()
+	if root == "" {
+		return projects
+	}
+	return slices.DeleteFunc(projects, func(p db.ProjectStats) bool {
+		rel, err := filepath.Rel(root, p.Directory)
+		return p.AssociatedDirectory == "" && err == nil && filepath.IsLocal(rel)
+	})
+}
+
 func (s *Server) loadProjectsIndexCache(ctx context.Context) {
 	if s.historyAnalytics == nil || s.historyAnalytics.Store == nil {
 		return
@@ -237,6 +255,7 @@ func (s *Server) loadProjectsIndexCache(ctx context.Context) {
 		log.WithError(err).Warn("decoding projects cache")
 		return
 	}
+	projects = s.visibleProjects(projects)
 	s.projects.mu.Lock()
 	s.projects.data = projects
 	s.projects.loaded = true

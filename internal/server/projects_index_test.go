@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -91,6 +93,33 @@ func TestRefreshProjectsIndex_SetsLoadedFlag(t *testing.T) {
 	_, loaded = srv.projectsSnapshot()
 	if !loaded {
 		t.Error("expected loaded=true after successful refresh")
+	}
+}
+
+func TestProjectsIndexHidesUnassociatedPluginWorkspaces(t *testing.T) {
+	srv, _, _ := identityHTTPFixture(t)
+	root := srv.stateDB.PluginDataRoot()
+	workspace := filepath.Join(root, "reader", "model-workspaces", "hash")
+	want := []db.ProjectStats{
+		{Directory: root + "-other/model-workspaces"},
+		{Directory: filepath.Join(workspace, "linked"), AssociatedDirectory: "/repo", SessionCount: 2},
+		{Directory: "/repo"},
+	}
+	rows := func() []db.ProjectStats {
+		return append([]db.ProjectStats{{Directory: workspace}, {Directory: filepath.Join(workspace, "deleted-source")}}, want...)
+	}
+	srv.persistProjectsIndex(t.Context(), rows(), time.Now())
+	srv.loadProjectsIndexCache(t.Context())
+	if got, _ := srv.projectsSnapshot(); !reflect.DeepEqual(got, want) {
+		t.Errorf("cached projects: %+v", got)
+	}
+	srv.projects.fetch = func() ([]db.ProjectStats, error) { return rows(), nil }
+	srv.projects.enrich = func(context.Context, []db.ProjectStats) error { return nil }
+	if err := srv.refreshProjectsIndex(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := srv.projectsSnapshot(); !reflect.DeepEqual(got, want) {
+		t.Errorf("refreshed projects: %+v", got)
 	}
 }
 
