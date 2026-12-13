@@ -33,8 +33,8 @@ func (s *Supervisor) PublishNotice(n providerprotocol.SessionNotice) {
 	}
 }
 
-func (f *noticeFanout) subscribe(scope string, headless bool) (<-chan []byte, func()) {
-	if headless {
+func (f *noticeFanout) subscribe(scope string, enabled bool) (<-chan []byte, func()) {
+	if !enabled {
 		return nil, func() {}
 	}
 	ch := make(chan []byte, 8)

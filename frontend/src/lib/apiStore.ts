@@ -7,6 +7,8 @@ import type {
   SessionDetail,
 } from './api';
 
+type CachedSessionDetail = SessionDetail & { storedIds?: readonly string[] };
+
 /**
  * A session that was just archived ("closed") and can be reopened via the
  * Alt+Shift+N shortcut. Carries everything needed to unarchive and navigate
@@ -52,11 +54,11 @@ type ApiStore = {
   popClosedSession: () => ClosedSession | null;
   // LRU cache of session detail responses, used to render recently-viewed
   // sessions instantly on return, then revalidate in the background.
-  sessionCache: Map<string, SessionDetail>;
+  sessionCache: Map<string, CachedSessionDetail>;
   sessionCacheOrder: string[];
-  getCachedSession: (id: string) => SessionDetail | null;
-  setCachedSession: (id: string, data: SessionDetail) => void;
-  updateCachedSession: (id: string, updater: (prev: SessionDetail) => SessionDetail) => void;
+  getCachedSession: (id: string) => CachedSessionDetail | null;
+  setCachedSession: (id: string, data: CachedSessionDetail) => void;
+  updateCachedSession: (id: string, updater: (prev: CachedSessionDetail) => CachedSessionDetail) => void;
   /**
    * Plant a minimal SessionDetail stub for a brand-new session so that
    * navigating to /session/<id> renders an empty thread immediately

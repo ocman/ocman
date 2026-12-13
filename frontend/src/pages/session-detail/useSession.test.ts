@@ -298,6 +298,27 @@ describe('useSession — bounded stream work (#722)', () => {
     unmount();
   });
 
+  it('keeps the cached compaction boundary during a failed page refresh', async () => {
+    vi.useFakeTimers();
+    useApiStore.getState().setCachedSession(SID, makeDetail({
+      totalMessages: 10,
+      messages: [
+        { id: 'live', sessionId: SID, timeCreated: 10, data: { role: 'assistant' } },
+        { id: 'stored', sessionId: SID, timeCreated: 20, data: { role: 'user' } },
+      ],
+      stream: { cursor: '', composedMessageIds: ['live'] },
+      compactions: [{ id: 'compact', at: 25, status: 'completed' }],
+    }));
+    const fetchSession = vi.fn().mockRejectedValue(new Error('offline'));
+    const { result, unmount } = renderHook(() => useSession(SID, { fetchSession }));
+    expect(result.current.oldestStoredAt).toBe(20);
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(result.current.refreshError).toBe('offline');
+    expect(result.current.compactions?.[0]?.id).toBe('compact');
+    expect(result.current.oldestStoredAt).toBe(20);
+    unmount();
+  });
+
   it('retains cached streamed text when retrying a failed page restoration', async () => {
     vi.useFakeTimers();
     const message = { id: 'm', sessionId: SID, timeCreated: 1, data: { role: 'assistant' as const } };

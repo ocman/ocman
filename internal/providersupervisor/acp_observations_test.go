@@ -52,15 +52,16 @@ func TestNoticeIsLiveOnlyAndDoesNotAdvanceDurableCursor(t *testing.T) {
 		return reader
 	}
 	s.PublishNotice(providerprotocol.SessionNotice{SessionID: "thread", Title: "before connection"})
-	live := open("/events")
-	headless := open("/events?consumer=headless")
+	live := open("/events?notices=1")
+	legacy := open("/events")
+	headless := open("/events?consumer=headless&notices=1")
 	s.PublishNotice(providerprotocol.SessionNotice{SessionID: "thread", Title: "visible now"})
 	if !live.Scan() || !strings.HasPrefix(live.Text(), "data: ") || !strings.Contains(live.Text(), "visible now") || !live.Scan() || live.Text() != "" {
 		t.Fatalf("notice must have data but no SSE id: %q, %v", live.Text(), live.Err())
 	}
-	resumed := open("/events?after=0")
+	resumed := open("/events?after=0&notices=1")
 	publish(t, s, "session.status", `{"sessionID":"thread","status":{"type":"busy"}}`)
-	for _, reader := range []*bufio.Scanner{live, headless, resumed} {
+	for _, reader := range []*bufio.Scanner{live, legacy, headless, resumed} {
 		if !reader.Scan() || reader.Text() != "id: 1" || !reader.Scan() || !strings.Contains(reader.Text(), "session.status") {
 			t.Fatalf("expected first durable event without replayed notices: %q, %v", reader.Text(), reader.Err())
 		}

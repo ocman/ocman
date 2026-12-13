@@ -94,6 +94,10 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
     // Reset immediately to the target, preserving delta ownership in cached text.
     const nextCandidate = useApiStore.getState().getCachedSession(sessionId);
     const nextCached = nextCandidate && (!routedPlatform || nextCandidate.session.platform === routedPlatform) ? nextCandidate : null;
+    if (nextCached) {
+      storedIdsRef.current = new Set(nextCached.storedIds ?? storedMessageIds(nextCached));
+      syncStoredIds();
+    }
     const nextInitial: SessionView = nextCached
       ? { ...viewFromDetail(sessionId, nextCached), _statusFresh: false, _deltaOwnedFields: seedDeltaOwnedFields(nextCached.parts) }
       : initialSessionView(sessionId);
@@ -175,6 +179,7 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
           sessionTree: detail.sessionTree,
           messages: detail.messages,
           parts: detail.parts,
+          storedIds: detail.messages.filter((m) => storedIdsRef.current.has(m.id)).map((m) => m.id),
           totalMessages: detail.totalMessages || detail.session.messageCount || 0,
           compactions: detail.compactions,
           contextTokenCount: detail.contextTokenCount,
@@ -310,7 +315,9 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
       if (pending.length && viewRef.current.sessionId === sessionId) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
         const outgoing = reduceConversation(viewRef.current, pending);
-        updateCachedSession(sessionId, (prev) => ({ ...prev, ...latestPage(outgoing.messages, outgoing.parts, pageSize) }));
+        const page = latestPage(outgoing.messages, outgoing.parts, pageSize);
+        const storedIds = page.messages.filter((m) => storedIdsRef.current.has(m.id)).map((m) => m.id);
+        updateCachedSession(sessionId, (prev) => ({ ...prev, ...page, storedIds }));
       }
       abortRef.current?.abort();
       abortRef.current = null;

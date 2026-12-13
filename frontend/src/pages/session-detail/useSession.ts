@@ -102,7 +102,7 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
       defaultModel: cached.defaultModel,
       warnings: cached.warnings ?? [],
     },
-    sessionTree: cached.sessionTree ?? [], messages: cached.messages, parts: cached.parts,
+    sessionTree: cached.sessionTree ?? [], messages: cached.messages, parts: cached.parts, compactions: cached.compactions,
   } : initialSessionView(sessionId ?? '');
   const [view, dispatch] = useReducer(reduceLiveSessionView, initialView);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -111,7 +111,7 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
   const loadMoreInFlightRef = useRef(false);
   // Messages known to be stored history; paging offsets count only these.
   const storedIdsRef = useRef<Set<string>>(new Set());
-  const [storedIds, setStoredIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [storedIds, setStoredIds] = useState<ReadonlySet<string>>(() => new Set(cached ? cached.storedIds ?? storedMessageIds(cached) : []));
   const syncStoredIds = useCallback(() => setStoredIds(new Set(storedIdsRef.current)), []);
   const [readingWindow, setReadingWindow] = useState<{ sessionId: string; platform?: string; oldest: HistoryBoundary; newest: HistoryBoundary; gap: boolean } | null>(null);
   const [readingGapError, setReadingGapError] = useState(false);
@@ -148,7 +148,7 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
 
   // Register the mirror cleanup before the connection cleanup, which saves
   // any not-yet-rendered events on top of this final rendered snapshot.
-  useSessionCache(sessionId, view, totalMessages, pageSize);
+  useSessionCache(sessionId, view, totalMessages, pageSize, storedIds);
   const { historyGeneration, historyGenerationRef, ...lifecycle } = useSessionLifecycle({
     sessionId, routedPlatform, fetchSession, reconnectDelay, pageSize, debug,
     dispatch, viewRef, loadMoreAbortRef, loadMoreInFlightRef, storedIdsRef, syncStoredIds, setLoadingMore, setTotalMessages,

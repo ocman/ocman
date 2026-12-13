@@ -4,7 +4,7 @@ import type { SessionView } from '../../lib/sessionReducer';
 import { latestPage } from './sessionView';
 
 /** Debounced mirror, flushed before navigation so revisits render instantly. */
-export function useSessionCache(sessionId: string | undefined, view: SessionView, totalMessages: number, pageSize: number) {
+export function useSessionCache(sessionId: string | undefined, view: SessionView, totalMessages: number, pageSize: number, storedIds: ReadonlySet<string>) {
   const updateCachedSession = useApiStore((s) => s.updateCachedSession);
   const mirrorWriteRef = useRef<(() => void) | null>(null);
   const mirrorTimerRef = useRef<number | null>(null);
@@ -15,11 +15,13 @@ export function useSessionCache(sessionId: string | undefined, view: SessionView
     void defaultAgent;
     void defaultModel;
     mirrorWriteRef.current = () => {
+      const page = latestPage(view.messages, view.parts, pageSize);
       updateCachedSession(sessionId, (prev) => ({
         ...prev,
         session: sessionForCache,
         sessionTree: view.sessionTree,
-        ...latestPage(view.messages, view.parts, pageSize),
+        ...page,
+        storedIds: page.messages.filter((m) => storedIds.has(m.id)).map((m) => m.id),
         totalMessages: Math.max(prev.totalMessages ?? 0, totalMessages),
       }));
     };
@@ -29,7 +31,7 @@ export function useSessionCache(sessionId: string | undefined, view: SessionView
         mirrorWriteRef.current?.();
       }, 500);
     }
-  }, [sessionId, view.sessionId, view.session, view.sessionTree, view.messages, view.parts, totalMessages, updateCachedSession, pageSize]);
+  }, [sessionId, view.sessionId, view.session, view.sessionTree, view.messages, view.parts, totalMessages, updateCachedSession, pageSize, storedIds]);
 
   useEffect(() => () => {
     if (mirrorTimerRef.current !== null) {

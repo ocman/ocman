@@ -62,3 +62,18 @@ func TestSessionCompactionsStayWithinResponseBudget(t *testing.T) {
 		t.Fatalf("expected latest summary only: %d entries, %v", len(got), err)
 	}
 }
+
+func TestCompactionBudgetExcludesStorageMetadata(t *testing.T) {
+	d := openTestDB(t)
+	text := strings.Repeat("a", 300<<10)
+	patch := sessioncompaction.Patch{ID: "compact", Status: "completed", ObservedAt: 1,
+		Summary: json.RawMessage(`[{"type":"text","text":"` + text + `"}]`),
+		Meta:    json.RawMessage(`{"details":"` + strings.Repeat("b", 230<<10) + `"}`)}
+	if err := d.RecordCompaction(t.Context(), "first", "thread", patch); err != nil {
+		t.Fatal(err)
+	}
+	got, err := d.SessionCompactions(t.Context(), "first", "thread")
+	if err != nil || len(got) != 1 || len(got[0].Summary) != 1 || !strings.Contains(string(got[0].Summary[0]), text) {
+		t.Fatalf("metadata displaced a public summary that fits: entries=%d err=%v", len(got), err)
+	}
+}

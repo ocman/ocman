@@ -106,7 +106,7 @@ and Ensure hold the owner's per-project lock, so a reconnect cannot resume a
 cleanup pause between the idle drain and Stop. Older
 supervisors that reject idle draining stay running until replaced normally.
 
-SSE frames carry `id: <positive uint64>` and `data: <Event JSON>`. `after` is
+Durable SSE frames carry `id: <positive uint64>` and `data: <Event JSON>`. `after` is
 exclusive and defaults to 0. The sequence orders all sessions on this socket,
 so one cursor can replay all sessions. A backend must not reuse a sequence
 within a supervisor lifetime. The runtime must create a fresh adapter when it
@@ -137,9 +137,10 @@ amount and currency or credit unit, separate from message accounting. A
 context-only update keeps the most recently reported cost.
 
 `ocman.session.notice` carries a live ACP notice on a bounded in-memory feed,
-separate from the durable spool. It is not sent
-to the headless consumer or replayed to new subscribers. Conversation streams
-forward it without advancing the browser cursor or adding it to history.
+separate from the durable spool. Only `/events` clients that opt in with
+`notices=1` receive these frames without an `id`. Legacy readers and headless
+consumers receive only sequenced frames. Notices are not replayed or added to
+history and do not advance the browser cursor.
 
 `ocman.session.plan` carries an ACP checklist or Markdown plan replacement or
 removal. The headless consumer stores updates per physical source, session and

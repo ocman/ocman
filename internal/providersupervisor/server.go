@@ -234,7 +234,7 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 	// The barrier collects them once earlier writes settled: a reply still
 	// syncing resolves its prompt, which must not be replayed.
 	headless := r.URL.Query().Get("consumer") == "headless"
-	notices, unsubscribe := s.notices.subscribe(scope, headless)
+	notices, unsubscribe := s.notices.subscribe(scope, !headless && r.URL.Query().Get(providerprotocol.LiveNoticesQuery) == "1")
 	defer unsubscribe()
 	if headless {
 		pending := func() []providerprotocol.Event {

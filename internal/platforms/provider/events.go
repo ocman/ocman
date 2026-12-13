@@ -69,7 +69,7 @@ func (a *Adapter) ProxyEvents(ctx context.Context, id string, w io.Writer, flush
 }
 
 func (a *Adapter) stream(ctx context.Context, id string, after uint64, w io.Writer, flush func()) error {
-	return a.streamURL(ctx, id, after, w, flush, "/events?after="+strconv.FormatUint(after, 10), false)
+	return a.streamURL(ctx, id, after, w, flush, "/events?"+providerprotocol.LiveNoticesQuery+"=1&after="+strconv.FormatUint(after, 10), false)
 }
 
 func (a *Adapter) streamURL(ctx context.Context, id string, after uint64, w io.Writer, flush func(), path string, acknowledge bool, initialLimited ...map[string]bool) error {

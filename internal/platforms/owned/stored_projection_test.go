@@ -2,10 +2,13 @@ package owned
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessioncompaction"
+	"github.com/ocman/ocman/internal/sessionplan"
 	"github.com/ocman/ocman/internal/sessionusage"
 )
 
@@ -86,5 +89,33 @@ func TestSessionInfoReadsReportedUsageWithoutReplacingAccounting(t *testing.T) {
 	row, err := a.SessionSummary(t.Context(), id)
 	if err != nil || row == nil || row.TotalCost != 0.5 {
 		t.Fatalf("message accounting changed: %+v, %v", row, err)
+	}
+}
+
+func TestStoredACPObservationsWithoutLiveSessionInfo(t *testing.T) {
+	a, _, id := storedFixture(t)
+	ctx := t.Context()
+	var notified []string
+	a.lifecycle.sink.OnSessionPlanChanged = func(_ string, id string) { notified = append(notified, id) }
+	plan := sessionplan.Change{Plan: sessionplan.Plan{ID: "current", Kind: "markdown", Markdown: "# Next"}, ObservedAt: 1}
+	for _, native := range []string{"native", "native", "unbound"} {
+		if err := a.recordSessionPlan(ctx, native, plan); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(notified) != 1 || notified[0] != id {
+		t.Fatalf("expected one notification addressed to %q, got %v", id, notified)
+	}
+	info, err := a.addSessionObservations(ctx, id, nil, platforms.ErrUnsupported)
+	if err != nil || info == nil || info.SessionID != id || len(info.Plans) != 1 || info.Plans[0].Markdown != plan.Plan.Markdown {
+		t.Fatalf("expected stored plan without live diagnostics: %+v, %v", info, err)
+	}
+	patch := sessioncompaction.Patch{ID: "compact", Status: "completed", ObservedAt: 1, Summary: json.RawMessage(`[{"type":"text","text":"retained"}]`)}
+	if err := a.recordCompaction(ctx, "native", patch); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := a.storedConversation(ctx, id, 1, 1)
+	if err != nil || detail == nil || len(detail.Compactions) != 1 || detail.Compactions[0].ID != patch.ID || len(detail.Messages) != 1 {
+		t.Fatalf("expected compaction separate from the paged message: %+v, %v", detail, err)
 	}
 }

@@ -113,17 +113,22 @@ func (d *DB) SessionCompactions(ctx context.Context, instanceID, nativeID string
 		if err := json.Unmarshal(body, &e); err != nil {
 			return nil, err
 		}
-		if len(entries) == 0 && len(body)+3 > maxBytes {
+		// Storage metadata isn't part of the public projection.
+		public, err := json.Marshal(e)
+		if err != nil {
+			return nil, err
+		}
+		if len(entries) == 0 && bytes+len(public)+1 > maxBytes {
 			e.Summary, e.Error = nil, ""
-			body, err = json.Marshal(e)
+			public, err = json.Marshal(e)
 			if err != nil {
 				return nil, err
 			}
 		}
-		if bytes+len(body)+1 > maxBytes {
+		if bytes+len(public)+1 > maxBytes {
 			break
 		}
-		bytes += len(body) + 1
+		bytes += len(public) + 1
 		entries = append(entries, e)
 	}
 	slices.Reverse(entries)

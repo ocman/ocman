@@ -90,6 +90,6 @@ func (a *Adapter) proxySnapshot(ctx context.Context, id string, w io.Writer, flu
 	if len(snapshot.Events) > 0 && flush != nil {
 		flush()
 	}
-	query := url.Values{"after": {strconv.FormatUint(snapshot.Cursor, 10)}, "lease": {snapshot.Lease}}
+	query := url.Values{"after": {strconv.FormatUint(snapshot.Cursor, 10)}, "lease": {snapshot.Lease}, providerprotocol.LiveNoticesQuery: {"1"}}
 	return a.streamURL(ctx, id, snapshot.Cursor, w, flush, "/events?"+query.Encode(), false, limited)
 }
