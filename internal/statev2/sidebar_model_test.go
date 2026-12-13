@@ -31,8 +31,8 @@ func TestSidebarModelTracksLatestAssistantModel(t *testing.T) {
 	register(t, d, "first")
 	b := fixture("first")
 	b.Messages = []Message{
-		{ID: "a1", Position: 0, Role: "assistant", Provider: "anthropic", Model: "claude-old", CreatedAt: 11, ConversationVisible: true},
-		{ID: "u1", Position: 1, Role: "user", Provider: "openai", Model: "gpt-user", CreatedAt: 12, ConversationVisible: true},
+		{ID: "a1", Position: 0, Role: "assistant", Provider: "anthropic", Model: "anthropic/claude-old", CreatedAt: 11, ConversationVisible: true},
+		{ID: "u1", Position: 1, Role: "user", Provider: "openai", Model: "openai/gpt-user", CreatedAt: 12, ConversationVisible: true},
 	}
 	b.Parts = nil
 	r := commit(t, d, b)
@@ -46,6 +46,10 @@ func TestSidebarModelTracksLatestAssistantModel(t *testing.T) {
 	commit(t, d, b)
 	if got := sidebarModel(t, d, b.Session.Key); got != "bare-model" {
 		t.Fatalf("model after second turn = %q", got)
+	}
+	page, err := d.ReadConversation(t.Context(), b.Session.Key, 1, 0)
+	if err != nil || page.Conversation.LastModel != "bare-model" {
+		t.Fatalf("conversation last model = %q, %v", page.Conversation.LastModel, err)
 	}
 
 	empty := fixture("first")

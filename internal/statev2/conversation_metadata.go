@@ -36,6 +36,11 @@ func conversationMetadata(ctx context.Context, tx *sql.Tx, key Key, d *Detail) e
 			}
 		}
 	}
+	err = tx.QueryRowContext(ctx, `SELECT last_model FROM session_sidebar_model WHERE instance_id=? AND session_id=?`,
+		key.InstanceID, key.SessionID).Scan(&d.Conversation.LastModel)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
 	var raw []byte
 	err = tx.QueryRowContext(ctx, `SELECT data FROM analytics_message WHERE instance_id=? AND session_id=?
 		AND json_extract(data,'$.role')='assistant' AND (json_extract(data,'$.contextTokens')>=0 OR json_extract(data,'$.tokens.output')>0)

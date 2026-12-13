@@ -62,7 +62,7 @@ export interface Session {
   unreadCount: number;
   notice?: SessionNotice;
   projectDefaultModel?: string;
-  /** Latest assistant model reference; set on sidebar rows only. */
+  /** Latest assistant model reference; set on sidebar rows and conversation detail. */
   lastModel?: string;
   /** Display-only owner attributes. Capabilities control host behavior. */
   remoteId?: string;

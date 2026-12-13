@@ -162,6 +162,7 @@ type ConversationMetadata struct {
 	LatestErrorMessage  string
 	ContextTokens       int64
 	UserModel           string
+	LastModel           string // latest visible assistant model, as projected for the sidebar
 	DefaultAgent        string
 	DefaultModel        string
 	LastTurnCompletedAt int64

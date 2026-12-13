@@ -136,7 +136,7 @@ type Session struct {
 	UnreadCount         int            `json:"unreadCount"` // Deprecated: always zero; retained for wire compatibility.
 	Notice              *SessionNotice `json:"notice,omitempty"`
 	ProjectDefaultModel string         `json:"projectDefaultModel,omitempty"`
-	// LastModel is the latest assistant model reference. Only sidebar rows set it.
+	// LastModel is the latest assistant model reference, set on sidebar rows and conversation detail.
 	LastModel string `json:"lastModel,omitempty"`
 	// PermissionRules overrides platform support in conversation detail when it varies by session.
 	PermissionRules *bool `json:"permissionRules,omitempty"`

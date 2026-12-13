@@ -21,6 +21,7 @@ func Convert(page *statev2.Detail, head *platforms.ConversationHead, platform st
 	root.LastTurnCompletedAt = page.Conversation.LastTurnCompletedAt
 	root.LastUserPromptAt = page.Conversation.LastUserPromptAt
 	root.ActiveDurationMs = page.Conversation.ActiveDurationMs
+	root.LastModel = page.Conversation.LastModel
 	root.LastErrorName, root.LastErrorMessage = page.Conversation.LatestErrorName, page.Conversation.LatestErrorMessage
 	d := &platforms.SessionDetail{Session: &root, Messages: []db.Message{}, Parts: []db.Part{}, SessionTree: []db.Session{}, TotalMessages: page.TotalMessages,
 		ContextTokenCount: page.Conversation.ContextTokens, DefaultModel: head.DefaultModel, Warnings: head.Warnings, ConversationSource: "statev2"}

@@ -5,9 +5,9 @@ import (
 	"database/sql"
 )
 
-// sidebarLastModel is the latest visible assistant model as "provider/model",
-// or the bare model when the platform records no provider.
-const sidebarLastModel = `COALESCE((SELECT CASE WHEN m.provider<>'' THEN m.provider||'/'||m.model ELSE m.model END
+// sidebarLastModel is the latest visible assistant model. Ingestion already
+// stores it as the canonical reference, qualified when a provider is known.
+const sidebarLastModel = `COALESCE((SELECT m.model
  FROM message m WHERE m.instance_id=s.instance_id AND m.session_id=s.id AND m.source_deleted=0 AND m.conversation_visible=1
  AND m.role='assistant' AND m.model<>'' ORDER BY m.position DESC,m.id DESC LIMIT 1),'')`
 

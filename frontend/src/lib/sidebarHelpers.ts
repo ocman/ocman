@@ -25,12 +25,13 @@ export function compareSidebarCompletion(a: Session, b: Session): number {
  *
  * Includes status, activity, prompt flags, notices and read metadata so
  * an unread correction is applied even when SSE already updated activity.
+ * The preview's last model can change without activity, so it is included too.
  */
 export function computeSidebarHash(sessions: readonly Session[]): string {
   return sessions
     .map(
       (s) =>
-        `${s.id}|${s.status}|${s.timeUpdated}|${s.lastTurnCompletedAt ?? 0}|${s.lastUserPromptAt ?? 0}|${s.lastHaltAt ?? 0}|${s.pendingPermission ? 'p' : ''}${s.pendingQuestion ? 'q' : ''}${s.notice ? `|n:${s.notice.kind}:${s.notice.retryAt}:${s.notice.attempt}` : ''}|${s.seen}|${s.seenTimeUpdated}|${s.archived}${s.snoozedUntil ? `|s:${s.snoozedUntil}` : ''}${s.factoryAttemptId ? `|f:${s.factoryAttemptId}` : ''}${s.backgroundTaskCount || s.backgroundServiceCount ? `|bg:${s.backgroundTaskCount ?? 0}:${s.backgroundServiceCount ?? 0}` : ''}${s.parentId ? `|parent:${s.parentId}` : ''}${s.sourceChild ? '|native' : ''}`
+        `${s.id}|${s.status}|${s.timeUpdated}|${s.lastTurnCompletedAt ?? 0}|${s.lastUserPromptAt ?? 0}|${s.lastHaltAt ?? 0}|${s.pendingPermission ? 'p' : ''}${s.pendingQuestion ? 'q' : ''}${s.notice ? `|n:${s.notice.kind}:${s.notice.retryAt}:${s.notice.attempt}` : ''}|${s.seen}|${s.seenTimeUpdated}|${s.archived}${s.snoozedUntil ? `|s:${s.snoozedUntil}` : ''}${s.factoryAttemptId ? `|f:${s.factoryAttemptId}` : ''}${s.backgroundTaskCount || s.backgroundServiceCount ? `|bg:${s.backgroundTaskCount ?? 0}:${s.backgroundServiceCount ?? 0}` : ''}${s.parentId ? `|parent:${s.parentId}` : ''}${s.sourceChild ? '|native' : ''}${s.lastModel ? `|m:${s.lastModel}` : ''}`
         + (s.creator ? `|creator:${s.creator.platform}:${s.creator.sessionId}` : ''),
     )
     .join(',');

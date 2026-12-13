@@ -4,13 +4,24 @@ import { type Session } from './api';
 import { useApiStore } from './apiStore';
 import { queryClient } from './queryClient';
 import {
-  SIDEBAR_SESSIONS_KEY, getSidebarSessions, patchSessionLists, seedSessionLists,
+  SIDEBAR_SESSIONS_KEY, getSidebarSessions, patchSessionLists, seedSessionLists, setSidebarSessions,
 } from './sessionsCache';
 
 const row = (id: string, extra: Partial<Session> = {}) =>
   ({ id, platform: 'opencode', directory: '/repo', status: 'done', timeCreated: 1, timeUpdated: 1, seen: true, seenTimeUpdated: 1, ...extra }) as Session;
 
 describe('session cache', () => {
+
+  it('applies model-only sidebar updates and removals but skips identical lists', () => {
+    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [row('a', { lastModel: 'anthropic/claude-old' })]);
+    setSidebarSessions([row('a', { lastModel: 'anthropic/claude-new' })]);
+    expect(getSidebarSessions()[0].lastModel).toBe('anthropic/claude-new');
+    const kept = getSidebarSessions();
+    setSidebarSessions([row('a', { lastModel: 'anthropic/claude-new' })]);
+    expect(getSidebarSessions()).toBe(kept);
+    setSidebarSessions([row('a')]);
+    expect(getSidebarSessions()[0].lastModel).toBeUndefined();
+  });
 
   it('scopes a patch to the owning platform and leaves other rows untouched', () => {
     const remote = row('a', { platform: 'r-x:opencode' });
