@@ -75,6 +75,11 @@ external discovery. Network failures and unmarked errors remain uncertain. The
 provider protocol and authenticated remote RPCs preserve this explicit guarantee.
 Metadata observed while a native binding is `configuring` stays in bounded retry
 tracking until binding completes, without requiring another history update.
+A creation still `configuring` a day after its last transition is abandoned:
+configuration and linkage take seconds, and history inventories would otherwise
+defer it forever. When the owning adapter resolves it during a history
+inventory, it records `creation-failed` and keeps the native binding reserved.
+History reads omit failed creations with a binding, like purged identities.
 
 ## Transport integration
 

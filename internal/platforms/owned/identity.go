@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
@@ -46,6 +47,8 @@ type Adapter struct {
 	sidebarGeneration  string
 	sidebarArchiveMode func(context.Context) (string, error)
 	background         backgroundState
+	// now is the clock for creation age; nil means time.Now.
+	now func() time.Time
 }
 
 // New binds one owner-local integration to its catalogue and persisted read

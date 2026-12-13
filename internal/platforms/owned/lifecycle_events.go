@@ -103,7 +103,7 @@ func (a *Adapter) flushLifecycle(ctx context.Context) {
 			}
 			continue
 		}
-		if row.Purged {
+		if historyHidden(row) {
 			continue
 		}
 		if event.hasStatus && sink.OnSessionStatus != nil {

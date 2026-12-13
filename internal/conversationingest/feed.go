@@ -18,6 +18,12 @@ import (
 const (
 	sequencePrefix = "seq/"
 	feedDebounce   = 100 * time.Millisecond
+	// A catch-up deferred only by creations in progress retries on this
+	// schedule, checked every poll interval. Creations normally settle in
+	// seconds and their later events arrive live; abandoned ones settle when
+	// the owning adapter records them as failed.
+	deferredCatchUpFirst = 30 * time.Second
+	deferredCatchUpLimit = 15 * time.Minute
 )
 
 // feedState is filled by the watch goroutine and drained by the worker.
@@ -68,13 +74,7 @@ func (w *sourceWorker) runFeed(ctx context.Context) {
 			return
 		case <-retryC:
 		case <-ticker.C:
-			w.feedState.mu.Lock()
-			disconnected := !w.feedState.connected
-			w.feedState.catchUp = w.feedState.catchUp || disconnected
-			w.feedState.mu.Unlock()
-			if !disconnected && w.lastFailure == "" {
-				w.readiness(true) // live and current: nothing to read
-			}
+			w.feedTick()
 		case <-w.wake:
 			// Live changes are cheap targeted reads; bypass debounce when a
 			// foreground conversation read is waiting in priority.
@@ -104,6 +104,19 @@ func (w *sourceWorker) runFeed(ctx context.Context) {
 		} else {
 			retry = retryBackoff{}
 		}
+	}
+}
+
+// feedTick runs every poll interval. A connected, current feed reads nothing;
+// a disconnected one, or one whose deferred catch-up is due, catches up.
+func (w *sourceWorker) feedTick() {
+	pending := !w.deferredRetry.next.IsZero()
+	w.feedState.mu.Lock()
+	disconnected := !w.feedState.connected
+	w.feedState.catchUp = w.feedState.catchUp || disconnected || pending && w.deferredRetry.due()
+	w.feedState.mu.Unlock()
+	if !disconnected && !pending && w.lastFailure == "" {
+		w.readiness(true) // live and current: nothing to read
 	}
 }
 
@@ -206,7 +219,9 @@ func (w *sourceWorker) drainFeed(ctx context.Context) {
 	w.last.Counters = nil
 	err := w.ensureInstance(ctx)
 	defer func() { finish(err, items) }()
-	if err == nil && (catchUp || dirty[""]) {
+	catchingUp := err == nil && (catchUp || dirty[""])
+	w.identityDeferrals = 0
+	if catchingUp {
 		w.readiness(false)
 		// Catch-up inventories the whole source before its first backfill
 		// yield. Serve queued reads first when they can look up a single
@@ -229,6 +244,15 @@ func (w *sourceWorker) drainFeed(ctx context.Context) {
 		return
 	}
 	if err != nil {
+		// The catch-up's only shortfall is identities whose creation is still
+		// in progress: everything readable was read. Retrying it with the
+		// failure backoff would re-inventory the whole source twice a minute
+		// for as long as a creation stays unresolved, so it waits instead.
+		identityOnly := catchingUp && errors.Is(err, errDeferred) && w.identityDeferrals > 0 &&
+			w.last.Counters["deferred"] == int64(w.identityDeferrals)
+		if identityOnly {
+			delete(dirty, "") // a repair request is satisfied by the deferred catch-up
+		}
 		// A sequence may not move on an explicit repair. Keep invalidations
 		// independently of sequence checkpoints, including deferred reads.
 		w.mu.Lock()
@@ -239,15 +263,20 @@ func (w *sourceWorker) drainFeed(ctx context.Context) {
 		for _, change := range pending {
 			w.enqueue(*change)
 		}
-		w.feedState.mu.Lock()
-		w.feedState.catchUp = true
-		w.feedState.mu.Unlock()
+		if identityOnly {
+			w.deferredRetry.failWithin(deferredCatchUpFirst, deferredCatchUpLimit)
+		} else {
+			w.feedState.mu.Lock()
+			w.feedState.catchUp = true
+			w.feedState.mu.Unlock()
+		}
 		w.readiness(false)
 		_ = w.recordFailure(ctx, err, w.last)
 		return
 	}
 	w.lastFailure = ""
-	if catchUp || dirty[""] {
+	if catchingUp {
+		w.deferredRetry = retryBackoff{}
 		w.readiness(true)
 	}
 }
@@ -286,6 +315,7 @@ func (w *sourceWorker) catchUpFeed(ctx context.Context, dirty map[string]bool, p
 		stored[s.SessionID] = s
 	}
 	p := pass{deferred: max(sequenceDeferred, deferred), absenceTickets: tickets}
+	w.identityDeferrals = p.deferred
 	present := map[string]bool{}
 	for _, entry := range inventory {
 		if entry.ID == "" || present[entry.ID] {

@@ -143,8 +143,11 @@ snapshot. All content remains retained.
 Unresolved creation reservations defer only the affected identities. Adapters
 return the resolvable inventory with `platforms.HistoryDeferred`; workers import
 those sessions and report a deferred counter. Such an inventory cannot authorize
-source-deletion markers or complete-history verification. Ordinary source
-errors still reject the inventory entirely. Project browsing uses committed
+source-deletion markers or complete-history verification. A feed catch-up
+whose only shortfall is such deferred identities does not repeat on the
+failure backoff: live events and failed reads still retry promptly, while the
+next source-wide catch-up waits from 30 seconds up to 15 minutes, checked on
+the poll interval. Ordinary source errors still reject the inventory entirely. Project browsing uses committed
 history immediately. Analytics also uses committed projections from initialized
 local sources during incomplete or failing imports, without native fallbacks.
 Its partial-data response header is diagnostic only; users inspect sync health

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/statev2"
@@ -67,6 +68,11 @@ func TestInitialImportDeferredInventoryAcrossWorkerModes(t *testing.T) {
 			f.inventoryErr = &platforms.HistoryDeferred{Count: 1, Err: errors.New("not yet discovered")}
 			run := func() {
 				if mode == "feed" {
+					if !w.deferredRetry.next.IsZero() {
+						// The catch-up deferred by a pending identity comes due.
+						w.deferredRetry.next = time.Now()
+						w.feedTick()
+					}
 					w.drainFeed(t.Context())
 				} else {
 					w.feed = nil

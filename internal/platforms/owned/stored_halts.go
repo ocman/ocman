@@ -12,7 +12,7 @@ func (a *Adapter) bindStoredHaltIdentity() {
 	if source, ok := a.native.(platforms.SessionHaltIdentity); ok {
 		source.SetSessionHaltIdentity(func(ctx context.Context, native string) (string, error) {
 			row, err := a.historyIdentity(ctx, native)
-			if err == nil && row.Purged {
+			if err == nil && historyHidden(row) {
 				return "", platforms.ErrNotFound
 			}
 			// The one-time authenticated cutover froze these sessions' native

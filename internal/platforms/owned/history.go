@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessioncatalog"
+	log "github.com/sirupsen/logrus"
 )
 
 var (
@@ -40,8 +42,48 @@ func (a *Adapter) historyIdentity(ctx context.Context, nativeID string) (session
 		return sessioncatalog.Session{}, err
 	}
 	row, err := a.store.FindBinding(ctx, a.binding(nativeID))
+	return a.boundHistoryIdentity(ctx, nativeID, row, err)
+}
+
+// historyIdentities resolves many native IDs with one catalogue query; only
+// unbound IDs take the per-session discovery path. It
+// returns the resolved identities by native ID and the number deferred while
+// their creation is in progress. Callers skip hidden identities and check the
+// source before reading the native IDs and again after resolving them.
+func (a *Adapter) historyIdentities(ctx context.Context, nativeIDs []string) (map[string]sessioncatalog.Session, int, error) {
+	if slices.Contains(nativeIDs, "") {
+		return nil, 0, sessioncatalog.ErrInvalid
+	}
+	bound, err := a.store.FindBindings(ctx, a.catalogSource(), nativeIDs)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make(map[string]sessioncatalog.Session, len(nativeIDs))
+	deferred := 0
+	for _, nativeID := range nativeIDs {
+		row, ok := bound[nativeID]
+		var lookup error
+		if !ok {
+			lookup = sessioncatalog.ErrNotFound
+		}
+		row, err := a.boundHistoryIdentity(ctx, nativeID, row, lookup)
+		if errors.Is(err, sessioncatalog.ErrCreating) {
+			deferred++
+			continue
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+		out[nativeID] = row
+	}
+	return out, deferred, nil
+}
+
+// boundHistoryIdentity completes a binding lookup. An unbound ID takes the
+// discovery path; a bound one is usable once its creation has settled.
+func (a *Adapter) boundHistoryIdentity(ctx context.Context, nativeID string, row sessioncatalog.Session, err error) (sessioncatalog.Session, error) {
 	if errors.Is(err, sessioncatalog.ErrNotFound) {
-		if _, err := a.store.Reconcile(ctx, sessioncatalog.Source{OwnerID: a.owner, Platform: a.source.Platform, SourceKey: a.source.SourceKey}, []sessioncatalog.NativeSession{{ID: nativeID}}); err != nil {
+		if _, err := a.store.Reconcile(ctx, a.catalogSource(), []sessioncatalog.NativeSession{{ID: nativeID}}); err != nil {
 			return row, err
 		}
 		row, err = a.store.FindBinding(ctx, a.binding(nativeID))
@@ -52,10 +94,57 @@ func (a *Adapter) historyIdentity(ctx context.Context, nativeID string) (session
 	if err != nil {
 		return row, err
 	}
-	if row.CreationState != sessioncatalog.Ready {
+	return a.settledHistoryIdentity(ctx, row)
+}
+
+// settledHistoryIdentity defers only creations that may still complete. A
+// failed creation is settled and hidden like a purged identity. A creation
+// still configuring after configuringAbandonedAfter will not be completed by
+// its creator, so it is recorded as failed rather than deferring every
+// inventory forever; its native binding stays reserved.
+func (a *Adapter) settledHistoryIdentity(ctx context.Context, row sessioncatalog.Session) (sessioncatalog.Session, error) {
+	switch row.CreationState {
+	case sessioncatalog.Ready, sessioncatalog.CreationFailed:
+		return row, nil
+	case sessioncatalog.Configuring:
+		if a.clock().Sub(time.UnixMilli(row.UpdatedAt)) < configuringAbandonedAfter {
+			return row, sessioncatalog.ErrCreating
+		}
+		failed, err := a.store.Fail(ctx, row.ID, abandonedConfiguringCause)
+		if errors.Is(err, sessioncatalog.ErrTransition) {
+			// Bound or failed concurrently: settle the current state instead.
+			current, err := a.store.Get(ctx, row.ID)
+			if err != nil || current.CreationState == sessioncatalog.Configuring {
+				return row, errors.Join(sessioncatalog.ErrCreating, err)
+			}
+			return a.settledHistoryIdentity(ctx, current)
+		}
+		if err != nil {
+			return row, err
+		}
+		log.WithFields(log.Fields{"session_id": row.ID, "platform": a.ID(), "origin": row.Origin}).
+			Warn("session creation abandoned while configuring; recorded as failed")
+		return failed, nil
+	default:
 		return row, sessioncatalog.ErrCreating
 	}
-	return row, nil
+}
+
+// historyHidden reports identities that are not history: purged sessions and
+// creations that failed after their native session was bound.
+func historyHidden(row sessioncatalog.Session) bool {
+	return row.Purged || row.CreationState == sessioncatalog.CreationFailed
+}
+
+func (a *Adapter) catalogSource() sessioncatalog.Source {
+	return sessioncatalog.Source{OwnerID: a.owner, Platform: a.source.Platform, SourceKey: a.source.SourceKey}
+}
+
+func (a *Adapter) clock() time.Time {
+	if a.now != nil {
+		return a.now()
+	}
+	return time.Now()
 }
 
 // A metadata-only discovery cannot distinguish an old external session from
@@ -130,20 +219,22 @@ func (a *Adapter) historyEntries(ctx context.Context, rows []db.HistoryEntry, er
 		deferred = incomplete.Count
 	}
 	seen := make(map[string]bool, len(rows))
+	nativeIDs := make([]string, 0, len(rows))
 	for _, entry := range rows {
 		if seen[entry.ID] {
 			return nil, fmt.Errorf("duplicate native history identity: %w", sessioncatalog.ErrInvalid)
 		}
 		seen[entry.ID] = true
-		row, err := a.historyIdentity(ctx, entry.ID)
-		if errors.Is(err, sessioncatalog.ErrCreating) {
-			deferred++
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if row.Purged {
+		nativeIDs = append(nativeIDs, entry.ID)
+	}
+	identities, creating, lookupErr := a.historyIdentities(ctx, nativeIDs)
+	if lookupErr != nil {
+		return nil, lookupErr
+	}
+	deferred += creating
+	for _, entry := range rows {
+		row, ok := identities[entry.ID]
+		if !ok || historyHidden(row) {
 			continue
 		}
 		entry.ID = row.ID
@@ -209,3 +300,10 @@ func (a *Adapter) historySnapshot(ctx context.Context, nativeID string, snapshot
 	}
 	return &out, nil
 }
+
+// configuringAbandonedAfter bounds how long a creation may stay configuring.
+// Configuration and application linkage take seconds; after a day no creator
+// or keyed retry is still going to complete the binding.
+const configuringAbandonedAfter = 24 * time.Hour
+
+const abandonedConfiguringCause = "creation abandoned: configuration did not complete"

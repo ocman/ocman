@@ -21,19 +21,18 @@ func (a *Adapter) HistorySequences(ctx context.Context) (map[string]int64, error
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string]int64, len(sequences))
-	deferred := 0
-	for nativeID, seq := range sequences {
-		row, err := a.historyIdentity(ctx, nativeID)
-		if errors.Is(err, sessioncatalog.ErrCreating) {
-			deferred++
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if !row.Purged {
-			out[row.ID] = seq
+	nativeIDs := make([]string, 0, len(sequences))
+	for nativeID := range sequences {
+		nativeIDs = append(nativeIDs, nativeID)
+	}
+	identities, deferred, err := a.historyIdentities(ctx, nativeIDs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]int64, len(identities))
+	for nativeID, row := range identities {
+		if !historyHidden(row) {
+			out[row.ID] = sequences[nativeID]
 		}
 	}
 	if err := a.checkSource(ctx); err != nil {
@@ -54,9 +53,10 @@ func (a *Adapter) HistorySequence(ctx context.Context, id string) (int64, bool, 
 	}
 	nativeID, err := a.nativeID(ctx, id)
 	switch {
-	case errors.Is(err, platforms.ErrNotFound):
+	case errors.Is(err, platforms.ErrNotFound), errors.Is(err, sessioncatalog.ErrCreationFailed):
+		// A failed creation is absent from HistorySequences too, not pending.
 		return 0, false, nil
-	case errors.Is(err, sessioncatalog.ErrCreating), errors.Is(err, sessioncatalog.ErrCreationFailed):
+	case errors.Is(err, sessioncatalog.ErrCreating):
 		return 0, false, &platforms.HistoryDeferred{Count: 1}
 	case err != nil:
 		return 0, false, err
@@ -116,7 +116,7 @@ func (a *Adapter) WatchHistory(ctx context.Context, connected func(), change fun
 			cancel()
 			return
 		}
-		if row.Purged {
+		if historyHidden(row) {
 			return
 		}
 		event.SessionID = row.ID

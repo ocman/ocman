@@ -30,6 +30,11 @@ type sourceWorker struct {
 	dirty     map[string]bool
 	priority  map[string]bool // requested conversation reads, served before backfill
 	explicit  bool            // a forced request arrived since the journal loop last woke
+	// identityDeferrals counts identities the last feed catch-up deferred while
+	// their creation was in progress; deferredRetry schedules the catch-up that
+	// retries them, instead of the failure retry re-reading the inventory.
+	identityDeferrals int
+	deferredRetry     retryBackoff
 	// versions holds the source version hint of each stored session. It is
 	// persisted, so a restart reads only sessions that changed meanwhile.
 	versions      map[string]string

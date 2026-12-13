@@ -22,11 +22,14 @@ type retryBackoff struct {
 }
 
 func (r *retryBackoff) due() bool { return !time.Now().Before(r.next) }
-func (r *retryBackoff) fail() {
+func (r *retryBackoff) fail()     { r.failWithin(100*time.Millisecond, 30*time.Second) }
+
+// failWithin doubles the delay from first up to limit.
+func (r *retryBackoff) failWithin(first, limit time.Duration) {
 	if r.delay == 0 {
-		r.delay = 100 * time.Millisecond
+		r.delay = first
 	} else {
-		r.delay = min(2*r.delay, 30*time.Second)
+		r.delay = min(2*r.delay, limit)
 	}
 	r.next = time.Now().Add(r.delay)
 }
