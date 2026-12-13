@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
@@ -59,6 +60,34 @@ func TestACPNativeSubagentRuntime(t *testing.T) {
 	}
 	h.next("session.idle", func(p map[string]any) bool { return p["sessionID"] == "grandchild" })
 	assertChild(t, h, "grandchild", "child", db.StatusInterrupted)
+}
+
+func TestACPNativeSubagentQueuedDescendantsAndTerminalOrdering(t *testing.T) {
+	h, _, notify := subagentHarness(t)
+	var holdChild atomic.Bool
+	holdChild.Store(true)
+	h.fake().Handle(codexappserver.MethodThreadRead, func(raw json.RawMessage) (any, error) {
+		var req struct {
+			ID string `json:"threadId"`
+		}
+		_ = json.Unmarshal(raw, &req)
+		if req.ID == "child" && holdChild.Load() {
+			return nil, &codexappserver.RPCError{Code: -32600, Message: "thread not materialized"}
+		}
+		parent := "thr"
+		if req.ID == "grandchild" {
+			parent = "child"
+		}
+		return map[string]any{"thread": codexappserver.Thread{ID: req.ID, SessionID: "thr", ParentThreadID: parent, Cwd: "/repo", CreatedAt: 1, UpdatedAt: 2}}, nil
+	})
+	// Emit parent, grandchild, and parent terminal update while parent proof is pending.
+	notify("thr", "thr:subagent:child", "running")
+	notify("thr:subagent:child", "thr:subagent:grandchild", "running")
+	notify("thr", "thr:subagent:child", "idle")
+	holdChild.Store(false)
+	h.next("session.idle", func(p map[string]any) bool { return p["sessionID"] == "child" })
+	assertChild(t, h, "child", "thr", db.StatusDone)
+	assertChild(t, h, "grandchild", "child", db.StatusBusy)
 }
 
 func assertChild(t *testing.T, h *harness, id, parent string, status db.SessionStatus) {

@@ -205,6 +205,7 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 	scope := "" // a snapshot's session, or every session
 	flushed := &atomic.Uint64{}
 	flushed.Store(after)
+	inFlight := &atomic.Uint64{}
 	if lease != "" {
 		pin, ok := s.leases[lease]
 		if !ok || pin.cursor != after || pin.expires.IsZero() || time.Now().After(pin.expires) {
@@ -213,7 +214,7 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		scope = pin.session
-		s.leases[lease] = cursorLease{cursor: after, flushed: flushed, session: scope}
+		s.leases[lease] = cursorLease{cursor: after, flushed: flushed, inFlight: inFlight, session: scope}
 	} else {
 		if after > s.seq {
 			s.mu.Unlock()
@@ -226,7 +227,7 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 			wireError(w, 500, err)
 			return
 		}
-		s.leases[lease] = cursorLease{cursor: after, flushed: flushed, session: scope}
+		s.leases[lease] = cursorLease{cursor: after, flushed: flushed, inFlight: inFlight, session: scope}
 	}
 	// Headless reconnects must see unresolved requests even when after their
 	// original event. New sequences preserve strict exclusive-cursor semantics.
@@ -249,6 +250,7 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	defer func() {
+		inFlight.Store(0)
 		s.mu.Lock()
 		delete(s.leases, lease)
 		delete(s.evicted, lease)
@@ -278,7 +280,7 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 		if s.evicted[lease] {
 			return errLeaseEvicted
 		}
-		s.leases[lease] = cursorLease{cursor: cursor, flushed: flushed, session: scope}
+		s.leases[lease] = cursorLease{cursor: cursor, flushed: flushed, inFlight: inFlight, session: scope}
 		return nil
 	}
 	// pruneAfterBatch coalesces full spool pruning to batch boundaries.
@@ -329,6 +331,7 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				// A slow browser cannot hold a spool forever or prevent draining.
+				inFlight.Store(rec.Sequence)
 				_ = controller.SetWriteDeadline(time.Now().Add(30 * time.Second))
 				if _, err := fmt.Fprintf(w, "id: %d\ndata: %s\n\n", rec.Sequence, data); err != nil {
 					return
@@ -336,6 +339,7 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 				flusher.Flush()
 				after = rec.Sequence
 				flushed.Store(after)
+				inFlight.Store(0)
 				if advanceLease(after) != nil {
 					return
 				}

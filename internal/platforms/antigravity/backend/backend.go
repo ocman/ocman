@@ -61,6 +61,7 @@ type session struct {
 	client      *acpexec.Client // assignment holds op and mu once published; shutdown reads under mu
 	used        time.Time       // last observed activity of client, guarded by backend.mu
 	freshUntil  time.Time       // fixed first-send protection deadline, guarded by backend.mu
+	reaping     chan struct{}   // closed after stopIdle exits the child and unlocks op, guarded by backend.mu
 	turn        *turn           // guarded by backend.mu
 	status      db.SessionStatus
 	view        []messageView

@@ -394,19 +394,30 @@ func (b *backend) stopIdle(s *session) bool {
 	if !s.op.TryLock() {
 		return false
 	}
-	defer s.op.Unlock()
 	b.mu.Lock()
 	c := s.client
 	if b.busyLocked(s) || time.Now().Before(s.freshUntil) {
 		c = nil
 	}
+	var reaping chan struct{}
 	if c != nil {
 		s.client = nil
+		s.activeModel = ""
+		reaping = make(chan struct{})
+		s.reaping = reaping
 	}
 	b.mu.Unlock()
 	if c == nil {
+		s.op.Unlock()
 		return false
 	}
 	_ = c.Close()
+	b.mu.Lock()
+	if s.reaping == reaping {
+		s.reaping = nil
+	}
+	b.mu.Unlock()
+	s.op.Unlock()
+	close(reaping)
 	return true
 }

@@ -87,8 +87,18 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	if len(req.Message) > maxTextBytes {
 		return badRequest("prompt exceeds Antigravity's streaming limit")
 	}
-	if !s.op.TryLock() {
-		return platforms.ErrBusy
+	for !s.op.TryLock() {
+		b.mu.Lock()
+		reaping := s.reaping
+		b.mu.Unlock()
+		if reaping == nil {
+			return platforms.ErrBusy
+		}
+		select {
+		case <-reaping:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	defer s.op.Unlock()
 	if b.sup.Active(s.id) {
@@ -309,8 +319,18 @@ func errorType(err error) string {
 }
 
 func (b *backend) abort(ctx context.Context, s *session) error {
-	if !s.op.TryLock() {
-		return platforms.ErrBusy
+	for !s.op.TryLock() {
+		b.mu.Lock()
+		reaping := s.reaping
+		b.mu.Unlock()
+		if reaping == nil {
+			return platforms.ErrBusy
+		}
+		select {
+		case <-reaping:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	defer s.op.Unlock()
 	b.mu.Lock()

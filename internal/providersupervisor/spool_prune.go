@@ -58,7 +58,7 @@ var retainLimit = 2048
 // so either consumer takes a new snapshot.
 func (s *Supervisor) evictBehind(id string, cursor uint64) {
 	for lid, lease := range s.leases {
-		if cur := lease.effectiveCursor(); (lease.session == "" || lease.session == id) && cur < cursor {
+		if cur := lease.effectiveCursor(); (lease.session == "" || lease.session == id) && cur < cursor && !lease.delivering(cursor) {
 			delete(s.leases, lid)
 			if lease.expires.IsZero() {
 				s.evicted[lid] = true

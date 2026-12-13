@@ -289,8 +289,9 @@ func (a *acpExecution) retireChildrenLocked(generation uint64) {
 		a.mu.Unlock()
 		return
 	}
-	// Cancel and drain all per-root async proof workers for this generation
-	// before retiring children so none can publish busy after retirement.
+	// Advance generation immediately so any in-flight notification callback
+	// from the dead connection cannot enqueue or publish busy after retirement.
+	a.generation++
 	queues := make([]*rootProofQueue, 0, len(a.proofQueues))
 	for _, q := range a.proofQueues {
 		queues = append(queues, q)
@@ -304,10 +305,6 @@ func (a *acpExecution) retireChildrenLocked(generation uint64) {
 		<-q.done
 	}
 	a.mu.Lock()
-	if a.generation != generation {
-		a.mu.Unlock()
-		return
-	}
 	children := make([]acpChild, 0, len(a.children))
 	for id, child := range a.children {
 		children = append(children, child)

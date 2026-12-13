@@ -101,10 +101,11 @@ type sessionSpool struct {
 }
 
 type cursorLease struct {
-	cursor  uint64
-	flushed *atomic.Uint64 // highest sequence flushed to the wire; updated without Supervisor.mu
-	expires time.Time      // zero means an attached stream
-	session string         // a snapshot's session; empty streams every session
+	cursor   uint64
+	flushed  *atomic.Uint64 // highest sequence flushed to the wire; updated without Supervisor.mu
+	inFlight *atomic.Uint64 // sequence currently being written/flushed; 0 when idle
+	expires  time.Time      // zero means an attached stream
+	session  string         // a snapshot's session; empty streams every session
 }
 
 func (l cursorLease) effectiveCursor() uint64 {
@@ -114,6 +115,13 @@ func (l cursorLease) effectiveCursor() uint64 {
 		}
 	}
 	return l.cursor
+}
+
+// delivering reports whether the stream is currently flushing a frame that
+// reaches at least target, so ACK-side pruning defers eviction until that
+// flush finishes or fails.
+func (l cursorLease) delivering(target uint64) bool {
+	return l.inFlight != nil && l.inFlight.Load() >= target
 }
 
 // Supervisor serializes snapshot reads with publishing. Provider state must be
