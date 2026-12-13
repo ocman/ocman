@@ -16,12 +16,15 @@ import (
 type Module struct {
 	ResolveOwner func(http.ResponseWriter, string, string) (hostsvc.Host, bool)
 	Sessions     func(context.Context, string, int, int) ([]sessioncatalog.Session, error)
+	// Machines lists this machine first, then every enabled remote.
+	Machines func(context.Context) []MachineTarget
 }
 
 func (*Module) Name() string { return "resources" }
 
 func (m *Module) Routes(router module.Router) {
 	router.Handle("GET /api/resources", m.resources)
+	router.Handle("GET /api/machines", m.machines)
 }
 
 func (m *Module) resources(w http.ResponseWriter, r *http.Request) {

@@ -234,6 +234,13 @@ var callHandlers = map[string]callHandler{
 		}
 		return viewer.Resources(ctx)
 	}),
+	"MachineStats": handleHostNoArg(func(s *Server, ctx context.Context) (hostsvc.MachineStats, error) {
+		viewer, ok := s.host.(hostsvc.MachineStatsViewer)
+		if !ok {
+			return hostsvc.MachineStats{}, status.Error(codes.Unimplemented, "owner does not support machine stats")
+		}
+		return viewer.MachineStats(ctx)
+	}),
 }
 
 // Call dispatches a unary operation. An unknown method answers

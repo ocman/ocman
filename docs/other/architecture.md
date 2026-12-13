@@ -189,6 +189,14 @@ flowchart LR
   the closed `Resources` RPC to the owner's local sampler, and the hub links
   sessions against its catalogue for that owner. Disconnected remotes, and
   older owners without the RPC, return 503 rather than falling back.
+- **Machine usage.** The session sidebar footer lists this machine and every
+  enabled remote with whole-machine CPU and memory. `GET /api/machines` in
+  `resourcemod` reads each registered Host's optional `MachineStatsViewer` in
+  parallel; remotes forward it through the closed `MachineStats` RPC. The local
+  host reads counters through `gopsutil` (no cgo), derives CPU from deltas
+  between reads, shares a sample for two seconds and adds its managed process
+  totals. Unregistered remotes are reported offline with their last-seen time,
+  and owners without the RPC report no stats rather than failing the list.
 - **Remote published resources.** Transcript embeds and artifact links retain
   their session owner. Authenticated `/api/remote-resources/<owner>/…` reads
   resolve the owning Host's optional published-resource seam and stream over

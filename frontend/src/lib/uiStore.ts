@@ -29,6 +29,10 @@ export type UiStore = {
   bellEnabled: boolean;
   setBellEnabled: (enabled: boolean) => void;
 
+  // Sidebar machine footer: offline remotes are hidden until toggled.
+  showOfflineMachines: boolean;
+  toggleOfflineMachines: () => void;
+
   // Tool-execution detail visibility in the conversation thread. When
   // false, the per-message tool call blocks are hidden (mirrors
   // OpenCode's TUI /details toggle). Persisted so it survives reload.
@@ -204,6 +208,8 @@ export const useUiStore = create<UiStore>()(
 
       bellEnabled: true,
       setBellEnabled: (enabled) => set({ bellEnabled: enabled }),
+      showOfflineMachines: false,
+      toggleOfflineMachines: () => set((s) => ({ showOfflineMachines: !s.showOfflineMachines })),
 
       showToolDetails: true,
       toggleToolDetails: () => set((s) => ({ showToolDetails: !s.showToolDetails })),

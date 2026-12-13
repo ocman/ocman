@@ -32,6 +32,7 @@ import { useIsPhone } from '../../lib/useIsPhone';
 import { InlineAlert } from '../../components/InlineAlert';
 import { sessionAttentionKey } from '../../lib/sessionAttention';
 import { sidebarMainSections } from './sidebarMainSections';
+import { SidebarMachines } from './SidebarMachines';
 
 export interface SidebarProjectGroup {
   key?: string;
@@ -276,6 +277,7 @@ export const SessionSidebar = memo(function SessionSidebar({
       </div>
       {!loadingRecentSessions && <SidebarDrawers drawers={runningDrawers.drawers} expanded={runningDrawers.expanded}
         onToggle={runningDrawers.toggle} renderRow={renderRow} />}
+      <SidebarMachines />
     </div></SidebarSessionPreviewGroup>
   );
 });

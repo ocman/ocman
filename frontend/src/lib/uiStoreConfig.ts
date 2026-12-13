@@ -39,6 +39,7 @@ export const uiStorePersistence: PersistOptions<UiStore, Partial<UiStore>> = {
     lastOpenedSessionId: s.lastOpenedSessionId,
     sidebarWidth: s.sidebarWidth,
     bellEnabled: s.bellEnabled,
+    showOfflineMachines: s.showOfflineMachines,
     showToolDetails: s.showToolDetails,
     compactToolCalls: s.compactToolCalls,
     showLinkPreviewCards: s.showLinkPreviewCards,

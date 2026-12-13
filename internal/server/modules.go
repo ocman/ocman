@@ -52,6 +52,7 @@ func (s *Server) modules() []module.Module {
 	mods = append(mods, &agentui.Module{}, s.backgroundTasksModule(), &resourcemod.Module{
 		ResolveOwner: s.resolveOwner,
 		Sessions:     s.resourceSessions,
+		Machines:     s.machineTargets,
 	})
 	mods = append(mods, &keybindings.Module{}, s.sourceControlModule(), s.prWorkflowModule(), connectionsmod.NewModule(connectionsmod.Deps{ResolveOwner: s.resolveConnectionOwner}))
 	mods = append(mods, s.worktreeCleanupModule())

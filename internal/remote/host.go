@@ -362,3 +362,13 @@ func (h *remoteHost) Resources(ctx context.Context) (hostsvc.ResourceSnapshot, e
 	}
 	return snapshot, err
 }
+
+// MachineStats reads the owner's machine-wide usage. Owners built before the
+// call existed answer Unimplemented, which maps to ErrUnsupported.
+func (h *remoteHost) MachineStats(ctx context.Context) (hostsvc.MachineStats, error) {
+	stats, err := hostCall[hostsvc.MachineStats](ctx, h.conn, "MachineStats", nil)
+	if status.Code(err) == codes.Unimplemented {
+		return hostsvc.MachineStats{}, platforms.ErrUnsupported
+	}
+	return stats, err
+}

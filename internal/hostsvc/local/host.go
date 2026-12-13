@@ -90,6 +90,7 @@ type ManagedStore interface {
 
 type Host struct {
 	resources resourceSampler
+	machine   machineSampler
 	deps      Deps
 	runtime   ocruntime.Runtime
 	store     ManagedStore
