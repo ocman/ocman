@@ -68,6 +68,7 @@ var registrations = map[string]registration{
 	TypeChildStatus:       {Live, decodeAs[ChildStatus]},
 	TypeChangesDirty:      {Live, decodeAs[ChangesDirty]},
 	TypeSessionError:      {Durable, decodeAs[SessionError]},
+	TypeSessionNotice:     {Live, decodeAs[SessionNotice]},
 }
 
 // Types lists every registered event type, sorted.

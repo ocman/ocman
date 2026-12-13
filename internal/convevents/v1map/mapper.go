@@ -137,6 +137,10 @@ func (m *Mapper) dispatch(r *Result, typ string, p obj) bool {
 		}
 	case "session.error":
 		m.sessionError(r, p)
+	case "ocman.session.notice":
+		if p.str("sessionID") == m.opts.SessionID && p.str("title") != "" {
+			m.emit(r, convevents.SessionNotice{Severity: p.str("severity"), Title: p.str("title"), Description: p.str("description")})
+		}
 	case "permission.asked":
 		m.permissionAsked(r, p)
 	case "permission.replied":

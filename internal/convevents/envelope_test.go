@@ -62,6 +62,7 @@ func samples() []Event {
 		ChildUpserted{Child: Child{ID: "child", ParentID: "ses1", Title: "sub", TimeCreated: 1, TimeUpdated: 2, Agent: "explore", Deleted: true}},
 		ChildStatus{ChildID: "child", Status: db.StatusWaiting, Notice: Null[db.SessionNotice]()},
 		ChangesDirty{Reason: DirtyEdit},
+		SessionNotice{Severity: "warning", Title: "Notice"},
 		SessionError{MessageID: "msg1", Error: ErrorInfo{Name: "APIError", Message: "boom", StatusCode: 500}},
 	}
 }

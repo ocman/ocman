@@ -40,6 +40,8 @@ export interface UseSessionOptions {
 }
 
 export interface UseSessionResult extends SessionView {
+  agentNotice?: import('../../lib/conversation/events').AgentNotice;
+  dismissAgentNotice?: () => void;
   status: UseSessionStatus;
   /** Explicit retry replacing the view with authoritative state. */
   reload: () => Promise<void>;

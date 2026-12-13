@@ -805,6 +805,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
             <PerfProfiler id="Thread">
             <OcmanRuntimeProvider
               key={`${session.platform}:${session.id}`}
+              compactions={view.compactions}
+              hasOlderMessages={messages.length < view.totalMessages}
               messages={messages}
               parts={parts}
               sessionId={session.id}
@@ -1078,6 +1080,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
           </>
         )}
         <SessionToasts
+          agentNotice={view.agentNotice}
+          dismissAgentNotice={view.dismissAgentNotice}
           {...toasts.state}
           {...toasts.setters}
           tmuxAvailable={tmux.available}

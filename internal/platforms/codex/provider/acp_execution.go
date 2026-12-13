@@ -15,6 +15,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	codexappserver "github.com/ocman/ocman/internal/platforms/codex/appserver"
+	"github.com/ocman/ocman/internal/providerprotocol"
 	"github.com/ocman/ocman/internal/providersupervisor"
 )
 
@@ -126,6 +127,23 @@ func (a *acpExecution) conn(ctx context.Context) (*acpexec.Client, error) {
 				return nil
 			}
 			return a.subagent(ctx, p)
+		},
+		Notice: func(n acpexec.NoticeNotification) {
+			if current() {
+				acpexec.PublishNotice(n, a.b.sup.Publish)
+			}
+		},
+		Plan: func(_ context.Context, p providerprotocol.SessionPlanEvent) error {
+			if !current() {
+				return nil
+			}
+			return acpexec.PublishPlan(p, a.b.sup.Publish)
+		},
+		Compaction: func(_ context.Context, p providerprotocol.SessionCompactionEvent) error {
+			if !current() {
+				return nil
+			}
+			return acpexec.PublishCompaction(p, a.b.sup.Publish)
 		},
 		Permission: func(ctx context.Context, p acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
 			if !current() {

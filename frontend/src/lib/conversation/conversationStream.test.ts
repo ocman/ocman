@@ -9,6 +9,7 @@ function setup(opts: { hasStale?: () => boolean; isBusy?: () => boolean; reconci
   const queued: unknown[] = [];
   const debug: unknown[] = [];
   const upstream = vi.fn();
+  const notice = vi.fn();
   const stream = createConversationStream({
     sessionId: 's',
     dispatch: (action) => batches.push(action.envelopes),
@@ -16,6 +17,7 @@ function setup(opts: { hasStale?: () => boolean; isBusy?: () => boolean; reconci
     recover: async () => { calls.reconcile++; return true; },
     dirty: () => { calls.dirty++; },
     upstream,
+    notice,
     queue: opts.queue === false ? undefined : (messages) => queued.push(messages),
     hasStale: opts.hasStale,
     isBusy: opts.isBusy,
@@ -26,7 +28,7 @@ function setup(opts: { hasStale?: () => boolean; isBusy?: () => boolean; reconci
   const send = (event: OceEvent, opts2: { epoch?: string; seq?: number; sessionId?: string } = {}) =>
     listener({ data: JSON.stringify(oceEnvelope(opts2.sessionId ?? 's', event, opts2)) } as MessageEvent);
   const raw = (data: unknown) => listener({ data } as MessageEvent);
-  return { stream, source, send, raw, batches, calls, queued, debug, upstream };
+  return { stream, source, send, raw, batches, calls, queued, debug, upstream, notice };
 }
 
 beforeEach(() => {
@@ -47,6 +49,19 @@ describe('conversationStreamUrl', () => {
 });
 
 describe('createConversationStream', () => {
+  it('delivers live notices without altering history or the resume cursor', () => {
+    const { stream, source, send, raw, batches, notice } = setup();
+    stream.attach(source);
+    const event = { type: 'session.notice', severity: 'error', title: 'Agent warning' } as const;
+    send(event, { seq: 4 });
+    raw(JSON.stringify({ ...oceEnvelope('s', event), replayed: true }));
+    send(event, { sessionId: 'other' });
+    stream.flush();
+    expect(notice).toHaveBeenCalledExactlyOnceWith(event);
+    expect(batches).toEqual([]);
+    expect(stream.cursor()).toBeUndefined();
+    stream.dispose();
+  });
 
   it('does not overlap slow repairs or rearm a disposed stream after a read', async () => {
     let finish!: (ok: boolean) => void;

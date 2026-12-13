@@ -37,6 +37,17 @@ func (w *wire) handle(ctx context.Context, method string, raw json.RawMessage) (
 	var err error
 	switch method {
 	case acp.ClientMethodSessionUpdate:
+		if w.handleNotice(raw) {
+			break
+		}
+		if handled, planErr := w.handlePlan(ctx, raw); handled {
+			err = planErr
+			break
+		}
+		if handled, compactionErr := w.handleCompaction(ctx, raw); handled {
+			err = compactionErr
+			break
+		}
 		if w.callbacks.handlers.Subagent != nil && bytes.Contains(raw, []byte("subagent_update")) {
 			var kind struct {
 				Update struct {
@@ -112,7 +123,7 @@ func (w *wire) Done() <-chan struct{}         { return w.conn.Done() }
 func (w *wire) SetLogger(logger *slog.Logger) { w.conn.SetLogger(logger) }
 
 func (w *wire) Initialize(ctx context.Context, p acp.InitializeRequest) (acp.InitializeResponse, error) {
-	if w.callbacks.handlers.Subagent != nil {
+	if w.callbacks.handlers.Subagent != nil || w.callbacks.handlers.Notice != nil || w.callbacks.handlers.Plan != nil || w.callbacks.handlers.Compaction != nil {
 		// Add the extension without advertising unsupported filesystem/terminal
 		// operations or discarding the SDK's other negotiated capabilities.
 		data, err := json.Marshal(p)
@@ -127,7 +138,25 @@ func (w *wire) Initialize(ctx context.Context, p acp.InitializeRequest) (acp.Ini
 		if capabilities == nil {
 			capabilities = map[string]any{}
 		}
-		capabilities["subagents"] = map[string]any{}
+		if w.callbacks.handlers.Subagent != nil {
+			capabilities["subagents"] = map[string]any{}
+		}
+		if w.callbacks.handlers.Plan != nil {
+			capabilities["plan"] = map[string]any{}
+		}
+		if w.callbacks.handlers.Notice != nil || w.callbacks.handlers.Compaction != nil {
+			session, _ := capabilities["session"].(map[string]any)
+			if session == nil {
+				session = map[string]any{}
+			}
+			if w.callbacks.handlers.Notice != nil {
+				session["notices"] = map[string]any{}
+			}
+			if w.callbacks.handlers.Compaction != nil {
+				session["compaction"] = map[string]any{}
+			}
+			capabilities["session"] = session
+		}
 		request["clientCapabilities"] = capabilities
 		return acp.SendRequest[acp.InitializeResponse](w.conn, ctx, acp.AgentMethodInitialize, request)
 	}

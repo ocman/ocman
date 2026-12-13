@@ -69,6 +69,14 @@ account metadata and token accounting.
   the one thing the app-server does not serve: ocman reads each turn's usage
   from the thread's rollout file (`token_usage_record` lines), including the
   zstd-compressed rollouts Codex writes for older threads.
+- **Session usage.** When the ACP adapter sends a usage update, Ocman stores
+  the latest context-window counts and any reported cumulative cost in its
+  conversation database. Session Info shows the reported cost in the agent's
+  unit or falls back to the token-based estimate. Reported totals do not enter
+  per-turn accounting or usage analytics.
+- **Agent plans.** ACP checklists and Markdown plans appear in Session Info
+  when the adapter sends them. Updates replace the matching plan without
+  changing the chat transcript or other plans.
 - **Sessions ocman drives.** One background supervisor per machine runs on
   ocman's `tmux -L ocman-agents` server and hosts one shared `codex-acp` process
   for all threads it drives. The adapter owns the execution app-server; native

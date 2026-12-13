@@ -26,7 +26,7 @@ export function viewFromDetail(id: string, detail: SessionDetail): SessionView {
       defaultModel: detail.defaultModel,
       warnings: detail.warnings ?? [],
     },
-    sessionTree: detail.sessionTree ?? [], messages, parts,
+    sessionTree: detail.sessionTree ?? [], messages, parts, compactions: detail.compactions,
   };
 }
 

@@ -51,7 +51,8 @@ func (a *Adapter) SessionChanges(ctx context.Context, id string) (*platforms.Ses
 }
 
 func (a *Adapter) SessionInfo(ctx context.Context, id string) (*platforms.SessionInfo, error) {
-	return a.storedInfo(ctx, id)
+	info, err := a.storedInfo(ctx, id)
+	return a.addSessionObservations(ctx, id, info, err)
 }
 
 func (a *Adapter) SessionUsage(ctx context.Context, id string) (map[string]platforms.Usage, error) {

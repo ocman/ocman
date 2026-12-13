@@ -4,7 +4,7 @@ import apiTypesSource from '../api.types.ts?raw';
 import type {
   DatabaseSizeSample, DoctorCheck, FileChange, HostCapabilities, HourlyTokensByModel, LSPServer, MCPServer, Message,
   MetricsCostByModel, MetricsPoint, MetricsSummary, ModelCostPoint, ModelUsage, Part, PartData, PlatformCapabilities,
-  QueuedMessage, RemoteStatus, Session, SessionChanges, SessionNotice, SessionStatus, SessionWarning, StopReasonCount,
+  QueuedMessage, RemoteStatus, Session, SessionChanges, SessionCompaction, SessionNotice, SessionStatus, SessionWarning, StopReasonCount,
   TargetCandidate, TermWindow,
 } from '../api.types';
 import type { QuestionItem } from '../questions';
@@ -64,6 +64,7 @@ const ts: Record<keyof typeof goDtos.dtos, Record<string, boolean>> = {
   MCPServer: flags<MCPServer>()({ name: false, status: false, error: true, authHint: true }),
   LSPServer: flags<LSPServer>()({ id: false, name: false, status: false }),
   SessionWarning: flags<SessionWarning>()({ kind: false, message: false }),
+  SessionCompaction: flags<SessionCompaction>()({ id: false, at: false, status: false, summary: true, error: true }),
   MetricsSummary: flags<MetricsSummary>()({ requests: false, completedRequests: false, successfulRequests: false, errorRequests: false, errorRate: false, totalTokens: false, inputTokens: false, outputTokens: false, cacheReadTokens: false, cacheWriteTokens: false, avgTokensPerSec: false, avgDurationMs: false, p50DurationMs: false, p95DurationMs: false, totalDurationMs: false, cacheHitRate: false, totalCost: false, totalCalcCost: false, estimatedCostByType: false, totalEffectiveCost: false, costPerSuccessfulRequest: false }),
   MetricsPoint: flags<MetricsPoint>()({ label: false, avgOutputTokensSec: false, cumulativeCost: false, cumulativeCalcCost: false, cumulativeEffectiveCost: false, inputTokens: false, cacheReadTokens: false, outputTokens: false, avgDurationMs: false, p50DurationMs: false, p95DurationMs: false, avgCacheEfficiency: false, count: false, completedRequests: false, successfulRequests: false, errorRequests: false, errorRate: false }),
   StopReasonCount: flags<StopReasonCount>()({ reason: false, count: false }),
@@ -136,6 +137,7 @@ const ts: Record<keyof typeof goDtos.dtos, Record<string, boolean>> = {
   ChildStatus: flags<Oce.ChildStatus>()({ type: false, childId: false, status: false, notice: true }),
   ChangesDirty: flags<Oce.ChangesDirty>()({ type: false, reason: false }),
   SessionError: flags<Oce.SessionError>()({ type: false, messageId: true, error: false }),
+  AgentNotice: flags<Oce.AgentNotice>()({ type: false, severity: false, title: false, description: true }),
 };
 
 // Every OCE event interface must be in the drift check above.
@@ -145,6 +147,7 @@ const oceEventTypes = keysOf<Record<Oce.OceEventType, true>>()({
   'turn.ended': true, 'session.updated': true, 'history.rewritten': true, 'history.committed': true,
   'prompt.asked': true, 'prompt.judge': true, 'prompt.resolved': true, 'queue.changed': true,
   'background.changed': true, 'child.upserted': true, 'child.status': true, 'changes.dirty': true, 'session.error': true,
+  'session.notice': true,
 });
 
 const statuses = keysOf<Record<SessionStatus, true>>()({

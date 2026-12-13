@@ -10,7 +10,8 @@ import (
 )
 
 func (s *Server) sessionEventSink() platforms.SessionEventSink {
-	return platforms.SessionEventSink{OnSidebarChanged: s.broadcastSidebarChanged, OnSessionBackgroundChanged: s.broadcastSessionChanged, OnSessionStatus: s.onSessionStatus, OnSessionIdle: func(platform, session string) {
+	return platforms.SessionEventSink{OnSidebarChanged: s.broadcastSidebarChanged, OnSessionBackgroundChanged: s.broadcastSessionChanged,
+		OnSessionPlanChanged: func(platform, session string) { s.broadcastSessionPatch(platform, session, nil) }, OnSessionStatus: s.onSessionStatus, OnSessionIdle: func(platform, session string) {
 		if owner, _ := platforms.SplitPlatformID(platform); owner != "" {
 			// Shares are stored on this hub; queue and archive handling stays on the owner.
 			if m := s.sharingModule(); m != nil {

@@ -31,6 +31,9 @@ func (a *Adapter) SetSessionEventSink(sink platforms.SessionEventSink) {
 	a.lifecycle.mu.Unlock()
 	if source, ok := a.native.(platforms.SessionEventSource); ok {
 		source.SetSessionEventSink(platforms.SessionEventSink{
+			OnReportedUsage: a.recordReportedUsage,
+			OnSessionPlan:   a.recordSessionPlan,
+			OnCompaction:    a.recordCompaction,
 			OnSessionStatus: func(platform, id string, status db.SessionStatus, resetsAt int64) {
 				a.receiveLifecycle(platform, id, lifecycleEvent{status: status, resetsAt: resetsAt, hasStatus: true})
 			},

@@ -154,6 +154,11 @@ func (a *Adapter) streamURL(ctx context.Context, id string, after uint64, w io.W
 				if err != nil {
 					return err
 				}
+				if event.Type == providerprotocol.EventReportedUsage || event.Type == providerprotocol.EventSessionPlan || event.Type == providerprotocol.EventSessionCompaction {
+					after, seq = seq, 0
+					data.Reset()
+					continue // internal observation; the browser reads the stored panel
+				}
 				if event.Type == "session.status" {
 					var props struct {
 						Status struct {
@@ -265,6 +270,21 @@ func (a *Adapter) observe(seq uint64, event providerprotocol.Event) (string, err
 	if seq <= a.seq {
 		a.mu.Unlock()
 		return id, nil
+	}
+	if event.Type == providerprotocol.EventReportedUsage {
+		record := a.sink.OnReportedUsage
+		a.mu.Unlock()
+		return id, a.observeReportedUsage(seq, event, record)
+	}
+	if event.Type == providerprotocol.EventSessionPlan {
+		record := a.sink.OnSessionPlan
+		a.mu.Unlock()
+		return id, a.observeSessionPlan(seq, event, record)
+	}
+	if event.Type == providerprotocol.EventSessionCompaction {
+		record := a.sink.OnCompaction
+		a.mu.Unlock()
+		return id, a.observeCompaction(seq, event, record)
 	}
 	if id != "" {
 		a.known[id] = true

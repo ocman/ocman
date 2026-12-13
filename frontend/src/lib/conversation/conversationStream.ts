@@ -5,7 +5,7 @@
 import type { QueuedMessage } from '../api.types';
 import { markSseFlush } from '../perfMonitor';
 import { truncateSseData } from '../sseHelpers';
-import { formatCursor, OCE_VERSION, parseCursor, type OceEnvelope } from './events';
+import { formatCursor, OCE_VERSION, parseCursor, type AgentNotice, type OceEnvelope } from './events';
 
 export interface StreamDebugEvent { at: number; event: string; data: string }
 
@@ -83,6 +83,7 @@ export function createConversationStream(options: ProgressOptions & {
   /** Stored history caught up; it may hold content the stream missed. */
   committed?: () => void;
   queue?: (messages: QueuedMessage[]) => void;
+  notice?: (notice: AgentNotice) => void;
   /** Whether the rendered view still holds parts the stream could not anchor. */
   hasStale?: () => boolean;
   debug?: (events: StreamDebugEvent[]) => void;
@@ -185,6 +186,10 @@ export function createConversationStream(options: ProgressOptions & {
     }
     const env = parseEnvelope(raw);
     if (!env || env.sessionId !== options.sessionId) return;
+    if (env.event.type === 'session.notice') {
+      if (!env.replayed && typeof env.event.title === 'string') options.notice?.(env.event);
+      return;
+    }
     progress.observe(env.event);
     const priorEpoch = cursor ? parseCursor(cursor)?.epoch : undefined;
     cursor = typeof env.seq === 'number' ? formatCursor(env)

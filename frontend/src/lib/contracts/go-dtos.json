@@ -8,6 +8,24 @@
     "waiting"
   ],
   "dtos": {
+    "AgentNotice": [
+      {
+        "name": "description",
+        "omitempty": true
+      },
+      {
+        "name": "severity",
+        "omitempty": false
+      },
+      {
+        "name": "title",
+        "omitempty": false
+      },
+      {
+        "name": "type",
+        "omitempty": false
+      }
+    ],
     "BackgroundChanged": [
       {
         "name": "count",
@@ -1530,6 +1548,28 @@
       {
         "name": "totalDeletions",
         "omitempty": false
+      }
+    ],
+    "SessionCompaction": [
+      {
+        "name": "at",
+        "omitempty": false
+      },
+      {
+        "name": "error",
+        "omitempty": true
+      },
+      {
+        "name": "id",
+        "omitempty": false
+      },
+      {
+        "name": "status",
+        "omitempty": false
+      },
+      {
+        "name": "summary",
+        "omitempty": true
       }
     ],
     "SessionError": [

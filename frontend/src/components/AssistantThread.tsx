@@ -41,6 +41,8 @@ import { findActivityTarget, useActivitySlice } from './assistant/agentActivityS
 import { hasAssistantError, useMessage } from './assistant/useMessage';
 import { ExplorationContent } from './assistant/ExplorationContent';
 import { ContextCompactionDivider, ModelChangeDivider, PlanModeDivider } from './assistant/ConversationDivider';
+import { CompactionTimelineEntry } from './assistant/CompactionTimelineEntry';
+import type { SessionCompaction } from '../lib/api.types';
 import { TurnSpeechContext } from '../lib/turnSpeech';
 import { TimelineMarker } from './assistant/TimelineMarker';
 import { ConversationLaunchContext } from './assistant/ConversationLaunchContext';
@@ -247,6 +249,7 @@ const AssistantMessage: FC = () => {
   const turnStats = useTurnStats();
   const slice = useActivitySlice();
   const compaction = custom?.contextCompaction === true;
+  if (custom?.acpCompaction) return <CompactionTimelineEntry entry={custom.acpCompaction as SessionCompaction} />;
   const decorations = <>{!!timelineAt && <TimelineMarker timestamp={timelineAt} />}{modelChangedTo && <ModelChangeDivider model={modelChangedTo} />}{compaction && <ContextCompactionDivider />}</>;
   if (slice) return <ActivityMessage slice={slice} components={ASSISTANT_PART_COMPONENTS} actions={<TurnActions messageId={messageId} />}
     decorations={decorations} />;

@@ -41,14 +41,40 @@ function renderSidebar(session: Session, onNavigateCommit?: Parameters<typeof Se
 }
 
 describe('SessionInfoSidebar costs', () => {
+  it('prefers a reported zero and preserves the agent unit', () => {
+    sessionInfoResult.data = {
+      supported: false, context: { tokens: 0, cost: 0, estCost: 2.5 },
+      reportedCost: { amount: 0, currency: 'credits' },
+    };
+    renderSidebar(makeSession({ totalEstCost: 1.25 }));
+    expect(screen.getByText('Reported cost').parentElement).toHaveTextContent('0 credits');
+    expect(screen.queryByText('Estimated cost')).not.toBeInTheDocument();
+    sessionInfoResult.data = null;
+  });
 
   it.each([0, 2.5])('uses a positive info estimate, otherwise the stored estimate: %s', (estCost) => {
     sessionInfoResult.data = { supported: false, context: { tokens: 0, cost: 0, estCost } };
     renderSidebar(makeSession({ platform: 'claudecode', totalEstCost: 1.25 }));
-    expect(screen.getByText('Est').parentElement).toHaveTextContent(estCost > 0 ? '$2.50' : '$1.25');
+    expect(screen.getByText('Estimated cost').parentElement).toHaveTextContent(estCost > 0 ? '$2.50' : '$1.25');
     sessionInfoResult.data = null;
   });
 
+});
+
+it('shows both item and Markdown plans without live host capabilities', () => {
+  sessionInfoResult.data = {
+    supported: false, context: { tokens: 0, cost: 0, estCost: 0 },
+    plans: [
+      { id: 'one', kind: 'items', entries: [{ content: 'Audit routes', status: 'completed', priority: 'high' }] },
+      { id: 'two', kind: 'markdown', markdown: '## Implementation steps' },
+      { id: 'empty', kind: 'items', entries: [] },
+    ],
+  };
+  renderSidebar(makeSession());
+  expect(screen.getAllByText('Plan')).toHaveLength(2);
+  expect(screen.getByText('Audit routes')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Implementation steps' })).toBeInTheDocument();
+  sessionInfoResult.data = null;
 });
 
 describe('SessionInfoSidebar parent link', () => {

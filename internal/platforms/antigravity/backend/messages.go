@@ -131,6 +131,9 @@ func (b *backend) update(s *session, p acp.SessionNotification) error {
 	t := s.turn
 	match := p.SessionId == acp.SessionId(s.id)
 	b.mu.Unlock()
+	if usage := p.Update.UsageUpdate; usage != nil && match {
+		return acpexec.PublishUsage(string(p.SessionId), usage, b.sup.Publish)
+	}
 	if t == nil || !match {
 		return nil
 	}

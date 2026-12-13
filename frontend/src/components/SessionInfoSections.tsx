@@ -31,6 +31,7 @@ export function SessionSection({
   msgAssistant,
   displayCost,
   displayEst,
+  reportedCost,
 }: {
   session: Session;
   branch: string | undefined;
@@ -40,6 +41,7 @@ export function SessionSection({
   msgAssistant: number;
   displayCost: number;
   displayEst: number;
+  reportedCost?: SessionInfo['reportedCost'];
 }) {
   return (
     <section className="oc-info-section">
@@ -105,10 +107,12 @@ export function SessionSection({
           </div>
         ) : null}
         <div className="oc-info-row">
-          <span className="oc-info-row-label">Cost</span>
-          <span className="oc-info-row-value">${displayCost.toFixed(2)}</span>
+          <span className="oc-info-row-label">{reportedCost ? 'Reported cost' : displayCost === 0 && displayEst > 0 ? 'Estimated cost' : 'Cost'}</span>
+          <span className="oc-info-row-value">{reportedCost
+            ? `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(reportedCost.amount)} ${reportedCost.currency}`
+            : `$${(displayCost || displayEst).toFixed(2)}`}</span>
         </div>
-        {displayEst > 0 && (
+        {!reportedCost && displayCost > 0 && displayEst > 0 && (
           <div className="oc-info-row">
             <span className="oc-info-row-label">Est</span>
             <span className="oc-info-row-value">${displayEst.toFixed(2)}</span>
@@ -220,8 +224,7 @@ export function LiveSection({
           <div className="oc-changes-sidebar-error">Failed to load live info: {error}</div>
         </section>
       )}
-      {data && data.supported && (
-        <>
+      {data && (data.supported || pct !== null) && (
           <section className="oc-info-section">
             <header className="oc-info-section-header">Context window</header>
             <div className="oc-info-context">
@@ -237,7 +240,9 @@ export function LiveSection({
               )}
             </div>
           </section>
-
+      )}
+      {data?.supported && (
+        <>
           <section className="oc-info-section">
             <header className="oc-info-section-header">MCP</header>
             {mcpServers.length === 0 ? (

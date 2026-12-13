@@ -6,6 +6,7 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessionusage"
 )
 
 type storedProjector struct {
@@ -68,5 +69,22 @@ func TestPlatformProjectionReceivesStoredFactsAndCanOnlyOverlayLiveFields(t *tes
 	}
 	if models, err := a.SessionModels(t.Context(), id); err != nil || models == nil {
 		t.Fatalf("models: %+v %v", models, err)
+	}
+}
+
+func TestSessionInfoReadsReportedUsageWithoutReplacingAccounting(t *testing.T) {
+	a, p, id := storedFixture(t)
+	a.native = &storedProjector{nativePlatform: p, t: t}
+	u := sessionusage.ReportedUsage{Used: 0, Size: 100, ObservedAt: 1, Cost: &sessionusage.ReportedCost{Amount: 0, Currency: "credits"}}
+	if err := a.recordReportedUsage(t.Context(), "native", u); err != nil {
+		t.Fatal(err)
+	}
+	info, err := a.SessionInfo(t.Context(), id)
+	if err != nil || info == nil || info.Context.Limit != 100 || info.Tokens.Input != 7 || info.ReportedCost == nil || *info.ReportedCost != *u.Cost {
+		t.Fatalf("session info = %+v, %v", info, err)
+	}
+	row, err := a.SessionSummary(t.Context(), id)
+	if err != nil || row == nil || row.TotalCost != 0.5 {
+		t.Fatalf("message accounting changed: %+v, %v", row, err)
 	}
 }

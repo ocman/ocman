@@ -87,6 +87,12 @@ func (a *Adapter) storedConversation(ctx context.Context, id string, limit, offs
 	if err != nil {
 		return nil, err
 	}
+	if identity, err := a.storedIdentity(ctx, id); err == nil {
+		detail.Compactions, err = a.history.SessionCompactions(ctx, page.Session.InstanceID, identity.NativeID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	for i := range detail.SessionTree {
 		if detail.SessionTree[i].ID == id {
 			detail.SessionTree[i] = *detail.Session

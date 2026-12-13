@@ -1,5 +1,10 @@
 package platforms
 
+import (
+	"github.com/ocman/ocman/internal/sessionplan"
+	"github.com/ocman/ocman/internal/sessionusage"
+)
+
 // SessionInfo is the response shape for the session-scoped "info"
 // snapshot consumed by the right-hand "Session info" panel.
 //
@@ -21,12 +26,13 @@ package platforms
 // ErrUnsupported from Platform.SessionInfo; the HTTP layer translates
 // that into a Supported=false payload with empty slices.
 type SessionInfo struct {
-	SessionID  string      `json:"sessionId"`
-	Supported  bool        `json:"supported"`
-	Context    ContextInfo `json:"context"`
-	Tokens     TokenTotals `json:"tokens"`
-	MCPServers []MCPServer `json:"mcpServers"`
-	LSPServers []LSPServer `json:"lspServers"`
+	SessionID    string                     `json:"sessionId"`
+	Supported    bool                       `json:"supported"`
+	Context      ContextInfo                `json:"context"`
+	ReportedCost *sessionusage.ReportedCost `json:"reportedCost,omitempty"`
+	Tokens       TokenTotals                `json:"tokens"`
+	MCPServers   []MCPServer                `json:"mcpServers"`
+	LSPServers   []LSPServer                `json:"lspServers"`
 	// Messages is the user/assistant turn breakdown for the session.
 	// Both zero when the adapter doesn't compute it (the existing
 	// /api/sessions `messageCount` field counts only user messages,
@@ -37,7 +43,8 @@ type SessionInfo struct {
 	// adapter walks the session's parts newest-to-oldest, so this
 	// always reflects the conversation's current task tracker rather
 	// than a slice limited by message pagination.
-	Todos []TodoItem `json:"todos,omitempty"`
+	Todos []TodoItem         `json:"todos,omitempty"`
+	Plans []sessionplan.Plan `json:"plans,omitempty"`
 	// Commits contains immutable live observations enriched by ocman's state
 	// store. Adapters leave this empty; the owning server serializes it.
 	Commits                []SessionCommit `json:"commits,omitempty"`

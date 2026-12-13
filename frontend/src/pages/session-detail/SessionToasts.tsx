@@ -1,7 +1,11 @@
 import { memo } from 'react';
 import * as Toast from '@radix-ui/react-toast';
+import type { AgentNotice } from '../../lib/conversation/events';
+import { PromptToast, PromptToastBody, PromptToastClose, PromptToastHeading } from '../../components/PromptToast';
 
 export interface SessionToastsProps {
+  agentNotice?: AgentNotice;
+  dismissAgentNotice?: () => void;
   showRenameToast: boolean;
   setShowRenameToast: (v: boolean) => void;
   restartToastMessage: string | null;
@@ -32,6 +36,8 @@ export interface SessionToastsProps {
  * change, not on every SessionDetail state update.
  */
 export const SessionToasts = memo(function SessionToasts({
+  agentNotice,
+  dismissAgentNotice,
   showRenameToast,
   setShowRenameToast,
   restartToastMessage,
@@ -53,6 +59,13 @@ export const SessionToasts = memo(function SessionToasts({
 }: SessionToastsProps) {
   return (
     <>
+      {agentNotice && (
+        <PromptToast open type="background" onOpenChange={(open) => { if (!open) dismissAgentNotice?.(); }}>
+          <PromptToastHeading>{agentNotice.title}</PromptToastHeading>
+          {agentNotice.description && <PromptToastBody>{agentNotice.description}</PromptToastBody>}
+          <PromptToastClose label="Dismiss agent notice" />
+        </PromptToast>
+      )}
       <Toast.Root className="oc-toast-root" open={showRenameToast} onOpenChange={setShowRenameToast} duration={2000}>
         <Toast.Description className="oc-toast-description">
           Session renamed

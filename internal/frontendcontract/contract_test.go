@@ -27,6 +27,7 @@ import (
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/remote"
+	"github.com/ocman/ocman/internal/sessioncompaction"
 )
 
 type field struct {
@@ -57,6 +58,7 @@ var dtos = map[string]any{
 	"MCPServer":           platforms.MCPServer{},
 	"LSPServer":           platforms.LSPServer{},
 	"SessionWarning":      platforms.SessionWarning{},
+	"SessionCompaction":   sessioncompaction.Entry{},
 	"MetricsSummary":      db.MetricsSummary{},
 	"MetricsPoint":        db.MetricsPoint{},
 	"StopReasonCount":     db.StopReasonCount{},
@@ -115,6 +117,7 @@ var events = map[string]convevents.Event{
 	"ChildStatus":        convevents.ChildStatus{},
 	"ChangesDirty":       convevents.ChangesDirty{},
 	"SessionError":       convevents.SessionError{},
+	"AgentNotice":        convevents.SessionNotice{},
 }
 
 func jsonFields(t reflect.Type) []field {

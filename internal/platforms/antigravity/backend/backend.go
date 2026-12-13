@@ -200,6 +200,32 @@ func (b *backend) launch(ctx context.Context, s *session) (*acpexec.Client, erro
 		}}, Dir: s.dir, Stderr: os.Stderr,
 	}, acpexec.Handlers{
 		Update: func(ctx context.Context, p acp.SessionNotification) error { return b.update(s, p) },
+		Notice: func(n acpexec.NoticeNotification) {
+			b.mu.Lock()
+			match := n.SessionID == s.id
+			b.mu.Unlock()
+			if match {
+				acpexec.PublishNotice(n, b.sup.Publish)
+			}
+		},
+		Plan: func(_ context.Context, p providerprotocol.SessionPlanEvent) error {
+			b.mu.Lock()
+			match := p.SessionID == s.id
+			b.mu.Unlock()
+			if !match {
+				return nil
+			}
+			return acpexec.PublishPlan(p, b.sup.Publish)
+		},
+		Compaction: func(_ context.Context, p providerprotocol.SessionCompactionEvent) error {
+			b.mu.Lock()
+			match := p.SessionID == s.id
+			b.mu.Unlock()
+			if !match {
+				return nil
+			}
+			return acpexec.PublishCompaction(p, b.sup.Publish)
+		},
 		Permission: func(ctx context.Context, p acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
 			return b.permission(ctx, s, p)
 		},

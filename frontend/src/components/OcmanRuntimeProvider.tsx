@@ -21,8 +21,12 @@ import { LiveReasoningContext } from './assistant/liveReasoningContext';
 import type { PendingSend } from '../pages/session-detail/usePendingSend';
 import { A2UIActionContext } from '../lib/a2uiActionContext';
 import type { A2UIAction } from '../lib/a2ui';
+import { withCompactionTimeline } from '../lib/compactionTimeline';
+import type { SessionCompaction } from '../lib/api.types';
 
 interface Props {
+  compactions?: SessionCompaction[];
+  hasOlderMessages?: boolean;
   messages: Message[];
   parts: Part[];
   sessionId: string;
@@ -59,6 +63,8 @@ interface Props {
 }
 
 export function OcmanRuntimeProvider({
+  compactions,
+  hasOlderMessages,
   messages,
   parts,
   sessionId,
@@ -130,7 +136,7 @@ export function OcmanRuntimeProvider({
   );
 
   const converted = useMemo(() => {
-    const serverMessages = convert(messages, parts, pendingAgent, taskLiveOutput, projectDirectory, failedById, showReasoning, turnStatsMap);
+    const serverMessages = withCompactionTimeline(convert(messages, parts, pendingAgent, taskLiveOutput, projectDirectory, failedById, showReasoning, turnStatsMap), compactions, hasOlderMessages);
     const serverIds = new Set(serverMessages.map((message) => message.id));
     const missingFailures = (failedSends ?? []).filter((entry) => !serverIds.has(entry.id) && entry.id !== pendingSend?.id);
     if (missingFailures.length === 0 && !pendingSend) return serverMessages;
@@ -151,7 +157,7 @@ export function OcmanRuntimeProvider({
       createdAt: new Date(entry.failedAt),
       metadata: { custom: { failed: { error: entry.error, imagesDropped: !!entry.imagesDropped } } },
     })), ...optimistic];
-  }, [convert, messages, parts, pendingAgent, taskLiveOutput, projectDirectory, failedById, failedSends, pendingSend, showReasoning, turnStatsMap]);
+  }, [convert, messages, parts, pendingAgent, taskLiveOutput, projectDirectory, failedById, failedSends, pendingSend, showReasoning, turnStatsMap, compactions, hasOlderMessages]);
   const speech = useTurnSpeech(messages, parts, turnStatsMap,
     `${platformId ?? ''}:${sessionId}`, sessionStatus, speechConnected, speechReconciled);
 

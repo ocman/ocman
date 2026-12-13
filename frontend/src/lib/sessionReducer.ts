@@ -98,6 +98,7 @@ function reconcileLoad(state: SessionView, incoming: SessionView, statusRevision
     session: nextSession,
     _statusFresh: incoming.session && !liveStatusWins ? incoming._statusFresh : state._statusFresh,
     sessionTree: incoming.sessionTree,
+    compactions: incoming.compactions,
     messages: mergedMessages,
     parts: mergedParts,
     pendingPermission: nextPendingPermission,

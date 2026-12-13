@@ -130,6 +130,25 @@ classification affects completion-based archive resurfacing, never foreground
 status or queue ordering. User overrides are persisted by the owning ocman
 instance, separately from the native declaration.
 
+ACP-backed providers may publish `ocman.session.reported_usage` with
+`{sessionID, used, size, observedAt, cost?}`. The owner watcher stores the
+snapshot before advancing its replay cursor. `cost` is an optional cumulative
+amount and currency or credit unit, separate from message accounting. A
+context-only update keeps the most recently reported cost.
+
+`ocman.session.notice` carries a live ACP notice for the session. It is not sent
+to the headless consumer or replayed to new subscribers. Conversation streams
+forward it without advancing the browser cursor or adding it to history.
+
+`ocman.session.plan` carries an ACP checklist or Markdown plan replacement or
+removal. The headless consumer stores updates per physical source, session and
+plan ID before advancing its replay cursor. Session Info reads the latest
+plans from that store, separately from tool-call todos and chat history.
+
+`ocman.session.compaction` carries an ACP context-compaction patch or summary
+chunk. The owner watcher stores it before acknowledging the provider sequence.
+Session detail returns the resulting entries separately from paginated messages.
+
 A permission prompt's `patterns` and `always` use OpenCode's wildcard syntax
 plus one escape (`ExactPattern`, `PatternValue` in `pattern.go`): a backslash
 before `*`, `?` or `\` makes it literal. A backend publishes a call's

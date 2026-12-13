@@ -8,6 +8,7 @@ import { useSidebarCallbacks } from '../lib/useSidebarCallbacks';
 import { onSessionChanged } from '../lib/useGlobalEvents';
 import type { PaneSummary } from './SessionChangesSidebar';
 import { TodoList } from './TodoList';
+import { MarkdownContent } from './assistant/MarkdownText';
 import { SessionSection, TokensSection, CommitsSection, LiveSection } from './SessionInfoSections';
 import type { Session, SessionInfoCommit } from '../lib/api';
 import type { TodoItem } from '../lib/todos';
@@ -173,6 +174,7 @@ export function SessionInfoSidebar({
       msgAssistant={msgBreakdown?.assistant ?? 0}
       displayCost={displayCost}
       displayEst={displayEst}
+      reportedCost={data?.reportedCost}
     />
   ) : null;
 
@@ -211,8 +213,8 @@ export function SessionInfoSidebar({
   // "Live data unavailable" line instead of three separate empty
   // states — the cross-platform sections above already give the user
   // useful information.
-  const liveDataUnavailable = !liveEnabled || (data && !data.supported);
-  const liveSection = liveEnabled ? (
+  const liveDataUnavailable = (!liveEnabled || (data && !data.supported)) && ctxLimit <= 0;
+  const liveSection = liveEnabled || ctxLimit > 0 ? (
     <LiveSection loading={loading} error={error} data={data} ctxTokens={ctxTokens} pct={pct} />
   ) : null;
 
@@ -226,6 +228,15 @@ export function SessionInfoSidebar({
         <CommitsSection commits={data.commits ?? []} onNavigateCommit={onNavigateCommit} sourceStatus={commitSourceStatus} />
       ) : null}
       {todoSection}
+      {data?.plans?.map((plan) => {
+        if (plan.kind === 'items' && !plan.entries?.length) return null;
+        return <section className="oc-info-section" key={plan.id}>
+          <header className="oc-info-section-header">Plan</header>
+          {plan.kind === 'markdown'
+            ? <div className="oc-md"><MarkdownContent text={plan.markdown ?? ''} factoryCards={false} /></div>
+            : <TodoList todos={(plan.entries ?? []) as TodoItem[]} />}
+        </section>;
+      })}
       {tokensSection}
       {liveSection}
       {liveDataUnavailable && (

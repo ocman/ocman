@@ -20,6 +20,7 @@ export type SessionMetadata = SessionDetail['session'] & {
  * `load` (the freshly-fetched server state is authoritative).
  */
 export interface SessionView {
+  compactions?: SessionDetail['compactions'];
   /** Active session id this view describes. */
   sessionId: string;
   /** Session metadata header (status, agent, timing, ...). `null`

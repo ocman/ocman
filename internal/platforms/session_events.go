@@ -1,6 +1,13 @@
 package platforms
 
-import "github.com/ocman/ocman/internal/db"
+import (
+	"context"
+
+	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/sessioncompaction"
+	"github.com/ocman/ocman/internal/sessionplan"
+	"github.com/ocman/ocman/internal/sessionusage"
+)
 
 // SessionEventSink receives live lifecycle events from any adapter. The
 // adapter updates its own live status before invoking these callbacks, so
@@ -8,6 +15,11 @@ import "github.com/ocman/ocman/internal/db"
 // Unix milliseconds, zero when unknown. Idle means a completed turn, never
 // a rate-limited turn. Platform is the full owner-qualified adapter ID.
 type SessionEventSink struct {
+	OnCompaction func(context.Context, string, sessioncompaction.Patch) error
+	// OnReportedUsage commits the snapshot before the provider cursor advances.
+	OnReportedUsage            func(context.Context, string, sessionusage.ReportedUsage) error
+	OnSessionPlan              func(context.Context, string, sessionplan.Change) error
+	OnSessionPlanChanged       func(platform, sessionID string)
 	OnSessionStatus            func(platform, sessionID string, status db.SessionStatus, resetsAt int64)
 	OnSessionIdle              func(platform, sessionID string)
 	OnSessionBackgroundChanged func(platform, sessionID string)

@@ -1568,10 +1568,17 @@ flowchart LR
     Converter --> Spool["providersupervisor<br/>PromptStore + sequenced spool"]
     ACP -->|verified native child identities + live status| Spool
     ACP -->|available_commands_update| Executor
+    ACP -->|usage, plans, compaction, notices| Spool
+    Spool -->|usage, plans, compaction| Store[Owner conversation database]
+    Store -->|session detail and info| UI[Browser]
+    Spool -->|live notices only| UI
 ```
 
 - `platforms/acp` launches an explicit executable, negotiates capabilities and
   supports new/load/resume, prompts and cancellation. It preserves native IDs.
+- Codex and Antigravity publish ACP usage, plans, and compaction observations
+  through the provider spool. The owner stores them separately from messages
+  and per-turn accounting. Session notices are delivered live and not replayed.
 - Slash-command catalogs stay owner-routed through the Platform. Codex's existing
   supervisor caches ACP command announcements, scoped to loaded sessions and
   their directory; transport merges these with read-only skills without starting

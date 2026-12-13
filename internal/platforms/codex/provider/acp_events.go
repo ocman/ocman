@@ -32,6 +32,9 @@ type acpItem struct {
 
 func (a *acpExecution) update(ctx context.Context, p acp.SessionNotification) error {
 	id := string(p.SessionId)
+	if usage := p.Update.UsageUpdate; usage != nil {
+		return acpexec.PublishUsage(id, usage, a.b.sup.Publish)
+	}
 	if commands := p.Update.AvailableCommandsUpdate; commands != nil {
 		a.observeCommands(id, commands.AvailableCommands)
 		return nil

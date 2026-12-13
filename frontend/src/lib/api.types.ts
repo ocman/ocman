@@ -449,7 +449,16 @@ export interface PartData {
   diff?: string;
 }
 
+export interface SessionCompaction {
+  id: string;
+  at: number;
+  status: string;
+  summary?: unknown[];
+  error?: string;
+}
+
 export interface SessionDetail {
+  compactions?: SessionCompaction[];
   session: Session & { contextTokenCount?: number };
   sessionTree?: Session[];
   messages: Message[];
@@ -761,6 +770,8 @@ export interface SessionInfo {
   sessionId: string;
   supported: boolean;
   context: SessionInfoContext;
+  reportedCost?: { amount: number; currency: string };
+  plans?: { id: string; kind: string; entries?: SessionInfoTodo[]; markdown?: string }[];
   tokens: SessionInfoTokens;
   mcpServers: MCPServer[];
   lspServers: LSPServer[];

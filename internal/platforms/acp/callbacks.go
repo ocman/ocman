@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	acp "github.com/coder/acp-go-sdk"
+	"github.com/ocman/ocman/internal/providerprotocol"
 )
 
 // Handlers receive ordered session updates and concurrent permission requests.
@@ -18,6 +19,9 @@ type Handlers struct {
 	Permission  func(context.Context, acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error)
 	Elicitation func(context.Context, ElicitationRequest) (acp.UnstableCreateElicitationResponse, error)
 	Subagent    func(context.Context, SubagentNotification) error
+	Notice      func(NoticeNotification)
+	Plan        func(context.Context, providerprotocol.SessionPlanEvent) error
+	Compaction  func(context.Context, providerprotocol.SessionCompactionEvent) error
 }
 
 type callbacks struct {

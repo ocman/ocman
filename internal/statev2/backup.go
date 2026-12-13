@@ -53,9 +53,8 @@ func indexOnlyMigration(ddl string) bool {
 // consistent database including committed WAL content, outside the migration
 // transaction. Startup aborts when the snapshot cannot be created: an upgrade
 // without its restore point must not begin. Fresh stores need none; they
-// start at the current version. Index-only upgrades need none either: a
-// whole-history copy of a large store would block startup for minutes to
-// protect nothing.
+// start at the current version. Index-only upgrades and new observation
+// tables leave existing rows untouched and do not need a copy either.
 func (d *DB) backupBeforeUpgrade() error {
 	var version, appID int
 	if err := d.db.QueryRow("PRAGMA application_id").Scan(&appID); err != nil {
@@ -68,13 +67,13 @@ func (d *DB) backupBeforeUpgrade() error {
 		return nil
 	}
 	pending := migrations[version:]
-	indexOnly := true
+	additiveOnly := true
 	for _, ddl := range pending {
-		indexOnly = indexOnly && indexOnlyMigration(ddl)
+		additiveOnly = additiveOnly && (ddl == reportedUsageSchema || ddl == sessionPlanSchema || ddl == sessionCompactionSchema || indexOnlyMigration(ddl))
 	}
-	if indexOnly {
+	if additiveOnly {
 		log.WithField("from", version).WithField("to", len(migrations)).
-			Info("conversations: index-only upgrade; skipping pre-migration backup")
+			Info("conversations: additive upgrade; skipping pre-migration backup")
 		return nil
 	}
 	stem := strings.TrimSuffix(filepath.Base(d.path), ".db")

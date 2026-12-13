@@ -65,6 +65,22 @@ func TestWireValidationAndHandlerErrors(t *testing.T) {
 
 type invalidACP struct{}
 
+func TestWireSessionNoticeDoesNotEnterSessionUpdates(t *testing.T) {
+	var got NoticeNotification
+	w := &wire{callbacks: callbacks{handlers: Handlers{Notice: func(n NoticeNotification) { got = n }}}}
+	for _, raw := range []string{
+		`{"sessionId":"s","update":{"sessionUpdate":"notice","severity":"info","title":" "}}`,
+		`{"sessionId":"s","update":{"sessionUpdate":"notice","severity":"future","title":"Valid","description":null}}`,
+	} {
+		if _, err := w.handle(t.Context(), acp.ClientMethodSessionUpdate, json.RawMessage(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got.SessionID != "s" || got.Update.Title != "Valid" || got.Update.Severity != "future" {
+		t.Fatalf("notice = %+v", got)
+	}
+}
+
 func (*invalidACP) Validate() error { return errors.New("invalid") }
 
 func TestSessionConfigForkAndExtensions(t *testing.T) {

@@ -136,6 +136,12 @@ func (s *session) killLocked(sub *Subscription, reason string) {
 // publishLocked logs ev under the next seq and fans it out. A subscriber
 // whose buffer is full is reset rather than blocking the producer.
 func (s *session) publishLocked(ev convevents.Event, replayed bool) {
+	if _, ok := ev.(convevents.SessionNotice); ok {
+		if !replayed {
+			s.controlLocked(ev)
+		}
+		return
+	}
 	seq := s.log.next()
 	frame := s.encode(ev, seq, replayed, true)
 	if frame == nil {

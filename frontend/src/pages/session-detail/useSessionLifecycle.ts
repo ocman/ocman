@@ -8,7 +8,7 @@ import { onPageResume } from '../../lib/pageResume';
 import { watchKeepalive } from '../../lib/sseKeepalive';
 import { conversationStreamUrl, createConversationStream, type StreamDebugEvent } from '../../lib/conversation/conversationStream';
 import { reduceConversation } from '../../lib/conversation/conversationReducer';
-import { eventsAfter, parseCursor, type OceEnvelope } from '../../lib/conversation/events';
+import { eventsAfter, parseCursor, type AgentNotice, type OceEnvelope } from '../../lib/conversation/events';
 import type { LiveSessionAction } from '../../lib/conversation/liveSessionView';
 import { notifyQueueUpdated } from '../../lib/useGlobalEvents';
 import { isSessionPageRestore, latestPage, storedMessageIds, viewFromDetail } from './sessionView';
@@ -59,6 +59,8 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
   const [sseNextRetryAt, setSseNextRetryAt] = useState<number | null>(null);
   const [sseDebugEvents, setSseDebugEvents] = useState<StreamDebugEvent[]>([]);
   const [changesDirtyTick, setChangesDirtyTick] = useState(0);
+  const [notice, setNotice] = useState<{ sessionId: string; platform?: string; notice: AgentNotice } | null>(null);
+  const dismissAgentNotice = useCallback(() => setNotice(null), []);
   const abortRef = useRef<AbortController | null>(null);
   const reloadRef = useRef<() => Promise<void>>(async () => {});
   const refreshRef = useRef<() => Promise<void>>(async () => {});
@@ -170,6 +172,7 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
           messages: detail.messages,
           parts: detail.parts,
           totalMessages: detail.totalMessages || detail.session.messageCount || 0,
+          compactions: detail.compactions,
           contextTokenCount: detail.contextTokenCount,
           defaultAgent: detail.defaultAgent,
           defaultModel: detail.defaultModel,
@@ -214,6 +217,7 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
       }
     };
     const events = createConversationStream({
+      notice: (notice) => setNotice({ sessionId, platform: routedPlatform, notice }),
       sessionId, dispatch: (action) => {
         recoveryEvents?.push(...action.envelopes);
         readEvents?.push(...action.envelopes);
@@ -325,5 +329,7 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
   }, [sessionId, routedPlatform]);
 
   return { status, loading, loadError, refreshing, refreshError, historyReady, historyGeneration, historyGenerationRef,
-    sseReconnecting, sseNextRetryAt, sseDebugEvents, changesDirtyTick, reload, refresh, retryNow };
+    sseReconnecting, sseNextRetryAt, sseDebugEvents, changesDirtyTick, reload, refresh, retryNow,
+    agentNotice: notice?.sessionId === sessionId && notice?.platform === routedPlatform ? notice?.notice : undefined,
+    dismissAgentNotice };
 }
