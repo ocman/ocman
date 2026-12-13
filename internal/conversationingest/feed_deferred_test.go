@@ -99,8 +99,9 @@ func TestDeferredCatchUpKeepsRetryingLiveChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
+	gate := make(chan struct{})
 	m := NewModule(Deps{Store: store, OwnerID: "owner", PollInterval: time.Hour, Debounce: time.Millisecond, ReadTimeout: time.Second,
-		Sources: []Source{{AdapterID: "feed", Reader: f}}})
+		Sources: []Source{{AdapterID: "feed", Reader: gatedFeed{fakeFeed: f, gate: gate}}}})
 	var done sync.WaitGroup
 	defer done.Wait()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -125,19 +126,13 @@ func TestDeferredCatchUpKeepsRetryingLiveChanges(t *testing.T) {
 		defer f.mu.Unlock()
 		return f.inventories, f.connects, len(f.messageReads)
 	}
+	// The startup catch-up runs before the feed may connect, and the
+	// connection then requests exactly one more: both are deferred.
 	waitFor("readable session was not imported", receipt("seq:3"))
-	waitFor("feed never connected", func() bool { _, connects, _ := counts(); return connects == 1 })
-	// The connection's own catch-up is also deferred; wait until it settles.
-	settled := -1
-	waitFor("catch-ups kept repeating", func() bool {
-		inventories, _, _ := counts()
-		stable := inventories == settled
-		settled = inventories
-		if !stable {
-			time.Sleep(200 * time.Millisecond)
-		}
-		return stable
-	})
+	waitFor("startup catch-up did not finish", func() bool { inventories, _, _ := counts(); return inventories == 1 })
+	close(gate)
+	waitFor("connection did not catch up", func() bool { inventories, connects, _ := counts(); return connects == 1 && inventories == 2 })
+	settled := 2
 
 	f.mu.Lock()
 	f.messageErr = errors.New("transient read failure")
@@ -157,4 +152,20 @@ func TestDeferredCatchUpKeepsRetryingLiveChanges(t *testing.T) {
 	if _, ready := m.ReadyInstances(); ready {
 		t.Fatal("source with a deferred identity reported complete history")
 	}
+}
+
+// gatedFeed connects only once the test opens its gate, so the catch-up each
+// connection requests happens at a known point.
+type gatedFeed struct {
+	*fakeFeed
+	gate <-chan struct{}
+}
+
+func (g gatedFeed) WatchHistory(ctx context.Context, connected func(), change func(platforms.HistoryChange)) error {
+	select {
+	case <-g.gate:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return g.fakeFeed.WatchHistory(ctx, connected, change)
 }

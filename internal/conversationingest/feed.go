@@ -20,8 +20,8 @@ const (
 	feedDebounce   = 100 * time.Millisecond
 	// A catch-up deferred only by creations in progress retries on this
 	// schedule, checked every poll interval. Creations normally settle in
-	// seconds and their later events arrive live; abandoned ones settle when
-	// the owning adapter records them as failed.
+	// seconds and their later events arrive live; the owning adapter stops
+	// deferring creations stuck configuring for a day, without failing them.
 	deferredCatchUpFirst = 30 * time.Second
 	deferredCatchUpLimit = 15 * time.Minute
 )
