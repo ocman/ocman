@@ -20,23 +20,39 @@ type acpChild struct {
 	running              bool // observed lifecycle, including a busy event still waiting for the spool
 }
 
+type rootProofQueue struct {
+	items  []acpexec.SubagentNotification
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+func subagentRootKey(acpID, fallback string) string {
+	if prefix, _, ok := strings.Cut(acpID, ":subagent:"); ok {
+		if decoded, err := url.PathUnescape(prefix); err == nil && decoded != "" {
+			return decoded
+		}
+	}
+	return fallback
+}
+
 // ACP v1's subagent extension uses a connection-scoped wrapper, not a native
 // thread ID. Decode only this adapter's pinned format, then prove the native
 // parent against the read-only app-server before publishing a child identity.
 func (a *acpExecution) subagent(ctx context.Context, p acpexec.SubagentNotification) error {
+	rootKey := subagentRootKey(p.Update.SessionID, p.SessionID)
 	a.mu.Lock()
 	generation := a.generation
-	if a.proofRunning || len(a.proofQueue) > 0 {
-		// Preserve strict FIFO ordering across parents, grandchildren, and
-		// terminal updates while an earlier child's native proof is retrying.
-		a.proofQueue = append(a.proofQueue, p)
+	if q := a.proofQueues[rootKey]; q != nil {
+		// Preserve strict FIFO ordering within this root's ancestry while
+		// leaving unrelated roots unblocked.
+		q.items = append(q.items, p)
 		a.mu.Unlock()
 		return nil
 	}
 	a.mu.Unlock()
 	err := a.handleSubagent(ctx, generation, p, false)
 	if errors.Is(err, errSubagentProofPending) {
-		a.enqueueSubagentProof(generation, p)
+		a.enqueueSubagentProof(generation, rootKey, p)
 		return nil
 	}
 	return err
@@ -44,47 +60,45 @@ func (a *acpExecution) subagent(ctx context.Context, p acpexec.SubagentNotificat
 
 var errSubagentProofPending = errors.New("codex subagent native proof pending")
 
-func (a *acpExecution) enqueueSubagentProof(generation uint64, p acpexec.SubagentNotification) {
+func (a *acpExecution) enqueueSubagentProof(generation uint64, rootKey string, p acpexec.SubagentNotification) {
 	a.mu.Lock()
 	if a.generation != generation {
 		a.mu.Unlock()
 		return
 	}
-	a.proofQueue = append(a.proofQueue, p)
-	if a.proofRunning {
+	if q := a.proofQueues[rootKey]; q != nil {
+		q.items = append(q.items, p)
 		a.mu.Unlock()
 		return
 	}
-	genCtx, cancel := context.WithCancel(a.b.ctx)
+	qCtx, cancel := context.WithCancel(a.b.ctx)
 	done := make(chan struct{})
-	a.proofRunning = true
-	a.genCancel = cancel
-	a.proofDone = done
+	q := &rootProofQueue{items: []acpexec.SubagentNotification{p}, cancel: cancel, done: done}
+	a.proofQueues[rootKey] = q
 	a.mu.Unlock()
-	go a.runProofWorker(genCtx, cancel, done, generation)
+	go a.runProofWorker(qCtx, q, rootKey, generation)
 }
 
-func (a *acpExecution) runProofWorker(ctx context.Context, cancel context.CancelFunc, done chan struct{}, generation uint64) {
-	defer close(done)
-	defer cancel()
+func (a *acpExecution) runProofWorker(ctx context.Context, q *rootProofQueue, rootKey string, generation uint64) {
+	defer close(q.done)
+	defer q.cancel()
 	for {
 		a.mu.Lock()
-		if a.generation != generation || len(a.proofQueue) == 0 {
-			a.proofRunning = false
-			a.genCancel = nil
-			a.proofDone = nil
-			a.proofQueue = nil
+		if a.generation != generation || len(q.items) == 0 {
+			if a.proofQueues[rootKey] == q {
+				delete(a.proofQueues, rootKey)
+			}
 			a.mu.Unlock()
 			return
 		}
-		p := a.proofQueue[0]
+		p := q.items[0]
 		a.mu.Unlock()
 		if err := a.handleSubagent(ctx, generation, p, true); err != nil && !errors.Is(err, context.Canceled) {
 			log.WithError(err).WithField("session", p.Update.SessionID).Warn("Codex ACP async subagent update failed")
 		}
 		a.mu.Lock()
-		if a.generation == generation && len(a.proofQueue) > 0 {
-			a.proofQueue = a.proofQueue[1:]
+		if a.generation == generation && len(q.items) > 0 {
+			q.items = q.items[1:]
 		}
 		a.mu.Unlock()
 	}
@@ -275,16 +289,19 @@ func (a *acpExecution) retireChildrenLocked(generation uint64) {
 		a.mu.Unlock()
 		return
 	}
-	// Cancel and drain any async proof worker for this generation before
-	// retiring children so it can never publish busy after retirement.
-	cancelProof, proofDone := a.genCancel, a.proofDone
-	a.proofQueue = nil
-	a.mu.Unlock()
-	if cancelProof != nil {
-		cancelProof()
+	// Cancel and drain all per-root async proof workers for this generation
+	// before retiring children so none can publish busy after retirement.
+	queues := make([]*rootProofQueue, 0, len(a.proofQueues))
+	for _, q := range a.proofQueues {
+		queues = append(queues, q)
 	}
-	if proofDone != nil {
-		<-proofDone
+	a.proofQueues = map[string]*rootProofQueue{}
+	a.mu.Unlock()
+	for _, q := range queues {
+		q.cancel()
+	}
+	for _, q := range queues {
+		<-q.done
 	}
 	a.mu.Lock()
 	if a.generation != generation {

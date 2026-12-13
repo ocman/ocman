@@ -162,7 +162,8 @@ func (b *backend) create(ctx context.Context, req platforms.CreateSessionRequest
 	if !validID(id) {
 		return nil, errors.New("invalid native conversation ID returned by Antigravity")
 	}
-	s.client, s.used = client, time.Now()
+	now := time.Now()
+	s.client, s.used, s.freshUntil = client, now, now.Add(30*time.Second)
 	b.mu.Lock()
 	s.id = id
 	b.mu.Unlock()
@@ -353,8 +354,10 @@ func (b *backend) reapClients(now time.Time, exclude ...*session) {
 			continue
 		}
 		resident++
-		if b.busyLocked(s) || s == protected || (s.fresh && now.Sub(s.used) < 30*time.Second) {
-			s.used = now
+		if b.busyLocked(s) || s == protected || time.Now().Before(s.freshUntil) {
+			if now.After(s.used) {
+				s.used = now
+			}
 		} else {
 			idle = append(idle, s)
 		}
@@ -394,7 +397,7 @@ func (b *backend) stopIdle(s *session) bool {
 	defer s.op.Unlock()
 	b.mu.Lock()
 	c := s.client
-	if b.busyLocked(s) {
+	if b.busyLocked(s) || time.Now().Before(s.freshUntil) {
 		c = nil
 	}
 	if c != nil {

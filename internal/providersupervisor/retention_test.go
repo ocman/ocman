@@ -1,6 +1,7 @@
 package providersupervisor
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -116,6 +117,9 @@ func (w *stalledWriter) Header() http.Header { return w.header }
 func (w *stalledWriter) WriteHeader(int)     {}
 func (w *stalledWriter) Flush()              {}
 func (w *stalledWriter) Write(b []byte) (int, error) {
+	if bytes.HasPrefix(b, []byte(": ")) {
+		return len(b), nil
+	}
 	w.writing <- struct{}{}
 	<-w.gate
 	return len(b), nil

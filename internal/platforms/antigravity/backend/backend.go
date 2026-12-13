@@ -60,6 +60,7 @@ type session struct {
 	deferredAck uint64          // refused acknowledgment to complete once released, guarded by ack
 	client      *acpexec.Client // assignment holds op and mu once published; shutdown reads under mu
 	used        time.Time       // last observed activity of client, guarded by backend.mu
+	freshUntil  time.Time       // fixed first-send protection deadline, guarded by backend.mu
 	turn        *turn           // guarded by backend.mu
 	status      db.SessionStatus
 	view        []messageView

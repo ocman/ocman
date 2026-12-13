@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/ocman/ocman/internal/providerprotocol"
@@ -202,6 +203,8 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	lease := r.URL.Query().Get("lease")
 	scope := "" // a snapshot's session, or every session
+	flushed := &atomic.Uint64{}
+	flushed.Store(after)
 	if lease != "" {
 		pin, ok := s.leases[lease]
 		if !ok || pin.cursor != after || pin.expires.IsZero() || time.Now().After(pin.expires) {
@@ -210,7 +213,7 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		scope = pin.session
-		s.leases[lease] = cursorLease{cursor: after, session: scope}
+		s.leases[lease] = cursorLease{cursor: after, flushed: flushed, session: scope}
 	} else {
 		if after > s.seq {
 			s.mu.Unlock()
@@ -223,6 +226,7 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 			wireError(w, 500, err)
 			return
 		}
+		s.leases[lease] = cursorLease{cursor: after, flushed: flushed, session: scope}
 	}
 	// Headless reconnects must see unresolved requests even when after their
 	// original event. New sequences preserve strict exclusive-cursor semantics.
@@ -266,16 +270,24 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
 	controller := http.NewResponseController(w)
-	// advance moves the lease to cursor and prunes what it no longer pins. A
-	// lease the retention cap invalidated ends the stream: the consumer may
-	// have missed pruned records and must take a new snapshot.
-	advance := func(cursor uint64) error {
+	// advanceLease records frame progress and checks eviction without running
+	// a full spool prune on every replay frame.
+	advanceLease := func(cursor uint64) error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.evicted[lease] {
 			return errLeaseEvicted
 		}
-		s.leases[lease] = cursorLease{cursor: cursor, session: scope}
+		s.leases[lease] = cursorLease{cursor: cursor, flushed: flushed, session: scope}
+		return nil
+	}
+	// pruneAfterBatch coalesces full spool pruning to batch boundaries.
+	pruneAfterBatch := func() error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.evicted[lease] {
+			return errLeaseEvicted
+		}
 		return s.prune()
 	}
 	for {
@@ -310,19 +322,25 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 		notify := s.changed
 		s.mu.Unlock()
 		sort.Slice(batch, func(i, j int) bool { return batch[i].Sequence < batch[j].Sequence })
-		for _, rec := range batch {
-			data, encodeErr := json.Marshal(rec.Event)
-			if encodeErr != nil {
-				return
+		if len(batch) > 0 {
+			for _, rec := range batch {
+				data, encodeErr := json.Marshal(rec.Event)
+				if encodeErr != nil {
+					return
+				}
+				// A slow browser cannot hold a spool forever or prevent draining.
+				_ = controller.SetWriteDeadline(time.Now().Add(30 * time.Second))
+				if _, err := fmt.Fprintf(w, "id: %d\ndata: %s\n\n", rec.Sequence, data); err != nil {
+					return
+				}
+				flusher.Flush()
+				after = rec.Sequence
+				flushed.Store(after)
+				if advanceLease(after) != nil {
+					return
+				}
 			}
-			// A slow browser cannot hold a spool forever or prevent draining.
-			_ = controller.SetWriteDeadline(time.Now().Add(30 * time.Second))
-			if _, err := fmt.Fprintf(w, "id: %d\ndata: %s\n\n", rec.Sequence, data); err != nil {
-				return
-			}
-			flusher.Flush()
-			after = rec.Sequence
-			if advance(after) != nil {
+			if pruneAfterBatch() != nil {
 				return
 			}
 		}
@@ -330,7 +348,8 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 		// watermark, so it does not pin other sessions' records below it.
 		if scope != "" && mark > after {
 			after = mark
-			if advance(after) != nil {
+			flushed.Store(after)
+			if advanceLease(after) != nil || pruneAfterBatch() != nil {
 				return
 			}
 		}

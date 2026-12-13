@@ -50,6 +50,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ocman/ocman/internal/providerprotocol"
@@ -101,8 +102,18 @@ type sessionSpool struct {
 
 type cursorLease struct {
 	cursor  uint64
-	expires time.Time // zero means an attached stream
-	session string    // a snapshot's session; empty streams every session
+	flushed *atomic.Uint64 // highest sequence flushed to the wire; updated without Supervisor.mu
+	expires time.Time      // zero means an attached stream
+	session string         // a snapshot's session; empty streams every session
+}
+
+func (l cursorLease) effectiveCursor() uint64 {
+	if l.flushed != nil {
+		if f := l.flushed.Load(); f > l.cursor {
+			return f
+		}
+	}
+	return l.cursor
 }
 
 // Supervisor serializes snapshot reads with publishing. Provider state must be

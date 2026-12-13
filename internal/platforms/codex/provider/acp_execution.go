@@ -39,12 +39,9 @@ type acpExecution struct {
 	fresh        map[string]bool
 	generation   uint64
 	turns        map[string]*acpTurn
-	children     map[string]acpChild           // ACP ID to proven native identity
-	proofQueue   []acpexec.SubagentNotification // FIFO queue when a child's native proof is pending
-	proofRunning bool
-	proofDone    chan struct{}
-	genCancel    context.CancelFunc
-	childChanged chan struct{}                 // wakes interactions queued behind native identity proof
+	children     map[string]acpChild        // ACP ID to proven native identity
+	proofQueues  map[string]*rootProofQueue // per-root FIFO queues when a child's native proof is pending
+	childChanged chan struct{}              // wakes interactions queued behind native identity proof
 	commands     map[string]advertisedCommands // latest commands by ACP root session
 	commandSeq   uint64
 	configured   map[string]sessionConfig // last-applied config per loaded session
@@ -75,7 +72,7 @@ type acpTurn struct {
 }
 
 func newACPExecution(b *backend) *acpExecution {
-	return &acpExecution{b: b, loaded: map[string]bool{}, loading: map[string]bool{}, fresh: map[string]bool{}, turns: map[string]*acpTurn{}, children: map[string]acpChild{}, childChanged: make(chan struct{}), commands: map[string]advertisedCommands{}, configured: map[string]sessionConfig{}}
+	return &acpExecution{b: b, loaded: map[string]bool{}, loading: map[string]bool{}, fresh: map[string]bool{}, turns: map[string]*acpTurn{}, children: map[string]acpChild{}, proofQueues: map[string]*rootProofQueue{}, childChanged: make(chan struct{}), commands: map[string]advertisedCommands{}, configured: map[string]sessionConfig{}}
 }
 
 func (a *acpExecution) conn(ctx context.Context) (*acpexec.Client, error) {
@@ -155,7 +152,7 @@ func (a *acpExecution) conn(ctx context.Context) (*acpexec.Client, error) {
 	a.client, a.loaded = c, map[string]bool{}
 	a.loading = map[string]bool{}
 	a.children = map[string]acpChild{}
-	a.proofQueue = nil
+	a.proofQueues = map[string]*rootProofQueue{}
 	a.configured = map[string]sessionConfig{}
 	close(a.childChanged)
 	a.childChanged = make(chan struct{})

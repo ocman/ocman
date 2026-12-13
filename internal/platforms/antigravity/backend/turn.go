@@ -151,6 +151,7 @@ func (b *backend) send(ctx context.Context, s *session, req platforms.SendMessag
 	if err := b.sup.BeginTurn(s.id, func() {
 		b.mu.Lock()
 		s.turn, s.status, s.view = t, db.StatusBusy, nil
+		s.freshUntil = time.Time{}
 		s.updated = time.Now().UnixMilli()
 		// With nothing retained, the latest native message ends the transcript
 		// this turn follows, even when it could not be read.
