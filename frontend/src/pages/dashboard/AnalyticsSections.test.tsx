@@ -521,6 +521,17 @@ describe('analytics sections', () => {
     expect(screen.getByLabelText('From')).toHaveValue('2024-01-02');
   });
 
+  it('scrolls the heatmap in both directions and leaves browser shortcuts alone', () => {
+    renderTab(<ActivityTab />);
+    const grid = screen.getByRole('region', { name: 'Activity over the last 12 months' });
+    fireEvent.keyDown(grid, { key: 'ArrowRight' });
+    expect(grid.scrollLeft).toBeGreaterThan(0);
+    expect(fireEvent.keyDown(grid, { key: 'ArrowLeft', altKey: true })).toBe(true);
+    expect(fireEvent.keyDown(grid, { key: 'Tab' })).toBe(true);
+    fireEvent.keyDown(grid, { key: 'ArrowLeft' });
+    expect(grid.scrollLeft).toBe(0);
+  });
+
   it('shows distinct hourly origins and the heatmap day details', () => {
     useHourly.mockReturnValue(query([{ hour: 10, sessions: 10, interactive: 3, routines: 2, subagents: 4 }]));
     renderTab(<ActivityTab />);

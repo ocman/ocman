@@ -1,5 +1,6 @@
 .heatmap-card { margin-bottom: 24px; overflow: hidden; }
 .heatmap-scroll { overflow-x: auto; }
+.heatmap-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .heatmap-grid { display: flex; gap: 2px; padding-right: 20px; }
 .heatmap-week { display: flex; flex-direction: column; gap: 2px; }
 .heatmap-months { position: relative; height: 20px; margin-bottom: 4px; }

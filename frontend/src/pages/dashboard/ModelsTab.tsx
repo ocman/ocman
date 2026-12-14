@@ -66,7 +66,10 @@ export function ModelsTab() {
       {q.data && (
         <>
           {labels.length > 0 && (
-            <ChartCard title="Daily effective cost · USD">
+            <ChartCard
+              title="Daily effective cost · USD"
+              caption="Effective cost uses positive reported costs and estimates other requests when prices are available."
+            >
               <Bar
                 data={{
                   labels,
@@ -141,8 +144,7 @@ export function ModelsTab() {
           {!rows.length && <p>No spend breakdown for this selection.</p>}
           <details className="an-note">
             <summary>How costs are calculated</summary>
-            <p>Effective cost uses positive reported costs and estimates other requests when prices are available.
-              Cache savings compare reads with standard input prices. Token counts exclude cache. Projects follow session directories.</p>
+            <p>Cache savings compare reads with standard input prices. Token counts exclude cache. Projects follow session directories.</p>
           </details>
         </>
       )}

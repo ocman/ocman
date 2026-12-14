@@ -18,6 +18,14 @@
 .an-rank span:first-child { flex: 1; overflow-wrap: anywhere; color: var(--accent); }
 .an-cost :is(td, th) { white-space: nowrap; text-align: right; }
 .an-cost th .oc-button { border-radius: 0; }
+.analytics-view select.oc-field {
+  appearance: none;
+  padding-right: 28px;
+  background-image: linear-gradient(45deg, transparent 50%, currentcolor 50%), linear-gradient(135deg, currentcolor 50%, transparent 50%);
+  background-position: right 14px center, right 10px center;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+}
 .an-cost :is(td, th):first-child { text-align: left; }
 .an-split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; align-items: start; }
 .an-split tr { cursor: pointer; }

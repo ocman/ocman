@@ -29,13 +29,6 @@ export function ActivityTab() {
   return (
     <>
       <AnalyticsFilters compare view={v.filters().view} days={days} onDaysChange={v.filters().onDaysChange} />
-      {prior && (
-        <p className="analytics-scope-note">
-          {prior.length === days
-            ? `Previous period · ${prior.reduce((sum, d) => sum + d.sessions, 0)} main sessions · ${prior.reduce((sum, d) => sum + d.messages, 0)} assistant turns`
-            : 'Previous period outside retained daily history'}
-        </p>
-      )}
       <RunTimeCharts range={v.range} days={days} dir={dir} />
       {errors.map((error) => (
         <InlineAlert key={error.message}>{error.message}</InlineAlert>
@@ -45,7 +38,21 @@ export function ActivityTab() {
       </ChartSlot>
       <div className="analytics-chart-pair">
         <ChartSlot isLoading={dailyQ.isLoading} label="Loading daily messages">
-          <ChartCard title="Daily Messages" caption="Daily counts cover up to one year of retained history.">
+          <ChartCard
+            title="Daily Messages"
+            caption={
+              <>
+                {prior && (
+                  <div>
+                    {prior.length === days
+                      ? `Previous period · ${prior.reduce((sum, d) => sum + d.sessions, 0)} main sessions · ${prior.reduce((sum, d) => sum + d.messages, 0)} assistant turns`
+                      : 'Previous period outside retained daily history'}
+                  </div>
+                )}
+                Daily counts cover up to one year of retained history.
+              </>
+            }
+          >
             <Bar
               data={{
                 labels: daily?.map((day) => day.date.slice(5)) ?? [],
@@ -211,8 +218,20 @@ function HeatmapChart({ activity }: { activity: ActivityDay[] }) {
 
   return (
     <div className="chart-card heatmap-card">
-      <h3>Activity over the last 12 months</h3>
-      <div className="heatmap-scroll">
+      <h3 id="activity-heatmap-title">Activity over the last 12 months</h3>
+      <div
+        className="heatmap-scroll"
+        role="region"
+        aria-labelledby="activity-heatmap-title"
+        tabIndex={0}
+        onKeyDown={(event) => {
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          event.preventDefault();
+          const week = CELL + GAP;
+          event.currentTarget.scrollLeft += event.key === 'ArrowRight' ? week : -week;
+        }}
+      >
         <div className="heatmap-months" style={{ marginLeft: DOW_WIDTH }}>
           {monthLabels.map(({ week: weekIndex, label }) => (
             <span key={weekIndex} className="heatmap-month-label" style={{ left: weekIndex * (CELL + GAP) }}>

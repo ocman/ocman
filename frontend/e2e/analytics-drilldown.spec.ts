@@ -72,6 +72,24 @@ test('instance diagnostics live under application health', async ({ mockedPage: 
   if (process.env.ANALYTICS_CAPTURE) await page.screenshot({ path: info.outputPath('health.png') });
 });
 
+test('keyboard users can scroll the yearly activity grid on phones', async ({ mockedPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const days = Array.from({ length: 365 }, (_, i) => ({
+    date: new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10),
+    sessions: 1, messages: 2, userMessages: 1,
+  }));
+  await page.route('/api/activity*', route => route.fulfill({ json: days }));
+  await page.route('/api/analytics/agent-run-hours*', route => route.fulfill({ json: [] }));
+  await page.route('/api/analytics/session-concurrency*', route => route.fulfill({ json: { series: [] } }));
+  await page.goto('/analytics/activity');
+  const grid = page.getByRole('region', { name: 'Activity over the last 12 months' });
+  await expect(grid).toHaveAttribute('tabindex', '0');
+  await grid.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(grid).toBeFocused();
+  await expect.poll(() => grid.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+});
+
 for (const width of [1440, 390]) {
   test(`Analytics day to originating session at ${width}px`, async ({ mockedPage: page }, info) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 980 });
@@ -172,6 +190,15 @@ for (const width of [1440, 390]) {
     const model = page.getByRole('link', { name: 'acme/atlas', exact: true });
     await expect(model).toBeVisible();
     await check('models');
+    if (width === 390) {
+      const cells = page.getByRole('row').filter({ has: model }).getByRole('cell');
+      const positions = () => cells.evaluateAll(row => row.map(cell => cell.getBoundingClientRect().left));
+      const [modelX, costX] = await positions();
+      await page.getByRole('table').evaluate(table => { table.parentElement!.scrollLeft = 100; });
+      const [pinnedX, scrolledX] = await positions();
+      expect(scrolledX).toBeLessThan(costX - 50);
+      expect(pinnedX).toBeCloseTo(modelX, 0);
+    }
     await model.click();
     await page.getByRole('button', { name: 'acme/atlas', exact: true }).click();
     await page.reload();
