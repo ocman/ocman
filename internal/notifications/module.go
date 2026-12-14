@@ -42,6 +42,8 @@ type Module struct {
 	store    store
 	client   *http.Client
 	baseline map[string]bool
+	// snapshotMu serializes checks with priming the baseline on subscribe.
+	snapshotMu sync.Mutex
 	// wake holds at most one pending Wake, so a burst of events queues a
 	// single snapshot.
 	wake           chan struct{}
@@ -130,7 +132,29 @@ func (m *Module) runDelivery(ctx context.Context, interval time.Duration, wake <
 	}
 }
 
+// primeBaseline records the current alerts as the baseline when there is
+// none, so an alert raised after the first device subscribes is compared
+// against it rather than absorbed as history by the next check.
+func (m *Module) primeBaseline(ctx context.Context) error {
+	m.snapshotMu.Lock()
+	defer m.snapshotMu.Unlock()
+	if m.baseline != nil {
+		return nil
+	}
+	candidates, err := m.d.Snapshot(ctx)
+	if err != nil {
+		return err
+	}
+	m.baseline = make(map[string]bool, len(candidates))
+	for _, c := range candidates {
+		m.baseline[c.Key] = true
+	}
+	return nil
+}
+
 func (m *Module) tick(ctx context.Context) error {
+	m.snapshotMu.Lock()
+	defer m.snapshotMu.Unlock()
 	n, err := m.store.count(ctx)
 	if err != nil {
 		return err

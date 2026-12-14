@@ -2,6 +2,11 @@ package notifications
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -116,5 +121,74 @@ func TestCancelDuringWakeSettleStopsRun(t *testing.T) {
 	}
 	if got := snapshots.Load(); got != 1 {
 		t.Fatalf("cancelled wake ran %d extra snapshots", got-1)
+	}
+}
+
+// TestFirstSubscriptionEstablishesBaseline guards the alert raised between the
+// first device subscribing and the next check: without a baseline taken at
+// subscription, that check would absorb it as history and never send it.
+func TestFirstSubscriptionEstablishesBaseline(t *testing.T) {
+	m := fixture(t)
+	candidates := []Candidate{{Key: "historical"}}
+	m.d.Snapshot = func(context.Context) ([]Candidate, error) { return candidates, nil }
+	if err := m.tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(subscription(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, "https://ocman.test/api/notifications/subscribe", strings.NewReader(string(data)))
+	r.Header.Set("Origin", "https://ocman.test")
+	w := httptest.NewRecorder()
+	m.subscribe(w, r)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("subscribe status = %d: %s", w.Code, w.Body.String())
+	}
+	candidates = append(candidates, Candidate{Key: "fresh"})
+	if err := m.tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := m.store.db.QueryContext(t.Context(), `SELECT event FROM push_delivery`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var events []string
+	for rows.Next() {
+		var event string
+		if err := rows.Scan(&event); err != nil {
+			t.Fatal(err)
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0] != "fresh" {
+		t.Fatalf("queued %v, want only the alert raised after subscribing", events)
+	}
+}
+
+func TestSubscribeWhenBaselineReadFailsWakesCheck(t *testing.T) {
+	m := fixture(t)
+	m.d.Snapshot = func(context.Context) ([]Candidate, error) { return nil, errors.New("owner offline") }
+	data, err := json.Marshal(subscription(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, "https://ocman.test/api/notifications/subscribe", strings.NewReader(string(data)))
+	r.Header.Set("Origin", "https://ocman.test")
+	w := httptest.NewRecorder()
+	m.subscribe(w, r)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("subscribe status = %d: %s", w.Code, w.Body.String())
+	}
+	if !m.WakePending() {
+		t.Fatal("failed baseline read did not wake the check")
+	}
+	m.baseline = map[string]bool{}
+	if err := m.primeBaseline(t.Context()); err != nil {
+		t.Fatalf("existing baseline was read again: %v", err)
 	}
 }

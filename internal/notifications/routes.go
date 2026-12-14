@@ -9,6 +9,7 @@ import (
 
 	webpush "github.com/SherClockHolmes/webpush-go"
 	"github.com/ocman/ocman/internal/httpx"
+	log "github.com/sirupsen/logrus"
 )
 
 // Browser-provided URLs still cross a trust boundary. Only known push services
@@ -82,6 +83,12 @@ func (m *Module) subscribe(w http.ResponseWriter, r *http.Request) {
 	if err := m.store.save(r.Context(), sub); err != nil {
 		httpx.ServerError(w, "saving push subscription", err)
 		return
+	}
+	// The subscription is saved, so a failed read only means the next check
+	// takes the baseline instead, as it did before priming existed.
+	if err := m.primeBaseline(r.Context()); err != nil {
+		log.WithError(err).Warn("recording Web Push baseline for a new subscription")
+		m.Wake()
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

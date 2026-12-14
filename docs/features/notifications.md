@@ -84,9 +84,12 @@ browser's push service. Firebase accounts, native apps and an inbound public
 ocman endpoint are not required. An HTTPS Tailscale address works; the device
 still needs access to that address when opening a notification.
 
-The backend checks the same notification snapshot as the dashboard every ten
-seconds, only while devices are subscribed, with push-specific eligibility for
-completed shell envelopes. Incomplete or stale owner reads preserve the previous
+While devices are subscribed, the backend checks the same notification
+snapshot as the dashboard about a second after a session changes, and at least
+every two minutes. Eligibility is push-specific for completed shell envelopes.
+If ocman misses a change, for example while its connection to an agent is
+interrupted, the next successful check sends the alert if it still needs
+attention. Incomplete or stale owner reads preserve the previous
 baseline. A separate joined worker delivers alerts, so slow push services do not
 delay observation. The first snapshot after startup
 or after subscribing the first device is a baseline, so existing completed
@@ -99,10 +102,6 @@ commands and permission details are not included.
 Remote permission alerts use the owning machine's judge decision. Upgrade the
 remote ocman too to receive these alerts; owners without that decision metadata
 are kept quiet rather than asking for input on a permission still being judged.
-
-ocman checks for new alerts about a second after a session changes, and at least
-every two minutes. If ocman misses an update, for example while its connection
-to an agent is interrupted, the alert arrives at the next check.
 
 VAPID signing keys, subscriptions, pending deliveries and deduplication receipts
 live in this installation's `state.db`. Pending sends survive a restart;

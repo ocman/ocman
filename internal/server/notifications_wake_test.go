@@ -1,7 +1,10 @@
 package server
 
 import (
+	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/notifications"
@@ -84,5 +87,41 @@ func TestPromptHooksWakeWebPush(t *testing.T) {
 				t.Fatal("prompt hook did not wake Web Push")
 			}
 		})
+	}
+}
+
+// TestPromptLeftForUserReachesRemoteHub covers an owner whose auto-approve
+// leaves a permission for the user: the hub only hears about it through the
+// remote change stream, so the owner must publish an invalidation for it.
+func TestPromptLeftForUserReachesRemoteHub(t *testing.T) {
+	s := testServer(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	attached := make(chan struct{})
+	seen := make(chan string, 4)
+	done := make(chan error, 1)
+	go func() {
+		done <- s.StreamRemoteSessionChanges(ctx, func(platform, id string, _ bool) error {
+			if platform == "" && id == "" {
+				close(attached)
+				return nil
+			}
+			seen <- platform + "/" + id
+			return nil
+		})
+	}()
+	<-attached
+	s.onPromptNeedsUser("fake", "ses", "other", "")
+	select {
+	case got := <-seen:
+		if got != "fake/ses" {
+			t.Fatalf("forwarded %q, want fake/ses", got)
+		}
+	case <-ctx.Done():
+		t.Fatal("prompt left for the user was not published to the hub")
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
 	}
 }

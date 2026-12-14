@@ -284,8 +284,13 @@ func (s *Server) onPromptNeedsUser(platform, session, kind, request string) {
 		})
 	}
 	s.conversationPromptNeedsUser(platform, session, kind, request)
-	// A deferred permission becomes notifiable only now; no session event says so.
+	// A deferred permission becomes notifiable only now; no session event says
+	// so. Publishing an invalidation for an owned session also reaches a
+	// connected hub through the remote change stream, which wakes its check.
 	s.wakeNotifications()
+	if owner, _ := platforms.SplitPlatformID(platform); owner == "" {
+		s.broadcastSessionPatch(platform, session, nil)
+	}
 }
 
 func (s *Server) onAgentPromptResolved(platform, session, kind, request string) {
