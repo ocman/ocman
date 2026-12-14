@@ -1,9 +1,10 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { noticeActionRequest, usePluginNotices, type ListedPluginNotice, type PluginNoticeAction } from '../lib/pluginNotices';
 import { pluginUIQueryKey, usePluginUIs, type PluginUI } from '../lib/pluginUI';
 import type { PluginActionRequest } from '../lib/plugins';
 import { Button } from './Control';
+import { ErrorBoundary, type FallbackRender } from './ErrorBoundary';
 import { PluginActionDialog } from './PluginActionDialog';
 import { Elapsed } from './PluginNoticeToasts';
 import { LoadingState } from './LoadingState';
@@ -105,9 +106,22 @@ function HeaderPill({ item, ui, open, onToggle, onClose, sink }: {
       {notice.startedAt ? <Elapsed since={notice.startedAt} /> : null}
     </Button>
     <Popover open={open} onClose={onClose} triggerRef={trigger} id={id} label={`${notice.title} details`} style={position}>
-      {ui ? <Suspense fallback={<LoadingState>Loading {notice.title}…</LoadingState>}><PluginPopoverHost ui={ui} noticeId={notice.id} onClose={onClose} sink={sink} fallback={summary} /></Suspense> : summary}
+      {ui ? <HostBoundary summary={summary}>
+        <Suspense fallback={<LoadingState>Loading {notice.title}…</LoadingState>}>
+          <PluginPopoverHost ui={ui} noticeId={notice.id} onClose={onClose} sink={sink} fallback={summary} />
+        </Suspense>
+      </HostBoundary> : summary}
     </Popover>
   </>;
+}
+
+/**
+ * Contains a failed load of the plugin host chunk. The header sits outside the
+ * routes boundary, so an uncaught import error would take the whole app down.
+ */
+function HostBoundary({ summary, children }: { summary: ReactNode; children: ReactNode }) {
+  const failed: FallbackRender = () => <>{summary}</>;
+  return <ErrorBoundary name="plugin-popover-host" fallbackRender={failed}>{children}</ErrorBoundary>;
 }
 
 function NoticeSummary({ item, onRun }: { item: ListedPluginNotice; onRun(declared: PluginNoticeAction): void }) {
