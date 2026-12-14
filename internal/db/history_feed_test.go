@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -49,6 +50,27 @@ func TestHistorySequencesListOnlySessions(t *testing.T) {
 	}
 	if _, err := v1.HistoryMessages(t.Context(), "ses_a", nil); !errors.Is(err, ErrHistoryUnsupported) {
 		t.Fatalf("v1 messages = %v", err)
+	}
+}
+
+func TestHistoryNativeBodyOnlyForUnsupportedMessages(t *testing.T) {
+	snap, err := v2FeedDB(t).HistorySnapshot(t.Context(), "ses_a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"msg_0001", "msg_0002", "msg_0003"} {
+		var envelope map[string]json.RawMessage
+		if err := json.Unmarshal(snap.NativeMessages[id], &envelope); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"Type", "Sequence", "UpdatedAt"} {
+			if envelope[key] == nil {
+				t.Errorf("%s missing %s", id, key)
+			}
+		}
+		if _, present := envelope["Data"]; present != (id == "msg_0001") {
+			t.Errorf("%s: unexpected native body presence: %v", id, present)
+		}
 	}
 }
 

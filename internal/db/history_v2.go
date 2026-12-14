@@ -38,11 +38,16 @@ func readV2History(ctx context.Context, tx *sql.Tx, out *HistorySnapshot, only .
 		if err != nil {
 			return nil, err
 		}
+		// The reader needs the envelope, but only unsupported messages need a replay body.
+		var body json.RawMessage
+		if !ok {
+			body = json.RawMessage(raw)
+		}
 		original, err := json.Marshal(struct {
 			Type                string
 			Sequence, UpdatedAt int64
-			Data                json.RawMessage
-		}{kind, sequence, updated, json.RawMessage(raw)})
+			Data                json.RawMessage `json:",omitempty"`
+		}{kind, sequence, updated, body})
 		if err != nil {
 			return nil, err
 		}

@@ -127,7 +127,7 @@ statev2 has no purge operation. Schema v20 dropped the never-written
 `purged_session` table.
 
 The raw history sweep expires `message.extensions.native.Data` for
-OpenCode v2 records and compressed session replay snapshots for Claude Code
+unsupported and legacy OpenCode v2 records and compressed session replay snapshots for Claude Code
 and Codex. It never removes normalized messages, parts, or data in a provider
 database. The same scheduled worker prunes `change_outbox` rows below an
 instance's newest row, which leaves every owner's watermark and the global

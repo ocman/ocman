@@ -42,7 +42,7 @@ type HistorySnapshot struct {
 	Messages         []Message
 	Parts            []Part
 	Version          string
-	NativeMessages   map[string]json.RawMessage // original v2 payloads, including unsupported native message types
+	NativeMessages   map[string]json.RawMessage // v2 envelopes with raw bodies only for unsupported messages
 	RawReplay        *rawhistory.Snapshot
 	// Subagent marks a helper session the agent spawned. Each adapter
 	// decides it by its own convention; analytics leaves it out of session

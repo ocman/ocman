@@ -175,8 +175,10 @@ with five minutes between slices. Once a pass finishes, the next pass is due a
 day later. The sweep saves its place across restarts and yields when ingestion
 needs the writer.
 
-For OpenCode v2, the original message body expires 30 days after creation or
-its last source update, whichever is later. OpenCode v1 already supplies the
+For OpenCode v2, Ocman stores the converted message and parts without a second
+copy of the original body. Raw bodies for unsupported messages and copies saved
+by earlier versions expire 30 days after creation or the last source update,
+whichever is later. OpenCode v1 already supplies the
 message and part format used by Ocman and has no extra replay copy. For Claude
 Code and Codex, recent imports retain one compressed replay snapshot per
 session, including the context required to convert it offline. That snapshot
