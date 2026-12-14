@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // openReadonly reads a snapshot without this package's migration pass,
@@ -262,6 +263,36 @@ func TestWriteSnapshotNeverOverwritesExistingSnapshot(t *testing.T) {
 	}
 	if missing := filepath.Join(dir, "missing", "x.db"); writeSnapshot(d.db, missing) == nil {
 		t.Fatal("snapshot into a missing directory succeeded")
+	}
+}
+
+func TestUpgradeBothV32Layouts(t *testing.T) {
+	for layout, drop := range map[string]string{
+		"main":       "DROP TABLE tool_sweep_progress",
+		"pre-rebase": "DROP INDEX analytics_retry_events",
+	} {
+		t.Run(layout, func(t *testing.T) {
+			d := openTestDB(t)
+			commit(t, d, fixture("first"))
+			if _, err := d.db.Exec(drop + `; PRAGMA user_version=32`); err != nil {
+				t.Fatal(err)
+			}
+			if err := d.Close(); err != nil {
+				t.Fatal(err)
+			}
+			upgraded, err := Open(d.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer upgraded.Close()
+			var retries int
+			if err := upgraded.reader().QueryRow(`SELECT count(*) FROM part INDEXED BY analytics_retry_events WHERE source_deleted=0 AND kind='retry'`).Scan(&retries); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := upgraded.SweepToolHistory(t.Context(), time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
