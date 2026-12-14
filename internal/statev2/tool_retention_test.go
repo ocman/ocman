@@ -8,6 +8,23 @@ import (
 	"time"
 )
 
+func TestFailedShellRetention(t *testing.T) {
+	d := openTestDB(t)
+	b := fixture("first")
+	b.Checkpoint = nil
+	b.Parts[0] = Part{ID: "failed", MessageID: "message", Kind: "tool", Extensions: json.RawMessage(`{"tool":"bash","state":{"status":"error","input":{"command":"false"},"error":"` + strings.Repeat("failure log", 1024) + `"}}`)}
+	commit(t, d, b)
+	if _, err := d.SweepToolHistory(t.Context(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	b.ExpectedRevision = 1
+	commit(t, d, b)
+	got := string(read(t, d, b.Session.Key).Parts[0].Extensions)
+	if strings.Contains(got, "failure log") || !strings.Contains(got, `"status":"error"`) || !strings.Contains(got, `"ocmanOutputExpired":true`) {
+		t.Fatal("failed shell did not retain only the archived failure summary")
+	}
+}
+
 func TestToolHistoryRetention(t *testing.T) {
 	d := openTestDB(t)
 	now := time.Now()

@@ -11,15 +11,16 @@ import (
 func TestRotateBackupsRequiresVerifiedSuccessor(t *testing.T) {
 	d := openTestDB(t)
 	now := time.Now()
-	snapshot := func(at time.Time) string {
-		path := filepath.Join(filepath.Dir(d.path), fmt.Sprintf("statev2.backup-v%d-%d.db", len(migrations), at.UnixMilli()))
+	snapshot := func(at time.Time, marker string) string {
+		path := filepath.Join(filepath.Dir(d.path), fmt.Sprintf("statev2.backup-%s%d-%d.db", marker, len(migrations), at.UnixMilli()))
 		if err := writeSnapshot(d.db, path); err != nil {
 			t.Fatal(err)
 		}
 		return path
 	}
-	old := snapshot(now)
-	latest := snapshot(now.Add(time.Hour))
+	old := snapshot(now, "r")
+	legacy := snapshot(now.Add(-time.Hour), "v")
+	latest := snapshot(now.Add(time.Hour), "r")
 	if err := d.RotateBackups(t.Context(), now.Add(6*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
@@ -44,5 +45,8 @@ func TestRotateBackupsRequiresVerifiedSuccessor(t *testing.T) {
 	}
 	if _, err := os.Stat(latest); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(legacy); err != nil {
+		t.Fatalf("operator-owned backup lost: %v", err)
 	}
 }

@@ -24,7 +24,8 @@ type migrationCopy struct {
 // Never use the active store's writer or follow symlinks for this work.
 func (d *DB) RotateBackups(ctx context.Context, now time.Time) error {
 	dir, base := filepath.Split(d.path)
-	pattern := regexp.MustCompile(`^` + regexp.QuoteMeta(strings.TrimSuffix(base, ".db")) + `\.backup-v([0-9]+)-([0-9]{13})\.db$`)
+	// Only the r prefix opts into rotation. Legacy v snapshots remain operator-owned.
+	pattern := regexp.MustCompile(`^` + regexp.QuoteMeta(strings.TrimSuffix(base, ".db")) + `\.backup-r([0-9]+)-([0-9]{13})\.db$`)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err

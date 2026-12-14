@@ -52,7 +52,7 @@ func TestUpgradeSnapshotsExistingStoreBeforeMigrations(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
-	snapshots, err := filepath.Glob(filepath.Join(dir, "state_conv.backup-v*.db"))
+	snapshots, err := filepath.Glob(filepath.Join(dir, "state_conv.backup-r*.db"))
 	if err != nil || len(snapshots) != 1 {
 		t.Fatalf("backup snapshots = %v %v", snapshots, err)
 	}
@@ -270,8 +270,8 @@ func TestWriteSnapshotNeverOverwritesExistingSnapshot(t *testing.T) {
 // common, and the temporary name must not grow with the database name.
 func TestUpgradeBackupFitsNearLimitDatabaseName(t *testing.T) {
 	dir := t.TempDir()
-	// stem + ".backup-v25-" + 13-digit milliseconds + ".db" = 247 bytes.
-	stem := strings.Repeat("c", 247-len(".backup-v25-1796383500563.db"))
+	// stem + ".backup-r25-" + 13-digit milliseconds + ".db" = 247 bytes.
+	stem := strings.Repeat("c", 247-len(".backup-r25-1796383500563.db"))
 	path := filepath.Join(dir, stem+".db")
 	if from := downgradeToBefore(t, path, rawSweepProgressSchema); from != 25 {
 		t.Fatalf("fixture assumes v25, got v%d", from)
@@ -281,7 +281,7 @@ func TestUpgradeBackupFitsNearLimitDatabaseName(t *testing.T) {
 		t.Fatalf("backup-required upgrade with a near-limit name: %v", err)
 	}
 	defer d.Close()
-	snapshots, err := filepath.Glob(filepath.Join(dir, stem+".backup-v25-*.db"))
+	snapshots, err := filepath.Glob(filepath.Join(dir, stem+".backup-r25-*.db"))
 	if err != nil || len(snapshots) != 1 || len(filepath.Base(snapshots[0])) != 247 {
 		t.Fatalf("published snapshots = %v %v", snapshots, err)
 	}

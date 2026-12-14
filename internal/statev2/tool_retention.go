@@ -92,6 +92,8 @@ func archiveTool(raw []byte) string {
 		state["input"], _ = json.Marshal(input)
 	}
 	delete(state, "output")
+	// Failed commands can store the entire command log here instead.
+	delete(state, "error")
 	delete(state, "raw")
 	delete(state, "attachments")
 	delete(part, "diff")

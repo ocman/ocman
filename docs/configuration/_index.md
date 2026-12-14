@@ -194,8 +194,9 @@ unaffected.
 New conversation databases return free pages to disk in small background
 batches. Older databases without incremental auto-vacuum reuse those pages
 internally. The upgrade does not rebuild them. Once a day, Ocman checks for
-migration backups older than seven days. It keeps the newest copy and checks
-its SQLite integrity before deleting older backups.
+managed migration backups older than seven days. It keeps the newest managed
+copy and checks its SQLite integrity before deleting older managed backups.
+Only new backups marked `.backup-r` rotate. Earlier `.backup-v` copies remain yours to manage.
 
 ### HTTP serving
 

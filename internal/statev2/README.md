@@ -55,13 +55,15 @@ foreign database, negative schema version, or newer schema fails closed. It
 never wipes and rebuilds history. Future upgrades of an existing schema must
 include a database-consistent pre-migration backup before applying new versions;
 the application creates it itself: an upgrade of an existing store first writes
-`state_conv.backup-v<from>-<timestamp>.db` beside the database with `VACUUM
+`state_conv.backup-r<from>-<timestamp>.db` beside the database with `VACUUM
 INTO` (committed WAL content included) and aborts startup if creation fails.
 The copy is written to an owner-only temporary file and only takes the
 backup name once complete. An upgrade whose pending migrations only create
 plain (non-unique) indexes changes no data, so it takes no backup.
-Snapshots are operator-owned: never overwritten, reused or deleted
-automatically.
+Only `.backup-r` migration snapshots rotate. The background worker verifies
+the newest copy before deleting managed copies older than seven days.
+Legacy `.backup-v` snapshots remain operator-owned and are
+never overwritten, reused or deleted automatically.
 
 ## Identities and data
 

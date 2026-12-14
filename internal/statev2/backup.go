@@ -77,7 +77,7 @@ func (d *DB) backupBeforeUpgrade() error {
 		return nil
 	}
 	stem := strings.TrimSuffix(filepath.Base(d.path), ".db")
-	dest := filepath.Join(filepath.Dir(d.path), fmt.Sprintf("%s.backup-v%d-%d.db", stem, version, time.Now().UTC().UnixMilli()))
+	dest := filepath.Join(filepath.Dir(d.path), fmt.Sprintf("%s.backup-r%d-%d.db", stem, version, time.Now().UTC().UnixMilli()))
 	if err := writeSnapshot(d.db, dest); err != nil {
 		return fmt.Errorf("pre-migration backup for conversation history schema v%d: %w", version, err)
 	}
