@@ -12,6 +12,15 @@ type Reporter struct {
 	ctx     context.Context
 }
 
+// SetScheduleDelay updates the interval used by finish to compute NextRunAt.
+func (r *Reporter) SetScheduleDelay(delay time.Duration) {
+	r.run.mu.Lock()
+	defer r.run.mu.Unlock()
+	if r.run.task.Status == Running && r.run.task.Schedule != nil {
+		r.run.task.Schedule.IntervalMillis = delay.Milliseconds()
+	}
+}
+
 func (r *Reporter) Fail(err error) {
 	r.run.mu.Lock()
 	defer r.run.mu.Unlock()

@@ -183,10 +183,11 @@ session, including the context required to convert it offline. That snapshot
 expires 30 days after the session's last source update. The snapshots add
 short-term storage on installations that did not previously save these inputs.
 
-Tool cleanup runs in 30-second slices. While work remains, it waits 15 seconds
-between slices, or one minute if it yielded to a foreground writer. Between
-batches it pauses for the time the batch took, with a 10 ms minimum. A completed
-pass is due again the next day.
+Tool cleanup budgets 30 seconds per slice. The last batch can run past that
+budget. While work remains, the retry delay is 15 seconds, or one minute after
+yielding to a foreground writer. Other maintenance on the same worker can
+delay the next start. Between batches, cleanup pauses for the time the batch
+took, with a 10 ms minimum. A completed pass is due again the next day.
 
 After 30 days of session inactivity, a separate background pass replaces bulky
 results from finished shell, file and search tools with summaries. The thread

@@ -11,6 +11,18 @@ import (
 
 var exampleSchedule = module.Schedule{Name: "maintenance", Title: "Check maintenance", Interval: time.Hour}
 
+func TestAdaptiveScheduleReportsTimerDelay(t *testing.T) {
+	m, _ := testManager(t, 1)
+	ctx := module.WithScheduleObserver(t.Context(), m)
+	for _, delay := range []time.Duration{15 * time.Second, time.Minute, 5 * time.Minute} {
+		next := module.AdaptiveScheduled(ctx, "conversation tool retention", 5*time.Minute, func(context.Context) time.Duration { return delay })
+		row := tasks(t, m)[0]
+		if next != delay || row.Schedule.IntervalMillis != next.Milliseconds() || row.Schedule.NextRunAt != row.FinishedAt+next.Milliseconds() {
+			t.Fatalf("timer = %v, receipt = %+v, want %v", next, row.Schedule, delay)
+		}
+	}
+}
+
 func TestScheduledWorkDoesNotConsumeExecutionSlotsOrBlockItself(t *testing.T) {
 	m, _ := testManager(t, 1)
 	err := m.ObserveSchedule(t.Context(), exampleSchedule, func(ctx context.Context) error {

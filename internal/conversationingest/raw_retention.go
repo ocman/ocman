@@ -26,20 +26,15 @@ func (m *Module) runRawHistoryRetention(ctx context.Context) {
 	timer := time.NewTimer(time.Minute)
 	defer timer.Stop()
 	// Serialize maintenance on this worker, but only accelerate tool archival.
-	toolDelay := time.Minute
-	tools := time.NewTimer(toolDelay)
+	tools := time.NewTimer(time.Minute)
 	defer tools.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tools.C:
-			next := retentionInterval
-			module.Scheduled(ctx, toolName, toolDelay, func(ctx context.Context) {
-				next = m.sweepTools(ctx)
-			})
-			toolDelay = next
-			tools.Reset(toolDelay)
+			next := module.AdaptiveScheduled(ctx, toolName, retentionInterval, m.sweepTools)
+			tools.Reset(next)
 			continue
 		case <-timer.C:
 		}

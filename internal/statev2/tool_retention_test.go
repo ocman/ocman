@@ -1,7 +1,9 @@
 package statev2
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -68,6 +70,56 @@ func TestToolHistoryRetention(t *testing.T) {
 		if archiveTool([]byte(changed)) != "" {
 			t.Fatal("unexpected archive")
 		}
+	}
+}
+
+func TestToolSweepYieldsMidSlice(t *testing.T) {
+	for _, mode := range []string{"busy during read", "queued during batch"} {
+		t.Run(mode, func(t *testing.T) {
+			d := openTestDB(t)
+			now := time.Now()
+			b := fixture("first")
+			for i := 1; i <= 33; i++ {
+				b.Parts = append(b.Parts, Part{ID: fmt.Sprint(i), MessageID: "message", Kind: "tool", Extensions: json.RawMessage(`{"tool":"bash","state":{"status":"completed","output":"` + strings.Repeat("a", 100) + `"}}`)})
+			}
+			commit(t, d, b)
+			calls := 0
+			step := func(ctx context.Context, p *rawSweepProgress, at time.Time) (RawHistorySweep, error) {
+				calls++
+				if mode == "busy during read" && calls == 1 {
+					return d.toolSweepPage(ctx, p, at)
+				}
+				// Acquire the sole writer after the loop's admission check.
+				conn, err := d.db.Conn(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if mode == "busy during read" {
+					defer conn.Close()
+					return d.toolSweepPage(ctx, p, at)
+				}
+				// A second request must queue before the loop checks WaitCount.
+				wait, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
+				defer cancel()
+				_, err = d.db.ExecContext(wait, "SELECT 1")
+				_ = conn.Close()
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("waiting writer: %v", err)
+				}
+				return d.toolSweepPage(ctx, p, at)
+			}
+			result, err := d.runSweep(t.Context(), now, 3, 1, `SELECT cutoff,after_row,last_row,next_run FROM tool_sweep_progress WHERE id=1`, `SELECT COALESCE(max(rowid),0) FROM part`, step)
+			if err != nil || !result.Pending || !result.Yielded || result.Tools != 32 || calls > 2 {
+				t.Fatalf("after contention: %+v, calls=%d, err=%v", result, calls, err)
+			}
+			var cursor int64
+			if err := d.reader().QueryRow(`SELECT after_row FROM tool_sweep_progress WHERE id=1`).Scan(&cursor); err != nil || cursor != 33 {
+				t.Fatalf("cursor=%d err=%v", cursor, err)
+			}
+			if r, err := d.SweepToolHistory(t.Context(), now); err != nil || r.Pending || r.Yielded || r.Tools != 1 {
+				t.Fatalf("resume: %+v %v", r, err)
+			}
+		})
 	}
 }
 

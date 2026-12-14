@@ -46,6 +46,20 @@ func RunScheduled(ctx context.Context, schedule Schedule, work func(context.Cont
 	return work(ctx)
 }
 
+// AdaptiveScheduled returns the delay selected by work for the caller's timer.
+func AdaptiveScheduled(ctx context.Context, name string, fallback time.Duration, work func(context.Context) time.Duration) time.Duration {
+	next := fallback
+	Scheduled(ctx, name, fallback, func(ctx context.Context) {
+		if delay := work(ctx); delay >= time.Millisecond {
+			next = delay
+			if reporter, ok := ctx.Value(progressKey{}).(interface{ SetScheduleDelay(time.Duration) }); ok {
+				reporter.SetScheduleDelay(next)
+			}
+		}
+	})
+	return next
+}
+
 // Scheduled observes one iteration of an existing timer or event-driven loop.
 func Scheduled(ctx context.Context, name string, interval time.Duration, work func(context.Context)) {
 	RunWithRecover(name, func() {
