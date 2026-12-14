@@ -484,3 +484,30 @@ func floatNotClose(a, b float64) bool {
 	}
 	return d > 1e-9
 }
+
+func TestWindowDrilldown(t *testing.T) {
+	d := openTestDB(t)
+	defer d.Close()
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.Local).UnixMilli()
+	insertSession(t, d, "s", "Test title", "/repo", base, base)
+	for i, id := range []string{"early", "long", "late", "outside"} {
+		at := base + int64(i)*10000
+		insertMessage(t, d, id, "s", at, map[string]any{"role": "assistant", "modelID": "one", "providerID": "p", "agent": "a", "cost": 1, "tokens": map[string]any{"input": 10, "output": 2}, "time": map[string]any{"created": at, "completed": at + int64(4-i)*100}})
+	}
+	reader := storedFixture(t, d)
+	opts := MetricsDashboardOptions{IncludeRetries: true, Since: base + 10000, Until: base + 30000, Slowest: true, RequestLimit: 1, Search: "TITLE"}
+	for group, want := range map[string]string{"agent": "a", "model": "p/one", "provider": "p", "project": "/repo"} {
+		opts.Group = group
+		m, err := reader.GetMetricsPerformance(t.Context(), opts)
+		if err != nil || len(m.Breakdown) != 1 || m.Breakdown[0].Name != want || m.Breakdown[0].Tokens != 24 || m.Breakdown[0].Effective != 2 || m.Summary.P95DurationMs != 300 || m.RetryEvents == nil || *m.RetryEvents != 0 {
+			t.Fatalf("%+v %v", m, err)
+		}
+	}
+	for q, count := range map[string]int{"TITLE": 2, "long": 1, "no-match": 0, "": 2} {
+		opts.Search = q
+		l, err := reader.GetMetricsLog(t.Context(), opts, MetricsLogRequests)
+		if err != nil || l.Total != count || count > 0 && (len(l.Requests) != 1 || l.Requests[0].ID != "long") {
+			t.Fatalf("%+v %v", l, err)
+		}
+	}
+}

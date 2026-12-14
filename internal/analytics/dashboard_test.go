@@ -17,6 +17,21 @@ import (
 	"github.com/ocman/ocman/internal/pricing"
 )
 
+func TestAnalyticsDateWindow(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/?days=7&from=2024-02-29&to=2024-02-29&group=agent&order=duration&search=repo", nil)
+	opts := metricsOptions(r)
+	start := time.Date(2024, 2, 29, 0, 0, 0, 0, time.Local)
+	if opts.Since != start.UnixMilli() || opts.Until != start.AddDate(0, 0, 1).UnixMilli() || opts.Days != 0 || !opts.Slowest || opts.Group != "agent" || opts.Search != "repo" {
+		t.Fatalf("window options: %+v", opts)
+	}
+	for _, query := range []string{"from=invalid", "to=2026-01-01", "from=2026-01-02&to=2026-01-01"} {
+		from, to := elapsedWindow(httptest.NewRequest(http.MethodGet, "/?"+query, nil))
+		if from != to || to == 0 {
+			t.Errorf("invalid %q must select an empty window, got %d..%d", query, from, to)
+		}
+	}
+}
+
 // The usage views pass model/dir/day filters straight through; assert
 // they stay 200 with an empty database rather than pinning SQL shapes.
 func TestUsageRoutesFilterParams(t *testing.T) {

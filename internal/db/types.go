@@ -216,6 +216,8 @@ type MetricsDashboard struct {
 
 // MetricsPerformance is the chart and summary portion of MetricsDashboard.
 type MetricsPerformance struct {
+	RetryEvents               *int               `json:"retryEvents,omitempty"`
+	Breakdown                 []SpendPoint       `json:"breakdown,omitempty"`
 	AvailableAgents           []string           `json:"availableAgents"`
 	AvailableModels           []string           `json:"availableModels"`
 	Summary                   MetricsSummary     `json:"summary"`
@@ -322,8 +324,11 @@ type SessionDefaults struct {
 
 // HourlyActivity holds activity counts per hour of day.
 type HourlyActivity struct {
-	Hour     int `json:"hour"`
-	Sessions int `json:"sessions"`
+	Interactive int `json:"interactive"`
+	Routines    int `json:"routines"`
+	Subagents   int `json:"subagents"`
+	Hour        int `json:"hour"`
+	Sessions    int `json:"sessions"`
 }
 
 // LLMMessageRow is a lightweight projection of an assistant message used by

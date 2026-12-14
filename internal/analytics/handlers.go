@@ -3,7 +3,6 @@ package analytics
 import (
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/httpx"
@@ -16,7 +15,8 @@ func (m *Module) handleSessionConcurrency(w http.ResponseWriter, r *http.Request
 	if !m.requireAnalytics(w, r) {
 		return
 	}
-	data, err := m.analyticsReader(r.Context()).GetSessionConcurrency(r.Context(), sinceParam(r), time.Now().UnixMilli(), dirParam(r))
+	since, until := elapsedWindow(r)
+	data, err := m.analyticsReader(r.Context()).GetSessionConcurrency(r.Context(), since, until, dirParam(r))
 	if err != nil {
 		httpx.ServerError(w, "fetching session concurrency", err)
 		return
@@ -28,7 +28,7 @@ func (m *Module) handleAgentRunHours(w http.ResponseWriter, r *http.Request) {
 	if !m.requireAnalytics(w, r) {
 		return
 	}
-	since, until := sinceParam(r), time.Now().UnixMilli()
+	since, until := elapsedWindow(r)
 	waits := make(map[string][]db.RunInterval)
 	if m.deps.Store != nil {
 		observed, err := m.deps.Store.AgentUserWaits(r.Context(), string(opencode.PlatformID), since, until)

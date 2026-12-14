@@ -1,0 +1,149 @@
+import { readFile } from 'node:fs/promises';
+import { test, expect } from './fixtures';
+
+test('exports every filtered request, including rows beyond the first page', async ({mockedPage:page})=>{
+  await page.route('/api/metric-logs*',route=>{
+    const params=new URL(route.request().url()).searchParams;
+    const all=params.get('limit')==='-1' && params.get('search')==='atlas' && params.get('machineId')==='lab';
+    return route.fulfill({json:{total:23,requests:Array.from({length:all?23:20},(_,i)=>({id:`req-${i}`,model:'atlas',sessionId:'s',timeCreated:1700000000000,effectiveCost:1}))}});
+  });
+  await page.goto('/analytics/logs?log=request&search=atlas&machineId=lab');
+  const pending=page.waitForEvent('download');
+  await page.getByRole('button',{name:'Export all CSV'}).click();
+  const file=await pending;
+  expect(await readFile(await file.path(),'utf8')).toContain('req-22');
+});
+
+test('instance diagnostics live under application health',async ({mockedPage:page},info)=>{
+  await page.route('/api/analytics/overview*',route=>route.fulfill({json:{inventoryScope:'local',totalSessions:15,subagentSessions:2,totalProjects:3,totalRoutines:1,routineRunsByStatus:{done:4}}}));
+  await page.route('/api/analytics/database-sizes*',route=>route.fulfill({json:[1,2,3].map(i=>({database:'state',label:'State',sampledAt:Date.UTC(2026,1,i),sizeBytes:i*1048576}))}));
+  await page.route('/api/analytics/ui-usage*',route=>route.fulfill({json:[]}));
+  await page.goto('/settings?tab=system');
+  await page.getByText(/Instance health · storage/).click();
+  const heading=page.getByText('Database Size (log scale)');
+  await expect(heading).toBeVisible();
+  await heading.scrollIntoViewIfNeeded();
+  if(process.env.ANALYTICS_CAPTURE) await page.screenshot({path:info.outputPath('health.png')});
+});
+
+for (const width of [1440, 390]) {
+  test(`Analytics day to originating session at ${width}px`, async ({ mockedPage: page }, info) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 980 });
+    await page.clock.setFixedTime(new Date('2026-09-10T12:00:00Z'));
+    await page.route('/api/metrics/performance*', (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      const start = Date.parse(params.get('from')!);
+      let cost = 0;
+      const points = Array.from({ length: 1 + (Date.parse(params.get('to')!) - start) / 86400000 }, (_, i) => {
+        const label = new Date(start + i * 86400000).toISOString().slice(0, 10);
+        const count = label === '2026-09-07' ? 90 : 10 + ((i * 7) % 17);
+        cost += count * 0.1;
+        return {
+          label,
+          count,
+          inputTokens: count * 500,
+          outputTokens: count * 200,
+          p95DurationMs: 5000,
+          cumulativeEffectiveCost: cost,
+        };
+      });
+      const breakdown = points.flatMap((p) =>
+        ['acme/atlas', 'acme/echo'].map((name, i) => ({
+          name,
+          date: p.label,
+          requests: i ? 5 : p.count - 5,
+          tokens: (i ? 5 : p.count - 5) * 700,
+          effective: i ? 0.5 : (p.count - 5) * 0.1,
+          reported: i ? 0.5 : 0,
+          savings: 0.02,
+        })),
+      );
+      return route.fulfill({
+        json: {
+          summary: {
+            totalEffectiveCost: cost,
+            requests: Math.round(cost * 10),
+            totalTokens: Math.round(cost * 7000),
+            p95DurationMs: 5000,
+          },
+          series: points,
+          breakdown,
+          availableAgents: ['build'],
+          availableModels: ['acme/atlas', 'acme/echo'],
+        },
+      });
+    });
+    await page.route('/api/metric-logs*', (route) =>
+      route.fulfill({
+        json: {
+          total: 1,
+          requests: [
+            {
+              id: 'req-1',
+              sessionId: 'session-1',
+              timeCreated: Date.UTC(2026, 8, 7, 10),
+              agent: 'build',
+              model: 'acme/atlas',
+              cost: 0,
+              calcCost: 0.1,
+              effectiveCost: 0.1,
+              inputTokens: 500,
+              outputTokens: 200,
+              cacheReadTokens: 100,
+              cacheWriteTokens: 0,
+              stopReason: 'end_turn',
+              durationMs: 5000,
+              tokensPerSecond: 40,
+            },
+          ],
+        },
+      }),
+    );
+    async function check(view: string) {
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            Array.from(document.querySelectorAll('.analytics-view *'))
+              .filter((el) => getComputedStyle(el).borderRadius !== '0px')
+              .map((el) => el.className),
+          ),
+        )
+        .toEqual([]);
+      if (process.env.ANALYTICS_CAPTURE)
+        await page.screenshot({ path: info.outputPath(`${view}-${width}.png`), animations: 'disabled' });
+    }
+    await page.goto('/analytics/overview?days=7&machine=lab&scope=demo');
+    await expect(page.getByText('Largest cost changes · by model')).toBeVisible();
+    await check('overview');
+    await page.getByLabel('Inspect day').selectOption('2026-09-07');
+    const model = page.getByRole('link', { name: 'acme/atlas', exact: true });
+    await expect(model).toBeVisible();
+    await check('models');
+    await model.click();
+    await page.getByRole('button', { name: 'acme/atlas', exact: true }).click();
+    await page.reload();
+    const open = page.getByRole('link', { name: /Open originating session/ });
+    await expect(open).toHaveAttribute('href', '/session/session-1');
+    await expect(page.getByText('Estimated', { exact: true }).first()).toBeVisible();
+    await check('logs');
+    const params = new URL(page.url()).searchParams;
+    for (const [key, value] of Object.entries({
+      machine: 'lab',
+      scope: 'demo',
+      from: '2026-09-07',
+      to: '2026-09-07',
+      model: 'acme/atlas',
+      request: 'req-1',
+    }))
+      expect(params.get(key)).toBe(value);
+    await open.click();
+    await expect(page).toHaveURL(/\/session\/session-1/);
+    await page.goBack();
+    await expect(open).toBeVisible();
+    await page.goBack();
+    await expect(open).toHaveCount(0);
+    await page.goBack();
+    await expect(model).toBeVisible();
+  });
+}

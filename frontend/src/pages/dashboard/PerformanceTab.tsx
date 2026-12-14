@@ -1,29 +1,66 @@
-import { useState } from 'react';
-import { renderModel } from '../../lib/format';
-import { useMetrics } from '../../lib/queries';
-import { ModelLogo } from '../../components/ModelLogo';
+import { Link } from 'react-router-dom';
+import { useAnalyticsView } from './analyticsView';
+import { useMetrics, useMetricLogs } from '../../lib/queries';
 import { InlineAlert } from '../../components/InlineAlert';
 import { AnalyticsFilters } from './AnalyticsFilters';
-import { useDashboard } from './context';
+
 import { ChartSkeletons } from './shared';
 import { PerformanceCharts, PerformanceSummaryCards } from './StatsLogTables';
 
 export function PerformanceTab() {
-  const { dirScope } = useDashboard();
-  const [agent, setAgent] = useState('');
-  const [model, setModel] = useState('');
-  const [days, setDays] = useState(30);
-  const metricsQ = useMetrics({ agent: agent || undefined, model: model || undefined, days, dir: dirScope || undefined });
+  const v = useAnalyticsView();
+  const metricsQ = useMetrics({ ...v.query, retries: 1 });
+  const previous = useMetrics({ ...v.query, ...v.previous }, { enabled: !!v.previous });
+  const before = v.previous && previous.data?.summary;
   const metrics = metricsQ.data;
-  const agentOptions = [{ value: '', label: 'All agents' }, ...(metrics?.availableAgents ?? []).map((value) => ({ value, label: value }))];
-  const modelOptions = [{ value: '', label: 'All models' }, ...(metrics?.availableModels ?? []).map((value) => ({ value, label: renderModel(value), icon: <ModelLogo model={value} /> }))];
-
+  const slow = useMetricLogs({ ...v.query, kind: 'request', order: 'duration', limit: 5 });
   return (
     <div>
-      <AnalyticsFilters days={days} onDaysChange={setDays} agent={agent} onAgentChange={setAgent} agentOptions={agentOptions} model={model} onModelChange={setModel} modelOptions={modelOptions} />
+      <AnalyticsFilters {...v.filters(metrics)} compare />
+      {before && (
+        <p className="analytics-scope-note">
+          Previous period · P95 {before.p95DurationMs || '—'} ms · {before.avgTokensPerSec?.toFixed(1) || '—'} tokens/s
+          · {before.errorRequests} errors
+        </p>
+      )}
+      {v.previous && previous.error && <InlineAlert>Comparison unavailable</InlineAlert>}
       {metricsQ.error instanceof Error && <InlineAlert>{metricsQ.error.message}</InlineAlert>}
-      {metricsQ.isLoading && !metrics && <ChartSkeletons labels={['Loading waiting time', 'Loading throughput', 'Loading request latency', 'Loading error rate', 'Loading cache efficiency', 'Loading stop reasons']} />}
-      {metrics && <><PerformanceSummaryCards metrics={metrics} /><PerformanceCharts metrics={metrics} /></>}
+      {metricsQ.isLoading && !metrics && (
+        <ChartSkeletons
+          labels={[
+            'Loading waiting time',
+            'Loading throughput',
+            'Loading request latency',
+            'Loading error rate',
+            'Loading cache efficiency',
+            'Loading stop reasons',
+          ]}
+        />
+      )}
+      {metrics && (
+        <>
+          <PerformanceSummaryCards metrics={metrics} />
+          <h3>Slowest requests</h3>
+          {slow.error && <InlineAlert>{slow.error.message}</InlineAlert>}
+          {slow.data?.requests?.map((r) => (
+            <Link
+              className="an-rank"
+              key={JSON.stringify([r.sessionId, r.id])}
+              to={v.link('logs', { log: 'request', search: r.id, sid: r.sessionId, request: r.id })}
+            >
+              <span>
+                {r.model} · {r.id}
+              </span>
+              {r.durationMs} ms →
+            </Link>
+          ))}
+          <p className="analytics-scope-note">
+            {metrics.retryEvents ? `${metrics.retryEvents} recorded retry events` : 'No retry events recorded'} · Only
+            retained retry markers count; some providers omit them.
+          </p>
+          <PerformanceCharts metrics={metrics} />
+        </>
+      )}
     </div>
   );
 }

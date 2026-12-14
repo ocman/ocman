@@ -1,113 +1,170 @@
-import { useState } from 'react';
+import { Outlook } from './Outlook';
+import { Link, useNavigate } from 'react-router-dom';
+import { Button, SelectField } from '../../components/Control';
+import { useAnalyticsView, shift, download } from './analyticsView';
+import { money, compareRows } from './spend';
 import './chartSetup';
-import { Bar, Line } from 'react-chartjs-2';
-import { EmptyState } from '../../components/EmptyState';
+import { Line } from 'react-chartjs-2';
 import { InlineAlert } from '../../components/InlineAlert';
-import type { DatabaseSizeSample } from '../../lib/api';
-import { BAR_OPTIONS_STACKED, CHART_COLORS, LINE_OPTIONS_DATABASE_SIZE } from '../../lib/chartConfig';
-import { formatCount, formatNumber } from '../../lib/format';
-import { useAnalyticsOverview, useDatabaseSizes, useMetrics } from '../../lib/queries';
+import { LINE_INTERACTION, CHART_COLORS } from '../../lib/chartConfig';
+import { formatNumber } from '../../lib/format';
+import { useMetrics } from '../../lib/queries';
 import { AnalyticsFilters } from './AnalyticsFilters';
-import { useDashboard } from './context';
-import { ChartCard, ChartSkeleton, ChartSkeletons, MetricCardsSkeleton } from './shared';
-import { KpiStrip } from './KpiStrip';
-import { MetricsSummaryCards } from './StatsLogTables';
-import { useBetaFeatures } from '../../lib/betaFeatures';
 
-const formatDatabaseSizeTime = (timestamp: number) => new Date(timestamp).toLocaleString('en-US', {
-  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
-});
+import { ChartCard, ChartSkeleton, MetricCardsSkeleton } from './shared';
 
-function DatabaseSizeChart({ samples, isLoading }: { samples?: DatabaseSizeSample[]; isLoading: boolean }) {
-  const timestamps = [...new Set(samples?.map((sample) => sample.sampledAt) ?? [])].sort((a, b) => a - b);
-  const sizeByKey = new Map(samples?.map((sample) => [`${sample.database}:${sample.sampledAt}`, sample.sizeBytes / 1024 / 1024]) ?? []);
-  const labels = new Map(samples?.map((sample) => [sample.database, sample.label]) ?? []);
-  const series = [...labels.keys()].sort((a, b) => labels.get(a)!.localeCompare(labels.get(b)!) || a.localeCompare(b));
-  return <>
-    <div className="metrics-chart-grid">
-      {isLoading && !samples ? <ChartSkeleton label="Loading database sizes" /> : (
-        <ChartCard title="Database Size (log scale)">
-          {timestamps.length ? <Line data={{
-            labels: timestamps.map(formatDatabaseSizeTime),
-            datasets: series.map((name, index) => ({
-              label: `${labels.get(name)} (MiB)`,
-              data: timestamps.map((timestamp) => sizeByKey.get(`${name}:${timestamp}`) ?? null),
-              borderColor: CHART_COLORS[index % CHART_COLORS.length],
-              backgroundColor: `${CHART_COLORS[index % CHART_COLORS.length]}26`,
-              tension: 0.25, pointRadius: 1,
-            })),
-          }} options={LINE_OPTIONS_DATABASE_SIZE} /> : <EmptyState>No database size samples yet.</EmptyState>}
-        </ChartCard>
-      )}
-    </div>
-    <div className="analytics-scope-note">Database sizes cover this local instance and are not project-scoped.</div>
-  </>;
-}
-
+const metrics = ['Effective cost', 'Requests', 'Tokens', 'P95 duration'];
+const display = (n: number, i: number) =>
+  i === 0 ? money(n) : i === 3 ? (n ? `${(n / 1000).toFixed(2)} s` : '—') : formatNumber(n);
 export function OverviewTab() {
-  const factoryEnabled = useBetaFeatures((s) => s.factory);
-  const { dirScope } = useDashboard();
-  const [days, setDays] = useState(30);
-  const metricsQ = useMetrics({ days: days || undefined, dir: dirScope || undefined });
-  const overviewQ = useAnalyticsOverview();
-  const databaseSizesQ = useDatabaseSizes({ days: days || undefined });
-  const metrics = metricsQ.data;
-  const overview = overviewQ.data;
-  const total = (counts: Record<string, number>) => Object.values(counts).reduce((sum, count) => sum + count, 0);
-  const breakdown = (counts: Record<string, number>) => Object.entries(counts).map(([status, count]) => `${status}: ${count}`).join(' / ');
-
+  const v = useAnalyticsView();
+  const navigate = useNavigate();
+  const q = useMetrics({ ...v.query, group: 'model' });
+  const previous = useMetrics({ ...v.query, ...v.previous, group: 'model' }, { enabled: !!v.previous });
+  const m = q.data;
+  const prior = v.previous ? previous.data : undefined;
+  const selected = Math.max(0, metrics.indexOf(v.params.get('metric') ?? ''));
+  const rows = compareRows(m?.breakdown ?? [], prior ? (prior.breakdown ?? []) : undefined).sort(
+    (a, b) => Math.abs(b.change ?? b.effective) - Math.abs(a.change ?? a.effective),
+  );
+  const days = v.range
+    ? Array.from({ length: v.days }, (_, i) => shift(v.range!.from, i))
+    : (m?.series.map((p) => p.label) ?? []);
+  const summary = (data: typeof m) =>
+    data
+      ? [data.summary.totalEffectiveCost, data.summary.requests, data.summary.totalTokens, data.summary.p95DurationMs]
+      : [];
+  function daily(data: typeof m, start?: string) {
+    const values = new Map(
+      data?.series.map((p, i) => [
+        p.label,
+        [
+          p.cumulativeEffectiveCost - (data?.series[i - 1]?.cumulativeEffectiveCost ?? 0),
+          p.count,
+          p.inputTokens + p.outputTokens,
+          p.p95DurationMs / 1000,
+        ][selected],
+      ]),
+    );
+    return days.map((date, i) => {
+      const n = values.get(start ? shift(start, i) : date);
+      return selected === 3 ? n || null : (n ?? 0);
+    });
+  }
+  const current = daily(m);
+  const rank = [0, 3, 6, 10].find((n) => String(n) === v.params.get('rank')) ?? 6;
+  const recorded = new Map(
+    m?.series.map((p, i) => [p.label, p.cumulativeEffectiveCost - (m?.series[i - 1]?.cumulativeEffectiveCost ?? 0)]),
+  );
+  const drill = (date: string) => navigate(v.link('models', { from: date, to: date, group: 'model' }));
   return (
-    <div>
-      <section aria-labelledby="inventory-heading">
-        <h2 id="inventory-heading" className="analytics-section-heading">All-time inventory</h2>
-        {overviewQ.error instanceof Error && <InlineAlert>{overviewQ.error.message}</InlineAlert>}
-        {overviewQ.isLoading && !overview && <MetricCardsSkeleton cards={factoryEnabled ? 7 : 4} label="Loading inventory" />}
-        {overview && (
-          <>
-          <div className="analytics-scope-note">Inventory totals are scoped to this {overview.inventoryScope} ocman instance.</div>
-          <KpiStrip label="Inventory" items={[
-            { label: 'Sessions', value: formatNumber(overview.totalSessions - overview.subagentSessions), detail: `All time, incl. archived · excl. ${formatCount(overview.subagentSessions, 'subagent session')}` },
-            { label: 'Projects', value: formatNumber(overview.totalProjects) },
-            { label: 'Routines', value: formatNumber(overview.totalRoutines) },
-            { label: 'Routine runs', value: formatNumber(total(overview.routineRunsByStatus)), detail: breakdown(overview.routineRunsByStatus) || undefined },
-            ...(factoryEnabled ? [
-              { label: 'Factory epics', value: formatNumber(total(overview.factoryEpicsByStatus)), detail: breakdown(overview.factoryEpicsByStatus) || undefined },
-              { label: 'Factory issues', value: formatNumber(total(overview.factoryIssuesByStatus)), detail: breakdown(overview.factoryIssuesByStatus) || undefined },
-              { label: 'Factory attempts', value: formatNumber(total(overview.factoryAttemptsByPhase)), detail: breakdown(overview.factoryAttemptsByTerminalOutcome) || undefined },
-            ] : []),
-          ]} />
-          </>
-        )}
-      </section>
-      <section aria-labelledby="activity-heading">
-        <h2 id="activity-heading" className="analytics-section-heading">Request activity</h2>
-        <AnalyticsFilters days={days} onDaysChange={setDays} />
-        {metricsQ.error instanceof Error && <InlineAlert>{metricsQ.error.message}</InlineAlert>}
-        {metricsQ.isLoading && !metrics && <>
-          <MetricCardsSkeleton cards={8} label="Loading request summary" />
-          <ChartSkeletons labels={['Loading token usage']} />
-        </>}
-        {metrics && (
-          <>
-            <MetricsSummaryCards metrics={metrics} />
-            <div className="metrics-chart-grid">
-              <ChartCard title="Token Usage">
-                <Bar data={{
-                  labels: metrics.series.map((point) => point.label),
-                  datasets: [
-                    { label: 'Input', data: metrics.series.map((point) => point.inputTokens), backgroundColor: 'rgba(137, 180, 250, 0.72)', stack: 'tokens' },
-                    { label: 'Cache Read', data: metrics.series.map((point) => point.cacheReadTokens), backgroundColor: 'rgba(148, 226, 213, 0.72)', stack: 'tokens' },
-                    { label: 'Output', data: metrics.series.map((point) => point.outputTokens), backgroundColor: 'rgba(166, 227, 161, 0.72)', stack: 'tokens' },
-                  ],
-                }} options={BAR_OPTIONS_STACKED} />
-              </ChartCard>
-            </div>
-          </>
-        )}
-        {databaseSizesQ.error instanceof Error && <InlineAlert>{databaseSizesQ.error.message}</InlineAlert>}
-        <DatabaseSizeChart samples={databaseSizesQ.data} isLoading={databaseSizesQ.isLoading} />
-      </section>
-    </div>
+    <>
+      <AnalyticsFilters {...v.filters(m)} compare />
+      {q.error && <InlineAlert onRetry={() => void q.refetch()}>{q.error.message}</InlineAlert>}
+      {v.previous && previous.error && <InlineAlert>Comparison unavailable</InlineAlert>}
+      {q.isLoading && (
+        <>
+          <MetricCardsSkeleton cards={4} label="Loading request summary" />
+          <ChartSkeleton label="Loading daily activity" />
+        </>
+      )}
+      {m && (
+        <>
+          <div className="an-kpis">
+            {summary(m).map((value, i) => {
+              const before = summary(prior)[i];
+              return (
+                <Button key={i} aria-pressed={selected === i} onClick={() => v.update({ metric: metrics[i] })}>
+                  <span>{metrics[i]}</span>
+                  <strong>{display(value, i)}</strong>
+                  <small>
+                    {before == null || (i === 3 && !value)
+                      ? '—'
+                      : before
+                        ? `${value > before ? '+' : ''}${((value / before - 1) * 100).toFixed(1)}%`
+                        : i === 3
+                          ? '—'
+                          : value
+                            ? 'New'
+                            : 'No change'}
+                  </small>
+                </Button>
+              );
+            })}
+          </div>
+          {m.summary.requests === 0 && <p>No requests in this selection.</p>}
+          <ChartCard title={`Daily ${metrics[selected].toLowerCase()}${selected === 3 ? ' (seconds)' : ''}`}>
+            <Line
+              data={{
+                labels: days,
+                datasets: [
+                  {
+                    label: 'Current',
+                    data: current,
+                    borderColor: CHART_COLORS[0],
+                    backgroundColor: CHART_COLORS[0],
+                    pointRadius: 2,
+                  },
+                  ...(prior
+                    ? [
+                        {
+                          label: `Previous · ${v.previous?.from} – ${v.previous?.to}`,
+                          data: daily(prior, v.previous?.from),
+                          borderColor: CHART_COLORS[2],
+                          borderDash: [5, 4],
+                          pointRadius: 0,
+                        },
+                      ]
+                    : []),
+                ],
+              }}
+              options={{
+                maintainAspectRatio: false,
+                interaction: LINE_INTERACTION,
+                scales: { y: { beginAtZero: true } },
+                onClick: (_, items) => {
+                  if (items.length) drill(days[items[0].index]);
+                },
+              }}
+            />
+          </ChartCard>
+          <div className="an-actions">
+            <SelectField aria-label="Inspect day" value="" onChange={(e) => drill(e.target.value)}>
+              <option disabled value="">
+                Inspect day…
+              </option>
+              {days.map((date) => (
+                <option key={date}>{date}</option>
+              ))}
+            </SelectField>
+            <Button
+              size="small"
+              onClick={() => download(days.map((date, i) => ({ date, [metrics[selected]]: current[i] })))}
+            >
+              Export CSV
+            </Button>
+          </div>
+          <Outlook
+            days={days}
+            costs={days.map((day) => recorded.get(day) ?? null)}
+            total={m.summary.totalEffectiveCost}
+          />
+          {rank > 0 && <h3>{prior ? 'Largest cost changes' : 'Top spend'} · by model</h3>}
+          {rows.slice(0, rank).map((row) => (
+            <Link className="an-rank" key={row.name} to={v.link('models', { model: row.name, group: 'model' })}>
+              <span>{row.name || 'Unknown'}</span>
+              <strong>{money(row.effective)}</strong>
+              {row.change != null && (
+                <span>
+                  {row.change > 0 ? '+' : ''}
+                  {money(row.change)}
+                </span>
+              )}{' '}
+              →
+            </Link>
+          ))}
+        </>
+      )}
+    </>
   );
 }
-import './OverviewTab.css';

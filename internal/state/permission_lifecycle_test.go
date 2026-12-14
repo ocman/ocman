@@ -40,6 +40,10 @@ func TestPermissionApprovalStatsLifecycleUpdatesAndFilters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bounded, err := db.PermissionApprovalWindow(ctx, day1, day2, "/repo")
+	if err != nil || bounded.EligibleRequests != 2 || stats.UserDenied != 1 || stats.RepeatRequests != 1 {
+		t.Fatalf("bounded=%+v all=%+v err=%v", bounded, stats, err)
+	}
 	if stats.EligibleRequests != 7 || stats.AutoApprovedCount != 2 || stats.JudgmentRequests != 3 || stats.ManualPreemptions != 1 {
 		t.Fatalf("counts = %+v", stats)
 	}

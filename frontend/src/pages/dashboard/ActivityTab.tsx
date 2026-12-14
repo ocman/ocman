@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useAnalyticsView } from './analyticsView';
 import './chartSetup';
 import './ActivityTab.css';
 import { InlineAlert } from '../../components/InlineAlert';
@@ -13,58 +14,167 @@ import { RunTimeCharts } from './RunTimeCharts';
 
 export function ActivityTab() {
   const { dirScope } = useDashboard();
-  const [days, setDays] = useState(30);
+  const v = useAnalyticsView();
+  const days = v.days;
   const dir = dirScope || undefined;
-  const params = { days: days || undefined, dir };
+  const params = { days: days || undefined, dir, ...v.range };
   const activityQ = useActivity({ days: 365, dir });
-  const dailyQ = useActivity(params);
+  const dailyQ = useActivity({ days: 365, dir, model: undefined });
   const hourlyQ = useHourly(params);
   const concurrencyQ = useSessionConcurrency(params);
-  const daily = dailyQ.data?.slice(-days);
+  const daily = dailyQ.data?.filter((d) => !v.range || (d.date >= v.range.from && d.date <= v.range.to));
+  const prior = v.previous && dailyQ.data?.filter((d) => d.date >= v.previous!.from && d.date <= v.previous!.to);
   const errors = queryErrors(activityQ.error, dailyQ.error, hourlyQ.error, concurrencyQ.error);
 
   return (
     <div>
-      <AnalyticsFilters days={days} onDaysChange={setDays} />
-      <RunTimeCharts days={days} dir={dir} />
-      {errors.map((error) => <InlineAlert key={error.message}>{error.message}</InlineAlert>)}
+      <AnalyticsFilters compare view={v.filters().view} days={days} onDaysChange={v.filters().onDaysChange} />
+      <p className="analytics-scope-note">
+        Daily messages and heatmap cover retained history up to one year. Other includes external and unattributed
+        starts.
+      </p>
+      {prior && (
+        <p className="analytics-scope-note">
+          {prior.length === days
+            ? `Previous period · ${prior.reduce((sum, d) => sum + d.sessions, 0)} main sessions · ${prior.reduce((sum, d) => sum + d.messages, 0)} assistant turns`
+            : 'Previous period outside retained daily history'}
+        </p>
+      )}
+      <RunTimeCharts range={v.range} days={days} dir={dir} />
+      {errors.map((error) => (
+        <InlineAlert key={error.message}>{error.message}</InlineAlert>
+      ))}
       {activityQ.isLoading && !activityQ.data && <ChartSkeletons labels={['Loading activity heatmap']} />}
       {(activityQ.data?.length ?? 0) > 0 && <HeatmapChart activity={activityQ.data ?? []} />}
       <ChartSlot isLoading={concurrencyQ.isLoading} label="Loading parallel sessions">
         <ParallelSessionsChart data={concurrencyQ.data} />
       </ChartSlot>
       <div className="analytics-chart-pair">
-        <ChartSlot isLoading={dailyQ.isLoading} label="Loading daily messages"><ChartCard title="Daily Messages">
-            <Bar data={{ labels: daily?.map((day) => day.date.slice(5)) ?? [], datasets: [
-              { label: 'User Prompts', data: daily?.map((day) => day.userMessages) ?? [], backgroundColor: 'rgba(166, 227, 161, 0.6)', borderRadius: 2 },
-              { label: 'Assistant Turns', data: daily?.map((day) => day.messages) ?? [], backgroundColor: 'rgba(137, 180, 250, 0.6)', borderRadius: 2 },
-            ] }} options={BAR_OPTIONS_SESSIONS} />
-          </ChartCard></ChartSlot>
-        <ChartSlot isLoading={hourlyQ.isLoading} label="Loading sessions by hour"><ChartCard title="Sessions by Hour of Day">
-            <Bar data={{ labels: hourlyQ.data?.map((hour) => `${hour.hour}:00`) ?? [], datasets: [{ label: 'Sessions', data: hourlyQ.data?.map((hour) => hour.sessions) ?? [], backgroundColor: 'rgba(166, 227, 161, 0.6)', borderRadius: 2 }] }} options={BAR_OPTIONS_HOURLY} />
-          </ChartCard></ChartSlot>
+        <ChartSlot isLoading={dailyQ.isLoading} label="Loading daily messages">
+          <ChartCard title="Daily Messages">
+            <Bar
+              data={{
+                labels: daily?.map((day) => day.date.slice(5)) ?? [],
+                datasets: [
+                  {
+                    label: 'User Prompts',
+                    data: daily?.map((day) => day.userMessages) ?? [],
+                    backgroundColor: 'rgba(166, 227, 161, 0.6)',
+                    borderRadius: 0,
+                  },
+                  {
+                    label: 'Assistant Turns',
+                    data: daily?.map((day) => day.messages) ?? [],
+                    backgroundColor: 'rgba(137, 180, 250, 0.6)',
+                    borderRadius: 0,
+                  },
+                ],
+              }}
+              options={BAR_OPTIONS_SESSIONS}
+            />
+          </ChartCard>
+        </ChartSlot>
+        <ChartSlot isLoading={hourlyQ.isLoading} label="Loading sessions by hour">
+          <ChartCard title="Sessions by Hour of Day">
+            <Bar
+              data={{
+                labels: hourlyQ.data?.map((hour) => `${hour.hour}:00`) ?? [],
+                datasets: hourlyQ.data?.every((h) => h.subagents != null)
+                  ? [
+                      {
+                        label: 'Interactive',
+                        data: hourlyQ.data.map((h) => h.interactive ?? 0),
+                        backgroundColor: CHART_COLORS[0],
+                      },
+                      {
+                        label: 'Routines',
+                        data: hourlyQ.data.map((h) => h.routines ?? 0),
+                        backgroundColor: CHART_COLORS[2],
+                      },
+                      {
+                        label: 'Other',
+                        data: hourlyQ.data.map(
+                          (h) => h.sessions - h.subagents! - (h.interactive ?? 0) - (h.routines ?? 0),
+                        ),
+                        backgroundColor: CHART_COLORS[3],
+                      },
+                      {
+                        label: 'Subagents',
+                        data: hourlyQ.data.map((h) => h.subagents!),
+                        backgroundColor: CHART_COLORS[1],
+                      },
+                    ]
+                  : [
+                      {
+                        label: 'Sessions',
+                        data: hourlyQ.data?.map((h) => h.sessions) ?? [],
+                        backgroundColor: CHART_COLORS[0],
+                      },
+                    ],
+              }}
+              options={BAR_OPTIONS_HOURLY}
+            />
+          </ChartCard>
+        </ChartSlot>
       </div>
     </div>
   );
 }
 
 function ParallelSessionsChart({ data }: { data?: SessionConcurrency }) {
-  return <>
-    <ChartCard title="Active Parallel Sessions">
-      <Line aria-label="Peak active parallel sessions over time" role="img" data={{
-        datasets: [{ label: 'Peak simultaneous sessions', data: data?.series.map((point) => ({ x: point.timestamp, y: point.sessions })) ?? [], borderColor: CHART_COLORS[0], pointRadius: data?.series.length === 1 ? 3 : 0, stepped: true }],
-      }} options={{
-        ...BAR_OPTIONS_HOURLY,
-        interaction: LINE_INTERACTION,
-        scales: {
-          x: { type: 'linear', grid: { display: false }, ticks: { maxTicksLimit: 10, callback: (value) => new Date(Number(value)).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit' }) } },
-          y: { beginAtZero: true, ticks: { precision: 0 } },
-        },
-        plugins: { legend: { display: false }, tooltip: { callbacks: { title: (items) => items.length ? new Date(Number(items[0].parsed.x)).toLocaleString() : '' } } },
-      }} />
-    </ChartCard>
-    <p className="analytics-scope-note">Peak per {data?.bucketMs ? data.bucketMs / 3_600_000 : 1}-hour bucket, reconstructed from completed assistant timings on this machine. Includes tools and subagents; excludes idle gaps and unfinished messages.</p>
-  </>;
+  return (
+    <>
+      <ChartCard title="Active Parallel Sessions">
+        <Line
+          aria-label="Peak active parallel sessions over time"
+          role="img"
+          data={{
+            datasets: [
+              {
+                label: 'Peak simultaneous sessions',
+                data: data?.series.map((point) => ({ x: point.timestamp, y: point.sessions })) ?? [],
+                borderColor: CHART_COLORS[0],
+                pointRadius: data?.series.length === 1 ? 3 : 0,
+                stepped: true,
+              },
+            ],
+          }}
+          options={{
+            ...BAR_OPTIONS_HOURLY,
+            interaction: LINE_INTERACTION,
+            scales: {
+              x: {
+                type: 'linear',
+                grid: { display: false },
+                ticks: {
+                  maxTicksLimit: 10,
+                  callback: (value) =>
+                    new Date(Number(value)).toLocaleString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: '2-digit',
+                    }),
+                },
+              },
+              y: { beginAtZero: true, ticks: { precision: 0 } },
+            },
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  title: (items) => (items.length ? new Date(Number(items[0].parsed.x)).toLocaleString() : ''),
+                },
+              },
+            },
+          }}
+        />
+      </ChartCard>
+      <p className="analytics-scope-note">
+        Peak per {data?.bucketMs ? data.bucketMs / 3_600_000 : 1}-hour bucket, reconstructed from completed assistant
+        timings on this machine. Includes tools and subagents; excludes idle gaps and unfinished messages.
+      </p>
+    </>
+  );
 }
 
 function queryErrors(...errors: unknown[]) {
@@ -83,7 +193,10 @@ function HeatmapChart({ activity }: { activity: ActivityDay[] }) {
   let week: (ActivityDay | null)[] = Array(new Date(`${activity[0].date}T00:00:00`).getDay()).fill(null);
   for (const day of activity) {
     week.push(day);
-    if (week.length === 7) { weeks.push(week); week = []; }
+    if (week.length === 7) {
+      weeks.push(week);
+      week = [];
+    }
   }
   while (week.length > 0 && week.length < 7) week.push(null);
   if (week.length > 0) weeks.push(week);
@@ -94,7 +207,10 @@ function HeatmapChart({ activity }: { activity: ActivityDay[] }) {
     if (!first) return;
     const month = new Date(`${first.date}T00:00:00`).getMonth();
     if (month !== lastMonth) {
-      monthLabels.push({ week: weekIndex, label: new Date(`${first.date}T00:00:00`).toLocaleString('en-US', { month: 'short' }) });
+      monthLabels.push({
+        week: weekIndex,
+        label: new Date(`${first.date}T00:00:00`).toLocaleString('en-US', { month: 'short' }),
+      });
       lastMonth = month;
     }
   });
@@ -103,24 +219,62 @@ function HeatmapChart({ activity }: { activity: ActivityDay[] }) {
     <div className="chart-card heatmap-card">
       <div className="heatmap-title">Activity over the last 12 months</div>
       <div className="heatmap-months" style={{ paddingLeft: DOW_WIDTH }}>
-        {monthLabels.map(({ week: weekIndex, label }) => <span key={weekIndex} className="heatmap-month-label" style={{ left: weekIndex * (CELL + GAP) }}>{label}</span>)}
+        {monthLabels.map(({ week: weekIndex, label }) => (
+          <span key={weekIndex} className="heatmap-month-label" style={{ left: weekIndex * (CELL + GAP) }}>
+            {label}
+          </span>
+        ))}
       </div>
       <div style={{ display: 'flex' }}>
         <div className="heatmap-dow" style={{ width: DOW_WIDTH }}>
-          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day, index) => <div key={day} className="heatmap-dow-label" style={{ height: CELL, marginBottom: index < 6 ? GAP : 0 }}>{index % 2 === 1 ? day : ''}</div>)}
+          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day, index) => (
+            <div key={day} className="heatmap-dow-label" style={{ height: CELL, marginBottom: index < 6 ? GAP : 0 }}>
+              {index % 2 === 1 ? day : ''}
+            </div>
+          ))}
         </div>
         <div className="heatmap-grid">
-          {weeks.map((days, weekIndex) => <div key={weekIndex} className="heatmap-week">
-            {days.map((day, dayIndex) => day ? <div key={day.date} className="heatmap-day" data-level={day.messages === 0 ? 0 : Math.min(4, Math.ceil(day.messages / maxMessages * 4))} style={{ width: CELL, height: CELL }} onMouseEnter={(event) => setTooltip({ text: `${day.date}: ${day.messages} messages, ${day.sessions} sessions`, x: event.clientX + 12, y: event.clientY - 36 })} onMouseLeave={() => setTooltip(null)} /> : <div key={dayIndex} style={{ width: CELL, height: CELL }} />)}
-          </div>
-          )}
+          {weeks.map((days, weekIndex) => (
+            <div key={weekIndex} className="heatmap-week">
+              {days.map((day, dayIndex) =>
+                day ? (
+                  <div
+                    key={day.date}
+                    className="heatmap-day"
+                    data-level={day.messages === 0 ? 0 : Math.min(4, Math.ceil((day.messages / maxMessages) * 4))}
+                    style={{ width: CELL, height: CELL }}
+                    onMouseEnter={(event) =>
+                      setTooltip({
+                        text: `${day.date}: ${day.messages} messages, ${day.sessions} sessions`,
+                        x: event.clientX + 12,
+                        y: event.clientY - 36,
+                      })
+                    }
+                    onMouseLeave={() => setTooltip(null)}
+                  />
+                ) : (
+                  <div key={dayIndex} style={{ width: CELL, height: CELL }} />
+                ),
+              )}
+            </div>
+          ))}
         </div>
       </div>
       <div className="heatmap-footer">
         <span className="heatmap-summary">{totalMessages.toLocaleString()} messages in the last 12 months</span>
-        <span className="heatmap-legend"><span className="heatmap-legend-label">Less</span>{[0, 1, 2, 3, 4].map((level) => <span key={level} className="heatmap-legend-cell heatmap-day" data-level={level} />)}<span className="heatmap-legend-label">More</span></span>
+        <span className="heatmap-legend">
+          <span className="heatmap-legend-label">Less</span>
+          {[0, 1, 2, 3, 4].map((level) => (
+            <span key={level} className="heatmap-legend-cell heatmap-day" data-level={level} />
+          ))}
+          <span className="heatmap-legend-label">More</span>
+        </span>
       </div>
-      {tooltip && <div className="heatmap-tooltip" style={{ left: tooltip.x, top: tooltip.y }}>{tooltip.text}</div>}
+      {tooltip && (
+        <div className="heatmap-tooltip" style={{ left: tooltip.x, top: tooltip.y }}>
+          {tooltip.text}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { SelectField } from '../../components/Control';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { RouteTabs } from '../../components/RouteTabs';
 import { usePageTitle } from '../../lib/headerContext';
@@ -11,9 +12,9 @@ import './AnalyticsTab.css';
 
 const sections = [
   ['overview', 'Overview'],
-  ['activity', 'Session trends'],
-  ['models', 'Models & Cost'],
+  ['models', 'Cost & models'],
   ['performance', 'Performance'],
+  ['activity', 'Session trends'],
   ['permissions', 'Permissions'],
   ['logs', 'Logs'],
 ] as const;
@@ -29,12 +30,12 @@ export function AnalyticsTab() {
   }
 
   return (
-    <>
+    <div className="analytics-view">
       <label className="analytics-section-select">
         <span>Section</span>
-        <select aria-label="Analytics section" value={section} onChange={(event) => navigate({ pathname: `/analytics/${event.target.value}`, search })}>
+        <SelectField aria-label="Analytics section" value={section} onChange={(event) => navigate({ pathname: `/analytics/${event.target.value}`, search })}>
           {sections.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </select>
+        </SelectField>
       </label>
       <RouteTabs label="Analytics sections" className="analytics-tabs" tabs={sections.map(([id, label]) => ({ to: `/analytics/${id}`, label }))} />
       {section === 'overview' && <OverviewTab />}
@@ -43,6 +44,6 @@ export function AnalyticsTab() {
       {section === 'performance' && <PerformanceTab />}
       {section === 'permissions' && <PermissionsTab />}
       {section === 'logs' && <LogsTab />}
-    </>
+    </div>
   );
 }

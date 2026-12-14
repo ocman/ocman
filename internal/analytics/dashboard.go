@@ -66,12 +66,10 @@ func (m *Module) handleMetricLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func metricsOptions(r *http.Request) db.MetricsDashboardOptions {
-	dayCount := httpx.QueryInt(r, "days", 0)
-	var since int64
-	if dayCount > 0 {
-		since = time.Now().Add(-time.Duration(dayCount) * 24 * time.Hour).UnixMilli()
-	}
+	since, until, dayCount := dateWindow(r)
+	q := r.URL.Query()
 	return db.MetricsDashboardOptions{
+		Machine: q.Get("machineId"), IncludeRetries: q.Get("retries") == "1", Until: until, Group: q.Get("group"), Search: strings.TrimSpace(q.Get("search")), Slowest: q.Get("order") == "duration",
 		AgentFilter:   strings.TrimSpace(r.URL.Query().Get("agent")),
 		ModelFilter:   strings.TrimSpace(r.URL.Query().Get("model")),
 		Since:         since,
@@ -94,7 +92,8 @@ func (m *Module) handlePermissionStats(w http.ResponseWriter, r *http.Request) {
 	if dir != "" {
 		dir = state.ProjectRootForDirectory(dir)
 	}
-	stats, err := m.deps.Store.PermissionApprovalStats(r.Context(), sinceParam(r), dir)
+	since, until, _ := dateWindow(r)
+	stats, err := m.deps.Store.PermissionApprovalWindow(r.Context(), since, until, dir)
 	if err != nil {
 		httpx.ServerError(w, "fetching permission approval stats", err)
 		return
@@ -144,7 +143,8 @@ func (m *Module) handleHourly(w http.ResponseWriter, r *http.Request) {
 	if !m.requireAnalytics(w, r) {
 		return
 	}
-	hourly, err := m.analyticsReader(r.Context()).GetHourlyActivity(r.Context(), sinceParam(r), dirParam(r))
+	since, until, _ := dateWindow(r)
+	hourly, err := m.analyticsReader(r.Context()).HourlyOrigins(r.Context(), since, until, dirParam(r), m.deps.SessionOrigins)
 	if err != nil {
 		httpx.ServerError(w, "fetching hourly activity", err)
 		return
@@ -172,4 +172,32 @@ func (m *Module) handleCalcCost(w http.ResponseWriter, r *http.Request) {
 		"cost":  cost,
 		"known": known,
 	})
+}
+
+func dateWindow(r *http.Request) (int64, int64, int) {
+	dayCount := httpx.QueryInt(r, "days", 0)
+	var since int64
+	if dayCount > 0 {
+		since = time.Now().Add(-time.Duration(dayCount) * 24 * time.Hour).UnixMilli()
+	}
+	q := r.URL.Query()
+	var until int64
+	if q.Has("from") || q.Has("to") {
+		start, e1 := time.ParseInLocation(time.DateOnly, q.Get("from"), time.Local)
+		end, e2 := time.ParseInLocation(time.DateOnly, q.Get("to"), time.Local)
+		since, until, dayCount = start.UnixMilli(), end.AddDate(0, 0, 1).UnixMilli(), 0
+		if e1 != nil || e2 != nil || since < 0 || until <= since {
+			since, until = 1, 1
+		}
+	}
+	return since, until, dayCount
+}
+
+func elapsedWindow(r *http.Request) (int64, int64) {
+	since, until, _ := dateWindow(r)
+	now := time.Now().UnixMilli()
+	if until == 0 || until > now {
+		until = now
+	}
+	return since, until
 }

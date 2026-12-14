@@ -17,6 +17,9 @@ export function PermissionStatsSection({ stats }: { stats: PermissionStats }) {
   return (
     <>
       <div className="metrics-summary-grid">
+        <MetricCard label="Interruptions" value={formatNumber(stats.userDecisionCount)} tone="orange" subvalue="Recorded user decisions" />
+        <MetricCard label="Manual approval / denial" value={stats.userDenied != null && stats.userDecisionCount ? `${formatPercent(1-stats.userDenied/stats.userDecisionCount)} / ${formatPercent(stats.userDenied/stats.userDecisionCount)}` : '—'} tone="blue" />
+        <MetricCard label="Repeat requests" value={stats.repeatRequests == null ? '—' : formatNumber(stats.repeatRequests)} tone="purple" subvalue="After the first per session" />
         <MetricCard label="Eligible requests" value={formatNumber(stats.eligibleRequests)} tone="blue" />
         <MetricCard label="Auto-approved rate" value={formatPercent(stats.autoApprovedRate)} tone="green" />
         <MetricCard label="Manual preemptions" value={formatNumber(stats.manualPreemptions)} tone="orange" />

@@ -3,7 +3,7 @@ import goDtos from './go-dtos.json';
 import apiTypesSource from '../api.types.ts?raw';
 import type {
   DatabaseSizeSample, DoctorCheck, FileChange, HostCapabilities, HourlyTokensByModel, LSPServer, MCPServer, Message,
-  MetricsCostByModel, MetricsPoint, MetricsSummary, ModelCostPoint, ModelUsage, Part, PartData, PlatformCapabilities,
+  MetricsCostByModel, MetricsPoint, SpendPoint, MetricsSummary, ModelCostPoint, ModelUsage, Part, PartData, PlatformCapabilities,
   QueuedMessage, RemoteStatus, Session, SessionChanges, SessionCompaction, SessionNotice, SessionStatus, SessionWarning, StopReasonCount,
   TargetCandidate, TermWindow,
 } from '../api.types';
@@ -66,6 +66,7 @@ const ts: Record<keyof typeof goDtos.dtos, Record<string, boolean>> = {
   SessionWarning: flags<SessionWarning>()({ kind: false, message: false }),
   SessionCompaction: flags<SessionCompaction>()({ id: false, at: false, status: false, summary: true, error: true }),
   MetricsSummary: flags<MetricsSummary>()({ requests: false, completedRequests: false, successfulRequests: false, errorRequests: false, errorRate: false, totalTokens: false, inputTokens: false, outputTokens: false, cacheReadTokens: false, cacheWriteTokens: false, avgTokensPerSec: false, avgDurationMs: false, p50DurationMs: false, p95DurationMs: false, totalDurationMs: false, cacheHitRate: false, totalCost: false, totalCalcCost: false, estimatedCostByType: false, totalEffectiveCost: false, costPerSuccessfulRequest: false }),
+  SpendPoint: flags<SpendPoint>()({ date: false, name: false, requests: false, tokens: false, effective: false, reported: false, savings: true }),
   MetricsPoint: flags<MetricsPoint>()({ label: false, avgOutputTokensSec: false, cumulativeCost: false, cumulativeCalcCost: false, cumulativeEffectiveCost: false, inputTokens: false, cacheReadTokens: false, outputTokens: false, avgDurationMs: false, p50DurationMs: false, p95DurationMs: false, avgCacheEfficiency: false, count: false, completedRequests: false, successfulRequests: false, errorRequests: false, errorRate: false }),
   StopReasonCount: flags<StopReasonCount>()({ reason: false, count: false }),
   ModelUsage: flags<ModelUsage>()({ provider: false, model: false, count: false, tokensIn: false, tokensOut: false, cacheRead: false, cacheWrite: false }),

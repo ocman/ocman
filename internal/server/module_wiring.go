@@ -13,6 +13,7 @@ import (
 	"github.com/ocman/ocman/internal/module"
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/snooze"
 	"github.com/ocman/ocman/internal/state"
 	"net/http"
@@ -95,9 +96,16 @@ func (s *Server) analyticsModule() *analytics.Module {
 			SubscriptionSources: s.subscriptionSources,
 			HistoryAnalytics:    func() *analytics.HistoryAnalytics { return s.historyAnalytics },
 			SessionIdentity:     s.historySessionPublicID,
-			Store:               s.stateDB,
-			RecordActivity:      s.usageCollectionModule().RecordActivity,
-			Version:             func() string { return s.version },
+			SessionOrigins: func(ctx context.Context, keys [][3]string) (map[[3]string]string, error) {
+				catalog, err := sessioncatalog.New(s.stateDB)
+				if err != nil {
+					return nil, err
+				}
+				return catalog.AnalyticsOrigins(ctx, keys)
+			},
+			Store:          s.stateDB,
+			RecordActivity: s.usageCollectionModule().RecordActivity,
+			Version:        func() string { return s.version },
 			TypeSafeConfigured: func(ctx context.Context) (bool, error) {
 				if s.stateDB == nil {
 					return false, nil

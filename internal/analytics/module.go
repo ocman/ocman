@@ -36,6 +36,7 @@ type Deps struct {
 	// HistoryAnalytics is resolved per request so startup wiring can finish
 	// before the module's lazy dependencies are used.
 	HistoryAnalytics func() *HistoryAnalytics
+	SessionOrigins   func(context.Context, [][3]string) (map[[3]string]string, error)
 	SessionIdentity  func(context.Context, string, string) (string, error)
 	// Store is ocman's state database; may be nil.
 	Store *state.DB

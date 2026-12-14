@@ -63,6 +63,8 @@ type PermissionApprovalDaily struct {
 }
 
 type PermissionApprovalStats struct {
+	UserDenied                     int                       `json:"userDenied"`
+	RepeatRequests                 int                       `json:"repeatRequests"`
 	EligibleRequests               int                       `json:"eligibleRequests"`
 	AutoApprovedCount              int                       `json:"autoApprovedCount"`
 	AutoApprovedRate               float64                   `json:"autoApprovedRate"`
@@ -113,7 +115,16 @@ func (d *DB) UpsertPermissionLifecycle(ctx context.Context, lifecycle Permission
 // PermissionApprovalStats aggregates permission requests observed at or after
 // since in the exact directory. Dates are UTC and durations are milliseconds.
 func (d *DB) PermissionApprovalStats(ctx context.Context, since int64, directory string) (PermissionApprovalStats, error) {
+	return d.PermissionApprovalWindow(ctx, since, 0, directory)
+}
+
+func (d *DB) PermissionApprovalWindow(ctx context.Context, since, until int64, directory string) (PermissionApprovalStats, error) {
 	query, args := permissionApprovalQuery(since, directory)
+	if until > 0 {
+		query += ` AND requested_at < ?`
+		args = append(args, until)
+	}
+	query += ` ORDER BY requested_at`
 	rows, err := d.reader().QueryContext(ctx, query, args...)
 	if err != nil {
 		return PermissionApprovalStats{}, fmt.Errorf("querying permission approval stats: %w", err)
@@ -125,7 +136,7 @@ func (d *DB) PermissionApprovalStats(ctx context.Context, since int64, directory
 
 func permissionApprovalQuery(since int64, directory string) (string, []any) {
 	query := `
-		SELECT session_id, requested_at, judge_started_at, judge_completed_at, resolved_at,
+		SELECT platform,session_id, requested_at, judge_started_at, judge_completed_at, resolved_at,
 		       evaluation_method, evaluation_result, resolution, manually_preempted
 		FROM permission_lifecycle
 		WHERE requested_at >= ?`
@@ -134,21 +145,30 @@ func permissionApprovalQuery(since int64, directory string) (string, []any) {
 		query += ` AND project_root = ?`
 		args = append(args, directory)
 	}
-	return query + ` ORDER BY requested_at`, args
+	return query, args
 }
 
 func permissionApprovalRows(rows *sql.Rows) (PermissionApprovalStats, error) {
 	stats := PermissionApprovalStats{Daily: []PermissionApprovalDaily{}}
 	var judgmentDurations, manualDurations, userWaits []int64
-	affectedSessions := make(map[string]struct{})
+	affectedSessions := make(map[[2]string]struct{})
+	seen := make(map[[2]string]bool)
 	for rows.Next() {
 		var requestedAt, judgeStartedAt, judgeCompletedAt, resolvedAt int64
-		var sessionID, method, result, resolution string
+		var platform, sessionID, method, result, resolution string
 		var manuallyPreempted bool
-		if err := rows.Scan(&sessionID, &requestedAt, &judgeStartedAt, &judgeCompletedAt, &resolvedAt, &method, &result, &resolution, &manuallyPreempted); err != nil {
+		if err := rows.Scan(&platform, &sessionID, &requestedAt, &judgeStartedAt, &judgeCompletedAt, &resolvedAt, &method, &result, &resolution, &manuallyPreempted); err != nil {
 			return PermissionApprovalStats{}, fmt.Errorf("scanning permission approval stats: %w", err)
 		}
 		stats.EligibleRequests++
+		key := [2]string{platform, sessionID}
+		if seen[key] {
+			stats.RepeatRequests++
+		}
+		seen[key] = true
+		if resolution == string(PermissionResolutionUserRejected) {
+			stats.UserDenied++
+		}
 		if resolution == string(PermissionResolutionAutoApproved) {
 			stats.AutoApprovedCount++
 		}
@@ -170,7 +190,7 @@ func permissionApprovalRows(rows *sql.Rows) (PermissionApprovalStats, error) {
 		var userWait int64
 		if userDecision {
 			stats.UserDecisionCount++
-			affectedSessions[sessionID] = struct{}{}
+			affectedSessions[key] = struct{}{}
 			if resolvedAt >= requestedAt {
 				userWait = resolvedAt - requestedAt
 				stats.ObservedUserWaitMs += userWait

@@ -291,6 +291,20 @@ flowchart LR
   existing cache files are unused and left untouched. Database-size sampling
   measures Ocman's state and conversation stores plus the local platforms that
   advertise `StorageSizer`, as described below.
+- The Analytics dashboard requests current and previous calendar windows
+  independently. The hub bounds retained facts before pricing and ranking,
+  and returns daily spend by the requested dimension. Request search and
+  duration ordering run before pagination. Session links use public IDs.
+
+```mermaid
+flowchart LR
+    View[Analytics URL] --> Windows[Current and prior metrics]
+    Windows --> History[Validated history snapshot]
+    History --> Spend[Daily spend groups]
+    Spend --> Logs[Filtered request log]
+    Logs --> Session[Public session route]
+```
+
 - **Claude Code** (`-platforms claudecode`). Ocman reads the transcripts under
   `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR`) into the disposable
   `claude-index.db` beside state.db and drives sessions it starts or adopts by

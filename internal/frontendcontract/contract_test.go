@@ -61,6 +61,7 @@ var dtos = map[string]any{
 	"SessionCompaction":   sessioncompaction.Entry{},
 	"MetricsSummary":      db.MetricsSummary{},
 	"MetricsPoint":        db.MetricsPoint{},
+	"SpendPoint":          db.SpendPoint{},
 	"StopReasonCount":     db.StopReasonCount{},
 	"ModelUsage":          db.ModelUsage{},
 	"HourlyTokensByModel": db.HourlyTokensByModel{},

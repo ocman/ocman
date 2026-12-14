@@ -64,7 +64,7 @@ export const api = {
   providerAccounts: (signal?: AbortSignal) => fetchJSON<{ accounts: ProviderAccount[] }>('/api/provider-accounts', signal),
   hookPlugin: (signal?: AbortSignal) => fetchJSON<HookPluginStatus>('/api/hook-plugin', signal),
   setHookPlugin: (install: boolean) => postJSON<HookPluginStatus>(`/api/hook-plugin/${install ? 'install' : 'uninstall'}`, undefined),
-  metricLogs: (params: { kind: MetricsLogKind; agent?: string; model?: string; days?: number; limit?: number; offset?: number; sessionLimit?: number; sessionOffset?: number; projectLimit?: number; projectOffset?: number; dir?: string }, signal?: AbortSignal) =>
+  metricLogs: (params: { kind: MetricsLogKind; search?:string; machineId?:string; order?:string; from?:string; to?:string; agent?: string; model?: string; days?: number; limit?: number; offset?: number; sessionLimit?: number; sessionOffset?: number; projectLimit?: number; projectOffset?: number; dir?: string }, signal?: AbortSignal) =>
     fetchJSON<MetricsLog>(`/api/metric-logs${queryString(params)}`, signal),
   permissionStats: (params?: { days?: number; dir?: string }, signal?: AbortSignal) =>
     fetchJSON<PermissionStats>(`/api/permission-stats${queryString(params)}`, signal),

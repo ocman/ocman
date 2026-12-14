@@ -152,13 +152,22 @@ func (d *DB) loadDashboardWindow(ctx context.Context, opts MetricsDashboardOptio
 	if dirClause != "" {
 		dirFilter = ` AND ` + dirClause
 	}
+	if opts.Machine != "" {
+		dirFilter += ` AND s.instance_id IN (SELECT id FROM instance WHERE owner_id=?)`
+		dirArgs = append(dirArgs, opts.Machine)
+	}
 	query := `SELECT h.instance_id,h.session_id,s.title,s.directory,h.bucket,h.agent,h.provider,h.model,h.finish,
 		h.first_at,h.last_at,h.messages,h.input_tokens,h.output_tokens,h.cache_read,h.cache_write,h.cost,
 		h.completed,h.errors,h.successes,h.duration_ms,h.timed,h.agent_ms,h.tool_ms,h.unknown_ms,
 		h.tokens_per_second,h.throughput,h.cache_efficiency,h.priced_cost,h.unpriced_input,h.unpriced_output,h.unpriced_read,h.unpriced_write
 		FROM history_hour h JOIN session s ON s.instance_id=h.instance_id AND s.id=h.session_id
 		WHERE h.role='assistant' AND h.valid=1 AND h.bucket>=?` + dirFilter
-	rows, err := d.reads().QueryContext(ctx, query, append([]any{floor}, dirArgs...)...)
+	args := append([]any{floor}, dirArgs...)
+	if opts.Until > 0 {
+		query += ` AND h.bucket<?`
+		args = append(args, opts.Until)
+	}
+	rows, err := d.reads().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +183,7 @@ func (d *DB) loadDashboardWindow(ctx context.Context, opts MetricsDashboardOptio
 		g.label = calendarLabel(bucket, layout)
 		clean, seen := hours[bucket]
 		if !seen {
-			clean = bucket >= edge && g.label == calendarLabel(bucket+dashboardHour-1, layout)
+			clean = (opts.Until == 0 || bucket+dashboardHour <= opts.Until) && bucket >= edge && g.label == calendarLabel(bucket+dashboardHour-1, layout)
 			hours[bucket] = clean
 		}
 		if clean {
@@ -196,7 +205,11 @@ func (d *DB) loadDashboardWindow(ctx context.Context, opts MetricsDashboardOptio
 			w.addRange(labelRange{bucket, bucket + dashboardHour, calendarLabel(bucket, layout)})
 			continue
 		}
-		for _, r := range splitByLabel(max(bucket, since), bucket+dashboardHour, layout) {
+		end := bucket + dashboardHour
+		if opts.Until > 0 {
+			end = min(end, opts.Until)
+		}
+		for _, r := range splitByLabel(max(bucket, since), end, layout) {
 			boundary = append(boundary, r)
 			w.addRange(r)
 		}
@@ -287,6 +300,10 @@ func (d *DB) durationPercentiles(ctx context.Context, w *dashboardWindow, opts M
 	if dirClause, dirArgs := directoryWhere(opts.Dir); dirClause != "" {
 		filter += ` AND ` + dirClause
 		args = append(args, dirArgs...)
+	}
+	if opts.Machine != "" {
+		filter += ` AND f.instance_id IN (SELECT id FROM instance WHERE owner_id=?)`
+		args = append(args, opts.Machine)
 	}
 	if opts.AgentFilter != "" || opts.ModelFilter != "" {
 		rawCombos, err := json.Marshal(groupCombos(groups))
@@ -574,4 +591,67 @@ func projectLog(ctx context.Context, groups []dashboardGroup, opts MetricsDashbo
 		return costDescLess(entries[i].Cost, entries[j].Cost, entries[i].LastRequestTime, entries[j].LastRequestTime)
 	})
 	return entries, nil
+}
+
+// SpendPoint keeps the payload proportional to visible groups and days.
+type SpendPoint struct {
+	Date      string   `json:"date"`
+	Name      string   `json:"name"`
+	Requests  int      `json:"requests"`
+	Tokens    int64    `json:"tokens"`
+	Reported  float64  `json:"reported"`
+	Effective float64  `json:"effective"`
+	Savings   *float64 `json:"savings,omitempty"`
+}
+
+func spendBreakdown(groups []dashboardGroup, opts MetricsDashboardOptions, owners map[string]string) []SpendPoint {
+	if opts.Group == "" {
+		return nil
+	}
+	var points []SpendPoint
+	indices := map[[2]string]int{}
+	for i := range groups {
+		g := &groups[i]
+		name := g.model
+		switch opts.Group {
+		case "machine":
+			name = owners[g.instance]
+		case "provider":
+			name = g.provider
+		case "project":
+			name = g.directory
+		case "agent":
+			name = g.agent
+		}
+		date := calendarLabel(g.first, time.DateOnly)
+		key := [2]string{date, name}
+		idx, ok := indices[key]
+		if !ok {
+			idx = len(points)
+			indices[key] = idx
+			points = append(points, SpendPoint{Name: name, Date: date})
+		}
+		p := &points[idx]
+		p.Requests += g.messages
+		p.Tokens += g.in + g.out
+		p.Reported += g.pricedCost
+		price := g.price(opts.Pricing)
+		p.Effective += price.effective
+		if opts.Pricing != nil && g.read > 0 {
+			regular := opts.Pricing.CalcCost(g.model, g.read, 0, 0, 0)
+			if regular > 0 {
+				if p.Savings == nil {
+					p.Savings = new(float64)
+				}
+				*p.Savings += regular - price.byType.CacheRead
+			}
+		}
+	}
+	sort.Slice(points, func(i, j int) bool {
+		if points[i].Date == points[j].Date {
+			return points[i].Name < points[j].Name
+		}
+		return points[i].Date < points[j].Date
+	})
+	return points
 }

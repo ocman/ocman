@@ -139,10 +139,10 @@ for (const screen of ['conversation', 'session-browser', 'changes', 'analytics',
       await expect(result.getByRole('img')).toHaveCount(4);
       await expect(result.getByText('6.4', { exact: false }).first()).toBeVisible();
     } else if (screen === 'analytics') {
-      await expect(page.getByRole('heading', { name: 'Token Usage', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Daily effective cost', exact: true })).toBeVisible();
       await expect(page.getByText('384', { exact: true })).toBeVisible();
       await expect(page.getByText('No database size samples yet.')).toHaveCount(0);
-      await expect(page.locator('canvas')).toHaveCount(2);
+      await expect(page.locator('canvas')).toHaveCount(1);
     } else {
       for (const item of sessions) await expect(page.getByRole('link').filter({ hasText: item.title })).toBeVisible();
     }

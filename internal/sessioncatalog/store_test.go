@@ -27,6 +27,20 @@ func binding() Binding {
 	return Binding{OwnerID: "machine-1", Platform: "opencode", SourceKey: "source-1", NativeID: "native-1"}
 }
 
+func TestAnalyticsOriginRequiresExactOwner(t *testing.T) {
+	s, _ := openStore(t)
+	r := reservation()
+	session, _, err := s.Reserve(t.Context(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := [3]string{r.OwnerID, r.Platform, session.ID}
+	origins, err := s.AnalyticsOrigins(t.Context(), [][3]string{key, {"wrong", r.Platform, session.ID}})
+	if err != nil || len(origins) != 1 || origins[key] != "routine" {
+		t.Fatalf("origins=%v err=%v", origins, err)
+	}
+}
+
 func TestBindingCannotMoveOrStealIdentity(t *testing.T) {
 	s, _ := openStore(t)
 	r := reservation()

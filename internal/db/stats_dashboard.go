@@ -46,6 +46,11 @@ type CostCalculator interface {
 //   - Dir: when non-empty, scopes the query to sessions whose
 //     directory equals Dir or starts with Dir+"/". See directoryWhere.
 type MetricsDashboardOptions struct {
+	Until           int64 // exclusive time_created cutoff, zero for open-ended
+	Machine         string
+	IncludeRetries  bool
+	Group, Search   string
+	Slowest         bool
 	SessionIdentity func(context.Context, string, string) (string, error)
 	AgentFilter     string
 	ModelFilter     string
@@ -110,7 +115,24 @@ func (d *DB) GetMetricsPerformance(ctx context.Context, opts MetricsDashboardOpt
 	if err := d.populatePerformance(ctx, dashboard, e, opts); err != nil {
 		return nil, err
 	}
+	var owners map[string]string
+	if opts.Group == "machine" {
+		owners, err = d.machineOwners(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var retries *int
+	if opts.IncludeRetries {
+		count, err := d.retryEvents(ctx, opts, e.groups)
+		if err != nil {
+			return nil, err
+		}
+		retries = &count
+	}
 	return &MetricsPerformance{
+		RetryEvents:               retries,
+		Breakdown:                 spendBreakdown(e.groups, opts, owners),
 		AvailableAgents:           dashboard.AvailableAgents,
 		AvailableModels:           dashboard.AvailableModels,
 		Summary:                   dashboard.Summary,
@@ -151,7 +173,15 @@ func (d *DB) GetMetricsLog(ctx context.Context, opts MetricsDashboardOptions, ki
 		for i := range e.groups {
 			result.Total += e.groups[i].messages
 		}
-		result.Requests, err = d.entryPage(ctx, e, opts)
+		if opts.Search != "" || opts.Slowest {
+			var rows []pageRow
+			rows, result.Total, err = d.filteredRequests(ctx, opts, e.groups)
+			if err == nil {
+				result.Requests, err = finishPage(ctx, rows, opts)
+			}
+		} else {
+			result.Requests, err = d.entryPage(ctx, e, opts)
+		}
 	case MetricsLogSessions:
 		var sessions []SessionLogEntry
 		sessions, err = sessionLog(ctx, e.groups, opts)

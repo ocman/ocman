@@ -951,7 +951,10 @@ export interface MetricsDashboard {
   totalProjects: number;
 }
 
-export type MetricsPerformance = Pick<MetricsDashboard,
+export interface SpendPoint {
+ date:string; name:string; requests:number; tokens:number; reported:number; effective:number; savings?:number;
+}
+export type MetricsPerformance = {breakdown?:SpendPoint[]; retryEvents?:number} & Pick<MetricsDashboard,
   'availableAgents' | 'availableModels' | 'summary' | 'series' |
   'costByModel' | 'dailyEstimatedCostByModel' | 'dailyEffectiveCostByModel' | 'agents' | 'stopReasons'>;
 
@@ -1000,6 +1003,8 @@ export interface PermissionStatsDay {
 }
 
 export interface PermissionStats {
+  userDenied?: number;
+  repeatRequests?: number;
   eligibleRequests: number;
   autoApprovedCount: number;
   autoApprovedRate: number;
@@ -1108,6 +1113,8 @@ export interface ModelUsage {
 }
 
 export interface HourlyData {
+  interactive?: number; routines?: number;
+  subagents?: number;
   hour: number;
   sessions: number;
 }

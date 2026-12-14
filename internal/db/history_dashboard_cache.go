@@ -17,6 +17,8 @@ const (
 )
 
 type dashboardCacheKey struct {
+	machine      string
+	until        int64
 	revision     int64
 	zone         string // calendar labels use the local time zone
 	dir          string
@@ -128,7 +130,7 @@ func (d *DB) dashboardCache(opts MetricsDashboardOptions) (*dashboardCache, dash
 	if d.historyScope == nil || d.snapshot == nil || !d.revisionKnown {
 		return nil, dashboardCacheKey{}
 	}
-	return &d.historyScope.dashboards, dashboardCacheKey{revision: d.revision, zone: time.Local.String(), dir: opts.Dir, days: opts.Days, agent: opts.AgentFilter, model: opts.ModelFilter}
+	return &d.historyScope.dashboards, dashboardCacheKey{machine: opts.Machine, until: opts.Until, revision: d.revision, zone: time.Local.String(), dir: opts.Dir, days: opts.Days, agent: opts.AgentFilter, model: opts.ModelFilter}
 }
 
 func (d *DB) entryPercentiles(ctx context.Context, e *dashboardEntry, opts MetricsDashboardOptions) (durationPercentiles, map[string]durationPercentiles, error) {

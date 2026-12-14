@@ -399,6 +399,8 @@ export function useHourlyTokens(
 // ---------------------------------------------------------------------------
 
 type MetricsParams = {
+  retries?: number; machineId?: string;
+  from?: string; to?: string; group?: string; search?: string; order?: string;
   agent?: string;
   model?: string;
   days?: number;

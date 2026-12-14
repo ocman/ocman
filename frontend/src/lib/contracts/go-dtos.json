@@ -1646,6 +1646,36 @@
         "omitempty": false
       }
     ],
+    "SpendPoint": [
+      {
+        "name": "date",
+        "omitempty": false
+      },
+      {
+        "name": "effective",
+        "omitempty": false
+      },
+      {
+        "name": "name",
+        "omitempty": false
+      },
+      {
+        "name": "reported",
+        "omitempty": false
+      },
+      {
+        "name": "requests",
+        "omitempty": false
+      },
+      {
+        "name": "savings",
+        "omitempty": true
+      },
+      {
+        "name": "tokens",
+        "omitempty": false
+      }
+    ],
     "StopReasonCount": [
       {
         "name": "count",
