@@ -124,9 +124,11 @@ type Module struct {
 	sessionOutbox     *outbox[PluginSessionCompletion]
 	sessionTools      sync.Map // random bearer token -> *sessionToolBinding; never restored after restart
 	// sessionSweepMu serializes completion sweeps and guards
-	// lastFullSessionSweep, the last sweep that checked every linked session.
+	// lastFullSessionSweep, the last sweep that checked every linked session,
+	// and retrySessions, the sessions the last sweep could not finish.
 	sessionSweepMu       sync.Mutex
 	lastFullSessionSweep time.Time
+	retrySessions        map[linkedSessionKey]PluginSessionCompletion
 	turnMu               sync.Mutex
 	turnRetries          map[completedTurnKey]*completedTurnRetry // guarded by turnMu; pending while stored history trails a finished turn
 

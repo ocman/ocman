@@ -62,42 +62,56 @@ func (m *Module) ReplyToSession(ctx context.Context, platformID, sessionID strin
 // replyToSession is one ReplyToSession attempt. It reports whether stored
 // history still trails a turn the live lifecycle reports finished.
 func (m *Module) replyToSession(ctx context.Context, platformID, sessionID string) bool {
+	behind, _ := m.checkSessionCompletion(ctx, platformID, sessionID)
+	return behind
+}
+
+// errSessionAdapterUnavailable reports a linked session whose owner cannot be
+// reached, such as a disconnected remote; a later check may succeed.
+var errSessionAdapterUnavailable = errors.New("session adapter unavailable")
+
+// checkSessionCompletion is replyToSession that also returns why a check could
+// not finish, so reconciliation can retry exactly the sessions it failed.
+func (m *Module) checkSessionCompletion(ctx context.Context, platformID, sessionID string) (bool, error) {
 	if m.store == nil || sessionID == "" {
-		return false
+		return false, nil
 	}
 	pluginID, linked, err := m.plugins.GetPluginSessionPlugin(ctx, platformID, sessionID)
 	if err != nil || !linked {
-		return false
+		return false, err
 	}
 	adapter, ok := m.deps.Adapter(ctx, platformID, sessionID)
 	if !ok {
-		return false
+		return false, errSessionAdapterUnavailable
 	}
 	want, skip, err := m.sessionCompletionAlreadyRecorded(ctx, adapter, pluginID, sessionID)
 	if err != nil {
 		log.WithError(err).WithField("session_id", sessionID).Warn("checking session completion receipt")
-		return false
+		return false, err
 	} else if skip {
-		return false
+		return false, nil
 	}
 	detail, behind, err := readCompletedTurn(ctx, adapter, sessionID, want)
 	if err != nil || detail == nil {
 		log.WithError(err).WithField("session_id", sessionID).Warn("reading completed turn for session delivery")
-		return false
+		if err == nil {
+			err = errors.New("completed turn unavailable")
+		}
+		return false, err
 	}
 	// A trailing transcript is still read: it may hold an unrecorded earlier
 	// turn. Only the retry decision depends on behind.
 	messageID, text := db.LatestAssistantTextVerbatim(detail.Messages, detail.Parts)
 	if behind && messageID == want {
-		return true // the stored reply is still its streamed prefix
+		return true, nil // the stored reply is still its streamed prefix
 	}
 	// A session.changed event can arrive before session.idle. It is a recovery
 	// path for a missed idle edge, never permission to publish a partial turn.
 	if detail.Session == nil || !conversationReplyReady(detail.Session.Status) {
-		return behind
+		return behind, nil
 	}
 	if text == "" {
-		return behind
+		return behind, nil
 	}
 	m.revokeSessionTools(platformID, sessionID)
 	// The message ID keys the append, so a repeated idle edge for the same
@@ -108,19 +122,19 @@ func (m *Module) replyToSession(ctx context.Context, platformID, sessionID strin
 	}
 	prefix, err := pluginSessionReference(ctx, adapter, sessionID)
 	if err != nil {
-		return behind
+		return behind, err
 	}
 	delivery, err := m.plugins.AppendPluginSessionCompletion(ctx, pluginID, platformID, sessionID, prefix+":"+messageID, text, usage)
 	if err != nil {
 		log.WithError(err).WithFields(log.Fields{"plugin_id": pluginID, "session_id": sessionID}).
 			Error("recording completed session turn for delivery")
-		return behind
+		return behind, err
 	}
 	if delivery != 0 {
 		m.stopSessionPreview(platformID, sessionID)
 		m.sessionOutbox.kick()
 	}
-	return behind
+	return behind, nil
 }
 
 // sessionCompletionAlreadyRecorded reads only lifecycle and the durable receipt
@@ -264,13 +278,40 @@ func (m *Module) ReconcileSessionCompletions(ctx context.Context) {
 		}
 	} else {
 		sessions, err = m.plugins.ListRecentPluginSessionSessions(ctx, now.Add(-recentSessionWindow))
+		sessions = withRetrySessions(sessions, m.retrySessions)
 	}
 	if err != nil {
 		log.WithError(err).Warn("listing plugin sessions for completion reconciliation")
 		return
 	}
-	// The sweep is itself the periodic retry, so it schedules no backoff.
+	// The sweep is itself the periodic retry, so it schedules no backoff. A
+	// session it could not finish, or whose history still trails, is checked
+	// again next sweep even when it is too old for the recent window. Only
+	// sessions this sweep checked are kept, so the set never outgrows them.
+	retry := map[linkedSessionKey]PluginSessionCompletion{}
 	for _, session := range sessions {
-		m.replyToSession(ctx, session.PlatformID, session.SessionID)
+		behind, err := m.checkSessionCompletion(ctx, session.PlatformID, session.SessionID)
+		if behind || err != nil {
+			retry[linkedSessionKey{platform: session.PlatformID, session: session.SessionID}] = session
+		}
 	}
+	m.retrySessions = retry
 }
+
+// withRetrySessions adds the previous sweep's unfinished sessions that the
+// recent listing did not already include.
+func withRetrySessions(sessions []PluginSessionCompletion, retry map[linkedSessionKey]PluginSessionCompletion) []PluginSessionCompletion {
+	listed := make(map[linkedSessionKey]bool, len(sessions))
+	for _, s := range sessions {
+		listed[linkedSessionKey{platform: s.PlatformID, session: s.SessionID}] = true
+	}
+	for key, s := range retry {
+		if !listed[key] {
+			sessions = append(sessions, s)
+		}
+	}
+	return sessions
+}
+
+// linkedSessionKey identifies a plugin-linked session across sweeps.
+type linkedSessionKey struct{ platform, session string }

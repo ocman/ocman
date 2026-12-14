@@ -2,6 +2,7 @@ package pluginsmod
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -41,18 +42,30 @@ func TestPruneSessionOutboxUsesSessionIndex(t *testing.T) {
 }
 
 // lifecyclePlatform reports every session busy and counts lifecycle reads, so
-// a reconciliation sweep's cost is the number of sessions it checked.
+// a reconciliation sweep's cost is the number of sessions it checked. A
+// session named in fail has its next lifecycle read fail once.
 type lifecyclePlatform struct {
 	platforms.Platform
 	mu    sync.Mutex
 	reads map[string]int
+	fail  map[string]bool
 }
 
 func (p *lifecyclePlatform) SessionLifecycle(_ context.Context, id string) (*platforms.SessionLifecycle, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.reads[id]++
+	if p.fail[id] {
+		delete(p.fail, id)
+		return nil, errors.New("lifecycle read failed")
+	}
 	return &platforms.SessionLifecycle{Status: db.StatusBusy}, nil
+}
+
+func (p *lifecyclePlatform) failOnce(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.fail[id] = true
 }
 
 func (p *lifecyclePlatform) take() map[string]int {
@@ -64,7 +77,7 @@ func (p *lifecyclePlatform) take() map[string]int {
 }
 
 func TestReconcileSessionCompletionsChecksOnlyRecentSessionsBetweenFullSweeps(t *testing.T) {
-	p := &lifecyclePlatform{reads: map[string]int{}}
+	p := &lifecyclePlatform{reads: map[string]int{}, fail: map[string]bool{}}
 	m, _ := staleModule(t, p)
 	ctx := t.Context()
 	for _, id := range []string{"stale", "new", "receipt"} {
@@ -94,6 +107,9 @@ func TestReconcileSessionCompletionsChecksOnlyRecentSessionsBetweenFullSweeps(t 
 		{name: "later sweep checks recent sessions", want: recent},
 		{name: "full sweep is due again", before: func() { m.lastFullSessionSweep = time.Now().Add(-fullSessionSweepInterval) }, want: all},
 		{name: "sweep after a full sweep is recent again", want: recent},
+		{name: "full sweep fails to check a stale session", before: func() { m.lastFullSessionSweep = time.Time{}; p.failOnce("stale") }, want: all},
+		{name: "next sweep retries the failed stale session", want: all},
+		{name: "retried session leaves the short sweep once checked", want: recent},
 	} {
 		if step.before != nil {
 			step.before()
@@ -119,5 +135,18 @@ func TestListRecentPluginSessionSessionsReportsStoreErrors(t *testing.T) {
 	}
 	if _, err := s.ListRecentPluginSessionSessions(t.Context(), time.Now()); err == nil {
 		t.Fatal("closed store listed recent sessions")
+	}
+}
+
+func TestCheckSessionCompletionReportsUnavailableAdapter(t *testing.T) {
+	store := openStore(t)
+	m := NewModule(Deps{Store: store, Adapter: func(context.Context, string, string) (platforms.Platform, bool) { return nil, false }})
+	m.Bind(t.Context())
+	t.Cleanup(m.workers.Close)
+	if err := m.plugins.LinkPluginSession(t.Context(), "platform", "ses", "plugin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.checkSessionCompletion(t.Context(), "platform", "ses"); !errors.Is(err, errSessionAdapterUnavailable) {
+		t.Fatalf("err = %v, want %v", err, errSessionAdapterUnavailable)
 	}
 }
