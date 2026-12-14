@@ -27,12 +27,8 @@ export function ActivityTab() {
   const errors = queryErrors(activityQ.error, dailyQ.error, hourlyQ.error, concurrencyQ.error);
 
   return (
-    <div>
+    <>
       <AnalyticsFilters compare view={v.filters().view} days={days} onDaysChange={v.filters().onDaysChange} />
-      <p className="analytics-scope-note">
-        Daily messages and heatmap cover retained history up to one year. Other includes external and unattributed
-        starts.
-      </p>
       {prior && (
         <p className="analytics-scope-note">
           {prior.length === days
@@ -44,14 +40,12 @@ export function ActivityTab() {
       {errors.map((error) => (
         <InlineAlert key={error.message}>{error.message}</InlineAlert>
       ))}
-      {activityQ.isLoading && !activityQ.data && <ChartSkeletons labels={['Loading activity heatmap']} />}
-      {(activityQ.data?.length ?? 0) > 0 && <HeatmapChart activity={activityQ.data ?? []} />}
       <ChartSlot isLoading={concurrencyQ.isLoading} label="Loading parallel sessions">
         <ParallelSessionsChart data={concurrencyQ.data} />
       </ChartSlot>
       <div className="analytics-chart-pair">
         <ChartSlot isLoading={dailyQ.isLoading} label="Loading daily messages">
-          <ChartCard title="Daily Messages">
+          <ChartCard title="Daily Messages" caption="Daily counts cover up to one year of retained history.">
             <Bar
               data={{
                 labels: daily?.map((day) => day.date.slice(5)) ?? [],
@@ -75,7 +69,7 @@ export function ActivityTab() {
           </ChartCard>
         </ChartSlot>
         <ChartSlot isLoading={hourlyQ.isLoading} label="Loading sessions by hour">
-          <ChartCard title="Sessions by Hour of Day">
+          <ChartCard title="Sessions by Hour of Day" caption="Other includes external and unattributed starts.">
             <Bar
               data={{
                 labels: hourlyQ.data?.map((hour) => `${hour.hour}:00`) ?? [],
@@ -117,14 +111,18 @@ export function ActivityTab() {
           </ChartCard>
         </ChartSlot>
       </div>
-    </div>
+      {activityQ.isLoading && !activityQ.data && <ChartSkeletons labels={['Loading activity heatmap']} />}
+      {(activityQ.data?.length ?? 0) > 0 && <HeatmapChart activity={activityQ.data ?? []} />}
+    </>
   );
 }
 
 function ParallelSessionsChart({ data }: { data?: SessionConcurrency }) {
   return (
     <>
-      <ChartCard title="Active Parallel Sessions">
+      <ChartCard title="Active Parallel Sessions"
+        caption={`Peak per ${data?.bucketMs ? data.bucketMs / 3_600_000 : 1}-hour bucket on this machine. Includes tools and subagents from completed assistant timings; excludes idle gaps and unfinished messages.`}
+      >
         <Line
           aria-label="Peak active parallel sessions over time"
           role="img"
@@ -169,10 +167,6 @@ function ParallelSessionsChart({ data }: { data?: SessionConcurrency }) {
           }}
         />
       </ChartCard>
-      <p className="analytics-scope-note">
-        Peak per {data?.bucketMs ? data.bucketMs / 3_600_000 : 1}-hour bucket, reconstructed from completed assistant
-        timings on this machine. Includes tools and subagents; excludes idle gaps and unfinished messages.
-      </p>
     </>
   );
 }
@@ -217,47 +211,49 @@ function HeatmapChart({ activity }: { activity: ActivityDay[] }) {
 
   return (
     <div className="chart-card heatmap-card">
-      <div className="heatmap-title">Activity over the last 12 months</div>
-      <div className="heatmap-months" style={{ paddingLeft: DOW_WIDTH }}>
-        {monthLabels.map(({ week: weekIndex, label }) => (
-          <span key={weekIndex} className="heatmap-month-label" style={{ left: weekIndex * (CELL + GAP) }}>
-            {label}
-          </span>
-        ))}
-      </div>
-      <div style={{ display: 'flex' }}>
-        <div className="heatmap-dow" style={{ width: DOW_WIDTH }}>
-          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day, index) => (
-            <div key={day} className="heatmap-dow-label" style={{ height: CELL, marginBottom: index < 6 ? GAP : 0 }}>
-              {index % 2 === 1 ? day : ''}
-            </div>
+      <h3>Activity over the last 12 months</h3>
+      <div className="heatmap-scroll">
+        <div className="heatmap-months" style={{ marginLeft: DOW_WIDTH }}>
+          {monthLabels.map(({ week: weekIndex, label }) => (
+            <span key={weekIndex} className="heatmap-month-label" style={{ left: weekIndex * (CELL + GAP) }}>
+              {label}
+            </span>
           ))}
         </div>
-        <div className="heatmap-grid">
-          {weeks.map((days, weekIndex) => (
-            <div key={weekIndex} className="heatmap-week">
-              {days.map((day, dayIndex) =>
-                day ? (
-                  <div
-                    key={day.date}
-                    className="heatmap-day"
-                    data-level={day.messages === 0 ? 0 : Math.min(4, Math.ceil((day.messages / maxMessages) * 4))}
-                    style={{ width: CELL, height: CELL }}
-                    onMouseEnter={(event) =>
-                      setTooltip({
-                        text: `${day.date}: ${day.messages} messages, ${day.sessions} sessions`,
-                        x: event.clientX + 12,
-                        y: event.clientY - 36,
-                      })
-                    }
-                    onMouseLeave={() => setTooltip(null)}
-                  />
-                ) : (
-                  <div key={dayIndex} style={{ width: CELL, height: CELL }} />
-                ),
-              )}
-            </div>
-          ))}
+        <div style={{ display: 'flex' }}>
+          <div className="heatmap-dow" style={{ width: DOW_WIDTH }}>
+            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day, index) => (
+              <div key={day} className="heatmap-dow-label" style={{ height: CELL, marginBottom: index < 6 ? GAP : 0 }}>
+                {index % 2 === 1 ? day : ''}
+              </div>
+            ))}
+          </div>
+          <div className="heatmap-grid">
+            {weeks.map((days, weekIndex) => (
+              <div key={weekIndex} className="heatmap-week">
+                {days.map((day, dayIndex) =>
+                  day ? (
+                    <div
+                      key={day.date}
+                      className="heatmap-day"
+                      data-level={day.messages === 0 ? 0 : Math.min(4, Math.ceil((day.messages / maxMessages) * 4))}
+                      style={{ width: CELL, height: CELL }}
+                      onMouseEnter={(event) =>
+                        setTooltip({
+                          text: `${day.date}: ${day.messages} messages, ${day.sessions} sessions`,
+                          x: event.clientX + 12,
+                          y: event.clientY - 36,
+                        })
+                      }
+                      onMouseLeave={() => setTooltip(null)}
+                    />
+                  ) : (
+                    <div key={dayIndex} style={{ width: CELL, height: CELL }} />
+                  ),
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       </div>
       <div className="heatmap-footer">

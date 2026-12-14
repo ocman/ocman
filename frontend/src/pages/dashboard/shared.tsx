@@ -25,11 +25,12 @@ export function MetricCard({ label, value, subvalue, tone }: { label: string; va
 // ---------------------------------------------------------------------------
 
 /** `bodyHeight` sizes the plot to its content, e.g. one row per agent. */
-export function ChartCard({ title, children, style, bodyHeight }: { title: string; children: ReactNode; style?: CSSProperties; bodyHeight?: number }) {
+export function ChartCard({ title, children, actions, caption, style, bodyHeight }: { title: string; actions?: ReactNode; caption?: ReactNode; children: ReactNode; style?: CSSProperties; bodyHeight?: number }) {
   return (
     <div className={`chart-card metrics-chart-card${bodyHeight ? ' metrics-chart-card-auto' : ''}`} style={style}>
-      <h3>{title}</h3>
+      {actions ? <div className="an-heading"><h3>{title}</h3>{actions}</div> : <h3>{title}</h3>}
       <div className="metrics-chart-body" style={bodyHeight ? { height: bodyHeight } : undefined}>{children}</div>
+      {caption && <div className="an-caption">{caption}</div>}
     </div>
   );
 }

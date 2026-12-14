@@ -71,7 +71,9 @@ export function RunTimeCharts({
     <>
       {agents.error && <InlineAlert>{agents.error.message}</InlineAlert>}
       <ChartSlot isLoading={agents.isLoading} label="Loading agent run minutes">
-        <ChartCard title={width > 1 ? `Agent Run Minutes per ${width} Hours` : 'Agent Run Minutes per Hour'}>
+        <ChartCard title={width > 1 ? `Agent Run Minutes per ${width} Hours` : 'Agent Run Minutes per Hour'}
+          caption="UTC hours on this machine. Parallel agents add up, so an hour can exceed 60 minutes. Completed assistant timings include tools and subagents but exclude gaps, recorded human waits and question-tool waits. Unrecorded permission waits still count."
+        >
           <Bar
             aria-label={`Agent run minutes per ${width} hour bucket`}
             role="img"
@@ -117,11 +119,6 @@ export function RunTimeCharts({
           />
         </ChartCard>
       </ChartSlot>
-      <p className="analytics-scope-note">
-        UTC hours on this machine, from completed assistant timings. Includes tools and subagents; excludes gaps,
-        recorded human waits and question-tool waits. Parallel agents add together, so an hour can exceed 60 minutes.
-        Unrecorded historical permission waits cannot be excluded.
-      </p>
     </>
   );
 }

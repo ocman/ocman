@@ -6,7 +6,7 @@ import { money, compareRows } from './spend';
 import './chartSetup';
 import { Line } from 'react-chartjs-2';
 import { InlineAlert } from '../../components/InlineAlert';
-import { LINE_INTERACTION, CHART_COLORS } from '../../lib/chartConfig';
+import { LINE_INTERACTION, CHART_COLORS, TIME_X } from '../../lib/chartConfig';
 import { formatNumber } from '../../lib/format';
 import { useMetrics } from '../../lib/queries';
 import { AnalyticsFilters } from './AnalyticsFilters';
@@ -89,7 +89,7 @@ export function OverviewTab() {
                 <Button key={i} aria-pressed={selected === i} onClick={() => v.update({ metric: metrics[i] })}>
                   <span>{metrics[i]}</span>
                   <strong>{display(value, i)}</strong>
-                  <small>
+                  {prior && <small>
                     {before == null || (i === 3 && !value)
                       ? '—'
                       : before
@@ -99,13 +99,42 @@ export function OverviewTab() {
                           : value
                             ? 'New'
                             : 'No change'}
-                  </small>
+                  </small>}
                 </Button>
               );
             })}
           </div>
           {m.summary.requests === 0 && <p>No requests in this selection.</p>}
-          <ChartCard title={`Daily ${metrics[selected].toLowerCase()}${selected === 3 ? ' (seconds)' : ''}`}>
+          <ChartCard title={`Daily ${metrics[selected].toLowerCase()}${selected === 3 ? ' (seconds)' : ''}`}
+            actions={
+              <div className="an-actions">
+                <SelectField aria-label="Inspect day" value="" onChange={(e) => drill(e.target.value)}>
+                  <option disabled value="">
+                    Inspect day…
+                  </option>
+                  {prior &&
+                    v.previous &&
+                    days.map((_, i) => {
+                      const date = shift(v.previous!.from, i);
+                      return (
+                        <option value={date} key={date}>
+                          Previous · {date}
+                        </option>
+                      );
+                    })}
+                  {days.map((date) => (
+                    <option key={date}>{date}</option>
+                  ))}
+                </SelectField>
+                <Button
+                  size="small"
+                  onClick={() => download(days.map((date, i) => ({ date, [metrics[selected]]: current[i] })))}
+                >
+                  Export CSV
+                </Button>
+              </div>
+            }
+          >
             <Line
               data={{
                 labels: days,
@@ -133,7 +162,7 @@ export function OverviewTab() {
               options={{
                 maintainAspectRatio: false,
                 interaction: { ...LINE_INTERACTION, axis: 'xy' },
-                scales: { y: { beginAtZero: true } },
+                scales: { x: TIME_X, y: { beginAtZero: true } },
                 onClick: (_, items) => {
                   if (items.length !== 1) return;
                   const { index, datasetIndex } = items[0];
@@ -142,32 +171,6 @@ export function OverviewTab() {
               }}
             />
           </ChartCard>
-          <div className="an-actions">
-            <SelectField aria-label="Inspect day" value="" onChange={(e) => drill(e.target.value)}>
-              <option disabled value="">
-                Inspect day…
-              </option>
-              {prior &&
-                v.previous &&
-                days.map((_, i) => {
-                  const date = shift(v.previous!.from, i);
-                  return (
-                    <option value={date} key={date}>
-                      Previous · {date}
-                    </option>
-                  );
-                })}
-              {days.map((date) => (
-                <option key={date}>{date}</option>
-              ))}
-            </SelectField>
-            <Button
-              size="small"
-              onClick={() => download(days.map((date, i) => ({ date, [metrics[selected]]: current[i] })))}
-            >
-              Export CSV
-            </Button>
-          </div>
           {needLookback && closed.error && (
             <InlineAlert
               compact
@@ -185,20 +188,22 @@ export function OverviewTab() {
             costs={outlookDays.map((day) => recorded.get(day) ?? null)}
             total={m.summary.totalEffectiveCost}
           />
-          {rank > 0 && <h3>{prior ? 'Largest cost changes' : 'Top spend'} · by model</h3>}
-          {rows.slice(0, rank).map((row) => (
-            <Link className="an-rank" key={row.name} to={v.link('models', { model: row.name, group: 'model' })}>
-              <span>{row.name || 'Unknown'}</span>
-              <strong>{money(row.effective)}</strong>
-              {row.change != null && (
-                <span>
-                  {row.change > 0 ? '+' : ''}
-                  {money(row.change)}
-                </span>
-              )}{' '}
-              →
-            </Link>
-          ))}
+          {rank > 0 && rows.length > 0 && <section className="an-ranking">
+            <h3>{prior ? 'Largest cost changes' : 'Top spend'} · by model</h3>
+            {rows.slice(0, rank).map((row) => (
+              <Link className="an-rank" key={row.name} to={v.link('models', { model: row.name, group: 'model' })}>
+                <span>{row.name || 'Unknown'}</span>
+                <strong>{money(row.effective)}</strong>
+                {row.change != null && (
+                  <span>
+                    {row.change > 0 ? '+' : ''}
+                    {money(row.change)}
+                  </span>
+                )}{' '}
+                →
+              </Link>
+            ))}
+          </section>}
         </>
       )}
     </>

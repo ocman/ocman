@@ -92,34 +92,8 @@ export function LogsTab() {
   };
   const changeLog = (value: string) => v.filter({ log: value === 'project' ? undefined : value });
   return (
-    <div>
+    <>
       <AnalyticsFilters {...v.filters(logs)} />
-      <div className="an-actions">
-        {kind === 'request' && (
-          <SearchField
-            aria-label="Search requests"
-            placeholder="Request ID, title, model, agent or stop reason"
-            value={search}
-            onChange={(e) => v.update({ ...resetPage, search: e.target.value }, true)}
-          />
-        )}
-        {focused && (
-          <Button size="small" onClick={() => v.filter({})}>
-            All requests
-          </Button>
-        )}
-        {requestFilters.exactDir && (
-          <Button size="small" onClick={() => v.filter({ exactDir: undefined })}>
-            Include subdirectories
-          </Button>
-        )}
-        {logs && (
-          <Button size="small" disabled={exporting || !logs.total} onClick={exportAll}>
-            {exporting ? 'Exporting…' : 'Export all CSV'}
-          </Button>
-        )}
-      </div>
-      {failure && <InlineAlert onRetry={exportAll}>Export failed. Try again.</InlineAlert>}
       <Tabs className="chart-card" value={kind} onValueChange={changeLog}>
         <div className="metrics-log-header">
           <TabsList aria-label="Log views" className="metrics-log-tabs">
@@ -135,6 +109,32 @@ export function LogsTab() {
             </span>
           )}
         </div>
+        <div className="an-actions">
+          {kind === 'request' && (
+            <SearchField
+              aria-label="Search requests"
+              placeholder="Request ID, title, model, agent or stop reason"
+              value={search}
+              onChange={(e) => v.update({ ...resetPage, search: e.target.value }, true)}
+            />
+          )}
+          {focused && (
+            <Button size="small" onClick={() => v.filter({})}>
+              All requests
+            </Button>
+          )}
+          {requestFilters.exactDir && (
+            <Button size="small" onClick={() => v.filter({ exactDir: undefined })}>
+              Include subdirectories
+            </Button>
+          )}
+          {logs && (
+            <Button size="small" disabled={exporting || !logs.total} onClick={exportAll}>
+              {exporting ? 'Exporting…' : 'Export all CSV'}
+            </Button>
+          )}
+        </div>
+        {failure && <InlineAlert onRetry={exportAll}>Export failed. Try again.</InlineAlert>}
         {kinds.map((value) => (
           <TabsContent key={value} value={value}>
             {error &&
@@ -171,7 +171,7 @@ export function LogsTab() {
           </TabsContent>
         ))}
       </Tabs>
-    </div>
+    </>
   );
 }
 function RequestSplit({ rows }: { rows: RequestMetricsRow[] }) {

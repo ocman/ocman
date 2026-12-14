@@ -13,7 +13,7 @@ export function PermissionsTab() {
   const statsQ = usePermissionStats({ days, ...v.range, dir: dirScope || undefined });
   const previous = usePermissionStats({ days, ...v.previous, dir: dirScope || undefined }, { enabled: !!v.previous });
   return (
-    <div>
+    <>
       <AnalyticsFilters compare view={v.filters().view} days={days} onDaysChange={v.filters().onDaysChange} />
       {v.previous && previous.data && (
         <p className="analytics-scope-note">
@@ -27,6 +27,6 @@ export function PermissionsTab() {
         <ChartSkeletons labels={['Loading permission approvals', 'Loading observed user wait']} />
       )}
       {statsQ.data && <PermissionStatsSection stats={statsQ.data} />}
-    </div>
+    </>
   );
 }

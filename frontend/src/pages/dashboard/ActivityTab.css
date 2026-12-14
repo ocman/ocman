@@ -1,6 +1,6 @@
 .heatmap-card { margin-bottom: 24px; overflow: hidden; }
-.heatmap-title { margin-bottom: 12px; color: var(--text-dim); font-size: 12px; }
-.heatmap-grid { display: flex; gap: 2px; overflow: hidden; }
+.heatmap-scroll { overflow-x: auto; }
+.heatmap-grid { display: flex; gap: 2px; padding-right: 20px; }
 .heatmap-week { display: flex; flex-direction: column; gap: 2px; }
 .heatmap-months { position: relative; height: 20px; margin-bottom: 4px; }
 .heatmap-month-label { position: absolute; font-size: 11px; color: var(--text-dim); white-space: nowrap; user-select: none; }
@@ -12,7 +12,7 @@
 .heatmap-day[data-level="2"] { background: var(--heatmap-2); }
 .heatmap-day[data-level="3"] { background: var(--heatmap-3); }
 .heatmap-day[data-level="4"] { background: var(--heatmap-4); }
-.heatmap-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; font-size: 12px; color: var(--text-dim); max-width: 831px; }
+.heatmap-footer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-top: 10px; font-size: 12px; color: var(--text-dim); max-width: 831px; }
 .heatmap-summary { font-size: 12px; color: var(--text-dim); }
 .heatmap-legend { display: flex; align-items: center; gap: 4px; }
 .heatmap-legend-label { font-size: 11px; color: var(--text-dim); }

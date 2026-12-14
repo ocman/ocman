@@ -68,8 +68,8 @@ export function PerformanceCharts({ metrics }: { metrics: MetricsPerformance }) 
   const metricLabels = metrics.series.map((point) => point.label);
   return (
     <>
-      <div className="metrics-chart-grid">
-        <ChartCard title="Waiting Time by Agent" bodyHeight={Math.max(140, 56 * metrics.agents.length + 72)}>
+      <div className="analytics-chart-pair">
+        <ChartCard title="Waiting Time by Agent" caption="Summed request time, not elapsed session time. Parallel tools count once per request. Tool time includes permission and question waits; incomplete timings remain unknown." bodyHeight={Math.max(140, 56 * metrics.agents.length + 72)}>
           {metrics.agents.some((agent) => agent.totalDurationMs > 0) ? <Bar
             role="img"
             aria-label="Total waiting time by agent, split into agent response, tools, and unknown timing"
@@ -84,9 +84,14 @@ export function PerformanceCharts({ metrics }: { metrics: MetricsPerformance }) 
             options={BAR_OPTIONS_WAIT_TIME}
           /> : <EmptyState>No recorded waiting time for these filters.</EmptyState>}
         </ChartCard>
+        <ChartCard title="Stop Reason Distribution">
+          <Doughnut data={{
+            labels: metrics.stopReasons.map((item) => item.reason),
+            datasets: [{ data: metrics.stopReasons.map((item) => item.count), backgroundColor: metrics.stopReasons.map((_, idx) => STOP_REASON_COLORS[idx % STOP_REASON_COLORS.length]), borderWidth: 0 }],
+          }} options={DOUGHNUT_OPTIONS} />
+        </ChartCard>
       </div>
-      <div className="analytics-scope-note">Summed request time, not elapsed session time. Parallel tools count once per request. Tool time includes permission and question waits; incomplete timings remain unknown.</div>
-      <div className="metrics-chart-grid metrics-chart-grid-top">
+      <div className="analytics-chart-pair">
         <ChartCard title="Avg Output Tokens/Second">
           <Bar data={{
             labels: metricLabels,
@@ -110,9 +115,7 @@ export function PerformanceCharts({ metrics }: { metrics: MetricsPerformance }) 
             datasets: [{ label: 'Errors', data: metrics.series.map((point) => point.errorRate * 100), borderColor: '#f38ba8', backgroundColor: 'rgba(243, 139, 168, 0.15)', fill: true, tension: 0.25, pointRadius: 0 }],
           }} options={LINE_OPTIONS_CACHE} />
         </ChartCard>
-      </div>
 
-      <div className="metrics-chart-grid metrics-chart-grid-bottom">
         <ChartCard title="Cache Efficiency">
           <Line data={{
             labels: metricLabels,
@@ -120,12 +123,6 @@ export function PerformanceCharts({ metrics }: { metrics: MetricsPerformance }) 
           }} options={LINE_OPTIONS_CACHE} />
         </ChartCard>
 
-        <ChartCard title="Stop Reason Distribution">
-          <Doughnut data={{
-            labels: metrics.stopReasons.map((item) => item.reason),
-            datasets: [{ data: metrics.stopReasons.map((item) => item.count), backgroundColor: metrics.stopReasons.map((_, idx) => STOP_REASON_COLORS[idx % STOP_REASON_COLORS.length]), borderWidth: 0 }],
-          }} options={DOUGHNUT_OPTIONS} />
-        </ChartCard>
       </div>
     </>
   );

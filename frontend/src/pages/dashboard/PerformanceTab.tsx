@@ -15,7 +15,7 @@ export function PerformanceTab() {
   const metrics = metricsQ.data;
   const slow = useMetricLogs({ ...v.query, kind: 'request', order: 'duration', limit: 5 });
   return (
-    <div>
+    <>
       <AnalyticsFilters {...v.filters(metrics)} compare />
       {before && (
         <p className="analytics-scope-note">
@@ -40,34 +40,36 @@ export function PerformanceTab() {
       {metrics && (
         <>
           <PerformanceSummaryCards metrics={metrics} />
-          <h3>Slowest requests</h3>
-          {slow.error && <InlineAlert>{slow.error.message}</InlineAlert>}
-          {slow.data?.requests?.map((r) => (
-            <Link
-              className="an-rank"
-              key={JSON.stringify([r.sessionId, r.id])}
-              to={v.link('logs', {
-                log: 'request',
-                focus: 1,
-                exactDir: undefined,
-                search: undefined,
-                sid: r.sessionId,
-                request: r.id,
-              })}
-            >
-              <span>
-                {r.model} · {r.id}
-              </span>
-              {r.durationMs} ms →
-            </Link>
-          ))}
+          <PerformanceCharts metrics={metrics} />
+          <section className="an-ranking">
+            <h3>Slowest requests</h3>
+            {slow.error && <InlineAlert>{slow.error.message}</InlineAlert>}
+            {slow.data?.requests?.map((r) => (
+              <Link
+                className="an-rank"
+                key={JSON.stringify([r.sessionId, r.id])}
+                to={v.link('logs', {
+                  log: 'request',
+                  focus: 1,
+                  exactDir: undefined,
+                  search: undefined,
+                  sid: r.sessionId,
+                  request: r.id,
+                })}
+              >
+                <span>
+                  {r.model} · {r.id}
+                </span>
+                {r.durationMs} ms →
+              </Link>
+            ))}
+          </section>
           <p className="analytics-scope-note">
             {metrics.retryEvents ? `${metrics.retryEvents} recorded retry events` : 'No retry events recorded'} · Only
             retained retry markers count; some providers omit them.
           </p>
-          <PerformanceCharts metrics={metrics} />
         </>
       )}
-    </div>
+    </>
   );
 }

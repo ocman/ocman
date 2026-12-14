@@ -5,14 +5,12 @@
   .analytics-section-select select { width: 100%; padding: 10px 12px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text); font: inherit; }
 }
 
-.analytics-view :is(button, input, select, table, th, td, aside, .oc-button, .nav-tab, .chart-card, .stat-card, .oc-data-table-frame, .heatmap-day, .oc-search-select, .oc-search-select-menu, .analytics-filter-bar, .oc-tabs-trigger, .oc-field, .oc-checkbox, .oc-skeleton, .oc-inline-alert, .oc-search-select-option, .oc-search-select-label, .oc-tab),
-[role="dialog"]:has(.analytics-filter-sheet), [role="dialog"]:has(.analytics-filter-sheet) * { border-radius: 0 !important; }
 .analytics-view { min-width: 0; font-size: 13px; }
 .analytics-view .analytics-filters, .analytics-compare, .analytics-view .an-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.analytics-view .analytics-filters, .analytics-view .an-actions { margin: 10px 0; }
+.analytics-view .analytics-filters, .analytics-view .an-actions { margin: 0; }
 .analytics-view .an-actions .oc-field, .analytics-view .analytics-filters > .oc-field { width: auto; max-width: 100%; }
-.analytics-view .an-actions .oc-field--search { flex: 1; min-width: 220px; }
-.an-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.analytics-view .an-actions .oc-field--search { flex: 1; min-width: min(220px, 100%); }
+.an-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; font-variant-numeric: tabular-nums; }
 .analytics-view .an-kpis .oc-button { height: auto; padding: 12px; display: grid; justify-content: start; text-align: left; gap: 4px; background: var(--bg-card); color: var(--text-dim); white-space: normal; overflow-wrap: anywhere; }
 .an-kpis strong { font-size: 20px; color: var(--text); }
 .analytics-view .oc-button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
@@ -32,4 +30,43 @@
   .an-split { grid-template-columns: minmax(0, 1fr); }
   .an-split aside { grid-row: 1; position: static; }
   .an-split td, .an-split td .oc-button { white-space: normal; overflow-wrap: anywhere; }
+}
+
+.an-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.analytics-view :is(.analytics-filter-bar, .kpi-strip, .metrics-summary-grid, .analytics-chart-pair, .metrics-chart-grid, .heatmap-card) { margin: 0; }
+.analytics-view .analytics-filters { padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.analytics-view h3, .analytics-view .subscription-page-heading h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); text-transform: none; letter-spacing: normal; }
+.analytics-view .chart-card { min-width: 0; padding: 16px; }
+.analytics-view .chart-card > :is(h3, .an-heading) { margin-bottom: 16px; }
+.an-heading, .an-outlook { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.an-outlook { border-bottom: 1px solid var(--border); padding-bottom: 14px; }
+.an-outlook .an-actions:empty { display: none; }
+.an-note summary { cursor: pointer; color: var(--accent); }
+.an-note[open] summary { margin-bottom: 12px; }
+.an-note label { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.an-note p, .an-caption, .an-content .analytics-scope-note, .analytics-view .subscription-page-heading p { max-width: 95ch; margin: 0; line-height: 1.55; font-size: 12px; color: var(--text-dim); }
+.an-caption, .an-note .an-actions + p { padding-top: 12px; }
+.an-ranking h3 { padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.an-rank { font-variant-numeric: tabular-nums; }
+.an-rank:hover { background: var(--bg-hover); }
+.analytics-view .an-kpis .oc-button[aria-pressed="true"] { box-shadow: inset 0 2px var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--bg-card)); }
+.analytics-view .metrics-summary-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; border: 1px solid var(--border); background: var(--border); }
+.analytics-view .metrics-summary-grid:has(> :nth-child(6)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.analytics-view .stat-card { padding: 14px; border: 0; overflow-wrap: anywhere; }
+.analytics-view .stat-card .label, .analytics-view .kpi-label { height: auto; font-size: 12px; text-transform: none; letter-spacing: normal; }
+.analytics-view .stat-card .value { font-size: 21px; font-variant-numeric: tabular-nums; color: var(--text); }
+.analytics-view .metrics-subvalue { font-family: inherit; }
+.analytics-view .subscription-page-heading { align-items: center; flex-flow: row wrap; gap: 10px; margin-bottom: 16px; }
+.analytics-view .subscription-page-heading > div:first-child { flex: 1 1 420px; }
+.analytics-view .subscription-page-heading label { display: flex; align-items: center; gap: 8px; }
+.analytics-view .subscription-page-heading p { margin-top: 6px; }
+.analytics-view .metrics-log-header { align-items: center; margin-bottom: 12px; }
+.metrics-log-header + .an-actions { justify-content: flex-end; margin-bottom: 12px; }
+.an-cost :is(td, th):first-child { position: sticky; left: 0; background: var(--bg-card); min-width: min(32vw, 170px); max-width: min(40vw, 320px); white-space: normal; overflow-wrap: anywhere; }
+@media (width <= 900px) {
+  .analytics-view .metrics-summary-grid, .analytics-view .metrics-summary-grid:has(> :nth-child(6)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .analytics-view .chart-card, .analytics-view .stat-card { padding: 12px; }
+  .analytics-view .stat-card .value, .an-kpis strong { font-size: 18px; }
+  .analytics-view .metrics-chart-body { height: 230px; }
+  .analytics-view .metrics-chart-card { min-height: 0; }
 }

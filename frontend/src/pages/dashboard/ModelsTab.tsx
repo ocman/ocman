@@ -44,24 +44,45 @@ export function ModelsTab() {
   return (
     <>
       <AnalyticsFilters {...v.filters(q.data)} compare />
-      <div className="an-actions">
-        <span>Group by</span>
-        <SelectField aria-label="Group by" value={group} onChange={(e) => v.update({ group: e.target.value })}>
-          {['model', 'provider', 'project', 'agent', 'machine'].map((g) => (
-            <option key={g} value={g}>
-              {g[0].toUpperCase() + g.slice(1)}
-            </option>
-          ))}
-        </SelectField>
-        <Button size="small" onClick={() => download(rows)} disabled={!rows.length}>
-          Export CSV
-        </Button>
+      <div className="an-heading">
+        <h3>Effective cost</h3>
+        <div className="an-actions">
+          <span>Group by</span>
+          <SelectField aria-label="Group by" value={group} onChange={(e) => v.update({ group: e.target.value })}>
+            {['model', 'provider', 'project', 'agent', 'machine'].map((g) => (
+              <option key={g} value={g}>
+                {g[0].toUpperCase() + g.slice(1)}
+              </option>
+            ))}
+          </SelectField>
+          <Button size="small" onClick={() => download(rows)} disabled={!rows.length}>
+            Export CSV
+          </Button>
+        </div>
       </div>
       {q.error && <InlineAlert onRetry={() => void q.refetch()}>{q.error.message}</InlineAlert>}
       {v.previous && prev.error && <InlineAlert>Comparison unavailable</InlineAlert>}
       {q.isLoading && <ChartSkeleton label="Loading costs" />}
       {q.data && (
         <>
+          {labels.length > 0 && (
+            <ChartCard title="Daily effective cost · USD">
+              <Bar
+                data={{
+                  labels,
+                  datasets: rows
+                    .filter((r) => r.requests)
+                    .map(({ name }, i) => ({
+                      label: name || 'Unknown',
+                      backgroundColor: CHART_COLORS[i % CHART_COLORS.length],
+                      data: labels.map((date) => costs.get(JSON.stringify([name, date])) ?? 0),
+                    })),
+                }}
+                options={BAR_OPTIONS_STACKED}
+              />
+            </ChartCard>
+          )}
+          <h3>Cost by {group}</h3>
           <DataTable framed className="an-cost">
             <thead>
               <tr>
@@ -118,27 +139,11 @@ export function ModelsTab() {
             </tbody>
           </DataTable>
           {!rows.length && <p>No spend breakdown for this selection.</p>}
-          <p className="analytics-scope-note">
-            Effective = positive reported costs + estimates for remaining requests where priced. Cache savings estimate
-            compares reads to standard input. Tokens exclude cache. Projects use session directories.
-          </p>
-          {labels.length > 0 && (
-            <ChartCard title="Daily effective cost · USD">
-              <Bar
-                data={{
-                  labels,
-                  datasets: rows
-                    .filter((r) => r.requests)
-                    .map(({ name }, i) => ({
-                      label: name || 'Unknown',
-                      backgroundColor: CHART_COLORS[i % CHART_COLORS.length],
-                      data: labels.map((date) => costs.get(JSON.stringify([name, date])) ?? 0),
-                    })),
-                }}
-                options={BAR_OPTIONS_STACKED}
-              />
-            </ChartCard>
-          )}
+          <details className="an-note">
+            <summary>How costs are calculated</summary>
+            <p>Effective cost uses positive reported costs and estimates other requests when prices are available.
+              Cache savings compare reads with standard input prices. Token counts exclude cache. Projects follow session directories.</p>
+          </details>
         </>
       )}
     </>

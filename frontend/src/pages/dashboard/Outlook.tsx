@@ -21,8 +21,8 @@ export function Outlook({
   const enabled = v.params.get('forecast') !== 'off';
   const alerts = v.params.get('alerts') !== 'off';
   return (
-    <>
-      <details>
+    <div className="an-outlook">
+      <details className="an-note">
         <summary>Customize dashboard</summary>
         <div className="an-actions">
           <label>
@@ -80,6 +80,6 @@ export function Outlook({
             </Link>
           ))}
       </div>
-    </>
+    </div>
   );
 }

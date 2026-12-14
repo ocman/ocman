@@ -200,7 +200,7 @@ describe('analytics sections', () => {
         observedUserWaitMs: 5000,
         p50UserWaitMs: 5000,
         p95UserWaitMs: 5000,
-        daily: [],
+        daily: [{ date: '2026-09-01', evaluationResults: { safe: 4 }, manualPreemptions: 1, observedUserWaitMs: 90000 }],
       }),
     );
     useMetricLogs.mockImplementation(({ kind }: { kind: string }) =>
@@ -317,7 +317,7 @@ describe('analytics sections', () => {
     expect(screen.getAllByRole('link')[0]).toHaveTextContent('provider/model');
     fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'agent' } });
     expect(screen.getAllByRole('link')[0].getAttribute('href')).toContain('agent=');
-    expect(screen.getByTestId('bar-chart')).toBeInTheDocument();
+    expect(screen.getByTestId('bar-chart')).toAppearBefore(screen.getByRole('table'));
   });
 
   it('switches the daily series and comparison', () => {
@@ -412,7 +412,24 @@ describe('analytics sections', () => {
     renderTab(<PermissionsTab />);
     expect(usePermissionStats.mock.calls[0][0]).toMatchObject({ days: 30, dir: '/repo' });
     expect(screen.getByText('Eligible requests')).toBeInTheDocument();
+    expect(screen.getByText('Observed user wait per day')).toAppearBefore(screen.getByText('Manual preemptions'));
     expect(screen.getByText('Observed user wait')).toBeInTheDocument();
+    const [approvals, waits] = screen.getAllByTestId('bar-chart').map(chart => JSON.parse(chart.dataset.chart!));
+    expect(approvals.datasets[0].data).toEqual([4]);
+    expect(waits.datasets[0].data).toEqual([1.5]);
+  });
+
+  it('limits daily message counts to the selected days while keeping the yearly heatmap', () => {
+    useActivity.mockReturnValue(query([
+      { date: '2026-08-31', messages: 5, userMessages: 2, sessions: 1 },
+      { date: '2026-09-01', messages: 8, userMessages: 3, sessions: 2 },
+    ]));
+    renderTab(<ActivityTab />, '/?from=2026-09-01&to=2026-09-01');
+    const daily = screen.getAllByTestId('bar-chart').map(chart => JSON.parse(chart.dataset.chart!))
+      .find(chart => chart.datasets[0].label === 'User Prompts');
+    expect(daily.datasets).toMatchObject([{ data: [3] }, { data: [8] }]);
+    expect(screen.getByText('13 messages in the last 12 months')).toBeVisible();
+    expect(screen.getByText(/1 main sessions · 5 assistant turns/)).toBeVisible();
   });
 
   it('searches requests, preserves public session identity and distinguishes unpriced requests', () => {
@@ -443,6 +460,7 @@ describe('analytics sections', () => {
     );
     renderTab(<PerformanceTab />, '/analytics/performance?machine=lab&dir=parent&exactDir=parent');
     expect(useMetricLogs).toHaveBeenCalledWith(expect.objectContaining({ order: 'duration', limit: 5 }));
+    expect(screen.getByText('Cache Efficiency')).toAppearBefore(screen.getByText('Slowest requests'));
     expect(screen.getByRole('link', { name: /2000 ms/ })).toHaveAttribute(
       'href',
       '/analytics/logs?machine=lab&dir=parent&request=m&sid=s&focus=1&log=request',

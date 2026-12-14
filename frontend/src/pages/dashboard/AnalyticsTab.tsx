@@ -43,12 +43,14 @@ export function AnalyticsTab() {
       <RouteTabs label="Analytics sections" className="analytics-tabs" tabs={sections.map(([id, label]) => ({ to: `/analytics/${id}`, label }))} />
       {section === 'subscription' ? <SubscriptionUsageHistory /> : (
         <AnalyticsCalendar>
-          {section === 'overview' && <OverviewTab />}
-          {section === 'activity' && <ActivityTab />}
-          {section === 'models' && <ModelsTab />}
-          {section === 'performance' && <PerformanceTab />}
-          {section === 'permissions' && <PermissionsTab />}
-          {section === 'logs' && <LogsTab />}
+          <div className="an-content">
+            {section === 'overview' && <OverviewTab />}
+            {section === 'activity' && <ActivityTab />}
+            {section === 'models' && <ModelsTab />}
+            {section === 'performance' && <PerformanceTab />}
+            {section === 'permissions' && <PermissionsTab />}
+            {section === 'logs' && <LogsTab />}
+          </div>
         </AnalyticsCalendar>
       )}
     </div>
