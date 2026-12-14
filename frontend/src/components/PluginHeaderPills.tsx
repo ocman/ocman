@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useId, useRef, useState, type CSSProperties } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { noticeActionRequest, usePluginNotices, type ListedPluginNotice, type PluginNoticeAction } from '../lib/pluginNotices';
 import { usePluginUIs, type PluginUI } from '../lib/pluginUI';
@@ -6,11 +6,14 @@ import type { PluginActionRequest } from '../lib/plugins';
 import { Button } from './Control';
 import { PluginActionDialog } from './PluginActionDialog';
 import { Elapsed } from './PluginNoticeToasts';
-import { PluginPopoverHost } from './PluginUIHost';
+import { LoadingState } from './LoadingState';
 import { Popover } from './Popover';
 import styles from './PluginHeaderPills.module.css';
 
 type InAppUI = PluginUI & { index: NonNullable<PluginUI['index']> };
+
+// The plugin UI host and @ocman/plugin-ui stay out of the startup bundle: they load only when a plugin popover opens.
+const PluginPopoverHost = lazy(() => import('./PluginUIHost').then((module) => ({ default: module.PluginPopoverHost })));
 
 function inApp(ui: PluginUI | undefined): InAppUI | undefined {
   return ui?.index ? { ...ui, index: ui.index } : undefined;
@@ -77,7 +80,7 @@ function HeaderPill({ item, ui, open, onToggle, onClose, onRun }: {
       {notice.startedAt ? <Elapsed since={notice.startedAt} /> : null}
     </Button>
     <Popover open={open} onClose={onClose} triggerRef={trigger} id={id} label={`${notice.title} details`} style={position}>
-      {ui ? <PluginPopoverHost ui={ui} noticeId={notice.id} onClose={onClose} fallback={summary} /> : summary}
+      {ui ? <Suspense fallback={<LoadingState>Loading {notice.title}…</LoadingState>}><PluginPopoverHost ui={ui} noticeId={notice.id} onClose={onClose} fallback={summary} /></Suspense> : summary}
     </Popover>
   </>;
 }
