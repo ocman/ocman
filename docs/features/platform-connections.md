@@ -46,7 +46,7 @@ preference until you choose another one; Ocman does not silently select a siblin
 
 ## View account usage
 
-The **Provider usage** popover shows each enabled connection on this
+On desktop, the **Provider usage** popover shows each enabled connection on this
 machine under its configured name, with the native tool and machine underneath.
 Each reading comes from that connection's account. Connections using the same
 underlying account may share a quota; the cards are not additive capacity.
@@ -57,6 +57,8 @@ separate from subscription quotas.
 connection IDs. While a connection is enabled and registered, history uses its
 current name without splitting samples. Disabled or removed connections retain
 the names recorded with their samples.
+On phones, open **More → Analytics** and select **Subscription** for history,
+not live readings.
 Disabling or removing a connection hides its current card but retains its history.
 Older tool-level samples remain separate because their account cannot be inferred.
 Subscription reporting remains local to the owning Ocman instance, not a combined

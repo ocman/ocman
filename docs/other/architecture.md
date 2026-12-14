@@ -555,7 +555,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    UI[Provider usage] -->|one-second wait| Cache[Live usage cache]
+    UI[Desktop Provider usage popover] -->|one-second wait| Cache[Live usage cache]
     Cache -->|one refresh per connection| Registry[Enabled platform adapters]
     Cache --> Ledger[Local TypeSafe estimate ledger]
     Analytics[Analytics sampler] --> Registry
@@ -563,8 +563,7 @@ flowchart LR
     Registry --> Claude[Claude CLI account and observed limits]
     Registry --> OpenCode[OpenCode service usage limits]
     Analytics -->|five-minute snapshots, hourly after 30 days| History[Subscription history in state.db]
-    UI -->|History view| HistoryAPI[Local history endpoint]
-    Models[Analytics Models graphs] -->|last seven days| HistoryAPI
+    Subscription[Analytics → Subscription] -->|selected history period| HistoryAPI[Local history endpoint]
     HistoryAPI --> History
 ```
 

@@ -22,7 +22,7 @@ describe('SubscriptionUsageHistory', () => {
 
   it('graphs observed utilization and preserves URL scope when changing period', () => {
     vi.mocked(useProviderUsageHistory).mockReturnValue({ data, refetch: vi.fn() } as never);
-    mount('/analytics/subscription?days=30&remoteId=local');
+    mount('/analytics/subscription?days=90&subscriptionDays=30&remoteId=local');
     expect(useProviderUsageHistory).toHaveBeenCalledWith(30);
     expect(screen.getByRole('heading', { name: 'Subscription burndown' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Codex subscription usage history' })).toBeInTheDocument();
@@ -35,12 +35,12 @@ describe('SubscriptionUsageHistory', () => {
     expect(props.options.plugins.tooltip.callbacks.title([{ parsed: { x: 1793548800000 } }])).not.toBe('');
     fireEvent.change(screen.getByRole('combobox', { name: 'History period' }), { target: { value: '1' } });
     expect(useProviderUsageHistory).toHaveBeenLastCalledWith(1);
-    expect(screen.getByTestId('location')).toHaveTextContent('?days=1&remoteId=local');
+    expect(screen.getByTestId('location')).toHaveTextContent('?days=90&subscriptionDays=1&remoteId=local');
   });
 
   it('shows initial loading, then explains why new histories are empty', () => {
     vi.mocked(useProviderUsageHistory).mockReturnValue({ isLoading: true } as never);
-    const view = mount('/analytics/subscription?days=invalid');
+    const view = mount('/analytics/subscription?subscriptionDays=invalid');
     expect(useProviderUsageHistory).toHaveBeenCalledWith(7);
     expect(screen.getByRole('status', { name: 'Loading subscription history' })).toBeInTheDocument();
     vi.mocked(useProviderUsageHistory).mockReturnValue({ data: { ...data, samples: [] } } as never);

@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures';
 
-test('subscription history graphs persisted readings and keeps its period on reload', async ({ mockedPage: page }) => {
+test('subscription and cost periods stay independent across tabs and reload', async ({ mockedPage: page }) => {
   const now = Date.now();
   await page.route('**/api/provider-usage/history?*', route => route.fulfill({ json: {
     sampleIntervalMs: 300000,
@@ -8,18 +8,24 @@ test('subscription history graphs persisted readings and keeps its period on rel
       id: 'codex', name: 'Codex', plan: 'pro', status: 'ok', windows: [{ name: '5 hours', usedPercent: 20 + index * 10, resetsAt: new Date(now + 3600000).toISOString() }],
     } })),
   } }));
-  await page.goto('/analytics/models');
+  await page.goto('/analytics/models?days=90');
+  const costPeriod = page.getByRole('combobox', { name: 'Last', exact: true });
+  await expect(costPeriod).toHaveText('90 days');
   await expect(page.getByRole('heading', { name: 'Subscription burndown', exact: true })).not.toBeVisible();
   await page.getByRole('link', { name: 'Subscription', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Subscription burndown', exact: true })).toBeVisible();
   await expect(page.getByRole('img', { name: 'Codex subscription usage history' })).toBeVisible();
   await page.getByRole('combobox', { name: 'History period' }).selectOption('30');
-  await expect(page).toHaveURL(/\/analytics\/subscription\?days=30$/);
   await page.reload();
   await expect(page.getByRole('combobox', { name: 'History period' })).toHaveValue('30');
   await expect(page.getByRole('img', { name: 'Codex subscription usage history' })).toBeVisible();
   await page.getByRole('link', { name: 'Cost & models', exact: true }).click();
+  await expect(costPeriod).toHaveText('90 days');
   await expect(page.getByRole('heading', { name: 'Subscription burndown', exact: true })).not.toBeVisible();
+  await costPeriod.click();
+  await page.getByRole('option', { name: '7 days', exact: true }).click();
+  await page.getByRole('link', { name: 'Subscription', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'History period' })).toHaveValue('30');
 });
 
 test('provider usage history exposes chart readings by keyboard', async ({ mockedPage: page }) => {

@@ -12,7 +12,7 @@ import { ProviderUsageSource } from './ProviderUsageSource';
 
 export function SubscriptionUsageHistory() {
   const [params, setParams] = useSearchParams();
-  const raw = Number(params.get('days') || '7');
+  const raw = Number(params.get('subscriptionDays') || '7');
   const days = [0, 1, 7, 30, 90, 365].includes(raw) ? raw : 7;
   const history = useProviderUsageHistory(days);
   const groups = history.data ? subscriptionHistorySeries(history.data) : [];
@@ -21,7 +21,7 @@ export function SubscriptionUsageHistory() {
       <div><h2>Subscription burndown</h2><p>Quota and budget readings on this machine. Five-minute readings for 30 days, then one snapshot per hour. Gaps indicate missing readings or quota resets.</p></div>
       <label>Period <SelectField aria-label="History period" value={days} onChange={event => setParams(previous => {
         const next = new URLSearchParams(previous);
-        next.set('days', event.target.value);
+        next.set('subscriptionDays', event.target.value);
         return next;
       })}>
         <option value="1">Last 24 hours</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option>
