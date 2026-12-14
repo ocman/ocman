@@ -1,4 +1,5 @@
-.pill { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; max-width: 260px; min-width: 0; height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-card); color: var(--text); font-size: 12px; white-space: nowrap; cursor: pointer; }
+.pills { display: flex; align-items: center; gap: 6px; flex-shrink: 1; min-width: 0; max-width: min(280px, 50vw); }
+.pill { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 1; max-width: 200px; min-width: 0; height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-card); color: var(--text); font-size: 12px; white-space: nowrap; cursor: pointer; }
 .pill:hover, .pill[aria-expanded='true'] { border-color: var(--accent); }
 .pill[data-tone='warning'] { border-color: var(--warning); }
 .pill[data-tone='critical'] { border-color: var(--danger); }
@@ -13,3 +14,7 @@
 .body { margin: 0; color: var(--text-dim); }
 .meta { margin: 0; color: var(--text-dim); font-size: 12px; font-variant-numeric: tabular-nums; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+@media (max-width: 768px) {
+  .pill { max-width: 120px; }
+}

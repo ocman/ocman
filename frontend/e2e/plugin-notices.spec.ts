@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, MOCK_SESSION, mockSessionWithLiveConnection } from './fixtures';
 
 test('a plugin notice persists across pages, runs its declared action and clears with the snapshot', async ({ mockedPage: page }) => {
   const owner = { remoteId: 'local', pluginManagement: true, capabilities: {} };
@@ -57,4 +57,29 @@ test('a dismissed notice stays hidden until its ID changes', async ({ mockedPage
   await expect(toast).toHaveCount(0);
   snapshot = notice('sync-2');
   await expect(toast).toBeVisible();
+});
+
+test('a header pill stays visible and opens on a phone session page', async ({ mockedPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const owner = { remoteId: 'local', pluginManagement: true, capabilities: {} };
+  await page.route('/api/capabilities', (route) => route.fulfill({ json: { hosts: [owner], platforms: [] } }));
+  const recording = { id: 'recording-2', tone: 'warning', title: 'Recording meeting', body: 'Audio is being captured.', placement: 'header',
+    actions: [{ actionId: 'stop-recording', label: 'Stop recording', placement: 'global' }] };
+  await page.route('/api/plugins/notices?ownerId=local', (route) => route.fulfill({ json: { 'be.nousefreak.recorder': { pluginLabel: 'Meeting recorder', notices: [recording] } } }));
+
+  await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}(\\?|$)`), (route) => route.fulfill({ json: {
+    session: mockSessionWithLiveConnection(),
+    messages: [{ id: 'm1', sessionId: MOCK_SESSION.id, data: { role: 'assistant', finish: 'end_turn' }, timeCreated: 1 }],
+    parts: [{ id: 'p1', messageId: 'm1', sessionId: MOCK_SESSION.id, data: { type: 'text', text: 'The login regression is fixed.' } }],
+    totalMessages: 1,
+  } }));
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+  // Phone session layout applies only once the conversation has loaded.
+  await expect(page.getByText('The login regression is fixed.')).toBeVisible();
+  const pill = page.getByRole('button', { name: 'Recording meeting' });
+  await expect(pill).toBeVisible();
+  await pill.click();
+  const popover = page.getByRole('dialog', { name: 'Recording meeting details' });
+  await expect(popover).toContainText('Audio is being captured.');
+  await expect(popover.getByRole('button', { name: 'Stop recording' })).toBeVisible();
 });

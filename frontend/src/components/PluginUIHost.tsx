@@ -48,20 +48,29 @@ function PluginIndex({ url, label }: { url: string; label: string }) {
   return createElement(loaded.Index);
 }
 
-type PendingAction = { label: string; request: PluginActionRequest; done: () => void };
-/** A plugin UI the browser may mount: hub-local, compatible and with a bundle. */
+/** A hub-local plugin UI the browser may mount: compatible and with a bundle. */
 export type InAppUI = PluginUI & { index: NonNullable<PluginUI['index']> };
 
 /**
- * Provides the @ocman/plugin-ui host context for one plugin and runs its
- * declared actions through the action dialog. Shared by every plugin surface.
+ * Receives a plugin action that a surface outside the plugin's own tree should
+ * run. Returns false when another action is already open.
  */
-function PluginHostFrame({ ui, children }: { ui: InAppUI; children: ReactNode }) {
+export type ActionSink = (action: { label: string; request: PluginActionRequest; done(): void; pluginId: string }) => boolean;
+
+type PendingAction = { label: string; request: PluginActionRequest; done: () => void };
+
+/**
+ * Provides the @ocman/plugin-ui host context for one plugin and runs its
+ * declared actions. Without a sink the frame owns the action dialog. With one,
+ * the surface that owns the sink renders it, so unmounting this frame (for
+ * example when a popover closes) never drops a running action.
+ */
+function PluginHostFrame({ ui, sink, children }: { ui: InAppUI; sink?: ActionSink; children: ReactNode }) {
   const client = useQueryClient();
   const [action, setAction] = useState<PendingAction | null>(null);
   const pending = useRef<PendingAction | null>(null);
   // An unmounted dialog can no longer close, so settle its caller.
-  useEffect(() => () => { pending.current?.done(); pending.current = null; }, []);
+  useEffect(() => () => { if (!sink) { pending.current?.done(); pending.current = null; } }, [sink]);
   const host = useMemo<PluginHostValue>(() => ({
     pluginId: ui.pluginId,
     pluginLabel: ui.pluginLabel,
@@ -70,19 +79,20 @@ function PluginHostFrame({ ui, children }: { ui: InAppUI; children: ReactNode })
     runAction: (actionId, context = {}) => new Promise<void>((resolve, reject) => {
       const declared = ui.actions.find((a) => a.id === actionId);
       if (!declared) { reject(new Error(`Unknown plugin action: ${actionId}`)); return; }
+      const request: PluginActionRequest = { pluginId: ui.pluginId, ownerId: ui.ownerId, actionId, operationId: crypto.randomUUID(),
+        placement: declared.placement, surface: 'command-palette', context: { ...context, ownerId: ui.ownerId } };
+      if (sink) {
+        if (!sink({ label: declared.label, request, done: resolve, pluginId: ui.pluginId })) reject(new Error('Another plugin action is already open'));
+        return;
+      }
       if (pending.current) { reject(new Error('Another plugin action is already open')); return; }
-      pending.current = {
-        label: declared.label,
-        request: { pluginId: ui.pluginId, ownerId: ui.ownerId, actionId, operationId: crypto.randomUUID(), placement: declared.placement,
-          surface: 'command-palette', context: { ...context, ownerId: ui.ownerId } },
-        done: resolve,
-      };
+      pending.current = { label: declared.label, request, done: resolve };
       setAction(pending.current);
     }),
-  }), [ui.pluginId, ui.pluginLabel, ui.ownerId, ui.actions]);
+  }), [ui.pluginId, ui.pluginLabel, ui.ownerId, ui.actions, sink]);
   return <PluginHostContext.Provider value={host}>
     {children}
-    {action && <PluginActionDialog label={action.label} request={action.request} onClose={() => {
+    {!sink && action && <PluginActionDialog label={action.label} request={action.request} onClose={() => {
       action.done();
       pending.current = null;
       setAction(null);
@@ -114,16 +124,15 @@ export function PluginUIHost({ ui }: { ui: InAppUI }) {
   </PluginHostFrame>;
 }
 
-const popoverFailed: FallbackRender = () => <ErrorState title="This plugin's popover failed" description="The plugin could not render its details." />;
-
 /**
  * Renders a plugin's `HeaderPopover` export for one header notice. Renders
  * `fallback` when the bundle exports none or fails, so the notice still shows.
  */
-export function PluginPopoverHost({ ui, noticeId, onClose, fallback }: {
+export function PluginPopoverHost({ ui, noticeId, onClose, sink, fallback }: {
   ui: InAppUI;
   noticeId: string;
   onClose(): void;
+  sink: ActionSink;
   fallback: ReactNode;
 }) {
   const url = bundleURL(ui.index.url);
@@ -136,8 +145,10 @@ export function PluginPopoverHost({ ui, noticeId, onClose, fallback }: {
   if (loaded?.url !== url) return <LoadingState>Loading {ui.pluginLabel}…</LoadingState>;
   if (loaded.error || !loaded.Popover) return <>{fallback}</>;
   const Popover = loaded.Popover;
-  return <PluginHostFrame ui={ui}>
-    <ErrorBoundary name={`plugin-popover:${ui.pluginId}`} fallbackRender={popoverFailed}>
+  // A render error keeps the stock summary, so the notice and its actions stay available.
+  const failed: FallbackRender = () => <>{fallback}</>;
+  return <PluginHostFrame ui={ui} sink={sink}>
+    <ErrorBoundary name={`plugin-popover:${ui.pluginId}`} fallbackRender={failed}>
       <Popover noticeId={noticeId} onClose={onClose} />
     </ErrorBoundary>
   </PluginHostFrame>;

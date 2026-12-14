@@ -8,6 +8,7 @@ import type { PluginUI } from '../lib/pluginUI';
 import { renderWithQuery } from '../test/renderWithQuery';
 import { PluginHeaderPills } from './PluginHeaderPills';
 import { PluginNoticeToasts } from './PluginNoticeToasts';
+import { usePluginHost } from '../plugin-ui/context';
 
 const mocks = vi.hoisted(() => ({ popover: vi.fn<(url: string) => Promise<unknown>>() }));
 vi.mock('../lib/pluginUIModule', () => ({
@@ -89,4 +90,36 @@ it('keeps the summary when the plugin exports no HeaderPopover', async () => {
   fireEvent.click(await screen.findByRole('button', { name: /Recording meeting/ }));
   await act(async () => { await Promise.resolve(); });
   expect(await screen.findByText('Audio is being captured.')).toBeInTheDocument();
+});
+
+const stopAction = [{ id: 'stop-recording', label: 'Stop recording', placement: 'global' }] as PluginUI['actions'];
+const inAppUI = (): PluginUI => ({ ownerId: 'local', pluginId: recorder, pluginLabel: 'Meeting recorder', compatible: true,
+  index: { url: '/bundle', sha256: 'digest' }, sdk: '^1.5.0', hostSdk: '1.5.0', actions: stopAction });
+
+it('keeps a plugin action dialog open after its popover closes on start', async () => {
+  uis = [inAppUI()];
+  mocks.popover.mockResolvedValue(({ onClose }: { onClose(): void }) => {
+    const host = usePluginHost();
+    return <div><p>Custom popover</p><button type="button" onClick={() => void host.runAction('stop-recording').catch(() => undefined)}>Stop from popover</button>
+      <button type="button" onClick={onClose}>Close popover</button></div>;
+  });
+  renderWithQuery(<MemoryRouter><PluginHeaderPills /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: /Recording meeting/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Stop from popover' }));
+  await waitFor(() => expect(invocations).toHaveLength(1));
+  expect(invocations[0]).toMatchObject({ pluginId: recorder, actionId: 'stop-recording', ownerId: 'local' });
+  // The popover closes so Escape and focus reach the dialog, and the dialog outlives the popover's unmount.
+  expect(screen.queryByText('Custom popover')).not.toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: 'Stop recording' })).toBeInTheDocument();
+});
+
+it('keeps the stock summary when a plugin popover fails to render', async () => {
+  uis = [inAppUI()];
+  mocks.popover.mockResolvedValue((): never => { throw new Error('broken popover'); });
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  renderWithQuery(<MemoryRouter><PluginHeaderPills /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: /Recording meeting/ }));
+  const popover = await screen.findByRole('dialog', { name: 'Recording meeting details' });
+  expect(await within(popover).findByText('Audio is being captured.')).toBeInTheDocument();
+  expect(within(popover).getByRole('button', { name: 'Stop recording' })).toBeInTheDocument();
 });

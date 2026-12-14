@@ -240,6 +240,10 @@ stays until the plugin clears it. Clicking it opens the plugin's in-app
 shows the title, body, elapsed time and declared actions. Header pills use the
 same snapshot, actions and text rules as toasts.
 
+Hosts released before header pills reject a snapshot that contains a `placement`
+key, even `toast`, and drop every notice in it. Omit `Placement` until the host
+version that supports it is installed; the default is a toast.
+
 The SDK drops events if the capability was not negotiated (older host or
 missing grant). Ocman holds the notices only for the current serve connection.
 Process exit, restart, disable and grant revocation clear them. After a

@@ -4,7 +4,7 @@
   .app-shell:has(.session-layout) .app-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 44px; gap: 8px; padding: 6px 12px; }
   .app-shell:has(.session-layout) .app-header h1 { width: 100%; margin: 0; font-size: 16px; }
   .app-shell:has(.session-layout) .header-right { width: auto; max-width: none; }
-  .app-shell:has(.session-layout) .header-right > :not(.header-actions),
+  .app-shell:has(.session-layout) .header-right > :not(.header-actions, .header-plugin-pills),
   .app-shell:has(.session-layout) .header-breadcrumb .platform-icon,
   .app-shell:has(.session-layout) .mobile-sessions-back-label { display: none; }
   .app-shell:has(.session-layout) .mobile-sessions-back { width: 44px; height: 44px; padding: 0; }
