@@ -66,8 +66,7 @@ export function RunTimeCharts({
   range?: { from: string; to: string };
 }) {
   const agents = useAgentRunHours({ days: days || undefined, dir, ...range });
-  const width =
-    agents.data && agents.data.length > 1 ? (agents.data[1].timestamp - agents.data[0].timestamp) / 3600000 : 1;
+  const width = agents.data?.[0]?.bucketHours ?? 1;
   return (
     <>
       {agents.error && <InlineAlert>{agents.error.message}</InlineAlert>}

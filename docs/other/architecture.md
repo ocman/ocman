@@ -291,14 +291,18 @@ flowchart LR
   existing cache files are unused and left untouched. Database-size sampling
   measures Ocman's state and conversation stores plus the local platforms that
   advertise `StorageSizer`, as described below.
-- The Analytics dashboard requests current and previous calendar windows
+- All six Analytics sections wait for `/api/analytics/calendar` to supply the
+  hub-local `today`. Initial failure shows Retry before mounting the section.
+  Refresh failures keep the last date and section mounted with a retry warning.
+  The Analytics dashboard requests current and previous calendar windows
   independently. The hub bounds retained facts before pricing and ranking,
   and returns daily spend by the requested dimension. Request search and
   duration ordering run before pagination. Session links use public IDs.
 
 ```mermaid
 flowchart LR
-    View[Analytics URL] --> Windows[Current and prior metrics]
+    View[Analytics URL] --> Calendar[Hub calendar]
+    Calendar -->|today| Windows[Current and prior metrics]
     Windows --> History[Validated history snapshot]
     History --> Spend[Daily spend groups]
     Spend --> Logs[Filtered request log]

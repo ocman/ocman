@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { renderWithQuery } from '../test/renderWithQuery';
 import { fetchJSON } from '../lib/api.requests';
@@ -22,10 +22,38 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const renderHealth = () => renderWithQuery(<MemoryRouter><ApplicationHealthSettings /></MemoryRouter>);
+const renderHealth = () =>
+  renderWithQuery(
+    <MemoryRouter>
+      <ApplicationHealthSettings />
+    </MemoryRouter>,
+  );
+
+it('keeps sibling settings mounted and recovers when the instance panel import fails', async () => {
+  vi.mocked(fetchJSON).mockResolvedValue({ status: 'ready' });
+  vi.doMock('../pages/dashboard/InstanceHealth', () => {
+    throw new Error('chunk unavailable');
+  });
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    renderHealth();
+    const sibling = screen.getByText('Backend connection');
+    fireEvent.click(screen.getByText(/Instance health · storage/));
+    expect(await screen.findByText('Instance health unavailable')).toBeVisible();
+    vi.doMock('../pages/dashboard/InstanceHealth', () => ({ InstanceHealth: () => <p>Recovered storage</p> }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Recovered storage')).toBeVisible();
+    expect(screen.getByText('Backend connection')).toBe(sibling);
+  } finally {
+    vi.doUnmock('../pages/dashboard/InstanceHealth');
+    error.mockRestore();
+  }
+});
 
 it.each([
-  ['ready', 'Up to date'], ['syncing', 'Syncing in background'], ['unavailable', 'Unavailable'],
+  ['ready', 'Up to date'],
+  ['syncing', 'Syncing in background'],
+  ['unavailable', 'Unavailable'],
 ])('shows %s history health without a toast', async (status, label) => {
   vi.mocked(fetchJSON).mockResolvedValue({ status, sources: 1, lastCheckedAt: '2026-10-22T10:00:00Z' });
   renderHealth();
@@ -37,7 +65,8 @@ it.each([
 });
 
 it.each([
-  ['starting', 'Starting'], ['failed', 'Startup failed'],
+  ['starting', 'Starting'],
+  ['failed', 'Startup failed'],
 ] as const)('shows backend %s progress in health settings', async (state, label) => {
   vi.mocked(fetchJSON).mockResolvedValue({ status: 'syncing', sources: 1 });
   backendHealth.mockResolvedValue(new Response(JSON.stringify({ state, phase: 'Loading history' })));

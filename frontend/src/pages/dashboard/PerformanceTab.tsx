@@ -46,7 +46,14 @@ export function PerformanceTab() {
             <Link
               className="an-rank"
               key={JSON.stringify([r.sessionId, r.id])}
-              to={v.link('logs', { log: 'request', focus: 1, search: undefined, sid: r.sessionId, request: r.id })}
+              to={v.link('logs', {
+                log: 'request',
+                focus: 1,
+                exactDir: undefined,
+                search: undefined,
+                sid: r.sessionId,
+                request: r.id,
+              })}
             >
               <span>
                 {r.model} · {r.id}

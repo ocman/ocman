@@ -9,8 +9,9 @@ import (
 type RunInterval struct{ Start, End int64 }
 
 type AgentRunHour struct {
-	Timestamp int64   `json:"timestamp"`
-	Minutes   float64 `json:"minutes"`
+	BucketHours int64   `json:"bucketHours"`
+	Timestamp   int64   `json:"timestamp"`
+	Minutes     float64 `json:"minutes"`
 }
 
 // GetAgentRunHours unions completed assistant intervals per session, including
@@ -117,6 +118,18 @@ func unionRunIntervals(intervals []RunInterval) []RunInterval {
 }
 
 func agentRunBuckets(runs, waits map[string][]RunInterval, since, until int64) []AgentRunHour {
+	if since <= 0 {
+		for _, intervals := range runs {
+			for _, r := range intervals {
+				if r.Start > 0 && r.End > r.Start && r.Start < until && (since <= 0 || r.Start < since) {
+					since = r.Start
+				}
+			}
+		}
+		if since <= 0 {
+			return []AgentRunHour{}
+		}
+	}
 	// Expand the UTC bucket width before accumulating so even long intervals
 	// require at most 4096 buckets, including misaligned edges.
 	hour := time.Hour.Milliseconds()
@@ -136,11 +149,11 @@ func agentRunBuckets(runs, waits map[string][]RunInterval, since, until int64) [
 		blocked := unionRunIntervals(waits[session])
 		index := 0
 		for _, run := range unionRunIntervals(intervals) {
-			if since <= 0 {
-				since = run.Start
-			} else {
-				since = min(since, run.Start)
+			if run.Start >= until || run.End <= since {
+				continue
 			}
+			run.Start = max(run.Start, since)
+			run.End = min(run.End, until)
 			cursor := run.Start
 			for index < len(blocked) && blocked[index].End <= cursor {
 				index++
@@ -157,7 +170,7 @@ func agentRunBuckets(runs, waits map[string][]RunInterval, since, until int64) [
 		return result
 	}
 	for at := since / hour * hour; at < until; at += hour {
-		result = append(result, AgentRunHour{at, float64(totals[at]) / 60_000})
+		result = append(result, AgentRunHour{Timestamp: at, Minutes: float64(totals[at]) / 60000, BucketHours: hour / time.Hour.Milliseconds()})
 	}
 	return result
 }

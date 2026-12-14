@@ -444,11 +444,11 @@ describe('analytics sections', () => {
     useMetricLogs.mockReturnValue(
       query({ requests: [{ id: 'm', sessionId: 's', durationMs: 2000, model: 'p/model' }] }),
     );
-    renderTab(<PerformanceTab />, '/analytics/performance?machine=lab');
+    renderTab(<PerformanceTab />, '/analytics/performance?machine=lab&dir=parent&exactDir=parent');
     expect(useMetricLogs).toHaveBeenCalledWith(expect.objectContaining({ order: 'duration', limit: 5 }));
     expect(screen.getByRole('link', { name: /2000 ms/ })).toHaveAttribute(
       'href',
-      '/analytics/logs?machine=lab&request=m&sid=s&focus=1&log=request',
+      '/analytics/logs?machine=lab&dir=parent&request=m&sid=s&focus=1&log=request',
     );
   });
 
@@ -539,6 +539,15 @@ describe('analytics sections', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(refetch).toHaveBeenCalled();
   });
+  it('distinguishes a failed forecast request from incomplete history', () => {
+    const refetch = vi.fn();
+    useMetrics.mockReturnValueOnce({ error: new Error('failed'), refetch });
+    renderTab(<OverviewTab />, '/analytics/overview?days=7');
+    expect(screen.queryByText(/Needs 7 complete days/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
   it('fetches seven closed dates when comparison is off', () => {
     renderTab(<OverviewTab />, '/analytics/overview?days=7&compare=off');
     const today = new Date().toLocaleDateString('sv-SE');

@@ -168,7 +168,19 @@ export function OverviewTab() {
               Export CSV
             </Button>
           </div>
+          {needLookback && closed.error && (
+            <InlineAlert
+              compact
+              tone={closed.data ? 'warning' : 'error'}
+              onRetry={() => void closed.refetch()}
+              retrying={closed.isFetching}
+            >
+              {closed.data ? 'Forecast refresh failed. Showing the previous estimate.' : 'Forecast unavailable.'}
+            </InlineAlert>
+          )}
+          {needLookback && closed.isLoading && <span role="status">Loading forecast…</span>}
           <Outlook
+            forecastReady={!needLookback || !!closed.data}
             days={outlookDays}
             costs={outlookDays.map((day) => recorded.get(day) ?? null)}
             total={m.summary.totalEffectiveCost}

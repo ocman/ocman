@@ -3,7 +3,17 @@ import { CheckboxField, SelectField, TextField } from '../../components/Control'
 import { useAnalyticsView } from './analyticsView';
 import { money, outlook } from './spend';
 
-export function Outlook({ days, costs, total }: { days: string[]; costs: (number | null)[]; total: number }) {
+export function Outlook({
+  days,
+  costs,
+  total,
+  forecastReady,
+}: {
+  forecastReady: boolean;
+  days: string[];
+  costs: (number | null)[];
+  total: number;
+}) {
   const v = useAnalyticsView();
   const { projection, spikes } = outlook(days, costs, v.filters().view.today);
   const budget = Number(v.params.get('budget'));
@@ -60,7 +70,9 @@ export function Outlook({ days, costs, total }: { days: string[]; costs: (number
             {money(limit)} budget · {money(Math.abs(limit - total))} {total > limit ? 'over' : 'left'}
           </strong>
         )}
-        {enabled && <span>7-day forecast · {projection == null ? 'Needs 7 complete days' : money(projection)}</span>}
+        {enabled && forecastReady && (
+          <span>7-day forecast · {projection == null ? 'Needs 7 complete days' : money(projection)}</span>
+        )}
         {alerts &&
           spikes.slice(-5).map((date) => (
             <Link key={date} to={v.link('models', { from: date, to: date, group: 'model' })}>

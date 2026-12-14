@@ -1,3 +1,4 @@
+import { InlineAlert } from '../../components/InlineAlert';
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { fetchJSON } from '../../lib/api.requests';
@@ -21,5 +22,14 @@ export function AnalyticsCalendar({ children }: { children: ReactNode }) {
         onRetry={() => void calendar.refetch()}
       />
     );
-  return <HubCalendar.Provider value={calendar.data.today}>{children}</HubCalendar.Provider>;
+  return (
+    <HubCalendar.Provider value={calendar.data.today}>
+      {calendar.isRefetchError && (
+        <InlineAlert compact tone="warning" onRetry={() => void calendar.refetch()} retrying={calendar.isFetching}>
+          Hub date may be stale. Calendar refresh failed.
+        </InlineAlert>
+      )}
+      {children}
+    </HubCalendar.Provider>
+  );
 }

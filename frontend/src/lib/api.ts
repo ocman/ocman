@@ -59,7 +59,7 @@ export const api = {
   uiUsage: (days: number, signal?: AbortSignal) =>
     fetchJSON<UsageDay[]>(`/api/analytics/ui-usage${queryString({ days })}`, signal),
   agentRunHours: (params: { days?: number; dir?: string }, signal?: AbortSignal) =>
-    fetchJSON<{ timestamp: number; minutes: number }[]>(`/api/analytics/agent-run-hours${queryString(params)}`, signal),
+    fetchJSON<{ timestamp: number; minutes: number; bucketHours?: number }[]>(`/api/analytics/agent-run-hours${queryString(params)}`, signal),
   subscriptionUsage: (signal?: AbortSignal) => fetchJSON<SubscriptionUsageResponse>('/api/provider-usage', signal),
   providerAccounts: (signal?: AbortSignal) => fetchJSON<{ accounts: ProviderAccount[] }>('/api/provider-accounts', signal),
   hookPlugin: (signal?: AbortSignal) => fetchJSON<HookPluginStatus>('/api/hook-plugin', signal),

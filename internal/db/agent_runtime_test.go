@@ -9,6 +9,15 @@ import (
 	"github.com/ocman/ocman/internal/state"
 )
 
+func TestRecentAllTimeRuntimeKeepsHourlyResolution(t *testing.T) {
+	hour := time.Hour.Milliseconds()
+	start := 500000 * hour
+	points := agentRunBuckets(map[string][]RunInterval{"recent": {{Start: start, End: start + hour}}}, nil, 0, start+2*hour)
+	if len(points) != 2 || points[0].Timestamp != start || points[0].Minutes != 60 {
+		t.Fatalf("recent hours: %v", points)
+	}
+}
+
 func TestAgentRunHoursMissedWaitResolutionAcrossRestart(t *testing.T) {
 	d := openTestDB(t)
 	defer d.Close()
@@ -54,13 +63,13 @@ func TestAgentRunHoursMissedWaitResolutionAcrossRestart(t *testing.T) {
 			t.Fatalf("runtime after restart = %v, %v; want %v", got, err, want)
 		}
 	}
-	check(hour, []AgentRunHour{{hour, 15}, {2 * hour, 50}, {3 * hour, 0}})
-	check(2*hour, []AgentRunHour{{2 * hour, 50}, {3 * hour, 0}})
+	check(hour, []AgentRunHour{{Timestamp: hour, Minutes: 15, BucketHours: 1}, {Timestamp: 2 * hour, Minutes: 50, BucketHours: 1}, {Timestamp: 3 * hour, Minutes: 0, BucketHours: 1}})
+	check(2*hour, []AgentRunHour{{Timestamp: 2 * hour, Minutes: 50, BucketHours: 1}, {Timestamp: 3 * hour, Minutes: 0, BucketHours: 1}})
 	// A later observed idle must not cement a subtraction from the later turn.
 	if err := store.ResolveSessionUserWaits(t.Context(), "opencode", "s", 3*hour); err != nil {
 		t.Fatal(err)
 	}
-	check(hour, []AgentRunHour{{hour, 15}, {2 * hour, 50}, {3 * hour, 0}})
+	check(hour, []AgentRunHour{{Timestamp: hour, Minutes: 15, BucketHours: 1}, {Timestamp: 2 * hour, Minutes: 50, BucketHours: 1}, {Timestamp: 3 * hour, Minutes: 0, BucketHours: 1}})
 }
 
 func TestAgentRunBucketsCrossHoursAndEmpty(t *testing.T) {
@@ -68,14 +77,14 @@ func TestAgentRunBucketsCrossHoursAndEmpty(t *testing.T) {
 	runs := map[string][]RunInterval{"a": {{hour + hour/2, 2*hour + hour/2}, {3 * hour, 3 * hour}}}
 	waits := map[string][]RunInterval{"a": {{0, hour}, {2 * hour, 2*hour + hour/4}, {2*hour + hour/8, 2*hour + hour/4}}}
 	got := agentRunBuckets(runs, waits, 0, 3*hour)
-	want := []AgentRunHour{{hour, 30}, {2 * hour, 15}}
+	want := []AgentRunHour{{Timestamp: hour, Minutes: 30, BucketHours: 1}, {Timestamp: 2 * hour, Minutes: 15, BucketHours: 1}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 	if got := agentRunBuckets(nil, nil, 0, 3*hour); got == nil || len(got) != 0 {
 		t.Fatal(got)
 	}
-	if got := agentRunBuckets(nil, nil, hour, 3*hour); !reflect.DeepEqual(got, []AgentRunHour{{hour, 0}, {2 * hour, 0}}) {
+	if got := agentRunBuckets(nil, nil, hour, 3*hour); !reflect.DeepEqual(got, []AgentRunHour{{Timestamp: hour, Minutes: 0, BucketHours: 1}, {Timestamp: 2 * hour, Minutes: 0, BucketHours: 1}}) {
 		t.Fatal(got)
 	}
 }
