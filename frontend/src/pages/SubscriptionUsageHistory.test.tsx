@@ -10,7 +10,7 @@ vi.mock('../lib/providerUsageHistory', () => ({ useProviderUsageHistory: vi.fn()
 vi.mock('react-chartjs-2', () => ({ Line: (props: { 'aria-label': string }) => { chart(props); return <div role="img" aria-label={props['aria-label']} />; } }));
 
 function Location() { return <div data-testid="location">{useLocation().search}</div>; }
-function mount(path = '/provider-usage?view=history') {
+function mount(path = '/analytics/subscription') {
   return render(<MemoryRouter initialEntries={[path]}><SubscriptionUsageHistory /><Location /></MemoryRouter>);
 }
 const data = { sampleIntervalMs: 300000, samples: [{ sampledAt: 1793548800000, provider: {
@@ -22,7 +22,7 @@ describe('SubscriptionUsageHistory', () => {
 
   it('graphs observed utilization and preserves URL scope when changing period', () => {
     vi.mocked(useProviderUsageHistory).mockReturnValue({ data, refetch: vi.fn() } as never);
-    mount('/provider-usage?view=history&days=30&remoteId=local');
+    mount('/analytics/subscription?days=30&remoteId=local');
     expect(useProviderUsageHistory).toHaveBeenCalledWith(30);
     expect(screen.getByRole('heading', { name: 'Subscription burndown' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Codex subscription usage history' })).toBeInTheDocument();
@@ -35,17 +35,27 @@ describe('SubscriptionUsageHistory', () => {
     expect(props.options.plugins.tooltip.callbacks.title([{ parsed: { x: 1793548800000 } }])).not.toBe('');
     fireEvent.change(screen.getByRole('combobox', { name: 'History period' }), { target: { value: '1' } });
     expect(useProviderUsageHistory).toHaveBeenLastCalledWith(1);
-    expect(screen.getByTestId('location')).toHaveTextContent('?view=history&days=1&remoteId=local');
+    expect(screen.getByTestId('location')).toHaveTextContent('?days=1&remoteId=local');
   });
 
   it('shows initial loading, then explains why new histories are empty', () => {
     vi.mocked(useProviderUsageHistory).mockReturnValue({ isLoading: true } as never);
-    const view = mount('/provider-usage?view=history&days=invalid');
+    const view = mount('/analytics/subscription?days=invalid');
     expect(useProviderUsageHistory).toHaveBeenCalledWith(7);
     expect(screen.getByRole('status', { name: 'Loading subscription history' })).toBeInTheDocument();
     vi.mocked(useProviderUsageHistory).mockReturnValue({ data: { ...data, samples: [] } } as never);
     view.rerender(<MemoryRouter><SubscriptionUsageHistory /></MemoryRouter>);
     expect(screen.getByText(/History starts with the next successful platform reading/)).toBeInTheDocument();
+  });
+
+  it('shows a dedicated error with Retry when history could not be loaded', () => {
+    const refetch = vi.fn();
+    vi.mocked(useProviderUsageHistory).mockReturnValue({ error: new Error('History read failed'), refetch } as never);
+    mount();
+    expect(screen.getByRole('alert', { name: 'Subscription history unavailable' })).toHaveTextContent('History read failed');
+    expect(screen.queryByText(/History starts with/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(refetch).toHaveBeenCalledOnce();
   });
 
   it('keeps the last successful graph visible during refresh failures and retries', () => {

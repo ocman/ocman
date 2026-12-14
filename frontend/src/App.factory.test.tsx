@@ -84,9 +84,10 @@ beforeEach(() => {
 });
 
 describe('legacy routes', () => {
-  it('redirects subscription usage to provider usage', async () => {
-    await renderRoute('/subscription-usage');
-    expect(screen.getByTestId('location')).toHaveTextContent('/provider-usage');
+  it.each(['/subscription-usage', '/provider-usage'])('shows Page not found at %s without redirecting', async (path) => {
+    await renderRoute(path);
+    expect(screen.getByTestId('location')).toHaveTextContent(path);
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
   });
 });
 

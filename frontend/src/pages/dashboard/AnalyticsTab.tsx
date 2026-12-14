@@ -2,6 +2,7 @@ import { SelectField } from '../../components/Control';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { RouteTabs } from '../../components/RouteTabs';
 import { usePageTitle } from '../../lib/headerContext';
+import { SubscriptionUsageHistory } from '../SubscriptionUsageHistory';
 import { ActivityTab } from './ActivityTab';
 import { LogsTab } from './LogsTab';
 import { ModelsTab } from './ModelsTab';
@@ -14,6 +15,7 @@ import './AnalyticsTab.css';
 const sections = [
   ['overview', 'Overview'],
   ['models', 'Cost & models'],
+  ['subscription', 'Subscription'],
   ['performance', 'Performance'],
   ['activity', 'Session trends'],
   ['permissions', 'Permissions'],
@@ -39,14 +41,16 @@ export function AnalyticsTab() {
         </SelectField>
       </label>
       <RouteTabs label="Analytics sections" className="analytics-tabs" tabs={sections.map(([id, label]) => ({ to: `/analytics/${id}`, label }))} />
-      <AnalyticsCalendar>
-      {section === 'overview' && <OverviewTab />}
-      {section === 'activity' && <ActivityTab />}
-      {section === 'models' && <ModelsTab />}
-      {section === 'performance' && <PerformanceTab />}
-      {section === 'permissions' && <PermissionsTab />}
-      {section === 'logs' && <LogsTab />}
-      </AnalyticsCalendar>
+      {section === 'subscription' ? <SubscriptionUsageHistory /> : (
+        <AnalyticsCalendar>
+          {section === 'overview' && <OverviewTab />}
+          {section === 'activity' && <ActivityTab />}
+          {section === 'models' && <ModelsTab />}
+          {section === 'performance' && <PerformanceTab />}
+          {section === 'permissions' && <PermissionsTab />}
+          {section === 'logs' && <LogsTab />}
+        </AnalyticsCalendar>
+      )}
     </div>
   );
 }

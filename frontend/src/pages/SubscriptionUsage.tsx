@@ -1,4 +1,3 @@
-import { usePageTitle } from '../lib/headerContext';
 import { useSubscriptionUsage } from '../lib/queries';
 import { formatSubscriptionResetDate, timeUntilISO } from '../lib/format';
 import type { SubscriptionProviderUsage } from '../lib/api';
@@ -6,16 +5,12 @@ import { RefreshButton } from '../components/RefreshButton';
 import { InlineAlert } from '../components/InlineAlert';
 import { EmptyState } from '../components/EmptyState';
 import { LoadingState } from '../components/LoadingState';
-import { ChartSkeleton } from './dashboard/shared';
 import { ProviderSpend } from './ProviderSpend';
 import { ProviderBudget } from './ProviderBudget';
 import { UsageWindowProgress } from './UsageWindowProgress';
 import { providerUsageLevel } from '../lib/providerUsageLevel';
 import { ProviderUsageSource } from './ProviderUsageSource';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/Tabs';
 import './SubscriptionUsage.css';
-
-const History = lazy(() => import('./SubscriptionUsageHistory').then(module => ({ default: module.SubscriptionUsageHistory })));
 
 const STATUS_LABELS: Record<string, string> = {
   expired: 'Platform authentication expired',
@@ -91,20 +86,3 @@ export function SubscriptionUsageContent({ compact = false }: { compact?: boolea
     </div>
   );
 }
-
-export function SubscriptionUsage() {
-  usePageTitle('Provider usage');
-  const [params, setParams] = useSearchParams();
-  const view = params.get('view') === 'history' ? 'history' : 'current';
-  return <div className="subscription-page"><Tabs value={view} onValueChange={value => setParams(previous => {
-    const next = new URLSearchParams(previous);
-    if (value === 'current') next.delete('view'); else next.set('view', value);
-    return next;
-  })}>
-    <TabsList aria-label="Provider usage views"><TabsTrigger value="current">Current usage</TabsTrigger><TabsTrigger value="history">History</TabsTrigger></TabsList>
-    <TabsContent value="current"><SubscriptionUsageContent /></TabsContent>
-    <TabsContent value="history"><Suspense fallback={<ChartSkeleton label="Loading subscription history" />}><History /></Suspense></TabsContent>
-  </Tabs></div>;
-}
-import { lazy, Suspense } from 'react';
-import { useSearchParams } from 'react-router-dom';

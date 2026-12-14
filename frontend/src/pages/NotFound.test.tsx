@@ -9,7 +9,6 @@ import { useBetaFeatures } from '../lib/betaFeatures';
 const destinations = [
   { to: '/sessions', label: 'Sessions' },
   { to: '/routines', label: 'Routines' },
-  { to: '/provider-usage', label: 'Provider usage' },
   { to: '/sessions?activity=resources', label: 'Activity' },
 ];
 
@@ -18,13 +17,12 @@ describe('suggestDestination', () => {
     ['/routine', 'Routines'],
     ['/Routines/abc', 'Routines'],
     ['/activity', 'Activity'],
-    ['/provider%20usage', 'Provider usage'],
     ['/session', 'Sessions'],
   ])('suggests a destination for %s', (path, label) => {
     expect(suggestDestination(path, destinations)?.label).toBe(label);
   });
 
-  it.each(['/', '/xy', '/does-not-exist', '/%FF', '/routines%E0%A4%A'])('suggests nothing for %s', (path) => {
+  it.each(['/', '/xy', '/does-not-exist', '/provider%20usage', '/%FF', '/routines%E0%A4%A'])('suggests nothing for %s', (path) => {
     expect(suggestDestination(path, destinations)).toBeUndefined();
   });
 });

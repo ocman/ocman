@@ -6,7 +6,6 @@ const TITLES: Record<string, string> = {
   '/': 'Home',
   '/sessions': 'Sessions',
   '/inbox': 'Inbox',
-  '/provider-usage': 'Provider usage',
   '/projects': 'Projects',
   '/settings': 'Settings',
   '/import-share': 'Fork shared conversation',

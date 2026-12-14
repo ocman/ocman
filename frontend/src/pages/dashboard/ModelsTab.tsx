@@ -11,7 +11,6 @@ import { useMetrics } from '../../lib/queries';
 import { AnalyticsFilters } from './AnalyticsFilters';
 import { download, useAnalyticsView } from './analyticsView';
 import { ChartCard, ChartSkeleton } from './shared';
-import { ProviderLimitsCard } from './ProviderLimitsCard';
 
 const columns = {
   name: 'Group',
@@ -142,7 +141,6 @@ export function ModelsTab() {
           )}
         </>
       )}
-      {!v.custom && <ProviderLimitsCard days={v.days} />}
     </>
   );
 }

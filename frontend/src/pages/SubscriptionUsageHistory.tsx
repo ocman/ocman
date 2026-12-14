@@ -5,6 +5,7 @@ import { RefreshButton } from '../components/RefreshButton';
 import { ChartSkeleton } from './dashboard/shared';
 import { EmptyState } from '../components/EmptyState';
 import { InlineAlert } from '../components/InlineAlert';
+import { PageState } from '../components/PageState';
 import { useProviderUsageHistory } from '../lib/providerUsageHistory';
 import { subscriptionHistorySeries } from '../lib/subscriptionHistorySeries';
 import { ProviderUsageSource } from './ProviderUsageSource';
@@ -17,7 +18,7 @@ export function SubscriptionUsageHistory() {
   const groups = history.data ? subscriptionHistorySeries(history.data) : [];
   return <div className="subscription-content">
     <div className="subscription-page-heading">
-      <div><h1>Subscription burndown</h1><p>Five-minute readings for 30 days, then the latest snapshot per hour kept indefinitely. Gaps indicate missing readings or quota resets.</p></div>
+      <div><h2>Subscription burndown</h2><p>Quota and budget readings on this machine. Five-minute readings for 30 days, then one snapshot per hour. Gaps indicate missing readings or quota resets.</p></div>
       <label>Period <SelectField aria-label="History period" value={days} onChange={event => setParams(previous => {
         const next = new URLSearchParams(previous);
         next.set('days', event.target.value);
@@ -28,13 +29,15 @@ export function SubscriptionUsageHistory() {
       </SelectField></label>
       <RefreshButton size="small" onClick={() => void history.refetch()} loading={history.isFetching} />
     </div>
-    {history.error instanceof Error && <InlineAlert onRetry={() => void history.refetch()} retrying={history.isFetching}>{history.error.message}</InlineAlert>}
+    {history.error && (history.data
+      ? <InlineAlert compact tone="warning" onRetry={() => void history.refetch()} retrying={history.isFetching}>{history.error.message}</InlineAlert>
+      : <PageState error title="Subscription history unavailable" description={history.error.message} onRetry={() => void history.refetch()} retrying={history.isFetching} />)}
     {history.isLoading && !history.data && <ChartSkeleton label="Loading subscription history" />}
     {history.data && groups.length === 0 && <EmptyState>No quota windows or budgets recorded yet. History starts with the next successful platform reading.</EmptyState>}
     {groups.length > 0 && <div className="subscription-grid">
       {groups.map(group => <section key={group.id} className="subscription-card" aria-labelledby={`history-${group.id}`}>
         <header className="subscription-card-header"><div>
-          <h2 id={`history-${group.id}`}>{group.name}</h2>
+          <h3 id={`history-${group.id}`}>{group.name}</h3>
           <ProviderUsageSource platformName={group.platformName} machineName={group.machineName} />
         </div></header>
         <ProviderUsageChart name={group.name} series={group.series} days={days} updatedAt={history.dataUpdatedAt} />

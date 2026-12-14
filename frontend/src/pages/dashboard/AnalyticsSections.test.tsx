@@ -22,9 +22,6 @@ vi.mock('react-chartjs-2', () => ({
     return <div data-testid="line-chart" data-chart={JSON.stringify(data)} data-options={JSON.stringify(options)} />;
   },
 }));
-vi.mock('./ProviderLimitsCard', () => ({
-  ProviderLimitsCard: ({ days }: { days: number }) => <div>subscription burndown {days}</div>,
-}));
 vi.mock('../../components/ProjectScopePicker', () => ({ ProjectScopePicker: () => <div>project scope</div> }));
 vi.mock('./context', () => ({ useDashboard: () => ({ projects: [], dirScope: '/repo', setDirScope: vi.fn() }) }));
 
@@ -289,14 +286,14 @@ describe('analytics sections', () => {
     renderTab(<ModelsTab />);
     expect(screen.getByRole('columnheader', { name: /Effective/ })).toBeInTheDocument();
     expect(screen.queryByTestId('doughnut-chart')).toBeNull();
-    expect(screen.getByText('subscription burndown 30')).toBeInTheDocument();
+    expect(screen.queryByText(/subscription burndown/i)).not.toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Model' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('combobox', { name: 'Last' }));
     fireEvent.click(screen.getByRole('option', { name: '7 days' }));
-    expect(screen.getByText('subscription burndown 7')).toBeInTheDocument();
+    expect(useMetrics).toHaveBeenLastCalledWith(expect.objectContaining({ days: 7 }), expect.anything());
     fireEvent.click(screen.getByRole('combobox', { name: 'Last' }));
     fireEvent.click(screen.getByRole('option', { name: 'All time' }));
-    expect(screen.getByText('subscription burndown 0')).toBeInTheDocument();
+    expect(useMetrics).toHaveBeenLastCalledWith(expect.objectContaining({ days: 0 }), { enabled: false });
   });
 
   it('compares and drills into grouped spend', () => {

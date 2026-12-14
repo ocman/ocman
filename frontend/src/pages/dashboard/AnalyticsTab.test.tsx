@@ -10,6 +10,7 @@ vi.mock('./ModelsTab', () => ({ ModelsTab: () => <div>analytics:models</div> }))
 vi.mock('./PerformanceTab', () => ({ PerformanceTab: () => <div>analytics:performance</div> }));
 vi.mock('./PermissionsTab', () => ({ PermissionsTab: () => <div>analytics:permissions</div> }));
 vi.mock('./LogsTab', () => ({ LogsTab: () => <div>analytics:logs</div> }));
+vi.mock('../SubscriptionUsageHistory', () => ({ SubscriptionUsageHistory: () => <div>analytics:subscription</div> }));
 
 vi.mock('../../lib/headerContext', () => ({
   usePageTitle: vi.fn(),
@@ -28,6 +29,7 @@ describe('AnalyticsTab', () => {
     ['/analytics/overview', 'analytics:overview'],
     ['/analytics/activity', 'analytics:activity'],
     ['/analytics/models', 'analytics:models'],
+    ['/analytics/subscription', 'analytics:subscription'],
     ['/analytics/performance', 'analytics:performance'],
     ['/analytics/permissions', 'analytics:permissions'],
     ['/analytics/logs', 'analytics:logs'],
@@ -84,7 +86,8 @@ describe('AnalyticsTab', () => {
         <Routes><Route path="/analytics/:section" element={<><AnalyticsTab /><LocationMarker /></>} /></Routes>
       </MemoryRouter>,
     );
-    fireEvent.change(screen.getByRole('combobox', { name: 'Analytics section' }), { target: { value: 'permissions' } });
-    expect(screen.getByText('/analytics/permissions?dir=%2Frepo')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Analytics section' }), { target: { value: 'subscription' } });
+    expect(screen.getByText('/analytics/subscription?dir=%2Frepo')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Subscription' })).toHaveAttribute('aria-current', 'page');
   });
 });

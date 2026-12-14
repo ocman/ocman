@@ -19,7 +19,6 @@ const moreItems: { to: string; label: string; icon: string; beta?: BetaFeature }
   { to: '/', label: 'Home', icon: 'bi-house' },
   ...featureNav,
   { to: '/analytics', label: 'Analytics', icon: 'bi-bar-chart' },
-  { to: '/provider-usage', label: 'Provider usage', icon: 'bi-speedometer2' },
   { to: '/settings', label: 'Settings', icon: 'bi-gear' },
 ];
 

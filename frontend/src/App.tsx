@@ -1,7 +1,7 @@
 import { ConfirmProvider } from './components/ConfirmDialog';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './lib/queryClient';
 import { DashboardLayout, LegacyAnalyticsRedirect } from './pages/Dashboard';
@@ -54,7 +54,6 @@ const KeyboardShortcutsDialog = lazyComponent(() => import('./components/Keyboar
 const SessionsTab = lazyComponent(() => import('./pages/dashboard/SessionsTab').then((m) => m.SessionsTab));
 const ProjectsTab = lazyComponent(() => import('./pages/dashboard/ProjectsTab').then((m) => m.ProjectsTab));
 const SettingsTab = lazyComponent(() => import('./pages/dashboard/SettingsTab').then((m) => m.SettingsTab), 'Loading settings…');
-const SubscriptionUsage = lazyComponent(() => import('./pages/SubscriptionUsage').then((m) => m.SubscriptionUsage));
 const WorktreesView = lazyComponent(() => import('./pages/WorktreesView').then((m) => m.WorktreesView));
 const ProjectSettingsView = lazyComponent(() => import('./pages/ProjectSettingsView').then((m) => m.ProjectSettingsView));
 const ProjectDetail = lazyComponent(() => import('./pages/ProjectDetail').then((m) => m.ProjectDetail));
@@ -343,11 +342,6 @@ function AuthenticatedShell() {
   );
 }
 
-export function LegacyUsageRedirect() {
-  const { search, hash } = useLocation();
-  return <Navigate to={{ pathname: '/provider-usage', search, hash }} replace />;
-}
-
 export function AppRoutes() {
   return (
     <Routes>
@@ -357,8 +351,6 @@ export function AppRoutes() {
         <Route element={<DashboardLayout />}>
           <Route path="/" element={<RootRedirect />} />
           <Route path="/sessions" element={<SessionsTab />} />
-          <Route path="/subscription-usage" element={<LegacyUsageRedirect />} />
-          <Route path="/provider-usage" element={<SubscriptionUsage />} />
           <Route path="/projects" element={<ProjectsTab />} />
           <Route path="/analytics/:section?" element={<AnalyticsTab />} />
           <Route path="/stats" element={<LegacyAnalyticsRedirect section="performance" />} />

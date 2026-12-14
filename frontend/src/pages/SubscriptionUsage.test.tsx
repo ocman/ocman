@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
 import { fireEvent, render as renderUI, screen, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSubscriptionUsage } from '../lib/queries';
-import { SubscriptionUsage, SubscriptionUsageContent } from './SubscriptionUsage';
+import { SubscriptionUsageContent } from './SubscriptionUsage';
 
 vi.mock('../lib/queries', () => ({ useSubscriptionUsage: vi.fn() }));
-vi.mock('./SubscriptionUsageHistory', () => ({ SubscriptionUsageHistory: () => <div>Subscription history panel</div> }));
 
 function render(ui: ReactElement) { return renderUI(ui, { wrapper: MemoryRouter }); }
 
@@ -49,17 +48,6 @@ describe('SubscriptionUsage', () => {
     expect(screen.getByText(`${Math.round(usedPercent)}% used`).closest('.subscription-window')).toBe(progress.closest('.subscription-window'));
   });
 
-  it('keeps the selected view and unrelated parameters in the URL', async () => {
-    vi.mocked(useSubscriptionUsage).mockReturnValue({ data: { providers: [] } } as never);
-    function Location() { return <output data-testid="view-location">{useLocation().search}</output>; }
-    renderUI(<MemoryRouter initialEntries={['/provider-usage?days=30&remoteId=local']}><SubscriptionUsage /><Location /></MemoryRouter>);
-    fireEvent.keyDown(screen.getByRole('tab', { name: 'History' }), { key: 'Enter' });
-    expect(await screen.findByText('Subscription history panel')).toBeInTheDocument();
-    expect(screen.getByTestId('view-location')).toHaveTextContent('?days=30&remoteId=local&view=history');
-    fireEvent.keyDown(screen.getByRole('tab', { name: 'Current usage' }), { key: 'Enter' });
-    expect(screen.getByTestId('view-location')).toHaveTextContent('?days=30&remoteId=local');
-    expect(screen.queryByText('Subscription history panel')).not.toBeInTheDocument();
-  });
 
   it('shows remaining platform-reported budgets without a token estimate', () => {
     vi.mocked(useSubscriptionUsage).mockReturnValue({
@@ -67,7 +55,7 @@ describe('SubscriptionUsage', () => {
         name: 'Monthly budget', limitUSD: 100, spentUSD: 25, remainingUSD: 75, resetsAt: '2026-12-01T00:00:00Z',
       }] }] },
     } as never);
-    render(<SubscriptionUsage />);
+    render(<SubscriptionUsageContent />);
     expect(screen.getByText('$75.00 remaining')).toBeInTheDocument();
     expect(screen.getByText('$25.00 of $100.00 used')).toBeInTheDocument();
     expect(screen.queryByText('No quota windows reported.')).not.toBeInTheDocument();
@@ -82,7 +70,7 @@ describe('SubscriptionUsage', () => {
         unpricedRequests: 1, periodStart: '2026-10-12T12:00:00Z', periodEnd: '2026-10-19T12:00:00Z',
       } }] },
     } as never);
-    render(<SubscriptionUsage />);
+    render(<SubscriptionUsageContent />);
     expect(screen.getByRole('heading', { name: 'Provider usage' })).toBeInTheDocument();
     expect(screen.getByText('$0.0042')).toBeInTheDocument();
     expect(screen.getByText('Estimated cost · last 7 days')).toBeInTheDocument();
@@ -104,7 +92,7 @@ describe('SubscriptionUsage', () => {
       ] },
     } as never);
 
-    render(<SubscriptionUsage />);
+    render(<SubscriptionUsageContent />);
 
     expect(screen.getByRole('heading', { name: 'OpenAI' })).toBeInTheDocument();
     expect(screen.getByText('Pro')).toBeInTheDocument();
@@ -127,7 +115,7 @@ describe('SubscriptionUsage', () => {
       ] },
     } as never);
 
-    render(<SubscriptionUsage />);
+    render(<SubscriptionUsageContent />);
     expect(screen.getByText('(in 4h 10m)')).toBeInTheDocument();
     expect(screen.queryByText(/\(in 0s\)/)).not.toBeInTheDocument();
     vi.useRealTimers();
@@ -158,13 +146,13 @@ describe('SubscriptionUsage', () => {
     };
     vi.mocked(useSubscriptionUsage).mockReturnValue(result as never);
 
-    const { rerender } = render(<SubscriptionUsage />);
+    const { rerender } = render(<SubscriptionUsageContent />);
     expect(screen.getByText('Temporarily rate limited')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load provider usage.');
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(refetch).toHaveBeenCalledOnce();
     vi.mocked(useSubscriptionUsage).mockReturnValue({ ...result, isFetching: true } as never);
-    rerender(<SubscriptionUsage />);
+    rerender(<SubscriptionUsageContent />);
     expect(screen.getByRole('button', { name: 'Retry' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Retry' })).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByRole('heading', { name: 'Anthropic' })).toBeInTheDocument();
@@ -173,12 +161,12 @@ describe('SubscriptionUsage', () => {
 
   it('shows loading and empty states', () => {
     vi.mocked(useSubscriptionUsage).mockReturnValue({ isLoading: true } as never);
-    const { rerender } = render(<SubscriptionUsage />);
+    const { rerender } = render(<SubscriptionUsageContent />);
     expect(screen.getByRole('status')).toHaveTextContent('Loading provider usage');
     expect(screen.getByRole('status').firstElementChild).toHaveAttribute('aria-hidden', 'true');
 
     vi.mocked(useSubscriptionUsage).mockReturnValue({ data: { providers: [] } } as never);
-    rerender(<SubscriptionUsage />);
+    rerender(<SubscriptionUsageContent />);
     expect(screen.getByText('No enabled platform apps report provider usage.')).toBeInTheDocument();
     expect(screen.queryByText('Loading provider usage')).not.toBeInTheDocument();
   });
@@ -186,20 +174,20 @@ describe('SubscriptionUsage', () => {
   it('refreshes usage and exposes the fetching state on the shared control', () => {
     const refetch = vi.fn();
     vi.mocked(useSubscriptionUsage).mockReturnValue({ refetch, isFetching: false } as never);
-    const { rerender } = render(<SubscriptionUsage />);
+    const { rerender } = render(<SubscriptionUsageContent />);
     const button = screen.getByRole('button', { name: 'Refresh' });
     fireEvent.click(button);
     expect(refetch).toHaveBeenCalledOnce();
 
     vi.mocked(useSubscriptionUsage).mockReturnValue({ refetch, isFetching: true } as never);
-    rerender(<SubscriptionUsage />);
+    rerender(<SubscriptionUsageContent />);
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute('aria-busy', 'true');
     fireEvent.click(button);
     expect(refetch).toHaveBeenCalledOnce();
 
     vi.mocked(useSubscriptionUsage).mockReturnValue({ refetch, isFetching: false } as never);
-    rerender(<SubscriptionUsage />);
+    rerender(<SubscriptionUsageContent />);
     expect(button).toBeEnabled();
     expect(button).toHaveAttribute('aria-busy', 'false');
   });

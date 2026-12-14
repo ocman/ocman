@@ -1,10 +1,10 @@
 .subscription-page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
-.subscription-page-heading h1 { margin: 0 0 6px; font-size: 22px; }
+.subscription-page-heading h2 { margin: 0 0 6px; font-size: 22px; }
 .subscription-page-heading p { margin: 0; color: var(--text-dim); }
 .subscription-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 16px; }
 .subscription-card { padding: 20px; border: 1px solid var(--border); background: var(--bg-card); }
 .subscription-card-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
-.subscription-card-header h2 { margin: 0; font-size: 18px; }
+.subscription-card-header :is(h2, h3) { margin: 0; font-size: 18px; }
 .subscription-source { margin: 4px 0 0; color: var(--text-dim); font-size: 12px; }
 .subscription-plan { padding: 3px 8px; border: 1px solid var(--accent); color: var(--accent); font-size: 11px; text-transform: capitalize; }
 .subscription-status, .subscription-reset { color: var(--text-dim); font-size: 12px; }
@@ -28,6 +28,4 @@
 .subscription-history-pagination [aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 .subscription-history-table { overflow-wrap: anywhere; }
 .subscription-history-table tbody tr:hover { cursor: auto; }
-.subscription-limits-history { margin-bottom: 24px; }
-.subscription-limits-history .metrics-chart-body { height: auto; }
 @media (max-width: 640px) { .subscription-page-heading { align-items: stretch; flex-direction: column; } }

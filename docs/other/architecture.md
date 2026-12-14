@@ -334,7 +334,7 @@ flowchart LR
   owner-local tmux supervisor runs `agy acp` for sessions Ocman creates in its
   private store; standalone conversations stay read-only. It uses the machine
   user's current `agy` sign-in and cannot pin or isolate an account.
-- **Provider usage.** `/provider-usage` asks enabled platform adapters for their
+- **Provider usage.** `/api/provider-usage` asks enabled platform adapters for their
   account and quota windows. Codex reads its installed app-server; Claude reads
   its own CLI account and observed rate-limit events. OpenCode V2 reads its own
   Go allowances and Console budgets through the running service's
@@ -359,24 +359,22 @@ flowchart LR
   or fabricated zero usage. Unsupported platforms and remote adapters are skipped.
   `/api/provider-usage/history?days=7` is localhost-only and accepts 1 to 365 days,
   or 0 for all history.
-  The page's History view plots quota and budget utilization, with gaps at
+  Analytics → Subscription plots quota and budget utilization, with gaps at
   failures, unreported metrics, resets, plan changes and extended downtime.
-  Analytics → Models uses the same history endpoint for seven-day subscription
-  limit graphs. The current-usage page, popover and account settings retain
-  their progress indicators.
+  The Provider usage popover and account settings retain their live progress
+  indicators.
   History is per platform on this machine, not a cumulative token estimate.
   `/api/provider-usage` also reads
   the analytics-owned `provider_usage` ledger in state.db. The server injects
   a recorder into auto-approve so keyed requests to TypeSafe's hosted System
   One API retain only model, timestamp, token counts and estimated USD. The
-  page shows a rolling seven-day local estimate at the documented Jev 1.13/1.14
+  popover shows a rolling seven-day local estimate at the documented Jev 1.13/1.14
   input price, not account-wide billing. Unknown prices or missing counts stay
   unpriced, not zero. Other apps and pre-update requests cannot be backfilled.
   The TypeSafe lookup shares the response budget; a failed lookup does not
   prevent platform usage from being returned.
   Old records expire on the next recorded request. Provider tokens and account
-  identifiers never reach the browser. The old `/subscription-usage` page path
-  remains an alias for bookmarks.
+  identifiers never reach the browser.
 - **Custom reviewer APIs.** `internal/autoapprove` can send permission judgments
   directly to a user-configured OpenAI-compatible chat-completions or
   TypeSafe-compatible System One endpoint instead of a temporary OpenCode

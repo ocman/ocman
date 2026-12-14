@@ -14,6 +14,5 @@ export const NAV_ITEMS: { to: string; label: string; icon: string; activePrefix?
 export const FOOTER_DESTINATIONS: { to: string; label: string }[] = [
   { to: '/inbox', label: 'Inbox' },
   { to: '/sessions?activity=resources', label: 'Activity' },
-  { to: '/provider-usage', label: 'Provider usage' },
   { to: '/settings', label: 'Settings' },
 ];

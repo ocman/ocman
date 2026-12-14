@@ -8,16 +8,17 @@ test('subscription history graphs persisted readings and keeps its period on rel
       id: 'codex', name: 'Codex', plan: 'pro', status: 'ok', windows: [{ name: '5 hours', usedPercent: 20 + index * 10, resetsAt: new Date(now + 3600000).toISOString() }],
     } })),
   } }));
-  await page.goto('/provider-usage');
-  await page.getByRole('tab', { name: 'History', exact: true }).click();
+  await page.goto('/analytics/models');
+  await expect(page.getByRole('heading', { name: 'Subscription burndown', exact: true })).not.toBeVisible();
+  await page.getByRole('link', { name: 'Subscription', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Subscription burndown', exact: true })).toBeVisible();
   await expect(page.getByRole('img', { name: 'Codex subscription usage history' })).toBeVisible();
   await page.getByRole('combobox', { name: 'History period' }).selectOption('30');
-  await expect(page).toHaveURL(/view=history&days=30/);
+  await expect(page).toHaveURL(/\/analytics\/subscription\?days=30$/);
   await page.reload();
   await expect(page.getByRole('combobox', { name: 'History period' })).toHaveValue('30');
   await expect(page.getByRole('img', { name: 'Codex subscription usage history' })).toBeVisible();
-  await page.getByRole('tab', { name: 'Current usage', exact: true }).click();
+  await page.getByRole('link', { name: 'Cost & models', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Subscription burndown', exact: true })).not.toBeVisible();
 });
 
@@ -33,7 +34,7 @@ test('provider usage history exposes chart readings by keyboard', async ({ mocke
       windows: value === null ? [] : [{ name: '5 hours', usedPercent: value }],
     } })),
   } }));
-  await page.goto('/provider-usage?view=history');
+  await page.goto('/analytics/subscription');
   const card = page.getByRole('region', { name: 'Codex' });
   await expect(card.getByRole('img', { name: 'Codex subscription usage history' })).toBeVisible();
   const toggle = card.getByRole('button', { name: 'View chart data' });
@@ -62,4 +63,3 @@ test('provider usage history exposes chart readings by keyboard', async ({ mocke
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(table).toHaveCount(0);
 });
-
