@@ -49,12 +49,16 @@ type lifecyclePlatform struct {
 	mu    sync.Mutex
 	reads map[string]int
 	fail  map[string]bool
+	down  map[string]bool // fails every lifecycle read
 }
 
 func (p *lifecyclePlatform) SessionLifecycle(_ context.Context, id string) (*platforms.SessionLifecycle, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.reads[id]++
+	if p.down[id] {
+		return nil, errors.New("owner unavailable")
+	}
 	if p.fail[id] {
 		delete(p.fail, id)
 		return nil, errors.New("lifecycle read failed")
@@ -148,5 +152,35 @@ func TestCheckSessionCompletionReportsUnavailableAdapter(t *testing.T) {
 	}
 	if _, err := m.checkSessionCompletion(t.Context(), "platform", "ses"); !errors.Is(err, errSessionAdapterUnavailable) {
 		t.Fatalf("err = %v, want %v", err, errSessionAdapterUnavailable)
+	}
+}
+
+func TestReconcileSessionCompletionsReturnsPersistentFailuresToFullSweeps(t *testing.T) {
+	p := &lifecyclePlatform{reads: map[string]int{}, fail: map[string]bool{}, down: map[string]bool{"stale": true}}
+	m, _ := staleModule(t, p)
+	ctx := t.Context()
+	if err := m.plugins.LinkPluginSession(ctx, "platform", "stale", "plugin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.plugins.db.ExecContext(ctx, `UPDATE plugin_session SET created_at=0`); err != nil {
+		t.Fatal(err)
+	}
+	// The full sweep and maxSessionFastRetries-1 short sweeps carry it; the
+	// short sweep after the last carried check leaves it out.
+	var checked []int
+	for range maxSessionFastRetries + 2 {
+		m.ReconcileSessionCompletions(ctx)
+		checked = append(checked, p.take()["stale"])
+	}
+	want := []int{1, 1, 1, 1, 0}
+	for i := range want {
+		if checked[i] != want[i] {
+			t.Fatalf("checks per sweep = %v, want %v", checked, want)
+		}
+	}
+	m.lastFullSessionSweep = time.Now().Add(-fullSessionSweepInterval)
+	m.ReconcileSessionCompletions(ctx)
+	if got := p.take()["stale"]; got != 1 {
+		t.Fatalf("due full sweep checked the failing session %d times, want 1", got)
 	}
 }

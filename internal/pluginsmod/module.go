@@ -128,7 +128,7 @@ type Module struct {
 	// and retrySessions, the sessions the last sweep could not finish.
 	sessionSweepMu       sync.Mutex
 	lastFullSessionSweep time.Time
-	retrySessions        map[linkedSessionKey]PluginSessionCompletion
+	retrySessions        map[linkedSessionKey]sessionRetry
 	turnMu               sync.Mutex
 	turnRetries          map[completedTurnKey]*completedTurnRetry // guarded by turnMu; pending while stored history trails a finished turn
 

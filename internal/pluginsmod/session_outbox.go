@@ -255,13 +255,18 @@ const (
 	// fullSessionSweepInterval caps how long a missed idle edge on an older
 	// session waits for recovery. The first sweep after start is always full.
 	fullSessionSweepInterval = 6 * time.Hour
+	// maxSessionFastRetries is how many consecutive sweeps an unfinished
+	// session is carried into before it waits for the next full sweep, so a
+	// link whose owner is gone does not stay on the frequent path.
+	maxSessionFastRetries = 3
 )
 
 // ReconcileSessionCompletions records linked sessions' completed turns that
 // have no receipt yet. It checks every linked session on the first sweep and
-// every fullSessionSweepInterval, and otherwise only recent sessions: each
-// check reads the session's lifecycle, and checking thousands of settled
-// sessions every few minutes was most of the module's idle CPU.
+// every fullSessionSweepInterval. Other sweeps check recent sessions plus those
+// the previous sweep could not finish, up to maxSessionFastRetries times in a
+// row: each check reads the session's lifecycle, and checking thousands of
+// settled sessions every few minutes was most of the module's idle CPU.
 func (m *Module) ReconcileSessionCompletions(ctx context.Context) {
 	if m.store == nil {
 		return
@@ -288,11 +293,15 @@ func (m *Module) ReconcileSessionCompletions(ctx context.Context) {
 	// session it could not finish, or whose history still trails, is checked
 	// again next sweep even when it is too old for the recent window. Only
 	// sessions this sweep checked are kept, so the set never outgrows them.
-	retry := map[linkedSessionKey]PluginSessionCompletion{}
+	retry := map[linkedSessionKey]sessionRetry{}
 	for _, session := range sessions {
 		behind, err := m.checkSessionCompletion(ctx, session.PlatformID, session.SessionID)
-		if behind || err != nil {
-			retry[linkedSessionKey{platform: session.PlatformID, session: session.SessionID}] = session
+		if !behind && err == nil {
+			continue
+		}
+		key := linkedSessionKey{platform: session.PlatformID, session: session.SessionID}
+		if failures := m.retrySessions[key].failures + 1; failures <= maxSessionFastRetries {
+			retry[key] = sessionRetry{session: session, failures: failures}
 		}
 	}
 	m.retrySessions = retry
@@ -300,17 +309,24 @@ func (m *Module) ReconcileSessionCompletions(ctx context.Context) {
 
 // withRetrySessions adds the previous sweep's unfinished sessions that the
 // recent listing did not already include.
-func withRetrySessions(sessions []PluginSessionCompletion, retry map[linkedSessionKey]PluginSessionCompletion) []PluginSessionCompletion {
+func withRetrySessions(sessions []PluginSessionCompletion, retry map[linkedSessionKey]sessionRetry) []PluginSessionCompletion {
 	listed := make(map[linkedSessionKey]bool, len(sessions))
 	for _, s := range sessions {
 		listed[linkedSessionKey{platform: s.PlatformID, session: s.SessionID}] = true
 	}
-	for key, s := range retry {
+	for key, r := range retry {
 		if !listed[key] {
-			sessions = append(sessions, s)
+			sessions = append(sessions, r.session)
 		}
 	}
 	return sessions
+}
+
+// sessionRetry is an unfinished session carried into the next sweep, with
+// the number of consecutive sweeps that could not finish it.
+type sessionRetry struct {
+	session  PluginSessionCompletion
+	failures int
 }
 
 // linkedSessionKey identifies a plugin-linked session across sweeps.
