@@ -13,7 +13,7 @@
   .app-shell:has(.mobile-sidebar-open) { --header-height: 56px; }
   .app-shell:has(.mobile-sidebar-open) .app-header { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 44px; }
   .app-shell:has(.mobile-sidebar-open) .header-right { width: auto; }
-  .app-shell:has(.mobile-sidebar-open) .header-right > :not(.header-actions) { display: none; }
+  .app-shell:has(.mobile-sidebar-open) .header-right > :not(.header-actions, .header-plugin-pills) { display: none; }
   .phone-session-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
   .phone-session-project { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; margin-right: auto; overflow: hidden; }
   #phone-session-tools-slot { display: flex; gap: 8px; }

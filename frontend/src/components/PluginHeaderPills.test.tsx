@@ -123,3 +123,39 @@ it('keeps the stock summary when a plugin popover fails to render', async () => 
   expect(await within(popover).findByText('Audio is being captured.')).toBeInTheDocument();
   expect(within(popover).getByRole('button', { name: 'Stop recording' })).toBeInTheDocument();
 });
+
+it('keeps a pending plugin action dialog through Escape until its action completes', async () => {
+  uis = [inAppUI()];
+  mocks.popover.mockResolvedValue(({ onClose }: { onClose(): void }) => {
+    const host = usePluginHost();
+    return <div><p>Custom popover</p><button type="button" onClick={() => void host.runAction('stop-recording').catch(() => undefined)}>Stop from popover</button>
+      <button type="button" onClick={onClose}>Close popover</button></div>;
+  });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+    const url = new URL(String(input), 'http://localhost');
+    if (url.pathname === '/api/plugins/ui') return json(uis);
+    if (url.pathname === '/api/plugins/notices') return json(snapshot.local);
+    if (url.pathname === '/api/plugins/actions/invoke') {
+      invocations.push(JSON.parse(String(init?.body)) as PluginActionRequest);
+      await gate;
+      return json({ results: [{ kind: 'notice', text: 'Recording stopped.' }] });
+    }
+    throw new Error(`unexpected ${url}`);
+  }));
+  renderWithQuery(<MemoryRouter><PluginHeaderPills /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: /Recording meeting/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Stop from popover' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Stop recording' });
+  await waitFor(() => expect(invocations).toHaveLength(1));
+  // Escape during the pending handoff must not drop the dialog or its response.
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+  expect(screen.getByRole('dialog', { name: 'Stop recording' })).toBe(dialog);
+  await act(async () => { release(); });
+  expect(await within(dialog).findByText('Recording stopped.')).toBeInTheDocument();
+  // Once complete, Escape dismisses the dialog.
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Stop recording' })).not.toBeInTheDocument());
+  vi.unstubAllGlobals();
+});

@@ -83,3 +83,54 @@ test('a header pill stays visible and opens on a phone session page', async ({ m
   await expect(popover).toContainText('Audio is being captured.');
   await expect(popover.getByRole('button', { name: 'Stop recording' })).toBeVisible();
 });
+
+async function openPhoneSession(page: import('@playwright/test').Page, notices: object[]) {
+  const owner = { remoteId: 'local', pluginManagement: true, capabilities: {} };
+  await page.route('/api/capabilities', (route) => route.fulfill({ json: { hosts: [owner], platforms: [] } }));
+  await page.route('/api/plugins/notices?ownerId=local', (route) => route.fulfill({ json: { 'be.nousefreak.recorder': { pluginLabel: 'Meeting recorder', notices } } }));
+  await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}(\\?|$)`), (route) => route.fulfill({ json: {
+    session: mockSessionWithLiveConnection(),
+    messages: [{ id: 'm1', sessionId: MOCK_SESSION.id, data: { role: 'assistant', finish: 'end_turn' }, timeCreated: 1 }],
+    parts: [{ id: 'p1', messageId: 'm1', sessionId: MOCK_SESSION.id, data: { type: 'text', text: 'The login regression is fixed.' } }],
+    totalMessages: 1,
+  } }));
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+  // The phone session layout applies only once the conversation has loaded.
+  await expect(page.getByText('The login regression is fixed.')).toBeVisible();
+}
+
+test('header pills fit a 320px phone session beside the header actions and stay tappable', async ({ mockedPage: page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const notice = (id: string, title: string) => ({ id, tone: 'warning', title, placement: 'header', actions: [] });
+  await openPhoneSession(page, [
+    notice('long-1', 'Recording a very long client review meeting'),
+    notice('long-2', 'Automatic capture of a second long meeting title'),
+    notice('long-3', 'Third long notice title for the overflow check'),
+  ]);
+  const pills = page.locator('.header-plugin-pills button');
+  await expect(pills).toHaveCount(3);
+  const details = await page.getByTestId('mobile-details-toggle').boundingBox();
+  const strip = await page.locator('.header-plugin-pills').boundingBox();
+  expect(details).not.toBeNull();
+  expect(strip).not.toBeNull();
+  // The strip scrolls within its own bounds, so it never covers the details toggle or leaves the screen.
+  expect(strip!.x).toBeGreaterThanOrEqual(0);
+  expect(strip!.x + strip!.width).toBeLessThanOrEqual(details!.x);
+  await expect(page.getByTestId('mobile-details-toggle')).toBeInViewport();
+  // The last notice is reached by scrolling the strip, then opens its details.
+  await pills.nth(2).click();
+  await expect(page.getByRole('dialog', { name: 'Third long notice title for the overflow check details' })).toBeVisible();
+});
+
+test('header pills stay visible and open while the phone session list is open', async ({ mockedPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPhoneSession(page, [{ id: 'recording-3', tone: 'warning', title: 'Recording meeting', body: 'Audio is being captured.', placement: 'header', actions: [] }]);
+  // On phones the session list opens from the details panel.
+  await page.getByTestId('mobile-details-toggle').click();
+  await page.getByTestId('mobile-sessions-toggle').click();
+  await expect(page.locator('.session-layout.mobile-sidebar-open')).toBeVisible();
+  const pill = page.getByRole('button', { name: 'Recording meeting' });
+  await expect(pill).toBeVisible();
+  await pill.click();
+  await expect(page.getByRole('dialog', { name: 'Recording meeting details' })).toContainText('Audio is being captured.');
+});
