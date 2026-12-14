@@ -17,6 +17,7 @@
 .an-rank { display: flex; gap: 16px; padding: 9px; border-bottom: 1px solid var(--border); align-items: center; color: var(--text); text-decoration: none; }
 .an-rank span:first-child { flex: 1; overflow-wrap: anywhere; color: var(--accent); }
 .an-cost :is(td, th) { white-space: nowrap; text-align: right; }
+.an-cost th .oc-button { border-radius: 0; }
 .an-cost :is(td, th):first-child { text-align: left; }
 .an-split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; align-items: start; }
 .an-split tr { cursor: pointer; }
