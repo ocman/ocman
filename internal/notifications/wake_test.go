@@ -170,9 +170,11 @@ func TestFirstSubscriptionEstablishesBaseline(t *testing.T) {
 	}
 }
 
-func subscribeRequest(t *testing.T, m *Module) *httptest.ResponseRecorder {
+func subscribeRequest(t *testing.T, m *Module, endpoint string) *httptest.ResponseRecorder {
 	t.Helper()
-	data, err := json.Marshal(subscription(t))
+	sub := subscription(t)
+	sub.Endpoint = endpoint
+	data, err := json.Marshal(sub)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,6 +189,7 @@ func subscribeRequest(t *testing.T, m *Module) *httptest.ResponseRecorder {
 // baseline read fails: activating it anyway would let the next successful
 // check absorb a new alert as history, so it is refused and retried.
 func TestFirstSubscriptionWithoutBaselineIsRetryable(t *testing.T) {
+	const firstDevice = "https://fcm.googleapis.com/fcm/send/first-device"
 	m := fixture(t)
 	reads := 0
 	readErr := errors.New("owner read timed out")
@@ -195,14 +198,14 @@ func TestFirstSubscriptionWithoutBaselineIsRetryable(t *testing.T) {
 		reads++
 		return candidates, readErr
 	}
-	if w := subscribeRequest(t, m); w.Code != http.StatusServiceUnavailable {
+	if w := subscribeRequest(t, m, firstDevice); w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("subscribe without a baseline = %d, want 503", w.Code)
 	}
 	if n, err := m.store.count(t.Context()); err != nil || n != 0 {
 		t.Fatalf("refused subscription was saved: %d %v", n, err)
 	}
 	readErr = nil
-	if w := subscribeRequest(t, m); w.Code != http.StatusNoContent {
+	if w := subscribeRequest(t, m, firstDevice); w.Code != http.StatusNoContent {
 		t.Fatalf("retried subscribe = %d: %s", w.Code, w.Body.String())
 	}
 	candidates = append(candidates, Candidate{Key: "fresh"})
@@ -213,11 +216,14 @@ func TestFirstSubscriptionWithoutBaselineIsRetryable(t *testing.T) {
 		t.Fatalf("queued %v, want only the alert raised after subscribing", got)
 	}
 	before := reads
-	if w := subscribeRequest(t, m); w.Code != http.StatusNoContent {
+	if w := subscribeRequest(t, m, "https://fcm.googleapis.com/fcm/send/second-device"); w.Code != http.StatusNoContent {
 		t.Fatalf("second device subscribe = %d", w.Code)
 	}
 	if reads != before {
 		t.Fatal("a device subscribing with a baseline in place re-read it")
+	}
+	if n, err := m.store.count(t.Context()); err != nil || n != 2 {
+		t.Fatalf("subscriptions = %d %v, want both devices", n, err)
 	}
 }
 
