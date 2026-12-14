@@ -66,13 +66,15 @@ export function RunTimeCharts({
   range?: { from: string; to: string };
 }) {
   const agents = useAgentRunHours({ days: days || undefined, dir, ...range });
+  const width =
+    agents.data && agents.data.length > 1 ? (agents.data[1].timestamp - agents.data[0].timestamp) / 3600000 : 1;
   return (
     <>
       {agents.error && <InlineAlert>{agents.error.message}</InlineAlert>}
       <ChartSlot isLoading={agents.isLoading} label="Loading agent run minutes">
-        <ChartCard title="Agent Run Minutes per Hour">
+        <ChartCard title={width > 1 ? `Agent Run Minutes per ${width} Hours` : 'Agent Run Minutes per Hour'}>
           <Bar
-            aria-label="Agent run minutes in each chronological hour"
+            aria-label={`Agent run minutes per ${width} hour bucket`}
             role="img"
             data={{
               datasets: [

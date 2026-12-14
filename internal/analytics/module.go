@@ -84,6 +84,7 @@ func (m *Module) Start(ctx context.Context) error {
 func (m *Module) Routes(r module.Router) {
 	data := m.analyticsRoute
 	r.Handle("GET /api/stats", data(m.handleStats))
+	r.Handle("GET /api/analytics/calendar", handleCalendar)
 	r.Handle("GET /api/analytics/overview", data(m.handleAnalyticsOverview))
 	r.Handle("GET /api/analytics/history-health", m.handleHistoryHealth)
 	r.Handle("GET /api/analytics/session-concurrency", data(m.handleSessionConcurrency))

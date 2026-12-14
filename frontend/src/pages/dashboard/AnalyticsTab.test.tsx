@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
+vi.mock('./AnalyticsCalendar',()=>({AnalyticsCalendar:({children}:{children:React.ReactNode})=>children}));
 vi.mock('./OverviewTab', () => ({ OverviewTab: () => <div>analytics:overview</div> }));
 vi.mock('./ActivityTab', () => ({ ActivityTab: () => <div>analytics:activity</div> }));
 vi.mock('./ModelsTab', () => ({ ModelsTab: () => <div>analytics:models</div> }));

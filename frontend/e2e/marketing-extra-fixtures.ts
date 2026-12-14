@@ -47,9 +47,11 @@ export async function installChangesDemo(page: Page, sessionId: string, director
 }
 
 export async function installAnalyticsDemo(page: Page) {
+  let cumulative=0;
   const series = Array.from({ length: 14 }, (_, index) => {
     const volume = [3, 5, 4, 7, 6, 2, 1, 5, 8, 6, 9, 7, 4, 6][index];
-    return { label: `10-${String(index + 7).padStart(2, '0')}`, inputTokens: volume * 12_000,
+    cumulative+=volume;
+    return { cumulativeEffectiveCost:16.32*cumulative/73, label: `2026-10-${String(index + 7).padStart(2, '0')}`, inputTokens: volume * 12_000,
       outputTokens: volume * 4_000, cacheReadTokens: volume * 18_000 };
   });
   const sum = (key: 'inputTokens' | 'outputTokens' | 'cacheReadTokens') => series.reduce((total, point) => total + point[key], 0);

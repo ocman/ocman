@@ -36,6 +36,14 @@ func (d *DB) filteredRequests(ctx context.Context, opts MetricsDashboardOptions,
 		return nil, 0, err
 	}
 	query += where
+	if opts.RequestID != "" {
+		query += ` AND m.id=?`
+		args = append(args, opts.RequestID)
+	}
+	if opts.ExactDir != "" {
+		query += ` AND s.directory=?`
+		args = append(args, opts.ExactDir)
+	}
 	if opts.Search != "" {
 		query += ` AND instr(lower(m.id||' '||s.title||' '||m.agent||' '||m.provider||'/'||m.model||' '||m.finish),lower(?))>0`
 		args = append(args, opts.Search)
@@ -46,7 +54,7 @@ func (d *DB) filteredRequests(ctx context.Context, opts MetricsDashboardOptions,
 		order = "m.duration_ms DESC,"
 	}
 	var total int
-	if opts.Search != "" || opts.Slowest {
+	if opts.Search != "" || opts.Slowest || opts.ExactDir != "" {
 		if err := d.reads().QueryRowContext(ctx, `SELECT count(*) FROM (`+query+`)`, args...).Scan(&total); err != nil {
 			return nil, 0, err
 		}

@@ -139,7 +139,7 @@ func permissionApprovalQuery(since int64, directory string) (string, []any) {
 		SELECT platform,session_id, requested_at, judge_started_at, judge_completed_at, resolved_at,
 		       evaluation_method, evaluation_result, resolution, manually_preempted
 		FROM permission_lifecycle
-		WHERE requested_at >= ?`
+		WHERE requested_at > 0 AND requested_at >= ?`
 	args := []any{since}
 	if directory != "" {
 		query += ` AND project_root = ?`

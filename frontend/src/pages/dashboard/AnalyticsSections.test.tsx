@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { HubCalendar } from './analyticsView';
 import { InstanceHealth } from './InstanceHealth';
 import { api } from '../../lib/api';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
@@ -212,7 +213,7 @@ describe('analytics sections', () => {
 
   it('hides Factory inventory until enabled and responds to the beta toggle', () => {
     renderTab(<OverviewTab />);
-    renderTab(<InstanceHealth/>);
+    renderTab(<InstanceHealth />);
     const inventory = screen.getByRole('region', { name: 'All-time inventory' });
     expect(within(inventory).queryAllByText(/Factory/)).toHaveLength(0);
     expect(within(inventory).getByText('Sessions')).toBeInTheDocument();
@@ -389,7 +390,7 @@ describe('analytics sections', () => {
 
     expect(screen.getByRole('status', { name: 'Loading request summary' })).toBeInTheDocument();
     expect(screen.getByRole('status', { name: 'Loading daily activity' })).toBeInTheDocument();
-    renderTab(<InstanceHealth/>);
+    renderTab(<InstanceHealth />);
     expect(screen.getByRole('status', { name: 'Loading inventory' })).toBeInTheDocument();
     expect(screen.getByRole('status', { name: 'Loading database sizes' })).toBeInTheDocument();
   });
@@ -398,50 +399,72 @@ describe('analytics sections', () => {
     useMetrics.mockReturnValue({ data: undefined, isLoading: false, error: new Error('metrics failed') });
     renderTab(<OverviewTab />);
     expect(screen.getByText('metrics failed')).toBeInTheDocument();
-    renderTab(<InstanceHealth/>);
+    renderTab(<InstanceHealth />);
     expect(screen.getByText('Database Size (log scale)')).toBeInTheDocument();
   });
 
   it('shows database size errors and empty history', () => {
     useDatabaseSizes.mockReturnValue({ data: [], isLoading: false, error: new Error('sizes failed') });
     renderTab(<OverviewTab />);
-    renderTab(<InstanceHealth/>);
+    renderTab(<InstanceHealth />);
     expect(screen.getByText('sizes failed')).toBeInTheDocument();
     expect(screen.getByText('No database size samples yet.')).toBeInTheDocument();
   });
 
   it('queries permission data independently', () => {
     renderTab(<PermissionsTab />);
-    expect(usePermissionStats.mock.calls[0][0]).toMatchObject({days:30,dir:'/repo'});
+    expect(usePermissionStats.mock.calls[0][0]).toMatchObject({ days: 30, dir: '/repo' });
     expect(screen.getByText('Eligible requests')).toBeInTheDocument();
     expect(screen.getByText('Observed user wait')).toBeInTheDocument();
   });
 
   it('searches requests, preserves public session identity and distinguishes unpriced requests', () => {
-    const request = { id: 'm', sessionId: 'owner/public', model: 'p/model', timeCreated: 1700000000000, effectiveCost: 0, cost: 0, calcCost: 0 };
+    const request = {
+      id: 'm',
+      sessionId: 'owner/public',
+      model: 'p/model',
+      timeCreated: 1700000000000,
+      effectiveCost: 0,
+      cost: 0,
+      calcCost: 0,
+    };
     useMetricLogs.mockReturnValue(query({ total: 1, requests: [request] }));
     renderTab(<LogsTab />, '/analytics/logs?log=request&page=1');
     fireEvent.change(screen.getByLabelText('Search requests'), { target: { value: 'search' } });
     expect(useMetricLogs).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'search', offset: 0 }));
     fireEvent.click(screen.getByRole('button', { name: 'p/model' }));
     expect(screen.getByText('Unavailable')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /originating session/ })).toHaveAttribute('href', '/session/owner%2Fpublic');
+    expect(screen.getByRole('link', { name: /originating session/ })).toHaveAttribute(
+      'href',
+      '/session/owner%2Fpublic',
+    );
   });
 
   it('ranks slow requests before pagination and carries the request into logs', () => {
-    useMetricLogs.mockReturnValue(query({ requests: [{ id: 'm', sessionId: 's', durationMs: 2000, model: 'p/model' }] }));
+    useMetricLogs.mockReturnValue(
+      query({ requests: [{ id: 'm', sessionId: 's', durationMs: 2000, model: 'p/model' }] }),
+    );
     renderTab(<PerformanceTab />, '/analytics/performance?machine=lab');
     expect(useMetricLogs).toHaveBeenCalledWith(expect.objectContaining({ order: 'duration', limit: 5 }));
-    expect(screen.getByRole('link', { name: /2000 ms/ })).toHaveAttribute('href', '/analytics/logs?machine=lab&request=m&sid=s&log=request&search=m');
+    expect(screen.getByRole('link', { name: /2000 ms/ })).toHaveAttribute(
+      'href',
+      '/analytics/logs?machine=lab&request=m&sid=s&focus=1&log=request',
+    );
   });
 
   it('retries an incomplete export and downloads the entire filtered selection', async () => {
     const data = { kind: 'request' as const, total: 1, availableAgents: [], availableModels: [], requests: [] };
     useMetricLogs.mockReturnValue(query(data));
-    const fetch = vi.spyOn(api, 'metricLogs').mockResolvedValueOnce(data).mockResolvedValueOnce({ ...data, total: 0 });
+    const fetch = vi
+      .spyOn(api, 'metricLogs')
+      .mockResolvedValueOnce(data)
+      .mockResolvedValueOnce({ ...data, total: 0 });
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     const create = vi.fn(() => 'blob:csv');
-    class BlobURL extends URL { static createObjectURL = create; static revokeObjectURL = vi.fn(); }
+    class BlobURL extends URL {
+      static createObjectURL = create;
+      static revokeObjectURL = vi.fn();
+    }
     vi.stubGlobal('URL', BlobURL);
     try {
       renderTab(<LogsTab />, '/analytics/logs?log=request&search=atlas&machineId=lab');
@@ -470,31 +493,63 @@ describe('analytics sections', () => {
     fireEvent.change(screen.getByLabelText('Contributors'), { target: { value: '0' } });
     expect(screen.queryByText(/Largest cost changes/)).toBeNull();
     fireEvent.click(screen.getByText(/Machine: lab/));
-    fireEvent.click(screen.getByRole('combobox', {name:'Last'}));
-    fireEvent.click(screen.getByRole('option',{name:'Custom'}));
-    fireEvent.change(screen.getByLabelText('From'),{target:{value:'2024-01-01'}});
-    fireEvent.change(screen.getByLabelText('Through'),{target:{value:'2024-01-02'}});
-    expect(useMetrics.mock.calls.at(-2)?.[0]).toMatchObject({from:'2024-01-01',to:'2024-01-02',machineId:undefined});
-    act(()=>lineOptions.mock.lastCall?.[0].onClick(null,[{index:1}]));
+    fireEvent.click(screen.getByRole('combobox', { name: 'Last' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Custom' }));
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2024-01-01' } });
+    fireEvent.change(screen.getByLabelText('Through'), { target: { value: '2024-01-02' } });
+    expect(useMetrics.mock.calls.at(-2)?.[0]).toMatchObject({
+      from: '2024-01-01',
+      to: '2024-01-02',
+      machineId: undefined,
+    });
+    act(() => lineOptions.mock.lastCall?.[0].onClick(null, [{ index: 1 }]));
     expect(screen.getByLabelText('From')).toHaveValue('2024-01-02');
   });
 
   it('shows distinct hourly origins and the heatmap day details', () => {
-    useHourly.mockReturnValue(query([{hour:10,sessions:10,interactive:3,routines:2,subagents:4}]));
+    useHourly.mockReturnValue(query([{ hour: 10, sessions: 10, interactive: 3, routines: 2, subagents: 4 }]));
     renderTab(<ActivityTab />);
     const chart = JSON.parse(screen.getAllByTestId('bar-chart').at(-1)!.getAttribute('data-chart')!);
-    expect(chart.datasets.map((d:{data:number[]})=>d.data[0])).toEqual([3,2,1,4]);
+    expect(chart.datasets.map((d: { data: number[] }) => d.data[0])).toEqual([3, 2, 1, 4]);
     const cell = document.querySelector('.heatmap-week .heatmap-day')!;
     fireEvent.mouseEnter(cell);
     expect(screen.getByText(/2026-09-01: 2 messages/)).toBeVisible();
     fireEvent.mouseLeave(cell);
     expect(screen.queryByText(/2026-09-01: 2 messages/)).toBeNull();
-    const time=barOptions.mock.calls[0][0];
+    const time = barOptions.mock.calls[0][0];
     expect(time.scales.x.ticks.callback(3600000)).toBeTruthy();
-    expect(time.plugins.tooltip.callbacks.title([{parsed:{x:3600000}}])).toContain('01:00 UTC');
-    expect(time.plugins.tooltip.callbacks.label({parsed:{y:90}})).toContain('90.0');
+    expect(time.plugins.tooltip.callbacks.title([{ parsed: { x: 3600000 } }])).toContain('01:00 UTC');
+    expect(time.plugins.tooltip.callbacks.label({ parsed: { y: 90 } })).toContain('90.0');
   });
 
+  it('replaces an expired saved page', () => {
+    renderTab(<LogsTab />, '/analytics/logs?log=request&page=2&search=repo');
+    expect(useMetricLogs).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 0, search: 'repo' }));
+  });
+  it('opens the day in the clicked previous series', () => {
+    renderTab(<OverviewTab />, '/analytics/overview?from=2025-01-01&to=2025-01-02');
+    act(() => lineOptions.mock.lastCall?.[0].onClick(null, [{ index: 1, datasetIndex: 1 }]));
+    expect(screen.getByLabelText('From')).toHaveValue('2024-12-31');
+  });
+  it('does not present a failed initial storage read as empty', () => {
+    const refetch = vi.fn();
+    useDatabaseSizes.mockReturnValue({ error: new Error('failed'), refetch });
+    renderTab(<InstanceHealth />);
+    expect(screen.queryByText('No database size samples yet.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(refetch).toHaveBeenCalled();
+  });
+  it('fetches seven closed dates when comparison is off', () => {
+    renderTab(<OverviewTab />, '/analytics/overview?days=7&compare=off');
+    const today = new Date().toLocaleDateString('sv-SE');
+    expect(
+      useMetrics.mock.calls.some(
+        ([params]) =>
+          Date.parse(today) - Date.parse(params.from) === 7 * 86400000 &&
+          Date.parse(today) - Date.parse(params.to) === 86400000,
+      ),
+    ).toBe(true);
+  });
   it('fetches only the selected log grain', () => {
     renderTab(<LogsTab />);
     expect(useMetricLogs).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'project', projectLimit: 20 }));
@@ -568,4 +623,17 @@ describe('analytics sections', () => {
     fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
+});
+
+it.each(['2025-01-01', '2025-01-03'])('uses hub day %s for presets and closed periods across timezones', (today) => {
+  useMetrics.mockClear();
+  useMetrics.mockReturnValue(query(metrics));
+  renderTab(
+    <HubCalendar.Provider value={today}>
+      <OverviewTab />
+    </HubCalendar.Provider>,
+    '/?days=7',
+  );
+  expect(useMetrics.mock.calls[1][0].to).toBe(today);
+  expect(Date.parse(today) - Date.parse(useMetrics.mock.calls[0][0].to)).toBe(86400000);
 });

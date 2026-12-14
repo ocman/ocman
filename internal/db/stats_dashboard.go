@@ -46,24 +46,25 @@ type CostCalculator interface {
 //   - Dir: when non-empty, scopes the query to sessions whose
 //     directory equals Dir or starts with Dir+"/". See directoryWhere.
 type MetricsDashboardOptions struct {
-	Until           int64 // exclusive time_created cutoff, zero for open-ended
-	Machine         string
-	IncludeRetries  bool
-	Group, Search   string
-	Slowest         bool
-	SessionIdentity func(context.Context, string, string) (string, error)
-	AgentFilter     string
-	ModelFilter     string
-	Since           int64
-	Days            int
-	RequestLimit    int
-	RequestOffset   int
-	SessionLimit    int
-	SessionOffset   int
-	ProjectLimit    int
-	ProjectOffset   int
-	Pricing         CostCalculator
-	Dir             string
+	ExactDir, RequestID, PublicSession string
+	Until                              int64 // exclusive time_created cutoff, zero for open-ended
+	Machine                            string
+	IncludeRetries                     bool
+	Group, Search                      string
+	Slowest                            bool
+	SessionIdentity                    func(context.Context, string, string) (string, error)
+	AgentFilter                        string
+	ModelFilter                        string
+	Since                              int64
+	Days                               int
+	RequestLimit                       int
+	RequestOffset                      int
+	SessionLimit                       int
+	SessionOffset                      int
+	ProjectLimit                       int
+	ProjectOffset                      int
+	Pricing                            CostCalculator
+	Dir                                string
 }
 
 // GetMetricsDashboard returns filtered request-level analytics for
@@ -173,7 +174,27 @@ func (d *DB) GetMetricsLog(ctx context.Context, opts MetricsDashboardOptions, ki
 		for i := range e.groups {
 			result.Total += e.groups[i].messages
 		}
-		if opts.Search != "" || opts.Slowest {
+		if opts.RequestID != "" {
+			result.Total = 0
+			// Message IDs are only session-local. Resolve matching candidates to public
+			// identities before selecting the pair; never compare against native IDs.
+			opts.RequestLimit, opts.RequestOffset = -1, 0
+			rows, err := d.requestRows(ctx, opts, e.groups)
+			if err != nil {
+				return nil, err
+			}
+			candidates, err := finishPage(ctx, rows, opts)
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range candidates {
+				if row.SessionID == opts.PublicSession {
+					result.Requests = []RequestLogEntry{row}
+					result.Total = 1
+					break
+				}
+			}
+		} else if opts.Search != "" || opts.Slowest || opts.ExactDir != "" {
 			var rows []pageRow
 			rows, result.Total, err = d.filteredRequests(ctx, opts, e.groups)
 			if err == nil {

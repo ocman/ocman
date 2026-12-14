@@ -21,7 +21,7 @@ func TestAnalyticsDateWindow(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/?days=7&from=2024-02-29&to=2024-02-29&group=agent&order=duration&search=repo", nil)
 	opts := metricsOptions(r)
 	start := time.Date(2024, 2, 29, 0, 0, 0, 0, time.Local)
-	if opts.Since != start.UnixMilli() || opts.Until != start.AddDate(0, 0, 1).UnixMilli() || opts.Days != 0 || !opts.Slowest || opts.Group != "agent" || opts.Search != "repo" {
+	if opts.Since != start.UnixMilli() || opts.Until != start.AddDate(0, 0, 1).UnixMilli() || opts.Days != 0 || opts.Group != "agent" {
 		t.Fatalf("window options: %+v", opts)
 	}
 	for _, query := range []string{"from=invalid", "to=2026-01-01", "from=2026-01-02&to=2026-01-01"} {
@@ -172,5 +172,12 @@ func TestRunSamplesAndStopsOnCancel(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Run did not return after cancellation")
+	}
+}
+
+func TestDashboardIgnoresLogOrdering(t *testing.T) {
+	opts := metricsOptions(httptest.NewRequest(http.MethodGet, "/api/metrics?search=repo&order=duration", nil))
+	if opts.Search != "" || opts.Slowest {
+		t.Fatal("dashboard accepts search and sort")
 	}
 }

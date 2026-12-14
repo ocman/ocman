@@ -8,6 +8,7 @@ import { ModelsTab } from './ModelsTab';
 import { OverviewTab } from './OverviewTab';
 import { PerformanceTab } from './PerformanceTab';
 import { PermissionsTab } from './PermissionsTab';
+import {AnalyticsCalendar} from './AnalyticsCalendar';
 import './AnalyticsTab.css';
 
 const sections = [
@@ -38,12 +39,14 @@ export function AnalyticsTab() {
         </SelectField>
       </label>
       <RouteTabs label="Analytics sections" className="analytics-tabs" tabs={sections.map(([id, label]) => ({ to: `/analytics/${id}`, label }))} />
+      <AnalyticsCalendar>
       {section === 'overview' && <OverviewTab />}
       {section === 'activity' && <ActivityTab />}
       {section === 'models' && <ModelsTab />}
       {section === 'performance' && <PerformanceTab />}
       {section === 'permissions' && <PermissionsTab />}
       {section === 'logs' && <LogsTab />}
+      </AnalyticsCalendar>
     </div>
   );
 }

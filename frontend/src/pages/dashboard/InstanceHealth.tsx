@@ -142,9 +142,15 @@ function Inventory() {
 
 function Diagnostics() {
   const q = useDatabaseSizes({ days: 90 });
+  if (q.error && !q.data)
+    return <InlineAlert onRetry={() => void q.refetch()}>Storage unavailable. {q.error.message}</InlineAlert>;
   return (
     <>
-      {q.error && <InlineAlert>{q.error.message}</InlineAlert>}
+      {q.error && (
+        <InlineAlert tone="warning" onRetry={() => void q.refetch()}>
+          {q.error.message}
+        </InlineAlert>
+      )}
       <DatabaseSizeChart samples={q.data} isLoading={q.isLoading} />
     </>
   );

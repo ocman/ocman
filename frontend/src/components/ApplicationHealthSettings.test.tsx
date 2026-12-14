@@ -8,7 +8,7 @@ import { useBackendStatus } from '../lib/backendStatus';
 import { useDocumentVisible } from '../lib/usePanelVisible';
 import { ApplicationHealthSettings } from './ApplicationHealthSettings';
 
-vi.mock('../lib/api.requests', () => ({ fetchJSON: vi.fn() }));
+vi.mock('../lib/api.requests', () => ({ fetchJSON: vi.fn(), postJSON: vi.fn() }));
 vi.mock('../lib/usePanelVisible', () => ({ useDocumentVisible: vi.fn(() => true) }));
 
 const backendHealth = vi.fn();

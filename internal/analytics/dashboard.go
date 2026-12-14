@@ -11,6 +11,10 @@ import (
 	"github.com/ocman/ocman/internal/state"
 )
 
+func handleCalendar(w http.ResponseWriter, _ *http.Request) {
+	httpx.WriteJSON(w, map[string]string{"today": time.Now().Format(time.DateOnly)})
+}
+
 func (m *Module) handleStats(w http.ResponseWriter, r *http.Request) {
 	if !m.requireAnalytics(w, r) {
 		return
@@ -57,7 +61,20 @@ func (m *Module) handleMetricLogs(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "kind must be request, session, or project", http.StatusBadRequest)
 		return
 	}
-	logs, err := m.analyticsReader(r.Context()).GetMetricsLog(r.Context(), m.publicMetricsOptions(r), kind)
+	opts := m.publicMetricsOptions(r)
+	if kind == db.MetricsLogRequests {
+		q := r.URL.Query()
+		opts.Search = strings.TrimSpace(q.Get("search"))
+		opts.Slowest = q.Get("order") == "duration"
+		opts.ExactDir = q.Get("exactDir")
+		opts.RequestID = q.Get("requestId")
+		opts.PublicSession = q.Get("sessionId")
+		if (opts.RequestID == "") != (opts.PublicSession == "") {
+			http.Error(w, "requestId and sessionId must be supplied together", http.StatusBadRequest)
+			return
+		}
+	}
+	logs, err := m.analyticsReader(r.Context()).GetMetricsLog(r.Context(), opts, kind)
 	if err != nil {
 		httpx.ServerError(w, "fetching metric logs", err)
 		return
@@ -69,7 +86,7 @@ func metricsOptions(r *http.Request) db.MetricsDashboardOptions {
 	since, until, dayCount := dateWindow(r)
 	q := r.URL.Query()
 	return db.MetricsDashboardOptions{
-		Machine: q.Get("machineId"), IncludeRetries: q.Get("retries") == "1", Until: until, Group: q.Get("group"), Search: strings.TrimSpace(q.Get("search")), Slowest: q.Get("order") == "duration",
+		Machine: q.Get("machineId"), IncludeRetries: q.Get("retries") == "1", Until: until, Group: q.Get("group"),
 		AgentFilter:   strings.TrimSpace(r.URL.Query().Get("agent")),
 		ModelFilter:   strings.TrimSpace(r.URL.Query().Get("model")),
 		Since:         since,

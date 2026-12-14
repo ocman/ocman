@@ -235,6 +235,7 @@ export async function installDefaultRoutes(page: Page, factoryBeta = false) {
       }),
     }),
   );
+  await page.route('/api/analytics/calendar',async route=>route.fulfill({json:{today:await page.evaluate(()=>new Date().toLocaleDateString('sv-SE'))}}));
   await page.route('/api/analytics/overview', (route: Route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ inventoryScope: 'local', totalSessions: 12, subagentSessions: 2, totalProjects: 3, totalRoutines: 1, routineRunsByStatus: { done: 4 }, factoryEpicsByStatus: { active: 1 }, factoryIssuesByStatus: { done: 5 }, factoryAttemptsByPhase: { terminal: 6 }, factoryAttemptsByTerminalOutcome: { successful: 5 } }) }),
   );

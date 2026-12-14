@@ -95,6 +95,7 @@ export function ModelsTab() {
                               to={v.link('logs', {
                                 log: 'request',
                                 [group === 'project' ? 'dir' : group === 'machine' ? 'machineId' : group]: n,
+                                exactDir: group === 'project' ? n : undefined,
                                 search: undefined,
                               })}
                             >

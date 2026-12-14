@@ -370,7 +370,7 @@ flowchart LR
     Owned -->|"Multiple named sizes"| Analytics["Hourly analytics sampler"]
     State["Ocman and history stores"] --> Analytics
     Analytics --> Samples["state.db size samples"]
-    Samples -->|"database-sizes API"| Chart["Dashboard storage graph"]
+    Samples -->|"database-sizes API"| Chart["Settings → System → Application health → Instance health"]
 ```
 
 - `platforms.StorageSizer` is optional and returns any number of stable named
@@ -380,6 +380,7 @@ flowchart LR
   directory, including nested subagents, without parsing files or using its index.
 - The sampler queries the current local platform registry hourly and at startup.
   Remote adapters are excluded. Platform errors do not suppress successful series.
+  Settings → System → Application health → Instance health loads the storage graph on expansion.
   Existing series keys and samples survive the schema upgrade; the chart renders
   additional series without needing another schema or frontend change.
 

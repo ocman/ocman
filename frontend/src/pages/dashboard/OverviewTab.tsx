@@ -19,6 +19,11 @@ const display = (n: number, i: number) =>
 export function OverviewTab() {
   const v = useAnalyticsView();
   const navigate = useNavigate();
+  const today = v.filters().view.today;
+  const end = v.range && v.range.to < today ? v.range.to : shift(today, -1);
+  const start = shift(end, -6);
+  const needLookback = !!v.range && v.range.from > start && v.params.get('forecast') !== 'off';
+  const closed = useMetrics({ ...v.query, from: start, to: end }, { enabled: needLookback });
   const q = useMetrics({ ...v.query, group: 'model' });
   const previous = useMetrics({ ...v.query, ...v.previous, group: 'model' }, { enabled: !!v.previous });
   const m = q.data;
@@ -56,6 +61,13 @@ export function OverviewTab() {
   const recorded = new Map(
     m?.series.map((p, i) => [p.label, p.cumulativeEffectiveCost - (m?.series[i - 1]?.cumulativeEffectiveCost ?? 0)]),
   );
+  const outlookDays = needLookback ? Array.from({ length: 7 }, (_, i) => shift(start, i)) : days;
+  if (needLookback) {
+    recorded.clear();
+    closed.data?.series.forEach((point, i, series) =>
+      recorded.set(point.label, point.cumulativeEffectiveCost - (series[i - 1]?.cumulativeEffectiveCost ?? 0)),
+    );
+  }
   const drill = (date: string) => navigate(v.link('models', { from: date, to: date, group: 'model' }));
   return (
     <>
@@ -120,10 +132,12 @@ export function OverviewTab() {
               }}
               options={{
                 maintainAspectRatio: false,
-                interaction: LINE_INTERACTION,
+                interaction: { ...LINE_INTERACTION, axis: 'xy' },
                 scales: { y: { beginAtZero: true } },
                 onClick: (_, items) => {
-                  if (items.length) drill(days[items[0].index]);
+                  if (items.length !== 1) return;
+                  const { index, datasetIndex } = items[0];
+                  drill(datasetIndex === 1 && v.previous ? shift(v.previous.from, index) : days[index]);
                 },
               }}
             />
@@ -133,6 +147,16 @@ export function OverviewTab() {
               <option disabled value="">
                 Inspect day…
               </option>
+              {prior &&
+                v.previous &&
+                days.map((_, i) => {
+                  const date = shift(v.previous!.from, i);
+                  return (
+                    <option value={date} key={date}>
+                      Previous · {date}
+                    </option>
+                  );
+                })}
               {days.map((date) => (
                 <option key={date}>{date}</option>
               ))}
@@ -145,8 +169,8 @@ export function OverviewTab() {
             </Button>
           </div>
           <Outlook
-            days={days}
-            costs={days.map((day) => recorded.get(day) ?? null)}
+            days={outlookDays}
+            costs={outlookDays.map((day) => recorded.get(day) ?? null)}
             total={m.summary.totalEffectiveCost}
           />
           {rank > 0 && <h3>{prior ? 'Largest cost changes' : 'Top spend'} · by model</h3>}

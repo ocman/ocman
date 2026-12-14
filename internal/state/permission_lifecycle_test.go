@@ -91,3 +91,16 @@ func TestPermissionApprovalStatsLifecycleUpdatesAndFilters(t *testing.T) {
 		t.Fatalf("folded worktree project stats = %+v", projectStats)
 	}
 }
+
+func TestResolutionDoesNotSeedRepeat(t *testing.T) {
+	d := openTestStateDB(t)
+	for _, row := range []PermissionLifecycle{{Platform: "p", SessionID: "session", PermissionID: "a", Resolution: "user-once", ResolvedAt: 10}, {Platform: "p", SessionID: "session", PermissionID: "b", RequestedAt: 20}} {
+		if err := d.UpsertPermissionLifecycle(t.Context(), row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stats, err := d.PermissionApprovalStats(t.Context(), 0, "")
+	if err != nil || stats.RepeatRequests != 0 || stats.EligibleRequests != 1 {
+		t.Fatalf("stats=%+v err=%v", stats, err)
+	}
+}

@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"reflect"
 	"testing"
 	"time"
@@ -509,5 +510,60 @@ func TestWindowDrilldown(t *testing.T) {
 		if err != nil || l.Total != count || count > 0 && (len(l.Requests) != 1 || l.Requests[0].ID != "long") {
 			t.Fatalf("%+v %v", l, err)
 		}
+	}
+}
+
+func TestLongRuntimeBound(t *testing.T) {
+	if points := agentRunBuckets(nil, nil, 1000, 1700000000000); len(points) > 4096 {
+		t.Fatalf("%d points", len(points))
+	}
+}
+func TestExportCacheBound(t *testing.T) {
+	d := openTestDB(t)
+	defer d.Close()
+	insertSession(t, d, "s", "session", "/p", 100, 200)
+	insertMessage(t, d, "m", "s", 100, map[string]any{"role": "assistant", "cost": 1})
+	reader := storedFixture(t, d)
+	opts := MetricsDashboardOptions{RequestLimit: -1}
+	entry, err := reader.loadDashboard(t.Context(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = reader.entryPage(t.Context(), entry, opts); err != nil || len(entry.pages) > 0 {
+		t.Fatalf("unlimited page retained: %d, %v", len(entry.pages), err)
+	}
+}
+
+func TestScopedRequestDrilldown(t *testing.T) {
+	d := openTestDB(t)
+	defer d.Close()
+	for i, dir := range []string{"/p", "/p/child"} {
+		id := []string{"parent", "child"}[i]
+		insertSession(t, d, id, "session", dir, 100, 200)
+		insertMessage(t, d, id+"-request", id, 100+int64(i), map[string]any{"role": "assistant", "cost": 1})
+	}
+	reader := storedFixture(t, d)
+	opts := MetricsDashboardOptions{Dir: "/p", RequestLimit: 1}
+	for _, exact := range []string{"", "/p", ""} {
+		opts.ExactDir = exact
+		logs, err := reader.GetMetricsLog(t.Context(), opts, MetricsLogRequests)
+		if err != nil || len(logs.Requests) != 1 {
+			t.Fatalf("logs=%+v err=%v", logs, err)
+		}
+		if exact != "" && (logs.Total != 1 || logs.Requests[0].SessionID != "parent") || exact == "" && logs.Total != 2 {
+			t.Fatalf("exact=%s logs=%+v", exact, logs)
+		}
+	}
+	opts.RequestID = "parent-request"
+	opts.PublicSession = "public-parent"
+	opts.SessionIdentity = func(_ context.Context, _ string, id string) (string, error) { return "public-" + id, nil }
+	logs, err := reader.GetMetricsLog(t.Context(), opts, MetricsLogRequests)
+	if err != nil || logs.Total != 1 || logs.Requests[0].SessionID != "public-parent" {
+		t.Fatalf("logs=%+v err=%v", logs, err)
+	}
+	opts.PublicSession = "public-child"
+	logs, err = reader.GetMetricsLog(t.Context(), opts, MetricsLogRequests)
+	if err != nil || logs.Total != 0 {
+		t.Fatalf("wrong session=%+v err=%v", logs, err)
 	}
 }

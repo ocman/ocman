@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api } from '../../lib/api';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { Button, SearchField } from '../../components/Control';
 import { DataTable } from '../../components/DataTable';
 import type { RequestMetricsRow } from '../../lib/api';
@@ -27,6 +27,15 @@ export function LogsTab() {
   const kind = kinds.find((value) => value === selectedLog) ?? 'project';
   const page = Math.max(0, Number.parseInt(params.get('page') ?? '0', 10) || 0);
   const search = params.get('search') ?? '';
+  const focused = kind === 'request' && params.get('focus') === '1' && params.get('request') && params.get('sid');
+  const requestFilters =
+    kind === 'request'
+      ? {
+          exactDir: params.get('exactDir') || undefined,
+          requestId: focused ? params.get('request')! : undefined,
+          sessionId: focused ? params.get('sid')! : undefined,
+        }
+      : {};
   const [exporting, setExporting] = useState(false);
   const [failure, setFailure] = useState(false);
   const exportAll = async () => {
@@ -35,6 +44,7 @@ export function LogsTab() {
     try {
       const all = await api.metricLogs({
         ...v.query,
+        ...requestFilters,
         kind,
         search: kind === 'request' ? search : undefined,
         limit: -1,
@@ -53,6 +63,7 @@ export function LogsTab() {
   const logsQ = useMetricLogs({
     kind,
     ...v.query,
+    ...requestFilters,
     search: kind === 'request' ? search || undefined : undefined,
     limit: kind === 'request' ? PAGE_SIZE : undefined,
     offset: kind === 'request' ? page * PAGE_SIZE : undefined,
@@ -63,6 +74,19 @@ export function LogsTab() {
   });
   const logs = logsQ.data;
   const error = logsQ.error;
+  if (
+    logs &&
+    !error &&
+    !logsQ.isFetching &&
+    !logsQ.isPlaceholderData &&
+    page > Math.max(0, Math.ceil(logs.total / PAGE_SIZE) - 1)
+  ) {
+    const corrected = new URLSearchParams(params);
+    const last = Math.ceil(logs.total / PAGE_SIZE) - 1;
+    if (last > 0) corrected.set('page', String(last));
+    else corrected.delete('page');
+    return <Navigate replace to={{ search: `?${corrected}` }} />;
+  }
   const retry = () => {
     void logsQ.refetch();
   };
@@ -78,6 +102,16 @@ export function LogsTab() {
             value={search}
             onChange={(e) => v.update({ ...resetPage, search: e.target.value }, true)}
           />
+        )}
+        {focused && (
+          <Button size="small" onClick={() => v.filter({})}>
+            All requests
+          </Button>
+        )}
+        {requestFilters.exactDir && (
+          <Button size="small" onClick={() => v.filter({ exactDir: undefined })}>
+            Include subdirectories
+          </Button>
         )}
         {logs && (
           <Button size="small" disabled={exporting || !logs.total} onClick={exportAll}>

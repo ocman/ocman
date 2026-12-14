@@ -1,8 +1,10 @@
+import { createContext, useContext } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useDashboard } from './context';
 import type { MetricsPerformance } from '../../lib/api';
 import { renderModel } from '../../lib/format';
 
+export const HubCalendar = createContext<string | null>(null);
 const DAY = 86400000;
 export const shift = (date: string, days: number) => new Date(Date.parse(date) + days * DAY).toISOString().slice(0, 10);
 function valid(date: string) {
@@ -30,11 +32,11 @@ export function period(params: URLSearchParams, today: string) {
 }
 
 type Changes = Record<string, string | number | undefined>;
-export const resetPage = { page: undefined, request: undefined, sid: undefined };
+export const resetPage = { page: undefined, request: undefined, sid: undefined, focus: undefined };
 export function useAnalyticsView() {
   const [params, setParams] = useSearchParams();
   const { dirScope } = useDashboard();
-  const today = new Date().toLocaleDateString('sv-SE');
+  const today = useContext(HubCalendar) ?? new Date().toLocaleDateString('sv-SE');
   const window = period(params, today);
   const next = (changes: Changes) => {
     const result = new URLSearchParams(params);
@@ -45,7 +47,8 @@ export function useAnalyticsView() {
     return result;
   };
   const update = (changes: Changes, replace = false) => setParams(next(changes), { replace });
-  const filter = (changes: Changes) => update({ ...resetPage, ...changes });
+  const filter = (changes: Changes) =>
+    update({ ...resetPage, ...('dir' in changes ? { exactDir: undefined } : {}), ...changes });
   const link = (section: string, changes: Changes) => `/analytics/${section}?${next({ ...resetPage, ...changes })}`;
   const agent = params.get('agent') || undefined;
   const model = params.get('model') || undefined;

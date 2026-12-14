@@ -117,7 +117,12 @@ func unionRunIntervals(intervals []RunInterval) []RunInterval {
 }
 
 func agentRunBuckets(runs, waits map[string][]RunInterval, since, until int64) []AgentRunHour {
+	// Expand the UTC bucket width before accumulating so even long intervals
+	// require at most 4096 buckets, including misaligned edges.
 	hour := time.Hour.Milliseconds()
+	for (until-since)/hour >= 4095 {
+		hour *= 2
+	}
 	totals := make(map[int64]int64)
 	add := func(start, end int64) {
 		for start < end {

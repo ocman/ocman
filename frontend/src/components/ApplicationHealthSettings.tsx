@@ -1,3 +1,5 @@
+import { ErrorBoundary } from './ErrorBoundary';
+import { InlineAlert } from './InlineAlert';
 import { lazy, Suspense, useState } from 'react';
 
 import { fetchJSON } from '../lib/api.requests';
@@ -6,9 +8,8 @@ import { useBackendStatus } from '../lib/backendStatus';
 import { RouteButton } from './Control';
 import { SettingRow } from './SettingRow';
 
-const InstanceHealth = lazy(() =>
-  import('../pages/dashboard/InstanceHealth').then((m) => ({ default: m.InstanceHealth })),
-);
+const loadInstanceHealth = () =>
+  lazy(() => import('../pages/dashboard/InstanceHealth').then((m) => ({ default: m.InstanceHealth })));
 
 interface HistoryHealth {
   status: 'ready' | 'syncing' | 'unavailable';
@@ -33,6 +34,7 @@ async function readBackendHealth(signal: AbortSignal): Promise<BackendHealth> {
 
 export function ApplicationHealthSettings() {
   const [expanded, setExpanded] = useState(false);
+  const [InstanceHealth, reload] = useState(loadInstanceHealth);
   const backend = useBackendStatus();
   const startup = useVisiblePollingQuery({
     queryKey: ['application-health', 'backend'],
@@ -101,9 +103,23 @@ export function ApplicationHealthSettings() {
       <details onToggle={(event) => setExpanded(event.currentTarget.open)}>
         <summary>Instance health · storage, inventory and foreground usage</summary>
         {expanded && (
-          <Suspense fallback="Loading instance health…">
-            <InstanceHealth />
-          </Suspense>
+          <ErrorBoundary
+            name="instance-health"
+            fallbackRender={({ reset }) => (
+              <InlineAlert
+                onRetry={() => {
+                  reload(loadInstanceHealth());
+                  reset();
+                }}
+              >
+                Instance health unavailable
+              </InlineAlert>
+            )}
+          >
+            <Suspense fallback="Loading instance health…">
+              <InstanceHealth />
+            </Suspense>
+          </ErrorBoundary>
         )}
       </details>
     </>

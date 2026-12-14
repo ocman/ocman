@@ -147,6 +147,13 @@ func (d *DB) entryPercentiles(ctx context.Context, e *dashboardEntry, opts Metri
 }
 
 func (d *DB) entryPage(ctx context.Context, e *dashboardEntry, opts MetricsDashboardOptions) ([]RequestLogEntry, error) {
+	if opts.RequestLimit <= 0 || opts.RequestLimit > 100 {
+		rows, err := d.requestRows(ctx, opts, e.groups)
+		if err != nil {
+			return nil, err
+		}
+		return finishPage(ctx, rows, opts)
+	}
 	key := [2]int{max(0, opts.RequestLimit), max(0, opts.RequestOffset)}
 	e.mu.Lock()
 	rows, ok := e.pages[key]

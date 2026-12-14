@@ -5,7 +5,7 @@
   .analytics-section-select select { width: 100%; padding: 10px 12px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text); font: inherit; }
 }
 
-.analytics-view *, .analytics-view *::before, .analytics-view *::after,
+.analytics-view :is(button, input, select, table, th, td, aside, .oc-button, .nav-tab, .chart-card, .stat-card, .oc-data-table-frame, .heatmap-day, .oc-search-select, .oc-search-select-menu, .analytics-filter-bar, .oc-tabs-trigger, .oc-field, .oc-checkbox, .oc-skeleton, .oc-inline-alert, .oc-search-select-option, .oc-search-select-label, .oc-tab),
 [role="dialog"]:has(.analytics-filter-sheet), [role="dialog"]:has(.analytics-filter-sheet) * { border-radius: 0 !important; }
 .analytics-view { min-width: 0; font-size: 13px; }
 .analytics-view .analytics-filters, .analytics-compare, .analytics-view .an-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

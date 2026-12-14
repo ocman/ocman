@@ -1,29 +1,60 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect } from './fixtures';
 
-test('exports every filtered request, including rows beyond the first page', async ({mockedPage:page})=>{
-  await page.route('/api/metric-logs*',route=>{
-    const params=new URL(route.request().url()).searchParams;
-    const all=params.get('limit')==='-1' && params.get('search')==='atlas' && params.get('machineId')==='lab';
-    return route.fulfill({json:{total:23,requests:Array.from({length:all?23:20},(_,i)=>({id:`req-${i}`,model:'atlas',sessionId:'s',timeCreated:1700000000000,effectiveCost:1}))}});
+test('exports every filtered request, including rows beyond the first page', async ({ mockedPage: page }) => {
+  await page.route('/api/metric-logs*', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const all = params.get('limit') === '-1' && params.get('search') === 'atlas' && params.get('machineId') === 'lab';
+    return route.fulfill({
+      json: {
+        total: 23,
+        requests: Array.from({ length: all ? 23 : 20 }, (_, i) => ({
+          id: `req-${i}`,
+          model: 'atlas',
+          sessionId: 's',
+          timeCreated: 1700000000000,
+          effectiveCost: 1,
+        })),
+      },
+    });
   });
   await page.goto('/analytics/logs?log=request&search=atlas&machineId=lab');
-  const pending=page.waitForEvent('download');
-  await page.getByRole('button',{name:'Export all CSV'}).click();
-  const file=await pending;
-  expect(await readFile(await file.path(),'utf8')).toContain('req-22');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export all CSV' }).click();
+  const file = await pending;
+  expect(await readFile(await file.path(), 'utf8')).toContain('req-22');
 });
 
-test('instance diagnostics live under application health',async ({mockedPage:page},info)=>{
-  await page.route('/api/analytics/overview*',route=>route.fulfill({json:{inventoryScope:'local',totalSessions:15,subagentSessions:2,totalProjects:3,totalRoutines:1,routineRunsByStatus:{done:4}}}));
-  await page.route('/api/analytics/database-sizes*',route=>route.fulfill({json:[1,2,3].map(i=>({database:'state',label:'State',sampledAt:Date.UTC(2026,1,i),sizeBytes:i*1048576}))}));
-  await page.route('/api/analytics/ui-usage*',route=>route.fulfill({json:[]}));
+test('instance diagnostics live under application health', async ({ mockedPage: page }, info) => {
+  await page.route('/api/analytics/overview*', (route) =>
+    route.fulfill({
+      json: {
+        inventoryScope: 'local',
+        totalSessions: 15,
+        subagentSessions: 2,
+        totalProjects: 3,
+        totalRoutines: 1,
+        routineRunsByStatus: { done: 4 },
+      },
+    }),
+  );
+  await page.route('/api/analytics/database-sizes*', (route) =>
+    route.fulfill({
+      json: [1, 2, 3].map((i) => ({
+        database: 'state',
+        label: 'State',
+        sampledAt: Date.UTC(2026, 1, i),
+        sizeBytes: i * 1048576,
+      })),
+    }),
+  );
+  await page.route('/api/analytics/ui-usage*', (route) => route.fulfill({ json: [] }));
   await page.goto('/settings?tab=system');
   await page.getByText(/Instance health · storage/).click();
-  const heading=page.getByText('Database Size (log scale)');
+  const heading = page.getByText('Database Size (log scale)');
   await expect(heading).toBeVisible();
   await heading.scrollIntoViewIfNeeded();
-  if(process.env.ANALYTICS_CAPTURE) await page.screenshot({path:info.outputPath('health.png')});
+  if (process.env.ANALYTICS_CAPTURE) await page.screenshot({ path: info.outputPath('health.png') });
 });
 
 for (const width of [1440, 390]) {
@@ -113,7 +144,13 @@ for (const width of [1440, 390]) {
       if (process.env.ANALYTICS_CAPTURE)
         await page.screenshot({ path: info.outputPath(`${view}-${width}.png`), animations: 'disabled' });
     }
-    await page.goto('/analytics/overview?days=7&machine=lab&scope=demo');
+    const scopes: string[] = [];
+    page.on('request', (req) => {
+      const u = new URL(req.url());
+      if (['/api/metrics/performance', '/api/metric-logs'].includes(u.pathname))
+        scopes.push(`${u.pathname}:${u.searchParams.get('machineId')}:${u.searchParams.get('dir')}`);
+    });
+    await page.goto('/analytics/overview?days=7&machineId=lab&dir=%2Frepo&scope=demo');
     await expect(page.getByText('Largest cost changes · by model')).toBeVisible();
     await check('overview');
     await page.getByLabel('Inspect day').selectOption('2026-09-07');
@@ -127,9 +164,11 @@ for (const width of [1440, 390]) {
     await expect(open).toHaveAttribute('href', '/session/session-1');
     await expect(page.getByText('Estimated', { exact: true }).first()).toBeVisible();
     await check('logs');
+    expect([...new Set(scopes)]).toEqual(['/api/metrics/performance:lab:/repo', '/api/metric-logs:lab:/repo']);
     const params = new URL(page.url()).searchParams;
     for (const [key, value] of Object.entries({
-      machine: 'lab',
+      machineId: 'lab',
+      dir: '/repo',
       scope: 'demo',
       from: '2026-09-07',
       to: '2026-09-07',
