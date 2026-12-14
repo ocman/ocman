@@ -43,7 +43,7 @@ func TestToolHistoryRetention(t *testing.T) {
 	}
 	result, err := d.SweepToolHistory(t.Context(), now)
 	_ = tx.Rollback()
-	if err != nil || !result.Pending || result.Tools != 0 {
+	if err != nil || !result.Pending || !result.Yielded || result.Tools != 0 {
 		t.Fatalf("busy writer: %+v %v", result, err)
 	}
 	result, err = d.SweepToolHistory(t.Context(), now)

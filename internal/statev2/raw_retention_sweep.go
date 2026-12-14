@@ -22,6 +22,7 @@ type RawHistorySweep struct {
 	Snapshots int64
 	Bytes     int64 // payload reduction, not SQLite file size
 	Pending   bool  // more work remains in this pass
+	Yielded   bool  // writer contention interrupted the slice
 }
 
 // SweepRawHistory runs a time-bounded slice and saves each page's progress.
@@ -30,10 +31,10 @@ func (d *DB) SweepRawHistory(ctx context.Context, now time.Time) (RawHistorySwee
 }
 
 func (d *DB) sweepRawHistory(ctx context.Context, now time.Time, maxBatches int) (RawHistorySweep, error) {
-	return d.runSweep(ctx, now, maxBatches, `SELECT cutoff,after_row,last_row,next_run FROM raw_sweep_progress WHERE id=1`, `SELECT COALESCE(max(rowid),0) FROM message`, d.rawSweepPage)
+	return d.runSweep(ctx, now, maxBatches, 4, `SELECT cutoff,after_row,last_row,next_run FROM raw_sweep_progress WHERE id=1`, `SELECT COALESCE(max(rowid),0) FROM message`, d.rawSweepPage)
 }
 
-func (d *DB) runSweep(ctx context.Context, now time.Time, maxBatches int, progress, highWater string, step func(context.Context, *rawSweepProgress, time.Time) (RawHistorySweep, error)) (RawHistorySweep, error) {
+func (d *DB) runSweep(ctx context.Context, now time.Time, maxBatches int, pauseFactor time.Duration, progress, highWater string, step func(context.Context, *rawSweepProgress, time.Time) (RawHistorySweep, error)) (RawHistorySweep, error) {
 	var total RawHistorySweep
 	d.rawSweepMu.Lock()
 	defer d.rawSweepMu.Unlock()
@@ -56,6 +57,7 @@ func (d *DB) runSweep(ctx context.Context, now time.Time, maxBatches int, progre
 	for batch := 0; time.Since(started) < rawSweepBudget && (maxBatches == 0 || batch < maxBatches); batch++ {
 		stats := d.db.Stats()
 		if stats.InUse != 0 {
+			total.Yielded = true
 			return total, nil // give the writer to ingestion already in flight
 		}
 		batchStart := time.Now()
@@ -71,10 +73,11 @@ func (d *DB) runSweep(ctx context.Context, now time.Time, maxBatches int, progre
 			total.Pending = false
 			return total, nil
 		}
-		if d.db.Stats().WaitCount > stats.WaitCount {
+		if page.Yielded || d.db.Stats().WaitCount > stats.WaitCount {
+			total.Yielded = true
 			return total, nil // foreground work queued while this batch ran
 		}
-		pause := min(max(10*time.Millisecond, 4*time.Since(batchStart)), time.Until(started.Add(rawSweepBudget)))
+		pause := min(max(10*time.Millisecond, pauseFactor*time.Since(batchStart)), time.Until(started.Add(rawSweepBudget)))
 		if pause > 0 {
 			timer := time.NewTimer(pause)
 			select {

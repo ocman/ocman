@@ -14,7 +14,7 @@ const toolSweepSchema = `CREATE TABLE IF NOT EXISTS tool_sweep_progress (
 // SweepToolHistory shares the replay sweep's scheduling limits but advances
 // independently, even when replay cleanup has finished for the day.
 func (d *DB) SweepToolHistory(ctx context.Context, now time.Time) (RawHistorySweep, error) {
-	return d.runSweep(ctx, now, 0, `SELECT cutoff,after_row,last_row,next_run FROM tool_sweep_progress WHERE id=1`, `SELECT COALESCE(max(rowid),0) FROM part`, d.toolSweepPage)
+	return d.runSweep(ctx, now, 0, 1, `SELECT cutoff,after_row,last_row,next_run FROM tool_sweep_progress WHERE id=1`, `SELECT COALESCE(max(rowid),0) FROM part`, d.toolSweepPage)
 }
 
 type toolUpdate struct {
@@ -109,8 +109,11 @@ func archiveTool(raw []byte) string {
 func (d *DB) toolSweepPage(ctx context.Context, p *rawSweepProgress, now time.Time) (RawHistorySweep, error) {
 	var result RawHistorySweep
 	updates, through, err := d.toolCandidates(ctx, *p)
-	if err != nil || d.db.Stats().InUse != 0 {
+	if err != nil {
 		return result, err
+	}
+	if d.db.Stats().InUse != 0 {
+		return RawHistorySweep{Yielded: true}, nil
 	}
 	tx, err := d.db.BeginTx(ctx, nil)
 	if err != nil {

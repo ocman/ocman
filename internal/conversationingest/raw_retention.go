@@ -5,8 +5,11 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/module"
+	"github.com/ocman/ocman/internal/statev2"
 	log "github.com/sirupsen/logrus"
 )
+
+const retentionInterval = 5 * time.Minute
 
 func (m *Module) runRawHistoryRetention(ctx context.Context) {
 	const name = "raw conversation history retention"
@@ -16,20 +19,38 @@ func (m *Module) runRawHistoryRetention(ctx context.Context) {
 	defer module.StopSchedule(ctx, backupName)
 	var nextBackupCheck time.Time
 	defer module.StopSchedule(ctx, toolName)
-	const interval = 5 * time.Minute
+	const reclaimName = "conversation page reclamation"
+	defer module.StopSchedule(ctx, reclaimName)
 	defer module.StopSchedule(ctx, name)
 	defer module.StopSchedule(ctx, outboxName)
 	timer := time.NewTimer(time.Minute)
 	defer timer.Stop()
+	// Serialize maintenance on this worker, but only accelerate tool archival.
+	toolDelay := time.Minute
+	tools := time.NewTimer(toolDelay)
+	defer tools.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-tools.C:
+			next := retentionInterval
+			module.Scheduled(ctx, toolName, toolDelay, func(ctx context.Context) {
+				next = m.sweepTools(ctx)
+			})
+			toolDelay = next
+			tools.Reset(toolDelay)
+			continue
 		case <-timer.C:
 		}
-		module.Scheduled(ctx, name, interval, m.sweepRawHistory)
-		module.Scheduled(ctx, outboxName, interval, m.pruneChangeOutbox)
-		module.Scheduled(ctx, toolName, interval, m.sweepTools)
+		module.Scheduled(ctx, name, retentionInterval, m.sweepRawHistory)
+		module.Scheduled(ctx, outboxName, retentionInterval, m.pruneChangeOutbox)
+		module.Scheduled(ctx, reclaimName, retentionInterval, func(ctx context.Context) {
+			if err := m.deps.Store.ReclaimFreePages(ctx); err != nil && ctx.Err() == nil {
+				module.ReportError(ctx, err)
+				log.WithError(err).Warn("conversation page reclamation failed")
+			}
+		})
 		if time.Now().After(nextBackupCheck) {
 			module.Scheduled(ctx, backupName, 24*time.Hour, func(ctx context.Context) {
 				if err := m.deps.Store.RotateBackups(ctx, time.Now()); err != nil && ctx.Err() == nil {
@@ -39,21 +60,34 @@ func (m *Module) runRawHistoryRetention(ctx context.Context) {
 			})
 			nextBackupCheck = time.Now().Add(24 * time.Hour)
 		}
-		timer.Reset(interval)
+		timer.Reset(retentionInterval)
 	}
 }
 
-func (m *Module) sweepTools(ctx context.Context) {
+func (m *Module) sweepTools(ctx context.Context) time.Duration {
 	result, err := m.deps.Store.SweepToolHistory(ctx, time.Now())
-	if err == nil {
-		err = m.deps.Store.ReclaimFreePages(ctx)
-	}
-	if err != nil && ctx.Err() == nil {
+	if err != nil {
+		if ctx.Err() != nil {
+			return retentionInterval
+		}
 		module.ReportError(ctx, err)
 		log.WithError(err).Warn("conversation tool cleanup failed")
-	} else if result.Tools > 0 {
+		return retentionInterval
+	}
+	if result.Tools > 0 {
 		log.WithFields(log.Fields{"tools": result.Tools, "bytes": result.Bytes, "pending": result.Pending}).Info("archived conversation tool details")
 	}
+	return toolSweepDelay(result)
+}
+
+func toolSweepDelay(result statev2.RawHistorySweep) time.Duration {
+	if !result.Pending {
+		return retentionInterval
+	}
+	if result.Yielded {
+		return time.Minute
+	}
+	return 15 * time.Second
 }
 
 func (m *Module) pruneChangeOutbox(ctx context.Context) {
