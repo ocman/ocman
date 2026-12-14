@@ -176,9 +176,12 @@ day later. The sweep saves its place across restarts and yields when ingestion
 needs the writer.
 
 For OpenCode v2, Ocman stores the converted message and parts without a second
-copy of the original body. Raw bodies for unsupported messages and copies saved
-by earlier versions expire 30 days after creation or the last source update,
-whichever is later. OpenCode v1 already supplies the
+copy of the original body. Reimporting a supported message can remove a raw
+copy saved by an earlier version. The sweep removes any remaining raw copies,
+including bodies of unsupported messages, once 30 days have passed since
+creation or the last source update, whichever is later.
+
+OpenCode v1 already supplies the
 message and part format used by Ocman and has no extra replay copy. For Claude
 Code and Codex, recent imports retain one compressed replay snapshot per
 session, including the context required to convert it offline. That snapshot

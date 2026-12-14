@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// readV2History uses the shared converter for supported messages, preserving
-// the original payload beside every normalized message. Unlike UI TEMP views,
-// history also retains system and future native message types as opaque records.
+// readV2History keeps the native envelope for every message. It uses the shared
+// converter for supported messages and keeps the raw body only for unsupported
+// messages so they can be replayed later.
 func readV2History(ctx context.Context, tx *sql.Tx, out *HistorySnapshot, only ...string) (*HistorySnapshot, error) {
 	query, args := `SELECT id,type,seq,time_created,time_updated,data FROM main.session_message WHERE session_id=?`, []any{out.Session.ID}
 	if only != nil {
