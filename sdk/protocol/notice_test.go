@@ -93,3 +93,18 @@ func TestProcessNoticesAreCopiedAndRequireAReadyChild(t *testing.T) {
 		t.Fatal("cleared notices remain")
 	}
 }
+
+func TestDecodeNoticeSnapshotAcceptsKnownPlacements(t *testing.T) {
+	for _, placement := range []string{``, `,"placement":"toast"`, `,"placement":"header"`} {
+		raw := `{"notices":[{"id":"a","tone":"info","title":"A"` + placement + `}]}`
+		if _, err := DecodeNoticeSnapshot(noticeEvent(raw)); err != nil {
+			t.Fatalf("placement %q: %v", placement, err)
+		}
+	}
+	for _, placement := range []string{`,"placement":"footer"`, `,"placement":""`, `,"placement":"Header"`} {
+		raw := `{"notices":[{"id":"a","tone":"info","title":"A"` + placement + `}]}`
+		if _, err := DecodeNoticeSnapshot(noticeEvent(raw)); err == nil {
+			t.Fatalf("placement %q accepted", placement)
+		}
+	}
+}

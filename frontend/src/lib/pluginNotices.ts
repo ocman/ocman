@@ -1,7 +1,7 @@
 import { useQueries } from '@tanstack/react-query';
 import { fetchJSON } from './api';
 import { useHostCapabilities } from './settingsQueries';
-import type { PluginAction } from './plugins';
+import type { PluginAction, PluginActionRequest } from './plugins';
 
 export type PluginNoticeTone = 'info' | 'warning' | 'critical';
 
@@ -16,6 +16,8 @@ export type PluginNotice = {
   /** Unix milliseconds; the toast shows the elapsed time since then. */
   startedAt?: number;
   actions: PluginNoticeAction[];
+  /** `header` notices show as a persistent header pill instead of a dismissable toast. */
+  placement?: 'toast' | 'header';
 };
 
 type OwnerNotices = Record<string, { pluginLabel: string; notices: PluginNotice[] }>;
@@ -27,6 +29,12 @@ export const PLUGIN_NOTICE_POLL_MS = 3_000;
 /** Stable per owner, plugin and notice ID, so a new ID shows again after a dismissal. */
 export function pluginNoticeKey(ownerId: string, pluginId: string, noticeId: string) {
   return JSON.stringify([ownerId, pluginId, noticeId]);
+}
+
+/** The action dialog request for a declared notice action, scoped to the notice's owner. */
+export function noticeActionRequest(item: ListedPluginNotice, declared: PluginNoticeAction): { label: string; request: PluginActionRequest } {
+  return { label: declared.label, request: { ownerId: item.ownerId, pluginId: item.pluginId, actionId: declared.actionId, operationId: crypto.randomUUID(),
+    placement: declared.placement, surface: 'command-palette', context: { ownerId: item.ownerId } } };
 }
 
 /**

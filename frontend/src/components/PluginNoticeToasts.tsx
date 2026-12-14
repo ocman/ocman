@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { formatDuration } from '../lib/format';
-import { pluginNoticeKey, usePluginNotices, type ListedPluginNotice, type PluginNoticeAction } from '../lib/pluginNotices';
 import type { PluginActionRequest } from '../lib/plugins';
+import { noticeActionRequest, pluginNoticeKey, usePluginNotices, type ListedPluginNotice, type PluginNoticeAction } from '../lib/pluginNotices';
 import { usePluginUIs } from '../lib/pluginUI';
 import { Button, RouteButton } from './Control';
 import { PluginActionDialog } from './PluginActionDialog';
 import { PromptToast, PromptToastActions, PromptToastBody, PromptToastClose, PromptToastHeading } from './PromptToast';
 import styles from './PluginNoticeToasts.module.css';
 
-function Elapsed({ since }: { since: number }) {
+export function Elapsed({ since }: { since: number }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -25,6 +25,7 @@ function Elapsed({ since }: { since: number }) {
  * Persistent toasts for notices that plugin backends publish (notice.v1).
  * Mounted once inside the app-wide toast provider so they show on every page.
  * A dismissal is local to this tab and lasts while the notice ID stays active.
+ * Header-placement notices are left to PluginHeaderPills, which cannot be dismissed.
  */
 export function PluginNoticeToasts() {
   const client = useQueryClient();
@@ -49,14 +50,10 @@ export function PluginNoticeToasts() {
   }), [client]);
 
   const dismiss = (key: string) => setDismissed((previous) => new Set([...previous, key]));
-  const run = (item: ListedPluginNotice, declared: PluginNoticeAction) => setAction({
-    label: declared.label,
-    request: { ownerId: item.ownerId, pluginId: item.pluginId, actionId: declared.actionId, operationId: crypto.randomUUID(),
-      placement: declared.placement, surface: 'command-palette', context: { ownerId: item.ownerId } },
-  });
+  const run = (item: ListedPluginNotice, declared: PluginNoticeAction) => setAction(noticeActionRequest(item, declared));
 
   return <>
-    {notices.filter((item) => !dismissed.has(item.key)).map((item) => {
+    {notices.filter((item) => !dismissed.has(item.key) && item.notice.placement !== 'header').map((item) => {
       const { notice } = item;
       // In-app plugin UIs are hub-local. Never link a remote notice to a local plugin with the same ID.
       const canView = !uiError && item.ownerId === 'local' && uis.some((ui) =>

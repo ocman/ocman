@@ -233,6 +233,13 @@ Users can dismiss a toast in their browser. It stays hidden while its ID is
 active and shows again if the plugin publishes the ID after clearing it. Use a
 new ID for a new occurrence, such as one per recording.
 
+Set `Placement` to `plugin.NoticePlacementHeader` to show the notice as a pill
+at the right of the app header instead. A header pill cannot be dismissed, so it
+stays until the plugin clears it. Clicking it opens the plugin's in-app
+`HeaderPopover` export when its UI is available on the hub. Without one, ocman
+shows the title, body, elapsed time and declared actions. Header pills use the
+same snapshot, actions and text rules as toasts.
+
 The SDK drops events if the capability was not negotiated (older host or
 missing grant). Ocman holds the notices only for the current serve connection.
 Process exit, restart, disable and grant revocation clear them. After a

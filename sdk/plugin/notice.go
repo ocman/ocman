@@ -22,6 +22,9 @@ const (
 	NoticeMaxTitle     = protocol.NoticeMaxTitle
 	NoticeMaxBody      = protocol.NoticeMaxBody
 	NoticeMaxStartedAt = protocol.NoticeMaxStartedAt
+
+	NoticePlacementToast  = protocol.NoticePlacementToast
+	NoticePlacementHeader = protocol.NoticePlacementHeader
 )
 
 var NoticeCapability = protocol.NoticeCapability

@@ -148,6 +148,10 @@ flowchart LR
   declared label and runs the action through the action broker, including any
   confirmation. Notices cannot supply links. If the notice's plugin has an
   available in-app UI on the hub, Ocman adds a **View** link to its app.
+- A notice with `placement: "header"` becomes a persistent pill at the right of
+  the app header instead of a toast. It cannot be dismissed, so it survives
+  while the plugin keeps publishing it. Clicking it opens the plugin's
+  `HeaderPopover` export from its in-app UI, or a summary with its actions.
 - The owner keeps notices in memory for that process. Disable, grant
   revocation or process restart clears them.
 - The browser checks every few seconds and hides an owner's notices while the

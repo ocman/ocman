@@ -20,6 +20,13 @@ const (
 	NoticeToneWarning  = "warning"
 	NoticeToneCritical = "critical"
 
+	// NoticePlacementToast is the default: a dismissable toast on every page.
+	NoticePlacementToast = "toast"
+	// NoticePlacementHeader shows a pill at the right of the app header. It
+	// stays until the plugin clears it, so dismissing it is impossible; a click
+	// opens the plugin's popover.
+	NoticePlacementHeader = "header"
+
 	// NoticeMaxNotices bounds one installation's simultaneous notices.
 	NoticeMaxNotices = 3
 	// NoticeMaxActions bounds the declared actions one notice may offer.
@@ -53,6 +60,8 @@ type Notice struct {
 	// elapsed time since then.
 	StartedAt int64          `json:"startedAt,omitempty"`
 	Actions   []NoticeAction `json:"actions,omitempty"`
+	// Placement is "toast" when omitted, or "header" for a persistent header pill.
+	Placement string `json:"placement,omitempty"`
 }
 
 // NoticeSnapshot replaces every notice the installation published before.
@@ -69,6 +78,7 @@ func noticeText(s string, limit int) bool {
 
 func (n Notice) Validate() error {
 	if !validName(n.ID) || len(n.ID) > 64 || !slices.Contains([]string{NoticeToneInfo, NoticeToneWarning, NoticeToneCritical}, n.Tone) ||
+		!slices.Contains([]string{"", NoticePlacementToast, NoticePlacementHeader}, n.Placement) ||
 		!noticeText(n.Title, NoticeMaxTitle) || (n.Body != "" && !noticeText(n.Body, NoticeMaxBody)) || n.StartedAt < 0 || n.StartedAt > NoticeMaxStartedAt || len(n.Actions) > NoticeMaxActions {
 		return ErrInvalidMessage
 	}

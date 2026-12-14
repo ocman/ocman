@@ -6,6 +6,7 @@ import { ProjectLabel } from './ProjectLabel';
 import { PlatformBadge } from './PlatformBadge';
 import { HostBadge } from './HostBadge';
 import { ProjectQuickSettings } from './ProjectQuickSettings';
+import { PluginHeaderPills } from './PluginHeaderPills';
 import { SetupStatus } from './SetupPrompt';
 import { useProjects } from '../lib/queries';
 import { useBetaFeatures } from '../lib/betaFeatures';
@@ -72,6 +73,7 @@ export function AppHeader({ onOpenNav }: { onOpenNav: () => void }) {
         <span className="header-breadcrumb" data-testid="header-breadcrumb">{breadcrumb}</span>
       </h1>
       <div className="header-right" data-testid="header-actions-row">
+        <PluginHeaderPills />
         <SetupStatus />
         {projectDir && <ProjectMachinePill remoteId={projectOwner} />}
         {routeSessionId && sessionInfo.sessionProject && (

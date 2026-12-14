@@ -12,6 +12,7 @@ vi.mock('../lib/pluginUI', async (original) => ({ ...await original<typeof impor
 vi.mock('../lib/pluginPages', async (original) => ({ ...await original<typeof import('../lib/pluginPages')>(), usePluginPages: () => ({ pages: plugins.pages }) }));
 vi.mock('../lib/queries', () => ({ useProjects: () => ({ data: inventory.projects }) }));
 vi.mock('./SetupPrompt', () => ({ SetupStatus: () => null }));
+vi.mock('../lib/pluginNotices', async (original) => ({ ...await original<typeof import('../lib/pluginNotices')>(), usePluginNotices: () => ({ notices: [] }) }));
 vi.mock('../lib/useCapabilities', () => ({ useMultiPlatform: () => true, useMultiHost: () => false }));
 beforeEach(() => { inventory.projects = []; plugins.pages = []; });
 

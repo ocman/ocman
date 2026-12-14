@@ -13,3 +13,15 @@ export async function importPluginModule(url: string): Promise<ComponentType> {
   }
   return Index as ComponentType;
 }
+
+/** The header popover a plugin bundle exports as `HeaderPopover`, or null when it exports none. */
+export async function importPluginPopover(url: string): Promise<ComponentType<PluginPopoverProps> | null> {
+  const module = await import(/* @vite-ignore */ url) as { HeaderPopover?: unknown };
+  return typeof module.HeaderPopover === 'function' ? module.HeaderPopover as ComponentType<PluginPopoverProps> : null;
+}
+
+/** Props a plugin's `HeaderPopover` receives. `onClose` dismisses the popover. */
+export interface PluginPopoverProps {
+  noticeId: string;
+  onClose(): void;
+}

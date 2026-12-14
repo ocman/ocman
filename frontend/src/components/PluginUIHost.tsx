@@ -1,8 +1,8 @@
-import { createElement, Suspense, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
+import { createElement, Suspense, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { pluginUIQueryKey, type PluginUI } from '../lib/pluginUI';
-import { importPluginModule } from '../lib/pluginUIModule';
+import { importPluginModule, importPluginPopover, type PluginPopoverProps } from '../lib/pluginUIModule';
 import type { PluginActionRequest } from '../lib/plugins';
 import { PluginHostContext, type PluginHostValue } from '../plugin-ui/context';
 // Plugins load @ocman/plugin-ui by URL, which never attaches its CSS. Import
@@ -49,15 +49,17 @@ function PluginIndex({ url, label }: { url: string; label: string }) {
 }
 
 type PendingAction = { label: string; request: PluginActionRequest; done: () => void };
+/** A plugin UI the browser may mount: hub-local, compatible and with a bundle. */
+export type InAppUI = PluginUI & { index: NonNullable<PluginUI['index']> };
 
-/** Mounts one plugin's Index with a per-plugin Suspense and error boundary. */
-export function PluginUIHost({ ui }: { ui: PluginUI & { index: NonNullable<PluginUI['index']> } }) {
-  const location = useLocation();
+/**
+ * Provides the @ocman/plugin-ui host context for one plugin and runs its
+ * declared actions through the action dialog. Shared by every plugin surface.
+ */
+function PluginHostFrame({ ui, children }: { ui: InAppUI; children: ReactNode }) {
   const client = useQueryClient();
-  const [, setRetries] = useState(0);
   const [action, setAction] = useState<PendingAction | null>(null);
   const pending = useRef<PendingAction | null>(null);
-  const url = bundleURL(ui.index.url);
   // An unmounted dialog can no longer close, so settle its caller.
   useEffect(() => () => { pending.current?.done(); pending.current = null; }, []);
   const host = useMemo<PluginHostValue>(() => ({
@@ -78,6 +80,22 @@ export function PluginUIHost({ ui }: { ui: PluginUI & { index: NonNullable<Plugi
       setAction(pending.current);
     }),
   }), [ui.pluginId, ui.pluginLabel, ui.ownerId, ui.actions]);
+  return <PluginHostContext.Provider value={host}>
+    {children}
+    {action && <PluginActionDialog label={action.label} request={action.request} onClose={() => {
+      action.done();
+      pending.current = null;
+      setAction(null);
+      void client.invalidateQueries({ queryKey: pluginUIQueryKey(ui.pluginId) });
+    }} />}
+  </PluginHostContext.Provider>;
+}
+
+/** Mounts one plugin's Index with a per-plugin Suspense and error boundary. */
+export function PluginUIHost({ ui }: { ui: InAppUI }) {
+  const location = useLocation();
+  const [, setRetries] = useState(0);
+  const url = bundleURL(ui.index.url);
   const fallback: FallbackRender = ({ reset }) => <ErrorState title="This plugin's interface failed"
     description={`${ui.pluginLabel} could not load or render. Its declarative views and settings are unaffected.`}>
     <Button onClick={() => {
@@ -87,17 +105,40 @@ export function PluginUIHost({ ui }: { ui: PluginUI & { index: NonNullable<Plugi
       reset();
     }}>Try again</Button>
   </ErrorState>;
-  return <PluginHostContext.Provider value={host}>
+  return <PluginHostFrame ui={ui}>
     <ErrorBoundary name={`plugin-ui:${ui.pluginId}`} resetKey={location.pathname} fallbackRender={fallback}>
       <Suspense fallback={<LoadingState>Loading {ui.pluginLabel}…</LoadingState>}>
         <PluginIndex url={url} label={ui.pluginLabel} />
       </Suspense>
     </ErrorBoundary>
-    {action && <PluginActionDialog label={action.label} request={action.request} onClose={() => {
-      action.done();
-      pending.current = null;
-      setAction(null);
-      void client.invalidateQueries({ queryKey: pluginUIQueryKey(ui.pluginId) });
-    }} />}
-  </PluginHostContext.Provider>;
+  </PluginHostFrame>;
+}
+
+const popoverFailed: FallbackRender = () => <ErrorState title="This plugin's popover failed" description="The plugin could not render its details." />;
+
+/**
+ * Renders a plugin's `HeaderPopover` export for one header notice. Renders
+ * `fallback` when the bundle exports none or fails, so the notice still shows.
+ */
+export function PluginPopoverHost({ ui, noticeId, onClose, fallback }: {
+  ui: InAppUI;
+  noticeId: string;
+  onClose(): void;
+  fallback: ReactNode;
+}) {
+  const url = bundleURL(ui.index.url);
+  const [loaded, setLoaded] = useState<{ url: string; Popover?: ComponentType<PluginPopoverProps> | null; error?: boolean } | null>(null);
+  useEffect(() => {
+    let live = true;
+    importPluginPopover(url).then((Popover) => { if (live) setLoaded({ url, Popover }); }, () => { if (live) setLoaded({ url, error: true }); });
+    return () => { live = false; };
+  }, [url]);
+  if (loaded?.url !== url) return <LoadingState>Loading {ui.pluginLabel}…</LoadingState>;
+  if (loaded.error || !loaded.Popover) return <>{fallback}</>;
+  const Popover = loaded.Popover;
+  return <PluginHostFrame ui={ui}>
+    <ErrorBoundary name={`plugin-popover:${ui.pluginId}`} fallbackRender={popoverFailed}>
+      <Popover noticeId={noticeId} onClose={onClose} />
+    </ErrorBoundary>
+  </PluginHostFrame>;
 }
