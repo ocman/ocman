@@ -97,7 +97,7 @@ func TestSnapshotsContinueDuringStalledDelivery(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan struct{})
-	go func() { defer close(done); m.run(ctx, 10*time.Millisecond) }()
+	go func() { defer close(done); m.run(ctx, 10*time.Millisecond, 10*time.Millisecond) }()
 	select {
 	case <-entered:
 	case <-time.After(time.Second):

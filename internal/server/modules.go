@@ -245,6 +245,7 @@ func (s *Server) notifyPermissionInbox(permission state.InboxPermission) {
 	if m := s.inboxModule(); m != nil {
 		m.NotifyPermission(permission)
 	}
+	s.wakeNotifications()
 }
 
 func (s *Server) resolvePermissionInbox(ctx context.Context, platform, sessionID, permissionID string) {

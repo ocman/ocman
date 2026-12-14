@@ -100,6 +100,10 @@ Remote permission alerts use the owning machine's judge decision. Upgrade the
 remote ocman too to receive these alerts; owners without that decision metadata
 are kept quiet rather than asking for input on a permission still being judged.
 
+ocman checks for new alerts about a second after a session changes, and at least
+every two minutes. If ocman misses an update, for example while its connection
+to an agent is interrupted, the alert arrives at the next check.
+
 VAPID signing keys, subscriptions, pending deliveries and deduplication receipts
 live in this installation's `state.db`. Pending sends survive a restart;
 transient failures retry up to six attempts with backoff. Before sending or

@@ -42,10 +42,28 @@ type Module struct {
 	store    store
 	client   *http.Client
 	baseline map[string]bool
+	// wake holds at most one pending Wake, so a burst of events queues a
+	// single snapshot.
+	wake           chan struct{}
+	wakeDelay      time.Duration
+	minSnapshotGap time.Duration
 }
 
+const (
+	// snapshotBackstop catches changes whose event was lost or that no event
+	// reports, such as a silently dead upstream stream.
+	snapshotBackstop = 2 * time.Minute
+	// deliveryInterval paces delivery retries; each snapshot also wakes it.
+	deliveryInterval = 10 * time.Second
+	// defaultWakeDelay lets one event burst settle into a single snapshot.
+	defaultWakeDelay = 750 * time.Millisecond
+	// defaultMinSnapshotGap bounds snapshots while sessions stream changes.
+	defaultMinSnapshotGap = time.Second
+)
+
 func New(d Deps) *Module {
-	m := &Module{d: d, client: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	m := &Module{d: d, client: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		wake: make(chan struct{}, 1), wakeDelay: defaultWakeDelay, minSnapshotGap: defaultMinSnapshotGap}
 	if d.Store != nil {
 		m.store.db = d.Store.SQL()
 	}
@@ -64,18 +82,32 @@ func (m *Module) Routes(r module.Router) {
 }
 
 func (m *Module) Run(ctx context.Context) {
-	m.run(ctx, 10*time.Second)
+	m.run(ctx, snapshotBackstop, deliveryInterval)
 }
 
-func (m *Module) run(ctx context.Context, interval time.Duration) {
+// Wake asks for a snapshot soon because session state that can raise a
+// notification may have changed. It never blocks; wakes arriving before the
+// snapshot runs merge into it. The periodic backstop still runs, so a lost
+// wake delays a notification instead of dropping it.
+func (m *Module) Wake() {
+	select {
+	case m.wake <- struct{}{}:
+	default:
+	}
+}
+
+// WakePending reports whether a Wake is waiting for the snapshot loop.
+func (m *Module) WakePending() bool { return len(m.wake) > 0 }
+
+func (m *Module) run(ctx context.Context, snapshotEvery, deliverEvery time.Duration) {
 	if m.store.db == nil {
 		return
 	}
-	wake := make(chan struct{}, 1)
+	deliveryWake := make(chan struct{}, 1)
 	var workers sync.WaitGroup
-	workers.Go(func() { m.runDelivery(ctx, interval, wake) })
+	workers.Go(func() { m.runDelivery(ctx, deliverEvery, deliveryWake) })
 	defer workers.Wait()
-	m.runSnapshots(ctx, interval, wake)
+	m.runSnapshots(ctx, snapshotEvery, deliveryWake)
 }
 
 func (m *Module) runDelivery(ctx context.Context, interval time.Duration, wake <-chan struct{}) {

@@ -57,7 +57,7 @@ func TestSnapshotFailureLogsOnceAndRetainsScheduledFailure(t *testing.T) {
 				cancel()
 				return nil, nil
 			}
-			m.run(ctx, time.Millisecond)
+			m.run(ctx, time.Millisecond, time.Millisecond)
 			warnings := 0
 			for _, entry := range hook.AllEntries() {
 				if entry.Level == log.WarnLevel {

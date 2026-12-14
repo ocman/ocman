@@ -22,6 +22,37 @@ func (s *Server) notificationsModule() *notifications.Module {
 	})
 }
 
+// wakeNotifications asks the Web Push snapshot to run soon after session
+// state that can raise a notification changed. Its backstop still covers
+// changes no event reports.
+func (s *Server) wakeNotifications() {
+	s.notificationsModule().Wake()
+}
+
+// notifyingSessionEventSink wakes Web Push on every lifecycle callback that
+// can change a session's notification state, then runs the original one.
+func (s *Server) notifyingSessionEventSink(sink platforms.SessionEventSink) platforms.SessionEventSink {
+	wrap := func(f func(string, string)) func(string, string) {
+		return func(platform, session string) {
+			if f != nil {
+				f(platform, session)
+			}
+			s.wakeNotifications()
+		}
+	}
+	status := sink.OnSessionStatus
+	sink.OnSessionStatus = func(platform, session string, st db.SessionStatus, resetsAt int64) {
+		if status != nil {
+			status(platform, session, st, resetsAt)
+		}
+		s.wakeNotifications()
+	}
+	sink.OnSessionIdle = wrap(sink.OnSessionIdle)
+	sink.OnSidebarChanged = wrap(sink.OnSidebarChanged)
+	sink.OnSessionBackgroundChanged = wrap(sink.OnSessionBackgroundChanged)
+	return sink
+}
+
 // PermissionNotificationDeferred is wired into the owner's authenticated RPC
 // server, so the hub never guesses the remote judge's state.
 func (s *Server) PermissionNotificationDeferred(session, request string) bool {

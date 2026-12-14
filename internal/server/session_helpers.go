@@ -284,6 +284,8 @@ func (s *Server) onPromptNeedsUser(platform, session, kind, request string) {
 		})
 	}
 	s.conversationPromptNeedsUser(platform, session, kind, request)
+	// A deferred permission becomes notifiable only now; no session event says so.
+	s.wakeNotifications()
 }
 
 func (s *Server) onAgentPromptResolved(platform, session, kind, request string) {
