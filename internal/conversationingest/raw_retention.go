@@ -11,6 +11,11 @@ import (
 func (m *Module) runRawHistoryRetention(ctx context.Context) {
 	const name = "raw conversation history retention"
 	const outboxName = "conversation outbox retention"
+	const toolName = "conversation tool retention"
+	const backupName = "conversation backup retention"
+	defer module.StopSchedule(ctx, backupName)
+	var nextBackupCheck time.Time
+	defer module.StopSchedule(ctx, toolName)
 	const interval = 5 * time.Minute
 	defer module.StopSchedule(ctx, name)
 	defer module.StopSchedule(ctx, outboxName)
@@ -24,7 +29,30 @@ func (m *Module) runRawHistoryRetention(ctx context.Context) {
 		}
 		module.Scheduled(ctx, name, interval, m.sweepRawHistory)
 		module.Scheduled(ctx, outboxName, interval, m.pruneChangeOutbox)
+		module.Scheduled(ctx, toolName, interval, m.sweepTools)
+		if time.Now().After(nextBackupCheck) {
+			module.Scheduled(ctx, backupName, 24*time.Hour, func(ctx context.Context) {
+				if err := m.deps.Store.RotateBackups(ctx, time.Now()); err != nil && ctx.Err() == nil {
+					module.ReportError(ctx, err)
+					log.WithError(err).Warn("conversation backup rotation failed")
+				}
+			})
+			nextBackupCheck = time.Now().Add(24 * time.Hour)
+		}
 		timer.Reset(interval)
+	}
+}
+
+func (m *Module) sweepTools(ctx context.Context) {
+	result, err := m.deps.Store.SweepToolHistory(ctx, time.Now())
+	if err == nil {
+		err = m.deps.Store.ReclaimFreePages(ctx)
+	}
+	if err != nil && ctx.Err() == nil {
+		module.ReportError(ctx, err)
+		log.WithError(err).Warn("conversation tool cleanup failed")
+	} else if result.Tools > 0 {
+		log.WithFields(log.Fields{"tools": result.Tools, "bytes": result.Bytes, "pending": result.Pending}).Info("archived conversation tool details")
 	}
 }
 

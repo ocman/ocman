@@ -109,7 +109,7 @@ CREATE TABLE analytics_part (
 	FOREIGN KEY(instance_id,session_id) REFERENCES session(instance_id,id) ON DELETE CASCADE
 );
 CREATE INDEX analytics_part_message ON analytics_part(instance_id,message_id);
-`, analyticsSummarySchema, analyticsIdentitySchema, conversationSchema, sessionSubagentSchema, projectsCacheSchema, sidebarSchema, sidebarStreamRepair, sidebarAttentionSchema, analyticsIncrementalSchema, preparationSchema, contextTokensSchema, sidebarBackgroundSchema, sidebarAttentionTerminalRepair, analyticsDashboardSchema, retirePurgedSessionSchema, sidebarBackgroundCompletionSchema, sidebarGlobalRecencySchema, sidebarDirectoryRecencySchema, searchIndexSchema, rawReplaySchema, rawSweepProgressSchema, outboxRetentionSchema, sidebarModelSchema, reportedUsageSchema, sessionPlanSchema, sessionCompactionSchema, retryIndexSchema}
+`, analyticsSummarySchema, analyticsIdentitySchema, conversationSchema, sessionSubagentSchema, projectsCacheSchema, sidebarSchema, sidebarStreamRepair, sidebarAttentionSchema, analyticsIncrementalSchema, preparationSchema, contextTokensSchema, sidebarBackgroundSchema, sidebarAttentionTerminalRepair, analyticsDashboardSchema, retirePurgedSessionSchema, sidebarBackgroundCompletionSchema, sidebarGlobalRecencySchema, sidebarDirectoryRecencySchema, searchIndexSchema, rawReplaySchema, rawSweepProgressSchema, outboxRetentionSchema, sidebarModelSchema, reportedUsageSchema, sessionPlanSchema, sessionCompactionSchema, retryIndexSchema, toolSweepSchema}
 
 // A sparse covering index keeps analytics independent of part text and extensions.
 const retryIndexSchema = `CREATE INDEX IF NOT EXISTS analytics_retry_events ON part(instance_id,session_id,message_id) WHERE source_deleted=0 AND kind='retry';`

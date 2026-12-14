@@ -69,7 +69,7 @@ func (d *DB) backupBeforeUpgrade() error {
 	pending := migrations[version:]
 	additiveOnly := true
 	for _, ddl := range pending {
-		additiveOnly = additiveOnly && (ddl == reportedUsageSchema || ddl == sessionPlanSchema || ddl == sessionCompactionSchema || indexOnlyMigration(ddl))
+		additiveOnly = additiveOnly && (ddl == reportedUsageSchema || ddl == sessionPlanSchema || ddl == sessionCompactionSchema || ddl == toolSweepSchema || indexOnlyMigration(ddl))
 	}
 	if additiveOnly {
 		log.WithField("from", version).WithField("to", len(migrations)).

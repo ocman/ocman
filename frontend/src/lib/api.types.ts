@@ -438,6 +438,7 @@ export interface PartData {
         deletions?: number;
       };
       ocmanUserExecutedShell?: boolean;
+      ocmanOutputExpired?: boolean;
     };
     attachments?: FilePart[];
     /** Streamed tool arguments (OCE `tool.input` deltas) before `input` is parsed. */

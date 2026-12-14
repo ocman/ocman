@@ -183,13 +183,19 @@ session, including the context required to convert it offline. That snapshot
 expires 30 days after the session's last source update. The snapshots add
 short-term storage on installations that did not previously save these inputs.
 
-Normalized messages, tool outputs, diffs, attachments and provider databases
-are unchanged. If the platform has also deleted an expired original, Ocman
-can still render the saved conversation, but cannot recover fields it did not
-understand. SQLite can reuse freed pages; the sweep does not shrink the file.
-New conversation databases use SQLite's incremental auto-vacuum mode, but
-Ocman does not yet schedule incremental reclamation. Existing databases keep
-their current mode. Upgrading does not rebuild them.
+After 30 days of session inactivity, a separate background pass replaces bulky
+results from finished shell, file and search tools with summaries. The thread
+shows the tool, status, a short command or path when available, and "Output
+expired". Full outputs, tool attachments, patches and diagnostics can no longer
+be recovered from those summaries. Messages, standalone attachments, question
+answers, task links and usage totals remain available. Provider databases are
+unaffected.
+
+New conversation databases return free pages to disk in small background
+batches. Older databases without incremental auto-vacuum reuse those pages
+internally. The upgrade does not rebuild them. Once a day, Ocman checks for
+migration backups older than seven days. It keeps the newest copy and checks
+its SQLite integrity before deleting older backups.
 
 ### HTTP serving
 

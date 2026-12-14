@@ -303,6 +303,13 @@ export function convertToolPart(
   let title = st.title || st.metadata?.description || inp.description || '';
   const toolName = pd.tool || 'unknown';
 
+  if (st.metadata?.ocmanOutputExpired === true) {
+    ctx.pendingUserToolExecutionNotice = false;
+    const detail = [inp.command, inp.cmd, inp.filePath, inp.file_path, inp.path, inp.file, inp.pattern, title].find(v => typeof v === 'string' && v);
+    const label = [toolName, detail && truncate(detail.replace(/\s+/g, ' '), 120), st.status, 'Output expired'].filter(Boolean).join(' · ');
+    return { toolCall: mutedLine('__skill__', label, toolCallId), images: [] };
+  }
+
   const images: ImageItem[] = [];
   if (st.attachments && Array.isArray(st.attachments)) {
     for (const att of st.attachments as FilePart[]) {

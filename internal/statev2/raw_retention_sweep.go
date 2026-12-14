@@ -18,6 +18,7 @@ type rawSweepProgress struct{ cutoff, after, last, nextRun int64 }
 
 type RawHistorySweep struct {
 	Messages  int64
+	Tools     int64
 	Snapshots int64
 	Bytes     int64 // payload reduction, not SQLite file size
 	Pending   bool  // more work remains in this pass
@@ -29,11 +30,15 @@ func (d *DB) SweepRawHistory(ctx context.Context, now time.Time) (RawHistorySwee
 }
 
 func (d *DB) sweepRawHistory(ctx context.Context, now time.Time, maxBatches int) (RawHistorySweep, error) {
+	return d.runSweep(ctx, now, maxBatches, `SELECT cutoff,after_row,last_row,next_run FROM raw_sweep_progress WHERE id=1`, `SELECT COALESCE(max(rowid),0) FROM message`, d.rawSweepPage)
+}
+
+func (d *DB) runSweep(ctx context.Context, now time.Time, maxBatches int, progress, highWater string, step func(context.Context, *rawSweepProgress, time.Time) (RawHistorySweep, error)) (RawHistorySweep, error) {
 	var total RawHistorySweep
 	d.rawSweepMu.Lock()
 	defer d.rawSweepMu.Unlock()
 	var p rawSweepProgress
-	err := d.reader().QueryRowContext(ctx, `SELECT cutoff,after_row,last_row,next_run FROM raw_sweep_progress WHERE id=1`).Scan(&p.cutoff, &p.after, &p.last, &p.nextRun)
+	err := d.reader().QueryRowContext(ctx, progress).Scan(&p.cutoff, &p.after, &p.last, &p.nextRun)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return total, err
 	}
@@ -42,7 +47,7 @@ func (d *DB) sweepRawHistory(ctx context.Context, now time.Time, maxBatches int)
 	}
 	if p.cutoff == 0 || p.nextRun != 0 {
 		p = rawSweepProgress{cutoff: rawHistoryCutoff(now)}
-		if err := d.reader().QueryRowContext(ctx, `SELECT COALESCE(max(rowid),0) FROM message`).Scan(&p.last); err != nil {
+		if err := d.reader().QueryRowContext(ctx, highWater).Scan(&p.last); err != nil {
 			return total, err
 		}
 	}
@@ -54,11 +59,12 @@ func (d *DB) sweepRawHistory(ctx context.Context, now time.Time, maxBatches int)
 			return total, nil // give the writer to ingestion already in flight
 		}
 		batchStart := time.Now()
-		page, err := d.rawSweepPage(ctx, &p, now)
+		page, err := step(ctx, &p, now)
 		if err != nil {
 			return total, err
 		}
 		total.Messages += page.Messages
+		total.Tools += page.Tools
 		total.Snapshots += page.Snapshots
 		total.Bytes += page.Bytes
 		if p.nextRun != 0 {

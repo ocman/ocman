@@ -36,6 +36,16 @@ function asContentArray(content: ThreadMessageLike['content']): ContentItem[] {
   return content as ContentItem[];
 }
 
+it('shows expired tool output as a summary without expandable payload', () => {
+  const message = makeMessage('old', { role: 'assistant', finish: 'stop' });
+  const part = makePart('old', { type: 'tool', tool: 'bash', state: {
+    status: 'completed', input: { command: 'git status' }, metadata: { ocmanOutputExpired: true },
+  } }, 'shell');
+  expect(asContentArray(convertMessages([message], [part])[0].content)).toMatchObject([
+    { type: 'tool-call', toolCallId: 'shell', argsText: 'bash · git status · completed · Output expired', result: undefined },
+  ]);
+});
+
 it('keeps assistant tool calls and their images between the surrounding text', () => {
   const message = makeMessage('mixed', { role: 'assistant', finish: 'stop' });
   const image = 'https://example.test/tool-output.png';

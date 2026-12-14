@@ -183,7 +183,9 @@ func applyContent(ctx context.Context, tx *sql.Tx, batch Batch) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO part(instance_id,session_id,message_id,id,position,kind,text,source_deleted,extensions,created_at,text_present)
 			VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(instance_id,session_id,message_id,id) DO UPDATE SET
 			position=excluded.position,kind=excluded.kind,text=excluded.text,
-			source_deleted=excluded.source_deleted,extensions=excluded.extensions,created_at=excluded.created_at,text_present=excluded.text_present`,
+			source_deleted=excluded.source_deleted,extensions=CASE WHEN part.kind='tool' AND excluded.kind='tool'
+				AND json_extract(part.extensions,'$.state.metadata.ocmanOutputExpired')=1 THEN part.extensions
+				ELSE excluded.extensions END,created_at=excluded.created_at,text_present=excluded.text_present`,
 			s.InstanceID, s.SessionID, p.MessageID, p.ID, p.Position, p.Kind, p.Text, p.SourceDeleted, jsonValue(p.Extensions), p.CreatedAt, p.TextPresent)
 		if err != nil {
 			return err
