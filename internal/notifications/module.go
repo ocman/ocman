@@ -4,10 +4,12 @@ package notifications
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"sync"
 	"time"
 
+	webpush "github.com/SherClockHolmes/webpush-go"
 	"github.com/ocman/ocman/internal/module"
 	"github.com/ocman/ocman/internal/state"
 	log "github.com/sirupsen/logrus"
@@ -132,22 +134,34 @@ func (m *Module) runDelivery(ctx context.Context, interval time.Duration, wake <
 	}
 }
 
-// primeBaseline records the current alerts as the baseline when there is
-// none, so an alert raised after the first device subscribes is compared
-// against it rather than absorbed as history by the next check.
-func (m *Module) primeBaseline(ctx context.Context) error {
+// errBaselineUnavailable refuses a first device whose baseline could not be
+// read; the browser retries the subscription.
+var errBaselineUnavailable = errors.New("web push baseline unavailable")
+
+// activate saves a subscription. Without a baseline, which is the case for
+// the first device, it records the current alerts as the baseline first and
+// refuses the subscription if they cannot be read: a device activated without
+// one would let the next successful check absorb a new alert as history. The
+// lock keeps a check from running between the read and the save.
+func (m *Module) activate(ctx context.Context, sub webpush.Subscription) error {
 	m.snapshotMu.Lock()
 	defer m.snapshotMu.Unlock()
-	if m.baseline != nil {
-		return nil
+	var next map[string]bool
+	if m.baseline == nil {
+		candidates, err := m.d.Snapshot(ctx)
+		if err != nil {
+			return fmt.Errorf("%w: %w", errBaselineUnavailable, err)
+		}
+		next = make(map[string]bool, len(candidates))
+		for _, c := range candidates {
+			next[c.Key] = true
+		}
 	}
-	candidates, err := m.d.Snapshot(ctx)
-	if err != nil {
+	if err := m.store.save(ctx, sub); err != nil {
 		return err
 	}
-	m.baseline = make(map[string]bool, len(candidates))
-	for _, c := range candidates {
-		m.baseline[c.Key] = true
+	if next != nil {
+		m.baseline = next
 	}
 	return nil
 }

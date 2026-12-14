@@ -170,9 +170,8 @@ func TestFirstSubscriptionEstablishesBaseline(t *testing.T) {
 	}
 }
 
-func TestSubscribeWhenBaselineReadFailsWakesCheck(t *testing.T) {
-	m := fixture(t)
-	m.d.Snapshot = func(context.Context) ([]Candidate, error) { return nil, errors.New("owner offline") }
+func subscribeRequest(t *testing.T, m *Module) *httptest.ResponseRecorder {
+	t.Helper()
 	data, err := json.Marshal(subscription(t))
 	if err != nil {
 		t.Fatal(err)
@@ -181,14 +180,64 @@ func TestSubscribeWhenBaselineReadFailsWakesCheck(t *testing.T) {
 	r.Header.Set("Origin", "https://ocman.test")
 	w := httptest.NewRecorder()
 	m.subscribe(w, r)
-	if w.Code != http.StatusNoContent {
-		t.Fatalf("subscribe status = %d: %s", w.Code, w.Body.String())
+	return w
+}
+
+// TestFirstSubscriptionWithoutBaselineIsRetryable covers a first device whose
+// baseline read fails: activating it anyway would let the next successful
+// check absorb a new alert as history, so it is refused and retried.
+func TestFirstSubscriptionWithoutBaselineIsRetryable(t *testing.T) {
+	m := fixture(t)
+	reads := 0
+	readErr := errors.New("owner read timed out")
+	candidates := []Candidate{{Key: "historical"}}
+	m.d.Snapshot = func(context.Context) ([]Candidate, error) {
+		reads++
+		return candidates, readErr
 	}
-	if !m.WakePending() {
-		t.Fatal("failed baseline read did not wake the check")
+	if w := subscribeRequest(t, m); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("subscribe without a baseline = %d, want 503", w.Code)
 	}
-	m.baseline = map[string]bool{}
-	if err := m.primeBaseline(t.Context()); err != nil {
-		t.Fatalf("existing baseline was read again: %v", err)
+	if n, err := m.store.count(t.Context()); err != nil || n != 0 {
+		t.Fatalf("refused subscription was saved: %d %v", n, err)
 	}
+	readErr = nil
+	if w := subscribeRequest(t, m); w.Code != http.StatusNoContent {
+		t.Fatalf("retried subscribe = %d: %s", w.Code, w.Body.String())
+	}
+	candidates = append(candidates, Candidate{Key: "fresh"})
+	if err := m.tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := queuedEvents(t, m); len(got) != 1 || got[0] != "fresh" {
+		t.Fatalf("queued %v, want only the alert raised after subscribing", got)
+	}
+	before := reads
+	if w := subscribeRequest(t, m); w.Code != http.StatusNoContent {
+		t.Fatalf("second device subscribe = %d", w.Code)
+	}
+	if reads != before {
+		t.Fatal("a device subscribing with a baseline in place re-read it")
+	}
+}
+
+func queuedEvents(t *testing.T, m *Module) []string {
+	t.Helper()
+	rows, err := m.store.db.QueryContext(t.Context(), `SELECT event FROM push_delivery ORDER BY event`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var events []string
+	for rows.Next() {
+		var event string
+		if err := rows.Scan(&event); err != nil {
+			t.Fatal(err)
+		}
+		events = append(events, event)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return events
 }

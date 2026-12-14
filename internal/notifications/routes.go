@@ -3,6 +3,7 @@ package notifications
 import (
 	"crypto/ecdh"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -80,15 +81,13 @@ func (m *Module) subscribe(w http.ResponseWriter, r *http.Request) {
 		httpx.ServerError(w, "reading Web Push key", err)
 		return
 	}
-	if err := m.store.save(r.Context(), sub); err != nil {
+	if err := m.activate(r.Context(), sub); errors.Is(err, errBaselineUnavailable) {
+		log.WithError(err).Warn("reading Web Push baseline for a new subscription")
+		http.Error(w, "push notifications are temporarily unavailable; try again", http.StatusServiceUnavailable)
+		return
+	} else if err != nil {
 		httpx.ServerError(w, "saving push subscription", err)
 		return
-	}
-	// The subscription is saved, so a failed read only means the next check
-	// takes the baseline instead, as it did before priming existed.
-	if err := m.primeBaseline(r.Context()); err != nil {
-		log.WithError(err).Warn("recording Web Push baseline for a new subscription")
-		m.Wake()
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -93,7 +93,9 @@ attention. Incomplete or stale owner reads preserve the previous
 baseline. A separate joined worker delivers alerts, so slow push services do not
 delay observation. The first snapshot after startup
 or after subscribing the first device is a baseline, so existing completed
-sessions and pending prompts do not cause a flood of historical alerts. New
+sessions and pending prompts do not cause a flood of historical alerts. If ocman
+cannot read the current alerts when the first device subscribes, enabling
+notifications fails with a retryable error instead of risking a missed alert. New
 alerts use the session title, a status such as "Finished" or "Permission needed",
 the project/worktree name, and a session link. The OS already identifies ocman as
 the sender, so the notification does not repeat its name. Transcript text,
