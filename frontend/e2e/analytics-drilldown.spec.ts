@@ -1,6 +1,21 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect } from './fixtures';
 
+test('a failed instance health chunk offers page refresh while sibling settings stay available', async ({mockedPage:page}) => {
+  const chunk = /\/InstanceHealth(?:-[\w-]+\.js|\.tsx)(?:\?.*)?$/;
+  await page.route(chunk, route=>route.abort());
+  await page.goto('/settings?tab=system');
+  const disclosure=page.getByText(/Instance health · storage/);
+  await disclosure.click();
+  const refresh=page.getByRole('button',{name:'Refresh page'});
+  await expect(refresh).toBeVisible();
+  await expect(page.getByText('Backend connection')).toBeVisible();
+  await page.unroute(chunk);
+  await Promise.all([page.waitForEvent('load'),refresh.click()]);
+  await disclosure.click();
+  await expect(page.getByText('All-time inventory')).toBeVisible();
+});
+
 test('exports every filtered request, including rows beyond the first page', async ({ mockedPage: page }) => {
   await page.route('/api/metric-logs*', (route) => {
     const params = new URL(route.request().url()).searchParams;

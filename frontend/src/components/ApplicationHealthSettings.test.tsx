@@ -29,20 +29,17 @@ const renderHealth = () =>
     </MemoryRouter>,
   );
 
-it('keeps sibling settings mounted and recovers when the instance panel import fails', async () => {
+it('keeps sibling settings mounted when the instance panel import fails', async () => {
   vi.mocked(fetchJSON).mockResolvedValue({ status: 'ready' });
-  vi.doMock('../pages/dashboard/InstanceHealth', () => {
-    throw new Error('chunk unavailable');
-  });
+  vi.doMock('../pages/dashboard/InstanceHealth', () => ({
+    InstanceHealth() { throw new TypeError('Failed to fetch dynamically imported module: instance.js'); },
+  }));
   const error = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
     renderHealth();
     const sibling = screen.getByText('Backend connection');
     fireEvent.click(screen.getByText(/Instance health · storage/));
-    expect(await screen.findByText('Instance health unavailable')).toBeVisible();
-    vi.doMock('../pages/dashboard/InstanceHealth', () => ({ InstanceHealth: () => <p>Recovered storage</p> }));
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('Recovered storage')).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Refresh page' })).toBeVisible();
     expect(screen.getByText('Backend connection')).toBe(sibling);
   } finally {
     vi.doUnmock('../pages/dashboard/InstanceHealth');

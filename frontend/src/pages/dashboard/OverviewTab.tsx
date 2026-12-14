@@ -175,7 +175,7 @@ export function OverviewTab() {
               onRetry={() => void closed.refetch()}
               retrying={closed.isFetching}
             >
-              {closed.data ? 'Forecast refresh failed. Showing the previous estimate.' : 'Forecast unavailable.'}
+              {closed.data ? 'Forecast refresh failed. Showing the last loaded data.' : 'Forecast unavailable.'}
             </InlineAlert>
           )}
           {needLookback && closed.isLoading && <span role="status">Loading forecast…</span>}
