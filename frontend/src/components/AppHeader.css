@@ -60,6 +60,12 @@
   .header-mobile-title-slot { display: inline-flex; }
   .header-navigation-slot { flex-shrink: 0; }
   .header-right { max-width: none; flex-shrink: 0; }
+
+  /* Plugin notices give way before the page title, which keeps a phone touch
+     target; the notice strip scrolls within whatever room is left. The phone
+     session layout sizes its header with a grid instead. */
+  .app-shell:not(:has(.session-layout)) .app-header:has(.header-plugin-pills) h1 { min-width: 96px; }
+  .app-shell:not(:has(.session-layout)) .header-right:has(.header-plugin-pills) { flex-shrink: 1; min-width: 0; }
   .header-project { max-width: 28vw; }
   .header-machine-pill { max-width: 64px; }
   .mobile-nav-toggle {

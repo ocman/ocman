@@ -1,4 +1,4 @@
-import { test, expect, MOCK_SESSION, mockSessionWithLiveConnection } from './fixtures';
+import { test, expect, MOCK_PROJECT, MOCK_SESSION, mockSessionWithLiveConnection } from './fixtures';
 
 test('a plugin notice persists across pages, runs its declared action and clears with the snapshot', async ({ mockedPage: page }) => {
   const owner = { remoteId: 'local', pluginManagement: true, capabilities: {} };
@@ -133,4 +133,37 @@ test('header pills stay visible and open while the phone session list is open', 
   await expect(pill).toBeVisible();
   await pill.click();
   await expect(page.getByRole('dialog', { name: 'Recording meeting details' })).toContainText('Audio is being captured.');
+});
+
+test('header pills leave Project quick settings tappable on a crowded 320px project page', async ({ mockedPage: page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const owner = { remoteId: 'local', pluginManagement: true, capabilities: {} };
+  await page.route('/api/capabilities', (route) => route.fulfill({ json: { hosts: [owner], platforms: [] } }));
+  await page.route('/api/doctor', (route) => route.fulfill({ json: { checks: [{ id: 'optional-check', ok: false, required: false, title: 'Optional check', detail: 'Not configured' }] } }));
+  await page.route('/api/projects', (route) => route.fulfill({ json: [{ ...MOCK_PROJECT, remoteId: 'B', remoteName: 'Build machine with a very long name' }] }));
+  const notice = (id: string, title: string) => ({ id, tone: 'warning', title, placement: 'header', actions: [] });
+  await page.route('/api/plugins/notices?ownerId=local', (route) => route.fulfill({ json: { 'be.nousefreak.recorder': { pluginLabel: 'Meeting recorder', notices: [
+    notice('long-1', 'Recording a very long client review meeting'),
+    notice('long-2', 'Automatic capture of a second long meeting title'),
+    notice('long-3', 'Third long notice title for the overflow check'),
+  ] } } }));
+
+  await page.goto(`/project/${encodeURIComponent(MOCK_PROJECT.directory)}?remoteId=B`);
+  await expect(page.locator('.header-plugin-pills button')).toHaveCount(3);
+  await expect(page.getByTestId('setup-status-trigger')).toBeVisible();
+  const quick = page.getByRole('button', { name: 'Project quick settings' });
+  const box = await quick.boundingBox();
+  const title = await page.locator('.app-header h1').boundingBox();
+  expect(box).not.toBeNull();
+  expect(title).not.toBeNull();
+  // The heading clips its contents, so measure the part of the trigger that is actually visible.
+  const visible = Math.min(box!.x + box!.width, title!.x + title!.width) - Math.max(box!.x, title!.x);
+  expect(visible).toBeGreaterThanOrEqual(44);
+  await quick.click({ position: { x: 10, y: box!.height / 2 } });
+  await expect(page.getByRole('dialog', { name: 'Project quick settings' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  // The notices still open from their narrower strip.
+  await page.screenshot({ path: test.info().outputPath('crowded-project-header.png') });
+  await page.locator('.header-plugin-pills button').first().click();
+  await expect(page.getByRole('dialog', { name: 'Recording a very long client review meeting details' })).toBeVisible();
 });
