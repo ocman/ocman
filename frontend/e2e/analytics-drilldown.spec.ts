@@ -72,6 +72,12 @@ test('instance diagnostics live under application health', async ({ mockedPage: 
   if (process.env.ANALYTICS_CAPTURE) await page.screenshot({ path: info.outputPath('health.png') });
 });
 
+test('analytics dropdowns retain the native indicator in forced colors', async ({ mockedPage: page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.goto('/analytics/models');
+  await expect(page.getByRole('combobox', { name: 'Group by' })).toHaveCSS('appearance', 'auto');
+});
+
 test('keyboard users can scroll the yearly activity grid on phones', async ({ mockedPage: page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const days = Array.from({ length: 365 }, (_, i) => ({

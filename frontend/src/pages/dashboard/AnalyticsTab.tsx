@@ -33,7 +33,7 @@ export function AnalyticsTab() {
   }
 
   return (
-    <div className="analytics-view">
+    <div className="analytics-view oc-square-selects">
       <label className="analytics-section-select">
         <span>Section</span>
         <SelectField aria-label="Analytics section" value={section} onChange={(event) => navigate({ pathname: `/analytics/${event.target.value}`, search })}>
