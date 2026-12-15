@@ -493,6 +493,16 @@ func (m *Module) SwitchForSend(w http.ResponseWriter, r *http.Request, req Switc
 		http.Error(w, "Platform unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	// Hold queue admission, drains and native follow-ups off the old execution
+	// until the new binding is committed. A first switch's root is this
+	// execution, so it fences the same key as admission before any segment.
+	// Deliveries already admitted finish first; the inventory sees their turn.
+	end, err := m.beginSwitch(ctx, a.Root)
+	if err != nil {
+		writeSwitchError(w, err)
+		return
+	}
+	defer end()
 	d, err := from.Session(ctx, req.ID, historyWindow, 0)
 	if err != nil {
 		httpx.WritePlatformError(w, "reading conversation", err)
@@ -522,10 +532,6 @@ func (m *Module) SwitchForSend(w http.ResponseWriter, r *http.Request, req Switc
 		return
 	}
 
-	// Hold queue drains and native follow-ups off the old execution until the
-	// new binding is committed.
-	m.switching.Store(a.Root, true)
-	defer m.switching.Delete(a.Root)
 	if err := m.stop(ctx, inv, req.Source, req.ID); err != nil {
 		writeSwitchError(w, err)
 		return

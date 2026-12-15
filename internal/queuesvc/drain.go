@@ -49,6 +49,19 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 		}
 	}
 
+	if s.deliveryFence != nil {
+		release, err := s.deliveryFence(ctx, key.Platform, sessionID)
+		if err != nil {
+			if !errors.Is(err, ErrDeferred) {
+				log.WithError(err).WithFields(log.Fields{"session_id": sessionID, "platform": key.Platform}).
+					Warn("queuesvc: admitting queued delivery")
+			}
+			return
+		}
+		// Released after the dequeue below, including on shutdown.
+		defer release()
+	}
+
 	head, err := s.store.HeadQueuedMessage(ctx, key.Platform, sessionID)
 	if err != nil {
 		log.WithError(err).WithField("sessionID", sessionID).

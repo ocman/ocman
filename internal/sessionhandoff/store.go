@@ -41,7 +41,9 @@ type Module struct {
 	Deps
 	locks     sync.Map
 	switching sync.Map
-	settle    time.Duration // verification wait; tests shorten it
+	admitMu   sync.Mutex // orders switching with admitted; see fence.go
+	admitted  map[string]*admission
+	settle    time.Duration // verification and drain wait; tests shorten it
 }
 
 // Sidebar returns one row per public conversation. Count each retired

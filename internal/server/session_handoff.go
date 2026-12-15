@@ -1,8 +1,10 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/ocman/ocman/internal/conversationread"
@@ -10,6 +12,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/identity"
 	"github.com/ocman/ocman/internal/projectsmod"
+	"github.com/ocman/ocman/internal/queuesvc"
 	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/sessionhandoff"
 	"github.com/ocman/ocman/internal/state"
@@ -216,9 +219,19 @@ func (s *Server) enqueueConversation(ctx context.Context, platform string, force
 				return errSessionMutationInProgress
 			}
 			defer unlock()
-			if a, err = m.Active(ctx, a.Root); err != nil {
-				return err
-			}
+		}
+		// Before the first switch there is no segment and no lock above. The
+		// admission fence covers that case too, so the row is written before
+		// the switch moves the queue or after it, on the new binding.
+		a, release, err := s.admitConversation(ctx, req.SessionID)
+		if errors.Is(err, sessionhandoff.ErrSwitching) {
+			return errSessionMutationInProgress
+		}
+		if err != nil {
+			return err
+		}
+		defer release()
+		if a.Root != "" {
 			owner, _ := platforms.SplitPlatformID(platform)
 			activeOwner, _ := platforms.SplitPlatformID(a.Platform)
 			if owner != activeOwner {
@@ -227,5 +240,54 @@ func (s *Server) enqueueConversation(ctx context.Context, platform string, force
 			platform, req.SessionID = a.Platform, a.Binding
 		}
 	}
+	afterEnqueueResolved()
 	return s.queueSvc().Enqueue(ctx, platform, force, req)
+}
+
+// afterEnqueueResolved lets tests pause between resolving the binding and
+// writing the queued row.
+var afterEnqueueResolved = func() {}
+
+// admitConversation enters the conversation's queue admission fence, keyed by
+// its root or, before a first switch, by id, which becomes that root. It
+// returns the binding read under the fence, valid until release.
+func (s *Server) admitConversation(ctx context.Context, id string) (sessionhandoff.Segment, func(), error) {
+	m := s.handoffModule()
+	a, err := m.Active(ctx, id)
+	if err != nil {
+		return a, nil, err
+	}
+	key := cmp.Or(a.Root, id)
+	release, err := m.Admit(key)
+	if err != nil {
+		return a, nil, err
+	}
+	if a, err = m.Active(ctx, id); err != nil || cmp.Or(a.Root, id) != key {
+		// Only a destination committed in between changes the key.
+		release()
+		return a, nil, cmp.Or(err, sessionhandoff.ErrSwitching)
+	}
+	return a, release, nil
+}
+
+// fenceQueueDelivery admits one queue drain for a conversation. It defers,
+// without counting a failure, while a switch runs or while the active
+// execution still owes its transfer brief: the next direct send carries it,
+// and a drained follow-up would reach the destination without it.
+func (s *Server) fenceQueueDelivery(ctx context.Context, _ string, id string) (func(), error) {
+	if s.stateDB == nil || !identity.IsSessionID(id) {
+		return func() {}, nil
+	}
+	a, release, err := s.admitConversation(ctx, id)
+	if errors.Is(err, sessionhandoff.ErrSwitching) {
+		return nil, queuesvc.ErrDeferred
+	}
+	if err != nil {
+		return nil, err
+	}
+	if a.Pending != "" && a.Binding == id {
+		release()
+		return nil, queuesvc.ErrDeferred
+	}
+	return release, nil
 }
