@@ -60,8 +60,8 @@ func TestConnectionSetupPrepareRetryAndSave(t *testing.T) {
 	if err != nil || c.ID != r.ConnectionID || c.Directory != r.Directory || c.Name != "Codex Work" {
 		t.Fatalf("save changed prepared identity: %+v %v", c, err)
 	}
-	if _, err := store.Default(t.Context()); !errors.Is(err, platformconnections.ErrNotFound) {
-		t.Fatalf("save silently selected a default: %v", err)
+	if got, err := store.Default(t.Context()); err != nil || got.ID != c.ID {
+		t.Fatalf("first enabled connection was not selected: %+v %v", got, err)
 	}
 	second, err := h.PreparePlatformConnection(t.Context(), request)
 	if err != nil || second.ID == r.ID || second.Directory == r.Directory {

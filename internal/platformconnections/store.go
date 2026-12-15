@@ -232,8 +232,14 @@ func (s *Store) Default(ctx context.Context) (Connection, error) {
 	return c, err
 }
 
-func (s *Store) CompleteOnboarding(ctx context.Context) error {
-	return affected(s.db.ExecContext(ctx, `UPDATE platform_connection_collection SET onboarding_complete=1 WHERE id=1`))
+func (s *Store) CompleteOnboarding(ctx context.Context, checkedID string) error {
+	// The default may have changed while the host inspected the account.
+	err := affected(s.db.ExecContext(ctx, `UPDATE platform_connection_collection SET onboarding_complete=1 WHERE id=1 AND default_id=?
+		AND EXISTS(SELECT 1 FROM platform_connection WHERE id=? AND removed=0 AND enabled=1)`, checkedID, checkedID))
+	if errors.Is(err, ErrNotFound) {
+		return ErrUnavailable
+	}
+	return err
 }
 
 func affected(result sql.Result, err error) error {

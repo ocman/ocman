@@ -7,6 +7,8 @@ import { queryClient } from '../lib/queryClient';
 import { readConnectionSetup, writeConnectionSetup } from '../lib/connectionSetupReceipt';
 import { PlatformConnectionSettings } from './PlatformConnectionSettings';
 import { ConfirmProvider } from './ConfirmDialog';
+import { ConnectionOnboarding } from './ConnectionOnboarding';
+import { useUiStore } from '../lib/uiStore';
 
 const inventory = { supported: true, onboardingComplete: true, connections: [], platforms: [{ id: 'codex', label: 'Codex', existingDirectory: '/owner/default', supportsIsolation: true, isolationNote: 'Separate config' }] };
 const receipt = { kind: 'codex', name: 'Work', configuration: 'isolated' as const, directory: '', enabled: true, reservationId: 'stp_original' };
@@ -17,6 +19,93 @@ beforeEach(() => { queryClient.clear(); localStorage.clear(); });
 afterEach(() => { vi.unstubAllGlobals(); queryClient.clear(); });
 
 describe('owner connection settings', () => {
+  it('keeps the app locked through dismissal attempts and closing the nested editor', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => json(url.includes('/onboarding') ? { required: true } : { ...inventory, onboardingComplete: false })));
+    render(<MemoryRouter initialEntries={['/settings']}><ConfirmProvider><ConnectionOnboarding>Dashboard</ConnectionOnboarding></ConfirmProvider></MemoryRouter>);
+    await screen.findByRole('dialog', { name: 'Welcome to Ocman' });
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Set up a platform' }));
+    const modal = await screen.findByRole('dialog', { name: 'Set up platform connections' });
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByTestId('platform-onboarding-backdrop'));
+    expect(screen.queryByRole('button', { name: /skip|later|close/i })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Add connection' }));
+    expect(screen.getByRole('dialog', { name: 'Add connection' })).toBeVisible();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add connection' })).not.toBeInTheDocument());
+    expect(modal).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Choose a project' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Take a quick tour' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
+  });
+
+  it('requires a successful status check before showing the app', async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('Offline', { status: 503 })).mockResolvedValueOnce(json({ required: false })));
+    render(<ConnectionOnboarding>Dashboard</ConnectionOnboarding>);
+    await screen.findByText('Could not check platform setup');
+    expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Dashboard')).toBeVisible();
+  });
+
+  it('opens the project picker only after saving completion for a ready default', async () => {
+    const user = userEvent.setup();
+    let attempts = 0;
+    const connection = { ...receipt, id: 'work', isDefault: true, status: 'ready' };
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return ++attempts === 1 ? new Response('Offline', { status: 503 }) : json({});
+      if (url.includes('/onboarding')) return json({ required: true });
+      return json({ ...inventory, connections: [connection], onboardingComplete: attempts === 2 });
+    }));
+    const open = vi.spyOn(useUiStore.getState(), 'openProjectPalette').mockImplementation(() => {});
+    render(<MemoryRouter><ConfirmProvider><ConnectionOnboarding>Dashboard</ConnectionOnboarding></ConfirmProvider></MemoryRouter>);
+    await user.click(await screen.findByRole('button', { name: 'Set up a platform' }));
+    const next = await screen.findByRole('button', { name: 'Choose a project' });
+    const archive = screen.getByRole('checkbox', { name: 'Archive sessions older than today' });
+    expect(archive).toBeChecked();
+    await user.click(archive);
+    await user.click(next);
+    expect(await screen.findByText(/Offline/)).toBeVisible();
+    expect(open).not.toHaveBeenCalled();
+    await user.click(next);
+    await waitFor(() => expect(open).toHaveBeenCalledOnce());
+    expect(await screen.findByText('Dashboard')).toBeVisible();
+    open.mockRestore();
+  });
+
+  it.each(['finish', 'exit'])('saves setup before the optional tour and opens the picker on %s', async mode => {
+    const user = userEvent.setup();
+    const connection = { ...receipt, id: 'work', isDefault: true, status: 'ready' };
+    let saves = 0;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/sessions?')) return json([]);
+      if (init?.method === 'POST') { saves++; return json({ saved: true }); }
+      if (url.includes('/onboarding')) return json({ required: saves === 0 });
+      return json({ ...inventory, connections: [connection], onboardingComplete: false });
+    }));
+    const open = vi.spyOn(useUiStore.getState(), 'openProjectPalette').mockImplementation(() => {});
+    render(<MemoryRouter><ConfirmProvider><ConnectionOnboarding>Dashboard</ConnectionOnboarding></ConfirmProvider></MemoryRouter>);
+    const click = async (name: string) => user.click(await screen.findByRole('button', { name }));
+    await click('Set up a platform');
+    await click('Take a quick tour');
+    expect(await screen.findByRole('dialog', { name: 'Quick tour' })).toBeVisible();
+    expect(saves).toBe(1);
+    expect(open).not.toHaveBeenCalled();
+    if (mode === 'finish') {
+      await click('Next');
+      await click('Back');
+      expect(screen.getByText('Pick a project folder')).toBeVisible();
+      await click('Next');
+      await click('Next');
+      await click('Choose a project');
+    } else await click('End tour');
+    expect(await screen.findByText('Dashboard')).toBeVisible();
+    expect(open).toHaveBeenCalledOnce();
+    open.mockRestore();
+  });
+
   it('updates a starting connection through an owner reload without another click', async () => {
     const connection = { id: 'cnx_work', kind: 'codex', name: 'Work', configuration: 'existing', directory: '/owner/default', enabled: true, isDefault: false, status: 'starting' };
     let startupReads = 0;
@@ -171,8 +260,11 @@ describe('owner connection settings', () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Add connection' }));
     await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Work');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Platform' }), 'codex');
     await user.click(screen.getByRole('button', { name: 'Check setup' }));
-    expect(await screen.findByText(/Your reservation is kept/)).toBeVisible();
+    const dialog = within(screen.getByRole('dialog', { name: 'Add connection' }));
+    expect(await dialog.findByText(/Your reservation is kept/)).toBeVisible();
+    expect(screen.queryByText(/Unfinished connection setup/)).not.toBeInTheDocument();
     expect(readConnectionSetup('local')?.reservationId).toBe('stp_failed');
   });
   it('cancels the owner receipt before dismissing resumed setup', async () => {

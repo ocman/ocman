@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/ocman/ocman/internal/platformconnections"
+	claudecli "github.com/ocman/ocman/internal/platforms/claude/launch"
 )
 
 func shellArgument(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'" }
@@ -15,6 +16,9 @@ func (f connectionFactory) loginCommand(c platformconnections.Connection) string
 	const cleanEnv = `env -i PATH="$PATH" HOME="$HOME" TERM="$TERM" `
 	switch c.Kind {
 	case "claudecode":
+		if claudecli.UsesDefaultLogin(c.Directory) {
+			return cleanEnv + "claude --setting-sources user auth login"
+		}
 		return cleanEnv + "CLAUDE_CONFIG_DIR=" + shellArgument(c.Directory) + " claude --setting-sources user auth login"
 	case "codex":
 		return cleanEnv + "CODEX_HOME=" + shellArgument(c.Directory) + " codex login"

@@ -118,6 +118,16 @@ func (s *Store) SaveReservation(ctx context.Context, id, name string, enabled bo
 	if _, err := tx.ExecContext(ctx, `UPDATE platform_connection_setup SET status='saved' WHERE id=?`, id); err != nil {
 		return Connection{}, err
 	}
+	// Select the first enabled account atomically, preserving even a disabled
+	// or removed default rather than silently switching accounts.
+	if c.Enabled {
+		if _, err := tx.ExecContext(ctx, `UPDATE platform_connection_collection SET default_id=?
+			WHERE id=1 AND default_id IS NULL AND NOT EXISTS (
+				SELECT 1 FROM platform_connection WHERE id<>? AND enabled=1 AND removed=0
+			)`, c.ID, c.ID); err != nil {
+			return Connection{}, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return Connection{}, err
 	}

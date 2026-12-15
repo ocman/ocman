@@ -6,7 +6,9 @@ import "context"
 // logging in or refreshing credentials. Ready includes isolation policy checks.
 // Messages and labels must never contain native credential or command output.
 type ConnectionInspection struct {
-	Ready              bool
+	Ready bool
+	// SignInRequired identifies missing credentials before isolation can be verified.
+	SignInRequired     bool
 	AccountLabel       string
 	AuthMode           string
 	NativeVersion      string

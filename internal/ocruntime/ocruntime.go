@@ -201,7 +201,7 @@ func ProbeV2Identity(ctx context.Context, client *http.Client, endpoint, root st
 		return fmt.Errorf("%w: invalid v2 location identity", ErrProbeUnreachable)
 	}
 	if !sameDir(location.Directory, root) {
-		return fmt.Errorf("%w: endpoint serves %q, expected %q", ErrProbeUnreachable, location.Directory, root)
+		return fmt.Errorf("%w: %w: endpoint serves %q, expected %q", ErrProbeUnreachable, ErrProbeIdentityMismatch, location.Directory, root)
 	}
 	return nil
 }

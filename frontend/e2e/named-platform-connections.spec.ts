@@ -56,6 +56,7 @@ test('mounted Settings resumes the owner receipt after reload and retries withou
   await page.goto('/settings?tab=platforms');
   await page.getByRole('button', { name: 'Add connection', exact: true }).click();
   let dialog = page.getByRole('dialog', { name: 'Add connection', exact: true });
+  await dialog.getByRole('combobox', { name: 'Platform' }).selectOption(platform.id);
   await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill(work.name);
   await dialog.getByRole('combobox', { name: 'Configuration', exact: true }).selectOption('isolated');
   await dialog.getByRole('button', { name: 'Check setup', exact: true }).click();

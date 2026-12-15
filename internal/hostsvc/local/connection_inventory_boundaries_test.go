@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/ocman/ocman/internal/hostsvc"
@@ -74,6 +75,55 @@ func TestConnectionInventoryRejectsInvalidInspectionAndMutationBoundaries(t *tes
 	}
 	if err := h.UpdatePlatformConnection(t.Context(), hostsvc.ConnectionUpdate{ID: c.ID, Name: &name}); !errors.Is(err, platformconnections.ErrUnavailable) {
 		t.Fatal(err)
+	}
+}
+
+func TestSpecificConfigurationUsesExactExistingOwnerFolder(t *testing.T) {
+	h, store := connectionHost(t)
+	ctx := t.Context()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.deps.ConnectionLifecycle.Inspect = func(_ context.Context, c platformconnections.Connection) (hostsvc.ConnectionCheck, error) {
+		if c.Directory != dir || c.Configuration != "existing" {
+			t.Fatalf("wrong inspection: %+v", c)
+		}
+		return hostsvc.ConnectionCheck{Status: "ready"}, nil
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"", "relative", filepath.Join(dir, "missing"), link, "/"} {
+		if _, err := h.CheckPlatformConnection(ctx, hostsvc.ConnectionCheckRequest{Kind: "codex", Configuration: "specific", Directory: path}); !errors.Is(err, platformconnections.ErrInvalid) {
+			t.Fatalf("accepted %q: %v", path, err)
+		}
+	}
+	req := hostsvc.ConnectionCheckRequest{Kind: "claudecode", Configuration: "specific", Directory: dir}
+	if _, err := h.CheckPlatformConnection(ctx, req); !errors.Is(err, platformconnections.ErrInvalid) {
+		t.Fatalf("unsupported choice: %v", err)
+	}
+	req.Kind = "codex"
+	check, err := h.CheckPlatformConnection(ctx, req)
+	if err != nil || check.ReservationID == "" || check.Directory != dir {
+		t.Fatalf("check: %+v %v", check, err)
+	}
+	req.ReservationID = check.ReservationID
+	if retry, err := h.CheckPlatformConnection(ctx, req); err != nil || retry.ReservationID != req.ReservationID {
+		t.Fatalf("retry: %+v %v", retry, err)
+	}
+	req.Directory = filepath.Dir(dir)
+	if _, err := h.CheckPlatformConnection(ctx, req); !errors.Is(err, platformconnections.ErrInvalid) {
+		t.Fatalf("retargeted setup: %v", err)
+	}
+	c, err := h.SavePlatformConnection(ctx, req.ReservationID, "Work", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Get(ctx, c.ID)
+	if err != nil || got.Directory != dir || got.Configuration != "existing" {
+		t.Fatalf("saved: %+v %v", got, err)
 	}
 }
 

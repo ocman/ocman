@@ -1,12 +1,27 @@
 package claudecli
 
-import "strings"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// UsesDefaultLogin distinguishes the native login from a directory-scoped
+// login. Claude uses a different credential store even if an explicit override
+// spells the same path as its default folder.
+func UsesDefaultLogin(config string) bool {
+	home, err := os.UserHomeDir()
+	return err == nil && os.Getenv("CLAUDE_CONFIG_DIR") == "" && config == filepath.Join(home, ".claude")
+}
 
 // AccountEnvironment uses an explicitly selected account directory, never the
 // owner's inherited authentication. The caller must validate and canonicalize
 // config before opening account state. Native settings can still supply auth;
 // setup must inspect the effective account before advertising isolation.
 func AccountEnvironment(config, directory string) []string {
+	if UsesDefaultLogin(config) {
+		config = ""
+	}
 	base := Environment(&config, directory)
 	env := make([]string, 0, len(base))
 	for _, entry := range base {

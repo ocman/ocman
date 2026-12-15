@@ -1,4 +1,5 @@
 import { ConfirmProvider } from './components/ConfirmDialog';
+import { ConnectionOnboarding } from './components/ConnectionOnboarding';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -298,7 +299,7 @@ function AuthenticatedApp() {
     <AuthGate>
       <HeaderProvider>
         <ConfirmProvider>
-          <AuthenticatedShell />
+          <ConnectionOnboarding><AuthenticatedShell /></ConnectionOnboarding>
         </ConfirmProvider>
       </HeaderProvider>
     </AuthGate>

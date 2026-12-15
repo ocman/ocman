@@ -25,8 +25,11 @@ func TestInspectConnectionUsesOnlySelectedNativeAccountMetadata(t *testing.T) {
 		{"no-sibling-fallback", "2.1.2", `[{"type":"credential","id":"a","label":"Work account","method":"external"},{"type":"credential","id":"b","label":"Sibling","method":"key"}]`, false, false},
 		{"unsafe-label", "2.1.2", `[{"type":"credential","id":"a","label":"sk-secret-never-echo","method":"key"}]`, false, true},
 		{"control-label", "2.1.2", `[{"type":"credential","id":"a","label":"Work\nsecret-never-echo","method":"key"}]`, false, true},
-		{"unsupported-version", "2.0.31", `[]`, false, false},
-		{"unknown-version", "2.2.0", `[]`, false, false},
+		{"early-v2", "2.0.31", `[]`, false, true},
+		{"later-v2", "2.2.7", `[{"type":"credential","id":"cred-a","label":"Work account","method":"oauth"}]`, true, true},
+		{"later-v2-unsupported-account", "2.12.0", `[{"type":"env"}]`, false, false},
+		{"legacy-version", "1.2.0", `[]`, false, false},
+		{"unknown-version", "3.0.0", `[]`, false, false},
 		{"malformed-version", "secret-never-echo", `[]`, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -80,7 +80,7 @@ func (h *Host) InventoryPlatformConnections(ctx context.Context) (hostsvc.Connec
 		if label == "" {
 			label = kind
 		}
-		result.Platforms = append(result.Platforms, hostsvc.ConnectionPlatform{ID: kind, Label: label, ExistingDirectory: configuration.ExistingDirectory, SupportsIsolation: configuration.SeparateConfiguration, IsolationNote: configuration.IsolationNote})
+		result.Platforms = append(result.Platforms, hostsvc.ConnectionPlatform{ID: kind, Label: label, ExistingDirectory: configuration.ExistingDirectory, SupportsIsolation: configuration.SeparateConfiguration, SupportsSpecific: configuration.SeparateConfiguration, IsolationNote: configuration.IsolationNote})
 	}
 	sort.Slice(result.Platforms, func(i, j int) bool { return result.Platforms[i].ID < result.Platforms[j].ID })
 	for _, c := range collection.Connections {
@@ -110,6 +110,9 @@ func (h *Host) CheckPlatformConnection(ctx context.Context, req hostsvc.Connecti
 		}
 		return h.inspectConnection(ctx, c)
 	}
+	if req.Configuration == "specific" {
+		return h.checkSpecificConfiguration(ctx, req)
+	}
 	if req.Directory != "" {
 		configuration, ok := h.deps.ConnectionConfigurations[req.Kind]
 		if !ok || req.Configuration != "existing" || filepath.Clean(req.Directory) != configuration.ExistingDirectory {
@@ -117,6 +120,31 @@ func (h *Host) CheckPlatformConnection(ctx context.Context, req hostsvc.Connecti
 		}
 	}
 	r, err := h.PreparePlatformConnection(ctx, hostsvc.ConnectionSetupRequest{Kind: req.Kind, Configuration: req.Configuration, ReservationID: req.ReservationID})
+	return h.inspectReservation(ctx, r, err)
+}
+
+// A user-selected folder is an existing configuration, never an Ocman-created
+// directory. Check it on the owner and bind retries to the exact same folder.
+func (h *Host) checkSpecificConfiguration(ctx context.Context, req hostsvc.ConnectionCheckRequest) (hostsvc.ConnectionCheck, error) {
+	if !h.deps.ConnectionConfigurations[req.Kind].SeparateConfiguration {
+		return hostsvc.ConnectionCheck{}, platformconnections.ErrInvalid
+	}
+	dir, err := strictRuntimeRoot(req.Directory)
+	if err != nil || dir == filepath.Dir(dir) {
+		return hostsvc.ConnectionCheck{}, platformconnections.ErrInvalid
+	}
+	if req.ReservationID == "" {
+		r, err := h.deps.ConnectionStore.Reserve(ctx, req.Kind, "existing", dir)
+		return h.inspectReservation(ctx, r, err)
+	}
+	r, err := h.PreparePlatformConnection(ctx, hostsvc.ConnectionSetupRequest{Kind: req.Kind, Configuration: "existing", ReservationID: req.ReservationID})
+	if err == nil && r.Directory != dir {
+		return hostsvc.ConnectionCheck{}, platformconnections.ErrInvalid
+	}
+	return h.inspectReservation(ctx, r, err)
+}
+
+func (h *Host) inspectReservation(ctx context.Context, r platformconnections.Reservation, err error) (hostsvc.ConnectionCheck, error) {
 	if err != nil {
 		return hostsvc.ConnectionCheck{ReservationID: r.ID}, err
 	}
@@ -196,9 +224,32 @@ func (h *Host) RemovePlatformConnection(ctx context.Context, id string) error {
 	return h.deps.ConnectionLifecycle.Detach(ctx, c, func() error { return h.deps.ConnectionStore.Remove(ctx, c.ID) })
 }
 
+// PlatformOnboardingRequired avoids native account probes on every page load.
+func (h *Host) PlatformOnboardingRequired(ctx context.Context) (bool, error) {
+	if h.deps.ConnectionStore == nil || h.deps.ConnectionLifecycle.Inspect == nil {
+		return false, nil
+	}
+	collection, err := h.deps.ConnectionStore.Read(ctx)
+	return collection.Initialized && !collection.OnboardingComplete, err
+}
+
 func (h *Host) CompletePlatformConnectionOnboarding(ctx context.Context) error {
 	if h.deps.ConnectionStore == nil {
 		return platforms.ErrUnsupported
 	}
-	return h.deps.ConnectionStore.CompleteOnboarding(ctx)
+	c, err := h.deps.ConnectionStore.Default(ctx)
+	if errors.Is(err, platformconnections.ErrNotFound) {
+		return platformconnections.ErrUnavailable
+	}
+	if err != nil {
+		return err
+	}
+	check, err := h.inspectConnection(ctx, c)
+	if err != nil {
+		return err
+	}
+	if check.Status != "ready" {
+		return platformconnections.ErrUnavailable
+	}
+	return h.deps.ConnectionStore.CompleteOnboarding(ctx, c.ID)
 }

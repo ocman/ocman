@@ -1,3 +1,100 @@
+.onboarding:global(.oc-modal) {
+  width: 90vw;
+  height: 90dvh;
+  max-height: 90dvh;
+  grid-template-columns: minmax(0, 1fr);
+  padding: clamp(12px, 3vw, 32px);
+}
+
+.onboarding .onboardingActions {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+
+.onboarding .root {
+  width: min(100%, 940px);
+  margin: auto;
+  gap: 24px;
+}
+
+.onboarding .toolbar strong { font-size: 22px; }
+.onboarding .hint { font-size: 14px; }
+
+.guide {
+  display: grid;
+  justify-items: center;
+  gap: 20px;
+  width: min(100%, 500px);
+  margin: auto;
+  text-align: center;
+  line-height: 1.55;
+  font-size: 15px;
+}
+
+.guide > i {
+  color: var(--accent);
+  font-size: 40px;
+}
+
+.guide h1,
+.guide h2 {
+  font-size: clamp(24px, 4vw, 36px);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  margin: 0;
+  text-wrap: balance;
+}
+
+.guide p {
+  margin: 0;
+  color: var(--subtext1);
+  text-wrap: pretty;
+}
+
+.guide h2 { margin: 10px 0 16px; }
+
+.overview,
+.example {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 4px 0;
+  padding: 16px 20px;
+  text-align: left;
+  background: var(--bg);
+  font-size: 14px;
+}
+
+.overview li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.overview li + li { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.overview i { color: var(--accent); font-size: 21px; }
+.overview li:nth-child(2) i { color: var(--accent2); }
+.overview li:last-child i { color: var(--accent3); }
+.overview span { display: block; color: var(--subtext0); }
+.platforms {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 18px;
+  padding: 10px 0;
+}
+.platforms button {
+  flex-direction: column;
+  gap: 6px;
+  width: 110px;
+  height: 110px;
+  padding: 12px;
+  border-radius: 0;
+}
+.platforms img { width: 32px; height: 32px; }
+.example { margin-top: 24px; overflow-wrap: anywhere; }
+.example strong { display: block; margin-bottom: 4px; color: var(--accent3); }
+.progress { font-weight: 600; color: var(--accent); }
+
 .root {
   display: flex;
   flex-direction: column;
@@ -158,13 +255,27 @@
   font-size: 12px;
 }
 
+.failure {
+  display: block;
+  font-size: 15px;
+}
+
+.reason {
+  display: block;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  margin-top: 6px;
+}
+
 .command {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 8px;
   border: 1px solid var(--border);
   padding: 10px;
-  border-radius: var(--radius);
+  background: var(--bg);
 }
 
 .command code {
@@ -175,6 +286,9 @@
 }
 
 @media (width <= 700px) {
+  .guide { gap: 16px; font-size: 14px; }
+  .overview { padding: 14px; }
+  .platforms { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px 36px; }
   .toolbar,
   .onboardingActions {
     align-items: flex-start;

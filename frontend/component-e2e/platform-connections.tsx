@@ -57,7 +57,7 @@ export function Review() {
     if (id) persist(connections.map(value => value.id === id ? { ...value, name: input.name, enabled: input.enabled } : value));
     else {
       const result = await check(input);
-      persist([...connections, { ...input, id: crypto.randomUUID(), isDefault: connections.length === 0, directory: result.directory ?? '', status: result.status, account: result.account }]);
+      persist([...connections, { ...input, configuration: input.configuration === 'specific' ? 'existing' : input.configuration, id: crypto.randomUUID(), isDefault: connections.length === 0, directory: result.directory ?? '', status: result.status, account: result.account }]);
     }
   }
   return <>
@@ -70,7 +70,6 @@ export function Review() {
         onDefault={async id => persist(connections.map(value => ({ ...value, isDefault: value.id === id })))}
         onEnabledChange={async (id, enabled) => persist(connections.map(value => value.id === id ? { ...value, enabled } : value))}
         onRemove={async id => persist(connections.filter(value => value.id !== id))}
-        onSkip={() => setNextStep('Setup skipped. You can connect a platform from Settings.')}
         onContinue={() => setNextStep('Choose a project directory')} />
       {nextStep && <p role="status">{nextStep}</p>}
       <footer className="review-footer">Component review with fixture accounts. No real credentials or agents are used.</footer>

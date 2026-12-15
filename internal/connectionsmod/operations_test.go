@@ -52,6 +52,10 @@ func (o *operationOwner) CancelPlatformConnectionSetup(_ context.Context, id str
 	o.operation, o.id = "cancel", id
 	return o.err
 }
+func (o *operationOwner) PlatformOnboardingRequired(context.Context) (bool, error) {
+	o.operation = "onboarding-status"
+	return true, o.err
+}
 func (o *operationOwner) CompletePlatformConnectionOnboarding(context.Context) error {
 	o.operation = "onboarding"
 	return o.err
@@ -60,6 +64,7 @@ func (o *operationOwner) CompletePlatformConnectionOnboarding(context.Context) e
 var connectionOperations = []struct{ operation, method, path, body, response string }{
 	{"list", "GET", "/api/platform-connections", "", `"cnx_work"`},
 	{"startup", "GET", "/api/platform-connections/startup", "", `["cnx_work"]`},
+	{"onboarding-status", "GET", "/api/platform-connections/onboarding", "", `"required":true`},
 	{"check", "POST", "/api/platform-connections/check", `{"kind":"codex","reservationId":"stp_work"}`, `"sign-in-required"`},
 	{"save", "POST", "/api/platform-connections", `{"reservationId":"stp_work","name":"Work","enabled":true}`, `"saved":true`},
 	{"update", "PATCH", "/api/platform-connections/cnx_work", `{"id":"cnx_untrusted","default":true}`, `"saved":true`},

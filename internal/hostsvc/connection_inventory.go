@@ -39,6 +39,7 @@ type ConnectionPlatform struct {
 	Label             string `json:"label"`
 	ExistingDirectory string `json:"existingDirectory"`
 	SupportsIsolation bool   `json:"supportsIsolation"`
+	SupportsSpecific  bool   `json:"supportsSpecific,omitempty"`
 	IsolationNote     string `json:"isolationNote"`
 }
 type ConnectionInventory struct {

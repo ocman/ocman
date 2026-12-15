@@ -12,6 +12,7 @@ can use the same project without sharing execution state.
 ```mermaid
 flowchart LR
     Browser[Settings, routines, Factory, plugins and composer] --> Owner[Explicit owner resolution]
+    Browser -->|check first-run setup before opening the dashboard| Owner
     Browser -->|poll pending activation IDs| Owner
     Owner --> Setup[ConnectionHost setup and inspection]
     Setup --> Store[(Owner state.db: connections,<br/>receipts and source bindings)]
@@ -139,7 +140,7 @@ execution, helper commands and recovery use the selected account consistently.
 | --- | --- | --- |
 | Claude Code | Explicit canonical `CLAUDE_CONFIG_DIR`; scoped index, rules, ownership, usage, launch file and plugin marketplace | Claude 2.1.268+ within the 2.1 series; initialized native configuration and subscription login |
 | Codex | Explicit canonical `CODEX_HOME`; scoped rules and supervisor state | Codex 0.164.0 or newer stable release that passes account inspection; file-stored native ChatGPT login |
-| OpenCode | Explicit database and separate config/data/state/cache/runtime paths; private native server and API authentication | Verified OpenCode 2.1.x active saved key/OAuth metadata |
+| OpenCode | Explicit database and separate config/data/state/cache/runtime paths; private native server and API authentication | OpenCode 2.x with verifiable active saved key/OAuth metadata |
 | Antigravity | None. Only the existing configuration at the native store; `agy` cannot pin an account | `agy` and tmux on PATH and the `agy` version; no account verification or isolation |
 
 Unrecognized version strings, versions outside the listed ranges, and
@@ -264,6 +265,12 @@ mutation guards protect setup, Save, default/enable/rename, cancellation, remova
 and onboarding. A bare Host without injected configuration and lifecycle policy
 reports unsupported rather than presenting an empty working setup.
 
+The owner advertises `supportsSpecific` when it can use a separate account
+folder. For a `specific` check, the owner validates the absolute directory and
+rejects symbolic links before reserving it as an existing configuration.
+Retries must match the reserved path. Default and generated configurations
+still use owner-supplied paths.
+
 The owner commits a durable `stp_<uuid>` receipt before directory preparation.
 Private preparation rejects symlinks and permissive directories and copies no
 credentials. Check, retry, Back and browser reload retain that receipt. Save
@@ -271,6 +278,11 @@ consumes its preassigned connection identity transactionally. Cancel retains
 possible credentials and cannot delete a configuration after a lost successful
 Save. Login instructions and shell-quoted commands come from the owner, not the
 browser. The application does not perform interactive login for the user.
+
+The authenticated app checks `GET /api/platform-connections/onboarding?remoteId=local`
+without probing accounts. When setup is required, the platform manager replaces
+the dashboard until the owner rechecks the default account and saves completion.
+The write requires the same enabled default that passed inspection.
 
 Settings and onboarding share the same controller and dialog. Loading, errors,
 unsupported owners and successfully empty inventory remain distinct. The

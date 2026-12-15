@@ -11,6 +11,38 @@ import (
 	"github.com/ocman/ocman/internal/platforms/platformtest"
 )
 
+func TestOnboardingRequiresReadyDefault(t *testing.T) {
+	h, store := connectionHost(t)
+	ctx := t.Context()
+	status := "starting"
+	h.deps.ConnectionLifecycle.Inspect = func(context.Context, platformconnections.Connection) (hostsvc.ConnectionCheck, error) {
+		return hostsvc.ConnectionCheck{Status: status}, nil
+	}
+	if err := h.CompletePlatformConnectionOnboarding(ctx); !errors.Is(err, platformconnections.ErrUnavailable) {
+		t.Fatalf("no default: %v", err)
+	}
+	c, err := store.Create(ctx, platformconnections.Input{Kind: "codex", Name: "Work", Configuration: "isolated", Directory: t.TempDir(), Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetDefault(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.CompletePlatformConnectionOnboarding(ctx); !errors.Is(err, platformconnections.ErrUnavailable) {
+		t.Fatalf("starting: %v", err)
+	}
+	if required, err := h.PlatformOnboardingRequired(ctx); err != nil || !required {
+		t.Fatal("premature completion", err)
+	}
+	status = "ready"
+	if err := h.CompletePlatformConnectionOnboarding(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if required, err := h.PlatformOnboardingRequired(ctx); err != nil || required {
+		t.Fatal("not completed", err)
+	}
+}
+
 func TestDisableConnectionFencesAndDrainsBeforeChangingSavedIntent(t *testing.T) {
 	h, store := connectionHost(t)
 	c, err := store.Create(t.Context(), platformconnections.Input{Kind: "codex", Name: "Account", Configuration: "isolated", Directory: t.TempDir(), Enabled: true})

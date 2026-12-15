@@ -2,6 +2,7 @@
 package connectionsmod
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -25,6 +26,7 @@ func (m *Module) Name() string { return "platform-connections" }
 func (m *Module) Routes(r module.Router) {
 	r.Handle("GET /api/platform-connections", m.list)
 	r.Handle("GET /api/platform-connections/startup", m.startup)
+	r.Handle("GET /api/platform-connections/onboarding", m.onboardingStatus)
 	r.Local("POST /api/platform-connections/check", m.check)
 	r.Local("POST /api/platform-connections", m.save)
 	r.Local("PATCH /api/platform-connections/{id}", m.update)
@@ -185,6 +187,26 @@ func (m *Module) cancel(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, map[string]bool{"canceled": true})
 }
+func (m *Module) onboardingStatus(w http.ResponseWriter, r *http.Request) {
+	h := m.owner(w, r)
+	if h == nil {
+		return
+	}
+	reader, ok := h.(interface {
+		PlatformOnboardingRequired(context.Context) (bool, error)
+	})
+	if !ok {
+		writeError(w, platforms.ErrUnsupported)
+		return
+	}
+	required, err := reader.PlatformOnboardingRequired(r.Context())
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, map[string]bool{"required": required})
+}
+
 func (m *Module) onboarding(w http.ResponseWriter, r *http.Request) {
 	h := m.owner(w, r)
 	if h == nil {

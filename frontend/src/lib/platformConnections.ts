@@ -17,10 +17,12 @@ export type ConnectionPlatform = {
   label: string;
   existingDirectory: string;
   supportsIsolation: boolean;
+  supportsSpecific?: boolean;
   isolationNote: string;
 };
 
-export type ConnectionInput = Pick<PlatformConnection, 'kind' | 'name' | 'configuration' | 'directory' | 'enabled'> & {
+export type ConnectionInput = Pick<PlatformConnection, 'kind' | 'name' | 'directory' | 'enabled'> & {
+  configuration: PlatformConnection['configuration'] | 'specific';
   connectionId?: string;
   /** Owner-issued setup identity. Never replace it with an observed path/account. */
   reservationId?: string;

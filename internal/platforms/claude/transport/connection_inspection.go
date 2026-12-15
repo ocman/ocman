@@ -52,8 +52,9 @@ func (p *claudePlatform) InspectConnection(ctx context.Context) (platforms.Conne
 	}
 	// Native auth status initializes .claude.json when absent. Do not turn a
 	// readiness check into native setup; native sign-in must initialize it.
-	if _, err := os.Stat(filepath.Join(config, ".claude.json")); os.IsNotExist(err) {
-		out.Message = "Claude account is not initialized. Sign in natively using this configuration directory, then check again."
+	if _, err := os.Stat(claudeMetadataPath(config)); os.IsNotExist(err) {
+		out.SignInRequired = true
+		out.Message = "No Claude Code sign-in was found in the selected configuration folder."
 		return out, nil
 	} else if err != nil {
 		out.Message = "Claude native account metadata is unreadable."
@@ -119,6 +120,60 @@ func (p *claudePlatform) InspectConnection(ctx context.Context) (platforms.Conne
 	return out, nil
 }
 
+func claudeMetadataPath(config string) string {
+	if claudecli.UsesDefaultLogin(config) {
+		return filepath.Join(filepath.Dir(config), ".claude.json")
+	}
+	return filepath.Join(config, ".claude.json")
+}
+
+// Accept only the known feature-flag cache. Managed settings and unknown
+// policy shapes still require review before using the account.
+func claudeFeatureLimits(value map[string]any) bool {
+	restrictions, ok := value["restrictions"].(map[string]any)
+	if !ok || len(restrictions) == 0 {
+		return false
+	}
+	for key, item := range restrictions {
+		switch key {
+		case "allow_product_feedback", "allow_remote_control", "allow_quick_web_setup", "allow_connector_file_downloads", "allow_connector_file_uploads", "allow_computer_use", "enforce_web_search_mcp_isolation":
+		default:
+			return false
+		}
+		flag, ok := item.(map[string]any)
+		if !ok || len(flag) != 1 {
+			return false
+		}
+		if _, ok := flag["allowed"].(bool); !ok {
+			return false
+		}
+	}
+	for key, item := range value {
+		switch key {
+		case "restrictions":
+		case "monitoring_notice":
+			if item != nil {
+				return false
+			}
+		case "compliance_taints":
+			if items, ok := item.([]any); !ok || len(items) != 0 {
+				return false
+			}
+		case "defaults":
+			defaults, ok := item.(map[string]any)
+			if !ok || len(defaults) != 1 {
+				return false
+			}
+			if _, ok := defaults["remote_control_at_startup"].(bool); !ok {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func claudeInspectionSettings(config string) bool {
 	if info, err := os.Lstat(filepath.Join(config, ".credentials.json")); !os.IsNotExist(err) && (err != nil || !info.Mode().IsRegular()) {
 		return false
@@ -142,6 +197,9 @@ func claudeInspectionSettings(config string) bool {
 	}
 	for _, name := range []string{"settings.json", ".claude.json", "config.json", "managed-settings.json", "policy-limits.json", "remote-settings.json"} {
 		path := filepath.Join(config, name)
+		if name == ".claude.json" {
+			path = claudeMetadataPath(config)
+		}
 		info, err := os.Lstat(path)
 		if os.IsNotExist(err) {
 			continue
@@ -154,10 +212,17 @@ func claudeInspectionSettings(config string) bool {
 			return false
 		}
 		var value map[string]any
-		if json.Unmarshal(data, &value) != nil || unsafeClaudeAuthSettings(value) {
+		if json.Unmarshal(data, &value) != nil {
 			return false
 		}
-		if name == "managed-settings.json" || name == "policy-limits.json" {
+		if name == ".claude.json" {
+			delete(value, "customApiKeyResponses")
+			delete(value, "mcpNeedsAuthNoticed")
+		}
+		if unsafeClaudeAuthSettings(value) {
+			return false
+		}
+		if name == "managed-settings.json" || name == "policy-limits.json" && !claudeFeatureLimits(value) {
 			return false
 		}
 		if name == "remote-settings.json" && len(value) != 0 {

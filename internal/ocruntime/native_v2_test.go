@@ -45,6 +45,34 @@ func TestNativeLaunchForwardsOpencodeDB(t *testing.T) {
 	}
 }
 
+func TestNamedRuntimeInsideCheckoutMatchesExactDirectory(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery != "" {
+			t.Error("identity probe must use the server default")
+		}
+		switch r.URL.Path {
+		case "/config":
+			_, _ = w.Write([]byte(`{}`))
+		case "/project/current":
+			_, _ = w.Write([]byte(`{"worktree":"/checkout"}`))
+		case "/api/location":
+			_, _ = w.Write([]byte(`{"directory":"/checkout/.dev/account"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	rt := &NativeRuntime{connection: &NativeConnectionConfig{}, httpClient: server.Client()}
+	inst := &Instance{Endpoint: server.URL, RepoRoot: "/checkout/.dev/account"}
+	if err := rt.Probe(t.Context(), inst); err != nil {
+		t.Fatal(err)
+	}
+	inst.RepoRoot = "/checkout/.dev/sibling"
+	if err := rt.Probe(t.Context(), inst); !errors.Is(err, ErrProbeIdentityMismatch) {
+		t.Fatalf("sibling identity: %v", err)
+	}
+}
+
 func TestProbeV2IdentityFailsClosed(t *testing.T) {
 	for _, tc := range []struct {
 		name, body string

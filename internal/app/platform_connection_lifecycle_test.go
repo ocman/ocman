@@ -115,13 +115,18 @@ func TestConnectionLifecycleInspectionUsesNativeAccountNotAvailability(t *testin
 	p := &lifecycleNative{Fake: &platformtest.Fake{PlatformID: "claudecode"}, inspection: platforms.ConnectionInspection{Ready: true, IsolationSupported: true, AccountLabel: "Work", Message: "Native identity verified"}}
 	lifecycle := connectionLifecycle(connectionFactory{state: core}, platformconnections.NewRouter(platformconnections.New(core)), []platforms.ID{platforms.ID(c.ID)}, []platforms.Integration{p})
 	result, err := lifecycle.Inspect(t.Context(), c)
-	if err != nil || result.Status != "ready" || result.Account != "Work" {
+	if err != nil || result.Status != "ready" || result.Account != "Work" || result.Command != "" {
 		t.Fatalf("actual account lost: %+v %v", result, err)
 	}
 	p.inspection.Ready = false
 	result, err = lifecycle.Inspect(t.Context(), c)
 	if err != nil || result.Status != "sign-in-required" {
 		t.Fatalf("Available became readiness: %+v %v", result, err)
+	}
+	p.inspection = platforms.ConnectionInspection{SignInRequired: true, Message: "No sign-in found"}
+	result, err = lifecycle.Inspect(t.Context(), c)
+	if err != nil || result.Status != "sign-in-required" || result.Instructions != p.inspection.Message {
+		t.Fatalf("missing sign-in before isolation check: %+v %v", result, err)
 	}
 	p.inspection = platforms.ConnectionInspection{Message: "Native configuration cannot isolate this account"}
 	result, err = lifecycle.Inspect(t.Context(), c)

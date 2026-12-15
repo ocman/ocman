@@ -82,8 +82,6 @@ func connectionLifecycle(factory connectionFactory, router *platformconnections.
 				result.Instructions = "This connection is not accepting new sessions. If it stays unavailable, disable it and enable it again."
 				return result, nil
 			}
-			result.Command = factory.loginCommand(c)
-			result.Instructions = "Run this sign-in command on this connection's owning machine, then check again."
 			if c.LegacyKind == "opencode" && c.Kind == "opencode" && adapters[c.ID] == nil {
 				return factory.inspectMigratedOpenCode(ctx, c, result)
 			}
@@ -134,8 +132,12 @@ func connectionLifecycle(factory connectionFactory, router *platformconnections.
 				return result, err
 			}
 			result.Account = inspection.AccountLabel
-			if inspection.Message != "" {
-				result.Instructions = inspection.Message
+			result.Instructions = inspection.Message
+			if !inspection.Ready {
+				result.Command = factory.loginCommand(c)
+				if result.Command != "" && result.Instructions == "" {
+					result.Instructions = "Run this sign-in command on this connection's owning machine, then check again."
+				}
 			}
 			missing := false
 			for _, check := range inspection.Prerequisites {
@@ -147,7 +149,7 @@ func connectionLifecycle(factory connectionFactory, router *platformconnections.
 				result.Status = "ready"
 			} else if missing {
 				result.Status = "dependencies-missing"
-			} else if c.LegacyKind != c.Kind && !inspection.IsolationSupported {
+			} else if !inspection.SignInRequired && c.LegacyKind != c.Kind && !inspection.IsolationSupported {
 				result.Status = "error"
 			}
 			if len(inspection.Prerequisites) == 0 {

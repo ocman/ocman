@@ -25,6 +25,7 @@ Code sessions. It supports local and remote machines through shared adapters.
   `hostsvc.Host`. Explicit remote owners must fail closed when disconnected.
 - Keep the frontend platform-agnostic. Gate behavior through capabilities, not
   platform identity. Reuse shared UI components and existing design tokens.
+- Never introduce rounded borders or corners unless the user explicitly asks for them.
 - Never edit a shipped migration. Append new migrations to the owning sequence.
 
 ## Common commands

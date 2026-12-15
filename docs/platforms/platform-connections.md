@@ -10,9 +10,23 @@ can use the same tool and project without sharing execution state.
 
 ## Add a connection
 
+On a new installation, select **Set up a platform** on the welcome screen
+and start at step 2 below. Your first enabled connection becomes the default
+automatically. Once it’s ready, select
+**Choose a project** to start working or **Take a quick tour** to see how to
+start and revisit a session. You can end the tour at any time.
+
+**Archive sessions older than today** is checked by default. When you continue,
+Ocman hides sessions last updated before your local midnight on the enabled
+connections. Pinned sessions, active work and pending prompts stay visible.
+Clear the checkbox to keep older sessions in the sidebar.
+
 1. Open **Settings → Platform connections** and select the owning machine.
 2. Choose **Add connection**, select a platform, and enter a connection name.
-3. Choose an existing configuration or a separate configuration, when supported.
+3. Choose a configuration on the selected machine. Available options depend on the platform:
+   - **Default configuration** uses the platform's default folder. Check the displayed path for any machine overrides.
+   - **Create specific** creates a new folder for a separate sign-in.
+   - **Use specific** reuses an existing folder. Enter its full path on that machine, without symbolic links.
 4. Run the displayed native sign-in command on that machine if sign-in is needed.
    Ocman produces the command for the exact configuration you selected. It does
    not copy credentials or sign in to the native account for you.
@@ -42,7 +56,8 @@ Every created conversation and fork keeps its connection. Changing the default,
 renaming a connection or running out of quota does not move that session to a
 different connection. An unavailable selection reports an error instead.
 
-Defaults are explicit. A disabled or removed default remains the saved
+After the first connection, use **Set default** to switch accounts.
+A disabled or removed default remains the saved
 preference until you choose another one; Ocman does not silently select a sibling.
 
 ## View account usage
@@ -85,7 +100,7 @@ authentication overrides are rejected rather than borrowing another account.
 | --- | --- |
 | Claude Code | 2.1.268+ within the 2.1 series, initialized configuration and subscription login |
 | Codex | 0.164.0 or newer stable release that passes account inspection, native file-stored ChatGPT login |
-| OpenCode | Verified 2.1.x API, saved API key or OAuth credential |
+| OpenCode | 2.x with a verifiable saved API key or OAuth credential |
 
 Named Claude sessions use user-only native settings. Authentication helpers and
 ambiguous managed/remote policies are unsupported. Named Codex rejects profiles,

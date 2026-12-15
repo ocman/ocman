@@ -83,6 +83,7 @@ export async function installDefaultRoutes(page: Page, factoryBeta = false) {
     route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'not mocked' }) }),
   );
   await mockDraftRoutes(page);
+  await page.route('**/api/platform-connections/onboarding?remoteId=local', route => route.fulfill({ json: { required: false } }));
   await page.route('/api/keybindings', (route) => route.fulfill({ json: defaultKeybindings }));
   // Every backend serves machine usage; an empty list keeps the sidebar footer
   // (and its unavailable alert) out of specs that do not exercise it.

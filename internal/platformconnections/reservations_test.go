@@ -19,6 +19,29 @@ func reserve(t *testing.T, s *Store) Reservation {
 	return r
 }
 
+func TestFirstEnabledReservationBecomesDefault(t *testing.T) {
+	s := New(statetest.Open(t, Schema))
+	initialize(t, s)
+	ctx := t.Context()
+	first := reserve(t, s)
+	if _, err := s.SaveReservation(ctx, first.ID, "Personal", true); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Default(ctx); err != nil || got.ID != first.ConnectionID {
+		t.Fatalf("first default: %+v %v", got, err)
+	}
+	second, err := s.Reserve(ctx, "codex", "isolated", "/accounts/work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveReservation(ctx, second.ID, "Work", true); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Default(ctx); err != nil || got.ID != first.ConnectionID {
+		t.Fatalf("second save changed default: %+v %v", got, err)
+	}
+}
+
 func TestReservationRestartAndIdempotentSave(t *testing.T) {
 	path := statetest.Path(t, Schema)
 	db, err := state.Open(path, Schema)

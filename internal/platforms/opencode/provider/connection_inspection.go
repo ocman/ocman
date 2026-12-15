@@ -13,10 +13,8 @@ import (
 	"github.com/ocman/ocman/internal/platforms/opencode/api"
 )
 
-// The no-secret integration connection ordering was verified against the 2.1
-// API contract. Unknown minor versions need verification rather than guessing
-// which saved credential the native server would choose.
-var inspectionVersion = regexp.MustCompile(`^2\.1\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$`)
+// Accept v2 releases and verify the active account from integration metadata.
+var inspectionVersion = regexp.MustCompile(`^2\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$`)
 
 // InspectConfiguration checks a private, owner-bootstrapped endpoint before its
 // connection reservation is saved. It requires no native DB reader or durable

@@ -68,7 +68,10 @@ func TestCollectionIdentityAndReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	work.Name = "Office"
-	if err := s.CompleteOnboarding(t.Context()); err != nil {
+	if err := s.CompleteOnboarding(t.Context(), personal.ID); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("accepted stale default: %v", err)
+	}
+	if err := s.CompleteOnboarding(t.Context(), work.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {

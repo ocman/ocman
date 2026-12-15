@@ -102,10 +102,11 @@ for (const width of [1280, 390]) {
     await page.goto('/settings?tab=platforms');
     await page.getByRole('button', { name: 'Add connection', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Add connection', exact: true });
+    await dialog.getByRole('combobox', { name: 'Platform' }).selectOption('codex');
     await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Codex Work');
     await dialog.getByRole('combobox', { name: 'Configuration', exact: true }).selectOption('isolated');
     await dialog.getByRole('button', { name: 'Check setup', exact: true }).click();
-    await expect(dialog.getByRole('status').filter({ hasText: /^Setup required$/ })).toBeVisible();
+    await expect(dialog.getByRole('alert')).toContainText('Setup required');
     await expect(dialog.getByText(command, { exact: true })).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Copy sign-in command', exact: true })).toBeVisible();
     await expect(dialog.getByText(/Node.js 22/)).toBeVisible();
@@ -127,4 +128,3 @@ for (const width of [1280, 390]) {
     expect(saved).toEqual([{ reservationId: 'stp_codex', name: 'Codex Work', enabled: true }]);
   });
 }
-

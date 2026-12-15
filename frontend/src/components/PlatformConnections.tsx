@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import type { ConnectionCheck, ConnectionInput, ConnectionPlatform, PlatformConnection } from '../lib/platformConnections';
 import { connectionAvailabilityLabel, connectionStartingHint } from '../lib/platformConnections';
 import { useConfirm } from '../lib/useConfirm';
-import { Button, ButtonGroup } from './Control';
+import { Button, ButtonGroup, CheckboxField } from './Control';
 import { DataTableGroup, DataTableRow, DataTableRowButton } from './DataTable';
 import { InlineAlert } from './InlineAlert';
 import { LoadingState } from './LoadingState';
@@ -27,8 +27,8 @@ export type PlatformConnectionsProps = {
   onRemove: (id: string) => Promise<void>;
   onDefault: (id: string) => Promise<void>;
   onEnabledChange: (id: string, enabled: boolean) => Promise<void>;
-  onSkip?: () => void;
-  onContinue?: () => void;
+  onContinue?: (archiveOlder: boolean) => void | Promise<void>;
+  onTour?: (archiveOlder: boolean) => Promise<void>;
 };
 
 function emptyDescription(platforms: ConnectionPlatform[]) {
@@ -38,16 +38,17 @@ function emptyDescription(platforms: ConnectionPlatform[]) {
 }
 
 /** Shared by Settings and first-run onboarding; runtime and owner calls stay outside the view. */
-export function PlatformConnections({ connections, platforms, machineName, error, readOnlyReason, onboarding = false, recoveredInput, onAbandon, onRetry, onSave, onCheck, onRemove, onDefault, onEnabledChange, onSkip, onContinue }: PlatformConnectionsProps) {
-  const [editor, setEditor] = useState<PlatformConnection | 'new' | null>(null);
+export function PlatformConnections({ connections, platforms, machineName, error, readOnlyReason, onboarding = false, recoveredInput, onAbandon, onRetry, onSave, onCheck, onRemove, onDefault, onEnabledChange, onContinue, onTour }: PlatformConnectionsProps) {
+  const [editor, setEditor] = useState<PlatformConnection | { platform?: ConnectionPlatform } | null>(null);
   const [pending, setPending] = useState<string | null>(null);
+  const [archiveOlder, setArchiveOlder] = useState(true);
   const lock = useRef(false);
   const [actionError, setActionError] = useState('');
   const [notice, setNotice] = useState('');
   const confirm = useConfirm();
   const writable = !readOnlyReason && pending === null;
 
-  async function mutate(id: string, action: () => Promise<void>, message: string) {
+  async function mutate(id: string, action: () => void | Promise<void>, message = '') {
     if (lock.current) return;
     lock.current = true;
     setPending(id);
@@ -67,17 +68,30 @@ export function PlatformConnections({ connections, platforms, machineName, error
     ? <PageState compact error title="Platform connections unavailable" description={error} onRetry={onRetry} />
     : <LoadingState>Loading platform connections…</LoadingState>;
 
+  const readyDefault = connections.find(value => value.isDefault && value.enabled && value.status === 'ready');
+  const firstSetup = onboarding && connections.length === 0;
+  const editing = editor && 'kind' in editor ? editor : undefined;
+  const selected = editor && 'platform' in editor ? editor.platform : undefined;
+  const resume = !selected || recoveredInput?.kind === selected.id ? recoveredInput : undefined;
   return <section className={styles.root} aria-label="Platform connections">
-    <div className={styles.toolbar}>
-      <div><strong>{onboarding ? 'Add your first connection' : 'Platform connections'}</strong><p className={styles.hint}>{machineName} · Keep work and personal accounts separate.</p></div>
-      {connections.length > 0 && <Button variant="accent" disabled={!writable || platforms.length === 0} onClick={() => setEditor('new')}>Add connection</Button>}
-    </div>
-    {recoveredInput && <InlineAlert>Unfinished connection setup <Button onClick={() => setEditor('new')}>Resume setup</Button></InlineAlert>}
+    {!firstSetup && <div className={styles.toolbar}>
+      <div><strong>Platform connections</strong><p className={styles.hint}>{machineName} · Keep work and personal accounts separate.</p></div>
+      {connections.length > 0 && <Button variant="accent" disabled={!writable || platforms.length === 0} onClick={() => setEditor({})}>Add connection</Button>}
+    </div>}
+    {recoveredInput && !editor && <InlineAlert tone="warning">Unfinished connection setup <Button onClick={() => setEditor({})}>Resume setup</Button></InlineAlert>}
     {readOnlyReason && <InlineAlert>{readOnlyReason}</InlineAlert>}
     {error && <InlineAlert>{error} <Button onClick={onRetry} size="small">Retry</Button></InlineAlert>}
-    {connections.length === 0 ? <PageState compact icon="bi-plug" title="No platform connections"
+    {firstSetup ? <div className={styles.guide}>
+      <span className={styles.progress}>{machineName}</span>
+      <h1>Add your first connection</h1>
+      <p>Connect a coding tool you use on this machine. Ocman checks your sign-in before you save the connection.</p>
+      <div className={styles.platforms}>{platforms.map(platform => <Button key={platform.id} variant="ghost" disabled={!writable} onClick={() => setEditor({ platform })}>
+        <PlatformLogo platform={platform.id} />{platform.label}
+      </Button>)}</div>
+      <Button variant="accent" size="large" disabled={!writable || platforms.length === 0} onClick={() => setEditor({})}>Add connection <i className="bi bi-arrow-right" aria-hidden="true" /></Button>
+    </div> : connections.length === 0 ? <PageState compact icon="bi-plug" title="No platform connections"
       description={emptyDescription(platforms)}>
-      <Button variant="accent" disabled={!writable || platforms.length === 0} onClick={() => setEditor('new')}>Add connection</Button>
+      <Button variant="accent" disabled={!writable || platforms.length === 0} onClick={() => setEditor({})}>Add connection</Button>
     </PageState> : <DataTableGroup label={machineName} noun="connections" count={connections.length}>
       {connections.map(connection => <DataTableRow key={connection.id}
         primary={<div className={styles.name}><PlatformLogo platform={connection.kind} /><DataTableRowButton disabled={!writable} onClick={() => setEditor(connection)}>{connection.name}</DataTableRowButton>{connection.isDefault && <span className={styles.badge}>{connection.enabled ? 'Default' : 'Default (disabled)'}</span>}</div>}
@@ -97,13 +111,16 @@ export function PlatformConnections({ connections, platforms, machineName, error
     {connections.length > 0 && <p className={styles.hint}>Choose a named connection when starting a session. Disabling a connection prevents new sessions without removing its history or credentials. Existing sessions keep their original connection; Ocman never switches accounts automatically.</p>}
     {actionError && <InlineAlert>{actionError}</InlineAlert>}
     {notice && <p role="status">{notice}</p>}
-    {onboarding && <div className={styles.onboardingActions}>
-      <span className={styles.hint}>Set a ready connection as the default before choosing a project. You can add more connections in Settings at any time.</span>
+    {onboarding && !firstSetup && <div className={styles.onboardingActions}>
+      {readyDefault && onTour ? <label className={styles.checkbox}>
+        <CheckboxField checked={archiveOlder} disabled={!writable} onChange={event => setArchiveOlder(event.target.checked)} />
+        Archive sessions older than today
+      </label> : <span className={styles.hint}>{readyDefault ? `${readyDefault.name} is ready.` : 'Set a ready connection as the default to continue.'}</span>}
       <ButtonGroup label="Onboarding actions">
-        {onSkip && <Button onClick={onSkip}>Set up later</Button>}
-        {onContinue && <Button variant="accent" disabled={!connections.some(value => value.isDefault && value.enabled && value.status === 'ready')} onClick={onContinue}>Choose a project</Button>}
+        {onTour && readyDefault && <Button disabled={!writable} onClick={() => { void mutate('tour', () => onTour(archiveOlder)); }}>{pending === 'tour' ? 'Saving…' : 'Take a quick tour'}</Button>}
+        {onContinue && <Button variant="accent" disabled={!writable || !readyDefault} onClick={() => { void mutate('continue', () => onContinue(!!onTour && archiveOlder)); }}>{pending === 'continue' ? 'Saving…' : 'Choose a project'}</Button>}
       </ButtonGroup>
     </div>}
-    {editor && <PlatformConnectionDialog platforms={platforms} connections={connections} connection={editor === 'new' ? undefined : editor} recoveredInput={recoveredInput} onAbandon={editor === 'new' ? onAbandon : undefined} onCheck={onCheck} onSave={onSave} onClose={() => setEditor(null)} />}
+    {editor && <PlatformConnectionDialog platforms={platforms} connections={connections} connection={editing} initialPlatform={selected} recoveredInput={resume} onAbandon={!editing && resume ? onAbandon : undefined} onCheck={onCheck} onSave={onSave} onClose={() => setEditor(null)} />}
   </section>;
 }

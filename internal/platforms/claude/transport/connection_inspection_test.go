@@ -8,6 +8,49 @@ import (
 	"testing"
 )
 
+func TestClaudeDefaultAccountUsesNativeLogin(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	dir := filepath.Join(home, ".claude")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for path, content := range map[string]string{
+		filepath.Join(home, ".claude.json"):      `{"customApiKeyResponses":{},"mcpNeedsAuthNoticed":{},"oauthAccount":{}}`,
+		filepath.Join(dir, "policy-limits.json"): `{"restrictions":{"allow_remote_control":{"allowed":true}},"defaults":{"remote_control_at_startup":false},"monitoring_notice":null,"compliance_taints":[]}`,
+	} {
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cli := filepath.Join(home, "claude")
+	if err := os.WriteFile(cli, []byte(`#!/bin/sh
+if [ "${CLAUDE_CONFIG_DIR+set}" = set ]; then exit 1; fi
+case "$*" in
+  --version) echo '2.1.278 (Claude Code)';;
+  '--setting-sources user auth status --json') printf '{"loggedIn":true,"configDirectory":"%s/.claude","authMethod":"claude.ai","email":"work@example.invalid"}' "$HOME";;
+  *) exit 1;;
+esac
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	p := &claudePlatform{cli: cli, configDir: dir, connectionAccount: true}
+	got, err := p.InspectConnection(t.Context())
+	if err != nil || !got.Ready {
+		t.Fatalf("default login rejected: %+v %v", got, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "policy-limits.json"), []byte(`{"restrictions":{"apiKeyHelper":{"allowed":true}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if claudeInspectionSettings(dir) {
+		t.Fatal("unexpected policy accepted")
+	}
+}
+
 func TestClaudeNativeConnectionInspection(t *testing.T) {
 	for _, tc := range []struct {
 		name, version, method, email string
@@ -82,7 +125,7 @@ func TestClaudeInspectionDoesNotInitializeNativeConfig(t *testing.T) {
 	config, _ := filepath.EvalSymlinks(t.TempDir())
 	p := &claudePlatform{cli: "must-not-launch", configDir: config, connectionAccount: true}
 	got, err := p.InspectConnection(t.Context())
-	if err != nil || got.Ready || got.IsolationSupported || !strings.Contains(got.Message, "not initialized") {
+	if err != nil || got.Ready || got.IsolationSupported || !got.SignInRequired || !strings.Contains(got.Message, "No Claude Code sign-in") {
 		t.Fatalf("uninitialized: %+v %v", got, err)
 	}
 	if _, err := os.Stat(filepath.Join(config, ".claude.json")); !os.IsNotExist(err) {

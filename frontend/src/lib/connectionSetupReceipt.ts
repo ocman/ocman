@@ -6,7 +6,7 @@ export function readConnectionSetup(owner: string): ConnectionInput | undefined 
     const value: unknown = JSON.parse(localStorage.getItem(key(owner)) ?? 'null');
     if (!value || typeof value !== 'object') return;
     const v = value as Partial<ConnectionInput>;
-    if (typeof v.reservationId !== 'string' || !v.reservationId.startsWith('stp_') || typeof v.kind !== 'string' || typeof v.name !== 'string' || typeof v.directory !== 'string' || typeof v.enabled !== 'boolean' || !['existing', 'isolated'].includes(v.configuration ?? '')) return;
+    if (typeof v.reservationId !== 'string' || !v.reservationId.startsWith('stp_') || typeof v.kind !== 'string' || typeof v.name !== 'string' || typeof v.directory !== 'string' || typeof v.enabled !== 'boolean' || !['existing', 'isolated', 'specific'].includes(v.configuration ?? '')) return;
     return v as ConnectionInput;
   } catch { return; }
 }

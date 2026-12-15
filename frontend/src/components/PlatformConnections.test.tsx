@@ -39,16 +39,34 @@ describe('PlatformConnections', () => {
     expect(screen.queryByRole('button', { name: 'Add connection' })).not.toBeInTheDocument();
   });
 
-  it('uses the same add dialog in onboarding and supports setup later', async () => {
-    const onSkip = vi.fn();
+  it('opens the chosen platform without replacing another unfinished setup', async () => {
+    const onAbandon = vi.fn();
+    const { user } = mount({ connections: [], onboarding: true, onAbandon, recoveredInput: { kind: 'opencode', name: 'Work', directory: '', configuration: 'existing', enabled: true, reservationId: 'stp_work' } });
+    await user.click(screen.getByRole('button', { name: 'Codex' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Add connection' }));
+    expect(dialog.getByRole('combobox', { name: 'Platform' })).toHaveValue('codex');
+    expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('Codex');
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(onAbandon).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'OpenCode' }));
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Work');
+  });
+
+  it('uses the same add dialog in onboarding', async () => {
     const onContinue = vi.fn();
-    const { user } = mount({ connections: [], onboarding: true, onSkip, onContinue });
+    const { user } = mount({ connections: [], onboarding: true, onContinue });
     expect(screen.getByText('Add your first connection')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Choose a project' })).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Set up later' }));
-    expect(onSkip).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: 'Choose a project' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Add connection' }));
     expect(screen.getByRole('dialog', { name: 'Add connection' })).toBeVisible();
+    const picker = screen.getByRole('combobox', { name: 'Platform' });
+    expect(picker).toHaveValue('');
+    expect(picker).toHaveFocus();
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Work');
+    expect(screen.getByRole('button', { name: 'Check setup' })).toBeDisabled();
+    await user.selectOptions(picker, 'codex');
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Work');
+    expect(screen.getByRole('button', { name: 'Check setup' })).toBeEnabled();
   });
 
   it('only enables the project step for an enabled ready connection', async () => {
@@ -61,9 +79,18 @@ describe('PlatformConnections', () => {
   it('creates an isolated OpenCode connection without trusting client account observations', async () => {
     const { user, props } = mount();
     await user.click(screen.getByRole('button', { name: 'Add connection' }));
-    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'OpenCode Work');
+    const picker = screen.getByRole('combobox', { name: 'Platform' });
+    await user.selectOptions(picker, 'codex');
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Codex');
+    await user.selectOptions(picker, 'opencode');
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('OpenCode');
+    expect(screen.getByRole('combobox', { name: 'Configuration' })).toHaveDisplayValue('Default configuration');
+    expect(screen.getByText('/home/user/.config/opencode')).toBeVisible();
+    expect(screen.queryByRole('textbox', { name: /Configuration directory/ })).not.toBeInTheDocument();
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), ' Work');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Configuration' }), 'isolated');
     expect(screen.getByText(/Separate OpenCode config/)).toBeVisible();
+    expect(screen.queryByText('/home/user/.config/opencode')).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: /Configuration directory/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Check setup' }));
     expect(props.onCheck).toHaveBeenCalledWith({ kind: 'opencode', name: 'OpenCode Work', configuration: 'isolated', directory: '', enabled: true });
@@ -80,9 +107,9 @@ describe('PlatformConnections', () => {
     await user.click(screen.getByRole('button', { name: 'Add connection' }));
     await user.selectOptions(screen.getByRole('combobox', { name: 'Platform' }), 'antigravity');
     const configuration = screen.getByRole('combobox', { name: 'Configuration' });
-    expect(within(configuration).queryByRole('option', { name: 'Create a separate configuration' })).not.toBeInTheDocument();
+    expect(within(configuration).getAllByRole('option')).toHaveLength(1);
     expect(screen.getByText(existingOnly.isolationNote)).toBeVisible();
-    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Antigravity');
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Antigravity');
     await user.click(screen.getByRole('button', { name: 'Check setup' }));
     expect(props.onCheck).toHaveBeenCalledWith({ kind: 'antigravity', name: 'Antigravity', configuration: 'existing', directory: '', enabled: true });
   });
@@ -90,6 +117,8 @@ describe('PlatformConnections', () => {
   it('rejects duplicate names across platforms ignoring whitespace and case', async () => {
     const { user, props } = mount();
     await user.click(screen.getByRole('button', { name: 'Add connection' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Platform' }), 'opencode');
+    await user.clear(screen.getByRole('textbox', { name: 'Name' }));
     await user.type(screen.getByRole('textbox', { name: 'Name' }), ' claude WORK ');
     expect(screen.getByText('A connection with this name already exists.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Check setup' })).toBeDisabled();
@@ -121,11 +150,37 @@ describe('PlatformConnections', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('removes login guidance when a recheck succeeds even if the owner still sends a command', async () => {
+    const command = 'tool login';
+    const onCheck = vi.fn().mockResolvedValueOnce({ status: 'sign-in-required', command, checks: [] }).mockResolvedValue({ ...ready, command });
+    const { user } = mount({ onCheck });
+    await user.click(screen.getByRole('button', { name: 'Edit Claude Work' }));
+    await user.click(screen.getByRole('button', { name: 'Check setup' }));
+    expect(await screen.findByText(command)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByText('Account: verified@example.com')).toBeVisible();
+    expect(screen.queryByText(command)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy sign-in command' })).not.toBeInTheDocument();
+  });
+
+  it('highlights a failed account check once with a recovery step', async () => {
+    const detail = 'No sign-in found in this configuration folder.';
+    const check: ConnectionCheck = { status: 'sign-in-required', command: 'tool login', instructions: detail, checks: [{ label: 'Native account', ok: false, detail }] };
+    const { user } = mount({ onCheck: vi.fn().mockResolvedValue(check) });
+    await user.click(screen.getByRole('button', { name: 'Add connection' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Platform' }), 'claudecode');
+    await user.click(screen.getByRole('button', { name: 'Check setup' }));
+    expect(screen.getAllByText(detail)).toHaveLength(1);
+    expect(screen.getByRole('alert')).toHaveTextContent(detail);
+    expect(screen.getByText(/run this command in a terminal/i)).toHaveTextContent('Check again');
+  });
+
   it('shows sign-in instructions, can recheck, and saves incomplete setup explicitly', async () => {
     const check: ConnectionCheck = { status: 'sign-in-required', directory: '/isolated/codex', instructions: 'Run this command on this machine, then check again.', command: 'CODEX_HOME=/isolated/codex codex login', checks: [{ label: 'Account', ok: false, detail: 'Not signed in.' }] };
     const { user, props } = mount({ onCheck: vi.fn().mockResolvedValue(check) });
     await user.click(screen.getByRole('button', { name: 'Add connection' }));
-    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Codex Personal');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Platform' }), 'codex');
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), ' Personal');
     await user.click(screen.getByRole('button', { name: 'Check setup' }));
     expect(await screen.findByText('Sign-in required')).toBeVisible();
     expect(screen.getByText(check.command!)).toBeVisible();

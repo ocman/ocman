@@ -10,6 +10,7 @@ import { LoadingState } from './LoadingState';
 import { PageState } from './PageState';
 import { useUiStore } from '../lib/uiStore';
 import { queryClient } from '../lib/queryClient';
+import { archiveOnboardingSessions } from '../lib/archiveOnboardingSessions';
 
 export type ConnectionInventory = {
   supported: boolean;
@@ -24,7 +25,7 @@ export function PlatformConnectionSettings() {
   return <OwnerConnectionSettings key={owner} owner={owner} />;
 }
 
-export function OwnerConnectionSettings({ owner }: { owner: string }) {
+export function OwnerConnectionSettings({ owner, onComplete }: { owner: string; onComplete?: (showTour: boolean) => void }) {
   const openProjectPalette = useUiStore(state => state.openProjectPalette);
   const endpoint = `/api/platform-connections`;
   const url = (path = '') => `${endpoint}${path}?remoteId=${encodeURIComponent(owner)}`;
@@ -99,6 +100,9 @@ export function OwnerConnectionSettings({ owner }: { owner: string }) {
     const response = await apiFetch(url('/check'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     await raiseForUnauthorized(response);
     if (!response.ok) {
+      if (response.status === 400 && input.configuration === 'specific') {
+        throw new Error('Cannot use this configuration folder. Enter the full path to an existing folder on the selected machine, without symbolic links.');
+      }
       if (response.headers.get('content-type')?.includes('application/json')) {
         const failure = await readJSON<{ reservationId?: string }>(response);
         if (value.reservationId && failure.reservationId && failure.reservationId !== value.reservationId) throw new Error('The owner returned a different setup reservation. Your original setup is kept.');
@@ -129,13 +133,26 @@ export function OwnerConnectionSettings({ owner }: { owner: string }) {
     }
     await load(input.enabled);
   }
+  async function finish(showTour: boolean, archiveOlder: boolean) {
+    if (archiveOlder && onComplete && inventory && !inventory.onboardingComplete) {
+      await archiveOnboardingSessions(inventory.connections);
+    }
+    try {
+      await request('/onboarding', 'POST');
+    } catch (err) {
+      if (err instanceof APIError && err.status === 409) await load();
+      throw err;
+    }
+    queryClient.setQueryData<ConnectionInventory>(['platform-connections', owner], current => current && { ...current, onboardingComplete: true });
+    if (onComplete) onComplete(showTour);
+    else openProjectPalette();
+  }
   if (!inventory) return error ? <PageState compact error title="Platform connections unavailable" description={error} onRetry={() => { void load(); }} /> : <LoadingState>Loading platform connections…</LoadingState>;
   if (!inventory.supported) return owner === 'local' ? <PlatformSettings /> : <PageState compact title="Connections unavailable" description="This owner does not support named platform connections." />;
   return <PlatformConnections connections={inventory.connections} platforms={inventory.platforms} machineName={owner === 'local' ? 'This machine' : owner}
-    error={error} onboarding={!inventory.onboardingComplete} recoveredInput={receipt} onAbandon={abandon}
+    error={error} onboarding={!!onComplete || !inventory.onboardingComplete} recoveredInput={receipt} onAbandon={abandon}
     onRetry={() => { void load(); }} onCheck={check} onSave={save}
     onEnabledChange={(id, enabled) => update(id, { enabled })} onDefault={id => update(id, { default: true })}
     onRemove={async id => { await request(`/${encodeURIComponent(id)}`, 'DELETE'); await load(); }}
-    onSkip={() => { void request('/onboarding', 'POST').then(() => load()).catch(err => setError(String(err))); }}
-    onContinue={() => { void request('/onboarding', 'POST').then(async () => { await load(); openProjectPalette(); }).catch(err => setError(String(err))); }} />;
+    onTour={onComplete ? archive => finish(true, archive) : undefined} onContinue={archive => finish(false, archive)} />;
 }

@@ -11,7 +11,7 @@ import { ModalFooter } from './ModalFooter';
 import styles from './PlatformConnections.module.css';
 
 type Props = {
-
+  initialPlatform?: ConnectionPlatform;
   recoveredInput?: ConnectionInput;
   onAbandon?: () => Promise<void>;
   platforms: ConnectionPlatform[];
@@ -22,10 +22,10 @@ type Props = {
   onClose: () => void;
 };
 
-function initialInput(connection: PlatformConnection | undefined, platforms: ConnectionPlatform[]): ConnectionInput {
+function initialInput(connection: PlatformConnection | undefined, platform?: ConnectionPlatform): ConnectionInput {
   return {
-    kind: connection?.kind ?? platforms[0]?.id ?? '',
-    name: connection?.name ?? '',
+    kind: connection?.kind ?? platform?.id ?? '',
+    name: connection?.name ?? platform?.label ?? '',
     configuration: connection?.configuration ?? 'existing',
     directory: connection?.directory ?? '',
     enabled: connection?.enabled ?? true,
@@ -42,9 +42,10 @@ function setupKey(input: ConnectionInput) {
   return JSON.stringify([input.kind, input.configuration, input.directory.trim()]);
 }
 
-export function PlatformConnectionDialog({ platforms, connections, connection, recoveredInput, onAbandon, onCheck, onSave, onClose }: Props) {
-  const [initial] = useState(() => !connection && recoveredInput ? recoveredInput : initialInput(connection, platforms));
+export function PlatformConnectionDialog({ platforms, connections, connection, initialPlatform, recoveredInput, onAbandon, onCheck, onSave, onClose }: Props) {
+  const [initial] = useState(() => !connection && recoveredInput ? recoveredInput : initialInput(connection, initialPlatform));
   const [input, setInput] = useState<ConnectionInput>(initial);
+  const autofillName = useRef(!initial.name.trim() || (!!initialPlatform && !recoveredInput));
   const [check, setCheck] = useState<ConnectionCheck | null>(null);
   const [operation, setOperation] = useState<'checking' | 'saving' | null>(null);
   const busy = operation !== null;
@@ -56,7 +57,8 @@ export function PlatformConnectionDialog({ platforms, connections, connection, r
   const dirty = JSON.stringify(input) !== JSON.stringify(initial);
   const { confirmDiscard } = useUnsavedChangesGuard(dirty);
   const duplicate = connections.some(value => value.id !== connection?.id && value.name.toLocaleLowerCase() === input.name.trim().toLocaleLowerCase());
-  const valid = !!platform && !!input.name.trim() && !duplicate;
+  const valid = !!platform && !!input.name.trim() && !duplicate &&
+    (input.configuration !== 'specific' || !!platform.supportsSpecific && !!input.directory.trim());
   async function close() {
     if (lock.current || !await confirmDiscard()) return;
     try { await onAbandon?.(); onClose(); }
@@ -64,6 +66,10 @@ export function PlatformConnectionDialog({ platforms, connections, connection, r
   }
 
   function update(patch: Partial<ConnectionInput>) {
+    if (patch.name !== undefined) autofillName.current = !patch.name.trim();
+    if (patch.kind && autofillName.current) {
+      patch = { ...patch, name: platforms.find(item => item.id === patch.kind)?.label ?? '' };
+    }
     if (setupKey({ ...input, ...patch }) !== setupKey(input)) {
       reservation.current = undefined;
       patch = { ...patch, reservationId: undefined };
@@ -120,7 +126,7 @@ export function PlatformConnectionDialog({ platforms, connections, connection, r
   const title = connection ? 'Edit connection' : 'Add connection';
   return <Modal label={title} onClose={() => { void close(); }} canClose={!busy}>
     <ModalHeader title={title}
-      description={connection ? 'Renaming a connection does not move its sessions or change its account.' : 'Connect a coding tool. Add it again to keep work and personal accounts separate.'}
+      description={check ? undefined : connection ? 'Renaming a connection does not move its sessions or change its account.' : 'Connect a coding tool. Add it again to keep work and personal accounts separate.'}
       onClose={() => { void close(); }} closeLabel="Close connection setup" canClose={!busy} />
     <form onSubmit={event => { event.preventDefault(); void submit(); }}>
       <div className={styles.form}>
@@ -129,15 +135,15 @@ export function PlatformConnectionDialog({ platforms, connections, connection, r
           <li aria-current={check ? 'step' : undefined}>2. Check setup</li>
         </ol>}
         {!check ? <ConnectionFields input={input} platform={platform} platforms={platforms} editing={!!connection} duplicate={duplicate} busy={busy} update={update} />
-          : <ConnectionCheckResult input={input} platform={platform} check={check} />}
+          : <ConnectionCheckResult input={input} platform={platform} check={check} editing={!!connection} />}
         {starting && <p className={styles.note} role="status">{connectionStartingHint}</p>}
         {error && <InlineAlert>{error}</InlineAlert>}
       </div>
       <ModalFooter label="Connection setup actions">
         <Button type="button" onClick={() => { void close(); }} disabled={busy}>Cancel</Button>
         {check && <Button type="button" onClick={() => setCheck(null)} disabled={busy}>Back</Button>}
-        {(connection || check) && <Button type="button" disabled={!valid || busy || starting} onClick={() => { void inspect(); }}>{check ? 'Check again' : 'Check setup'}</Button>}
-        <Button type="submit" variant="accent" disabled={!valid || busy} aria-busy={busy}>
+        {(connection || check) && <Button type="button" variant={check && check.status !== 'ready' ? 'accent' : 'default'} disabled={!valid || busy || starting} onClick={() => { void inspect(); }}>{check ? 'Check again' : 'Check setup'}</Button>}
+        <Button type="submit" variant={check && check.status !== 'ready' ? 'default' : 'accent'} disabled={!valid || busy} aria-busy={busy}>
           {operation === 'checking' ? 'Checking…' : operation === 'saving' ? 'Saving…' : saveLabel(!!connection, check)}
         </Button>
       </ModalFooter>
@@ -154,30 +160,38 @@ function ConnectionFields({ input, platform, platforms, editing, duplicate, busy
   busy: boolean;
   update: (patch: Partial<ConnectionInput>) => void;
 }) {
+  const pinned = editing || !!input.reservationId;
+  const folder = pinned ? input.directory : platform?.existingDirectory;
   return <>
     <label className={styles.field}>Platform
-      <SelectField value={input.kind} disabled={editing || busy} onChange={event => update({ kind: event.target.value, configuration: 'existing', directory: '' })}>
+      <SelectField required data-autofocus={!input.kind || undefined} value={input.kind} disabled={editing || busy} onChange={event => update({ kind: event.target.value, configuration: 'existing', directory: '' })}>
+        <option value="" disabled>Choose a platform</option>
         {platforms.map(value => <option key={value.id} value={value.id}>{value.label}</option>)}
       </SelectField>
     </label>
     <label className={styles.field}>Name
-      <TextField data-autofocus value={input.name} placeholder={platform ? `${platform.label} Work` : 'Work account'} maxLength={80} required disabled={busy}
+      <TextField data-autofocus={input.kind ? true : undefined} value={input.name} placeholder={platform ? `${platform.label} Work` : 'Work account'} maxLength={80} required disabled={busy}
         onChange={event => update({ name: event.target.value })} aria-invalid={duplicate || undefined} aria-describedby="connection-name-help" />
     </label>
     <span id="connection-name-help" className={styles.hint}>{duplicate ? 'A connection with this name already exists.' : 'Shown in the session picker. For example, Claude Personal or Codex Work.'}</span>
     <label className={styles.field}>Configuration
-      <SelectField value={input.configuration} disabled={editing || busy} onChange={event => update({ configuration: event.target.value as ConnectionInput['configuration'], directory: '' })}>
-        <option value="existing">Use an existing configuration</option>
-        {(platform?.supportsIsolation || input.configuration === 'isolated') && <option value="isolated">Create a separate configuration</option>}
+      <SelectField value={input.configuration} disabled={!platform || editing || busy} onChange={event => update({ configuration: event.target.value as ConnectionInput['configuration'], directory: '' })}>
+        <option value="existing">{pinned && input.configuration === 'existing' ? 'Existing configuration' : 'Default configuration'}</option>
+        {(platform?.supportsIsolation || input.configuration === 'isolated') && <option value="isolated">Create specific</option>}
+        {(platform?.supportsSpecific || input.configuration === 'specific') && <option value="specific">Use specific</option>}
       </SelectField>
     </label>
     {input.configuration === 'existing' ? <>
-      <label className={styles.field}>Configuration directory <span className={styles.hint}>(optional)</span>
-        <TextField value={input.directory} disabled={editing || busy} placeholder={platform?.existingDirectory} onChange={event => update({ directory: event.target.value })} />
-      </label>
-      <p className={styles.hint}>Leave empty to use this machine’s default configuration. Credentials stay with the native tool; Ocman does not copy them.</p>
+      {folder && <div><strong>Configuration folder</strong><p className={styles.path}>{folder}</p></div>}
+      {platform && <p className={styles.hint}>{pinned ? 'This setup keeps its original configuration folder.' : `Ocman uses the default ${platform.label} configuration on this machine.`} Credentials stay with the coding tool.</p>}
       {platform && !platform.supportsIsolation && platform.isolationNote && <p className={styles.note}>{platform.isolationNote}</p>}
-    </> : <p className={styles.note}>{platform?.isolationNote} You will sign in separately. Existing credentials will not be copied.</p>}
+    </> : input.configuration === 'specific' ? <>
+      <label className={styles.field}>Configuration folder
+        <TextField required value={input.directory} disabled={busy} aria-describedby="specific-folder-help"
+          onChange={event => update({ directory: event.target.value })} />
+      </label>
+      <p className={styles.hint} id="specific-folder-help">Enter the full path to an existing {platform?.label} configuration folder on the selected machine.</p>
+    </> : <p className={styles.note}>Ocman creates a new configuration folder for this connection. Sign in separately. {platform?.isolationNote}</p>}
     {editing && <>
       <p className={styles.hint}>To use a different configuration or account, add a new connection. Existing sessions stay on this one.</p>
       <label className={styles.checkbox}><CheckboxField checked={input.enabled} disabled={busy} onChange={event => update({ enabled: event.target.checked })} /> Available for new sessions</label>
@@ -185,16 +199,25 @@ function ConnectionFields({ input, platform, platforms, editing, duplicate, busy
   </>;
 }
 
-function ConnectionCheckResult({ input, platform, check }: { input: ConnectionInput; platform: ConnectionPlatform | undefined; check: ConnectionCheck }) {
+function ConnectionCheckResult({ input, platform, check, editing }: { input: ConnectionInput; platform: ConnectionPlatform | undefined; check: ConnectionCheck; editing: boolean }) {
+  const blocked = check.status === 'error' || check.status === 'sign-in-required' || check.status === 'dependencies-missing';
+  const status = connectionStatusLabel[check.status];
+  const checks = check.checks.filter(item => !item.detail || item.detail !== check.instructions);
+  const configuration = input.configuration === 'isolated' ? 'Separate configuration' : input.configuration === 'specific' ? 'Specific configuration' : 'Existing configuration';
   return <>
-    <div className={styles.summary}><strong>{input.name.trim()}</strong><span>{platform?.label} · {input.configuration === 'isolated' ? 'Separate configuration' : 'Existing configuration'}</span></div>
-    <strong role="status">{connectionStatusLabel[check.status]}</strong>
+    <div className={styles.summary}><strong>{input.name.trim()}</strong><span>{platform && platform.label !== input.name.trim() && `${platform.label} · `}{configuration}</span></div>
+    {blocked ? <InlineAlert>
+      <strong className={styles.failure}><i className="bi bi-exclamation-triangle-fill" aria-hidden="true" /> {status}</strong>
+      {check.instructions && <span className={styles.reason}>{check.instructions}</span>}
+    </InlineAlert> : <strong role="status">{status}</strong>}
     {check.account && <p className={styles.note}>Account: {check.account}</p>}
-    {check.directory && <p className={styles.path}>{check.directory}</p>}
-    <ul className={styles.checks}>{check.checks.map((value, index) => <li key={index}><i className={`bi ${value.ok ? 'bi-check-circle' : 'bi-exclamation-circle'}`} aria-hidden="true" /><div><strong>{value.label}</strong><span>{value.detail}</span></div></li>)}</ul>
-    {check.instructions && <p className={styles.note}>{check.instructions}</p>}
-    {check.command && <div className={styles.command}><code>{check.command}</code><CopyButton text={check.command} label="Copy sign-in command" /></div>}
-    {check.status !== 'ready' && <p className={styles.hint}>You can save this connection now and finish setup later. It cannot start sessions until setup succeeds.</p>}
-    <p className={styles.hint}>A session keeps the connection you select. Ocman will not switch it to another connection automatically.</p>
+    {check.directory && <div><strong>Configuration folder</strong><p className={styles.path}>{check.directory}</p></div>}
+    {checks.length > 0 && <ul className={styles.checks}>{checks.map((value, index) => <li key={index}><i className={`bi ${value.ok ? 'bi-check-circle' : 'bi-exclamation-circle'}`} aria-hidden="true" /><div><strong>{value.label}</strong><span>{value.detail}</span></div></li>)}</ul>}
+    {!blocked && check.instructions && <p className={styles.note}>{check.instructions}</p>}
+    {check.status !== 'ready' && check.command && <>
+      {check.status === 'sign-in-required' && <p className={styles.note}>Run this command in a terminal on the connection’s machine. Finish signing in, then select <strong>Check again</strong>.</p>}
+      <div className={styles.command}><code>{check.command}</code><CopyButton text={check.command} label="Copy sign-in command" /></div>
+    </>}
+    {check.status !== 'ready' && !editing && <p className={styles.hint}>Saving for later keeps your settings. You can start sessions once the connection is ready.</p>}
   </>;
 }

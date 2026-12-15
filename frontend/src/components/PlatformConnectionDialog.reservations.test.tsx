@@ -8,7 +8,7 @@ import { ConfirmProvider } from './ConfirmDialog';
 import { PlatformConnectionDialog } from './PlatformConnectionDialog';
 
 const platforms: ConnectionPlatform[] = [
-  { id: 'codex', label: 'Codex', existingDirectory: '/existing', supportsIsolation: true, isolationNote: 'Separate configuration' },
+  { id: 'codex', label: 'Codex', existingDirectory: '/existing', supportsIsolation: true, supportsSpecific: true, isolationNote: 'Separate configuration' },
   { id: 'claudecode', label: 'Claude Code', existingDirectory: '/other', supportsIsolation: true, isolationNote: 'Separate configuration' },
 ];
 const checked = { status: 'ready' as const, reservationId: 'stp_original', directory: '/owner/reserved/config', checks: [] };
@@ -21,11 +21,27 @@ function mount(onCheck = vi.fn().mockResolvedValue(checked), onSave = vi.fn().mo
 
 async function checkInitial(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Work');
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Platform' }), 'codex');
   await user.click(screen.getByRole('button', { name: 'Check setup' }));
   expect(await screen.findByText(checked.directory)).toBeVisible();
 }
 
 describe('platform setup receipts', () => {
+  it('requires a specific folder and drops the previous reservation when the folder changes', async () => {
+    const { user, onCheck } = mount();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Platform' }), 'codex');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Configuration' }), 'specific');
+    const submit = () => screen.getByRole('button', { name: 'Check setup' });
+    expect(submit()).toBeDisabled();
+    await user.type(screen.getByRole('textbox', { name: 'Configuration folder' }), '/accounts/work');
+    await user.click(submit());
+    expect(onCheck).toHaveBeenCalledWith({ ...input, name: 'Codex', configuration: 'specific', directory: '/accounts/work' });
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.type(screen.getByRole('textbox', { name: 'Configuration folder' }), '-2');
+    await user.click(submit());
+    expect(onCheck.mock.calls[1][0]).not.toHaveProperty('reservationId');
+  });
+
   it('drops a recovered receipt when configuration changes', async () => {
     const onCheck = vi.fn().mockResolvedValue({ ...checked, reservationId: 'stp_new' });
     render(<MemoryRouter><ConfirmProvider><PlatformConnectionDialog platforms={platforms} connections={[]} recoveredInput={{ ...input, configuration: 'existing', reservationId: 'stp_old' }} onCheck={onCheck} onSave={vi.fn()} onClose={vi.fn()} /></ConfirmProvider></MemoryRouter>);
@@ -35,7 +51,7 @@ describe('platform setup receipts', () => {
     expect(onCheck).toHaveBeenCalledWith({ ...input, configuration: 'isolated' });
   });
 
-  it.each(['kind', 'configuration', 'directory'])('starts a new setup only when the %s changes', async field => {
+  it.each(['kind', 'configuration'])('starts a new setup only when the %s changes', async field => {
     const replacement = { ...checked, reservationId: 'stp_replacement' };
     const onCheck = vi.fn().mockResolvedValueOnce(checked).mockResolvedValue(replacement);
     const { user, onSave } = mount(onCheck);
@@ -43,7 +59,6 @@ describe('platform setup receipts', () => {
     await user.click(screen.getByRole('button', { name: 'Back' }));
     if (field === 'kind') await user.selectOptions(screen.getByRole('combobox', { name: 'Platform' }), 'claudecode');
     if (field === 'configuration') await user.selectOptions(screen.getByRole('combobox', { name: 'Configuration' }), 'isolated');
-    if (field === 'directory') await user.type(screen.getByRole('textbox', { name: /Configuration directory/ }), '/custom');
     await user.click(screen.getByRole('button', { name: 'Check setup' }));
     expect(onCheck.mock.calls[1][0]).not.toHaveProperty('reservationId');
     await user.click(screen.getByRole('button', { name: 'Add connection' }));

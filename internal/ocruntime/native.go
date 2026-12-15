@@ -112,6 +112,11 @@ func (r *NativeRuntime) Probe(ctx context.Context, inst *Instance) error {
 	if inst.RepoRoot == "" {
 		return nil
 	}
+	// Named servers run in private directories that may sit inside a Git
+	// checkout. The project root cannot distinguish those sibling accounts.
+	if r.connection != nil {
+		return ProbeV2Identity(ctx, client, inst.Endpoint, inst.RepoRoot)
+	}
 	return probeIdentity(ctx, client, inst.Endpoint, inst.RepoRoot)
 }
 

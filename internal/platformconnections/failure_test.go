@@ -31,7 +31,7 @@ func TestCanceledAndClosedDatabase(t *testing.T) {
 			"remove":      func() error { return s.Remove(ctx, c.ID) },
 			"set-default": func() error { return s.SetDefault(ctx, c.ID) },
 			"default":     func() error { _, err := s.Default(ctx); return err },
-			"onboarding":  func() error { return s.CompleteOnboarding(ctx) },
+			"onboarding":  func() error { return s.CompleteOnboarding(ctx, "work") },
 		} {
 			t.Run(name, func(t *testing.T) {
 				if err := op(); err == nil || (!closed && !errors.Is(err, context.Canceled)) {
