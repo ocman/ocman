@@ -208,6 +208,15 @@ func (c *Client) ReadRateLimits(ctx context.Context) (*RateLimitSnapshot, error)
 	return &out.RateLimits, nil
 }
 
+// ReadThreadGoal returns the thread's goal, or nil when it has none.
+func (c *Client) ReadThreadGoal(ctx context.Context, id string) (*ThreadGoal, error) {
+	var out ThreadGoalGetResponse
+	if err := c.Call(ctx, MethodThreadGoalGet, ThreadGoalGetParams{ThreadID: id}, &out); err != nil {
+		return nil, err
+	}
+	return out.Goal, nil
+}
+
 func (c *Client) SetThreadName(ctx context.Context, id, name string) error {
 	return c.Call(ctx, MethodThreadNameSet, ThreadNameSetParams{ThreadID: id, Name: name}, nil)
 }

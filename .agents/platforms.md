@@ -67,6 +67,9 @@ and the single Claude-to-v1 converter. Managed children use
 `--permission-prompt-tool stdio`; tool controls become permission/question events,
 decided by `provider.Rules`, auto-approval and the user. Without OpenCode use
 `autoapprove.ClaudeJudge`. Terminal sessions use transcript status.
+Session schedules (CronCreate, ScheduleWakeup, `/loop`) live in the child and
+are read from the SDK Stop hook's `session_crons`; the CLI cannot cancel one,
+so `StopNativeWork` ends that session's child only.
 
 The hook plugin checks `OCMAN_MANAGED=1`, so standalone Claude skips it.
 `ocman hook <event>` posts to MCP `/hook`, with the bearer token read from
@@ -100,7 +103,9 @@ Settings supplies the pinned install command without installing on toggle.
 native item IDs, seed native reply grouping and reconcile the final native turn
 before idle. Permission/question resolutions must be spooled before returning
 their ACP callbacks. Raw shell, fork-at-message and ACP loaded-writer probes
-are unsupported and capability-gated. Tests use
+are unsupported and capability-gated. A thread goal (`/goal`) is Codex's only
+self-continuing work: native work reads it with `thread/goal/get` and pauses it
+through codex-acp's `_session/goal`. Tests use
 `codextest` fakes and the recorded fixtures under
 `codex/provider/testdata/<version>` plus `codex/acptest`, never real agents; re-record with the
 `codexrecord`-tagged recorder. Codex is opt-in: `-platforms` defaults exclude it.

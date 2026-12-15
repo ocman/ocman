@@ -2,8 +2,8 @@
 // a recorded stream-json fixture from testdata/claudecode/<version>/: stdout
 // rows are written, and each stdin row waits for one input line of the same
 // message type. A control_response must answer an open can_use_tool request
-// with the recorded request_id and a well-formed decision, or the fake exits
-// with status 3. A recorded control_request row naming a request.subtype
+// with the recorded request_id and a well-formed decision, or an open
+// hook_callback with a success result, or the fake exits with status 3. A recorded control_request row naming a request.subtype
 // only accepts that subtype. Every stdin line must be a well-formed user message or
 // control request (checkInput); a control request with an unknown subtype is
 // answered with the CLI's error response, as 2.1.220 does, unless the next
@@ -66,6 +66,10 @@ import (
 )
 
 const version = "2.1.220"
+
+// hookCallback marks an open SDK hook_callback request: its response carries
+// a hook result, not a permission decision.
+const hookCallback = "\x00hook"
 
 type envelope struct {
 	Direction string          `json:"direction"`
@@ -266,10 +270,16 @@ func controlRequest(raw []byte) (id, tool string, ok bool) {
 			ToolName string `json:"tool_name"`
 		} `json:"request"`
 	}
-	if json.Unmarshal(raw, &m) != nil || m.Type != "control_request" || m.Request.Subtype != "can_use_tool" {
+	if json.Unmarshal(raw, &m) != nil || m.Type != "control_request" {
 		return "", "", false
 	}
-	return m.RequestID, m.Request.ToolName, true
+	switch m.Request.Subtype {
+	case "can_use_tool":
+		return m.RequestID, m.Request.ToolName, true
+	case "hook_callback":
+		return m.RequestID, hookCallback, true
+	}
+	return "", "", false
 }
 
 // checkControlResponse rejects what the real CLI cannot use: a response to
@@ -300,6 +310,19 @@ func checkControlResponse(recorded, got []byte, tools map[string]string) {
 		fail(3, "fakeclaude: control_response for request %q, expected %q", id, want.Response.RequestID)
 	}
 	delete(tools, id)
+	if tool == hookCallback {
+		var hook struct {
+			Response struct {
+				Subtype  string          `json:"subtype"`
+				Response json.RawMessage `json:"response"`
+			} `json:"response"`
+		}
+		_ = json.Unmarshal(got, &hook)
+		if hook.Response.Subtype != "success" || len(hook.Response.Response) == 0 || hook.Response.Response[0] != '{' {
+			fail(3, "fakeclaude: hook callback response without a success result")
+		}
+		return
+	}
 	decision := have.Response.Response
 	switch {
 	case have.Response.Subtype != "success" || decision == nil:

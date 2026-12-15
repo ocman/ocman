@@ -82,7 +82,8 @@ func (s *Supervisor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.mu.Lock()
 		draining := s.draining
-		startsTurn := r.Method != http.MethodGet && !strings.HasPrefix(r.URL.Path, "/permissions/") && !strings.HasPrefix(r.URL.Path, "/questions/") && !strings.HasSuffix(r.URL.Path, "/abort")
+		// Stopping native work, like abort, ends work rather than starting it.
+		startsTurn := r.Method != http.MethodGet && !strings.HasPrefix(r.URL.Path, "/permissions/") && !strings.HasPrefix(r.URL.Path, "/questions/") && !strings.HasSuffix(r.URL.Path, "/abort") && !strings.HasSuffix(r.URL.Path, "/native-work")
 		if startsTurn && !draining {
 			s.admitted++
 		}

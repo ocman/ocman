@@ -11,11 +11,13 @@ const preflightCallback = "ocman-preflight"
 
 func (l *live) initializeRequest() map[string]any {
 	req := sdkInitializeRequest()
+	hooks := scheduleHooks()
 	if l.nativeAuto {
-		req["hooks"] = map[string]any{"PreToolUse": []any{map[string]any{
+		hooks["PreToolUse"] = []any{map[string]any{
 			"matcher": nil, "hookCallbackIds": []string{preflightCallback}, "timeout": 3600,
-		}}}
+		}}
 	}
+	req["hooks"] = hooks
 	return req
 }
 
@@ -25,20 +27,26 @@ func (l *live) preflight(p *proc, raw []byte) bool {
 	var message struct {
 		ID      string `json:"request_id"`
 		Request struct {
-			Subtype   string `json:"subtype"`
-			Callback  string `json:"callback_id"`
-			ToolUseID string `json:"tool_use_id"`
+			Subtype   string          `json:"subtype"`
+			Callback  string          `json:"callback_id"`
+			ToolUseID string          `json:"tool_use_id"`
+			RawInput  json.RawMessage `json:"input"`
 			Input     struct {
 				Event string         `json:"hook_event_name"`
 				Tool  string         `json:"tool_name"`
 				Input map[string]any `json:"tool_input"`
-			} `json:"input"`
+			} `json:"-"`
 		} `json:"request"`
 	}
 	if json.Unmarshal(raw, &message) != nil || message.Request.Subtype != "hook_callback" {
 		return false
 	}
 	req := message.Request
+	if req.Callback == scheduleCallback {
+		l.observeSchedules(p, message.ID, req.RawInput)
+		return true
+	}
+	_ = json.Unmarshal(req.RawInput, &req.Input)
 	if !l.nativeAuto || req.Callback != preflightCallback || req.Input.Event != "PreToolUse" || req.Input.Tool == "" {
 		// A malformed enforcement callback must not become a nonblocking hook error.
 		_ = p.cmd.Process.Kill()

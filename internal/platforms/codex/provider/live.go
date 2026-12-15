@@ -34,7 +34,7 @@ type Options struct {
 // with 501. Revert is not offered: thread/revert drops history without
 // restoring files and has no redo. Codex has no switchable main agents.
 func Capabilities() providerprotocol.Capabilities {
-	return providerprotocol.Capabilities{Rename: true, Capabilities: platforms.Capabilities{
+	return providerprotocol.Capabilities{Rename: true, NativeWork: true, Capabilities: platforms.Capabilities{
 		Composer: true, Abort: true, Events: true, RespondPermission: true, RespondQuestion: true,
 		AutoApprove: true, PushPrompts: true, PermissionRules: true, ModelCatalog: true,
 		Compact: true, Fork: true, SlashCommands: true, FileChanges: true, SessionInfo: true}}

@@ -107,3 +107,20 @@ func TestIdleDrainTokenRecoveryAndValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Stopping native work ends work like abort does: a draining supervisor
+// still serves it, and it never holds up an idle drain.
+func TestDrainingSupervisorStillStopsNativeWork(t *testing.T) {
+	s := supervisor(t)
+	served := 0
+	s.backend.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { served++; w.WriteHeader(http.StatusNoContent) })
+	if w := request(s, "POST", "/drain", ""); w.Code != http.StatusOK {
+		t.Fatal(w.Code)
+	}
+	if w := request(s, "POST", "/sessions/s/native-work", `{"ids":["x"]}`); w.Code != http.StatusNoContent || served != 1 {
+		t.Fatalf("stop while draining = %d, served %d", w.Code, served)
+	}
+	if w := request(s, "POST", "/sessions/s/send", ""); w.Code != http.StatusConflict {
+		t.Fatalf("send while draining = %d", w.Code)
+	}
+}

@@ -52,6 +52,10 @@ type proc struct {
 	deferredResult []byte
 	deferredGen    uint64
 	runCeiling     *time.Timer
+	// schedules is session_crons from the latest Stop hook (under l.mu);
+	// schedulesKnown is false until one arrives and after a schedule tool.
+	schedules      []sessionCron
+	schedulesKnown bool
 }
 
 func (p *proc) freeSlotLocked() {
@@ -326,6 +330,9 @@ func (l *live) handle(p *proc, raw []byte) error {
 	case "assistant", "user", "stream_event":
 		if m.Parent == "" && (m.Type == "assistant" || m.Type == "stream_event") {
 			l.resumeRun(p)
+		}
+		if m.Type == "assistant" {
+			l.observeScheduleTools(p, raw)
 		}
 		// Forwarded subagent output names the spawning call; it renders in
 		// the child session linked to that call, never in the parent (FR-3).

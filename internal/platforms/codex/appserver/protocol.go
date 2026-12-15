@@ -5,8 +5,8 @@ package codexappserver
 // fields are ignored and open-ended enums are kept as strings, so newer
 // servers decode without changes.
 
-// Client request methods. ocman only reads threads, models, skills and the
-// account, and sets thread names; ACP owns execution.
+// Client request methods. ocman only reads threads, goals, models, skills and
+// the account, and sets thread names; ACP owns execution.
 const (
 	MethodInitialize    = "initialize"
 	MethodInitialized   = "initialized"
@@ -15,6 +15,7 @@ const (
 	MethodThreadItems   = "thread/items/list"
 	MethodThreadList    = "thread/list"
 	MethodThreadNameSet = "thread/name/set"
+	MethodThreadGoalGet = "thread/goal/get"
 	MethodModelList     = "model/list"
 	MethodSkillsList    = "skills/list"
 	MethodAccountRead   = "account/read"
@@ -153,6 +154,26 @@ var AllSourceKinds = []string{"cli", "vscode", "exec", "appServer", "subAgent", 
 type ThreadNameSetParams struct {
 	ThreadID string `json:"threadId"`
 	Name     string `json:"name"`
+}
+
+type ThreadGoalGetParams struct {
+	ThreadID string `json:"threadId"`
+}
+
+// ThreadGoal is a thread's /goal. While it is active Codex starts another
+// turn after each one until the goal is complete.
+type ThreadGoal struct {
+	Objective string `json:"objective"`
+	// Status is active, paused, blocked, complete, usageLimited or budgetLimited.
+	Status          string `json:"status"`
+	TokenBudget     *int64 `json:"tokenBudget,omitempty"`
+	TokensUsed      int64  `json:"tokensUsed"`
+	TimeUsedSeconds int64  `json:"timeUsedSeconds"`
+	UpdatedAt       int64  `json:"updatedAt"`
+}
+
+type ThreadGoalGetResponse struct {
+	Goal *ThreadGoal `json:"goal"`
 }
 
 // UserInput is one stored user message input. Type is "text", "image" (URL)

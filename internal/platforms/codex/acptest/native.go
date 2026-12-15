@@ -70,6 +70,12 @@ func ConfigureNative(server *codextest.Server, path string, withStored ...bool) 
 	server.Handle(codexappserver.MethodModelList, func(json.RawMessage) (any, error) {
 		return map[string]any{"data": []any{map[string]any{"id": "m", "model": "gpt-test", "isDefault": true}}}, nil
 	})
+	server.Handle(codexappserver.MethodThreadGoalGet, func(raw json.RawMessage) (any, error) {
+		if message := os.Getenv("FAKE_CODEX_GOAL_ERROR"); message != "" {
+			return nil, &codexappserver.RPCError{Code: -32600, Message: message}
+		}
+		return map[string]any{"goal": ReadState(path).Goal}, nil
+	})
 	server.Handle(codexappserver.MethodThreadRead, func(raw json.RawMessage) (any, error) {
 		return map[string]any{"thread": thread(threadID(raw))}, nil
 	})

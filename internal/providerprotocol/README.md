@@ -49,6 +49,8 @@ prompts to the user.
 | POST /questions/{id}/reject | `RejectQuestionRequest` |
 | GET /sessions/{id}/native-permission | Optional `nativeAutoPermission`: `NativePermissionState` |
 | POST /sessions/{id}/native-permission | Optional `nativeAutoPermission`: `SetPermissionRulesRequest` with only `NativeMode`; rules are unchanged |
+| GET /sessions/{id}/native-work | Optional `nativeWork`: `[]NativeWork`, the platform's own schedules, timers and loops for the session; an error when they cannot be accounted for |
+| POST /sessions/{id}/native-work | Optional `nativeWork`: `StopNativeWorkRequest`; 204 only once the named work no longer runs. Usable while draining |
 | GET /catalog?directory= | `DirectoryCatalog` |
 | GET /events?after= | SSE, described below |
 | GET /sessions/{id}/snapshot | `Snapshot`, current v1 upserts plus cursor and single-use lease |

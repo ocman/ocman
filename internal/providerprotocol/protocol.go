@@ -48,6 +48,14 @@ type Capabilities struct {
 	Replay         bool `json:"replay"`                   // explicit turn acknowledgments and leased snapshots
 	Hooks          bool `json:"hooks"`                    // POST /hooks: status of sessions started outside ocman
 	HistoryConfirm bool `json:"historyConfirm,omitempty"` // optional durable-history receipts for transient views
+	// NativeWork serves GET and POST /sessions/{id}/native-work: platform-run
+	// schedules, timers and loops a platform switch must stop.
+	NativeWork bool `json:"nativeWork,omitempty"`
+}
+
+// StopNativeWorkRequest names the NativeWork IDs to stop.
+type StopNativeWorkRequest struct {
+	IDs []string `json:"ids"`
 }
 
 const CodeSessionOwnedElsewhere = "session_owned_elsewhere"

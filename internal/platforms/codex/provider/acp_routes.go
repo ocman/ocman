@@ -15,6 +15,9 @@ import (
 // serve intercepts execution only. History, catalog, account and spool routes
 // retain the existing provider implementation and never resume a native writer.
 func (a *acpExecution) serve(w http.ResponseWriter, r *http.Request) bool {
+	if a.serveNativeWork(w, r) {
+		return true
+	}
 	if r.Method == http.MethodGet {
 		return false
 	}

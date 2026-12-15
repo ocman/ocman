@@ -25,6 +25,8 @@ type State struct {
 	Items              []codexappserver.ItemEntry `json:"items"`
 	Calls              []string                   `json:"calls"`
 	ClientCapabilities map[string]any             `json:"clientCapabilities"`
+	// Goal is the thread's /goal, read by the native fake's thread/goal/get.
+	Goal *codexappserver.ThreadGoal `json:"goal,omitempty"`
 }
 
 func ReadState(path string) State {
@@ -133,6 +135,25 @@ func (a *agent) handle(ctx context.Context, method string, raw json.RawMessage) 
 		return map[string]any{"sessionId": "thr-fork"}, nil
 	case "_session/steering":
 		return map[string]any{"outcome": "injected"}, nil
+	case "_session/goal":
+		var req struct {
+			SessionID string `json:"sessionId"`
+			Action    string `json:"action"`
+		}
+		if json.Unmarshal(raw, &req) != nil || req.SessionID != "thr" {
+			return nil, acp.NewInvalidParams(nil)
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.state.Goal == nil {
+			return nil, acp.NewInvalidParams(nil)
+		}
+		// FAKE_CODEX_ACP_GOAL_IGNORED acknowledges a pause that never lands.
+		if req.Action == "pause" && os.Getenv("FAKE_CODEX_ACP_GOAL_IGNORED") == "" {
+			a.state.Goal.Status = "paused"
+			a.saveLocked()
+		}
+		return map[string]any{}, nil
 	case "_test/notify":
 		if err := a.conn.SendNotification(ctx, "session/update", raw); err != nil {
 			return nil, acp.NewInternalError(nil)
