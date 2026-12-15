@@ -42,3 +42,36 @@ test('a bookmark jumps away from the followed tail after opening the session fro
   await returnToTail.click();
   await expect(viewport.getByText('Later message 19', { exact: true })).toBeInViewport();
 });
+
+test('a phone bookmark jump leaves the message bookmark control clickable', async ({ mockedPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const sessionId = MOCK_SESSION.id;
+  const messages = Array.from({ length: 20 }, (_, i) => ({
+    id: `message-${i}`, sessionId, timeCreated: i + 1, data: { role: 'user' },
+  }));
+  await page.route(new RegExp(`/api/session/${sessionId}(\\?|$)`), route => route.fulfill({ json: {
+    session: MOCK_SESSION, messages, totalMessages: messages.length,
+    parts: messages.map(({ id }, i) => ({ id: `part-${i}`, sessionId, messageId: id, data: { type: 'text', text: `Message ${i}` } })),
+  } }));
+  await page.addInitScript(({ sessionId, id }) => {
+    localStorage.setItem(`ocman:message-bookmarks:${sessionId}`, JSON.stringify([
+      { id, sessionId, role: 'User', preview: 'Message 5', timeCreated: 6 },
+    ]));
+  }, { sessionId, id: messages[5].id });
+  await page.goto(`/session/${sessionId}`);
+  const viewport = page.getByTestId('conversation-viewport');
+  await expect(viewport.getByText('Message 19', { exact: true })).toBeInViewport();
+  await page.getByRole('button', { name: 'Open session details' }).click();
+  await page.getByRole('tab', { name: 'Bookmarks', exact: true }).click();
+  await page.getByRole('button', { name: 'Go to bookmark', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Open session details' })).toBeVisible();
+  await expect(viewport.getByText('Message 5', { exact: true })).toBeInViewport();
+  const remove = viewport.getByRole('button', { name: 'Remove bookmark', exact: true });
+  const toolbar = page.getByRole('group', { name: 'Conversation actions' });
+  await expect.poll(async () => {
+    const [control, bar] = await Promise.all([remove.boundingBox(), toolbar.boundingBox()]);
+    return !!control && !!bar && control.y >= bar.y + bar.height;
+  }).toBe(true);
+  await remove.click();
+  await expect(remove).toHaveCount(0);
+});

@@ -327,6 +327,11 @@ const ASSISTANT_PART_COMPONENTS = {
 const THREAD_MESSAGE_COMPONENTS = { UserMessage, AssistantMessage };
 
 
+function threadJumpTop(viewport: HTMLElement) {
+  const toolbar = viewport.querySelector<HTMLElement>(':scope > [data-conversation-actions]');
+  return viewport.getBoundingClientRect().top + (toolbar?.offsetHeight ?? 0);
+}
+
 export function AssistantThread({
   activityPromptAliases,
   hasMore,
@@ -431,7 +436,7 @@ export function AssistantThread({
       return;
     }
 
-    const viewportTop = viewport.getBoundingClientRect().top;
+    const viewportTop = threadJumpTop(viewport);
     const epsilon = 4;
     const offsets = userMsgs.map((el) => el.getBoundingClientRect().top - viewportTop);
 
@@ -504,7 +509,7 @@ export function AssistantThread({
     }
     const exploration = target.closest('details.oc-exploration');
     if (exploration instanceof HTMLDetailsElement) exploration.open = true;
-    const viewportTop = viewport.getBoundingClientRect().top;
+    const viewportTop = threadJumpTop(viewport);
     const targetTop = target.getBoundingClientRect().top - viewportTop + viewport.scrollTop;
     scrollToHistory(Math.max(0, targetTop - 12));
     target.classList.add('oc-msg-scroll-highlight');
@@ -530,7 +535,7 @@ export function AssistantThread({
     const frame = requestAnimationFrame(() => {
       const target = source.firstElementChild as HTMLElement | null;
       if (!target) return;
-      const viewportTop = viewport.getBoundingClientRect().top;
+      const viewportTop = threadJumpTop(viewport);
       const targetTop = target.getBoundingClientRect().top - viewportTop + viewport.scrollTop;
       viewport.scrollTo({ top: Math.max(0, targetTop - 12), behavior: 'smooth' });
       target.classList.add('oc-msg-scroll-highlight');

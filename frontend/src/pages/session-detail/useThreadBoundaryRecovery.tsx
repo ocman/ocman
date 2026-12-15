@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import type { FallbackRender } from '../../components/ErrorBoundary';
 import { remoteLog } from '../../lib/remoteLog';
 import { isRecoverableThreadBoundaryError } from './threadBoundaryRecovery';
@@ -11,7 +11,7 @@ const THREAD_BOUNDARY_AUTO_RECOVERY_COOLDOWN_MS = 5_000;
  * error reloads the thread automatically, at most once per error and
  * session within the cooldown. Returns the boundary reset key and fallback.
  */
-export function useThreadBoundaryRecovery(id: string | undefined, reload: () => Promise<void>) {
+export function useThreadBoundaryRecovery(id: string | undefined, reload: () => Promise<void>, actions: ReactNode) {
   const [threadBoundaryResetNonce, setThreadBoundaryResetNonce] = useState(0);
   const threadBoundaryRecoveryRef = useRef<{ sessionId: string | undefined; message: string; at: number } | null>(null);
 
@@ -46,7 +46,8 @@ export function useThreadBoundaryRecovery(id: string | undefined, reload: () => 
         || previous.message !== error.message
         || Date.now() - previous.at >= THREAD_BOUNDARY_AUTO_RECOVERY_COOLDOWN_MS);
 
-    return (
+    return (<>
+      {actions}
       <ThreadBoundaryFallback
         error={error}
         reset={reset}
@@ -55,8 +56,8 @@ export function useThreadBoundaryRecovery(id: string | undefined, reload: () => 
           handleThreadBoundaryRetry(error, !autoRecover);
         }}
       />
-    );
-  }, [handleThreadBoundaryRetry, id]);
+    </>);
+  }, [actions, handleThreadBoundaryRetry, id]);
 
   return { threadBoundaryResetNonce, renderThreadBoundaryFallback };
 }

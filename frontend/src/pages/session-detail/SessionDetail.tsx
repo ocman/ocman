@@ -245,6 +245,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
   const { visibleSessionWarnings, dismissSessionWarning } = useSessionWarnings(session);
 
   const handleScrollToMessageBookmark = (bookmark: MessageBookmark) => {
+    closeMobilePanel();
     const updateScrollRequest = () => {
       setScrollToMessageBookmark((current) => ({
         sessionId: bookmark.sessionId,
@@ -597,7 +598,6 @@ export function SessionDetail({ id }: SessionDetailProps) {
     refreshMessageQueue,
   });
 
-  const { threadBoundaryResetNonce, renderThreadBoundaryFallback } = useThreadBoundaryRecovery(id, reload);
 
   // Alt+J / Alt+K: follow the sidebar's displayed order and filters.
   const navigationSessionRef = useSyncRef(session);
@@ -735,12 +735,14 @@ export function SessionDetail({ id }: SessionDetailProps) {
     projectRootForDirectory(newSessionDirectory) || undefined, newSessionOwner,
   ), [openProjectSessionPalette, newSessionDirectory, newSessionOwner]);
 
-  const actionBar = session && !mobilePanel && (
+  const actionBar = session && (
     <SessionActionBar key={`${session.platform}:${session.id}`} sessionId={session.id} directory={session.directory} remoteId={session.remoteId || 'local'}
+      inert={!!mobilePanel}
       tmuxAvailable={tmux.available} portAvailable={portAvailable} liveConnectionHint={liveConnectionHint}
       platformName={platformName} launching={launchingOpencode}
       onNewSession={() => { void handleNewSession(); }} onLaunch={() => { void handleLaunchOpencode(); }} />
   );
+  const { threadBoundaryResetNonce, renderThreadBoundaryFallback } = useThreadBoundaryRecovery(id, reload, !mobilePanel && actionBar);
 
   return (
     <PerfProfiler id="SessionPage">
@@ -782,7 +784,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
         />
         </PerfProfiler></div>}
         <div className="session-main" data-testid="session-main">
-          {(loading || loadError) && actionBar}
+          {!mobilePanel && (loading || loadError) && actionBar}
           {loading ? (
             <SkeletonLines rows={10} label="Loading conversation" testId="thread-skeleton" />
           ) : loadError ? (

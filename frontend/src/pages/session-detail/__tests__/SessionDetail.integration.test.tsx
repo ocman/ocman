@@ -44,6 +44,12 @@ afterEach(() => {
 });
 
 describe('SessionDetail — initial mount', () => {
+  it('keeps the Markdown export available when the thread renderer fails', async () => {
+    renderSessionPage({ assistantThreadCrashCount: 10, assistantThreadCrashMessage: 'Unable to render a message' });
+    expect(await screen.findByRole('button', { name: 'Reload thread' })).toBeVisible();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Session actions' }), { key: 'ArrowDown' });
+    expect(await screen.findByRole('menuitem', { name: 'Download Markdown' })).toHaveAttribute('href', expect.stringContaining('/export'));
+  });
 
   it('excludes synthetic notices when deciding whether older messages remain', async () => {
     const session = makeSession({ id: 'sess_notices' });

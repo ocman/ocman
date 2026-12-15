@@ -62,6 +62,13 @@ for (const width of [390, 1280]) test(`conversation scrolls behind the action ba
   await expect.poll(() => firstLine.evaluate((el, point) => el.contains(document.elementFromPoint(point.x, point.y)), { x, y })).toBe(true);
   expect((await bar.boundingBox())!.y).toBe(toolbar.y);
   await expect(bar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  const backdrop = await bar.getByTestId('conversation-action-buttons').evaluate(el => {
+    const style = getComputedStyle(el, '::before');
+    return { content: style.content, mask: style.maskImage, composite: style.maskComposite };
+  });
+  expect(backdrop.content).toBe('""');
+  expect(backdrop.mask).toMatch(/linear-gradient\((?:to right|90deg),.*linear-gradient\((?:to top|0deg),/);
+  expect(backdrop.composite).toContain('intersect');
   for (const button of await bar.getByRole('button').all()) {
     expect(await button.evaluate(el => getComputedStyle(el).backgroundColor)).toMatch(/^rgb\(/);
   }
