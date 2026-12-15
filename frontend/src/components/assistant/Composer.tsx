@@ -38,7 +38,7 @@ export function Composer({
   activeDurationMs, timeCreated, durationMs, sessionId, platform, draftKey: draftKeyProp, tokensPerSecond, initialAttachments, onAttachmentsChange, onAttachmentProcessing,
   tokenStats, estimatedCost, sessionTreeStats, selectedReasoning, onReasoningChange,
   disabledHint, disabledLabel, onLaunchRequest, launching, directory, newConversation,
-  worktreesSupported, worktrees, permissionControl, footerStatus, composerRef, onModelPickerRequest, target, onTargetChange,
+  worktreesSupported, worktrees, permissionControl, footerStatus, composerRef, sessionPicker, target, onTargetChange,
   remoteId, remoteName, remoteStale, onMachineChange, machineSource,
 }: ComposerProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -102,7 +102,7 @@ export function Composer({
   const [isBashMode, setIsBashMode] = useState(false);
   const { revert, runtimeRestart, agentCatalog } = usePlatformCapabilities(platform);
   const agentSelection = agentCatalog !== false;
-  const hasModels = !!(modelPicker || (models && models.length > 0) || (modelEntries && modelEntries.length > 0));
+  const hasModels = !!(sessionPicker || modelPicker || (models && models.length > 0) || (modelEntries && modelEntries.length > 0));
   const hasAgents = agentSelection && !!(agents && agents.length > 0);
   const cyclableAgents = hasAgents
     ? (agents || []).filter((a) => a.mode !== 'subagent' && !a.hidden).map((a) => a.name)
@@ -117,10 +117,7 @@ export function Composer({
     onTextChange: (text) => syncInputRef.current(text),
   });
   const { openAgentPicker, openSkillPicker, openRoutinePicker } = pickers;
-  const openPicker = pickers.openModelPicker;
-  const openModelPicker = useCallback((query = '') => {
-    if (!onModelPickerRequest?.(query)) openPicker(query);
-  }, [onModelPickerRequest, openPicker]);
+  const openModelPicker = pickers.openModelPicker;
   useImperativeHandle(composerRef, () => ({ openModelPicker, openAgentPicker, getText: () => inputRef.current?.value ?? '' }), [openModelPicker, openAgentPicker]);
 
   const clearComposerInput = useCallback(() => {
@@ -335,7 +332,7 @@ export function Composer({
           The agent is still working. Queue this message to send when it finishes.
         </InlineAlert>}
         {sendNotice === 'queueFailed' && <InlineAlert compact>Could not confirm delivery. Check the conversation and queue before retrying.</InlineAlert>}
-        {(pickers.model.open || pickers.agent.open || pickers.skill.open || pickers.routine.open || pickers.reasoning.open || pickers.help.open) && <ComposerDialogs pickers={pickers} models={models} modelEntries={modelEntries} modelPicker={modelPicker}
+        {(pickers.model.open || pickers.agent.open || pickers.skill.open || pickers.routine.open || pickers.reasoning.open || pickers.help.open) && <ComposerDialogs pickers={pickers} models={models} modelEntries={modelEntries} modelPicker={modelPicker} sessionPicker={sessionPicker}
           effectiveModel={effectiveModel} onModelChange={onModelChange} onToggleFavorite={onToggleFavorite}
           agentOptions={agentOptions} agents={agents} activeAgent={activeAgent} effectiveAgent={effectiveAgent}
           onAgentChange={onAgentChange} commands={slash.commands} reasoningOptions={reasoningOptions}

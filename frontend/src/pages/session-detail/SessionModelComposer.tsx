@@ -2,10 +2,7 @@ import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Composer } from '../../components/assistant/Composer';
 import { InlineAlert } from '../../components/InlineAlert';
-import { api, postJSON } from '../../lib/api';
-import { splitModelRef } from '../../lib/modelRef';
-import { queryClient } from '../../lib/queryClient';
-import { useConnectionSelection } from './useConnectionSelection';
+import { postJSON } from '../../lib/api';
 
 type Props = {
   sessionId: string;
@@ -21,14 +18,9 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
   const [pending, setPending] = useState(false);
   const request = useRef<{ effort: string } | null>(null);
   useEffect(() => () => { request.current = null; }, []);
-  const [requested, setRequested] = useState(false);
-  const { modelPicker, platformForModel } = useConnectionSelection(owner, platform,
-    !!composer.isRunning || !!composer.disabled, undefined, { directory, existing: true }, requested);
 
-  async function pick(ref: string) {
+  async function pick(model: string, target?: string) {
     if (request.current) return;
-    const { model, platform: prefix } = splitModelRef(ref);
-    const target = prefix || modelPicker?.view ? platformForModel(ref) : platform;
     setError('');
     if (!target) { setError('This model has no available connection.'); return; }
     if (target === platform) { composer.onModelChange?.(model); return; }
@@ -50,25 +42,11 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
     }
   }
 
-  async function toggle(provider: string, model: string, next: boolean, source?: string) {
-    const target = source ? platformForModel(`${source}:${provider}/${model}`) : platform;
-    if (!target) return;
-    try {
-      if (target === platform) await composer.onToggleFavorite?.(provider, model, next);
-      else await (next ? api.addFavorite : api.removeFavorite)(target, provider, model);
-      void queryClient.invalidateQueries({ queryKey: ['picker-favorites', owner] });
-      void queryClient.invalidateQueries({ queryKey: ['picker-catalog', owner] });
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not update favorite');
-    }
-  }
-
   return <>
     {error && <InlineAlert>{error}</InlineAlert>}
     {pending && <span role="status">Switching platform…</span>}
     <Composer {...composer} platform={platform} disabled={composer.disabled || pending}
-      onModelPickerRequest={() => { setRequested(true); return false; }}
-      modelPicker={modelPicker} onModelChange={ref => void pick(ref)} onToggleFavorite={toggle}
+      sessionPicker={{ owner, platform, directory, frozen: !!composer.isRunning || !!composer.disabled, select: pick, error: setError }}
       onReasoningChange={level => {
         if (request.current) request.current.effort = level;
         else composer.onReasoningChange?.(level);
