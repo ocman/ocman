@@ -428,3 +428,35 @@ func TestSwitchStopFailures(t *testing.T) {
 		})
 	}
 }
+
+// remaining names whatever the previous execution still runs after the stops,
+// and refuses when it cannot read the session.
+func TestRemainingNamesUnstoppedWork(t *testing.T) {
+	session := func(status db.SessionStatus, background int, tree ...db.Session) func(string) (*platforms.SessionDetail, error) {
+		return func(id string) (*platforms.SessionDetail, error) {
+			return &platforms.SessionDetail{Session: &db.Session{ID: id, Status: status, BackgroundTaskCount: background}, SessionTree: tree}, nil
+		}
+	}
+	prompt := func(string) ([]platforms.LivePrompt, error) { return []platforms.LivePrompt{{}}, nil }
+	for _, tc := range []struct {
+		name, want string
+		fake       *platformtest.Fake
+		err        bool
+	}{
+		{name: "idle", fake: &platformtest.Fake{SessionFn: session(db.StatusDone, 0)}},
+		{name: "turn", want: "the running turn", fake: &platformtest.Fake{SessionFn: session(db.StatusBusy, 0)}},
+		{name: "subagent", want: "a subagent", fake: &platformtest.Fake{SessionFn: session(db.StatusDone, 0, db.Session{ID: "child", Status: db.StatusBusy})}},
+		{name: "permission", want: "a permission prompt", fake: &platformtest.Fake{SessionFn: session(db.StatusDone, 0), ListPermissionsFn: prompt}},
+		{name: "question", want: "a question", fake: &platformtest.Fake{SessionFn: session(db.StatusDone, 0), ListQuestionsFn: prompt}},
+		{name: "unlisted background", want: "background work", fake: &platformtest.Fake{SessionFn: session(db.StatusDone, 1)}},
+		{name: "missing", err: true, fake: &platformtest.Fake{SessionFn: func(string) (*platforms.SessionDetail, error) { return &platforms.SessionDetail{}, nil }}},
+		{name: "unreadable", err: true, fake: &platformtest.Fake{SessionFn: func(string) (*platforms.SessionDetail, error) { return nil, fmt.Errorf("down") }}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := remaining(t.Context(), tc.fake, "ses_1")
+			if (err != nil) != tc.err || got != tc.want {
+				t.Fatalf("remaining = %q, %v", got, err)
+			}
+		})
+	}
+}
