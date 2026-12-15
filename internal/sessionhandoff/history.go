@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -107,6 +108,38 @@ func prompt(d *platforms.SessionDetail) string {
 	return b.String()
 }
 
+type segmentReader func(ctx context.Context, id string, limit, offset int) (*platforms.SessionDetail, error)
+
+// reader prefers the live adapter, then retained local history. Remote
+// history lives with its owner, so a missing remote has no reader.
+func (m *Module) reader(platform string) segmentReader {
+	if adapter, ok := m.Lookup(platforms.ID(platform)); ok {
+		return adapter.Session
+	}
+	if owner, _ := platforms.SplitPlatformID(platform); owner == "" && m.Retained != nil {
+		return func(ctx context.Context, id string, limit, offset int) (*platforms.SessionDetail, error) {
+			return m.Retained(ctx, platform, id, limit, offset)
+		}
+	}
+	return nil
+}
+
+// segmentPage reads n messages of a closed segment, skipping the newest skip.
+func (m *Module) segmentPage(ctx context.Context, a, s Segment, read segmentReader, activeCount, n, skip int) (*platforms.SessionDetail, error) {
+	total := activeCount + a.Start
+	if s.Binding != a.Binding {
+		head, err := read(ctx, s.Binding, 1, 0)
+		if err != nil {
+			return nil, err
+		}
+		total = head.TotalMessages
+	}
+	if total < int(s.End.Int64) {
+		return nil, platforms.ErrHistoryUnavailable
+	}
+	return read(ctx, s.Binding, n, total-int(s.End.Int64)+skip)
+}
+
 // Merge pages newest-first by segment, keeping each page chronological.
 // A resumed binding also contains earlier turns, excluded by Start.
 func (m *Module) Merge(ctx context.Context, a Segment, d *platforms.SessionDetail, limit, offset, after int) error {
@@ -142,8 +175,8 @@ func (m *Module) Merge(ctx context.Context, a Segment, d *platforms.SessionDetai
 			break
 		}
 		count := int(s.End.Int64) - s.Start
-		adapter, ok := m.Lookup(platforms.ID(s.Platform))
-		if !ok && count > 0 {
+		read := m.reader(s.Platform)
+		if read == nil && count > 0 {
 			count = 1
 		}
 		d.TotalMessages += count
@@ -155,30 +188,29 @@ func (m *Module) Merge(ctx context.Context, a Segment, d *platforms.SessionDetai
 			continue
 		}
 		n := min(count-skip, left)
-		if !ok {
+		var page *platforms.SessionDetail
+		if read != nil {
+			page, err = m.segmentPage(ctx, a, s, read, activeCount, n, skip)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if errors.Is(err, platforms.ErrHistorySyncing) {
+				return err
+			}
+			if err != nil {
+				// Earlier turns are context; the current turns stay readable.
+				d.TotalMessages -= count - 1
+				read = nil
+			}
+		}
+		if read == nil {
 			id := fmt.Sprintf("segment%d_gap", s.Seq)
 			text, _ := json.Marshal(map[string]string{"type": "text", "text": "Earlier history unavailable. Reconnect or enable " + s.Platform + " to view this segment."})
 			d.Messages = append([]db.Message{{ID: id, Data: json.RawMessage(`{"role":"assistant"}`)}}, d.Messages...)
 			d.Parts = append([]db.Part{{ID: id, MessageID: id, Data: text}}, d.Parts...)
 			left--
+			skip = 0
 			continue
-		}
-		var total int
-		if s.Binding == a.Binding {
-			total = activeCount + a.Start
-		} else {
-			head, err := adapter.Session(ctx, s.Binding, 1, 0)
-			if err != nil {
-				return err
-			}
-			total = head.TotalMessages
-		}
-		if total < int(s.End.Int64) {
-			return platforms.ErrHistoryUnavailable
-		}
-		page, err := adapter.Session(ctx, s.Binding, n, total-int(s.End.Int64)+skip)
-		if err != nil {
-			return err
 		}
 		// Native message IDs need only be unique within one execution.
 		markDelivery(page, s, n+skip == count)

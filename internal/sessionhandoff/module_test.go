@@ -242,3 +242,54 @@ func TestEnrichRequiresContent(t *testing.T) {
 		t.Errorf("delivered context reattached: %q %v", got, ok)
 	}
 }
+
+type brokenFake struct{ *platformtest.Fake }
+
+func (brokenFake) Session(context.Context, string, int, int) (*platforms.SessionDetail, error) {
+	return nil, platforms.ErrPlatformUnreachable
+}
+
+// Earlier segments are retained history: a disabled local platform still reads
+// from the store, and an unreadable segment becomes a gap, not a failed page.
+func TestMergeReadsRetainedHistoryAndGapsFailures(t *testing.T) {
+	const root = "ocm_00000000-0000-4000-8000-000000000001"
+	const broken = "ocm_00000000-0000-4000-8000-000000000002"
+	const live = "ocm_00000000-0000-4000-8000-000000000003"
+	ctx := t.Context()
+	store, err := state.Open(statetest.Path(t), Schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	current := &historyFake{texts: []string{"now"}}
+	adapters := map[platforms.ID]platforms.Platform{"broken": brokenFake{&platformtest.Fake{}}, "live": current}
+	retained := &historyFake{texts: []string{"first", "second"}}
+	m := &Module{Deps: Deps{Store: store, Lookup: func(id platforms.ID) (platforms.Platform, bool) { p, ok := adapters[id]; return p, ok },
+		Retained: func(ctx context.Context, platform, id string, limit, offset int) (*platforms.SessionDetail, error) {
+			if platform != "disabled" || id != root {
+				t.Fatalf("retained read %s %s", platform, id)
+			}
+			return retained.Session(ctx, id, limit, offset)
+		}}}
+	if err := m.commit(ctx, Segment{Root: root, Binding: root, Platform: "disabled"}, Segment{Binding: broken, Platform: "broken"}, 2); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := m.Active(ctx, root)
+	if err := m.commit(ctx, a, Segment{Binding: live, Platform: "live"}, 3); err != nil {
+		t.Fatal(err)
+	}
+	a, _ = m.Active(ctx, root)
+	d, _ := current.Session(ctx, live, 10, 0)
+	if err := m.Merge(ctx, a, d, 10, 0, -1); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, p := range d.Parts {
+		var part struct{ Text string }
+		_ = json.Unmarshal(p.Data, &part)
+		got = append(got, part.Text)
+	}
+	if len(got) != 4 || got[0] != "first" || got[1] != "second" || !strings.Contains(got[2], "unavailable") || got[3] != "now" || d.TotalMessages != 4 {
+		t.Fatalf("merged %q total %d", got, d.TotalMessages)
+	}
+}

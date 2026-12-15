@@ -62,8 +62,8 @@ func finalizeModules(mods []module.Module) {
 func (s *Server) snoozeModule() *snooze.Module {
 	return snooze.NewModule(snooze.Deps{
 		Store:     s.stateDB,
-		Validate:  s.validateStateRequest,
-		Broadcast: s.broadcastGlobalEvent,
+		Validate:  s.validateSnooze,
+		Broadcast: s.broadcastSnooze,
 	})
 }
 

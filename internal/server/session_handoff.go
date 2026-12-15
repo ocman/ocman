@@ -2,18 +2,26 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 
+	"github.com/ocman/ocman/internal/conversationread"
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/projectsmod"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/sessionhandoff"
+	"github.com/ocman/ocman/internal/state"
+	"github.com/ocman/ocman/internal/statev2"
 )
 
-func (s *Server) pinBinding(w http.ResponseWriter, r *http.Request, id, hint string) (string, sessionhandoff.Segment, bool) {
+// stateTarget resolves the state platform for a seen, pin, archive or snooze
+// write. A switched conversation's flags live under its original platform and
+// public ID, which survive every switch.
+func (s *Server) stateTarget(w http.ResponseWriter, r *http.Request, id, hint string) (string, sessionhandoff.Segment, bool) {
 	a, err := s.handoffModule().Active(r.Context(), id)
 	if err != nil {
-		httpx.ServerError(w, "reading pin binding", err)
+		httpx.ServerError(w, "reading conversation binding", err)
 		return "", a, false
 	}
 	if a.Root == "" {
@@ -26,10 +34,69 @@ func (s *Server) pinBinding(w http.ResponseWriter, r *http.Request, id, hint str
 	}
 	original, err := s.handoffModule().Original(r.Context(), a.Root)
 	if err != nil {
-		httpx.ServerError(w, "reading pin identity", err)
+		httpx.ServerError(w, "reading conversation identity", err)
 		return "", a, false
 	}
 	return s.sessionStatePlatform(original), a, true
+}
+
+// conversationStateKeys maps each switched conversation's public ID and active
+// binding to the key its user state is stored under.
+func (s *Server) conversationStateKeys(ctx context.Context) (map[string]state.Key, error) {
+	bindings, err := s.handoffModule().Sidebar(ctx)
+	if err != nil || len(bindings) == 0 {
+		return nil, err
+	}
+	keys := make(map[string]state.Key, 2*len(bindings))
+	for _, b := range bindings {
+		key := state.Key{Platform: s.sessionStatePlatform(b.Original), SessionID: b.Root}
+		keys[b.Root], keys[b.Binding] = key, key
+	}
+	return keys, nil
+}
+
+// stateKeyFor is the single-session form of conversationStateKeys.
+func (s *Server) stateKeyFor(ctx context.Context, platform, id string) (state.Key, error) {
+	key := state.Key{Platform: s.sessionStatePlatform(platform), SessionID: id}
+	a, err := s.handoffModule().Active(ctx, id)
+	if err != nil || a.Root == "" {
+		return key, err
+	}
+	original, err := s.handoffModule().Original(ctx, a.Root)
+	return state.Key{Platform: s.sessionStatePlatform(original), SessionID: a.Root}, err
+}
+
+// stateEventTarget names the execution that carries a switched conversation's
+// state events. Events naming the public ID could come from its retired first
+// execution and are not published.
+func (s *Server) stateEventTarget(platform, id string) (string, string) {
+	if a, err := s.handoffModule().Active(s.lifetime(), id); err == nil && a.Root == id {
+		return a.Platform, a.Binding
+	}
+	return platform, id
+}
+
+// validateSnooze stores a switched conversation's snooze under its durable key.
+func (s *Server) validateSnooze(w http.ResponseWriter, r *http.Request, id, hint string) (string, bool) {
+	platform, a, ok := s.stateTarget(w, r, id, hint)
+	if ok && a.Root != "" && a.Root != id {
+		http.Error(w, "session not found", http.StatusNotFound)
+		return "", false
+	}
+	return platform, ok
+}
+
+// broadcastSnooze sends a switched conversation's snooze events through its
+// active execution, like the other state events.
+func (s *Server) broadcastSnooze(event string, data []byte) {
+	var fields map[string]any
+	if json.Unmarshal(data, &fields) == nil {
+		platform, _ := fields["platform"].(string)
+		id, _ := fields["sessionID"].(string)
+		fields["platform"], fields["sessionID"] = s.stateEventTarget(platform, id)
+		data, _ = json.Marshal(fields)
+	}
+	s.broadcastGlobalEvent(event, data)
 }
 
 func (s *Server) checkConversationOwner(hint, active string) error {
@@ -57,6 +124,38 @@ func (s sessionMCPService) readBinding(ctx context.Context, platform, id string)
 	return a, a.Platform, a.Binding, s.server.checkConversationOwner(platform, a.Platform)
 }
 
+// retainedSegment reads an earlier local segment from state_conv.db after its
+// platform was disabled or removed; history import already copied it there.
+func (s *Server) retainedSegment(ctx context.Context, platform, id string, limit, offset int) (*platforms.SessionDetail, error) {
+	if s.historyAnalytics == nil || s.historyAnalytics.Store == nil {
+		return nil, platforms.ErrHistoryUnavailable
+	}
+	catalogue, err := sessioncatalog.New(s.stateDB)
+	if err != nil {
+		return nil, err
+	}
+	row, err := catalogue.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if row.OwnerID != s.historyOwner || row.Purged {
+		return nil, platforms.ErrNotFound
+	}
+	store := s.historyAnalytics.Store
+	instance, err := store.FindInstance(ctx, s.historyOwner, row.Platform, row.SourceKey)
+	if err != nil {
+		return nil, err
+	}
+	page, err := store.ReadConversation(ctx, statev2.Key{InstanceID: instance.ID, SessionID: id}, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	if !statev2.ReadableConversationFormat(page.Session.ReadFormat) {
+		return nil, platforms.ErrHistoryUnavailable
+	}
+	return conversationread.Convert(page, &platforms.ConversationHead{}, platform)
+}
+
 func (s *Server) sessionPermissionDefaults(ctx context.Context, dir, owner string) ([]platforms.PermissionRule, error) {
 	defaults, err := projectsmod.LoadDefaults(ctx, s.stateDB, dir, owner)
 	if err != nil || defaults == nil {
@@ -69,7 +168,8 @@ func (s *Server) handoffModule() *sessionhandoff.Module {
 	return s.sessionHandoff.get(func() *sessionhandoff.Module {
 		return &sessionhandoff.Module{Deps: sessionhandoff.Deps{
 			Store: s.stateDB, Lookup: func(id platforms.ID) (platforms.Platform, bool) { return s.registry.Get(id) },
-			Queued: s.queueModule().Held,
+			Retained: s.retainedSegment,
+			Queued:   s.queueModule().Held,
 			Create: func(w http.ResponseWriter, r *http.Request, p string, req platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
 				_, port, ok := s.ensureProjectForCreate(w, r, p, req.Directory)
 				if !ok {

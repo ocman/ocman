@@ -59,6 +59,21 @@ func applyRemoteSidebarFlags(rows []db.Session, flags state.SidebarFlags, durabl
 	}
 }
 
+// applyConversationFlags replaces a switched conversation's execution flags
+// with those stored under its durable key.
+func applyConversationFlags(rows []db.Session, keys map[string]state.Key, flags state.SidebarFlags) {
+	for i := range rows {
+		key, ok := keys[rows[i].ID]
+		if !ok {
+			continue
+		}
+		id := rows[i].ID
+		rows[i].ID = key.SessionID
+		applyRemoteSidebarFlags(rows[i:i+1], flags, key.Platform)
+		rows[i].ID = id
+	}
+}
+
 func (s *Server) enrichSidebarCreators(ctx context.Context, rows []db.Session) error {
 	if s.stateDB == nil || len(rows) == 0 {
 		return nil

@@ -628,6 +628,11 @@ flowchart LR
   platforms on the same machine between turns. The original Ocman ID stays in the URL. Each execution keeps its own
   immutable owner catalogue entry. The hub stores segment boundaries and the
   active entry in `session_segment` and projects a single sidebar row.
+  Seen, pin, archive and snooze state is stored under the original platform and
+  the Ocman ID, so it survives every switch.
+- Earlier segments read from the retained `state_conv.db` copy, also after
+  their local platform is disabled. A segment that cannot be read, such as one
+  on a disconnected remote, shows as a gap instead of failing the conversation.
 - `internal/sessionhandoff` reads up to 100 recent messages, quoting up to
   32 KB of visible user and assistant text on the next direct prompt. Returning
   to a previous platform includes the segments since its last confirmed delivery.

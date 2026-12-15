@@ -2,16 +2,19 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/owned"
 	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/sessionhandoff"
+	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/state/statetest"
 	"github.com/ocman/ocman/internal/statev2/statev2test"
 )
@@ -199,5 +202,120 @@ func TestSwitchedConversationSendCarriesContextOnce(t *testing.T) {
 	}
 	if srv.streamExecutionCurrent(sessionhandoff.WithSegment(t.Context(), sessionhandoff.Segment{Root: root, Binding: root})) {
 		t.Fatal("retired execution reported current")
+	}
+}
+
+// A segment whose platform was disabled still reads from state_conv.db.
+func TestRetainedSegmentReadsStoredHistory(t *testing.T) {
+	core := statetest.Open(t, ModuleSchemas()...)
+	cat, err := sessioncatalog.New(core)
+	if err != nil {
+		t.Fatal(err)
+	}
+	native := &canonicalMetadataNative{fakePlatform: &fakePlatform{PlatformID: "opencode", SessionList: []db.Session{{ID: "native", Directory: "/repo"}}}}
+	history := statev2test.Open(t)
+	adapter, err := owned.New(t.Context(), native, cat, history, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := platforms.NewRegistry()
+	reg.Register(adapter)
+	if err := reg.EnableCanonicalSessions(); err != nil {
+		t.Fatal(err)
+	}
+	s := New(nil, core, "127.0.0.1:0", reg, nil).WithConversationHistory(history, "owner")
+	ingestHistory(t, s, history, 1)
+	row, err := cat.FindBinding(t.Context(), sessioncatalog.Binding{OwnerID: "owner", Platform: "opencode", SourceKey: "source", NativeID: "native"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.handoffModule().Retained == nil {
+		t.Fatal("retained history not wired")
+	}
+	d, err := s.retainedSegment(t.Context(), "cnx_disabled", row.ID, 10, 0)
+	if err != nil || d.Session.ID != row.ID || d.Session.Platform != "cnx_disabled" || d.ConversationSource != "statev2" {
+		t.Fatalf("retained read: %+v %v", d, err)
+	}
+	if _, err := s.retainedSegment(t.Context(), "cnx_disabled", "ocm_00000000-0000-4000-8000-000000000009", 10, 0); err == nil {
+		t.Fatal("unknown session read")
+	}
+	s.historyOwner = "other"
+	if _, err := s.retainedSegment(t.Context(), "cnx_disabled", row.ID, 10, 0); err == nil {
+		t.Fatal("another owner's history read")
+	}
+}
+
+// Seen, archive and snooze follow the conversation across switches: they are
+// stored under its original platform and public ID, like pins.
+func TestSwitchedConversationStateFlags(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	root, binding := "ocm_00000000-0000-4000-8000-000000000001", "ocm_00000000-0000-4000-8000-000000000002"
+	p := &compactTestPlatform{fakePlatform: &fakePlatform{PlatformID: "test"}, rows: []db.Session{{ID: root, Platform: "old", TimeUpdated: 1}, {ID: binding, Platform: "test", TimeUpdated: 1}}}
+	reg.Register(p)
+	if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'old',0,1),(?,1,?,'test',0,NULL)`, root, root, root, binding); err != nil {
+		t.Fatal(err)
+	}
+	sub, unsubscribe := s.broadcastHub.subscribe()
+	defer unsubscribe()
+	events := func() string {
+		var got []string
+		for {
+			select {
+			case ev := <-sub.ch:
+				if strings.Contains(string(ev.data), root) {
+					got = append(got, ev.event+" "+string(ev.data))
+				}
+			case <-time.After(50 * time.Millisecond):
+				return strings.Join(got, "\n")
+			}
+		}
+	}
+	post := func(handler http.HandlerFunc, body string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		handler(w, httptest.NewRequest(http.MethodPost, "/api/session/snooze", strings.NewReader(body)))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body.String())
+		}
+	}
+	post(s.handleSeenSession, `{"platform":"test","sessionId":"`+root+`","timeUpdated":1}`)
+	if got := events(); !strings.Contains(got, "ocman.session.seen") {
+		t.Errorf("seen event lost: %s", got)
+	}
+	rows, err := s.sidebarSessionRows(t.Context(), platforms.SidebarQuery{Limit: 10}, true)
+	if err != nil || len(rows) != 1 || !rows[0].Seen {
+		t.Fatalf("seen lost: %+v %v", rows, err)
+	}
+	mux := http.NewServeMux()
+	s.snoozeModule().Routes(moduleRouter{s: s, mux: mux})
+	until := time.Now().Add(time.Hour).UnixMilli()
+	post(mux.ServeHTTP, fmt.Sprintf(`{"platform":"test","sessionId":"%s","until":%d}`, root, until))
+	if got := events(); !strings.Contains(got, fmt.Sprint(until)) {
+		t.Errorf("snooze event lost: %s", got)
+	}
+	rows, err = s.sidebarSessionRows(t.Context(), platforms.SidebarQuery{Limit: 10}, true)
+	if err != nil || len(rows) != 1 || rows[0].SnoozedUntil != until {
+		t.Fatalf("snooze lost: %+v %v", rows, err)
+	}
+	post(s.handleArchiveSession, `{"platform":"test","sessionId":"`+root+`","timeUpdated":1,"archived":true}`)
+	if got := events(); !strings.Contains(got, `"archived":true`) {
+		t.Errorf("archive event lost: %s", got)
+	}
+	rows, err = s.sidebarSessionRows(t.Context(), platforms.SidebarQuery{Limit: 10}, true)
+	if err != nil || len(rows) != 1 || !rows[0].Archived || rows[0].SnoozedUntil != 0 {
+		t.Fatalf("archive lost: %+v %v", rows, err)
+	}
+	archived, err := s.stateDB.ArchivedSessions(t.Context())
+	if _, ok := archived[state.Key{Platform: "old", SessionID: root}]; err != nil || !ok {
+		t.Fatalf("archive key: %v %v", archived, err)
+	}
+	// Full session lists overlay state after projection.
+	list := []db.Session{{ID: root, Platform: "test", TimeUpdated: 1}}
+	if err := s.applySessionState(t.Context(), list); err != nil || !list[0].Archived || list[0].SeenTimeUpdated != 1 {
+		t.Fatalf("list state: %+v %v", list[0], err)
+	}
+	single := db.Session{ID: root, Platform: "test", TimeUpdated: 1}
+	if err := s.applySingleSessionState(t.Context(), &single); err != nil || !single.Archived {
+		t.Fatalf("single state: %+v %v", single, err)
 	}
 }

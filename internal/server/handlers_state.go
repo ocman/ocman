@@ -69,17 +69,21 @@ func (s *Server) handleSeenSession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "timeUpdated is required", http.StatusBadRequest)
 		return
 	}
-	platform, ok := s.validateStateRequest(w, r, req.SessionID, req.Platform)
+	platform, a, ok := s.stateTarget(w, r, req.SessionID, req.Platform)
 	if !ok {
 		return
+	}
+	if a.Root != "" {
+		req.SessionID = a.Root
 	}
 
 	if err := s.stateDB.MarkSessionSeen(r.Context(), platform, req.SessionID, req.SessionTimeUpdated, req.Interrupted); err != nil {
 		httpx.ServerError(w, "updating seen session state", err)
 		return
 	}
-	s.broadcastSidebarChanged(platform, req.SessionID)
-	payload, _ := json.Marshal(map[string]string{"sessionID": req.SessionID, "platform": platform})
+	eventPlatform, eventID := s.stateEventTarget(platform, req.SessionID)
+	s.broadcastSidebarChanged(eventPlatform, eventID)
+	payload, _ := json.Marshal(map[string]string{"sessionID": eventID, "platform": eventPlatform})
 	s.broadcastGlobalEvent("ocman.session.seen", payload)
 
 	httpx.WriteJSON(w, map[string]bool{"ok": true})
@@ -99,9 +103,12 @@ func (s *Server) handleArchiveSession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "timeUpdated is required", http.StatusBadRequest)
 		return
 	}
-	platform, ok := s.validateStateRequest(w, r, req.SessionID, req.Platform)
+	platform, a, ok := s.stateTarget(w, r, req.SessionID, req.Platform)
 	if !ok {
 		return
+	}
+	if a.Root != "" {
+		req.SessionID = a.Root
 	}
 
 	if err := s.setSessionArchived(r.Context(), platform, req.SessionID, req.SessionTimeUpdated, req.Archived); err != nil {
@@ -117,7 +124,11 @@ func (s *Server) handleArchiveSession(w http.ResponseWriter, r *http.Request) {
 // pending deferred archive, in the same step as the write so a deferred
 // archive claimed concurrently cannot land after it.
 func (s *Server) setSessionArchived(ctx context.Context, platform, sessionID string, timeUpdated int64, archived bool) error {
-	platform = s.sessionStatePlatform(platform)
+	key, err := s.stateKeyFor(ctx, platform, sessionID)
+	if err != nil {
+		return err
+	}
+	platform, sessionID = key.Platform, key.SessionID
 	unlock := s.deferredArchives.lock()
 	defer unlock()
 	s.deferredArchives.cancelLocked(platform, sessionID)
@@ -160,8 +171,9 @@ func (s *Server) writeSessionArchived(ctx context.Context, platform, sessionID s
 		return err
 	}
 
+	eventPlatform, eventID := s.stateEventTarget(platform, sessionID)
 	payload, _ := json.Marshal(map[string]any{
-		"sessionID": sessionID, "platform": platform,
+		"sessionID": eventID, "platform": eventPlatform,
 		"patch": map[string]any{"archived": archived, "snoozedUntil": 0},
 	})
 	s.broadcastGlobalEvent("ocman.session.changed", payload)
@@ -177,7 +189,7 @@ func (s *Server) handlePinSession(w http.ResponseWriter, r *http.Request) {
 	if !httpx.ReadJSON(w, r, httpx.MaxRequestBody, &req) {
 		return
 	}
-	platform, a, ok := s.pinBinding(w, r, req.SessionID, req.Platform)
+	platform, a, ok := s.stateTarget(w, r, req.SessionID, req.Platform)
 	if !ok {
 		return
 	}
@@ -194,12 +206,7 @@ func (s *Server) handlePinSession(w http.ResponseWriter, r *http.Request) {
 		httpx.ServerError(w, "updating pinned session state", err)
 		return
 	}
-	if a.Root != "" {
-		s.sessionSnapshots.invalidateSoon()
-		s.broadcastSessionPatch(a.Platform, a.Binding, nil)
-	} else {
-		s.broadcastSidebarChanged(platform, req.SessionID)
-	}
+	s.broadcastSidebarChanged(s.stateEventTarget(platform, req.SessionID))
 	httpx.WriteJSON(w, map[string]bool{"ok": true})
 }
 
@@ -221,7 +228,10 @@ func (s *Server) applySingleSessionState(ctx context.Context, session *db.Sessio
 	if err != nil {
 		return err
 	}
-	key := state.Key{Platform: s.sessionStatePlatform(session.Platform), SessionID: session.ID}
+	key, err := s.stateKeyFor(ctx, session.Platform, session.ID)
+	if err != nil {
+		return err
+	}
 	projKey := projectsmod.ArchiveKey(session.RemoteID, session.Directory)
 	st, err := s.stateDB.SessionStateFor(ctx, key.Platform, key.SessionID, projKey)
 	if err != nil {
@@ -326,6 +336,10 @@ func (s *Server) applySessionStateWithWrites(ctx context.Context, sessions []db.
 	if err != nil {
 		return err
 	}
+	conversations, err := s.conversationStateKeys(ctx)
+	if err != nil {
+		return err
+	}
 	if err := s.sessions.WaitForRoutineCreation(ctx); err != nil {
 		return err
 	}
@@ -350,6 +364,9 @@ func (s *Server) applySessionStateWithWrites(ctx context.Context, sessions []db.
 		}
 
 		key := state.Key{Platform: s.sessionStatePlatform(sessions[i].Platform), SessionID: sessions[i].ID}
+		if conversation, ok := conversations[key.SessionID]; ok {
+			key = conversation
+		}
 
 		seenState, ok := seen[key]
 		seenAtUpdate := seenState.TimeUpdated
@@ -434,8 +451,15 @@ func (s *Server) applyNotifySessionState(ctx context.Context, sessions []db.Sess
 	if err != nil {
 		return err
 	}
+	conversations, err := s.conversationStateKeys(ctx)
+	if err != nil {
+		return err
+	}
 	for i := range sessions {
 		key := state.Key{Platform: s.sessionStatePlatform(sessions[i].Platform), SessionID: sessions[i].ID}
+		if conversation, ok := conversations[key.SessionID]; ok {
+			key = conversation
+		}
 
 		if seenState, ok := seen[key]; ok {
 			seenAtUpdate := seenState.TimeUpdated

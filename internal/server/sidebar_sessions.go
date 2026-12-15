@@ -50,16 +50,20 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	adapters := s.registry.Platforms()
+	conversations, err := s.conversationStateKeys(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var remoteFlags state.SidebarFlags
 	if s.stateDB != nil {
+		load := len(conversations) > 0
 		for _, a := range adapters {
-			if !isLocalAdapter(a) {
-				var err error
-				remoteFlags, err = s.stateDB.SidebarFlags(ctx)
-				if err != nil {
-					return nil, err
-				}
-				break
+			load = load || !isLocalAdapter(a)
+		}
+		if load {
+			remoteFlags, err = s.stateDB.SidebarFlags(ctx)
+			if err != nil {
+				return nil, err
 			}
 		}
 	}
@@ -99,21 +103,14 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 		return nil, err
 	}
 	retired := map[string]int{}
-	pinTimes := map[string]int64{}
 	include := map[string][]string{}
-	if len(bindings) > 0 {
-		pins, err := s.stateDB.PinnedSessions(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for _, b := range bindings {
-			owner, _ := platforms.SplitPlatformID(b.Platform)
-			retired[owner] += b.Retired
-			at := pins[state.Key{Platform: s.sessionStatePlatform(b.Original), SessionID: b.Root}]
-			if at != 0 {
-				include[b.Platform] = append(include[b.Platform], b.Binding)
-				pinTimes[b.Binding] = at
-			}
+	for _, b := range bindings {
+		owner, _ := platforms.SplitPlatformID(b.Platform)
+		retired[owner] += b.Retired
+		// Owners only know the execution; fetch pinned and snoozed conversations.
+		key := conversations[b.Binding]
+		if remoteFlags.Pinned[key] != 0 || remoteFlags.Snoozed[key] > 0 {
+			include[b.Platform] = append(include[b.Platform], b.Binding)
 		}
 	}
 	all := []db.Session{}
@@ -178,6 +175,7 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 		for i := range rows {
 			s.registry.RememberSessions(platforms.ID(rows[i].Platform), rows[i:i+1])
 		}
+		applyConversationFlags(rows, conversations, remoteFlags)
 		all = append(all, rows...)
 	}
 	wg.Wait()
@@ -200,10 +198,11 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 		if !isLocalAdapter(adapters[i]) && s.stateDB != nil {
 			applyRemoteSidebarFlags(rows, remoteFlags, s.sessionStatePlatform(string(key)))
 		}
+		applyConversationFlags(rows, conversations, remoteFlags)
 		if q.Since > 0 {
 			kept := rows[:0]
 			for _, row := range rows {
-				if !row.Archived || row.TimeUpdated >= q.Since || row.Status == db.StatusBusy || row.Pinned || pinTimes[row.ID] != 0 || row.SnoozedUntil > 0 || row.PendingPermission || row.PendingQuestion {
+				if !row.Archived || row.TimeUpdated >= q.Since || row.Status == db.StatusBusy || row.Pinned || row.SnoozedUntil > 0 || row.PendingPermission || row.PendingQuestion {
 					kept = append(kept, row)
 				}
 			}
@@ -221,12 +220,6 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 	}
 	if err := s.holdArchivedSetup(ctx, all); err != nil {
 		return nil, err
-	}
-	for i := range all {
-		if at := pinTimes[all[i].ID]; at != 0 {
-			all[i].Pinned = true
-			all[i].PinnedAt = at
-		}
 	}
 	all, projectErr := s.handoffModule().Project(ctx, all)
 	if projectErr != nil {

@@ -16,8 +16,11 @@ import (
 type Deps struct {
 	Store  *state.DB
 	Lookup func(platforms.ID) (platforms.Platform, bool)
-	Queued func(context.Context, string, string) (bool, error)
-	Create func(http.ResponseWriter, *http.Request, string, platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error)
+	// Retained reads a local segment from stored history when its platform is
+	// no longer registered.
+	Retained func(ctx context.Context, platform, id string, limit, offset int) (*platforms.SessionDetail, error)
+	Queued   func(context.Context, string, string) (bool, error)
+	Create   func(http.ResponseWriter, *http.Request, string, platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error)
 }
 
 func (*Module) Name() string { return "sessionhandoff" }
