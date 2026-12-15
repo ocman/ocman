@@ -30,7 +30,7 @@ export type { ComposerHandle } from './composerTypes';
 const ComposerDialogs = lazyComponent(() => import('./ComposerDialogs').then(m => m.ComposerDialogs), 'Loading picker…', 'composer-picker');
 
 export function Composer({
-  onSend, onRetryChange, onCommand, onShell, shellExec, queuedShellCommand,
+  onSend, onRetryChange, queueUnavailable, onCommand, onShell, shellExec, queuedShellCommand,
   onCancelQueuedShell, queuedMessages, onRemoveQueuedMessage, onMoveQueuedMessage,
   onAbort, isRunning, disabled, models, modelEntries, modelPicker,
   selectedModel, onModelChange, onToggleFavorite, onRefreshModels, activeAgent,
@@ -45,7 +45,7 @@ export function Composer({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [sending, setSending] = useState(false);
-  const [sendNotice, setSendNotice] = useState<'busy' | 'queueFailed' | null>(null);
+  const [sendNotice, setSendNotice] = useState<'busy' | 'queueFailed' | 'queueUnavailable' | null>(null);
   const [hasText, setHasText] = useState(false);
   const [commandDraft, setCommandDraft] = useState(false);
   const [switchingMachine, setSwitchingMachine] = useState(false);
@@ -236,6 +236,8 @@ export function Composer({
       void runSubmit(() => onCommand(route.command, route.args));
     } else if (route.kind === 'shell' && onShell) {
       void runSubmit(() => onShell(route.command));
+    } else if (queue && queueUnavailable) {
+      setSendNotice('queueUnavailable');
     } else {
       const text = route.kind === 'send' ? route.text : route.kind === 'noop' ? '' : raw.trim();
       void runSubmit(() => onSend?.(withFileReferences(text), images.length > 0 ? images : undefined, queue,
@@ -331,6 +333,7 @@ export function Composer({
         {sendNotice === 'busy' && <InlineAlert compact tone="warning" retryLabel="Queue message" retrying={uiDisabled} onRetry={() => submit(true)}>
           The agent is still working. Queue this message to send when it finishes.
         </InlineAlert>}
+        {sendNotice === 'queueUnavailable' && queueUnavailable && <InlineAlert compact tone="warning">{queueUnavailable}</InlineAlert>}
         {sendNotice === 'queueFailed' && <InlineAlert compact>Could not confirm delivery. Check the conversation and queue before retrying.</InlineAlert>}
         {(pickers.model.open || pickers.agent.open || pickers.skill.open || pickers.routine.open || pickers.reasoning.open || pickers.help.open) && <ComposerDialogs pickers={pickers} models={models} modelEntries={modelEntries} modelPicker={modelPicker} sessionPicker={sessionPicker}
           effectiveModel={effectiveModel} onModelChange={onModelChange} onToggleFavorite={onToggleFavorite}

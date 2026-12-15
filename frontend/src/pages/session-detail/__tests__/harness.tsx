@@ -159,6 +159,7 @@ const mockState: {
   sessionChanges?: SessionChanges;
   tmuxAvailable: boolean;
   realAssistantThread: boolean;
+  platforms?: { id: string; displayName: string }[];
 } = {
   caps: fullCaps(),
   apiStub: makeApiStub(),
@@ -229,15 +230,14 @@ vi.mock('../../../lib/api', async () => {
   };
 });
 
+function platformEntries() {
+  return (mockState.platforms ?? [{ id: 'opencode', displayName: 'OpenCode' }])
+    .map(platform => ({ ...platform, available: true, capabilities: mockState.caps }));
+}
+
 vi.mock('../../../lib/useCapabilities', () => ({
-  useCapabilities: () => ({
-    platforms: [{
-      id: 'opencode',
-      displayName: 'OpenCode',
-      available: true,
-      capabilities: mockState.caps,
-    }],
-  }),
+  useCapabilities: () => ({ platforms: platformEntries() }),
+  useMachinePlatforms: () => platformEntries(),
   usePlatformCapabilities: () => mockState.caps,
   usePlatformName: () => 'OpenCode',
   useMultiPlatform: () => false,
@@ -427,6 +427,8 @@ export interface RenderOptions {
   /** Report tmux as available so the real terminal dock renders. */
   tmuxAvailable?: boolean;
   realAssistantThread?: boolean;
+  /** Platforms the capabilities report; defaults to OpenCode alone. */
+  platforms?: { id: string; displayName: string }[];
   /** Override apiStore actions individually. */
   storeOverrides?: Record<string, unknown>;
   /** Override module-level api.* functions (e.g. `session`). The
@@ -483,6 +485,7 @@ export function renderSessionPage(opts: RenderOptions = {}): RenderHandle {
   mockState.sessionChanges = opts.sessionChanges;
   mockState.tmuxAvailable = opts.tmuxAvailable ?? false;
   mockState.realAssistantThread = opts.realAssistantThread ?? false;
+  mockState.platforms = opts.platforms;
 
   const detail =
     opts.detail ?? makeSessionDetail(makeSession({ id: opts.sessionId ?? 'sess_1' }));

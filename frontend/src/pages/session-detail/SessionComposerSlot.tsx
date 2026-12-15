@@ -66,7 +66,7 @@ export function SessionComposerSlot({
       {props ? (
         <>
           <FirstSubmissionNotice sessionId={sessionId} />
-          {/* Keyed by conversation: a failed switching send keeps its draft, attachments and error across the platform change. */}
+          {/* Platform-keyed page boundaries still remount this; SessionModelComposer hands a failed switching send's retry to the next mount. */}
           {switchable ? <SessionModelComposer key={sessionId} sessionId={sessionId} platform={platformId}
             directory={directory} owner={remoteId || 'local'} composer={props} /> : <Composer {...props} />}
         </>

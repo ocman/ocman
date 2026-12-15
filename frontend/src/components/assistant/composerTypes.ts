@@ -15,6 +15,8 @@ export interface ComposerProps {
   /** Ctrl/Cmd+Enter holds the prompt for the next idle edge. */
   onSend?: (text: string, images?: AttachedImage[], queue?: boolean, files?: File[]) => void | Promise<void>;
   onRetryChange?: (delaySeconds: number | null) => void;
+  /** Why Ctrl/Cmd+Enter cannot queue right now; set, it keeps the draft and shows this instead of sending. */
+  queueUnavailable?: string;
   onCommand?: (command: string, args: string) => void | Promise<void>;
   /** Shell commands arrive with the leading ! removed. */
   onShell?: (command: string) => void | Promise<void>;
@@ -31,6 +33,7 @@ export interface ComposerProps {
   /** Short reason shown in the toolbar while disabled. */
   disabledLabel?: string;
   initialAttachments?: { images: AttachedImage[]; files: AttachedFileRef[]; pending?: number };
+  /** With onAttachmentProcessing, owns the attachments; alone, observes the composer's own. */
   onAttachmentsChange?: (payload: { images: AttachedImage[]; files: AttachedFileRef[] }) => void;
   onAttachmentProcessing?: () => (batch: { images: AttachedImage[]; files: AttachedFileRef[] }) => void;
   models?: string[];

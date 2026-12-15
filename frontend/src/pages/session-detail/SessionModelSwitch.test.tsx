@@ -2,7 +2,7 @@
 import { createRef } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import type { ComposerHandle } from '../../components/assistant/Composer';
 import { SessionComposerSlot } from './SessionComposerSlot';
 
@@ -19,7 +19,13 @@ beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal('fetch', fetchMock); loc
 afterEach(() => { vi.unstubAllGlobals(); });
 
 function Location() {
-  return <output data-testid="search">{useLocation().search}</output>;
+  const location = useLocation();
+  return <><output data-testid="path">{location.pathname}</output><output data-testid="search">{location.search}</output></>;
+}
+
+function Leave() {
+  const navigate = useNavigate();
+  return <button type="button" onClick={() => navigate('/')}>Leave</button>;
 }
 
 function setup() {
@@ -27,10 +33,14 @@ function setup() {
   const ref = createRef<ComposerHandle>();
   const callbacks = { pick: vi.fn(), agent: vi.fn(), reasoning: vi.fn(), onSend: vi.fn(async () => {}) };
   render(<MemoryRouter initialEntries={['/session/ocm_example?platform=first']}>
-    <SessionComposerSlot sessionId="ocm_example" platformId="first" directory="/repo" firstUnreadMessageId={null} onJumpToUnread={vi.fn()}
-      composer={{ composerRef: ref, sessionId: 'ocm_example', models: ['p/source'], isRunning: false, onModelChange: callbacks.pick,
-        onAgentChange: callbacks.agent, onReasoningChange: callbacks.reasoning, onSend: callbacks.onSend }} />
+    <Routes>
+      <Route path="/" element={<p>Session list</p>} />
+      <Route path="/session/:id" element={<SessionComposerSlot sessionId="ocm_example" platformId="first" directory="/repo" firstUnreadMessageId={null} onJumpToUnread={vi.fn()}
+        composer={{ composerRef: ref, sessionId: 'ocm_example', models: ['p/source'], isRunning: false, onModelChange: callbacks.pick,
+          onAgentChange: callbacks.agent, onReasoningChange: callbacks.reasoning, onSend: callbacks.onSend }} />} />
+    </Routes>
     <Location />
+    <Leave />
   </MemoryRouter>);
   const open = (query = '') => act(() => ref.current!.openModelPicker(query));
   async function choose(tab = /second/i, model = 'Destination') {
@@ -155,13 +165,48 @@ it('clears the target when a model of the current platform is picked', async () 
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-it('sends a queue shortcut as a normal switching send', async () => {
-  const { choose } = setup();
+it('refuses a queue shortcut while a switch is pending and keeps the draft', async () => {
+  const { choose, onSend: plainSend } = setup();
   await choose();
-  fetchMock.mockResolvedValueOnce(noContent());
   const input = screen.getByRole('textbox');
   fireEvent.input(input, { target: { value: 'carry on' } });
   fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+  expect(await screen.findByText(/Queueing isn't available while a platform switch is pending/)).toBeInTheDocument();
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(plainSend).not.toHaveBeenCalled();
+  expect(screen.getByRole('textbox')).toHaveValue('carry on');
+  expect(screen.getByText('Sending switches this conversation to Second.')).toBeInTheDocument();
+  expect(screen.getByTestId('search')).toHaveTextContent('platform=first');
+});
+
+it('ignores a late switch receipt after leaving the conversation', async () => {
+  const { choose, send, pick } = setup();
+  await choose();
+  let respond!: (response: Response) => void;
+  fetchMock.mockReturnValueOnce(new Promise<Response>(resolve => { respond = resolve; }));
+  send('carry on');
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-  expect(bodyOf(0)).toEqual({ message: 'carry on', model: 'provider/destination', switchTo: 'second' });
+  fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
+  await screen.findByText('Session list');
+  await act(async () => { respond(noContent()); });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(screen.getByTestId('path').textContent).toBe('/');
+  expect(screen.getByTestId('search')).toBeEmptyDOMElement();
+  expect(pick).not.toHaveBeenCalled();
+});
+
+it('ignores a late partial switch receipt after leaving the conversation', async () => {
+  const { choose, send, pick } = setup();
+  await choose();
+  let respond!: (response: Response) => void;
+  fetchMock.mockReturnValueOnce(new Promise<Response>(resolve => { respond = resolve; }));
+  send('carry on');
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
+  await screen.findByText('Session list');
+  await act(async () => { respond(new Response('Delivery failed', { status: 502, headers: { 'X-Ocman-Switched': 'second' } })); });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(screen.getByTestId('path').textContent).toBe('/');
+  expect(screen.getByTestId('search')).toBeEmptyDOMElement();
+  expect(pick).not.toHaveBeenCalled();
 });

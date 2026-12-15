@@ -39,13 +39,19 @@ export function useComposerAttachments(sessionIdRef: MutableRefObject<string | u
   onChange?: (payload: { images: AttachedImage[]; files: AttachedFileRef[] }) => void) {
   const [local, setLocal] = useState<AttachmentState>(() => ({ images: initial?.images || [], files: initial?.files || [], pending: 0 }));
   const live = useRef(local);
+  const controlled = !!onProcessing && !!onChange;
+  // Uncontrolled attachments stay local; onChange alone only observes them.
+  const observe = useRef(controlled ? undefined : onChange);
+  useLayoutEffect(() => { observe.current = controlled ? undefined : onChange; }, [controlled, onChange]);
   // Update the guard's snapshot before React commits, including before the first
   // FileReader/upload await. Never put these side effects in a state updater.
   const updateLocal = useCallback((update: (state: AttachmentState) => AttachmentState) => {
-    live.current = update(live.current);
+    const before = live.current;
+    live.current = update(before);
     setLocal(live.current);
+    if (live.current.images !== before.images || live.current.files !== before.files)
+      observe.current?.({ images: live.current.images, files: live.current.files });
   }, []);
-  const controlled = !!onProcessing && !!onChange;
   const images = controlled ? initial?.images || [] : local.images;
   const files = controlled ? initial?.files || [] : local.files;
   const pending = controlled ? initial?.pending || 0 : local.pending;
