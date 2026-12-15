@@ -8,6 +8,30 @@
   background: transparent;
 }
 
+:global(.oc-thread-viewport) > .bar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  margin-inline: -16px;
+  overflow-anchor: none;
+  pointer-events: none;
+}
+
+.action {
+  pointer-events: auto;
+}
+
+@media (forced-colors: none) {
+  :global(.oc-thread-viewport) > .bar > .action {
+    border-radius: 5px;
+    box-shadow: 0 0 8px 2px var(--bg-card);
+  }
+
+  :global(.oc-thread-viewport) > .bar > .action:not(:hover) {
+    border-color: transparent;
+  }
+}
+
 @media (width <= 768px) {
   .action {
     min-width: 44px;

@@ -305,7 +305,7 @@ vi.mock('../../../components/AssistantThread', async () => {
     ImageDisplay: real.ImageDisplay,
     AssistantThread: (props: React.ComponentProps<typeof real.AssistantThread>) => {
       if (mockState.realAssistantThread) return <real.AssistantThread {...props} />;
-      const { composer, footer, hasMore, scrollToMessageId, scrollToMessageTick, scrollToToolCall } = props;
+      const { actionBar, composer, footer, hasMore, scrollToMessageId, scrollToMessageTick, scrollToToolCall } = props;
       if (mockState.assistantThreadCrashCount > 0) {
         mockState.assistantThreadCrashCount -= 1;
         throw new Error(mockState.assistantThreadCrashMessage ?? 'mock AssistantThread crash');
@@ -313,6 +313,7 @@ vi.mock('../../../components/AssistantThread', async () => {
 
       return (
         <div data-testid="assistant-thread">
+          {actionBar}
           <div data-testid="assistant-thread-has-more">{String(hasMore)}</div>
           <div data-testid="assistant-thread-scroll-target">{scrollToMessageId || ''}</div>
           <div data-testid="assistant-thread-scroll-tick">{scrollToMessageTick || 0}</div>

@@ -30,6 +30,43 @@ for (const width of [390, 1280]) test(`conversation actions open on the thread a
   await expect(trigger).toBeFocused();
 });
 
+for (const width of [390, 1280]) test(`conversation scrolls behind the action bar at ${width}px`, async ({ mockedPage: page }) => {
+  await page.setViewportSize({ width, height: 850 });
+  const sessionId = MOCK_SESSION.id;
+  const messages = Array.from({ length: 20 }, (_, i) => ({
+    id: `m${i}`, sessionId, timeCreated: i + 2000, data: { role: 'user', time: { created: i + 2000 } },
+  }));
+  await page.route(new RegExp(`/api/session/${sessionId}(\\?|$)`), route => route.fulfill({ json: {
+    session: MOCK_SESSION, messages, totalMessages: messages.length,
+    parts: messages.map(({ id }, i) => ({ id: `p${i}`, messageId: id, sessionId, data: { type: 'text', text: `Conversation line ${i + 1}` } })),
+  } }));
+  await page.goto(`/session/${sessionId}`);
+
+  const bar = page.getByRole('group', { name: 'Conversation actions' });
+  const viewport = page.getByTestId('conversation-viewport');
+  const firstLine = viewport.getByText('Conversation line 1', { exact: true });
+  await expect(firstLine).toBeAttached({ timeout: 15_000 });
+  await expect.poll(() => viewport.evaluate(el => el.scrollTop)).toBeGreaterThan(100);
+  const toolbar = (await bar.boundingBox())!;
+  await viewport.hover();
+  await page.mouse.wheel(0, -10000);
+  await expect(page.getByTestId('scroll-to-bottom')).toBeVisible();
+  await expect.poll(() => viewport.evaluate(el => el.scrollTop)).toBe(0);
+  const opening = (await firstLine.boundingBox())!;
+  expect(opening.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height);
+
+  // Bring the opening line level with the buttons, then hit-test to its left.
+  const y = toolbar.y + toolbar.height / 2;
+  await viewport.evaluate((el, top) => { el.scrollTop = top; }, opening.y + opening.height / 2 - y);
+  const x = opening.x + 12;
+  await expect.poll(() => firstLine.evaluate((el, point) => el.contains(document.elementFromPoint(point.x, point.y)), { x, y })).toBe(true);
+  expect((await bar.boundingBox())!.y).toBe(toolbar.y);
+  await expect(bar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  for (const button of await bar.getByRole('button').all()) {
+    expect(await button.evaluate(el => getComputedStyle(el).backgroundColor)).toMatch(/^rgb\(/);
+  }
+});
+
 test('a project-backed draft can explore files before sending a prompt', async ({ mockedPage: page }) => {
   await page.setViewportSize({ width: 1280, height: 850 });
   await page.goto(`/session/new?dir=${encodeURIComponent(MOCK_SESSION.directory)}&draftId=explore-before-send`);

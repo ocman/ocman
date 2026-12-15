@@ -34,7 +34,7 @@ export function SessionActionsMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton label="Session actions" icon="bi-three-dots" variant="ghost" className={triggerClassName} />
+        <IconButton label="Session actions" icon="bi-three-dots" className={triggerClassName} />
       </DropdownMenuTrigger>
       <DropdownMenuContent onCloseAutoFocus={() => {
         const action = afterClose.current;

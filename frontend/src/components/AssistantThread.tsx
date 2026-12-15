@@ -335,6 +335,7 @@ export function AssistantThread({
   onLoadMore,
   composer,
   footer,
+  actionBar,
   empty,
   bookmarkedMessageIds,
   onToggleMessageBookmark,
@@ -354,6 +355,7 @@ export function AssistantThread({
   onLoadMore?: () => void;
   composer?: React.ReactNode;
   footer?: React.ReactNode;
+  actionBar?: React.ReactNode;
   /** Handoff content shown even when message headers arrive before their parts. */
   empty?: React.ReactNode;
   bookmarkedMessageIds?: Set<string>;
@@ -602,6 +604,7 @@ export function AssistantThread({
           scrollToBottomOnThreadSwitch={startAtTail}
           scrollToBottomOnRunStart={false}
         >
+          {actionBar}
           {hasMore && loadingMore && (
             <div className="oc-load-more">
               <span className="oc-spinner" /> Loading older messages...

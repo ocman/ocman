@@ -735,6 +735,13 @@ export function SessionDetail({ id }: SessionDetailProps) {
     projectRootForDirectory(newSessionDirectory) || undefined, newSessionOwner,
   ), [openProjectSessionPalette, newSessionDirectory, newSessionOwner]);
 
+  const actionBar = session && !mobilePanel && (
+    <SessionActionBar key={`${session.platform}:${session.id}`} sessionId={session.id} directory={session.directory} remoteId={session.remoteId || 'local'}
+      tmuxAvailable={tmux.available} portAvailable={portAvailable} liveConnectionHint={liveConnectionHint}
+      platformName={platformName} launching={launchingOpencode}
+      onNewSession={() => { void handleNewSession(); }} onLaunch={() => { void handleLaunchOpencode(); }} />
+  );
+
   return (
     <PerfProfiler id="SessionPage">
     <Toast.Provider swipeDirection="right">
@@ -775,18 +782,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
         />
         </PerfProfiler></div>}
         <div className="session-main" data-testid="session-main">
-          {session && !mobilePanel && (
-            <SessionActionBar key={`${session.platform}:${session.id}`} directory={session.directory} remoteId={session.remoteId || 'local'}
-              sessionId={session.id}
-              tmuxAvailable={tmux.available}
-              portAvailable={portAvailable}
-              liveConnectionHint={liveConnectionHint}
-              platformName={platformName}
-              launching={launchingOpencode}
-              onNewSession={() => { void handleNewSession(); }}
-              onLaunch={() => { void handleLaunchOpencode(); }}
-            />
-          )}
+          {(loading || loadError) && actionBar}
           {loading ? (
             <SkeletonLines rows={10} label="Loading conversation" testId="thread-skeleton" />
           ) : loadError ? (
@@ -846,6 +842,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                 <SkillMentions key={`${session.platform}:${session.id}`} sessionId={session.id} platform={session.platform} commands={commands}>
                 <ConversationLaunchContext.Provider value={launchTimeline?.context ?? null}>
                 <AssistantThread
+                  actionBar={actionBar}
                   readingKey={`${session.platform}:${session.id}`}
                   activityPromptAliases={pending.acknowledgedIds}
                   scrollToBottomTick={sidebarScroll.tick}
