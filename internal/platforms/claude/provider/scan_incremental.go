@@ -81,7 +81,7 @@ func scanIndex(path, projects string, saved *indexCursor) (*entry, *indexCursor,
 		if decodeErr == nil {
 			kind = classify(&l, s.Current)
 		}
-		if kind == startUser || kind == startAssistant {
+		if kind == startUser || kind == startAssistant || kind == startCompaction {
 			prefix = s
 			_, duplicateReplay = usages[groupID(&l)]
 		}
@@ -120,11 +120,18 @@ func scanIndex(path, projects string, saved *indexCursor) (*entry, *indexCursor,
 			}
 		case startAssistant:
 			s.Current = l.Message.ID
+		case startCompaction:
+			// The turn goes on after compacting: status stays busy.
+			s.Current, s.LastFinish, s.LastErr, s.LastClosed = "", "", false, false
 		}
 		if kind != continueGroup {
 			e.offsets = append(e.offsets, start)
 			e.Messages++
-			e.LatestID, e.LatestRole, e.LatestCreated = groupID(&l), l.Type, ts
+			role := l.Type
+			if kind == startCompaction {
+				role = "assistant"
+			}
+			e.LatestID, e.LatestRole, e.LatestCreated = groupID(&l), role, ts
 		}
 		if l.Type != "assistant" {
 			continue

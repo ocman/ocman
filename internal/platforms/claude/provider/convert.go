@@ -96,6 +96,16 @@ func (c *Converter) add(l *line) {
 		c.Finish()
 		c.start(groupID(l), "assistant", ts)
 		c.assistant(l, ts)
+	case startCompaction:
+		// OpenCode's compaction shape: an assistant summary message.
+		c.Finish()
+		c.start(groupID(l), "assistant", ts)
+		info := c.cur.info
+		info["summary"], info["agent"], info["mode"], info["finish"] = true, "compaction", "compaction", "stop"
+		setCompleted(info, ts)
+		for _, b := range l.blocks() {
+			c.userBlock(b, ts)
+		}
 	case continueGroup:
 		if c.cur == nil {
 			return
