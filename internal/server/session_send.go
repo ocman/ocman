@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/platforms/identity"
 	"github.com/ocman/ocman/internal/sessionhandoff"
 	log "github.com/sirupsen/logrus"
 )
@@ -25,6 +26,17 @@ func (s *Server) sendNow(ctx context.Context, platformID string, req platforms.S
 // delivery may use an uncancelled receipt context once a queue admits it.
 func (s *Server) prepareSendNow(ctx context.Context, platformID string, req platforms.SendMessageRequest) (func(context.Context) error, error) {
 	a := sessionhandoff.Current(ctx)
+	if a.Root == "" && s.stateDB != nil && identity.IsSessionID(req.SessionID) {
+		// Every send dispatches here, including queue drains, so a stale entry
+		// or caller cannot reach an execution the conversation left.
+		active, err := s.handoffModule().Active(ctx, req.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		if active.Root != "" && active.Binding != req.SessionID {
+			return nil, sessionhandoff.ErrRetired
+		}
+	}
 	if message, ok := a.Enrich(req.SessionID, req.Message, len(req.Images)); ok {
 		req.Message = message
 		send, err := s.prepareBoundSend(ctx, platformID, req)

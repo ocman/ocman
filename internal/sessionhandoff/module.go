@@ -2,6 +2,7 @@ package sessionhandoff
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/identity"
 	"github.com/ocman/ocman/internal/state"
+	log "github.com/sirupsen/logrus"
 )
 
 type Deps struct {
@@ -20,6 +22,9 @@ type Deps struct {
 	// no longer registered.
 	Retained func(ctx context.Context, platform, id string, limit, offset int) (*platforms.SessionDetail, error)
 	Queued   func(context.Context, string, string) (bool, error)
+	// Switched moves conversation-owned links to the active execution. A
+	// failure is logged; the next switch retries with every binding.
+	Switched func(ctx context.Context, root, platform string, bindings []string) error
 	Create   func(http.ResponseWriter, *http.Request, string, platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error)
 }
 
@@ -27,6 +32,9 @@ func (*Module) Name() string { return "sessionhandoff" }
 func (m *Module) Routes(r module.Router) {
 	r.Local("POST /api/session/{id}/switch-platform", m.switchPlatform)
 }
+
+// ErrRetired refuses work for an execution the conversation switched away from.
+var ErrRetired = errors.New("platform changed; this execution no longer belongs to the conversation")
 
 type contextKey struct{}
 
@@ -157,6 +165,15 @@ func (m *Module) switchPlatform(w http.ResponseWriter, r *http.Request) {
 	if err := m.commit(ctx, a, next, count); err != nil {
 		httpx.ServerError(w, "saving platform switch", err)
 		return
+	}
+	if m.Switched != nil {
+		bindings := []string{a.Root, a.Binding, next.Binding}
+		for _, prev := range history {
+			bindings = append(bindings, prev.Binding)
+		}
+		if err := m.Switched(context.WithoutCancel(ctx), a.Root, req.Platform, bindings); err != nil {
+			log.WithError(err).WithField("session_id", a.Root).Error("moving conversation links after a platform switch")
+		}
 	}
 	httpx.WriteJSON(w, reply)
 }

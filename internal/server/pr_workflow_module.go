@@ -8,6 +8,7 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/hostsvc"
+	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/prworkflow"
 	"github.com/ocman/ocman/internal/sourcecontrol"
@@ -65,7 +66,26 @@ func (s *Server) RemotePullRequestOperation(ctx context.Context, platform string
 	return s.prWorkflowModule().Operation(ctx, platform, req)
 }
 
+// prTarget names the conversation, not an execution: links made through any
+// execution of a switched conversation are stored under its public ID on the
+// active platform, and move with it on later switches.
 func (s *Server) prTarget(w http.ResponseWriter, r *http.Request, id string) (prworkflow.Target, bool) {
+	a, err := s.handoffModule().Active(r.Context(), id)
+	if err != nil {
+		httpx.ServerError(w, "reading conversation binding", err)
+		return prworkflow.Target{}, false
+	}
+	if a.Root != "" {
+		if err := s.checkConversationOwner(r.URL.Query().Get("platform"), a.Platform); err != nil {
+			writeIdentityError(w, err)
+			return prworkflow.Target{}, false
+		}
+		id = a.Binding
+		r = r.Clone(r.Context())
+		query := r.URL.Query()
+		query.Set("platform", a.Platform)
+		r.URL.RawQuery = query.Encode()
+	}
 	if owner, _ := platforms.SplitPlatformID(r.URL.Query().Get("platform")); owner != "" {
 		if _, ok := s.router().LookupRemote(owner); !ok {
 			http.Error(w, "Session owner disconnected", http.StatusServiceUnavailable)
@@ -91,6 +111,9 @@ func (s *Server) prTarget(w http.ResponseWriter, r *http.Request, id string) (pr
 		owner = "local"
 	}
 	t := prworkflow.Target{Platform: string(key), SessionID: id, Directory: detail.Session.Directory, RemoteID: owner}
+	if a.Root != "" {
+		t.SessionID = a.Root
+	}
 	if _, err := s.prOwner(r.Context(), t); err != nil {
 		http.Error(w, "Session owner disconnected", http.StatusServiceUnavailable)
 		return prworkflow.Target{}, false
@@ -117,10 +140,23 @@ func (s *Server) prOwner(_ context.Context, t prworkflow.Target) (hostsvc.Host, 
 }
 
 func (s *Server) prWatchReady(ctx context.Context, t prworkflow.Target) bool {
+	execution := t.SessionID
 	if s.stateDB != nil {
-		archived, err := s.stateDB.IsSessionArchived(ctx, t.Platform, t.SessionID)
+		key, err := s.stateKeyFor(ctx, t.Platform, t.SessionID)
+		if err != nil {
+			return false
+		}
+		archived, err := s.stateDB.IsSessionArchived(ctx, key.Platform, key.SessionID)
 		if err != nil || archived {
 			return false
+		}
+		// A conversation is ready when its active execution is.
+		a, err := s.handoffModule().Active(ctx, t.SessionID)
+		if err != nil {
+			return false
+		}
+		if a.Root != "" {
+			execution = a.Binding
 		}
 	}
 	route, err := s.prWatchRoute(ctx, t.Platform, t.SessionID)
@@ -135,7 +171,7 @@ func (s *Server) prWatchReady(ctx context.Context, t prworkflow.Target) bool {
 	if !ok {
 		return false
 	}
-	life, err := reader.SessionLifecycle(ctx, t.SessionID)
+	life, err := reader.SessionLifecycle(ctx, execution)
 	// Waiting is a normally completed assistant turn, not a running turn.
 	// Match the held queue's running gate, including quota-limited turns.
 	return err == nil && life != nil && !life.ReadOnly && life.Status != db.StatusBusy && life.Status != db.StatusLimited

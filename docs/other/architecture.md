@@ -646,7 +646,9 @@ flowchart LR
   reconnect to the active platform. MCP sends to the conversation ID reach the
   active platform on the same machine and carry any pending context. Hub-queued
   work, such as PR watch notices, Factory and plugin prompts, also goes to the
-  active platform, even when it names a retired execution.
+  active platform, even when it names a retired execution. PR links and watches
+  belong to the conversation ID and move to the active platform on each switch.
+  Dispatch refuses any send to a retired execution.
 - Resolve prompts and finish background work and queued messages before
   switching. An unreadable native queue blocks the switch. Platform-specific commands and shell input do not carry history.
 

@@ -33,6 +33,12 @@ func (r registryRef) ResolveLegacyScope(ctx context.Context, scope string) (plat
 // Saved PR links use the native kind for session metadata. Execution needs the
 // immutable connection key, which can differ even for newly linked sessions.
 func (s *Server) prWatchRoute(ctx context.Context, scope, id string) (string, error) {
+	// Conversation links are stored on the active platform under the public ID.
+	if a, err := s.handoffModule().Active(ctx, id); err != nil {
+		return "", err
+	} else if a.Root != "" {
+		return a.Platform, s.checkConversationOwner(scope, a.Platform)
+	}
 	if !s.registry.CanonicalSessionIDs() || !identity.IsSessionID(id) {
 		return scope, nil
 	}

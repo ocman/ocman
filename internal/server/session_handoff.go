@@ -170,6 +170,7 @@ func (s *Server) handoffModule() *sessionhandoff.Module {
 		return &sessionhandoff.Module{Deps: sessionhandoff.Deps{
 			Store: s.stateDB, Lookup: func(id platforms.ID) (platforms.Platform, bool) { return s.registry.Get(id) },
 			Retained: s.retainedSegment,
+			Switched: s.prWorkflowModule().Rebind,
 			Queued:   s.queueModule().Held,
 			Create: func(w http.ResponseWriter, r *http.Request, p string, req platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
 				_, port, ok := s.ensureProjectForCreate(w, r, p, req.Directory)

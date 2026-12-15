@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -95,8 +96,16 @@ func TestSwitchRoundTrip(t *testing.T) {
 	if active().Root != "" {
 		t.Fatal("failed switch published")
 	}
+	var moved []string
+	m.Switched = func(_ context.Context, r, p string, bindings []string) error {
+		moved = append(moved, fmt.Sprint(r, p, slices.Contains(bindings, root), slices.Contains(bindings, child)))
+		return nil
+	}
 	fail = false
 	change("future", 200)
+	if want := fmt.Sprint(root, "future", true, true); len(moved) != 1 || moved[0] != want {
+		t.Fatalf("links not moved: %q", moved)
+	}
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}

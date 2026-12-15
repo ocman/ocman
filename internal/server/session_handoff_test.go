@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -386,5 +387,92 @@ func TestBackgroundDeliveryReachesActiveBinding(t *testing.T) {
 	defer release()
 	if err := s.enqueueConversation(t.Context(), "old", true, platforms.SendMessageRequest{SessionID: root, Message: "x"}); err == nil {
 		t.Fatal("delivery raced a switch")
+	}
+}
+
+// Nothing reaches an execution the conversation switched away from: a stale
+// queued message or direct caller is refused at dispatch.
+func TestSendToRetiredExecutionIsRefused(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	root, binding := "ocm_00000000-0000-4000-8000-000000000001", "ocm_00000000-0000-4000-8000-000000000002"
+	reg.Register(&fakePlatform{PlatformID: "old", SessionList: []db.Session{{ID: root}}})
+	reg.Register(&fakePlatform{PlatformID: "test", SessionList: []db.Session{{ID: binding}}})
+	if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'old',0,1),(?,1,?,'test',0,NULL)`, root, root, root, binding); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.sendNow(t.Context(), "old", platforms.SendMessageRequest{SessionID: root, Message: "late"}); !errors.Is(err, sessionhandoff.ErrRetired) {
+		t.Fatalf("retired execution reached: %v", err)
+	}
+	if err := s.sendNow(t.Context(), "test", platforms.SendMessageRequest{SessionID: binding, Message: "now"}); errors.Is(err, sessionhandoff.ErrRetired) {
+		t.Fatalf("active execution refused: %v", err)
+	}
+}
+
+// PR links belong to the conversation: a switch moves every execution's link to
+// the public ID on the active platform, and watches resolve to the active
+// execution for readiness and delivery.
+func TestPRLinksFollowTheConversation(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	root, binding := "ocm_00000000-0000-4000-8000-000000000001", "ocm_00000000-0000-4000-8000-000000000002"
+	reg.Register(&fakePlatform{PlatformID: "old", SessionList: []db.Session{{ID: root}}})
+	reg.Register(&fakePlatform{PlatformID: "test", SessionList: []db.Session{{ID: binding}}})
+	if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'old',0,1),(?,1,?,'test',0,NULL)`, root, root, root, binding); err != nil {
+		t.Fatal(err)
+	}
+	link := func(platform, id string, watching bool) {
+		t.Helper()
+		payload := fmt.Sprintf(`{"platform":%q,"sessionId":%q,"directory":"/repo","remoteId":"local","remote":{"host":"forge","repo":"o/r"},"number":7,"watching":%t}`, platform, id, watching)
+		if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_pull_request VALUES(?,?,'forge','o/r',7,?)`, platform, id, payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Created before the switch on the original execution, and on the new one.
+	link("old", root, true)
+	link("test", binding, false)
+	if err := s.prWorkflowModule().Rebind(t.Context(), root, "test", []string{root, binding}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.stateDB.SQL().Query(`SELECT platform, session_id, json_extract(payload,'$.platform'), json_extract(payload,'$.sessionId'), json_extract(payload,'$.watching') FROM session_pull_request`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for rows.Next() {
+		var platform, id, payloadPlatform, payloadID string
+		var watching bool
+		if err := rows.Scan(&platform, &id, &payloadPlatform, &payloadID, &watching); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, fmt.Sprint(platform, id, payloadPlatform, payloadID, watching))
+	}
+	rows.Close()
+	if want := fmt.Sprint("test", root, "test", root, true); len(got) != 1 || got[0] != want {
+		t.Fatalf("links = %q, want [%s]", got, want)
+	}
+	route, err := s.prWatchRoute(t.Context(), "test", root)
+	if err != nil || route != "test" {
+		t.Fatalf("watch route %q %v", route, err)
+	}
+}
+
+func TestPRTargetNamesTheConversation(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	root, binding := "ocm_00000000-0000-4000-8000-000000000001", "ocm_00000000-0000-4000-8000-000000000002"
+	reg.Register(&fakePlatform{PlatformID: "old", SessionList: []db.Session{{ID: root, Directory: "/repo"}}})
+	reg.Register(&fakePlatform{PlatformID: "test", SessionList: []db.Session{{ID: binding, Directory: "/repo"}}, SessionFn: func(id string) (*platforms.SessionDetail, error) {
+		if id != binding {
+			return nil, platforms.ErrNotFound
+		}
+		return &platforms.SessionDetail{Session: &db.Session{ID: id, Directory: "/repo"}}, nil
+	}})
+	if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'old',0,1),(?,1,?,'test',0,NULL)`, root, root, root, binding); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ id, platform string }{{root, "test"}, {root, "old"}, {binding, "test"}} {
+		w := httptest.NewRecorder()
+		target, ok := s.prTarget(w, httptest.NewRequest(http.MethodGet, "/?platform="+tc.platform, nil), tc.id)
+		if !ok || target.SessionID != root || target.Platform != "test" || target.Directory != "/repo" {
+			t.Errorf("%s on %s: %+v %d %s", tc.id, tc.platform, target, w.Code, w.Body.String())
+		}
 	}
 }
