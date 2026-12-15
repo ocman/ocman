@@ -15,6 +15,15 @@ const separator = "\nEnd of Ocman history. Current user request:\n"
 
 // Text is deliberately limited to visible conversation. Never transfer raw
 // tool calls, credentials in command output, reasoning or attachment bytes.
+// Enrich prefixes pending context to a direct send to the active binding. A
+// send without text or images is left alone so validation can reject it.
+func (a Segment) Enrich(binding, message string, images int) (string, bool) {
+	if a.Pending == "" || binding != a.Binding || strings.TrimSpace(message) == "" && images == 0 {
+		return message, false
+	}
+	return a.Pending + message, true
+}
+
 func prompt(d *platforms.SessionDetail) string {
 	roles := map[string]string{}
 	for _, msg := range d.Messages {

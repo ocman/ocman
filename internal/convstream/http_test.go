@@ -24,6 +24,8 @@ type streamFixture struct {
 	frames chan string
 	authed atomic.Int32
 	traced atomic.Int32
+	// retired marks the stream's execution as replaced by a platform switch.
+	retired atomic.Bool
 }
 
 func newStreamFixture(t *testing.T, fail error) *streamFixture {
@@ -51,6 +53,7 @@ func newStreamFixture(t *testing.T, fail error) *streamFixture {
 			}
 		},
 		Keepalive: func() time.Duration { return 20 * time.Millisecond },
+		Current:   func(context.Context) bool { return !fx.retired.Load() },
 		Trace: func(h http.HandlerFunc) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) {
 				if fx.authed.Load() == 0 {
@@ -240,5 +243,23 @@ func TestStreamEndpointWritesResetThenNewHello(t *testing.T) {
 	_, hello := c.nextOCE(t)
 	if hello.Event.EventType() != convevents.TypeStreamHello || hello.Epoch == first.Epoch {
 		t.Fatalf("after reset got %+v", hello)
+	}
+}
+
+// A platform switch retires the stream's execution; closing lets the client
+// reconnect through the conversation ID to the active platform.
+func TestStreamEndsWhenItsExecutionIsRetired(t *testing.T) {
+	fx := newStreamFixture(t, nil)
+	c := fx.open(t, "", nil)
+	if _, event, _ := c.next(t); event != "oce" {
+		t.Fatalf("first frame = %q", event)
+	}
+	fx.retired.Store(true)
+	done := make(chan error, 1)
+	go func() { _, err := io.Copy(io.Discard, c.r); done <- err }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stream stayed open on a retired execution")
 	}
 }

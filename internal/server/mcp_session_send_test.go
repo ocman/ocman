@@ -8,6 +8,7 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	internalmcp "github.com/ocman/ocman/internal/mcp"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessionhandoff"
 )
 
 func TestMCPSendSessionMessage(t *testing.T) {
@@ -114,5 +115,39 @@ func TestMCPSendSessionLookupFailure(t *testing.T) {
 		if _, err := svc.SendSessionMessage(t.Context(), "p", "x", "go"); !errors.Is(err, lookupErr) {
 			t.Fatalf("lookup failure = %v", err)
 		}
+	}
+}
+
+func TestMCPSendRoutesSwitchedConversationToActiveBinding(t *testing.T) {
+	srv, _ := newSessionsTestServer(t)
+	const root = "ocm_00000000-0000-4000-8000-000000000001"
+	const binding = "ocm_00000000-0000-4000-8000-000000000002"
+	if _, err := srv.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count,pending) VALUES(?,0,?,'old',0,1,''),(?,1,?,'test',0,NULL,'history')`, root, root, root, binding); err != nil {
+		t.Fatal(err)
+	}
+	svc := sessionMCPService{srv}
+	for _, scope := range []string{"", "old", "test"} {
+		ctx, platform, id, public, release, err := svc.activeBinding(t.Context(), scope, root)
+		release()
+		if err != nil || platform != "test" || id != binding || public != root || sessionhandoff.Current(ctx).Pending != "history" {
+			t.Fatalf("scope %q: %s %s %s %v", scope, platform, id, public, err)
+		}
+	}
+	for _, tc := range []struct{ scope, id string }{{"r-remote:old", root}, {"test", binding}} {
+		if _, _, _, _, release, err := svc.activeBinding(t.Context(), tc.scope, tc.id); !errors.Is(err, platforms.ErrNotFound) {
+			release()
+			t.Fatalf("%+v was not refused: %v", tc, err)
+		}
+	}
+	unlock, _ := srv.handoffModule().Lock(root)
+	if _, _, _, _, release, err := svc.activeBinding(t.Context(), "", root); !errors.Is(err, errSessionMutationInProgress) {
+		release()
+		t.Fatalf("concurrent switch not refused: %v", err)
+	}
+	unlock()
+	if _, platform, id, public, release, err := svc.activeBinding(t.Context(), "opencode", "ocm_00000000-0000-4000-8000-000000000009"); err != nil || platform != "opencode" || public != "" || id == "" {
+		t.Fatalf("plain session rerouted: %s %s %s %v", platform, id, public, err)
+	} else {
+		release()
 	}
 }

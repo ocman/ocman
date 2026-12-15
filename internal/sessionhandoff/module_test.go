@@ -202,3 +202,26 @@ func TestProjectKeepsChildrenOfEveryBinding(t *testing.T) {
 		t.Fatalf("child detail = %+v %+v", d.Session, d.SessionTree)
 	}
 }
+
+// A blank send must not become a brief-only turn that consumes the context.
+func TestEnrichRequiresContent(t *testing.T) {
+	a := Segment{Binding: "b", Pending: "brief\n"}
+	for _, tc := range []struct {
+		name, binding, message string
+		images                 int
+		want                   string
+		ok                     bool
+	}{
+		{"text", "b", "hi", 0, "brief\nhi", true},
+		{"images only", "b", "", 1, "brief\n", true},
+		{"blank", "b", "  \n", 0, "  \n", false},
+		{"other binding", "c", "hi", 0, "hi", false},
+	} {
+		if got, ok := a.Enrich(tc.binding, tc.message, tc.images); got != tc.want || ok != tc.ok {
+			t.Errorf("%s: Enrich = %q, %v", tc.name, got, ok)
+		}
+	}
+	if got, ok := (Segment{Binding: "b"}).Enrich("b", "hi", 0); got != "hi" || ok {
+		t.Errorf("delivered context reattached: %q %v", got, ok)
+	}
+}

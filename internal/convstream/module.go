@@ -14,6 +14,9 @@ import (
 type Deps struct {
 	// PublicID maps an execution binding to its browser conversation.
 	PublicID func(context.Context) string
+	// Current reports whether the stream's execution still serves its
+	// conversation; a platform switch retires it. Nil means always current.
+	Current func(context.Context) bool
 	// WithSessionAdapter resolves the session's owning adapter exactly as
 	// the other session routes do, writing the HTTP error itself.
 	WithSessionAdapter func(http.ResponseWriter, *http.Request, func(http.ResponseWriter, *http.Request, string, platforms.Platform))

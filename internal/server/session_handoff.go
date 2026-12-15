@@ -21,10 +21,7 @@ func (s *Server) handoffModule() *sessionhandoff.Module {
 	return s.sessionHandoff.get(func() *sessionhandoff.Module {
 		return &sessionhandoff.Module{Deps: sessionhandoff.Deps{
 			Store: s.stateDB, Lookup: func(id platforms.ID) (platforms.Platform, bool) { return s.registry.Get(id) },
-			Queued: func(ctx context.Context, p, id string) (bool, error) {
-				q, err := s.queueModule().Queued(ctx, p, id)
-				return len(q) > 0, err
-			},
+			Queued: s.queueModule().Held,
 			Create: func(w http.ResponseWriter, r *http.Request, p string, req platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
 				_, port, ok := s.ensureProjectForCreate(w, r, p, req.Directory)
 				if !ok {

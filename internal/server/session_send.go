@@ -25,8 +25,8 @@ func (s *Server) sendNow(ctx context.Context, platformID string, req platforms.S
 // delivery may use an uncancelled receipt context once a queue admits it.
 func (s *Server) prepareSendNow(ctx context.Context, platformID string, req platforms.SendMessageRequest) (func(context.Context) error, error) {
 	a := sessionhandoff.Current(ctx)
-	if a.Pending != "" && req.SessionID == a.Binding {
-		req.Message = a.Pending + req.Message
+	if message, ok := a.Enrich(req.SessionID, req.Message, len(req.Images)); ok {
+		req.Message = message
 		send, err := s.prepareBoundSend(ctx, platformID, req)
 		if err != nil {
 			return nil, err

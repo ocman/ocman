@@ -632,8 +632,11 @@ flowchart LR
   32 KB of visible user and assistant text on the next direct prompt. Returning
   to a previous platform includes only intervening segments. A successful send
   clears the pending context. No summarization service or OpenCode is required.
+- Open conversation streams close on their next keepalive after a switch and
+  reconnect to the active platform. MCP sends to the conversation ID reach the
+  active platform on the same machine and carry any pending context.
 - Resolve prompts and finish background work and queued messages before
-  switching. Platform-specific commands and shell input do not carry history.
+  switching. An unreadable native queue blocks the switch. Platform-specific commands and shell input do not carry history.
 
 Scheduled maintenance uses inline, owner-local task observations without consuming
 bounded execution slots. The Background tasks page shows the latest recurring

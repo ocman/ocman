@@ -51,6 +51,9 @@ func (m *Module) serve(w http.ResponseWriter, r *http.Request, key Key, adapter 
 		interval = m.d.Keepalive()
 	}
 	out := &sseOut{w: w, rc: http.NewResponseController(w)}
+	if m.d.Current != nil {
+		out.current = func() bool { return m.d.Current(ctx) }
+	}
 	if m.d.PublicID != nil {
 		if id := m.d.PublicID(ctx); id != "" && id != key.SessionID {
 			out.binding = []byte(`"sessionId":"` + key.SessionID + `"`)
@@ -75,6 +78,8 @@ func (m *Module) serve(w http.ResponseWriter, r *http.Request, key Key, adapter 
 
 type sseOut struct {
 	binding, public []byte
+	// current is checked on keepalive; a retired execution ends the stream.
+	current func() bool
 	w               io.Writer
 	rc              *http.ResponseController
 }
@@ -160,6 +165,9 @@ func (o *sseOut) pump(ctx context.Context, sub *Subscription, keepalive <-chan t
 		case <-sub.Done():
 			return o.finishStopped(sub, &batch, last, flushBatch)
 		case <-keepalive:
+			if o.current != nil && !o.current() {
+				return "", false
+			}
 			if !o.write([]byte(httpx.SSEKeepalive)) {
 				return "", false
 			}

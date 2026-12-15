@@ -172,6 +172,30 @@ func (s *Module) Queued(ctx context.Context, platform, sessionID string) ([]Mess
 	return mergeQueued(messages, s.nativeQueuedViews(ctx, platform, sessionID)), nil
 }
 
+// Held reports whether ocman or the platform holds follow-ups. Unlike Queued,
+// an unroutable session or unreadable native queue is an error, never empty.
+func (s *Module) Held(ctx context.Context, platform, sessionID string) (bool, error) {
+	msgs, err := s.queue.List(ctx, platform, sessionID)
+	if err != nil || len(msgs) > 0 {
+		return len(msgs) > 0, err
+	}
+	adapter, ok := s.d.Adapter(ctx, platform, sessionID)
+	if !ok {
+		return false, platforms.ErrPlatformUnreachable
+	}
+	nq, ok := adapter.(platforms.NativeQueue)
+	if !ok {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, nativeQueueTimeout)
+	defer cancel()
+	native, err := nq.NativeQueued(ctx, sessionID)
+	if errors.Is(err, platforms.ErrUnsupported) {
+		return false, nil
+	}
+	return len(native) > 0, err
+}
+
 // broadcastQueueUpdated broadcasts that a session's follow-up queue
 // changed (message enqueued or drained), carrying the session's full
 // queue so clients apply it directly without a refetch. The messages key

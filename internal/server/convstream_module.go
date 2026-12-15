@@ -26,6 +26,14 @@ func (s *Server) convStreamModule() *convstream.Module {
 	return s.convStreamMod.get(func() *convstream.Module {
 		return convstream.NewModule(convstream.Deps{
 			PublicID: func(ctx context.Context) string { return sessionhandoff.Current(ctx).Root },
+			Current: func(ctx context.Context) bool {
+				a := sessionhandoff.Current(ctx)
+				if a.Root == "" {
+					return true
+				}
+				now, err := s.handoffModule().Active(ctx, a.Root)
+				return err != nil || now.Binding == a.Binding
+			},
 			WithSessionAdapter: func(w http.ResponseWriter, r *http.Request, fn func(http.ResponseWriter, *http.Request, string, platforms.Platform)) {
 				s.withSessionAdapter(w, r, fn)
 			},

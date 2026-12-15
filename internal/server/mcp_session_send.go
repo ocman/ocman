@@ -2,18 +2,31 @@ package server
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	internalmcp "github.com/ocman/ocman/internal/mcp"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/platforms/identity"
+	"github.com/ocman/ocman/internal/sessionhandoff"
 )
+
+var errSessionMutationInProgress = errors.New("session mutation in progress; retry shortly")
 
 // SendSessionMessage uses the composer's direct-send path, never the held queue.
 // Keep MCP agent delivery distinct from human input in native history and the UI.
 func (s sessionMCPService) SendSessionMessage(ctx context.Context, platform, id, prompt string) (internalmcp.SentSession, error) {
-	platform, id, _, err := s.resolveTarget(ctx, platform, id)
+	ctx, platform, id, public, release, err := s.activeBinding(ctx, platform, id)
 	if err != nil {
 		return internalmcp.SentSession{}, err
+	}
+	defer release()
+	platform, id, _, err = s.resolveTarget(ctx, platform, id)
+	if err != nil {
+		return internalmcp.SentSession{}, err
+	}
+	if public == "" {
+		public = id
 	}
 	message := "<agent-message from=\"ocman.sessions\">\n" +
 		"[Agent message] Sent by an agent through ocman.sessions, not the user. The message follows:\n" +
@@ -21,7 +34,34 @@ func (s sessionMCPService) SendSessionMessage(ctx context.Context, platform, id,
 	if err := s.server.sendNow(ctx, platform, platforms.SendMessageRequest{SessionID: id, Message: message}); err != nil {
 		return internalmcp.SentSession{}, err
 	}
-	return internalmcp.SentSession{Platform: platform, SessionID: id, Sent: true}, nil
+	return internalmcp.SentSession{Platform: platform, SessionID: public, Sent: true}, nil
+}
+
+// activeBinding routes a send for a switched conversation to its active
+// execution, as withOwnedSessionPath does for HTTP. Agent messages carry no
+// model, so a stale platform hint on the same owner is rebound; another owner
+// fails closed. The returned release ends the conversation's mutation lock.
+func (s sessionMCPService) activeBinding(ctx context.Context, platform, id string) (context.Context, string, string, string, func(), error) {
+	release := func() {}
+	if !identity.IsSessionID(id) {
+		return ctx, platform, id, "", release, nil
+	}
+	m := s.server.handoffModule()
+	unlock, ok := m.Lock(id)
+	if !ok {
+		return ctx, "", "", "", release, errSessionMutationInProgress
+	}
+	a, err := m.Active(ctx, id)
+	if err != nil || a.Root == "" {
+		return ctx, platform, id, "", unlock, err
+	}
+	owner, _ := platforms.SplitPlatformID(platform)
+	activeOwner, _ := platforms.SplitPlatformID(a.Platform)
+	if a.Root != id || platform != "" && owner != activeOwner {
+		unlock()
+		return ctx, "", "", "", release, platforms.ErrNotFound
+	}
+	return sessionhandoff.WithSegment(ctx, a), a.Platform, a.Binding, a.Root, unlock, nil
 }
 
 // resolveTarget resolves a session an MCP action mutates. An explicit
