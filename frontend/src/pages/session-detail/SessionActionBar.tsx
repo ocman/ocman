@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import type { MouseEvent } from 'react';
 import { Button } from '../../components/Control';
+import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { lazyComponent } from '../../components/lazyComponent';
+import { Modal } from '../../components/Modal';
+import { ModalHeader } from '../../components/ModalHeader';
 import { ShareLinkModal } from '../../components/ShareExportMenu';
 import { SessionActionsMenu, type SessionActionsMenuProps } from './SessionActionsMenu';
 import styles from './SessionActionBar.module.css';
@@ -37,12 +40,14 @@ export function SessionActionBar({ directory, remoteId = 'local', inert, ...menu
           </>}
         </div>
       </div>
-      {directory && dialog === 'explore' && <ExploreModal
+      {directory && dialog === 'explore' && <ErrorBoundary name="session:explore"
         key={JSON.stringify([remoteId, directory])}
-        dir={directory}
-        remoteId={remoteId}
-        onClose={closeDialog}
-      />}
+        fallback={<Modal label="Explore unavailable" onClose={closeDialog}>
+          <ModalHeader title="Explore unavailable" description="Refresh the page to try loading Explore again." closeLabel="Close Explore" onClose={closeDialog} />
+        </Modal>}
+      >
+        <ExploreModal dir={directory} remoteId={remoteId} onClose={closeDialog} />
+      </ErrorBoundary>}
       {menuProps.sessionId !== undefined && dialog === 'share' && <ShareLinkModal sessionId={menuProps.sessionId} onClose={closeDialog} />}
     </>
   );

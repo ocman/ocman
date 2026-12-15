@@ -25,6 +25,14 @@ import type { OceEvent } from '../../../lib/conversation/events';
 // conversation retry assertions below.
 vi.mock('../SidebarMachines', () => ({ SidebarMachines: () => null }));
 
+vi.mock('../../../components/ExploreModal', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../components/ExploreModal')>();
+  return {
+    ...actual,
+    get ExploreModal() { throw new Error('Failed to fetch dynamically imported module'); },
+  };
+});
+
 vi.mock('../../../lib/sessionsCache', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../lib/sessionsCache')>();
   return { ...actual, patchSessionLists: vi.fn(actual.patchSessionLists) };
@@ -44,9 +52,13 @@ afterEach(() => {
 });
 
 describe('SessionDetail — initial mount', () => {
-  it('keeps the Markdown export available when the thread renderer fails', async () => {
+  it('keeps thread recovery and Markdown export available when Explore also fails', async () => {
     renderSessionPage({ assistantThreadCrashCount: 10, assistantThreadCrashMessage: 'Unable to render a message' });
     expect(await screen.findByRole('button', { name: 'Reload thread' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /^Explore$/ }));
+    expect(await screen.findByRole('dialog', { name: 'Explore unavailable' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Close Explore' }));
+    expect(screen.getByRole('button', { name: 'Reload thread' })).toBeVisible();
     fireEvent.keyDown(screen.getByRole('button', { name: 'Session actions' }), { key: 'ArrowDown' });
     expect(await screen.findByRole('menuitem', { name: 'Download Markdown' })).toHaveAttribute('href', expect.stringContaining('/export'));
   });
