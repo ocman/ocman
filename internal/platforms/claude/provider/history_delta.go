@@ -17,6 +17,8 @@ type transcriptCursor struct {
 	Path                               string
 	Offset, Position, End, Mtime, Size int64
 	Prefix, Children                   string
+	// Projection is the historyProjection that produced the published rows.
+	Projection int
 }
 
 func (h *HistoryReader) Delta(ctx context.Context, id, cursor string) (*db.HistorySnapshot, string, error) {
@@ -30,7 +32,7 @@ func (h *HistoryReader) Delta(ctx context.Context, id, cursor string) (*db.Histo
 }
 
 func (c transcriptCursor) valid(f *os.File, st os.FileInfo, e *entry, children map[string]string) bool {
-	if c.Path != e.Path || c.Prefix == "" || c.Offset < 0 || c.Position < 0 || c.End <= 0 || c.End > e.End || c.Offset > c.End || c.Size > st.Size() {
+	if c.Projection != historyProjection || c.Path != e.Path || c.Prefix == "" || c.Offset < 0 || c.Position < 0 || c.End <= 0 || c.End > e.End || c.Offset > c.End || c.Size > st.Size() {
 		return false
 	}
 	// A same-sized rewrite is not an append. Validate the entire old prefix:
@@ -43,7 +45,7 @@ func (c transcriptCursor) valid(f *os.File, st os.FileInfo, e *entry, children m
 }
 
 func (h *HistoryReader) nextCursor(ctx context.Context, f *os.File, st os.FileInfo, e *entry, children map[string]string) (string, error) {
-	c := transcriptCursor{Path: e.Path, End: e.End, Mtime: st.ModTime().UnixNano(), Size: st.Size(), Children: childrenHash(children),
+	c := transcriptCursor{Projection: historyProjection, Path: e.Path, End: e.End, Mtime: st.ModTime().UnixNano(), Size: st.Size(), Children: childrenHash(children),
 		Prefix: transcriptHash(f, 0, e.End)}
 	if e.Messages > 0 {
 		if err := h.index.db.QueryRowContext(ctx, `SELECT offset,idx FROM message WHERE session_id=? ORDER BY idx DESC LIMIT 1`, e.ID).

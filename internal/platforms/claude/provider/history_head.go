@@ -3,7 +3,6 @@ package claudeprovider
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"os"
 	"time"
 
@@ -37,7 +36,7 @@ func (h *HistoryReader) Head(ctx context.Context, id string) (*db.Session, strin
 	if err != nil {
 		return nil, "", "", err
 	}
-	version := fmt.Sprintf("%d:%d", info.ModTime().UnixNano(), info.Size())
+	version := transcriptVersion(info.ModTime().UnixNano(), info.Size())
 	if version != historyVersion(e) {
 		return nil, "", "", db.ErrHistoryChanged
 	}

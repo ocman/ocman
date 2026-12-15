@@ -49,7 +49,16 @@ func (h *HistoryReader) Inventory(ctx context.Context) ([]db.HistoryEntry, error
 	return out, nil
 }
 
-func historyVersion(e *entry) string { return fmt.Sprintf("%d:%d", e.Mtime, e.Size) }
+// historyProjection is the revision of the Claude conversion. Bump it when
+// converted history changes for an unchanged transcript: the new source version
+// and the invalidated resume cursors make ingestion re-read every session in full.
+const historyProjection = 2
+
+func historyVersion(e *entry) string { return transcriptVersion(e.Mtime, e.Size) }
+
+func transcriptVersion(mtime, size int64) string {
+	return fmt.Sprintf("p%d:%d:%d", historyProjection, mtime, size)
+}
 
 func (h *HistoryReader) Snapshot(ctx context.Context, id string) (*db.HistorySnapshot, error) {
 	return h.snapshot(ctx, id, nil)
