@@ -6,6 +6,10 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 )
 
+func (a *Adapter) ObservationLocks() []*platforms.ObservationMutex {
+	return []*platforms.ObservationMutex{&a.mu}
+}
+
 func (a *Adapter) CachedSessionAvailable() bool {
 	a.mu.RLock()
 	defer a.mu.RUnlock()

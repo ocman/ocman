@@ -13,6 +13,7 @@ const ConnectionWelcome = lazyComponent(() => import('./ConnectionWelcome').then
 
 export function ConnectionOnboarding({ children }: { children: ReactNode }) {
   const [tour, setTour] = useState(false);
+  const [saving, setSaving] = useState(false);
   const unreachable = useBackendStatus(s => s.unreachable);
   const status = useQuery({
     queryKey: statusKey,
@@ -28,8 +29,9 @@ export function ConnectionOnboarding({ children }: { children: ReactNode }) {
         : <LoadingState>Checking platform setup…</LoadingState>)}
     </>;
   }
-  if (!status.data.required && !tour) return children;
-  return <ConnectionWelcome onComplete={async showTour => {
+  // A refresh can observe the committed choice before the POST returns.
+  if (!status.data.required && !saving && !tour) return children;
+  return <ConnectionWelcome onSaving={setSaving} onComplete={async showTour => {
     setTour(showTour);
     await queryClient.cancelQueries({ queryKey: statusKey, exact: true });
     queryClient.setQueryData(statusKey, { required: false });

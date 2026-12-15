@@ -80,21 +80,31 @@ describe('owner connection settings', () => {
 
   it.each(['finish', 'exit'])('saves setup before the optional tour and opens the picker on %s', async mode => {
     const user = userEvent.setup();
+    let acknowledge!: () => void;
+    const saved = new Promise<void>(resolve => { acknowledge = resolve; });
     const connection = { ...receipt, id: 'work', isDefault: true, status: 'ready' };
     let saves = 0;
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === 'POST') {
         expect(JSON.parse(String(init.body))).toEqual({ archiveBefore: new Date().setHours(0, 0, 0, 0) });
-        saves++; return json({ saved: true });
+        saves++;
+        await saved;
+        return json({ saved: true });
       }
       if (url.includes('/onboarding')) return json({ required: saves === 0 });
       return json({ ...inventory, connections: [connection], onboardingComplete: false });
     }));
     const open = vi.spyOn(useUiStore.getState(), 'openProjectPalette').mockImplementation(() => {});
-    render(<MemoryRouter><ConfirmProvider><ConnectionOnboarding>Dashboard</ConnectionOnboarding></ConfirmProvider></MemoryRouter>);
+    const app = () => <MemoryRouter><ConfirmProvider><ConnectionOnboarding>Dashboard</ConnectionOnboarding></ConfirmProvider></MemoryRouter>;
+    const { rerender } = render(app());
     const click = async (name: string) => user.click(await screen.findByRole('button', { name }));
     await click('Set up a platform');
     await click('Take a quick tour');
+    // The owner has committed, but the POST response is still in flight.
+    await act(async () => { await queryClient.invalidateQueries({ queryKey: ['platform-onboarding'] }); });
+    rerender(app());
+    expect(screen.getByRole('dialog', { name: 'Set up platform connections' })).toBeVisible();
+    acknowledge();
     expect(await screen.findByRole('dialog', { name: 'Quick tour' })).toBeVisible();
     expect(saves).toBe(1);
     expect(open).not.toHaveBeenCalled();

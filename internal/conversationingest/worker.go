@@ -41,6 +41,7 @@ type sourceWorker struct {
 	last          tasksvc.Progress // progress of the most recent pass, for failure receipts
 	loaded        bool
 	initialImport string
+	awaitChoice   <-chan time.Time
 	verifiedAt    time.Time
 	// scanProgress tracks completed reads in a source-wide scan until it finishes.
 	// Ordinary commits and version hints are durable; this scan state is not.
@@ -96,6 +97,9 @@ func (w *sourceWorker) run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-w.awaitChoice:
+			w.finalizeAfterChoice(ctx)
+			continue
 		case <-ticker.C:
 			_ = w.sweepInventory(ctx)
 			continue

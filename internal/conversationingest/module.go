@@ -45,12 +45,14 @@ type Deps struct {
 // calls the platform's mutating/live methods. Each source has an independent,
 // serialized worker and all workers are joined before Run returns.
 type Module struct {
-	deps     Deps
-	workers  []*sourceWorker
-	backfill *backfillLimiter
-	readyMu  sync.Mutex
-	ready    map[string]readySource
-	imported map[string]bool // first complete pass this lifetime; never expires
+	choiceSaved chan time.Time
+	choiceOnce  sync.Once
+	deps        Deps
+	workers     []*sourceWorker
+	backfill    *backfillLimiter
+	readyMu     sync.Mutex
+	ready       map[string]readySource
+	imported    map[string]bool // first complete pass this lifetime; never expires
 	// receiptMu guards the read-approval broadcast and adapter instances.
 	receiptMu     sync.Mutex
 	receiptCh     chan struct{}
@@ -79,7 +81,7 @@ func NewModule(deps Deps) *Module {
 	if deps.BackfillDutyPercent <= 0 || deps.BackfillDutyPercent > 100 {
 		deps.BackfillDutyPercent = 20
 	}
-	m := &Module{deps: deps, backfill: newBackfillLimiter(deps.BackfillDutyPercent)}
+	m := &Module{deps: deps, backfill: newBackfillLimiter(deps.BackfillDutyPercent), choiceSaved: make(chan time.Time)}
 	for _, source := range deps.Sources {
 		if source.Reader != nil {
 			m.workers = append(m.workers, &sourceWorker{module: m, source: source, wake: make(chan struct{}, 1), reconnect: make(chan struct{}, 1),

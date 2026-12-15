@@ -286,7 +286,12 @@ without probing accounts. When setup is required, the platform manager replaces
 the dashboard until the owner rechecks the default account and saves completion.
 The write requires the same enabled default that passed inspection. It also
 records the browser's midnight cutoff or opt-out for each enabled connection.
-Initial history cleanup waits for that choice and checks live work on the owner.
+Only import workers waiting for this choice receive the one-time completion
+signal. They finalize cleanup from stored sessions and check live work on the
+owner without restarting the history scan. The owner pauses new session
+mutations for the final check. If a runtime updates its turn, prompt or
+background cache before commit, the archive and its one-time receipt roll
+back together so a later pass can retry with fresh observations.
 The ordinary inactivity schedule remains separate. Browsers without host-control
 privileges retain dashboard access. Existing named Claude connections retain
 explicit credential selection even when their folder matches the native default.

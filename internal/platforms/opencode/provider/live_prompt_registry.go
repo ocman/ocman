@@ -2,7 +2,6 @@ package opencode
 
 import (
 	"context"
-	"sync"
 
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
@@ -19,7 +18,7 @@ type promptSource struct {
 }
 
 type livePromptRegistry struct {
-	mu           sync.RWMutex
+	mu           platforms.ObservationMutex
 	entries      map[string]livePromptEntry
 	version      map[string]uint64
 	changed      map[string]uint64

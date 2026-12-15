@@ -7,6 +7,13 @@ var (
 	_ platforms.CachedSessionAvailability = (*Platform)(nil)
 )
 
+func (p *Platform) ObservationLocks() []*platforms.ObservationMutex {
+	if a := p.current(); a != nil {
+		return a.ObservationLocks()
+	}
+	return nil
+}
+
 // Sidebar reads use the current supervisor's event cache without starting agy.
 func (p *Platform) CachedSessionObservations() map[string]platforms.LiveState {
 	if a := p.current(); a != nil {

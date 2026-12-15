@@ -31,6 +31,65 @@ func initialRows(n int, updated int64) []statev2.Session {
 	return rows
 }
 
+type startingPlatform struct {
+	platformtest.Fake
+	started         bool
+	mu              platforms.ObservationMutex
+	changeOnRecheck bool
+}
+
+func (p *startingPlatform) ObservationLocks() []*platforms.ObservationMutex {
+	return []*platforms.ObservationMutex{&p.mu}
+}
+
+func (p *startingPlatform) SessionObservations(context.Context, []string) (map[string]platforms.LiveState, error) {
+	if !p.started {
+		p.started = true // a turn starts just after the idle snapshot
+		return nil, nil
+	}
+	if p.changeOnRecheck {
+		p.mu.Lock()
+		p.changeOnRecheck = false
+		p.mu.Unlock()
+		return nil, nil
+	}
+	return map[string]platforms.LiveState{"s000": {Status: "busy"}}, nil
+}
+
+func TestOnboardingLateEventRollsBackReceipt(t *testing.T) {
+	store := statetest.Open(t)
+	p := &startingPlatform{Fake: platformtest.Fake{PlatformID: "opencode"}, changeOnRecheck: true}
+	m := newModule(store, nil, p)
+	rows := initialRows(22, daysAgo(2))
+	if err := m.InitialImport(t.Context(), "opencode", rows); err == nil {
+		t.Fatal("accepted stale live state")
+	}
+	if archived, err := store.ArchivedSessions(t.Context()); err != nil || len(archived) != 0 {
+		t.Fatalf("stale batch committed: %v, %v", archived, err)
+	}
+	if err := m.InitialImport(t.Context(), "opencode", rows); err != nil {
+		t.Fatal(err)
+	}
+	if archived, err := store.ArchivedSessions(t.Context()); err != nil || len(archived) != 1 {
+		t.Fatalf("retry failed: %v, %v", archived, err)
+	}
+}
+
+func TestOnboardingRechecksActivityBeforeArchive(t *testing.T) {
+	store := statetest.Open(t)
+	p := &startingPlatform{Fake: platformtest.Fake{PlatformID: "opencode"}}
+	m := newModule(store, nil, p)
+	choice := daysAgo(1)
+	m.d.ImportCutoff = func(context.Context, string) (*int64, error) { return &choice, nil }
+	if err := m.InitialImport(t.Context(), "opencode", initialRows(2, daysAgo(2))); err != nil {
+		t.Fatal(err)
+	}
+	archived, err := store.ArchivedSessions(t.Context())
+	if _, ok := archived[state.Key{Platform: "opencode", SessionID: "s001"}]; err != nil || !ok || len(archived) != 1 {
+		t.Fatalf("expected only the idle session to be archived: %v, %v", archived, err)
+	}
+}
+
 func TestOnboardingImportHonorsChoiceAndLiveWork(t *testing.T) {
 	for _, choice := range []int64{0, daysAgo(1)} {
 		store := statetest.Open(t)

@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"time"
 )
@@ -19,6 +20,12 @@ func (d *DB) ArchiveInitialSessions(ctx context.Context, platform string, sessio
 // together, so retries cannot re-archive a restored session. The receipt is scoped
 // to the connection; durable session state keeps its native platform namespace.
 func (d *DB) ArchiveInitialConnectionSessions(ctx context.Context, connection, platform string, sessions []InitialArchiveSession) error {
+	return d.ArchiveInitialIfCurrent(ctx, connection, platform, sessions, nil)
+}
+
+// ArchiveInitialIfCurrent stages the batch before leasing live caches. A stale
+// observation rolls back the receipt too, so the next pass can retry safely.
+func (d *DB) ArchiveInitialIfCurrent(ctx context.Context, connection, platform string, sessions []InitialArchiveSession, guard func() (func(), bool)) error {
 	tx, err := d.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -46,6 +53,13 @@ func (d *DB) ArchiveInitialConnectionSessions(ctx context.Context, connection, p
 		if err != nil {
 			return err
 		}
+	}
+	if guard != nil && len(sessions) > 0 {
+		release, current := guard()
+		if !current {
+			return errors.New("session activity changed during initial archive")
+		}
+		defer release()
 	}
 	return tx.Commit()
 }

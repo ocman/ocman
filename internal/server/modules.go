@@ -56,7 +56,7 @@ func (s *Server) modules() []module.Module {
 	})
 	mods = append(mods, &keybindings.Module{}, s.sourceControlModule(), s.prWorkflowModule(), connectionsmod.NewModule(connectionsmod.Deps{ResolveOwner: s.resolveConnectionOwner, Privileged: s.isPrivilegedRequest, OnCompleted: func() {
 		if s.historyIngest != nil {
-			s.historyIngest.Notify("", "")
+			s.historyIngest.OnboardingCompleted()
 		}
 	}}))
 	mods = append(mods, s.worktreeCleanupModule())

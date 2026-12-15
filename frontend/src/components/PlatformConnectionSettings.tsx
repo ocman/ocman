@@ -24,7 +24,11 @@ export function PlatformConnectionSettings() {
   return <OwnerConnectionSettings key={owner} owner={owner} />;
 }
 
-export function OwnerConnectionSettings({ owner, onComplete }: { owner: string; onComplete?: (showTour: boolean) => void }) {
+export function OwnerConnectionSettings({ owner, onComplete, onSaving }: {
+  owner: string;
+  onComplete?: (showTour: boolean) => Promise<void>;
+  onSaving?: (saving: boolean) => void;
+}) {
   const openProjectPalette = useUiStore(state => state.openProjectPalette);
   const endpoint = `/api/platform-connections`;
   const url = (path = '') => `${endpoint}${path}?remoteId=${encodeURIComponent(owner)}`;
@@ -133,15 +137,18 @@ export function OwnerConnectionSettings({ owner, onComplete }: { owner: string; 
     await load(input.enabled);
   }
   async function finish(showTour: boolean, archiveOlder: boolean) {
+    onSaving?.(true);
     try {
       await request('/onboarding', 'POST', onComplete ? { archiveBefore: archiveOlder ? new Date().setHours(0, 0, 0, 0) : 0 } : undefined);
+      queryClient.setQueryData<ConnectionInventory>(['platform-connections', owner], current => current && { ...current, onboardingComplete: true });
+      if (onComplete) await onComplete(showTour);
+      else openProjectPalette();
     } catch (err) {
       if (err instanceof APIError && err.status === 409) await load();
       throw err;
+    } finally {
+      onSaving?.(false);
     }
-    queryClient.setQueryData<ConnectionInventory>(['platform-connections', owner], current => current && { ...current, onboardingComplete: true });
-    if (onComplete) await onComplete(showTour);
-    else openProjectPalette();
   }
   if (!inventory) return error ? <PageState compact error title="Platform connections unavailable" description={error} onRetry={() => { void load(); }} /> : <LoadingState>Loading platform connections…</LoadingState>;
   if (!inventory.supported) return owner === 'local' ? <PlatformSettings /> : <PageState compact title="Connections unavailable" description="This owner does not support named platform connections." />;
