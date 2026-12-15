@@ -35,8 +35,7 @@ var Schema = state.ModuleSchema{
 func migrateSetupPolicy(tx *sql.Tx) error {
 	_, err := tx.Exec(`ALTER TABLE platform_connection_setup ADD COLUMN specific INTEGER NOT NULL DEFAULT 0;
 		ALTER TABLE platform_connection_setup ADD COLUMN default_login INTEGER NOT NULL DEFAULT 0;
-		ALTER TABLE platform_connection ADD COLUMN default_login INTEGER NOT NULL DEFAULT 0;
-		ALTER TABLE platform_connection ADD COLUMN onboarding_cutoff INTEGER;`)
+		ALTER TABLE platform_connection ADD COLUMN default_login INTEGER NOT NULL DEFAULT 0;`)
 	return err
 }
 

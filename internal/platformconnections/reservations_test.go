@@ -41,7 +41,7 @@ func TestFirstEnableOnlyDefaultsDuringOnboarding(t *testing.T) {
 	}
 }
 
-func TestOnboardingPinsLoginAndArchiveChoice(t *testing.T) {
+func TestOnboardingPinsDefaultLogin(t *testing.T) {
 	s := New(statetest.Open(t, Schema))
 	initialize(t, s)
 	ctx := t.Context()
@@ -56,17 +56,8 @@ func TestOnboardingPinsLoginAndArchiveChoice(t *testing.T) {
 	if got, err := s.Default(ctx); err != nil || !got.DefaultLogin {
 		t.Fatal(err)
 	}
-	if pending, cutoff, err := s.ImportChoice(ctx, c.ID); err != nil || !pending || cutoff != nil {
-		t.Fatal("unexpected initial choice", err)
-	}
-	if err := s.CompleteOnboardingWithArchive(ctx, c.ID, 123); err != nil {
-		t.Fatal(err)
-	}
 	if err := s.CompleteOnboarding(ctx, c.ID); err != nil {
 		t.Fatal(err)
-	}
-	if pending, cutoff, err := s.ImportChoice(ctx, c.ID); err != nil || pending || cutoff == nil || *cutoff != 123 {
-		t.Fatal("lost archive choice", err)
 	}
 }
 

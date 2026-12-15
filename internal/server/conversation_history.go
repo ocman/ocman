@@ -29,12 +29,6 @@ func (s *Server) WithConversationHistory(store *statev2.DB, ownerID string) *Ser
 		}}
 	if s.stateDB != nil {
 		deps.OnInitialImport = s.autoArchiveModule().InitialImport
-		if s.connectionStore != nil {
-			deps.InitialImportPending = func(ctx context.Context, id string) (bool, error) {
-				pending, _, err := s.connectionStore.ImportChoice(ctx, id)
-				return pending, err
-			}
-		}
 		deps.Tasks = s.taskManager()
 		catalogue, _ := sessioncatalog.New(s.stateDB)
 		s.sessions.WithSessionCatalogue(catalogue, ownerID)

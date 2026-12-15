@@ -40,7 +40,6 @@ type Deps struct {
 	StoredHistory func() bool
 	// SessionReady prevents maintenance on an incomplete local import.
 	SessionReady func(platform string) bool
-	ImportCutoff func(context.Context, string) (*int64, error)
 }
 
 // Settings is the stored auto-archive configuration.

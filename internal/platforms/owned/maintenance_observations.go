@@ -6,14 +6,6 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 )
 
-func (a *Adapter) ObservationLocks() []*platforms.ObservationMutex {
-	locks := []*platforms.ObservationMutex{&a.background.updates}
-	if source, ok := a.native.(platforms.ObservationSource); ok {
-		locks = append(locks, source.ObservationLocks()...)
-	}
-	return locks
-}
-
 // SessionObservations uses the same native cache and background overlay as
 // conversation reads, translating the complete snapshot to canonical IDs.
 func (a *Adapter) SessionObservations(ctx context.Context, ids []string) (map[string]platforms.LiveState, error) {

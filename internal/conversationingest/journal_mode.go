@@ -84,8 +84,6 @@ func (w *sourceWorker) runJournal(ctx context.Context, dir string) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-w.awaitChoice:
-			w.finalizeAfterChoice(ctx)
 		case <-check.C:
 			grew, err := journalGrew(dir, sizes)
 			if err != nil {

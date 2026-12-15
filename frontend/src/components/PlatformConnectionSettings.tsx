@@ -136,10 +136,10 @@ export function OwnerConnectionSettings({ owner, onComplete, onSaving }: {
     }
     await load(input.enabled);
   }
-  async function finish(showTour: boolean, archiveOlder: boolean) {
+  async function finish(showTour: boolean) {
     onSaving?.(true);
     try {
-      await request('/onboarding', 'POST', onComplete ? { archiveBefore: archiveOlder ? new Date().setHours(0, 0, 0, 0) : 0 } : undefined);
+      await request('/onboarding', 'POST');
       queryClient.setQueryData<ConnectionInventory>(['platform-connections', owner], current => current && { ...current, onboardingComplete: true });
       if (onComplete) await onComplete(showTour);
       else openProjectPalette();
@@ -157,5 +157,5 @@ export function OwnerConnectionSettings({ owner, onComplete, onSaving }: {
     onRetry={() => { void load(); }} onCheck={check} onSave={save}
     onEnabledChange={(id, enabled) => update(id, { enabled })} onDefault={id => update(id, { default: true })}
     onRemove={async id => { await request(`/${encodeURIComponent(id)}`, 'DELETE'); await load(); }}
-    onTour={onComplete ? archive => finish(true, archive) : undefined} onContinue={archive => finish(false, archive)} />;
+    onTour={onComplete ? () => finish(true) : undefined} onContinue={() => finish(false)} />;
 }

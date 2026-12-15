@@ -56,7 +56,7 @@ describe('owner connection settings', () => {
     const connection = { ...receipt, id: 'work', isDefault: true, status: 'ready' };
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === 'POST') {
-        expect(JSON.parse(String(init.body))).toEqual({ archiveBefore: 0 });
+        expect(init.body).toBeUndefined();
         return ++attempts === 1 ? new Response('Offline', { status: 503 }) : json({});
       }
       if (url.includes('/onboarding')) return json({ required: true });
@@ -66,9 +66,7 @@ describe('owner connection settings', () => {
     render(<MemoryRouter><ConfirmProvider><ConnectionOnboarding>Dashboard</ConnectionOnboarding></ConfirmProvider></MemoryRouter>);
     await user.click(await screen.findByRole('button', { name: 'Set up a platform' }));
     const next = await screen.findByRole('button', { name: 'Choose a project' });
-    const archive = screen.getByRole('checkbox', { name: 'Archive sessions older than today' });
-    expect(archive).toBeChecked();
-    await user.click(archive);
+    expect(screen.queryByRole('checkbox', { name: /archive/i })).not.toBeInTheDocument();
     await user.click(next);
     expect(await screen.findByText(/Offline/)).toBeVisible();
     expect(open).not.toHaveBeenCalled();
@@ -86,7 +84,7 @@ describe('owner connection settings', () => {
     let saves = 0;
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === 'POST') {
-        expect(JSON.parse(String(init.body))).toEqual({ archiveBefore: new Date().setHours(0, 0, 0, 0) });
+        expect(init.body).toBeUndefined();
         saves++;
         await saved;
         return json({ saved: true });

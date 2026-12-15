@@ -15,7 +15,6 @@ import (
 // Only joined headless consumers update this cache. Browser replay must never
 // restore an old task after its completion has already been observed.
 type backgroundState struct {
-	updates  platforms.ObservationMutex
 	mu       sync.RWMutex
 	sessions map[string]platforms.BackgroundSnapshot
 	ready    bool
@@ -54,11 +53,6 @@ func (a *Adapter) observeBackground(raw []byte, kind string) {
 	if len(props) == 0 {
 		props = raw
 	}
-	if kind != "server.connected" && kind != "ocman.session.background" {
-		return
-	}
-	a.background.updates.Lock()
-	defer a.background.updates.Unlock()
 	a.background.mu.Lock()
 	defer a.background.mu.Unlock()
 	if a.background.sessions == nil {

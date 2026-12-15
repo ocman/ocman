@@ -21,17 +21,6 @@ func (m *Module) InitialImport(ctx context.Context, connection string, sessions 
 	if err != nil {
 		return err
 	}
-	cutoff := time.Now().Add(-24 * time.Hour).UnixMilli()
-	keep := 20
-	if m.d.ImportCutoff != nil {
-		choice, err := m.d.ImportCutoff(ctx, connection)
-		if err != nil {
-			return err
-		}
-		if choice != nil {
-			keep, cutoff, settings.Enabled = 0, *choice, *choice > 0
-		}
-	}
 	if !settings.Enabled {
 		return m.d.Store.ArchiveInitialSessions(ctx, connection, nil)
 	}
@@ -58,54 +47,28 @@ func (m *Module) InitialImport(ctx context.Context, connection string, sessions 
 		}
 		return rows[i].UpdatedAt > rows[j].UpdatedAt
 	})
-	var candidates []state.InitialArchiveSession
-	for i, s := range rows {
-		if i >= keep && s.UpdatedAt > 0 && s.UpdatedAt < cutoff {
-			candidates = append(candidates, state.InitialArchiveSession{ID: s.SessionID, TimeUpdated: s.UpdatedAt})
-		}
-	}
-	candidates, err = idleImports(ctx, adapter, candidates, cutoff)
-	if err != nil {
-		return err
-	}
-	platform := string(adapter.ID())
-	var guard func() (func(), bool)
-	if len(candidates) > 0 {
-		// Drain admitted mutations before the final observation. Keep both
-		// owner admission and headless event delivery fenced through commit.
-		var release func()
-		ctx, release = m.d.Store.WorktreeMaintenance(ctx)
-		defer release()
-		if source, ok := adapter.(platforms.ObservationSource); ok {
-			guard = platforms.ObserveChanges(source)
-		}
-		candidates, err = idleImports(ctx, adapter, candidates, cutoff)
-		if err != nil {
-			return err
-		}
-	}
-	return m.d.Store.ArchiveInitialIfCurrent(ctx, connection, platform, candidates, guard)
-}
-
-func idleImports(ctx context.Context, adapter platforms.Platform, rows []state.InitialArchiveSession, cutoff int64) ([]state.InitialArchiveSession, error) {
+	cutoff := time.Now().Add(-24 * time.Hour).UnixMilli()
 	liveState := adapter.LiveStatus
 	if reader, ok := adapter.(platforms.SessionObservationReader); ok {
 		ids := make([]string, 0, len(rows))
 		for _, s := range rows {
-			ids = append(ids, s.ID)
+			ids = append(ids, s.SessionID)
 		}
 		observations, err := reader.SessionObservations(ctx, ids)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		liveState = func(id string) *platforms.LiveState { v := observations[id]; return &v }
 	}
-	idle := rows[:0]
-	for _, s := range rows {
-		if live := liveState(s.ID); live != nil && (live.Status == "busy" || live.Status == "waiting" || live.PendingPermission || live.PendingQuestion || live.BackgroundTaskCount > 0 || live.BackgroundServiceCount > 0 || live.LastEventAt.UnixMilli() >= cutoff) {
+	var candidates []state.InitialArchiveSession
+	for i, s := range rows {
+		if i < 20 || s.UpdatedAt <= 0 || s.UpdatedAt >= cutoff {
 			continue
 		}
-		idle = append(idle, s)
+		if live := liveState(s.SessionID); live != nil && (live.Status == "busy" || live.Status == "waiting" || live.PendingPermission || live.PendingQuestion || live.BackgroundTaskCount > 0 || live.BackgroundServiceCount > 0) {
+			continue
+		}
+		candidates = append(candidates, state.InitialArchiveSession{ID: s.SessionID, TimeUpdated: s.UpdatedAt})
 	}
-	return idle, nil
+	return m.d.Store.ArchiveInitialConnectionSessions(ctx, connection, string(adapter.ID()), candidates)
 }

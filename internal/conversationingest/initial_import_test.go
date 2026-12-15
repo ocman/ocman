@@ -10,57 +10,6 @@ import (
 	"github.com/ocman/ocman/internal/statev2"
 )
 
-func TestOnboardingCompletionDoesNotReplayHistory(t *testing.T) {
-	f := fakeSource("fresh")
-	m, _ := testImporter(t, f)
-	waiting, applied := make(chan struct{}), make(chan struct{})
-	first := true
-	m.deps.InitialImportPending = func(context.Context, string) (bool, error) {
-		if first {
-			first = false
-			close(waiting)
-			return true, nil
-		}
-		return false, nil
-	}
-	m.deps.OnInitialImport = func(context.Context, string, []statev2.Session) error {
-		close(applied)
-		return nil
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() { defer close(done); m.workers[0].run(ctx) }()
-	defer func() { cancel(); <-done }()
-	for _, event := range []chan struct{}{waiting, applied} {
-		select {
-		case <-event:
-		case <-time.After(5 * time.Second):
-			t.Fatal("initial import stalled")
-		}
-		m.OnboardingCompleted()
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.reads != 1 || f.inventories != 1 {
-		t.Fatalf("completion replayed history: %d reads, %d inventories", f.reads, f.inventories)
-	}
-}
-
-func TestFirstImportWaitsForArchiveChoice(t *testing.T) {
-	m, _ := testImporter(t, fakeSource("fresh"))
-	pending, calls := true, 0
-	m.deps.InitialImportPending = func(context.Context, string) (bool, error) { return pending, nil }
-	m.deps.OnInitialImport = func(context.Context, string, []statev2.Session) error { calls++; return nil }
-	if err := m.workers[0].sweepChecked(t.Context()); err != nil || calls != 0 || m.InitialImportReady("fresh") {
-		t.Fatal("archive ran before choice", err)
-	}
-	pending = false
-	m = NewModule(m.deps)
-	if err := m.workers[0].sweepChecked(t.Context()); err != nil || calls != 1 || !m.InitialImportReady("fresh") {
-		t.Fatal("archive did not resume", err)
-	}
-}
-
 func TestFirstImportCallbackOnceAfterComplete(t *testing.T) {
 	f := fakeSource("fresh")
 	m, store := testImporter(t, f)

@@ -37,22 +37,19 @@ type Deps struct {
 	OnError             func(instanceID, sessionID string, err error)
 	// OnInitialImport runs after a fresh source's first complete import. Errors
 	// keep the import pending for retry; existing histories never invoke it.
-	OnInitialImport      func(context.Context, string, []statev2.Session) error
-	InitialImportPending func(context.Context, string) (bool, error)
+	OnInitialImport func(context.Context, string, []statev2.Session) error
 }
 
 // Module maintains the authoritative history store. It never broadcasts historical idle events or
 // calls the platform's mutating/live methods. Each source has an independent,
 // serialized worker and all workers are joined before Run returns.
 type Module struct {
-	choiceSaved chan time.Time
-	choiceOnce  sync.Once
-	deps        Deps
-	workers     []*sourceWorker
-	backfill    *backfillLimiter
-	readyMu     sync.Mutex
-	ready       map[string]readySource
-	imported    map[string]bool // first complete pass this lifetime; never expires
+	deps     Deps
+	workers  []*sourceWorker
+	backfill *backfillLimiter
+	readyMu  sync.Mutex
+	ready    map[string]readySource
+	imported map[string]bool // first complete pass this lifetime; never expires
 	// receiptMu guards the read-approval broadcast and adapter instances.
 	receiptMu     sync.Mutex
 	receiptCh     chan struct{}
@@ -81,7 +78,7 @@ func NewModule(deps Deps) *Module {
 	if deps.BackfillDutyPercent <= 0 || deps.BackfillDutyPercent > 100 {
 		deps.BackfillDutyPercent = 20
 	}
-	m := &Module{deps: deps, backfill: newBackfillLimiter(deps.BackfillDutyPercent), choiceSaved: make(chan time.Time)}
+	m := &Module{deps: deps, backfill: newBackfillLimiter(deps.BackfillDutyPercent)}
 	for _, source := range deps.Sources {
 		if source.Reader != nil {
 			m.workers = append(m.workers, &sourceWorker{module: m, source: source, wake: make(chan struct{}, 1), reconnect: make(chan struct{}, 1),

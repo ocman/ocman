@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import type { ConnectionCheck, ConnectionInput, ConnectionPlatform, PlatformConnection } from '../lib/platformConnections';
 import { connectionAvailabilityLabel, connectionStartingHint } from '../lib/platformConnections';
 import { useConfirm } from '../lib/useConfirm';
-import { Button, ButtonGroup, CheckboxField } from './Control';
+import { Button, ButtonGroup } from './Control';
 import { DataTableGroup, DataTableRow, DataTableRowButton } from './DataTable';
 import { InlineAlert } from './InlineAlert';
 import { LoadingState } from './LoadingState';
@@ -27,8 +27,8 @@ export type PlatformConnectionsProps = {
   onRemove: (id: string) => Promise<void>;
   onDefault: (id: string) => Promise<void>;
   onEnabledChange: (id: string, enabled: boolean) => Promise<void>;
-  onContinue?: (archiveOlder: boolean) => void | Promise<void>;
-  onTour?: (archiveOlder: boolean) => Promise<void>;
+  onContinue?: () => void | Promise<void>;
+  onTour?: () => Promise<void>;
 };
 
 function emptyDescription(platforms: ConnectionPlatform[]) {
@@ -41,7 +41,6 @@ function emptyDescription(platforms: ConnectionPlatform[]) {
 export function PlatformConnections({ connections, platforms, machineName, error, readOnlyReason, onboarding = false, recoveredInput, onAbandon, onRetry, onSave, onCheck, onRemove, onDefault, onEnabledChange, onContinue, onTour }: PlatformConnectionsProps) {
   const [editor, setEditor] = useState<PlatformConnection | { platform?: ConnectionPlatform } | null>(null);
   const [pending, setPending] = useState<string | null>(null);
-  const [archiveOlder, setArchiveOlder] = useState(true);
   const lock = useRef(false);
   const [actionError, setActionError] = useState('');
   const [notice, setNotice] = useState('');
@@ -112,13 +111,10 @@ export function PlatformConnections({ connections, platforms, machineName, error
     {actionError && <InlineAlert>{actionError}</InlineAlert>}
     {notice && <p role="status">{notice}</p>}
     {onboarding && !firstSetup && <div className={styles.onboardingActions}>
-      {readyDefault && onTour ? <label className={styles.checkbox}>
-        <CheckboxField checked={archiveOlder} disabled={!writable} onChange={event => setArchiveOlder(event.target.checked)} />
-        Archive sessions older than today
-      </label> : <span className={styles.hint}>{readyDefault ? `${readyDefault.name} is ready.` : 'Set a ready connection as the default to continue.'}</span>}
+      <span className={styles.hint}>{readyDefault ? `${readyDefault.name} is ready.` : 'Set a ready connection as the default to continue.'}</span>
       <ButtonGroup label="Onboarding actions">
-        {onTour && readyDefault && <Button disabled={!writable} onClick={() => { void mutate('tour', () => onTour(archiveOlder)); }}>{pending === 'tour' ? 'Saving…' : 'Take a quick tour'}</Button>}
-        {onContinue && <Button variant="accent" disabled={!writable || !readyDefault} onClick={() => { void mutate('continue', () => onContinue(!!onTour && archiveOlder)); }}>{pending === 'continue' ? 'Saving…' : 'Choose a project'}</Button>}
+        {onTour && readyDefault && <Button disabled={!writable} onClick={() => { void mutate('tour', onTour); }}>{pending === 'tour' ? 'Saving…' : 'Take a quick tour'}</Button>}
+        {onContinue && <Button variant="accent" disabled={!writable || !readyDefault} onClick={() => { void mutate('continue', onContinue); }}>{pending === 'continue' ? 'Saving…' : 'Choose a project'}</Button>}
       </ButtonGroup>
     </div>}
     {editor && <PlatformConnectionDialog platforms={platforms} connections={connections} connection={editing} initialPlatform={selected} recoveredInput={resume} onAbandon={!editing && resume ? onAbandon : undefined} onCheck={onCheck} onSave={onSave} onClose={() => setEditor(null)} />}

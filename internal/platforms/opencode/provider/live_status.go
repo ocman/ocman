@@ -8,10 +8,10 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/ocman/ocman/internal/db"
-	"github.com/ocman/ocman/internal/platforms"
 )
 
 // This file holds ocman's live view of which sessions are running a turn.
@@ -49,7 +49,7 @@ type liveStatusEntry struct {
 }
 
 type liveStatusRegistry struct {
-	mu      platforms.ObservationMutex
+	mu      sync.RWMutex
 	entries map[string]liveStatusEntry
 	// seeded holds ports whose /session/status snapshot has been read.
 	// Until a port is seeded, absence from entries proves nothing, so

@@ -72,12 +72,6 @@ func (w *sourceWorker) runFeed(ctx context.Context) {
 				retryTimer.Stop()
 			}
 			return
-		case <-w.awaitChoice:
-			if retryTimer != nil {
-				retryTimer.Stop()
-			}
-			w.finalizeAfterChoice(ctx)
-			continue
 		case <-retryC:
 		case <-ticker.C:
 			w.feedTick()

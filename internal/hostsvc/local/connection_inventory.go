@@ -234,10 +234,6 @@ func (h *Host) PlatformOnboardingRequired(ctx context.Context) (bool, error) {
 }
 
 func (h *Host) CompletePlatformConnectionOnboarding(ctx context.Context) error {
-	return h.CompleteOnboardingWithArchive(ctx, 0)
-}
-
-func (h *Host) CompleteOnboardingWithArchive(ctx context.Context, cutoff int64) error {
 	if h.deps.ConnectionStore == nil {
 		return platforms.ErrUnsupported
 	}
@@ -255,5 +251,5 @@ func (h *Host) CompleteOnboardingWithArchive(ctx context.Context, cutoff int64) 
 	if check.Status != "ready" {
 		return platformconnections.ErrUnavailable
 	}
-	return h.deps.ConnectionStore.CompleteOnboardingWithArchive(ctx, c.ID, cutoff)
+	return h.deps.ConnectionStore.CompleteOnboarding(ctx, c.ID)
 }

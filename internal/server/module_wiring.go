@@ -75,13 +75,6 @@ func (s *Server) autoArchiveModule() *autoarchive.Module {
 		Entries:       s.registry.Entries,
 		Local:         func() hostsvc.Host { return s.router().Local() },
 		StoredHistory: s.hasStoredHistory,
-		ImportCutoff: func(ctx context.Context, id string) (*int64, error) {
-			if s.connectionStore == nil {
-				return nil, nil
-			}
-			_, cutoff, err := s.connectionStore.ImportChoice(ctx, id)
-			return cutoff, err
-		},
 		SessionReady: func(id string) bool {
 			remoteID, _ := platforms.SplitPlatformID(id)
 			return remoteID != "" || s.historyIngest == nil || s.historyIngest.InitialImportReady(id)

@@ -253,39 +253,13 @@ func (s *Store) Default(ctx context.Context) (Connection, error) {
 }
 
 func (s *Store) CompleteOnboarding(ctx context.Context, checkedID string) error {
-	return s.CompleteOnboardingWithArchive(ctx, checkedID, 0)
-}
-
-func (s *Store) CompleteOnboardingWithArchive(ctx context.Context, checkedID string, cutoff int64) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	// Freeze the first decision for the enabled connections in this setup.
-	if _, err = tx.ExecContext(ctx, `UPDATE platform_connection SET onboarding_cutoff=? WHERE enabled=1 AND removed=0
-		AND EXISTS (SELECT 1 FROM platform_connection_collection WHERE id=1 AND onboarding_complete=0)`, cutoff); err != nil {
-		return err
-	}
 	// The default may have changed while the host inspected the account.
-	err = affected(tx.ExecContext(ctx, `UPDATE platform_connection_collection SET onboarding_complete=1 WHERE id=1 AND default_id=?
+	err := affected(s.db.ExecContext(ctx, `UPDATE platform_connection_collection SET onboarding_complete=1 WHERE id=1 AND default_id=?
 		AND EXISTS(SELECT 1 FROM platform_connection WHERE id=? AND removed=0 AND enabled=1)`, checkedID, checkedID))
 	if errors.Is(err, ErrNotFound) {
 		return ErrUnavailable
 	}
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// ImportChoice returns nil for ordinary imports, zero for an explicit opt-out.
-func (s *Store) ImportChoice(ctx context.Context, id string) (pending bool, cutoff *int64, err error) {
-	err = s.read.QueryRowContext(ctx, `SELECT onboarding_complete=0, onboarding_cutoff FROM platform_connection JOIN platform_connection_collection ON platform_connection_collection.id=1 WHERE platform_connection.id=?`, id).Scan(&pending, &cutoff)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil, nil
-	}
-	return pending, cutoff, err
+	return err
 }
 
 func affected(result sql.Result, err error) error {

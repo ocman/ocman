@@ -73,31 +73,14 @@ var connectionOperations = []struct{ operation, method, path, body, response str
 	{"onboarding", "POST", "/api/platform-connections/onboarding", "", `"saved":true`},
 }
 
-type setupOwner struct {
-	operationOwner
-	cutoff int64
-}
-
-func (o *setupOwner) CompleteOnboardingWithArchive(_ context.Context, cutoff int64) error {
-	o.cutoff = cutoff
-	return nil
-}
-
-func TestOnboardingBrowserPrivilegesAndArchiveChoice(t *testing.T) {
-	o := &setupOwner{}
-	completed := false
-	m := NewModule(Deps{ResolveOwner: func(*http.Request) (hostsvc.Host, error) { return o, nil }, Privileged: func(*http.Request) bool { return false }, OnCompleted: func() { completed = true }})
+func TestOnboardingBrowserPrivileges(t *testing.T) {
+	o := &operationOwner{}
+	m := NewModule(Deps{ResolveOwner: func(*http.Request) (hostsvc.Host, error) { return o, nil }, Privileged: func(*http.Request) bool { return false }})
 	router := moduletest.Mount(m)
 	path := "/api/platform-connections/onboarding?remoteId=local"
 	status := moduletest.Do(router, "GET", path, "", "")
 	if !strings.Contains(status.Body.String(), `"required":false`) {
 		t.Fatal(status.Body.String())
-	}
-	if r := moduletest.Do(router, "POST", path, `{"archiveBefore":-1}`, ""); r.Code != 400 || completed {
-		t.Fatal(r.Code)
-	}
-	if r := moduletest.Do(router, "POST", path, `{"archiveBefore":123}`, ""); r.Code != 200 || !completed || o.cutoff != 123 {
-		t.Fatal(r.Code)
 	}
 }
 

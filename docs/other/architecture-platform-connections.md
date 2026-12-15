@@ -13,8 +13,7 @@ can use the same project without sharing execution state.
 flowchart LR
     Browser[Settings, routines, Factory, plugins and composer] --> Owner[Explicit owner resolution]
     Browser -->|check first-run setup before opening the dashboard| Owner
-    Owner -->|save archive cutoff or opt-out| Store
-    Store -->|apply choice after history import| Import[Initial archive]
+    Owner -->|verify default and save completion| Store
     Browser -->|poll pending activation IDs| Owner
     Owner --> Setup[ConnectionHost setup and inspection]
     Setup --> Store[(Owner state.db: connections,<br/>receipts and source bindings)]
@@ -284,15 +283,8 @@ browser. The application does not perform interactive login for the user.
 The authenticated app checks `GET /api/platform-connections/onboarding?remoteId=local`
 without probing accounts. When setup is required, the platform manager replaces
 the dashboard until the owner rechecks the default account and saves completion.
-The write requires the same enabled default that passed inspection. It also
-records the browser's midnight cutoff or opt-out for each enabled connection.
-Only import workers waiting for this choice receive the one-time completion
-signal. They finalize cleanup from stored sessions and check live work on the
-owner without restarting the history scan. The owner pauses new session
-mutations for the final check. If a runtime updates its turn, prompt or
-background cache before commit, the archive and its one-time receipt roll
-back together so a later pass can retry with fresh observations.
-The ordinary inactivity schedule remains separate. Browsers without host-control
+The write requires the same enabled default that passed inspection. History
+import and archiving run independently of setup. Browsers without host-control
 privileges retain dashboard access. Existing named Claude connections retain
 explicit credential selection even when their folder matches the native default.
 

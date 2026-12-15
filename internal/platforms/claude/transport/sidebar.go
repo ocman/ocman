@@ -6,14 +6,6 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 )
 
-func (p *claudePlatform) ObservationLocks() []*platforms.ObservationMutex {
-	locks := p.Adapter.ObservationLocks()
-	for _, adapter := range p.projects.adapters() {
-		locks = append(locks, adapter.ObservationLocks()...)
-	}
-	return locks
-}
-
 func (p *claudePlatform) CachedSessionObservations() map[string]platforms.LiveState {
 	out := p.Adapter.CachedSessionObservations()
 	unboundChildren, ambiguous := map[string]bool{}, map[string]bool{}

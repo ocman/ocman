@@ -16,10 +16,9 @@ automatically. Once it’s ready, select
 **Choose a project** to start working or **Take a quick tour** to see how to
 start and revisit a session. You can end the tour at any time.
 
-**Archive sessions older than today** is checked by default. When you continue,
-Ocman hides sessions last updated before your local midnight on the enabled
-connections. Pinned sessions, active work and pending prompts stay visible.
-Clear the checkbox to keep older sessions in the sidebar.
+By default, the first history import keeps the 20 most recent sessions per
+connection and any sessions updated in the last 24 hours. Ocman archives
+older sessions unless they are protected, for example by a pin or active work.
 
 1. Open **Settings → Platform connections** and select the owning machine.
 2. Choose **Add connection**, select a platform, and enter a connection name.

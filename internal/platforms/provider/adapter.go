@@ -29,7 +29,7 @@ var (
 type Adapter struct {
 	hello             providerprotocol.Hello
 	client            *http.Client
-	mu                platforms.ObservationMutex
+	mu                sync.RWMutex
 	observeMu         sync.Mutex      // keep lifecycle callbacks in sequence across consumers
 	known             map[string]bool // session IDs seen in listings, details or events
 	live              map[string]platforms.LiveState

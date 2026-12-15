@@ -5,10 +5,6 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 )
 
-func (a *Adapter) ObservationLocks() []*platforms.ObservationMutex {
-	return []*platforms.ObservationMutex{&a.turns.mu, &a.prompts.mu}
-}
-
 func (a *Adapter) CachedSessionObservations() map[string]platforms.LiveState {
 	out := map[string]platforms.LiveState{}
 	if a.turns == nil {
