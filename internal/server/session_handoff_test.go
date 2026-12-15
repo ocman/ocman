@@ -358,3 +358,33 @@ func TestSwitchedToConnectionStateWrites(t *testing.T) {
 		t.Fatalf("archived %v snoozed %v %v", archived, snoozed, err)
 	}
 }
+
+// Regression: a PR watch created before a switch names the conversation by its
+// original platform. Its notices must reach the active execution, not wake the
+// retired one, whose output the conversation no longer shows.
+func TestBackgroundDeliveryReachesActiveBinding(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	root, binding := "ocm_00000000-0000-4000-8000-000000000001", "ocm_00000000-0000-4000-8000-000000000002"
+	reg.Register(&fakePlatform{PlatformID: "old", SessionList: []db.Session{{ID: root}}})
+	reg.Register(&fakePlatform{PlatformID: "test", SessionList: []db.Session{{ID: binding}}})
+	if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'old',0,1),(?,1,?,'test',0,NULL)`, root, root, root, binding); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.enqueueConversation(t.Context(), "old", true, platforms.SendMessageRequest{SessionID: root, Message: "PR update"}); err != nil {
+		t.Fatal(err)
+	}
+	retired, _ := s.stateDB.CountQueuedMessages(t.Context(), "old", root)
+	active, _ := s.stateDB.CountQueuedMessages(t.Context(), "test", binding)
+	if retired != 0 || active != 1 {
+		t.Fatalf("queued retired=%d active=%d", retired, active)
+	}
+	// Another machine's platform never resolves to this conversation.
+	if err := s.enqueueConversation(t.Context(), "r-other:old", true, platforms.SendMessageRequest{SessionID: root, Message: "x"}); err == nil {
+		t.Fatal("other owner admitted")
+	}
+	release, _ := s.handoffModule().Lock(root)
+	defer release()
+	if err := s.enqueueConversation(t.Context(), "old", true, platforms.SendMessageRequest{SessionID: root, Message: "x"}); err == nil {
+		t.Fatal("delivery raced a switch")
+	}
+}

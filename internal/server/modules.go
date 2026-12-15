@@ -186,7 +186,7 @@ func (s *Server) newFactoryModule(svc factorymod.Service) *factorymod.Module {
 		Router:   s.router,
 		Sessions: s.sessions,
 		Enqueue: func(ctx context.Context, platform string, forceQueue bool, req platforms.SendMessageRequest) error {
-			return s.queueSvc().Enqueue(ctx, platform, forceQueue, req)
+			return s.enqueueConversation(ctx, platform, forceQueue, req)
 		},
 		ResolveForge:   s.resolveForge,
 		ResolveProject: factoryProjectResolver{s}.ResolveLocalProject,
@@ -368,7 +368,7 @@ func (s *Server) pluginsModule() *pluginsmod.Module {
 			Sessions:         s.sessions,
 			CheckToolRuntime: s.checkPluginToolRuntime,
 			Enqueue: func(ctx context.Context, platform string, forceQueue bool, req platforms.SendMessageRequest) error {
-				return s.queueSvc().Enqueue(ctx, platform, forceQueue, req)
+				return s.enqueueConversation(ctx, platform, forceQueue, req)
 			},
 			Adapter: s.adapterForSession,
 			Remotes: func() pluginsmod.Remotes {

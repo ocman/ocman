@@ -644,7 +644,9 @@ flowchart LR
   clears the pending context. No summarization service or OpenCode is required.
 - Open conversation streams close on their next keepalive after a switch and
   reconnect to the active platform. MCP sends to the conversation ID reach the
-  active platform on the same machine and carry any pending context.
+  active platform on the same machine and carry any pending context. Hub-queued
+  work, such as PR watch notices, Factory and plugin prompts, also goes to the
+  active platform, even when it names a retired execution.
 - Resolve prompts and finish background work and queued messages before
   switching. An unreadable native queue blocks the switch. Platform-specific commands and shell input do not carry history.
 

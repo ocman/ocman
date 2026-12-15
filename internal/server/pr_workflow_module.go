@@ -38,7 +38,7 @@ func (s *Server) prWorkflowModule() *prworkflow.Module {
 				}
 				// Readiness already waits for completion. Let the queue deliver now
 				// rather than holding the notice for an idle edge that may never come.
-				return s.queueSvc().Enqueue(ctx, route, false, req)
+				return s.enqueueConversation(ctx, route, false, req)
 			},
 		})
 	})

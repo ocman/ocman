@@ -56,7 +56,7 @@ func (s *Server) sessionLifecycleModule() *sessionlifecycle.Module {
 			Router:            s.router,
 			UploadReadTimeout: func() time.Duration { return uploadReadTimeout },
 			Enqueue: func(ctx context.Context, platform string, req platforms.SendMessageRequest) error {
-				return s.queueSvc().Enqueue(ctx, platform, true, req)
+				return s.enqueueConversation(ctx, platform, true, req)
 			},
 			DispatchQueued: func(ctx context.Context, platform, id string) { s.queueSvc().TryFlush(ctx, platform, id) },
 			QueueList:      func(w http.ResponseWriter, r *http.Request) { s.queueModule().ListHeld(w, r) },

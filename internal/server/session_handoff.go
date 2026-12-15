@@ -8,6 +8,7 @@ import (
 	"github.com/ocman/ocman/internal/conversationread"
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/platforms/identity"
 	"github.com/ocman/ocman/internal/projectsmod"
 	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/sessionhandoff"
@@ -183,4 +184,37 @@ func (s *Server) handoffModule() *sessionhandoff.Module {
 				return s.sessions.CreateConfigured(r.Context(), p, req, rules)
 			}}}
 	})
+}
+
+// enqueueConversation queues hub-originated work, such as PR watch notices, for
+// a conversation's active execution. Callers may name any of its executions; a
+// retired one would run the work where the conversation no longer shows it.
+// Requests already routed by withOwnedSessionPath carry their segment.
+func (s *Server) enqueueConversation(ctx context.Context, platform string, force bool, req platforms.SendMessageRequest) error {
+	if s.stateDB != nil && identity.IsSessionID(req.SessionID) && sessionhandoff.Current(ctx).Root == "" {
+		m := s.handoffModule()
+		a, err := m.Active(ctx, req.SessionID)
+		if err != nil {
+			return err
+		}
+		if a.Root != "" {
+			// Hold the switch lock so the conversation cannot move between
+			// resolution and admission; a held message then blocks switching.
+			unlock, ok := m.Lock(a.Root)
+			if !ok {
+				return errSessionMutationInProgress
+			}
+			defer unlock()
+			if a, err = m.Active(ctx, a.Root); err != nil {
+				return err
+			}
+			owner, _ := platforms.SplitPlatformID(platform)
+			activeOwner, _ := platforms.SplitPlatformID(a.Platform)
+			if owner != activeOwner {
+				return platforms.ErrNotFound
+			}
+			platform, req.SessionID = a.Platform, a.Binding
+		}
+	}
+	return s.queueSvc().Enqueue(ctx, platform, force, req)
 }
