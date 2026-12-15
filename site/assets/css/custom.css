@@ -7,6 +7,12 @@
 /* A quieter version of the homepage palette for Hextra's reading layout. */
 @media screen {
   html:has(main .content) {
+    --hx-radius-xs: 0px;
+    --hx-radius-sm: 0px;
+    --hx-radius-md: 0px;
+    --hx-radius-lg: 0px;
+    --hx-radius-xl: 0px;
+    --hx-radius-3xl: 0px;
     --primary-hue: 266deg;
     --primary-saturation: 50%;
     --oc-paper: #fffcf9;
@@ -64,7 +70,7 @@
 
   .content pre:not(.mermaid) {
     border: 1px solid var(--oc-rule);
-    border-radius: 0.5rem;
+    border-radius: 0;
     background: var(--oc-code);
   }
 }

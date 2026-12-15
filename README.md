@@ -32,13 +32,12 @@ You can also enable [Codex](docs/platforms/codex.md) and [Antigravity](docs/plat
 
 ```sh
 brew tap ocman/tap
-brew install --cask ocman/tap/ocman-nightly
+brew install --cask ocman/tap/ocman
 ocman
 ```
 
-This installs the GitHub binary for macOS or Linux, on Apple Silicon/arm64
-or Intel/amd64. Use `brew upgrade` for updates. The stable cask,
-`ocman/tap/ocman`, becomes available after the first stable GitHub release.
+This installs the latest stable release for macOS or Linux on arm64 or amd64.
+Update with `brew upgrade --cask ocman/tap/ocman`.
 See [Installation](docs/introduction/installation.md#homebrew) for channel switching.
 
 ### Shell installer

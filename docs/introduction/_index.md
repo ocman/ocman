@@ -46,11 +46,11 @@ ocman.
 
 ## Install
 
-With Homebrew 7.0.11 or newer, on macOS or Linux:
+Install the latest stable release on macOS or Linux with Homebrew 7.0.11 or newer:
 
 ```sh
 brew tap ocman/tap
-brew install --cask ocman/tap/ocman-nightly
+brew install --cask ocman/tap/ocman
 ocman
 # Open http://localhost:8228
 ```
@@ -58,7 +58,7 @@ ocman
 Homebrew does not run ocman in the background or install `ocman-ctl`. See
 [Homebrew](installation.md#homebrew) for updates and switching channels.
 On an Apple Silicon Mac, install the desktop app instead with
-`brew install --cask ocman/tap/ocman-desktop-nightly`. See
+`brew install --cask ocman/tap/ocman-desktop`. See
 [Desktop app](installation.md#desktop-app).
 
 Or use the shell installer:

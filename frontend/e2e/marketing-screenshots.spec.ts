@@ -113,10 +113,8 @@ for (const screen of ['conversation', 'session-browser', 'changes', 'analytics',
     });
     await installMarketingData(page, screen === 'changes');
     if (screen === 'analytics') {
-      await page.setViewportSize({ width: 1600, height: 800 });
       await installAnalyticsDemo(page);
     } else if (screen === 'inline-charts') {
-      await page.setViewportSize({ width: 1600, height: 1400 });
       await installInlineChartsDemo(page, sessions);
     }
     await page.goto(screen === 'analytics' ? '/analytics/overview' : screen === 'session-browser' ? '/sessions' : `/session/${session.id}`);
@@ -136,7 +134,8 @@ for (const screen of ['conversation', 'session-browser', 'changes', 'analytics',
       await expect(result).toBeVisible();
       await expect(result.getByRole('img', { name: /^CPU requested\./ })).toBeVisible();
       await expect(result.getByRole('img', { name: /^CPU used per day\./ })).toBeVisible();
-      await expect(result.getByRole('img')).toHaveCount(4);
+      await expect(result.getByRole('img')).toHaveCount(3);
+      await expect(result).toBeInViewport({ ratio: 1 });
       await expect(result.getByText('6.4', { exact: false }).first()).toBeVisible();
     } else if (screen === 'analytics') {
       await expect(page.getByRole('heading', { name: 'Daily effective cost', exact: true })).toBeVisible();

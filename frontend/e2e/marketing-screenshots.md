@@ -16,9 +16,9 @@ marketing fixtures. A context-level guard aborts any API request that escapes
 the stubs and any external HTTP request. Service workers are blocked, and the
 event stream is a quiet browser-local fake.
 
-The capture fixes the viewport, clock, locale and timezone and disables
+The capture uses a 1600 × 1000 viewport for every image, fixes the clock, locale and timezone and disables
 animations. It checks that the intended content is visible and that known
-personal paths and old sample data are absent. Inspect both images before
+personal paths and old sample data are absent. Inspect all five images before
 publishing, especially after changing the fixtures or UI.
 
 Outputs:

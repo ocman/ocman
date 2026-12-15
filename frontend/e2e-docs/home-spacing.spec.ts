@@ -21,7 +21,9 @@ test('homepage controls and panels use square edges', async ({ page }, info) => 
   await page.goto('/');
   await expect(page.getByRole('link', { name: 'Get started' })).toHaveCSS('border-radius', '0px');
   await expect(page.getByRole('link', { name: 'Take the tour' })).toHaveCSS('border-radius', '0px');
-  await expect(page.getByRole('figure').first()).toHaveCSS('border-radius', '12.8px');
+  for (const figure of await page.getByRole('figure').all()) {
+    await expect(figure).toHaveCSS('border-radius', '0px');
+  }
   if (info.project.name !== 'no-javascript') {
     await expect(page.getByRole('tablist')).toHaveCSS('border-radius', '0px');
     await expect(page.getByRole('tabpanel')).toHaveCSS('border-radius', '0px');

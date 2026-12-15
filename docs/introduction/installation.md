@@ -5,27 +5,23 @@ weight: 2
 
 ## Homebrew
 
-Tap [ocman/homebrew-tap](https://github.com/ocman/homebrew-tap). Homebrew
+Install the latest stable release from [ocman/homebrew-tap](https://github.com/ocman/homebrew-tap). Homebrew
 downloads the GitHub release binary for macOS or Linux, on arm64 or amd64,
 and verifies its SHA-256 checksum. Use Homebrew 7.0.11 or newer for the
 generated casks. No Go, Node.js or local build is needed.
 
 ```sh
 brew tap ocman/tap
-brew install --cask ocman/tap/ocman-nightly
+brew install --cask ocman/tap/ocman
 ocman
 # Open http://localhost:8228
 ```
 
-`ocman-nightly` follows published nightly builds. The stable cask,
-`ocman/tap/ocman`, becomes available when the first stable GitHub release
-is published. Once available, install it with:
+Update with `brew update` followed by `brew upgrade --cask ocman/tap/ocman`.
+Restart any running ocman process after upgrading.
 
-```sh
-brew install --cask ocman/tap/ocman
-```
-
-Both casks install a binary named `ocman`, so install only one channel.
+To try nightly builds, use `ocman/tap/ocman-nightly` instead. Both casks
+install a binary named `ocman`, so install only one channel at a time.
 To switch from nightly to stable:
 
 ```sh
@@ -33,10 +29,7 @@ brew uninstall --cask ocman/tap/ocman-nightly
 brew install --cask ocman/tap/ocman
 ```
 
-Update with `brew update` followed by
-`brew upgrade --cask ocman/tap/ocman-nightly`, or use the stable cask name.
-GoReleaser updates the tap when it publishes each release. Restart any running
-ocman process after upgrading. Homebrew does not start ocman automatically or
+Homebrew does not start ocman automatically or
 install `ocman-ctl`. Run `ocman` directly and configure agent CLIs separately.
 After installing, Homebrew prints the commands that install OpenCode, Claude Code
 and Codex. Ocman doesn't install them for you. See the
@@ -59,12 +52,12 @@ release's DMG. They need an Apple Silicon Mac.
 
 ```sh
 brew tap ocman/tap
-brew install --cask ocman/tap/ocman-desktop-nightly
+brew install --cask ocman/tap/ocman-desktop
 ```
 
-The stable `ocman/tap/ocman-desktop` cask appears with the first stable
-release. Install only one desktop channel. Update with `brew upgrade --cask`
-and the cask name, then reopen the app. Like the CLI casks, these print the
+Update the stable app with `brew upgrade --cask ocman/tap/ocman-desktop`, then
+reopen it. For nightly builds, use `ocman/tap/ocman-desktop-nightly` instead.
+Install only one desktop channel. Like the CLI casks, these print the
 commands that install the agent CLIs, but don't install them.
 
 If you installed `ocman.app` from the DMG before, quit it and move it to the

@@ -7,12 +7,14 @@ export async function installInlineChartsDemo(page: Page, sessions: typeof MOCK_
   const now = Date.parse('2026-10-20T14:30:00Z');
   const result = chartResult();
   result.summary = 'Synthetic resource observations for a fictional application cluster.';
-  const included = new Set(['root', 'stats', 'cpu', 'memory', 'errors', 'pies', 'cpuRequested', 'memoryRequested', 'cpuUsed', 'usage']);
+  const included = new Set(['root', 'stats', 'cpu', 'memory', 'errors', 'pies', 'cpuRequested', 'memoryRequested', 'usage']);
   for (const message of result.messages) {
     if (!('updateComponents' in message)) continue;
     message.updateComponents.components = message.updateComponents.components.filter(component => included.has(component.id));
     const root = message.updateComponents.components.find(component => component.id === 'root');
-    if (root?.component === 'Column') root.children = ['stats', 'pies', 'usage'];
+    if (root?.component === 'Column') root.children = ['stats', 'pies'];
+    const charts = message.updateComponents.components.find(component => component.id === 'pies');
+    if (charts?.component === 'Row') charts.children = ['cpuRequested', 'memoryRequested', 'usage'];
     const usage = message.updateComponents.components.find(component => component.id === 'usage');
     if (usage?.component === 'LineChart') {
       usage.x = { type: 'date', values: ['2026-10-14', '2026-10-15', '2026-10-16', '2026-10-17', '2026-10-18', '2026-10-19', '2026-10-20'] };

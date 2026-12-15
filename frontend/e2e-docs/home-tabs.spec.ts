@@ -15,6 +15,11 @@ test('switching chapters keeps the screenshot and tour bounds fixed', async ({ p
   for (const tab of others) {
     await tab.click();
     expect(await layout()).toEqual(first);
+    const screenshot = panel.getByRole('img');
+    await screenshot.scrollIntoViewIfNeeded();
+    await expect.poll(() => screenshot.evaluate((image: HTMLImageElement) =>
+      [image.naturalWidth, image.naturalHeight],
+    )).toEqual([1600, 1000]);
   }
 });
 
@@ -63,7 +68,7 @@ test('inline charts tab displays the real rendered screenshot', async ({ page },
   const screenshot = panel.getByRole('img');
   await screenshot.scrollIntoViewIfNeeded();
   await expect.poll(() => screenshot.evaluate((img: HTMLImageElement) =>
-    img.complete && img.naturalWidth === 1600 && img.naturalHeight === 1400,
+    img.complete && img.naturalWidth === 1600 && img.naturalHeight === 1000,
   )).toBe(true);
   await expect(panel.getByRole('link', { name: 'Explore inline results' })).toHaveAttribute('href', '/docs/features/mcp/#agent-generated-results');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
