@@ -71,17 +71,17 @@ func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 	platform := httpx.PlatformHint(r)
 	ctx := r.Context()
 	if req.SwitchTo != "" {
-		if req.Queue {
-			http.Error(w, "Switching platforms sends immediately; it can't be queued", http.StatusBadRequest)
-			return
-		}
 		// Refuse content the send would reject before the switch stops work
 		// or commits the new binding.
 		if err := sessionsvc.ValidateSendContent(send); err != nil {
 			writeSessionSvcError(w, "sending message", err)
 			return
 		}
-		next, switched, ok := s.handoffModule().SwitchForSend(w, r, sessionhandoff.SwitchRequest{Source: platform, ID: sessionID, Target: req.SwitchTo, Confirm: req.Confirm})
+		if _, err := platforms.ModelFor(platforms.ID(req.SwitchTo).Base(), send.Model); err != nil {
+			http.Error(w, "Invalid destination model", http.StatusBadRequest)
+			return
+		}
+		next, switched, ok := s.handoffModule().SwitchForSend(w, r, sessionhandoff.SwitchRequest{Source: platform, ID: sessionID, Target: req.SwitchTo, Confirm: req.Confirm, Queue: req.Queue, Enqueue: func() error { return s.queueSvc().EnqueueSwitch(ctx, platform, req.SwitchTo, send) }})
 		if !ok {
 			return
 		}

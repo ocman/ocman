@@ -12,6 +12,7 @@ import (
 // edge. images_json / model / agent / reasoning carry the send options so
 // the flush reconstructs the original SendMessage faithfully.
 type QueuedMessage struct {
+	SwitchTo           string `json:"switchTo,omitempty"`
 	ID                 string `json:"id"`
 	Platform           string `json:"platform"`
 	SessionID          string `json:"sessionID"`
@@ -46,16 +47,16 @@ func (d *DB) EnqueueMessage(ctx context.Context, m QueuedMessage) error {
 	_, err := d.db.ExecContext(ctx, `
 		INSERT INTO queued_message
 			(id, platform, session_id, position, text, images_json,
-			 model, agent, reasoning, created_at, preserve_selections)
+			 model, agent, reasoning, created_at, preserve_selections, switch_to)
 		VALUES (
 			?, ?, ?,
 			COALESCE((SELECT MAX(position) FROM queued_message
 			          WHERE platform = ? AND session_id = ?), 0) + 1,
-			?, ?, ?, ?, ?, ?, ?)
+			?, ?, ?, ?, ?, ?, ?, ?)
 	`,
 		m.ID, m.Platform, m.SessionID,
 		m.Platform, m.SessionID,
-		m.Text, m.ImagesJSON, m.Model, m.Agent, m.Reasoning, m.CreatedAt, m.PreserveSelections,
+		m.Text, m.ImagesJSON, m.Model, m.Agent, m.Reasoning, m.CreatedAt, m.PreserveSelections, m.SwitchTo,
 	)
 	if err != nil {
 		return fmt.Errorf("enqueuing message: %w", err)
@@ -93,14 +94,14 @@ func (d *DB) HeadQueuedMessage(ctx context.Context, platform, sessionID string) 
 	var m QueuedMessage
 	err := d.db.QueryRowContext(ctx, `
 		SELECT id, platform, session_id, position, text, images_json,
-		       model, agent, reasoning, created_at, attempts, last_error, blocked, preserve_selections
+		       model, agent, reasoning, created_at, attempts, last_error, blocked, preserve_selections, switch_to
 		FROM queued_message
 		WHERE platform = ? AND session_id = ? AND blocked = 0
 		ORDER BY position ASC
 		LIMIT 1
 	`, platform, sessionID).Scan(
 		&m.ID, &m.Platform, &m.SessionID, &m.Position, &m.Text, &m.ImagesJSON,
-		&m.Model, &m.Agent, &m.Reasoning, &m.CreatedAt, &m.Attempts, &m.LastError, &m.Blocked, &m.PreserveSelections,
+		&m.Model, &m.Agent, &m.Reasoning, &m.CreatedAt, &m.Attempts, &m.LastError, &m.Blocked, &m.PreserveSelections, &m.SwitchTo,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -163,7 +164,7 @@ func (d *DB) SessionsWithQueuedMessages(ctx context.Context) ([]QueuedSession, e
 func (d *DB) ListQueuedMessages(ctx context.Context, platform, sessionID string) ([]QueuedMessage, error) {
 	return d.queuedMessages(ctx, `
 		SELECT id, platform, session_id, position, text, images_json,
-		       model, agent, reasoning, created_at, attempts, last_error, blocked, preserve_selections
+		       model, agent, reasoning, created_at, attempts, last_error, blocked, preserve_selections, switch_to
 		FROM queued_message
 		WHERE platform = ? AND session_id = ?
 		ORDER BY position ASC
@@ -180,7 +181,7 @@ func (d *DB) ListQueuedMessages(ctx context.Context, platform, sessionID string)
 func (d *DB) ListQueuedMessagesAnyPlatform(ctx context.Context, sessionID string) ([]QueuedMessage, error) {
 	return d.queuedMessages(ctx, `
 		SELECT id, platform, session_id, position, text, images_json,
-		       model, agent, reasoning, created_at, attempts, last_error, blocked, preserve_selections
+		       model, agent, reasoning, created_at, attempts, last_error, blocked, preserve_selections, switch_to
 		FROM queued_message
 		WHERE session_id = ?
 		ORDER BY platform ASC, position ASC
@@ -198,7 +199,7 @@ func (d *DB) queuedMessages(ctx context.Context, query string, args ...any) ([]Q
 		var m QueuedMessage
 		if err := rows.Scan(
 			&m.ID, &m.Platform, &m.SessionID, &m.Position, &m.Text, &m.ImagesJSON,
-			&m.Model, &m.Agent, &m.Reasoning, &m.CreatedAt, &m.Attempts, &m.LastError, &m.Blocked, &m.PreserveSelections,
+			&m.Model, &m.Agent, &m.Reasoning, &m.CreatedAt, &m.Attempts, &m.LastError, &m.Blocked, &m.PreserveSelections, &m.SwitchTo,
 		); err != nil {
 			return nil, fmt.Errorf("scanning queued message: %w", err)
 		}
@@ -271,7 +272,7 @@ func (d *DB) RecordQueuedMessageFailure(ctx context.Context, id, reason string) 
 		UPDATE queued_message
 		SET attempts = attempts + 1,
 		    last_error = ?,
-		    blocked = CASE WHEN attempts + 1 >= ? THEN 1 ELSE 0 END
+		    blocked = CASE WHEN attempts + 1 >= ? THEN 1 ELSE blocked END
 		WHERE id = ?
 	`, reason, QueuedMessageAttemptLimit, id)
 	if err != nil {
@@ -409,8 +410,8 @@ func (d *DB) InsertQueuedMessageAfter(ctx context.Context, m QueuedMessage, afte
 		}
 		pos++
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO queued_message (id, platform, session_id, position, text, images_json, model, agent, reasoning, created_at, preserve_selections)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, m.ID, m.Platform, m.SessionID, pos, m.Text, m.ImagesJSON, m.Model, m.Agent, m.Reasoning, m.CreatedAt, m.PreserveSelections); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO queued_message (id, platform, session_id, position, text, images_json, model, agent, reasoning, created_at, preserve_selections, blocked, last_error)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, m.ID, m.Platform, m.SessionID, pos, m.Text, m.ImagesJSON, m.Model, m.Agent, m.Reasoning, m.CreatedAt, m.PreserveSelections, m.Blocked, m.LastError); err != nil {
 		return fmt.Errorf("inserting queued message: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -429,14 +430,14 @@ func MoveQueuedMessagesTx(ctx context.Context, tx *sql.Tx, from, to Key, adapt f
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(position), 0) FROM queued_message WHERE platform = ? AND session_id = ?`, to.Platform, to.SessionID).Scan(&base); err != nil {
 		return 0, fmt.Errorf("reading destination queue: %w", err)
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id, model, agent, reasoning FROM queued_message WHERE platform = ? AND session_id = ? ORDER BY position ASC`, from.Platform, from.SessionID)
+	rows, err := tx.QueryContext(ctx, `SELECT id, model, agent, reasoning, switch_to FROM queued_message WHERE platform = ? AND session_id = ? ORDER BY position ASC`, from.Platform, from.SessionID)
 	if err != nil {
 		return 0, fmt.Errorf("listing queued messages to move: %w", err)
 	}
 	var moved []QueuedMessage
 	for rows.Next() {
 		m := QueuedMessage{Platform: from.Platform, SessionID: from.SessionID}
-		if err := rows.Scan(&m.ID, &m.Model, &m.Agent, &m.Reasoning); err != nil {
+		if err := rows.Scan(&m.ID, &m.Model, &m.Agent, &m.Reasoning, &m.SwitchTo); err != nil {
 			rows.Close()
 			return 0, fmt.Errorf("scanning queued message to move: %w", err)
 		}
@@ -447,7 +448,7 @@ func MoveQueuedMessagesTx(ctx context.Context, tx *sql.Tx, from, to Key, adapt f
 		return 0, fmt.Errorf("reading queued messages to move: %w", err)
 	}
 	for i, m := range moved {
-		if adapt != nil {
+		if adapt != nil && m.SwitchTo == "" {
 			adapt(&m)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE queued_message SET platform = ?, session_id = ?, position = ?, model = ?, agent = ?, reasoning = ? WHERE id = ?`,

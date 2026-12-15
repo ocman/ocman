@@ -50,10 +50,8 @@ func markDelivery(d *platforms.SessionDetail, s Segment, atStart bool) {
 	}
 }
 
-// prompt quotes the visible conversation for the destination. notes follow the
-// history inside the quoted part, before the separator, so the frontend still
-// renders the whole brief collapsed.
-func prompt(d *platforms.SessionDetail, notes ...string) string {
+// historyItems groups parts by message so budgeting keeps turns readable.
+func historyItems(d *platforms.SessionDetail) []historyItem {
 	briefs := map[string]bool{}
 	roles := map[string]string{}
 	for _, msg := range d.Messages {
@@ -63,10 +61,8 @@ func prompt(d *platforms.SessionDetail, notes ...string) string {
 			roles[msg.ID] = data.Role
 		}
 	}
-	var lines []string
-	remaining := 32000
-	for i := len(d.Parts) - 1; i >= 0 && remaining > 100; i-- {
-		p := d.Parts[i]
+	texts := map[string][]string{}
+	for _, p := range d.Parts {
 		role := roles[p.MessageID]
 		if role != "user" && role != "assistant" {
 			continue
@@ -74,8 +70,18 @@ func prompt(d *platforms.SessionDetail, notes ...string) string {
 		var part struct {
 			Type, Text         string
 			Synthetic, Ignored bool
+			State              struct{ Status string }
 		}
-		if json.Unmarshal(p.Data, &part) != nil || part.Type != "text" || part.Synthetic || part.Ignored || part.Text == "" {
+		if json.Unmarshal(p.Data, &part) != nil || part.Synthetic || part.Ignored {
+			continue
+		}
+		if part.Type == "tool" && role == "assistant" {
+			switch part.State.Status {
+			case "completed", "error", "running":
+				texts[p.MessageID] = append(texts[p.MessageID], "[Tool status: "+part.State.Status+"]")
+			}
+		}
+		if part.Type != "text" {
 			continue
 		}
 		text := part.Text
@@ -88,34 +94,15 @@ func prompt(d *platforms.SessionDetail, notes ...string) string {
 		if text == "" {
 			continue
 		}
-		for {
-			raw, _ := json.Marshal([]string{role, text})
-			if len(raw) < remaining {
-				lines = append(lines, string(raw))
-				remaining -= len(raw) + 1
-				break
-			}
-			text = text[len(text)/2:]
+		texts[p.MessageID] = append(texts[p.MessageID], text)
+	}
+	var items []historyItem
+	for _, msg := range d.Messages {
+		if parts := texts[msg.ID]; len(parts) > 0 {
+			items = append(items, historyItem{roles[msg.ID], strings.Join(parts, "\n")})
 		}
 	}
-	if len(lines) == 0 && len(notes) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString(prefix)
-	for i := len(lines) - 1; i >= 0; i-- {
-		b.WriteString(lines[i])
-		b.WriteByte('\n')
-	}
-	if len(notes) > 0 && len(lines) > 0 {
-		b.WriteByte('\n')
-	}
-	for _, note := range notes {
-		b.WriteString(note)
-		b.WriteByte('\n')
-	}
-	b.WriteString(separator)
-	return b.String()
+	return items
 }
 
 type segmentReader func(ctx context.Context, id string, limit, offset int) (*platforms.SessionDetail, error)

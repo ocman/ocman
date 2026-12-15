@@ -1068,6 +1068,10 @@
         "omitempty": false
       },
       {
+        "name": "handoff",
+        "omitempty": true
+      },
+      {
         "name": "liveConnectionHint",
         "omitempty": true
       },
@@ -1226,6 +1230,10 @@
         "omitempty": true
       },
       {
+        "name": "blocked",
+        "omitempty": true
+      },
+      {
         "name": "createdAt",
         "omitempty": false
       },
@@ -1243,6 +1251,10 @@
       },
       {
         "name": "reasoning",
+        "omitempty": true
+      },
+      {
+        "name": "switchTo",
         "omitempty": true
       },
       {

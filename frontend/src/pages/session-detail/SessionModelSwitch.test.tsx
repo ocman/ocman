@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import type { ComposerHandle } from '../../components/assistant/Composer';
 import { SessionComposerSlot } from './SessionComposerSlot';
 
-vi.mock('../../lib/useCapabilities', async importOriginal => ({ ...await importOriginal<typeof import('../../lib/useCapabilities')>(), useMachinePlatforms: () => ['first', 'second'].map(id => ({ id, displayName: id === 'second' ? 'Second' : 'First', available: true, capabilities: { composer: true } })) }));
+vi.mock('../../lib/useCapabilities', async importOriginal => ({ ...await importOriginal<typeof import('../../lib/useCapabilities')>(), useMachinePlatforms: () => ['first', 'second'].map(id => ({ id, displayName: id === 'second' ? 'Second' : 'First', available: true, capabilities: { composer: true, handoff: { supported: true, queueSwitch: true } } })) }));
 vi.mock('./firstSubmission', () => ({ useSessionFirstSubmission: () => undefined }));
 vi.mock('./FirstSubmissionNotice', () => ({ FirstSubmissionNotice: () => null }));
 vi.mock('../../lib/api', async importOriginal => ({ ...await importOriginal<typeof import('../../lib/api')>(), postJSON: vi.fn(), api: {
@@ -165,17 +165,16 @@ it('clears the target when a model of the current platform is picked', async () 
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-it('refuses a queue shortcut while a switch is pending and keeps the draft', async () => {
+it('queues the chosen platform without changing the route before delivery', async () => {
   const { choose, onSend: plainSend } = setup();
   await choose();
   const input = screen.getByRole('textbox');
   fireEvent.input(input, { target: { value: 'carry on' } });
+  fetchMock.mockResolvedValueOnce(new Response(null, { status: 202 }));
   fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
-  expect(await screen.findByText(/Queueing isn't available while a platform switch is pending/)).toBeInTheDocument();
-  expect(fetchMock).not.toHaveBeenCalled();
+  await waitFor(() => expect(input).toHaveValue(''));
+  expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({ queue: true, switchTo: 'second', message: 'carry on' });
   expect(plainSend).not.toHaveBeenCalled();
-  expect(screen.getByRole('textbox')).toHaveValue('carry on');
-  expect(screen.getByText('Sending switches this conversation to Second.')).toBeInTheDocument();
   expect(screen.getByTestId('search')).toHaveTextContent('platform=first');
 });
 

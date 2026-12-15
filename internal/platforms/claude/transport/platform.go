@@ -169,6 +169,12 @@ func (p *claudePlatform) Close() {
 
 // claudePlatform is the browsing adapter plus the project supervisors that
 // drive launched sessions (projects.go).
+func (p *claudePlatform) Capabilities() platforms.Capabilities {
+	caps := p.Adapter.Capabilities()
+	caps.Handoff = platforms.TextHandoff(false, 96000)
+	return caps
+}
+
 type claudePlatform struct {
 	history *claudeprovider.HistoryReader
 	pricing CostCalculator

@@ -18,6 +18,12 @@ import (
 	"github.com/ocman/ocman/internal/state/statetest"
 )
 
+func (f *historyFake) Capabilities() platforms.Capabilities {
+	caps := f.Fake.Capabilities()
+	caps.Handoff = platforms.TextHandoff(true, 64000)
+	return caps
+}
+
 type historyFake struct {
 	*platformtest.Fake
 	texts  []string
@@ -160,7 +166,7 @@ func TestSwitchRoundTrip(t *testing.T) {
 func TestQuotedEnvelopeIsUserContent(t *testing.T) {
 	f := historyFake{texts: []string{prefix + "quoted material" + separator + "question"}}
 	d, _ := f.Session(t.Context(), "x", 1, 0)
-	if !strings.Contains(prompt(d), "quoted material") {
+	if !strings.Contains(renderBrief(historyItems(d), 64000, nil), "quoted material") {
 		t.Fatal("quoted material lost")
 	}
 }
@@ -345,7 +351,7 @@ func TestSwitchRefusals(t *testing.T) {
 		{"unreadable conversation", "future", func(m *Module, _, _ *historyFake) {
 			m.Lookup = func(id platforms.ID) (platforms.Platform, bool) {
 				if id == "codex" {
-					return brokenFake{&platformtest.Fake{Caps: platforms.Capabilities{Composer: true}}}, true
+					return brokenFake{&platformtest.Fake{Caps: platforms.Capabilities{Composer: true, Handoff: platforms.TextHandoff(true, 64000)}}}, true
 				}
 				return &historyFake{Fake: &platformtest.Fake{Caps: platforms.Capabilities{Composer: true}}}, true
 			}

@@ -1,6 +1,8 @@
 import { memo, useState } from 'react';
 
 export interface QueuedMessageItem {
+  switchTo?: string;
+  blocked?: boolean;
   id: string;
   text: string;
   hasImages: boolean;
@@ -48,6 +50,7 @@ function QueuedMessagesImpl({
               onClick={() => toggle(m.id)}
             >
               {m.hasImages && <i className="bi bi-image oc-queued-image" aria-hidden="true" />}
+              {m.blocked ? 'Not queued. Check delivery before resending: ' : m.switchTo ? `Switch to ${m.switchTo}: ` : ''}
               {m.text || (m.hasImages ? '(image)' : '')}
             </button>
             <span className="oc-queued-actions">

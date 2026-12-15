@@ -24,6 +24,7 @@ export interface SwitchSendRequest {
   /** The conversation's current platform; routes the request to its owner. */
   platform: string;
   switchTo: string;
+  queue?: boolean;
   message: string;
   images?: AttachedImage[];
   model?: string;
@@ -33,7 +34,7 @@ export interface SwitchSendRequest {
   confirm?: string;
 }
 
-export type SwitchSendResult = { kind: 'sent' } | { kind: 'confirm'; confirmation: SwitchConfirmation };
+export type SwitchSendResult = { kind: 'sent' } | { kind: 'queued' } | { kind: 'confirm'; confirmation: SwitchConfirmation };
 
 /** A failed switching send. `switched` names the platform when the switch
  *  itself completed and only delivery failed. */
@@ -65,12 +66,13 @@ export async function sendWithSwitch(request: SwitchSendRequest): Promise<Switch
   try {
     resp = await apiFetch(`/api/session/${encodeURIComponent(sessionId)}/message?platform=${encodeURIComponent(platform)}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message, images, model, agent, reasoning, switchTo, ...(confirm ? { confirm } : {}) }),
+      body: JSON.stringify({ message, images, model, agent, reasoning, switchTo, ...(request.queue ? { queue: true } : {}), ...(confirm ? { confirm } : {}) }),
     });
   } catch (reason) {
     // Not a BackendUnavailableError: the composer must not silently retry a switch.
     throw new SwitchSendError(reason instanceof Error && reason.message ? reason.message : 'Could not reach ocman');
   }
+  if (resp.status === 202) return { kind: 'queued' };
   if (resp.ok) return { kind: 'sent' };
   await raiseForUnauthorized(resp);
   const body = (await resp.text().catch(() => '')).trim();

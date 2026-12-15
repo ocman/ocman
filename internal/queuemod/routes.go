@@ -13,6 +13,8 @@ import (
 // omitted from the list payload (only their presence matters for the UI);
 // the full send options ride along so a future "edit" could reuse them.
 type MessageView struct {
+	SwitchTo  string `json:"switchTo,omitempty"`
+	Blocked   bool   `json:"blocked,omitempty"`
 	ID        string `json:"id"`
 	Text      string `json:"text"`
 	HasImages bool   `json:"hasImages"`
@@ -153,6 +155,8 @@ func toQueuedMessageView(m state.QueuedMessage) queuedMessageView {
 		ID:        m.ID,
 		Text:      m.Text,
 		HasImages: m.ImagesJSON != "",
+		SwitchTo:  m.SwitchTo,
+		Blocked:   m.Blocked,
 		Model:     m.Model,
 		Agent:     m.Agent,
 		Reasoning: m.Reasoning,

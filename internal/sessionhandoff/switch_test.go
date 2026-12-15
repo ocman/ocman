@@ -544,8 +544,9 @@ func TestSwitchKeepsCancelledFollowUpWhenHandoffFails(t *testing.T) {
 	}
 }
 
-// A follow-up the platform cannot cancel stays there and is not staged twice.
-func TestSwitchUnstagesFollowUpItCannotCancel(t *testing.T) {
+// The provider can accept a cancellation and lose the reply. Never drop or
+// automatically send a potentially duplicate copy after this failure.
+func TestSwitchUncertainCancellation(t *testing.T) {
 	f := newSwitchFixture(t, platforms.Capabilities{Abort: true, BackgroundTaskStop: true})
 	f.source.status, f.source.childBusy, f.source.tasks, f.source.native, f.source.permissions = db.StatusDone, false, nil, nil, nil
 	source := &stuckHeld{heldFake: &heldFake{workFake: f.source, held: []platforms.NativeQueuedMessage{{ID: "n1", Text: "held natively"}}}}
@@ -560,15 +561,17 @@ func TestSwitchUnstagesFollowUpItCannotCancel(t *testing.T) {
 	if w := switchOn(f.m, t.Context(), "codex", switchRoot, "future", confirm.Token); w.Code != http.StatusConflict {
 		t.Fatalf("uncancellable follow-up: %d %s", w.Code, w.Body.String())
 	}
-	if got := f.queued(t, "codex", switchRoot); !slices.Equal(got, []string{"then deploy"}) {
-		t.Fatalf("source queue %v", got)
+	rows, err := f.store.ListQueuedMessages(t.Context(), "codex", switchRoot)
+	if err != nil || len(rows) != 2 || !rows[0].Blocked || rows[0].Text != "held natively" || rows[1].Text != "then deploy" {
+		t.Fatalf("source queue %+v: %v", rows, err)
 	}
 }
 
 type stuckHeld struct{ *heldFake }
 
-func (stuckHeld) CancelNativeQueued(context.Context, platforms.CancelNativeQueuedRequest) error {
-	return fmt.Errorf("inbox locked")
+func (s stuckHeld) CancelNativeQueued(context.Context, platforms.CancelNativeQueuedRequest) error {
+	s.held = nil
+	return fmt.Errorf("lost acknowledgement")
 }
 
 // Selections a moved follow-up made for the previous platform are cleared, and

@@ -1136,6 +1136,7 @@ export interface HourlyTokensByModel {
  * on these flags rather than on platform identity comparisons.
  */
 export interface PlatformCapabilities {
+  handoff?: { supported: boolean; queueSwitch: boolean; interruptRestart: boolean; deltaHistory: boolean; maxHistoryBytes: number };
   composer: boolean;
   respondPermission: boolean;
   respondQuestion: boolean;
@@ -1539,6 +1540,8 @@ export interface AgentInfo {
 // queuedMessageView — a follow-up prompt waiting for the session's next
 // idle edge (#58).
 export interface QueuedMessage {
+  switchTo?: string;
+  blocked?: boolean;
   id: string;
   text: string;
   hasImages: boolean;

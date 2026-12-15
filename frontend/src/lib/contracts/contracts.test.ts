@@ -44,6 +44,7 @@ const ts: Record<keyof typeof goDtos.dtos, Record<string, boolean>> = {
   Message: flags<Message>()({ id: false, sessionId: false, timeCreated: false, data: false, handoff: true }),
   Part: flags<Part>()({ id: false, messageId: false, sessionId: false, timeCreated: true, data: false }),
   PlatformCapabilities: flags<PlatformCapabilities>()({
+    handoff: true,
     composer: false, respondPermission: false, respondQuestion: false, abort: false, backgroundTaskStop: true, backgroundTaskLifecycle: true, compact: false, fork: false,
     forkAtMessage: true, move: false, events: false, agentCatalog: false, modelCatalog: false, slashCommands: false,
     shellExec: false, fileChanges: false, sessionInfo: false, liveConnectionHint: true, autoApprove: false,
@@ -53,6 +54,7 @@ const ts: Record<keyof typeof goDtos.dtos, Record<string, boolean>> = {
     gitDiff: false, worktrees: false, tmux: false, projects: false, sessionLaunch: false, judgeModel: false, mcpConfig: false,
   }),
   QueuedMessage: flags<QueuedMessage>()({
+    switchTo: true, blocked: true,
     id: false, text: false, hasImages: false, model: true, agent: true, reasoning: true, createdAt: false,
   }),
 

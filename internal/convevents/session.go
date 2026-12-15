@@ -4,6 +4,8 @@ import "github.com/ocman/ocman/internal/db"
 
 // QueuedMessage mirrors queuemod.MessageView (frontend QueuedMessage).
 type QueuedMessage struct {
+	SwitchTo  string `json:"switchTo,omitempty"`
+	Blocked   bool   `json:"blocked,omitempty"`
 	ID        string `json:"id"`
 	Text      string `json:"text"`
 	HasImages bool   `json:"hasImages"`

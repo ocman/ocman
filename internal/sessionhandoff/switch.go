@@ -3,7 +3,6 @@ package sessionhandoff
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -41,6 +40,9 @@ type SwitchRequest struct {
 	Target     string
 	// Confirm is the token of the inventory the user agreed to stop or move.
 	Confirm string
+	QueueID string
+	Enqueue func() error
+	Queue   bool
 }
 
 // errTurnChanged reports that the running turn is not the one the user agreed
@@ -221,12 +223,6 @@ func clearedNote(cleared []string) string {
 	return "; " + strings.Join(cleared[:len(cleared)-1], ", ") + " and " + cleared[len(cleared)-1] + " overrides cleared"
 }
 
-func newQueueID() string {
-	var b [8]byte
-	_, _ = rand.Read(b[:])
-	return "q_" + hex.EncodeToString(b[:])
-}
-
 // prompts reads pending permissions, preferring the authoritative list.
 func prompts(ctx context.Context, p platforms.Platform, id string) ([]platforms.LivePrompt, error) {
 	if live, ok := p.(platforms.PermissionRefresher); ok {
@@ -263,22 +259,18 @@ func (m *Module) inventory(ctx context.Context, from, to platforms.Platform, rou
 			text, created := msg.Text, msg.CreatedAt
 			inv.add(workItem{SwitchItem: platforms.SwitchItem{Kind: "queued", Action: "move", Description: preview(msg.Text)}, key: "native:" + msg.ID,
 				stop: func(ctx context.Context) error {
-					row := state.QueuedMessage{ID: newQueueID(), Platform: route, SessionID: id, Text: text, CreatedAt: created}
+					row := stagedCopy(route, id, msg.ID, text, created)
 					if err := m.Store.InsertQueuedMessageAfter(ctx, row, last); err != nil {
 						return fmt.Errorf("saving the follow-up before cancelling it: %w", err)
 					}
-					if err := nq.CancelNativeQueued(ctx, cancel); err != nil {
-						// Still held there, or already delivered: keep no second copy.
-						if _, derr := m.Store.DeleteQueuedMessage(context.WithoutCancel(ctx), row.ID); derr != nil {
-							log.WithError(derr).WithFields(log.Fields{"session_id": id, "platform": route}).Error("removing a follow-up the platform kept")
-						}
-						return err
-					}
 					last = row.ID
 					if m.QueueChanged != nil {
-						m.QueueChanged(ctx, route, id)
+						defer m.QueueChanged(ctx, route, id)
 					}
-					return nil
+					if err := nq.CancelNativeQueued(ctx, cancel); err != nil {
+						return err
+					}
+					return m.Store.ReleaseNativeCopy(context.WithoutCancel(ctx), row.ID)
 				}})
 		}
 	}
@@ -591,10 +583,16 @@ func (m *Module) survey(ctx context.Context, w http.ResponseWriter, from, to pla
 		http.Error(w, "Only a root session with a working directory can switch platforms", http.StatusConflict)
 		return nil, nil, false
 	}
+	if !m.admitSwitch(ctx, w, req, from, d, a) {
+		return nil, nil, false
+	}
 	inv, err := m.inventory(ctx, from, to, req.Source, req.Target, req.ID, d)
 	if err != nil {
 		writeSwitchError(w, err)
 		return nil, nil, false
+	}
+	if req.QueueID != "" {
+		return d, inv, inv.canDrain(w)
 	}
 	if token := inv.token(a.Root, req.ID); len(inv.items) > 0 && req.Confirm != token {
 		httpx.WriteJSONStatus(w, http.StatusConflict, platforms.SwitchConfirmation{Code: platforms.SwitchConfirmCode, Token: token, Items: inv.public()})
@@ -625,7 +623,7 @@ func (m *Module) SwitchForSend(w http.ResponseWriter, r *http.Request, req Switc
 	}
 	from, found := m.Lookup(platforms.ID(req.Source))
 	to, available := m.Lookup(platforms.ID(req.Target))
-	if !found || !available || !to.Capabilities().Composer || m.Sessions == nil {
+	if !found || !available || !to.Capabilities().Composer || !from.Capabilities().Handoff.Supported || !to.Capabilities().Handoff.Supported || m.Sessions == nil {
 		http.Error(w, "Platform unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -676,15 +674,11 @@ func (m *Module) SwitchForSend(w http.ResponseWriter, r *http.Request, req Switc
 		return
 	}
 	count := d.TotalMessages
-	if err := m.Merge(ctx, a, d, historyWindow, 0, after); err != nil {
+	next.Pending, err = m.brief(ctx, from, a, d, after, to.Capabilities().Handoff, inv.section(from.DisplayName()))
+	if err != nil {
 		httpx.WritePlatformError(w, "building conversation history", err)
 		return
 	}
-	if d.HistoryRetryOffset != nil {
-		httpx.WritePlatformError(w, "building conversation history", platforms.ErrHistoryUnavailable)
-		return
-	}
-	next.Pending = prompt(d, inv.section(from.DisplayName())...)
 	if next.Binding == "" {
 		created, err := m.Create(w, r, req.Target, platforms.CreateSessionRequest{Directory: d.Session.Directory, Title: d.Session.Title, Creation: &platforms.CreationIdentity{Origin: "user", RequestKey: fmt.Sprintf("handoff:%s:%d:%s", a.Root, a.Seq+1, req.Target)}})
 		if err != nil {
@@ -718,6 +712,9 @@ func (m *Module) SwitchForSend(w http.ResponseWriter, r *http.Request, req Switc
 	linksMoved := func() {}
 	src, dst := state.Key{Platform: req.Source, SessionID: req.ID}, state.Key{Platform: req.Target, SessionID: next.Binding}
 	err = m.commit(ctx, a, next, count, func(ctx context.Context, tx *sql.Tx) error {
+		if err := state.ClaimSwitchTx(ctx, tx, req.QueueID, src, req.Target); err != nil {
+			return err
+		}
 		moved, err = state.MoveQueuedMessagesTx(ctx, tx, src, dst, func(q *state.QueuedMessage) {
 			carrySelections(from, to, req.Source, req.Target, q)
 		})

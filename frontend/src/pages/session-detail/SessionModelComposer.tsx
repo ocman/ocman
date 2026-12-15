@@ -20,8 +20,6 @@ type Props = {
 /** Another platform's model, applied by the next send. */
 type Target = { from: string; platform: string; model: string; reasoning: string };
 
-// The server refuses queue with switchTo, so the composer keeps the draft instead of sending.
-const QUEUE_UNAVAILABLE = "Queueing isn't available while a platform switch is pending. Send now, or keep the current platform to queue.";
 
 type Attachments = { images: AttachedImage[]; files: AttachedFileRef[] };
 /** A failed prompt whose switch committed, waiting for the composer the new platform remounts. */
@@ -36,6 +34,7 @@ class SwitchCancelled extends Error {
 export function SessionModelComposer({ sessionId, platform, directory, owner, composer }: Props) {
   const [, setSearch] = useSearchParams();
   const platforms = useMachinePlatforms(owner);
+  const handoff = platforms.find(p => p.id === platform)?.capabilities.handoff;
   const [retry] = useState(() => {
     const pending = retries.get(sessionId);
     return pending?.platform === platform ? pending : undefined;
@@ -87,7 +86,12 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
       let confirm: string | undefined;
       for (;;) {
         const result = await sendWithSwitch({ sessionId, platform, switchTo: next.platform, confirm, message: text,
-          images, model: next.model, reasoning: next.reasoning || undefined });
+          images, queue, model: next.model, reasoning: next.reasoning || undefined });
+        if (result.kind === 'queued') {
+          retries.delete(sessionId);
+          setTarget(null);
+          return;
+        }
         if (result.kind === 'sent') break;
         if (!await confirmSwitch(next.platform, result.confirmation)) throw new SwitchCancelled();
         confirm = result.confirmation.token;
@@ -114,18 +118,19 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
   return <>
     {error && <InlineAlert>{error}</InlineAlert>}
     {target && <InlineAlert compact tone="warning" retryLabel="Keep current platform" retrying={sending} onRetry={() => setTarget(null)}>
-      {sending ? `Switching to ${nameOf(target.platform)}…` : `Sending switches this conversation to ${nameOf(target.platform)}.`}
+      {sending ? `Switching to ${nameOf(target.platform)}…` : composer.isRunning && !handoff?.interruptRestart
+        ? `Sending queues a switch to ${nameOf(target.platform)} after this turn.` : `Sending switches this conversation to ${nameOf(target.platform)}.`}
     </InlineAlert>}
     {prompt && <Suspense fallback={null}>
       <SwitchConfirmDialog platformName={nameOf(prompt.platform)} confirmation={prompt.confirmation} onSettle={prompt.settle} />
     </Suspense>}
-    <Composer {...composer} platform={platform} onSend={send} queueUnavailable={target ? QUEUE_UNAVAILABLE : composer.queueUnavailable}
+    <Composer {...composer} platform={platform} onSend={send} queueUnavailable={target && !handoff?.queueSwitch ? 'This platform cannot queue a switch.' : composer.queueUnavailable}
       initialAttachments={retry?.attachments ?? composer.initialAttachments}
       onAttachmentsChange={next => { attachments.current = next; composer.onAttachmentsChange?.(next); }}
       selectedModel={target ? target.model : composer.selectedModel}
       selectedAgent={target ? '' : composer.selectedAgent}
       selectedReasoning={target ? target.reasoning : composer.selectedReasoning}
-      sessionPicker={{ owner, platform, directory, frozen: !!composer.isRunning || !!composer.disabled, select: pick, error: setError }}
+      sessionPicker={{ owner, platform, directory, frozen: sending || !!composer.disabled, select: pick, error: setError }}
       onReasoningChange={level => {
         if (target) setTarget({ ...target, reasoning: level });
         else composer.onReasoningChange?.(level);

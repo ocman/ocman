@@ -30,7 +30,7 @@ func newSwitchSendFixture(t *testing.T) *switchSendFixture {
 	s, reg := newSessionsTestServer(t)
 	f := &switchSendFixture{s: s}
 	text, _ := json.Marshal(map[string]string{"type": "text", "text": "earlier question"})
-	reg.Register(&fakePlatform{PlatformID: "old", Caps: platforms.Capabilities{Composer: true}, SessionFn: func(id string) (*platforms.SessionDetail, error) {
+	reg.Register(&fakePlatform{PlatformID: "old", Caps: platforms.Capabilities{Composer: true, Handoff: platforms.TextHandoff(true, 64000)}, SessionFn: func(id string) (*platforms.SessionDetail, error) {
 		return &platforms.SessionDetail{Session: &db.Session{ID: id, Directory: "/repo"}, TotalMessages: 1,
 			Messages: []db.Message{{ID: "m1", SessionID: id, Data: json.RawMessage(`{"role":"user"}`)}},
 			Parts:    []db.Part{{ID: "p1", MessageID: "m1", SessionID: id, Data: text}}}, nil
@@ -38,7 +38,7 @@ func newSwitchSendFixture(t *testing.T) *switchSendFixture {
 		t.Errorf("message reached the previous platform: %+v", req)
 		return nil
 	}})
-	reg.Register(&fakePlatform{PlatformID: "test", Caps: platforms.Capabilities{Composer: true}, SessionFn: func(id string) (*platforms.SessionDetail, error) {
+	reg.Register(&fakePlatform{PlatformID: "test", Caps: platforms.Capabilities{Composer: true, Handoff: platforms.TextHandoff(true, 64000)}, SessionFn: func(id string) (*platforms.SessionDetail, error) {
 		return &platforms.SessionDetail{Session: &db.Session{ID: id, Directory: "/repo"}}, nil
 	}, SendMessageFn: func(req platforms.SendMessageRequest) error {
 		f.sent = append(f.sent, req)
@@ -95,17 +95,52 @@ func TestMessageSwitchReportsCommittedSwitchOnSendFailure(t *testing.T) {
 	}
 }
 
-func TestMessageSwitchCannotBeQueued(t *testing.T) {
+func TestMessageSwitchQueued(t *testing.T) {
 	f := newSwitchSendFixture(t)
 	w := f.post(`{"message":"later","switchTo":"test","queue":true}`)
-	if w.Code != http.StatusBadRequest {
+	if w.Code != http.StatusAccepted {
 		t.Fatalf("queued switch: %d %s", w.Code, w.Body.String())
 	}
 	if a, _ := f.s.handoffModule().Active(t.Context(), sendSwitchRoot); a.Root != "" || len(f.sent) != 0 {
 		t.Fatalf("queued switch changed state: %+v %v", a, f.sent)
 	}
-	if n, _ := f.s.stateDB.CountQueuedMessages(t.Context(), "old", sendSwitchRoot); n != 0 {
+	if n, _ := f.s.stateDB.CountQueuedMessages(t.Context(), "old", sendSwitchRoot); n != 1 {
 		t.Fatalf("queued switch held %d messages", n)
+	}
+	f.s.queueSvc().Flush(t.Context(), "old", sendSwitchRoot)
+	if len(f.sent) != 1 || f.sent[0].SessionID != sendSwitchDest || !strings.HasSuffix(f.sent[0].Message, "later") {
+		t.Fatalf("delivery: %+v", f.sent)
+	}
+	if n, _ := f.s.stateDB.CountQueuedMessages(t.Context(), "test", sendSwitchDest); n != 0 {
+		t.Fatal("sent switch retained")
+	}
+}
+
+func TestNonRestartableTurnDefersSwitch(t *testing.T) {
+	f := newSwitchSendFixture(t)
+	old, _ := f.s.registry.Get("old")
+	p := old.(*fakePlatform)
+	p.Caps.Handoff.InterruptRestart = false
+	read := p.SessionFn
+	p.SessionFn = func(id string) (*platforms.SessionDetail, error) {
+		d, err := read(id)
+		d.Session.Status = db.StatusBusy
+		return d, err
+	}
+	w := f.post(`{"message":"later","switchTo":"test","reasoning":"high"}`)
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	f.s.queueSvc().Flush(t.Context(), "old", sendSwitchRoot)
+	if len(f.sent) != 0 {
+		t.Fatal("interrupted running turn")
+	}
+	p.SessionFn = read
+	f.fail = errors.New("lost delivery reply")
+	f.s.queueSvc().Flush(t.Context(), "old", sendSwitchRoot)
+	rows, err := f.s.stateDB.ListQueuedMessages(t.Context(), "test", sendSwitchDest)
+	if err != nil || len(rows) != 1 || !rows[0].Blocked || len(f.sent) != 1 || f.sent[0].Reasoning != "high" {
+		t.Fatalf("delivery: %+v queue: %+v %v", f.sent, rows, err)
 	}
 }
 

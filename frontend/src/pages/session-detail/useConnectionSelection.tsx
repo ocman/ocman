@@ -34,7 +34,12 @@ export function useConnectionSelection(owner: string, selected: string | undefin
     id: basePlatform(p.id), kind: basePlatform(p.id), name: p.displayName, enabled: p.available,
     status: p.available ? 'ready' : 'error', configuration: 'existing', directory: target.directory, isDefault: false,
   })) : undefined;
-  const connections = inventory.data?.supported ? inventory.data.connections : fallback;
+  const all = inventory.data?.supported ? inventory.data.connections : fallback;
+  const canSwitch = (id?: string) => legacy.some(p => p.id === id && p.available && p.capabilities.composer && p.capabilities.handoff?.supported);
+  const connections = target?.existing ? all?.filter(c => {
+    const id = ownerConnectionID(owner, c.id);
+    return id === selected || (canSwitch(selected) && canSwitch(id));
+  }) : all;
   const [favoriteScope, setFavoriteScope] = useState('');
   const [browse, setBrowse] = useState<{ scope: string; id: string }>();
   const scope = JSON.stringify([owner, selected, target?.directory]);

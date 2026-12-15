@@ -170,6 +170,7 @@ func (*Platform) DisplayName() string { return platforms.DisplayName(codexprovid
 // Capabilities are the supervisor's, known before one runs.
 func (*Platform) Capabilities() platforms.Capabilities {
 	caps := codexprovider.Capabilities().Capabilities
+	caps.Handoff = platforms.TextHandoff(true, 96000)
 	caps.ExactPatterns = true
 	caps.LiveConnectionHint = "Install codex, codex-acp and tmux on this machine, then sign in with codex login."
 	return caps

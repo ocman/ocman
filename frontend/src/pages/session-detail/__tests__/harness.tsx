@@ -125,6 +125,7 @@ if (typeof (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserve
 export function fullCaps(): PlatformCapabilities {
   return {
     composer: true,
+    handoff: { supported: true, queueSwitch: true, interruptRestart: false, deltaHistory: true, maxHistoryBytes: 64000 },
     respondPermission: true,
     respondQuestion: true,
     abort: true,

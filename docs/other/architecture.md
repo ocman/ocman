@@ -628,7 +628,10 @@ flowchart LR
   selects it. The switch happens when the message is sent:
   `POST /api/session/{id}/message` with `switchTo` switches platforms on the
   same machine and delivers the message, in one request under the
-  conversation's mutation lock. `switchTo` cannot be combined with `queue`.
+  conversation's mutation lock. Ctrl/Cmd+Enter queues the switch. Enter also
+  queues it when the active provider cannot interrupt and restart its turn.
+  HTTP 202 leaves the current execution active until idle dispatch. The queue
+  stores the target and its model options and rechecks the head before commit.
   The original Ocman ID stays in the URL. Each execution keeps its own
   immutable owner catalogue entry. The hub stores segment boundaries and the
   active entry in `session_segment` and projects a single sidebar row.
@@ -641,8 +644,9 @@ flowchart LR
   range. Older-page failures never advance the offset.
 - Scheduled and deferred archives use the original conversation key. Only the
   active execution supplies the inactivity timestamp or completes an idle request.
-- `internal/sessionhandoff` reads up to 100 recent messages, quoting up to
-  32 KB of visible user and assistant text on the next direct prompt. Returning
+- `internal/sessionhandoff` pages history within the target's byte budget,
+  prioritizing the first request and recent complete messages. The brief
+  marks omissions and excerpts and includes tool statuses without raw output. Returning
   to a previous platform includes the segments since its last confirmed delivery.
   A pending brief blocks queued sends until a direct send succeeds. That send
   clears the pending context. No summarization service or OpenCode is required.
@@ -653,7 +657,7 @@ flowchart LR
   active platform, even when it names a retired execution. PR links and watches
   belong to the conversation ID and move to the active platform on each switch.
   Dispatch refuses any send to a retired execution.
-- A switch never waits for running work. It inventories the previous
+- A queued switch waits for running work and never stops it. A direct switch inventories the previous
   execution: the running turn, pending permissions and questions, busy
   subagents, background tasks and services, native work the platform runs on
   its own (`platforms.NativeWorkController`), held follow-ups and
@@ -662,7 +666,9 @@ flowchart LR
   conversation and active execution; resending with that `confirm` token
   stops the listed work and moves the rest. Ocman's queue moves to the new
   execution in order, in the same transaction as the switch; platform-held
-  follow-ups are cancelled and re-queued by Ocman. Rules are copied to the
+  follow-ups are staged under a stable ID before cancellation. An uncertain
+  cancellation or first queued delivery leaves a blocked copy for inspection.
+  Rules are copied to the
   destination before it becomes active.
 - The switch fails closed. Work the platform cannot stop (no `Abort` or
   `BackgroundTaskStop`), background work it cannot list, native work it cannot
@@ -688,14 +694,20 @@ sequenceDiagram
     participant O as Previous execution
     participant D as Destination execution
     C->>H: send with switchTo
+    opt Queued or waiting for turn
+        H-->>C: 202 accepted
+        O->>H: idle, dispatch queue head
+    end
     H->>O: inventory work
+    opt Direct switch with work
     H-->>C: 409 SwitchConfirmation (stop / move items)
     C->>H: resend with confirm token
     H->>O: stop listed work, re-read until idle
+    end
     H->>D: create or reuse, copy rules
     H->>H: commit segment and move queue
     H->>D: send message with brief
-    H-->>C: 204 + X-Ocman-Switched
+    H-->>C: 204 + X-Ocman-Switched for direct send, stream reconnect otherwise
 ```
 
 An empty inventory skips the confirmation round trip. Any stop that cannot be

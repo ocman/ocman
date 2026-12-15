@@ -49,6 +49,7 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 		}
 	}
 
+	leave := func() {}
 	if s.deliveryFence != nil {
 		release, err := s.deliveryFence(ctx, key.Platform, sessionID)
 		if err != nil {
@@ -59,7 +60,8 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 			return
 		}
 		// Released after the dequeue below, including on shutdown.
-		defer release()
+		leave = release
+		defer func() { leave() }()
 	}
 
 	head, err := s.store.HeadQueuedMessage(ctx, key.Platform, sessionID)
@@ -94,7 +96,15 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 	}
 	send := func(ctx context.Context) error { return s.sender.SendNow(ctx, head.Platform, req) }
 	var prepareErr error
-	if preparer, ok := s.sender.(SendPreparer); ok {
+	if head.SwitchTo != "" {
+		if s.switchSend == nil {
+			return
+		}
+		// SwitchForSend takes the exclusive fence and rechecks the head.
+		leave()
+		leave = func() {}
+		send = func(ctx context.Context) error { return s.switchSend(ctx, *head, req) }
+	} else if preparer, ok := s.sender.(SendPreparer); ok {
 		send, prepareErr = preparer.PrepareSend(ctx, head.Platform, req)
 	}
 	if ctx.Err() != nil {
