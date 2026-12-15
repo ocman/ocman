@@ -71,6 +71,9 @@ func (s *Server) snoozeModule() *snooze.Module {
 // starts with the other session consumers, after identity cutover.
 func (s *Server) autoArchiveModule() *autoarchive.Module {
 	return autoarchive.NewModule(autoarchive.Deps{
+		ArchiveBindings: func(ctx context.Context) (map[string]state.Key, error) {
+			return s.handoffModule().ArchiveBindings(ctx, s.sessionStatePlatform)
+		},
 		Store:         s.stateDB,
 		Entries:       s.registry.Entries,
 		Local:         func() hostsvc.Host { return s.router().Local() },

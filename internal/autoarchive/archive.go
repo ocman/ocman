@@ -86,6 +86,15 @@ func (m *Module) ArchiveSessions(ctx context.Context) {
 		keep = nil
 	}
 
+	var bindings map[string]state.Key
+	if m.d.ArchiveBindings != nil {
+		bindings, err = m.d.ArchiveBindings(ctx)
+		if err != nil {
+			module.ReportError(ctx, err)
+			log.WithError(err).Error("reading conversation archive bindings")
+			return
+		}
+	}
 	for _, entry := range m.d.Entries() {
 		if m.deferMaintenance(ctx, string(entry.Key)) {
 			continue
@@ -105,11 +114,18 @@ func (m *Module) ArchiveSessions(ctx context.Context) {
 			continue
 		}
 		for _, session := range sessions {
-			key := state.Key{Platform: string(adapter.ID()), SessionID: session.ID}
-			if _, ok := archived[key]; ok || keep[key] {
+			key, switched := bindings[session.ID]
+			if !switched {
+				key = state.Key{Platform: string(adapter.ID()), SessionID: session.ID}
+			}
+			if stamp, ok := archived[key]; key.SessionID == "" || ok && (!switched || stamp >= session.TimeUpdated) || keep[key] {
 				continue
 			}
-			inserted, err := m.d.Store.AutoArchiveSession(ctx, string(adapter.ID()), session.ID, session.TimeUpdated, cutoff)
+			archive := m.d.Store.AutoArchiveSession
+			if switched {
+				archive = m.d.Store.AutoArchiveConversation
+			}
+			inserted, err := archive(ctx, key.Platform, key.SessionID, session.TimeUpdated, cutoff)
 			if err != nil {
 				span.RecordError(err)
 				module.ReportError(ctx, err)

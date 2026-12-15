@@ -58,14 +58,25 @@ func (d *DB) ArchiveSession(ctx context.Context, platform, sessionID string, ses
 // archive or snooze. Manual ArchiveSession intentionally cancels snooze instead.
 // The scan cutoff also protects conversations opened or awakened during the scan.
 func (d *DB) AutoArchiveSession(ctx context.Context, platform, sessionID string, sessionTimeUpdated, cutoff int64) (bool, error) {
+	return d.autoArchive(ctx, platform, sessionID, sessionTimeUpdated, cutoff, false)
+}
+
+// AutoArchiveConversation advances an older execution's watermark but never
+// lowers a newer explicit archive or overrides a recent restore.
+func (d *DB) AutoArchiveConversation(ctx context.Context, platform, sessionID string, sessionTimeUpdated, cutoff int64) (bool, error) {
+	return d.autoArchive(ctx, platform, sessionID, sessionTimeUpdated, cutoff, true)
+}
+
+func (d *DB) autoArchive(ctx context.Context, platform, sessionID string, sessionTimeUpdated, cutoff int64, advance bool) (bool, error) {
 	ctx, release := d.WorktreeActivity(ctx)
 	defer release()
 	result, err := d.db.ExecContext(ctx, `INSERT INTO archived_session
 		(platform, session_id, session_time_updated, archived_at) SELECT ?, ?, ?, ?
 		WHERE NOT EXISTS (SELECT 1 FROM unarchived_entity
 			WHERE kind = 'session' AND remote_id = 'local' AND entity_key = ? AND unarchived_at >= ?)
-		ON CONFLICT(platform, session_id) DO NOTHING`,
-		platform, sessionID, sessionTimeUpdated, time.Now().UnixMilli(), sessionKey(platform, sessionID), cutoff)
+		ON CONFLICT(platform, session_id) DO UPDATE SET session_time_updated=excluded.session_time_updated, archived_at=excluded.archived_at
+		WHERE ? AND archived_session.session_time_updated < excluded.session_time_updated`,
+		platform, sessionID, sessionTimeUpdated, time.Now().UnixMilli(), sessionKey(platform, sessionID), cutoff, advance)
 	if err != nil {
 		return false, fmt.Errorf("auto-archiving session: %w", err)
 	}

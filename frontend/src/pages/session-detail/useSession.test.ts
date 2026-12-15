@@ -107,6 +107,20 @@ it('routes a notification deep link to its explicit owner instead of a same-id c
   unmount();
 });
 
+it('consumes a same-ID redirect before switching back while the detail read is pending', async () => {
+  const id = 'ocm_00000000-0000-4000-8000-000000000001';
+  const detail = makeDetail();
+  const fetchSession = vi.fn().mockResolvedValueOnce({ ...detail, session: { ...detail.session, id, platform: 'second' } })
+    .mockImplementation(() => new Promise(() => {}));
+  const hook = renderHook(({ platform }) => useSession(id, { platform, fetchSession }), { initialProps: { platform: 'first' } });
+  await waitFor(() => expect(hook.result.current.movedTo?.platform).toBe('second'));
+  hook.rerender({ platform: 'second' });
+  expect(hook.result.current.movedTo).toBeNull();
+  hook.rerender({ platform: 'first' });
+  expect(hook.result.current.movedTo).toBeNull();
+  hook.unmount();
+});
+
 it('reports the conversation a stale platform session link belongs to without loading it', async () => {
   const detail = makeDetail();
   const conversation = 'ocm_00000000-0000-4000-8000-000000000001';

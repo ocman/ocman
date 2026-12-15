@@ -62,6 +62,9 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
   const [changesDirtyTick, setChangesDirtyTick] = useState(0);
   const [notice, setNotice] = useState<{ sessionId: string; platform?: string; notice: AgentNotice } | null>(null);
   const [movedTo, setMovedTo] = useState<{ from: string; id: string; platform: string } | null>(null);
+  if (movedTo && (movedTo.from !== sessionId || (movedTo.id === sessionId && movedTo.platform === routedPlatform))) {
+    setMovedTo(null);
+  }
   const dismissAgentNotice = useCallback(() => setNotice(null), []);
   const abortRef = useRef<AbortController | null>(null);
   const reloadRef = useRef<() => Promise<void>>(async () => {});

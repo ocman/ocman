@@ -70,6 +70,31 @@ func (m *Module) Sidebar(ctx context.Context) ([]SidebarBinding, error) {
 	return bindings, rows.Err()
 }
 
+// ArchiveBindings indexes all switched executions once per scheduled sweep.
+// An empty key marks a retired execution whose activity no longer drives TTL.
+func (m *Module) ArchiveBindings(ctx context.Context, scope func(string) string) (map[string]state.Key, error) {
+	rows, err := m.Store.SQL().QueryContext(ctx, `SELECT DISTINCT s.binding,a.binding,a.root,o.platform FROM session_segment s
+ JOIN session_segment a ON a.root=s.root AND a.end_count IS NULL
+ JOIN session_segment o ON o.root=s.root AND o.seq=0`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	keys := map[string]state.Key{}
+	for rows.Next() {
+		var id, active, root, original string
+		if err := rows.Scan(&id, &active, &root, &original); err != nil {
+			return nil, err
+		}
+		if id == active {
+			keys[id] = state.Key{Platform: scope(original), SessionID: root}
+		} else {
+			keys[id] = state.Key{}
+		}
+	}
+	return keys, rows.Err()
+}
+
 func (m *Module) Original(ctx context.Context, root string) (string, error) {
 	var platform string
 	err := m.Store.SQL().QueryRowContext(ctx, `SELECT platform FROM session_segment WHERE root=? AND seq=0`, root).Scan(&platform)

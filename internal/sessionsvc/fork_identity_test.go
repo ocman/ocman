@@ -41,6 +41,21 @@ func forkRequest(parent, key string) platforms.ForkSessionRequest {
 	return platforms.ForkSessionRequest{SessionID: parent, MessageID: "message", Creation: &platforms.CreationIdentity{RequestKey: key, Origin: "user"}}
 }
 
+func TestForkRejectsClosedSegmentBeforeDispatch(t *testing.T) {
+	svc, p, _, parent := forkService(t)
+	calls := 0
+	p.beforeFork = func(platforms.ForkSessionRequest) { calls++ }
+	req := forkRequest(parent, "closed")
+	req.MessageID = "segment12_message"
+	var validationErr *ValidationError
+	if _, err := svc.Fork(t.Context(), "opencode", req); !errors.As(err, &validationErr) || calls != 0 {
+		t.Fatalf("closed point reached adapter: calls=%d err=%v", calls, err)
+	}
+	if _, err := svc.Fork(t.Context(), "opencode", forkRequest(parent, "current")); err != nil || calls != 1 {
+		t.Fatalf("active point: calls=%d err=%v", calls, err)
+	}
+}
+
 func TestForkReservesChildAndParentBeforeNativeCopy(t *testing.T) {
 	svc, p, catalogue, parent := forkService(t)
 	p.beforeFork = func(req platforms.ForkSessionRequest) {

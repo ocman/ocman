@@ -194,13 +194,15 @@ func (m *Module) Merge(ctx context.Context, a Segment, d *platforms.SessionDetai
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if errors.Is(err, platforms.ErrHistorySyncing) {
-				return err
-			}
 			if err != nil {
-				// Earlier turns are context; the current turns stay readable.
-				d.TotalMessages -= count - 1
-				read = nil
+				// Preserve the full segment width. On initial load show the
+				// contiguous recent messages; older-page retries start at the
+				// same offset, without counting a fabricated message.
+				if offset != 0 || len(d.Messages) == 0 || errors.Is(err, platforms.ErrHistorySyncing) {
+					return err
+				}
+				left = 0
+				continue
 			}
 		}
 		if read == nil {

@@ -24,7 +24,7 @@ const deferredArchiveGrace = 5 * time.Second
 // ponytail: one lock for all sessions; archive writes are rare and short.
 type deferredArchives struct {
 	mu   sync.Mutex
-	keys map[state.Key]bool
+	keys map[state.Key]state.Key // durable conversation -> execution awaiting idle
 	// claimed is a test seam run after a deferred archive is claimed and
 	// before it is written.
 	claimed func()
@@ -35,18 +35,18 @@ func (d *deferredArchives) lock() func() {
 	return d.mu.Unlock
 }
 
-func (d *deferredArchives) add(platform, sessionID string) {
+func (d *deferredArchives) add(key, execution state.Key) {
 	defer d.lock()()
 	if d.keys == nil {
-		d.keys = map[state.Key]bool{}
+		d.keys = map[state.Key]state.Key{}
 	}
-	d.keys[state.Key{Platform: platform, SessionID: sessionID}] = true
+	d.keys[key] = execution
 }
 
 // cancelLocked removes a pending archive, reporting whether one was pending.
 func (d *deferredArchives) cancelLocked(platform, sessionID string) bool {
 	key := state.Key{Platform: platform, SessionID: sessionID}
-	pending := d.keys[key]
+	_, pending := d.keys[key]
 	delete(d.keys, key)
 	return pending
 }
@@ -60,18 +60,26 @@ func (s sessionMCPService) SetSessionArchived(ctx context.Context, platform, id 
 	if s.server.stateDB == nil {
 		return internalmcp.ArchivedSession{}, errors.New("state database unavailable")
 	}
+	_, platform, id, err := s.readBinding(ctx, platform, id)
+	if err != nil {
+		return internalmcp.ArchivedSession{}, err
+	}
 	platform, id, detail, err := s.resolveTarget(ctx, platform, id)
 	if err != nil {
 		return internalmcp.ArchivedSession{}, err
 	}
-	result := internalmcp.ArchivedSession{Platform: platform, SessionID: id, Archived: archived}
+	key, err := s.server.stateKeyFor(ctx, platform, id)
+	if err != nil {
+		return internalmcp.ArchivedSession{}, err
+	}
+	result := internalmcp.ArchivedSession{Platform: platform, SessionID: key.SessionID, Archived: archived}
 	if !archived || detail.Session.Status != db.StatusBusy {
 		return result, s.server.setSessionArchived(ctx, platform, id, detail.Session.TimeUpdated, archived)
 	}
 	if isRemotePlatformID(platform) {
 		return internalmcp.ArchivedSession{}, internalmcp.ErrArchiveBusyRemote
 	}
-	s.server.deferredArchives.add(s.server.sessionStatePlatform(platform), id)
+	s.server.deferredArchives.add(key, state.Key{Platform: s.server.sessionStatePlatform(platform), SessionID: id})
 	// The turn may have ended between the status read and add, so its idle
 	// edge has passed: archive now instead of waiting for the next turn.
 	if detail, err := s.readTarget(ctx, platform, id); err == nil && detail.Session.Status != db.StatusBusy {
@@ -95,14 +103,18 @@ func (s *Server) applyDeferredArchive(platform, sessionID string) {
 // applyPendingArchive claims and writes a pending archive under one lock,
 // stamped past the idle edge. It reports whether an archive was pending.
 func (s *Server) applyPendingArchive(ctx context.Context, platform, sessionID string) (bool, error) {
-	platform = s.sessionStatePlatform(platform)
+	key, err := s.stateKeyFor(ctx, platform, sessionID)
+	if err != nil {
+		return false, err
+	}
+	execution := state.Key{Platform: s.sessionStatePlatform(platform), SessionID: sessionID}
 	unlock := s.deferredArchives.lock()
 	defer unlock()
-	if !s.deferredArchives.cancelLocked(platform, sessionID) {
+	if s.deferredArchives.keys[key] != execution || !s.deferredArchives.cancelLocked(key.Platform, key.SessionID) {
 		return false, nil
 	}
 	if s.deferredArchives.claimed != nil {
 		s.deferredArchives.claimed()
 	}
-	return true, s.writeSessionArchived(ctx, platform, sessionID, time.Now().Add(deferredArchiveGrace).UnixMilli(), true)
+	return true, s.writeSessionArchived(ctx, key.Platform, key.SessionID, time.Now().Add(deferredArchiveGrace).UnixMilli(), true)
 }

@@ -28,6 +28,7 @@ const (
 )
 
 type Deps struct {
+	ArchiveBindings func(context.Context) (map[string]state.Key, error)
 	// Store is nil without a state database; the worker then idles and
 	// the settings route answers 503.
 	Store *state.DB

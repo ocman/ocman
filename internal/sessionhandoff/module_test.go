@@ -250,8 +250,8 @@ func (brokenFake) Session(context.Context, string, int, int) (*platforms.Session
 }
 
 // Earlier segments are retained history: a disabled local platform still reads
-// from the store, and an unreadable segment becomes a gap, not a failed page.
-func TestMergeReadsRetainedHistoryAndGapsFailures(t *testing.T) {
+// from the store, and transient errors do not advance the browser offset.
+func TestMergeReadsRetainedHistoryAndRetriesFailures(t *testing.T) {
 	const root = "ocm_00000000-0000-4000-8000-000000000001"
 	const broken = "ocm_00000000-0000-4000-8000-000000000002"
 	const live = "ocm_00000000-0000-4000-8000-000000000003"
@@ -279,8 +279,20 @@ func TestMergeReadsRetainedHistoryAndGapsFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, _ = m.Active(ctx, root)
+	failedPage, _ := current.Session(ctx, live, 1, 1)
+	if err := m.Merge(ctx, a, failedPage, 1, 1, -1); err == nil {
+		t.Error("failed history read advanced a counted offset")
+	}
 	d, _ := current.Session(ctx, live, 10, 0)
 	if err := m.Merge(ctx, a, d, 10, 0, -1); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Messages) != 1 || d.TotalMessages != 6 {
+		t.Fatalf("initial page %d of %d", len(d.Messages), d.TotalMessages)
+	}
+	adapters["broken"] = &historyFake{texts: []string{"third", "fourth", "fifth"}}
+	d, _ = current.Session(ctx, live, 10, 1)
+	if err := m.Merge(ctx, a, d, 10, 1, -1); err != nil {
 		t.Fatal(err)
 	}
 	var got []string
@@ -289,7 +301,7 @@ func TestMergeReadsRetainedHistoryAndGapsFailures(t *testing.T) {
 		_ = json.Unmarshal(p.Data, &part)
 		got = append(got, part.Text)
 	}
-	if len(got) != 4 || got[0] != "first" || got[1] != "second" || !strings.Contains(got[2], "unavailable") || got[3] != "now" || d.TotalMessages != 4 {
+	if strings.Join(got, ",") != "first,second,third,fourth,fifth" || d.TotalMessages != 6 {
 		t.Fatalf("merged %q total %d", got, d.TotalMessages)
 	}
 }
