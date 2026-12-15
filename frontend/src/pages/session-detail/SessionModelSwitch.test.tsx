@@ -79,7 +79,7 @@ it('sends with switchTo, then adopts the target platform and model', async () =>
   await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('platform=second'));
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(fetchMock.mock.calls[0][0]).toBe(messageURL);
-  expect(bodyOf(0)).toEqual({ message: 'carry on', model: 'provider/destination', queue: false, switchTo: 'second' });
+  expect(bodyOf(0)).toEqual({ message: 'carry on', model: 'provider/destination', switchTo: 'second' });
   expect(pick).toHaveBeenCalledWith('provider/destination');
   expect(agent).toHaveBeenCalledWith('');
   expect(reasoning).toHaveBeenCalledWith('');
@@ -102,7 +102,7 @@ it('confirms the inventory and resends with the token', async () => {
   expect(screen.getByText('Switching to Second…')).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Switch and send' }));
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-  expect(bodyOf(1)).toEqual({ message: 'carry on', model: 'provider/destination', queue: false, switchTo: 'second', confirm: 'tok-1' });
+  expect(bodyOf(1)).toEqual({ message: 'carry on', model: 'provider/destination', switchTo: 'second', confirm: 'tok-1' });
   await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('platform=second'));
 });
 
@@ -153,4 +153,15 @@ it('clears the target when a model of the current platform is picked', async () 
   send('stay here');
   await waitFor(() => expect(plainSend).toHaveBeenCalledWith('stay here', undefined, false, undefined));
   expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('sends a queue shortcut as a normal switching send', async () => {
+  const { choose } = setup();
+  await choose();
+  fetchMock.mockResolvedValueOnce(noContent());
+  const input = screen.getByRole('textbox');
+  fireEvent.input(input, { target: { value: 'carry on' } });
+  fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  expect(bodyOf(0)).toEqual({ message: 'carry on', model: 'provider/destination', switchTo: 'second' });
 });

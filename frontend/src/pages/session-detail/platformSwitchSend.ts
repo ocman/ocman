@@ -29,7 +29,6 @@ export interface SwitchSendRequest {
   model?: string;
   agent?: string;
   reasoning?: string;
-  queue?: boolean;
   /** The token from a confirmation the user accepted. */
   confirm?: string;
 }
@@ -61,12 +60,12 @@ function parseConfirmation(body: string): SwitchConfirmation | null {
 
 /** Send a message that switches the conversation to another platform first. */
 export async function sendWithSwitch(request: SwitchSendRequest): Promise<SwitchSendResult> {
-  const { sessionId, platform, switchTo, confirm, message, images, model, agent, reasoning, queue } = request;
+  const { sessionId, platform, switchTo, confirm, message, images, model, agent, reasoning } = request;
   let resp: Response;
   try {
     resp = await apiFetch(`/api/session/${encodeURIComponent(sessionId)}/message?platform=${encodeURIComponent(platform)}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message, images, model, agent, reasoning, queue, switchTo, ...(confirm ? { confirm } : {}) }),
+      body: JSON.stringify({ message, images, model, agent, reasoning, switchTo, ...(confirm ? { confirm } : {}) }),
     });
   } catch (reason) {
     // Not a BackendUnavailableError: the composer must not silently retry a switch.

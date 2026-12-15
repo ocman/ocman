@@ -64,7 +64,7 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
       let confirm: string | undefined;
       for (;;) {
         const result = await sendWithSwitch({ sessionId, platform, switchTo: next.platform, confirm, message: text,
-          images, model: next.model, reasoning: next.reasoning || undefined, queue });
+          images, model: next.model, reasoning: next.reasoning || undefined });
         if (result.kind === 'sent') break;
         if (!await confirmSwitch(next.platform, result.confirmation)) throw new SwitchCancelled();
         confirm = result.confirmation.token;
