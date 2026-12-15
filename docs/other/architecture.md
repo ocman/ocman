@@ -631,9 +631,9 @@ flowchart LR
   Seen, pin, archive and snooze state is stored under the original platform and
   the Ocman ID, so it survives every switch.
 - Earlier segments read from the retained `state_conv.db` copy, also after
-  their local platform is disabled. A missing reader shows as a gap. If a reader
-  fails, the latest page keeps its readable messages and the browser can retry
-  the older page at the same offset.
+  their local platform is disabled. Every segment lives on the conversation's
+  machine, so a failed read fails the page like one on the active segment; only
+  a segment whose platform is no longer registered shows as a one-message gap.
 - Scheduled and deferred archives use the original conversation key. Only the
   active execution supplies the inactivity timestamp or completes an idle request.
 - `internal/sessionhandoff` reads up to 100 recent messages, quoting up to
