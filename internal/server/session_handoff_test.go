@@ -319,3 +319,42 @@ func TestSwitchedConversationStateFlags(t *testing.T) {
 		t.Fatalf("single state: %+v %v", single, err)
 	}
 }
+
+// Regression: the sidebar sends a switched conversation as (active connection,
+// public ID). The connection never owned the public ID, so state writes 404'd.
+func TestSwitchedToConnectionStateWrites(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	eventConnection(t, reg, "cnx_work", "local", "work")
+	binding := eventCatalogueRow(t, s, "local", "work")
+	const root = "ocm_00000000-0000-4000-8000-000000000001"
+	if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'opencode',0,1),(?,1,?,'cnx_work',0,NULL)`, root, root, root, binding); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	s.snoozeModule().Routes(moduleRouter{s: s, mux: mux})
+	until := time.Now().Add(time.Hour).UnixMilli()
+	for _, tc := range []struct {
+		name    string
+		handler http.HandlerFunc
+		body    string
+	}{
+		{"seen", s.handleSeenSession, `{"platform":"cnx_work","sessionId":"` + root + `","timeUpdated":1}`},
+		{"snooze", mux.ServeHTTP, fmt.Sprintf(`{"platform":"cnx_work","sessionId":"%s","until":%d}`, root, until)},
+		{"archive", s.handleArchiveSession, `{"platform":"cnx_work","sessionId":"` + root + `","timeUpdated":1,"archived":true}`},
+	} {
+		w := httptest.NewRecorder()
+		tc.handler(w, httptest.NewRequest(http.MethodPost, "/api/session/snooze", strings.NewReader(tc.body)))
+		if w.Code != http.StatusOK {
+			t.Errorf("%s: %d %s", tc.name, w.Code, w.Body.String())
+		}
+	}
+	snoozed, err := s.stateDB.SnoozedSessions(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Archive supersedes snooze, so only the archive remains under the durable key.
+	archived, err := s.stateDB.ArchivedSessions(t.Context())
+	if _, ok := archived[state.Key{Platform: "opencode", SessionID: root}]; err != nil || !ok || len(snoozed) != 0 {
+		t.Fatalf("archived %v snoozed %v %v", archived, snoozed, err)
+	}
+}
