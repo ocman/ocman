@@ -1,0 +1,31 @@
+{{- /* Override Hextra's unguarded initializer. Keep the bundle local to the published site. */ -}}
+{{- with resources.GetRemote "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js" -}}
+  {{- $bundle := resources.Copy "js/mermaid.min.js" . | fingerprint -}}
+  <script defer src="{{ $bundle.RelPermalink }}" integrity="{{ $bundle.Data.Integrity }}" crossorigin="anonymous"></script>
+{{- else -}}
+  {{- errorf "Could not retrieve the Mermaid bundle" -}}
+{{- end -}}
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    const mermaid = window.mermaid;
+    if (!mermaid) return;
+
+    const diagrams = Array.from(document.querySelectorAll('pre.mermaid'));
+    const sources = diagrams.map(el => el.innerHTML);
+    const theme = () => document.documentElement.classList.contains('dark') ? 'dark' : 'default';
+    mermaid.initialize({ startOnLoad: true, theme: theme() });
+
+    let timer;
+    new MutationObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        diagrams.forEach((el, index) => {
+          el.innerHTML = sources[index];
+          el.removeAttribute('data-processed');
+        });
+        mermaid.initialize({ startOnLoad: false, theme: theme() });
+        mermaid.run({ nodes: diagrams });
+      }, 150);
+    }).observe(document.documentElement, { attributeFilter: ['class'] });
+  });
+</script>
