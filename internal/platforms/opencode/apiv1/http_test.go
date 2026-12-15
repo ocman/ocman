@@ -143,3 +143,21 @@ func TestExtractErrorMessage(t *testing.T) {
 		})
 	}
 }
+
+func TestRequestJSONWithoutPayload(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		if r.Method != http.MethodGet || len(data) != 0 || r.Header.Get("Content-Type") != "" {
+			t.Errorf("request = %s %q content type %q", r.Method, data, r.Header.Get("Content-Type"))
+		}
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"_tag":"ForbiddenError","message":"disabled"}`)
+	}))
+	defer srv.Close()
+	port := srv.URL[strings.LastIndex(srv.URL, ":")+1:]
+	_, err := RequestJSON(t.Context(), srv.Client(), http.MethodGet, port, "/api/x", nil)
+	var upstream *platforms.UpstreamError
+	if !errors.As(err, &upstream) || upstream.Status != http.StatusForbidden || upstream.Message != "disabled" {
+		t.Fatalf("err = %v", err)
+	}
+}

@@ -92,3 +92,8 @@ func (h *httpState) postJSONReturningLLM(ctx context.Context, port, path string,
 func (h *httpState) sendJSON(ctx context.Context, method, port, path string, payload []byte) error {
 	return apiv1.SendJSON(ctx, h.client(), method, port, path, payload)
 }
+
+// requestJSON keeps upstream 4xx statuses as platforms.UpstreamError.
+func (h *httpState) requestJSON(ctx context.Context, method, port, path string, payload []byte) ([]byte, error) {
+	return apiv1.RequestJSON(ctx, h.client(), method, port, path, payload)
+}

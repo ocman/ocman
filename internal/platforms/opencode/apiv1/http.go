@@ -57,12 +57,29 @@ func GetJSON(ctx context.Context, client *http.Client, port, path string) ([]byt
 // PostJSONReturning posts JSON and reads a bounded response. Rejections preserve
 // their upstream status and human-readable message as platforms.UpstreamError.
 func PostJSONReturning(ctx context.Context, client *http.Client, port, path string, payload []byte) ([]byte, error) {
+	if payload == nil {
+		payload = []byte{} // keep the JSON content type on empty posts
+	}
+	return RequestJSON(ctx, client, http.MethodPost, port, path, payload)
+}
+
+// RequestJSON sends a request with an optional JSON payload and reads a bounded
+// response; a nil payload sends no body and no content type. Rejections
+// preserve their upstream status and human-readable message as
+// platforms.UpstreamError, so callers can tell 404 or 403 apart.
+func RequestJSON(ctx context.Context, client *http.Client, method, port, path string, payload []byte) ([]byte, error) {
 	apiURL := fmt.Sprintf("http://127.0.0.1:%s%s", port, path)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, bytes.NewReader(payload))
+	var reqBody io.Reader
+	if payload != nil {
+		reqBody = bytes.NewReader(payload)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, apiURL, reqBody)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("opencode %s: %w", path, err)
