@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import { lazy, Suspense, useState, type ComponentProps } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Composer } from '../../components/assistant/Composer';
+import { Composer, type AttachedImage } from '../../components/assistant/Composer';
 import { InlineAlert } from '../../components/InlineAlert';
-import { postJSON } from '../../lib/api';
+import { useMachinePlatforms } from '../../lib/useCapabilities';
+import type { SwitchConfirmation } from './platformSwitchSend';
+
+// Switching sends are rare; keep their request and dialog off the cold thread load.
+const SwitchConfirmDialog = lazy(() => import('./SwitchConfirmDialog').then(m => ({ default: m.SwitchConfirmDialog })));
 
 type Props = {
   sessionId: string;
@@ -12,43 +16,87 @@ type Props = {
   composer: ComponentProps<typeof Composer>;
 };
 
+/** Another platform's model, applied by the next send. */
+type Target = { from: string; platform: string; model: string; reasoning: string };
+
+class SwitchCancelled extends Error {
+  constructor() { super('Platform switch cancelled'); }
+}
+
 export function SessionModelComposer({ sessionId, platform, directory, owner, composer }: Props) {
   const [, setSearch] = useSearchParams();
+  const platforms = useMachinePlatforms(owner);
   const [error, setError] = useState('');
-  const [pending, setPending] = useState(false);
-  const request = useRef<{ effort: string } | null>(null);
-  useEffect(() => () => { request.current = null; }, []);
+  const [stored, setTarget] = useState<Target | null>(null);
+  // A target picked on an earlier platform no longer describes a switch.
+  const target = stored?.from === platform ? stored : null;
+  const [sending, setSending] = useState(false);
+  const [prompt, setPrompt] = useState<{ platform: string; confirmation: SwitchConfirmation; settle: (ok: boolean) => void } | null>(null);
+  const nameOf = (id: string) => platforms.find(p => p.id === id)?.displayName || id;
 
-  async function pick(model: string, target?: string) {
-    if (request.current) return;
+  function pick(model: string, next?: string) {
+    if (sending) return;
     setError('');
-    if (!target) { setError('This model has no available connection.'); return; }
-    if (target === platform) { composer.onModelChange?.(model); return; }
-    const selection = { effort: '' };
-    request.current = selection;
-    setPending(true);
+    if (!next) { setError('This model has no available connection.'); return; }
+    if (next === platform) { setTarget(null); composer.onModelChange?.(model); return; }
+    setTarget({ from: platform, platform: next, model, reasoning: '' });
+  }
+
+  function confirmSwitch(next: string, confirmation: SwitchConfirmation) {
+    return new Promise<boolean>(resolve => setPrompt({ platform: next, confirmation, settle: ok => { setPrompt(null); resolve(ok); } }));
+  }
+
+  function adopt(next: Target, switched: string) {
+    setTarget(null);
+    composer.onAgentChange?.('');
+    composer.onModelChange?.(next.model);
+    composer.onReasoningChange?.(next.reasoning);
+    setSearch(query => { query.set('platform', switched); return query; }, { replace: true });
+  }
+
+  async function send(text: string, images?: AttachedImage[], queue?: boolean, files?: File[]) {
+    const next = target;
+    if (!next) return composer.onSend?.(text, images, queue, files);
+    setError('');
+    setSending(true);
     try {
-      await postJSON(`/api/session/${encodeURIComponent(sessionId)}/switch-platform?platform=${encodeURIComponent(platform)}`, { platform: target });
-      if (request.current !== selection) return;
-      composer.onAgentChange?.('');
-      composer.onModelChange?.(model);
-      composer.onReasoningChange?.(selection.effort);
-      setSearch(query => { query.set('platform', target); return query; }, { replace: true });
+      const { sendWithSwitch } = await import('./platformSwitchSend');
+      let confirm: string | undefined;
+      for (;;) {
+        const result = await sendWithSwitch({ sessionId, platform, switchTo: next.platform, confirm, message: text,
+          images, model: next.model, reasoning: next.reasoning || undefined, queue });
+        if (result.kind === 'sent') break;
+        if (!await confirmSwitch(next.platform, result.confirmation)) throw new SwitchCancelled();
+        confirm = result.confirmation.token;
+      }
+      adopt(next, next.platform);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not switch platforms');
+      // The composer keeps the draft and attachments whenever this rejects.
+      // SwitchSendError, checked structurally to keep its module lazy.
+      const switched = (reason as { switched?: unknown } | null)?.switched;
+      if (typeof switched === 'string' && switched) adopt(next, switched);
+      if (!(reason instanceof SwitchCancelled)) setError(reason instanceof Error && reason.message ? reason.message : 'Could not switch platforms');
+      throw reason;
     } finally {
-      request.current = null;
-      setPending(false);
+      setSending(false);
     }
   }
 
   return <>
     {error && <InlineAlert>{error}</InlineAlert>}
-    {pending && <span role="status">Switching platform…</span>}
-    <Composer {...composer} platform={platform} disabled={composer.disabled || pending}
+    {target && <InlineAlert compact tone="warning" retryLabel="Keep current platform" retrying={sending} onRetry={() => setTarget(null)}>
+      {sending ? `Switching to ${nameOf(target.platform)}…` : `Sending switches this conversation to ${nameOf(target.platform)}.`}
+    </InlineAlert>}
+    {prompt && <Suspense fallback={null}>
+      <SwitchConfirmDialog platformName={nameOf(prompt.platform)} confirmation={prompt.confirmation} onSettle={prompt.settle} />
+    </Suspense>}
+    <Composer {...composer} platform={platform} onSend={send}
+      selectedModel={target ? target.model : composer.selectedModel}
+      selectedAgent={target ? '' : composer.selectedAgent}
+      selectedReasoning={target ? target.reasoning : composer.selectedReasoning}
       sessionPicker={{ owner, platform, directory, frozen: !!composer.isRunning || !!composer.disabled, select: pick, error: setError }}
       onReasoningChange={level => {
-        if (request.current) request.current.effort = level;
+        if (target) setTarget({ ...target, reasoning: level });
         else composer.onReasoningChange?.(level);
       }} />
   </>;

@@ -54,7 +54,6 @@ export function SessionComposerSlot({
   composer,
 }: SessionComposerSlotProps) {
   const firstPending = useSessionFirstSubmission(sessionId)?.pending;
-  const scope = `${sessionId}:${platformId}`;
   const switchable = !!directory && sessionId.startsWith('ocm_') && !childSession;
   const props = composer && { ...composer, platform: platformId,
     disabled: composer.disabled || pendingPrompt || firstPending,
@@ -67,7 +66,8 @@ export function SessionComposerSlot({
       {props ? (
         <>
           <FirstSubmissionNotice sessionId={sessionId} />
-          {switchable ? <SessionModelComposer key={scope} sessionId={sessionId} platform={platformId}
+          {/* Keyed by conversation: a failed switching send keeps its draft, attachments and error across the platform change. */}
+          {switchable ? <SessionModelComposer key={sessionId} sessionId={sessionId} platform={platformId}
             directory={directory} owner={remoteId || 'local'} composer={props} /> : <Composer {...props} />}
         </>
       ) : null}

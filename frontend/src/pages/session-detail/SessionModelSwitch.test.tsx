@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
 import { createRef } from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { ComposerHandle } from '../../components/assistant/Composer';
-import { postJSON } from '../../lib/api';
 import { SessionComposerSlot } from './SessionComposerSlot';
 
-vi.mock('../../lib/useCapabilities', async importOriginal => ({ ...await importOriginal<typeof import('../../lib/useCapabilities')>(), useMachinePlatforms: () => ['first', 'second'].map(id => ({ id, displayName: id, available: true, capabilities: { composer: true } })) }));
+vi.mock('../../lib/useCapabilities', async importOriginal => ({ ...await importOriginal<typeof import('../../lib/useCapabilities')>(), useMachinePlatforms: () => ['first', 'second'].map(id => ({ id, displayName: id === 'second' ? 'Second' : 'First', available: true, capabilities: { composer: true } })) }));
 vi.mock('./firstSubmission', () => ({ useSessionFirstSubmission: () => undefined }));
 vi.mock('./FirstSubmissionNotice', () => ({ FirstSubmissionNotice: () => null }));
 vi.mock('../../lib/api', async importOriginal => ({ ...await importOriginal<typeof import('../../lib/api')>(), postJSON: vi.fn(), api: {
@@ -15,14 +14,41 @@ vi.mock('../../lib/api', async importOriginal => ({ ...await importOriginal<type
   prepareSession: async () => ({ platform: 'second', models: { hasProviders: true, models: [{ provider: 'provider', model: 'destination', modelName: 'Destination' }] } }),
 } }));
 
+const fetchMock = vi.fn<typeof fetch>();
+beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal('fetch', fetchMock); localStorage.clear(); });
+afterEach(() => { vi.unstubAllGlobals(); });
+
+function Location() {
+  return <output data-testid="search">{useLocation().search}</output>;
+}
+
 function setup() {
   HTMLElement.prototype.scrollIntoView = vi.fn();
   const ref = createRef<ComposerHandle>();
-  const pick = vi.fn();
-  render(<MemoryRouter><SessionComposerSlot sessionId="ocm_example" platformId="first" directory="/repo" firstUnreadMessageId={null} onJumpToUnread={vi.fn()}
-    composer={{ composerRef: ref, sessionId: 'ocm_example', models: ['p/source'], isRunning: false, onModelChange: pick, onSend: vi.fn() }} /></MemoryRouter>);
-  return { pick, open: (query = '') => act(() => ref.current!.openModelPicker(query)) };
+  const callbacks = { pick: vi.fn(), agent: vi.fn(), reasoning: vi.fn(), onSend: vi.fn(async () => {}) };
+  render(<MemoryRouter initialEntries={['/session/ocm_example?platform=first']}>
+    <SessionComposerSlot sessionId="ocm_example" platformId="first" directory="/repo" firstUnreadMessageId={null} onJumpToUnread={vi.fn()}
+      composer={{ composerRef: ref, sessionId: 'ocm_example', models: ['p/source'], isRunning: false, onModelChange: callbacks.pick,
+        onAgentChange: callbacks.agent, onReasoningChange: callbacks.reasoning, onSend: callbacks.onSend }} />
+    <Location />
+  </MemoryRouter>);
+  const open = (query = '') => act(() => ref.current!.openModelPicker(query));
+  async function choose(tab = /second/i, model = 'Destination') {
+    open();
+    fireEvent.mouseDown(await screen.findByRole('tab', { name: tab }), { button: 0 });
+    fireEvent.click(await screen.findByText(model));
+  }
+  function send(text: string) {
+    const input = screen.getByRole('textbox');
+    fireEvent.input(input, { target: { value: text } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+  }
+  return { ...callbacks, open, choose, send };
 }
+
+const noContent = () => new Response(null, { status: 204 });
+const bodyOf = (call: number) => JSON.parse(String(fetchMock.mock.calls[call][1]?.body)) as Record<string, unknown>;
+const messageURL = '/api/session/ocm_example/message?platform=first';
 
 it('preserves a staged image across the first picker request and dismissal', async () => {
   const { open } = setup();
@@ -35,19 +61,96 @@ it('preserves a staged image across the first picker request and dismissal', asy
   expect(image).toBeInTheDocument();
 });
 
-it('leaves the composer usable after a rejected switch and accepts a retry', async () => {
-  const { pick, open } = setup();
-  vi.mocked(postJSON).mockRejectedValueOnce(new Error('Queue unavailable')).mockResolvedValueOnce({});
-  async function choose() {
-    open();
-    fireEvent.mouseDown(await screen.findByRole('tab', { name: /second/ }), { button: 0 });
-    fireEvent.click(await screen.findByText('Destination'));
-  }
+it('records another platform\'s model without calling the server', async () => {
+  const { choose, pick } = setup();
   await choose();
-  await screen.findByText('Queue unavailable');
+  expect(await screen.findByText('Sending switches this conversation to Second.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /destination/i })).toBeInTheDocument();
+  expect(fetchMock).not.toHaveBeenCalled();
   expect(pick).not.toHaveBeenCalled();
-  expect(screen.getByRole('textbox')).toBeEnabled();
+  expect(screen.getByTestId('search')).toHaveTextContent('platform=first');
+});
+
+it('sends with switchTo, then adopts the target platform and model', async () => {
+  const { choose, send, pick, agent, reasoning, onSend: plainSend } = setup();
   await choose();
-  await waitFor(() => expect(pick).toHaveBeenCalledWith('provider/destination'));
-  expect(postJSON).toHaveBeenCalledWith('/api/session/ocm_example/switch-platform?platform=first', { platform: 'second' });
+  fetchMock.mockResolvedValueOnce(noContent());
+  send('carry on');
+  await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('platform=second'));
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(fetchMock.mock.calls[0][0]).toBe(messageURL);
+  expect(bodyOf(0)).toEqual({ message: 'carry on', model: 'provider/destination', queue: false, switchTo: 'second' });
+  expect(pick).toHaveBeenCalledWith('provider/destination');
+  expect(agent).toHaveBeenCalledWith('');
+  expect(reasoning).toHaveBeenCalledWith('');
+  expect(plainSend).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue(''));
+  expect(screen.queryByText(/Sending switches/)).not.toBeInTheDocument();
+});
+
+it('confirms the inventory and resends with the token', async () => {
+  const { choose, send } = setup();
+  await choose();
+  fetchMock.mockResolvedValueOnce(Response.json({ code: 'switch-confirm', token: 'tok-1', items: [
+    { kind: 'turn', action: 'stop', description: 'The running turn' },
+    { kind: 'queued', action: 'move', description: '2 queued messages' },
+  ] }, { status: 409 })).mockResolvedValueOnce(noContent());
+  send('carry on');
+  const dialog = await screen.findByRole('dialog', { name: 'Switch to Second?' });
+  expect(within(within(dialog).getByRole('region', { name: 'Switching will stop:' })).getByText('The running turn')).toBeInTheDocument();
+  expect(within(within(dialog).getByRole('region', { name: 'Ocman will move:' })).getByText('2 queued messages')).toBeInTheDocument();
+  expect(screen.getByText('Switching to Second…')).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Switch and send' }));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  expect(bodyOf(1)).toEqual({ message: 'carry on', model: 'provider/destination', queue: false, switchTo: 'second', confirm: 'tok-1' });
+  await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('platform=second'));
+});
+
+it('keeps the draft and the pending target when the confirmation is cancelled', async () => {
+  const { choose, send } = setup();
+  await choose();
+  fetchMock.mockResolvedValueOnce(Response.json({ code: 'switch-confirm', token: 'tok-1', items: [{ kind: 'turn', action: 'stop', description: 'The running turn' }] }, { status: 409 }));
+  send('carry on');
+  const dialog = await screen.findByRole('dialog', { name: 'Switch to Second?' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('carry on'));
+  expect(screen.getByText('Sending switches this conversation to Second.')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(screen.getByTestId('search')).toHaveTextContent('platform=first');
+});
+
+it('adopts the platform but keeps the draft when the switch happened and delivery failed', async () => {
+  const { choose, send, pick } = setup();
+  await choose();
+  fetchMock.mockResolvedValueOnce(new Response('Delivery failed', { status: 502, headers: { 'X-Ocman-Switched': 'second' } }));
+  send('carry on');
+  expect(await screen.findByText('Delivery failed')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('platform=second'));
+  expect(pick).toHaveBeenCalledWith('provider/destination');
+  await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('carry on'));
+});
+
+it('keeps the draft and the target when a switching send fails', async () => {
+  const { choose, send } = setup();
+  await choose();
+  fetchMock.mockResolvedValueOnce(new Response('Queue unavailable', { status: 422 }));
+  send('carry on');
+  expect(await screen.findByText('Queue unavailable')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('carry on'));
+  expect(screen.getByText('Sending switches this conversation to Second.')).toBeInTheDocument();
+  expect(screen.getByTestId('search')).toHaveTextContent('platform=first');
+});
+
+it('clears the target when a model of the current platform is picked', async () => {
+  const { choose, send, pick, onSend: plainSend } = setup();
+  await choose();
+  await screen.findByText('Sending switches this conversation to Second.');
+  await choose(/first/i, 'source');
+  await waitFor(() => expect(pick).toHaveBeenCalledWith('p/source'));
+  expect(screen.queryByText(/Sending switches/)).not.toBeInTheDocument();
+  send('stay here');
+  await waitFor(() => expect(plainSend).toHaveBeenCalledWith('stay here', undefined, false, undefined));
+  expect(fetchMock).not.toHaveBeenCalled();
 });
