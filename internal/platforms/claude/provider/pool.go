@@ -243,6 +243,14 @@ func (l *live) stopLocked(p *proc) {
 	if l.procs[p.id] == p {
 		delete(l.procs, p.id)
 	}
+	select {
+	case <-p.done:
+	default:
+		if l.retiring == nil {
+			l.retiring = map[*proc]bool{}
+		}
+		l.retiring[p] = true
+	}
 	// The slot stays taken until read() reaps the child: the cap counts
 	// live processes, not sessions (NFR-2).
 	if p.idle != nil {
@@ -385,6 +393,21 @@ func (l *live) handle(p *proc, raw []byte) error {
 		}
 	}
 	return nil
+}
+
+// retiringLocked lists id's stopped children that have not exited yet.
+func (l *live) retiringLocked(id string) []*proc {
+	var out []*proc
+	for p := range l.retiring {
+		select {
+		case <-p.done:
+		default:
+			if p.id == id {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
 }
 
 // exitingLocked reports a stopped child that has not been reaped yet. While

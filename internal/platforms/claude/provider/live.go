@@ -94,6 +94,9 @@ type live struct {
 	// unrecorded sessions have a transcript whose ownership update failed.
 	unrecorded map[string]bool
 	children   int // claude children started and not yet reaped
+	// retiring holds stopped children until read() reaps them: out of the
+	// reusable pool, but still able to run their session's schedules.
+	retiring map[*proc]bool
 	// done closes when the live is stopped (provider shutdown or the test
 	// harness tearing it down); the durable-publication retry workers
 	// (recordLater, settleLater) end with it instead of outliving it.

@@ -40,21 +40,15 @@ func (s *Server) NativeWork(ctx context.Context, req *pb.CallReq) (*pb.JsonResp,
 	return jsonResp(work, svcErr(err))
 }
 
+// StopNativeWork mutates the owner's provider, so it is admitted through the
+// shared session service like Abort, holding the worktree activity lease.
 func (s *Server) StopNativeWork(ctx context.Context, req *pb.CallReq) (*pb.JsonResp, error) {
-	p, err := s.sessionPlatformFor(req.Platform, req.SessionId)
-	if err != nil {
+	if _, err := s.sessionPlatformFor(req.Platform, req.SessionId); err != nil {
 		return nil, err
 	}
 	var ids []string
 	if err := unmarshalJSON(req.Payload, &ids); err != nil {
 		return nil, err
 	}
-	controller, ok := p.(platforms.NativeWorkController)
-	if !ok {
-		if len(ids) == 0 {
-			return &pb.JsonResp{}, nil
-		}
-		return nil, svcErr(platforms.ErrUnsupported)
-	}
-	return &pb.JsonResp{}, svcErr(controller.StopNativeWork(ctx, req.SessionId, ids))
+	return &pb.JsonResp{}, svcErr(s.sessions.StopNativeWork(ctx, req.Platform, req.SessionId, ids))
 }

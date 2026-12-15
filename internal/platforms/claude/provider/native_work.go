@@ -110,25 +110,30 @@ func (l *live) serveNativeWork(w http.ResponseWriter, r *http.Request) bool {
 
 // nativeWork lists the schedules of the session's running child. Without a
 // child nothing fires. A child whose schedules are unknown is listed as one
-// item: stopping it is the only way to stop whatever it holds.
+// item: stopping it is the only way to stop whatever it holds. So is a
+// stopped child that has not exited yet: leaving the pool does not end it.
 func (l *live) nativeWork(id string) []platforms.NativeWork {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	work := []platforms.NativeWork{}
 	p := l.procs[id]
+	if (p != nil && !p.schedulesKnown) || (p == nil && len(l.retiringLocked(id)) > 0) {
+		return append(work, platforms.NativeWork{ID: processWorkID, Kind: "loop",
+			Description: "The running Claude Code process for this session may hold session-scoped schedules (CronCreate, ScheduleWakeup or /loop) that it has not reported yet; stopping ends that process."})
+	}
 	if p == nil {
-		return []platforms.NativeWork{}
+		return work
 	}
-	if !p.schedulesKnown {
-		return []platforms.NativeWork{{ID: processWorkID, Kind: "loop",
-			Description: "The running Claude Code process for this session may hold session-scoped schedules (CronCreate, ScheduleWakeup or /loop) that it has not reported yet; stopping ends that process."}}
-	}
-	work := make([]platforms.NativeWork, 0, len(p.schedules))
 	for _, cron := range p.schedules {
 		item := platforms.NativeWork{ID: "cron:" + cron.ID, Kind: "timer", Description: scheduleDescription(cron.Prompt), When: "cron " + cron.Schedule + ", once"}
 		if cron.Recurring {
 			item.Kind, item.When = "schedule", "cron "+cron.Schedule+", recurring"
 		}
 		work = append(work, item)
+	}
+	if len(l.retiringLocked(id)) > 0 {
+		work = append(work, platforms.NativeWork{ID: processWorkID, Kind: "loop",
+			Description: "A stopped Claude Code process for this session has not exited yet and may still run its session-scoped schedules; stopping waits for it to end."})
 	}
 	return work
 }
@@ -144,25 +149,26 @@ func scheduleDescription(prompt string) string {
 }
 
 // stopNativeWork ends the session's child when it runs any of the named
-// work, and returns once the process has exited. Work that already ended,
-// including a child that is gone, is not an error.
+// work, and returns once it and every earlier stopped child of the session
+// have exited. Work that already ended, including a child that is gone, is
+// not an error. A retry after a cancelled wait waits for the same child.
 func (l *live) stopNativeWork(ctx context.Context, id string, ids []string) error {
 	listed := l.nativeWork(id)
 	if !slices.ContainsFunc(listed, func(work platforms.NativeWork) bool { return slices.Contains(ids, work.ID) }) {
 		return nil
 	}
 	l.mu.Lock()
-	p := l.procs[id]
-	if p == nil {
-		l.mu.Unlock()
-		return nil
+	if p := l.procs[id]; p != nil {
+		l.stopLocked(p)
 	}
-	l.stopLocked(p)
+	exiting := l.retiringLocked(id)
 	l.mu.Unlock()
-	select {
-	case <-p.done:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("claude session %s still running its schedules: %w", id, ctx.Err())
+	for _, p := range exiting {
+		select {
+		case <-p.done:
+		case <-ctx.Done():
+			return fmt.Errorf("claude session %s still running its schedules: %w", id, ctx.Err())
+		}
 	}
+	return nil
 }

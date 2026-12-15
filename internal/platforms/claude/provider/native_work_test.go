@@ -1,6 +1,7 @@
 package claudeprovider
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -161,5 +162,76 @@ func TestScheduleDescriptions(t *testing.T) {
 		if got := scheduleDescription(prompt); !strings.Contains(got, want) {
 			t.Errorf("%q = %q", prompt, got)
 		}
+	}
+}
+
+// A stop whose wait is cancelled leaves the child exiting outside the
+// reusable pool. Until it is reaped it is still listed, and a retried stop
+// waits for that same child instead of reading its absence as proof.
+func TestNativeWorkKeepsARetiringChildUntilItExits(t *testing.T) {
+	exit := filepath.Join(t.TempDir(), "exit")
+	fixture := writeFixture(t, `{"direction":"stdin","message":{"type":"user"}}
+{"direction":"stdout","message":{"type":"result","subtype":"success","is_error":false,"result":"done"}}
+{"direction":"wait","message":"`+exit+`"}`)
+	h := startLive(t, fixture, func(o *Options) { o.IdleTimeout = time.Hour })
+	id := h.create(t)
+	if err := h.adapter.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: id, Message: "go"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "turn idle", func() bool { _, _, n := h.events.get(id); return n == 1 })
+	h.live.mu.Lock()
+	p := h.live.procs[id]
+	h.live.mu.Unlock()
+	if p == nil {
+		t.Fatal("no running child")
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := h.live.stopNativeWork(cancelled, id, []string{processWorkID}); err == nil {
+		t.Fatal("cancelled stop reported the child gone")
+	}
+	work, err := h.adapter.NativeWork(t.Context(), id)
+	if err != nil || len(work) != 1 || work[0].ID != processWorkID {
+		t.Fatalf("exiting child = %+v %v", work, err)
+	}
+	stopped := make(chan error, 1)
+	go func() { stopped <- h.adapter.StopNativeWork(t.Context(), id, []string{work[0].ID}) }()
+	select {
+	case err := <-stopped:
+		t.Fatalf("retried stop returned before the child exited: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	if err := os.WriteFile(exit, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-p.done:
+	default:
+		t.Fatal("retried stop returned while the child still ran")
+	}
+	if work, err := h.adapter.NativeWork(t.Context(), id); err != nil || len(work) != 0 {
+		t.Fatalf("after exit = %+v %v", work, err)
+	}
+}
+
+// A replacement child's reported schedules do not hide an earlier child of
+// the session that is still exiting.
+func TestNativeWorkListsAnExitingChildBesideItsReplacement(t *testing.T) {
+	old := &proc{id: "s", done: make(chan struct{})}
+	gone := &proc{id: "s", done: make(chan struct{})}
+	close(gone.done)
+	other := &proc{id: "other", done: make(chan struct{})}
+	cur := &proc{id: "s", done: make(chan struct{}), schedulesKnown: true, schedules: []sessionCron{{ID: "c1", Schedule: "0 * * * *", Prompt: "tick"}}}
+	l := &live{procs: map[string]*proc{"s": cur}, retiring: map[*proc]bool{old: true, gone: true, other: true}}
+	work := l.nativeWork("s")
+	if len(work) != 2 || work[0].ID != "cron:c1" || work[1].ID != processWorkID {
+		t.Fatalf("work = %+v", work)
+	}
+	delete(l.retiring, old)
+	if work := l.nativeWork("s"); len(work) != 1 || work[0].ID != "cron:c1" {
+		t.Fatalf("after exit = %+v", work)
 	}
 }

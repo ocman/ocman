@@ -56,6 +56,7 @@ func (l *live) read(p *proc, stdout io.Reader) {
 		delete(l.procs, p.id)
 	}
 	p.freeSlotLocked()
+	delete(l.retiring, p)
 	l.children--
 	gen := l.accepted[p.id]
 	// Process-owned children survive foreground view resets and cannot be
