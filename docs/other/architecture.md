@@ -1165,7 +1165,7 @@ flowchart TD
   filters context by each action's approved grants, requires host-issued confirmation
   tokens when declared, and returns only typed results. Grant changes serialize with
   dispatch and are checked again before results or artifact bytes are returned. See the
-  [wire contract](https://forgejo.nousefreak.be/dries/ocman/src/branch/main/sdk/protocol/README.md).
+  [wire contract](https://github.com/ocman/ocman/blob/main/sdk/protocol/README.md).
   The remote `PluginOperation` RPC accepts a closed set of host operations, never
   raw stdio messages. Both transports use the same lifecycle and action broker.
   Catalog identities are `(ownerId, description.id)`; nested capabilities and
@@ -1208,7 +1208,7 @@ flowchart TD
    modify files, but its configurable permission rules may allow shell commands
    for research; approval of an exact revision automatically materializes the
    proposed Implementation Issues and dependencies atomically. As defined by
-   [ADR 0008](https://forgejo.nousefreak.be/dries/ocman/src/branch/main/docs/adr/0008-coordinate-factory-work-across-projects.md), an Epic
+   [ADR 0008](https://github.com/ocman/ocman/blob/main/docs/adr/0008-coordinate-factory-work-across-projects.md), an Epic
    owns an admitted local project set, each executable Issue targets one project,
    and each project has an independent shared branch, checkpoint, and Delivery
    lineage. Ready Issues launch configured worktree sessions in their target

@@ -7,9 +7,7 @@ assignees: ''
 ---
 
 <!--
-Development is hosted at https://forgejo.nousefreak.be/dries/ocman.
-Search both this tracker and https://forgejo.nousefreak.be/dries/ocman/issues
-for an existing issue before filing. Link related issues rather than duplicating them.
+Search the existing issues before filing. Link related issues rather than duplicating them.
 Remove sections that do not apply. Redact tokens and private session content.
 -->
 

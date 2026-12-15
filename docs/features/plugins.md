@@ -57,7 +57,7 @@ grant or capability approval and do not enable executable UI.
 For example, a document index can select `journal-text`, while an equipment
 maintenance workspace can embed `assets/wrench.svg`. Authoring examples and the
 64 KiB safe-SVG contract are in the
-[Go SDK guide](https://forgejo.nousefreak.be/dries/ocman/src/branch/main/sdk/plugin/README.md#optional-navigation-icons).
+[Go SDK guide](https://github.com/ocman/ocman/blob/main/sdk/plugin/README.md#optional-navigation-icons).
 
 For supported fields, lists, detail pages, validation hooks and a runnable
 example, see the [plugin contribution guide](../plugin-contributions/).
@@ -123,7 +123,7 @@ flowchart LR
   badge when its owner cannot be reached. Remote badges work for declarative
   plugin links; in-app UI remains hub-local.
 
-See the [Go SDK badge contract](https://forgejo.nousefreak.be/dries/ocman/src/branch/main/sdk/plugin/README.md#navigation-badges)
+See the [Go SDK badge contract](https://github.com/ocman/ocman/blob/main/sdk/plugin/README.md#navigation-badges)
 for the backend API and recorder integration notes.
 
 ### Toast notices
@@ -159,7 +159,7 @@ flowchart LR
   the plugin clears or replaces that notice. Notices from remote owners show
   text only, because their actions would run on the hub.
 
-See the [Go SDK notice contract](https://forgejo.nousefreak.be/dries/ocman/src/branch/main/sdk/plugin/README.md#toast-notices)
+See the [Go SDK notice contract](https://github.com/ocman/ocman/blob/main/sdk/plugin/README.md#toast-notices)
 for the backend API.
 
 ## In-app plugin UI
@@ -167,7 +167,7 @@ for the backend API.
 `page.v1` and `pane.v1` are the declarative tier: the plugin returns typed data
 and ocman renders it, on every owner, without plugin JavaScript. When a plugin
 needs its own workflow, it can instead ship in-app UI with `ui.v1`. See
-[ADR 0009](https://forgejo.nousefreak.be/dries/ocman/src/branch/main/docs/adr/0009-let-plugins-ship-in-app-react-ui.md)
+[ADR 0009](https://github.com/ocman/ocman/blob/main/docs/adr/0009-let-plugins-ship-in-app-react-ui.md)
 for the decision and its trade-offs.
 
 A UI plugin declares the `ui` capability, requests the `ui.app` grant and
@@ -216,7 +216,7 @@ For example, one session can index supplied documentation or inspect dependency
 manifests and return several results. This separate grant does not give ordinary
 tool-disabled workspace sessions filesystem access. Plugins remain responsible
 for preparing and retaining their source; see the
-[SDK protocol](https://forgejo.nousefreak.be/dries/ocman/src/branch/main/sdk/protocol/README.md#read-only-prepared-source-minor-4).
+[SDK protocol](https://github.com/ocman/ocman/blob/main/sdk/protocol/README.md#read-only-prepared-source-minor-4).
 
 **Plugins are trusted native code, including during discovery.** Rescanning runs
 each candidate's `describe` command before you enable it. Only install code you
@@ -346,7 +346,7 @@ then kills and reaps the process group. Frames are limited to 1 MiB, general cal
 output to 8 MiB, and chunk/event queues are bounded. Invalid framing, stream
 ordering, or slow-consumer overflow terminates the process.
 
-The [wire contract](https://forgejo.nousefreak.be/dries/ocman/src/branch/main/sdk/protocol/README.md)
+The [wire contract](https://github.com/ocman/ocman/blob/main/sdk/protocol/README.md)
 defines exact frames, validation rules, error categories, and HTTP endpoints.
 
 ## Authoring action.v1
@@ -561,7 +561,7 @@ address on your behalf — the value only shapes the links it writes.
 
 ## Authoring session.v1
 
-With [session 1.9](https://forgejo.nousefreak.be/dries/ocman/src/branch/main/sdk/protocol/README.md#plugin-owned-child-runs-minor-9), a plugin can attach a delegated private workspace run beneath its own coordinator. The host checks the parent run receipt and requires the same platform connection and workspace directory. A child uses its own explicitly restricted tools and never inherits the parent's permissions.
+With [session 1.9](https://github.com/ocman/ocman/blob/main/sdk/protocol/README.md#plugin-owned-child-runs-minor-9), a plugin can attach a delegated private workspace run beneath its own coordinator. The host checks the parent run receipt and requires the same platform connection and workspace directory. A child uses its own explicitly restricted tools and never inherits the parent's permissions.
 
 ### Streaming integration for `ocman-plugin-im`
 
@@ -571,7 +571,7 @@ on each `SessionRunParams` or `SessionSendParams` that should receive previews.
 Without that flag the turn is completed-only, even on session 1.8. Continue to
 support `completed` on its own. It is the only delivery on older hosts and
 may be the first event after a reconnect. The
-[wire contract](https://forgejo.nousefreak.be/dries/ocman/src/branch/main/sdk/protocol/README.md#assistant-previews-minor-8)
+[wire contract](https://github.com/ocman/ocman/blob/main/sdk/protocol/README.md#assistant-previews-minor-8)
 defines preview limits and identity.
 
 Keep the session-to-thread mapping in the connector. Route previews by
@@ -677,7 +677,7 @@ that blocks only its own session. Ocman sends only the newest assistant message'
 text parts concatenated verbatim, without intermediate progress, reasoning parts,
 tool output or permission text. Conversation's 64 KiB cap and sanitization do not
 apply. The complete encoded call must fit the
-[protocol's 1 MiB frame limit](https://forgejo.nousefreak.be/dries/ocman/src/branch/main/sdk/protocol/README.md#framing-and-messages),
+[protocol's 1 MiB frame limit](https://github.com/ocman/ocman/blob/main/sdk/protocol/README.md#framing-and-messages),
 including JSON escaping and metadata. Invalid or oversized results fail delivery
 with `invalid_argument`, retaining the full outbox payload for normal retries
 and dead-letter handling rather than truncating it. Permission prompts stay in ocman.
@@ -797,7 +797,7 @@ uncertain action replay.
 
 ## Development workflow
 
-Use the optional [Go SDK](https://forgejo.nousefreak.be/dries/ocman/src/branch/main/sdk/plugin/README.md)
+Use the optional [Go SDK](https://github.com/ocman/ocman/blob/main/sdk/plugin/README.md)
 at `github.com/ocman/ocman/sdk/plugin`, or implement the NDJSON contract in
 another language. The SDK is a separate, dependency-free Go module; add it with
 `go get github.com/ocman/ocman/sdk@latest`. It is versioned with `sdk/vX.Y.Z`
@@ -807,7 +807,7 @@ event source, `plugin.ConversationHandler` plus `plugin.NewConversationMessage`
 cover both conversation directions, and `plugin.SessionHandler` plus
 `plugin.NewSessionRun` cover both session directions. Plugins with settings read fd 3 before calling
 `Run` in serve mode. The deterministic
-[fixture](https://forgejo.nousefreak.be/dries/ocman/src/branch/main/sdk/examples/ocman-plugin-fixture/main.go)
+[fixture](https://github.com/ocman/ocman/blob/main/sdk/examples/ocman-plugin-fixture/main.go)
 demonstrates both modes, actions, cancellation, and safe failures.
 
 From the ocman checkout, run:

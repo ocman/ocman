@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ocman installer + service manager.
 #
-#   curl -fsSL https://forgejo.nousefreak.be/dries/ocman/raw/branch/main/install.sh | bash -s -- install
+#   curl -fsSL https://raw.githubusercontent.com/ocman/ocman/main/install.sh | bash -s -- install
 #
 # After install the same script lives at ~/.local/bin/ocman-ctl:
 #   ocman-ctl start|stop|restart|status|logs|update|uninstall|doctor
@@ -10,7 +10,7 @@
 # systemd unit — add one when surviving a reboot actually matters.
 set -euo pipefail
 
-REPO="${OCMAN_REPO:-https://forgejo.nousefreak.be/dries/ocman.git}"
+REPO="${OCMAN_REPO:-https://github.com/ocman/ocman.git}"
 SELECTION="${OCMAN_VERSION:-}"
 PREFIX="${OCMAN_PREFIX:-$HOME/.local}"
 SRC="${OCMAN_SRC:-$PREFIX/share/ocman/src}"
@@ -23,7 +23,7 @@ ADDR="${OCMAN_ADDR:-127.0.0.1:8228}"
 API="https://api.github.com/repos/ocman/ocman/releases"
 DOWNLOAD="https://github.com/ocman/ocman/releases/download"
 VERSION_FILE="$PREFIX/share/ocman/install-version"
-SCRIPT_URL="https://forgejo.nousefreak.be/dries/ocman/raw/branch/main/install.sh"
+SCRIPT_URL="https://raw.githubusercontent.com/ocman/ocman/main/install.sh"
 NO_START=0
 SOURCE_ONLY=0
 

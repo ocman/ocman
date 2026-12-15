@@ -11,7 +11,7 @@ from the app's Messages tab without mentioning it.
 ## Create the Slack app
 
 Create an app **from a manifest** and paste
-[`examples/ocman-plugin-slack/slack-app-manifest.yaml`](https://forgejo.nousefreak.be/dries/ocman/src/branch/main/examples/ocman-plugin-slack/slack-app-manifest.yaml).
+[`examples/ocman-plugin-slack/slack-app-manifest.yaml`](https://github.com/ocman/ocman/blob/main/examples/ocman-plugin-slack/slack-app-manifest.yaml).
 The manifest is the configuration blueprint and enables:
 
 - Socket Mode.

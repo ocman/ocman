@@ -11,7 +11,7 @@ that serves `sessions`, `inbox` and the other built-in tools. This is the
 session the plugin starts.
 
 The decision record is
-[ADR 0012](https://forgejo.nousefreak.be/dries/ocman/src/branch/main/docs/adr/0012-expose-plugin-operations-as-mcp-tools.md). This page is
+[ADR 0012](https://github.com/ocman/ocman/blob/main/docs/adr/0012-expose-plugin-operations-as-mcp-tools.md). This page is
 the author contract. Hosts and plugins built against `tool` 1.0 must keep
 working together for every later 1.x minor.
 

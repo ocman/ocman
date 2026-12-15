@@ -76,13 +76,13 @@ is unavailable or your architecture has no prebuilt binary.
 
 ```sh
 # Latest stable, the default
-curl -fsSL https://forgejo.nousefreak.be/dries/ocman/raw/branch/main/install.sh | bash -s -- install
+curl -fsSL https://raw.githubusercontent.com/ocman/ocman/main/install.sh | bash -s -- install
 
 # Latest nightly
-curl -fsSL https://forgejo.nousefreak.be/dries/ocman/raw/branch/main/install.sh | bash -s -- install nightly
+curl -fsSL https://raw.githubusercontent.com/ocman/ocman/main/install.sh | bash -s -- install nightly
 
 # Exact version, with or without the v prefix
-curl -fsSL https://forgejo.nousefreak.be/dries/ocman/raw/branch/main/install.sh | bash -s -- install v0.274.0
+curl -fsSL https://raw.githubusercontent.com/ocman/ocman/main/install.sh | bash -s -- install v0.274.0
 ```
 
 To inspect the script before executing it, download it to a file and run
@@ -169,7 +169,7 @@ Keep path overrides consistent when invoking `ocman-ctl` later.
 | `OCMAN_PREFIX` | `~/.local` | Install prefix |
 | `OCMAN_BIN` | `$OCMAN_PREFIX/bin/ocman` | Binary destination |
 | `OCMAN_SRC` | `$OCMAN_PREFIX/share/ocman/src` | Dedicated source checkout |
-| `OCMAN_REPO` | `https://forgejo.nousefreak.be/dries/ocman.git` | Source repository, not binary downloads |
+| `OCMAN_REPO` | `https://github.com/ocman/ocman.git` | Source repository, not binary downloads |
 | `OCMAN_RUN` | `${XDG_STATE_HOME:-~/.local/state}/ocman` | PID file and logs |
 | `OCMAN_ADDR` | `127.0.0.1:8228` | Background server address |
 

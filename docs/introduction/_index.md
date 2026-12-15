@@ -64,7 +64,7 @@ On an Apple Silicon Mac, install the desktop app instead with
 Or use the shell installer:
 
 ```sh
-curl -fsSL https://forgejo.nousefreak.be/dries/ocman/raw/branch/main/install.sh | bash -s -- install
+curl -fsSL https://raw.githubusercontent.com/ocman/ocman/main/install.sh | bash -s -- install
 # Open http://localhost:8228
 ```
 

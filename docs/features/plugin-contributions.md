@@ -367,17 +367,17 @@ Use temporary private directories or databases, never live plugin data. The
 workspace example's tests show this pattern.
 
 For SDK lifecycle and action grant checks, see the
-[SDK conformance guide](https://forgejo.nousefreak.be/dries/ocman/src/branch/main/sdk/plugin/README.md#conformance-tests-for-external-plugins).
+[SDK conformance guide](https://github.com/ocman/ocman/blob/main/sdk/plugin/README.md#conformance-tests-for-external-plugins).
 For exact framing and capability rules, see the
-[wire contract](https://forgejo.nousefreak.be/dries/ocman/src/branch/main/sdk/protocol/README.md).
+[wire contract](https://github.com/ocman/ocman/blob/main/sdk/protocol/README.md).
 
 ## In-app UI with ui.v1
 
 Use in-app UI when the declarative tier cannot express a workflow. Every new
 visual would otherwise need a host change and a protocol minor. The trade-offs,
 security model and loading mechanism are recorded in
-[ADR 0009](https://forgejo.nousefreak.be/dries/ocman/src/branch/main/docs/adr/0009-let-plugins-ship-in-app-react-ui.md).
-The bundled [catalog example](https://forgejo.nousefreak.be/dries/ocman/src/branch/main/examples/ocman-plugin-catalog)
+[ADR 0009](https://github.com/ocman/ocman/blob/main/docs/adr/0009-let-plugins-ship-in-app-react-ui.md).
+The bundled [catalog example](https://github.com/ocman/ocman/tree/main/examples/ocman-plugin-catalog)
 is a complete plugin.
 
 ### Declare it

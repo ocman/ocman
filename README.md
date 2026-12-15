@@ -1,6 +1,5 @@
 # ocman
 
-[![CI](https://forgejo.nousefreak.be/dries/ocman/actions/workflows/ci.yml/badge.svg)](https://forgejo.nousefreak.be/dries/ocman/actions?workflow=ci.yml)
 [![Release](https://github.com/ocman/ocman/actions/workflows/release.yml/badge.svg)](https://github.com/ocman/ocman/actions/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -43,7 +42,7 @@ See [Installation](docs/introduction/installation.md#homebrew) for channel switc
 ### Shell installer
 
 ```sh
-curl -fsSL https://forgejo.nousefreak.be/dries/ocman/raw/branch/main/install.sh | bash -s -- install
+curl -fsSL https://raw.githubusercontent.com/ocman/ocman/main/install.sh | bash -s -- install
 # Open http://localhost:8228
 ```
 
