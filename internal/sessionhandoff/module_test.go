@@ -3,6 +3,7 @@ package sessionhandoff
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -331,5 +332,110 @@ func TestMergeReadsRetainedHistoryAndFailsUnreadableSegments(t *testing.T) {
 		if err != nil || fmt.Sprint(got) != want || total != 4 {
 			t.Fatalf("offset %d: %q total %d %v", offset, got, total, err)
 		}
+	}
+}
+
+// Switch refusals leave the conversation where it was.
+func TestSwitchRefusals(t *testing.T) {
+	const root = "ocm_00000000-0000-4000-8000-000000000001"
+	const child = "ocm_00000000-0000-4000-8000-000000000002"
+	for _, tc := range []struct {
+		name   string
+		target string
+		setup  func(m *Module, source, dest *historyFake)
+		want   int
+	}{
+		{"unknown platform", "missing", nil, http.StatusServiceUnavailable},
+		{"same platform", "codex", nil, http.StatusOK},
+		{"unreadable conversation", "future", func(m *Module, _, _ *historyFake) {
+			m.Lookup = func(id platforms.ID) (platforms.Platform, bool) {
+				if id == "codex" {
+					return brokenFake{&platformtest.Fake{Caps: platforms.Capabilities{Composer: true}}}, true
+				}
+				return &historyFake{Fake: &platformtest.Fake{Caps: platforms.Capabilities{Composer: true}}}, true
+			}
+		}, http.StatusServiceUnavailable},
+		{"creation answered itself", "future", func(m *Module, _, _ *historyFake) {
+			m.Create = func(http.ResponseWriter, *http.Request, string, platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
+				return nil, nil
+			}
+		}, http.StatusOK},
+		{"destination reuses the conversation ID", "future", func(m *Module, _, _ *historyFake) {
+			m.Create = func(http.ResponseWriter, *http.Request, string, platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
+				return &platforms.CreateSessionResponse{ID: root}, nil
+			}
+		}, http.StatusConflict},
+		{"links not moved", "future", func(m *Module, _, _ *historyFake) {
+			m.Switched = func(context.Context, string, string, []string) error { return fmt.Errorf("boom") }
+		}, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, err := state.Open(statetest.Path(t), Schema)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			source := &historyFake{Fake: &platformtest.Fake{Caps: platforms.Capabilities{Composer: true}}, texts: []string{"hello"}}
+			dest := &historyFake{Fake: &platformtest.Fake{Caps: platforms.Capabilities{Composer: true}}}
+			adapters := map[platforms.ID]platforms.Platform{"codex": source, "future": dest}
+			m := &Module{Deps: Deps{Store: store, Lookup: func(id platforms.ID) (platforms.Platform, bool) { p, ok := adapters[id]; return p, ok },
+				Queued: func(context.Context, string, string) (bool, error) { return false, nil },
+				Create: func(http.ResponseWriter, *http.Request, string, platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
+					return &platforms.CreateSessionResponse{ID: child}, nil
+				}}}
+			if tc.setup != nil {
+				tc.setup(m, source, dest)
+			}
+			r := httptest.NewRequest(http.MethodPost, "/?platform=codex", strings.NewReader(`{"platform":"`+tc.target+`"}`))
+			r.SetPathValue("id", root)
+			w := httptest.NewRecorder()
+			m.switchPlatform(w, r)
+			if w.Code != tc.want {
+				t.Fatalf("%d %s", w.Code, w.Body.String())
+			}
+			a, _ := m.Active(t.Context(), root)
+			if switched := a.Root != ""; switched != (tc.name == "links not moved") {
+				t.Fatalf("switched = %v", switched)
+			}
+		})
+	}
+}
+
+type shortFake struct{ *platformtest.Fake }
+
+func (shortFake) Session(_ context.Context, id string, _, _ int) (*platforms.SessionDetail, error) {
+	return &platforms.SessionDetail{Session: &db.Session{ID: id}, TotalMessages: 5}, nil
+}
+
+// A shrunken earlier segment keeps the current turns readable on the first page
+// and marks where retrying starts; older pages and cancelled reads fail.
+func TestMergeShortEarlierSegment(t *testing.T) {
+	const root = "ocm_00000000-0000-4000-8000-000000000001"
+	const live = "ocm_00000000-0000-4000-8000-000000000002"
+	store, err := state.Open(statetest.Path(t), Schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	current := &historyFake{texts: []string{"now"}}
+	adapters := map[platforms.ID]platforms.Platform{"short": shortFake{&platformtest.Fake{}}, "live": current}
+	m := &Module{Deps: Deps{Store: store, Lookup: func(id platforms.ID) (platforms.Platform, bool) { p, ok := adapters[id]; return p, ok }}}
+	if err := m.commit(t.Context(), Segment{Root: root, Binding: root, Platform: "short"}, Segment{Binding: live, Platform: "live"}, 3); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := m.Active(t.Context(), root)
+	d, _ := current.Session(t.Context(), live, 10, 0)
+	if err := m.Merge(t.Context(), a, d, 10, 0, -1); err != nil || d.HistoryRetryOffset == nil || *d.HistoryRetryOffset != 1 || len(d.Messages) != 1 || d.TotalMessages != 4 {
+		t.Fatalf("first page: %v %+v", err, d)
+	}
+	d, _ = current.Session(t.Context(), live, 1, 1)
+	if err := m.Merge(t.Context(), a, d, 1, 1, -1); err == nil {
+		t.Fatal("older page served a short segment")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	d, _ = current.Session(t.Context(), live, 10, 0)
+	if err := m.Merge(ctx, a, d, 10, 0, -1); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled read: %v", err)
 	}
 }

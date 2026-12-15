@@ -476,3 +476,40 @@ func TestPRTargetNamesTheConversation(t *testing.T) {
 		}
 	}
 }
+
+func TestConversationStateRefusals(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	root, binding := "ocm_00000000-0000-4000-8000-000000000001", "ocm_00000000-0000-4000-8000-000000000002"
+	reg.Register(&fakePlatform{PlatformID: "old", SessionList: []db.Session{{ID: root}}})
+	reg.Register(&fakePlatform{PlatformID: "test", SessionList: []db.Session{{ID: binding}}})
+	if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'old',0,1),(?,1,?,'test',0,NULL)`, root, root, root, binding); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	s.snoozeModule().Routes(moduleRouter{s: s, mux: mux})
+	until := time.Now().Add(time.Hour).UnixMilli()
+	for _, tc := range []struct {
+		name, body string
+		handler    http.HandlerFunc
+		want       int
+	}{
+		{"snooze names an execution", fmt.Sprintf(`{"platform":"test","sessionId":%q,"until":%d}`, binding, until), mux.ServeHTTP, http.StatusNotFound},
+		{"pin from a disconnected machine", `{"platform":"r-gone:test","sessionId":"` + root + `","pinned":true}`, s.handlePinSession, http.StatusServiceUnavailable},
+	} {
+		w := httptest.NewRecorder()
+		tc.handler(w, httptest.NewRequest(http.MethodPost, "/api/session/snooze", strings.NewReader(tc.body)))
+		if w.Code != tc.want {
+			t.Errorf("%s: %d %s", tc.name, w.Code, w.Body.String())
+		}
+	}
+	reg.Register(&fakePlatform{PlatformID: "r-box:test"})
+	if err := s.checkConversationOwner("r-box:test", "test"); !errors.Is(err, platforms.ErrNotFound) {
+		t.Errorf("other machine admitted: %v", err)
+	}
+	// Without stored history an earlier segment cannot be read from it.
+	if _, err := s.retainedSegment(t.Context(), "old", root, 1, 0); !errors.Is(err, platforms.ErrHistoryUnavailable) {
+		t.Errorf("retained read without history: %v", err)
+	}
+	// Snooze events that are not JSON pass through untouched.
+	s.broadcastSnooze("ocman.session.changed", []byte("not json"))
+}
