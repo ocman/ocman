@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -188,31 +187,19 @@ func (m *Module) Merge(ctx context.Context, a Segment, d *platforms.SessionDetai
 			continue
 		}
 		n := min(count-skip, left)
-		var page *platforms.SessionDetail
-		if read != nil {
-			page, err = m.segmentPage(ctx, a, s, read, activeCount, n, skip)
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			if err != nil {
-				// Preserve the full segment width. On initial load show the
-				// contiguous recent messages; older-page retries start at the
-				// same offset, without counting a fabricated message.
-				if offset != 0 || len(d.Messages) == 0 || errors.Is(err, platforms.ErrHistorySyncing) {
-					return err
-				}
-				left = 0
-				continue
-			}
-		}
 		if read == nil {
 			id := fmt.Sprintf("segment%d_gap", s.Seq)
 			text, _ := json.Marshal(map[string]string{"type": "text", "text": "Earlier history unavailable. Reconnect or enable " + s.Platform + " to view this segment."})
 			d.Messages = append([]db.Message{{ID: id, Data: json.RawMessage(`{"role":"assistant"}`)}}, d.Messages...)
 			d.Parts = append([]db.Part{{ID: id, MessageID: id, Data: text}}, d.Parts...)
 			left--
-			skip = 0
 			continue
+		}
+		// Segments share the conversation's machine, so a failed read fails
+		// the page like the active segment would. A gap would shift offsets.
+		page, err := m.segmentPage(ctx, a, s, read, activeCount, n, skip)
+		if err != nil {
+			return err
 		}
 		// Native message IDs need only be unique within one execution.
 		markDelivery(page, s, n+skip == count)

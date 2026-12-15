@@ -250,8 +250,10 @@ func (brokenFake) Session(context.Context, string, int, int) (*platforms.Session
 }
 
 // Earlier segments are retained history: a disabled local platform still reads
-// from the store, and transient errors do not advance the browser offset.
-func TestMergeReadsRetainedHistoryAndRetriesFailures(t *testing.T) {
+// from the store. Every segment lives on the conversation's machine, so a
+// failed read fails the page like the active segment would; a counted gap
+// would shift every later page offset.
+func TestMergeReadsRetainedHistoryAndFailsUnreadableSegments(t *testing.T) {
 	const root = "ocm_00000000-0000-4000-8000-000000000001"
 	const broken = "ocm_00000000-0000-4000-8000-000000000002"
 	const live = "ocm_00000000-0000-4000-8000-000000000003"
@@ -262,7 +264,8 @@ func TestMergeReadsRetainedHistoryAndRetriesFailures(t *testing.T) {
 	}
 	defer store.Close()
 	current := &historyFake{texts: []string{"now"}}
-	adapters := map[platforms.ID]platforms.Platform{"broken": brokenFake{&platformtest.Fake{}}, "live": current}
+	middle := &historyFake{texts: []string{"middle"}}
+	adapters := map[platforms.ID]platforms.Platform{"broken": middle, "live": current}
 	retained := &historyFake{texts: []string{"first", "second"}}
 	m := &Module{Deps: Deps{Store: store, Lookup: func(id platforms.ID) (platforms.Platform, bool) { p, ok := adapters[id]; return p, ok },
 		Retained: func(ctx context.Context, platform, id string, limit, offset int) (*platforms.SessionDetail, error) {
@@ -275,33 +278,37 @@ func TestMergeReadsRetainedHistoryAndRetriesFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, _ := m.Active(ctx, root)
-	if err := m.commit(ctx, a, Segment{Binding: live, Platform: "live"}, 3); err != nil {
+	if err := m.commit(ctx, a, Segment{Binding: live, Platform: "live"}, 1); err != nil {
 		t.Fatal(err)
 	}
 	a, _ = m.Active(ctx, root)
-	failedPage, _ := current.Session(ctx, live, 1, 1)
-	if err := m.Merge(ctx, a, failedPage, 1, 1, -1); err == nil {
-		t.Error("failed history read advanced a counted offset")
+	page := func(limit, offset int) ([]string, int, error) {
+		d, _ := current.Session(ctx, live, limit, offset)
+		err := m.Merge(ctx, a, d, limit, offset, -1)
+		var got []string
+		for _, p := range d.Parts {
+			var part struct{ Text string }
+			_ = json.Unmarshal(p.Data, &part)
+			got = append(got, part.Text)
+		}
+		return got, d.TotalMessages, err
 	}
-	d, _ := current.Session(ctx, live, 10, 0)
-	if err := m.Merge(ctx, a, d, 10, 0, -1); err != nil {
-		t.Fatal(err)
+	got, total, err := page(10, 0)
+	if err != nil || fmt.Sprint(got) != "[first second middle now]" || total != 4 {
+		t.Fatalf("merged %q total %d %v", got, total, err)
 	}
-	if len(d.Messages) != 1 || d.TotalMessages != 6 {
-		t.Fatalf("initial page %d of %d", len(d.Messages), d.TotalMessages)
-	}
-	adapters["broken"] = &historyFake{texts: []string{"third", "fourth", "fifth"}}
-	d, _ = current.Session(ctx, live, 10, 1)
-	if err := m.Merge(ctx, a, d, 10, 1, -1); err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for _, p := range d.Parts {
-		var part struct{ Text string }
-		_ = json.Unmarshal(p.Data, &part)
-		got = append(got, part.Text)
-	}
-	if strings.Join(got, ",") != "first,second,third,fourth,fifth" || d.TotalMessages != 6 {
-		t.Fatalf("merged %q total %d", got, d.TotalMessages)
+	adapters["broken"] = brokenFake{&platformtest.Fake{}}
+	// Pages that skip the unreadable segment keep their offsets.
+	for offset, want := range []string{"[now]", "", "[second]", "[first]"} {
+		got, total, err := page(1, offset)
+		if want == "" {
+			if err == nil {
+				t.Fatalf("offset %d: unreadable segment served %q", offset, got)
+			}
+			continue
+		}
+		if err != nil || fmt.Sprint(got) != want || total != 4 {
+			t.Fatalf("offset %d: %q total %d %v", offset, got, total, err)
+		}
 	}
 }
