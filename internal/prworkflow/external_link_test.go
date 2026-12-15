@@ -100,7 +100,7 @@ func TestExternalLinkFailures(t *testing.T) {
 
 func TestExternalLinkValidationAndMissingOwner(t *testing.T) {
 	x := newFixture(t)
-	target := Target{"opencode", "s1", "/not-a-checkout", "local"}
+	target := Target{"opencode", "s1", "/not-a-checkout", "local", ""}
 	if _, err := x.m.externalLink(t.Context(), target, changeRequest{Host: "github.com", Repo: "invalid"}); err == nil {
 		t.Fatal("invalid repository accepted")
 	}

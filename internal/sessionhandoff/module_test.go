@@ -2,6 +2,7 @@ package sessionhandoff
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -91,9 +92,10 @@ func TestSwitchRoundTrip(t *testing.T) {
 		t.Fatal("failed switch published")
 	}
 	var moved []string
-	m.Switched = func(_ context.Context, r, p string, bindings []string) error {
-		moved = append(moved, fmt.Sprint(r, p, slices.Contains(bindings, root), slices.Contains(bindings, child)))
-		return nil
+	m.Switched = func(_ context.Context, _ *sql.Tx, r, p string, bindings []string) (func(), error) {
+		return func() {
+			moved = append(moved, fmt.Sprint(r, p, slices.Contains(bindings, root), slices.Contains(bindings, child)))
+		}, nil
 	}
 	fail = false
 	change("future", 200)
@@ -359,8 +361,10 @@ func TestSwitchRefusals(t *testing.T) {
 			}
 		}, http.StatusConflict},
 		{"links not moved", "future", func(m *Module, _, _ *historyFake) {
-			m.Switched = func(context.Context, string, string, []string) error { return fmt.Errorf("boom") }
-		}, http.StatusOK},
+			m.Switched = func(context.Context, *sql.Tx, string, string, []string) (func(), error) {
+				return nil, fmt.Errorf("boom")
+			}
+		}, http.StatusInternalServerError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store, err := state.Open(statetest.Path(t), Schema)
@@ -383,9 +387,8 @@ func TestSwitchRefusals(t *testing.T) {
 			if w.Code != tc.want {
 				t.Fatalf("%d %s", w.Code, w.Body.String())
 			}
-			a, _ := m.Active(t.Context(), root)
-			if switched := a.Root != ""; switched != (tc.name == "links not moved") {
-				t.Fatalf("switched = %v", switched)
+			if a, _ := m.Active(t.Context(), root); a.Root != "" {
+				t.Fatal("refused switch committed")
 			}
 		})
 	}

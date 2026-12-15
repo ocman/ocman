@@ -25,11 +25,20 @@ func ownerWatchEventFixture(t *testing.T) (*Server, *Server, context.Context) {
 	if _, err := owner.stateDB.SQL().ExecContext(t.Context(), `INSERT INTO session_pull_request VALUES(?,?,?,?,?,?)`, "fake", "s1", "github.com", "team/repo", 42, string(payload)); err != nil {
 		t.Fatal(err)
 	}
-	rpc := remote.NewServer(owner.registry, owner.router().Local(), "machine", "test").UseSessionChanges(owner.StreamRemoteSessionChanges)
-	rpc.UsePullRequests(func(ctx context.Context, platform string, req platforms.PullRequestRequest) platforms.PullRequestResponse {
+	return owner, hub, connectPROwner(t, owner, hub, "r-machine:fake", func(req platforms.PullRequestRequest) bool {
 		// The sidebar's initial snapshot also invalidates s1. Disable that
 		// independent path so these tests only observe the owner event stream.
-		if req.Operation == "sidebar-links" {
+		return req.Operation != "sidebar-links"
+	})
+}
+
+// connectPROwner connects hub to owner over real remote RPC and waits until
+// the hub registers published. allow filters the PR operations owner serves.
+func connectPROwner(t *testing.T, owner, hub *Server, published platforms.ID, allow func(platforms.PullRequestRequest) bool) context.Context {
+	t.Helper()
+	rpc := remote.NewServer(owner.registry, owner.router().Local(), "machine", "test").UseSessionChanges(owner.StreamRemoteSessionChanges)
+	rpc.UsePullRequests(func(ctx context.Context, platform string, req platforms.PullRequestRequest) platforms.PullRequestResponse {
+		if !allow(req) {
 			return platforms.PullRequestResponse{Status: http.StatusBadRequest}
 		}
 		return owner.RemotePullRequestOperation(ctx, platform, req)
@@ -48,7 +57,7 @@ func ownerWatchEventFixture(t *testing.T) (*Server, *Server, context.Context) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	t.Cleanup(cancel)
 	for {
-		if _, ok := hub.registry.Get("r-machine:fake"); ok && owner.broadcastHub.subscriberCount() > 0 {
+		if _, ok := hub.registry.Get(published); ok && owner.broadcastHub.subscriberCount() > 0 {
 			break
 		}
 		select {
@@ -57,7 +66,7 @@ func ownerWatchEventFixture(t *testing.T) (*Server, *Server, context.Context) {
 		case <-time.After(time.Millisecond):
 		}
 	}
-	return owner, hub, ctx
+	return ctx
 }
 
 func assertOwnerWatchHubEvent(t *testing.T, ctx context.Context, sub *broadcastSub) {

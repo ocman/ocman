@@ -53,7 +53,7 @@ func (m *Module) merge(w http.ResponseWriter, r *http.Request, l Link, expectedH
 	l.PR = pr
 	l.PR.Status = "merged"
 	l.Watching, l.BackgroundTask, l.Pending, l.LastError = false, false, "", ""
-	if err := m.put(ctx, l); err != nil {
+	if err := m.update(ctx, l); err != nil {
 		http.Error(w, "PR merged, but its linked status could not be saved. Refresh the linked PRs.", http.StatusInternalServerError)
 		return
 	}

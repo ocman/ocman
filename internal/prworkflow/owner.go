@@ -77,7 +77,7 @@ func (m *Module) forward(w http.ResponseWriter, r *http.Request, t Target, opera
 		// watches on the owner and only falls back to the hub for metadata.
 		query.Set("snapshot", "true")
 	}
-	response, err := owner.PullRequestOperation(r.Context(), platforms.PullRequestRequest{Operation: operation, SessionID: t.SessionID, Query: query, Body: body})
+	response, err := owner.PullRequestOperation(r.Context(), platforms.PullRequestRequest{Operation: operation, SessionID: t.ownerSession(), Query: query, Body: body})
 	if err != nil {
 		http.Error(w, "PR workflow owner unavailable", http.StatusServiceUnavailable)
 		return true
@@ -86,7 +86,7 @@ func (m *Module) forward(w http.ResponseWriter, r *http.Request, t Target, opera
 		m.d.Changed(t.Platform, t.SessionID)
 	}
 	// Wire results use owner-local identity; REST callers keep the compound
-	// identity they used to select this session.
+	// platform and the public conversation ID they used to select this session.
 	if response.Status == http.StatusOK {
 		switch operation {
 		case "list":
@@ -96,7 +96,7 @@ func (m *Module) forward(w http.ResponseWriter, r *http.Request, t Target, opera
 				return true
 			}
 			for i := range result.PullRequests {
-				result.PullRequests[i].Platform, result.PullRequests[i].RemoteID = t.Platform, t.RemoteID
+				result.PullRequests[i].Platform, result.PullRequests[i].SessionID, result.PullRequests[i].RemoteID = t.Platform, t.SessionID, t.RemoteID
 			}
 			if readMetadata {
 				ctx := forgehttp.WithFreshReads(prMetadataContext(r.Context(), query, refresh))
@@ -108,7 +108,7 @@ func (m *Module) forward(w http.ResponseWriter, r *http.Request, t Target, opera
 		case "change":
 			var link Link
 			if json.Unmarshal(response.Body, &link) == nil {
-				link.Platform, link.RemoteID = t.Platform, t.RemoteID
+				link.Platform, link.SessionID, link.RemoteID = t.Platform, t.SessionID, t.RemoteID
 				response.Body, _ = json.Marshal(link)
 			}
 		}
@@ -133,7 +133,7 @@ func (m *Module) migrate(ctx context.Context, t Target, owner platforms.PullRequ
 		if err != nil {
 			return err
 		}
-		response, err := owner.PullRequestOperation(ctx, platforms.PullRequestRequest{Operation: "import", SessionID: t.SessionID, Body: body})
+		response, err := owner.PullRequestOperation(ctx, platforms.PullRequestRequest{Operation: "import", SessionID: t.ownerSession(), Body: body})
 		if err = responseError(response, err); err != nil {
 			return err
 		}

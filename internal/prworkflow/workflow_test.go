@@ -92,7 +92,7 @@ func newFixture(t *testing.T) *fixture {
 			http.Error(w, "no owner", http.StatusServiceUnavailable)
 			return Target{}, false
 		}
-		return Target{"r-box:opencode", id, "/repo", "box"}, true
+		return Target{"r-box:opencode", id, "/repo", "box", ""}, true
 	}, Owner: func(context.Context, Target) (hostsvc.Host, error) { return fakeHost{}, x.ownerErr }, ResolveForge: func(forge.Remote) (forge.Forge, bool) { return x.f, true }, Ready: func(context.Context, Target) bool { return x.ready }, Enqueue: func(_ context.Context, platform string, req platforms.SendMessageRequest) error {
 		if platform != "r-box:opencode" {
 			t.Error("wrong platform")

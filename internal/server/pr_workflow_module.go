@@ -112,7 +112,9 @@ func (s *Server) prTarget(w http.ResponseWriter, r *http.Request, id string) (pr
 	}
 	t := prworkflow.Target{Platform: string(key), SessionID: id, Directory: detail.Session.Directory, RemoteID: owner}
 	if a.Root != "" {
-		t.SessionID = a.Root
+		// Storage and watches use the public ID; a remote owner knows only
+		// the active execution.
+		t.SessionID, t.Execution = a.Root, a.Binding
 	}
 	if _, err := s.prOwner(r.Context(), t); err != nil {
 		http.Error(w, "Session owner disconnected", http.StatusServiceUnavailable)

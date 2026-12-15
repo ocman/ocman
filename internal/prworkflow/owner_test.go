@@ -42,7 +42,7 @@ func (b *workflowBridge) PullRequestOperation(ctx context.Context, req platforms
 func ownerFixture(t *testing.T) *fixture {
 	x := newFixture(t)
 	x.m.d.Target = func(_ http.ResponseWriter, _ *http.Request, id string) (Target, bool) {
-		return Target{"opencode", id, "/repo", "local"}, true
+		return Target{"opencode", id, "/repo", "local", ""}, true
 	}
 	x.m.d.Enqueue = func(_ context.Context, platform string, req platforms.SendMessageRequest) error {
 		if platform != "opencode" {
@@ -319,7 +319,7 @@ func TestOwnerOperationValidationAndCounts(t *testing.T) {
 			t.Fatalf("%s returned %+v", req.Operation, got)
 		}
 	}
-	if err := owner.m.LinkCreated(t.Context(), Target{"opencode", "s1", "/repo", "local"}, "origin", 42); err != nil {
+	if err := owner.m.LinkCreated(t.Context(), Target{"opencode", "s1", "/repo", "local", ""}, "origin", 42); err != nil {
 		t.Fatal(err)
 	}
 	l := ownerLink(t, owner)
@@ -339,7 +339,7 @@ func TestOwnerOperationValidationAndCounts(t *testing.T) {
 
 func TestRemoteCreatedLinksAndBodyValidation(t *testing.T) {
 	hub, owner, bridge := bridgeFixtures(t)
-	target := Target{"r-box:opencode", "s1", "/repo", "box"}
+	target := Target{"r-box:opencode", "s1", "/repo", "box", ""}
 	if err := hub.m.LinkCreated(t.Context(), target, "origin", 42, &owner.f.pr); err != nil {
 		t.Fatal(err)
 	}

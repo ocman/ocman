@@ -185,7 +185,7 @@ func (m *Module) processLinks(ctx context.Context, links []Link, refreshed bool)
 			if until := m.paused[host]; until.After(m.now()) {
 				l.NextAt = until.UnixMilli()
 				l.LastError = "Forge rate limited. Watching will resume after the retry deadline."
-				_ = m.put(readCtx, *l)
+				_ = m.update(readCtx, *l)
 				m.deliverPending(readCtx, *l)
 				cancel()
 				continue
@@ -223,7 +223,7 @@ func (m *Module) processLinks(ctx context.Context, links []Link, refreshed bool)
 					}
 					m.paused[host] = until
 					l.NextAt, l.LastError = until.UnixMilli(), "Forge rate limited. Watching will resume after the retry deadline."
-					_ = m.put(readCtx, *l)
+					_ = m.update(readCtx, *l)
 					m.deliverPending(readCtx, *l)
 					cancel()
 					continue
@@ -235,7 +235,7 @@ func (m *Module) processLinks(ctx context.Context, links []Link, refreshed bool)
 					l.Watching = false
 					l.LastError = "Watch stopped after repeated read failures. Recheck source-control setup and start watching again."
 				}
-				_ = m.put(readCtx, *l)
+				_ = m.update(readCtx, *l)
 				m.deliverPending(readCtx, *l)
 				cancel()
 				continue
@@ -280,7 +280,7 @@ func (m *Module) processLinks(ctx context.Context, links []Link, refreshed bool)
 				}
 				l.Pending = message
 			}
-			if err := m.put(readCtx, *l); err != nil {
+			if err := m.update(readCtx, *l); err != nil {
 				cancel()
 				continue
 			}
@@ -296,6 +296,6 @@ func (m *Module) deliverPending(ctx context.Context, l Link) {
 	}
 	if err := m.d.Enqueue(ctx, l.Platform, platforms.SendMessageRequest{SessionID: l.SessionID, Message: l.Pending}); err == nil {
 		l.Pending = ""
-		_ = m.put(context.WithoutCancel(ctx), l)
+		_ = m.update(context.WithoutCancel(ctx), l)
 	}
 }

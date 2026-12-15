@@ -2,6 +2,7 @@ package sessionhandoff
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 
@@ -18,9 +19,10 @@ type Deps struct {
 	// no longer registered.
 	Retained func(ctx context.Context, platform, id string, limit, offset int) (*platforms.SessionDetail, error)
 	Queued   func(context.Context, string, string) (bool, error)
-	// Switched moves conversation-owned links to the active execution. A
-	// failure is logged; the next switch retries with every binding.
-	Switched func(ctx context.Context, root, platform string, bindings []string) error
+	// Switched moves conversation-owned links to the active execution inside
+	// the switch transaction, so they commit or roll back with the binding. A
+	// failure refuses the switch. committed runs after the transaction commits.
+	Switched func(ctx context.Context, tx *sql.Tx, root, platform string, bindings []string) (committed func(), err error)
 	Create   func(http.ResponseWriter, *http.Request, string, platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error)
 	// Sessions stops the previous platform's work and applies rules.
 	Sessions Mutator

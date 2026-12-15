@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/state"
@@ -53,7 +54,25 @@ func (l Link) hasBackgroundTask() bool {
 	return l.Watching || (l.Pending != "" && l.PR.Status != "merged" && l.PR.Status != "closed")
 }
 
+// errLinkGone reports that a link read earlier no longer exists under its key:
+// it was unlinked, or a platform switch moved it to the conversation's new key.
+var errLinkGone = errors.New("linked PR no longer stored under this session")
+
+// put inserts or replaces a new link. Writing back a link read earlier uses
+// update.
 func (m *Module) put(ctx context.Context, l Link) error {
+	return m.save(ctx, l, `INSERT INTO session_pull_request VALUES(?,?,?,?,?,?) ON CONFLICT(platform,session_id,host,repo,number) DO UPDATE SET payload=excluded.payload`)
+}
+
+// update writes back a link read earlier, only while its row still exists. A
+// platform switch rekeys links in its own transaction without the module
+// mutex, so a sweep holding an older snapshot across a forge read must not
+// insert it again: that would restore a hidden watch under the retired key.
+func (m *Module) update(ctx context.Context, l Link) error {
+	return m.save(ctx, l, `UPDATE session_pull_request SET payload=?6 WHERE platform=?1 AND session_id=?2 AND host=?3 AND repo=?4 AND number=?5`)
+}
+
+func (m *Module) save(ctx context.Context, l Link, query string) error {
 	if m.d.DB == nil {
 		return sql.ErrConnDone
 	}
@@ -61,11 +80,19 @@ func (m *Module) put(ctx context.Context, l Link) error {
 	if err != nil {
 		return err
 	}
-	_, err = m.d.DB.SQL().ExecContext(ctx, `INSERT INTO session_pull_request VALUES(?,?,?,?,?,?) ON CONFLICT(platform,session_id,host,repo,number) DO UPDATE SET payload=excluded.payload`, l.Platform, l.SessionID, l.Remote.Host, l.Remote.Repo, l.Number, string(b))
-	if err == nil && m.d.Changed != nil {
+	result, err := m.d.DB.SQL().ExecContext(ctx, query, l.Platform, l.SessionID, l.Remote.Host, l.Remote.Repo, l.Number, string(b))
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return errLinkGone
+	}
+	if m.d.Changed != nil {
 		m.d.Changed(l.Platform, l.SessionID)
 	}
-	return err
+	return nil
 }
 
 func (m *Module) links(ctx context.Context, platform, id string) ([]Link, error) {

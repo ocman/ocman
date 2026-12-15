@@ -17,7 +17,7 @@ func TestLaunchLinkAndWorkerLifetime(t *testing.T) {
 	if x.m.Name() != "pr-workflow" {
 		t.Fatal(x.m.Name())
 	}
-	target := Target{"r-box:opencode", "s1", "/repo", "box"}
+	target := Target{"r-box:opencode", "s1", "/repo", "box", ""}
 	if err := x.m.LinkCreated(t.Context(), target, "origin", 42, &x.f.pr); err != nil {
 		t.Fatal(err)
 	}

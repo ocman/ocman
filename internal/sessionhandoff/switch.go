@@ -714,11 +714,20 @@ func (m *Module) SwitchForSend(w http.ResponseWriter, r *http.Request, req Switc
 		}
 	}
 	moved := 0
+	linksMoved := func() {}
 	src, dst := state.Key{Platform: req.Source, SessionID: req.ID}, state.Key{Platform: req.Target, SessionID: next.Binding}
 	err = m.commit(ctx, a, next, count, func(ctx context.Context, tx *sql.Tx) error {
 		moved, err = state.MoveQueuedMessagesTx(ctx, tx, src, dst, func(q *state.QueuedMessage) {
 			carrySelections(from, to, req.Source, req.Target, q)
 		})
+		if err != nil || m.Switched == nil {
+			return err
+		}
+		bindings := []string{a.Root, a.Binding, next.Binding}
+		for _, prev := range history {
+			bindings = append(bindings, prev.Binding)
+		}
+		linksMoved, err = m.Switched(ctx, tx, a.Root, req.Target, bindings)
 		return err
 	})
 	if err != nil {
@@ -729,14 +738,8 @@ func (m *Module) SwitchForSend(w http.ResponseWriter, r *http.Request, req Switc
 		m.QueueChanged(ctx, req.Source, req.ID)
 		m.QueueChanged(ctx, req.Target, next.Binding)
 	}
-	if m.Switched != nil {
-		bindings := []string{a.Root, a.Binding, next.Binding}
-		for _, prev := range history {
-			bindings = append(bindings, prev.Binding)
-		}
-		if err := m.Switched(context.WithoutCancel(ctx), a.Root, req.Target, bindings); err != nil {
-			log.WithError(err).WithField("session_id", a.Root).Error("moving conversation links after a platform switch")
-		}
+	if linksMoved != nil {
+		linksMoved()
 	}
 	next.Root, next.Seq = a.Root, a.Seq+1
 	return next, true, true

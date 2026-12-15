@@ -173,7 +173,7 @@ func (s *Server) handoffModule() *sessionhandoff.Module {
 		return &sessionhandoff.Module{Deps: sessionhandoff.Deps{
 			Store: s.stateDB, Lookup: func(id platforms.ID) (platforms.Platform, bool) { return s.registry.Get(id) },
 			Retained: s.retainedSegment,
-			Switched: s.prWorkflowModule().Rebind,
+			Switched: s.prWorkflowModule().RebindTx,
 			Queued:   s.queueModule().Held,
 			Sessions: s.sessions,
 			AutoApprove: func(ctx context.Context, platform, id string, enabled *bool) (bool, bool, error) {

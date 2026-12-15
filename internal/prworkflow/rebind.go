@@ -9,9 +9,7 @@ import (
 )
 
 // Rebind moves the links of a switched conversation's executions to its public
-// ID on the active platform. Lookups by the conversation's projected row then
-// keep finding them, and watches follow the conversation rather than a
-// retired execution. A watch on any execution keeps the merged link watching.
+// ID on the active platform, in its own transaction. Switches use RebindTx.
 func (m *Module) Rebind(ctx context.Context, root, platform string, ids []string) error {
 	if m.d.DB == nil || len(ids) == 0 {
 		return nil
@@ -21,13 +19,35 @@ func (m *Module) Rebind(ctx context.Context, root, platform string, ids []string
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	committed, err := m.RebindTx(ctx, tx, root, platform, ids)
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	committed()
+	return nil
+}
+
+// RebindTx moves the links of a switched conversation's executions to its
+// public ID on the active platform inside tx, the transaction that commits the
+// switch, so links never stay under a key that lookups no longer read. Lookups
+// by the conversation's projected row then keep finding them, and watches
+// follow the conversation rather than a retired execution. A watch on any
+// execution keeps the merged link watching. Call committed after tx commits.
+func (m *Module) RebindTx(ctx context.Context, tx *sql.Tx, root, platform string, ids []string) (func(), error) {
+	committed := func() {}
+	if m.d.DB == nil || len(ids) == 0 {
+		return committed, nil
+	}
 	args := make([]any, len(ids))
 	for i, id := range ids {
 		args[i] = id
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT payload FROM session_pull_request WHERE session_id IN (?`+strings.Repeat(",?", len(ids)-1)+`)`, args...)
 	if err != nil {
-		return err
+		return committed, err
 	}
 	var links []persisted
 	for rows.Next() {
@@ -35,17 +55,17 @@ func (m *Module) Rebind(ctx context.Context, root, platform string, ids []string
 		var p persisted
 		if err := rows.Scan(&payload); err != nil {
 			rows.Close()
-			return err
+			return committed, err
 		}
 		if err := json.Unmarshal([]byte(payload), &p); err != nil {
 			rows.Close()
-			return err
+			return committed, err
 		}
 		links = append(links, p)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return err
+		return committed, err
 	}
 	moved := false
 	for _, p := range links {
@@ -53,7 +73,7 @@ func (m *Module) Rebind(ctx context.Context, root, platform string, ids []string
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM session_pull_request WHERE platform=? AND session_id=? AND host=? AND repo=? AND number=?`, p.Platform, p.SessionID, p.Remote.Host, p.Remote.Repo, p.Number); err != nil {
-			return err
+			return committed, err
 		}
 		p.Platform, p.SessionID = platform, root
 		var existing string
@@ -64,22 +84,19 @@ func (m *Module) Rebind(ctx context.Context, root, platform string, ids []string
 				continue
 			}
 		} else if !errors.Is(err, sql.ErrNoRows) {
-			return err
+			return committed, err
 		}
 		b, err := json.Marshal(p)
 		if err != nil {
-			return err
+			return committed, err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO session_pull_request VALUES(?,?,?,?,?,?) ON CONFLICT(platform,session_id,host,repo,number) DO UPDATE SET payload=excluded.payload`, platform, root, p.Remote.Host, p.Remote.Repo, p.Number, string(b)); err != nil {
-			return err
+			return committed, err
 		}
 		moved = true
 	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
 	if moved && m.d.Changed != nil {
-		m.d.Changed(platform, root)
+		committed = func() { m.d.Changed(platform, root) }
 	}
-	return nil
+	return committed, nil
 }

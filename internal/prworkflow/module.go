@@ -3,6 +3,7 @@ package prworkflow
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -20,7 +21,24 @@ import (
 	"github.com/ocman/ocman/internal/state"
 )
 
-type Target struct{ Platform, SessionID, Directory, RemoteID string }
+// Target names the conversation whose links are read or changed. SessionID is
+// its public ID, which keys storage and watches on this instance. Execution,
+// when set, is the active execution that a remote owner knows the
+// conversation by; owner RPCs name it instead, because the owner keeps no
+// alias for a switched conversation.
+type Target struct {
+	Platform, SessionID, Directory, RemoteID string
+	Execution                                string
+}
+
+// ownerSession is the session ID a remote owner resolves for t.
+func (t Target) ownerSession() string {
+	if t.Execution != "" {
+		return t.Execution
+	}
+	return t.SessionID
+}
+
 type Deps struct {
 	// ProjectHandler serves only the project PR routes exposed to MCP.
 	ProjectHandler http.Handler
@@ -266,7 +284,14 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := m.put(r.Context(), l); err != nil {
+	save := m.update
+	if req.Action == "link" {
+		save = m.put
+	}
+	if err := save(r.Context(), l); errors.Is(err, errLinkGone) {
+		http.Error(w, "Linked PR not found", http.StatusNotFound)
+		return
+	} else if err != nil {
 		http.Error(w, "Could not save linked PR", http.StatusInternalServerError)
 		return
 	}
@@ -322,7 +347,7 @@ func (m *Module) LinkCreated(ctx context.Context, t Target, remote string, numbe
 		if err != nil {
 			return err
 		}
-		response, err := owner.PullRequestOperation(ctx, platforms.PullRequestRequest{Operation: "created", SessionID: t.SessionID, Body: body})
+		response, err := owner.PullRequestOperation(ctx, platforms.PullRequestRequest{Operation: "created", SessionID: t.ownerSession(), Body: body})
 		return responseError(response, err)
 	}
 	l, err := m.newLink(ctx, t, remote, number, known...)
@@ -332,7 +357,9 @@ func (m *Module) LinkCreated(ctx context.Context, t Target, remote string, numbe
 	return m.put(ctx, l)
 }
 
-func targetOf(l Link) Target { return Target{l.Platform, l.SessionID, l.Directory, l.RemoteID} }
+func targetOf(l Link) Target {
+	return Target{Platform: l.Platform, SessionID: l.SessionID, Directory: l.Directory, RemoteID: l.RemoteID}
+}
 func (m *Module) checkOwner(ctx context.Context, l Link) error {
 	if m.d.Owner == nil {
 		return fmt.Errorf("owner unavailable")
