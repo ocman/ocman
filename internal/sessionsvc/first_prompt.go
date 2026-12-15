@@ -33,11 +33,20 @@ func (s *Service) SendMessage(ctx context.Context, platformID string, req platfo
 	return send(ctx)
 }
 
+// ValidateSendContent rejects a send with neither text nor images. Callers
+// that act before preparing the send, such as a platform switch, run it first.
+func ValidateSendContent(req platforms.SendMessageRequest) error {
+	if req.Message == "" && len(req.Images) == 0 {
+		return validation("message or images required")
+	}
+	return nil
+}
+
 // PrepareSendMessage finishes owner/model/first-prompt reads before returning
 // a mutation-only delivery. Queue admission can then detach its receipt context.
 func (s *Service) PrepareSendMessage(ctx context.Context, platformID string, req platforms.SendMessageRequest) (func(context.Context) error, error) {
-	if req.Message == "" && len(req.Images) == 0 {
-		return nil, validation("message or images required")
+	if err := ValidateSendContent(req); err != nil {
+		return nil, err
 	}
 	if req.ExactModel && req.Model == "" {
 		return nil, validation("exact model requires an explicit model")

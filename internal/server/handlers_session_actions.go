@@ -9,6 +9,7 @@ import (
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessionhandoff"
+	"github.com/ocman/ocman/internal/sessionsvc"
 )
 
 // --- Session-scoped mutating endpoints ---
@@ -72,6 +73,12 @@ func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 	if req.SwitchTo != "" {
 		if req.Queue {
 			http.Error(w, "Switching platforms sends immediately; it can't be queued", http.StatusBadRequest)
+			return
+		}
+		// Refuse content the send would reject before the switch stops work
+		// or commits the new binding.
+		if err := sessionsvc.ValidateSendContent(send); err != nil {
+			writeSessionSvcError(w, "sending message", err)
 			return
 		}
 		next, switched, ok := s.handoffModule().SwitchForSend(w, r, sessionhandoff.SwitchRequest{Source: platform, ID: sessionID, Target: req.SwitchTo, Confirm: req.Confirm})

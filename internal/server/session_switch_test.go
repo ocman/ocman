@@ -11,6 +11,7 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/queuesvc"
+	"github.com/ocman/ocman/internal/state"
 )
 
 type switchSendFixture struct {
@@ -148,5 +149,61 @@ func TestMessageSwitchStopsTurnAndDefersDrains(t *testing.T) {
 	}
 	if len(f.sent) != 1 || !strings.Contains(f.sent[0].Message, "- turn: The response in progress") {
 		t.Fatalf("stopped turn not described: %+v", f.sent)
+	}
+}
+
+// Content the send would reject is refused before the switch stops any work
+// or commits a binding, even with a valid confirmation.
+func TestMessageSwitchValidatesContentBeforeStopping(t *testing.T) {
+	f := newSwitchSendFixture(t)
+	old, _ := f.s.registry.Get("old")
+	fake := old.(*fakePlatform)
+	fake.Caps.Abort = true
+	read := fake.SessionFn
+	aborted := 0
+	fake.SessionFn = func(id string) (*platforms.SessionDetail, error) {
+		d, err := read(id)
+		if aborted == 0 {
+			d.Session.Status = db.StatusBusy
+		}
+		return d, err
+	}
+	fake.AbortFn = func(platforms.AbortRequest) error { aborted++; return nil }
+	var confirm platforms.SwitchConfirmation
+	if w := f.post(`{"message":"continue here","switchTo":"test"}`); w.Code != http.StatusConflict || json.Unmarshal(w.Body.Bytes(), &confirm) != nil || confirm.Token == "" {
+		t.Fatalf("confirmation: %d %s", w.Code, w.Body.String())
+	}
+	w := f.post(`{"message":"","switchTo":"test","confirm":"` + confirm.Token + `"}`)
+	if w.Code != http.StatusBadRequest || w.Header().Get(SwitchedHeader) != "" {
+		t.Fatalf("empty switching send: %d %v %s", w.Code, w.Header(), w.Body.String())
+	}
+	if a, _ := f.s.handoffModule().Active(t.Context(), sendSwitchRoot); aborted != 0 || a.Root != "" || len(f.sent) != 0 {
+		t.Fatalf("invalid send stopped work or switched: aborted %d, active %+v, sent %v", aborted, a, f.sent)
+	}
+}
+
+// A held follow-up whose model belongs to the previous platform loses that
+// override when it moves, so the destination replays it on its own default.
+func TestMessageSwitchReplaysMovedFollowUpOnDestinationModel(t *testing.T) {
+	f := newSwitchSendFixture(t)
+	if err := f.s.stateDB.EnqueueMessage(t.Context(), state.QueuedMessage{ID: "q1", Platform: "old", SessionID: sendSwitchRoot, Text: "then deploy", Model: "old:prov/model-x", Reasoning: "high", Agent: "reviewer"}); err != nil {
+		t.Fatal(err)
+	}
+	var confirm platforms.SwitchConfirmation
+	if w := f.post(`{"message":"continue here","switchTo":"test"}`); w.Code != http.StatusConflict || json.Unmarshal(w.Body.Bytes(), &confirm) != nil || len(confirm.Items) != 1 {
+		t.Fatalf("confirmation: %d %s", w.Code, w.Body.String())
+	}
+	if desc := confirm.Items[0].Description; desc != "then deploy; model, agent and reasoning overrides cleared" {
+		t.Fatalf("confirmation does not say the override is cleared: %q", desc)
+	}
+	if w := f.post(`{"message":"continue here","switchTo":"test","confirm":"` + confirm.Token + `"}`); w.Code != http.StatusNoContent {
+		t.Fatalf("confirmed switch: %d %s", w.Code, w.Body.String())
+	}
+	f.s.queueSvc().Flush(t.Context(), "test", sendSwitchDest)
+	if len(f.sent) != 2 || f.sent[1].Message != "then deploy" || f.sent[1].Model != "" || f.sent[1].Agent != "" || f.sent[1].Reasoning != "" {
+		t.Fatalf("moved follow-up not replayed on the destination default: %+v", f.sent)
+	}
+	if held, _ := f.s.queueSvc().List(t.Context(), "test", sendSwitchDest); len(held) != 0 {
+		t.Fatalf("moved follow-up still held: %+v", held)
 	}
 }

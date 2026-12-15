@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -40,6 +41,10 @@ type SwitchRequest struct {
 	// Confirm is the token of the inventory the user agreed to stop or move.
 	Confirm string
 }
+
+// errTurnChanged reports that the running turn is not the one the user agreed
+// to stop.
+var errTurnChanged = errors.New("the running turn changed")
 
 // ErrSwitching defers sends that do not hold the conversation's mutation lock,
 // such as queue drains, while a switch stops the previous platform's work.
@@ -96,7 +101,6 @@ type inventory struct {
 	interrupted bool
 	rules       []platforms.PermissionRule
 	autoApprove *bool
-	carried     []state.QueuedMessage // platform-held follow-ups re-queued by Ocman
 }
 
 func (inv *inventory) add(item workItem) { inv.items = append(inv.items, item) }
@@ -160,6 +164,62 @@ func preview(text string) string {
 	return text
 }
 
+// turnID names the running turn by the user message that started it, or ""
+// when the loaded history holds none.
+func turnID(d *platforms.SessionDetail) string {
+	for i := len(d.Messages) - 1; i >= 0; i-- {
+		msg := d.Messages[i]
+		var data struct{ Role string }
+		if !msg.Handoff && json.Unmarshal(msg.Data, &data) == nil && data.Role == "user" {
+			return msg.ID
+		}
+	}
+	return ""
+}
+
+// kind is the platform whose model, agent and reasoning names an execution
+// on route uses.
+func kind(p platforms.Platform, route string) platforms.ID {
+	if native, ok := p.(interface{ NativeKind() platforms.ID }); ok {
+		return native.NativeKind()
+	}
+	return platforms.ID(route).Base()
+}
+
+// carrySelections clears what a held follow-up selected for the previous
+// platform that the destination cannot use, so it runs on the destination's
+// default: a model the destination does not accept, an unqualified model of
+// another kind of platform, and agent and reasoning names from another
+// platform's vocabulary. It returns the cleared selections.
+func carrySelections(from, to platforms.Platform, source, target string, m *state.QueuedMessage) []string {
+	same := kind(from, source) == kind(to, target)
+	var cleared []string
+	if m.Model != "" {
+		prefix, _ := platforms.SplitModel(m.Model)
+		if _, err := platforms.ModelForConnection(platforms.ID(target), kind(to, target), m.Model); err != nil || prefix == "" && !same {
+			m.Model, cleared = "", append(cleared, "model")
+		}
+	}
+	if m.Agent != "" && !same {
+		m.Agent, cleared = "", append(cleared, "agent")
+	}
+	if m.Reasoning != "" && !same {
+		m.Reasoning, cleared = "", append(cleared, "reasoning")
+	}
+	return cleared
+}
+
+// clearedNote describes cleared selections in a confirmation item.
+func clearedNote(cleared []string) string {
+	switch len(cleared) {
+	case 0:
+		return ""
+	case 1:
+		return "; " + cleared[0] + " override cleared"
+	}
+	return "; " + strings.Join(cleared[:len(cleared)-1], ", ") + " and " + cleared[len(cleared)-1] + " overrides cleared"
+}
+
 func newQueueID() string {
 	var b [8]byte
 	_, _ = rand.Read(b[:])
@@ -177,7 +237,7 @@ func prompts(ctx context.Context, p platforms.Platform, id string) ([]platforms.
 // inventory lists what the previous platform still runs or holds for the
 // session. Anything the switch could not stop, or cannot see, refuses the
 // switch before any work is touched.
-func (m *Module) inventory(ctx context.Context, from, to platforms.Platform, route, id string, d *platforms.SessionDetail) (*inventory, error) {
+func (m *Module) inventory(ctx context.Context, from, to platforms.Platform, route, target, id string, d *platforms.SessionDetail) (*inventory, error) {
 	inv := &inventory{}
 	caps := from.Capabilities()
 	name := from.DisplayName()
@@ -190,14 +250,35 @@ func (m *Module) inventory(ctx context.Context, from, to platforms.Platform, rou
 		if err != nil && !errors.Is(err, platforms.ErrUnsupported) {
 			return nil, fmt.Errorf("reading %s's held follow-ups: %w", name, err)
 		}
+		// Each follow-up is saved to Ocman's queue, after those already carried
+		// and ahead of what Ocman held, before the platform drops it. A switch
+		// that fails later leaves it queued on this execution.
+		last := ""
 		for _, msg := range held {
 			if msg.HasImages {
 				return nil, refuse("A follow-up held by %s has images, which can't move to another platform. Send or remove it, then switch.", name)
 			}
 			cancel := platforms.CancelNativeQueuedRequest{SessionID: id, ID: msg.ID}
+			text, created := msg.Text, msg.CreatedAt
 			inv.add(workItem{SwitchItem: platforms.SwitchItem{Kind: "queued", Action: "move", Description: preview(msg.Text)}, key: "native:" + msg.ID,
-				stop: func(ctx context.Context) error { return nq.CancelNativeQueued(ctx, cancel) }})
-			inv.carried = append(inv.carried, state.QueuedMessage{ID: newQueueID(), Text: msg.Text, CreatedAt: msg.CreatedAt})
+				stop: func(ctx context.Context) error {
+					row := state.QueuedMessage{ID: newQueueID(), Platform: route, SessionID: id, Text: text, CreatedAt: created}
+					if err := m.Store.InsertQueuedMessageAfter(ctx, row, last); err != nil {
+						return fmt.Errorf("saving the follow-up before cancelling it: %w", err)
+					}
+					if err := nq.CancelNativeQueued(ctx, cancel); err != nil {
+						// Still held there, or already delivered: keep no second copy.
+						if _, derr := m.Store.DeleteQueuedMessage(context.WithoutCancel(ctx), row.ID); derr != nil {
+							log.WithError(derr).WithFields(log.Fields{"session_id": id, "platform": route}).Error("removing a follow-up the platform kept")
+						}
+						return err
+					}
+					last = row.ID
+					if m.QueueChanged != nil {
+						m.QueueChanged(ctx, route, id)
+					}
+					return nil
+				}})
 		}
 	}
 	held, err := m.Store.ListQueuedMessages(ctx, route, id)
@@ -205,7 +286,8 @@ func (m *Module) inventory(ctx context.Context, from, to platforms.Platform, rou
 		return nil, err
 	}
 	for _, msg := range held {
-		inv.add(workItem{SwitchItem: platforms.SwitchItem{Kind: "queued", Action: "move", Description: preview(msg.Text)}, key: msg.ID})
+		note := clearedNote(carrySelections(from, to, route, target, &msg))
+		inv.add(workItem{SwitchItem: platforms.SwitchItem{Kind: "queued", Action: "move", Description: preview(msg.Text) + note}, key: msg.ID})
 	}
 
 	permissions, err := prompts(ctx, from, id)
@@ -248,8 +330,14 @@ func (m *Module) inventory(ctx context.Context, from, to platforms.Platform, rou
 		if !caps.Abort {
 			return nil, refuse("%s can't stop its running turn. Wait for it to finish, then switch.", name)
 		}
+		// The abort is session-wide, so bind the confirmation to this turn.
+		turn := turnID(d)
+		if turn == "" {
+			return nil, refuse("Ocman can't identify the turn running on %s, so it won't stop it. Wait for it to finish, then switch.", name)
+		}
 		inv.interrupted = true
-		inv.add(workItem{SwitchItem: platforms.SwitchItem{Kind: "turn", Action: "stop", Description: "The response in progress"}, phase: 2, key: "turn", stop: abort(platforms.AbortRequest{SessionID: id})})
+		inv.add(workItem{SwitchItem: platforms.SwitchItem{Kind: "turn", Action: "stop", Description: "The response in progress"}, phase: 2, key: "turn:" + turn,
+			stop: func(ctx context.Context) error { return m.stopTurn(ctx, from, route, id, turn) }})
 	}
 	for _, child := range d.SessionTree {
 		if child.ID == id || child.Status != db.StatusBusy {
@@ -344,6 +432,25 @@ func backgroundTasks(ctx context.Context, p platforms.Platform, id string) ([]db
 	return snapshot.Tasks, true, nil
 }
 
+// stopTurn aborts the running turn only if it is still the confirmed one. A
+// turn that ended on its own needs no abort.
+func (m *Module) stopTurn(ctx context.Context, from platforms.Platform, route, id, turn string) error {
+	d, err := from.Session(ctx, id, historyWindow, 0)
+	if err != nil {
+		return err
+	}
+	if d == nil || d.Session == nil {
+		return platforms.ErrNotFound
+	}
+	if d.Session.Status != db.StatusBusy {
+		return nil
+	}
+	if turnID(d) != turn {
+		return errTurnChanged
+	}
+	return m.Sessions.Abort(ctx, route, platforms.AbortRequest{SessionID: id})
+}
+
 // stop ends every stoppable item in phase order. Work that already ended is
 // not an error.
 func (m *Module) stop(ctx context.Context, inv *inventory, route, id string) error {
@@ -354,6 +461,9 @@ func (m *Module) stop(ctx context.Context, inv *inventory, route, id string) err
 		err := item.stop(ctx)
 		if err == nil || errors.Is(err, platforms.ErrNotFound) {
 			continue
+		}
+		if errors.Is(err, errTurnChanged) {
+			return err
 		}
 		log.WithError(err).WithFields(log.Fields{"session_id": id, "platform": route, "kind": item.Kind}).Warn("stopping work before a platform switch")
 		e := &switchError{http.StatusConflict, fmt.Sprintf("Could not stop %s %q: %v. The conversation did not switch.", item.Kind, item.Description, err)}
@@ -467,6 +577,31 @@ func (m *Module) destination(ctx context.Context, to platforms.Platform, target,
 	return next, -1, nil
 }
 
+// survey reads the previous execution and lists its work. When the request
+// does not confirm exactly that work it answers with a fresh confirmation.
+// ok is false when the response has been written.
+func (m *Module) survey(ctx context.Context, w http.ResponseWriter, from, to platforms.Platform, req SwitchRequest, a Segment) (*platforms.SessionDetail, *inventory, bool) {
+	d, err := from.Session(ctx, req.ID, historyWindow, 0)
+	if err != nil {
+		httpx.WritePlatformError(w, "reading conversation", err)
+		return nil, nil, false
+	}
+	if d == nil || d.Session == nil || d.Session.ParentID != "" || d.Session.Directory == "" || d.TotalMessages < a.Start {
+		http.Error(w, "Only a root session with a working directory can switch platforms", http.StatusConflict)
+		return nil, nil, false
+	}
+	inv, err := m.inventory(ctx, from, to, req.Source, req.Target, req.ID, d)
+	if err != nil {
+		writeSwitchError(w, err)
+		return nil, nil, false
+	}
+	if token := inv.token(a.Root, req.ID); len(inv.items) > 0 && req.Confirm != token {
+		httpx.WriteJSONStatus(w, http.StatusConflict, platforms.SwitchConfirmation{Code: platforms.SwitchConfirmCode, Token: token, Items: inv.public()})
+		return nil, nil, false
+	}
+	return d, inv, true
+}
+
 // SwitchForSend moves the conversation to req.Target before a send. It stops
 // the previous platform's work after the user confirmed the inventory, moves
 // what Ocman holds, records the transfer brief and commits the new binding.
@@ -503,22 +638,8 @@ func (m *Module) SwitchForSend(w http.ResponseWriter, r *http.Request, req Switc
 		return
 	}
 	defer end()
-	d, err := from.Session(ctx, req.ID, historyWindow, 0)
-	if err != nil {
-		httpx.WritePlatformError(w, "reading conversation", err)
-		return
-	}
-	if d == nil || d.Session == nil || d.Session.ParentID != "" || d.Session.Directory == "" || d.TotalMessages < a.Start {
-		http.Error(w, "Only a root session with a working directory can switch platforms", http.StatusConflict)
-		return
-	}
-	inv, err := m.inventory(ctx, from, to, req.Source, req.ID, d)
-	if err != nil {
-		writeSwitchError(w, err)
-		return
-	}
-	if token := inv.token(a.Root, req.ID); len(inv.items) > 0 && req.Confirm != token {
-		httpx.WriteJSONStatus(w, http.StatusConflict, platforms.SwitchConfirmation{Code: platforms.SwitchConfirmCode, Token: token, Items: inv.public()})
+	d, inv, surveyed := m.survey(ctx, w, from, to, req, a)
+	if !surveyed {
 		return
 	}
 	history, err := m.closed(ctx, a.Root)
@@ -533,6 +654,14 @@ func (m *Module) SwitchForSend(w http.ResponseWriter, r *http.Request, req Switc
 	}
 
 	if err := m.stop(ctx, inv, req.Source, req.ID); err != nil {
+		if errors.Is(err, errTurnChanged) {
+			// Ask again about the work running now.
+			req.Confirm = ""
+			if _, _, surveyed := m.survey(ctx, w, from, to, req, a); surveyed {
+				http.Error(w, "The conversation changed while switching. Send again to switch.", http.StatusConflict)
+			}
+			return
+		}
 		writeSwitchError(w, err)
 		return
 	}
@@ -587,7 +716,9 @@ func (m *Module) SwitchForSend(w http.ResponseWriter, r *http.Request, req Switc
 	moved := 0
 	src, dst := state.Key{Platform: req.Source, SessionID: req.ID}, state.Key{Platform: req.Target, SessionID: next.Binding}
 	err = m.commit(ctx, a, next, count, func(ctx context.Context, tx *sql.Tx) error {
-		moved, err = state.MoveQueuedMessagesTx(ctx, tx, src, dst, inv.carried)
+		moved, err = state.MoveQueuedMessagesTx(ctx, tx, src, dst, func(q *state.QueuedMessage) {
+			carrySelections(from, to, req.Source, req.Target, q)
+		})
 		return err
 	})
 	if err != nil {

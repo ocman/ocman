@@ -383,45 +383,77 @@ func (d *DB) GetQueuedMessageSession(ctx context.Context, id string) (platform, 
 	return platform, sessionID, true, nil
 }
 
+// InsertQueuedMessageAfter inserts a message right after the queued message
+// afterID of the same session, or ahead of the whole queue when afterID is
+// empty or no longer queued there.
+func (d *DB) InsertQueuedMessageAfter(ctx context.Context, m QueuedMessage, afterID string) error {
+	ctx, release := d.WorktreeActivity(ctx)
+	defer release()
+	tx, err := d.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("insert queued message begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var pos int64
+	err = tx.QueryRowContext(ctx, `SELECT position FROM queued_message WHERE id = ? AND platform = ? AND session_id = ?`, afterID, m.Platform, m.SessionID).Scan(&pos)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MIN(position), 1) - 1 FROM queued_message WHERE platform = ? AND session_id = ?`, m.Platform, m.SessionID).Scan(&pos); err != nil {
+			return fmt.Errorf("reading queue head: %w", err)
+		}
+	case err != nil:
+		return fmt.Errorf("reading queued message position: %w", err)
+	default:
+		if _, err := tx.ExecContext(ctx, `UPDATE queued_message SET position = position + 1 WHERE platform = ? AND session_id = ? AND position > ?`, m.Platform, m.SessionID, pos); err != nil {
+			return fmt.Errorf("making room in the queue: %w", err)
+		}
+		pos++
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO queued_message (id, platform, session_id, position, text, images_json, model, agent, reasoning, created_at, preserve_selections)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, m.ID, m.Platform, m.SessionID, pos, m.Text, m.ImagesJSON, m.Model, m.Agent, m.Reasoning, m.CreatedAt, m.PreserveSelections); err != nil {
+		return fmt.Errorf("inserting queued message: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("insert queued message commit: %w", err)
+	}
+	return nil
+}
+
 // MoveQueuedMessagesTx re-keys a session's held follow-ups onto another
-// session inside the caller's transaction. first is inserted ahead of the
-// moved rows, and both follow anything the destination already holds, so the
-// combined order is preserved. It returns how many rows the destination gained.
-func MoveQueuedMessagesTx(ctx context.Context, tx *sql.Tx, from, to Key, first []QueuedMessage) (int, error) {
+// session inside the caller's transaction. They follow anything the
+// destination already holds, in their own order. adapt, when set, may change
+// each row's model, agent and reasoning for the destination. It returns how
+// many rows the destination gained.
+func MoveQueuedMessagesTx(ctx context.Context, tx *sql.Tx, from, to Key, adapt func(*QueuedMessage)) (int, error) {
 	var base int64
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(position), 0) FROM queued_message WHERE platform = ? AND session_id = ?`, to.Platform, to.SessionID).Scan(&base); err != nil {
 		return 0, fmt.Errorf("reading destination queue: %w", err)
 	}
-	n := 0
-	for _, m := range first {
-		n++
-		if _, err := tx.ExecContext(ctx, `INSERT INTO queued_message (id, platform, session_id, position, text, images_json, model, agent, reasoning, created_at, preserve_selections)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, m.ID, to.Platform, to.SessionID, base+int64(n), m.Text, m.ImagesJSON, m.Model, m.Agent, m.Reasoning, m.CreatedAt, m.PreserveSelections); err != nil {
-			return 0, fmt.Errorf("inserting moved message: %w", err)
-		}
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM queued_message WHERE platform = ? AND session_id = ? ORDER BY position ASC`, from.Platform, from.SessionID)
+	rows, err := tx.QueryContext(ctx, `SELECT id, model, agent, reasoning FROM queued_message WHERE platform = ? AND session_id = ? ORDER BY position ASC`, from.Platform, from.SessionID)
 	if err != nil {
 		return 0, fmt.Errorf("listing queued messages to move: %w", err)
 	}
-	var ids []string
+	var moved []QueuedMessage
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		m := QueuedMessage{Platform: from.Platform, SessionID: from.SessionID}
+		if err := rows.Scan(&m.ID, &m.Model, &m.Agent, &m.Reasoning); err != nil {
 			rows.Close()
 			return 0, fmt.Errorf("scanning queued message to move: %w", err)
 		}
-		ids = append(ids, id)
+		moved = append(moved, m)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return 0, fmt.Errorf("reading queued messages to move: %w", err)
 	}
-	for _, id := range ids {
-		n++
-		if _, err := tx.ExecContext(ctx, `UPDATE queued_message SET platform = ?, session_id = ?, position = ? WHERE id = ?`, to.Platform, to.SessionID, base+int64(n), id); err != nil {
+	for i, m := range moved {
+		if adapt != nil {
+			adapt(&m)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE queued_message SET platform = ?, session_id = ?, position = ?, model = ?, agent = ?, reasoning = ? WHERE id = ?`,
+			to.Platform, to.SessionID, base+int64(i+1), m.Model, m.Agent, m.Reasoning, m.ID); err != nil {
 			return 0, fmt.Errorf("moving queued message: %w", err)
 		}
 	}
-	return n, nil
+	return len(moved), nil
 }

@@ -34,6 +34,8 @@ type mutator struct {
 	calls    []string
 	work     *workFake
 	abortErr error
+	// onPermission runs after a permission is declined, before later stops.
+	onPermission func()
 }
 
 func (m *mutator) record(call string) {
@@ -62,6 +64,9 @@ func (m *mutator) RespondPermission(_ context.Context, platform string, req plat
 	m.record(fmt.Sprintf("permission %s %s %s", platform, req.PermissionID, req.Reply))
 	if m.work != nil {
 		m.work.permissions = nil
+	}
+	if m.onPermission != nil {
+		m.onPermission()
 	}
 	return nil
 }
@@ -460,3 +465,161 @@ func TestRemainingNamesUnstoppedWork(t *testing.T) {
 		})
 	}
 }
+
+// A confirmation covers the turn the user agreed to stop. A newer turn, started
+// before the confirmed request or while it stops earlier work, is never
+// aborted under that consent: the user gets a fresh confirmation instead.
+func TestSwitchConfirmationBindsToTurn(t *testing.T) {
+	for _, during := range []bool{false, true} {
+		t.Run(fmt.Sprintf("during stop %v", during), func(t *testing.T) {
+			f := newSwitchFixture(t, platforms.Capabilities{Abort: true, BackgroundTaskStop: true})
+			f.source.childBusy, f.source.tasks, f.source.native = false, nil, nil
+			var confirm platforms.SwitchConfirmation
+			if w := switchOn(f.m, t.Context(), "codex", switchRoot, "future", ""); json.Unmarshal(w.Body.Bytes(), &confirm) != nil || confirm.Token == "" {
+				t.Fatalf("inventory %d %s", w.Code, w.Body.String())
+			}
+			turnover := func() { f.source.texts = append(f.source.texts, "a newer request") }
+			if during {
+				f.calls.onPermission = turnover
+			} else {
+				turnover()
+			}
+			w := switchOn(f.m, t.Context(), "codex", switchRoot, "future", confirm.Token)
+			var fresh platforms.SwitchConfirmation
+			if err := json.Unmarshal(w.Body.Bytes(), &fresh); w.Code != http.StatusConflict || err != nil || fresh.Code != platforms.SwitchConfirmCode || fresh.Token == "" || fresh.Token == confirm.Token {
+				t.Fatalf("turnover not reconfirmed: %d %s", w.Code, w.Body.String())
+			}
+			for _, call := range f.calls.calls {
+				if strings.HasPrefix(call, "abort") {
+					t.Fatalf("newer turn stopped under the old confirmation: %v", f.calls.calls)
+				}
+			}
+			if a, _ := f.m.Active(t.Context(), switchRoot); a.Root != "" {
+				t.Fatalf("switched without consent: %+v", a)
+			}
+		})
+	}
+}
+
+// A running turn Ocman cannot identify is not stopped on a guess.
+func TestSwitchRefusesUnidentifiedTurn(t *testing.T) {
+	f := newSwitchFixture(t, platforms.Capabilities{Abort: true, BackgroundTaskStop: true})
+	f.source.texts = nil
+	w := switchOn(f.m, t.Context(), "codex", switchRoot, "future", "")
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "identify") {
+		t.Fatalf("unidentified turn: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// A follow-up the platform held is staged in Ocman's queue before it is
+// cancelled there, so a handoff that fails afterwards keeps it, in order, on
+// the source.
+func TestSwitchKeepsCancelledFollowUpWhenHandoffFails(t *testing.T) {
+	f := newSwitchFixture(t, platforms.Capabilities{Abort: true, BackgroundTaskStop: true})
+	f.source.status, f.source.childBusy, f.source.tasks, f.source.native, f.source.permissions = db.StatusDone, false, nil, nil, nil
+	source := &heldFake{workFake: f.source, held: []platforms.NativeQueuedMessage{{ID: "n1", Text: "held natively"}}}
+	dest := &historyFake{Fake: &platformtest.Fake{Caps: platforms.Capabilities{Composer: true}}}
+	f.m.Lookup = func(id platforms.ID) (platforms.Platform, bool) {
+		if id == "codex" {
+			return source, true
+		}
+		return dest, true
+	}
+	f.m.Create = func(http.ResponseWriter, *http.Request, string, platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
+		return nil, platforms.ErrPlatformUnreachable
+	}
+	var confirm platforms.SwitchConfirmation
+	if w := switchOn(f.m, t.Context(), "codex", switchRoot, "future", ""); json.Unmarshal(w.Body.Bytes(), &confirm) != nil || confirm.Token == "" {
+		t.Fatalf("inventory %s", w.Body.String())
+	}
+	if w := switchOn(f.m, t.Context(), "codex", switchRoot, "future", confirm.Token); w.Code < 400 {
+		t.Fatalf("failed handoff reported success: %d", w.Code)
+	}
+	if got := f.queued(t, "codex", switchRoot); !slices.Equal(source.cancelled, []string{"n1"}) || !slices.Equal(got, []string{"held natively", "then deploy"}) {
+		t.Fatalf("cancelled %v, source queue %v", source.cancelled, got)
+	}
+	if a, _ := f.m.Active(t.Context(), switchRoot); a.Root != "" {
+		t.Fatalf("failed handoff committed: %+v", a)
+	}
+}
+
+// A follow-up the platform cannot cancel stays there and is not staged twice.
+func TestSwitchUnstagesFollowUpItCannotCancel(t *testing.T) {
+	f := newSwitchFixture(t, platforms.Capabilities{Abort: true, BackgroundTaskStop: true})
+	f.source.status, f.source.childBusy, f.source.tasks, f.source.native, f.source.permissions = db.StatusDone, false, nil, nil, nil
+	source := &stuckHeld{heldFake: &heldFake{workFake: f.source, held: []platforms.NativeQueuedMessage{{ID: "n1", Text: "held natively"}}}}
+	f.m.Lookup = func(id platforms.ID) (platforms.Platform, bool) {
+		if id == "codex" {
+			return source, true
+		}
+		return &historyFake{Fake: &platformtest.Fake{Caps: platforms.Capabilities{Composer: true}}}, true
+	}
+	var confirm platforms.SwitchConfirmation
+	_ = json.Unmarshal(switchOn(f.m, t.Context(), "codex", switchRoot, "future", "").Body.Bytes(), &confirm)
+	if w := switchOn(f.m, t.Context(), "codex", switchRoot, "future", confirm.Token); w.Code != http.StatusConflict {
+		t.Fatalf("uncancellable follow-up: %d %s", w.Code, w.Body.String())
+	}
+	if got := f.queued(t, "codex", switchRoot); !slices.Equal(got, []string{"then deploy"}) {
+		t.Fatalf("source queue %v", got)
+	}
+}
+
+type stuckHeld struct{ *heldFake }
+
+func (stuckHeld) CancelNativeQueued(context.Context, platforms.CancelNativeQueuedRequest) error {
+	return fmt.Errorf("inbox locked")
+}
+
+// Selections a moved follow-up made for the previous platform are cleared, and
+// the confirmation says so; selections the destination accepts are kept.
+func TestSwitchClearsSourceSelections(t *testing.T) {
+	f := newSwitchFixture(t, platforms.Capabilities{Abort: true, BackgroundTaskStop: true})
+	f.source.status, f.source.childBusy, f.source.tasks, f.source.native, f.source.permissions = db.StatusDone, false, nil, nil, nil
+	if err := f.store.EnqueueMessage(t.Context(), state.QueuedMessage{ID: "q2", Platform: "codex", SessionID: switchRoot, Text: "and test", Model: "codex:openai/gpt-5", Reasoning: "high"}); err != nil {
+		t.Fatal(err)
+	}
+	var confirm platforms.SwitchConfirmation
+	_ = json.Unmarshal(switchOn(f.m, t.Context(), "codex", switchRoot, "future", "").Body.Bytes(), &confirm)
+	if len(confirm.Items) < 2 || confirm.Items[0].Description != "then deploy" || confirm.Items[1].Description != "and test; model and reasoning overrides cleared" {
+		t.Fatalf("items %+v", confirm.Items)
+	}
+	if w := switchOn(f.m, t.Context(), "codex", switchRoot, "future", confirm.Token); w.Code != http.StatusOK {
+		t.Fatalf("switch: %d %s", w.Code, w.Body.String())
+	}
+	rows, _ := f.store.ListQueuedMessages(t.Context(), "future", switchDest)
+	if len(rows) != 2 || rows[1].Model != "" || rows[1].Reasoning != "" {
+		t.Fatalf("moved rows %+v", rows)
+	}
+}
+
+// Selections are checked against the destination: one of the same kind keeps
+// what it accepts, another kind keeps only models qualified for it.
+func TestCarrySelections(t *testing.T) {
+	p := platforms.Platform(&platformtest.Fake{})
+	connection := kindFake{p, "codex"}
+	for _, tc := range []struct {
+		name, source, target string
+		from, to             platforms.Platform
+		in, want             state.QueuedMessage
+		note                 string
+	}{
+		{"same kind keeps", "r-a:codex", "r-a:codex", p, p, state.QueuedMessage{Model: "gpt-5", Agent: "plan", Reasoning: "high"}, state.QueuedMessage{Model: "gpt-5", Agent: "plan", Reasoning: "high"}, ""},
+		{"same kind, other connection", "cnx_a", "cnx_b", connection, connection, state.QueuedMessage{Model: "cnx_a:openai/gpt-5", Reasoning: "high"}, state.QueuedMessage{Reasoning: "high"}, "; model override cleared"},
+		{"destination model kept", "codex", "claudecode", p, p, state.QueuedMessage{Model: "claudecode:anthropic/opus"}, state.QueuedMessage{Model: "claudecode:anthropic/opus"}, ""},
+		{"unqualified source model", "opencode", "claudecode", p, p, state.QueuedMessage{Model: "anthropic/opus", Agent: "build"}, state.QueuedMessage{}, "; model and agent overrides cleared"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := tc.in
+			if note := clearedNote(carrySelections(tc.from, tc.to, tc.source, tc.target, &got)); got != tc.want || note != tc.note {
+				t.Fatalf("got %+v %q, want %+v %q", got, note, tc.want, tc.note)
+			}
+		})
+	}
+}
+
+type kindFake struct {
+	platforms.Platform
+	kind platforms.ID
+}
+
+func (f kindFake) NativeKind() platforms.ID { return f.kind }
