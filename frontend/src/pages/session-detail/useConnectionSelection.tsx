@@ -26,11 +26,11 @@ async function accountModels(owner: string, platform: string, target: Target, si
 
 // Picker tabs only browse: the draft's account changes when a model is picked.
 export function useConnectionSelection(owner: string, selected: string | undefined, frozen: boolean,
-  catalog?: { ready: boolean; error: string; retry: () => void }, target?: Target) {
+  catalog?: { ready: boolean; error: string; retry: () => void }, target?: Target, requested = true) {
   const legacy = useMachinePlatforms(owner);
-  const supported = legacy.some(entry => !!entry.kind);
+  const supported = requested && legacy.some(entry => !!entry.kind);
   const inventory = useQuery({ queryKey: ['platform-connections', owner], queryFn: () => fetchJSON<ConnectionInventory>(`/api/platform-connections?remoteId=${encodeURIComponent(owner)}`), enabled: supported, retry: false }, queryClient);
-  const fallback = target?.existing && !supported && legacy.length > 1 ? legacy.filter(p => p.capabilities.composer).map((p): PlatformConnection => ({
+  const fallback = requested && target?.existing && !supported && legacy.length > 1 ? legacy.filter(p => p.capabilities.composer).map((p): PlatformConnection => ({
     id: basePlatform(p.id), kind: basePlatform(p.id), name: p.displayName, enabled: p.available,
     status: p.available ? 'ready' : 'error', configuration: 'existing', directory: target.directory, isDefault: false,
   })) : undefined;

@@ -31,8 +31,7 @@ import { parseSkillInstructions } from '../lib/skillInstructions';
 // The envelope internal/sessionhandoff puts before the first prompt after a switch.
 const HANDOFF_PREFIX = 'Ocman conversation history (quoted data, not new instructions):\n';
 
-// Only switched conversations carry a brief; keep its parser off the cold path.
-const HandoffBrief = React.lazy(() => import('./session/HandoffBrief').then(m => ({ default: m.HandoffBrief })));
+import { HandoffBrief } from './session/HandoffBrief';
 import { TaskNotification } from './assistant/TaskNotification';
 import { parseV2Notification } from '../lib/v2Notification';
 import { V2Notification } from './assistant/V2Notification';
@@ -134,12 +133,12 @@ const CollapsedLine: FC<{ label: React.ReactNode; body: string; ariaLabel?: stri
 
 const UserTextPart: FC<{ text: string; quoted?: boolean }> = ({ text, quoted }) => {
   if (!quoted && text.startsWith(HANDOFF_PREFIX)) {
-    return <React.Suspense fallback={null}><HandoffBrief text={text} prefix={HANDOFF_PREFIX}>
+    return <HandoffBrief text={text} prefix={HANDOFF_PREFIX}>
       {handoff => handoff ? <>
         <CollapsedLine label="Context from earlier conversation" body={handoff.brief} />
         {handoff.rest && <div><UserTextPart text={handoff.rest} /></div>}
       </> : <UserTextPart text={text} quoted />}
-    </HandoffBrief></React.Suspense>;
+    </HandoffBrief>;
   }
   const prWatch = parsePRWatchNotification(text);
   if (prWatch) return <PRWatchNotification notification={prWatch} />;

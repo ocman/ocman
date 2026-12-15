@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -9,6 +10,43 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessionhandoff"
 )
+
+func TestMCPHandoffLookupCancellationReleasesLock(t *testing.T) {
+	s, _ := canonicalHTTPFixture(t)
+	const root = "ocm_00000000-0000-4000-8000-000000000001"
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	svc := sessionMCPService{server: s}
+	if _, err := svc.SendSessionMessage(ctx, "test", root, "hello"); err == nil {
+		t.Fatal("expected cancellation")
+	}
+	release, ok := s.handoffModule().Lock(root)
+	if !ok {
+		t.Fatal("leaked conversation lock")
+	}
+	release()
+}
+
+func TestMCPHandoffListToSend(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	const root = "ocm_00000000-0000-4000-8000-000000000001"
+	const binding = "ocm_00000000-0000-4000-8000-000000000002"
+	reg.Register(&fakePlatform{PlatformID: "old", SessionList: []db.Session{{ID: root}}})
+	reg.Register(&fakePlatform{PlatformID: "test", SessionList: []db.Session{{ID: binding}}})
+	if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'old',0,1),(?,1,?,'test',0,NULL)`, root, root, root, binding); err != nil {
+		t.Fatal(err)
+	}
+	svc := sessionMCPService{server: s}
+	rows, err := svc.ListSessions(t.Context(), "")
+	if err != nil || len(rows) != 1 || rows[0].ID != root || rows[0].Platform != "test" {
+		t.Fatalf("unexpected rows: %+v %v", rows, err)
+	}
+	_, route, id, public, release, err := svc.activeBinding(t.Context(), rows[0].Platform, rows[0].ID)
+	defer release()
+	if err != nil || route != "test" || id != binding || public != root {
+		t.Fatal(route, id, public, err)
+	}
+}
 
 func TestSwitchedConversationRoutesStableID(t *testing.T) {
 	s, binding := canonicalHTTPFixture(t)

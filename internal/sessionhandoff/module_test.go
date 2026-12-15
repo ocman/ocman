@@ -87,6 +87,10 @@ func TestSwitchRoundTrip(t *testing.T) {
 	change("r-peer:future", 400)
 	change("future", 409)
 	a.status = db.StatusLimited
+	probe := m.Queued
+	m.Queued = func(context.Context, string, string) (bool, error) { return false, platforms.ErrPlatformUnreachable }
+	change("future", 503)
+	m.Queued = probe
 	change("future", 503)
 	if active().Root != "" {
 		t.Fatal("failed switch published")

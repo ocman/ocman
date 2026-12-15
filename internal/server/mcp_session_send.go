@@ -52,8 +52,12 @@ func (s sessionMCPService) activeBinding(ctx context.Context, platform, id strin
 		return ctx, "", "", "", release, errSessionMutationInProgress
 	}
 	a, err := m.Active(ctx, id)
-	if err != nil || a.Root == "" {
-		return ctx, platform, id, "", unlock, err
+	if err != nil {
+		unlock()
+		return ctx, "", "", "", release, err
+	}
+	if a.Root == "" {
+		return ctx, platform, id, "", unlock, nil
 	}
 	owner, _ := platforms.SplitPlatformID(platform)
 	activeOwner, _ := platforms.SplitPlatformID(a.Platform)

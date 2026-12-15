@@ -32,16 +32,16 @@ func WithSegment(ctx context.Context, a Segment) context.Context {
 }
 func Current(ctx context.Context) Segment { a, _ := ctx.Value(contextKey{}).(Segment); return a }
 
-func (m *Module) settled(ctx context.Context, route string, d *platforms.SessionDetail) bool {
+func (m *Module) settled(ctx context.Context, route string, d *platforms.SessionDetail) (bool, error) {
 	if d == nil || d.Session == nil {
-		return false
+		return false, nil
 	}
 	row := d.Session
 	if row.Status == db.StatusBusy || row.PendingPermission || row.PendingQuestion || row.BackgroundTaskCount > 0 || row.BackgroundServiceCount > 0 {
-		return false
+		return false, nil
 	}
 	held, err := m.Queued(ctx, route, row.ID)
-	return !held && err == nil
+	return !held && err == nil, err
 }
 
 func (m *Module) switchPlatform(w http.ResponseWriter, r *http.Request) {
@@ -81,7 +81,12 @@ func (m *Module) switchPlatform(w http.ResponseWriter, r *http.Request) {
 		httpx.WritePlatformError(w, "reading conversation", err)
 		return
 	}
-	if !m.settled(ctx, source, d) || d.Session.ParentID != "" || d.Session.Directory == "" || d.TotalMessages < a.Start {
+	ready, err := m.settled(ctx, source, d)
+	if err != nil {
+		http.Error(w, "Could not check the current queue. Retry the switch when connected.", http.StatusServiceUnavailable)
+		return
+	}
+	if !ready || d.Session.ParentID != "" || d.Session.Directory == "" || d.TotalMessages < a.Start {
 		http.Error(w, "Finish active work, resolve prompts and empty the queue before switching a root session", http.StatusConflict)
 		return
 	}
@@ -102,7 +107,12 @@ func (m *Module) switchPlatform(w http.ResponseWriter, r *http.Request) {
 			httpx.WritePlatformError(w, "checking previous session", err)
 			return
 		}
-		if !m.settled(ctx, req.Platform, prior) || prior.Session.Directory != d.Session.Directory || prior.TotalMessages != int(prev.End.Int64) {
+		ready, err := m.settled(ctx, req.Platform, prior)
+		if err != nil {
+			http.Error(w, "Could not check the destination queue. Retry the switch when connected.", http.StatusServiceUnavailable)
+			return
+		}
+		if !ready || prior.Session.Directory != d.Session.Directory || prior.TotalMessages != int(prev.End.Int64) {
 			http.Error(w, "Previous platform session is busy or changed independently", http.StatusConflict)
 			return
 		}

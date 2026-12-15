@@ -207,7 +207,11 @@ type sessionMCPService struct{ server *Server }
 
 func (s sessionMCPService) ListSessions(ctx context.Context, directory string) ([]db.Session, error) {
 	// MCP applies its response limit after matching, so retain the full catalogue.
-	sessions := sortAndLimitSessions(s.server.fanOutSessions(ctx, directory, 0, s.server.registry.RememberSessions), -1)
+	sessions, err := s.server.handoffModule().Project(ctx, s.server.fanOutSessions(ctx, directory, 0, s.server.registry.RememberSessions))
+	if err != nil {
+		return nil, err
+	}
+	sessions = sortAndLimitSessions(sessions, -1)
 	if s.server.stateDB != nil {
 		if err := s.server.applySessionStateReadOnly(ctx, sessions); err != nil {
 			return nil, err
