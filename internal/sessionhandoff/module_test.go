@@ -115,7 +115,8 @@ func TestSwitchRoundTrip(t *testing.T) {
 	}
 	change("codex", 200)
 	s = active()
-	if creates != 1 || s.Binding != root || strings.Contains(s.Pending, "second") || !strings.Contains(s.Pending, "third") {
+	// The frontend renders the delivered envelope; a later brief must not nest it.
+	if creates != 1 || s.Binding != root || strings.Contains(s.Pending, "second") || !strings.Contains(s.Pending, "third") || strings.Count(s.Pending, "Ocman conversation") != 1 {
 		t.Fatal(s)
 	}
 	a.texts = append(a.texts, s.Pending+"fourth")
@@ -127,7 +128,7 @@ func TestSwitchRoundTrip(t *testing.T) {
 		if err := m.Merge(ctx, s, d, 1, offset, -1); err != nil {
 			t.Fatal(err)
 		}
-		if d.TotalMessages != 4 || len(d.Parts) != 1 || !strings.Contains(string(d.Parts[0].Data), want) || strings.Contains(string(d.Parts[0].Data), "Ocman conversation") {
+		if d.TotalMessages != 4 || len(d.Parts) != 1 || !strings.Contains(string(d.Parts[0].Data), want) {
 			t.Fatalf("offset %d: %+v", offset, d)
 		}
 	}
@@ -139,5 +140,65 @@ func TestSwitchRoundTrip(t *testing.T) {
 	change("future", 200)
 	if !strings.Contains(active().Pending, "fourth") {
 		t.Fatal("undelivered history lost after two switches")
+	}
+}
+
+func TestProjectKeepsChildrenOfEveryBinding(t *testing.T) {
+	const root = "ocm_00000000-0000-4000-8000-000000000001"
+	const first = "ocm_00000000-0000-4000-8000-000000000002"
+	const second = "ocm_00000000-0000-4000-8000-000000000003"
+	ctx := t.Context()
+	store, err := state.Open(statetest.Path(t), Schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	m := &Module{Deps: Deps{Store: store}}
+	if err := m.commit(ctx, Segment{Root: root, Binding: root, Platform: "codex"}, Segment{Binding: first, Platform: "claude"}, 2); err != nil {
+		t.Fatal(err)
+	}
+	a, err := m.Active(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.commit(ctx, a, Segment{Binding: second, Platform: "future"}, 4); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := m.Project(ctx, []db.Session{
+		{ID: root}, {ID: first}, {ID: second},
+		{ID: "before", ParentID: root}, {ID: "during", ParentID: first}, {ID: "after", ParentID: second}, {ID: "other", ParentID: "elsewhere"},
+		{ID: "launched", Creator: &db.SessionCreator{Platform: "claude", SessionID: first}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parents := map[string]string{}
+	for _, row := range rows {
+		parents[row.ID] = row.ParentID
+		if row.Creator != nil {
+			parents[row.ID] = "creator:" + row.Creator.SessionID
+		}
+	}
+	want := map[string]string{root: "", "before": root, "during": root, "after": root, "other": "elsewhere", "launched": "creator:" + root}
+	if fmt.Sprint(parents) != fmt.Sprint(want) {
+		t.Fatalf("parents = %v, want %v", parents, want)
+	}
+
+	a, _ = m.Active(ctx, root)
+	d := &platforms.SessionDetail{Session: &db.Session{ID: second}, SessionTree: []db.Session{{ID: second}, {ID: "after", ParentID: second}}}
+	if err := m.Merge(ctx, a, d, 0, 0, a.Seq); err != nil {
+		t.Fatal(err)
+	}
+	if d.SessionTree[0].ID != root || d.SessionTree[1].ParentID != root {
+		t.Fatalf("tree = %+v", d.SessionTree)
+	}
+
+	// Opening a child links back to the conversation, not a hidden execution.
+	d = &platforms.SessionDetail{Session: &db.Session{ID: "during", ParentID: first}, SessionTree: []db.Session{{ID: first}, {ID: "during", ParentID: first}}}
+	if err := m.ProjectDetail(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	if d.Session.ParentID != root || len(d.SessionTree) != 1 || d.SessionTree[0].ParentID != root {
+		t.Fatalf("child detail = %+v %+v", d.Session, d.SessionTree)
 	}
 }

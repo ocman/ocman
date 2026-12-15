@@ -12,9 +12,10 @@ import { PlatformLogo } from '../../components/PlatformBadge';
 import type { ModelPickerContext } from '../../components/assistant/ModelPicker';
 import { favoritesTab } from '../../components/assistant/favoritesTab';
 import { connectionForModel, ownerConnectionID } from './connectionSelection';
-import { connectionAvailabilityLabel } from '../../lib/platformConnections';
+import { connectionAvailabilityLabel, type PlatformConnection } from '../../lib/platformConnections';
+import { basePlatform } from '../../lib/modelRef';
 
-type Target = { directory: string; pendingClone?: boolean };
+type Target = { directory: string; pendingClone?: boolean; existing?: boolean };
 
 /** One account's own catalog, read without switching the draft to it. */
 async function accountModels(owner: string, platform: string, target: Target, signal: AbortSignal) {
@@ -29,7 +30,11 @@ export function useConnectionSelection(owner: string, selected: string | undefin
   const legacy = useMachinePlatforms(owner);
   const supported = legacy.some(entry => !!entry.kind);
   const inventory = useQuery({ queryKey: ['platform-connections', owner], queryFn: () => fetchJSON<ConnectionInventory>(`/api/platform-connections?remoteId=${encodeURIComponent(owner)}`), enabled: supported, retry: false }, queryClient);
-  const connections = inventory.data?.supported ? inventory.data.connections : undefined;
+  const fallback = target?.existing && !supported && legacy.length > 1 ? legacy.filter(p => p.capabilities.composer).map((p): PlatformConnection => ({
+    id: basePlatform(p.id), kind: basePlatform(p.id), name: p.displayName, enabled: p.available,
+    status: p.available ? 'ready' : 'error', configuration: 'existing', directory: target.directory, isDefault: false,
+  })) : undefined;
+  const connections = inventory.data?.supported ? inventory.data.connections : fallback;
   const [favoriteScope, setFavoriteScope] = useState('');
   const [browse, setBrowse] = useState<{ scope: string; id: string }>();
   const scope = JSON.stringify([owner, selected, target?.directory]);

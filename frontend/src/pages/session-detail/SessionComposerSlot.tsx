@@ -6,6 +6,7 @@ import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { FirstSubmissionNotice } from './FirstSubmissionNotice';
 import { LaunchProgressCard } from '../../components/LaunchProgressCard';
 import { useSessionFirstSubmission } from './firstSubmission';
+import { SessionModelComposer } from './SessionModelComposer';
 
 export interface SessionComposerSlotProps {
   sessionId: string;
@@ -16,6 +17,7 @@ export interface SessionComposerSlotProps {
   firstUnreadMessageId: string | null;
   onJumpToUnread: (messageId: string) => void;
   pendingPrompt?: boolean;
+  childSession?: boolean;
   composer: ComponentProps<typeof Composer> | null;
 }
 
@@ -46,6 +48,7 @@ export function SessionComposerSlot({
   platformId,
   directory,
   remoteId,
+  childSession,
   pendingPrompt,
   composer,
 }: SessionComposerSlotProps) {
@@ -57,11 +60,13 @@ export function SessionComposerSlot({
       {composer ? (
         <>
           <FirstSubmissionNotice sessionId={sessionId} />
-          <Composer {...composer}
-            platform={platformId}
-            disabled={composer.disabled || pendingPrompt || firstPending}
-            disabledHint={firstPending ? 'Waiting for the first submission…' : composer.disabledHint}
-            onLaunchRequest={firstPending ? undefined : composer.onLaunchRequest} />
+          {directory && sessionId.startsWith('ocm_') && !childSession && !firstPending ? (
+            <SessionModelComposer key={`${sessionId}:${platformId}`} sessionId={sessionId} platform={platformId}
+              directory={directory} owner={remoteId || 'local'} composer={{ ...composer, disabled: composer.disabled || pendingPrompt }} />
+          ) : <Composer {...composer} platform={platformId}
+              disabled={composer.disabled || pendingPrompt || firstPending}
+              disabledHint={firstPending ? 'Waiting for the first submission…' : composer.disabledHint}
+              onLaunchRequest={firstPending ? undefined : composer.onLaunchRequest} />}
         </>
       ) : null}
     </ErrorBoundary>

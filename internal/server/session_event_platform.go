@@ -120,20 +120,51 @@ func (s *Server) publicSessionEvent(event string, data []byte) ([]byte, bool) {
 	if !ok {
 		return nil, false
 	}
-	if key == "" {
+	public, ok := s.publicConversationID(id)
+	if !ok {
+		return nil, false
+	}
+	if key == "" && public == id {
 		return data, true
 	}
-	fields["platform"], _ = json.Marshal(key)
+	if key != "" {
+		fields["platform"], _ = json.Marshal(key)
+	}
+	publicID, _ := json.Marshal(public)
+	if public != id {
+		fields["sessionID"] = publicID
+	}
 	for _, field := range []string{"session", "patch"} {
 		var row map[string]json.RawMessage
 		if json.Unmarshal(fields[field], &row) != nil || row == nil {
 			continue
 		}
-		if _, exists := row["platform"]; exists {
+		if _, exists := row["platform"]; exists && key != "" {
 			row["platform"] = fields["platform"]
-			fields[field], _ = json.Marshal(row)
 		}
+		var rowID string
+		if public != id && json.Unmarshal(row["id"], &rowID) == nil && rowID == id {
+			row["id"] = publicID
+		}
+		fields[field], _ = json.Marshal(row)
 	}
 	data, _ = json.Marshal(fields)
 	return data, true
+}
+
+// publicConversationID names the conversation a platform session executes after
+// a platform switch. Events from a replaced execution would overwrite the
+// conversation's live state, so they are not published.
+func (s *Server) publicConversationID(id string) (string, bool) {
+	if s.stateDB == nil {
+		return id, true
+	}
+	a, err := s.handoffModule().Active(s.lifetime(), id)
+	if err != nil || a.Root == "" || a.Root == id && a.Binding != id {
+		return id, true
+	}
+	if a.Binding != id {
+		return "", false
+	}
+	return a.Root, true
 }

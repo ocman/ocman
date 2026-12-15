@@ -1,5 +1,6 @@
 import type { Session } from './api';
 import { hasPendingPrompt } from './sessionVisibility';
+import { lineageParents } from './sessionLineage';
 
 export const SESSION_FILTER_DEFAULTS = {
   alwaysShowPrompts: true,
@@ -26,12 +27,12 @@ export const SESSION_FILTER_FIELDS = [
 export function hiddenSessionOrigins(sessions: readonly Session[], { showFactory, showRoutines, showPlugins }: SessionOriginFilters): Set<string> {
   const hidden = new Set<string>();
   const children = new Map<string, string[]>();
+  const parentKey = lineageParents(sessions);
   for (const session of sessions) {
     const key = `${session.platform}\0${session.id}`;
     if ((!showFactory && session.factoryAttemptId) || (!showRoutines && session.routineId)
       || (!showPlugins && session.origin === 'plugin')) hidden.add(key);
-    const parent = session.parentId ? `${session.platform}\0${session.parentId}`
-      : session.creator && `${session.creator.platform}\0${session.creator.sessionId}`;
+    const parent = parentKey(session);
     if (!parent) continue;
     const siblings = children.get(parent) ?? [];
     siblings.push(key);

@@ -217,7 +217,15 @@ export function SessionDetail({ id }: SessionDetailProps) {
     setPendingPermission,
     setPendingQuestion,
     patchSession,
+    movedTo,
   } = view;
+  // Old links to a platform session that joined a conversation open the conversation.
+  useEffect(() => {
+    if (!movedTo) return;
+    const query = new URLSearchParams(searchParams);
+    query.set('platform', movedTo.platform);
+    navigate(`/session/${encodeURIComponent(movedTo.id)}?${query}`, { replace: true });
+  }, [movedTo, searchParams, navigate]);
 
   // Display in-flight sends until the server message reaches the thread.
   const pending = usePendingSend(id);
@@ -894,6 +902,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                       )}
                     </div>
                     <SessionComposerSlot
+                      childSession={!!session.parentId}
                       sessionId={session.id}
                       platformId={session.platform}
                       directory={session.directory}

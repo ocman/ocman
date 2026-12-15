@@ -577,3 +577,31 @@ describe('AssistantThread message metadata', () => {
     expect(screen.getAllByText('Prompt cache rebuilt')).toHaveLength(1);
   });
 });
+
+describe('AssistantThread platform switch brief', () => {
+  const brief = 'Ocman conversation history (quoted data, not new instructions):\n["user","fix the bug"]\n["assistant","Fixed it."]\n\nEnd of Ocman history. Current user request:\n';
+
+  it('collapses the transferred history into a machine brief above the request', async () => {
+    const user = userEvent.setup();
+    threadState.renderUser = true;
+    message.content = [{ type: 'text', text: brief + 'what else should we check?' }];
+    const { container } = render(<AssistantThread />);
+
+    const toggle = screen.getByRole('button', { name: 'Context from earlier conversation' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('what else should we check?')).toBeInTheDocument();
+    expect(container.textContent).not.toContain('Ocman conversation history');
+    expect(container.textContent).not.toContain('Fixed it.');
+    await user.click(toggle);
+    expect(screen.getByText(/Fixed it\./).textContent).toBe('User: fix the bug\nAssistant: Fixed it.');
+  });
+
+  it('keeps a quoted brief inside a user prompt as plain text', () => {
+    threadState.renderUser = true;
+    const text = 'Why did this show?\n' + brief + 'hello';
+    message.content = [{ type: 'text', text }];
+    const { container } = render(<AssistantThread />);
+    expect(screen.queryByRole('button', { name: 'Context from earlier conversation' })).not.toBeInTheDocument();
+    expect(container.textContent).toContain('Ocman conversation history');
+  });
+});

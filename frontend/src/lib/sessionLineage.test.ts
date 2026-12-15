@@ -19,6 +19,16 @@ describe('sessionLineage', () => {
     expect(family.unavailableParent).toBe(false);
   });
 
+  it('keeps Ocman children under a conversation that switched platforms', () => {
+    const root = row('ocm_00000000-0000-4000-8000-000000000001', { platform: 'claude' });
+    const before = row('ocm_00000000-0000-4000-8000-000000000002', { platform: 'codex', parentId: root.id, timeCreated: 1 });
+    const launched = row('ocm_00000000-0000-4000-8000-000000000003', { platform: 'future', creator: { platform: 'codex', sessionId: root.id, createdAt: 2 }, timeCreated: 2 });
+    const family = sessionLineage(before, [], [root, before, launched]);
+    expect(family.root).toEqual(root);
+    expect(family.unavailableParent).toBe(false);
+    expect(family.children.get(lineageKey(root))).toEqual([before, launched]);
+  });
+
   it('cuts ancestor cycles and ignores self-links', () => {
     const a = row('a', { parentId: 'b' });
     const b = row('b', { parentId: 'a' });

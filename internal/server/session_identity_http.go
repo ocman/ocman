@@ -96,7 +96,10 @@ func (s *Server) withOwnedSessionPath(next http.HandlerFunc) http.HandlerFunc {
 					return
 				}
 				if a.Root != "" {
-					if a.Root != id || (r.Method != http.MethodGet && platform != "" && platform != a.Platform) {
+					// Reads through a stale execution link serve its conversation, whose
+					// public ID tells the browser where to go; writes must name it.
+					write := r.Method != http.MethodGet
+					if write && (a.Root != id || platform != "" && platform != a.Platform) {
 						http.Error(w, "Platform changed. Reopen the conversation.", http.StatusConflict)
 						return
 					}

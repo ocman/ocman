@@ -2,9 +2,24 @@ import type { Session } from './api';
 
 export const lineageKey = ({ platform, id }: Pick<Session, 'platform' | 'id'>) => `${platform}\0${id}`;
 
-function parentKey(session: Session) {
-  if (session.parentId) return lineageKey({ id: session.parentId, platform: session.platform });
-  if (session.creator) return lineageKey({ id: session.creator.sessionId, platform: session.creator.platform });
+type LineageRow = Pick<Session, 'platform' | 'id' | 'parentId' | 'creator'>;
+
+// Remote platforms are `r-<remote>:<platform>`; local ones carry no owner.
+const owner = (platform = '') => platform.slice(0, Math.max(0, platform.indexOf(':')));
+
+/**
+ * Resolves parent and creator links to row keys. Ocman IDs are unique per owner,
+ * so a conversation that switched platforms keeps children from earlier
+ * platforms; native IDs stay scoped to their connection.
+ */
+export function lineageParents(sessions: Iterable<Pick<Session, 'platform' | 'id'>>) {
+  const canonical = new Map<string, string>();
+  for (const s of sessions) if (s.id.startsWith('ocm_')) canonical.set(`${owner(s.platform)}\0${s.id}`, lineageKey(s));
+  const resolve = (id: string, platform: string) => canonical.get(`${owner(platform)}\0${id}`) ?? lineageKey({ id, platform });
+  return (session: LineageRow) => {
+    if (session.parentId) return resolve(session.parentId, session.platform);
+    if (session.creator) return resolve(session.creator.sessionId, session.creator.platform);
+  };
 }
 
 /** Native ancestry takes precedence, as it does in the session list. */
@@ -15,6 +30,7 @@ export function sessionLineage(current: Session, nativeTree: readonly Session[],
     const key = lineageKey(session);
     sessions.set(key, { ...sessions.get(key), ...session });
   }
+  const parentKey = lineageParents(sessions.values());
 
   const children = new Map<string, Session[]>();
   for (const [key, session] of sessions) {

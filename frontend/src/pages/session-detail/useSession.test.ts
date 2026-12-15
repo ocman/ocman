@@ -107,6 +107,17 @@ it('routes a notification deep link to its explicit owner instead of a same-id c
   unmount();
 });
 
+it('reports the conversation a stale platform session link belongs to without loading it', async () => {
+  const detail = makeDetail();
+  const conversation = 'ocm_00000000-0000-4000-8000-000000000001';
+  const fetchSession = vi.fn().mockResolvedValue({ ...detail, session: { ...detail.session, id: conversation, platform: 'claude' } });
+  const { result, unmount } = renderHook(() => useSession(SID, { fetchSession }));
+  await waitFor(() => expect(result.current.movedTo).toEqual({ from: SID, id: conversation, platform: 'claude' }));
+  expect(result.current.session).toBeNull();
+  expect(useApiStore.getState().getCachedSession(SID)).toBeFalsy();
+  unmount();
+});
+
 function makeDetail(overrides: Partial<SessionDetail> = {}): SessionDetail {
   return {
     session: {

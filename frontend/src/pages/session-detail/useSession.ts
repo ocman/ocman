@@ -42,6 +42,8 @@ export interface UseSessionOptions {
 export interface UseSessionResult extends SessionView {
   agentNotice?: import('../../lib/conversation/events').AgentNotice;
   dismissAgentNotice?: () => void;
+  /** The conversation a stale platform session link belongs to. */
+  movedTo?: { from: string; id: string; platform: string } | null;
   status: UseSessionStatus;
   /** Explicit retry replacing the view with authoritative state. */
   reload: () => Promise<void>;

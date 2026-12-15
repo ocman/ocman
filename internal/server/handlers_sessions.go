@@ -191,8 +191,13 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 			detail.SessionTree[i].Platform = string(key)
 		}
 	}
-	if err := s.handoffModule().Merge(r.Context(), sessionhandoff.Current(r.Context()), detail, limit, offset, -1); err != nil {
-		httpx.WritePlatformError(w, "reading earlier platforms", err)
+	if a := sessionhandoff.Current(r.Context()); a.Root != "" {
+		if err := s.handoffModule().Merge(r.Context(), a, detail, limit, offset, -1); err != nil {
+			httpx.WritePlatformError(w, "reading earlier platforms", err)
+			return
+		}
+	} else if err := s.handoffModule().ProjectDetail(r.Context(), detail); err != nil {
+		httpx.ServerError(w, "projecting session bindings", err)
 		return
 	}
 	body := map[string]interface{}{

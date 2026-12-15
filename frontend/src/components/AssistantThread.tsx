@@ -28,6 +28,7 @@ import { parseLocalCommand } from '../lib/localCommand';
 import { parseTaskNotification } from '../lib/taskNotification';
 import { parseAgentMessage } from '../lib/agentMessage';
 import { parseSkillInstructions } from '../lib/skillInstructions';
+import { parseHandoffBrief } from '../lib/handoffBrief';
 import { TaskNotification } from './assistant/TaskNotification';
 import { parseV2Notification } from '../lib/v2Notification';
 import { V2Notification } from './assistant/V2Notification';
@@ -127,7 +128,29 @@ const SkillCall: FC<{ name: string; instructions: string }> = ({ name, instructi
   );
 };
 
+/** Earlier turns Ocman forwarded to a new platform after a switch. */
+const HandoffBrief: FC<{ brief: string }> = ({ brief }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="oc-read-line oc-skill-called" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="oc-read-arrow" aria-hidden="true">→</span> Context from earlier conversation
+      </button>
+      {open && <div className="oc-skill-called-body">{brief}</div>}
+    </>
+  );
+};
+
 const UserTextPart: FC<{ text: string }> = ({ text }) => {
+  const handoff = parseHandoffBrief(text);
+  if (handoff) {
+    return (
+      <>
+        <HandoffBrief brief={handoff.brief} />
+        {handoff.rest && <div><UserTextPart text={handoff.rest} /></div>}
+      </>
+    );
+  }
   const prWatch = parsePRWatchNotification(text);
   if (prWatch) return <PRWatchNotification notification={prWatch} />;
   const agentMessage = parseAgentMessage(text);

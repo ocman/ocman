@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
 )
 
@@ -114,12 +115,13 @@ func (m *Module) Project(ctx context.Context, rows []db.Session) ([]db.Session, 
 		return nil, err
 	}
 	defer links.Close()
-	aliases := map[string]string{}
+	aliases, roots := map[string]string{}, map[string]string{}
 	for links.Next() {
 		var id, active, root string
 		if err := links.Scan(&id, &active, &root); err != nil {
 			return nil, err
 		}
+		roots[id] = root
 		if id == active {
 			aliases[id] = root
 		} else {
@@ -137,7 +139,33 @@ func (m *Module) Project(ctx context.Context, rows []db.Session) ([]db.Session, 
 			}
 			row.ID = root
 		}
+		// Children keep the execution that spawned them; show them under the conversation.
+		if root, ok := roots[row.ParentID]; ok {
+			row.ParentID = root
+		}
+		if row.Creator != nil {
+			if root, ok := roots[row.Creator.SessionID]; ok {
+				creator := *row.Creator
+				creator.SessionID = root
+				row.Creator = &creator
+			}
+		}
 		out = append(out, row)
 	}
 	return out, nil
+}
+
+// ProjectDetail applies Project to a session that is not itself a switched
+// conversation, such as a child spawned after a switch.
+func (m *Module) ProjectDetail(ctx context.Context, d *platforms.SessionDetail) error {
+	if d == nil || d.Session == nil {
+		return nil
+	}
+	rows, err := m.Project(ctx, []db.Session{*d.Session})
+	if err != nil || len(rows) == 0 {
+		return err
+	}
+	*d.Session = rows[0]
+	d.SessionTree, err = m.Project(ctx, d.SessionTree)
+	return err
 }

@@ -6,6 +6,14 @@ const row = (value: Partial<Session> = {}) => ({ id: 'session', platform: 'local
 
 describe('shared session filters', () => {
 
+  it('hides children of a routine conversation that switched platforms', () => {
+    const root = 'ocm_00000000-0000-4000-8000-000000000001';
+    const child = 'ocm_00000000-0000-4000-8000-000000000002';
+    const sessions = [row({ id: root, platform: 'claude', routineId: 'routine' }), row({ id: child, platform: 'codex', parentId: root })];
+    expect([...hiddenSessionOrigins(sessions, { showFactory: true, showRoutines: false, showPlugins: true })].sort())
+      .toEqual([`claude\0${root}`, `codex\0${child}`]);
+  });
+
   it('hides origin descendants without crossing owners and terminates on cycles', () => {
     const sessions = [row({ id: 'root', routineId: 'routine', parentId: 'grandchild' }), row({ id: 'child', parentId: 'root' }),
       row({ id: 'grandchild', parentId: 'child' }), row({ id: 'root', platform: 'remote' }), row({ id: 'child', platform: 'remote', parentId: 'root' }),

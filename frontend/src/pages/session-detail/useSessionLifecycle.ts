@@ -61,6 +61,7 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
   const [sseDebugEvents, setSseDebugEvents] = useState<StreamDebugEvent[]>([]);
   const [changesDirtyTick, setChangesDirtyTick] = useState(0);
   const [notice, setNotice] = useState<{ sessionId: string; platform?: string; notice: AgentNotice } | null>(null);
+  const [movedTo, setMovedTo] = useState<{ from: string; id: string; platform: string } | null>(null);
   const dismissAgentNotice = useCallback(() => setNotice(null), []);
   const abortRef = useRef<AbortController | null>(null);
   const reloadRef = useRef<() => Promise<void>>(async () => {});
@@ -150,6 +151,11 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
       try {
         const detail = await fetchSession(sessionId, pageSize, 0, controller.signal, routedPlatform, opened);
         if (cancelled || controller.signal.aborted) return false;
+        // A link to a platform session that joined a conversation serves that conversation.
+        if (detail.session.id !== sessionId && detail.session.id.startsWith('ocm_')) {
+          setMovedTo({ from: sessionId, id: detail.session.id, platform: detail.session.platform });
+          return false;
+        }
         opened = true;
         entryRef.current.opened = true;
         events.flush();
@@ -342,5 +348,5 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
   return { status, loading, loadError, refreshing, refreshError, historyReady, historyGeneration, historyGenerationRef,
     sseReconnecting, sseNextRetryAt, sseDebugEvents, changesDirtyTick, reload, refresh, retryNow,
     agentNotice: notice?.sessionId === sessionId && notice?.platform === routedPlatform ? notice?.notice : undefined,
-    dismissAgentNotice };
+    dismissAgentNotice, movedTo: movedTo?.from === sessionId ? movedTo : null };
 }

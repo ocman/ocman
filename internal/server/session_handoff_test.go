@@ -21,10 +21,14 @@ func TestSwitchedConversationRoutesStableID(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	request := func(method, platform string, want int) {
+	request := func(method, platform string, want int, id ...string) {
 		t.Helper()
-		r := httptest.NewRequest(method, "/api/session/"+root+"?platform="+platform, nil)
-		r.SetPathValue("id", root)
+		target := root
+		if len(id) > 0 {
+			target = id[0]
+		}
+		r := httptest.NewRequest(method, "/api/session/"+target+"?platform="+platform, nil)
+		r.SetPathValue("id", target)
 		w := httptest.NewRecorder()
 		handler(w, r)
 		if w.Code != want {
@@ -34,6 +38,9 @@ func TestSwitchedConversationRoutesStableID(t *testing.T) {
 	request(http.MethodGet, "old", http.StatusNoContent)
 	request(http.MethodPost, "old", http.StatusConflict)
 	request(http.MethodPost, "test", http.StatusNoContent)
+	// A stale link to an execution reads the conversation it belongs to.
+	request(http.MethodGet, "test", http.StatusNoContent, binding)
+	request(http.MethodPost, "test", http.StatusConflict, binding)
 	release, ok := s.handoffModule().Lock(root)
 	if !ok {
 		t.Fatal("lock not released")

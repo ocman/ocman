@@ -306,3 +306,26 @@ func TestPublicSessionEventNamedConflictsAreOwnerScoped(t *testing.T) {
 		})
 	}
 }
+
+func TestPublicSessionEventNamesSwitchedConversation(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	eventConnection(t, reg, "cnx_expected", "local", "retained")
+	id := eventCatalogueRow(t, s, "local", "retained")
+	const root = "ocm_00000000-0000-4000-8000-000000000001"
+	if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'old',0,1),(?,1,?,'cnx_expected',0,NULL)`, root, root, root, id); err != nil {
+		t.Fatal(err)
+	}
+	original, _ := json.Marshal(map[string]any{"platform": "claudecode", "sessionID": id, "session": db.Session{ID: id, Platform: "claudecode"}, "patch": map[string]any{"status": "busy"}})
+	data, ok := s.publicSessionEvent("ocman.session.status", original)
+	if !ok {
+		t.Fatal("active platform event rejected")
+	}
+	var got struct {
+		Platform  string
+		SessionID string
+		Session   db.Session
+	}
+	if err := json.Unmarshal(data, &got); err != nil || got.SessionID != root || got.Session.ID != root || got.Platform != "cnx_expected" {
+		t.Fatalf("event = %s", data)
+	}
+}
