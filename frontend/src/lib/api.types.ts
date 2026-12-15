@@ -460,6 +460,7 @@ export interface SessionCompaction {
 }
 
 export interface SessionDetail {
+  historyRetryOffset?: number;
   compactions?: SessionCompaction[];
   session: Session & { contextTokenCount?: number };
   sessionTree?: Session[];

@@ -210,6 +210,9 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		"defaultAgent":      detail.DefaultAgent,
 		"defaultModel":      detail.DefaultModel,
 	}
+	if detail.HistoryRetryOffset != nil {
+		body["historyRetryOffset"] = *detail.HistoryRetryOffset
+	}
 	if detail.Creator != nil {
 		body["creator"] = detail.Creator
 	}

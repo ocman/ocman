@@ -134,6 +134,10 @@ func (m *Module) switchPlatform(w http.ResponseWriter, r *http.Request) {
 		httpx.WritePlatformError(w, "building conversation history", err)
 		return
 	}
+	if d.HistoryRetryOffset != nil {
+		httpx.WritePlatformError(w, "building conversation history", platforms.ErrHistoryUnavailable)
+		return
+	}
 	next.Pending = prompt(d)
 	if next.Binding == "" {
 		created, err := m.Create(w, r, req.Platform, platforms.CreateSessionRequest{Directory: d.Session.Directory, Title: d.Session.Title, Creation: &platforms.CreationIdentity{Origin: "user", RequestKey: fmt.Sprintf("handoff:%s:%d:%s", a.Root, a.Seq+1, req.Platform)}})

@@ -107,6 +107,18 @@ it('routes a notification deep link to its explicit owner instead of a same-id c
   unmount();
 });
 
+it('keeps the active session open while earlier messages await retry', async () => {
+  const detail = makeDetail();
+  const fetchSession = vi.fn().mockResolvedValueOnce({ ...detail, historyRetryOffset: 0 }).mockResolvedValue(detail);
+  const hook = renderHook(() => useSession(SID, { fetchSession }));
+  await waitFor(() => expect(hook.result.current.refreshError).toContain('Earlier messages'));
+  expect(hook.result.current.session?.id).toBe(SID);
+  expect(hook.result.current.loadError).toBeNull();
+  await act(async () => { await hook.result.current.reload(); });
+  expect(hook.result.current.refreshError).toBeNull();
+  hook.unmount();
+});
+
 it('consumes a same-ID redirect before switching back while the detail read is pending', async () => {
   const id = 'ocm_00000000-0000-4000-8000-000000000001';
   const detail = makeDetail();

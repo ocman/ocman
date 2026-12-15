@@ -183,7 +183,7 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
         setTotalMessages(detail.totalMessages || detail.session.messageCount || 0);
         setLoadError(null);
         setRefreshing(false);
-        setRefreshError(null);
+        setRefreshError(detail.historyRetryOffset == null ? null : 'Earlier messages could not be loaded. Retry to fetch them.');
         setCachedSession(sessionId, {
           session: { ...detail.session, contextTokenCount: detail.session.contextTokenCount ?? detail.contextTokenCount },
           sessionTree: detail.sessionTree,

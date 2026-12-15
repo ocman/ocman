@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -195,11 +196,23 @@ func (m *Module) Merge(ctx context.Context, a Segment, d *platforms.SessionDetai
 			left--
 			continue
 		}
-		// Segments share the conversation's machine, so a failed read fails
-		// the page like the active segment would. A gap would shift offsets.
 		page, err := m.segmentPage(ctx, a, s, read, activeCount, n, skip)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err == nil && (page == nil || len(page.Messages) != n) {
+			err = platforms.ErrHistoryUnavailable
+		}
 		if err != nil {
-			return err
+			if offset != 0 || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return err
+			}
+			// Stop at the first unreadable range. Keep counting older segments
+			// without fetching them or inserting a message that shifts offsets.
+			retry := d.TotalMessages - count
+			d.HistoryRetryOffset = &retry
+			left = 0
+			continue
 		}
 		// Native message IDs need only be unique within one execution.
 		markDelivery(page, s, n+skip == count)

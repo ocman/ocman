@@ -250,9 +250,7 @@ func (brokenFake) Session(context.Context, string, int, int) (*platforms.Session
 }
 
 // Earlier segments are retained history: a disabled local platform still reads
-// from the store. Every segment lives on the conversation's machine, so a
-// failed read fails the page like the active segment would; a counted gap
-// would shift every later page offset.
+// from the store. A partial cold read must not shift older page offsets.
 func TestMergeReadsRetainedHistoryAndFailsUnreadableSegments(t *testing.T) {
 	const root = "ocm_00000000-0000-4000-8000-000000000001"
 	const broken = "ocm_00000000-0000-4000-8000-000000000002"
@@ -292,6 +290,20 @@ func TestMergeReadsRetainedHistoryAndFailsUnreadableSegments(t *testing.T) {
 			got = append(got, part.Text)
 		}
 		return got, d.TotalMessages, err
+	}
+	// A replacement transcript may be shorter than its recorded end. The
+	// first read must still return the live conversation and a stable offset.
+	middle.texts = nil
+	cold, _ := current.Session(ctx, live, 30, 0)
+	if err := m.Merge(ctx, a, cold, 30, 0, -1); err != nil {
+		t.Fatalf("cold open lost active detail: %v", err)
+	}
+	if cold.Session.ID != root || len(cold.Messages) != 1 || cold.TotalMessages != 4 || cold.HistoryRetryOffset == nil || *cold.HistoryRetryOffset != 1 {
+		t.Fatalf("partial detail: %+v", cold)
+	}
+	middle.texts = []string{"middle"}
+	if got, total, err := page(30, *cold.HistoryRetryOffset); err != nil || fmt.Sprint(got) != "[first second middle]" || total != 4 {
+		t.Fatalf("retry: %q total %d %v", got, total, err)
 	}
 	got, total, err := page(10, 0)
 	if err != nil || fmt.Sprint(got) != "[first second middle now]" || total != 4 {

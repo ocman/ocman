@@ -43,6 +43,7 @@ type ID string
 // FR-14. Every adapter must return the same shape — handlers trust the
 // typed fields rather than extracting from a map.
 type SessionDetail struct {
+	HistoryRetryOffset *int                      `json:"historyRetryOffset,omitempty"`
 	Compactions        []sessioncompaction.Entry `json:"compactions,omitempty"`
 	Creator            *SessionCreator           `json:"creator,omitempty"`
 	Session            *db.Session               `json:"session"`
