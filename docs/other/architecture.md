@@ -624,8 +624,8 @@ flowchart LR
     A --> E[Owner execution and stream]
 ```
 
-- The conversation toolbar switches platforms on the same machine between
-  turns. The original Ocman ID stays in the URL. Each execution keeps its own
+- Choosing another platform's model in the composer's model picker switches
+  platforms on the same machine between turns. The original Ocman ID stays in the URL. Each execution keeps its own
   immutable owner catalogue entry. The hub stores segment boundaries and the
   active entry in `session_segment` and projects a single sidebar row.
 - `internal/sessionhandoff` reads up to 100 recent messages, quoting up to

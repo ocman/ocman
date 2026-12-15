@@ -587,7 +587,7 @@ describe('AssistantThread platform switch brief', () => {
     message.content = [{ type: 'text', text: brief + 'what else should we check?' }];
     const { container } = render(<AssistantThread />);
 
-    const toggle = screen.getByRole('button', { name: 'Context from earlier conversation' });
+    const toggle = await screen.findByRole('button', { name: 'Context from earlier conversation' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByText('what else should we check?')).toBeInTheDocument();
     expect(container.textContent).not.toContain('Ocman conversation history');

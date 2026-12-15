@@ -1,6 +1,5 @@
 import type { Session } from './api';
 import { hasPendingPrompt } from './sessionVisibility';
-import { lineageParents } from './sessionLineage';
 
 export const SESSION_FILTER_DEFAULTS = {
   alwaysShowPrompts: true,
@@ -23,6 +22,26 @@ export const SESSION_FILTER_FIELDS = [
   ['showRoutines', 'Show routines'],
   ['showPlugins', 'Show plugins'],
 ] as const;
+
+type LineageRow = Pick<Session, 'platform' | 'id' | 'parentId' | 'creator'>;
+
+// Remote platforms are `r-<remote>:<platform>`; local ones carry no owner.
+const owner = (platform = '') => platform.slice(0, Math.max(0, platform.indexOf(':')));
+
+/**
+ * Resolves parent and creator links to row keys. Ocman IDs are unique per owner,
+ * so a conversation that switched platforms keeps children from earlier
+ * platforms; native IDs stay scoped to their connection.
+ */
+export function lineageParents(sessions: Iterable<Pick<Session, 'platform' | 'id'>>) {
+  const canonical = new Map<string, string>();
+  for (const s of sessions) if (s.id.startsWith('ocm_')) canonical.set(`${owner(s.platform)}\0${s.id}`, `${s.platform}\0${s.id}`);
+  const resolve = (id: string, platform: string) => canonical.get(`${owner(platform)}\0${id}`) ?? `${platform}\0${id}`;
+  return (session: LineageRow) => {
+    if (session.parentId) return resolve(session.parentId, session.platform);
+    if (session.creator) return resolve(session.creator.sessionId, session.creator.platform);
+  };
+}
 
 export function hiddenSessionOrigins(sessions: readonly Session[], { showFactory, showRoutines, showPlugins }: SessionOriginFilters): Set<string> {
   const hidden = new Set<string>();

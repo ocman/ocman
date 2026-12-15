@@ -38,7 +38,7 @@ export function Composer({
   activeDurationMs, timeCreated, durationMs, sessionId, platform, draftKey: draftKeyProp, tokensPerSecond, initialAttachments, onAttachmentsChange, onAttachmentProcessing,
   tokenStats, estimatedCost, sessionTreeStats, selectedReasoning, onReasoningChange,
   disabledHint, disabledLabel, onLaunchRequest, launching, directory, newConversation,
-  worktreesSupported, worktrees, permissionControl, footerStatus, composerRef, target, onTargetChange,
+  worktreesSupported, worktrees, permissionControl, footerStatus, composerRef, onModelPickerRequest, target, onTargetChange,
   remoteId, remoteName, remoteStale, onMachineChange, machineSource,
 }: ComposerProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -116,7 +116,11 @@ export function Composer({
     onModelChange, onAgentChange, onRefreshModels,
     onTextChange: (text) => syncInputRef.current(text),
   });
-  const { openModelPicker, openAgentPicker, openSkillPicker, openRoutinePicker } = pickers;
+  const { openAgentPicker, openSkillPicker, openRoutinePicker } = pickers;
+  const openPicker = pickers.openModelPicker;
+  const openModelPicker = useCallback((query = '') => {
+    if (!onModelPickerRequest?.(query)) openPicker(query);
+  }, [onModelPickerRequest, openPicker]);
   useImperativeHandle(composerRef, () => ({ openModelPicker, openAgentPicker, getText: () => inputRef.current?.value ?? '' }), [openModelPicker, openAgentPicker]);
 
   const clearComposerInput = useCallback(() => {

@@ -13,14 +13,20 @@ type Props = {
   directory: string;
   owner: string;
   composer: ComponentProps<typeof Composer>;
+  /** Reopens the picker request that loaded this composer. */
+  openPicker?: string;
 };
 
-export function SessionModelComposer({ sessionId, platform, directory, owner, composer }: Props) {
+export function SessionModelComposer({ sessionId, platform, directory, owner, composer, openPicker }: Props) {
   const [, setSearch] = useSearchParams();
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const request = useRef<{ effort: string } | null>(null);
   useEffect(() => () => { request.current = null; }, []);
+  const { composerRef } = composer;
+  useEffect(() => {
+    if (openPicker !== undefined && composerRef && typeof composerRef === 'object') composerRef.current?.openModelPicker(openPicker);
+  }, [openPicker, composerRef]);
   const { modelPicker, platformForModel } = useConnectionSelection(owner, platform,
     !!composer.isRunning || !!composer.disabled, undefined, { directory, existing: true });
 

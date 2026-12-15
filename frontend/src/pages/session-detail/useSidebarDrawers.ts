@@ -7,7 +7,7 @@ import { matchesSessionSearch } from './sidebarSessionSearch';
 import { hasBackgroundWork, hasPendingPrompt } from '../../lib/sessionVisibility';
 import { sessionAttentionKey } from '../../lib/sessionAttention';
 import { nestSessions } from '../../lib/nestSessions';
-import { lineageParents } from '../../lib/sessionLineage';
+import { lineageParents } from '../../lib/sessionListFilters';
 
 const DRAWERS = [
   { id: 'archived', label: 'Background', icon: 'bi-archive' },

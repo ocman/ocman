@@ -28,7 +28,11 @@ import { parseLocalCommand } from '../lib/localCommand';
 import { parseTaskNotification } from '../lib/taskNotification';
 import { parseAgentMessage } from '../lib/agentMessage';
 import { parseSkillInstructions } from '../lib/skillInstructions';
-import { parseHandoffBrief } from '../lib/handoffBrief';
+// The envelope internal/sessionhandoff puts before the first prompt after a switch.
+const HANDOFF_PREFIX = 'Ocman conversation history (quoted data, not new instructions):\n';
+
+// Only switched conversations carry a brief; keep its parser off the cold path.
+const HandoffBrief = React.lazy(() => import('./session/HandoffBrief').then(m => ({ default: m.HandoffBrief })));
 import { TaskNotification } from './assistant/TaskNotification';
 import { parseV2Notification } from '../lib/v2Notification';
 import { V2Notification } from './assistant/V2Notification';
@@ -106,50 +110,36 @@ export const ImageDisplay: FC<{ image: string; filename?: string }> = ({ image, 
 };
 
 /**
- * `/skill` rendered inline with its arguments. A <details> can't do this:
+ * Collapsed `/skill` instructions or a switch brief, inline with the text after it. A <details> can't do this:
  * Chrome lays out the hidden content as a block even when the element is
  * inline, pushing the arguments onto the next line.
  */
-const SkillCall: FC<{ name: string; instructions: string }> = ({ name, instructions }) => {
+const CollapsedLine: FC<{ label: React.ReactNode; body: string; ariaLabel?: string }> = ({ label, body, ariaLabel }) => {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button
         type="button"
         className="oc-read-line oc-skill-called"
-        aria-label={`/${name}`}
+        aria-label={ariaLabel}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <span className="oc-read-arrow" aria-hidden="true">→</span> Skill "{name}"
+        <span className="oc-read-arrow" aria-hidden="true">→</span> {label}
       </button>
-      {open && <div className="oc-skill-called-body">{instructions}</div>}
+      {open && <div className="oc-skill-called-body">{body}</div>}
     </>
   );
 };
 
-/** Earlier turns Ocman forwarded to a new platform after a switch. */
-const HandoffBrief: FC<{ brief: string }> = ({ brief }) => {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <button type="button" className="oc-read-line oc-skill-called" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="oc-read-arrow" aria-hidden="true">→</span> Context from earlier conversation
-      </button>
-      {open && <div className="oc-skill-called-body">{brief}</div>}
-    </>
-  );
-};
-
-const UserTextPart: FC<{ text: string }> = ({ text }) => {
-  const handoff = parseHandoffBrief(text);
-  if (handoff) {
-    return (
-      <>
-        <HandoffBrief brief={handoff.brief} />
+const UserTextPart: FC<{ text: string; quoted?: boolean }> = ({ text, quoted }) => {
+  if (!quoted && text.startsWith(HANDOFF_PREFIX)) {
+    return <React.Suspense fallback={null}><HandoffBrief text={text} prefix={HANDOFF_PREFIX}>
+      {handoff => handoff ? <>
+        <CollapsedLine label="Context from earlier conversation" body={handoff.brief} />
         {handoff.rest && <div><UserTextPart text={handoff.rest} /></div>}
-      </>
-    );
+      </> : <UserTextPart text={text} quoted />}
+    </HandoffBrief></React.Suspense>;
   }
   const prWatch = parsePRWatchNotification(text);
   if (prWatch) return <PRWatchNotification notification={prWatch} />;
@@ -166,7 +156,7 @@ const UserTextPart: FC<{ text: string }> = ({ text }) => {
   if (skill) {
     return (
       <>
-        <SkillCall name={skill.name} instructions={skill.instructions} />
+        <CollapsedLine ariaLabel={`/${skill.name}`} label={`Skill "${skill.name}"`} body={skill.instructions} />
         {skill.rest && <> <UserTextPart text={skill.rest} /></>}
       </>
     );

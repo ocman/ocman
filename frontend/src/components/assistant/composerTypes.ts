@@ -92,6 +92,8 @@ export interface ComposerProps {
   /** Fixed-size status shown before the session cost; must not change footer height. */
   footerStatus?: ReactNode;
   composerRef?: Ref<ComposerHandle>;
+  /** Claims a model picker request, for example to load richer picker data first. */
+  onModelPickerRequest?: (query: string) => boolean;
   remoteId?: string;
   remoteName?: string;
   remoteStale?: boolean;
