@@ -40,6 +40,7 @@ import (
 	"github.com/ocman/ocman/internal/remotesmod"
 	"github.com/ocman/ocman/internal/routines"
 	"github.com/ocman/ocman/internal/sessioncatalog"
+	"github.com/ocman/ocman/internal/sessionhandoff"
 	"github.com/ocman/ocman/internal/sessionlifecycle"
 	"github.com/ocman/ocman/internal/sessionrefrecovery"
 	"github.com/ocman/ocman/internal/sessionsvc"
@@ -173,6 +174,7 @@ type Server struct {
 	idleProjects     lazy[*idleprojects.Module]
 	sessionTitles    lazy[*sessiontitles.Module]
 	sessionLifecycle lazy[*sessionlifecycle.Module]
+	sessionHandoff   lazy[*sessionhandoff.Module]
 	lifetimeMu       sync.Mutex
 	lifetimeCtx      context.Context // guarded by lifetimeMu
 	// deferredArchives holds busy local sessions to archive on their next

@@ -8,6 +8,7 @@ import (
 	"github.com/ocman/ocman/internal/factorymod"
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessionhandoff"
 )
 
 // --- Session-scoped mutating endpoints ---
@@ -60,6 +61,10 @@ func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 	platform := httpx.PlatformHint(r)
 	var err error
 	if req.Queue {
+		if sessionhandoff.Current(r.Context()).Pending != "" {
+			http.Error(w, "Send the first message after switching before queuing follow-ups", http.StatusConflict)
+			return
+		}
 		err = s.enqueueFollowUp(r.Context(), platform, send)
 	} else {
 		err = s.sendNow(r.Context(), platform, send)

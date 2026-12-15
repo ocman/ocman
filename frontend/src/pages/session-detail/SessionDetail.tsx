@@ -737,6 +737,13 @@ export function SessionDetail({ id }: SessionDetailProps) {
 
   const actionBar = session && (
     <SessionActionBar key={`${session.platform}:${session.id}`} sessionId={session.id} directory={session.directory} remoteId={session.remoteId || 'local'}
+      switchPlatform={session.parentId ? undefined : { sessionId: session.id, platform: session.platform,
+        disabled: session.status === 'busy' || session.pendingPermission || session.pendingQuestion,
+        onSwitch: target => {
+          const query = new URLSearchParams(searchParams);
+          query.set('platform', target);
+          navigate(`/session/${session.id}?${query}`, { replace: true });
+        } }}
       inert={!!mobilePanel}
       tmuxAvailable={tmux.available} portAvailable={portAvailable} liveConnectionHint={liveConnectionHint}
       platformName={platformName} launching={launchingOpencode}

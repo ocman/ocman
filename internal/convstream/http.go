@@ -51,6 +51,12 @@ func (m *Module) serve(w http.ResponseWriter, r *http.Request, key Key, adapter 
 		interval = m.d.Keepalive()
 	}
 	out := &sseOut{w: w, rc: http.NewResponseController(w)}
+	if m.d.PublicID != nil {
+		if id := m.d.PublicID(ctx); id != "" && id != key.SessionID {
+			out.binding = []byte(`"sessionId":"` + key.SessionID + `"`)
+			out.public = []byte(`"sessionId":"` + id + `"`)
+		}
+	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -68,11 +74,15 @@ func (m *Module) serve(w http.ResponseWriter, r *http.Request, key Key, adapter 
 }
 
 type sseOut struct {
-	w  io.Writer
-	rc *http.ResponseController
+	binding, public []byte
+	w               io.Writer
+	rc              *http.ResponseController
 }
 
 func (o *sseOut) write(b []byte) bool {
+	if len(o.binding) > 0 {
+		b = bytes.ReplaceAll(b, o.binding, o.public)
+	}
 	if err := o.rc.SetWriteDeadline(time.Now().Add(streamWriteTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
 		return false
 	}

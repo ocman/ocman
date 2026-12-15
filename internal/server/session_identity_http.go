@@ -9,6 +9,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/identity"
 	"github.com/ocman/ocman/internal/sessioncatalog"
+	"github.com/ocman/ocman/internal/sessionhandoff"
 	"github.com/ocman/ocman/internal/sessionsvc"
 )
 
@@ -78,7 +79,33 @@ func (s *Server) withOwnedSessionPath(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		s.requireAuth(func(w http.ResponseWriter, r *http.Request) {
-			info, err := s.sessions.LookupSessionReference(r.Context(), r.URL.Query().Get("platform"), id)
+			platform := r.URL.Query().Get("platform")
+			if identity.IsSessionID(id) {
+				m := s.handoffModule()
+				if r.Method != http.MethodGet {
+					unlock, ok := m.Lock(id)
+					if !ok {
+						http.Error(w, "Session mutation in progress", http.StatusConflict)
+						return
+					}
+					defer unlock()
+				}
+				a, err := m.Active(r.Context(), id)
+				if err != nil {
+					httpx.ServerError(w, "reading platform binding", err)
+					return
+				}
+				if a.Root != "" {
+					if a.Root != id || (r.Method != http.MethodGet && platform != "" && platform != a.Platform) {
+						http.Error(w, "Platform changed. Reopen the conversation.", http.StatusConflict)
+						return
+					}
+					r = r.WithContext(sessionhandoff.WithSegment(r.Context(), a))
+					platform = a.Platform
+					id = a.Binding
+				}
+			}
+			info, err := s.sessions.LookupSessionReference(r.Context(), platform, id)
 			if err != nil {
 				writeIdentityError(w, err)
 				return
@@ -101,7 +128,11 @@ func (s *Server) withOwnedSessionPath(next http.HandlerFunc) http.HandlerFunc {
 			q.Set("platform", route)
 			resolved.URL.RawQuery = q.Encode()
 			resolved.SetPathValue("id", coreID)
-			w.Header().Set("X-Ocman-Session-ID", info.ID)
+			public := info.ID
+			if a := sessionhandoff.Current(r.Context()); a.Root != "" {
+				public = a.Root
+			}
+			w.Header().Set("X-Ocman-Session-ID", public)
 			next(w, resolved)
 		})(w, r)
 	}

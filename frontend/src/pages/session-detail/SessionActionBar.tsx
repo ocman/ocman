@@ -8,6 +8,7 @@ import { ModalHeader } from '../../components/ModalHeader';
 import { ShareLinkModal } from '../../components/ShareExportMenu';
 import { SessionActionsMenu, type SessionActionsMenuProps } from './SessionActionsMenu';
 import styles from './SessionActionBar.module.css';
+import { PlatformSwitch } from './PlatformSwitch';
 
 const ExploreModal = lazyComponent(() => import('../../components/ExploreModal').then(m => m.ExploreModal), 'Loading files…');
 
@@ -15,9 +16,10 @@ type SessionActionBarProps = (SessionActionsMenuProps | { sessionId?: never }) &
   directory?: string;
   remoteId?: string;
   inert?: boolean;
+  switchPlatform?: React.ComponentProps<typeof PlatformSwitch>;
 };
 
-export function SessionActionBar({ directory, remoteId = 'local', inert, ...menuProps }: SessionActionBarProps) {
+export function SessionActionBar({ directory, remoteId = 'local', inert, switchPlatform, ...menuProps }: SessionActionBarProps) {
   const [dialog, setDialog] = useState<'explore' | 'share' | null>(null);
   const closeDialog = () => setDialog(null);
   const openDialog = (event: MouseEvent<HTMLButtonElement>, next: 'explore' | 'share') => {
@@ -29,6 +31,7 @@ export function SessionActionBar({ directory, remoteId = 'local', inert, ...menu
     <>
       <div className={styles.bar} data-conversation-actions="" role="group" aria-label="Conversation actions" inert={inert}>
         <div className={styles.buttons} data-testid="conversation-action-buttons">
+          {switchPlatform && <PlatformSwitch {...switchPlatform} />}
           {directory && <Button type="button" size="small" className={styles.action} aria-haspopup="dialog" onClick={(event) => openDialog(event, 'explore')}>
             <i className="bi bi-folder2-open" aria-hidden="true" /> Explore
           </Button>}

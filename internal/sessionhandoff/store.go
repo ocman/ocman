@@ -1,0 +1,143 @@
+// Package sessionhandoff maps one public conversation to a sequence of
+// immutable catalogue bindings. Native identities never cross an owner boundary.
+package sessionhandoff
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"sync"
+
+	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/state"
+)
+
+var Schema = state.ModuleSchema{Module: "sessionhandoff", Tables: []string{"session_segment"}, Migrations: []func(*sql.Tx) error{func(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE TABLE session_segment (
+ root TEXT NOT NULL, seq INTEGER NOT NULL, binding TEXT NOT NULL, platform TEXT NOT NULL,
+ start_count INTEGER NOT NULL, end_count INTEGER, pending TEXT NOT NULL DEFAULT '', confirmed INTEGER NOT NULL DEFAULT 1,
+ PRIMARY KEY(root,seq));
+ CREATE UNIQUE INDEX session_segment_active ON session_segment(root) WHERE end_count IS NULL;
+ CREATE INDEX session_segment_binding ON session_segment(binding)`)
+	return err
+}}}
+
+type Segment struct {
+	Confirmed               bool
+	Root, Binding, Platform string
+	Seq, Start              int
+	End                     sql.NullInt64
+	Pending                 string
+}
+
+type Module struct {
+	Deps
+	locks sync.Map
+}
+
+// Lock serializes switch admission with mutations on the same conversation.
+func (m *Module) Lock(id string) (func(), bool) {
+	if _, busy := m.locks.LoadOrStore(id, true); busy {
+		return nil, false
+	}
+	return func() { m.locks.Delete(id) }, true
+}
+
+func (m *Module) Active(ctx context.Context, id string) (Segment, error) {
+	var a Segment
+	if m.Store == nil {
+		return a, nil
+	}
+	err := m.Store.SQL().QueryRowContext(ctx, `SELECT root,binding,platform,seq,start_count,pending FROM session_segment WHERE root=(SELECT root FROM session_segment WHERE binding=? LIMIT 1) AND end_count IS NULL`, id).Scan(&a.Root, &a.Binding, &a.Platform, &a.Seq, &a.Start, &a.Pending)
+	if errors.Is(err, sql.ErrNoRows) {
+		return a, nil
+	}
+	return a, err
+}
+
+func (m *Module) closed(ctx context.Context, root string) ([]Segment, error) {
+	rows, err := m.Store.SQL().QueryContext(ctx, `SELECT binding,platform,start_count,end_count,seq,confirmed FROM session_segment WHERE root=? AND end_count IS NOT NULL ORDER BY seq DESC`, root)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []Segment
+	for rows.Next() {
+		s := Segment{Root: root}
+		if err := rows.Scan(&s.Binding, &s.Platform, &s.Start, &s.End, &s.Seq, &s.Confirmed); err != nil {
+			return nil, err
+		}
+		result = append(result, s)
+	}
+	return result, rows.Err()
+}
+
+func (m *Module) commit(ctx context.Context, old, next Segment, count int) error {
+	tx, err := m.Store.SQL().BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if old.Seq == 0 {
+		_, err = tx.ExecContext(ctx, `INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,?,0,?)`, old.Root, old.Binding, old.Platform, count)
+	} else {
+		var result sql.Result
+		result, err = tx.ExecContext(ctx, `UPDATE session_segment SET end_count=?,confirmed=(pending=''),pending='' WHERE root=? AND seq=? AND end_count IS NULL`, count, old.Root, old.Seq)
+		if err == nil {
+			if n, _ := result.RowsAffected(); n != 1 {
+				return errors.New("session changed during switch")
+			}
+		}
+	}
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO session_segment(root,seq,binding,platform,start_count,pending) VALUES(?,?,?,?,?,?)`, old.Root, old.Seq+1, next.Binding, next.Platform, next.Start, next.Pending)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (m *Module) Delivered(ctx context.Context, a Segment) error {
+	_, err := m.Store.SQL().ExecContext(ctx, `UPDATE session_segment SET pending='' WHERE root=? AND seq=? AND binding=?`, a.Root, a.Seq, a.Binding)
+	return err
+}
+
+// Project removes inactive execution rows before the sidebar page is cut.
+func (m *Module) Project(ctx context.Context, rows []db.Session) ([]db.Session, error) {
+	if m.Store == nil || len(rows) == 0 {
+		return rows, nil
+	}
+	links, err := m.Store.SQL().QueryContext(ctx, `SELECT DISTINCT s.binding,a.binding,a.root FROM session_segment s JOIN session_segment a ON a.root=s.root AND a.end_count IS NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer links.Close()
+	aliases := map[string]string{}
+	for links.Next() {
+		var id, active, root string
+		if err := links.Scan(&id, &active, &root); err != nil {
+			return nil, err
+		}
+		if id == active {
+			aliases[id] = root
+		} else {
+			aliases[id] = ""
+		}
+	}
+	if err := links.Err(); err != nil {
+		return nil, err
+	}
+	out := rows[:0]
+	for _, row := range rows {
+		if root, ok := aliases[row.ID]; ok {
+			if root == "" {
+				continue
+			}
+			row.ID = root
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}

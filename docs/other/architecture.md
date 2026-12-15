@@ -612,6 +612,29 @@ execution stays platform-owned. `internal/sessioncatalog` and
 and keep native IDs behind the adapter boundary. `internal/tasksvc` reports
 ingestion and preparation progress as background tasks. See
 [Conversation history and session identity](architecture-history.md).
+
+```mermaid
+flowchart LR
+    Browser[Conversation URL] --> H[Hub sessionhandoff]
+    H --> S[(state.db segments)]
+    H --> A[Active catalogue binding]
+    H --> P[Previous bindings]
+    P --> R[Canonical history]
+    A --> R
+    A --> E[Owner execution and stream]
+```
+
+- The conversation toolbar switches platforms on the same machine between
+  turns. The original Ocman ID stays in the URL. Each execution keeps its own
+  immutable owner catalogue entry. The hub stores segment boundaries and the
+  active entry in `session_segment` and projects a single sidebar row.
+- `internal/sessionhandoff` reads up to 100 recent messages, quoting up to
+  32 KB of visible user and assistant text on the next direct prompt. Returning
+  to a previous platform includes only intervening segments. A successful send
+  clears the pending context. No summarization service or OpenCode is required.
+- Resolve prompts and finish background work and queued messages before
+  switching. Platform-specific commands and shell input do not carry history.
+
 Scheduled maintenance uses inline, owner-local task observations without consuming
 bounded execution slots. The Background tasks page shows the latest recurring
 receipt and next-check hint. See [Scheduled maintenance](../features/scheduled-maintenance.md)

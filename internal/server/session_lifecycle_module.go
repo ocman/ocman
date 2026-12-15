@@ -9,7 +9,6 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	internalmcp "github.com/ocman/ocman/internal/mcp"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/projectsmod"
 	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/sessionlifecycle"
 )
@@ -20,18 +19,12 @@ func (s *Server) sessionLifecycleModule() *sessionlifecycle.Module {
 	return s.sessionLifecycle.get(func() *sessionlifecycle.Module {
 		mcpSessions := sessionMCPService{s}
 		d := sessionlifecycle.Deps{
-			Archive:          s.setSessionArchived,
-			ArchiveWatermark: s.setupArchiveWatermark,
-			Sessions:         func() sessionlifecycle.Sessions { return s.sessions },
-			Owner:            s.resolveOwner,
-			CreatePlatform:   s.createPlatform,
-			PermissionDefaults: func(ctx context.Context, dir, owner string) ([]platforms.PermissionRule, error) {
-				defaults, err := projectsmod.LoadDefaults(ctx, s.stateDB, dir, owner)
-				if err != nil || defaults == nil {
-					return nil, err
-				}
-				return defaults.PermissionRules()
-			},
+			Archive:             s.setSessionArchived,
+			ArchiveWatermark:    s.setupArchiveWatermark,
+			Sessions:            func() sessionlifecycle.Sessions { return s.sessions },
+			Owner:               s.resolveOwner,
+			CreatePlatform:      s.createPlatform,
+			PermissionDefaults:  s.sessionPermissionDefaults,
 			ProjectDefaultModel: s.projectDefaultModel,
 			Projects:            s.listProjects,
 			InvestigationParent: func(ctx context.Context, id, project string, caller *internalmcp.SessionCaller) (sessionlifecycle.DraftParent, error) {

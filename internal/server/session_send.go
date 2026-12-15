@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessionhandoff"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -23,6 +24,27 @@ func (s *Server) sendNow(ctx context.Context, platformID string, req platforms.S
 // Read/model preparation uses the caller's cancellable context; the returned
 // delivery may use an uncancelled receipt context once a queue admits it.
 func (s *Server) prepareSendNow(ctx context.Context, platformID string, req platforms.SendMessageRequest) (func(context.Context) error, error) {
+	a := sessionhandoff.Current(ctx)
+	if a.Pending != "" && req.SessionID == a.Binding {
+		req.Message = a.Pending + req.Message
+		send, err := s.prepareBoundSend(ctx, platformID, req)
+		if err != nil {
+			return nil, err
+		}
+		return func(delivery context.Context) error {
+			if err := send(delivery); err != nil {
+				return err
+			}
+			if err := s.handoffModule().Delivered(context.WithoutCancel(delivery), a); err != nil {
+				log.WithError(err).WithField("session_id", a.Root).Error("recording context delivery")
+			}
+			return nil
+		}, nil
+	}
+	return s.prepareBoundSend(ctx, platformID, req)
+}
+
+func (s *Server) prepareBoundSend(ctx context.Context, platformID string, req platforms.SendMessageRequest) (func(context.Context) error, error) {
 	read, cancel := context.WithTimeout(ctx, sendPreparationTimeout)
 	send, err := s.sessions.PrepareSendMessage(read, platformID, req)
 	cancel()

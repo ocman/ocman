@@ -14,6 +14,7 @@ import (
 	"github.com/ocman/ocman/internal/convevents"
 	"github.com/ocman/ocman/internal/convstream"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessionhandoff"
 	"github.com/ocman/ocman/internal/telemetry"
 )
 
@@ -24,6 +25,7 @@ import (
 func (s *Server) convStreamModule() *convstream.Module {
 	return s.convStreamMod.get(func() *convstream.Module {
 		return convstream.NewModule(convstream.Deps{
+			PublicID: func(ctx context.Context) string { return sessionhandoff.Current(ctx).Root },
 			WithSessionAdapter: func(w http.ResponseWriter, r *http.Request, fn func(http.ResponseWriter, *http.Request, string, platforms.Platform)) {
 				s.withSessionAdapter(w, r, fn)
 			},

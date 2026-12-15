@@ -11,6 +11,7 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessionhandoff"
 	"github.com/ocman/ocman/internal/srvtiming"
 	"github.com/ocman/ocman/internal/state"
 )
@@ -80,6 +81,11 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 	// Project sidebars request limit=0 to keep every session in the time window.
 	if limit == 0 {
 		limit = len(all)
+	}
+	all, projectErr := s.handoffModule().Project(ctx, all)
+	if projectErr != nil {
+		httpx.ServerError(w, "projecting session bindings", projectErr)
+		return
 	}
 	all = sortAndLimitSessions(all, limit)
 
@@ -184,6 +190,10 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		for i := range detail.SessionTree {
 			detail.SessionTree[i].Platform = string(key)
 		}
+	}
+	if err := s.handoffModule().Merge(r.Context(), sessionhandoff.Current(r.Context()), detail, limit, offset, -1); err != nil {
+		httpx.WritePlatformError(w, "reading earlier platforms", err)
+		return
 	}
 	body := map[string]interface{}{
 		"session":           detail.Session,
