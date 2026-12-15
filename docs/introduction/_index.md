@@ -4,9 +4,9 @@ weight: 1
 ---
 
 Ocman is a web dashboard for browsing and driving your coding-agent
-sessions across [OpenCode](https://github.com/anomalyco/opencode),
-[Claude Code](../features/claude-code.md) and opt-in
-[Codex](../features/codex.md). Platform adapters import saved conversations
+sessions across [OpenCode](../platforms/opencode.md),
+[Claude Code](../platforms/claude-code.md), [Codex](../platforms/codex.md)
+and [Antigravity](../platforms/antigravity.md). Platform adapters import saved conversations
 into ocman’s own history database and route live actions to the owning CLI or
 server. OpenCode’s source database is opened read-only; ocman keeps its own
 state and retained history separately.
@@ -21,14 +21,15 @@ hides only the feature it unlocks.
 
 Required:
 
-- **OpenCode, Claude Code or Codex**. For OpenCode, install https://opencode.ai and
+- **OpenCode, Claude Code, Codex or Antigravity**. For OpenCode, install https://opencode.ai and
   run it once to create its database. For Claude Code, install the `claude`
   CLI and log in. OpenCode and Claude Code are enabled by default; a missing
   OpenCode database does not prevent using Claude. For Codex, install the
   `codex` CLI, Node.js 22+ and `codex-acp`, sign in, and enable it in
   Settings → Platform connections. Settings shows the adapter install command, and setup
   checks these prerequisites only when Codex is enabled. See
-  [Codex setup](../features/codex.md#setup).
+  [Codex setup](../platforms/codex.md#setup). For Antigravity, install `agy` and tmux,
+  sign in and [enable the connection](../platforms/antigravity.md#setup).
 - **git**: `brew install git`.
 
 Optional:

@@ -322,13 +322,13 @@ flowchart LR
   ownership and resumes its transcript through its project supervisor. Owner
   observations are shared as advisory files under `claude-external` beside
   state.db; they produce non-blocking session warnings, not admission locks.
-  See [Claude Code](../features/claude-code.md).
+  See [Claude Code](../platforms/claude-code.md).
 - **Codex** (`-platforms codex`, opt-in). A separate read-only app-server supplies
   native history and catalogs for ingestion. A machine-wide tmux supervisor
   hosts another app-server for live thread operations; it starts on first use.
   Only rollout token accounting reads native files. Execution uses the user's
   own Codex login. Browsing uses retained history after ingestion, just like
-  other platforms. See [Codex](../features/codex.md).
+  other platforms. See [Codex](../platforms/codex.md).
 - **Antigravity** (`-platforms antigravity` or one Settings connection, opt-in).
   A read-only index lists conversations from the native `agy` store. An
   owner-local tmux supervisor runs `agy acp` for sessions Ocman creates in its

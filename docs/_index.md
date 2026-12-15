@@ -6,8 +6,8 @@ sidebar:
 toc: false
 ---
 
-Manage coding-agent sessions with ocman, a local dashboard for OpenCode,
-Claude Code and opt-in Codex. Start with installation, or jump to the task
+Manage coding-agent sessions with ocman, a local dashboard for [OpenCode](platforms/opencode.md),
+[Claude Code](platforms/claude-code.md), [Codex](platforms/codex.md) and [Antigravity](platforms/antigravity.md). Start with installation, or jump to the task
 you need to finish.
 
 ## Get up and running
@@ -21,7 +21,7 @@ you need to finish.
 
 | Task | Guide |
 | --- | --- |
-| Set up a coding-agent platform or a separate account | [Platform connections](features/platform-connections.md) |
+| Set up a coding-agent platform or a separate account | [Platform connections](platforms/platform-connections.md) |
 | Work on several tasks at once | [Worktrees and parallel work](features/#worktrees-and-parallel-work) |
 | Review and follow a pull request | [Pull requests](features/pull-requests.md) |
 | Manage sessions on another machine | [Remote machines](features/multi-remote.md) |

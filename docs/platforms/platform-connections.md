@@ -1,6 +1,7 @@
 ---
 title: Platform connections
-weight: 18
+weight: 5
+aliases: [/docs/features/platform-connections/]
 ---
 
 Use named connections to keep separate coding-tool configurations, such as

@@ -79,7 +79,7 @@ enableGitInfo = false
     weight = 3
 
 [params]
-  description = "One dashboard for every coding-agent session: browse and drive OpenCode, Claude Code and Codex sessions across projects, worktrees and machines."
+  description = "Manage OpenCode, Claude Code, Codex and Antigravity sessions across projects, worktrees and machines from one dashboard."
   # Preview-card image (og:image / twitter:image); mounted from docs/ above.
   images = ["sessions.png"]
   # Leave room for both sidebars without stretching content across large screens.

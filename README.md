@@ -5,9 +5,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 A web dashboard for browsing and driving your coding-agent sessions.
-Supports [OpenCode](https://github.com/anomalyco/opencode),
-[Claude Code](docs/features/claude-code.md), and opt-in
-[Codex](docs/features/codex.md), using your own CLI installations and accounts.
+Supports [OpenCode](docs/platforms/opencode.md) and [Claude Code](docs/platforms/claude-code.md) by default.
+You can also enable [Codex](docs/platforms/codex.md) and [Antigravity](docs/platforms/antigravity.md).
 
 ![ocman dashboard](docs/sessions.png)
 

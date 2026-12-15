@@ -37,7 +37,7 @@ See [Remote machines](docs/features/multi-remote.md) and [Configuration](docs/co
 | Managed agent runtime | A native server or supervisor Ocman manages to run agent work on the owning machine. It can outlive any individual session. Name the platform when discussing its scope or lifecycle. |
 | Browser terminal | An interactive shell on the owning machine, backed by tmux. It is separate from the agent runtime and the composer's **Bash mode**, which captures a command's output in the conversation. |
 
-See [Platform connections](docs/features/platform-connections.md) and [Platform connection architecture](docs/other/architecture-platform-connections.md).
+See [Platform connections](docs/platforms/platform-connections.md) and [Platform connection architecture](docs/other/architecture-platform-connections.md).
 
 ## Projects, checkout, and source control
 

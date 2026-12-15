@@ -281,7 +281,7 @@ locality must not be used to justify `-auth-trust-localhost`.
 | `-log-file` | _(platform default)_ | Also write the log to this file (plain text, dir `0700`, file `0600`). Default `~/Library/Logs/ocman/ocman.log` on macOS, otherwise `$XDG_STATE_HOME/ocman/ocman.log` (`~/.local/state/ocman/ocman.log`). A file over 10 MB at startup moves to `ocman.log.1`. `-` or `off` logs to stderr only. Check this file when the desktop app fails to start. |
 | `-gui-boot-timeout` | `10s` | With `-gui`, how long to wait for the backend to answer before showing an error dialog instead of opening the window. In `-gui` mode every startup failure shows a native alert (macOS `osascript`, Linux `zenity` when installed) naming the log file. |
 | `-mcp-addr` | `127.0.0.1:8227` | Loopback listen address for the MCP endpoint. Clients authenticate with the bearer token in `mcp-token` beside `state.db` (see [MCP authentication](../features/mcp.md#authentication)); non-loopback addresses are refused. Empty disables it. |
-| `-platforms` | Saved connections, otherwise `opencode,claudecode` | Use legacy platform composition for this launch with a comma-separated list (`opencode`, `claudecode`, `codex`, `antigravity`). Does not rewrite saved connections. Without `opencode`, the OpenCode binary and database are not needed. See [Platform connections](../features/platform-connections.md), [Codex](../features/codex.md) and [Antigravity](#antigravity-optional). |
+| `-platforms` | Saved connections, otherwise `opencode,claudecode` | Use legacy platform composition for this launch with a comma-separated list (`opencode`, `claudecode`, `codex`, `antigravity`). Does not rewrite saved connections. Without `opencode`, the OpenCode binary and database are not needed. See [Platform connections](../platforms/platform-connections.md), [Codex](../platforms/codex.md) and [Antigravity](../platforms/antigravity.md). |
 | `-public-base-url` | _(unset)_ | Externally reachable base URL, e.g. `https://ocman.example.ts.net`. Used for the links ocman hands to readers elsewhere (share links, plugin attention notices) and for cookie/origin decisions. Falls back to the listen address, which only works locally. Also `OCMAN_PUBLIC_BASE_URL`. |
 | `-relay-url` | `https://relay-ocman.stenic.io` | Relay base URL for sharing, webhook enrollment and usage reports; overrides `OCMAN_RELAY_URL`. |
 | `-otel` | _(unset)_ | OTLP/HTTP endpoint; falls back to `OTEL_EXPORTER_OTLP_ENDPOINT`. |
@@ -383,7 +383,7 @@ sessions remain readable from the database.
 ### Managed OpenCode server
 
 By default, OpenCode projects on the same machine share a server. A separate
-[platform connection](../features/platform-connections.md) can have its own
+[platform connection](../platforms/platform-connections.md) can have its own
 native server and database.
 
 - **Shared server for the default setup.** When OpenCode's own background service is running (the
@@ -481,8 +481,8 @@ selection has been saved; Codex is opt-in.
 
 `-platforms claudecode` enables only Claude Code sessions. Setup, permissions, the opt-in
 terminal-session hooks, subscription usage and limits are described in
-[Claude Code](../features/claude-code.md). Codex is opt-in: add `codex` to the list or
-add a Codex connection in Settings → Platform connections; see [Codex](../features/codex.md).
+[Claude Code](../platforms/claude-code.md). Codex is opt-in: add `codex` to the list or
+add a Codex connection in Settings → Platform connections; see [Codex](../platforms/codex.md).
 
 ## Antigravity (optional)
 

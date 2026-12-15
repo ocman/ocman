@@ -1,5 +1,6 @@
 ---
 title: Claude Code
+aliases: [/docs/features/claude-code/]
 weight: 2
 ---
 
@@ -259,7 +260,7 @@ The hook command holds the ocman binary path, listener address, the path of
 the listener's bearer-token file and the journal path; ocman rewrites and
 refreshes the plugin when any of them change. The token itself stays in the
 `0600` token file and never appears in the hook command (see
-[MCP authentication](mcp.md#authentication)).
+[MCP authentication](../features/mcp.md#authentication)).
 
 ## Usage and subscription
 
@@ -335,5 +336,5 @@ itself. Sign-in stays with the CLI: run `claude` to log in or renew it.
   `CLAUDE_CONFIG_DIR`, which should be read-only; and after an upgrade that
   changes ocman's provider protocol, a repository's running supervisor is
   replaced once idle, so new messages there wait until its turns finish.
-- [Remote machines](multi-remote.md): Claude runs on, and
+- [Remote machines](../features/multi-remote.md): Claude runs on, and
   signs in as, the machine that owns the session.

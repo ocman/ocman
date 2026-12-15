@@ -1,6 +1,7 @@
 ---
 title: Codex
-weight: 2
+weight: 3
+aliases: [/docs/features/codex/]
 ---
 
 Ocman can show and drive [Codex CLI](https://github.com/openai/codex) sessions

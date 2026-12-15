@@ -1,5 +1,5 @@
 ---
-title: Beads
+title: Beads plugin
 weight: 19
 ---
 

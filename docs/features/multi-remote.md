@@ -43,7 +43,7 @@ machine: the terminal-session hooks are installed from the remote machine's
 own ocman Settings, and Provider usage on the hub lists only the hub's
 own Claude account. Codex likewise runs with the remote's own installation,
 `CODEX_HOME` and login; enabling it only on the hub does not enable it remotely.
-See [Claude Code](claude-code.md) and [Codex](codex.md).
+See [Claude Code](../platforms/claude-code.md) and [Codex](../platforms/codex.md).
 
 ## Switch machines in a new conversation
 
