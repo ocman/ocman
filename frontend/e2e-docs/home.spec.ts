@@ -3,10 +3,21 @@ import { expect, test } from '@playwright/test';
 test('homepage tour and installation remain accessible without JavaScript', async ({ page }, info) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your coding agents.One dashboard.');
+  const destination = page.getByRole('region', { name: 'Inside ocman.' });
+  const requests = await destination.evaluateHandle(section => {
+    const calls: (boolean | ScrollIntoViewOptions | undefined)[] = [];
+    const scroll = section.scrollIntoView.bind(section);
+    section.scrollIntoView = options => {
+      calls.push(options);
+      scroll(options);
+    };
+    return calls;
+  });
   await page.getByRole('link', { name: 'Take the tour' }).click();
   await expect(page).toHaveURL(/#product-tour$/);
+  const smooth = info.project.use.javaScriptEnabled !== false && info.project.use.reducedMotion === 'no-preference';
+  expect(await requests.jsonValue()).toEqual(smooth ? [expect.objectContaining({ behavior: 'smooth' })] : []);
   // The fragment changes before the browser finishes smooth scrolling.
-  const destination = page.getByRole('region', { name: 'Inside ocman.' });
   await expect.poll(() => destination.evaluate(section =>
     Math.abs(section.getBoundingClientRect().top - parseFloat(getComputedStyle(section).scrollMarginTop)),
   )).toBeLessThan(2);
