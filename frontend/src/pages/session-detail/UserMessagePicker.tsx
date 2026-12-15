@@ -58,7 +58,7 @@ export function UserMessagePicker(props: UserMessagePickerProps) {
     }
 
     const prompts = messages
-      .filter((message) => message.data.role === 'user')
+      .filter((message) => message.data.role === 'user' && !(fork && /^segment\d+_/.test(message.id)))
       .map((message) => ({
         value: message.id,
         label: (partsByMessage.get(message.id) ?? []).join(' ').replace(/\s+/g, ' ').trim() || (fork ? '' : 'Message without text'),

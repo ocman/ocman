@@ -4,6 +4,7 @@ package sessionhandoff
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"sync"
@@ -21,9 +22,13 @@ var Schema = state.ModuleSchema{Module: "sessionhandoff", Tables: []string{"sess
  CREATE UNIQUE INDEX session_segment_active ON session_segment(root) WHERE end_count IS NULL;
  CREATE INDEX session_segment_binding ON session_segment(binding)`)
 	return err
+}, func(tx *sql.Tx) error {
+	_, err := tx.Exec(`ALTER TABLE session_segment ADD COLUMN delivered_hash BLOB`)
+	return err
 }}}
 
 type Segment struct {
+	Digest                  []byte
 	Confirmed               bool
 	Root, Binding, Platform string
 	Seq, Start              int
@@ -34,6 +39,41 @@ type Segment struct {
 type Module struct {
 	Deps
 	locks sync.Map
+}
+
+// Sidebar returns one row per public conversation. Count each retired
+// execution once even if the user has switched back to it several times.
+type SidebarBinding struct {
+	Root, Original, Platform, Binding string
+	Retired                           int
+}
+
+func (m *Module) Sidebar(ctx context.Context) ([]SidebarBinding, error) {
+	if m.Store == nil {
+		return nil, nil
+	}
+	rows, err := m.Store.SQL().QueryContext(ctx, `SELECT a.root,o.platform,a.platform,a.binding,count(distinct s.binding)-1
+ FROM session_segment a JOIN session_segment o ON o.root=a.root AND o.seq=0
+ JOIN session_segment s ON s.root=a.root WHERE a.end_count IS NULL GROUP BY a.root`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var bindings []SidebarBinding
+	for rows.Next() {
+		var b SidebarBinding
+		if err := rows.Scan(&b.Root, &b.Original, &b.Platform, &b.Binding, &b.Retired); err != nil {
+			return nil, err
+		}
+		bindings = append(bindings, b)
+	}
+	return bindings, rows.Err()
+}
+
+func (m *Module) Original(ctx context.Context, root string) (string, error) {
+	var platform string
+	err := m.Store.SQL().QueryRowContext(ctx, `SELECT platform FROM session_segment WHERE root=? AND seq=0`, root).Scan(&platform)
+	return platform, err
 }
 
 // Lock serializes switch admission with mutations on the same conversation.
@@ -49,7 +89,7 @@ func (m *Module) Active(ctx context.Context, id string) (Segment, error) {
 	if m.Store == nil {
 		return a, nil
 	}
-	err := m.Store.SQL().QueryRowContext(ctx, `SELECT root,binding,platform,seq,start_count,pending FROM session_segment WHERE root=(SELECT root FROM session_segment WHERE binding=? LIMIT 1) AND end_count IS NULL`, id).Scan(&a.Root, &a.Binding, &a.Platform, &a.Seq, &a.Start, &a.Pending)
+	err := m.Store.SQL().QueryRowContext(ctx, `SELECT root,binding,platform,seq,start_count,pending,delivered_hash FROM session_segment WHERE root=(SELECT root FROM session_segment WHERE binding=? LIMIT 1) AND end_count IS NULL`, id).Scan(&a.Root, &a.Binding, &a.Platform, &a.Seq, &a.Start, &a.Pending, &a.Digest)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, nil
 	}
@@ -57,7 +97,7 @@ func (m *Module) Active(ctx context.Context, id string) (Segment, error) {
 }
 
 func (m *Module) closed(ctx context.Context, root string) ([]Segment, error) {
-	rows, err := m.Store.SQL().QueryContext(ctx, `SELECT binding,platform,start_count,end_count,seq,confirmed FROM session_segment WHERE root=? AND end_count IS NOT NULL ORDER BY seq DESC`, root)
+	rows, err := m.Store.SQL().QueryContext(ctx, `SELECT binding,platform,start_count,end_count,seq,confirmed,delivered_hash FROM session_segment WHERE root=? AND end_count IS NOT NULL ORDER BY seq DESC`, root)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +105,7 @@ func (m *Module) closed(ctx context.Context, root string) ([]Segment, error) {
 	var result []Segment
 	for rows.Next() {
 		s := Segment{Root: root}
-		if err := rows.Scan(&s.Binding, &s.Platform, &s.Start, &s.End, &s.Seq, &s.Confirmed); err != nil {
+		if err := rows.Scan(&s.Binding, &s.Platform, &s.Start, &s.End, &s.Seq, &s.Confirmed, &s.Digest); err != nil {
 			return nil, err
 		}
 		result = append(result, s)
@@ -100,8 +140,9 @@ func (m *Module) commit(ctx context.Context, old, next Segment, count int) error
 	return tx.Commit()
 }
 
-func (m *Module) Delivered(ctx context.Context, a Segment) error {
-	_, err := m.Store.SQL().ExecContext(ctx, `UPDATE session_segment SET pending='' WHERE root=? AND seq=? AND binding=?`, a.Root, a.Seq, a.Binding)
+func (m *Module) Delivered(ctx context.Context, a Segment, message string) error {
+	digest := sha256.Sum256([]byte(message))
+	_, err := m.Store.SQL().ExecContext(ctx, `UPDATE session_segment SET pending='',delivered_hash=? WHERE root=? AND seq=? AND binding=?`, digest[:], a.Root, a.Seq, a.Binding)
 	return err
 }
 

@@ -630,7 +630,8 @@ flowchart LR
   active entry in `session_segment` and projects a single sidebar row.
 - `internal/sessionhandoff` reads up to 100 recent messages, quoting up to
   32 KB of visible user and assistant text on the next direct prompt. Returning
-  to a previous platform includes only intervening segments. A successful send
+  to a previous platform includes the segments since its last confirmed delivery.
+  A pending brief blocks queued sends until a direct send succeeds. That send
   clears the pending context. No summarization service or OpenCode is required.
 - Open conversation streams close on their next keepalive after a switch and
   reconnect to the active platform. MCP sends to the conversation ID reach the

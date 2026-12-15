@@ -35,7 +35,7 @@ func (s *Server) prepareSendNow(ctx context.Context, platformID string, req plat
 			if err := send(delivery); err != nil {
 				return err
 			}
-			if err := s.handoffModule().Delivered(context.WithoutCancel(delivery), a); err != nil {
+			if err := s.handoffModule().Delivered(context.WithoutCancel(delivery), a, message); err != nil {
 				log.WithError(err).WithField("session_id", a.Root).Error("recording context delivery")
 			}
 			return nil

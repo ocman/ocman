@@ -666,6 +666,7 @@ export function createConvertMessages(): ConvertMessagesFn {
       ...(planMode ? { planMode } : {}),
       ...(inlineText.size ? { activityInlineText: textPieces.filter((_, i) => inlineText.has(i)).join('\n\n'), activityWorkText: textPieces.filter((_, i) => !inlineText.has(i)).join('\n\n') } : {}),
       ...(role === 'user' && !isTurnNotification(m, msgParts) ? { activityPrompt: true } : {}),
+      ...(m.handoff ? { handoff: true } : {}),
       ...(role === 'user' && isBackgroundShellNotification(msgParts) ? { activityShell: true } : {}),
       ...(stats ? { turnStats: stats } : {}),
       ...(role === 'assistant' ? { tokensPerSecond: modelMs > 0 ? output / (modelMs / 1000) : null } : {}),

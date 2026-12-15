@@ -4,11 +4,16 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/platforms/owned"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/sessionhandoff"
+	"github.com/ocman/ocman/internal/state/statetest"
+	"github.com/ocman/ocman/internal/statev2/statev2test"
 )
 
 func TestMCPHandoffLookupCancellationReleasesLock(t *testing.T) {
@@ -25,6 +30,47 @@ func TestMCPHandoffLookupCancellationReleasesLock(t *testing.T) {
 		t.Fatal("leaked conversation lock")
 	}
 	release()
+}
+
+func TestSwitchedMCPListToGet(t *testing.T) {
+	core := statetest.Open(t, ModuleSchemas()...)
+	cat, err := sessioncatalog.New(core)
+	if err != nil {
+		t.Fatal(err)
+	}
+	native := &canonicalMetadataNative{fakePlatform: &fakePlatform{PlatformID: "opencode", SessionList: []db.Session{{ID: "native", Directory: "/repo"}}}}
+	history := statev2test.Open(t)
+	adapter, err := owned.New(t.Context(), native, cat, history, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := platforms.NewRegistry()
+	reg.Register(adapter)
+	if err := reg.EnableCanonicalSessions(); err != nil {
+		t.Fatal(err)
+	}
+	s := New(nil, core, "127.0.0.1:0", reg, nil).WithConversationHistory(history, "owner")
+	ingestHistory(t, s, history, 1)
+	row, err := cat.FindBinding(t.Context(), sessioncatalog.Binding{OwnerID: "owner", Platform: "opencode", SourceKey: "source", NativeID: "native"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const root = "ocm_00000000-0000-4000-8000-000000000001"
+	if _, err := core.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'old',0,0),(?,1,?,'opencode',0,NULL)`, root, root, root, row.ID); err != nil {
+		t.Fatal(err)
+	}
+	svc := sessionMCPService{server: s}
+	rows, err := svc.ListSessions(t.Context(), "")
+	if err != nil || len(rows) != 1 || rows[0].ID != root {
+		t.Fatal(rows, err)
+	}
+	d, err := svc.GetSession(t.Context(), rows[0].Platform, rows[0].ID, 10)
+	if err != nil || d.Session.ID != root {
+		t.Fatalf("list-to-get: %v %v", d, err)
+	}
+	if _, err := svc.GetSession(t.Context(), "r-other:opencode", root, 10); err == nil {
+		t.Fatal("wrong owner admitted")
+	}
 }
 
 func TestMCPHandoffListToSend(t *testing.T) {
@@ -76,6 +122,7 @@ func TestSwitchedConversationRoutesStableID(t *testing.T) {
 		}
 	}
 	request(http.MethodGet, "old", http.StatusNoContent)
+	request(http.MethodGet, "r-missing:old", http.StatusServiceUnavailable)
 	request(http.MethodPost, "old", http.StatusConflict)
 	request(http.MethodPost, "test", http.StatusNoContent)
 	// A stale link to an execution reads the conversation it belongs to.
@@ -87,6 +134,31 @@ func TestSwitchedConversationRoutesStableID(t *testing.T) {
 	}
 	defer release()
 	request(http.MethodPost, "test", http.StatusConflict)
+}
+
+func TestSwitchedEventsAndPins(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	root, binding := "ocm_00000000-0000-4000-8000-000000000001", "ocm_00000000-0000-4000-8000-000000000002"
+	p := &compactTestPlatform{fakePlatform: &fakePlatform{PlatformID: "test"}, rows: []db.Session{{ID: root, Platform: "old"}, {ID: binding, Platform: "test"}}}
+	reg.Register(p)
+	if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'old',0,1),(?,1,?,'test',0,NULL)`, root, root, root, binding); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.stateDB.PinSession(t.Context(), "old", root); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.sidebarSessionRows(t.Context(), platforms.SidebarQuery{Sticky: true, Limit: 1}, true)
+	if err != nil || len(rows) != 1 || !rows[0].Pinned || p.query.Limit < 2 {
+		t.Errorf("pin or page lost: %v %v %d", len(rows), err, p.query.Limit)
+	}
+	for _, event := range []string{"ocman.session.changed", "ocman.queue.updated"} {
+		if _, ok := s.publicSessionEvent(event, []byte(`{"sessionID":"`+root+`","session":{"id":"`+root+`"}}`)); ok {
+			t.Errorf("retired %s published", event)
+		}
+		if data, ok := s.publicSessionEvent(event, []byte(`{"sessionID":"`+binding+`"}`)); !ok || !strings.Contains(string(data), root) {
+			t.Errorf("unprojected %s: %s", event, data)
+		}
+	}
 }
 
 func TestSwitchedConversationSendCarriesContextOnce(t *testing.T) {

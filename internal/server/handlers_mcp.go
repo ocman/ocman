@@ -242,6 +242,10 @@ func (s sessionMCPService) SearchSessionText(ctx context.Context, query, directo
 }
 
 func (s sessionMCPService) GetSession(ctx context.Context, platform, id string, messageLimit int) (*platforms.SessionDetail, error) {
+	segment, platform, id, lookupErr := s.readBinding(ctx, platform, id)
+	if lookupErr != nil {
+		return nil, lookupErr
+	}
 	if strings.HasPrefix(id, "ocm_") || s.server.sessions.CanonicalSessionReferences(platform) {
 		info, err := s.server.sessions.LookupSessionReference(ctx, platform, id)
 		if err != nil {
@@ -274,6 +278,9 @@ func (s sessionMCPService) GetSession(ctx context.Context, platform, id string, 
 		detail.Session = &sessions[0]
 	}
 	s.enrichDetail(ctx, adapter, id, detail)
+	if err := s.server.handoffModule().Merge(ctx, segment, detail, messageLimit, 0, -1); err != nil {
+		return nil, err
+	}
 	return detail, nil
 }
 

@@ -132,11 +132,12 @@ const CollapsedLine: FC<{ label: React.ReactNode; body: string; ariaLabel?: stri
 };
 
 const UserTextPart: FC<{ text: string; quoted?: boolean }> = ({ text, quoted }) => {
-  if (!quoted && text.startsWith(HANDOFF_PREFIX)) {
+  const handoff = useMessage(m => m.metadata?.custom?.handoff === true);
+  if (handoff && !quoted && text.startsWith(HANDOFF_PREFIX)) {
     return <HandoffBrief text={text} prefix={HANDOFF_PREFIX}>
       {handoff => handoff ? <>
         <CollapsedLine label="Context from earlier conversation" body={handoff.brief} />
-        {handoff.rest && <div><UserTextPart text={handoff.rest} /></div>}
+        {handoff.rest && <div><UserTextPart text={handoff.rest} quoted /></div>}
       </> : <UserTextPart text={text} quoted />}
     </HandoffBrief>;
   }

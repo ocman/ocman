@@ -41,7 +41,7 @@ const ts: Record<keyof typeof goDtos.dtos, Record<string, boolean>> = {
     projectDefaultModel: true, lastModel: true, remoteId: true, remoteName: true, stale: true,
   }),
   SessionNotice: flags<SessionNotice>()({ kind: false, message: false, retryAt: false, attempt: false }),
-  Message: flags<Message>()({ id: false, sessionId: false, timeCreated: false, data: false }),
+  Message: flags<Message>()({ id: false, sessionId: false, timeCreated: false, data: false, handoff: true }),
   Part: flags<Part>()({ id: false, messageId: false, sessionId: false, timeCreated: true, data: false }),
   PlatformCapabilities: flags<PlatformCapabilities>()({
     composer: false, respondPermission: false, respondQuestion: false, abort: false, backgroundTaskStop: true, backgroundTaskLifecycle: true, compact: false, fork: false,

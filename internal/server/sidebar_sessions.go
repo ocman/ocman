@@ -94,6 +94,28 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 	if page.Limit > 0 {
 		page.Limit += q.Offset
 	}
+	bindings, err := s.handoffModule().Sidebar(ctx)
+	if err != nil {
+		return nil, err
+	}
+	retired := map[string]int{}
+	pinTimes := map[string]int64{}
+	include := map[string][]string{}
+	if len(bindings) > 0 {
+		pins, err := s.stateDB.PinnedSessions(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, b := range bindings {
+			owner, _ := platforms.SplitPlatformID(b.Platform)
+			retired[owner] += b.Retired
+			at := pins[state.Key{Platform: s.sessionStatePlatform(b.Original), SessionID: b.Root}]
+			if at != 0 {
+				include[b.Platform] = append(include[b.Platform], b.Binding)
+				pinTimes[b.Binding] = at
+			}
+		}
+	}
 	all := []db.Session{}
 	// Start remote reads before the local query so owner latency overlaps.
 	var wg sync.WaitGroup
@@ -117,6 +139,11 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 			remotePage := page
 			statePlatform := s.sessionStatePlatform(string(a.ID()))
 			remotePage.IncludeIDs = append([]string(nil), page.IncludeIDs...)
+			owner, _ := platforms.SplitPlatformID(string(a.ID()))
+			if remotePage.Limit > 0 {
+				remotePage.Limit += retired[owner]
+			}
+			remotePage.IncludeIDs = append(remotePage.IncludeIDs, include[string(a.ID())]...)
 			for key := range remoteFlags.Pinned {
 				if key.Platform == statePlatform {
 					remotePage.IncludeIDs = append(remotePage.IncludeIDs, key.SessionID)
@@ -134,7 +161,12 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 	}
 	if local != nil {
 		localPage := page
+		if localPage.Limit > 0 {
+			localPage.Limit += retired[""]
+		}
+		localPage.IncludeIDs = slices.Clone(page.IncludeIDs)
 		for _, source := range sources {
+			localPage.IncludeIDs = append(localPage.IncludeIDs, include[source.RoutingKey]...)
 			localPage.StickyIDs = append(localPage.StickyIDs, watchedSessions(watches, source.RoutingKey, s.sessionStatePlatform(source.RoutingKey))...)
 		}
 		rows, err := local.SidebarSessionsFor(ctx, sources, localPage)
@@ -171,7 +203,7 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 		if q.Since > 0 {
 			kept := rows[:0]
 			for _, row := range rows {
-				if !row.Archived || row.TimeUpdated >= q.Since || row.Status == db.StatusBusy || row.Pinned || row.SnoozedUntil > 0 || row.PendingPermission || row.PendingQuestion {
+				if !row.Archived || row.TimeUpdated >= q.Since || row.Status == db.StatusBusy || row.Pinned || pinTimes[row.ID] != 0 || row.SnoozedUntil > 0 || row.PendingPermission || row.PendingQuestion {
 					kept = append(kept, row)
 				}
 			}
@@ -189,6 +221,12 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 	}
 	if err := s.holdArchivedSetup(ctx, all); err != nil {
 		return nil, err
+	}
+	for i := range all {
+		if at := pinTimes[all[i].ID]; at != 0 {
+			all[i].Pinned = true
+			all[i].PinnedAt = at
+		}
 	}
 	all, projectErr := s.handoffModule().Project(ctx, all)
 	if projectErr != nil {

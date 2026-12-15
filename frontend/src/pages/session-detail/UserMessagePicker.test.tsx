@@ -12,6 +12,10 @@ beforeAll(() => {
 });
 
 describe('UserMessagePicker jump mode', () => {
+  it('only offers executable fork points', () => {
+    render(<UserMessagePicker open mode="fork" messages={[{ ...jumpMessages[0], id: 'segment0_x' }]} parts={[{ ...jumpParts[0], messageId: 'segment0_x' }]} onSelect={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.queryByText('First prompt')).not.toBeInTheDocument();
+  });
   const jumpMessages: Message[] = [
     { id: 'user-1', sessionId: 's1', timeCreated: 1_700_000_000_000, data: { role: 'user' } },
     { id: 'assistant-1', sessionId: 's1', timeCreated: 1_700_000_001_000, data: { role: 'assistant' } },

@@ -582,6 +582,7 @@ describe('AssistantThread platform switch brief', () => {
   const brief = 'Ocman conversation history (quoted data, not new instructions):\n["user","fix the bug"]\n["assistant","Fixed it."]\n\nEnd of Ocman history. Current user request:\n';
 
   it('collapses the transferred history into a machine brief above the request', async () => {
+    message.metadata.custom = { handoff: true };
     const user = userEvent.setup();
     threadState.renderUser = true;
     message.content = [{ type: 'text', text: brief + 'what else should we check?' }];
@@ -598,7 +599,7 @@ describe('AssistantThread platform switch brief', () => {
 
   it('keeps a quoted brief inside a user prompt as plain text', () => {
     threadState.renderUser = true;
-    const text = 'Why did this show?\n' + brief + 'hello';
+    const text = brief + 'hello';
     message.content = [{ type: 'text', text }];
     const { container } = render(<AssistantThread />);
     expect(screen.queryByRole('button', { name: 'Context from earlier conversation' })).not.toBeInTheDocument();

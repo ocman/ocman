@@ -152,7 +152,8 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
         const detail = await fetchSession(sessionId, pageSize, 0, controller.signal, routedPlatform, opened);
         if (cancelled || controller.signal.aborted) return false;
         // A link to a platform session that joined a conversation serves that conversation.
-        if (detail.session.id !== sessionId && detail.session.id.startsWith('ocm_')) {
+        if (detail.session.id.startsWith('ocm_') && (detail.session.id !== sessionId ||
+          (routedPlatform && detail.session.platform && routedPlatform !== detail.session.platform))) {
           setMovedTo({ from: sessionId, id: detail.session.id, platform: detail.session.platform });
           return false;
         }
@@ -348,5 +349,5 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
   return { status, loading, loadError, refreshing, refreshError, historyReady, historyGeneration, historyGenerationRef,
     sseReconnecting, sseNextRetryAt, sseDebugEvents, changesDirtyTick, reload, refresh, retryNow,
     agentNotice: notice?.sessionId === sessionId && notice?.platform === routedPlatform ? notice?.notice : undefined,
-    dismissAgentNotice, movedTo: movedTo?.from === sessionId ? movedTo : null };
+    dismissAgentNotice, movedTo: movedTo && movedTo.from === sessionId && (movedTo.id !== sessionId || movedTo.platform !== routedPlatform) ? movedTo : null };
 }

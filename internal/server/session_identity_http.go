@@ -96,6 +96,10 @@ func (s *Server) withOwnedSessionPath(next http.HandlerFunc) http.HandlerFunc {
 					return
 				}
 				if a.Root != "" {
+					if err := s.checkConversationOwner(platform, a.Platform); err != nil {
+						writeIdentityError(w, err)
+						return
+					}
 					// Reads through a stale execution link serve its conversation, whose
 					// public ID tells the browser where to go; writes must name it.
 					write := r.Method != http.MethodGet

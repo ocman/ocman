@@ -11,6 +11,9 @@ import (
 // Fork reserves the child's identity and Ocman parent link before asking the
 // native owner to copy history. Message IDs remain native and unchanged.
 func (s *Service) Fork(ctx context.Context, platformID string, req platforms.ForkSessionRequest) (*platforms.CreateSessionResponse, error) {
+	if seq, _, ok := strings.Cut(strings.TrimPrefix(req.MessageID, "segment"), "_"); ok && strings.HasPrefix(req.MessageID, "segment") && seq != "" && strings.Trim(seq, "0123456789") == "" {
+		return nil, validation("cannot fork at a message from a previous platform")
+	}
 	if req.SessionID == "" {
 		return nil, validation("session ID is required")
 	}

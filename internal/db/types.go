@@ -9,6 +9,7 @@ import (
 
 // Message represents an OpenCode message.
 type Message struct {
+	Handoff     bool            `json:"handoff,omitempty"`
 	ID          string          `json:"id"`
 	SessionID   string          `json:"sessionId"`
 	TimeCreated int64           `json:"timeCreated"`

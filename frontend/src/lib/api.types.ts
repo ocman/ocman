@@ -348,6 +348,7 @@ export interface RepoFileContent {
 }
 
 export interface Message {
+  handoff?: boolean;
   id: string;
   sessionId: string;
   timeCreated: number;

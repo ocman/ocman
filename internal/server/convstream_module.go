@@ -28,6 +28,10 @@ func (s *Server) convStreamModule() *convstream.Module {
 			PublicID: func(ctx context.Context) string { return sessionhandoff.Current(ctx).Root },
 			Current:  s.streamExecutionCurrent,
 			WithSessionAdapter: func(w http.ResponseWriter, r *http.Request, fn func(http.ResponseWriter, *http.Request, string, platforms.Platform)) {
+				if sessionhandoff.Current(r.Context()).Root == "" {
+					id := r.PathValue("id")
+					r = r.WithContext(sessionhandoff.WithSegment(r.Context(), sessionhandoff.Segment{Root: id, Binding: id}))
+				}
 				s.withSessionAdapter(w, r, fn)
 			},
 			Proxy:      s.proxyConversationSource,
@@ -113,5 +117,5 @@ func (s *Server) streamExecutionCurrent(ctx context.Context) bool {
 		return true
 	}
 	now, err := s.handoffModule().Active(ctx, a.Root)
-	return err != nil || now.Binding == a.Binding
+	return err != nil || now.Root == "" || now.Binding == a.Binding && now.Seq == a.Seq
 }

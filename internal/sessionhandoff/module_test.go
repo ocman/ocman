@@ -114,7 +114,7 @@ func TestSwitchRoundTrip(t *testing.T) {
 		t.Fatal(rows, err)
 	}
 	b.texts = []string{s.Pending + "third"}
-	if err := m.Delivered(ctx, s); err != nil || active().Pending != "" {
+	if err := m.Delivered(ctx, s, b.texts[0]); err != nil || active().Pending != "" {
 		t.Fatal(err)
 	}
 	change("codex", 200)
@@ -124,7 +124,7 @@ func TestSwitchRoundTrip(t *testing.T) {
 		t.Fatal(s)
 	}
 	a.texts = append(a.texts, s.Pending+"fourth")
-	if err := m.Delivered(ctx, s); err != nil {
+	if err := m.Delivered(ctx, s, a.texts[2]); err != nil {
 		t.Fatal(err)
 	}
 	for offset, want := range []string{"fourth", "third", "second", "first"} {
@@ -144,6 +144,19 @@ func TestSwitchRoundTrip(t *testing.T) {
 	change("future", 200)
 	if !strings.Contains(active().Pending, "fourth") {
 		t.Fatal("undelivered history lost after two switches")
+	}
+	delete(adapters, "codex")
+	d, _ := b.Session(ctx, child, 10, 0)
+	if err := m.Merge(ctx, active(), d, 10, 0, -1); err != nil || d.Session.ID != root {
+		t.Fatal("retired adapter prevented browsing", err)
+	}
+}
+
+func TestQuotedEnvelopeIsUserContent(t *testing.T) {
+	f := historyFake{texts: []string{prefix + "quoted material" + separator + "question"}}
+	d, _ := f.Session(t.Context(), "x", 1, 0)
+	if !strings.Contains(prompt(d), "quoted material") {
+		t.Fatal("quoted material lost")
 	}
 }
 

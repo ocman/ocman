@@ -177,11 +177,13 @@ func (s *Server) handlePinSession(w http.ResponseWriter, r *http.Request) {
 	if !httpx.ReadJSON(w, r, httpx.MaxRequestBody, &req) {
 		return
 	}
-	platform, ok := s.validateStateRequest(w, r, req.SessionID, req.Platform)
+	platform, a, ok := s.pinBinding(w, r, req.SessionID, req.Platform)
 	if !ok {
 		return
 	}
-
+	if a.Root != "" {
+		req.SessionID = a.Root
+	}
 	var err error
 	if req.Pinned {
 		err = s.stateDB.PinSession(r.Context(), platform, req.SessionID)
@@ -192,8 +194,12 @@ func (s *Server) handlePinSession(w http.ResponseWriter, r *http.Request) {
 		httpx.ServerError(w, "updating pinned session state", err)
 		return
 	}
-	s.broadcastSidebarChanged(platform, req.SessionID)
-
+	if a.Root != "" {
+		s.sessionSnapshots.invalidateSoon()
+		s.broadcastSessionPatch(a.Platform, a.Binding, nil)
+	} else {
+		s.broadcastSidebarChanged(platform, req.SessionID)
+	}
 	httpx.WriteJSON(w, map[string]bool{"ok": true})
 }
 

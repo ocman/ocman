@@ -312,6 +312,10 @@
         "omitempty": false
       },
       {
+        "name": "handoff",
+        "omitempty": true
+      },
+      {
         "name": "id",
         "omitempty": false
       },
