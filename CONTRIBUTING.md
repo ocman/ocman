@@ -1,10 +1,9 @@
 # Contributing to ocman
 
-Ocman's primary repository and CI are on
-[Forgejo](https://forgejo.nousefreak.be/dries/ocman). GitHub hosts a mirror.
-Please submit pull requests to Forgejo and check its
-[issue tracker](https://forgejo.nousefreak.be/dries/ocman/issues) before
-opening a new issue on either host.
+Ocman is developed at [github.com/ocman/ocman](https://github.com/ocman/ocman).
+Please submit pull requests there and check its
+[issue tracker](https://github.com/ocman/ocman/issues) before opening a new
+issue.
 
 The [contributing guide](docs/other/contributing.md) covers reporting bugs,
 local setup, commands, tests and the pull request checklist. Coding agents and

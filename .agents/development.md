@@ -93,8 +93,9 @@ static/*` also works in a clean checkout. Hashed build assets stay gitignored.
 
 ## Forge and Git
 
-Use `tea` for this Forgejo repository, not the GitHub mirror. Use
-`--repo dries/ocman` outside the root or when detection fails.
+Use the forge CLI that matches the `origin` remote: `tea` for Forgejo, `gh` for
+GitHub. Run it inside the checkout so it detects the repository from `origin`;
+do not hard-code a repository. With `tea`:
 
 ```sh
 tea issues ls

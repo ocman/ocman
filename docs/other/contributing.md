@@ -3,11 +3,9 @@ title: Contributing
 weight: 7
 ---
 
-Ocman's primary repository, issue tracker and CI are on
-[Forgejo](https://forgejo.nousefreak.be/dries/ocman); GitHub hosts a mirror.
-Submit pull requests to Forgejo and check its
-[issues](https://forgejo.nousefreak.be/dries/ocman/issues) before opening a new
-one on either host.
+Ocman is developed at [github.com/ocman/ocman](https://github.com/ocman/ocman).
+Submit pull requests there and check its
+[issues](https://github.com/ocman/ocman/issues) before opening a new one.
 
 ## Reporting bugs and requesting features
 
@@ -177,7 +175,8 @@ Feature pages, navigation and settings register in `frontend/src/features/`.
 
 ## Forge workflow
 
-This repository is hosted on Forgejo. Use `tea`, with `--repo dries/ocman` when
-repository detection is unavailable. Keep history linear: fetch and rebase;
-integrate pull requests by squash, rebase or fast-forward. Never create merge
-commits or force-push without explicit permission.
+Use the forge CLI that matches the `origin` remote, `tea` for Forgejo or `gh`
+for GitHub, and let it detect the repository from `origin`. Keep history
+linear: fetch and rebase; integrate pull requests by squash, rebase or
+fast-forward. Never create merge commits or force-push without explicit
+permission.

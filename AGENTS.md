@@ -5,8 +5,9 @@ Code sessions. It supports local and remote machines through shared adapters.
 
 ## Rules for every task
 
-- This repository is hosted on Forgejo. Use `tea`, not `gh`, for issues and
-  pull requests. Pass `--repo dries/ocman` when auto-detection is unavailable.
+- Use the forge CLI that matches the `origin` remote, `tea` for Forgejo or `gh`
+  for GitHub, for issues and pull requests. Let it detect the repository from
+  `origin`; do not hard-code a repository.
 - Keep Git history linear. Fetch and rebase instead of merging. Never create
   merge commits, use `git pull` without `--rebase`, use `--rebase-merges`, or
   force-push without explicit permission. Integrate PRs by squash, rebase or
