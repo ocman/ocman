@@ -679,6 +679,28 @@ flowchart LR
   for the next send. Platform-specific commands and shell input do not carry
   history.
 
+The switch-on-send flow, from the composer's staged target to delivery:
+
+```mermaid
+sequenceDiagram
+    participant C as Composer
+    participant H as Hub message route
+    participant O as Previous execution
+    participant D as Destination execution
+    C->>H: send with switchTo
+    H->>O: inventory work
+    H-->>C: 409 SwitchConfirmation (stop / move items)
+    C->>H: resend with confirm token
+    H->>O: stop listed work, re-read until idle
+    H->>D: create or reuse, copy rules
+    H->>H: commit segment and move queue
+    H->>D: send message with brief
+    H-->>C: 204 + X-Ocman-Switched
+```
+
+An empty inventory skips the confirmation round trip. Any stop that cannot be
+confirmed ends the flow before the commit with a plain-text 409 or 503.
+
 Scheduled maintenance uses inline, owner-local task observations without consuming
 bounded execution slots. The Background tasks page shows the latest recurring
 receipt and next-check hint. See [Scheduled maintenance](../features/scheduled-maintenance.md)
