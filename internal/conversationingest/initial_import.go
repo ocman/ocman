@@ -28,6 +28,12 @@ func (w *sourceWorker) completeInitialImport(ctx context.Context) error {
 	if w.initialImport != "pending" || w.module.deps.OnInitialImport == nil {
 		return nil
 	}
+	if pending := w.module.deps.InitialImportPending; pending != nil {
+		wait, err := pending(ctx, w.source.AdapterID)
+		if err != nil || wait {
+			return err
+		}
+	}
 	sessions, err := w.module.deps.Store.Sessions(ctx, w.instance.ID)
 	if err != nil {
 		return err

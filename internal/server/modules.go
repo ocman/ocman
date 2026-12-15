@@ -54,7 +54,11 @@ func (s *Server) modules() []module.Module {
 		Sessions:     s.resourceSessions,
 		Machines:     s.machineTargets,
 	})
-	mods = append(mods, &keybindings.Module{}, s.sourceControlModule(), s.prWorkflowModule(), connectionsmod.NewModule(connectionsmod.Deps{ResolveOwner: s.resolveConnectionOwner}))
+	mods = append(mods, &keybindings.Module{}, s.sourceControlModule(), s.prWorkflowModule(), connectionsmod.NewModule(connectionsmod.Deps{ResolveOwner: s.resolveConnectionOwner, Privileged: s.isPrivilegedRequest, OnCompleted: func() {
+		if s.historyIngest != nil {
+			s.historyIngest.Notify("", "")
+		}
+	}}))
 	mods = append(mods, s.worktreeCleanupModule())
 	mods = append(mods, s.usageCollectionModule(), &otelsettings.Module{Store: s.stateDB})
 	mods = append(mods, s.sidebarModules()...)

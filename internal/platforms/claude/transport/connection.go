@@ -11,6 +11,7 @@ import (
 	"github.com/ocman/ocman/internal/hostsvc/local"
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
+	claudecli "github.com/ocman/ocman/internal/platforms/claude/launch"
 	claudeprovider "github.com/ocman/ocman/internal/platforms/claude/provider"
 	"github.com/ocman/ocman/internal/platforms/provider"
 	"github.com/ocman/ocman/internal/state"
@@ -47,6 +48,10 @@ func newConnectionAt(ctx context.Context, c platformconnections.Connection, owne
 	opts := claudeprovider.DefaultOptions(dataDir)
 	owner := claudeprovider.DefaultOptions(ownerDir)
 	opts.ConfigDir, opts.ConfigEnv, opts.ConnectionAccount = config, &config, true
+	if c.DefaultLogin && !claudecli.DefaultLoginPath(config) {
+		return nil, fmt.Errorf("saved Claude default login no longer matches home")
+	}
+	opts.DefaultLogin = c.DefaultLogin
 	opts.SlotDir, opts.MCPTokenPath = owner.SlotDir, owner.MCPTokenPath
 	p := buildClaudePlatform(ctx, store, dataDir, ownerDir, exe, skills, mcpAddr, opts)
 	if p == nil {
@@ -57,6 +62,9 @@ func newConnectionAt(ctx context.Context, c platformconnections.Connection, owne
 }
 
 func connectionIdentity(opts claudeprovider.Options, dataDir string) string {
+	if opts.DefaultLogin {
+		return "\x00connection-account/v3-default-login\x00" + dataDir
+	}
 	if opts.ConnectionAccount {
 		return "\x00connection-account/v2-user-settings\x00" + dataDir
 	}
@@ -67,8 +75,18 @@ func connectionDataDir(owner, id string) (string, error) {
 	return provider.EnsurePrivateRuntimeDir(owner, "named Claude", "platform-connections", id, "runtime")
 }
 
+func (p *claudePlatform) accountConfig() string {
+	if p.defaultLogin {
+		return ""
+	}
+	return p.configDir
+}
+
 func (p *claudePlatform) ensureAccountPlugin(ctx context.Context) (string, error) {
 	if p.connectionAccount {
+		if p.defaultLogin {
+			return claudeprovider.EnsureDefaultAccountPlugin(ctx, p.cli, p.configDir, p.marketplace)
+		}
 		return claudeprovider.EnsureAccountPlugin(ctx, p.cli, p.configDir, p.marketplace)
 	}
 	return claudeprovider.EnsurePlugin(ctx, p.cli, p.configDir, p.marketplace)

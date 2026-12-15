@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/httpx"
@@ -18,6 +19,8 @@ import (
 type Deps struct {
 	// ResolveOwner must fail closed for a disconnected explicit remote.
 	ResolveOwner func(*http.Request) (hostsvc.Host, error)
+	Privileged   func(*http.Request) bool
+	OnCompleted  func()
 }
 type Module struct{ d Deps }
 
@@ -204,6 +207,10 @@ func (m *Module) onboardingStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	// Browsers without host-control privileges can still use the dashboard.
+	if m.d.Privileged != nil && !m.d.Privileged(r) {
+		required = false
+	}
 	httpx.WriteJSON(w, map[string]bool{"required": required})
 }
 
@@ -212,9 +219,31 @@ func (m *Module) onboarding(w http.ResponseWriter, r *http.Request) {
 	if h == nil {
 		return
 	}
-	if err := h.CompletePlatformConnectionOnboarding(r.Context()); err != nil {
+	var err error
+	if r.ContentLength != 0 {
+		var choice struct {
+			ArchiveBefore int64 `json:"archiveBefore"`
+		}
+		if !httpx.ReadJSON(w, r, 1024, &choice) {
+			return
+		}
+		local, ok := h.(interface {
+			CompleteOnboardingWithArchive(context.Context, int64) error
+		})
+		if !ok || r.URL.Query().Get("remoteId") != "local" || choice.ArchiveBefore < 0 || choice.ArchiveBefore > time.Now().UnixMilli() {
+			writeError(w, platformconnections.ErrInvalid)
+			return
+		}
+		err = local.CompleteOnboardingWithArchive(r.Context(), choice.ArchiveBefore)
+	} else {
+		err = h.CompletePlatformConnectionOnboarding(r.Context())
+	}
+	if err != nil {
 		writeError(w, err)
 		return
+	}
+	if m.d.OnCompleted != nil && r.URL.Query().Get("remoteId") == "local" {
+		m.d.OnCompleted()
 	}
 	httpx.WriteJSON(w, map[string]bool{"saved": true})
 }

@@ -134,11 +134,11 @@ func (h *Host) checkSpecificConfiguration(ctx context.Context, req hostsvc.Conne
 		return hostsvc.ConnectionCheck{}, platformconnections.ErrInvalid
 	}
 	if req.ReservationID == "" {
-		r, err := h.deps.ConnectionStore.Reserve(ctx, req.Kind, "existing", dir)
+		r, err := h.deps.ConnectionStore.ReserveWithPolicy(ctx, req.Kind, "existing", dir, true, false)
 		return h.inspectReservation(ctx, r, err)
 	}
 	r, err := h.PreparePlatformConnection(ctx, hostsvc.ConnectionSetupRequest{Kind: req.Kind, Configuration: "existing", ReservationID: req.ReservationID})
-	if err == nil && r.Directory != dir {
+	if err == nil && (!r.Specific || r.Directory != dir) {
 		return hostsvc.ConnectionCheck{}, platformconnections.ErrInvalid
 	}
 	return h.inspectReservation(ctx, r, err)
@@ -148,7 +148,7 @@ func (h *Host) inspectReservation(ctx context.Context, r platformconnections.Res
 	if err != nil {
 		return hostsvc.ConnectionCheck{ReservationID: r.ID}, err
 	}
-	check, err := h.inspectConnection(ctx, platformconnections.Connection{ID: r.ConnectionID, Kind: r.Kind, Configuration: r.Configuration, Directory: r.Directory})
+	check, err := h.inspectConnection(ctx, platformconnections.Connection{ID: r.ConnectionID, Kind: r.Kind, Configuration: r.Configuration, Directory: r.Directory, DefaultLogin: r.DefaultLogin})
 	check.ReservationID = r.ID
 	return check, err
 }
@@ -234,6 +234,10 @@ func (h *Host) PlatformOnboardingRequired(ctx context.Context) (bool, error) {
 }
 
 func (h *Host) CompletePlatformConnectionOnboarding(ctx context.Context) error {
+	return h.CompleteOnboardingWithArchive(ctx, 0)
+}
+
+func (h *Host) CompleteOnboardingWithArchive(ctx context.Context, cutoff int64) error {
 	if h.deps.ConnectionStore == nil {
 		return platforms.ErrUnsupported
 	}
@@ -251,5 +255,5 @@ func (h *Host) CompletePlatformConnectionOnboarding(ctx context.Context) error {
 	if check.Status != "ready" {
 		return platformconnections.ErrUnavailable
 	}
-	return h.deps.ConnectionStore.CompleteOnboarding(ctx, c.ID)
+	return h.deps.ConnectionStore.CompleteOnboardingWithArchive(ctx, c.ID, cutoff)
 }

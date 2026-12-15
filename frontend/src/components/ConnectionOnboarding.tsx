@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { useBackendStatus } from '../lib/backendStatus';
 import { useQuery } from '@tanstack/react-query';
 import { fetchJSON } from '../lib/api.requests';
 import { queryClient } from '../lib/queryClient';
@@ -11,6 +12,8 @@ const statusKey = ['platform-onboarding', 'local'];
 const ConnectionWelcome = lazyComponent(() => import('./ConnectionWelcome').then(m => m.ConnectionWelcome), 'Loading setup…', 'onboarding');
 
 export function ConnectionOnboarding({ children }: { children: ReactNode }) {
+  const [tour, setTour] = useState(false);
+  const unreachable = useBackendStatus(s => s.unreachable);
   const status = useQuery({
     queryKey: statusKey,
     queryFn: ({ signal }) => fetchJSON<{ required: boolean }>('/api/platform-connections/onboarding?remoteId=local', signal),
@@ -20,11 +23,15 @@ export function ConnectionOnboarding({ children }: { children: ReactNode }) {
     const retry = () => void status.refetch();
     return <>
       <BackendStatusBanner onRetry={retry} />
-      {status.error
+      {!unreachable && (status.error
         ? <PageState error title="Could not check platform setup" description={status.error.message} onRetry={retry} />
-        : <LoadingState>Checking platform setup…</LoadingState>}
+        : <LoadingState>Checking platform setup…</LoadingState>)}
     </>;
   }
-  if (!status.data.required) return children;
-  return <ConnectionWelcome onFinish={() => queryClient.setQueryData(statusKey, { required: false })} />;
+  if (!status.data.required && !tour) return children;
+  return <ConnectionWelcome onComplete={async showTour => {
+    setTour(showTour);
+    await queryClient.cancelQueries({ queryKey: statusKey, exact: true });
+    queryClient.setQueryData(statusKey, { required: false });
+  }} onFinish={() => setTour(false)} />;
 }

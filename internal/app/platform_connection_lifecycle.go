@@ -105,7 +105,7 @@ func connectionLifecycle(factory connectionFactory, router *platformconnections.
 			} else {
 				switch c.Kind {
 				case "claudecode":
-					inspection, err = claudecode.InspectConfiguration(ctx, c.Directory)
+					inspection, err = claudecode.InspectAccount(ctx, c.Directory, c.DefaultLogin)
 				case "codex":
 					inspection, err = codextransport.InspectConfiguration(ctx, c.Directory)
 				case antigravity.ID:

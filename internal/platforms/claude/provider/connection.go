@@ -26,11 +26,17 @@ func prepareConnectionOptions(opts Options) (Options, error) {
 	// Freeze the resolved directory; a caller's ConfigEnv pointer must not
 	// retarget execution independently of history and ownership checks.
 	opts.ConfigDir, opts.ConfigEnv = config, new(config)
+	if opts.DefaultLogin && !claudecli.DefaultLoginPath(config) {
+		return opts, fmt.Errorf("saved Claude default login no longer matches home")
+	}
 	return opts, nil
 }
 
 func (o Options) sessionEnv(directory string) []string {
 	if o.ConnectionAccount {
+		if o.DefaultLogin {
+			return claudecli.AccountEnvironment("", directory)
+		}
 		return claudecli.AccountEnvironment(o.ConfigDir, directory)
 	}
 	return claudecli.Environment(o.ConfigEnv, directory)

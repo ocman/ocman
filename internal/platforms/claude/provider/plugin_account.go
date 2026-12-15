@@ -20,6 +20,10 @@ func EnsureAccountPlugin(ctx context.Context, cli, config, marketplace string) (
 	return ensurePlugin(ctx, cli, config, marketplace, accountPluginRunner(config))
 }
 
+func EnsureDefaultAccountPlugin(ctx context.Context, cli, config, marketplace string) (string, error) {
+	return ensurePlugin(ctx, cli, config, marketplace, accountPluginRunner(""))
+}
+
 func UninstallAccountPlugin(ctx context.Context, cli, config string) error {
 	return uninstallPlugin(ctx, cli, accountPluginRunner(config))
 }

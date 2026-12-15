@@ -37,7 +37,8 @@ type Deps struct {
 	OnError             func(instanceID, sessionID string, err error)
 	// OnInitialImport runs after a fresh source's first complete import. Errors
 	// keep the import pending for retry; existing histories never invoke it.
-	OnInitialImport func(context.Context, string, []statev2.Session) error
+	OnInitialImport      func(context.Context, string, []statev2.Session) error
+	InitialImportPending func(context.Context, string) (bool, error)
 }
 
 // Module maintains the authoritative history store. It never broadcasts historical idle events or

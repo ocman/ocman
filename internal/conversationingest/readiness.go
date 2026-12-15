@@ -52,6 +52,9 @@ func (m *Module) ReadyInstances() ([]string, bool) {
 }
 
 func (w *sourceWorker) readiness(ok bool) {
+	if w.initialImport == "pending" {
+		ok = false
+	}
 	m := w.module
 	m.readyMu.Lock()
 	defer m.readyMu.Unlock()

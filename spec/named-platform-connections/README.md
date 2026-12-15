@@ -354,9 +354,10 @@ commands displayed in the browser fixture are examples, not executable setup.
   request-to-session bindings are account-private. A regression reproduced a
   permission reply crossing accounts when native request IDs collided, before
   the transport cache was isolated.
-- Supported inspection uses verified OpenCode 2.1.x `/api/info` and
-  `/api/integration` metadata only. It reads the native active-first connection
-  ordering and accepts saved key/OAuth modes; environment/external/unknown modes
+- Supported inspection uses OpenCode 2.x `/api/info` and `/api/integration`
+  metadata only. Only 2.1.x uses verified active-first ordering. Other 2.x
+  versions require an unambiguous single connection per integration. Inspection
+  accepts saved key/OAuth modes; environment/external/unknown modes
   fail closed. It does not fetch the credential-secret endpoint.
 - Pre-save inspection can initialize the selected private database with a
   uniquely named, no-model metadata server. An ephemeral namespace-filtered

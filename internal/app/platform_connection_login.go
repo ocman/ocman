@@ -16,7 +16,10 @@ func (f connectionFactory) loginCommand(c platformconnections.Connection) string
 	const cleanEnv = `env -i PATH="$PATH" HOME="$HOME" TERM="$TERM" `
 	switch c.Kind {
 	case "claudecode":
-		if claudecli.UsesDefaultLogin(c.Directory) {
+		if c.DefaultLogin {
+			if !claudecli.DefaultLoginPath(c.Directory) {
+				return ""
+			}
 			return cleanEnv + "claude --setting-sources user auth login"
 		}
 		return cleanEnv + "CLAUDE_CONFIG_DIR=" + shellArgument(c.Directory) + " claude --setting-sources user auth login"

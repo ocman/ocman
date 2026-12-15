@@ -13,6 +13,8 @@ can use the same project without sharing execution state.
 flowchart LR
     Browser[Settings, routines, Factory, plugins and composer] --> Owner[Explicit owner resolution]
     Browser -->|check first-run setup before opening the dashboard| Owner
+    Owner -->|save archive cutoff or opt-out| Store
+    Store -->|apply choice after history import| Import[Initial archive]
     Browser -->|poll pending activation IDs| Owner
     Owner --> Setup[ConnectionHost setup and inspection]
     Setup --> Store[(Owner state.db: connections,<br/>receipts and source bindings)]
@@ -138,7 +140,7 @@ execution, helper commands and recovery use the selected account consistently.
 
 | Native tool | Named configuration | Verified inspection modes |
 | --- | --- | --- |
-| Claude Code | Explicit canonical `CLAUDE_CONFIG_DIR`; scoped index, rules, ownership, usage, launch file and plugin marketplace | Claude 2.1.268+ within the 2.1 series; initialized native configuration and subscription login |
+| Claude Code | Saved default login or explicit canonical `CLAUDE_CONFIG_DIR`; scoped index, rules, ownership, usage, launch file and plugin marketplace | Claude 2.1.268+ within the 2.1 series; initialized native configuration and subscription login |
 | Codex | Explicit canonical `CODEX_HOME`; scoped rules and supervisor state | Codex 0.164.0 or newer stable release that passes account inspection; file-stored native ChatGPT login |
 | OpenCode | Explicit database and separate config/data/state/cache/runtime paths; private native server and API authentication | OpenCode 2.x with verifiable active saved key/OAuth metadata |
 | Antigravity | None. Only the existing configuration at the native store; `agy` cannot pin an account | `agy` and tmux on PATH and the `agy` version; no account verification or isolation |
@@ -282,7 +284,12 @@ browser. The application does not perform interactive login for the user.
 The authenticated app checks `GET /api/platform-connections/onboarding?remoteId=local`
 without probing accounts. When setup is required, the platform manager replaces
 the dashboard until the owner rechecks the default account and saves completion.
-The write requires the same enabled default that passed inspection.
+The write requires the same enabled default that passed inspection. It also
+records the browser's midnight cutoff or opt-out for each enabled connection.
+Initial history cleanup waits for that choice and checks live work on the owner.
+The ordinary inactivity schedule remains separate. Browsers without host-control
+privileges retain dashboard access. Existing named Claude connections retain
+explicit credential selection even when their folder matches the native default.
 
 Settings and onboarding share the same controller and dialog. Loading, errors,
 unsupported owners and successfully empty inventory remain distinct. The

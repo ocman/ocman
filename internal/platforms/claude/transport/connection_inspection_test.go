@@ -14,7 +14,7 @@ func TestClaudeDefaultAccountUsesNativeLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "/different-inherited-account")
 	dir := filepath.Join(home, ".claude")
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -38,7 +38,7 @@ esac
 `), 0700); err != nil {
 		t.Fatal(err)
 	}
-	p := &claudePlatform{cli: cli, configDir: dir, connectionAccount: true}
+	p := &claudePlatform{cli: cli, configDir: dir, connectionAccount: true, defaultLogin: true}
 	got, err := p.InspectConnection(t.Context())
 	if err != nil || !got.Ready {
 		t.Fatalf("default login rejected: %+v %v", got, err)
@@ -46,7 +46,7 @@ esac
 	if err := os.WriteFile(filepath.Join(dir, "policy-limits.json"), []byte(`{"restrictions":{"apiKeyHelper":{"allowed":true}}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if claudeInspectionSettings(dir) {
+	if inspectSettings(dir, true) {
 		t.Fatal("unexpected policy accepted")
 	}
 }

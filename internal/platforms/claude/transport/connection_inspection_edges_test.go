@@ -66,7 +66,7 @@ func TestClaudeInspectionSettingsFilePolicy(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := claudeInspectionSettings(config); got != tc.supported {
+			if got := inspectSettings(config, false); got != tc.supported {
 				t.Fatalf("supported = %v, want %v", got, tc.supported)
 			}
 		})

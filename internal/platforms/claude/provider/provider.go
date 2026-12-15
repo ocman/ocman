@@ -50,6 +50,7 @@ type Options struct {
 	// ConnectionAccount pins children to ConfigDir and filters inherited auth.
 	// It does not isolate persistence or make a named integration routable.
 	ConnectionAccount bool
+	DefaultLogin      bool
 	PluginDir         string // --plugin-dir with ocman's skills; empty omits it
 	// SlotDir holds the machine-wide child slots shared by every supervisor;
 	// empty caps this supervisor alone.

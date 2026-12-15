@@ -10,6 +10,21 @@ import (
 	"github.com/ocman/ocman/internal/statev2"
 )
 
+func TestFirstImportWaitsForArchiveChoice(t *testing.T) {
+	m, _ := testImporter(t, fakeSource("fresh"))
+	pending, calls := true, 0
+	m.deps.InitialImportPending = func(context.Context, string) (bool, error) { return pending, nil }
+	m.deps.OnInitialImport = func(context.Context, string, []statev2.Session) error { calls++; return nil }
+	if err := m.workers[0].sweepChecked(t.Context()); err != nil || calls != 0 || m.InitialImportReady("fresh") {
+		t.Fatal("archive ran before choice", err)
+	}
+	pending = false
+	m = NewModule(m.deps)
+	if err := m.workers[0].sweepChecked(t.Context()); err != nil || calls != 1 || !m.InitialImportReady("fresh") {
+		t.Fatal("archive did not resume", err)
+	}
+}
+
 func TestFirstImportCallbackOnceAfterComplete(t *testing.T) {
 	f := fakeSource("fresh")
 	m, store := testImporter(t, f)

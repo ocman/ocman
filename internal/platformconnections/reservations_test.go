@@ -19,6 +19,57 @@ func reserve(t *testing.T, s *Store) Reservation {
 	return r
 }
 
+func TestFirstEnableOnlyDefaultsDuringOnboarding(t *testing.T) {
+	for _, completed := range []bool{false, true} {
+		s := New(statetest.Open(t, Schema))
+		ctx := t.Context()
+		if _, err := s.Initialize(ctx, Seed{ExistingInstallation: completed}); err != nil {
+			t.Fatal(err)
+		}
+		r := reserve(t, s)
+		c, err := s.SaveReservation(ctx, r.ID, "Work", completed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetEnabled(ctx, c.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.Read(ctx)
+		if err != nil || completed && got.DefaultID != "" || !completed && got.DefaultID != c.ID {
+			t.Errorf("completed %v: %+v %v", completed, got, err)
+		}
+	}
+}
+
+func TestOnboardingPinsLoginAndArchiveChoice(t *testing.T) {
+	s := New(statetest.Open(t, Schema))
+	initialize(t, s)
+	ctx := t.Context()
+	r, err := s.ReserveWithPolicy(ctx, "claudecode", "existing", t.TempDir(), false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.SaveReservation(ctx, r.ID, "Default", true)
+	if err != nil || !c.DefaultLogin {
+		t.Fatal(err)
+	}
+	if got, err := s.Default(ctx); err != nil || !got.DefaultLogin {
+		t.Fatal(err)
+	}
+	if pending, cutoff, err := s.ImportChoice(ctx, c.ID); err != nil || !pending || cutoff != nil {
+		t.Fatal("unexpected initial choice", err)
+	}
+	if err := s.CompleteOnboardingWithArchive(ctx, c.ID, 123); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CompleteOnboarding(ctx, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if pending, cutoff, err := s.ImportChoice(ctx, c.ID); err != nil || pending || cutoff == nil || *cutoff != 123 {
+		t.Fatal("lost archive choice", err)
+	}
+}
+
 func TestFirstEnabledReservationBecomesDefault(t *testing.T) {
 	s := New(statetest.Open(t, Schema))
 	initialize(t, s)

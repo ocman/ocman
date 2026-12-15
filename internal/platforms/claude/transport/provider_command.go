@@ -26,6 +26,7 @@ type providerArgs struct {
 	CLI               string
 	ConfigEnv         *string // nil when not passed (inherit)
 	ConnectionAccount bool
+	DefaultLogin      bool
 	OwnerDataDir      string
 }
 
@@ -44,6 +45,7 @@ func claudeProjectOptions(a providerArgs) claudeprovider.Options {
 	opts := claudeprovider.DefaultOptions(dataDir)
 	if a.ConnectionAccount {
 		opts.ConnectionAccount = true
+		opts.DefaultLogin = a.DefaultLogin
 		owner := claudeprovider.DefaultOptions(a.OwnerDataDir)
 		opts.SlotDir, opts.MCPTokenPath = owner.SlotDir, owner.MCPTokenPath
 	}
@@ -84,6 +86,7 @@ func providerCommand(ctx context.Context, args []string) error {
 	flags.StringVar(&a.PluginDir, "plugin-dir", "", "ocman's skills plugin directory")
 	flags.StringVar(&a.CLI, "claude-cli", "", "the dashboard's claude executable")
 	flags.BoolVar(&a.ConnectionAccount, "connection-account", false, "use an explicit named account")
+	flags.BoolVar(&a.DefaultLogin, "connection-default-login", false, "use the saved native login for this account")
 	flags.StringVar(&a.OwnerDataDir, "owner-data-dir", "", "owner-wide MCP token and process slots")
 	configEnv := flags.String("claude-config-dir", "", "the dashboard's CLAUDE_CONFIG_DIR; empty unsets it")
 	if err := flags.Parse(args[1:]); err != nil {

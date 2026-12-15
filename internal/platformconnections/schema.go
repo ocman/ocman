@@ -29,7 +29,15 @@ var Schema = state.ModuleSchema{
 			default_id TEXT REFERENCES platform_connection(id)
 		);`)
 		return err
-	}, migrateSetupReservations, migrateSessionConnections, migrateCreationConnections, migrateConnectionRuntimes, migrateConnectionSources, migrateNativeConfigurationOwnership, migrateAntigravityKind},
+	}, migrateSetupReservations, migrateSessionConnections, migrateCreationConnections, migrateConnectionRuntimes, migrateConnectionSources, migrateNativeConfigurationOwnership, migrateAntigravityKind, migrateSetupPolicy},
+}
+
+func migrateSetupPolicy(tx *sql.Tx) error {
+	_, err := tx.Exec(`ALTER TABLE platform_connection_setup ADD COLUMN specific INTEGER NOT NULL DEFAULT 0;
+		ALTER TABLE platform_connection_setup ADD COLUMN default_login INTEGER NOT NULL DEFAULT 0;
+		ALTER TABLE platform_connection ADD COLUMN default_login INTEGER NOT NULL DEFAULT 0;
+		ALTER TABLE platform_connection ADD COLUMN onboarding_cutoff INTEGER;`)
+	return err
 }
 
 func migrateSetupReservations(tx *sql.Tx) error {

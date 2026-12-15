@@ -104,12 +104,16 @@ func buildClaudePlatform(ctx context.Context, store local.ProviderState, dataDir
 	}
 	adapter.SetRules(rules)
 	p := &claudePlatform{Adapter: adapter, cli: opts.CLI, configDir: opts.ConfigDir, marketplace: marketplace, hooks: statusAddr != "", journal: journal, launchPath: opts.LaunchPath, slots: opts.SlotDir, connectionAccount: opts.ConnectionAccount}
+	p.defaultLogin = opts.DefaultLogin
 	p.history = history
 	runtime := ocruntime.NewBackendRuntime(claudeprovider.PlatformID, exe, filepath.Join(ownerDir, "p"))
 	runtime.Args = func() []string {
 		args := []string{"--data-dir", dataDir, "--plugin-dir", pluginDir, "--claude-cli", opts.CLI, "--claude-config-dir", configEnv}
 		if opts.ConnectionAccount {
 			args = append(args, "--connection-account", "--owner-data-dir", ownerDir)
+			if opts.DefaultLogin {
+				args = append(args, "--connection-default-login")
+			}
 		}
 		if addr, _ := p.mcpAddr.Load().(string); addr != "" {
 			args = append(args, "--mcp-addr", addr)
@@ -180,6 +184,7 @@ type claudePlatform struct {
 	slots             string // machine-wide claude process slots (claudeprovider.HelperSlot)
 	pluginSync        sync.WaitGroup
 	connectionAccount bool
+	defaultLogin      bool
 }
 
 func (p *claudePlatform) RuntimeAvailable() bool {
@@ -194,14 +199,14 @@ func (p *claudePlatform) HookPlugin() (available, installed bool) {
 
 func (p *claudePlatform) InstallHookPlugin(ctx context.Context) error {
 	if p.connectionAccount {
-		return claudeprovider.InstallAccountPlugin(ctx, p.cli, p.configDir, p.marketplace)
+		return claudeprovider.InstallAccountPlugin(ctx, p.cli, p.accountConfig(), p.marketplace)
 	}
 	return claudeprovider.InstallPlugin(ctx, p.cli, p.marketplace)
 }
 
 func (p *claudePlatform) UninstallHookPlugin(ctx context.Context) error {
 	if p.connectionAccount {
-		return claudeprovider.UninstallAccountPlugin(ctx, p.cli, p.configDir)
+		return claudeprovider.UninstallAccountPlugin(ctx, p.cli, p.accountConfig())
 	}
 	return claudeprovider.UninstallPlugin(ctx, p.cli)
 }
@@ -209,7 +214,7 @@ func (p *claudePlatform) UninstallHookPlugin(ctx context.Context) error {
 // WorktreeName names automatic worktrees with a short `claude -p` Haiku call.
 func (p *claudePlatform) WorktreeName(ctx context.Context, dir, prompt string) (string, error) {
 	if p.connectionAccount {
-		return claudeprovider.AccountWorktreeName(ctx, p.slots, p.cli, p.configDir, dir, prompt)
+		return claudeprovider.AccountWorktreeName(ctx, p.slots, p.cli, p.accountConfig(), dir, prompt)
 	}
 	return claudeprovider.WorktreeName(ctx, p.slots, p.cli, dir, prompt)
 }
@@ -222,7 +227,7 @@ func (p *claudePlatform) PermissionJudge() autoapprove.Judge {
 	}}
 	if p.connectionAccount {
 		judge.SettingsSources = "user"
-		judge.Environment = func(dir string) []string { return claudecli.AccountEnvironment(p.configDir, dir) }
+		judge.Environment = func(dir string) []string { return claudecli.AccountEnvironment(p.accountConfig(), dir) }
 	}
 	return judge
 }

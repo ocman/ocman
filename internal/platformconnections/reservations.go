@@ -17,21 +17,26 @@ var ErrSetupStale = fmt.Errorf("%w: the owner's configuration changed after setu
 // restart. It is not an account observation or execution authorization.
 type Reservation struct {
 	ID, ConnectionID, Kind, Configuration, Directory, Status string
+	Specific, DefaultLogin                                   bool
 }
 
 // Reserve records owner-resolved metadata before setup can create a directory.
 // Pending reservations consume capacity, just like nonremoved connections.
 func (s *Store) Reserve(ctx context.Context, kind, configuration, directory string) (Reservation, error) {
+	return s.ReserveWithPolicy(ctx, kind, configuration, directory, false, false)
+}
+
+func (s *Store) ReserveWithPolicy(ctx context.Context, kind, configuration, directory string, specific, defaultLogin bool) (Reservation, error) {
 	input, err := s.validate(Input{Kind: kind, Name: "setup", Configuration: configuration, Directory: directory}, false)
 	if err != nil {
 		return Reservation{}, err
 	}
 	r := Reservation{ID: "stp_" + uuid.NewString(), ConnectionID: "cnx_" + uuid.NewString(),
-		Kind: input.Kind, Configuration: input.Configuration, Directory: input.Directory, Status: "pending"}
-	result, err := s.db.ExecContext(ctx, `INSERT INTO platform_connection_setup(id,connection_id,kind,configuration,directory)
-		SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM platform_connection_collection WHERE id=1)
+		Kind: input.Kind, Configuration: input.Configuration, Directory: input.Directory, Status: "pending", Specific: specific, DefaultLogin: defaultLogin}
+	result, err := s.db.ExecContext(ctx, `INSERT INTO platform_connection_setup(id,connection_id,kind,configuration,directory,specific,default_login)
+		SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM platform_connection_collection WHERE id=1)
 		AND (SELECT count(*) FROM platform_connection WHERE removed=0)
-		+ (SELECT count(*) FROM platform_connection_setup WHERE status='pending')<?`, r.ID, r.ConnectionID, r.Kind, r.Configuration, r.Directory, maxConnections)
+		+ (SELECT count(*) FROM platform_connection_setup WHERE status='pending')<?`, r.ID, r.ConnectionID, r.Kind, r.Configuration, r.Directory, r.Specific, r.DefaultLogin, maxConnections)
 	if err != nil {
 		return Reservation{}, err
 	}
@@ -43,14 +48,14 @@ func (s *Store) Reserve(ctx context.Context, kind, configuration, directory stri
 
 func reservation(row interface{ Scan(...any) error }) (Reservation, error) {
 	var r Reservation
-	err := row.Scan(&r.ID, &r.ConnectionID, &r.Kind, &r.Configuration, &r.Directory, &r.Status)
+	err := row.Scan(&r.ID, &r.ConnectionID, &r.Kind, &r.Configuration, &r.Directory, &r.Status, &r.Specific, &r.DefaultLogin)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
 	return r, err
 }
 
-const reservationColumns = `id,connection_id,kind,configuration,directory,status`
+const reservationColumns = `id,connection_id,kind,configuration,directory,status,specific,default_login`
 
 func (s *Store) Reservation(ctx context.Context, id string) (Reservation, error) {
 	return reservation(s.db.QueryRowContext(ctx, `SELECT `+reservationColumns+` FROM platform_connection_setup WHERE id=?`, id))
@@ -100,7 +105,7 @@ func (s *Store) SaveReservation(ctx context.Context, id, name string, enabled bo
 	if _, err := s.validate(Input{Kind: r.Kind, Name: name, Configuration: r.Configuration, Directory: r.Directory}, false); err != nil {
 		return Connection{}, ErrSetupStale
 	}
-	c := Connection{ID: r.ConnectionID, Kind: r.Kind, Name: name, Configuration: r.Configuration, Directory: r.Directory, Enabled: enabled}
+	c := Connection{ID: r.ConnectionID, Kind: r.Kind, Name: name, Configuration: r.Configuration, Directory: r.Directory, Enabled: enabled, DefaultLogin: r.DefaultLogin}
 	nativeDirectory, err := canonicalConfiguration(c.Kind, c.Directory)
 	if err != nil {
 		return Connection{}, err
@@ -109,10 +114,13 @@ func (s *Store) SaveReservation(ctx context.Context, id, name string, enabled bo
 		if err != nil {
 			return Connection{}, err
 		}
+		if err := selectInitialDefault(ctx, tx, restored.ID); err != nil {
+			return Connection{}, err
+		}
 		return restored, tx.Commit()
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO platform_connection(id,kind,name,configuration,directory,enabled,native_directory)
-		VALUES(?,?,?,?,?,?,?)`, c.ID, c.Kind, c.Name, c.Configuration, c.Directory, c.Enabled, nativeDirectory); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO platform_connection(id,kind,name,configuration,directory,enabled,native_directory,default_login)
+		VALUES(?,?,?,?,?,?,?,?)`, c.ID, c.Kind, c.Name, c.Configuration, c.Directory, c.Enabled, nativeDirectory, c.DefaultLogin); err != nil {
 		return Connection{}, configurationWriteError(err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE platform_connection_setup SET status='saved' WHERE id=?`, id); err != nil {
@@ -120,13 +128,8 @@ func (s *Store) SaveReservation(ctx context.Context, id, name string, enabled bo
 	}
 	// Select the first enabled account atomically, preserving even a disabled
 	// or removed default rather than silently switching accounts.
-	if c.Enabled {
-		if _, err := tx.ExecContext(ctx, `UPDATE platform_connection_collection SET default_id=?
-			WHERE id=1 AND default_id IS NULL AND NOT EXISTS (
-				SELECT 1 FROM platform_connection WHERE id<>? AND enabled=1 AND removed=0
-			)`, c.ID, c.ID); err != nil {
-			return Connection{}, err
-		}
+	if err := selectInitialDefault(ctx, tx, c.ID); err != nil {
+		return Connection{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return Connection{}, err

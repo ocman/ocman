@@ -21,6 +21,17 @@ func (m *Module) InitialImport(ctx context.Context, connection string, sessions 
 	if err != nil {
 		return err
 	}
+	cutoff := time.Now().Add(-24 * time.Hour).UnixMilli()
+	keep := 20
+	if m.d.ImportCutoff != nil {
+		choice, err := m.d.ImportCutoff(ctx, connection)
+		if err != nil {
+			return err
+		}
+		if choice != nil {
+			keep, cutoff, settings.Enabled = 0, *choice, *choice > 0
+		}
+	}
 	if !settings.Enabled {
 		return m.d.Store.ArchiveInitialSessions(ctx, connection, nil)
 	}
@@ -47,7 +58,6 @@ func (m *Module) InitialImport(ctx context.Context, connection string, sessions 
 		}
 		return rows[i].UpdatedAt > rows[j].UpdatedAt
 	})
-	cutoff := time.Now().Add(-24 * time.Hour).UnixMilli()
 	liveState := adapter.LiveStatus
 	if reader, ok := adapter.(platforms.SessionObservationReader); ok {
 		ids := make([]string, 0, len(rows))
@@ -62,10 +72,10 @@ func (m *Module) InitialImport(ctx context.Context, connection string, sessions 
 	}
 	var candidates []state.InitialArchiveSession
 	for i, s := range rows {
-		if i < 20 || s.UpdatedAt <= 0 || s.UpdatedAt >= cutoff {
+		if i < keep || s.UpdatedAt <= 0 || s.UpdatedAt >= cutoff {
 			continue
 		}
-		if live := liveState(s.SessionID); live != nil && (live.Status == "busy" || live.Status == "waiting" || live.PendingPermission || live.PendingQuestion || live.BackgroundTaskCount > 0 || live.BackgroundServiceCount > 0) {
+		if live := liveState(s.SessionID); live != nil && (live.Status == "busy" || live.Status == "waiting" || live.PendingPermission || live.PendingQuestion || live.BackgroundTaskCount > 0 || live.BackgroundServiceCount > 0 || live.LastEventAt.UnixMilli() >= cutoff) {
 			continue
 		}
 		candidates = append(candidates, state.InitialArchiveSession{ID: s.SessionID, TimeUpdated: s.UpdatedAt})

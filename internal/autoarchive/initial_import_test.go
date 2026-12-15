@@ -31,6 +31,24 @@ func initialRows(n int, updated int64) []statev2.Session {
 	return rows
 }
 
+func TestOnboardingImportHonorsChoiceAndLiveWork(t *testing.T) {
+	for _, choice := range []int64{0, daysAgo(1)} {
+		store := statetest.Open(t)
+		p := &initialPlatform{Fake: platformtest.Fake{PlatformID: "opencode"}, live: map[string]*platforms.LiveState{"s000": {Status: "busy"}, "s001": {PendingQuestion: true}, "s002": {LastEventAt: time.Now()}}}
+		m := newModule(store, nil, p)
+		m.d.ImportCutoff = func(context.Context, string) (*int64, error) { return &choice, nil }
+		rows := initialRows(26, daysAgo(2))
+		rows[25].UpdatedAt = time.Now().UnixMilli()
+		if err := m.InitialImport(t.Context(), "opencode", rows); err != nil {
+			t.Fatal(err)
+		}
+		archived, err := store.ArchivedSessions(t.Context())
+		if err != nil || choice == 0 && len(archived) != 0 || choice > 0 && len(archived) != 22 {
+			t.Fatalf("choice=%d archived=%d err=%v", choice, len(archived), err)
+		}
+	}
+}
+
 func TestInitialImportKeepsDayOrTwenty(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

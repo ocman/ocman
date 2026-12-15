@@ -78,6 +78,27 @@ func TestConnectionInventoryRejectsInvalidInspectionAndMutationBoundaries(t *tes
 	}
 }
 
+func TestSpecificFolderMustStillExistAtSave(t *testing.T) {
+	h, store := connectionHost(t)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	check, err := h.CheckPlatformConnection(t.Context(), hostsvc.ConnectionCheckRequest{Kind: "codex", Configuration: "specific", Directory: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.SavePlatformConnection(t.Context(), check.ReservationID, "Work", true); err == nil {
+		t.Error("saved missing folder")
+	}
+	if c, err := store.Read(t.Context()); err != nil || c.DefaultID != "" || len(c.Connections) > 0 {
+		t.Fatal("stale selection committed", err)
+	}
+}
+
 func TestSpecificConfigurationUsesExactExistingOwnerFolder(t *testing.T) {
 	h, store := connectionHost(t)
 	ctx := t.Context()

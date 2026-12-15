@@ -89,7 +89,13 @@ func (a *Adapter) InspectConnection(ctx context.Context) (platforms.ConnectionIn
 		if len(integration.Connections) == 0 {
 			continue
 		}
-		// Native Integration.connection.active selects only the first entry.
+		// Only 2.1 has verified active-first ordering. Other 2.x servers
+		// must identify an unambiguous account without relying on order.
+		if len(integration.Connections) > 1 && !strings.HasPrefix(server.Version, "2.1.") {
+			result.IsolationSupported = false
+			result.Message = "OpenCode reported multiple accounts for one integration. Use a configuration with one active account."
+			return result, nil
+		}
 		active := integration.Connections[0]
 		if active.Type != "credential" || active.ID == "" || (active.Method != "key" && active.Method != "oauth") {
 			result.IsolationSupported = false

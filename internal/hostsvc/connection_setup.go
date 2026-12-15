@@ -13,6 +13,7 @@ type ConnectionConfiguration struct {
 	Label, IsolationNote  string
 	ExistingDirectory     string
 	SeparateConfiguration bool
+	DefaultLogin          bool
 }
 
 type ConnectionSetupRequest struct {

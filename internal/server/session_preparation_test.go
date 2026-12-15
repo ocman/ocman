@@ -146,6 +146,7 @@ func TestHistoricalPreparationDoesNotBlockHTTPOrTaskStatus(t *testing.T) {
 	}
 	preparationHTTP(t, url+"/api/auth/me", http.StatusOK)
 	preparationHTTP(t, url+"/api/background-tasks", http.StatusOK)
+	preparationHTTP(t, url+"/api/platform-connections/onboarding?remoteId=local", http.StatusOK)
 	preparationHTTP(t, url+"/api/sessions", http.StatusServiceUnavailable)
 	preparationHTTP(t, url+"/mcp", http.StatusServiceUnavailable)
 	if resource.opened.Load() != 0 {

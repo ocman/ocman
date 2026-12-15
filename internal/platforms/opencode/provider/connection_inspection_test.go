@@ -28,6 +28,7 @@ func TestInspectConnectionUsesOnlySelectedNativeAccountMetadata(t *testing.T) {
 		{"early-v2", "2.0.31", `[]`, false, true},
 		{"later-v2", "2.2.7", `[{"type":"credential","id":"cred-a","label":"Work account","method":"oauth"}]`, true, true},
 		{"later-v2-unsupported-account", "2.12.0", `[{"type":"env"}]`, false, false},
+		{"later-v2-ambiguous", "2.2.7", `[{"type":"credential","id":"a","label":"Work account","method":"oauth"},{"type":"credential","id":"b","label":"Other","method":"key"}]`, false, false},
 		{"legacy-version", "1.2.0", `[]`, false, false},
 		{"unknown-version", "3.0.0", `[]`, false, false},
 		{"malformed-version", "secret-never-echo", `[]`, false, false},

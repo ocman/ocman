@@ -53,7 +53,7 @@ func (h *Host) PreparePlatformConnection(ctx context.Context, req hostsvc.Connec
 			}
 			directory = filepath.Join(h.deps.StateDir, "platform-connections", uuid.NewString(), "config")
 		}
-		r, err = h.deps.ConnectionStore.Reserve(ctx, req.Kind, req.Configuration, directory)
+		r, err = h.deps.ConnectionStore.ReserveWithPolicy(ctx, req.Kind, req.Configuration, directory, false, configuration.DefaultLogin && req.Configuration == "existing")
 		if err != nil {
 			return r, err
 		}
@@ -64,6 +64,12 @@ func (h *Host) PreparePlatformConnection(ctx context.Context, req hostsvc.Connec
 	}
 	if err := ctx.Err(); err != nil {
 		return r, err
+	}
+	if r.Specific && r.Status == "pending" {
+		dir, err := strictRuntimeRoot(r.Directory)
+		if !configuration.SeparateConfiguration || err != nil || dir != r.Directory {
+			return r, platformconnections.ErrSetupStale
+		}
 	}
 	if r.Configuration == "isolated" {
 		// Preserve the receipt even if preparation fails, so retry can use the

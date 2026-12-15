@@ -45,7 +45,7 @@ function Walkthrough({ onFinish }: { onFinish: () => void }) {
   </section>;
 }
 
-export function ConnectionWelcome({ onFinish }: { onFinish: () => void }) {
+export function ConnectionWelcome({ onComplete, onFinish }: { onComplete: (tour: boolean) => Promise<void>; onFinish: () => void }) {
   const [stage, setStage] = useState<'welcome' | 'setup' | 'tour'>('welcome');
   const openProjectPalette = useUiStore(state => state.openProjectPalette);
   function finish() {
@@ -56,7 +56,8 @@ export function ConnectionWelcome({ onFinish }: { onFinish: () => void }) {
   return <Modal key={stage} label={labels[stage]} canClose={stage === 'tour'} onClose={finish}
     dialogClassName={`oc-modal ${styles.onboarding}`} backdropTestId="platform-onboarding-backdrop">
     {stage === 'welcome' && <Welcome onStart={() => setStage('setup')} />}
-    {stage === 'setup' && <OwnerConnectionSettings owner="local" onComplete={showTour => {
+    {stage === 'setup' && <OwnerConnectionSettings owner="local" onComplete={async showTour => {
+      await onComplete(showTour);
       if (showTour) setStage('tour');
       else finish();
     }} />}

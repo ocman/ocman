@@ -144,7 +144,8 @@ func TestNativeConfigurationMigrationValidatesRetainedOwnership(t *testing.T) {
 			if _, err := db.SQL().ExecContext(t.Context(), `INSERT INTO platform_connection(id,kind,name,configuration,directory,enabled) VALUES('first','codex','first','existing',?,0)`, alias); err != nil {
 				t.Fatal(err)
 			}
-			if err := New(db).BindSource(t.Context(), "first", "codex", "physical-source"); err != nil {
+			// Seed the historical schema without using the current connection reader.
+			if _, err := db.SQL().ExecContext(t.Context(), `INSERT INTO platform_connection_source(kind,source_key,connection_id) VALUES('codex','physical-source','first')`); err != nil {
 				t.Fatal(err)
 			}
 			if duplicate {

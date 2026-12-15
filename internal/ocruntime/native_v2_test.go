@@ -101,6 +101,9 @@ func TestProbeV2IdentityFailsClosed(t *testing.T) {
 			}))
 			defer server.Close()
 			err := ProbeV2Identity(t.Context(), server.Client(), server.URL, root)
+			if !tc.match && tc.name != "other root" && !errors.Is(err, ErrProbeNotReady) {
+				t.Fatalf("inconclusive probe must not replace a live runtime: %v", err)
+			}
 			if (err == nil) != tc.match || (!tc.match && !errors.Is(err, ErrProbeUnreachable)) {
 				t.Fatalf("match=%v error=%v", tc.match, err)
 			}

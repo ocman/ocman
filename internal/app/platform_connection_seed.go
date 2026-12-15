@@ -32,6 +32,7 @@ func connectionConfigurations() map[string]hostsvc.ConnectionConfiguration {
 		config = filepath.Join(home, ".config")
 	}
 	claude := os.Getenv("CLAUDE_CONFIG_DIR")
+	defaultLogin := claude == ""
 	if claude == "" {
 		claude = filepath.Join(home, ".claude")
 	}
@@ -45,7 +46,7 @@ func connectionConfigurations() map[string]hostsvc.ConnectionConfiguration {
 	}
 	configs := map[string]hostsvc.ConnectionConfiguration{
 		"opencode":   {Label: "OpenCode", ExistingDirectory: openCode, SeparateConfiguration: true, IsolationNote: "Uses explicit native paths and credentials. Readiness requires native inspection."},
-		"claudecode": {Label: "Claude Code", ExistingDirectory: claude, SeparateConfiguration: true, IsolationNote: "Uses a dedicated CLAUDE_CONFIG_DIR. Native account inspection must confirm isolation."},
+		"claudecode": {Label: "Claude Code", ExistingDirectory: claude, DefaultLogin: defaultLogin, SeparateConfiguration: true, IsolationNote: "Uses a dedicated CLAUDE_CONFIG_DIR. Native account inspection must confirm isolation."},
 		"codex":      {Label: "Codex", ExistingDirectory: codex, SeparateConfiguration: true, IsolationNote: "Uses a dedicated CODEX_HOME. Native account inspection must confirm isolation."},
 	}
 	// agy cannot pin an account, so Antigravity offers only the current sign-in.

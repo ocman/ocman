@@ -55,7 +55,10 @@ describe('owner connection settings', () => {
     let attempts = 0;
     const connection = { ...receipt, id: 'work', isDefault: true, status: 'ready' };
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-      if (init?.method === 'POST') return ++attempts === 1 ? new Response('Offline', { status: 503 }) : json({});
+      if (init?.method === 'POST') {
+        expect(JSON.parse(String(init.body))).toEqual({ archiveBefore: 0 });
+        return ++attempts === 1 ? new Response('Offline', { status: 503 }) : json({});
+      }
       if (url.includes('/onboarding')) return json({ required: true });
       return json({ ...inventory, connections: [connection], onboardingComplete: attempts === 2 });
     }));
@@ -80,8 +83,10 @@ describe('owner connection settings', () => {
     const connection = { ...receipt, id: 'work', isDefault: true, status: 'ready' };
     let saves = 0;
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.startsWith('/api/sessions?')) return json([]);
-      if (init?.method === 'POST') { saves++; return json({ saved: true }); }
+      if (init?.method === 'POST') {
+        expect(JSON.parse(String(init.body))).toEqual({ archiveBefore: new Date().setHours(0, 0, 0, 0) });
+        saves++; return json({ saved: true });
+      }
       if (url.includes('/onboarding')) return json({ required: saves === 0 });
       return json({ ...inventory, connections: [connection], onboardingComplete: false });
     }));
@@ -95,6 +100,8 @@ describe('owner connection settings', () => {
     expect(open).not.toHaveBeenCalled();
     if (mode === 'finish') {
       await click('Next');
+      await act(async () => { await queryClient.invalidateQueries({ queryKey: ['platform-onboarding'] }); });
+      expect(screen.getByText('Start with a question')).toBeVisible();
       await click('Back');
       expect(screen.getByText('Pick a project folder')).toBeVisible();
       await click('Next');

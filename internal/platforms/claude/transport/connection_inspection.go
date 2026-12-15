@@ -23,11 +23,15 @@ var claudeInspectionVersion = regexp.MustCompile(`^2\.1\.([0-9]+)(?: \(Claude Co
 // InspectConfiguration checks a prepared account before it is saved. It creates
 // no runtime, ownership rows or native credentials.
 func InspectConfiguration(ctx context.Context, directory string) (platforms.ConnectionInspection, error) {
+	return InspectAccount(ctx, directory, false)
+}
+
+func InspectAccount(ctx context.Context, directory string, defaultLogin bool) (platforms.ConnectionInspection, error) {
 	cli, err := exec.LookPath("claude")
 	if err != nil {
 		return platforms.ConnectionInspection{Message: "Install a supported Claude CLI before checking this account."}, nil
 	}
-	p := &claudePlatform{cli: cli, configDir: directory, connectionAccount: true}
+	p := &claudePlatform{cli: cli, configDir: directory, connectionAccount: true, defaultLogin: defaultLogin}
 	return p.InspectConnection(ctx)
 }
 
@@ -46,13 +50,16 @@ func (p *claudePlatform) InspectConnection(ctx context.Context) (platforms.Conne
 		out.Message = "Claude configuration directory is unavailable or changed."
 		return out, nil
 	}
-	if !claudeInspectionSettings(config) {
+	if p.defaultLogin && !claudecli.DefaultLoginPath(config) {
+		return out, nil
+	}
+	if !inspectSettings(config, p.defaultLogin) {
 		out.Message = "Claude native auth overrides or managed policy cannot be isolated. Remove account/provider helpers, auth environment overrides or ask the owner administrator to review managed policy."
 		return out, nil
 	}
 	// Native auth status initializes .claude.json when absent. Do not turn a
 	// readiness check into native setup; native sign-in must initialize it.
-	if _, err := os.Stat(claudeMetadataPath(config)); os.IsNotExist(err) {
+	if _, err := os.Stat(claudeMetadataPath(config, p.defaultLogin)); os.IsNotExist(err) {
 		out.SignInRequired = true
 		out.Message = "No Claude Code sign-in was found in the selected configuration folder."
 		return out, nil
@@ -69,7 +76,7 @@ func (p *claudePlatform) InspectConnection(ctx context.Context) (platforms.Conne
 	defer func() { _ = os.RemoveAll(neutral) }()
 	run := func(args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, p.cli, args...)
-		cmd.Dir, cmd.Env, cmd.WaitDelay = neutral, claudecli.AccountEnvironment(config, neutral), time.Second
+		cmd.Dir, cmd.Env, cmd.WaitDelay = neutral, claudecli.AccountEnvironment(p.accountConfig(), neutral), time.Second
 		return cmd.Output()
 	}
 	version, err := run("--version")
@@ -120,8 +127,8 @@ func (p *claudePlatform) InspectConnection(ctx context.Context) (platforms.Conne
 	return out, nil
 }
 
-func claudeMetadataPath(config string) string {
-	if claudecli.UsesDefaultLogin(config) {
+func claudeMetadataPath(config string, defaultLogin bool) string {
+	if defaultLogin {
 		return filepath.Join(filepath.Dir(config), ".claude.json")
 	}
 	return filepath.Join(config, ".claude.json")
@@ -174,7 +181,7 @@ func claudeFeatureLimits(value map[string]any) bool {
 	return true
 }
 
-func claudeInspectionSettings(config string) bool {
+func inspectSettings(config string, defaultLogin bool) bool {
 	if info, err := os.Lstat(filepath.Join(config, ".credentials.json")); !os.IsNotExist(err) && (err != nil || !info.Mode().IsRegular()) {
 		return false
 	}
@@ -198,7 +205,7 @@ func claudeInspectionSettings(config string) bool {
 	for _, name := range []string{"settings.json", ".claude.json", "config.json", "managed-settings.json", "policy-limits.json", "remote-settings.json"} {
 		path := filepath.Join(config, name)
 		if name == ".claude.json" {
-			path = claudeMetadataPath(config)
+			path = claudeMetadataPath(config, defaultLogin)
 		}
 		info, err := os.Lstat(path)
 		if os.IsNotExist(err) {

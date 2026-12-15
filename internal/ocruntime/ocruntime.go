@@ -192,13 +192,13 @@ func ProbeV2Identity(ctx context.Context, client *http.Client, endpoint, root st
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%w: v2 identity HTTP %d", ErrProbeUnreachable, resp.StatusCode)
+		return fmt.Errorf("%w: %w: v2 identity HTTP %d", ErrProbeUnreachable, ErrProbeNotReady, resp.StatusCode)
 	}
 	var location struct {
 		Directory string `json:"directory"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&location); err != nil || location.Directory == "" {
-		return fmt.Errorf("%w: invalid v2 location identity", ErrProbeUnreachable)
+		return fmt.Errorf("%w: %w: invalid v2 location identity", ErrProbeUnreachable, ErrProbeNotReady)
 	}
 	if !sameDir(location.Directory, root) {
 		return fmt.Errorf("%w: %w: endpoint serves %q, expected %q", ErrProbeUnreachable, ErrProbeIdentityMismatch, location.Directory, root)

@@ -10,7 +10,6 @@ import { LoadingState } from './LoadingState';
 import { PageState } from './PageState';
 import { useUiStore } from '../lib/uiStore';
 import { queryClient } from '../lib/queryClient';
-import { archiveOnboardingSessions } from '../lib/archiveOnboardingSessions';
 
 export type ConnectionInventory = {
   supported: boolean;
@@ -134,17 +133,14 @@ export function OwnerConnectionSettings({ owner, onComplete }: { owner: string; 
     await load(input.enabled);
   }
   async function finish(showTour: boolean, archiveOlder: boolean) {
-    if (archiveOlder && onComplete && inventory && !inventory.onboardingComplete) {
-      await archiveOnboardingSessions(inventory.connections);
-    }
     try {
-      await request('/onboarding', 'POST');
+      await request('/onboarding', 'POST', onComplete ? { archiveBefore: archiveOlder ? new Date().setHours(0, 0, 0, 0) : 0 } : undefined);
     } catch (err) {
       if (err instanceof APIError && err.status === 409) await load();
       throw err;
     }
     queryClient.setQueryData<ConnectionInventory>(['platform-connections', owner], current => current && { ...current, onboardingComplete: true });
-    if (onComplete) onComplete(showTour);
+    if (onComplete) await onComplete(showTour);
     else openProjectPalette();
   }
   if (!inventory) return error ? <PageState compact error title="Platform connections unavailable" description={error} onRetry={() => { void load(); }} /> : <LoadingState>Loading platform connections…</LoadingState>;
