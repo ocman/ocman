@@ -30,6 +30,7 @@ type Mutator interface {
 	RespondPermission(ctx context.Context, platform string, req platforms.RespondPermissionRequest) error
 	RejectQuestion(ctx context.Context, platform string, req platforms.RejectQuestionRequest) error
 	SetPermissionRules(ctx context.Context, platform string, req platforms.SetPermissionRulesRequest) error
+	StopNativeWork(ctx context.Context, platform, sessionID string, ids []string) error
 }
 
 // SwitchRequest names the active execution a send arrived on and the platform
@@ -379,7 +380,7 @@ func (m *Module) inventory(ctx context.Context, from, to platforms.Platform, rou
 		for _, item := range work {
 			workID := item.ID
 			inv.add(workItem{SwitchItem: platforms.SwitchItem{Kind: cmp.Or(item.Kind, "native"), Action: "stop", Description: cmp.Or(item.Description, "Scheduled work")}, phase: 5, key: workID, when: item.When,
-				stop: func(ctx context.Context) error { return controller.StopNativeWork(ctx, id, []string{workID}) }})
+				stop: func(ctx context.Context) error { return m.Sessions.StopNativeWork(ctx, route, id, []string{workID}) }})
 		}
 	}
 

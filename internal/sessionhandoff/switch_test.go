@@ -239,6 +239,7 @@ func TestSwitchStopsConfirmedWork(t *testing.T) {
 		"abort codex " + switchRoot + " ",
 		"abort codex " + switchChild + " ",
 		"abort codex " + switchRoot + " task-1",
+		"native codex " + switchRoot + " loop-1",
 		"rules future " + switchDest + " 1",
 	}
 	if !slices.Equal(f.calls.calls, wantCalls) || !slices.Equal(f.source.stopped, []string{"loop-1"}) {
@@ -623,3 +624,11 @@ type kindFake struct {
 }
 
 func (f kindFake) NativeKind() platforms.ID { return f.kind }
+
+func (m *mutator) StopNativeWork(ctx context.Context, platform, sessionID string, ids []string) error {
+	m.record(fmt.Sprintf("native %s %s %s", platform, sessionID, strings.Join(ids, ",")))
+	if m.work != nil {
+		return m.work.StopNativeWork(ctx, sessionID, ids)
+	}
+	return nil
+}
