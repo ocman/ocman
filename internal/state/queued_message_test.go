@@ -1,6 +1,7 @@
 package state
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -178,5 +179,55 @@ func TestMoveQueuedMessage_SwapsAndRespectsBoundary(t *testing.T) {
 	// Invalid direction is rejected.
 	if _, err := db.MoveQueuedMessage(t.Context(), "a", 0); err == nil {
 		t.Fatal("direction 0 should error")
+	}
+}
+
+// Moving a queue keeps its order behind the destination's existing rows, with
+// inserted rows first, and commits only with the caller's transaction.
+func TestMoveQueuedMessagesTx(t *testing.T) {
+	d := openTestStateDB(t)
+	ctx := t.Context()
+	for i, m := range []QueuedMessage{{ID: "a", Platform: "old", SessionID: "s1", Text: "one"}, {ID: "b", Platform: "old", SessionID: "s1", Text: "two"}, {ID: "c", Platform: "new", SessionID: "s2", Text: "kept"}} {
+		m.CreatedAt = int64(i)
+		if err := d.EnqueueMessage(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	move := func(commit bool) int {
+		tx, err := d.SQL().BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := MoveQueuedMessagesTx(ctx, tx, Key{Platform: "old", SessionID: "s1"}, Key{Platform: "new", SessionID: "s2"}, []QueuedMessage{{ID: "n", Text: "native"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if commit {
+			err = tx.Commit()
+		} else {
+			err = tx.Rollback()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	move(false)
+	if n, _ := d.CountQueuedMessages(ctx, "old", "s1"); n != 2 {
+		t.Fatalf("rolled back move changed the source: %d", n)
+	}
+	if n := move(true); n != 3 {
+		t.Fatalf("moved %d", n)
+	}
+	rows, err := d.ListQueuedMessages(ctx, "new", "s2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, row := range rows {
+		got = append(got, row.Text)
+	}
+	if strings.Join(got, ",") != "kept,native,one,two" {
+		t.Fatalf("order = %v", got)
 	}
 }

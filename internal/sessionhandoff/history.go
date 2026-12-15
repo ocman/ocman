@@ -50,7 +50,10 @@ func markDelivery(d *platforms.SessionDetail, s Segment, atStart bool) {
 	}
 }
 
-func prompt(d *platforms.SessionDetail) string {
+// prompt quotes the visible conversation for the destination. notes follow the
+// history inside the quoted part, before the separator, so the frontend still
+// renders the whole brief collapsed.
+func prompt(d *platforms.SessionDetail, notes ...string) string {
 	briefs := map[string]bool{}
 	roles := map[string]string{}
 	for _, msg := range d.Messages {
@@ -95,13 +98,20 @@ func prompt(d *platforms.SessionDetail) string {
 			text = text[len(text)/2:]
 		}
 	}
-	if len(lines) == 0 {
+	if len(lines) == 0 && len(notes) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString(prefix)
 	for i := len(lines) - 1; i >= 0; i-- {
 		b.WriteString(lines[i])
+		b.WriteByte('\n')
+	}
+	if len(notes) > 0 && len(lines) > 0 {
+		b.WriteByte('\n')
+	}
+	for _, note := range notes {
+		b.WriteString(note)
 		b.WriteByte('\n')
 	}
 	b.WriteString(separator)

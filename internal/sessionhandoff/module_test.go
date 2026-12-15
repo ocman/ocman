@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -54,7 +53,7 @@ func TestSwitchRoundTrip(t *testing.T) {
 	adapters := map[platforms.ID]platforms.Platform{"codex": a, "future": b}
 	creates := 0
 	fail := true
-	m := &Module{Deps: Deps{Store: store, Lookup: func(id platforms.ID) (platforms.Platform, bool) { p, ok := adapters[id]; return p, ok }, Queued: func(context.Context, string, string) (bool, error) { return false, nil }, Create: func(_ http.ResponseWriter, _ *http.Request, p string, req platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
+	m := &Module{Deps: Deps{Store: store, Sessions: &mutator{}, Lookup: func(id platforms.ID) (platforms.Platform, bool) { p, ok := adapters[id]; return p, ok }, Queued: func(context.Context, string, string) (bool, error) { return false, nil }, Create: func(_ http.ResponseWriter, _ *http.Request, p string, req platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
 		if fail {
 			return nil, platforms.ErrPlatformUnreachable
 		}
@@ -78,21 +77,15 @@ func TestSwitchRoundTrip(t *testing.T) {
 		if id == "" {
 			id, p = root, "codex"
 		}
-		r := httptest.NewRequest(http.MethodPost, "/?platform="+p, strings.NewReader(`{"platform":"`+target+`"}`)).WithContext(WithSegment(ctx, s))
-		r.SetPathValue("id", id)
-		w := httptest.NewRecorder()
-		m.switchPlatform(w, r)
+		w := switchOn(m, WithSegment(ctx, s), p, id, target, "")
 		if w.Code != want {
 			t.Fatalf("switch: %d %s", w.Code, w.Body.String())
 		}
 	}
 	change("r-peer:future", 400)
+	// The platform cannot stop its running turn, so the switch refuses.
 	change("future", 409)
 	a.status = db.StatusLimited
-	probe := m.Queued
-	m.Queued = func(context.Context, string, string) (bool, error) { return false, platforms.ErrPlatformUnreachable }
-	change("future", 503)
-	m.Queued = probe
 	change("future", 503)
 	if active().Root != "" {
 		t.Fatal("failed switch published")
@@ -378,7 +371,7 @@ func TestSwitchRefusals(t *testing.T) {
 			source := &historyFake{Fake: &platformtest.Fake{Caps: platforms.Capabilities{Composer: true}}, texts: []string{"hello"}}
 			dest := &historyFake{Fake: &platformtest.Fake{Caps: platforms.Capabilities{Composer: true}}}
 			adapters := map[platforms.ID]platforms.Platform{"codex": source, "future": dest}
-			m := &Module{Deps: Deps{Store: store, Lookup: func(id platforms.ID) (platforms.Platform, bool) { p, ok := adapters[id]; return p, ok },
+			m := &Module{Deps: Deps{Store: store, Sessions: &mutator{}, Lookup: func(id platforms.ID) (platforms.Platform, bool) { p, ok := adapters[id]; return p, ok },
 				Queued: func(context.Context, string, string) (bool, error) { return false, nil },
 				Create: func(http.ResponseWriter, *http.Request, string, platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
 					return &platforms.CreateSessionResponse{ID: child}, nil
@@ -386,10 +379,7 @@ func TestSwitchRefusals(t *testing.T) {
 			if tc.setup != nil {
 				tc.setup(m, source, dest)
 			}
-			r := httptest.NewRequest(http.MethodPost, "/?platform=codex", strings.NewReader(`{"platform":"`+tc.target+`"}`))
-			r.SetPathValue("id", root)
-			w := httptest.NewRecorder()
-			m.switchPlatform(w, r)
+			w := switchOn(m, t.Context(), "codex", root, tc.target, "")
 			if w.Code != tc.want {
 				t.Fatalf("%d %s", w.Code, w.Body.String())
 			}

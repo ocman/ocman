@@ -132,6 +132,8 @@ var callHandlers = map[string]callHandler{
 	"RejectQuestion":          handleSessionMut(func(s *Server, ctx context.Context, p string, r platforms.RejectQuestionRequest) error { return s.sessions.RejectQuestion(ctx, p, r) }),
 	"Abort":                   handleSessionMut(func(s *Server, ctx context.Context, p string, r platforms.AbortRequest) error { return s.sessions.Abort(ctx, p, r) }),
 	"BackgroundTasks":         (*Server).BackgroundTasks,
+	"NativeWork":              (*Server).NativeWork,
+	"StopNativeWork":          (*Server).StopNativeWork,
 	"SetBackgroundLifecycle":  handleSessionMut(func(s *Server, ctx context.Context, p string, r platforms.SetBackgroundLifecycleRequest) error { return s.sessions.SetBackgroundLifecycle(ctx, p, r) }),
 	"RenameSession":           handleSessionMut(func(s *Server, ctx context.Context, p string, r platforms.RenameSessionRequest) error { return s.sessions.Rename(ctx, p, r) }),
 	"SetPermissionRules":      handleSessionMut(func(s *Server, ctx context.Context, p string, r platforms.SetPermissionRulesRequest) error { return s.sessions.SetPermissionRules(ctx, p, r) }),

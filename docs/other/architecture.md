@@ -624,8 +624,12 @@ flowchart LR
     A --> E[Owner execution and stream]
 ```
 
-- Choosing another platform's model in the composer's model picker switches
-  platforms on the same machine between turns. The original Ocman ID stays in the URL. Each execution keeps its own
+- Choosing another platform's model in the composer's model picker only
+  selects it. The switch happens when the message is sent:
+  `POST /api/session/{id}/message` with `switchTo` switches platforms on the
+  same machine and delivers the message, in one request under the
+  conversation's mutation lock. `switchTo` cannot be combined with `queue`.
+  The original Ocman ID stays in the URL. Each execution keeps its own
   immutable owner catalogue entry. The hub stores segment boundaries and the
   active entry in `session_segment` and projects a single sidebar row.
   Seen, pin, archive and snooze state is stored under the original platform and
@@ -649,8 +653,31 @@ flowchart LR
   active platform, even when it names a retired execution. PR links and watches
   belong to the conversation ID and move to the active platform on each switch.
   Dispatch refuses any send to a retired execution.
-- Resolve prompts and finish background work and queued messages before
-  switching. An unreadable native queue blocks the switch. Platform-specific commands and shell input do not carry history.
+- A switch never waits for running work. It inventories the previous
+  execution: the running turn, pending permissions and questions, busy
+  subagents, background tasks and services, native work the platform runs on
+  its own (`platforms.NativeWorkController`), held follow-ups and
+  session-scoped permission and auto-approve rules. A non-empty inventory
+  answers 409 with `platforms.SwitchConfirmation`, whose token hashes the items,
+  conversation and active execution; resending with that `confirm` token
+  stops the listed work and moves the rest. Ocman's queue moves to the new
+  execution in order, in the same transaction as the switch; platform-held
+  follow-ups are cancelled and re-queued by Ocman. Rules are copied to the
+  destination before it becomes active.
+- The switch fails closed. Work the platform cannot stop (no `Abort` or
+  `BackgroundTaskStop`), background work it cannot list, native work it cannot
+  report, follow-ups with images held by the platform and rules the destination
+  cannot hold refuse the switch before anything stops. After stopping, the hub
+  re-reads the execution and refuses if anything still runs. Queue drains for
+  the conversation are deferred while a switch stops its work. Remote owners
+  report and stop native work over the generic `Call` RPC; an owner too old to
+  answer refuses the switch.
+- The brief lists what was stopped, with its cadence, inside the quoted history
+  so the destination recreates only what is still needed and checks the working
+  tree after an interrupted turn. When delivery fails after the switch
+  committed, the response carries `X-Ocman-Switched` and the brief stays pending
+  for the next send. Platform-specific commands and shell input do not carry
+  history.
 
 Scheduled maintenance uses inline, owner-local task observations without consuming
 bounded execution slots. The Background tasks page shows the latest recurring

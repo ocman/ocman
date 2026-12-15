@@ -29,12 +29,17 @@ func (s *Server) prepareSendNow(ctx context.Context, platformID string, req plat
 	if a.Root == "" && s.stateDB != nil && identity.IsSessionID(req.SessionID) {
 		// Every send dispatches here, including queue drains, so a stale entry
 		// or caller cannot reach an execution the conversation left.
-		active, err := s.handoffModule().Active(ctx, req.SessionID)
+		m := s.handoffModule()
+		active, err := m.Active(ctx, req.SessionID)
 		if err != nil {
 			return nil, err
 		}
 		if active.Root != "" && active.Binding != req.SessionID {
 			return nil, sessionhandoff.ErrRetired
+		}
+		// A first switch has no segment yet: its root is this execution.
+		if m.Switching(req.SessionID) || active.Root != "" && m.Switching(active.Root) {
+			return nil, sessionhandoff.ErrSwitching
 		}
 	}
 	if message, ok := a.Enrich(req.SessionID, req.Message, len(req.Images)); ok {

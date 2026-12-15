@@ -19,7 +19,7 @@ func TestCanonicalReadRPCsRejectNativeAndPendingBeforeAdapterCalls(t *testing.T)
 	methods := []string{
 		"SessionChanges", "SessionInfo", "AgentCatalog", "SlashCommands", "SessionModels",
 		"ListPermissions", "RefreshPermissions", "ListQuestions", "NativeQueued", "PermissionRules",
-		"SessionSummary", "SessionLifecycle", "SessionUsage",
+		"SessionSummary", "SessionLifecycle", "SessionUsage", "NativeWork", "StopNativeWork",
 	}
 	for _, method := range methods {
 		t.Run(method, func(t *testing.T) {

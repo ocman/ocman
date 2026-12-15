@@ -2,12 +2,15 @@ package server
 
 import (
 	"context"
-	"github.com/ocman/ocman/internal/hostsvc"
+	"errors"
 	"strings"
 
+	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/identity"
 	"github.com/ocman/ocman/internal/platformsettings"
+	"github.com/ocman/ocman/internal/queuesvc"
+	"github.com/ocman/ocman/internal/sessionhandoff"
 )
 
 func (s *Server) platformSettingsModule() *platformsettings.Module {
@@ -33,6 +36,10 @@ func (s *Server) beginConfigTurn(ctx context.Context, id platforms.ID) (func(), 
 
 func (s *Server) prepareQueuedSend(ctx context.Context, id string, req platforms.SendMessageRequest) (func(context.Context) error, error) {
 	send, err := s.prepareSendNow(ctx, id, req)
+	if errors.Is(err, sessionhandoff.ErrSwitching) {
+		// The switch moves held follow-ups to the new execution.
+		return nil, queuesvc.ErrDeferred
+	}
 	if err != nil {
 		return nil, err
 	}

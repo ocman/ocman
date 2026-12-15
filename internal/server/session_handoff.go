@@ -172,6 +172,16 @@ func (s *Server) handoffModule() *sessionhandoff.Module {
 			Retained: s.retainedSegment,
 			Switched: s.prWorkflowModule().Rebind,
 			Queued:   s.queueModule().Held,
+			Sessions: s.sessions,
+			AutoApprove: func(ctx context.Context, platform, id string, enabled *bool) (bool, bool, error) {
+				adapter, ok := s.registry.Get(platforms.ID(platform))
+				if !ok {
+					return false, false, platforms.ErrPlatformUnreachable
+				}
+				state, err := s.SessionAutoApprove(ctx, adapter, id, enabled)
+				return state.Enabled, state.Overridden, err
+			},
+			QueueChanged: s.broadcastQueueUpdated,
 			Create: func(w http.ResponseWriter, r *http.Request, p string, req platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
 				_, port, ok := s.ensureProjectForCreate(w, r, p, req.Directory)
 				if !ok {

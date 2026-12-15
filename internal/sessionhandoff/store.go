@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
@@ -38,7 +39,9 @@ type Segment struct {
 
 type Module struct {
 	Deps
-	locks sync.Map
+	locks     sync.Map
+	switching sync.Map
+	settle    time.Duration // verification wait; tests shorten it
 }
 
 // Sidebar returns one row per public conversation. Count each retired
@@ -138,7 +141,9 @@ func (m *Module) closed(ctx context.Context, root string) ([]Segment, error) {
 	return result, rows.Err()
 }
 
-func (m *Module) commit(ctx context.Context, old, next Segment, count int) error {
+// commit retires old and activates next. also runs in the same transaction,
+// so state moved with the switch commits or rolls back with it.
+func (m *Module) commit(ctx context.Context, old, next Segment, count int, also ...func(context.Context, *sql.Tx) error) error {
 	tx, err := m.Store.SQL().BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -161,6 +166,11 @@ func (m *Module) commit(ctx context.Context, old, next Segment, count int) error
 	_, err = tx.ExecContext(ctx, `INSERT INTO session_segment(root,seq,binding,platform,start_count,pending) VALUES(?,?,?,?,?,?)`, old.Root, old.Seq+1, next.Binding, next.Platform, next.Start, next.Pending)
 	if err != nil {
 		return err
+	}
+	for _, f := range also {
+		if err := f(ctx, tx); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

@@ -382,3 +382,46 @@ func (d *DB) GetQueuedMessageSession(ctx context.Context, id string) (platform, 
 	}
 	return platform, sessionID, true, nil
 }
+
+// MoveQueuedMessagesTx re-keys a session's held follow-ups onto another
+// session inside the caller's transaction. first is inserted ahead of the
+// moved rows, and both follow anything the destination already holds, so the
+// combined order is preserved. It returns how many rows the destination gained.
+func MoveQueuedMessagesTx(ctx context.Context, tx *sql.Tx, from, to Key, first []QueuedMessage) (int, error) {
+	var base int64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(position), 0) FROM queued_message WHERE platform = ? AND session_id = ?`, to.Platform, to.SessionID).Scan(&base); err != nil {
+		return 0, fmt.Errorf("reading destination queue: %w", err)
+	}
+	n := 0
+	for _, m := range first {
+		n++
+		if _, err := tx.ExecContext(ctx, `INSERT INTO queued_message (id, platform, session_id, position, text, images_json, model, agent, reasoning, created_at, preserve_selections)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, m.ID, to.Platform, to.SessionID, base+int64(n), m.Text, m.ImagesJSON, m.Model, m.Agent, m.Reasoning, m.CreatedAt, m.PreserveSelections); err != nil {
+			return 0, fmt.Errorf("inserting moved message: %w", err)
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM queued_message WHERE platform = ? AND session_id = ? ORDER BY position ASC`, from.Platform, from.SessionID)
+	if err != nil {
+		return 0, fmt.Errorf("listing queued messages to move: %w", err)
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return 0, fmt.Errorf("scanning queued message to move: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, fmt.Errorf("reading queued messages to move: %w", err)
+	}
+	for _, id := range ids {
+		n++
+		if _, err := tx.ExecContext(ctx, `UPDATE queued_message SET platform = ?, session_id = ?, position = ? WHERE id = ?`, to.Platform, to.SessionID, base+int64(n), id); err != nil {
+			return 0, fmt.Errorf("moving queued message: %w", err)
+		}
+	}
+	return n, nil
+}

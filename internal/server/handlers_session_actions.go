@@ -13,6 +13,10 @@ import (
 
 // --- Session-scoped mutating endpoints ---
 
+// SwitchedHeader names the platform a send switched the conversation to. It
+// is present whenever the switch committed, even if delivery then failed.
+const SwitchedHeader = "X-Ocman-Switched"
+
 func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Message string `json:"message"`
@@ -34,6 +38,11 @@ func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 		// OpenCode interleaves it into the running turn, which is the
 		// point of a plain Enter send.
 		Queue bool `json:"queue"`
+		// SwitchTo moves the conversation to another platform on the same
+		// machine before delivering this message. Confirm is the token of
+		// the work inventory the user agreed to stop or move.
+		SwitchTo string `json:"switchTo"`
+		Confirm  string `json:"confirm"`
 	}
 	if !httpx.ReadJSON(w, r, httpx.MaxSendMessageBody, &req) {
 		return
@@ -59,15 +68,33 @@ func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 	// send is picked up by the running turn instead of waiting for
 	// it to finish. Both paths validate message-or-images.
 	platform := httpx.PlatformHint(r)
+	ctx := r.Context()
+	if req.SwitchTo != "" {
+		if req.Queue {
+			http.Error(w, "Switching platforms sends immediately; it can't be queued", http.StatusBadRequest)
+			return
+		}
+		next, switched, ok := s.handoffModule().SwitchForSend(w, r, sessionhandoff.SwitchRequest{Source: platform, ID: sessionID, Target: req.SwitchTo, Confirm: req.Confirm})
+		if !ok {
+			return
+		}
+		if switched {
+			// Set before the send so a failed delivery still tells the client
+			// the conversation moved; the brief stays pending for a retry.
+			w.Header().Set(SwitchedHeader, next.Platform)
+			ctx = sessionhandoff.WithSegment(ctx, next)
+			platform, sessionID, send.SessionID = next.Platform, next.Binding, next.Binding
+		}
+	}
 	var err error
 	if req.Queue {
 		if sessionhandoff.Current(r.Context()).Pending != "" {
 			http.Error(w, "Send the first message after switching before queuing follow-ups", http.StatusConflict)
 			return
 		}
-		err = s.enqueueFollowUp(r.Context(), platform, send)
+		err = s.enqueueFollowUp(ctx, platform, send)
 	} else {
-		err = s.sendNow(r.Context(), platform, send)
+		err = s.sendNow(ctx, platform, send)
 	}
 	if err != nil {
 		writeSessionSvcError(w, "sending message", err)
