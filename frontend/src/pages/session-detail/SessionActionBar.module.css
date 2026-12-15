@@ -1,10 +1,11 @@
 .bar {
+  --oc-action-right-inset: max(12px, env(safe-area-inset-right, 0px));
+
   display: flex;
   flex: none;
   align-items: center;
   justify-content: flex-end;
-  gap: 6px;
-  padding: 6px max(12px, env(safe-area-inset-right, 0px)) 6px max(12px, env(safe-area-inset-left, 0px));
+  padding: 6px var(--oc-action-right-inset) 6px max(12px, env(safe-area-inset-left, 0px));
   background: transparent;
 }
 
@@ -17,18 +18,28 @@
   pointer-events: none;
 }
 
+.buttons {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .action {
   pointer-events: auto;
 }
 
 @media (forced-colors: none) {
-  :global(.oc-thread-viewport) > .bar > .action {
-    border-radius: 5px;
-    box-shadow: 0 0 8px 2px var(--bg-card);
-  }
-
-  :global(.oc-thread-viewport) > .bar > .action:not(:hover) {
-    border-color: transparent;
+  /* Fade the shared backdrop, not the buttons or their focus outlines. */
+  :global(.oc-thread-viewport) > .bar > .buttons::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: -6px calc(-1 * var(--oc-action-right-inset)) -14px -20px;
+    background: color-mix(in srgb, var(--bg) 80%, var(--bg-card));
+    mask-image: linear-gradient(to right, transparent, black 16px), linear-gradient(to top, transparent, black 12px);
+    mask-composite: intersect;
   }
 }
 
