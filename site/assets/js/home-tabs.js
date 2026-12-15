@@ -9,7 +9,8 @@
       const active = position === index;
       tab.setAttribute('aria-selected', String(active));
       tab.tabIndex = active ? 0 : -1;
-      panels[position].hidden = !active;
+      panels[position].inert = !active;
+      panels[position].setAttribute('aria-hidden', String(!active));
     });
     if (focus) tabs[index].focus({ preventScroll: true });
     if (updateURL) {

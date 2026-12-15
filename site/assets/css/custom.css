@@ -1,3 +1,74 @@
+:root {
+  --oc-plum: #100e18;
+  --oc-peach: #ffbc94;
+  --oc-display: Georgia, 'Times New Roman', serif;
+}
+
+/* A quieter version of the homepage palette for Hextra's reading layout. */
+@media screen {
+  html:has(main .content) {
+    --primary-hue: 266deg;
+    --primary-saturation: 50%;
+    --oc-paper: #fffcf9;
+    --oc-ink: #282131;
+    --oc-link: #844222;
+    --oc-tint: #ffebde;
+    --oc-code: #f4eff7;
+    --oc-rule: #e7deeb;
+  }
+
+  html.dark:has(main .content) {
+    --oc-paper: var(--oc-plum);
+    --oc-ink: #eee9f4;
+    --oc-link: var(--oc-peach);
+    --oc-tint: #39262b;
+    --oc-code: #211d2e;
+    --oc-rule: #393347;
+  }
+
+  body:has(main .content) {
+    background: var(--oc-paper);
+    color: var(--oc-ink);
+  }
+
+  body:has(main .content) .hextra-nav-container-blur {
+    background: var(--oc-paper);
+    box-shadow: inset 0 -1px var(--oc-rule);
+  }
+
+  .content h1 {
+    font: italic 400 clamp(2.4rem, 4vw, 3.4rem)/1.12 var(--oc-display);
+    letter-spacing: -0.045em;
+    overflow-wrap: anywhere;
+    color: var(--oc-ink);
+  }
+
+  .content h1::after {
+    display: block;
+    content: "";
+    width: 4rem;
+    height: 2px;
+    margin-top: 1rem;
+    background: linear-gradient(90deg, #9572ff, var(--oc-peach));
+  }
+
+  .content h2 { border-color: var(--oc-rule); }
+  .content :is(p, li, td) a[href],
+  .hextra-toc a:hover { color: var(--oc-link); }
+
+  body:has(main .content) .hextra-sidebar-item[data-active="true"] > a {
+    color: var(--oc-link);
+    background: var(--oc-tint);
+    box-shadow: inset 2px 0 var(--oc-link);
+  }
+
+  .content pre:not(.mermaid) {
+    border: 1px solid var(--oc-rule);
+    border-radius: 0.5rem;
+    background: var(--oc-code);
+  }
+}
+
 /* Keep a bounded shell for reading, with full-width diagrams inside it. */
 .content {
   line-height: 1.75;

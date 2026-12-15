@@ -1,31 +1,29 @@
 <div class="oc-home">
-  <section class="oc-hero" aria-labelledby="home-title">
-    <div class="oc-aurora" aria-hidden="true"></div>
+  <section class="oc-hero" id="top" aria-labelledby="home-title">
+    {{ partial "threads.html" . }}
     <div class="oc-hero-copy">
-      <p class="oc-eyebrow"><span class="oc-status-dot" aria-hidden="true"></span> A home for your coding sessions</p>
+      <p class="oc-eyebrow"><span class="oc-status-dot" aria-hidden="true"></span> Open source · Runs locally</p>
       <h1 id="home-title">Your coding agents.<br><span>One dashboard.</span></h1>
-      <p class="oc-lead">More projects. More agents. Less tab switching.<br>Keep every conversation and code change in view.</p>
+      <p class="oc-lead">Run OpenCode, Claude Code and Codex side by side. Pick up any session across projects, worktrees and machines.</p>
       <div class="oc-actions">
-        <a class="oc-button oc-button-primary" href="{{ "docs/introduction/" | relURL }}">Get started <span aria-hidden="true">↗</span></a>
+        <a class="oc-button oc-button-primary" href="#install">Get started <span aria-hidden="true">↘</span></a>
         <a class="oc-button" href="#product-tour">Take the tour <span aria-hidden="true">↓</span></a>
       </div>
-      <p class="oc-meta">Runs locally · macOS &amp; Linux · Open source</p>
     </div>
 
     <div class="oc-hero-stage">
       <figure class="oc-window oc-hero-window">
         <div class="oc-window-bar"><span class="oc-window-dots" aria-hidden="true">● ● ●</span><span>ocman / atlas-web</span><span class="oc-window-live">LOCAL</span></div>
-        <img src="{{ "sessions.png" | relURL }}" alt="Ocman conversation showing project sessions, a coding task and the agent's response" width="1600" height="1000" fetchpriority="high">
+        <a href="{{ "sessions.png" | relURL }}" aria-label="View full conversation screenshot"><img src="{{ "sessions.png" | relURL }}" alt="Ocman conversation showing project sessions, a coding task and the agent's response" width="1600" height="1000" fetchpriority="high"></a>
       </figure>
     </div>
     <p class="oc-demo-note">Product previews use fictional projects, conversations and metrics.</p>
     <a class="oc-scroll-cue" href="#product-tour">Scroll to explore <span aria-hidden="true">↓</span></a>
   </section>
 
-  <section class="oc-tour" id="product-tour" aria-labelledby="tour-title">
+  <section class="oc-tour" id="product-tour" tabindex="-1" aria-labelledby="tour-title">
     <header class="oc-tour-intro">
-      <p class="oc-eyebrow">The whole workflow, in view</p>
-      <h2 id="tour-title">Follow the work.<br><span>Not the windows.</span></h2>
+      <h2 id="tour-title">Inside <span>ocman.</span></h2>
       <nav class="oc-chapters" aria-label="Product tour">
         <a href="#sessions">01 / Sessions</a><a href="#changes">02 / Changes</a><a href="#analytics">03 / Insights</a><a href="#inline-charts">04 / Inline charts</a>
       </nav>
@@ -69,7 +67,7 @@
           <a class="oc-text-link" href="{{ "docs/features/#sessions" | relURL }}">Explore the feature guide <span aria-hidden="true">↗</span></a>
         </div>
         <figure class="oc-scene-visual">
-          <div class="oc-window oc-analytics-window"><div class="oc-window-bar"><span class="oc-window-dots" aria-hidden="true">● ● ●</span><span>ocman / analytics</span><span>03</span></div><a href="{{ "screenshots/analytics.png" | relURL }}" aria-label="View full analytics screenshot"><img src="{{ "screenshots/analytics.png" | relURL }}" alt="Analytics dashboard with synthetic session counts, token usage, costs and activity charts" width="1600" height="1600" loading="lazy"></a></div>
+          <div class="oc-window"><div class="oc-window-bar"><span class="oc-window-dots" aria-hidden="true">● ● ●</span><span>ocman / analytics</span><span>03</span></div><a href="{{ "screenshots/analytics.png" | relURL }}" aria-label="View full analytics screenshot"><img src="{{ "screenshots/analytics.png" | relURL }}" alt="Analytics dashboard with synthetic request counts, token usage and daily costs" width="1600" height="800" loading="lazy"></a></div>
           <figcaption>Synthetic demo metrics, not measured results or pricing claims.</figcaption>
         </figure>
       </section>
@@ -90,7 +88,7 @@
   </section>
 
   <section class="oc-connections" aria-labelledby="connections-title">
-    <div><p class="oc-eyebrow">Beyond a single session</p><h2 id="connections-title">Your workflow.<br><span>Connected.</span></h2></div>
+    <div><h2 id="connections-title">Beyond <span>one session.</span></h2></div>
     <div class="oc-connection-grid">
       <a href="{{ "docs/features/multi-remote/" | relURL }}"><span class="oc-connection-icon" aria-hidden="true">⌘</span><h3>More than one machine <span aria-hidden="true">↗</span></h3><p>Attach remote instances. Keep the work on its owning machine and the controls in your browser.</p></a>
       <a href="{{ "docs/features/routines/" | relURL }}"><span class="oc-connection-icon" aria-hidden="true">↻</span><h3>Work that comes around <span aria-hidden="true">↗</span></h3><p>Save a project prompt. Run it again when you need it, or let a schedule start a fresh session.</p></a>
@@ -98,10 +96,9 @@
     </div>
   </section>
 
-  <section class="oc-finale" aria-labelledby="start-title">
-    <p class="oc-eyebrow">Less juggling. More doing.</p>
-    <h2 id="start-title">Give your agents<br><span>a place to work.</span></h2>
-    <p>Bring your installed, signed-in agent CLI.<br>Ocman runs locally. Your next session starts here.</p>
+  <section class="oc-finale" id="install" aria-labelledby="start-title">
+    <h2 id="start-title">Start on <span>localhost.</span></h2>
+    <p>Sign in to your agent CLI, then install ocman.</p>
     <figure class="oc-window oc-install">
       <div class="oc-window-bar"><span class="oc-window-dots" aria-hidden="true">● ● ●</span><span>Install with Homebrew</span><span>macOS &amp; Linux</span></div>
       <pre><code><span class="oc-prompt" aria-hidden="true">$ </span>brew tap ocman/tap
@@ -110,7 +107,7 @@
 <span class="oc-comment"># Open http://localhost:8228</span></code></pre>
       <figcaption>Needs Homebrew 7.0.11 or newer. Also available as a <a href="{{ "docs/introduction/installation/#desktop-app" | relURL }}">desktop app</a> for Apple Silicon or through the <a href="{{ "docs/introduction/installation/#shell-installer" | relURL }}">shell installer</a>.</figcaption>
     </figure>
-    <div class="oc-actions"><a class="oc-button oc-button-primary" href="{{ "docs/introduction/installation/" | relURL }}">All install options <span aria-hidden="true">↗</span></a><a class="oc-button" href="{{ "docs/" | relURL }}">Read the docs</a></div>
+    <div class="oc-actions"><a class="oc-button oc-button-primary" href="{{ "docs/introduction/installation/" | relURL }}">Install ocman <span aria-hidden="true">↗</span></a><a class="oc-button" href="{{ "docs/" | relURL }}">Read the docs</a><a class="oc-button" href="#top" aria-label="Back to top">↑</a></div>
     <p class="oc-meta">Single binary · MIT licensed</p>
   </section>
 </div>

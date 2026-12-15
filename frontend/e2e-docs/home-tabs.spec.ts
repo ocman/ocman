@@ -1,5 +1,23 @@
 import { expect, test } from '@playwright/test';
 
+test('switching chapters keeps the screenshot and tour bounds fixed', async ({ page }, info) => {
+  test.skip(info.project.name === 'no-javascript', 'Static chapters are stacked.');
+  await page.goto('/');
+  await page.evaluate(() => document.fonts.ready);
+  const panel = page.getByRole('tabpanel');
+  const layout = () => panel.evaluate(section => {
+    const image = section.querySelector('img')!;
+    return [section.offsetHeight, image.offsetTop, image.offsetWidth, image.offsetHeight];
+  });
+  const [sessions, ...others] = await page.getByRole('tab').all();
+  await sessions.click();
+  const first = await layout();
+  for (const tab of others) {
+    await tab.click();
+    expect(await layout()).toEqual(first);
+  }
+});
+
 test('feature tabs switch one panel in place and support keyboard navigation', async ({ page }, info) => {
   test.skip(info.project.name === 'no-javascript', 'Without JS, chapter links navigate to the complete tour.');
   await page.goto('/');

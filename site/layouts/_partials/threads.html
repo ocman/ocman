@@ -1,0 +1,21 @@
+<svg class="oc-threads" aria-hidden="true" viewBox="0 0 1440 760" preserveAspectRatio="none" fill="none">
+  <defs>
+    <linearGradient id="thread-ink">
+      <stop stop-color="#9572ff"/>
+      <stop offset=".24" stop-color="#ffc4df"/>
+      <stop offset=".66" stop-color="#bf93ff"/>
+      <stop offset="1" stop-color="#ff9866"/>
+    </linearGradient>
+    <path id="spark" d="M0 -12 Q1 -1 10 0 Q1 1 0 12 Q-1 1 -10 0 Q-1 -1 0 -12" fill="#ffebd9"/>
+  </defs>
+  <g stroke="url(#thread-ink)" stroke-width="1">
+    {{/* Vary both tangents so the strands cross as they converge on the window. */}}
+    {{ range seq 0 36 }}
+      <path opacity="{{ div (add . 8) 52.0 }}" d="M-10 {{ add 90 (mul . 11) }} C265 {{ sub 720 (mul . 13) }} 340 {{ add 310 (mul . 7) }} 710 640 S1170 {{ sub 680 (mul . 18) }} 1450 {{ add 100 (mul . 10) }}"/>
+    {{ end }}
+  </g>
+  <use href="#spark" x="204" y="204"/>
+  <use href="#spark" x="1320" y="368"/>
+  <use href="#spark" transform="translate(1160 107) scale(.6)"/>
+  <use href="#spark" transform="translate(87 470) scale(.6)"/>
+</svg>

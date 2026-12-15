@@ -5,6 +5,11 @@ test('homepage tour and installation remain accessible without JavaScript', asyn
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Your coding agents.One dashboard.');
   await page.getByRole('link', { name: 'Take the tour' }).click();
   await expect(page).toHaveURL(/#product-tour$/);
+  // The fragment changes before the browser finishes smooth scrolling.
+  const destination = page.getByRole('region', { name: 'Inside ocman.' });
+  await expect.poll(() => destination.evaluate(section =>
+    Math.abs(section.getBoundingClientRect().top - parseFloat(getComputedStyle(section).scrollMarginTop)),
+  )).toBeLessThan(2);
   const fallback = info.project.name === 'no-javascript';
   const tour = page.getByRole(fallback ? 'navigation' : 'tablist', { name: 'Product tour' });
   for (const [chapter, title] of [
@@ -65,13 +70,15 @@ test('scroll effects also work on phones and shorter windows', async ({ page }, 
   await expect.poll(() => preview.evaluate(e => getComputedStyle(e).transform)).not.toBe(before);
 });
 
-test('scroll motion is always enabled without a toggle', async ({ page }, info) => {
-  test.skip(info.project.name === 'no-javascript', 'JavaScript-free fallback is static.');
+test('installation and return links respect reduced motion', async ({ page }, info) => {
   await page.goto('/');
   const preview = page.getByRole('figure').first();
-  await expect(page.getByRole('button', { name: /Enable animations|Pause animations/ })).toHaveCount(0);
-  await expect.poll(() => preview.evaluate(e => getComputedStyle(e).transform)).not.toBe('none');
-  const before = await preview.evaluate(e => getComputedStyle(e).transform);
-  await page.evaluate(() => scrollTo(0, 300));
-  await expect.poll(() => preview.evaluate(e => getComputedStyle(e).transform)).not.toBe(before);
+  await page.getByRole('link', { name: 'Get started' }).click();
+  await expect(page.getByRole('heading', { name: 'Start on localhost.' })).toBeInViewport();
+  if (info.project.name === 'reduced-motion') {
+    await expect(preview).toHaveCSS('transform', 'none');
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior)).toBe('auto');
+  }
+  await page.getByRole('link', { name: 'Back to top' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toBeInViewport();
 });

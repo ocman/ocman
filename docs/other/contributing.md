@@ -149,8 +149,8 @@ mobile layout, device motion preferences and navigation with JavaScript disabled
 Homepage styles live in `site/assets/css/home.css` and `home-motion.css` and
 load only on the homepage. `site/assets/js/home-motion.js` updates the parallax
 transforms once per animation frame during scrolling, including on phones and
-shorter windows. Scroll-linked motion is always enabled, with no toggle or
-autoplay. Without JavaScript, content and navigation remain available without animation.
+shorter windows. The system's reduced motion preference disables parallax,
+smooth scrolling and tab transitions. Anchor links work without JavaScript.
 `site/assets/js/home-tabs.js` turns the chapter links into accessible tabs.
 Only the selected feature is shown, without scrolling the page on selection.
 Without JavaScript, the same links navigate to the complete feature tour.

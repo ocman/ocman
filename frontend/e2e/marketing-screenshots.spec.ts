@@ -113,7 +113,7 @@ for (const screen of ['conversation', 'session-browser', 'changes', 'analytics',
     });
     await installMarketingData(page, screen === 'changes');
     if (screen === 'analytics') {
-      await page.setViewportSize({ width: 1600, height: 1600 });
+      await page.setViewportSize({ width: 1600, height: 800 });
       await installAnalyticsDemo(page);
     } else if (screen === 'inline-charts') {
       await page.setViewportSize({ width: 1600, height: 1400 });

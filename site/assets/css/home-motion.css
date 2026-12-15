@@ -1,12 +1,30 @@
-/* Scroll-linked motion is always enabled with JS. Without JS the page stays
-   static, readable and navigable. No autoplay or scroll interception. */
-.oc-home[data-motion="on"] .oc-hero-window {
-  transform: rotateX(var(--oc-hero-tilt, 7deg)) translateY(var(--oc-hero-shift, 0px)) scale(var(--oc-hero-scale, 1));
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.oc-home) { scroll-behavior: smooth; }
+  .oc-home[data-motion] .oc-hero-window {
+    transform: rotateX(var(--oc-hero-tilt, 7deg)) scale(var(--oc-hero-scale, 1));
+  }
+  .oc-home[data-motion] .oc-threads { transform: translateY(var(--oc-thread-drift, 0px)); }
+  .oc-home[data-motion] .oc-scene-visual { transform: translateY(var(--oc-scene-shift, 0px)); }
+  .oc-home[data-tour] .oc-scene:not([inert]) .oc-window { animation: oc-switch 360ms ease-out; }
+  .oc-button span { transition: transform 200ms; }
+  .oc-button:hover span { transform: translate(2px, 2px); }
+  @supports (animation-timeline: scroll()) {
+    .hextra-nav-container::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 0;
+      height: 2px;
+      background: linear-gradient(90deg, #9572ff, #ffbc94);
+      transform-origin: left;
+      animation: oc-progress linear both;
+      animation-timeline: scroll(root);
+    }
+  }
 }
-.oc-home[data-motion="on"] .oc-aurora { transform: translateY(var(--oc-aurora-drift, 0px)); }
-.oc-home[data-motion="on"] .oc-scene-visual { transform: translateY(var(--oc-scene-shift, 0px)); }
+@keyframes oc-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes oc-switch { from { opacity: 0.5; } }
 
 @media (prefers-reduced-motion: reduce) {
   .oc-home .oc-button { transition: none; }
-  .oc-hero-window { transform: none; }
+  html:has(.oc-home) { scroll-behavior: auto; }
 }
