@@ -285,7 +285,7 @@ func (s *Server) fenceQueueDelivery(ctx context.Context, _ string, id string) (f
 	if err != nil {
 		return nil, err
 	}
-	if a.Pending != "" && a.Binding == id {
+	if a.AwaitingDelivery() && a.Binding == id {
 		release()
 		return nil, queuesvc.ErrDeferred
 	}

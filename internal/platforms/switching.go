@@ -5,11 +5,12 @@ import "context"
 // HandoffCapabilities describes the execution path, including the transport
 // in use. A composer alone doesn't imply support for switching sessions.
 type HandoffCapabilities struct {
-	Supported        bool `json:"supported"`
-	DeltaHistory     bool `json:"deltaHistory"`
-	QueueSwitch      bool `json:"queueSwitch"`
-	InterruptRestart bool `json:"interruptRestart"`
-	MaxHistoryBytes  int  `json:"maxHistoryBytes"`
+	NativeCancelReceipt bool `json:"nativeCancelReceipt,omitempty"`
+	Supported           bool `json:"supported"`
+	DeltaHistory        bool `json:"deltaHistory"`
+	QueueSwitch         bool `json:"queueSwitch"`
+	InterruptRestart    bool `json:"interruptRestart"`
+	MaxHistoryBytes     int  `json:"maxHistoryBytes"`
 }
 
 func TextHandoff(restart bool, budget int) HandoffCapabilities {

@@ -93,7 +93,8 @@ type live struct {
 	settling  map[string]bool                 // sessions with a settleLater worker
 	// unrecorded sessions have a transcript whose ownership update failed.
 	unrecorded map[string]bool
-	children   int // claude children started and not yet reaped
+	children   int    // claude children started and not yet reaped
+	spawned    uint64 // claude children ever started; numbers proc.seq
 	// retiring holds stopped children until read() reaps them: out of the
 	// reusable pool, but still able to run their session's schedules.
 	retiring map[*proc]bool

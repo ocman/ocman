@@ -7,7 +7,14 @@ import (
 	"github.com/ocman/ocman/internal/state"
 )
 
-type SwitchSender func(context.Context, state.QueuedMessage, platforms.SendMessageRequest) error
+// SwitchSender holds the conversation lock through the durable receipt. It
+// calls reserve before committing a cutover, while preparation can still fail.
+type SwitchSender func(ctx context.Context, row state.QueuedMessage, req platforms.SendMessageRequest, reserve func(platform, id string) error) (SwitchDelivery, error)
+
+type SwitchDelivery struct {
+	Send    func(context.Context) error
+	Release func()
+}
 
 func (s *Service) WithSwitchSender(send SwitchSender) { s.switchSend = send }
 

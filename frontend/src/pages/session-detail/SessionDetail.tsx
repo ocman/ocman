@@ -514,6 +514,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
     composerModels,
     handleModelChange,
     handleAgentChange,
+    adoptPlatform,
   } = useComposerModel({
     id,
     session,
@@ -896,6 +897,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                     </div>
                     <SessionComposerSlot
                       childSession={!!session.parentId}
+                      onAdoptPlatform={adoptPlatform}
                       sessionId={session.id}
                       platformId={session.platform}
                       directory={session.directory}

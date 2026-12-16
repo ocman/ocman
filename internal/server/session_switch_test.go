@@ -55,7 +55,9 @@ func newSwitchSendFixture(t *testing.T) *switchSendFixture {
 
 func (f *switchSendFixture) post(body string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	serveSessionRoute(f.s.handleSessionMessage, w, httptest.NewRequest(http.MethodPost, "/api/session/"+sendSwitchRoot+"/message?platform=old", strings.NewReader(body)))
+	r := httptest.NewRequest(http.MethodPost, "/api/session/"+sendSwitchRoot+"/message?platform=old", strings.NewReader(body))
+	r.RemoteAddr = "127.0.0.1:1234"
+	serveSessionRoute(f.s.handleSessionMessage, w, r)
 	return w
 }
 

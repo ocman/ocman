@@ -56,6 +56,11 @@ type proc struct {
 	// schedulesKnown is false until one arrives and after a schedule tool.
 	schedules      []sessionCron
 	schedulesKnown bool
+	// stopIDs are the native work IDs a stop named for this child (under
+	// l.mu); it keeps them until it exits so a retried stop finds it.
+	stopIDs []string
+	// seq distinguishes this child's process work ID from its replacement's.
+	seq uint64
 }
 
 func (p *proc) freeSlotLocked() {
@@ -230,6 +235,8 @@ func (l *live) spawnLocked(id, model, effort string) (*proc, error) {
 		return nil, fmt.Errorf("starting claude: %w", err)
 	}
 	p.stdin = stdin
+	l.spawned++
+	p.seq = l.spawned
 	l.procs[id] = p
 	l.children++
 	go l.read(p, stdout)

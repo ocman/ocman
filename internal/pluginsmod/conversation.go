@@ -261,11 +261,16 @@ func (m *Module) replyToConversation(ctx context.Context, platformID, sessionID 
 	if m.store == nil {
 		return false
 	}
+	b, err := m.binding(ctx, platformID, sessionID)
+	if err != nil {
+		return false
+	}
 	key, linked, err := m.store.GetPluginConversationThread(ctx,
-		state.PluginConversationSession{PlatformID: platformID, SessionID: sessionID})
+		state.PluginConversationSession{PlatformID: b.PublicPlatform, SessionID: b.PublicSession})
 	if err != nil || !linked {
 		return false
 	}
+	platformID, sessionID = b.Platform, b.Session
 	adapter, ok := m.deps.Adapter(ctx, platformID, sessionID)
 	if !ok {
 		return false

@@ -14,7 +14,7 @@ type historyItem struct{ role, text string }
 
 // Read recent pages until the destination budget fills. Jump straight to the
 // oldest page for the original task instead of walking an unbounded thread.
-func (m *Module) brief(ctx context.Context, from platforms.Platform, a Segment, d *platforms.SessionDetail, after int, caps platforms.HandoffCapabilities, notes []string) (string, error) {
+func (m *Module) prepareBrief(ctx context.Context, from platforms.Platform, a Segment, d *platforms.SessionDetail, after int, caps platforms.HandoffCapabilities, notes []string) (func(*platforms.SessionDetail) string, error) {
 	if !caps.DeltaHistory {
 		after = -1
 	}
@@ -24,14 +24,27 @@ func (m *Module) brief(ctx context.Context, from platforms.Platform, a Segment, 
 	}
 	budget = min(budget, 256000)
 	total := d.TotalMessages
+	// Refresh just the active tail after stopping. Closed ranges and older
+	// pages must already be readable before we mutate the source.
+	tail := min(total-a.Start, len(d.Messages))
+	start := total - tail
+	visibleTail := 0
 	var items []historyItem
 	size, offset, limit := 0, 0, historyWindow
 	for {
 		if err := m.Merge(ctx, a, d, limit, offset, after); err != nil {
-			return "", err
+			return nil, err
 		}
 		if d.HistoryRetryOffset != nil {
-			return "", platforms.ErrHistoryUnavailable
+			return nil, platforms.ErrHistoryUnavailable
+		}
+		if offset == 0 && tail > 0 {
+			if len(d.Messages) < tail {
+				return nil, platforms.ErrHistoryUnavailable
+			}
+			active := *d
+			active.Messages = d.Messages[len(d.Messages)-tail:]
+			visibleTail = len(historyItems(&active))
 		}
 		page := historyItems(d)
 		for _, item := range page {
@@ -43,7 +56,7 @@ func (m *Module) brief(ctx context.Context, from platforms.Platform, a Segment, 
 			break
 		}
 		if len(d.Messages) == 0 {
-			return "", platforms.ErrHistoryUnavailable
+			return nil, platforms.ErrHistoryUnavailable
 		}
 		limit = min(historyWindow, d.TotalMessages-offset)
 		if size >= budget || offset >= 2000 {
@@ -56,13 +69,25 @@ func (m *Module) brief(ctx context.Context, from platforms.Platform, a Segment, 
 		var err error
 		d, err = from.Session(ctx, a.Binding, limit, offset)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		if d == nil || d.TotalMessages != total {
-			return "", platforms.ErrHistoryUnavailable
+			return nil, platforms.ErrHistoryUnavailable
 		}
 	}
-	return renderBrief(items, budget, notes), nil
+	return func(latest *platforms.SessionDetail) string {
+		if latest == nil {
+			return renderBrief(items, budget, notes)
+		}
+		active := *latest
+		n := min(len(active.Messages), max(0, active.TotalMessages-start))
+		active.Messages = active.Messages[len(active.Messages)-n:]
+		markDelivery(&active, a, active.TotalMessages-n == a.Start)
+		if active.TotalMessages-n > start {
+			notes = append(notes, "Earlier messages omitted while stopping the previous turn.")
+		}
+		return renderBrief(append(items[:len(items)-visibleTail], historyItems(&active)...), budget, notes)
+	}, nil
 }
 
 func (h historyItem) line() string {

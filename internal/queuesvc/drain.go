@@ -103,11 +103,35 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 		// SwitchForSend takes the exclusive fence and rechecks the head.
 		leave()
 		leave = func() {}
-		send = func(ctx context.Context) error { return s.switchSend(ctx, *head, req) }
+		// A second switch for this conversation cannot acquire the root lock
+		// while we own it. Its destination is a private binding of that root.
+		var unlock func()
+		reserve := func(platform, id string) error {
+			dst := sessionKey{Platform: platform, SessionID: id}
+			if dst != key {
+				unlock = s.lockFor(dst)
+				if hasCompletion {
+					latest.messageID, latest.createdAt, _, _, _ = completion.LatestMessageState(ctx, platform, id)
+				}
+				key = dst
+			}
+			return ctx.Err()
+		}
+		plan, err := s.switchSend(ctx, *head, req, reserve)
+		if plan.Release != nil {
+			defer plan.Release()
+		}
+		if unlock != nil {
+			defer unlock()
+		}
+		send, prepareErr = plan.Send, err
+		if err != nil {
+			key = sessionKey{Platform: head.Platform, SessionID: head.SessionID}
+		}
 	} else if preparer, ok := s.sender.(SendPreparer); ok {
 		send, prepareErr = preparer.PrepareSend(ctx, head.Platform, req)
 	}
-	if ctx.Err() != nil {
+	if ctx.Err() != nil && (head.SwitchTo == "" || prepareErr != nil) {
 		return // A cancelled pre-send read must leave the payload held.
 	}
 	// Admission is complete. Finish delivery and its durable receipt even

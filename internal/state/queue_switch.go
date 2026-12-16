@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"database/sql"
+	"errors"
 )
 
 func migrateQueueSwitch(tx *sql.Tx) error {
@@ -12,6 +13,29 @@ func migrateQueueSwitch(tx *sql.Tx) error {
 		return err
 	}
 	return addColumnIfMissing(tx, "queued_message", "switch_to", "TEXT NOT NULL DEFAULT ''")
+}
+
+// Reuse only an exact staged copy. If the user removed the uncertain row,
+// resume behind earlier native transfers, still ahead of Ocman's old queue.
+func nativeStagePosition(ctx context.Context, tx *sql.Tx, m QueuedMessage, after string) (string, bool, error) {
+	var match bool
+	err := tx.QueryRowContext(ctx, `SELECT blocked AND platform=? AND session_id=? AND text=? AND created_at=? AND last_error=? FROM queued_message WHERE id=?`, m.Platform, m.SessionID, m.Text, m.CreatedAt, m.LastError, m.ID).Scan(&match)
+	if err == nil {
+		if !match {
+			return "", false, errors.New("native queue entry changed during handoff")
+		}
+		return after, true, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", false, err
+	}
+	if after == "" {
+		err = tx.QueryRowContext(ctx, `SELECT id FROM queued_message WHERE platform=? AND session_id=? AND id GLOB 'qn_*' ORDER BY position DESC LIMIT 1`, m.Platform, m.SessionID).Scan(&after)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", false, err
+		}
+	}
+	return after, false, nil
 }
 
 // ReleaseNativeCopy makes a staged follow-up drainable only after its owner

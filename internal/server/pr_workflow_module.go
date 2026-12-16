@@ -29,6 +29,12 @@ func (s *Server) prWorkflowModule() *prworkflow.Module {
 			DB:             s.stateDB, Target: s.prTarget, Owner: s.prOwner, ResolveForge: s.resolveForge, Ready: s.prWatchReady,
 			Remote:       s.remotePRWorkflow,
 			SidebarLinks: s.cachedPRSidebarLinks,
+			Conversation: s.prConversation,
+			AdmitChange: func(ctx context.Context, id string) (func(), error) {
+				_, release, err := s.admitConversation(ctx, id)
+				return release, err
+			},
+			Execution: s.prExecution,
 			Changed: func(platform, sessionID string) {
 				s.broadcastSessionPatch(platform, sessionID, nil)
 			},
@@ -64,6 +70,32 @@ func (s *Server) remotePRWorkflow(t prworkflow.Target) (platforms.PullRequestWor
 // RemotePullRequestOperation is invoked only after remote RPC authentication.
 func (s *Server) RemotePullRequestOperation(ctx context.Context, platform string, req platforms.PullRequestRequest) platforms.PullRequestResponse {
 	return s.prWorkflowModule().Operation(ctx, platform, req)
+}
+
+// prConversation names the storage key of a local snapshot read: the public
+// root on its active platform once the conversation has switched.
+func (s *Server) prConversation(ctx context.Context, platform, id string) (string, string, error) {
+	a, err := s.handoffModule().Active(ctx, id)
+	if err != nil || a.Root == "" {
+		return platform, id, err
+	}
+	if err := s.checkConversationOwner(platform, a.Platform); err != nil {
+		return "", "", err
+	}
+	return a.Platform, a.Root, nil
+}
+
+// prExecution names the active execution of a switched conversation, as its
+// owner knows it. A link not yet keyed on the active platform must wait.
+func (s *Server) prExecution(ctx context.Context, t prworkflow.Target) (string, error) {
+	a, err := s.handoffModule().Active(ctx, t.SessionID)
+	if err != nil || a.Root == "" {
+		return "", err
+	}
+	if a.Root != t.SessionID || a.Platform != t.Platform {
+		return "", platforms.ErrNotFound
+	}
+	return a.Binding, nil
 }
 
 // prTarget names the conversation, not an execution: links made through any

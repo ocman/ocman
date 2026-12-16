@@ -60,7 +60,7 @@ func (a *Adapter) CancelNativeQueued(ctx context.Context, req platforms.CancelNa
 	}
 	err = a.sendJSON(ctx, http.MethodDelete, port,
 		"/api/session/"+url.PathEscape(req.SessionID)+"/inbox/"+url.PathEscape(req.ID), nil)
-	if isUpstreamNotFound(err) {
+	if isUpstreamNotFound(err) && !req.RequireReceipt {
 		return nil // already delivered or cancelled
 	}
 	return err

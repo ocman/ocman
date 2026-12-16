@@ -8,6 +8,10 @@ export interface ConfirmOptions {
   /** Names the action, e.g. "Delete routine", never "OK". */
   confirmLabel: string;
   cancelLabel?: string;
+  /** Block content shown between the description and the actions. */
+  details?: ReactNode;
+  /** Aborting settles an unanswered confirmation as cancelled. */
+  signal?: AbortSignal;
   /** Destructive actions use danger styling and initially focus Cancel. */
   destructive?: boolean;
 }

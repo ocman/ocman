@@ -60,6 +60,9 @@ type Deps struct {
 	CheckToolRuntime func(context.Context, string, string, string) error
 	// Enqueue holds a message in the session's follow-up queue.
 	Enqueue func(ctx context.Context, platform string, forceQueue bool, req platforms.SendMessageRequest) error
+	// Binding maps a session to its conversation's public identity and
+	// active execution; nil treats every session as unswitched.
+	Binding func(ctx context.Context, platformID, sessionID string) (SessionBinding, error)
 	// Adapter resolves the platform that owns a session.
 	Adapter func(ctx context.Context, platformID, sessionID string) (platforms.Platform, bool)
 	// Remotes is nil while no remote manager exists.
@@ -300,4 +303,21 @@ func (m *Module) AdoptProcesses(from *Module) {
 	m.mu.Lock()
 	m.processes = processes
 	m.mu.Unlock()
+}
+
+// SessionBinding is a session's public conversation identity and the
+// execution currently running it; the two differ after a switch.
+type SessionBinding struct {
+	PublicPlatform, PublicSession string
+	Platform, Session             string
+}
+
+// binding resolves any of a conversation's sessions under the one binding
+// policy: mappings and outbox rows stay keyed by the public identity, while
+// transcripts and lifecycle are read from the active execution.
+func (m *Module) binding(ctx context.Context, platformID, sessionID string) (SessionBinding, error) {
+	if m.deps.Binding == nil {
+		return SessionBinding{platformID, sessionID, platformID, sessionID}, nil
+	}
+	return m.deps.Binding(ctx, platformID, sessionID)
 }

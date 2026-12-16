@@ -86,7 +86,15 @@ func (p *Platform) Capabilities() platforms.Capabilities {
 	}
 	return platforms.Capabilities{Composer: true, Abort: true, RespondPermission: true,
 		RespondQuestion: true, Events: true, PermissionRules: true, ExactPatterns: true, PushPrompts: true,
-		ModelCatalog: true}
+		ModelCatalog: true, Handoff: directTextHandoff()}
+}
+
+// directTextHandoff delivers a switch brief as one prompt: Antigravity has no
+// prompt queue to hold the switch and cannot restart an interrupted turn.
+func directTextHandoff() platforms.HandoffCapabilities {
+	h := platforms.TextHandoff(false, 64000)
+	h.QueueSwitch = false
+	return h
 }
 
 func (p *Platform) LiveDirectoryCatalog(ctx context.Context, _ platforms.DirectoryCatalogRequest) (*platforms.DirectoryCatalog, error) {

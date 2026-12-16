@@ -19,6 +19,8 @@ export interface SessionComposerSlotProps {
   onJumpToUnread: (messageId: string) => void;
   pendingPrompt?: boolean;
   childSession?: boolean;
+  /** Applies a switching send's destination model and effort to the page. */
+  onAdoptPlatform?: (platform: string, model: string, reasoning: string) => void;
   composer: ComponentProps<typeof Composer> | null;
 }
 
@@ -50,6 +52,7 @@ export function SessionComposerSlot({
   directory,
   remoteId,
   childSession,
+  onAdoptPlatform,
   pendingPrompt,
   composer,
 }: SessionComposerSlotProps) {
@@ -68,7 +71,7 @@ export function SessionComposerSlot({
           <FirstSubmissionNotice sessionId={sessionId} />
           {/* Platform-keyed page boundaries still remount this; SessionModelComposer hands a failed switching send's retry to the next mount. */}
           {switchable ? <SessionModelComposer key={sessionId} sessionId={sessionId} platform={platformId}
-            directory={directory} owner={remoteId || 'local'} composer={props} /> : <Composer {...props} />}
+            directory={directory} owner={remoteId || 'local'} composer={props} onAdoptPlatform={onAdoptPlatform} /> : <Composer {...props} />}
         </>
       ) : null}
     </ErrorBoundary>

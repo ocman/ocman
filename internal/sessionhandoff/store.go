@@ -119,7 +119,7 @@ func (m *Module) Active(ctx context.Context, id string) (Segment, error) {
 	if m.Store == nil {
 		return a, nil
 	}
-	err := m.Store.SQL().QueryRowContext(ctx, `SELECT root,binding,platform,seq,start_count,pending,delivered_hash FROM session_segment WHERE root=(SELECT root FROM session_segment WHERE binding=? LIMIT 1) AND end_count IS NULL`, id).Scan(&a.Root, &a.Binding, &a.Platform, &a.Seq, &a.Start, &a.Pending, &a.Digest)
+	err := m.Store.SQL().QueryRowContext(ctx, `SELECT root,binding,platform,seq,start_count,pending,delivered_hash,confirmed FROM session_segment WHERE root=(SELECT root FROM session_segment WHERE binding=? LIMIT 1) AND end_count IS NULL`, id).Scan(&a.Root, &a.Binding, &a.Platform, &a.Seq, &a.Start, &a.Pending, &a.Digest, &a.Confirmed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, nil
 	}
@@ -155,7 +155,7 @@ func (m *Module) commit(ctx context.Context, old, next Segment, count int, also 
 		_, err = tx.ExecContext(ctx, `INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,?,0,?)`, old.Root, old.Binding, old.Platform, count)
 	} else {
 		var result sql.Result
-		result, err = tx.ExecContext(ctx, `UPDATE session_segment SET end_count=?,confirmed=(pending=''),pending='' WHERE root=? AND seq=? AND end_count IS NULL`, count, old.Root, old.Seq)
+		result, err = tx.ExecContext(ctx, `UPDATE session_segment SET end_count=?,confirmed=confirmed AND pending='',pending='' WHERE root=? AND seq=? AND end_count IS NULL`, count, old.Root, old.Seq)
 		if err == nil {
 			if n, _ := result.RowsAffected(); n != 1 {
 				return errors.New("session changed during switch")
@@ -165,7 +165,7 @@ func (m *Module) commit(ctx context.Context, old, next Segment, count int, also 
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO session_segment(root,seq,binding,platform,start_count,pending) VALUES(?,?,?,?,?,?)`, old.Root, old.Seq+1, next.Binding, next.Platform, next.Start, next.Pending)
+	_, err = tx.ExecContext(ctx, `INSERT INTO session_segment(root,seq,binding,platform,start_count,pending,confirmed) VALUES(?,?,?,?,?,?,0)`, old.Root, old.Seq+1, next.Binding, next.Platform, next.Start, next.Pending)
 	if err != nil {
 		return err
 	}
@@ -179,7 +179,7 @@ func (m *Module) commit(ctx context.Context, old, next Segment, count int, also 
 
 func (m *Module) Delivered(ctx context.Context, a Segment, message string) error {
 	digest := sha256.Sum256([]byte(message))
-	_, err := m.Store.SQL().ExecContext(ctx, `UPDATE session_segment SET pending='',delivered_hash=? WHERE root=? AND seq=? AND binding=?`, digest[:], a.Root, a.Seq, a.Binding)
+	_, err := m.Store.SQL().ExecContext(ctx, `UPDATE session_segment SET pending='',confirmed=1,delivered_hash=CASE WHEN pending<>'' THEN ? ELSE NULL END WHERE root=? AND seq=? AND binding=?`, digest[:], a.Root, a.Seq, a.Binding)
 	return err
 }
 

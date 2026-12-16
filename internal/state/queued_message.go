@@ -396,6 +396,13 @@ func (d *DB) InsertQueuedMessageAfter(ctx context.Context, m QueuedMessage, afte
 	}
 	defer func() { _ = tx.Rollback() }()
 	var pos int64
+	if m.Blocked {
+		var reused bool
+		afterID, reused, err = nativeStagePosition(ctx, tx, m, afterID)
+		if err != nil || reused {
+			return err
+		}
+	}
 	err = tx.QueryRowContext(ctx, `SELECT position FROM queued_message WHERE id = ? AND platform = ? AND session_id = ?`, afterID, m.Platform, m.SessionID).Scan(&pos)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):

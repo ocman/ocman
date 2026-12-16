@@ -51,3 +51,12 @@ it('keeps a confirmation opened from a portaled drawer outside inert content', a
   await waitFor(() => expect(results).toEqual([true]));
   expect(screen.getByRole('dialog', { name: 'Editor' }).closest('[inert]')).toBeNull();
 });
+
+it('settles an unanswered confirmation as cancelled when its signal aborts', async () => {
+  const controller = new AbortController();
+  const results = mount({ title: 'Switch?', confirmLabel: 'Switch', signal: controller.signal, details: <p>Moves work</p> });
+  expect(screen.getByText('Moves work')).toBeInTheDocument();
+  controller.abort();
+  await waitFor(() => expect(results).toEqual([false]));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});

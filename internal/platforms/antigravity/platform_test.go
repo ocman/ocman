@@ -404,3 +404,22 @@ func TestAttachedSupervisorKeepsLiveOperationsScoped(t *testing.T) {
 		t.Fatalf("watch shutdown: %v", err)
 	}
 }
+
+// A managed Antigravity runtime accepts a platform switch as a direct text
+// handoff: it has no prompt queue to hold the switch and cannot restart an
+// interrupted turn. A read-only platform cannot receive one.
+func TestHandoffCapabilities(t *testing.T) {
+	ro, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	if got := ro.Capabilities().Handoff; got.Supported {
+		t.Fatalf("read-only handoff = %+v", got)
+	}
+	p, _ := newTestPlatform(t)
+	got := p.Capabilities().Handoff
+	if !got.Supported || !got.DeltaHistory || got.QueueSwitch || got.InterruptRestart || got.MaxHistoryBytes <= 0 {
+		t.Fatalf("managed handoff = %+v", got)
+	}
+}

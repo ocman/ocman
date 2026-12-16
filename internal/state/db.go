@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sync"
@@ -77,7 +78,10 @@ func Open(path string, modules ...ModuleSchema) (*DB, error) {
 		return nil, err
 	}
 
-	dsn := fmt.Sprintf("file:%s?_busy_timeout=5000&_journal_mode=WAL&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-16000)", path)
+	// A literal # in a directory (including Go's unnamed subtests) would
+	// otherwise truncate the SQLite URI and open a different database.
+	uriPath := (&url.URL{Path: filepath.ToSlash(path)}).EscapedPath()
+	dsn := fmt.Sprintf("file:%s?_busy_timeout=5000&_journal_mode=WAL&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-16000)", uriPath)
 	db, err := openStateSQL(dsn)
 	if err != nil {
 		return nil, err
@@ -106,7 +110,7 @@ func Open(path string, modules ...ModuleSchema) (*DB, error) {
 	}
 	// Readers share the writer's busy timeout and see only committed WAL
 	// snapshots; query_only rejects a write routed here by mistake.
-	read, err := sqliteutil.OpenPool(fmt.Sprintf("file:%s?mode=ro&_busy_timeout=5000&_pragma=query_only(1)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-16000)", path),
+	read, err := sqliteutil.OpenPool(fmt.Sprintf("file:%s?mode=ro&_busy_timeout=5000&_pragma=query_only(1)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-16000)", uriPath),
 		"ocman", sqliteutil.Pool{MaxOpen: 4, MaxIdle: 4})
 	if err != nil {
 		db.Close()

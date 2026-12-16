@@ -198,6 +198,12 @@ func TestCancelNativeQueued(t *testing.T) {
 			if _, hit := f.find(http.MethodDelete, path); !hit {
 				t.Fatalf("DELETE %s not received", path)
 			}
+			if tc.status == http.StatusNotFound {
+				err = a.CancelNativeQueued(context.Background(), platforms.CancelNativeQueuedRequest{SessionID: sid, ID: "msg_q1", RequireReceipt: true})
+				if err == nil {
+					t.Fatal("missing prompt is not a cancellation receipt")
+				}
+			}
 		})
 	}
 }

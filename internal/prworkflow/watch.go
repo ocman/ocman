@@ -168,7 +168,11 @@ func (m *Module) processLinks(ctx context.Context, links []Link, refreshed bool)
 			continue
 		} else if owner != nil {
 			transferCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			_ = m.migrate(transferCtx, targetOf(*l), owner)
+			// The owner knows a switched conversation only by its active
+			// execution. Keep the hub watch until that import is acknowledged.
+			if t, err := m.ownerTarget(transferCtx, targetOf(*l)); err == nil {
+				_ = m.migrate(transferCtx, t, owner)
+			}
 			cancel()
 			continue
 		}
@@ -294,8 +298,25 @@ func (m *Module) deliverPending(ctx context.Context, l Link) {
 	if l.Pending == "" || m.d.Enqueue == nil || m.d.Ready == nil || !m.d.Ready(ctx, targetOf(l)) {
 		return
 	}
-	if err := m.d.Enqueue(ctx, l.Platform, platforms.SendMessageRequest{SessionID: l.SessionID, Message: l.Pending}); err == nil {
-		l.Pending = ""
-		_ = m.update(context.WithoutCancel(ctx), l)
+	// A platform switch can rekey the row between delivery and acknowledgement.
+	// The receipt names the exact notice without the platform, so the moved
+	// row is acknowledged without sending it again.
+	ackCtx := context.WithoutCancel(ctx)
+	receipt := noticeReceipt(l)
+	delivered, err := m.hasReceipt(ctx, receipt)
+	if err != nil {
+		return
+	}
+	if !delivered {
+		if err := m.d.Enqueue(ctx, l.Platform, platforms.SendMessageRequest{SessionID: l.SessionID, Message: l.Pending}); err != nil {
+			return
+		}
+		if err := m.addReceipt(ackCtx, receipt); err != nil {
+			return
+		}
+	}
+	l.Pending = ""
+	if m.update(ackCtx, l) == nil {
+		_ = m.removeReceipt(ackCtx, receipt)
 	}
 }

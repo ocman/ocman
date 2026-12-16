@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -137,7 +138,9 @@ func (m *Module) migrate(ctx context.Context, t Target, owner platforms.PullRequ
 		if err = responseError(response, err); err != nil {
 			return err
 		}
-		if err := m.remove(ctx, l); err != nil {
+		// A row moved by a switch is imported again under its new key; the
+		// owner's receipt keeps that idempotent.
+		if err := m.remove(ctx, l); err != nil && !errors.Is(err, errLinkGone) {
 			return err
 		}
 	}

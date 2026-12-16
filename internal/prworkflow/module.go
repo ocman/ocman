@@ -56,6 +56,14 @@ type Deps struct {
 	// Remote resolves only remote session owners. Local targets return nil.
 	Remote       func(Target) (platforms.PullRequestWorkflow, error)
 	SidebarLinks func(platform string) ([]platforms.PullRequestSidebarLink, platforms.PullRequestSidebarStatus)
+	// Conversation maps a local platform and session ID to the public root
+	// and active platform that key storage, without opening the session.
+	// Nil leaves the pair unchanged.
+	Conversation func(ctx context.Context, platform, id string) (string, string, error)
+	AdmitChange  func(context.Context, string) (func(), error)
+	// Execution names the active execution a remote owner knows a switched
+	// conversation by, or "" when it has not switched. Nil means unswitched.
+	Execution func(context.Context, Target) (string, error)
 	// Changed publishes an invalidation after a successful durable mutation.
 	// It must not acquire the module mutex, which may still be held.
 	Changed func(platform, sessionID string)
@@ -85,10 +93,7 @@ func (m *Module) listLinks(w http.ResponseWriter, r *http.Request, ownerRPC bool
 		return
 	}
 	q := r.URL.Query()
-	if platform := q.Get("platform"); q.Get("sidebar") == "1" && q.Get("snapshot") == "true" && platform != "" {
-		// Like the remote sidebar snapshot, this display read uses the exact
-		// owner-qualified key without opening a session or taking the watch lock.
-		m.writeSavedLinks(w, r, Target{Platform: platform, SessionID: r.PathValue("id")})
+	if m.localSnapshot(w, r) {
 		return
 	}
 	t, ok := m.d.Target(w, r, r.PathValue("id"))
@@ -176,6 +181,14 @@ type changeRequest struct {
 }
 
 func (m *Module) change(w http.ResponseWriter, r *http.Request) {
+	if m.d.AdmitChange != nil {
+		release, err := m.d.AdmitChange(r.Context(), r.PathValue("id"))
+		if err != nil {
+			http.Error(w, "Conversation is changing. Retry the PR update.", http.StatusConflict)
+			return
+		}
+		defer release()
+	}
 	t, ok := m.d.Target(w, r, r.PathValue("id"))
 	if !ok {
 		return
@@ -250,7 +263,10 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 			m.merge(w, r, l, req.HeadSHA)
 			return
 		case "unlink":
-			if err := m.remove(r.Context(), l); err != nil {
+			if err := m.remove(r.Context(), l); errors.Is(err, errLinkGone) {
+				http.Error(w, "Linked PR moved during a platform switch. Retry the unlink.", http.StatusConflict)
+				return
+			} else if err != nil {
 				http.Error(w, "Could not unlink PR", http.StatusInternalServerError)
 				return
 			}
@@ -357,9 +373,6 @@ func (m *Module) LinkCreated(ctx context.Context, t Target, remote string, numbe
 	return m.put(ctx, l)
 }
 
-func targetOf(l Link) Target {
-	return Target{Platform: l.Platform, SessionID: l.SessionID, Directory: l.Directory, RemoteID: l.RemoteID}
-}
 func (m *Module) checkOwner(ctx context.Context, l Link) error {
 	if m.d.Owner == nil {
 		return fmt.Errorf("owner unavailable")

@@ -19,7 +19,11 @@ func TestHistoryAcrossPages(t *testing.T) {
 	m := &Module{}
 	for _, budget := range []int{512, 64000} {
 		d, _ := source.Session(t.Context(), switchRoot, historyWindow, 0)
-		brief, err := m.brief(t.Context(), source, Segment{Binding: switchRoot}, d, -1, platforms.TextHandoff(false, budget), nil)
+		prepared, err := m.prepareBrief(t.Context(), source, Segment{Binding: switchRoot}, d, -1, platforms.TextHandoff(false, budget), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		brief := prepared(nil)
 		if err != nil || len(brief) > budget || !strings.Contains(brief, "task 000") || !strings.Contains(brief, "task 404") {
 			t.Fatalf("budget %d: %v %s", budget, err, brief)
 		}

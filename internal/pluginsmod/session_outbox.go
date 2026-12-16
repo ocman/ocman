@@ -76,10 +76,15 @@ func (m *Module) checkSessionCompletion(ctx context.Context, platformID, session
 	if m.store == nil || sessionID == "" {
 		return false, nil
 	}
-	pluginID, linked, err := m.plugins.GetPluginSessionPlugin(ctx, platformID, sessionID)
+	b, err := m.binding(ctx, platformID, sessionID)
+	if err != nil {
+		return false, err
+	}
+	pluginID, linked, err := m.plugins.GetPluginSessionPlugin(ctx, b.PublicPlatform, b.PublicSession)
 	if err != nil || !linked {
 		return false, err
 	}
+	platformID, sessionID = b.Platform, b.Session
 	adapter, ok := m.deps.Adapter(ctx, platformID, sessionID)
 	if !ok {
 		return false, errSessionAdapterUnavailable
@@ -124,14 +129,14 @@ func (m *Module) checkSessionCompletion(ctx context.Context, platformID, session
 	if err != nil {
 		return behind, err
 	}
-	delivery, err := m.plugins.AppendPluginSessionCompletion(ctx, pluginID, platformID, sessionID, prefix+":"+messageID, text, usage)
+	delivery, err := m.plugins.AppendPluginSessionCompletion(ctx, pluginID, b.PublicPlatform, b.PublicSession, prefix+":"+messageID, text, usage)
 	if err != nil {
 		log.WithError(err).WithFields(log.Fields{"plugin_id": pluginID, "session_id": sessionID}).
 			Error("recording completed session turn for delivery")
 		return behind, err
 	}
 	if delivery != 0 {
-		m.stopSessionPreview(platformID, sessionID)
+		m.stopSessionPreview(b.PublicPlatform, b.PublicSession)
 		m.sessionOutbox.kick()
 	}
 	return behind, nil

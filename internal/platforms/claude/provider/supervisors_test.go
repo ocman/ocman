@@ -40,12 +40,14 @@ func TestMachineWideCapAcrossSupervisors(t *testing.T) {
 	if waiters, _ := filepath.Glob(filepath.Join(slots, "wait-*")); len(waiters) != 0 {
 		t.Fatalf("waiter left behind: %v", waiters)
 	}
-	// A crashed waiter's file is stale, not a reason to evict.
-	stale := filepath.Join(slots, "wait-stale")
+	// Check stale cleanup without racing the two live supervisors' eviction
+	// loops, which can briefly hold the very lock this assertion probes.
+	staleDir := t.TempDir()
+	stale := filepath.Join(staleDir, "wait-stale")
 	if err := os.WriteFile(stale, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if othersWaiting(slots) {
+	if othersWaiting(staleDir) {
 		t.Fatal("stale waiter counted")
 	}
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {

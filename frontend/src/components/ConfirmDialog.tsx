@@ -20,6 +20,8 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       setPending(null);
       resolve(confirmed);
     } };
+    if (options.signal?.aborted) { resolve(false); return; }
+    options.signal?.addEventListener('abort', () => next.settle(false), { once: true });
     current.current = next;
     setPending(next);
   }), []);
@@ -27,6 +29,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     {children}
     {pending && createPortal(<Modal label={pending.title} onClose={() => pending.settle(false)}>
       <ModalHeader title={pending.title} description={pending.description} onClose={() => pending.settle(false)} closeLabel="Close" />
+      {pending.details}
       <ModalFooter label="Confirmation actions">
         <Button data-autofocus={pending.destructive ? '' : undefined} onClick={() => pending.settle(false)}>{pending.cancelLabel ?? 'Cancel'}</Button>
         <Button data-autofocus={!pending.destructive ? '' : undefined} variant={pending.destructive ? 'danger' : 'accent'} onClick={() => pending.settle(true)}>{pending.confirmLabel}</Button>

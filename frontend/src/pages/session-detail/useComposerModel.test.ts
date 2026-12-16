@@ -149,4 +149,30 @@ describe('useComposerModel', () => {
     expect(o.setSelectedModel).toHaveBeenCalledTimes(1);
     expect(o.setSelectedModel).toHaveBeenCalledWith(picker === 'model' ? 'prov/other' : 'prov/agent-model');
   });
+
+  it('resets the stale selection when the conversation moves platforms under the same id', () => {
+    const o = opts({ session: { ...session, platform: 'first', defaultModel: 'prov/old' } });
+    const view = renderHook((props: UseComposerModelOptions) => useComposerModel(props), { initialProps: o });
+    act(() => { view.result.current.handleAgentChange('coder'); });
+    vi.mocked(o.setSelectedModel).mockClear();
+    vi.mocked(o.setSelectedAgent).mockClear();
+    vi.mocked(o.setSelectedReasoning).mockClear();
+    view.rerender({ ...o, session: { ...session, platform: 'second', defaultModel: 'dest/new' } });
+    expect(o.setSelectedAgent).toHaveBeenCalledWith('');
+    expect(o.setSelectedReasoning).toHaveBeenCalledWith('');
+    expect(o.setSelectedModel).toHaveBeenLastCalledWith('dest/new');
+  });
+
+  it('keeps an adopted platform selection across the same-id cutover', () => {
+    const o = opts({ session: { ...session, platform: 'first', defaultModel: 'prov/old' } });
+    const view = renderHook((props: UseComposerModelOptions) => useComposerModel(props), { initialProps: o });
+    act(() => { view.result.current.adoptPlatform('second', 'dest/picked', 'high'); });
+    expect(o.setSelectedModel).toHaveBeenLastCalledWith('dest/picked');
+    expect(o.setSelectedReasoning).toHaveBeenLastCalledWith('high');
+    vi.mocked(o.setSelectedModel).mockClear();
+    vi.mocked(o.setSelectedReasoning).mockClear();
+    view.rerender({ ...o, session: { ...session, platform: 'second', defaultModel: 'dest/new' } });
+    expect(o.setSelectedModel).not.toHaveBeenCalled();
+    expect(o.setSelectedReasoning).not.toHaveBeenCalled();
+  });
 });

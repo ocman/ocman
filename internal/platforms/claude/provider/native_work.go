@@ -23,10 +23,13 @@ import (
 // resumes the session later.
 const scheduleCallback = "ocman-session-schedules"
 
-// processWorkID names a child whose schedules are unknown: one that has not
-// ended a turn yet, changed its schedules since, or runs a CLI that does not
-// report them.
+// processWorkID prefixes the ID of a child whose schedules are unknown: one
+// that has not ended a turn yet, changed its schedules since, or runs a CLI
+// that does not report them. The child's sequence number follows, so a
+// retried stop never names the session's replacement child.
 const processWorkID = "claude-process"
+
+func processWork(p *proc) string { return fmt.Sprintf("%s:%d", processWorkID, p.seq) }
 
 // sessionCron is one session_crons entry of Claude's Stop hook input.
 type sessionCron struct {
@@ -110,20 +113,31 @@ func (l *live) serveNativeWork(w http.ResponseWriter, r *http.Request) bool {
 
 // nativeWork lists the schedules of the session's running child. Without a
 // child nothing fires. A child whose schedules are unknown is listed as one
-// item: stopping it is the only way to stop whatever it holds. So is a
-// stopped child that has not exited yet: leaving the pool does not end it.
+// item: stopping it is the only way to stop whatever it holds. A stopped
+// child that has not exited yet keeps listing the IDs its stop named.
 func (l *live) nativeWork(id string) []platforms.NativeWork {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	work := []platforms.NativeWork{}
-	p := l.procs[id]
-	if (p != nil && !p.schedulesKnown) || (p == nil && len(l.retiringLocked(id)) > 0) {
-		return append(work, platforms.NativeWork{ID: processWorkID, Kind: "loop",
-			Description: "The running Claude Code process for this session may hold session-scoped schedules (CronCreate, ScheduleWakeup or /loop) that it has not reported yet; stopping ends that process."})
+	if p := l.procs[id]; p != nil {
+		work = append(work, procWork(p)...)
 	}
-	if p == nil {
-		return work
+	for _, p := range l.retiringLocked(id) {
+		for _, item := range retiringWork(p) {
+			if !slices.ContainsFunc(work, func(w platforms.NativeWork) bool { return w.ID == item.ID }) {
+				work = append(work, item)
+			}
+		}
 	}
+	return work
+}
+
+func procWork(p *proc) []platforms.NativeWork {
+	if !p.schedulesKnown {
+		return []platforms.NativeWork{{ID: processWork(p), Kind: "loop",
+			Description: "The running Claude Code process for this session may hold session-scoped schedules (CronCreate, ScheduleWakeup or /loop) that it has not reported yet; stopping ends that process."}}
+	}
+	var work []platforms.NativeWork
 	for _, cron := range p.schedules {
 		item := platforms.NativeWork{ID: "cron:" + cron.ID, Kind: "timer", Description: scheduleDescription(cron.Prompt), When: "cron " + cron.Schedule + ", once"}
 		if cron.Recurring {
@@ -131,11 +145,25 @@ func (l *live) nativeWork(id string) []platforms.NativeWork {
 		}
 		work = append(work, item)
 	}
-	if len(l.retiringLocked(id)) > 0 {
-		work = append(work, platforms.NativeWork{ID: processWorkID, Kind: "loop",
-			Description: "A stopped Claude Code process for this session has not exited yet and may still run its session-scoped schedules; stopping waits for it to end."})
+	return work
+}
+
+// retiringWork lists the IDs a stop named for p, or, for a child stopped for
+// another reason, its last known work.
+func retiringWork(p *proc) []platforms.NativeWork {
+	if len(p.stopIDs) == 0 {
+		return procWork(p)
+	}
+	work := make([]platforms.NativeWork, 0, len(p.stopIDs))
+	for _, id := range p.stopIDs {
+		work = append(work, platforms.NativeWork{ID: id, Kind: "loop",
+			Description: "A stopped Claude Code process for this session has not exited yet and may still run this work; stopping waits for it to end."})
 	}
 	return work
+}
+
+func intersects(work []platforms.NativeWork, ids []string) bool {
+	return slices.ContainsFunc(work, func(w platforms.NativeWork) bool { return slices.Contains(ids, w.ID) })
 }
 
 func scheduleDescription(prompt string) string {
@@ -149,19 +177,27 @@ func scheduleDescription(prompt string) string {
 }
 
 // stopNativeWork ends the session's child when it runs any of the named
-// work, and returns once it and every earlier stopped child of the session
-// have exited. Work that already ended, including a child that is gone, is
-// not an error. A retry after a cancelled wait waits for the same child.
+// work, and returns once every stopped child of the session holding named
+// work has exited. Work that already ended, including a child that is gone,
+// is not an error. A retry after a cancelled wait waits for the same child
+// and leaves a replacement child running.
 func (l *live) stopNativeWork(ctx context.Context, id string, ids []string) error {
-	listed := l.nativeWork(id)
-	if !slices.ContainsFunc(listed, func(work platforms.NativeWork) bool { return slices.Contains(ids, work.ID) }) {
-		return nil
-	}
 	l.mu.Lock()
-	if p := l.procs[id]; p != nil {
-		l.stopLocked(p)
+	var exiting []*proc
+	for _, p := range l.retiringLocked(id) {
+		if intersects(retiringWork(p), ids) {
+			exiting = append(exiting, p)
+		}
 	}
-	exiting := l.retiringLocked(id)
+	if p := l.procs[id]; len(exiting) == 0 && p != nil && intersects(procWork(p), ids) {
+		p.stopIDs = slices.Clone(ids)
+		l.stopLocked(p)
+		select {
+		case <-p.done:
+		default:
+			exiting = append(exiting, p)
+		}
+	}
 	l.mu.Unlock()
 	for _, p := range exiting {
 		select {

@@ -3,9 +3,12 @@ package prworkflow
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/state"
@@ -151,9 +154,47 @@ func (m *Module) queryLinksOn(ctx context.Context, db *sql.DB, where string, arg
 }
 
 func (m *Module) remove(ctx context.Context, l Link) error {
-	_, err := m.d.DB.SQL().ExecContext(ctx, `DELETE FROM session_pull_request WHERE platform=? AND session_id=? AND host=? AND repo=? AND number=?`, l.Platform, l.SessionID, l.Remote.Host, l.Remote.Repo, l.Number)
-	if err == nil && m.d.Changed != nil {
+	result, err := m.d.DB.SQL().ExecContext(ctx, `DELETE FROM session_pull_request WHERE platform=? AND session_id=? AND host=? AND repo=? AND number=?`, l.Platform, l.SessionID, l.Remote.Host, l.Remote.Repo, l.Number)
+	if err != nil {
+		return err
+	}
+	// A platform switch can move the row after it was read; nothing was removed.
+	if n, err := result.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return errLinkGone
+	}
+	if m.d.Changed != nil {
 		m.d.Changed(l.Platform, l.SessionID)
 	}
+	return nil
+}
+
+// noticeReceipt shares the import receipt table; the prefix keeps the two
+// receipt kinds apart.
+func noticeReceipt(l Link) string {
+	hash := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%s\x00%d\x00%s", l.SessionID, l.Remote.Host, l.Remote.Repo, l.Number, l.Pending)))
+	return "notice:" + hex.EncodeToString(hash[:])
+}
+
+func (m *Module) hasReceipt(ctx context.Context, receipt string) (bool, error) {
+	if m.d.DB == nil {
+		return false, sql.ErrConnDone
+	}
+	var found int
+	err := m.d.DB.SQL().QueryRowContext(ctx, `SELECT 1 FROM pr_workflow_import WHERE receipt=?`, receipt).Scan(&found)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (m *Module) addReceipt(ctx context.Context, receipt string) error {
+	_, err := m.d.DB.SQL().ExecContext(ctx, `INSERT INTO pr_workflow_import VALUES(?) ON CONFLICT DO NOTHING`, receipt)
+	return err
+}
+
+func (m *Module) removeReceipt(ctx context.Context, receipt string) error {
+	_, err := m.d.DB.SQL().ExecContext(ctx, `DELETE FROM pr_workflow_import WHERE receipt=?`, receipt)
 	return err
 }

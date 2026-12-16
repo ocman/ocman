@@ -14,7 +14,7 @@ import (
 
 func stagedCopy(route, id, native, text string, created int64) state.QueuedMessage {
 	key := sha256.Sum256([]byte(route + "\x00" + id + "\x00" + native))
-	return state.QueuedMessage{ID: fmt.Sprintf("q_%x", key[:16]), Platform: route, SessionID: id, Text: text, CreatedAt: created, Blocked: true, LastError: "Native cancellation unconfirmed. Check the original queue before resending."}
+	return state.QueuedMessage{ID: fmt.Sprintf("qn_%x", key[:16]), Platform: route, SessionID: id, Text: text, CreatedAt: created, Blocked: true, LastError: "Native cancellation unconfirmed. Check the original queue before resending."}
 }
 
 // Match provider steering policy: a switch requires a new turn. If the
@@ -27,7 +27,7 @@ func (m *Module) admitSwitch(ctx context.Context, w http.ResponseWriter, req Swi
 			httpx.ServerError(w, "checking queued switch", err)
 			return false
 		}
-		if head == nil || head.ID != req.QueueID || head.SwitchTo != req.Target || d.Session.Status == db.StatusBusy || a.Pending != "" {
+		if head == nil || head.ID != req.QueueID || head.SwitchTo != req.Target || d.Session.Status == db.StatusBusy || a.AwaitingDelivery() {
 			w.WriteHeader(http.StatusTooEarly)
 			return false
 		}
@@ -36,7 +36,7 @@ func (m *Module) admitSwitch(ctx context.Context, w http.ResponseWriter, req Swi
 	if !req.Queue && (req.Enqueue == nil || d.Session.Status != db.StatusBusy || caps.InterruptRestart && from.Capabilities().Abort) {
 		return true
 	}
-	if !caps.QueueSwitch || req.Enqueue == nil || a.Pending != "" {
+	if !caps.QueueSwitch || req.Enqueue == nil || a.AwaitingDelivery() {
 		http.Error(w, "Cannot queue this switch", http.StatusConflict)
 		return false
 	}

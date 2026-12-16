@@ -105,7 +105,7 @@ func (a *Adapter) Available(context.Context) bool {
 func (a *Adapter) Capabilities() platforms.Capabilities {
 	return platforms.Capabilities{
 		Composer:           true,
-		Handoff:            platforms.TextHandoff(false, 64000),
+		Handoff:            platforms.HandoffCapabilities{Supported: true, QueueSwitch: true, DeltaHistory: true, MaxHistoryBytes: 64000, NativeCancelReceipt: true},
 		RespondPermission:  true,
 		RespondQuestion:    true,
 		Abort:              true,

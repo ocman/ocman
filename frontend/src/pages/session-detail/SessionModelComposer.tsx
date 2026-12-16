@@ -1,13 +1,12 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Composer, type AttachedImage } from '../../components/assistant/Composer';
 import { InlineAlert } from '../../components/InlineAlert';
 import { useMachinePlatforms } from '../../lib/useCapabilities';
+import { useConfirm } from '../../lib/useConfirm';
 import type { AttachedFileRef } from '../../components/assistant/useComposerAttachments';
 import type { SwitchConfirmation } from './platformSwitchSend';
 
-// Switching sends are rare; keep their request and dialog off the cold thread load.
-const SwitchConfirmDialog = lazy(() => import('./SwitchConfirmDialog').then(m => ({ default: m.SwitchConfirmDialog })));
 
 type Props = {
   sessionId: string;
@@ -15,6 +14,8 @@ type Props = {
   directory: string;
   owner: string;
   composer: ComponentProps<typeof Composer>;
+  /** Applies the destination's model and effort for the platform the page is about to show. */
+  onAdoptPlatform?: (platform: string, model: string, reasoning: string) => void;
 };
 
 /** Another platform's model, applied by the next send. */
@@ -31,7 +32,8 @@ class SwitchCancelled extends Error {
   constructor() { super('Platform switch cancelled'); }
 }
 
-export function SessionModelComposer({ sessionId, platform, directory, owner, composer }: Props) {
+export function SessionModelComposer({ sessionId, platform, directory, owner, composer, onAdoptPlatform }: Props) {
+  const confirm = useConfirm();
   const [, setSearch] = useSearchParams();
   const platforms = useMachinePlatforms(owner);
   const handoff = platforms.find(p => p.id === platform)?.capabilities.handoff;
@@ -42,17 +44,23 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
   useEffect(() => { if (retry) retries.delete(sessionId); }, [retry, sessionId]);
   const attachments = useRef<Attachments>(retry?.attachments ?? { images: [], files: [] });
   const [error, setError] = useState(retry?.error ?? '');
-  const [stored, setTarget] = useState<Target | null>(null);
+  const [stored, setStored] = useState<Target | null>(null);
+  // Latest target, so an effort picked in the same tick as its model applies to it.
+  const latest = useRef<Target | null>(null);
+  const setTarget = (next: Target | null) => { latest.current = next; setStored(next); };
   // A target picked on an earlier platform no longer describes a switch.
   const target = stored?.from === platform ? stored : null;
   const [sending, setSending] = useState(false);
-  const [prompt, setPrompt] = useState<{ platform: string; confirmation: SwitchConfirmation; settle: (ok: boolean) => void } | null>(null);
   const nameOf = (id: string) => platforms.find(p => p.id === id)?.displayName || id;
   // A receipt that arrives after the user left this conversation must not touch the route they are on now.
   const mounted = useRef(false);
+  // Unmounting settles an open switch confirmation as cancelled.
+  const unmounted = useRef<AbortController | null>(null);
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
+    const controller = new AbortController();
+    unmounted.current = controller;
+    return () => { mounted.current = false; controller.abort(); };
   }, []);
 
   function pick(model: string, next?: string) {
@@ -63,23 +71,32 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
     setTarget({ from: platform, platform: next, model, reasoning: '' });
   }
 
-  function confirmSwitch(next: string, confirmation: SwitchConfirmation) {
-    return new Promise<boolean>(resolve => setPrompt({ platform: next, confirmation, settle: ok => { setPrompt(null); resolve(ok); } }));
+  async function confirmSwitch(next: string, confirmation: SwitchConfirmation) {
+    const signal = unmounted.current?.signal;
+    if (!signal || signal.aborted) return false;
+    // Switching sends are rare; keep the details off the cold thread load.
+    const { SwitchConfirmDetails } = await import('./SwitchConfirmDialog');
+    return confirm({ title: `Switch to ${nameOf(next)}?`, description: 'Your message is sent after the switch.',
+      details: <SwitchConfirmDetails confirmation={confirmation} />, confirmLabel: 'Switch and send',
+      destructive: confirmation.items.some(item => item.action === 'stop'), signal });
   }
 
   function adopt(next: Target, switched: string) {
     if (!mounted.current) return;
     setTarget(null);
-    composer.onAgentChange?.('');
-    composer.onModelChange?.(next.model);
-    composer.onReasoningChange?.(next.reasoning);
+    if (onAdoptPlatform) onAdoptPlatform(switched, next.model, next.reasoning);
+    else {
+      composer.onAgentChange?.('');
+      composer.onModelChange?.(next.model);
+      composer.onReasoningChange?.(next.reasoning);
+    }
     setSearch(query => { query.set('platform', switched); return query; }, { replace: true });
   }
 
   async function send(text: string, images?: AttachedImage[], queue?: boolean, files?: File[]) {
-    const next = target;
-    if (!next) return composer.onSend?.(text, images, queue, files);
+    const next = latest.current?.from === platform ? latest.current : null;
     setError('');
+    if (!next) return composer.onSend?.(text, images, queue, files);
     setSending(true);
     try {
       const { sendWithSwitch } = await import('./platformSwitchSend');
@@ -102,12 +119,12 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
       // The composer keeps the draft and attachments whenever this rejects.
       const message = reason instanceof SwitchCancelled ? '' : reason instanceof Error && reason.message ? reason.message : 'Could not switch platforms';
       // SwitchSendError, checked structurally to keep its module lazy.
-      const switched = (reason as { switched?: unknown } | null)?.switched;
-      if (typeof switched === 'string' && switched && mounted.current) {
-        // Adopting the platform remounts this composer; hand the retry to the next one.
-        retries.set(sessionId, { platform: switched, error: message, attachments: attachments.current });
-        adopt(next, switched);
-      }
+      const raw = (reason as { switched?: unknown } | null)?.switched;
+      const switched = typeof raw === 'string' && raw ? raw : '';
+      // Adopting the platform remounts this composer, and a conversation left
+      // mid-send is reopened later: either way the next mount takes the retry.
+      if (switched || !mounted.current) retries.set(sessionId, { platform: switched || platform, error: message, attachments: attachments.current });
+      if (switched) adopt(next, switched);
       if (message) setError(message);
       throw reason;
     } finally {
@@ -121,9 +138,6 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
       {sending ? `Switching to ${nameOf(target.platform)}…` : composer.isRunning && !handoff?.interruptRestart
         ? `Sending queues a switch to ${nameOf(target.platform)} after this turn.` : `Sending switches this conversation to ${nameOf(target.platform)}.`}
     </InlineAlert>}
-    {prompt && <Suspense fallback={null}>
-      <SwitchConfirmDialog platformName={nameOf(prompt.platform)} confirmation={prompt.confirmation} onSettle={prompt.settle} />
-    </Suspense>}
     <Composer {...composer} platform={platform} onSend={send} queueUnavailable={target && !handoff?.queueSwitch ? 'This platform cannot queue a switch.' : composer.queueUnavailable}
       initialAttachments={retry?.attachments ?? composer.initialAttachments}
       onAttachmentsChange={next => { attachments.current = next; composer.onAttachmentsChange?.(next); }}
@@ -132,7 +146,8 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
       selectedReasoning={target ? target.reasoning : composer.selectedReasoning}
       sessionPicker={{ owner, platform, directory, frozen: sending || !!composer.disabled, select: pick, error: setError }}
       onReasoningChange={level => {
-        if (target) setTarget({ ...target, reasoning: level });
+        const current = latest.current?.from === platform ? latest.current : null;
+        if (current) setTarget({ ...current, reasoning: level });
         else composer.onReasoningChange?.(level);
       }} />
   </>;

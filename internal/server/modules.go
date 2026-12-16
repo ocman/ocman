@@ -370,6 +370,7 @@ func (s *Server) pluginsModule() *pluginsmod.Module {
 			Enqueue: func(ctx context.Context, platform string, forceQueue bool, req platforms.SendMessageRequest) error {
 				return s.enqueueConversation(ctx, platform, forceQueue, req)
 			},
+			Binding: s.pluginSessionBinding,
 			Adapter: s.adapterForSession,
 			Remotes: func() pluginsmod.Remotes {
 				if s.remotes == nil {

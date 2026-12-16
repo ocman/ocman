@@ -19,3 +19,10 @@ export function saveSessionModel(sessionId: string, model: string) {
   if (!sessionId || !model) return;
   writeStorage(SESSION_MODELS_KEY, JSON.stringify({ ...load(), [sessionId]: model }));
 }
+
+export function clearSessionModel(sessionId: string) {
+  const models = load();
+  if (!sessionId || !(sessionId in models)) return;
+  delete models[sessionId];
+  writeStorage(SESSION_MODELS_KEY, JSON.stringify(models));
+}

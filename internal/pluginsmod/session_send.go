@@ -54,11 +54,17 @@ func (m *Module) sendSession(ctx context.Context, pluginID string, params plugin
 	if newer {
 		return "", &plugins.WireError{Category: plugins.ErrorConflict}
 	}
-	adapter, ok := m.deps.Adapter(ctx, platformID, sessionID)
+	// Validate the turn on the execution running the conversation now; the
+	// send itself and the returned identity stay on the public session.
+	b, err := m.binding(ctx, platformID, sessionID)
+	if err != nil {
+		return "", plugins.ErrUnavailable
+	}
+	adapter, ok := m.deps.Adapter(ctx, b.Platform, b.Session)
 	if !ok {
 		return "", plugins.ErrUnavailable
 	}
-	detail, err := adapter.Session(ctx, sessionID, conversationFetchLimit, 0)
+	detail, err := adapter.Session(ctx, b.Session, conversationFetchLimit, 0)
 	if err != nil || detail == nil || detail.Session == nil {
 		return "", plugins.ErrUnavailable
 	}
@@ -67,7 +73,7 @@ func (m *Module) sendSession(ctx context.Context, pluginID string, params plugin
 		return "", &plugins.WireError{Category: plugins.ErrorConflict}
 	}
 	if lifecycle, ok := adapter.(platforms.LifecycleReader); ok {
-		state, err := lifecycle.SessionLifecycle(ctx, sessionID)
+		state, err := lifecycle.SessionLifecycle(ctx, b.Session)
 		if err != nil || state == nil {
 			return "", plugins.ErrUnavailable
 		}

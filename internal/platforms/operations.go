@@ -70,8 +70,9 @@ type NativeQueuedMessage struct {
 
 // CancelNativeQueuedRequest drops a natively held follow-up.
 type CancelNativeQueuedRequest struct {
-	SessionID string
-	ID        string
+	RequireReceipt bool `json:"requireReceipt,omitempty"`
+	SessionID      string
+	ID             string
 }
 
 // ImageAttachment is one inline image included with a composer message.

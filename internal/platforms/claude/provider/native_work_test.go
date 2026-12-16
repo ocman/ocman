@@ -66,7 +66,7 @@ func TestNativeWorkListsReportedSchedulesAndStopsTheProcess(t *testing.T) {
 	}
 	waitFor(t, "schedule tool invalidates the report", func() bool { return !h.schedulesReported(id) })
 	work, err := h.adapter.NativeWork(t.Context(), id)
-	if err != nil || len(work) != 1 || work[0].ID != processWorkID || work[0].Kind != "loop" {
+	if err != nil || len(work) != 1 || !isProcessWork(work[0].ID) || work[0].Kind != "loop" {
 		t.Fatalf("changed schedules = %+v %v", work, err)
 	}
 	if err := os.WriteFile(changed, nil, 0o600); err != nil {
@@ -130,10 +130,10 @@ func TestNativeWorkWithoutReportedSchedulesListsTheProcess(t *testing.T) {
 		t.Fatal("Stop hook unanswered")
 	}
 	work, err := h.adapter.NativeWork(t.Context(), id)
-	if err != nil || len(work) != 1 || work[0].ID != processWorkID {
+	if err != nil || len(work) != 1 || !isProcessWork(work[0].ID) {
 		t.Fatalf("unreported schedules = %+v %v", work, err)
 	}
-	if err := h.adapter.StopNativeWork(t.Context(), id, []string{processWorkID}); err != nil {
+	if err := h.adapter.StopNativeWork(t.Context(), id, []string{work[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 	h.live.mu.Lock()
@@ -148,7 +148,7 @@ func TestStopNativeWorkWithoutProcess(t *testing.T) {
 	if err := h.adapter.StopNativeWork(t.Context(), "missing", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.adapter.StopNativeWork(t.Context(), "missing", []string{processWorkID}); err != nil {
+	if err := h.adapter.StopNativeWork(t.Context(), "missing", []string{processWorkID + ":1"}); err != nil {
 		t.Fatalf("stopping a session without a process = %v", err)
 	}
 }
@@ -187,11 +187,11 @@ func TestNativeWorkKeepsARetiringChildUntilItExits(t *testing.T) {
 	}
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := h.live.stopNativeWork(cancelled, id, []string{processWorkID}); err == nil {
+	if err := h.live.stopNativeWork(cancelled, id, []string{processWork(p)}); err == nil {
 		t.Fatal("cancelled stop reported the child gone")
 	}
 	work, err := h.adapter.NativeWork(t.Context(), id)
-	if err != nil || len(work) != 1 || work[0].ID != processWorkID {
+	if err != nil || len(work) != 1 || !isProcessWork(work[0].ID) {
 		t.Fatalf("exiting child = %+v %v", work, err)
 	}
 	stopped := make(chan error, 1)
@@ -227,7 +227,7 @@ func TestNativeWorkListsAnExitingChildBesideItsReplacement(t *testing.T) {
 	cur := &proc{id: "s", done: make(chan struct{}), schedulesKnown: true, schedules: []sessionCron{{ID: "c1", Schedule: "0 * * * *", Prompt: "tick"}}}
 	l := &live{procs: map[string]*proc{"s": cur}, retiring: map[*proc]bool{old: true, gone: true, other: true}}
 	work := l.nativeWork("s")
-	if len(work) != 2 || work[0].ID != "cron:c1" || work[1].ID != processWorkID {
+	if len(work) != 2 || work[0].ID != "cron:c1" || !isProcessWork(work[1].ID) {
 		t.Fatalf("work = %+v", work)
 	}
 	delete(l.retiring, old)
@@ -235,3 +235,50 @@ func TestNativeWorkListsAnExitingChildBesideItsReplacement(t *testing.T) {
 		t.Fatalf("after exit = %+v", work)
 	}
 }
+
+// A retried stop names the work of the child it stopped. That child keeps
+// those IDs until it exits, and the retry waits for it without stopping the
+// session's replacement child, even when both list the same process ID.
+func TestRetriedStopWaitsForTheRetiringChildNotItsReplacement(t *testing.T) {
+	for name, tc := range map[string]struct {
+		old, cur *proc
+		ids      []string
+	}{
+		"schedules": {
+			old: &proc{id: "s", done: make(chan struct{}), schedulesKnown: true, schedules: []sessionCron{{ID: "c1", Schedule: "* * * * *"}}},
+			cur: &proc{id: "s", done: make(chan struct{}), schedulesKnown: true, schedules: []sessionCron{{ID: "c2", Schedule: "* * * * *"}}},
+			ids: []string{"cron:c1"},
+		},
+		"process": {
+			old: &proc{id: "s", done: make(chan struct{}), seq: 1},
+			cur: &proc{id: "s", done: make(chan struct{}), seq: 2},
+			ids: []string{processWorkID + ":1"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.old.stopIDs = tc.ids
+			l := &live{procs: map[string]*proc{"s": tc.cur}, retiring: map[*proc]bool{tc.old: true}}
+			work := l.nativeWork("s")
+			if !slices.ContainsFunc(work, func(w platforms.NativeWork) bool { return w.ID == tc.ids[0] }) {
+				t.Fatalf("retained IDs not listed: %+v", work)
+			}
+			cancelled, cancel := context.WithCancel(t.Context())
+			cancel()
+			if err := l.stopNativeWork(cancelled, "s", tc.ids); err == nil {
+				t.Fatal("retry did not wait for the retiring child")
+			}
+			if l.procs["s"] != tc.cur {
+				t.Fatal("retry stopped the replacement child")
+			}
+			close(tc.old.done)
+			if err := l.stopNativeWork(t.Context(), "s", tc.ids); err != nil {
+				t.Fatal(err)
+			}
+			if l.procs["s"] != tc.cur {
+				t.Fatal("stop after exit stopped the replacement child")
+			}
+		})
+	}
+}
+
+func isProcessWork(id string) bool { return strings.HasPrefix(id, processWorkID+":") }

@@ -628,10 +628,13 @@ flowchart LR
   selects it. The switch happens when the message is sent:
   `POST /api/session/{id}/message` with `switchTo` switches platforms on the
   same machine and delivers the message, in one request under the
-  conversation's mutation lock. Ctrl/Cmd+Enter queues the switch. Enter also
+  conversation's mutation lock. Provisioning requires a privileged peer and
+  a model accepted by the selected connection. Ctrl/Cmd+Enter queues the switch. Enter also
   queues it when the active provider cannot interrupt and restart its turn.
   HTTP 202 leaves the current execution active until idle dispatch. The queue
   stores the target and its model options and rechecks the head before commit.
+  Preparation uses the worker deadline. The destination queue lock covers
+  its pre-send watermark, cutover, delivery, dequeue and notification.
   The original Ocman ID stays in the URL. Each execution keeps its own
   immutable owner catalogue entry. The hub stores segment boundaries and the
   active entry in `session_segment` and projects a single sidebar row.
@@ -648,8 +651,9 @@ flowchart LR
   prioritizing the first request and recent complete messages. The brief
   marks omissions and excerpts and includes tool statuses without raw output. Returning
   to a previous platform includes the segments since its last confirmed delivery.
-  A pending brief blocks queued sends until a direct send succeeds. That send
-  clears the pending context. No summarization service or OpenCode is required.
+  History reads precede any stop. The last active page is refreshed afterward.
+  Each new segment blocks follow-ups until the initiating prompt or an explicit
+  retry succeeds, even when there is no history to transfer.
 - Open conversation streams close on their next keepalive after a switch and
   reconnect to the active platform. MCP sends to the conversation ID reach the
   active platform on the same machine and carry any pending context. Hub-queued
@@ -668,8 +672,8 @@ flowchart LR
   execution in order, in the same transaction as the switch; platform-held
   follow-ups are staged under a stable ID before cancellation. An uncertain
   cancellation or first queued delivery leaves a blocked copy for inspection.
-  Rules are copied to the
-  destination before it becomes active.
+  A retry resumes native transfers in order. The destination receives the
+  source's permission rules, including an explicit reset to defaults.
 - The switch fails closed. Work the platform cannot stop (no `Abort` or
   `BackgroundTaskStop`), background work it cannot list, native work it cannot
   report, follow-ups with images held by the platform and rules the destination
@@ -702,7 +706,7 @@ sequenceDiagram
     opt Direct switch with work
     H-->>C: 409 SwitchConfirmation (stop / move items)
     C->>H: resend with confirm token
-    H->>O: stop listed work, re-read until idle
+    H->>O: verify history, stop listed work and re-read until idle
     end
     H->>D: create or reuse, copy rules
     H->>H: commit segment and move queue
