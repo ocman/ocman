@@ -183,6 +183,14 @@ func (m *Module) commit(ctx context.Context, old, next Segment, count int, also 
 	if err != nil {
 		return err
 	}
+	if next.FailureStartAt != 0 {
+		_, err = tx.ExecContext(ctx, `UPDATE session_segment SET failure_end_at=? WHERE root=? AND seq=(
+ SELECT MAX(seq) FROM session_segment WHERE root=? AND platform=? AND binding=? AND end_count IS NOT NULL)`,
+			next.FailureStartAt, old.Root, old.Root, next.Platform, next.Binding)
+		if err != nil {
+			return err
+		}
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO session_segment(root,seq,binding,platform,start_count,pending,confirmed,failure_start_at) VALUES(?,?,?,?,?,?,0,?)`, old.Root, old.Seq+1, next.Binding, next.Platform, next.Start, next.Pending, next.FailureStartAt)
 	if err != nil {
 		return err

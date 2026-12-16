@@ -18,7 +18,9 @@ type Deps struct {
 	// Retained reads a local segment from stored history when its platform is
 	// no longer registered.
 	Retained func(ctx context.Context, platform, id string, limit, offset int) (*platforms.SessionDetail, error)
-	Queued   func(context.Context, string, string) (bool, error)
+	// LocalNotices supplies the same state overlay that remote Session reads carry.
+	LocalNotices func(context.Context, string, string, *platforms.SessionDetail)
+	Queued       func(context.Context, string, string) (bool, error)
 	// Switched moves conversation-owned links to the active execution inside
 	// the switch transaction, so they commit or roll back with the binding. A
 	// failure refuses the switch. committed runs after the transaction commits.

@@ -14,8 +14,8 @@ flowchart LR
     Failures --> History[Conversation reads]
     Agent --> Live[Live conversation events]
     Failures -->|Invalidate history| History
-    History --> Handoff[Filter failures by activation]
-    History --> Thread[Inline conversation notice]
+    History --> Handoff[Assign notices by activation and native page]
+    Handoff --> Thread[Inline conversation notice]
     Live --> Thread
 ```
 
@@ -24,11 +24,16 @@ separately in `state.db`, scoped to the platform connection and session. The
 OpenCode event watcher and managed-platform supervisor observer record these
 failures without a browser attached. Conversation reads join them into the
 timeline as notices, without changing native message offsets or token totals.
-Closing a handoff segment records a cutoff on the runtime owner's clock. A
-resumed segment uses that cutoff even if a failed turn writes no native rows.
+When a handoff resumes an existing binding, the destination owner's pre-send
+snapshot sets a shared boundary for both activations in one transaction.
+Late notices belong to the previous activation until that resume. History
+reads include the gap before the first native row and place a closed activation
+with no rows next to the preceding turn. Failures, approvals and interruptions
+share these boundaries. Only native rows count toward the page size.
 Antigravity settlement retries go directly to live subscribers, without a
-spool write. Reconnecting viewers see the retry in their snapshot, and durable
-settlement clears it. These warnings do not enter conversation history.
+spool write. A leased stream also picks up a retry that began after its
+snapshot. Durable settlement clears it. These warnings do not enter conversation
+history.
 Live and stored notices use the same event identity. The recorder keeps a short
 diagnostic and status code, not raw response bodies or stacks. It cannot recover
 failures that a runtime writes only to its process log.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/providerprotocol"
 	"github.com/ocman/ocman/internal/providersupervisor"
 )
 
@@ -40,9 +42,25 @@ func TestUnwritableSpoolReportsStuckSettlement(t *testing.T) {
 	}
 	defer stream.Body.Close()
 	reader := bufio.NewReader(stream.Body)
+	var busy providerprotocol.Snapshot
+	call(t, b, http.MethodGet, "/sessions/"+fakeID+"/snapshot", "", 200, &busy)
+	if busy.Lease == "" || snapshotStatuses(t, b)[0].Type != "busy" {
+		t.Fatal("expected a leased busy snapshot before escalation")
+	}
 	restore := breakSpool(t, b)
 	done := runUnsent(b, s, tr)
 	awaitStreamLine(t, reader, `"severity":"settlement-retry"`)
+	lateReq, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/events?notices=1&after=%d&lease=%s", viewer.URL, busy.Cursor, busy.Lease), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	late, err := viewer.Client().Do(lateReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer late.Body.Close()
+	lateReader := bufio.NewReader(late.Body)
+	awaitStreamLine(t, lateReader, `"severity":"settlement-retry"`)
 	stuck := func() bool {
 		b.mu.Lock()
 		defer b.mu.Unlock()
@@ -88,6 +106,7 @@ func TestUnwritableSpoolReportsStuckSettlement(t *testing.T) {
 		t.Fatal("settlement was not retried once the spool recovered")
 	}
 	awaitStreamLine(t, reader, `"type":"session.idle"`)
+	awaitStreamLine(t, lateReader, `"type":"session.idle"`)
 	for _, ev := range replay(t, b) {
 		if ev.Type == "session.error" || ev.Type == "ocman.session.notice" {
 			t.Fatalf("retry leaked into durable history: %+v", ev)

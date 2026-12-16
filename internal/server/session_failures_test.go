@@ -22,6 +22,61 @@ type namedFailurePlatform struct {
 
 func (p *namedFailurePlatform) SetSessionEventSink(sink platforms.SessionEventSink) { p.sink = sink }
 
+func TestHandoffOldestEmptyActivationIncludesLateFailure(t *testing.T) {
+	ctx := t.Context()
+	store := statetest.Open(t, ModuleSchemas()...)
+	reg := platforms.NewRegistry()
+	p := &fakePlatformWithDetail{fakePlatform: fakePlatform{PlatformID: "opencode"}, detailSession: &db.Session{ID: "a"}}
+	if err := reg.RegisterConnection("cnx_test", p); err != nil {
+		t.Fatal(err)
+	}
+	s := New(nil, store, "", reg, nil)
+	_, err := store.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count,failure_end_at) VALUES ('a',0,'a','cnx_test',0,0,100),('a',1,'b','other',0,NULL,0)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.recordOpenCodeTurnFailure(ctx, "cnx_test", []byte(`{"eventID":"failure","sessionID":"a","occurredAt":150,"error":{"message":"late failure"}}`))
+	s.recordOpenCodeTurnFailure(ctx, "opencode", []byte(`{"eventID":"wrong","sessionID":"a","occurredAt":151,"error":{"message":"wrong connection"}}`))
+	active, err := s.handoffModule().Active(ctx, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &platforms.SessionDetail{Messages: []db.Message{{ID: "new", TimeCreated: 200, Data: json.RawMessage(`{"role":"user"}`)}}, TotalMessages: 1}
+	if err := s.handoffModule().Merge(ctx, active, d, 1, 0, -1); err != nil {
+		t.Fatal(err)
+	}
+	if d.TotalMessages != 1 || len(d.Messages) != 2 || len(d.Parts) != 1 || !strings.Contains(string(d.Parts[0].Data), "late failure") || d.Parts[0].MessageID != d.Messages[0].ID {
+		t.Fatalf("oldest activation missing at exact page boundary: %+v", d)
+	}
+}
+
+func TestHandoffFailureBeforeNativeGrowth(t *testing.T) {
+	ctx := t.Context()
+	store := statetest.Open(t, ModuleSchemas()...)
+	s := New(nil, store, "", platforms.NewRegistry(), nil)
+	_, err := store.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count,failure_start_at,failure_end_at) VALUES
+	 ('a',0,'a','opencode',0,1,0,100),('a',1,'b','other',0,1,0,10),('a',2,'a','opencode',1,NULL,100,0)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.recordOpenCodeTurnFailure(ctx, "opencode", []byte(`{"eventID":"failure","sessionID":"a","occurredAt":150,"error":{"message":"early failure"}}`))
+	d := &platforms.SessionDetail{Messages: []db.Message{{ID: "next", TimeCreated: 200, Data: json.RawMessage(`{"role":"user"}`)}}, TotalMessages: 2}
+	s.EnrichRemoteSessionDetail(ctx, "opencode", "a", d)
+	if len(d.Messages) != 1 {
+		t.Fatal("expected owner page to start after the failure")
+	}
+	active, err := s.handoffModule().Active(ctx, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.handoffModule().Merge(ctx, active, d, 1, 0, -1); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Messages) != 2 || len(d.Parts) != 1 || !strings.Contains(string(d.Parts[0].Data), "early failure") || d.Parts[0].MessageID != d.Messages[0].ID {
+		t.Fatalf("early failure missing after growth: %+v", d)
+	}
+}
+
 func TestTurnFailureHistoryUsesNamedConnection(t *testing.T) {
 	const id = "named-session"
 	const route = "cnx_test"

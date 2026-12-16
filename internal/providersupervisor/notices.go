@@ -81,6 +81,11 @@ func (f *noticeFanout) subscribe(scope string, enabled bool) (<-chan []byte, fun
 		f.subs = make(map[chan []byte]string)
 	}
 	f.subs[ch] = scope
+	// Escalation may have followed the leased snapshot but preceded this
+	// subscription. The stream rechecks current before writing the frame.
+	if data := f.retries[scope]; data != nil {
+		ch <- data
+	}
 	f.mu.Unlock()
 	return ch, func() {
 		f.mu.Lock()

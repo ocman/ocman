@@ -1,9 +1,10 @@
 package sessionhandoff
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
-	"strings"
+	"slices"
 	"time"
 
 	"github.com/ocman/ocman/internal/db"
@@ -17,46 +18,92 @@ func failureHistoryCutoff(platform string, ownerAt int64) int64 {
 	return time.Now().UnixMilli()
 }
 
-func restrictFailureNotices(page *platforms.SessionDetail, s Segment) {
-	if page == nil || (s.FailureStartAt == 0 && s.FailureEndAt == 0) {
-		return
-	}
-	filterHistoryNotices(page, func(msg db.Message) bool {
-		return strings.HasPrefix(msg.ID, "ocman-failure-") &&
-			(msg.TimeCreated < s.FailureStartAt || (s.FailureEndAt != 0 && msg.TimeCreated >= s.FailureEndAt))
-	})
-}
-
-func readClosedHistoryPage(ctx context.Context, s Segment, read segmentReader, total, n, skip int) (*platforms.SessionDetail, error) {
-	afterEnd := total - int(s.End.Int64)
-	page, err := read(ctx, s.Binding, n, afterEnd+skip)
-	restrictFailureNotices(page, s)
-	if s.FailureEndAt != 0 {
-		return page, err
-	}
-	if err != nil || page == nil || afterEnd == 0 || nativeHistoryCount(page.Messages) == len(page.Messages) {
-		return page, err
-	}
-	// Use the first excluded native row as an owner-local time boundary.
-	// No comparison between the hub and a remote owner's clocks is needed.
-	boundary, err := read(ctx, s.Binding, 1, afterEnd-1)
-	if err != nil {
-		return nil, err
-	}
-	if boundary == nil || boundary.TotalMessages != total || nativeHistoryCount(boundary.Messages) != 1 {
-		return nil, platforms.ErrHistoryUnavailable
-	}
-	for _, msg := range boundary.Messages {
+func firstNativeAt(page *platforms.SessionDetail) int64 {
+	for _, msg := range page.Messages {
 		if !isHistoryNotice(msg) {
-			discardLaterNotices(page, msg.TimeCreated)
-			break
+			return msg.TimeCreated
 		}
 	}
-	return page, nil
+	return 0
 }
 
-func discardLaterNotices(page *platforms.SessionDetail, before int64) {
-	filterHistoryNotices(page, func(msg db.Message) bool { return isHistoryNotice(msg) && (before <= 0 || msg.TimeCreated >= before) })
+// Owner overlays start at the oldest requested native row and have no upper
+// bound. At an activation's start, include the gap before that first row too.
+// Read the preceding row (or an empty page at the origin) for its overlay,
+// without importing its native message or spending a pagination slot.
+func (m *Module) pageNotices(ctx context.Context, s Segment, page *platforms.SessionDetail, read segmentReader, offset int, atStart bool) error {
+	owner, _ := platforms.SplitPlatformID(s.Platform)
+	local := owner == "" && m.LocalNotices != nil
+	start := firstNativeAt(page)
+	if atStart && (s.FailureStartAt != 0 || s.Start == 0) {
+		start = s.FailureStartAt
+		extra := &platforms.SessionDetail{}
+		if local {
+			m.LocalNotices(ctx, s.Platform, s.Binding, extra)
+		} else if owner != "" {
+			if read == nil {
+				return platforms.ErrHistoryUnavailable
+			}
+			var err error
+			extra, err = read(ctx, s.Binding, 1, page.TotalMessages-s.Start)
+			if err != nil {
+				return err
+			}
+			if extra == nil || extra.TotalMessages != page.TotalMessages {
+				return platforms.ErrHistoryUnavailable
+			}
+		}
+		addNotices(page, extra)
+	} else if local && s.End.Valid {
+		m.LocalNotices(ctx, s.Platform, s.Binding, page)
+	}
+	if nativeHistoryCount(page.Messages) == len(page.Messages) {
+		return nil
+	}
+	end := s.FailureEndAt
+	// Within an activation (and across legacy boundaries), the next native
+	// row owns notices at or after its timestamp.
+	if offset > 0 && (end == 0 || offset > page.TotalMessages-int(s.End.Int64) || !s.End.Valid) {
+		if read == nil {
+			return platforms.ErrHistoryUnavailable
+		}
+		boundary, err := read(ctx, s.Binding, 1, offset-1)
+		if err != nil {
+			return err
+		}
+		if boundary == nil || boundary.TotalMessages != page.TotalMessages || nativeHistoryCount(boundary.Messages) != 1 {
+			return platforms.ErrHistoryUnavailable
+		}
+		end = firstNativeAt(boundary)
+	}
+	filterHistoryNotices(page, func(msg db.Message) bool {
+		return isHistoryNotice(msg) && (msg.TimeCreated < start || end != 0 && msg.TimeCreated >= end)
+	})
+	return nil
+}
+
+func addNotices(page, extra *platforms.SessionDetail) {
+	seen := map[string]bool{}
+	for _, msg := range page.Messages {
+		seen[msg.ID] = true
+	}
+	added := map[string]bool{}
+	for _, msg := range extra.Messages {
+		if isHistoryNotice(msg) && !seen[msg.ID] {
+			page.Messages = append(page.Messages, msg)
+			added[msg.ID] = true
+		}
+	}
+	if len(added) == 0 {
+		return
+	}
+	for _, part := range extra.Parts {
+		if added[part.MessageID] {
+			page.Parts = append(page.Parts, part)
+		}
+	}
+	slices.SortStableFunc(page.Messages, func(a, b db.Message) int { return cmp.Compare(a.TimeCreated, b.TimeCreated) })
+	slices.SortStableFunc(page.Parts, func(a, b db.Part) int { return cmp.Compare(a.TimeCreated, b.TimeCreated) })
 }
 
 func filterHistoryNotices(page *platforms.SessionDetail, omit func(db.Message) bool) {
@@ -108,19 +155,4 @@ func trimNativeHistory(messages []db.Message, keep int) []db.Message {
 		}
 	}
 	return messages
-}
-
-func trimActiveHistory(messages []db.Message, keep int, failureRangeKnown bool) []db.Message {
-	if keep != 0 || !failureRangeKnown {
-		return trimNativeHistory(messages, keep)
-	}
-	// An activation can fail before it produces its first native row.
-	// The owner cutoff already filtered failures from earlier activations.
-	kept := messages[:0]
-	for _, msg := range messages {
-		if strings.HasPrefix(msg.ID, "ocman-failure-") {
-			kept = append(kept, msg)
-		}
-	}
-	return kept
 }

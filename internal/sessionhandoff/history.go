@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/ocman/ocman/internal/db"
@@ -119,6 +120,9 @@ type segmentReader func(ctx context.Context, id string, limit, offset int) (*pla
 // reader prefers the live adapter, then retained local history. Remote
 // history lives with its owner, so a missing remote has no reader.
 func (m *Module) reader(platform string) segmentReader {
+	if m.Lookup == nil {
+		return nil
+	}
 	if adapter, ok := m.Lookup(platforms.ID(platform)); ok {
 		return adapter.Session
 	}
@@ -138,12 +142,27 @@ func (m *Module) segmentPage(ctx context.Context, a, s Segment, read segmentRead
 		if err != nil {
 			return nil, err
 		}
+		if head == nil {
+			return nil, platforms.ErrHistoryUnavailable
+		}
 		total = head.TotalMessages
 	}
 	if total < int(s.End.Int64) {
 		return nil, platforms.ErrHistoryUnavailable
 	}
-	return readClosedHistoryPage(ctx, s, read, total, n, skip)
+	offset := total - int(s.End.Int64) + skip
+	page := &platforms.SessionDetail{TotalMessages: total}
+	if n > 0 {
+		var err error
+		page, err = read(ctx, s.Binding, n, offset)
+		if err != nil {
+			return nil, err
+		}
+		if page == nil || page.TotalMessages != total {
+			return nil, platforms.ErrHistoryUnavailable
+		}
+	}
+	return page, m.pageNotices(ctx, s, page, read, offset, n+skip == int(s.End.Int64)-s.Start)
 }
 
 // Merge pages newest-first by segment, keeping each page chronological.
@@ -157,42 +176,59 @@ func (m *Module) Merge(ctx context.Context, a Segment, d *platforms.SessionDetai
 		return err
 	}
 	activeCount := max(0, d.TotalMessages-a.Start)
-	restrictFailureNotices(d, a)
 	native := nativeHistoryCount(d.Messages)
 	keep := max(0, activeCount-offset) + max(0, native-min(limit, max(0, d.TotalMessages-offset)))
-	if keep < native {
-		d.Messages = trimActiveHistory(d.Messages, keep, a.FailureStartAt != 0)
-		ids := map[string]bool{}
-		for _, msg := range d.Messages {
-			ids[msg.ID] = true
-		}
-		parts := d.Parts[:0]
-		for _, p := range d.Parts {
-			if ids[p.MessageID] {
-				parts = append(parts, p)
+	if drop := native - keep; drop > 0 {
+		filterHistoryNotices(d, func(msg db.Message) bool {
+			if drop == 0 || isHistoryNotice(msg) {
+				return false
 			}
-		}
-		d.Parts = parts
+			drop--
+			return true
+		})
+	}
+	if activeCount > 0 && offset >= activeCount || activeCount == 0 && a.Start > 0 && a.FailureStartAt == 0 {
+		filterHistoryNotices(d, isHistoryNotice)
+	} else if err := m.pageNotices(ctx, a, d, m.reader(a.Platform), min(offset, activeCount), offset+nativeHistoryCount(d.Messages) >= activeCount); err != nil {
+		return err
 	}
 	markDelivery(d, a, offset+nativeHistoryCount(d.Messages) == activeCount)
 	d.TotalMessages = activeCount
 	skip := max(0, offset-activeCount)
 	left := max(0, limit-max(0, activeCount-offset))
+	seen := map[string]bool{a.Binding: true}
+	// An empty activation shares the page of the next older native row.
+	// At the origin there is no such row, so include it on the final page.
+	oldestNative := a.Seq
+	for _, s := range history {
+		if s.Seq > after && int(s.End.Int64) > s.Start {
+			oldestNative = s.Seq
+		}
+	}
 	for _, s := range history {
 		if s.Seq <= after {
 			break
 		}
 		count := int(s.End.Int64) - s.Start
+		// Until the next resume, late events still belong to this activation.
+		if !seen[s.Binding] {
+			s.FailureEndAt = math.MaxInt64
+		}
+		seen[s.Binding] = true
 		read := m.reader(s.Platform)
 		if read == nil && count > 0 {
 			count = 1
 		}
 		d.TotalMessages += count
-		if skip >= count {
+		if count == 0 {
+			if skip != 0 || read == nil || s.Start != 0 && s.FailureStartAt == 0 {
+				continue
+			}
+		} else if skip >= count {
 			skip -= count
 			continue
 		}
-		if left == 0 {
+		if left == 0 && (s.Seq >= oldestNative || d.HistoryRetryOffset != nil || offset+limit != d.TotalMessages) {
 			continue
 		}
 		n := min(count-skip, left)

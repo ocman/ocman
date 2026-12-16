@@ -148,7 +148,9 @@ func (m *Module) destination(ctx context.Context, to platforms.Platform, target,
 		}
 		next.Binding = prev.Binding
 		next.Start = prior.TotalMessages
-		next.FailureStartAt = prev.FailureEndAt
+		// The binding was dormant until this owner read. Include late
+		// observations in its previous activation, even on upgraded stores.
+		next.FailureStartAt = max(prev.FailureEndAt, failureHistoryCutoff(target, prior.OwnerHistoryAt))
 		// Selecting a platform does not mean it received the handoff.
 		for _, past := range history {
 			if past.Binding == next.Binding && past.Confirmed {
