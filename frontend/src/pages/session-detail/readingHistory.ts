@@ -28,7 +28,7 @@ export async function readAdjacentHistory(
   }
   const located = await readHistoryPage(id, pageSize, signal, fetchPage);
   if (located === 'aborted' || signal.aborted) return null;
-  if (typeof located === 'string') throw new Error('Could not locate the history boundary');
+  if (typeof located === 'string' || located.anchorOffset == null) throw new Error('Could not locate the history boundary');
   const page = await read(located.anchorOffset);
   if (signal.aborted) return null;
   if (!page) throw new Error('History moved while loading messages');
@@ -39,7 +39,7 @@ export async function readAdjacentHistory(
 export async function readHistoryPage(
   messageId: string, limit: number, signal: AbortSignal,
   fetchPage: (limit: number, offset: number) => Promise<SessionDetail>,
-): Promise<Exclude<ReadingSeekResult, 'found'> | { detail: SessionDetail; nextOffset: number; anchorOffset: number }> {
+): Promise<Exclude<ReadingSeekResult, 'found'> | { detail: SessionDetail; nextOffset: number; anchorOffset: number | null }> {
   let offset = 0;
   // Only keep the previous boundary, to catch a repeated or ignored offset.
   let previousFirst: string | undefined;
@@ -48,10 +48,13 @@ export async function readHistoryPage(
       const detail = await fetchPage(limit, offset);
       if (signal.aborted) break;
       const ids = nativeHistoryIds(detail);
+      // The first visible row can be a persisted notice with no native offset.
+      if (storedMessageIds(detail).includes(messageId)) {
+        const index = ids.indexOf(messageId);
+        return { detail, nextOffset: offset + ids.length, anchorOffset: index < 0 ? null : offset + ids.length - 1 - index };
+      }
       if (!ids.length) return 'missing';
       if (ids[0] === previousFirst) return 'failed';
-      const index = ids.indexOf(messageId);
-      if (index >= 0) return { detail, nextOffset: offset + ids.length, anchorOffset: offset + ids.length - 1 - index };
       offset += ids.length;
       const total = detail.totalMessages || detail.session.messageCount;
       if (total && offset >= total) return 'missing';

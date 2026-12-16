@@ -11,6 +11,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import type { SessionDetail } from '../../lib/api';
 import { useSession } from './useSession';
+import { useMessageBookmarks } from './useMessageBookmarks';
 import { useApiStore } from '../../lib/apiStore';
 import { KEEPALIVE_TIMEOUT_MS } from '../../lib/sseKeepalive';
 import { SIDEBAR_SESSIONS_KEY } from '../../lib/sessionsCache';
@@ -787,6 +788,60 @@ describe('useSession — initial load', () => {
 
     await waitFor(() => expect(result.current.messages).toHaveLength(150));
     expect(result.current.messages.some((message) => message.id === 'oldest')).toBe(true);
+  });
+
+  it.each(['failure', 'm-45'])('restores %s on a notice-led page and can still load earlier messages', async (saved) => {
+    const rows = Array.from({ length: 120 }, (_, i) => ({
+      id: `m-${i}`, sessionId: SID, timeCreated: i, data: { role: 'assistant' as const },
+    }));
+    const fetchSession = vi.fn(async (_id: string, limit: number, offset: number) => {
+      const end = rows.length - offset;
+      const detail = makeDetail({ totalMessages: rows.length, messages: rows.slice(Math.max(0, end - limit), end) });
+      const anchor = detail.messages.findIndex(m => m.id === 'm-30');
+      if (anchor >= 0) {
+        detail.messages.splice(anchor, 0, { id: 'failure', sessionId: SID, timeCreated: 29, data: { role: 'notice' } });
+        detail.parts.push({ id: 'failure-part', messageId: 'failure', sessionId: SID, data: { type: 'text', text: 'failed' } });
+      }
+      return detail;
+    });
+    const { result } = renderHook(() => useSession(SID, { fetchSession }));
+    await waitFor(() => expect(result.current.historyReady).toBe(true));
+    await act(async () => { expect(await result.current.seekReadingPosition(saved, new AbortController().signal)).toBe('found'); });
+    expect(result.current.messages[0].id).toBe('failure');
+    await act(async () => { await result.current.loadMore(); });
+    expect(result.current.messages.slice(29, 32).map(m => m.id)).toEqual(['m-29', 'failure', 'm-30']);
+    expect(result.current.parts.filter(p => p.messageId === 'failure')).toHaveLength(1);
+    expect(fetchSession.mock.calls.at(-1)?.[2]).toBe(89);
+  });
+
+  it('restores a newly persisted notice between already loaded native messages', async () => {
+    let persisted = false;
+    const fetchSession = async () => {
+      const detail = makeDetail({ totalMessages: 2, messages: [1, 3].map(i => ({
+        id: `m-${i}`, sessionId: SID, timeCreated: i, data: { role: 'assistant' as const },
+      })) });
+      detail.parts.push({ id: 'reply', messageId: 'm-3', sessionId: SID, data: { type: 'text', text: 'answer' } });
+      if (persisted) {
+        detail.messages.splice(1, 0, { id: 'failure', sessionId: SID, timeCreated: 2, data: { role: 'notice' } });
+        detail.parts.push({ id: 'failure-part', messageId: 'failure', sessionId: SID, data: { type: 'text', text: 'failed' } });
+      }
+      return detail;
+    };
+    const { result } = renderHook(() => {
+      const view = useSession(SID, { fetchSession });
+      const bookmarks = useMessageBookmarks({ id: SID, session: view.session, messages: view.messages, parts: view.parts, recentSessions: [] });
+      return { ...view, ...bookmarks };
+    });
+    await waitFor(() => expect(result.current.historyReady).toBe(true));
+    act(() => result.current.handleToggleMessageBookmark('m-3'));
+    persisted = true;
+    await act(async () => { expect(await result.current.seekReadingPosition('failure', new AbortController().signal)).toBe('found'); });
+    expect(result.current.messages.map(m => m.id)).toEqual(['m-1', 'failure', 'm-3']);
+    expect(result.current.parts.map(p => p.id)).toEqual(['reply', 'failure-part']);
+    expect([...result.current.bookmarkedMessageIds]).toEqual(['m-3']);
+    act(() => result.current.handleToggleMessageBookmark('m-3'));
+    expect(result.current.bookmarkedMessageIds.size).toBe(0);
+    expect(result.current.totalMessages).toBe(2);
   });
 
   it('keeps a trailing failure next to its native anchor when filling the reading gap', async () => {

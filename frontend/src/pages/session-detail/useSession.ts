@@ -175,7 +175,8 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
     // Streamed and composed messages history has not stored yet would shift
     // the offset past a stored message.
     const before = viewRef.current;
-    const boundary = forward ? window?.newest.id : window && before.messages.find(m => storedIdsRef.current.has(m.id))?.id;
+    const boundary = forward ? window?.newest.id : window && before.messages.find(m =>
+      m.data?.role !== 'notice' && storedIdsRef.current.has(m.id))?.id;
     const controller = new AbortController();
     loadMoreAbortRef.current = controller;
     try {
@@ -247,10 +248,24 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
     const ids = nativeHistoryIds(page.detail);
     const older = page.detail.messages.filter(message => stored.includes(message.id) && !existing.has(message.id));
     const anchors = ids.filter(id => !existing.has(id));
-    if (!anchors.length) return 'found';
+    if (!older.length) return 'found';
     const olderIds = new Set(older.map(message => message.id));
     for (const id of stored) storedIdsRef.current.add(id);
     syncStoredIds();
+    if (!anchors.length) {
+      // A failure can settle after its native neighbours were loaded. Insert
+      // the missing rows in owner order without replacing live messages.
+      const messages = [...current.messages];
+      const firstShared = stored.find(id => existing.has(id));
+      let insert = Math.max(0, messages.findIndex(m => m.id === firstShared));
+      for (const row of page.detail.messages) {
+        if (existing.has(row.id)) insert = messages.findIndex(m => m.id === row.id) + 1;
+        else if (olderIds.has(row.id)) messages.splice(insert++, 0, row);
+      }
+      dispatch({ type: 'load', view: { ...current, messages,
+        parts: [...current.parts, ...page.detail.parts.filter(p => olderIds.has(p.messageId))] } });
+      return 'found';
+    }
     const tail = maxMessages > 0 ? current.messages.slice(-Math.max(1, trimTo - older.length)) : current.messages;
     const tailIds = new Set(tail.map(message => message.id));
     setReadingGapError(false);
