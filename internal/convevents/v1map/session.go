@@ -83,4 +83,5 @@ func (m *Mapper) sessionError(r *Result, p obj) {
 		info.Message = e.first("message", "name")
 	}
 	m.emit(r, convevents.SessionError{MessageID: p.str("messageID"), Error: info})
+	m.turnFailure(r, p)
 }

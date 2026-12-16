@@ -31,6 +31,7 @@ type Tee struct {
 	OnPromptResolved   func(directory, kind, sessionID, requestID string)
 	OnQuestionResolved func(sessionID, requestID, reason string)
 	OnSessionIdle      func(sessionID string)
+	OnTurnFailure      func(raw []byte)
 	// Authoritative busy/retry/idle lifecycle, not message inference.
 	OnSessionStatus func(sessionID string, status SessionStatus)
 	// Session updates can arrive per token; consumers must deduplicate them.

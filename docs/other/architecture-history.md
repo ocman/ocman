@@ -5,6 +5,27 @@ weight: 12
 
 Part of the [architecture overview](architecture.md).
 
+## Turn failures
+
+```mermaid
+flowchart LR
+    Agent[Platform execution] --> Observer[Owner event watcher]
+    Observer --> Failures[(Turn failures in state.db)]
+    Failures --> History[Conversation reads]
+    Observer --> Live[Live conversation events]
+    History --> Thread[Inline conversation notice]
+    Live --> Thread
+```
+
+Owner-local turn failures that arrive outside an assistant message are stored
+separately in `state.db`, scoped to the platform connection and session. The
+OpenCode event watcher and managed-platform supervisor observer record these
+failures without a browser attached. Conversation reads join them into the
+timeline as notices, without changing native message offsets or token totals.
+Live and stored notices use the same event identity. The recorder keeps a short
+diagnostic and status code, not raw response bodies or stacks. It cannot recover
+failures that a runtime writes only to its process log.
+
 ## Global session search
 
 ```mermaid

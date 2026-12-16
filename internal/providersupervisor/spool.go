@@ -327,6 +327,9 @@ func parseEvent(event providerprotocol.Event) (eventMeta, error) {
 // a turn, so a prompt that outlived its turn's idle edge cannot hold the
 // session active once it is resolved.
 func (s *Supervisor) sequence(event providerprotocol.Event, apply func(), replay bool) (*entry, error) {
+	if event.Type == "session.error" {
+		event = stampTurnFailure(event)
+	}
 	meta, err := parseEvent(event)
 	if err != nil {
 		return nil, err

@@ -33,6 +33,13 @@ func (t *Tee) dispatchEventInDirectory(eventType, dataJSON, directory string) {
 		return
 	}
 	switch effectiveType {
+	case "session.error":
+		if t.OnTurnFailure != nil {
+			var frame struct{ Properties json.RawMessage }
+			if json.Unmarshal([]byte(dataJSON), &frame) == nil {
+				t.OnTurnFailure(frame.Properties)
+			}
+		}
 	case "permission.asked", "permission.v2.asked":
 		t.dispatchPermissionAsked(directory, dataJSON)
 	case "permission.replied", "permission.v2.replied":

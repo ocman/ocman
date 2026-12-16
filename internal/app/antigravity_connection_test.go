@@ -3,8 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -123,13 +121,13 @@ func TestConnectionConfigurationsOfferOnlyTheCurrentAntigravitySignIn(t *testing
 }
 
 func TestUnboundEnabledAntigravityIsNotReadyDespitePrerequisites(t *testing.T) {
-	bin := t.TempDir()
-	for name, script := range map[string]string{"agy": "#!/bin/sh\necho 1.5.25\n", "tmux": "#!/bin/sh\n"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
-			t.Fatal(err)
-		}
+	previousInspect := inspectAntigravityConfiguration
+	t.Cleanup(func() { inspectAntigravityConfiguration = previousInspect })
+	inspections := 0
+	inspectAntigravityConfiguration = func(context.Context) (platforms.ConnectionInspection, error) {
+		inspections++
+		return platforms.ConnectionInspection{Ready: true}, nil
 	}
-	t.Setenv("PATH", bin)
 	core := statetest.Open(t, platformconnections.Schema)
 	native := t.TempDir()
 	store := platformconnections.New(core).WithAntigravityDirectory(native)
@@ -168,10 +166,16 @@ func TestUnboundEnabledAntigravityIsNotReadyDespitePrerequisites(t *testing.T) {
 	if check, err := lifecycle.Inspect(t.Context(), c); err != nil || check.Status != "starting" {
 		t.Fatalf("a scheduled retry should supersede the old failure: %+v %v", check, err)
 	}
+	if inspections != 0 {
+		t.Fatalf("enabled unbound connection ran %d setup inspections", inspections)
+	}
 	// An unsaved setup inspection still reports prerequisite readiness.
 	c.Enabled = false
 	if check, err := lifecycle.Inspect(t.Context(), c); err != nil || check.Status != "ready" {
 		t.Fatalf("setup inspection: %+v %v", check, err)
+	}
+	if inspections != 1 {
+		t.Fatalf("unsaved setup ran %d inspections, want one", inspections)
 	}
 }
 

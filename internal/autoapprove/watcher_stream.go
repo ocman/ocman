@@ -97,6 +97,11 @@ func (w *autoApproveWatcher) streamOnce(ctx context.Context, port string) error 
 	idleStatusBroadcast := make(map[string]bool)
 	tee := &Tee{
 		W: io.Discard,
+		OnTurnFailure: func(raw []byte) {
+			if w.svc != nil && w.engine().RecordTurnFailure != nil {
+				w.engine().RecordTurnFailure(streamCtx, string(w.platformID()), raw)
+			}
+		},
 		OnPermission: func(sessionID, permissionID, permission string, patterns []string, metadata map[string]any) {
 			if w.onPermission != nil {
 				w.onPermission(w.platformID(), adapter, sessionID, permissionID, permission, patterns, metadata)

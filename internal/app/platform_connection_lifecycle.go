@@ -20,6 +20,8 @@ import (
 	"github.com/ocman/ocman/internal/statev2"
 )
 
+var inspectAntigravityConfiguration = antigravity.InspectConfiguration
+
 func registerRetainedConnections(ctx context.Context, core *state.DB, history *statev2.DB, registry *platforms.Registry, router *platformconnections.Router, store *platformconnections.Store, owner string) error {
 	rows, err := store.RetainedConnections(ctx)
 	if err != nil {
@@ -109,7 +111,7 @@ func connectionLifecycle(factory connectionFactory, router *platformconnections.
 				case "codex":
 					inspection, err = codextransport.InspectConfiguration(ctx, c.Directory)
 				case antigravity.ID:
-					inspection, err = antigravity.InspectConfiguration(ctx)
+					inspection, err = inspectAntigravityConfiguration(ctx)
 				case "opencode":
 					cfg := factory.openCodeConfig(c)
 					auth, authErr := factory.connectionAuth(ctx, c)

@@ -10,18 +10,18 @@ import (
 )
 
 func (s *Server) sessionEventSink() platforms.SessionEventSink {
-	return s.notifyingSessionEventSink(platforms.SessionEventSink{OnSidebarChanged: s.broadcastSidebarChanged, OnSessionBackgroundChanged: s.broadcastSessionChanged,
+	return s.notifyingSessionEventSink(platforms.SessionEventSink{OnTurnFailure: s.recordTurnFailure, OnSidebarChanged: s.broadcastSidebarChanged, OnSessionBackgroundChanged: s.broadcastSessionChanged,
 		OnSessionPlanChanged: func(platform, session string) { s.broadcastSessionPatch(platform, session, nil) }, OnSessionStatus: s.onSessionStatus, OnSessionIdle: func(platform, session string) {
-		if owner, _ := platforms.SplitPlatformID(platform); owner != "" {
-			// Shares are stored on this hub; queue and archive handling stays on the owner.
-			if m := s.sharingModule(); m != nil {
-				m.OnSessionIdle(platform, session)
+			if owner, _ := platforms.SplitPlatformID(platform); owner != "" {
+				// Shares are stored on this hub; queue and archive handling stays on the owner.
+				if m := s.sharingModule(); m != nil {
+					m.OnSessionIdle(platform, session)
+				}
+				return
 			}
-			return
-		}
-		s.onAgentWaitIdle(platform, session)
-		s.onSessionIdle(platform, session)
-	}})
+			s.onAgentWaitIdle(platform, session)
+			s.onSessionIdle(platform, session)
+		}})
 }
 
 func (s *Server) onSessionStatus(platformID, sessionID string, status db.SessionStatus, resetsAt int64) {

@@ -5,6 +5,7 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/sessioncompaction"
+	"github.com/ocman/ocman/internal/sessionfailure"
 	"github.com/ocman/ocman/internal/sessionplan"
 	"github.com/ocman/ocman/internal/sessionusage"
 )
@@ -15,7 +16,8 @@ import (
 // Unix milliseconds, zero when unknown. Idle means a completed turn, never
 // a rate-limited turn. Platform is the full owner-qualified adapter ID.
 type SessionEventSink struct {
-	OnCompaction func(context.Context, string, sessioncompaction.Patch) error
+	OnTurnFailure func(context.Context, string, sessionfailure.Failure) error
+	OnCompaction  func(context.Context, string, sessioncompaction.Patch) error
 	// OnReportedUsage commits the snapshot before the provider cursor advances.
 	OnReportedUsage            func(context.Context, string, sessionusage.ReportedUsage) error
 	OnSessionPlan              func(context.Context, string, sessionplan.Change) error

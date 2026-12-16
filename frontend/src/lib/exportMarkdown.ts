@@ -47,7 +47,7 @@ export function serializeSessionMarkdown(
     for (const p of partsByMsg.get(m.id) ?? []) {
       const pd = partData(p);
       if (!pd) continue;
-      if ((pd.type === 'text' || pd.type === 'reasoning') && pd.text?.trim()) {
+      if ((pd.type === 'text' || pd.type === 'reasoning' || pd.type === 'turn-failure') && pd.text?.trim()) {
         blocks.push(pd.text.trim());
       }
     }

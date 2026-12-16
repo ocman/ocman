@@ -278,6 +278,11 @@ func (a *Adapter) observe(seq uint64, event providerprotocol.Event) (string, err
 		a.mu.Unlock()
 		return id, nil
 	}
+	if event.Type == "session.error" {
+		record := a.sink.OnTurnFailure
+		a.mu.Unlock()
+		return id, a.observeTurnFailure(seq, event, record)
+	}
 	if event.Type == providerprotocol.EventReportedUsage {
 		record := a.sink.OnReportedUsage
 		a.mu.Unlock()

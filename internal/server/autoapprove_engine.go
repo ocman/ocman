@@ -86,6 +86,7 @@ func (s *Server) autoapproveEngineDepsFor(platformID platforms.ID, resolve func(
 			s.onAgentWaitIdle(platform, session)
 			s.onSessionIdle(platform, session)
 		},
+		RecordTurnFailure: s.recordOpenCodeTurnFailure,
 		BroadcastQueueChanged: func(platformID, sessionID string) {
 			ctx, cancel := s.lifetimeCall()
 			defer cancel()

@@ -176,6 +176,11 @@ func (t *translator) handle(ev v2Event) error {
 		t.activity.foreground[sessionID] = true
 		return t.emitActivityFamily(sessionID, dir)
 	case "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted":
+		if failure := obj(d, "error"); ev.Type == "session.execution.failed" && sessionID != "" && failure != nil {
+			if err := emit("session.error", map[string]any{"error": v1Error(failure), "eventID": ev.ID, "occurredAt": int64(ev.Created)}); err != nil {
+				return err
+			}
+		}
 		for id, m := range t.msgs {
 			if m["sessionID"] == sessionID {
 				delete(t.msgs, id)

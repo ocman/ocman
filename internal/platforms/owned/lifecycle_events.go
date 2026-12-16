@@ -33,6 +33,7 @@ func (a *Adapter) SetSessionEventSink(sink platforms.SessionEventSink) {
 		source.SetSessionEventSink(platforms.SessionEventSink{
 			OnReportedUsage: a.recordReportedUsage,
 			OnSessionPlan:   a.recordSessionPlan,
+			OnTurnFailure:   a.recordTurnFailure,
 			OnCompaction:    a.recordCompaction,
 			OnSessionStatus: func(platform, id string, status db.SessionStatus, resetsAt int64) {
 				a.receiveLifecycle(platform, id, lifecycleEvent{status: status, resetsAt: resetsAt, hasStatus: true})

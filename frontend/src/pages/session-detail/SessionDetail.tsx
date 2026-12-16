@@ -697,6 +697,10 @@ export function SessionDetail({ id }: SessionDetailProps) {
   }, [lastMsg, session?.status, setAwaitingAssistantResponse]);
 
   const hasPendingPrompt = visiblePermission !== null || visibleQuestion !== null;
+  const lastEntry = messages.at(-1);
+  const unansweredPrompt = view.historyReady && !hasPendingPrompt && session?.status === 'done' && session.liveConnection
+    && !session.pendingPermission && !session.pendingQuestion && lastEntry?.data.role === 'user'
+    && lastEntry.timeCreated === session.lastUserPromptAt && lastEntry.timeCreated > (session.lastTurnCompletedAt ?? 0);
   const showPendingPrompt = !!(visiblePermission && caps.respondPermission || visibleQuestion && portAvailable && caps.respondQuestion);
   const isRunning = isSessionRunning(lastMsg, session?.status, awaitingAssistantResponse);
 
@@ -966,8 +970,9 @@ export function SessionDetail({ id }: SessionDetailProps) {
                     />
                     </>
                   )}
-                  footer={factoryEpicID || session.factoryAttemptId || showPendingPrompt || showSseDebug ? (
+                  footer={factoryEpicID || session.factoryAttemptId || showPendingPrompt || showSseDebug || unansweredPrompt ? (
                     <>
+                      {unansweredPrompt && <div role="status" className="oc-thread-error-note">The turn ended without a reply. The agent did not report an error.</div>}
                       {factoryEnabled && <ErrorBoundary name="session:factory" inline resetKey={session.id}>
                         <FactoryPlanApproval epicID={factoryEpicID} platformID={session.platform} sessionID={session.id} />
                         {session.factoryAttemptId && <FactorySessionRecovery key={`${session.platform}/${session.id}`} platformID={session.platform} sessionID={session.id} />}

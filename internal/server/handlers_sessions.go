@@ -238,6 +238,7 @@ func (s *Server) enrichSessionDetail(ctx context.Context, platform, sessionID st
 		// Remote details are enriched on their owner before crossing gRPC;
 		// the hub must not read its own state DB for a remote session.
 		injectApprovalNotices(ctx, platform, sessionID, s.stateDB, &detail.Messages, &detail.Parts)
+		s.injectTurnFailures(ctx, platform, sessionID, detail)
 		s.enrichInterruptionHistory(ctx, platform, sessionID, detail)
 	}
 }

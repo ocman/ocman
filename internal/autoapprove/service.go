@@ -117,6 +117,7 @@ type Deps struct {
 	// session's identity is (platform, sessionID), and the consumer drains
 	// that session's message queue with it.
 	BroadcastSessionIdle func(platformID, sessionID string)
+	RecordTurnFailure    func(context.Context, string, []byte)
 	// BroadcastQueueChanged pushes a session's follow-up queue to clients
 	// after the platform's own queue changed. Optional.
 	BroadcastQueueChanged   func(platformID, sessionID string)

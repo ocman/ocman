@@ -695,6 +695,28 @@ describe('SessionDetail — regression: disconnect-reconnect recovers cleanly', 
 });
 
 describe('SessionDetail — status badge follows the backend', () => {
+  it('shows an execution error inside the thread without an assistant message', async () => {
+    const handle = renderSessionPage({ sessionId: 'sess_1', realAssistantThread: true });
+    await waitFor(() => expect(handle.sse()).toBeDefined());
+    act(() => {
+      handle.sse()!.open();
+      handle.sse()!.emitOce({ type: 'message.upserted', message: { id: 'notice-error', sessionId: 'sess_1', timeCreated: 1_000, data: { role: 'notice' } } });
+      handle.sse()!.emitOce(partUpserted({ id: 'notice-error-part', messageId: 'notice-error', data: { type: 'turn-failure', text: 'Anthropic token refresh failed: 400' } }, 'sess_1', true));
+    });
+    const error = await screen.findByText('Anthropic token refresh failed: 400');
+    expect(error).toBeVisible();
+  });
+
+  it('shows an inline fallback for a settled unanswered prompt on reopen', async () => {
+    const session = makeSession({ status: 'done', lastUserPromptAt: 1_000, lastTurnCompletedAt: 0 });
+    renderSessionPage({ detail: makeSessionDetail(session, {
+      messages: [{ id: 'prompt', sessionId: session.id, timeCreated: 1_000, data: { role: 'user' } }],
+      totalMessages: 1,
+    }) });
+    const notice = await screen.findByText('The turn ended without a reply. The agent did not report an error.');
+    expect(screen.getByTestId('assistant-thread-footer')).toContainElement(notice);
+  });
+
   const erroredMessage: OceEvent = {
     type: 'message.upserted',
     message: {

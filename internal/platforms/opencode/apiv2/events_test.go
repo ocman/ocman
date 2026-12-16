@@ -231,6 +231,14 @@ func TestEventsSeedUnknownAssistant(t *testing.T) {
 	}
 }
 
+func TestEventsExecutionFailureWithoutAssistant(t *testing.T) {
+	f := fakeServer(t)
+	f.events = []string{fakeEv("session.execution.failed", 1, "/repo", `{"sessionID":"s1","error":{"type":"AuthError","message":"Anthropic token refresh failed: 400","status":400,"response":{"body":"private"}}}`)}
+	evs := cmpStream(t, f.URL+"/event")
+	cmpTypeSeq(t, evs, "session.error", "session.status", "session.idle")
+	cmpJSON(t, "error", obj(evs[0], "properties")["error"], `{"name":"AuthError","data":{"message":"Anthropic token refresh failed: 400","statusCode":400}}`)
+}
+
 func TestEventsExecutionEndForgetsMessages(t *testing.T) {
 	f := fakeServer(t)
 	f.events = []string{

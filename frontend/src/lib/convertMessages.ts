@@ -357,7 +357,12 @@ function detectModelChanges(filtered: Message[]): Record<string, string> {
  */
 function convertNoticeMessage(m: Message, rawParts: Part[]): ThreadMessageLike {
   const noticeContent: Exclude<ThreadMessageLike['content'], string>[number][] = [];
+  let failed = false;
   for (const pd of rawParts.map(parsePart)) {
+    if (pd.type === 'turn-failure' && pd.text) {
+      failed = true;
+      noticeContent.push({ type: 'text', text: pd.text });
+    }
     if (pd.type === 'auto-approved') {
       noticeContent.push({
         type: 'tool-call' as const,
@@ -377,7 +382,7 @@ function convertNoticeMessage(m: Message, rawParts: Part[]): ThreadMessageLike {
     id: m.id,
     content: noticeContent.length > 0 ? noticeContent : [{ type: 'text' as const, text: '' }],
     createdAt: new Date(m.timeCreated),
-    status: { type: 'complete' as const, reason: 'stop' as const },
+    status: failed ? { type: 'incomplete', reason: 'error' } : { type: 'complete', reason: 'stop' },
   };
 }
 
