@@ -63,6 +63,45 @@ func TestMergeLinkedPR(t *testing.T) {
 	}
 }
 
+func TestMergeUpdatesEveryMatchingLinkBeforeNotifying(t *testing.T) {
+	x, _ := readyMerge(t)
+	x.watch(t)
+	x.requestFor(t, "s2", "pull-requests", `{"action":"link","remote":"origin","number":42}`, 200)
+	x.requestFor(t, "s2", "pull-requests", `{"action":"watch","host":"github.com","repo":"team/repo","number":42}`, 200)
+	x.requestFor(t, "s3", "pull-requests", `{"action":"link","remote":"origin","number":43}`, 200)
+	x.f.pr.Title = "Latest title at merge"
+	read := func(id, query string) Link {
+		t.Helper()
+		var result linkList
+		w := x.requestFor(t, id, "pull-requests?"+query, "", 200)
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || len(result.PullRequests) != 1 {
+			t.Fatalf("session %s links: %s (%v)", id, w.Body, err)
+		}
+		return result.PullRequests[0]
+	}
+	changed := map[string]int{}
+	x.m.d.Changed = func(_, id string) {
+		changed[id]++
+		for _, session := range []string{"s1", "s2"} {
+			l := read(session, "snapshot=true")
+			if l.SessionID != session || l.PR.Status != "merged" || l.PR.Title != "Latest title at merge" || l.Watching || l.BackgroundTask {
+				t.Errorf("on %s notification, session %s has link %+v", id, session, l)
+			}
+		}
+	}
+	x.request(t, "pull-requests", mergeBody, 200)
+	if changed["s1"] != 1 || changed["s2"] != 1 || len(changed) != 2 {
+		t.Errorf("session notifications = %v", changed)
+	}
+	if l := read("s3", "snapshot=true"); l.PR.Status != "open" {
+		t.Errorf("unrelated PR changed: %+v", l)
+	}
+	// The forge read may still report the pre-merge state.
+	if l := read("s2", "sidebar=1"); l.PR.Status != "merged" {
+		t.Errorf("stale forge metadata reverted the merge: %+v", l)
+	}
+}
+
 func TestMergeRefusesUnsafePRs(t *testing.T) {
 	for _, tt := range []struct {
 		name   string

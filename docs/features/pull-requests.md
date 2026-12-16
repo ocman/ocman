@@ -35,7 +35,8 @@ worktree from a PR also saves its link. Multiple PRs can be linked to one sessio
 Hover or focus a session row in the sidebar to preview its linked PRs. The
 preview shows links immediately and checks the forge for up to four visible PRs.
 The preview and linked PR panel share status for the same PR on the same host
-and machine. Until the first response, a new link has no status badge.
+and machine. A confirmed merge also updates matching links across machines in
+the open dashboard. Until the first response, a new link has no status badge.
 If the check fails, the preview marks saved statuses as last known. Select a PR title to
 open it on the forge in a new tab.
 
@@ -116,9 +117,10 @@ Before merging, Ocman rereads the PR and checks without using stale results.
 The head must still match the displayed commit, all checks must pass, and the
 forge must report the PR as mergeable. The merge request pins that head commit
 and leaves permission, review and branch-protection enforcement to the forge.
-It never force-merges or schedules an automatic merge. Success stops the watch
-and moves the PR into the merged group. This action is dashboard-only, not an
-MCP tool action.
+It never force-merges or schedules an automatic merge. On success, the session
+owner saves the merged status and stops watches for every link to that PR on
+that machine. Other owners still reconcile their own watches with the forge.
+This action is dashboard-only, not an MCP tool action.
 
 ## Prepare a feedback task
 

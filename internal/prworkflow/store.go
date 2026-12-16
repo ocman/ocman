@@ -78,6 +78,57 @@ func (m *Module) update(ctx context.Context, l Link) error {
 	return m.save(ctx, l, `UPDATE session_pull_request SET payload=?6 WHERE platform=?1 AND session_id=?2 AND host=?3 AND repo=?4 AND number=?5`)
 }
 
+// saveMergedLinks changes all matching rows on this owner in one transaction.
+// Update by PR identity so links moved by a platform switch are included and
+// session-specific fields, such as the checkout and Git remote, stay intact.
+func (m *Module) saveMergedLinks(ctx context.Context, link Link, pr forge.PR) error {
+	payload, err := json.Marshal(pr)
+	if err != nil {
+		return err
+	}
+	tx, err := m.d.DB.SQL().BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	const match = `host=?1 AND repo=?2 AND number=?3`
+	host, repo, number := link.Remote.Host, link.Remote.Repo, link.Number
+	if _, err := tx.ExecContext(ctx, `DELETE FROM pr_workflow_import WHERE receipt IN (
+		SELECT ?4 || json_extract(payload, '$.Notice') FROM session_pull_request WHERE `+match+`
+		AND json_extract(payload, '$.Notice') <> '')`, host, repo, number, noticeReceipt("")); err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `UPDATE session_pull_request SET payload=json_set(
+		json_remove(payload, '$.Notice', '$.lastError', '$.backgroundTask', '$.metadataUnavailable'),
+		'$.pr', json(?4), '$.watching', json('false'), '$.Snapshot', NULL, '$.Pending', '',
+		'$.Failures', 0, '$.NextAt', 0, '$.CommentWakes', 0)
+		WHERE `+match+` RETURNING platform, session_id`, host, repo, number, string(payload))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var sessions [][2]string
+	for rows.Next() {
+		var session [2]string
+		if err := rows.Scan(&session[0], &session[1]); err != nil {
+			return err
+		}
+		sessions = append(sessions, session)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if m.d.Changed != nil {
+		for _, session := range sessions {
+			m.d.Changed(session[0], session[1])
+		}
+	}
+	return nil
+}
+
 func (m *Module) save(ctx context.Context, l Link, query string) error {
 	if m.d.DB == nil {
 		return sql.ErrConnDone

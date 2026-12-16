@@ -106,11 +106,16 @@ func newFixture(t *testing.T) *fixture {
 }
 func (x *fixture) request(t *testing.T, path, body string, want int) *httptest.ResponseRecorder {
 	t.Helper()
+	return x.requestFor(t, "s1", path, body, want)
+}
+
+func (x *fixture) requestFor(t *testing.T, id, path, body string, want int) *httptest.ResponseRecorder {
+	t.Helper()
 	method := "POST"
 	if body == "" {
 		method = "GET"
 	}
-	r := httptest.NewRequest(method, "/api/session/s1/"+path, strings.NewReader(body))
+	r := httptest.NewRequest(method, "/api/session/"+id+"/"+path, strings.NewReader(body))
 	w := httptest.NewRecorder()
 	moduletest.Mount(x.m).ServeHTTP(w, r)
 	if w.Code != want {

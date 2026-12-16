@@ -9,6 +9,7 @@ import (
 	"github.com/ocman/ocman/internal/forge/forgehttp"
 	"github.com/ocman/ocman/internal/forge/github"
 	"github.com/ocman/ocman/internal/httpx"
+	log "github.com/sirupsen/logrus"
 )
 
 func (m *Module) merge(w http.ResponseWriter, r *http.Request, l Link, expectedHead string) {
@@ -50,12 +51,17 @@ func (m *Module) merge(w http.ResponseWriter, r *http.Request, l Link, expectedH
 		http.Error(w, "Forge refused the merge. Check permissions, branch rules and the default merge method on the PR.", http.StatusBadGateway)
 		return
 	}
-	l.PR = pr
-	l.PR.Status = "merged"
-	l.Watching, l.BackgroundTask, l.Pending, l.LastError = false, false, "", ""
-	if err := m.update(ctx, l); err != nil {
+	pr.Status, pr.Mergeable = "merged", nil
+	// The forge has committed the merge. Save it even if the request was
+	// canceled or the forge call used up its deadline.
+	saveCtx, saveCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+	defer saveCancel()
+	if err := m.saveMergedLinks(saveCtx, l, pr); err != nil {
+		log.WithError(err).WithFields(log.Fields{"host": l.Remote.Host, "repo": l.Remote.Repo, "number": l.Number}).Error("save merged PR links")
 		http.Error(w, "PR merged, but its linked status could not be saved. Refresh the linked PRs.", http.StatusInternalServerError)
 		return
 	}
+	l.PR = pr
+	l.Watching, l.BackgroundTask, l.Pending, l.LastError = false, false, "", ""
 	httpx.WriteJSON(w, l)
 }

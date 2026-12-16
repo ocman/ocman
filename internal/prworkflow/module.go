@@ -138,7 +138,7 @@ func (m *Module) listLinks(w http.ResponseWriter, r *http.Request, ownerRPC bool
 			pr, err := f.LookupPR(ctx, links[i].Remote.Repo, links[i].Number)
 			cancel()
 			if err == nil {
-				links[i].PR = pr
+				links[i].applyMetadata(pr)
 				if result.FreshMetadata != nil {
 					result.FreshMetadata[i] = true
 				}
