@@ -291,3 +291,41 @@ it('does not hand an old submission\'s image to a composer reopened before it fa
   expect(screen.queryByRole('button', { name: 'Remove image attachment 1' })).not.toBeInTheDocument();
   expect(screen.queryByText('Queue unavailable')).not.toBeInTheDocument();
 });
+
+async function leaveWithPendingImageSend() {
+  const { choose } = setup();
+  await choose();
+  pastePNG();
+  await screen.findByRole('button', { name: 'Remove image attachment 1' });
+  let respond!: (response: Response) => void;
+  fetchMock.mockReturnValueOnce(new Promise<Response>(resolve => { respond = resolve; }));
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
+  await screen.findByText('Session list');
+  cleanup();
+  return async () => {
+    await act(async () => { respond(new Response('Delivery failed', { status: 502, headers: { 'X-Ocman-Switched': 'second' } })); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  };
+}
+
+it('recovers an image-only send after an untouched reopen once the switch commits', async () => {
+  const fail = await leaveWithPendingImageSend();
+  mountOn('first');
+  await screen.findByRole('textbox');
+  cleanup();
+  await fail();
+  mountOn('second');
+  expect(await screen.findByText('Delivery failed')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Remove image attachment 1' })).toBeInTheDocument();
+});
+
+it('hands a late failure to the untouched composer that is open', async () => {
+  const fail = await leaveWithPendingImageSend();
+  mountOn('second');
+  await screen.findByRole('textbox');
+  await fail();
+  expect(await screen.findByText('Delivery failed')).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Remove image attachment 1' })).toBeInTheDocument();
+});

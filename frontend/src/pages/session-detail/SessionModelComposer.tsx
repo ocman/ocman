@@ -3,9 +3,10 @@ import { useSearchParams } from 'react-router-dom';
 import { Composer, type AttachedImage } from '../../components/assistant/Composer';
 import { InlineAlert } from '../../components/InlineAlert';
 import { useMachinePlatforms } from '../../lib/useCapabilities';
+import { queueSessionModel } from '../../lib/sessionModel';
 import { useConfirm } from '../../lib/useConfirm';
-import type { AttachedFileRef } from '../../components/assistant/useComposerAttachments';
 import type { SwitchConfirmation } from './platformSwitchSend';
+import { type Attachments, dropRetry, keepRetry, noteAttachmentEdit, openComposer, submission, takeRetry } from './switchRecovery';
 
 
 type Props = {
@@ -22,13 +23,6 @@ type Props = {
 type Target = { from: string; platform: string; model: string; reasoning: string };
 
 
-type Attachments = { images: AttachedImage[]; files: AttachedFileRef[] };
-/** A failed prompt whose switch committed, waiting for the composer the new platform remounts. */
-type Retry = { platform: string; error: string; attachments: Attachments };
-// Module scope outlives the platform-keyed page boundaries; keyed by conversation.
-const retries = new Map<string, Retry>();
-// Counts composer mounts per conversation; a submission's recovery belongs to the mount that sent it.
-const mounts = new Map<string, number>();
 
 class SwitchCancelled extends Error {
   constructor() { super('Platform switch cancelled'); }
@@ -39,13 +33,18 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
   const [, setSearch] = useSearchParams();
   const platforms = useMachinePlatforms(owner);
   const handoff = platforms.find(p => p.id === platform)?.capabilities.handoff;
-  const [retry] = useState(() => {
-    const pending = retries.get(sessionId);
-    return pending?.platform === platform ? pending : undefined;
-  });
-  useEffect(() => { if (retry) retries.delete(sessionId); }, [retry, sessionId]);
+  // A recovery handed over at mount, or later to this open composer (which remounts its Composer to show it).
+  const [retry, setRetry] = useState(() => takeRetry(sessionId, platform));
+  const [recoveries, setRecoveries] = useState(0);
+  useEffect(() => { if (retry) dropRetry(sessionId); }, [retry, sessionId]);
   const attachments = useRef<Attachments>(retry?.attachments ?? { images: [], files: [] });
   const [error, setError] = useState(retry?.error ?? '');
+  useEffect(() => openComposer(sessionId, platform, next => {
+    attachments.current = next.attachments;
+    setRetry(next);
+    setError(next.error);
+    setRecoveries(count => count + 1);
+  }), [sessionId, platform]);
   const [stored, setStored] = useState<Target | null>(null);
   // Latest target, so an effort picked in the same tick as its model applies to it.
   const latest = useRef<Target | null>(null);
@@ -60,7 +59,6 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
   const unmounted = useRef<AbortController | null>(null);
   useEffect(() => {
     mounted.current = true;
-    mounts.set(sessionId, (mounts.get(sessionId) ?? 0) + 1);
     const controller = new AbortController();
     unmounted.current = controller;
     return () => { mounted.current = false; controller.abort(); };
@@ -101,7 +99,7 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
     setError('');
     if (!next) return composer.onSend?.(text, images, queue, files);
     setSending(true);
-    const generation = mounts.get(sessionId);
+    const started = submission(sessionId, composer.draftKey ?? sessionId);
     try {
       const { sendWithSwitch } = await import('./platformSwitchSend');
       let confirm: string | undefined;
@@ -109,7 +107,8 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
         const result = await sendWithSwitch({ sessionId, platform, switchTo: next.platform, confirm, message: text,
           images, queue, model: next.model, reasoning: next.reasoning || undefined });
         if (result.kind === 'queued') {
-          retries.delete(sessionId);
+          queueSessionModel(sessionId, next.platform, next.model);
+          dropRetry(sessionId);
           setTarget(null);
           return;
         }
@@ -117,7 +116,7 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
         if (!await confirmSwitch(next.platform, result.confirmation)) throw new SwitchCancelled();
         confirm = result.confirmation.token;
       }
-      retries.delete(sessionId);
+      dropRetry(sessionId);
       adopt(next, next.platform);
     } catch (reason) {
       // The composer keeps the draft and attachments whenever this rejects.
@@ -127,9 +126,9 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
       const switched = typeof raw === 'string' && raw ? raw : '';
       // Adopting the platform remounts this composer, and a conversation left
       // mid-send is reopened later: either way the next mount takes the retry.
-      // A composer reopened since this send holds a newer draft and must not inherit it.
-      const owned = mounted.current || mounts.get(sessionId) === generation;
-      if (owned && (switched || !mounted.current)) retries.set(sessionId, { platform: switched || platform, error: message, attachments: attachments.current });
+      // A composer edited since this send holds a newer draft and must not inherit its attachments.
+      const owned = mounted.current || started.untouched();
+      if (owned && (switched || !mounted.current)) keepRetry(sessionId, { platform: switched || platform, error: message, attachments: attachments.current }, mounted.current);
       if (switched) adopt(next, switched);
       if (message) setError(message);
       throw reason;
@@ -145,9 +144,9 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
         ? `Sending switches this conversation to ${nameOf(target.platform)}.` : handoff?.queueSwitch
           ? `Sending queues a switch to ${nameOf(target.platform)} after this turn.` : `Wait for this turn to finish to switch to ${nameOf(target.platform)}.`}
     </InlineAlert>}
-    <Composer {...composer} platform={platform} onSend={send} queueUnavailable={target && !handoff?.queueSwitch ? 'This platform cannot queue a switch.' : composer.queueUnavailable}
+    <Composer key={recoveries} {...composer} platform={platform} onSend={send} queueUnavailable={target && !handoff?.queueSwitch ? 'This platform cannot queue a switch.' : composer.queueUnavailable}
       initialAttachments={retry?.attachments ?? composer.initialAttachments}
-      onAttachmentsChange={next => { attachments.current = next; composer.onAttachmentsChange?.(next); }}
+      onAttachmentsChange={next => { attachments.current = next; noteAttachmentEdit(sessionId); composer.onAttachmentsChange?.(next); }}
       selectedModel={target ? target.model : composer.selectedModel}
       selectedAgent={target ? '' : composer.selectedAgent}
       selectedReasoning={target ? target.reasoning : composer.selectedReasoning}

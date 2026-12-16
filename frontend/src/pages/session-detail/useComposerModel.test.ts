@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInfo, Message, Part } from '../../lib/api';
 import type { SessionMetadata } from '../../lib/sessionReducer';
 import { getProjectModel } from '../../lib/projectModel';
-import { getSessionModel, saveSessionModel } from '../../lib/sessionModel';
+import { getSessionModel, saveSessionModel, queueSessionModel } from '../../lib/sessionModel';
 import { useComposerModel, type UseComposerModelOptions } from './useComposerModel';
 import { startModels } from './startHandoffs';
 import { queryClient } from '../../lib/queryClient';
@@ -174,6 +174,20 @@ describe('useComposerModel', () => {
     view.rerender({ ...o, session: { ...session, platform: 'second', defaultModel: 'dest/new' } });
     expect(o.setSelectedModel).not.toHaveBeenCalled();
     expect(o.setSelectedReasoning).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('uses the queued return model for the next send unless superseded (newer pick: %s)', (newer) => {
+    const o = opts({ session: { ...session, platform: 'first' } });
+    const view = renderHook(useComposerModel, { initialProps: o });
+    act(() => view.result.current.handleModelChange('prov/old'));
+    view.rerender({ ...o, session: { ...session, platform: 'second' } });
+    queueSessionModel('s1', 'first', 'prov/queued');
+    expect(getSessionModel('s1', 'first')).toBe('prov/old');
+    if (newer) saveSessionModel('s1', 'prov/newer', 'first');
+    view.rerender({ ...o, messages: turnOn('prov/queued') });
+    const expected = newer ? 'prov/newer' : 'prov/queued';
+    expect(o.setSelectedModel).toHaveBeenLastCalledWith(expected);
+    expect(getSessionModel('s1', 'first')).toBe(expected);
   });
 
   it('keeps a destination model another tab adopted when observing the cutover', () => {

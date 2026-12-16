@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { AgentInfo, Message, Part } from '../../lib/api';
 import type { SessionMetadata } from '../../lib/sessionReducer';
 import { getProjectModel, saveProjectModel } from '../../lib/projectModel';
-import { getSessionModel, saveSessionModel, scopeSessionModel } from '../../lib/sessionModel';
+import { getSessionModel, queuedSessionModel, saveSessionModel, scopeSessionModel } from '../../lib/sessionModel';
 import { agentModelRef, deriveActiveModelAndAgent, formatModelRef } from '../../lib/sessionStatus';
 import { computeTurnStats, latestTurnModel, messageModelRef } from '../../lib/turnStats';
 import { startModels } from './startHandoffs';
@@ -67,16 +67,19 @@ export function useComposerModel({
   // session takes only its own platform's (prefix stripped).
   const ownModel = (ref: string | undefined) => formatModelRef(undefined, modelRefForSession(ref || '', modelKind, session?.platform));
   const direct = ownModel(sessionModel) || ownModel(session?.id === id && id ? startModels.get(id) : '');
+  const platform = session?.id === id ? session?.platform : undefined;
+  const pendingPick = id && platform ? queuedSessionModel(id, platform) : '';
+  const queued = ownModel(pendingPick);
   // The model the conversation itself implies, without a deliberate pick.
   const derivedModel = useMemo(
     () => {
       const own = (ref: string | undefined) => formatModelRef(undefined, modelRefForSession(ref || '', modelKind, session?.platform));
       const latestUser = messages.findLast((message) => message.data?.role === 'user');
       const userModel = latestUser ? messageModelRef(latestUser) : '';
-      if (userModel) return userModel;
+      if (userModel) return own(userModel);
       // Only scan parts for turn stats when higher-priority sources had no model.
       const turnModel = messages.length > 0 ? latestTurnModel(messages, computeTurnStats(messages, parts)) : '';
-      if (turnModel) return turnModel;
+      if (turnModel) return own(turnModel);
       const projectModel = own(session?.projectDefaultModel) || own(getProjectModel(session?.directory || ''));
       return (messages.length === 0 ? projectModel : '') ||
         own(session?.defaultModel) ||
@@ -85,10 +88,15 @@ export function useComposerModel({
     },
     [messages, parts, session?.platform, session?.directory, session?.projectDefaultModel, session?.defaultModel, modelKind],
   );
-  const activeModel = direct || derivedModel;
-
-  const platform = session?.id === id ? session?.platform : undefined;
+  const delivered = queued && messages.length && queued === derivedModel ? queued : '';
+  const activeModel = delivered || direct || derivedModel;
   useEffect(() => {
+    // Admission alone doesn't switch the conversation. Promote the queued pick
+    // once the destination reports that model, including on a later refresh.
+    if (id && platform && delivered && queuedSessionModel(id, platform) === pendingPick) {
+      saveSessionModel(id, delivered, platform);
+      if (seedRef.current.platform === platform && seedRef.current.seeded) setSelectedModel(delivered);
+    }
     if (seedRef.current.id !== id) seedRef.current = { id, platform };
     else if (platform && seedRef.current.platform !== platform) {
       // The conversation moved platforms under the same id; the old selection belongs to the old platform.
@@ -118,7 +126,7 @@ export function useComposerModel({
     if (startModels.has(id)) saveSessionModel(id, activeModel, platform);
     startModels.delete(id);
     seedRef.current.seeded = true;
-  }, [activeModel, derivedModel, id, modelKind, platform, session?.id, setSelectedModel, setSelectedAgent, setSelectedReasoning]);
+  }, [activeModel, delivered, derivedModel, id, modelKind, pendingPick, platform, session?.id, setSelectedModel, setSelectedAgent, setSelectedReasoning]);
 
   const composerModels = Array.from(new Set([activeModel, session?.defaultModel, ...modelOptions].map((model) => formatModelRef(undefined, model)).filter(Boolean)));
 
