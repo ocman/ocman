@@ -1518,6 +1518,9 @@ flowchart TD
   consume this catalog separately from the repository's `.agents/` guidance.
 - **internal/opencodeskills.** Extracts the bundled skills into
   the connection's native data home and links them under its config directory.
+  A conflicting path or redirected `skills/` directory prevents provisioning
+  and is reported in Settings. An adopted shared service is left untouched;
+  Settings explains where to add the skills manually.
   The explicit `-platforms` path uses the active OpenCode config and XDG data.
   Retirement unlinks only the exact verified symlink and preserves extracted data.
 - **internal/state.** Ocman's writable SQLite store: migrations, settings,

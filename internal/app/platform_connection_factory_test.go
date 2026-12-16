@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
@@ -108,6 +109,33 @@ func (r *factoryRuntime) Launch(_ context.Context, s ocruntime.LaunchSpec) (*ocr
 }
 func (*factoryRuntime) Probe(context.Context, *ocruntime.Instance) error { return nil }
 func (*factoryRuntime) Stop(context.Context, *ocruntime.Instance) error  { return nil }
+
+func TestConnectionSkillFailureIsVisibleInSettings(t *testing.T) {
+	core := statetest.Open(t, platformconnections.Schema)
+	store := platformconnections.New(core)
+	if _, err := store.Initialize(t.Context(), platformconnections.Seed{}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := store.Create(t.Context(), platformconnections.Input{Kind: "opencode", Name: "account", Configuration: "isolated", Directory: t.TempDir(), Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(c.Directory, "skills"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	runtime := &factoryRuntime{}
+	f := connectionFactory{state: core, dataDir: t.TempDir(), runtimeBuilder: func(ocruntime.NativeConnectionConfig, ocapi.Auth) (ocruntime.Runtime, error) {
+		return runtime, nil
+	}}
+	native, keys, err := f.buildCollection(t.Context(), store)
+	if err != nil || len(keys) != 0 || runtime.launches != 0 {
+		t.Fatalf("failed provisioning launched a connection: %v, %d launches, %v", keys, runtime.launches, err)
+	}
+	check, err := connectionLifecycle(f, platformconnections.NewRouter(store), keys, native).Inspect(t.Context(), c)
+	if err != nil || check.Status != "error" || !strings.Contains(check.Instructions, "provisioning bundled OpenCode skills") {
+		t.Fatalf("skill failure not exposed in Settings: %+v, %v", check, err)
+	}
+}
 
 func TestConnectionFactoryUsesScopedRuntimeAndExplicitPaths(t *testing.T) {
 	global := t.TempDir()

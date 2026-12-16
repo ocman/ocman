@@ -6,11 +6,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/ocruntime"
 	"github.com/ocman/ocman/internal/platformconnections"
+	"github.com/ocman/ocman/internal/platforms"
 	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
 	ocv2 "github.com/ocman/ocman/internal/platforms/opencode/apiv2"
 	"github.com/ocman/ocman/internal/state/statetest"
@@ -91,6 +93,11 @@ func TestMigratedFactoryWithCustomRuntimeRootNeverDuplicatesRegisteredService(t 
 					if err != nil {
 						t.Fatalf("registered service not adopted: %v", err)
 					}
+					lifecycle := connectionLifecycle(factory, platformconnections.NewRouter(store), []platforms.ID{platforms.ID(c.ID)}, []platforms.Integration{p})
+					check, err := lifecycle.Inspect(t.Context(), c)
+					if err != nil || !strings.Contains(check.Instructions, "shared service's active OpenCode config") {
+						t.Fatalf("missing shared service skill setup guidance: %+v, %v", check, err)
+					}
 					p.(*openCodeConnection).Close()
 				} else if !errors.Is(err, runtime.probeErr) {
 					t.Fatalf("service policy bypassed: %v", err)
@@ -98,6 +105,9 @@ func TestMigratedFactoryWithCustomRuntimeRootNeverDuplicatesRegisteredService(t 
 			}
 			if runtime.probes != 2 || runtime.launches != 0 || runtime.stops != 0 {
 				t.Fatalf("registered service ownership broken: probes=%d launches=%d stops=%d", runtime.probes, runtime.launches, runtime.stops)
+			}
+			if _, err := os.Stat(filepath.Join(c.Directory, "skills")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("shared service did not verify config; saved directory was modified: %v", err)
 			}
 			scoped, err := platformconnections.NewRuntimeStore(t.Context(), core, c)
 			if err != nil {

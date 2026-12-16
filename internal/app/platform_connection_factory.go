@@ -23,7 +23,6 @@ import (
 	opencode "github.com/ocman/ocman/internal/platforms/opencode/provider"
 	"github.com/ocman/ocman/internal/pricing"
 	"github.com/ocman/ocman/internal/state"
-	log "github.com/sirupsen/logrus"
 )
 
 type connectionFactory struct {
@@ -135,18 +134,26 @@ func (f connectionFactory) openCode(ctx context.Context, c platformconnections.C
 		}
 	}}
 	var host *local.Host
-	if c.LegacyKind == "opencode" && sharesServiceDB(cfg.DBPath) {
+	shared := c.LegacyKind == "opencode" && sharesServiceDB(cfg.DBPath)
+	prepareSkills := func() error {
+		if err := opencodeskills.InstallAt(cfg.DataDir, cfg.ConfigDir, skillCatalog); err != nil {
+			return fmt.Errorf("provisioning bundled OpenCode skills: %w", err)
+		}
+		return nil
+	}
+	if shared {
 		deps.OpenCodeService = ocv2.RunningService
 		deps.OpenCodeRoot = cfg.RuntimeDir
+		deps.PrepareOpenCodeLaunch = prepareSkills
 		host = local.New(deps)
 	} else {
+		if err := prepareSkills(); err != nil {
+			return nil, err
+		}
 		host, err = local.NewOpenCodeConnection(deps, cfg.RuntimeDir)
 	}
 	if err != nil {
 		return nil, err
-	}
-	if err := opencodeskills.InstallAt(cfg.DataDir, cfg.ConfigDir, skillCatalog); err != nil {
-		log.WithError(err).WithField("connection", c.ID).Warn("installing OpenCode skills")
 	}
 	// Bootstrapping the private native database runs only its server, never an
 	// agent or model. The adapter subsequently opens that database read-only.
@@ -154,6 +161,12 @@ func (f connectionFactory) openCode(ctx context.Context, c platformconnections.C
 	if err != nil {
 		host.Finalize()
 		return nil, err
+	}
+	if shared && !result.Launched && result.Runtime.Kind != ocruntime.KindService {
+		if err := prepareSkills(); err != nil {
+			host.Finalize()
+			return nil, err
+		}
 	}
 	var adapter *opencode.Adapter
 	var legacyDB *db.DB

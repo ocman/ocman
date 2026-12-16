@@ -2,6 +2,7 @@
 package opencodeskills
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -22,35 +23,78 @@ func InstallAt(dataHome, configDir string, skills map[string][]byte) error {
 	if !filepath.IsAbs(dataHome) || !filepath.IsAbs(configDir) {
 		return fmt.Errorf("OpenCode data and config directories must be absolute")
 	}
+	if len(skills) == 0 {
+		return nil
+	}
+	config, err := openDirectory(configDir)
+	if err != nil {
+		return err
+	}
+	defer config.Close()
+	if err := config.Mkdir("skills", 0755); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	if info, err := config.Lstat("skills"); err != nil || !info.IsDir() {
+		return fmt.Errorf("expected a real OpenCode skills directory at %s", filepath.Join(configDir, "skills"))
+	}
+	data, err := openDirectory(dataHome)
+	if err != nil {
+		return err
+	}
+	defer data.Close()
+	var conflicts error
 	for name, content := range skills {
-		target := filepath.Join(dataHome, "ocman", "opencode", "skills", name, "SKILL.md")
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
+		if name == "." || name == ".." || filepath.Base(name) != name {
+			return fmt.Errorf("invalid OpenCode skill name %q", name)
 		}
-		if err := os.WriteFile(target, content, 0o644); err != nil {
-			return err
-		}
-		link := filepath.Join(configDir, "skills", name)
-		if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
-			return err
-		}
-		if info, err := os.Lstat(link); err == nil {
-			if info.Mode()&os.ModeSymlink == 0 {
+		relative := filepath.Join("ocman", "opencode", "skills", name)
+		target := filepath.Join(dataHome, relative)
+		link := filepath.Join("skills", name)
+		_, linkErr := config.Lstat(link)
+		if linkErr == nil {
+			if destination, err := config.Readlink(link); err != nil || destination != target {
+				conflicts = errors.Join(conflicts, fmt.Errorf("OpenCode skill path %s conflicts with the bundled skill; move or remove the existing entry to retry", filepath.Join(configDir, link)))
 				continue
 			}
-			destination, err := os.Readlink(link)
-			if err != nil || destination != filepath.Dir(target) {
-				continue
-			}
+		} else if !errors.Is(linkErr, os.ErrNotExist) {
+			return linkErr
+		}
+		if err := data.MkdirAll(relative, 0755); err != nil {
+			return err
+		}
+		if err := data.WriteFile(filepath.Join(relative, "SKILL.md"), content, 0644); err != nil {
+			return err
+		}
+		if linkErr == nil {
 			continue
-		} else if !os.IsNotExist(err) {
-			return err
 		}
-		if err := os.Symlink(filepath.Dir(target), link); err != nil {
+		if err := config.Symlink(target, link); err != nil {
 			return fmt.Errorf("linking skill %q: %w", name, err)
 		}
 	}
-	return nil
+	return conflicts
+}
+
+func openDirectory(path string) (*os.Root, error) {
+	if err := os.MkdirAll(path, 0700); err != nil {
+		return nil, err
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("expected a real directory at %s", path)
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return nil, err
+	}
+	if opened, err := root.Stat("."); err != nil || !os.SameFile(info, opened) {
+		_ = root.Close()
+		return nil, fmt.Errorf("directory changed while opening %s", path)
+	}
+	return root, nil
 }
 
 // Remove unlinks a retired skill only when its discovery path is still the

@@ -47,6 +47,7 @@ type Deps struct {
 	// OpenCodeService reads OpenCode v2's registered background service;
 	// nil never uses one (ocman on another database, tests).
 	OpenCodeService         func() (ocv2.Service, error)
+	PrepareOpenCodeLaunch   func() error
 	OpenCodeRoot            string
 	ManagedStore            ManagedStore
 	OpenCodeAuth            func() ocapi.Auth

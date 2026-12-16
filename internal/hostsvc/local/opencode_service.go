@@ -26,6 +26,11 @@ func isService(inst *ocruntime.Instance) bool {
 	return inst != nil && inst.Kind == ocruntime.KindService
 }
 
+// OpenCodeUsesSharedService reports the currently tracked runtime without probing it.
+func (h *Host) OpenCodeUsesSharedService() bool {
+	return isService(h.currentInstance(h.machineRoot()))
+}
+
 // useService routes the v2 machine to OpenCode's own background service
 // when one is registered, instead of launching a second server on the
 // same database (two servers migrating one database lock each other out).

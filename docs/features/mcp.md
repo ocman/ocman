@@ -444,7 +444,7 @@ behind an explicit user confirmation in the conversation.
 
 ## Routines
 
-Ocman installs the `ocman-routines` skill globally for OpenCode. The
+See [Bundled skills](#bundled-skills) for `ocman-routines` discovery. The
 action-based `routines` tool supports listing, reading, creating, patching in
 place (only the fields passed change), replacing, running, soft-deleting, and viewing run history. Its `help` action is the
 authoritative contract for agents.
@@ -723,3 +723,8 @@ skill discovery:
 
 The catalog lives in `internal/mcpskills/skills/`. Repository-only agent
 guidance belongs in `.agents/` and isn't shipped to these runtimes.
+
+If a migrated connection uses OpenCode's shared background service, Ocman
+doesn't write to or restart that service. If the skills aren't already
+available, copy the five skill directories from the catalog into `skills/`
+under the service's active OpenCode config directory on the owning machine.

@@ -157,6 +157,9 @@ func connectionLifecycle(factory connectionFactory, router *platformconnections.
 				// must not present one as checked.
 				result.Checks = append(result.Checks, hostsvc.ConnectionCheckItem{Label: "Native account", OK: inspection.Ready, Detail: inspection.Message})
 			}
+			if p, ok := adapters[c.ID].(*openCodeConnection); ok && p.host.OpenCodeUsesSharedService() {
+				result.Instructions += " Ocman cannot verify the shared OpenCode service's skill directory. To use the bundled MCP skills, add them to the shared service's active OpenCode config under skills/."
+			}
 			return result, nil
 		},
 		Recheck: func(c platformconnections.Connection) {

@@ -174,6 +174,11 @@ func (h *Host) restartLocked(ctx context.Context, repoRoot string) (*hostsvc.Ens
 }
 
 func (h *Host) launchAndTrack(ctx context.Context, repoRoot string) (*hostsvc.EnsureRuntimeResult, error) {
+	if prepare := h.deps.PrepareOpenCodeLaunch; prepare != nil {
+		if err := prepare(); err != nil {
+			return nil, err
+		}
+	}
 	port, err := ocruntime.AllocateLoopbackPort()
 	if err != nil {
 		return nil, err
