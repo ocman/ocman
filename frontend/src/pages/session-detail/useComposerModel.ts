@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { AgentInfo, Message, Part } from '../../lib/api';
 import type { SessionMetadata } from '../../lib/sessionReducer';
 import { getProjectModel, saveProjectModel } from '../../lib/projectModel';
-import { clearSessionModel, getSessionModel, saveSessionModel } from '../../lib/sessionModel';
+import { getSessionModel, saveSessionModel, scopeSessionModel } from '../../lib/sessionModel';
 import { agentModelRef, deriveActiveModelAndAgent, formatModelRef } from '../../lib/sessionStatus';
 import { computeTurnStats, latestTurnModel, messageModelRef } from '../../lib/turnStats';
 import { startModels } from './startHandoffs';
@@ -62,7 +62,7 @@ export function useComposerModel({
   // A new session seeds the project's configured default, then the
   // last pick in this project, then the session's default model.
   const { activeAgent } = deriveActiveModelAndAgent(messages, session);
-  const sessionModel = id ? getSessionModel(id) : '';
+  const sessionModel = id ? getSessionModel(id, session?.id === id ? session?.platform : undefined) : '';
   // New-conversation and project picks may name their platform; this
   // session takes only its own platform's (prefix stripped).
   const ownModel = (ref: string | undefined) => formatModelRef(undefined, modelRefForSession(ref || '', modelKind, session?.platform));
@@ -93,15 +93,18 @@ export function useComposerModel({
     else if (platform && seedRef.current.platform !== platform) {
       // The conversation moved platforms under the same id; the old selection belongs to the old platform.
       const adopted = adoptedRef.current.id === id && adoptedRef.current.platform === platform;
-      const fresh = !seedRef.current.platform;
+      const previous = seedRef.current.platform;
+      const fresh = !previous;
       seedRef.current = { id, platform, seeded: adopted || (fresh && seedRef.current.seeded) };
       adoptedRef.current = {};
       if (!adopted && !fresh) {
-        if (id) { clearSessionModel(id); startModels.delete(id); }
+        // Another tab may have adopted a destination pick; keep it, and only retire the old platform's.
+        if (id && previous) { scopeSessionModel(id, previous); startModels.delete(id); }
+        const saved = id ? formatModelRef(undefined, modelRefForSession(getSessionModel(id, platform), modelKind, platform)) : '';
         setSelectedAgent('');
         setSelectedReasoning('');
-        setSelectedModel(derivedModel);
-        seedRef.current.seeded = !!derivedModel;
+        setSelectedModel(saved || derivedModel);
+        seedRef.current.seeded = !!(saved || derivedModel);
       }
     }
     if (!id || seedRef.current.seeded) return;
@@ -112,18 +115,18 @@ export function useComposerModel({
     if (session?.id !== id) return;
     if (!activeModel) return;
     setSelectedModel(activeModel);
-    if (startModels.has(id)) saveSessionModel(id, activeModel);
+    if (startModels.has(id)) saveSessionModel(id, activeModel, platform);
     startModels.delete(id);
     seedRef.current.seeded = true;
-  }, [activeModel, derivedModel, id, platform, session?.id, setSelectedModel, setSelectedAgent, setSelectedReasoning]);
+  }, [activeModel, derivedModel, id, modelKind, platform, session?.id, setSelectedModel, setSelectedAgent, setSelectedReasoning]);
 
   const composerModels = Array.from(new Set([activeModel, session?.defaultModel, ...modelOptions].map((model) => formatModelRef(undefined, model)).filter(Boolean)));
 
   const directory = session?.directory;
-  const handleModelChange = (model: string) => {
+  const selectModel = (model: string, on = platform) => {
     seedRef.current = { ...seedRef.current, id, seeded: true };
     if (id) {
-      saveSessionModel(id, model);
+      saveSessionModel(id, model, on);
       startModels.delete(id);
     }
     setSelectedModel(model);
@@ -141,7 +144,7 @@ export function useComposerModel({
     const agentModel = agentModelRef(agents.find((a) => a.name === agent));
     if (agentModel) {
       if (id) {
-        saveSessionModel(id, agentModel);
+        saveSessionModel(id, agentModel, platform);
         startModels.delete(id);
       }
       setSelectedModel(agentModel);
@@ -152,9 +155,9 @@ export function useComposerModel({
   const adoptPlatform = (next: string, model: string, reasoning: string) => {
     adoptedRef.current = { id, platform: next };
     setSelectedAgent('');
-    handleModelChange(model);
+    selectModel(model, next);
     setSelectedReasoning(reasoning);
   };
 
-  return { activeAgent, activeModel, composerModels, handleModelChange, handleAgentChange, adoptPlatform };
+  return { activeAgent, activeModel, composerModels, handleModelChange: (model: string) => selectModel(model), handleAgentChange, adoptPlatform };
 }

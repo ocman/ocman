@@ -28,7 +28,7 @@ func (m *Module) prepareBrief(ctx context.Context, from platforms.Platform, a Se
 	// pages must already be readable before we mutate the source.
 	tail := min(total-a.Start, len(d.Messages))
 	start := total - tail
-	visibleTail := 0
+	var prepared platforms.SessionDetail
 	var items []historyItem
 	size, offset, limit := 0, 0, historyWindow
 	for {
@@ -42,9 +42,8 @@ func (m *Module) prepareBrief(ctx context.Context, from platforms.Platform, a Se
 			if len(d.Messages) < tail {
 				return nil, platforms.ErrHistoryUnavailable
 			}
-			active := *d
-			active.Messages = d.Messages[len(d.Messages)-tail:]
-			visibleTail = len(historyItems(&active))
+			prepared = *d
+			prepared.Messages = d.Messages[len(d.Messages)-tail:]
 		}
 		page := historyItems(d)
 		for _, item := range page {
@@ -82,11 +81,17 @@ func (m *Module) prepareBrief(ctx context.Context, from platforms.Platform, a Se
 		active := *latest
 		n := min(len(active.Messages), max(0, active.TotalMessages-start))
 		active.Messages = active.Messages[len(active.Messages)-n:]
-		markDelivery(&active, a, active.TotalMessages-n == a.Start)
-		if active.TotalMessages-n > start {
+		refreshStart := active.TotalMessages - n
+		markDelivery(&active, a, refreshStart == a.Start)
+		// Positions include hidden messages. Filter only after identifying
+		// the exact suffix replaced by the refreshed page.
+		replaced := prepared
+		replaced.Messages = prepared.Messages[min(tail, max(0, refreshStart-start)):]
+		keep := len(items) - len(historyItems(&replaced))
+		if refreshStart > total {
 			notes = append(notes, "Earlier messages omitted while stopping the previous turn.")
 		}
-		return renderBrief(append(items[:len(items)-visibleTail], historyItems(&active)...), budget, notes)
+		return renderBrief(append(items[:keep:keep], historyItems(&active)...), budget, notes)
 	}, nil
 }
 

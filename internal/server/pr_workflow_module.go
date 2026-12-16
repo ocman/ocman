@@ -75,7 +75,9 @@ func (s *Server) RemotePullRequestOperation(ctx context.Context, platform string
 // prConversation names the storage key of a local snapshot read: the public
 // root on its active platform once the conversation has switched.
 func (s *Server) prConversation(ctx context.Context, platform, id string) (string, string, error) {
-	a, err := s.handoffModule().Active(ctx, id)
+	// A passive snapshot reads committed state, like the link query after it,
+	// and never waits for a switch holding the writer.
+	a, err := s.handoffModule().ActiveCommitted(ctx, id)
 	if err != nil || a.Root == "" {
 		return platform, id, err
 	}

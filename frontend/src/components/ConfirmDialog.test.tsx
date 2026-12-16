@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { ConfirmProvider } from './ConfirmDialog';
 import { useConfirm, type ConfirmOptions } from '../lib/useConfirm';
 import { Drawer } from './Drawer';
@@ -59,4 +59,32 @@ it('settles an unanswered confirmation as cancelled when its signal aborts', asy
   controller.abort();
   await waitFor(() => expect(results).toEqual([false]));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+function Pair({ signal, results }: { signal: AbortSignal; results: string[] }) {
+  const confirm = useConfirm();
+  return <>
+    <button onClick={() => void confirm({ title: 'First?', confirmLabel: 'Go' }).then(ok => results.push(`first:${ok}`))}>First</button>
+    <button onClick={() => void confirm({ title: 'Late?', confirmLabel: 'Go', signal }).then(ok => results.push(`late:${ok}`))}>Late</button>
+  </>;
+}
+
+it('keeps the open confirmation when an already cancelled one is requested', async () => {
+  const results: string[] = [];
+  const controller = new AbortController();
+  controller.abort();
+  render(<ConfirmProvider><Pair signal={controller.signal} results={results} /></ConfirmProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'First' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Late' }));
+  await waitFor(() => expect(results).toEqual(['late:false']));
+  expect(screen.getByRole('dialog', { name: 'First?' })).toBeInTheDocument();
+});
+
+it('removes the abort listener once a confirmation settles', async () => {
+  const controller = new AbortController();
+  const remove = vi.spyOn(controller.signal, 'removeEventListener');
+  const results = mount({ title: 'Switch?', confirmLabel: 'Switch', signal: controller.signal });
+  fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
+  await waitFor(() => expect(results).toEqual([true]));
+  expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
 });

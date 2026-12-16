@@ -3,12 +3,11 @@ package prworkflow
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/state"
@@ -23,20 +22,23 @@ var Schema = state.ModuleSchema{Module: "pr-workflow", Tables: []string{"session
 }}}
 
 type Link struct {
-	Platform     string       `json:"platform"`
-	SessionID    string       `json:"sessionId"`
-	Directory    string       `json:"directory"`
-	RemoteID     string       `json:"remoteId"`
-	Remote       forge.Remote `json:"remote"`
-	Number       int          `json:"number"`
-	PR           forge.PR     `json:"pr"`
-	Watching     bool         `json:"watching"`
-	Snapshot     *Snapshot    `json:"-"`
-	Pending      string       `json:"-"`
-	Failures     int          `json:"-"`
-	NextAt       int64        `json:"-"`
-	CommentWakes int          `json:"-"`
-	LastError    string       `json:"lastError,omitempty"`
+	Platform  string       `json:"platform"`
+	SessionID string       `json:"sessionId"`
+	Directory string       `json:"directory"`
+	RemoteID  string       `json:"remoteId"`
+	Remote    forge.Remote `json:"remote"`
+	Number    int          `json:"number"`
+	PR        forge.PR     `json:"pr"`
+	Watching  bool         `json:"watching"`
+	Snapshot  *Snapshot    `json:"-"`
+	Pending   string       `json:"-"`
+	// Notice identifies the pending occurrence. It moves with the row on a
+	// switch and keys its delivery receipt, so equal text never aliases.
+	Notice       string `json:"-"`
+	Failures     int    `json:"-"`
+	NextAt       int64  `json:"-"`
+	CommentWakes int    `json:"-"`
+	LastError    string `json:"lastError,omitempty"`
 	// MetadataUnavailable describes only the current list lookup, not the saved watch.
 	MetadataUnavailable bool `json:"metadataUnavailable,omitempty"`
 	// BackgroundTask is derived on read using the same lifecycle as BackgroundCounts.
@@ -48,6 +50,7 @@ type persisted struct {
 	Link
 	Snapshot     *Snapshot
 	Pending      string
+	Notice       string `json:",omitempty"`
 	Failures     int
 	NextAt       int64
 	CommentWakes int
@@ -79,11 +82,37 @@ func (m *Module) save(ctx context.Context, l Link, query string) error {
 	if m.d.DB == nil {
 		return sql.ErrConnDone
 	}
-	b, err := json.Marshal(persisted{l, l.Snapshot, l.Pending, l.Failures, l.NextAt, l.CommentWakes})
+	if l.Pending == "" {
+		l.Notice = ""
+	}
+	b, err := json.Marshal(persisted{l, l.Snapshot, l.Pending, l.Notice, l.Failures, l.NextAt, l.CommentWakes})
 	if err != nil {
 		return err
 	}
-	result, err := m.d.DB.SQL().ExecContext(ctx, query, l.Platform, l.SessionID, l.Remote.Host, l.Remote.Repo, l.Number, string(b))
+	err = m.retiringNotice(ctx, l, l.Notice, func(tx *sql.Tx) (sql.Result, error) {
+		return tx.ExecContext(ctx, query, l.Platform, l.SessionID, l.Remote.Host, l.Remote.Repo, l.Number, string(b))
+	})
+	if err == nil && m.d.Changed != nil {
+		m.d.Changed(l.Platform, l.SessionID)
+	}
+	return err
+}
+
+// retiringNotice runs write in one transaction with retiring the delivery
+// receipt of the row's stored notice when write replaces or discards it. A
+// write that changes no row keeps the receipt: the row moved with its notice.
+func (m *Module) retiringNotice(ctx context.Context, l Link, keep string, write func(*sql.Tx) (sql.Result, error)) error {
+	tx, err := m.d.DB.SQL().BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var stored string
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(json_extract(payload, '$.Notice'), '') FROM session_pull_request WHERE platform=? AND session_id=? AND host=? AND repo=? AND number=?`, l.Platform, l.SessionID, l.Remote.Host, l.Remote.Repo, l.Number).Scan(&stored)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	result, err := write(tx)
 	if err != nil {
 		return err
 	}
@@ -92,10 +121,12 @@ func (m *Module) save(ctx context.Context, l Link, query string) error {
 	} else if n == 0 {
 		return errLinkGone
 	}
-	if m.d.Changed != nil {
-		m.d.Changed(l.Platform, l.SessionID)
+	if stored != "" && stored != keep {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM pr_workflow_import WHERE receipt=?`, noticeReceipt(stored)); err != nil {
+			return err
+		}
 	}
-	return nil
+	return tx.Commit()
 }
 
 func (m *Module) links(ctx context.Context, platform, id string) ([]Link, error) {
@@ -146,7 +177,7 @@ func (m *Module) queryLinksOn(ctx context.Context, db *sql.DB, where string, arg
 			return nil, err
 		}
 		l := p.Link
-		l.Snapshot, l.Pending, l.Failures, l.NextAt, l.CommentWakes = p.Snapshot, p.Pending, p.Failures, p.NextAt, p.CommentWakes
+		l.Snapshot, l.Pending, l.Notice, l.Failures, l.NextAt, l.CommentWakes = p.Snapshot, p.Pending, p.Notice, p.Failures, p.NextAt, p.CommentWakes
 		l.BackgroundTask = l.hasBackgroundTask()
 		result = append(result, l)
 	}
@@ -154,27 +185,25 @@ func (m *Module) queryLinksOn(ctx context.Context, db *sql.DB, where string, arg
 }
 
 func (m *Module) remove(ctx context.Context, l Link) error {
-	result, err := m.d.DB.SQL().ExecContext(ctx, `DELETE FROM session_pull_request WHERE platform=? AND session_id=? AND host=? AND repo=? AND number=?`, l.Platform, l.SessionID, l.Remote.Host, l.Remote.Repo, l.Number)
-	if err != nil {
-		return err
-	}
-	// A platform switch can move the row after it was read; nothing was removed.
-	if n, err := result.RowsAffected(); err != nil {
-		return err
-	} else if n == 0 {
-		return errLinkGone
-	}
-	if m.d.Changed != nil {
+	err := m.retiringNotice(ctx, l, "", func(tx *sql.Tx) (sql.Result, error) {
+		return tx.ExecContext(ctx, `DELETE FROM session_pull_request WHERE platform=? AND session_id=? AND host=? AND repo=? AND number=?`, l.Platform, l.SessionID, l.Remote.Host, l.Remote.Repo, l.Number)
+	})
+	if err == nil && m.d.Changed != nil {
 		m.d.Changed(l.Platform, l.SessionID)
 	}
-	return nil
+	return err
 }
 
 // noticeReceipt shares the import receipt table; the prefix keeps the two
 // receipt kinds apart.
-func noticeReceipt(l Link) string {
-	hash := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%s\x00%d\x00%s", l.SessionID, l.Remote.Host, l.Remote.Repo, l.Number, l.Pending)))
-	return "notice:" + hex.EncodeToString(hash[:])
+func noticeReceipt(notice string) string {
+	return "notice:" + notice
+}
+
+func newNotice() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 func (m *Module) hasReceipt(ctx context.Context, receipt string) (bool, error) {
@@ -191,10 +220,5 @@ func (m *Module) hasReceipt(ctx context.Context, receipt string) (bool, error) {
 
 func (m *Module) addReceipt(ctx context.Context, receipt string) error {
 	_, err := m.d.DB.SQL().ExecContext(ctx, `INSERT INTO pr_workflow_import VALUES(?) ON CONFLICT DO NOTHING`, receipt)
-	return err
-}
-
-func (m *Module) removeReceipt(ctx context.Context, receipt string) error {
-	_, err := m.d.DB.SQL().ExecContext(ctx, `DELETE FROM pr_workflow_import WHERE receipt=?`, receipt)
 	return err
 }

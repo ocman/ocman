@@ -27,6 +27,8 @@ type Attachments = { images: AttachedImage[]; files: AttachedFileRef[] };
 type Retry = { platform: string; error: string; attachments: Attachments };
 // Module scope outlives the platform-keyed page boundaries; keyed by conversation.
 const retries = new Map<string, Retry>();
+// Counts composer mounts per conversation; a submission's recovery belongs to the mount that sent it.
+const mounts = new Map<string, number>();
 
 class SwitchCancelled extends Error {
   constructor() { super('Platform switch cancelled'); }
@@ -58,10 +60,11 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
   const unmounted = useRef<AbortController | null>(null);
   useEffect(() => {
     mounted.current = true;
+    mounts.set(sessionId, (mounts.get(sessionId) ?? 0) + 1);
     const controller = new AbortController();
     unmounted.current = controller;
     return () => { mounted.current = false; controller.abort(); };
-  }, []);
+  }, [sessionId]);
 
   function pick(model: string, next?: string) {
     if (sending) return;
@@ -98,6 +101,7 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
     setError('');
     if (!next) return composer.onSend?.(text, images, queue, files);
     setSending(true);
+    const generation = mounts.get(sessionId);
     try {
       const { sendWithSwitch } = await import('./platformSwitchSend');
       let confirm: string | undefined;
@@ -123,7 +127,9 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
       const switched = typeof raw === 'string' && raw ? raw : '';
       // Adopting the platform remounts this composer, and a conversation left
       // mid-send is reopened later: either way the next mount takes the retry.
-      if (switched || !mounted.current) retries.set(sessionId, { platform: switched || platform, error: message, attachments: attachments.current });
+      // A composer reopened since this send holds a newer draft and must not inherit it.
+      const owned = mounted.current || mounts.get(sessionId) === generation;
+      if (owned && (switched || !mounted.current)) retries.set(sessionId, { platform: switched || platform, error: message, attachments: attachments.current });
       if (switched) adopt(next, switched);
       if (message) setError(message);
       throw reason;
@@ -135,8 +141,9 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
   return <>
     {error && <InlineAlert>{error}</InlineAlert>}
     {target && <InlineAlert compact tone="warning" retryLabel="Keep current platform" retrying={sending} onRetry={() => setTarget(null)}>
-      {sending ? `Switching to ${nameOf(target.platform)}…` : composer.isRunning && !handoff?.interruptRestart
-        ? `Sending queues a switch to ${nameOf(target.platform)} after this turn.` : `Sending switches this conversation to ${nameOf(target.platform)}.`}
+      {sending ? `Switching to ${nameOf(target.platform)}…` : !composer.isRunning || handoff?.interruptRestart
+        ? `Sending switches this conversation to ${nameOf(target.platform)}.` : handoff?.queueSwitch
+          ? `Sending queues a switch to ${nameOf(target.platform)} after this turn.` : `Wait for this turn to finish to switch to ${nameOf(target.platform)}.`}
     </InlineAlert>}
     <Composer {...composer} platform={platform} onSend={send} queueUnavailable={target && !handoff?.queueSwitch ? 'This platform cannot queue a switch.' : composer.queueUnavailable}
       initialAttachments={retry?.attachments ?? composer.initialAttachments}

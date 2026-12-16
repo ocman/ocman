@@ -42,7 +42,13 @@ func (m *Module) watchSessionPreview(ctx context.Context, pluginID, platformID, 
 	if err != nil || !linked || owner != pluginID {
 		return noop
 	}
-	adapter, ok := m.deps.Adapter(ctx, platformID, sessionID)
+	// Ownership and cancellation stay on the public session; the events come
+	// from the execution running it now, which differs after a switch.
+	b, err := m.binding(ctx, platformID, sessionID)
+	if err != nil {
+		return noop
+	}
+	adapter, ok := m.deps.Adapter(ctx, b.Platform, b.Session)
 	if !ok || !adapter.Capabilities().Events {
 		return noop
 	}
@@ -75,7 +81,7 @@ func (m *Module) watchSessionPreview(ctx context.Context, pluginID, platformID, 
 			m.mu.Unlock()
 		}()
 		module.RunWithRecover("plugin-session-preview", func() {
-			m.streamSessionPreview(previewCtx, adapter, key, pluginID, previous, sync.OnceFunc(func() { close(ready) }))
+			m.streamSessionPreview(previewCtx, adapter, key, b.Session, pluginID, previous, sync.OnceFunc(func() { close(ready) }))
 		})
 	}) {
 		delete(m.sessionPreviews, key)
@@ -93,12 +99,20 @@ func (m *Module) watchSessionPreview(ctx context.Context, pluginID, platformID, 
 	return cancel
 }
 
-func (m *Module) streamSessionPreview(ctx context.Context, adapter platforms.Platform, key sessionPreviewKey, pluginID string, previous map[string]struct{}, ready func()) {
+func (m *Module) streamSessionPreview(ctx context.Context, adapter platforms.Platform, key sessionPreviewKey, active, pluginID string, previous map[string]struct{}, ready func()) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
-	wireID, err := pluginSessionReference(ctx, adapter, key.session)
+	// Turn keys follow the active execution, as completion receipts do; the
+	// plugin keeps seeing the public session.
+	turnPrefix, err := pluginSessionReference(ctx, adapter, active)
 	if err != nil {
 		return
+	}
+	wireID := turnPrefix
+	if active != key.session {
+		if wireID, err = m.pluginWireSession(ctx, key.platform, key.session); err != nil {
+			return
+		}
 	}
 	// One latest snapshot, regardless of provider speed or callback latency.
 	updates := make(chan previewUpdate, 1)
@@ -107,10 +121,10 @@ func (m *Module) streamSessionPreview(ctx context.Context, adapter platforms.Pla
 		defer close(closed)
 		module.RunWithRecover("plugin-session-preview-source", func() {
 			writer := &sessionPreviewWriter{projection: v1map.AssistantPreview{
-				SessionID: key.session, PreviousMessages: previous, MaxBytes: plugins.SessionMaxPartialBytes,
+				SessionID: active, PreviousMessages: previous, MaxBytes: plugins.SessionMaxPartialBytes,
 			}, updates: updates}
 			opened := false
-			err := adapter.ProxyEvents(ctx, key.session, &httpx.SSEFrameWriter{Dst: writer}, func() {
+			err := adapter.ProxyEvents(ctx, active, &httpx.SSEFrameWriter{Dst: writer}, func() {
 				opened = true
 				ready()
 			})
@@ -136,7 +150,7 @@ func (m *Module) streamSessionPreview(ctx context.Context, adapter platforms.Pla
 		}
 		select {
 		case update := <-updates:
-			turnKey := wireID + ":" + update.message
+			turnKey := turnPrefix + ":" + update.message
 			if recorded, err := m.plugins.HasPluginSessionCompletion(ctx, pluginID, turnKey); err != nil || recorded {
 				return
 			}

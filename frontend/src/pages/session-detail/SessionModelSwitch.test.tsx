@@ -268,3 +268,26 @@ it('clears a committed switch error when an ordinary retry begins', async () => 
   await waitFor(() => expect(onSend).toHaveBeenCalled());
   expect(screen.queryByText('Delivery failed')).not.toBeInTheDocument();
 });
+
+it('does not hand an old submission\'s image to a composer reopened before it failed', async () => {
+  const { choose, send } = setup();
+  await choose();
+  pastePNG();
+  await screen.findByRole('button', { name: 'Remove image attachment 1' });
+  let respond!: (response: Response) => void;
+  fetchMock.mockReturnValueOnce(new Promise<Response>(resolve => { respond = resolve; }));
+  send('carry on');
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
+  await screen.findByText('Session list');
+  cleanup();
+  mountOn('first');
+  await screen.findByRole('textbox');
+  await act(async () => { respond(new Response('Queue unavailable', { status: 422 })); });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  cleanup();
+  mountOn('first');
+  await screen.findByRole('textbox');
+  expect(screen.queryByRole('button', { name: 'Remove image attachment 1' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Queue unavailable')).not.toBeInTheDocument();
+});

@@ -159,6 +159,8 @@ func (m *Module) destination(ctx context.Context, to platforms.Platform, target,
 	return next, -1, nil
 }
 
+var errRunningJob = refuse("Wait for the running job to finish before switching platforms.")
+
 // survey reads the previous execution and lists its work. When the request
 // does not confirm exactly that work it answers with a fresh confirmation.
 // ok is false when the response has been written.
@@ -176,6 +178,10 @@ func (m *Module) survey(ctx context.Context, w http.ResponseWriter, from, to pla
 		return nil, nil, false
 	}
 	inv, err := m.inventory(ctx, from, to, req.Source, req.Target, req.ID, d)
+	if req.QueueID != "" && errors.Is(err, errRunningJob) {
+		w.WriteHeader(http.StatusTooEarly)
+		return nil, nil, false
+	}
 	if err != nil {
 		writeSwitchError(w, err)
 		return nil, nil, false

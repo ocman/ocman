@@ -11,6 +11,24 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 )
 
+func TestBriefWindowAdvances(t *testing.T) {
+	source := &historyFake{}
+	for i := range historyWindow {
+		source.texts = append(source.texts, fmt.Sprintf("task %03d", i))
+	}
+	before, _ := source.Session(t.Context(), switchRoot, historyWindow, 0)
+	refresh, err := (&Module{}).prepareBrief(t.Context(), source, Segment{Binding: switchRoot}, before, -1, platforms.TextHandoff(false, 64000), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source.texts = append(source.texts, "task 100")
+	after, _ := source.Session(t.Context(), switchRoot, historyWindow, 0)
+	got := refresh(after)
+	if strings.Count(got, "task ") != 101 || !strings.Contains(got, "task 000") || strings.Contains(got, "omitted") {
+		t.Fatalf("retained %d tasks", strings.Count(got, "task "))
+	}
+}
+
 func TestHistoryAcrossPages(t *testing.T) {
 	source := &historyFake{}
 	for i := range 405 {

@@ -26,3 +26,13 @@ it('applies a destination model and its effort picked in one tick', () => {
   expect(seen.props!.selectedModel).toBe('provider/destination');
   expect(seen.props!.selectedReasoning).toBe('high');
 });
+
+it('asks to wait for the turn when the platform cannot queue a switch', () => {
+  const { getByText, queryByText } = render(<ConfirmProvider><MemoryRouter>
+    <SessionModelComposer sessionId="ocm_wait" platform="first" directory="/repo" owner="local"
+      composer={{ sessionId: 'ocm_wait', isRunning: true, selectedModel: 'p/source' }} />
+  </MemoryRouter></ConfirmProvider>);
+  act(() => { seen.props!.sessionPicker!.select('provider/destination', 'second'); });
+  expect(getByText('Wait for this turn to finish to switch to second.')).toBeInTheDocument();
+  expect(queryByText(/Sending queues/)).not.toBeInTheDocument();
+});

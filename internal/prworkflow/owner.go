@@ -130,7 +130,7 @@ func (m *Module) migrate(ctx context.Context, t Target, owner platforms.PullRequ
 		return err
 	}
 	for _, l := range links {
-		body, err := json.Marshal(persisted{l, l.Snapshot, l.Pending, l.Failures, l.NextAt, l.CommentWakes})
+		body, err := json.Marshal(persisted{l, l.Snapshot, l.Pending, l.Notice, l.Failures, l.NextAt, l.CommentWakes})
 		if err != nil {
 			return err
 		}
@@ -222,7 +222,7 @@ func (m *Module) importLink(w http.ResponseWriter, r *http.Request, t Target, bo
 		return
 	}
 	p.Platform, p.SessionID, p.Directory, p.RemoteID = t.Platform, t.SessionID, t.Directory, t.RemoteID
-	p.Link.Snapshot, p.Link.Pending, p.Link.Failures, p.Link.NextAt, p.Link.CommentWakes = p.Snapshot, p.Pending, p.Failures, p.NextAt, p.CommentWakes
+	p.Link.Snapshot, p.Link.Pending, p.Link.Notice, p.Link.Failures, p.Link.NextAt, p.Link.CommentWakes = p.Snapshot, p.Pending, p.Notice, p.Failures, p.NextAt, p.CommentWakes
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.d.DB == nil {

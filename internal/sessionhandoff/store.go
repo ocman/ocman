@@ -115,11 +115,24 @@ func (m *Module) Lock(id string) (func(), bool) {
 }
 
 func (m *Module) Active(ctx context.Context, id string) (Segment, error) {
-	var a Segment
 	if m.Store == nil {
-		return a, nil
+		return Segment{}, nil
 	}
-	err := m.Store.SQL().QueryRowContext(ctx, `SELECT root,binding,platform,seq,start_count,pending,delivered_hash,confirmed FROM session_segment WHERE root=(SELECT root FROM session_segment WHERE binding=? LIMIT 1) AND end_count IS NULL`, id).Scan(&a.Root, &a.Binding, &a.Platform, &a.Seq, &a.Start, &a.Pending, &a.Digest, &a.Confirmed)
+	return active(ctx, m.Store.SQL(), id)
+}
+
+// ActiveCommitted reads the active segment from the committed reader pool, for
+// passive reads that must not wait on a switch holding the writer.
+func (m *Module) ActiveCommitted(ctx context.Context, id string) (Segment, error) {
+	if m.Store == nil {
+		return Segment{}, nil
+	}
+	return active(ctx, m.Store.ReadOnlySQL(), id)
+}
+
+func active(ctx context.Context, q *sql.DB, id string) (Segment, error) {
+	var a Segment
+	err := q.QueryRowContext(ctx, `SELECT root,binding,platform,seq,start_count,pending,delivered_hash,confirmed FROM session_segment WHERE root=(SELECT root FROM session_segment WHERE binding=? LIMIT 1) AND end_count IS NULL`, id).Scan(&a.Root, &a.Binding, &a.Platform, &a.Seq, &a.Start, &a.Pending, &a.Digest, &a.Confirmed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, nil
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
 
@@ -26,7 +27,7 @@ func (q *retryQueue) CancelNativeQueued(ctx context.Context, r platforms.CancelN
 }
 
 func TestSwitchRetryNativeFIFO(t *testing.T) {
-	for _, remove := range []bool{false, true} {
+	for _, scenario := range []string{"reuse", "remove", "reorder"} {
 		f := newSwitchFixture(t, platforms.Capabilities{})
 		f.source.status, f.source.childBusy, f.source.tasks, f.source.native, f.source.permissions = db.StatusDone, false, nil, nil, nil
 		q := &retryQueue{heldFake: &heldFake{workFake: f.source, held: []platforms.NativeQueuedMessage{{ID: "a", Text: "first"}, {ID: "b", Text: "second"}}}}
@@ -47,14 +48,23 @@ func TestSwitchRetryNativeFIFO(t *testing.T) {
 				t.Errorf("try %d: %s", i, w.Body.String())
 				break
 			}
-			if remove && i == 0 {
+			if scenario != "reuse" && i == 0 {
 				rows, _ := f.store.ListQueuedMessages(t.Context(), "codex", switchRoot)
 				if _, err := f.store.DeleteQueuedMessage(t.Context(), rows[1].ID); err != nil {
 					t.Fatal(err)
 				}
+				if scenario == "reorder" {
+					if ok, err := f.store.MoveQueuedMessage(t.Context(), rows[2].ID, -1); err != nil || !ok {
+						t.Fatal(ok, err)
+					}
+				}
 			}
 		}
-		if got := f.queued(t, "future", switchDest); !slices.Equal(got, []string{"first", "second", "then deploy"}) {
+		want := []string{"first", "second", "then deploy"}
+		if scenario == "reorder" {
+			want = []string{"second", "then deploy", "first"}
+		}
+		if got := f.queued(t, "future", switchDest); !slices.Equal(got, want) {
 			t.Errorf("queue %v", got)
 		}
 	}
@@ -92,6 +102,20 @@ func TestUnstoppableJobPreflight(t *testing.T) {
 	w := switchOn(f.m, t.Context(), "codex", switchRoot, "future", "")
 	if w.Code != http.StatusConflict || json.Valid(w.Body.Bytes()) {
 		t.Fatal(w.Body.String())
+	}
+}
+
+func TestQueuedSwitchWaitsForJob(t *testing.T) {
+	f := newSwitchFixture(t, platforms.Capabilities{})
+	f.source.status, f.source.childBusy, f.source.tasks, f.source.permissions = db.StatusDone, false, nil, nil
+	f.source.native = []platforms.NativeWork{{ID: "job:image", Kind: "job"}}
+	if _, err := f.store.SQL().Exec(`UPDATE queued_message SET switch_to='future' WHERE id='q1'`); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	f.m.SwitchForSend(w, httptest.NewRequest(http.MethodPost, "/", nil), SwitchRequest{Source: "codex", ID: switchRoot, Target: "future", QueueID: "q1"})
+	if w.Code != http.StatusTooEarly {
+		t.Fatalf("expected deferral, got %d: %s", w.Code, w.Body.String())
 	}
 }
 

@@ -25,6 +25,7 @@ func TestSessionPreviewAndDurableCompletion(t *testing.T) {
 	}{
 		{"opted in", plugins.StreamingSessionCapability, true, false},
 		{"finishes between preview ticks", plugins.StreamingSessionCapability, true, true},
+		{"after switch", plugins.StreamingSessionCapability, true, true},
 		{"capable but not opted in", plugins.StreamingSessionCapability, false, false},
 		{"legacy", plugins.FollowupSessionCapability, true, false},
 	} {
@@ -68,6 +69,13 @@ func TestSessionPreviewAndDurableCompletion(t *testing.T) {
 				}
 			}}}
 			deps := Deps{Store: store, Adapter: func(context.Context, string, string) (platforms.Platform, bool) { return p, true }}
+			active := session
+			if tc.name == "after switch" {
+				active = "session-b"
+				deps.Binding = func(context.Context, string, string) (SessionBinding, error) {
+					return SessionBinding{PublicPlatform: platform, PublicSession: session, Platform: "next", Session: active}, nil
+				}
+			}
 			m := NewModule(deps)
 			m.Bind(ctx)
 			defer func() { cancel(); m.workers.Close() }()
@@ -110,12 +118,15 @@ func TestSessionPreviewAndDurableCompletion(t *testing.T) {
 			if tc.burst {
 				stop := m.watchSessionPreview(ctx, owner, platform, session, nil, true)
 				defer stop()
-				<-opened
-				frames <- `data: {"type":"message.updated","properties":{"info":{"id":"answer","sessionID":"session-a","role":"assistant"}}}` + "\n\n" +
+				if id := receivePreview(t, ctx, opened); id != active {
+					t.Fatalf("wrong execution: %s", id)
+				}
+				batch := `data: {"type":"message.updated","properties":{"info":{"id":"answer","sessionID":"session-a","role":"assistant"}}}` + "\n\n" +
 					`data: {"type":"message.part.updated","properties":{"part":{"id":"visible","messageID":"answer","sessionID":"session-a","type":"text","text":"Hello"}}}` + "\n\n" +
 					`data: {"type":"session.idle","properties":{"sessionID":"session-a"}}` + "\n\n"
+				frames <- strings.ReplaceAll(batch, session, active)
 				p := receivePreview(t, ctx, partials)
-				if p.Text != "Hello" {
+				if p.Text != "Hello" || p.SessionID != session || p.TurnID == "" {
 					t.Fatalf("wrong preview: %+v", p)
 				}
 				turnID = p.TurnID

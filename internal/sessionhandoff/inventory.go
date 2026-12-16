@@ -301,7 +301,7 @@ func (m *Module) inventory(ctx context.Context, from, to platforms.Platform, rou
 		}
 		for _, item := range work {
 			if item.Kind == "job" {
-				return nil, refuse("Wait for the running job to finish before switching platforms.")
+				return nil, errRunningJob
 			}
 			workID := item.ID
 			inv.add(workItem{SwitchItem: platforms.SwitchItem{Kind: cmp.Or(item.Kind, "native"), Action: "stop", Description: cmp.Or(item.Description, "Scheduled work")}, phase: 5, key: workID, when: item.When,

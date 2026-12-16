@@ -30,7 +30,13 @@ func nativeStagePosition(ctx context.Context, tx *sql.Tx, m QueuedMessage, after
 		return "", false, err
 	}
 	if after == "" {
-		err = tx.QueryRowContext(ctx, `SELECT id FROM queued_message WHERE platform=? AND session_id=? AND id GLOB 'qn_*' ORDER BY position DESC LIMIT 1`, m.Platform, m.SessionID).Scan(&after)
+		// An explicit local reorder can split the native run. Never insert a
+		// still-native prompt behind an ordinary message in that case.
+		err = tx.QueryRowContext(ctx, `WITH held AS (
+			SELECT id,position FROM queued_message WHERE platform=? AND session_id=?
+		) SELECT id FROM held WHERE id GLOB 'qn_*'
+		AND NOT EXISTS (SELECT 1 FROM held earlier WHERE earlier.position < held.position AND earlier.id NOT GLOB 'qn_*')
+		ORDER BY position DESC LIMIT 1`, m.Platform, m.SessionID).Scan(&after)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return "", false, err
 		}

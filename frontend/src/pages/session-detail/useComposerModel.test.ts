@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInfo, Message, Part } from '../../lib/api';
 import type { SessionMetadata } from '../../lib/sessionReducer';
 import { getProjectModel } from '../../lib/projectModel';
-import { getSessionModel } from '../../lib/sessionModel';
+import { getSessionModel, saveSessionModel } from '../../lib/sessionModel';
 import { useComposerModel, type UseComposerModelOptions } from './useComposerModel';
 import { startModels } from './startHandoffs';
 import { queryClient } from '../../lib/queryClient';
@@ -174,5 +174,17 @@ describe('useComposerModel', () => {
     view.rerender({ ...o, session: { ...session, platform: 'second', defaultModel: 'dest/new' } });
     expect(o.setSelectedModel).not.toHaveBeenCalled();
     expect(o.setSelectedReasoning).not.toHaveBeenCalled();
+  });
+
+  it('keeps a destination model another tab adopted when observing the cutover', () => {
+    const o = opts({ session: { ...session, platform: 'first', defaultModel: 'prov/old' } });
+    const view = renderHook((props: UseComposerModelOptions) => useComposerModel(props), { initialProps: o });
+    act(() => { view.result.current.handleModelChange('prov/mine'); });
+    // The adopting tab stores the destination pick before this tab sees the cutover.
+    saveSessionModel('s1', 'dest/picked', 'second');
+    view.rerender({ ...o, session: { ...session, platform: 'second', defaultModel: 'dest/new' } });
+    expect(o.setSelectedModel).toHaveBeenLastCalledWith('dest/picked');
+    expect(getSessionModel('s1', 'second')).toBe('dest/picked');
+    expect(getSessionModel('s1', 'first')).toBe('prov/mine');
   });
 });

@@ -8,6 +8,7 @@ import (
 
 	"github.com/ocman/ocman/internal/platforms"
 	"testing"
+	"time"
 )
 
 func TestLocalSnapshotReadUsesActiveConversation(t *testing.T) {
@@ -70,16 +71,19 @@ func TestNoticeRekeyedBeforeAcknowledgementIsNotRepeated(t *testing.T) {
 	if err := x.m.put(t.Context(), l); err != nil {
 		t.Fatal(err)
 	}
-	rekeyed := l
-	rekeyed.Platform = "claude"
 	x.m.d.Enqueue = func(ctx context.Context, _ string, req platforms.SendMessageRequest) error {
 		x.sent = append(x.sent, req.Message)
 		if len(x.sent) == 1 {
 			// A platform switch moves the row between delivery and acknowledgement.
+			moved, err := x.m.links(ctx, "opencode", "s1")
+			if err != nil || len(moved) != 1 {
+				t.Fatal(moved, err)
+			}
 			if err := x.m.remove(ctx, l); err != nil {
 				t.Fatal(err)
 			}
-			if err := x.m.put(ctx, rekeyed); err != nil {
+			moved[0].Platform = "claude"
+			if err := x.m.put(ctx, moved[0]); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -93,6 +97,10 @@ func TestNoticeRekeyedBeforeAcknowledgementIsNotRepeated(t *testing.T) {
 	links, err := x.m.links(t.Context(), "claude", "s1")
 	if err != nil || len(links) != 1 || links[0].Pending != "" {
 		t.Fatalf("rekeyed notice not acknowledged: %+v %v", links, err)
+	}
+	var receipts int
+	if err := x.m.d.DB.SQL().QueryRow(`SELECT COUNT(*) FROM pr_workflow_import WHERE receipt LIKE 'notice:%'`).Scan(&receipts); err != nil || receipts != 0 {
+		t.Fatalf("acknowledgement left %d receipts: %v", receipts, err)
 	}
 	links[0].Pending = "CI failed"
 	if err := x.m.put(t.Context(), links[0]); err != nil {
@@ -117,4 +125,94 @@ func TestUnlinkRejectsALinkMovedBeforeDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	x.request(t, "pull-requests", `{"action":"unlink","host":"github.com","repo":"team/repo","number":42}`, http.StatusNoContent)
+}
+
+func TestStaleNoticeReceiptDoesNotSuppressALaterIdenticalNotice(t *testing.T) {
+	x := ownerFixture(t)
+	x.link(t)
+	l := ownerLink(t, x)
+	l.Pending = "CI failed"
+	if err := x.m.put(t.Context(), l); err != nil {
+		t.Fatal(err)
+	}
+	rekeyed := l
+	rekeyed.Platform = "claude"
+	x.m.d.Enqueue = func(ctx context.Context, _ string, req platforms.SendMessageRequest) error {
+		x.sent = append(x.sent, req.Message)
+		if len(x.sent) == 1 {
+			moved, err := x.m.links(ctx, "opencode", "s1")
+			if err != nil || len(moved) != 1 {
+				t.Fatal(moved, err)
+			}
+			if err := x.m.remove(ctx, l); err != nil {
+				t.Fatal(err)
+			}
+			moved[0].Platform = "claude"
+			// The switch copies the row, then the watch is stopped before
+			// the moved notice is acknowledged.
+			moved[0].Pending = ""
+			if err := x.m.put(ctx, moved[0]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return nil
+	}
+	x.m.sweep(t.Context())
+	links, err := x.m.links(t.Context(), "claude", "s1")
+	if err != nil || len(links) != 1 {
+		t.Fatal(links, err)
+	}
+	// A later failure on another commit renders the same text.
+	links[0].Pending, links[0].Notice = "CI failed", ""
+	if err := x.m.put(t.Context(), links[0]); err != nil {
+		t.Fatal(err)
+	}
+	x.m.sweep(t.Context())
+	if len(x.sent) != 2 {
+		t.Fatalf("a distinct identical notice was suppressed: %d", len(x.sent))
+	}
+}
+
+func TestDiscardingANoticeRetiresItsReceipt(t *testing.T) {
+	for _, action := range []string{"unwatch", "unlink"} {
+		t.Run(action, func(t *testing.T) {
+			x := ownerFixture(t)
+			x.link(t)
+			l := ownerLink(t, x)
+			l.Pending, l.Notice = "CI failed", "n1"
+			if err := x.m.put(t.Context(), l); err != nil {
+				t.Fatal(err)
+			}
+			if err := x.m.addReceipt(t.Context(), noticeReceipt("n1")); err != nil {
+				t.Fatal(err)
+			}
+			x.request(t, "pull-requests", `{"action":"`+action+`","host":"github.com","repo":"team/repo","number":42}`, map[string]int{"unwatch": http.StatusOK, "unlink": http.StatusNoContent}[action])
+			if found, err := x.m.hasReceipt(t.Context(), noticeReceipt("n1")); err != nil || found {
+				t.Fatalf("receipt kept=%v err=%v", found, err)
+			}
+		})
+	}
+}
+
+func TestLocalSnapshotReadDoesNotWaitForTheWriter(t *testing.T) {
+	x := ownerFixture(t)
+	x.link(t)
+	tx, err := x.m.d.DB.SQL().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`UPDATE session_pull_request SET payload=payload`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		x.request(t, "pull-requests?sidebar=1&snapshot=true&platform=opencode", "", http.StatusOK)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("snapshot read waited for the writer")
+	}
 }

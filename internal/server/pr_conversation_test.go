@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/prworkflow"
 )
@@ -34,5 +36,30 @@ func TestPRConversationAndExecutionFollowActiveBinding(t *testing.T) {
 	}
 	if got, err := srv.prExecution(t.Context(), prworkflow.Target{Platform: "test", SessionID: plain}); err != nil || got != "" {
 		t.Fatalf("unswitched execution = %q %v", got, err)
+	}
+}
+
+func TestPRConversationDoesNotWaitForTheWriter(t *testing.T) {
+	srv, _ := newSessionsTestServer(t)
+	const root = "ocm_00000000-0000-4000-8000-000000000001"
+	const binding = "ocm_00000000-0000-4000-8000-000000000002"
+	if _, err := srv.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count,pending) VALUES(?,0,?,'old',0,1,''),(?,1,?,'test',0,NULL,'')`, root, root, root, binding); err != nil {
+		t.Fatal(err)
+	}
+	// A switch transaction holds the single writer connection.
+	tx, err := srv.stateDB.SQL().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`UPDATE session_segment SET pending='held' WHERE root=?`, root); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	for _, id := range []string{binding, "ocm_00000000-0000-4000-8000-000000000003"} {
+		if _, _, err := srv.prConversation(ctx, "test", id); err != nil {
+			t.Fatalf("snapshot lookup for %s waited on the writer: %v", id, err)
+		}
 	}
 }

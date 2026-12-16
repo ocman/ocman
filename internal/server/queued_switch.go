@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -59,14 +60,16 @@ func (s *Server) sendQueuedSwitch(ctx context.Context, row state.QueuedMessage, 
 		if err == nil {
 			err = ctx.Err()
 		}
-		return plan, err
+		return plan, switchPreparationError(err)
 	}
 	r, err := http.NewRequestWithContext(ctx, http.MethodPost, "/api/session/"+root+"/message", nil)
 	if err != nil {
 		return plan, err
 	}
 	w := &switchStatus{header: make(http.Header)}
-	prepare := func(next sessionhandoff.Segment) error {
+	var preparationErr error
+	prepare := func(next sessionhandoff.Segment) (err error) {
+		defer func() { preparationErr = err }()
 		if err := reserve(next.Platform, next.Binding); err != nil {
 			return err
 		}
@@ -86,10 +89,20 @@ func (s *Server) sendQueuedSwitch(ctx context.Context, row state.QueuedMessage, 
 	}
 	_, _, ok = m.SwitchForSend(w, r, sessionhandoff.SwitchRequest{Source: row.Platform, ID: row.SessionID, Target: row.SwitchTo, QueueID: row.ID, Prepare: prepare, Validate: s.switchValidator(row.Model)})
 	if !ok {
+		if preparationErr != nil {
+			return plan, switchPreparationError(preparationErr)
+		}
 		if w.status == http.StatusTooEarly {
 			return plan, queuesvc.ErrDeferred
 		}
 		return plan, fmt.Errorf("queued platform switch failed (HTTP %d)", w.status)
 	}
 	return plan, nil
+}
+
+func switchPreparationError(err error) error {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return queuesvc.ErrDeferred
+	}
+	return err
 }

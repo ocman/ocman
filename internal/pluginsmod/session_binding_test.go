@@ -2,9 +2,13 @@ package pluginsmod
 
 import (
 	"context"
+	"io"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/platforms/platformtest"
 	plugins "github.com/ocman/ocman/sdk/protocol"
 )
 
@@ -81,5 +85,55 @@ func TestSessionFollowupReadsActiveBindingAndSendsPublicSession(t *testing.T) {
 	}
 	if !active {
 		t.Fatal("follow-up validated the old binding")
+	}
+}
+
+func TestSessionPreviewWatchesActiveBindingUnderPublicOwnership(t *testing.T) {
+	const owner = "org.example.im"
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	store := openStore(t)
+	d := plugins.Description{ID: owner, Name: "IM", Version: "1", Protocol: plugins.Version{Major: 1}, Scope: plugins.ScopeOwner, MaxConcurrency: 1,
+		Capabilities: []plugins.Capability{plugins.StreamingSessionCapability}, RequestedGrants: []string{plugins.SessionRunGrant},
+		Settings: []plugins.Setting{{Key: "project", Label: "Project", Type: "string", Required: true}}}
+	if err := store.DiscoverPlugin(ctx, d, "/"+owner, strings.Repeat("a", 64), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetPluginEnabled(ctx, owner, true, d.RequestedGrants); err != nil {
+		t.Fatal(err)
+	}
+	opened := make(chan string, 1)
+	ended := make(chan struct{})
+	p := &previewTestPlatform{fake: platformtest.Fake{ProxyEventsFn: func(ctx context.Context, id string, _ io.Writer, flush func()) error {
+		opened <- id
+		flush()
+		<-ctx.Done()
+		close(ended)
+		return ctx.Err()
+	}}}
+	var adapters [][2]string
+	m := NewModule(Deps{Store: store, Binding: switched, Adapter: func(_ context.Context, platform, session string) (platforms.Platform, bool) {
+		adapters = append(adapters, [2]string{platform, session})
+		return p, true
+	}})
+	m.Bind(ctx)
+	defer func() { cancel(); m.workers.Close() }()
+	if err := m.plugins.LinkPluginSession(ctx, "platform", "ses", owner); err != nil {
+		t.Fatal(err)
+	}
+	m.watchSessionPreview(ctx, owner, "platform", "ses", nil, true)
+	select {
+	case id := <-opened:
+		if id != "ses-2" {
+			t.Fatalf("preview watched the retired execution %q", id)
+		}
+	case <-ctx.Done():
+		t.Fatal("preview never subscribed")
+	}
+	m.stopSessionPreview("platform", "ses")
+	select {
+	case <-ended:
+	case <-ctx.Done():
+		t.Fatal("public stop did not cancel the active watch")
 	}
 }

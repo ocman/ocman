@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,24 @@ import (
 	"github.com/ocman/ocman/internal/queuesvc"
 	"github.com/ocman/ocman/internal/state"
 )
+
+func TestSwitchCancelledPreparation(t *testing.T) {
+	f := newSwitchSendFixture(t)
+	if w := f.post(`{"message":"later","switchTo":"test","queue":true}`); w.Code != 202 {
+		t.Fatal(w.Code)
+	}
+	row, err := f.s.stateDB.HeadQueuedMessage(t.Context(), "old", sendSwitchRoot)
+	if err != nil || row == nil {
+		t.Fatal(err)
+	}
+	plan, err := f.s.sendQueuedSwitch(t.Context(), *row, platforms.SendMessageRequest{SessionID: sendSwitchRoot, Message: row.Text}, func(string, string) error { return context.DeadlineExceeded })
+	if plan.Release != nil {
+		defer plan.Release()
+	}
+	if !errors.Is(err, queuesvc.ErrDeferred) || f.queued(t, "old", sendSwitchRoot) != 1 {
+		t.Fatal(err)
+	}
+}
 
 func TestSwitchRejectsUnprivilegedPeer(t *testing.T) {
 	for _, queue := range []string{"false", "true"} {
