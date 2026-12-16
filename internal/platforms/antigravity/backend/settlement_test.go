@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -114,15 +113,14 @@ func TestSustainedSettlementFailureSurfacesSessionError(t *testing.T) {
 	// Every event naming this turn's messages exceeds the event size limit.
 	tr := beginTestTurn(t, b, s, "agy-live-"+strings.Repeat("x", providerprotocol.MaxEventBytes))
 	done := runUnsent(b, s, tr)
-	waitEvent(t, b, "session.error")
+	waitSettlementStuck(t, b)
 	time.Sleep(100 * time.Millisecond) // several more retries
 	select {
 	case <-done:
 		t.Fatal("settlement gave up while the turn was still unsettled")
 	default:
 	}
-	// The error is presented through the session error event; the unsettled
-	// turn still owns the session, so its status stays busy.
+	// The warning is live only. The unsettled turn still owns the session.
 	if b.lifecycle(s).Status != db.StatusBusy || !b.sup.Active(fakeID) {
 		t.Fatal("a failed settlement released its turn's busy status")
 	}
@@ -135,8 +133,8 @@ func TestSustainedSettlementFailureSurfacesSessionError(t *testing.T) {
 			errorsPublished++
 		}
 	}
-	if errorsPublished != 1 {
-		t.Fatalf("published %d session errors, want 1", errorsPublished)
+	if errorsPublished != 0 {
+		t.Fatalf("published %d session errors, want none", errorsPublished)
 	}
 	if n := logs.count(); n > 2 {
 		t.Fatalf("logged %d settlement failures, want at most the first and the escalation", n)
@@ -161,7 +159,7 @@ func TestUnpersistableCancellationEscalates(t *testing.T) {
 		defer b.work.Done()
 		finished <- b.finishInteractions(s.turn)
 	}()
-	waitEvent(t, b, "session.error")
+	waitSettlementStuck(t, b)
 	time.Sleep(100 * time.Millisecond)
 	if len(finished) != 0 {
 		t.Fatal("turn settled with an unresolved prompt")
@@ -171,19 +169,20 @@ func TestUnpersistableCancellationEscalates(t *testing.T) {
 	}
 }
 
-func waitEvent(t *testing.T, b *backend, typ string) json.RawMessage {
+func waitSettlementStuck(t *testing.T, b *backend) {
 	t.Helper()
+	s := b.get(fakeID)
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		for _, ev := range replay(t, b) {
-			if ev.Type == typ {
-				return ev.Properties
-			}
+		b.mu.Lock()
+		stuck := s.stuckNotice() != nil
+		b.mu.Unlock()
+		if stuck {
+			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatalf("no %s event", typ)
-	return nil
+	t.Fatal("settlement never escalated")
 }
 
 type logCounter struct {

@@ -26,15 +26,20 @@ var Schema = state.ModuleSchema{Module: "sessionhandoff", Tables: []string{"sess
 }, func(tx *sql.Tx) error {
 	_, err := tx.Exec(`ALTER TABLE session_segment ADD COLUMN delivered_hash BLOB`)
 	return err
+}, func(tx *sql.Tx) error {
+	_, err := tx.Exec(`ALTER TABLE session_segment ADD COLUMN failure_start_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE session_segment ADD COLUMN failure_end_at INTEGER NOT NULL DEFAULT 0`)
+	return err
 }}}
 
 type Segment struct {
-	Digest                  []byte
-	Confirmed               bool
-	Root, Binding, Platform string
-	Seq, Start              int
-	End                     sql.NullInt64
-	Pending                 string
+	Digest                       []byte
+	Confirmed                    bool
+	Root, Binding, Platform      string
+	Seq, Start                   int
+	End                          sql.NullInt64
+	FailureStartAt, FailureEndAt int64
+	Pending                      string
 }
 
 type Module struct {
@@ -132,7 +137,7 @@ func (m *Module) ActiveCommitted(ctx context.Context, id string) (Segment, error
 
 func active(ctx context.Context, q *sql.DB, id string) (Segment, error) {
 	var a Segment
-	err := q.QueryRowContext(ctx, `SELECT root,binding,platform,seq,start_count,pending,delivered_hash,confirmed FROM session_segment WHERE root=(SELECT root FROM session_segment WHERE binding=? LIMIT 1) AND end_count IS NULL`, id).Scan(&a.Root, &a.Binding, &a.Platform, &a.Seq, &a.Start, &a.Pending, &a.Digest, &a.Confirmed)
+	err := q.QueryRowContext(ctx, `SELECT root,binding,platform,seq,start_count,pending,delivered_hash,confirmed,failure_start_at FROM session_segment WHERE root=(SELECT root FROM session_segment WHERE binding=? LIMIT 1) AND end_count IS NULL`, id).Scan(&a.Root, &a.Binding, &a.Platform, &a.Seq, &a.Start, &a.Pending, &a.Digest, &a.Confirmed, &a.FailureStartAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, nil
 	}
@@ -140,7 +145,7 @@ func active(ctx context.Context, q *sql.DB, id string) (Segment, error) {
 }
 
 func (m *Module) closed(ctx context.Context, root string) ([]Segment, error) {
-	rows, err := m.Store.SQL().QueryContext(ctx, `SELECT binding,platform,start_count,end_count,seq,confirmed,delivered_hash FROM session_segment WHERE root=? AND end_count IS NOT NULL ORDER BY seq DESC`, root)
+	rows, err := m.Store.SQL().QueryContext(ctx, `SELECT binding,platform,start_count,end_count,seq,confirmed,delivered_hash,failure_start_at,failure_end_at FROM session_segment WHERE root=? AND end_count IS NOT NULL ORDER BY seq DESC`, root)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +153,7 @@ func (m *Module) closed(ctx context.Context, root string) ([]Segment, error) {
 	var result []Segment
 	for rows.Next() {
 		s := Segment{Root: root}
-		if err := rows.Scan(&s.Binding, &s.Platform, &s.Start, &s.End, &s.Seq, &s.Confirmed, &s.Digest); err != nil {
+		if err := rows.Scan(&s.Binding, &s.Platform, &s.Start, &s.End, &s.Seq, &s.Confirmed, &s.Digest, &s.FailureStartAt, &s.FailureEndAt); err != nil {
 			return nil, err
 		}
 		result = append(result, s)
@@ -165,10 +170,10 @@ func (m *Module) commit(ctx context.Context, old, next Segment, count int, also 
 	}
 	defer func() { _ = tx.Rollback() }()
 	if old.Seq == 0 {
-		_, err = tx.ExecContext(ctx, `INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,?,0,?)`, old.Root, old.Binding, old.Platform, count)
+		_, err = tx.ExecContext(ctx, `INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count,failure_end_at) VALUES(?,0,?,?,0,?,?)`, old.Root, old.Binding, old.Platform, count, old.FailureEndAt)
 	} else {
 		var result sql.Result
-		result, err = tx.ExecContext(ctx, `UPDATE session_segment SET end_count=?,confirmed=confirmed AND pending='',pending='' WHERE root=? AND seq=? AND end_count IS NULL`, count, old.Root, old.Seq)
+		result, err = tx.ExecContext(ctx, `UPDATE session_segment SET end_count=?,confirmed=confirmed AND pending='',pending='',failure_end_at=? WHERE root=? AND seq=? AND end_count IS NULL`, count, old.FailureEndAt, old.Root, old.Seq)
 		if err == nil {
 			if n, _ := result.RowsAffected(); n != 1 {
 				return errors.New("session changed during switch")
@@ -178,7 +183,7 @@ func (m *Module) commit(ctx context.Context, old, next Segment, count int, also 
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO session_segment(root,seq,binding,platform,start_count,pending,confirmed) VALUES(?,?,?,?,?,?,0)`, old.Root, old.Seq+1, next.Binding, next.Platform, next.Start, next.Pending)
+	_, err = tx.ExecContext(ctx, `INSERT INTO session_segment(root,seq,binding,platform,start_count,pending,confirmed,failure_start_at) VALUES(?,?,?,?,?,?,0,?)`, old.Root, old.Seq+1, next.Binding, next.Platform, next.Start, next.Pending, next.FailureStartAt)
 	if err != nil {
 		return err
 	}

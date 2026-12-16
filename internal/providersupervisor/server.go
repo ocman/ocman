@@ -369,7 +369,7 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-notify:
 		case data := <-notices:
-			if writeNotice(w, controller, flusher, data) != nil {
+			if s.notices.current(data) && writeNotice(w, controller, flusher, data) != nil {
 				return
 			}
 		case <-heartbeat.C:

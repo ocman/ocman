@@ -44,6 +44,7 @@ type ID string
 // typed fields rather than extracting from a map.
 type SessionDetail struct {
 	HistoryRetryOffset *int                      `json:"historyRetryOffset,omitempty"`
+	OwnerHistoryAt     int64                     `json:"ownerHistoryAt,omitempty"` // owner clock after reading this history
 	Compactions        []sessioncompaction.Entry `json:"compactions,omitempty"`
 	Creator            *SessionCreator           `json:"creator,omitempty"`
 	Session            *db.Session               `json:"session"`

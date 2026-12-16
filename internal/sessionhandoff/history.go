@@ -157,10 +157,11 @@ func (m *Module) Merge(ctx context.Context, a Segment, d *platforms.SessionDetai
 		return err
 	}
 	activeCount := max(0, d.TotalMessages-a.Start)
+	restrictFailureNotices(d, a)
 	native := nativeHistoryCount(d.Messages)
 	keep := max(0, activeCount-offset) + max(0, native-min(limit, max(0, d.TotalMessages-offset)))
 	if keep < native {
-		d.Messages = trimNativeHistory(d.Messages, keep)
+		d.Messages = trimActiveHistory(d.Messages, keep, a.FailureStartAt != 0)
 		ids := map[string]bool{}
 		for _, msg := range d.Messages {
 			ids[msg.ID] = true

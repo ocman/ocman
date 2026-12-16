@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/ocman/ocman/internal/convstream"
 	"github.com/ocman/ocman/internal/db"
@@ -248,6 +249,7 @@ func (s *Server) enrichSessionDetail(ctx context.Context, platform, sessionID st
 func (s *Server) EnrichRemoteSessionDetail(ctx context.Context, platform, sessionID string, detail *platforms.SessionDetail) {
 	s.enrichSessionDetail(ctx, platform, sessionID, detail, true)
 	s.enrichTurnFailureHistory(ctx, platform, sessionID, detail)
+	detail.OwnerHistoryAt = time.Now().UnixMilli()
 }
 
 // handleSessionTasks returns sub-session data for a batch of task

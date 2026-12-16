@@ -370,6 +370,73 @@ func TestClosedHistoryKeepsOnlyFailuresBeforeResumedNativeHistory(t *testing.T) 
 	}
 }
 
+func TestMergeSeparatesFailureNoticesBeforeResumedNativeHistoryGrows(t *testing.T) {
+	const root = "ocm_00000000-0000-4000-8000-000000000001"
+	const other = "ocm_00000000-0000-4000-8000-000000000002"
+	store, err := state.Open(statetest.Path(t), Schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	msg := func(id, role string, at int64) db.Message {
+		return db.Message{ID: id, TimeCreated: at, Data: json.RawMessage(fmt.Sprintf(`{"role":%q}`, role))}
+	}
+	read := &noticeHistoryFake{Fake: &platformtest.Fake{}, detail: func(offset int) *platforms.SessionDetail {
+		d := &platforms.SessionDetail{TotalMessages: 1}
+		if offset == 0 {
+			d.Messages = append(d.Messages, msg("prompt", "user", 10))
+		}
+		d.Messages = append(d.Messages, msg("ocman-failure-closed-error", "notice", 20), msg("ocman-failure-resumed-error", "notice", 40))
+		return d
+	}}
+	m := &Module{Deps: Deps{Store: store, Lookup: func(id platforms.ID) (platforms.Platform, bool) {
+		if id == "remote" {
+			return read, true
+		}
+		return &historyFake{texts: []string{"other turn"}}, true
+	}}}
+	ctx := t.Context()
+	first := Segment{Root: root, Binding: root, Platform: "remote", FailureEndAt: 30}
+	if err := m.commit(ctx, first, Segment{Binding: other, Platform: "other"}, 1); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := m.Active(ctx, root)
+	if err := m.commit(ctx, a, Segment{Binding: root, Platform: "remote", Start: 1, FailureStartAt: 30}, 1); err != nil {
+		t.Fatal(err)
+	}
+	a, _ = m.Active(ctx, root)
+	for _, offset := range []int{0, 1} {
+		page := read.detail(offset)
+		if err := m.Merge(ctx, a, page, 2, offset, -1); err != nil {
+			t.Fatal(err)
+		}
+		closed, resumed := 0, 0
+		for _, row := range page.Messages {
+			if strings.HasSuffix(row.ID, "closed-error") {
+				closed++
+			}
+			if strings.HasSuffix(row.ID, "resumed-error") {
+				if row.ID != "ocman-failure-resumed-error" {
+					t.Fatal("resumed failure was projected into a closed segment")
+				}
+				resumed++
+			}
+		}
+		if resumed != 1 || closed != 1 {
+			t.Fatalf("offset: %d closed: %d resumed: %d", offset, closed, resumed)
+		}
+	}
+}
+
+type noticeHistoryFake struct {
+	*platformtest.Fake
+	detail func(int) *platforms.SessionDetail
+}
+
+func (p *noticeHistoryFake) Session(_ context.Context, _ string, _, offset int) (*platforms.SessionDetail, error) {
+	return p.detail(offset), nil
+}
+
 // Switch refusals leave the conversation where it was.
 func TestSwitchRefusals(t *testing.T) {
 	const root = "ocm_00000000-0000-4000-8000-000000000001"

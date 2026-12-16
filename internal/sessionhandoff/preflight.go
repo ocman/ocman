@@ -148,6 +148,7 @@ func (m *Module) destination(ctx context.Context, to platforms.Platform, target,
 		}
 		next.Binding = prev.Binding
 		next.Start = prior.TotalMessages
+		next.FailureStartAt = prev.FailureEndAt
 		// Selecting a platform does not mean it received the handoff.
 		for _, past := range history {
 			if past.Binding == next.Binding && past.Confirmed {

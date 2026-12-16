@@ -1,9 +1,13 @@
 package backend
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,8 +26,23 @@ func TestUnwritableSpoolReportsStuckSettlement(t *testing.T) {
 	b, _ := lagSession(t)
 	s := b.get(fakeID)
 	tr := beginTestTurn(t, b, s, "agy-live-stuck")
+	viewer := httptest.NewServer(http.HandlerFunc(b.serveHTTP))
+	defer viewer.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, viewer.URL+"/events?notices=1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := viewer.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Body.Close()
+	reader := bufio.NewReader(stream.Body)
 	restore := breakSpool(t, b)
 	done := runUnsent(b, s, tr)
+	awaitStreamLine(t, reader, `"severity":"settlement-retry"`)
 	stuck := func() bool {
 		b.mu.Lock()
 		defer b.mu.Unlock()
@@ -56,7 +75,7 @@ func TestUnwritableSpoolReportsStuckSettlement(t *testing.T) {
 	if !owned || !b.sup.Active(fakeID) {
 		t.Fatal("an unpersisted settlement released the turn")
 	}
-	err := b.send(t.Context(), s, platforms.SendMessageRequest{Message: "again"})
+	err = b.send(t.Context(), s, platforms.SendMessageRequest{Message: "again"})
 	var status providersupervisor.StatusError
 	if !errors.As(err, &status) || status.Status != http.StatusConflict || status.Err == nil ||
 		status.Err.Error() == platforms.ErrBusy.Error() {
@@ -68,6 +87,12 @@ func TestUnwritableSpoolReportsStuckSettlement(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("settlement was not retried once the spool recovered")
 	}
+	awaitStreamLine(t, reader, `"type":"session.idle"`)
+	for _, ev := range replay(t, b) {
+		if ev.Type == "session.error" || ev.Type == "ocman.session.notice" {
+			t.Fatalf("retry leaked into durable history: %+v", ev)
+		}
+	}
 	if got := b.lifecycle(s).Status; got != db.StatusInterrupted || b.sup.Active(fakeID) {
 		t.Fatalf("status %s, active %v after recovery", got, b.sup.Active(fakeID))
 	}
@@ -77,6 +102,19 @@ func TestUnwritableSpoolReportsStuckSettlement(t *testing.T) {
 	for _, row := range b.inventory("") {
 		if row.ID == fakeID && row.Notice != nil {
 			t.Fatalf("runtime inventory keeps a notice after settlement: %+v", row)
+		}
+	}
+}
+
+func awaitStreamLine(t *testing.T, r *bufio.Reader, want string) {
+	t.Helper()
+	for {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			t.Fatalf("missing live stream event %s: %v", want, err)
+		}
+		if strings.Contains(line, want) {
+			return
 		}
 	}
 }

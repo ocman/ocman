@@ -166,6 +166,7 @@ func (m *Module) SwitchForSend(w http.ResponseWriter, r *http.Request, req Switc
 		return
 	}
 	count := d.TotalMessages
+	a.FailureEndAt = failureHistoryCutoff(req.Source, d.OwnerHistoryAt)
 	next.Pending = brief(d)
 	if next.Binding == "" {
 		created, err := m.Create(w, r, req.Target, platforms.CreateSessionRequest{Directory: d.Session.Directory, Title: d.Session.Title, Creation: &platforms.CreationIdentity{Origin: "user", RequestKey: fmt.Sprintf("handoff:%s:%d:%s", a.Root, a.Seq+1, req.Target)}})

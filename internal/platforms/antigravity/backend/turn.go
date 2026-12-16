@@ -290,6 +290,7 @@ func (b *backend) publishSettlement(s *session, t *turn, events []providerprotoc
 			committed++
 			if e.Type == "session.idle" {
 				idle()
+				b.sup.ClearSettlementRetry(s.id)
 			}
 		}, events...)
 		s.ack.Unlock()
@@ -364,11 +365,11 @@ var settleRetry = retryPolicy{base: 200 * time.Millisecond, max: 30 * time.Secon
 // refuse that event too, so escalation also marks the turn stuck in memory
 // for sends to report.
 type retrier struct {
-	b                *backend
-	session, what    string
-	delay            time.Duration
-	started          time.Time
-	logged, surfaced bool
+	b             *backend
+	session, what string
+	delay         time.Duration
+	started       time.Time
+	logged        bool
 }
 
 func (b *backend) retrier(session, what string) *retrier {
@@ -387,11 +388,7 @@ func (r *retrier) failed(err error) bool {
 			r.logged = true
 			r.b.markStuck(r.session)
 			slog.Error("Persisting Antigravity "+r.what+" keeps failing", "native_session_id", r.session, "error", err)
-		}
-		if !r.surfaced {
-			r.surfaced = r.b.sup.Publish(event("session.error", map[string]any{"sessionID": r.session, "transient": true, "error": map[string]any{
-				"name": "UnknownError", "data": map[string]any{"message": "Ocman cannot persist this Antigravity " + r.what + "; it keeps retrying."},
-			}}), nil) == nil
+			r.b.sup.PublishSettlementRetry(r.session, stuckMessage)
 		}
 	}
 	timer := time.NewTimer(r.delay)
@@ -408,8 +405,8 @@ func (r *retrier) failed(err error) bool {
 // markStuck flags the session's turn as unable to persist its settlement, so
 // sends explain why they must retry. Status stays busy: the turn still owns
 // the session until its settlement commits, and reload and detach must stay
-// fenced. The failure reaches the UI through the escalated session error and,
-// since the spool may refuse that too, through stuckNotice.
+// fenced. Live viewers receive a spool-independent warning and snapshots use
+// stuckNotice until that settlement commits.
 func (b *backend) markStuck(id string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

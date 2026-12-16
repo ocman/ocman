@@ -1,6 +1,7 @@
 package providersupervisor
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,11 +12,21 @@ import (
 )
 
 type noticeFanout struct {
-	mu   sync.Mutex
-	subs map[chan []byte]string
+	mu      sync.Mutex
+	subs    map[chan []byte]string
+	retries map[string][]byte
 }
 
 func (s *Supervisor) PublishNotice(n providerprotocol.SessionNotice) {
+	s.publishLiveNotice(n, false)
+}
+
+// PublishSettlementRetry announces a stuck turn without writing to its spool.
+func (s *Supervisor) PublishSettlementRetry(sessionID, message string) {
+	s.publishLiveNotice(providerprotocol.SessionNotice{SessionID: sessionID, Severity: providerprotocol.SettlementRetrySeverity, Title: message}, true)
+}
+
+func (s *Supervisor) publishLiveNotice(n providerprotocol.SessionNotice, retry bool) {
 	if n.SessionID == "" {
 		return
 	}
@@ -23,6 +34,15 @@ func (s *Supervisor) PublishNotice(n providerprotocol.SessionNotice) {
 	data, _ := json.Marshal(providerprotocol.Event{Type: providerprotocol.EventSessionNotice, Properties: props})
 	s.notices.mu.Lock()
 	defer s.notices.mu.Unlock()
+	if retry {
+		if s.notices.retries == nil {
+			s.notices.retries = make(map[string][]byte)
+		}
+		if s.notices.retries[n.SessionID] != nil {
+			return
+		}
+		s.notices.retries[n.SessionID] = data
+	}
 	for ch, scope := range s.notices.subs {
 		if scope == "" || scope == n.SessionID {
 			select {
@@ -31,6 +51,24 @@ func (s *Supervisor) PublishNotice(n providerprotocol.SessionNotice) {
 			} // Slow readers can miss a notice, never a durable event.
 		}
 	}
+}
+
+func (s *Supervisor) ClearSettlementRetry(sessionID string) {
+	f := &s.notices
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.retries, sessionID)
+}
+
+func (f *noticeFanout) current(data []byte) bool {
+	var event providerprotocol.Event
+	var notice providerprotocol.SessionNotice
+	if json.Unmarshal(data, &event) != nil || json.Unmarshal(event.Properties, &notice) != nil || notice.Severity != providerprotocol.SettlementRetrySeverity {
+		return true
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return bytes.Equal(f.retries[notice.SessionID], data)
 }
 
 func (f *noticeFanout) subscribe(scope string, enabled bool) (<-chan []byte, func()) {

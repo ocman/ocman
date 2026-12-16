@@ -274,7 +274,7 @@ func TestTransientSettlementWarningReachesLiveViewAndClearsOnIdle(t *testing.T) 
 	m := newTestMapper(Options{SessionID: "s"})
 	evs := mapAll(m,
 		`{"type":"session.status","properties":{"sessionID":"s","status":{"type":"busy"}}}`,
-		`{"type":"session.error","properties":{"sessionID":"s","eventID":"retry","occurredAt":20,"transient":true,"error":{"message":"retrying settlement"}}}`,
+		`{"type":"ocman.session.notice","properties":{"sessionID":"s","severity":"settlement-retry","title":"retrying settlement"}}`,
 		`{"type":"session.idle","properties":{"sessionID":"s"}}`,
 	)
 	if len(evs) != 3 {

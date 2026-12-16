@@ -3,7 +3,22 @@ package v1map
 import (
 	"github.com/ocman/ocman/internal/convevents"
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/providerprotocol"
 )
+
+func (m *Mapper) sessionNotice(r *Result, p obj) {
+	if p.str("severity") == providerprotocol.SettlementRetrySeverity {
+		m.settlementRetry(r, p.str("title"))
+		return
+	}
+	m.emit(r, convevents.SessionNotice{Severity: p.str("severity"), Title: p.str("title"), Description: p.str("description")})
+}
+
+func (m *Mapper) settlementRetry(r *Result, message string) {
+	m.idle = false
+	m.emit(r, convevents.SessionStatusEvent{Status: db.StatusBusy,
+		Notice: convevents.Some(db.SessionNotice{Kind: "retry", Message: message})})
+}
 
 // session maps session lifecycle frames: the page session's metadata becomes
 // session.updated, descendants become child.upserted.
@@ -86,9 +101,7 @@ func (m *Mapper) sessionError(r *Result, p obj) {
 		info.Message = e.first("message", "name")
 	}
 	if string(p["transient"]) == "true" {
-		m.idle = false
-		m.emit(r, convevents.SessionStatusEvent{Status: db.StatusBusy,
-			Notice: convevents.Some(db.SessionNotice{Kind: "retry", Message: info.Message})})
+		m.settlementRetry(r, info.Message)
 		return
 	}
 	m.emit(r, convevents.SessionError{MessageID: p.str("messageID"), Error: info})
