@@ -270,6 +270,26 @@ func TestSessionErrorShapes(t *testing.T) {
 	}
 }
 
+func TestTransientSettlementWarningReachesLiveViewAndClearsOnIdle(t *testing.T) {
+	m := newTestMapper(Options{SessionID: "s"})
+	evs := mapAll(m,
+		`{"type":"session.status","properties":{"sessionID":"s","status":{"type":"busy"}}}`,
+		`{"type":"session.error","properties":{"sessionID":"s","eventID":"retry","occurredAt":20,"transient":true,"error":{"message":"retrying settlement"}}}`,
+		`{"type":"session.idle","properties":{"sessionID":"s"}}`,
+	)
+	if len(evs) != 3 {
+		t.Fatalf("expected only three live status events, got %v", types(evs))
+	}
+	warning, ok := evs[1].(convevents.SessionStatusEvent)
+	if !ok || warning.Status != "busy" || warning.Notice.Value == nil || warning.Notice.Value.Message != "retrying settlement" {
+		t.Fatalf("attached viewer did not receive retry warning: %+v", evs[1])
+	}
+	idle, ok := evs[2].(convevents.SessionStatusEvent)
+	if !ok || idle.Status != "done" || !idle.Notice.Set || idle.Notice.Value != nil {
+		t.Fatalf("idle did not clear the warning: %+v", evs[2])
+	}
+}
+
 func TestNormalizeChannels(t *testing.T) {
 	m := newTestMapper(Options{})
 	for _, tc := range []struct {

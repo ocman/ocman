@@ -143,7 +143,7 @@ func (m *Module) segmentPage(ctx context.Context, a, s Segment, read segmentRead
 	if total < int(s.End.Int64) {
 		return nil, platforms.ErrHistoryUnavailable
 	}
-	return read(ctx, s.Binding, n, total-int(s.End.Int64)+skip)
+	return readClosedHistoryPage(ctx, s, read, total, n, skip)
 }
 
 // Merge pages newest-first by segment, keeping each page chronological.

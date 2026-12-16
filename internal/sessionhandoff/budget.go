@@ -26,7 +26,7 @@ func (m *Module) prepareBrief(ctx context.Context, from platforms.Platform, a Se
 	total := d.TotalMessages
 	// Refresh just the active tail after stopping. Closed ranges and older
 	// pages must already be readable before we mutate the source.
-	tail := min(total-a.Start, len(d.Messages))
+	tail := min(total-a.Start, nativeHistoryCount(d.Messages))
 	start := total - tail
 	var prepared platforms.SessionDetail
 	var items []historyItem
@@ -39,22 +39,23 @@ func (m *Module) prepareBrief(ctx context.Context, from platforms.Platform, a Se
 			return nil, platforms.ErrHistoryUnavailable
 		}
 		if offset == 0 && tail > 0 {
-			if len(d.Messages) < tail {
+			if nativeHistoryCount(d.Messages) < tail {
 				return nil, platforms.ErrHistoryUnavailable
 			}
 			prepared = *d
-			prepared.Messages = d.Messages[len(d.Messages)-tail:]
+			prepared.Messages = trimNativeHistory(d.Messages, tail)
 		}
 		page := historyItems(d)
 		for _, item := range page {
 			size += len(item.text) + 12
 		}
 		items = append(page, items...)
-		offset += len(d.Messages)
+		count := nativeHistoryCount(d.Messages)
+		offset += count
 		if offset >= d.TotalMessages {
 			break
 		}
-		if len(d.Messages) == 0 {
+		if count == 0 {
 			return nil, platforms.ErrHistoryUnavailable
 		}
 		limit = min(historyWindow, d.TotalMessages-offset)
@@ -79,14 +80,14 @@ func (m *Module) prepareBrief(ctx context.Context, from platforms.Platform, a Se
 			return renderBrief(items, budget, notes)
 		}
 		active := *latest
-		n := min(len(active.Messages), max(0, active.TotalMessages-start))
-		active.Messages = active.Messages[len(active.Messages)-n:]
+		n := min(nativeHistoryCount(active.Messages), max(0, active.TotalMessages-start))
+		active.Messages = trimNativeHistory(active.Messages, n)
 		refreshStart := active.TotalMessages - n
 		markDelivery(&active, a, refreshStart == a.Start)
 		// Positions include hidden messages. Filter only after identifying
 		// the exact suffix replaced by the refreshed page.
 		replaced := prepared
-		replaced.Messages = prepared.Messages[min(tail, max(0, refreshStart-start)):]
+		replaced.Messages = trimNativeHistory(prepared.Messages, tail-min(tail, max(0, refreshStart-start)))
 		keep := len(items) - len(historyItems(&replaced))
 		if refreshStart > total {
 			notes = append(notes, "Earlier messages omitted while stopping the previous turn.")

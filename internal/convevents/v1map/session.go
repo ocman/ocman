@@ -1,6 +1,9 @@
 package v1map
 
-import "github.com/ocman/ocman/internal/convevents"
+import (
+	"github.com/ocman/ocman/internal/convevents"
+	"github.com/ocman/ocman/internal/db"
+)
 
 // session maps session lifecycle frames: the page session's metadata becomes
 // session.updated, descendants become child.upserted.
@@ -81,6 +84,12 @@ func (m *Mapper) sessionError(r *Result, p obj) {
 	info := convevents.ErrorInfo{Name: e.str("name"), Message: data.first("message"), StatusCode: int(data.int("statusCode"))}
 	if info.Message == "" {
 		info.Message = e.first("message", "name")
+	}
+	if string(p["transient"]) == "true" {
+		m.idle = false
+		m.emit(r, convevents.SessionStatusEvent{Status: db.StatusBusy,
+			Notice: convevents.Some(db.SessionNotice{Kind: "retry", Message: info.Message})})
+		return
 	}
 	m.emit(r, convevents.SessionError{MessageID: p.str("messageID"), Error: info})
 	m.turnFailure(r, p)

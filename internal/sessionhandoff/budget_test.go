@@ -54,6 +54,24 @@ func TestHistoryAcrossPages(t *testing.T) {
 	}
 }
 
+func TestBriefPagesPastFailureNotice(t *testing.T) {
+	source := &historyFake{notice: true, texts: []string{"original request"}}
+	for i := range historyWindow {
+		source.texts = append(source.texts, fmt.Sprintf("reply %03d", i))
+	}
+	d, _ := source.Session(t.Context(), switchRoot, historyWindow, 0)
+	brief, err := (&Module{}).prepareBrief(t.Context(), source, Segment{Binding: switchRoot}, d, -1, platforms.TextHandoff(false, 64000), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest, _ := source.Session(t.Context(), switchRoot, historyWindow, 0)
+	for _, text := range []string{brief(nil), brief(latest)} {
+		if !strings.Contains(text, "original request") || strings.Count(text, "reply ") != historyWindow {
+			t.Fatal("handoff lost native history after a failure notice")
+		}
+	}
+}
+
 func TestHistoryBudgetEscapingAndSensitiveTools(t *testing.T) {
 	d := &platforms.SessionDetail{Messages: []db.Message{{ID: "a", Data: json.RawMessage(`{"role":"assistant"}`)}}, Parts: []db.Part{
 		{MessageID: "a", Data: json.RawMessage(`{"type":"tool","state":{"status":"completed","output":"secret"}}`)},

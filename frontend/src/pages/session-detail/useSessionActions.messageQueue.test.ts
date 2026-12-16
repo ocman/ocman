@@ -123,6 +123,16 @@ describe('useSessionActions — undo and redo (#293)', () => {
     expect(unrevertSession).toHaveBeenCalledWith('sess-1');
     expect(options.refreshThread).toHaveBeenCalledOnce();
   });
+
+  it('does not send a native undo when only closed history exists', async () => {
+    const options = makeOptions({ current: false });
+    options.messagesRef.current = [{ id: 'segment1_msg', data: { role: 'user' } }] as typeof options.messagesRef.current;
+    options.refreshThread = vi.fn();
+    const { result } = renderHook(() => useSessionActions(options));
+    await act(async () => { await result.current.handleCommand('undo', ''); });
+    expect(revertSession).not.toHaveBeenCalled();
+    expect(options.refreshThread).not.toHaveBeenCalled();
+  });
 });
 
 describe('useSessionActions — handleSend queue behaviour (#58)', () => {

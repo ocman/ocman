@@ -346,6 +346,30 @@ func TestMergeReadsRetainedHistoryAndFailsUnreadableSegments(t *testing.T) {
 	}
 }
 
+func TestClosedHistoryKeepsOnlyFailuresBeforeResumedNativeHistory(t *testing.T) {
+	makeMsg := func(id, role string, at int64) db.Message {
+		return db.Message{ID: id, TimeCreated: at, Data: json.RawMessage(fmt.Sprintf(`{"role":%q}`, role))}
+	}
+	read := func(_ context.Context, _ string, limit, offset int) (*platforms.SessionDetail, error) {
+		if limit != 1 {
+			t.Fatalf("unexpected page size: %d", limit)
+		}
+		if offset == 0 {
+			return &platforms.SessionDetail{TotalMessages: 2, Messages: []db.Message{makeMsg("resumed-prompt", "user", 30), makeMsg("resumed-error", "notice", 40)}}, nil
+		}
+		return &platforms.SessionDetail{TotalMessages: 2,
+			Messages: []db.Message{makeMsg("original-prompt", "user", 10), makeMsg("original-error", "notice", 20), makeMsg("resumed-error", "notice", 40)},
+			Parts:    []db.Part{{MessageID: "original-error"}, {MessageID: "resumed-error"}},
+		}, nil
+	}
+	s := Segment{Binding: "remote", End: sql.NullInt64{Int64: 1, Valid: true}}
+	a := Segment{Binding: "remote", Start: 1}
+	page, err := (&Module{}).segmentPage(t.Context(), a, s, read, 1, 1, 0)
+	if err != nil || len(page.Messages) != 2 || page.Messages[1].ID != "original-error" || len(page.Parts) != 1 || page.Parts[0].MessageID != "original-error" {
+		t.Fatalf("closed history included a resumed failure or lost its own: %+v %v", page, err)
+	}
+}
+
 // Switch refusals leave the conversation where it was.
 func TestSwitchRefusals(t *testing.T) {
 	const root = "ocm_00000000-0000-4000-8000-000000000001"
