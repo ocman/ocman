@@ -1,10 +1,14 @@
-import { getDraftVersion } from '../../lib/composerDraft';
+import { getDraft, getDraftEdits, getDraftVersion } from '../../lib/composerDraft';
 import type { AttachedImage } from '../../components/assistant/Composer';
 import type { AttachedFileRef } from '../../components/assistant/useComposerAttachments';
 
 export type Attachments = { images: AttachedImage[]; files: AttachedFileRef[] };
 /** A failed switching send's error and attachments, waiting for a composer to show them. */
-export type Retry = { platform: string; error: string; attachments: Attachments };
+export type Retry = {
+  platform: string; error: string; attachments: Attachments;
+  /** Set when a newer draft replaced the failed one: the prompt waits to be restored instead of joining that draft. */
+  apart?: { text: string };
+};
 
 // Module scope outlives the platform-keyed page boundaries; keyed by conversation.
 const retries = new Map<string, Retry>();
@@ -37,11 +41,14 @@ export function openComposer(sessionId: string, platform: string, take: (retry: 
  *  true while no composer has since edited its text or attachments. */
 export function submission(sessionId: string, draftKey: string) {
   const version = getDraftVersion(draftKey);
+  const text = getDraft(draftKey);
+  const typed = getDraftEdits(draftKey);
   const edited = edits.get(sessionId) ?? 0;
-  return { untouched: () => getDraftVersion(draftKey) === version && (edits.get(sessionId) ?? 0) === edited };
+  return { untouched: () => getDraftVersion(draftKey) === version && getDraft(draftKey) === text &&
+    getDraftEdits(draftKey) === typed && (edits.get(sessionId) ?? 0) === edited };
 }
 
-/** Keeps a failed submission's recovery for the next composer, or hands it to an untouched open one. */
+/** Keeps a failed submission's recovery for the next composer, or hands it to the open one. */
 export function keepRetry(sessionId: string, retry: Retry, live: boolean) {
   const current = open.get(sessionId);
   if (!live && current?.platform === retry.platform) { current.take(retry); return; }

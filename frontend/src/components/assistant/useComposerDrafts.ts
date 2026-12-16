@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react';
-import { discardDraft, getDraft, getDraftVersion, saveDraft, clearDraft, subscribeDraftTexts } from '../../lib/composerDraft';
+import { discardDraft, getDraft, getDraftVersion, noteDraftEdit, saveDraft, clearDraft, subscribeDraftTexts } from '../../lib/composerDraft';
 import { registerAutomaticReloadGuard } from '../../lib/automaticReloadGuards';
 
 /**
@@ -57,6 +57,7 @@ export function useComposerDrafts(
   /** Debounced autosave (300ms). Empty text clears the draft instead. */
   const scheduleDraftSave = useCallback((sid: string, getText: () => string) => {
     cancelPending();
+    noteDraftEdit(sid);
     // Emptying is applied at the gesture: a delayed clear must not invalidate
     // edits other composers make to this draft after it.
     if (!getText()) {

@@ -25,6 +25,10 @@ let snapshot: string | null = null;
 export const getDraft = (id: string) => texts.get(id)?.text || '';
 export const hasComposerDrafts = () => [...texts.values()].some(record => record.text);
 export const getDraftVersion = (id: string) => texts.get(id)?.revision || 0;
+// Local typing per draft, counted at the keystroke, before any autosave lands.
+const edits = new Map<string, number>();
+export const noteDraftEdit = (id: string) => { edits.set(id, (edits.get(id) || 0) + 1); };
+export const getDraftEdits = (id: string) => edits.get(id) || 0;
 /** Why the latest local write for `id` was not stored, if it failed. */
 export const getDraftWriteError = (id: string) => writeErrors.get(id);
 const seqOf = (id: string) => localSeq.get(id) || 0;

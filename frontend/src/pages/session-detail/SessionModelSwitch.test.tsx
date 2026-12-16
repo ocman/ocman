@@ -329,3 +329,31 @@ it('hands a late failure to the untouched composer that is open', async () => {
   expect(await screen.findByText('Delivery failed')).toBeInTheDocument();
   expect(await screen.findByRole('button', { name: 'Remove image attachment 1' })).toBeInTheDocument();
 });
+
+it('keeps a late failure apart from unsaved text typed in the open composer', async () => {
+  const fail = await leaveWithPendingImageSend();
+  mountOn('second');
+  const input = await screen.findByRole('textbox');
+  fireEvent.input(input, { target: { value: 'new words' } });
+  await fail();
+  expect(await screen.findByText('Delivery failed')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Remove image attachment 1' })).not.toBeInTheDocument();
+  expect(screen.getByRole('textbox')).toHaveValue('new words');
+  fireEvent.click(await screen.findByRole('button', { name: 'Restore failed message' }));
+  expect(await screen.findByRole('button', { name: 'Remove image attachment 1' })).toBeInTheDocument();
+});
+
+it('keeps a late failure apart from a saved draft when reopened', async () => {
+  const fail = await leaveWithPendingImageSend();
+  mountOn('first');
+  const input = await screen.findByRole('textbox');
+  fireEvent.input(input, { target: { value: 'new words' } });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+  cleanup();
+  await fail();
+  mountOn('second');
+  expect(await screen.findByText('Delivery failed')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Remove image attachment 1' })).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('new words'));
+  expect(screen.getByRole('button', { name: 'Restore failed message' })).toBeInTheDocument();
+});

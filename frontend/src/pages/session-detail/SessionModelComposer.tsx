@@ -6,6 +6,7 @@ import { useMachinePlatforms } from '../../lib/useCapabilities';
 import { queueSessionModel } from '../../lib/sessionModel';
 import { useConfirm } from '../../lib/useConfirm';
 import type { SwitchConfirmation } from './platformSwitchSend';
+import { discardDraft, saveDraft } from '../../lib/composerDraft';
 import { type Attachments, dropRetry, keepRetry, noteAttachmentEdit, openComposer, submission, takeRetry } from './switchRecovery';
 
 
@@ -37,10 +38,11 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
   const [retry, setRetry] = useState(() => takeRetry(sessionId, platform));
   const [recoveries, setRecoveries] = useState(0);
   useEffect(() => { if (retry) dropRetry(sessionId); }, [retry, sessionId]);
-  const attachments = useRef<Attachments>(retry?.attachments ?? { images: [], files: [] });
+  const apart = retry?.apart;
+  const attachments = useRef<Attachments>(!apart && retry?.attachments || { images: [], files: [] });
   const [error, setError] = useState(retry?.error ?? '');
   useEffect(() => openComposer(sessionId, platform, next => {
-    attachments.current = next.attachments;
+    if (!next.apart) attachments.current = next.attachments;
     setRetry(next);
     setError(next.error);
     setRecoveries(count => count + 1);
@@ -63,6 +65,18 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
     unmounted.current = controller;
     return () => { mounted.current = false; controller.abort(); };
   }, [sessionId]);
+
+  // Replaces the newer draft with the failed prompt the user asked back.
+  function restore() {
+    if (!retry?.apart) return;
+    const key = composer.draftKey ?? sessionId;
+    discardDraft(key);
+    saveDraft(key, retry.apart.text);
+    attachments.current = retry.attachments;
+    setRetry({ ...retry, apart: undefined });
+    setError('');
+    setRecoveries(count => count + 1);
+  }
 
   function pick(model: string, next?: string) {
     if (sending) return;
@@ -99,7 +113,10 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
     setError('');
     if (!next) return composer.onSend?.(text, images, queue, files);
     setSending(true);
-    const started = submission(sessionId, composer.draftKey ?? sessionId);
+    const draftKey = composer.draftKey ?? sessionId;
+    const started = submission(sessionId, draftKey);
+    // The prompt as typed: the composer appends uploaded file references after it.
+    const plain = files?.length || attachments.current.files.length ? text.replace(/(^|\n\n)Attached files saved on disk:\n[\s\S]*$/, '') : text;
     try {
       const { sendWithSwitch } = await import('./platformSwitchSend');
       let confirm: string | undefined;
@@ -126,9 +143,10 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
       const switched = typeof raw === 'string' && raw ? raw : '';
       // Adopting the platform remounts this composer, and a conversation left
       // mid-send is reopened later: either way the next mount takes the retry.
-      // A composer edited since this send holds a newer draft and must not inherit its attachments.
-      const owned = mounted.current || started.untouched();
-      if (owned && (switched || !mounted.current)) keepRetry(sessionId, { platform: switched || platform, error: message, attachments: attachments.current }, mounted.current);
+      // A composer edited since this send holds a newer draft: the failed prompt is kept apart from it.
+      const apart = !mounted.current && !started.untouched();
+      if (switched || !mounted.current) keepRetry(sessionId, { platform: switched || platform, error: message,
+        attachments: attachments.current, ...(apart ? { apart: { text: plain } } : {}) }, mounted.current);
       if (switched) adopt(next, switched);
       if (message) setError(message);
       throw reason;
@@ -138,14 +156,14 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
   }
 
   return <>
-    {error && <InlineAlert>{error}</InlineAlert>}
+    {error && (apart ? <InlineAlert retryLabel="Restore failed message" onRetry={restore}>{error}</InlineAlert> : <InlineAlert>{error}</InlineAlert>)}
     {target && <InlineAlert compact tone="warning" retryLabel="Keep current platform" retrying={sending} onRetry={() => setTarget(null)}>
       {sending ? `Switching to ${nameOf(target.platform)}…` : !composer.isRunning || handoff?.interruptRestart
         ? `Sending switches this conversation to ${nameOf(target.platform)}.` : handoff?.queueSwitch
           ? `Sending queues a switch to ${nameOf(target.platform)} after this turn.` : `Wait for this turn to finish to switch to ${nameOf(target.platform)}.`}
     </InlineAlert>}
     <Composer key={recoveries} {...composer} platform={platform} onSend={send} queueUnavailable={target && !handoff?.queueSwitch ? 'This platform cannot queue a switch.' : composer.queueUnavailable}
-      initialAttachments={retry?.attachments ?? composer.initialAttachments}
+      initialAttachments={!apart && retry?.attachments || composer.initialAttachments}
       onAttachmentsChange={next => { attachments.current = next; noteAttachmentEdit(sessionId); composer.onAttachmentsChange?.(next); }}
       selectedModel={target ? target.model : composer.selectedModel}
       selectedAgent={target ? '' : composer.selectedAgent}
