@@ -135,7 +135,7 @@ func (m *Module) reader(platform string) segmentReader {
 }
 
 // segmentPage reads n messages of a closed segment, skipping the newest skip.
-func (m *Module) segmentPage(ctx context.Context, a, s Segment, read segmentReader, activeCount, n, skip int) (*platforms.SessionDetail, error) {
+func (m *Module) segmentPage(ctx context.Context, a, s Segment, read segmentReader, activeCount, n, skip int, display bool) (*platforms.SessionDetail, error) {
 	total := activeCount + a.Start
 	if s.Binding != a.Binding {
 		head, err := read(ctx, s.Binding, 1, 0)
@@ -162,12 +162,20 @@ func (m *Module) segmentPage(ctx context.Context, a, s Segment, read segmentRead
 			return nil, platforms.ErrHistoryUnavailable
 		}
 	}
+	if !display {
+		filterHistoryNotices(page, isHistoryNotice)
+		return page, nil
+	}
 	return page, m.pageNotices(ctx, s, page, read, offset, n+skip == int(s.End.Int64)-s.Start)
 }
 
 // Merge pages newest-first by segment, keeping each page chronological.
 // A resumed binding also contains earlier turns, excluded by Start.
 func (m *Module) Merge(ctx context.Context, a Segment, d *platforms.SessionDetail, limit, offset, after int) error {
+	return m.merge(ctx, a, d, limit, offset, after, true)
+}
+
+func (m *Module) merge(ctx context.Context, a Segment, d *platforms.SessionDetail, limit, offset, after int, display bool) error {
 	if a.Root == "" {
 		return nil
 	}
@@ -187,7 +195,7 @@ func (m *Module) Merge(ctx context.Context, a Segment, d *platforms.SessionDetai
 			return true
 		})
 	}
-	if activeCount > 0 && offset >= activeCount || activeCount == 0 && a.Start > 0 && a.FailureStartAt == 0 {
+	if !display || offset > 0 && offset >= activeCount || activeCount == 0 && a.Start > 0 && a.FailureStartAt == 0 {
 		filterHistoryNotices(d, isHistoryNotice)
 	} else if err := m.pageNotices(ctx, a, d, m.reader(a.Platform), min(offset, activeCount), offset+nativeHistoryCount(d.Messages) >= activeCount); err != nil {
 		return err
@@ -221,7 +229,7 @@ func (m *Module) Merge(ctx context.Context, a Segment, d *platforms.SessionDetai
 		}
 		d.TotalMessages += count
 		if count == 0 {
-			if skip != 0 || read == nil || s.Start != 0 && s.FailureStartAt == 0 {
+			if !display || skip != 0 || read == nil || s.Start != 0 && s.FailureStartAt == 0 {
 				continue
 			}
 		} else if skip >= count {
@@ -240,7 +248,7 @@ func (m *Module) Merge(ctx context.Context, a Segment, d *platforms.SessionDetai
 			left--
 			continue
 		}
-		page, err := m.segmentPage(ctx, a, s, read, activeCount, n, skip)
+		page, err := m.segmentPage(ctx, a, s, read, activeCount, n, skip, display)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -248,6 +256,10 @@ func (m *Module) Merge(ctx context.Context, a Segment, d *platforms.SessionDetai
 			err = platforms.ErrHistoryUnavailable
 		}
 		if err != nil {
+			if n == 0 {
+				noticeReadFailed(s, err)
+				continue
+			}
 			if offset != 0 || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				return err
 			}

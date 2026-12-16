@@ -4,6 +4,11 @@ import { storedMessageIds } from './sessionView';
 export type ReadingSeekResult = 'found' | 'missing' | 'failed' | 'aborted';
 export type HistoryBoundary = { id: string; offset: number };
 
+/** Display notices stay in the rendered page but never consume a server offset. */
+export function nativeHistoryIds(detail: SessionDetail) {
+  return storedMessageIds({ ...detail, messages: detail.messages?.filter(m => m.data?.role !== 'notice') });
+}
+
 /** Use the last known offset, but never accept a page without the boundary. */
 export async function readAdjacentHistory(
   id: string, pageSize: number, forward: boolean, hint: HistoryBoundary | undefined,
@@ -13,7 +18,7 @@ export async function readAdjacentHistory(
     const count = forward ? Math.min(pageSize, anchorOffset) : pageSize;
     const offset = forward ? anchorOffset - count : anchorOffset;
     const detail = await fetchPage(count + 1, offset);
-    const ids = storedMessageIds(detail);
+    const ids = nativeHistoryIds(detail);
     return (forward ? ids[0] : ids.at(-1)) === id ? { detail, offset } : null;
   };
   if (hint?.id === id) {
@@ -42,7 +47,7 @@ export async function readHistoryPage(
     while (!signal.aborted) {
       const detail = await fetchPage(limit, offset);
       if (signal.aborted) break;
-      const ids = storedMessageIds(detail);
+      const ids = nativeHistoryIds(detail);
       if (!ids.length) return 'missing';
       if (ids[0] === previousFirst) return 'failed';
       const index = ids.indexOf(messageId);

@@ -12,7 +12,7 @@ import { reduceLiveSessionView } from '../../lib/conversation/liveSessionView';
 import type { StreamDebugEvent } from '../../lib/conversation/conversationStream';
 import { HISTORY_SYNC_STALLED } from '../../lib/historySyncRetry';
 import { platformMessageCount, storedMessageIds } from './sessionView';
-import { readAdjacentHistory, readHistoryPage, type HistoryBoundary, type ReadingSeekResult } from './readingHistory';
+import { nativeHistoryIds, readAdjacentHistory, readHistoryPage, type HistoryBoundary, type ReadingSeekResult } from './readingHistory';
 import { useSessionCache } from './useSessionCache';
 import { useSessionLifecycle } from './useSessionLifecycle';
 import { patchSessionLists } from '../../lib/sessionsCache';
@@ -193,19 +193,24 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
       if (current.sessionId !== sessionId || detail.session.id !== sessionId || current.session?.platform !== before.session?.platform) return;
       const newMsgs = detail.messages || [];
       const newParts = detail.parts || [];
-      const ids = storedMessageIds(detail);
-      for (const id of ids) storedIdsRef.current.add(id);
+      const stored = storedMessageIds(detail);
+      const ids = nativeHistoryIds(detail);
+      for (const id of stored) storedIdsRef.current.add(id);
       syncStoredIds();
       if (newMsgs.length === 0) return;
       const existingIds = new Set(current.messages.map((m) => m.id));
-      const fresh = newMsgs.filter(m => !existingIds.has(m.id) && (!window || ids.includes(m.id)));
-      const newestIndex = current.messages.findIndex(m => m.id === window?.newest.id);
+      const fresh = newMsgs.filter(m => !existingIds.has(m.id) && (!window || stored.includes(m.id)));
+      const newest = ids.findLast(id => !existingIds.has(id));
+      let newestIndex = current.messages.findIndex(m => m.id === window?.newest.id);
+      // The overlapping native row can have trailing notices on both pages.
+      while (forward && current.messages[newestIndex + 1]?.data?.role === 'notice' &&
+        stored.includes(current.messages[newestIndex + 1].id)) newestIndex++;
       let combined = forward ? [...current.messages.slice(0, newestIndex + 1), ...fresh, ...current.messages.slice(newestIndex + 1)] : [...fresh, ...current.messages];
       if (forward && maxMessages > 0 && combined.length > maxMessages) combined = combined.slice(-trimTo);
       const retained = new Set(combined.map(m => m.id));
       if (window) setReadingWindow({ ...window,
         oldest: !forward && ids.length ? { id: ids[0], offset: offset + ids.length - 1 } : window.oldest,
-        newest: forward && fresh.length ? { id: fresh.at(-1)!.id, offset: offset + ids.length - 1 - ids.indexOf(fresh.at(-1)!.id) } : window.newest,
+        newest: forward && newest ? { id: newest, offset: offset + ids.length - 1 - ids.indexOf(newest) } : window.newest,
         gap: window.gap && (!forward || !ids.some(id => current.messages.slice(newestIndex + 1).some(m => m.id === id)) && offset > 0) });
       const existingPartIds = new Set(current.parts.map((p) => p.id));
       dispatch({ type: 'load', view: {
@@ -238,18 +243,20 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
     if (typeof page === 'string') return page;
     if (page.detail.session.id !== sessionId || page.detail.session.platform !== current.session?.platform) return 'failed';
     const existing = new Set(current.messages.map(message => message.id));
-    const ids = storedMessageIds(page.detail);
-    const older = page.detail.messages.filter(message => ids.includes(message.id) && !existing.has(message.id));
-    if (!older.length) return 'found';
+    const stored = storedMessageIds(page.detail);
+    const ids = nativeHistoryIds(page.detail);
+    const older = page.detail.messages.filter(message => stored.includes(message.id) && !existing.has(message.id));
+    const anchors = ids.filter(id => !existing.has(id));
+    if (!anchors.length) return 'found';
     const olderIds = new Set(older.map(message => message.id));
-    for (const id of ids) storedIdsRef.current.add(id);
+    for (const id of stored) storedIdsRef.current.add(id);
     syncStoredIds();
     const tail = maxMessages > 0 ? current.messages.slice(-Math.max(1, trimTo - older.length)) : current.messages;
     const tailIds = new Set(tail.map(message => message.id));
     setReadingGapError(false);
     const hint = (id: string) => ({ id, offset: page.nextOffset - 1 - ids.indexOf(id) });
-    setReadingWindow({ sessionId, platform: current.session?.platform, oldest: hint(older[0].id), newest: hint(older.at(-1)!.id),
-      gap: page.nextOffset - ids.length > tail.filter(m => storedIdsRef.current.has(m.id)).length });
+    setReadingWindow({ sessionId, platform: current.session?.platform, oldest: hint(anchors[0]), newest: hint(anchors.at(-1)!),
+      gap: page.nextOffset - ids.length > platformMessageCount(tail.filter(m => storedIdsRef.current.has(m.id))) });
     dispatch({ type: 'load', view: { ...current, messages: [...older, ...tail],
       parts: [...page.detail.parts.filter(part => olderIds.has(part.messageId)), ...current.parts.filter(part => tailIds.has(part.messageId))] } });
     setTotalMessages(total => Math.max(total, page.detail.totalMessages || page.detail.session.messageCount || 0));

@@ -9,7 +9,35 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	log "github.com/sirupsen/logrus"
 )
+
+// Keep the native position from the original page. An append changes its
+// offset from the tail, so rebase that offset once on the observed count.
+func noticeRow(ctx context.Context, read segmentReader, id string, total, offset int) (*platforms.SessionDetail, error) {
+	if read == nil || offset < 0 {
+		return nil, platforms.ErrHistoryUnavailable
+	}
+	for range 2 {
+		d, err := read(ctx, id, 1, offset)
+		if err != nil {
+			return nil, err
+		}
+		if d == nil || d.TotalMessages < total {
+			break
+		}
+		if d.TotalMessages == total {
+			return d, nil
+		}
+		offset += d.TotalMessages - total
+		total = d.TotalMessages
+	}
+	return nil, platforms.ErrHistoryUnavailable
+}
+
+func noticeReadFailed(s Segment, err error) {
+	log.WithError(err).WithFields(log.Fields{"session_id": s.Binding, "platform": s.Platform}).Warn("reading handoff display notices")
+}
 
 func failureHistoryCutoff(platform string, ownerAt int64) int64 {
 	if owner, _ := platforms.SplitPlatformID(platform); owner != "" {
@@ -41,19 +69,19 @@ func (m *Module) pageNotices(ctx context.Context, s Segment, page *platforms.Ses
 		if local {
 			m.LocalNotices(ctx, s.Platform, s.Binding, extra)
 		} else if owner != "" {
-			if read == nil {
-				return platforms.ErrHistoryUnavailable
-			}
 			var err error
-			extra, err = read(ctx, s.Binding, 1, page.TotalMessages-s.Start)
+			extra, err = noticeRow(ctx, read, s.Binding, page.TotalMessages, page.TotalMessages-s.Start)
 			if err != nil {
-				return err
-			}
-			if extra == nil || extra.TotalMessages != page.TotalMessages {
-				return platforms.ErrHistoryUnavailable
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				noticeReadFailed(s, err)
+				extra = nil
 			}
 		}
-		addNotices(page, extra)
+		if extra != nil {
+			addNotices(page, extra)
+		}
 	} else if local && s.End.Valid {
 		m.LocalNotices(ctx, s.Platform, s.Binding, page)
 	}
@@ -64,15 +92,17 @@ func (m *Module) pageNotices(ctx context.Context, s Segment, page *platforms.Ses
 	// Within an activation (and across legacy boundaries), the next native
 	// row owns notices at or after its timestamp.
 	if offset > 0 && (end == 0 || offset > page.TotalMessages-int(s.End.Int64) || !s.End.Valid) {
-		if read == nil {
-			return platforms.ErrHistoryUnavailable
-		}
-		boundary, err := read(ctx, s.Binding, 1, offset-1)
-		if err != nil {
-			return err
-		}
-		if boundary == nil || boundary.TotalMessages != page.TotalMessages || nativeHistoryCount(boundary.Messages) != 1 {
-			return platforms.ErrHistoryUnavailable
+		boundary, err := noticeRow(ctx, read, s.Binding, page.TotalMessages, offset-1)
+		if err != nil || nativeHistoryCount(boundary.Messages) != 1 {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if err == nil {
+				err = platforms.ErrHistoryUnavailable
+			}
+			noticeReadFailed(s, err)
+			filterHistoryNotices(page, isHistoryNotice)
+			return nil
 		}
 		end = firstNativeAt(boundary)
 	}

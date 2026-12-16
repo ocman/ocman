@@ -32,7 +32,7 @@ func (m *Module) prepareBrief(ctx context.Context, from platforms.Platform, a Se
 	var items []historyItem
 	size, offset, limit := 0, 0, historyWindow
 	for {
-		if err := m.Merge(ctx, a, d, limit, offset, after); err != nil {
+		if err := m.merge(ctx, a, d, limit, offset, after, false); err != nil {
 			return nil, err
 		}
 		if d.HistoryRetryOffset != nil {

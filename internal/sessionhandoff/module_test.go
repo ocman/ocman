@@ -364,7 +364,7 @@ func TestClosedHistoryKeepsOnlyFailuresBeforeResumedNativeHistory(t *testing.T) 
 	}
 	s := Segment{Binding: "remote", End: sql.NullInt64{Int64: 1, Valid: true}}
 	a := Segment{Binding: "remote", Start: 1}
-	page, err := (&Module{}).segmentPage(t.Context(), a, s, read, 1, 1, 0)
+	page, err := (&Module{}).segmentPage(t.Context(), a, s, read, 1, 1, 0, true)
 	if err != nil || len(page.Messages) != 2 || page.Messages[1].ID != "original-error" || len(page.Parts) != 1 || page.Parts[0].MessageID != "original-error" {
 		t.Fatalf("closed history included a resumed failure or lost its own: %+v %v", page, err)
 	}
@@ -422,7 +422,7 @@ func TestMergeSeparatesFailureNoticesBeforeResumedNativeHistoryGrows(t *testing.
 				resumed++
 			}
 		}
-		if resumed != 1 || closed != 1 {
+		if resumed != 1-offset || closed != 1 {
 			t.Fatalf("offset: %d closed: %d resumed: %d", offset, closed, resumed)
 		}
 	}

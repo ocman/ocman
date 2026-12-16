@@ -295,6 +295,7 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 		}
 		return s.prune()
 	}
+	var pendingNotice []byte
 	for {
 		s.mu.Lock()
 		if s.evicted[lease] {
@@ -364,14 +365,17 @@ func (s *Supervisor) events(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		// Replay status committed before the notice even when both channels
+		// became ready while the previous batch was flushing.
+		if pendingNotice != nil && s.notices.current(pendingNotice) && writeNotice(w, controller, flusher, pendingNotice) != nil {
+			return
+		}
+		pendingNotice = nil
 		select {
 		case <-r.Context().Done():
 			return
 		case <-notify:
-		case data := <-notices:
-			if s.notices.current(data) && writeNotice(w, controller, flusher, data) != nil {
-				return
-			}
+		case pendingNotice = <-notices:
 		case <-heartbeat.C:
 			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(30 * time.Second))
 			if _, err := fmt.Fprint(w, ": heartbeat\n\n"); err != nil {

@@ -106,6 +106,44 @@ func TestCapPruneKeepsLeaseFlushingAcknowledgedFrame(t *testing.T) {
 	}
 }
 
+// Hold the stream on a frame while both the durable notification and the
+// live retry become ready. Neither select order may leave busy as the last frame.
+func TestRetryFollowsCommittedBusy(t *testing.T) {
+	s := supervisor(t)
+	snapshot := takeSnapshot(t, s, "a")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	w := &steppedWriter{header: http.Header{}, writing: make(chan []byte), release: make(chan struct{}), stop: ctx.Done()}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/events?notices=1&after=%d&lease=%s", snapshot.Cursor, snapshot.Lease), nil).WithContext(ctx))
+	}()
+	defer func() { cancel(); <-done }()
+	frame := func(want string) {
+		t.Helper()
+		select {
+		case data := <-w.writing:
+			if !bytes.Contains(data, []byte(want)) {
+				t.Fatalf("want %s, got %s", want, data)
+			}
+		case <-done:
+			t.Fatalf("stream ended before %s", want)
+		}
+	}
+	for range 20 {
+		publish(t, s, "message.part.updated", `{"part":{"sessionID":"a","id":"p"}}`)
+		frame("message.part.updated")
+		publish(t, s, "session.status", `{"sessionID":"a","status":{"type":"busy"}}`)
+		s.PublishSettlementRetry("a", "retrying")
+		w.release <- struct{}{}
+		frame("session.status")
+		w.release <- struct{}{}
+		frame("settlement-retry")
+		s.ClearSettlementRetry("a")
+		w.release <- struct{}{}
+	}
+}
+
 // steppedWriter is an SSE client that releases each event write on demand.
 // Closing stop fails any pending write, so a failed assertion cannot leave the
 // SSE handler blocked in Write.

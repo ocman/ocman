@@ -120,7 +120,8 @@ func TestUpgradedRemoteNoticePagination(t *testing.T) {
 			resume("r-host:alpha")
 			a.notices = append(a.notices, notice("ocman-failure-early", 40))
 			a.clock = 90
-			check(2, 1, 2, "segment0_first", "segment0_ocman-interruption-old", "ocman-failure-early")
+			check(1, 0, 2, "segment1_other", "ocman-failure-early")
+			check(2, 1, 2, "segment0_first", "segment0_ocman-interruption-old")
 			if grow {
 				a.rows = append(a.rows, row("later", 50), row("last", 70))
 				a.notices = append(a.notices, notice("ocman-notice-yes", 60), notice("ocman-failure-last", 80))
@@ -139,5 +140,53 @@ func TestUpgradedRemoteNoticePagination(t *testing.T) {
 				check(3, 0, 3, "segment0_first", "segment0_ocman-interruption-old", "segment1_other", "segment2_ocman-failure-early", "new")
 			}
 		})
+	}
+}
+
+func TestNoticeReadAfterOwnerGrowth(t *testing.T) {
+	ctx := t.Context()
+	owner := &ownerHistory{id: "a", rows: []db.Message{{ID: "first", TimeCreated: 20}, {ID: "new", TimeCreated: 30}}, notices: []db.Message{{ID: "early", TimeCreated: 10, Data: json.RawMessage(`{"role":"notice"}`)}}}
+	m := &Module{Deps: Deps{Store: statetest.Open(t, Schema), Lookup: func(platforms.ID) (platforms.Platform, bool) { return owner, true }}}
+	d := &platforms.SessionDetail{Messages: slices.Clone(owner.rows[:1]), TotalMessages: 1}
+	if err := m.Merge(ctx, Segment{Root: "a", Binding: "a", Platform: "r-host:alpha"}, d, 1, 0, -1); err != nil {
+		t.Fatal(err)
+	}
+	if d.TotalMessages != 1 || len(d.Messages) != 2 || d.Messages[0].ID != "early" || d.Messages[1].ID != "first" {
+		t.Fatalf("original page lost: %+v", d)
+	}
+}
+
+func TestNoticeOnlyOutageDoesNotBlockHistoryOrBrief(t *testing.T) {
+	ctx := t.Context()
+	store := statetest.Open(t, Schema)
+	_, err := store.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES ('a',0,'a','first',0,1),('a',1,'b','r-host:empty',0,0),('a',2,'c','last',0,NULL)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := &historyFake{texts: []string{"original request"}}
+	last := &historyFake{texts: []string{"new request"}}
+	missing := &ownerHistory{id: "unavailable"}
+	m := &Module{Deps: Deps{Store: store, Lookup: func(id platforms.ID) (platforms.Platform, bool) {
+		switch id {
+		case "first":
+			return first, true
+		case "last":
+			return last, true
+		}
+		return missing, true
+	}}}
+	a, err := m.Active(ctx, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, offset := range []int{0, 1} {
+		d, _ := last.Session(ctx, "c", 2, offset)
+		if err := m.Merge(ctx, a, d, 2, offset, -1); err != nil || d.HistoryRetryOffset != nil || len(d.Messages) != 2-offset {
+			t.Errorf("offset %d: %+v %v", offset, d, err)
+		}
+	}
+	d, _ := last.Session(ctx, "c", historyWindow, 0)
+	if _, err := m.prepareBrief(ctx, last, a, d, -1, platforms.HandoffCapabilities{}, nil); err != nil {
+		t.Fatal(err)
 	}
 }

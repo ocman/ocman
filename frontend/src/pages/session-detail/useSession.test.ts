@@ -789,6 +789,24 @@ describe('useSession — initial load', () => {
     expect(result.current.messages.some((message) => message.id === 'oldest')).toBe(true);
   });
 
+  it('keeps a trailing failure next to its native anchor when filling the reading gap', async () => {
+    const rows = Array.from({ length: 120 }, (_, i) => ({
+      id: `m-${i}`, sessionId: SID, timeCreated: i, data: { role: 'assistant' as const },
+    }));
+    const fetchSession = async (_id: string, limit: number, offset: number) => {
+      const end = rows.length - offset;
+      const detail = makeDetail({ totalMessages: rows.length, messages: rows.slice(Math.max(0, end - limit), end) });
+      const anchor = detail.messages.findIndex(m => m.id === 'm-59');
+      if (anchor >= 0) detail.messages.splice(anchor + 1, 0, { id: 'failure', sessionId: SID, timeCreated: 59, data: { role: 'notice' } });
+      return detail;
+    };
+    const { result } = renderHook(() => useSession(SID, { fetchSession }));
+    await waitFor(() => expect(result.current.historyReady).toBe(true));
+    await act(async () => { expect(await result.current.seekReadingPosition('m-45', new AbortController().signal)).toBe('found'); });
+    await act(async () => { await result.current.loadReadingGap?.(); });
+    expect(result.current.messages.slice(29, 32).map(m => m.id)).toEqual(['m-59', 'failure', 'm-60']);
+  });
+
   it('loads one bounded window for a deep reading anchor and continues paging from there', async () => {
     let messages = Array.from({ length: 330 }, (_, index) => ({
       id: `m-${index}`, sessionId: SID, timeCreated: index, data: { role: 'assistant' as const },
