@@ -2,6 +2,7 @@ package owned
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessioncatalog"
+	"github.com/ocman/ocman/internal/sessionfailure"
 )
 
 type gatedSource struct {
@@ -29,6 +31,29 @@ type eventPlatform struct {
 }
 
 func (p *eventPlatform) SetSessionEventSink(sink platforms.SessionEventSink) { p.sink = sink }
+
+func TestTurnFailureCallbackPreservesCanonicalIdentityOnRetry(t *testing.T) {
+	a, p, _ := fixture(t)
+	native := &eventPlatform{nativePlatform: p}
+	a.native = native
+	var first string
+	commitErr := context.DeadlineExceeded
+	a.SetSessionEventSink(platforms.SessionEventSink{OnTurnFailure: func(_ context.Context, route string, f sessionfailure.Failure) error {
+		if route != "test" || !sessioncatalog.IsID(f.SessionID) || f.EventID != "managed:stamped" || (first != "" && first != f.SessionID) {
+			t.Fatalf("wrong failure identity on replay: %s %+v", route, f)
+		}
+		first = f.SessionID
+		return commitErr
+	}})
+	f := sessionfailure.Failure{EventID: "managed:stamped", SessionID: "native", OccurredAt: 20, Message: "failed"}
+	if got := native.sink.OnTurnFailure(t.Context(), "test", f); !errors.Is(got, commitErr) || first == "" {
+		t.Fatalf("did not surface storage failure: %v", got)
+	}
+	commitErr = nil
+	if err := native.sink.OnTurnFailure(t.Context(), "test", f); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestLifecycleCallbacksUseCanonicalOwnerIdentityAndKeepQuotaMetadata(t *testing.T) {
 	a, p, _ := fixture(t)

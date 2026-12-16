@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/ocman/ocman/internal/sessionfailure"
 )
 
 // A long write transaction holds state.db's only writer connection. Read-only
@@ -16,6 +18,9 @@ func TestReadsProceedWhileWriteTransactionIsOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := database.PinSession(ctx, "opencode", "pinned"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.RecordTurnFailure(ctx, "opencode", sessionfailure.Failure{SessionID: "s", EventID: "failed", Message: "failed", OccurredAt: 1}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -52,6 +57,9 @@ func TestReadsProceedWhileWriteTransactionIsOpen(t *testing.T) {
 	}
 	if _, err := database.PinnedSessions(readCtx); err != nil {
 		t.Fatalf("PinnedSessions during write transaction: %v", err)
+	}
+	if failures, err := database.TurnFailures(readCtx, "opencode", "s", 0); err != nil || len(failures) != 1 {
+		t.Fatalf("TurnFailures during write transaction = %+v, %v", failures, err)
 	}
 
 	if err := tx.Commit(); err != nil {

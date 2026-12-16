@@ -28,6 +28,7 @@ type historyFake struct {
 	*platformtest.Fake
 	texts  []string
 	status db.SessionStatus
+	notice bool
 }
 
 func (f *historyFake) Session(_ context.Context, id string, limit, offset int) (*platforms.SessionDetail, error) {
@@ -38,6 +39,10 @@ func (f *historyFake) Session(_ context.Context, id string, limit, offset int) (
 		data, _ := json.Marshal(map[string]string{"type": "text", "text": f.texts[i]})
 		d.Messages = append(d.Messages, db.Message{ID: key, SessionID: id, Data: json.RawMessage(`{"role":"user"}`)})
 		d.Parts = append(d.Parts, db.Part{ID: key, MessageID: key, SessionID: id, Data: data})
+	}
+	if f.notice && offset == 0 {
+		d.Messages = append(d.Messages, db.Message{ID: "failed", SessionID: id, Data: json.RawMessage(`{"role":"notice"}`)})
+		d.Parts = append(d.Parts, db.Part{ID: "failed-part", MessageID: "failed", SessionID: id, Data: json.RawMessage(`{"type":"turn-failure","text":"failed"}`)})
 	}
 	return d, nil
 }
@@ -320,6 +325,11 @@ func TestMergeReadsRetainedHistoryAndFailsUnreadableSegments(t *testing.T) {
 	if err != nil || fmt.Sprint(got) != "[first second middle now]" || total != 4 {
 		t.Fatalf("merged %q total %d %v", got, total, err)
 	}
+	middle.notice = true
+	if got, total, err := page(1, 1); err != nil || fmt.Sprint(got) != "[middle failed]" || total != 4 {
+		t.Fatalf("closed owner page with a failure notice: %q total %d %v", got, total, err)
+	}
+	middle.notice = false
 	adapters["broken"] = brokenFake{&platformtest.Fake{}}
 	// Pages that skip the unreadable segment keep their offsets.
 	for offset, want := range []string{"[now]", "", "[second]", "[first]"} {

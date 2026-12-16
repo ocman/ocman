@@ -23,7 +23,8 @@ var secret = regexp.MustCompile(`(?i)(?:\b(?:bearer|basic)\s+[^\s,;]+|\b(?:api[_
 func Parse(raw []byte) (Failure, bool) {
 	var p struct {
 		Failure
-		Error struct {
+		Transient bool `json:"transient"`
+		Error     struct {
 			Name    string `json:"name"`
 			Message string `json:"message"`
 			Data    struct {
@@ -32,7 +33,7 @@ func Parse(raw []byte) (Failure, bool) {
 			} `json:"data"`
 		} `json:"error"`
 	}
-	if json.Unmarshal(raw, &p) != nil || p.SessionID == "" {
+	if json.Unmarshal(raw, &p) != nil || p.SessionID == "" || p.Transient {
 		return Failure{}, false
 	}
 	f := p.Failure

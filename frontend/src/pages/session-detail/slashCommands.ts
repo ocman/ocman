@@ -238,7 +238,7 @@ const undoRedo: SlashCommand = {
     }
     try {
       if (command === 'undo') {
-        const last = messagesRef.current.at(-1);
+        const last = messagesRef.current.findLast((m) => !/^segment\d+_/.test(m.id) && (m.data.role === 'user' || m.data.role === 'assistant'));
         if (!last) return;
         await api.revertSession(session.id, last.id);
       } else {

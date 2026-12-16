@@ -28,7 +28,7 @@ func (d *DB) RecordTurnFailure(ctx context.Context, platform string, f sessionfa
 }
 
 func (d *DB) TurnFailures(ctx context.Context, platform, id string, after int64) ([]sessionfailure.Failure, error) {
-	rows, err := d.db.QueryContext(ctx, `SELECT event_id, occurred_at, name, message, status_code FROM session_turn_failure
+	rows, err := d.reader().QueryContext(ctx, `SELECT event_id, occurred_at, name, message, status_code FROM session_turn_failure
 		WHERE platform=? AND session_id=? AND occurred_at>=? ORDER BY occurred_at,event_id`, platform, id, after)
 	if err != nil {
 		return nil, err

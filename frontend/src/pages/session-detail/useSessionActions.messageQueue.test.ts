@@ -100,7 +100,10 @@ describe('useSessionActions — undo and redo (#293)', () => {
 
   it('reverts the last message then reloads the thread', async () => {
     const options = makeOptions({ current: false });
-    options.messagesRef.current = [{ id: 'msg-1' } as never];
+    options.messagesRef.current = [
+      { id: 'msg-1', data: { role: 'assistant' } },
+      { id: 'ocman-failure-1', data: { role: 'notice' } },
+    ] as typeof options.messagesRef.current;
     options.refreshThread = vi.fn().mockResolvedValue(undefined);
     const { result } = renderHook(() => useSessionActions(options));
 

@@ -389,7 +389,7 @@ func (r *retrier) failed(err error) bool {
 			slog.Error("Persisting Antigravity "+r.what+" keeps failing", "native_session_id", r.session, "error", err)
 		}
 		if !r.surfaced {
-			r.surfaced = r.b.sup.Publish(event("session.error", map[string]any{"sessionID": r.session, "error": map[string]any{
+			r.surfaced = r.b.sup.Publish(event("session.error", map[string]any{"sessionID": r.session, "transient": true, "error": map[string]any{
 				"name": "UnknownError", "data": map[string]any{"message": "Ocman cannot persist this Antigravity " + r.what + "; it keeps retrying."},
 			}}), nil) == nil
 		}

@@ -42,6 +42,7 @@ func (s sessionMCPService) enrichDetail(ctx context.Context, adapter platforms.P
 		key = string(registered)
 	}
 	s.server.enrichSessionDetail(ctx, string(adapter.ID()), id, detail, !isRemotePlatformID(key))
+	s.server.enrichTurnFailureHistory(ctx, key, id, detail)
 	s.server.enrichSessionCreator(ctx, key, id, detail)
 	detail.Session.Platform = key
 	for i := range detail.SessionTree {

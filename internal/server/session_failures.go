@@ -58,6 +58,12 @@ func (s *Server) injectTurnFailures(ctx context.Context, platform, id string, de
 	slices.SortStableFunc(detail.Parts, func(a, b db.Part) int { return cmp.Compare(a.TimeCreated, b.TimeCreated) })
 }
 
+func (s *Server) enrichTurnFailureHistory(ctx context.Context, route, id string, detail *platforms.SessionDetail) {
+	if s.stateDB != nil && !isRemotePlatformID(route) {
+		s.injectTurnFailures(ctx, route, id, detail)
+	}
+}
+
 func oldestFailurePageMessage(detail *platforms.SessionDetail) (oldest int64) {
 	for _, m := range detail.Messages {
 		var data struct{ Role string }

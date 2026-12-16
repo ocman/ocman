@@ -2,14 +2,58 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/remote"
+	pb "github.com/ocman/ocman/internal/remote/proto"
 	"github.com/ocman/ocman/internal/sessionfailure"
 	"github.com/ocman/ocman/internal/state/statetest"
 )
+
+type namedFailurePlatform struct {
+	*fakePlatformWithDetail
+	sink platforms.SessionEventSink
+}
+
+func (p *namedFailurePlatform) SetSessionEventSink(sink platforms.SessionEventSink) { p.sink = sink }
+
+func TestTurnFailureHistoryUsesNamedConnection(t *testing.T) {
+	const id = "named-session"
+	const route = "cnx_test"
+	ctx := t.Context()
+	for _, kind := range []platforms.ID{"opencode", "claudecode"} {
+		t.Run(string(kind), func(t *testing.T) {
+			reg := platforms.NewRegistry()
+			p := &namedFailurePlatform{fakePlatformWithDetail: &fakePlatformWithDetail{fakePlatform: fakePlatform{PlatformID: string(kind)}, detailSession: &db.Session{ID: id}}}
+			if err := reg.RegisterConnection(route, p); err != nil {
+				t.Fatal(err)
+			}
+			s := New(nil, statetest.Open(t, ModuleSchemas()...), "", reg, nil)
+			if kind == "opencode" {
+				s.recordOpenCodeTurnFailure(ctx, route, []byte(`{"eventID":"failure","sessionID":"named-session","occurredAt":150,"error":{"message":"named failure"}}`))
+			} else if err := p.sink.OnTurnFailure(ctx, string(kind), sessionfailure.Failure{EventID: "failure", SessionID: id, OccurredAt: 150, Message: "named failure"}); err != nil {
+				t.Fatal(err)
+			}
+			r := httptest.NewRequest(http.MethodGet, "/api/session/"+id+"?platform="+route, nil)
+			r.SetPathValue("id", id)
+			w := httptest.NewRecorder()
+			s.handleSession(w, r)
+			if w.Code != 200 || !strings.Contains(w.Body.String(), `"text":"named failure"`) {
+				t.Fatalf("local history (%d): %s", w.Code, w.Body)
+			}
+			owner := remote.NewServer(reg, nil, "owner", "test").UseSessionEnricher(s.EnrichRemoteSessionDetail)
+			resp, err := owner.Session(ctx, &pb.SessionReq{Platform: route, SessionId: id})
+			if err != nil || !strings.Contains(string(resp.GetPayload()), `"text":"named failure"`) {
+				t.Fatalf("owner RPC history: %v %v", resp, err)
+			}
+		})
+	}
+}
 
 func TestTurnFailureHistory(t *testing.T) {
 	for _, platform := range []string{"opencode", "claudecode", "codex", "antigravity"} {

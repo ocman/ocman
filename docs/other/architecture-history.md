@@ -12,7 +12,8 @@ flowchart LR
     Agent[Platform execution] --> Observer[Owner event watcher]
     Observer --> Failures[(Turn failures in state.db)]
     Failures --> History[Conversation reads]
-    Observer --> Live[Live conversation events]
+    Agent --> Live[Live conversation events]
+    Failures -->|Invalidate history| History
     History --> Thread[Inline conversation notice]
     Live --> Thread
 ```

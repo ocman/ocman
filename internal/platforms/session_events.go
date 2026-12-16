@@ -35,3 +35,12 @@ type SessionEventSink struct {
 type SessionEventSource interface {
 	SetSessionEventSink(SessionEventSink)
 }
+
+func (s SessionEventSink) forRoute(id ID) SessionEventSink {
+	if record := s.OnTurnFailure; record != nil {
+		s.OnTurnFailure = func(ctx context.Context, _ string, f sessionfailure.Failure) error {
+			return record(ctx, string(id), f)
+		}
+	}
+	return s
+}

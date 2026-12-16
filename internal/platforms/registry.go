@@ -68,7 +68,7 @@ func (r *Registry) register(id ID, p Platform, replace bool) error {
 	}
 	r.byID[id] = p
 	if source, ok := p.(SessionEventSource); ok {
-		source.SetSessionEventSink(r.sink)
+		source.SetSessionEventSink(r.sink.forRoute(id))
 	}
 	return nil
 }
@@ -116,9 +116,9 @@ func (r *Registry) SetSessionEventSink(sink SessionEventSink) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.sink = sink
-	for _, p := range r.byID {
+	for id, p := range r.byID {
 		if source, ok := p.(SessionEventSource); ok {
-			source.SetSessionEventSink(sink)
+			source.SetSessionEventSink(sink.forRoute(id))
 		}
 	}
 }

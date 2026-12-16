@@ -33,11 +33,18 @@ func (a Segment) Enrich(binding, message string, images int) (string, bool) {
 
 // Only the first message of a segment can carry its acknowledged handoff.
 func markDelivery(d *platforms.SessionDetail, s Segment, atStart bool) {
-	if !atStart || len(s.Digest) == 0 || len(d.Messages) == 0 {
+	if !atStart || len(s.Digest) == 0 {
+		return
+	}
+	first := 0
+	for first < len(d.Messages) && isHistoryNotice(d.Messages[first]) {
+		first++
+	}
+	if first == len(d.Messages) {
 		return
 	}
 	for _, p := range d.Parts {
-		if p.MessageID != d.Messages[0].ID {
+		if p.MessageID != d.Messages[first].ID {
 			continue
 		}
 		var part struct{ Text string }
@@ -46,7 +53,7 @@ func markDelivery(d *platforms.SessionDetail, s Segment, atStart bool) {
 		}
 		sum := sha256.Sum256([]byte(part.Text))
 		if bytes.Equal(sum[:], s.Digest) {
-			d.Messages[0].Handoff = true
+			d.Messages[first].Handoff = true
 			return
 		}
 	}
@@ -150,9 +157,10 @@ func (m *Module) Merge(ctx context.Context, a Segment, d *platforms.SessionDetai
 		return err
 	}
 	activeCount := max(0, d.TotalMessages-a.Start)
-	keep := max(0, activeCount-offset) + max(0, len(d.Messages)-min(limit, max(0, d.TotalMessages-offset)))
-	if keep < len(d.Messages) {
-		d.Messages = d.Messages[len(d.Messages)-keep:]
+	native := nativeHistoryCount(d.Messages)
+	keep := max(0, activeCount-offset) + max(0, native-min(limit, max(0, d.TotalMessages-offset)))
+	if keep < native {
+		d.Messages = trimNativeHistory(d.Messages, keep)
 		ids := map[string]bool{}
 		for _, msg := range d.Messages {
 			ids[msg.ID] = true
@@ -165,7 +173,7 @@ func (m *Module) Merge(ctx context.Context, a Segment, d *platforms.SessionDetai
 		}
 		d.Parts = parts
 	}
-	markDelivery(d, a, offset+len(d.Messages) == activeCount)
+	markDelivery(d, a, offset+nativeHistoryCount(d.Messages) == activeCount)
 	d.TotalMessages = activeCount
 	skip := max(0, offset-activeCount)
 	left := max(0, limit-max(0, activeCount-offset))
@@ -199,7 +207,7 @@ func (m *Module) Merge(ctx context.Context, a Segment, d *platforms.SessionDetai
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err == nil && (page == nil || len(page.Messages) != n) {
+		if err == nil && (page == nil || nativeHistoryCount(page.Messages) != n) {
 			err = platforms.ErrHistoryUnavailable
 		}
 		if err != nil {

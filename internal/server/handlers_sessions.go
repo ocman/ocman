@@ -154,6 +154,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 	if key, ok := s.registry.KeyFor(adapter); ok {
 		routeKey = key
 	}
+	s.enrichTurnFailureHistory(r.Context(), string(routeKey), sessionID, detail)
 	s.enrichSessionCreator(r.Context(), string(routeKey), sessionID, detail)
 	if detail.Session != nil {
 		detail.Session.ProjectDefaultModel = s.projectDefaultModel(r.Context(), detail.Session.Directory)
@@ -238,7 +239,6 @@ func (s *Server) enrichSessionDetail(ctx context.Context, platform, sessionID st
 		// Remote details are enriched on their owner before crossing gRPC;
 		// the hub must not read its own state DB for a remote session.
 		injectApprovalNotices(ctx, platform, sessionID, s.stateDB, &detail.Messages, &detail.Parts)
-		s.injectTurnFailures(ctx, platform, sessionID, detail)
 		s.enrichInterruptionHistory(ctx, platform, sessionID, detail)
 	}
 }
@@ -247,6 +247,7 @@ func (s *Server) enrichSessionDetail(ctx context.Context, platform, sessionID st
 // Session RPC returns the detail to its hub.
 func (s *Server) EnrichRemoteSessionDetail(ctx context.Context, platform, sessionID string, detail *platforms.SessionDetail) {
 	s.enrichSessionDetail(ctx, platform, sessionID, detail, true)
+	s.enrichTurnFailureHistory(ctx, platform, sessionID, detail)
 }
 
 // handleSessionTasks returns sub-session data for a batch of task
