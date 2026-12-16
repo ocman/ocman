@@ -213,6 +213,10 @@ export function matchShortcut(
 export function useShortcutDispatcher(): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // A focused control can own an Alt shortcut locally. Let it see the
+      // event before a global binding with the same keys (such as scrolling).
+      if (e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && e.target instanceof Element
+        && e.target.getAttribute('aria-keyshortcuts')?.split(/\s+/).includes(`Alt+${e.key}`)) return;
       const { shortcuts } = useShortcutRegistry.getState();
       const { match, preventDefault } = matchShortcut(shortcuts.values(), e);
       if (preventDefault) {

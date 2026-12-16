@@ -66,6 +66,8 @@ it.each(['agent', 'reasoning', 'skills', 'routines', 'permission'])(
     if (menu === 'reasoning') {
       const picker = screen.getByRole('dialog', { name: /Select a model/ });
       await waitFor(() => expect(within(picker).getByRole('combobox')).toHaveFocus());
+      await user.tab();
+      expect(within(picker).getByRole('radio', { name: 'default' })).toHaveFocus();
       await user.keyboard('{ArrowRight}{Enter}');
       expect(changed).toHaveBeenCalledWith('high');
     } else {

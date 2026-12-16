@@ -1,7 +1,7 @@
 import { test, expect, MOCK_SESSION, mockSessionWithLiveConnection } from './fixtures';
 
 for (const width of [1280, 390]) {
-  test(`sets reasoning from the model picker at ${width}px`, async ({ mockedPage: page }, testInfo) => {
+  test(`sets reasoning from the model picker at ${width}px`, async ({ mockedPage: page, browserName }, testInfo) => {
     await page.setViewportSize({ width, height: 720 });
     const url = `/api/session/${MOCK_SESSION.id}`;
     await page.route(new RegExp(`${url}(\\?|$)`), (route) => route.fulfill({ json: {
@@ -20,7 +20,21 @@ for (const width of [1280, 390]) {
     await composer.getByRole('button', { name: 'Sonnet' }).click();
     const picker = page.getByRole('dialog', { name: /Select a model/ });
     await expect(picker.getByRole('tab').first()).toHaveAccessibleName('Favorites');
-    await expect(picker.getByRole('combobox')).toBeFocused();
+    const search = picker.getByRole('combobox');
+    await expect(search).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    const all = picker.getByRole('tab', { name: 'All' });
+    await expect(all).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    const favorites = picker.getByRole('tab', { name: 'Favorites' });
+    await expect(favorites).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(favorites).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Tab');
+    await expect(search).toBeFocused();
+    await page.keyboard.press('Alt+ArrowDown');
+    await expect(all).toHaveAttribute('aria-selected', 'true');
+    await expect(search).toBeFocused();
     const pickerBox = (await picker.boundingBox())!;
     expect(pickerBox.x + pickerBox.width).toBeLessThanOrEqual(width);
     const levels = picker.getByRole('radiogroup', { name: 'Reasoning level' });
@@ -49,10 +63,16 @@ for (const width of [1280, 390]) {
     // Reopening starts on the current level; arrows step it and Enter on a level applies it.
     await composer.getByRole('button', { name: 'high', exact: true }).click();
     await expect(levels.getByRole('radio', { name: 'high', checked: true })).toBeVisible();
-    await expect(picker.getByRole('combobox')).toBeFocused();
+    await expect(search).toBeFocused();
+    // Safari's default keyboard preference requires Option+Tab to reach buttons.
+    const tabKey = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+    await page.keyboard.press(tabKey);
+    await expect(picker.getByRole('button', { name: 'Favorite Opus' })).toBeFocused();
+    await page.keyboard.press(tabKey);
+    await expect(levels.getByRole('radio', { name: 'high' })).toBeFocused();
     await page.keyboard.press('ArrowRight');
     await expect(levels.getByRole('radio', { name: 'max', checked: true })).toBeVisible();
-    await levels.getByRole('radio', { name: 'max' }).focus();
+    await expect(levels.getByRole('radio', { name: 'max' })).toBeFocused();
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('ArrowLeft');

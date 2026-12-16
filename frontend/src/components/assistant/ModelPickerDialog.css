@@ -8,16 +8,22 @@
 }
 .oc-model-picker--rail .oc-cmd-input { min-width: 0; }
 .oc-model-picker-effort { flex: none; }
+.oc-model-picker-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 4px 16px;
+  border-top: 1px solid var(--border);
+}
+.oc-model-picker-actions button[aria-pressed="true"] i { color: var(--yellow); }
 .oc-model-picker-effort-hint {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
   gap: 2px 12px;
-  padding: 0 16px 6px;
   font-size: 10px;
   color: var(--text-dim);
 }
-.oc-model-picker-effort-hint b,
 .oc-model-picker-effort-hint kbd { font: inherit; }
 
 /* Two-step mode highlights the hovered row without moving the active row. */
@@ -46,8 +52,7 @@
   font-size: 14px;
 }
 .oc-model-picker .oc-model-picker-row:hover .oc-model-picker-fav,
-.oc-model-picker .oc-cmd-item--selected .oc-model-picker-fav,
-.oc-model-picker .oc-model-picker-fav:focus-visible { opacity: 0.9; }
+.oc-model-picker .oc-cmd-item--selected .oc-model-picker-fav { opacity: 0.9; }
 .oc-model-picker .oc-model-picker-fav:hover,
 .oc-model-picker .oc-model-picker-fav--on { color: var(--yellow); opacity: 1; }
 
@@ -70,6 +75,12 @@
   text-transform: uppercase;
   color: var(--text-dim);
 }
+.oc-picker-rail-hint {
+  padding: 4px 10px;
+  color: var(--text-dim);
+  font-size: 10px;
+}
+.oc-picker-rail-hint kbd { font: inherit; }
 .oc-picker-rail > .oc-tabs-list {
   /* Shrink below the dialog height so long account lists scroll. */
   flex: 1 1 auto;

@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { isMacPlatform } from '../../lib/shortcuts';
 import { weightedSearch, type SearchKey } from '../../lib/weightedSearch';
 import { Modal } from '../Modal';
 import { PickerTabs, type PickerTabsConfig } from '../PickerTabs';
@@ -96,6 +97,7 @@ export interface CommandListPickerProps<T extends PickerEntryBase> {
   emptyMessage: string;
   /** True when an entry should show the current-selection check mark. */
   isCurrent: (e: T) => boolean;
+  preferCurrent?: boolean;
   initialQuery?: string;
   onSelect: (value: string) => void;
   /**
@@ -115,8 +117,6 @@ export interface CommandListPickerProps<T extends PickerEntryBase> {
   status?: ReactNode;
   /** Rendered below the list, inside the tab content, for the active entry. */
   footer?: (active: T | undefined) => ReactNode;
-  /** Handles ArrowLeft (-1) / ArrowRight (1) from search; true when consumed. */
-  onHorizontalKey?: (direction: 1 | -1, active: T | undefined) => boolean;
 }
 
 /**
@@ -140,6 +140,7 @@ export function CommandListPicker<T extends PickerEntryBase>({
   placeholder,
   emptyMessage,
   isCurrent,
+  preferCurrent = !searchable,
   initialQuery,
   onSelect,
   armable,
@@ -149,29 +150,28 @@ export function CommandListPicker<T extends PickerEntryBase>({
   verticalTabs,
   status,
   footer,
-  onHorizontalKey,
 }: CommandListPickerProps<T>) {
   // Parent remounts on open (conditional render), so useState picks up
   // initialQuery fresh each invocation without resurrecting stale state.
   const [query, setQuery] = useState(searchable ? (initialQuery ?? '') : '');
-  // null starts on the first row, or on the current entry when the list
-  // is not searchable or selection is two-step.
+  // null uses the default highlight for the current query.
   const [selectedValue, setSelectedValue] = useState<string | null>(null);
-  const startOnCurrent = !searchable || !!armable;
+  const startOnCurrent = preferCurrent && !query.trim();
   // Value explicitly armed by a click or arrow key; null means the current
   // entry and '' means none (after a search or tab reset).
   const [armedValue, setArmedValue] = useState<string | null>(null);
   const resetSelection = () => {
-    setSelectedValue('');
+    setSelectedValue(null);
     setArmedValue('');
   };
   const listRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const hasTabs = !!tabs;
+  const availableTabs = tabs?.items.filter((tab) => !tab.disabled) ?? [];
+  const canSwitchTabs = availableTabs.length > 1;
   useLayoutEffect(() => {
-    // Adding the first Favorites tab replaces the focused list subtree.
+    // Favoriting can add/remove the tab rail or remove a focused footer action.
     if (open && document.activeElement === document.body) searchRef.current?.focus();
-  }, [open, hasTabs]);
+  });
   // The list is a listbox driven from the input (combobox +
   // aria-activedescendant): focus stays in the search field, which is
   // what the arrow keys already assume. Without an input the listbox
@@ -229,22 +229,19 @@ export function CommandListPicker<T extends PickerEntryBase>({
   };
 
   const onInputKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') {
+    if (e.nativeEvent.isComposing) {
+      if (e.key === 'Escape') e.stopPropagation();
+      return;
+    }
+    if (e.shiftKey || e.ctrlKey || e.metaKey) return;
+    if (e.altKey) {
+      if (!tabs || !canSwitchTabs || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
       e.preventDefault();
-      onClose();
-    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-      // Text editing keeps the arrows; only an empty, unmodified search hands them over.
-      if (!query && !(e.shiftKey || e.altKey || e.ctrlKey || e.metaKey)
-        && onHorizontalKey?.(e.key === 'ArrowRight' ? 1 : -1, activeEntry)) e.preventDefault();
-    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.altKey && tabs) {
-      e.preventDefault();
-      const available = tabs.items.filter((tab) => !tab.disabled);
-      if (available.length < 2) return;
-      const current = available.findIndex((tab) => tab.value === tabs.value);
+      const current = availableTabs.findIndex((tab) => tab.value === tabs.value);
       const direction = e.key === 'ArrowDown' ? 1 : -1;
-      const next = current < 0 ? (direction > 0 ? 0 : available.length - 1) : (current + direction + available.length) % available.length;
+      const next = current < 0 ? (direction > 0 ? 0 : availableTabs.length - 1) : (current + direction + availableTabs.length) % availableTabs.length;
       resetSelection();
-      tabs.onChange(available[next].value);
+      tabs.onChange(availableTabs[next].value);
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       moveTo(Math.min(effectiveIndex + 1, entryIndexes.length - 1));
@@ -279,9 +276,11 @@ export function CommandListPicker<T extends PickerEntryBase>({
               className="oc-cmd-input"
               type="text"
               role="combobox"
+              aria-label={placeholder(total)}
               aria-expanded="true"
               aria-autocomplete="list"
               aria-controls={listId}
+              aria-keyshortcuts={canSwitchTabs ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
               aria-activedescendant={activeItemIndex >= 0 ? optionId(activeItemIndex) : undefined}
               placeholder={placeholder(total)}
               value={query}
@@ -343,7 +342,10 @@ export function CommandListPicker<T extends PickerEntryBase>({
     </>
   );
 
-  const picker = <PickerTabs tabs={tabs} vertical={verticalTabs} onChange={resetSelection}>{content}</PickerTabs>;
+  const railHint = searchable && canSwitchTabs && (
+    <span className="oc-picker-rail-hint"><kbd>{isMacPlatform() ? '⌥' : 'Alt+'}↑/↓</kbd> Switch tabs</span>
+  );
+  const picker = <PickerTabs tabs={tabs} vertical={verticalTabs} railHint={railHint} onChange={resetSelection}>{content}</PickerTabs>;
   return createPortal(
     <Modal
       label={placeholder(total)}

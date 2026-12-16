@@ -13,7 +13,7 @@ export interface PickerTabsConfig {
  * Tabs that filter a picker's list; the list itself is the tab content.
  * `vertical` puts the tabs in a labelled rail beside the list.
  */
-export function PickerTabs({ tabs, onChange, vertical, children }: { tabs?: PickerTabsConfig; onChange?: () => void; vertical?: boolean; children: ReactNode }) {
+export function PickerTabs({ tabs, onChange, vertical, railHint, children }: { tabs?: PickerTabsConfig; onChange?: () => void; vertical?: boolean; railHint?: ReactNode; children: ReactNode }) {
   if (!tabs) return <>{children}</>;
   const list = (
     <TabsList aria-label={tabs.label}>
@@ -26,8 +26,8 @@ export function PickerTabs({ tabs, onChange, vertical, children }: { tabs?: Pick
         onChange?.();
         tabs.onChange(value);
       }}>
-      {vertical ? <div className="oc-picker-rail"><div className="oc-picker-rail-title" aria-hidden="true">{tabs.label}</div>{list}</div> : list}
-      <TabsContent value={tabs.value}>{children}</TabsContent>
+      {vertical ? <div className="oc-picker-rail"><div className="oc-picker-rail-title" aria-hidden="true">{tabs.label}</div>{list}{railHint}</div> : list}
+      <TabsContent value={tabs.value} tabIndex={vertical ? -1 : 0}>{children}</TabsContent>
     </Tabs>
   );
 }

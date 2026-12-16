@@ -2,6 +2,7 @@ import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import type { SessionModelEntry } from '../../lib/api';
 import { ModelLabel } from '../ModelLogo';
 import { PlatformLogo } from '../PlatformBadge';
+import { Button } from '../Control';
 import { CommandListPicker } from './CommandListPicker';
 import { buildModelEntries, isPinnedModel, modelSearchKeys, modelSectionOf, modelSectionOrder, type ModelEntry } from './modelEntries';
 import { ModelBadges } from './ModelBadges';
@@ -9,7 +10,6 @@ import { useModelPlatformTabs } from './useModelPlatformTabs';
 import { favoritesTab } from './favoritesTab';
 import { describeModel } from './composerModel';
 import { EffortSlider } from './EffortSlider';
-import { stepEffort } from './effortLevels';
 import type { PickerTabsConfig } from '../PickerTabs';
 import './ModelPicker.css';
 import './ModelPickerDialog.css';
@@ -37,8 +37,7 @@ export interface ModelPickerProps {
   initialQuery?: string;
   onSelect: (model: string) => void;
   reasoning?: { current?: string; onSelect: (value: string) => void };
-  // Optional star-toggle handler. When provided, each row renders a
-  // clickable star that calls back with the desired next state
+  // Optional star-toggle handler. Calls back with the desired next state
   // (true = favorite, false = unfavorite). The parent owns the
   // persistence; the picker just flips the UI via the updated
   // `modelEntries` it receives on re-render.
@@ -91,15 +90,24 @@ export function ModelPicker({
   };
   const footer = (active: ModelEntry | undefined) => {
     const options = effortOptions(active?.value);
-    if (!active || options.length === 0) return null;
+    if (!active) return null;
     return (
       <div className="oc-model-picker-effort">
-        <EffortSlider options={options} value={levelFor(active.value)} onChange={(level) => setPending({ model: active.value, level })}
-          onConfirm={(level) => { confirm(active.value, level); onClose(); }} />
-        <div className="oc-model-picker-effort-hint">
-          <span><kbd>Enter</kbd> to use <b>{active.modelName}</b></span>
-          <span><kbd aria-label="Left and Right arrow keys">← / →</kbd> to adjust effort</span>
+        <div className="oc-model-picker-actions">
+          {onToggleFavorite && active.provider && (
+            <Button type="button" size="small" variant="ghost" key={active.value}
+              aria-label={`Favorite ${active.modelName}`} aria-pressed={active.isFavorite}
+              onClick={() => onToggleFavorite(active.provider, active.model, !active.isFavorite, active.platform || undefined)}>
+              <i className={active.isFavorite ? 'bi bi-star-fill' : 'bi bi-star'} aria-hidden="true" /> Favorite
+            </Button>
+          )}
+          <div className="oc-model-picker-effort-hint">
+            <span><kbd aria-label="Up and Down arrow keys">↑/↓</kbd> Browse</span>
+            <span><kbd>Enter</kbd> {`to use ${active.modelName}`}</span>
+          </div>
         </div>
+        {options.length > 0 && <EffortSlider options={options} value={levelFor(active.value)} onChange={(level) => setPending({ model: active.value, level })}
+          onConfirm={(level) => { confirm(active.value, level); onClose(); }} />}
       </div>
     );
   };
@@ -133,20 +141,20 @@ export function ModelPicker({
         </span>
       </div>
       {onToggleFavorite && e.provider && (
-        <button
-          type="button"
+        // The row shortcut is pointer-only. The footer exposes the same action
+        // as a proper toggle button, outside the listbox.
+        <span
           className={`oc-model-picker-fav${e.isFavorite ? ' oc-model-picker-fav--on' : ''}`}
-          aria-label={e.isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+          aria-hidden="true"
           title={e.isFavorite ? 'Unfavorite' : 'Favorite'}
-          // Stop propagation so clicking the star doesn't also pick the
-          // model and close the picker.
+          onMouseDown={(ev) => ev.preventDefault()}
           onClick={(ev) => {
             ev.stopPropagation();
             onToggleFavorite(e.provider, e.model, !e.isFavorite, e.platform || undefined);
           }}
         >
           <i className={e.isFavorite ? 'bi bi-star-fill' : 'bi bi-star'} />
-        </button>
+        </span>
       )}
     </>
   );
@@ -167,17 +175,12 @@ export function ModelPicker({
       placeholder={(total) => total > 0 ? `Select a model (${total} available)...` : 'Select a model...'}
       emptyMessage={viewingFavorites ? 'No matching favorites. Star a model to add it here.' : 'No models found'}
       isCurrent={(e) => e.isCurrent}
+      preferCurrent
       initialQuery={initialQuery}
       verticalTabs
       footer={footer}
       dialogClassName={activeTabs ? 'oc-model-picker--rail' : undefined}
       armable={reasoning ? (model) => optionsFor(model).length > 0 : undefined}
-      onHorizontalKey={(direction, active) => {
-        const options = effortOptions(active?.value);
-        if (!active || options.length === 0) return false;
-        setPending({ model: active.value, level: stepEffort(options, levelFor(active.value), direction) });
-        return true;
-      }}
       onSelect={(model) => confirm(model, levelFor(model))}
       onClose={onClose}
       onBack={onBack}
