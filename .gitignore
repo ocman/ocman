@@ -21,6 +21,7 @@ internal/webui/static/*
 *.local
 .envrc
 .direnv/
+/.opencode/
 # Playwright test run artifacts (screenshots, traces, error context).
 frontend/test-results/
 frontend/playwright-report/

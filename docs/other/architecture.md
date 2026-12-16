@@ -749,7 +749,8 @@ The Go package graph, collapsed to the seams that matter.
 
 ```mermaid
 flowchart TD
-    Main[main.go<br/>embedded skills + build version] --> App[internal/app<br/>startup + composition]
+    Main[main.go<br/>build version] --> App[internal/app<br/>startup + composition]
+    Skills[internal/mcpskills<br/>bundled MCP skills] --> Main
     App --> Server
     App --> Registry
     Server[internal/server<br/>HTTP, SSE, handlers] --> Registry[platforms.Registry<br/>session seam]
@@ -852,7 +853,7 @@ flowchart TD
   session preparation and deferred service startup open the application fence.
   On preparation failure, it reports `failed` and the fence remains closed.
   It disables the OpenCode platform when the installed binary is older than v2.
-  The root entrypoint only supplies embedded skills and the build version.
+  The root entrypoint supplies the `mcpskills` catalog and the build version.
   `internal/gui` links Wails only under the `gui` build tag, which
   `make build-desktop` and `wails.json` pass; headless builds reject `-gui`.
 - **platforms/claude/transport.** The Claude adapter composes the browsing and
@@ -1513,8 +1514,11 @@ flowchart TD
   Inbox query polls in the background for new Factory actions, displaying
   in-app toasts and opt-in system notifications without replaying its initial
   snapshot.
-- **internal/opencodeskills.** Extracts binary-embedded ocman skills into
-  XDG data and installs only ocman-owned symlinks for OpenCode discovery.
+- **internal/mcpskills.** Embeds the shared MCP user skills. Platform adapters
+  consume this catalog separately from the repository's `.agents/` guidance.
+- **internal/opencodeskills.** Extracts the bundled skills into
+  the connection's native data home and links them under its config directory.
+  The explicit `-platforms` path uses the active OpenCode config and XDG data.
   Retirement unlinks only the exact verified symlink and preserves extracted data.
 - **internal/state.** Ocman's writable SQLite store: migrations, settings,
   routines and their immutable run snapshots, legacy inert Workflow rows,

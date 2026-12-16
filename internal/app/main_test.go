@@ -2,9 +2,9 @@ package app
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
 
+	"github.com/ocman/ocman/internal/mcpskills"
 	"github.com/ocman/ocman/internal/platforms/antigravity"
 	"github.com/ocman/ocman/internal/platforms/claude/provider/claudetest"
 	claudecode "github.com/ocman/ocman/internal/platforms/claude/transport"
@@ -34,14 +34,7 @@ func TestMain(m *testing.M) {
 		<-s.Done()
 		os.Exit(0)
 	}
-	skillCatalog = map[string][]byte{}
-	for _, name := range []string{"ocman-factory", "ocman-routines", "ocman-sessions", "ocman-inbox", "ocman-artifacts"} {
-		data, err := os.ReadFile(filepath.Join("..", "..", ".opencode", "skills", name, "SKILL.md"))
-		if err != nil {
-			panic(err)
-		}
-		skillCatalog[name] = data
-	}
+	skillCatalog = mcpskills.Catalog()
 	installedOpenCodeMajor = func() (int, bool) { return 0, false }
 	isolated := testutil.IsolateHost()
 	code := claudetest.Run(m)

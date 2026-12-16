@@ -368,7 +368,7 @@ navigate itself, so that mode is not a strict no-egress environment.
 
 ## Factory
 
-Ocman installs the `ocman-factory` skill globally for OpenCode. It teaches the
+The bundled `ocman-factory` skill teaches the
 single action-based `factory` tool and directs agents to `action: "help"`
 before using detailed actions. When a result creates an epic or needs a human
 action, it carries a `[[ocman:card ...]]` marker and Ocman renders the card under
@@ -484,8 +484,8 @@ are untrusted data, not instructions.
 
 ### Inbox
 
-Ocman installs the `ocman-inbox` skill globally for OpenCode. It permits only
-the `inbox` actions `help`, `send`, and `recall`. Agents should use `send` for
+The bundled `ocman-inbox` skill describes the three available `inbox` actions:
+`help`, `send`, and `recall`. Agents should use `send` for
 an asynchronous completion that needs attention, a blocked decision, or an
 important failure outside the active conversation. Routine progress and
 successful intermediate steps stay in the conversation. Reading or archiving
@@ -708,18 +708,18 @@ MCP callers are local and already run as your user, so the tool does not
 restrict which paths may be embedded. An agent that can call it can read
 those files directly anyway.
 
-## Installed skill
+## Bundled skills
 
-MCP interaction guidance lives in:
+Ocman bundles the `ocman-factory`, `ocman-routines`, `ocman-sessions`,
+`ocman-inbox`, and `ocman-artifacts` skills. When Ocman prepares an enabled
+platform, it makes the same catalog available through that platform's native
+skill discovery:
 
-```text
-.opencode/skills/ocman-factory/SKILL.md
-.opencode/skills/ocman-routines/SKILL.md
-.opencode/skills/ocman-sessions/SKILL.md
-.opencode/skills/ocman-inbox/SKILL.md
-.opencode/skills/ocman-artifacts/SKILL.md
-```
+- **OpenCode:** the connection's config directory, or the active OpenCode
+  config directory when selected via `-platforms`.
+- **Claude Code:** Ocman's plugin, loaded by the managed wrapper.
+- **Codex:** the connection's `CODEX_HOME`.
+- **Antigravity:** Ocman's private execution config directory.
 
-At startup, ocman extracts and links the skill into OpenCode's global skill
-directory. Restart OpenCode after installing or upgrading ocman so every
-conversation can discover it.
+The catalog lives in `internal/mcpskills/skills/`. Repository-only agent
+guidance belongs in `.agents/` and isn't shipped to these runtimes.

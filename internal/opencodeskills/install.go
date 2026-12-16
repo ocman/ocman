@@ -1,4 +1,4 @@
-// Package opencodeskills installs ocman-owned embedded skills for OpenCode.
+// Package opencodeskills makes bundled skills discoverable by OpenCode.
 package opencodeskills
 
 import (
@@ -7,12 +7,20 @@ import (
 	"path/filepath"
 )
 
-// Install extracts skills to XDG data then links them into OpenCode's global
-// skill directory. Existing user-owned paths are left untouched.
+// Install makes skills available in the active OpenCode configuration.
 func Install(skills map[string][]byte) error {
 	dataHome, configHome, err := homes()
 	if err != nil {
 		return err
+	}
+	return InstallAt(dataHome, configHome, skills)
+}
+
+// InstallAt extracts skills into the specified data home and links them into
+// the connection's config directory without replacing user-owned skill paths.
+func InstallAt(dataHome, configDir string, skills map[string][]byte) error {
+	if !filepath.IsAbs(dataHome) || !filepath.IsAbs(configDir) {
+		return fmt.Errorf("OpenCode data and config directories must be absolute")
 	}
 	for name, content := range skills {
 		target := filepath.Join(dataHome, "ocman", "opencode", "skills", name, "SKILL.md")
@@ -22,7 +30,7 @@ func Install(skills map[string][]byte) error {
 		if err := os.WriteFile(target, content, 0o644); err != nil {
 			return err
 		}
-		link := filepath.Join(configHome, "opencode", "skills", name)
+		link := filepath.Join(configDir, "skills", name)
 		if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
 			return err
 		}
@@ -53,7 +61,7 @@ func Remove(name string) error {
 		return err
 	}
 	targetDir := filepath.Join(dataHome, "ocman", "opencode", "skills", name)
-	link := filepath.Join(configHome, "opencode", "skills", name)
+	link := filepath.Join(configHome, "skills", name)
 	destination, err := os.Readlink(link)
 	if err != nil || destination != targetDir {
 		return nil
@@ -63,7 +71,10 @@ func Remove(name string) error {
 
 func homes() (string, string, error) {
 	dataHome := os.Getenv("XDG_DATA_HOME")
-	configHome := os.Getenv("XDG_CONFIG_HOME")
+	configHome := os.Getenv("OPENCODE_CONFIG_DIR")
+	if xdg := os.Getenv("XDG_CONFIG_HOME"); configHome == "" && xdg != "" {
+		configHome = filepath.Join(xdg, "opencode")
+	}
 	if dataHome != "" && configHome != "" {
 		return dataHome, configHome, nil
 	}
@@ -75,7 +86,7 @@ func homes() (string, string, error) {
 		dataHome = filepath.Join(home, ".local", "share")
 	}
 	if configHome == "" {
-		configHome = filepath.Join(home, ".config")
+		configHome = filepath.Join(home, ".config", "opencode")
 	}
 	return dataHome, configHome, nil
 }

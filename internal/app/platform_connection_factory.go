@@ -12,6 +12,7 @@ import (
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/hostsvc/local"
 	"github.com/ocman/ocman/internal/ocruntime"
+	"github.com/ocman/ocman/internal/opencodeskills"
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/antigravity"
@@ -22,6 +23,7 @@ import (
 	opencode "github.com/ocman/ocman/internal/platforms/opencode/provider"
 	"github.com/ocman/ocman/internal/pricing"
 	"github.com/ocman/ocman/internal/state"
+	log "github.com/sirupsen/logrus"
 )
 
 type connectionFactory struct {
@@ -142,6 +144,9 @@ func (f connectionFactory) openCode(ctx context.Context, c platformconnections.C
 	}
 	if err != nil {
 		return nil, err
+	}
+	if err := opencodeskills.InstallAt(cfg.DataDir, cfg.ConfigDir, skillCatalog); err != nil {
+		log.WithError(err).WithField("connection", c.ID).Warn("installing OpenCode skills")
 	}
 	// Bootstrapping the private native database runs only its server, never an
 	// agent or model. The adapter subsequently opens that database read-only.

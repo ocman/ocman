@@ -10,7 +10,7 @@ browser/backend data flows.
 
 | Path | Responsibility |
 | --- | --- |
-| `main.go`, `internal/app` | Embedded skills, build version, startup, flags, DB selection, auth and composition. `internal/app/run.go` and `ocman -h` define flags. |
+| `main.go`, `internal/app` | Build version, startup, flags, DB selection, auth and composition. `internal/app/run.go` and `ocman -h` define flags. |
 | `internal/server` | HTTP/static serving, platform/Host wiring and feature registry in `modules.go`. |
 | `internal/module`, `internal/httpx` | Module lifetime and typed bus; shared HTTP helpers. Read [backend.md](backend.md). |
 | `internal/gui` | Wails window around the same HTTP server with `-gui`/`-gui-addr`; Wails links only with `-tags gui`. |
@@ -65,7 +65,7 @@ Read [sessions.md](sessions.md) and [integrations.md](integrations.md).
 | `internal/routines`, `internal/webhook` | Scheduling/session settlement and webhook capture/subscriptions. Remote receives the narrow webhook interface, not a module import. |
 | `internal/artifacts`, `internal/inbox`, `internal/sharing`, `internal/share` | Published files, cross-machine attention, exports and encrypted relay sharing. |
 | `internal/filesystem`, `internal/previews`, `internal/linkpreview`, `internal/previewauth` | Read-only browsing, inert signed files, preview routes/service and grants. |
-| `internal/mcp`, `internal/opencodeskills`, `internal/opencodeconfig` | MCP composition, embedded skill installation and safe config registration. |
+| `internal/mcp`, `internal/mcpskills`, `internal/opencodeskills`, `internal/opencodeconfig` | MCP composition, bundled user skills, OpenCode skill installation and safe config registration. |
 
 Auto-approval owns its routes, judge settings, delay seeding, prompt resumption
 and headless watcher. The server composes its dependencies in

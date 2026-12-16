@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -20,8 +21,9 @@ import (
 )
 
 type factoryRuntime struct {
-	launches int
-	fail     error
+	beforeLaunch func()
+	launches     int
+	fail         error
 }
 
 func TestBuildSavedCollectionKeepsDisabledIntentAndUnavailableEntries(t *testing.T) {
@@ -95,6 +97,9 @@ func TestSavedRuntimeVersionBlockDoesNotRewriteIntent(t *testing.T) {
 }
 
 func (r *factoryRuntime) Launch(_ context.Context, s ocruntime.LaunchSpec) (*ocruntime.Instance, error) {
+	if r.beforeLaunch != nil {
+		r.beforeLaunch()
+	}
 	r.launches++
 	if r.fail != nil {
 		return nil, r.fail
@@ -105,6 +110,8 @@ func (*factoryRuntime) Probe(context.Context, *ocruntime.Instance) error { retur
 func (*factoryRuntime) Stop(context.Context, *ocruntime.Instance) error  { return nil }
 
 func TestConnectionFactoryUsesScopedRuntimeAndExplicitPaths(t *testing.T) {
+	global := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", global)
 	core := statetest.Open(t, platformconnections.Schema)
 	store := platformconnections.New(core)
 	if _, err := store.Initialize(t.Context(), platformconnections.Seed{}); err != nil {
@@ -114,7 +121,14 @@ func TestConnectionFactoryUsesScopedRuntimeAndExplicitPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtime := &factoryRuntime{}
+	runtime := &factoryRuntime{beforeLaunch: func() {
+		for name, want := range skillCatalog {
+			path := filepath.Join(c.Directory, "skills", name, "SKILL.md")
+			if got, err := os.ReadFile(path); err != nil || string(got) != string(want) {
+				t.Errorf("skill %s unavailable at runtime launch: %v", name, err)
+			}
+		}
+	}}
 	f := connectionFactory{state: core, dataDir: t.TempDir(), runtimeBuilder: func(cfg ocruntime.NativeConnectionConfig, auth ocapi.Auth) (ocruntime.Runtime, error) {
 		if !auth.Enabled() || cfg.ConfigDir != c.Directory || !filepath.IsAbs(cfg.DBPath) {
 			t.Fatal("implicit connection paths/auth")
@@ -131,6 +145,9 @@ func TestConnectionFactoryUsesScopedRuntimeAndExplicitPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.(interface{ Close() }).Close()
+	if _, err := os.Stat(filepath.Join(global, "opencode", "skills")); !os.IsNotExist(err) {
+		t.Fatalf("isolated connection touched global skills: %v", err)
+	}
 	if runtime.launches != 1 {
 		t.Fatal(runtime.launches)
 	}

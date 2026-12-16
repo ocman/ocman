@@ -252,7 +252,6 @@ func run() {
 			if database != nil {
 				defer database.Close()
 			}
-			installLegacyOpenCodeSkills()
 		}
 
 		// Before anything inherits from it: Claude approvals recorded before

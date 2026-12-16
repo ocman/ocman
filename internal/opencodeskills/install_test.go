@@ -10,6 +10,7 @@ func TestInstall(t *testing.T) {
 	dataHome, configHome := t.TempDir(), t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dataHome)
 	t.Setenv("XDG_CONFIG_HOME", configHome)
+	t.Setenv("OPENCODE_CONFIG_DIR", "")
 	userSkill := filepath.Join(configHome, "opencode", "skills", "user-skill")
 	if err := os.MkdirAll(userSkill, 0o755); err != nil {
 		t.Fatal(err)
@@ -27,10 +28,31 @@ func TestInstall(t *testing.T) {
 	}
 }
 
+func TestInstallHonorsExplicitConfigDirectory(t *testing.T) {
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	global := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", global)
+	config := t.TempDir()
+	t.Setenv("OPENCODE_CONFIG_DIR", config)
+	if err := Install(map[string][]byte{"ocman": []byte("skill")}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(config, "skills", "ocman", "SKILL.md")); err != nil || string(got) != "skill" {
+		t.Fatalf("skill = %q, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(global, "opencode")); !os.IsNotExist(err) {
+		t.Fatalf("global config unexpectedly touched: %v", err)
+	}
+	if err := InstallAt(t.TempDir(), "", nil); err == nil {
+		t.Fatal("accepted missing config directory")
+	}
+}
+
 func TestRemoveRetiredSkillOnlyUnlinksOcmanOwnedPath(t *testing.T) {
 	dataHome, configHome := t.TempDir(), t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dataHome)
 	t.Setenv("XDG_CONFIG_HOME", configHome)
+	t.Setenv("OPENCODE_CONFIG_DIR", "")
 	if err := Install(map[string][]byte{"retired": []byte("skill")}); err != nil {
 		t.Fatal(err)
 	}
@@ -61,6 +83,7 @@ func TestRemoveRetiredSkillPreservesForeignSymlinkAndData(t *testing.T) {
 	dataHome, configHome := t.TempDir(), t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dataHome)
 	t.Setenv("XDG_CONFIG_HOME", configHome)
+	t.Setenv("OPENCODE_CONFIG_DIR", "")
 	targetDir := filepath.Join(dataHome, "ocman", "opencode", "skills", "retired")
 	if err := os.MkdirAll(targetDir, 0o755); err != nil {
 		t.Fatal(err)

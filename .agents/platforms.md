@@ -22,6 +22,11 @@ selection; an explicit flag wins. Saving drains active local turns, prompts and
 queues, then reloads on the same port. Completed `waiting` sessions without
 pending prompts do not block draining.
 
+Make the shared `internal/mcpskills` catalog discoverable when preparing an
+enabled connection or launching its wrapper. Use the connection's native skill
+location. Put codebase-only skills in `.agents/skills/` and never install them
+into a native runtime. Keep local `.opencode/` config out of Git.
+
 ## Internal backend protocol and Claude
 
 Read `internal/providerprotocol/README.md` and
