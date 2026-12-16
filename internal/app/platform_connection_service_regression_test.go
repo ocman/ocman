@@ -119,3 +119,58 @@ func TestMigratedFactoryWithCustomRuntimeRootNeverDuplicatesRegisteredService(t 
 		})
 	}
 }
+
+func TestManagedSharedDBRestartDoesNotReinstallReadableSkills(t *testing.T) {
+	data := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", data)
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	core := statetest.Open(t, platformconnections.Schema)
+	store := platformconnections.New(core)
+	if _, err := store.Initialize(t.Context(), platformconnections.Seed{ExistingInstallation: true, Connections: []platformconnections.Input{{Kind: "opencode", Name: "Original", Configuration: "existing", Directory: t.TempDir(), Enabled: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := store.Legacy(t.Context(), "opencode")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nativePath := db.DefaultDBPath()
+	if err := os.MkdirAll(filepath.Dir(nativePath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	native, err := db.OpenReadWrite(nativePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := native.Close(); err != nil {
+		t.Fatal(err)
+	}
+	runtime := &factoryRuntime{}
+	factory := connectionFactory{state: core, dataDir: t.TempDir(), openCodeDB: nativePath, runtimeBuilder: func(ocruntime.NativeConnectionConfig, ocapi.Auth) (ocruntime.Runtime, error) {
+		return runtime, nil
+	}}
+	p, err := factory.openCode(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection := p.(*openCodeConnection)
+	defer connection.Close()
+	// An absolute symlink keeps the installed skill readable by OpenCode,
+	// but Ocman's rooted installer will refuse to write through it.
+	skill := filepath.Join(data, "ocman", "opencode", "skills", "ocman-factory", "SKILL.md")
+	readable := skill + ".original"
+	if err := os.Rename(skill, readable); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(readable, skill); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(filepath.Join(c.Directory, "skills", "ocman-factory", "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := connection.RestartRuntime(t.Context(), c.Directory, true); err != nil || !res.Launched || runtime.launches != 2 {
+		t.Fatalf("restart depended on rewriting installed skills: %+v, %v, launches=%d", res, err, runtime.launches)
+	}
+	if res, err := connection.EnsureRuntime(t.Context(), c.Directory); err != nil || res.Endpoint == "" || runtime.launches != 2 {
+		t.Fatalf("replacement is not routed: %+v, %v, launches=%d", res, err, runtime.launches)
+	}
+}

@@ -1521,6 +1521,8 @@ flowchart TD
   A conflicting path or redirected `skills/` directory prevents provisioning
   and is reported in Settings. An adopted shared service is left untouched;
   Settings explains where to add the skills manually.
+  An already provisioned managed connection does not rewrite its skills when
+  restarting its OpenCode server.
   The explicit `-platforms` path uses the active OpenCode config and XDG data.
   Retirement unlinks only the exact verified symlink and preserves extracted data.
 - **internal/state.** Ocman's writable SQLite store: migrations, settings,

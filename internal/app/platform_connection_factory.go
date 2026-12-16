@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/hostsvc"
@@ -135,10 +136,21 @@ func (f connectionFactory) openCode(ctx context.Context, c platformconnections.C
 	}}
 	var host *local.Host
 	shared := c.LegacyKind == "opencode" && sharesServiceDB(cfg.DBPath)
+	// Provision once per connection build, or on its first managed launch if
+	// it started on the shared service. A restart of an already provisioned
+	// server must not depend on rewriting skills after the old server stops.
+	var skillMu sync.Mutex
+	skillsPrepared := false
 	prepareSkills := func() error {
+		skillMu.Lock()
+		defer skillMu.Unlock()
+		if skillsPrepared {
+			return nil
+		}
 		if err := opencodeskills.InstallAt(cfg.DataDir, cfg.ConfigDir, skillCatalog); err != nil {
 			return fmt.Errorf("provisioning bundled OpenCode skills: %w", err)
 		}
+		skillsPrepared = true
 		return nil
 	}
 	if shared {
