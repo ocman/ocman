@@ -330,6 +330,17 @@ it('hands a late failure to the untouched composer that is open', async () => {
   expect(await screen.findByRole('button', { name: 'Remove image attachment 1' })).toBeInTheDocument();
 });
 
+it('preserves the newer attachment when a separate retry arrives', async () => {
+  const fail = await leaveWithPendingImageSend();
+  mountOn('second');
+  await screen.findByRole('textbox');
+  pastePNG();
+  const image = await screen.findByRole('button', { name: 'Remove image attachment 1' });
+  await fail();
+  expect(await screen.findByText('Delivery failed')).toBeInTheDocument();
+  expect(image).toBeInTheDocument();
+});
+
 it('keeps a late failure apart from unsaved text typed in the open composer', async () => {
   const fail = await leaveWithPendingImageSend();
   mountOn('second');
@@ -340,6 +351,11 @@ it('keeps a late failure apart from unsaved text typed in the open composer', as
   expect(screen.queryByRole('button', { name: 'Remove image attachment 1' })).not.toBeInTheDocument();
   expect(screen.getByRole('textbox')).toHaveValue('new words');
   fireEvent.click(await screen.findByRole('button', { name: 'Restore failed message' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Replace current draft?' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByRole('textbox')).toHaveValue('new words');
+  fireEvent.click(screen.getByRole('button', { name: 'Restore failed message' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Replace draft' }));
   expect(await screen.findByRole('button', { name: 'Remove image attachment 1' })).toBeInTheDocument();
 });
 

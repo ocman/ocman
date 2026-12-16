@@ -42,10 +42,12 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
   const attachments = useRef<Attachments>(!apart && retry?.attachments || { images: [], files: [] });
   const [error, setError] = useState(retry?.error ?? '');
   useEffect(() => openComposer(sessionId, platform, next => {
-    if (!next.apart) attachments.current = next.attachments;
+    if (!next.apart) {
+      attachments.current = next.attachments;
+      setRecoveries(count => count + 1);
+    }
     setRetry(next);
     setError(next.error);
-    setRecoveries(count => count + 1);
   }), [sessionId, platform]);
   const [stored, setStored] = useState<Target | null>(null);
   // Latest target, so an effort picked in the same tick as its model applies to it.
@@ -67,8 +69,13 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
   }, [sessionId]);
 
   // Replaces the newer draft with the failed prompt the user asked back.
-  function restore() {
-    if (!retry?.apart) return;
+  async function restore() {
+    const signal = unmounted.current?.signal;
+    if (!retry?.apart || !signal || signal.aborted) return;
+    const replace = await confirm({ title: 'Replace current draft?',
+      description: 'Restoring the failed message will replace your current text and attachments.',
+      confirmLabel: 'Replace draft', destructive: true, signal });
+    if (!replace || signal.aborted) return;
     const key = composer.draftKey ?? sessionId;
     discardDraft(key);
     saveDraft(key, retry.apart.text);
