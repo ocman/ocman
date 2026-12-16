@@ -36,12 +36,14 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
   const handoff = platforms.find(p => p.id === platform)?.capabilities.handoff;
   // A recovery handed over at mount, or later to this open composer (which remounts its Composer to show it).
   const [retry, setRetry] = useState(() => takeRetry(sessionId, platform));
+  const currentRetry = useRef(retry);
   const [recoveries, setRecoveries] = useState(0);
   useEffect(() => { if (retry) dropRetry(sessionId); }, [retry, sessionId]);
   const apart = retry?.apart;
   const attachments = useRef<Attachments>(!apart && retry?.attachments || { images: [], files: [] });
   const [error, setError] = useState(retry?.error ?? '');
   useEffect(() => openComposer(sessionId, platform, next => {
+    currentRetry.current = next;
     if (!next.apart) {
       attachments.current = next.attachments;
       setRecoveries(count => count + 1);
@@ -75,12 +77,13 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
     const replace = await confirm({ title: 'Replace current draft?',
       description: 'Restoring the failed message will replace your current text and attachments.',
       confirmLabel: 'Replace draft', destructive: true, signal });
-    if (!replace || signal.aborted) return;
+    if (!replace || signal.aborted || currentRetry.current !== retry) return;
     const key = composer.draftKey ?? sessionId;
     discardDraft(key);
     saveDraft(key, retry.apart.text);
     attachments.current = retry.attachments;
-    setRetry({ ...retry, apart: undefined });
+    currentRetry.current = { ...retry, apart: undefined };
+    setRetry(currentRetry.current);
     setError('');
     setRecoveries(count => count + 1);
   }

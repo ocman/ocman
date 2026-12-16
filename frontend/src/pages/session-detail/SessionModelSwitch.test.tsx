@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import type { ComposerHandle } from '../../components/assistant/Composer';
 import { SessionComposerSlot } from './SessionComposerSlot';
 import { ConfirmProvider } from '../../components/ConfirmDialog';
+import { keepRetry } from './switchRecovery';
 
 vi.mock('../../lib/useCapabilities', async importOriginal => ({ ...await importOriginal<typeof import('../../lib/useCapabilities')>(), useMachinePlatforms: () => ['first', 'second'].map(id => ({ id, displayName: id === 'second' ? 'Second' : 'First', available: true, capabilities: { composer: true, handoff: { supported: true, queueSwitch: true } } })) }));
 vi.mock('./firstSubmission', () => ({ useSessionFirstSubmission: () => undefined }));
@@ -328,6 +329,24 @@ it('hands a late failure to the untouched composer that is open', async () => {
   await fail();
   expect(await screen.findByText('Delivery failed')).toBeInTheDocument();
   expect(await screen.findByRole('button', { name: 'Remove image attachment 1' })).toBeInTheDocument();
+});
+
+it('ignores stale restore approval after another failed send arrives', async () => {
+  mountOn('second');
+  fireEvent.input(await screen.findByRole('textbox'), { target: { value: 'current draft' } });
+  const deliver = (text: string) => act(() => keepRetry('ocm_example', {
+    platform: 'second', error: `Failed: ${text}`, apart: { text }, attachments: { images: [], files: [] },
+  }, false));
+  deliver('older');
+  fireEvent.click(screen.getByRole('button', { name: 'Restore failed message' }));
+  const replace = await screen.findByRole('button', { name: 'Replace draft' });
+  deliver('newer');
+  await act(async () => { fireEvent.click(replace); });
+  expect(screen.getByRole('textbox')).toHaveValue('current draft');
+  expect(screen.getByText('Failed: newer')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Restore failed message' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Replace draft' }));
+  await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('newer'));
 });
 
 it('preserves the newer attachment when a separate retry arrives', async () => {
