@@ -203,6 +203,7 @@ const UserMessage: FC = () => {
     <MessagePrimitive.Root
       className={`oc-msg ${systemNotification ? 'oc-msg-system' : 'oc-msg-user'}${onlyTools ? ' oc-msg-tools' : ''}${localCommand && !failed ? ' oc-msg-local-command' : ''}${failed ? ' oc-msg-failed' : ''}`}
       data-message-id={history === undefined ? id : undefined}
+      data-handoff-request={history !== undefined ? '' : undefined}
       style={systemNotification ? undefined : borderStyle}
     >
       {!systemNotification && <MessageBookmarkButton messageId={id} />}

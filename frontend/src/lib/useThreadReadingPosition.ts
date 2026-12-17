@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState, type RefObject } from 'react';
 import { isNearBottom } from './stickyBottom';
 import type { ReadingSeekResult } from '../pages/session-detail/readingHistory';
 
-type ReadingPosition = { id: string; offset: number; inHandoff?: boolean };
+type ReadingPosition = { id: string; offset: number; part?: 'history' | 'request' };
 // Store only an anchor, not message content or a pixel position tied to a layout.
 const positions = new Map<string, ReadingPosition>();
 const messageSelector = '[data-message-id]';
+const handoffRequest = '[data-handoff-request]';
 
 export function useThreadReadingPosition(viewportRef: RefObject<HTMLElement | null>, {
   threadKey, seek,
@@ -41,8 +42,10 @@ export function useThreadReadingPosition(viewportRef: RefObject<HTMLElement | nu
         .find(node => node.dataset.messageId === saved.id && node.getClientRects().length > 0);
       if (message) {
         // A newly mounted handoff is collapsed; its old inside-history offset no longer exists.
-        const offset = saved.inHandoff && message.querySelector('details.oc-handoff-details:not([open])') ? 0 : saved.offset;
-        viewport.scrollTop += message.getBoundingClientRect().top - viewport.getBoundingClientRect().top - offset;
+        const request = saved.part === 'request' ? message.querySelector(handoffRequest) : null;
+        const historyCollapsed = saved.part === 'history' && message.querySelector('details.oc-handoff-details:not([open])');
+        const offset = historyCollapsed || (saved.part === 'request' && !request) ? 0 : saved.offset;
+        viewport.scrollTop += (request ?? message).getBoundingClientRect().top - viewport.getBoundingClientRect().top - offset;
         cancel();
       } else if (found && currentWindow) {
         // The runtime has rendered the fetched window without a visible row.
@@ -97,9 +100,11 @@ export function useThreadReadingPosition(viewportRef: RefObject<HTMLElement | nu
         const rect = message.getBoundingClientRect();
         if (!message.dataset.messageId || rect.bottom <= bounds.top || rect.top >= bounds.bottom || !rect.height) continue;
         positions.delete(threadKey);
+        const request = message.querySelector(handoffRequest)?.getBoundingClientRect();
         const history = message.querySelector('details.oc-handoff-details[open] > :not(summary)')?.getBoundingClientRect();
-        const inHandoff = !!history && history.top <= bounds.top && bounds.top < history.bottom;
-        positions.set(threadKey, { id: message.dataset.messageId, offset: rect.top - bounds.top, inHandoff });
+        const part = request && request.top <= bounds.top ? 'request' : history && history.top <= bounds.top ? 'history' : undefined;
+        const top = part === 'request' && request ? request.top : rect.top;
+        positions.set(threadKey, { id: message.dataset.messageId, offset: top - bounds.top, part });
         if (positions.size > 50) positions.delete(positions.keys().next().value!);
         break;
       }

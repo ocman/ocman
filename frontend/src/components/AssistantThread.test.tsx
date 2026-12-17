@@ -598,6 +598,7 @@ describe('AssistantThread platform switch brief', () => {
     const anchor = notice.closest('[data-message-id]');
     expect(anchor).toHaveAttribute('data-message-id', message.id);
     expect(request.closest('[data-message-id]')).toBe(anchor);
+    expect(container.querySelector('[data-handoff-request]')).toContainElement(request);
     expect(container.querySelectorAll(`[data-message-id="${message.id}"]`)).toHaveLength(1);
     expect(container.querySelector('.oc-msg-user')).not.toHaveTextContent('Context from earlier conversation');
     expect(container.textContent).not.toContain('Ocman conversation history');

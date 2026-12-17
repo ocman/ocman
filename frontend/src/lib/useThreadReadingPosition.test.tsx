@@ -98,6 +98,25 @@ it.each([{ open: false, scrollTop: 320 }, { open: true, scrollTop: 540 }])('rest
   expect(reopened.result.current.restoring).toBe(false);
 });
 
+it('keeps the same position in the request when history above it collapses', () => {
+  const original = thread('handoff-request');
+  const row = original.addMessage(180, true, 780);
+  row.innerHTML = '<details class="oc-handoff-details" open><summary>Earlier conversation</summary><div>History</div></details><div data-handoff-request>Request</div>';
+  vi.spyOn(row.querySelector('details > div')!, 'getBoundingClientRect').mockReturnValue({ top: -520, bottom: -16 } as DOMRect);
+  vi.spyOn(row.querySelector('[data-handoff-request]')!, 'getBoundingClientRect').mockReturnValue({ top: 0 } as DOMRect);
+  original.viewport.scrollTop = 740;
+  act(() => original.viewport.dispatchEvent(new Event('scroll')));
+  original.unmount();
+
+  const reopened = thread('handoff-request');
+  const collapsed = reopened.addMessage(340, true, 140);
+  collapsed.innerHTML = '<details class="oc-handoff-details"><summary>Earlier conversation</summary><div>History</div></details><div data-handoff-request>Request</div>';
+  vi.spyOn(collapsed.querySelector('[data-handoff-request]')!, 'getBoundingClientRect').mockReturnValue({ top: 400 } as DOMRect);
+  paint();
+  expect(reopened.viewport.scrollTop).toBe(400);
+  expect(reopened.result.current.restoring).toBe(false);
+});
+
 it('keeps the anchor after a failed history request and retries it on demand', async () => {
   leaveWhileReading('retry');
   const h = thread('retry');
