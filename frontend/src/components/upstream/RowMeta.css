@@ -1,7 +1,9 @@
 .oc-upstream-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; font-family: 'SF Mono', Consolas, monospace; font-size: 11px; color: var(--text-dim); }
-/* Basis 0 keeps the attribution on the badge's line; the author truncates instead of wrapping. */
-.oc-upstream-row-attribution { display: flex; flex: 1 1 0; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
-.oc-upstream-row-author { color: var(--subtext0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* The attribution's minimum is its non-shrinking parts (time, link, assignees)
+   plus a short author, so it drops below the badge only when those cannot fit.
+   Otherwise the author takes the remaining width and truncates. */
+.oc-upstream-row-attribution { display: flex; flex: 1 1 0; min-width: min-content; align-items: center; gap: 8px; white-space: nowrap; }
+.oc-upstream-row-author { color: var(--subtext0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 0; width: 0; min-width: 4em; }
 .oc-upstream-row-time-group { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; margin-left: auto; flex-shrink: 0; max-width: 100%; }
 .oc-upstream-row-time { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .oc-upstream-row-labels { display: flex; flex: 0 0 100%; flex-wrap: wrap; gap: 4px; min-width: 0; }

@@ -23,6 +23,7 @@
    vertical-align only works for inline boxes, not grid or flex items. */
 .badge:has(> .label) { display: inline; }
 .badge:has(> .label) .glyph { display: inline-block; margin-inline-end: 0.35em; }
+.badge:has(> .label) .checkLabel { margin-inline-start: 0.35em; }
 .badge:has(> .label) .glyph > i { display: inline; }
 .badge:has(> .label) .glyph > i::before { display: inline-block; vertical-align: -0.125em; }
 
