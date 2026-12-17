@@ -233,21 +233,20 @@ export function CommandListPicker<T extends PickerEntryBase>({
       if (e.key === 'Escape') e.stopPropagation();
       return;
     }
-    if (e.shiftKey || e.ctrlKey || e.metaKey) return;
-    if (e.altKey) {
-      if (!tabs || !canSwitchTabs || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (e.shiftKey || e.ctrlKey || e.metaKey) return;
+      const direction = e.key === 'ArrowDown' ? 1 : -1;
+      if (!e.altKey) {
+        e.preventDefault();
+        moveTo(Math.max(0, Math.min(effectiveIndex + direction, entryIndexes.length - 1)));
+        return;
+      }
+      if (!tabs || !canSwitchTabs) return;
       e.preventDefault();
       const current = availableTabs.findIndex((tab) => tab.value === tabs.value);
-      const direction = e.key === 'ArrowDown' ? 1 : -1;
       const next = current < 0 ? (direction > 0 ? 0 : availableTabs.length - 1) : (current + direction + availableTabs.length) % availableTabs.length;
       resetSelection();
       tabs.onChange(availableTabs[next].value);
-    } else if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      moveTo(Math.min(effectiveIndex + 1, entryIndexes.length - 1));
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      moveTo(Math.max(effectiveIndex - 1, 0));
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (activeEntry) {

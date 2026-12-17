@@ -32,6 +32,7 @@ for (const width of [1280, 390]) {
     await expect(favorites).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Tab');
     await expect(search).toBeFocused();
+    await expect(search).toHaveCSS('outline-style', 'solid');
     await page.keyboard.press('Alt+ArrowDown');
     await expect(all).toHaveAttribute('aria-selected', 'true');
     await expect(search).toBeFocused();

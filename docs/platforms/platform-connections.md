@@ -51,6 +51,15 @@ platform connections on the chosen machine, such as "Claude Work" and
 Unavailable connections cannot be selected. Model references keep their normal
 native tool/provider namespace.
 
+### Use the model picker with a keyboard
+
+Type to filter models, use Up and Down to browse, and press Enter to select.
+From search, use Alt+Up or Alt+Down (Option on Mac) to switch tabs without
+clearing your search. Tab moves to Favorite and then to Reasoning effort, when
+available. In Safari on macOS, use Option+Tab if Tab skips those controls, or
+enable "Press Tab to highlight each item on a webpage" in Safari's Advanced
+settings.
+
 Every created conversation and fork keeps its connection. Changing the default,
 renaming a connection or running out of quota does not move that session to a
 different connection. An unavailable selection reports an error instead.

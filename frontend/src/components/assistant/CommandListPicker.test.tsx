@@ -39,6 +39,12 @@ describe('CommandListPicker', () => {
   }
 
   describe('searchable (default)', () => {
+    it('keeps Shift+Enter as a way to accept the highlighted result', async () => {
+      const { onSelect, onClose } = renderPicker();
+      await userEvent.setup().keyboard('{Shift>}{Enter}{/Shift}');
+      expect(onSelect).toHaveBeenCalledWith('a');
+      expect(onClose).toHaveBeenCalledOnce();
+    });
 
     it('ranks by match quality, with pinned entries above every other match', async () => {
       const user = userEvent.setup();
