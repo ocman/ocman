@@ -5,6 +5,7 @@ import { routeProjectDir, routeTitle } from '../lib/routeTitle';
 import { ProjectLabel } from './ProjectLabel';
 import { PlatformBadge } from './PlatformBadge';
 import { HostBadge } from './HostBadge';
+import { SessionIdCopy } from './SessionIdCopy';
 import { ProjectQuickSettings } from './ProjectQuickSettings';
 import { PluginHeaderPills } from './PluginHeaderPills';
 import { SetupStatus } from './SetupPrompt';
@@ -45,6 +46,7 @@ export function AppHeader({ onOpenNav }: { onOpenNav: () => void }) {
     breadcrumb = (
       <span className="session-heading">
         <span className="session-heading-title">{sessionInfo.sessionTitle}</span>
+        <SessionIdCopy id={routeSessionId} />
         <HostBadge showIcon alwaysShow={!!sessionInfo.sessionRemoteId && sessionInfo.sessionRemoteId !== 'local'}
           remoteName={sessionInfo.sessionRemoteName} remoteId={sessionInfo.sessionRemoteId}
           stale={sessionInfo.sessionRemoteStale} />

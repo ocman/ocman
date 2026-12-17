@@ -210,6 +210,11 @@ flowchart LR
   semantics preserved. Disconnected owners fail closed.
   [STL previews](../features/artifacts.md#stl-previews) fetch model bytes through
   this path only after a click, then parse them in a browser worker.
+- **Conversation session references.** The header and sidebar preview copy the
+  canonical Ocman ID. In dashboard conversations, standalone IDs in user and
+  assistant text become links labeled with the target session's title. The
+  browser shares a read-only session peek per ID and lets the hub resolve its
+  owner. The stored prompt is unchanged, and public shares don't look up titles.
 - **Conversation PR previews.** The backend caches metadata by viewer, owner and
   resource; cards for that resource share updates in the browser. Merged cards
   stop background revalidation, but their per-card refresh still works. The browser bundles simultaneous lookups

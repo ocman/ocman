@@ -19,7 +19,10 @@ import { FactoryIssueReference } from '../FactoryIssueReference';
 import { useBetaFeatures } from '../../lib/betaFeatures';
 import { lazyComponent } from '../lazyComponent';
 import { useFreshFileURL } from '../../lib/fileUrls';
-import { PreviewOwnerContext } from '../../lib/previews';
+import { PreviewOwnerContext, PreviewSessionContext } from '../../lib/previews';
+import { isOcmanSessionId } from '../../lib/sessionReferences';
+import { SessionReference } from './SessionReference';
+import { remarkSessionReferences } from './remarkSessionReferences';
 import { EXPLORE_FILE_PARAM, ExploreLinksContext, fileLinkPath } from '../../lib/exploreLinks';
 import { publishedResourceURL } from '../../lib/publishedResources';
 import { PreviewImage } from '../ImagePreview';
@@ -166,9 +169,6 @@ function CodeBlockPre(props: any) {
 const exploreUrlTransform: UrlTransform = (url, key, node) =>
   key === 'href' && node.tagName === 'a' && /^ocman:/i.test(url) ? url : defaultUrlTransform(url);
 
-// A relative sibling session URL also looks like a checkout-relative filename.
-const canonicalSessionPath = /^\/session\/ocm_[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
-
 function ExploreFileLink({ path, children, ...props }: ComponentProps<'a'> & { path: string }) {
   const { pathname, search, hash } = useLocation();
   const params = new URLSearchParams(search);
@@ -178,14 +178,18 @@ function ExploreFileLink({ path, children, ...props }: ComponentProps<'a'> & { p
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function MarkdownLink(props: any) {
-  const { node: _node, href: originalHref, children, factoryCards = true, ...rest } = props;
+  const { node: _node, href: originalHref, children, factoryCards = true, 'data-ocman-session-reference': referenceId, ...rest } = props;
   const exploreLinks = useContext(ExploreLinksContext);
+  const sessionLinks = useContext(PreviewSessionContext);
   const owner = useContext(PreviewOwnerContext);
   const href = useFreshFileURL(relativeFileURL(originalHref, owner));
   const routed = useInRouterContext();
   const factoryEnabled = useBetaFeatures((s) => s.factory);
   const path = fileLinkPath(originalHref ?? '', exploreLinks);
-  if (path && routed && !canonicalSessionPath.test(href ?? '')) return <ExploreFileLink {...rest} path={path}>{children}</ExploreFileLink>;
+  const id = href?.startsWith('/session/') ? href.slice('/session/'.length) : '';
+  const canonicalSession = isOcmanSessionId(id);
+  if (canonicalSession && sessionLinks && routed && referenceId === id) return <SessionReference id={id}>{children}</SessionReference>;
+  if (path && routed && !canonicalSession) return <ExploreFileLink {...rest} path={path}>{children}</ExploreFileLink>;
   if (/^ocman:/i.test(originalHref ?? '')) return <>{children}</>;
   if (!factoryEnabled && (props['data-ocman-card'] || href?.startsWith('/factory/'))) return <>{children}</>;
   if (factoryCards && props['data-ocman-card'] && routed) {
@@ -218,6 +222,7 @@ const REMARK_PLUGINS = [remarkGfm, remarkFactoryCards, remarkFactoryIssueReferen
 const REMARK_PLUGINS_WITH_BREAKS = [...REMARK_PLUGINS, remarkBreaks];
 const PROSE_PLUGINS = [remarkGfm, remarkFactoryIssueReferences];
 const PROSE_PLUGINS_WITH_BREAKS = [...PROSE_PLUGINS, remarkBreaks];
+const SESSION_PLUGINS = [REMARK_PLUGINS, REMARK_PLUGINS_WITH_BREAKS, PROSE_PLUGINS, PROSE_PLUGINS_WITH_BREAKS].map(plugins => [...plugins, remarkSessionReferences]);
 // rehype-highlight (and the highlight.js grammars behind it) loads on first
 // use; code blocks render unhighlighted until then. It builds a lowlight
 // instance and registers ~37 languages each time it is attached, and
@@ -344,8 +349,9 @@ const MarkdownBlock = memo(function MarkdownBlock({
   deferHighlight: boolean;
 }) {
   const exploreLinks = useContext(ExploreLinksContext);
-  const plugins = factoryCards ? REMARK_PLUGINS : PROSE_PLUGINS;
-  const pluginsWithBreaks = factoryCards ? REMARK_PLUGINS_WITH_BREAKS : PROSE_PLUGINS_WITH_BREAKS;
+  const sessionLinks = useContext(PreviewSessionContext);
+  const plugins = sessionLinks && text.includes('ocm_') ? SESSION_PLUGINS[(factoryCards ? 0 : 2) + Number(preserveLineBreaks)]
+    : factoryCards ? (preserveLineBreaks ? REMARK_PLUGINS_WITH_BREAKS : REMARK_PLUGINS) : (preserveLineBreaks ? PROSE_PLUGINS_WITH_BREAKS : PROSE_PLUGINS);
   // Only language-tagged fences can be highlighted. Defer highlighting on an
   // unclosed trailing fence while streaming so highlight.js runs once when the
   // fence closes or the message finishes rather than on every token.
@@ -355,7 +361,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
   return (
     <ReactMarkdown
       urlTransform={exploreLinks ? exploreUrlTransform : undefined}
-      remarkPlugins={preserveLineBreaks ? pluginsWithBreaks : plugins}
+      remarkPlugins={plugins}
       rehypePlugins={rehypePlugins}
       components={factoryCards ? MARKDOWN_COMPONENTS : PROSE_COMPONENTS}
     >

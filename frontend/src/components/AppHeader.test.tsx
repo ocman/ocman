@@ -16,6 +16,18 @@ vi.mock('../lib/pluginNotices', async (original) => ({ ...await original<typeof 
 vi.mock('../lib/useCapabilities', () => ({ useMultiPlatform: () => true, useMultiHost: () => false }));
 beforeEach(() => { inventory.projects = []; plugins.pages = []; });
 
+it('copies the canonical session ID from beside the title', async () => {
+  const id = 'ocm_00000000-0000-4000-8000-000000000001';
+  const user = userEvent.setup();
+  render(<MemoryRouter initialEntries={[`/session/${id}?platform=remote`]}>
+    <HeaderValueContext.Provider value={{ sessionId: id, sessionTitle: 'Working session' }}>
+      <AppHeader onOpenNav={vi.fn()} />
+    </HeaderValueContext.Provider>
+  </MemoryRouter>);
+  await user.click(within(screen.getByTestId('header-breadcrumb')).getByRole('button', { name: 'Copy session ID' }));
+  expect(await navigator.clipboard.readText()).toBe(id);
+});
+
 it('uses the plugin-declared title for the matching owner and page', () => {
   plugins.pages = [
     { ownerId: 'local', pluginId: 'org.example.pentest', page: { id: 'targets', label: 'Local targets' } },

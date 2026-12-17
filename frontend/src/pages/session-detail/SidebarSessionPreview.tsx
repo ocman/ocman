@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useMemo, useR
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { RelativeTime } from '../../components/RelativeTime';
 import { StatusBadge } from '../../components/StatusBadge';
+import { SessionIdCopy } from '../../components/SessionIdCopy';
 import { PRStatusBadge } from '../../components/PRStatusBadge';
 import { Tooltip } from '../../components/Tooltip';
 import type { Session } from '../../lib/api';
@@ -164,7 +165,7 @@ function PreviewContent({ session, title, projectRoot, branch, status, activityA
       <span className="session-preview-label">{draft ? 'Unsent draft' : 'Session details'}</span>
       <StatusBadge status={status} pending={session.pendingPermission || session.pendingQuestion} resetsAt={session.resetsAt} />
     </div>
-    <div className="session-preview-title">{title}</div>
+    <div className="session-preview-title"><span>{title}</span><SessionIdCopy id={session.id} /></div>
     <dl className="session-preview-properties">
       <dt>Project</dt><dd>{project || '—'}</dd>
       <dt>Branch</dt><dd>{branch || '—'}</dd>

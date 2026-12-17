@@ -34,6 +34,9 @@
 }
 
 .session-preview-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   margin-top: 3px;
   color: var(--text-bright);
   font-size: 13px;

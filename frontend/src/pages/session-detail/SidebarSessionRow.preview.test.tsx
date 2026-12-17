@@ -2,6 +2,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LinkedPRStatus } from '../../components/upstream/LinkedPRStatus';
 import { SessionPullRequests } from '../../components/upstream/SessionPullRequests';
@@ -38,6 +39,17 @@ beforeEach(() => {
   vi.spyOn(prWorkflowApi, 'metadata').mockResolvedValue({ pullRequests: [] });
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+it('copies the canonical session ID from the details popover', async () => {
+  const id = 'ocm_00000000-0000-4000-8000-000000000001';
+  const user = userEvent.setup();
+  const row = renderRow({ id, remoteId: 'other-machine' });
+  act(() => row.focus());
+  const card = within(screen.getByTestId('sidebar-session-preview'));
+  await user.click(card.getByRole('button', { name: 'Copy session ID' }));
+  expect(await navigator.clipboard.readText()).toBe(id);
+  expect(screen.getByTestId('sidebar-session-preview')).toBeVisible();
+});
 
 it('hands off an open preview instantly and restores the dwell after dismissal', () => {
   vi.useFakeTimers();
