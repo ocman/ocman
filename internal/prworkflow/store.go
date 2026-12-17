@@ -91,7 +91,11 @@ func (m *Module) saveMergedLinks(ctx context.Context, link Link, pr forge.PR) er
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	const match = `host=?1 AND repo=?2 AND number=?3`
+	// Legacy hub rows for remote sessions must reach their owners unchanged.
+	// GitHub's ASCII owner and repository names are case-insensitive, but the
+	// stored spelling remains part of each session's link key.
+	const match = `host=?1 AND number=?3 AND json_extract(payload, '$.remoteId')='local'
+		AND platform NOT GLOB 'r-?*:*' AND (repo=?2 OR (?1='github.com' AND repo=?2 COLLATE NOCASE))`
 	host, repo, number := link.Remote.Host, link.Remote.Repo, link.Number
 	if _, err := tx.ExecContext(ctx, `DELETE FROM pr_workflow_import WHERE receipt IN (
 		SELECT ?4 || json_extract(payload, '$.Notice') FROM session_pull_request WHERE `+match+`

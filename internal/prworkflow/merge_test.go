@@ -37,7 +37,7 @@ const mergeBody = `{"action":"merge","host":"github.com","repo":"team/repo","num
 
 func readyMerge(t *testing.T) (*fixture, *mergeForge) {
 	t.Helper()
-	x := newFixture(t)
+	x := ownerFixture(t)
 	x.f.pr.Mergeable = new(bool)
 	*x.f.pr.Mergeable = true
 	x.f.checks = forge.CIStatus{State: forge.CIStateSuccess, Checks: []forge.Check{{Name: "tests", State: forge.CIStateSuccess}}}
@@ -51,7 +51,7 @@ func TestMergeLinkedPR(t *testing.T) {
 	x, f := readyMerge(t)
 	x.watch(t)
 	x.request(t, "pull-requests", mergeBody, http.StatusOK)
-	l := x.only(t)
+	l := ownerLink(t, x)
 	if f.merged != 1 || l.PR.Status != "merged" || l.Watching || l.hasBackgroundTask() {
 		t.Fatalf("merge=%d link=%+v", f.merged, l)
 	}
@@ -66,8 +66,8 @@ func TestMergeLinkedPR(t *testing.T) {
 func TestMergeUpdatesEveryMatchingLinkBeforeNotifying(t *testing.T) {
 	x, _ := readyMerge(t)
 	x.watch(t)
-	x.requestFor(t, "s2", "pull-requests", `{"action":"link","remote":"origin","number":42}`, 200)
-	x.requestFor(t, "s2", "pull-requests", `{"action":"watch","host":"github.com","repo":"team/repo","number":42}`, 200)
+	x.requestFor(t, "s2", "pull-requests", `{"action":"link","host":"github.com","repo":"Team/Repo","number":42}`, 200)
+	x.requestFor(t, "s2", "pull-requests", `{"action":"watch","host":"github.com","repo":"Team/Repo","number":42}`, 200)
 	x.requestFor(t, "s3", "pull-requests", `{"action":"link","remote":"origin","number":43}`, 200)
 	x.f.pr.Title = "Latest title at merge"
 	read := func(id, query string) Link {
@@ -97,8 +97,34 @@ func TestMergeUpdatesEveryMatchingLinkBeforeNotifying(t *testing.T) {
 		t.Errorf("unrelated PR changed: %+v", l)
 	}
 	// The forge read may still report the pre-merge state.
-	if l := read("s2", "sidebar=1"); l.PR.Status != "merged" {
-		t.Errorf("stale forge metadata reverted the merge: %+v", l)
+	if l := read("s2", "sidebar=1"); l.PR.Status != "merged" || l.Remote.Repo != "Team/Repo" {
+		t.Errorf("merge did not preserve the status and original link spelling: %+v", l)
+	}
+}
+
+func TestMergeLeavesLegacyRemoteWatchAndReceiptIntact(t *testing.T) {
+	x, _ := readyMerge(t)
+	legacy := ownerLink(t, x)
+	legacy.Platform, legacy.SessionID, legacy.RemoteID = "r-box:opencode", "legacy", "box"
+	legacy.Watching, legacy.Pending, legacy.Notice = true, "Checks changed", "legacy-notice"
+	if err := x.m.put(t.Context(), legacy); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.m.addReceipt(t.Context(), noticeReceipt(legacy.Notice)); err != nil {
+		t.Fatal(err)
+	}
+	x.m.d.Changed = func(_, id string) {
+		if id != "s1" {
+			t.Errorf("merge notified another owner's session: %s", id)
+		}
+	}
+	x.request(t, "pull-requests", mergeBody, 200)
+	links, err := x.m.links(t.Context(), legacy.Platform, legacy.SessionID)
+	if err != nil || len(links) != 1 || !links[0].Watching || links[0].Pending != legacy.Pending || links[0].Notice != legacy.Notice || links[0].PR.Status != "open" {
+		t.Errorf("legacy watch changed: %+v, %v", links, err)
+	}
+	if kept, err := x.m.hasReceipt(t.Context(), noticeReceipt(legacy.Notice)); err != nil || !kept {
+		t.Errorf("legacy receipt was not preserved: %v, %v", kept, err)
 	}
 }
 
@@ -132,7 +158,7 @@ func TestMergeRefusesUnsafePRs(t *testing.T) {
 			x, f := readyMerge(t)
 			tt.change(x, f)
 			x.request(t, "pull-requests", mergeBody, tt.status)
-			if f.merged != 0 || x.only(t).PR.Status != "open" {
+			if f.merged != 0 || ownerLink(t, x).PR.Status != "open" {
 				t.Fatal("unsafe merge changed the PR")
 			}
 		})
@@ -144,7 +170,7 @@ func TestMergeRefusalPreservesWatch(t *testing.T) {
 	x.watch(t)
 	f.err = errors.New("branch protection")
 	x.request(t, "pull-requests", mergeBody, 502)
-	if !x.only(t).Watching || x.only(t).PR.Status != "open" {
+	if l := ownerLink(t, x); !l.Watching || l.PR.Status != "open" {
 		t.Fatal("forge refusal cleared the watch")
 	}
 }

@@ -1,9 +1,10 @@
-import { skipToken, useQueries, type QueryClient } from '@tanstack/react-query';
+import { skipToken, useQueries, useQuery, type QueryClient } from '@tanstack/react-query';
 import type { PRLink } from './prWorkflowApi';
 
 const key = (link: PRLink) => ['linked-pr', link.remoteId, link.remote.host, link.remote.repo, link.number];
-const mergeIdentity = (link: PRLink) => JSON.stringify([link.remote.host, link.remote.repo, link.number]);
-const mergeKey = (identity: string) => ['linked-pr-merged', identity];
+const mergeIdentity = ({ remote: { host, repo }, number }: PRLink) =>
+  JSON.stringify([host, host === 'github.com' ? repo.toLowerCase() : repo, number]);
+const mergedKey = ['linked-pr-merged'];
 interface Snapshot { order: number; pr: PRLink['pr'] }
 let order = 0;
 
@@ -24,20 +25,24 @@ export function beginLinkedPRRead(client: QueryClient) {
       if (link.metadataUnavailable) continue;
       const next = { order: read, pr: link.pr };
       client.setQueryData<Snapshot>(key(link), old => !old || isNewer(next, old) ? next : undefined);
-      if (link.pr.status === 'merged') client.setQueryData(mergeKey(mergeIdentity(link)), true);
+      if (link.pr.status === 'merged') {
+        const identity = mergeIdentity(link);
+        // The merge may finish after the view unmounts. Retain only terminal
+        // identities for this dashboard's lifetime, not the owner metadata.
+        client.setQueryDefaults(mergedKey, { gcTime: Infinity });
+        client.setQueryData<ReadonlySet<string>>(mergedKey, old => old?.has(identity) ? undefined : new Set([...(old ?? []), identity]));
+      }
     }
   };
 }
 
 export function useLinkedPRState(links: PRLink[]) {
   const results = useQueries({ queries: links.map(link => ({ queryKey: key(link), queryFn: skipToken })) });
-  const identities = [...new Set(links.map(mergeIdentity))];
-  const merges = useQueries({ queries: identities.map(identity => ({ queryKey: mergeKey(identity), queryFn: skipToken })) });
-  const merged = new Set(identities.filter((_, index) => merges[index].data === true));
+  const { data: merged } = useQuery<ReadonlySet<string>>({ queryKey: mergedKey, queryFn: skipToken, gcTime: Infinity });
   return links.map((link, index) => {
     const cached = (results[index].data as Snapshot | undefined)?.pr;
     const pr = cached && link.pr.status === 'merged' && cached.status !== 'merged' ? link.pr : cached;
-    if (merged.has(mergeIdentity(link))) {
+    if (merged?.has(mergeIdentity(link))) {
       const current = pr ?? link.pr;
       return { ...link, pr: { ...current, status: 'merged' as const, mergeable: undefined } };
     }
