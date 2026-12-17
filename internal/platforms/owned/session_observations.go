@@ -2,24 +2,66 @@ package owned
 
 import (
 	"context"
+	"errors"
 
 	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/statev2"
+	log "github.com/sirupsen/logrus"
 )
 
-// observationTarget resolves a provider observation to the Ocman session it is
-// stored under. An error ends the provider stream before its cursor advances,
-// so an observation for a session still being created is replayed, not lost.
-func (a *Adapter) observationTarget(ctx context.Context, nativeID string) (statev2.Instance, sessioncatalog.Session, bool, error) {
-	row, err := a.historyIdentity(ctx, nativeID)
-	if err != nil {
-		return statev2.Instance{}, row, false, err
-	}
-	if row.Purged {
-		return statev2.Instance{}, row, false, nil
+// observationTarget resolves a provider observation to the key it is stored
+// under. A bound session keeps its Ocman ID through creation, so it is used
+// whatever the creation state. Before a new session's native ID is attached
+// nothing names it yet: the observation is kept under the native ID and moved
+// when it is attached (attachObservations). Failing instead would end the
+// provider stream and replay it, stalling every session until creation ends.
+// published reports whether the session is visible, so changes may notify.
+func (a *Adapter) observationTarget(ctx context.Context, nativeID string) (target observationKey, ok bool, err error) {
+	if err := a.checkSource(ctx); err != nil {
+		return target, false, err
 	}
 	instance, err := a.history.FindInstance(ctx, a.owner, a.source.Platform, a.source.SourceKey)
-	return instance, row, err == nil, err
+	if err != nil {
+		return target, false, err
+	}
+	target.instance = instance.ID
+	row, err := a.store.FindBinding(ctx, a.binding(nativeID))
+	if errors.Is(err, sessioncatalog.ErrNotFound) {
+		row, err = a.historyIdentity(ctx, nativeID)
+		if errors.Is(err, sessioncatalog.ErrCreating) {
+			target.session = nativeID
+			return target, true, nil
+		}
+	}
+	if err != nil {
+		return target, false, err
+	}
+	if row.Purged {
+		return target, false, nil
+	}
+	target.session, target.published = row.ID, !historyHidden(row)
+	return target, true, nil
+}
+
+type observationKey struct {
+	instance, session string
+	published         bool
+}
+
+// attachObservations moves observations kept under a native ID while its
+// session was being created to the session's Ocman ID. A failure is only
+// logged: startup re-keys whatever is left.
+func (a *Adapter) attachObservations(ctx context.Context, id, nativeID string) {
+	if a.history == nil {
+		return
+	}
+	instance, err := a.history.FindInstance(ctx, a.owner, a.source.Platform, a.source.SourceKey)
+	if err == nil {
+		err = a.history.RekeySessionObservations(ctx, instance.ID, map[string]string{nativeID: id})
+	}
+	if err != nil && !errors.Is(err, statev2.ErrNotFound) {
+		log.WithContext(ctx).WithError(err).WithField("session_id", id).Warn("moving early session observations")
+	}
 }
 
 // rekeySessionObservations maps observations stored before v35 under native
@@ -53,9 +95,10 @@ func rekeySessionObservations(ctx context.Context, history *statev2.DB, catalogu
 }
 
 // adoptNativeSessions maps native IDs to Ocman IDs, allocating one for every
-// native session the catalogue has not bound yet so its history is kept. A
-// native ID that may belong to an in-flight create stays unmapped and keeps its
-// native key until a later startup.
+// native session the catalogue has not bound yet so its history is kept. An
+// already bound native maps to its Ocman ID whatever its creation state, since
+// that ID is stable. An unbound native that may belong to an in-flight create
+// stays unmapped and keeps its native key until a later startup.
 func adoptNativeSessions(ctx context.Context, catalogue *sessioncatalog.Store, source sessioncatalog.Source, natives []string, identities map[string]string) error {
 	rows, err := catalogue.FindBindings(ctx, source, natives)
 	if err != nil {

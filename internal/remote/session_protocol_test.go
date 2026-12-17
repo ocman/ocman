@@ -1,10 +1,13 @@
 package remote
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/ocman/ocman/internal/platforms"
 	pb "github.com/ocman/ocman/internal/remote/proto"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // Owners serve the hub only once their sessions are addressed by Ocman ID.
@@ -24,13 +27,17 @@ func TestPreparingOwnerRefusesHelloAndHubRetries(t *testing.T) {
 	t.Cleanup(ln.Stop)
 	conn := NewRemoteConn("grpc://"+ln.Addr(), "tok")
 	t.Cleanup(conn.Close)
-	if err := conn.Connect(t.Context()); err == nil {
-		t.Fatal("hub connected to an owner without Ocman session IDs")
+	err = conn.Connect(t.Context())
+	if status.Code(errors.Unwrap(err)) != codes.Unavailable && status.Code(err) != codes.Unavailable {
+		t.Fatalf("preparing owner did not refuse with Unavailable: %v", err)
 	}
-	if h := conn.Health(); h == HealthIncompatible || h == HealthAuthFailed || h == HealthConnected {
+	// Offline is what the manager retries; incompatible or auth failures stop it.
+	if h := conn.Health(); h != HealthOffline {
 		t.Fatalf("preparing owner is not retryable: %s", h)
 	}
-	if protocolCompatible(8) {
-		t.Fatal("protocol 8 owners address sessions by native ID")
+	// Once the owner addresses sessions by Ocman ID, the next attempt succeeds.
+	enableOwnerSessions(t, preparing)
+	if err := conn.Connect(t.Context()); err != nil || conn.Health() != HealthConnected {
+		t.Fatalf("hub did not connect once the owner was ready: %s %v", conn.Health(), err)
 	}
 }

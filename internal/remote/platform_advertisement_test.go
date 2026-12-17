@@ -70,8 +70,11 @@ type legacyHelloServer struct{ *Server }
 
 func (s legacyHelloServer) Hello(ctx context.Context, req *pb.HelloReq) (*pb.HelloResp, error) {
 	hello, err := s.Server.Hello(ctx, req)
+	if err != nil {
+		return nil, err
+	}
 	hello.Platforms = nil
-	return hello, err
+	return hello, nil
 }
 
 func TestManagerEmptyAdvertisementDoesNotInventSessionPlatforms(t *testing.T) {

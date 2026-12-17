@@ -9,6 +9,8 @@ import (
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
 	"github.com/ocman/ocman/internal/mcpauth"
+	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 )
 
 func referenceRequest(args map[string]any, caller string) mcplib.CallToolRequest {
@@ -27,6 +29,12 @@ func TestSessionReferenceMiddlewareStoresOnlyOcmanIDs(t *testing.T) {
 	resolved := 0
 	resolve := func(_ context.Context, kind, native string) (string, error) {
 		resolved++
+		if native == "ses_unknown" {
+			return "", sessioncatalog.ErrNotFound
+		}
+		if native == "ses_broken" {
+			return "", platforms.ErrHistoryUnavailable
+		}
 		if kind != "opencode" || native != "ses_caller" {
 			return "", errors.New("unknown caller")
 		}
@@ -80,11 +88,17 @@ func TestSessionReferenceMiddlewareStoresOnlyOcmanIDs(t *testing.T) {
 		"no caller context":   {map[string]any{"session_id": "ses_caller"}, "", "must be an Ocman session ID"},
 		"another native ID":   {map[string]any{"session_id": "ses_other"}, "ses_caller", "must be an Ocman session ID"},
 		"native parent":       {map[string]any{"parent_session_id": "ses_other"}, "ses_caller", "parent_session_id must be"},
-		"unresolvable caller": {map[string]any{"session_id": "ses_unknown"}, "ses_unknown", "no Ocman session ID"},
+		"unresolvable caller": {map[string]any{"session_id": "ses_unknown"}, "ses_unknown", "no Ocman session ID yet; retry shortly"},
+		"failed resolution":   {map[string]any{"session_id": "ses_broken"}, "ses_broken", "could not resolve the calling session"},
 	} {
 		result := call(tc.args, tc.caller)
-		if !result.IsError || seen != nil || !strings.Contains(result.Content[0].(mcplib.TextContent).Text, tc.want) {
+		text := result.Content[0].(mcplib.TextContent).Text
+		if !result.IsError || seen != nil || !strings.Contains(text, tc.want) {
 			t.Errorf("%s: native reference reached the tool: %+v %+v", name, result, seen)
+		}
+		// Only a caller that is not catalogued yet is worth retrying.
+		if name == "failed resolution" && strings.Contains(text, "retry") {
+			t.Errorf("%s: permanent failure reported as transient: %s", name, text)
 		}
 	}
 }

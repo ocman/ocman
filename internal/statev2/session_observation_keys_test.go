@@ -2,6 +2,7 @@ package statev2
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ocman/ocman/internal/sessioncompaction"
@@ -12,6 +13,7 @@ import (
 const (
 	keyedA = "ocm_00000000-0000-4000-8000-00000000000a"
 	keyedB = "ocm_00000000-0000-4000-8000-00000000000b"
+	keyedC = "ocm_00000000-0000-4000-8000-00000000000d"
 )
 
 // Pre-v35 observations were keyed by native ID. The upgrade keeps them until
@@ -25,7 +27,8 @@ func TestSessionObservationsMoveToOcmanIDs(t *testing.T) {
 	}
 	register(t, d, "first")
 	// Recreate a v34 store: legacy tables holding native keys.
-	if _, err := d.db.Exec(reportedUsageSchema + sessionPlanSchema + sessionCompactionSchema + `
+	if _, err := d.db.Exec(reportedUsageSchema + sessionPlanSchema + sessionCompactionSchema + sidebarBackgroundCompletionSchema + `
+INSERT INTO sidebar_background_completion VALUES('owner','opencode','first','native-c',99),('owner','opencode','other-source','native-x',1);
 INSERT INTO reported_usage VALUES('first','native-a',5,100,NULL,NULL,10),('first','native-b',6,100,NULL,NULL,10),('first','orphan',7,100,NULL,NULL,10);
 INSERT INTO session_plan VALUES('first','native-a','plan','{"id":"plan","kind":"markdown","markdown":"old"}',1,1);
 INSERT INTO session_compaction VALUES('first','native-a','c1',1,1,'{"id":"c1","status":"completed"}');
@@ -45,18 +48,27 @@ PRAGMA user_version=34`); err != nil {
 	}
 	ctx := t.Context()
 	natives, err := d.UnkeyedSessionObservations(ctx, "first")
-	if err != nil || len(natives) != 3 || natives[0] != "native-a" || natives[1] != "native-b" || natives[2] != "orphan" {
+	// Completions are scoped by owner, platform and source, not instance: the
+	// other source's row is not this instance's.
+	if err != nil || strings.Join(natives, ",") != "native-a,native-b,native-c,orphan" {
 		t.Fatalf("unkeyed: %v %v", natives, err)
 	}
 	// A newer observation already written under the Ocman ID wins.
 	if err := d.RecordReportedUsage(ctx, "first", keyedB, sessionusage.ReportedUsage{Used: 60, Size: 100, ObservedAt: 20}); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.RekeySessionObservations(ctx, "first", map[string]string{"native-a": keyedA, "native-b": keyedB}); err != nil {
+	if err := d.RekeySessionObservations(ctx, "first", map[string]string{"native-a": keyedA, "native-b": keyedB, "native-c": keyedC}); err != nil {
 		t.Fatal(err)
 	}
 	if natives, err := d.UnkeyedSessionObservations(ctx, "first"); err != nil || len(natives) != 1 || natives[0] != "orphan" {
 		t.Fatalf("unkeyed after rekey: %v %v", natives, err)
+	}
+	var completedAt int64
+	if err := d.db.QueryRow(`SELECT completed_at FROM sidebar_session_completion WHERE owner_id='owner' AND platform='opencode' AND source_key='first' AND session_id=?`, keyedC).Scan(&completedAt); err != nil || completedAt != 99 {
+		t.Fatalf("background completion not moved: %d %v", completedAt, err)
+	}
+	if err := d.db.QueryRow(`SELECT completed_at FROM sidebar_session_completion WHERE source_key='other-source' AND session_id='native-x'`).Scan(&completedAt); err != nil || completedAt != 1 {
+		t.Fatalf("another source's completion changed: %d %v", completedAt, err)
 	}
 	if u, err := d.ReportedUsage(ctx, "first", keyedA); err != nil || u == nil || u.Used != 5 {
 		t.Fatalf("usage not moved: %+v %v", u, err)

@@ -76,20 +76,44 @@ func setTaskSession(state map[string]any, id string) bool {
 	return true
 }
 
-// resolveTaskChildren maps native child IDs to Ocman IDs within one physical
-// source. Unbound children are omitted; reads never allocate identities.
-func (a *Adapter) resolveTaskChildren(ctx context.Context, source sessioncatalog.Source, natives []string) (map[string]string, error) {
+// resolveTaskChildren maps child references to Ocman IDs within one physical
+// source. A reference is a native ID or, when the model resumes a child it
+// saw through ocman, an Ocman ID; both must name a ready, unpurged session of
+// this source. Others are omitted; reads never allocate identities.
+func (a *Adapter) resolveTaskChildren(ctx context.Context, source sessioncatalog.Source, refs []string) (map[string]string, error) {
 	out := map[string]string{}
-	if len(natives) == 0 {
-		return out, nil
+	var natives, ids []string
+	for _, ref := range refs {
+		if sessioncatalog.IsID(ref) {
+			ids = append(ids, ref)
+		} else if ref != "" {
+			natives = append(natives, ref)
+		}
 	}
-	rows, err := a.store.FindBindings(ctx, source, natives)
-	if err != nil {
-		return nil, err
+	usable := func(row sessioncatalog.Session) bool {
+		return !row.Purged && row.CreationState == sessioncatalog.Ready && row.OwnerID == source.OwnerID &&
+			row.Platform == source.Platform && row.SourceKey == source.SourceKey
 	}
-	for native, row := range rows {
-		if !row.Purged && row.CreationState == sessioncatalog.Ready {
-			out[native] = row.ID
+	if len(natives) > 0 {
+		rows, err := a.store.FindBindings(ctx, source, natives)
+		if err != nil {
+			return nil, err
+		}
+		for native, row := range rows {
+			if usable(row) {
+				out[native] = row.ID
+			}
+		}
+	}
+	if len(ids) > 0 {
+		rows, err := a.store.GetMany(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		for id, row := range rows {
+			if usable(row) {
+				out[id] = row.ID
+			}
 		}
 	}
 	return out, nil
@@ -118,7 +142,7 @@ func (a *Adapter) projectTaskParts(ctx context.Context, source sessioncatalog.So
 			continue
 		}
 		tasks = append(tasks, task{i, data, state, native})
-		if native != "" && !sessioncatalog.IsID(native) {
+		if native != "" {
 			natives = append(natives, native)
 		}
 	}
@@ -127,11 +151,7 @@ func (a *Adapter) projectTaskParts(ctx context.Context, source sessioncatalog.So
 		return err
 	}
 	for _, t := range tasks {
-		id := resolved[t.native]
-		if sessioncatalog.IsID(t.native) {
-			id = t.native
-		}
-		if !setTaskSession(t.state, id) {
+		if !setTaskSession(t.state, resolved[t.native]) {
 			continue
 		}
 		raw, err := json.Marshal(t.data)
@@ -161,17 +181,11 @@ func (a *Adapter) projectTaskEvent(ctx context.Context, raw []byte) ([]byte, err
 	if state == nil {
 		return raw, nil
 	}
-	id := ""
-	if sessioncatalog.IsID(native) {
-		id = native
-	} else if native != "" {
-		resolved, err := a.resolveTaskChildren(ctx, a.catalogSource(), []string{native})
-		if err != nil {
-			return nil, err
-		}
-		id = resolved[native]
+	resolved, err := a.resolveTaskChildren(ctx, a.catalogSource(), []string{native})
+	if err != nil {
+		return nil, err
 	}
-	if !setTaskSession(state, id) {
+	if !setTaskSession(state, resolved[native]) {
 		return raw, nil
 	}
 	return json.Marshal(root)

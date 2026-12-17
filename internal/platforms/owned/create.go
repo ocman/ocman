@@ -150,6 +150,7 @@ func (a *Adapter) finishNativeCreation(ctx context.Context, row sessioncatalog.S
 	if _, err := a.store.Attach(writeCtx, row.ID, a.binding(response.ID)); err != nil {
 		return pending(err)
 	}
+	a.attachObservations(writeCtx, row.ID, response.ID)
 	if intent.Configured && !response.ConfigurationApplied {
 		err := a.native.SetPermissionRules(ctx, platforms.SetPermissionRulesRequest{SessionID: response.ID, Rules: intent.PermissionRules})
 		if err != nil {
@@ -185,6 +186,9 @@ func (a *Adapter) CommitCreation(ctx context.Context, id string) error {
 		if err := a.recordStoredCreation(ctx, row); err != nil {
 			return err
 		}
+		// An observation may have been kept under the native ID just after
+		// attach moved the others.
+		a.attachObservations(ctx, id, row.NativeID)
 		a.flushLifecycle(ctx)
 	}
 	return err

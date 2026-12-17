@@ -13,11 +13,11 @@ func (a *Adapter) recordReportedUsage(ctx context.Context, nativeID string, usag
 	if a.history == nil {
 		return nil
 	}
-	instance, row, ok, err := a.observationTarget(ctx, nativeID)
+	target, ok, err := a.observationTarget(ctx, nativeID)
 	if !ok {
 		return err
 	}
-	return a.history.RecordReportedUsage(ctx, instance.ID, row.ID, usage)
+	return a.history.RecordReportedUsage(ctx, target.instance, target.session, usage)
 }
 
 // addSessionObservations reads only the authorized physical source bound to this session.

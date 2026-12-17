@@ -10,19 +10,20 @@ func (a *Adapter) recordSessionPlan(ctx context.Context, nativeID string, change
 	if a.history == nil {
 		return nil
 	}
-	instance, row, ok, err := a.observationTarget(ctx, nativeID)
+	target, ok, err := a.observationTarget(ctx, nativeID)
 	if !ok {
 		return err
 	}
-	changed, err := a.history.RecordSessionPlan(ctx, instance.ID, row.ID, change)
-	if err != nil || !changed {
+	changed, err := a.history.RecordSessionPlan(ctx, target.instance, target.session, change)
+	// An unpublished session's first panel read sees the stored plan.
+	if err != nil || !changed || !target.published {
 		return err
 	}
 	a.lifecycle.mu.Lock()
 	notify := a.lifecycle.sink.OnSessionPlanChanged
 	a.lifecycle.mu.Unlock()
 	if notify != nil {
-		notify(string(a.ID()), row.ID)
+		notify(string(a.ID()), target.session)
 	}
 	return nil
 }

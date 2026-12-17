@@ -44,13 +44,17 @@ func TestStoredTaskPartsNameChildrenByOcmanID(t *testing.T) {
 		taskPart("output", `{"output":"done\ntask_id: ses_child (for resuming)"}`),
 		taskPart("metadata", `{"metadata":{"sessionId":"claude-child"}}`),
 		taskPart("unbound", `{"input":{"task_id":"ses_unknown"}}`),
+		taskPart("foreign", `{"input":{"task_id":"ocm_00000000-0000-4000-8000-0000000000ff"},"metadata":{"ocmanSessionId":"ocm_00000000-0000-4000-8000-0000000000ff"}}`),
+		taskPart("resumed", `{"input":{"task_id":"`+ids["claude-child"]+`"}}`),
 		{ID: "text", MessageID: "message", SessionID: "native", Data: json.RawMessage(`{"type":"text","text":"task_id: ses_child","metadata":{"sessionId":"ses_child"}}`)},
 	}})
 	detail, err := a.Session(t.Context(), ids["native"], 10, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"output": ids["ses_child"], "metadata": ids["claude-child"], "unbound": nil}
+	// An Ocman reference written by the model is checked like a native one:
+	// an unknown ID is dropped, a bound child's ID is kept.
+	want := map[string]any{"output": ids["ses_child"], "metadata": ids["claude-child"], "unbound": nil, "foreign": nil, "resumed": ids["claude-child"]}
 	for _, part := range detail.Parts {
 		if part.ID == "text" {
 			if bytes.Contains(part.Data, []byte(TaskSessionField)) {
@@ -64,6 +68,31 @@ func TestStoredTaskPartsNameChildrenByOcmanID(t *testing.T) {
 		if got := taskSession(t, part.Data); got != nil && !sessioncatalog.IsID(got.(string)) {
 			t.Fatalf("%s exposed a non-Ocman child: %v", part.ID, got)
 		}
+	}
+}
+
+// taskState keeps the platforms' reference priority, ported from the browser
+// when it stopped reading native child IDs: the spawned ID in the output wins
+// over the resume hint in the input, then metadata keys in order.
+func TestTaskStateReferencePriority(t *testing.T) {
+	for name, tc := range map[string]struct{ state, want string }{
+		"output text beats stale input": {`{"input":{"task_id":"ses_old"},"output":"x\ntask_id: ses_new (for resuming)"}`, "ses_new"},
+		"structured output":             {`{"input":{"task_id":"ses_old"},"output":{"task_id":"ses_new"}}`, "ses_new"},
+		"input when output names none":  {`{"input":{"task_id":"ses_in"},"output":"no reference"}`, "ses_in"},
+		"metadata key order":            {`{"metadata":{"task_id":"third","taskId":"second","sessionId":"first"}}`, "first"},
+		"empty strings ignored":         {`{"input":{"task_id":""},"metadata":{"sessionId":"","taskId":"second"}}`, "second"},
+		"no reference":                  {`{"output":"done"}`, ""},
+	} {
+		var part map[string]any
+		if err := json.Unmarshal([]byte(`{"type":"tool","tool":"task","state":`+tc.state+`}`), &part); err != nil {
+			t.Fatal(err)
+		}
+		if state, got := taskState(part); state == nil || got != tc.want {
+			t.Errorf("%s: reference %q, want %q", name, got, tc.want)
+		}
+	}
+	if state, _ := taskState(map[string]any{"type": "tool", "tool": "bash", "state": map[string]any{}}); state != nil {
+		t.Error("non-task tool treated as a task")
 	}
 }
 

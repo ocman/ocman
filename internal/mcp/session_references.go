@@ -2,11 +2,13 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"strings"
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
+	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessioncatalog"
 )
 
@@ -49,8 +51,11 @@ func SessionReferenceMiddleware(resolve CallerResolver) mcpserver.ToolHandlerMid
 				if callerID == "" {
 					var err error
 					callerID, err = resolve(ctx, caller.Kind, caller.SessionID)
-					if err != nil || !sessioncatalog.IsID(callerID) {
+					switch {
+					case CallerPending(err):
 						return mcplib.NewToolResultError("the calling session has no Ocman session ID yet; retry shortly"), nil
+					case err != nil || !sessioncatalog.IsID(callerID):
+						return mcplib.NewToolResultError("could not resolve the calling session; pass its Ocman session ID (ocm_…) instead"), nil
 					}
 				}
 				if out == nil {
@@ -64,4 +69,10 @@ func SessionReferenceMiddleware(resolve CallerResolver) mcpserver.ToolHandlerMid
 			return next(ctx, req)
 		}
 	}
+}
+
+// CallerPending reports a calling session that is not catalogued yet, which
+// resolves once its binding is written. Every other failure is permanent.
+func CallerPending(err error) bool {
+	return errors.Is(err, sessioncatalog.ErrNotFound) || errors.Is(err, sessioncatalog.ErrCreating) || errors.Is(err, platforms.ErrNotFound)
 }
