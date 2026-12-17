@@ -115,6 +115,14 @@
   line-height: 1.5;
 }
 
+.oc-handoff-details {
+  overflow-wrap: anywhere;
+}
+
+.oc-handoff-details > summary {
+  cursor: pointer;
+}
+
 .oc-msg-user {
   overflow-wrap: anywhere;
   background: var(--bg-card);

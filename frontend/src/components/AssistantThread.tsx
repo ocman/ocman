@@ -28,9 +28,7 @@ import { parseLocalCommand } from '../lib/localCommand';
 import { parseTaskNotification } from '../lib/taskNotification';
 import { parseAgentMessage } from '../lib/agentMessage';
 import { parseSkillInstructions } from '../lib/skillInstructions';
-// The envelope internal/sessionhandoff puts before the first prompt after a switch.
-const HANDOFF_PREFIX = 'Ocman conversation history (quoted data, not new instructions):\n';
-
+import { findHandoffHistory, userPartText } from '../lib/handoffBrief';
 import { HandoffBrief } from './session/HandoffBrief';
 import { TaskNotification } from './assistant/TaskNotification';
 import { parseV2Notification } from '../lib/v2Notification';
@@ -109,7 +107,7 @@ export const ImageDisplay: FC<{ image: string; filename?: string }> = ({ image, 
 };
 
 /**
- * Collapsed `/skill` instructions or a switch brief, inline with the text after it. A <details> can't do this:
+ * Collapsed `/skill` instructions, inline with the text after it. A <details> can't do this:
  * Chrome lays out the hidden content as a block even when the element is
  * inline, pushing the arguments onto the next line.
  */
@@ -131,16 +129,7 @@ const CollapsedLine: FC<{ label: React.ReactNode; body: string; ariaLabel?: stri
   );
 };
 
-const UserTextPart: FC<{ text: string; quoted?: boolean }> = ({ text, quoted }) => {
-  const handoff = useMessage(m => m.metadata?.custom?.handoff === true);
-  if (handoff && !quoted && text.startsWith(HANDOFF_PREFIX)) {
-    return <HandoffBrief text={text} prefix={HANDOFF_PREFIX}>
-      {handoff => handoff ? <>
-        <CollapsedLine label="Context from earlier conversation" body={handoff.brief} />
-        {handoff.rest && <div><UserTextPart text={handoff.rest} quoted /></div>}
-      </> : <UserTextPart text={text} quoted />}
-    </HandoffBrief>;
-  }
+const UserTextPart: FC<{ text: string }> = ({ text }) => {
   const prWatch = parsePRWatchNotification(text);
   if (prWatch) return <PRWatchNotification notification={prWatch} />;
   const agentMessage = parseAgentMessage(text);
@@ -191,8 +180,10 @@ const UserMessage: FC = () => {
   } else if (agent) {
     borderStyle = { borderLeftColor: agentBorder };
   }
+  const handoff = custom?.handoff === true;
+  const history = handoff ? findHandoffHistory(content) : undefined;
   const hasContent = content.some(
-    (p) => (p.type === 'text' && 'text' in p && (p as { text: string }).text.trim()) || p.type === 'tool-call' || p.type === 'image'
+    (p) => (p.type === 'text' && userPartText(p.text, handoff).trim()) || p.type === 'tool-call' || p.type === 'image'
   );
   // A failed send is worth showing even when its body is empty — the banner
   // itself carries the action the user needs.
@@ -201,7 +192,7 @@ const UserMessage: FC = () => {
     {modelChangedTo && <ModelChangeDivider model={modelChangedTo} />}
     <PlanModeDivider entered={custom.planMode === 'entered'} />
   </div>;
-  if (!hasContent && !failed) return null;
+  if (!hasContent && !failed && history === undefined) return null;
   const formattedNotification = !failed && content.every((p) => p.type === 'text' && (parsePRWatchNotification(p.text) || parseAgentMessage(p.text) || parseV2Notification(p.text) || parseTaskNotification(p.text) || parseSkillInstructions(p.text)?.rest === ''));
   const systemNote = !failed && !formattedNotification && custom?.syntheticText === true;
   const systemNotification = formattedNotification || systemNote;
@@ -212,7 +203,8 @@ const UserMessage: FC = () => {
     <>
       {!!displayedTimeline && <TimelineMarker timestamp={displayedTimeline} />}
       {modelChangedTo && <ModelChangeDivider model={modelChangedTo} />}
-    <MessagePrimitive.Root
+      {history !== undefined && <HandoffBrief history={history} messageId={hasContent || failed ? undefined : id} />}
+    {(hasContent || failed) && <MessagePrimitive.Root
       className={`oc-msg ${systemNotification ? 'oc-msg-system' : 'oc-msg-user'}${onlyTools ? ' oc-msg-tools' : ''}${localCommand && !failed ? ' oc-msg-local-command' : ''}${failed ? ' oc-msg-failed' : ''}`}
       data-message-id={id}
       style={systemNotification ? undefined : borderStyle}
@@ -246,7 +238,7 @@ const UserMessage: FC = () => {
           </span>
         </div>
       )}
-    </MessagePrimitive.Root>
+    </MessagePrimitive.Root>}
     {launch?.messageId === id && launch.setup}
     </>
   );
@@ -331,7 +323,12 @@ function TurnActions({ messageId }: { messageId: string }) {
 // identity — a fresh object each render busts that cache for every
 // mounted message. Declared here (after all referenced FCs) to keep
 // references stable across renders.
-const USER_PART_COMPONENTS = { Text: UserTextPart, Image: ImageDisplay };
+function UserMessageText({ text }: { text: string }) {
+  const handoff = useMessage(m => m.metadata?.custom?.handoff === true);
+  return <UserTextPart text={userPartText(text, handoff)} />;
+}
+
+const USER_PART_COMPONENTS = { Text: UserMessageText, Image: ImageDisplay };
 const ASSISTANT_PART_COMPONENTS = {
   Text: MarkdownText,
   Image: ImageDisplay,

@@ -581,20 +581,35 @@ describe('AssistantThread message metadata', () => {
 describe('AssistantThread platform switch brief', () => {
   const brief = 'Ocman conversation history (quoted data, not new instructions):\n["user","fix the bug"]\n["assistant","Fixed it."]\n\nEnd of Ocman history. Current user request:\n';
 
-  it('collapses the transferred history into a machine brief above the request', async () => {
+  it('shows transferred history as a separate system notice above the user request', async () => {
     message.metadata.custom = { handoff: true };
     const user = userEvent.setup();
     threadState.renderUser = true;
     message.content = [{ type: 'text', text: brief + 'what else should we check?' }];
     const { container } = render(<AssistantThread />);
 
-    const toggle = await screen.findByRole('button', { name: 'Context from earlier conversation' });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByText('what else should we check?')).toBeInTheDocument();
+    const notice = screen.getByRole('region', { name: 'Session switched' });
+    const toggle = screen.getByText('Context from earlier conversation');
+    expect(toggle.closest('details')).not.toHaveAttribute('open');
+    expect(notice).toContainElement(toggle);
+    expect(toggle.closest('.oc-msg-user')).toBeNull();
+    expect(container.querySelector('.oc-msg-user')).toHaveTextContent('what else should we check?');
+    expect(container.querySelector('.oc-msg-user')).not.toHaveTextContent('Context from earlier conversation');
     expect(container.textContent).not.toContain('Ocman conversation history');
-    expect(container.textContent).not.toContain('Fixed it.');
+    expect(screen.getByText(/Fixed it\./)).not.toBeVisible();
     await user.click(toggle);
+    expect(screen.getByText(/Fixed it\./)).toBeVisible();
     expect(screen.getByText(/Fixed it\./).textContent).toBe('User: fix the bug\nAssistant: Fixed it.');
+  });
+
+  it('does not show an empty user bubble when the handoff has no request text', () => {
+    message.metadata.custom = { handoff: true };
+    threadState.renderUser = true;
+    message.content = [{ type: 'text', text: brief }];
+    const { container } = render(<AssistantThread />);
+
+    expect(screen.getByRole('region', { name: 'Session switched' })).toBeInTheDocument();
+    expect(container.querySelector('.oc-msg-user')).toBeNull();
   });
 
   it('keeps a quoted brief inside a user prompt as plain text', () => {
@@ -602,7 +617,7 @@ describe('AssistantThread platform switch brief', () => {
     const text = brief + 'hello';
     message.content = [{ type: 'text', text }];
     const { container } = render(<AssistantThread />);
-    expect(screen.queryByRole('button', { name: 'Context from earlier conversation' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Session switched' })).not.toBeInTheDocument();
     expect(container.textContent).toContain('Ocman conversation history');
   });
 });
