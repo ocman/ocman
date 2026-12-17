@@ -30,8 +30,8 @@ func TestRemotePlatformSessionLifecycle(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 	rp := newRemotePlatform(conn, "opencode", func() string { return "Box" })
-	got, err := rp.SessionLifecycle(t.Context(), "s1")
-	if err != nil || *got != want || fp.sessionID != "s1" {
+	got, err := rp.SessionLifecycle(t.Context(), testSessionID)
+	if err != nil || *got != want || fp.sessionID != testSessionID {
 		t.Fatalf("lifecycle = %+v, %v (owner saw %q); want %+v for s1", got, err, fp.sessionID, want)
 	}
 }
@@ -41,11 +41,11 @@ func TestRemotePlatformSessionLifecycle(t *testing.T) {
 // falls back to Session rather than failing closed.
 func TestRemotePlatformSessionLifecycleUnsupported(t *testing.T) {
 	rp := newRemotePlatform(connectedPair(t, &fakePlatform{id: "opencode"}), "opencode", func() string { return "Box" })
-	if _, err := rp.SessionLifecycle(t.Context(), "s1"); !errors.Is(err, platforms.ErrUnsupported) {
+	if _, err := rp.SessionLifecycle(t.Context(), testSessionID); !errors.Is(err, platforms.ErrUnsupported) {
 		t.Fatalf("err = %v, want ErrUnsupported", err)
 	}
 	offline := newRemotePlatform(NewRemoteConn("grpc://127.0.0.1:1", "tok"), "opencode", func() string { return "Box" })
-	if _, err := offline.SessionLifecycle(t.Context(), "s1"); !errors.Is(err, platforms.ErrRemoteOffline) {
+	if _, err := offline.SessionLifecycle(t.Context(), testSessionID); !errors.Is(err, platforms.ErrRemoteOffline) {
 		t.Fatalf("offline err = %v, want ErrRemoteOffline", err)
 	}
 }

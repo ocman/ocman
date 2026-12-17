@@ -78,16 +78,16 @@ describe('fine-grained conversation caches', () => {
     const convert = createConvertMessages();
     const messages = [msg('u', 'user'), msg('a', 'assistant'), msg('b', 'assistant')];
     messages[1].data.agent = 'build';
-    const parts = [part('a', { type: 'tool', tool: 'task', state: { input: { task_id: 'child' }, status: 'running' } }), part('b', { type: 'text', text: 'done' })];
+    const parts = [part('a', { type: 'tool', tool: 'task', state: { input: { task_id: 'ses_child' }, metadata: { ocmanSessionId: 'ocm_child' }, status: 'running' } }), part('b', { type: 'text', text: 'done' })];
     const child = { messages: [], parts: [], status: 'busy' } as unknown as TaskSessionData;
-    const first = convert(messages, parts, 'plan', { child });
-    const same = convert(messages, parts, 'other', { child, unrelated: child }, '', {});
+    const first = convert(messages, parts, 'plan', { ocm_child: child });
+    const same = convert(messages, parts, 'other', { ocm_child: child, unrelated: child }, '', {});
     expect(same).toBe(first);
-    const next = convert(messages, parts, 'other', { child: { ...child, status: 'done' } }, '', {});
+    const next = convert(messages, parts, 'other', { ocm_child: { ...child, status: 'done' } }, '', {});
     expect(next[0]).toBe(first[0]);
     expect(next[1]).not.toBe(first[1]);
     expect(next[2]).toBe(first[2]);
-    expect(next[1]).toEqual(createConvertMessages()(messages, parts, 'other', { child: { ...child, status: 'done' } }, '', {} )[1]);
+    expect(next[1]).toEqual(createConvertMessages()(messages, parts, 'other', { ocm_child: { ...child, status: 'done' } }, '', {} )[1]);
   });
 
   it('invalidates only the failed user and keeps converter contexts independent', () => {

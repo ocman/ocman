@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"sync/atomic"
-	"time"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -28,6 +28,7 @@ func startManagedRemote(t *testing.T, store ManagedSettingsStore) string {
 	if store != nil {
 		srv.UseManagedSettings(store)
 	}
+	enableOwnerSessions(t, srv.registry)
 	ln, err := NewListener(ListenConfig{Addr: "127.0.0.1:0", Token: "tok", TrustedOverlay: true}, srv)
 	if err != nil {
 		t.Fatal(err)

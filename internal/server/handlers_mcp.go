@@ -155,6 +155,16 @@ func (s *Server) buildMCPHandlerFor(sessionService sessionMCPService) http.Handl
 		SignFile:       s.FileURL,
 		SessionService: sessionService,
 		SessionOwnerID: s.historyOwner,
+		ToolMiddleware: internalmcp.SessionReferenceMiddleware(func(ctx context.Context, kind, native string) (string, string, error) {
+			if s.sessions == nil {
+				return "", "", platforms.ErrHistoryUnavailable
+			}
+			row, err := s.sessions.LookupLocalCaller(ctx, kind, native)
+			if err != nil {
+				return "", "", err
+			}
+			return row.ID, row.Platform, nil
+		}),
 	}
 	if s.sessions != nil {
 		deps.ModelCatalog = s.sessions.DirectoryCatalog

@@ -72,9 +72,9 @@ func (a *Adapter) SessionsInactiveBefore(ctx context.Context, cutoff int64) ([]d
 }
 
 func (a *Adapter) LiveStatus(id string) *platforms.LiveState {
-	nativeID, ok := a.byID.Load(id)
+	nativeID, ok := a.liveNative(context.Background(), id)
 	if !ok {
 		return nil
 	}
-	return a.native.LiveStatus(nativeID.(string))
+	return a.native.LiveStatus(nativeID)
 }

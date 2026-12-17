@@ -18,16 +18,16 @@ func TestRunningCountMatchesLiveSidebarVisibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	observations := map[string]statev2.SidebarObservation{
-		"native-1":  {Status: "busy"},
-		"native-2":  {Status: "busy", PendingPermission: true},
-		"native-3":  {Status: "waiting"},
-		"native-4":  {Status: "busy"},
-		"native-5":  {Status: "done", PendingQuestion: true},
-		"native-6":  {Status: "busy"},
-		"native-7":  {Status: "busy"},
-		"native-8":  {Status: "busy"},
-		"native-9":  {Status: "busy"},
-		"native-10": {Status: "busy"},
+		observedID(1): {Status: "busy"},
+		observedID(2): {Status: "busy", PendingPermission: true},
+		observedID(3): {Status: "waiting"},
+		observedID(4): {Status: "busy"},
+		observedID(5): {Status: "done", PendingQuestion: true},
+		observedID(6): {Status: "busy"},
+		observedID(7): {Status: "busy"},
+		observedID(8): {Status: "busy"},
+		observedID(9): {Status: "busy"},
+		observedID(10): {Status: "busy"},
 	}
 	if err := history.ReplaceSidebarObservations(t.Context(), instance, "g", time.Now().Add(time.Hour).UnixMilli(), observations); err != nil {
 		t.Fatal(err)

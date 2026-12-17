@@ -53,7 +53,7 @@ func (g *IdentityGateway) ResolveLegacyReferences(ctx context.Context, scope str
 	}
 	out := make(map[string]platforms.SessionIdentity, len(refs))
 	for _, ref := range refs {
-		info, err := g.LookupReference(ctx, scope, ref)
+		info, err := g.lookupLegacyReference(ctx, scope, ref)
 		if errors.Is(err, platforms.ErrNotFound) || errors.Is(err, sessioncatalog.ErrCreating) {
 			continue
 		}

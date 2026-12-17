@@ -45,15 +45,13 @@ func TestRemoteSessionInventoryValidatesAndScopesReplies(t *testing.T) {
 		count           int
 	}{
 		{`[]`, false, false, 0},
-		{`[{"id":"s1","directory":"/repo"}]`, false, false, 1},
+		{`[{"id":"ocm_00000000-0000-4000-8000-000000000001","directory":"/repo"}]`, false, false, 1},
+		{`[{"id":"s1","directory":"/repo"}]`, false, true, 0},
 		{`not JSON`, false, true, 0},
 		{`[{"id":"native","directory":"/repo"}]`, true, true, 0},
 	} {
 		client := &inventoryRPCClient{payload: []byte(tc.payload)}
-		version := 0
-		if tc.canonical {
-			version = canonicalSessionProtocol
-		}
+		version := int(ProtocolVersion)
 		p := newRemotePlatform(&RemoteConn{client: client, health: HealthConnected, remoteID: "box", protocolVersion: version}, "cnx_work", func() string { return "Box" })
 		rows, err := p.SessionInventory(t.Context(), "/repo")
 		if (err != nil) != tc.fail || len(rows) != tc.count {

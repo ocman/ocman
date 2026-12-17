@@ -8,11 +8,9 @@ import (
 	"github.com/ocman/ocman/internal/sessioncatalog"
 )
 
-const canonicalSessionProtocol = 9
-
-func (p *remotePlatform) CanonicalSessionIDs() bool {
-	return p.conn.ProtocolVersion() >= canonicalSessionProtocol
-}
+// CanonicalSessionIDs is unconditional: the hub only connects to owners
+// speaking the current protocol, which addresses sessions by Ocman ID.
+func (*remotePlatform) CanonicalSessionIDs() bool { return true }
 
 func (p *remotePlatform) canonicalIdentity(info platforms.SessionIdentity) bool {
 	return info.OwnerID == p.conn.RemoteID() && info.Platform == string(p.NativeKind()) && sessioncatalog.IsID(info.ID) &&
@@ -24,9 +22,6 @@ type legacyReferenceRequest struct {
 }
 
 func (p *remotePlatform) ResolveLegacyReferences(ctx context.Context, refs []string) (map[string]platforms.SessionIdentity, error) {
-	if !p.CanonicalSessionIDs() {
-		return nil, platforms.ErrUnsupported
-	}
 	payload, err := p.call(ctx, "SessionIdentities", "", legacyReferenceRequest{References: refs})
 	if err != nil {
 		return nil, identityClientError(err)

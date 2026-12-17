@@ -24,7 +24,7 @@ func (f *metadataFakePlatform) SessionSummary(ctx context.Context, id string) (*
 }
 
 func TestRemoteAncestorMetadataAvoidsSummary(t *testing.T) {
-	fp := &metadataFakePlatform{summaryFakePlatform: &summaryFakePlatform{fakePlatform: &fakePlatform{id: "opencode"}, row: db.Session{ID: "s1", ParentID: "root"}}}
+	fp := &metadataFakePlatform{summaryFakePlatform: &summaryFakePlatform{fakePlatform: &fakePlatform{id: "opencode"}, row: db.Session{ID: testSessionID, ParentID: testChildID}}}
 	reg := platforms.NewRegistry()
 	reg.Register(fp)
 	conn := NewRemoteConn(startRealRemote(t, "tok", "rid", reg), "tok")
@@ -37,8 +37,8 @@ func TestRemoteAncestorMetadataAvoidsSummary(t *testing.T) {
 	if !ok {
 		t.Fatal("remote platform has no narrow metadata read")
 	}
-	row, err := reader.SessionMetadata(t.Context(), "s1")
-	if err != nil || row.ParentID != "root" || row.Platform != string(rp.ID()) || row.RemoteID != rp.remoteID() || fp.summaryCalls != 0 || fp.detailCalls != 0 {
+	row, err := reader.SessionMetadata(t.Context(), testSessionID)
+	if err != nil || row.ParentID != testChildID || row.Platform != string(rp.ID()) || row.RemoteID != rp.remoteID() || fp.summaryCalls != 0 || fp.detailCalls != 0 {
 		t.Fatalf("metadata: %+v %v, summary calls %d, detail calls %d", row, err, fp.summaryCalls, fp.detailCalls)
 	}
 	if _, err := reader.SessionMetadata(t.Context(), "missing"); err == nil {
@@ -52,15 +52,15 @@ func TestRemoteMetadataFailsClosedAndSupportsOldOwners(t *testing.T) {
 	if !ok {
 		t.Fatal("missing metadata capability")
 	}
-	if _, err := reader.SessionMetadata(t.Context(), "s1"); !errors.Is(err, platforms.ErrUnsupported) {
+	if _, err := reader.SessionMetadata(t.Context(), testSessionID); !errors.Is(err, platforms.ErrUnsupported) {
 		t.Fatalf("unsupported: %v", err)
 	}
 	offline := newRemotePlatform(NewRemoteConn("grpc://127.0.0.1:1", "tok"), "opencode", func() string { return "Box" })
-	if _, err := platforms.ReadSessionMetadata(t.Context(), offline, "s1"); !errors.Is(err, platforms.ErrRemoteOffline) {
+	if _, err := platforms.ReadSessionMetadata(t.Context(), offline, testSessionID); !errors.Is(err, platforms.ErrRemoteOffline) {
 		t.Fatalf("offline: %v", err)
 	}
 	// An owner without metadata support can still serve an owner-local summary.
-	legacy := &summaryFakePlatform{fakePlatform: &fakePlatform{id: "opencode"}, row: db.Session{ID: "s1", ParentID: "root"}}
+	legacy := &summaryFakePlatform{fakePlatform: &fakePlatform{id: "opencode"}, row: db.Session{ID: testSessionID, ParentID: testChildID}}
 	reg := platforms.NewRegistry()
 	reg.Register(legacy)
 	conn := NewRemoteConn(startRealRemote(t, "tok", "rid", reg), "tok")
@@ -68,7 +68,7 @@ func TestRemoteMetadataFailsClosedAndSupportsOldOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldOwner := newRemotePlatform(conn, "opencode", func() string { return "Box" })
-	if row, err := platforms.ReadSessionMetadata(t.Context(), oldOwner, "s1"); err != nil || row.ParentID != "root" || legacy.detailCalls != 0 {
+	if row, err := platforms.ReadSessionMetadata(t.Context(), oldOwner, testSessionID); err != nil || row.ParentID != testChildID || legacy.detailCalls != 0 {
 		t.Fatalf("legacy owner fallback: %+v %v", row, err)
 	}
 }

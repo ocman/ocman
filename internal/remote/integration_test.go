@@ -18,6 +18,7 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/state/statetest"
 	"github.com/ocman/ocman/internal/testutil"
 )
@@ -31,7 +32,18 @@ const waitTimeout = 10 * time.Second
 // and returns its address so a RemoteConn can dial it like a real remote.
 func startRealRemote(t *testing.T, token, instanceID string, reg *platforms.Registry) string {
 	t.Helper()
+	return startOwnedRemote(t, token, instanceID, reg, "")
+}
+
+// startOwnedRemote also records testSessionID as owned by platform, so
+// session mutations resolve through the owner's durable catalogue.
+func startOwnedRemote(t *testing.T, token, instanceID string, reg *platforms.Registry, platform string) string {
+	t.Helper()
+	enableOwnerSessions(t, reg)
 	srv := NewServer(reg, localStubHost{}, instanceID, "v-test")
+	if platform != "" {
+		ownSessions(t, srv, instanceID, platform, testSessionID)
+	}
 	ln, err := NewListener(ListenConfig{Addr: "127.0.0.1:0", Token: token, TrustedOverlay: true}, srv)
 	if err != nil {
 		t.Fatalf("listener: %v", err)
@@ -45,6 +57,7 @@ func startRealRemote(t *testing.T, token, instanceID string, reg *platforms.Regi
 // the same port so a hub can reconnect to it). Returns a stop func.
 func startRealRemoteAt(t *testing.T, addr, token, instanceID string, reg *platforms.Registry) func() {
 	t.Helper()
+	enableOwnerSessions(t, reg)
 	srv := NewServer(reg, localStubHost{}, instanceID, "v-test")
 	ln, err := NewListener(ListenConfig{Addr: addr, Token: token, TrustedOverlay: true}, srv)
 	if err != nil {
@@ -318,4 +331,40 @@ func TestRemote_TLSRoundTrip(t *testing.T) {
 func portOf(addr string) string {
 	_, port, _ := net.SplitHostPort(addr)
 	return port
+}
+
+// enableOwnerSessions completes the owner's Ocman session cutover, as startup
+// does before serving; owners refuse the hub until then.
+func enableOwnerSessions(t *testing.T, reg *platforms.Registry) {
+	t.Helper()
+	if !reg.CanonicalSessionIDs() {
+		if err := reg.EnableCanonicalSessions(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// testSessionID is an Ocman session ID; owners reject native references.
+const (
+	testSessionID = "ocm_00000000-0000-4000-8000-000000000001"
+	testChildID   = "ocm_00000000-0000-4000-8000-000000000002"
+	testForkID    = "ocm_00000000-0000-4000-8000-000000000003"
+	testNewID     = "ocm_00000000-0000-4000-8000-000000000004"
+)
+
+// ownSessions gives the owner's session service a catalogue holding ids.
+// Canonical owners route mutations only through durable ownership.
+func ownSessions(t *testing.T, srv *Server, owner, platform string, ids ...string) {
+	t.Helper()
+	store, err := sessioncatalog.New(statetest.Open(t, sessioncatalog.Schema))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		row := sessioncatalog.Session{ID: id, OwnerID: owner, Platform: platform, SourceKey: "source", Origin: sessioncatalog.User, CreationState: sessioncatalog.Ready}
+		if err := store.MirrorCanonical(t.Context(), row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv.sessions.WithSessionCatalogue(store, owner)
 }

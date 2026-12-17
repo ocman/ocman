@@ -2,8 +2,8 @@ package sidebar
 
 // Only pending observations enter the recursive parent walk. Normal browsing
 // never constructs the entire platform's parent map. All edges are source scoped.
-// Ready catalogue rows have nonempty native IDs. Spell that invariant out so
-// SQLite can use the partial unique binding index for pending observations.
+// Observations are keyed by Ocman session ID. Prompt bubbling then follows the
+// catalogue's own native parent reference within one source.
 // Background completion gates survive a foreground lease expiring, but never
 // cross an adapter generation or borrow another source's task ownership.
 const observationsCTE = `WITH RECURSIVE runtime AS (
@@ -11,13 +11,12 @@ const observationsCTE = `WITH RECURSIVE runtime AS (
 ), requested AS (SELECT value AS id FROM json_each(?)), connections AS (
  SELECT x.* FROM main.sidebar_connection x JOIN runtime r ON r.owner=x.owner_id AND r.platform=x.platform AND r.source=x.source_key AND r.generation=x.generation WHERE x.expires_at>?
 ), live AS (
- SELECT o.* FROM main.sidebar_observation o JOIN connections x
+ SELECT o.* FROM main.sidebar_session_observation o JOIN connections x
  ON x.owner_id=o.owner_id AND x.platform=o.platform AND x.source_key=o.source_key AND x.generation=o.generation
 ), prompts(id,parent_id,permission,question,owner_id,platform,source_key) AS (
  SELECT c.id,c.parent_native_id,o.pending_permission,o.pending_question,c.owner_id,c.platform,c.source_key FROM live o JOIN core.session_catalog c
- ON c.owner_id=o.owner_id AND c.platform=o.platform AND c.source_key=o.source_key AND c.native_id=o.native_id
+ ON c.id=o.session_id AND c.owner_id=o.owner_id AND c.platform=o.platform AND c.source_key=o.source_key
  WHERE c.creation_state='ready' AND c.purged=0 AND (o.pending_permission=1 OR o.pending_question=1)
- AND c.native_id<>''
  UNION
  SELECT c.id,c.parent_native_id,p.permission,p.question,c.owner_id,c.platform,c.source_key FROM prompts p JOIN core.session_catalog c ON c.native_id=p.parent_id AND c.native_id<>'' AND c.owner_id=p.owner_id AND c.platform=p.platform AND c.source_key=p.source_key
  WHERE c.creation_state='ready' AND c.purged=0
@@ -79,10 +78,10 @@ const stickyCTE = `, sticky(id) AS (
  UNION SELECT session_id FROM core.pinned_session
  UNION SELECT session_id FROM core.archived_session WHERE snoozed_until>0
  UNION SELECT id FROM flags
- UNION SELECT c.id FROM live o JOIN core.session_catalog c ON c.owner_id=o.owner_id AND c.platform=o.platform AND c.source_key=o.source_key AND c.native_id=o.native_id AND c.native_id<>''
+ UNION SELECT c.id FROM live o JOIN core.session_catalog c ON c.id=o.session_id AND c.owner_id=o.owner_id AND c.platform=o.platform AND c.source_key=o.source_key
  WHERE o.status='busy'
- UNION SELECT c.id FROM main.sidebar_observation bg JOIN runtime r ON r.owner=bg.owner_id AND r.platform=bg.platform AND r.source=bg.source_key AND r.generation=bg.generation
- JOIN core.session_catalog c ON c.owner_id=bg.owner_id AND c.platform=bg.platform AND c.source_key=bg.source_key AND c.native_id=bg.native_id AND c.native_id<>''
+ UNION SELECT c.id FROM main.sidebar_session_observation bg JOIN runtime r ON r.owner=bg.owner_id AND r.platform=bg.platform AND r.source=bg.source_key AND r.generation=bg.generation
+ JOIN core.session_catalog c ON c.id=bg.session_id AND c.owner_id=bg.owner_id AND c.platform=bg.platform AND c.source_key=bg.source_key
  WHERE bg.background_tasks>0 OR bg.background_services>0
 )`
 
@@ -102,14 +101,14 @@ const selectCleanupInventory = inventoryBase + sessionJoins + `
 // potentially resurfaced sessions remain available as ordinary sidebar rows.
 const sessionJoins = `
  LEFT JOIN core.session_catalog pc ON pc.id=c.parent_id AND pc.owner_id=c.owner_id AND pc.platform=c.platform AND pc.source_key=c.source_key
- LEFT JOIN live o ON o.native_id=c.native_id AND o.source_key=c.source_key AND o.platform=c.platform
+ LEFT JOIN live o ON o.session_id=c.id AND o.source_key=c.source_key AND o.platform=c.platform
  LEFT JOIN connections x ON x.owner_id=i.owner_id AND x.platform=i.platform AND x.source_key=i.source_key
   LEFT JOIN flags f ON f.id=s.id
-  LEFT JOIN main.sidebar_observation bg ON bg.native_id=c.native_id AND bg.owner_id=c.owner_id AND bg.platform=c.platform AND bg.source_key=c.source_key AND bg.generation=(SELECT generation FROM runtime WHERE owner=c.owner_id AND platform=c.platform AND source=c.source_key)
+  LEFT JOIN main.sidebar_session_observation bg ON bg.session_id=c.id AND bg.owner_id=c.owner_id AND bg.platform=c.platform AND bg.source_key=c.source_key AND bg.generation=(SELECT generation FROM runtime WHERE owner=c.owner_id AND platform=c.platform AND source=c.source_key)
   LEFT JOIN halt_flags hlt ON hlt.id=s.id
    LEFT JOIN main.sidebar_attention att ON att.instance_id=s.instance_id AND att.session_id=s.id
    LEFT JOIN main.session_sidebar_model lm ON lm.instance_id=s.instance_id AND lm.session_id=s.id
-   LEFT JOIN main.sidebar_background_completion bgc ON bgc.owner_id=c.owner_id AND bgc.platform=c.platform AND bgc.source_key=c.source_key AND bgc.native_id=c.native_id
+   LEFT JOIN main.sidebar_session_completion bgc ON bgc.owner_id=c.owner_id AND bgc.platform=c.platform AND bgc.source_key=c.source_key AND bgc.session_id=c.id
  LEFT JOIN main.sidebar_branch b ON b.owner_id=i.owner_id AND b.directory=s.directory
  LEFT JOIN core.pinned_session pin ON pin.platform=i.platform AND pin.session_id=s.id
  LEFT JOIN core.archived_session a ON a.platform=i.platform AND a.session_id=s.id

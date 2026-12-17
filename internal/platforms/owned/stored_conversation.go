@@ -9,6 +9,7 @@ import (
 	"github.com/ocman/ocman/internal/conversationread"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/statev2"
 )
 
@@ -71,8 +72,8 @@ func (a *Adapter) storedConversation(ctx context.Context, id string, limit, offs
 	}
 	a.overlayStoredObservation(ctx, row, observations)
 	if support, scoped := a.native.(platforms.SessionPermissionRulesSupport); scoped {
-		native, ok := a.byID.Load(id)
-		allowed := ok && support.SupportsSessionPermissionRules(native.(string))
+		native, ok := a.liveNative(ctx, id)
+		allowed := ok && support.SupportsSessionPermissionRules(native)
 		row.PermissionRules = &allowed
 	}
 	// Directory warnings are current observations, so only the live
@@ -88,8 +89,12 @@ func (a *Adapter) storedConversation(ctx context.Context, id string, limit, offs
 		return nil, err
 	}
 	if identity, err := a.storedIdentity(ctx, id); err == nil {
-		detail.Compactions, err = a.history.SessionCompactions(ctx, page.Session.InstanceID, identity.NativeID)
+		detail.Compactions, err = a.history.SessionCompactions(ctx, page.Session.InstanceID, identity.ID)
 		if err != nil {
+			return nil, err
+		}
+		source := sessioncatalog.Source{OwnerID: identity.OwnerID, Platform: identity.Platform, SourceKey: identity.SourceKey}
+		if err := a.projectTaskParts(ctx, source, detail.Parts); err != nil {
 			return nil, err
 		}
 	}
@@ -146,12 +151,12 @@ func (a *Adapter) refreshLatestConversation(ctx context.Context, page *statev2.D
 // The conversation already contains totals and hierarchy. Its header needs
 // only identity metadata and memory-only observations, not another summary pass.
 func (a *Adapter) overlayStoredObservation(ctx context.Context, row *db.Session, lookup func(string) *platforms.LiveState) {
-	native, ok := a.byID.Load(row.ID)
+	native, ok := a.liveNative(ctx, row.ID)
 	if !ok {
 		platforms.OverlaySessionObservation(row, nil, false)
 		return
 	}
-	live := lookup(native.(string))
+	live := lookup(native)
 	if live != nil {
 		row.ResetsAt = live.ResetsAt
 	}
@@ -159,7 +164,7 @@ func (a *Adapter) overlayStoredObservation(ctx context.Context, row *db.Session,
 	// even before a supervisor attaches and populates its cache.
 	connected := a.unavailable == nil
 	if source, ok := a.native.(platforms.SessionAccessReader); ok && connected {
-		access, err := source.SessionAccess(ctx, native.(string))
+		access, err := source.SessionAccess(ctx, native)
 		connected = err == nil && access == platforms.SessionWritable
 		row.ReadOnly = err == nil && access == platforms.SessionReadOnly
 	} else if source, ok := a.native.(platforms.CachedSessionAvailability); ok && connected {

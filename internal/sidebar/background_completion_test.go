@@ -22,9 +22,9 @@ func TestSidebarRecordsFinalBackgroundTaskCompletion(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			write(map[string]statev2.SidebarObservation{"native-1": {Status: "idle", BackgroundTasks: 1}})
+			write(map[string]statev2.SidebarObservation{observedID(1): {Status: "idle", BackgroundTasks: 1}})
 			before := time.Now().UnixMilli()
-			next := map[string]statev2.SidebarObservation{"native-1": {Status: "idle"}}
+			next := map[string]statev2.SidebarObservation{observedID(1): {Status: "idle"}}
 			if omitted {
 				next = nil
 			}

@@ -44,11 +44,6 @@ func (a *Adapter) validateStoredIdentity(id string, row sessioncatalog.Session) 
 	if row.CreationState != sessioncatalog.Ready {
 		return row, sessioncatalog.ErrCreating
 	}
-	if row.SourceKey == a.source.SourceKey && a.unavailable == nil {
-		a.byID.Store(id, row.NativeID)
-	} else {
-		a.byID.Delete(id)
-	}
 	return row, nil
 }
 

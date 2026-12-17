@@ -35,7 +35,7 @@ func (p *remotePlatform) publishSessionChange(id string) {
 }
 
 func (p *remotePlatform) publishSessionEvent(id string, idle bool) {
-	if id == "" || (p.CanonicalSessionIDs() && !identity.IsSessionID(id)) {
+	if id == "" || !identity.IsSessionID(id) {
 		return
 	}
 	p.mu.RLock()

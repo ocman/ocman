@@ -34,9 +34,9 @@ func TestLiveReadsMatchDurableCheckpointsAndFences(t *testing.T) {
 		t.Fatal(err)
 	}
 	observations := map[string]statev2.SidebarObservation{
-		"native-1": {Status: "busy", BackgroundTasks: 2, BackgroundServices: 1},
-		"native-2": {Status: "done", PendingPermission: true},
-		"native-3": {Status: "busy"},
+		observedID(1): {Status: "busy", BackgroundTasks: 2, BackgroundServices: 1},
+		observedID(2): {Status: "done", PendingPermission: true},
+		observedID(3): {Status: "busy"},
 	}
 	for _, expires := range []int64{time.Now().Add(time.Hour).UnixMilli(), 1, 0} {
 		if err := history.ReplaceSidebarObservations(t.Context(), instance, "g", expires, observations); err != nil {

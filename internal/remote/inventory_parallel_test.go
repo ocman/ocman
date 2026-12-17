@@ -98,6 +98,7 @@ func blockedInventoryManager(t *testing.T, count int, resume chan struct{}) (*Ma
 			started: make(chan struct{}), resume: resume,
 		}
 		server := grpc.NewServer()
+		enableOwnerSessions(t, srv.registry)
 		pb.RegisterOcmanServer(server, srv)
 		go func() { _ = server.Serve(ln) }()
 		t.Cleanup(server.Stop)

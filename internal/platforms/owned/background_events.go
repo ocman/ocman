@@ -20,10 +20,7 @@ func (w *sidebarWorker) publishBackgroundChanges(ctx context.Context, observatio
 		if notify == nil || counts == w.background[id] {
 			continue
 		}
-		identity, err := a.canonical(ctx, id)
-		if err == nil {
-			notify(string(a.ID()), identity.ID)
-		}
+		notify(string(a.ID()), id)
 	}
 	// A reconnect snapshot can omit a completed session entirely, rather than
 	// publishing an explicit zero. Absence from the checkpoint must notify too.
@@ -31,10 +28,7 @@ func (w *sidebarWorker) publishBackgroundChanges(ctx context.Context, observatio
 		if _, present := next[id]; present || counts == [2]int{} || notify == nil {
 			continue
 		}
-		identity, err := a.canonical(ctx, id)
-		if err == nil {
-			notify(string(a.ID()), identity.ID)
-		}
+		notify(string(a.ID()), id)
 	}
 	w.background = next
 }

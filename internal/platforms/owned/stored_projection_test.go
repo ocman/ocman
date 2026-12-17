@@ -8,6 +8,7 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessioncompaction"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/sessionplan"
 	"github.com/ocman/ocman/internal/sessionusage"
 )
@@ -103,8 +104,10 @@ func TestStoredACPObservationsWithoutLiveSessionInfo(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(notified) != 1 || notified[0] != id {
-		t.Fatalf("expected one notification addressed to %q, got %v", id, notified)
+	// An unknown native session is adopted, so its plan is addressed by its
+	// own Ocman ID like every other observation.
+	if len(notified) != 2 || notified[0] != id || notified[1] == id || !sessioncatalog.IsID(notified[1]) {
+		t.Fatalf("expected notifications addressed to %q and the adopted session, got %v", id, notified)
 	}
 	info, err := a.addSessionObservations(ctx, id, nil, platforms.ErrUnsupported)
 	if err != nil || info == nil || info.SessionID != id || len(info.Plans) != 1 || info.Plans[0].Markdown != plan.Plan.Markdown {

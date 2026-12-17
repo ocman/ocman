@@ -112,6 +112,8 @@ CREATE INDEX analytics_part_message ON analytics_part(instance_id,message_id);
 `, analyticsSummarySchema, analyticsIdentitySchema, conversationSchema, sessionSubagentSchema, projectsCacheSchema, sidebarSchema, sidebarStreamRepair, sidebarAttentionSchema, analyticsIncrementalSchema, preparationSchema, contextTokensSchema, sidebarBackgroundSchema, sidebarAttentionTerminalRepair, analyticsDashboardSchema, retirePurgedSessionSchema, sidebarBackgroundCompletionSchema, sidebarGlobalRecencySchema, sidebarDirectoryRecencySchema, searchIndexSchema, rawReplaySchema, rawSweepProgressSchema, outboxRetentionSchema, sidebarModelSchema, reportedUsageSchema, sessionPlanSchema, sessionCompactionSchema, retryIndexSchema, toolSweepSchema,
 	// v34 repairs stores where an early v32 build installed only tool_sweep_progress.
 	retryIndexSchema,
+	// v35 keys session observations by Ocman session ID.
+	sessionObservationKeySchema,
 }
 
 // A sparse covering index keeps analytics independent of part text and extensions.

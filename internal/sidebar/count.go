@@ -15,7 +15,7 @@ import (
 // with selectSessions; paging, seen state, attention and accounting are irrelevant.
 const countRunning = observationsCTE + `
  SELECT count(*) FROM live o
- JOIN core.session_catalog c ON c.owner_id=o.owner_id AND c.platform=o.platform AND c.source_key=o.source_key AND c.native_id=o.native_id
+ JOIN core.session_catalog c ON c.id=o.session_id AND c.owner_id=o.owner_id AND c.platform=o.platform AND c.source_key=o.source_key
  JOIN main.instance i ON i.owner_id=c.owner_id AND i.platform=c.platform AND i.source_key=c.source_key
  JOIN main.session_sidebar s ON s.instance_id=i.id AND s.id=c.id
  LEFT JOIN flags f ON f.id=s.id

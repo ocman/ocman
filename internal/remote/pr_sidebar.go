@@ -85,7 +85,7 @@ func (p *remotePlatform) syncPRSidebar(ctx context.Context) bool {
 	}
 	next := make(map[string][]platforms.PullRequestSidebarLink)
 	for _, l := range links {
-		if l.SessionID != "" && (!p.CanonicalSessionIDs() || identity.IsSessionID(l.SessionID)) {
+		if l.SessionID != "" && identity.IsSessionID(l.SessionID) {
 			next[l.SessionID] = append(next[l.SessionID], l)
 		}
 	}

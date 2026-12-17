@@ -35,7 +35,7 @@ func (c boundaryClient) SessionsInactiveBefore(context.Context, *pb.CutoffReq, .
 }
 
 func TestNamedRemoteReadsRejectMalformedOwnerPayloadsWithoutAcquiringAuthority(t *testing.T) {
-	c := &RemoteConn{client: boundaryClient{payload: []byte(`{`)}, remoteID: "owner", protocolVersion: canonicalSessionProtocol}
+	c := &RemoteConn{client: boundaryClient{payload: []byte(`{`)}, remoteID: "owner", protocolVersion: int(ProtocolVersion)}
 	p := newRemotePlatform(c, "cnx_work", nil)
 	p.kind = "opencode"
 	if _, err := p.Sessions(t.Context(), "", 0); err == nil {
@@ -95,7 +95,7 @@ func TestNamedRemoteIdentityRejectsWrongOwnerKindAndCanonicalBinding(t *testing.
 		{ID: id, OwnerID: "owner", Platform: "opencode", SourceKey: "source", CreationState: "creating"},
 	} {
 		payload, _ := marshalJSON(row)
-		c := &RemoteConn{client: boundaryClient{payload: payload}, remoteID: "owner", protocolVersion: canonicalSessionProtocol}
+		c := &RemoteConn{client: boundaryClient{payload: payload}, remoteID: "owner", protocolVersion: int(ProtocolVersion)}
 		p := newRemotePlatform(c, "cnx_work", nil)
 		p.kind = "opencode"
 		if _, err := p.SessionIdentity(t.Context(), platforms.SessionIdentityRequest{ID: id}); !errors.Is(err, platforms.ErrPlatformUnreachable) {

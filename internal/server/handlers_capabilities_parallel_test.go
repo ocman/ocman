@@ -45,7 +45,8 @@ func TestHandleCapabilities_ParallelRemoteProbesWithIndependentTimeouts(t *testi
 	startRemote := func(instanceID string, handler remote.PluginHandler) {
 		t.Helper()
 		reg := platforms.NewRegistry()
-		reg.Register(&fakePlatform{PlatformID: "opencode"})
+		reg.Register(canonicalFake{&fakePlatform{PlatformID: "opencode"}})
+		enableRemoteOwner(t, reg)
 		svc := remote.NewServer(reg, local.New(local.Deps{}), instanceID, "test").UsePlugins(handler)
 		ln, err := remote.NewListener(remote.ListenConfig{Addr: "127.0.0.1:0", Token: "tok", TrustedOverlay: true}, svc)
 		if err != nil {

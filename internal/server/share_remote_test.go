@@ -13,6 +13,7 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/share"
 	"github.com/ocman/ocman/internal/testutil"
 )
@@ -53,6 +54,7 @@ func TestRemoteCompletedTurnReachesExistingShare(t *testing.T) {
 		return d, nil
 	}
 	owner.registry.Register(history)
+	catalogueRemoteShare(t, owner, hub)
 	relay := newTestRelay(t)
 	hub.WithRelay(relay.URL, "flag")
 	id, key := createRemoteShareForTest(t, hub)
@@ -61,8 +63,8 @@ func TestRemoteCompletedTurnReachesExistingShare(t *testing.T) {
 	}
 	history.completed.Store(true)
 	sink := owner.sessionEventSink()
-	sink.OnSessionStatus("fake", "s1", db.StatusDone, 0)
-	sink.OnSessionIdle("fake", "s1")
+	sink.OnSessionStatus("fake", remoteSessionID, db.StatusDone, 0)
+	sink.OnSessionIdle("fake", remoteSessionID)
 	// One notification can cover several completions if the hub reads late.
 	testutil.WaitFor(t, time.Second, "both completed turns in the existing share", func() bool {
 		messages, parts := mergeChunks(readRelayChunks(t, relay.URL, id, key))
@@ -73,7 +75,7 @@ func TestRemoteCompletedTurnReachesExistingShare(t *testing.T) {
 func createRemoteShareForTest(t *testing.T, hub *Server) (string, share.Key) {
 	t.Helper()
 	w := httptest.NewRecorder()
-	serveRoutes(t, hub, w, httptest.NewRequest(http.MethodPost, "/api/session/s1/share?platform=r-machine:fake", nil))
+	serveRoutes(t, hub, w, httptest.NewRequest(http.MethodPost, "/api/session/"+remoteSessionID+"/share?platform=r-machine:fake", nil))
 	if w.Code != http.StatusCreated {
 		t.Fatalf("share creation status: %d %s", w.Code, w.Body)
 	}
@@ -90,4 +92,31 @@ func createRemoteShareForTest(t *testing.T, hub *Server) (string, share.Key) {
 		t.Fatal(err)
 	}
 	return strings.TrimPrefix(link.Path, "/v/"), key
+}
+
+func (*remoteShareHistory) CanonicalSessionIDs() bool { return true }
+
+// StoredSessionIdentity proves the owner's catalogued Ocman ID to the hub.
+func (*remoteShareHistory) StoredSessionIdentity(_ context.Context, id string) (*platforms.SessionIdentity, error) {
+	return &platforms.SessionIdentity{ID: id, OwnerID: "machine", Platform: "fake", SourceKey: "source", Origin: string(sessioncatalog.User), CreationState: string(sessioncatalog.Ready)}, nil
+}
+
+// catalogueRemoteShare lets the owner prove, and the hub mirror, the shared
+// session's Ocman ID.
+func catalogueRemoteShare(t *testing.T, owner, hub *Server) {
+	t.Helper()
+	ownerCatalogue, err := sessioncatalog.New(owner.stateDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := sessioncatalog.Session{ID: remoteSessionID, OwnerID: "machine", Platform: "fake", SourceKey: "source", Origin: sessioncatalog.User, CreationState: sessioncatalog.Ready}
+	if err := ownerCatalogue.MirrorCanonical(t.Context(), row); err != nil {
+		t.Fatal(err)
+	}
+	owner.sessions.WithSessionCatalogue(ownerCatalogue, "machine")
+	hubCatalogue, err := sessioncatalog.New(hub.stateDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub.sessions.WithSessionCatalogue(hubCatalogue, "hub")
 }

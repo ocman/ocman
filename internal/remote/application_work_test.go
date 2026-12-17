@@ -18,6 +18,7 @@ import (
 
 func connectWorkOwner(t *testing.T, srv *Server) *RemoteConn {
 	t.Helper()
+	enableOwnerSessions(t, srv.registry)
 	ln, err := NewListener(ListenConfig{Addr: "127.0.0.1:0", Token: "tok", TrustedOverlay: true}, srv)
 	if err != nil {
 		t.Fatal(err)

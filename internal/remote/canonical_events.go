@@ -10,9 +10,6 @@ import (
 )
 
 func (p *remotePlatform) ProxyEvents(ctx context.Context, id string, out io.Writer, flush func()) error {
-	if !p.CanonicalSessionIDs() {
-		return p.proxySessionEvents(ctx, id, out, flush)
-	}
 	if err := validateCanonicalReferences(id, "", id != ""); err != nil {
 		return err
 	}

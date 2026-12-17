@@ -23,9 +23,6 @@ func (p *remotePlatform) withPluginReferences(core *state.DB) *remotePlatform {
 }
 
 func (p *remotePlatform) PluginSessionReference(ctx context.Context, id string) (string, error) {
-	if !p.CanonicalSessionIDs() {
-		return id, nil
-	}
 	if !sessioncatalog.IsID(id) {
 		return "", sessioncatalog.ErrInvalid
 	}

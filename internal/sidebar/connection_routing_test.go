@@ -63,7 +63,7 @@ func TestGroupedSidebarProjectsRoutingKeyWithoutChangingNativeFlags(t *testing.T
 	if err := history.BeginSidebarGeneration(t.Context(), instance, "g"); err != nil {
 		t.Fatal(err)
 	}
-	if err := history.ReplaceSidebarObservations(t.Context(), instance, "g", time.Now().Add(time.Hour).UnixMilli(), map[string]statev2.SidebarObservation{"native-1": {Status: "busy"}}); err != nil {
+	if err := history.ReplaceSidebarObservations(t.Context(), instance, "g", time.Now().Add(time.Hour).UnixMilli(), map[string]statev2.SidebarObservation{observedID(1): {Status: "busy"}}); err != nil {
 		t.Fatal(err)
 	}
 	scopes[0].Generation = "g"

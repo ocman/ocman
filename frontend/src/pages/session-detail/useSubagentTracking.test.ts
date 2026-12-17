@@ -17,31 +17,31 @@ describe('useSubagentTracking', () => {
     const data = { messages: [], parts: [], status: 'done' as const };
     const request = vi.spyOn(api, 'sessionTasks')
       .mockRejectedValueOnce(new APIError('syncing', 503, 'history-syncing'))
-      .mockResolvedValue({ tasks: { child: data } });
+      .mockResolvedValue({ tasks: { ocm_child: data } });
     const parts = [{ id: 'tool', messageId: 'message', sessionId: 'parent', timeCreated: 1000,
-      data: JSON.stringify({ type: 'tool', tool: 'task', state: { status: 'completed', metadata: { taskId: 'child' } } }) }] satisfies Part[];
+      data: JSON.stringify({ type: 'tool', tool: 'task', state: { status: 'completed', metadata: { ocmanSessionId: 'ocm_child' } } }) }] satisfies Part[];
     const { result } = renderHook(() => useSubagentTracking(parts, 'parent'));
     await act(async () => vi.advanceTimersByTimeAsync(1_000));
     expect(request).toHaveBeenCalledTimes(2);
-    expect(result.current.taskLiveOutput.child).toEqual(data);
+    expect(result.current.taskLiveOutput.ocm_child).toEqual(data);
   });
 
   it('continues tracking a busy child after the launch tool completes', async () => {
     vi.useFakeTimers();
     Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     const request = vi.spyOn(api, 'sessionTasks').mockResolvedValue({
-      tasks: { ses_child: { messages: [], parts: [], status: 'busy' } },
+      tasks: { ocm_child: { messages: [], parts: [], status: 'busy' } },
     });
     const part = {
       id: 'tool', messageId: 'message', sessionId: 'parent', timeCreated: 1000,
-      data: { type: 'tool', tool: 'task', state: { status: 'completed', metadata: { taskId: 'ses_child' } } },
+      data: { type: 'tool', tool: 'task', state: { status: 'completed', metadata: { ocmanSessionId: 'ocm_child' } } },
     } as Part;
     const { result } = renderHook(() => useSubagentTracking([part], 'parent'));
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    expect(result.current.runningTaskIds).toEqual([{ taskId: 'ses_child', status: 'running' }]);
+    expect(result.current.runningTaskIds).toEqual([{ taskId: 'ocm_child', status: 'running' }]);
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(request.mock.calls.length).toBeGreaterThan(1);
-    request.mockResolvedValue({ tasks: { ses_child: { messages: [], parts: [], status: 'waiting' } } });
+    request.mockResolvedValue({ tasks: { ocm_child: { messages: [], parts: [], status: 'waiting' } } });
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(result.current.runningTaskIds).toEqual([]);
     const settledCalls = request.mock.calls.length;
@@ -73,7 +73,7 @@ describe('useSubagentTracking', () => {
       data: {
         type: 'tool',
         tool: 'task',
-        state: { status: 'running', metadata: { taskId: 'ses_child' } },
+        state: { status: 'running', metadata: { ocmanSessionId: 'ocm_child' } },
       },
     } as Part;
 
@@ -87,18 +87,18 @@ describe('useSubagentTracking', () => {
     const request = vi.spyOn(api, 'sessionTasks').mockResolvedValue({ tasks: {} });
     const part = (taskId: string) => ({
       id: `tool-${taskId}`, messageId: 'message-1', sessionId: 'parent-1', timeCreated: 1000,
-      data: { type: 'tool', tool: 'task', state: { status: 'running', metadata: { taskId } } },
+      data: { type: 'tool', tool: 'task', state: { status: 'running', metadata: { ocmanSessionId: taskId } } },
     }) as Part;
     const { rerender } = renderHook(
       ({ taskId }) => useSubagentTracking([part(taskId)], 'parent-1'),
-      { initialProps: { taskId: 'first' } },
+      { initialProps: { taskId: 'ocm_first' } },
     );
     await act(async () => { await Promise.resolve(); });
 
-    rerender({ taskId: 'second' });
+    rerender({ taskId: 'ocm_second' });
     await act(async () => { await Promise.resolve(); });
 
-    expect(request.mock.calls.at(-1)?.[1]).toEqual(['second']);
+    expect(request.mock.calls.at(-1)?.[1]).toEqual(['ocm_second']);
   });
 
   it('clears task state when the session changes', async () => {

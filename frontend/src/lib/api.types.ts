@@ -440,6 +440,8 @@ export interface PartData {
       };
       ocmanUserExecutedShell?: boolean;
       ocmanOutputExpired?: boolean;
+      /** Task tool parts: the subagent's Ocman session ID, once bound. */
+      ocmanSessionId?: string;
     };
     attachments?: FilePart[];
     /** Streamed tool arguments (OCE `tool.input` deltas) before `input` is parsed. */

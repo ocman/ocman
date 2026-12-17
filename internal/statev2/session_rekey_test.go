@@ -119,7 +119,10 @@ func TestSessionRekeyContractCoversNormalizedColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rows.Close()
-	covered := map[string]bool{}
+	// Sidebar lease and completion rows are scoped by owner/platform/source,
+	// not instance, and are written under Ocman IDs; RekeySessionObservations
+	// maps rows that predate that from the session catalogue.
+	covered := map[string]bool{"sidebar_session_observation.session_id": true, "sidebar_session_completion.session_id": true}
 	for _, ref := range sessionKeyColumns {
 		if ref.prefix == "" {
 			covered[ref.table+"."+ref.column] = true

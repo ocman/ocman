@@ -48,6 +48,7 @@ func TestOwnerRunningCountRPC(t *testing.T) {
 func TestRunningCountAuthenticatedOwnerRoundTrip(t *testing.T) {
 	reg := platforms.NewRegistry()
 	reg.Register(&aggregateRPCPlatform{&sidebarRPCPlatform{fakePlatform: &fakePlatform{id: "test"}}})
+	enableOwnerSessions(t, reg)
 	listener, err := NewListener(ListenConfig{Addr: "127.0.0.1:0", Token: "test-token", TrustedOverlay: true}, NewServer(reg, localStubHost{}, "owner", "test"))
 	if err != nil {
 		t.Fatal(err)

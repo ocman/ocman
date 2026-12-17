@@ -116,7 +116,9 @@ func TestCodexSubagentCanonicalIngestionAndSidebar(t *testing.T) {
 		t.Helper()
 		observations := map[string]statev2.SidebarObservation{}
 		for _, row := range h.b.statuses() {
-			observations[row.ID] = statev2.SidebarObservation{Status: string(row.Status)}
+			if id, ok := ids[row.ID]; ok {
+				observations[id] = statev2.SidebarObservation{Status: string(row.Status)}
+			}
 		}
 		if err := history.ReplaceSidebarObservations(t.Context(), instance, "generation", time.Now().Add(time.Minute).UnixMilli(), observations); err != nil {
 			t.Fatal(err)

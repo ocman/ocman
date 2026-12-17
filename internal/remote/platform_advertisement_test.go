@@ -16,8 +16,8 @@ import (
 
 func TestManagerAdvertisedPlatforms(t *testing.T) {
 	reg := platforms.NewRegistry()
-	reg.Register(&fakePlatform{id: "opencode", sessions: []db.Session{{ID: "oc", Platform: "opencode"}}})
-	reg.Register(&fakePlatform{id: "claudecode", sessions: []db.Session{{ID: "cc", Platform: "claudecode"}}})
+	reg.Register(&fakePlatform{id: "opencode", sessions: []db.Session{{ID: testSessionID, Platform: "opencode"}}})
+	reg.Register(&fakePlatform{id: "claudecode", sessions: []db.Session{{ID: testChildID, Platform: "claudecode"}}})
 	reg.Register(newRemotePlatform(connectedConn("nested", "nested"), "opencode", nil))
 	addr := startRealRemote(t, "tok", "two-platforms", reg)
 	conn := NewRemoteConn(addr, "tok")
@@ -79,8 +79,10 @@ func TestManagerEmptyAdvertisementDoesNotInventSessionPlatforms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	owner := platforms.NewRegistry()
+	enableOwnerSessions(t, owner)
 	server := grpc.NewServer()
-	pb.RegisterOcmanServer(server, legacyHelloServer{NewServer(platforms.NewRegistry(), localStubHost{}, "legacy", "old")})
+	pb.RegisterOcmanServer(server, legacyHelloServer{NewServer(owner, localStubHost{}, "legacy", "old")})
 	go func() { _ = server.Serve(ln) }()
 	t.Cleanup(server.Stop)
 	conn := NewRemoteConn("grpc://"+ln.Addr().String(), "")

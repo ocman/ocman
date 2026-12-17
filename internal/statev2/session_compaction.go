@@ -24,8 +24,8 @@ type storedCompaction struct {
 	Meta json.RawMessage `json:"meta,omitempty"`
 }
 
-func (d *DB) RecordCompaction(ctx context.Context, instanceID, nativeID string, p sessioncompaction.Patch) error {
-	if nativeID == "" || p.ID == "" || p.ObservedAt <= 0 {
+func (d *DB) RecordCompaction(ctx context.Context, instanceID, sessionID string, p sessioncompaction.Patch) error {
+	if sessionID == "" || p.ID == "" || p.ObservedAt <= 0 {
 		return fmt.Errorf("invalid compaction identity or observation time")
 	}
 	tx, err := d.db.BeginTx(ctx, nil)
@@ -36,8 +36,8 @@ func (d *DB) RecordCompaction(ctx context.Context, instanceID, nativeID string, 
 	e := storedCompaction{Entry: sessioncompaction.Entry{ID: p.ID, At: p.ObservedAt / 1e6, Status: "in_progress"}}
 	var previous []byte
 	var last int64
-	err = tx.QueryRowContext(ctx, `SELECT observed_at,body FROM session_compaction
- WHERE instance_id=? AND native_id=? AND compaction_id=?`, instanceID, nativeID, p.ID).Scan(&last, &previous)
+	err = tx.QueryRowContext(ctx, `SELECT observed_at,body FROM session_compaction_entry
+ WHERE instance_id=? AND session_id=? AND compaction_id=?`, instanceID, sessionID, p.ID).Scan(&last, &previous)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
@@ -56,8 +56,8 @@ func (d *DB) RecordCompaction(ctx context.Context, instanceID, nativeID string, 
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO session_compaction VALUES(?,?,?,?,?,?)
- ON CONFLICT(instance_id,native_id,compaction_id) DO UPDATE SET observed_at=excluded.observed_at,body=excluded.body`, instanceID, nativeID, p.ID, p.ObservedAt, p.ObservedAt, string(body)); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO session_compaction_entry VALUES(?,?,?,?,?,?)
+ ON CONFLICT(instance_id,session_id,compaction_id) DO UPDATE SET observed_at=excluded.observed_at,body=excluded.body`, instanceID, sessionID, p.ID, p.ObservedAt, p.ObservedAt, string(body)); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -93,11 +93,11 @@ func applyCompaction(e *storedCompaction, p sessioncompaction.Patch) error {
 	return nil
 }
 
-func (d *DB) SessionCompactions(ctx context.Context, instanceID, nativeID string) ([]sessioncompaction.Entry, error) {
+func (d *DB) SessionCompactions(ctx context.Context, instanceID, sessionID string) ([]sessioncompaction.Entry, error) {
 	// This is supplemental data on the conversation response. Reserve at most
 	// 512 KiB for the newest entries so older summaries cannot strand message paging.
 	const maxBytes = 512 << 10
-	rows, err := d.reader().QueryContext(ctx, `SELECT body FROM session_compaction WHERE instance_id=? AND native_id=? ORDER BY inserted_at DESC,compaction_id DESC LIMIT 128`, instanceID, nativeID)
+	rows, err := d.reader().QueryContext(ctx, `SELECT body FROM session_compaction_entry WHERE instance_id=? AND session_id=? ORDER BY inserted_at DESC,compaction_id DESC LIMIT 128`, instanceID, sessionID)
 	if err != nil {
 		return nil, err
 	}

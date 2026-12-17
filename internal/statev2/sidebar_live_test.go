@@ -42,7 +42,7 @@ func TestSidebarLiveCommitFencesAndCopies(t *testing.T) {
 	if before != d.sidebarLive.value.Load() {
 		t.Fatal("stale writer changed live view")
 	}
-	if _, err := d.db.Exec(`CREATE TRIGGER reject_observation BEFORE INSERT ON sidebar_observation BEGIN SELECT RAISE(ABORT,'rollback'); END`); err != nil {
+	if _, err := d.db.Exec(`CREATE TRIGGER reject_observation BEFORE INSERT ON sidebar_session_observation BEGIN SELECT RAISE(ABORT,'rollback'); END`); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.ReplaceSidebarObservations(t.Context(), scope, "g", 999, rows); err == nil {

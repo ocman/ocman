@@ -44,6 +44,7 @@ func TestPublishedResourcesRemoteRoundTrip(t *testing.T) {
 	}
 	hub := testServer(t)
 	hub.hostRouter = hostsvc.NewRouter(identityRPCHost{})
+	enableRemoteOwner(t, owner.registry)
 	rpc := remote.NewServer(owner.registry, identityRPCHost{}, "owner", "test").UsePublishedResources(owner.ServePublishedResource)
 	listener, err := remote.NewListener(remote.ListenConfig{Addr: "127.0.0.1:0", Token: "token", TrustedOverlay: true}, rpc)
 	if err != nil {

@@ -13,11 +13,11 @@ func (a *Adapter) recordReportedUsage(ctx context.Context, nativeID string, usag
 	if a.history == nil {
 		return nil
 	}
-	instance, err := a.history.FindInstance(ctx, a.owner, a.source.Platform, a.source.SourceKey)
-	if err != nil {
+	instance, row, ok, err := a.observationTarget(ctx, nativeID)
+	if !ok {
 		return err
 	}
-	return a.history.RecordReportedUsage(ctx, instance.ID, nativeID, usage)
+	return a.history.RecordReportedUsage(ctx, instance.ID, row.ID, usage)
 }
 
 // addSessionObservations reads only the authorized physical source bound to this session.
@@ -36,11 +36,11 @@ func (a *Adapter) addSessionObservations(ctx context.Context, id string, info *p
 	if err != nil {
 		return nil, err
 	}
-	usage, err := a.history.ReportedUsage(ctx, instance.ID, row.NativeID)
+	usage, err := a.history.ReportedUsage(ctx, instance.ID, row.ID)
 	if err != nil {
 		return nil, err
 	}
-	plans, err := a.history.SessionPlans(ctx, instance.ID, row.NativeID)
+	plans, err := a.history.SessionPlans(ctx, instance.ID, row.ID)
 	if err != nil {
 		return nil, err
 	}

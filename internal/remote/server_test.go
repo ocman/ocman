@@ -66,6 +66,7 @@ type fakePlatform struct {
 
 func (f *fakePlatform) ID() platforms.ID               { return platforms.ID(f.id) }
 func (f *fakePlatform) DisplayName() string            { return "Fake" }
+func (*fakePlatform) CanonicalSessionIDs() bool        { return true }
 func (f *fakePlatform) Available(context.Context) bool { return true }
 func (f *fakePlatform) Capabilities() platforms.Capabilities {
 	return platforms.Capabilities{Composer: true, Events: true}
@@ -76,7 +77,7 @@ func (f *fakePlatform) Sessions(_ context.Context, _ string, _ int64) ([]db.Sess
 func (f *fakePlatform) Session(_ context.Context, id string, _, _ int) (*platforms.SessionDetail, error) {
 	return &platforms.SessionDetail{
 		Session:     &db.Session{ID: id, Platform: f.id},
-		SessionTree: []db.Session{{ID: id}, {ID: id + "-child", ParentID: id}},
+		SessionTree: []db.Session{{ID: id}, {ID: testChildID, ParentID: id}},
 	}, nil
 }
 func (f *fakePlatform) Owns(_ context.Context, id string) bool {
@@ -148,14 +149,14 @@ func (f *fakePlatform) SetPermissionRules(_ context.Context, req platforms.SetPe
 }
 func (f *fakePlatform) Compact(context.Context, platforms.CompactRequest) error { return nil }
 func (f *fakePlatform) ForkSession(_ context.Context, _ platforms.ForkSessionRequest) (*platforms.CreateSessionResponse, error) {
-	return &platforms.CreateSessionResponse{ID: "forked-sess"}, nil
+	return &platforms.CreateSessionResponse{ID: testForkID}, nil
 }
 func (f *fakePlatform) MoveSession(context.Context, platforms.MoveSessionRequest) error { return nil }
 func (f *fakePlatform) CreateSession(_ context.Context, _ platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
 	if f.createErr != nil {
 		return nil, f.createErr
 	}
-	return &platforms.CreateSessionResponse{ID: "new-sess"}, nil
+	return &platforms.CreateSessionResponse{ID: testNewID}, nil
 }
 func (f *fakePlatform) ProxyEvents(_ context.Context, _ string, w io.Writer, flush func()) error {
 	for _, e := range f.events {
@@ -212,7 +213,7 @@ func (localStubHost) WorktreeDefaultBaseRef(context.Context, string) (string, er
 	return "main", nil
 }
 func (localStubHost) CreateWorktreeSession(context.Context, hostsvc.WorktreeSessionRequest) (*hostsvc.WorktreeSessionResult, error) {
-	return &hostsvc.WorktreeSessionResult{WorktreePath: "/wt", Branch: "b"}, nil
+	return &hostsvc.WorktreeSessionResult{WorktreePath: "/wt", Branch: "b", SessionID: testNewID}, nil
 }
 func (localStubHost) RemoveWorktree(context.Context, hostsvc.RemoveWorktreeRequest) error { return nil }
 func (localStubHost) EnsureProjectOpencode(context.Context, hostsvc.EnsureProjectOpencodeRequest) (*hostsvc.EnsureRuntimeResult, error) {
@@ -425,8 +426,8 @@ func TestServer_MutationsUseSharedSessionService(t *testing.T) {
 	if _, err := srv.CreateSession(ctx, &pb.CallReq{Platform: "opencode", Payload: b}); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
-	if len(created) != 1 || created[0] != "new-sess" {
-		t.Fatalf("expected SessionCreated hook for new-sess, got %v", created)
+	if len(created) != 1 || created[0] != testNewID {
+		t.Fatalf("expected SessionCreated hook for %s, got %v", testNewID, created)
 	}
 }
 

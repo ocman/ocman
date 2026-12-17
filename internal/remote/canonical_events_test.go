@@ -24,6 +24,7 @@ func TestCanonicalPeerStreamRejectsNativeAndPendingReferences(t *testing.T) {
 				t.Fatal(err)
 			}
 			server := NewServer(registry, localStubHost{}, "owner", "test")
+			enableOwnerSessions(t, server.registry)
 			listener, err := NewListener(ListenConfig{Addr: "127.0.0.1:0", Token: "test-token", TrustedOverlay: true}, server)
 			if err != nil {
 				t.Fatal(err)
@@ -36,7 +37,7 @@ func TestCanonicalPeerStreamRejectsNativeAndPendingReferences(t *testing.T) {
 			}
 			t.Cleanup(conn.Close)
 			conn.mu.Lock()
-			conn.protocolVersion = canonicalSessionProtocol
+			conn.protocolVersion = int(ProtocolVersion)
 			conn.mu.Unlock()
 			remote := newRemotePlatform(conn, "opencode", func() string { return "owner" })
 			var out bytes.Buffer

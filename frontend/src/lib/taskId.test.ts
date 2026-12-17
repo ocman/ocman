@@ -30,75 +30,15 @@ describe('extractTaskId', () => {
     expect(extractTaskId({})).toBe('');
   });
 
-  it('prefers the regex on string output over input.task_id (resume-fork case)', () => {
-    // The user passed `task_id: ses_input_1` to resume, but the
-    // server forked a fresh subagent session and reported it via
-    // the streamed output. The renderer must navigate to the live
-    // id, not the (now stale) resume hint.
-    expect(
-      extractTaskId({
-        input: { task_id: 'ses_input_1' },
-        output: 'task_id: ses_output_1',
-      }),
-    ).toBe('ses_output_1');
+  it('returns the Ocman child the server resolved', () => {
+    expect(extractTaskId({ output: 'task_id: ses_native', metadata: { ocmanSessionId: 'ocm_child', sessionId: 'ses_native' } })).toBe('ocm_child');
   });
 
-  it('falls back to input.task_id when no output has arrived yet', () => {
-    // Early in the streaming lifecycle the output is still empty;
-    // the input hint is the only id we have.
-    expect(extractTaskId({ input: { task_id: 'ses_input_only' } })).toBe(
-      'ses_input_only',
-    );
+  it('never addresses a subagent by a native ID', () => {
+    expect(extractTaskId({ output: 'task_id: ses_output_1' })).toBe('');
+    expect(extractTaskId({ output: { task_id: 'ses_obj_1' } })).toBe('');
+    expect(extractTaskId({ input: { task_id: 'ses_input_only' } })).toBe('');
+    expect(extractTaskId({ metadata: { sessionId: 'ses_meta', taskId: 'ses_camel', task_id: 'ses_snake' } })).toBe('');
+    expect(extractTaskId({ metadata: { ocmanSessionId: 'ses_native' } })).toBe('');
   });
-
-  it('finds task_id inside a structured output object', () => {
-    expect(
-      extractTaskId({
-        output: { task_id: 'ses_obj_1', text: 'irrelevant' },
-      }),
-    ).toBe('ses_obj_1');
-  });
-
-  it('prefers structured output.task_id over input.task_id', () => {
-    expect(
-      extractTaskId({
-        input: { task_id: 'ses_input_stale' },
-        output: { task_id: 'ses_obj_live' },
-      }),
-    ).toBe('ses_obj_live');
-  });
-
-  it('falls back to metadata.sessionId', () => {
-    expect(
-      extractTaskId({
-        metadata: { sessionId: 'ses_meta_1' },
-      }),
-    ).toBe('ses_meta_1');
-  });
-
-  it('falls back to metadata.taskId then metadata.task_id', () => {
-    expect(extractTaskId({ metadata: { taskId: 'ses_camel' } })).toBe('ses_camel');
-    expect(extractTaskId({ metadata: { task_id: 'ses_snake' } })).toBe('ses_snake');
-  });
-
-  it('returns the empty string when none of the strategies match', () => {
-    expect(
-      extractTaskId({
-        input: {},
-        output: 'no marker here',
-        metadata: { other: 'x' },
-      }),
-    ).toBe('');
-  });
-
-  it('ignores empty-string ids at every strategy', () => {
-    expect(
-      extractTaskId({
-        input: { task_id: '' },
-        output: { task_id: '' },
-        metadata: { sessionId: '', taskId: '', task_id: '' },
-      }),
-    ).toBe('');
-  });
-
 });

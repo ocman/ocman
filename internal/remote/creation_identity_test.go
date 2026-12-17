@@ -75,6 +75,7 @@ func TestRemoteCreationReservesAndBindsOnOwnerOnly(t *testing.T) {
 	ownerSessions := sessionsvc.New(registry, sessionsvc.Hooks{})
 	ownerSessions.WithSessionCatalogue(catalogue, "owner-instance")
 	server := NewServer(registry, localStubHost{}, "owner-instance", "test").UseSessions(ownerSessions)
+	enableOwnerSessions(t, server.registry)
 	listener, err := NewListener(ListenConfig{Addr: "127.0.0.1:0", Token: "token", TrustedOverlay: true}, server)
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +88,7 @@ func TestRemoteCreationReservesAndBindsOnOwnerOnly(t *testing.T) {
 	}
 	defer conn.Close()
 	conn.mu.Lock()
-	conn.protocolVersion = canonicalSessionProtocol
+	conn.protocolVersion = int(ProtocolVersion)
 	conn.mu.Unlock()
 	remote := newRemotePlatform(conn, "opencode", func() string { return "owner" })
 	hubRegistry := platforms.NewRegistry()

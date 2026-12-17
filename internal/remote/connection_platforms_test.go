@@ -23,8 +23,9 @@ func (p *namedPlatform) DisplayName() string { return p.name }
 
 func TestManagerPublishesSameKindNamedRemoteConnections(t *testing.T) {
 	owner := platforms.NewRegistry()
+	sessionFor := map[string]string{"personal": testSessionID, "work": testChildID}
 	for _, name := range []string{"personal", "work"} {
-		p := &namedPlatform{fakePlatform: fakePlatform{id: "codex", sessions: []db.Session{{ID: name, Platform: "cnx_" + name}}}, name: name}
+		p := &namedPlatform{fakePlatform: fakePlatform{id: "codex", sessions: []db.Session{{ID: sessionFor[name], Platform: "cnx_" + name}}}, name: name}
 		if err := owner.RegisterConnection(platforms.ID("cnx_"+name), p); err != nil {
 			t.Fatal(err)
 		}
@@ -52,7 +53,7 @@ func TestManagerPublishesSameKindNamedRemoteConnections(t *testing.T) {
 			t.Fatalf("lost native kind/name: %s", p.DisplayName())
 		}
 		rows, err := p.Sessions(t.Context(), "", 0)
-		if err != nil || len(rows) != 1 || rows[0].ID != name || rows[0].Platform != "r-named:cnx_"+name {
+		if err != nil || len(rows) != 1 || rows[0].ID != sessionFor[name] || rows[0].Platform != "r-named:cnx_"+name {
 			t.Fatalf("%+v %v", rows, err)
 		}
 	}

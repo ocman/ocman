@@ -36,7 +36,6 @@ type Adapter struct {
 	legacyReadiness    bool
 	reader             sourceReader
 	unavailable        error
-	byID               sync.Map
 	lifecycle          lifecycleEvents
 	history            *statev2.DB
 	historyWait        func(context.Context, string) bool
@@ -127,8 +126,24 @@ func (a *Adapter) nativeID(ctx context.Context, id string) (string, error) {
 	default:
 		return "", sessioncatalog.ErrTransition
 	}
-	a.byID.Store(id, row.NativeID)
 	return row.NativeID, nil
+}
+
+// liveNative resolves an Ocman ID to its native session in the connected
+// physical source. Native-to-Ocman bindings may be cached; this direction
+// always reads the catalogue so a purged or rebound ID never reaches a native
+// session it no longer owns.
+func (a *Adapter) liveNative(ctx context.Context, id string) (string, bool) {
+	if a.unavailable != nil || !sessioncatalog.IsID(id) {
+		return "", false
+	}
+	row, err := a.store.Get(ctx, id)
+	if err != nil || row.OwnerID != a.owner || row.Purged || row.NativeID == "" ||
+		row.Platform != a.source.Platform || row.SourceKey != a.source.SourceKey ||
+		row.CreationState != sessioncatalog.Ready {
+		return "", false
+	}
+	return row.NativeID, true
 }
 
 func (a *Adapter) binding(nativeID string) sessioncatalog.Binding {
@@ -175,7 +190,6 @@ func (a *Adapter) canonical(ctx context.Context, nativeID string) (sessioncatalo
 	if row.CreationState != sessioncatalog.Ready {
 		return row, sessioncatalog.ErrCreating
 	}
-	a.byID.Store(row.ID, row.NativeID)
 	return row, nil
 }
 

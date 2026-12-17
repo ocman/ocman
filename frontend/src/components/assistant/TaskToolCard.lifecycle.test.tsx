@@ -14,17 +14,18 @@ describe('subagent lifecycle status', () => {
     const context: ToolPartContext = {
       messageId: 'message', msgParts: [], msgPartsRaw: [], msgCompleted: 1,
       projectDirectory: '', pendingUserToolExecutionNotice: false,
-      taskLiveOutput: { ses_child: { messages: [], parts: [], status } },
+      taskLiveOutput: { ocm_child: { messages: [], parts: [], status } },
     };
     const { toolCall } = convertToolPart(context, {
       type: 'tool', tool: 'task', state: {
         status: 'completed', input: { description: 'Review' },
         output: 'task_id: ses_child\nAgent launched in background.',
+        metadata: { ocmanSessionId: 'ocm_child' },
       },
     }, 0, 'call');
     render(<MemoryRouter><TaskToolCard argsText={toolCall.argsText} result={toolCall.result} timeInfo={null} /></MemoryRouter>);
     expect(screen.getByText(label)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open detailed subagent session' })).toHaveAttribute('href', '/session/ses_child');
+    expect(screen.getByRole('link', { name: 'Open detailed subagent session' })).toHaveAttribute('href', '/session/ocm_child');
     if (status === 'busy') expect(screen.queryByText('Completed')).toBeNull();
   });
 });

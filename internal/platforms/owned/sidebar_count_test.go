@@ -44,7 +44,11 @@ func TestRunningCountUsesOnlyScopedSidebarObservations(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = second.sidebarReader.Close() })
-	if err := a.history.ReplaceSidebarObservations(t.Context(), second.observationScope(), second.sidebarGeneration, time.Now().Add(time.Hour).UnixMilli(), map[string]statev2.SidebarObservation{"second-native": {Status: "busy"}}); err != nil {
+	secondRow, err := a.store.FindBinding(t.Context(), second.binding("second-native"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.history.ReplaceSidebarObservations(t.Context(), second.observationScope(), second.sidebarGeneration, time.Now().Add(time.Hour).UnixMilli(), map[string]statev2.SidebarObservation{secondRow.ID: {Status: "busy"}}); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := a.RunningSessionCountFor(t.Context(), []platforms.SidebarSource{firstSource, secondSource}, platforms.SidebarQuery{}); err != nil || n != 2 {

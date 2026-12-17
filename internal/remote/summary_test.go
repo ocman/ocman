@@ -29,7 +29,7 @@ func (f *summaryFakePlatform) Session(context.Context, string, int, int) (*platf
 }
 
 func TestRemoteSessionSummary(t *testing.T) {
-	fp := &summaryFakePlatform{fakePlatform: &fakePlatform{id: "opencode"}, row: db.Session{ID: "s1", Title: "Old pinned", Status: db.StatusInterrupted}}
+	fp := &summaryFakePlatform{fakePlatform: &fakePlatform{id: "opencode"}, row: db.Session{ID: testSessionID, Title: "Old pinned", Status: db.StatusInterrupted}}
 	reg := platforms.NewRegistry()
 	reg.Register(fp)
 	conn := NewRemoteConn(startRealRemote(t, "tok", "rid", reg), "tok")
@@ -37,7 +37,7 @@ func TestRemoteSessionSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	rp := newRemotePlatform(conn, "opencode", func() string { return "Box" })
-	row, err := platforms.ReadSessionSummary(t.Context(), rp, "s1")
+	row, err := platforms.ReadSessionSummary(t.Context(), rp, testSessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,11 +51,11 @@ func TestRemoteSessionSummary(t *testing.T) {
 
 func TestRemoteSessionSummaryUnsupportedAndOffline(t *testing.T) {
 	rp := newRemotePlatform(connectedPair(t, &fakePlatform{id: "opencode"}), "opencode", func() string { return "Box" })
-	if _, err := rp.SessionSummary(t.Context(), "s1"); !errors.Is(err, platforms.ErrUnsupported) {
+	if _, err := rp.SessionSummary(t.Context(), testSessionID); !errors.Is(err, platforms.ErrUnsupported) {
 		t.Fatalf("unsupported: %v", err)
 	}
 	offline := newRemotePlatform(NewRemoteConn("grpc://127.0.0.1:1", "tok"), "opencode", func() string { return "Box" })
-	if _, err := offline.SessionSummary(t.Context(), "s1"); !errors.Is(err, platforms.ErrRemoteOffline) {
+	if _, err := offline.SessionSummary(t.Context(), testSessionID); !errors.Is(err, platforms.ErrRemoteOffline) {
 		t.Fatalf("offline: %v", err)
 	}
 	srv := NewServer(platforms.NewRegistry(), nil, "rid", "test")

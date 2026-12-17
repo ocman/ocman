@@ -58,6 +58,36 @@ func TestGatewayRejectsMissingStoresAndMalformedCompatibilityBatches(t *testing.
 	}
 }
 
+// Native IDs are references stored on an Ocman session, never addresses.
+// Only the explicit legacy-migration batch may translate one.
+func TestGatewayReferenceLookupRejectsBoundNativeIDs(t *testing.T) {
+	a, _, store := fixture(t)
+	row, err := a.canonical(t.Context(), "native")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry := platforms.NewRegistry()
+	registry.Register(a)
+	gateway := NewIdentityGateway(store, "owner", func() IdentityRegistry { return registry }, func(_ context.Context, scope string) (platforms.Platform, error) {
+		if p, ok := registry.Get(platforms.ID(scope)); ok {
+			return p, nil
+		}
+		return nil, platforms.ErrPlatformUnreachable
+	}, func(string) error { return sessioncatalog.ErrInvalid })
+	for _, scope := range []string{"", "test"} {
+		if info, err := gateway.LookupReference(t.Context(), scope, "native"); !errors.Is(err, sessioncatalog.ErrInvalid) {
+			t.Fatalf("scope %q addressed a session by native ID: %+v %v", scope, info, err)
+		}
+		if info, err := gateway.LookupReference(t.Context(), scope, row.ID); err != nil || info.ID != row.ID {
+			t.Fatalf("scope %q lost the Ocman ID: %+v %v", scope, info, err)
+		}
+	}
+	rows, err := gateway.ResolveLegacyReferences(t.Context(), "test", []string{"native", row.ID})
+	if err != nil || rows["native"].ID != row.ID || rows[row.ID].ID != row.ID {
+		t.Fatalf("legacy migration lost its native translation: %+v %v", rows, err)
+	}
+}
+
 func TestGatewayOwnershipAndCompatibilityProjectionFailClosed(t *testing.T) {
 	a, native, store := fixture(t)
 	row, err := a.canonical(t.Context(), "native")

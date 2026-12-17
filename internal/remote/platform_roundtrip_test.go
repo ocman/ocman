@@ -21,7 +21,7 @@ func connectedPair(t *testing.T, fp *fakePlatform) *RemoteConn {
 	t.Helper()
 	reg := platforms.NewRegistry()
 	reg.Register(fp)
-	addr := startRealRemote(t, "tok", "rid", reg)
+	addr := startOwnedRemote(t, "tok", "rid", reg, fp.id)
 	conn := NewRemoteConn(addr, "tok")
 	if err := conn.Connect(context.Background()); err != nil {
 		t.Fatalf("connect: %v", err)
@@ -59,19 +59,19 @@ func TestRemotePlatform_AllReadMethods(t *testing.T) {
 	if _, err := rp.SessionsInactiveBefore(ctx, 0); err != nil {
 		t.Errorf("SessionsInactiveBefore: %v", err)
 	}
-	if _, err := rp.SessionChanges(ctx, "s1"); err != nil {
+	if _, err := rp.SessionChanges(ctx, testSessionID); err != nil {
 		t.Errorf("SessionChanges: %v", err)
 	}
-	if _, err := rp.SessionInfo(ctx, "s1"); err != nil {
+	if _, err := rp.SessionInfo(ctx, testSessionID); err != nil {
 		t.Errorf("SessionInfo: %v", err)
 	}
-	if _, err := rp.AgentCatalog(ctx, "s1"); err != nil {
+	if _, err := rp.AgentCatalog(ctx, testSessionID); err != nil {
 		t.Errorf("AgentCatalog: %v", err)
 	}
-	if _, err := rp.SlashCommands(ctx, "s1"); err != nil {
+	if _, err := rp.SlashCommands(ctx, testSessionID); err != nil {
 		t.Errorf("SlashCommands: %v", err)
 	}
-	if _, err := rp.SessionModels(ctx, "s1"); err != nil {
+	if _, err := rp.SessionModels(ctx, testSessionID); err != nil {
 		t.Errorf("SessionModels: %v", err)
 	}
 	if catalog, err := rp.DirectoryCatalog(ctx, platforms.DirectoryCatalogRequest{Directory: "/repo", Port: "4096"}); err != nil || catalog.DefaultModel != "dir:/repo:4096" {
@@ -80,16 +80,16 @@ func TestRemotePlatform_AllReadMethods(t *testing.T) {
 	if catalog, err := rp.DirectoryCatalog(ctx, platforms.DirectoryCatalogRequest{ModelsOnly: true}); err != nil || catalog.DefaultModel != "remote/review" {
 		t.Errorf("models-only DirectoryCatalog = %+v, %v", catalog, err)
 	}
-	if _, err := rp.ListPermissions(ctx, "s1"); err != nil {
+	if _, err := rp.ListPermissions(ctx, testSessionID); err != nil {
 		t.Errorf("ListPermissions: %v", err)
 	}
-	if _, err := rp.ListQuestions(ctx, "s1"); err != nil {
+	if _, err := rp.ListQuestions(ctx, testSessionID); err != nil {
 		t.Errorf("ListQuestions: %v", err)
 	}
-	if _, err := rp.PermissionRules(ctx, "s1"); err != nil {
+	if _, err := rp.PermissionRules(ctx, testSessionID); err != nil {
 		t.Errorf("PermissionRules: %v", err)
 	}
-	detail, err := rp.Session(ctx, "s1", 10, 0)
+	detail, err := rp.Session(ctx, testSessionID, 10, 0)
 	if err != nil {
 		t.Errorf("Session: %v", err)
 	} else if detail.Session == nil || !detail.Session.LiveConnection {
@@ -101,13 +101,13 @@ func TestRemotePlatform_AllReadMethods(t *testing.T) {
 			}
 		}
 	}
-	if rp.LiveStatus("s1") != nil {
+	if rp.LiveStatus(testSessionID) != nil {
 		t.Error("LiveStatus should be nil for a remote adapter")
 	}
 }
 
 func TestRemotePlatform_SessionInfoUsesOwnerCommitStore(t *testing.T) {
-	const sessionID = "same-session"
+	const sessionID = testSessionID
 	for _, tc := range []struct {
 		owner string
 		sha   string
@@ -139,6 +139,7 @@ func TestRemotePlatform_SessionInfoUsesOwnerCommitStore(t *testing.T) {
 			reg := platforms.NewRegistry()
 			reg.Register(&fakePlatform{id: "opencode", sessions: []db.Session{{ID: sessionID}}})
 			srv := NewServer(reg, localStubHost{}, tc.owner, "v-test").UseInboxStore(store)
+			enableOwnerSessions(t, srv.registry)
 			ln, err := NewListener(ListenConfig{Addr: "127.0.0.1:0", Token: "tok", TrustedOverlay: true}, srv)
 			if err != nil {
 				t.Fatal(err)
@@ -174,31 +175,35 @@ func TestRemotePlatform_AllMutations(t *testing.T) {
 		fn   func() error
 	}{
 		{"ExecuteCommand", func() error {
-			return rp.ExecuteCommand(ctx, platforms.ExecuteCommandRequest{SessionID: "s", Command: "/init"})
+			return rp.ExecuteCommand(ctx, platforms.ExecuteCommandRequest{SessionID: testSessionID, Command: "/init"})
 		}},
-		{"RunShell", func() error { return rp.RunShell(ctx, platforms.RunShellRequest{SessionID: "s", Command: "ls"}) }},
+		{"RunShell", func() error {
+			return rp.RunShell(ctx, platforms.RunShellRequest{SessionID: testSessionID, Command: "ls"})
+		}},
 		{"RespondPermission", func() error {
-			return rp.RespondPermission(ctx, platforms.RespondPermissionRequest{SessionID: "s", PermissionID: "p1", Reply: "once"})
+			return rp.RespondPermission(ctx, platforms.RespondPermissionRequest{SessionID: testSessionID, PermissionID: "p1", Reply: "once"})
 		}},
 		{"RespondQuestion", func() error {
-			return rp.RespondQuestion(ctx, platforms.RespondQuestionRequest{SessionID: "s", RequestID: "q1"})
+			return rp.RespondQuestion(ctx, platforms.RespondQuestionRequest{SessionID: testSessionID, RequestID: "q1"})
 		}},
 		{"RejectQuestion", func() error {
-			return rp.RejectQuestion(ctx, platforms.RejectQuestionRequest{SessionID: "s", RequestID: "q1"})
+			return rp.RejectQuestion(ctx, platforms.RejectQuestionRequest{SessionID: testSessionID, RequestID: "q1"})
 		}},
-		{"Abort", func() error { return rp.Abort(ctx, platforms.AbortRequest{SessionID: "s"}) }},
-		{"RenameSession", func() error { return rp.RenameSession(ctx, platforms.RenameSessionRequest{SessionID: "s", Title: "t"}) }},
+		{"Abort", func() error { return rp.Abort(ctx, platforms.AbortRequest{SessionID: testSessionID}) }},
+		{"RenameSession", func() error {
+			return rp.RenameSession(ctx, platforms.RenameSessionRequest{SessionID: testSessionID, Title: "t"})
+		}},
 		{"Compact", func() error {
-			return rp.Compact(ctx, platforms.CompactRequest{SessionID: "s", ProviderID: "anthropic", ModelID: "m"})
+			return rp.Compact(ctx, platforms.CompactRequest{SessionID: testSessionID, ProviderID: "anthropic", ModelID: "m"})
 		}},
 		{"SetPermissionRules", func() error {
 			return rp.SetPermissionRules(ctx, platforms.SetPermissionRulesRequest{
-				SessionID: "s",
+				SessionID: testSessionID,
 				Rules:     []platforms.PermissionRule{{Permission: "edit", Pattern: "*", Action: "deny"}},
 			})
 		}},
 		{"MoveSession", func() error {
-			return rp.MoveSession(ctx, platforms.MoveSessionRequest{SessionID: "s", Directory: "/tmp/dst"})
+			return rp.MoveSession(ctx, platforms.MoveSessionRequest{SessionID: testSessionID, Directory: "/tmp/dst"})
 		}},
 	}
 	for _, c := range checks {
@@ -208,11 +213,11 @@ func TestRemotePlatform_AllMutations(t *testing.T) {
 	}
 
 	// ForkSession returns a value; assert the roundtripped ID.
-	resp, err := rp.ForkSession(ctx, platforms.ForkSessionRequest{SessionID: "s"})
+	resp, err := rp.ForkSession(ctx, platforms.ForkSessionRequest{SessionID: testSessionID})
 	if err != nil {
 		t.Errorf("ForkSession: %v", err)
-	} else if resp.ID != "forked-sess" {
-		t.Errorf("ForkSession ID = %q, want forked-sess", resp.ID)
+	} else if resp.ID != testForkID {
+		t.Errorf("ForkSession ID = %q, want %s", resp.ID, testForkID)
 	}
 }
 
@@ -223,7 +228,7 @@ func TestRemotePlatform_ProxyEvents(t *testing.T) {
 	rp := newRemotePlatform(conn, "opencode", func() string { return "Box" })
 
 	var buf bytes.Buffer
-	if err := rp.ProxyEvents(context.Background(), "s1", &buf, nil); err != nil {
+	if err := rp.ProxyEvents(context.Background(), testSessionID, &buf, nil); err != nil {
 		t.Fatalf("ProxyEvents: %v", err)
 	}
 	if buf.String() != "event: x\n\n" {
@@ -343,10 +348,10 @@ func TestRemotePlatform_OfflineMethodsErr(t *testing.T) {
 	rp := newRemotePlatform(conn, "opencode", func() string { return "Box" })
 	conn.Close()
 
-	if _, err := rp.Session(context.Background(), "s1", 0, 0); err == nil {
+	if _, err := rp.Session(context.Background(), testSessionID, 0, 0); err == nil {
 		t.Error("Session on closed conn should error")
 	}
-	if err := rp.SendMessage(context.Background(), platforms.SendMessageRequest{SessionID: "s"}); !errors.Is(err, platforms.ErrRemoteOffline) {
+	if err := rp.SendMessage(context.Background(), platforms.SendMessageRequest{SessionID: testSessionID}); !errors.Is(err, platforms.ErrRemoteOffline) {
 		t.Errorf("SendMessage on closed conn = %v, want ErrRemoteOffline", err)
 	}
 	// Owns is cache-only and must never error or dial.

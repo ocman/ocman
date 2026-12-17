@@ -101,6 +101,9 @@ func migrateCore(ctx context.Context, core *state.DB, history *statev2.DB, catal
 		if err := catalogue.RetainSourceLegacyKeys(ctx, sessioncatalog.Source{OwnerID: owner, Platform: a.source.Platform, SourceKey: a.source.SourceKey}); err != nil {
 			return err
 		}
+		if err := rekeySessionObservations(ctx, history, catalogue, owner, a.source.Platform); err != nil {
+			return err
+		}
 	}
 	references, err := NewReferences(core)
 	if err != nil {

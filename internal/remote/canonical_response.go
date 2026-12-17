@@ -17,11 +17,9 @@ func (p *remotePlatform) canonicalSession(row db.Session) bool {
 }
 
 func (p *remotePlatform) checkedSessions(rows []db.Session, dir string, since int64) ([]db.Session, error) {
-	if p.CanonicalSessionIDs() {
-		for _, row := range rows {
-			if !p.canonicalSession(row) {
-				return nil, invalidCanonicalResponse()
-			}
+	for _, row := range rows {
+		if !p.canonicalSession(row) {
+			return nil, invalidCanonicalResponse()
 		}
 	}
 	return p.stamp(rows, dir, since), nil
@@ -29,20 +27,15 @@ func (p *remotePlatform) checkedSessions(rows []db.Session, dir string, since in
 
 func (p *remotePlatform) checkedStaleSessions(dir string, since int64) ([]db.Session, error) {
 	rows := p.staleSessions(dir, since)
-	if p.CanonicalSessionIDs() {
-		for _, row := range rows {
-			if !p.canonicalSession(row) {
-				return nil, invalidCanonicalResponse()
-			}
+	for _, row := range rows {
+		if !p.canonicalSession(row) {
+			return nil, invalidCanonicalResponse()
 		}
 	}
 	return rows, nil
 }
 
 func (p *remotePlatform) checkedDetail(detail *platforms.SessionDetail, requested string) (*platforms.SessionDetail, error) {
-	if !p.CanonicalSessionIDs() {
-		return detail, nil
-	}
 	if detail.Session == nil || detail.Session.ID != requested || !p.canonicalSession(*detail.Session) {
 		return nil, invalidCanonicalResponse()
 	}
@@ -65,27 +58,22 @@ func (p *remotePlatform) checkedDetail(detail *platforms.SessionDetail, requeste
 }
 
 func (p *remotePlatform) checkedSummary(row *db.Session, requested string) (*db.Session, error) {
-	if p.CanonicalSessionIDs() && (row == nil || row.ID != requested || !p.canonicalSession(*row)) {
+	if row == nil || row.ID != requested || !p.canonicalSession(*row) {
 		return nil, invalidCanonicalResponse()
 	}
 	return row, nil
 }
 
 func (p *remotePlatform) checkedArchive(rows []db.SessionArchiveCandidate) ([]db.SessionArchiveCandidate, error) {
-	if p.CanonicalSessionIDs() {
-		for _, row := range rows {
-			if !identity.IsSessionID(row.ID) {
-				return nil, invalidCanonicalResponse()
-			}
+	for _, row := range rows {
+		if !identity.IsSessionID(row.ID) {
+			return nil, invalidCanonicalResponse()
 		}
 	}
 	return rows, nil
 }
 
 func canonicalSliceResult[T any](p *remotePlatform, rows []T) ([]T, error) {
-	if !p.CanonicalSessionIDs() {
-		return rows, nil
-	}
 	if prompts, ok := any(rows).([]platforms.LivePrompt); ok {
 		for _, prompt := range prompts {
 			for _, field := range []string{"sessionID", "sessionId", "session_id"} {
@@ -102,9 +90,6 @@ func canonicalSliceResult[T any](p *remotePlatform, rows []T) ([]T, error) {
 }
 
 func canonicalJSONResult[T any](p *remotePlatform, value *T) (*T, error) {
-	if !p.CanonicalSessionIDs() {
-		return value, nil
-	}
 	valid := true
 	switch result := any(value).(type) {
 	case *db.Session:
@@ -124,9 +109,6 @@ func canonicalJSONResult[T any](p *remotePlatform, value *T) (*T, error) {
 
 func canonicalDecodeResult[T any](p *remotePlatform, raw []byte, value *T) (*T, error) {
 	err := unmarshalJSON(raw, value)
-	if !p.CanonicalSessionIDs() {
-		return value, err
-	}
 	if err == nil {
 		_, err = canonicalJSONResult(p, value)
 	}

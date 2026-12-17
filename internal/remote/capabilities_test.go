@@ -39,6 +39,7 @@ func startHungCapsRemote(t *testing.T) *RemoteConn {
 	reg := platforms.NewRegistry()
 	reg.Register(&hungCapsPlatform{fakePlatform: fakePlatform{id: "opencode"}, release: release})
 	srv := NewServer(reg, hungCapsHost{release: release}, "rid", "v-test")
+	enableOwnerSessions(t, srv.registry)
 	ln, err := NewListener(ListenConfig{Addr: "127.0.0.1:0", Token: "tok", TrustedOverlay: true}, srv)
 	if err != nil {
 		t.Fatalf("listener: %v", err)

@@ -25,7 +25,7 @@ func TestRestoredRemotePluginCorrelationsUseOnlyTheirScopedProof(t *testing.T) {
 	if got, err := p.PluginSessionReference(t.Context(), id); err != nil || got != "legacy-native" {
 		t.Fatalf("restored correlation lost: %q %v", got, err)
 	}
-	other := newRemotePlatform(&RemoteConn{protocolVersion: canonicalSessionProtocol, remoteID: "other-owner"}, "opencode", nil).withPluginReferences(core)
+	other := newRemotePlatform(&RemoteConn{protocolVersion: int(ProtocolVersion), remoteID: "other-owner"}, "opencode", nil).withPluginReferences(core)
 	if got, err := other.PluginSessionReference(t.Context(), id); err != nil || got != id {
 		t.Fatalf("another owner inherited private compatibility reference: %q %v", got, err)
 	}

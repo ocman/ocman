@@ -80,7 +80,6 @@ func (a *Adapter) DisposeSession(ctx context.Context, req platforms.DisposeSessi
 	if err := disposer.DisposeSession(ctx, req); err != nil && !errors.Is(err, platforms.ErrNotFound) {
 		return err
 	}
-	a.byID.Delete(row.ID)
 	if row.CreationState == sessioncatalog.Configuring {
 		_, err = a.store.Fail(ctx, row.ID, "created session was disposed before publication")
 		return err

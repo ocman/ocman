@@ -9,7 +9,7 @@ import (
 )
 
 func TestCanonicalWorktreeReplyCannotPublishNativeHandleOrReplayUncertainCreation(t *testing.T) {
-	host := newRemoteHost(&RemoteConn{protocolVersion: canonicalSessionProtocol})
+	host := newRemoteHost(&RemoteConn{protocolVersion: int(ProtocolVersion)})
 	for _, payload := range []string{`{"sessionId":"native","worktreePath":"/repo/worktree"}`, `invalid JSON`} {
 		result, err := host.decodeWorktreeSession([]byte(payload))
 		var pending *platforms.CreationPendingError

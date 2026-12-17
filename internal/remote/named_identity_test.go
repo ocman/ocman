@@ -49,7 +49,7 @@ func TestNamedRemoteCreationThenUncachedNativeKindIdentityLookup(t *testing.T) {
 	}
 	server := NewServer(registry, localStubHost{}, "owner-instance", "test").UseSessions(ownerSessions)
 	transport := startTestServer(t, "token", server)
-	conn := &RemoteConn{client: nil, remoteID: "owner-instance", protocolVersion: canonicalSessionProtocol, health: HealthConnected, connectionPlatforms: []ConnectionPlatformMetadata{{ID: c.ID, Kind: "opencode", DisplayName: "Work"}}}
+	conn := &RemoteConn{client: nil, remoteID: "owner-instance", protocolVersion: int(ProtocolVersion), health: HealthConnected, connectionPlatforms: []ConnectionPlatformMetadata{{ID: c.ID, Kind: "opencode", DisplayName: "Work"}}}
 	conn.client = pb.NewOcmanClient(transport)
 	metadata, err := loadConnectionPlatforms(t.Context(), conn.client, []string{c.ID})
 	if err != nil {

@@ -58,7 +58,6 @@ type RemoteConn struct {
 	remoteID            string
 	hostname            string
 	protocolVersion     int
-	requireCanonical    bool
 	lastSeen            time.Time
 	platforms           []string
 	connectionPlatforms []ConnectionPlatformMetadata
@@ -143,7 +142,7 @@ func (c *RemoteConn) Connect(ctx context.Context) error {
 		c.setHealth(classifyHandshakeError(err))
 		return fmt.Errorf("remote: hello %s: %w", c.address, err)
 	}
-	if !c.acceptsSessionProtocol(hello.ProtocolVersion) {
+	if !protocolCompatible(hello.ProtocolVersion) {
 		conn.Close()
 		c.setHealth(HealthIncompatible)
 		return fmt.Errorf("remote: incompatible protocol version %d (hub requires %d); upgrade ocman on both machines", hello.ProtocolVersion, ProtocolVersion)
@@ -220,7 +219,7 @@ func (c *RemoteConn) WaitForDrop(ctx context.Context) {
 				c.markMetadataOffline(conn)
 				return
 			}
-			if !c.acceptsSessionProtocol(hello.ProtocolVersion) {
+			if !protocolCompatible(hello.ProtocolVersion) {
 				cancel()
 				c.setHealth(HealthIncompatible)
 				return
@@ -318,7 +317,7 @@ func (c *RemoteConn) setHealth(h Health) {
 
 // protocolCompatible reports whether a remote's protocol version is in
 // the hub's supported range. v1 requires an exact match (AD-12).
-func protocolCompatible(v int32) bool { return v == ProtocolVersion || v == legacySessionProtocol }
+func protocolCompatible(v int32) bool { return v == ProtocolVersion }
 
 // classifyHandshakeError maps a Hello error to a health state: an
 // Unauthenticated code means a bad token; anything else is treated as a

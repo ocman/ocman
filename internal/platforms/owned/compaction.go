@@ -10,9 +10,9 @@ func (a *Adapter) recordCompaction(ctx context.Context, nativeID string, patch s
 	if a.history == nil {
 		return nil
 	}
-	instance, err := a.history.FindInstance(ctx, a.owner, a.source.Platform, a.source.SourceKey)
-	if err != nil {
+	instance, row, ok, err := a.observationTarget(ctx, nativeID)
+	if !ok {
 		return err
 	}
-	return a.history.RecordCompaction(ctx, instance.ID, nativeID, patch)
+	return a.history.RecordCompaction(ctx, instance.ID, row.ID, patch)
 }

@@ -32,6 +32,7 @@ func TestCanonicalRemoteIdentityCarriesNoNativeBindingAndOwnerAllocatesAllIDs(t 
 	ownerSessions := sessionsvc.New(registry, sessionsvc.Hooks{})
 	ownerSessions.WithSessionCatalogue(ownerCatalogue, "owner-instance")
 	server := NewServer(registry, localStubHost{}, "owner-instance", "test").UseSessions(ownerSessions)
+	enableOwnerSessions(t, server.registry)
 	listener, err := NewListener(ListenConfig{Addr: "127.0.0.1:0", Token: "token", TrustedOverlay: true}, server)
 	if err != nil {
 		t.Fatal(err)
@@ -43,11 +44,6 @@ func TestCanonicalRemoteIdentityCarriesNoNativeBindingAndOwnerAllocatesAllIDs(t 
 		t.Fatal(err)
 	}
 	t.Cleanup(conn.Close)
-	// Exercise the v9 payload contract before the application-wide protocol
-	// cutover. Negotiation remains v8 until every production path is wired.
-	conn.mu.Lock()
-	conn.protocolVersion = canonicalSessionProtocol
-	conn.mu.Unlock()
 	remote := newRemotePlatform(conn, "opencode", func() string { return "owner" })
 	rows, err := remote.ResolveLegacyReferences(t.Context(), []string{"native"})
 	if err != nil || len(rows) != 1 || !sessioncatalog.IsID(rows["native"].ID) || rows["native"].NativeID != "" {

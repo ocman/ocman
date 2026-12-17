@@ -135,7 +135,7 @@ func TestSidebarPromptEventsDoNotFollowApplicationOrForeignSourceParents(t *test
 	notified := map[string]int{}
 	a.SetSessionEventSink(platforms.SessionEventSink{OnSidebarChanged: func(_ string, id string) { notified[id]++ }})
 	worker := &sidebarWorker{adapter: a}
-	observations := map[string]statev2.SidebarObservation{"linked": {PendingQuestion: true}, "child": {PendingPermission: true}}
+	observations := map[string]statev2.SidebarObservation{linked.ID: {PendingQuestion: true}, child.ID: {PendingPermission: true}}
 	worker.publishSidebarChanges(t.Context(), observations, true)
 	// Reconciliation creates an owner-local placeholder for the missing native
 	// parent. It may be notified, but never the other source's matching native ID.

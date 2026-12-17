@@ -121,9 +121,9 @@ func jsonResp(v any, err error) (*pb.JsonResp, error) {
 func (s *Server) Hello(ctx context.Context, _ *pb.HelloReq) (*pb.HelloResp, error) {
 	_ = grpc.SetHeader(ctx, metadata.Pairs(compressHeader, "gzip"))
 	hostname, _ := os.Hostname()
-	protocol := ProtocolVersion
 	if !s.registry.CanonicalSessionIDs() {
-		protocol = legacySessionProtocol
+		// Retryable: the hub reconnects once sessions have Ocman IDs.
+		return nil, status.Error(codes.Unavailable, "remote owner is preparing session identities")
 	}
 	var enabled []string
 	for _, entry := range s.registry.Entries() {
@@ -131,7 +131,7 @@ func (s *Server) Hello(ctx context.Context, _ *pb.HelloReq) (*pb.HelloResp, erro
 			enabled = append(enabled, string(entry.Key))
 		}
 	}
-	return &pb.HelloResp{ProtocolVersion: protocol, InstanceId: s.instanceID, Hostname: hostname, OcmanVersion: s.version, Platforms: enabled}, nil
+	return &pb.HelloResp{ProtocolVersion: ProtocolVersion, InstanceId: s.instanceID, Hostname: hostname, OcmanVersion: s.version, Platforms: enabled}, nil
 }
 
 func (s *Server) StreamEvents(req *pb.SessionRef, stream pb.Ocman_StreamEventsServer) error {

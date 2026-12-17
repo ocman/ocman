@@ -69,7 +69,7 @@ func TestAuthenticatedRetainedRemoteSourceSurvivesHubRestartButCannotMutate(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn := &RemoteConn{client: client, remoteID: oldSource.OwnerID, protocolVersion: canonicalSessionProtocol, health: HealthConnected, connectionPlatforms: metadata}
+	conn := &RemoteConn{client: client, remoteID: oldSource.OwnerID, protocolVersion: int(ProtocolVersion), health: HealthConnected, connectionPlatforms: metadata}
 	remote := newRemotePlatform(conn, c.ID, func() string { return "owner" })
 	owner, kind, sources := remote.CanonicalSources()
 	if owner != oldSource.OwnerID || kind != "opencode" || len(sources) != 2 {

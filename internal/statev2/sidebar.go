@@ -81,14 +81,14 @@ func (d *DB) ReplaceSidebarObservations(ctx context.Context, scope Instance, gen
 	if err := checkpointBackgroundCompletion(ctx, tx, scope, generation, string(raw), expiresAt > 0); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `DELETE FROM sidebar_observation WHERE owner_id=? AND platform=? AND source_key=?
-	 AND (generation!=? OR native_id NOT IN (SELECT key FROM json_each(?)))`, scope.OwnerID, scope.Platform, scope.SourceKey, generation, string(raw))
+	_, err = tx.ExecContext(ctx, `DELETE FROM sidebar_session_observation WHERE owner_id=? AND platform=? AND source_key=?
+	 AND (generation!=? OR session_id NOT IN (SELECT key FROM json_each(?)))`, scope.OwnerID, scope.Platform, scope.SourceKey, generation, string(raw))
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO sidebar_observation
+	_, err = tx.ExecContext(ctx, `INSERT INTO sidebar_session_observation
 	 SELECT ?,?,?,key,?,json_extract(value,'$.Status'),COALESCE(json_extract(value,'$.ResetsAt'),0),json_extract(value,'$.PendingPermission'),json_extract(value,'$.PendingQuestion'),COALESCE(json_extract(value,'$.BackgroundTasks'),0),COALESCE(json_extract(value,'$.BackgroundServices'),0) FROM json_each(?) WHERE true
-	 ON CONFLICT(owner_id,platform,source_key,native_id) DO UPDATE SET generation=excluded.generation,status=excluded.status,
+	 ON CONFLICT(owner_id,platform,source_key,session_id) DO UPDATE SET generation=excluded.generation,status=excluded.status,
 	 resets_at=excluded.resets_at,pending_permission=excluded.pending_permission,pending_question=excluded.pending_question,background_tasks=excluded.background_tasks,background_services=excluded.background_services
 	 WHERE generation!=excluded.generation OR status!=excluded.status OR resets_at!=excluded.resets_at OR pending_permission!=excluded.pending_permission OR pending_question!=excluded.pending_question OR background_tasks!=excluded.background_tasks OR background_services!=excluded.background_services`, scope.OwnerID, scope.Platform, scope.SourceKey, generation, string(raw))
 	if err != nil {

@@ -19,11 +19,11 @@ import (
 func TestSessionChangeStreamQualifiesOwnerAndReconcilesOnAttachment(t *testing.T) {
 	srv := NewServer(platforms.NewRegistry(), nil, "machine", "test").UseSessionChanges(func(_ context.Context, send func(string, string, bool) error) error {
 		for _, platform := range []string{"", "other", "r-evil:fake", "fake"} {
-			if err := send(platform, "idle", true); err != nil {
+			if err := send(platform, testForkID, true); err != nil {
 				return err
 			}
 		}
-		for _, change := range [][2]string{{}, {"other", "s1"}, {"r-evil:fake", "s1"}, {"fake", ""}, {"fake", "s1"}, {"fake", "s2"}} {
+		for _, change := range [][2]string{{}, {"other", testSessionID}, {"r-evil:fake", testSessionID}, {"fake", ""}, {"fake", testSessionID}, {"fake", testChildID}} {
 			if err := send(change[0], change[1], false); err != nil {
 				return err
 			}
@@ -32,7 +32,7 @@ func TestSessionChangeStreamQualifiesOwnerAndReconcilesOnAttachment(t *testing.T
 	})
 	conn := &RemoteConn{client: pb.NewOcmanClient(startTestServer(t, "token", srv)), remoteID: "machine"}
 	p := newRemotePlatform(conn, "fake", nil)
-	p.lastSess = []db.Session{{ID: "s0"}}
+	p.lastSess = []db.Session{{ID: testNewID}}
 	r := platforms.NewRegistry()
 	var seen []string
 	r.SetSessionEventSink(platforms.SessionEventSink{OnSessionBackgroundChanged: func(platform, id string) {
@@ -40,7 +40,7 @@ func TestSessionChangeStreamQualifiesOwnerAndReconcilesOnAttachment(t *testing.T
 			t.Errorf("untrusted owner identity: %s", platform)
 		}
 		seen = append(seen, id)
-		if id == "s1" {
+		if id == testSessionID {
 			r.Unregister(p.ID())
 		}
 	}, OnSessionIdle: func(platform, id string) {
@@ -49,7 +49,7 @@ func TestSessionChangeStreamQualifiesOwnerAndReconcilesOnAttachment(t *testing.T
 	r.Register(p)
 	m := &Manager{registry: r}
 	err := m.receiveSessionChanges(t.Context(), &managedRemote{conn: conn}, []*remotePlatform{p})
-	if !errors.Is(err, io.EOF) || !reflect.DeepEqual(seen, []string{"r-machine:fake/idle", "s0", "s1"}) {
+	if !errors.Is(err, io.EOF) || !reflect.DeepEqual(seen, []string{"r-machine:fake/" + testForkID, testNewID, testSessionID}) {
 		t.Fatalf("events=%v err=%v", seen, err)
 	}
 }
@@ -71,7 +71,7 @@ func TestSessionChangeStreamUnavailableAndCanonicalReferences(t *testing.T) {
 			t.Fatalf("token=%s: %v", token, err)
 		}
 	}
-	p := newRemotePlatform(&RemoteConn{protocolVersion: canonicalSessionProtocol, remoteID: "machine"}, "fake", nil)
+	p := newRemotePlatform(&RemoteConn{protocolVersion: int(ProtocolVersion), remoteID: "machine"}, "fake", nil)
 	p.publishSessionChange("ocm_c69e5bc8-4216-41a9-842d-1158f8df9eb4") // no sink
 	var seen []string
 	p.SetSessionEventSink(platforms.SessionEventSink{OnSessionBackgroundChanged: func(_, id string) { seen = append(seen, id) }})
@@ -93,13 +93,15 @@ func TestSessionChangeStreamRetriesAndJoinsAtShutdown(t *testing.T) {
 			defer cancel()
 			var attempts atomic.Int32
 			attempted := make(chan struct{}, 1)
-			srv := NewServer(platforms.NewRegistry(), nil, "machine", "test")
+			owner := platforms.NewRegistry()
+			enableOwnerSessions(t, owner)
+			srv := NewServer(owner, nil, "machine", "test")
 			if supported {
 				srv.UseSessionChanges(func(ctx context.Context, send func(string, string, bool) error) error {
 					if attempts.Add(1) == 1 {
 						return status.Error(codes.Unavailable, "transient stream failure")
 					}
-					if err := send("fake", "s1", false); err != nil {
+					if err := send("fake", testSessionID, false); err != nil {
 						return err
 					}
 					<-ctx.Done()

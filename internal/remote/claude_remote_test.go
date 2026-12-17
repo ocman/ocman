@@ -16,8 +16,13 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 	claudeprovider "github.com/ocman/ocman/internal/platforms/claude/provider"
 	"github.com/ocman/ocman/internal/platforms/claude/provider/claudetest"
+	"github.com/ocman/ocman/internal/platforms/owned"
 	"github.com/ocman/ocman/internal/platforms/platformtest"
 	"github.com/ocman/ocman/internal/platforms/provider"
+	"github.com/ocman/ocman/internal/sessioncatalog"
+	"github.com/ocman/ocman/internal/sessionsvc"
+	"github.com/ocman/ocman/internal/state/statetest"
+	"github.com/ocman/ocman/internal/statev2/statev2test"
 	"github.com/ocman/ocman/internal/testutil"
 )
 
@@ -70,9 +75,28 @@ func startClaudeRemote(t *testing.T, fixture string) (platforms.Platform, string
 	// The remote's own server runs the headless watcher (watchProviderPrompts).
 	go func() { _ = adapter.WatchEvents(ctx) }()
 
+	// Production owners serve the provider through the canonical adapter.
+	catalogue, err := sessioncatalog.New(statetest.Open(t, sessioncatalog.Schema))
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := owned.New(ctx, providerOwner{Adapter: adapter}, catalogue, statev2test.Open(t), "box")
+	if err != nil {
+		t.Fatal(err)
+	}
 	reg := platforms.NewRegistry()
-	reg.Register(providerOwner{Adapter: adapter})
-	conn := NewRemoteConn(startRealRemote(t, "tok", "box", reg), "tok")
+	reg.Register(owner)
+	enableOwnerSessions(t, reg)
+	sessions := sessionsvc.New(reg, sessionsvc.Hooks{})
+	sessions.WithSessionCatalogue(catalogue, "box")
+	srv := NewServer(reg, localStubHost{}, "box", "v-test").UseSessions(sessions)
+	ln, err := NewListener(ListenConfig{Addr: "127.0.0.1:0", Token: "tok", TrustedOverlay: true}, srv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = ln.Serve() }()
+	t.Cleanup(ln.Stop)
+	conn := NewRemoteConn("grpc://"+ln.Addr(), "tok")
 	if err := conn.Connect(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -159,6 +183,9 @@ func (p providerOwner) Session(ctx context.Context, id string, limit, offset int
 	return p.RuntimeDetail(ctx, id, limit, offset)
 }
 func (p providerOwner) Owns(_ context.Context, id string) bool { return p.Knows(id) }
+func (p providerOwner) HistoryIdentity(context.Context) (platforms.HistoryIdentity, error) {
+	return platforms.HistoryIdentity{Platform: string(p.ID()), SourceKey: "box-claude"}, nil
+}
 
 // The hub creates, lists and drives a Claude session that runs on a remote.
 func TestHubDrivesRemoteClaudeSession(t *testing.T) {

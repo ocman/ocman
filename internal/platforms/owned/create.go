@@ -185,7 +185,6 @@ func (a *Adapter) CommitCreation(ctx context.Context, id string) error {
 		if err := a.recordStoredCreation(ctx, row); err != nil {
 			return err
 		}
-		a.byID.Store(id, row.NativeID)
 		a.flushLifecycle(ctx)
 	}
 	return err

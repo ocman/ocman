@@ -89,8 +89,9 @@ Unbounded inventories retain planner-selected join order. Halt propagation start
 from indexed halt settings with separate canonical and legacy identity lookups,
 then walks only their native ancestors within the source.
 
-An owner-local module copies platform event caches into `sidebar_observation`
-every 500 ms. It never lists transcripts, contacts supervisors or discovers
+An owner-local module copies platform event caches into
+`sidebar_session_observation`, keyed by Ocman session ID, every 500 ms. A live
+native session without a catalogue binding is given an Ocman ID first. It never lists transcripts, contacts supervisors or discovers
 directories. Observations carry an adapter generation and a three-second lease;
 a restart, a disconnected stream or an expired lease cannot establish busy.
 Only pending prompts enter the bounded, source-scoped native ancestor walk.

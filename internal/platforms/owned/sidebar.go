@@ -111,6 +111,8 @@ type sidebarWorker struct {
 	// leaseUntil is the lease written with them (0 when unavailable).
 	writtenGeneration string
 	leaseUntil        time.Time
+	// sessions caches native-to-Ocman bindings, which never change once ready.
+	sessions map[string]string
 }
 
 func (w *sidebarWorker) Name() string       { return "sidebar-" + string(w.adapter.ID()) }
@@ -174,16 +176,23 @@ func (w *sidebarWorker) snapshot(ctx context.Context) error {
 	if source, ok := a.native.(platforms.CachedSessionAvailability); ok && !source.CachedSessionAvailable() {
 		leaseUntil = time.Time{}
 	}
+	if err := w.resolveSessions(ctx, liveRows, background.counts); err != nil {
+		return err
+	}
 	switch {
-	case a.sidebarGeneration != w.writtenGeneration || w.observations == nil || !sidebarObservationsEqual(w.observations, liveRows, background.counts) || leaseUntil.IsZero() != w.leaseUntil.IsZero():
+	case a.sidebarGeneration != w.writtenGeneration || w.observations == nil || !sidebarObservationsEqual(w.observations, w.sessions, liveRows, background.counts) || leaseUntil.IsZero() != w.leaseUntil.IsZero():
 		observations := make(map[string]statev2.SidebarObservation, max(len(liveRows), len(background.counts)))
-		for id, live := range liveRows {
-			counts, known := background.counts[id]
-			observations[id] = sidebarObservation(live, counts, known)
+		for native, live := range liveRows {
+			if id, ok := w.sessions[native]; ok {
+				counts, known := background.counts[native]
+				observations[id] = sidebarObservation(live, counts, known)
+			}
 		}
-		for id, counts := range background.counts {
-			if _, present := liveRows[id]; !present {
-				observations[id] = sidebarObservation(platforms.LiveState{}, counts, true)
+		for native, counts := range background.counts {
+			if _, present := liveRows[native]; !present {
+				if id, ok := w.sessions[native]; ok {
+					observations[id] = sidebarObservation(platforms.LiveState{}, counts, true)
+				}
 			}
 		}
 		if err := a.history.ReplaceSidebarObservations(ctx, a.observationScope(), a.sidebarGeneration, leaseMillis(leaseUntil), observations); err != nil {
@@ -210,18 +219,65 @@ func sidebarObservation(live platforms.LiveState, counts [2]int, known bool) sta
 	return statev2.SidebarObservation{Status: live.Status, ResetsAt: live.ResetsAt, PendingPermission: live.PendingPermission, PendingQuestion: live.PendingQuestion, BackgroundTasks: counts[0], BackgroundServices: counts[1]}
 }
 
+// resolveSessions maps newly observed native sessions to their Ocman IDs,
+// allocating one for a session the catalogue has not bound yet. Observations
+// of a session whose creation is still in flight are retried on the next
+// snapshot.
+func (w *sidebarWorker) resolveSessions(ctx context.Context, liveRows map[string]platforms.LiveState, background map[string][2]int) error {
+	if w.sessions == nil {
+		w.sessions = map[string]string{}
+	}
+	var missing []string
+	for native := range liveRows {
+		if _, ok := w.sessions[native]; !ok {
+			missing = append(missing, native)
+		}
+	}
+	for native := range background {
+		if _, ok := w.sessions[native]; !ok {
+			if _, live := liveRows[native]; !live {
+				missing = append(missing, native)
+			}
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	// Unbound live sessions get an Ocman ID here; an in-flight create is
+	// deferred and retried on the next tick.
+	rows, _, err := w.adapter.historyIdentities(ctx, missing)
+	if err != nil {
+		return err
+	}
+	for native, row := range rows {
+		if !historyHidden(row) {
+			w.sessions[native] = row.ID
+		}
+	}
+	return nil
+}
+
 // Compare the projected union without allocating, copying native maps or
 // encoding JSON just to learn whether a lease renewal is all we need.
-func sidebarObservationsEqual(previous map[string]statev2.SidebarObservation, liveRows map[string]platforms.LiveState, background map[string][2]int) bool {
-	n := len(liveRows)
-	for id, live := range liveRows {
-		counts, known := background[id]
+func sidebarObservationsEqual(previous map[string]statev2.SidebarObservation, sessions map[string]string, liveRows map[string]platforms.LiveState, background map[string][2]int) bool {
+	n := 0
+	for native, live := range liveRows {
+		id, bound := sessions[native]
+		if !bound {
+			continue
+		}
+		n++
+		counts, known := background[native]
 		if row, ok := previous[id]; !ok || row != sidebarObservation(live, counts, known) {
 			return false
 		}
 	}
-	for id, counts := range background {
-		if _, present := liveRows[id]; !present {
+	for native, counts := range background {
+		if _, present := liveRows[native]; !present {
+			id, bound := sessions[native]
+			if !bound {
+				continue
+			}
 			n++
 			if row, ok := previous[id]; !ok || row != sidebarObservation(platforms.LiveState{}, counts, true) {
 				return false

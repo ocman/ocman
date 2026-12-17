@@ -17,7 +17,7 @@ func TestPRSidebarSnapshotsReplaceLinksAndRetainLastSuccess(t *testing.T) {
 	responses := make(chan platforms.PullRequestResponse, 5)
 	responses <- platforms.PullRequestResponse{Status: 503}
 	responses <- platforms.PullRequestResponse{Status: 200, Body: []byte(`invalid`)}
-	responses <- platforms.PullRequestResponse{Status: 200, Body: []byte(`[{"sessionId":"s1","number":42}]`)}
+	responses <- platforms.PullRequestResponse{Status: 200, Body: []byte(`[{"sessionId":"ocm_00000000-0000-4000-8000-000000000001","number":42}]`)}
 	responses <- platforms.PullRequestResponse{Status: 503}
 	responses <- platforms.PullRequestResponse{Status: 200, Body: []byte(`[]`)}
 	srv := NewServer(reg, localStubHost{}, "owner", "test").UsePullRequests(func(_ context.Context, platform string, req platforms.PullRequestRequest) platforms.PullRequestResponse {

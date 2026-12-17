@@ -48,11 +48,12 @@ func (a *Adapter) eventWriter(ctx context.Context, out io.Writer) *eventWriter {
 		}
 		return resolved, nil
 	}}
-	return &eventWriter{ctx: ctx, out: out, projector: projector}
+	return &eventWriter{ctx: ctx, out: out, projector: projector, tasks: a.projectTaskEvent}
 }
 
 type eventWriter struct {
 	observe   func([]byte, string)
+	tasks     func(context.Context, []byte) ([]byte, error)
 	ctx       context.Context
 	out       io.Writer
 	projector sessionview.Projector
@@ -123,6 +124,11 @@ func (w *eventWriter) frame(frame []byte) ([]byte, error) {
 	w.projector.Shape = originalShape
 	if err != nil {
 		return nil, err
+	}
+	if w.tasks != nil && bytes.Contains(projected, []byte(`"part"`)) {
+		if projected, err = w.tasks(w.ctx, projected); err != nil {
+			return nil, err
+		}
 	}
 	var result [][]byte
 	if w.observe != nil {

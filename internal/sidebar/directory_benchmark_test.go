@@ -33,7 +33,7 @@ func BenchmarkSidebarDirectoryPage(b *testing.B) {
 			}
 			observations := map[string]statev2.SidebarObservation{}
 			for i := 1; i <= 37; i++ {
-				observations[fmt.Sprintf("native-%d", i)] = statev2.SidebarObservation{Status: "busy"}
+				observations[observedID(i)] = statev2.SidebarObservation{Status: "busy"}
 			}
 			if err := history.ReplaceSidebarObservations(b.Context(), instance, "g", time.Now().Add(time.Hour).UnixMilli(), observations); err != nil {
 				b.Fatal(err)

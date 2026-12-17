@@ -27,6 +27,7 @@ func TestPluginOperationAuthenticationAndRouting(t *testing.T) {
 		}
 		return PluginResponse{Value: json.RawMessage(`{"secrets":{"token":true}}`)}
 	})
+	enableOwnerSessions(t, service.registry)
 	ln, err := NewListener(ListenConfig{Addr: "127.0.0.1:0", Token: "tok", TrustedOverlay: true}, service)
 	if err != nil {
 		t.Fatal(err)

@@ -35,8 +35,8 @@ func BenchmarkSidebarHistory(b *testing.B) {
 	 ON CONFLICT(owner_id,platform,source_key) DO UPDATE SET generation='g',expires_at=excluded.expires_at`, time.Now().Add(time.Hour).UnixMilli()); err != nil {
 		b.Fatal(err)
 	}
-	if _, err := conn.Exec(`INSERT INTO sidebar_observation(owner_id,platform,source_key,generation,native_id,status,resets_at,pending_permission,pending_question,background_tasks,background_services)
-	 SELECT 'owner','test','source','g',printf('native-%d',updated_at),'busy',0,0,0,0,0 FROM session WHERE updated_at<=100`); err != nil {
+	if _, err := conn.Exec(`INSERT INTO sidebar_session_observation(owner_id,platform,source_key,generation,session_id,status,resets_at,pending_permission,pending_question,background_tasks,background_services)
+	 SELECT 'owner','test','source','g',printf('ocm_%08d-0000-0000-0000-%012d',updated_at,updated_at),'busy',0,0,0,0,0 FROM session WHERE updated_at<=100`); err != nil {
 		b.Fatal(err)
 	}
 	// Reconstruct the removed correlated expression for a before/after query

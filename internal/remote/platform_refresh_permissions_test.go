@@ -24,7 +24,7 @@ func TestRemotePlatform_RefreshPermissions(t *testing.T) {
 
 	conn := connectedPair(t, &fakePlatform{id: "opencode"})
 	rp := newRemotePlatform(conn, "opencode", func() string { return "Box" })
-	if _, err := rp.RefreshPermissions(ctx, "s1"); status.Code(err) != codes.Unimplemented {
+	if _, err := rp.RefreshPermissions(ctx, testSessionID); status.Code(err) != codes.Unimplemented {
 		t.Fatalf("cache-only owner: err = %v, want Unimplemented", err)
 	}
 
@@ -35,7 +35,7 @@ func TestRemotePlatform_RefreshPermissions(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 	rp = newRemotePlatform(conn, "opencode", func() string { return "Box" })
-	got, err := rp.RefreshPermissions(ctx, "s1")
+	got, err := rp.RefreshPermissions(ctx, testSessionID)
 	if err != nil || len(got) != 1 || got[0]["id"] != "live" {
 		t.Fatalf("RefreshPermissions = %v, %v", got, err)
 	}

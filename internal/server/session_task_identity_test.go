@@ -42,7 +42,12 @@ func TestCanonicalTaskReadIgnoresOppositeOwnerNativeCache(t *testing.T) {
 	}
 	s.registry.Register(remote)
 	s.registry.RememberSessions("test", []db.Session{{ID: "native"}})
-	for _, id := range []string{remoteID, "native"} {
+	w := httptest.NewRecorder()
+	s.requireAuth(s.handleSessionTasks)(w, httptest.NewRequest(http.MethodGet, "/api/session/root/tasks?platform=r-remote:test&ids=native", nil))
+	if w.Code == 200 && strings.Contains(w.Body.String(), "remote-message") {
+		t.Fatalf("native task ID addressed a session: %s", w.Body.String())
+	}
+	for _, id := range []string{remoteID} {
 		w := httptest.NewRecorder()
 		s.requireAuth(s.handleSessionTasks)(w, httptest.NewRequest(http.MethodGet, "/api/session/root/tasks?platform=r-remote:test&ids="+id, nil))
 		if w.Code != 200 || !strings.Contains(w.Body.String(), `"remote-message"`) || !strings.Contains(w.Body.String(), remoteID) {

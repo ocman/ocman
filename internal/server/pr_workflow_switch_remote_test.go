@@ -26,12 +26,12 @@ func (openPRForge) LookupPR(context.Context, string, int) (forge.PR, error) {
 func TestSwitchedRemoteConversationPRCallsUseOwnerExecution(t *testing.T) {
 	owner, hub := testServer(t), testServer(t)
 	root, binding := "ocm_00000000-0000-4000-8000-000000000001", "ocm_00000000-0000-4000-8000-000000000002"
-	owner.registry.Register(&fakePlatform{PlatformID: "fake", SessionFn: func(id string) (*platforms.SessionDetail, error) {
+	owner.registry.Register(canonicalFake{&fakePlatform{PlatformID: "fake", SessionFn: func(id string) (*platforms.SessionDetail, error) {
 		if id != binding {
 			return nil, platforms.ErrNotFound
 		}
 		return &platforms.SessionDetail{Session: &db.Session{ID: id, Directory: "/repo"}}, nil
-	}})
+	}}})
 	resolve := func(forge.Remote) (forge.Forge, bool) { return openPRForge{}, true }
 	owner.prWorkflowMod.set(prworkflow.New(prworkflow.Deps{DB: owner.stateDB, Target: owner.prTarget, Owner: owner.prOwner, ResolveForge: resolve}))
 	hub.prWorkflowMod.set(prworkflow.New(prworkflow.Deps{DB: hub.stateDB, Target: hub.prTarget, Owner: hub.prOwner, Remote: hub.remotePRWorkflow, ResolveForge: resolve}))

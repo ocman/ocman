@@ -20,28 +20,28 @@ CREATE TABLE IF NOT EXISTS reported_usage (
 
 // RecordReportedUsage retains the newest context and the last provided cost.
 // A replay or a context-only update must not erase a cumulative total.
-func (d *DB) RecordReportedUsage(ctx context.Context, instanceID, nativeID string, u sessionusage.ReportedUsage) error {
-	if nativeID == "" || !u.Valid() {
+func (d *DB) RecordReportedUsage(ctx context.Context, instanceID, sessionID string, u sessionusage.ReportedUsage) error {
+	if sessionID == "" || !u.Valid() {
 		return fmt.Errorf("invalid reported session usage")
 	}
 	var amount, currency any
 	if u.Cost != nil {
 		amount, currency = u.Cost.Amount, u.Cost.Currency
 	}
-	_, err := d.db.ExecContext(ctx, `INSERT INTO reported_usage VALUES(?,?,?,?,?,?,?)
- ON CONFLICT(instance_id,native_id) DO UPDATE SET used=excluded.used,size=excluded.size,
- amount=COALESCE(excluded.amount,reported_usage.amount),currency=COALESCE(excluded.currency,reported_usage.currency),
- observed_at=excluded.observed_at WHERE excluded.observed_at>reported_usage.observed_at`,
-		instanceID, nativeID, u.Used, u.Size, amount, currency, u.ObservedAt)
+	_, err := d.db.ExecContext(ctx, `INSERT INTO session_usage_report VALUES(?,?,?,?,?,?,?)
+ ON CONFLICT(instance_id,session_id) DO UPDATE SET used=excluded.used,size=excluded.size,
+ amount=COALESCE(excluded.amount,session_usage_report.amount),currency=COALESCE(excluded.currency,session_usage_report.currency),
+ observed_at=excluded.observed_at WHERE excluded.observed_at>session_usage_report.observed_at`,
+		instanceID, sessionID, u.Used, u.Size, amount, currency, u.ObservedAt)
 	return err
 }
 
-func (d *DB) ReportedUsage(ctx context.Context, instanceID, nativeID string) (*sessionusage.ReportedUsage, error) {
+func (d *DB) ReportedUsage(ctx context.Context, instanceID, sessionID string) (*sessionusage.ReportedUsage, error) {
 	var u sessionusage.ReportedUsage
 	var amount sql.NullFloat64
 	var currency sql.NullString
-	err := d.reader().QueryRowContext(ctx, `SELECT used,size,amount,currency,observed_at FROM reported_usage
- WHERE instance_id=? AND native_id=?`, instanceID, nativeID).Scan(&u.Used, &u.Size, &amount, &currency, &u.ObservedAt)
+	err := d.reader().QueryRowContext(ctx, `SELECT used,size,amount,currency,observed_at FROM session_usage_report
+ WHERE instance_id=? AND session_id=?`, instanceID, sessionID).Scan(&u.Used, &u.Size, &amount, &currency, &u.ObservedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

@@ -30,18 +30,27 @@ func canonicalHTTPFixture(t *testing.T) (*Server, string) {
 	return s, id
 }
 
-func TestCanonicalSessionPathsReachCoreWithoutNativeRewriting(t *testing.T) {
+func TestSessionPathsAcceptOnlyOcmanIDs(t *testing.T) {
 	s, id := canonicalHTTPFixture(t)
 	for _, reference := range []string{id, "native"} {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "/api/session/"+reference+"/queue", nil)
 		r.SetPathValue("id", reference)
 		s.withOwnedSessionPath(func(w http.ResponseWriter, r *http.Request) {
+			if reference == "native" {
+				t.Fatal("native path reached the session core")
+			}
 			if r.PathValue("id") != id || r.URL.Query().Get("platform") != "test" {
 				t.Fatalf("core received native reference: %s %s", r.PathValue("id"), r.URL)
 			}
 			w.WriteHeader(http.StatusNoContent)
 		})(w, r)
+		if reference == "native" {
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("native path addressed a session: %d %s", w.Code, w.Body.String())
+			}
+			continue
+		}
 		if w.Code != http.StatusNoContent {
 			t.Fatalf("canonical path rejected: %d %s", w.Code, w.Body.String())
 		}

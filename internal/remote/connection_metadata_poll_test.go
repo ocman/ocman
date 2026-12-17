@@ -52,6 +52,7 @@ func startMutableConnectionOwner(t *testing.T) (*mutableConnectionServer, *Remot
 	}
 	unary, stream := NewAuthInterceptors("token")
 	server := grpc.NewServer(grpc.UnaryInterceptor(unary), grpc.StreamInterceptor(stream))
+	enableOwnerSessions(t, s.registry)
 	pb.RegisterOcmanServer(server, s)
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)

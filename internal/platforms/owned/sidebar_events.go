@@ -39,8 +39,8 @@ func (w *sidebarWorker) publishSidebarChanges(ctx context.Context, observations 
 		}
 	}
 	for id := range changed {
-		identity, err := a.canonical(ctx, id)
-		if err != nil {
+		identity, err := a.store.Get(ctx, id)
+		if err != nil || historyHidden(identity) {
 			continue
 		}
 		publish(identity)

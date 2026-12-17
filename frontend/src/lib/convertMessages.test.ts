@@ -529,10 +529,11 @@ describe('convertMessages', () => {
         state: {
           status: 'running',
           input: { description: 'do thing', subagent_type: 'build', task_id: 'ses_live_1' },
+          metadata: { ocmanSessionId: 'ocm_live_1' },
         },
       } as PartData)],
       undefined,
-      { ses_live_1: subSession },
+      { ocm_live_1: subSession },
     );
     const items = asContentArray(out[0].content);
     const tc = items.find((i) => i.type === 'tool-call' && (i as { toolName: string }).toolName === '__task__') as
@@ -541,7 +542,7 @@ describe('convertMessages', () => {
     expect(tc).toBeDefined();
     expect(tc!.argsText).toBe('running\ndo thing (build)');
     const parsedResult = JSON.parse(tc!.result as string) as { taskId: string; subSession: { messages: unknown[]; parts: unknown[] } };
-    expect(parsedResult.taskId).toBe('ses_live_1');
+    expect(parsedResult.taskId).toBe('ocm_live_1');
     expect(parsedResult.subSession.messages).toHaveLength(1);
     expect(parsedResult.subSession.parts).toHaveLength(1);
   });

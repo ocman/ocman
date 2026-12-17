@@ -40,6 +40,7 @@ func openInboxStore(t *testing.T) *testInboxStore {
 func connectInboxRemote(t *testing.T, id string, store *state.DB) *RemoteConn {
 	t.Helper()
 	srv := NewServer(platforms.NewRegistry(), localStubHost{}, id, "v-test").UseInboxStore(store)
+	enableOwnerSessions(t, srv.registry)
 	ln, err := NewListener(ListenConfig{Addr: "127.0.0.1:0", Token: "tok", TrustedOverlay: true}, srv)
 	if err != nil {
 		t.Fatal(err)

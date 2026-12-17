@@ -26,6 +26,11 @@ After creating a pull request with the repository's forge CLI or API, link it to
 the current session using `pull_requests` before reporting completion. This makes
 the PR visible in ocman's session controls.
 
+Ocman tools address sessions by Ocman session ID (`ocm_…`). Your own session
+is the exception: you may pass your native session ID, which ocman resolves
+from your MCP caller context. Any other session needs its `ocm_` ID, as
+returned by `list`, `search` or `create`.
+
 Use your current session's `session_id` and `platform`, including the compound platform ID
 for a remote session, the PR's number, and its explicit forge `host` and `repo`
 in `owner/name` format. This also links PRs created in another repository without
@@ -123,7 +128,7 @@ A successful result acknowledges delivery, not
 completion. Follow up with `get` to inspect replies. Do not blindly retry an
 uncertain delivery failure.
 
-`{"action":"send","intent":"Send the test results to the review session","session_id":"ses_recipient","platform":"opencode","prompt":"The tests passed. Continue with the review."}`
+`{"action":"send","intent":"Send the test results to the review session","session_id":"ocm_recipient","platform":"opencode","prompt":"The tests passed. Continue with the review."}`
 
 Use `create` only when the user asks for a separate session. OpenCode and managed
 Claude/Codex calls carry caller identity outside the agent's arguments. Do not

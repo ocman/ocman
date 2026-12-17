@@ -145,7 +145,7 @@ func (m *Manager) dial(ctx context.Context, r state.Remote) {
 		log.WithError(err).WithField("remote", r.LocalID).Warn("remote: reading token")
 		return
 	}
-	conn := NewRemoteConn(r.Address, token).requiringCanonical(m.registry.CanonicalSessionIDs())
+	conn := NewRemoteConn(r.Address, token)
 	mr := &managedRemote{localID: r.LocalID, conn: conn, name: displayName(r)}
 
 	m.lifecycleMu.Lock()
@@ -334,9 +334,6 @@ func (m *Manager) publishAdapters(localID int64, mr *managedRemote, adapters []*
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.remotes[localID] != mr {
-		return false
-	}
-	if !m.canPublishSessionContract(mr.conn) {
 		return false
 	}
 	// No remote ID means the handshake gave us nothing to address the

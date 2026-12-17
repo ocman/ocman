@@ -58,10 +58,10 @@ func sessionIDs(sessions []db.Session) []string {
 func TestRemotePlatform_StaleFallbackHonoursFilters(t *testing.T) {
 	ctx := context.Background()
 	client := &filteringSessionsClient{sessions: []db.Session{
-		{ID: "a-old", Directory: "/a", TimeUpdated: 100},
-		{ID: "a-new", Directory: "/a", TimeUpdated: 300},
-		{ID: "b-old", Directory: "/b", TimeUpdated: 100},
-		{ID: "b-new", Directory: "/b", TimeUpdated: 300},
+		{ID: staleAOld, Directory: "/a", TimeUpdated: 100},
+		{ID: staleANew, Directory: "/a", TimeUpdated: 300},
+		{ID: staleBOld, Directory: "/b", TimeUpdated: 100},
+		{ID: staleBNew, Directory: "/b", TimeUpdated: 300},
 	}}
 	conn := &RemoteConn{client: client, health: HealthConnected, remoteID: "rid"}
 	rp := newRemotePlatform(conn, "opencode", func() string { return "Box" })
@@ -86,25 +86,25 @@ func TestRemotePlatform_StaleFallbackHonoursFilters(t *testing.T) {
 		}
 	}
 
-	expect("broad", list("", 0), false, "a-new", "a-old", "b-new", "b-old")
+	expect("broad", list("", 0), false, staleANew, staleAOld, staleBNew, staleBOld)
 
 	// A session created after the broad listing shows up in a filtered one.
 	client.mu.Lock()
-	client.sessions = append(client.sessions, db.Session{ID: "a-newer", Directory: "/a", TimeUpdated: 400})
+	client.sessions = append(client.sessions, db.Session{ID: staleANewer, Directory: "/a", TimeUpdated: 400})
 	client.mu.Unlock()
-	expect("filtered A", list("/a", 200), false, "a-new", "a-newer")
+	expect("filtered A", list("/a", 200), false, staleANew, staleANewer)
 
 	// The remote fails while the adapter is still admitted.
 	client.mu.Lock()
 	client.fail = true
 	client.mu.Unlock()
 
-	expect("stale B since", list("/b", 200), true, "b-new")
-	expect("stale B", list("/b", 0), true, "b-new", "b-old")
-	expect("stale since", list("", 200), true, "a-new", "b-new")
-	expect("stale broad", list("", 0), true, "a-new", "a-old", "b-new", "b-old")
+	expect("stale B since", list("/b", 200), true, staleBNew)
+	expect("stale B", list("/b", 0), true, staleBNew, staleBOld)
+	expect("stale since", list("", 200), true, staleANew, staleBNew)
+	expect("stale broad", list("", 0), true, staleANew, staleAOld, staleBNew, staleBOld)
 
-	for _, id := range []string{"a-old", "a-new", "a-newer", "b-old", "b-new"} {
+	for _, id := range []string{staleAOld, staleANew, staleANewer, staleBOld, staleBNew} {
 		if !rp.Owns(ctx, id) {
 			t.Errorf("Owns(%q) = false after filtered listing, want true", id)
 		}
@@ -114,7 +114,7 @@ func TestRemotePlatform_StaleFallbackHonoursFilters(t *testing.T) {
 	conn.mu.Lock()
 	conn.client = nil
 	conn.mu.Unlock()
-	expect("nil client A", list("/a", 0), true, "a-new", "a-old")
+	expect("nil client A", list("/a", 0), true, staleANew, staleAOld)
 
 	// A broad success is authoritative: ownership shrinks to what it lists.
 	conn.mu.Lock()
@@ -124,8 +124,8 @@ func TestRemotePlatform_StaleFallbackHonoursFilters(t *testing.T) {
 	client.fail = false
 	client.sessions = client.sessions[:1]
 	client.mu.Unlock()
-	expect("broad after delete", list("", 0), false, "a-old")
-	if rp.Owns(ctx, "b-new") {
+	expect("broad after delete", list("", 0), false, staleAOld)
+	if rp.Owns(ctx, staleBNew) {
 		t.Error("Owns(b-new) = true after a broad listing dropped it")
 	}
 }
@@ -213,3 +213,12 @@ func TestRemotePlatform_SessionsCallerContextDoesNotMarkOffline(t *testing.T) {
 		})
 	}
 }
+
+// Ordered like the native names they replace: a-new < a-newer < a-old < b-new < b-old.
+const (
+	staleANew   = "ocm_00000000-0000-4000-8000-0000000000a1"
+	staleANewer = "ocm_00000000-0000-4000-8000-0000000000a2"
+	staleAOld   = "ocm_00000000-0000-4000-8000-0000000000a3"
+	staleBNew   = "ocm_00000000-0000-4000-8000-0000000000b1"
+	staleBOld   = "ocm_00000000-0000-4000-8000-0000000000b2"
+)

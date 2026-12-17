@@ -64,6 +64,7 @@ func TestInventoryRefreshCannotRestoreDisconnectedRemote(t *testing.T) {
 		started: make(chan struct{}), resume: make(chan struct{}),
 	}
 	server := grpc.NewServer()
+	enableOwnerSessions(t, srv.registry)
 	pb.RegisterOcmanServer(server, srv)
 	go func() { _ = server.Serve(ln) }()
 	t.Cleanup(server.Stop)

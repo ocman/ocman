@@ -19,7 +19,7 @@ func (*lifecycleOwner) Capabilities() platforms.Capabilities {
 	return platforms.Capabilities{BackgroundTaskLifecycle: true}
 }
 func (*lifecycleOwner) BackgroundTasks(_ context.Context, id string) (*platforms.BackgroundSnapshot, error) {
-	if id != "s" {
+	if id != testSessionID {
 		return nil, platforms.ErrNotFound
 	}
 	return &platforms.BackgroundSnapshot{Count: 1, Tasks: []db.BackgroundTask{{ID: "shell", Description: "watch", Lifecycle: "service"}}}, nil
@@ -36,6 +36,8 @@ func TestBackgroundLifecycleRoundTripsToOwner(t *testing.T) {
 	reg := platforms.NewRegistry()
 	reg.Register(p)
 	srv := NewServer(reg, localStubHost{}, "owner", "v-test")
+	enableOwnerSessions(t, srv.registry)
+	ownSessions(t, srv, "owner", "opencode", testSessionID)
 	ln, err := NewListener(ListenConfig{Addr: "127.0.0.1:0", Token: "tok", TrustedOverlay: true}, srv)
 	if err != nil {
 		t.Fatal(err)
@@ -48,11 +50,11 @@ func TestBackgroundLifecycleRoundTripsToOwner(t *testing.T) {
 	}
 	t.Cleanup(conn.Close)
 	rp := newRemotePlatform(conn, "opencode", func() string { return "Owner" })
-	snapshot, err := rp.BackgroundTasks(t.Context(), "s")
+	snapshot, err := rp.BackgroundTasks(t.Context(), testSessionID)
 	if err != nil || snapshot.Count != 1 || len(snapshot.Tasks) != 1 || snapshot.Tasks[0].Lifecycle != "service" {
 		t.Fatalf("snapshot=%+v err=%v", snapshot, err)
 	}
-	req := platforms.SetBackgroundLifecycleRequest{SessionID: "s", TaskID: "shell", Lifecycle: "task"}
+	req := platforms.SetBackgroundLifecycleRequest{SessionID: testSessionID, TaskID: "shell", Lifecycle: "task"}
 	if err := rp.SetBackgroundLifecycle(t.Context(), req); err != nil {
 		t.Fatal(err)
 	}

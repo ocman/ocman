@@ -11,7 +11,7 @@ import (
 )
 
 func canonicalRemotePlatform() *remotePlatform {
-	return newRemotePlatform(&RemoteConn{protocolVersion: canonicalSessionProtocol, remoteID: "owner"}, "opencode", func() string { return "owner" })
+	return newRemotePlatform(&RemoteConn{protocolVersion: int(ProtocolVersion), remoteID: "owner"}, "opencode", func() string { return "owner" })
 }
 
 func TestCanonicalRemoteResponsesRejectNativeRowsBeforeCachingOwnership(t *testing.T) {

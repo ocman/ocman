@@ -21,15 +21,16 @@ func TestPRToolRemoteFallbackCannotAuthorizeLocalMutation(t *testing.T) {
 		t.Run("cached="+cachedDirectory, func(t *testing.T) {
 			owner, hub := testServer(t), testServer(t)
 			var fail atomic.Bool
-			owner.registry.Register(&fakePlatform{PlatformID: "lookup", SessionsFn: func(context.Context, string, int64) ([]db.Session, error) {
+			owner.registry.Register(canonicalFake{&fakePlatform{PlatformID: "lookup", SessionsFn: func(context.Context, string, int64) ([]db.Session, error) {
 				if fail.Load() {
 					return nil, errors.New("inventory unavailable")
 				}
 				if cachedDirectory == "" {
 					return nil, nil
 				}
-				return []db.Session{{ID: "remote-session", Directory: cachedDirectory}}, nil
-			}})
+				return []db.Session{{ID: remoteSessionID, Directory: cachedDirectory}}, nil
+			}}})
+			enableRemoteOwner(t, owner.registry)
 			rpc := remote.NewServer(owner.registry, owner.router().Local(), "machine", "test")
 			listener, err := remote.NewListener(remote.ListenConfig{Addr: "127.0.0.1:0", Token: "token", TrustedOverlay: true}, rpc)
 			if err != nil {

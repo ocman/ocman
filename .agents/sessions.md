@@ -168,6 +168,15 @@ stored-message guesses.
   tickets must be captured before the source snapshot starts; unrelated receipts
   and older in-flight reads cannot satisfy them. Creation metadata is persisted
   before publication, and partial runtime bootstraps never authorize deletion.
+- Address every session by its Ocman ID. A native ID is only a reference
+  stored on the Ocman session in `sessioncatalog`; `LookupReference` rejects
+  it, and only legacy migration translates one (`ResolveLegacyReferences`).
+  Task tool parts name their subagent through `state.metadata.ocmanSessionId`,
+  projected by `owned` on stored reads and live part events; the browser never
+  extracts native child IDs from tool payloads. Native-to-Ocman bindings may
+  be cached; Ocman-to-native resolution must read the catalogue every time
+  (`owned` `liveNative`/`nativeID`), so a purged or rebound ID never reaches
+  a native session it no longer owns.
 - Keep native hierarchy separate from application worktree links. Retained
   sources remain readable without borrowing another physical source's native
   IDs for live status or execution. There is no native session-list cache;

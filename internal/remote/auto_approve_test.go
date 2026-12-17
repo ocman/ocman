@@ -16,10 +16,10 @@ import (
 
 func TestRemoteSessionAutoApproveRoundTrip(t *testing.T) {
 	reg := platforms.NewRegistry()
-	reg.Register(policyTestPlatform{&fakePlatform{id: "opencode", sessions: []db.Session{{ID: "s1"}}}})
+	reg.Register(policyTestPlatform{&fakePlatform{id: "opencode", sessions: []db.Session{{ID: testSessionID}}}})
 	stored := autoapprove.AutoApproveState{}
 	owner := NewServer(reg, nil, "owner", "test").UseAutoApprove(func(_ context.Context, adapter platforms.Platform, id string, enabled *bool) (autoapprove.AutoApproveState, error) {
-		if adapter.ID() != "opencode" || id != "s1" {
+		if adapter.ID() != "opencode" || id != testSessionID {
 			t.Errorf("owner scope: %s %s", adapter.ID(), id)
 		}
 		if enabled != nil {
@@ -27,6 +27,7 @@ func TestRemoteSessionAutoApproveRoundTrip(t *testing.T) {
 		}
 		return stored, nil
 	})
+	enableOwnerSessions(t, owner.registry)
 	ln, err := NewListener(ListenConfig{Addr: "127.0.0.1:0", Token: "token", TrustedOverlay: true}, owner)
 	if err != nil {
 		t.Fatal(err)
@@ -40,26 +41,26 @@ func TestRemoteSessionAutoApproveRoundTrip(t *testing.T) {
 	t.Cleanup(conn.Close)
 	adapter := newRemotePlatform(conn, "opencode", func() string { return "owner" })
 
-	if got, err := adapter.SessionAutoApprove(t.Context(), "s1", nil); err != nil || got.Overridden {
+	if got, err := adapter.SessionAutoApprove(t.Context(), testSessionID, nil); err != nil || got.Overridden {
 		t.Fatalf("initial read = %+v %v", got, err)
 	}
 	on := true
-	if got, err := adapter.SessionAutoApprove(t.Context(), "s1", &on); err != nil || !got.Enabled || !got.Overridden {
+	if got, err := adapter.SessionAutoApprove(t.Context(), testSessionID, &on); err != nil || !got.Enabled || !got.Overridden {
 		t.Fatalf("write = %+v %v", got, err)
 	}
 	off := false
-	if got, err := adapter.SessionAutoApprove(t.Context(), "s1", &off); err != nil || got.Enabled || !got.Overridden {
+	if got, err := adapter.SessionAutoApprove(t.Context(), testSessionID, &off); err != nil || got.Enabled || !got.Overridden {
 		t.Fatalf("disable = %+v %v", got, err)
 	}
 	conn.Close()
-	if _, err := adapter.SessionAutoApprove(t.Context(), "s1", &on); !errors.Is(err, platforms.ErrRemoteOffline) {
+	if _, err := adapter.SessionAutoApprove(t.Context(), testSessionID, &on); !errors.Is(err, platforms.ErrRemoteOffline) {
 		t.Fatalf("offline write = %v", err)
 	}
 }
 
 func TestRemoteSessionAutoApproveValidation(t *testing.T) {
 	reg := platforms.NewRegistry()
-	reg.Register(policyTestPlatform{&fakePlatform{id: "opencode", sessions: []db.Session{{ID: "s1"}}}})
+	reg.Register(policyTestPlatform{&fakePlatform{id: "opencode", sessions: []db.Session{{ID: testSessionID}}}})
 	reg.Register(&fakePlatform{id: "r-other:opencode"})
 	srv := NewServer(reg, nil, "owner", "test")
 	if _, err := srv.SessionAutoApprove(t.Context(), &pb.CallReq{}); status.Code(err) != codes.Unimplemented {
@@ -79,7 +80,7 @@ func TestRemoteSessionAutoApproveValidation(t *testing.T) {
 	if _, err := srv.SessionAutoApprove(t.Context(), &pb.CallReq{Platform: "opencode", Payload: payload}); status.Code(err) != codes.NotFound {
 		t.Fatalf("missing session = %v", err)
 	}
-	payload, _ = json.Marshal(autoApproveRequest{SessionID: "s1"})
+	payload, _ = json.Marshal(autoApproveRequest{SessionID: testSessionID})
 	if _, err := srv.SessionAutoApprove(t.Context(), &pb.CallReq{Platform: "unknown", Payload: payload}); status.Code(err) != codes.NotFound {
 		t.Fatalf("unknown platform = %v", err)
 	}

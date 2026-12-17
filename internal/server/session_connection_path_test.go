@@ -41,6 +41,12 @@ func TestCanonicalSessionPathPreservesNamedConnectionRouting(t *testing.T) {
 						w.WriteHeader(http.StatusNoContent)
 					}
 				})(w, r)
+				if reference == "native" {
+					if called || w.Code != http.StatusBadRequest {
+						t.Fatalf("native path addressed a session: %d %s", w.Code, w.Body.String())
+					}
+					continue
+				}
 				if scope == "cnx_missing" {
 					if called || w.Code == http.StatusNoContent {
 						t.Fatal("unknown explicit account fell back to another connection")

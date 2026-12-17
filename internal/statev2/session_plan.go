@@ -18,8 +18,8 @@ CREATE TABLE IF NOT EXISTS session_plan (
 
 // Replacements preserve presentation order. Tombstones prevent an older
 // update from resurrecting an already removed plan after reconnect.
-func (d *DB) RecordSessionPlan(ctx context.Context, instanceID, nativeID string, c sessionplan.Change) (bool, error) {
-	if nativeID == "" || c.Plan.ID == "" || c.ObservedAt <= 0 {
+func (d *DB) RecordSessionPlan(ctx context.Context, instanceID, sessionID string, c sessionplan.Change) (bool, error) {
+	if sessionID == "" || c.Plan.ID == "" || c.ObservedAt <= 0 {
 		return false, fmt.Errorf("invalid session plan change")
 	}
 	var body any
@@ -30,11 +30,11 @@ func (d *DB) RecordSessionPlan(ctx context.Context, instanceID, nativeID string,
 		}
 		body = string(data)
 	}
-	result, err := d.db.ExecContext(ctx, `INSERT INTO session_plan
- SELECT ?,?,?,?,?,? WHERE ? IS NOT NULL OR EXISTS (SELECT 1 FROM session_plan WHERE instance_id=? AND native_id=? AND plan_id=?)
- ON CONFLICT(instance_id,native_id,plan_id) DO UPDATE SET body=excluded.body, observed_at=excluded.observed_at
- WHERE excluded.observed_at>session_plan.observed_at`, instanceID, nativeID, c.Plan.ID, body, c.ObservedAt, c.ObservedAt,
-		body, instanceID, nativeID, c.Plan.ID)
+	result, err := d.db.ExecContext(ctx, `INSERT INTO session_plan_entry
+ SELECT ?,?,?,?,?,? WHERE ? IS NOT NULL OR EXISTS (SELECT 1 FROM session_plan_entry WHERE instance_id=? AND session_id=? AND plan_id=?)
+ ON CONFLICT(instance_id,session_id,plan_id) DO UPDATE SET body=excluded.body, observed_at=excluded.observed_at
+ WHERE excluded.observed_at>session_plan_entry.observed_at`, instanceID, sessionID, c.Plan.ID, body, c.ObservedAt, c.ObservedAt,
+		body, instanceID, sessionID, c.Plan.ID)
 	if err != nil {
 		return false, err
 	}
@@ -42,8 +42,8 @@ func (d *DB) RecordSessionPlan(ctx context.Context, instanceID, nativeID string,
 	return n != 0, err
 }
 
-func (d *DB) SessionPlans(ctx context.Context, instanceID, nativeID string) ([]sessionplan.Plan, error) {
-	rows, err := d.reader().QueryContext(ctx, `SELECT body FROM session_plan WHERE instance_id=? AND native_id=? AND body IS NOT NULL ORDER BY inserted_at,plan_id`, instanceID, nativeID)
+func (d *DB) SessionPlans(ctx context.Context, instanceID, sessionID string) ([]sessionplan.Plan, error) {
+	rows, err := d.reader().QueryContext(ctx, `SELECT body FROM session_plan_entry WHERE instance_id=? AND session_id=? AND body IS NOT NULL ORDER BY inserted_at,plan_id`, instanceID, sessionID)
 	if err != nil {
 		return nil, err
 	}

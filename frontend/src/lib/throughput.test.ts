@@ -39,7 +39,8 @@ it('includes completed subagent samples once and only for the current turn', () 
   const user: Message = { id: 'u', sessionId: 's', timeCreated: 500, data: { role: 'user' } };
   const parent = message('parent');
   const data: PartData = { ...tool(3000, 11000), tool: 'task' };
-  data.state!.output = { task_id: 'child' };
+  data.state!.output = { task_id: 'ses_child' };
+  data.state!.metadata = { ocmanSessionId: 'ocm_child' };
   const parts: Part[] = [
     { id: 'p1', sessionId: 's', messageId: 'parent', data },
     { id: 'p2', sessionId: 's', messageId: 'parent', data: JSON.stringify(data) },
@@ -47,7 +48,7 @@ it('includes completed subagent samples once and only for the current turn', () 
   ];
   const child = message('child-m', 4000, 7000, 600);
   const stale = message('old-child', 100, 400, 10000);
-  const tasks = { child: { messages: [stale, child], parts: [] }, old: { messages: [message('old')], parts: [] } };
+  const tasks = { ocm_child: { messages: [stale, child], parts: [] }, old: { messages: [message('old')], parts: [] } };
   expect(estimateThroughput([message('old-parent'), user, parent], parts, tasks)).toBe(160);
   // After the next prompt, old parent/task samples must not leak forward.
   expect(estimateThroughput([parent, user], parts, tasks)).toBeNull();

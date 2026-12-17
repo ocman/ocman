@@ -138,7 +138,7 @@ func TestSidebarBusyExpiresAndOldGenerationsCannotReviveIt(t *testing.T) {
 	if row := read(); row.Status != db.StatusLimited || row.ResetsAt != 1234 {
 		t.Fatalf("rate-limit observation lost: %+v", row)
 	}
-	if err := a.history.ReplaceSidebarObservations(t.Context(), a.observationScope(), a.sidebarGeneration, time.Now().Add(-time.Second).UnixMilli(), map[string]statev2.SidebarObservation{"native": {Status: "busy"}}); err != nil {
+	if err := a.history.ReplaceSidebarObservations(t.Context(), a.observationScope(), a.sidebarGeneration, time.Now().Add(-time.Second).UnixMilli(), map[string]statev2.SidebarObservation{id: {Status: "busy"}}); err != nil {
 		t.Fatal(err)
 	}
 	if row := read(); row.Status == db.StatusBusy || row.LiveConnection {
@@ -153,11 +153,33 @@ func TestSidebarBusyExpiresAndOldGenerationsCannotReviveIt(t *testing.T) {
 	}
 }
 
+// A live native session the catalogue has not bound yet is given an Ocman ID
+// and observed, instead of being skipped until inventory catches up.
+func TestSidebarObservesUnboundLiveSessionsUnderNewOcmanIDs(t *testing.T) {
+	a, p, _ := storedFixture(t)
+	a.native = &sidebarNative{nativePlatform: p, t: t, observations: map[string]platforms.LiveState{"newcomer": {Status: "busy"}}}
+	worker := &sidebarWorker{adapter: a}
+	if err := worker.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer worker.Close(t.Context())
+	if err := worker.snapshot(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	row, err := a.store.FindBinding(t.Context(), a.binding("newcomer"))
+	if err != nil || !sessioncatalog.IsID(row.ID) {
+		t.Fatalf("live native session not given an Ocman ID: %+v %v", row, err)
+	}
+	if observed, ok := worker.observations[row.ID]; !ok || observed.Status != "busy" {
+		t.Fatalf("live observation not stored under Ocman ID: %+v", worker.observations)
+	}
+}
+
 // The worker ticks every 500 ms, but an unchanged event cache must not become
 // a committed write per tick. A marker written out of band survives unchanged
 // ticks, so the worker did not rewrite the observations.
 func TestSidebarSnapshotSkipsUnchangedObservations(t *testing.T) {
-	a, p, _ := storedFixture(t)
+	a, p, id := storedFixture(t)
 	native := &sidebarNative{nativePlatform: p, t: t, observations: map[string]platforms.LiveState{"native": {Status: "busy"}}}
 	a.native = native
 	worker := &sidebarWorker{adapter: a}
@@ -176,7 +198,7 @@ func TestSidebarSnapshotSkipsUnchangedObservations(t *testing.T) {
 		}
 		return rows[0]
 	}
-	marker := map[string]statev2.SidebarObservation{"native": {Status: "limited", ResetsAt: 99}}
+	marker := map[string]statev2.SidebarObservation{id: {Status: "limited", ResetsAt: 99}}
 	if err := a.history.ReplaceSidebarObservations(t.Context(), a.observationScope(), a.sidebarGeneration, time.Now().Add(time.Minute).UnixMilli(), marker); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +219,7 @@ func TestSidebarSnapshotSkipsUnchangedObservations(t *testing.T) {
 	}
 
 	// A due lease is renewed without rewriting unchanged observations.
-	marker = map[string]statev2.SidebarObservation{"native": {Status: "busy", PendingQuestion: true, ResetsAt: 7}}
+	marker = map[string]statev2.SidebarObservation{id: {Status: "busy", PendingQuestion: true, ResetsAt: 7}}
 	if err := a.history.ReplaceSidebarObservations(t.Context(), a.observationScope(), a.sidebarGeneration, time.Now().Add(-time.Second).UnixMilli(), marker); err != nil {
 		t.Fatal(err)
 	}

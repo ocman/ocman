@@ -57,7 +57,7 @@ func (c *sidebarRPCClient) Sessions(_ context.Context, req *pb.SessionsReq, _ ..
 	if c.err != nil {
 		return nil, c.err
 	}
-	raw, _ := json.Marshal([]db.Session{{ID: "old-pinned", Directory: "/repo", TimeUpdated: 1, Pinned: true, Origin: "routine", OriginID: "r", Branch: "work"}})
+	raw, _ := json.Marshal([]db.Session{{ID: testSessionID, Directory: "/repo", TimeUpdated: 1, Pinned: true, Origin: "routine", OriginID: "r", Branch: "work"}})
 	return &pb.JsonResp{Payload: raw}, nil
 }
 

@@ -15,7 +15,7 @@ const liveObservationsCTE = `snapshots AS MATERIALIZED (
 ), connections AS (
  SELECT x.* FROM snapshots x JOIN runtime r ON r.owner=x.owner_id AND r.platform=x.platform AND r.source=x.source_key AND r.generation=x.generation WHERE x.expires_at>?
 ), observations AS MATERIALIZED (
- SELECT x.owner_id,x.platform,x.source_key,x.generation,json_extract(o.value,'$[0]') AS native_id,
+ SELECT x.owner_id,x.platform,x.source_key,x.generation,json_extract(o.value,'$[0]') AS session_id,
  json_extract(o.value,'$[1]') AS status,json_extract(o.value,'$[2]') AS resets_at,
  json_extract(o.value,'$[3]') AS pending_permission,json_extract(o.value,'$[4]') AS pending_question,
  json_extract(o.value,'$[5]') AS background_tasks,json_extract(o.value,'$[6]') AS background_services
@@ -51,10 +51,7 @@ func (r *Reader) liveQuery(query string, args []any) (string, []any) {
 	start := strings.Index(query, "connections AS (")
 	end := strings.Index(query, ", prompts(")
 	query = query[:start] + liveObservationsCTE + query[end:]
-	// JSON-derived rows do not carry column constraints. Expose the ready-row
-	// invariant so SQLite uses the catalogue's partial native binding index.
-	query = strings.ReplaceAll(query, "c.native_id=o.native_id", "c.native_id=o.native_id AND c.native_id<>''")
-	query = strings.ReplaceAll(query, "main.sidebar_observation bg", "observations bg")
+	query = strings.ReplaceAll(query, "main.sidebar_session_observation bg", "observations bg")
 	args = append(args[:2:2], append([]any{raw}, args[2:]...)...)
 	return query, args
 }

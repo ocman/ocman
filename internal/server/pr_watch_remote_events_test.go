@@ -17,12 +17,12 @@ import (
 func ownerWatchEventFixture(t *testing.T) (*Server, *Server, context.Context) {
 	t.Helper()
 	owner, hub := testServer(t), testServer(t)
-	owner.registry.Register(&fakePlatform{PlatformID: "fake", SessionFn: func(id string) (*platforms.SessionDetail, error) {
+	owner.registry.Register(canonicalFake{&fakePlatform{PlatformID: "fake", SessionFn: func(id string) (*platforms.SessionDetail, error) {
 		return &platforms.SessionDetail{Session: &db.Session{ID: id}}, nil
-	}})
-	link := prworkflow.Link{Platform: "fake", SessionID: "s1", RemoteID: "local", Watching: true, Number: 42, Remote: forge.Remote{Host: "github.com", Repo: "team/repo"}}
+	}}})
+	link := prworkflow.Link{Platform: "fake", SessionID: remoteSessionID, RemoteID: "local", Watching: true, Number: 42, Remote: forge.Remote{Host: "github.com", Repo: "team/repo"}}
 	payload, _ := json.Marshal(link)
-	if _, err := owner.stateDB.SQL().ExecContext(t.Context(), `INSERT INTO session_pull_request VALUES(?,?,?,?,?,?)`, "fake", "s1", "github.com", "team/repo", 42, string(payload)); err != nil {
+	if _, err := owner.stateDB.SQL().ExecContext(t.Context(), `INSERT INTO session_pull_request VALUES(?,?,?,?,?,?)`, "fake", remoteSessionID, "github.com", "team/repo", 42, string(payload)); err != nil {
 		t.Fatal(err)
 	}
 	return owner, hub, connectPROwner(t, owner, hub, "r-machine:fake", func(req platforms.PullRequestRequest) bool {
@@ -36,13 +36,14 @@ func ownerWatchEventFixture(t *testing.T) (*Server, *Server, context.Context) {
 // the hub registers published. allow filters the PR operations owner serves.
 func connectPROwner(t *testing.T, owner, hub *Server, published platforms.ID, allow func(platforms.PullRequestRequest) bool) context.Context {
 	t.Helper()
-	rpc := remote.NewServer(owner.registry, owner.router().Local(), "machine", "test").UseSessionChanges(owner.StreamRemoteSessionChanges)
+	rpc := remote.NewServer(owner.registry, owner.router().Local(), "machine", "test").UseSessions(owner.SessionService()).UseSessionChanges(owner.StreamRemoteSessionChanges)
 	rpc.UsePullRequests(func(ctx context.Context, platform string, req platforms.PullRequestRequest) platforms.PullRequestResponse {
 		if !allow(req) {
 			return platforms.PullRequestResponse{Status: http.StatusBadRequest}
 		}
 		return owner.RemotePullRequestOperation(ctx, platform, req)
 	})
+	enableRemoteOwner(t, owner.registry)
 	listener, err := remote.NewListener(remote.ListenConfig{Addr: "127.0.0.1:0", Token: "token", TrustedOverlay: true}, rpc)
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +75,7 @@ func assertOwnerWatchHubEvent(t *testing.T, ctx context.Context, sub *broadcastS
 	select {
 	case ev := <-sub.ch:
 		var change map[string]any
-		if err := json.Unmarshal(ev.data, &change); err != nil || ev.event != "ocman.session.changed" || change["platform"] != "r-machine:fake" || change["sessionID"] != "s1" {
+		if err := json.Unmarshal(ev.data, &change); err != nil || ev.event != "ocman.session.changed" || change["platform"] != "r-machine:fake" || change["sessionID"] != remoteSessionID {
 			t.Fatalf("unexpected hub event: %+v %v", ev, err)
 		}
 	case <-ctx.Done():
