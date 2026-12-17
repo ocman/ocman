@@ -263,7 +263,15 @@ function PerfDevHandle() {
 // EventSource itself is opened by useGlobalEvents() mounted at the root.
 const sessionsEventRefresh = queryEventRefresh(queryClient, ['sessions']);
 const compactSessionRefresh = createCompactSessionRefresh(queryClient);
-onSessionChanged((_sessionId, session, patch) => {
+onSessionChanged((sessionId, session, patch, platform) => {
+  // Archive changes received off-detail must reach the warm cache, even when
+  // the hidden sidebar is not listening. Leave navigation to the open detail.
+  const archived = patch?.archived;
+  if (platform && archived !== undefined) {
+    useApiStore.getState().updateCachedSession(sessionId, cached => cached.session.platform === platform
+      ? { ...cached, session: { ...cached.session, archived, snoozedUntil: archived ? patch?.snoozedUntil ?? cached.session.snoozedUntil : 0 } }
+      : cached);
+  }
   if (isCompactSessionSnapshot(session, patch)) { compactSessionRefresh(session); return; }
   // Insert the provisional row first so a freshly-created session shows
   // up instantly, then invalidate so the authoritative list overwrites

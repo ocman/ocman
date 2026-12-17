@@ -25,7 +25,7 @@
  *  - Busy (409) response shows a "try again" message in the thread
  */
 
-import { test, expect, MOCK_SESSION, mockStream, oceMessage, mockSessionWithLiveConnection } from './fixtures';
+import { test, expect, MOCK_SESSION, MOCK_SESSION_2, mockStream, oceMessage, mockSessionWithLiveConnection } from './fixtures';
 
 const SESSION_URL = `/session/${MOCK_SESSION.id}`;
 
@@ -112,6 +112,134 @@ test('typing and pressing Enter sends POST /api/session/:id/message', async ({ m
 
   const body = JSON.parse(request.postData() ?? '{}');
   expect(body.message).toBe('Hello, world!');
+});
+
+test('sending a prompt from an archived session stays in that conversation', async ({ mockedPage: page }) => {
+  const session = { ...mockSessionWithLiveConnection(), archived: true };
+  await page.route(/\/api\/sessions\?/, route => {
+    if (new URL(route.request().url()).searchParams.get('view') === 'running-count') return route.fallback();
+    return route.fulfill({ json: [MOCK_SESSION_2, session] });
+  });
+  await page.route(new RegExp(`/api/session/${session.id}(\\?|$)`), route =>
+    route.fulfill({ json: { session, messages: [], parts: [], defaultAgent: 'build', defaultModel: '' } }),
+  );
+  const messageURL = /\/api\/session\/[^/]+\/message(?:\?|$)/;
+  await page.route(messageURL, route => route.fulfill({ status: 204 }));
+
+  await page.goto(SESSION_URL);
+  const input = page.getByRole('textbox');
+  await input.fill('Archived session reproduction prompt');
+  const sent = page.waitForResponse(response => response.request().method() === 'POST' && messageURL.test(response.url()), { timeout: 5000 });
+  await input.press('Enter');
+  const response = await sent;
+  expect(new URL(response.url()).pathname).toBe(`/api/session/${session.id}/message`);
+  expect(response.request().postDataJSON()).toMatchObject({ message: 'Archived session reproduction prompt' });
+  await expect(input).toHaveValue('');
+  await expect(page).toHaveURL(SESSION_URL);
+});
+
+for (const entry of ['matching', 'stale', 'restored', 're-archived off-detail'] as const) test(`archive navigation handles ${entry} Background composer detail`, async ({ mockedPage: page }) => {
+  await page.addInitScript(() => {
+    class Source extends EventSource {
+      constructor(url: string) {
+        super(url);
+        if (url !== '/api/events') return;
+        window.addEventListener('test-session-change', event => {
+          this.dispatchEvent(new MessageEvent('ocman.session.changed', { data: JSON.stringify((event as CustomEvent).detail) }));
+        });
+      }
+    }
+    Object.assign(window, { EventSource: Source });
+  });
+  let session = { ...mockSessionWithLiveConnection(), archived: entry !== 'stale', status: 'busy' };
+  const other = { ...MOCK_SESSION_2, status: 'busy' };
+  await page.route(/\/api\/sessions\?/, route => {
+    if (new URL(route.request().url()).searchParams.get('view') === 'running-count') return route.fallback();
+    return route.fulfill({ json: [other, session] });
+  });
+  let releaseDetail!: () => void;
+  const detailGate = new Promise<void>(resolve => { releaseDetail = resolve; });
+  let blockDetail = false;
+  await page.route(new RegExp(`/api/session/${session.id}(\\?|$)`), async route => {
+    if (blockDetail) await detailGate;
+    await route.fulfill({ json: { session, messages: [], parts: [], defaultAgent: 'build', defaultModel: '' } });
+  });
+  const publish = (row: typeof session, revision: number, hidden = false) => page.evaluate(({ row, revision, hidden }) => {
+    if (hidden) Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    try {
+      window.dispatchEvent(new CustomEvent('test-session-change', { detail: {
+        sessionID: row.id, platform: row.platform, revision, session: row, patch: row,
+      } }));
+    } finally {
+      if (hidden) Reflect.deleteProperty(document, 'hidden');
+    }
+  }, { row, revision, hidden });
+
+  if (entry !== 'matching') {
+    await page.goto(SESSION_URL);
+    await expect(page.getByRole('textbox')).toBeEnabled({ timeout: 20_000 });
+    await page.getByText(other.title, { exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/session/${other.id}(?:\\?|$)`));
+    await expect(page.getByRole('heading', { name: other.title })).toBeVisible();
+    session = { ...session, archived: entry === 'stale' };
+    blockDetail = true;
+    if (entry === 'stale') {
+      // The list learned about the archive from a read, not a live event.
+      const refreshed = page.waitForResponse(response => new URL(response.url()).searchParams.get('view') === 'sidebar');
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await refreshed;
+    } else {
+      await publish(session, 1);
+      if (entry === 're-archived off-detail') {
+        await expect(page.getByRole('button', { name: /^Background/ })).toHaveCount(0);
+        await publish({ ...session, archived: true }, 2, true);
+      }
+    }
+  } else {
+    await page.goto(`/session/${other.id}`);
+  }
+  try {
+    if (entry === 'restored' || entry === 're-archived off-detail') {
+      await expect(page.getByRole('button', { name: /^Background/ })).toHaveCount(0);
+      await page.getByText(session.title, { exact: true }).click();
+    } else {
+      await page.getByRole('button', { name: /^Background/ }).click({ timeout: 20_000 });
+      await page.getByRole('region', { name: /^Background/ }).getByText(session.title, { exact: true }).click();
+    }
+    await expect(page).toHaveURL(new RegExp(`/session/${session.id}(?:\\?|$)`));
+    const backgroundURL = page.url();
+    const input = page.getByRole('textbox');
+    await expect(input).toBeEnabled();
+    await input.focus();
+    await input.pressSequentially('Still typing');
+    await expect(input).toHaveValue('Still typing');
+    if (entry === 'restored') {
+      await publish({ ...session, archived: true }, 2);
+      await expect(page).toHaveURL(new RegExp(`/session/${other.id}(?:\\?|$)`));
+      return;
+    }
+    if (entry === 'stale' || entry === 're-archived off-detail') {
+      await publish({ ...session, archived: true, title: 'Updated background session' }, 3);
+      await expect(page.getByText('Updated background session', { exact: true })).toBeVisible();
+      await expect(page).toHaveURL(backgroundURL);
+      await expect(input).toHaveValue('Still typing');
+      await expect(input).toBeFocused();
+      return;
+    }
+    for (const [index, patch] of [
+      { title: 'Other session finished', status: 'done' },
+      { title: 'Other session needs input', status: 'waiting', pendingPermission: true },
+    ].entries()) {
+      const row = { ...other, ...patch };
+      await publish(row, index + 3);
+      await expect(page.getByText(row.title, { exact: true })).toBeVisible();
+      await expect(page).toHaveURL(backgroundURL);
+      await expect(input).toHaveValue('Still typing');
+      await expect(input).toBeFocused();
+    }
+  } finally {
+    releaseDetail();
+  }
 });
 
 test('the composer keeps focus after sending with Enter', async ({ mockedPage: page }) => {
@@ -390,4 +518,3 @@ test('failed-send Retry replays the original prompt', async ({ mockedPage: page 
 // ---------------------------------------------------------------------------
 // Queued follow-up messages (#58): layout of the list above the composer
 // ---------------------------------------------------------------------------
-

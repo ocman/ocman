@@ -15,6 +15,7 @@ import { getSidebarSessions, patchSessionLists } from '../../lib/sessionsCache';
 export interface UseSessionSeenOptions {
   session: SessionMetadata | null;
   patchSession: (patch: Partial<SessionMetadata>) => void;
+  detailReady?: boolean;
 }
 
 /**
@@ -22,7 +23,7 @@ export interface UseSessionSeenOptions {
  * local copies), record it as recently opened, and publish the header
  * info + document title.
  */
-export function useSessionSeen({ session, patchSession }: UseSessionSeenOptions): void {
+export function useSessionSeen({ session, patchSession, detailReady = true }: UseSessionSeenOptions): void {
   const navigate = useNavigate();
   const [visible, setVisible] = useState(() => !document.hidden);
   useEffect(() => {
@@ -41,10 +42,27 @@ export function useSessionSeen({ session, patchSession }: UseSessionSeenOptions)
   const sessionSeenUpdated = session?.timeUpdated || 0;
   const sessionSeenInterrupted = session?.status === 'interrupted';
   const lastMarked = useRef(0);
-  const knownArchived = useRef(false);
+  const knownArchive = useRef({ archived: false, snoozedUntil: 0 });
+  const liveArchiveOnEntry = useRef(false);
   useEffect(() => {
-    knownArchived.current = !!session?.archived;
-  }, [sessionSeenId, sessionSeenPlatform, session?.archived]);
+    liveArchiveOnEntry.current = false;
+  }, [sessionSeenId, sessionSeenPlatform]);
+  useEffect(() => {
+    if (liveArchiveOnEntry.current) {
+      // The first detail response can predate an archive update already seen.
+      if (detailReady) liveArchiveOnEntry.current = false;
+      return;
+    }
+    // An archived sidebar row can fill in a stale detail on entry. An active
+    // sidebar row cannot rule out an archive the cached detail already knows.
+    const row = detailReady ? undefined : getSidebarSessions().find(row => row.id === sessionSeenId && row.platform === sessionSeenPlatform && row.archived);
+    knownArchive.current = {
+      archived: row?.archived ?? !!session?.archived,
+      snoozedUntil: (row ? row.snoozedUntil : session?.snoozedUntil) ?? 0,
+    };
+  }, [sessionSeenId, sessionSeenPlatform, session?.archived, session?.snoozedUntil, detailReady]);
+  const detailReadyRef = useRef(detailReady);
+  useEffect(() => { detailReadyRef.current = detailReady; }, [detailReady]);
   const pendingMark = useRef<(() => void) | null>(null);
   const closeArchivedSession = useCallback((snoozedUntil?: number) => {
     if (!sessionSeenId || !sessionSeenPlatform) return;
@@ -52,7 +70,6 @@ export function useSessionSeen({ session, patchSession }: UseSessionSeenOptions)
     const candidates = sidebarNavigableSessions(getSidebarSessions()).filter((row) => !row.archived || row.id === sessionSeenId);
     const next = pickNextSessionAfterArchive(candidates, sessionSeenId);
     const patch = { archived: true, ...(snoozedUntil ? { snoozedUntil } : {}) };
-    knownArchived.current = true;
     patchSession(patch);
     patchSessionLists(sessionSeenId, patch, sessionSeenPlatform);
     store.updateCachedSession(sessionSeenId, (cached) => ({ ...cached, session: { ...cached.session, ...patch } }));
@@ -123,9 +140,9 @@ export function useSessionSeen({ session, patchSession }: UseSessionSeenOptions)
         peekSession(sessionSeenId, controller.signal, sessionSeenPlatform)
           .then(({ session: row }) => {
             if (requested !== revision) return;
-            if (row.archived && !row.snoozedUntil && !knownArchived.current) closeArchivedSession();
+            if (row.archived && !row.snoozedUntil && !knownArchive.current.archived) closeArchivedSession();
             else if (row.title) patchSession({ title: row.title });
-            knownArchived.current = !!row.archived;
+            knownArchive.current = { archived: !!row.archived, snoozedUntil: row.snoozedUntil ?? 0 };
           })
           .catch((err) => { if (!controller.signal.aborted) remoteLog.error('Failed to refresh session metadata', err); });
       }, 250);
@@ -136,9 +153,13 @@ export function useSessionSeen({ session, patchSession }: UseSessionSeenOptions)
       if (platform && patch?.status) patchSession({ status: patch.status, resetsAt: patch.resetsAt ?? 0 });
       if (patch?.archived !== undefined) {
         revision++;
-        if (patch.archived && !knownArchived.current) closeArchivedSession(patch.snoozedUntil);
-        else patchSession({ archived: patch.archived, ...(patch.snoozedUntil !== undefined ? { snoozedUntil: patch.snoozedUntil } : {}) });
-        knownArchived.current = patch.archived;
+        const previous = knownArchive.current;
+        const snoozedUntil = patch.archived ? patch.snoozedUntil ?? previous.snoozedUntil : 0;
+        knownArchive.current = { archived: patch.archived, snoozedUntil };
+        if (!detailReadyRef.current) liveArchiveOnEntry.current = true;
+        if (patch.archived && (!previous.archived || (snoozedUntil > 0 && snoozedUntil !== previous.snoozedUntil))) {
+          closeArchivedSession(snoozedUntil);
+        } else patchSession({ archived: patch.archived, ...(patch.snoozedUntil !== undefined ? { snoozedUntil: patch.snoozedUntil } : {}) });
         return;
       }
       if (patch?.title) {

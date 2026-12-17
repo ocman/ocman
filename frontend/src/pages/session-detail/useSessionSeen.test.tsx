@@ -190,6 +190,70 @@ describe('useSessionSeen', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('uses the owner-qualified sidebar archive on entry, but still closes after a later archive', () => {
+    const archived = { ...session, archived: true } as Session;
+    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [archived]);
+    const patchSession = vi.fn();
+    renderHook(() => useSessionSeen({ session: { ...session, archived: false }, patchSession, detailReady: false }), { wrapper });
+    const publish = (archived: boolean) => act(() => {
+      for (const cb of changedListeners) cb(session.id, undefined, { archived }, session.platform);
+    });
+    publish(true);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(patchSession).toHaveBeenLastCalledWith({ archived: true });
+    publish(false);
+    publish(true);
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/session/new', { replace: true });
+  });
+
+  it('lets authoritative active detail replace a stale archived sidebar hint', () => {
+    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [{ ...session, archived: true }]);
+    const active = { ...session, archived: false };
+    const patchSession = vi.fn();
+    const { rerender } = renderHook(({ detailReady }) => useSessionSeen({ session: active, patchSession, detailReady }), {
+      wrapper, initialProps: { detailReady: false },
+    });
+    rerender({ detailReady: true });
+    act(() => { for (const cb of changedListeners) cb(session.id, undefined, { archived: true }, session.platform); });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/session/new', { replace: true });
+  });
+
+  it.each([0, 9999999999999])('keeps the cached archive when the sidebar is stale and active (snooze %i)', snoozedUntil => {
+    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [{ ...session, archived: false }]);
+    const patchSession = vi.fn();
+    const patch = { archived: true, snoozedUntil };
+    renderHook(() => useSessionSeen({ session: { ...session, ...patch }, patchSession, detailReady: false }), { wrapper });
+    act(() => { for (const cb of changedListeners) cb(session.id, undefined, patch, session.platform); });
+    expect(navigate).not.toHaveBeenCalled();
+    expect(patchSession).toHaveBeenLastCalledWith(patch);
+  });
+
+  it('closes on a new snooze even when the sidebar already knows the session is archived', () => {
+    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [{ ...session, archived: true, snoozedUntil: 0 }]);
+    const patchSession = vi.fn();
+    renderHook(() => useSessionSeen({ session: { ...session, archived: false }, patchSession, detailReady: false }), { wrapper });
+    const patch = { archived: true, snoozedUntil: Date.now() + 60_000 };
+    act(() => { for (const cb of changedListeners) cb(session.id, undefined, patch, session.platform); });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/session/new', { replace: true });
+    expect(patchSession).toHaveBeenLastCalledWith(patch);
+  });
+
+  it('does not let the first detail read rewind a live archive confirmation', () => {
+    queryClient.setQueryData(SIDEBAR_SESSIONS_KEY, [{ ...session, archived: true }]);
+    const active = { ...session, archived: false };
+    const patchSession = vi.fn();
+    const { rerender } = renderHook(({ detailReady }) => useSessionSeen({ session: active, patchSession, detailReady }), {
+      wrapper, initialProps: { detailReady: false },
+    });
+    const confirmArchive = () => act(() => {
+      for (const cb of changedListeners) cb(session.id, undefined, { archived: true }, session.platform);
+    });
+    confirmArchive();
+    rerender({ detailReady: true });
+    confirmArchive();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it.each(['opencode', 'r-box:opencode'])('selects the next conversation after snoozing on %s', (platform) => {
     cacheMock.spy = false;
     const patchSession = vi.fn();

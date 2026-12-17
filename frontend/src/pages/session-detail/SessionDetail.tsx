@@ -319,7 +319,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
 
   // Subagent tracking — inline sub-session output for task tools.
   const { taskLiveOutput } = useSubagentTracking(parts, id);
-  useSessionSeen({ session, patchSession });
+  useSessionSeen({ session, patchSession, detailReady: view.historyReady });
 
   // Sidebar state, archive/pin handlers and archived toggle.
   const openProjectSessionPalette = useUiStore((state) => state.openProjectSessionPalette);
