@@ -67,6 +67,9 @@ Changes queue a session follow-up through the shared delivery queue:
 - New or edited comments and review feedback, excluding the current forge user.
 - Newly reported merge conflicts.
 
+An active watch still delivers follow-ups to archived sessions. To stop
+follow-ups, turn off the watch.
+
 Quiet PRs with settled checks and known mergeability slow down to roughly five
 to six minutes after 30 minutes without a metadata update. Feedback is reread
 when the head or metadata changes, and on the first poll after ten minutes to

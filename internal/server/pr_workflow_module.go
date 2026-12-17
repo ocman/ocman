@@ -178,14 +178,7 @@ func (s *Server) prOwner(_ context.Context, t prworkflow.Target) (hostsvc.Host, 
 func (s *Server) prWatchReady(ctx context.Context, t prworkflow.Target) bool {
 	execution := t.SessionID
 	if s.stateDB != nil {
-		key, err := s.stateKeyFor(ctx, t.Platform, t.SessionID)
-		if err != nil {
-			return false
-		}
-		archived, err := s.stateDB.IsSessionArchived(ctx, key.Platform, key.SessionID)
-		if err != nil || archived {
-			return false
-		}
+		// Archiving a session does not stop its opt-in PR watch.
 		// A conversation is ready when its active execution is.
 		a, err := s.handoffModule().Active(ctx, t.SessionID)
 		if err != nil {

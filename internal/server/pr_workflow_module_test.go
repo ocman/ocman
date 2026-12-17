@@ -110,7 +110,11 @@ func TestPRWatchAdmission(t *testing.T) {
 	if err := s.stateDB.ArchiveSession(t.Context(), "fake", "s1", 0); err != nil {
 		t.Fatal(err)
 	}
+	if !s.prWatchReady(t.Context(), target) {
+		t.Fatal("archived waiting session did not admit its PR watch notice")
+	}
+	life.Status = db.StatusBusy
 	if s.prWatchReady(t.Context(), target) {
-		t.Fatal("archived session admitted")
+		t.Fatal("archived busy session admitted a PR watch notice")
 	}
 }
