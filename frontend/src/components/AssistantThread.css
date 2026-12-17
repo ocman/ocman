@@ -115,6 +115,12 @@
   line-height: 1.5;
 }
 
+.oc-handoff-message {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .oc-handoff-details {
   overflow-wrap: anywhere;
 }

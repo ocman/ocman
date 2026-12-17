@@ -22,14 +22,15 @@ function thread(threadKey: string, messageTop?: number) {
   const viewport = document.createElement('div');
   Object.defineProperties(viewport, { clientHeight: { value: 500 }, scrollHeight: { value: 2000 } });
   vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue({ top: 20, bottom: 520 } as DOMRect);
-  const addMessage = (top: number, current = true) => {
+  const addMessage = (top: number, current = true, height = 80) => {
     const row = document.createElement('div');
     row.dataset.messageId = 'reading';
-    const rect = () => ({ top: top - viewport.scrollTop, bottom: top - viewport.scrollTop + 80, height: 80 }) as DOMRect;
+    const rect = () => ({ top: top - viewport.scrollTop, bottom: top - viewport.scrollTop + height, height }) as DOMRect;
     vi.spyOn(row, 'getBoundingClientRect').mockImplementation(rect);
     vi.spyOn(row, 'getClientRects').mockImplementation(() => [rect()] as unknown as DOMRectList);
     viewport.append(row);
     if (current) markWindow();
+    return row;
   };
   const markWindow = () => {
     const marker = document.createElement('span');
@@ -78,6 +79,23 @@ it('leaves the reader at the tail only after the history search is exhausted', a
   expect(h.seek).toHaveBeenCalledOnce();
   expect(h.viewport.scrollTop).toBe(2000);
   expect(h.result.current.restoring).toBe(false);
+});
+
+it.each([{ open: false, scrollTop: 320 }, { open: true, scrollTop: 540 }])('restores a position inside handoff history when open=$open', ({ open, scrollTop }) => {
+  const key = `expanded-handoff-${open}`;
+  const original = thread(key);
+  const row = original.addMessage(180, true, 700);
+  row.innerHTML = '<details class="oc-handoff-details" open><summary>Earlier conversation</summary><div>History</div></details>';
+  vi.spyOn(row.querySelector('div')!, 'getBoundingClientRect').mockReturnValue({ top: -170, bottom: 450 } as DOMRect);
+  original.viewport.scrollTop = 380;
+  act(() => original.viewport.dispatchEvent(new Event('scroll')));
+  original.unmount();
+
+  const reopened = thread(key);
+  reopened.addMessage(340, true, open ? 700 : 80).innerHTML = `<details class="oc-handoff-details"${open ? ' open' : ''}><summary>Earlier conversation</summary><div>History</div></details>`;
+  paint();
+  expect(reopened.viewport.scrollTop).toBe(scrollTop);
+  expect(reopened.result.current.restoring).toBe(false);
 });
 
 it('keeps the anchor after a failed history request and retries it on demand', async () => {

@@ -593,7 +593,12 @@ describe('AssistantThread platform switch brief', () => {
     expect(toggle.closest('details')).not.toHaveAttribute('open');
     expect(notice).toContainElement(toggle);
     expect(toggle.closest('.oc-msg-user')).toBeNull();
-    expect(container.querySelector('.oc-msg-user')).toHaveTextContent('what else should we check?');
+    const request = screen.getByText('what else should we check?');
+    expect(container.querySelector('.oc-msg-user')).toContainElement(request);
+    const anchor = notice.closest('[data-message-id]');
+    expect(anchor).toHaveAttribute('data-message-id', message.id);
+    expect(request.closest('[data-message-id]')).toBe(anchor);
+    expect(container.querySelectorAll(`[data-message-id="${message.id}"]`)).toHaveLength(1);
     expect(container.querySelector('.oc-msg-user')).not.toHaveTextContent('Context from earlier conversation');
     expect(container.textContent).not.toContain('Ocman conversation history');
     expect(screen.getByText(/Fixed it\./)).not.toBeVisible();

@@ -199,14 +199,10 @@ const UserMessage: FC = () => {
   const onlyTools = systemNotification && content.every((p) => p.type === 'text' &&
     (parseV2Notification(p.text)?.kind === 'shell' || parseSkillInstructions(p.text)?.rest === ''));
 
-  return (
-    <>
-      {!!displayedTimeline && <TimelineMarker timestamp={displayedTimeline} />}
-      {modelChangedTo && <ModelChangeDivider model={modelChangedTo} />}
-      {history !== undefined && <HandoffBrief history={history} messageId={hasContent || failed ? undefined : id} />}
-    {(hasContent || failed) && <MessagePrimitive.Root
+  const body = (hasContent || failed) && (
+    <MessagePrimitive.Root
       className={`oc-msg ${systemNotification ? 'oc-msg-system' : 'oc-msg-user'}${onlyTools ? ' oc-msg-tools' : ''}${localCommand && !failed ? ' oc-msg-local-command' : ''}${failed ? ' oc-msg-failed' : ''}`}
-      data-message-id={id}
+      data-message-id={history === undefined ? id : undefined}
       style={systemNotification ? undefined : borderStyle}
     >
       {!systemNotification && <MessageBookmarkButton messageId={id} />}
@@ -238,8 +234,14 @@ const UserMessage: FC = () => {
           </span>
         </div>
       )}
-    </MessagePrimitive.Root>}
-    {launch?.messageId === id && launch.setup}
+    </MessagePrimitive.Root>
+  );
+  return (
+    <>
+      {!!displayedTimeline && <TimelineMarker timestamp={displayedTimeline} />}
+      {modelChangedTo && <ModelChangeDivider model={modelChangedTo} />}
+      {history === undefined ? body : <div className="oc-handoff-message" data-message-id={id}><HandoffBrief history={history} />{body}</div>}
+      {launch?.messageId === id && launch.setup}
     </>
   );
 };
