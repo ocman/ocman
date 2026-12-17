@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import type { SessionModelEntry } from '../../lib/api';
+import { isMacPlatform } from '../../lib/shortcuts';
 import { ModelLabel } from '../ModelLogo';
 import { PlatformLogo } from '../PlatformBadge';
 import { Button } from '../Control';
@@ -91,6 +92,7 @@ export function ModelPicker({
   const footer = (active: ModelEntry | undefined) => {
     const options = effortOptions(active?.value);
     if (!active) return null;
+    const canFavorite = onToggleFavorite && active.provider;
     return (
       <div className="oc-model-picker-effort">
         <div className="oc-model-picker-actions">
@@ -104,6 +106,7 @@ export function ModelPicker({
           <div className="oc-model-picker-effort-hint">
             <span><kbd aria-label="Up and Down arrow keys">↑/↓</kbd> Browse</span>
             <span><kbd>Enter</kbd> {`to use ${active.modelName}`}</span>
+            {(canFavorite || options.length > 0) && isMacPlatform() && <span>Safari: Option+Tab if Tab skips controls</span>}
           </div>
         </div>
         {options.length > 0 && <EffortSlider options={options} value={levelFor(active.value)} onChange={(level) => setPending({ model: active.value, level })}

@@ -34,6 +34,16 @@ describe('ModelPicker effort', () => {
 
   const level = (name: string) => screen.getByRole('radio', { name });
 
+  it('shows the Safari keyboard fallback on Mac', () => {
+    const platform = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    try {
+      setup();
+      expect(screen.getByText('Safari: Option+Tab if Tab skips controls')).toBeVisible();
+    } finally {
+      platform.mockRestore();
+    }
+  });
+
   it('orders shuffled effort levels lightest first and steps through that same order', async () => {
     const user = userEvent.setup();
     const onLevel = vi.fn();

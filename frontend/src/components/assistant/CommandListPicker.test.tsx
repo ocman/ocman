@@ -39,6 +39,18 @@ describe('CommandListPicker', () => {
   }
 
   describe('searchable (default)', () => {
+    it('only steps back on unmodified Backspace in an empty search', async () => {
+      const onBack = vi.fn();
+      const user = userEvent.setup();
+      renderPicker({ onBack });
+      await user.keyboard('{Alt>}{Backspace}{/Alt}{Control>}{Backspace}{/Control}{Meta>}{Backspace}{/Meta}{Shift>}{Backspace}{/Shift}');
+      expect(onBack).not.toHaveBeenCalled();
+      await user.keyboard('a{Backspace}');
+      expect(onBack).not.toHaveBeenCalled();
+      await user.keyboard('{Backspace}');
+      expect(onBack).toHaveBeenCalledOnce();
+    });
+
     it('keeps Shift+Enter as a way to accept the highlighted result', async () => {
       const { onSelect, onClose } = renderPicker();
       await userEvent.setup().keyboard('{Shift>}{Enter}{/Shift}');

@@ -253,7 +253,7 @@ export function CommandListPicker<T extends PickerEntryBase>({
         onSelect(activeEntry.value);
         onClose();
       }
-    } else if (e.key === 'Backspace' && !query && onBack) {
+    } else if (e.key === 'Backspace' && !query && onBack && !(e.altKey || e.ctrlKey || e.metaKey || e.shiftKey)) {
       e.preventDefault();
       onBack();
     }
