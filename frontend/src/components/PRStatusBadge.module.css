@@ -19,11 +19,12 @@
 :is(.badge, .inline)[data-pr-tone="pending"] { color: var(--yellow); }
 :is(.badge, .inline)[data-pr-tone="failure"] { color: var(--gh-red); }
 
-:is(.badge, .inline):has(> .label) {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35em;
-}
+/* Labelled badges sit on the text baseline: the icon font's own
+   vertical-align only works for inline boxes, not grid or flex items. */
+.badge:has(> .label) { display: inline; }
+.badge:has(> .label) .glyph { display: inline-block; margin-inline-end: 0.35em; }
+.badge:has(> .label) .glyph > i { display: inline; }
+.badge:has(> .label) .glyph > i::before { display: inline-block; vertical-align: -0.125em; }
 
 .checkLabel { color: var(--subtext0); }
 
