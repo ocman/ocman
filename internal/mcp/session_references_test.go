@@ -25,12 +25,12 @@ func TestSessionReferenceMiddlewareStoresOnlyOcmanIDs(t *testing.T) {
 	const own = "ocm_00000000-0000-4000-8000-000000000001"
 	const other = "ocm_00000000-0000-4000-8000-000000000002"
 	resolved := 0
-	resolve := func(_ context.Context, kind, native string) (string, string, error) {
+	resolve := func(_ context.Context, kind, native string) (string, error) {
 		resolved++
 		if kind != "opencode" || native != "ses_caller" {
-			return "", "", errors.New("unknown caller")
+			return "", errors.New("unknown caller")
 		}
-		return own, "cnx_work", nil
+		return own, nil
 	}
 	var seen map[string]any
 	handler := SessionReferenceMiddleware(resolve)(func(_ context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
@@ -48,8 +48,17 @@ func TestSessionReferenceMiddlewareStoresOnlyOcmanIDs(t *testing.T) {
 	}
 
 	args := map[string]any{"session_id": "ses_caller", "parent_session_id": "ses_caller"}
-	if call(args, "ses_caller").IsError || seen["session_id"] != own || seen["parent_session_id"] != own || seen["platform"] != "cnx_work" || resolved != 1 {
+	if call(args, "ses_caller").IsError || seen["session_id"] != own || seen["parent_session_id"] != own || resolved != 1 {
 		t.Fatalf("caller's native ID was not replaced once: %+v resolved=%d", seen, resolved)
+	}
+	// platform means different things per tool; for create it picks the new
+	// session's runtime. Rewriting the caller's ID must never set it.
+	if _, set := seen["platform"]; set {
+		t.Fatalf("caller platform injected: %+v", seen)
+	}
+	create := map[string]any{"action": "create", "session_id": "ses_caller", "model": "openai/gpt-5", "prompt": "x"}
+	if call(create, "ses_caller").IsError || seen["session_id"] != own || seen["platform"] != nil {
+		t.Fatalf("create destination platform changed: %+v", seen)
 	}
 	if args["session_id"] != "ses_caller" {
 		t.Fatal("caller arguments were mutated")

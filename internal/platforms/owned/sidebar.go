@@ -2,6 +2,7 @@ package owned
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/module"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/sidebar"
 	"github.com/ocman/ocman/internal/statev2"
 	log "github.com/sirupsen/logrus"
@@ -113,6 +115,9 @@ type sidebarWorker struct {
 	leaseUntil        time.Time
 	// sessions caches native-to-Ocman bindings, which never change once ready.
 	sessions map[string]string
+	// unresolved holds natives already logged as unresolvable, so a
+	// persistent failure is logged once rather than every tick.
+	unresolved map[string]bool
 }
 
 func (w *sidebarWorker) Name() string       { return "sidebar-" + string(w.adapter.ID()) }
@@ -176,9 +181,7 @@ func (w *sidebarWorker) snapshot(ctx context.Context) error {
 	if source, ok := a.native.(platforms.CachedSessionAvailability); ok && !source.CachedSessionAvailable() {
 		leaseUntil = time.Time{}
 	}
-	if err := w.resolveSessions(ctx, liveRows, background.counts); err != nil {
-		return err
-	}
+	w.resolveSessions(ctx, liveRows, background.counts)
 	switch {
 	case a.sidebarGeneration != w.writtenGeneration || w.observations == nil || !sidebarObservationsEqual(w.observations, w.sessions, liveRows, background.counts) || leaseUntil.IsZero() != w.leaseUntil.IsZero():
 		observations := make(map[string]statev2.SidebarObservation, max(len(liveRows), len(background.counts)))
@@ -223,7 +226,7 @@ func sidebarObservation(live platforms.LiveState, counts [2]int, known bool) sta
 // allocating one for a session the catalogue has not bound yet. Observations
 // of a session whose creation is still in flight are retried on the next
 // snapshot.
-func (w *sidebarWorker) resolveSessions(ctx context.Context, liveRows map[string]platforms.LiveState, background map[string][2]int) error {
+func (w *sidebarWorker) resolveSessions(ctx context.Context, liveRows map[string]platforms.LiveState, background map[string][2]int) {
 	if w.sessions == nil {
 		w.sessions = map[string]string{}
 	}
@@ -241,20 +244,42 @@ func (w *sidebarWorker) resolveSessions(ctx context.Context, liveRows map[string
 		}
 	}
 	if len(missing) == 0 {
-		return nil
+		return
 	}
-	// Unbound live sessions get an Ocman ID here; an in-flight create is
-	// deferred and retried on the next tick.
-	rows, _, err := w.adapter.historyIdentities(ctx, missing)
+	// Each native resolves on its own: one that fails is skipped so the
+	// other sessions' observations and the lease are still written.
+	bound, err := w.adapter.store.FindBindings(ctx, w.adapter.catalogSource(), missing)
 	if err != nil {
-		return err
+		log.WithContext(ctx).WithError(err).Warn("sidebar: cannot resolve observed sessions")
+		return
 	}
-	for native, row := range rows {
+	for _, native := range missing {
+		row, ok := bound[native]
+		var lookup error
+		if !ok {
+			lookup = sessioncatalog.ErrNotFound
+		}
+		// Unbound live sessions get an Ocman ID here; an in-flight create is
+		// deferred and retried on the next tick.
+		row, err := w.adapter.boundHistoryIdentity(ctx, native, row, lookup)
+		if errors.Is(err, sessioncatalog.ErrCreating) {
+			continue
+		}
+		if err != nil {
+			if w.unresolved == nil {
+				w.unresolved = map[string]bool{}
+			}
+			if !w.unresolved[native] {
+				w.unresolved[native] = true
+				log.WithContext(ctx).WithError(err).WithField("native_session_id", native).Warn("sidebar: skipping session without an Ocman ID")
+			}
+			continue
+		}
+		delete(w.unresolved, native)
 		if !historyHidden(row) {
 			w.sessions[native] = row.ID
 		}
 	}
-	return nil
 }
 
 // Compare the projected union without allocating, copying native maps or

@@ -10,9 +10,9 @@ import (
 	"github.com/ocman/ocman/internal/sessioncatalog"
 )
 
-// CallerResolver resolves the calling session, proven by MCP caller context,
-// to its Ocman session ID and platform.
-type CallerResolver func(ctx context.Context, kind, nativeID string) (id, platform string, err error)
+// CallerResolver resolves the calling session, as asserted by MCP caller
+// context, to its Ocman session ID.
+type CallerResolver func(ctx context.Context, kind, nativeID string) (string, error)
 
 var sessionReferenceArgs = []string{"session_id", "parent_session_id"}
 
@@ -20,6 +20,8 @@ var sessionReferenceArgs = []string{"session_id", "parent_session_id"}
 // agent knows only its own native ID, so a native reference is accepted only
 // when it is the caller's, and is replaced by the caller's Ocman ID before
 // any tool reads or stores it. Every other native reference is rejected.
+// Other arguments, such as platform, are left alone: their meaning differs per
+// tool, and an Ocman ID needs no platform to be unambiguous.
 func SessionReferenceMiddleware(resolve CallerResolver) mcpserver.ToolHandlerMiddleware {
 	return func(next mcpserver.ToolHandlerFunc) mcpserver.ToolHandlerFunc {
 		return func(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
@@ -29,7 +31,7 @@ func SessionReferenceMiddleware(resolve CallerResolver) mcpserver.ToolHandlerMid
 			}
 			var out map[string]any
 			var caller *SessionCaller
-			var callerID, callerPlatform string
+			var callerID string
 			for _, key := range sessionReferenceArgs {
 				value, ok := args[key].(string)
 				if !ok || strings.TrimSpace(value) == "" || sessioncatalog.IsID(value) {
@@ -46,7 +48,7 @@ func SessionReferenceMiddleware(resolve CallerResolver) mcpserver.ToolHandlerMid
 				}
 				if callerID == "" {
 					var err error
-					callerID, callerPlatform, err = resolve(ctx, caller.Kind, caller.SessionID)
+					callerID, err = resolve(ctx, caller.Kind, caller.SessionID)
 					if err != nil || !sessioncatalog.IsID(callerID) {
 						return mcplib.NewToolResultError("the calling session has no Ocman session ID yet; retry shortly"), nil
 					}
@@ -55,9 +57,6 @@ func SessionReferenceMiddleware(resolve CallerResolver) mcpserver.ToolHandlerMid
 					out = maps.Clone(args)
 				}
 				out[key] = callerID
-				if platform, _ := args["platform"].(string); key == "session_id" && platform == "" && callerPlatform != "" {
-					out["platform"] = callerPlatform
-				}
 			}
 			if out != nil {
 				req.Params.Arguments = out

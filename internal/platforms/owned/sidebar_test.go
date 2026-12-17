@@ -3,6 +3,7 @@ package owned
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -172,6 +173,37 @@ func TestSidebarObservesUnboundLiveSessionsUnderNewOcmanIDs(t *testing.T) {
 	}
 	if observed, ok := worker.observations[row.ID]; !ok || observed.Status != "busy" {
 		t.Fatalf("live observation not stored under Ocman ID: %+v", worker.observations)
+	}
+}
+
+type brokenProbeSidebar struct{ *sidebarNative }
+
+func (p brokenProbeSidebar) SessionIdentityMetadata(ctx context.Context, id string) (*db.Session, error) {
+	if id == "broken" {
+		return nil, errors.New("probe failed")
+	}
+	return p.sidebarNative.SessionIdentityMetadata(ctx, id)
+}
+
+// A native session the worker cannot resolve is skipped. It must not stop
+// the snapshot, or every other session's busy state expires with the lease.
+func TestSidebarSkipsUnresolvableNativeSessions(t *testing.T) {
+	a, p, id := storedFixture(t)
+	a.native = brokenProbeSidebar{&sidebarNative{nativePlatform: p, t: t, observations: map[string]platforms.LiveState{"native": {Status: "busy"}, "broken": {Status: "busy"}}}}
+	// A pending creation defers adoption to the native identity probe.
+	if _, _, err := a.store.Reserve(t.Context(), sessioncatalog.Reservation{OwnerID: "owner", Platform: "test", Directory: "/repo", Origin: sessioncatalog.User, RequestKey: "pending", PayloadHash: strings.Repeat("a", 64)}); err != nil {
+		t.Fatal(err)
+	}
+	worker := &sidebarWorker{adapter: a}
+	if err := worker.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer worker.Close(t.Context())
+	if err := worker.snapshot(t.Context()); err != nil {
+		t.Fatalf("one unresolvable native stopped the snapshot: %v", err)
+	}
+	if observed, ok := worker.observations[id]; !ok || observed.Status != "busy" {
+		t.Fatalf("resolvable session not observed: %+v", worker.observations)
 	}
 }
 

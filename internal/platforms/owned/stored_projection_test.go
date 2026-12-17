@@ -7,8 +7,8 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/sessioncompaction"
 	"github.com/ocman/ocman/internal/sessioncatalog"
+	"github.com/ocman/ocman/internal/sessioncompaction"
 	"github.com/ocman/ocman/internal/sessionplan"
 	"github.com/ocman/ocman/internal/sessionusage"
 )
