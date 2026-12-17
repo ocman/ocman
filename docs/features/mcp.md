@@ -211,6 +211,11 @@ links open the corresponding drawer, even for deliveries outside the recent
 list while they are retained. For a dashboard link, use `url`, not the webhook's
 credential-bearing `ingestionUrl`.
 
+Tools address sessions by their Ocman session ID (`ocm_…`), as returned by
+`sessions list`, `search` and `get`. A native platform session ID is rejected,
+with one exception: the calling session may pass its own native ID, which
+ocman replaces with its Ocman ID before the tool runs or stores anything.
+
 To create a session on a specific platform, pass an absolute `directory` and
 `platform`, such as `claudecode` or `r-machine:claudecode`. No caller `session_id`
 is needed. Supply both `platform` and `session_id` only when using an existing
@@ -498,7 +503,7 @@ starts new top-level sessions with `create`. Use `send` to message an existing
 session when the user requests it:
 
 ```json
-{"action":"send","session_id":"ses_recipient","platform":"opencode","prompt":"The tests passed. Continue with the review.","intent":"Send the test results to the review session"}
+{"action":"send","session_id":"ocm_recipient","platform":"opencode","prompt":"The tests passed. Continue with the review.","intent":"Send the test results to the review session"}
 ```
 
 For `send`, `session_id` identifies the recipient, not the calling session.
