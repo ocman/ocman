@@ -110,6 +110,8 @@ test('a long author stays on the badge line and truncates with an ellipsis', asy
 test('a wide CI failure badge at the sidebar minimum keeps time and assignees inside the row', async ({ mockedPage: page }) => {
   const assignees = ['alice', 'bob', 'carol', 'dave'].map(login => ({ login }));
   const row = await openUpstreamWith(page, 320, [pr({ author: 'a-long-org-name-here', assignees })], 'error');
+  // Measure only once the wide notice has replaced the plain status.
+  await expect(row.getByText('Could not load checks')).toBeVisible({ timeout: 30_000 });
   const g = await measure(row);
   expect(g.rowOverflows).toBe(false);
   expect(g.timeRight).toBeLessThanOrEqual(g.rowRight);
