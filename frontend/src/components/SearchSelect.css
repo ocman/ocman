@@ -61,6 +61,33 @@
   max-height: min(320px, 40dvh);
   overscroll-behavior: contain;
 }
+.oc-search-select-menu[data-floating='true'] {
+  /* Remain inside the parent dialog for focus and outside-click handling,
+     but escape its scrolling box. */
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: none;
+  overflow: hidden;
+  border-radius: 0;
+}
+.oc-search-select-menu[data-floating='true'] :is(input, select) {
+  flex-shrink: 0;
+}
+.oc-search-select-menu[data-floating='true'] .oc-picker-platform-select {
+  width: 100%;
+  margin-bottom: 4px;
+  text-overflow: ellipsis;
+}
+.oc-search-select-menu[data-floating='true'] [role='listbox'] {
+  grid-template-columns: minmax(0, 1fr);
+  overscroll-behavior: contain;
+}
+.oc-search-select-menu[data-floating='true'] [role='option'] .oc-search-select-label {
+  flex-wrap: wrap;
+  text-wrap: pretty;
+}
 .oc-search-select-menu [role='option'] {
   padding: 7px;
   border: 0;

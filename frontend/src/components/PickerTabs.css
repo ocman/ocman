@@ -17,5 +17,22 @@
   white-space: nowrap;
 }
 
+.oc-picker-tabs[data-adaptive='true'] {
+  position: relative;
+}
+
+.oc-picker-tabs[data-adaptive='true'] > .oc-tabs-list > .oc-tabs-trigger {
+  flex: none;
+  padding-inline: 8px;
+}
+
+/* Preserve the strip's width for measurement without clipping visible tabs. */
+.oc-picker-tabs[data-compact='true'] > .oc-tabs-list {
+  position: absolute;
+  inset: 0 0 auto;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 /* Icon-font tab glyphs occupy the same 16px box as platform logos. */
 .oc-picker-tab-icon { flex: none; width: 16px; font-size: 14px; line-height: 1; text-align: center; color: var(--subtext0); }

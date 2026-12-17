@@ -20,6 +20,7 @@ interface ModelSelectProps {
   defaultLabel?: string;
   disabled?: boolean;
   allowCustom?: boolean;
+  floating?: boolean;
 }
 
 /**
@@ -27,7 +28,7 @@ interface ModelSelectProps {
  * pinned favorites/defaults, sections, badges, and platform tabs. An empty
  * value is the default.
  */
-export function ModelSelect({ value, onChange, models, modelEntries, ariaLabel = 'Model', defaultLabel = 'Default model', disabled, allowCustom }: ModelSelectProps) {
+export function ModelSelect({ value, onChange, models, modelEntries, ariaLabel = 'Model', defaultLabel = 'Default model', disabled, allowCustom, floating }: ModelSelectProps) {
   const { rich, multiPlatform, entries } = useMemo(() => {
     const built = buildModelEntries(models, modelEntries, value);
     // Group by section (stable) so a favorite anywhere in the server order gets one header.
@@ -73,6 +74,7 @@ export function ModelSelect({ value, onChange, models, modelEntries, ariaLabel =
       placeholder={defaultLabel}
       searchLabel="Search models"
       disabled={disabled}
+      floating={floating}
       onChange={onChange}
     />
   );

@@ -18,11 +18,14 @@ export function useModelPlatformTabs(entries: ModelEntry[], facet?: PickerTabsCo
     const id = platformOf(entry);
     if (!names.get(id)) names.set(id, entry.platformName);
   }
-  const platforms = Array.from(names, ([value, label]) => ({ value, label: <><PlatformLogo platform={value} /><span title={label || value}>{label || value}</span></> }));
+  const platforms = Array.from(names, ([value, name]) => {
+    const label = name || value;
+    return { value, selectLabel: label, label: <><PlatformLogo platform={value} /><span title={label}>{label}</span></> };
+  });
   const showFacet = facet && (platform === facet.value || entries.some(facet.matches));
   const items = [
     ...(showFacet ? [facet] : []),
-    { value: 'all', label: <><i className="bi bi-grid oc-picker-tab-icon" aria-hidden="true" /><span>All</span></> },
+    { value: 'all', selectLabel: 'All platforms', label: <><i className="bi bi-grid oc-picker-tab-icon" aria-hidden="true" /><span>All</span></> },
     ...(platforms.length > 1 ? platforms : []),
   ];
   const active = items.some((tab) => tab.value === platform) ? platform : 'all';

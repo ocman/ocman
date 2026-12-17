@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type AriaAttributes, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type AriaAttributes, type ReactNode } from 'react';
 import { useClickOutside } from '../lib/useClickOutside';
 import { fuzzyMatch } from '../lib/format';
 import { Button } from './Control';
@@ -24,6 +24,8 @@ interface SearchSelectProps extends Pick<AriaAttributes, 'aria-invalid' | 'aria-
   disabled?: boolean;
   /** Keep the menu in the layout when an ancestor clips overflow. */
   inline?: boolean;
+  /** Fit the menu to the viewport when the field is inside a scrolling popover. */
+  floating?: boolean;
   className?: string;
   title?: string;
   onChange: (value: string) => void;
@@ -38,6 +40,20 @@ interface SearchSelectProps extends Pick<AriaAttributes, 'aria-invalid' | 'aria-
 // ponytail: fixed render cap keeps huge catalogs (8k+ models) instant; virtualize if scrolling past it matters.
 const MAX_VISIBLE = 200;
 
+function watchAnchorVisibility(anchor: HTMLElement, panel: HTMLElement, close: () => void) {
+  const dismiss = () => {
+    if (panel.contains(document.activeElement)) {
+      anchor.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
+    }
+    close();
+  };
+  const observer = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) dismiss();
+  });
+  observer?.observe(anchor);
+  return { dismiss, disconnect: () => observer?.disconnect() };
+}
+
 export function SearchSelect({
   value,
   options,
@@ -46,6 +62,7 @@ export function SearchSelect({
   searchLabel,
   disabled,
   inline = false,
+  floating = false,
   className,
   title,
   onChange,
@@ -59,6 +76,7 @@ export function SearchSelect({
   const root = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  const menu = useRef<HTMLSpanElement>(null);
   const [menuOpen, setOpen] = useState(false);
   // A control disabled while open (e.g. a busy lock) must not stay selectable.
   const open = menuOpen && !disabled;
@@ -72,10 +90,55 @@ export function SearchSelect({
 
   useClickOutside(root, open, () => setOpen(false));
 
+  useLayoutEffect(() => {
+    const anchor = trigger.current;
+    const panel = menu.current;
+    if (!open || !floating || !anchor || !panel) return;
+    const viewport = window.visualViewport;
+    const { dismiss, disconnect } = watchAnchorVisibility(anchor, panel, () => setOpen(false));
+    const position = () => {
+      const { left, top, bottom, right, width } = anchor.getBoundingClientRect();
+      const gutter = 8;
+      const gap = 4;
+      const viewportTop = viewport?.offsetTop ?? 0;
+      const viewportLeft = viewport?.offsetLeft ?? 0;
+      const viewportWidth = viewport?.width ?? window.innerWidth;
+      const viewportBottom = viewportTop + (viewport?.height ?? window.innerHeight);
+      if (width > 0 && (bottom <= viewportTop || top >= viewportBottom || right <= viewportLeft || left >= viewportLeft + viewportWidth)) {
+        dismiss();
+        return;
+      }
+      const menuWidth = Math.min(width, viewportWidth - 2 * gutter);
+      const above = top - gap - viewportTop - gutter;
+      const below = viewportBottom - gutter - bottom - gap;
+      const flip = below < 320 && above > below;
+      panel.style.width = `${menuWidth}px`;
+      panel.style.left = `${Math.max(viewportLeft + gutter, Math.min(left, viewportLeft + viewportWidth - gutter - menuWidth))}px`;
+      panel.style.top = flip ? 'auto' : `${bottom + gap}px`;
+      panel.style.bottom = flip ? `${window.innerHeight - top + gap}px` : 'auto';
+      panel.style.maxHeight = `${Math.max(0, flip ? above : below)}px`;
+    };
+    const followScroll = (event: Event) => {
+      if (event.target instanceof Node && event.target.contains(anchor)) position();
+    };
+    position();
+    window.addEventListener('scroll', followScroll, { capture: true, passive: true });
+    window.addEventListener('resize', position);
+    viewport?.addEventListener('resize', position);
+    viewport?.addEventListener('scroll', position);
+    return () => {
+      disconnect();
+      window.removeEventListener('scroll', followScroll, true);
+      window.removeEventListener('resize', position);
+      viewport?.removeEventListener('resize', position);
+      viewport?.removeEventListener('scroll', position);
+    };
+  }, [open, floating]);
+
   useEffect(() => {
     if (!open) return;
-    search.current?.focus();
-  }, [open]);
+    search.current?.focus({ preventScroll: floating });
+  }, [open, floating]);
 
   const selected = options.find((option) => option.value === value);
 
@@ -107,8 +170,8 @@ export function SearchSelect({
         <i className="bi bi-chevron-down" aria-hidden="true" />
       </Button>
       {open && (
-        <span className={inline ? 'oc-search-select-menu oc-search-select-menu--inline' : 'oc-search-select-menu'}>
-          <PickerTabs tabs={tabs}>
+        <span ref={menu} data-floating={floating} className={inline ? 'oc-search-select-menu oc-search-select-menu--inline' : 'oc-search-select-menu'}>
+          <PickerTabs tabs={tabs} selectOnOverflow={floating}>
             <input
               ref={search}
               className="oc-field oc-field--search"
@@ -132,7 +195,7 @@ export function SearchSelect({
                     if (disabled || option.disabled) return;
                     onChange(option.value);
                     setOpen(false);
-                    if (inline) trigger.current?.focus();
+                    if (inline || floating) trigger.current?.focus();
                   }}
                 >
                   <span className="oc-search-select-label">{option.icon}{option.displayLabel ?? option.label}</span>

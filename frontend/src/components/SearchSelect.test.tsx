@@ -1,8 +1,36 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { SearchSelect } from './SearchSelect';
+
+it('dismisses the floating menu and focuses its dialog when the anchor scrolls out of view', async () => {
+  const user = userEvent.setup();
+  let visible = (_isIntersecting: boolean) => {};
+  const disconnect = vi.fn();
+  class Observer {
+    constructor(callback: IntersectionObserverCallback) {
+      visible = (isIntersecting) => callback([{ isIntersecting } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+    }
+    observe() {}
+    disconnect = disconnect;
+  }
+  vi.stubGlobal('IntersectionObserver', Observer);
+  try {
+    render(<div role="dialog" tabIndex={-1}>
+      <SearchSelect floating value="" options={[{ value: 'a', label: 'A' }]} ariaLabel="Pick" placeholder="Pick" searchLabel="Search" onChange={vi.fn()} />
+    </div>);
+    await user.click(screen.getByRole('combobox'));
+    act(() => visible(true));
+    expect(screen.getByRole('textbox')).toHaveFocus();
+    act(() => visible(false));
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toHaveFocus();
+    expect(disconnect).toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 it('consumes picker Escape and prevents search Enter from submitting its form', async () => {
   const user = userEvent.setup();

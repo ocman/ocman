@@ -25,7 +25,8 @@ test('clearing an unmatched project search keeps the owner and other URL context
 
 for (const width of [1280, 390]) {
   test(`project settings share the owner defaults editor at ${width}px`, async ({ mockedPage: page }, testInfo) => {
-    await page.setViewportSize({ width, height: 844 });
+    const height = width === 390 ? 640 : 844;
+    await page.setViewportSize({ width, height });
     let defaults = { model: 'historical/model', agent: '', worktree: 'current', permissionMode: '' };
     const models = ['historical/model'];
     const writes: unknown[] = [];
@@ -45,7 +46,12 @@ for (const width of [1280, 390]) {
     });
     await page.route('/api/sessions/prepare', route => {
       expect(route.request().postDataJSON().remoteId).toBe('B');
-      return route.fulfill({ json: { agents: [{ name: 'build', mode: 'primary' }], models: { hasProviders: true, models: [{ provider: 'openai', providerName: 'OpenAI', model: 'gpt-5', modelName: 'GPT-5' }] } } });
+      const catalog = [{ provider: 'openai', model: 'gpt-5' }, ...Array.from({ length: 20 }, (_, i) => ({
+        provider: 'example', model: `model-with-a-long-name-for-project-settings-${i}`,
+        platform: width === 390 ? `example-${i % 3}` : 'example',
+        platformName: width === 390 ? `Example model account ${i % 3 + 1}` : 'Example',
+      }))];
+      return route.fulfill({ json: { agents: [{ name: 'build', mode: 'primary' }], models: { hasProviders: true, models: catalog } } });
     });
     await page.goto(`/project/${encodeURIComponent(MOCK_PROJECT.directory)}/settings?remoteId=B&q=login&t=0&a=1`);
     const table = page.getByRole('table', { name: 'Project settings' });
@@ -59,14 +65,58 @@ for (const width of [1280, 390]) {
     await expect(table.getByRole('row', { name: /Default model/ })).toContainText('historical/model');
     await page.getByRole('button', { name: 'Edit project defaults' }).click();
     const dialog = page.getByRole('dialog', { name: 'Project quick settings' });
-    await dialog.getByRole('combobox', { name: 'Default model', exact: true }).click();
+    const model = dialog.getByRole('combobox', { name: 'Default model', exact: true });
+    const agent = dialog.getByRole('combobox', { name: 'Default agent', exact: true });
+    await expect(model).toBeEnabled();
+    await expect(agent).toBeVisible();
+    const agentBefore = await agent.boundingBox();
+    await model.click();
     await expect(dialog.getByRole('option', { name: 'historical/model' })).toBeVisible();
+    expect(await agent.boundingBox()).toEqual(agentBefore);
+    expect(await dialog.evaluate(el => el.scrollWidth)).toBeLessThanOrEqual(await dialog.evaluate(el => el.clientWidth));
+    const list = dialog.getByRole('listbox');
+    await expect(list).toBeInViewport({ ratio: 0.99 });
+    expect(await list.evaluate(el => el.scrollHeight)).toBeGreaterThan(await list.evaluate(el => el.clientHeight));
+    const platforms = dialog.getByRole('combobox', { name: 'Model platforms' });
+    const search = dialog.getByRole('textbox', { name: 'Search models' });
+    const searchBefore = await search.boundingBox();
+    const gpt = list.getByRole('option', { name: 'openai/gpt-5', exact: true });
+    const tabs = dialog.getByRole('tablist', { name: 'Model platforms' });
+    if (width === 390) {
+      await expect(tabs).toBeHidden();
+      await expect(platforms).toHaveValue('all');
+      await platforms.selectOption({ label: 'Example model account 3' });
+    } else {
+      await expect(platforms).toBeHidden();
+      await tabs.getByRole('tab', { name: 'Example', exact: true }).click();
+    }
+    await expect(gpt).toBeHidden();
+    await expect(list.getByRole('option', { name: /project-settings-2\b/ })).toBeVisible();
+    expect(await search.boundingBox()).toEqual(searchBefore);
+    if (width === 390) await platforms.selectOption({ label: 'All platforms' });
+    else await tabs.getByRole('tab', { name: 'All', exact: true }).click();
+    await expect(gpt).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('project-model-picker.png') });
+    await search.press('Escape');
+    await expect(list).toBeHidden();
+    await expect(model).toBeFocused();
+    if (width === 390) {
+      await dialog.evaluate(el => { el.style.maxHeight = '240px'; });
+      await model.press('Enter');
+      await expect(list).toBeVisible();
+      await dialog.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await expect(list).toBeHidden();
+      await expect(dialog).toBeFocused();
+      await dialog.evaluate(el => { el.style.removeProperty('max-height'); el.scrollTop = 0; });
+      await model.focus();
+    }
+    await model.press('Enter');
     await dialog.getByRole('option', { name: 'openai/gpt-5', exact: true }).click();
     const save = dialog.getByRole('button', { name: 'Save', exact: true });
     await save.scrollIntoViewIfNeeded();
     const saveBox = (await save.boundingBox())!;
     expect(saveBox.x + saveBox.width).toBeLessThanOrEqual(width);
-    expect(saveBox.y + saveBox.height).toBeLessThanOrEqual(844);
+    expect(saveBox.y + saveBox.height).toBeLessThanOrEqual(height);
     await save.click();
     await expect(dialog).toBeHidden();
     await expect(table.getByRole('row', { name: /Default model/ })).toContainText('openai/gpt-5');
