@@ -57,7 +57,10 @@ export function useMobilePanel(id: string | undefined): UseMobilePanelResult {
   useEffect(() => {
     if (!mobilePanel) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobilePanel(null);
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      // A modal owns Escape even when its focused control has just unmounted.
+      if (document.querySelector('[role="dialog"][aria-modal="true"]') || document.activeElement?.closest('[role="dialog"]')) return;
+      setMobilePanel(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

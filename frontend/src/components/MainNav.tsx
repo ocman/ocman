@@ -9,7 +9,7 @@ import { useSessionListFilters } from '../lib/useSessionListFilters';
 import { SESSION_FILTER_DEFAULTS } from '../lib/sessionListFilters';
 import { lazyComponent } from './lazyComponent';
 import { Popover } from './Popover';
-import { featureNavigation, featureFooterNavigation } from '../features';
+import { featureNavigation } from '../features';
 import { NAV_ITEMS } from './mainNavItems';
 import { PhoneNavigation } from './PhoneNavigation';
 import { OneOffSessionAction } from './OneOffSessionAction';
@@ -93,7 +93,6 @@ export function MainNav({
             <span>Inbox</span>
             {unreadTotal > 0 && <b className="nav-unread-badge" aria-hidden="true">{unreadTotal > 99 ? '99+' : unreadTotal}</b>}
           </NavLink>
-          {featureFooterNavigation.map((Navigation, index) => <Navigation key={index} onNavigate={onMobileClose} />)}
           <div className="main-nav-usage-root">
             <button
               ref={usageTrigger}

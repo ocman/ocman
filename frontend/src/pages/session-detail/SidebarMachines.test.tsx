@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { fetchJSON } from '../../lib/api.requests';
 import { formatUptime, MACHINES_POLL_MS, memoryPercent, type Machine, type MachineStats } from '../../lib/machines';
 import { useUiStore } from '../../lib/uiStore';
@@ -28,9 +29,19 @@ const machines: Machine[] = [
   { key: 'remote-4', remoteId: 'r-pi', name: 'pi-lab', online: false, lastSeen: now - 3 * 3_600_000 },
 ];
 
+function Location() {
+  return <span aria-label="Location">{useLocation().search}</span>;
+}
+
+function renderSidebar(visible?: boolean) {
+  const tree = (shown?: boolean) => <MemoryRouter><SidebarMachines visible={shown} /><Location /></MemoryRouter>;
+  const rendered = renderWithQuery(tree(visible));
+  return { ...rendered, setVisible: (shown: boolean) => rendered.rerender(tree(shown)) };
+}
+
 async function renderMachinesWithClient(rows = machines) {
   vi.mocked(fetchJSON).mockResolvedValue(rows);
-  const rendered = renderWithQuery(<SidebarMachines />);
+  const rendered = renderSidebar();
   await screen.findByRole('button', { name: /dries-mbp/ });
   return rendered;
 }
@@ -61,35 +72,45 @@ describe('SidebarMachines', () => {
     expect(calm.querySelectorAll('.sidebar-machine-usage.high')).toHaveLength(0);
   });
 
-  it('toggles offline machines from anywhere in the section and remembers it', async () => {
+  it('toggles offline machines from the disclosure and remembers it', async () => {
     await renderMachines();
     fireEvent.click(screen.getByRole('button', { name: '+1 offline' }));
     const offline = screen.getByRole('button', { name: 'pi-lab: offline' });
     expect(offline).toHaveTextContent('3h ago');
-    expect(offline).toHaveAttribute('aria-pressed', 'true');
     const disclosure = screen.getByRole('button', { name: 'Hide offline' });
     expect(disclosure).toHaveAttribute('aria-expanded', 'true');
     expect(useUiStore.getState().showOfflineMachines).toBe(true);
 
-    fireEvent.click(screen.getByRole('button', { name: /fractal/ }));
+    fireEvent.click(disclosure);
     expect(screen.queryByRole('button', { name: /pi-lab/ })).toBeNull();
     expect(screen.getByRole('button', { name: '+1 offline' })).toHaveAttribute('aria-expanded', 'false');
     expect(useUiStore.getState().showOfflineMachines).toBe(false);
   });
 
-  it('keeps focus in the footer when hiding the focused offline row', async () => {
+  it('opens the selected online remote without toggling offline rows', async () => {
     useUiStore.setState({ showOfflineMachines: true });
     await renderMachines();
+    fireEvent.click(screen.getByRole('button', { name: /fractal/ }));
+    expect(screen.getByLabelText('Location')).toHaveTextContent('?activity=resources&resourceMachine=r-fractal');
+    expect(useUiStore.getState().showOfflineMachines).toBe(true);
+  });
+
+  it('shows offline details rather than opening another machine with the same remote ID', async () => {
+    useUiStore.setState({ showOfflineMachines: true });
+    await renderMachines(machines.map((machine) => machine.online ? machine : { ...machine, remoteId: 'r-fractal' }));
     const offline = screen.getByRole('button', { name: 'pi-lab: offline' });
-    act(() => offline.focus());
     fireEvent.click(offline);
-    expect(screen.queryByRole('button', { name: /pi-lab/ })).toBeNull();
-    expect(screen.getByRole('button', { name: '+1 offline' })).toHaveFocus();
+    const dialog = within(screen.getByRole('dialog', { name: 'pi-lab' }));
+    expect(dialog.getByText('Offline')).toBeVisible();
+    expect(screen.getByLabelText('Location')).toBeEmptyDOMElement();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(offline).toHaveFocus();
   });
 
   it('shows an unavailable state with Retry when the first load fails', async () => {
     vi.mocked(fetchJSON).mockRejectedValueOnce(new Error('boom'));
-    renderWithQuery(<SidebarMachines />);
+    renderSidebar();
     expect(await screen.findByRole('alert')).toHaveTextContent('Machine usage unavailable');
     vi.mocked(fetchJSON).mockResolvedValue(machines);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -109,17 +130,17 @@ describe('SidebarMachines', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       vi.mocked(fetchJSON).mockResolvedValue(machines);
-      const { rerender } = renderWithQuery(<SidebarMachines visible />);
+      const { setVisible } = renderSidebar(true);
       await screen.findByRole('button', { name: /dries-mbp/ });
       expect(fetchJSON).toHaveBeenCalledTimes(1);
       await act(async () => { await vi.advanceTimersByTimeAsync(MACHINES_POLL_MS); });
       expect(fetchJSON).toHaveBeenCalledTimes(2);
 
-      rerender(<SidebarMachines visible={false} />);
+      setVisible(false);
       await act(async () => { await vi.advanceTimersByTimeAsync(3 * MACHINES_POLL_MS); });
       expect(fetchJSON).toHaveBeenCalledTimes(2);
 
-      rerender(<SidebarMachines visible />);
+      setVisible(true);
       await waitFor(() => expect(fetchJSON).toHaveBeenCalledTimes(3));
       await act(async () => { await vi.advanceTimersByTimeAsync(MACHINES_POLL_MS); });
       expect(fetchJSON).toHaveBeenCalledTimes(4);
@@ -130,7 +151,7 @@ describe('SidebarMachines', () => {
 
   it('does not poll while the sidebar is hidden', async () => {
     vi.mocked(fetchJSON).mockResolvedValue(machines);
-    renderWithQuery(<SidebarMachines visible={false} />);
+    renderSidebar(false);
     await act(async () => {});
     expect(fetchJSON).not.toHaveBeenCalled();
   });
@@ -156,9 +177,9 @@ describe('SidebarMachines', () => {
 
   it('renders nothing before machines load or when none are reported', async () => {
     vi.mocked(fetchJSON).mockResolvedValue([]);
-    const { container } = renderWithQuery(<SidebarMachines />);
+    renderSidebar();
     await act(async () => {});
-    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByRole('region', { name: 'Machines' })).not.toBeInTheDocument();
   });
 });
 

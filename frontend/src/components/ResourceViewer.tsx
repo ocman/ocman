@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Button, SelectField } from './Control';
 import { DataTable } from './DataTable';
 import { LoadingState } from './LoadingState';
@@ -16,6 +16,7 @@ import { attributeResourceHistory } from '../lib/resourceAttribution';
 import { formatMemory as memory, processColor, processKey } from '../lib/resourcePresentation';
 import { useRemotes } from '../lib/settingsQueries';
 import type { RemoteStatus } from '../lib/api.types';
+import { useActivitySearchParams } from '../lib/useActivityModal';
 
 type Machine = { id: string; name: string; connected: boolean };
 
@@ -51,9 +52,9 @@ function usePausedSample(machine: string) {
   return [sample, toggle] as const;
 }
 
-export function ResourceViewer() {
+export function ResourceViewer({ inModal = false }: { inModal?: boolean }) {
   const client = useQueryClient();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useActivitySearchParams(inModal);
   const sort = params.get('resourceSort') ?? 'cpuPercent';
   const tree = params.get('resourceView') === 'tree';
   const selected = params.get('resourceProcess');

@@ -136,8 +136,9 @@ settings.
 diff.
 
 **Analytics.** Historical metrics for session activity, response and tool time,
-token usage, and estimated costs. Open **Activity** for live background tasks and
-process resources.
+token usage, and estimated costs. For live process resources, select an online
+machine at the bottom of the session sidebar. Open **Background tasks** from
+the same footer.
 
 Analytics → Performance shows total waiting time per agent, split into agent
 response and tool time. It follows the project, time, agent and model filters.

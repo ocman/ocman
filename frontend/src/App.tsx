@@ -36,6 +36,7 @@ import { remoteLog } from './lib/remoteLog';
 import './lib/useLongTaskMonitor';
 import { installPerfMonitor } from './lib/perfMonitor';
 import { ClientActivityReporter } from './lib/ClientActivityReporter';
+import { ActivityModal } from './components/ActivityModal';
 import { MainNav } from './components/MainNav';
 import { ImagePreviewProvider } from './components/ImagePreview';
 import { featureRoutes } from './features';
@@ -323,6 +324,7 @@ function AuthenticatedShell() {
       <ServiceWorkerNavListener />
       <PerfDevHandle />
       <GlobalHotkeys />
+      <ActivityModal />
       <div className="app-shell">
         <MainNav
           mobileOpen={mobileNavOpen}

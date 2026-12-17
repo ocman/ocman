@@ -1,5 +1,5 @@
 import { useId, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useActivitySearchParams } from '../lib/useActivityModal';
 import { Button, SelectField } from '../components/Control';
 import { DataTable } from '../components/DataTable';
 import { EmptyState } from '../components/EmptyState';
@@ -13,10 +13,10 @@ import { BackgroundTaskDetails, BackgroundTaskRow } from './BackgroundTaskRow';
 import { BackgroundTaskMachineSelect } from './BackgroundTaskMachineSelect';
 import './BackgroundTasks.css';
 
-export function BackgroundTasks() {
+export function BackgroundTasks({ inModal = false }: { inModal?: boolean }) {
   const detailsId = useId();
   const overview = useRef<HTMLDivElement>(null);
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useActivitySearchParams(inModal);
   const rawStatus = params.get('taskStatus') ?? '';
   const machine = params.get('taskMachine') || 'local';
   const status = rawStatus !== 'waiting' && Object.hasOwn(taskStatusLabels, rawStatus) ? rawStatus : '';

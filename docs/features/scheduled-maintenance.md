@@ -4,8 +4,8 @@ weight: 49
 ---
 
 The Background tasks view shows Ocman's owner-local scheduled maintenance alongside
-history imports and preparation work. Open Activity and select Background tasks,
-or use the `bgt` counter. The view defaults to this machine. When remotes exist,
+history imports and preparation work. Open **Background tasks** from the session
+sidebar footer. The view defaults to this machine. When remotes exist,
 the tab-like machine control at the far right opens a chooser. Selecting a remote
 requests only that owner's tasks. Offline or unavailable owners show an error
 instead of falling back to this machine. Ownership and scope remain in task details.

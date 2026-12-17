@@ -18,7 +18,7 @@ the owner's or hub's observation time rather than trusting remote clocks.
 Background polling and repeated reads of unchanged agent timestamps do not
 postpone cleanup.
 
-Open Background tasks through the `bgt` counter to inspect cleanup. Its recurring
+Open **Background tasks** from the session sidebar footer to inspect cleanup. Its recurring
 entry shows the latest result, hourly cadence, run count and next-check hint.
 Progress counts checked checkouts, with counters for removed, retained,
 already-removed checkouts and unavailable owners. Retained checkouts are normal

@@ -1,10 +1,14 @@
-import { useId, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '../../components/Control';
 import { InlineAlert } from '../../components/InlineAlert';
+import { Modal } from '../../components/Modal';
+import { ModalHeader } from '../../components/ModalHeader';
 import { Tooltip } from '../../components/Tooltip';
 import { formatExactDate, relativeTime } from '../../lib/format';
 import { formatGigabytes, formatUptime, memoryPercent, useMachines, type Machine, type MachineStats } from '../../lib/machines';
 import { useUiStore } from '../../lib/uiStore';
+import { useActivityModal } from '../../lib/useActivityModal';
 import './SidebarMachines.css';
 
 /** Usage at or above this share is tinted so a busy machine stands out. */
@@ -27,14 +31,14 @@ function Detail({ label, value }: { label: string; value: string | undefined }) 
   return <><dt>{label}</dt><dd>{value}</dd></>;
 }
 
-function MachineCard({ machine, stats }: { machine: Machine; stats?: MachineStats }) {
+function MachineCard({ machine, stats, showName = true }: { machine: Machine; stats?: MachineStats; showName?: boolean }) {
   const subtitle = stats && [stats.os, stats.uptimeSeconds ? `up ${formatUptime(stats.uptimeSeconds)}` : ''].filter(Boolean).join(' · ');
   return (
     <div className="sidebar-machine-card-body">
-      <div className="sidebar-machine-card-title">
+      {showName && <div className="sidebar-machine-card-title">
         <strong>{machine.name}</strong>
         {subtitle && <span>{subtitle}</span>}
-      </div>
+      </div>}
       {!stats ? (
         <dl>
           <Detail label="Status" value={machine.online ? 'Usage unavailable' : 'Offline'} />
@@ -67,12 +71,15 @@ function rowLabel(machine: Machine) {
   return `${machine.name}: CPU ${Math.round(stats.cpuPercent)}%, memory ${formatGigabytes(stats.memoryUsed, '')} of ${formatGigabytes(stats.memoryTotal, ' GB')}`;
 }
 
-function MachineRow({ machine, onToggle, pressed, hintId }: { machine: Machine; onToggle: () => void; pressed: boolean; hintId: string }) {
+function MachineRow({ machine, onOpen }: { machine: Machine; onOpen: () => void }) {
   const { stats } = machine;
   return (
     <Tooltip side="right" contentClassName="sidebar-machine-card" content={<MachineCard machine={machine} stats={stats} />}>
       <Button type="button" variant="ghost" size="small" className={`sidebar-machine${machine.online ? '' : ' offline'}`}
-        aria-label={rowLabel(machine)} aria-pressed={pressed} aria-describedby={hintId} onClick={onToggle}>
+        aria-label={rowLabel(machine)} aria-haspopup="dialog" onClick={(event) => {
+          event.currentTarget.focus();
+          onOpen();
+        }}>
         <span className="sidebar-machine-name">{machine.name}</span>
         {stats ? (
           <>
@@ -90,17 +97,25 @@ function MachineRow({ machine, onToggle, pressed, hintId }: { machine: Machine; 
   );
 }
 
-/**
- * One line per machine (this one first, then remotes) with muted CPU and
- * memory bars. Clicking anywhere in the section shows or hides offline
- * machines; the choice persists.
- */
 export function SidebarMachines({ visible = true }: { visible?: boolean }) {
+  const { setTab } = useActivityModal();
+  return <>
+    <MachineRows visible={visible} openResources={(owner) => setTab('resources', owner)} />
+    <Button variant="ghost" size="small" className="sidebar-machines-more" aria-haspopup="dialog"
+      onClick={(event) => { event.currentTarget.focus(); setTab('tasks'); }}>
+      Background tasks
+    </Button>
+  </>;
+}
+
+function MachineRows({ visible, openResources }: { visible: boolean; openResources: (owner: string) => void }) {
   const { data, isError, isFetching, refetch } = useMachines(visible);
   const showOffline = useUiStore((s) => s.showOfflineMachines);
   const toggleOffline = useUiStore((s) => s.toggleOfflineMachines);
-  const disclosure = useRef<HTMLButtonElement>(null);
-  const hintId = useId();
+  const { pathname, search, hash, state } = useLocation();
+  const navigate = useNavigate();
+  const unavailableMachine = (state as { unavailableMachine?: Machine } | null)?.unavailableMachine;
+  const closeDetails = () => void navigate(-1);
   const retry = () => { void refetch(); };
   if (!data) {
     return isError ? (
@@ -112,27 +127,32 @@ export function SidebarMachines({ visible = true }: { visible?: boolean }) {
   if (!data.length) return null;
   const offline = data.filter((machine) => !machine.online).length;
   const rows = showOffline ? data : data.filter((machine) => machine.online);
-  const toggle = (removing: boolean) => {
-    // Hiding offline rows unmounts the focused one; keep focus in the footer.
-    if (removing && offline > 0) disclosure.current?.focus();
-    toggleOffline();
+  const openMachine = (machine: Machine) => {
+    const owner = machine.local ? 'local' : machine.remoteId;
+    // An offline configuration can share the instance ID of a different, live machine.
+    if (machine.online && owner) openResources(owner);
+    else void navigate({ pathname, search, hash }, {
+      state: { ...state, unavailableMachine: machine }, preventScrollReset: true,
+    });
   };
   return (
     <section className="sidebar-machines" aria-label="Machines" data-testid="sidebar-machines">
       {isError && (
         <InlineAlert compact tone="warning" onRetry={retry} retrying={isFetching}>Machine usage may be out of date</InlineAlert>
       )}
-      <span id={hintId} hidden>{showOffline ? 'Activate to hide offline machines' : 'Activate to show offline machines'}</span>
       {rows.map((machine) => (
-        <MachineRow key={machine.key} machine={machine} pressed={showOffline} hintId={hintId}
-          onToggle={() => toggle(showOffline && !machine.online)} />
+        <MachineRow key={machine.key} machine={machine} onOpen={() => openMachine(machine)} />
       ))}
       {offline > 0 && (
-        <Button ref={disclosure} type="button" variant="ghost" size="small" className="sidebar-machines-more"
-          aria-expanded={showOffline} onClick={() => toggle(false)}>
+        <Button type="button" variant="ghost" size="small" className="sidebar-machines-more"
+          aria-expanded={showOffline} onClick={toggleOffline}>
           {showOffline ? 'Hide offline' : `+${offline} offline`}
         </Button>
       )}
+      {visible && unavailableMachine && createPortal(<Modal label={unavailableMachine.name} onClose={closeDetails}>
+        <ModalHeader title={unavailableMachine.name} onClose={closeDetails} closeLabel="Close machine details" />
+        <MachineCard machine={unavailableMachine} showName={false} />
+      </Modal>, document.body)}
     </section>
   );
 }

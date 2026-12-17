@@ -13,7 +13,7 @@ vi.mock('../lib/queries', () => ({ useInbox: vi.fn() }));
 vi.mock('../lib/useNotifyData', () => ({ useNotifySnapshot: vi.fn() }));
 vi.mock('../lib/sessionsCache', () => ({ useSidebarSessionList: vi.fn() }));
 vi.mock('../pages/SubscriptionUsage', () => ({ SubscriptionUsageContent: () => null }));
-vi.mock('../features', () => ({ featureNav: [], featureNavigation: [], featureFooterNavigation: [] }));
+vi.mock('../features', () => ({ featureNav: [], featureNavigation: [] }));
 vi.mock('./PhoneNavigation', () => ({ PhoneNavigation: ({ unreadSessions, unreadTotal }: { unreadSessions: number; unreadTotal: number }) => <><output aria-label="Phone unread sessions">{unreadSessions}</output><output aria-label="Phone unread inbox">{unreadTotal}</output></> }));
 
 const unread: NotifyEntry = { id: 'one', platform: 'opencode', status: 'waiting', seen: false };
@@ -80,4 +80,3 @@ it('counts only actionable recent sidebar rows using their current state', () =>
   expect(screen.getByRole('link', { name: 'Home, 2 unread sessions' })).toHaveTextContent('2');
   expect(screen.getByLabelText('Phone unread sessions')).toHaveTextContent('2');
 });
-

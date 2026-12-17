@@ -18,6 +18,9 @@ test('sidebar footer shows machine usage, details on hover and toggles offline m
     } },
     { key: 'remote-3', remoteId: 'r-pi', name: 'pi-lab', online: false, lastSeen: now - 3 * 3_600_000 },
   ] }));
+  await page.route('/api/resources?remoteId=r-fractal', (route) => route.fulfill({ json: {
+    timestamp: now, cpuPercent: 0, memoryBytes: 0, processes: [], history: [],
+  } }));
   await page.goto(`/session/${MOCK_SESSION.id}`);
   const machines = page.getByTestId('session-sidebar').getByRole('region', { name: 'Machines' });
   const fractal = machines.getByRole('button', { name: 'fractal: CPU 34%, memory 13.1 of 32.0 GB' });
@@ -38,6 +41,14 @@ test('sidebar footer shows machine usage, details on hover and toggles offline m
   // The choice is stored, so a reload keeps offline machines visible.
   await page.reload();
   await expect(machines.getByRole('button', { name: 'pi-lab: offline' })).toBeVisible();
-  await fractal.click();
+  await fractal.focus();
+  await fractal.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Activity' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Resources' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page).toHaveURL(/resourceMachine=r-fractal/);
+  await expect(page.getByText('No managed processes are running.')).toBeVisible();
+  await page.getByRole('button', { name: 'Close activity' }).click();
+  await expect(fractal).toBeFocused();
+  await machines.getByRole('button', { name: 'Hide offline' }).click();
   await expect(machines.getByRole('button', { name: /pi-lab/ })).toHaveCount(0);
 });
