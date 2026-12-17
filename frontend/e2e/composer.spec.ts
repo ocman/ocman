@@ -191,7 +191,7 @@ for (const entry of ['matching', 'stale', 'restored', 're-archived off-detail'] 
     } else {
       await publish(session, 1);
       if (entry === 're-archived off-detail') {
-        await expect(page.getByRole('button', { name: /^Background/ })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: /^Background \d+$/ })).toHaveCount(0);
         await publish({ ...session, archived: true }, 2, true);
       }
     }
@@ -200,10 +200,10 @@ for (const entry of ['matching', 'stale', 'restored', 're-archived off-detail'] 
   }
   try {
     if (entry === 'restored' || entry === 're-archived off-detail') {
-      await expect(page.getByRole('button', { name: /^Background/ })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^Background \d+$/ })).toHaveCount(0);
       await page.getByText(session.title, { exact: true }).click();
     } else {
-      await page.getByRole('button', { name: /^Background/ }).click({ timeout: 20_000 });
+      await page.getByRole('button', { name: /^Background \d+$/ }).click({ timeout: 20_000 });
       await page.getByRole('region', { name: /^Background/ }).getByText(session.title, { exact: true }).click();
     }
     await expect(page).toHaveURL(new RegExp(`/session/${session.id}(?:\\?|$)`));
