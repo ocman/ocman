@@ -223,18 +223,19 @@ func (m *Module) Project(ctx context.Context, rows []db.Session) ([]db.Session, 
 	if m.Store == nil || len(rows) == 0 {
 		return rows, nil
 	}
-	links, err := m.Store.SQL().QueryContext(ctx, `SELECT DISTINCT s.binding,a.binding,a.root FROM session_segment s JOIN session_segment a ON a.root=s.root AND a.end_count IS NULL`)
+	links, err := m.Store.SQL().QueryContext(ctx, `SELECT DISTINCT s.binding,a.binding,a.root,a.platform FROM session_segment s JOIN session_segment a ON a.root=s.root AND a.end_count IS NULL`)
 	if err != nil {
 		return nil, err
 	}
 	defer links.Close()
-	aliases, roots := map[string]string{}, map[string]string{}
+	type target struct{ root, platform string }
+	aliases, roots := map[string]string{}, map[string]target{}
 	for links.Next() {
-		var id, active, root string
-		if err := links.Scan(&id, &active, &root); err != nil {
+		var id, active, root, platform string
+		if err := links.Scan(&id, &active, &root, &platform); err != nil {
 			return nil, err
 		}
-		roots[id] = root
+		roots[id] = target{root: root, platform: platform}
 		if id == active {
 			aliases[id] = root
 		} else {
@@ -253,19 +254,105 @@ func (m *Module) Project(ctx context.Context, rows []db.Session) ([]db.Session, 
 			row.ID = root
 		}
 		// Children keep the execution that spawned them; show them under the conversation.
-		if root, ok := roots[row.ParentID]; ok {
-			row.ParentID = root
+		if t, ok := roots[row.ParentID]; ok {
+			row.ParentID = t.root
 		}
 		if row.Creator != nil {
-			if root, ok := roots[row.Creator.SessionID]; ok {
+			if t, ok := roots[row.Creator.SessionID]; ok {
 				creator := *row.Creator
-				creator.SessionID = root
+				creator.SessionID = t.root
+				if t.platform != "" {
+					creator.Platform = t.platform
+				}
 				row.Creator = &creator
 			}
 		}
 		out = append(out, row)
 	}
 	return out, nil
+}
+
+// ProjectCreators rewrites creator links on already-projected rows so a child
+// created by a switched conversation stays attached to its public root and
+// active platform.
+func (m *Module) ProjectCreators(ctx context.Context, rows []db.Session) error {
+	if m.Store == nil || len(rows) == 0 {
+		return nil
+	}
+	hasCreators := false
+	for i := range rows {
+		if rows[i].Creator != nil && rows[i].Creator.SessionID != "" {
+			hasCreators = true
+			break
+		}
+	}
+	if !hasCreators {
+		return nil
+	}
+	links, err := m.Store.SQL().QueryContext(ctx, `SELECT DISTINCT s.binding,a.root,a.platform FROM session_segment s JOIN session_segment a ON a.root=s.root AND a.end_count IS NULL`)
+	if err != nil {
+		return err
+	}
+	defer links.Close()
+	type target struct{ root, platform string }
+	roots := map[string]target{}
+	for links.Next() {
+		var id, root, platform string
+		if err := links.Scan(&id, &root, &platform); err != nil {
+			return err
+		}
+		roots[id] = target{root: root, platform: platform}
+	}
+	if err := links.Err(); err != nil {
+		return err
+	}
+	for i := range rows {
+		if rows[i].Creator == nil {
+			continue
+		}
+		if t, ok := roots[rows[i].Creator.SessionID]; ok {
+			creator := *rows[i].Creator
+			creator.SessionID = t.root
+			if t.platform != "" {
+				creator.Platform = t.platform
+			}
+			rows[i].Creator = &creator
+		}
+	}
+	return nil
+}
+
+// ProjectLineageCommitted projects a single row's parent and creator links
+// from the committed reader pool, for passive compact-row reads that must not
+// wait on a switch holding the writer.
+func (m *Module) ProjectLineageCommitted(ctx context.Context, row *db.Session) error {
+	if m.Store == nil || row == nil {
+		return nil
+	}
+	if row.ParentID != "" {
+		a, err := m.ActiveCommitted(ctx, row.ParentID)
+		if err != nil {
+			return err
+		}
+		if a.Root != "" {
+			row.ParentID = a.Root
+		}
+	}
+	if row.Creator != nil && row.Creator.SessionID != "" {
+		a, err := m.ActiveCommitted(ctx, row.Creator.SessionID)
+		if err != nil {
+			return err
+		}
+		if a.Root != "" {
+			creator := *row.Creator
+			creator.SessionID = a.Root
+			if a.Platform != "" {
+				creator.Platform = a.Platform
+			}
+			row.Creator = &creator
+		}
+	}
+	return nil
 }
 
 // ProjectDetail applies Project to a session that is not itself a switched
@@ -279,6 +366,9 @@ func (m *Module) ProjectDetail(ctx context.Context, d *platforms.SessionDetail) 
 		return err
 	}
 	*d.Session = rows[0]
+	if d.Creator != nil && d.Session.Creator != nil {
+		d.Creator = d.Session.Creator
+	}
 	d.SessionTree, err = m.Project(ctx, d.SessionTree)
 	return err
 }

@@ -241,6 +241,9 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 	if err := s.enrichSidebarCreators(ctx, all); err != nil {
 		return nil, err
 	}
+	if err := s.handoffModule().ProjectCreators(ctx, all); err != nil {
+		return nil, err
+	}
 	return all, nil
 }
 

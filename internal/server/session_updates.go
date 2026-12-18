@@ -29,13 +29,23 @@ func (s *Server) sessionUpdatesModule() *sessionupdates.Module {
 				if err := s.overlayPRWatchTasks(ctx, rows); err != nil {
 					return nil, err
 				}
-				// Creator provenance is keyed by the public connection, not the
-				// adapter's native kind. Match the sidebar list's lookup identity.
+				// Creator provenance is keyed by the public connection and conversation
+				// ID, not the adapter's native kind or execution binding.
 				rows[0].Platform = key.Platform
+				if err := s.applyConversationRowFlags(ctx, &rows[0]); err != nil {
+					return nil, err
+				}
+				rawID := rows[0].ID
+				if a, err := s.handoffModule().ActiveCommitted(ctx, rawID); err != nil {
+					return nil, err
+				} else if a.Root != "" {
+					rows[0].ID = a.Root
+				}
 				if err := s.enrichSidebarCreators(ctx, rows); err != nil {
 					return nil, err
 				}
-				if err := s.applyConversationRowFlags(ctx, &rows[0]); err != nil {
+				rows[0].ID = rawID
+				if err := s.handoffModule().ProjectLineageCommitted(ctx, &rows[0]); err != nil {
 					return nil, err
 				}
 				return &rows[0], nil

@@ -206,10 +206,10 @@ func TestProjectKeepsChildrenOfEveryBinding(t *testing.T) {
 	for _, row := range rows {
 		parents[row.ID] = row.ParentID
 		if row.Creator != nil {
-			parents[row.ID] = "creator:" + row.Creator.SessionID
+			parents[row.ID] = "creator:" + row.Creator.Platform + ":" + row.Creator.SessionID
 		}
 	}
-	want := map[string]string{root: "", "before": root, "during": root, "after": root, "other": "elsewhere", "launched": "creator:" + root}
+	want := map[string]string{root: "", "before": root, "during": root, "after": root, "other": "elsewhere", "launched": "creator:future:" + root}
 	if fmt.Sprint(parents) != fmt.Sprint(want) {
 		t.Fatalf("parents = %v, want %v", parents, want)
 	}
@@ -224,12 +224,16 @@ func TestProjectKeepsChildrenOfEveryBinding(t *testing.T) {
 	}
 
 	// Opening a child links back to the conversation, not a hidden execution.
-	d = &platforms.SessionDetail{Session: &db.Session{ID: "during", ParentID: first}, SessionTree: []db.Session{{ID: first}, {ID: "during", ParentID: first}}}
+	creator := &db.SessionCreator{Platform: "claude", SessionID: first}
+	d = &platforms.SessionDetail{Session: &db.Session{ID: "during", ParentID: first, Creator: creator}, Creator: creator, SessionTree: []db.Session{{ID: first}, {ID: "during", ParentID: first}}}
 	if err := m.ProjectDetail(ctx, d); err != nil {
 		t.Fatal(err)
 	}
 	if d.Session.ParentID != root || len(d.SessionTree) != 1 || d.SessionTree[0].ParentID != root {
 		t.Fatalf("child detail = %+v %+v", d.Session, d.SessionTree)
+	}
+	if d.Creator == nil || d.Creator.SessionID != root || d.Creator.Platform != "future" {
+		t.Fatalf("detail creator = %+v, want %q on future", d.Creator, root)
 	}
 }
 

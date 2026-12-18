@@ -297,7 +297,11 @@ func (s sessionMCPService) GetSession(ctx context.Context, platform, id string, 
 		detail.Session = &sessions[0]
 	}
 	s.enrichDetail(ctx, adapter, id, detail)
-	if err := s.server.handoffModule().Merge(ctx, segment, detail, messageLimit, 0, -1); err != nil {
+	if segment.Root != "" {
+		if err := s.server.handoffModule().Merge(ctx, segment, detail, messageLimit, 0, -1); err != nil {
+			return nil, err
+		}
+	} else if err := s.server.handoffModule().ProjectDetail(ctx, detail); err != nil {
 		return nil, err
 	}
 	return detail, nil

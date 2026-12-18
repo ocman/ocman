@@ -14,10 +14,14 @@ import (
 type compactEventPlatform struct {
 	*fakePlatform
 	reads atomic.Int32
+	rows  map[string]db.Session
 }
 
 func (p *compactEventPlatform) SidebarSession(_ context.Context, id string) (*db.Session, error) {
 	p.reads.Add(1)
+	if row, ok := p.rows[id]; ok {
+		return &row, nil
+	}
 	return &db.Session{ID: id, Platform: string(p.ID()), Title: "committed title", Status: db.StatusWaiting, LastTurnCompletedAt: 42}, nil
 }
 
@@ -196,8 +200,89 @@ func TestSwitchedConversationFlagsDoNotWaitForTheWriter(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	row := db.Session{ID: binding, Platform: "test"}
+	row := db.Session{ID: binding, Platform: "test", ParentID: binding, Creator: &db.SessionCreator{Platform: "old", SessionID: binding}}
 	if err := srv.applyConversationRowFlags(ctx, &row); err != nil || !row.Pinned {
 		t.Fatalf("overlay waited on the writer or lost the pin: %+v %v", row, err)
+	}
+	if err := srv.handoffModule().ProjectLineageCommitted(ctx, &row); err != nil || row.ParentID != root || row.Creator == nil || row.Creator.SessionID != root || row.Creator.Platform != "test" {
+		t.Fatalf("lineage projection waited on the writer or failed: %+v (creator=%+v) %v", row, row.Creator, err)
+	}
+}
+
+// Regression: selecting a child of a pinned switched conversation triggers a
+// compact sidebar update. If parentId or creator still names the parent's raw
+// execution binding (or old platform), the sidebar detaches the child into the
+// unpinned section until the next full list refresh reprojects it.
+func TestChildOfSwitchedConversationKeepsParentAndCreatorOnLiveUpdates(t *testing.T) {
+	srv, reg := newSessionsTestServer(t)
+	parentRoot := "ocm_00000000-0000-4000-8000-000000000010"
+	parentBinding := "ocm_00000000-0000-4000-8000-000000000011"
+	nativeChild := "ocm_00000000-0000-4000-8000-000000000012"
+	creatorChild := "ocm_00000000-0000-4000-8000-000000000013"
+	switchedChildRoot := "ocm_00000000-0000-4000-8000-000000000014"
+	switchedChildBinding := "ocm_00000000-0000-4000-8000-000000000015"
+	reg.Register(&compactEventPlatform{
+		fakePlatform: &fakePlatform{PlatformID: "test"},
+		rows: map[string]db.Session{
+			nativeChild:          {ID: nativeChild, Platform: "test", ParentID: parentBinding, Status: db.StatusDone},
+			creatorChild:         {ID: creatorChild, Platform: "test", Status: db.StatusDone},
+			switchedChildBinding: {ID: switchedChildBinding, Platform: "test", Status: db.StatusDone},
+		},
+	})
+	if _, err := srv.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES
+		(?,0,?,'old',0,1),(?,1,?,'test',0,NULL),
+		(?,0,?,'old',0,1),(?,1,?,'test',0,NULL)`,
+		parentRoot, parentRoot, parentRoot, parentBinding,
+		switchedChildRoot, switchedChildRoot, switchedChildRoot, switchedChildBinding); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.stateDB.RecordSessionCreator(t.Context(), state.SessionCreator{
+		Platform: "test", SessionID: creatorChild, CreatorPlatform: "old", CreatorSessionID: parentBinding, CreatedAt: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.stateDB.RecordSessionCreator(t.Context(), state.SessionCreator{
+		Platform: "test", SessionID: switchedChildRoot, CreatorPlatform: "old", CreatorSessionID: parentRoot, CreatedAt: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	updates := srv.sessionUpdatesModule()
+	if err := updates.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); updates.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	sub, unsub := srv.broadcastHub.subscribe()
+	defer unsub()
+
+	readRow := func(id string) db.Session {
+		t.Helper()
+		srv.broadcastSidebarChanged("test", id)
+		select {
+		case event := <-sub.ch:
+			var payload struct{ Session, Patch *db.Session }
+			if err := json.Unmarshal(event.data, &payload); err != nil {
+				t.Fatal(err)
+			}
+			if payload.Session == nil || payload.Patch == nil {
+				t.Fatalf("missing compact row for %s: %s", id, event.data)
+			}
+			return *payload.Session
+		case <-time.After(3 * time.Second):
+			t.Fatalf("no compact event for %s", id)
+			return db.Session{}
+		}
+	}
+
+	if got := readRow(nativeChild); got.ParentID != parentRoot {
+		t.Fatalf("native child parentId = %q, want %q", got.ParentID, parentRoot)
+	}
+	if got := readRow(creatorChild); got.Creator == nil || got.Creator.SessionID != parentRoot || got.Creator.Platform != "test" {
+		t.Fatalf("creator child creator = %+v, want %q on test", got.Creator, parentRoot)
+	}
+	if got := readRow(switchedChildBinding); got.ID != switchedChildRoot || got.Creator == nil || got.Creator.SessionID != parentRoot || got.Creator.Platform != "test" {
+		t.Fatalf("switched child = %+v (creator=%+v), want id=%q creator=%q on test", got, got.Creator, switchedChildRoot, parentRoot)
 	}
 }

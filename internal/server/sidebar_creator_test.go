@@ -73,3 +73,47 @@ func TestSidebarCreatorScopeAndErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSidebarProjectsSwitchedCreator(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	parentRoot := "ocm_00000000-0000-4000-8000-000000000020"
+	parentBinding := "ocm_00000000-0000-4000-8000-000000000021"
+	reg.Register(&compactTestPlatform{fakePlatform: &fakePlatform{PlatformID: "opencode"}, rows: []db.Session{
+		{ID: "child-binding", Platform: "opencode", Directory: "/project", Status: db.StatusDone},
+		{ID: "child-root", Platform: "opencode", Directory: "/project", Status: db.StatusDone},
+		{ID: parentBinding, Platform: "opencode", Directory: "/project", Status: db.StatusDone},
+	}})
+	if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'claude',0,1),(?,1,?,'opencode',0,NULL)`,
+		parentRoot, parentRoot, parentRoot, parentBinding); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.stateDB.RecordSessionCreator(t.Context(), state.SessionCreator{
+		Platform: "opencode", SessionID: "child-binding", CreatorPlatform: "claude", CreatorSessionID: parentBinding, CreatedAt: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.stateDB.RecordSessionCreator(t.Context(), state.SessionCreator{
+		Platform: "opencode", SessionID: "child-root", CreatorPlatform: "claude", CreatorSessionID: parentRoot, CreatedAt: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	s.handleSessions(w, httptest.NewRequest(http.MethodGet, "/api/sessions?view=sidebar&limit=0", nil))
+	if w.Code != http.StatusOK {
+		t.Fatal(w.Body.String())
+	}
+	var rows []db.Session
+	if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]db.Session{}
+	for _, row := range rows {
+		byID[row.ID] = row
+	}
+	for _, id := range []string{"child-binding", "child-root"} {
+		got := byID[id]
+		if got.Creator == nil || got.Creator.SessionID != parentRoot || got.Creator.Platform != "opencode" {
+			t.Fatalf("%s creator = %+v, want %q on opencode", id, got.Creator, parentRoot)
+		}
+	}
+}
