@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -206,6 +206,25 @@ it('shows a skeleton instead of a cached open status until the live status arriv
   await act(async () => finish({ pullRequests: [{ ...saved, pr: { ...saved.pr, status: 'merged' } }] }));
   expect(await card.findByRole('img', { name: 'PR status: Merged' })).toBeVisible();
   expect(card.getByRole('listitem')).not.toHaveAttribute('aria-busy');
+});
+
+it('shows last-known statuses instead of skeletons when the live read is paused offline', async () => {
+  const client = new QueryClient();
+  const saved = { ...savedLink, remoteId: 'local', sessionId: 'preview', platform: 'opencode' };
+  client.setQueryData(['sidebar-session-preview-prs', 'opencode', 'preview'], { pullRequests: [saved] });
+  beginLinkedPRRead(client)([saved]);
+  onlineManager.setOnline(false);
+  try {
+    const row = renderRow({}, { client });
+    act(() => row.focus());
+    const card = within(screen.getByTestId('sidebar-session-preview'));
+    expect(await card.findByRole('img', { name: 'PR status: Open, Last known' })).toBeVisible();
+    expect(card.getByRole('listitem')).not.toHaveAttribute('aria-busy');
+    expect(card.getByText('Linked pull requests (last known)')).toBeVisible();
+    expect(prWorkflowApi.metadata).not.toHaveBeenCalled();
+  } finally {
+    onlineManager.setOnline(true);
+  }
 });
 
 it('shares a merged status across sessions even when an older preview response arrives late', async () => {

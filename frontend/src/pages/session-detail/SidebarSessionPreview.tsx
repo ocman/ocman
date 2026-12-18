@@ -135,7 +135,8 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
   // Until this preview's first live read settles, saved or cached statuses can
   // be stale (an "Open" that is already merged), so show a skeleton instead.
   // A merge is terminal, so a cached merged status is safe to show early.
-  const firstRead = saved.isSuccess && !metadata.isFetchedAfterMount;
+  // A paused (offline) read is not in flight, so it falls back to last known.
+  const firstRead = !metadata.isFetchedAfterMount && metadata.isFetching;
   const outdated = saved.isError || metadata.isError || (verified && lastKnown);
 
   return <div className="session-preview-prs">
