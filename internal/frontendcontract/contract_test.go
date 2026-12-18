@@ -28,6 +28,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/remote"
 	"github.com/ocman/ocman/internal/sessioncompaction"
+	"github.com/ocman/ocman/internal/sessionusage"
 )
 
 type field struct {
@@ -59,6 +60,7 @@ var dtos = map[string]any{
 	"LSPServer":           platforms.LSPServer{},
 	"SessionWarning":      platforms.SessionWarning{},
 	"SessionCompaction":   sessioncompaction.Entry{},
+	"ReportedUsage":       sessionusage.ReportedUsage{},
 	"MetricsSummary":      db.MetricsSummary{},
 	"MetricsPoint":        db.MetricsPoint{},
 	"SpendPoint":          db.SpendPoint{},

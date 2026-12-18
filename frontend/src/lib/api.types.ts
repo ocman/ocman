@@ -461,6 +461,13 @@ export interface SessionCompaction {
   error?: string;
 }
 
+export interface ReportedUsage {
+  used: number;
+  size: number;
+  cost?: SessionInfo['reportedCost'];
+  observedAt: number;
+}
+
 export interface SessionDetail {
   historyRetryOffset?: number;
   compactions?: SessionCompaction[];
@@ -470,6 +477,7 @@ export interface SessionDetail {
   parts: Part[];
   totalMessages?: number;
   contextTokenCount?: number;
+  reportedUsage?: ReportedUsage;
   defaultAgent?: string;
   defaultModel?: string;
   warnings?: SessionWarning[];

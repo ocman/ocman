@@ -1308,6 +1308,24 @@
         "omitempty": false
       }
     ],
+    "ReportedUsage": [
+      {
+        "name": "cost",
+        "omitempty": true
+      },
+      {
+        "name": "observedAt",
+        "omitempty": false
+      },
+      {
+        "name": "size",
+        "omitempty": false
+      },
+      {
+        "name": "used",
+        "omitempty": false
+      }
+    ],
     "Session": [
       {
         "name": "activeDurationMs",

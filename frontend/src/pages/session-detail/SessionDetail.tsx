@@ -44,7 +44,6 @@ import { useTmux } from '../../lib/useTmux';
 import { useApiStore } from '../../lib/apiStore';
 import { useCheckoutGitInfos } from '../../lib/useGitInfo';
 import { usePlatformCapabilities, usePlatformName } from '../../lib/useCapabilities';
-import { useSessionInfo } from '../../lib/useSessionInfo';
 import {
   isSessionRunning,
   computeLiveTokens,
@@ -504,8 +503,6 @@ export function SessionDetail({ id }: SessionDetailProps) {
   // Aggregate token/cost stats.
   const liveTokens = computeLiveTokens(messages);
   const tokenStats = mergeTokenStats(session, liveTokens);
-  const { data: usageInfo } = useSessionInfo(session?.id, { platformId: session?.platform,
-    dirtyTick: session?.lastTurnCompletedAt ?? session?.timeUpdated });
   const sessionTreeStats = session ? aggregateSessionTreeStats(
     session,
     [...sessionTree, ...recentSessions],
@@ -953,9 +950,9 @@ export function SessionDetail({ id }: SessionDetailProps) {
                         onAgentChange: handleAgentChange,
                         agents,
                         agentsLoaded,
-                        contextTokens: usageInfo?.context.limit ? usageInfo.context.tokens : session.contextTokenCount || usageInfo?.context.tokens,
-                        contextLimit: usageInfo?.context.limit,
-                        reportedCost: usageInfo?.reportedCost,
+                        contextTokens: session.reportedUsage?.used ?? session.contextTokenCount,
+                        contextLimit: session.reportedUsage?.size,
+                        reportedCost: session.reportedUsage?.cost,
                         activeDurationMs: session.activeDurationMs,
                         timeCreated: session.timeCreated,
                         durationMs: session.durationMs,

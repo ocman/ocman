@@ -6,6 +6,7 @@ import type { PendingQuestion } from '../components/session/QuestionPrompt';
 
 /** Session metadata as held by the page, including SessionDetail extras. */
 export type SessionMetadata = SessionDetail['session'] & {
+  reportedUsage?: SessionDetail['reportedUsage'];
   defaultAgent?: string;
   defaultModel?: string;
   warnings?: SessionDetail['warnings'];

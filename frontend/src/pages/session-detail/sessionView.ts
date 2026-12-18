@@ -22,6 +22,7 @@ export function viewFromDetail(id: string, detail: SessionDetail): SessionView {
     session: {
       ...detail.session,
       contextTokenCount: detail.session.contextTokenCount ?? detail.contextTokenCount,
+      reportedUsage: detail.reportedUsage,
       defaultAgent: detail.defaultAgent,
       defaultModel: detail.defaultModel,
       warnings: detail.warnings ?? [],

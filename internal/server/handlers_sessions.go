@@ -215,6 +215,9 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 	if detail.HistoryRetryOffset != nil {
 		body["historyRetryOffset"] = *detail.HistoryRetryOffset
 	}
+	if detail.ReportedUsage != nil {
+		body["reportedUsage"] = detail.ReportedUsage
+	}
 	if detail.Creator != nil {
 		body["creator"] = detail.Creator
 	}

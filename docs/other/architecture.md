@@ -1110,6 +1110,7 @@ flowchart TD
       History -->|commit observer| Owner[Owner stream:<br/>ocman.history.committed]
       Owner --> Hub
       History --> Read[GET /api/session/id]
+      Usage[(Owner's latest usage report)] -->|newest page only| Read
       Ledger --> Read
       Read -->|snapshot + stream.cursor| Browser
       Hub -->|events after cursor, ID replacements, history.committed| Browser
@@ -1142,6 +1143,10 @@ flowchart TD
     later messages is forgotten, not tombstoned, since ingestion order is not
     guaranteed. Remote owners return history uncomposed; the hub that streams
     the session composes it once.
+  - The newest page also carries the owner's latest reported context and optional
+    cumulative cost. The composer refreshes them on open and when it rereads the
+    conversation after a turn. A usage-only update does not trigger a new read.
+    The composer never requests the full Session Info projection for these values.
   - `statev2.DB.OnCommitted` notifies the owner after each commit. Owner session
     streams forward a coalesced `ocman.history.committed` synthetic frame,
     mapped to `history.committed`, including through remote tunnels.

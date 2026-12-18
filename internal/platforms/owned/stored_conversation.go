@@ -88,6 +88,12 @@ func (a *Adapter) storedConversation(ctx context.Context, id string, limit, offs
 	if err != nil {
 		return nil, err
 	}
+	if offset == 0 {
+		detail.ReportedUsage, err = a.history.ReportedUsage(ctx, page.Session.InstanceID, page.Session.SessionID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if identity, err := a.storedIdentity(ctx, id); err == nil {
 		detail.Compactions, err = a.history.SessionCompactions(ctx, page.Session.InstanceID, identity.ID)
 		if err != nil {

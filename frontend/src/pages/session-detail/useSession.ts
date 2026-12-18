@@ -100,6 +100,7 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
     session: {
       ...cached.session,
       contextTokenCount: cached.session.contextTokenCount ?? cached.contextTokenCount,
+      reportedUsage: cached.reportedUsage,
       defaultAgent: cached.defaultAgent,
       defaultModel: cached.defaultModel,
       warnings: cached.warnings ?? [],

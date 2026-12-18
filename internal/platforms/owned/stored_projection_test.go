@@ -87,6 +87,14 @@ func TestSessionInfoReadsReportedUsageWithoutReplacingAccounting(t *testing.T) {
 	if err != nil || info == nil || info.Context.Limit != 100 || info.Tokens.Input != 7 || info.ReportedCost == nil || *info.ReportedCost != *u.Cost {
 		t.Fatalf("session info = %+v, %v", info, err)
 	}
+	detail, err := a.Session(t.Context(), id, 1, 0)
+	if err != nil || detail.ReportedUsage == nil || detail.ReportedUsage.Used != 0 || detail.ReportedUsage.Size != 100 || detail.ReportedUsage.Cost == nil || *detail.ReportedUsage.Cost != *u.Cost || len(detail.Messages) != 1 {
+		t.Fatalf("latest page reported usage = %+v, %v", detail, err)
+	}
+	older, err := a.Session(t.Context(), id, 1, 1)
+	if err != nil || older.ReportedUsage != nil || len(older.Messages) != 1 {
+		t.Fatalf("older page = %+v, %v", older, err)
+	}
 	row, err := a.SessionSummary(t.Context(), id)
 	if err != nil || row == nil || row.TotalCost != 0.5 {
 		t.Fatalf("message accounting changed: %+v, %v", row, err)

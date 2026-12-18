@@ -29,6 +29,7 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/sessioncompaction"
+	"github.com/ocman/ocman/internal/sessionusage"
 )
 
 // ID identifies a platform adapter, e.g. "opencode", "claudecode".
@@ -43,20 +44,21 @@ type ID string
 // FR-14. Every adapter must return the same shape — handlers trust the
 // typed fields rather than extracting from a map.
 type SessionDetail struct {
-	HistoryRetryOffset *int                      `json:"historyRetryOffset,omitempty"`
-	OwnerHistoryAt     int64                     `json:"ownerHistoryAt,omitempty"` // owner clock after reading this history
-	Compactions        []sessioncompaction.Entry `json:"compactions,omitempty"`
-	Creator            *SessionCreator           `json:"creator,omitempty"`
-	Session            *db.Session               `json:"session"`
-	SessionTree        []db.Session              `json:"sessionTree"`
-	Messages           []db.Message              `json:"messages"`
-	Parts              []db.Part                 `json:"parts"`
-	TotalMessages      int                       `json:"totalMessages"`
-	ContextTokenCount  int64                     `json:"contextTokenCount,omitempty"`
-	DefaultAgent       string                    `json:"defaultAgent,omitempty"` // composer-agent (OpenCode "build"/"plan"/...) default
-	DefaultModel       string                    `json:"defaultModel,omitempty"`
-	Warnings           []SessionWarning          `json:"warnings,omitempty"`
-	ConversationSource string                    `json:"-"`
+	HistoryRetryOffset *int                        `json:"historyRetryOffset,omitempty"`
+	OwnerHistoryAt     int64                       `json:"ownerHistoryAt,omitempty"` // owner clock after reading this history
+	Compactions        []sessioncompaction.Entry   `json:"compactions,omitempty"`
+	Creator            *SessionCreator             `json:"creator,omitempty"`
+	Session            *db.Session                 `json:"session"`
+	SessionTree        []db.Session                `json:"sessionTree"`
+	Messages           []db.Message                `json:"messages"`
+	Parts              []db.Part                   `json:"parts"`
+	TotalMessages      int                         `json:"totalMessages"`
+	ContextTokenCount  int64                       `json:"contextTokenCount,omitempty"`
+	ReportedUsage      *sessionusage.ReportedUsage `json:"reportedUsage,omitempty"`
+	DefaultAgent       string                      `json:"defaultAgent,omitempty"` // composer-agent (OpenCode "build"/"plan"/...) default
+	DefaultModel       string                      `json:"defaultModel,omitempty"`
+	Warnings           []SessionWarning            `json:"warnings,omitempty"`
+	ConversationSource string                      `json:"-"`
 }
 
 // SessionWarning carries a non-blocking, platform-normalized condition that

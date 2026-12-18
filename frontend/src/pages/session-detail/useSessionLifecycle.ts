@@ -193,6 +193,7 @@ export function useSessionLifecycle({ sessionId, routedPlatform, fetchSession, r
           totalMessages: detail.totalMessages || detail.session.messageCount || 0,
           compactions: detail.compactions,
           contextTokenCount: detail.contextTokenCount,
+          reportedUsage: detail.reportedUsage,
           defaultAgent: detail.defaultAgent,
           defaultModel: detail.defaultModel,
           warnings: detail.warnings,
