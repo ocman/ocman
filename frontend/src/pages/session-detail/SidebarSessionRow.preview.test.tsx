@@ -244,7 +244,7 @@ it('shares a merged status across sessions even when an older preview response a
     <SessionPullRequests sessionId="another" platform="opencode" />
   </ConfirmContext.Provider></QueryClientProvider>);
   await screen.findByRole('button', { name: 'Merged PRs (1)' });
-  expect(await card.findByText('Merged')).toBeVisible();
+  expect(await card.findByRole('img', { name: 'PR status: Merged, Last known' })).toBeVisible();
   await act(async () => finish({ pullRequests: [saved] }));
   expect(await card.findByRole('img', { name: 'PR status: Merged' })).toBeVisible();
 });
