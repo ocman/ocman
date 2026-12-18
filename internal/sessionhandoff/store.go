@@ -106,8 +106,17 @@ func (m *Module) ArchiveBindings(ctx context.Context, scope func(string) string)
 }
 
 func (m *Module) Original(ctx context.Context, root string) (string, error) {
+	return original(ctx, m.Store.SQL(), root)
+}
+
+// OriginalCommitted is Original on the committed reader pool, for passive reads.
+func (m *Module) OriginalCommitted(ctx context.Context, root string) (string, error) {
+	return original(ctx, m.Store.ReadOnlySQL(), root)
+}
+
+func original(ctx context.Context, q *sql.DB, root string) (string, error) {
 	var platform string
-	err := m.Store.SQL().QueryRowContext(ctx, `SELECT platform FROM session_segment WHERE root=? AND seq=0`, root).Scan(&platform)
+	err := q.QueryRowContext(ctx, `SELECT platform FROM session_segment WHERE root=? AND seq=0`, root).Scan(&platform)
 	return platform, err
 }
 

@@ -35,7 +35,7 @@ func (s *Server) sessionUpdatesModule() *sessionupdates.Module {
 				if err := s.enrichSidebarCreators(ctx, rows); err != nil {
 					return nil, err
 				}
-				if err := s.applyConversationRowFlags(ctx, &rows[0], key.Platform); err != nil {
+				if err := s.applyConversationRowFlags(ctx, &rows[0]); err != nil {
 					return nil, err
 				}
 				return &rows[0], nil

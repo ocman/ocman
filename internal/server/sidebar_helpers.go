@@ -76,15 +76,21 @@ func applyConversationFlags(rows []db.Session, keys map[string]state.Key, flags 
 
 // applyConversationRowFlags is the single-row form of applyConversationFlags
 // for compact change events: a switched conversation's execution row must
-// carry the flags stored under the conversation's durable key.
-func (s *Server) applyConversationRowFlags(ctx context.Context, row *db.Session, platform string) error {
+// carry the flags stored under the conversation's durable key. It is a passive
+// read, so it uses committed state and never waits on the writer.
+func (s *Server) applyConversationRowFlags(ctx context.Context, row *db.Session) error {
 	if s.stateDB == nil {
 		return nil
 	}
-	key, err := s.stateKeyFor(ctx, platform, row.ID)
-	if err != nil || key.SessionID == row.ID {
+	a, err := s.handoffModule().ActiveCommitted(ctx, row.ID)
+	if err != nil || a.Root == "" || a.Root == row.ID {
 		return err
 	}
+	original, err := s.handoffModule().OriginalCommitted(ctx, a.Root)
+	if err != nil {
+		return err
+	}
+	key := state.Key{Platform: s.sessionStatePlatform(original), SessionID: a.Root}
 	mode, err := s.archiveResurfaceMode(ctx)
 	if err != nil {
 		return err
