@@ -11,17 +11,17 @@ const STATUS = {
 
 const UNVERIFIED_LABEL = { status: 'Last known', checks: 'Checks unverified' } as const;
 
-function badgeChecks(active: boolean, describeChecks: boolean, ci?: CIState, checks?: readonly Check[]) {
+function badgeChecks(active: boolean, showLabel: boolean, ci?: CIState, checks?: readonly Check[]) {
   // The forge rolls up to failure as soon as any check fails, even while others run.
   const state = ci === 'failure' && checks?.some(check => check.state === 'pending') ? 'pending' : ci;
   const failed = ci === 'failure' || checks?.some(check => check.state === 'failure') === true;
   const alert = active && (state === 'pending' || state === 'failure') ? state : undefined;
-  const described = alert ?? (describeChecks ? state : undefined);
+  const described = alert ?? (showLabel ? state : undefined);
   const ciLabel = described === 'pending' && failed ? `${CI_LABEL.pending}, ${CI_LABEL.failure}` : described && CI_LABEL[described];
   return { alert, ciLabel };
 }
 
-export function PRStatusBadge({ status, ci, checks, checkError, mergeable, approved, unverified, showLabel = false, showCheckLabel = false, describeChecks = showLabel, inline = false }: {
+export function PRStatusBadge({ status, ci, checks, checkError, mergeable, approved, unverified, showLabel = false, showCheckLabel = false, inline = false }: {
   status: PR['status'];
   ci?: CIState;
   checks?: readonly Check[];
@@ -31,11 +31,10 @@ export function PRStatusBadge({ status, ci, checks, checkError, mergeable, appro
   unverified?: 'status' | 'checks';
   showLabel?: boolean;
   showCheckLabel?: boolean;
-  describeChecks?: boolean;
   inline?: boolean;
 }) {
   const active = status === 'open' || status === 'draft';
-  const { alert, ciLabel } = badgeChecks(active, describeChecks, ci, checks);
+  const { alert, ciLabel } = badgeChecks(active, showLabel, ci, checks);
   const blocked = active && mergeable === false;
   const checkNotice = checkError ? ci ? 'Check refresh failed' : 'Could not load checks' : undefined;
   const visibleChecks = showCheckLabel ? [ciLabel, checkNotice].filter(Boolean).join(' · ') : checkNotice;
