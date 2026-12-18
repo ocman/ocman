@@ -130,12 +130,16 @@ describe('MarkdownText', () => {
     ['/api/file/token', '/api/file/token?t=1000'],
     ['//old.ocman.example/api/file/token', '/api/file/token?t=1000'],
   ])('renders image %s with source %s in both previews', async (url, expected) => {
-    vi.spyOn(Date, 'now').mockReturnValue(1000);
-    render(<MarkdownContent text={`![Chart](${url})`} />);
-    expect(screen.getByRole('img', { name: 'Chart' })).toHaveAttribute('src', expected);
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Expand Chart' }));
-    for (const image of screen.getAllByRole('img', { name: 'Chart' })) {
-      expect(image).toHaveAttribute('src', expected);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    try {
+      render(<MarkdownContent text={`![Chart](${url})`} />);
+      expect(screen.getByRole('img', { name: 'Chart' })).toHaveAttribute('src', expected);
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Expand Chart' }));
+      for (const image of screen.getAllByRole('img', { name: 'Chart' })) {
+        expect(image).toHaveAttribute('src', expected);
+      }
+    } finally {
+      now.mockRestore();
     }
   });
 
@@ -150,6 +154,7 @@ describe('MarkdownText', () => {
     expect(container.querySelector('img')).toBeNull();
     await waitFor(() => expect(video).toHaveAttribute('src', expect.stringMatching(/^\/api\/file\/L3Yu\.4102444800\.fresh\?t=\d+$/)));
     expect(postJSON).toHaveBeenCalledWith('/api/files/refresh', { url: '/api/file/L3Yu.sig' });
+    expect(video.querySelector('a')).toHaveAttribute('href', '/api/file/L3Yu.4102444800.fresh');
   });
 
   it('keeps external videos as links and other titles on images', () => {

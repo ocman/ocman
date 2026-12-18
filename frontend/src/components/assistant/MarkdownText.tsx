@@ -143,12 +143,12 @@ function relativeFileURL(href: string | undefined, owner: string): string | unde
 // their MIME type as the image title: ![label](url "video/mp4").
 function MarkdownImage({ node: _node, alt = '', src, title, ...props }: ComponentProps<'img'> & { node?: unknown }) {
   const owner = useContext(PreviewOwnerContext);
-  const fresh = useFreshUncachedFileURL(relativeFileURL(src, owner));
+  const { href: fresh, busted } = useFreshUncachedFileURL(relativeFileURL(src, owner));
   if (isVideoType(title)) {
-    if (isPlayableVideoSource(fresh)) return <InlineVideo src={fresh} label={alt} />;
+    if (isPlayableVideoSource(fresh)) return <InlineVideo src={busted ?? fresh} linkHref={fresh} label={alt} />;
     return <MarkdownLink href={src}>{alt || src}</MarkdownLink>;
   }
-  return <PreviewImage buttonClassName="oc-md-image" alt={alt} src={fresh} title={title} {...props} />;
+  return <PreviewImage buttonClassName="oc-md-image" alt={alt} src={busted} title={title} {...props} />;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

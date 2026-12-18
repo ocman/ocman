@@ -70,10 +70,12 @@ export function cacheBustFileURL(href: string | undefined, stamp: number): strin
   return `${base}?t=${stamp}${hash && '#' + hash}`;
 }
 
-/** useFreshFileURL plus a per-mount cache-busting timestamp. */
-export function useFreshUncachedFileURL(href: string | undefined): string | undefined {
+/** useFreshFileURL plus a per-mount cache-busted variant for media requests.
+ * `href` stays unstamped for links and identities. */
+export function useFreshUncachedFileURL(href: string | undefined): { href: string | undefined; busted: string | undefined } {
   const [stamp] = useState(() => Date.now());
-  return cacheBustFileURL(useFreshFileURL(href), stamp);
+  const fresh = useFreshFileURL(href);
+  return { href: fresh, busted: cacheBustFileURL(fresh, stamp) };
 }
 
 /** Inverse of cacheBustFileURL, for identities that must not change per mount
