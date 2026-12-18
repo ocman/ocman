@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { postJSON } = vi.hoisted(() => ({ postJSON: vi.fn() }));
 vi.mock('./api.requests', () => ({ postJSON }));
 
-import { fileURLNeedsRefresh, refreshFileURL, resetFileURLRefreshes, useFreshFileURL } from './fileUrls';
+import { cacheBustFileURL, fileURLNeedsRefresh, refreshFileURL, resetFileURLRefreshes, useFreshFileURL } from './fileUrls';
 
 const now = Date.UTC(2026, 10, 1);
 const inDays = (days: number) => Math.floor((now + days * 86_400_000) / 1000);
@@ -81,5 +81,17 @@ describe('useFreshFileURL', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('cacheBustFileURL', () => {
+  it('adds a timestamp to embedded-file URLs, local and remote', () => {
+    expect(cacheBustFileURL('/api/file/abc.123.sig', 42)).toBe('/api/file/abc.123.sig?t=42');
+    expect(cacheBustFileURL('/api/remote-resources/r1/api/file/abc.123.sig', 42)).toBe('/api/remote-resources/r1/api/file/abc.123.sig?t=42');
+  });
+  it('keeps the hash and leaves other URLs alone', () => {
+    expect(cacheBustFileURL('/api/file/abc.123.sig#x', 42)).toBe('/api/file/abc.123.sig?t=42#x');
+    expect(cacheBustFileURL('https://example.com/a.png', 42)).toBe('https://example.com/a.png');
+    expect(cacheBustFileURL(undefined, 42)).toBeUndefined();
   });
 });

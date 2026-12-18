@@ -58,3 +58,20 @@ export function useFreshFileURL(href: string | undefined): string | undefined {
 export function resetFileURLRefreshes() {
   refreshed.clear();
 }
+
+/** Adds a `t` timestamp to an embedded-file URL so the browser refetches it.
+ * The signed token is the same each time an agent re-embeds a regenerated file
+ * at one path, so without this the browser keeps showing its cached copy. The
+ * server ignores the query; other URLs are returned untouched. */
+export function cacheBustFileURL(href: string | undefined, stamp: number): string | undefined {
+  if (!href || !FILE_URL.test(href.split('#')[0].split('?')[0])) return href;
+  const [base, hash = ''] = href.split('#');
+  if (base.includes('?')) return href;
+  return `${base}?t=${stamp}${hash && '#' + hash}`;
+}
+
+/** useFreshFileURL plus a per-mount cache-busting timestamp. */
+export function useFreshUncachedFileURL(href: string | undefined): string | undefined {
+  const [stamp] = useState(() => Date.now());
+  return cacheBustFileURL(useFreshFileURL(href), stamp);
+}

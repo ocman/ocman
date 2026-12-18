@@ -18,7 +18,7 @@ import { remarkFactoryIssueReferences } from '../factoryIssueReferences';
 import { FactoryIssueReference } from '../FactoryIssueReference';
 import { useBetaFeatures } from '../../lib/betaFeatures';
 import { lazyComponent } from '../lazyComponent';
-import { useFreshFileURL } from '../../lib/fileUrls';
+import { useFreshFileURL, useFreshUncachedFileURL } from '../../lib/fileUrls';
 import { PreviewOwnerContext, PreviewSessionContext } from '../../lib/previews';
 import { isOcmanSessionId } from '../../lib/sessionReferences';
 import { SessionReference } from './SessionReference';
@@ -143,7 +143,7 @@ function relativeFileURL(href: string | undefined, owner: string): string | unde
 // their MIME type as the image title: ![label](url "video/mp4").
 function MarkdownImage({ node: _node, alt = '', src, title, ...props }: ComponentProps<'img'> & { node?: unknown }) {
   const owner = useContext(PreviewOwnerContext);
-  const fresh = useFreshFileURL(relativeFileURL(src, owner));
+  const fresh = useFreshUncachedFileURL(relativeFileURL(src, owner));
   if (isVideoType(title)) {
     if (isPlayableVideoSource(fresh)) return <InlineVideo src={fresh} label={alt} />;
     return <MarkdownLink href={src}>{alt || src}</MarkdownLink>;

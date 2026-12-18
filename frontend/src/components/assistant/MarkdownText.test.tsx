@@ -124,12 +124,13 @@ describe('MarkdownText', () => {
   });
 
   it.each([
-    ['http://127.0.0.1:8228/api/file/token', '/api/file/token'],
+    ['http://127.0.0.1:8228/api/file/token', '/api/file/token?t=1000'],
     ['https://old.ocman.example/api/artifacts/report/files/0?download=1#preview', '/api/artifacts/report/files/0?download=1#preview'],
     [`${window.location.origin}/images/chart.png`, '/images/chart.png'],
-    ['/api/file/token', '/api/file/token'],
-    ['//old.ocman.example/api/file/token', '/api/file/token'],
+    ['/api/file/token', '/api/file/token?t=1000'],
+    ['//old.ocman.example/api/file/token', '/api/file/token?t=1000'],
   ])('renders image %s with source %s in both previews', async (url, expected) => {
+    vi.spyOn(Date, 'now').mockReturnValue(1000);
     render(<MarkdownContent text={`![Chart](${url})`} />);
     expect(screen.getByRole('img', { name: 'Chart' })).toHaveAttribute('src', expected);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Expand Chart' }));
@@ -147,7 +148,7 @@ describe('MarkdownText', () => {
     expect(video).toHaveAttribute('playsinline');
     expect(video).toHaveAttribute('preload', 'metadata');
     expect(container.querySelector('img')).toBeNull();
-    await waitFor(() => expect(video).toHaveAttribute('src', '/api/file/L3Yu.4102444800.fresh'));
+    await waitFor(() => expect(video).toHaveAttribute('src', expect.stringMatching(/^\/api\/file\/L3Yu\.4102444800\.fresh\?t=\d+$/)));
     expect(postJSON).toHaveBeenCalledWith('/api/files/refresh', { url: '/api/file/L3Yu.sig' });
   });
 

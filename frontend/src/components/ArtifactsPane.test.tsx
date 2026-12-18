@@ -96,7 +96,7 @@ it('retains the owner in expanded remote Markdown sidebar embeds and links', asy
     session={{ id: 's1', remoteId: 'box' } as Session} messageBookmarkGroups={[]}
     selectedMessageBookmarkKey={null} onRemoveMessageBookmark={vi.fn()} onScrollToMessageBookmark={vi.fn()} /></MemoryRouter>);
   await userEvent.click(await screen.findByRole('button', { name: /Report remote/ }));
-  expect(await screen.findByRole('img', { name: 'Chart' })).toHaveAttribute('src', '/api/remote-resources/box/api/file/token');
+  expect(await screen.findByRole('img', { name: 'Chart' })).toHaveAttribute('src', expect.stringMatching(/^\/api\/remote-resources\/box\/api\/file\/token\?t=\d+$/));
   expect(screen.getByRole('link', { name: 'Related report' })).toHaveAttribute('href', '/artifacts/related?remoteId=box');
   expect(urls).toContain('/api/remote-resources/box/api/artifacts/remote/files/0');
 });
