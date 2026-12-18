@@ -83,16 +83,16 @@ function PreviewPRRow({ link, current, pending }: { link: PRLink; current: boole
   const ref = useRef<HTMLLIElement>(null);
   // Rows scrolled out of the list keep their status but do not poll CI.
   const visible = useVisibleIn(ref, '.session-preview-prs ul');
-  const checks = useLinkedPRChecks(link, current && visible);
-  const unverified = !current ? 'status' : checks.error || checks.rateLimited ? 'checks' : undefined;
+  const merged = link.pr.status === 'merged';
+  const checkResult = useLinkedPRChecks(link, !merged && current && visible);
+  const checks = merged ? undefined : checkResult;
+  const unverified = !current ? 'status' : checks?.error || checks?.rateLimited ? 'checks' : undefined;
   return <li ref={ref} aria-busy={pending || undefined}>
     <PreviewPRTitle {...link} />
     {pending && <Skeleton className="session-preview-pr-skeleton" />}
-    {!pending && <span className="session-preview-pr-status">
-      <PRStatusBadge status={link.pr.status} ci={!unverified && checks.loaded ? checks.state : undefined}
-        checks={unverified ? undefined : checks.checks} mergeable={current ? link.pr.mergeable : undefined}
-        unverified={unverified} showLabel showCheckLabel />
-    </span>}
+    {!pending && <PRStatusBadge status={link.pr.status} ci={!unverified && checks?.loaded ? checks.state : undefined}
+        checks={unverified ? undefined : checks?.checks} mergeable={current ? link.pr.mergeable : undefined}
+        unverified={unverified} describeChecks />}
   </li>;
 }
 

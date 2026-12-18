@@ -244,7 +244,7 @@ it('shares a merged status across sessions even when an older preview response a
     <SessionPullRequests sessionId="another" platform="opencode" />
   </ConfirmContext.Provider></QueryClientProvider>);
   await screen.findByRole('button', { name: 'Merged PRs (1)' });
-  expect(await card.findByText('Merged')).toBeVisible();
+  expect(await card.findByRole('img', { name: 'PR status: Merged, Last known' })).toBeVisible();
   await act(async () => finish({ pullRequests: [saved] }));
   expect(await card.findByRole('img', { name: 'PR status: Merged' })).toBeVisible();
 });
@@ -261,9 +261,25 @@ it('shows the same running PR checks in the popover and sidebar', async () => {
   const row = renderRow();
   act(() => row.focus());
   const card = within(screen.getByTestId('sidebar-session-preview'));
-  expect(await card.findByRole('img', { name: status })).toHaveAttribute('data-pr-tone', 'pending');
-  expect(card.getByText('Checks running')).toBeVisible();
+  const badge = await card.findByRole('img', { name: status });
+  expect(badge).toHaveAttribute('data-pr-tone', 'pending');
+  expect(badge.textContent).toBe('');
   expect(prWorkflowApi.checks).toHaveBeenCalledOnce();
+});
+
+it('shows only a merged icon in the popover without requesting PR checks', async () => {
+  const link: PRLink = { ...savedLink, pr: { ...savedLink.pr, status: 'merged', headSha: 'merged-sha' } };
+  const checks = vi.spyOn(prWorkflowApi, 'checks').mockResolvedValue({ state: 'failure', checks: [] });
+  vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [link] });
+  vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [link] });
+
+  const row = renderRow();
+  act(() => row.focus());
+  const card = within(screen.getByTestId('sidebar-session-preview'));
+  const badge = await card.findByRole('img', { name: 'PR status: Merged' });
+  expect(badge).toHaveAttribute('data-pr-tone', 'merged');
+  expect(badge.textContent).toBe('');
+  expect(checks).not.toHaveBeenCalled();
 });
 
 it('waits for the current PR head before loading checks and cancels on close', async () => {
@@ -317,7 +333,7 @@ it('revalidates cached metadata on reopen before polling checks for the current 
   const row = renderRow({}, { client });
   act(() => row.focus());
   const card = () => within(screen.getByTestId('sidebar-session-preview'));
-  expect(await card().findByText('Checks running')).toBeVisible();
+  expect(await card().findByRole('img', { name: 'PR status: Open, Checks running' })).toBeVisible();
   fireEvent.keyDown(row, { key: 'Escape' });
   expect(screen.queryByTestId('sidebar-session-preview')).not.toBeInTheDocument();
 
@@ -327,10 +343,10 @@ it('revalidates cached metadata on reopen before polling checks for the current 
   expect(prWorkflowApi.metadata).toHaveBeenCalledTimes(2);
   expect(checks).toHaveBeenCalledOnce();
   expect(card().getByText('Linked pull requests', { exact: true })).toBeVisible();
-  expect(card().queryByText('Checks running')).not.toBeInTheDocument();
+  expect(card().queryByRole('img', { name: 'PR status: Open, Checks running' })).not.toBeInTheDocument();
 
   resolve({ pullRequests: [next] });
-  expect(await card().findByText('Checks running')).toBeVisible();
+  expect(await card().findByRole('img', { name: 'PR status: Open, Checks running' })).toBeVisible();
   expect(checks.mock.calls.map(([link]) => link.pr.headSha)).toEqual([first.pr.headSha, next.pr.headSha]);
 });
 
@@ -367,6 +383,7 @@ it('lists every linked PR but polls CI only for rows visible in the scroll list'
     await act(async () => observers.slice(0, 10).forEach(o => o.notify(true)));
     await act(async () => observers[10].notify(false));
     await waitFor(() => expect(checks).toHaveBeenCalledTimes(10));
+    expect(await within(rows[0]).findByRole('img', { name: 'PR status: Open, All checks passed' })).toBeVisible();
     expect(checks.mock.calls.map(([link]) => link.number)).not.toContain(110);
 
     await act(async () => observers[10].notify(true));
