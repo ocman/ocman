@@ -20,6 +20,7 @@ import (
 	"github.com/ocman/ocman/internal/module"
 	"github.com/ocman/ocman/internal/opencodeconfig"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/statev2"
 )
 
 // handleMCPConfigStatus reports whether OpenCode's global config
@@ -239,11 +240,16 @@ func (s sessionMCPService) ListSessions(ctx context.Context, directory string) (
 
 // SearchSessionText searches this owner's retained platform-independent history;
 // it never opens native databases or searches remote owners.
-func (s sessionMCPService) SearchSessionText(ctx context.Context, query, directory string, since int64) ([]db.TextMatch, error) {
+func (s sessionMCPService) SearchSessionText(ctx context.Context, query, directory string, since int64, within []db.Session) ([]db.TextMatch, error) {
 	if !s.server.hasStoredHistory() {
 		return nil, platforms.ErrHistoryUnavailable
 	}
-	stored, err := s.server.historyAnalytics.Store.SearchText(ctx, s.server.historyOwner, query, directory, since, 500)
+	// Non-nil even when empty, so no eligible session means no matches.
+	refs := make([]statev2.SessionRef, 0, len(within))
+	for _, session := range within {
+		refs = append(refs, statev2.SessionRef{Platform: session.Platform, SessionID: session.ID})
+	}
+	stored, err := s.server.historyAnalytics.Store.SearchText(ctx, s.server.historyOwner, query, directory, since, 500, refs)
 	if err != nil {
 		return nil, err
 	}

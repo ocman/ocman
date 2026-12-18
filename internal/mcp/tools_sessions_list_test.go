@@ -136,6 +136,11 @@ func TestSessionSearchExcludesPluginByDefault(t *testing.T) {
 			}
 		})
 	}
+	// Eligibility reaches the content query, so excluded sessions cannot use up its match cap.
+	testutil.CallTool(t, srv, "sessions", map[string]any{"action": "search", "query": "weave-cli", "content": true})
+	if len(svc.within) != 1 || svc.within[0].ID != "user-build" {
+		t.Fatalf("content query scope = %+v, want only user-build", svc.within)
+	}
 	if result := testutil.CallTool(t, srv, "sessions", map[string]any{"action": "search", "query": "build", "origin": "robot"}); !result.IsError {
 		t.Fatalf("invalid origin accepted: %s", testutil.ResultText(result))
 	}

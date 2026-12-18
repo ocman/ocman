@@ -24,13 +24,14 @@ type fakeSessionService struct {
 	limit    int
 	err      error
 	matches  []db.TextMatch
+	within   []db.Session
 	query    string
 	since    int64
 	textErr  error
 }
 
-func (f *fakeSessionService) SearchSessionText(_ context.Context, query, directory string, since int64) ([]db.TextMatch, error) {
-	f.query, f.dir, f.since = query, directory, since
+func (f *fakeSessionService) SearchSessionText(_ context.Context, query, directory string, since int64, within []db.Session) ([]db.TextMatch, error) {
+	f.query, f.dir, f.since, f.within = query, directory, since, within
 	return f.matches, f.textErr
 }
 

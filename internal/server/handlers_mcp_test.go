@@ -122,13 +122,17 @@ func TestSessionMCPSearchSessionTextTagsLocalPlatform(t *testing.T) {
 	if _, err := history.Commit(t.Context(), statev2.Batch{Session: statev2.Session{Key: statev2.Key{InstanceID: "fixture", SessionID: "s1"}, Title: "t", Directory: "/work", CreatedAt: 1, UpdatedAt: 500}, Messages: []statev2.Message{{ID: "m1", Role: "assistant"}}, Parts: []statev2.Part{{ID: "p1", MessageID: "m1", Kind: "text", Text: "used weave-cli"}}}); err != nil {
 		t.Fatal(err)
 	}
-	matches, err := (sessionMCPService{srv}).SearchSessionText(t.Context(), "weave-cli", "", 100)
+	eligible := []db.Session{{ID: "s1", Platform: "test"}}
+	matches, err := (sessionMCPService{srv}).SearchSessionText(t.Context(), "weave-cli", "", 100, eligible)
 	if err != nil || len(matches) != 1 || matches[0].Platform != "test" || matches[0].SessionID != "s1" || matches[0].Role != "assistant" {
 		t.Fatalf("matches = %#v, %v", matches, err)
 	}
+	if matches, err := (sessionMCPService{srv}).SearchSessionText(t.Context(), "weave-cli", "", 100, nil); err != nil || len(matches) != 0 {
+		t.Fatalf("no eligible sessions matched: %#v, %v", matches, err)
+	}
 
 	srv.historyAnalytics = nil
-	if matches, err := (sessionMCPService{srv}).SearchSessionText(t.Context(), "weave-cli", "", 100); !errors.Is(err, platforms.ErrHistoryUnavailable) || matches != nil {
+	if matches, err := (sessionMCPService{srv}).SearchSessionText(t.Context(), "weave-cli", "", 100, eligible); !errors.Is(err, platforms.ErrHistoryUnavailable) || matches != nil {
 		t.Fatalf("no-db matches = %#v, %v", matches, err)
 	}
 }

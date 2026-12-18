@@ -77,7 +77,7 @@ func TestSearchTextUsesOwnerLocalRetainedProse(t *testing.T) {
 	}{
 		{" search ", "/repo", 100, 500, 2}, {"search", "/other", 100, 500, 0}, {"search", "", 101, 500, 0}, {"", "", 0, 500, 0}, {"search", "", 0, 1, 1},
 	} {
-		matches, err := d.SearchText(t.Context(), "owner", tc.query, tc.dir, tc.since, tc.limit)
+		matches, err := d.SearchText(t.Context(), "owner", tc.query, tc.dir, tc.since, tc.limit, nil)
 		if err != nil || len(matches) != tc.want {
 			t.Fatalf("%+v: %+v %v", tc, matches, err)
 		}
@@ -91,12 +91,12 @@ func TestSearchTextUsesOwnerLocalRetainedProse(t *testing.T) {
 		owner string
 		limit int
 	}{{"", 1}, {"owner", 0}, {"owner", 501}} {
-		if _, err := d.SearchText(t.Context(), tc.owner, "search", "", 0, tc.limit); err == nil {
+		if _, err := d.SearchText(t.Context(), tc.owner, "search", "", 0, tc.limit, nil); err == nil {
 			t.Fatal("invalid scope accepted")
 		}
 	}
 	_ = d.Close()
-	if _, err := d.SearchText(t.Context(), "owner", "search", "", 0, 1); err == nil {
+	if _, err := d.SearchText(t.Context(), "owner", "search", "", 0, 1, nil); err == nil {
 		t.Fatal("closed DB accepted")
 	}
 }
@@ -114,5 +114,23 @@ func TestSnippetAndASCIIOnlyCaseFolding(t *testing.T) {
 		if got != tc.want || !utf8.ValidString(got) {
 			t.Fatalf("%q want %q", got, tc.want)
 		}
+	}
+}
+
+func TestSearchTextRestrictsMatchCapToEligibleSessions(t *testing.T) {
+	d := openTestDB(t)
+	// The newer excluded session alone fills the cap of two matches.
+	commit(t, d, Batch{Session: Session{Key: Key{InstanceID: "first", SessionID: "excluded"}, Directory: "/repo", UpdatedAt: 200}, Messages: []Message{{ID: "m", Role: "user"}}, Parts: []Part{{ID: "p1", MessageID: "m", Kind: "text", Text: "needle one"}, {ID: "p2", MessageID: "m", Kind: "text", Text: "needle two"}, {ID: "p3", MessageID: "m", Kind: "text", Text: "needle three"}}})
+	commit(t, d, Batch{Session: Session{Key: Key{InstanceID: "first", SessionID: "eligible"}, Directory: "/repo", UpdatedAt: 100}, Messages: []Message{{ID: "m", Role: "user"}}, Parts: []Part{{ID: "p1", MessageID: "m", Kind: "text", Text: "needle eligible"}}})
+	eligible := []SessionRef{{Platform: "opencode", SessionID: "eligible"}}
+	matches, err := d.SearchText(t.Context(), "owner", "needle", "", 0, 2, eligible)
+	if err != nil || len(matches) != 1 || matches[0].SessionID != "eligible" {
+		t.Fatalf("restricted: %+v, %v", matches, err)
+	}
+	if matches, err := d.SearchText(t.Context(), "owner", "needle", "", 0, 2, nil); err != nil || len(matches) != 2 {
+		t.Fatalf("unrestricted: %+v, %v", matches, err)
+	}
+	if matches, err := d.SearchText(t.Context(), "owner", "needle", "", 0, 2, []SessionRef{}); err != nil || len(matches) != 0 {
+		t.Fatalf("empty eligible set: %+v, %v", matches, err)
 	}
 }

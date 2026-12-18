@@ -2,6 +2,7 @@ package statev2
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -120,15 +121,31 @@ func (d *DB) readSessionSearch(ctx context.Context, needle, query string, args .
 	return out, rows.Err()
 }
 
+// SessionRef names one retained session by platform and session ID.
+type SessionRef struct {
+	Platform  string `json:"platform"`
+	SessionID string `json:"session_id"`
+}
+
 // SearchText searches owner-local retained user/assistant prose, never native
 // databases, tool payloads, deleted records or another owner's history.
-func (d *DB) SearchText(ctx context.Context, owner, query, directory string, since int64, limit int) ([]TextMatch, error) {
+// A non-nil within restricts matches to those sessions before limit applies,
+// so ineligible sessions cannot use up the cap; nil searches every session.
+func (d *DB) SearchText(ctx context.Context, owner, query, directory string, since int64, limit int, within []SessionRef) ([]TextMatch, error) {
 	if owner == "" || limit < 1 || limit > 500 {
 		return nil, fmt.Errorf("statev2: invalid text search scope")
 	}
 	needle := asciiLower(strings.TrimSpace(query))
 	if needle == "" {
 		return []TextMatch{}, nil
+	}
+	restrict, refs := 0, "[]"
+	if within != nil {
+		raw, err := json.Marshal(within)
+		if err != nil {
+			return nil, err
+		}
+		restrict, refs = 1, string(raw)
 	}
 	rows, err := d.reader().QueryContext(ctx, `SELECT i.id,i.platform,s.id,p.id,p.message_id,m.role,p.text
 		FROM instance i JOIN session s ON s.instance_id=i.id
@@ -137,7 +154,8 @@ func (d *DB) SearchText(ctx context.Context, owner, query, directory string, sin
 		WHERE i.owner_id=? AND s.source_deleted=0 AND m.source_deleted=0 AND p.source_deleted=0
 		AND m.role IN ('user','assistant') AND p.kind='text'
 		AND s.updated_at>=? AND (?='' OR s.directory=?) AND instr(lower(p.text),?)>0
-		ORDER BY s.updated_at DESC,p.created_at,i.id,s.id,m.position,p.position,p.id LIMIT ?`, owner, since, directory, directory, needle, limit)
+		AND (?=0 OR (i.platform, s.id) IN (SELECT r.value->>'platform', r.value->>'session_id' FROM json_each(?) r))
+		ORDER BY s.updated_at DESC,p.created_at,i.id,s.id,m.position,p.position,p.id LIMIT ?`, owner, since, directory, directory, needle, restrict, refs, limit)
 	if err != nil {
 		return nil, err
 	}

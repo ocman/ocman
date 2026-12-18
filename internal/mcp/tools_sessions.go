@@ -18,9 +18,10 @@ type sessionService interface {
 	ListSessions(context.Context, string) ([]db.Session, error)
 	GetSession(context.Context, string, string, int) (*platforms.SessionDetail, error)
 	// SearchSessionText searches this owner's stored user and assistant text
-	// of sessions updated since the unix-ms cutoff. There is no full-text
-	// index: it scans every stored text part in the window.
-	SearchSessionText(ctx context.Context, query, directory string, since int64) ([]db.TextMatch, error)
+	// of sessions updated since the unix-ms cutoff and of the within sessions
+	// only, so ineligible sessions cannot use up the match cap. There is no
+	// full-text index: it scans every stored text part in the window.
+	SearchSessionText(ctx context.Context, query, directory string, since int64, within []db.Session) ([]db.TextMatch, error)
 }
 
 type sessionLookupResult struct {
@@ -141,7 +142,7 @@ func (t *sessionTools) handle(ctx context.Context, req mcplib.CallToolRequest) (
 		sessions = filter.apply(sessions)
 		if action == "search" && req.GetBool("content", false) {
 			since := time.Now().AddDate(0, 0, -sinceDays).UnixMilli()
-			matches, err := t.svc.SearchSessionText(ctx, query, directory, since)
+			matches, err := t.svc.SearchSessionText(ctx, query, directory, since, sessions)
 			if err != nil {
 				return mcplib.NewToolResultError("session request failed"), nil
 			}
