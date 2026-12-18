@@ -134,11 +134,12 @@ it('keeps a ready setup result when a list refresh lands during its detail read'
   let release!: (value: unknown) => void;
   vi.mocked(fetchJSON).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
   const reading = fetchBackendDraft(id);
-  vi.mocked(fetchJSON).mockResolvedValueOnce([{ ...listed }]);
+  vi.mocked(fetchJSON).mockResolvedValueOnce([{ ...listed, archived: true }]);
   await refreshBackendDrafts();
-  release({ ...listed, request, result });
+  release({ ...listed, request, result, archived: false });
   await reading;
-  expect(useBackendConversationDrafts.getState().drafts[id]).toMatchObject({ request, result });
+  // The newer list state survives; only the detail-only fields are taken.
+  expect(useBackendConversationDrafts.getState().drafts[id]).toMatchObject({ request, result, archived: true });
 });
 
 it('does not advance an editor revision from a peer detail read', async () => {

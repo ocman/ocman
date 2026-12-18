@@ -168,11 +168,13 @@ export async function fetchBackendDraft(id: string) {
   const draft = await fetchJSON<BackendConversationDraft>(`/api/session-drafts/${encodeURIComponent(id)}`);
   useBackendConversationDrafts.setState((state) => {
     // A save or another read completed while this request was in flight.
-    // List reads omit the request and result, so they cannot supersede a
-    // detail read of the same finished setup.
+    // List reads omit the request and result, so a newer list record of the
+    // same finished setup still takes them from this read and keeps the rest.
     const current = state.drafts[id];
-    const completesListed = draft.phase === 'ready' && current?.phase === 'ready' && !current.result && !!draft.result;
-    if (current !== previous && !completesListed) return state;
+    if (current !== previous) {
+      if (draft.phase !== 'ready' || current?.phase !== 'ready' || current.result || !draft.result) return state;
+      return { drafts: { ...state.drafts, [id]: { ...current, request: draft.request, result: draft.result } } };
+    }
     return { drafts: { ...state.drafts, [id]: draft.phase === 'draft' && previous ? { ...draft, revision: previous.revision } : draft } };
   });
 }
