@@ -125,6 +125,22 @@ it('does not lose a newly saved draft when a stale list response omits it', asyn
   expect(useBackendConversationDrafts.getState().drafts[id]?.revision).toBe('saved');
 });
 
+it('keeps a ready setup result when a list refresh lands during its detail read', async () => {
+  // The list omits request and result; only the detail read can finish setup.
+  const listed = { id, metadata, phase: 'ready' as const, createdAt: 1, steps: {} };
+  const request = { directory: '/repo', platform: 'claude', prompt: 'first' };
+  const result = { sessionId: id, platform: 'claude', directory: '/repo', firstMessageSent: true };
+  useBackendConversationDrafts.setState({ drafts: { [id]: listed } });
+  let release!: (value: unknown) => void;
+  vi.mocked(fetchJSON).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+  const reading = fetchBackendDraft(id);
+  vi.mocked(fetchJSON).mockResolvedValueOnce([{ ...listed }]);
+  await refreshBackendDrafts();
+  release({ ...listed, request, result });
+  await reading;
+  expect(useBackendConversationDrafts.getState().drafts[id]).toMatchObject({ request, result });
+});
+
 it('does not advance an editor revision from a peer detail read', async () => {
   const base = { id, metadata, phase: 'draft' as const, revision: 'base', createdAt: 1, steps: {} };
   useBackendConversationDrafts.setState({ drafts: { [id]: base } });
