@@ -7,7 +7,7 @@
 // closure capture or dependency arrays surfaces immediately.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, act } from '@testing-library/react';
+import { fireEvent, screen, waitFor, act, within } from '@testing-library/react';
 import {
   flushPromises,
   makeSession,
@@ -52,6 +52,23 @@ afterEach(() => {
 });
 
 describe('SessionDetail — initial mount', () => {
+  it('shows reported context and cost below the composer without opening Session Info', async () => {
+    const session = makeSession({ id: 'sess_usage' });
+    renderSessionPage({ sessionId: session.id, detail: makeSessionDetail(session), sessions: [session], sessionInfo: {
+      sessionId: session.id, supported: true,
+      context: { tokens: 25_000, limit: 50_000, cost: 0, estCost: 0 },
+      reportedCost: { amount: 0.125, currency: 'credits' },
+      tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      messages: { user: 1, assistant: 1 }, commits: [], mcpServers: [], lspServers: [],
+    } });
+    const composer = within(await screen.findByTestId('assistant-thread-composer'));
+    fireEvent.click(await composer.findByRole('button', { name: '25.0K (50%)' }));
+    expect(composer.getByText('25,000 / 50,000 (50%)')).toBeVisible();
+    expect(composer.getAllByText('0.125 credits')).toHaveLength(2);
+    expect(composer.queryByText('Input')).not.toBeInTheDocument();
+    expect(composer.queryByText('Output')).not.toBeInTheDocument();
+  });
+
   it('keeps thread recovery and Markdown export available when Explore also fails', async () => {
     renderSessionPage({ assistantThreadCrashCount: 10, assistantThreadCrashMessage: 'Unable to render a message' });
     expect(await screen.findByRole('button', { name: 'Reload thread' })).toBeVisible();

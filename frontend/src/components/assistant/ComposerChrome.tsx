@@ -12,8 +12,9 @@ import { Skeleton } from '../Skeleton';
 import { Button } from '../Control';
 import { TargetSelector } from './ComposerSelectorRow';
 import type { SessionTarget, TargetWorktree } from './ComposerSelectorRow';
+import type { ComposerProps } from './composerTypes';
 
-interface ComposerFooterProps {
+interface ComposerFooterProps extends Pick<ComposerProps, 'contextTokens' | 'contextLimit' | 'reportedCost'> {
   status?: ReactNode;
   directory?: string;
   newConversation?: boolean;
@@ -40,7 +41,6 @@ interface ComposerFooterProps {
   };
   estimatedCost?: number;
   sessionTreeStats?: { input: number; output: number; totalCost: number; totalEstCost: number; totalEffectiveCost: number; sessions: number };
-  contextTokens?: number;
   effectiveModel: string;
   timeCreated?: number;
   durationMs?: number;
@@ -51,13 +51,13 @@ export function ComposerFooter({
   status,
   directory, newConversation, worktreesSupported, worktrees, target, onTargetChange, targetDisabled, disabled, isRunning,
   effectiveAgent, agentsLoaded, agents, tokensPerSecond, onAbort, tokenStats,
-  estimatedCost, sessionTreeStats, contextTokens, effectiveModel, timeCreated,
+  estimatedCost, sessionTreeStats, contextTokens, contextLimit, reportedCost, effectiveModel, timeCreated,
   durationMs, visibleDurationMs,
 }: ComposerFooterProps) {
   const [showTokenPopover, setShowTokenPopover] = useState(false);
   const tokenPopoverRef = useRef<HTMLDivElement>(null);
-  const contextWindow = contextTokens ? getContextWindow(effectiveModel) : null;
-  const contextPercent = contextTokens && contextWindow
+  const contextWindow = contextLimit || getContextWindow(effectiveModel);
+  const contextPercent = contextTokens != null && contextWindow
     ? Math.min(100, (contextTokens / contextWindow) * 100)
     : null;
   const contextTone = contextPercent == null ? ''
@@ -66,7 +66,13 @@ export function ComposerFooter({
 
   useClickOutside(tokenPopoverRef, showTokenPopover, () => setShowTokenPopover(false));
   const effectiveCost = sessionTreeStats?.totalEffectiveCost ?? tokenStats?.totalCost ?? 0;
-  const reportedCost = sessionTreeStats?.totalCost ?? tokenStats?.totalCost ?? 0;
+  const billedCost = sessionTreeStats?.totalCost ?? tokenStats?.totalCost ?? 0;
+  const reportedCostLabel = reportedCost
+    ? `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(reportedCost.amount)} ${reportedCost.currency}`
+    : undefined;
+  const hasTokenBreakdown = !!tokenStats && (tokenStats.input > 0 || tokenStats.output > 0
+    || tokenStats.reasoning > 0 || tokenStats.cacheRead > 0 || tokenStats.cacheWrite > 0);
+  const showContext = contextTokens != null && (contextTokens > 0 || !!contextLimit);
 
   return (
     <div className="oc-composer-footer">
@@ -101,10 +107,12 @@ export function ComposerFooter({
         {status}
         {tokenStats && (
           <span className="oc-context-usage-wrap" ref={tokenPopoverRef}>
-            <button type="button" className="oc-session-cost" title={reportedCost > 0 ? 'Click for cost and token usage details' : `${API_EQUIVALENT_TITLE}. Click for details`} onClick={() => setShowTokenPopover((value) => !value)}>
-              {formatCurrency(effectiveCost, 2)}
-            </button>
-            {contextTokens != null && contextTokens > 0 && (
+            {(reportedCostLabel || effectiveCost > 0 || !showContext) && (
+              <button type="button" className="oc-session-cost" title={reportedCostLabel || billedCost > 0 ? 'Click for cost and token usage details' : `${API_EQUIVALENT_TITLE}. Click for details`} onClick={() => setShowTokenPopover((value) => !value)}>
+                {reportedCostLabel ?? formatCurrency(effectiveCost, 2)}
+              </button>
+            )}
+            {showContext && (
               <button
                 type="button"
                 className={`oc-context-usage${contextTone}`}
@@ -118,21 +126,23 @@ export function ComposerFooter({
               <div className="oc-token-popover">
                 <div className="oc-token-popover-title">Session token usage</div>
                 <div className="oc-token-popover-rows">
-                  <div className="oc-token-popover-row"><span className="oc-token-popover-label">Input</span><span className="oc-token-popover-value">{tokenStats.input.toLocaleString()}</span></div>
-                  <div className="oc-token-popover-row"><span className="oc-token-popover-label">Output</span><span className="oc-token-popover-value">{tokenStats.output.toLocaleString()}</span></div>
+                  {hasTokenBreakdown && <>
+                    <div className="oc-token-popover-row"><span className="oc-token-popover-label">Input</span><span className="oc-token-popover-value">{tokenStats.input.toLocaleString()}</span></div>
+                    <div className="oc-token-popover-row"><span className="oc-token-popover-label">Output</span><span className="oc-token-popover-value">{tokenStats.output.toLocaleString()}</span></div>
+                  </>}
                   {tokenStats.reasoning > 0 && <div className="oc-token-popover-row"><span className="oc-token-popover-label">Reasoning</span><span className="oc-token-popover-value">{tokenStats.reasoning.toLocaleString()}</span></div>}
                   {(tokenStats.cacheRead > 0 || tokenStats.cacheWrite > 0) && <div className="oc-token-popover-row"><span className="oc-token-popover-label">Cache read</span><span className="oc-token-popover-value">{tokenStats.cacheRead.toLocaleString()}</span></div>}
                   {tokenStats.cacheWrite > 0 && <div className="oc-token-popover-row"><span className="oc-token-popover-label">Cache write</span><span className="oc-token-popover-value">{tokenStats.cacheWrite.toLocaleString()}</span></div>}
-                  {contextTokens != null && contextTokens > 0 && (
+                  {showContext && (
                     <>
-                      <div className="oc-token-popover-divider" />
+                      {hasTokenBreakdown && <div className="oc-token-popover-divider" />}
                       <div className="oc-token-popover-row">
                         <span className="oc-token-popover-label">Context used</span>
                         <span className="oc-token-popover-value">{contextTokens.toLocaleString()}{contextWindow ? ` / ${contextWindow.toLocaleString()}` : ''}{contextPercent != null ? ` (${contextPercent.toFixed(0)}%)` : ''}</span>
                       </div>
                     </>
                   )}
-                  {tokenStats.totalCost > 0 && <div className="oc-token-popover-row"><span className="oc-token-popover-label">Reported cost</span><span className="oc-token-popover-value">${tokenStats.totalCost.toFixed(4)}</span></div>}
+                  {(reportedCostLabel || tokenStats.totalCost > 0) && <div className="oc-token-popover-row"><span className="oc-token-popover-label">Reported cost</span><span className="oc-token-popover-value">{reportedCostLabel ?? `$${tokenStats.totalCost.toFixed(4)}`}</span></div>}
                   <div className="oc-token-popover-divider" />
                   <div className="oc-token-popover-row oc-token-popover-cost">
                     <span className="oc-token-popover-label" title={API_EQUIVALENT_TITLE}>API-equivalent cost</span>

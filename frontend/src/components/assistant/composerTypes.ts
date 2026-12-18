@@ -1,5 +1,5 @@
 import type { ReactNode, Ref } from 'react';
-import type { AgentInfo, SessionModelEntry, SlashCommand } from '../../lib/api';
+import type { AgentInfo, SessionInfo, SessionModelEntry, SlashCommand } from '../../lib/api';
 import type { AttachedImage, AttachedFileRef } from './useComposerAttachments';
 import type { SessionTarget, TargetWorktree } from './ComposerSelectorRow';
 import type { TargetCandidate } from '../../lib/api.types';
@@ -53,6 +53,8 @@ export interface ComposerProps {
   /** Platform slash commands when there is no session to fetch them for. */
   commands?: SlashCommand[];
   contextTokens?: number;
+  contextLimit?: number;
+  reportedCost?: SessionInfo['reportedCost'];
   activeDurationMs?: number;
   timeCreated?: number;
   durationMs?: number;

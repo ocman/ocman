@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { ComposerFooter } from './ComposerChrome';
 
@@ -18,3 +18,12 @@ it.each([
   expect(indicator.classList.contains('oc-context-danger')).toBe(tone === 'oc-context-danger');
 });
 
+it('shows a reported empty context without inventing billed cost', () => {
+  render(<ComposerFooter isRunning={false} effectiveAgent="" effectiveModel="" visibleDurationMs={0}
+    tokenStats={{ ...tokenStats, input: 0, output: 0, totalCost: 0 }} contextTokens={0} contextLimit={50_000} />);
+
+  expect(screen.queryByRole('button', { name: '$0.00' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '0 (0%)' }));
+  expect(screen.getByText('0 / 50,000 (0%)')).toBeVisible();
+  expect(screen.queryByText('Reported cost')).not.toBeInTheDocument();
+});

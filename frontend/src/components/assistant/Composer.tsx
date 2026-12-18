@@ -34,7 +34,7 @@ export function Composer({
   onCancelQueuedShell, queuedMessages, onRemoveQueuedMessage, onMoveQueuedMessage,
   onAbort, isRunning, disabled, models, modelEntries, modelPicker,
   selectedModel, onModelChange, onToggleFavorite, onRefreshModels, activeAgent,
-  selectedAgent, onAgentChange, agents, agentsLoaded, commands, contextTokens,
+  selectedAgent, onAgentChange, agents, agentsLoaded, commands, contextTokens, contextLimit, reportedCost,
   activeDurationMs, timeCreated, durationMs, sessionId, platform, draftKey: draftKeyProp, tokensPerSecond, initialAttachments, onAttachmentsChange, onAttachmentProcessing,
   tokenStats, estimatedCost, sessionTreeStats, selectedReasoning, onReasoningChange,
   disabledHint, disabledLabel, onLaunchRequest, launching, directory, newConversation,
@@ -396,7 +396,8 @@ export function Composer({
           status={footerStatus}
           sessionId={sessionId} disabled={disabled} targetDisabled={uiDisabled} target={target} onTargetChange={onTargetChange} isRunning={isRunning} effectiveAgent={effectiveAgent} agentsLoaded={agentsLoaded}
           agents={agents} tokensPerSecond={tokensPerSecond} onAbort={onAbort} tokenStats={tokenStats} estimatedCost={estimatedCost}
-          sessionTreeStats={sessionTreeStats} contextTokens={contextTokens} effectiveModel={effectiveModel}
+          sessionTreeStats={sessionTreeStats} contextTokens={contextTokens} contextLimit={contextLimit}
+          reportedCost={reportedCost} effectiveModel={effectiveModel}
           timeCreated={timeCreated} durationMs={durationMs} visibleDurationMs={visibleDurationMs} />
       </div>
     </ModalReturnFocusContext>
