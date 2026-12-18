@@ -201,6 +201,7 @@ it('shows a skeleton instead of a cached open status until the live status arriv
   expect(card.getByRole('listitem')).toHaveAttribute('aria-busy', 'true');
   expect(card.queryByRole('img', { name: /PR status:/ })).toBeNull();
   expect(card.queryByText('Open')).toBeNull();
+  expect(card.getByText('Linked pull requests', { exact: true })).toBeVisible();
 
   await act(async () => finish({ pullRequests: [{ ...saved, pr: { ...saved.pr, status: 'merged' } }] }));
   expect(await card.findByRole('img', { name: 'PR status: Merged' })).toBeVisible();
@@ -256,7 +257,7 @@ it('waits for the current PR head before loading checks and cancels on close', a
   const row = renderRow();
   act(() => row.focus());
   const card = within(screen.getByTestId('sidebar-session-preview'));
-  expect(await card.findByText('Linked pull requests (last known)')).toBeVisible();
+  expect(await card.findByText('Linked pull requests', { exact: true })).toBeVisible();
   expect(checks).not.toHaveBeenCalled();
 
   resolve({ pullRequests: [current] });
@@ -306,7 +307,7 @@ it('revalidates cached metadata on reopen before polling checks for the current 
   act(() => { row.blur(); row.focus(); });
   expect(prWorkflowApi.metadata).toHaveBeenCalledTimes(2);
   expect(checks).toHaveBeenCalledOnce();
-  expect(card().getByText('Linked pull requests (last known)')).toBeVisible();
+  expect(card().getByText('Linked pull requests', { exact: true })).toBeVisible();
   expect(card().queryByText('Checks running')).not.toBeInTheDocument();
 
   resolve({ pullRequests: [next] });
@@ -382,7 +383,7 @@ it.each(['open', 'merged'] as const)('shows the saved %s link before the preview
   expect(link).toHaveAttribute('href', savedLink.pr.url);
   expect(link).toHaveAttribute('target', '_blank');
   expect(card.queryByRole('img', { name: /PR status:/ })).toBeNull();
-  expect(card.getByText('Linked pull requests (last known)')).toBeVisible();
+  expect(card.getByText('Linked pull requests', { exact: true })).toBeVisible();
   expect(prWorkflowApi.metadata).toHaveBeenCalledExactlyOnceWith('preview', 'r-box:opencode', expect.any(AbortSignal), undefined, true);
 
   act(() => link.focus());

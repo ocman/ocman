@@ -139,7 +139,7 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
   const outdated = saved.isError || metadata.isError || (verified && lastKnown);
 
   return <div className="session-preview-prs">
-    <div className="session-preview-label">Linked pull requests{links.length > 0 && (lastKnown || outdated) && ' (last known)'}</div>
+    <div className="session-preview-label">Linked pull requests{links.length > 0 && !firstRead && (lastKnown || outdated) && ' (last known)'}</div>
     {saved.isPending && <div>Loading pull requests…</div>}
     {snapshotStatus && <div role="status">{prSnapshotMessage[snapshotStatus]}</div>}
     {outdated && <div>{links.length ? 'Pull request status may be outdated.' : 'Pull requests unavailable.'}</div>}
