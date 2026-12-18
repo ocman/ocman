@@ -13,6 +13,48 @@ import (
 	"github.com/ocman/ocman/internal/testutil"
 )
 
+func TestPrivateHistoryWithoutExecutionBinding(t *testing.T) {
+	p, external := newTestPlatform(t)
+	ctx := t.Context()
+	const privateOnlyID = "90b0d0e0-9c64-4e16-b9f0-d4273f6b6af4"
+	seedConversation(t, p.runtime.root, privateOnlyID, "Private only")
+	seedConversation(t, p.runtime.root, managedID, "Private copy")
+	seedConversation(t, external, managedID, "Standalone copy")
+	seedConversation(t, external, standaloneID, "Standalone only")
+	want := map[string]string{privateOnlyID: "Private only", managedID: "Private copy", standaloneID: "Standalone only"}
+	entries, err := p.HistoryInventory(ctx)
+	if err != nil || len(entries) != len(want) {
+		t.Fatalf("inventory: %+v, %v", entries, err)
+	}
+	for _, entry := range entries {
+		snap, err := p.HistorySnapshot(ctx, entry.ID)
+		if err != nil {
+			t.Errorf("snapshot for %s: %v", entry.ID, err)
+		} else if snap.Session.Title != want[entry.ID] || snap.Version != entry.Version {
+			t.Errorf("snapshot for %s: title %q, want %q; version matches inventory: %t", entry.ID, snap.Session.Title, want[entry.ID], snap.Version == entry.Version)
+		}
+		if meta, err := p.SessionIdentityMetadata(ctx, entry.ID); err != nil || meta.Title != want[entry.ID] {
+			t.Errorf("metadata for %s: %+v, %v", entry.ID, meta, err)
+		}
+		if life, err := p.SessionLifecycle(ctx, entry.ID); err != nil || !life.ReadOnly || life.LatestMessageRole != "user" {
+			t.Errorf("lifecycle for %s: %+v, %v", entry.ID, life, err)
+		}
+	}
+	if err := p.SendMessage(ctx, platforms.SendMessageRequest{SessionID: privateOnlyID, Message: "do not send"}); !errors.Is(err, platforms.ErrUnsupported) {
+		t.Fatalf("send without execution binding: %v", err)
+	}
+}
+
+func TestHistoryReadDoesNotUseStandaloneCopyIfPrivateIndexIsMissing(t *testing.T) {
+	p, external := newTestPlatform(t)
+	seedConversation(t, p.runtime.root, managedID, "Private")
+	seedConversation(t, external, managedID, "Standalone copy")
+	removeSummary(t, p.runtime.root)
+	if snap, err := p.HistorySnapshot(t.Context(), managedID); snap != nil || !errors.Is(err, platforms.ErrHistoryUnavailable) {
+		t.Fatalf("snapshot without private index: %+v, %v", snap, err)
+	}
+}
+
 // A store that has recorded conversations but has no readable summary index
 // is incomplete, not empty: an empty inventory would let ingestion delete
 // every session it imported from that store.

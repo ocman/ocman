@@ -230,19 +230,37 @@ func (p *Platform) HistoryInventory(ctx context.Context) ([]db.HistoryEntry, err
 	return append(local, external...), nil
 }
 
-func (p *Platform) source(id string) (*antigravityhistory.Index, error) {
-	managed, err := p.managed(id)
-	if err != nil {
-		return nil, err
-	}
+// historyIndex follows the same private-store precedence as HistoryInventory.
+// Execution bindings grant write access; the private index can also contain
+// read-only history without a binding.
+func (p *Platform) historyIndex(ctx context.Context, id string, managed bool) (*antigravityhistory.Index, error) {
 	if managed {
 		return p.owned, nil
+	}
+	if p.owned != nil {
+		fresh, err := uninitialized(p.runtime.root)
+		if err != nil {
+			return nil, fmt.Errorf("%w: inspecting private Antigravity history: %w", platforms.ErrHistoryUnavailable, err)
+		}
+		if !fresh {
+			_, err := p.owned.SessionIdentityMetadata(ctx, id)
+			if err == nil {
+				return p.owned, nil
+			}
+			if !errors.Is(err, platforms.ErrNotFound) {
+				return nil, err
+			}
+		}
 	}
 	return p.external, nil
 }
 
 func (p *Platform) SessionIdentityMetadata(ctx context.Context, id string) (*db.Session, error) {
-	index, err := p.source(id)
+	managed, err := p.managed(id)
+	if err != nil {
+		return nil, err
+	}
+	index, err := p.historyIndex(ctx, id, managed)
 	if err != nil {
 		return nil, err
 	}
@@ -254,8 +272,12 @@ func (p *Platform) HistorySnapshot(ctx context.Context, id string) (*db.HistoryS
 	if err != nil {
 		return nil, err
 	}
-	if managed {
-		return p.owned.HistorySnapshot(ctx, id)
+	index, err := p.historyIndex(ctx, id, managed)
+	if err != nil {
+		return nil, err
+	}
+	if index == p.owned {
+		return index.HistorySnapshot(ctx, id)
 	}
 	resolved := ""
 	if identity, err := p.external.HistoryIdentity(ctx); err == nil {

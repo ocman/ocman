@@ -152,9 +152,9 @@ func (p *Platform) SessionLifecycle(ctx context.Context, id string) (*platforms.
 	if err != nil {
 		return nil, err
 	}
-	index := p.external
-	if sendable {
-		index = p.owned
+	index, err := p.historyIndex(ctx, id, sendable)
+	if err != nil {
+		return nil, err
 	}
 	last, err := index.LatestMessage(ctx, id)
 	if err != nil {
