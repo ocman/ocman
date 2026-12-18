@@ -174,3 +174,30 @@ func TestSwitchedConversationChangesKeepDisplayFlags(t *testing.T) {
 		t.Fatal("no compact event")
 	}
 }
+
+// The compact overlay is a passive read: a switch holding the single writer
+// connection must not stall it into a list invalidation.
+func TestSwitchedConversationFlagsDoNotWaitForTheWriter(t *testing.T) {
+	srv, _ := newSessionsTestServer(t)
+	root, binding := "ocm_00000000-0000-4000-8000-000000000001", "ocm_00000000-0000-4000-8000-000000000002"
+	if _, err := srv.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'old',0,1),(?,1,?,'test',0,NULL)`, root, root, root, binding); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.stateDB.PinSession(t.Context(), "old", root); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := srv.stateDB.SQL().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`UPDATE session_segment SET pending='held' WHERE root=?`, root); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	row := db.Session{ID: binding, Platform: "test"}
+	if err := srv.applyConversationRowFlags(ctx, &row); err != nil || !row.Pinned {
+		t.Fatalf("overlay waited on the writer or lost the pin: %+v %v", row, err)
+	}
+}
