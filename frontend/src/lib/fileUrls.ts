@@ -75,3 +75,9 @@ export function useFreshUncachedFileURL(href: string | undefined): string | unde
   const [stamp] = useState(() => Date.now());
   return cacheBustFileURL(useFreshFileURL(href), stamp);
 }
+
+/** Inverse of cacheBustFileURL, for identities that must not change per mount
+ * (the shareable `?image=` key is derived from the image URL). */
+export function stripCacheBust(href: string): string {
+  return href.replace(/^((?:\/api\/remote-resources\/[^/]+)?\/api\/file\/[^/?#]+)\?t=\d+/, '$1');
+}

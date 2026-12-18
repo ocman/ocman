@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { postJSON } = vi.hoisted(() => ({ postJSON: vi.fn() }));
 vi.mock('./api.requests', () => ({ postJSON }));
 
-import { cacheBustFileURL, fileURLNeedsRefresh, refreshFileURL, resetFileURLRefreshes, useFreshFileURL } from './fileUrls';
+import { cacheBustFileURL, stripCacheBust, fileURLNeedsRefresh, refreshFileURL, resetFileURLRefreshes, useFreshFileURL } from './fileUrls';
 
 const now = Date.UTC(2026, 10, 1);
 const inDays = (days: number) => Math.floor((now + days * 86_400_000) / 1000);
@@ -93,5 +93,13 @@ describe('cacheBustFileURL', () => {
     expect(cacheBustFileURL('/api/file/abc.123.sig#x', 42)).toBe('/api/file/abc.123.sig?t=42#x');
     expect(cacheBustFileURL('https://example.com/a.png', 42)).toBe('https://example.com/a.png');
     expect(cacheBustFileURL(undefined, 42)).toBeUndefined();
+  });
+});
+
+describe('stripCacheBust', () => {
+  it('removes only the cache-busting timestamp', () => {
+    expect(stripCacheBust(cacheBustFileURL('/api/file/abc.123.sig', 42)!)).toBe('/api/file/abc.123.sig');
+    expect(stripCacheBust('/api/remote-resources/r1/api/file/abc.123.sig?t=42')).toBe('/api/remote-resources/r1/api/file/abc.123.sig');
+    expect(stripCacheBust('/images/chart.png?t=42')).toBe('/images/chart.png?t=42');
   });
 });

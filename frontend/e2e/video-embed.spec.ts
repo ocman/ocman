@@ -18,7 +18,7 @@ test('embedded videos play inline from a refreshed URL with range requests', asy
   await page.route('**/api/files/refresh', route => route.fulfill({ json: { url: freshURL } }));
   await page.route(`**${staleURL}`, route => route.fulfill({ status: 403, body: 'invalid file token' }));
   const ranges: string[] = [];
-  await page.route(`**${freshURL}`, route => {
+  await page.route(new RegExp(`${freshURL.replaceAll('/', '\\/')}(\\?.*)?$`), route => {
     const range = route.request().headers().range ?? '';
     ranges.push(range);
     const [, from, to] = /^bytes=(\d+)-(\d*)$/.exec(range) ?? [];
@@ -37,7 +37,7 @@ test('embedded videos play inline from a refreshed URL with range requests', asy
   const video = page.getByTestId('inline-video');
   await expect(video).toBeVisible();
   await expect(video).toHaveAccessibleName('Mascot clip');
-  await expect(video).toHaveAttribute('src', freshURL);
+  await expect(video).toHaveAttribute('src', new RegExp(`^${freshURL.replaceAll('/', '\\/')}\\?t=\\d+$`));
   await expect(video).toHaveAttribute('controls', '');
   await expect(video).toHaveAttribute('preload', 'metadata');
   await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.readyState)).toBeGreaterThanOrEqual(1);

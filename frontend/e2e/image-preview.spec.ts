@@ -10,7 +10,7 @@ test('image previews have shareable URLs and keyboard navigation', async ({ mock
   await page.route(new RegExp(`/api/session/${session.id}(\\?|$)`), route => route.fulfill({
     json: { session, messages: [message], parts, totalMessages: 1 },
   }));
-  await page.route(/\/api\/file\/(first|second)$/, route => route.fulfill({
+  await page.route(/\/api\/file\/(first|second)(\?.*)?$/, route => route.fulfill({
     contentType: 'image/svg+xml',
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="480"><rect width="800" height="480" fill="#385b87"/><circle cx="400" cy="240" r="160" fill="#f6ca76"/></svg>',
   }));

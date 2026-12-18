@@ -153,4 +153,24 @@ describe('image preview navigation', () => {
     expect(screen.getByRole('dialog', { name: 'Newer copy' })).toBeInTheDocument();
     expect(screen.getByTestId('url').textContent).toBe(newerURL);
   });
+
+  it('keeps shareable image URLs stable across cache-busting timestamps', async () => {
+    const user = userEvent.setup();
+    const now = vi.spyOn(Date, 'now');
+    const urlAt = async (time: number, initial = '/session/example') => {
+      now.mockReturnValue(time);
+      const view = render(<MemoryRouter initialEntries={[initial]}><LocationControls />
+        <ImagePreviewProvider><MarkdownContent text="![Chart](/api/file/abc.4102444800.sig)" /></ImagePreviewProvider></MemoryRouter>);
+      await user.click(screen.getByRole('button', { name: 'Expand Chart' }));
+      const url = screen.getByTestId('url').textContent!;
+      view.unmount();
+      return url;
+    };
+    const first = await urlAt(1000);
+    expect(await urlAt(2000)).toBe(first);
+    now.mockReturnValue(3000);
+    render(<MemoryRouter initialEntries={[first]}><ImagePreviewProvider><MarkdownContent text="![Chart](/api/file/abc.4102444800.sig)" /></ImagePreviewProvider></MemoryRouter>);
+    expect(screen.getByRole('dialog', { name: 'Chart' })).toBeInTheDocument();
+    now.mockRestore();
+  });
 });

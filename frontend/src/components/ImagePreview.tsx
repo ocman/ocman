@@ -6,6 +6,7 @@ import { Button } from './Control';
 import { lazyComponent } from './lazyComponent';
 import { ExternalImagePreview } from './ExternalImagePreview';
 import { imageSource } from '../lib/imageSource';
+import { stripCacheBust } from '../lib/fileUrls';
 import './ImagePreview.css';
 
 // react-zoom-pan-pinch loads with the first opened preview.
@@ -65,7 +66,7 @@ function GalleryProvider({ children, selected, select }: {
   const register = useCallback((entry: ImageEntry) => {
     // Scope duplicate ordinals to their persistent message, not loaded history.
     const messageId = entry.element.closest('[data-message-id]')?.getAttribute('data-message-id') ?? '';
-    const registered: RegisteredEntry = { ...entry, key: `${imageKey(messageId)}.${imageKey(entry.src)}` };
+    const registered: RegisteredEntry = { ...entry, key: `${imageKey(messageId)}.${imageKey(stripCacheBust(entry.src))}` };
     entriesRef.current.add(registered);
     if (selectedRef.current !== null) setImages(buildSortedImages(entriesRef.current));
     return () => {
