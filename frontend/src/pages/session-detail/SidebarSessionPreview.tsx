@@ -4,6 +4,7 @@ import { RelativeTime } from '../../components/RelativeTime';
 import { StatusBadge } from '../../components/StatusBadge';
 import { SessionIdCopy } from '../../components/SessionIdCopy';
 import { PRStatusBadge } from '../../components/PRStatusBadge';
+import { Skeleton } from '../../components/Skeleton';
 import { Tooltip } from '../../components/Tooltip';
 import type { Session } from '../../lib/api';
 import { formatExactDate } from '../../lib/format';
@@ -84,8 +85,9 @@ function PreviewPRRow({ link, current, pending }: { link: PRLink; current: boole
   const visible = useVisibleIn(ref, '.session-preview-prs ul');
   const checks = useLinkedPRChecks(link, current && visible);
   const unverified = !current ? 'status' : checks.error || checks.rateLimited ? 'checks' : undefined;
-  return <li ref={ref}>
+  return <li ref={ref} aria-busy={pending || undefined}>
     <PreviewPRTitle {...link} />
+    {pending && <Skeleton className="session-preview-pr-skeleton" />}
     {!pending && <span className="session-preview-pr-status">
       <PRStatusBadge status={link.pr.status} ci={!unverified && checks.loaded ? checks.state : undefined}
         checks={unverified ? undefined : checks.checks} mergeable={current ? link.pr.mergeable : undefined}
@@ -130,6 +132,10 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
   const verified = metadata.isSuccess && metadata.isFetchedAfterMount && metadata.fetchStatus === 'idle' && !metadata.data.snapshotStatus;
   const confirmed = new Set(verified ? metadata.data.pullRequests.filter(link => !link.metadataUnavailable).map(prKey) : []);
   const lastKnown = links.some(link => !confirmed.has(prKey(link)));
+  // Until this preview's first live read settles, saved or cached statuses can
+  // be stale (an "Open" that is already merged), so show a skeleton instead.
+  // A merge is terminal, so a cached merged status is safe to show early.
+  const firstRead = saved.isSuccess && !metadata.isFetchedAfterMount;
   const outdated = saved.isError || metadata.isError || (verified && lastKnown);
 
   return <div className="session-preview-prs">
@@ -142,7 +148,7 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
         .sort((a, b) => STATUS_RANK[(a.link ?? a.savedLink).pr.status] - STATUS_RANK[(b.link ?? b.savedLink).pr.status])
         .map(({ savedLink, link }) => {
           const key = prKey(savedLink);
-          return <PreviewPRRow key={key} link={link ?? savedLink} current={!!link && confirmed.has(key)} pending={!link && metadata.isFetching} />;
+          return <PreviewPRRow key={key} link={link ?? savedLink} current={!!link && confirmed.has(key)} pending={firstRead ? link?.pr.status !== 'merged' : !link && metadata.isFetching} />;
         })}
     </ul>}
   </div>;

@@ -187,6 +187,26 @@ const savedLink = {
   remote: { host: 'code.example.com', repo: 'team/repo' },
 } as PRLink;
 
+it('shows a skeleton instead of a cached open status until the live status arrives', async () => {
+  const client = new QueryClient();
+  const saved = { ...savedLink, remoteId: 'local', sessionId: 'preview', platform: 'opencode' };
+  beginLinkedPRRead(client)([saved]);
+  vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [saved] });
+  let finish!: (value: { pullRequests: PRLink[] }) => void;
+  vi.mocked(prWorkflowApi.metadata).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const row = renderRow({}, { client });
+  act(() => row.focus());
+  const card = within(screen.getByTestId('sidebar-session-preview'));
+  await card.findByRole('link', { name: '#42 Ship the fix' });
+  expect(card.getByRole('listitem')).toHaveAttribute('aria-busy', 'true');
+  expect(card.queryByRole('img', { name: /PR status:/ })).toBeNull();
+  expect(card.queryByText('Open')).toBeNull();
+
+  await act(async () => finish({ pullRequests: [{ ...saved, pr: { ...saved.pr, status: 'merged' } }] }));
+  expect(await card.findByRole('img', { name: 'PR status: Merged' })).toBeVisible();
+  expect(card.getByRole('listitem')).not.toHaveAttribute('aria-busy');
+});
+
 it('shares a merged status across sessions even when an older preview response arrives late', async () => {
   const client = new QueryClient();
   const saved = { ...savedLink, remoteId: 'local', sessionId: 'preview', platform: 'opencode' };

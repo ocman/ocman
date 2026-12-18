@@ -99,3 +99,11 @@ a.session-preview-pr-title {
 .session-preview-pr-status {
   max-width: 55%;
 }
+
+.session-preview-prs .session-preview-pr-skeleton {
+  flex: none;
+  align-self: center;
+  width: 56px;
+  height: 9px;
+  border-radius: 0;
+}

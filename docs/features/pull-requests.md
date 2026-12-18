@@ -38,7 +38,8 @@ list puts open PRs first and merged PRs last, scrolls past ten rows, and only ro
 in view poll CI checks.
 The preview and linked PR panel share status for the same PR on the same host
 and machine. A confirmed merge also updates matching links across machines in
-the open dashboard. Until the first response, a new link has no status badge.
+the open dashboard. Until the first live response, a row shows a loading placeholder
+instead of a possibly stale status; a confirmed merge shows right away.
 If the check fails, the preview marks saved statuses as last known. Select a PR title to
 open it on the forge in a new tab.
 
