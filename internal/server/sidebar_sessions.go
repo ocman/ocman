@@ -103,9 +103,11 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 	}
 	retired := map[string]int{}
 	include := map[string][]string{}
+	originalByRoot := make(map[string]string, len(bindings))
 	for _, b := range bindings {
 		owner, _ := platforms.SplitPlatformID(b.Platform)
 		retired[owner] += b.Retired
+		originalByRoot[b.Root] = b.Original
 		// Owners only know the execution; fetch pinned and snoozed conversations.
 		key := conversations[b.Binding]
 		if remoteFlags.Pinned[key] != 0 || remoteFlags.Snoozed[key] > 0 {
@@ -220,10 +222,11 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 	if err := s.holdArchivedSetup(ctx, all); err != nil {
 		return nil, err
 	}
-	all, projectErr := s.handoffModule().Project(ctx, all)
+	proj, projectErr := s.handoffModule().LoadProjection(ctx)
 	if projectErr != nil {
 		return nil, projectErr
 	}
+	all = proj.Apply(all)
 	sort.SliceStable(all, func(i, j int) bool {
 		if all[i].TimeUpdated == all[j].TimeUpdated {
 			return all[i].ID < all[j].ID
@@ -238,12 +241,10 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 			all = trimSidebarPage(all, q)
 		}
 	}
-	if err := s.enrichSidebarCreators(ctx, all); err != nil {
+	if err := s.enrichSidebarCreators(ctx, all, originalByRoot); err != nil {
 		return nil, err
 	}
-	if err := s.handoffModule().ProjectCreators(ctx, all); err != nil {
-		return nil, err
-	}
+	proj.ApplyCreators(all)
 	return all, nil
 }
 

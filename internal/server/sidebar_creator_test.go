@@ -78,13 +78,19 @@ func TestSidebarProjectsSwitchedCreator(t *testing.T) {
 	s, reg := newSessionsTestServer(t)
 	parentRoot := "ocm_00000000-0000-4000-8000-000000000020"
 	parentBinding := "ocm_00000000-0000-4000-8000-000000000021"
+	switchedChildRoot := "ocm_00000000-0000-4000-8000-000000000022"
+	switchedChildBinding := "ocm_00000000-0000-4000-8000-000000000023"
 	reg.Register(&compactTestPlatform{fakePlatform: &fakePlatform{PlatformID: "opencode"}, rows: []db.Session{
 		{ID: "child-binding", Platform: "opencode", Directory: "/project", Status: db.StatusDone},
 		{ID: "child-root", Platform: "opencode", Directory: "/project", Status: db.StatusDone},
+		{ID: switchedChildBinding, Platform: "opencode", Directory: "/project", Status: db.StatusDone},
 		{ID: parentBinding, Platform: "opencode", Directory: "/project", Status: db.StatusDone},
 	}})
-	if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'claude',0,1),(?,1,?,'opencode',0,NULL)`,
-		parentRoot, parentRoot, parentRoot, parentBinding); err != nil {
+	if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES
+		(?,0,?,'claude',0,1),(?,1,?,'opencode',0,NULL),
+		(?,0,?,'claude',0,1),(?,1,?,'opencode',0,NULL)`,
+		parentRoot, parentRoot, parentRoot, parentBinding,
+		switchedChildRoot, switchedChildRoot, switchedChildRoot, switchedChildBinding); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.stateDB.RecordSessionCreator(t.Context(), state.SessionCreator{
@@ -94,6 +100,12 @@ func TestSidebarProjectsSwitchedCreator(t *testing.T) {
 	}
 	if err := s.stateDB.RecordSessionCreator(t.Context(), state.SessionCreator{
 		Platform: "opencode", SessionID: "child-root", CreatorPlatform: "claude", CreatorSessionID: parentRoot, CreatedAt: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// A switched child's creator provenance stays stored under its original connection.
+	if err := s.stateDB.RecordSessionCreator(t.Context(), state.SessionCreator{
+		Platform: "claude", SessionID: switchedChildRoot, CreatorPlatform: "claude", CreatorSessionID: parentRoot, CreatedAt: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -110,10 +122,10 @@ func TestSidebarProjectsSwitchedCreator(t *testing.T) {
 	for _, row := range rows {
 		byID[row.ID] = row
 	}
-	for _, id := range []string{"child-binding", "child-root"} {
+	for _, id := range []string{"child-binding", "child-root", switchedChildRoot} {
 		got := byID[id]
-		if got.Creator == nil || got.Creator.SessionID != parentRoot || got.Creator.Platform != "opencode" {
-			t.Fatalf("%s creator = %+v, want %q on opencode", id, got.Creator, parentRoot)
+		if got.Platform != "opencode" || got.Creator == nil || got.Creator.SessionID != parentRoot || got.Creator.Platform != "opencode" {
+			t.Fatalf("%s = platform:%q creator:%+v, want platform:opencode creator:%q on opencode", id, got.Platform, got.Creator, parentRoot)
 		}
 	}
 }

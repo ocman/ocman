@@ -242,7 +242,7 @@ func TestChildOfSwitchedConversationKeepsParentAndCreatorOnLiveUpdates(t *testin
 		t.Fatal(err)
 	}
 	if err := srv.stateDB.RecordSessionCreator(t.Context(), state.SessionCreator{
-		Platform: "test", SessionID: switchedChildRoot, CreatorPlatform: "old", CreatorSessionID: parentRoot, CreatedAt: 1,
+		Platform: "old", SessionID: switchedChildRoot, CreatorPlatform: "old", CreatorSessionID: parentRoot, CreatedAt: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}

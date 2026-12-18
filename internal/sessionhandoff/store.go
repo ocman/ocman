@@ -218,47 +218,65 @@ func (m *Module) Delivered(ctx context.Context, a Segment, message string) error
 	return err
 }
 
-// Project removes inactive execution rows before the sidebar page is cut.
-func (m *Module) Project(ctx context.Context, rows []db.Session) ([]db.Session, error) {
-	if m.Store == nil || len(rows) == 0 {
-		return rows, nil
+type projectionTarget struct{ root, platform string }
+
+// Projection maps switched execution bindings to their public conversation root
+// and active platform. Load once per response and reuse across Apply and
+// ApplyCreators so a sidebar read does not scan session_segment twice.
+type Projection struct {
+	aliases map[string]string
+	roots   map[string]projectionTarget
+}
+
+// LoadProjection reads the current handoff mapping once.
+func (m *Module) LoadProjection(ctx context.Context) (*Projection, error) {
+	if m.Store == nil {
+		return nil, nil
 	}
 	links, err := m.Store.SQL().QueryContext(ctx, `SELECT DISTINCT s.binding,a.binding,a.root,a.platform FROM session_segment s JOIN session_segment a ON a.root=s.root AND a.end_count IS NULL`)
 	if err != nil {
 		return nil, err
 	}
 	defer links.Close()
-	type target struct{ root, platform string }
-	aliases, roots := map[string]string{}, map[string]target{}
+	p := &Projection{aliases: map[string]string{}, roots: map[string]projectionTarget{}}
 	for links.Next() {
 		var id, active, root, platform string
 		if err := links.Scan(&id, &active, &root, &platform); err != nil {
 			return nil, err
 		}
-		roots[id] = target{root: root, platform: platform}
+		p.roots[id] = projectionTarget{root: root, platform: platform}
 		if id == active {
-			aliases[id] = root
+			p.aliases[id] = root
 		} else {
-			aliases[id] = ""
+			p.aliases[id] = ""
 		}
 	}
 	if err := links.Err(); err != nil {
 		return nil, err
 	}
+	return p, nil
+}
+
+// Apply removes inactive execution rows and rewrites IDs, parent links and any
+// already-attached creator links to the public conversation root.
+func (p *Projection) Apply(rows []db.Session) []db.Session {
+	if p == nil || len(rows) == 0 {
+		return rows
+	}
 	out := rows[:0]
 	for _, row := range rows {
-		if root, ok := aliases[row.ID]; ok {
+		if root, ok := p.aliases[row.ID]; ok {
 			if root == "" {
 				continue
 			}
 			row.ID = root
 		}
 		// Children keep the execution that spawned them; show them under the conversation.
-		if t, ok := roots[row.ParentID]; ok {
+		if t, ok := p.roots[row.ParentID]; ok {
 			row.ParentID = t.root
 		}
 		if row.Creator != nil {
-			if t, ok := roots[row.Creator.SessionID]; ok {
+			if t, ok := p.roots[row.Creator.SessionID]; ok {
 				creator := *row.Creator
 				creator.SessionID = t.root
 				if t.platform != "" {
@@ -269,48 +287,21 @@ func (m *Module) Project(ctx context.Context, rows []db.Session) ([]db.Session, 
 		}
 		out = append(out, row)
 	}
-	return out, nil
+	return out
 }
 
-// ProjectCreators rewrites creator links on already-projected rows so a child
+// ApplyCreators rewrites creator links on already-projected rows so a child
 // created by a switched conversation stays attached to its public root and
-// active platform.
-func (m *Module) ProjectCreators(ctx context.Context, rows []db.Session) error {
-	if m.Store == nil || len(rows) == 0 {
-		return nil
-	}
-	hasCreators := false
-	for i := range rows {
-		if rows[i].Creator != nil && rows[i].Creator.SessionID != "" {
-			hasCreators = true
-			break
-		}
-	}
-	if !hasCreators {
-		return nil
-	}
-	links, err := m.Store.SQL().QueryContext(ctx, `SELECT DISTINCT s.binding,a.root,a.platform FROM session_segment s JOIN session_segment a ON a.root=s.root AND a.end_count IS NULL`)
-	if err != nil {
-		return err
-	}
-	defer links.Close()
-	type target struct{ root, platform string }
-	roots := map[string]target{}
-	for links.Next() {
-		var id, root, platform string
-		if err := links.Scan(&id, &root, &platform); err != nil {
-			return err
-		}
-		roots[id] = target{root: root, platform: platform}
-	}
-	if err := links.Err(); err != nil {
-		return err
+// active platform without scanning session_segment a second time.
+func (p *Projection) ApplyCreators(rows []db.Session) {
+	if p == nil || len(rows) == 0 {
+		return
 	}
 	for i := range rows {
 		if rows[i].Creator == nil {
 			continue
 		}
-		if t, ok := roots[rows[i].Creator.SessionID]; ok {
+		if t, ok := p.roots[rows[i].Creator.SessionID]; ok {
 			creator := *rows[i].Creator
 			creator.SessionID = t.root
 			if t.platform != "" {
@@ -319,7 +310,18 @@ func (m *Module) ProjectCreators(ctx context.Context, rows []db.Session) error {
 			rows[i].Creator = &creator
 		}
 	}
-	return nil
+}
+
+// Project removes inactive execution rows before the sidebar page is cut.
+func (m *Module) Project(ctx context.Context, rows []db.Session) ([]db.Session, error) {
+	if m.Store == nil || len(rows) == 0 {
+		return rows, nil
+	}
+	p, err := m.LoadProjection(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return p.Apply(rows), nil
 }
 
 // ProjectLineageCommitted projects a single row's parent and creator links

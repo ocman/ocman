@@ -105,13 +105,21 @@ func (s *Server) applyConversationRowFlags(ctx context.Context, row *db.Session)
 	return nil
 }
 
-func (s *Server) enrichSidebarCreators(ctx context.Context, rows []db.Session) error {
+func (s *Server) enrichSidebarCreators(ctx context.Context, rows []db.Session, originalPlatforms ...map[string]string) error {
 	if s.stateDB == nil || len(rows) == 0 {
 		return nil
 	}
+	var originals map[string]string
+	if len(originalPlatforms) > 0 {
+		originals = originalPlatforms[0]
+	}
 	keys := make([]state.Key, len(rows))
 	for i, row := range rows {
-		keys[i] = state.Key{Platform: row.Platform, SessionID: row.ID}
+		platform := row.Platform
+		if orig := originals[row.ID]; orig != "" {
+			platform = orig
+		}
+		keys[i] = state.Key{Platform: platform, SessionID: row.ID}
 	}
 	creators, err := s.stateDB.SessionCreators(ctx, keys)
 	if err != nil {
