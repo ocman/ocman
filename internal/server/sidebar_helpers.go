@@ -74,6 +74,31 @@ func applyConversationFlags(rows []db.Session, keys map[string]state.Key, flags 
 	}
 }
 
+// applyConversationRowFlags is the single-row form of applyConversationFlags
+// for compact change events: a switched conversation's execution row must
+// carry the flags stored under the conversation's durable key.
+func (s *Server) applyConversationRowFlags(ctx context.Context, row *db.Session, platform string) error {
+	if s.stateDB == nil {
+		return nil
+	}
+	key, err := s.stateKeyFor(ctx, platform, row.ID)
+	if err != nil || key.SessionID == row.ID {
+		return err
+	}
+	mode, err := s.archiveResurfaceMode(ctx)
+	if err != nil {
+		return err
+	}
+	st, err := s.stateDB.SessionStateFor(ctx, key.Platform, key.SessionID, projectsmod.ArchiveKey(row.RemoteID, row.Directory))
+	if err != nil {
+		return err
+	}
+	row.SeenTimeUpdated, row.PinnedAt, row.SnoozedUntil = st.Seen.TimeUpdated, st.PinnedAt, st.SnoozedUntil
+	sidebar.ApplyFlags(row, sidebar.Flags{Seen: st.HasSeen, SeenInterrupted: st.Seen.Interrupted, Archived: st.Archived,
+		ArchivedAt: st.ArchivedAtUpdate, Mode: mode, ProjectArchivedAt: st.ProjectArchivedAt})
+	return nil
+}
+
 func (s *Server) enrichSidebarCreators(ctx context.Context, rows []db.Session) error {
 	if s.stateDB == nil || len(rows) == 0 {
 		return nil

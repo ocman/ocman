@@ -129,3 +129,48 @@ func TestParkedSnapshotCannotOverwriteNewerStatusRevision(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// Regression: a switched conversation's pin is stored under its original
+// platform and public ID. The compact row read for its active execution
+// carried none, so every live update moved the pinned row out of Pinned
+// until the next list refresh put it back.
+func TestSwitchedConversationChangesKeepDisplayFlags(t *testing.T) {
+	srv, reg := newSessionsTestServer(t)
+	root, binding := "ocm_00000000-0000-4000-8000-000000000001", "ocm_00000000-0000-4000-8000-000000000002"
+	reg.Register(&compactEventPlatform{fakePlatform: &fakePlatform{PlatformID: "test"}})
+	if _, err := srv.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'old',0,1),(?,1,?,'test',0,NULL)`, root, root, root, binding); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.stateDB.PinSession(t.Context(), "old", root); err != nil {
+		t.Fatal(err)
+	}
+	until := time.Now().Add(time.Hour).UnixMilli()
+	if err := srv.stateDB.SnoozeSession(t.Context(), "old", root, until); err != nil {
+		t.Fatal(err)
+	}
+	updates := srv.sessionUpdatesModule()
+	if err := updates.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); updates.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	sub, unsub := srv.broadcastHub.subscribe()
+	defer unsub()
+	srv.broadcastSidebarChanged("test", binding)
+	select {
+	case event := <-sub.ch:
+		var payload struct{ Session, Patch *db.Session }
+		if err := json.Unmarshal(event.data, &payload); err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range []*db.Session{payload.Session, payload.Patch} {
+			if row == nil || row.ID != root || !row.Pinned || row.PinnedAt == 0 || row.SnoozedUntil != until {
+				t.Fatalf("switched conversation lost its display flags: %s", event.data)
+			}
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no compact event")
+	}
+}
