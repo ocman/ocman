@@ -42,9 +42,6 @@ func ownerCallFrom(ctx context.Context) (ownerCall, bool) {
 // links are keyed by the conversation, and its notices go to the execution.
 // An owner RPC naming the session as itself means the conversation runs as
 // itself again, as after switching back to its first platform.
-//
-// A route exists only once a conversation has switched, so a call naming an
-// unswitched conversation as itself writes nothing.
 func (m *Module) target(w http.ResponseWriter, r *http.Request, id string) (Target, bool) {
 	t, ok := m.d.Target(w, r, id)
 	if !ok {
@@ -56,7 +53,7 @@ func (m *Module) target(w http.ResponseWriter, r *http.Request, id string) (Targ
 	}
 	var err error
 	if call.conversation == "" || call.conversation == t.SessionID {
-		err = m.routeToSelf(r.Context(), t)
+		err = m.clearRoute(r.Context(), t)
 	} else {
 		err = m.setRoute(r.Context(), call.conversation, t.Platform, t.SessionID)
 	}
@@ -70,17 +67,33 @@ func (m *Module) target(w http.ResponseWriter, r *http.Request, id string) (Targ
 	return t, true
 }
 
-// routeToSelf points a switched conversation's route back at the
-// conversation once it runs as itself again. The route is kept rather than
-// dropped: a link made on another platform still records that platform, and
-// only the route says the conversation is back on its first one. Most calls
-// name a conversation without a route, so check before taking the writer.
-func (m *Module) routeToSelf(ctx context.Context, t Target) error {
-	platform, execution, ok := m.route(ctx, t.SessionID)
-	if !ok || platform == t.Platform && execution == t.SessionID {
+// clearRoute drops a switched conversation's route once it runs as itself
+// again. Links made while it ran elsewhere record that platform, so they
+// record this one again: the route no longer says where the conversation is,
+// and a later switch made on this owner must decide that. Most calls name a
+// conversation without a route, so check before taking the writer.
+func (m *Module) clearRoute(ctx context.Context, t Target) error {
+	if _, _, ok := m.route(ctx, t.SessionID); !ok {
 		return nil
 	}
-	return m.setRoute(ctx, t.SessionID, t.Platform, t.SessionID)
+	tx, err := m.d.DB.SQL().BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM pr_conversation_route WHERE session_id=?`, t.SessionID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE session_pull_request SET payload=json_set(payload, '$.platform', ?1) WHERE session_id=?2`, t.Platform, t.SessionID); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if m.d.Changed != nil {
+		m.d.Changed(t.Platform, t.SessionID)
+	}
+	return nil
 }
 
 // setRoute records where a hub conversation's notices go on this owner. The
@@ -104,13 +117,11 @@ func (m *Module) setRoute(ctx context.Context, conversation, platform, execution
 		return err
 	}
 	// A link the conversation already has wins over the execution's copy.
-	// A conversation running as itself adopts its own links, which leaves them
-	// in place and announces them on the platform it is back on.
 	adopted, err := tx.ExecContext(ctx, `UPDATE OR IGNORE session_pull_request SET session_id=?1, payload=json_set(payload, '$.sessionId', ?1) WHERE session_id=?2`, conversation, execution)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM session_pull_request WHERE session_id=?2 AND ?1<>?2`, conversation, execution); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM session_pull_request WHERE session_id=?`, execution); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

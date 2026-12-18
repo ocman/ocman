@@ -118,12 +118,9 @@ func TestOwnerKeysHubConversationAndRoutesNotices(t *testing.T) {
 	}
 	// Switching back to the first platform runs the conversation as itself:
 	// the hub names it without a separate conversation.
-	// The route is kept, pointing at the conversation itself, so a link made
-	// on another platform still reaches it here.
 	callOwner(t, x, platforms.PullRequestRequest{Operation: "list", SessionID: "conv"}, http.StatusOK)
-	callOwner(t, x, platforms.PullRequestRequest{Operation: "list", SessionID: "conv"}, http.StatusOK)
-	if platform, execution, ok := x.m.route(t.Context(), "conv"); !ok || platform != "opencode" || execution != "conv" {
-		t.Fatalf("route after switching back: %s/%s %v", platform, execution, ok)
+	if _, _, ok := x.m.route(t.Context(), "conv"); ok {
+		t.Fatal("route kept after switching back")
 	}
 	if links, _ := x.m.links(t.Context(), "conv"); len(links) != 1 {
 		t.Fatalf("switching back dropped the conversation's link: %+v", links)
@@ -297,7 +294,55 @@ func TestOwnerCallFailsWhenRouteCannotBeStored(t *testing.T) {
 	if _, _, ok := x.m.route(t.Context(), "conv"); ok {
 		t.Fatal("refused route stored")
 	}
+	// Switching back keeps the route when its links cannot be corrected.
+	if _, err := x.m.d.DB.SQL().Exec(`DROP TRIGGER no_route`); err != nil {
+		t.Fatal(err)
+	}
+	callOwner(t, x, platforms.PullRequestRequest{Operation: "route", SessionID: "exec-a", Conversation: "conv"}, http.StatusNoContent)
+	l := Link{Platform: "claude", SessionID: "conv", Number: 1}
+	if err := x.m.put(t.Context(), l); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.m.d.DB.SQL().Exec(`CREATE TRIGGER no_update BEFORE UPDATE ON session_pull_request BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	callOwner(t, x, platforms.PullRequestRequest{Operation: "list", SessionID: "conv"}, http.StatusInternalServerError)
+	if _, _, ok := x.m.route(t.Context(), "conv"); !ok {
+		t.Fatal("route dropped without correcting its links")
+	}
 	if err := New(Deps{}).setRoute(t.Context(), "conv", "opencode", "exec"); err == nil {
 		t.Fatal("route stored without a database")
+	}
+}
+
+// Switching back to the first platform leaves no route behind: the link
+// records that platform again, and a later switch made on the owner itself
+// decides where the conversation's links are shown.
+func TestSwitchBackLeavesOwnerHistoryInCharge(t *testing.T) {
+	x, _ := routedOwner(t)
+	l := Link{Platform: "claude", SessionID: "conv", Number: 1, Watching: true}
+	l.Remote.Host, l.Remote.Repo = "github.com", "team/repo"
+	if err := x.m.put(t.Context(), l); err != nil {
+		t.Fatal(err)
+	}
+	callOwner(t, x, platforms.PullRequestRequest{Operation: "route", SessionID: "exec-b", Conversation: "conv"}, http.StatusNoContent)
+	var changed []string
+	x.m.d.Changed = func(platform, id string) { changed = append(changed, platform+"/"+id) }
+	callOwner(t, x, platforms.PullRequestRequest{Operation: "list", SessionID: "conv"}, http.StatusOK)
+	if _, _, ok := x.m.route(t.Context(), "conv"); ok {
+		t.Fatal("route kept after switching back")
+	}
+	l = x.onlyFor(t, "conv")
+	if l.Platform != "opencode" || !slices.Equal(changed, []string{"opencode/conv"}) {
+		t.Fatalf("after switching back: link on %s, changed %q", l.Platform, changed)
+	}
+	if to := x.m.deliveryTarget(t.Context(), l); to.Platform != "opencode" || to.SessionID != "conv" {
+		t.Fatalf("delivery target %+v", to)
+	}
+	// The owner switches the conversation itself.
+	x.m.d.Conversation = func(context.Context, string, string) (string, string, error) { return "codex", "conv", nil }
+	counts, err := x.m.BackgroundCounts(t.Context())
+	if err != nil || counts[state.Key{Platform: "codex", SessionID: "conv"}] != 1 {
+		t.Fatalf("counts after an owner switch: %v %v", counts, err)
 	}
 }
