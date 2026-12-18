@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 
@@ -37,9 +36,8 @@ func (s *Server) prWorkflowModule() *prworkflow.Module {
 			},
 			Execution: s.prExecution,
 			MetadataUpdated: func(links []prworkflow.Link) {
-				// Keyed by PR, not session, so it carries no conversation identity to map.
-				payload, err := json.Marshal(map[string]any{"pullRequests": links})
-				if err == nil {
+				// Names the PRs only; clients re-read them through the guarded route.
+				if payload, err := prworkflow.UpdateNotice(links); err == nil {
 					s.broadcastGlobalEvent("ocman.pr.metadata", payload)
 				}
 			},

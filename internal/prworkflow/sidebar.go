@@ -21,6 +21,11 @@ func prMetadataContext(ctx context.Context, q url.Values, refresh bool) context.
 	if q.Get("sidebar") == "1" && q.Get("revalidate") == "true" {
 		return forgehttp.WithFreshReads(github.WithRevalidation(ctx))
 	}
+	if q.Get("sidebar") == "1" {
+		// An expired stale fallback must not pass for current metadata: the popup
+		// would reuse CI from a head that has since been replaced.
+		return forgehttp.WithFreshReads(github.WithCache(ctx))
+	}
 	return github.WithCache(ctx)
 }
 

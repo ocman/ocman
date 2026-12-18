@@ -79,11 +79,15 @@ follow the current head commit after a new push.
 
 The session-details popover shows the same CI badge and check summary as the
 linked PR sidebar. Each opening re-reads the PR head from the backend before
-requesting checks. The backend serves its cached read within a minute and only then
-goes back to the forge, within the automatic read budget. A sidebar read answers
-within five seconds: when the forge is slower, the link comes back flagged `stale`
-with its last-known status, the lookup finishes in the background, and the result
-arrives as an `ocman.pr.metadata` event that updates every view of that PR.
+requesting checks. The backend serves its last forge read for a minute and only
+then goes back to the forge; GitHub reads also stay within the automatic read
+budget, which Forgejo does not use. A sidebar read answers within five seconds:
+when the forge is slower, the link comes back flagged `stale` with its last-known
+status and the lookup finishes in the background. The `ocman.pr.metadata` event
+that follows names only the PR, because the event stream is not limited to
+localhost; open popovers re-read the data through the guarded route, which
+updates every view of that PR. An expired fallback from the forge is never
+treated as current metadata.
 Concurrent reads share one lookup per PR. If metadata or checks are
 stale or unavailable, the status badge keeps the last-known PR state, adds a `?`
 in its top-right corner, and hides unverified CI. Both views share check requests
@@ -100,7 +104,7 @@ read-only until the owner confirms the list again.
 flowchart LR
     Popover[Session-details popover] --> Saved[Saved PR links from hub]
     Sidebar[Linked PR sidebar] --> Saved
-    Saved -->|Popover: links available| Metadata[Revalidate PR head through hub]
+    Saved -->|Popover: links available| Metadata[Read PR metadata through hub]
     Saved -->|Sidebar: saved head SHA| Query[Shared linked PR check query]
     Saved -->|Pending or unsupported| Notice[Show snapshot status]
     Saved -->|Owner disconnected: HTTP 503| Unavailable[Show pull requests unavailable]

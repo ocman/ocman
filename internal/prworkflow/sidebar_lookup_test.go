@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/ocman/ocman/internal/forge"
+	"github.com/ocman/ocman/internal/forge/forgehttp"
 )
 
 type slowForge struct {
@@ -130,4 +132,24 @@ func TestConcurrentSidebarReadsShareOneForgeLookup(t *testing.T) {
 		t.Fatalf("three hovers made %d forge lookups, want 1", slow.readCount())
 	}
 	close(slow.release)
+}
+
+func TestUpdateNoticeCarriesNoLinkedPRData(t *testing.T) {
+	l := Link{Platform: "opencode", SessionID: "secret-session", Directory: "/private/checkout", RemoteID: "box",
+		Remote: forge.Remote{Host: "github.com", Repo: "team/repo"}, Number: 42,
+		PR: forge.PR{Title: "Private title", Body: "Private description", HeadSHA: "abc"}}
+	raw, err := UpdateNotice([]Link{l})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(raw); got != `{"pullRequests":[{"host":"github.com","repo":"team/repo","number":42}]}` {
+		t.Fatalf("notice must name only the changed PR, got %s", got)
+	}
+}
+
+func TestSidebarMetadataRejectsExpiredForgeFallbacks(t *testing.T) {
+	ctx := prMetadataContext(t.Context(), url.Values{"sidebar": {"1"}}, false)
+	if !forgehttp.FreshReads(ctx) {
+		t.Fatal("sidebar reads must reject an expired stale snapshot instead of verifying old heads")
+	}
 }

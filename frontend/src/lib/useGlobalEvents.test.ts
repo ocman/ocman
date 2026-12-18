@@ -2,6 +2,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
+import { QueryObserver } from '@tanstack/react-query';
 
 // Spy on the collaborators before importing the module under test so
 // the module captures the mocked references.
@@ -448,26 +449,54 @@ describe('useGlobalEvents projects.changed handler', () => {
 });
 
 describe('useGlobalEvents pr.metadata handler', () => {
-  const link = (status: string, extra = {}) => ({
-    platform: 'opencode', sessionId: 's1', remoteId: 'local', directory: '/repo', watching: false,
-    remote: { host: 'code.example.com', repo: 'team/repo', type: 'forgejo' }, number: 42,
-    pr: { number: 42, title: 'Ship it', url: 'https://code.example.com/team/repo/pulls/42', status, updatedAt: '2026-12-18T10:00:00Z' },
-    ...extra,
+  const notice = JSON.stringify({ pullRequests: [{ host: 'code.example.com', repo: 'team/repo', number: 42 }] });
+  const queryKey = ['sidebar-session-preview-pr-metadata', 'opencode', 's1', []];
+  let unsubscribe: (() => void) | undefined;
+  const observe = (queryFn: () => Promise<string>) => {
+    unsubscribe = new QueryObserver(queryClient, { queryKey, queryFn, staleTime: Infinity }).subscribe(() => {});
+  };
+
+  afterEach(() => {
+    unsubscribe?.();
+    vi.useRealTimers();
+    queryClient.clear();
   });
 
-  it('publishes the fresh result to shared PR state and re-reads the popup metadata', () => {
-    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
-    __handlePRMetadataForTests(JSON.stringify({ pullRequests: [link('merged')] }));
-    expect(queryClient.getQueryData(['linked-pr', 'local', 'code.example.com', 'team/repo', 42])).toMatchObject({ pr: { status: 'merged' } });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['sidebar-session-preview-pr-metadata'] });
-    invalidate.mockRestore();
+  it('re-reads popup metadata that settled before the event', async () => {
+    vi.useFakeTimers();
+    const queryFn = vi.fn().mockResolvedValue('fresh');
+    observe(queryFn);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    __handlePRMetadataForTests(notice);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(queryFn).toHaveBeenCalledTimes(2);
   });
 
-  it('ignores malformed and empty payloads', () => {
-    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+  it('reads again after the initial read that was in flight when the event arrived', async () => {
+    vi.useFakeTimers();
+    let release!: (value: string) => void;
+    const queryFn = vi.fn()
+      .mockReturnValueOnce(new Promise<string>(resolve => { release = resolve; }))
+      .mockResolvedValue('fresh');
+    observe(queryFn);
+    await vi.advanceTimersByTimeAsync(0);
+    __handlePRMetadataForTests(notice);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    release('stale');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(queryFn).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores malformed and empty payloads', async () => {
+    vi.useFakeTimers();
+    const queryFn = vi.fn().mockResolvedValue('x');
+    observe(queryFn);
+    await vi.advanceTimersByTimeAsync(0);
     __handlePRMetadataForTests('not json');
     __handlePRMetadataForTests(JSON.stringify({ pullRequests: [] }));
-    expect(invalidate).not.toHaveBeenCalled();
-    invalidate.mockRestore();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(queryFn).toHaveBeenCalledTimes(1);
   });
 });

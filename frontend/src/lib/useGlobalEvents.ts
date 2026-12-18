@@ -8,8 +8,7 @@ import type { QueuedMessage, Session } from './api';
 import { clearSettingsCache } from './projectSettingsCache';
 import { useBetaFeatures } from './betaFeatures';
 import { queryClient } from './queryClient';
-import { beginLinkedPRRead } from './linkedPRState';
-import type { PRLink } from './prWorkflowApi';
+import { queryEventRefresh } from './queryEventRefresh';
 import { acceptSessionEvent, resetSessionEventOrder } from './sessionEventOrder';
 import { applyBackendStartProgress, refreshBackendDrafts } from './backendConversationDrafts';
 import { remoteLog } from './remoteLog';
@@ -204,17 +203,17 @@ export function onProjectsChanged(cb: () => void): () => void {
   return () => projectsChangedListeners.delete(cb);
 }
 
-/**
- * A slow forge lookup finished after its request answered with stale data
- * (PRLink.stale). Publish it to the shared PR state so every view corrects,
- * and re-read the popup metadata, which the backend now serves from cache.
- */
+// A slow forge lookup finished after its request answered with stale data
+// (PRLink.stale). The event names the PR only; the data stays behind the
+// guarded route, so affected popups re-read it (the backend now serves it from
+// cache) and publish it to shared PR state. The refresh waits for an initial
+// read still in flight, which may be the stale one, and then reads again.
+const prMetadataRefresh = queryEventRefresh(queryClient, ['sidebar-session-preview-pr-metadata']);
+
 function handlePRMetadata(raw: string): void {
-  let parsed: { pullRequests?: PRLink[] } | undefined;
+  let parsed: { pullRequests?: unknown[] } | undefined;
   try { parsed = JSON.parse(raw); } catch { return; }
-  if (!parsed?.pullRequests?.length) return;
-  beginLinkedPRRead(queryClient)(parsed.pullRequests);
-  void queryClient.invalidateQueries({ queryKey: ['sidebar-session-preview-pr-metadata'] });
+  if (parsed?.pullRequests?.length) prMetadataRefresh.schedule();
 }
 
 function handleProjectsChanged(): void {
