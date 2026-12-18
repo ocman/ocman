@@ -106,7 +106,11 @@ func (m *Module) listRemoteSidebar(w http.ResponseWriter, r *http.Request, t Tar
 	if !refresh {
 		links = limitSidebarMetadata(links, q)
 	}
-	m.refreshRemoteMetadata(prMetadataContext(r.Context(), q, refresh), links, nil)
+	if refresh {
+		m.refreshRemoteMetadata(prMetadataContext(r.Context(), q, refresh), links, nil)
+	} else {
+		m.sidebarMetadata(r.Context(), q, links)
+	}
 	httpx.WriteJSON(w, map[string]any{"pullRequests": links})
 }
 

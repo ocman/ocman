@@ -307,6 +307,19 @@ it.each([
   expect(screen.queryByTestId('sidebar-session-preview')).not.toBeInTheDocument();
 });
 
+it('shows a stale PR as last known without loading checks until the backend refresh arrives', async () => {
+  const link: PRLink = { ...savedLink, platform: 'opencode', sessionId: 'preview', stale: true, pr: { ...savedLink.pr, headSha: 'stale-head' } };
+  const checks = vi.spyOn(prWorkflowApi, 'checks').mockResolvedValue({ state: 'success', checks: [] });
+  vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [link] });
+  vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [link] });
+
+  const row = renderRow();
+  act(() => row.focus());
+  const card = within(screen.getByTestId('sidebar-session-preview'));
+  expect(await card.findByRole('img', { name: 'PR status: Open, Last known' })).toHaveTextContent('?');
+  expect(checks).not.toHaveBeenCalled();
+});
+
 it('waits for the current PR head before loading checks and cancels on close', async () => {
   const saved = { ...savedLink, platform: 'opencode', sessionId: 'preview', pr: { ...savedLink.pr, headSha: 'old-head' } };
   const current = { ...saved, pr: { ...saved.pr, headSha: 'new-head' } };

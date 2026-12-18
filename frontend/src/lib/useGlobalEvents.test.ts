@@ -23,6 +23,7 @@ import {
   __handleSessionChangedForTests,
   __handleQueueUpdatedForTests,
   __handleProjectsChangedForTests,
+  __handlePRMetadataForTests,
   __resetForTests,
   onSessionChanged,
   onGitCommand,
@@ -443,5 +444,30 @@ describe('useGlobalEvents projects.changed handler', () => {
     unsub();
     __handleProjectsChangedForTests();
     expect(cb).toHaveBeenCalledOnce();
+  });
+});
+
+describe('useGlobalEvents pr.metadata handler', () => {
+  const link = (status: string, extra = {}) => ({
+    platform: 'opencode', sessionId: 's1', remoteId: 'local', directory: '/repo', watching: false,
+    remote: { host: 'code.example.com', repo: 'team/repo', type: 'forgejo' }, number: 42,
+    pr: { number: 42, title: 'Ship it', url: 'https://code.example.com/team/repo/pulls/42', status, updatedAt: '2026-12-18T10:00:00Z' },
+    ...extra,
+  });
+
+  it('publishes the fresh result to shared PR state and re-reads the popup metadata', () => {
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    __handlePRMetadataForTests(JSON.stringify({ pullRequests: [link('merged')] }));
+    expect(queryClient.getQueryData(['linked-pr', 'local', 'code.example.com', 'team/repo', 42])).toMatchObject({ pr: { status: 'merged' } });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['sidebar-session-preview-pr-metadata'] });
+    invalidate.mockRestore();
+  });
+
+  it('ignores malformed and empty payloads', () => {
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    __handlePRMetadataForTests('not json');
+    __handlePRMetadataForTests(JSON.stringify({ pullRequests: [] }));
+    expect(invalidate).not.toHaveBeenCalled();
+    invalidate.mockRestore();
   });
 });

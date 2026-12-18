@@ -58,6 +58,9 @@ type Link struct {
 	LastError    string `json:"lastError,omitempty"`
 	// MetadataUnavailable describes only the current list lookup, not the saved watch.
 	MetadataUnavailable bool `json:"metadataUnavailable,omitempty"`
+	// Stale marks last-known metadata: the forge did not answer in time and a
+	// refresh is running. The result follows as an ocman.pr.metadata event.
+	Stale bool `json:"stale,omitempty"`
 	// BackgroundTask is derived on read using the same lifecycle as BackgroundCounts.
 	BackgroundTask bool `json:"backgroundTask,omitempty"`
 	// Private durable fields are encoded separately, never sent to clients.

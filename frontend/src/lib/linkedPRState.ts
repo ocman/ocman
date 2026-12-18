@@ -22,7 +22,7 @@ export function beginLinkedPRRead(client: QueryClient) {
   const read = ++order;
   return (links: PRLink[]) => {
     for (const link of links) {
-      if (link.metadataUnavailable) continue;
+      if (link.metadataUnavailable || link.stale) continue;
       const next = { order: read, pr: link.pr };
       client.setQueryData<Snapshot>(key(link), old => !old || isNewer(next, old) ? next : undefined);
       if (link.pr.status === 'merged') {

@@ -75,14 +75,20 @@ type Deps struct {
 	// Changed publishes an invalidation after a successful durable mutation.
 	// It must not acquire the module mutex, which may still be held.
 	Changed func(platform, sessionID string)
+	// MetadataUpdated publishes links whose slow forge lookup finished after
+	// their request answered with stale data.
+	MetadataUpdated func([]Link)
 }
 type Module struct {
-	d      Deps
-	mu     sync.Mutex
-	paused map[string]time.Time
+	d       Deps
+	mu      sync.Mutex
+	paused  map[string]time.Time
+	sidebar *sidebarLookups
 }
 
-func New(d Deps) *Module     { return &Module{d: d, paused: make(map[string]time.Time)} }
+func New(d Deps) *Module {
+	return &Module{d: d, paused: make(map[string]time.Time), sidebar: newSidebarLookups()}
+}
 func (*Module) Name() string { return "pr-workflow" }
 func (m *Module) Routes(r module.Router) {
 	r.Local("GET /api/session/{id}/pull-requests", m.list)
@@ -134,6 +140,11 @@ func (m *Module) listLinks(w http.ResponseWriter, r *http.Request, ownerRPC bool
 	}
 	metadataCtx := prMetadataContext(r.Context(), q, refresh)
 	result := linkList{PullRequests: links}
+	if q.Get("sidebar") == "1" && !refresh {
+		m.sidebarMetadata(r.Context(), q, links)
+		httpx.WriteJSON(w, result)
+		return
+	}
 	if refresh && q.Get("sidebar") != "1" {
 		metadataCtx = forgehttp.WithFreshReads(metadataCtx)
 		if ownerRPC && len(links) > 0 {
@@ -398,7 +409,11 @@ func bounded(s string, n int) string {
 }
 
 func (m *Module) Run(ctx context.Context) {
+	// Sidebar lookups that outlive their request run under the module lifetime.
+	m.sidebar.workers.Bind(ctx)
+	defer m.sidebar.workers.Close()
 	if m.d.DB == nil {
+		<-ctx.Done()
 		return
 	}
 	module.Every(ctx, "pr-watch", 2*time.Minute, func(ctx context.Context) { m.sweep(ctx) })

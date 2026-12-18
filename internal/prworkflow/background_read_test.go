@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/forge/github"
@@ -113,12 +114,15 @@ func TestSidebarMetadataLimitAndWatchError(t *testing.T) {
 					t.Fatalf("unexpected metadata response: %+v", got)
 				}
 			}
+			clock := time.Now()
+			x.m.d.Now = func() time.Time { return clock }
 			x.f.pr.Title = "Live title"
 			before := x.f.reads
 			read(false, "Live title")
 			if x.f.reads != before+1 {
 				t.Fatalf("expected one forge read, got %d", x.f.reads-before)
 			}
+			clock = clock.Add(2 * sidebarMetadataTTL)
 			x.f.err = errors.New("forge timed out")
 			read(true, l.PR.Title)
 			x.m.d.ResolveForge = func(forge.Remote) (forge.Forge, bool) { return nil, false }

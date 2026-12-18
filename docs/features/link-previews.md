@@ -79,8 +79,12 @@ follow the current head commit after a new push.
 
 The session-details popover shows the same CI badge and check summary as the
 linked PR sidebar. Each opening re-reads the PR head from the backend before
-requesting checks. The backend serves its cached read within the TTL and only then
-goes back to the forge, within the automatic read budget. If metadata or checks are
+requesting checks. The backend serves its cached read within a minute and only then
+goes back to the forge, within the automatic read budget. A sidebar read answers
+within five seconds: when the forge is slower, the link comes back flagged `stale`
+with its last-known status, the lookup finishes in the background, and the result
+arrives as an `ocman.pr.metadata` event that updates every view of that PR.
+Concurrent reads share one lookup per PR. If metadata or checks are
 stale or unavailable, the status badge keeps the last-known PR state, adds a `?`
 in its top-right corner, and hides unverified CI. Both views share check requests
 for the same session and head commit.

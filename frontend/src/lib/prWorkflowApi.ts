@@ -8,6 +8,8 @@ export interface PRLink {
   platform: string; sessionId: string; remoteId: string; directory: string;
   remote: Upstream; number: number; pr: PR; watching: boolean; backgroundTask?: boolean; lastError?: string;
   metadataUnavailable?: boolean;
+  /** Last-known metadata; the fresh result follows as an ocman.pr.metadata event. */
+  stale?: boolean;
 }
 export const prSnapshotMessage = {
   pending: 'Syncing linked pull requests…',

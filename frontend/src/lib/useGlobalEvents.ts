@@ -8,6 +8,8 @@ import type { QueuedMessage, Session } from './api';
 import { clearSettingsCache } from './projectSettingsCache';
 import { useBetaFeatures } from './betaFeatures';
 import { queryClient } from './queryClient';
+import { beginLinkedPRRead } from './linkedPRState';
+import type { PRLink } from './prWorkflowApi';
 import { acceptSessionEvent, resetSessionEventOrder } from './sessionEventOrder';
 import { applyBackendStartProgress, refreshBackendDrafts } from './backendConversationDrafts';
 import { remoteLog } from './remoteLog';
@@ -202,6 +204,19 @@ export function onProjectsChanged(cb: () => void): () => void {
   return () => projectsChangedListeners.delete(cb);
 }
 
+/**
+ * A slow forge lookup finished after its request answered with stale data
+ * (PRLink.stale). Publish it to the shared PR state so every view corrects,
+ * and re-read the popup metadata, which the backend now serves from cache.
+ */
+function handlePRMetadata(raw: string): void {
+  let parsed: { pullRequests?: PRLink[] } | undefined;
+  try { parsed = JSON.parse(raw); } catch { return; }
+  if (!parsed?.pullRequests?.length) return;
+  beginLinkedPRRead(queryClient)(parsed.pullRequests);
+  void queryClient.invalidateQueries({ queryKey: ['sidebar-session-preview-pr-metadata'] });
+}
+
 function handleProjectsChanged(): void {
   void queryClient.invalidateQueries({ queryKey: ['project-identities'] });
   for (const cb of projectsChangedListeners) cb();
@@ -312,6 +327,9 @@ function open(): void {
     handleSessionActivity((e as MessageEvent).data);
   });
   next.addEventListener('ocman.projects.changed', handleProjectsChanged);
+  next.addEventListener('ocman.pr.metadata', (e) => {
+    handlePRMetadata((e as MessageEvent).data);
+  });
   next.addEventListener('ocman.git.command', (e) => {
     handleGitCommand((e as MessageEvent).data);
   });
@@ -409,6 +427,10 @@ export function __handleSurfaceForTests(raw: string): void {
 /** Test-only: dispatch a raw session.changed payload. */
 export function __handleSessionChangedForTests(raw: string): void {
   handleSessionChanged(raw);
+}
+
+export function __handlePRMetadataForTests(raw: string): void {
+  handlePRMetadata(raw);
 }
 
 export function __handleProjectsChangedForTests(): void {
