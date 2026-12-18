@@ -25,6 +25,7 @@ import {
   __handleQueueUpdatedForTests,
   __handleProjectsChangedForTests,
   __handlePRMetadataForTests,
+  onPRMetadataUpdated,
   __resetForTests,
   onSessionChanged,
   onGitCommand,
@@ -449,7 +450,6 @@ describe('useGlobalEvents projects.changed handler', () => {
 });
 
 describe('useGlobalEvents pr.metadata handler', () => {
-  const notice = JSON.stringify({ pullRequests: [{ host: 'code.example.com', repo: 'team/repo', number: 42 }] });
   const queryKey = ['sidebar-session-preview-pr-metadata', 'opencode', 's1', []];
   let unsubscribe: (() => void) | undefined;
   const observe = (queryFn: () => Promise<string>) => {
@@ -468,7 +468,7 @@ describe('useGlobalEvents pr.metadata handler', () => {
     observe(queryFn);
     await vi.advanceTimersByTimeAsync(0);
     expect(queryFn).toHaveBeenCalledTimes(1);
-    __handlePRMetadataForTests(notice);
+    __handlePRMetadataForTests();
     await vi.advanceTimersByTimeAsync(200);
     expect(queryFn).toHaveBeenCalledTimes(2);
   });
@@ -481,7 +481,7 @@ describe('useGlobalEvents pr.metadata handler', () => {
       .mockResolvedValue('fresh');
     observe(queryFn);
     await vi.advanceTimersByTimeAsync(0);
-    __handlePRMetadataForTests(notice);
+    __handlePRMetadataForTests();
     await vi.advanceTimersByTimeAsync(200);
     expect(queryFn).toHaveBeenCalledTimes(1);
     release('stale');
@@ -489,14 +489,17 @@ describe('useGlobalEvents pr.metadata handler', () => {
     expect(queryFn).toHaveBeenCalledTimes(2);
   });
 
-  it('ignores malformed and empty payloads', async () => {
+  it('notifies registered panes once the refresh settles', async () => {
     vi.useFakeTimers();
-    const queryFn = vi.fn().mockResolvedValue('x');
-    observe(queryFn);
-    await vi.advanceTimersByTimeAsync(0);
-    __handlePRMetadataForTests('not json');
-    __handlePRMetadataForTests(JSON.stringify({ pullRequests: [] }));
-    await vi.advanceTimersByTimeAsync(600);
-    expect(queryFn).toHaveBeenCalledTimes(1);
+    const cb = vi.fn();
+    const off = onPRMetadataUpdated(cb);
+    __handlePRMetadataForTests();
+    __handlePRMetadataForTests();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(cb).toHaveBeenCalledOnce();
+    off();
+    __handlePRMetadataForTests();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(cb).toHaveBeenCalledOnce();
   });
 });

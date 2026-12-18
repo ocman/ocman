@@ -12,6 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { prSnapshotMessage, prWorkflowApi, type PRLink, type PRSidebarResponse } from '../../lib/prWorkflowApi';
 import { useConfirm } from '../../lib/useConfirm';
 import { useSessionLiveRefresh } from '../../lib/useSessionLiveRefresh';
+import { onPRMetadataUpdated } from '../../lib/useGlobalEvents';
 import { LinkedPRStatus } from './LinkedPRStatus';
 import './SessionPullRequests.css';
 
@@ -28,7 +29,7 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
   const shared = useLinkedPRState(savedLinks ?? []);
   const [outcomes, setOutcomes] = useState(new Map<string, Pick<PRLink, 'lastError' | 'metadataUnavailable'>>());
   const recordResults = (metadata: PRLink[], failed = false) => setOutcomes(new Map(metadata.map(link => [linkKey(link), {
-    lastError: link.lastError, metadataUnavailable: failed || link.metadataUnavailable,
+    lastError: link.lastError, metadataUnavailable: failed || link.metadataUnavailable || link.stale,
   }])));
   const [snapshotStatus, setSnapshotStatus] = useState<PRSidebarResponse['snapshotStatus']>();
   const [busy, setBusy] = useState(false);
@@ -127,6 +128,7 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
     return done;
   }, [sessionId, platform, readSaved, client]);
   useSessionLiveRefresh(sessionId, platform, load);
+  useEffect(() => onPRMetadataUpdated(() => void load()), [load]);
   useEffect(() => {
     mounted.current = true;
     void load();

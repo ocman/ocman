@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfirmContext } from '../../lib/useConfirm';
 import { prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
 import { SessionPullRequests } from './SessionPullRequests';
-import { __handleSessionChangedForTests } from '../../lib/useGlobalEvents';
+import { __handlePRMetadataForTests, __handleSessionChangedForTests } from '../../lib/useGlobalEvents';
 import { usePRChecks } from '../../lib/usePRChecks';
 
 vi.mock('../../lib/prWorkflowApi', async (original) => ({ ...await original<typeof import('../../lib/prWorkflowApi')>(), prWorkflowApi: { links: vi.fn(), metadata: vi.fn(), change: vi.fn(), feedback: vi.fn() } }));
@@ -29,6 +29,16 @@ describe('SessionPullRequests', () => {
     await act(async () => __handleSessionChangedForTests(JSON.stringify({ sessionID: 's1', platform: link.platform })));
     expect(await screen.findByRole('link', { name: '#42 Improve authentication' })).toBeVisible();
     expect(screen.queryByText('Syncing linked pull requests…')).not.toBeInTheDocument();
+  });
+  it('corrects a stale pane when the background refresh completes, with no popup open', async () => {
+    const stale: PRLink = { ...link, stale: true };
+    const fresh: PRLink = { ...link, pr: { ...link.pr, status: 'merged' } };
+    vi.mocked(prWorkflowApi.metadata).mockResolvedValueOnce({ pullRequests: [stale] }).mockResolvedValue({ pullRequests: [fresh] });
+    mount();
+    expect(await screen.findByRole('img', { name: 'PR status: Open, Last known' })).toBeVisible();
+    await act(async () => __handlePRMetadataForTests());
+    expect(await screen.findByRole('button', { name: 'Merged PRs (1)' })).toBeVisible();
+    expect(prWorkflowApi.metadata).toHaveBeenCalledTimes(2);
   });
   it('keeps prior links read-only while a reconnecting owner syncs', async () => {
     mount();

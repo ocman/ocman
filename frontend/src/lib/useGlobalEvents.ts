@@ -9,6 +9,7 @@ import { clearSettingsCache } from './projectSettingsCache';
 import { useBetaFeatures } from './betaFeatures';
 import { queryClient } from './queryClient';
 import { queryEventRefresh } from './queryEventRefresh';
+import { eventRefresh } from './eventRefresh';
 import { acceptSessionEvent, resetSessionEventOrder } from './sessionEventOrder';
 import { applyBackendStartProgress, refreshBackendDrafts } from './backendConversationDrafts';
 import { remoteLog } from './remoteLog';
@@ -204,16 +205,24 @@ export function onProjectsChanged(cb: () => void): () => void {
 }
 
 // A slow forge lookup finished after its request answered with stale data
-// (PRLink.stale). The event names the PR only; the data stays behind the
-// guarded route, so affected popups re-read it (the backend now serves it from
-// cache) and publish it to shared PR state. The refresh waits for an initial
-// read still in flight, which may be the stale one, and then reads again.
+// (PRLink.stale). The event carries nothing: the global stream is open to any
+// signed-in client while the PR route is local-only, so every mounted PR view
+// re-reads through the guarded route, which the backend now serves from cache.
+// Popup queries wait for an initial read still in flight, which may be the
+// stale one, and then read again; linked PR panes register below.
 const prMetadataRefresh = queryEventRefresh(queryClient, ['sidebar-session-preview-pr-metadata']);
+const prMetadataListeners = new Set<() => void>();
+const prPaneRefresh = eventRefresh(async () => { for (const cb of prMetadataListeners) cb(); });
 
-function handlePRMetadata(raw: string): void {
-  let parsed: { pullRequests?: unknown[] } | undefined;
-  try { parsed = JSON.parse(raw); } catch { return; }
-  if (parsed?.pullRequests?.length) prMetadataRefresh.schedule();
+/** Register a callback fired after a stale sidebar PR read has been refreshed in the background. */
+export function onPRMetadataUpdated(cb: () => void): () => void {
+  prMetadataListeners.add(cb);
+  return () => prMetadataListeners.delete(cb);
+}
+
+function handlePRMetadata(): void {
+  prMetadataRefresh.schedule();
+  prPaneRefresh.schedule();
 }
 
 function handleProjectsChanged(): void {
@@ -326,9 +335,7 @@ function open(): void {
     handleSessionActivity((e as MessageEvent).data);
   });
   next.addEventListener('ocman.projects.changed', handleProjectsChanged);
-  next.addEventListener('ocman.pr.metadata', (e) => {
-    handlePRMetadata((e as MessageEvent).data);
-  });
+  next.addEventListener('ocman.pr.metadata', handlePRMetadata);
   next.addEventListener('ocman.git.command', (e) => {
     handleGitCommand((e as MessageEvent).data);
   });
@@ -428,8 +435,8 @@ export function __handleSessionChangedForTests(raw: string): void {
   handleSessionChanged(raw);
 }
 
-export function __handlePRMetadataForTests(raw: string): void {
-  handlePRMetadata(raw);
+export function __handlePRMetadataForTests(): void {
+  handlePRMetadata();
 }
 
 export function __handleProjectsChangedForTests(): void {

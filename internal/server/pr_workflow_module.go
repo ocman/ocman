@@ -34,13 +34,8 @@ func (s *Server) prWorkflowModule() *prworkflow.Module {
 				_, release, err := s.admitConversation(ctx, id)
 				return release, err
 			},
-			Execution: s.prExecution,
-			MetadataUpdated: func(links []prworkflow.Link) {
-				// Names the PRs only; clients re-read them through the guarded route.
-				if payload, err := prworkflow.UpdateNotice(links); err == nil {
-					s.broadcastGlobalEvent("ocman.pr.metadata", payload)
-				}
-			},
+			Execution:       s.prExecution,
+			MetadataUpdated: func([]prworkflow.Link) { s.broadcastPRMetadataUpdated() },
 			Changed: func(platform, sessionID string) {
 				s.broadcastSessionPatch(platform, sessionID, nil)
 			},
@@ -55,6 +50,14 @@ func (s *Server) prWorkflowModule() *prworkflow.Module {
 			},
 		})
 	})
+}
+
+// broadcastPRMetadataUpdated tells clients that a slow sidebar PR lookup
+// finished. The global event stream needs a login but not a loopback peer,
+// while the sidebar route is local-only, so the signal carries no PR, repository
+// or session identifiers: clients re-read through the guarded route.
+func (s *Server) broadcastPRMetadataUpdated() {
+	s.broadcastGlobalEvent("ocman.pr.metadata", []byte(`{}`))
 }
 
 func (s *Server) remotePRWorkflow(t prworkflow.Target) (platforms.PullRequestWorkflow, error) {

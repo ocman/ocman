@@ -2,7 +2,6 @@ package prworkflow
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"sync"
@@ -156,21 +155,4 @@ func (m *Module) sidebarMetadata(ctx context.Context, q url.Values, links []Link
 		}()
 	}
 	wg.Wait()
-}
-
-// UpdateNotice is the payload of the event that follows a stale sidebar read.
-// The global event stream is open to any signed-in client, while the sidebar
-// route is local-only, so the notice names only the PRs that changed: clients
-// re-read the data through the guarded route.
-func UpdateNotice(links []Link) ([]byte, error) {
-	type notice struct {
-		Host   string `json:"host"`
-		Repo   string `json:"repo"`
-		Number int    `json:"number"`
-	}
-	changed := make([]notice, 0, len(links))
-	for _, l := range links {
-		changed = append(changed, notice{Host: l.Remote.Host, Repo: l.Remote.Repo, Number: l.Number})
-	}
-	return json.Marshal(map[string]any{"pullRequests": changed})
 }

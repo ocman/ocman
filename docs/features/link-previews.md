@@ -84,10 +84,10 @@ then goes back to the forge; GitHub reads also stay within the automatic read
 budget, which Forgejo does not use. A sidebar read answers within five seconds:
 when the forge is slower, the link comes back flagged `stale` with its last-known
 status and the lookup finishes in the background. The `ocman.pr.metadata` event
-that follows names only the PR, because the event stream is not limited to
-localhost; open popovers re-read the data through the guarded route, which
-updates every view of that PR. An expired fallback from the forge is never
-treated as current metadata.
+that follows carries no data, not even identifiers, because the event stream is not
+limited to localhost: every open popover and linked PR pane re-reads through the
+guarded route, which the backend serves from cache. An expired fallback from the
+forge is never treated as current metadata.
 Concurrent reads share one lookup per PR. If metadata or checks are
 stale or unavailable, the status badge keeps the last-known PR state, adds a `?`
 in its top-right corner, and hides unverified CI. Both views share check requests

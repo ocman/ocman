@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
@@ -116,5 +117,20 @@ func TestPRWatchAdmission(t *testing.T) {
 	life.Status = db.StatusBusy
 	if s.prWatchReady(t.Context(), target) {
 		t.Fatal("archived busy session admitted a PR watch notice")
+	}
+}
+
+func TestPRMetadataEventCarriesNoIdentifiers(t *testing.T) {
+	srv := &Server{broadcastHub: newBroadcastHub()}
+	sub, unsubscribe := srv.broadcastHub.subscribe()
+	defer unsubscribe()
+	srv.broadcastPRMetadataUpdated()
+	select {
+	case ev := <-sub.ch:
+		if ev.event != "ocman.pr.metadata" || string(ev.data) != `{}` {
+			t.Fatalf("the global stream is not loopback-only, so the event must carry nothing, got %s %s", ev.event, ev.data)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no event published")
 	}
 }
