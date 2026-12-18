@@ -88,9 +88,12 @@ func (m *Module) put(ctx context.Context, l Link) error {
 
 // update writes back a link read earlier, only while its row still exists, so
 // a sweep holding an older snapshot across a forge read cannot restore a link
-// that was unlinked meanwhile.
+// that was unlinked meanwhile. It keeps the stored platform: a conversation
+// switching back to its first platform records that platform in its links,
+// and a copy read before then must not restore the one it ran on.
 func (m *Module) update(ctx context.Context, l Link) error {
-	return m.save(ctx, l, `UPDATE session_pull_request SET payload=?5 WHERE session_id=?1 AND host=?2 AND repo=?3 AND number=?4`)
+	return m.save(ctx, l, `UPDATE session_pull_request SET payload=json_set(?5, '$.platform', COALESCE(json_extract(payload, '$.platform'), json_extract(?5, '$.platform')))
+		WHERE session_id=?1 AND host=?2 AND repo=?3 AND number=?4`)
 }
 
 // saveMergedLinks changes all matching rows on this owner in one transaction.

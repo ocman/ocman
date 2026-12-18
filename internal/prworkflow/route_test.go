@@ -346,3 +346,29 @@ func TestSwitchBackLeavesOwnerHistoryInCharge(t *testing.T) {
 		t.Fatalf("counts after an owner switch: %v %v", counts, err)
 	}
 }
+
+// A sweep that read a link before the conversation switched back cannot
+// write the platform it ran on back over the switch-back.
+func TestBufferedWatchWriteKeepsSwitchBackPlatform(t *testing.T) {
+	x, sent := routedOwner(t)
+	l := Link{Platform: "claude", SessionID: "conv", Number: 1, Watching: true}
+	l.Remote.Host, l.Remote.Repo = "github.com", "team/repo"
+	if err := x.m.put(t.Context(), l); err != nil {
+		t.Fatal(err)
+	}
+	callOwner(t, x, platforms.PullRequestRequest{Operation: "route", SessionID: "exec-b", Conversation: "conv"}, http.StatusNoContent)
+	stale := x.onlyFor(t, "conv")
+	callOwner(t, x, platforms.PullRequestRequest{Operation: "list", SessionID: "conv"}, http.StatusOK)
+	stale.Pending = "CI failed"
+	if err := x.m.update(t.Context(), stale); err != nil {
+		t.Fatal(err)
+	}
+	if l := x.onlyFor(t, "conv"); l.Platform != "opencode" || l.Pending != "CI failed" {
+		t.Fatalf("after a buffered write: %+v", l)
+	}
+	x.m.d.Ready = func(_ context.Context, to Target) bool { return to.Platform == "opencode" }
+	x.m.sweep(t.Context())
+	if !slices.Equal(*sent, []string{"opencode/conv"}) {
+		t.Fatalf("deliveries %q", *sent)
+	}
+}
