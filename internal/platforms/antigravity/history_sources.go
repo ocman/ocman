@@ -33,24 +33,40 @@ func (p *Platform) HistoryIdentity(ctx context.Context) (platforms.HistoryIdenti
 	return owned, nil
 }
 
-// inventory treats a store as empty only before it has recorded anything.
-// A missing summary index beside transcripts or Ocman bindings is reported
-// as unavailable, so ingestion never mistakes it for deleted sessions.
-func inventory(ctx context.Context, i *antigravityhistory.Index, bound bool) ([]db.HistoryEntry, error) {
-	identity, err := i.HistoryIdentity(ctx)
+// privateStoreFresh distinguishes a new store from an unavailable one, even
+// after restart or when the store has never held an execution binding. Keep
+// the marker in owner state so it is available before ingestion binds its store.
+func (r *runtime) privateStoreFresh(ctx context.Context) (bool, error) {
+	key := fmt.Sprintf("antigravity-private-seen/%x", sha256.Sum256([]byte(r.root)))
+	checkErr := func(err error) error {
+		return fmt.Errorf("%w: inspecting private Antigravity history: %w", platforms.ErrHistoryUnavailable, err)
+	}
+	fresh, err := uninitialized(r.root)
 	if err != nil {
-		return nil, err
+		return false, checkErr(err)
 	}
-	if !bound {
-		fresh, err := uninitialized(identity.SourceKey)
+	_, seen, err := r.state.GetSetting(ctx, key)
+	if err != nil {
+		return false, checkErr(err)
+	}
+	if !fresh {
+		if !seen {
+			if err := r.state.SetSetting(ctx, key, "1"); err != nil {
+				return false, checkErr(err)
+			}
+		}
+		return false, nil
+	}
+	if !seen {
+		seen, err = r.hasBindings()
 		if err != nil {
-			return nil, fmt.Errorf("%w: inspecting Antigravity data directory: %w", platforms.ErrHistoryUnavailable, err)
-		}
-		if fresh {
-			return nil, nil
+			return false, checkErr(err)
 		}
 	}
-	return i.HistoryInventory(ctx)
+	if seen {
+		return false, fmt.Errorf("%w: private Antigravity store is missing its history", platforms.ErrHistoryUnavailable)
+	}
+	return true, nil
 }
 
 func uninitialized(root string) (bool, error) {
@@ -205,13 +221,16 @@ func (p *Platform) HistoryInventory(ctx context.Context) ([]db.HistoryEntry, err
 	if p.owned == nil {
 		return p.external.HistoryInventory(ctx)
 	}
-	bound, err := p.runtime.hasBindings()
+	fresh, err := p.runtime.privateStoreFresh(ctx)
 	if err != nil {
 		return nil, err
 	}
-	local, err := inventory(ctx, p.owned, bound)
-	if err != nil {
-		return nil, err
+	var local []db.HistoryEntry
+	if !fresh {
+		local, err = p.owned.HistoryInventory(ctx)
+		if err != nil {
+			return nil, err
+		}
 	}
 	external, err := p.runtime.externalInventory(ctx, p.external, p.acpExternal)
 	if err != nil {
@@ -238,9 +257,9 @@ func (p *Platform) historyIndex(ctx context.Context, id string, managed bool) (*
 		return p.owned, nil
 	}
 	if p.owned != nil {
-		fresh, err := uninitialized(p.runtime.root)
+		fresh, err := p.runtime.privateStoreFresh(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("%w: inspecting private Antigravity history: %w", platforms.ErrHistoryUnavailable, err)
+			return nil, err
 		}
 		if !fresh {
 			_, err := p.owned.SessionIdentityMetadata(ctx, id)

@@ -55,6 +55,37 @@ func TestHistoryReadDoesNotUseStandaloneCopyIfPrivateIndexIsMissing(t *testing.T
 	}
 }
 
+func TestVanishedPrivateStoreDoesNotUseStandaloneCopy(t *testing.T) {
+	for _, bound := range []bool{false, true} {
+		t.Run(fmt.Sprintf("binding=%t", bound), func(t *testing.T) {
+			p, external := newTestPlatform(t)
+			ctx := t.Context()
+			// The duplicate itself has no binding in either case.
+			seedConversation(t, external, standaloneID, "Standalone copy")
+			seedConversation(t, p.runtime.root, standaloneID, "Private")
+			if bound {
+				bindTestConversation(t, p)
+			} else if snap, err := p.HistorySnapshot(ctx, standaloneID); err != nil || snap.Session.Title != "Private" {
+				t.Fatalf("initial private snapshot: %+v, %v", snap, err)
+			}
+			if err := os.Rename(p.runtime.root, p.runtime.root+"-offline"); err != nil {
+				t.Fatal(err)
+			}
+			reopened, err := NewManaged(ctx, Config{Root: external, DataDir: filepath.Dir(p.runtime.stateDir), State: p.runtime.state})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(reopened.Close)
+			if snap, err := reopened.HistorySnapshot(ctx, standaloneID); snap != nil || !errors.Is(err, platforms.ErrHistoryUnavailable) {
+				t.Errorf("snapshot after private store disappeared: %+v, %v", snap, err)
+			}
+			if rows, err := reopened.HistoryInventory(ctx); rows != nil || !errors.Is(err, platforms.ErrHistoryUnavailable) {
+				t.Errorf("inventory after private store disappeared: %+v, %v", rows, err)
+			}
+		})
+	}
+}
+
 // A store that has recorded conversations but has no readable summary index
 // is incomplete, not empty: an empty inventory would let ingestion delete
 // every session it imported from that store.
