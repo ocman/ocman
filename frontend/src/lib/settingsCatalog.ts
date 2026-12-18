@@ -58,7 +58,7 @@ export const SETTINGS = {
   },
   'collapse-agent-activity': {
     group: 'sessions', title: 'Collapse agent activity',
-    description: 'Show a timer and the final reply instead of agent activity. Click the timer to see the work. Off by default. Saved for this browser.',
+    description: 'Show a timer and the final reply instead of agent activity. Click the timer to see the work. Off by default. Override it for one session from its Session actions menu. Saved for this browser.',
     example: 'See “Working… 0:42” while the agent runs. Open the timer to inspect its tool calls and progress.',
     keywords: 'working timer hide collapse progress tools reasoning final answer',
   },

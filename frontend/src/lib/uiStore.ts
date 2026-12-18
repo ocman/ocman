@@ -44,6 +44,10 @@ export type UiStore = {
   setCompactToolCalls: (enabled: boolean) => void;
   collapseAgentActivity: boolean;
   setCollapseAgentActivity: (enabled: boolean) => void;
+  // Per-session overrides of collapseAgentActivity, kept only while they
+  // differ from the global preference.
+  sessionCollapseAgentActivity: Record<string, boolean>;
+  setSessionCollapseAgentActivity: (sessionId: string, enabled: boolean) => void;
 
   // Display-only toggle for assistant reasoning/thinking blocks in the
   // thread view (the `/thinking` command, #290). Does NOT enable or
@@ -190,6 +194,19 @@ function clampChangesWidth(width: number): number {
   );
 }
 
+// Keeps the most recently set overrides so localStorage stays bounded.
+export const SESSION_OVERRIDE_LIMIT = 200;
+
+function withSessionOverride(overrides: Record<string, boolean>, sessionId: string, value: boolean | undefined) {
+  const next = { ...overrides };
+  delete next[sessionId];
+  if (value === undefined) return next;
+  next[sessionId] = value;
+  const ids = Object.keys(next);
+  for (const id of ids.slice(0, Math.max(0, ids.length - SESSION_OVERRIDE_LIMIT))) delete next[id];
+  return next;
+}
+
 export const useUiStore = create<UiStore>()(
   persist(
     (set) => ({
@@ -219,6 +236,11 @@ export const useUiStore = create<UiStore>()(
       setCompactToolCalls: (enabled) => set({ compactToolCalls: enabled }),
       collapseAgentActivity: false,
       setCollapseAgentActivity: (enabled) => set({ collapseAgentActivity: enabled }),
+      sessionCollapseAgentActivity: {},
+      setSessionCollapseAgentActivity: (sessionId, enabled) => set((s) => ({
+        sessionCollapseAgentActivity: withSessionOverride(s.sessionCollapseAgentActivity, sessionId,
+          enabled === s.collapseAgentActivity ? undefined : enabled),
+      })),
 
       showReasoning: true,
       setShowReasoning: (enabled) => set({ showReasoning: enabled }),

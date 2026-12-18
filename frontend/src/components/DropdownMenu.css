@@ -41,3 +41,14 @@
   margin: 4px 0;
   background: var(--border);
 }
+
+.oc-dropdown-menu-checkbox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.oc-dropdown-menu-indicator {
+  color: var(--accent);
+}

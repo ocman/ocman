@@ -25,6 +25,7 @@ import { useMessageBookmarks } from './useMessageBookmarks';
 import { storedMessageIds } from './sessionView';
 import { OcmanRuntimeProvider } from '../../components/OcmanRuntimeProvider';
 import { AssistantThread } from '../../components/AssistantThread';
+import { ConversationViewContext, useSessionConversationView } from '../../lib/conversationView';
 import type { ComposerHandle } from '../../components/assistant/Composer';
 import { lazyComponent } from '../../components/lazyComponent';
 import { SessionTerminalDock } from '../../components/SessionTerminalDock';
@@ -748,6 +749,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
     projectRootForDirectory(newSessionDirectory) || undefined, newSessionOwner,
   ), [openProjectSessionPalette, newSessionDirectory, newSessionOwner]);
 
+  const sessionConversationView = useSessionConversationView(session?.id ?? '');
   const actionBar = session && (
     <SessionActionBar key={`${session.platform}:${session.id}`} sessionId={session.id} directory={session.directory} remoteId={session.remoteId || 'local'}
       inert={!!mobilePanel}
@@ -856,6 +858,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                 <ExploreLinksContext.Provider value={Boolean(session.directory)}>
                 <SkillMentions key={`${session.platform}:${session.id}`} sessionId={session.id} platform={session.platform} commands={commands}>
                 <ConversationLaunchContext.Provider value={launchTimeline?.context ?? null}>
+                <ConversationViewContext.Provider value={sessionConversationView}>
                 <AssistantThread
                   actionBar={actionBar}
                   readingKey={`${session.platform}:${session.id}`}
@@ -1017,6 +1020,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                     </>
                   ) : undefined}
                 />
+                </ConversationViewContext.Provider>
                 </ConversationLaunchContext.Provider>
                 </SkillMentions>
                 </ExploreLinksContext.Provider>

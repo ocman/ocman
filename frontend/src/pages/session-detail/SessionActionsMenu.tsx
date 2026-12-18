@@ -1,7 +1,9 @@
 import { useRef } from 'react';
 import { sessionExportMarkdownUrl } from '../../lib/api';
 import { IconButton } from '../../components/IconButton';
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '../../components/DropdownMenu';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuCheckboxItem, DropdownMenuSeparator } from '../../components/DropdownMenu';
+import { useSessionCollapseAgentActivity } from '../../lib/conversationView';
+import { useUiStore } from '../../lib/uiStore';
 
 export interface SessionActionsMenuProps {
   sessionId: string;
@@ -15,6 +17,7 @@ export interface SessionActionsMenuProps {
   launching: boolean;
   onNewSession: () => void;
   onLaunch: () => void;
+  onShare: () => void;
 }
 
 /** Secondary conversation actions. */
@@ -28,8 +31,11 @@ export function SessionActionsMenu({
   launching,
   onNewSession,
   onLaunch,
+  onShare,
 }: SessionActionsMenuProps) {
   const afterClose = useRef<(() => void) | undefined>(undefined);
+  const collapseAgentActivity = useSessionCollapseAgentActivity(sessionId);
+  const setCollapseAgentActivity = useUiStore((s) => s.setSessionCollapseAgentActivity);
   const name = platformName || 'agent';
   return (
     <DropdownMenu>
@@ -49,6 +55,10 @@ export function SessionActionsMenu({
 
         <DropdownMenuSeparator />
 
+        <DropdownMenuItem
+          onSelect={() => { afterClose.current = onShare; }}
+          aria-haspopup="dialog"
+        >Share…</DropdownMenuItem>
         <DropdownMenuItem asChild>
           <a
             href={sessionExportMarkdownUrl(sessionId)}
@@ -61,6 +71,14 @@ export function SessionActionsMenu({
             window.setTimeout(() => window.print(), 50);
           }}
         >Print / Save as PDF</DropdownMenuItem>
+
+        <DropdownMenuSeparator />
+
+        <DropdownMenuCheckboxItem
+          checked={collapseAgentActivity}
+          onCheckedChange={(checked) => setCollapseAgentActivity(sessionId, checked)}
+          title="Override the Collapse agent activity setting for this session"
+        >Collapse agent activity</DropdownMenuCheckboxItem>
 
         {tmuxAvailable && !portAvailable && liveConnectionHint && (
           <>

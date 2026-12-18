@@ -166,12 +166,13 @@ it('opens the conversation share dialog without creating a link even when there 
   const create = vi.spyOn(api, 'createShareLink');
   render(actionBar(undefined, ''));
   const user = userEvent.setup();
-  const share = screen.getByRole('button', { name: 'Share' });
+  const menu = screen.getByRole('button', { name: 'Session actions' });
   expect(screen.queryByRole('button', { name: 'Explore' })).not.toBeInTheDocument();
-  await user.click(share);
-  expect(screen.getByRole('dialog', { name: 'Public share link' })).toBeVisible();
+  await user.click(menu);
+  await user.click(screen.getByRole('menuitem', { name: 'Share…' }));
+  expect(await screen.findByRole('dialog', { name: 'Public share link' })).toBeVisible();
   expect(api.listShareLinks).toHaveBeenCalledWith('s1');
   expect(create).not.toHaveBeenCalled();
   await user.keyboard('{Escape}');
-  expect(share).toHaveFocus();
+  expect(menu).toHaveFocus();
 });

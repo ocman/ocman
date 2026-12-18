@@ -6,6 +6,7 @@ import {
   SESSION_HOURS_MAX,
   SIDEBAR_DEFAULT_WIDTH,
   SIDEBAR_MIN_WIDTH,
+  SESSION_OVERRIDE_LIMIT,
   useUiStore,
 } from './uiStore';
 
@@ -192,3 +193,26 @@ describe('uiStore notificationsEnabled', () => {
 
 });
 
+
+describe('uiStore per-session collapse agent activity', () => {
+  beforeEach(() => {
+    useUiStore.setState({ collapseAgentActivity: false, sessionCollapseAgentActivity: {} });
+  });
+
+  it('keeps an override only while it differs from the global preference', () => {
+    useUiStore.getState().setSessionCollapseAgentActivity('a', true);
+    expect(useUiStore.getState().sessionCollapseAgentActivity).toEqual({ a: true });
+    useUiStore.getState().setSessionCollapseAgentActivity('a', false);
+    expect(useUiStore.getState().sessionCollapseAgentActivity).toEqual({});
+  });
+
+  it('bounds stored overrides to the most recent sessions', () => {
+    const { setSessionCollapseAgentActivity } = useUiStore.getState();
+    for (let i = 0; i <= SESSION_OVERRIDE_LIMIT; i++) setSessionCollapseAgentActivity(`s${i}`, true);
+    setSessionCollapseAgentActivity('s1', true);
+    const ids = Object.keys(useUiStore.getState().sessionCollapseAgentActivity);
+    expect(ids).toHaveLength(SESSION_OVERRIDE_LIMIT);
+    expect(ids).not.toContain('s0');
+    expect(ids.at(-1)).toBe('s1');
+  });
+});

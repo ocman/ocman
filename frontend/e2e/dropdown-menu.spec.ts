@@ -19,15 +19,15 @@ for (const width of [390, 1280]) test(`conversation actions open on the thread a
   await page.keyboard.press('Escape');
   await expect(menu).toBeFocused();
 
-  const trigger = bar.getByRole('button', { name: 'Share', exact: true });
-  await trigger.click();
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Share…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Public share link' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Create share link' })).toBeFocused();
   await expect(page.getByRole('menu')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
-  await expect(trigger).toBeFocused();
+  await expect(menu).toBeFocused();
 });
 
 for (const width of [390, 1280]) test(`conversation scrolls behind the action bar at ${width}px`, async ({ mockedPage: page }) => {
@@ -41,6 +41,8 @@ for (const width of [390, 1280]) test(`conversation scrolls behind the action ba
     parts: messages.map(({ id }, i) => ({ id: `p${i}`, messageId: id, sessionId, data: { type: 'text', text: `Conversation line ${i + 1}` } })),
   } }));
   await page.goto(`/session/${sessionId}`);
+  // The lazy details panel narrows the thread when it loads; measure after it.
+  if (width > 640) await expect(page.getByRole('tab', { name: 'Session changes', selected: true })).toBeVisible();
 
   const bar = page.getByRole('group', { name: 'Conversation actions' });
   const viewport = page.getByTestId('conversation-viewport');
@@ -102,4 +104,15 @@ test('printing hides the action bar but preserves conversation content', async (
   await page.emulateMedia({ media: 'print' });
   await expect(bar).toBeHidden();
   await expect(thread).toBeVisible();
+});
+
+test('session actions menu overrides collapse agent activity', async ({ mockedPage: page }) => {
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+  await page.getByRole('button', { name: 'Session actions' }).click();
+  const toggle = page.getByRole('menuitemcheckbox', { name: 'Collapse agent activity' });
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await toggle.click();
+  await page.getByRole('button', { name: 'Session actions' }).click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
 });

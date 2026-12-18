@@ -76,8 +76,7 @@ for (const width of [1280, 390]) {
     }
     await page.getByRole('button', { name: 'Session actions' }).click({ timeout: 5000 });
     await expect(page.getByRole('menuitem', { name: 'Download Markdown' })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Share', exact: true }).click({ timeout: 5000 });
+    await page.getByRole('menuitem', { name: 'Share…' }).click();
     const dialog = page.getByRole('dialog', { name: 'Public share link' });
     await expect(dialog).toBeVisible();
     await page.getByRole('button', { name: 'Dismiss', exact: true }).click();

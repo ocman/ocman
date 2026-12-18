@@ -11,7 +11,7 @@ import styles from './SessionActionBar.module.css';
 
 const ExploreModal = lazyComponent(() => import('../../components/ExploreModal').then(m => m.ExploreModal), 'Loading files…');
 
-type SessionActionBarProps = (SessionActionsMenuProps | { sessionId?: never }) & {
+type SessionActionBarProps = (Omit<SessionActionsMenuProps, 'onShare'> | { sessionId?: never }) & {
   directory?: string;
   remoteId?: string;
   inert?: boolean;
@@ -20,24 +20,20 @@ type SessionActionBarProps = (SessionActionsMenuProps | { sessionId?: never }) &
 export function SessionActionBar({ directory, remoteId = 'local', inert, ...menuProps }: SessionActionBarProps) {
   const [dialog, setDialog] = useState<'explore' | 'share' | null>(null);
   const closeDialog = () => setDialog(null);
-  const openDialog = (event: MouseEvent<HTMLButtonElement>, next: 'explore' | 'share') => {
+  const openExplore = (event: MouseEvent<HTMLButtonElement>) => {
     // Safari doesn't focus buttons on click; Modal restores the focused opener.
     event.currentTarget.focus({ preventScroll: true });
-    setDialog(next);
+    setDialog('explore');
   };
   return (
     <>
       <div className={styles.bar} data-conversation-actions="" role="group" aria-label="Conversation actions" inert={inert}>
         <div className={styles.buttons} data-testid="conversation-action-buttons">
-          {directory && <Button type="button" size="small" className={styles.action} aria-haspopup="dialog" onClick={(event) => openDialog(event, 'explore')}>
+          {directory && <Button type="button" size="small" className={styles.action} aria-haspopup="dialog" onClick={openExplore}>
             <i className="bi bi-folder2-open" aria-hidden="true" /> Explore
           </Button>}
-          {menuProps.sessionId !== undefined && <>
-            <Button type="button" size="small" className={styles.action} aria-haspopup="dialog" onClick={(event) => openDialog(event, 'share')}>
-              <i className="bi bi-share" aria-hidden="true" /> Share
-            </Button>
-            <SessionActionsMenu {...menuProps} triggerClassName={styles.action} />
-          </>}
+          {menuProps.sessionId !== undefined
+            && <SessionActionsMenu {...menuProps} triggerClassName={styles.action} onShare={() => setDialog('share')} />}
         </div>
       </div>
       {directory && dialog === 'explore' && <ErrorBoundary name="session:explore"

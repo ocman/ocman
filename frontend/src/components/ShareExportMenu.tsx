@@ -26,7 +26,7 @@ export function ShareLinkModal({ sessionId, onClose }: ShareLinkModalProps) {
 
   const handleCreate = () =>
     run(async () => {
-      const link = await api.createShareLink(sessionId, snapshotConversationView());
+      const link = await api.createShareLink(sessionId, snapshotConversationView(sessionId));
       setLinks((prev) => [link, ...prev]);
       setLoaded(true);
       // Best-effort copy of the freshly minted link.

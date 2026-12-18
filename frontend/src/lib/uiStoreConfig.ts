@@ -44,6 +44,7 @@ export const uiStorePersistence: PersistOptions<UiStore, Partial<UiStore>> = {
     compactToolCalls: s.compactToolCalls,
     showLinkPreviewCards: s.showLinkPreviewCards,
     collapseAgentActivity: s.collapseAgentActivity,
+    sessionCollapseAgentActivity: s.sessionCollapseAgentActivity,
     showReasoning: s.showReasoning,
     showMessageMetadata: s.showMessageMetadata,
     autoReadAnswers: s.autoReadAnswers,

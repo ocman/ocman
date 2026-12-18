@@ -25,3 +25,12 @@ export function DropdownMenuItem({ className = '', ...props }: ComponentProps<ty
 export function DropdownMenuSeparator({ className = '', ...props }: ComponentProps<typeof Primitive.Separator>) {
   return <Primitive.Separator {...props} className={`oc-dropdown-menu-separator ${className}`} />;
 }
+
+export function DropdownMenuCheckboxItem({ className = '', children, ...props }: ComponentProps<typeof Primitive.CheckboxItem>) {
+  return (
+    <Primitive.CheckboxItem {...props} className={`oc-dropdown-menu-item oc-dropdown-menu-checkbox ${className}`}>
+      {children}
+      <Primitive.ItemIndicator className="oc-dropdown-menu-indicator"><i className="bi bi-check2" aria-hidden="true" /></Primitive.ItemIndicator>
+    </Primitive.CheckboxItem>
+  );
+}

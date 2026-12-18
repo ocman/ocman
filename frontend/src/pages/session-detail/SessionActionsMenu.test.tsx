@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { sessionExportMarkdownUrl } from '../../lib/api';
+import { useUiStore } from '../../lib/uiStore';
 import { SessionActionsMenu, type SessionActionsMenuProps } from './SessionActionsMenu';
 
 function renderMenu(over: Partial<SessionActionsMenuProps> = {}) {
@@ -14,6 +15,7 @@ function renderMenu(over: Partial<SessionActionsMenuProps> = {}) {
     launching: false,
     onNewSession: vi.fn(),
     onLaunch: vi.fn(),
+    onShare: vi.fn(),
     ...over,
   };
   render(<SessionActionsMenu {...props} />);
@@ -29,6 +31,7 @@ describe('SessionActionsMenu', () => {
     const props = renderMenu();
     for (const [name, callback] of [
       ['New session', props.onNewSession],
+      ['Share…', props.onShare],
       ['Launch OpenCode', props.onLaunch],
     ] as const) {
       openMenu();
@@ -83,5 +86,18 @@ describe('SessionActionsMenu', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Print / Save as PDF' }));
     await waitFor(() => expect(print).toHaveBeenCalledOnce());
     print.mockRestore();
+  });
+
+  it('overrides collapse agent activity for this session only', () => {
+    useUiStore.setState({ collapseAgentActivity: false, sessionCollapseAgentActivity: {} });
+    renderMenu();
+    openMenu();
+    const item = screen.getByRole('menuitemcheckbox', { name: 'Collapse agent activity' });
+    expect(item).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(item);
+    expect(useUiStore.getState().sessionCollapseAgentActivity).toEqual({ 'sess-1': true });
+    expect(useUiStore.getState().collapseAgentActivity).toBe(false);
+    openMenu();
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Collapse agent activity' })).toHaveAttribute('aria-checked', 'true');
   });
 });
