@@ -164,8 +164,12 @@ list with its host badge.
   Upgrade both instances to use owner-routed watches.
   Links are keyed by the conversation, so switching a remote conversation to
   another platform keeps them. The hub tells the owner the new execution after
-  the switch; an owner unreachable at that moment learns it with the next PR
-  request, and until then delivers to the previous execution.
+  the switch. If that message does not arrive, the owner learns the new
+  execution with the next PR request the hub forwards to it for that
+  conversation; a pane served from the hub's cache does not count. Until then
+  the owner addresses notices to the previous execution, which may not deliver
+  them. The owner's own dashboard shows the conversation's links on the
+  execution it runs as there.
   Owner-side watch changes, including automatic stops, reach the hub through
   `StreamSessionChanges` and then browser SSE. The connection supervisor owns
   and joins the stream, retries transient stream failures and reconciles known

@@ -372,3 +372,23 @@ func TestBufferedWatchWriteKeepsSwitchBackPlatform(t *testing.T) {
 		t.Fatalf("deliveries %q", *sent)
 	}
 }
+
+// The owner's own dashboard names the execution a hub conversation runs as
+// here. It sees and controls the conversation's links through it, and
+// cannot change the route.
+func TestOwnerDashboardReachesConversationThroughExecution(t *testing.T) {
+	x, _ := routedOwner(t)
+	link := json.RawMessage(`{"action":"link","remote":"origin","number":42}`)
+	callOwner(t, x, platforms.PullRequestRequest{Operation: "change", SessionID: "exec-b", Conversation: "conv", Body: link}, http.StatusOK)
+	var listed linkList
+	if err := json.Unmarshal(x.requestFor(t, "exec-b", "pull-requests", "", http.StatusOK).Body.Bytes(), &listed); err != nil || len(listed.PullRequests) != 1 || listed.PullRequests[0].SessionID != "conv" {
+		t.Fatalf("dashboard list: %+v %v", listed, err)
+	}
+	x.requestFor(t, "exec-b", "pull-requests", `{"action":"unlink","host":"github.com","repo":"team/repo","number":42}`, http.StatusNoContent)
+	if links, _ := x.m.links(t.Context(), ""); len(links) != 0 {
+		t.Fatalf("dashboard unlink left %+v", links)
+	}
+	if _, execution, ok := x.m.route(t.Context(), "conv"); !ok || execution != "exec-b" {
+		t.Fatalf("dashboard changed the route: %s %v", execution, ok)
+	}
+}

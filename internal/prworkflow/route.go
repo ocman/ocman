@@ -49,6 +49,11 @@ func (m *Module) target(w http.ResponseWriter, r *http.Request, id string) (Targ
 	}
 	call, ok := ownerCallFrom(r.Context())
 	if !ok {
+		// The owner's own dashboard names the execution a hub conversation
+		// runs as here; its links are the conversation's.
+		if conversation, ok := m.routedConversation(r.Context(), t); ok {
+			t.SessionID, t.Execution = conversation, t.SessionID
+		}
 		return t, true
 	}
 	var err error
@@ -143,6 +148,20 @@ func (m *Module) route(ctx context.Context, conversation string) (platform, exec
 		log.WithError(err).WithField("sessionID", conversation).Warn("reading PR delivery route")
 	}
 	return platform, execution, err == nil
+}
+
+// routedConversation names the hub conversation t is the active execution of
+// on this owner, if any.
+func (m *Module) routedConversation(ctx context.Context, t Target) (string, bool) {
+	if m.d.DB == nil {
+		return "", false
+	}
+	var conversation string
+	err := m.d.DB.ReadOnlySQL().QueryRowContext(ctx, `SELECT session_id FROM pr_conversation_route WHERE execution=? AND platform=? AND session_id<>execution`, t.SessionID, t.Platform).Scan(&conversation)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		log.WithError(err).WithField("sessionID", t.SessionID).Warn("reading PR delivery route")
+	}
+	return conversation, err == nil
 }
 
 // currentPlatform names the platform l's conversation is active on now.
