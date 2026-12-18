@@ -96,11 +96,13 @@ schemas, limits, examples, and errors. Its actions:
 - `list` — recent sessions as compact rows, optionally scoped to a `directory`.
   Narrow it before raising `limit`: `since_days` keeps recently updated
   sessions, and `origin` / `exclude_origin` select or drop `user`, `routine`,
-  `plugin`, `factory` or `external` sessions. For example,
-  `exclude_origin: "plugin,routine"` hides automation. Pass `detail: true` only
-  when you need costs, tokens or read state.
+  `plugin`, `factory` or `external` sessions. Plugin sessions are hidden by
+  default; pass `origin: "plugin"` to see them. For example,
+  `exclude_origin: "routine"` hides routines and plugin sessions stay hidden.
+  Pass `detail: true` only when you need costs, tokens or read state.
 - `search` — match a `query` against session IDs, titles, directories,
-  platforms, and host names.
+  platforms, and host names. It takes the same `origin` / `exclude_origin`
+  filters, so plugin sessions are hidden unless `origin` names `plugin`.
 - `get` — one session by `platform` and `session_id`, with its latest messages.
 - `create` — start a new top-level session and send it `prompt`.
 - `send` — send `prompt` to an existing recipient's `session_id`, with optional

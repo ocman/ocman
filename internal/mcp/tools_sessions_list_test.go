@@ -38,9 +38,12 @@ func TestSessionListFiltersByAgeAndOrigin(t *testing.T) {
 		args map[string]any
 		want []string
 	}{
-		{"all", map[string]any{}, []string{"user-new", "plugin-new", "routine-new", "factory-new", "user-old"}},
-		{"since", map[string]any{"since_days": 1}, []string{"user-new", "plugin-new", "routine-new", "factory-new"}},
+		// Plugin sessions are hidden unless origin names them explicitly.
+		{"all", map[string]any{}, []string{"user-new", "routine-new", "factory-new", "user-old"}},
+		{"since", map[string]any{"since_days": 1}, []string{"user-new", "routine-new", "factory-new"}},
 		{"exclude automation", map[string]any{"exclude_origin": "plugin,routine"}, []string{"user-new", "factory-new", "user-old"}},
+		{"select plugin", map[string]any{"origin": "plugin"}, []string{"plugin-new"}},
+		{"select user and plugin", map[string]any{"origin": "user,plugin", "since_days": 1}, []string{"user-new", "plugin-new"}},
 		{"select user", map[string]any{"origin": "user", "since_days": 2}, []string{"user-new"}},
 		{"select routine", map[string]any{"origin": "routine, "}, []string{"routine-new"}},
 		// Filters apply before the limit so automation cannot crowd out matches.
@@ -94,5 +97,46 @@ func TestSessionListIsCompactByDefault(t *testing.T) {
 	var full []map[string]any
 	if err := json.Unmarshal([]byte(testutil.ResultText(testutil.CallTool(t, srv, "sessions", map[string]any{"action": "list", "detail": true}))), &full); err != nil || len(full) != 1 || full[0]["totalCost"] != 1.5 {
 		t.Fatalf("detail: %v %v", full, err)
+	}
+}
+
+func TestSessionSearchExcludesPluginByDefault(t *testing.T) {
+	now := time.Now().UnixMilli()
+	svc := &fakeSessionService{
+		sessions: []db.Session{
+			{ID: "user-build", Platform: "opencode", Title: "build", TimeUpdated: now},
+			{ID: "plugin-build", Platform: "opencode", Title: "build", TimeUpdated: now, Origin: "plugin"},
+		},
+		matches: []db.TextMatch{
+			{Platform: "opencode", SessionID: "user-build", PartID: "p1", MessageID: "m1", Role: "user", Snippet: "weave-cli"},
+			{Platform: "opencode", SessionID: "plugin-build", PartID: "p2", MessageID: "m2", Role: "assistant", Snippet: "weave-cli"},
+		},
+	}
+	srv := sessionServer(t, svc)
+	for _, test := range []struct {
+		name string
+		args map[string]any
+		want []string
+	}{
+		{"metadata default", map[string]any{"query": "build"}, []string{"user-build"}},
+		{"metadata opt in", map[string]any{"query": "build", "origin": "plugin"}, []string{"plugin-build"}},
+		{"metadata keeps exclude", map[string]any{"query": "build", "exclude_origin": "routine"}, []string{"user-build"}},
+		{"content default", map[string]any{"query": "weave-cli", "content": true}, []string{"user-build"}},
+		{"content opt in", map[string]any{"query": "weave-cli", "content": true, "origin": "plugin"}, []string{"plugin-build"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			test.args["action"] = "search"
+			result := testutil.CallTool(t, srv, "sessions", test.args)
+			if result.IsError {
+				t.Fatalf("search: %s", testutil.ResultText(result))
+			}
+			got := listIDs(t, testutil.ResultText(result))
+			if len(got) != len(test.want) || (len(got) == 1 && got[0] != test.want[0]) {
+				t.Fatalf("ids = %v, want %v", got, test.want)
+			}
+		})
+	}
+	if result := testutil.CallTool(t, srv, "sessions", map[string]any{"action": "search", "query": "build", "origin": "robot"}); !result.IsError {
+		t.Fatalf("invalid origin accepted: %s", testutil.ResultText(result))
 	}
 }

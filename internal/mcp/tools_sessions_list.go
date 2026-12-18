@@ -20,6 +20,26 @@ type sessionListFilter struct {
 	detail           bool
 }
 
+// defaultExcludedOrigin hides plugin-driven sessions from list and search
+// unless origin names them explicitly.
+const defaultExcludedOrigin = "plugin"
+
+// parseSessionOriginFilter reads origin and exclude_origin for list and
+// search. An explicit origin replaces the default exclusion; otherwise
+// plugin sessions are dropped alongside any exclude_origin values.
+func parseSessionOriginFilter(args map[string]any) (include, exclude []string, err error) {
+	if include, err = originList(args, "origin"); err != nil {
+		return nil, nil, err
+	}
+	if exclude, err = originList(args, "exclude_origin"); err != nil {
+		return nil, nil, err
+	}
+	if include == nil {
+		exclude = append(exclude, defaultExcludedOrigin)
+	}
+	return include, exclude, nil
+}
+
 func parseSessionListFilter(req mcplib.CallToolRequest) (sessionListFilter, error) {
 	var f sessionListFilter
 	args := req.GetArguments()
@@ -28,10 +48,7 @@ func parseSessionListFilter(req mcplib.CallToolRequest) (sessionListFilter, erro
 		f.since = time.Now().AddDate(0, 0, -req.GetInt("since_days", 7)).UnixMilli()
 	}
 	var err error
-	if f.include, err = originList(args, "origin"); err != nil {
-		return f, err
-	}
-	if f.exclude, err = originList(args, "exclude_origin"); err != nil {
+	if f.include, f.exclude, err = parseSessionOriginFilter(args); err != nil {
 		return f, err
 	}
 	if value, ok := args["detail"]; ok {
