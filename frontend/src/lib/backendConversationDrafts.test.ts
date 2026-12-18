@@ -4,6 +4,7 @@ import { APIError, fetchJSON, postJSON } from './api.requests';
 import { rememberConversationDraft, useNewConversationDrafts } from './newConversationDrafts';
 import { getDraft, getDraftVersion, saveDraft, type TextRecord } from './composerDraft';
 import { transact } from './draftDb';
+import type { StartSteps } from '../pages/session-detail/LaunchSetup';
 
 vi.mock('./api.requests', async (original) => ({ ...await original<typeof import('./api.requests')>(), fetchJSON: vi.fn(), postJSON: vi.fn() }));
 const id = 'ocm_01234567-89ab-4cde-8fab-0123456789ab';
@@ -126,20 +127,21 @@ it('does not lose a newly saved draft when a stale list response omits it', asyn
 });
 
 it('keeps a ready setup result when a list refresh lands during its detail read', async () => {
-  // The list omits request and result; only the detail read can finish setup.
-  const listed = { id, metadata, phase: 'ready' as const, createdAt: 1, steps: {} };
+  // Ready list items omit request, result and steps; only the detail read can finish setup.
+  const listed = { id, metadata, phase: 'ready' as const, createdAt: 1, steps: null as unknown as StartSteps };
   const request = { directory: '/repo', platform: 'claude', prompt: 'first' };
   const result = { sessionId: id, platform: 'claude', directory: '/repo', firstMessageSent: true };
+  const steps: StartSteps = { worktree: 'done', prompt: 'done' };
   useBackendConversationDrafts.setState({ drafts: { [id]: listed } });
   let release!: (value: unknown) => void;
   vi.mocked(fetchJSON).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
   const reading = fetchBackendDraft(id);
   vi.mocked(fetchJSON).mockResolvedValueOnce([{ ...listed, archived: true }]);
   await refreshBackendDrafts();
-  release({ ...listed, request, result, archived: false });
+  release({ ...listed, request, result, steps, archived: false });
   await reading;
   // The newer list state survives; only the detail-only fields are taken.
-  expect(useBackendConversationDrafts.getState().drafts[id]).toMatchObject({ request, result, archived: true });
+  expect(useBackendConversationDrafts.getState().drafts[id]).toMatchObject({ request, result, steps, archived: true });
 });
 
 it('does not advance an editor revision from a peer detail read', async () => {
