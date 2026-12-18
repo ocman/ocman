@@ -35,6 +35,11 @@ for (const width of [1280, 390]) {
     const searchRow = search.locator('..');
     await expect(searchRow).toHaveCSS('border-bottom-color', 'rgb(137, 180, 250)');
     await expect(searchRow.locator('.oc-cmd-search-icon')).toHaveCSS('color', 'rgb(137, 180, 250)');
+    await expect(search).toHaveCSS('outline-style', 'none');
+    await page.emulateMedia({ forcedColors: 'active' });
+    await expect(searchRow).toHaveCSS('outline-style', 'solid');
+    await page.emulateMedia({ forcedColors: 'none' });
+    await expect(searchRow).toHaveCSS('outline-style', 'none');
     await page.keyboard.press('Alt+ArrowDown');
     await expect(all).toHaveAttribute('aria-selected', 'true');
     await expect(search).toBeFocused();
