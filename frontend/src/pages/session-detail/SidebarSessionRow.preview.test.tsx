@@ -159,7 +159,10 @@ it.each([false, true])('shows session details before loading linked PRs (unsent 
   expect(await card.findByText('#42 PR title 42')).toBeVisible();
   expect(card.getByText('Linked pull requests (last known)')).toBeVisible();
   const items = card.getAllByRole('listitem');
-  for (const [index, status] of ['Merged', 'Open', 'Draft', 'Closed'].entries()) {
+  // Sorted by status with merged last; linked order holds within a status.
+  expect(items.map(item => within(item).getByText(/^#\d+/).textContent)).toEqual(
+    ['#43 PR title 43', '#46 PR title 46', '#44 PR title 44', '#45 PR title 45', '#42 PR title 42']);
+  for (const [index, status] of ['Open', 'Open', 'Draft', 'Closed', 'Merged'].entries()) {
     expect(within(items[index]).getByRole('img', { name: `PR status: ${status}, Last known` })).toHaveTextContent('?');
   }
   expect(items).toHaveLength(statuses.length);

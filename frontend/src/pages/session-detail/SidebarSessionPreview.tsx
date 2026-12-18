@@ -68,6 +68,8 @@ function PreviewModel({ platform, model }: { platform: string; model?: string })
 }
 
 const PR_SNAPSHOT_RETRY_MS = 5_000;
+// Active PRs first, merged last; the sort is stable so link order holds within a status.
+const STATUS_RANK: Record<PRLink['pr']['status'], number> = { open: 0, draft: 1, closed: 2, merged: 3 };
 const prKey = ({ remote, number }: PRLink) => `${remote.host}/${remote.repo}#${number}`;
 
 function PreviewPRTitle({ number, pr }: PRLink) {
@@ -136,11 +138,12 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
     {snapshotStatus && <div role="status">{prSnapshotMessage[snapshotStatus]}</div>}
     {outdated && <div>{links.length ? 'Pull request status may be outdated.' : 'Pull requests unavailable.'}</div>}
     {links.length > 0 && <ul>
-      {links.map((savedLink, index) => {
-        const key = prKey(savedLink);
-        const link = shared[index];
-        return <PreviewPRRow key={key} link={link ?? savedLink} current={!!link && confirmed.has(key)} pending={!link && metadata.isFetching} />;
-      })}
+      {links.map((savedLink, index) => ({ savedLink, link: shared[index] }))
+        .sort((a, b) => STATUS_RANK[(a.link ?? a.savedLink).pr.status] - STATUS_RANK[(b.link ?? b.savedLink).pr.status])
+        .map(({ savedLink, link }) => {
+          const key = prKey(savedLink);
+          return <PreviewPRRow key={key} link={link ?? savedLink} current={!!link && confirmed.has(key)} pending={!link && metadata.isFetching} />;
+        })}
     </ul>}
   </div>;
 }

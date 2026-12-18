@@ -34,7 +34,8 @@ worktree from a PR also saves its link. Multiple PRs can be linked to one sessio
 
 Hover or focus a session row in the sidebar to preview its linked PRs. The
 preview lists every link immediately and refreshes their status from the forge. The
-list scrolls past ten rows, and only rows in view poll CI checks.
+list puts open PRs first and merged PRs last, scrolls past ten rows, and only rows
+in view poll CI checks.
 The preview and linked PR panel share status for the same PR on the same host
 and machine. A confirmed merge also updates matching links across machines in
 the open dashboard. Until the first response, a new link has no status badge.
