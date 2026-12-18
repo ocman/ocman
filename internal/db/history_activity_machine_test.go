@@ -62,3 +62,49 @@ func TestDailyActivityMachineFilter(t *testing.T) {
 		}
 	}
 }
+
+// An elapsed-days cutoff can land inside a later calendar day (daylight-saving
+// offsets shift it by an hour). Daily counts must still cover whole days.
+func TestDailyActivityCountsWholeDaysFromCutoff(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.db")
+	store, err := statev2.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.RegisterInstance(t.Context(), statev2.Instance{ID: "source", OwnerID: "owner", Platform: "agent", SourceKey: "source"}); err != nil {
+		t.Fatal(err)
+	}
+	first := time.Now().AddDate(0, 0, -364)
+	midnight := time.Date(first.Year(), first.Month(), first.Day(), 0, 0, 0, 0, time.Local)
+	start := midnight.Add(10 * time.Minute).UnixMilli()
+	_, err = store.Commit(t.Context(), statev2.Batch{
+		Session: statev2.Session{Key: statev2.Key{InstanceID: "source", SessionID: "early"}, CreatedAt: start, UpdatedAt: start},
+		Messages: []statev2.Message{
+			{ID: "prompt", Role: "user", CreatedAt: start, Extensions: json.RawMessage(`{"role":"user"}`)},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := OpenHistoryAnalytics(path, []string{"source"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+
+	days, err := reader.GetDailyActivity(t.Context(), midnight.Add(30*time.Minute).UnixMilli(), "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	label := midnight.Format(time.DateOnly)
+	for _, day := range days {
+		if day.Date == label {
+			if day.Sessions != 1 || day.UserMessages != 1 {
+				t.Fatalf("%s = %d sessions, %d prompts; want the start before the cutoff's time of day counted", label, day.Sessions, day.UserMessages)
+			}
+			return
+		}
+	}
+	t.Fatalf("no bucket for %s", label)
+}

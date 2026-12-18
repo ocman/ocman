@@ -12,7 +12,11 @@ import (
 // scoped to a directory prefix and to one machine (owner ID).
 func (d *DB) GetDailyActivity(ctx context.Context, since int64, model, dir, machine string) ([]DailyActivity, error) {
 	now := time.Now()
-	cutoff := max(since, now.AddDate(0, 0, -365).UnixMilli())
+	// Count whole local days: an elapsed-days `since` (shifted by daylight
+	// saving) or the rolling year can start mid-day. Only the first returned
+	// day can then lie partly before the window.
+	start := time.UnixMilli(max(since, now.AddDate(0, 0, -365).UnixMilli())).Local()
+	cutoff := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, time.Local).UnixMilli()
 	days := map[string]DailyActivity{}
 	if model == "" {
 		query := `SELECT date(s.time_created/1000,'unixepoch','localtime'),count(*) FROM session s WHERE s.time_created>=? AND s.is_subagent=0`
