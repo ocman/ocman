@@ -275,7 +275,8 @@ it('shows the same running PR checks in the popover and sidebar', async () => {
   act(() => row.focus());
   const card = within(screen.getByTestId('sidebar-session-preview'));
   expect(await card.findByRole('img', { name: status })).toHaveAttribute('data-pr-tone', 'pending');
-  expect(card.getByText('Checks running')).toBeVisible();
+  expect(card.getByText('Open')).toBeVisible();
+  expect(card.queryByText('Checks running')).not.toBeInTheDocument();
   expect(prWorkflowApi.checks).toHaveBeenCalledOnce();
 });
 
@@ -343,7 +344,7 @@ it('re-reads metadata on reopen before polling checks for the current head', asy
   const row = renderRow({}, { client });
   act(() => row.focus());
   const card = () => within(screen.getByTestId('sidebar-session-preview'));
-  expect(await card().findByText('Checks running')).toBeVisible();
+  expect(await card().findByRole('img', { name: 'PR status: Open, Checks running' })).toBeVisible();
   fireEvent.keyDown(row, { key: 'Escape' });
   expect(screen.queryByTestId('sidebar-session-preview')).not.toBeInTheDocument();
 
@@ -355,10 +356,10 @@ it('re-reads metadata on reopen before polling checks for the current head', asy
   expect(vi.mocked(prWorkflowApi.metadata).mock.calls.every(call => !call[4])).toBe(true);
   expect(checks).toHaveBeenCalledOnce();
   expect(card().getByText('Linked pull requests', { exact: true })).toBeVisible();
-  expect(card().queryByText('Checks running')).not.toBeInTheDocument();
+  expect(card().queryByRole('img', { name: 'PR status: Open, Checks running' })).not.toBeInTheDocument();
 
   resolve({ pullRequests: [next] });
-  expect(await card().findByText('Checks running')).toBeVisible();
+  expect(await card().findByRole('img', { name: 'PR status: Open, Checks running' })).toBeVisible();
   expect(checks.mock.calls.map(([link]) => link.pr.headSha)).toEqual([first.pr.headSha, next.pr.headSha]);
 });
 
