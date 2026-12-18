@@ -175,6 +175,11 @@ describe('SidebarMachines', () => {
     expect(card.getAllByText('Last seen').length).toBeGreaterThan(0);
   });
 
+  it('leaves background tasks to the Activity modal instead of a sidebar link', async () => {
+    await renderMachines();
+    expect(screen.queryByRole('button', { name: 'Background tasks' })).toBeNull();
+  });
+
   it('renders nothing before machines load or when none are reported', async () => {
     vi.mocked(fetchJSON).mockResolvedValue([]);
     renderSidebar();

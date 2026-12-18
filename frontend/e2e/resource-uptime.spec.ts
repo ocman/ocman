@@ -21,7 +21,9 @@ test('shows backend uptime on Resources instead of the session sidebar', async (
   await page.reload();
   await expect(page.getByText('Backend uptime: 1h 1m')).toBeVisible();
   await page.getByRole('button', { name: 'Close activity' }).click();
-  await page.getByTestId('session-sidebar').getByRole('button', { name: 'Background tasks' }).click();
+  await expect(page.getByTestId('session-sidebar').getByRole('button', { name: 'Background tasks' })).toHaveCount(0);
+  await page.getByTestId('session-sidebar').getByRole('button', { name: 'Local machine: usage unavailable' }).click();
+  await page.getByRole('tab', { name: 'Background tasks' }).click();
   await expect(page.getByRole('tab', { name: 'Background tasks' })).toHaveAttribute('aria-selected', 'true');
 });
 

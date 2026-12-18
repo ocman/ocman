@@ -99,13 +99,7 @@ function MachineRow({ machine, onOpen }: { machine: Machine; onOpen: () => void 
 
 export function SidebarMachines({ visible = true }: { visible?: boolean }) {
   const { setTab } = useActivityModal();
-  return <>
-    <MachineRows visible={visible} openResources={(owner) => setTab('resources', owner)} />
-    <Button variant="ghost" size="small" className="sidebar-machines-more" aria-haspopup="dialog"
-      onClick={(event) => { event.currentTarget.focus(); setTab('tasks'); }}>
-      Background tasks
-    </Button>
-  </>;
+  return <MachineRows visible={visible} openResources={(owner) => setTab('resources', owner)} />;
 }
 
 function MachineRows({ visible, openResources }: { visible: boolean; openResources: (owner: string) => void }) {

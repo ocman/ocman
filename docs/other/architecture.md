@@ -163,8 +163,9 @@ flowchart LR
   owning Host's optional `BackgroundTaskHost` interface. Remote RPCs expose
   only closed PR operations and task reads, never arbitrary HTTP forwarding or
   task submission. See [multi-remote](../features/multi-remote.md).
-- **Live process resources.** The session sidebar opens the Activity modal on
-  Background tasks or on Resources for the selected online machine. Offline
+- **Live process resources.** Selecting an online machine in the session
+  sidebar opens the Activity modal on its Resources, next to the Background
+  tasks tab. Offline
   rows show connection details without requesting another owner's resources.
   `resourcemod` resolves the owning
   `hostsvc.Host` and reads its optional `ResourceViewer` interface. The local
