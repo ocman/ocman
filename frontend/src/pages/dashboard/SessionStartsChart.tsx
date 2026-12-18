@@ -43,7 +43,7 @@ export function SessionStartsChart({ query, started }: { query: ActivityQuery; s
         {started && (
           <ChartCard
             title="Sessions started per day"
-            caption="Main sessions by start day, excluding subagents. Agent, model and machine filters do not apply; daily counts cover up to one year of retained history."
+            caption="Main sessions by start day, excluding subagents. Agent and model filters do not apply; daily counts cover up to one year of retained history."
           >
             <Bar
               data={{

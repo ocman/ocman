@@ -676,7 +676,7 @@ func TestGetDailyActivity_ModelFilter(t *testing.T) {
 	today := time.Now().Format("2006-01-02")
 	messagesToday := func(t *testing.T, modelFilter string) int {
 		t.Helper()
-		result, err := storedFixture(t, db).GetDailyActivity(t.Context(), 0, modelFilter, "")
+		result, err := storedFixture(t, db).GetDailyActivity(t.Context(), 0, modelFilter, "", "")
 		if err != nil {
 			t.Fatalf("GetDailyActivity(%q): %v", modelFilter, err)
 		}

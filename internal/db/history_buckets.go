@@ -18,7 +18,7 @@ type historyBucket struct {
 // historyBuckets combines full UTC-hour summaries with exact boundary facts.
 // Local calendar buckets that split a UTC hour (e.g. Asia/Kathmandu) also read
 // only their boundary facts. No persisted timezone or rounded cutoff is used.
-func (d *DB) historyBuckets(ctx context.Context, since int64, role, dir, format string, valid bool) ([]historyBucket, error) {
+func (d *DB) historyBuckets(ctx context.Context, since int64, role, dir, machine, format string, valid bool) ([]historyBucket, error) {
 	const hour = int64(3600000)
 	since = max(0, since)
 	floor := since - since%hour
@@ -37,7 +37,7 @@ func (d *DB) historyBuckets(ctx context.Context, since int64, role, dir, format 
 	if role == "user" {
 		filters += ` AND s.is_subagent=0`
 	}
-	dirClause, dirArgs := directoryWhere(dir)
+	dirClause, dirArgs := sessionScopeWhere(dir, machine)
 	if dirClause != "" {
 		filters += ` AND ` + dirClause
 	}

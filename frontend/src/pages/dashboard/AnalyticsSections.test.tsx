@@ -400,6 +400,11 @@ describe('analytics sections', () => {
     expect(chart.datasets[0].data).toEqual([2, 4]);
   });
 
+  it('scopes overview session counts to the selected machine', () => {
+    renderTab(<OverviewTab />, '/analytics/overview?machineId=lab');
+    expect(useActivity).toHaveBeenCalledWith({ days: 365, dir: '/repo', machineId: 'lab' });
+  });
+
   it('does not compare sessions with a period outside retained history', () => {
     renderTab(<OverviewTab />, '/analytics/overview?from=2026-09-01&to=2026-09-01');
     const stat = screen.getByText('Sessions', { selector: '.an-kpi span' }).parentElement!;

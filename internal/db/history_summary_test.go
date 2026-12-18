@@ -24,7 +24,7 @@ func TestHistoryAnalyticsNeverReadsPayloadProjections(t *testing.T) {
 	}{
 		{"scope", reader.checkHistoryScope},
 		{"stats", func(ctx context.Context) error { _, err := reader.GetStats(ctx); return err }},
-		{"activity", func(ctx context.Context) error { _, err := reader.GetDailyActivity(ctx, 0, "", ""); return err }},
+		{"activity", func(ctx context.Context) error { _, err := reader.GetDailyActivity(ctx, 0, "", "", ""); return err }},
 		{"models", func(ctx context.Context) error { _, err := reader.GetModelUsage(ctx, 0, ""); return err }},
 		{"hourly", func(ctx context.Context) error { _, err := reader.GetHourlyActivity(ctx, 0, ""); return err }},
 		{"tokens", func(ctx context.Context) error {

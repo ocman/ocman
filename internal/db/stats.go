@@ -24,6 +24,19 @@ func directoryWhere(dir string) (string, []interface{}) {
 	return "(s.directory = ? OR s.directory LIKE ?)", []interface{}{dir, dir + "/%"}
 }
 
+// sessionScopeWhere narrows session alias `s` to a directory prefix and to
+// the instances of one machine (owner). Empty values leave that part open.
+func sessionScopeWhere(dir, machine string) (string, []any) {
+	clause, args := directoryWhere(dir)
+	if machine == "" {
+		return clause, args
+	}
+	if clause != "" {
+		clause += ` AND `
+	}
+	return clause + `s.instance_id IN (SELECT id FROM instance WHERE owner_id=?)`, append(args, machine)
+}
+
 // GetNewAssistantMessages returns assistant rows after the scanner's high-water
 // mark. Analytics facts and counters come from the same retained projection.
 func (d *DB) GetNewAssistantMessages(ctx context.Context, since int64) ([]LLMMessageRow, int64, error) {

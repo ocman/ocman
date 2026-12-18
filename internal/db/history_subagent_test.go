@@ -89,7 +89,7 @@ func TestHistoryHumanActivityExcludesClaudeSubagents(t *testing.T) {
 		t.Fatalf("hours=%+v err=%v", hours, err)
 	}
 	for _, cutoff := range []int64{0, at} {
-		days, err := reader.GetDailyActivity(t.Context(), cutoff, "", "")
+		days, err := reader.GetDailyActivity(t.Context(), cutoff, "", "", "")
 		if err != nil {
 			t.Fatal(err)
 		}

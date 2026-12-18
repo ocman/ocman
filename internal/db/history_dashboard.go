@@ -147,14 +147,10 @@ func (d *DB) loadDashboardWindow(ctx context.Context, opts MetricsDashboardOptio
 			edge = math.MaxInt64
 		}
 	}
-	dirClause, dirArgs := directoryWhere(opts.Dir)
+	dirClause, dirArgs := sessionScopeWhere(opts.Dir, opts.Machine)
 	dirFilter := ""
 	if dirClause != "" {
 		dirFilter = ` AND ` + dirClause
-	}
-	if opts.Machine != "" {
-		dirFilter += ` AND s.instance_id IN (SELECT id FROM instance WHERE owner_id=?)`
-		dirArgs = append(dirArgs, opts.Machine)
 	}
 	query := `SELECT h.instance_id,h.session_id,s.title,s.directory,h.bucket,h.agent,h.provider,h.model,h.finish,
 		h.first_at,h.last_at,h.messages,h.input_tokens,h.output_tokens,h.cache_read,h.cache_write,h.cost,

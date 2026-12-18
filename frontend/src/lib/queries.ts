@@ -322,7 +322,7 @@ export function useProjects(options?: { enabled?: boolean }) {
 // ---------------------------------------------------------------------------
 
 export function useActivity(
-  params?: { days?: number; model?: string; dir?: string },
+  params?: { days?: number; model?: string; dir?: string; machineId?: string },
   options?: { enabled?: boolean },
 ) {
   useActivityScope(options?.enabled === false ? undefined : 'metrics');

@@ -167,6 +167,27 @@ func TestDirFilterRoutes(t *testing.T) {
 		}
 	})
 
+	t.Run("activity machine", func(t *testing.T) {
+		total := func(query url.Values) (sessions, messages int) {
+			var days []struct {
+				Sessions int `json:"sessions"`
+				Messages int `json:"messages"`
+			}
+			get(t, "/api/activity", query, &days)
+			for _, d := range days {
+				sessions += d.Sessions
+				messages += d.Messages
+			}
+			return sessions, messages
+		}
+		if sessions, messages := total(nil); sessions == 0 || messages == 0 {
+			t.Fatalf("unscoped activity = %d sessions, %d messages, want both > 0", sessions, messages)
+		}
+		if sessions, messages := total(url.Values{"machineId": {"elsewhere"}}); sessions != 0 || messages != 0 {
+			t.Errorf("other machine activity = %d sessions, %d messages, want 0", sessions, messages)
+		}
+	})
+
 	t.Run("models", func(t *testing.T) {
 		var models []struct {
 			Provider string `json:"provider"`

@@ -123,7 +123,7 @@ func (m *Module) handleActivity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	model := strings.TrimSpace(r.URL.Query().Get("model"))
-	activity, err := m.analyticsReader(r.Context()).GetDailyActivity(r.Context(), sinceParam(r), model, dirParam(r))
+	activity, err := m.analyticsReader(r.Context()).GetDailyActivity(r.Context(), sinceParam(r), model, dirParam(r), strings.TrimSpace(r.URL.Query().Get("machineId")))
 	if err != nil {
 		httpx.ServerError(w, "fetching activity", err)
 		return

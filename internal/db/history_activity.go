@@ -8,15 +8,16 @@ import (
 	"github.com/ocman/ocman/internal/analyticsdata"
 )
 
-// GetDailyActivity returns retained activity over the past year.
-func (d *DB) GetDailyActivity(ctx context.Context, since int64, model, dir string) ([]DailyActivity, error) {
+// GetDailyActivity returns retained activity over the past year, optionally
+// scoped to a directory prefix and to one machine (owner ID).
+func (d *DB) GetDailyActivity(ctx context.Context, since int64, model, dir, machine string) ([]DailyActivity, error) {
 	now := time.Now()
 	cutoff := max(since, now.AddDate(0, 0, -365).UnixMilli())
 	days := map[string]DailyActivity{}
 	if model == "" {
 		query := `SELECT date(s.time_created/1000,'unixepoch','localtime'),count(*) FROM session s WHERE s.time_created>=? AND s.is_subagent=0`
 		args := []any{cutoff}
-		if clause, values := directoryWhere(dir); clause != "" {
+		if clause, values := sessionScopeWhere(dir, machine); clause != "" {
 			query += ` AND ` + clause
 			args = append(args, values...)
 		}
@@ -40,7 +41,7 @@ func (d *DB) GetDailyActivity(ctx context.Context, since int64, model, dir strin
 		}
 	}
 	for _, role := range []string{"assistant", "user"} {
-		rows, err := d.historyBuckets(ctx, cutoff, role, dir, "%Y-%m-%d", role == "assistant" && model != "")
+		rows, err := d.historyBuckets(ctx, cutoff, role, dir, machine, "%Y-%m-%d", role == "assistant" && model != "")
 		if err != nil {
 			return nil, err
 		}
@@ -70,7 +71,7 @@ func (d *DB) GetDailyActivity(ctx context.Context, since int64, model, dir strin
 
 // GetModelUsage aggregates retained usage, scoped by time and directory.
 func (d *DB) GetModelUsage(ctx context.Context, since int64, dir string) ([]ModelUsage, error) {
-	rows, err := d.historyBuckets(ctx, since, "assistant", dir, "", true)
+	rows, err := d.historyBuckets(ctx, since, "assistant", dir, "", "", true)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +111,7 @@ func (d *DB) GetHourlyTokensByModel(ctx context.Context, window int, since int64
 		window = 7
 	}
 	cutoff := max(since, time.Now().AddDate(0, 0, -window).UnixMilli())
-	rows, err := d.historyBuckets(ctx, cutoff, "assistant", dir, "%Y-%m-%d %H", true)
+	rows, err := d.historyBuckets(ctx, cutoff, "assistant", dir, "", "%Y-%m-%d %H", true)
 	if err != nil {
 		return nil, err
 	}

@@ -165,7 +165,7 @@ export const api = {
   // Project ownership accompanies archives to avoid mutating the hub's copy.
   archiveProject: (directory: string, archived = true, remoteId?: string) => postJSON<{ ok: boolean }>('/api/project/archive', { directory, archived, remoteId }),
   calcCost: (req: { modelID: string; input: number; output: number; cacheRead: number; cacheWrite: number }) => postJSON<{ cost: number; known: boolean }>('/api/cost/calc', req),
-  activity: (params?: { days?: number; model?: string; dir?: string }, signal?: AbortSignal) => fetchJSON<ActivityDay[]>(`/api/activity${queryString(params)}`, signal),
+  activity: (params?: { days?: number; model?: string; dir?: string; machineId?: string }, signal?: AbortSignal) => fetchJSON<ActivityDay[]>(`/api/activity${queryString(params)}`, signal),
   models: (params?: { days?: number; dir?: string }, signal?: AbortSignal) => fetchJSON<ModelUsage[]>(`/api/models${queryString(params)}`, signal),
   projectSettings: (dir: string, signal?: AbortSignal, remoteId = 'local') => fetchJSON<CachedProjectSettings>(`/api/project/settings${queryString({ dir, remoteId })}`, signal),
   setProjectSettings: (directory: string, models: string[], off: boolean, remoteId = 'local') => postJSON<{ ok: boolean }>('/api/project/settings', { directory, models, off, remoteId }),

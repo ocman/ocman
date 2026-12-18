@@ -28,8 +28,8 @@ export function OverviewTab() {
   const closed = useMetrics({ ...v.query, from: start, to: end }, { enabled: needLookback });
   const q = useMetrics({ ...v.query, group: 'model' });
   const previous = useMetrics({ ...v.query, ...v.previous, group: 'model' }, { enabled: !!v.previous });
-  // Same cache entry as Session trends; one retained year of daily counts.
-  const activity = useActivity({ days: 365, dir: v.query.dir });
+  // One retained year of daily counts; shares Session trends' cache when no machine is selected.
+  const activity = useActivity({ days: 365, dir: v.query.dir, machineId: v.query.machineId });
   const started = sessionStarts(activity.data, v.range, v.days);
   const startedBefore = v.previous ? sessionStarts(activity.data, v.previous, v.days) : undefined;
   const m = q.data;
