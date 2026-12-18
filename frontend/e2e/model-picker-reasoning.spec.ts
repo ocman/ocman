@@ -32,7 +32,9 @@ for (const width of [1280, 390]) {
     await expect(favorites).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Tab');
     await expect(search).toBeFocused();
-    await expect(search).toHaveCSS('outline-style', 'solid');
+    const searchRow = search.locator('..');
+    await expect(searchRow).toHaveCSS('border-bottom-color', 'rgb(137, 180, 250)');
+    await expect(searchRow.locator('.oc-cmd-search-icon')).toHaveCSS('color', 'rgb(137, 180, 250)');
     await page.keyboard.press('Alt+ArrowDown');
     await expect(all).toHaveAttribute('aria-selected', 'true');
     await expect(search).toBeFocused();
