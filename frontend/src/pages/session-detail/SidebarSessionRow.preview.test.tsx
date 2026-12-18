@@ -168,7 +168,7 @@ it.each([false, true])('shows session details before loading linked PRs (unsent 
   expect(items).toHaveLength(statuses.length);
   expect(card.getByText('#46 PR title 46')).toBeVisible();
   expect(card.queryByText(/more in the session/)).toBeNull();
-  expect(prWorkflowApi.metadata).toHaveBeenCalledExactlyOnceWith('preview', 'r-box:opencode', expect.any(AbortSignal), undefined, true);
+  expect(prWorkflowApi.metadata).toHaveBeenCalledExactlyOnceWith('preview', 'r-box:opencode', expect.any(AbortSignal));
   expect(card.queryByText('Loading pull requests…')).toBeNull();
 });
 
@@ -346,7 +346,7 @@ it('hides cached passing checks when only saved PR metadata is available', async
   expect(checks).toHaveBeenCalledOnce();
 });
 
-it('revalidates cached metadata on reopen before polling checks for the current head', async () => {
+it('re-reads metadata on reopen before polling checks for the current head', async () => {
   const first = { ...savedLink, platform: 'opencode', sessionId: 'preview', pr: { ...savedLink.pr, headSha: 'reopen-old-head' } };
   const next = { ...first, pr: { ...first.pr, headSha: 'reopen-new-head' } };
   const checks = vi.spyOn(prWorkflowApi, 'checks').mockResolvedValue({ state: 'pending', checks: [] });
@@ -366,6 +366,8 @@ it('revalidates cached metadata on reopen before polling checks for the current 
   vi.spyOn(Date, 'now').mockReturnValue(now + 6000);
   act(() => { row.blur(); row.focus(); });
   expect(prWorkflowApi.metadata).toHaveBeenCalledTimes(2);
+  // The backend decides how fresh a read must be; the popup never forces a live forge read.
+  expect(vi.mocked(prWorkflowApi.metadata).mock.calls.every(call => !call[4])).toBe(true);
   expect(checks).toHaveBeenCalledOnce();
   expect(card().getByText('Linked pull requests', { exact: true })).toBeVisible();
   expect(card().queryByRole('img', { name: 'PR status: Open, Checks running' })).not.toBeInTheDocument();
@@ -445,7 +447,7 @@ it.each(['open', 'merged'] as const)('shows the saved %s link before the preview
   expect(link).toHaveAttribute('target', '_blank');
   expect(card.queryByRole('img', { name: /PR status:/ })).toBeNull();
   expect(card.getByText('Linked pull requests', { exact: true })).toBeVisible();
-  expect(prWorkflowApi.metadata).toHaveBeenCalledExactlyOnceWith('preview', 'r-box:opencode', expect.any(AbortSignal), undefined, true);
+  expect(prWorkflowApi.metadata).toHaveBeenCalledExactlyOnceWith('preview', 'r-box:opencode', expect.any(AbortSignal));
 
   act(() => link.focus());
   expect(link).toHaveFocus();

@@ -113,7 +113,7 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
     queryKey: ['sidebar-session-preview-pr-metadata', platform, id, links.map(prKey)],
     queryFn: async ({ signal }) => {
       const publish = beginLinkedPRRead(queryClient);
-      const result = await prWorkflowApi.metadata(id, platform, signal, undefined, true);
+      const result = await prWorkflowApi.metadata(id, platform, signal);
       if (!signal.aborted && !result.snapshotStatus) publish(result.pullRequests);
       // Metadata can discover a reconnect even when saved membership is still
       // fresh in the browser cache. Re-read membership; it alone drives retries.
