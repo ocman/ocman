@@ -87,22 +87,19 @@ func (s *Server) prConversation(ctx context.Context, platform, id string) (strin
 	return a.Platform, a.Root, nil
 }
 
-// prExecution names the active execution of a switched conversation, as its
-// owner knows it. A link not yet keyed on the active platform must wait.
+// prExecution names the active execution of a switched conversation, by which
+// its owner resolves it.
 func (s *Server) prExecution(ctx context.Context, t prworkflow.Target) (string, error) {
 	a, err := s.handoffModule().Active(ctx, t.SessionID)
 	if err != nil || a.Root == "" {
 		return "", err
 	}
-	if a.Root != t.SessionID || a.Platform != t.Platform {
-		return "", platforms.ErrNotFound
-	}
 	return a.Binding, nil
 }
 
 // prTarget names the conversation, not an execution: links made through any
-// execution of a switched conversation are stored under its public ID on the
-// active platform, and move with it on later switches.
+// execution of a switched conversation are stored under its Ocman ID, which
+// no switch changes.
 func (s *Server) prTarget(w http.ResponseWriter, r *http.Request, id string) (prworkflow.Target, bool) {
 	a, err := s.handoffModule().Active(r.Context(), id)
 	if err != nil {
@@ -146,8 +143,8 @@ func (s *Server) prTarget(w http.ResponseWriter, r *http.Request, id string) (pr
 	}
 	t := prworkflow.Target{Platform: string(key), SessionID: id, Directory: detail.Session.Directory, RemoteID: owner}
 	if a.Root != "" {
-		// Storage and watches use the public ID; a remote owner knows only
-		// the active execution.
+		// Links are keyed by the conversation; a remote owner resolves the
+		// session by its active execution.
 		t.SessionID, t.Execution = a.Root, a.Binding
 	}
 	if _, err := s.prOwner(r.Context(), t); err != nil {

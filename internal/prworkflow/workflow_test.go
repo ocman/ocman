@@ -131,7 +131,7 @@ func (x *fixture) watch(t *testing.T) {
 }
 func (x *fixture) only(t *testing.T) Link {
 	t.Helper()
-	links, err := x.m.links(t.Context(), "r-box:opencode", "s1")
+	links, err := x.m.links(t.Context(), "s1")
 	if err != nil || len(links) != 1 {
 		t.Fatalf("links=%v err=%v", links, err)
 	}
@@ -176,7 +176,7 @@ func TestLinksAndWatchLifecycle(t *testing.T) {
 		t.Fatal("internal watch state leaked")
 	}
 	x.request(t, "pull-requests", `{"action":"unlink","host":"github.com","repo":"team/repo","number":42}`, 204)
-	links, err := x.m.links(t.Context(), "r-box:opencode", "s1")
+	links, err := x.m.links(t.Context(), "s1")
 	if err != nil || len(links) != 0 {
 		t.Fatalf("links=%v err=%v", links, err)
 	}

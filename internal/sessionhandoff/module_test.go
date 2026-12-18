@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
 
@@ -103,15 +102,13 @@ func TestSwitchRoundTrip(t *testing.T) {
 		t.Fatal("failed switch published")
 	}
 	var moved []string
-	m.Switched = func(_ context.Context, _ *sql.Tx, r, p string, bindings []string) (func(), error) {
-		return func() {
-			moved = append(moved, fmt.Sprint(r, p, slices.Contains(bindings, root), slices.Contains(bindings, child)))
-		}, nil
+	m.Switched = func(_ context.Context, r, p, binding string) {
+		moved = append(moved, fmt.Sprint(r, p, binding))
 	}
 	fail = false
 	change("future", 200)
-	if want := fmt.Sprint(root, "future", true, true); len(moved) != 1 || moved[0] != want {
-		t.Fatalf("links not moved: %q", moved)
+	if want := fmt.Sprint(root, "future", child); len(moved) != 1 || moved[0] != want {
+		t.Fatalf("switch not announced: %q", moved)
 	}
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
@@ -467,11 +464,6 @@ func TestSwitchRefusals(t *testing.T) {
 				return &platforms.CreateSessionResponse{ID: root}, nil
 			}
 		}, http.StatusConflict},
-		{"links not moved", "future", func(m *Module, _, _ *historyFake) {
-			m.Switched = func(context.Context, *sql.Tx, string, string, []string) (func(), error) {
-				return nil, fmt.Errorf("boom")
-			}
-		}, http.StatusInternalServerError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store, err := state.Open(statetest.Path(t), Schema)

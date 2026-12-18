@@ -70,7 +70,7 @@ func TestPRToolRemoteFallbackCannotAuthorizeLocalMutation(t *testing.T) {
 			}})
 			link := prworkflow.Link{Platform: "local-lookup", SessionID: "local-session", Directory: "/repo", RemoteID: "local", Watching: true, Number: 42, Remote: forge.Remote{Host: "github.com", Repo: "team/repo"}}
 			payload, _ := json.Marshal(link)
-			if _, err := hub.stateDB.SQL().ExecContext(ctx, `INSERT INTO session_pull_request VALUES(?,?,?,?,?,?)`, link.Platform, link.SessionID, link.Remote.Host, link.Remote.Repo, link.Number, string(payload)); err != nil {
+			if _, err := hub.stateDB.SQL().ExecContext(ctx, `INSERT INTO session_pull_request VALUES(?,?,?,?,?)`, link.SessionID, link.Remote.Host, link.Remote.Repo, link.Number, string(payload)); err != nil {
 				t.Fatal(err)
 			}
 			fail.Store(true)
@@ -86,7 +86,7 @@ func TestPRToolRemoteFallbackCannotAuthorizeLocalMutation(t *testing.T) {
 				t.Errorf("incomplete inventory authorized mutation: %+v %v", result, err)
 			}
 			var watching bool
-			if err := hub.stateDB.SQL().QueryRowContext(ctx, `SELECT json_extract(payload,'$.watching') FROM session_pull_request WHERE platform='local-lookup'`).Scan(&watching); err != nil || !watching {
+			if err := hub.stateDB.SQL().QueryRowContext(ctx, `SELECT json_extract(payload,'$.watching') FROM session_pull_request WHERE session_id='local-session'`).Scan(&watching); err != nil || !watching {
 				t.Fatalf("local watch changed after remote failure: %v %v", watching, err)
 			}
 		})

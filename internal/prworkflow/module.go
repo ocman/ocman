@@ -22,10 +22,9 @@ import (
 )
 
 // Target names the conversation whose links are read or changed. SessionID is
-// its public ID, which keys storage and watches on this instance. Execution,
-// when set, is the active execution that a remote owner knows the
-// conversation by; owner RPCs name it instead, because the owner keeps no
-// alias for a switched conversation.
+// its Ocman ID, which alone keys its links. Platform is where it is active
+// now. Execution, when set, is its active execution: a remote owner resolves
+// the session by it and keys the links by the conversation it is sent with.
 type Target struct {
 	Platform, SessionID, Directory, RemoteID string
 	Execution                                string
@@ -37,6 +36,15 @@ func (t Target) ownerSession() string {
 		return t.Execution
 	}
 	return t.SessionID
+}
+
+// ownerConversation is the conversation sent with ownerSession, or "" when
+// they are the same.
+func (t Target) ownerConversation() string {
+	if t.Execution != "" && t.Execution != t.SessionID {
+		return t.SessionID
+	}
+	return ""
 }
 
 type Deps struct {
@@ -56,12 +64,12 @@ type Deps struct {
 	// Remote resolves only remote session owners. Local targets return nil.
 	Remote       func(Target) (platforms.PullRequestWorkflow, error)
 	SidebarLinks func(platform string) ([]platforms.PullRequestSidebarLink, platforms.PullRequestSidebarStatus)
-	// Conversation maps a local platform and session ID to the public root
-	// and active platform that key storage, without opening the session.
-	// Nil leaves the pair unchanged.
+	// Conversation maps a local platform and session ID to the platform the
+	// conversation is active on and its Ocman ID, which keys its links,
+	// without opening the session. Nil leaves the pair unchanged.
 	Conversation func(ctx context.Context, platform, id string) (string, string, error)
 	AdmitChange  func(context.Context, string) (func(), error)
-	// Execution names the active execution a remote owner knows a switched
+	// Execution names the active execution a remote owner resolves a switched
 	// conversation by, or "" when it has not switched. Nil means unswitched.
 	Execution func(context.Context, Target) (string, error)
 	// Changed publishes an invalidation after a successful durable mutation.
@@ -96,7 +104,7 @@ func (m *Module) listLinks(w http.ResponseWriter, r *http.Request, ownerRPC bool
 	if m.localSnapshot(w, r) {
 		return
 	}
-	t, ok := m.d.Target(w, r, r.PathValue("id"))
+	t, ok := m.target(w, r, r.PathValue("id"))
 	if !ok {
 		return
 	}
@@ -114,7 +122,7 @@ func (m *Module) listLinks(w http.ResponseWriter, r *http.Request, ownerRPC bool
 		m.mu.Lock()
 		defer m.mu.Unlock()
 	}
-	links, err := m.readLinks(r.Context(), t.Platform, t.SessionID)
+	links, err := m.targetLinks(r.Context(), t, false)
 	if err != nil {
 		http.Error(w, "Could not load linked PRs", http.StatusInternalServerError)
 		return
@@ -189,7 +197,7 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 		}
 		defer release()
 	}
-	t, ok := m.d.Target(w, r, r.PathValue("id"))
+	t, ok := m.target(w, r, r.PathValue("id"))
 	if !ok {
 		return
 	}
@@ -229,7 +237,7 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// Linking twice must not reset an existing watch.
-		links, err := m.links(r.Context(), t.Platform, t.SessionID)
+		links, err := m.targetLinks(r.Context(), t, true)
 		if err != nil {
 			http.Error(w, "PR storage unavailable", http.StatusInternalServerError)
 			return
@@ -241,7 +249,7 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else {
-		links, err := m.links(r.Context(), t.Platform, t.SessionID)
+		links, err := m.targetLinks(r.Context(), t, true)
 		if err != nil {
 			http.Error(w, "PR storage unavailable", http.StatusInternalServerError)
 			return
@@ -264,7 +272,7 @@ func (m *Module) change(w http.ResponseWriter, r *http.Request) {
 			return
 		case "unlink":
 			if err := m.remove(r.Context(), l); errors.Is(err, errLinkGone) {
-				http.Error(w, "Linked PR moved during a platform switch. Retry the unlink.", http.StatusConflict)
+				http.Error(w, "Linked PR changed during the unlink. Retry the unlink.", http.StatusConflict)
 				return
 			} else if err != nil {
 				http.Error(w, "Could not unlink PR", http.StatusInternalServerError)
@@ -363,7 +371,7 @@ func (m *Module) LinkCreated(ctx context.Context, t Target, remote string, numbe
 		if err != nil {
 			return err
 		}
-		response, err := owner.PullRequestOperation(ctx, platforms.PullRequestRequest{Operation: "created", SessionID: t.ownerSession(), Body: body})
+		response, err := owner.PullRequestOperation(ctx, platforms.PullRequestRequest{Operation: "created", SessionID: t.ownerSession(), Conversation: t.ownerConversation(), Body: body})
 		return responseError(response, err)
 	}
 	l, err := m.newLink(ctx, t, remote, number, known...)

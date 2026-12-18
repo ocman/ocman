@@ -670,7 +670,12 @@ flowchart LR
   active platform on the same machine and carry any pending context. Hub-queued
   work, such as PR watch notices, Factory and plugin prompts, also goes to the
   active platform, even when it names a retired execution. PR links and watches
-  belong to the conversation ID and move to the active platform on each switch.
+  are keyed by the conversation ID alone, so a switch leaves them in place;
+  they are shown and counted on the platform the conversation is active on.
+  A remote owner has no switch history, so the hub sends the conversation and
+  its active execution with every PR request and pushes the new execution
+  after each switch. The owner keeps that delivery route and sends notices
+  to the execution it names.
   Dispatch refuses any send to a retired execution.
 - A queued switch waits for running work and never stops it. A direct switch inventories the previous
   execution: the running turn, pending permissions and questions, busy

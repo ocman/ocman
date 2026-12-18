@@ -52,7 +52,7 @@ func savedLinksRequested(q url.Values) bool {
 }
 
 func (m *Module) writeSavedLinks(w http.ResponseWriter, r *http.Request, t Target) {
-	links, err := m.readLinks(r.Context(), t.Platform, t.SessionID)
+	links, err := m.targetLinks(r.Context(), t, false)
 	if err != nil {
 		http.Error(w, "Could not load linked PRs", http.StatusInternalServerError)
 		return

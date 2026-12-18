@@ -57,10 +57,10 @@ func TestBackgroundTaskCompositionReadsRemoteOwnersWithoutExportingTheirTasks(t 
 func TestRemotePullRequestCompositionReadsOnlyRequestedLocalPlatform(t *testing.T) {
 	s, _ := newSessionsTestServer(t)
 	seedPRWatch(t, s, "fake", "s1", true)
-	seedPRWatch(t, s, "other", "s1", true)
+	seedPRWatch(t, s, "other", "s2", true)
 	response := s.RemotePullRequestOperation(t.Context(), "fake", platforms.PullRequestRequest{Operation: "counts"})
 	var counts map[string]int
-	if response.Status != 200 || json.Unmarshal(response.Body, &counts) != nil || counts["s1"] != 1 {
+	if response.Status != 200 || json.Unmarshal(response.Body, &counts) != nil || len(counts) != 1 || counts["s1"] != 1 {
 		t.Fatalf("counts=%+v", response)
 	}
 	// The local platform is authoritative; no remote adapter is needed.

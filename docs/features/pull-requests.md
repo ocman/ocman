@@ -28,8 +28,9 @@ configure SSH keys or Git credential helpers.
 ## Link a PR to a session
 
 Open the session's **PRs & Issues** pane. Under **Linked to this session**, choose
-an upstream and enter the PR number. Links are persisted with the session's
-platform, owning machine, repository and PR number. Launching a session or
+an upstream and enter the PR number. Links are persisted with the conversation's
+Ocman ID, owning machine, repository and PR number, so they stay when the
+conversation switches platforms. Launching a session or
 worktree from a PR also saves its link. Multiple PRs can be linked to one session.
 
 Hover or focus a session row in the sidebar to preview its linked PRs. The
@@ -228,7 +229,7 @@ flowchart LR
   Discovery itself (`sourcecontrol.DiscoverClients`: `GITHUB_TOKEN`/`GH_TOKEN`,
   `gh`, `FORGEJO_TOKEN`/`GITEA_TOKEN`, tea logins) and its credential-source
   labels live there too; the server only resolves remotes through it.
-- `prworkflow` owns session-qualified links, feedback-task drafts and its joined
+- `prworkflow` owns conversation-keyed links, feedback-task drafts and its joined
   two-minute watch worker. It persists snapshots and pending notices separately
   from conversations. The hub reads forge metadata; owner disconnection never
   routes checkout or session work to another machine.

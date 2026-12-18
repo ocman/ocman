@@ -63,7 +63,7 @@ func bridgeFixtures(t *testing.T) (*fixture, *fixture, *workflowBridge) {
 
 func ownerLink(t *testing.T, owner *fixture) Link {
 	t.Helper()
-	links, err := owner.m.links(t.Context(), "opencode", "s1")
+	links, err := owner.m.links(t.Context(), "s1")
 	if err != nil || len(links) != 1 {
 		t.Fatalf("owner links=%+v err=%v", links, err)
 	}
@@ -135,7 +135,7 @@ func TestOwnerWorkflowHasSameLocalAndRemoteActions(t *testing.T) {
 		t.Fatal("unwatch did not reach owner")
 	}
 	hub.request(t, "pull-requests", `{"action":"unlink","number":42,"host":"github.com","repo":"team/repo"}`, 204)
-	links, err := owner.m.links(t.Context(), "opencode", "s1")
+	links, err := owner.m.links(t.Context(), "s1")
 	if err != nil || len(links) != 0 {
 		t.Fatalf("unlink: %+v %v", links, err)
 	}
@@ -280,7 +280,7 @@ func TestLegacyWatchTransferPreservesProgressAndDoesNotPollOnHub(t *testing.T) {
 	bridge.lostAck = false
 	hub.m.sweep(t.Context())
 	for _, x := range []*fixture{hub, owner} {
-		links, err := x.m.links(t.Context(), "", "")
+		links, err := x.m.links(t.Context(), "")
 		if err != nil || len(links) != 0 {
 			t.Fatalf("transfer retry resurrected state: %+v %v", links, err)
 		}

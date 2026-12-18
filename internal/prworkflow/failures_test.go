@@ -159,7 +159,7 @@ func TestStorageFailures(t *testing.T) {
 	if err := x.m.put(t.Context(), Link{}); err == nil {
 		t.Fatal("missing store accepted")
 	}
-	if links, err := x.m.links(t.Context(), "", ""); err != nil || len(links) != 0 {
+	if links, err := x.m.links(t.Context(), ""); err != nil || len(links) != 0 {
 		t.Fatal(links, err)
 	}
 }

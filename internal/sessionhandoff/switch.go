@@ -205,7 +205,6 @@ func (m *Module) SwitchForSend(w http.ResponseWriter, r *http.Request, req Switc
 		}
 	}
 	moved := 0
-	linksMoved := func() {}
 	src, dst := state.Key{Platform: req.Source, SessionID: req.ID}, state.Key{Platform: req.Target, SessionID: next.Binding}
 	err = m.commit(ctx, a, next, count, func(ctx context.Context, tx *sql.Tx) error {
 		if err := state.ClaimSwitchTx(ctx, tx, req.QueueID, src, req.Target); err != nil {
@@ -214,14 +213,6 @@ func (m *Module) SwitchForSend(w http.ResponseWriter, r *http.Request, req Switc
 		moved, err = state.MoveQueuedMessagesTx(ctx, tx, src, dst, func(q *state.QueuedMessage) {
 			carrySelections(from, to, req.Source, req.Target, q)
 		})
-		if err != nil || m.Switched == nil {
-			return err
-		}
-		bindings := []string{a.Root, a.Binding, next.Binding}
-		for _, prev := range history {
-			bindings = append(bindings, prev.Binding)
-		}
-		linksMoved, err = m.Switched(ctx, tx, a.Root, req.Target, bindings)
 		return err
 	})
 	if err != nil {
@@ -232,8 +223,8 @@ func (m *Module) SwitchForSend(w http.ResponseWriter, r *http.Request, req Switc
 		m.QueueChanged(ctx, req.Source, req.ID)
 		m.QueueChanged(ctx, req.Target, next.Binding)
 	}
-	if linksMoved != nil {
-		linksMoved()
+	if m.Switched != nil {
+		m.Switched(ctx, a.Root, req.Target, next.Binding)
 	}
 	return next, true, true
 }

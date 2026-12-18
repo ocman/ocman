@@ -11,10 +11,13 @@ import (
 // PullRequestRequest is a closed feature operation, never an HTTP proxy.
 // Platform and ownership are supplied by the resolved adapter, not the payload.
 type PullRequestRequest struct {
-	Operation string          `json:"operation"`
-	SessionID string          `json:"sessionId"`
-	Query     url.Values      `json:"query,omitempty"`
-	Body      json.RawMessage `json:"body,omitempty"`
+	Operation string `json:"operation"`
+	SessionID string `json:"sessionId"`
+	// Conversation is the hub conversation that keys the links when SessionID
+	// is one of its executions. Empty means SessionID is the conversation.
+	Conversation string          `json:"conversation,omitempty"`
+	Query        url.Values      `json:"query,omitempty"`
+	Body         json.RawMessage `json:"body,omitempty"`
 }
 
 type PullRequestResponse struct {

@@ -2,7 +2,6 @@ package sessionhandoff
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"net/http"
 
@@ -21,10 +20,10 @@ type Deps struct {
 	// LocalNotices supplies the same state overlay that remote Session reads carry.
 	LocalNotices func(context.Context, string, string, *platforms.SessionDetail)
 	Queued       func(context.Context, string, string) (bool, error)
-	// Switched moves conversation-owned links to the active execution inside
-	// the switch transaction, so they commit or roll back with the binding. A
-	// failure refuses the switch. committed runs after the transaction commits.
-	Switched func(ctx context.Context, tx *sql.Tx, root, platform string, bindings []string) (committed func(), err error)
+	// Switched runs after a switch commits, naming the conversation, its new
+	// platform and its new execution. Conversation-owned state is keyed by the
+	// conversation, so nothing moves; this only announces the new execution.
+	Switched func(ctx context.Context, root, platform, binding string)
 	Create   func(http.ResponseWriter, *http.Request, string, platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error)
 	// Sessions stops the previous platform's work and applies rules.
 	Sessions Mutator

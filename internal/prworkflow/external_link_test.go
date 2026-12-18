@@ -90,7 +90,7 @@ func TestExternalLinkFailures(t *testing.T) {
 				x.f.err = errors.New("not found")
 			}
 			x.request(t, "pull-requests", `{"action":"link","host":"github.com","repo":"other/project","number":42}`, 502)
-			links, err := x.m.links(t.Context(), "r-box:opencode", "s1")
+			links, err := x.m.links(t.Context(), "s1")
 			if err != nil || len(links) != 0 {
 				t.Fatalf("failed link persisted: %v %v", links, err)
 			}
@@ -122,12 +122,12 @@ func TestExternalLinksDoNotCollideWithSessionRepository(t *testing.T) {
 	x.link(t)
 	x.request(t, "pull-requests", `{"action":"link","host":"github.com","repo":"other/project","number":42}`, 200)
 	x.request(t, "pull-requests", `{"action":"link","host":"github.com","repo":"another/project","number":42}`, 200)
-	links, err := x.m.links(t.Context(), "r-box:opencode", "s1")
+	links, err := x.m.links(t.Context(), "s1")
 	if err != nil || len(links) != 3 {
 		t.Fatalf("same-number PR relationships collided: %v %v", links, err)
 	}
 	x.request(t, "pull-requests", `{"action":"unlink","host":"github.com","repo":"other/project","number":42}`, 204)
-	links, err = x.m.links(t.Context(), "r-box:opencode", "s1")
+	links, err = x.m.links(t.Context(), "s1")
 	if err != nil || len(links) != 2 {
 		t.Fatalf("unlink changed other relationships: %v %v", links, err)
 	}

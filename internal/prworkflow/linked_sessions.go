@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"sort"
 
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
@@ -58,19 +59,21 @@ func (m *Module) localSessionLinks(ctx context.Context, platform, host, repo str
 	if m.d.DB == nil {
 		return result, nil
 	}
-	rows, err := m.d.DB.ReadOnlySQL().QueryContext(ctx, `SELECT session_id, number FROM session_pull_request WHERE platform=? AND host=? AND repo=? ORDER BY number, session_id`, platform, host, repo)
+	links, err := m.queryLinksOn(ctx, m.d.DB.ReadOnlySQL(), " WHERE host=? AND repo=?", host, repo)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		link := SessionLink{Platform: platform}
-		if err := rows.Scan(&link.SessionID, &link.Number); err != nil {
-			return nil, err
+	links = m.onPlatform(ctx, links, platform)
+	sort.Slice(links, func(i, j int) bool {
+		if links[i].Number != links[j].Number {
+			return links[i].Number < links[j].Number
 		}
-		result = append(result, link)
+		return links[i].SessionID < links[j].SessionID
+	})
+	for _, l := range links {
+		result = append(result, SessionLink{Platform: platform, SessionID: l.SessionID, Number: l.Number})
 	}
-	return result, rows.Err()
+	return result, nil
 }
 
 func (m *Module) linkedSessionsOperation(w http.ResponseWriter, r *http.Request, platform string) {

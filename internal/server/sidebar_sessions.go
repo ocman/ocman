@@ -13,7 +13,6 @@ import (
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/module"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/prworkflow"
 	"github.com/ocman/ocman/internal/state"
 )
 
@@ -252,7 +251,7 @@ func (s *Server) stickyWatches(ctx context.Context, q platforms.SidebarQuery) (m
 	if !q.Sticky || q.Limit == 0 || q.Offset > 0 || s.stateDB == nil {
 		return nil, nil
 	}
-	return prworkflow.BackgroundCounts(ctx, s.stateDB)
+	return s.prWorkflowModule().BackgroundCounts(ctx)
 }
 
 // watchedSessions returns watched session IDs stored under either identity

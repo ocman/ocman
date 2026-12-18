@@ -119,7 +119,7 @@ func TestMergeLeavesLegacyRemoteWatchAndReceiptIntact(t *testing.T) {
 		}
 	}
 	x.request(t, "pull-requests", mergeBody, 200)
-	links, err := x.m.links(t.Context(), legacy.Platform, legacy.SessionID)
+	links, err := x.m.links(t.Context(), legacy.SessionID)
 	if err != nil || len(links) != 1 || !links[0].Watching || links[0].Pending != legacy.Pending || links[0].Notice != legacy.Notice || links[0].PR.Status != "open" {
 		t.Errorf("legacy watch changed: %+v, %v", links, err)
 	}

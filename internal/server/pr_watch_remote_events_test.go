@@ -22,7 +22,7 @@ func ownerWatchEventFixture(t *testing.T) (*Server, *Server, context.Context) {
 	}}})
 	link := prworkflow.Link{Platform: "fake", SessionID: remoteSessionID, RemoteID: "local", Watching: true, Number: 42, Remote: forge.Remote{Host: "github.com", Repo: "team/repo"}}
 	payload, _ := json.Marshal(link)
-	if _, err := owner.stateDB.SQL().ExecContext(t.Context(), `INSERT INTO session_pull_request VALUES(?,?,?,?,?,?)`, "fake", remoteSessionID, "github.com", "team/repo", 42, string(payload)); err != nil {
+	if _, err := owner.stateDB.SQL().ExecContext(t.Context(), `INSERT INTO session_pull_request VALUES(?,?,?,?,?)`, remoteSessionID, "github.com", "team/repo", 42, string(payload)); err != nil {
 		t.Fatal(err)
 	}
 	return owner, hub, connectPROwner(t, owner, hub, "r-machine:fake", func(req platforms.PullRequestRequest) bool {

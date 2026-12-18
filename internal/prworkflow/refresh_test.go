@@ -55,7 +55,7 @@ func TestRefreshRetainsFeedbackUntilSessionReady(t *testing.T) {
 	if len(x.sent) != 0 || x.only(t).Pending == "" {
 		t.Fatal("refresh lost feedback for busy session")
 	}
-	links, err := x.m.links(t.Context(), other.Platform, other.SessionID)
+	links, err := x.m.links(t.Context(), other.SessionID)
 	if err != nil || len(links) != 1 || links[0].Pending != "" || len(links[0].Snapshot.Remarks) != 0 {
 		t.Fatal("refresh processed another session", links, err)
 	}
@@ -216,7 +216,7 @@ func TestWatchHostPauseAndRecovery(t *testing.T) {
 	if x.f.reads != reads+1 {
 		t.Fatal("same host was read again after a rate limit")
 	}
-	links, err := x.m.links(t.Context(), "", "")
+	links, err := x.m.links(t.Context(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func TestSharedStatusReadKeepsEachFeedbackWatermark(t *testing.T) {
 	if len(x.sent) != 0 || x.f.feedbackReads != 1 {
 		t.Fatal("shared status read replaced another watch's feedback baseline", x.sent)
 	}
-	links, err := x.m.links(t.Context(), "", "")
+	links, err := x.m.links(t.Context(), "")
 	if err != nil || len(links) != 2 || links[1].Snapshot.Remarks["other"] != "newer baseline" {
 		t.Fatal("feedback baseline was not preserved", links, err)
 	}

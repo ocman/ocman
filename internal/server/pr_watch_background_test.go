@@ -6,17 +6,18 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/db"
+	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/prworkflow"
 )
 
 func seedPRWatch(t *testing.T, s *Server, platform, id string, watching bool) {
 	t.Helper()
-	payload, err := json.Marshal(prworkflow.Link{Platform: platform, SessionID: id, Watching: watching})
+	payload, err := json.Marshal(prworkflow.Link{Platform: platform, SessionID: id, Watching: watching, Number: 42, Remote: forge.Remote{Host: "github.com", Repo: "team/repo"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.stateDB.SQL().ExecContext(t.Context(), `INSERT OR REPLACE INTO session_pull_request VALUES(?,?,?,?,?,?)`, platform, id, "github.com", "team/repo", 42, string(payload))
+	_, err = s.stateDB.SQL().ExecContext(t.Context(), `INSERT OR REPLACE INTO session_pull_request VALUES(?,?,?,?,?)`, id, "github.com", "team/repo", 42, string(payload))
 	if err != nil {
 		t.Fatal(err)
 	}

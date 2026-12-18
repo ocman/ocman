@@ -9,7 +9,7 @@ func TestChangesPublishAfterPersistence(t *testing.T) {
 		if platform != "r-box:opencode" || id != "s1" {
 			t.Fatalf("wrong identity: %s/%s", platform, id)
 		}
-		links, err := x.m.links(t.Context(), platform, id)
+		links, err := x.m.links(t.Context(), id)
 		if err != nil {
 			t.Fatal(err)
 		}

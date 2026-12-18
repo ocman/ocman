@@ -31,8 +31,9 @@ func TestPRConversationAndExecutionFollowActiveBinding(t *testing.T) {
 	if got, err := srv.prExecution(t.Context(), prworkflow.Target{Platform: "test", SessionID: root}); err != nil || got != binding {
 		t.Fatalf("execution = %q %v", got, err)
 	}
-	if _, err := srv.prExecution(t.Context(), prworkflow.Target{Platform: "old", SessionID: root}); err == nil {
-		t.Fatal("a link not yet rekeyed resolved an execution")
+	// A link written through the earlier platform names the same execution.
+	if got, err := srv.prExecution(t.Context(), prworkflow.Target{Platform: "old", SessionID: root}); err != nil || got != binding {
+		t.Fatalf("execution through the earlier platform = %q %v", got, err)
 	}
 	if got, err := srv.prExecution(t.Context(), prworkflow.Target{Platform: "test", SessionID: plain}); err != nil || got != "" {
 		t.Fatalf("unswitched execution = %q %v", got, err)

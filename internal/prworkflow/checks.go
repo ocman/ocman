@@ -20,7 +20,7 @@ func (m *Module) checks(w http.ResponseWriter, r *http.Request) {
 	t, remote := remoteSidebarTarget(r)
 	if !remote {
 		var ok bool
-		t, ok = m.d.Target(w, r, r.PathValue("id"))
+		t, ok = m.target(w, r, r.PathValue("id"))
 		if !ok || m.forward(w, r, t, "checks") {
 			return
 		}
@@ -43,7 +43,7 @@ func (m *Module) checks(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		m.mu.Lock()
-		links, err = m.readLinks(r.Context(), t.Platform, t.SessionID)
+		links, err = m.targetLinks(r.Context(), t, false)
 		m.mu.Unlock()
 		if err != nil {
 			http.Error(w, "Could not load linked PRs", http.StatusInternalServerError)

@@ -66,7 +66,7 @@ func TestPRWatchDeliversSavedKindNoticeToRecordedConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.stateDB.SQL().ExecContext(t.Context(), `INSERT INTO session_pull_request VALUES(?,?,?,?,?,?)`, "test", id, "forge.example", "team/repo", 42, string(payload)); err != nil {
+	if _, err := s.stateDB.SQL().ExecContext(t.Context(), `INSERT INTO session_pull_request VALUES(?,?,?,?,?)`, id, "forge.example", "team/repo", 42, string(payload)); err != nil {
 		t.Fatal(err)
 	}
 	synctest.Test(t, func(t *testing.T) {

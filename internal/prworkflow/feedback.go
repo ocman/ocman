@@ -11,7 +11,7 @@ import (
 
 // feedback prepares a draft. It never sends a message or posts to the forge.
 func (m *Module) feedback(w http.ResponseWriter, r *http.Request) {
-	t, ok := m.d.Target(w, r, r.PathValue("id"))
+	t, ok := m.target(w, r, r.PathValue("id"))
 	if !ok {
 		return
 	}
@@ -27,7 +27,7 @@ func (m *Module) feedback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.mu.Lock()
-	links, err := m.readLinks(r.Context(), t.Platform, t.SessionID)
+	links, err := m.targetLinks(r.Context(), t, false)
 	m.mu.Unlock()
 	if err != nil {
 		http.Error(w, "Could not load linked PRs", http.StatusInternalServerError)

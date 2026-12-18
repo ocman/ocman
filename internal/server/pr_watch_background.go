@@ -8,7 +8,6 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/prworkflow"
 	"github.com/ocman/ocman/internal/state"
 )
 
@@ -18,7 +17,7 @@ func (s *Server) overlayPRWatchTasks(ctx context.Context, sessions []db.Session)
 	if len(sessions) == 0 {
 		return nil
 	}
-	counts, err := prworkflow.BackgroundCounts(ctx, s.stateDB)
+	counts, err := s.prWorkflowModule().BackgroundCounts(ctx)
 	if err != nil {
 		return err
 	}

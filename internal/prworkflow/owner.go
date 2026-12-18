@@ -78,7 +78,7 @@ func (m *Module) forward(w http.ResponseWriter, r *http.Request, t Target, opera
 		// watches on the owner and only falls back to the hub for metadata.
 		query.Set("snapshot", "true")
 	}
-	response, err := owner.PullRequestOperation(r.Context(), platforms.PullRequestRequest{Operation: operation, SessionID: t.ownerSession(), Query: query, Body: body})
+	response, err := owner.PullRequestOperation(r.Context(), platforms.PullRequestRequest{Operation: operation, SessionID: t.ownerSession(), Conversation: t.ownerConversation(), Query: query, Body: body})
 	if err != nil {
 		http.Error(w, "PR workflow owner unavailable", http.StatusServiceUnavailable)
 		return true
@@ -125,7 +125,7 @@ func (m *Module) forward(w http.ResponseWriter, r *http.Request, t Target, opera
 // reset a watch or overwrite changes made directly on the owner.
 // Caller holds m.mu; no forge reads or message delivery happen on the hub.
 func (m *Module) migrate(ctx context.Context, t Target, owner platforms.PullRequestWorkflow) error {
-	links, err := m.links(ctx, t.Platform, t.SessionID)
+	links, err := m.links(ctx, t.SessionID)
 	if err != nil {
 		return err
 	}
@@ -134,12 +134,11 @@ func (m *Module) migrate(ctx context.Context, t Target, owner platforms.PullRequ
 		if err != nil {
 			return err
 		}
-		response, err := owner.PullRequestOperation(ctx, platforms.PullRequestRequest{Operation: "import", SessionID: t.ownerSession(), Body: body})
+		response, err := owner.PullRequestOperation(ctx, platforms.PullRequestRequest{Operation: "import", SessionID: t.ownerSession(), Conversation: t.ownerConversation(), Body: body})
 		if err = responseError(response, err); err != nil {
 			return err
 		}
-		// A row moved by a switch is imported again under its new key; the
-		// owner's receipt keeps that idempotent.
+		// The owner's receipt keeps a retried import idempotent.
 		if err := m.remove(ctx, l); err != nil && !errors.Is(err, errLinkGone) {
 			return err
 		}
@@ -150,6 +149,7 @@ func (m *Module) migrate(ctx context.Context, t Target, owner platforms.PullRequ
 // Operation serves authenticated owner-local RPCs through the same validation
 // and feature handlers as REST and MCP. There is no caller-selected URL/method.
 func (m *Module) Operation(ctx context.Context, platform string, req platforms.PullRequestRequest) platforms.PullRequestResponse {
+	ctx = withOwnerCall(ctx, req.Conversation)
 	w := httptest.NewRecorder()
 	method := http.MethodGet
 	if req.Operation == "change" || req.Operation == "feedback" {
@@ -170,7 +170,7 @@ func (m *Module) Operation(ctx context.Context, platform string, req platforms.P
 	case "linked-sessions":
 		m.linkedSessionsOperation(w, r, platform)
 	case "counts":
-		counts, err := BackgroundCounts(ctx, m.d.DB)
+		counts, err := m.BackgroundCounts(ctx)
 		if err != nil {
 			http.Error(w, "Could not read PR watches", http.StatusInternalServerError)
 			break
@@ -190,8 +190,13 @@ func (m *Module) Operation(ctx context.Context, platform string, req platforms.P
 		m.checks(w, r)
 	case "feedback":
 		m.feedback(w, r)
+	case "route":
+		// Resolving the target records the route.
+		if _, ok := m.target(w, r, req.SessionID); ok {
+			w.WriteHeader(http.StatusNoContent)
+		}
 	case "created", "import":
-		t, ok := m.d.Target(w, r, req.SessionID)
+		t, ok := m.target(w, r, req.SessionID)
 		if !ok {
 			break
 		}
@@ -258,7 +263,7 @@ func (m *Module) saveImport(ctx context.Context, p persisted, original []byte) e
 		return err
 	}
 	if inserted > 0 {
-		_, err = tx.ExecContext(ctx, `INSERT INTO session_pull_request VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING`, p.Platform, p.SessionID, p.Remote.Host, p.Remote.Repo, p.Number, string(encoded))
+		_, err = tx.ExecContext(ctx, `INSERT INTO session_pull_request VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING`, p.SessionID, p.Remote.Host, p.Remote.Repo, p.Number, string(encoded))
 		if err != nil {
 			return err
 		}

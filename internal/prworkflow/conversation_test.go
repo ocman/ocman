@@ -36,6 +36,8 @@ func TestLocalSnapshotReadUsesActiveConversation(t *testing.T) {
 	x.request(t, "pull-requests?sidebar=1&snapshot=true&platform=opencode", "", http.StatusInternalServerError)
 }
 
+// A legacy hub watch moves to the owner under its conversation, and the owner
+// records the active execution that receives its notices.
 func TestLegacyWatchImportUsesActiveExecution(t *testing.T) {
 	hub := newFixture(t)
 	hub.link(t)
@@ -54,16 +56,19 @@ func TestLegacyWatchImportUsesActiveExecution(t *testing.T) {
 		return "exec1", nil
 	}
 	hub.m.sweep(t.Context())
-	links, err := owner.m.links(t.Context(), "opencode", "exec1")
+	links, err := owner.m.links(t.Context(), "s1")
 	if err != nil || len(links) != 1 || !links[0].Watching {
 		t.Fatalf("owner links=%+v err=%v", links, err)
 	}
-	if left, _ := hub.m.links(t.Context(), "r-box:opencode", "s1"); len(left) != 0 {
+	if platform, execution, ok := owner.m.route(t.Context(), "s1"); !ok || platform != "opencode" || execution != "exec1" {
+		t.Fatalf("owner route = %s/%s %v", platform, execution, ok)
+	}
+	if left, _ := hub.m.links(t.Context(), "s1"); len(left) != 0 {
 		t.Fatalf("acknowledged import stayed on the hub: %+v", left)
 	}
 }
 
-func TestNoticeRekeyedBeforeAcknowledgementIsNotRepeated(t *testing.T) {
+func TestNoticeRewrittenBeforeAcknowledgementIsNotRepeated(t *testing.T) {
 	x := ownerFixture(t)
 	x.link(t)
 	l := ownerLink(t, x)
@@ -74,8 +79,9 @@ func TestNoticeRekeyedBeforeAcknowledgementIsNotRepeated(t *testing.T) {
 	x.m.d.Enqueue = func(ctx context.Context, _ string, req platforms.SendMessageRequest) error {
 		x.sent = append(x.sent, req.Message)
 		if len(x.sent) == 1 {
-			// A platform switch moves the row between delivery and acknowledgement.
-			moved, err := x.m.links(ctx, "opencode", "s1")
+			// The row is rewritten, notice included, between delivery and
+			// acknowledgement.
+			moved, err := x.m.links(ctx, "s1")
 			if err != nil || len(moved) != 1 {
 				t.Fatal(moved, err)
 			}
@@ -94,9 +100,9 @@ func TestNoticeRekeyedBeforeAcknowledgementIsNotRepeated(t *testing.T) {
 	if len(x.sent) != 1 {
 		t.Fatalf("notice delivered %d times", len(x.sent))
 	}
-	links, err := x.m.links(t.Context(), "claude", "s1")
+	links, err := x.m.links(t.Context(), "s1")
 	if err != nil || len(links) != 1 || links[0].Pending != "" {
-		t.Fatalf("rekeyed notice not acknowledged: %+v %v", links, err)
+		t.Fatalf("rewritten notice not acknowledged: %+v %v", links, err)
 	}
 	var receipts int
 	if err := x.m.d.DB.SQL().QueryRow(`SELECT COUNT(*) FROM pr_workflow_import WHERE receipt LIKE 'notice:%'`).Scan(&receipts); err != nil || receipts != 0 {
@@ -112,11 +118,11 @@ func TestNoticeRekeyedBeforeAcknowledgementIsNotRepeated(t *testing.T) {
 	}
 }
 
-func TestUnlinkRejectsALinkMovedBeforeDeletion(t *testing.T) {
+func TestUnlinkRejectsALinkRemovedBeforeDeletion(t *testing.T) {
 	x := ownerFixture(t)
 	x.link(t)
-	// The row moves to the conversation's new key between the read and the
-	// deletion, so the deletion under the old key removes nothing.
+	// The row is removed by a concurrent request between the read and the
+	// deletion, so the deletion removes nothing.
 	if _, err := x.m.d.DB.SQL().Exec(`CREATE TRIGGER moved BEFORE DELETE ON session_pull_request BEGIN SELECT RAISE(IGNORE); END`); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +146,7 @@ func TestStaleNoticeReceiptDoesNotSuppressALaterIdenticalNotice(t *testing.T) {
 	x.m.d.Enqueue = func(ctx context.Context, _ string, req platforms.SendMessageRequest) error {
 		x.sent = append(x.sent, req.Message)
 		if len(x.sent) == 1 {
-			moved, err := x.m.links(ctx, "opencode", "s1")
+			moved, err := x.m.links(ctx, "s1")
 			if err != nil || len(moved) != 1 {
 				t.Fatal(moved, err)
 			}
@@ -148,8 +154,8 @@ func TestStaleNoticeReceiptDoesNotSuppressALaterIdenticalNotice(t *testing.T) {
 				t.Fatal(err)
 			}
 			moved[0].Platform = "claude"
-			// The switch copies the row, then the watch is stopped before
-			// the moved notice is acknowledged.
+			// The row is rewritten and its notice dropped before the
+			// delivery is acknowledged.
 			moved[0].Pending = ""
 			if err := x.m.put(ctx, moved[0]); err != nil {
 				t.Fatal(err)
@@ -158,7 +164,7 @@ func TestStaleNoticeReceiptDoesNotSuppressALaterIdenticalNotice(t *testing.T) {
 		return nil
 	}
 	x.m.sweep(t.Context())
-	links, err := x.m.links(t.Context(), "claude", "s1")
+	links, err := x.m.links(t.Context(), "s1")
 	if err != nil || len(links) != 1 {
 		t.Fatal(links, err)
 	}

@@ -202,7 +202,7 @@ func TestBackgroundReadMatchesSidebarCounts(t *testing.T) {
 					count++
 				}
 			}
-			counts, err := BackgroundCounts(t.Context(), x.m.d.DB)
+			counts, err := x.m.BackgroundCounts(t.Context())
 			if err != nil || count != tc.want || count != counts[state.Key{Platform: l.Platform, SessionID: l.SessionID}] {
 				t.Fatalf("composer=%d sidebar=%v want=%d err=%v", count, counts, tc.want, err)
 			}

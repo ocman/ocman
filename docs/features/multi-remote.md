@@ -162,6 +162,10 @@ list with its host badge.
   Older hub-stored links transfer automatically when the owner is reachable;
   failed transfers retain the original state and never poll on the wrong host.
   Upgrade both instances to use owner-routed watches.
+  Links are keyed by the conversation, so switching a remote conversation to
+  another platform keeps them. The hub tells the owner the new execution after
+  the switch; an owner unreachable at that moment learns it with the next PR
+  request, and until then delivers to the previous execution.
   Owner-side watch changes, including automatic stops, reach the hub through
   `StreamSessionChanges` and then browser SSE. The connection supervisor owns
   and joins the stream, retries transient stream failures and reconciles known

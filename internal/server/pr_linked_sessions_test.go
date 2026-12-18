@@ -122,11 +122,11 @@ func TestPRLinkedSessionsOwnerScopeAndOrder(t *testing.T) {
 	s, reg := newSessionsTestServer(t)
 	for _, platform := range []string{"z-local", "a-local", "r-box:fake"} {
 		reg.Register(&fakePlatform{PlatformID: platform})
-		seedPRWatch(t, s, platform, "s2", false)
-		seedPRWatch(t, s, platform, "s1", false)
+		seedPRWatch(t, s, platform, platform+"-s2", false)
+		seedPRWatch(t, s, platform, platform+"-s1", false)
 	}
 	got, err := s.prLinkedSessions(t.Context(), "local", "github.com", "team/repo")
-	want := []projectforge.SessionRef{{Platform: "a-local", SessionID: "s1"}, {Platform: "a-local", SessionID: "s2"}, {Platform: "z-local", SessionID: "s1"}, {Platform: "z-local", SessionID: "s2"}}
+	want := []projectforge.SessionRef{{Platform: "a-local", SessionID: "a-local-s1"}, {Platform: "a-local", SessionID: "a-local-s2"}, {Platform: "z-local", SessionID: "z-local-s1"}, {Platform: "z-local", SessionID: "z-local-s2"}}
 	if err != nil || !reflect.DeepEqual(got[42], want) {
 		t.Fatalf("links=%+v err=%v", got, err)
 	}

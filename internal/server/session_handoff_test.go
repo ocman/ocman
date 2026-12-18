@@ -408,48 +408,36 @@ func TestSendToRetiredExecutionIsRefused(t *testing.T) {
 	}
 }
 
-// PR links belong to the conversation: a switch moves every execution's link to
-// the public ID on the active platform, and watches resolve to the active
-// execution for readiness and delivery.
+// PR links belong to the conversation: a link made before a switch stays under
+// the conversation's Ocman ID, and is shown, counted and delivered on the
+// platform the conversation is active on now.
 func TestPRLinksFollowTheConversation(t *testing.T) {
 	s, reg := newSessionsTestServer(t)
 	root, binding := "ocm_00000000-0000-4000-8000-000000000001", "ocm_00000000-0000-4000-8000-000000000002"
 	reg.Register(&fakePlatform{PlatformID: "old", SessionList: []db.Session{{ID: root}}})
 	reg.Register(&fakePlatform{PlatformID: "test", SessionList: []db.Session{{ID: binding}}})
+	payload := fmt.Sprintf(`{"platform":"old","sessionId":%q,"directory":"/repo","remoteId":"local","remote":{"host":"forge","repo":"o/r"},"number":7,"watching":true}`, root)
+	if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_pull_request VALUES(?,'forge','o/r',7,?)`, root, payload); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'old',0,1),(?,1,?,'test',0,NULL)`, root, root, root, binding); err != nil {
 		t.Fatal(err)
 	}
-	link := func(platform, id string, watching bool) {
-		t.Helper()
-		payload := fmt.Sprintf(`{"platform":%q,"sessionId":%q,"directory":"/repo","remoteId":"local","remote":{"host":"forge","repo":"o/r"},"number":7,"watching":%t}`, platform, id, watching)
-		if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_pull_request VALUES(?,?,'forge','o/r',7,?)`, platform, id, payload); err != nil {
-			t.Fatal(err)
+	var key, stored string
+	if err := s.stateDB.SQL().QueryRow(`SELECT session_id, payload FROM session_pull_request`).Scan(&key, &stored); err != nil || key != root || stored != payload {
+		t.Fatalf("link changed: %s %s %v", key, stored, err)
+	}
+	counts, err := s.prWorkflowModule().BackgroundCounts(t.Context())
+	if err != nil || len(counts) != 1 || counts[state.Key{Platform: "test", SessionID: root}] != 1 {
+		t.Fatalf("watch counts = %v %v", counts, err)
+	}
+	for platform, want := range map[string]int{"test": 1, "old": 0} {
+		links, err := s.prWorkflowModule().LinkedSessions(t.Context(), platform, "forge", "o/r")
+		if err != nil || len(links) != want || (want == 1 && (links[0].SessionID != root || links[0].Platform != "test")) {
+			t.Fatalf("linked sessions on %s = %+v %v", platform, links, err)
 		}
 	}
-	// Created before the switch on the original execution, and on the new one.
-	link("old", root, true)
-	link("test", binding, false)
-	if err := s.prWorkflowModule().Rebind(t.Context(), root, "test", []string{root, binding}); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := s.stateDB.SQL().Query(`SELECT platform, session_id, json_extract(payload,'$.platform'), json_extract(payload,'$.sessionId'), json_extract(payload,'$.watching') FROM session_pull_request`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for rows.Next() {
-		var platform, id, payloadPlatform, payloadID string
-		var watching bool
-		if err := rows.Scan(&platform, &id, &payloadPlatform, &payloadID, &watching); err != nil {
-			t.Fatal(err)
-		}
-		got = append(got, fmt.Sprint(platform, id, payloadPlatform, payloadID, watching))
-	}
-	rows.Close()
-	if want := fmt.Sprint("test", root, "test", root, true); len(got) != 1 || got[0] != want {
-		t.Fatalf("links = %q, want [%s]", got, want)
-	}
-	route, err := s.prWatchRoute(t.Context(), "test", root)
+	route, err := s.prWatchRoute(t.Context(), "old", root)
 	if err != nil || route != "test" {
 		t.Fatalf("watch route %q %v", route, err)
 	}

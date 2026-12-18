@@ -12,7 +12,7 @@ func TestWatchBackgroundCountsFollowDurableLifecycle(t *testing.T) {
 	key := state.Key{Platform: "r-box:opencode", SessionID: "s1"}
 	check := func(want int) {
 		t.Helper()
-		counts, err := BackgroundCounts(t.Context(), x.m.d.DB)
+		counts, err := x.m.BackgroundCounts(t.Context())
 		if err != nil || counts[key] != want {
 			t.Fatalf("counts=%v err=%v want=%d", counts, err, want)
 		}
@@ -56,7 +56,7 @@ func TestWatchBackgroundCountsStopAndUnlink(t *testing.T) {
 				status = 204
 			}
 			x.request(t, "pull-requests", `{"action":"`+action+`","host":"github.com","repo":"team/repo","number":42}`, status)
-			counts, err := BackgroundCounts(t.Context(), x.m.d.DB)
+			counts, err := x.m.BackgroundCounts(t.Context())
 			if err != nil || len(counts) != 0 {
 				t.Fatalf("counts=%v err=%v", counts, err)
 			}
@@ -65,7 +65,7 @@ func TestWatchBackgroundCountsStopAndUnlink(t *testing.T) {
 }
 
 func TestWatchBackgroundCountsUnavailableStorage(t *testing.T) {
-	counts, err := BackgroundCounts(t.Context(), nil)
+	counts, err := New(Deps{}).BackgroundCounts(t.Context())
 	if err != nil || len(counts) != 0 {
 		t.Fatal(counts, err)
 	}
@@ -73,7 +73,7 @@ func TestWatchBackgroundCountsUnavailableStorage(t *testing.T) {
 	if err := x.m.d.DB.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := BackgroundCounts(t.Context(), x.m.d.DB); err == nil {
+	if _, err := x.m.BackgroundCounts(t.Context()); err == nil {
 		t.Fatal("closed storage accepted")
 	}
 }
