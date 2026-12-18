@@ -8,7 +8,9 @@ import { Line } from 'react-chartjs-2';
 import { InlineAlert } from '../../components/InlineAlert';
 import { LINE_INTERACTION, CHART_COLORS, TIME_X } from '../../lib/chartConfig';
 import { formatNumber } from '../../lib/format';
-import { useMetrics } from '../../lib/queries';
+import { useActivity, useMetrics } from '../../lib/queries';
+import { sessionStarts } from './sessionStarts';
+import { SessionStartsChart, SessionsStat } from './SessionStartsChart';
 import { AnalyticsFilters } from './AnalyticsFilters';
 
 import { ChartCard, ChartSkeleton, MetricCardsSkeleton } from './shared';
@@ -26,6 +28,10 @@ export function OverviewTab() {
   const closed = useMetrics({ ...v.query, from: start, to: end }, { enabled: needLookback });
   const q = useMetrics({ ...v.query, group: 'model' });
   const previous = useMetrics({ ...v.query, ...v.previous, group: 'model' }, { enabled: !!v.previous });
+  // Same cache entry as Session trends; one retained year of daily counts.
+  const activity = useActivity({ days: 365, dir: v.query.dir });
+  const started = sessionStarts(activity.data, v.range, v.days);
+  const startedBefore = v.previous ? sessionStarts(activity.data, v.previous, v.days) : undefined;
   const m = q.data;
   const prior = v.previous ? previous.data : undefined;
   const selected = Math.max(0, metrics.indexOf(v.params.get('metric') ?? ''));
@@ -103,6 +109,7 @@ export function OverviewTab() {
                 </Button>
               );
             })}
+            <SessionsStat started={started} before={startedBefore} compare={!!prior} />
           </div>
           {m.summary.requests === 0 && <p>No requests in this selection.</p>}
           <ChartCard title={`Daily ${metrics[selected].toLowerCase()}${selected === 3 ? ' (seconds)' : ''}`}
@@ -171,6 +178,7 @@ export function OverviewTab() {
               }}
             />
           </ChartCard>
+          <SessionStartsChart query={activity} started={started} />
           {needLookback && closed.error && (
             <InlineAlert
               compact

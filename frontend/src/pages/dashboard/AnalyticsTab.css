@@ -10,9 +10,10 @@
 .analytics-view .analytics-filters, .analytics-view .an-actions { margin: 0; }
 .analytics-view .an-actions .oc-field, .analytics-view .analytics-filters > .oc-field { width: auto; max-width: 100%; }
 .analytics-view .an-actions .oc-field--search { flex: 1; min-width: min(220px, 100%); }
-.an-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; font-variant-numeric: tabular-nums; }
+.an-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; font-variant-numeric: tabular-nums; }
 .analytics-view .an-kpis .oc-button { height: auto; padding: 12px; display: grid; justify-content: start; text-align: left; gap: 4px; background: var(--bg-card); color: var(--text-dim); white-space: normal; overflow-wrap: anywhere; }
 .an-kpis strong { font-size: 20px; color: var(--text); }
+.an-kpis .an-kpi { padding: 12px; display: grid; align-content: start; gap: 4px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-dim); font-size: 13px; overflow-wrap: anywhere; }
 .analytics-view .oc-button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .an-rank { display: flex; gap: 16px; padding: 9px; border-bottom: 1px solid var(--border); align-items: center; color: var(--text); text-decoration: none; }
 .an-rank span:first-child { flex: 1; overflow-wrap: anywhere; color: var(--accent); }

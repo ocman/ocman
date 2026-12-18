@@ -379,6 +379,50 @@ describe('analytics sections', () => {
     expect(document.querySelector('.oc-spinner')).not.toBeInTheDocument();
   });
 
+  it('shows sessions started in the selected range on the overview', () => {
+    useActivity.mockReturnValue(
+      query([
+        { date: '2026-08-30', messages: 0, userMessages: 0, sessions: 1 },
+        { date: '2026-08-31', messages: 0, userMessages: 0, sessions: 3 },
+        { date: '2026-09-01', messages: 0, userMessages: 0, sessions: 2 },
+        { date: '2026-09-02', messages: 0, userMessages: 0, sessions: 4 },
+      ]),
+    );
+    renderTab(<OverviewTab />, '/analytics/overview?from=2026-09-01&to=2026-09-02');
+
+    expect(useActivity).toHaveBeenCalledWith({ days: 365, dir: '/repo' });
+    const stat = screen.getByText('Sessions', { selector: '.an-kpi span' }).parentElement!;
+    expect(within(stat).getByText('6')).toBeInTheDocument();
+    expect(within(stat).getByText('+50.0%')).toBeInTheDocument();
+    expect(screen.getByText('Sessions started per day')).toBeInTheDocument();
+    const chart = JSON.parse(screen.getByTestId('bar-chart').dataset.chart!);
+    expect(chart.labels).toEqual(['2026-09-01', '2026-09-02']);
+    expect(chart.datasets[0].data).toEqual([2, 4]);
+  });
+
+  it('does not compare sessions with a period outside retained history', () => {
+    renderTab(<OverviewTab />, '/analytics/overview?from=2026-09-01&to=2026-09-01');
+    const stat = screen.getByText('Sessions', { selector: '.an-kpi span' }).parentElement!;
+    expect(within(stat).getByText('1')).toBeInTheDocument();
+    expect(within(stat).getByText('—')).toBeInTheDocument();
+  });
+
+  it('loads and fails session counts without hiding request metrics', () => {
+    useActivity.mockReturnValue({ data: undefined, isLoading: true, error: null });
+    const { unmount } = renderTab(<OverviewTab />);
+    expect(screen.getByRole('status', { name: 'Loading sessions started' })).toBeInTheDocument();
+    unmount();
+
+    const refetch = vi.fn();
+    useActivity.mockReturnValue({ data: undefined, isLoading: false, isFetching: false, error: new Error('nope'), refetch });
+    renderTab(<OverviewTab />);
+    expect(screen.getByText('Effective cost')).toBeInTheDocument();
+    expect(screen.getByText('Session counts unavailable.')).toBeInTheDocument();
+    expect(screen.queryByText('Sessions started per day')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
   it('keeps separate overview loaders in their eventual slots', () => {
     useAnalyticsOverview.mockReturnValue({ data: undefined, isLoading: true, error: null });
     useMetrics.mockReturnValue({ data: undefined, isLoading: true, error: null });
