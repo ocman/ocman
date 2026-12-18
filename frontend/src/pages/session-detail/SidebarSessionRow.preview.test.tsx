@@ -162,8 +162,10 @@ it.each([false, true])('shows session details before loading linked PRs (unsent 
   for (const [index, status] of ['Merged', 'Open', 'Draft', 'Closed'].entries()) {
     expect(within(items[index]).getByRole('img', { name: `PR status: ${status}, Last known` })).toHaveTextContent('?');
   }
-  expect(card.getByText('+1 more in the session')).toBeVisible();
-  expect(prWorkflowApi.metadata).toHaveBeenCalledExactlyOnceWith('preview', 'r-box:opencode', expect.any(AbortSignal), 4, true);
+  expect(items).toHaveLength(statuses.length);
+  expect(card.getByText('#46 PR title 46')).toBeVisible();
+  expect(card.queryByText(/more in the session/)).toBeNull();
+  expect(prWorkflowApi.metadata).toHaveBeenCalledExactlyOnceWith('preview', 'r-box:opencode', expect.any(AbortSignal), undefined, true);
   expect(card.queryByText('Loading pull requests…')).toBeNull();
 });
 
@@ -316,7 +318,7 @@ it.each(['open', 'merged'] as const)('shows the saved %s link before the preview
   expect(link).toHaveAttribute('target', '_blank');
   expect(card.queryByRole('img', { name: /PR status:/ })).toBeNull();
   expect(card.getByText('Linked pull requests (last known)')).toBeVisible();
-  expect(prWorkflowApi.metadata).toHaveBeenCalledExactlyOnceWith('preview', 'r-box:opencode', expect.any(AbortSignal), 4, true);
+  expect(prWorkflowApi.metadata).toHaveBeenCalledExactlyOnceWith('preview', 'r-box:opencode', expect.any(AbortSignal), undefined, true);
 
   act(() => link.focus());
   expect(link).toHaveFocus();

@@ -69,8 +69,12 @@
 }
 
 .session-preview-prs ul {
+  /* Show up to ten single-line rows, then scroll the rest. */
+  max-height: calc(10 * 1.3em);
   margin: 2px 0 0;
   padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   list-style: none;
 }
 

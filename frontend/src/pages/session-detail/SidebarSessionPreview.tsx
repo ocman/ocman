@@ -66,7 +66,6 @@ function PreviewModel({ platform, model }: { platform: string; model?: string })
   </>;
 }
 
-const MAX_PREVIEW_PRS = 4;
 const PR_SNAPSHOT_RETRY_MS = 5_000;
 const prKey = ({ remote, number }: PRLink) => `${remote.host}/${remote.repo}#${number}`;
 
@@ -100,13 +99,12 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
   });
   const links = saved.data?.pullRequests ?? [];
   const snapshotStatus = saved.isSuccess ? saved.data.snapshotStatus : undefined;
-  const visible = links.slice(0, MAX_PREVIEW_PRS);
-  const shared = useLinkedPRState(visible.map(link => ({ ...link, sessionId: id, platform })));
+  const shared = useLinkedPRState(links.map(link => ({ ...link, sessionId: id, platform })));
   const metadata = useQuery({
-    queryKey: ['sidebar-session-preview-pr-metadata', platform, id, visible.map(prKey)],
+    queryKey: ['sidebar-session-preview-pr-metadata', platform, id, links.map(prKey)],
     queryFn: async ({ signal }) => {
       const publish = beginLinkedPRRead(queryClient);
-      const result = await prWorkflowApi.metadata(id, platform, signal, MAX_PREVIEW_PRS, true);
+      const result = await prWorkflowApi.metadata(id, platform, signal, undefined, true);
       if (!signal.aborted && !result.snapshotStatus) publish(result.pullRequests);
       // Metadata can discover a reconnect even when saved membership is still
       // fresh in the browser cache. Re-read membership; it alone drives retries.
@@ -115,7 +113,7 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
       }
       return result;
     },
-    enabled: saved.isSuccess && visible.length > 0,
+    enabled: saved.isSuccess && links.length > 0,
     staleTime: 0,
     refetchOnMount: 'always',
     retry: false,
@@ -125,7 +123,7 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
   // React Query retains the previous head during revalidation.
   const verified = metadata.isSuccess && metadata.isFetchedAfterMount && metadata.fetchStatus === 'idle' && !metadata.data.snapshotStatus;
   const confirmed = new Set(verified ? metadata.data.pullRequests.filter(link => !link.metadataUnavailable).map(prKey) : []);
-  const lastKnown = visible.some(link => !confirmed.has(prKey(link)));
+  const lastKnown = links.some(link => !confirmed.has(prKey(link)));
   const outdated = saved.isError || metadata.isError || (verified && lastKnown);
 
   return <div className="session-preview-prs">
@@ -134,12 +132,11 @@ function PreviewPullRequests({ id, platform }: Pick<Session, 'id' | 'platform'>)
     {snapshotStatus && <div role="status">{prSnapshotMessage[snapshotStatus]}</div>}
     {outdated && <div>{links.length ? 'Pull request status may be outdated.' : 'Pull requests unavailable.'}</div>}
     {links.length > 0 && <ul>
-      {visible.map((savedLink, index) => {
+      {links.map((savedLink, index) => {
         const key = prKey(savedLink);
         const link = shared[index];
         return <PreviewPRRow key={key} link={link ?? savedLink} current={!!link && confirmed.has(key)} pending={!link && metadata.isFetching} />;
       })}
-      {links.length > MAX_PREVIEW_PRS && <li>+{links.length - MAX_PREVIEW_PRS} more in the session</li>}
     </ul>}
   </div>;
 }
