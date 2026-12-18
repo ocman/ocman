@@ -75,24 +75,25 @@ const prKey = ({ remote, number }: PRLink) => `${remote.host}/${remote.repo}#${n
 
 function PreviewPRTitle({ number, pr }: PRLink) {
   const title = `#${number} ${pr.title}`;
-  if (!/^https?:\/\//i.test(pr.url)) return <span className="session-preview-pr-title">{title}</span>;
+  if (!/^https?:\/\//i.test(pr.url)) return <span className="session-preview-pr-title" tabIndex={0}>{title}</span>;
   return <a className="session-preview-pr-title" href={pr.url} target="_blank" rel="noopener noreferrer">{title}</a>;
 }
 
 function PreviewPRRow({ link, current, pending }: { link: PRLink; current: boolean; pending: boolean }) {
   const ref = useRef<HTMLLIElement>(null);
+  const [focused, setFocused] = useState(false);
   // Rows scrolled out of the list keep their status but do not poll CI.
   const visible = useVisibleIn(ref, '.session-preview-prs ul');
   const merged = link.pr.status === 'merged';
   const checkResult = useLinkedPRChecks(link, !merged && current && visible);
   const checks = merged ? undefined : checkResult;
   const unverified = !current ? 'status' : checks?.error || checks?.rateLimited ? 'checks' : undefined;
-  return <li ref={ref} aria-busy={pending || undefined}>
+  return <li ref={ref} aria-busy={pending || undefined} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
     <PreviewPRTitle {...link} />
     {pending && <Skeleton className="session-preview-pr-skeleton" />}
     {!pending && <PRStatusBadge status={link.pr.status} ci={!unverified && checks?.loaded ? checks.state : undefined}
         checks={unverified ? undefined : checks?.checks} mergeable={current ? link.pr.mergeable : undefined}
-        unverified={unverified} describeChecks />}
+        unverified={unverified} describeChecks showLabel={focused} showCheckLabel={focused} />}
   </li>;
 }
 

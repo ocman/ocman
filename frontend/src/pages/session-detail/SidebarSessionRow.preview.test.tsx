@@ -282,6 +282,31 @@ it('shows only a merged icon in the popover without requesting PR checks', async
   expect(checks).not.toHaveBeenCalled();
 });
 
+it.each([
+  ['pending', 'Checks running', savedLink.pr.url],
+  ['failure', 'Some checks failed', ''],
+] as const)('reveals draft PR status on keyboard focus (%s)', async (state, description, url) => {
+  const user = userEvent.setup();
+  const link: PRLink = { ...savedLink, pr: { ...savedLink.pr, status: 'draft', url, headSha: `draft-${state}` } };
+  vi.spyOn(prWorkflowApi, 'checks').mockResolvedValue({ state, checks: [] });
+  vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: [link] });
+  vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [link] });
+
+  const row = renderRow();
+  act(() => row.focus());
+  const card = within(screen.getByTestId('sidebar-session-preview'));
+  const badge = await card.findByRole('img', { name: `PR status: Draft, ${description}` });
+  expect(badge.textContent).toBe('');
+
+  const title = card.getByText('#42 Ship the fix');
+  for (let i = 0; i < 5 && document.activeElement !== title; i++) await user.tab();
+  expect(title).toHaveFocus();
+  expect(card.getByText(description)).toBeVisible();
+  await user.keyboard('{Escape}');
+  expect(row).toHaveFocus();
+  expect(screen.queryByTestId('sidebar-session-preview')).not.toBeInTheDocument();
+});
+
 it('waits for the current PR head before loading checks and cancels on close', async () => {
   const saved = { ...savedLink, platform: 'opencode', sessionId: 'preview', pr: { ...savedLink.pr, headSha: 'old-head' } };
   const current = { ...saved, pr: { ...saved.pr, headSha: 'new-head' } };
