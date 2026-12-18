@@ -153,3 +153,69 @@ func TestRemoteConversationLinkSurvivesSwitches(t *testing.T) {
 		t.Fatalf("owner rows %d %v", rows, err)
 	}
 }
+
+// A link made after a remote conversation switched keeps reaching the
+// conversation when it switches back to its first platform, with no PR
+// request in between.
+func TestRemoteConversationLinkFollowsSwitchBack(t *testing.T) {
+	const root, a = "ocm_00000000-0000-4000-8000-000000000001", "ocm_00000000-0000-4000-8000-000000000002"
+	owner, hub := testServer(t), testServer(t)
+	for platform, id := range map[string]string{"fake": root, "fake2": a} {
+		owner.registry.Register(canonicalFake{&fakePlatform{PlatformID: platform, SessionFn: func(got string) (*platforms.SessionDetail, error) {
+			if got != id {
+				return nil, platforms.ErrNotFound
+			}
+			return &platforms.SessionDetail{Session: &db.Session{ID: got, Directory: "/repo"}}, nil
+		}}})
+	}
+	// Ready only for a session that exists on the platform named.
+	ready := func(ctx context.Context, to prworkflow.Target) bool {
+		p, ok := owner.registry.Get(platforms.ID(to.Platform))
+		if !ok {
+			return false
+		}
+		_, err := p.Session(ctx, to.SessionID, 1, 0)
+		return err == nil
+	}
+	var mu sync.Mutex
+	var sent []string
+	resolve := func(forge.Remote) (forge.Forge, bool) { return openPRForge{}, true }
+	owner.prWorkflowMod.set(prworkflow.New(prworkflow.Deps{DB: owner.stateDB, Target: owner.prTarget, Owner: owner.prOwner, ResolveForge: resolve, Ready: ready,
+		Enqueue: func(_ context.Context, platform string, req platforms.SendMessageRequest) error {
+			mu.Lock()
+			defer mu.Unlock()
+			sent = append(sent, platform+"/"+req.SessionID)
+			return nil
+		}}))
+	hub.prWorkflowMod.set(prworkflow.New(prworkflow.Deps{DB: hub.stateDB, Target: hub.prTarget, Owner: hub.prOwner, Remote: hub.remotePRWorkflow, ResolveForge: resolve}))
+	connectPROwner(t, owner, hub, "r-machine:fake", func(platforms.PullRequestRequest) bool { return true })
+	waitFor(t, func() bool { _, ok := hub.registry.Get("r-machine:fake2"); return ok })
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := hub.stateDB.SQL().Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'r-machine:fake',0,1),(?,1,?,'r-machine:fake2',1,NULL)`, root, root, root, a)
+	hub.prWorkflowModule().Switched(t.Context(), root, "r-machine:fake2", a)
+	w := moduletest.Do(moduletest.Mount(hub.prWorkflowModule()), http.MethodPost, "/api/session/"+root+"/pull-requests?platform=r-machine:fake2", `{"action":"link","number":42,"host":"github.com","repo":"team/repo"}`, "127.0.0.1:1")
+	if w.Code != http.StatusOK {
+		t.Fatalf("link: %d %s", w.Code, w.Body.String())
+	}
+	// Switching back reuses the conversation's first execution.
+	exec(`UPDATE session_segment SET end_count=2 WHERE root=? AND end_count IS NULL`, root)
+	exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count) VALUES(?,2,?,'r-machine:fake',2)`, root, root)
+	hub.prWorkflowModule().Switched(t.Context(), root, "r-machine:fake", root)
+	next := time.Now().Add(time.Hour).UnixMilli()
+	if _, err := owner.stateDB.SQL().Exec(`UPDATE session_pull_request SET payload=json_set(payload,'$.watching',json('true'),'$.NextAt',?,'$.Pending','PR #42 update: checks failed')`, next); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); owner.prWorkflowModule().Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	waitFor(t, func() bool { mu.Lock(); defer mu.Unlock(); return len(sent) == 1 })
+	if sent[0] != "fake/"+root {
+		t.Fatalf("notice after switching back reached %q", sent[0])
+	}
+}

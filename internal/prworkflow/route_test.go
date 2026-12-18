@@ -118,7 +118,16 @@ func TestOwnerKeysHubConversationAndRoutesNotices(t *testing.T) {
 	}
 	// Switching back to the first platform runs the conversation as itself:
 	// the hub names it without a separate conversation.
+	// The route is kept, pointing at the conversation itself, so a link made
+	// on another platform still reaches it here.
 	callOwner(t, x, platforms.PullRequestRequest{Operation: "list", SessionID: "conv"}, http.StatusOK)
+	callOwner(t, x, platforms.PullRequestRequest{Operation: "list", SessionID: "conv"}, http.StatusOK)
+	if platform, execution, ok := x.m.route(t.Context(), "conv"); !ok || platform != "opencode" || execution != "conv" {
+		t.Fatalf("route after switching back: %s/%s %v", platform, execution, ok)
+	}
+	if links, _ := x.m.links(t.Context(), "conv"); len(links) != 1 {
+		t.Fatalf("switching back dropped the conversation's link: %+v", links)
+	}
 	l = x.onlyFor(t, "conv")
 	l.Pending = "CI passed"
 	if err := x.m.put(t.Context(), l); err != nil {
