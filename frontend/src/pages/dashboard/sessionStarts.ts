@@ -5,11 +5,11 @@ export type SessionStarts = NonNullable<ReturnType<typeof sessionStarts>>;
 
 /**
  * Main sessions started per day inside `range` (every retained day without
- * one). Activity is zero-filled over a rolling year and counted in whole local
- * days from the server's cutoff day, which can be the first returned day or,
- * shifted by daylight saving, the second; the first day is always dropped. `covered` counts the selected days
- * with retained history; `complete` is true only when every selected day has
- * it, so totals for partly retained ranges are not compared or read as zero.
+ * one). Without `days`, activity is zero-filled over a calendar year whose
+ * cutoff falls inside the first returned day, so that day is dropped.
+ * `covered` counts the selected days with retained history; `complete` is true
+ * only when every selected day has it, so totals for partly retained ranges
+ * are not compared or read as zero.
  */
 export function sessionStarts(activity: ActivityDay[] | undefined, range: Range | undefined, days: number) {
   if (!activity) return undefined;

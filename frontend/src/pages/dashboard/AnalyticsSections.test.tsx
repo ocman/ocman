@@ -389,7 +389,7 @@ describe('analytics sections', () => {
     useActivity.mockReturnValue(retained);
     renderTab(<OverviewTab />, '/analytics/overview?from=2026-09-01&to=2026-09-02');
 
-    expect(useActivity).toHaveBeenCalledWith({ days: 365, dir: '/repo' });
+    expect(useActivity).toHaveBeenCalledWith({ dir: '/repo' });
     expect(within(sessionsStat()).getByText('6')).toBeInTheDocument();
     expect(within(sessionsStat()).getByText('+50.0%')).toBeInTheDocument();
     expect(screen.getByText('Sessions started per day')).toBeInTheDocument();
@@ -400,7 +400,7 @@ describe('analytics sections', () => {
 
   it('scopes overview session counts to the selected machine', () => {
     renderTab(<OverviewTab />, '/analytics/overview?machineId=lab');
-    expect(useActivity).toHaveBeenCalledWith({ days: 365, dir: '/repo', machineId: 'lab' });
+    expect(useActivity).toHaveBeenCalledWith({ dir: '/repo', machineId: 'lab' });
   });
 
   it('keeps sessions visible when request metrics fail', () => {

@@ -63,9 +63,30 @@ func TestDailyActivityMachineFilter(t *testing.T) {
 	}
 }
 
-// An elapsed-days cutoff can land inside a later calendar day (daylight-saving
-// offsets shift it by an hour). Daily counts must still cover whole days.
-func TestDailyActivityCountsWholeDaysFromCutoff(t *testing.T) {
+// commitStart stores one main session started at `at` with one prompt.
+func commitStart(t *testing.T, store *statev2.DB, id string, at int64) {
+	t.Helper()
+	_, err := store.Commit(t.Context(), statev2.Batch{
+		Session:  statev2.Session{Key: statev2.Key{InstanceID: "source", SessionID: id}, CreatedAt: at, UpdatedAt: at},
+		Messages: []statev2.Message{{ID: id + "-prompt", Role: "user", CreatedAt: at, Extensions: json.RawMessage(`{"role":"user"}`)}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func dailyTotals(days []DailyActivity) (sessions, prompts int) {
+	for _, day := range days {
+		sessions += day.Sessions
+		prompts += day.UserMessages
+	}
+	return sessions, prompts
+}
+
+// An explicit `since` is an exact elapsed window: activity earlier on the
+// window's first calendar day stays excluded. Without one, the rolling year
+// starts inside the first returned day, so every later day is whole.
+func TestDailyActivityCutoffs(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.db")
 	store, err := statev2.Open(path)
 	if err != nil {
@@ -75,36 +96,34 @@ func TestDailyActivityCountsWholeDaysFromCutoff(t *testing.T) {
 	if err := store.RegisterInstance(t.Context(), statev2.Instance{ID: "source", OwnerID: "owner", Platform: "agent", SourceKey: "source"}); err != nil {
 		t.Fatal(err)
 	}
-	first := time.Now().AddDate(0, 0, -364)
-	midnight := time.Date(first.Year(), first.Month(), first.Day(), 0, 0, 0, 0, time.Local)
-	start := midnight.Add(10 * time.Minute).UnixMilli()
-	_, err = store.Commit(t.Context(), statev2.Batch{
-		Session: statev2.Session{Key: statev2.Key{InstanceID: "source", SessionID: "early"}, CreatedAt: start, UpdatedAt: start},
-		Messages: []statev2.Message{
-			{ID: "prompt", Role: "user", CreatedAt: start, Extensions: json.RawMessage(`{"role":"user"}`)},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	now := time.Now()
+	second := now.AddDate(0, 0, -364)
+	secondMidnight := time.Date(second.Year(), second.Month(), second.Day(), 0, 0, 0, 0, time.Local)
+	commitStart(t, store, "stale", now.Add(-25*time.Hour).UnixMilli())
+	commitStart(t, store, "recent", now.Add(-time.Hour).UnixMilli())
+	commitStart(t, store, "early", secondMidnight.Add(time.Minute).UnixMilli())
 	reader, err := OpenHistoryAnalytics(path, []string{"source"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer reader.Close()
 
-	days, err := reader.GetDailyActivity(t.Context(), midnight.Add(30*time.Minute).UnixMilli(), "", "", "")
+	days, err := reader.GetDailyActivity(t.Context(), now.Add(-24*time.Hour).UnixMilli(), "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	label := midnight.Format(time.DateOnly)
-	for _, day := range days {
-		if day.Date == label {
-			if day.Sessions != 1 || day.UserMessages != 1 {
-				t.Fatalf("%s = %d sessions, %d prompts; want the start before the cutoff's time of day counted", label, day.Sessions, day.UserMessages)
-			}
-			return
-		}
+	if sessions, prompts := dailyTotals(days); sessions != 1 || prompts != 1 {
+		t.Errorf("last 24 hours = %d sessions, %d prompts; want only the recent start", sessions, prompts)
 	}
-	t.Fatalf("no bucket for %s", label)
+
+	days, err = reader.GetDailyActivity(t.Context(), 0, "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if days[1].Date != secondMidnight.Format(time.DateOnly) || days[1].Sessions != 1 || days[1].UserMessages != 1 {
+		t.Errorf("second returned day = %+v; want the start just after its midnight", days[1])
+	}
+	if sessions, _ := dailyTotals(days); sessions != 3 {
+		t.Errorf("rolling year = %d sessions, want 3", sessions)
+	}
 }
