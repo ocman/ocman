@@ -69,6 +69,14 @@ export async function installAnalyticsDemo(page: Page) {
     stopReasons: [], requests: [], totalRequests: 384, sessions: [], totalSessions: 48,
     projects: [], totalProjects: 3, availableAgents: [], availableModels: [],
   } }));
+  // A retained year of fictional daily session starts ending today, as the API zero-fills it.
+  const today = Date.parse(new Date().toLocaleDateString('sv-SE'));
+  const activity = Array.from({ length: 366 }, (_, index) => {
+    const sessions = [2, 4, 3, 5, 1, 0, 3][index % 7] + (index % 5 === 0 ? 2 : 0);
+    const date = new Date(today - (365 - index) * 86_400_000).toISOString().slice(0, 10);
+    return { date, sessions, messages: sessions * 14, userMessages: sessions * 5 };
+  });
+  await page.route('/api/activity*', route => route.fulfill({ json: activity }));
   await page.route('/api/analytics/overview', route => route.fulfill({ json: {
     inventoryScope: 'local', totalSessions: 48, subagentSessions: 12, totalProjects: 3, totalRoutines: 4,
     routineRunsByStatus: { done: 28 }, factoryEpicsByStatus: {}, factoryIssuesByStatus: {},

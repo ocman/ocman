@@ -379,21 +379,19 @@ describe('analytics sections', () => {
     expect(document.querySelector('.oc-spinner')).not.toBeInTheDocument();
   });
 
+  const startsByDay = (rows: [string, number][]) =>
+    query(rows.map(([date, sessions]) => ({ date, messages: 0, userMessages: 0, sessions })));
+  const sessionsStat = () => screen.getByText('Sessions', { selector: '.an-kpi span' }).parentElement!;
+  // The first returned day is the rolling cutoff's partly counted day.
+  const retained = startsByDay([['2026-08-29', 9], ['2026-08-30', 1], ['2026-08-31', 3], ['2026-09-01', 2], ['2026-09-02', 4]]);
+
   it('shows sessions started in the selected range on the overview', () => {
-    useActivity.mockReturnValue(
-      query([
-        { date: '2026-08-30', messages: 0, userMessages: 0, sessions: 1 },
-        { date: '2026-08-31', messages: 0, userMessages: 0, sessions: 3 },
-        { date: '2026-09-01', messages: 0, userMessages: 0, sessions: 2 },
-        { date: '2026-09-02', messages: 0, userMessages: 0, sessions: 4 },
-      ]),
-    );
+    useActivity.mockReturnValue(retained);
     renderTab(<OverviewTab />, '/analytics/overview?from=2026-09-01&to=2026-09-02');
 
     expect(useActivity).toHaveBeenCalledWith({ days: 365, dir: '/repo' });
-    const stat = screen.getByText('Sessions', { selector: '.an-kpi span' }).parentElement!;
-    expect(within(stat).getByText('6')).toBeInTheDocument();
-    expect(within(stat).getByText('+50.0%')).toBeInTheDocument();
+    expect(within(sessionsStat()).getByText('6')).toBeInTheDocument();
+    expect(within(sessionsStat()).getByText('+50.0%')).toBeInTheDocument();
     expect(screen.getByText('Sessions started per day')).toBeInTheDocument();
     const chart = JSON.parse(screen.getByTestId('bar-chart').dataset.chart!);
     expect(chart.labels).toEqual(['2026-09-01', '2026-09-02']);
@@ -405,11 +403,63 @@ describe('analytics sections', () => {
     expect(useActivity).toHaveBeenCalledWith({ days: 365, dir: '/repo', machineId: 'lab' });
   });
 
-  it('does not compare sessions with a period outside retained history', () => {
-    renderTab(<OverviewTab />, '/analytics/overview?from=2026-09-01&to=2026-09-01');
-    const stat = screen.getByText('Sessions', { selector: '.an-kpi span' }).parentElement!;
-    expect(within(stat).getByText('1')).toBeInTheDocument();
-    expect(within(stat).getByText('—')).toBeInTheDocument();
+  it('keeps sessions visible when request metrics fail', () => {
+    useActivity.mockReturnValue(retained);
+    useMetrics.mockReturnValue({ data: undefined, isLoading: false, error: new Error('metrics failed') });
+    renderTab(<OverviewTab />, '/analytics/overview?from=2026-09-01&to=2026-09-02');
+
+    expect(screen.getByText('metrics failed')).toBeInTheDocument();
+    expect(screen.queryByText('Effective cost')).not.toBeInTheDocument();
+    expect(within(sessionsStat()).getByText('6')).toBeInTheDocument();
+    expect(within(sessionsStat()).getByText('+50.0%')).toBeInTheDocument();
+    expect(screen.getByText('Sessions started per day')).toBeInTheDocument();
+  });
+
+  it('compares sessions when only the previous request metrics fail', () => {
+    useActivity.mockReturnValue(retained);
+    useMetrics.mockImplementation((params: { from?: string }) =>
+      params.from === '2026-08-30' ? { data: undefined, isLoading: false, error: new Error('prior failed') } : query(metrics),
+    );
+    renderTab(<OverviewTab />, '/analytics/overview?from=2026-09-01&to=2026-09-02');
+
+    expect(screen.getByText('Comparison unavailable')).toBeInTheDocument();
+    expect(within(sessionsStat()).getByText('+50.0%')).toBeInTheDocument();
+  });
+
+  it('does not compare against a previous period that history only partly covers', () => {
+    useActivity.mockReturnValue(retained);
+    renderTab(<OverviewTab />, '/analytics/overview?from=2026-08-31&to=2026-09-01');
+
+    expect(within(sessionsStat()).getByText('5')).toBeInTheDocument();
+    expect(within(sessionsStat()).getByText('—')).toBeInTheDocument();
+  });
+
+  it('labels partly retained ranges', () => {
+    useActivity.mockReturnValue(retained);
+    renderTab(<OverviewTab />, '/analytics/overview?from=2026-08-28&to=2026-09-02');
+
+    expect(within(sessionsStat()).getByText('10')).toBeInTheDocument();
+    expect(within(sessionsStat()).getByText('Retained from 2026-08-30')).toBeInTheDocument();
+    expect(screen.getByText(/This range is retained from 2026-08-30\./)).toBeInTheDocument();
+  });
+
+  it('shows ranges outside retained history as unavailable, not zero', () => {
+    useActivity.mockReturnValue(retained);
+    renderTab(<OverviewTab />, '/analytics/overview?from=2025-01-01&to=2025-01-02');
+
+    expect(within(sessionsStat()).getByText('—')).toBeInTheDocument();
+    expect(within(sessionsStat()).getByText('Outside retained history')).toBeInTheDocument();
+    expect(within(sessionsStat()).queryByText('0')).not.toBeInTheDocument();
+    expect(screen.getByText('No retained session history for this range.')).toBeInTheDocument();
+    expect(screen.queryByTestId('bar-chart')).not.toBeInTheDocument();
+  });
+
+  it('labels all-time session totals as the retained year', () => {
+    useActivity.mockReturnValue(retained);
+    renderTab(<OverviewTab />, '/analytics/overview?days=0');
+
+    expect(within(sessionsStat()).getByText('10')).toBeInTheDocument();
+    expect(within(sessionsStat()).getByText('Last 12 months')).toBeInTheDocument();
   });
 
   it('loads and fails session counts without hiding request metrics', () => {

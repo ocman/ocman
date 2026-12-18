@@ -82,14 +82,14 @@ export function OverviewTab() {
       {v.previous && previous.error && <InlineAlert>Comparison unavailable</InlineAlert>}
       {q.isLoading && (
         <>
-          <MetricCardsSkeleton cards={4} label="Loading request summary" />
+          <MetricCardsSkeleton cards={5} label="Loading request summary" />
           <ChartSkeleton label="Loading daily activity" />
         </>
       )}
-      {m && (
-        <>
-          <div className="an-kpis">
-            {summary(m).map((value, i) => {
+      {!q.isLoading && (
+        <div className="an-kpis">
+          {m &&
+            summary(m).map((value, i) => {
               const before = summary(prior)[i];
               return (
                 <Button key={i} aria-pressed={selected === i} onClick={() => v.update({ metric: metrics[i] })}>
@@ -109,8 +109,11 @@ export function OverviewTab() {
                 </Button>
               );
             })}
-            <SessionsStat started={started} before={startedBefore} compare={!!prior} />
-          </div>
+          <SessionsStat started={started} before={startedBefore} ranged={!!v.range} compare={!!v.previous} />
+        </div>
+      )}
+      {m && (
+        <>
           {m.summary.requests === 0 && <p>No requests in this selection.</p>}
           <ChartCard title={`Daily ${metrics[selected].toLowerCase()}${selected === 3 ? ' (seconds)' : ''}`}
             actions={
@@ -178,7 +181,11 @@ export function OverviewTab() {
               }}
             />
           </ChartCard>
-          <SessionStartsChart query={activity} started={started} />
+        </>
+      )}
+      <SessionStartsChart query={activity} started={started} ranged={!!v.range} />
+      {m && (
+        <>
           {needLookback && closed.error && (
             <InlineAlert
               compact

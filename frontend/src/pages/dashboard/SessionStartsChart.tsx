@@ -1,11 +1,12 @@
 import './chartSetup';
 import { Bar } from 'react-chartjs-2';
+import { EmptyState } from '../../components/EmptyState';
 import { InlineAlert } from '../../components/InlineAlert';
 import type { ActivityDay } from '../../lib/api';
 import { BAR_OPTIONS_SESSIONS, CHART_COLORS } from '../../lib/chartConfig';
 import { formatNumber } from '../../lib/format';
 import { ChartCard, ChartSlot } from './shared';
-import { totalChange, type SessionStarts } from './sessionStarts';
+import { coverageNote, totalChange, type SessionStarts } from './sessionStarts';
 
 type ActivityQuery = {
   data?: ActivityDay[];
@@ -16,17 +17,25 @@ type ActivityQuery = {
 };
 
 /** Read-only KPI card beside the selectable request metrics. */
-export function SessionsStat({ started, before, compare }: { started: SessionStarts; before: SessionStarts; compare: boolean }) {
+export function SessionsStat({ started, before, ranged, compare }: {
+  started?: SessionStarts;
+  before?: SessionStarts;
+  ranged: boolean;
+  compare: boolean;
+}) {
+  const known = started && (!ranged || started.covered > 0);
+  const note = started && coverageNote(started, ranged);
+  const change = started?.complete && before?.complete ? totalChange(started.total, before.total) : '—';
   return (
     <div className="an-kpi">
       <span>Sessions</span>
-      <strong>{started ? formatNumber(started.total) : '—'}</strong>
-      {compare && <small>{started && before?.complete ? totalChange(started.total, before.total) : '—'}</small>}
+      <strong>{known ? formatNumber(started.total) : '—'}</strong>
+      {(note || compare) && <small>{note ?? change}</small>}
     </div>
   );
 }
 
-export function SessionStartsChart({ query, started }: { query: ActivityQuery; started: SessionStarts }) {
+export function SessionStartsChart({ query, started, ranged }: { query: ActivityQuery; started?: SessionStarts; ranged: boolean }) {
   return (
     <>
       {query.error && (
@@ -43,15 +52,22 @@ export function SessionStartsChart({ query, started }: { query: ActivityQuery; s
         {started && (
           <ChartCard
             title="Sessions started per day"
-            caption="Main sessions by start day, excluding subagents. Agent and model filters do not apply; daily counts cover up to one year of retained history."
+            caption={[
+              'Main sessions by start day, excluding subagents. Agent and model filters do not apply; daily counts cover up to one year of retained history.',
+              ranged && started.covered > 0 && !started.complete ? `This range is retained from ${started.labels[0]}.` : '',
+            ].filter(Boolean).join(' ')}
           >
-            <Bar
-              data={{
-                labels: started.labels,
-                datasets: [{ label: 'Sessions', data: started.counts, backgroundColor: CHART_COLORS[0] }],
-              }}
-              options={{ ...BAR_OPTIONS_SESSIONS, plugins: { legend: { display: false } } }}
-            />
+            {ranged && started.covered === 0 ? (
+              <EmptyState>No retained session history for this range.</EmptyState>
+            ) : (
+              <Bar
+                data={{
+                  labels: started.labels,
+                  datasets: [{ label: 'Sessions', data: started.counts, backgroundColor: CHART_COLORS[0] }],
+                }}
+                options={{ ...BAR_OPTIONS_SESSIONS, plugins: { legend: { display: false } } }}
+              />
+            )}
           </ChartCard>
         )}
       </ChartSlot>
