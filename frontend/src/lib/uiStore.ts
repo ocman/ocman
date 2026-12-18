@@ -235,7 +235,13 @@ export const useUiStore = create<UiStore>()(
       setShowLinkPreviewCards: (enabled) => set({ showLinkPreviewCards: enabled }),
       setCompactToolCalls: (enabled) => set({ compactToolCalls: enabled }),
       collapseAgentActivity: false,
-      setCollapseAgentActivity: (enabled) => set({ collapseAgentActivity: enabled }),
+      setCollapseAgentActivity: (enabled) => set((s) => ({
+        collapseAgentActivity: enabled,
+        // Overrides only record differences; drop those the new default matches.
+        sessionCollapseAgentActivity: Object.fromEntries(
+          Object.entries(s.sessionCollapseAgentActivity).filter(([, value]) => value !== enabled),
+        ),
+      })),
       sessionCollapseAgentActivity: {},
       setSessionCollapseAgentActivity: (sessionId, enabled) => set((s) => ({
         sessionCollapseAgentActivity: withSessionOverride(s.sessionCollapseAgentActivity, sessionId,

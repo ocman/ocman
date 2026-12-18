@@ -206,6 +206,32 @@ describe('uiStore per-session collapse agent activity', () => {
     expect(useUiStore.getState().sessionCollapseAgentActivity).toEqual({});
   });
 
+  it('drops overrides that the global preference catches up with', () => {
+    const { setSessionCollapseAgentActivity, setCollapseAgentActivity } = useUiStore.getState();
+    setSessionCollapseAgentActivity('a', true);
+    setCollapseAgentActivity(true);
+    expect(useUiStore.getState().sessionCollapseAgentActivity).toEqual({});
+    setCollapseAgentActivity(false);
+    expect(useUiStore.getState().sessionCollapseAgentActivity).toEqual({});
+  });
+
+  it('keeps an override that still differs from the new global preference', () => {
+    const { setSessionCollapseAgentActivity, setCollapseAgentActivity } = useUiStore.getState();
+    setCollapseAgentActivity(true);
+    setSessionCollapseAgentActivity('a', false);
+    setCollapseAgentActivity(true);
+    expect(useUiStore.getState().sessionCollapseAgentActivity).toEqual({ a: false });
+  });
+
+  it('restores overrides after a reload', async () => {
+    useUiStore.getState().setSessionCollapseAgentActivity('a', true);
+    expect(JSON.parse(localStorage.getItem('ocman:ui')!).state.sessionCollapseAgentActivity).toEqual({ a: true });
+    useUiStore.setState({ sessionCollapseAgentActivity: {} });
+    localStorage.setItem('ocman:ui', JSON.stringify({ version: 8, state: { sessionCollapseAgentActivity: { a: true } } }));
+    await useUiStore.persist.rehydrate();
+    expect(useUiStore.getState().sessionCollapseAgentActivity).toEqual({ a: true });
+  });
+
   it('bounds stored overrides to the most recent sessions', () => {
     const { setSessionCollapseAgentActivity } = useUiStore.getState();
     for (let i = 0; i <= SESSION_OVERRIDE_LIMIT; i++) setSessionCollapseAgentActivity(`s${i}`, true);

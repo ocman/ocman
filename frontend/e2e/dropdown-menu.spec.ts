@@ -106,13 +106,46 @@ test('printing hides the action bar but preserves conversation content', async (
   await expect(thread).toBeVisible();
 });
 
-test('session actions menu overrides collapse agent activity', async ({ mockedPage: page }) => {
+test('session actions menu overrides collapse agent activity in the live thread', async ({ mockedPage: page }) => {
   await page.setViewportSize({ width: 1280, height: 850 });
-  await page.goto(`/session/${MOCK_SESSION.id}`);
-  await page.getByRole('button', { name: 'Session actions' }).click();
+  const sessionId = MOCK_SESSION.id;
+  const assistant = (id: string, created: number, finish: string) => ({ id, sessionId, timeCreated: created, data: {
+    role: 'assistant', finish, time: { created, completed: created + 90_000 },
+  } });
+  await page.route(new RegExp(`/api/session/${sessionId}(\\?|$)`), route => route.fulfill({ json: {
+    session: MOCK_SESSION,
+    messages: [
+      { id: 'u1', sessionId, timeCreated: 1000, data: { role: 'user', time: { created: 1000 } } },
+      assistant('a1', 2000, 'tool-calls'),
+      assistant('a2', 100_000, 'stop'),
+    ],
+    parts: [
+      { id: 'u1p', messageId: 'u1', sessionId, data: { type: 'text', text: 'Do the work' } },
+      { id: 'a1t', messageId: 'a1', sessionId, data: { type: 'tool', tool: 'bash', callID: 'b1',
+        state: { status: 'completed', input: { command: 'echo working' }, output: 'ok' } } },
+      { id: 'a2t', messageId: 'a2', sessionId, data: { type: 'text', text: 'Final answer marker' } },
+    ],
+    totalMessages: 3,
+  } }));
+  await page.goto(`/session/${sessionId}`);
+  const thread = page.getByTestId('conversation-viewport');
+  const worked = thread.getByText(/^Worked for /);
+  const menu = page.getByRole('button', { name: 'Session actions' });
   const toggle = page.getByRole('menuitemcheckbox', { name: 'Collapse agent activity' });
+  await expect(thread.getByText('Final answer marker')).toBeVisible();
+  await expect(worked).toHaveCount(0);
+
+  await menu.click();
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await toggle.click();
-  await page.getByRole('button', { name: 'Session actions' }).click();
+  await expect(worked).toBeVisible();
+
+  // The override is saved for this browser and survives a reload.
+  await page.reload();
+  await expect(thread.getByText('Final answer marker')).toBeVisible();
+  await expect(worked).toBeVisible();
+  await menu.click();
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await toggle.click();
+  await expect(worked).toHaveCount(0);
 });

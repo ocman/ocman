@@ -2,6 +2,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ShareLinkModal } from './ShareExportMenu';
+import { useUiStore } from '../lib/uiStore';
 
 vi.mock('../lib/api', () => ({
   api: {
@@ -47,6 +48,23 @@ describe('ShareLinkModal', () => {
     await act(async () => { finish(relayLink); });
     expect(screen.getByLabelText('Relay share URL')).toHaveValue(relayLink.url);
     expect(screen.getByRole('button', { name: 'Close share link dialog' })).toBeEnabled();
+  });
+
+  it('shares the session\'s effective collapse agent activity preference', async () => {
+    const initial = useUiStore.getState();
+    useUiStore.setState({ collapseAgentActivity: false, sessionCollapseAgentActivity: { s1: true } });
+    try {
+      vi.mocked(api.listShareLinks).mockResolvedValue([]);
+      vi.mocked(api.createShareLink).mockResolvedValue(relayLink);
+      render(<ShareLinkModal sessionId="s1" onClose={() => {}} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Create share link' }));
+      await waitFor(() => expect(api.createShareLink).toHaveBeenCalledWith('s1', expect.objectContaining({ collapseAgentActivity: true })));
+    } finally {
+      useUiStore.setState({
+        collapseAgentActivity: initial.collapseAgentActivity,
+        sessionCollapseAgentActivity: initial.sessionCollapseAgentActivity,
+      });
+    }
   });
 
   it('shows only the relay URL', async () => {
