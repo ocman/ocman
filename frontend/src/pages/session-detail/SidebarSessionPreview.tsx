@@ -12,6 +12,7 @@ import { usePlatformName } from '../../lib/useCapabilities';
 import { ModelLabel } from '../../components/ModelLogo';
 import { prSnapshotMessage, prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
 import { useLinkedPRChecks } from '../../lib/useLinkedPRChecks';
+import { useVisibleIn } from '../../lib/useVisibleIn';
 import { beginLinkedPRRead, useLinkedPRState } from '../../lib/linkedPRState';
 import './SidebarSessionPreview.css';
 
@@ -76,9 +77,12 @@ function PreviewPRTitle({ number, pr }: PRLink) {
 }
 
 function PreviewPRRow({ link, current, pending }: { link: PRLink; current: boolean; pending: boolean }) {
-  const checks = useLinkedPRChecks(link, current);
+  const ref = useRef<HTMLLIElement>(null);
+  // Rows scrolled out of the list keep their status but do not poll CI.
+  const visible = useVisibleIn(ref, '.session-preview-prs ul');
+  const checks = useLinkedPRChecks(link, current && visible);
   const unverified = !current ? 'status' : checks.error || checks.rateLimited ? 'checks' : undefined;
-  return <li>
+  return <li ref={ref}>
     <PreviewPRTitle {...link} />
     {!pending && <span className="session-preview-pr-status">
       <PRStatusBadge status={link.pr.status} ci={!unverified && checks.loaded ? checks.state : undefined}

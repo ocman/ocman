@@ -291,6 +291,48 @@ it('revalidates cached metadata on reopen before polling checks for the current 
   expect(checks.mock.calls.map(([link]) => link.pr.headSha)).toEqual([first.pr.headSha, next.pr.headSha]);
 });
 
+it('lists every linked PR but polls CI only for rows visible in the scroll list', async () => {
+  const observers: { el: Element; root: Element | null; notify: (visible: boolean) => void }[] = [];
+  vi.stubGlobal('IntersectionObserver', class {
+    callback: (entries: { isIntersecting: boolean }[]) => void;
+    root: Element | null;
+    constructor(callback: (entries: { isIntersecting: boolean }[]) => void, options: { root: Element | null }) {
+      this.callback = callback;
+      this.root = options.root;
+    }
+    observe(el: Element) { observers.push({ el, root: this.root, notify: v => this.callback([{ isIntersecting: v }]) }); }
+    disconnect() {}
+  });
+  const links = Array.from({ length: 11 }, (_, i) => ({
+    ...savedLink, number: 100 + i, platform: 'opencode', sessionId: 'preview',
+    pr: { ...savedLink.pr, title: `PR ${100 + i}`, url: `https://code.example.com/team/repo/pulls/${100 + i}`, headSha: `scroll-head-${i}` },
+  }));
+  const checks = vi.spyOn(prWorkflowApi, 'checks').mockResolvedValue({ state: 'success', checks: [] });
+  vi.mocked(prWorkflowApi.snapshot).mockResolvedValue({ pullRequests: links });
+  vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: links });
+  try {
+    const row = renderRow();
+    act(() => row.focus());
+    const card = within(screen.getByTestId('sidebar-session-preview'));
+    expect(await card.findByRole('link', { name: '#110 PR 110' })).toBeInTheDocument();
+    expect(card.queryByText(/more in the session/)).toBeNull();
+    const rows = card.getAllByRole('listitem');
+    expect(rows).toHaveLength(11);
+    await waitFor(() => expect(observers).toHaveLength(11));
+    expect(observers.every(o => o.root === rows[0].parentElement)).toBe(true);
+
+    await act(async () => observers.slice(0, 10).forEach(o => o.notify(true)));
+    await act(async () => observers[10].notify(false));
+    await waitFor(() => expect(checks).toHaveBeenCalledTimes(10));
+    expect(checks.mock.calls.map(([link]) => link.number)).not.toContain(110);
+
+    await act(async () => observers[10].notify(true));
+    await waitFor(() => expect(checks.mock.calls.map(([link]) => link.number)).toContain(110));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it.each(['stale', 'limited', 'error'] as const)('uses ? when CI is %s', async (mode) => {
   const link = { ...savedLink, platform: 'opencode', sessionId: 'preview', pr: { ...savedLink.pr, headSha: `ci-${mode}-head` } };
   const checks = vi.spyOn(prWorkflowApi, 'checks');
