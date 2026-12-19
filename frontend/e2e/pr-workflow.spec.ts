@@ -75,24 +75,23 @@ for (const width of [1440, 390]) {
     if (await tab.isVisible()) {
       if (await tab.getAttribute('aria-selected') !== 'true') await tab.click();
     }
+    const linkedTab = page.getByRole('tab', { name: 'Linked PRs', exact: true });
+    await expect(linkedTab).toHaveAttribute('aria-selected', 'true');
     const linked = page.getByRole('region', { name: 'Linked pull requests' });
-    const mergedToggle = linked.getByRole('button', { name: 'Merged PRs (1)' });
-    await expect(mergedToggle).toHaveAttribute('aria-expanded', 'false');
-    await expect(linked.getByRole('link', { name: '#43 Already shipped' })).toHaveCount(0);
-    await mergedToggle.focus();
-    await page.keyboard.press('Enter');
-    await expect(linked.getByRole('region', { name: 'Merged PRs' }).getByRole('link', { name: '#43 Already shipped' })).toBeVisible();
-    await expect(linked.getByRole('region', { name: 'Merged PRs' }).getByRole('img', { name: 'PR status: Merged' })).toBeVisible();
-    await mergedToggle.click();
-    await expect(linked.getByRole('region', { name: 'Merged PRs' })).toHaveCount(0);
-    await expect(linked.getByText('code.example.com/other/project')).toBeVisible();
+    const openCard = linked.getByRole('article').filter({ has: page.getByRole('link', { name: '#42 Improve source-control setup' }) });
+    const mergedCard = linked.getByRole('article').filter({ has: page.getByRole('link', { name: '#43 Already shipped' }) });
+    await expect(mergedCard.getByRole('img', { name: 'PR status: Merged' })).toBeVisible();
+    await expect(openCard.getByText('code.example.com/other/project')).toBeVisible();
     await expect(linked.getByText('Watching', { exact: true })).toBeVisible();
     await expect(linked.getByRole('img', { name: 'PR status: Open, Some checks failed, Not mergeable' })).toBeVisible();
-    await expect(linked.getByRole('img')).toHaveCount(1);
+    const openBounds = (await openCard.boundingBox())!;
+    const mergedBounds = (await mergedCard.boundingBox())!;
+    expect(mergedBounds.y).toBeGreaterThan(openBounds.y);
+    expect(mergedBounds.height).toBeLessThan(openBounds.height);
     expect(linkedChecksRequested).toBe(true);
-    await expect(linked.getByRole('article')).toHaveCSS('border-radius', '0px');
+    await expect(openCard).toHaveCSS('border-radius', '0px');
     await expect(linked.getByRole('button', { name: 'Stop watching' }).locator('i')).toHaveClass(/bi-sign-stop/);
-    await expect(linked.getByRole('button', { name: 'Unlink', exact: true }).locator('i')).toHaveClass(/bi-x-lg/);
+    await expect(openCard.getByRole('button', { name: 'Unlink', exact: true }).locator('i')).toHaveClass(/bi-x-lg/);
     await expect(linked.getByRole('heading')).toHaveCount(0);
     await expect(linked.getByRole('button', { name: 'Refresh links' })).toHaveCount(0);
     expect(linkedRefreshRequested).toBe(false);
@@ -100,7 +99,13 @@ for (const width of [1440, 390]) {
     checksGreen = true;
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
     await expect.poll(() => linkedRefreshRequested).toBe(true);
+    expect(listRefreshRequested).toBe(false);
+    const prTab = page.getByRole('tab', { name: 'PRs', exact: true });
+    await prTab.click();
+    await expect(linked).toHaveCount(0);
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
     await expect.poll(() => listRefreshRequested).toBe(true);
+    await linkedTab.click();
     const merge = linked.getByRole('button', { name: 'Merge', exact: true });
     const fix = linked.getByRole('button', { name: 'Fix', exact: true });
     await expect(merge).toBeVisible();
@@ -115,7 +120,6 @@ for (const width of [1440, 390]) {
     await expect(page.getByLabel('PR number to link')).toHaveCount(0);
     const paperclip = page.getByRole('button', { name: 'Link pull request', exact: true });
     await expect(paperclip).toBeVisible();
-    const prTab = page.getByRole('tab', { name: 'PRs', exact: true });
     const tabBounds = await prTab.boundingBox();
     const clipBounds = await paperclip.boundingBox();
     expect(tabBounds).not.toBeNull();
@@ -142,7 +146,8 @@ for (const width of [1440, 390]) {
     await page.screenshot({ path: info.outputPath(`pr-feedback-${width}.png`), fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.getByRole('button', { name: 'Close feedback task' }).click();
-    await linked.getByRole('button', { name: 'Unlink', exact: true }).click();
+    await openCard.getByRole('button', { name: 'Unlink', exact: true }).click();
     await expect(linked).toHaveCount(0);
+    await expect(linkedTab).toHaveCount(0);
   });
 }

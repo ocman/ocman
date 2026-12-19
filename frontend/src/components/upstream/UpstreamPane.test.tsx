@@ -8,10 +8,10 @@ import { renderWithQuery as render } from '../../test/renderWithQuery';
 import { useUpstreamPreferences } from '../../lib/upstreamPreferences';
 import type { GitCommandHint } from '../../lib/useGlobalEvents';
 import { useProjectTarget } from '../../lib/useProjectTarget';
-import { prWorkflowApi } from '../../lib/prWorkflowApi';
+import { prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
 import { ConfirmContext } from '../../lib/useConfirm';
 
-vi.mock('../../lib/prWorkflowApi', () => ({ prWorkflowApi: { links: vi.fn() } }));
+vi.mock('../../lib/prWorkflowApi', () => ({ prWorkflowApi: { links: vi.fn(), metadata: vi.fn(), change: vi.fn() } }));
 
 const upstreamListMock = vi.hoisted(() => ({ items: [] as unknown[], error: null as Error | null, page: 1, hasMore: false, setPage: vi.fn(), refresh: vi.fn() }));
 const gitHints = vi.hoisted(() => new Set<(hint: GitCommandHint) => void>());
@@ -38,6 +38,10 @@ const upstreams = [
   { remote: 'origin', host: 'github.com', type: 'github' as const, repo: 'a/repo' },
   { remote: 'mirror', host: 'code.example', type: 'forgejo' as const, repo: 'a/repo' },
 ];
+const linked: PRLink = {
+  sessionId: 's1', platform: 'r-box:opencode', remoteId: 'box', directory: '/repo', remote: upstreams[0], number: 42, watching: false,
+  pr: { ...upstreams[0], number: 42, title: 'Linked patch', status: 'merged', url: 'https://github.com/a/repo/pull/42', branch: 'patch', author: 'alice', updatedAt: '', body: '', labels: [], assignees: [], requestedReviewers: [], crossFork: false },
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -51,6 +55,49 @@ beforeEach(() => {
 });
 
 describe('UpstreamPane owner-scoped resources', () => {
+  it('discovers links on Issues, opens the first tab, and restores browsing after unlink', async () => {
+    useUpstreamPreferences.getState().setPreferences({ tab: 'issues' });
+    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [] });
+    vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [linked] });
+    vi.mocked(prWorkflowApi.change).mockResolvedValue(undefined);
+    const view = (linksVersion: number) => <ConfirmContext.Provider value={vi.fn()}><UpstreamPane sessionId="s1" launchPlatform={linked.platform} linksVersion={linksVersion} directory="/repo" remoteId="box" upstreams={upstreams} /></ConfirmContext.Provider>;
+    const user = userEvent.setup();
+    const { rerender } = render(view(0));
+    await act(async () => {});
+    expect(screen.queryByRole('tab', { name: 'Linked PRs' })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Issues' })).toHaveAttribute('aria-selected', 'true');
+
+    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [linked] });
+    rerender(view(1));
+    const linkedTab = await screen.findByRole('tab', { name: 'Linked PRs' });
+    expect(screen.getAllByRole('tab')).toEqual([linkedTab, screen.getByRole('tab', { name: 'PRs' }), screen.getByRole('tab', { name: 'Issues' })]);
+    expect(screen.getByRole('tabpanel', { name: 'Linked PRs' })).toBeVisible();
+    expect(screen.getByRole('link', { name: '#42 Linked patch' })).toBeVisible();
+    expect(screen.queryByRole('radio', { name: 'open' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Issues' }));
+    expect(screen.queryByRole('region', { name: 'Linked pull requests' })).not.toBeInTheDocument();
+    await user.click(linkedTab);
+    expect(prWorkflowApi.metadata).toHaveBeenCalledOnce();
+    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [] });
+    await user.click(screen.getByRole('button', { name: 'Unlink' }));
+    expect(screen.queryByRole('tab', { name: 'Linked PRs' })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Issues' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('shows links without an upstream and does not carry them to another owner', async () => {
+    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [linked] });
+    vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [linked] });
+    const view = (platform: string) => <ConfirmContext.Provider value={vi.fn()}><UpstreamPane sessionId="s1" launchPlatform={platform} directory="/repo" remoteId="box" upstreams={[]} /></ConfirmContext.Provider>;
+    const { rerender } = render(view(linked.platform));
+    expect(await screen.findByRole('tabpanel', { name: 'Linked PRs' })).toBeVisible();
+    expect(screen.getAllByRole('tab')).toHaveLength(1);
+    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [] });
+    await act(async () => rerender(view('r-other:opencode')));
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.getByText('No supported upstream detected')).toBeVisible();
+  });
+
   it.each([true, false])('refreshes linked PRs with the sidebar, supported upstream=%s', async (supported) => {
     vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [] });
     let refresh: (() => void) | undefined;

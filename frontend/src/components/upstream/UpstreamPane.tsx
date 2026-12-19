@@ -69,7 +69,7 @@ type Tab = 'prs' | 'issues';
  *
  * Layout:
  *
- *   [PRs | Issues]   ← tab strip (with refresh)
+ *   [Linked PRs | PRs | Issues]   ← Linked PRs appears only when the session has links
  *   ─────────────
  *   <filters: open|closed|all + mine toggle>
  *   <per-remote group(s)>
@@ -103,23 +103,32 @@ export function UpstreamPane({
   const launchDirectory = actionsEnabled ? currentDirectory : undefined;
   const linkScope = JSON.stringify([launchPlatform, sessionId]);
   const [loadedLinks, setLoadedLinks] = useState({ scope: '', links: EMPTY_LINKS });
+  const [browseScope, setBrowseScope] = useState<string>();
   const onLinksLoaded = useCallback((links: PRLink[]) => {
     setLoadedLinks({ scope: linkScope, links });
+    if (links.length === 0) setBrowseScope(undefined);
   }, [linkScope]);
   const linkedPRs = loadedLinks.scope === linkScope ? loadedLinks.links : EMPTY_LINKS;
+  const hasLinks = linkedPRs.length > 0;
+  const canBrowse = !upstreamsReady || upstreams.length > 0;
 
   const { tab, prState, issueState, prMine, issueMine } = useUpstreamPreferences((state) => state.preferences);
   const setPreferences = useUpstreamPreferences((state) => state.setPreferences);
+  const activeTab = hasLinks && (!canBrowse || browseScope !== linkScope) ? 'linked' : tab;
   const [refreshVersion, setRefreshVersion] = useState(0);
   const registerRefresh = useCallback((refresh: () => void) => {
     onRefresh?.(() => {
+      clearPRChecksCache();
       setRefreshVersion((version) => version + 1);
       refresh();
     });
   }, [onRefresh]);
   useEffect(() => {
-    if (upstreamsReady && upstreams.length === 0) registerRefresh(() => {});
-  }, [registerRefresh, upstreamsReady, upstreams.length]);
+    if (!canBrowse || activeTab === 'linked') {
+      registerRefresh(() => {});
+      onLoadingChange?.(false);
+    }
+  }, [registerRefresh, onLoadingChange, canBrowse, activeTab]);
 
   // Tell the parent we have no diff summary to contribute. Done once
   // because the value never changes.
@@ -127,32 +136,31 @@ export function UpstreamPane({
     onSummaryChange?.({ files: 0, additions: 0, deletions: 0 });
   }, [onSummaryChange]);
 
-  // No remote → explain instead of rendering tabs / filters / lists.
-  // The pane stays available in the strip so users can discover the
-  // feature even on unsupported projects.
-  if (upstreamsReady && upstreams.length === 0) {
-    return (
-      <div className="oc-upstream-pane" data-testid="upstream-pane">
-        {onLinkPullRequest && <div className="oc-upstream-tabs-row"><IconButton variant="ghost" icon="bi-paperclip" label="Link pull request" onClick={onLinkPullRequest} /></div>}
-        {sessionId && launchPlatform && <SessionPullRequests sessionId={sessionId} platform={launchPlatform} linksVersion={linksVersion} refreshVersion={refreshVersion} onLinksLoaded={onLinksLoaded} />}
-        <NoUpstreamMessage directory={directory} />
-      </div>
-    );
-  }
-
+  const showLinkedContent = !hasLinks || activeTab === 'linked';
   return (
     <LaunchPlatformContext.Provider value={launchPlatform}>
-    <Tabs value={tab} onValueChange={(value) => setPreferences({ tab: value === 'issues' ? 'issues' : 'prs' })} className="oc-upstream-pane" data-testid="upstream-pane">
-      <div className="oc-upstream-tabs-row">
-      <TabsList aria-label="Pull requests and issues">
-        <TabsTrigger value="prs" data-testid="upstream-tab-prs">PRs</TabsTrigger>
-        <TabsTrigger value="issues" data-testid="upstream-tab-issues">Issues</TabsTrigger>
-      </TabsList>
-      {onLinkPullRequest && <IconButton variant="ghost" icon="bi-paperclip" label="Link pull request" onClick={onLinkPullRequest} />}
-      </div>
+    <Tabs value={activeTab} onValueChange={(value) => {
+      setBrowseScope(hasLinks && value !== 'linked' ? linkScope : undefined);
+      if (value === 'prs' || value === 'issues') setPreferences({ tab: value });
+    }} className="oc-upstream-pane" data-testid="upstream-pane">
+      {(hasLinks || canBrowse || onLinkPullRequest) && <div className="oc-upstream-tabs-row">
+        {(hasLinks || canBrowse) && <TabsList aria-label="Pull requests and issues">
+          {hasLinks && <TabsTrigger value="linked">Linked PRs</TabsTrigger>}
+          {canBrowse && <TabsTrigger value="prs" data-testid="upstream-tab-prs">PRs</TabsTrigger>}
+          {canBrowse && <TabsTrigger value="issues" data-testid="upstream-tab-issues">Issues</TabsTrigger>}
+        </TabsList>}
+        {onLinkPullRequest && <IconButton variant="ghost" icon="bi-paperclip" label="Link pull request" onClick={onLinkPullRequest} />}
+      </div>}
 
-      <TabsContent value="prs" className="oc-upstream-panel">
-        {sessionId && launchPlatform && <SessionPullRequests sessionId={sessionId} platform={launchPlatform} linksVersion={linksVersion} refreshVersion={refreshVersion} onLinksLoaded={onLinksLoaded} />}
+      {/* Keep membership reads alive on every tab. Before links are known,
+          show loading and retry feedback without exposing an empty tab. */}
+      {sessionId && launchPlatform && <TabsContent value="linked" forceMount hidden={!showLinkedContent}
+        className={hasLinks ? 'oc-upstream-panel' : undefined}
+        {...(!hasLinks && { role: undefined, 'aria-labelledby': undefined, tabIndex: undefined })}>
+        <SessionPullRequests sessionId={sessionId} platform={launchPlatform} linksVersion={linksVersion} refreshVersion={refreshVersion} onLinksLoaded={onLinksLoaded} visible={showLinkedContent} />
+      </TabsContent>}
+      {!canBrowse && !hasLinks && <NoUpstreamMessage directory={directory} />}
+      {canBrowse && <TabsContent value="prs" className="oc-upstream-panel">
         <UpstreamTabContent
           key="prs"
           kind="prs"
@@ -171,8 +179,8 @@ export function UpstreamPane({
           onLoadingChange={onLoadingChange}
           currentBranch={currentBranch}
         />
-      </TabsContent>
-      <TabsContent value="issues" className="oc-upstream-panel">
+      </TabsContent>}
+      {canBrowse && <TabsContent value="issues" className="oc-upstream-panel">
         <UpstreamTabContent
           key="issues"
           kind="issues"
@@ -190,7 +198,7 @@ export function UpstreamPane({
           onLoadingChange={onLoadingChange}
           currentBranch={currentBranch}
         />
-      </TabsContent>
+      </TabsContent>}
     </Tabs>
     </LaunchPlatformContext.Provider>
   );
@@ -239,8 +247,6 @@ function UpstreamTabContent({
 
   // Compose a single refresh callback that fans out to every group.
   const refreshAll = useCallback(() => {
-    // A manual refresh re-checks CI too, even for SHAs with a cached final status.
-    clearPRChecksCache();
     for (const r of groupRefreshers) r();
   }, [groupRefreshers]);
 
@@ -277,9 +283,7 @@ function UpstreamTabContent({
 
   const showGroupHeader = upstreams.length > 1;
 
-  // UpstreamPane guarantees upstreams.length > 0 by the time we get
-  // here (the no-upstream case is handled one level up so the tab
-  // strip is hidden along with the lists).
+  // Upstreams can still be loading when this tab first opens.
   return (
     <div className="oc-upstream-tab-content">
       <UpstreamFilters

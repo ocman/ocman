@@ -1,4 +1,4 @@
-.oc-session-prs { padding: 8px; border-bottom: 1px solid var(--border); display: grid; gap: 8px; }
+.oc-session-prs { padding: 8px; display: grid; gap: 8px; }
 .oc-session-prs p { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
 .oc-session-pr { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 0; background: var(--bg-card); min-width: 0; }
 .oc-session-pr-repo { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
@@ -13,4 +13,7 @@
 .oc-session-pr-link-field { display: grid; gap: 6px; font-size: 13px; }
 .oc-session-prs .oc-button-group { flex-wrap: wrap; }
 .oc-session-prs .oc-session-pr-feedback { flex-wrap: nowrap; }
-.oc-session-pr-merged { display: grid; gap: 8px; min-width: 0; }
+.oc-session-pr-merged { display: grid; gap: 4px; min-width: 0; }
+.oc-session-pr-compact { grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 2px 8px; padding: 4px 8px; font-size: 12px; }
+.oc-session-pr-compact > [role="img"] { grid-area: 1 / 2; }
+.oc-session-pr-compact > .oc-session-pr-repo, .oc-session-pr-compact > p { grid-column: 1 / -1; }

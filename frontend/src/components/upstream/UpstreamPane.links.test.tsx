@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { UpstreamPane } from './UpstreamPane';
 import { renderWithQuery as render } from '../../test/renderWithQuery';
@@ -42,6 +43,10 @@ function emit() {
   __handleSessionChangedForTests(JSON.stringify({ sessionID: 's1', platform: link.platform }));
 }
 
+async function openPRs() {
+  await userEvent.click(screen.getByRole('tab', { name: 'PRs' }));
+}
+
 it('also reconciles a manual link and only refreshes the matching owner, host and repository', async () => {
   const fetch = vi.spyOn(api, 'fetchPRs').mockImplementation(async (params) => ({
     prs: params.refresh ? [link.pr] : [], pagination: { page: 1, hasMore: false }, rateLimit: { limited: false },
@@ -56,12 +61,15 @@ it('also reconciles a manual link and only refreshes the matching owner, host an
   ]) {
     vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [mismatched] });
     await act(async () => emit());
-    expect(fetch).toHaveBeenCalledTimes(2);
+    await openPRs();
+    await screen.findAllByText('No pull requests.');
+    expect(fetch.mock.calls.filter(([params]) => params.refresh)).toEqual([]);
   }
   vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link] });
   rerender(view(1, [upstream, mirror]));
-  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
-  expect(fetch.mock.calls[2][0]).toMatchObject({ remote: 'origin', remoteId: 'box', refresh: true });
+  await waitFor(() => expect(fetch.mock.calls.filter(([params]) => params.refresh)).toEqual([
+    [expect.objectContaining({ remote: 'origin', remoteId: 'box', refresh: true })],
+  ]));
 });
 
 it('does not refresh when the linked PR is already in the project list', async () => {
@@ -72,19 +80,22 @@ it('does not refresh when the linked PR is already in the project list', async (
   await screen.findByText(link.pr.title);
   vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link] });
   await act(async () => emit());
-  expect(fetch).toHaveBeenCalledOnce();
+  await openPRs();
+  await within(await screen.findByTestId('upstream-prs-list')).findByText(link.pr.title);
+  expect(fetch.mock.calls.some(([params]) => params.refresh)).toBe(false);
 });
 
 it('waits for an older in-flight list before fetching fresh data', async () => {
   let finish!: (value: api.ListPRsResponse) => void;
-  const fetch = vi.spyOn(api, 'fetchPRs')
-    .mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))
-    .mockResolvedValue({ prs: [link.pr], pagination: { page: 1, hasMore: false }, rateLimit: { limited: false } });
-  render(view());
-  await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+  const fetch = vi.spyOn(api, 'fetchPRs').mockImplementation((params) => params.refresh
+    ? Promise.resolve({ prs: [link.pr], pagination: { page: 1, hasMore: false }, rateLimit: { limited: false } })
+    : new Promise((resolve) => { finish = resolve; }));
   vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link] });
-  await act(async () => emit());
-  expect(fetch).toHaveBeenCalledOnce();
+  const { rerender } = render(view(0, []));
+  await screen.findByRole('tabpanel', { name: 'Linked PRs' });
+  rerender(view());
+  await openPRs();
+  expect(fetch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ refresh: false }));
   await act(async () => finish({ prs: [], pagination: { page: 1, hasMore: false }, rateLimit: { limited: false } }));
   await waitFor(() => expect(within(screen.getByTestId('upstream-prs-list')).getByText(link.pr.title)).toBeInTheDocument());
   expect(fetch).toHaveBeenCalledTimes(2);
@@ -96,22 +107,24 @@ it('does not loop on filtered-out links, removals or failed refreshes', async ()
     prs: [], pagination: { page: 1, hasMore: false }, rateLimit: { limited: false },
   });
   useUpstreamPreferences.getState().setPreferences({ prState: 'closed' });
-  render(view());
-  await screen.findByText('No pull requests.');
   const second = { ...link, number: 43, pr: { ...link.pr, number: 43, title: 'Second PR' } };
   vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link, second] });
-  await act(async () => emit());
-  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
-  expect(fetch.mock.calls[1][0]).toMatchObject({ state: 'closed', page: 1, refresh: true });
+  const { rerender } = render(view(0, []));
+  await screen.findByRole('tabpanel', { name: 'Linked PRs' });
+  rerender(view());
+  await openPRs();
+  const freshReads = () => fetch.mock.calls.filter(([params]) => params.refresh);
+  await waitFor(() => expect(freshReads()).toHaveLength(1));
+  expect(freshReads()[0][0]).toMatchObject({ state: 'closed', page: 1, refresh: true });
   vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link] });
   await act(async () => emit());
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(freshReads()).toHaveLength(1);
   fetch.mockRejectedValue(new Error('offline'));
   vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link, second] });
   await act(async () => emit());
   await screen.findByText('offline');
   await act(async () => emit());
-  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(freshReads()).toHaveLength(2);
 });
 
 it('honors a rate-limited list without triggering an automatic retry', async () => {
@@ -122,7 +135,9 @@ it('honors a rate-limited list without triggering an automatic retry', async () 
   await screen.findByText('No pull requests.');
   vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link] });
   await act(async () => emit());
-  expect(fetch).toHaveBeenCalledOnce();
+  await openPRs();
+  await screen.findByText('No pull requests.');
+  expect(fetch.mock.calls.some(([params]) => params.refresh)).toBe(false);
 });
 
 it('also honors rate-limit errors returned by the backend', async () => {
@@ -133,7 +148,9 @@ it('also honors rate-limit errors returned by the backend', async () => {
   await screen.findByRole('alert');
   vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link] });
   await act(async () => emit());
-  expect(fetch).toHaveBeenCalledOnce();
+  await openPRs();
+  await screen.findByRole('alert');
+  expect(fetch.mock.calls.some(([params]) => params.refresh)).toBe(false);
 });
 
 it('does not carry the previous session links into another owner', async () => {
@@ -142,14 +159,15 @@ it('does not carry the previous session links into another owner', async () => {
   });
   vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link] });
   const { rerender } = render(view());
-  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  await screen.findByRole('tabpanel', { name: 'Linked PRs' });
+  await openPRs();
+  await waitFor(() => expect(fetch.mock.calls.some(([params]) => params.refresh)).toBe(true));
+  fetch.mockClear();
   vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [] });
   rerender(<ConfirmContext.Provider value={vi.fn()}><UpstreamPane
     sessionId="s2" launchPlatform="r-other:opencode" directory="/repo" remoteId="other" upstreams={[upstream]}
   /></ConfirmContext.Provider>);
-  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
   await act(async () => {});
-  expect(fetch.mock.calls[2][0]).toMatchObject({ remoteId: 'other', refresh: false });
-  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(fetch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ remoteId: 'other', refresh: false }));
 });
-

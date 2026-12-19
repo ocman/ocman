@@ -27,11 +27,15 @@ configure SSH keys or Git credential helpers.
 
 ## Link a PR to a session
 
-Open the session's **PRs & Issues** pane. Under **Linked to this session**, choose
-an upstream and enter the PR number. Links are persisted with the conversation's
+Open the session's **PRs & Issues** pane and select **Link pull request** (the
+paperclip). Choose an upstream and enter the PR number. Links are persisted with the conversation's
 Ocman ID, owning machine, repository and PR number, so they stay when the
 conversation switches platforms. Launching a session or
 worktree from a PR also saves its link. Multiple PRs can be linked to one session.
+
+Once the session has a link, **Linked PRs** appears first and opens by default.
+Merged PRs stay visible as compact cards below the other linked PRs. Use **PRs**
+and **Issues** to browse the upstream repository separately.
 
 Hover or focus a session row in the sidebar to preview its linked PRs. The
 preview lists every link immediately and refreshes their status from the forge. The
@@ -86,8 +90,9 @@ synced snapshot for a remote session. The browser then requests current forge
 metadata separately. Neither display request waits for a live session lookup on
 the remote owner, and a slow forge does not delay the saved cards. The pane
 refreshes once per minute while the document is visible.
-The sidebar **Refresh** control refreshes both the PR list and linked PRs,
-explicitly revalidating GitHub metadata within the shared request budget.
+The sidebar **Refresh** control updates linked PRs and the active upstream list,
+if one is open. It explicitly revalidates GitHub metadata within the shared
+request budget.
 Reopening the pane shows saved cards first and uses the cached forge read path
 for the background update.
 If a newly loaded link is missing from its project's PR list, the pane fetches

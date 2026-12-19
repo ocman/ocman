@@ -37,7 +37,7 @@ describe('SessionPullRequests', () => {
     mount();
     expect(await screen.findByRole('img', { name: 'PR status: Open, Last known' })).toBeVisible();
     await act(async () => __handlePRMetadataForTests());
-    expect(await screen.findByRole('button', { name: 'Merged PRs (1)' })).toBeVisible();
+    expect(await screen.findByRole('img', { name: 'PR status: Merged' })).toBeVisible();
     expect(prWorkflowApi.metadata).toHaveBeenCalledTimes(2);
   });
   it('keeps prior links read-only while a reconnecting owner syncs', async () => {
@@ -68,7 +68,7 @@ describe('SessionPullRequests', () => {
     expect(prWorkflowApi.metadata).toHaveBeenCalled();
     expect(screen.queryByRole('img', { name: /PR status:/ })).toBeNull();
     await act(async () => finish({ pullRequests: [{ ...link, pr: { ...link.pr, status: 'merged' } }] }));
-    expect(screen.getByRole('button', { name: 'Merged PRs (1)' })).toBeVisible();
+    expect(screen.getByRole('img', { name: 'PR status: Merged' })).toBeVisible();
   });
   it.each(['unavailable', 'rejected'])('marks a saved merge as last known after an %s lookup', async failure => {
     const merged = { ...link, pr: { ...link.pr, status: 'merged' as const } };
@@ -76,8 +76,7 @@ describe('SessionPullRequests', () => {
     if (failure === 'unavailable') vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [{ ...merged, metadataUnavailable: true }] });
     else vi.mocked(prWorkflowApi.metadata).mockRejectedValue(new Error('offline'));
     mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'Merged PRs (1)' }));
-    expect(screen.getByRole('img', { name: 'PR status: Merged, Last known' })).toBeVisible();
+    expect(await screen.findByRole('img', { name: 'PR status: Merged, Last known' })).toBeVisible();
   });
   it('renders the opening snapshot while a manual refresh is pending', async () => {
     let finishSaved!: (result: { pullRequests: PRLink[] }) => void;
@@ -92,7 +91,7 @@ describe('SessionPullRequests', () => {
     expect(screen.getByRole('link', { name: '#42 Improve authentication' })).toBeVisible();
     expect(screen.queryByRole('img', { name: /PR status:/ })).toBeNull();
     await act(async () => finishRefresh({ pullRequests: [{ ...link, pr: { ...link.pr, status: 'merged' } }] }));
-    expect(screen.getByRole('button', { name: 'Merged PRs (1)' })).toBeVisible();
+    expect(screen.getByRole('img', { name: 'PR status: Merged' })).toBeVisible();
   });
   it('applies manual refresh even when a session event requests a reload', async () => {
     let finishRefresh!: (result: { pullRequests: PRLink[] }) => void;
@@ -104,8 +103,7 @@ describe('SessionPullRequests', () => {
     vi.mocked(prWorkflowApi.links).mockImplementation((_id, _platform) => Promise.resolve({ pullRequests: [{ ...link, watching: true }] }));
     await act(async () => __handleSessionChangedForTests(JSON.stringify({ sessionID: 's1', platform: link.platform })));
     await act(async () => finishRefresh({ pullRequests: [{ ...link, pr: { ...link.pr, status: 'merged' } }] }));
-    fireEvent.click(screen.getByRole('button', { name: 'Merged PRs (1)' }));
-    expect(screen.getByRole('button', { name: 'Stop watching' })).toBeVisible();
+    expect(within(screen.getByRole('region', { name: 'Merged PRs' })).getByRole('button', { name: 'Stop watching' })).toBeVisible();
   });
   it('does not restore an unlinked PR when an older metadata request finishes', async () => {
     let finish!: (result: { pullRequests: PRLink[] }) => void;
@@ -126,11 +124,11 @@ describe('SessionPullRequests', () => {
     vi.mocked(prWorkflowApi.metadata).mockResolvedValueOnce({ pullRequests: [merged, second] });
     vi.mocked(prWorkflowApi.metadata).mockReturnValue(new Promise(() => {}));
     mount();
-    await screen.findByRole('button', { name: 'Merged PRs (1)' });
+    await screen.findByRole('img', { name: 'PR status: Merged' });
     vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link, { ...second, watching: true }] });
     await act(async () => __handleSessionChangedForTests(JSON.stringify({ sessionID: 's1', platform: link.platform })));
     expect(screen.getByRole('button', { name: 'Stop watching' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Merged PRs (1)' })).toBeVisible();
+    expect(screen.getByRole('img', { name: 'PR status: Merged' })).toBeVisible();
   });
   it('reloads saved membership on Refresh without a session event', async () => {
     const changed = vi.fn();
@@ -185,7 +183,7 @@ describe('SessionPullRequests', () => {
     fireEvent.click(merge);
     await waitFor(() => expect(prWorkflowApi.change).toHaveBeenCalledWith('s1', link.platform, { action: 'merge', number: 42, host: 'github.com', repo: 'team/repo', headSha: 'abc' }));
     expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Merge PR #42?', confirmLabel: 'Merge PR', description: expect.stringContaining("forge's default merge method") }));
-    expect(await screen.findByRole('button', { name: 'Merged PRs (1)' })).toBeInTheDocument();
+    expect(await screen.findByRole('img', { name: 'PR status: Merged' })).toBeVisible();
     expect(prWorkflowApi.links).toHaveBeenCalledWith('s1', link.platform, true);
     expect(screen.queryByRole('button', { name: 'Merge' })).not.toBeInTheDocument();
   });
@@ -199,7 +197,7 @@ describe('SessionPullRequests', () => {
       .mockResolvedValue({ pullRequests: [source === 'snapshot' ? merged : ready] });
     fireEvent.click(button);
     await screen.findByRole('alert');
-    expect(await screen.findByRole('button', { name: 'Merged PRs (1)' })).toBeVisible();
+    expect(await screen.findByRole('img', { name: /PR status: Merged/ })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
   });
   it('does not merge when confirmation is cancelled', async () => {
@@ -208,17 +206,18 @@ describe('SessionPullRequests', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Merge' })).toBeEnabled());
     expect(prWorkflowApi.change).not.toHaveBeenCalled();
   });
-  it('counts merged links and allows unlinking them from an expanded drawer', async () => {
+  it('shows compact merged cards below open PRs and allows unlinking them', async () => {
     const merged = { ...link, pr: { ...link.pr, status: 'merged' as const } };
-    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [merged, { ...merged, number: 43, pr: { ...merged.pr, number: 43 } }] });
-    vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [merged, { ...merged, number: 43, pr: { ...merged.pr, number: 43 } }] });
+    const links = [merged, { ...link, number: 43, pr: { ...link.pr, number: 43 } }, { ...merged, number: 44, pr: { ...merged.pr, number: 44 } }];
+    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: links });
+    vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: links });
     mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'Merged PRs (2)' }));
-    const drawer = screen.getByRole('region', { name: 'Merged PRs' });
-    expect(drawer).toHaveAttribute('id', screen.getByRole('button', { name: 'Merged PRs (2)' }).getAttribute('aria-controls'));
-    expect(within(drawer).getAllByRole('link')).toHaveLength(2);
+    const mergedGroup = await screen.findByRole('region', { name: 'Merged PRs' });
+    expect(screen.getAllByRole('link').map((item) => item.textContent?.split(' ')[0])).toEqual(['#43', '#42', '#44']);
+    expect(within(mergedGroup).getAllByRole('img', { name: 'PR status: Merged' })).toHaveLength(2);
+    expect(within(mergedGroup).queryByRole('button', { name: 'Fix' })).not.toBeInTheDocument();
     vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [] });
-    fireEvent.click(within(drawer).getAllByRole('button', { name: 'Unlink' })[0]);
+    fireEvent.click(within(mergedGroup).getAllByRole('button', { name: 'Unlink' })[0]);
     await waitFor(() => expect(prWorkflowApi.change).toHaveBeenCalledWith('s1', 'r-box:opencode', { action: 'unlink', number: 42, host: 'github.com', repo: 'team/repo' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Linked pull requests' })).not.toBeInTheDocument());
   });
