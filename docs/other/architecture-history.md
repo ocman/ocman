@@ -47,6 +47,9 @@ failures that a runtime writes only to its process log.
 ```mermaid
 flowchart LR
     Palette[Global session palette] -->|Debounced authenticated POST /api/sessions/search| Search[Session content search]
+    Palette -->|Recent titles and directories| Sidebar[Sidebar metadata]
+    Sidebar -->|Resolve plugin origins across handoffs| Catalogue
+    Search -->|Plugin session IDs if not opted in| Catalogue[(state.db catalogue)]
     Search -->|Owner-scoped trigram lookup| History[(state_conv.db)]
     Ingest[Conversation commits and background backfill] -->|Update search index| History
     Search -->|One excerpt per matching session| Palette
@@ -60,7 +63,10 @@ flowchart LR
   Until backfill finishes, text matches may be incomplete. Title and directory
   matches do not wait for backfill or for the content request.
 - The palette merges these matches with its existing fuzzy title and directory
-  results. The content query is sent in the body, and excerpts are not cached.
+  results. Plugin sessions are hidden by default. Metadata search backfills
+  when excluded rows leave the recent page short, and content search excludes
+  plugin sessions and their handoff bindings before limiting results. The
+  content query and opt-in are sent in the body, and excerpts are not cached.
 
 ## Statev2 history ingestion
 

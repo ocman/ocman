@@ -52,4 +52,18 @@ describe('insertProvisionalSession', () => {
     insertProvisionalSession(client, row('new'));
     expect(client.getQueryData<Session[]>(['sessions', {}])).toBeUndefined();
   });
+
+  it('keeps new plugin sessions out of the filtered palette before refresh', () => {
+    const filtered = ['sessions', { limit: 100, excludePluginSessions: 1 }];
+    const unfiltered = ['sessions', { limit: 100 }];
+    const existing = row('existing');
+    const pluginSession: Session = { ...row('new-plugin'), origin: 'plugin' };
+    client.setQueryData(filtered, [existing]);
+    client.setQueryData(unfiltered, [existing]);
+
+    insertProvisionalSession(client, pluginSession);
+
+    expect(client.getQueryData(filtered)).toEqual([existing]);
+    expect(client.getQueryData(unfiltered)).toEqual([pluginSession, existing]);
+  });
 });

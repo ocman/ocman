@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 )
 
 type compactTestPlatform struct {
@@ -60,6 +62,49 @@ func TestSidebarEndpointCountsRunningAndRejectsBadPages(t *testing.T) {
 		s.handleSessions(w, httptest.NewRequest(http.MethodGet, "/api/sessions?view=sidebar&"+query, nil))
 		if w.Code != 400 {
 			t.Fatalf("%s status=%d", query, w.Code)
+		}
+	}
+}
+
+func TestSidebarSearchBackfillsPastPluginRunsAndHandoffs(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	cat, err := sessioncatalog.New(s.stateDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, _, err := cat.Reserve(t.Context(), sessioncatalog.Reservation{
+		OwnerID: "owner", Platform: "old", Directory: "/repo", RequestKey: "plugin-root", Origin: sessioncatalog.Plugin, OriginID: "sample", PayloadHash: strings.Repeat("a", 64),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const active = "ocm_00000000-0000-4000-8000-000000000022"
+	if _, err := s.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'old',0,1),(?,1,?,'test',0,NULL)`, root.ID, root.ID, root.ID, active); err != nil {
+		t.Fatal(err)
+	}
+	p := &compactTestPlatform{fakePlatform: &fakePlatform{PlatformID: "test"}, rows: []db.Session{
+		{ID: "regular", Origin: "user", TimeUpdated: 1}, {ID: active, Origin: "user", TimeUpdated: 500},
+	}}
+	for i := range 110 {
+		p.rows = append(p.rows, db.Session{ID: fmt.Sprintf("plugin-%d", i), Origin: "plugin", TimeUpdated: int64(i + 2)})
+	}
+	reg.Register(p)
+	for query, want := range map[string][]string{
+		"limit=100&excludePluginSessions=1": {"regular"},
+		"limit=1":                           {root.ID},
+	} {
+		w := httptest.NewRecorder()
+		s.handleSessions(w, httptest.NewRequest(http.MethodGet, "/api/sessions?view=sidebar&"+query, nil))
+		var rows []db.Session
+		if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s (%v)", query, w.Code, w.Body, err)
+		}
+		var got []string
+		for _, row := range rows {
+			got = append(got, row.ID)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s: got %v, want %v", query, got, want)
 		}
 	}
 }

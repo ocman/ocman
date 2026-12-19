@@ -18,6 +18,7 @@ import { useOneOffProjects } from '../lib/useOneOffProjects';
 import { rankPaletteProjects } from './paletteProjectSearch';
 import { rankPaletteSessions, usePaletteContentSearch, useSessionSearchSelection, type PaletteSession } from './paletteSessionSearch';
 import { usePaletteFocus } from './usePaletteFocus';
+import { PaletteSearchOptions } from './PaletteSearchOptions';
 
 type CommandItem = { kind: 'command'; id: string; label: string; description: string; run?: () => void };
 type ScopedItem = { kind: 'scoped'; id: string; label: string; description: string };
@@ -183,10 +184,11 @@ export function CommandPalette() {
   const openProjectPalette = useUiStore((s) => s.openProjectPalette);
   const openShortcuts = useUiStore((s) => s.openShortcuts);
   const mode = paletteMode;
+  const [includePluginSessions, setIncludePluginSessions] = useState(false);
   // Fetched while the session search is open; the cached list stays
   // readable for route lookups after it closes.
-  const sessions = useSessions({ limit: 100 }, { enabled: paletteOpen && mode === 'search' }).data ?? null;
-  const { matches: contentMatches, status: contentSearchStatus } = usePaletteContentSearch(paletteOpen && mode === 'search', query);
+  const sessions = useSessions({ limit: 100, excludePluginSessions: mode === 'search' && !includePluginSessions ? 1 : undefined }, { enabled: paletteOpen && mode === 'search' }).data ?? null;
+  const { matches: contentMatches, status: contentSearchStatus } = usePaletteContentSearch(paletteOpen && mode === 'search', query, includePluginSessions);
   const [actionInvocation, setActionInvocation] = useState<{ label: string; request: PluginActionRequest } | null>(null);
   const [worktreeError, setWorktreeError] = useState<string | null>(null);
   const worktreeLookup = useRef<AbortController | null>(null);
@@ -622,10 +624,7 @@ export function CommandPalette() {
   }
 
   function onInputKeyDown(e: React.KeyboardEvent) {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      closePalette(true);
-    } else if (e.key === 'ArrowDown') {
+    if (e.key === 'ArrowDown') {
       e.preventDefault();
       selectIndex(Math.min(selectedIndex + 1, results.length - 1));
     } else if (e.key === 'ArrowUp') {
@@ -646,7 +645,11 @@ export function CommandPalette() {
     mode === 'project' && projectBrowser.open && isCurrentDirectoryQuery(query, projectBrowser.directory);
 
   return (
-    <div className="oc-cmd-backdrop" onClick={() => closePalette(true)}>
+    <div className="oc-cmd-backdrop" onClick={() => closePalette(true)} onKeyDown={e => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      closePalette(true);
+    }}>
       <div className="oc-cmd-palette" data-perf="palette" onClick={(e) => e.stopPropagation()}>
         <div className="oc-cmd-input-wrap">
           <i className="bi bi-search oc-cmd-search-icon" />
@@ -678,7 +681,7 @@ export function CommandPalette() {
             }}
             onKeyDown={onInputKeyDown}
           />
-          <kbd className="oc-cmd-kbd">ESC</kbd>
+          {mode === 'search' ? <PaletteSearchOptions checked={includePluginSessions} onChange={setIncludePluginSessions} inputRef={inputRef} /> : <kbd className="oc-cmd-kbd">ESC</kbd>}
         </div>
         {contributions.unavailable && <p role="status">Some plugin actions are unavailable.</p>}
         {worktreeError && <InlineAlert>{worktreeError}</InlineAlert>}

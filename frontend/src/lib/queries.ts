@@ -232,6 +232,7 @@ type SessionsParams = {
    */
   sinceHours?: number;
   limit?: number;
+  excludePluginSessions?: 1;
 };
 
 /**
@@ -255,9 +256,8 @@ export function useSessions(
   useActivityScope(options?.enabled === false ? undefined : 'sessions');
   // Build a stable query key from the params. `sinceHours` is a stable
   // number (e.g. 12, 168) rather than a moving timestamp.
-  const key = params?.dir
-    ? ['sessions', { dir: params.dir, sinceHours: params.sinceHours, limit: params.limit, ...(params.since ? { since: params.since } : {}), ...(params.accounting ? { accounting: true } : {}) }]
-    : ['sessions', { sinceHours: params?.sinceHours, limit: params?.limit, ...(params?.since ? { since: params.since } : {}), ...(params?.accounting ? { accounting: true } : {}) }];
+  const key = ['sessions', { dir: params?.dir || undefined, sinceHours: params?.sinceHours, limit: params?.limit, since: params?.since || undefined,
+    accounting: params?.accounting || undefined, excludePluginSessions: params?.excludePluginSessions }];
 
   return useQuery<Session[]>({
     queryKey: key,
@@ -267,10 +267,10 @@ export function useSessions(
       const since = params?.since ?? (params?.sinceHours
         ? Date.now() - params.sinceHours * 60 * 60 * 1000
         : undefined);
-      return readSessionInventory(appQueryClient, key, () => api.sessions({ dir: params?.dir, ...(params?.accounting ? { since } : { sinceHours: params?.sinceHours }), limit: params?.limit, view: params?.accounting ? undefined : 'sidebar' }, signal), signal);
+      return readSessionInventory(appQueryClient, key, () => api.sessions({ dir: params?.dir, ...(params?.accounting ? { since } : { sinceHours: params?.sinceHours }), limit: params?.limit, view: params?.accounting ? undefined : 'sidebar', excludePluginSessions: params?.excludePluginSessions }, signal), signal);
     },
     refetchInterval: options?.poll ? () => params?.accounting ? SESSIONS_POLL_MS : snapshotPollingDelay('/api/sessions',
-      { dir: params?.dir, sinceHours: params?.sinceHours, limit: params?.limit, view: 'sidebar' }, SESSIONS_POLL_MS) : undefined,
+      { dir: params?.dir, sinceHours: params?.sinceHours, limit: params?.limit, view: 'sidebar', excludePluginSessions: params?.excludePluginSessions }, SESSIONS_POLL_MS) : undefined,
     enabled: options?.enabled,
   // Pinned to the app client: every session list lives in one cache that
   // code outside React patches too (lib/sessionsCache).
@@ -286,16 +286,18 @@ export { useRunningSessionCount } from './runningSessionCount';
  * `invalidateQueries(['sessions'])` triggers overwrites it. No-op for
  * lists that don't have data yet (they'll fetch fresh anyway) or that
  * are directory-scoped to a different directory. The sidebar's merged
- * list is reconciled by its own loader and is left alone.
+ * list is reconciled by its own loader and is left alone. The hub also owns
+ * filtered palette membership because execution origin can differ from the root.
  */
 export function insertProvisionalSession(qc: QueryClient, session: Session): void {
   for (const [key, existing] of qc.getQueriesData<Session[]>({ queryKey: ['sessions'] })) {
     if (!existing) continue; // no data yet → it'll fetch fresh anyway
-    if ((key[1] as { view?: string } | undefined)?.view === 'sidebar') continue;
+    const scope = key[1] as { view?: string; dir?: string; excludePluginSessions?: 1 } | undefined;
+    if (scope?.view === 'sidebar' || scope?.excludePluginSessions) continue;
     // Respect a directory filter: don't inject a /repo/a session into a
     // list scoped to /repo/b. The dir (when present) lives in the
     // second key segment (see useSessions' queryKey).
-    const scopedDir = (key[1] as { dir?: string } | undefined)?.dir;
+    const scopedDir = scope?.dir;
     if (scopedDir && scopedDir !== session.directory) continue;
     if (existing.some((s) => s.id === session.id)) continue;
     qc.setQueryData<Session[]>(key, [session, ...existing]);

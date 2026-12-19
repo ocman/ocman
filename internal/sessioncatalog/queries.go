@@ -77,6 +77,24 @@ func (s *Store) List(ctx context.Context, ownerID string, limit, offset int) ([]
 	return out, rows.Err()
 }
 
+// IDsByOrigin returns canonical session IDs for owner-scoped filtering of retained history.
+func (s *Store) IDsByOrigin(ctx context.Context, ownerID string, origin Origin) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM session_catalog WHERE owner_id=? AND origin=?`, ownerID, origin)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 func validParent(ctx context.Context, q queryer, owner, parent string) error {
 	if parent == "" {
 		return nil

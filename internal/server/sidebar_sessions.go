@@ -41,6 +41,9 @@ func (s *Server) handleSidebarSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	s.writeSessionSnapshot(w, r, func() (any, error) {
 		q.Since = sidebarSince(r)
+		if r.URL.Query().Get("excludePluginSessions") == "1" {
+			return s.sidebarSearchWithoutPlugins(r.Context(), q)
+		}
 		return s.sidebarSessionRows(r.Context(), q, false)
 	})
 }

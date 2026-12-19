@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '../lib/api';
 import { postJSON } from '../lib/api.requests';
+import { queryClient as appQueryClient } from '../lib/queryClient';
 
 vi.mock('../lib/api.requests', async (importOriginal) => ({
   ...await importOriginal<typeof import('../lib/api.requests')>(), postJSON: vi.fn(),
@@ -126,10 +128,50 @@ it('restores the opener on dismissal but leaves it alone on selection', () => {
 
 describe('CommandPalette session search', () => {
   beforeEach(() => {
+    appQueryClient.clear();
+    mocks.apiState.sessions.mockReset();
     mocks.uiState.paletteMode = 'search';
     mocks.uiState.paletteOpen = true;
     Element.prototype.scrollIntoView = vi.fn();
     vi.mocked(postJSON).mockReset();
+  });
+
+  it('only shows plugin sessions when opted in, without clearing the search', async () => {
+    const user = userEvent.setup();
+    const pluginTitle = { id: 'plugin-title', title: 'Needle plugin work', directory: '/repo', timeUpdated: 20, origin: 'plugin' };
+    const pluginText = { id: 'plugin-text', title: 'Old plugin run', directory: '/repo', timeUpdated: 1, snippet: 'A needle in plugin history' };
+    const regular = { id: 'user-title', title: 'Needle user work', directory: '/repo', timeUpdated: 10 };
+    mocks.apiState.sessions.mockResolvedValueOnce([regular]).mockResolvedValueOnce([regular, pluginTitle]);
+    vi.mocked(postJSON).mockImplementation(async (_path, body) => ({
+      indexing: false,
+      matches: (body as { includePluginSessions?: boolean }).includePluginSessions ? [pluginText] : [],
+    }));
+    renderPalette();
+    const input = screen.getByRole('combobox');
+    const options = screen.getByRole('button', { name: 'Search options' });
+    await screen.findByText('Needle user work');
+    expect(screen.queryByText(pluginTitle.title)).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { value: 'needle' } });
+    await waitFor(() => expect(postJSON).toHaveBeenCalled());
+    expect(screen.queryByText(pluginText.snippet)).not.toBeInTheDocument();
+
+    await user.tab();
+    expect(options).toHaveFocus();
+    await user.keyboard('{Enter}');
+    const toggle = screen.getByRole('menuitemcheckbox', { name: 'Include plugin sessions' });
+    expect(toggle).not.toBeChecked();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText(pluginText.snippet)).toBeInTheDocument();
+    expect(screen.getByText(pluginTitle.title)).toBeInTheDocument();
+    expect(input).toHaveValue('needle');
+
+    await user.click(options);
+    const checkedToggle = screen.getByRole('menuitemcheckbox', { name: 'Include plugin sessions' });
+    expect(checkedToggle).toBeChecked();
+    await user.click(checkedToggle);
+    expect(screen.queryByText(pluginTitle.title)).not.toBeInTheDocument();
+    expect(screen.queryByText(pluginText.snippet)).not.toBeInTheDocument();
+    expect(input).toHaveFocus();
   });
 
   it('keeps the highlighted session when a title match arrives above it', async () => {

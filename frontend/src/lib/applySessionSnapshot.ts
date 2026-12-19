@@ -3,7 +3,7 @@ import type { Session } from './api';
 import { isSidebarSessionsKey } from './sessionsCache';
 import { eventRefresh } from './eventRefresh';
 
-type ListScope = { dir?: string; sinceHours?: number; limit?: number; accounting?: boolean };
+type ListScope = { dir?: string; sinceHours?: number; limit?: number; accounting?: boolean; excludePluginSessions?: 1 };
 const reads = new Set<{ hash: string; changed: Set<string> }>();
 const identity = (row: Session) => JSON.stringify([row.platform, row.id]);
 const order = (a: Session, b: Session) => b.timeUpdated - a.timeUpdated || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -41,7 +41,8 @@ export function applySessionSnapshot(client: QueryClient, session: Session): Set
     const key: QueryKey = query.queryKey;
     const scope = (key[1] as ListScope | undefined) ?? {};
     const rows = query.state.data as Session[] | undefined;
-    if (isSidebarSessionsKey(key) || !Array.isArray(rows) || scope.accounting || session.sourceChild) continue;
+    // The hub resolves public origin across handoffs; a single execution event cannot.
+    if (isSidebarSessionsKey(key) || !Array.isArray(rows) || scope.accounting || scope.excludePluginSessions || session.sourceChild) continue;
     const matches = matchesScope(session, scope);
     const existing = rows.find(row => identity(row) === identity(session));
     if (!existing || existing.sourceChild) continue;

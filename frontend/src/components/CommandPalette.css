@@ -34,12 +34,16 @@
 }
 .oc-cmd-input {
   flex: 1;
+  min-width: 0;
   background: none;
   border: none;
   outline: none;
   color: var(--text);
   font-size: 15px;
   font-family: inherit;
+}
+.oc-dropdown-menu.oc-cmd-search-options {
+  z-index: 10000;
 }
 .oc-cmd-input::placeholder { color: var(--overlay0); }
 .oc-cmd-browser-icon,

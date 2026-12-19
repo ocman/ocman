@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/statev2"
 )
 
@@ -60,5 +61,58 @@ func TestSessionContentSearchRoute(t *testing.T) {
 	srv.auth = newTestAuth(t, "password")
 	if w := request(mux, http.MethodPost, `{"query":"needle"}`); w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated search: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestSessionContentSearchPluginOptIn(t *testing.T) {
+	srv := testServer(t)
+	history := storedProjectFixture(t, srv)
+	catalogue, err := sessioncatalog.New(srv.stateDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugin, _, err := catalogue.Reserve(t.Context(), sessioncatalog.Reservation{
+		OwnerID: "fixture", Platform: "test", Directory: "/repo", RequestKey: "plugin-run", Origin: sessioncatalog.Plugin, OriginID: "sample", PayloadHash: strings.Repeat("a", 64),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const binding = "ocm_00000000-0000-4000-8000-000000000022"
+	if _, err := srv.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'old',0,1),(?,1,?,'test',0,NULL)`, plugin.ID, plugin.ID, plugin.ID, binding); err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{"ocm_regular", plugin.ID, binding}
+	for i, id := range ids {
+		if _, err := history.Commit(t.Context(), statev2.Batch{
+			Session:  statev2.Session{Key: statev2.Key{InstanceID: "fixture", SessionID: id}, Title: "Earlier work", Directory: "/repo", UpdatedAt: int64(i + 1)},
+			Messages: []statev2.Message{{ID: "m", Role: "assistant", ConversationVisible: true}},
+			Parts:    []statev2.Part{{ID: "p", MessageID: "m", Kind: "text", Text: "needle"}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mux := mustRoutes(t, srv)
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+	}{
+		{"default", `{"query":"needle"}`, ids[:1]},
+		{"opt in", `{"query":"needle","includePluginSessions":true}`, []string{binding, plugin.ID, ids[0]}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/sessions/search", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, req)
+			var result struct{ Matches []statev2.SessionTextMatch }
+			if err := json.Unmarshal(w.Body.Bytes(), &result); w.Code != http.StatusOK || err != nil || len(result.Matches) != len(tc.want) {
+				t.Fatalf("expected matches %v, got %d %s (%v)", tc.want, w.Code, w.Body, err)
+			}
+			for i, match := range result.Matches {
+				if match.ID != tc.want[i] {
+					t.Fatalf("match %d: got %q want %q", i, match.ID, tc.want[i])
+				}
+			}
+		})
 	}
 }

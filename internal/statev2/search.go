@@ -32,14 +32,22 @@ type SessionTextMatch struct {
 }
 
 // SearchSessionText returns at most 20 owner-local sessions, newest first.
-// Limiting sessions instead of parts stops a long conversation crowding out others.
-func (d *DB) SearchSessionText(ctx context.Context, owner, query string) ([]SessionTextMatch, error) {
+// Excluded session IDs do not count toward the limit.
+func (d *DB) SearchSessionText(ctx context.Context, owner, query string, excludedIDs ...string) ([]SessionTextMatch, error) {
 	if owner == "" {
 		return nil, fmt.Errorf("statev2: invalid session search scope")
 	}
 	needle := asciiLower(strings.TrimSpace(query))
 	if utf8.RuneCountInString(needle) < 3 || strings.ContainsRune(needle, 0) {
 		return []SessionTextMatch{}, nil
+	}
+	excluded := "[]"
+	if len(excludedIDs) > 0 {
+		raw, err := json.Marshal(excludedIDs)
+		if err != nil {
+			return nil, err
+		}
+		excluded = string(raw)
 	}
 	// Quote for FTS's query grammar as well as binding for SQL. "OR", quotes
 	// and punctuation in user input are literal, not FTS operators.
@@ -53,7 +61,7 @@ func (d *DB) SearchSessionText(ctx context.Context, owner, query string) ([]Sess
 		// sessions already fill the page, we don't need to rank older hits.
 		// Bound the probe for unusually long sessions or a sparse recent window.
 		probeCtx, cancel := context.WithTimeout(ctx, 40*time.Millisecond)
-		matches, err := d.readSessionSearch(probeCtx, needle, recentSessionSearchSQL, owner, needle)
+		matches, err := d.readSessionSearch(probeCtx, needle, recentSessionSearchSQL, owner, excluded, needle)
 		timedOut := errors.Is(probeCtx.Err(), context.DeadlineExceeded)
 		cancel()
 		if err == nil && len(matches) == 20 {
@@ -63,7 +71,7 @@ func (d *DB) SearchSessionText(ctx context.Context, owner, query string) ([]Sess
 			return nil, err
 		}
 	}
-	return d.readSessionSearch(ctx, needle, indexedSessionSearchSQL, phrase, owner)
+	return d.readSessionSearch(ctx, needle, indexedSessionSearchSQL, phrase, owner, excluded)
 }
 
 const searchVisible = `p.source_deleted=0 AND p.kind='text' AND m.source_deleted=0
@@ -82,12 +90,14 @@ const indexedSessionSearchSQL = `WITH hits AS (
 		JOIN instance i ON i.id=d.instance_id
 		JOIN session s ON (s.instance_id,s.id)=(d.instance_id,d.session_id)
 		` + searchPartJoins + `
-		WHERE f.text MATCH ? AND i.owner_id=? AND s.source_deleted=0 AND ` + searchVisible + `
+		WHERE f.text MATCH ? AND i.owner_id=? AND s.source_deleted=0
+		AND s.id NOT IN (SELECT value FROM json_each(?)) AND ` + searchVisible + `
 	)` + searchResultsSQL
 
 const recentSessionSearchSQL = `WITH recent AS MATERIALIZED (
 		SELECT s.instance_id,s.id,s.updated_at FROM session s JOIN instance i ON i.id=s.instance_id
-		WHERE i.owner_id=? AND s.source_deleted=0 ORDER BY s.updated_at DESC,s.id,s.instance_id LIMIT 32
+		WHERE i.owner_id=? AND s.source_deleted=0 AND s.id NOT IN (SELECT value FROM json_each(?))
+		ORDER BY s.updated_at DESC,s.id,s.instance_id LIMIT 32
 	), hits AS (
 		SELECT ` + searchHitColumns + ` FROM recent s
 		CROSS JOIN session_search_doc d ON (d.instance_id,d.session_id)=(s.instance_id,s.id)

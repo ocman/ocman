@@ -109,7 +109,8 @@ a call is pending or running. Click the line to see the individual calls.
 settings and actions. Global session search also finds phrases of three or more
 characters in stored prompts and replies on this machine, even in older sessions.
 Matching conversations show an excerpt. Sessions on remote machines still match
-by title or directory only.
+by title or directory only. Plugin sessions are hidden by default. To find them,
+open **Search options** on the right of the search bar and check **Include plugin sessions**.
 `/new [title]`, `/clear` and `/wt` cover the common actions, and renaming is
 keyboard-driven.
 

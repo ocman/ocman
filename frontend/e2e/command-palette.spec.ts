@@ -85,6 +85,39 @@ async function openPaletteStore(page: import('@playwright/test').Page, mode: 'co
   await expect(page.locator('.oc-cmd-palette')).toBeVisible({ timeout: 3_000 });
 }
 
+test('search options can include plugin sessions', async ({ mockedPage: page }) => {
+  const pluginTitle = 'Plugin build session';
+  const pluginSession = { ...MOCK_SESSION, id: 'ocm_plugin_test', title: pluginTitle, origin: 'plugin' };
+  await page.route(/\/api\/sessions\?(?=.*\blimit=100\b)/, route => {
+    const excludePlugins = new URL(route.request().url()).searchParams.get('excludePluginSessions') === '1';
+    return route.fulfill({ json: excludePlugins ? [MOCK_SESSION] : [MOCK_SESSION, pluginSession] });
+  });
+  await page.goto('/sessions');
+  await openPaletteStore(page, 'search');
+  const input = page.getByRole('combobox', { name: 'Search commands and sessions' });
+  await expect(page.getByRole('option', { name: new RegExp(MOCK_SESSION.title) })).toBeVisible();
+  const pluginResult = page.getByRole('option', { name: /Plugin build session/ });
+  await expect(pluginResult).toHaveCount(0);
+
+  const options = page.getByRole('button', { name: 'Search options' });
+  await options.click();
+  const toggle = page.getByRole('menuitemcheckbox', { name: 'Include plugin sessions' });
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect(pluginResult).toBeVisible();
+  await expect(input).toBeFocused();
+
+  await options.press('Enter');
+  await expect(toggle).toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(toggle).toHaveCount(0);
+  await expect(input).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(options).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(input).toHaveCount(0);
+});
+
 test('session search keeps its selection when a later result ranks above it', async ({ mockedPage: page }) => {
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
