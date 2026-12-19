@@ -70,7 +70,7 @@
 .sidebar-machine-usage {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 0px;
 }
 
 .sidebar-machine-track {
