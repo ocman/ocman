@@ -11,6 +11,7 @@ export interface UseAutoApproveOptions {
 export interface UseAutoApproveResult {
   /** Whether auto-approve is currently enabled for this session. */
   enabled: boolean;
+  ready: boolean;
   /** Error message from enabling/disabling, if any. */
   toggleError: string | null;
   /** Enable or disable auto-approve for this session. */
@@ -35,37 +36,29 @@ export function useAutoApprove({
   // Global default from settings — applied when no per-session override exists.
   const autoApproveDefault = useUiStore((s) => s.autoApproveDefault);
 
-  const [enabled, setEnabledState] = useState(false);
+  const [value, setValue] = useState<{ sessionId: string; enabled: boolean }>();
+  const ready = capable && value?.sessionId === sessionId;
   const [toggleError, setToggleError] = useState<string | null>(null);
 
-  // Fetch initial state on mount (and when sessionId or global default changes).
-  // When no per-session override exists, apply the global default and persist it.
+  // The owner resolves the default. Only an explicit user action creates an override.
   useEffect(() => {
     if (!capable || !sessionId) return;
     let cancelled = false;
     getAutoApprove(sessionId).then((res) => {
-      if (cancelled) return;
-      if (!res.overridden && autoApproveDefault !== res.enabled) {
-        // Apply the global default and persist it so the server
-        // remembers the choice for this session.
-        setAutoApproveApi(sessionId, autoApproveDefault).catch(() => {});
-        setEnabledState(autoApproveDefault);
-      } else {
-        setEnabledState(res.enabled);
-      }
+      if (!cancelled) setValue({ sessionId, enabled: res.enabled });
     }).catch(() => { /* best-effort */ });
     return () => { cancelled = true; };
-  }, [sessionId, capable, getAutoApprove, setAutoApproveApi, autoApproveDefault]);
+  }, [sessionId, capable, getAutoApprove, autoApproveDefault]);
 
   const setEnabled = async (on: boolean) => {
     setToggleError(null);
     try {
       await setAutoApproveApi(sessionId, on);
-      setEnabledState(on);
+      setValue({ sessionId, enabled: on });
     } catch (e) {
       setToggleError(e instanceof Error ? e.message : 'Failed to update auto-approve setting');
     }
   };
 
-  return { enabled, toggleError, setEnabled };
+  return { enabled: ready && value.enabled, ready, toggleError, setEnabled };
 }

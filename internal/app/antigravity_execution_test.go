@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -133,6 +134,21 @@ exit 2
 		t.Fatalf("start = %+v", started)
 	}
 	path := base + "/api/session/" + started.SessionID
+	readAutoApprove := func(enabled, overridden bool) {
+		t.Helper()
+		resp, err := client.Get(path + "/auto-approve")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var result struct{ Enabled, Overridden bool }
+		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil || resp.StatusCode != http.StatusOK || result.Enabled != enabled || result.Overridden != overridden {
+			t.Fatalf("auto-approve = %+v, HTTP %d (%v); want enabled=%t overridden=%t", result, resp.StatusCode, err, enabled, overridden)
+		}
+	}
+	readAutoApprove(false, false)
+	post("/api/settings/auto-approve", map[string]bool{"enabled": true}, http.StatusNoContent, nil)
+	readAutoApprove(true, false)
 	waitRunningCount := func(want int) {
 		t.Helper()
 		eventually(t, fmt.Sprintf("Antigravity running count %d", want), func() bool {
@@ -223,11 +239,24 @@ exit 2
 			return detail.Session.Status == db.StatusDone && slices.Contains(texts, reply)
 		})
 		waitRunningCount(0)
-		if detail.Session.ID != started.SessionID || len(detail.Messages) != len(want) || !slices.Equal(texts, want) {
+		wantMessages := len(want)
+		if n == 2 {
+			// The history includes the synthetic approval notice in addition to
+			// the four native text messages.
+			wantMessages++
+			texts = slices.DeleteFunc(texts, func(text string) bool { return text == "" })
+		}
+		if detail.Session.ID != started.SessionID || len(detail.Messages) != wantMessages || !slices.Equal(texts, want) {
 			t.Fatalf("turn %d history = session %q, %d messages, %q, want %q", n, detail.Session.ID, len(detail.Messages), texts, want)
 		}
 	}
 	finishTurn(1, first, "Antigravity reply 1")
+	reviewer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":"{\"verdict\":\"safe\",\"reasoning\":\"Prints a test string.\"}"}}]}`)
+	}))
+	t.Cleanup(reviewer.Close)
+	post("/api/settings/judge-endpoint", map[string]any{"format": "openai", "endpoint": reviewer.URL, "model": "fake-reviewer", "minSafeProbability": 0.99}, http.StatusOK, nil)
+	post("/api/settings/judge-delay", map[string]int{"delayMs": 0}, http.StatusOK, nil)
 	if id := waitSessionIdentity(t, base, "antigravity", fakeAgySession).ID; id != started.SessionID {
 		t.Fatalf("native conversation mapped to %q, start returned %q", id, started.SessionID)
 	}
@@ -249,6 +278,8 @@ exit 2
 	})
 	post("/api/session/"+started.SessionID+"/message?platform=antigravity", map[string]string{"message": second}, http.StatusNoContent, nil)
 	finishTurn(2, first, "Antigravity reply 1", second, "Antigravity reply 2")
+	post("/api/session/"+started.SessionID+"/auto-approve", map[string]bool{"enabled": false}, http.StatusNoContent, nil)
+	readAutoApprove(false, true)
 	if id := waitSessionIdentity(t, base, "antigravity", fakeAgySession).ID; id != started.SessionID {
 		t.Fatalf("native conversation mapped to %q after restart, want %q", id, started.SessionID)
 	}
@@ -366,6 +397,20 @@ func runFakeAgy(root string) error {
 				return errors.New("prompt did not target the selected native conversation with one text block")
 			}
 			n := len(steps)/2 + 1
+			if n == 2 {
+				if err := enc.Encode(json.RawMessage(`{"jsonrpc":"2.0","id":"test-permission","method":"session/request_permission","params":{"sessionId":"` + fakeAgySession + `","toolCall":{"toolCallId":"tool","kind":"execute","rawInput":{"command":"echo test"}},"options":[{"kind":"allow_once","name":"Allow this time","optionId":"one"}]}}`)); err != nil {
+					return err
+				}
+				var reply struct {
+					ID     string
+					Result struct {
+						Outcome struct{ Outcome, OptionID string }
+					}
+				}
+				if err := dec.Decode(&reply); err != nil || reply.ID != "test-permission" || reply.Result.Outcome.Outcome != "selected" || reply.Result.Outcome.OptionID != "one" {
+					return fmt.Errorf("automatic permission reply = %+v (%v)", reply, err)
+				}
+			}
 			reply := fmt.Sprintf("Antigravity reply %d", n)
 			if err := chunk(reply); err != nil {
 				return err

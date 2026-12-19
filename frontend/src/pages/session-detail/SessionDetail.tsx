@@ -34,6 +34,7 @@ import { RateLimitBanner } from '../../components/RateLimitBanner';
 import './ComposerNotices.css';
 import { SessionBackgroundTasksNotice } from './SessionBackgroundTasksNotice';
 import { PermissionModeLock } from '../../components/PermissionModeLock';
+import { SessionAutoApproveToggle } from './SessionAutoApproveToggle';
 import { SessionPermissions } from '../../components/session/SessionPermissions';
 import { SessionWarningBanner } from '../../components/SessionWarningBanner';
 import { McpAuthBanner } from '../../components/McpAuthBanner';
@@ -426,9 +427,10 @@ export function SessionDetail({ id }: SessionDetailProps) {
   // Auto-approve enabled/disabled state. The actual judge runs server-side;
   // checking/approval state arrives via SSE (ocman.permission.checking and
   // ocman.permission.auto-approved) and is reflected through the reducer.
+  const canAutoApprove = caps.autoApprove && !!session && !session.readOnly;
   const autoApprove = useAutoApprove({
     sessionId: session?.id ?? '',
-    capable: caps.autoApprove && portAvailable,
+    capable: canAutoApprove,
   });
 
   // Whether the backend judge is currently evaluating the pending permission.
@@ -671,8 +673,10 @@ export function SessionDetail({ id }: SessionDetailProps) {
   const hasMore = platformMessageCount(messages) < totalMessages;
   const lastMsg = messages.length > 0 ? messages[messages.length - 1] : null;
   const sessionId = session?.id;
-  const permissionControl = caps.permissionRules && session?.permissionRules !== false && portAvailable && sessionId
-    ? <PermissionModeLock sessionId={sessionId} /> : null;
+  const permissionControl = <>
+    {caps.permissionRules && session?.permissionRules !== false && portAvailable && sessionId && <PermissionModeLock sessionId={sessionId} />}
+    {canAutoApprove && <SessionAutoApproveToggle key={sessionId} autoApprove={autoApprove} />}
+  </>;
   const showSseNotice = portAvailable && !sseActive;
   const showSseDebug = debugMode && sseDebugEvents.length > 0;
 
@@ -997,7 +1001,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                             onReply: handlePermissionReply,
                             disabled: answeringPermission,
                             error: permissionError,
-                            autoApproveCapable: caps.autoApprove,
+                            autoApproveCapable: canAutoApprove && autoApprove.ready,
                             autoApproveEnabled: autoApprove.enabled,
                             autoApproveChecking,
                             judgeStartsAt,

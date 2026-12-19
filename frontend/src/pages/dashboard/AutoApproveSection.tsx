@@ -37,7 +37,16 @@ export function AutoApproveSection() {
   // The reviewer model picks an OpenCode model; the Claude judge is fixed.
   const judgeModelSelectable = useHostCapability('judgeModel');
   const [modelCatalog, setModelCatalog] = useState({ models: [] as string[], entries: [] as SessionModelEntry[], default: '' });
-  const { getPromptSections, getJudgeDelay } = api;
+  const { getPromptSections, getJudgeDelay, getAutoApproveDefault } = api;
+  const [defaultLoaded, setDefaultLoaded] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getAutoApproveDefault().then((enabled) => {
+      if (active) { setAutoApproveDefault(enabled); setDefaultLoaded(true); }
+    }).catch(() => { /* Keep the toggle disabled without a confirmed default. */ });
+    return () => { active = false; };
+  }, [getAutoApproveDefault, setAutoApproveDefault]);
 
   // Settings keeps this section mounted while open: load what the backend
   // judge actually uses, even if another client changed it.
@@ -73,8 +82,12 @@ export function AutoApproveSection() {
         <SettingToggle
           ariaLabel="Enable auto-approve by default"
           checked={autoApproveDefault}
+          disabled={!defaultLoaded}
           save={autoApproveSave}
-          onSave={(next) => setAutoApproveDefault(next)}
+          onSave={async (next) => {
+            await api.setAutoApproveDefault(next);
+            setAutoApproveDefault(next);
+          }}
         />
       </SettingRow>
       <SettingRow setting="human-review-window">

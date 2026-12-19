@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strconv"
 	"sync"
 	"sync/atomic"
 )
@@ -152,6 +153,8 @@ func (d *DB) managedSettingValue(key string) (value string, ok, managed bool) {
 		return "", false, false
 	}
 	switch key {
+	case AutoApproveDefaultSettingKey:
+		return strconv.FormatBool(s.AutoApproveDefault), true, true
 	case JudgeModelSettingKey:
 		return s.JudgeModel, s.JudgeModel != "", true
 	}
@@ -166,7 +169,7 @@ func (d *DB) rejectManagedWrite(key string) error {
 		return nil
 	}
 	switch key {
-	case JudgeModelSettingKey, managedJudgeDelayKey, managedPromptSectionsKey:
+	case AutoApproveDefaultSettingKey, JudgeModelSettingKey, managedJudgeDelayKey, managedPromptSectionsKey:
 		return fmt.Errorf("%w: %s", ErrManagedSetting, key)
 	}
 	return nil

@@ -31,7 +31,7 @@ func (s *Server) newAutoapproveModule(engine autoapprove.Deps) *autoapprove.Modu
 		Engine:         engine,
 		Store:          s.stateDB,
 		Session:        s.resolvePlatformForSession,
-		DefaultEnabled: s.AutoApproveDefault,
+		DefaultEnabled: func() bool { return s.autoApproveDefault },
 		OpenCode:       s.openCodeEnabled,
 		Watchers:       s.openCodeWatchers,
 		ModelEntries:   s.reviewerModelEntries,

@@ -394,9 +394,8 @@ func (s *Server) WithAutoApproveDefault(enabled bool) *Server {
 // remote with a hub snapshot it is the hub's default, not -auto-approve.
 func (s *Server) AutoApproveDefault() bool {
 	if s.stateDB != nil {
-		if managed, ok := s.stateDB.ManagedSettings(); ok {
-			return managed.AutoApproveDefault
-		}
+		enabled, err := s.stateDB.AutoApproveDefault(context.Background(), s.autoApproveDefault)
+		return err == nil && enabled
 	}
 	return s.autoApproveDefault
 }

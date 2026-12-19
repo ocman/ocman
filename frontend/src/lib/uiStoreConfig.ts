@@ -22,7 +22,7 @@ export type PaletteCommand =
 
 export const uiStorePersistence: PersistOptions<UiStore, Partial<UiStore>> = {
   name: 'ocman:ui',
-  version: 8,
+  version: 9,
   migrate: (persisted, version) => {
     if (!persisted || typeof persisted !== 'object') return persisted as Partial<UiStore>;
     const next = persisted as Record<string, unknown>;
@@ -32,6 +32,7 @@ export const uiStorePersistence: PersistOptions<UiStore, Partial<UiStore>> = {
       delete next.collapsedProjects;
       delete next.projectOrder;
     }
+    delete next.autoApproveDefault;
     return next as Partial<UiStore>;
   },
   partialize: (s) => ({
@@ -56,7 +57,6 @@ export const uiStorePersistence: PersistOptions<UiStore, Partial<UiStore>> = {
     changesSidebarTabOrder: s.changesSidebarTabOrder,
     changesSidebarTabSizes: s.changesSidebarTabSizes,
     artifactsSidebarScope: s.artifactsSidebarScope,
-    autoApproveDefault: s.autoApproveDefault,
     autoApproveDelayMs: s.autoApproveDelayMs,
     promptSections: s.promptSections,
     dashboardTimeRangeDefault: s.dashboardTimeRangeDefault,

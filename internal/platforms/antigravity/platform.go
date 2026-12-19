@@ -86,7 +86,7 @@ func (p *Platform) Capabilities() platforms.Capabilities {
 	}
 	return platforms.Capabilities{Composer: true, Abort: true, RespondPermission: true,
 		RespondQuestion: true, Events: true, PermissionRules: true, ExactPatterns: true, PushPrompts: true,
-		ModelCatalog: true, Handoff: directTextHandoff()}
+		ModelCatalog: true, AutoApprove: true, Handoff: directTextHandoff()}
 }
 
 // directTextHandoff delivers a switch brief as one prompt: Antigravity has no

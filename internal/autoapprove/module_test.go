@@ -78,8 +78,30 @@ func TestModuleRoutesAreAuthGuarded(t *testing.T) {
 			t.Errorf("%s mounted as %s, want localSetting: the judge endpoint is an outbound-URL credential switch and must stay localhost-gated", pattern, kind)
 		}
 	}
-	if len(r.kind) != 10 {
+	if len(r.kind) != 11 {
 		t.Fatalf("routes = %v", r.kind)
+	}
+}
+
+func TestAutoApproveDefaultSetting(t *testing.T) {
+	store := statetest.Open(t)
+	const path = "/api/settings/auto-approve"
+	m := newTestModule(store)
+	if rec := serve(m, http.MethodGet, path, ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"enabled":false`) {
+		t.Fatalf("initial default: %d %s", rec.Code, rec.Body)
+	}
+	if rec := serve(m, http.MethodPost, path, `{"enabled":true}`); rec.Code != http.StatusNoContent {
+		t.Fatalf("save default: %d %s", rec.Code, rec.Body)
+	}
+	m = newTestModule(store)
+	if rec := serve(m, http.MethodGet, path, ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"enabled":true`) {
+		t.Fatalf("saved default: %d %s", rec.Code, rec.Body)
+	}
+	if err := store.EnableManagedSettings(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if rec := serve(m, http.MethodPost, path, `{"enabled":false}`); rec.Code != http.StatusConflict {
+		t.Fatalf("managed default write: %d %s", rec.Code, rec.Body)
 	}
 }
 

@@ -67,7 +67,10 @@ func (m *Module) SessionAutoApprove(ctx context.Context, adapter platforms.Platf
 		return AutoApproveState{}, fmt.Errorf("getting auto-approve state: %w", err)
 	}
 	if !exists {
-		value = m.defaultEnabled()
+		value, err = m.Store.AutoApproveDefault(ctx, m.defaultEnabled())
+		if err != nil {
+			return AutoApproveState{}, err
+		}
 	}
 	return AutoApproveState{Enabled: value, Overridden: exists}, nil
 }

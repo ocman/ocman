@@ -144,6 +144,9 @@ func TestPreUpgradeSupervisorIdentityIsNotCurrent(t *testing.T) {
 
 func TestManagedHistoryKeepsStandaloneSessionsReadOnly(t *testing.T) {
 	p, external := newTestPlatform(t)
+	if !p.Capabilities().AutoApprove {
+		t.Fatal("managed Antigravity must offer Ocman's auto-approve")
+	}
 	ctx := t.Context()
 	before, err := p.HistoryIdentity(ctx)
 	if err != nil || before.Platform != ID || before.SourceKey == "" {
@@ -204,7 +207,7 @@ func TestStandalonePlatformDoesNotOfferExecution(t *testing.T) {
 	}
 	defer p.Close()
 	ctx := t.Context()
-	if p.ID() != ID || p.DisplayName() != "Antigravity" || p.Available(ctx) || p.Capabilities().Composer {
+	if p.ID() != ID || p.DisplayName() != "Antigravity" || p.Available(ctx) || p.Capabilities().Composer || p.Capabilities().AutoApprove {
 		t.Fatal("an absent standalone store must not be available or runnable")
 	}
 	seedConversation(t, root, standaloneID, "Standalone")

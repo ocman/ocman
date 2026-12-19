@@ -12,6 +12,8 @@ const store = vi.hoisted(() => ({
   getJudgeModelOptions: vi.fn(),
   getPromptSections: vi.fn().mockResolvedValue([]),
   getJudgeDelay: vi.fn().mockResolvedValue(0),
+  getAutoApproveDefault: vi.fn().mockResolvedValue(false),
+  setAutoApproveDefault: vi.fn().mockResolvedValue(undefined),
   setPromptSections: vi.fn(),
   setAutoApproveDelayMs: vi.fn(),
   setPromptSectionsApi: vi.fn().mockResolvedValue(undefined),
@@ -71,6 +73,16 @@ describe('AutoApproveSection reviewer model', () => {
     render(<AutoApproveSection />);
     await vi.waitFor(() => expect(store.setPromptSections).toHaveBeenCalledWith([{ title: 'Repo', content: 'rules' }]));
     await vi.waitFor(() => expect(store.setAutoApproveDelayMs).toHaveBeenCalledWith(2500));
+  });
+
+  it('saves the default on the server', async () => {
+    store.getJudgeModel.mockResolvedValue('');
+    store.getJudgeModelOptions.mockResolvedValue({ models: [], default: '' });
+    render(<AutoApproveSection />);
+    const toggle = screen.getByRole('checkbox', { name: 'Enable auto-approve by default' });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    fireEvent.click(toggle);
+    await waitFor(() => expect(store.setAutoApproveDefault).toHaveBeenCalledWith(true));
   });
 
   it('lists the catalog and labels the built-in default', async () => {

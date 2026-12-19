@@ -5,8 +5,24 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 )
+
+const AutoApproveDefaultSettingKey = "auto_approve.default"
+
+// AutoApproveDefault returns the stored or hub-managed default, falling back
+// to the startup default if the user has not saved one.
+func (d *DB) AutoApproveDefault(ctx context.Context, fallback bool) (bool, error) {
+	value, exists, err := d.GetSetting(ctx, AutoApproveDefaultSettingKey)
+	if err != nil {
+		return false, err
+	}
+	if !exists {
+		return fallback, nil
+	}
+	return strconv.ParseBool(value)
+}
 
 // GetSetting returns the string value stored under key. The second
 // return value is false when no row exists for the key, distinguishing
@@ -75,7 +91,7 @@ func (d *DB) SetSetting(ctx context.Context, key, value string) error {
 	if err != nil {
 		return err
 	}
-	if key == JudgeModelSettingKey {
+	if key == JudgeModelSettingKey || key == AutoApproveDefaultSettingKey {
 		d.notifyManagedSettingsChange()
 	}
 	return nil

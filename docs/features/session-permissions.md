@@ -62,6 +62,13 @@ them.
 
 ## Native permissions and ocman review
 
+**Settings → Auto-approve → Enable by default** turns on the Ocman AI reviewer
+for sessions across platforms on this machine and its managed remotes. The
+**Auto-approve** button in the session composer overrides that default for one
+session, even before a permission
+prompt appears. The reviewer only handles permission requests the agent sends
+to Ocman. Imported read-only sessions cannot use it.
+
 Native platform approvals and ocman's auto-approval judge are separate controls.
 Claude Code 2.1.299 or newer exposes native Auto through the session permission
 menu. OpenCode keeps its existing permission rules and ocman reviewer; it does

@@ -22,7 +22,7 @@ type ModuleDeps struct {
 	// Session resolves the adapter owning a request's session, writing the
 	// error response itself when there is none.
 	Session func(w http.ResponseWriter, r *http.Request, sessionID string) platforms.Platform
-	// DefaultEnabled is read per request: the server-wide default.
+	// DefaultEnabled supplies the startup fallback when no setting was saved.
 	DefaultEnabled func() bool
 	// ModelOptions lists selectable judge models; nil asks the running
 	// OpenCode instances.
@@ -69,6 +69,7 @@ func (m *Module) Routes(r module.Router) {
 	r.Handle("GET /api/session/{id}/approved-permissions", m.withSession(m.handleApprovedPermissions))
 	r.Handle("GET /api/session/{id}/permission-policy", m.withSession(m.handleManualPolicy))
 	r.Handle("PUT /api/session/{id}/permission-policy", m.withSession(m.handleManualPolicy))
+	r.Setting("/api/settings/auto-approve", m.handleAutoApproveDefault)
 	r.Setting("/api/settings/prompt-sections", m.handlePromptSections)
 	r.Setting("/api/settings/judge-delay", m.handleJudgeDelay)
 	r.Setting("/api/settings/judge-model", m.handleJudgeModel)

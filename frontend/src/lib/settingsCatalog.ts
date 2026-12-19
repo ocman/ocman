@@ -251,7 +251,7 @@ export const SETTINGS = {
   'auto-approve-default': {
     group: 'permissions',
     title: 'Enable by default',
-    description: 'Automatically start the AI permission reviewer for every new session. You can also enable or disable it per session from the permission prompt.',
+    description: 'Use the AI permission reviewer across all platforms unless a session has its own override. Change the override from the session composer.',
     example: 'Turn it on so a new session\'s "npm test" prompt is judged and approved without you clicking Allow.',
     keywords: 'auto-approve judge permission reviewer',
   },

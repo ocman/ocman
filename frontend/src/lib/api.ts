@@ -203,6 +203,8 @@ export const api = {
   getPromptSections: () => fetchJSON<Array<{ title: string; content: string; enabled?: boolean }>>('/api/settings/prompt-sections'),
   setPromptSections: (sections: Array<{ title: string; content: string; enabled?: boolean }>): Promise<void> => postJSON<void>('/api/settings/prompt-sections', sections, { parseJSON: false }),
   getJudgeDelay: () => fetchJSON<{ delayMs: number }>('/api/settings/judge-delay').then((r) => r.delayMs),
+  getAutoApproveDefault: () => fetchJSON<{ enabled: boolean }>('/api/settings/auto-approve').then((r) => r.enabled),
+  setAutoApproveDefault: (enabled: boolean) => postJSON<void>('/api/settings/auto-approve', { enabled }, { parseJSON: false }),
   setJudgeDelay: (delayMs: number): Promise<void> => postJSON<void>('/api/settings/judge-delay', { delayMs }, { parseJSON: false }),
   getJudgeModel: () => fetchJSON<{ model: string }>('/api/settings/judge-model').then((r) => r.model),
   setJudgeModel: (model: string): Promise<void> => postJSON<void>('/api/settings/judge-model', { model }, { parseJSON: false }),
