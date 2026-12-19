@@ -9,11 +9,14 @@ import { RemoteErrorBanner } from './RemoteErrorBanner';
 import { Pagination } from '../Pagination';
 import './UpstreamRemoteGroup.css';
 
+interface ReconciliationEntry { numbers: string; complete: boolean; attempts: number }
+export type LinkedPRReconciliation = Map<string, ReconciliationEntry>;
+
 export interface UpstreamRemoteGroupProps {
   kind: 'prs' | 'issues';
   /** Sorted, comma-separated numbers linked to this owner and repository. */
   linkedPRNumbers?: string;
-  checkedLinks?: Map<string, string>;
+  checkedLinks?: LinkedPRReconciliation;
   upstream: Upstream;
   directory: string;
   /** Where row actions launch; undefined disables them. */
@@ -159,23 +162,35 @@ export function UpstreamRemoteGroup({
   );
 }
 
-function useLinkedPRListRefresh(enabled: boolean, numbers: string, list: UseUpstreamListResult<PR | Issue>, key: string, saved?: Map<string, string>) {
+function useLinkedPRListRefresh(enabled: boolean, numbers: string, list: UseUpstreamListResult<PR | Issue>, key: string, saved?: LinkedPRReconciliation) {
   const { loading, items, rateLimit, error, refresh } = list;
-  const local = useRef(new Map<string, string>());
+  const local = useRef<LinkedPRReconciliation>(new Map());
+  const attemptedHere = useRef<ReconciliationEntry>(null);
   const rateLimited = rateLimit.limited || (error instanceof UpstreamApiError && error.envelope?.error.code === 'rate_limited');
   useEffect(() => {
+    if (!enabled || loading) return;
     const checkedLinks = saved ?? local.current;
-    const checked = checkedLinks.get(key) ?? '';
-    if (!enabled || loading || checked === numbers) return;
-    const previous = checked.split(',');
-    if (numbers) checkedLinks.set(key, numbers);
-    else checkedLinks.delete(key);
+    if (!numbers) {
+      checkedLinks.delete(key);
+      return;
+    }
+    const previous = checkedLinks.get(key);
+    const entry = previous?.numbers === numbers ? previous : { numbers, complete: false, attempts: 0 };
+    checkedLinks.set(key, entry);
+    if (rateLimited || entry.complete || entry.attempts >= 2 || attemptedHere.current === entry) return;
     // Linked PRs are authoritative evidence that a cached list may be stale.
-    // Wait for any older read, then bypass both caches once per link set.
+    // Retry an unsuccessful forced read only once, on a later mount.
+    const alreadyChecked = previous?.complete ? previous.numbers.split(',') : [];
     const missing = numbers.split(',').some((number) =>
-      number && !previous.includes(number) && !items.some((item) => item.number === Number(number)));
-    if (missing && !rateLimited) refresh(true);
-  }, [enabled, numbers, loading, items, rateLimited, refresh, saved, key]);
+      !alreadyChecked.includes(number) && !items.some((item) => item.number === Number(number)));
+    if (!missing && !error) {
+      entry.complete = true;
+    } else if (missing) {
+      attemptedHere.current = entry;
+      entry.attempts++;
+      void refresh(true).then((success) => { if (success) entry.complete = true; });
+    }
+  }, [enabled, numbers, loading, items, error, rateLimited, refresh, saved, key]);
 }
 
 // jsdom has no scrollIntoView, hence the optional call.

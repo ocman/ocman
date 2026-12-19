@@ -15,7 +15,7 @@ export interface UseUpstreamListResult<T extends UpstreamListItem> {
   error: UpstreamApiError | Error | null;
   pagination: Pagination;
   rateLimit: RateLimit;
-  refresh: (fresh?: boolean) => void;
+  refresh: (fresh?: boolean) => Promise<boolean>;
   setPage: (page: number) => void;
   page: number;
 }
@@ -62,9 +62,15 @@ export function useUpstreamList<T extends UpstreamListItem>(opts: {
     error: active ? error : null,
     pagination: active ? query.data?.pagination ?? EMPTY_PAGINATION : EMPTY_PAGINATION,
     rateLimit: active && !query.isFetching ? query.data?.rateLimit ?? EMPTY_RATE_LIMIT : EMPTY_RATE_LIMIT,
-    refresh: (refresh = true) => {
+    refresh: async (refresh = true) => {
+      if (!active || !visible) return false;
       fresh.current = refresh;
-      if (active && visible) void query.refetch();
+      try {
+        const result = await query.refetch({ throwOnError: true });
+        return result.isSuccess && !result.data?.rateLimit?.limited && !result.data?.rateLimit?.stale;
+      } catch {
+        return false;
+      }
     },
     setPage: page => setSelection({ filters, page }),
     page,

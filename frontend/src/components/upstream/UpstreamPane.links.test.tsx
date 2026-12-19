@@ -158,6 +158,36 @@ it('does not force another list refresh after switching away and back with uncha
   expect(freshReads()).toHaveLength(1);
 });
 
+it.each([true, false])('retries a failed reconciliation once on a later mount (retry succeeds: %s)', async (recovers) => {
+  let attempts = 0;
+  const fetch = vi.spyOn(api, 'fetchPRs').mockImplementation(async ({ refresh }) => {
+    if (refresh && (++attempts === 1 || !recovers)) throw new Error('offline');
+    return { prs: refresh ? [link.pr] : [], pagination: { page: 1, hasMore: false }, rateLimit: { limited: false } };
+  });
+  vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link] });
+  const { rerender } = render(view(0, []));
+  await screen.findByRole('tabpanel', { name: 'Linked PRs' });
+  rerender(view());
+  await openPRs();
+  await screen.findByText('offline');
+  expect(attempts).toBe(1);
+
+  const reopen = async () => {
+    await userEvent.click(screen.getByRole('tab', { name: 'Linked PRs' }));
+    await openPRs();
+  };
+  await reopen();
+  if (recovers) await within(await screen.findByTestId('upstream-prs-list')).findByText(link.pr.title);
+  else await screen.findByText('offline');
+  expect(attempts).toBe(2);
+
+  fetch.mockClear();
+  await reopen();
+  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  await screen.findByText('No pull requests.');
+  expect(attempts).toBe(2);
+});
+
 it('also honors rate-limit errors returned by the backend', async () => {
   const fetch = vi.spyOn(api, 'fetchPRs').mockRejectedValue(new api.UpstreamApiError({
     error: { code: 'rate_limited', message: 'Slow down', retryAfter: '2099-01-01T00:00:00Z' },

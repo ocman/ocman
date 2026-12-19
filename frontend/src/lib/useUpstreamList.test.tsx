@@ -14,13 +14,13 @@ it('only bypasses the backend cache for an explicit refresh, not page changes or
   }));
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
   expect(fetch.mock.calls[0][0].refresh).toBe(false);
-  act(() => result.current.refresh());
+  await act(() => result.current.refresh());
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
   expect(fetch.mock.calls[1][0].refresh).toBe(true);
   act(() => result.current.setPage(2));
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
   expect(fetch.mock.calls[2][0].refresh).toBe(false);
-  act(() => result.current.refresh(false));
+  await act(() => result.current.refresh(false));
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(4));
   expect(fetch.mock.calls[3][0].refresh).toBe(false);
 });
@@ -94,4 +94,3 @@ it('does not expose rows from another owner or query', async () => {
     hook.unmount();
   }
 });
-

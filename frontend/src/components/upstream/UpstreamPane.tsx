@@ -4,7 +4,7 @@ import type { StateFilter, Upstream } from '../../lib/upstreamApi';
 import type { PaneSummary } from '../SessionChangesSidebar';
 import { useGitInfo } from '../../lib/useGitInfo';
 import { ProjectLabel } from '../ProjectLabel';
-import { UpstreamRemoteGroup } from './UpstreamRemoteGroup';
+import { UpstreamRemoteGroup, type LinkedPRReconciliation } from './UpstreamRemoteGroup';
 import { LaunchPlatformContext } from './launchPlatform';
 import { clearPRChecksCache } from '../../lib/prChecksCache';
 import { useUpstreamPreferences } from '../../lib/upstreamPreferences';
@@ -112,7 +112,7 @@ export function UpstreamPane({
   const hasLinks = linkedPRs.length > 0;
   const canBrowse = !upstreamsReady || upstreams.length > 0;
   // Keep the reconciliation guard, not the list or its queries, alive across tabs.
-  const checkedLinks = useMemo(() => new Map<string, string>(), [remoteId, directory]); // eslint-disable-line react-hooks/exhaustive-deps -- Reset for a different project checkout.
+  const checkedLinks = useMemo<LinkedPRReconciliation>(() => new Map(), [remoteId, directory]); // eslint-disable-line react-hooks/exhaustive-deps -- Reset for a different project checkout.
 
   const { tab, prState, issueState, prMine, issueMine } = useUpstreamPreferences((state) => state.preferences);
   const setPreferences = useUpstreamPreferences((state) => state.setPreferences);
@@ -210,7 +210,7 @@ export function UpstreamPane({
 
 interface UpstreamTabContentProps {
   kind: Tab;
-  checkedLinks?: Map<string, string>;
+  checkedLinks?: LinkedPRReconciliation;
   linkedPRs?: PRLink[];
   directory: string | undefined;
   projectId?: string;

@@ -45,6 +45,7 @@ const linked: PRLink = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  upstreamListMock.refresh.mockResolvedValue(true);
   localStorage.clear();
   useUpstreamPreferences.setState(useUpstreamPreferences.getInitialState());
   upstreamListMock.items = [];
