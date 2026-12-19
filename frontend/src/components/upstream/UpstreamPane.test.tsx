@@ -55,6 +55,23 @@ beforeEach(() => {
 });
 
 describe('UpstreamPane owner-scoped resources', () => {
+  it('shows a linked refresh error and retry while browsing the repository', async () => {
+    vi.mocked(prWorkflowApi.links).mockImplementation(async (_id, _platform, fresh) => {
+      if (fresh) throw new Error('offline');
+      return { pullRequests: [linked] };
+    });
+    vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [linked] });
+    let refresh: (() => void) | undefined;
+    render(<ConfirmContext.Provider value={vi.fn()}><UpstreamPane sessionId="s1" launchPlatform={linked.platform} directory="/repo" remoteId="box" upstreams={upstreams} onRefresh={(callback) => { refresh = callback; }} /></ConfirmContext.Provider>);
+    await screen.findByRole('tabpanel', { name: 'Linked PRs' });
+    await userEvent.click(screen.getByRole('tab', { name: 'PRs' }));
+    await act(async () => refresh!());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not refresh linked PRs.');
+    await userEvent.click(screen.getByRole('button', { name: 'Retry links' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: 'PRs' })).toBeVisible();
+  });
+
   it('discovers links on Issues, opens the first tab, and restores browsing after unlink', async () => {
     useUpstreamPreferences.getState().setPreferences({ tab: 'issues' });
     vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [] });

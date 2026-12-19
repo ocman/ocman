@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { beginLinkedPRRead, useLinkedPRState } from '../../lib/linkedPRState';
 import { Button, ButtonGroup, TextareaField } from '../Control';
@@ -16,14 +16,22 @@ import { onPRMetadataUpdated } from '../../lib/useGlobalEvents';
 import { LinkedPRStatus } from './LinkedPRStatus';
 import './SessionPullRequests.css';
 
-interface Props { sessionId: string; platform: string; linksVersion?: number; refreshVersion?: number; onLinksLoaded?: (links: PRLink[]) => void; visible?: boolean }
+interface Props {
+  sessionId: string;
+  platform: string;
+  linksVersion?: number;
+  refreshVersion?: number;
+  onLinksLoaded?: (links: PRLink[]) => void;
+  visible?: boolean;
+  renderPanel?: (content: ReactNode) => ReactNode;
+}
 const linkKey = (link: PRLink) => `${link.remote.host}/${link.remote.repo}/${link.number}`;
 
 export function SessionPullRequests(props: Props) {
   return <SessionLinks key={`${props.platform}:${props.sessionId}`} {...props} />;
 }
 
-function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, onLinksLoaded, visible = true }: Props) {
+function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, onLinksLoaded, visible = true, renderPanel = (content) => content }: Props) {
   const client = useQueryClient();
   const [savedLinks, setLinks] = useState<PRLink[] | null>(null);
   const shared = useLinkedPRState(savedLinks ?? []);
@@ -146,7 +154,9 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
   };
   const change = (link: PRLink, action: string) => prWorkflowApi.change(sessionId, platform, { action, number: link.number, host: link.remote.host, repo: link.remote.repo });
   const feedback = (link: PRLink, action: string) => run(async () => { const result = await prWorkflowApi.feedback(sessionId, platform, link, action); if (mounted.current) setPrompt(result.prompt); });
-  if (!visible || (savedLinks?.length === 0 && !error && !snapshotStatus)) return null;
+  const warning = error && <p role="alert">{error} <Button variant="ghost" onClick={() => void run(load, false)}>Retry links</Button></p>;
+  if (!visible) return <>{warning && <div className="oc-session-pr-warning">{warning}</div>}{renderPanel(null)}</>;
+  if (savedLinks?.length === 0 && !error && !snapshotStatus) return renderPanel(null);
   const links = savedLinks?.map((link, index) => {
     const outcome = outcomes.get(linkKey(link));
     const lastKnown = !!snapshotStatus || !!outcome?.metadataUnavailable;
@@ -193,12 +203,12 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
       {link.lastError && <p role="status">{link.lastError}</p>}
     </article>;
   };
-  return <section className="oc-session-prs" aria-label="Linked pull requests">
-    {error && <p role="alert">{error} <Button variant="ghost" onClick={() => void run(load, false)}>Retry links</Button></p>}
+  return renderPanel(<section className="oc-session-prs" aria-label="Linked pull requests">
+    {warning}
     {!error && (snapshotStatus || links === null) && <p role="status">{snapshotStatus ? prSnapshotMessage[snapshotStatus] : 'Loading linked PRs…'}</p>}
     {snapshotStatus && !!links?.length && <p role="status">Showing last known linked pull requests.</p>}
     {links?.filter((entry) => !isMerged(entry)).map(renderLink)}
     {mergedLinks.length > 0 && <div className="oc-session-pr-merged" role="region" aria-label="Merged PRs">{mergedLinks.map(renderLink)}</div>}
     {prompt !== null && <Modal label="Review feedback task" onClose={() => setPrompt(null)}><ModalHeader title="Review feedback task" closeLabel="Close feedback task" onClose={() => setPrompt(null)} /><p>Review this task before copying it into your session. Nothing has been sent.</p><TextareaField aria-label="PR feedback task" value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={14} /><ModalFooter label="Feedback task actions"><CopyButton text={prompt} label="Copy task" /><Button onClick={() => setPrompt(null)}>Close</Button></ModalFooter></Modal>}
-  </section>;
+  </section>);
 }

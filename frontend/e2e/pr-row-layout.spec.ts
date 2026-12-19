@@ -56,7 +56,11 @@ async function openUpstreamWith(page: Page, sidebarWidth: number, prs: unknown[]
   await page.route('/api/project/pr-checks*', checksRoute);
   await page.route(`/api/session/${MOCK_SESSION.id}/pull-request-checks*`, checksRoute);
   await page.goto(`/session/${MOCK_SESSION.id}`);
-  const row = page.getByTestId('pr-row-42');
+  // The demo fixture links a PR, so wait for the linked tab to become active
+  // before switching to the repository list this spec measures.
+  await expect(page.getByRole('tab', { name: 'Linked PRs', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: 'PRs', exact: true }).click();
+  const row = page.getByRole('tabpanel', { name: 'PRs', exact: true }).getByTestId('pr-row-42');
   await expect(row).toBeVisible({ timeout: 30_000 });
   return row;
 }
@@ -125,4 +129,3 @@ test('forge label chips stop at half the row width', async ({ mockedPage: page }
   expect(g.labelWidth[0]).toBeLessThanOrEqual(g.metaWidth / 2 + 1);
   expect(await row.locator('.oc-upstream-row-label').evaluate(e => e.scrollWidth > e.clientWidth)).toBe(true);
 });
-

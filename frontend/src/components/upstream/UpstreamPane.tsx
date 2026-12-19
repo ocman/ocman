@@ -111,6 +111,8 @@ export function UpstreamPane({
   const linkedPRs = loadedLinks.scope === linkScope ? loadedLinks.links : EMPTY_LINKS;
   const hasLinks = linkedPRs.length > 0;
   const canBrowse = !upstreamsReady || upstreams.length > 0;
+  // Keep the reconciliation guard, not the list or its queries, alive across tabs.
+  const checkedLinks = useMemo(() => new Map<string, string>(), [remoteId, directory]); // eslint-disable-line react-hooks/exhaustive-deps -- Reset for a different project checkout.
 
   const { tab, prState, issueState, prMine, issueMine } = useUpstreamPreferences((state) => state.preferences);
   const setPreferences = useUpstreamPreferences((state) => state.setPreferences);
@@ -154,16 +156,18 @@ export function UpstreamPane({
 
       {/* Keep membership reads alive on every tab. Before links are known,
           show loading and retry feedback without exposing an empty tab. */}
-      {sessionId && launchPlatform && <TabsContent value="linked" forceMount hidden={!showLinkedContent}
-        className={hasLinks ? 'oc-upstream-panel' : undefined}
-        {...(!hasLinks && { role: undefined, 'aria-labelledby': undefined, tabIndex: undefined })}>
-        <SessionPullRequests sessionId={sessionId} platform={launchPlatform} linksVersion={linksVersion} refreshVersion={refreshVersion} onLinksLoaded={onLinksLoaded} visible={showLinkedContent} />
-      </TabsContent>}
+      {sessionId && launchPlatform && <SessionPullRequests sessionId={sessionId} platform={launchPlatform} linksVersion={linksVersion}
+        refreshVersion={refreshVersion} onLinksLoaded={onLinksLoaded} visible={showLinkedContent}
+        renderPanel={(content) => <TabsContent value="linked" hidden={!showLinkedContent} className={hasLinks ? 'oc-upstream-panel' : undefined}
+          forceMount {...(!hasLinks && { role: undefined, 'aria-labelledby': undefined, tabIndex: undefined })}>
+          {content}
+        </TabsContent>} />}
       {!canBrowse && !hasLinks && <NoUpstreamMessage directory={directory} />}
       {canBrowse && <TabsContent value="prs" className="oc-upstream-panel">
         <UpstreamTabContent
           key="prs"
           kind="prs"
+          checkedLinks={checkedLinks}
           linkedPRs={linkedPRs}
           directory={directory}
           projectId={projectId}
@@ -206,6 +210,7 @@ export function UpstreamPane({
 
 interface UpstreamTabContentProps {
   kind: Tab;
+  checkedLinks?: Map<string, string>;
   linkedPRs?: PRLink[];
   directory: string | undefined;
   projectId?: string;
@@ -224,6 +229,7 @@ interface UpstreamTabContentProps {
 
 function UpstreamTabContent({
   kind,
+  checkedLinks,
   linkedPRs = EMPTY_LINKS,
   directory,
   projectId,
@@ -297,6 +303,7 @@ function UpstreamTabContent({
         <UpstreamRemoteGroup
           key={`${remoteId}/${directory}/${u.host}/${u.remote}`}
           kind={kind}
+          checkedLinks={checkedLinks}
           linkedPRNumbers={linkedPRs
             .filter((link) => link.remoteId === remoteId && link.remote.host === u.host && link.remote.repo === u.repo)
             .map((link) => link.number).sort((a, b) => a - b).join(',')}

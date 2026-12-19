@@ -13,6 +13,7 @@ export interface UpstreamRemoteGroupProps {
   kind: 'prs' | 'issues';
   /** Sorted, comma-separated numbers linked to this owner and repository. */
   linkedPRNumbers?: string;
+  checkedLinks?: Map<string, string>;
   upstream: Upstream;
   directory: string;
   /** Where row actions launch; undefined disables them. */
@@ -29,6 +30,7 @@ export interface UpstreamRemoteGroupProps {
 export function UpstreamRemoteGroup({
   kind,
   linkedPRNumbers = '',
+  checkedLinks,
   upstream,
   directory,
   launchDirectory,
@@ -57,7 +59,8 @@ export function UpstreamRemoteGroup({
     enabled,
   });
 
-  useLinkedPRListRefresh(kind === 'prs' && enabled, linkedPRNumbers, list);
+  const linkKey = JSON.stringify([upstream.remote, upstream.host, upstream.repo]);
+  useLinkedPRListRefresh(kind === 'prs' && enabled, linkedPRNumbers, list, linkKey, checkedLinks);
 
   // Push our refresh callback up; unregister on unmount.
   useEffect(() => {
@@ -156,20 +159,23 @@ export function UpstreamRemoteGroup({
   );
 }
 
-function useLinkedPRListRefresh(enabled: boolean, numbers: string, list: UseUpstreamListResult<PR | Issue>) {
+function useLinkedPRListRefresh(enabled: boolean, numbers: string, list: UseUpstreamListResult<PR | Issue>, key: string, saved?: Map<string, string>) {
   const { loading, items, rateLimit, error, refresh } = list;
-  const checkedLinks = useRef('');
+  const local = useRef(new Map<string, string>());
   const rateLimited = rateLimit.limited || (error instanceof UpstreamApiError && error.envelope?.error.code === 'rate_limited');
   useEffect(() => {
-    if (!enabled || loading || checkedLinks.current === numbers) return;
-    const previous = checkedLinks.current.split(',');
-    checkedLinks.current = numbers;
+    const checkedLinks = saved ?? local.current;
+    const checked = checkedLinks.get(key) ?? '';
+    if (!enabled || loading || checked === numbers) return;
+    const previous = checked.split(',');
+    if (numbers) checkedLinks.set(key, numbers);
+    else checkedLinks.delete(key);
     // Linked PRs are authoritative evidence that a cached list may be stale.
     // Wait for any older read, then bypass both caches once per link set.
     const missing = numbers.split(',').some((number) =>
       number && !previous.includes(number) && !items.some((item) => item.number === Number(number)));
     if (missing && !rateLimited) refresh(true);
-  }, [enabled, numbers, loading, items, rateLimited, refresh]);
+  }, [enabled, numbers, loading, items, rateLimited, refresh, saved, key]);
 }
 
 // jsdom has no scrollIntoView, hence the optional call.

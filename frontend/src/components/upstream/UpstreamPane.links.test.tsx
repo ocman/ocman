@@ -140,6 +140,24 @@ it('honors a rate-limited list without triggering an automatic retry', async () 
   expect(fetch.mock.calls.some(([params]) => params.refresh)).toBe(false);
 });
 
+it('does not force another list refresh after switching away and back with unchanged links', async () => {
+  const fetch = vi.spyOn(api, 'fetchPRs').mockResolvedValue({
+    prs: [], pagination: { page: 1, hasMore: false }, rateLimit: { limited: false },
+  });
+  vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [link] });
+  const { rerender } = render(view(0, []));
+  await screen.findByRole('tabpanel', { name: 'Linked PRs' });
+  rerender(view());
+  await openPRs();
+  const freshReads = () => fetch.mock.calls.filter(([params]) => params.refresh);
+  await waitFor(() => expect(freshReads()).toHaveLength(1));
+  await userEvent.click(screen.getByRole('tab', { name: 'Linked PRs' }));
+  await openPRs();
+  await screen.findByText('No pull requests.');
+  await act(async () => {});
+  expect(freshReads()).toHaveLength(1);
+});
+
 it('also honors rate-limit errors returned by the backend', async () => {
   const fetch = vi.spyOn(api, 'fetchPRs').mockRejectedValue(new api.UpstreamApiError({
     error: { code: 'rate_limited', message: 'Slow down', retryAfter: '2099-01-01T00:00:00Z' },
