@@ -407,8 +407,11 @@ func runFakeAgy(root string) error {
 						Outcome struct{ Outcome, OptionID string }
 					}
 				}
-				if err := dec.Decode(&reply); err != nil || reply.ID != "test-permission" || reply.Result.Outcome.Outcome != "selected" || reply.Result.Outcome.OptionID != "one" {
-					return fmt.Errorf("automatic permission reply = %+v (%v)", reply, err)
+				if err := dec.Decode(&reply); err != nil {
+					return fmt.Errorf("decode automatic permission reply: %w", err)
+				}
+				if reply.ID != "test-permission" || reply.Result.Outcome.Outcome != "selected" || reply.Result.Outcome.OptionID != "one" {
+					return fmt.Errorf("unexpected automatic permission reply: %+v", reply)
 				}
 			}
 			reply := fmt.Sprintf("Antigravity reply %d", n)
