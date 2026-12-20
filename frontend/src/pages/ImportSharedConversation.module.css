@@ -5,5 +5,9 @@
 /* The app header already shows the page title. */
 .page > h1 { display: none; }
 .page > label { display: grid; gap: 8px; min-width: 0; }
+.page .projectSelect:focus { border-color: var(--accent); }
+@media (forced-colors: none) {
+  .page .projectSelect:focus-visible { outline: none; }
+}
 .paste { display: grid; gap: 12px; justify-items: start; }
 .paste > label { display: grid; gap: 8px; width: 100%; max-width: 560px; }

@@ -32,7 +32,9 @@ test('Alt+Space opens the palette from a focused navigation control', async ({ m
   await page.goto('/sessions');
   await expect(page.getByRole('searchbox', { name: 'Search sessions' })).toBeVisible();
   await page.getByRole('button', { name: 'Collapse navigation' }).press('Alt+Space');
-  await expect(page.getByRole('combobox', { name: 'Search commands and sessions' })).toBeFocused();
+  const input = page.getByRole('combobox', { name: 'Search commands and sessions' });
+  await expect(input).toBeFocused();
+  await expect(input.locator('..')).toHaveCSS('border-bottom-color', 'rgb(137, 180, 250)');
 });
 
 test('Alt+Space opens the command palette', async ({ mockedPage: page }) => {

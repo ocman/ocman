@@ -82,6 +82,10 @@
   max-height: 200px;
 }
 .oc-composer-input::placeholder { color: var(--overlay0); }
+.oc-composer:not(:has(.oc-composer-input:focus)) { background-color: color-mix(in srgb, var(--bg-card) 60%, var(--bg)); }
+@media (forced-colors: active) {
+  .oc-composer-input:focus-visible { outline: 2px solid highlight; outline-offset: -2px; }
+}
 .oc-composer-disabled .oc-composer { border-left-color: var(--text-dim); }
 .oc-composer-disabled .oc-composer-input,
 .oc-composer-disabled .oc-composer-bar-left > :not(.oc-bar-launch),

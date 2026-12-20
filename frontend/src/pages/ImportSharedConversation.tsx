@@ -5,7 +5,7 @@ import { useProjects } from '../lib/queries';
 import { mergeRelayChunks, parseRelayShareURL, readRelayShare } from '../lib/relayShare';
 import { saveDraft } from '../lib/composerDraft';
 import { usePageTitle } from '../lib/headerContext';
-import { Button, TextField } from '../components/Control';
+import { Button, SelectField, TextField } from '../components/Control';
 import { InlineAlert } from '../components/InlineAlert';
 
 /** Plain-language reason a share link cannot be opened, or '' when it parses. */
@@ -132,13 +132,13 @@ export function ImportSharedConversation() {
         <>
           <label>
             Project
-            <select value={directory} onChange={(event) => setDirectory(event.target.value)}>
+            <SelectField className={styles.projectSelect} value={directory} onChange={(event) => setDirectory(event.target.value)}>
               {projects.map((project) => (
                 <option key={`${project.remoteId ?? 'local'}:${project.directory}`} value={project.directory}>
                   {project.directory}
                 </option>
               ))}
-            </select>
+            </SelectField>
           </label>
           <button type="button" disabled={busy || !directory} onClick={() => void fork()}>
             {busy ? 'Creating…' : 'Create local fork'}

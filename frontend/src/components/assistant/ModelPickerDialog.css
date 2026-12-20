@@ -7,16 +7,6 @@
   align-self: flex-start;
 }
 .oc-model-picker--rail .oc-cmd-input { min-width: 0; }
-/* Keyboard focus marks the whole search row, not a box around the text. */
-.oc-model-picker .oc-cmd-input-wrap:has(.oc-cmd-input:focus-visible) {
-  border-bottom-color: var(--accent);
-  box-shadow: inset 0 -1px 0 var(--accent);
-}
-.oc-model-picker .oc-cmd-input-wrap:has(.oc-cmd-input:focus-visible) .oc-cmd-search-icon { color: var(--accent); }
-@media (forced-colors: active) {
-  /* Forced colors drop the accent border and shadow, so outline the row instead. */
-  .oc-model-picker .oc-cmd-input-wrap:has(.oc-cmd-input:focus-visible) { outline: 2px solid highlight; outline-offset: -2px; }
-}
 .oc-model-picker-effort { flex: none; }
 .oc-model-picker-actions {
   display: flex;

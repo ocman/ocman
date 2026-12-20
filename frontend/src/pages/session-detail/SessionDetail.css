@@ -45,10 +45,13 @@
   border-radius: 0;
   background: transparent;
   color: var(--text-dim);
-  transition: background 0.15s;
 }
 .session-sidebar-search:focus-within {
-  background: transparent;
+  color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+@media (forced-colors: active) {
+  .session-sidebar-search:focus-within { outline: 2px solid highlight; outline-offset: -2px; }
 }
 .session-sidebar-search-icon {
   flex-shrink: 0;

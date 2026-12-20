@@ -1,5 +1,27 @@
 import { test, expect, MOCK_SESSION } from './fixtures';
 
+test('composer keeps its usual background while typing and darkens on blur', async ({ mockedPage: page }) => {
+  await page.goto(`/session/new?dir=${encodeURIComponent(MOCK_SESSION.directory)}&platform=opencode`);
+  const composer = page.getByTestId('conversation-composer');
+  const prompt = composer.getByRole('textbox');
+  const box = composer.locator('.oc-composer');
+  await prompt.click();
+  await expect(prompt).toBeFocused();
+  await expect(box).toHaveCSS('background-color', 'rgb(49, 50, 68)');
+  await prompt.blur();
+  await expect(box).not.toHaveCSS('background-color', 'rgb(49, 50, 68)');
+});
+
+test('session sidebar search highlights its row while focused', async ({ mockedPage: page }) => {
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+  const row = page.getByTestId('sidebar-search');
+  const search = row.getByRole('searchbox', { name: 'Search sessions' });
+  await search.click();
+  await expect(row).not.toHaveCSS('box-shadow', 'none');
+  await search.blur();
+  await expect(row).toHaveCSS('box-shadow', 'none');
+});
+
 test.describe('narrow-screen mouse controls', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: false });
   for (const view of ['page', 'drawer'] as const) {
