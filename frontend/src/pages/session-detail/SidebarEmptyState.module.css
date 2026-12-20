@@ -1,0 +1,11 @@
+.root { padding-top: 12px; }
+.root :global(.bi-chat-dots) { color: var(--accent); }
+.shortcut { margin: 0; color: var(--subtext0); font-size: 12px; }
+.shortcut kbd {
+  display: inline-block;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  background: var(--surface0);
+  color: var(--text);
+  font: 11px/1.5 var(--font-conversation-mono);
+}

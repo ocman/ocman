@@ -49,6 +49,17 @@ test('the empty workspace opens the project picker without a sidebar session or 
   await expect(page.getByRole('option', { name: /myapp/ })).toBeVisible();
 });
 
+test('the empty sidebar shows the shortcut and opens the project picker', async ({ mockedPage: page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.route(/\/api\/sessions(?:\?.*)?$/, route => route.fulfill({ json: [] }));
+  await page.goto('/session/new');
+
+  const empty = page.getByTestId('session-sidebar').getByRole('region', { name: 'No sessions yet' });
+  await expect(empty).toContainText(/Or press (Alt|⌥)\+N/);
+  await empty.getByRole('button', { name: 'New session' }).press('Enter');
+  await expect(page.getByPlaceholder('Select a project to start a session...')).toBeFocused();
+});
+
 for (const width of [390, 700, 768]) {
   test(`Details keeps keyboard focus out of the empty workspace at ${width}px`, async ({ mockedPage: page }) => {
     await page.setViewportSize({ width, height: 844 });

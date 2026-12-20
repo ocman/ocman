@@ -11,6 +11,8 @@ import { rememberConversationDraft, useNewConversationDrafts } from '../../lib/n
 import { useBetaFeatures } from '../../lib/betaFeatures';
 import { useBackendConversationDrafts } from '../../lib/backendConversationDrafts';
 import { fetchJSON, postJSON } from '../../lib/api.requests';
+import { KEYBINDINGS_QUERY_KEY } from '../../lib/keybindings';
+import { queryClient } from '../../lib/queryClient';
 
 vi.mock('../../lib/api.requests', async (original) => ({ ...await original<typeof import('../../lib/api.requests')>(), fetchJSON: vi.fn(async () => []), postJSON: vi.fn(async () => undefined) }));
 import { cloneElement } from 'react';
@@ -95,6 +97,30 @@ function renderSidebar(
 }
 
 describe('SessionSidebar', () => {
+  it('offers the same new session action as the toolbar and shows the configured shortcut', () => {
+    queryClient.setQueryData(KEYBINDINGS_QUERY_KEY, { 'site.project-palette': [{ code: 'KeyZ', alt: true }] });
+    const onNewSession = vi.fn();
+    const view = renderSidebar({ directory: '/repo', sessions: [] }, {}, { onNewSession });
+    const empty = screen.getByRole('region', { name: 'No sessions yet' });
+
+    expect(empty).toHaveTextContent('Choose a project to start a conversation.');
+    expect(within(empty).getByText(/Z$/, { selector: 'kbd' })).toBeVisible();
+    fireEvent.click(within(empty).getByRole('button', { name: 'New session' }));
+    expect(onNewSession).toHaveBeenCalledOnce();
+
+    view.update({ recentSessions: [session()] });
+    expect(screen.queryByRole('region', { name: 'No sessions yet' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the new session action available without a shortcut binding', () => {
+    queryClient.setQueryData(KEYBINDINGS_QUERY_KEY, {});
+    renderSidebar({ directory: '/repo', sessions: [] }, {});
+    const empty = screen.getByRole('region', { name: 'No sessions yet' });
+
+    expect(within(empty).getByRole('button', { name: 'New session' })).toBeVisible();
+    expect(within(empty).queryByText(/Or press/)).not.toBeInTheDocument();
+  });
+
   it.each([100, 300])('hands off a hover preview to a pinned drawer row only within the grace period (%i ms)', (elapsed) => {
     vi.useFakeTimers();
     try {

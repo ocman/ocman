@@ -6,7 +6,7 @@ import { SidebarDrawers } from './SidebarDrawers';
 import { Resizer } from '../../components/Resizer';
 import { SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, useUiStore } from '../../lib/uiStore';
 import { SkeletonLines } from '../../components/Skeleton';
-import { GettingStartedEmpty } from '../../components/GettingStartedEmpty';
+import { SidebarEmptyState } from './SidebarEmptyState';
 import { setVisibleSidebarSessions } from '../../lib/sidebarHelpers';
 import { nestSessions } from '../../lib/nestSessions';
 import { useDraftSessionIds } from '../../lib/composerDraft';
@@ -273,7 +273,7 @@ export const SessionSidebar = memo(function SessionSidebar({
         {loadingRecentSessions ? (
           <SkeletonLines rows={10} label="Loading sessions" />
         ) : stableDrafts.recent.length === 0 && !preparedDrafts.length ? (
-          <GettingStartedEmpty compact />
+          <SidebarEmptyState onNewSession={onNewSession} />
         ) : (
           renderFlatView()
         )}

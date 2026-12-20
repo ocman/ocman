@@ -2,12 +2,12 @@ import { useUiStore } from '../lib/uiStore';
 import { Button } from './Control';
 import styles from './GettingStartedEmpty.module.css';
 
-export function GettingStartedEmpty({ compact = false }: { compact?: boolean }) {
+export function GettingStartedEmpty() {
   const openProjectPalette = useUiStore((s) => s.openProjectPalette);
   return (
     <div
       data-testid="getting-started-empty"
-      className={`${styles.root}${compact ? ` ${styles.compact}` : ''}`}
+      className={styles.root}
     >
       <strong className={styles.heading}>No sessions yet</strong>
       <p className={styles.copy}>
