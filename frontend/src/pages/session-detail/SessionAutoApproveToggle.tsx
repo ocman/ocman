@@ -16,6 +16,6 @@ export function SessionAutoApproveToggle({ autoApprove }: { autoApprove: UseAuto
     </Button>
     {toggleError && <span role="alert">{toggleError}</span>}
     {readOnlyReason && <span>{readOnlyReason}</span>}
-    {loadError && <span role="alert">Auto-approve unavailable. <Button type="button" size="small" onClick={retry}>Retry auto-approve</Button></span>}
+    {loadError && <span role="alert">Could not refresh auto-approve. <Button type="button" size="small" onClick={retry}>Retry auto-approve</Button></span>}
   </>;
 }

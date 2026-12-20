@@ -34,6 +34,33 @@ func TestAutoApproveDefaultHonorsReadOnlyYAML(t *testing.T) {
 	}
 }
 
+func TestFileConfigDefersLegacyAutoApproveForReadOnlyYAML(t *testing.T) {
+	db := openTestStateDB(t)
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("version: 1\n"), 0400); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetSetting(ctx, AutoApproveDefaultSettingKey, "true"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.EnableFileConfig(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	if enabled, err := db.AutoApproveDefault(ctx, true); err != nil || enabled {
+		t.Fatalf("default while migration is pending = %v, %v; want false", enabled, err)
+	}
+	if err := os.Chmod(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.EnableFileConfig(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	if enabled, err := db.AutoApproveDefault(ctx, false); err != nil || !enabled {
+		t.Fatalf("default after import = %v, %v; want true", enabled, err)
+	}
+}
+
 func TestFileConfigImportsLegacyAutoApproveOnce(t *testing.T) {
 	for _, explicit := range []bool{false, true} {
 		t.Run(fmt.Sprint(explicit), func(t *testing.T) {

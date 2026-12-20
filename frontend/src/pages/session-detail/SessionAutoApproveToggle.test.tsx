@@ -55,6 +55,18 @@ it('explains why an older owner cannot accept a checked write', async () => {
   expect(toggle).toHaveAttribute('aria-pressed', 'true');
 });
 
+it('keeps the acknowledged setting visible when the confirmation read fails', async () => {
+  api.getAutoApprove.mockResolvedValueOnce({ enabled: false, overridden: false });
+  render(<Session />);
+  const toggle = screen.getByRole('button', { name: 'Auto-approve' });
+  await waitFor(() => expect(toggle).toBeEnabled());
+  api.getAutoApprove.mockRejectedValueOnce(new Error('offline'));
+  fireEvent.click(toggle);
+  expect(await screen.findByRole('button', { name: 'Retry auto-approve' })).toBeVisible();
+  expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  expect(toggle).toBeDisabled();
+});
+
 it('retries a failed owner read without writing an override', async () => {
   api.getAutoApprove.mockRejectedValueOnce(new Error('offline'));
   render(<Session />);

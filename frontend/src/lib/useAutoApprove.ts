@@ -11,6 +11,7 @@ export interface UseAutoApproveOptions {
 export interface UseAutoApproveResult {
   /** Whether auto-approve is currently enabled for this session. */
   enabled: boolean;
+  readable: boolean;
   ready: boolean;
   loadError: boolean;
   readOnlyReason?: string;
@@ -39,9 +40,11 @@ export function useAutoApprove({
   const revision = useSettingsRevision();
   const [attempt, setAttempt] = useState(0);
   const key = JSON.stringify([sessionId, revision, attempt]);
-  const [value, setValue] = useState<{ key: string; state: Awaited<ReturnType<typeof getAutoApprove>> | null }>();
-  const ready = capable && value?.key === key && value.state !== null;
-  const loadError = capable && value?.key === key && value.state === null;
+  const [value, setValue] = useState<{ sessionId: string; key?: string; state: Awaited<ReturnType<typeof getAutoApprove>> }>();
+  const [failedRead, setFailedRead] = useState<string>();
+  const current = capable && value?.sessionId === sessionId ? value : undefined;
+  const ready = current?.key === key && !current.state.readOnlyReason;
+  const loadError = capable && failedRead === key;
   const [failure, setFailure] = useState<{ sessionId: string; message: string }>();
   const lifecycle = useRef<object | null>(null);
   const activeSession = useRef<object | null>(null);
@@ -59,21 +62,28 @@ export function useAutoApprove({
     const token = {};
     lifecycle.current = token;
     getAutoApprove(sessionId).then((res) => {
-      if (lifecycle.current === token) setValue({ key, state: res });
+      if (lifecycle.current === token) {
+        setFailedRead(undefined);
+        setValue({ sessionId, key, state: res });
+      }
     }).catch(() => {
-      if (lifecycle.current === token) setValue({ key, state: null });
+      if (lifecycle.current === token) setFailedRead(key);
     });
     return () => { lifecycle.current = null; };
   }, [sessionId, capable, getAutoApprove, key]);
 
   const setEnabled = async (on: boolean) => {
-    if (!ready || !value.state || value.state.readOnlyReason || pending.current.has(sessionId)) return;
+    if (!ready || !current || pending.current.has(sessionId)) return;
     const token = activeSession.current;
     pending.current.add(sessionId);
     setFailure(undefined);
     try {
-      await setAutoApproveApi(sessionId, on, value.state);
-      if (activeSession.current === token) retry();
+      await setAutoApproveApi(sessionId, on, current.state);
+      if (activeSession.current === token) {
+        lifecycle.current = null;
+        setValue({ sessionId, state: { enabled: on, overridden: true } });
+        retry();
+      }
     } catch (e) {
       if (activeSession.current === token) {
         setFailure({ sessionId, message: e instanceof Error ? e.message : 'Failed to update auto-approve setting' });
@@ -84,6 +94,5 @@ export function useAutoApprove({
     }
   };
 
-  const readOnlyReason = ready ? value.state?.readOnlyReason : undefined;
-  return { enabled: ready && !!value.state?.enabled, ready: ready && !readOnlyReason, loadError, readOnlyReason, retry, toggleError: failure?.sessionId === sessionId ? failure.message : null, setEnabled };
+  return { enabled: !!current?.state.enabled, readable: !!current, ready, loadError, readOnlyReason: current?.state.readOnlyReason, retry, toggleError: failure?.sessionId === sessionId ? failure.message : null, setEnabled };
 }

@@ -1001,12 +1001,12 @@ export function SessionDetail({ id }: SessionDetailProps) {
                             onReply: handlePermissionReply,
                             disabled: answeringPermission,
                             error: permissionError,
-                            autoApproveCapable: canAutoApprove && autoApprove.ready,
+                            autoApproveCapable: canAutoApprove && autoApprove.readable,
                             autoApproveEnabled: autoApprove.enabled,
                             autoApproveChecking,
                             judgeStartsAt,
                             judgeReasoning,
-                            onEnableAutoApprove: () => autoApprove.setEnabled(true),
+                            onEnableAutoApprove: autoApprove.ready ? () => autoApprove.setEnabled(true) : undefined,
                           } : null}
                           question={pendingQuestion && portAvailable && caps.respondQuestion ? {
                             question: pendingQuestion,

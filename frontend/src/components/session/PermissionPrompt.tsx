@@ -467,6 +467,7 @@ export function PermissionPrompt({
                 type="button"
                 className="oc-permission-autoapprove-btn"
                 onClick={onEnableAutoApprove}
+                disabled={!onEnableAutoApprove}
                 data-testid="enable-auto-approve"
               >
                 Enable auto-approve for this session

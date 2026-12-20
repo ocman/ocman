@@ -13,8 +13,9 @@ import (
 )
 
 type fileConfig struct {
-	file     *configfile.File
-	resolver configfile.Resolver
+	file                *configfile.File
+	resolver            configfile.Resolver
+	deferredAutoApprove bool
 }
 
 // EnableFileConfig migrates once, then makes the file authoritative for the
@@ -46,10 +47,11 @@ func (d *DB) EnableFileConfig(ctx context.Context, path string) error {
 	if err := validateFileSettings(doc); err != nil {
 		return err
 	}
-	if err := d.importLegacyAutoApprove(ctx, file, doc); err != nil {
+	deferred, err := d.importLegacyAutoApprove(ctx, file, doc)
+	if err != nil {
 		return fmt.Errorf("migrating saved auto-approve default: %w", err)
 	}
-	fc := &fileConfig{file: file, resolver: configfile.NewResolver(d.loadConfigSecret)}
+	fc := &fileConfig{file: file, resolver: configfile.NewResolver(d.loadConfigSecret), deferredAutoApprove: deferred}
 	// Required references fail before listeners start serving, never falling back
 	// to old database credentials when a provider is unavailable.
 	for _, key := range doc.Keys("settings") {
@@ -113,6 +115,9 @@ func (f *fileConfig) get(ctx context.Context, key string) (string, bool, error) 
 		return "", false, err
 	}
 	value, ok, err := doc.Get("settings", key)
+	if err == nil && !ok && key == AutoApproveDefaultSettingKey && f.deferredAutoApprove {
+		return "false", true, nil
+	}
 	if err != nil || !ok || value == "" {
 		return value, ok, err
 	}

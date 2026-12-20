@@ -283,13 +283,15 @@ func (s *Service) respondAndPersistSafeApproval(
 			Reasoning: "auto-approve is unavailable until this session's provider is replaced; answer it yourself"})
 		return
 	}
-	s.beginAIResponse(sessionID, permissionID)
-	if err := s.sendSafeReply(respondCtx, reviewer, platformID, adapter, platforms.RespondPermissionRequest{
+	sent, err := s.sendSafeReply(respondCtx, reviewer, platformID, adapter, platforms.RespondPermissionRequest{
 		SessionID:    sessionID,
 		PermissionID: permissionID,
 		Reply:        "once",
-	}); err != nil && !errors.Is(err, platforms.ErrReplyUnrecorded) {
-		s.finishAIResponse(sessionID, permissionID, false)
+	})
+	if err != nil && !errors.Is(err, platforms.ErrReplyUnrecorded) {
+		if sent {
+			s.finishAIResponse(sessionID, permissionID, false)
+		}
 		if errors.Is(err, errReviewerOptOut) {
 			s.handleUnsafeVerdict(platformID, sessionID, permissionID, JudgeResult{Verdict: verdictUnsafe, Reasoning: "Auto-approve is off or its setting could not be read."})
 			return

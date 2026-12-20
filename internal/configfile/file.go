@@ -11,6 +11,7 @@ import (
 )
 
 var ErrConflict = errors.New("configuration changed during save; retry the edit")
+var ErrReadOnly = errors.New("configuration is read-only or a symbolic link")
 
 // File serializes application edits and rereads the file on every operation.
 // External editors should use atomic replacement; changes observed during a save
@@ -97,7 +98,7 @@ func (f *File) publish(data, before []byte, create bool) error {
 			return err
 		}
 		if !info.Mode().IsRegular() || info.Mode().Perm()&0222 == 0 {
-			return errors.New("configuration is read-only or a symbolic link")
+			return ErrReadOnly
 		}
 	}
 	tmp, err := os.CreateTemp(dir, ".ocman-config-*")

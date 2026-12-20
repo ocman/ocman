@@ -210,6 +210,39 @@ func TestRememberAskedPreservesFirstSnapshot(t *testing.T) {
 	}
 }
 
+type recordingAdmissionStore struct {
+	*recordingStore
+	admit func(context.Context) (func(), error)
+}
+
+func (s *recordingAdmissionStore) LockAutoApprove(ctx context.Context) (func(), error) {
+	return s.admit(ctx)
+}
+
+func TestUserReplyDuringReviewerAdmissionIsAudited(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	store := &recordingAdmissionStore{recordingStore: &recordingStore{}}
+	s := NewService(Deps{Store: store, DefaultEnabled: true})
+	asked := s.rememberAsked("opencode", "s1", "p1", "bash", nil, nil)
+	s.recordJudgedWithReasoning("s1", "p1", verdictSafe, "")
+	store.admit = func(admission context.Context) (func(), error) {
+		s.HandlePermissionReplied(t.Context(), "s1", "p1", "once")
+		cancel()
+		<-admission.Done()
+		return nil, admission.Err()
+	}
+	adapter := &fakePlatform{respondPermissionFn: func(platforms.RespondPermissionRequest) error {
+		t.Fatal("reviewer sent a reply without admission")
+		return nil
+	}}
+	s.respondAsReviewer(ctx, "opencode", adapter, "s1", "p1", asked, "safe", log.NewEntry(log.StandardLogger()))
+	records := waitForRecords(t, store.recordingStore, 1)
+	if records[0].perm.ApprovedBy != "user" || records[0].perm.Reply != "once" {
+		t.Fatalf("approval = (%q, %q), want (user, once)", records[0].perm.ApprovedBy, records[0].perm.Reply)
+	}
+}
+
 func TestAIResponseEventIsNotCapturedAsUser(t *testing.T) {
 	store := &recordingStore{}
 	s := &Service{deps: Deps{Store: store}, autoApprove: make(map[string]*autoApproveStatus), askedCache: make(map[string]askedPermission)}
