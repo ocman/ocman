@@ -38,7 +38,6 @@ import { SessionPermissions } from '../../components/session/SessionPermissions'
 import { SessionWarningBanner } from '../../components/SessionWarningBanner';
 import { McpAuthBanner } from '../../components/McpAuthBanner';
 import { useUiStore } from '../../lib/uiStore';
-import { shortcutLabel, useShortcutRegistry } from '../../lib/shortcutRegistry';
 import { projectRootForDirectory } from '../../lib/worktrees';
 import { useTmux } from '../../lib/useTmux';
 import { useApiStore } from '../../lib/apiStore';
@@ -75,7 +74,7 @@ import { useSessionToasts } from './useSessionToasts';
 import { SessionActionBar } from './SessionActionBar';
 import { MobileHeaderControls } from './MobileHeaderControls';
 import { StatusBadge } from '../../components/StatusBadge';
-import { useMobilePanel } from './useMobilePanel';
+import { useMobilePanel, useSessionOverlayViewport } from './useMobilePanel';
 import { useIsPhone } from '../../lib/useIsPhone';
 import type { MessageJumpHistory, SessionModal } from './SessionModals';
 import { SessionComposerSlot, SessionPromptSlot } from './SessionComposerSlot';
@@ -157,6 +156,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
   }, [navigate]);
 
   const { mobilePanel, toggleMobileSidebar, toggleMobileDetails, closeMobilePanel } = useMobilePanel(id);
+  const sessionOverlayViewport = useSessionOverlayViewport();
   const phone = useIsPhone();
   useEffect(() => { if (searchParams.has('notification')) closeMobilePanel(); }, [searchParams, closeMobilePanel]);
   const sidebarVisible = usePanelVisible(mobilePanel === 'sidebar');
@@ -445,11 +445,6 @@ export function SessionDetail({ id }: SessionDetailProps) {
   const archiveSession = api.archiveSession;
 
   const sidebarWidth = useUiStore((state) => state.sidebarWidth);
-  // A string selector, so re-registrations elsewhere don't re-render the page.
-  const paletteShortcutLabel = useShortcutRegistry((state) => {
-    const shortcut = state.shortcuts.get('site.command-palette');
-    return shortcut ? shortcutLabel(shortcut) : '';
-  });
 
   // Per-session-change side effects: rehydrate failed sends and reset
   // model/agent selection.
@@ -798,7 +793,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
           onClientSelect={handleClientSelect}
         />
         </PerfProfiler></div>}
-        <div className="session-main" data-testid="session-main">
+        <div className="session-main" data-testid="session-main" inert={sessionOverlayViewport && mobilePanel !== null}>
           {!mobilePanel && (loading || loadError) && actionBar}
           {loading ? (
             <SkeletonLines rows={10} label="Loading conversation" testId="thread-skeleton" />
@@ -814,7 +809,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
               navigateToSession={navigateToSession}
             />
           ) : id === NEW_SESSION_ID && !session ? (
-            <SessionEmptyDetail shortcutLabel={paletteShortcutLabel} />
+            <SessionEmptyDetail />
           ) : session && (
             <PerfProfiler id="Thread">
             <OcmanRuntimeProvider

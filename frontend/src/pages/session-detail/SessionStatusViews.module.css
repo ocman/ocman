@@ -1,1 +1,2 @@
 .spacing { margin: 24px; }
+.emptyDetail { flex: 1; display: grid; align-items: safe center; overflow: auto; }

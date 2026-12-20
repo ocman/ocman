@@ -1,25 +1,14 @@
 // @vitest-environment jsdom
-//
-// The "no session open" hint must name the shortcut that actually opens
-// the command palette (registered by GlobalHotkeys), not ⌘K.
 
 import { describe, it, expect } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { renderSessionPage } from './harness';
-import { useShortcutRegistry } from '../../../lib/shortcutRegistry';
 
 describe('SessionDetail — empty state', () => {
-  it('names the registered command-palette shortcut', async () => {
-    useShortcutRegistry.getState().register({
-      id: 'site.command-palette',
-      scope: 'site',
-      keys: { code: 'Space', alt: true },
-      label: 'Alt+Space',
-      description: 'Open command palette',
-      handler: () => {},
-    });
+  it('offers to start a session without relying on the sidebar or composer', async () => {
     renderSessionPage({ sessionId: 'new' });
-    const empty = await screen.findByTestId('empty-detail');
-    expect(empty.querySelector('kbd')?.textContent).toBe('Alt+Space');
+    const empty = await screen.findByRole('region', { name: 'Start a session' });
+    expect(within(empty).getByRole('button', { name: 'New session' })).toBeVisible();
+    expect(empty).not.toHaveTextContent(/sidebar|\/new/);
   });
 });

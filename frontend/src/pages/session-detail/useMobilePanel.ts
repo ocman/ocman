@@ -1,10 +1,23 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useUiStore } from '../../lib/uiStore';
 import { useLocation } from 'react-router-dom';
 import { useIsPhone } from '../../lib/useIsPhone';
 import { usePhoneOverlay } from '../../lib/usePhoneOverlay';
 
 export type MobilePanel = 'sidebar' | 'details' | null;
+
+// Match the full-screen session overlays in SessionDetail.css, not phone navigation.
+const OVERLAY_QUERY = '(max-width: 768px)';
+
+function subscribeToOverlayViewport(onChange: () => void) {
+  const media = window.matchMedia?.(OVERLAY_QUERY);
+  media?.addEventListener('change', onChange);
+  return () => media?.removeEventListener('change', onChange);
+}
+
+export function useSessionOverlayViewport() {
+  return useSyncExternalStore(subscribeToOverlayViewport, () => !!window.matchMedia?.(OVERLAY_QUERY).matches, () => false);
+}
 
 export interface UseMobilePanelResult {
   mobilePanel: MobilePanel;

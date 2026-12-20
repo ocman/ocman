@@ -32,7 +32,49 @@ for (const width of [1280, 390]) {
     await expect(sessionError).toBeHidden();
     await expect(page.getByRole('group', { name: 'Conversation actions' })).toBeVisible();
     await page.goto('/session/new');
-    await expect(page.getByTestId('empty-detail')).toContainText('No session open.');
+    await expect(page.getByRole('heading', { name: 'Start a session', exact: true })).toBeVisible();
     expect(creates).toBe(0);
+  });
+}
+
+test('the empty workspace opens the project picker without a sidebar session or composer', async ({ mockedPage: page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.route(/\/api\/sessions(?:\?.*)?$/, route => route.fulfill({ json: [] }));
+  await page.goto('/');
+
+  await expect(page).toHaveURL('/session/new');
+  const empty = page.getByRole('region', { name: 'Start a session', exact: true });
+  await empty.getByRole('button', { name: 'New session', exact: true }).press('Enter');
+  await expect(page.getByPlaceholder('Select a project to start a session...')).toBeFocused();
+  await expect(page.getByRole('option', { name: /myapp/ })).toBeVisible();
+});
+
+for (const width of [390, 700, 768]) {
+  test(`Details keeps keyboard focus out of the empty workspace at ${width}px`, async ({ mockedPage: page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/session/new');
+
+    const start = page.getByRole('region', { name: 'Start a session' }).getByRole('button', { name: 'New session' });
+    const openDetails = page.getByRole('button', { name: 'Open session details' });
+    const closeDetails = page.getByRole('button', { name: 'Close session details' });
+    await expect(start).toBeVisible();
+    await openDetails.press('Enter');
+    await expect(closeDetails).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(start).not.toBeFocused();
+    // The covered button must also reject direct focus, not just move later in the tab order.
+    await start.evaluate((button: HTMLButtonElement) => button.focus());
+    await expect(start).not.toBeFocused();
+
+    await closeDetails.press('Enter');
+    await expect(openDetails).toBeFocused();
+    // At wider widths the header has additional keyboard stops.
+    for (let tab = 0; tab < 12; tab++) {
+      await page.keyboard.press('Tab');
+      if (await start.evaluate(button => button === document.activeElement)) break;
+    }
+    await expect(start).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByPlaceholder('Select a project to start a session...')).toBeFocused();
   });
 }
