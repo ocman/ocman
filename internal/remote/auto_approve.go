@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/ocman/ocman/internal/autoapprove"
 	"github.com/ocman/ocman/internal/platforms"
@@ -24,6 +25,11 @@ type autoApproveRequest struct {
 	SessionID string                        `json:"sessionId"`
 	Enabled   *bool                         `json:"enabled,omitempty"`
 	Expected  *autoapprove.AutoApproveState `json:"expected,omitempty"`
+}
+
+type autoApproveReply struct {
+	autoapprove.AutoApproveState
+	CheckedWrite bool `json:"checkedWrite"`
 }
 
 // SessionAutoApprove serves the hub's per-session toggle. The owner stores it
@@ -52,7 +58,10 @@ func (s *Server) SessionAutoApprove(ctx context.Context, req *pb.CallReq) (*pb.J
 		return nil, svcErr(err)
 	}
 	result, err := s.autoApprove(autoapprove.WithExpectedAutoApprove(ctx, input.Expected), adapter, input.SessionID, input.Enabled)
-	return jsonResp(result, svcErr(err))
+	if errors.Is(err, platforms.ErrBusy) {
+		return nil, status.Error(codes.Aborted, err.Error())
+	}
+	return jsonResp(autoApproveReply{AutoApproveState: result, CheckedWrite: true}, svcErr(err))
 }
 
 func (p *remotePlatform) SessionAutoApprove(ctx context.Context, id string, enabled *bool) (autoapprove.AutoApproveState, error) {
@@ -64,9 +73,15 @@ func (p *remotePlatform) SessionAutoApprove(ctx context.Context, id string, enab
 	}
 	payload, err := p.call(ctx, method, "", input)
 	if err != nil {
+		if status.Code(err) == codes.Aborted {
+			return autoapprove.AutoApproveState{}, &platforms.BusyError{Message: status.Convert(err).Message()}
+		}
 		return autoapprove.AutoApproveState{}, remotePlatformError(err)
 	}
-	var result autoapprove.AutoApproveState
+	var result autoApproveReply
 	err = json.Unmarshal(payload, &result)
-	return result, err
+	if !result.CheckedWrite {
+		result.ReadOnlyReason = "Update Ocman on the session owner to change auto-approve here."
+	}
+	return result.AutoApproveState, err
 }

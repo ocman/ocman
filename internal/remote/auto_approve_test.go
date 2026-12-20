@@ -18,11 +18,14 @@ func TestRemoteSessionAutoApproveRoundTrip(t *testing.T) {
 	reg := platforms.NewRegistry()
 	reg.Register(policyTestPlatform{&fakePlatform{id: "opencode", sessions: []db.Session{{ID: testSessionID}}}})
 	stored := autoapprove.AutoApproveState{}
-	owner := NewServer(reg, nil, "owner", "test").UseAutoApprove(func(_ context.Context, adapter platforms.Platform, id string, enabled *bool) (autoapprove.AutoApproveState, error) {
+	owner := NewServer(reg, nil, "owner", "test").UseAutoApprove(func(ctx context.Context, adapter platforms.Platform, id string, enabled *bool) (autoapprove.AutoApproveState, error) {
 		if adapter.ID() != "opencode" || id != testSessionID {
 			t.Errorf("owner scope: %s %s", adapter.ID(), id)
 		}
 		if enabled != nil {
+			if expected, ok := autoapprove.ExpectedAutoApprove(ctx); ok && expected != stored {
+				return stored, &platforms.BusyError{Message: "setting changed"}
+			}
 			stored = autoapprove.AutoApproveState{Enabled: *enabled, Overridden: true}
 		}
 		return stored, nil
@@ -41,7 +44,7 @@ func TestRemoteSessionAutoApproveRoundTrip(t *testing.T) {
 	t.Cleanup(conn.Close)
 	adapter := newRemotePlatform(conn, "opencode", func() string { return "owner" })
 
-	if got, err := adapter.SessionAutoApprove(t.Context(), testSessionID, nil); err != nil || got.Overridden {
+	if got, err := adapter.SessionAutoApprove(t.Context(), testSessionID, nil); err != nil || got.Overridden || got.ReadOnlyReason != "" {
 		t.Fatalf("initial read = %+v %v", got, err)
 	}
 	on := true
@@ -49,7 +52,12 @@ func TestRemoteSessionAutoApproveRoundTrip(t *testing.T) {
 		t.Fatalf("write = %+v %v", got, err)
 	}
 	off := false
-	if got, err := adapter.SessionAutoApprove(t.Context(), testSessionID, &off); err != nil || got.Enabled || !got.Overridden {
+	stale := autoapprove.WithExpectedAutoApprove(t.Context(), &autoapprove.AutoApproveState{})
+	if _, err := adapter.SessionAutoApprove(stale, testSessionID, &off); !errors.Is(err, platforms.ErrBusy) {
+		t.Fatalf("stale write = %v", err)
+	}
+	current := autoapprove.WithExpectedAutoApprove(t.Context(), &autoapprove.AutoApproveState{Enabled: true, Overridden: true})
+	if got, err := adapter.SessionAutoApprove(current, testSessionID, &off); err != nil || got.Enabled || !got.Overridden {
 		t.Fatalf("disable = %+v %v", got, err)
 	}
 	conn.Close()

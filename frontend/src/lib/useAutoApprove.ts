@@ -13,6 +13,7 @@ export interface UseAutoApproveResult {
   enabled: boolean;
   ready: boolean;
   loadError: boolean;
+  readOnlyReason?: string;
   retry: () => void;
   /** Error message from enabling/disabling, if any. */
   toggleError: string | null;
@@ -43,8 +44,14 @@ export function useAutoApprove({
   const loadError = capable && value?.key === key && value.state === null;
   const [failure, setFailure] = useState<{ sessionId: string; message: string }>();
   const lifecycle = useRef<object | null>(null);
+  const activeSession = useRef<object | null>(null);
   const pending = useRef(new Set<string>());
   const retry = () => setAttempt((n) => n + 1);
+
+  useEffect(() => {
+    activeSession.current = {};
+    return () => { activeSession.current = null; };
+  }, [sessionId, capable]);
 
   // The owner resolves the default. Only an explicit user action creates an override.
   useEffect(() => {
@@ -60,15 +67,15 @@ export function useAutoApprove({
   }, [sessionId, capable, getAutoApprove, key]);
 
   const setEnabled = async (on: boolean) => {
-    if (!ready || !value.state || pending.current.has(sessionId)) return;
-    const token = lifecycle.current;
+    if (!ready || !value.state || value.state.readOnlyReason || pending.current.has(sessionId)) return;
+    const token = activeSession.current;
     pending.current.add(sessionId);
     setFailure(undefined);
     try {
       await setAutoApproveApi(sessionId, on, value.state);
-      if (lifecycle.current === token) setValue({ key, state: { enabled: on, overridden: true } });
+      if (activeSession.current === token) retry();
     } catch (e) {
-      if (lifecycle.current === token) {
+      if (activeSession.current === token) {
         setFailure({ sessionId, message: e instanceof Error ? e.message : 'Failed to update auto-approve setting' });
         retry();
       }
@@ -77,5 +84,6 @@ export function useAutoApprove({
     }
   };
 
-  return { enabled: ready && !!value.state?.enabled, ready, loadError, retry, toggleError: failure?.sessionId === sessionId ? failure.message : null, setEnabled };
+  const readOnlyReason = ready ? value.state?.readOnlyReason : undefined;
+  return { enabled: ready && !!value.state?.enabled, ready: ready && !readOnlyReason, loadError, readOnlyReason, retry, toggleError: failure?.sessionId === sessionId ? failure.message : null, setEnabled };
 }

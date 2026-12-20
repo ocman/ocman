@@ -46,10 +46,11 @@ type DB struct {
 	enabledPlatforms atomic.Pointer[func() []string]
 	// managed is the hub snapshot layer of a remote-managed instance; nil
 	// otherwise. See EnableManagedSettings.
-	managed        atomic.Pointer[managedLayer]
-	managedChanged atomic.Pointer[func()]
-	fileConfig     atomic.Pointer[fileConfig]
-	autoApproveMu  sync.Mutex
+	managed         atomic.Pointer[managedLayer]
+	managedChanged  atomic.Pointer[func()]
+	fileConfig      atomic.Pointer[fileConfig]
+	autoApproveOnce sync.Once
+	autoApproveGate chan struct{}
 }
 
 // DefaultDBPath returns OCMAN_STATE_DB when set, otherwise the default state path.

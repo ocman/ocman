@@ -2,6 +2,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { useAutoApprove } from '../../lib/useAutoApprove';
+import { clearSettingsCache } from '../../lib/projectSettingsCache';
 import { SessionAutoApproveToggle } from './SessionAutoApproveToggle';
 
 const api = vi.hoisted(() => ({
@@ -22,9 +23,36 @@ it('shows the owner default without persisting an override until clicked', async
   const toggle = screen.getByRole('button', { name: 'Auto-approve' });
   await waitFor(() => expect(toggle).toHaveAttribute('aria-pressed', 'true'));
   expect(api.setAutoApprove).not.toHaveBeenCalled();
+  api.getAutoApprove.mockResolvedValueOnce({ enabled: false, overridden: true });
   fireEvent.click(toggle);
-  await waitFor(() => expect(toggle).toHaveAttribute('aria-pressed', 'false'));
+  await waitFor(() => { expect(toggle).toBeEnabled(); expect(toggle).toHaveAttribute('aria-pressed', 'false'); });
   expect(api.setAutoApprove).toHaveBeenCalledWith('ocm_test', false, { enabled: true, overridden: false });
+});
+
+it('refetches after a successful save even if settings refreshed during it', async () => {
+  let finish!: () => void;
+  api.setAutoApprove.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
+  render(<Session />);
+  const toggle = screen.getByRole('button', { name: 'Auto-approve' });
+  await waitFor(() => expect(toggle).toBeEnabled());
+  fireEvent.click(toggle);
+  act(() => clearSettingsCache());
+  await waitFor(() => expect(api.getAutoApprove).toHaveBeenCalledTimes(2));
+  expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  api.getAutoApprove.mockResolvedValueOnce({ enabled: false, overridden: true });
+  await act(async () => finish());
+  expect(api.getAutoApprove).toHaveBeenCalledTimes(3);
+  expect(toggle).toBeEnabled();
+  expect(toggle).toHaveAttribute('aria-pressed', 'false');
+});
+
+it('explains why an older owner cannot accept a checked write', async () => {
+  api.getAutoApprove.mockResolvedValueOnce({ enabled: true, overridden: true, readOnlyReason: 'Update the session owner.' });
+  render(<Session />);
+  expect(await screen.findByText('Update the session owner.')).toBeVisible();
+  const toggle = screen.getByRole('button', { name: 'Auto-approve' });
+  expect(toggle).toBeDisabled();
+  expect(toggle).toHaveAttribute('aria-pressed', 'true');
 });
 
 it('retries a failed owner read without writing an override', async () => {

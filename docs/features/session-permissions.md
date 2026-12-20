@@ -68,6 +68,8 @@ for sessions across platforms on this machine and its managed remotes. The
 session, even before a permission
 prompt appears. A managed remote uses the new default once it receives the
 updated settings. While disconnected it keeps its last received settings.
+If the session owner runs an older Ocman version, update it to change the
+session's auto-approve setting from the hub.
 The reviewer only handles permission requests the agent sends
 to Ocman. Imported read-only sessions cannot use it.
 

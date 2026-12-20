@@ -3,7 +3,7 @@ import { Button } from '../../components/Control';
 import type { UseAutoApproveResult } from '../../lib/useAutoApprove';
 
 export function SessionAutoApproveToggle({ autoApprove }: { autoApprove: UseAutoApproveResult }) {
-  const { enabled, ready, loadError, retry, toggleError, setEnabled } = autoApprove;
+  const { enabled, ready, loadError, readOnlyReason, retry, toggleError, setEnabled } = autoApprove;
   const [saving, setSaving] = useState(false);
   return <>
     <Button type="button" size="small" variant="ghost" aria-pressed={enabled}
@@ -15,6 +15,7 @@ export function SessionAutoApproveToggle({ autoApprove }: { autoApprove: UseAuto
       Auto-approve
     </Button>
     {toggleError && <span role="alert">{toggleError}</span>}
+    {readOnlyReason && <span>{readOnlyReason}</span>}
     {loadError && <span role="alert">Auto-approve unavailable. <Button type="button" size="small" onClick={retry}>Retry auto-approve</Button></span>}
   </>;
 }

@@ -233,17 +233,7 @@ func (s *Service) shortCircuitAutoApprove(ctx context.Context, platformID platfo
 }
 
 func (s *Service) respondAsReviewer(ctx context.Context, platformID platforms.ID, adapter platforms.Platform, sessionID, permissionID string, asked askedPermission, reason string, logger *log.Entry) {
-	if store, ok := s.deps.Store.(interface{ LockAutoApprove() func() }); ok {
-		defer store.LockAutoApprove()()
-	}
-	if ctx.Err() != nil {
-		return
-	}
-	if !s.effectiveOptIn(ctx, platformID, sessionID) {
-		s.handleUnsafeVerdict(platformID, sessionID, permissionID, JudgeResult{Verdict: verdictUnsafe, Reasoning: "Auto-approve is off or its setting could not be read."})
-		return
-	}
-	s.respondAndPersistSafeApproval(platformID, adapter, sessionID, permissionID, asked, reason, logger)
+	s.respondAndPersistSafeApproval(platformID, adapter, sessionID, permissionID, asked, reason, logger, ctx)
 }
 
 // handleUnsafeVerdict is the pipeline declining to approve: the permission is
@@ -278,6 +268,7 @@ func (s *Service) respondAndPersistSafeApproval(
 	asked askedPermission,
 	reasoning string,
 	logger *log.Entry,
+	reviewer ...context.Context,
 ) {
 	permission, patterns := asked.permission, asked.patterns
 	respondCtx, respondCancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -293,12 +284,19 @@ func (s *Service) respondAndPersistSafeApproval(
 		return
 	}
 	s.beginAIResponse(sessionID, permissionID)
-	if err := adapter.RespondPermission(respondCtx, platforms.RespondPermissionRequest{
+	if err := s.sendSafeReply(respondCtx, reviewer, platformID, adapter, platforms.RespondPermissionRequest{
 		SessionID:    sessionID,
 		PermissionID: permissionID,
 		Reply:        "once",
 	}); err != nil && !errors.Is(err, platforms.ErrReplyUnrecorded) {
 		s.finishAIResponse(sessionID, permissionID, false)
+		if errors.Is(err, errReviewerOptOut) {
+			s.handleUnsafeVerdict(platformID, sessionID, permissionID, JudgeResult{Verdict: verdictUnsafe, Reasoning: "Auto-approve is off or its setting could not be read."})
+			return
+		}
+		if len(reviewer) > 0 && reviewer[0].Err() != nil {
+			return
+		}
 		logger.WithError(err).Warn("background auto-approve: failed to respond to permission")
 		s.handleUnsafeVerdict(platformID, sessionID, permissionID, JudgeResult{Verdict: verdictUnsafe, Reasoning: "auto-approve could not submit its approval"})
 		return

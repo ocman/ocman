@@ -32,8 +32,12 @@ func (m *Module) handleAutoApproveDefault(w http.ResponseWriter, r *http.Request
 			http.Error(w, "enabled is required", http.StatusBadRequest)
 			return
 		}
-		unlock := m.Store.LockAutoApprove()
-		err := m.Store.SetSetting(r.Context(), state.AutoApproveDefaultSettingKey, strconv.FormatBool(*body.Enabled))
+		unlock, err := m.Store.LockAutoApprove(r.Context())
+		if err != nil {
+			writeSettingError(w, "saving auto-approve default", err)
+			return
+		}
+		err = m.Store.SetSetting(r.Context(), state.AutoApproveDefaultSettingKey, strconv.FormatBool(*body.Enabled))
 		unlock()
 		if err != nil {
 			writeSettingError(w, "saving auto-approve default", err)

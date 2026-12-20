@@ -46,6 +46,9 @@ func (d *DB) EnableFileConfig(ctx context.Context, path string) error {
 	if err := validateFileSettings(doc); err != nil {
 		return err
 	}
+	if err := d.importLegacyAutoApprove(ctx, file, doc); err != nil {
+		return fmt.Errorf("migrating saved auto-approve default: %w", err)
+	}
 	fc := &fileConfig{file: file, resolver: configfile.NewResolver(d.loadConfigSecret)}
 	// Required references fail before listeners start serving, never falling back
 	// to old database credentials when a provider is unavailable.

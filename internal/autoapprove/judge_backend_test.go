@@ -9,9 +9,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
+	"github.com/ocman/ocman/internal/state/statetest"
 )
 
 func TestJudgeWithoutBackendNeedsUser(t *testing.T) {
@@ -110,6 +112,43 @@ func TestOptOutDuringReviewLeavesPermissionPending(t *testing.T) {
 	})
 	if judge.calls != 1 || !needsUser {
 		t.Fatalf("judge calls = %d, manual review = %t", judge.calls, needsUser)
+	}
+}
+
+func TestReviewerNotificationDoesNotHoldSettingsGate(t *testing.T) {
+	store := statetest.Open(t)
+	judge := &recordingJudge{}
+	notified := false
+	s := NewService(Deps{
+		DefaultEnabled: true,
+		Store:          store,
+		SessionDir:     func(string) (string, error) { return "/project", nil },
+		SelectJudge:    func(platforms.ID, string) Judge { return judge },
+		BroadcastPermissionResolved: func(_, _, _, reason string) {
+			if reason != "auto-approved" {
+				return
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			unlock, err := store.LockAutoApprove(ctx)
+			if err != nil {
+				t.Errorf("notification still holds settings gate: %v", err)
+				return
+			}
+			defer unlock()
+			notified = true
+		},
+	})
+	s.SetJudgeDelayMs(0)
+	if err := store.SetJudgeDelayMs(t.Context(), 0); err != nil {
+		t.Fatal(err)
+	}
+	adapter := &fakePlatform{respondPermissionFn: func(platforms.RespondPermissionRequest) error { return nil }}
+	s.backgroundAutoApprove(t.Context(), "other", adapter, "session", "pending", askedPermission{
+		platformID: "other", permission: "bash", metadata: map[string]any{"command": "ls"},
+	})
+	if !notified {
+		t.Fatal("approval notification did not run with the settings gate released")
 	}
 }
 

@@ -31,8 +31,9 @@ func (m *Module) withSession(h sessionHandler) http.HandlerFunc {
 // AutoApproveState is a session's effective auto-approve toggle. Overridden
 // reports a per-session value rather than the server-wide default.
 type AutoApproveState struct {
-	Enabled    bool `json:"enabled"`
-	Overridden bool `json:"overridden"`
+	Enabled        bool   `json:"enabled"`
+	Overridden     bool   `json:"overridden"`
+	ReadOnlyReason string `json:"readOnlyReason,omitempty"`
 }
 
 // AutoApproveOwner is implemented by remote platform adapters. The toggle
@@ -75,7 +76,11 @@ func (m *Module) SessionAutoApprove(ctx context.Context, adapter platforms.Platf
 }
 
 func (m *Module) setSessionAutoApprove(ctx context.Context, platform platforms.ID, sessionID string, enabled bool) error {
-	defer m.Store.LockAutoApprove()()
+	unlock, err := m.Store.LockAutoApprove(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if expected, ok := ExpectedAutoApprove(ctx); ok {
 		current, err := m.sessionAutoApproveState(ctx, platform, sessionID)
 		if err != nil {

@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,6 +31,46 @@ func TestAutoApproveDefaultHonorsReadOnlyYAML(t *testing.T) {
 	}
 	if enabled, err := db.AutoApproveDefault(ctx, true); err != nil || enabled {
 		t.Fatalf("default = %v, %v; want false from YAML", enabled, err)
+	}
+}
+
+func TestFileConfigImportsLegacyAutoApproveOnce(t *testing.T) {
+	for _, explicit := range []bool{false, true} {
+		t.Run(fmt.Sprint(explicit), func(t *testing.T) {
+			db := openTestStateDB(t)
+			ctx := t.Context()
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			contents := "version: 1\n"
+			if explicit {
+				contents += "settings:\n  auto_approve.default: true\n"
+			}
+			if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.SetSetting(ctx, AutoApproveDefaultSettingKey, "false"); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.EnableFileConfig(ctx, path); err != nil {
+				t.Fatal(err)
+			}
+			if enabled, err := db.AutoApproveDefault(ctx, true); err != nil || enabled != explicit {
+				t.Fatalf("default after import = %v, %v; explicit YAML: %v", enabled, err, explicit)
+			}
+			file := configfile.File{Path: path}
+			if err := file.Update(func(doc *configfile.Document) error {
+				doc.Delete("settings", AutoApproveDefaultSettingKey)
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			db.fileConfig.Store(nil)
+			if err := db.EnableFileConfig(ctx, path); err != nil {
+				t.Fatal(err)
+			}
+			if enabled, err := db.AutoApproveDefault(ctx, true); err != nil || !enabled {
+				t.Fatalf("deleted default did not restore startup fallback: %v, %v", enabled, err)
+			}
+		})
 	}
 }
 

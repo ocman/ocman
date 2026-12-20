@@ -164,7 +164,7 @@ export const sessionApi = {
     postJSON<void>(`/api/session/${encodeURIComponent(sessionId)}`, { title }, { method: 'PATCH', parseJSON: false }),
   approvedPermissions: (sessionId: string) =>
     fetchJSON<Array<{ permissionId: string; permission: string; patterns: string[]; reasoning: string; approvedAt: number }>>(`/api/session/${encodeURIComponent(sessionId)}/approved-permissions`),
-  getAutoApprove: (sessionId: string) => fetchJSON<{ enabled: boolean; overridden: boolean }>(`/api/session/${encodeURIComponent(sessionId)}/auto-approve`),
+  getAutoApprove: (sessionId: string) => fetchJSON<{ enabled: boolean; overridden: boolean; readOnlyReason?: string }>(`/api/session/${encodeURIComponent(sessionId)}/auto-approve`),
   setAutoApprove: (sessionId: string, enabled: boolean, expected?: { enabled: boolean; overridden: boolean }): Promise<void> =>
     postJSON<void>(`/api/session/${encodeURIComponent(sessionId)}/auto-approve`, { enabled, ...(expected && { expected }) }, { parseJSON: false }),
 };

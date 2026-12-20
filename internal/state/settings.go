@@ -12,9 +12,19 @@ import (
 const AutoApproveDefaultSettingKey = "auto_approve.default"
 
 // LockAutoApprove orders reviewer reply admission against owner setting changes.
-func (d *DB) LockAutoApprove() func() {
-	d.autoApproveMu.Lock()
-	return d.autoApproveMu.Unlock
+func (d *DB) LockAutoApprove(ctx context.Context) (func(), error) {
+	d.autoApproveOnce.Do(func() { d.autoApproveGate = make(chan struct{}, 1) })
+	select {
+	case d.autoApproveGate <- struct{}{}:
+		unlock := func() { <-d.autoApproveGate }
+		if err := ctx.Err(); err != nil {
+			unlock()
+			return nil, err
+		}
+		return unlock, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // AutoApproveDefault returns the stored or hub-managed default, falling back
