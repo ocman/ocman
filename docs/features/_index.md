@@ -18,7 +18,9 @@ task-specific instructions, choose a guide below.
 ## Sessions
 
 **Session browser.** List, search, archive and replay sessions. The sidebar shows
-recent sessions with status indicators and a `+` button to start a new session.
+recent sessions with status indicators. Use `+` to start a new session. When
+the main list is empty, the **New session** action and its configured shortcut
+appear in the list instead, even if the Snoozed or Background drawers have sessions.
 Sessions and projects with no activity for seven days are archived by
 default. The delay and auto-archive toggle are available in Settings.
 On a platform's first import on each machine, Ocman keeps sessions active in

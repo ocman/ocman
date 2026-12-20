@@ -1,7 +1,7 @@
 import type React from 'react';
 import { memo, useCallback, useRef, useEffect, useState, useMemo } from 'react';
 import type { Session } from '../../lib/api';
-import { useSidebarDrawers } from './useSidebarDrawers';
+import { runningSidebarDrawers, useSidebarDrawers } from './useSidebarDrawers';
 import { SidebarDrawers } from './SidebarDrawers';
 import { Resizer } from '../../components/Resizer';
 import { SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, useUiStore } from '../../lib/uiStore';
@@ -111,7 +111,7 @@ export const SessionSidebar = memo(function SessionSidebar({
   const [searchQuery, setSearchQuery] = useState('');
   const navigate = useNavigate();
   const stableDrafts = useStableDraftSidebar(allRecentSessions, allProjectGroups, navigate, activeId, showArchivedRecent);
-  const draftGroups = useSidebarDraftGroups(stableDrafts.groups, searchQuery);
+  const { groups: draftGroups, hasDrafts } = useSidebarDraftGroups(stableDrafts.groups, searchQuery);
   const { alwaysShowPrompts, setAlwaysShowPrompts, showChildren, setShowChildren } = useSessionListFilters();
   const listFilters = { ...SESSION_FILTER_DEFAULTS, alwaysShowPrompts, showArchived: showArchivedRecent, showChildren };
   const { recentSessions, sidebarProjectGroups, projects, projectFilter, setProjectFilter } = useSidebarProjectFilter(stableDrafts.recent, draftGroups, alwaysShowPrompts);
@@ -196,13 +196,22 @@ export const SessionSidebar = memo(function SessionSidebar({
     [...recentSessions, ...sidebarProjectGroups.flatMap((group) => group.sessions)],
     query, siblingGitInfos, activeId, activePlatform, alwaysShowPrompts,
   );
-  const { pinned: filteredPinnedSessions, flat: flatUnpinned } = sidebarMainSections({
+  const mainListOptions = {
     recent: recentSessions, query, gitInfos: siblingGitInfos,
     filters: listFilters, hidden: hiddenSessions, drawerKeys: runningDrawers.keys, activeId, activePlatform,
-  });
-  // Drawer rows don't fill the main list, but search and project filters shouldn't create a first-use state.
-  const showEmptyState = !loadingRecentSessions && preparedDrafts.length === 0 &&
-    stableDrafts.recent.every((session) => runningDrawers.keys.has(sessionAttentionKey(session)));
+  };
+  const { pinned: filteredPinnedSessions, flat: flatUnpinned } = sidebarMainSections(mainListOptions);
+  let showEmptyState = !loadingRecentSessions && !hasDrafts && filteredPinnedSessions.length === 0 && flatUnpinned.length === 0;
+  // Search and project scope can hide rows, but shouldn't turn matching nothing into a first-use state.
+  if (showEmptyState && (query || projectFilter)) {
+    const allSessions = [...stableDrafts.recent, ...stableDrafts.groups.flatMap((group) => group.sessions)];
+    const allDrawers = runningSidebarDrawers(allSessions, '', siblingGitInfos, activeId, activePlatform, alwaysShowPrompts);
+    const unfiltered = sidebarMainSections({
+      ...mainListOptions, recent: stableDrafts.recent, query: '', hidden: hiddenSessionOrigins(allSessions, listFilters),
+      drawerKeys: new Set(allDrawers.flatMap((drawer) => drawer.sessions.map(sessionAttentionKey))),
+    });
+    showEmptyState = unfiltered.pinned.length === 0 && unfiltered.flat.length === 0;
+  }
 
   const sections = useMemo(() => [
     ...[filteredPinnedSessions, flatUnpinned].map((rows) => nestSessions(rows).map(({ session }) => session)),
@@ -279,7 +288,7 @@ export const SessionSidebar = memo(function SessionSidebar({
         {loadingRecentSessions ? (
           <SkeletonLines rows={10} label="Loading sessions" />
         ) : showEmptyState ? (
-          <SidebarEmptyState hasDrawerSessions={runningDrawers.drawers.length > 0} onNewSession={onNewSession} />
+          <SidebarEmptyState hasSessions={stableDrafts.recent.length > 0 || runningDrawers.drawers.length > 0} onNewSession={onNewSession} />
         ) : (
           renderFlatView()
         )}

@@ -11,7 +11,7 @@ export function useSidebarDraftGroups(groups: SidebarProjectGroup[], searchQuery
   const location = useLocation();
   const activeId = location.pathname === '/session/new' ? new URLSearchParams(location.search).get('draftId') || 'new' : null;
   const identity = useProjectIdentityIndex(groups.map((group) => ({ ...group, projectKey: group.key })), drafts);
-  if (!drafts.length) return groups;
+  if (!drafts.length) return { groups, hasDrafts: groups.some((group) => !!group.drafts?.length) };
   const result = groups.map((group) => ({ ...group, drafts: [] as typeof drafts }));
   for (const draft of drafts) {
     const target = identity(draft.directory, draft.remoteId);
@@ -25,5 +25,5 @@ export function useSidebarDraftGroups(groups: SidebarProjectGroup[], searchQuery
     }
     group.drafts.push(draft);
   }
-  return orderSidebarProjectGroups(result);
+  return { groups: orderSidebarProjectGroups(result), hasDrafts: true };
 }

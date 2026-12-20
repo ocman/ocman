@@ -3,9 +3,9 @@ import { PageState } from '../../components/PageState';
 import { useShortcutLabel } from '../../lib/shortcutRegistry';
 import styles from './SidebarEmptyState.module.css';
 
-export function SidebarEmptyState({ hasDrawerSessions, onNewSession }: { hasDrawerSessions: boolean; onNewSession: () => void }) {
+export function SidebarEmptyState({ hasSessions, onNewSession }: { hasSessions: boolean; onNewSession: () => void }) {
   const shortcut = useShortcutLabel('site.project-palette');
-  const title = hasDrawerSessions ? 'No sessions in the main list' : 'No sessions yet';
+  const title = hasSessions ? 'No sessions in the main list' : 'No sessions yet';
 
   return (
     <div className={styles.root}>
