@@ -1,2 +1,22 @@
 .spacing { margin: 24px; }
 .emptyDetail { flex: 1; display: grid; align-items: safe center; overflow: auto; }
+.sidebarHint { display: flex; padding: 18px 16px 18px 3px; }
+.narrowHint { padding: 18px 16px; text-align: center; }
+.hintCopy { min-width: 0; overflow-wrap: anywhere; }
+.trail {
+  flex: 0 1 124px;
+  min-width: 0;
+  height: 48px;
+  margin-top: 11px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.bubble { display: block; width: 102px; max-width: 100%; height: auto; margin: 0 0 9px; }
+.narrowHint .bubble { margin-inline: auto; }
+.hintCopy h2 { margin: 0 0 6px; color: var(--text); font-size: 24px; }
+.hintCopy p { margin: 0; color: var(--subtext0); font-size: 14px; line-height: 1.65; }
+.hintCopy strong { color: var(--accent); }
+.narrowHint button { margin-top: 12px; }

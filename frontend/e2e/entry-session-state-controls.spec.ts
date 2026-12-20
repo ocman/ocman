@@ -32,21 +32,20 @@ for (const width of [1280, 390]) {
     await expect(sessionError).toBeHidden();
     await expect(page.getByRole('group', { name: 'Conversation actions' })).toBeVisible();
     await page.goto('/session/new');
-    await expect(page.getByRole('heading', { name: 'Start a session', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Start a session', exact: true })).toBeVisible();
     expect(creates).toBe(0);
   });
 }
 
-test('the empty workspace opens the project picker without a sidebar session or composer', async ({ mockedPage: page }) => {
+test('the empty workspace points to the sidebar without duplicating its action', async ({ mockedPage: page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
   await page.route(/\/api\/sessions(?:\?.*)?$/, route => route.fulfill({ json: [] }));
   await page.goto('/');
 
   await expect(page).toHaveURL('/session/new');
   const empty = page.getByRole('region', { name: 'Start a session', exact: true });
-  await empty.getByRole('button', { name: 'New session', exact: true }).press('Enter');
-  await expect(page.getByPlaceholder('Select a project to start a session...')).toBeFocused();
-  await expect(page.getByRole('option', { name: /myapp/ })).toBeVisible();
+  await expect(empty).toContainText('Pick New session in the sidebar.');
+  await expect(empty.getByRole('button')).toHaveCount(0);
 });
 
 test('the empty sidebar shows the shortcut and opens the project picker', async ({ mockedPage: page }) => {
@@ -63,9 +62,10 @@ test('the empty sidebar shows the shortcut and opens the project picker', async 
 for (const width of [390, 700, 768]) {
   test(`Details keeps keyboard focus out of the empty workspace at ${width}px`, async ({ mockedPage: page }) => {
     await page.setViewportSize({ width, height: 844 });
+    await page.route(/\/api\/sessions(?:\?.*)?$/, route => route.fulfill({ json: [] }));
     await page.goto('/session/new');
 
-    const start = page.getByRole('region', { name: 'Start a session' }).getByRole('button', { name: 'New session' });
+    const start = page.getByRole('region', { name: 'Start a session' }).getByRole('button', { name: 'Open sidebar' });
     const openDetails = page.getByRole('button', { name: 'Open session details' });
     const closeDetails = page.getByRole('button', { name: 'Close session details' });
     await expect(start).toBeVisible();
@@ -79,13 +79,12 @@ for (const width of [390, 700, 768]) {
 
     await closeDetails.press('Enter');
     await expect(openDetails).toBeFocused();
-    // At wider widths the header has additional keyboard stops.
-    for (let tab = 0; tab < 12; tab++) {
-      await page.keyboard.press('Tab');
-      if (await start.evaluate(button => button === document.activeElement)) break;
-    }
+    // Unlike Tab order, direct focus does not depend on the browser's keyboard navigation preferences.
+    await start.focus();
     await expect(start).toBeFocused();
     await page.keyboard.press('Enter');
+    const sidebarEmpty = page.getByTestId('session-sidebar').getByRole('region', { name: 'No sessions yet' });
+    await sidebarEmpty.getByRole('button', { name: 'New session' }).press('Enter');
     await expect(page.getByPlaceholder('Select a project to start a session...')).toBeFocused();
   });
 }

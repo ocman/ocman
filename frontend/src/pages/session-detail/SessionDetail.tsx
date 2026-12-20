@@ -813,7 +813,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
               navigateToSession={navigateToSession}
             />
           ) : id === NEW_SESSION_ID && !session ? (
-            <SessionEmptyDetail />
+            <SessionEmptyDetail onOpenSidebar={sessionOverlayViewport ? toggleMobileSidebar : undefined} />
           ) : session && (
             <PerfProfiler id="Thread">
             <OcmanRuntimeProvider
