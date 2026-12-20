@@ -1,12 +1,13 @@
 import { createCipheriv } from 'node:crypto';
-import { test, expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { test, expect } from './fixtures';
 
-test('native print snapshot includes tool output the reader chose to expand', async ({ page }) => {
-  const id = 'hidden-tools-native-print';
+const toolOutput = 'Output captured by the native print snapshot';
+
+async function mockSharedToolConversation(page: Page, id: string) {
   const key = Buffer.alloc(32, 3);
   const cipher = createCipheriv('aes-256-gcm', key, Buffer.alloc(12));
   cipher.setAAD(Buffer.concat([Buffer.from(id), Buffer.alloc(8)]));
-  const output = 'Output captured by the native print snapshot';
   const payload = JSON.stringify({
     session: { id: 's1', title: 'Native print with hidden tools' },
     view: { showToolDetails: false, compactToolCalls: true },
@@ -15,13 +16,38 @@ test('native print snapshot includes tool output the reader chose to expand', as
     } }],
     parts: [{ id: 'p1', messageId: 'a1', sessionId: 's1', data: {
       type: 'tool', tool: 'bash', callID: 'bash-1',
-      state: { status: 'completed', input: { command: 'echo result', description: 'Run script' }, output },
+      state: { status: 'completed', input: { command: 'echo result', description: 'Run script' }, output: toolOutput },
     } }],
     readOnly: true,
   });
   const data = Buffer.concat([cipher.update(payload), cipher.final(), cipher.getAuthTag()]).toString('base64');
   await page.route(`**/s/${id}?*`, route => route.fulfill({ json: { chunks: [{ seq: 0, data }], last: 0 } }));
-  await page.goto(`/v/${id}#k=${key.toString('base64url')}`);
+  return `/v/${id}#k=${key.toString('base64url')}`;
+}
+
+test('keyboard focus shows an offset ring on the shared conversation checkbox', async ({ page }) => {
+  await page.goto(await mockSharedToolConversation(page, 'checkbox-focus'));
+  const checkbox = page.getByRole('checkbox', { name: 'Collapse tool outputs' });
+  await page.getByRole('link', { name: 'Fork in local ocman' }).press('Shift+Tab');
+  await expect(checkbox).toBeFocused();
+  await expect(checkbox).toHaveCSS('outline-style', 'solid');
+  await expect(checkbox).toHaveCSS('outline-color', 'rgb(137, 180, 250)');
+  await expect(checkbox).toHaveCSS('outline-offset', '2px');
+});
+
+test('keyboard focus accents the Project dropdown when forking a shared conversation', async ({ mockedPage: page, baseURL }) => {
+  const share = await mockSharedToolConversation(page, 'fork-project-focus');
+  await page.goto(`/import-share?url=${encodeURIComponent(new URL(share, baseURL).href)}`);
+  const project = page.getByRole('combobox', { name: 'Project' });
+  await page.getByRole('button', { name: 'Create local fork' }).press('Shift+Tab');
+  await expect(project).toBeFocused();
+  await expect(project).toHaveCSS('border-bottom-color', 'rgb(137, 180, 250)');
+  await project.press('Tab');
+  await expect(project).not.toHaveCSS('border-bottom-color', 'rgb(137, 180, 250)');
+});
+
+test('native print snapshot includes tool output the reader chose to expand', async ({ page }) => {
+  await page.goto(await mockSharedToolConversation(page, 'hidden-tools-native-print'));
   await expect(page.getByRole('button', { name: /Bash: Run script/, includeHidden: true })).toBeHidden();
   await page.getByLabel('Collapse tool outputs').uncheck();
 
@@ -38,7 +64,7 @@ test('native print snapshot includes tool output the reader chose to expand', as
     return captured;
   });
   expect(snapshot.rowShown).toBe(true);
-  expect(snapshot.output).toContain(output);
+  expect(snapshot.output).toContain(toolOutput);
 });
 
 const viewCases = [
