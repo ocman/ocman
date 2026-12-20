@@ -24,7 +24,7 @@ const Routines = lazyComponent(() => import('../pages/Routines').then((m) => m.R
 const Artifacts = lazyComponent(() => import('../pages/Artifacts').then((m) => m.Artifacts));
 const ArtifactDetail = lazyComponent(() => import('../pages/ArtifactDetail').then((m) => m.ArtifactDetail));
 
-type SectionProps = { target?: RevealRequest | null };
+type SectionProps = { target?: RevealRequest | null; active?: boolean };
 const settingsSections = () => import('../pages/dashboard/SettingsSections');
 const coreSettingsSections = () => import('../pages/dashboard/CoreSettingsSections');
 const sessionAgentSettings = () => import('../pages/dashboard/SessionAgentSettings');
@@ -89,7 +89,7 @@ export interface Feature {
     category: SettingsGroupId;
     label: string;
     mount: 'always' | 'active';
-    Section: ComponentType<{ target?: RevealRequest | null }>;
+    Section: ComponentType<SectionProps>;
     visible?: 'device' | 'account';
     /** Sections with conditional or multiple headings render their own frame. */
     ownSections?: boolean;

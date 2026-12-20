@@ -12,6 +12,27 @@ import (
 	"github.com/ocman/ocman/internal/configfile"
 )
 
+func TestAutoApproveDefaultHonorsReadOnlyYAML(t *testing.T) {
+	db := openTestStateDB(t)
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := db.EnableFileConfig(ctx, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetSetting(ctx, AutoApproveDefaultSettingKey, "false"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0400); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetSetting(ctx, AutoApproveDefaultSettingKey, "true"); err == nil {
+		t.Fatal("read-only config accepted an auto-approve change")
+	}
+	if enabled, err := db.AutoApproveDefault(ctx, true); err != nil || enabled {
+		t.Fatalf("default = %v, %v; want false from YAML", enabled, err)
+	}
+}
+
 func TestFileConfigMigrationRetainsBackupAndUsesFile(t *testing.T) {
 	db := openTestStateDB(t)
 	ctx := t.Context()

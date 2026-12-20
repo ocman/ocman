@@ -66,7 +66,9 @@ them.
 for sessions across platforms on this machine and its managed remotes. The
 **Auto-approve** button in the session composer overrides that default for one
 session, even before a permission
-prompt appears. The reviewer only handles permission requests the agent sends
+prompt appears. A managed remote uses the new default once it receives the
+updated settings. While disconnected it keeps its last received settings.
+The reviewer only handles permission requests the agent sends
 to Ocman. Imported read-only sessions cannot use it.
 
 Native platform approvals and ocman's auto-approval judge are separate controls.

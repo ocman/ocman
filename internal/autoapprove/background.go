@@ -205,7 +205,7 @@ func (s *Service) backgroundAutoApprove(
 	if hash := scopedPermissionHash(permissionHash(permission, patterns, metadata), result.cacheScope); !asked.contextBound && hash != "" {
 		s.recordSafeCommandVerdict(sessionID, hash, result.Reasoning)
 	}
-	s.respondAndPersistSafeApproval(platformID, adapter, sessionID, permissionID, asked, result.Reasoning, logger)
+	s.respondAsReviewer(ctx, platformID, adapter, sessionID, permissionID, asked, result.Reasoning, logger)
 }
 
 func (s *Service) shortCircuitAutoApprove(ctx context.Context, platformID platforms.ID, adapter platforms.Platform, sessionID, permissionID string, asked askedPermission, logger *log.Entry) bool {
@@ -228,8 +228,22 @@ func (s *Service) shortCircuitAutoApprove(ctx context.Context, platformID platfo
 	logger.WithField("hash", hash).Debug("background auto-approve: safe-command cache hit, skipping judge")
 	reason := "cached: " + cachedReason
 	s.recordJudgedWithReasoning(sessionID, permissionID, verdictSafe, reason)
-	s.respondAndPersistSafeApproval(platformID, adapter, sessionID, permissionID, asked, reason, logger)
+	s.respondAsReviewer(ctx, platformID, adapter, sessionID, permissionID, asked, reason, logger)
 	return true
+}
+
+func (s *Service) respondAsReviewer(ctx context.Context, platformID platforms.ID, adapter platforms.Platform, sessionID, permissionID string, asked askedPermission, reason string, logger *log.Entry) {
+	if store, ok := s.deps.Store.(interface{ LockAutoApprove() func() }); ok {
+		defer store.LockAutoApprove()()
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if !s.effectiveOptIn(ctx, platformID, sessionID) {
+		s.handleUnsafeVerdict(platformID, sessionID, permissionID, JudgeResult{Verdict: verdictUnsafe, Reasoning: "Auto-approve is off or its setting could not be read."})
+		return
+	}
+	s.respondAndPersistSafeApproval(platformID, adapter, sessionID, permissionID, asked, reason, logger)
 }
 
 // handleUnsafeVerdict is the pipeline declining to approve: the permission is

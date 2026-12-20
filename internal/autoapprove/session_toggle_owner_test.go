@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/state/statetest"
 )
 
@@ -94,5 +95,23 @@ func TestLocalSessionAutoApproveToggleStaysLocal(t *testing.T) {
 	}
 	if enabled, exists, _ := store.GetAutoApprove(t.Context(), "opencode", "s1"); !enabled || !exists {
 		t.Fatal("local toggle not stored")
+	}
+}
+
+func TestSessionToggleRejectsStaleInheritedDefault(t *testing.T) {
+	store := statetest.Open(t)
+	m := newTestModule(store)
+	adapter := &fakePlatform{id: "opencode"}
+	m.Session = func(http.ResponseWriter, *http.Request, string) platforms.Platform { return adapter }
+	if err := store.SetSetting(t.Context(), state.AutoApproveDefaultSettingKey, "true"); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/api/session/s1/auto-approve"
+	rec := serve(m, "POST", path, `{"enabled":true,"expected":{"enabled":false,"overridden":false}}`)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("stale write: %d %s", rec.Code, rec.Body)
+	}
+	if got, err := m.SessionAutoApprove(t.Context(), adapter, "s1", nil); err != nil || !got.Enabled || got.Overridden {
+		t.Fatalf("state = %+v, %v", got, err)
 	}
 }

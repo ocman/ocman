@@ -73,6 +73,8 @@ func (m *Manager) UseManagedSettings(snapshot func(context.Context) (state.Manag
 	m.managedSettings = snapshot
 }
 
+func (m *Manager) OnManagedSettingsApplied(fn func()) { m.managedSettingsApplied = fn }
+
 // PushManagedSettings resends the current snapshot to every connected
 // remote, in the background. Call after a managed setting changes.
 func (m *Manager) PushManagedSettings() {
@@ -129,6 +131,9 @@ func (m *Manager) pushManagedSettings(ctx context.Context, mr *managedRemote) {
 		log.WithError(err).WithField("remote", mr.localID).Warn("remote: sending managed settings")
 	}
 	mr.settingsStatus.Store(result)
+	if result == ManagedSettingsApplied && m.managedSettingsApplied != nil {
+		m.managedSettingsApplied()
+	}
 }
 
 func (mr *managedRemote) managedSettingsStatus() string {

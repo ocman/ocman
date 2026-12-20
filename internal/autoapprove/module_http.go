@@ -54,15 +54,42 @@ func (m *Module) SessionAutoApprove(ctx context.Context, adapter platforms.Platf
 	if m.Store == nil {
 		return AutoApproveState{}, fmt.Errorf("state database unavailable")
 	}
+	if reader, ok := adapter.(platforms.SessionAccessReader); ok {
+		access, err := reader.SessionAccess(ctx, sessionID)
+		if err != nil {
+			return AutoApproveState{}, err
+		}
+		if access == platforms.SessionReadOnly {
+			return AutoApproveState{}, platforms.ErrUnsupported
+		}
+	}
 	if enabled != nil {
-		if err := m.Store.SetAutoApprove(ctx, string(adapter.ID()), sessionID, *enabled); err != nil {
-			return AutoApproveState{}, fmt.Errorf("setting auto-approve state: %w", err)
+		if err := m.setSessionAutoApprove(ctx, adapter.ID(), sessionID, *enabled); err != nil {
+			return AutoApproveState{}, err
 		}
 		if *enabled {
 			m.resumePending(ctx, adapter, sessionID)
 		}
 	}
-	value, exists, err := m.Store.GetAutoApprove(ctx, string(adapter.ID()), sessionID)
+	return m.sessionAutoApproveState(ctx, adapter.ID(), sessionID)
+}
+
+func (m *Module) setSessionAutoApprove(ctx context.Context, platform platforms.ID, sessionID string, enabled bool) error {
+	defer m.Store.LockAutoApprove()()
+	if expected, ok := ExpectedAutoApprove(ctx); ok {
+		current, err := m.sessionAutoApproveState(ctx, platform, sessionID)
+		if err != nil {
+			return err
+		}
+		if current != expected {
+			return &platforms.BusyError{Message: "Auto-approve changed. Review the current setting and try again."}
+		}
+	}
+	return m.Store.SetAutoApprove(ctx, string(platform), sessionID, enabled)
+}
+
+func (m *Module) sessionAutoApproveState(ctx context.Context, platform platforms.ID, sessionID string) (AutoApproveState, error) {
+	value, exists, err := m.Store.GetAutoApprove(ctx, string(platform), sessionID)
 	if err != nil {
 		return AutoApproveState{}, fmt.Errorf("getting auto-approve state: %w", err)
 	}
@@ -104,12 +131,17 @@ func (m *Module) handleAutoApproveGet(w http.ResponseWriter, r *http.Request, se
 // repeat, so without this the prompt would wait on "starting…" forever.
 func (m *Module) handleAutoApproveSet(w http.ResponseWriter, r *http.Request, sessionID string, adapter platforms.Platform) {
 	var req struct {
-		Enabled bool `json:"enabled"`
+		Enabled  *bool             `json:"enabled"`
+		Expected *AutoApproveState `json:"expected"`
 	}
 	if !httpx.ReadJSON(w, r, httpx.MaxRequestBody, &req) {
 		return
 	}
-	if _, err := m.SessionAutoApprove(r.Context(), adapter, sessionID, &req.Enabled); err != nil {
+	if req.Enabled == nil {
+		http.Error(w, "enabled is required", http.StatusBadRequest)
+		return
+	}
+	if _, err := m.SessionAutoApprove(WithExpectedAutoApprove(r.Context(), req.Expected), adapter, sessionID, req.Enabled); err != nil {
 		httpx.WritePlatformError(w, "setting auto-approve state", err)
 		return
 	}

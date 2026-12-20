@@ -78,11 +78,39 @@ func TestJudgeWithoutBackendNeedsUser(t *testing.T) {
 	}
 }
 
-type recordingJudge struct{ calls int }
+type recordingJudge struct {
+	calls   int
+	onJudge func()
+}
 
 func (j *recordingJudge) JudgeWithCallback(context.Context, string, string, []string, map[string]any, []PromptSection, func(string)) JudgeResult {
 	j.calls++
+	if j.onJudge != nil {
+		j.onJudge()
+	}
 	return JudgeResult{Verdict: verdictSafe, Reasoning: "Read only."}
+}
+
+func TestOptOutDuringReviewLeavesPermissionPending(t *testing.T) {
+	enabled := true
+	judge := &recordingJudge{onJudge: func() { enabled = false }}
+	var needsUser bool
+	s := NewService(Deps{
+		DefaultEnabledFunc: func() bool { return enabled },
+		SessionDir:         func(string) (string, error) { return "/project", nil },
+		SelectJudge:        func(platforms.ID, string) Judge { return judge },
+		PromptNeedsUser:    func(string, string, string, string) { needsUser = true },
+	})
+	adapter := &fakePlatform{respondPermissionFn: func(platforms.RespondPermissionRequest) error {
+		t.Fatal("reviewer approved after opt-out")
+		return nil
+	}}
+	s.backgroundAutoApprove(t.Context(), "other", adapter, "session", "pending", askedPermission{
+		platformID: "other", permission: "bash", metadata: map[string]any{"command": "ls"},
+	})
+	if judge.calls != 1 || !needsUser {
+		t.Fatalf("judge calls = %d, manual review = %t", judge.calls, needsUser)
+	}
 }
 
 func TestSafeCommandCachePrecedesBackendSelection(t *testing.T) {

@@ -21,8 +21,9 @@ func (s *Server) UseAutoApprove(handler AutoApproveHandler) *Server {
 }
 
 type autoApproveRequest struct {
-	SessionID string `json:"sessionId"`
-	Enabled   *bool  `json:"enabled,omitempty"`
+	SessionID string                        `json:"sessionId"`
+	Enabled   *bool                         `json:"enabled,omitempty"`
+	Expected  *autoapprove.AutoApproveState `json:"expected,omitempty"`
 }
 
 // SessionAutoApprove serves the hub's per-session toggle. The owner stores it
@@ -50,12 +51,18 @@ func (s *Server) SessionAutoApprove(ctx context.Context, req *pb.CallReq) (*pb.J
 	if _, err := platforms.ReadSessionSummary(ctx, adapter, input.SessionID); err != nil {
 		return nil, svcErr(err)
 	}
-	result, err := s.autoApprove(ctx, adapter, input.SessionID, input.Enabled)
+	result, err := s.autoApprove(autoapprove.WithExpectedAutoApprove(ctx, input.Expected), adapter, input.SessionID, input.Enabled)
 	return jsonResp(result, svcErr(err))
 }
 
 func (p *remotePlatform) SessionAutoApprove(ctx context.Context, id string, enabled *bool) (autoapprove.AutoApproveState, error) {
-	payload, err := p.call(ctx, "SessionAutoApprove", "", autoApproveRequest{SessionID: id, Enabled: enabled})
+	method := "SessionAutoApprove"
+	input := autoApproveRequest{SessionID: id, Enabled: enabled}
+	if expected, ok := autoapprove.ExpectedAutoApprove(ctx); ok {
+		method = "AutoApproveCompare"
+		input.Expected = &expected
+	}
+	payload, err := p.call(ctx, method, "", input)
 	if err != nil {
 		return autoapprove.AutoApproveState{}, remotePlatformError(err)
 	}

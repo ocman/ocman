@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
-import { useUiStore } from './uiStore';
+import { useSettingsRevision } from './projectSettingsCache';
 
 export interface UseAutoApproveOptions {
   sessionId: string;
@@ -12,6 +12,8 @@ export interface UseAutoApproveResult {
   /** Whether auto-approve is currently enabled for this session. */
   enabled: boolean;
   ready: boolean;
+  loadError: boolean;
+  retry: () => void;
   /** Error message from enabling/disabling, if any. */
   toggleError: string | null;
   /** Enable or disable auto-approve for this session. */
@@ -33,32 +35,47 @@ export function useAutoApprove({
 }: UseAutoApproveOptions): UseAutoApproveResult {
   const { getAutoApprove, setAutoApprove: setAutoApproveApi } = api;
 
-  // Global default from settings — applied when no per-session override exists.
-  const autoApproveDefault = useUiStore((s) => s.autoApproveDefault);
-
-  const [value, setValue] = useState<{ sessionId: string; enabled: boolean }>();
-  const ready = capable && value?.sessionId === sessionId;
-  const [toggleError, setToggleError] = useState<string | null>(null);
+  const revision = useSettingsRevision();
+  const [attempt, setAttempt] = useState(0);
+  const key = JSON.stringify([sessionId, revision, attempt]);
+  const [value, setValue] = useState<{ key: string; state: Awaited<ReturnType<typeof getAutoApprove>> | null }>();
+  const ready = capable && value?.key === key && value.state !== null;
+  const loadError = capable && value?.key === key && value.state === null;
+  const [failure, setFailure] = useState<{ sessionId: string; message: string }>();
+  const lifecycle = useRef<object | null>(null);
+  const pending = useRef(new Set<string>());
+  const retry = () => setAttempt((n) => n + 1);
 
   // The owner resolves the default. Only an explicit user action creates an override.
   useEffect(() => {
     if (!capable || !sessionId) return;
-    let cancelled = false;
+    const token = {};
+    lifecycle.current = token;
     getAutoApprove(sessionId).then((res) => {
-      if (!cancelled) setValue({ sessionId, enabled: res.enabled });
-    }).catch(() => { /* best-effort */ });
-    return () => { cancelled = true; };
-  }, [sessionId, capable, getAutoApprove, autoApproveDefault]);
+      if (lifecycle.current === token) setValue({ key, state: res });
+    }).catch(() => {
+      if (lifecycle.current === token) setValue({ key, state: null });
+    });
+    return () => { lifecycle.current = null; };
+  }, [sessionId, capable, getAutoApprove, key]);
 
   const setEnabled = async (on: boolean) => {
-    setToggleError(null);
+    if (!ready || !value.state || pending.current.has(sessionId)) return;
+    const token = lifecycle.current;
+    pending.current.add(sessionId);
+    setFailure(undefined);
     try {
-      await setAutoApproveApi(sessionId, on);
-      setValue({ sessionId, enabled: on });
+      await setAutoApproveApi(sessionId, on, value.state);
+      if (lifecycle.current === token) setValue({ key, state: { enabled: on, overridden: true } });
     } catch (e) {
-      setToggleError(e instanceof Error ? e.message : 'Failed to update auto-approve setting');
+      if (lifecycle.current === token) {
+        setFailure({ sessionId, message: e instanceof Error ? e.message : 'Failed to update auto-approve setting' });
+        retry();
+      }
+    } finally {
+      pending.current.delete(sessionId);
     }
   };
 
-  return { enabled: ready && value.enabled, ready, toggleError, setEnabled };
+  return { enabled: ready && !!value.state?.enabled, ready, loadError, retry, toggleError: failure?.sessionId === sessionId ? failure.message : null, setEnabled };
 }

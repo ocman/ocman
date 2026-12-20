@@ -6,6 +6,17 @@ import (
 	"github.com/ocman/ocman/internal/platforms"
 )
 
+func (a *Adapter) SessionAccess(ctx context.Context, id string) (platforms.SessionAccess, error) {
+	nativeID, err := a.nativeID(ctx, id)
+	if err != nil {
+		return platforms.SessionUnavailable, err
+	}
+	if reader, ok := a.native.(platforms.SessionAccessReader); ok {
+		return reader.SessionAccess(ctx, nativeID)
+	}
+	return platforms.SessionWritable, nil
+}
+
 // SessionLifecycle is a runtime-safety probe of the live integration. It is
 // not a persisted read and has no historical fallback.
 func (a *Adapter) SessionLifecycle(ctx context.Context, id string) (*platforms.SessionLifecycle, error) {

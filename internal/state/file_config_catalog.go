@@ -15,6 +15,7 @@ var fileSettingKeys = map[string]bool{
 	"session.archive_resurface":     true,
 	"worktree.inherit_permissions":  true,
 	"judge_model":                   true,
+	AutoApproveDefaultSettingKey:    true,
 	"judge_endpoint":                true,
 	"judge_delay":                   true,
 	"prompt_sections":               true,
@@ -48,6 +49,8 @@ func isFileSecret(key string) bool {
 func fileSettingValue(key, value string) any {
 	structured := strings.HasPrefix(key, "project:") || strings.HasPrefix(key, "project-defaults:")
 	switch key {
+	case AutoApproveDefaultSettingKey:
+		return value == "true"
 	case "auto_archive", "model_fallthrough", "notifications.badge", "link_preview_rules", "prompt_sections":
 		structured = true
 	}

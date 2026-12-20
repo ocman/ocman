@@ -55,7 +55,8 @@ type Manager struct {
 	refreshInventories    func(context.Context)
 	// managedSettings builds the snapshot sent to managed remotes; nil
 	// sends none. See UseManagedSettings.
-	managedSettings func(context.Context) (state.ManagedSettings, error)
+	managedSettings        func(context.Context) (state.ManagedSettings, error)
+	managedSettingsApplied func()
 }
 
 // managedRemote bundles a RemoteConn with its registered adapters and the

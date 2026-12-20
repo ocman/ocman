@@ -49,6 +49,7 @@ type DB struct {
 	managed        atomic.Pointer[managedLayer]
 	managedChanged atomic.Pointer[func()]
 	fileConfig     atomic.Pointer[fileConfig]
+	autoApproveMu  sync.Mutex
 }
 
 // DefaultDBPath returns OCMAN_STATE_DB when set, otherwise the default state path.

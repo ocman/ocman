@@ -11,6 +11,12 @@ import (
 
 const AutoApproveDefaultSettingKey = "auto_approve.default"
 
+// LockAutoApprove orders reviewer reply admission against owner setting changes.
+func (d *DB) LockAutoApprove() func() {
+	d.autoApproveMu.Lock()
+	return d.autoApproveMu.Unlock
+}
+
 // AutoApproveDefault returns the stored or hub-managed default, falling back
 // to the startup default if the user has not saved one.
 func (d *DB) AutoApproveDefault(ctx context.Context, fallback bool) (bool, error) {

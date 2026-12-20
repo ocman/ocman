@@ -258,7 +258,7 @@ ocman -remote-listen 0.0.0.0:8230 -remote-managed \
 
 The hub sends these settings when it connects and again whenever you change one:
 
-- the default auto-approve state for new sessions (`-auto-approve` on the hub)
+- the hub's saved auto-approve default, falling back to `-auto-approve` if unset
 - the judge model
 - the judge delay
 - the judge prompt sections

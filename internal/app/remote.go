@@ -59,7 +59,11 @@ func enableRemoteManaged(ctx context.Context, stateDB *state.DB, managed bool) e
 // the remotes it manages, on connect and after every managed setting change.
 func useHubManagedSettings(mgr *remote.Manager, srv *server.Server, stateDB *state.DB, instanceID string) {
 	mgr.UseManagedSettings(hubManagedSettings(srv, stateDB, instanceID))
-	stateDB.OnManagedSettingsChange(mgr.PushManagedSettings)
+	mgr.OnManagedSettingsApplied(srv.BroadcastSettingsChanged)
+	stateDB.OnManagedSettingsChange(func() {
+		mgr.PushManagedSettings()
+		srv.BroadcastSettingsChanged()
+	})
 }
 
 // hubManagedSettings reads this hub's effective settings at send time.

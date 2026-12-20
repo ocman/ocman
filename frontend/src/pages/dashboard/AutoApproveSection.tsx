@@ -2,7 +2,7 @@
  * Auto-approve settings section and its prompt-section editor, split out
  * of SettingsSections to keep both files within the size budget.
  */
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { SaveStatus } from '../../components/SaveStatus';
 import { SettingRow, SettingToggle, SettingNumber } from '../../components/SettingRow';
 import { SettingModelSelect } from '../../components/SettingModelSelect';
@@ -14,13 +14,14 @@ import { Button } from '../../components/Control';
 import { ReviewerPromptSectionEditor, type PromptSection } from './ReviewerPromptSectionEditor';
 import { JudgeEndpointSettings } from './JudgeEndpointSettings';
 import { SettingsSection } from '../../components/SettingsSection';
+import { clearSettingsCache, useSettingsRevision } from '../../lib/projectSettingsCache';
 import styles from './AutoApproveSection.module.css';
 
 // ---------------------------------------------------------------------------
 // Auto-approve (+ its prompt-section editor)
 // ---------------------------------------------------------------------------
 
-export function AutoApproveSection() {
+export function AutoApproveSection({ active = true }: { active?: boolean }) {
   const autoApproveDefault = useUiStore((s) => s.autoApproveDefault);
   const setAutoApproveDefault = useUiStore((s) => s.setAutoApproveDefault);
   const autoApproveDelayMs = useUiStore((s) => s.autoApproveDelayMs);
@@ -39,14 +40,25 @@ export function AutoApproveSection() {
   const [modelCatalog, setModelCatalog] = useState({ models: [] as string[], entries: [] as SessionModelEntry[], default: '' });
   const { getPromptSections, getJudgeDelay, getAutoApproveDefault } = api;
   const [defaultLoaded, setDefaultLoaded] = useState(false);
+  const [defaultLoadError, setDefaultLoadError] = useState(false);
+  const savingDefault = useRef(false);
+  const [defaultSaving, setDefaultSaving] = useState(false);
+  const settingsRevision = useSettingsRevision();
 
   useEffect(() => {
-    let active = true;
+    if (!active || defaultSaving) return;
+    let current = true;
     getAutoApproveDefault().then((enabled) => {
-      if (active) { setAutoApproveDefault(enabled); setDefaultLoaded(true); }
-    }).catch(() => { /* Keep the toggle disabled without a confirmed default. */ });
-    return () => { active = false; };
-  }, [getAutoApproveDefault, setAutoApproveDefault]);
+      if (current && !savingDefault.current) {
+        setAutoApproveDefault(enabled);
+        setDefaultLoaded(true);
+        setDefaultLoadError(false);
+      }
+    }).catch(() => {
+      if (current && !savingDefault.current) { setDefaultLoaded(false); setDefaultLoadError(true); }
+    });
+    return () => { current = false; };
+  }, [active, getAutoApproveDefault, setAutoApproveDefault, settingsRevision, defaultSaving]);
 
   // Settings keeps this section mounted while open: load what the backend
   // judge actually uses, even if another client changed it.
@@ -82,13 +94,22 @@ export function AutoApproveSection() {
         <SettingToggle
           ariaLabel="Enable auto-approve by default"
           checked={autoApproveDefault}
-          disabled={!defaultLoaded}
+          disabled={!defaultLoaded || defaultSaving}
           save={autoApproveSave}
           onSave={async (next) => {
-            await api.setAutoApproveDefault(next);
-            setAutoApproveDefault(next);
+            if (savingDefault.current) return;
+            savingDefault.current = true;
+            setDefaultSaving(true);
+            try {
+              await api.setAutoApproveDefault(next);
+              setAutoApproveDefault(next);
+            } finally {
+              savingDefault.current = false;
+              setDefaultSaving(false);
+            }
           }}
         />
+        {defaultLoadError && <span role="alert">Auto-approve default unavailable. <Button type="button" size="small" onClick={clearSettingsCache}>Retry</Button></span>}
       </SettingRow>
       <SettingRow setting="human-review-window">
         <SettingNumber

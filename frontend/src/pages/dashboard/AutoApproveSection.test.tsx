@@ -14,6 +14,7 @@ const store = vi.hoisted(() => ({
   getJudgeDelay: vi.fn().mockResolvedValue(0),
   getAutoApproveDefault: vi.fn().mockResolvedValue(false),
   setAutoApproveDefault: vi.fn().mockResolvedValue(undefined),
+  setStoredAutoApproveDefault: vi.fn(),
   setPromptSections: vi.fn(),
   setAutoApproveDelayMs: vi.fn(),
   setPromptSectionsApi: vi.fn().mockResolvedValue(undefined),
@@ -24,7 +25,7 @@ vi.mock('../../lib/useCapabilities', () => ({ useHostCapability: () => openCode.
 vi.mock('../../lib/uiStore', () => ({
   useUiStore: (selector: (state: Record<string, unknown>) => unknown) => selector({
     autoApproveDefault: false,
-    setAutoApproveDefault: vi.fn(),
+    setAutoApproveDefault: store.setStoredAutoApproveDefault,
     autoApproveDelayMs: 0,
     setAutoApproveDelayMs: store.setAutoApproveDelayMs,
     promptSections: [],
@@ -83,6 +84,15 @@ describe('AutoApproveSection reviewer model', () => {
     await waitFor(() => expect(toggle).toBeEnabled());
     fireEvent.click(toggle);
     await waitFor(() => expect(store.setAutoApproveDefault).toHaveBeenCalledWith(true));
+  });
+
+  it('can retry loading the default after a failure', async () => {
+    store.getAutoApproveDefault.mockRejectedValueOnce(new Error('offline'));
+    render(<AutoApproveSection />);
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.getByRole('checkbox', { name: 'Enable auto-approve by default' })).toBeDisabled();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Enable auto-approve by default' })).toBeEnabled());
   });
 
   it('lists the catalog and labels the built-in default', async () => {

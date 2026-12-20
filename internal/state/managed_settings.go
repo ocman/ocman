@@ -108,7 +108,9 @@ func (d *DB) ApplyManagedSettings(ctx context.Context, snapshot ManagedSettings,
 		snapshot.PromptSections = []PromptSection{}
 	}
 	snapshot.AppliedAt = now
+	unlock := d.LockAutoApprove()
 	changed, err := d.storeManagedSettings(ctx, layer, snapshot)
+	unlock()
 	if err != nil {
 		return err
 	}

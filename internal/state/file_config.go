@@ -83,6 +83,9 @@ func validateFileSettings(doc *configfile.Document) error {
 				return errors.New("judge_delay must be a nonnegative integer")
 			}
 		}
+		if key == AutoApproveDefaultSettingKey && value != "true" && value != "false" {
+			return errors.New("auto_approve.default must be true or false")
+		}
 		if key == "judge_endpoint" {
 			fields, err := endpointFields(value)
 			if err != nil {

@@ -106,7 +106,11 @@ func (s *Server) settingsHandler(handler http.HandlerFunc) http.HandlerFunc {
 		response := &settingsResponse{ResponseWriter: w, status: http.StatusOK}
 		handler(response, r)
 		if r.Method == http.MethodPost && response.status < 300 {
-			s.broadcastGlobalEvent("ocman.settings.changed", []byte(`{}`))
+			s.BroadcastSettingsChanged()
 		}
 	}
+}
+
+func (s *Server) BroadcastSettingsChanged() {
+	s.broadcastGlobalEvent("ocman.settings.changed", []byte(`{}`))
 }

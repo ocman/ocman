@@ -21,7 +21,16 @@ func (s *Service) prepareAutoApprove(ctx context.Context, platformID platforms.I
 	if asked.lifecycleObserved {
 		return asked, asked.lifecycleEnabled
 	}
-	enabled := s.defaultEnabled()
+	enabled := s.effectiveOptIn(ctx, platformID, sessionID)
+	var directory string
+	var directoryErr error
+	if enabled {
+		directory, directoryErr = s.ResolveSessionDir(sessionID)
+	}
+	return s.observeAskedLifecycle(sessionID, permissionID, asked, enabled, directory, directoryErr), enabled
+}
+
+func (s *Service) effectiveOptIn(ctx context.Context, platformID platforms.ID, sessionID string) bool {
 	if s.deps.Store != nil {
 		perSession, exists, err := s.deps.Store.GetAutoApprove(ctx, string(platformID), sessionID)
 		switch {
@@ -29,17 +38,12 @@ func (s *Service) prepareAutoApprove(ctx context.Context, platformID platforms.I
 			// Fail closed: the session may have been explicitly disabled.
 			log.WithError(err).WithField("sessionID", sessionID).
 				Warn("auto-approve: reading session setting failed, leaving the prompt to the user")
-			enabled = false
+			return false
 		case exists:
-			enabled = perSession
+			return perSession
 		}
 	}
-	var directory string
-	var directoryErr error
-	if enabled {
-		directory, directoryErr = s.ResolveSessionDir(sessionID)
-	}
-	return s.observeAskedLifecycle(sessionID, permissionID, asked, enabled, directory, directoryErr), enabled
+	return s.defaultEnabled()
 }
 
 func (s *Service) resolveJudgeInputs(ctx context.Context, directory string, directoryErr error, sessionID string) (judgeInputs, error) {

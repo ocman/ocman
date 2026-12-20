@@ -79,7 +79,7 @@ export function SettingsTab() {
         {featureSettings.map(({ id, category, label, mount, Section, visible, ownSections }) =>
           (!visible || visibility[visible]) && (mount === 'always' || active === category) && (
             <div key={id} hidden={active !== category}>
-              {ownSections ? <Section target={target} /> : <SettingsSection title={label}><Section target={target} /></SettingsSection>}
+              {ownSections ? <Section target={target} active={active === category} /> : <SettingsSection title={label}><Section target={target} /></SettingsSection>}
             </div>
           ))}
       </div>
