@@ -121,6 +121,28 @@ describe('SessionSidebar', () => {
     expect(within(empty).queryByText(/Or press/)).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['Snoozed', session({ id: 'snoozed', title: 'Snoozed task', snoozedUntil: Date.now() + 60_000 })],
+    ['Background', session({ id: 'background', title: 'Background task', archived: true, backgroundTaskCount: 1 })],
+  ] as const)('shows the hint when the only session belongs to %s', (drawer, row) => {
+    queryClient.setQueryData(KEYBINDINGS_QUERY_KEY, { 'site.project-palette': [{ code: 'KeyZ', alt: true }] });
+    const view = renderSidebar({ directory: '/repo', sessions: [row] }, {});
+    const toggle = screen.getByRole('button', { name: `${drawer} 1` });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    const empty = screen.getByRole('region', { name: 'No sessions in the main list' });
+    expect(within(empty).getByText(/Z$/, { selector: 'kbd' })).toBeVisible();
+    expect(screen.getAllByRole('button', { name: 'New session' })).toHaveLength(1);
+    fireEvent.click(toggle);
+    expect(within(screen.getByRole('region', { name: `${drawer} 1` })).getByText(row.title)).toBeVisible();
+    expect(empty).toBeVisible();
+
+    view.update({ recentSessions: [row, session({ id: 'regular' })] });
+    expect(screen.queryByRole('region', { name: 'No sessions in the main list' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search sessions' }), { target: { value: row.title } });
+    expect(screen.queryByRole('region', { name: 'No sessions in the main list' })).not.toBeInTheDocument();
+  });
+
   it.each([100, 300])('hands off a hover preview to a pinned drawer row only within the grace period (%i ms)', (elapsed) => {
     vi.useFakeTimers();
     try {
