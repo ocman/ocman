@@ -21,6 +21,8 @@ task-specific instructions, choose a guide below.
 recent sessions with status indicators. Use `+` to start a new session. When
 the main list is empty, the **New session** action and its configured shortcut
 appear in the list instead, even if the Snoozed or Background drawers have sessions.
+If search or a project filter hides sessions that would otherwise appear in the
+main list, use `+` in the sidebar header.
 Sessions and projects with no activity for seven days are archived by
 default. The delay and auto-archive toggle are available in Settings.
 On a platform's first import on each machine, Ocman keeps sessions active in
