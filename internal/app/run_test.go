@@ -109,6 +109,26 @@ func TestEmbeddedSkillsUseActionContracts(t *testing.T) {
 	}
 }
 
+func TestEmbeddedSessionSkillPRWatchHandoff(t *testing.T) {
+	// This tests the shipped instructions, not whether a model follows them.
+	skill := strings.Join(strings.Fields(string(embeddedSkills()["ocman-sessions"])), " ")
+	for _, tt := range []struct {
+		name string
+		rule string
+	}{
+		{"user review while CI is pending", "Even if CI is pending, call `unwatch` and verify `watching: false` before sending the handoff."},
+		{"status update only", "Keep watching for a status update that asks nothing of the user."},
+		{"user asked to keep monitoring", "Keep watching during user review only if the user explicitly asked you to keep monitoring."},
+		{"uncertain cleanup", "A `linked` lookup confirms polling state only. Without a successful `unwatch` response, report that clearing pending notices is unconfirmed."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if !strings.Contains(skill, tt.rule) {
+				t.Errorf("the bundled ocman-sessions skill is missing the rule: %s", tt.rule)
+			}
+		})
+	}
+}
+
 func TestResolveOpenCodePassword(t *testing.T) {
 	dir := t.TempDir()
 	passwordFile := filepath.Join(dir, "opencode-password")
