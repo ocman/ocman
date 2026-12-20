@@ -30,7 +30,7 @@ it('shows the owner default without persisting an override until clicked', async
 it('retries a failed owner read without writing an override', async () => {
   api.getAutoApprove.mockRejectedValueOnce(new Error('offline'));
   render(<Session />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry auto-approve' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Auto-approve' })).toBeEnabled());
   expect(api.setAutoApprove).not.toHaveBeenCalled();
 });
