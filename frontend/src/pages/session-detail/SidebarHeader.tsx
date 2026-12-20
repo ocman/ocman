@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type Ref } from 'react';
 import { useClickOutside } from '../../lib/useClickOutside';
 import { ArchiveFilterIcon } from './SidebarIcons';
 import { ProjectScopePicker } from '../../components/ProjectScopePicker';
@@ -19,7 +19,8 @@ export interface SidebarHeaderProps {
   setShowChildren: (show: boolean) => void;
   alwaysShowPrompts: boolean;
   setAlwaysShowPrompts: (show: boolean) => void;
-  onNewSession: () => void;
+  filterButtonRef?: Ref<HTMLButtonElement>;
+  onNewSession?: () => void;
 }
 
 /** Sidebar search and controls. */
@@ -35,6 +36,7 @@ export function SidebarHeader({
   setShowChildren,
   alwaysShowPrompts,
   setAlwaysShowPrompts,
+  filterButtonRef,
   onNewSession,
 }: SidebarHeaderProps) {
   const filterRef = useRef<HTMLDivElement>(null);
@@ -60,6 +62,7 @@ export function SidebarHeader({
       </label>
       <div className="session-sidebar-header-actions" ref={filterRef}>
         <button
+          ref={filterButtonRef}
           type="button"
           className="session-sidebar-new"
           onClick={() => setFiltersOpen((open) => !open)}
@@ -68,7 +71,7 @@ export function SidebarHeader({
           aria-expanded={filtersOpen}
           aria-controls="session-sidebar-filters"
         ><ArchiveFilterIcon /></button>
-        <button
+        {onNewSession && <button
           type="button"
           className="session-sidebar-new"
           onClick={onNewSession}
@@ -76,7 +79,7 @@ export function SidebarHeader({
           aria-label="New session"
         >
           <i className="bi bi-plus-lg" aria-hidden="true" />
-        </button>
+        </button>}
         {filtersOpen && (
           <div id="session-sidebar-filters" className="session-sidebar-filters" role="group" aria-label="Session filters">
             <ProjectScopePicker projects={projects} value={projectFilter} onChange={setProjectFilter} label="Project" scopePrefix="scope:" />

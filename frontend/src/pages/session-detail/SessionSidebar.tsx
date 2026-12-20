@@ -55,6 +55,7 @@ export interface SessionSidebarProps {
   activeId: string | undefined;
   /** False while the phone drawer is closed; pauses the machine usage poll. */
   visible?: boolean;
+  filterButtonRef?: React.Ref<HTMLButtonElement>;
   activePlatform?: string;
   sidebarWidth: number;
   showArchivedRecent: boolean;
@@ -81,6 +82,7 @@ export interface SessionSidebarProps {
 export const SessionSidebar = memo(function SessionSidebar({
   activeId,
   visible = true,
+  filterButtonRef,
   activePlatform,
   sidebarWidth,
   showArchivedRecent,
@@ -114,6 +116,7 @@ export const SessionSidebar = memo(function SessionSidebar({
   const listFilters = { ...SESSION_FILTER_DEFAULTS, alwaysShowPrompts, showArchived: showArchivedRecent, showChildren };
   const { recentSessions, sidebarProjectGroups, projects, projectFilter, setProjectFilter } = useSidebarProjectFilter(stableDrafts.recent, draftGroups, alwaysShowPrompts);
   const preparedDrafts = sidebarProjectGroups.flatMap((group) => group.drafts ?? []);
+  const showEmptyState = !loadingRecentSessions && stableDrafts.recent.length === 0 && preparedDrafts.length === 0;
   const sidebarListRef = useRef<HTMLDivElement>(null);
   useSidebarReorder(sidebarListRef);
   const draftSessionIds = useDraftSessionIds();
@@ -251,6 +254,7 @@ export const SessionSidebar = memo(function SessionSidebar({
         ariaLabel="Resize sidebar"
       />
       <SidebarHeader
+        filterButtonRef={filterButtonRef}
         projects={projects}
         projectFilter={projectFilter}
         setProjectFilter={setProjectFilter}
@@ -262,7 +266,7 @@ export const SessionSidebar = memo(function SessionSidebar({
         setShowChildren={setShowChildren}
         alwaysShowPrompts={alwaysShowPrompts}
         setAlwaysShowPrompts={setAlwaysShowPrompts}
-        onNewSession={onNewSession}
+        onNewSession={showEmptyState ? undefined : onNewSession}
       />
       {archiveError && <InlineAlert>{archiveError}</InlineAlert>}
       {stableDrafts.discardError && <InlineAlert onRetry={stableDrafts.retryDiscard}>{stableDrafts.discardError}</InlineAlert>}
@@ -272,7 +276,7 @@ export const SessionSidebar = memo(function SessionSidebar({
       <div className="session-sidebar-list" ref={sidebarListRef}>
         {loadingRecentSessions ? (
           <SkeletonLines rows={10} label="Loading sessions" />
-        ) : stableDrafts.recent.length === 0 && !preparedDrafts.length ? (
+        ) : showEmptyState ? (
           <SidebarEmptyState onNewSession={onNewSession} />
         ) : (
           renderFlatView()

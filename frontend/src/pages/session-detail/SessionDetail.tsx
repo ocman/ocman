@@ -84,6 +84,7 @@ import { FactorySessionRecovery } from '../../components/FactorySessionRecovery'
 import { useBetaFeatures } from '../../lib/betaFeatures';
 import { useDocumentVisible, usePanelOpen, usePanelVisible } from '../../lib/usePanelVisible';
 import { SessionEmptyDetail, SessionLoadError } from './SessionStatusViews';
+import { useSidebarHintFocus } from './useSidebarHintFocus';
 import { useSessionActions } from './useSessionActions';
 import { useCommitSourceJump, useCommitSourceState } from './useCommitSourceJump';
 import { useMessageQueue } from '../../lib/useMessageQueue';
@@ -158,6 +159,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
 
   const { mobilePanel, toggleMobileSidebar, toggleMobileDetails, closeMobilePanel } = useMobilePanel(id);
   const sessionOverlayViewport = useSessionOverlayViewport();
+  const { openFromHint, focusSidebar } = useSidebarHintFocus(sessionOverlayViewport && mobilePanel === 'sidebar', toggleMobileSidebar);
   const phone = useIsPhone();
   useEffect(() => { if (searchParams.has('notification')) closeMobilePanel(); }, [searchParams, closeMobilePanel]);
   const sidebarVisible = usePanelVisible(mobilePanel === 'sidebar');
@@ -772,6 +774,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
         />
         {mountSidebar && <div className="session-sidebar-region" hidden={phone && mobilePanel !== 'sidebar'}><PerfProfiler id="SessionSidebar">
         <SessionSidebar
+          filterButtonRef={focusSidebar}
           visible={!phone || mobilePanel === 'sidebar'}
           activeId={id}
           activePlatform={searchParams.get('platform') || (session?.id === id ? session?.platform : undefined)}
@@ -813,7 +816,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
               navigateToSession={navigateToSession}
             />
           ) : id === NEW_SESSION_ID && !session ? (
-            <SessionEmptyDetail onOpenSidebar={sessionOverlayViewport ? toggleMobileSidebar : undefined} />
+            <SessionEmptyDetail onOpenSidebar={sessionOverlayViewport ? openFromHint : undefined} />
           ) : session && (
             <PerfProfiler id="Thread">
             <OcmanRuntimeProvider

@@ -1,3 +1,4 @@
+import type { MouseEventHandler } from 'react';
 import { Button } from '../../components/Control';
 import { InlineAlert } from '../../components/InlineAlert';
 import styles from './SessionStatusViews.module.css';
@@ -6,7 +7,7 @@ export function SessionLoadError({ message, onRetry }: { message: string; onRetr
   return <div className={styles.spacing} data-testid="error-banner"><InlineAlert onRetry={onRetry}>{message}</InlineAlert></div>;
 }
 
-export function SessionEmptyDetail({ onOpenSidebar }: { onOpenSidebar?: () => void }) {
+export function SessionEmptyDetail({ onOpenSidebar }: { onOpenSidebar?: MouseEventHandler<HTMLButtonElement> }) {
   return (
     <div className={styles.emptyDetail}>
       <section aria-label="Start a session" className={onOpenSidebar ? styles.narrowHint : styles.sidebarHint}>

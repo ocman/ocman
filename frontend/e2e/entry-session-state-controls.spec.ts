@@ -55,12 +55,13 @@ test('the empty sidebar shows the shortcut and opens the project picker', async 
 
   const empty = page.getByTestId('session-sidebar').getByRole('region', { name: 'No sessions yet' });
   await expect(empty).toContainText(/Or press (Alt|⌥)\+N/);
+  await expect(page.getByTestId('session-sidebar').getByRole('button', { name: 'New session' })).toHaveCount(1);
   await empty.getByRole('button', { name: 'New session' }).press('Enter');
   await expect(page.getByPlaceholder('Select a project to start a session...')).toBeFocused();
 });
 
 for (const width of [390, 700, 768]) {
-  test(`Details keeps keyboard focus out of the empty workspace at ${width}px`, async ({ mockedPage: page }) => {
+  test(`empty workspace hands off and restores focus at ${width}px`, async ({ mockedPage: page, browserName }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.route(/\/api\/sessions(?:\?.*)?$/, route => route.fulfill({ json: [] }));
     await page.goto('/session/new');
@@ -81,10 +82,20 @@ for (const width of [390, 700, 768]) {
     await expect(openDetails).toBeFocused();
     // Unlike Tab order, direct focus does not depend on the browser's keyboard navigation preferences.
     await start.focus();
+    await page.keyboard.press('Enter');
+    const sidebar = page.getByTestId('session-sidebar');
+    const filters = sidebar.getByRole('button', { name: 'Filter sessions' });
+    await expect(filters).toBeFocused();
+    await page.keyboard.press('Escape');
     await expect(start).toBeFocused();
     await page.keyboard.press('Enter');
-    const sidebarEmpty = page.getByTestId('session-sidebar').getByRole('region', { name: 'No sessions yet' });
-    await sidebarEmpty.getByRole('button', { name: 'New session' }).press('Enter');
+    await expect(filters).toBeFocused();
+    await expect(sidebar.getByRole('region', { name: 'No sessions yet' })).toBeVisible();
+    // macOS WebKit uses Option+Tab to reach buttons with default keyboard settings.
+    const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+    await page.keyboard.press(tab);
+    await expect(sidebar.getByRole('button', { name: 'New session' })).toBeFocused();
+    await page.keyboard.press('Enter');
     await expect(page.getByPlaceholder('Select a project to start a session...')).toBeFocused();
   });
 }
