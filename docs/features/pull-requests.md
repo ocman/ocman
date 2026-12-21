@@ -165,7 +165,8 @@ The `pull_requests` tool exposes these workflows to local agents. Start with
   latter for a PR created in another repository. Other mutations use the `host`
   and `repo` from the saved link returned by `link` or `linked`. `linked` returns
   a compact entry per PR (`number`, `title`, `state`, `url`, `remote`, `watching` and any
-  `lastError`). Optional `number`, `host` and `repo` filter it to matching PRs;
+  `lastError`). `metadataUnavailable: true` means the lookup failed and `state`
+  is the last saved status; `lastError` only reports watch errors. Optional `number`, `host` and `repo` filter it to matching PRs;
   `detail: true` returns the full metadata. For remote sessions, the hub asks the
   owner for the saved links and refreshes PR metadata with the hub's forge
   credentials. An explicit `refresh: true` runs watch processing on the owner
