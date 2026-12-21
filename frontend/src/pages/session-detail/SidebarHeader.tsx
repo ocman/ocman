@@ -73,7 +73,7 @@ export function SidebarHeader({
         ><ArchiveFilterIcon /></button>
         {onNewSession && <button
           type="button"
-          className="session-sidebar-new"
+          className="session-sidebar-new session-sidebar-create"
           onClick={onNewSession}
           title="New session"
           aria-label="New session"

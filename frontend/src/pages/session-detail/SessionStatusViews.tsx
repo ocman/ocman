@@ -12,9 +12,9 @@ export function SessionEmptyDetail({ onOpenSidebar }: { onOpenSidebar?: MouseEve
     <div className={styles.emptyDetail}>
       <section aria-label="Start a session" className={onOpenSidebar ? styles.narrowHint : styles.sidebarHint}>
         {!onOpenSidebar && (
-          <svg className={styles.trail} viewBox="0 0 124 48" aria-hidden="true">
-            <path d="M118 40C84 43 71 9 10 12" strokeDasharray="3 6" />
-            <path d="m19 5-10 7 11 6" />
+          <svg className={styles.trail} viewBox="0 0 124 48" aria-hidden="true" data-testid="new-session-arrow">
+            <path d="M118 42C84 45 71 21 9 24" strokeDasharray="3 6" />
+            <path d="m19 17-10 7 10 7" />
           </svg>
         )}
         <div className={styles.hintCopy}>

@@ -46,7 +46,6 @@ export function SessionsTab() {
     showSnoozed: setShowSnoozed, showChildren: setShowChildren, showFactory: setShowFactory,
     showRoutines: setShowRoutines, showPlugins: setShowPlugins,
   };
-  const hidden = hiddenSessionOrigins(sessions, filters);
 
   const filterControls = <>
     <SessionRangeFilters label="Session filters" className={styles.filters} timeRange={timeRange} onTimeRangeChange={setTimeRange}
@@ -54,12 +53,18 @@ export function SessionsTab() {
   </>;
 
   const q = search.trim();
+  const hidden = hiddenSessionOrigins(sessions, phone ? filters : SESSION_FILTER_DEFAULTS);
+  const includeArchived = phone ? filters.showArchived : showArchived;
   const identity = useProjectIdentityIndex(projects, sessions, !!dirScope);
   const filteredSessions = sessions
-    .filter((s) => matchesScope(identity(s.directory, s.remoteId).directory, dirScope) || phone && alwaysShowPrompts && hasPendingPrompt(s))
+    .filter((s) => matchesScope(identity(s.directory, s.remoteId).directory, dirScope) || !q && phone && alwaysShowPrompts && hasPendingPrompt(s))
     .filter((s) => {
-      const searchMatches = !q || fuzzyMatch(q, `${cleanTitle(s.title)} ${s.directory}`);
-      return phone ? matchesSessionListFilters(s, filters, hidden, searchMatches) : searchMatches;
+      if (!q) return !phone || matchesSessionListFilters(s, filters, hidden);
+      // Pins and pending prompts can stay visible while browsing, but aren't search matches.
+      if (hidden.has(`${s.platform}\0${s.id}`)) return false;
+      if (s.snoozedUntil ? !(phone && showSnoozed) : s.archived && !includeArchived) return false;
+      if (phone && !showChildren && (s.parentId || s.creator)) return false;
+      return fuzzyMatch(q, `${cleanTitle(s.title)} ${s.directory}`);
     });
 
   const clearFilters = () => {
@@ -125,7 +130,7 @@ export function SessionsTab() {
         sessions={filteredSessions}
         showProject
         loading={sessionsLoading && sessions.length === 0}
-        includeArchived={phone ? filters.showArchived : showArchived}
+        includeArchived={includeArchived}
         prefiltered={phone}
         activityPendingKeys={activityPendingKeys}
         emptyState={emptyState}

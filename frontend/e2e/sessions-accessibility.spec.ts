@@ -4,6 +4,27 @@ test.use({ serviceWorkers: 'block' });
 
 const sessionsPath = /\/api\/sessions(?:\?.*)?$/;
 
+for (const width of [1280, 390]) {
+  test(`Sessions navigation searches active conversations at ${width}px`, async ({ mockedPage: page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const release = { ...MOCK_SESSION, title: 'Release conversation' };
+    await page.route(sessionsPath, route => route.fulfill({ json: [
+      release,
+      { ...release, id: 'release-archived', title: 'Release background', archived: true, status: 'busy', backgroundTaskCount: 1 },
+      { ...release, id: 'release-plugin', title: 'Release plugin', origin: 'plugin', pinned: true },
+      { ...release, id: 'release-routine', title: 'Release routine', routineId: 'routine', pendingQuestion: true },
+      { ...release, id: 'release-factory', title: 'Release factory', factoryAttemptId: 'attempt' },
+      { ...release, id: 'release-snoozed', title: 'Release snoozed', archived: true, snoozedUntil: Date.now() + 60_000 },
+      { ...release, id: 'different', title: 'Fix auth bug', pinned: true },
+    ] }));
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Sessions', exact: true }).click();
+    await page.getByRole('searchbox', { name: 'Search sessions' }).fill('Release');
+    await expect(page.getByRole('link', { name: /Release conversation/ })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Release (background|plugin|routine|factory|snoozed)|Fix auth bug/ })).toHaveCount(0);
+  });
+}
+
 test('the viewport allows zoom without changing safe-area or keyboard layout', async ({ mockedPage: page }) => {
   await page.goto('/sessions');
   const viewport = page.locator('meta[name="viewport"]');

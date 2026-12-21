@@ -37,16 +37,31 @@ for (const width of [1280, 390]) {
   });
 }
 
-test('the empty workspace points to the sidebar without duplicating its action', async ({ mockedPage: page }) => {
-  await page.setViewportSize({ width: 1280, height: 844 });
-  await page.route(/\/api\/sessions(?:\?.*)?$/, route => route.fulfill({ json: [] }));
-  await page.goto('/');
+for (const hasSessions of [false, true]) {
+  test(`the empty workspace points to the New session action (has sessions: ${hasSessions})`, async ({ mockedPage: page }) => {
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await page.route(/\/api\/sessions(?:\?.*)?$/, route => route.fulfill({ json: hasSessions ? [MOCK_SESSION] : [] }));
+    await page.goto(hasSessions ? '/session/new' : '/');
 
-  await expect(page).toHaveURL('/session/new');
-  const empty = page.getByRole('region', { name: 'Start a session', exact: true });
-  await expect(empty).toContainText('Pick New session in the sidebar.');
-  await expect(empty.getByRole('button')).toHaveCount(0);
-});
+    await expect(page).toHaveURL('/session/new');
+    const empty = page.getByRole('region', { name: 'Start a session', exact: true });
+    await expect(empty).toContainText('Pick New session in the sidebar.');
+    await expect(empty.getByRole('button')).toHaveCount(0);
+    const action = page.getByTestId('session-sidebar').getByRole('button', { name: 'New session' });
+    await expect(action).toBeVisible();
+    const arrow = empty.getByTestId('new-session-arrow');
+    await expect(arrow).toBeVisible();
+    await expect.poll(async () => {
+      const tipY = await arrow.evaluate((svg: SVGSVGElement) => {
+        const head = svg.querySelectorAll('path')[1];
+        const tip = head.getPointAtLength(head.getTotalLength() / 2);
+        return tip.matrixTransform(head.getScreenCTM()!).y;
+      });
+      const button = (await action.boundingBox())!;
+      return Math.abs(tipY - (button.y + button.height / 2));
+    }).toBeLessThan(2);
+  });
+}
 
 test('the empty sidebar shows the shortcut and opens the project picker', async ({ mockedPage: page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });

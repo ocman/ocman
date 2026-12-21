@@ -7,6 +7,8 @@
   min-width: 0;
 }
 
+.session-sidebar-create { anchor-name: --sidebar-new-session; }
+
 @media (width <= 768px) {
   .session-sidebar-filters .oc-search-select-menu {
     right: 0;

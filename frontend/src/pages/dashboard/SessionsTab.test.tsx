@@ -53,6 +53,17 @@ function mount(overrides: Partial<DashboardCtx> = {}) {
 beforeEach(() => { localStorage.clear(); vi.mocked(useIsPhone).mockReturnValue(true); });
 
 describe('session status filters', () => {
+  it.each([true, false])('allows explicitly included archives in search, phone=%s', (phone) => {
+    vi.mocked(useIsPhone).mockReturnValue(phone);
+    mount({ showArchived: true, sessions: [
+      { ...sessions[0], title: 'Archived deploy', archived: true },
+      { ...sessions[1], title: 'Deploy plugin run', origin: 'plugin', pinned: true },
+    ] });
+    fireEvent.change(screen.getByLabelText('Search sessions'), { target: { value: 'Deploy' } });
+    expect(screen.getByText('Archived deploy')).toBeVisible();
+    expect(screen.queryByText('Deploy plugin run')).not.toBeInTheDocument();
+  });
+
   it.each([true, false])('includes backend-resolved source sessions in a final project scope, phone=%s', async (phone) => {
     vi.mocked(useIsPhone).mockReturnValue(phone);
     const resolve = vi.spyOn(api, 'resolveProjectIdentities').mockImplementation(async (checkouts) => checkouts.map((checkout) => checkout.directory === '/source'

@@ -1,5 +1,6 @@
 .root { padding-top: 12px; }
 .root :global(.bi-chat-dots) { color: var(--accent); }
+.root button { anchor-name: --sidebar-new-session; }
 .shortcut { margin: 0; color: var(--subtext0); font-size: 12px; }
 .shortcut kbd {
   display: inline-block;

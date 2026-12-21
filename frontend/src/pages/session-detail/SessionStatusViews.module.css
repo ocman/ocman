@@ -1,18 +1,35 @@
 .spacing { margin: 24px; }
 .emptyDetail { flex: 1; display: grid; align-items: safe center; overflow: auto; }
-.sidebarHint { display: flex; padding: 18px 16px 18px 3px; }
+.sidebarHint { display: flex; padding: 0 16px; }
 .narrowHint { padding: 18px 16px; text-align: center; }
 .hintCopy { min-width: 0; overflow-wrap: anywhere; }
 .trail {
+  display: none;
   flex: 0 1 124px;
   min-width: 0;
   height: 48px;
-  margin-top: 11px;
   fill: none;
   stroke: var(--accent);
   stroke-width: 1.75;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+@supports (top: anchor(center)) {
+  /* The action is in a sibling pane, so position the hint relative to their shared layout. */
+  :global(.session-layout):has(.sidebarHint) { position: relative; }
+  :global(.session-main):has(.sidebarHint) { position: static; }
+  :global(.session-sidebar) { anchor-name: --session-sidebar; }
+  .sidebarHint {
+    position: absolute;
+    top: max(0px, calc(anchor(--sidebar-new-session center, 50%) - 24px));
+    left: anchor(--session-sidebar right);
+    right: 0;
+    padding-left: 3px;
+    pointer-events: none;
+  }
+  .trail { display: block; }
+  .hintCopy { pointer-events: auto; }
 }
 .bubble { display: block; width: 102px; max-width: 100%; height: auto; margin: 0 0 9px; }
 .narrowHint .bubble { margin-inline: auto; }
