@@ -126,7 +126,9 @@ func (a *acpExecution) chunk(turn *acpTurn, text string, messageID *string, thou
 		if thought {
 			kind = codexappserver.ItemReasoning
 		}
-		entry = &acpItem{native: codexappserver.Item{ID: id, Type: kind, StartedAtMs: turn.started}}
+		// The turn starts before Codex records the user message. Timestamp the
+		// first chunk when it arrives so the reply sorts after that prompt.
+		entry = &acpItem{native: codexappserver.Item{ID: id, Type: kind, StartedAtMs: now()}}
 		turn.items[id] = entry
 	}
 	if thought {

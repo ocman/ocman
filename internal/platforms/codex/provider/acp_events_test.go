@@ -75,8 +75,8 @@ func TestACPUpdateNeverWaitsForNativeUserIdentity(t *testing.T) {
 			return nil, &codexappserver.RPCError{Code: -32600, Message: "no rollout"}
 		}
 		return map[string]any{"data": []codexappserver.ItemEntry{
-			{TurnID: "t1", StartedAtMs: 1000, Item: codexappserver.Item{ID: "u1", Type: "userMessage", Content: []codexappserver.UserInput{{Type: "text", Text: "hi"}}}},
-			{TurnID: "t1", StartedAtMs: 1000, Item: codexappserver.Item{ID: "a1", Type: "agentMessage"}},
+			{TurnID: "t1", StartedAtMs: 1001, Item: codexappserver.Item{ID: "u1", Type: "userMessage", Content: []codexappserver.UserInput{{Type: "text", Text: "hi"}}}},
+			{TurnID: "t1", StartedAtMs: 1002, Item: codexappserver.Item{ID: "a1", Type: "agentMessage"}},
 		}}, nil
 	})
 	turn := &acpTurn{conv: &Converter{SessionID: "thr"}, items: map[string]*acpItem{}, started: 1000}
@@ -109,6 +109,12 @@ func TestACPUpdateNeverWaitsForNativeUserIdentity(t *testing.T) {
 	user := h.next("message.updated", func(p map[string]any) bool { return info(p)["sessionID"] == "thr" })
 	if info(user)["id"] != "msg_u1" || info(user)["role"] != "user" {
 		t.Fatalf("buffered reply published before its native user: %+v", user)
+	}
+	reply := h.next("message.updated", func(p map[string]any) bool { return info(p)["id"] == "msg_a1" })
+	userAt := info(user)["time"].(map[string]any)["created"].(float64)
+	replyAt := info(reply)["time"].(map[string]any)["created"].(float64)
+	if replyAt < userAt {
+		t.Fatalf("live transcript sorts reply (%v) before its prompt (%v)", replyAt, userAt)
 	}
 	h.next("message.part.updated", func(p map[string]any) bool { return part(p)["id"] == "prt_a1" && part(p)["text"] == "Hello" })
 	turn.mu.Lock()
