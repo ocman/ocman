@@ -254,6 +254,11 @@
 }
 
 /* Attachment preview strip inside composer */
+.oc-loading-state.oc-composer-attachment-status {
+  justify-content: flex-start;
+  padding: 4px 8px;
+}
+
 .oc-composer-images {
   display: flex;
   gap: 8px;

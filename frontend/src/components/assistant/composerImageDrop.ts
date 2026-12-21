@@ -12,8 +12,10 @@ export function droppedImageSource(transfer: DataTransfer): string | undefined {
     // Template contents are inert. Never insert the dragged markup into the page.
     const template = document.createElement('template');
     template.innerHTML = html;
-    const src = template.content.querySelector('img')?.getAttribute('src')?.trim();
+    const image = template.content.querySelector('img');
+    const src = image?.getAttribute('src')?.trim();
     if (src && /^[a-z][a-z\d+.-]*:/i.test(src)) return src;
+    if (!image && template.content.querySelector('a[download]')) return undefined;
   }
   const uri = transfer.getData('text/uri-list').split(/\r?\n/).map(line => line.trim())
     .find(line => line && !line.startsWith('#'));

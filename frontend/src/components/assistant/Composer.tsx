@@ -23,6 +23,7 @@ import { HostBadge } from '../HostBadge';
 import { usePlatformCapabilities } from '../../lib/useCapabilities';
 import { isPromptBusy } from '../../lib/promptBusy';
 import { InlineAlert } from '../InlineAlert';
+import { LoadingState } from '../LoadingState';
 
 export type { AttachedImage } from './useComposerAttachments';
 export type { ComposerHandle } from './composerTypes';
@@ -330,6 +331,7 @@ export function Composer({
         onClick={disabled && onLaunchRequest ? onLaunchRequest : undefined}
         style={disabled && onLaunchRequest ? { cursor: 'pointer' } : undefined}>
         {draftWriteError && <InlineAlert compact>Draft not saved: {draftWriteError}. Your text is retained in this tab; editing retries the save.</InlineAlert>}
+        {attachments.pending > 0 && <LoadingState className="oc-composer-attachment-status">Preparing attachments…</LoadingState>}
         {attachments.imageDropFailed && <InlineAlert compact>Could not attach the image from the browser. Save it first, then drop the saved file here.</InlineAlert>}
         {sendNotice === 'busy' && <InlineAlert compact tone="warning" retryLabel="Queue message" retrying={uiDisabled} onRetry={() => submit(true)}>
           The agent is still working. Queue this message to send when it finishes.

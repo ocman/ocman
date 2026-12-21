@@ -29,11 +29,26 @@ test('composer imports a dropped webpage image under the dashboard CSP', async (
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1sAAAAASUVORK5CYII=', 'base64');
   const origin = 'https://images.invalid';
   await page.context().addCookies([{ url: origin, name: 'image-site', value: 'test', sameSite: 'None', secure: true }]);
-  await page.route(`${origin}/**`, route => {
-    expect(route.request().headers()).toMatchObject({ origin: 'null' });
-    expect(route.request().headers()).not.toHaveProperty('referer');
-    expect(route.request().headers()).not.toHaveProperty('cookie');
+  expect(await page.context().cookies(origin)).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'image-site', value: 'test' })]));
+  // WebKit can expose provisional headers for intercepted requests. Use a
+  // real first-party request as the positive control for cookie visibility.
+  let controlCookie: string | undefined;
+  const control = await localServer(false, cookie => { controlCookie = cookie; });
+  try {
+    await page.context().addCookies([{ url: control.url, name: 'control', value: 'visible' }]);
+    await page.goto(control.url);
+    expect(controlCookie).toContain('control=visible');
+  } finally {
+    await close(control.server, control.sockets);
+  }
+  const pending = page.getByRole('status').filter({ hasText: 'Preparing attachments' });
+  await page.route(`${origin}/**`, async route => {
+    const requestHeaders = await route.request().allHeaders();
+    expect(requestHeaders).toMatchObject({ origin: 'null' });
+    expect(requestHeaders).not.toHaveProperty('referer');
+    expect(requestHeaders).not.toHaveProperty('cookie');
     if (new URL(route.request().url()).pathname === '/blocked') return route.abort();
+    await expect(pending).toBeVisible();
     return route.fulfill({ contentType: 'image/png', body: png, headers: { 'Access-Control-Allow-Origin': '*' } });
   });
   await page.route('/api/previews/import-image?*', route => {
@@ -61,6 +76,7 @@ test('composer imports a dropped webpage image under the dashboard CSP', async (
   }
   await drop('image');
   await expect(page.getByRole('img', { name: 'Attachment 1', exact: true })).toHaveAttribute('src', `data:image/png;base64,${png.toString('base64')}`);
+  await expect(pending).toHaveCount(0);
   await expect(page.getByTitle('Import dropped image')).toHaveCount(0);
 
   await drop('blocked');
@@ -115,10 +131,11 @@ test('external Markdown images require consent and load only in an opaque script
   expect(contacts).toHaveLength(1);
 });
 
-async function localServer(policy: boolean) {
+async function localServer(policy: boolean, onCookie?: (cookie: string | undefined) => void) {
   const stats = { requests: 0, upgrades: 0 };
   const sockets = new Set<Socket>();
   const server = createServer((request, response) => {
+    if (request.url === '/') onCookie?.(request.headers.cookie);
     stats.requests++;
     response.setHeader('Access-Control-Allow-Origin', '*');
     if (policy) response.setHeader('Content-Security-Policy', headers.app.replaceAll('{{host}}', request.headers.host!));

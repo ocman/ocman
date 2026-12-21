@@ -15,6 +15,15 @@ it('recognizes direct image URLs without treating other links or relative paths 
   expect(source('# Comment')).toBeUndefined();
 });
 
+it('ignores a download anchor with an image URL unless the drag contains an image', () => {
+  const url = 'https://example.test/shot.png';
+  const source = (html: string) => droppedImageSource({
+    getData: (type: string) => type === 'text/html' ? html : url,
+  } as DataTransfer);
+  expect(source(`<a href="${url}" download>Download shot</a>`)).toBeUndefined();
+  expect(source(`<a href="${url}" download><img src="${url}"></a>`)).toBe(url);
+});
+
 it('accepts image bytes only from its own opaque frame', async () => {
   const pending = readDroppedImage('https://example.test/shot.png?token=demo#ignored');
   const frame = document.querySelector('iframe')!;
