@@ -52,8 +52,9 @@ send output when the command finishes.
 
 The clock button beside a session's archive button snoozes it for 30 minutes,
 one hour, three hours, until tomorrow at 9:00 AM, or until next Monday at 9:00 AM.
-**Custom...** opens a date-and-time picker. Calendar times use your browser's local
-timezone. Snoozed sessions return automatically within a minute of their
+**Custom...** prefills a wake-up time four hours from now, rounded to the nearest
+hour in your browser's local timezone. You can edit the date and time before
+confirming. Snoozed sessions return automatically within a minute of their
 wake-up time, including after an ocman restart. Activity does not wake them early.
 Opening a session keeps its archive or snooze status. Use **Unarchive** or
 **Unsnooze** on its sidebar row to restore it explicitly. Restoring also clears

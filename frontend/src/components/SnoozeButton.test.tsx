@@ -59,9 +59,8 @@ describe('SnoozeButton', () => {
     const input = screen.getByLabelText('Wake-up date');
     const time = screen.getByLabelText('Wake-up time');
     expect(input).toHaveAttribute('type', 'date');
-    expect(time).toHaveValue('08:00');
     const submit = screen.getByRole('button', { name: 'Snooze' });
-    expect(submit).toBeDisabled();
+    expect(submit).toBeEnabled();
     fireEvent.change(input, { target: { value: '2020-01-01' } });
     expect(submit).toBeDisabled();
     fireEvent.change(input, { target: { value: '2099-01-02' } });

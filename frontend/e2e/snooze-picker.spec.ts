@@ -20,7 +20,7 @@ for (const width of [320, 390, 1280]) {
     await page.getByRole('menuitem', { name: 'Custom...', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Snooze conversation' });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('button', { name: 'Snooze', exact: true })).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Snooze', exact: true })).toBeEnabled();
     await dialog.getByLabel('Wake-up date').fill('2099-01-02');
     await dialog.getByLabel('Wake-up time').fill('14:30');
     await expect(dialog.getByRole('status')).toContainText('Wakes');
