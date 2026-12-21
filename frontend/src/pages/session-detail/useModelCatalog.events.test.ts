@@ -85,16 +85,36 @@ it('keeps a reload authoritative when a reconnect re-reads while it is in flight
     ? new Promise((resolve) => { finishReload = resolve; })
     : Promise.resolve(catalog('old'))); // the backend's warm list
   act(() => result.current.refreshModels(undefined, { reload: true }));
-  const reloadResolvers: ((resp: SessionModelsResponse) => void)[] = [finishReload];
+  const calls = vi.mocked(api.sessionModels).mock.calls.length;
+  // The reconnect and a change event wait for the reload instead of superseding it.
   act(() => { for (const cb of connects) cb(); });
-  // The reconnect supersedes the reload, so it must skip the backend cache too.
-  expect(api.sessionModels).toHaveBeenLastCalledWith('s1', 'opencode', true);
-  reloadResolvers.push(finishReload);
-  await act(async () => { for (const resolve of reloadResolvers) resolve(catalog('fresh')); });
+  act(() => announce('s1'));
+  expect(api.sessionModels).toHaveBeenCalledTimes(calls);
+
+  await act(async () => { finishReload(catalog('fresh')); });
   await waitFor(() => expect(result.current.modelOptions).toEqual(['p/fresh']));
+  // A successful reload already answered the deferred reads.
+  expect(api.sessionModels).toHaveBeenCalledTimes(calls);
 
   // Once settled, ordinary reads use the backend cache again.
   act(() => result.current.refreshModels(undefined, { force: true }));
+  expect(api.sessionModels).toHaveBeenLastCalledWith('s1', 'opencode');
+});
+
+it('runs the deferred read when the reload fails', async () => {
+  vi.mocked(api.sessionModels).mockResolvedValueOnce(catalog('old'));
+  const { result } = renderHook(() => useModelCatalog('s1', 'opencode', '/repo', true));
+  act(() => result.current.refreshModels());
+  await waitFor(() => expect(result.current.modelOptions).toEqual(['p/old']));
+
+  let failReload!: (error: Error) => void;
+  vi.mocked(api.sessionModels).mockImplementation((_id, _platform, refresh) => refresh
+    ? new Promise((_resolve, reject) => { failReload = reject; })
+    : Promise.resolve(catalog('changed')));
+  act(() => result.current.refreshModels(undefined, { reload: true }));
+  act(() => { for (const cb of connects) cb(); });
+  await act(async () => { failReload(new Error('platform down')); });
+  await waitFor(() => expect(result.current.modelOptions).toEqual(['p/changed']));
   expect(api.sessionModels).toHaveBeenLastCalledWith('s1', 'opencode');
 });
 
