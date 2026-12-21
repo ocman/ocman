@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Message, Part, SessionStatus } from '../../lib/api';
+import type { SessionCompaction } from '../../lib/api.types';
 import { useUiStore } from '../../lib/uiStore';
 import { usePendingSend } from '../../pages/session-detail/usePendingSend';
 import { AssistantThread } from '../AssistantThread';
@@ -26,8 +27,8 @@ const reply: Message = { id: 'reply', sessionId: 's', timeCreated: 3000, data: {
 const part = (messageId: string, id: string, data: Part['data']): Part => ({ sessionId: 's', messageId, id, data });
 const prompt = part('u', 'p', { type: 'text', text: 'Check the result' });
 
-function conversation(messages: Message[], parts: Part[], status: SessionStatus) {
-  return <OcmanRuntimeProvider messages={messages} parts={parts} sessionId="s" sessionStatus={status} canSend={false}>
+function conversation(messages: Message[], parts: Part[], status: SessionStatus, compactions?: SessionCompaction[]) {
+  return <OcmanRuntimeProvider messages={messages} parts={parts} sessionId="s" sessionStatus={status} canSend={false} compactions={compactions}>
     <AssistantThread />
   </OcmanRuntimeProvider>;
 }
@@ -131,6 +132,44 @@ it.each([false, true])('collapses only the compaction summary with agent activit
   fireEvent.click(disclosure);
   expect(summary).not.toBeVisible();
   expect(answer).toBeVisible();
+});
+
+it.each([false, true])('shows compaction failure diagnostics with agent activity collapse %s', (collapse) => {
+  useUiStore.setState({ collapseAgentActivity: collapse });
+  const failed: Message = { ...step, data: { role: 'assistant', agent: 'compaction', finish: 'error',
+    error: { name: 'CompactionError', data: { message: 'Could not compact context' } } } };
+  render(conversation([user, failed], [prompt], 'error'));
+  expect(screen.getByText('Session ended with an error')).toBeVisible();
+  expect(screen.getByText(/Could not compact context/)).toBeVisible();
+});
+
+it('prints a collapsed compaction summary and closes it again afterward', () => {
+  const compaction: Message = { ...step, data: { role: 'assistant', summary: true } };
+  render(conversation([user, compaction, reply], [prompt,
+    part('step', 'summary', { type: 'text', text: 'Retained context' }),
+  ], 'done'));
+  const summary = screen.getByText('Retained context');
+  expect(summary).not.toBeVisible();
+  act(() => window.dispatchEvent(new Event('beforeprint')));
+  expect(summary).toBeVisible();
+  act(() => window.dispatchEvent(new Event('afterprint')));
+  expect(summary).not.toBeVisible();
+});
+
+it('keeps a timeline compaction failure visible and its retained summary collapsed', () => {
+  const entry: SessionCompaction = { id: 'compact', at: 2000, status: 'in_progress' };
+  const { rerender } = render(conversation([user], [prompt], 'busy', [entry]));
+  expect(screen.getByText('In progress')).toBeVisible();
+  expect(screen.queryByText('Compaction summary')).not.toBeInTheDocument();
+  rerender(conversation([user], [prompt], 'error', [{ ...entry, status: 'failed', error: 'Compaction timed out',
+    summary: [{ type: 'text', text: 'Partial context' }, { type: 'resource' }],
+  }]));
+  expect(screen.getByText('Failed')).toBeVisible();
+  expect(screen.getByText('Compaction timed out')).toBeVisible();
+  const summary = screen.getByText('Partial context');
+  expect(summary).not.toBeVisible();
+  fireEvent.click(screen.getByText('Compaction summary'));
+  expect(summary).toBeVisible();
 });
 
 it('keeps both completed replies inline and groups the background shell with its follow-up', () => {

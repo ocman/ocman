@@ -36,7 +36,7 @@ import { V2Notification } from './assistant/V2Notification';
 import { parsePRWatchNotification } from '../lib/prWatchNotification';
 import { PRWatchNotification } from './assistant/PRWatchNotification';
 import { ToolCallDisplay } from './assistant/ToolCallDisplay';
-import { AssistantMeta } from './assistant/AssistantMeta';
+import { AssistantFailureNote, AssistantMeta } from './assistant/AssistantMeta';
 import { TurnSummaryBar } from './assistant/TurnSummaryBar';
 import { ActivityMessage, AgentActivityMessages } from './assistant/AgentActivity';
 import { findActivityTarget, useActivitySlice } from './assistant/agentActivityState';
@@ -264,7 +264,8 @@ const AssistantMessage: FC = () => {
   );
   if (compaction) return <div data-message-id={messageId}>
     {decorations}<ContextCompactionDivider />
-    {(hasContent || isError) && <CompactionSummary><ExplorationContent components={ASSISTANT_PART_COMPONENTS} /></CompactionSummary>}
+    {isError ? <><div className="oc-msg-body oc-md"><ExplorationContent components={ASSISTANT_PART_COMPONENTS} /></div><AssistantFailureNote /></>
+      : hasContent && <CompactionSummary expandForPrint><ExplorationContent components={ASSISTANT_PART_COMPONENTS} /></CompactionSummary>}
   </div>;
   if (slice) return <ActivityMessage slice={slice} components={ASSISTANT_PART_COMPONENTS} actions={<TurnActions messageId={messageId} />}
     decorations={decorations} />;

@@ -1,0 +1,9 @@
+.disclosure {
+  border-left: 1px solid var(--border);
+  padding-inline-start: 12px;
+}
+
+.disclosure > summary {
+  color: var(--text-dim);
+  cursor: pointer;
+}

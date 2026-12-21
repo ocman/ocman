@@ -1,10 +1,15 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { SessionCompaction } from '../../lib/api.types';
+import { useIsPrinting } from '../../lib/useIsPrinting';
 import { ContextCompactionDivider } from './ConversationDivider';
 import { MarkdownContent } from './MarkdownText';
+import styles from './CompactionTimelineEntry.module.css';
 
-export function CompactionSummary({ children }: { children: ReactNode }) {
-  return <details className="oc-compaction-summary">
+export function CompactionSummary({ children, expandForPrint = false }: { children: ReactNode; expandForPrint?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const printing = useIsPrinting() && expandForPrint;
+  return <details className={styles.disclosure} open={open || printing}
+    onToggle={(event) => { if (!printing) setOpen(event.currentTarget.open); }}>
     <summary>Compaction summary</summary>
     <div className="oc-msg-body oc-md">{children}</div>
   </details>;

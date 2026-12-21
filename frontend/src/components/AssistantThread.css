@@ -121,13 +121,6 @@
   gap: 12px;
 }
 
-.oc-compaction-summary {
-  border-left: 1px solid var(--border);
-  padding-inline-start: 12px;
-}
-
-.oc-compaction-summary > summary { color: var(--text-dim); cursor: pointer; }
-
 .oc-handoff-details {
   border-left: 1px solid var(--border);
   padding-inline-start: 12px;
