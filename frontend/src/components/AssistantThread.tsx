@@ -43,7 +43,7 @@ import { findActivityTarget, useActivitySlice } from './assistant/agentActivityS
 import { hasAssistantError, useMessage } from './assistant/useMessage';
 import { ExplorationContent } from './assistant/ExplorationContent';
 import { ContextCompactionDivider, ModelChangeDivider, PlanModeDivider } from './assistant/ConversationDivider';
-import { CompactionTimelineEntry } from './assistant/CompactionTimelineEntry';
+import { CompactionSummary, CompactionTimelineEntry } from './assistant/CompactionTimelineEntry';
 import type { SessionCompaction } from '../lib/api.types';
 import { TurnSpeechContext } from '../lib/turnSpeech';
 import { TimelineMarker } from './assistant/TimelineMarker';
@@ -258,13 +258,17 @@ const AssistantMessage: FC = () => {
   const slice = useActivitySlice();
   const compaction = custom?.contextCompaction === true;
   if (custom?.acpCompaction) return <CompactionTimelineEntry entry={custom.acpCompaction as SessionCompaction} />;
-  const decorations = <>{!!timelineAt && <TimelineMarker timestamp={timelineAt} />}{modelChangedTo && <ModelChangeDivider model={modelChangedTo} />}{compaction && <ContextCompactionDivider />}</>;
-  if (slice) return <ActivityMessage slice={slice} components={ASSISTANT_PART_COMPONENTS} actions={<TurnActions messageId={messageId} />}
-    decorations={decorations} />;
+  const decorations = <>{!!timelineAt && <TimelineMarker timestamp={timelineAt} />}{modelChangedTo && <ModelChangeDivider model={modelChangedTo} />}</>;
   const hasContent = content.some(
     (p) => (p.type === 'text' && 'text' in p && (p as { text: string }).text.trim()) || p.type === 'tool-call' || p.type === 'image'
   );
-  if (!shouldRenderAssistantMessage(hasContent || isError, turnStats?.isSummaryAnchor ?? false)) return compaction ? decorations : null;
+  if (compaction) return <div data-message-id={messageId}>
+    {decorations}<ContextCompactionDivider />
+    {(hasContent || isError) && <CompactionSummary><ExplorationContent components={ASSISTANT_PART_COMPONENTS} /></CompactionSummary>}
+  </div>;
+  if (slice) return <ActivityMessage slice={slice} components={ASSISTANT_PART_COMPONENTS} actions={<TurnActions messageId={messageId} />}
+    decorations={decorations} />;
+  if (!shouldRenderAssistantMessage(hasContent || isError, turnStats?.isSummaryAnchor ?? false)) return null;
 
   // Messages that only contain muted tool calls (reads/greps/webfetch) render as a compact list
   const onlyMuted = content.every(

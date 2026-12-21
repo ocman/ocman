@@ -156,7 +156,7 @@ function CompactMessages({ components, promptAliases }: ActivityMessagesProps) {
     const custom = message.metadata.custom;
     if (message.role === 'user' && (custom?.activityPrompt || custom?.activityPending) && !custom.failed) latestPrompt = message;
     const stats = custom?.turnStats as TurnAggregate | undefined;
-    if (!stats?.turnId) {
+    if (!stats?.turnId || custom?.contextCompaction) {
       inline.add(index);
       return;
     }
@@ -202,7 +202,8 @@ function CompactMessages({ components, promptAliases }: ActivityMessagesProps) {
     const awaitingRemoval = alias !== undefined && ids.has(alias);
     const turn = awaitingRemoval ? undefined : anchors.get(message.id);
     const row = <ThreadPrimitive.MessageByIndex index={index} components={components} />;
-    const agent = message.role === 'assistant' && !!(message.metadata.custom?.turnStats as TurnAggregate | undefined)?.turnId;
+    const custom = message.metadata.custom;
+    const agent = message.role === 'assistant' && !!(custom?.turnStats as TurnAggregate | undefined)?.turnId && !custom?.contextCompaction;
     return <Fragment key={awaitingRemoval ? message.id : alias ?? message.id}>
       {!agent && inline.has(index) && row}
       <WorkDisclosure block={turn} messages={messages} components={components} />
@@ -230,5 +231,5 @@ export function AgentActivityMessages({ components, promptAliases }: ActivityMes
 
 function hasInlineContent(message: ThreadMessage, parts: ReturnType<typeof activityParts>, stats: TurnAggregate) {
   return hasAssistantError(message.status) || (!stats.isLive && stats.isSummaryAnchor) || parts.inline.length || parts.text.inline
-    || message.metadata.custom?.timelineAt || message.metadata.custom?.modelChangedTo || message.metadata.custom?.contextCompaction;
+    || message.metadata.custom?.timelineAt || message.metadata.custom?.modelChangedTo;
 }

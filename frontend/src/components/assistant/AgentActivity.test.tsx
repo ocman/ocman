@@ -107,16 +107,30 @@ it('ticks before work arrives and keeps an expanded work row open through comple
   expect(row).toHaveTextContent('Worked for 4s');
 });
 
-it('keeps the compaction marker visible with agent activity collapsed', () => {
-  useUiStore.setState({ collapseAgentActivity: true });
+it.each([false, true])('collapses only the compaction summary with agent activity collapse %s', (collapse) => {
+  useUiStore.setState({ collapseAgentActivity: collapse });
   const compaction: Message = { ...step, data: { role: 'assistant', agent: 'compaction' } };
   const { rerender } = render(conversation([user, compaction], [prompt], 'busy'));
   const marker = screen.getByRole('separator', { name: 'Context compaction' });
   expect(marker).toBeVisible();
+  expect(screen.queryByText('Compaction summary')).not.toBeInTheDocument();
 
-  rerender(conversation([user, compaction], [prompt, part('step', 'summary', { type: 'text', text: 'Earlier work summarized' })], 'busy'));
+  rerender(conversation([user, compaction, reply], [prompt,
+    part('step', 'summary', { type: 'text', text: 'Earlier work summarized' }),
+    part('reply', 'answer', { type: 'text', text: 'Here is the next reply.' }),
+  ], 'done'));
   expect(screen.getByRole('separator', { name: 'Context compaction' })).toBeVisible();
-  expect(screen.getByText('Earlier work summarized')).toBeVisible();
+  const summary = screen.getByText('Earlier work summarized');
+  const disclosure = screen.getByText('Compaction summary');
+  const answer = screen.getByText('Here is the next reply.');
+  expect(summary).not.toBeVisible();
+  expect(answer).toBeVisible();
+  expect(disclosure.compareDocumentPosition(answer)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  fireEvent.click(disclosure);
+  expect(summary).toBeVisible();
+  fireEvent.click(disclosure);
+  expect(summary).not.toBeVisible();
+  expect(answer).toBeVisible();
 });
 
 it('keeps both completed replies inline and groups the background shell with its follow-up', () => {

@@ -1,6 +1,14 @@
+import type { ReactNode } from 'react';
 import type { SessionCompaction } from '../../lib/api.types';
 import { ContextCompactionDivider } from './ConversationDivider';
 import { MarkdownContent } from './MarkdownText';
+
+export function CompactionSummary({ children }: { children: ReactNode }) {
+  return <details className="oc-compaction-summary">
+    <summary>Compaction summary</summary>
+    <div className="oc-msg-body oc-md">{children}</div>
+  </details>;
+}
 
 function displayText(block: unknown): string {
   if (!block || typeof block !== 'object') return '';
@@ -17,6 +25,6 @@ export function CompactionTimelineEntry({ entry }: { entry: SessionCompaction })
     <ContextCompactionDivider />
     {status && <p>{status}</p>}
     {entry.error && <p>{entry.error}</p>}
-    {summary && <details className="oc-md"><summary>Retained summary</summary><MarkdownContent text={summary} factoryCards={false} /></details>}
+    {summary.trim() && <CompactionSummary><MarkdownContent text={summary} factoryCards={false} /></CompactionSummary>}
   </>;
 }
