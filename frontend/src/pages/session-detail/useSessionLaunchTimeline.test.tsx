@@ -12,7 +12,11 @@ import type { OceEvent } from '../../lib/conversation/events';
 import { initialSessionView } from '../../lib/sessionViewTypes';
 
 vi.mock('../../lib/api.requests', () => ({
-  fetchJSON: vi.fn(async (url: string) => url === '/api/settings/link-preview-rules' ? { rules: [] } : []),
+  fetchJSON: vi.fn(async (url: string) => {
+    if (url === '/api/capabilities') return { platforms: [] };
+    if (url === '/api/settings/link-preview-rules') return { rules: [] };
+    return [];
+  }),
   postJSON: vi.fn(),
 }));
 const id = 'ocm_01234567-89ab-4cde-8fab-0123456789ab';
@@ -38,10 +42,11 @@ it('never attaches setup to a later page of history or an empty user header', ()
 });
 
 it('keeps the first prompt and setup above a reply when the prompt header arrives late', () => {
+  const provisionalPart = { ...parts[0], data: { ...parts[0].data, time: { start: 400, created: 400 } } };
   const events: OceEvent[] = [
     { type: 'message.upserted', message: { id: 'reply', sessionId: id, timeCreated: 300, data: { role: 'assistant' } } },
     { type: 'part.upserted', final: false, part: { id: 'answer', sessionId: id, messageId: 'reply', data: { type: 'text', text: 'Assistant reply' } } },
-    { type: 'part.upserted', final: false, part: { ...parts[0], timeCreated: 400 } },
+    { type: 'part.upserted', final: false, part: provisionalPart },
     { type: 'message.upserted', message: messages[0] },
   ];
   const envelopes = events.map((event, index) => ({ v: 1 as const, epoch: 'e', seq: index + 1, sessionId: id,
