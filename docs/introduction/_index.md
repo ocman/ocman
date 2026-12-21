@@ -92,7 +92,8 @@ The macOS DMG is not signed or notarized. Right-click `ocman.app` and choose
 
 The sidebar shows recent sessions. You can search them, filter by project, and
 open them to replay the conversation. Search on the **Sessions** page looks
-for active conversations by default. To get an *interactive* session (composer,
+for active conversations by default. Use the filters to include plugin,
+routine, or Factory sessions. To get an *interactive* session (composer,
 permission replies, abort), let ocman launch it:
 
 1. Press <kbd>⌘K</kbd> to open the command palette.

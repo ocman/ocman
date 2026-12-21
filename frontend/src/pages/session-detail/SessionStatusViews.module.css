@@ -15,21 +15,24 @@
   stroke-linejoin: round;
 }
 
-@supports (top: anchor(center)) {
-  /* The action is in a sibling pane, so position the hint relative to their shared layout. */
-  :global(.session-layout):has(.sidebarHint) { position: relative; }
-  :global(.session-main):has(.sidebarHint) { position: static; }
-  :global(.session-sidebar) { anchor-name: --session-sidebar; }
-  .sidebarHint {
-    position: absolute;
-    top: max(0px, calc(anchor(--sidebar-new-session center, 50%) - 24px));
-    left: anchor(--session-sidebar right);
-    right: 0;
-    padding-left: 3px;
-    pointer-events: none;
+/* In short windows and browsers without anchors, keep the text in the scrolling pane without a pointer. */
+@media (height >= 450px) {
+  @supports (top: anchor(center)) {
+    /* The action is in a sibling pane, so position the hint relative to their shared layout. */
+    :global(.session-layout):has(.sidebarHint) { position: relative; }
+    :global(.session-main):has(.sidebarHint) { position: static; }
+    :global(.session-sidebar) { anchor-name: --session-sidebar; }
+    .sidebarHint {
+      position: absolute;
+      top: max(0px, calc(anchor(--sidebar-new-session center, 50%) - 24px));
+      left: anchor(--session-sidebar right);
+      right: 0;
+      padding-left: 3px;
+      pointer-events: none;
+    }
+    .trail { display: block; }
+    .hintCopy { pointer-events: auto; }
   }
-  .trail { display: block; }
-  .hintCopy { pointer-events: auto; }
 }
 .bubble { display: block; width: 102px; max-width: 100%; height: auto; margin: 0 0 9px; }
 .narrowHint .bubble { margin-inline: auto; }

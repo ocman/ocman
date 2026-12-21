@@ -63,6 +63,15 @@ for (const hasSessions of [false, true]) {
   });
 }
 
+test('the empty workspace hint remains readable in a short desktop window', async ({ mockedPage: page }) => {
+  await page.setViewportSize({ width: 1280, height: 320 });
+  await page.route(/\/api\/sessions(?:\?.*)?$/, route => route.fulfill({ json: [] }));
+  await page.goto('/session/new');
+
+  const instructions = page.getByRole('region', { name: 'Start a session' }).getByText("I'll keep this spot warm.", { exact: false });
+  await expect(instructions).toBeInViewport({ ratio: 1 });
+});
+
 test('the empty sidebar shows the shortcut and opens the project picker', async ({ mockedPage: page }) => {
   await page.setViewportSize({ width: 1280, height: 844 });
   await page.route(/\/api\/sessions(?:\?.*)?$/, route => route.fulfill({ json: [] }));

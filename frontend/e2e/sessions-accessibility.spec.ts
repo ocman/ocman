@@ -25,6 +25,36 @@ for (const width of [1280, 390]) {
   });
 }
 
+test('session search keeps origin opt-ins when switching between phone and desktop', async ({ mockedPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route(sessionsPath, route => route.fulfill({ json: [
+    { ...MOCK_SESSION, title: 'Release conversation' },
+    { ...MOCK_SESSION, id: 'release-plugin', title: 'Release plugin', origin: 'plugin' },
+  ] }));
+  await page.goto('/sessions');
+  const search = page.getByRole('searchbox', { name: 'Search sessions' });
+  const pluginSession = page.getByRole('link', { name: /Release plugin/ });
+  await search.fill('Release');
+  await expect(page.getByRole('link', { name: /Release conversation/ })).toBeVisible();
+  await expect(pluginSession).toHaveCount(0);
+  const phoneFilters = page.getByRole('button', { name: 'Filter sessions' });
+  await phoneFilters.click();
+  await page.getByRole('checkbox', { name: 'Show plugins' }).check();
+  await phoneFilters.click();
+  await expect(pluginSession).toBeVisible();
+
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await expect(phoneFilters).toHaveCount(0);
+  await expect(search).toHaveValue('Release');
+  await expect(pluginSession).toBeVisible();
+  const desktopPlugins = page.getByRole('checkbox', { name: 'Show plugins' });
+  await expect(desktopPlugins).toBeChecked();
+  await desktopPlugins.uncheck();
+  await expect(pluginSession).toHaveCount(0);
+  await desktopPlugins.check();
+  await expect(pluginSession).toBeVisible();
+});
+
 test('the viewport allows zoom without changing safe-area or keyboard layout', async ({ mockedPage: page }) => {
   await page.goto('/sessions');
   const viewport = page.locator('meta[name="viewport"]');

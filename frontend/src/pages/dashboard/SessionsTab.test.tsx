@@ -53,6 +53,21 @@ function mount(overrides: Partial<DashboardCtx> = {}) {
 beforeEach(() => { localStorage.clear(); vi.mocked(useIsPhone).mockReturnValue(true); });
 
 describe('session status filters', () => {
+  it('lets desktop search include plugin runs and clears that preference with the search', () => {
+    vi.mocked(useIsPhone).mockReturnValue(false);
+    mount({ sessions: [{ ...sessions[0], title: 'Deploy plugin run', origin: 'plugin' }] });
+    const search = screen.getByLabelText('Search sessions');
+    fireEvent.change(search, { target: { value: 'Deploy' } });
+    expect(screen.queryByText('Deploy plugin run')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show plugins' }));
+    expect(screen.getByText('Deploy plugin run')).toBeVisible();
+    fireEvent.change(search, { target: { value: 'No match' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    fireEvent.change(search, { target: { value: 'Deploy' } });
+    expect(screen.getByRole('checkbox', { name: 'Show plugins' })).not.toBeChecked();
+    expect(screen.queryByText('Deploy plugin run')).not.toBeInTheDocument();
+  });
+
   it.each([true, false])('allows explicitly included archives in search, phone=%s', (phone) => {
     vi.mocked(useIsPhone).mockReturnValue(phone);
     mount({ showArchived: true, sessions: [

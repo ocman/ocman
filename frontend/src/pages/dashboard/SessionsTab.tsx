@@ -23,9 +23,7 @@ import { hasPendingPrompt } from '../../lib/sessionVisibility';
 import { useProjectIdentityIndex } from '../../lib/useProjectIdentityIndex';
 import { useSessionAccounting } from '../../lib/useSessionAccounting';
 
-// ---------------------------------------------------------------------------
-// Sessions tab
-// ---------------------------------------------------------------------------
+const originFields = ['showFactory', 'showRoutines', 'showPlugins'] as const;
 
 export function SessionsTab() {
   usePageTitle('Sessions');
@@ -47,13 +45,8 @@ export function SessionsTab() {
     showRoutines: setShowRoutines, showPlugins: setShowPlugins,
   };
 
-  const filterControls = <>
-    <SessionRangeFilters label="Session filters" className={styles.filters} timeRange={timeRange} onTimeRangeChange={setTimeRange}
-      showArchived={showArchived} onShowArchivedChange={setShowArchived} />
-  </>;
-
   const q = search.trim();
-  const hidden = hiddenSessionOrigins(sessions, phone ? filters : SESSION_FILTER_DEFAULTS);
+  const hidden = hiddenSessionOrigins(sessions, filters);
   const includeArchived = phone ? filters.showArchived : showArchived;
   const identity = useProjectIdentityIndex(projects, sessions, !!dirScope);
   const filteredSessions = sessions
@@ -69,10 +62,9 @@ export function SessionsTab() {
 
   const clearFilters = () => {
     setSearch('');
-    if (phone) {
-      for (const [key] of SESSION_FILTER_FIELDS) {
-        if (filters[key] !== SESSION_FILTER_DEFAULTS[key]) preferenceSetters[key](SESSION_FILTER_DEFAULTS[key]);
-      }
+    const fields = phone ? SESSION_FILTER_FIELDS.map(([key]) => key) : originFields;
+    for (const key of fields) {
+      if (filters[key] !== SESSION_FILTER_DEFAULTS[key]) preferenceSetters[key](SESSION_FILTER_DEFAULTS[key]);
     }
     setSearchParams(params => {
       params.delete('dir');
@@ -124,7 +116,13 @@ export function SessionsTab() {
         actionTitle="Create a new OpenCode session in a known project"
         onAction={() => openProjectSessionPalette()}
       />
-        {filterControls}</>}
+        <div className={styles.filters}>
+          <SessionRangeFilters label="Session filters" timeRange={timeRange} onTimeRangeChange={setTimeRange}
+            showArchived={showArchived} onShowArchivedChange={setShowArchived} />
+          {q && <div className={styles.origins} role="group" aria-label="Include in search">
+            <SessionFilterControls fields={originFields} value={filters} onChange={(key, checked) => preferenceSetters[key](checked)} />
+          </div>}
+        </div></>}
       {sessionsError && !sessionsRefreshError ? <PageState error title="Could not load sessions" description={sessionsError}
         onRetry={loadSessions} retrying={sessionsFetching} /> : <SessionTable
         sessions={filteredSessions}
