@@ -36,8 +36,6 @@ func limitSidebarMetadata(links []Link, q url.Values) []Link {
 	return links
 }
 
-const metadataUnavailableMessage = "Could not refresh PR metadata. Showing the last saved status."
-
 func (l *Link) applyMetadata(pr forge.PR) {
 	// A cached or lagging forge read cannot undo a confirmed merge.
 	if l.PR.Status != "merged" || pr.Status == "merged" {
@@ -45,11 +43,10 @@ func (l *Link) applyMetadata(pr forge.PR) {
 	}
 }
 
+// markMetadataUnavailable flags the saved status as last known. Clients render
+// the flag compactly; LastError stays reserved for real link errors.
 func (l *Link) markMetadataUnavailable() {
 	l.MetadataUnavailable = true
-	if l.LastError == "" {
-		l.LastError = metadataUnavailableMessage
-	}
 }
 
 func savedLinksRequested(q url.Values) bool {
@@ -135,9 +132,6 @@ func (m *Module) refreshRemoteMetadata(ctx context.Context, links []Link, freshM
 			if pr, err := f.LookupPR(ctx, l.Remote.Repo, l.Number); err == nil {
 				l.applyMetadata(pr)
 				l.MetadataUnavailable = false
-				if l.LastError == metadataUnavailableMessage {
-					l.LastError = ""
-				}
 				continue
 			}
 		}

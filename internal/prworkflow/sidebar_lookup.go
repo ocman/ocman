@@ -149,9 +149,6 @@ func (m *Module) sidebarMetadata(ctx context.Context, q url.Values, links []Link
 			l.applyMetadata(pr)
 			l.Stale = stale
 			l.MetadataUnavailable = false
-			if l.LastError == metadataUnavailableMessage {
-				l.LastError = ""
-			}
 		}()
 	}
 	wg.Wait()

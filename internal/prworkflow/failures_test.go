@@ -34,8 +34,10 @@ func TestLaunchLinkAndWorkerLifetime(t *testing.T) {
 	l := x.only(t)
 	x.f.err = errors.New("offline")
 	w := x.request(t, "pull-requests", "", 200)
-	if !strings.Contains(w.Body.String(), "last saved status") {
-		t.Fatal(w.Body.String())
+	// The flag alone marks the status as last known; lastError stays free for
+	// real link errors so the UI does not repeat the stale-status badge as text.
+	if body := w.Body.String(); !strings.Contains(body, `"metadataUnavailable":true`) || strings.Contains(body, "lastError") {
+		t.Fatal(body)
 	}
 	if _, err := x.m.newLink(t.Context(), target, "origin", 42); err == nil {
 		t.Fatal("forge failure ignored")
