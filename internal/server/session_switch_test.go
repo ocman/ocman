@@ -1,16 +1,21 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/ocman/ocman/internal/convevents"
+	"github.com/ocman/ocman/internal/convstream"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/queuesvc"
+	"github.com/ocman/ocman/internal/sessionhandoff"
 	"github.com/ocman/ocman/internal/state"
 )
 
@@ -79,6 +84,63 @@ func TestMessageSwitchesPlatformOnSend(t *testing.T) {
 	a, err := f.s.handoffModule().Active(t.Context(), sendSwitchRoot)
 	if err != nil || a.Binding != sendSwitchDest || a.Platform != "test" || a.Pending != "" {
 		t.Fatalf("active %+v %v", a, err)
+	}
+}
+
+type switchTestStream struct{}
+
+func (switchTestStream) Watch(ctx context.Context, sink convstream.Sink) error {
+	sink.Connected(convstream.Seed{})
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestSessionReadMarksHandoffOnFullPageWithLiveReply(t *testing.T) {
+	f := newSwitchSendFixture(t)
+	if w := f.post(`{"message":"continue here","switchTo":"test"}`); w.Code != http.StatusNoContent || len(f.sent) != 1 {
+		t.Fatalf("switching send: %d %s", w.Code, w.Body.String())
+	}
+	ctx := t.Context()
+	handoff := f.s.handoffModule()
+	active, err := handoff.Active(ctx, sendSwitchRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const limit = 30
+	dest, _ := f.s.registry.Get("test")
+	dest.(*fakePlatform).SessionFn = func(id string) (*platforms.SessionDetail, error) {
+		d := &platforms.SessionDetail{Session: &db.Session{ID: id, Directory: "/repo"}, TotalMessages: limit}
+		for i := range limit {
+			d.Messages = append(d.Messages, db.Message{ID: fmt.Sprint(i), SessionID: id, TimeCreated: int64(i + 1), Data: json.RawMessage(`{"role":"user"}`)})
+		}
+		part, _ := json.Marshal(map[string]string{"type": "text", "text": f.sent[0].Message})
+		d.Parts = []db.Part{{ID: "brief", SessionID: id, MessageID: "0", TimeCreated: 1, Data: part}}
+		return d, nil
+	}
+	module := f.s.convStreamModule()
+	t.Cleanup(module.Close)
+	hub := module.Hub()
+	key := convstream.Key{Platform: string(dest.ID()), SessionID: active.Binding}
+	sub, err := hub.Subscribe(ctx, key, func() convstream.Source { return switchTestStream{} }, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(sub.Close)
+	hub.Publish(key, convevents.MessageUpserted{Message: db.Message{ID: "live", SessionID: active.Binding, TimeCreated: limit + 1, Data: json.RawMessage(`{"role":"assistant"}`)}})
+
+	r := httptest.NewRequest(http.MethodGet, "/api/session/"+active.Binding+"?platform=test", nil)
+	r = r.WithContext(sessionhandoff.WithSegment(ctx, active))
+	w := httptest.NewRecorder()
+	serveSessionRoute(f.s.handleSession, w, r)
+	var got platforms.SessionDetail
+	if err := json.Unmarshal(w.Body.Bytes(), &got); w.Code != http.StatusOK || err != nil {
+		t.Fatalf("session read: %d %s (%v)", w.Code, w.Body.String(), err)
+	}
+	if got.TotalMessages != limit+2 || len(got.Messages) != limit+1 || got.Messages[limit].ID != "live" {
+		t.Fatalf("live reply missing from composed page: total=%d rows=%d", got.TotalMessages, len(got.Messages))
+	}
+	if got.Messages[0].ID != "0" || !got.Messages[0].Handoff || got.Messages[limit].Handoff {
+		t.Fatal("expected the opening user message, not the live reply, to be marked as a handoff")
 	}
 }
 

@@ -172,10 +172,16 @@ func (m *Module) segmentPage(ctx context.Context, a, s Segment, read segmentRead
 // Merge pages newest-first by segment, keeping each page chronological.
 // A resumed binding also contains earlier turns, excluded by Start.
 func (m *Module) Merge(ctx context.Context, a Segment, d *platforms.SessionDetail, limit, offset, after int) error {
-	return m.merge(ctx, a, d, limit, offset, after, true)
+	return m.merge(ctx, a, d, limit, offset, after, d.TotalMessages, true)
 }
 
-func (m *Module) merge(ctx context.Context, a Segment, d *platforms.SessionDetail, limit, offset, after int, display bool) error {
+// MergeComposed keeps live rows in the response count, but uses the count
+// before composition to locate the first stored row of the segment.
+func (m *Module) MergeComposed(ctx context.Context, a Segment, d *platforms.SessionDetail, limit, offset, storedTotal int) error {
+	return m.merge(ctx, a, d, limit, offset, -1, storedTotal, true)
+}
+
+func (m *Module) merge(ctx context.Context, a Segment, d *platforms.SessionDetail, limit, offset, after, storedTotal int, display bool) error {
 	if a.Root == "" {
 		return nil
 	}
@@ -200,9 +206,8 @@ func (m *Module) merge(ctx context.Context, a Segment, d *platforms.SessionDetai
 	} else if err := m.pageNotices(ctx, a, d, m.reader(a.Platform), min(offset, activeCount), offset+nativeHistoryCount(d.Messages) >= activeCount); err != nil {
 		return err
 	}
-	// The live overlay adds rows without increasing TotalMessages. Use the
-	// stored page bounds to tell whether it includes the start of the segment.
-	markDelivery(d, a, offset <= activeCount && offset+limit >= activeCount)
+	storedCount := max(0, storedTotal-a.Start)
+	markDelivery(d, a, offset <= storedCount && limit >= storedCount-offset)
 	d.TotalMessages = activeCount
 	skip := max(0, offset-activeCount)
 	left := max(0, limit-max(0, activeCount-offset))

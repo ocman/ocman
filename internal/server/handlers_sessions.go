@@ -148,6 +148,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	remote := isRemotePlatformID(string(adapter.ID()))
+	storedTotal := detail.TotalMessages
 	composed := read.Compose(detail, limit, offset)
 	s.conversationReadHeader(w, adapter, detail)
 	s.enrichSessionDetail(r.Context(), string(adapter.ID()), sessionID, detail, !remote)
@@ -194,7 +195,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if a := sessionhandoff.Current(r.Context()); a.Root != "" {
-		if err := s.handoffModule().Merge(r.Context(), a, detail, limit, offset, -1); err != nil {
+		if err := s.handoffModule().MergeComposed(r.Context(), a, detail, limit, offset, storedTotal); err != nil {
 			httpx.WritePlatformError(w, "reading earlier platforms", err)
 			return
 		}
