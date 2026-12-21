@@ -34,6 +34,7 @@ import {
   onQueueUpdated,
   onProjectsChanged,
   onInboxChanged,
+  onSessionModelsChanged,
   onSseConnect,
   useGlobalEvents,
 } from './useGlobalEvents';
@@ -143,6 +144,22 @@ describe('useGlobalEvents connection', () => {
     unsubscribe();
     emit({ data: '{"sessionID":"s","timeUpdated":124}' });
     expect(activity).toHaveBeenCalledOnce();
+    unmount();
+  });
+  it('delivers session model changes and ignores malformed payloads', () => {
+    const changed = vi.fn();
+    const unsubscribe = onSessionModelsChanged(changed);
+    const { unmount } = renderHook(() => useGlobalEvents());
+    const emit = FakeEventSource.instances.at(-1)!.listeners.get('ocman.session.models')!;
+    act(() => {
+      emit({ data: '{' });
+      emit({ data: '{"sessionID":""}' });
+      emit({ data: '{"platform":"opencode","sessionID":"s1"}' });
+    });
+    expect(changed).toHaveBeenCalledExactlyOnceWith('s1');
+    unsubscribe();
+    emit({ data: '{"platform":"opencode","sessionID":"s1"}' });
+    expect(changed).toHaveBeenCalledOnce();
     unmount();
   });
   it('refreshes inbox subscribers when a permission changes and unsubscribes cleanly', () => {

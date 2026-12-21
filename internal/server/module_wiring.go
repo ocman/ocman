@@ -187,7 +187,7 @@ func (s *Server) repoFilesOwner(w http.ResponseWriter, r *http.Request) (string,
 
 // favoritesModule is stateless, so it is rebuilt on each call.
 func (s *Server) favoritesModule() *favorites.Module {
-	d := favorites.Deps{ResolvePlatform: s.favoritePlatform}
+	d := favorites.Deps{ResolvePlatform: s.favoritePlatform, Changed: s.sessionModelsModule().Reset}
 	if s.stateDB != nil {
 		d.Store = s.stateDB // untyped nil otherwise
 	}

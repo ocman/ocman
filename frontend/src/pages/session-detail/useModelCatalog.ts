@@ -3,6 +3,7 @@ import { api } from '../../lib/api';
 import type { SessionModelEntry, SessionModelsResponse } from '../../lib/api';
 import { queryClient as appQueryClient } from '../../lib/queryClient';
 import { formatModelRef } from '../../lib/sessionStatus';
+import { onSessionModelsChanged } from '../../lib/useGlobalEvents';
 import {
   availabilityUnknown, mergeWithCatalog, readModelCatalog, writeModelCatalog,
 } from '../../lib/modelCatalogCache';
@@ -150,6 +151,15 @@ export function useModelCatalog(
     };
     run(options?.force ?? false, options?.live ?? liveConnection);
   }, [id, platform, directory, liveConnection, applyModels, receiveModels, seedModels, scope]);
+
+  // The backend answers from its cache and refreshes stale lists in the
+  // background; it announces a list that changed, so read it again. Session
+  // IDs are matched alone: a connection's event may name its native platform.
+  useEffect(() => onSessionModelsChanged((sessionId) => {
+    if (!id || sessionId !== id) return;
+    void appQueryClient.invalidateQueries({ queryKey: sessionModelsQueryKey(platform, directory, id) });
+    refreshModels(undefined, { force: true });
+  }), [id, platform, directory, refreshModels]);
 
   // Toggle a favorite model. Optimistic flip in the picker first,
   // then re-fetch for authoritative ordering. On error revert.

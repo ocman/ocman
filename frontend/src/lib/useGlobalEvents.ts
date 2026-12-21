@@ -167,6 +167,22 @@ function handleSessionActivity(raw: string): void {
   } catch { /* Ignore malformed SSE payloads. */ }
 }
 const inboxChangedListeners = new Set<() => void>();
+const sessionModelsListeners = new Set<(sessionId: string) => void>();
+
+/** Register a callback fired when the backend's background refresh replaced a
+ *  session's cached model list with a different one. */
+export function onSessionModelsChanged(cb: (sessionId: string) => void): () => void {
+  sessionModelsListeners.add(cb);
+  return () => sessionModelsListeners.delete(cb);
+}
+
+function handleSessionModels(raw: string): void {
+  try {
+    const { sessionID } = JSON.parse(raw);
+    if (typeof sessionID !== 'string' || !sessionID) return;
+    for (const cb of sessionModelsListeners) cb(sessionID);
+  } catch { /* Ignore malformed SSE payloads. */ }
+}
 
 export type StartStep = 'clone' | 'platform' | 'worktree' | 'session' | 'prompt';
 export type StartStepState = 'active' | 'done' | 'error';
@@ -336,6 +352,9 @@ function open(): void {
   });
   next.addEventListener('ocman.projects.changed', handleProjectsChanged);
   next.addEventListener('ocman.pr.metadata', handlePRMetadata);
+  next.addEventListener('ocman.session.models', (e) => {
+    handleSessionModels((e as MessageEvent).data);
+  });
   next.addEventListener('ocman.git.command', (e) => {
     handleGitCommand((e as MessageEvent).data);
   });

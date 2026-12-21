@@ -33,6 +33,9 @@ type Deps struct {
 	// ResolvePlatform validates a routing ID and returns the catalog's durable
 	// favorites namespace. Named connections do not create new namespaces.
 	ResolvePlatform func(id string) (string, bool)
+	// Changed runs after a favorite is added or removed, so cached model
+	// catalogs that carry favorite flags can be dropped. Nil skips it.
+	Changed func()
 }
 
 // Module is stateless; routes share the durable store.
@@ -92,6 +95,7 @@ func (m *Module) handleAdd(w http.ResponseWriter, r *http.Request) {
 		httpx.ServerError(w, "adding model favorite", err)
 		return
 	}
+	m.changed()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -105,7 +109,14 @@ func (m *Module) handleRemove(w http.ResponseWriter, r *http.Request) {
 		httpx.ServerError(w, "removing model favorite", err)
 		return
 	}
+	m.changed()
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (m *Module) changed() {
+	if m.d.Changed != nil {
+		m.d.Changed()
+	}
 }
 
 // readBody decodes and validates the POST/DELETE body shared between add

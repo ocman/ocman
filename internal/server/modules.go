@@ -82,7 +82,7 @@ func (s *Server) modules() []module.Module {
 	if m := s.sharingModule(); m != nil {
 		mods = append(mods, m)
 	}
-	mods = append(mods, s.notificationsModule(), s.snoozeModule(), s.autoArchiveModule(), composerattachments.NewSweeper(), s.platformSettingsModule(), s.favoritesModule(), s.projectsModule())
+	mods = append(mods, s.notificationsModule(), s.snoozeModule(), s.autoArchiveModule(), composerattachments.NewSweeper(), s.platformSettingsModule(), s.favoritesModule(), s.sessionModelsModule(), s.projectsModule())
 	if recovery := s.sessionRecoveryModule(); recovery != nil {
 		mods = append(mods, recovery)
 	}

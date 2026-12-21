@@ -2,11 +2,13 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessionmodels"
 )
 
 // --- Session-scoped read endpoints ---
@@ -39,7 +41,11 @@ func (s *Server) handleSessionCommands(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSessionModels(w http.ResponseWriter, r *http.Request) {
 	s.withSessionAdapter(w, r, func(w http.ResponseWriter, r *http.Request, sessionID string, adapter platforms.Platform) {
-		resp, err := adapter.SessionModels(r.Context(), sessionID)
+		// Answer from the cache; a stale list refreshes in the background and
+		// a changed result is announced as ocman.session.models.
+		resp, err := s.sessionModelsModule().Get(r.Context(), string(adapter.ID()), sessionID, func(ctx context.Context) (*platforms.SessionModelsResponse, error) {
+			return adapter.SessionModels(ctx, sessionID)
+		})
 		if err != nil {
 			httpx.WritePlatformError(w, "fetching session models", err)
 			return
@@ -56,6 +62,22 @@ func (s *Server) handleSessionModels(w http.ResponseWriter, r *http.Request) {
 		}
 		httpx.WriteJSON(w, resp)
 	})
+}
+
+// sessionModelsModule caches model picker catalogs per session.
+func (s *Server) sessionModelsModule() *sessionmodels.Module {
+	return s.sessionModelsMod.get(func() *sessionmodels.Module {
+		return sessionmodels.New(sessionmodels.Deps{Changed: s.broadcastSessionModelsChanged})
+	})
+}
+
+// broadcastSessionModelsChanged tells clients that a session's cached model
+// list was replaced by a different one, so open pickers read it again.
+func (s *Server) broadcastSessionModelsChanged(platform, sessionID string) {
+	payload, err := json.Marshal(map[string]string{"platform": platform, "sessionID": sessionID})
+	if err == nil {
+		s.broadcastGlobalEvent("ocman.session.models", payload)
+	}
 }
 
 func (s *Server) handleSessionPermissions(w http.ResponseWriter, r *http.Request) {

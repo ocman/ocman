@@ -131,3 +131,18 @@ func TestStoreErrorsAre500(t *testing.T) {
 		}
 	}
 }
+
+func TestChangedRunsAfterEachWrite(t *testing.T) {
+	changes := 0
+	m := NewModule(Deps{Store: statetest.Open(t), ResolvePlatform: registered, Changed: func() { changes++ }})
+	body := `{"platform":"opencode","provider":"anthropic","model":"opus"}`
+	call(m, http.MethodPost, "/api/favorites", body)
+	call(m, http.MethodDelete, "/api/favorites", body)
+	list(t, m)
+	if changes != 2 {
+		t.Fatalf("Changed ran %d times, want 2 (add and remove, not list)", changes)
+	}
+	if w := call(m, http.MethodPost, "/api/favorites", `{"platform":"opencode"}`); w.Code != http.StatusBadRequest || changes != 2 {
+		t.Fatalf("rejected write = %d, Changed ran %d times", w.Code, changes)
+	}
+}

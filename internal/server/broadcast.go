@@ -63,6 +63,7 @@ var coalescingEvents = map[string]bool{
 	"ocman.session.activity": true,
 	"ocman.projects.changed": true,
 	"ocman.inbox.changed":    true,
+	"ocman.session.models":   true,
 }
 
 // broadcastSub is one connected /api/events client. Non-coalescing events

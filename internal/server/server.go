@@ -42,6 +42,7 @@ import (
 	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/sessionhandoff"
 	"github.com/ocman/ocman/internal/sessionlifecycle"
+	"github.com/ocman/ocman/internal/sessionmodels"
 	"github.com/ocman/ocman/internal/sessionrefrecovery"
 	"github.com/ocman/ocman/internal/sessionsvc"
 	"github.com/ocman/ocman/internal/sessiontitles"
@@ -215,6 +216,7 @@ type Server struct {
 	platformSettingsMod lazy[*platformsettings.Module]
 	sessionRecoveryMod  lazy[*sessionrefrecovery.Module]
 	convStreamMod       lazy[*convstream.Module]
+	sessionModelsMod    lazy[*sessionmodels.Module]
 }
 
 type factoryProjectResolver struct{ server *Server }

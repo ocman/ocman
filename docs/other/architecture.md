@@ -782,7 +782,7 @@ flowchart TD
     Server --> AutoApprove[internal/autoapprove<br/>session rules, safe-command cache + Judge seam]
     Browser -->|/permissions: session policy + request history| AutoApprove
     AutoApprove -->|per-permission backend selection| Judge[OpenCode judge, else<br/>claude -p haiku judge]
-    Server -->|"modules(): routes, Start, Launch, Run, Close, Finalize, tools, Bus"| Modules[feature modules<br/>autoapprove, queuemod, factorymod, pluginsmod, routines, sessiontitles, webhook, artifacts, inbox, sharing, notifications, snooze, favorites, projectsmod, autoarchive, tmuxmod, filesystem, projectforge, previews, analytics, termmod, gitmod, remotesmod, platformsettings]
+    Server -->|"modules(): routes, Start, Launch, Run, Close, Finalize, tools, Bus"| Modules[feature modules<br/>autoapprove, queuemod, factorymod, pluginsmod, routines, sessiontitles, webhook, artifacts, inbox, sharing, notifications, snooze, favorites, sessionmodels, projectsmod, autoarchive, tmuxmod, filesystem, projectforge, previews, analytics, termmod, gitmod, remotesmod, platformsettings]
     Modules --> Lifecycle[internal/sessionlifecycle<br/>prepare, start + direct actions]
     Lifecycle -->|mutations + first delivery callback| Sessions[internal/sessionsvc<br/>shared agent mutations]
     Modules -->|"queuemod: bounded preparation, then admitted delivery"| Sessions
@@ -1029,7 +1029,15 @@ flowchart TD
   `internal/state`, shared with manual archive and unarchive operations.
 - **Favorites** (`internal/favorites`). Owns `/api/favorites`, the per-platform
   favorite models. The platform registry check is injected from core; the
-  `model_favorite` rows remain in `internal/state`.
+  `model_favorite` rows remain in `internal/state`. A favorite change clears
+  the session model cache.
+- **Session models** (`internal/sessionmodels`). An in-memory cache behind
+  `GET /api/session/{id}/models`, so the model picker renders without waiting
+  for the platform. A list older than five minutes is still served while a
+  joined worker reads it again; a different result is announced as
+  `ocman.session.models` and open pickers read it again. A failed refresh drops
+  the entry, so a disconnected remote fails on the next read. Cooldowns are
+  applied per request, outside the cache.
 - **Auto-archive** (`internal/autoarchive`). Owns `/api/settings/auto-archive`
   and a joined daily worker, started with the other session consumers, that
   archives sessions and local projects inactive beyond the configured TTL. A
