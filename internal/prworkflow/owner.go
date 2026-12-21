@@ -97,7 +97,12 @@ func (m *Module) forward(w http.ResponseWriter, r *http.Request, t Target, opera
 				return true
 			}
 			for i := range result.PullRequests {
-				result.PullRequests[i].Platform, result.PullRequests[i].SessionID, result.PullRequests[i].RemoteID = t.Platform, t.SessionID, t.RemoteID
+				l := &result.PullRequests[i]
+				l.Platform, l.SessionID, l.RemoteID = t.Platform, t.SessionID, t.RemoteID
+				if l.LastError == legacyMetadataUnavailableMessage {
+					// Older owners report a failed lookup as text; keep only the flag.
+					l.LastError, l.MetadataUnavailable = "", true
+				}
 			}
 			if readMetadata {
 				ctx := forgehttp.WithFreshReads(prMetadataContext(r.Context(), query, refresh))

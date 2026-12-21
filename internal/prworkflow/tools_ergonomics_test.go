@@ -3,6 +3,7 @@ package prworkflow
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -135,6 +136,16 @@ func TestPRToolLinkedIsCompactAndFilterable(t *testing.T) {
 	if none := call(map[string]any{"number": float64(43), "repo": "team/other"}); len(none) != 0 {
 		t.Fatalf("repo filter = %v", none)
 	}
+	if _, ok := one[0]["metadataUnavailable"]; ok {
+		t.Fatalf("fresh compact link reports unavailable metadata: %v", one[0])
+	}
+	// A failed lookup keeps the saved state, so the compact shape must say so.
+	x.f.err = errors.New("offline")
+	stale := call(map[string]any{"number": float64(43)})
+	if len(stale) != 1 || stale[0]["metadataUnavailable"] != true || stale[0]["lastError"] != nil {
+		t.Fatalf("compact link hides failed lookup: %v", stale)
+	}
+	x.f.err = nil
 	full := call(map[string]any{"number": float64(43), "detail": true})
 	if len(full) != 1 {
 		t.Fatalf("detail = %v", full)

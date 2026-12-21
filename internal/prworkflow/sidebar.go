@@ -43,6 +43,10 @@ func (l *Link) applyMetadata(pr forge.PR) {
 	}
 }
 
+// legacyMetadataUnavailableMessage is the warning older owners still put in
+// LastError when their lookup fails. MetadataUnavailable now carries that state.
+const legacyMetadataUnavailableMessage = "Could not refresh PR metadata. Showing the last saved status."
+
 // markMetadataUnavailable flags the saved status as last known. Clients render
 // the flag compactly; LastError stays reserved for real link errors.
 func (l *Link) markMetadataUnavailable() {

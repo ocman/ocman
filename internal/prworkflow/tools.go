@@ -130,12 +130,14 @@ type compactLink struct {
 	Watching       bool          `json:"watching"`
 	BackgroundTask bool          `json:"backgroundTask,omitempty"`
 	LastError      string        `json:"lastError,omitempty"`
+	// MetadataUnavailable marks State as last saved after a failed lookup.
+	MetadataUnavailable bool `json:"metadataUnavailable,omitempty"`
 }
 
 func compactLinks(links []Link) []compactLink {
 	out := make([]compactLink, 0, len(links))
 	for _, l := range links {
-		out = append(out, compactLink{Number: l.Number, Title: l.PR.Title, State: l.PR.Status, URL: l.PR.URL, Remote: compactRemote{Host: l.Remote.Host, Repo: l.Remote.Repo, Name: l.Remote.Name}, Watching: l.Watching, BackgroundTask: l.BackgroundTask, LastError: l.LastError})
+		out = append(out, compactLink{Number: l.Number, Title: l.PR.Title, State: l.PR.Status, URL: l.PR.URL, Remote: compactRemote{Host: l.Remote.Host, Repo: l.Remote.Repo, Name: l.Remote.Name}, Watching: l.Watching, BackgroundTask: l.BackgroundTask, LastError: l.LastError, MetadataUnavailable: l.MetadataUnavailable})
 	}
 	return out
 }

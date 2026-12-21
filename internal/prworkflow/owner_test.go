@@ -215,6 +215,35 @@ func TestRemoteLinkedPRRefreshFallsBackForLegacyOwner(t *testing.T) {
 	}
 }
 
+func TestRemoteLinkedPRRefreshDropsLegacyOwnerWarning(t *testing.T) {
+	for _, tc := range []struct{ name, saved, want string }{
+		{"legacy warning", legacyMetadataUnavailableMessage, ""},
+		{"watch error", "checks failed", "checks failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hub, owner, bridge := bridgeFixtures(t)
+			hub.link(t)
+			saved := ownerLink(t, owner)
+			// Older owners put a synthetic warning in lastError when their own
+			// lookup fails; the hub's fresh read must not keep it.
+			saved.MetadataUnavailable, saved.LastError = true, tc.saved
+			var err error
+			bridge.legacyList, err = json.Marshal(map[string][]Link{"pullRequests": {saved}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := hub.request(t, "pull-requests?refresh=1", "", http.StatusOK)
+			var out linkList
+			if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || len(out.PullRequests) != 1 {
+				t.Fatalf("list = %s (%v)", w.Body, err)
+			}
+			if l := out.PullRequests[0]; l.MetadataUnavailable || l.LastError != tc.want {
+				t.Fatalf("link = %+v, want lastError %q and fresh metadata", l, tc.want)
+			}
+		})
+	}
+}
+
 func TestRemoteLinkedPRRejectsRateLimitedStaleHubMetadata(t *testing.T) {
 	hub, owner, _ := bridgeFixtures(t)
 	hub.link(t)
