@@ -3,6 +3,7 @@ import type { MutableRefObject } from 'react';
 import { api } from '../../lib/api';
 import { remoteLog } from '../../lib/remoteLog';
 import { registerAutomaticReloadGuard } from '../../lib/automaticReloadGuards';
+import { droppedImageSource, readDroppedImage } from './composerImageDrop';
 
 export interface AttachedImage {
   url: string;
@@ -28,6 +29,18 @@ function readFileAsDataURL(file: File): Promise<string> {
   });
 }
 
+async function readImages(files: File[]): Promise<AttachedImage[]> {
+  const images: AttachedImage[] = [];
+  for (const file of files) {
+    try {
+      images.push({ url: await readFileAsDataURL(file), mime: file.type });
+    } catch (err) {
+      remoteLog.error('Failed to read image', err);
+    }
+  }
+  return images;
+}
+
 /**
  * Composer attachments: images are inlined as data URLs and sent with
  * the prompt; other files are uploaded to the session's attachment dir
@@ -38,6 +51,7 @@ export function useComposerAttachments(sessionIdRef: MutableRefObject<string | u
   onProcessing?: () => (batch: { images: AttachedImage[]; files: AttachedFileRef[] }) => void,
   onChange?: (payload: { images: AttachedImage[]; files: AttachedFileRef[] }) => void) {
   const [local, setLocal] = useState<AttachmentState>(() => ({ images: initial?.images || [], files: initial?.files || [], pending: 0 }));
+  const [imageDropFailed, setImageDropFailed] = useState(false);
   const live = useRef(local);
   const controlled = !!onProcessing && !!onChange;
   // Uncontrolled attachments stay local; onChange alone only observes them.
@@ -59,21 +73,15 @@ export function useComposerAttachments(sessionIdRef: MutableRefObject<string | u
   useLayoutEffect(() => registerAutomaticReloadGuard(() => !controlled && Boolean(
     live.current.images.length || live.current.files.length || live.current.pending)), [controlled]);
 
-  const addFiles = useCallback(async (all: File[]) => {
+  const addFiles = useCallback(async (input: File[] | (() => Promise<File[]>)) => {
     if (disabled) return;
+    setImageDropFailed(false);
     const publish = onProcessing?.();
     updateLocal(state => ({ ...state, pending: state.pending + 1 }));
     try {
+      const all = typeof input === 'function' ? await input() : input;
       const imageFiles = all.filter((f) => f.type.startsWith('image/'));
-      const newImages: AttachedImage[] = [];
-      for (const file of imageFiles) {
-        try {
-          const url = await readFileAsDataURL(file);
-          newImages.push({ url, mime: file.type });
-        } catch (err) {
-          remoteLog.error('Failed to read image', err);
-        }
-      }
+      const newImages = imageFiles.length > 0 ? await readImages(imageFiles) : [];
       if (!controlled && newImages.length > 0) updateLocal(state => ({ ...state, images: [...state.images, ...newImages] }));
 
       const otherFiles = all.filter((f) => !f.type.startsWith('image/'));
@@ -114,6 +122,7 @@ export function useComposerAttachments(sessionIdRef: MutableRefObject<string | u
     else updateLocal(state => ({ ...state, files: state.files.filter((_, i) => i !== index) }));
   }, [controlled, images, files, onChange, updateLocal]);
   const clear = useCallback(() => {
+    setImageDropFailed(false);
     if (controlled) onChange!({ images: [], files: [] });
     else updateLocal(state => ({ ...state, images: [], files: [] }));
   }, [controlled, onChange, updateLocal]);
@@ -138,7 +147,20 @@ export function useComposerAttachments(sessionIdRef: MutableRefObject<string | u
     e.preventDefault();
     e.stopPropagation();
     if (disabled) return;
-    void addFiles(Array.from(e.dataTransfer.files));
+    const files = Array.from(e.dataTransfer.files);
+    if (files.length > 0) {
+      void addFiles(files);
+      return;
+    }
+    const source = droppedImageSource(e.dataTransfer);
+    if (source) void addFiles(async () => {
+      try {
+        return [await readDroppedImage(source)];
+      } catch {
+        setImageDropFailed(true);
+        return [];
+      }
+    });
   }, [disabled, addFiles]);
 
   /** Prompt suffix listing on-disk attachments, or ''. */
@@ -148,5 +170,5 @@ export function useComposerAttachments(sessionIdRef: MutableRefObject<string | u
     : '';
 
   const deferredFiles = files.flatMap((file) => file.file ? [file.file] : []);
-  return { images, files, deferredFiles, pending, addFiles, removeImage, removeFile, clear, handlePaste, handleDragOver, handleDrop, fileReferenceText };
+  return { images, files, deferredFiles, pending, imageDropFailed, addFiles, removeImage, removeFile, clear, handlePaste, handleDragOver, handleDrop, fileReferenceText };
 }

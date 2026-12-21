@@ -76,6 +76,7 @@ func (m *Module) Routes(r module.Router) {
 	r.Handle("GET /api/previews/availability", guard(m.handlePreviewAvailability))
 	r.Handle("GET /api/previews/image", guard(m.handlePreviewImage))
 	r.Handle("GET /api/previews/external-image", m.handleExternalImage)
+	r.Handle("GET /api/previews/import-image", m.handleImportImage)
 	r.Handle("POST /api/previews/token", guard(m.handlePreviewToken))
 	r.Handle("GET /api/previews/apps", guard(m.handlePreviewApps))
 	r.Handle("POST /api/previews/apps/save", guard(m.handleSavePreviewApp))

@@ -2,12 +2,13 @@ import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { createHash } from 'node:crypto';
 import type { AddressInfo, Socket } from 'node:net';
-import { test, expect, MOCK_SESSION, type Page } from './fixtures';
+import { test, expect, MOCK_SESSION, mockSessionWithLiveConnection, type Page } from './fixtures';
 
 // Go tests pin these headers to the production handlers.
-const headers = JSON.parse(readFileSync(new URL('./browser-security/headers.json', import.meta.url), 'utf8')) as { app: string; externalImage: string };
+const headers = JSON.parse(readFileSync(new URL('./browser-security/headers.json', import.meta.url), 'utf8')) as { app: string; externalImage: string; importImage: string };
 const artifactHeaders = JSON.parse(readFileSync(new URL('./artifact-html/headers.json', import.meta.url), 'utf8')) as { inert: string };
 const imageHTML = readFileSync(new URL('../../internal/previews/external_image.html', import.meta.url), 'utf8');
+const imageImportScript = readFileSync(new URL('../../internal/previews/import_image.js', import.meta.url), 'utf8');
 const externalURL = 'http://external-image.invalid/report.svg';
 
 async function appPolicy(page: Page) {
@@ -19,6 +20,54 @@ async function appPolicy(page: Page) {
     } });
   });
 }
+
+test('composer imports a dropped webpage image under the dashboard CSP', async ({ mockedPage: page }) => {
+  await appPolicy(page);
+  await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}(\\?|$)`), route => route.fulfill({ json: {
+    session: mockSessionWithLiveConnection(), messages: [], parts: [], totalMessages: 0,
+  } }));
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1sAAAAASUVORK5CYII=', 'base64');
+  const origin = 'https://images.invalid';
+  await page.context().addCookies([{ url: origin, name: 'image-site', value: 'test', sameSite: 'None', secure: true }]);
+  await page.route(`${origin}/**`, route => {
+    expect(route.request().headers()).toMatchObject({ origin: 'null' });
+    expect(route.request().headers()).not.toHaveProperty('referer');
+    expect(route.request().headers()).not.toHaveProperty('cookie');
+    if (new URL(route.request().url()).pathname === '/blocked') return route.abort();
+    return route.fulfill({ contentType: 'image/png', body: png, headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+  await page.route('/api/previews/import-image?*', route => {
+    const url = new URL(route.request().url());
+    expect([...url.searchParams]).toEqual([['origin', origin]]);
+    expect(url.hash).toBe('');
+    return route.fulfill({ body: `<!doctype html><meta charset=utf-8><title>Import dropped image</title><script>${imageImportScript}</script>`, headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': headers.importImage.replace('{{origin}}', origin)
+        .replace('{{hash}}', createHash('sha256').update(imageImportScript).digest('base64')),
+      'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'SAMEORIGIN',
+    } });
+  });
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+  const input = page.getByRole('textbox').filter({ visible: true });
+  await expect(input).toBeEnabled();
+  async function drop(path: string) {
+    const dataTransfer = await page.evaluateHandle(url => {
+      const transfer = new DataTransfer();
+      transfer.setData('text/html', `<img src="${url}">`);
+      return transfer;
+    }, `${origin}/${path}?private=test`);
+    await input.dispatchEvent('drop', { dataTransfer });
+    await dataTransfer.dispose();
+  }
+  await drop('image');
+  await expect(page.getByRole('img', { name: 'Attachment 1', exact: true })).toHaveAttribute('src', `data:image/png;base64,${png.toString('base64')}`);
+  await expect(page.getByTitle('Import dropped image')).toHaveCount(0);
+
+  await drop('blocked');
+  await expect(page.getByRole('alert').filter({ hasText: 'Could not attach the image from the browser.' })).toBeVisible();
+  await expect(input).toBeEnabled();
+  await expect(page.getByRole('img', { name: 'Attachment 2', exact: true })).toHaveCount(0);
+});
 
 test('external Markdown images require consent and load only in an opaque script-free frame', async ({ mockedPage: page }) => {
   const contacts: { url: string; referer?: string }[] = [];

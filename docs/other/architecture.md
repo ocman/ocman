@@ -545,6 +545,9 @@ flowchart LR
     Hub -->|per-image user consent| Wrapper[previews external-image wrapper]
     Wrapper --> Frame[Opaque script-free iframe]
     Frame -->|image requests to one origin only| Image[External image origin]
+    Hub -->|user drops a web image| Import[Opaque composer import frame]
+    Import -->|credential-free CORS fetch to one origin| Image
+    Import -->|bounded image bytes| Hub
     Hub -->|owner host and port only| Socket[Ocman WebSocket]
     Relay -->|remote images blocked| Shared[Read-only shared content]
 ```
@@ -558,6 +561,11 @@ flowchart LR
   has no script or same-origin grant, sends no referrer, and its own CSP allows
   images only from the selected origin. The UI warns about IP/cookie disclosure
   and does not persist consent. Public shares disable this private-endpoint path.
+- Composer drops prefer actual files. For a webpage image URL, a separate
+  authenticated frame runs one pinned script and fetches only from the dropped
+  origin, without cookies, a referrer or redirects. The hub never fetches the
+  image; it receives only the origin when serving the frame. If the site blocks
+  the browser from reading the image, save the image and drop the saved file.
 - Inert HTML file responses use a separate default-deny CSP, including for
   external subresources and forms. Interactive artifact previews retain their
   existing script-only sandbox and documented self-navigation limitation.

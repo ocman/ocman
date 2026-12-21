@@ -98,4 +98,46 @@ describe('useComposerAttachments', () => {
     act(() => result.current.handleDragOver(drop));
     expect(drop.preventDefault).toHaveBeenCalledTimes(2);
   });
+
+  it('attaches a browser image dropped as HTML without a File', async () => {
+    const { result } = renderHook(() => useComposerAttachments({ current: 's1' }, false));
+    const url = 'data:image/png;base64,eA==';
+    const drop = {
+      preventDefault: vi.fn(), stopPropagation: vi.fn(),
+      dataTransfer: { files: [], getData: (type: string) => type === 'text/html' ? `<img src="${url}">` : '' },
+    } as unknown as React.DragEvent;
+    act(() => result.current.handleDrop(drop));
+    await waitFor(() => expect(result.current.images).toEqual([{ url, mime: 'image/png' }]));
+  });
+
+  it('tracks a URI-only image drop in the draft and ignores ordinary links', async () => {
+    const id = 'dropped-image-draft';
+    const { result } = renderHook(() => useComposerAttachments({ current: undefined }, false, undefined,
+      usePendingDraftPayload(id), () => pendingAttachmentWriter(id), (payload) => updateDraftAttachments(id, payload)));
+    function drop(uri: string) {
+      act(() => result.current.handleDrop({
+        preventDefault: vi.fn(), stopPropagation: vi.fn(),
+        dataTransfer: { files: [], getData: (type: string) => type === 'text/uri-list' ? `# source\r\n${uri}\r\n` : '' },
+      } as unknown as React.DragEvent));
+    }
+    drop('https://example.test/article');
+    expect(result.current.pending).toBe(0);
+    const url = 'data:image/png;base64,eA==';
+    drop(url);
+    expect(result.current.pending).toBe(1);
+    await waitFor(() => expect(result.current.images).toEqual([{ url, mime: 'image/png' }]));
+    expect(result.current.pending).toBe(0);
+  });
+
+  it('does not open a frame for an unsupported dropped URL', async () => {
+    const { result } = renderHook(() => useComposerAttachments({ current: 's1' }, false));
+    act(() => result.current.handleDrop({
+      preventDefault: vi.fn(), stopPropagation: vi.fn(),
+      dataTransfer: { files: [], getData: (type: string) => type === 'text/html' ? '<img src="file:///tmp/shot.png">' : '' },
+    } as unknown as React.DragEvent));
+    await waitFor(() => expect(result.current.imageDropFailed).toBe(true));
+    expect(result.current.pending).toBe(0);
+    expect(result.current.images).toEqual([]);
+    expect(document.querySelector('iframe')).toBeNull();
+  });
 });
