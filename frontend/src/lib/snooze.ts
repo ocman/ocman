@@ -21,3 +21,15 @@ export function snoozeDeadline(option: number | SnoozeChoice, now = new Date()):
   date.setHours(hour, minute, 0, 0);
   return date.getTime();
 }
+
+export function defaultCustomSnoozeDeadline(now = Date.now()): number {
+  const minute = 60_000;
+  const target = now + 4 * 60 * minute;
+  let before = Math.floor(target / minute) * minute;
+  let after = Math.ceil(target / minute) * minute;
+
+  // Search actual instants so repeated hours count twice and skipped hours do not count.
+  while (new Date(before).getMinutes() !== 0) before -= minute;
+  while (new Date(after).getMinutes() !== 0) after += minute;
+  return target - before < after - target ? before : after;
+}

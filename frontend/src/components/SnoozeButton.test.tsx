@@ -52,6 +52,16 @@ describe('SnoozeButton', () => {
     return { user: userEvent.setup(), click };
   }
 
+  it('does not prefill a new deadline when a quick choice fails', async () => {
+    vi.mocked(api.snoozeSession).mockRejectedValueOnce(new Error('Offline'));
+    const { user } = setup();
+    await user.click(screen.getByRole('button', { name: 'Snooze conversation' }));
+    await user.click(screen.getByRole('menuitem', { name: 'In 30 mins' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Offline');
+    expect(screen.getByLabelText('Wake-up date')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Snooze' })).toBeDisabled();
+  });
+
   it('uses a custom date and time, rejects past times and shows request errors', async () => {
     const { user } = setup();
     await user.click(screen.getByRole('button', { name: 'Snooze conversation' }));

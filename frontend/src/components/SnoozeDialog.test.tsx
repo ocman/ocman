@@ -13,7 +13,7 @@ it.each([
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(now);
   const onSnooze = vi.fn();
-  render(<SnoozeDialog busy={false} error="" onClose={vi.fn()} onSnooze={onSnooze} />);
+  render(<SnoozeDialog busy={false} error="" prefill onClose={vi.fn()} onSnooze={onSnooze} />);
 
   expect(screen.getByLabelText('Wake-up date')).toHaveValue(date);
   expect(screen.getByLabelText('Wake-up time')).toHaveValue(time);
@@ -27,9 +27,9 @@ it.each([
 it('disables inputs and dismissal while a request is pending', async () => {
   const onClose = vi.fn();
   const onSnooze = vi.fn();
-  const { rerender } = render(<SnoozeDialog busy={false} error="" onClose={onClose} onSnooze={onSnooze} />);
+  const { rerender } = render(<SnoozeDialog busy={false} error="" prefill onClose={onClose} onSnooze={onSnooze} />);
   fireEvent.change(screen.getByLabelText('Wake-up date'), { target: { value: '2099-01-02' } });
-  rerender(<SnoozeDialog busy error="" onClose={onClose} onSnooze={onSnooze} />);
+  rerender(<SnoozeDialog busy error="" prefill onClose={onClose} onSnooze={onSnooze} />);
   expect(screen.getByLabelText('Wake-up date')).toBeDisabled();
   expect(screen.getByLabelText('Wake-up time')).toBeDisabled();
   const submit = screen.getByRole('button', { name: 'Snoozing...' });

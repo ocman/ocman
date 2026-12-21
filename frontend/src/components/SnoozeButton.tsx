@@ -10,7 +10,7 @@ import { SnoozeDialog } from './SnoozeDialog';
 export function SnoozeButton({ session, disabled = false, open, onOpenChange, onBusyChange }: {
   session: Session; disabled?: boolean; open?: boolean; onOpenChange?: (open: boolean) => void; onBusyChange?: (busy: boolean) => void;
 }) {
-  const [custom, setCustom] = useState(false);
+  const [dialog, setDialog] = useState<'custom' | 'quick-error' | null>(null);
   const choices = useSnoozePreferences((s) => s.choices);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -20,11 +20,11 @@ export function SnoozeButton({ session, disabled = false, open, onOpenChange, on
     setError('');
     try {
       await api.snoozeSession(session.platform, session.id, deadline);
-      setCustom(false);
+      setDialog(null);
       // Owner-qualified SSE updates own archive state and active-session navigation.
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not snooze conversation');
-      setCustom(true);
+      setDialog((current) => current ?? 'quick-error');
     } finally {
       setBusy(false);
       onBusyChange?.(false);
@@ -37,9 +37,9 @@ export function SnoozeButton({ session, disabled = false, open, onOpenChange, on
       </DropdownMenuTrigger>
       <DropdownMenuContent>
         {choices.map((choice, index) => <DropdownMenuItem key={index} onSelect={() => { void snooze(snoozeDeadline(choice)); }}>{snoozeLabel(choice)}</DropdownMenuItem>)}
-        <DropdownMenuItem onSelect={() => { setError(''); setCustom(true); }}>Custom...</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => { setError(''); setDialog('custom'); }}>Custom...</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
-    {custom && createPortal(<SnoozeDialog busy={busy} error={error} onClose={() => setCustom(false)} onSnooze={(until) => { void snooze(until); }} />, document.body)}
+    {dialog && createPortal(<SnoozeDialog busy={busy} error={error} prefill={dialog === 'custom'} onClose={() => setDialog(null)} onSnooze={(until) => { void snooze(until); }} />, document.body)}
   </span>;
 }

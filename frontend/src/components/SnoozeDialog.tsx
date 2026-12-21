@@ -1,21 +1,22 @@
 import { useCallback, useState, type SubmitEvent } from 'react';
+import { defaultCustomSnoozeDeadline } from '../lib/snooze';
 import { Button, TextField } from './Control';
 import { Modal } from './Modal';
 import { ModalHeader } from './ModalHeader';
 import { ModalFooter } from './ModalFooter';
 import styles from './SnoozeDialog.module.css';
 
-export function SnoozeDialog({ busy, error, onClose, onSnooze }: {
-  busy: boolean; error: string; onClose: () => void; onSnooze: (until: number) => void;
+export function SnoozeDialog({ busy, error, prefill, onClose, onSnooze }: {
+  busy: boolean; error: string; prefill: boolean; onClose: () => void; onSnooze: (until: number) => void;
 }) {
-  const [{ date, time }, setWakeUp] = useState(() => {
-    const wakeUp = new Date(Date.now() + 4 * 60 * 60_000);
-    wakeUp.setMinutes(Math.round(wakeUp.getMinutes() / 60) * 60, 0, 0);
-    const local = new Date(wakeUp.getTime() - wakeUp.getTimezoneOffset() * 60_000).toISOString();
-    return { date: local.slice(0, 10), time: local.slice(11, 16) };
+  const [{ date, time, defaultUntil }, setWakeUp] = useState<{ date: string; time: string; defaultUntil?: number }>(() => {
+    if (!prefill) return { date: '', time: '08:00' };
+    const defaultUntil = defaultCustomSnoozeDeadline();
+    const local = new Date(defaultUntil - new Date(defaultUntil).getTimezoneOffset() * 60_000).toISOString();
+    return { date: local.slice(0, 10), time: local.slice(11, 16), defaultUntil };
   });
   const [now, setNow] = useState(Date.now);
-  const until = new Date(`${date}T${time}`).getTime();
+  const until = defaultUntil ?? new Date(`${date}T${time}`).getTime();
   const valid = Number.isFinite(until) && until > now;
   const submit = useCallback((event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
