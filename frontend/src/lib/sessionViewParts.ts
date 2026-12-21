@@ -113,7 +113,14 @@ export function setFieldByPath(
 /** Sorted insert by `timeCreated` ascending, replacing on id match. */
 export function upsertMessage(prev: Message[], msg: Message): Message[] {
   const idx = findIndexById(prev, msg.id);
-  if (idx >= 0) return replaceAt(prev, idx, msg);
+  if (idx >= 0) {
+    // A part can create a provisional message with a different timestamp
+    // from its eventual header. Keep the slot only if it still fits.
+    const stillFits = (idx === 0 || prev[idx - 1].timeCreated <= msg.timeCreated)
+      && (idx === prev.length - 1 || msg.timeCreated <= prev[idx + 1].timeCreated);
+    if (msg.timeCreated === prev[idx].timeCreated || stillFits) return replaceAt(prev, idx, msg);
+    prev = [...prev.slice(0, idx), ...prev.slice(idx + 1)];
+  }
   const insertAt = prev.findIndex((m) => m.timeCreated > msg.timeCreated);
   if (insertAt < 0) return [...prev, msg];
   return [...prev.slice(0, insertAt), msg, ...prev.slice(insertAt)];
