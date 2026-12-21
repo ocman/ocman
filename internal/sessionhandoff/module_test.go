@@ -173,6 +173,39 @@ func TestQuotedEnvelopeIsUserContent(t *testing.T) {
 	}
 }
 
+func TestMergeMarksHandoffWhenLiveMessagesExtendStoredPage(t *testing.T) {
+	ctx := t.Context()
+	m := &Module{Deps: Deps{Store: statetest.Open(t, Schema)}}
+	brief := prefix + `["user","earlier question"]` + separator
+	next := Segment{Binding: "destination", Platform: "target", Pending: brief}
+	if err := m.commit(ctx, Segment{Root: "root", Binding: "root", Platform: "source"}, next, 0); err != nil {
+		t.Fatal(err)
+	}
+	a, err := m.Active(ctx, "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Record the actual delivery, then mimic Compose adding a live row without
+	// consuming a stored pagination slot.
+	text := brief + "continue here"
+	if err := m.Delivered(ctx, a, text); err != nil {
+		t.Fatal(err)
+	}
+	a, err = m.Active(ctx, "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := historyFake{texts: []string{text, "later"}}
+	d, _ := f.Session(ctx, a.Binding, 2, 0)
+	d.TotalMessages = 1
+	if err := m.Merge(ctx, a, d, 2, 0, -1); err != nil {
+		t.Fatal(err)
+	}
+	if !d.Messages[0].Handoff || d.Messages[1].Handoff {
+		t.Fatal("expected the delivered brief, but not the live follow-up, to be marked as handoff")
+	}
+}
+
 func TestProjectKeepsChildrenOfEveryBinding(t *testing.T) {
 	const root = "ocm_00000000-0000-4000-8000-000000000001"
 	const first = "ocm_00000000-0000-4000-8000-000000000002"

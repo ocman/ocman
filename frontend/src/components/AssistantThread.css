@@ -122,10 +122,13 @@
 }
 
 .oc-handoff-details {
+  border-left: 1px solid var(--border);
+  padding-inline-start: 12px;
   overflow-wrap: anywhere;
 }
 
 .oc-handoff-details > summary {
+  color: var(--text-dim);
   cursor: pointer;
 }
 

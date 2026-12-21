@@ -1,3 +1,5 @@
+import { SessionSwitchDivider } from '../assistant/ConversationDivider';
+
 const ROLES: Record<string, string> = { user: 'User', assistant: 'Assistant' };
 
 export function HandoffBrief({ history }: { history: string }) {
@@ -9,13 +11,11 @@ export function HandoffBrief({ history }: { history: string }) {
       return line;
     }
   });
-  return <section className="oc-msg oc-msg-system" aria-label="Session switched">
-    <div className="oc-msg-body oc-system-note">
-      <strong><i className="bi bi-info-circle" aria-hidden="true" /> Session switched</strong>
-      <details className="oc-handoff-details">
-        <summary>Context from earlier conversation</summary>
-        <div className="oc-skill-called-body">{lines.join('\n')}</div>
-      </details>
-    </div>
+  return <section aria-label="Session switched">
+    <SessionSwitchDivider />
+    <details className="oc-handoff-details">
+      <summary>Context from earlier conversation</summary>
+      <div className="oc-msg-body oc-skill-called-body">{lines.join('\n')}</div>
+    </details>
   </section>;
 }

@@ -29,6 +29,11 @@ export function ContextCompactionDivider() {
   return <ConversationDivider label={label}>{label}</ConversationDivider>;
 }
 
+export function SessionSwitchDivider() {
+  const label = 'Session switched';
+  return <ConversationDivider label={label}>{label}</ConversationDivider>;
+}
+
 export function PlanModeDivider({ entered }: { entered: boolean }) {
   const label = entered ? 'Entered Plan mode' : 'Left Plan mode';
   return <ConversationDivider label={label}>

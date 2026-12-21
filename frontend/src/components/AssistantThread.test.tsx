@@ -589,6 +589,7 @@ describe('AssistantThread platform switch brief', () => {
     const { container } = render(<AssistantThread />);
 
     const notice = screen.getByRole('region', { name: 'Session switched' });
+    expect(notice).toContainElement(screen.getByRole('separator', { name: 'Session switched' }));
     const toggle = screen.getByText('Context from earlier conversation');
     expect(toggle.closest('details')).not.toHaveAttribute('open');
     expect(notice).toContainElement(toggle);

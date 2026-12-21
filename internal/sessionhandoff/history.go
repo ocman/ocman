@@ -200,7 +200,9 @@ func (m *Module) merge(ctx context.Context, a Segment, d *platforms.SessionDetai
 	} else if err := m.pageNotices(ctx, a, d, m.reader(a.Platform), min(offset, activeCount), offset+nativeHistoryCount(d.Messages) >= activeCount); err != nil {
 		return err
 	}
-	markDelivery(d, a, offset+nativeHistoryCount(d.Messages) == activeCount)
+	// The live overlay adds rows without increasing TotalMessages. Use the
+	// stored page bounds to tell whether it includes the start of the segment.
+	markDelivery(d, a, offset <= activeCount && offset+limit >= activeCount)
 	d.TotalMessages = activeCount
 	skip := max(0, offset-activeCount)
 	left := max(0, limit-max(0, activeCount-offset))
