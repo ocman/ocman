@@ -47,9 +47,14 @@ export function useModelCatalog(
   const activeScope = useRef<typeof scope | null>(scope);
   const requestGeneration = useRef(0);
   const pendingFavorites = useRef(new Set<string>());
+  // Generation of a backend-cache-skipping read still in flight, else 0.
+  // A later read supersedes it, so it must skip the backend cache too, or a
+  // warm old list could replace the reload's fresh one.
+  const pendingReload = useRef(0);
   useLayoutEffect(() => {
     activeScope.current = scope;
     pendingFavorites.current.clear();
+    pendingReload.current = 0;
     return () => { activeScope.current = null; };
   }, [scope]);
   const [modelEntries, setModelEntries] = useState<SessionModelEntry[]>([]);
@@ -91,9 +96,10 @@ export function useModelCatalog(
   // `force` skips the client cache; `reload` also skips the backend's cache,
   // for an explicit reload or restart of the session's platform.
   const refreshModels = useCallback((signal?: AbortSignal, options?: { force?: boolean; live?: boolean; reload?: boolean }) => {
-    const reload = options?.reload ?? false;
     const run = (force: boolean, live: boolean) => {
       if (!id || activeScope.current !== scope) return;
+      const reload = (options?.reload ?? false) || pendingReload.current !== 0;
+      force ||= reload;
       const queryKey = sessionModelsQueryKey(platform, directory, id);
       if (!force && directory) {
         const state = appQueryClient.getQueryState<CachedSessionModels>(queryKey);
@@ -117,25 +123,33 @@ export function useModelCatalog(
         }
       }
       const generation = ++requestGeneration.current;
+      if (reload) pendingReload.current = generation;
+      // Only the newest read clears it: a read it superseded set its own.
+      const settleReload = () => {
+        if (pendingReload.current === generation) pendingReload.current = 0;
+      };
       const favoriteEpoch = getPlatformFavoriteEpoch(platform);
       const isCurrentRequest = () => activeScope.current === scope
         && requestGeneration.current === generation
         && !signal?.aborted;
       const isCurrent = () => isCurrentRequest() && getPlatformFavoriteEpoch(platform) === favoriteEpoch;
       (reload ? api.sessionModels(id, platform, true) : api.sessionModels(id, platform)).then((resp) => {
-        if (!isCurrentRequest()) return;
-        if (getPlatformFavoriteEpoch(platform) !== favoriteEpoch) {
+        const current = isCurrentRequest();
+        if (current && getPlatformFavoriteEpoch(platform) !== favoriteEpoch) {
           // A favorite mutation landed on this platform while this read was in
           // flight. Reissue so the active session receives up-to-date stars
-          // rather than leaving the picker empty.
+          // rather than leaving the picker empty. A pending reload carries over.
           run(true, live);
           return;
         }
+        settleReload();
+        if (!current) return;
         if (directory) {
           appQueryClient.setQueryData<CachedSessionModels>(queryKey, { resp, live: live || Boolean(resp.hasProviders) });
         }
         receiveModels(resp);
       }).catch(() => {
+        settleReload();
         if (!isCurrent()) return;
         // Fallback: the cached catalog, else the historical-only list.
         const cached = readModelCatalog(platform, directory);
@@ -152,7 +166,7 @@ export function useModelCatalog(
           .catch(() => { /* keep existing data on failure */ });
       });
     };
-    run(reload || (options?.force ?? false), options?.live ?? liveConnection);
+    run(options?.force ?? false, options?.live ?? liveConnection);
   }, [id, platform, directory, liveConnection, applyModels, receiveModels, seedModels, scope]);
 
   // The backend answers from its cache and refreshes stale lists in the

@@ -73,3 +73,38 @@ it('asks the backend to skip its cache on an explicit reload', async () => {
   act(() => result.current.refreshModels(undefined, { reload: true }));
   expect(api.sessionModels).toHaveBeenLastCalledWith('s1', 'opencode', true);
 });
+
+it('keeps a reload authoritative when a reconnect re-reads while it is in flight', async () => {
+  vi.mocked(api.sessionModels).mockResolvedValueOnce(catalog('old'));
+  const { result } = renderHook(() => useModelCatalog('s1', 'opencode', '/repo', true));
+  act(() => result.current.refreshModels());
+  await waitFor(() => expect(result.current.modelOptions).toEqual(['p/old']));
+
+  let finishReload!: (resp: SessionModelsResponse) => void;
+  vi.mocked(api.sessionModels).mockImplementation((_id, _platform, refresh) => refresh
+    ? new Promise((resolve) => { finishReload = resolve; })
+    : Promise.resolve(catalog('old'))); // the backend's warm list
+  act(() => result.current.refreshModels(undefined, { reload: true }));
+  const reloadResolvers: ((resp: SessionModelsResponse) => void)[] = [finishReload];
+  act(() => { for (const cb of connects) cb(); });
+  // The reconnect supersedes the reload, so it must skip the backend cache too.
+  expect(api.sessionModels).toHaveBeenLastCalledWith('s1', 'opencode', true);
+  reloadResolvers.push(finishReload);
+  await act(async () => { for (const resolve of reloadResolvers) resolve(catalog('fresh')); });
+  await waitFor(() => expect(result.current.modelOptions).toEqual(['p/fresh']));
+
+  // Once settled, ordinary reads use the backend cache again.
+  act(() => result.current.refreshModels(undefined, { force: true }));
+  expect(api.sessionModels).toHaveBeenLastCalledWith('s1', 'opencode');
+});
+
+it('clears a pending reload that was aborted', async () => {
+  vi.mocked(api.sessionModels).mockResolvedValue(catalog('a'));
+  const { result } = renderHook(() => useModelCatalog('s1', 'opencode', '/repo', true));
+  const controller = new AbortController();
+  act(() => result.current.refreshModels(controller.signal, { reload: true }));
+  controller.abort();
+  await act(async () => { await Promise.resolve(); });
+  act(() => result.current.refreshModels(undefined, { force: true }));
+  expect(api.sessionModels).toHaveBeenLastCalledWith('s1', 'opencode');
+});
