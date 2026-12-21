@@ -42,10 +42,16 @@ func (s *Server) handleSessionCommands(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSessionModels(w http.ResponseWriter, r *http.Request) {
 	s.withSessionAdapter(w, r, func(w http.ResponseWriter, r *http.Request, sessionID string, adapter platforms.Platform) {
 		// Answer from the cache; a stale list refreshes in the background and
-		// a changed result is announced as ocman.session.models.
-		resp, err := s.sessionModelsModule().Get(r.Context(), string(adapter.ID()), sessionID, func(ctx context.Context) (*platforms.SessionModelsResponse, error) {
+		// a changed result is announced as ocman.session.models. ?refresh=1
+		// (after a reload or restart) reads the platform now.
+		fetch := func(ctx context.Context) (*platforms.SessionModelsResponse, error) {
 			return adapter.SessionModels(ctx, sessionID)
-		})
+		}
+		read := s.sessionModelsModule().Get
+		if r.URL.Query().Get("refresh") == "1" {
+			read = s.sessionModelsModule().Refresh
+		}
+		resp, err := read(r.Context(), string(adapter.ID()), sessionID, fetch)
 		if err != nil {
 			httpx.WritePlatformError(w, "fetching session models", err)
 			return
@@ -73,6 +79,7 @@ func (s *Server) sessionModelsModule() *sessionmodels.Module {
 
 // broadcastSessionModelsChanged tells clients that a session's cached model
 // list was replaced by a different one, so open pickers read it again.
+// publicSessionEvent renames an execution binding to its conversation.
 func (s *Server) broadcastSessionModelsChanged(platform, sessionID string) {
 	payload, err := json.Marshal(map[string]string{"platform": platform, "sessionID": sessionID})
 	if err == nil {

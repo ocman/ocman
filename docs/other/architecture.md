@@ -1032,12 +1032,17 @@ flowchart TD
   `model_favorite` rows remain in `internal/state`. A favorite change clears
   the session model cache.
 - **Session models** (`internal/sessionmodels`). An in-memory cache behind
-  `GET /api/session/{id}/models`, so the model picker renders without waiting
-  for the platform. A list older than five minutes is still served while a
-  joined worker reads it again; a different result is announced as
-  `ocman.session.models` and open pickers read it again. A failed refresh drops
-  the entry, so a disconnected remote fails on the next read. Cooldowns are
-  applied per request, outside the cache.
+  `GET /api/session/{id}/models`, so reopening the model picker does not wait
+  for the platform. The first read of a session, and the first after a reset,
+  still waits. Five minutes is a staleness threshold, not a schedule: the next
+  read of an older list is answered from the cache and starts one background
+  read; a different result is announced as `ocman.session.models` under the
+  conversation ID, and open pickers read again, also after an event-stream
+  reconnect. `?refresh=1`, sent after `/reload` and `/restart`, reads the
+  platform now. Favorite changes reset the cache, a failed refresh drops the
+  entry so a disconnected remote fails on the next read, and at most 256
+  sessions are kept (least recently read evicted). Cooldowns are applied per
+  request, outside the cache.
 - **Auto-archive** (`internal/autoarchive`). Owns `/api/settings/auto-archive`
   and a joined daily worker, started with the other session consumers, that
   archives sessions and local projects inactive beyond the configured TTL. A

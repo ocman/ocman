@@ -48,7 +48,7 @@ func eventCatalogueRow(t *testing.T, s *Server, owner, source string) string {
 }
 
 func TestPublicSessionEventUsesExactCanonicalSource(t *testing.T) {
-	for _, event := range []string{"ocman.session.changed", "ocman.session.status", "ocman.session.activity", "ocman.session.idle", "ocman.permission.resolved"} {
+	for _, event := range []string{"ocman.session.changed", "ocman.session.status", "ocman.session.activity", "ocman.session.idle", "ocman.permission.resolved", "ocman.session.models"} {
 		t.Run(event, func(t *testing.T) {
 			s, reg := newSessionsTestServer(t)
 			eventConnection(t, reg, "cnx_sibling", "local", "sibling")

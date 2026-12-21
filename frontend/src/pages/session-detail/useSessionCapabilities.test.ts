@@ -56,6 +56,8 @@ describe('useSessionCapabilities.reloadCapabilities', () => {
 
     await waitFor(() => expect(vi.mocked(api.agents)).toHaveBeenCalledTimes(2));
     expect(vi.mocked(api.sessionModels).mock.calls.length).toBeGreaterThan(modelCalls);
+    // A reload or restart may change the inventory: skip the backend cache too.
+    expect(vi.mocked(api.sessionModels)).toHaveBeenLastCalledWith('sess-1', 'opencode', true);
   });
 
   it('reconciles favorite changes with the owning platform and reverts failed changes', async () => {

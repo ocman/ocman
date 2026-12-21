@@ -268,3 +268,130 @@ func TestRefreshAfterShutdownIsNotStarted(t *testing.T) {
 		t.Fatal("module needs a name")
 	}
 }
+
+func TestLeastRecentlyReadListIsEvictedPastCapacity(t *testing.T) {
+	c := &clock{now: time.Unix(1_700_000_000, 0)}
+	m := New(Deps{Now: c.Now, MaxEntries: 2})
+	src := &source{resp: models("a")}
+	read := func(id string) {
+		t.Helper()
+		c.advance(time.Second)
+		if _, err := m.Get(context.Background(), "opencode", id, src.fetch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read("s1")
+	read("s2")
+	read("s1") // s2 is now the least recently read
+	read("s3")
+	if len(m.entries) != 2 {
+		t.Fatalf("entries = %d, want capacity 2", len(m.entries))
+	}
+	before := src.count()
+	read("s1")
+	if src.count() != before {
+		t.Fatal("recently read s1 was evicted")
+	}
+	read("s2")
+	if src.count() != before+1 {
+		t.Fatal("least recently read s2 was kept")
+	}
+}
+
+func TestRefreshAfterEvictionDoesNotRestoreTheList(t *testing.T) {
+	h := newHarness(t)
+	h.m.d.MaxEntries = 1
+	src := &source{resp: models("a")}
+	get(t, h, src)
+	gate := make(chan struct{})
+	src.mu.Lock()
+	src.gate = gate
+	src.mu.Unlock()
+	h.clock.advance(DefaultMaxAge)
+	get(t, h, src) // background refresh of s1 blocks on the gate
+	waitFor(t, func() bool { return src.count() == 2 })
+	src.mu.Lock()
+	src.gate = nil
+	src.mu.Unlock()
+	if _, err := h.m.Get(context.Background(), "opencode", "s2", src.fetch); err != nil {
+		t.Fatal(err) // evicts s1
+	}
+	close(gate)
+	h.settle()
+	if _, ok := h.m.entries[key{"opencode", "s1"}]; ok || len(h.m.entries) != 1 {
+		t.Fatalf("evicted list restored: %v", h.m.entries)
+	}
+}
+
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatal("condition not reached")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestRefreshReadsNowAndFencesOlderBackgroundReads(t *testing.T) {
+	h := newHarness(t)
+	src := &source{resp: models("a")}
+	get(t, h, src)
+	gate := make(chan struct{})
+	src.mu.Lock()
+	src.gate = gate
+	src.mu.Unlock()
+	h.clock.advance(DefaultMaxAge)
+	get(t, h, src) // background refresh waits with the old answer
+	waitFor(t, func() bool { return src.count() == 2 })
+	src.mu.Lock()
+	src.gate = nil
+	src.mu.Unlock()
+	src.set(models("b"), nil)
+	resp, err := h.m.Refresh(context.Background(), "opencode", "s1", src.fetch)
+	if err != nil || names(resp)[0] != "b" {
+		t.Fatalf("Refresh = %v, %v", resp, err)
+	}
+	src.set(models("old"), nil)
+	close(gate)
+	h.settle()
+	if got := names(get(t, h, src)); got[0] != "b" {
+		t.Fatalf("after older refresh finished = %v, want the explicit refresh", got)
+	}
+	src.set(nil, errors.New("down"))
+	if _, err := h.m.Refresh(context.Background(), "opencode", "s1", src.fetch); err == nil {
+		t.Fatal("want error")
+	}
+	if _, ok := h.m.entries[key{"opencode", "s1"}]; ok {
+		t.Fatal("failed explicit refresh kept the list")
+	}
+}
+
+func TestRefreshDuringResetIsNotCached(t *testing.T) {
+	h := newHarness(t)
+	src := &source{resp: models("a")}
+	fetch := func(ctx context.Context) (*platforms.SessionModelsResponse, error) {
+		h.m.Reset()
+		return src.fetch(ctx)
+	}
+	if resp, err := h.m.Refresh(context.Background(), "opencode", "s1", fetch); err != nil || names(resp)[0] != "a" {
+		t.Fatalf("Refresh = %v, %v", resp, err)
+	}
+	if len(h.m.entries) != 0 {
+		t.Fatal("read started before Reset was cached")
+	}
+	src.set(nil, errors.New("down"))
+	if _, err := h.m.Refresh(context.Background(), "opencode", "s1", fetch); err == nil {
+		t.Fatal("want error")
+	}
+}
+
+func TestEmptyListKeepsItsShape(t *testing.T) {
+	h := newHarness(t)
+	src := &source{resp: &platforms.SessionModelsResponse{Models: []platforms.SessionModel{}}}
+	get(t, h, src)
+	if resp := get(t, h, src); resp.Models == nil {
+		t.Fatal("empty models array became null")
+	}
+}

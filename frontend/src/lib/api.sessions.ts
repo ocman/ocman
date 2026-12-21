@@ -51,8 +51,9 @@ export const sessionApi = {
     postJSON<{ ok: boolean }>('/api/session/seen', { platform, sessionId, timeUpdated, ...(interrupted ? { interrupted } : {}) }),
   pinSession: (platform: string, sessionId: string, pinned: boolean) =>
     postJSON<{ ok: boolean }>('/api/session/pin', { platform, sessionId, pinned }),
-  sessionModels: (sessionId: string, platform?: string) =>
-    fetchJSON<SessionModelsResponse>(`/api/session/${encodeURIComponent(sessionId)}/models${queryString({ platform })}`),
+  /** `refresh` skips the backend's cached list and reads the platform now. */
+  sessionModels: (sessionId: string, platform?: string, refresh?: boolean) =>
+    fetchJSON<SessionModelsResponse>(`/api/session/${encodeURIComponent(sessionId)}/models${queryString({ platform, refresh: refresh ? 1 : undefined })}`),
   resolveTargets: (dir: string, remoteId?: string) =>
     postJSON<ResolveTargetsResponse>('/api/sessions/resolve-targets', { dir, ...(remoteId ? { remoteId } : {}) }),
   prepareSession: (target: NewSessionTarget & { selectedOnly?: boolean; pendingClone?: boolean }, signal?: AbortSignal) =>

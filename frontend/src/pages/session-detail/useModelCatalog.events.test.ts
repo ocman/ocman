@@ -6,12 +6,16 @@ import { clearModelCatalogCache } from '../../lib/modelCatalogCache';
 import { queryClient } from '../../lib/queryClient';
 import { useModelCatalog } from './useModelCatalog';
 
-const { listeners } = vi.hoisted(() => ({ listeners: new Set<(sessionId: string) => void>() }));
+const { listeners, connects } = vi.hoisted(() => ({ listeners: new Set<(sessionId: string) => void>(), connects: new Set<() => void>() }));
 vi.mock('../../lib/api', () => ({ api: { models: vi.fn(), sessionModels: vi.fn(), addFavorite: vi.fn(), removeFavorite: vi.fn() } }));
 vi.mock('../../lib/useGlobalEvents', () => ({
   onSessionModelsChanged: (cb: (sessionId: string) => void) => {
     listeners.add(cb);
     return () => listeners.delete(cb);
+  },
+  onSseConnect: (cb: () => void) => {
+    connects.add(cb);
+    return () => connects.delete(cb);
   },
 }));
 const catalog = (model: string): SessionModelsResponse => ({ hasProviders: true, models: [{ provider: 'p', model }] });
@@ -41,4 +45,31 @@ it('re-reads the picker when the backend announces a changed list for its sessio
 
   unmount();
   expect(listeners.size).toBe(0);
+  expect(connects.size).toBe(0);
+});
+
+it('re-reads the picker when the event stream reconnects, since missed events are not replayed', async () => {
+  vi.mocked(api.sessionModels).mockResolvedValueOnce(catalog('cached'));
+  const { result } = renderHook(() => useModelCatalog('s1', 'opencode', '/repo', true));
+  act(() => result.current.refreshModels());
+  await waitFor(() => expect(result.current.modelOptions).toEqual(['p/cached']));
+  vi.mocked(api.sessionModels).mockResolvedValue(catalog('refreshed'));
+  act(() => { for (const cb of connects) cb(); });
+  await waitFor(() => expect(result.current.modelOptions).toEqual(['p/refreshed']));
+});
+
+it('does not read before the session has loaded', () => {
+  renderHook(() => useModelCatalog('s1', 'opencode', '/repo', false));
+  act(() => { for (const cb of connects) cb(); });
+  expect(api.sessionModels).not.toHaveBeenCalled();
+});
+
+it('asks the backend to skip its cache on an explicit reload', async () => {
+  vi.mocked(api.sessionModels).mockResolvedValue(catalog('cached'));
+  const { result } = renderHook(() => useModelCatalog('s1', 'opencode', '/repo', true));
+  act(() => result.current.refreshModels());
+  await waitFor(() => expect(result.current.modelOptions).toEqual(['p/cached']));
+  expect(api.sessionModels).toHaveBeenLastCalledWith('s1', 'opencode');
+  act(() => result.current.refreshModels(undefined, { reload: true }));
+  expect(api.sessionModels).toHaveBeenLastCalledWith('s1', 'opencode', true);
 });

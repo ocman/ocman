@@ -1,6 +1,8 @@
 package server
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -70,5 +72,55 @@ func TestSessionModelsEventNamesTheSession(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("no event published")
+	}
+}
+
+// A switched conversation's models are read through its execution binding;
+// the browser knows only the conversation, so the event must name it.
+func TestSessionModelsEventUsesConversationID(t *testing.T) {
+	f := newSwitchSendFixture(t)
+	if w := f.post(`{"message":"continue here","switchTo":"test"}`); w.Code != http.StatusNoContent {
+		t.Fatalf("switch: %d %s", w.Code, w.Body.String())
+	}
+	data, _ := json.Marshal(map[string]string{"platform": "test", "sessionID": sendSwitchDest})
+	got, ok := f.s.publicSessionEvent("ocman.session.models", data)
+	var fields map[string]string
+	if !ok || json.Unmarshal(got, &fields) != nil || fields["sessionID"] != sendSwitchRoot {
+		t.Fatalf("binding event = %s (published %v), want conversation %s", got, ok, sendSwitchRoot)
+	}
+	retired, _ := json.Marshal(map[string]string{"platform": "old", "sessionID": sendSwitchRoot})
+	if got, ok := f.s.publicSessionEvent("ocman.session.models", retired); ok {
+		t.Fatalf("retired execution's event published: %s", got)
+	}
+}
+
+// ?refresh=1 (after /reload or /restart) reads the platform even when the
+// cached list is fresh, and caches the new list.
+func TestSessionModelsRefreshBypassesCache(t *testing.T) {
+	srv, reg := newSessionsTestServer(t)
+	var reads atomic.Int32
+	reg.Register(&fakePlatform{
+		PlatformID:  "opencode",
+		SessionList: []db.Session{mkSession("opencode", "s1", "t", 1)},
+		SessionModelsFn: func() *platforms.SessionModelsResponse {
+			n := reads.Add(1)
+			return &platforms.SessionModelsResponse{Models: []platforms.SessionModel{{Provider: "a", Model: fmt.Sprint("m", n)}}}
+		},
+	})
+	read := func(target string) string {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		serveSessionRoute(srv.handleSessionModels, rr, httptest.NewRequest(http.MethodGet, target, nil))
+		var body platforms.SessionModelsResponse
+		mustUnmarshal(t, rr.Body.Bytes(), &body)
+		return body.Models[0].Model
+	}
+	first := read("/api/session/s1/models")
+	if got := read("/api/session/s1/models?refresh=1"); got == first {
+		t.Fatalf("refresh returned the cached list %q", got)
+	}
+	refreshed := read("/api/session/s1/models")
+	if refreshed == first || reads.Load() != 2 {
+		t.Fatalf("after refresh: %q with %d platform reads, want the refreshed list from cache", refreshed, reads.Load())
 	}
 }

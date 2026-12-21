@@ -11,6 +11,7 @@ import (
 	"context"
 	"maps"
 	"reflect"
+	"slices"
 	"sync"
 	"time"
 
@@ -24,6 +25,9 @@ const (
 	// DefaultMaxAge is how long a list is served before a background read
 	// replaces it.
 	DefaultMaxAge = 5 * time.Minute
+	// DefaultMaxEntries bounds how many sessions' lists are kept; the least
+	// recently read is evicted first.
+	DefaultMaxEntries = 256
 	// refreshTimeout bounds one background read.
 	refreshTimeout = 30 * time.Second
 )
@@ -34,6 +38,8 @@ type Fetch func(context.Context) (*platforms.SessionModelsResponse, error)
 type Deps struct {
 	// MaxAge defaults to DefaultMaxAge.
 	MaxAge time.Duration
+	// MaxEntries defaults to DefaultMaxEntries.
+	MaxEntries int
 	// Now defaults to time.Now.
 	Now func() time.Time
 	// Changed reports a background read that replaced a session's list with
@@ -57,6 +63,7 @@ type key struct{ platform, sessionID string }
 type entry struct {
 	resp       *platforms.SessionModelsResponse
 	fetched    time.Time
+	used       time.Time // last read, for eviction
 	refreshing bool
 }
 
@@ -68,6 +75,9 @@ var (
 func New(d Deps) *Module {
 	if d.MaxAge <= 0 {
 		d.MaxAge = DefaultMaxAge
+	}
+	if d.MaxEntries <= 0 {
+		d.MaxEntries = DefaultMaxEntries
 	}
 	if d.Now == nil {
 		d.Now = time.Now
@@ -90,27 +100,64 @@ func (m *Module) Get(ctx context.Context, platform, sessionID string, fetch Fetc
 	k := key{platform, sessionID}
 	m.mu.Lock()
 	if e := m.entries[k]; e != nil {
+		now := m.d.Now()
+		e.used = now
 		resp := clone(e.resp)
-		if !e.refreshing && m.d.Now().Sub(e.fetched) >= m.d.MaxAge {
+		if !e.refreshing && now.Sub(e.fetched) >= m.d.MaxAge {
 			e.refreshing = true
 			m.refresh(k, e, m.gen, fetch)
 		}
 		m.mu.Unlock()
 		return resp, nil
 	}
+	m.mu.Unlock()
+	return m.Refresh(ctx, platform, sessionID, fetch)
+}
+
+// Refresh reads the session's list from its platform now and caches it,
+// for an explicit reload. Background reads started earlier cannot replace
+// the result. A failed read drops the cached list.
+func (m *Module) Refresh(ctx context.Context, platform, sessionID string, fetch Fetch) (*platforms.SessionModelsResponse, error) {
+	k := key{platform, sessionID}
+	m.mu.Lock()
 	gen := m.gen
 	m.mu.Unlock()
 
 	resp, err := fetch(ctx)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.gen != gen {
+		// Reset ran during the read: answer, but do not cache an older view.
+		if err != nil || resp == nil {
+			return resp, err
+		}
+		return clone(resp), nil
+	}
 	if err != nil || resp == nil {
+		delete(m.entries, k)
 		return resp, err
 	}
-	m.mu.Lock()
-	if m.gen == gen {
-		m.entries[k] = &entry{resp: resp, fetched: m.d.Now()}
-	}
-	m.mu.Unlock()
+	m.store(k, resp)
 	return clone(resp), nil
+}
+
+// store replaces k's entry, evicting the least recently read list past
+// MaxEntries. Replacing the entry fences any refresh still running for the
+// old one. Called with m.mu held.
+func (m *Module) store(k key, resp *platforms.SessionModelsResponse) {
+	now := m.d.Now()
+	m.entries[k] = &entry{resp: resp, fetched: now, used: now}
+	for len(m.entries) > m.d.MaxEntries {
+		var oldest key
+		var oldestUsed time.Time
+		first := true
+		for ek, e := range m.entries {
+			if ek != k && (first || e.used.Before(oldestUsed)) {
+				oldest, oldestUsed, first = ek, e.used, false
+			}
+		}
+		delete(m.entries, oldest)
+	}
 }
 
 // Reset forgets every cached list, so the next read of each session goes to
@@ -157,7 +204,8 @@ func (m *Module) finishRefresh(k key, e *entry, gen uint64, resp *platforms.Sess
 		return
 	}
 	changed := !reflect.DeepEqual(e.resp, resp)
-	m.entries[k] = &entry{resp: resp, fetched: m.d.Now()}
+	m.store(k, resp)
+	m.entries[k].used = e.used
 	m.mu.Unlock()
 	if changed && m.d.Changed != nil {
 		m.d.Changed(k.platform, k.sessionID)
@@ -167,7 +215,7 @@ func (m *Module) finishRefresh(k key, e *entry, gen uint64, resp *platforms.Sess
 // clone copies the parts callers may modify: the model slice and defaults map.
 func clone(resp *platforms.SessionModelsResponse) *platforms.SessionModelsResponse {
 	out := *resp
-	out.Models = append([]platforms.SessionModel(nil), resp.Models...)
+	out.Models = slices.Clone(resp.Models)
 	out.ProviderDefaults = maps.Clone(resp.ProviderDefaults)
 	return &out
 }

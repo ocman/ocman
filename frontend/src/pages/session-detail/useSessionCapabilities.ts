@@ -58,7 +58,7 @@ export interface UseSessionCapabilitiesResult {
   setSelectedReasoning: Dispatch<SetStateAction<string>>;
   /** Re-fetch the session-scoped model list. Falls back to the
    *  historical list when /api/session-models is unreachable. */
-  refreshModels: (signal?: AbortSignal) => void;
+  refreshModels: (signal?: AbortSignal, options?: { force?: boolean; live?: boolean; reload?: boolean }) => void;
   /** Re-fetch both the agent catalog and the model list. Used after
    *  the session's OpenCode instance is restarted, since the new
    *  instance may expose a different config. */
@@ -155,7 +155,7 @@ export function useSessionCapabilities({
 
   const reloadCapabilities = useCallback(() => {
     void appQueryClient.invalidateQueries({ queryKey: sessionAgentsQueryKey(platform, directory) });
-    refreshModels(undefined, { force: true, live });
+    refreshModels(undefined, { force: true, live, reload: true });
   }, [platform, directory, refreshModels, live]);
 
   return {

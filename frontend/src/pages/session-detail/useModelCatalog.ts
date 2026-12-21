@@ -3,7 +3,7 @@ import { api } from '../../lib/api';
 import type { SessionModelEntry, SessionModelsResponse } from '../../lib/api';
 import { queryClient as appQueryClient } from '../../lib/queryClient';
 import { formatModelRef } from '../../lib/sessionStatus';
-import { onSessionModelsChanged } from '../../lib/useGlobalEvents';
+import { onSessionModelsChanged, onSseConnect } from '../../lib/useGlobalEvents';
 import {
   availabilityUnknown, mergeWithCatalog, readModelCatalog, writeModelCatalog,
 } from '../../lib/modelCatalogCache';
@@ -88,7 +88,10 @@ export function useModelCatalog(
     applyModels(cached ? mergeWithCatalog(entries, cached) : availabilityUnknown(entries));
   }, [platform, directory, applyModels]);
 
-  const refreshModels = useCallback((signal?: AbortSignal, options?: { force?: boolean; live?: boolean }) => {
+  // `force` skips the client cache; `reload` also skips the backend's cache,
+  // for an explicit reload or restart of the session's platform.
+  const refreshModels = useCallback((signal?: AbortSignal, options?: { force?: boolean; live?: boolean; reload?: boolean }) => {
+    const reload = options?.reload ?? false;
     const run = (force: boolean, live: boolean) => {
       if (!id || activeScope.current !== scope) return;
       const queryKey = sessionModelsQueryKey(platform, directory, id);
@@ -119,7 +122,7 @@ export function useModelCatalog(
         && requestGeneration.current === generation
         && !signal?.aborted;
       const isCurrent = () => isCurrentRequest() && getPlatformFavoriteEpoch(platform) === favoriteEpoch;
-      api.sessionModels(id, platform).then((resp) => {
+      (reload ? api.sessionModels(id, platform, true) : api.sessionModels(id, platform)).then((resp) => {
         if (!isCurrentRequest()) return;
         if (getPlatformFavoriteEpoch(platform) !== favoriteEpoch) {
           // A favorite mutation landed on this platform while this read was in
@@ -149,17 +152,24 @@ export function useModelCatalog(
           .catch(() => { /* keep existing data on failure */ });
       });
     };
-    run(options?.force ?? false, options?.live ?? liveConnection);
+    run(reload || (options?.force ?? false), options?.live ?? liveConnection);
   }, [id, platform, directory, liveConnection, applyModels, receiveModels, seedModels, scope]);
 
   // The backend answers from its cache and refreshes stale lists in the
   // background; it announces a list that changed, so read it again. Session
   // IDs are matched alone: a connection's event may name its native platform.
-  useEffect(() => onSessionModelsChanged((sessionId) => {
-    if (!id || sessionId !== id) return;
-    void appQueryClient.invalidateQueries({ queryKey: sessionModelsQueryKey(platform, directory, id) });
-    refreshModels(undefined, { force: true });
-  }), [id, platform, directory, refreshModels]);
+  // An event missed while the stream was down is not replayed, so a
+  // reconnect reads the list again too.
+  useEffect(() => {
+    const reread = () => {
+      if (!id || !sessionLoaded) return;
+      void appQueryClient.invalidateQueries({ queryKey: sessionModelsQueryKey(platform, directory, id) });
+      refreshModels(undefined, { force: true });
+    };
+    const offChanged = onSessionModelsChanged((sessionId) => { if (sessionId === id) reread(); });
+    const offConnect = onSseConnect(reread);
+    return () => { offChanged(); offConnect(); };
+  }, [id, platform, directory, sessionLoaded, refreshModels]);
 
   // Toggle a favorite model. Optimistic flip in the picker first,
   // then re-fetch for authoritative ordering. On error revert.
