@@ -60,9 +60,9 @@ describe('useSessionInfo', () => {
     try {
       await act(async () => vi.advanceTimersByTimeAsync(30_000));
       expect(result.current).toMatchObject({ loading: false, error: expect.stringMatching(/retry/i) });
-      const attempts = getSessionInfo.mock.calls.length;
+      expect(getSessionInfo).toHaveBeenCalledTimes(6);
       await act(async () => vi.advanceTimersByTimeAsync(30_000));
-      expect(getSessionInfo).toHaveBeenCalledTimes(attempts);
+      expect(getSessionInfo).toHaveBeenCalledTimes(6);
       getSessionInfo.mockResolvedValue(info);
       await act(async () => { result.current.refresh(); await vi.advanceTimersByTimeAsync(10); });
       expect(result.current).toMatchObject({ data: info, error: null });

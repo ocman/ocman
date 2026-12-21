@@ -3,7 +3,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import type { Part, TaskSessionData } from '../../lib/api';
 import { api } from '../../lib/api';
 import { isHistorySyncing } from '../../lib/api.requests';
-import { HISTORY_SYNC_RETRIES } from '../../lib/historySyncRetry';
+import { HISTORY_SYNC_DELAYS_MS } from '../../lib/historySyncRetry';
 import { parsePart } from '../../lib/convertMessages';
 import { extractTaskId, isTaskTool } from '../../lib/taskId';
 
@@ -148,8 +148,9 @@ export function useSubagentTracking(
           setTaskLiveOutput((prev) => mergeTaskData(prev, entries));
         }
       } catch (error) {
-        if (!controller.signal.aborted && isHistorySyncing(error) && attempt < HISTORY_SYNC_RETRIES) {
-          retryTimer = setTimeout(() => { void fetchCompleted(attempt + 1); }, 1_000 * 2 ** attempt);
+        const delay = HISTORY_SYNC_DELAYS_MS[attempt];
+        if (!controller.signal.aborted && isHistorySyncing(error) && delay !== undefined) {
+          retryTimer = setTimeout(() => { void fetchCompleted(attempt + 1); }, delay);
         }
       }
     };

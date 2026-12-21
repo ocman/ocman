@@ -349,8 +349,17 @@ describe('useSession — bounded stream work (#722)', () => {
     vi.useFakeTimers();
     const fetchSession = vi.fn().mockRejectedValue(new APIError('syncing', 503, 'history-syncing'));
     const { result, unmount } = renderHook(() => useSession(SID, { fetchSession }));
-    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    await act(async () => {});
+    for (const [index, delay] of [1_000, 2_000, 3_000, 4_000, 5_000].entries()) {
+      await act(async () => vi.advanceTimersByTimeAsync(delay - 1));
+      expect(fetchSession).toHaveBeenCalledTimes(index + 1);
+      expect(result.current).toMatchObject({ loading: true, loadError: null });
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(fetchSession).toHaveBeenCalledTimes(index + 2);
+    }
     expect(result.current).toMatchObject({ loading: false, status: 'error', loadError: expect.stringMatching(/retry/i) });
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(fetchSession).toHaveBeenCalledTimes(6);
     fetchSession.mockResolvedValue(makeDetail());
     await act(async () => result.current.reload());
     expect(result.current.loadError).toBeNull();

@@ -3,7 +3,7 @@ import { hashKey, useQuery, useQueryClient, type QueryKey } from '@tanstack/reac
 import { coalescedRefresh } from './coalescedRefresh';
 import { useDocumentVisible } from './usePanelVisible';
 import { isHistorySyncing } from './api.requests';
-import { HISTORY_SYNC_RETRIES, HISTORY_SYNC_STALLED } from './historySyncRetry';
+import { HISTORY_SYNC_DELAYS_MS, HISTORY_SYNC_STALLED } from './historySyncRetry';
 
 // Window that folds a burst of dirty ticks (edit/write part updates) into
 // one refetch.
@@ -44,6 +44,7 @@ export function useSessionResourceQuery<T>(
   const queryKey = key ?? ['session-resource', 'none'];
   const active = enabled && !!key;
   const defaultRetry = client.getDefaultOptions().queries?.retry ?? 3;
+  const defaultRetryDelay = client.getDefaultOptions().queries?.retryDelay ?? ((count: number) => Math.min(1_000 * 2 ** count, 30_000));
   const query = useQuery({
     queryKey,
     queryFn: ({ signal }) => fetch(signal),
@@ -51,10 +52,12 @@ export function useSessionResourceQuery<T>(
     staleTime: 0,
     refetchOnWindowFocus: false,
     retry: (count, error) => {
-      if (isHistorySyncing(error)) return count < HISTORY_SYNC_RETRIES;
+      if (isHistorySyncing(error)) return count < HISTORY_SYNC_DELAYS_MS.length;
       return typeof defaultRetry === 'function' ? defaultRetry(count, error)
         : defaultRetry === true || typeof defaultRetry === 'number' && count < defaultRetry;
     },
+    retryDelay: (count, error) => (isHistorySyncing(error) ? HISTORY_SYNC_DELAYS_MS[count] : undefined) ??
+      (typeof defaultRetryDelay === 'function' ? defaultRetryDelay(count, error) : defaultRetryDelay),
   });
 
   const keyHash = hashKey(queryKey);
