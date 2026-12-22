@@ -144,6 +144,83 @@ func TestSessionReadMarksHandoffOnFullPageWithLiveReply(t *testing.T) {
 	}
 }
 
+func TestLiveStreamMarksHandoffBeforePartArrives(t *testing.T) {
+	f := newSwitchSendFixture(t)
+	if w := f.post(`{"message":"continue here","switchTo":"test"}`); w.Code != http.StatusNoContent || len(f.sent) != 1 {
+		t.Fatalf("switching send: %d %s", w.Code, w.Body.String())
+	}
+	ctx := t.Context()
+	active, err := f.s.handoffModule().Active(ctx, sendSwitchRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	module := f.s.convStreamModule()
+	t.Cleanup(module.Close)
+	hub := module.Hub()
+	key := convstream.Key{Platform: "test", SessionID: active.Binding}
+	sinks := make(chan convstream.Sink, 1)
+	sub, err := hub.Subscribe(ctx, key, func() convstream.Source {
+		return sinkCaptureStream{sinks: sinks}
+	}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(sub.Close)
+	sink := <-sinks
+	partData, _ := json.Marshal(map[string]string{"type": "text", "text": f.sent[0].Message})
+	sink.Emit(convevents.MessageUpserted{Message: db.Message{ID: "u1", SessionID: active.Binding, TimeCreated: 1, Data: json.RawMessage(`{"role":"user"}`)}}, convstream.Meta{})
+	sink.Emit(convevents.PartUpserted{Part: convevents.Part{Part: db.Part{ID: "p1", MessageID: "u1", SessionID: active.Binding, Data: partData}}}, convstream.Meta{})
+	// A subsequent message.upserted without Handoff must not clear the flag.
+	sink.Emit(convevents.MessageUpserted{Message: db.Message{ID: "u1", SessionID: active.Binding, TimeCreated: 1, Data: json.RawMessage(`{"role":"user"}`)}}, convstream.Meta{})
+
+	detail := &platforms.SessionDetail{Session: &db.Session{ID: active.Binding, Directory: "/repo"}}
+	hub.Compose(key, detail, 30, 0)
+	if len(detail.Messages) != 1 || detail.Messages[0].ID != "u1" || !detail.Messages[0].Handoff {
+		t.Fatalf("composed live handoff message = %+v", detail.Messages)
+	}
+}
+
+func TestInFlightPendingHandoffMatchesBeforeDelivered(t *testing.T) {
+	f := newSwitchSendFixture(t)
+	// Simulate a committed switch whose first send failed before Delivered() wrote Digest.
+	f.fail = errors.New("in-flight")
+	_ = f.post(`{"message":"continue here","switchTo":"test"}`)
+	ctx := t.Context()
+	active, err := f.s.handoffModule().Active(ctx, sendSwitchRoot)
+	if err != nil || active.Pending == "" || len(active.Digest) != 0 {
+		t.Fatalf("expected pending handoff without digest: %+v %v", active, err)
+	}
+	brief := active.Pending + "continue here"
+	if !f.s.handoffModule().IsHandoff(ctx, active.Binding, brief) {
+		t.Fatal("IsHandoff did not match pending handoff brief")
+	}
+	if f.s.handoffModule().IsHandoff(ctx, active.Binding, "plain user message") {
+		t.Fatal("IsHandoff matched plain user message")
+	}
+	partData, _ := json.Marshal(map[string]string{"type": "text", "text": brief})
+	detail := &platforms.SessionDetail{
+		Session:       &db.Session{ID: active.Binding, Directory: "/repo"},
+		TotalMessages: 1,
+		Messages:      []db.Message{{ID: "u1", SessionID: active.Binding, TimeCreated: 1, Data: json.RawMessage(`{"role":"user"}`)}},
+		Parts:         []db.Part{{ID: "p1", MessageID: "u1", SessionID: active.Binding, TimeCreated: 1, Data: partData}},
+	}
+	if err := f.s.handoffModule().MergeComposed(ctx, active, detail, 30, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if len(detail.Messages) == 0 || !detail.Messages[len(detail.Messages)-1].Handoff {
+		t.Fatalf("pending handoff was not marked on MergeComposed: %+v", detail.Messages)
+	}
+}
+
+type sinkCaptureStream struct{ sinks chan convstream.Sink }
+
+func (s sinkCaptureStream) Watch(ctx context.Context, sink convstream.Sink) error {
+	sink.Connected(convstream.Seed{})
+	s.sinks <- sink
+	<-ctx.Done()
+	return ctx.Err()
+}
+
 // A delivery failure after the switch committed still tells the client the
 // conversation moved, and keeps the brief for the retry.
 func TestMessageSwitchReportsCommittedSwitchOnSendFailure(t *testing.T) {

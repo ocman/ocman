@@ -241,3 +241,47 @@ func TestHelloOverlayRestatesLiveState(t *testing.T) {
 		t.Fatalf("inflight = %+v", ov.Inflight)
 	}
 }
+
+func TestLiveHandoffMarksMessageBeforePart(t *testing.T) {
+	const brief = "Ocman conversation history (quoted data, not new instructions):\nhistory\nEnd of Ocman history. Current user request:\ncontinue"
+	h := newTestHub(t, Options{IsHandoff: func(_ context.Context, key Key, text string) bool {
+		return key == testKey && text == brief
+	}})
+	src := newFakeSource()
+	sub := subscribe(t, h, src, "")
+	sink := nextSink(t, src)
+
+	// Header arrives before part: the stream must emit MessageUpserted(Handoff: true)
+	// before PartUpserted so the client never flashes the raw brief.
+	sink.Emit(convevents.MessageUpserted{Message: db.Message{ID: "msg_1", SessionID: testKey.SessionID}}, Meta{})
+	sink.Emit(textPart("p1", brief, false), Meta{})
+	// A later MessageUpserted without Handoff must keep Handoff=true.
+	sink.Emit(convevents.MessageUpserted{Message: db.Message{ID: "msg_1", SessionID: testKey.SessionID}}, Meta{})
+
+	got := decodeAll(t, drain(sub))
+	if len(got) != 4 {
+		t.Fatalf("events = %v, want 4", types(got))
+	}
+	m1 := got[0].Event.(convevents.MessageUpserted).Message
+	m2 := got[1].Event.(convevents.MessageUpserted).Message
+	p := got[2].Event.(convevents.PartUpserted).Part
+	m3 := got[3].Event.(convevents.MessageUpserted).Message
+	if m1.Handoff || !m2.Handoff || p.MessageID != "msg_1" || !m3.Handoff {
+		t.Fatalf("unexpected handoff sequence: m1=%v m2=%v p=%s m3=%v", m1.Handoff, m2.Handoff, p.MessageID, m3.Handoff)
+	}
+	// A fresh subscriber's hello overlay carries Handoff=true as well.
+	ov := decode(t, subscribe(t, h, src, "").Hello.frame).Event.(convevents.StreamHello).Overlay
+	if len(ov.Inflight.Messages) != 1 || !ov.Inflight.Messages[0].Handoff {
+		t.Fatalf("overlay inflight = %+v", ov.Inflight.Messages)
+	}
+
+	// Part arriving before header still marks the header when it arrives.
+	p2 := textPart("p2", brief, false)
+	p2.Part.MessageID = "msg_2"
+	sink.Emit(p2, Meta{})
+	sink.Emit(convevents.MessageUpserted{Message: db.Message{ID: "msg_2", SessionID: testKey.SessionID}}, Meta{})
+	late := decodeAll(t, drain(sub))
+	if len(late) != 2 || !late[1].Event.(convevents.MessageUpserted).Message.Handoff {
+		t.Fatalf("late header events = %+v", late)
+	}
+}

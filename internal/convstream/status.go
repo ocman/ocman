@@ -166,6 +166,10 @@ func (s *session) endTurnLocked(outcome, latest string, replayed bool) {
 
 // handleLocked folds ev into the live state and publishes what follows.
 func (s *session) handleLocked(ev convevents.Event, replayed bool) {
+	s.handleEventLocked(ev, replayed, false)
+}
+
+func (s *session) handleEventLocked(ev convevents.Event, replayed, handoff bool) {
 	if s.detached {
 		return
 	}
@@ -175,8 +179,20 @@ func (s *session) handleLocked(ev convevents.Event, replayed bool) {
 		return
 	case convevents.StreamHello, convevents.StreamReset, convevents.StreamError, convevents.Unknown:
 		return
-	case convevents.PartDelta, convevents.PartUpserted, convevents.MessageUpserted,
-		convevents.MessageRemoved, convevents.PartRemoved, convevents.HistoryRewritten:
+	case convevents.MessageUpserted:
+		if !e.Message.Handoff && s.ledger.isHandoff(e.Message.ID) {
+			e.Message.Handoff = true
+			ev = e
+		}
+		s.ledger.apply(ev, s.hub.opts.Now())
+	case convevents.PartUpserted:
+		if handoff {
+			if msg, updated := s.ledger.markHandoff(e.Part.MessageID); updated {
+				s.publishLocked(convevents.MessageUpserted{Message: msg}, replayed)
+			}
+		}
+		s.ledger.apply(ev, s.hub.opts.Now())
+	case convevents.PartDelta, convevents.MessageRemoved, convevents.PartRemoved, convevents.HistoryRewritten:
 		s.ledger.apply(ev, s.hub.opts.Now())
 	case convevents.PromptAsked:
 		if !s.ov.ask(e.Prompt) {

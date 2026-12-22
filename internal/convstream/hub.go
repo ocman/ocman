@@ -44,6 +44,10 @@ type Options struct {
 	Descendant func(ctx context.Context, root Key, child string) bool
 	// Queue reads a session's held messages after a queue change. Optional.
 	Queue func(ctx context.Context, key Key) ([]convevents.QueuedMessage, error)
+	// IsHandoff reports whether text is the acknowledged or in-flight handoff
+	// brief for key's active segment, so live user messages render collapsed
+	// before history commits. Optional.
+	IsHandoff func(ctx context.Context, key Key, text string) bool
 	// Linger keeps a source attached after its last subscriber leaves.
 	Linger time.Duration
 	// Backoff is the first source reconnect delay; it doubles to maxBackoff.

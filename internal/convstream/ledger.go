@@ -45,7 +45,10 @@ type ledger struct {
 	removed map[string]tombstone
 	// rev counts changes per entry, so a read composed from an older capture
 	// cannot confirm newer content.
-	rev     map[string]uint64
+	rev map[string]uint64
+	// handoff remembers live messages identified as a platform handoff brief,
+	// so repeated upserts and late headers keep Handoff=true.
+	handoff map[string]bool
 	issued  uint64
 	open    map[uint64]struct{}
 	touched time.Time
@@ -98,6 +101,7 @@ func (l *ledger) apply(ev convevents.Event, now time.Time) {
 	case convevents.MessageRemoved:
 		l.content.removeMessage(e.MessageID)
 		delete(l.settled, e.MessageID)
+		delete(l.handoff, e.MessageID)
 		l.changed("m:" + e.MessageID)
 		l.tomb("m:"+e.MessageID, now)
 	case convevents.PartRemoved:
@@ -114,6 +118,32 @@ func (l *ledger) apply(ev convevents.Event, now time.Time) {
 		return
 	}
 	l.touched = now
+}
+
+// markHandoff records id as a handoff message. If the message header is
+// already in the ledger without Handoff set, it updates it and returns it so
+// the stream can publish the updated header ahead of its part.
+func (l *ledger) markHandoff(id string) (db.Message, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.handoff == nil {
+		l.handoff = map[string]bool{}
+	}
+	l.handoff[id] = true
+	m, ok := l.content.msgs[id]
+	if !ok || m.Handoff {
+		return db.Message{}, false
+	}
+	m.Handoff = true
+	l.content.msgs[id] = m
+	l.changed("m:" + id)
+	return m, true
+}
+
+func (l *ledger) isHandoff(id string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.handoff[id]
 }
 
 // touch restarts the expiry, for example when the last viewer leaves.

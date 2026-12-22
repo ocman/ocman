@@ -32,9 +32,36 @@ func (a Segment) Enrich(binding, message string, images int) (string, bool) {
 	return a.Pending + message, true
 }
 
+// matchesDelivery reports whether text is this segment's handoff prompt:
+// either the acknowledged delivery digest or the exact pending brief prefix
+// while the first send is still in flight.
+func matchesDelivery(text string, s Segment) bool {
+	if len(s.Digest) > 0 {
+		sum := sha256.Sum256([]byte(text))
+		if bytes.Equal(sum[:], s.Digest) {
+			return true
+		}
+	}
+	return s.Pending != "" && strings.HasPrefix(text, s.Pending)
+}
+
+// IsHandoff reports whether text matches the active switched segment's
+// handoff prompt for binding. It checks the static prefix first so normal
+// live parts never query the database.
+func (m *Module) IsHandoff(ctx context.Context, binding, text string) bool {
+	if m == nil || m.Store == nil || !strings.HasPrefix(text, prefix) {
+		return false
+	}
+	a, err := m.ActiveCommitted(ctx, binding)
+	if err != nil || a.Root == "" || a.Binding != binding {
+		return false
+	}
+	return matchesDelivery(text, a)
+}
+
 // Only the first message of a segment can carry its acknowledged handoff.
 func markDelivery(d *platforms.SessionDetail, s Segment, atStart bool) {
-	if !atStart || len(s.Digest) == 0 {
+	if !atStart || (len(s.Digest) == 0 && s.Pending == "") {
 		return
 	}
 	first := 0
@@ -52,8 +79,7 @@ func markDelivery(d *platforms.SessionDetail, s Segment, atStart bool) {
 		if json.Unmarshal(p.Data, &part) != nil {
 			continue
 		}
-		sum := sha256.Sum256([]byte(part.Text))
-		if bytes.Equal(sum[:], s.Digest) {
+		if matchesDelivery(part.Text, s) {
 			d.Messages[first].Handoff = true
 			return
 		}

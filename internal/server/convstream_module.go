@@ -36,6 +36,9 @@ func (s *Server) convStreamModule() *convstream.Module {
 			},
 			Proxy:      s.proxyConversationSource,
 			Descendant: s.isDescendantSession,
+			IsHandoff: func(ctx context.Context, key convstream.Key, text string) bool {
+				return s.handoffModule().IsHandoff(ctx, key.SessionID, text)
+			},
 			Queue: func(ctx context.Context, key convstream.Key) ([]convevents.QueuedMessage, error) {
 				views, err := s.queueModule().Queued(ctx, key.Platform, key.SessionID)
 				if err != nil {
