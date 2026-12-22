@@ -1,38 +1,43 @@
 package antigravity
 
 import (
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/testutil"
 )
 
-func fakeConnectionTools(t *testing.T, version string, tmux bool) string {
+func fakeConnectionTools(t *testing.T, cli, version string, versionErr error, tmux bool) {
 	t.Helper()
-	dir := t.TempDir()
-	agy := filepath.Join(dir, "agy")
-	if err := os.WriteFile(agy, []byte("#!/bin/sh\n[ \"$1\" = --version ] || exit 9\n"+version+"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	previous := lookPath
-	t.Cleanup(func() { lookPath = previous })
+	agy := filepath.Join(t.TempDir(), "resolved-agy")
+	previousLookup, previousOutput := lookPath, readVersionOutput
+	t.Cleanup(func() { lookPath, readVersionOutput = previousLookup, previousOutput })
 	lookPath = func(name string) (string, error) {
 		switch {
-		case name == "agy" || name == agy:
+		case name == cli:
 			return agy, nil
 		case name == "tmux" && tmux:
 			return "/usr/bin/tmux", nil
 		}
 		return "", exec.ErrNotFound
 	}
-	return agy
+	readVersionOutput = func(_ context.Context, path string) ([]byte, error) {
+		if path != agy {
+			t.Fatalf("version probe used %q, want %q", path, agy)
+		}
+		return []byte(version), versionErr
+	}
 }
 
 func TestConnectionInspectionReportsOnlyLocalPrerequisites(t *testing.T) {
-	fakeConnectionTools(t, "echo 1.5.25", true)
+	fakeConnectionTools(t, "agy", "  1.5.25\nignored\n", nil, true)
 	got, err := InspectConfiguration(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -47,15 +52,18 @@ func TestConnectionInspectionReportsOnlyLocalPrerequisites(t *testing.T) {
 
 func TestConnectionInspectionReportsMissingPrerequisites(t *testing.T) {
 	for name, tc := range map[string]struct {
-		version string
-		tmux    bool
-		failed  string
+		version    string
+		versionErr error
+		tmux       bool
+		failed     string
 	}{
-		"broken agy":   {version: "exit 1", tmux: true, failed: "Antigravity CLI"},
-		"missing tmux": {version: "echo 1.5.25", failed: "tmux"},
+		"broken agy":      {versionErr: errors.New("command failed"), tmux: true, failed: "Antigravity CLI"},
+		"empty version":   {version: "\n", tmux: true, failed: "Antigravity CLI"},
+		"invalid version": {version: "1.5\x00.25", tmux: true, failed: "Antigravity CLI"},
+		"missing tmux":    {version: "1.5.25\n", failed: "tmux"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			fakeConnectionTools(t, tc.version, tc.tmux)
+			fakeConnectionTools(t, "agy", tc.version, tc.versionErr, tc.tmux)
 			got, err := InspectConfiguration(t.Context())
 			if err != nil {
 				t.Fatal(err)
@@ -80,7 +88,8 @@ func TestConnectionInspectionReportsMissingPrerequisites(t *testing.T) {
 }
 
 func TestManagedConnectionInspectsTheSupervisorCLI(t *testing.T) {
-	agy := fakeConnectionTools(t, "echo 2.0.0", true)
+	agy := filepath.Join(t.TempDir(), "supervisor-agy")
+	fakeConnectionTools(t, agy, "2.0.0\n", nil, true)
 	p, _ := newTestPlatform(t)
 	p.runtime.cli = agy
 	var _ platforms.ConnectionInspector = p
@@ -94,6 +103,34 @@ func TestManagedConnectionInspectsTheSupervisorCLI(t *testing.T) {
 	}
 	if got, err := standalone.InspectConnection(t.Context()); err != nil || got.Ready {
 		t.Fatalf("read-only inspection = %+v %v", got, err)
+	}
+}
+
+func TestConnectionInspectionVersionTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fakeConnectionTools(t, "agy", "", nil, true)
+		readVersionOutput = func(ctx context.Context, _ string) ([]byte, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		start := time.Now()
+		got, err := InspectConfiguration(t.Context())
+		if err != nil || got.Ready || got.Prerequisites[0].OK || !got.Prerequisites[1].OK {
+			t.Fatalf("inspection after version timeout = %+v, %v", got, err)
+		}
+		if elapsed := time.Since(start); elapsed != 5*time.Second {
+			t.Fatalf("version probe expired after %v, want 5s", elapsed)
+		}
+	})
+}
+
+func TestRunVersionCommandUsesVersionFlag(t *testing.T) {
+	agy := filepath.Join(t.TempDir(), "fake-agy")
+	testutil.WriteScript(t, agy, "#!/bin/sh\n[ \"$#\" = 1 ] && [ \"$1\" = --version ] || exit 9\nprintf '1.5.25\\n'\n")
+	// This only checks subprocess wiring. The deadline is tested with a fake clock.
+	out, err := runVersionCommand(t.Context(), agy)
+	if err != nil || string(out) != "1.5.25\n" {
+		t.Fatalf("version command = %q, %v", out, err)
 	}
 }
 

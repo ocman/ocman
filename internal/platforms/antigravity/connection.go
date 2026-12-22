@@ -15,8 +15,12 @@ const connectionMessage = "Uses the current agy sign-in on the machine running O
 
 var _ platforms.ConnectionInspector = (*Platform)(nil)
 
-// lookPath is a seam so tests never depend on the real agy or tmux.
-var lookPath = exec.LookPath
+// Stub executable lookup and output in readiness tests, leaving the probe
+// deadline and output parsing in the path under test.
+var (
+	lookPath          = exec.LookPath
+	readVersionOutput = runVersionCommand
+)
 
 // InspectConfiguration checks the owner's prerequisites before a connection is
 // composed. It never starts a supervisor, ACP session or model request.
@@ -62,9 +66,7 @@ func inspect(ctx context.Context, cli string) (platforms.ConnectionInspection, e
 func cliVersion(ctx context.Context, cli string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, cli, "--version")
-	cmd.WaitDelay = time.Second
-	data, err := cmd.Output()
+	data, err := readVersionOutput(ctx, cli)
 	if err != nil {
 		return "", err
 	}
@@ -74,6 +76,12 @@ func cliVersion(ctx context.Context, cli string) (string, error) {
 		return "", errors.New("unrecognized agy version output")
 	}
 	return line, nil
+}
+
+func runVersionCommand(ctx context.Context, cli string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, cli, "--version")
+	cmd.WaitDelay = time.Second
+	return cmd.Output()
 }
 
 var _ platforms.ModelCatalogRefresher = (*Platform)(nil)
