@@ -23,7 +23,7 @@ func (a *Adapter) SendMessage(ctx context.Context, req platforms.SendMessageRequ
 	if req.FirstPrompt {
 		return a.sendFirstPrompt(ctx, req)
 	}
-	port, _, err := a.resolvePortCtx(ctx, req.SessionID)
+	port, _, err := a.resolvePort(req.SessionID)
 	if err != nil {
 		return err
 	}

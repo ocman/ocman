@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
@@ -796,5 +797,66 @@ func TestFirstPromptDoesNotReplayUncertainDelivery(t *testing.T) {
 	err := a.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: sid, Message: "hello", FirstPrompt: true})
 	if err == nil || posts.Load() != 1 {
 		t.Fatalf("delivery error = %v, prompt deliveries = %d", err, posts.Load())
+	}
+}
+
+func TestFirstPromptUnavailableEndpoint(t *testing.T) {
+	const sid, dir = "missing-endpoint", "/tmp/missing-endpoint"
+	for _, tc := range []struct {
+		name                string
+		cancelDuringBackoff bool
+		wantAttempts        int
+		wantErr             error
+	}{
+		{"cancel during backoff", true, 1, context.Canceled},
+		{"retry budget exhausted", false, 4, platforms.ErrPlatformUnreachable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := newTestDBWithSession(t, sid, dir)
+			var attempts int
+			resetPortCacheForTests()
+			t.Cleanup(resetPortCacheForTests)
+			t.Cleanup(setDiscoverPortsImplForTests(func() map[string]string {
+				attempts++
+				return nil
+			}))
+			t.Cleanup(setDiscoverServersImplForTests(func() []openCodeServer { return nil }))
+			a := New(database, nil, nil, ocapi.Auth{})
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := make(chan error, 1)
+				go func() {
+					done <- a.SendMessage(ctx, platforms.SendMessageRequest{SessionID: sid, Message: "hello", FirstPrompt: true})
+				}()
+				if tc.cancelDuringBackoff {
+					synctest.Wait()
+					cancel()
+				}
+				if err := <-done; !errors.Is(err, tc.wantErr) || attempts != tc.wantAttempts {
+					t.Fatalf("delivery returned %v after %d attempts, want %v after %d", err, attempts, tc.wantErr, tc.wantAttempts)
+				}
+				if tc.cancelDuringBackoff && time.Since(start) != 0 {
+					t.Fatal("cancellation waited for the backoff timer")
+				}
+			})
+		})
+	}
+}
+
+func TestCanceledFollowupToExistingSession(t *testing.T) {
+	const sid, dir = "canceled-followup", "/tmp/canceled-followup"
+	port := fakePort(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request %s", r.URL.Path)
+	})
+	withTestPort(t, dir, port)
+	a := New(newTestDBWithSession(t, sid, dir), nil, nil, ocapi.Auth{})
+	a.rt.rememberSessionPort(sid, port)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := a.SendMessage(ctx, platforms.SendMessageRequest{SessionID: sid, Message: "hello"})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("follow-up error = %v, want cancellation", err)
 	}
 }
