@@ -15,35 +15,41 @@ const connectionMessage = "Uses the current agy sign-in on the machine running O
 
 var _ platforms.ConnectionInspector = (*Platform)(nil)
 
-// Stub executable lookup and output in readiness tests, leaving the probe
-// deadline and output parsing in the path under test.
-var (
-	lookPath          = exec.LookPath
-	readVersionOutput = runVersionCommand
-)
+type connectionProbe struct {
+	lookPath          func(string) (string, error)
+	readVersionOutput func(context.Context, string) ([]byte, error)
+}
+
+func nativeConnectionProbe() connectionProbe {
+	return connectionProbe{lookPath: exec.LookPath, readVersionOutput: runVersionCommand}
+}
 
 // InspectConfiguration checks the owner's prerequisites before a connection is
 // composed. It never starts a supervisor, ACP session or model request.
 func InspectConfiguration(ctx context.Context) (platforms.ConnectionInspection, error) {
-	return inspect(ctx, "agy")
+	return nativeConnectionProbe().inspect(ctx, "agy")
 }
 
 // InspectConnection reports only what can be verified locally: the CLI the
 // supervisor launches, its version and tmux. agy cannot pin an account, so
 // the result never claims an account or isolation.
 func (p *Platform) InspectConnection(ctx context.Context) (platforms.ConnectionInspection, error) {
+	return p.inspectConnection(ctx, nativeConnectionProbe())
+}
+
+func (p *Platform) inspectConnection(ctx context.Context, probe connectionProbe) (platforms.ConnectionInspection, error) {
 	if p.runtime == nil {
 		return platforms.ConnectionInspection{Message: "Antigravity execution is unavailable for read-only history."}, nil
 	}
-	return inspect(ctx, p.runtime.cli)
+	return probe.inspect(ctx, p.runtime.cli)
 }
 
-func inspect(ctx context.Context, cli string) (platforms.ConnectionInspection, error) {
+func (probe connectionProbe) inspect(ctx context.Context, cli string) (platforms.ConnectionInspection, error) {
 	out := platforms.ConnectionInspection{Message: connectionMessage}
 	agy := platforms.ConnectionPrerequisite{Label: "Antigravity CLI", Detail: "agy not found on PATH. Install it from https://antigravity.google/cli."}
-	if path, err := lookPath(cli); err == nil {
+	if path, err := probe.lookPath(cli); err == nil {
 		agy.Detail = path
-		version, err := cliVersion(ctx, path)
+		version, err := probe.cliVersion(ctx, path)
 		if ctx.Err() != nil {
 			return platforms.ConnectionInspection{}, ctx.Err()
 		}
@@ -55,7 +61,7 @@ func inspect(ctx context.Context, cli string) (platforms.ConnectionInspection, e
 		}
 	}
 	tmux := platforms.ConnectionPrerequisite{Label: "tmux", Detail: "tmux not found on PATH. Install tmux on the machine running Ocman."}
-	if path, err := lookPath("tmux"); err == nil {
+	if path, err := probe.lookPath("tmux"); err == nil {
 		tmux.OK, tmux.Detail = true, path
 	}
 	out.Prerequisites = []platforms.ConnectionPrerequisite{agy, tmux}
@@ -63,10 +69,10 @@ func inspect(ctx context.Context, cli string) (platforms.ConnectionInspection, e
 	return out, nil
 }
 
-func cliVersion(ctx context.Context, cli string) (string, error) {
+func (probe connectionProbe) cliVersion(ctx context.Context, cli string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	data, err := readVersionOutput(ctx, cli)
+	data, err := probe.readVersionOutput(ctx, cli)
 	if err != nil {
 		return "", err
 	}

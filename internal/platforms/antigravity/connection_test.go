@@ -14,31 +14,31 @@ import (
 	"github.com/ocman/ocman/internal/testutil"
 )
 
-func fakeConnectionTools(t *testing.T, cli, version string, versionErr error, tmux bool) {
+func fakeConnectionTools(t *testing.T, cli, version string, versionErr error, tmux bool) connectionProbe {
 	t.Helper()
 	agy := filepath.Join(t.TempDir(), "resolved-agy")
-	previousLookup, previousOutput := lookPath, readVersionOutput
-	t.Cleanup(func() { lookPath, readVersionOutput = previousLookup, previousOutput })
-	lookPath = func(name string) (string, error) {
-		switch {
-		case name == cli:
-			return agy, nil
-		case name == "tmux" && tmux:
-			return "/usr/bin/tmux", nil
-		}
-		return "", exec.ErrNotFound
-	}
-	readVersionOutput = func(_ context.Context, path string) ([]byte, error) {
-		if path != agy {
-			t.Fatalf("version probe used %q, want %q", path, agy)
-		}
-		return []byte(version), versionErr
+	return connectionProbe{
+		lookPath: func(name string) (string, error) {
+			switch {
+			case name == cli:
+				return agy, nil
+			case name == "tmux" && tmux:
+				return "/usr/bin/tmux", nil
+			}
+			return "", exec.ErrNotFound
+		},
+		readVersionOutput: func(_ context.Context, path string) ([]byte, error) {
+			if path != agy {
+				t.Fatalf("version probe used %q, want %q", path, agy)
+			}
+			return []byte(version), versionErr
+		},
 	}
 }
 
 func TestConnectionInspectionReportsOnlyLocalPrerequisites(t *testing.T) {
-	fakeConnectionTools(t, "agy", "  1.5.25\nignored\n", nil, true)
-	got, err := InspectConfiguration(t.Context())
+	probe := fakeConnectionTools(t, "agy", "  1.5.25\nignored\n", nil, true)
+	got, err := probe.inspect(t.Context(), "agy")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,8 +63,9 @@ func TestConnectionInspectionReportsMissingPrerequisites(t *testing.T) {
 		"missing tmux":    {version: "1.5.25\n", failed: "tmux"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			fakeConnectionTools(t, "agy", tc.version, tc.versionErr, tc.tmux)
-			got, err := InspectConfiguration(t.Context())
+			t.Parallel()
+			probe := fakeConnectionTools(t, "agy", tc.version, tc.versionErr, tc.tmux)
+			got, err := probe.inspect(t.Context(), "agy")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -78,9 +79,10 @@ func TestConnectionInspectionReportsMissingPrerequisites(t *testing.T) {
 			}
 		})
 	}
-	previous := lookPath
-	t.Cleanup(func() { lookPath = previous })
-	lookPath = func(string) (string, error) { return "", exec.ErrNotFound }
+}
+
+func TestInspectConfigurationWithoutCLI(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
 	got, err := InspectConfiguration(t.Context())
 	if err != nil || got.Ready || got.Prerequisites[0].OK || got.Prerequisites[0].Detail == "" {
 		t.Fatalf("missing agy: %+v %v", got, err)
@@ -89,11 +91,11 @@ func TestConnectionInspectionReportsMissingPrerequisites(t *testing.T) {
 
 func TestManagedConnectionInspectsTheSupervisorCLI(t *testing.T) {
 	agy := filepath.Join(t.TempDir(), "supervisor-agy")
-	fakeConnectionTools(t, agy, "2.0.0\n", nil, true)
+	probe := fakeConnectionTools(t, agy, "2.0.0\n", nil, true)
 	p, _ := newTestPlatform(t)
 	p.runtime.cli = agy
 	var _ platforms.ConnectionInspector = p
-	got, err := p.InspectConnection(t.Context())
+	got, err := p.inspectConnection(t.Context(), probe)
 	if err != nil || !got.Ready || got.NativeVersion != "2.0.0" {
 		t.Fatalf("inspection = %+v %v", got, err)
 	}
@@ -108,13 +110,13 @@ func TestManagedConnectionInspectsTheSupervisorCLI(t *testing.T) {
 
 func TestConnectionInspectionVersionTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		fakeConnectionTools(t, "agy", "", nil, true)
-		readVersionOutput = func(ctx context.Context, _ string) ([]byte, error) {
+		probe := fakeConnectionTools(t, "agy", "", nil, true)
+		probe.readVersionOutput = func(ctx context.Context, _ string) ([]byte, error) {
 			<-ctx.Done()
 			return nil, ctx.Err()
 		}
 		start := time.Now()
-		got, err := InspectConfiguration(t.Context())
+		got, err := probe.inspect(t.Context(), "agy")
 		if err != nil || got.Ready || got.Prerequisites[0].OK || !got.Prerequisites[1].OK {
 			t.Fatalf("inspection after version timeout = %+v, %v", got, err)
 		}
