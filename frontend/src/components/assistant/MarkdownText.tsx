@@ -33,6 +33,7 @@ import { hasUnclosedCodeFence, splitMarkdownBlocks } from './markdownBlocks';
 import { LiveReasoningContext } from './liveReasoningContext';
 import { formatSeconds } from '../../lib/format';
 import { lazyModule, useLazyModule } from '../../lib/lazyModule';
+import { useIsPrinting } from '../../lib/useIsPrinting';
 import './Reasoning.css';
 
 // react-zoom-pan-pinch loads when a diagram is expanded.
@@ -87,6 +88,7 @@ function MermaidDiagram({ source }: { source: string }) {
   const id = `oc-mermaid-${useId().replaceAll(':', '')}`;
   const [result, setResult] = useState({ source: '', svg: '', failed: false });
   const [expanded, setExpanded] = useState(false);
+  const printing = useIsPrinting();
 
   useEffect(() => {
     let active = true;
@@ -99,7 +101,8 @@ function MermaidDiagram({ source }: { source: string }) {
     return () => { active = false; window.clearTimeout(timer); };
   }, [id, source]);
 
-  if (result.source === source && result.failed) return <pre><code>{source}</code></pre>;
+  // The print snapshot cannot wait for the lazy renderer or its debounce timer.
+  if (result.source === source ? result.failed : printing) return <pre><code>{source}</code></pre>;
   if (result.source !== source) return <div className="oc-mermaid" aria-label="Mermaid diagram" />;
   return (
     <>

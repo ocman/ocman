@@ -121,8 +121,6 @@
   gap: 12px;
 }
 
-.oc-handoff-history { white-space: pre-wrap; }
-
 .oc-msg-user {
   overflow-wrap: anywhere;
   background: var(--bg-card);

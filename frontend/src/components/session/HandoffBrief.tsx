@@ -1,5 +1,6 @@
 import { ContextDisclosure } from '../assistant/ContextDisclosure';
 import { FeedbackBlock } from '../assistant/TaskNotification';
+import styles from './HandoffBrief.module.css';
 
 const ROLES: Record<string, string> = { user: 'User', assistant: 'Assistant' };
 
@@ -12,7 +13,7 @@ function HandoffHistory({ history }: { history: string }) {
       return line;
     }
   });
-  return <div className="oc-handoff-history">{lines.join('\n')}</div>;
+  return <div className={styles.history}>{lines.join('\n')}</div>;
 }
 
 export function HandoffBrief({ history }: { history: string }) {

@@ -160,6 +160,20 @@ it('prints a collapsed compaction summary and closes it again afterward', () => 
   expect(screen.queryByText('Retained context')).not.toBeInTheDocument();
 });
 
+it('prints Mermaid source from a closed compaction before the diagram can render', () => {
+  vi.useFakeTimers();
+  const compaction: Message = { ...step, data: { role: 'assistant', summary: true } };
+  const diagram = 'flowchart LR\n  Before --> After';
+  render(conversation([user, compaction, reply], [prompt,
+    part('step', 'summary', { type: 'text', text: `\`\`\`mermaid\n${diagram}\n\`\`\`` }),
+  ], 'done'));
+  expect(screen.queryByText(/Before --> After/)).not.toBeInTheDocument();
+  act(() => window.dispatchEvent(new Event('beforeprint')));
+  expect(screen.getByText(/Before --> After/)).toBeVisible();
+  act(() => window.dispatchEvent(new Event('afterprint')));
+  expect(screen.queryByText(/Before --> After/)).not.toBeInTheDocument();
+});
+
 it('keeps a timeline compaction failure visible and its retained summary collapsed', async () => {
   const entry: SessionCompaction = { id: 'compact', at: 2000, status: 'in_progress' };
   const { rerender } = render(conversation([user], [prompt], 'busy', [entry]));
