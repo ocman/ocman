@@ -183,7 +183,7 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
         <IconButton variant="ghost" icon="bi-x-lg" label="Unlink" disabled={busy} onClick={() => void run(() => change(link, 'unlink'))} />
       </ButtonGroup>}
       </div>
-      {pending ? null : merged || lastKnown ? <PRStatusBadge status={link.pr.status} unverified={lastKnown ? 'status' : undefined} showLabel /> : <LinkedPRStatus link={link} busy={busy} onMerge={() => void run(async () => {
+      {pending ? null : merged || lastKnown ? <PRStatusBadge status={link.pr.status} verification={lastKnown ? 'status-unverified' : 'verified'} showLabel /> : <LinkedPRStatus link={link} busy={busy} onMerge={() => void run(async () => {
         if (!await confirm({ title: `Merge PR #${link.number}?`, description: `Merge "${link.pr.title}" using the forge's default merge method. Current checks will be verified again before merging.`, confirmLabel: 'Merge PR' })) return;
         const merged = await prWorkflowApi.change(sessionId, platform, { action: 'merge', number: link.number, host: link.remote.host, repo: link.remote.repo, headSha: link.pr.headSha });
         if (merged) beginLinkedPRRead(client)([merged]);

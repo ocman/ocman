@@ -86,14 +86,14 @@ function PreviewPRRow({ link, current, pending }: { link: PRLink; current: boole
   const merged = link.pr.status === 'merged';
   const checkResult = useLinkedPRChecks(link, !merged && current && visible);
   const checks = merged ? undefined : checkResult;
-  const unverified = !current ? 'status' : checks?.error || checks?.rateLimited ? 'checks' : undefined;
+  const verification = !current ? 'status-unverified' : checks?.error || checks?.rateLimited ? 'checks-unverified' : 'verified';
   return <li ref={ref} aria-busy={pending || undefined}>
     <PreviewPRTitle {...link} />
     {pending && <Skeleton className="session-preview-pr-skeleton" />}
     {!pending && <span className="session-preview-pr-status">
-      <PRStatusBadge status={link.pr.status} ci={!unverified && checks?.loaded ? checks.state : undefined}
-        checks={unverified ? undefined : checks?.checks} mergeable={current ? link.pr.mergeable : undefined}
-        unverified={unverified} showLabel />
+      <PRStatusBadge status={link.pr.status} ci={verification === 'verified' && checks?.loaded ? checks.state : undefined}
+        checks={verification === 'verified' ? checks?.checks : undefined} mergeable={current ? link.pr.mergeable : undefined}
+        verification={verification} showLabel />
     </span>}
   </li>;
 }

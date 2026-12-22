@@ -1,6 +1,9 @@
 .badge, .inline {
   color: var(--text-dim);
   line-height: 1;
+}
+
+:is(.badge, .inline)[data-reserve-marker] {
   position: relative;
   padding-inline-end: 0.65em;
 }

@@ -147,6 +147,7 @@ test('PR cards bundle checks and approval with one status lookup', async ({ mock
   const link = page.getByRole('link', { name: /Launch planning details/ });
   const badge = link.getByRole('img', { name: 'PR status: Open, Not mergeable, Approved', exact: true });
   await expect(badge).toBeVisible();
+  await expect(badge).toHaveCSS('padding-inline-end', '0px');
   const decorations = await badge.evaluate((element) => {
     const glyph = element.firstElementChild!;
     const slash = getComputedStyle(glyph, '::before');

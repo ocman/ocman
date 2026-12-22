@@ -9,7 +9,7 @@ const STATUS = {
   closed: { label: 'Closed', icon: 'bi-x-circle' },
 } as const;
 
-const UNVERIFIED_LABEL = { status: 'Last known', checks: 'Checks unverified' } as const;
+const VERIFICATION_LABEL = { verified: undefined, 'status-unverified': 'Last known', 'checks-unverified': 'Checks unverified' } as const;
 
 function badgeChecks(active: boolean, showLabel: boolean, ci?: CIState, checks?: readonly Check[]) {
   // The forge rolls up to failure as soon as any check fails, even while others run.
@@ -21,14 +21,15 @@ function badgeChecks(active: boolean, showLabel: boolean, ci?: CIState, checks?:
   return { alert, ciLabel };
 }
 
-export function PRStatusBadge({ status, ci, checks, checkError, mergeable, approved, unverified, showLabel = false, showCheckLabel = false, inline = false }: {
+export function PRStatusBadge({ status, ci, checks, checkError, mergeable, approved, verification, showLabel = false, showCheckLabel = false, inline = false }: {
   status: PR['status'];
   ci?: CIState;
   checks?: readonly Check[];
   checkError?: boolean;
   mergeable?: boolean | null;
   approved?: boolean | null;
-  unverified?: 'status' | 'checks';
+  // Omit when the badge never displays a verification marker.
+  verification?: keyof typeof VERIFICATION_LABEL;
   showLabel?: boolean;
   showCheckLabel?: boolean;
   inline?: boolean;
@@ -40,10 +41,10 @@ export function PRStatusBadge({ status, ci, checks, checkError, mergeable, appro
   const visibleChecks = showCheckLabel ? [ciLabel, checkNotice].filter(Boolean).join(' · ') : checkNotice;
   const { label, icon } = STATUS[status];
   const glyph = status !== 'open' ? icon : alert === 'pending' ? 'bi-circle-half' : alert === 'failure' ? 'bi-x-circle' : icon;
-  const flag = unverified && UNVERIFIED_LABEL[unverified];
+  const flag = verification && VERIFICATION_LABEL[verification];
   const description = `PR status: ${[label, flag, ciLabel, checkNotice, blocked && 'Not mergeable', approved === true && 'Approved'].filter(Boolean).join(', ')}`;
   return <span className={inline ? styles.inline : styles.badge} role="img" title={description} aria-label={description}
-    data-pr-tone={alert ?? status}>
+    data-pr-tone={alert ?? status} data-reserve-marker={verification !== undefined || undefined}>
     <span className={styles.glyph} data-slashed={blocked || undefined} aria-hidden="true">
       <i className={`bi ${glyph}`} />
       {approved === true && <svg className={styles.approval} viewBox="0 0 12 12" aria-hidden="true">

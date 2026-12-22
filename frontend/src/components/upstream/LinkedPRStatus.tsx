@@ -9,7 +9,7 @@ export function LinkedPRStatus({ link, busy = false, onMerge, children }: { link
   const checks = useLinkedPRChecks(link);
   const ci = checks.loaded ? checks.state : undefined;
   return <><div className="oc-session-pr-statuses" aria-label={`PR #${link.number} status`}>
-    <PRStatusBadge status={link.pr.status} ci={ci} checks={checks.checks} checkError={checks.error} mergeable={link.pr.mergeable} showLabel showCheckLabel />
+    <PRStatusBadge status={link.pr.status} ci={ci} checks={checks.checks} checkError={checks.error} mergeable={link.pr.mergeable} verification="verified" showLabel showCheckLabel />
     {checks.loading && !checks.loaded && !checks.error && <span>Loading checks…</span>}
     <span className={`oc-session-pr-watch${link.watching ? ' watching' : ''}`}>{link.watching ? 'Watching' : 'Not watching'}</span>
   </div>
