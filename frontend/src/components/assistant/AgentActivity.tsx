@@ -91,14 +91,16 @@ function ActivityDetails({ startedAt, live, duration, children }: {
     return () => clearInterval(timer);
   }, [live]);
   const label = `${live ? 'Working…' : 'Worked for'} ${formatDuration(live ? now - startedAt : duration ?? 0)}`;
-  if (!children) return <div className="oc-tool-compact-line oc-agent-activity-label">{label}</div>;
-  return <details className="oc-agent-activity" open={open || (printing && !printCollapse)}
+  const expanded = open || (printing && !printCollapse);
+  return <details className="oc-agent-activity" open={expanded}
     onToggle={(event) => { if (!printing) setOpen(event.currentTarget.open); }}>
     <summary className="oc-tool-compact-line oc-agent-activity-label">
-      <i className={`bi bi-chevron-${open ? 'down' : 'right'} oc-read-arrow`} aria-hidden="true" />
+      <i className={`bi bi-chevron-${expanded ? 'down' : 'right'} oc-read-arrow`} aria-hidden="true" />
       <span>{label}</span>
     </summary>
-    <div className="oc-agent-activity-children">{children}</div>
+    <div className="oc-agent-activity-children">
+      {children ?? <div className="oc-tool-compact-line oc-agent-activity-label">Waiting for output…</div>}
+    </div>
   </details>;
 }
 

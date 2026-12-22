@@ -85,7 +85,7 @@ function PendingConversation({ messages, parts, status }: { messages: Message[];
   </>;
 }
 
-it('ticks before work arrives and keeps an expanded work row open through completion', () => {
+it('opens before work arrives and stays open as output arrives and completes', () => {
   vi.useFakeTimers();
   vi.setSystemTime(1000);
   useUiStore.setState({ collapseAgentActivity: true });
@@ -93,19 +93,23 @@ it('ticks before work arrives and keeps an expanded work row open through comple
   screen.getByTestId('conversation-viewport').scrollTo = vi.fn();
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   const timer = screen.getByText('Working… < 1s');
-  expect(timer.closest('details')).toBeNull();
+  expect(timer.closest('details')).not.toBeNull();
+  expect(timer.closest('summary')?.querySelector('.bi-chevron-right')).toBeVisible();
+  expect(screen.queryByText('Waiting for output…')).not.toBeVisible();
+  fireEvent.click(timer);
+  expect(screen.getByText('Waiting for output…')).toBeVisible();
   act(() => vi.advanceTimersByTime(2000));
   expect(timer).toHaveTextContent('Working… 2s');
   rerender(<PendingConversation messages={[user]} parts={[prompt]} status="busy" />);
   expect(screen.getByText('Working… 2s')).toBe(timer);
   rerender(<PendingConversation messages={[user, step]} parts={[prompt, part('step', 'progress', { type: 'text', synthetic: true, text: 'Checking files' })]} status="busy" />);
-  const row = screen.getByText('Working… 2s');
-  fireEvent.click(row);
-  expect(screen.getByText('Checking files').closest('details')).toHaveAttribute('open');
+  expect(screen.getByText('Checking files')).toBeVisible();
+  expect(screen.queryByText('Waiting for output…')).not.toBeInTheDocument();
   expect(screen.getAllByText(/Working…/)).toHaveLength(1);
   rerender(<PendingConversation messages={[user, step, reply]} parts={[prompt, part('step', 'progress', { type: 'text', synthetic: true, text: 'Checking files' })]} status="done" />);
   act(() => vi.advanceTimersByTime(10000));
-  expect(row).toHaveTextContent('Worked for 4s');
+  expect(timer).toHaveTextContent('Worked for 4s');
+  expect(screen.getByText('Checking files')).toBeVisible();
 });
 
 it.each([false, true])('collapses only the compaction summary with agent activity collapse %s', (collapse) => {
