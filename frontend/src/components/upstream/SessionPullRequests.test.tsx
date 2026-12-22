@@ -22,14 +22,24 @@ beforeEach(() => { vi.resetAllMocks(); vi.mocked(prWorkflowApi.links).mockResolv
 describe('SessionPullRequests', () => {
   beforeEach(() => { vi.mocked(usePRChecks).mockReturnValue({ state: 'unknown', checks: [], loaded: true, loading: false, error: false }); });
   it('shows the GitHub logo and repository path with a tooltip over the whole label', async () => {
+    const user = userEvent.setup();
     const merged = { ...link, pr: { ...link.pr, status: 'merged' as const } };
     vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [merged] });
     vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [merged] });
     mount();
     const group = await screen.findByRole('region', { name: 'Merged PRs' });
-    const label = within(group).getByTitle('github.com/team/repo');
+    const label = within(group).getByText('team/repo');
     expect(within(label).getByRole('img', { name: 'github.com' })).toHaveClass('bi-github');
     expect(label.textContent?.trim()).toBe('team/repo');
+    await user.tab();
+    expect(within(group).getByRole('link')).toHaveFocus();
+    await user.tab();
+    expect(label).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('github.com/team/repo');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    await user.hover(label);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('github.com/team/repo');
   });
   it('shows the full remote when a forge logo is unavailable', async () => {
     const forgejo = { ...link, remote: { ...upstream, host: 'git.example.com', type: 'forgejo' as const } };

@@ -8,6 +8,7 @@ import { ModalFooter } from '../ModalFooter';
 import { CopyButton } from '../CopyButton';
 import { IconButton } from '../IconButton';
 import { PRStatusBadge } from '../PRStatusBadge';
+import { Tooltip } from '../Tooltip';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../DropdownMenu';
 import { prSnapshotMessage, prWorkflowApi, type PRLink, type PRSidebarResponse } from '../../lib/prWorkflowApi';
 import { useConfirm } from '../../lib/useConfirm';
@@ -176,9 +177,9 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
     return <article className={`oc-session-pr${merged ? ' oc-session-pr-compact' : ''}`} key={linkKey(link)}>
       <a href={link.pr.url} target="_blank" rel="noreferrer noopener">#{link.number} {link.pr.title}</a>
       <div className="oc-session-pr-repo">
-      <p className="oc-session-pr-meta" title={remoteLabel}>
-        {type === 'github' ? <><i className="bi bi-github" role="img" aria-label={host} /> {repo}</> : remoteLabel}
-      </p>
+      {type === 'github' ? <Tooltip content={remoteLabel}>
+        <p className="oc-session-pr-meta" tabIndex={0}><i className="bi bi-github" role="img" aria-label={host} /> {repo}</p>
+      </Tooltip> : <p className="oc-session-pr-meta" title={remoteLabel}>{remoteLabel}</p>}
       {!snapshotStatus && <ButtonGroup label={`PR #${link.number} actions`}>
         {(!merged || link.watching) && <IconButton variant="ghost" icon={link.watching ? 'bi-sign-stop' : 'bi-eye'} label={link.watching ? 'Stop watching' : 'Watch PR'} disabled={busy || (!link.watching && link.pr.status !== 'open' && link.pr.status !== 'draft')} onClick={() => void run(async () => {
           if (!link.watching && !await confirm({ title: 'Watch this PR?', description: 'Ocman will queue agent follow-ups when checks, review comments or conflicts change, even with the browser closed. This can use model credits. Existing comments are not replayed. Merging stays manual.', confirmLabel: 'Start watching' })) return;
