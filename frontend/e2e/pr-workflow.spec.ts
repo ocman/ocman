@@ -1,5 +1,37 @@
 import { test, expect, MOCK_SESSION } from './fixtures';
 
+test('long linked PR remotes wrap inside a narrow viewport', async ({ mockedPage: page }) => {
+  const width = 320;
+  const host = 'github.com';
+  const repo = `example/${'long-repository-name-'.repeat(7)}demo`;
+  const remote = { remote: 'origin', host, type: 'github', repo };
+  const fullRemote = `${host}/${repo}`;
+  const pr = { number: 42, title: 'Update infrastructure', status: 'merged', host, repo, url: `https://${fullRemote}/pull/42` };
+  await page.setViewportSize({ width, height: 800 });
+  await page.route('/api/project/upstreams*', route => route.fulfill({ json: { upstreams: [remote] } }));
+  await page.route(`/api/session/${MOCK_SESSION.id}/pull-requests?*`, route => route.fulfill({ json: {
+    pullRequests: [{ platform: 'opencode', sessionId: MOCK_SESSION.id, remoteId: 'local', directory: MOCK_SESSION.directory, remote, number: pr.number, watching: false, pr }],
+  } }));
+  await page.addInitScript(() => {
+    localStorage.setItem('ocman:ui', JSON.stringify({ version: 7, state: { changesSidebarOpenTabs: ['upstream'] } }));
+  });
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+  await page.getByRole('button', { name: 'Open session details' }).click();
+  const upstreamTab = page.getByRole('tab', { name: 'PRs & Issues', exact: true });
+  if (await upstreamTab.isVisible() && await upstreamTab.getAttribute('aria-selected') !== 'true') await upstreamTab.click();
+  const merged = page.getByRole('region', { name: 'Merged PRs' });
+  await merged.getByText(repo, { exact: true }).focus();
+
+  const tooltip = page.getByTestId('linked-pr-remote-tooltip');
+  await expect(tooltip).toBeVisible();
+  await expect.poll(() => tooltip.evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    const text = document.createRange();
+    text.selectNode(element.firstChild!);
+    return { address: text.toString(), fitsViewport: bounds.left >= 0 && bounds.right <= window.innerWidth, wraps: text.getClientRects().length > 1 };
+  })).toEqual({ address: fullRemote, fitsViewport: true, wraps: true });
+});
+
 test('source-control setup explains hub credentials and verifies tokens', async ({ mockedPage: page }, info) => {
   await page.setViewportSize({ width: 1440, height: 1100 });
   let saved = false;
