@@ -133,7 +133,7 @@ func (m *Module) refreshRemoteMetadata(ctx context.Context, links []Link, freshM
 			continue
 		}
 		if f, ok := m.d.ResolveForge(l.Remote); ok {
-			if pr, err := f.LookupPR(ctx, l.Remote.Repo, l.Number); err == nil {
+			if pr, err := m.lookupPRMetadata(ctx, f, *l, true); err == nil {
 				l.applyMetadata(pr)
 				l.MetadataUnavailable = false
 				continue

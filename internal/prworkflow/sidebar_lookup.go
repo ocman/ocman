@@ -2,7 +2,6 @@ package prworkflow
 
 import (
 	"context"
-	"fmt"
 	"net/url"
 	"sync"
 	"time"
@@ -11,30 +10,19 @@ import (
 	"github.com/ocman/ocman/internal/module"
 )
 
-const (
-	// sidebarMetadataTTL is how long a sidebar read is served without asking the forge.
-	sidebarMetadataTTL = time.Minute
-	// sidebarLookupTimeout bounds the background lookup itself.
-	sidebarLookupTimeout = 30 * time.Second
-)
+// sidebarLookupTimeout bounds the background lookup itself.
+const sidebarLookupTimeout = 30 * time.Second
 
 // sidebarMetadataWait bounds how long one sidebar request waits for the
 // forge. Past it the request answers with last-known data flagged stale and
 // the lookup finishes in the background. A var for tests.
 var sidebarMetadataWait = 5 * time.Second
 
-// sidebarLookups shares one forge lookup per PR across sidebar requests and
-// remembers the last result, so hovering never fans out into forge calls.
+// sidebarLookups shares one in-flight lookup per PR across sidebar requests.
 type sidebarLookups struct {
 	workers module.Workers
 	mu      sync.Mutex
-	entries map[string]sidebarEntry
 	calls   map[string]*sidebarCall
-}
-
-type sidebarEntry struct {
-	pr forge.PR
-	at time.Time
 }
 
 type sidebarCall struct {
@@ -47,28 +35,19 @@ type sidebarCall struct {
 }
 
 func newSidebarLookups() *sidebarLookups {
-	return &sidebarLookups{entries: map[string]sidebarEntry{}, calls: map[string]*sidebarCall{}}
-}
-
-func sidebarKey(l Link) string {
-	return fmt.Sprintf("%s\x00%s\x00%d", l.Remote.Host, l.Remote.Repo, l.Number)
+	return &sidebarLookups{calls: map[string]*sidebarCall{}}
 }
 
 // lookup returns the PR for l. stale reports that pr is last-known data and
 // that a background refresh will publish the result through updated.
-func (s *sidebarLookups) lookup(ctx context.Context, wait <-chan struct{}, f forge.Forge, l Link, now time.Time, force bool, prep func(context.Context) context.Context, updated func([]Link)) (pr forge.PR, stale bool, err error) {
-	key := sidebarKey(l)
+func (s *sidebarLookups) lookup(ctx context.Context, wait <-chan struct{}, l Link, fallback forge.PR, lookup func(context.Context) (forge.PR, error), updated func([]Link)) (pr forge.PR, stale bool, err error) {
+	key := prStatusURL(l)
 	s.mu.Lock()
-	entry, cached := s.entries[key]
-	if cached && !force && now.Sub(entry.at) < sidebarMetadataTTL {
-		s.mu.Unlock()
-		return entry.pr, false, nil
-	}
 	call := s.calls[key]
 	if call == nil {
 		call = &sidebarCall{done: make(chan struct{})}
 		s.calls[key] = call
-		if !s.workers.Go(func(life context.Context) { s.run(prep(life), key, call, f, l, now, updated) }) {
+		if !s.workers.Go(func(life context.Context) { s.run(life, key, call, lookup, updated) }) {
 			delete(s.calls, key)
 			s.mu.Unlock()
 			return forge.PR{}, false, context.Canceled
@@ -88,21 +67,15 @@ func (s *sidebarLookups) lookup(ctx context.Context, wait <-chan struct{}, f for
 		return call.pr, false, call.err
 	}
 	call.late = append(call.late, l)
-	if cached {
-		return entry.pr, true, nil
-	}
-	return l.PR, true, nil
+	return fallback, true, nil
 }
 
-func (s *sidebarLookups) run(ctx context.Context, key string, call *sidebarCall, f forge.Forge, l Link, at time.Time, updated func([]Link)) {
+func (s *sidebarLookups) run(ctx context.Context, key string, call *sidebarCall, lookup func(context.Context) (forge.PR, error), updated func([]Link)) {
 	ctx, cancel := context.WithTimeout(ctx, sidebarLookupTimeout)
 	defer cancel()
-	pr, err := f.LookupPR(ctx, l.Remote.Repo, l.Number)
+	pr, err := lookup(ctx)
 	s.mu.Lock()
 	call.pr, call.err, call.finished = pr, err, true
-	if err == nil {
-		s.entries[key] = sidebarEntry{pr: pr, at: at}
-	}
 	delete(s.calls, key)
 	late := call.late
 	s.mu.Unlock()
@@ -125,14 +98,12 @@ func (m *Module) sidebarMetadata(ctx context.Context, q url.Values, links []Link
 	timer := time.AfterFunc(sidebarMetadataWait, func() { close(waited) })
 	defer timer.Stop()
 	force := q.Get("revalidate") == "true"
-	prep := func(c context.Context) context.Context { return prMetadataContext(c, q, false) }
-	now := time.Now()
-	if m.d.Now != nil {
-		now = m.d.Now()
-	}
 	var wg sync.WaitGroup
 	for i := range links {
 		l := &links[i]
+		if l.PR.Status == "merged" {
+			continue
+		}
 		f, ok := m.d.ResolveForge(l.Remote)
 		if !ok || l.Number <= 0 || !forge.ValidRepo(l.Remote.Repo) {
 			l.markMetadataUnavailable()
@@ -141,7 +112,19 @@ func (m *Module) sidebarMetadata(ctx context.Context, q url.Values, links []Link
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			pr, stale, err := m.sidebar.lookup(ctx, waited, f, *l, now, force, prep, m.d.MetadataUpdated)
+			fallback := l.PR
+			if entry, ok := m.cachedPRStatus(ctx, *l); ok {
+				if entry.fresh(m.now(), force) {
+					l.applyMetadata(entry.pr)
+					l.Stale, l.MetadataUnavailable = false, false
+					return
+				}
+				fallback = entry.pr
+			}
+			link := *l // the worker may outlive this request and its mutable row
+			pr, stale, err := m.sidebar.lookup(ctx, waited, link, fallback, func(c context.Context) (forge.PR, error) {
+				return m.lookupPRMetadata(prMetadataContext(c, q, false), f, link, force)
+			}, m.d.MetadataUpdated)
 			if err != nil {
 				l.markMetadataUnavailable()
 				return

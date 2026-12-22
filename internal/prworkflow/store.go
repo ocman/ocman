@@ -13,7 +13,7 @@ import (
 	"github.com/ocman/ocman/internal/state"
 )
 
-var Schema = state.ModuleSchema{Module: "pr-workflow", Tables: []string{"session_pull_request", "pr_workflow_import", "pr_conversation_route"}, Migrations: []func(*sql.Tx) error{func(tx *sql.Tx) error {
+var Schema = state.ModuleSchema{Module: "pr-workflow", Tables: []string{"session_pull_request", "pr_workflow_import", "pr_conversation_route", "pr_status_cache"}, Migrations: []func(*sql.Tx) error{func(tx *sql.Tx) error {
 	_, err := tx.Exec(`CREATE TABLE session_pull_request (platform TEXT NOT NULL, session_id TEXT NOT NULL, host TEXT NOT NULL, repo TEXT NOT NULL, number INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(platform,session_id,host,repo,number))`)
 	return err
 }, func(tx *sql.Tx) error {
@@ -22,7 +22,7 @@ var Schema = state.ModuleSchema{Module: "pr-workflow", Tables: []string{"session
 }, rekeyByConversation, func(tx *sql.Tx) error {
 	_, err := tx.Exec(`CREATE TABLE pr_conversation_route (session_id TEXT PRIMARY KEY NOT NULL, platform TEXT NOT NULL, execution TEXT NOT NULL)`)
 	return err
-}}}
+}, createPRStatusCache}}
 
 // rekeyByConversation keys a link by its conversation's Ocman ID alone. The
 // platform an execution runs on is not part of the relation, so a platform
@@ -112,6 +112,9 @@ func (m *Module) saveMergedLinks(ctx context.Context, link Link, pr forge.PR) er
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if _, err := savePRStatus(ctx, tx, link, pr, m.now()); err != nil {
+		return err
+	}
 	// Legacy hub rows for remote sessions must reach their owners unchanged.
 	// GitHub's ASCII owner and repository names are case-insensitive, but the
 	// stored spelling remains part of each session's link key.

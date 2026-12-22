@@ -38,15 +38,18 @@ Merged PRs stay visible as compact cards below the other linked PRs. Use **PRs**
 and **Issues** to browse the upstream repository separately.
 
 Hover or focus a session row in the sidebar to preview its linked PRs. The
-preview lists every link immediately and refreshes their status from the forge. The
+preview lists every link immediately and refreshes their status as needed. The
 list puts open PRs first and merged PRs last, scrolls past ten rows, and only rows
 in view poll CI checks.
 The preview and linked PR panel share status for the same PR on the same host
 and machine. A confirmed merge also updates matching links across machines in
 the open dashboard. Until the first live response, a row shows a loading placeholder
 instead of a possibly stale status; a confirmed merge shows right away.
-If the check fails, the preview marks saved statuses as last known. Select a PR title to
-open it on the forge in a new tab.
+If the check fails, the preview marks saved statuses as last known. Ocman caches
+linked PR status in SQLite by PR URL. It records when it first sees a status or
+sees it change, and schedules another check for open, draft, or closed PRs. A
+confirmed merge has no next check and stays trusted across restarts. Select a
+PR title to open it on the forge in a new tab.
 
 Use the session icon just left of the PR timestamp, beside the forge link, to
 open a linked session, including sessions in sibling worktrees on that machine.

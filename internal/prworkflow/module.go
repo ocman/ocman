@@ -154,7 +154,7 @@ func (m *Module) listLinks(w http.ResponseWriter, r *http.Request, ownerRPC bool
 	for i := range links {
 		if f, ok := m.d.ResolveForge(links[i].Remote); ok {
 			ctx, cancel := context.WithTimeout(metadataCtx, 10*time.Second)
-			pr, err := f.LookupPR(ctx, links[i].Remote.Repo, links[i].Number)
+			pr, err := m.lookupPRMetadata(ctx, f, links[i], true)
 			cancel()
 			if err == nil {
 				links[i].applyMetadata(pr)

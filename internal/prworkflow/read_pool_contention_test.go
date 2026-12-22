@@ -34,6 +34,9 @@ func TestListPullRequests_UsesReadPoolUnderWriterContention(t *testing.T) {
 	w := httptest.NewRecorder()
 	moduletest.Mount(x.m).ServeHTTP(w, req)
 
+	if reqCtx.Err() != nil {
+		t.Fatal("listing waited for the SQLite writer until the request expired")
+	}
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
 	}

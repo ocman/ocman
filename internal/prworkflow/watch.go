@@ -47,7 +47,7 @@ func (m *Module) readSnapshotWithPR(ctx context.Context, l Link, selective bool,
 		pr = *known
 	} else {
 		var err error
-		pr, err = f.LookupPR(ctx, l.Remote.Repo, l.Number)
+		pr, err = m.lookupPRMetadata(ctx, f, l, true)
 		if err != nil {
 			return nil, pr, err
 		}

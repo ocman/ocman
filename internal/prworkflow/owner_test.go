@@ -248,7 +248,7 @@ func TestRemoteLinkedPRRejectsRateLimitedStaleHubMetadata(t *testing.T) {
 	hub, owner, _ := bridgeFixtures(t)
 	hub.link(t)
 	saved := ownerLink(t, owner)
-	saved.PR.Status, saved.PR.Title = "merged", "Newer saved metadata"
+	saved.PR.Status, saved.PR.Title = "closed", "Newer saved metadata"
 	if err := owner.m.put(t.Context(), saved); err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestRemoteLinkedPRRejectsRateLimitedStaleHubMetadata(t *testing.T) {
 	hub.m.d.ResolveForge = func(forge.Remote) (forge.Forge, bool) { return client, true }
 	for _, query := range []string{"?refresh=1", ""} {
 		w := hub.request(t, "pull-requests"+query, "", http.StatusOK)
-		if !strings.Contains(w.Body.String(), `"status":"merged"`) || !strings.Contains(w.Body.String(), `"metadataUnavailable":true`) {
+		if !strings.Contains(w.Body.String(), `"status":"closed"`) || !strings.Contains(w.Body.String(), saved.PR.Title) || !strings.Contains(w.Body.String(), `"metadataUnavailable":true`) {
 			t.Fatalf("%q: stale hub cache replaced newer saved metadata: %s", query, w.Body)
 		}
 	}
