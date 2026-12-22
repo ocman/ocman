@@ -171,10 +171,14 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
   const renderLink = (entry: NonNullable<typeof links>[number]) => {
     const { link, pending, lastKnown } = entry;
     const merged = isMerged(entry);
+    const { host, repo, type } = link.remote;
+    const remoteLabel = `${host}/${repo}`;
     return <article className={`oc-session-pr${merged ? ' oc-session-pr-compact' : ''}`} key={linkKey(link)}>
       <a href={link.pr.url} target="_blank" rel="noreferrer noopener">#{link.number} {link.pr.title}</a>
       <div className="oc-session-pr-repo">
-      <p className="oc-session-pr-meta">{link.remote.host}/{link.remote.repo}</p>
+      <p className="oc-session-pr-meta" title={remoteLabel}>
+        {type === 'github' ? <><i className="bi bi-github" role="img" aria-label={host} /> {repo}</> : remoteLabel}
+      </p>
       {!snapshotStatus && <ButtonGroup label={`PR #${link.number} actions`}>
         {(!merged || link.watching) && <IconButton variant="ghost" icon={link.watching ? 'bi-sign-stop' : 'bi-eye'} label={link.watching ? 'Stop watching' : 'Watch PR'} disabled={busy || (!link.watching && link.pr.status !== 'open' && link.pr.status !== 'draft')} onClick={() => void run(async () => {
           if (!link.watching && !await confirm({ title: 'Watch this PR?', description: 'Ocman will queue agent follow-ups when checks, review comments or conflicts change, even with the browser closed. This can use model credits. Existing comments are not replayed. Merging stays manual.', confirmLabel: 'Start watching' })) return;

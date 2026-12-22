@@ -21,6 +21,25 @@ beforeEach(() => { vi.resetAllMocks(); vi.mocked(prWorkflowApi.links).mockResolv
 
 describe('SessionPullRequests', () => {
   beforeEach(() => { vi.mocked(usePRChecks).mockReturnValue({ state: 'unknown', checks: [], loaded: true, loading: false, error: false }); });
+  it('shows the GitHub logo and repository path with a tooltip over the whole label', async () => {
+    const merged = { ...link, pr: { ...link.pr, status: 'merged' as const } };
+    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [merged] });
+    vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [merged] });
+    mount();
+    const group = await screen.findByRole('region', { name: 'Merged PRs' });
+    const label = within(group).getByTitle('github.com/team/repo');
+    expect(within(label).getByRole('img', { name: 'github.com' })).toHaveClass('bi-github');
+    expect(label.textContent?.trim()).toBe('team/repo');
+  });
+  it('shows the full remote when a forge logo is unavailable', async () => {
+    const forgejo = { ...link, remote: { ...upstream, host: 'git.example.com', type: 'forgejo' as const } };
+    vi.mocked(prWorkflowApi.links).mockResolvedValue({ pullRequests: [forgejo] });
+    vi.mocked(prWorkflowApi.metadata).mockResolvedValue({ pullRequests: [forgejo] });
+    mount();
+    const label = await screen.findByText('git.example.com/team/repo');
+    expect(label).toHaveAttribute('title', 'git.example.com/team/repo');
+    expect(within(label).queryByRole('img')).not.toBeInTheDocument();
+  });
   it('distinguishes an unsynced snapshot from an empty list and recovers on invalidation', async () => {
     vi.mocked(prWorkflowApi.links).mockResolvedValueOnce({ pullRequests: [], snapshotStatus: 'pending' });
     mount();
@@ -249,7 +268,7 @@ describe('SessionPullRequests', () => {
     expect(stop.querySelector('i')).toHaveClass('bi-sign-stop');
     expect(stop).toHaveTextContent('');
     expect(screen.getByRole('button', { name: 'Unlink' }).querySelector('i')).toHaveClass('bi-x-lg');
-    expect(stop.closest('.oc-session-pr-repo')).toHaveTextContent('github.com/team/repo');
+    expect(stop.closest('.oc-session-pr-repo')).toHaveTextContent('team/repo');
     fireEvent.click(stop); await waitFor(() => expect(prWorkflowApi.change).toHaveBeenCalledWith('s1', 'r-box:opencode', expect.objectContaining({ action: 'unwatch' })));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Unlink' })).toBeEnabled()); fireEvent.click(screen.getByRole('button', { name: 'Unlink' })); await waitFor(() => expect(prWorkflowApi.change).toHaveBeenCalledWith('s1', 'r-box:opencode', expect.objectContaining({ action: 'unlink' }))); expect(screen.getByText('Retrying with backoff.')).toBeInTheDocument();
   });
