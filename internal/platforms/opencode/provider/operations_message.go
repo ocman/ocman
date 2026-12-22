@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -19,7 +20,10 @@ func (a *Adapter) SendMessage(ctx context.Context, req platforms.SendMessageRequ
 	sendMu := &a.sendLock[lockIndex]
 	sendMu.Lock()
 	defer sendMu.Unlock()
-	port, _, err := a.resolvePort(req.SessionID)
+	if req.FirstPrompt {
+		return a.sendFirstPrompt(ctx, req)
+	}
+	port, _, err := a.resolvePortCtx(ctx, req.SessionID)
 	if err != nil {
 		return err
 	}
@@ -42,6 +46,34 @@ func (a *Adapter) SendMessage(ctx context.Context, req platforms.SendMessageRequ
 		}
 	}
 	return err
+}
+
+// A newly created session or its listener may take a moment to become visible.
+// Retry only discovery or a failed dial, before the prompt could be accepted.
+func (a *Adapter) sendFirstPrompt(ctx context.Context, req platforms.SendMessageRequest) error {
+	delays := [...]time.Duration{250 * time.Millisecond, 500 * time.Millisecond, time.Second}
+	for attempt := 0; ; attempt++ {
+		port, _, err := a.resolvePortCtx(ctx, req.SessionID)
+		if err == nil {
+			err = a.sendMessageOnPort(ctx, port, req)
+			var networkErr *net.OpError
+			if !errors.As(err, &networkErr) || networkErr.Op != "dial" {
+				return err
+			}
+			a.rt.forgetSessionPort(req.SessionID, port)
+		} else if !errors.Is(err, platforms.ErrPlatformUnreachable) && !errors.Is(err, platforms.ErrNotFound) {
+			return err
+		}
+		if attempt == len(delays) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(delays[attempt]):
+		}
+		a.rt.InvalidateOpenCodePortCache()
+	}
 }
 
 func (h *httpState) sendMessageOnPort(ctx context.Context, port string, req platforms.SendMessageRequest) error {

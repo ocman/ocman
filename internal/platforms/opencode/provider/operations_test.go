@@ -738,3 +738,63 @@ func TestRespondPrompt_UpstreamNotFoundDropsRegistryEntry(t *testing.T) {
 		t.Fatalf("question still listed after upstream 404: %v", got)
 	}
 }
+
+func TestFirstPromptWaitsForSessionEndpoint(t *testing.T) {
+	for _, initial := range []string{"undiscovered", "stale"} {
+		t.Run(initial, func(t *testing.T) {
+			testDelayedFirstPrompt(t, initial == "stale")
+		})
+	}
+}
+
+func testDelayedFirstPrompt(t *testing.T, stale bool) {
+	const sid, dir = "late-session", "/tmp/late-session"
+	var probes, posts atomic.Int32
+	port := fakePort(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/session/" + sid:
+			if probes.Add(1) <= 2 {
+				http.NotFound(w, r)
+				return
+			}
+			fmt.Fprintf(w, `{"id":%q}`, sid)
+		case "/session/" + sid + "/prompt_async":
+			posts.Add(1)
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	withTestPort(t, dir, port)
+	a := New(newTestDBWithSession(t, sid, dir), nil, nil, ocapi.Auth{})
+	if stale {
+		server := httptest.NewServer(http.NotFoundHandler())
+		port := strings.TrimPrefix(server.URL, "http://127.0.0.1:")
+		server.Close()
+		a.rt.rememberSessionPort(sid, port)
+	}
+	if err := a.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: sid, Message: "hello", FirstPrompt: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := posts.Load(); got != 1 {
+		t.Fatalf("prompt deliveries = %d, want 1", got)
+	}
+}
+
+func TestFirstPromptDoesNotReplayUncertainDelivery(t *testing.T) {
+	const sid, dir = "uncertain-session", "/tmp/uncertain-session"
+	var posts atomic.Int32
+	port := fakePort(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			posts.Add(1)
+			panic(http.ErrAbortHandler) // Prompt arrived, but the reply was lost.
+		}
+		fmt.Fprintf(w, `{"id":%q}`, sid)
+	})
+	withTestPort(t, dir, port)
+	a := New(newTestDBWithSession(t, sid, dir), nil, nil, ocapi.Auth{})
+	err := a.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: sid, Message: "hello", FirstPrompt: true})
+	if err == nil || posts.Load() != 1 {
+		t.Fatalf("delivery error = %v, prompt deliveries = %d", err, posts.Load())
+	}
+}
