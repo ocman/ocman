@@ -48,8 +48,10 @@ instead of a possibly stale status; a confirmed merge shows right away.
 If the check fails, the preview marks saved statuses as last known. Ocman caches
 linked PR status in SQLite by PR URL. It records when it first sees a status or
 sees it change, and schedules another check for open, draft, or closed PRs. A
-confirmed merge has no next check and stays trusted across restarts. Select a
-PR title to open it on the forge in a new tab.
+confirmed merge has no next check and stays trusted across restarts. The cache
+omits PR descriptions and is retained independently of session links, so
+unlinking and relinking does not discard a confirmed merge. Select a PR title
+to open it on the forge in a new tab.
 
 Use the session icon just left of the PR timestamp, beside the forge link, to
 open a linked session, including sessions in sibling worktrees on that machine.

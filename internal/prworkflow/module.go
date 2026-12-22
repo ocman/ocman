@@ -152,22 +152,18 @@ func (m *Module) listLinks(w http.ResponseWriter, r *http.Request, ownerRPC bool
 		}
 	}
 	for i := range links {
-		if f, ok := m.d.ResolveForge(links[i].Remote); ok {
-			ctx, cancel := context.WithTimeout(metadataCtx, 10*time.Second)
-			pr, err := m.lookupPRMetadata(ctx, f, links[i], true)
-			cancel()
-			if err == nil {
-				links[i].applyMetadata(pr)
-				if result.FreshMetadata != nil {
-					result.FreshMetadata[i] = true
-				}
-				if refresh && links[i].Watching {
-					m.processLinks(r.Context(), links[i:i+1], true)
-				}
-			} else {
-				links[i].markMetadataUnavailable()
+		ctx, cancel := context.WithTimeout(metadataCtx, 10*time.Second)
+		pr, err := m.lookupPRMetadata(ctx, links[i], true)
+		cancel()
+		if err == nil {
+			links[i].applyMetadata(pr)
+			if result.FreshMetadata != nil {
+				result.FreshMetadata[i] = true
 			}
-		} else if refresh || q.Get("sidebar") == "1" {
+			if refresh && links[i].Watching {
+				m.processLinks(r.Context(), links[i:i+1], true)
+			}
+		} else if !errors.Is(err, errMetadataForgeUnavailable) || refresh || q.Get("sidebar") == "1" {
 			links[i].markMetadataUnavailable()
 		}
 	}

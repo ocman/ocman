@@ -18,7 +18,10 @@ import (
 const (
 	sidebarMetadataTTL   = time.Minute
 	prStatusWriteTimeout = 100 * time.Millisecond
+	prMergeWriteRetry    = 2 * time.Second
 )
+
+var errMetadataForgeUnavailable = errors.New("forge unavailable")
 
 func createPRStatusCache(tx *sql.Tx) error {
 	_, err := tx.Exec(`CREATE TABLE pr_status_cache (
@@ -89,6 +92,9 @@ func savePRStatus(ctx context.Context, db statusExecer, l Link, pr forge.PR, che
 	default:
 		return true, nil
 	}
+	// Linked cards do not render the description. Keep it out of the
+	// URL-keyed cache, which can outlive individual session links.
+	pr.Body = ""
 	metadata, err := json.Marshal(pr)
 	if err != nil {
 		return false, err
@@ -111,13 +117,20 @@ func savePRStatus(ctx context.Context, db statusExecer, l Link, pr forge.PR, che
 
 // lookupPRMetadata is for already-linked PRs. Force bypasses the mutable
 // cache, never a confirmed merge. Mutations still verify against the forge.
-func (m *Module) lookupPRMetadata(ctx context.Context, f forge.Forge, l Link, force bool) (forge.PR, error) {
+func (m *Module) lookupPRMetadata(ctx context.Context, l Link, force bool) (forge.PR, error) {
 	if l.PR.Status == "merged" {
 		return l.PR, nil
 	}
 	checked := m.now()
 	if entry, ok := m.cachedPRStatus(ctx, l); ok && entry.fresh(checked, force) {
 		return entry.pr, nil
+	}
+	if m.d.ResolveForge == nil {
+		return forge.PR{}, errMetadataForgeUnavailable
+	}
+	f, ok := m.d.ResolveForge(l.Remote)
+	if !ok {
+		return forge.PR{}, errMetadataForgeUnavailable
 	}
 	pr, err := f.LookupPR(forgehttp.WithFreshReads(ctx), l.Remote.Repo, l.Number)
 	if err != nil || m.d.DB == nil {
@@ -127,10 +140,24 @@ func (m *Module) lookupPRMetadata(ctx context.Context, f forge.Forge, l Link, fo
 	// operation owns the single SQLite writer. Explicit merges write in their
 	// own transaction instead.
 	writeCtx, cancel := context.WithTimeout(ctx, prStatusWriteTimeout)
-	defer cancel()
 	saved, err := savePRStatus(writeCtx, m.d.DB.SQL(), l, pr, checked)
+	cancel()
+	if pr.Status == "merged" && errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		// Keep the observation while waiting for the writer, instead of
+		// reading the forge again. Sidebar workers can finish after the UI
+		// has returned its last-known status.
+		retryCtx, cancel := context.WithTimeout(ctx, prMergeWriteRetry)
+		saved, err = savePRStatus(retryCtx, m.d.DB.SQL(), l, pr, checked)
+		cancel()
+	}
 	if err != nil {
-		logPRStatusCache(writeCtx, l, "write", err)
+		if pr.Status == "merged" {
+			logPRStatusCache(ctx, l, "save confirmed merge in", err)
+			return forge.PR{}, fmt.Errorf("persist merged PR status: %w", err)
+		}
+		if !errors.Is(err, context.DeadlineExceeded) {
+			logPRStatusCache(ctx, l, "write", err)
+		}
 	} else if !saved {
 		if entry, ok := m.cachedPRStatus(ctx, l); ok && !entry.next.Valid {
 			return entry.pr, nil

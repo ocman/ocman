@@ -1,12 +1,14 @@
 package prworkflow
 
 import (
+	"context"
 	"database/sql"
-	"errors"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ocman/ocman/internal/forge"
 )
 
 func TestLinkedPRStatusCacheTracksChangesAndStopsCheckingMerged(t *testing.T) {
@@ -50,12 +52,12 @@ func TestLinkedPRStatusCacheTracksChangesAndStopsCheckingMerged(t *testing.T) {
 	mergedAt := now
 	before = x.f.reads
 	now = now.Add(24 * time.Hour)
-	x.f.err = errors.New("forge unavailable")
+	x.m.d.ResolveForge = func(forge.Remote) (forge.Forge, bool) { return nil, false }
 	x.m = New(x.m.d)
 	if got := readSidebar(t, x).PullRequests[0]; got.PR.Status != "merged" || got.Stale || got.MetadataUnavailable {
 		t.Fatalf("restart lost confirmed merge: %+v", got)
 	}
-	for _, query := range []string{"?refresh=true", "?sidebar=1&refresh=true", "?sidebar=1&revalidate=true"} {
+	for _, query := range []string{"", "?refresh=true", "?sidebar=1&refresh=true", "?sidebar=1&revalidate=true"} {
 		w := x.request(t, "pull-requests"+query, "", http.StatusOK)
 		if !strings.Contains(w.Body.String(), `"status":"merged"`) || strings.Contains(w.Body.String(), `"metadataUnavailable":true`) {
 			t.Fatalf("refresh lost confirmed merge: %s", w.Body)
@@ -65,4 +67,62 @@ func TestLinkedPRStatusCacheTracksChangesAndStopsCheckingMerged(t *testing.T) {
 		t.Fatalf("confirmed merge was rechecked %d times", x.f.reads-before)
 	}
 	assertRow("merged", mergedAt, nil)
+}
+
+type notifyStatusForge struct {
+	*fakeForge
+	observed chan struct{}
+}
+
+func (f notifyStatusForge) LookupPR(ctx context.Context, repo string, number int) (forge.PR, error) {
+	pr, err := f.fakeForge.LookupPR(ctx, repo, number)
+	f.observed <- struct{}{}
+	return pr, err
+}
+
+func TestLinkedPRMergePersistsWhenWriterIsBusy(t *testing.T) {
+	x := ownerFixture(t)
+	x.link(t)
+	writer, err := x.m.d.DB.SQL().Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	if _, err := writer.ExecContext(t.Context(), "BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	x.f.pr.Status = "merged"
+	before := x.f.reads
+	f := notifyStatusForge{x.f, make(chan struct{}, 2)}
+	x.m.d.ResolveForge = func(forge.Remote) (forge.Forge, bool) { return f, true }
+	released := make(chan error, 1)
+	go func() {
+		select {
+		case <-f.observed:
+			// Hold the writer beyond the opportunistic write deadline.
+			<-time.After(300 * time.Millisecond)
+		case <-t.Context().Done():
+		}
+		_, err := writer.ExecContext(context.Background(), "ROLLBACK")
+		closeErr := writer.Close()
+		if err == nil {
+			err = closeErr
+		}
+		released <- err
+	}()
+	got := readSidebar(t, x).PullRequests[0]
+	if err := <-released; err != nil {
+		t.Fatal(err)
+	}
+	if got.PR.Status != "merged" || got.Stale || got.MetadataUnavailable {
+		t.Fatalf("expected confirmed merge after the writer released: %+v", got)
+	}
+	var status string
+	if err := x.m.d.DB.ReadOnlySQL().QueryRowContext(t.Context(), `SELECT status FROM pr_status_cache WHERE url = ?`, x.f.pr.URL).Scan(&status); err != nil || status != "merged" {
+		t.Fatalf("reported a merge without saving it: status=%q err=%v", status, err)
+	}
+	x.m = New(x.m.d)
+	if got := readSidebar(t, x).PullRequests[0]; got.PR.Status != "merged" || x.f.reads != before+1 {
+		t.Fatalf("restart did not use the committed observation: status=%q forge reads=%d", got.PR.Status, x.f.reads-before)
+	}
 }

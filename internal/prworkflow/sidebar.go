@@ -132,12 +132,10 @@ func (m *Module) refreshRemoteMetadata(ctx context.Context, links []Link, freshM
 			l.markMetadataUnavailable()
 			continue
 		}
-		if f, ok := m.d.ResolveForge(l.Remote); ok {
-			if pr, err := m.lookupPRMetadata(ctx, f, *l, true); err == nil {
-				l.applyMetadata(pr)
-				l.MetadataUnavailable = false
-				continue
-			}
+		if pr, err := m.lookupPRMetadata(ctx, *l, true); err == nil {
+			l.applyMetadata(pr)
+			l.MetadataUnavailable = false
+			continue
 		}
 		l.markMetadataUnavailable()
 	}

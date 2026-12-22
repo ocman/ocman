@@ -104,8 +104,7 @@ func (m *Module) sidebarMetadata(ctx context.Context, q url.Values, links []Link
 		if l.PR.Status == "merged" {
 			continue
 		}
-		f, ok := m.d.ResolveForge(l.Remote)
-		if !ok || l.Number <= 0 || !forge.ValidRepo(l.Remote.Repo) {
+		if l.Number <= 0 || !forge.ValidRepo(l.Remote.Repo) {
 			l.markMetadataUnavailable()
 			continue
 		}
@@ -123,7 +122,7 @@ func (m *Module) sidebarMetadata(ctx context.Context, q url.Values, links []Link
 			}
 			link := *l // the worker may outlive this request and its mutable row
 			pr, stale, err := m.sidebar.lookup(ctx, waited, link, fallback, func(c context.Context) (forge.PR, error) {
-				return m.lookupPRMetadata(prMetadataContext(c, q, false), f, link, force)
+				return m.lookupPRMetadata(prMetadataContext(c, q, false), link, force)
 			}, m.d.MetadataUpdated)
 			if err != nil {
 				l.markMetadataUnavailable()

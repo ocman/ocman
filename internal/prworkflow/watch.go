@@ -38,16 +38,12 @@ func (m *Module) readSnapshot(ctx context.Context, l Link, selective bool) (*Sna
 
 func (m *Module) readSnapshotWithPR(ctx context.Context, l Link, selective bool, known *forge.PR) (*Snapshot, forge.PR, error) {
 	ctx = forgehttp.WithFreshReads(ctx)
-	f, ok := m.d.ResolveForge(l.Remote)
-	if !ok {
-		return nil, forge.PR{}, fmt.Errorf("forge unavailable")
-	}
 	var pr forge.PR
 	if known != nil {
 		pr = *known
 	} else {
 		var err error
-		pr, err = m.lookupPRMetadata(ctx, f, l, true)
+		pr, err = m.lookupPRMetadata(ctx, l, true)
 		if err != nil {
 			return nil, pr, err
 		}
@@ -56,6 +52,10 @@ func (m *Module) readSnapshotWithPR(ctx context.Context, l Link, selective bool,
 	// A terminal PR needs no checks or comment pagination to stop its watch.
 	if pr.Status == "merged" || pr.Status == "closed" {
 		return s, pr, nil
+	}
+	f, ok := m.d.ResolveForge(l.Remote)
+	if !ok {
+		return nil, forge.PR{}, errMetadataForgeUnavailable
 	}
 	if pr.HeadSHA != "" {
 		checks, rl, err := f.Checks(ctx, l.Remote.Repo, pr.HeadSHA)
