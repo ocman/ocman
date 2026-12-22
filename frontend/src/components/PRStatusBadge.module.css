@@ -1,6 +1,8 @@
 .badge, .inline {
   color: var(--text-dim);
   line-height: 1;
+  position: relative;
+  padding-inline-end: 0.65em;
 }
 
 .inline {
@@ -28,11 +30,6 @@
 .badge:has(> .label) .glyph > i::before { display: inline-block; vertical-align: -0.125em; }
 
 .checkLabel { color: var(--subtext0); }
-
-[data-unverified]:is(.badge, .inline) {
-  position: relative;
-  padding-inline-end: 0.65em;
-}
 
 .unverified {
   position: absolute;

@@ -78,6 +78,37 @@ test('session preview refreshes linked PRs and opens the forge page', async ({ m
   await expect(page).toHaveURL(new RegExp(`/session/${MOCK_SESSION.id}`));
 });
 
+test('PR status keeps its space when the last-known question mark disappears', async ({ mockedPage: page }) => {
+  let finishRefresh!: () => void;
+  const refreshing = new Promise<void>(resolve => { finishRefresh = resolve; });
+  let liveReads = 0;
+  await page.route(`/api/session/${MOCK_SESSION_2.id}/pull-requests?*`, async route => {
+    if (!new URL(route.request().url()).searchParams.has('snapshot') && ++liveReads > 1) await refreshing;
+    await route.fulfill({ json: { pullRequests: [{
+      number: 42, pr: { title: 'Ship the fix', url: 'https://code.example.com/team/repo/pulls/42', status: 'merged' },
+      remote: { host: 'code.example.com', repo: 'team/repo' },
+    }] } });
+  });
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+  const row = page.getByTestId('session-sidebar').getByRole('button', { name: /Refactor auth module/ });
+  await row.hover();
+  const preview = page.getByTestId('sidebar-session-preview');
+  const fresh = preview.getByRole('img', { name: 'PR status: Merged', exact: true });
+  await expect(fresh).toBeVisible();
+  await page.evaluate(async () => { await document.fonts.ready; });
+  await page.keyboard.press('Escape');
+  await page.mouse.move(1000, 0);
+  await expect(preview).toBeHidden();
+  await row.hover();
+  const stale = preview.getByRole('img', { name: 'PR status: Merged, Last known', exact: true });
+  await expect(stale).toHaveText('Merged?');
+  const before = (await stale.boundingBox())!;
+
+  finishRefresh();
+  await expect(fresh).toHaveText('Merged');
+  expect(await fresh.boundingBox()).toMatchObject({ x: before.x, width: before.width });
+});
+
 test('switches between open session previews without another dwell', async ({ mockedPage: page }) => {
   await page.route('/api/git/info*', route => route.fulfill({ json: {
     [MOCK_SESSION_2.directory]: { branch: 'main', dirty: true, ahead: 1, behind: 0 },

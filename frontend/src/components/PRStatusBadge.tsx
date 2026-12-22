@@ -43,7 +43,7 @@ export function PRStatusBadge({ status, ci, checks, checkError, mergeable, appro
   const flag = unverified && UNVERIFIED_LABEL[unverified];
   const description = `PR status: ${[label, flag, ciLabel, checkNotice, blocked && 'Not mergeable', approved === true && 'Approved'].filter(Boolean).join(', ')}`;
   return <span className={inline ? styles.inline : styles.badge} role="img" title={description} aria-label={description}
-    data-pr-tone={alert ?? status} data-unverified={!!flag || undefined}>
+    data-pr-tone={alert ?? status}>
     <span className={styles.glyph} data-slashed={blocked || undefined} aria-hidden="true">
       <i className={`bi ${glyph}`} />
       {approved === true && <svg className={styles.approval} viewBox="0 0 12 12" aria-hidden="true">
