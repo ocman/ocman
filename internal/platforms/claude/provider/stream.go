@@ -39,6 +39,7 @@ func (c *Converter) Stream(raw []byte) (info, part map[string]any) {
 		if e.Message.ID == "" {
 			return nil, nil
 		}
+		c.expectCompaction = false
 		if c.cur == nil || c.cur.info["id"] != e.Message.ID {
 			c.Finish()
 			c.start(e.Message.ID, "assistant", ts)
@@ -46,7 +47,7 @@ func (c *Converter) Stream(raw []byte) (info, part map[string]any) {
 		}
 		return c.cur.info, nil
 	}
-	if c.cur == nil || c.cur.info["role"] != "assistant" {
+	if c.cur == nil || c.cur.info["role"] != "assistant" || c.cur.info["summary"] == true {
 		return nil, nil
 	}
 	var kind, text string
@@ -122,7 +123,7 @@ func (l *live) publish(id string, info map[string]any, parts []map[string]any) {
 // stop_reason) as a settled turn and drops the running indicators.
 func openInfo(info map[string]any) map[string]any {
 	t, ok := info["time"].(map[string]any)
-	if info["role"] != "assistant" || !ok || t["completed"] == nil {
+	if info["role"] != "assistant" || info["summary"] == true || !ok || t["completed"] == nil {
 		return info
 	}
 	out := maps.Clone(info)
@@ -159,6 +160,7 @@ func (l *live) system(p *proc, raw []byte) {
 	l.sdkSystem(p, raw)
 	var s struct {
 		Subtype  string   `json:"subtype"`
+		Parent   string   `json:"parent_tool_use_id"`
 		Skills   []string `json:"skills"`
 		Commands []string `json:"slash_commands"`
 	}
@@ -169,6 +171,14 @@ func (l *live) system(p *proc, raw []byte) {
 	case "init":
 		l.cmds.observeSkills(p.dir, s.Skills)
 		l.cmds.observeCommands(p.dir, s.Commands)
+	case "compact_boundary":
+		conv := p.conv
+		if s.Parent != "" {
+			conv = p.children[s.Parent]
+		}
+		if conv != nil {
+			conv.ExpectCompaction()
+		}
 	}
 }
 

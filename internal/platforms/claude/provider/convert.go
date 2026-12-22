@@ -19,9 +19,17 @@ type Converter struct {
 	SessionID string
 	// Children maps a Task/Agent tool_use id to its subagent session id.
 	Children map[string]string
-	Messages []db.Message
-	Parts    []db.Part
-	cur      *group
+	Messages         []db.Message
+	Parts            []db.Part
+	cur              *group
+	expectCompaction bool
+}
+
+// ExpectCompaction records a live system compact_boundary so the next
+// non-replay user record converts directly to a compaction marker even when
+// stream-json omits isCompactSummary.
+func (c *Converter) ExpectCompaction() {
+	c.expectCompaction = true
 }
 
 type group struct {
@@ -85,7 +93,14 @@ func (c *Converter) add(l *line) {
 	if ts == 0 { // live stream-json assistant lines carry no timestamp
 		ts = time.Now().UnixMilli()
 	}
-	switch classify(l, current) {
+	kind := classify(l, current)
+	if kind == startUser && c.expectCompaction && !l.IsReplay {
+		kind = startCompaction
+	}
+	if kind == startUser || kind == startAssistant || kind == startCompaction {
+		c.expectCompaction = false
+	}
+	switch kind {
 	case startUser:
 		c.Finish()
 		c.start(groupID(l), "user", ts)

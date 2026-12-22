@@ -309,3 +309,119 @@ func TestRenameDuringTurnWaitsForIdle(t *testing.T) {
 		t.Fatal("title still pending after it was written")
 	}
 }
+
+func TestLiveCompactionSummaryPublishesAsCompactionMarker(t *testing.T) {
+	cases := []struct {
+		name  string
+		lines string
+		text  string
+	}{
+		{
+			name: "boundary and synthetic summary",
+			lines: `{"direction":"stdin","message":{"type":"user"}}
+{"direction":"stdout","message":{"type":"assistant","message":{"id":"msg_A","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}}
+{"direction":"stdout","message":{"type":"user","uuid":"r1","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}}
+{"direction":"stdout","message":{"type":"system","subtype":"compact_boundary","uuid":"b1","compact_metadata":{"trigger":"auto","pre_tokens":150000}}}
+{"direction":"stdout","message":{"type":"user","uuid":"s1","isSynthetic":true,"parent_tool_use_id":null,"message":{"role":"user","content":"This session is being continued from a previous conversation that ran out of context."}}}
+{"direction":"stdout","message":{"type":"assistant","message":{"id":"msg_B","content":[{"type":"text","text":"Continuing."}]}}}
+{"direction":"stdout","message":{"type":"result","subtype":"success","is_error":false}}
+`,
+			text: "This session is being continued from a previous conversation that ran out of context.",
+		},
+		{
+			name: "boundary without synthetic flag",
+			lines: `{"direction":"stdin","message":{"type":"user"}}
+{"direction":"stdout","message":{"type":"system","subtype":"compact_boundary","uuid":"b1","compact_metadata":{"trigger":"manual","pre_tokens":150000}}}
+{"direction":"stdout","message":{"type":"user","uuid":"s1","parent_tool_use_id":null,"message":{"role":"user","content":"Summarized earlier context."}}}
+{"direction":"stdout","message":{"type":"result","subtype":"success","is_error":false}}
+`,
+			text: "Summarized earlier context.",
+		},
+		{
+			name: "synthetic summary without boundary",
+			lines: `{"direction":"stdin","message":{"type":"user"}}
+{"direction":"stdout","message":{"type":"user","uuid":"s1","isSynthetic":true,"parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"text","text":"This session is being continued from a previous conversation that ran out of context."}]}}}
+{"direction":"stdout","message":{"type":"result","subtype":"success","is_error":false}}
+`,
+			text: "This session is being continued from a previous conversation that ran out of context.",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := filepath.Join(t.TempDir(), "compaction.jsonl")
+			if err := os.WriteFile(fixture, []byte(tc.lines), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			h, got := promptHarness(t, fixture, nil)
+			h.turn(t, h.create(t), 1)
+			got.mu.Lock()
+			events := append([]providerprotocol.Event(nil), got.events...)
+			got.mu.Unlock()
+			var seen int
+			for _, e := range events {
+				if e.Type != "message.updated" {
+					continue
+				}
+				var p struct {
+					Info map[string]any `json:"info"`
+				}
+				if err := json.Unmarshal(e.Properties, &p); err != nil {
+					t.Fatal(err)
+				}
+				if p.Info["id"] != "s1" {
+					continue
+				}
+				seen++
+				if p.Info["role"] != "assistant" || p.Info["summary"] != true || p.Info["agent"] != "compaction" || p.Info["mode"] != "compaction" || p.Info["finish"] != "stop" {
+					t.Fatalf("live compaction message.updated #%d = %v", seen, p.Info)
+				}
+				tm, _ := p.Info["time"].(map[string]any)
+				if tm["completed"] == nil {
+					t.Fatalf("live compaction message.updated #%d missing time.completed: %v", seen, p.Info)
+				}
+			}
+			if seen == 0 {
+				t.Fatal("compaction message was never published")
+			}
+			part := liveParts(got)[partID("s1", 0)]
+			if part == nil || part["type"] != "text" || part["text"] != tc.text {
+				t.Fatalf("live compaction part = %v", part)
+			}
+		})
+	}
+}
+
+func TestLiveReplayAfterCompactBoundaryRemainsUserMessage(t *testing.T) {
+	fixture := filepath.Join(t.TempDir(), "replay-after-boundary.jsonl")
+	lines := `{"direction":"stdin","message":{"type":"user"}}
+{"direction":"stdout","message":{"type":"system","subtype":"compact_boundary","uuid":"b1","compact_metadata":{"trigger":"auto","pre_tokens":150000}}}
+{"direction":"stdout","message":{"type":"user","isReplay":true,"uuid":"$input:1","parent_tool_use_id":null,"message":{"role":"user","content":"Follow-up prompt"}}}
+{"direction":"stdout","message":{"type":"result","subtype":"success","is_error":false}}
+`
+	if err := os.WriteFile(fixture, []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h, got := promptHarness(t, fixture, nil)
+	h.turn(t, h.create(t), 1)
+	got.mu.Lock()
+	events := append([]providerprotocol.Event(nil), got.events...)
+	got.mu.Unlock()
+	for _, e := range events {
+		if e.Type != "message.updated" {
+			continue
+		}
+		var p struct {
+			Info map[string]any `json:"info"`
+		}
+		if err := json.Unmarshal(e.Properties, &p); err != nil {
+			t.Fatal(err)
+		}
+		if p.Info["role"] == "user" {
+			return
+		}
+		if p.Info["agent"] == "compaction" {
+			t.Fatalf("replayed user prompt misclassified as compaction: %v", p.Info)
+		}
+	}
+	t.Fatal("replayed user message was not published")
+}

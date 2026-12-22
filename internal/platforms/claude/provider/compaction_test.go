@@ -235,3 +235,19 @@ func TestCompactSummaryIndexAppendMatchesFullScan(t *testing.T) {
 		}
 	}
 }
+
+func TestUserTypedContinuationPrefixRemainsUserMessage(t *testing.T) {
+	c := &Converter{SessionID: "session"}
+	c.Add([]byte(`{"type":"user","uuid":"u1","timestamp":"2026-12-15T10:00:01Z","message":{"role":"user","content":"This session is being continued from a previous conversation — please check why."}}`))
+	c.Finish()
+	if len(c.Messages) != 1 {
+		t.Fatalf("messages = %d, want 1", len(c.Messages))
+	}
+	var info map[string]any
+	if err := json.Unmarshal(c.Messages[0].Data, &info); err != nil {
+		t.Fatal(err)
+	}
+	if info["role"] != "user" || info["summary"] != nil || info["agent"] != nil {
+		t.Fatalf("user prompt misclassified: %v", info)
+	}
+}

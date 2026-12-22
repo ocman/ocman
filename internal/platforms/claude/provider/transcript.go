@@ -20,6 +20,7 @@ type line struct {
 	IsMeta         bool   `json:"isMeta"`
 	CompactSummary bool   `json:"isCompactSummary"`
 	IsSynthetic    bool   `json:"isSynthetic"`
+	IsReplay       bool   `json:"isReplay"`
 	TurnCompanion  bool   `json:"turnCompanion"`
 	ParentUUID     string `json:"parentUuid"`
 	APIError       bool   `json:"isApiErrorMessage"`
@@ -112,8 +113,9 @@ func classify(l *line, current string) int {
 		return startAssistant
 	case "user":
 		// The summary Claude writes after compacting is not a prompt; it
-		// becomes the compaction marker.
-		if l.CompactSummary {
+		// becomes the compaction marker. Live stream-json omits
+		// isCompactSummary and sends the summary as a synthetic user line.
+		if l.CompactSummary || (l.IsSynthetic && isCompactSummaryText(l)) {
 			return startCompaction
 		}
 		if l.IsMeta {
@@ -166,6 +168,18 @@ func finish(stop string) string {
 		return "length"
 	}
 	return "stop"
+}
+
+// isCompactSummaryText matches the post-compaction continuation summary that
+// live stream-json emits as a synthetic user line without isCompactSummary.
+func isCompactSummaryText(l *line) bool {
+	var text strings.Builder
+	for _, b := range l.blocks() {
+		if b.Type == "text" {
+			text.WriteString(b.Text)
+		}
+	}
+	return strings.HasPrefix(strings.TrimSpace(text.String()), "This session is being continued from a previous conversation")
 }
 
 // isTaskTool matches both the advertised Task and the measured Agent name.
