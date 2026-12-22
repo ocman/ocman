@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Message, Part, SessionStatus } from '../../lib/api';
@@ -112,11 +112,12 @@ it('opens before work arrives and stays open as output arrives and completes', (
   expect(screen.getByText('Checking files')).toBeVisible();
 });
 
-it.each([false, true])('collapses only the compaction summary with agent activity collapse %s', (collapse) => {
+it.each([false, true])('collapses only the compaction summary with agent activity collapse %s', async (collapse) => {
   useUiStore.setState({ collapseAgentActivity: collapse });
   const compaction: Message = { ...step, data: { role: 'assistant', agent: 'compaction' } };
   const { rerender } = render(conversation([user, compaction], [prompt], 'busy'));
-  const marker = screen.getByRole('separator', { name: 'Context compaction' });
+  screen.getByTestId('conversation-viewport').scrollTo = vi.fn();
+  const marker = screen.getByRole('region', { name: 'Context compaction' });
   expect(marker).toBeVisible();
   expect(screen.queryByText('Compaction summary')).not.toBeInTheDocument();
 
@@ -124,17 +125,17 @@ it.each([false, true])('collapses only the compaction summary with agent activit
     part('step', 'summary', { type: 'text', text: 'Earlier work summarized' }),
     part('reply', 'answer', { type: 'text', text: 'Here is the next reply.' }),
   ], 'done'));
-  expect(screen.getByRole('separator', { name: 'Context compaction' })).toBeVisible();
-  const summary = screen.getByText('Earlier work summarized');
+  expect(screen.getByRole('region', { name: 'Context compaction' })).toBe(marker);
   const disclosure = screen.getByText('Compaction summary');
+  expect(marker).toContainElement(disclosure);
   const answer = screen.getByText('Here is the next reply.');
-  expect(summary).not.toBeVisible();
+  expect(screen.queryByText('Earlier work summarized')).not.toBeInTheDocument();
   expect(answer).toBeVisible();
   expect(disclosure.compareDocumentPosition(answer)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   fireEvent.click(disclosure);
-  expect(summary).toBeVisible();
+  expect(await screen.findByText('Earlier work summarized')).toBeVisible();
   fireEvent.click(disclosure);
-  expect(summary).not.toBeVisible();
+  await waitFor(() => expect(screen.queryByText('Earlier work summarized')).not.toBeInTheDocument());
   expect(answer).toBeVisible();
 });
 
@@ -152,17 +153,17 @@ it('prints a collapsed compaction summary and closes it again afterward', () => 
   render(conversation([user, compaction, reply], [prompt,
     part('step', 'summary', { type: 'text', text: 'Retained context' }),
   ], 'done'));
-  const summary = screen.getByText('Retained context');
-  expect(summary).not.toBeVisible();
+  expect(screen.queryByText('Retained context')).not.toBeInTheDocument();
   act(() => window.dispatchEvent(new Event('beforeprint')));
-  expect(summary).toBeVisible();
+  expect(screen.getByText('Retained context')).toBeVisible();
   act(() => window.dispatchEvent(new Event('afterprint')));
-  expect(summary).not.toBeVisible();
+  expect(screen.queryByText('Retained context')).not.toBeInTheDocument();
 });
 
-it('keeps a timeline compaction failure visible and its retained summary collapsed', () => {
+it('keeps a timeline compaction failure visible and its retained summary collapsed', async () => {
   const entry: SessionCompaction = { id: 'compact', at: 2000, status: 'in_progress' };
   const { rerender } = render(conversation([user], [prompt], 'busy', [entry]));
+  screen.getByTestId('conversation-viewport').scrollTo = vi.fn();
   expect(screen.getByText('In progress')).toBeVisible();
   expect(screen.queryByText('Compaction summary')).not.toBeInTheDocument();
   rerender(conversation([user], [prompt], 'error', [{ ...entry, status: 'failed', error: 'Compaction timed out',
@@ -170,10 +171,10 @@ it('keeps a timeline compaction failure visible and its retained summary collaps
   }]));
   expect(screen.getByText('Failed')).toBeVisible();
   expect(screen.getByText('Compaction timed out')).toBeVisible();
-  const summary = screen.getByText('Partial context');
-  expect(summary).not.toBeVisible();
+  expect(screen.getByRole('region', { name: 'Context compaction' })).toContainElement(screen.getByText('Compaction timed out'));
+  expect(screen.queryByText('Partial context')).not.toBeInTheDocument();
   fireEvent.click(screen.getByText('Compaction summary'));
-  expect(summary).toBeVisible();
+  expect(await screen.findByText('Partial context')).toBeVisible();
 });
 
 it('keeps both completed replies inline and groups the background shell with its follow-up', () => {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 
@@ -434,13 +434,14 @@ describe('conversation timeline markers', () => {
     turnStats.isSummaryAnchor = false;
     const { rerender } = render(<AssistantThread />);
 
-    const marker = () => screen.getByRole('separator', { name: 'Context compaction' });
+    const marker = () => screen.getByRole('region', { name: 'Context compaction' });
     expect(marker()).toBeInTheDocument();
 
     message.content = [{ type: 'text', text: 'Earlier work summarized' }];
     rerender(<AssistantThread />);
-    const summary = screen.getByText('Earlier work summarized');
-    expect(marker().compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText('Earlier work summarized')).not.toBeInTheDocument();
+    const summary = screen.getByText('Compaction summary');
+    expect(marker()).toContainElement(summary);
   });
 
   it('formats markers relative to the current day', () => {
@@ -589,7 +590,7 @@ describe('AssistantThread platform switch brief', () => {
     const { container } = render(<AssistantThread />);
 
     const notice = screen.getByRole('region', { name: 'Session switched' });
-    expect(notice).toContainElement(screen.getByRole('separator', { name: 'Session switched' }));
+    expect(notice).toContainElement(screen.getByText('Session switched'));
     const toggle = screen.getByText('Context from earlier conversation');
     expect(toggle.closest('details')).not.toHaveAttribute('open');
     expect(notice).toContainElement(toggle);
@@ -603,10 +604,13 @@ describe('AssistantThread platform switch brief', () => {
     expect(container.querySelectorAll(`[data-message-id="${message.id}"]`)).toHaveLength(1);
     expect(container.querySelector('.oc-msg-user')).not.toHaveTextContent('Context from earlier conversation');
     expect(container.textContent).not.toContain('Ocman conversation history');
-    expect(screen.getByText(/Fixed it\./)).not.toBeVisible();
+    expect(screen.queryByText(/Fixed it\./)).not.toBeInTheDocument();
     await user.click(toggle);
-    expect(screen.getByText(/Fixed it\./)).toBeVisible();
-    expect(screen.getByText(/Fixed it\./).textContent).toBe('User: fix the bug\nAssistant: Fixed it.');
+    const history = await screen.findByText(/Fixed it\./);
+    expect(history).toBeVisible();
+    expect(history.textContent).toBe('User: fix the bug\nAssistant: Fixed it.');
+    await user.click(toggle);
+    await waitFor(() => expect(history).not.toBeInTheDocument());
   });
 
   it('does not show an empty user bubble when the handoff has no request text', () => {

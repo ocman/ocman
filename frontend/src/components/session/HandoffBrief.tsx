@@ -1,8 +1,9 @@
-import { SessionSwitchDivider } from '../assistant/ConversationDivider';
+import { ContextDisclosure } from '../assistant/ContextDisclosure';
+import { FeedbackBlock } from '../assistant/TaskNotification';
 
 const ROLES: Record<string, string> = { user: 'User', assistant: 'Assistant' };
 
-export function HandoffBrief({ history }: { history: string }) {
+function HandoffHistory({ history }: { history: string }) {
   const lines = history.split('\n').filter(Boolean).map((line) => {
     try {
       const [role, body] = JSON.parse(line) as [string, string];
@@ -11,11 +12,13 @@ export function HandoffBrief({ history }: { history: string }) {
       return line;
     }
   });
-  return <section aria-label="Session switched">
-    <SessionSwitchDivider />
-    <details className="oc-handoff-details">
-      <summary>Context from earlier conversation</summary>
-      <div className="oc-msg-body oc-skill-called-body">{lines.join('\n')}</div>
-    </details>
-  </section>;
+  return <div className="oc-handoff-history">{lines.join('\n')}</div>;
+}
+
+export function HandoffBrief({ history }: { history: string }) {
+  return <FeedbackBlock label="Session switched" title="Session switched">
+    <ContextDisclosure className="oc-handoff-details" label="Context from earlier conversation">
+      <HandoffHistory history={history} />
+    </ContextDisclosure>
+  </FeedbackBlock>;
 }

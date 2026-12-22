@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { parseTaskNotification } from '../../lib/taskNotification';
 import { MarkdownContent } from './MarkdownText';
 
@@ -9,19 +10,27 @@ export function TaskDetails({ details }: { details: string[][] }) {
   </details>;
 }
 
-export function TaskNotification({ notification }: { notification: NonNullable<ReturnType<typeof parseTaskNotification>> }) {
-  const { summary, status, result, details } = notification;
+export function FeedbackBlock({ label, title, status = '', tool = false, children }: {
+  label: string; title: string; status?: string; tool?: boolean; children?: ReactNode;
+}) {
   const statusClass = status === 'completed' ? 'oc-tool-done'
     : status === 'failed' || status === 'error' ? 'oc-tool-error'
-    : status === 'running' ? 'oc-tool-running' : '';
+    : status === 'running' || status === 'in progress' ? 'oc-tool-running' : '';
   return (
-    <section className={`oc-tool oc-tool-task oc-task-notification ${statusClass}`} aria-label="Task notification">
+    <section className={`oc-feedback-block oc-tool-task oc-task-notification${tool ? ' oc-tool' : ''} ${statusClass}`} aria-label={label}>
       <div className="oc-tool-header">
-        <span className="oc-tool-label">{summary}</span>
+        <span className="oc-tool-label">{title}</span>
         {status && <span className={`oc-task-status ${statusClass}`}>{status.charAt(0).toUpperCase() + status.slice(1)}</span>}
       </div>
-      {result && <div className="oc-task-result oc-task-result-expanded oc-md"><MarkdownContent text={result} /></div>}
-      <TaskDetails details={details} />
+      {children}
     </section>
   );
+}
+
+export function TaskNotification({ notification }: { notification: NonNullable<ReturnType<typeof parseTaskNotification>> }) {
+  const { summary, status, result, details } = notification;
+  return <FeedbackBlock label="Task notification" title={summary} status={status} tool>
+    {result && <div className="oc-task-result oc-task-result-expanded oc-md"><MarkdownContent text={result} /></div>}
+    <TaskDetails details={details} />
+  </FeedbackBlock>;
 }

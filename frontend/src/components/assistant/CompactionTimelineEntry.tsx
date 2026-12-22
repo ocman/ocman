@@ -1,18 +1,17 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { SessionCompaction } from '../../lib/api.types';
-import { useIsPrinting } from '../../lib/useIsPrinting';
-import { ContextCompactionDivider } from './ConversationDivider';
+import { ContextDisclosure } from './ContextDisclosure';
 import { MarkdownContent } from './MarkdownText';
-import styles from './CompactionTimelineEntry.module.css';
+import { FeedbackBlock } from './TaskNotification';
+
+export function CompactionBlock({ children, status }: { children?: ReactNode; status?: string }) {
+  return <FeedbackBlock label="Context compaction" title="Context compaction" status={status}>{children}</FeedbackBlock>;
+}
 
 export function CompactionSummary({ children, expandForPrint = false }: { children: ReactNode; expandForPrint?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const printing = useIsPrinting() && expandForPrint;
-  return <details className={styles.disclosure} open={open || printing}
-    onToggle={(event) => { if (!printing) setOpen(event.currentTarget.open); }}>
-    <summary>Compaction summary</summary>
+  return <ContextDisclosure label="Compaction summary" expandForPrint={expandForPrint}>
     <div className="oc-msg-body oc-md">{children}</div>
-  </details>;
+  </ContextDisclosure>;
 }
 
 function displayText(block: unknown): string {
@@ -23,13 +22,11 @@ function displayText(block: unknown): string {
 
 export function CompactionTimelineEntry({ entry }: { entry: SessionCompaction }) {
   const summary = entry.summary?.map(displayText).join('') ?? '';
-  const status = entry.status === 'in_progress' ? 'In progress'
-    : entry.status === 'failed' ? 'Failed' : entry.status === 'cancelled' ? 'Cancelled'
-      : entry.status === 'completed' ? '' : 'Status unavailable';
-  return <>
-    <ContextCompactionDivider />
-    {status && <p>{status}</p>}
-    {entry.error && <p>{entry.error}</p>}
+  const status = entry.status === 'in_progress' ? 'in progress'
+    : entry.status === 'failed' || entry.status === 'cancelled' ? entry.status
+      : entry.status === 'completed' ? '' : 'status unavailable';
+  return <CompactionBlock status={status}>
+    {entry.error && <p className="oc-task-result oc-task-result-expanded">{entry.error}</p>}
     {summary.trim() && <CompactionSummary><MarkdownContent text={summary} factoryCards={false} /></CompactionSummary>}
-  </>;
+  </CompactionBlock>;
 }

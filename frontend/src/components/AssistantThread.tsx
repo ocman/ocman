@@ -42,8 +42,8 @@ import { ActivityMessage, AgentActivityMessages } from './assistant/AgentActivit
 import { findActivityTarget, useActivitySlice } from './assistant/agentActivityState';
 import { hasAssistantError, useMessage } from './assistant/useMessage';
 import { ExplorationContent } from './assistant/ExplorationContent';
-import { ContextCompactionDivider, ModelChangeDivider, PlanModeDivider } from './assistant/ConversationDivider';
-import { CompactionSummary, CompactionTimelineEntry } from './assistant/CompactionTimelineEntry';
+import { ModelChangeDivider, PlanModeDivider } from './assistant/ConversationDivider';
+import { CompactionBlock, CompactionSummary, CompactionTimelineEntry } from './assistant/CompactionTimelineEntry';
 import type { SessionCompaction } from '../lib/api.types';
 import { TurnSpeechContext } from '../lib/turnSpeech';
 import { TimelineMarker } from './assistant/TimelineMarker';
@@ -263,9 +263,10 @@ const AssistantMessage: FC = () => {
     (p) => (p.type === 'text' && 'text' in p && (p as { text: string }).text.trim()) || p.type === 'tool-call' || p.type === 'image'
   );
   if (compaction) return <div data-message-id={messageId}>
-    {decorations}<ContextCompactionDivider />
-    {isError ? <><div className="oc-msg-body oc-md"><ExplorationContent components={ASSISTANT_PART_COMPONENTS} /></div><AssistantFailureNote /></>
-      : hasContent && <CompactionSummary expandForPrint><ExplorationContent components={ASSISTANT_PART_COMPONENTS} /></CompactionSummary>}
+    {decorations}<CompactionBlock status={isError ? 'failed' : undefined}>
+      {isError ? <div className="oc-task-result oc-task-result-expanded oc-md"><ExplorationContent components={ASSISTANT_PART_COMPONENTS} /><AssistantFailureNote /></div>
+        : hasContent && <CompactionSummary expandForPrint><ExplorationContent components={ASSISTANT_PART_COMPONENTS} /></CompactionSummary>}
+    </CompactionBlock>
   </div>;
   if (slice) return <ActivityMessage slice={slice} components={ASSISTANT_PART_COMPONENTS} actions={<TurnActions messageId={messageId} />}
     decorations={decorations} />;

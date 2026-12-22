@@ -121,16 +121,7 @@
   gap: 12px;
 }
 
-.oc-handoff-details {
-  border-left: 1px solid var(--border);
-  padding-inline-start: 12px;
-  overflow-wrap: anywhere;
-}
-
-.oc-handoff-details > summary {
-  color: var(--text-dim);
-  cursor: pointer;
-}
+.oc-handoff-history { white-space: pre-wrap; }
 
 .oc-msg-user {
   overflow-wrap: anywhere;
@@ -487,7 +478,8 @@
 .oc-md th { background: var(--bg-hover); }
 
 /* Tool calls - OpenCode card style */
-.oc-tool {
+.oc-tool,
+.oc-feedback-block {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 0;
