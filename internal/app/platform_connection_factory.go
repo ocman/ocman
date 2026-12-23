@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -24,6 +25,7 @@ import (
 	opencode "github.com/ocman/ocman/internal/platforms/opencode/provider"
 	"github.com/ocman/ocman/internal/pricing"
 	"github.com/ocman/ocman/internal/state"
+	log "github.com/sirupsen/logrus"
 )
 
 type connectionFactory struct {
@@ -108,6 +110,24 @@ func (f connectionFactory) openCodeConfig(c platformconnections.Connection) ocru
 
 func (f connectionFactory) openCode(ctx context.Context, c platformconnections.Connection) (platforms.Integration, error) {
 	cfg := f.openCodeConfig(c)
+	store, err := platformconnections.NewRuntimeStore(ctx, f.state, c)
+	if err != nil {
+		return nil, err
+	}
+	if c.LegacyKind == "opencode" {
+		// Reject an unusable machine database before writing skills or starting
+		// a server. Private databases are created by their first server instead.
+		database, err := openOpenCodeDB(ctx, cfg.DBPath)
+		if err != nil {
+			return nil, err
+		}
+		if err := database.Close(); err != nil {
+			return nil, err
+		}
+		if cfg.RuntimeDir, err = f.inheritManagedOpenCode(ctx, store, cfg); err != nil {
+			return nil, err
+		}
+	}
 	if err := os.MkdirAll(cfg.RuntimeDir, 0o700); err != nil {
 		return nil, err
 	}
@@ -121,10 +141,6 @@ func (f connectionFactory) openCode(ctx context.Context, c platformconnections.C
 	} else {
 		runtime, err = ocruntime.NewNativeConnectionRuntime(cfg, auth)
 	}
-	if err != nil {
-		return nil, err
-	}
-	store, err := platformconnections.NewRuntimeStore(ctx, f.state, c)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +163,10 @@ func (f connectionFactory) openCode(ctx context.Context, c platformconnections.C
 		if skillsPrepared {
 			return nil
 		}
-		if err := opencodeskills.InstallAt(cfg.DataDir, cfg.ConfigDir, skillCatalog); err != nil {
+		if err := opencodeskills.InstallAt(cfg.DataDir, cfg.ConfigDir, skillCatalog); c.LegacyKind != "" && errors.Is(err, opencodeskills.ErrUserOwned) {
+			// The machine's own configuration keeps working without the skills.
+			log.WithError(err).WithField("connection", c.ID).Warn("bundled OpenCode skills not installed")
+		} else if err != nil {
 			return fmt.Errorf("provisioning bundled OpenCode skills: %w", err)
 		}
 		skillsPrepared = true
@@ -206,6 +225,37 @@ func (f connectionFactory) openCode(ctx context.Context, c platformconnections.C
 	return &openCodeConnection{Adapter: adapter, host: host, legacyDB: legacyDB}, nil
 }
 
+// inheritManagedOpenCode returns the runtime root for the machine connection.
+// Before connections, ocman recorded its server for this database under a
+// machine-wide root. Take that record over, so the server is reused, or stopped
+// before its replacement starts: two servers must never share a database.
+func (f connectionFactory) inheritManagedOpenCode(ctx context.Context, store *platformconnections.RuntimeStore, cfg ocruntime.NativeConnectionConfig) (string, error) {
+	managed := connectionManagedStore{store}
+	roots := []string{cfg.RuntimeDir, local.OpenCodeMachineRoot(cfg.DBPath)}
+	if sharesServiceDB(cfg.DBPath) {
+		roots = append(roots, local.OpenCodeMachineRoot(""))
+	}
+	for _, root := range roots {
+		if _, found, err := managed.Get(ctx, root); err != nil || found {
+			return root, err
+		}
+	}
+	for _, root := range roots[1:] {
+		inst, found, err := f.state.GetManagedOpencode(ctx, root)
+		if err != nil {
+			return "", err
+		}
+		if !found || inst.Kind != ocruntime.KindNativeTmux {
+			continue
+		}
+		if err := managed.Upsert(ctx, root, local.ManagedInstance(inst)); err != nil {
+			return "", err
+		}
+		return root, f.state.DeleteManagedOpencode(ctx, root)
+	}
+	return cfg.RuntimeDir, nil
+}
+
 // openOpenCodeDB rejects a database without OpenCode's tables: the file can
 // exist before OpenCode has created any.
 func openOpenCodeDB(ctx context.Context, path string) (*db.DB, error) {
@@ -229,7 +279,7 @@ func (f connectionFactory) connectionAuth(ctx context.Context, c platformconnect
 		if f.legacyAuth.Enabled() {
 			return f.legacyAuth, nil
 		}
-		shared := sharesServiceDB(f.openCodeDB)
+		shared := sharesServiceDB(f.openCodeConfig(c).DBPath)
 		password, err := startupOpenCodePassword(ctx, f.state, "", shared)
 		auth := ocapi.New(password)
 		if shared {

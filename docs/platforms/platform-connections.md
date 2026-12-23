@@ -126,8 +126,10 @@ history/session identities, enabled intent and default preference are preserved.
 
 The `-platforms` flag is deprecated. On the first start, before any connections
 are saved, it creates and enables a connection to the existing configuration of
-each listed platform and skips onboarding, which suits headless installs. After
-that ocman ignores it and logs a warning; it no longer selects platforms for one
+each listed platform and skips onboarding, which suits headless installs. When
+you upgrade an installation that already selected platforms in Settings, that
+selection wins. After the first start, even one that saved no connections, ocman
+ignores the flag and logs a warning; it no longer selects platforms for one
 launch. The same applies to `OCMAN_PLATFORMS` and `startup.platforms`. Enable or
 disable connections in Settings and remove the option.
 

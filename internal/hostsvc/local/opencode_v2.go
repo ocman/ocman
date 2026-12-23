@@ -33,13 +33,17 @@ import (
 //
 // Servers for other databases, and v1 per-project instances left from
 // before an upgrade, are reaped by RunMachineSupervisor.
-func machineRoot() string {
+func machineRoot() string { return OpenCodeMachineRoot(os.Getenv("OPENCODE_DB")) }
+
+// OpenCodeMachineRoot is the root a server for dbPath was recorded under. An
+// empty path is the default database without an override.
+func OpenCodeMachineRoot(dbPath string) string {
 	base, err := os.UserHomeDir()
 	if err != nil {
 		base = os.TempDir()
 	}
 	name := "opencode-v2"
-	if dbPath := os.Getenv("OPENCODE_DB"); dbPath != "" {
+	if dbPath != "" {
 		if abs, err := filepath.Abs(dbPath); err == nil {
 			dbPath = abs
 		}

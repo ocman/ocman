@@ -125,11 +125,16 @@ enabled intent and exact default preference; new installations start empty with
 onboarding incomplete. An intentionally empty collection is never reseeded.
 
 The deprecated `-platforms` flag only supplies the seed when no collection exists
-yet, completing onboarding even on a new installation. An initialized collection
+yet and no platform selection was stored, completing onboarding even on a new
+installation. An initialized collection
 ignores it. There is no composition path outside the saved collection. Original migrated machine configurations retain their
 legacy environment, physical source and recovery behavior.
 Their inventory readiness also follows that proven migration provenance; it does
 not claim the strict isolation verification required for newly added accounts.
+
+The machine OpenCode connection takes over the server record ocman kept for its
+database before connections existed. It reuses that server, or stops it before
+starting a replacement, so two servers never share the database.
 
 ## Native isolation
 

@@ -137,9 +137,6 @@ func TestPlatformsFlagOnlySeedsTheFirstStart(t *testing.T) {
 	}
 	for _, existed := range []bool{false, true} {
 		core := statetest.Open(t, server.ModuleSchemas()...)
-		if err := core.SetSetting(t.Context(), "platforms.enabled", "opencode"); err != nil {
-			t.Fatal(err)
-		}
 		if _, _, err := startupConnections(t.Context(), core, existed, "unknown", connectionConfigurations()); err == nil {
 			t.Fatal("unknown platform accepted")
 		}
@@ -154,15 +151,36 @@ func TestPlatformsFlagOnlySeedsTheFirstStart(t *testing.T) {
 		if c, err := store.Read(t.Context()); err != nil || !c.OnboardingComplete {
 			t.Fatalf("seeded start still asks for onboarding: %+v %v", c, err)
 		}
-		// Later starts ignore the flag, even a value that is no longer valid.
+		// Later starts ignore the flag and the retired setting, even values
+		// that are no longer valid.
+		if err := core.SetSetting(t.Context(), "platforms.enabled", "retired"); err != nil {
+			t.Fatal(err)
+		}
 		for _, selection := range []string{"opencode", "unknown", ""} {
-			store, _, err = startupConnections(t.Context(), core, true, selection, connectionConfigurations())
-			if err != nil {
-				t.Fatalf("%q: %v", selection, err)
+			store, enabled, err = startupConnections(t.Context(), core, true, selection, connectionConfigurations())
+			if err != nil || !slices.Equal(enabled, want) {
+				t.Fatalf("%q: %v, %v", selection, enabled, err)
 			}
 			if got := enabledKinds(t, store); !slices.Equal(got, want) {
 				t.Fatalf("%q changed saved connections to %v", selection, got)
 			}
+		}
+	}
+}
+
+// An upgrade keeps the platforms selected in Settings, not a launch option.
+func TestUpgradeKeepsStoredPlatformsOverFlag(t *testing.T) {
+	core := statetest.Open(t, server.ModuleSchemas()...)
+	if err := core.SetSetting(t.Context(), "platforms.enabled", "claudecode"); err != nil {
+		t.Fatal(err)
+	}
+	for _, selection := range []string{"codex", ""} {
+		store, enabled, err := startupConnections(t.Context(), core, true, selection, connectionConfigurations())
+		if err != nil || !slices.Equal(enabled, []string{"claudecode"}) {
+			t.Fatalf("%q enabled %v, %v", selection, enabled, err)
+		}
+		if c, err := store.Legacy(t.Context(), "claudecode"); err != nil || !c.Enabled {
+			t.Fatalf("stored selection lost: %+v %v", c, err)
 		}
 	}
 }

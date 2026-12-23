@@ -90,7 +90,7 @@ func (s *Server) prepareBoundSend(ctx context.Context, platformID string, req pl
 
 // Relaunch only on the adapter's owner, never inferred directory ownership.
 func (s *Server) relaunchOpencodeForSession(ctx context.Context, platformID, sessionID string) bool {
-	adapter, ok := s.adapterForSession(ctx, platformID, sessionID)
+	adapter, key, ok := s.resolveSessionAdapter(ctx, platformID, sessionID)
 	if !ok {
 		return false
 	}
@@ -105,7 +105,7 @@ func (s *Server) relaunchOpencodeForSession(ctx context.Context, platformID, ses
 		log.WithFields(log.Fields{"sessionID": sessionID, "remoteId": owner}).Warn("not relaunching opencode: session owner is not connected")
 		return false
 	}
-	_, base := platforms.SplitPlatformID(platformID)
+	_, base := platforms.SplitPlatformID(key)
 	res, err := host.EnsureRuntime(ctx, base, dir)
 	if err != nil {
 		log.WithError(err).WithFields(log.Fields{"sessionID": sessionID, "directory": dir}).Warn("relaunching opencode for unreachable session")
@@ -118,15 +118,28 @@ func (s *Server) relaunchOpencodeForSession(ctx context.Context, platformID, ses
 }
 
 func (s *Server) adapterForSession(ctx context.Context, platformID, sessionID string) (platforms.Platform, bool) {
+	p, _, ok := s.resolveSessionAdapter(ctx, platformID, sessionID)
+	return p, ok
+}
+
+// resolveSessionAdapter also returns the key the adapter is registered under,
+// which host services are looked up by.
+func (s *Server) resolveSessionAdapter(ctx context.Context, platformID, sessionID string) (platforms.Platform, string, bool) {
 	if s.registry == nil {
-		return nil, false
+		return nil, "", false
 	}
-	if platformID != "" {
-		if p, ok := s.registry.Get(platforms.ID(platformID)); ok || isRemotePlatformID(platformID) {
-			return p, ok
+	if platformID == "" {
+		p, ok := s.registry.PlatformForSession(ctx, sessionID)
+		if !ok {
+			return nil, "", false
 		}
-		// A local platform kind names the session's own connection.
-		return s.registry.Get(platforms.ID(s.sessionRoute(platformID, sessionID)))
+		return p, s.sessionRoute(string(p.ID()), sessionID), true
 	}
-	return s.registry.PlatformForSession(ctx, sessionID)
+	if p, ok := s.registry.Get(platforms.ID(platformID)); ok || isRemotePlatformID(platformID) {
+		return p, platformID, ok
+	}
+	// A local platform kind names the session's own connection.
+	key := s.sessionRoute(platformID, sessionID)
+	p, ok := s.registry.Get(platforms.ID(key))
+	return p, key, ok
 }

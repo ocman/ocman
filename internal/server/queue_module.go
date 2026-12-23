@@ -65,8 +65,11 @@ func (s *Server) onSessionIdle(platform, id string) {
 		return
 	}
 	s.applyDeferredArchive(platform, id)
-	route := s.sessionRoute(platform, id)
-	s.queueModule().OnSessionIdle(s.idleQueueKey(platform, route, id), id)
+	route, key := platform, platform
+	if resolved, ok := s.publicSessionPlatform(platform, id); ok {
+		route, key = resolved, s.idleQueueKey(resolved, id)
+	}
+	s.queueModule().OnSessionIdle(key, id)
 	s.bus().PublishSessionIdle(s.lifetime(), module.SessionIdle{Platform: platform, Route: route, SessionID: id})
 }
 
@@ -80,15 +83,25 @@ func (s *Server) sessionRoute(platform, id string) string {
 }
 
 // idleQueueKey picks the scope an idle edge drains. Messages queued under the
-// platform kind, before the session had a connection, go first.
-func (s *Server) idleQueueKey(platform, route, id string) string {
-	if platform == route {
+// platform kind, before the session had a connection, go first. route must be
+// the session's verified connection.
+func (s *Server) idleQueueKey(route, id string) string {
+	if s.registry == nil || s.stateDB == nil {
+		return route
+	}
+	adapter, ok := s.registry.Get(platforms.ID(route))
+	if !ok || isRemotePlatformID(route) {
+		return route
+	}
+	kind := eventNativeKind(adapter)
+	if kind == route {
 		return route
 	}
 	ctx, cancel := s.lifetimeCall()
 	defer cancel()
-	if n, err := s.stateDB.CountQueuedMessages(ctx, platform, id); err == nil && n > 0 {
-		return platform
+	// Blocked messages stay visible but must not hold back the connection's own.
+	if head, err := s.stateDB.HeadQueuedMessage(ctx, kind, id); err == nil && head != nil {
+		return kind
 	}
 	return route
 }

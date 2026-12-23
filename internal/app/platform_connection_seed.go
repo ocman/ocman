@@ -64,40 +64,60 @@ func connectionConfigurations() map[string]hostsvc.ConnectionConfiguration {
 }
 
 // startupConnections loads the saved connections, creating them on the first
-// start. The deprecated -platforms selection only chooses that first set, so
-// headless installs can start without onboarding; later it has no effect.
-// It also returns the legacy platform selection.
+// start. The deprecated -platforms selection only fills in that first set when
+// nothing was selected before, so headless installs can start without
+// onboarding and an upgrade keeps the stored selection. Once connections are
+// saved, neither the option nor the retired platform setting has any effect.
+// It also returns the enabled platform kinds.
 func startupConnections(ctx context.Context, db *state.DB, existed bool, selection string, configs map[string]hostsvc.ConnectionConfiguration) (*platformconnections.Store, []string, error) {
-	if strings.TrimSpace(selection) != "" {
-		saved, err := platformconnections.New(db).Read(ctx)
-		if err != nil {
-			return nil, nil, err
-		}
-		if saved.Initialized {
-			log.Warn("ignoring deprecated -platforms (OCMAN_PLATFORMS, startup.platforms): connections are already saved; manage them in Settings → Platform connections and remove the option")
-			selection = ""
-		} else {
-			log.Warn("-platforms (OCMAN_PLATFORMS, startup.platforms) is deprecated: using it once to create the initial platform connections; remove the option after this start")
-			existed = true
-		}
+	flagged := strings.TrimSpace(selection) != ""
+	store := connectionStore(db, configs)
+	collection, err := store.Read(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
-	if strings.TrimSpace(selection) == "" {
-		stored, err := platformsettings.Load(ctx, db)
-		if err != nil {
-			return nil, nil, fmt.Errorf("loading platform settings: %w", err)
+	if collection.Initialized {
+		if flagged {
+			log.Warn("ignoring deprecated -platforms (OCMAN_PLATFORMS, startup.platforms): connections are already set up; manage them in Settings → Platform connections and remove the option")
+		}
+		kinds := map[string]bool{}
+		for _, c := range collection.Connections {
+			if c.Enabled && !c.Removed {
+				kinds[c.Kind] = true
+			}
+		}
+		return store, slices.Sorted(maps.Keys(kinds)), nil
+	}
+	stored, saved, err := platformsettings.Saved(ctx, db)
+	if err != nil {
+		return nil, nil, fmt.Errorf("loading platform settings: %w", err)
+	}
+	switch {
+	case saved:
+		if flagged {
+			log.Warn("ignoring deprecated -platforms (OCMAN_PLATFORMS, startup.platforms): keeping the platforms selected in Settings; remove the option")
 		}
 		selection = strings.Join(stored, ",")
+	case flagged:
+		log.Warn("-platforms (OCMAN_PLATFORMS, startup.platforms) is deprecated: using it once to create the initial platform connections; remove the option after this start")
+		existed = true
+	default:
+		selection = platformsettings.Default
 	}
 	enabled, err := selectedPlatforms(selection)
 	if err != nil {
 		return nil, nil, err
 	}
-	store, err := initializeConnections(ctx, db, existed, enabled, configs)
+	store, err = initializeConnections(ctx, db, existed, enabled, configs)
 	return store, slices.Sorted(maps.Keys(enabled)), err
 }
 
+func connectionStore(db *state.DB, configs map[string]hostsvc.ConnectionConfiguration) *platformconnections.Store {
+	return platformconnections.New(db).WithAntigravityDirectory(configs[antigravity.ID].ExistingDirectory)
+}
+
 func initializeConnections(ctx context.Context, db *state.DB, existed bool, enabled map[string]bool, configs map[string]hostsvc.ConnectionConfiguration) (*platformconnections.Store, error) {
-	store := platformconnections.New(db).WithAntigravityDirectory(configs[antigravity.ID].ExistingDirectory)
+	store := connectionStore(db, configs)
 	seed := platformconnections.Seed{ExistingInstallation: existed}
 	if existed {
 		kinds := map[string]bool{}

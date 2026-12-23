@@ -8,6 +8,10 @@ import (
 	"path/filepath"
 )
 
+// ErrUserOwned reports a path the user controls that a skill cannot replace.
+// Everything else InstallAt could provision is in place.
+var ErrUserOwned = errors.New("user-owned OpenCode path")
+
 // InstallAt extracts skills into the specified data home and links them into
 // the connection's config directory without replacing user-owned skill paths.
 func InstallAt(dataHome, configDir string, skills map[string][]byte) error {
@@ -25,8 +29,10 @@ func InstallAt(dataHome, configDir string, skills map[string][]byte) error {
 	if err := config.Mkdir("skills", 0755); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
-	if info, err := config.Lstat("skills"); err != nil || !info.IsDir() {
-		return fmt.Errorf("expected a real OpenCode skills directory at %s", filepath.Join(configDir, "skills"))
+	if info, err := config.Lstat("skills"); err != nil {
+		return err
+	} else if !info.IsDir() {
+		return fmt.Errorf("%w: expected a real OpenCode skills directory at %s", ErrUserOwned, filepath.Join(configDir, "skills"))
 	}
 	data, err := openDirectory(dataHome)
 	if err != nil {
@@ -44,7 +50,7 @@ func InstallAt(dataHome, configDir string, skills map[string][]byte) error {
 		_, linkErr := config.Lstat(link)
 		if linkErr == nil {
 			if destination, err := config.Readlink(link); err != nil || destination != target {
-				conflicts = errors.Join(conflicts, fmt.Errorf("OpenCode skill path %s conflicts with the bundled skill; move or remove the existing entry to retry", filepath.Join(configDir, link)))
+				conflicts = errors.Join(conflicts, fmt.Errorf("%w: OpenCode skill path %s conflicts with the bundled skill; move or remove the existing entry to retry", ErrUserOwned, filepath.Join(configDir, link)))
 				continue
 			}
 		} else if !errors.Is(linkErr, os.ErrNotExist) {

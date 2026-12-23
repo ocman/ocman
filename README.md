@@ -118,7 +118,8 @@ See [Configuration](docs/configuration/_index.md#managed-opencode-server).
 ./ocman -db /path/to/opencode.db     # custom OpenCode database path
 ```
 
-Choose which coding tools ocman uses in **Settings → Platform connections**.
+On first launch, choose **Set up a platform** on the welcome screen. Change which
+coding tools ocman uses later in **Settings → Platform connections**.
 
 See [Configuration](docs/configuration/_index.md) for the full flag and environment variable reference, including authentication setup.
 

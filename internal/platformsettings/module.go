@@ -139,15 +139,21 @@ func validate(enabled []string) error {
 }
 
 func Load(ctx context.Context, store *state.DB) ([]string, error) {
-	value, ok, err := store.GetSetting(ctx, setting)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
+	enabled, saved, err := Saved(ctx, store)
+	if err == nil && !saved {
 		return strings.Split(Default, ","), nil
 	}
+	return enabled, err
+}
+
+// Saved returns the stored selection, or false when none was ever stored.
+func Saved(ctx context.Context, store *state.DB) ([]string, bool, error) {
+	value, ok, err := store.GetSetting(ctx, setting)
+	if err != nil || !ok {
+		return nil, false, err
+	}
 	enabled := strings.Split(value, ",")
-	return enabled, validate(enabled)
+	return enabled, true, validate(enabled)
 }
 
 func (m *Module) settings(w http.ResponseWriter, r *http.Request) {

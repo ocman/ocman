@@ -41,6 +41,20 @@ func TestIdlePublisherRecoversPanic(t *testing.T) {
 	}
 }
 
+func TestIdlePublisherUsesTheConnection(t *testing.T) {
+	asked := make(chan platforms.ID, 1)
+	m := NewModule(Deps{Platform: func(id platforms.ID) (platforms.Platform, bool) {
+		asked <- id
+		return nil, false
+	}})
+	var bus module.Bus
+	m.Subscribe(&bus)
+	bus.PublishSessionIdle(t.Context(), module.SessionIdle{Platform: "claudecode", Route: "cnx_a", SessionID: "s"})
+	if id := <-asked; id != "cnx_a" {
+		t.Fatalf("looked up %q", id)
+	}
+}
+
 type blockingSessionAdapter struct {
 	platforms.Platform
 	entered  chan struct{}
