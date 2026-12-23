@@ -1,8 +1,8 @@
 import { useMemo, useState, type CSSProperties } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { skipToken, useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api, type Session } from '../lib/api';
-import { useLinkedPRState } from '../lib/linkedPRState';
+import { applyForgePRStatus, forgeStatusKey, type ForgeStatus } from '../lib/forgeItemStatus';
 import { prWorkflowApi } from '../lib/prWorkflowApi';
 import { lineageKey, sessionLineage } from '../lib/sessionLineage';
 import { projectRootForDirectory } from '../lib/worktrees';
@@ -68,8 +68,14 @@ function LineageNode({ session, family, currentKey, currentProject, depth }: {
     retry: false,
   });
   const savedLinks = prQuery.data ?? [];
-  const sharedLinks = useLinkedPRState(savedLinks);
-  const pullRequests = savedLinks.map((link, index) => sharedLinks[index] ?? link);
+  const statuses = useQueries({ queries: savedLinks.map(link => ({
+    queryKey: forgeStatusKey('pr', link.remoteId, { ...link.remote, number: link.number }),
+    queryFn: skipToken,
+  })) });
+  const pullRequests = savedLinks.map((link, index) => ({
+    ...link,
+    pr: applyForgePRStatus(link.pr, statuses[index].data as ForgeStatus | undefined),
+  }));
   const otherProject = !!project && project !== currentProject;
 
   return (

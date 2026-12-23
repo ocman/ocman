@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, type Session } from '../lib/api';
 import { beginLinkedPRRead } from '../lib/linkedPRState';
+import { beginForgeStatusRead, publishForgeStatus } from '../lib/forgeItemStatus';
 import { prWorkflowApi, type PRLink } from '../lib/prWorkflowApi';
 import { SessionLineagePane } from './SessionLineagePane';
 
@@ -86,6 +87,37 @@ describe('SessionLineagePane', () => {
     const status = await screen.findByRole('img', { name: 'PR status: Closed' });
     expect(screen.getByRole('link', { name: /#9/ })).toContainElement(status);
     expect(background).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a newer saved Closed status when the shared cache still says Open', async () => {
+    const saved = {
+      sessionId: current.id, platform: current.platform, remoteId: 'local', number: 9,
+      remote: { host: 'forge.example', repo: 'acme/app' },
+      pr: { title: 'Fix', status: 'closed', updatedAt: '2026-02-01', url: 'https://forge.example/acme/app/pulls/9' },
+    } as PRLink;
+    const client = new QueryClient();
+    beginLinkedPRRead(client)([{ ...saved, pr: { ...saved.pr, status: 'open', updatedAt: '2026-01-01' } }]);
+    vi.spyOn(api, 'sessions').mockResolvedValueOnce([]);
+    vi.mocked(prWorkflowApi.background).mockResolvedValue({ pullRequests: [saved] });
+    show(current, [], client);
+    expect(await screen.findByRole('img', { name: 'PR status: Closed' })).toBeVisible();
+  });
+
+  it('shows a status-only popover refresh in Lineage', async () => {
+    const saved = {
+      sessionId: current.id, platform: current.platform, remoteId: 'local', number: 9,
+      remote: { host: 'forge.example', repo: 'acme/app' },
+      pr: { title: 'Fix', status: 'open', updatedAt: '2026-01-01', url: 'https://forge.example/acme/app/pulls/9' },
+    } as PRLink;
+    vi.spyOn(api, 'sessions').mockResolvedValueOnce([]);
+    vi.mocked(prWorkflowApi.background).mockResolvedValue({ pullRequests: [saved] });
+    const client = new QueryClient();
+    show(current, [], client);
+    expect(await screen.findByRole('img', { name: 'PR status: Open' })).toBeVisible();
+    publishForgeStatus(client, 'pr', saved.remoteId, {
+      ...saved.pr, ...saved.remote, number: saved.number, status: 'closed', updatedAt: '2026-02-01',
+    }, beginForgeStatusRead());
+    expect(await screen.findByRole('img', { name: 'PR status: Closed' })).toBeVisible();
   });
 
 });

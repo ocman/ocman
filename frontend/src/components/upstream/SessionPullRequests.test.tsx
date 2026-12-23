@@ -9,6 +9,7 @@ import { prWorkflowApi, type PRLink } from '../../lib/prWorkflowApi';
 import { SessionPullRequests } from './SessionPullRequests';
 import { __handlePRMetadataForTests, __handleSessionChangedForTests } from '../../lib/useGlobalEvents';
 import { usePRChecks } from '../../lib/usePRChecks';
+import { beginForgeStatusRead, publishForgeStatus } from '../../lib/forgeItemStatus';
 
 vi.mock('../../lib/prWorkflowApi', async (original) => ({ ...await original<typeof import('../../lib/prWorkflowApi')>(), prWorkflowApi: { links: vi.fn(), metadata: vi.fn(), change: vi.fn(), feedback: vi.fn() } }));
 vi.mock('../../lib/usePRChecks', async (original) => ({ ...await original<typeof import('../../lib/usePRChecks')>(), usePRChecks: vi.fn() }));
@@ -97,6 +98,20 @@ describe('SessionPullRequests', () => {
     expect(prWorkflowApi.metadata).toHaveBeenCalled();
     expect(screen.queryByRole('img', { name: /PR status:/ })).toBeNull();
     await act(async () => finish({ pullRequests: [{ ...link, pr: { ...link.pr, status: 'merged' } }] }));
+    expect(screen.getByRole('img', { name: 'PR status: Merged' })).toBeVisible();
+  });
+  it('keeps controls pending when a popover refreshes status before linked metadata arrives', async () => {
+    let finish!: (result: { pullRequests: PRLink[] }) => void;
+    vi.mocked(prWorkflowApi.metadata).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const { client } = mount();
+    expect(await screen.findByRole('link', { name: '#42 Improve authentication' })).toBeVisible();
+    await waitFor(() => expect(prWorkflowApi.metadata).toHaveBeenCalled());
+    await act(async () => publishForgeStatus(client, 'pr', link.remoteId, {
+      ...link.pr, number: link.number, status: 'merged', updatedAt: '2026-02-01',
+    }, beginForgeStatusRead()));
+    expect(screen.queryByRole('img', { name: /PR status:/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Fix' })).not.toBeInTheDocument();
+    await act(async () => finish({ pullRequests: [{ ...link, pr: { ...link.pr, status: 'merged', updatedAt: '2026-02-01' } }] }));
     expect(screen.getByRole('img', { name: 'PR status: Merged' })).toBeVisible();
   });
   it.each(['unavailable', 'rejected'])('marks a saved merge as last known after an %s lookup', async failure => {

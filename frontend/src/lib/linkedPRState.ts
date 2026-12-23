@@ -55,7 +55,7 @@ export function useLinkedPRState(links: PRLink[]) {
     if (merged?.has(mergeIdentity(link))) {
       return { ...link, pr: { ...pr, status: 'merged' as const, mergeable: undefined } };
     }
-    if (!base && pr === current) return undefined;
+    if (!base) return undefined;
     return { ...link, pr };
   });
 }
