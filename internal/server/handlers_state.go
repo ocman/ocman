@@ -435,33 +435,26 @@ func (s *Server) applyNotifySessionState(ctx context.Context, sessions []db.Sess
 	if err := s.overlayPRWatchTasks(ctx, sessions); err != nil {
 		return err
 	}
-	mode, err := s.archiveResurfaceMode(ctx)
-	if err != nil {
-		return err
-	}
-	seen, err := s.stateDB.SeenSessionStates(ctx)
-	if err != nil {
-		return err
-	}
-	archived, err := s.stateDB.ArchivedSessions(ctx)
-	if err != nil {
-		return err
-	}
-	archivedProjects, err := s.stateDB.ArchivedProjects(ctx)
-	if err != nil {
-		return err
-	}
 	conversations, err := s.conversationStateKeys(ctx)
 	if err != nil {
 		return err
 	}
-	for i := range sessions {
-		key := state.Key{Platform: s.sessionStatePlatform(sessions[i].Platform), SessionID: sessions[i].ID}
-		if conversation, ok := conversations[key.SessionID]; ok {
-			key = conversation
+	// This runs for nearly every session event: read the flags of the listed
+	// sessions only, not of every session ever seen or archived.
+	listed := newSidebarFlagKeys(conversations)
+	for _, row := range sessions {
+		key, ok := conversations[row.ID]
+		if !ok {
+			key = state.Key{Platform: s.sessionStatePlatform(row.Platform), SessionID: row.ID}
 		}
-
-		if seenState, ok := seen[key]; ok {
+		listed.add(row, key)
+	}
+	flags, err := s.sidebarFlags(ctx, listed)
+	if err != nil {
+		return err
+	}
+	for i, key := range listed.sessions {
+		if seenState, ok := flags.Seen[key]; ok {
 			seenAtUpdate := seenState.TimeUpdated
 			sessions[i].SeenTimeUpdated = seenAtUpdate
 			if seenAtUpdate >= sessions[i].TimeUpdated && (sessions[i].Status != db.StatusInterrupted || seenState.Interrupted) {
@@ -471,8 +464,8 @@ func (s *Server) applyNotifySessionState(ctx context.Context, sessions []db.Sess
 
 		// Use the same resurfacing policy as the full list: notify polls
 		// must not unarchive busy sessions behind the sidebar's back.
-		if archivedAtUpdate, ok := archived[key]; ok {
-			if s.shouldResurfaceSession(ctx, sessions[i], archivedAtUpdate, mode) {
+		if archivedAtUpdate, ok := flags.Archived[key]; ok {
+			if s.shouldResurfaceSession(ctx, sessions[i], archivedAtUpdate, flags.Mode) {
 				if err := s.stateDB.UnarchiveSession(ctx, key.Platform, key.SessionID); err != nil {
 					return err
 				}
@@ -481,7 +474,7 @@ func (s *Server) applyNotifySessionState(ctx context.Context, sessions []db.Sess
 			}
 		}
 		projectKey := projectsmod.ArchiveKey(sessions[i].RemoteID, sessions[i].Directory)
-		if archivedAt, ok := archivedProjects[projectKey]; ok && sessions[i].TimeUpdated <= archivedAt {
+		if archivedAt, ok := flags.Projects[projectKey]; ok && sessions[i].TimeUpdated <= archivedAt {
 			sessions[i].Archived = true
 		}
 	}
