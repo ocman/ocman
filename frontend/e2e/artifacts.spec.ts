@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, MOCK_SESSION, mockSessionWithLiveConnection, mockStream, oceMessage } from './fixtures';
 
 const artifact = {
   id: 'art-1', title: 'Build report', description: 'Nightly **build**', directory: '/home/user/projects/myapp', remoteId: 'local',
@@ -8,6 +8,45 @@ const artifact = {
     { kind: 'link', url: 'https://ci.example/run/1', label: 'CI run' },
   ],
 };
+
+test('opens an embedded STL in the conversation without fetching it before the click', async ({ mockedPage: page, browserName }) => {
+  const filePath = '/api/file/plate.4102444800.mac';
+  const body = 'solid plate\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid plate\n';
+  const requests: string[] = [];
+  page.context().on('request', request => { requests.push(new URL(request.url()).pathname); });
+  await page.route(/\/api\/file\/plate\.4102444800\.mac(?:\?.*)?$/, route => route.fulfill({ contentType: 'application/octet-stream', body }));
+  const session = mockSessionWithLiveConnection();
+  await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}(\\?|$)`), route => route.fulfill({ json: {
+    session, messages: [], parts: [], totalMessages: 0,
+  } }));
+  await mockStream(page, MOCK_SESSION.id, oceMessage({
+    sessionId: MOCK_SESSION.id,
+    role: 'assistant',
+    text: `[Plate](${filePath} "model/stl")`,
+  }).events);
+
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+  const open = page.getByRole('button', { name: 'Preview 3D' });
+  await expect(open).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Plate' })).toHaveAttribute('href', filePath);
+  const viewerAssets = () => requests.filter(path => /\b(?:StlViewer|stl\.worker)(?:[-.]|$)/.test(path));
+  expect(viewerAssets()).toEqual([]);
+  expect(requests).not.toContain(filePath);
+
+  await open.click();
+  const viewer = page.getByRole('region', { name: '3D preview of Plate' });
+  if (browserName === 'webkit') {
+    await expect(viewer.getByText('Could not render STL. WebGL 2 may be unavailable.', { exact: false }).or(viewer.getByRole('button', { name: 'Reset view' }))).toBeVisible();
+  } else {
+    await expect(viewer.getByRole('button', { name: 'Reset view' })).toBeVisible();
+    await expect(viewer.getByLabel('STL model')).toBeVisible();
+  }
+  expect(viewerAssets().some(path => path.includes('StlViewer'))).toBe(true);
+  expect(viewerAssets().some(path => path.includes('stl.worker'))).toBe(true);
+  expect(requests.filter(path => path === filePath)).toHaveLength(1);
+  await page.getByRole('button', { name: 'Close 3D preview' }).click();
+  await expect(viewer).toHaveCount(0);
+});
 
 test('loads the STL viewer, worker and owner-routed file only after Preview 3D', async ({ mockedPage: page, browserName }) => {
   const ownerPath = '/api/remote-resources/build-box/api/artifacts/art-1';

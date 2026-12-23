@@ -118,6 +118,9 @@ the plus and minus keys to zoom. The preview is read-only and does not infer phy
 Files over 16 MiB or 300,000 triangles, and browsers without WebGL 2, can still
 download the original. Public share pages offer download without the 3D preview.
 
+STL files embedded with `embed_file` also offer **Preview 3D** in the
+conversation. The original file link remains beside the preview control.
+
 The browser fetches the STL through the existing owner-routed artifact file
 endpoint only after the click. It loads a separate Three.js viewer chunk and
 parses geometry in a dedicated worker. Closing the preview releases the worker

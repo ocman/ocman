@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExploreLinksContext } from '../../lib/exploreLinks';
+import { PreviewOwnerContext } from '../../lib/previews';
 
 class ResizeObserver {
   observe() {}
@@ -21,6 +22,10 @@ vi.mock('mermaid', () => ({
     initialize: initializeMermaid,
     render: renderDiagram,
   },
+}));
+
+vi.mock('../model-preview/StlViewer', () => ({
+  StlViewer: ({ url, name }: { url: string; name: string }) => <section aria-label={`3D preview of ${name}`} data-url={url} />,
 }));
 
 const { postJSON } = vi.hoisted(() => ({ postJSON: vi.fn() }));
@@ -162,6 +167,37 @@ describe('MarkdownText', () => {
     expect(screen.queryByTestId('inline-video')).toBeNull();
     expect(screen.getByRole('link', { name: 'Remote clip' })).toHaveAttribute('href', 'https://cdn.example/clip.mp4');
     expect(screen.getByRole('img', { name: 'Chart' })).toHaveAttribute('title', 'Quarterly');
+  });
+
+  it('previews an embedded STL on click using its refreshed local file URL', async () => {
+    postJSON.mockResolvedValueOnce({ url: '/api/file/L3Yu.4102444800.fresh' });
+    const fetchPreview = vi.fn();
+    vi.stubGlobal('fetch', fetchPreview);
+    try {
+      render(<MarkdownContent text={'[Bracket](/api/file/L3Yu.sig "model/stl")'} />);
+      const link = screen.getByRole('link', { name: 'Bracket' });
+      const preview = screen.getByRole('button', { name: 'Preview 3D' });
+      expect(link).toHaveAttribute('href', '/api/file/L3Yu.sig');
+      expect(screen.queryByRole('region', { name: '3D preview of Bracket' })).not.toBeInTheDocument();
+      expect(fetchPreview).not.toHaveBeenCalled();
+      await waitFor(() => expect(link).toHaveAttribute('href', '/api/file/L3Yu.4102444800.fresh'));
+      await userEvent.setup().click(preview);
+      expect(await screen.findByRole('region', { name: '3D preview of Bracket' })).toHaveAttribute('data-url', expect.stringMatching(/^\/api\/file\/L3Yu\.4102444800\.fresh\?t=\d+$/));
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Close 3D preview' }));
+      expect(screen.queryByRole('region', { name: '3D preview of Bracket' })).not.toBeInTheDocument();
+      expect(fetchPreview).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('routes remote STL previews to the owner and leaves external model links as links', async () => {
+    render(<PreviewOwnerContext.Provider value="box"><MarkdownContent text={'[Remote](/api/file/L3Yu.4102444800.mac "model/stl") [External](https://example.com/model.stl "model/stl")'} /></PreviewOwnerContext.Provider>);
+    expect(screen.getByRole('link', { name: 'Remote' })).toHaveAttribute('href', '/api/remote-resources/box/api/file/L3Yu.4102444800.mac');
+    expect(screen.getByRole('button', { name: 'Preview 3D' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'External' })).toHaveAttribute('href', 'https://example.com/model.stl');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Preview 3D' }));
+    expect(await screen.findByRole('region', { name: '3D preview of Remote' })).toHaveAttribute('data-url', expect.stringMatching(/^\/api\/remote-resources\/box\/api\/file\/L3Yu\.4102444800\.mac\?t=\d+$/));
   });
 
   it('shows the source when Mermaid cannot render it', async () => {

@@ -27,6 +27,7 @@ import { EXPLORE_FILE_PARAM, ExploreLinksContext, fileLinkPath } from '../../lib
 import { publishedResourceURL } from '../../lib/publishedResources';
 import { PreviewImage } from '../ImagePreview';
 import { InlineVideo } from '../InlineVideo';
+import { StlPreview } from '../model-preview/StlPreview';
 import { isPlayableVideoSource, isVideoType } from '../../lib/videoSource';
 import { CopyButton } from '../CopyButton';
 import { hasUnclosedCodeFence, splitMarkdownBlocks } from './markdownBlocks';
@@ -189,6 +190,9 @@ function MarkdownLink(props: any) {
   const routed = useInRouterContext();
   const factoryEnabled = useBetaFeatures((s) => s.factory);
   const path = fileLinkPath(originalHref ?? '', exploreLinks);
+  if (props.title === 'model/stl' && href && /^(?:\/api\/remote-resources\/[^/]+)?\/api\/file\/[^/?#]+(?:[?#]|$)/.test(href)) {
+    return <StlPreview url={href} fileHref={href} name={nodeText(children) || 'STL file'} />;
+  }
   const id = href?.startsWith('/session/') ? href.slice('/session/'.length) : '';
   const canonicalSession = isOcmanSessionId(id);
   if (canonicalSession && sessionLinks && routed && referenceId === id) return <SessionReference id={id}>{children}</SessionReference>;
@@ -324,9 +328,14 @@ function containsFactoryCard(children: ReactNode): boolean {
   });
 }
 
-// Factory approval cards include block Markdown; a paragraph cannot contain them.
+function containsStlEmbed(children: ReactNode): boolean {
+  return Children.toArray(children).some((child) =>
+    isValidElement<{ title?: string }>(child) && child.props.title === 'model/stl');
+}
+
+// Cards and 3D previews contain block content; a paragraph cannot contain them.
 function MarkdownParagraph({ children, node: _node, ...props }: ComponentProps<'p'> & ExtraProps) {
-  return containsFactoryCard(children) ? <div {...props}>{children}</div> : <p {...props}>{children}</p>;
+  return containsFactoryCard(children) || containsStlEmbed(children) ? <div {...props}>{children}</div> : <p {...props}>{children}</p>;
 }
 
 const MARKDOWN_COMPONENTS = { p: MarkdownParagraph, pre: CodeBlockPre, a: MarkdownLink, img: MarkdownImage, table: MarkdownTable, blockquote: MarkdownQuote };

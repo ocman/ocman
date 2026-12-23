@@ -48,6 +48,7 @@ func TestEmbedFile_Success(t *testing.T) {
 		{"demo.mp4", "mp4", "Demo", `![Demo](http://x/api/file/tok-for-demo.mp4 "video/mp4")`},
 		{"clip.WEBM", "webm", "", `![clip.WEBM](http://x/api/file/tok-for-clip.WEBM "video/webm")`},
 		{"screen.mov", "mov", "", `![screen.mov](http://x/api/file/tok-for-screen.mov "video/quicktime")`},
+		{"Bracket.STL", "solid bracket", "Bracket", `[Bracket](http://x/api/file/tok-for-Bracket.STL "model/stl")`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.file, func(t *testing.T) {
