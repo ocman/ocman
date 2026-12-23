@@ -2252,7 +2252,8 @@ flowchart LR
   check and its write are atomic across tabs, and an aborted transaction leaves
   nothing half-applied. Each tab keeps a synchronous in-memory snapshot (a Map for
   text, Zustand for drafts and receipts), hydrated in one transaction before the
-  app renders. After a commit, BroadcastChannel tells other tabs which keys
+  app renders. Startup waits at most two seconds for it, because WebKit can hold
+  the transaction after an app switch; late hydration applies in the background. After a commit, BroadcastChannel tells other tabs which keys
   changed and they re-read them; a per-key local edit counter stops a database
   read from overwriting a newer local edit. Hydration imports the pre-IndexedDB
   `ocman.composerDrafts.v1` localStorage map once without overwriting stored text.

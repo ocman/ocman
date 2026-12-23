@@ -25,11 +25,15 @@
     -->
     <style>
       html, body { background: #1e1e2e; color-scheme: dark; }
+      /* Boot screen: constraints in e2e/ipad-resume.spec.ts. */
+      #boot { display: grid; place-content: center; justify-items: center; gap: 12px; height: 100vh; color: #a6adc8; font: 14px sans-serif; }
+      #boot a { color: #89b4fa; animation: boot-reload 8s step-end both; }
+      @keyframes boot-reload { from { visibility: hidden; } to { visibility: visible; } }
     </style>
     <title>ocman</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="boot"><svg viewBox="0 0 48 48" width="64" height="64" fill="none" stroke-width="3" aria-hidden="true"><path stroke="#a6e3a1" d="M11 17l8 7-8 7"/><path stroke="#89b4fa" d="M22 31h15"/></svg><span role="status">Loading ocman…</span><a href="">Reload</a></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

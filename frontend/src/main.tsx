@@ -15,8 +15,11 @@ import { hydrateDrafts } from './lib/newConversationDrafts'
 import { installAuthIntegration, startAuthBootstrap } from './lib/authStore'
 import { registerServiceWorker } from './lib/registerServiceWorker'
 import { installDesktopShell } from './lib/desktopShell'
-import { installExternalLinks } from './lib/externalLinks'
+import { installExternalLinks, isIOS } from './lib/externalLinks'
 import { installPreloadRecovery } from './lib/preloadRecovery'
+import { settleWithin } from './lib/settleWithin'
+
+const DRAFT_HYDRATION_TIMEOUT_MS = 2_000
 
 // Inside the Wails desktop window, tag <body> with `wails-app` so CSS can
 // apply platform-specific styles (traffic-light clearance, drag region,
@@ -25,6 +28,10 @@ if (typeof window !== 'undefined') installDesktopShell()
 
 // Optional iOS rewrite of external links to Chrome (Settings → Behaviour).
 installExternalLinks()
+
+// Undo the page offset iPadOS can leave behind after the keyboard or an app switch.
+// Loaded separately: other devices never need it.
+if (isIOS()) void import('./lib/viewportRepair').then((m) => m.installViewportRepair()).catch(() => { /* Best effort. */ })
 
 installPreloadRecovery(__OCMAN_BUILD_HASH__)
 
@@ -50,8 +57,12 @@ warmDirectSessionRoute(window.location.pathname)
 // Composers read drafts synchronously, so load them from IndexedDB first: an
 // edit typed before that would otherwise overwrite stored text. A failed or
 // blocked database still starts the app; drafts then live in memory only and
-// session starts fail closed.
-void hydrateDrafts().catch((error) => remoteLog.warn('Could not load saved drafts', error)).then(() => {
+// session starts fail closed. WebKit can also leave the transaction pending for
+// minutes after an app switch (bug 315804), so stop waiting: hydration carries
+// on in the background and applies the stored drafts when it completes.
+const hydration = hydrateDrafts().catch((error) => remoteLog.warn('Could not load saved drafts', error))
+void settleWithin(hydration, DRAFT_HYDRATION_TIMEOUT_MS).then((settled) => {
+  if (!settled) remoteLog.warn('Starting before saved drafts loaded')
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />
