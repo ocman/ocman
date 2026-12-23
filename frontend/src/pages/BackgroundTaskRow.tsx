@@ -74,7 +74,7 @@ export function BackgroundTaskDetails({ runs, current: task, id, onClose }: {
     <TaskSchedule task={task} />
     <section aria-label={`History for ${task.title}`} className="background-task-history">
       <h4>Recent runs</h4>
-      <p>Available run history{task.schedule ? '. Recurring jobs retain only their latest run.' : '.'}</p>
+      <p>Available run history{task.schedule ? `. ${task.schedule.trigger ? 'On-demand' : 'Recurring'} jobs retain only their latest run.` : '.'}</p>
       {runs.length > 5 && <p>Showing the latest 5 of {runs.length} available runs.</p>}
       <ol aria-label={`Runs for ${task.title}`}>
         {runs.slice(0, 5).map(run => <li key={run.id}>

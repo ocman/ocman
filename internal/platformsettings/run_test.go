@@ -72,6 +72,13 @@ func (l *runLoop) save(enabled string) {
 	}
 }
 
+func (l *runLoop) exec(query string) {
+	l.Helper()
+	if _, err := l.store.SQL().ExecContext(l.Context(), query); err != nil {
+		l.Fatal(err)
+	}
+}
+
 func (l *runLoop) writes() int {
 	l.Helper()
 	var n int
@@ -189,6 +196,31 @@ func TestCancelledReloadClearsNextCheckAndGoesQuiet(t *testing.T) {
 		l.wait(time.Minute)
 		if n := l.writes() - before; n != 0 || l.reloads.Load() != 0 {
 			t.Fatalf("cancelled reload wrote %d times, reloaded %d times", n, l.reloads.Load())
+		}
+		l.cancel()
+		<-l.done
+		if n := l.writes() - before; n != 0 {
+			t.Fatalf("idle shutdown rewrote a cleared receipt %d times", n)
+		}
+	})
+}
+
+func TestCancelledReloadRetriesClearingNextCheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := startLoop(t)
+		l.idle.Store(false)
+		l.save("claudecode")
+		l.wait(time.Second + time.Millisecond)
+		l.exec(`CREATE TRIGGER refuse BEFORE UPDATE ON background_task BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+		l.save("opencode")
+		l.wait(time.Second)
+		if l.receipt().Schedule.NextRunAt == 0 {
+			t.Fatal("refused write cleared the hint")
+		}
+		l.exec(`DROP TRIGGER refuse`)
+		l.wait(time.Second)
+		if next := l.receipt().Schedule.NextRunAt; next != 0 {
+			t.Fatalf("stale next check: %d", next)
 		}
 	})
 }

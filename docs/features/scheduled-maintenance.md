@@ -54,8 +54,8 @@ The hint is approximate: slow passes, event-triggered runs and timer alignment c
 change when a check actually starts.
 
 Pending platform reload checks run on demand. They record nothing until a settings
-change or recovery requests a reload, so the row appears with the first attempt and
-later ages out like other finished tasks. Its details say what triggers it instead
+change, recovery or platform connection requests a reload, so the row appears with
+the first attempt and later ages out like other finished tasks. Its details say what triggers it instead
 of a cadence.
 
 ## Tracked jobs

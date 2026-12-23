@@ -96,8 +96,7 @@ func (m *Module) Run(ctx context.Context) {
 		case <-tick.C:
 			if !m.reloadRequested() {
 				if attempted { // the request was withdrawn, so no check follows
-					module.StopSchedule(ctx, reloadJob)
-					attempted = false
+					attempted = !module.StopSchedule(ctx, reloadJob)
 				}
 				continue
 			}

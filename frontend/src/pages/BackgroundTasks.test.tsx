@@ -125,7 +125,10 @@ describe('Background task table', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Check pending platform reloads' }));
     const schedule = within(screen.getByLabelText('Schedule for Check pending platform reloads'));
     expect(schedule.getByText('Runs when a platform reload is requested')).toBeVisible();
-    expect(schedule.queryByText(/Recurring|Next check/)).not.toBeInTheDocument();
+    expect(schedule.queryByText(/Next check/)).not.toBeInTheDocument();
+    const details = screen.getByRole('region', { name: 'Task group details for Check pending platform reloads' });
+    expect(details).toHaveTextContent('On-demand jobs retain only their latest run.');
+    expect(details).not.toHaveTextContent('Recurring');
   });
 
 });

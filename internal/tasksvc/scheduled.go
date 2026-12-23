@@ -115,7 +115,8 @@ func (m *Manager) StopSchedule(ctx context.Context, name string) error {
 	defer m.observed.Done()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	_, err := m.store.db.ExecContext(ctx, `UPDATE background_task SET data=json_set(data,'$.schedule.nextRunAt',0) WHERE kind=? AND task_key=?`, "schedule."+name, name)
+	_, err := m.store.db.ExecContext(ctx, `UPDATE background_task SET data=json_set(data,'$.schedule.nextRunAt',0) WHERE kind=? AND task_key=?
+		AND COALESCE(json_extract(data,'$.schedule.nextRunAt'),0)<>0`, "schedule."+name, name)
 	return err
 }
 

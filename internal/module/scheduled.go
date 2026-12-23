@@ -16,15 +16,20 @@ type Schedule struct {
 	Trigger string
 }
 
-// StopSchedule clears a recurring job's next-run hint when its loop exits.
-func StopSchedule(ctx context.Context, name string) {
+// StopSchedule clears a job's next-run hint when its loop exits or goes quiet.
+// It reports whether the hint is cleared, so a loop that lives on can retry.
+func StopSchedule(ctx context.Context, name string) bool {
 	if observer, ok := ctx.Value(scheduleObserverKey{}).(interface {
 		StopSchedule(context.Context, string) error
 	}); ok {
-		if err := observer.StopSchedule(ctx, name); err != nil && ctx.Err() == nil {
-			log.WithError(err).WithField("job", name).Warn("stopping scheduled task observation")
+		if err := observer.StopSchedule(ctx, name); err != nil {
+			if ctx.Err() == nil {
+				log.WithError(err).WithField("job", name).Warn("stopping scheduled task observation")
+			}
+			return false
 		}
 	}
+	return true
 }
 
 type ScheduleObserver interface {
