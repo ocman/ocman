@@ -1,11 +1,8 @@
-import { skipToken, useQueries, useQuery, type QueryClient } from '@tanstack/react-query';
-import { applyForgePRStatus, beginForgeStatusRead, forgeStatusKey, publishForgeStatus, type ForgeStatus } from './forgeItemStatus';
+import { skipToken, useQueries, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { applyForgePRStatus, beginForgeStatusRead, forgeStatusKey, publishConfirmedMerge, publishForgeStatus, useConfirmedMerges, type ForgeStatus } from './forgeItemStatus';
 import type { PRLink } from './prWorkflowApi';
 
 const key = (link: PRLink) => ['linked-pr', link.remoteId, link.remote.host, link.remote.repo, link.number];
-const mergeIdentity = ({ remote: { host, repo }, number }: PRLink) =>
-  JSON.stringify([host, host === 'github.com' ? repo.toLowerCase() : repo, number]);
-const mergedKey = ['linked-pr-merged'];
 interface Snapshot { order: number; pr: PRLink['pr'] }
 
 function isNewer(next: Snapshot, old: Snapshot) {
@@ -26,21 +23,14 @@ export function beginLinkedPRRead(client: QueryClient) {
       const next = { order: read, pr: link.pr };
       client.setQueryData<Snapshot>(key(link), old => !old || isNewer(next, old) ? next : undefined);
       publishForgeStatus(client, 'pr', link.remoteId, { ...link.pr, ...link.remote, number: link.number }, read);
-      if (link.pr.status === 'merged') {
-        const identity = mergeIdentity(link);
-        // The merge may finish after the view unmounts. Retain only terminal
-        // identities for this dashboard's lifetime, not the owner metadata.
-        client.setQueryDefaults(mergedKey, { gcTime: Infinity });
-        client.setQueryData<ReadonlySet<string>>(mergedKey, old => old?.has(identity) ? undefined : new Set([...(old ?? []), identity]));
-      }
+      if (link.pr.status === 'merged') publishConfirmedMerge(client, { ...link.remote, number: link.number });
     }
   };
 }
 
 /** A confirmed merge is terminal across owners, without sharing their metadata. */
 export function useConfirmedPRMerges(links: PRLink[]) {
-  const { data: merged } = useQuery<ReadonlySet<string>>({ queryKey: mergedKey, queryFn: skipToken, gcTime: Infinity });
-  return links.map(link => merged?.has(mergeIdentity(link)) ?? false);
+  return useConfirmedMerges(useQueryClient(), links.map(link => ({ ...link.remote, number: link.number })));
 }
 
 export function useLinkedPRState(links: PRLink[]) {

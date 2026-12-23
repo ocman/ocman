@@ -80,5 +80,8 @@ launches, using the owner's compound platform. Keep archive/quick settings in
   viewport changes; rate-limited reads never settle the result. Pause while hidden.
 - Cache settled checks by `host/repo@sha` in `prChecksCache.ts` localStorage,
   capped at the newest 1,000. Refresh clears this cache.
+- A merge confirmed through a linked PR is final in every view and for every
+  owner. Read PR rows through `useCurrentForgePR` and link previews through
+  `useSharedPreview`, which apply it, rather than showing a fetched status.
 - Launch prompts use customizable Settings templates persisted in state.db's
   `setting` table, not hard-coded client prompts.

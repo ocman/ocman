@@ -3,6 +3,7 @@ import { PREVIEW_AUTH_EVENT } from './previews';
 import type { PreviewResult } from './previews';
 import { queryClient } from './queryClient';
 import { prChecksCacheKey } from './prChecksCache';
+import { useConfirmedMerges } from './forgeItemStatus';
 
 export function previewPRContext(preview: PreviewResult, url: string) {
   const [repo, number] = preview.id.split('#');
@@ -57,5 +58,8 @@ export function publishPreview(owner: string, preview: PreviewResult, read: numb
 
 export function useSharedPreview(owner: string, preview: PreviewResult) {
   const { data } = useQuery<Snapshot>({ queryKey: previewKey(owner, preview), queryFn: skipToken, subscribed: !!preview.url }, queryClient);
-  return data?.preview ?? preview;
+  const current = data?.preview ?? preview;
+  const isForgePR = current.kind === 'pr' && !!current.url && !!current.status && (current.provider === 'github' || current.provider.startsWith('forgejo:'));
+  const [merged] = useConfirmedMerges(queryClient, [isForgePR ? previewPRContext(current, current.url!) : undefined]);
+  return merged && current.status !== 'Merged' ? { ...current, status: 'Merged' } : current;
 }

@@ -37,6 +37,33 @@ export function useForgeStatus(kind: Kind, owner: string, item: Identity) {
   return useQuery<Observation>({ queryKey: forgeStatusKey(kind, owner, item), queryFn: skipToken }, queryClient).data;
 }
 
+const mergedKey = ['linked-pr-merged'];
+const mergeIdentity = (item: Identity) => JSON.stringify(forgeStatusKey('pr', '', item));
+
+/**
+ * Record a merge confirmed through a linked PR. It may finish after the view
+ * unmounts, so retain the identity, but no owner metadata, for this
+ * dashboard's lifetime.
+ */
+export function publishConfirmedMerge(client: QueryClient, item: Identity) {
+  const identity = mergeIdentity(item);
+  client.setQueryDefaults(mergedKey, { gcTime: Infinity });
+  client.setQueryData<ReadonlySet<string>>(mergedKey, old => old?.has(identity) ? undefined : new Set([...(old ?? []), identity]));
+}
+
+/** A confirmed merge is terminal across owners, without sharing their metadata. */
+export function useConfirmedMerges(client: QueryClient, items: (Identity | undefined)[]) {
+  const { data: merged } = useQuery<ReadonlySet<string>>({ queryKey: mergedKey, queryFn: skipToken, gcTime: Infinity }, client);
+  return items.map(item => !!item && !!merged?.has(mergeIdentity(item)));
+}
+
+/** A forge PR snapshot with the newest status any view has read for it. */
+export function useCurrentForgePR(owner: string, snapshot: PR): PR {
+  const pr = applyForgePRStatus(snapshot, useForgeStatus('pr', owner, snapshot));
+  const [merged] = useConfirmedMerges(queryClient, [snapshot]);
+  return merged ? { ...pr, status: 'merged', mergeable: undefined } : pr;
+}
+
 export function applyForgePRStatus(pr: PR, current?: ForgeStatus): PR {
   if (!current || compareStatus(current, pr) < 0) return pr;
   const headSha = current.headSha ?? pr.headSha;

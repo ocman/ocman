@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { renderWithQuery as render } from '../../test/renderWithQuery';
 import { MemoryRouter } from 'react-router-dom';
@@ -10,6 +11,11 @@ import { SessionPullRequests } from './SessionPullRequests';
 import { __handlePRMetadataForTests, __handleSessionChangedForTests } from '../../lib/useGlobalEvents';
 import { usePRChecks } from '../../lib/usePRChecks';
 import { beginForgeStatusRead, publishForgeStatus } from '../../lib/forgeItemStatus';
+import { queryClient } from '../../lib/queryClient';
+import type { PreviewResult } from '../../lib/previews';
+import { InlinePreviewStatus } from '../InlinePreviewStatus';
+import { ProviderPreview } from '../ProviderLinkPreview';
+import { PRRow } from './PRRow';
 
 vi.mock('../../lib/prWorkflowApi', async (original) => ({ ...await original<typeof import('../../lib/prWorkflowApi')>(), prWorkflowApi: { links: vi.fn(), metadata: vi.fn(), change: vi.fn(), feedback: vi.fn() } }));
 vi.mock('../../lib/usePRChecks', async (original) => ({ ...await original<typeof import('../../lib/usePRChecks')>(), usePRChecks: vi.fn() }));
@@ -230,6 +236,36 @@ describe('SessionPullRequests', () => {
     expect(await screen.findByRole('img', { name: 'PR status: Merged' })).toBeVisible();
     expect(prWorkflowApi.links).toHaveBeenCalledWith('s1', link.platform, true);
     expect(screen.queryByRole('button', { name: 'Merge' })).not.toBeInTheDocument();
+  });
+  it.each([true, false])('updates link previews and project rows only after a successful merge (success: %s)', async success => {
+    const ready = greenPR();
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    if (success) vi.mocked(prWorkflowApi.change).mockResolvedValue({ ...ready, pr: { ...ready.pr, status: 'merged' } });
+    else vi.mocked(prWorkflowApi.change).mockRejectedValue(new Error('Forge refused the merge.'));
+    const preview = (number: number): PreviewResult => ({ provider: 'github', kind: 'pr', id: `Team/Repo#${number}`,
+      url: `https://github.com/Team/Repo/pull/${number}`, title: 'Linked', state: 'ok', status: 'Open' });
+    const views = (number: number) => <section aria-label={`Views ${number}`}>
+      <InlinePreviewStatus preview={preview(number)} />
+      <ProviderPreview preview={preview(number)} providers={[]} />
+      <PRRow pr={{ ...ready.pr, number }} directory="/repo" remoteId="local" remote="origin" />
+    </section>;
+    try {
+      render(<QueryClientProvider client={queryClient}><MemoryRouter><ConfirmContext.Provider value={confirm}>
+        <SessionPullRequests sessionId="s1" platform={link.platform} />{views(42)}{views(43)}
+      </ConfirmContext.Provider></MemoryRouter></QueryClientProvider>);
+      const statuses = (number: number, name: RegExp) => within(screen.getByRole('region', { name: `Views ${number}` })).queryAllByRole('img', { name });
+      expect(statuses(42, /PR status: Open/)).toHaveLength(3);
+      fireEvent.click(await screen.findByRole('button', { name: 'Merge' }));
+      if (success) await waitFor(() => expect(statuses(42, /PR status: Merged/)).toHaveLength(3));
+      else {
+        await screen.findByText(/Forge refused the merge/);
+        expect(statuses(42, /PR status: Open/)).toHaveLength(3);
+      }
+      expect(statuses(43, /PR status: Open/)).toHaveLength(3);
+    } finally {
+      queryClient.clear();
+      vi.unstubAllGlobals();
+    }
   });
   it.each(['mutation', 'snapshot'])('retains the merge from the %s if refresh fails', async source => {
     const ready = greenPR();
