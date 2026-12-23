@@ -32,8 +32,8 @@ the hub tunnels the browser WebSocket to the owner over a bidirectional gRPC
 stream, so keystrokes and PTY output cross the wire while the shell, cwd and
 tmux windows all stay on the remote.
 
-A remote advertises the platforms it runs (`-platforms`). One started with
-`claudecode` shows its Claude Code sessions on the hub too: listing, turns,
+A remote advertises the platforms its enabled connections run. One with
+Claude Code shows its Claude Code sessions on the hub too: listing, turns,
 permission prompts and new sessions all run on the remote, under the remote's
 own `claude` login. The hub needs no Claude install for this. A remote that
 runs several platforms appears once per platform (`r-<id>:opencode`,

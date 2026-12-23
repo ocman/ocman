@@ -119,14 +119,17 @@ database, configuration, native server and API authentication.
 These are conservative verification gates. A rejected native version may support
 isolation upstream but has not been verified by this integration.
 
-## Existing installations and command-line overrides
+## Existing installations and the `-platforms` flag
 
 Existing machine integrations migrate without forcing onboarding. Their native
 history/session identities, enabled intent and default preference are preserved.
 
-An explicit `-platforms` argument keeps the legacy command-line composition for
-that run. It does not rewrite the saved named collection, and named-connection
-onboarding is not offered while that override is active.
+The `-platforms` flag is deprecated. On the first start, before any connections
+are saved, it creates and enables a connection to the existing configuration of
+each listed platform and skips onboarding, which suits headless installs. After
+that ocman ignores it and logs a warning; it no longer selects platforms for one
+launch. The same applies to `OCMAN_PLATFORMS` and `startup.platforms`. Enable or
+disable connections in Settings and remove the option.
 
 Remote setup always targets the selected owner. A disconnected or unsupported
 remote never falls back to the local machine's accounts.

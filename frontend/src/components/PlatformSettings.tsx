@@ -16,7 +16,6 @@ export function PlatformSettings() {
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const [pending, setPending] = useState(false);
-  const [overridden, setOverridden] = useState(false);
   const [checking, setChecking] = useState<PlatformOption | null>(null);
   const [setup, setSetup] = useState<{ platform: PlatformOption; status: PlatformSetup | null; error: string } | null>(null);
   async function checkSetup(platform: PlatformOption) {
@@ -39,7 +38,6 @@ export function PlatformSettings() {
       setEnabled(value.enabled);
       setOptions(value.platforms ?? []);
       setPending(value.reloadPending ?? false);
-      setOverridden(value.overridden ?? false);
       setLoaded(true);
     }, (error: unknown) => setError(error instanceof Error ? error.message : 'Failed to load platforms'));
   }, []);
@@ -54,7 +52,7 @@ export function PlatformSettings() {
     <SettingRow setting="enabled-platforms" block>
       <form style={{ display: 'flex', flexDirection: 'column', gap: 12 }} onSubmit={(event) => {
         event.preventDefault();
-        if (!loaded || saving || checking || setup || overridden || enabled.length === 0) return;
+        if (!loaded || saving || checking || setup || enabled.length === 0) return;
         setSaving(true);
         setError('');
         setSaved(false);
@@ -68,16 +66,15 @@ export function PlatformSettings() {
         {options.map((platform) =>
           <div key={platform.id}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <ToggleField label={platform.label} checked={enabled.includes(platform.id)} disabled={!loaded || saving || !!checking || !!setup || overridden}
+          <ToggleField label={platform.label} checked={enabled.includes(platform.id)} disabled={!loaded || saving || !!checking || !!setup}
             onChange={(event) => {
               toggle(platform, event.target.checked);
             }} />{platform.label}</div>
           </div>)}
         {checking && <span role="status">Checking {checking.label} dependencies…</span>}
-        <Button type="submit" disabled={!loaded || saving || !!checking || !!setup || overridden || enabled.length === 0}>{saving ? 'Saving…' : 'Save'}</Button>
+        <Button type="submit" disabled={!loaded || saving || !!checking || !!setup || enabled.length === 0}>{saving ? 'Saving…' : 'Save'}</Button>
         {loaded && enabled.length === 0 && <InlineAlert>Enable at least one platform.</InlineAlert>}
         {(saved || pending) && <span role="status">{pending ? 'Saved. Applying after active turns, prompts and queued messages finish.' : 'Platform changes applied.'}</span>}
-        {overridden && <InlineAlert>Remove the explicit -platforms flag to configure platforms here.</InlineAlert>}
       </form>
     </SettingRow>
     {error && <InlineAlert>{error}</InlineAlert>}

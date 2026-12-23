@@ -40,7 +40,6 @@ startup:
   addr: "0.0.0.0:8228"
   public-base-url: "https://ocman.example.com"
   auth-password: "secret://file/run/secrets/ocman_password"
-  platforms: "claudecode"
   gui: false
 
 settings:
@@ -90,8 +89,9 @@ Environment overrides currently supported by the file loader are:
 | `OCMAN_REMOTE_LISTEN` | `remote-listen` |
 
 Other existing environment variables keep their documented behavior. A
-`startup.platforms` value or `OCMAN_PLATFORMS` pins the platform selection just
-like the corresponding flag; omit it to use editable `settings.platforms.enabled`.
+`startup.platforms` value or `OCMAN_PLATFORMS` is deprecated like the
+corresponding flag: it only creates the initial platform connections on the
+first start and is ignored afterwards.
 
 Restart ocman after editing startup options. Supported application settings are
 read from the file when their existing setting APIs are called. There is no file

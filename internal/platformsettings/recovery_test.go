@@ -14,7 +14,7 @@ func TestRecoveryReloadWaitsForAuthoritativeIdleWithoutFencingNewWork(t *testing
 	m := New(nil)
 	reloads := 0
 	idle := false
-	m.Configure(func() { reloads++ }, []string{"opencode"}, false, func(context.Context) (bool, error) { return idle, nil })
+	m.Configure(func() { reloads++ }, []string{"opencode"}, func(context.Context) (bool, error) { return idle, nil })
 	finish, err := m.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ func TestRecoveryReloadWaitsForAuthoritativeIdleWithoutFencingNewWork(t *testing
 func TestSavingUnchangedPlatformSelectionCannotCancelRecovery(t *testing.T) {
 	core := statetest.Open(t)
 	m := New(core)
-	m.Configure(func() {}, []string{"opencode"}, false, func(context.Context) (bool, error) { return true, nil })
+	m.Configure(func() {}, []string{"opencode"}, func(context.Context) (bool, error) { return true, nil })
 	m.RequestRecoveryReload()
 	w := httptest.NewRecorder()
 	m.settings(w, httptest.NewRequest(http.MethodPost, "/api/settings/platforms", strings.NewReader(`{"enabled":["opencode"]}`)))

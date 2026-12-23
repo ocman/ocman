@@ -116,10 +116,9 @@ See [Configuration](docs/configuration/_index.md#managed-opencode-server).
 ./ocman                              # default: listens on 127.0.0.1:8228
 ./ocman -addr localhost:9090         # custom listen address
 ./ocman -db /path/to/opencode.db     # custom OpenCode database path
-./ocman -platforms opencode,claudecode   # enable OpenCode and Claude Code
-./ocman -platforms claudecode            # Claude Code only, no OpenCode needed
-./ocman -platforms codex                 # opt-in Codex only
 ```
+
+Choose which coding tools ocman uses in **Settings → Platform connections**.
 
 See [Configuration](docs/configuration/_index.md) for the full flag and environment variable reference, including authentication setup.
 

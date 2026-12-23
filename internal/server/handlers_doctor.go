@@ -21,32 +21,10 @@ func (s *Server) handleDoctor(w http.ResponseWriter, r *http.Request) {
 	var checks []hostsvc.DoctorCheck
 	if c, ok := s.openCodeVersionCheck(); ok {
 		checks = append(checks, c)
-	} else if db := s.openCodeDBCheck(); s.connections == nil && (s.openCodeEnabled() || db.Hint != "") {
-		// Show the database issue when OpenCode was requested. It affects
-		// OpenCode operations, but does not prevent using the dashboard.
-		// Named connections own their databases; s.db is only the legacy handle.
-		checks = append(checks, db)
 	}
 	checks = append(checks, s.router().Local().Doctor(r.Context())...)
-	if issue, ok := s.startupIssue(IssueAntigravityUnavailable); ok {
-		checks = append(checks, hostsvc.DoctorCheck{ID: issue.ID, Label: "Antigravity", Required: len(s.registry.Platforms()) == 0, Detail: issue.Message, Hint: issue.Hint})
-	}
 	checks = append(checks, s.mcpListenerCheck(), s.loginShellPathCheck())
 	httpx.WriteJSON(w, map[string]any{"checks": checks, "logPath": s.logPath})
-}
-
-func (s *Server) openCodeDBCheck() hostsvc.DoctorCheck {
-	c := hostsvc.DoctorCheck{ID: "opencode-db", Label: "OpenCode database"}
-	if issue, ok := s.startupIssue(IssueOpenCodeDBMissing); ok {
-		c.Detail, c.Hint = issue.Message, "Run OpenCode once so it creates its database, then restart ocman"
-		return c
-	}
-	if s.db == nil {
-		c.Detail = "OpenCode platform is disabled (-platforms)"
-		return c
-	}
-	c.OK, c.Detail = true, "opened"
-	return c
 }
 
 // openCodeVersionCheck reports an installed OpenCode older than v2, which

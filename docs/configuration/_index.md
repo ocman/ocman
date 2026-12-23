@@ -123,9 +123,6 @@ supported settings back to that file.
 ./ocman                                      # default: listens on 127.0.0.1:8228
 ./ocman -addr localhost:9090                 # custom listen address
 ./ocman -db /path/to/opencode.db             # custom OpenCode database path
-./ocman -platforms opencode                 # OpenCode only; default: OpenCode and Claude Code
-./ocman -platforms claudecode               # Claude Code only
-./ocman -platforms opencode,codex           # OpenCode and Codex
 ```
 
 Ocman's own runtime state (archived/seen flags, auth secret, favorites and managed credentials) lives in
@@ -281,7 +278,7 @@ locality must not be used to justify `-auth-trust-localhost`.
 | `-log-file` | _(platform default)_ | Also write the log to this file (plain text, dir `0700`, file `0600`). Default `~/Library/Logs/ocman/ocman.log` on macOS, otherwise `$XDG_STATE_HOME/ocman/ocman.log` (`~/.local/state/ocman/ocman.log`). A file over 10 MB at startup moves to `ocman.log.1`. `-` or `off` logs to stderr only. Check this file when the desktop app fails to start. |
 | `-gui-boot-timeout` | `10s` | With `-gui`, how long to wait for the backend to answer before showing an error dialog instead of opening the window. In `-gui` mode every startup failure shows a native alert (macOS `osascript`, Linux `zenity` when installed) naming the log file. |
 | `-mcp-addr` | `127.0.0.1:8227` | Loopback listen address for the MCP endpoint. Clients authenticate with the bearer token in `mcp-token` beside `state.db` (see [MCP authentication](../features/mcp.md#authentication)); non-loopback addresses are refused. Empty disables it. |
-| `-platforms` | Saved connections, otherwise `opencode,claudecode` | Use legacy platform composition for this launch with a comma-separated list (`opencode`, `claudecode`, `codex`, `antigravity`). Does not rewrite saved connections. Without `opencode`, the OpenCode binary and database are not needed. See [Platform connections](../platforms/platform-connections.md), [Codex](../platforms/codex.md) and [Antigravity](../platforms/antigravity.md). |
+| `-platforms` | _(unset)_ | **Deprecated.** Comma-separated platforms (`opencode`, `claudecode`, `codex`, `antigravity`) to connect on the first start, skipping onboarding. Once connections are saved it is ignored with a warning. Also `OCMAN_PLATFORMS` and `startup.platforms`. Use [Platform connections](../platforms/platform-connections.md) instead. |
 | `-public-base-url` | _(unset)_ | Externally reachable base URL, e.g. `https://ocman.example.ts.net`. Used for the links ocman hands to readers elsewhere (share links, plugin attention notices) and for cookie/origin decisions. Falls back to the listen address, which only works locally. Also `OCMAN_PUBLIC_BASE_URL`. |
 | `-relay-url` | `https://relay-ocman.stenic.io` | Relay base URL for sharing, webhook enrollment and usage reports; overrides `OCMAN_RELAY_URL`. |
 | `-otel` | _(unset)_ | OTLP/HTTP endpoint; falls back to `OTEL_EXPORTER_OTLP_ENDPOINT`. |
@@ -475,13 +472,12 @@ enable adoption of unmanaged instances.
 
 Use **Settings → Platform connections** to add or enable a connection for the
 selected machine, including in the desktop app. Remote machines use their own
-connections. An explicit `-platforms` flag overrides the saved connections for
-that launch without changing them. OpenCode and Claude Code are enabled when no
-selection has been saved; Codex is opt-in.
+connections. With only Claude Code connections enabled, ocman does not need
+OpenCode.
 
-`-platforms claudecode` enables only Claude Code sessions. Setup, permissions, the opt-in
+Setup, permissions, the opt-in
 terminal-session hooks, subscription usage and limits are described in
-[Claude Code](../platforms/claude-code.md). Codex is opt-in: add `codex` to the list or
+[Claude Code](../platforms/claude-code.md). Codex is opt-in:
 add a Codex connection in Settings → Platform connections; see [Codex](../platforms/codex.md).
 
 ## Antigravity (optional)
@@ -489,18 +485,15 @@ add a Codex connection in Settings → Platform connections; see [Codex](../plat
 Install the [Antigravity CLI](https://antigravity.google/cli) and tmux on the
 machine that will run sessions. Run `agy` there and sign in. Then add an
 Antigravity connection in **Settings → Platform connections**. Antigravity is
-opt-in: it is not enabled by default. You can also include `antigravity` in
-Ocman's `-platforms` flag. For example,
-`ocman -platforms opencode,claudecode,antigravity` includes the two usual
-platforms. The flag replaces the saved selection for that launch.
+opt-in: it is not enabled by default.
 
 Antigravity uses the machine user's current sign-in. Ocman cannot pin that
 sign-in to a named account or set up a separate configuration, so a machine has
 at most one Antigravity connection and it always uses the existing
 configuration. The connection check and Doctor show whether `agy` and `tmux` are
 on PATH, and the connection check also shows the installed `agy` version.
-Neither verifies login. If an
-Antigravity selected with `-platforms` cannot start, Doctor reports why.
+Neither verifies login. If an enabled connection cannot start, its check reports
+why.
 Start new conversations with Antigravity in the composer. Ocman keeps those
 sessions in its own store so it can resume them safely. Conversations from
 your standalone Antigravity CLI appear in history but are read-only in Ocman:

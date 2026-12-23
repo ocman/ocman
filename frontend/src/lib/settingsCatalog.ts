@@ -76,7 +76,7 @@ export const SETTINGS = {
   },
   'enabled-platforms': {
     group: 'agents', title: 'Enabled platforms',
-    description: 'Choose the coding platforms enabled on this machine. Changes reload the backend after active turns, prompts and queued messages finish, without restarting the app. An explicit -platforms CLI flag overrides these choices. Configure remotes on their own Settings page.',
+    description: 'Choose the coding platforms enabled on this machine. Changes reload the backend after active turns, prompts and queued messages finish, without restarting the app. Configure remotes on their own Settings page.',
     example: 'Enable Claude Code in the desktop app without changing launch arguments. Keep at least one platform enabled.',
     keywords: 'opencode claude code desktop backend',
   },

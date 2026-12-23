@@ -51,13 +51,7 @@ func TestLegacyOpenCodeFactoryOwnsOnlyItsReadOnlyDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	nativePath := filepath.Join(t.TempDir(), "native.db")
-	native, err := db.OpenReadWrite(nativePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := native.Close(); err != nil {
-		t.Fatal(err)
-	}
+	createOpenCodeDB(t, nativePath)
 	factory := connectionFactory{state: core, dataDir: t.TempDir(), openCodeDB: nativePath, runtimeBuilder: func(ocruntime.NativeConnectionConfig, ocapi.Auth) (ocruntime.Runtime, error) {
 		return &factoryRuntime{}, nil
 	}}

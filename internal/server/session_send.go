@@ -122,7 +122,11 @@ func (s *Server) adapterForSession(ctx context.Context, platformID, sessionID st
 		return nil, false
 	}
 	if platformID != "" {
-		return s.registry.Get(platforms.ID(platformID))
+		if p, ok := s.registry.Get(platforms.ID(platformID)); ok || isRemotePlatformID(platformID) {
+			return p, ok
+		}
+		// A local platform kind names the session's own connection.
+		return s.registry.Get(platforms.ID(s.sessionRoute(platformID, sessionID)))
 	}
 	return s.registry.PlatformForSession(ctx, sessionID)
 }

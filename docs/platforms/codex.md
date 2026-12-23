@@ -42,15 +42,10 @@ reads, stores or refreshes your Codex credentials.
    run `pnpm setup`, reopen your terminal and ensure `PNPM_HOME` is on Ocman's
    PATH. Restart Ocman if its PATH changed, then click **Check again**. Nothing
    is installed without clicking **Install**.
-3. Add a Codex connection in **Settings → Platform connections**, or enable Codex for one launch:
+3. Add a Codex connection in **Settings → Platform connections**.
 
-   ```sh
-   ocman -platforms opencode,claudecode,codex
-   ocman -platforms codex                  # Codex only
-   ```
-
-   Codex is not enabled by default. Without `opencode` in the list, ocman does
-   not need OpenCode, its binary or its database.
+   Codex is not enabled by default. Without an enabled OpenCode connection,
+   ocman does not need OpenCode, its binary or its database.
 4. Pick a Codex model when starting a new conversation. The model list holds
    the models `codex` reports (`model/list`), tagged with their platform; a
    reference names the platform as a prefix, for example

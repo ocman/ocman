@@ -24,7 +24,7 @@ func TestHandleDoctorMixedResults(t *testing.T) {
 		{ID: "opencode", Required: true, OK: true, Detail: "/usr/bin/opencode"},
 		{ID: "tmux", OK: false, Detail: "tmux not found on PATH", Hint: "brew install tmux"},
 	}})
-	srv.WithStartupIssues(StartupIssue{ID: "opencode-db-missing", Message: "OpenCode database not found at /x"}).
+	srv.WithStartupIssues(StartupIssue{ID: IssueOpenCodeUnsupported, Message: "OpenCode v1 is installed", Hint: "Upgrade"}).
 		WithToolPathError(errors.New("boom")).
 		WithLogPath("/tmp/ocman.log")
 	srv.mcpListenErr = "127.0.0.1:8227: address already in use"
@@ -47,7 +47,7 @@ func TestHandleDoctorMixedResults(t *testing.T) {
 	want := []struct {
 		id string
 		ok bool
-	}{{"opencode-db", false}, {"opencode", true}, {"tmux", false}, {"mcp-listener", false}, {"login-shell-path", false}}
+	}{{"opencode-version", false}, {"opencode", true}, {"tmux", false}, {"mcp-listener", false}, {"login-shell-path", false}}
 	if len(got.Checks) != len(want) {
 		t.Fatalf("checks = %+v", got.Checks)
 	}
@@ -59,26 +59,6 @@ func TestHandleDoctorMixedResults(t *testing.T) {
 		if !c.OK && c.ID != "tmux" && c.Hint == "" {
 			t.Errorf("failing check %s has no hint", c.ID)
 		}
-	}
-	if got.Checks[0].Required {
-		t.Error("opencode-db must not block the dashboard")
-	}
-}
-
-func TestDoctorMissingOnlyOpenCodeDatabaseIsOptional(t *testing.T) {
-	srv, _ := newSessionsTestServer(t)
-	srv.WithStartupIssues(StartupIssue{ID: IssueOpenCodeDBMissing, Message: "OpenCode database not found at /isolated/opencode.db"})
-	srv.hostRouter = hostsvc.NewRouter(doctorHost{})
-	rr := httptest.NewRecorder()
-	srv.handleDoctor(rr, httptest.NewRequest(http.MethodGet, "/api/doctor", nil))
-	var got struct {
-		Checks []hostsvc.DoctorCheck `json:"checks"`
-	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Checks) == 0 || got.Checks[0].ID != "opencode-db" || got.Checks[0].OK || got.Checks[0].Required {
-		t.Fatalf("missing OpenCode must be reported without blocking: %+v", got.Checks)
 	}
 }
 
@@ -94,10 +74,6 @@ func TestDoctorChecksHealthy(t *testing.T) {
 	}
 	if c := srv.loginShellPathCheck(); !c.OK {
 		t.Errorf("login-shell-path = %+v", c)
-	}
-	srv.db = nil
-	if c := srv.openCodeDBCheck(); c.OK {
-		t.Errorf("opencode-db without db = %+v", c)
 	}
 }
 
@@ -157,42 +133,6 @@ func TestDoctorReportsUnsupportedOpenCodeVersion(t *testing.T) {
 					t.Fatalf("database check shown for a refused OpenCode: %+v", c)
 				}
 			}
-		})
-	}
-}
-
-// An explicitly selected Antigravity that failed to build is reported, not
-// silently omitted, and blocks setup only when nothing else can run.
-func TestDoctorReportsUnavailableAntigravity(t *testing.T) {
-	for _, tt := range []struct {
-		name     string
-		other    bool
-		required bool
-	}{{"only Antigravity", false, true}, {"with Claude", true, false}} {
-		t.Run(tt.name, func(t *testing.T) {
-			srv, reg := newSessionsTestServer(t)
-			if tt.other {
-				reg.Register(&fakePlatform{PlatformID: "claudecode"})
-			}
-			srv.WithStartupIssues(StartupIssue{ID: IssueAntigravityUnavailable, Message: "Antigravity could not start: boom", Hint: "Check"})
-			srv.hostRouter = hostsvc.NewRouter(doctorHost{})
-			rr := httptest.NewRecorder()
-			srv.handleDoctor(rr, httptest.NewRequest(http.MethodGet, "/api/doctor", nil))
-			var got struct {
-				Checks []hostsvc.DoctorCheck `json:"checks"`
-			}
-			if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
-				t.Fatal(err)
-			}
-			for _, c := range got.Checks {
-				if c.ID == IssueAntigravityUnavailable {
-					if c.OK || c.Required != tt.required || c.Detail != "Antigravity could not start: boom" || c.Hint != "Check" {
-						t.Fatalf("Antigravity check = %+v", c)
-					}
-					return
-				}
-			}
-			t.Fatalf("no Antigravity check in %+v", got.Checks)
 		})
 	}
 }

@@ -42,37 +42,6 @@ func TestV2ServerPasswordGeneratesOnceAndPersists(t *testing.T) {
 	}
 }
 
-func TestPinOpenCodeDB(t *testing.T) {
-	absRel, _ := filepath.Abs("rel/oc.db")
-	for _, tc := range []struct {
-		name, env, path string
-		explicit        bool
-		wantPath        string
-		wantEnv         string
-	}{
-		{"default path pins writer", "", db.DefaultDBPath(), false, db.DefaultDBPath(), db.DefaultDBPath()},
-		{"explicit default overrides environment", "/set/oc.db", db.DefaultDBPath(), true, db.DefaultDBPath(), db.DefaultDBPath()},
-		{"relative environment is resolved before launch", "rel/oc.db", db.DefaultDBPath(), false, absRel, absRel},
-		{"custom path is exported absolute", "", "rel/oc.db", true, absRel, absRel},
-		{"user OPENCODE_DB is read when -db is not given", "/set/oc.db", db.DefaultDBPath(), false, "/set/oc.db", "/set/oc.db"},
-		{"explicit -db overrides OPENCODE_DB", "/set/oc.db", "/other.db", true, "/other.db", "/other.db"},
-		{"empty path falls back to the default", "", "", true, db.DefaultDBPath(), db.DefaultDBPath()},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("OPENCODE_DB", tc.env)
-			if tc.env == "" {
-				_ = os.Unsetenv("OPENCODE_DB")
-			}
-			if got := pinOpenCodeDB(tc.path, tc.explicit); got != tc.wantPath {
-				t.Errorf("path = %q, want %q", got, tc.wantPath)
-			}
-			if got := os.Getenv("OPENCODE_DB"); got != tc.wantEnv {
-				t.Errorf("OPENCODE_DB = %q, want %q", got, tc.wantEnv)
-			}
-		})
-	}
-}
-
 func TestSharesServiceDB(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

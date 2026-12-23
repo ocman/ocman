@@ -17,9 +17,9 @@ implementation and its supported native modes.
 - Shared admission fences prevent new work during disable/removal; prompt
   replies and abort remain available so active work can settle. Retained source
   bindings allow disabled/removed history to stay browsable, not executable.
-- Saved-collection startup composes multiple adapters of one kind. Explicit
-  `-platforms` remains a legacy CLI override, does not rewrite saved intent, and
-  does not advertise editable named-connection onboarding for that run.
+- Saved-collection startup composes multiple adapters of one kind. The
+  deprecated `-platforms` flag only seeds the first collection and is ignored
+  once connections are saved.
 - Claude, Codex and OpenCode have explicit account-scoped constructors and native
   metadata inspectors. Unknown authentication/configuration/version combinations
   fail closed rather than borrowing machine credentials or another account.

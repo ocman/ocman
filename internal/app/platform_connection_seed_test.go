@@ -4,11 +4,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/server"
 	"github.com/ocman/ocman/internal/state"
+	"github.com/ocman/ocman/internal/state/statetest"
 )
 
 func TestConnectionSeedUsesPreOpenSnapshotAndNeverReseeds(t *testing.T) {
@@ -115,5 +117,75 @@ func TestExistingInstallationRejectsMissingOrEmptyState(t *testing.T) {
 	}
 	if existed, err := existingInstallation(path); err != nil || !existed {
 		t.Fatalf("preexisting state: %v %v", existed, err)
+	}
+}
+
+func TestPlatformsFlagOnlySeedsTheFirstStart(t *testing.T) {
+	enabledKinds := func(t *testing.T, store *platformconnections.Store) []string {
+		t.Helper()
+		collection, err := store.Read(t.Context())
+		if err != nil || !collection.Initialized {
+			t.Fatalf("collection: %+v %v", collection, err)
+		}
+		var kinds []string
+		for _, c := range collection.Connections {
+			if c.Enabled {
+				kinds = append(kinds, c.Kind)
+			}
+		}
+		return kinds
+	}
+	for _, existed := range []bool{false, true} {
+		core := statetest.Open(t, server.ModuleSchemas()...)
+		if err := core.SetSetting(t.Context(), "platforms.enabled", "opencode"); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := startupConnections(t.Context(), core, existed, "unknown", connectionConfigurations()); err == nil {
+			t.Fatal("unknown platform accepted")
+		}
+		store, enabled, err := startupConnections(t.Context(), core, existed, " codex, claudecode ", connectionConfigurations())
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"claudecode", "codex"}
+		if got := enabledKinds(t, store); !slices.Equal(got, want) || !slices.Equal(enabled, want) {
+			t.Fatalf("existed=%v seeded %v, active %v", existed, got, enabled)
+		}
+		if c, err := store.Read(t.Context()); err != nil || !c.OnboardingComplete {
+			t.Fatalf("seeded start still asks for onboarding: %+v %v", c, err)
+		}
+		// Later starts ignore the flag, even a value that is no longer valid.
+		for _, selection := range []string{"opencode", "unknown", ""} {
+			store, _, err = startupConnections(t.Context(), core, true, selection, connectionConfigurations())
+			if err != nil {
+				t.Fatalf("%q: %v", selection, err)
+			}
+			if got := enabledKinds(t, store); !slices.Equal(got, want) {
+				t.Fatalf("%q changed saved connections to %v", selection, got)
+			}
+		}
+	}
+}
+
+func TestStartupWithoutPlatformsFlag(t *testing.T) {
+	core := statetest.Open(t, server.ModuleSchemas()...)
+	store, _, err := startupConnections(t.Context(), core, false, " ", connectionConfigurations())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err := store.Read(t.Context()); err != nil || len(c.Connections) != 0 || c.OnboardingComplete {
+		t.Fatalf("fresh start skipped onboarding: %+v %v", c, err)
+	}
+
+	core = statetest.Open(t, server.ModuleSchemas()...)
+	if err := core.SetSetting(t.Context(), "platforms.enabled", "invalid"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := startupConnections(t.Context(), core, true, "", connectionConfigurations()); err == nil {
+		t.Fatal("invalid saved selection accepted")
+	}
+	_ = core.Close()
+	if _, _, err := startupConnections(t.Context(), core, true, "codex", connectionConfigurations()); err == nil {
+		t.Fatal("unreadable connections accepted")
 	}
 }

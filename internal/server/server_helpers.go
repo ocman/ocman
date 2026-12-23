@@ -62,14 +62,8 @@ type StartupIssue struct {
 	Hint    string `json:"hint,omitempty"`
 }
 
-// Startup issue IDs the doctor turns into checks.
-const (
-	IssueOpenCodeDBMissing   = "opencode-db-missing"
-	IssueOpenCodeUnsupported = "opencode-unsupported-version"
-	// IssueAntigravityUnavailable is an explicitly selected Antigravity
-	// integration that could not be built.
-	IssueAntigravityUnavailable = "antigravity-unavailable"
-)
+// IssueOpenCodeUnsupported is the startup issue the doctor turns into a check.
+const IssueOpenCodeUnsupported = "opencode-unsupported-version"
 
 // WithStartupIssues records the non-fatal issues found at startup.
 func (s *Server) WithStartupIssues(issues ...StartupIssue) *Server {

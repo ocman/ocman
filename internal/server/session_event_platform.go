@@ -76,7 +76,7 @@ func (s *Server) hasNamedSessionPlatform(platform string) bool {
 	return false
 }
 
-// Explicit legacy CLI composition has no durable connection source resolver.
+// An unnamed registration has no durable connection source resolver.
 // Only its original native registration may retain the old wire identity.
 func (s *Server) legacySessionPlatform(platform string, row sessioncatalog.Session) (string, bool) {
 	owner, _ := platforms.SplitPlatformID(platform)

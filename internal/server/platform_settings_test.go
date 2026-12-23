@@ -91,7 +91,7 @@ func TestLegacyPlatformSaveRejectedWhileNamedConnectionsAuthoritative(t *testing
 	reloads := 0
 	s := New(nil, core, "127.0.0.1:0", platforms.NewRegistry(), nil)
 	s.connections, s.connectionStore = platformconnections.NewRouter(store), store
-	s.WithConfigReload(func() { reloads++ }, "opencode,claudecode", false)
+	s.WithConfigReload(func() { reloads++ }, []string{"opencode", "claudecode"})
 	mux, err := s.routes()
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +128,7 @@ func TestRebasedQueueDrainsDuringPlatformReload(t *testing.T) {
 		SendMessageFn: func(platforms.SendMessageRequest) error { sent++; return nil },
 	}
 	srv.registry.Register(p)
-	srv.WithConfigReload(func() {}, "opencode,claudecode", false)
+	srv.WithConfigReload(func() {}, []string{"opencode", "claudecode"})
 	req := platforms.SendMessageRequest{SessionID: "s", Message: "existing", Model: "provider/model"}
 	if err := srv.queueSvc().Enqueue(t.Context(), "opencode", true, req); err != nil {
 		t.Fatal(err)

@@ -69,7 +69,7 @@ func TestLegacyConnectionAuthenticatesToLaterService(t *testing.T) {
 	if err != nil || !auth.Enabled() {
 		t.Fatalf("auth=%v err=%v; want ocman's generated password", auth, err)
 	}
-	own, err := startupOpenCodePassword(t.Context(), core, "", true, true)
+	own, err := startupOpenCodePassword(t.Context(), core, "", true)
 	if err != nil {
 		t.Fatal(err)
 	}

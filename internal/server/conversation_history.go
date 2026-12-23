@@ -94,5 +94,10 @@ func (s *Server) observeHistoryChange(event string, data []byte) {
 	if json.Unmarshal(data, &change) != nil {
 		return
 	}
-	s.historyIngest.Observe(change.Platform, change.SessionID)
+	platform := change.Platform
+	if _, ok := s.registry.Get(platforms.ID(platform)); !ok && platform != "" {
+		// Workers are per connection, and events may only name the kind.
+		platform = s.sessionRoute(platform, change.SessionID)
+	}
+	s.historyIngest.Observe(platform, change.SessionID)
 }

@@ -73,7 +73,7 @@ func TestAntigravityOnlyStartupImportsExternalSession(t *testing.T) {
 		err = json.NewDecoder(resp.Body).Decode(&detail)
 		resp.Body.Close()
 		if err == nil && resp.StatusCode == http.StatusOK && detail.Session != nil &&
-			detail.Session.Platform == "antigravity" && slices.Contains(partTexts(detail), "Hello from Antigravity.") {
+			detail.Session.Platform == connectionID(t, base, "antigravity") && slices.Contains(partTexts(detail), "Hello from Antigravity.") {
 			if !slices.Contains(partTexts(detail), "Say hello.") || detail.Session.Title != "External Antigravity conversation" {
 				t.Fatalf("incomplete conversation: title=%q text=%v", detail.Session.Title, partTexts(detail))
 			}

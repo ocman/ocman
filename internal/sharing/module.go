@@ -72,7 +72,7 @@ func (m *Module) Routes(r module.Router) {
 // Subscribe appends each completed turn to the session's live shares.
 func (m *Module) Subscribe(b *module.Bus) {
 	b.OnSessionIdle(func(_ context.Context, e module.SessionIdle) {
-		m.OnSessionIdle(e.Platform, e.SessionID)
+		m.OnSessionIdle(e.Route, e.SessionID)
 	})
 }
 

@@ -10,7 +10,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -27,7 +26,6 @@ import (
 	codextransport "github.com/ocman/ocman/internal/platforms/codex/transport"
 	"github.com/ocman/ocman/internal/platforms/opencode/api"
 	opencodeplatform "github.com/ocman/ocman/internal/platforms/opencode/provider"
-	"github.com/ocman/ocman/internal/platformsettings"
 	"github.com/ocman/ocman/internal/pricing"
 	"github.com/ocman/ocman/internal/providerprotocol"
 	"github.com/ocman/ocman/internal/remote"
@@ -77,13 +75,7 @@ func run() {
 	guiAddr := flag.String("gui-addr", "127.0.0.1:0", "listen address for the backend when --gui is set (default picks an ephemeral port)")
 	dbPath := flag.String("db", db.DefaultDBPath(), "path to opencode.db")
 	historyPath := conversationHistoryFlag(flag.CommandLine)
-	platformNames := make([]string, 0, len(knownPlatforms))
-	for name := range knownPlatforms {
-		platformNames = append(platformNames, name)
-	}
-	sort.Strings(platformNames)
-	knownPlatformNames := strings.Join(platformNames, ", ")
-	platformsFlag := flag.String("platforms", platformsettings.Default, "override saved platforms with a comma-separated list ("+knownPlatformNames+")")
+	platformsFlag := flag.String("platforms", "", "deprecated: comma-separated platforms ("+strings.Join(knownPlatformNames(), ", ")+") to connect on the first start; ignored once connections are saved, use Settings instead")
 	authPassword := flag.String("auth-password", "", "password required to access ocman (prefer "+authPasswordEnv+" env or -auth-password-file)")
 	authPasswordFile := flag.String("auth-password-file", "", "read auth password from file (trimmed of trailing whitespace)")
 	authSessionTTL := flag.Duration("auth-session-ttl", 30*24*time.Hour, "auth cookie lifetime")
@@ -202,32 +194,13 @@ func run() {
 		if historyDB != nil {
 			defer historyDB.Close()
 		}
-		platformsExplicit := false
-		flag.Visit(func(f *flag.Flag) { platformsExplicit = platformsExplicit || f.Name == "platforms" })
-		if *platformsFlag, err = platformsettings.Resolve(ctx, stateDB, *platformsFlag, platformsExplicit); err != nil {
-			fatal("Failed to load platform settings: %v", err)
-		}
-		enabledPlatforms, err := selectedPlatforms(*platformsFlag, knownPlatformNames)
+		configs := connectionConfigurations()
+		connections, enabledPlatforms, err := startupConnections(ctx, stateDB, existed, *platformsFlag, configs)
 		if err != nil {
-			fatal("%v", err)
+			cancel()
+			return err
 		}
 		var startupIssues []server.StartupIssue
-		if platformsExplicit {
-			if issue := requireOpenCodeV2(enabledPlatforms); issue != nil {
-				startupIssues = append(startupIssues, *issue)
-			}
-		}
-
-		configs := connectionConfigurations()
-		var connections *platformconnections.Store
-		if !platformsExplicit {
-			connections, err = initializeConnections(ctx, stateDB, existed, enabledPlatforms, configs)
-			if err != nil {
-				cancel()
-				return err
-			}
-		}
-		var database *db.DB
 		openCodeDBPath := *dbPath
 		dbExplicit := false
 		flag.Visit(func(f *flag.Flag) { dbExplicit = dbExplicit || f.Name == "db" })
@@ -237,22 +210,6 @@ func run() {
 		if openCodeDBPath == "" {
 			openCodeDBPath = db.DefaultDBPath()
 		}
-		if platformsExplicit && enabledPlatforms["opencode"] {
-			openCodeDBPath = pinOpenCodeDB(openCodeDBPath, dbExplicit)
-			var issue *server.StartupIssue
-			database, issue, err = openOpenCodeDB(openCodeDBPath)
-			if err != nil {
-				cancel()
-				return err
-			}
-			if issue != nil {
-				startupIssues = append(startupIssues, *issue)
-				delete(enabledPlatforms, "opencode")
-			}
-			if database != nil {
-				defer database.Close()
-			}
-		}
 
 		// Before anything inherits from it: Claude approvals recorded before
 		// exact patterns would otherwise inherit as globs.
@@ -260,15 +217,7 @@ func run() {
 			fatal("Failed to upgrade Claude approval patterns: %v", err)
 		}
 
-		useService := platformsExplicit && database != nil && sharesServiceDB(openCodeDBPath)
-		opencodePassword, err := startupOpenCodePassword(ctx, stateDB, startupPassword, platformsExplicit && enabledPlatforms["opencode"], useService)
-		if err != nil {
-			fatal("Failed to configure OpenCode v2 server auth: %v", err)
-		}
-		opencodeAuth := ocapi.New(opencodePassword)
-		if useService && startupPassword == "" {
-			opencodeAuth = opencodeAuth.WithRegisteredService()
-		}
+		opencodeAuth := ocapi.New(startupPassword)
 
 		// Ensure this instance has a stable random identity + remote-access
 		// token (multi-remote support). Generated and persisted on first
@@ -281,62 +230,45 @@ func run() {
 		if err := enableRemoteManaged(ctx, stateDB, *remoteManaged); err != nil {
 			fatal("Failed to load managed remote settings: %v", err)
 		}
-		if connections != nil {
-			if err := bindMigratedHistorySources(ctx, connections, historyDB, ident.InstanceID); err != nil {
-				cancel()
-				return err
-			}
+		if err := bindMigratedHistorySources(ctx, connections, historyDB, ident.InstanceID); err != nil {
+			cancel()
+			return err
 		}
 
 		// Pre-warm the pricing table in the background so the first metrics request
 		// doesn't block on a remote fetch.
 		go pricing.Load()
 
-		// Saved named connections are authoritative unless -platforms overrides.
+		// Saved named connections are authoritative.
 		registry := platforms.NewRegistry()
-		var integrations []platforms.Integration
-		var keys []platforms.ID
 		factory := connectionFactory{state: stateDB, dataDir: filepath.Dir(stateDBPath), mcpAddr: *mcpAddr, openCodeDB: openCodeDBPath, legacyAuth: opencodeAuth}
-		if connections != nil {
-			blocked, issues, checkErr := blockedConnectionKinds(ctx, connections)
-			if checkErr != nil {
-				cancel()
-				return checkErr
-			}
-			factory.blockedKinds = blocked
-			startupIssues = append(startupIssues, issues...)
+		blocked, issues, err := blockedConnectionKinds(ctx, connections)
+		if err != nil {
+			cancel()
+			return err
 		}
-		if platformsExplicit {
-			var issues []server.StartupIssue
-			integrations, issues = explicitIntegrations(ctx, enabledPlatforms, database, stateDB, opencodeAuth)
-			startupIssues = append(startupIssues, issues...)
-		} else {
-			integrations, keys, err = factory.buildCollection(ctx, connections)
-			if err != nil {
-				cancel()
-				return err
-			}
+		factory.blockedKinds = blocked
+		startupIssues = append(startupIssues, issues...)
+		integrations, keys, err := factory.buildCollection(ctx, connections)
+		if err != nil {
+			cancel()
+			return err
 		}
 		for _, p := range integrations {
 			if closer, ok := p.(interface{ Close() }); ok {
 				defer closer.Close()
 			}
 		}
-		var connectionRouter *platformconnections.Router
-		if connections != nil {
-			connectionRouter = platformconnections.NewRouter(connections)
-		}
+		connectionRouter := platformconnections.NewRouter(connections)
 		preparation, err := composeConnectionSessionCore(ctx, stateDB, historyDB, registry, integrations, ident.InstanceID, keys, connections, connectionRouter)
 		if err != nil {
 			startupErr := canonicalStartupError(ctx, err)
 			cancel()
 			return startupErr
 		}
-		if connections != nil {
-			if err := registerRetainedConnections(ctx, stateDB, historyDB, registry, connectionRouter, connections, ident.InstanceID); err != nil {
-				cancel()
-				return err
-			}
+		if err := registerRetainedConnections(ctx, stateDB, historyDB, registry, connectionRouter, connections, ident.InstanceID); err != nil {
+			cancel()
+			return err
 		}
 		auth, err := buildAuth(ctx, stateDB, *authPassword, *authPasswordFile, *authSessionTTL, *addr, *authTrustLocalhost)
 		if err != nil {
@@ -346,7 +278,7 @@ func run() {
 		// In GUI mode the server listens on an ephemeral loopback port that
 		// is only reachable from the Wails WebView proxy.  In headless mode
 		// it listens on *addr as before.
-		srv := server.New(database, stateDB, listener.Addr().String(), registry, auth)
+		srv := server.New(nil, stateDB, listener.Addr().String(), registry, auth)
 		factory.reloadPending = srv.ConnectionReloadPending
 		lifecycle := connectionLifecycle(factory, connectionRouter, keys, integrations)
 		srv.
@@ -359,12 +291,11 @@ func run() {
 			WithRelay(resolvedRelayURL, relaySource).
 			WithMCPAddr(*mcpAddr).
 			WithMCPTokenFile(mcpauth.TokenPath(state.DefaultDataDir())).
-			WithOpenCodeService(useService).
 			WithLogPath(logPath).
 			WithVersion(version).
 			WithStartupIssues(startupIssues...).
 			WithToolPathError(toolPathErr).
-			WithConfigReload(reload, *platformsFlag, platformsExplicit)
+			WithConfigReload(reload, enabledPlatforms)
 		if *guiMode {
 			srv.WithRemoteAccess(ident.InstanceID, "", false, false)
 		} else {

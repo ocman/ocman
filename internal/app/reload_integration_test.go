@@ -66,7 +66,7 @@ func TestPlatformReloadInProcess(t *testing.T) {
 			}
 			starts.Add(1)
 			return server.New(nil, store, ln.Addr().String(), registry, nil).
-				WithMCPAddr("").WithConfigReload(reload, strings.Join(enabled, ","), false).StartOnListener(ctx, ln)
+				WithMCPAddr("").WithConfigReload(reload, enabled).StartOnListener(ctx, ln)
 		})
 	}()
 	t.Cleanup(func() {

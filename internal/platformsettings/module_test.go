@@ -62,23 +62,15 @@ func TestSettings(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 	m.store = store
 	request("GET", "", 200, `"enabled":["claudecode"]`)
-	selected, err := Resolve(t.Context(), store, Default, false)
-	if err != nil || selected != "claudecode" {
+	selected, err := Load(t.Context(), store)
+	if err != nil || strings.Join(selected, ",") != "claudecode" {
 		t.Fatalf("saved startup: %q %v", selected, err)
-	}
-	selected, err = Resolve(t.Context(), store, "opencode", true)
-	if err != nil || selected != "opencode" {
-		t.Fatalf("CLI override: %q %v", selected, err)
-	}
-	selected, err = Resolve(t.Context(), store, "opencode,antigravity", true)
-	if err != nil || selected != "opencode,antigravity" {
-		t.Fatalf("Antigravity CLI override: %q %v", selected, err)
 	}
 	if err := store.SetSetting(t.Context(), setting, "unknown"); err != nil {
 		t.Fatal(err)
 	}
 	request("GET", "", 500, "")
-	if _, err := Resolve(t.Context(), store, Default, false); err == nil {
+	if _, err := Load(t.Context(), store); err == nil {
 		t.Fatal("invalid saved selection accepted")
 	}
 	if err := store.Close(); err != nil {
@@ -94,7 +86,7 @@ func TestSettingsRejectsSaveWhenNamedConnectionsAuthoritative(t *testing.T) {
 	store := statetest.Open(t)
 	named := true
 	m := New(store).WithNamedConnections(func() bool { return named })
-	m.Configure(func() {}, []string{"opencode", "claudecode"}, false, nil)
+	m.Configure(func() {}, []string{"opencode", "claudecode"}, nil)
 	r := &router{}
 	m.Routes(r)
 	post := func(body string) *httptest.ResponseRecorder {

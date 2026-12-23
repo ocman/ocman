@@ -130,7 +130,7 @@ exit 2
 	}
 	post("/api/sessions/start", map[string]any{"directory": project, "remoteId": "local", "platform": "antigravity",
 		"worktree": false, "prompt": first, "send": map[string]any{"message": first}}, http.StatusOK, &started)
-	if started.SessionID == "" || started.Platform != "antigravity" || !started.FirstMessageSent || started.Error != "" {
+	if started.SessionID == "" || started.Platform != connectionID(t, base, "antigravity") || !started.FirstMessageSent || started.Error != "" {
 		t.Fatalf("start = %+v", started)
 	}
 	path := base + "/api/session/" + started.SessionID
@@ -165,7 +165,7 @@ exit 2
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 		defer cancel()
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, path+"/stream?platform=antigravity", nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, path+"/stream?platform="+started.Platform, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -206,7 +206,7 @@ exit 2
 			t.Fatalf("turn %d did not stream %q: %v\nRecent events:\n%s", n, reply, scan.Err(), strings.Join(recent, "\n"))
 		}
 		waitRunningCount(1)
-		active, err := client.Get(path + "?platform=antigravity")
+		active, err := client.Get(path + "?platform=" + started.Platform)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -226,7 +226,7 @@ exit 2
 		var detail platforms.SessionDetail
 		var texts []string
 		eventually(t, fmt.Sprintf("turn %d settled", n), func() bool {
-			resp, err := client.Get(path + "?platform=antigravity")
+			resp, err := client.Get(path + "?platform=" + started.Platform)
 			if err != nil {
 				return false
 			}
@@ -276,7 +276,7 @@ exit 2
 		var exited *exec.ExitError
 		return (errors.As(err, &exited) && exited.ExitCode() == 1) || strings.Contains(string(out), "Z")
 	})
-	post("/api/session/"+started.SessionID+"/message?platform=antigravity", map[string]string{"message": second}, http.StatusNoContent, nil)
+	post("/api/session/"+started.SessionID+"/message?platform="+started.Platform, map[string]string{"message": second}, http.StatusNoContent, nil)
 	finishTurn(2, first, "Antigravity reply 1", second, "Antigravity reply 2")
 	post("/api/session/"+started.SessionID+"/auto-approve", map[string]bool{"enabled": false}, http.StatusNoContent, nil)
 	readAutoApprove(false, true)

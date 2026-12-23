@@ -320,7 +320,7 @@ flowchart LR
     Logs --> Session[Public session route]
 ```
 
-- **Claude Code** (`-platforms claudecode`). Ocman reads the transcripts under
+- **Claude Code**. Ocman reads the transcripts under
   `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR`) into the disposable
   `claude-index.db` beside state.db and drives sessions it starts or adopts by
   spawning the user's own `claude` binary with pipes (stream-json and the
@@ -334,13 +334,13 @@ flowchart LR
   observations are shared as advisory files under `claude-external` beside
   state.db; they produce non-blocking session warnings, not admission locks.
   See [Claude Code](../platforms/claude-code.md).
-- **Codex** (`-platforms codex`, opt-in). A separate read-only app-server supplies
+- **Codex** (opt-in). A separate read-only app-server supplies
   native history and catalogs for ingestion. A machine-wide tmux supervisor
   hosts another app-server for live thread operations; it starts on first use.
   Only rollout token accounting reads native files. Execution uses the user's
   own Codex login. Browsing uses retained history after ingestion, just like
   other platforms. See [Codex](../platforms/codex.md).
-- **Antigravity** (`-platforms antigravity` or one Settings connection, opt-in).
+- **Antigravity** (one Settings connection, opt-in).
   A read-only index lists conversations from the native `agy` store. An
   owner-local tmux supervisor runs `agy acp` for sessions Ocman creates in its
   private store; standalone conversations stay read-only. It uses the machine
@@ -1002,9 +1002,8 @@ flowchart TD
   command, with a timeout, bounded output and serialized installation. The modal
   rechecks on dismissal and enables the toggle only when prerequisites pass.
   Settings saves
-  the local startup selection in state.db. Application startup reads it before
-  opening the OpenCode database or registering adapters; an explicit
-  `-platforms` flag takes precedence. Saving fences new local turns while active
+  the local startup selection in state.db. Startup uses it, or the
+  deprecated `-platforms` flag, only to seed the first connections. Saving fences new local turns while active
   turns, pending prompts and existing queues drain. `internal/app.reloadBackend`
   then rebuilds the backend on the same address and process, including databases,
   analytics and prompt watchers. The desktop window stays open; browser SSE
@@ -1571,8 +1570,6 @@ flowchart TD
   Settings explains where to add the skills manually.
   An already provisioned managed connection does not rewrite its skills when
   restarting its OpenCode server.
-  The explicit `-platforms` path uses the active OpenCode config and XDG data.
-  Retirement unlinks only the exact verified symlink and preserves extracted data.
 - **internal/state.** Ocman's writable SQLite store: migrations, settings,
   routines and their immutable run snapshots, legacy inert Workflow rows,
   and the independent native Factory Issue graph. `Open` runs two batches.

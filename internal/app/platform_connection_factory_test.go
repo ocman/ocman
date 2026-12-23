@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -36,9 +37,9 @@ func TestBuildSavedCollectionKeepsDisabledIntentAndUnavailableEntries(t *testing
 	if _, err := store.Create(t.Context(), platformconnections.Input{Kind: "codex", Name: "Disabled", Configuration: "isolated", Directory: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
-	previous := knownPlatforms["claudecode"]
-	t.Cleanup(func() { knownPlatforms["claudecode"] = previous })
-	knownPlatforms["claudecode"] = func(context.Context, *db.DB, *state.DB, ocapi.Auth) platforms.Integration {
+	previous := legacyPlatforms["claudecode"]
+	t.Cleanup(func() { legacyPlatforms["claudecode"] = previous })
+	legacyPlatforms["claudecode"] = func(context.Context, *state.DB, ocapi.Auth) platforms.Integration {
 		return &platformtest.Fake{PlatformID: "claudecode"}
 	}
 	f := connectionFactory{state: core, dataDir: t.TempDir()}
@@ -46,7 +47,7 @@ func TestBuildSavedCollectionKeepsDisabledIntentAndUnavailableEntries(t *testing
 	if err != nil || len(adapters) != 1 || len(keys) != 1 {
 		t.Fatalf("saved collection: %v %v %v", adapters, keys, err)
 	}
-	knownPlatforms["claudecode"] = func(context.Context, *db.DB, *state.DB, ocapi.Auth) platforms.Integration { return nil }
+	legacyPlatforms["claudecode"] = func(context.Context, *state.DB, ocapi.Auth) platforms.Integration { return nil }
 	adapters, keys, err = f.buildCollection(t.Context(), store)
 	if err != nil || len(adapters) != 0 || len(keys) != 0 {
 		t.Fatalf("unavailable entries published: %v %v %v", adapters, keys, err)
@@ -89,10 +90,10 @@ func TestSavedRuntimeVersionBlockDoesNotRewriteIntent(t *testing.T) {
 	if blocked, issues, err := blockedConnectionKinds(t.Context(), store); err != nil || len(blocked) != 0 || len(issues) != 0 {
 		t.Fatal(blocked, issues, err)
 	}
-	if enabled, err := selectedPlatforms(" claudecode, ,codex ", "known"); err != nil || !enabled["claudecode"] || !enabled["codex"] {
+	if enabled, err := selectedPlatforms(" claudecode, ,codex "); err != nil || !enabled["claudecode"] || !enabled["codex"] {
 		t.Fatal(enabled, err)
 	}
-	if _, err := selectedPlatforms("unknown", "known"); err == nil {
+	if _, err := selectedPlatforms("unknown"); err == nil {
 		t.Fatal("unknown selection accepted")
 	}
 }
@@ -134,6 +135,67 @@ func TestConnectionSkillFailureIsVisibleInSettings(t *testing.T) {
 	check, err := connectionLifecycle(f, platformconnections.NewRouter(store), keys, native).Inspect(t.Context(), c)
 	if err != nil || check.Status != "error" || !strings.Contains(check.Instructions, "provisioning bundled OpenCode skills") {
 		t.Fatalf("skill failure not exposed in Settings: %+v, %v", check, err)
+	}
+}
+
+// createOpenCodeDB writes the smallest database OpenCode could have created.
+func createOpenCodeDB(t *testing.T, path string) {
+	t.Helper()
+	native, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := native.Exec(`CREATE TABLE session (id TEXT); CREATE TABLE message (id TEXT); CREATE TABLE part (id TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := native.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// OpenCode's database must have its tables before the connection is usable.
+func TestMachineOpenCodeConnectionNeedsUsableDatabase(t *testing.T) {
+	build := func(t *testing.T, path string) error {
+		t.Helper()
+		core := statetest.Open(t, platformconnections.Schema)
+		store := platformconnections.New(core)
+		if _, err := store.Initialize(t.Context(), platformconnections.Seed{ExistingInstallation: true, DefaultKind: "opencode",
+			Connections: []platformconnections.Input{{Kind: "opencode", Name: "Machine", Configuration: "existing", Directory: t.TempDir(), Enabled: true}}}); err != nil {
+			t.Fatal(err)
+		}
+		saved, err := store.Read(t.Context())
+		if err != nil || len(saved.Connections) != 1 || saved.Connections[0].LegacyKind != "opencode" {
+			t.Fatalf("machine connection: %+v, %v", saved, err)
+		}
+		f := connectionFactory{state: core, dataDir: t.TempDir(), openCodeDB: path, legacyAuth: ocapi.New("test"),
+			runtimeBuilder: func(ocruntime.NativeConnectionConfig, ocapi.Auth) (ocruntime.Runtime, error) {
+				return &factoryRuntime{}, nil
+			}}
+		p, err := f.build(t.Context(), saved.Connections[0])
+		if p != nil {
+			p.(interface{ Close() }).Close()
+		}
+		return err
+	}
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	empty := filepath.Join(t.TempDir(), "opencode.db")
+	writable, err := db.OpenReadWrite(empty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writable.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := build(t, empty); err == nil || !strings.Contains(err.Error(), "has no OpenCode schema") {
+		t.Errorf("empty database: %v", err)
+	}
+	if err := build(t, filepath.Join(t.TempDir(), "missing.db")); err == nil {
+		t.Error("missing database accepted")
+	}
+	if err := build(t, t.TempDir()); err == nil {
+		t.Error("directory accepted as a database")
 	}
 }
 

@@ -38,8 +38,8 @@ type connectionFactory struct {
 }
 
 func (f connectionFactory) build(ctx context.Context, c platformconnections.Connection) (platforms.Integration, error) {
-	if c.LegacyKind != "" && c.Kind != "opencode" {
-		p := knownPlatforms[c.Kind](ctx, nil, f.state, f.legacyAuth)
+	if legacy := legacyPlatforms[c.Kind]; c.LegacyKind != "" && legacy != nil {
+		p := legacy(ctx, f.state, f.legacyAuth)
 		if p == nil {
 			return nil, platformconnections.ErrUnavailable
 		}
@@ -183,7 +183,7 @@ func (f connectionFactory) openCode(ctx context.Context, c platformconnections.C
 	var adapter *opencode.Adapter
 	var legacyDB *db.DB
 	if c.LegacyKind == "opencode" {
-		legacyDB, err = db.Open(cfg.DBPath)
+		legacyDB, err = openOpenCodeDB(ctx, cfg.DBPath)
 		if err == nil {
 			adapter = opencode.New(legacyDB, f.state, pricing.Load(), auth)
 		}
@@ -206,13 +206,31 @@ func (f connectionFactory) openCode(ctx context.Context, c platformconnections.C
 	return &openCodeConnection{Adapter: adapter, host: host, legacyDB: legacyDB}, nil
 }
 
+// openOpenCodeDB rejects a database without OpenCode's tables: the file can
+// exist before OpenCode has created any.
+func openOpenCodeDB(ctx context.Context, path string) (*db.DB, error) {
+	database, err := db.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	ready, err := database.HasOpenCodeSchema(ctx)
+	if err == nil && !ready {
+		err = fmt.Errorf("OpenCode database at %s has no OpenCode schema; run OpenCode once, then restart ocman", path)
+	}
+	if err != nil {
+		_ = database.Close()
+		return nil, err
+	}
+	return database, nil
+}
+
 func (f connectionFactory) connectionAuth(ctx context.Context, c platformconnections.Connection) (ocapi.Auth, error) {
 	if c.LegacyKind == "opencode" {
 		if f.legacyAuth.Enabled() {
 			return f.legacyAuth, nil
 		}
 		shared := sharesServiceDB(f.openCodeDB)
-		password, err := startupOpenCodePassword(ctx, f.state, "", true, shared)
+		password, err := startupOpenCodePassword(ctx, f.state, "", shared)
 		auth := ocapi.New(password)
 		if shared {
 			auth = auth.WithRegisteredService()

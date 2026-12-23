@@ -124,9 +124,9 @@ Initialization happens once. Existing installations keep legacy mappings,
 enabled intent and exact default preference; new installations start empty with
 onboarding incomplete. An intentionally empty collection is never reseeded.
 
-Explicit `-platforms` remains a legacy CLI composition override. It does not
-rewrite the saved collection, register duplicate aliases or advertise named
-onboarding for that run. Original migrated machine configurations retain their
+The deprecated `-platforms` flag only supplies the seed when no collection exists
+yet, completing onboarding even on a new installation. An initialized collection
+ignores it. There is no composition path outside the saved collection. Original migrated machine configurations retain their
 legacy environment, physical source and recovery behavior.
 Their inventory readiness also follows that proven migration provenance; it does
 not claim the strict isolation verification required for newly added accounts.
@@ -222,8 +222,8 @@ flowchart LR
 - Settings → Platform connections offers Antigravity with only the existing
   configuration. The store accepts the kind only for the owner's native data
   directory, so each owner has at most one Antigravity connection, using the
-  machine user's current `agy` sign-in. `-platforms antigravity` still selects
-  it for one launch; a failed build is reported as a Doctor startup issue.
+  machine user's current `agy` sign-in. A failed build is
+  reported by the connection's inspection.
 - Connection inspection reports only local prerequisites: `agy` and tmux on
   PATH and the `agy` version. It launches no ACP session and never reports an
   account or isolation. Missing prerequisites show as setup required.

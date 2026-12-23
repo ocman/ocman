@@ -18,7 +18,7 @@ func TestReloadDrainsAndFencesNewWork(t *testing.T) {
 	m := New(store)
 	idle, reloads := false, 0
 	var readErr error
-	m.Configure(func() { reloads++ }, []string{"opencode", "claudecode"}, false, func(context.Context) (bool, error) { return idle, readErr })
+	m.Configure(func() { reloads++ }, []string{"opencode", "claudecode"}, func(context.Context) (bool, error) { return idle, readErr })
 	if m.tryReload(t.Context()) {
 		t.Fatal("unscheduled reload")
 	}
@@ -65,8 +65,7 @@ func TestReloadDrainsAndFencesNewWork(t *testing.T) {
 	if !m.tryReload(t.Context()) || reloads != 1 {
 		t.Fatalf("reloads: %d", reloads)
 	}
-	m.Configure(nil, nil, true, nil)
-	post(`{"enabled":["opencode"]}`, 409)
+	m.Configure(nil, nil, nil)
 	if m.tryReload(t.Context()) {
 		t.Fatal("reload without callback")
 	}
@@ -78,7 +77,7 @@ func TestIdleCheckDoesNotHoldTheLock(t *testing.T) {
 	m := New(nil)
 	checking, release := make(chan struct{}), make(chan struct{})
 	reloaded := false
-	m.Configure(func() { reloaded = true }, nil, false, func(context.Context) (bool, error) {
+	m.Configure(func() { reloaded = true }, nil, func(context.Context) (bool, error) {
 		close(checking)
 		<-release
 		return true, nil

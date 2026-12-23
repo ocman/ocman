@@ -68,7 +68,7 @@ esac
 		_ = json.NewDecoder(resp.Body).Decode(&detail)
 		resp.Body.Close()
 	}
-	if detail.Session == nil || detail.Session.Platform != "codex" || detail.Session.Directory != codextest.Directory || len(detail.Messages) != 2 {
+	if detail.Session == nil || detail.Session.Platform != connectionID(t, base, "codex") || detail.Session.Directory != codextest.Directory || len(detail.Messages) != 2 {
 		t.Fatalf("stored detail = %+v %d messages", detail.Session, len(detail.Messages))
 	}
 
@@ -87,7 +87,7 @@ esac
 	}
 	_ = json.NewDecoder(resp.Body).Decode(&started)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || started.Platform != "codex" || !started.FirstMessageSent {
+	if resp.StatusCode != http.StatusOK || started.Platform != connectionID(t, base, "codex") || !started.FirstMessageSent {
 		t.Fatalf("start = %d %+v\n%s", resp.StatusCode, started, out.String())
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)

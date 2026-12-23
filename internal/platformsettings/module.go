@@ -21,18 +21,18 @@ const Default = "opencode,claudecode"
 const setting = "platforms.enabled"
 
 type Module struct {
-	store               *state.DB
-	mu                  sync.Mutex
-	pending, overridden bool
-	recoveryPending     bool
-	connectionReloads   map[string]struct{}
-	active              []string
-	reload              func()
-	idle                func(context.Context) (bool, error)
-	inFlight            int
-	admitted            uint64 // Begin calls ever, so a reload sees one raced in
-	setup               func() hostsvc.PlatformSetupManager
-	named               func() bool
+	store             *state.DB
+	mu                sync.Mutex
+	pending           bool
+	recoveryPending   bool
+	connectionReloads map[string]struct{}
+	active            []string
+	reload            func()
+	idle              func(context.Context) (bool, error)
+	inFlight          int
+	admitted          uint64 // Begin calls ever, so a reload sees one raced in
+	setup             func() hostsvc.PlatformSetupManager
+	named             func() bool
 }
 
 func New(store *state.DB) *Module { return &Module{store: store} }
@@ -55,8 +55,8 @@ func (m *Module) WithNamedConnections(named func() bool) *Module {
 	return m
 }
 
-func (m *Module) Configure(reload func(), active []string, overridden bool, idle func(context.Context) (bool, error)) {
-	m.reload, m.active, m.overridden, m.idle = reload, slices.Clone(active), overridden, idle
+func (m *Module) Configure(reload func(), active []string, idle func(context.Context) (bool, error)) {
+	m.reload, m.active, m.idle = reload, slices.Clone(active), idle
 	slices.Sort(m.active)
 }
 
@@ -150,15 +150,6 @@ func Load(ctx context.Context, store *state.DB) ([]string, error) {
 	return enabled, validate(enabled)
 }
 
-// Resolve leaves an explicit CLI selection authoritative for this process.
-func Resolve(ctx context.Context, store *state.DB, flagValue string, explicit bool) (string, error) {
-	if explicit {
-		return flagValue, nil
-	}
-	enabled, err := Load(ctx, store)
-	return strings.Join(enabled, ","), err
-}
-
 func (m *Module) settings(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -167,10 +158,6 @@ func (m *Module) settings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodPost {
-		if m.overridden {
-			http.Error(w, "remove the explicit -platforms flag to configure platforms in Settings", http.StatusConflict)
-			return
-		}
 		if m.named != nil && m.named() {
 			http.Error(w, "platforms are managed as named connections; use Settings → Platform connections", http.StatusConflict)
 			return
@@ -200,5 +187,5 @@ func (m *Module) settings(w http.ResponseWriter, r *http.Request) {
 		httpx.ServerError(w, "reading platform settings", err)
 		return
 	}
-	httpx.WriteJSON(w, map[string]any{"enabled": enabled, "reloadPending": m.pending || m.recoveryPending, "overridden": m.overridden, "platforms": Options()})
+	httpx.WriteJSON(w, map[string]any{"enabled": enabled, "reloadPending": m.pending || m.recoveryPending, "platforms": Options()})
 }

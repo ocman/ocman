@@ -9,9 +9,7 @@ import (
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/antigravity"
-	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
 	"github.com/ocman/ocman/internal/platforms/platformtest"
-	"github.com/ocman/ocman/internal/server"
 	"github.com/ocman/ocman/internal/state/statetest"
 	"github.com/ocman/ocman/internal/testutil"
 )
@@ -52,28 +50,6 @@ func TestConnectionFactoryBuildsManagedAntigravity(t *testing.T) {
 	}
 	if p, err := f.build(t.Context(), c); err == nil || p != nil {
 		t.Fatalf("failed build returned %v %v", p, err)
-	}
-}
-
-func TestExplicitAntigravityBuildFailureIsAStartupIssue(t *testing.T) {
-	previous := newManagedAntigravity
-	t.Cleanup(func() { newManagedAntigravity = previous })
-	newManagedAntigravity = func(context.Context, antigravity.Config) (*antigravity.Platform, error) {
-		return nil, errors.New("private runtime must not use a symlink")
-	}
-	core := statetest.Open(t, platformconnections.Schema)
-	integrations, issues := explicitIntegrations(t.Context(), map[string]bool{antigravity.ID: true}, nil, core, ocapi.Auth{})
-	if len(integrations) != 0 || len(issues) != 1 || issues[0].ID != server.IssueAntigravityUnavailable ||
-		!strings.Contains(issues[0].Message, "symlink") || issues[0].Hint == "" {
-		t.Fatalf("integrations=%v issues=%+v", integrations, issues)
-	}
-
-	newManagedAntigravity = func(context.Context, antigravity.Config) (*antigravity.Platform, error) {
-		return antigravity.New(t.TempDir())
-	}
-	integrations, issues = explicitIntegrations(t.Context(), map[string]bool{antigravity.ID: true, "codex": false}, nil, core, ocapi.Auth{})
-	if len(integrations) != 1 || len(issues) != 0 {
-		t.Fatalf("integrations=%v issues=%+v", integrations, issues)
 	}
 }
 

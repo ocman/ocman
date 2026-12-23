@@ -17,9 +17,9 @@ session admission. Integrations never serve browsing reads; the canonical
 adapter serves those from statev2.
 See `spec/multi-agent-support/architecture.md`.
 
-`-platforms` defaults to `opencode,claudecode`. Only selected adapters register;
-without OpenCode its database is not required. Settings persists the local
-selection; an explicit flag wins. Saving drains active local turns, prompts and
+Saved platform connections decide which adapters register; without OpenCode its
+database is not required. The deprecated `-platforms` flag only seeds the first
+collection (`startupConnections`) and is ignored afterwards. Saving drains active local turns, prompts and
 queues, then reloads on the same port. Completed `waiting` sessions without
 pending prompts do not block draining.
 
@@ -114,7 +114,7 @@ self-continuing work: native work reads it with `thread/goal/get` and pauses it
 through codex-acp's `_session/goal`. Tests use
 `codextest` fakes and the recorded fixtures under
 `codex/provider/testdata/<version>` plus `codex/acptest`, never real agents; re-record with the
-`codexrecord`-tagged recorder. Codex is opt-in: `-platforms` defaults exclude it.
+`codexrecord`-tagged recorder. Codex is opt-in: the default seed excludes it.
 
 ## Antigravity
 

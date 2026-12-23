@@ -74,11 +74,11 @@ func TestStartupServiceCredentialsNeverLaunchCompetingServer(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			useService := sharesServiceDB(pinOpenCodeDB(db.DefaultDBPath(), false))
+			useService := sharesServiceDB(db.DefaultDBPath())
 			if !useService {
 				t.Fatal("startup did not select the default database's service")
 			}
-			password, err := startupOpenCodePassword(t.Context(), st, configured, true, useService)
+			password, err := startupOpenCodePassword(t.Context(), st, configured, useService)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -121,21 +121,12 @@ func TestStartupServiceCredentialsNeverLaunchCompetingServer(t *testing.T) {
 }
 
 func TestStartupOpenCodePasswordSelection(t *testing.T) {
-	for _, tc := range []struct {
-		name             string
-		enabled, service bool
-		configured       string
-	}{
-		{"disabled", false, true, ""},
-		{"explicit", true, true, "configured-pw"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := startupOpenCodePassword(t.Context(), nil, tc.configured, tc.enabled, tc.service)
-			if err != nil || got != tc.configured {
-				t.Fatalf("got=%q err=%v; want unchanged configuration", got, err)
-			}
-		})
-	}
+	t.Run("configured", func(t *testing.T) {
+		got, err := startupOpenCodePassword(t.Context(), nil, "configured-pw", true)
+		if err != nil || got != "configured-pw" {
+			t.Fatalf("got=%q err=%v; want unchanged configuration", got, err)
+		}
+	})
 	t.Run("isolated database", func(t *testing.T) {
 		t.Setenv(opencodeServerPasswordEnv, "")
 		st, err := state.Open(filepath.Join(t.TempDir(), "state.db"))
@@ -143,7 +134,7 @@ func TestStartupOpenCodePasswordSelection(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer st.Close()
-		got, err := startupOpenCodePassword(t.Context(), st, "", true, false)
+		got, err := startupOpenCodePassword(t.Context(), st, "", false)
 		if err != nil || got == "" {
 			t.Fatalf("got=%q err=%v; want a managed password", got, err)
 		}

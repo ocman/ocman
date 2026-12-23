@@ -15,7 +15,7 @@ func (s *Server) sessionEventSink() platforms.SessionEventSink {
 			if owner, _ := platforms.SplitPlatformID(platform); owner != "" {
 				// Shares are stored on this hub; queue and archive handling stays on the owner.
 				if m := s.sharingModule(); m != nil {
-					m.OnSessionIdle(platform, session)
+					m.OnSessionIdle(s.sessionRoute(platform, session), session)
 				}
 				return
 			}

@@ -222,7 +222,7 @@ func (m *Module) Close() {
 // The wake is a non-blocking signal, so it cannot delay later subscribers.
 func (m *Module) Subscribe(b *module.Bus) {
 	b.OnSessionIdle(func(_ context.Context, e module.SessionIdle) {
-		m.svc.NotifySessionIdle(e.Platform, e.SessionID)
+		m.svc.NotifySessionIdle(e.Route, e.SessionID)
 	})
 }
 

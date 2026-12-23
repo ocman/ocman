@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"errors"
-	"strings"
 
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
@@ -22,8 +21,8 @@ func (s *Server) platformSettingsModule() *platformsettings.Module {
 	})
 }
 
-func (s *Server) WithConfigReload(reload func(), selected string, overridden bool) *Server {
-	s.platformSettingsModule().Configure(reload, strings.Split(selected, ","), overridden, s.configIdle)
+func (s *Server) WithConfigReload(reload func(), selected []string) *Server {
+	s.platformSettingsModule().Configure(reload, selected, s.configIdle)
 	return s
 }
 

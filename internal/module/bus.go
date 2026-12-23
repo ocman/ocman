@@ -11,7 +11,10 @@ import (
 // SessionIdle is a session's turn ending: the agent is waiting for input.
 type SessionIdle struct {
 	// Platform is the compound platform id that owns the session.
-	Platform  string
+	Platform string
+	// Route is the registered adapter key, a connection ID for a named
+	// connection. It defaults to Platform.
+	Route     string
 	SessionID string
 }
 
@@ -45,6 +48,9 @@ func (b *Bus) OnSessionIdle(f func(context.Context, SessionIdle)) {
 }
 
 func (b *Bus) PublishSessionIdle(ctx context.Context, e SessionIdle) {
+	if e.Route == "" {
+		e.Route = e.Platform
+	}
 	b.mu.RLock()
 	subs := b.idle
 	b.mu.RUnlock()

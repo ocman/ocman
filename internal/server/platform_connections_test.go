@@ -129,7 +129,7 @@ func TestNamedConnectionServerWiresOwnerAndExactDefault(t *testing.T) {
 	if s.ConnectionReloadPending(c.ID) {
 		t.Fatal("rejected activation appeared pending")
 	}
-	s.WithConfigReload(func() {}, "", false)
+	s.WithConfigReload(func() {}, nil)
 	enabled := true
 	if err := local.(hostsvc.ConnectionHost).UpdatePlatformConnection(t.Context(), hostsvc.ConnectionUpdate{ID: c.ID, Enabled: &enabled}); err != nil {
 		t.Fatal(err)

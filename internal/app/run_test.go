@@ -53,7 +53,7 @@ func TestResolveAuthPassword_Precedence(t *testing.T) {
 }
 
 func TestEmbeddedSkillsUseActionContracts(t *testing.T) {
-	skills := embeddedSkills()
+	skills := skillCatalog
 	source := string(skills["ocman-factory"])
 	for _, required := range []string{
 		"factory", `"action":"help"`, "schemas", "examples",
@@ -111,7 +111,7 @@ func TestEmbeddedSkillsUseActionContracts(t *testing.T) {
 
 func TestEmbeddedSessionSkillPRWatchHandoff(t *testing.T) {
 	// This tests the shipped instructions, not whether a model follows them.
-	skill := strings.Join(strings.Fields(string(embeddedSkills()["ocman-sessions"])), " ")
+	skill := strings.Join(strings.Fields(string(skillCatalog["ocman-sessions"])), " ")
 	for _, tt := range []struct {
 		name string
 		rule string

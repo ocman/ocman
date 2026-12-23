@@ -7,7 +7,6 @@ export type PlatformOption = { id: string; label: string; setup?: boolean };
 export type PlatformConfiguration = {
   enabled: string[];
   reloadPending?: boolean;
-  overridden?: boolean;
   platforms?: PlatformOption[];
 };
 

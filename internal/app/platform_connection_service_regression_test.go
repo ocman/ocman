@@ -60,13 +60,7 @@ func TestMigratedFactoryWithCustomRuntimeRootNeverDuplicatesRegisteredService(t 
 			if err := os.MkdirAll(filepath.Dir(nativePath), 0700); err != nil {
 				t.Fatal(err)
 			}
-			native, err := db.OpenReadWrite(nativePath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := native.Close(); err != nil {
-				t.Fatal(err)
-			}
+			createOpenCodeDB(t, nativePath)
 			runtime := &registeredConnectionRuntime{endpoint: "http://127.0.0.1:48391"}
 			switch mode {
 			case "busy":
@@ -137,13 +131,7 @@ func TestManagedSharedDBRestartDoesNotReinstallReadableSkills(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(nativePath), 0700); err != nil {
 		t.Fatal(err)
 	}
-	native, err := db.OpenReadWrite(nativePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := native.Close(); err != nil {
-		t.Fatal(err)
-	}
+	createOpenCodeDB(t, nativePath)
 	runtime := &factoryRuntime{}
 	factory := connectionFactory{state: core, dataDir: t.TempDir(), openCodeDB: nativePath, runtimeBuilder: func(ocruntime.NativeConnectionConfig, ocapi.Auth) (ocruntime.Runtime, error) {
 		return runtime, nil

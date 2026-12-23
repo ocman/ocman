@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platforms"
 	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
@@ -37,7 +36,7 @@ func (reloadAuthPlatform) ReloadIdle(context.Context) (bool, error) { return tru
 
 func TestGeneratedOpenCodePasswordSurvivesReload(t *testing.T) {
 	if os.Getenv("OCMAN_TEST_RELOAD_AUTH") == "1" {
-		knownPlatforms["claudecode"] = func(ctx context.Context, _ *db.DB, _ *state.DB, auth ocapi.Auth) platforms.Integration {
+		legacyPlatforms["claudecode"] = func(ctx context.Context, _ *state.DB, auth ocapi.Auth) platforms.Integration {
 			client := &http.Client{Transport: auth.Transport(nil), Timeout: time.Second}
 			resp, err := client.Get(os.Getenv("OCMAN_TEST_AUTH_ENDPOINT"))
 			if err == nil {

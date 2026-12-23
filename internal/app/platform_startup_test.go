@@ -67,11 +67,13 @@ func TestStartupWithoutOpenCode(t *testing.T) {
 		if _, err := host.ManagedOpencodes(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		knownPlatforms["test-provider"] = func(context.Context, *db.DB, *state.DB, ocapi.Auth) platforms.Integration { return startupPlatform{} }
+		legacyPlatforms["claudecode"] = func(context.Context, *state.DB, ocapi.Auth) platforms.Integration {
+			return savedStartupPlatform{}
+		}
 		flag.CommandLine = flag.NewFlagSet("ocman", flag.ExitOnError)
 		ready := make(chan string, 1)
 		log.AddHook(startupAddressHook{ready: ready})
-		os.Args = []string{"ocman", "-platforms=test-provider", "-addr=127.0.0.1:0", "-mcp-addr=", "-log-file=off"}
+		os.Args = []string{"ocman", "-platforms=claudecode", "-addr=127.0.0.1:0", "-mcp-addr=", "-log-file=off"}
 		if os.Getenv("OCMAN_TEST_NO_OPENCODE") == "saved" {
 			store, err := state.Open(state.DefaultDBPath())
 			if err != nil {
@@ -82,9 +84,6 @@ func TestStartupWithoutOpenCode(t *testing.T) {
 			}
 			if err := store.Close(); err != nil {
 				t.Fatal(err)
-			}
-			knownPlatforms["claudecode"] = func(context.Context, *db.DB, *state.DB, ocapi.Auth) platforms.Integration {
-				return savedStartupPlatform{}
 			}
 			os.Args = append(os.Args[:1], os.Args[2:]...)
 		}

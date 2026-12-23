@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/ocman/ocman/internal/db"
@@ -16,8 +15,8 @@ const v2PasswordSetting = "opencode.v2_server_password"
 
 // startupOpenCodePassword keeps explicit credentials authoritative. A shared
 // service rejecting them must fail closed rather than launch another writer.
-func startupOpenCodePassword(ctx context.Context, st *state.DB, configured string, enabled, useService bool) (string, error) {
-	if !enabled || configured != "" {
+func startupOpenCodePassword(ctx context.Context, st *state.DB, configured string, useService bool) (string, error) {
+	if configured != "" {
 		return configured, nil
 	}
 	if useService {
@@ -79,23 +78,4 @@ func sharedV2Password(ctx context.Context, st *state.DB) (string, error) {
 		return pw, nil
 	}
 	return v2ServerPassword(ctx, st)
-}
-
-// pinOpenCodeDB makes ocman read the database the OpenCode server it
-// launches writes. An explicit -db wins and is exported as OPENCODE_DB
-// (OpenCode's override, forwarded by the launcher). Otherwise an
-// OPENCODE_DB the user set is read too, instead of the default path. It
-// returns the database path ocman opens.
-func pinOpenCodeDB(path string, explicit bool) string {
-	if env := os.Getenv("OPENCODE_DB"); env != "" && !explicit {
-		path = env
-	}
-	if path == "" {
-		path = db.DefaultDBPath()
-	}
-	if abs, err := filepath.Abs(path); err == nil {
-		path = abs
-	}
-	_ = os.Setenv("OPENCODE_DB", path)
-	return path
 }

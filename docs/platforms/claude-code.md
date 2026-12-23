@@ -24,14 +24,10 @@ reads, stores, copies or refreshes your Claude credentials.
    an installed CLI to drive sessions, but automatic Claude updates are not
    blocked by an exact version pin. Recorded protocol fixtures use **2.1.220**;
    browsing transcripts also works when the CLI is absent.
-2. Start ocman. OpenCode and Claude Code are both enabled by default:
+2. Start ocman and add or enable Claude Code in **Settings → Platform
+   connections**.
 
-   ```sh
-   ocman -platforms claudecode            # Claude Code only
-   ocman                                # both
-   ```
-
-   Without `opencode` in the list ocman does not need OpenCode, its binary or
+   Without an enabled OpenCode connection ocman does not need OpenCode, its binary or
    its database, and never runs or looks for it. OpenCode-only features are
    hidden: the reviewer model, the OpenCode MCP config
    prompt and `/restart-opencode`.
@@ -267,7 +263,7 @@ refreshes the plugin when any of them change. The token itself stays in the
 Claude sessions appear in the analytics views with their transcript token
 counts. Claude reports no price, so their cost is the token count priced at
 public API rates and is labelled **API-equivalent**; a subscription does not
-bill it. A Claude-only ocman (`-platforms claudecode`) keeps the analytics
+bill it. A Claude-only ocman keeps the analytics
 views in the retained `state_conv.db` conversation store beside `state.db`,
 without an OpenCode database. Analytics uses imported data while history sync
 is incomplete; there is no native-database fallback. The retired

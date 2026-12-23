@@ -13,7 +13,7 @@ import (
 var installedOpenCodeMajor = ocv2.InstalledMajor
 
 // requireOpenCodeV2 disables an enabled OpenCode platform whose installed
-// binary is older than v2, as if it were omitted from -platforms, and
+// binary is older than v2, and
 // returns the issue the doctor reports.
 func requireOpenCodeV2(enabled map[string]bool) *server.StartupIssue {
 	id := string(opencodeplatform.PlatformID)

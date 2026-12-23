@@ -199,10 +199,8 @@ type Server struct {
 	// newLocalHost. Defaults to the native tmux runtime; tests override it
 	// (before the host router is built) with a fake so session-mode
 	// handlers don't spawn (and leak) real tmux sessions in temp dirs.
-	runtime      ocruntime.Runtime
-	openCodeAuth ocapi.Auth
-	// useOpenCodeService routes v2 to OpenCode's background service.
-	useOpenCodeService bool
+	runtime            ocruntime.Runtime
+	openCodeAuth       ocapi.Auth
 	logPath            string // resolved log file; "" when stderr only
 	version            string // build version (main.version), reported by /api/stats
 	startupIssues      []StartupIssue
@@ -321,14 +319,6 @@ func (s *Server) localPlatformIDs() []string {
 func (s *Server) WithOpenCodeAuth(auth ocapi.Auth) *Server {
 	s.openCodeAuth = auth
 	s.runtime = ocruntime.NewNativeRuntimeWithAuth(auth)
-	return s
-}
-
-// WithOpenCodeService lets the local host route to OpenCode v2's own
-// background service instead of launching a second server. Only for a
-// server reading the database that service writes.
-func (s *Server) WithOpenCodeService(enabled bool) *Server {
-	s.useOpenCodeService = enabled
 	return s
 }
 

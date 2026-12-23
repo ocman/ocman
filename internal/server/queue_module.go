@@ -52,7 +52,7 @@ func (s *Server) cooldownTimes(ctx context.Context) (time.Duration, time.Duratio
 	return s.queueModule().CooldownTimes(ctx)
 }
 func (s *Server) onSessionRetry(platform, id string, st autoapprove.SessionStatus) {
-	s.queueModule().OnSessionRetry(platform, id, st.Next, st.ActionReason)
+	s.queueModule().OnSessionRetry(s.sessionRoute(platform, id), id, st.Next, st.ActionReason)
 }
 func (s *Server) applyFallNotice(platform string, sess *db.Session) {
 	s.queueModule().ApplyFallNotice(platform, sess)
@@ -65,8 +65,32 @@ func (s *Server) onSessionIdle(platform, id string) {
 		return
 	}
 	s.applyDeferredArchive(platform, id)
-	s.queueModule().OnSessionIdle(platform, id)
-	s.bus().PublishSessionIdle(s.lifetime(), module.SessionIdle{Platform: platform, SessionID: id})
+	route := s.sessionRoute(platform, id)
+	s.queueModule().OnSessionIdle(s.idleQueueKey(platform, route, id), id)
+	s.bus().PublishSessionIdle(s.lifetime(), module.SessionIdle{Platform: platform, Route: route, SessionID: id})
+}
+
+// sessionRoute is the registry key serving a session. Lifecycle callbacks name
+// a connection's session by platform kind, which is not a key.
+func (s *Server) sessionRoute(platform, id string) string {
+	if route, ok := s.publicSessionPlatform(platform, id); ok {
+		return route
+	}
+	return platform
+}
+
+// idleQueueKey picks the scope an idle edge drains. Messages queued under the
+// platform kind, before the session had a connection, go first.
+func (s *Server) idleQueueKey(platform, route, id string) string {
+	if platform == route {
+		return route
+	}
+	ctx, cancel := s.lifetimeCall()
+	defer cancel()
+	if n, err := s.stateDB.CountQueuedMessages(ctx, platform, id); err == nil && n > 0 {
+		return platform
+	}
+	return route
 }
 
 // lifetime is the serving context, or Background before Start.

@@ -724,8 +724,7 @@ Ocman bundles the `ocman-factory`, `ocman-routines`, `ocman-sessions`,
 platform, it makes the same catalog available through that platform's native
 skill discovery:
 
-- **OpenCode:** the connection's config directory, or the active OpenCode
-  config directory when selected via `-platforms`.
+- **OpenCode:** the connection's config directory.
 - **Claude Code:** Ocman's plugin, loaded by the managed wrapper.
 - **Codex:** the connection's `CODEX_HOME`.
 - **Antigravity:** Ocman's private execution config directory.

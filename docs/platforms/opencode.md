@@ -12,7 +12,7 @@ Ocman enables OpenCode by default. You can browse saved conversations and search
 3. Start ocman and create a session with OpenCode in the composer.
 
 If the database is absent or has no OpenCode schema, ocman still opens its
-dashboard and reports the problem in the Setup chip. OpenCode actions remain
+dashboard and reports the problem in Settings → Platform connections. OpenCode actions remain
 unavailable until you run OpenCode once and restart ocman.
 
 ## Which sessions can I control?

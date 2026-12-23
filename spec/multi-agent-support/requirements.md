@@ -51,7 +51,7 @@ used. Ocman never reads, stores or proxies Claude credentials.
 
 ### FR-1: Runs without OpenCode
 
-- `-platforms` accepts `opencode`, `claudecode` or both; an OpenCode-less
+- Any subset of platforms can be connected; an OpenCode-less
   start must not run `opencode --version`, require the OpenCode database,
   or fail any create path on a missing `opencode` binary.
 - OpenCode-only features (maintenance, v2 views, OpenCode runtime

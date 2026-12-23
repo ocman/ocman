@@ -2,15 +2,21 @@ package app
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/antigravity"
+	"github.com/ocman/ocman/internal/platformsettings"
 	"github.com/ocman/ocman/internal/state"
+	log "github.com/sirupsen/logrus"
 )
 
 // Snapshot before state.Open creates the schema, identity or startup settings.
@@ -55,6 +61,39 @@ func connectionConfigurations() map[string]hostsvc.ConnectionConfiguration {
 			IsolationNote: "Uses the machine's current agy sign-in. Separate accounts are not supported."}
 	}
 	return configs
+}
+
+// startupConnections loads the saved connections, creating them on the first
+// start. The deprecated -platforms selection only chooses that first set, so
+// headless installs can start without onboarding; later it has no effect.
+// It also returns the legacy platform selection.
+func startupConnections(ctx context.Context, db *state.DB, existed bool, selection string, configs map[string]hostsvc.ConnectionConfiguration) (*platformconnections.Store, []string, error) {
+	if strings.TrimSpace(selection) != "" {
+		saved, err := platformconnections.New(db).Read(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		if saved.Initialized {
+			log.Warn("ignoring deprecated -platforms (OCMAN_PLATFORMS, startup.platforms): connections are already saved; manage them in Settings → Platform connections and remove the option")
+			selection = ""
+		} else {
+			log.Warn("-platforms (OCMAN_PLATFORMS, startup.platforms) is deprecated: using it once to create the initial platform connections; remove the option after this start")
+			existed = true
+		}
+	}
+	if strings.TrimSpace(selection) == "" {
+		stored, err := platformsettings.Load(ctx, db)
+		if err != nil {
+			return nil, nil, fmt.Errorf("loading platform settings: %w", err)
+		}
+		selection = strings.Join(stored, ",")
+	}
+	enabled, err := selectedPlatforms(selection)
+	if err != nil {
+		return nil, nil, err
+	}
+	store, err := initializeConnections(ctx, db, existed, enabled, configs)
+	return store, slices.Sorted(maps.Keys(enabled)), err
 }
 
 func initializeConnections(ctx context.Context, db *state.DB, existed bool, enabled map[string]bool, configs map[string]hostsvc.ConnectionConfiguration) (*platformconnections.Store, error) {

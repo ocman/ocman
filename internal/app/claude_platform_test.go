@@ -58,7 +58,7 @@ func TestClaudeOnlyStartup(t *testing.T) {
 			}
 		}
 	}
-	if listed.Platform != "claudecode" || listed.Title != "Marker subagent run" || listed.Directory != "/work/repo" {
+	if listed.Platform != connectionID(t, base, "claudecode") || listed.Title != "Marker subagent run" || listed.Directory != "/work/repo" {
 		t.Fatalf("listed = %+v", listed)
 	}
 
@@ -73,10 +73,11 @@ func TestClaudeOnlyStartup(t *testing.T) {
 		t.Fatalf("open session: %d %v %+v", resp.StatusCode, err, detail.Messages)
 	}
 
+	connection := connectionID(t, base, "claudecode")
 	for _, req := range []map[string]any{
-		{"platform": "claudecode", "sessionId": listed.ID, "timeUpdated": listed.TimeUpdated, "archived": true},
-		{"platform": "claudecode", "sessionId": listed.ID, "pinned": true},
-		{"platform": "claudecode", "sessionId": listed.ID, "timeUpdated": listed.TimeUpdated},
+		{"platform": connection, "sessionId": listed.ID, "timeUpdated": listed.TimeUpdated, "archived": true},
+		{"platform": connection, "sessionId": listed.ID, "pinned": true},
+		{"platform": connection, "sessionId": listed.ID, "timeUpdated": listed.TimeUpdated},
 	} {
 		action := "seen"
 		if _, ok := req["archived"]; ok {
@@ -123,7 +124,7 @@ func assertClaudeOnlyWorkflows(t *testing.T, base string, terminal platforms.Ses
 	var def struct{ Platform string }
 	err = json.NewDecoder(resp.Body).Decode(&def)
 	resp.Body.Close()
-	if err != nil || def.Platform != "claudecode" {
+	if err != nil || def.Platform != connectionID(t, base, "claudecode") {
 		t.Fatalf("default platform = %q, %v", def.Platform, err)
 	}
 	assertClaudeOnlyAnalytics(t, base)
@@ -422,13 +423,13 @@ func TestClaudeComposerStart(t *testing.T) {
 		}
 		resp.Body.Close()
 	}
-	if started.Platform != "claudecode" || !started.FirstMessageSent {
+	if started.Platform != connectionID(t, base, "claudecode") || !started.FirstMessageSent {
 		t.Fatalf("start = %+v\n%s", started, out.String())
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/session/"+started.SessionID+"/stream?platform=claudecode", nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/session/"+started.SessionID+"/stream?platform="+started.Platform, nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -448,14 +449,14 @@ func TestClaudeComposerStart(t *testing.T) {
 	// The session ocman launched is live, so the composer accepts follow-ups,
 	// held (Ctrl/Cmd+Enter) or sent now, and they reach the same child.
 	var detail platforms.SessionDetail
-	getJSON(t, base+"/api/session/"+started.SessionID+"?platform=claudecode", &detail)
+	getJSON(t, base+"/api/session/"+started.SessionID+"?platform="+started.Platform, &detail)
 	if detail.Session == nil || !detail.Session.LiveConnection {
 		t.Fatalf("launched session detail = %+v, want a live connection", detail.Session)
 	}
 	follow := func(queue bool) {
 		t.Helper()
 		msg, _ := json.Marshal(map[string]any{"message": fmt.Sprintf("FOLLOW_UP_%v", queue), "queue": queue})
-		resp, err := http.Post(base+"/api/session/"+started.SessionID+"/message?platform=claudecode", "application/json", bytes.NewReader(msg))
+		resp, err := http.Post(base+"/api/session/"+started.SessionID+"/message?platform="+started.Platform, "application/json", bytes.NewReader(msg))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -475,7 +476,7 @@ func TestClaudeComposerStart(t *testing.T) {
 	}
 	idle := func() bool {
 		var d platforms.SessionDetail
-		getJSON(t, base+"/api/session/"+started.SessionID+"?platform=claudecode", &d)
+		getJSON(t, base+"/api/session/"+started.SessionID+"?platform="+started.Platform, &d)
 		return d.Session != nil && d.Session.Status == "done"
 	}
 	await("first turn idle", idle)

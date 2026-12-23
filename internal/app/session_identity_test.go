@@ -37,3 +37,17 @@ func waitSessionIdentity(t *testing.T, base, platform, nativeID string) platform
 	t.Fatalf("session identity never ready: %v", lastErr)
 	return platforms.SessionIdentity{}
 }
+
+// connectionID is the only local connection of a platform kind. Sessions report
+// it as their platform; requests may still use the kind for a migrated one.
+func connectionID(t *testing.T, base, kind string) string {
+	t.Helper()
+	var caps struct {
+		Platforms []struct{ ID, Kind string }
+	}
+	getJSON(t, base+"/api/capabilities", &caps)
+	if len(caps.Platforms) != 1 || caps.Platforms[0].Kind != kind || !strings.HasPrefix(caps.Platforms[0].ID, "cnx_") {
+		t.Fatalf("platforms = %+v, want one %s connection", caps.Platforms, kind)
+	}
+	return caps.Platforms[0].ID
+}

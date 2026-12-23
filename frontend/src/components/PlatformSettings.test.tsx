@@ -188,14 +188,6 @@ it('waits for backend reload and tolerates its brief reconnect gap', async () =>
   expect(screen.getByRole('status')).toHaveTextContent('Platform changes applied');
 });
 
-it('explains an explicit CLI override and disables the toggles', async () => {
-  vi.mocked(fetchJSON).mockResolvedValue({ platforms, enabled: ['opencode'], overridden: true });
-  render(<PlatformSettings />);
-  expect(await screen.findByRole('alert')).toHaveTextContent('Remove the explicit -platforms flag');
-  expect(screen.getByRole('checkbox', { name: 'OpenCode' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-});
-
 it.each([new Error('load failed'), 'offline'])('reports load failures without enabling controls: %s', async (error) => {
   vi.mocked(fetchJSON).mockRejectedValue(error);
   render(<PlatformSettings />);

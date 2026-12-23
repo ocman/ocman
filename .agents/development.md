@@ -89,7 +89,7 @@ checkout they leave it unset, so ocman uses `~/.local/share/ocman/state.db`.
 `OCMAN_CONVERSATIONS_DB` defaults to `state_conv.db` in the checkout. Set either
 variable to override. Tests use temporary
 stores; builds do not start ingestion. Native platform data is not covered:
-`-db` pins the managed OpenCode server's database through `OPENCODE_DB`, but its other state is
+`-db` pins the migrated OpenCode connection's database, but its other state is
 still shared. Do not change `HOME` as a workaround.
 Air must keep `clean_on_exit = false` in `.air.toml` (`make dev-remote` reuses
 it): deleting `tmp/` also deletes history from older dev runs still using that

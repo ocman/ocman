@@ -3,24 +3,34 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
-	"github.com/ocman/ocman/internal/opencodeskills"
 	"github.com/ocman/ocman/internal/platformconnections"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/platformsettings"
 	"github.com/ocman/ocman/internal/server"
 	log "github.com/sirupsen/logrus"
 )
 
-func selectedPlatforms(value, knownNames string) (map[string]bool, error) {
+func knownPlatformNames() []string {
+	var names []string
+	for _, option := range platformsettings.Options() {
+		names = append(names, option.ID)
+	}
+	return names
+}
+
+func selectedPlatforms(value string) (map[string]bool, error) {
+	known := knownPlatformNames()
 	enabled := map[string]bool{}
 	for _, name := range strings.Split(value, ",") {
 		name = strings.TrimSpace(name)
 		if name == "" {
 			continue
 		}
-		if knownPlatforms[name] == nil {
-			return nil, fmt.Errorf("unknown platform: %q (known: %s)", name, knownNames)
+		if !slices.Contains(known, name) {
+			return nil, fmt.Errorf("unknown platform: %q (known: %s)", name, strings.Join(known, ", "))
 		}
 		enabled[name] = true
 	}
@@ -67,15 +77,4 @@ func blockedConnectionKinds(ctx context.Context, store *platformconnections.Stor
 		}
 	}
 	return nil, nil, nil
-}
-
-func installLegacyOpenCodeSkills() {
-	for _, name := range []string{"ocman-session-splitting", "ocman-workflows"} {
-		if err := opencodeskills.Remove(name); err != nil {
-			log.WithError(err).Warn("removing retired ocman skill")
-		}
-	}
-	if err := opencodeskills.Install(embeddedSkills()); err != nil {
-		log.WithError(err).Warn("installing embedded ocman skills")
-	}
 }

@@ -7,7 +7,6 @@ import (
 	hostlocal "github.com/ocman/ocman/internal/hostsvc/local"
 	"github.com/ocman/ocman/internal/platforms"
 	ocapi "github.com/ocman/ocman/internal/platforms/opencode/api"
-	ocv2 "github.com/ocman/ocman/internal/platforms/opencode/apiv2"
 	opencode "github.com/ocman/ocman/internal/platforms/opencode/provider"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/term"
@@ -41,10 +40,6 @@ func (s *Server) newLocalHost() hostsvc.Host {
 			}
 		}
 	}
-	var openCodeService func() (ocv2.Service, error)
-	if s.useOpenCodeService {
-		openCodeService = ocv2.RunningService
-	}
 	host := hostlocal.New(hostlocal.Deps{
 		CheckWorktreeTerminals:   term.CheckWorktreeIdle,
 		DefaultPlatform:          s.connectionDefault,
@@ -70,7 +65,6 @@ func (s *Server) newLocalHost() hostsvc.Host {
 		CancelReplacementStop: s.cancelOpencodeReplacementStop,
 		// OpenCode v2: one server per machine, published to discovery.
 		SetMachineServer:        s.setOpenCodeMachineServer,
-		OpenCodeService:         openCodeService,
 		ManagedStore:            managedStoreOrNil(s.stateDB),
 		OpenCodeAuth:            func() ocapi.Auth { return s.openCodeAuth },
 		OpenCodeReloaded:        opencode.InvalidateCatalogsForPort,
