@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -15,7 +16,7 @@ func (s *Server) runningSessionCount(ctx context.Context, q platforms.SidebarQue
 	adapters := s.registry.Platforms()
 	var local platforms.RunningSessionGroupCounter
 	var sources []platforms.SidebarSource
-	var flags state.SidebarFlags
+	var sticky map[state.Key]bool
 	for _, a := range adapters {
 		if !isLocalAdapter(a) {
 			continue
@@ -41,7 +42,7 @@ func (s *Server) runningSessionCount(ctx context.Context, q platforms.SidebarQue
 	for _, a := range adapters {
 		if !isLocalAdapter(a) && s.stateDB != nil {
 			var err error
-			flags, err = s.stateDB.SidebarFlags(ctx)
+			sticky, err = s.stateDB.SidebarSticky(ctx)
 			if err != nil {
 				return 0, err
 			}
@@ -59,17 +60,7 @@ func (s *Server) runningSessionCount(ctx context.Context, q platforms.SidebarQue
 			continue // Same partial-owner policy as compact sidebar reads.
 		}
 		page := q
-		page.IncludeIDs = append([]string(nil), q.IncludeIDs...)
-		for key := range flags.Pinned {
-			if key.Platform == s.sessionStatePlatform(string(a.ID())) {
-				page.IncludeIDs = append(page.IncludeIDs, key.SessionID)
-			}
-		}
-		for key, until := range flags.Snoozed {
-			if until > 0 && key.Platform == s.sessionStatePlatform(string(a.ID())) {
-				page.IncludeIDs = append(page.IncludeIDs, key.SessionID)
-			}
-		}
+		page.IncludeIDs = append(slices.Clone(q.IncludeIDs), sessionsOn(sticky, s.sessionStatePlatform(string(a.ID())))...)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

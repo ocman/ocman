@@ -1,6 +1,9 @@
 package state
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func TestSidebarArchivesOnlyRequestedOwners(t *testing.T) {
 	d := openTestStateDB(t)
@@ -28,27 +31,22 @@ func TestSidebarArchivesOnlyRequestedOwners(t *testing.T) {
 	}
 }
 
-func BenchmarkSidebarArchivePreferences(b *testing.B) {
+func BenchmarkSidebarPreferences(b *testing.B) {
 	d := openTestStateDB(b)
-	if _, err := d.db.Exec(`WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<20000)
-	 INSERT INTO seen_session(platform,session_id,session_time_updated,seen_at,interrupted)
-	 SELECT 'local','session-'||x,x,x,0 FROM n;
-	 INSERT INTO archived_session(platform,session_id,session_time_updated,archived_at,snoozed_until) VALUES('local','watched',42,42,0)`); err != nil {
-		b.Fatal(err)
+	seedSidebarHistory(b, d)
+	keys := make([]Key, 500)
+	for i := range keys {
+		keys[i] = Key{Platform: "local", SessionID: fmt.Sprintf("session-%d", i+1)}
 	}
-	for _, scoped := range []bool{false, true} {
-		name := "all-preferences"
-		if scoped {
-			name = "watched-archives"
-		}
+	for name, read := range map[string]func() error{
+		"page-500-flags":   func() error { _, err := d.SidebarFlags(b.Context(), keys, nil); return err },
+		"sticky":           func() error { _, err := d.SidebarSticky(b.Context()); return err },
+		"watched-archives": func() error { _, _, err := d.SidebarArchives(b.Context(), keys[:1]); return err },
+	} {
 		b.Run(name, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				if scoped {
-					if _, _, err := d.SidebarArchives(b.Context(), []Key{{Platform: "local", SessionID: "watched"}}); err != nil {
-						b.Fatal(err)
-					}
-				} else if _, err := d.SidebarFlags(b.Context()); err != nil {
+				if err := read(); err != nil {
 					b.Fatal(err)
 				}
 			}

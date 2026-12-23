@@ -12,8 +12,10 @@ import (
 	"github.com/ocman/ocman/internal/sidebar"
 	"github.com/ocman/ocman/internal/state"
 	log "github.com/sirupsen/logrus"
+	"maps"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -38,6 +40,49 @@ func (s *Server) persistSidebarBranches(ctx context.Context, owner string, infos
 			return
 		}
 	}
+}
+
+// sidebarFlagKeys collects the durable identities whose hub flags decorate a
+// page: remote rows, and switched conversations on any owner. Other local rows
+// already carry their flags from the owner's sidebar read.
+type sidebarFlagKeys struct {
+	conversations map[string]state.Key
+	sessions      []state.Key
+	projects      map[state.ProjectKey]struct{}
+}
+
+func newSidebarFlagKeys(conversations map[string]state.Key) *sidebarFlagKeys {
+	return &sidebarFlagKeys{conversations: conversations, projects: map[state.ProjectKey]struct{}{}}
+}
+
+func (k *sidebarFlagKeys) add(row db.Session, key state.Key) {
+	k.sessions = append(k.sessions, key)
+	k.projects[projectsmod.ArchiveKey(row.RemoteID, row.Directory)] = struct{}{}
+}
+
+func (k *sidebarFlagKeys) addConversations(rows []db.Session) {
+	for _, row := range rows {
+		if key, ok := k.conversations[row.ID]; ok {
+			k.add(row, key)
+		}
+	}
+}
+
+func (k *sidebarFlagKeys) addRemote(rows []db.Session, statePlatform string) {
+	for _, row := range rows {
+		key, ok := k.conversations[row.ID]
+		if !ok {
+			key = state.Key{Platform: statePlatform, SessionID: row.ID}
+		}
+		k.add(row, key)
+	}
+}
+
+func (s *Server) sidebarFlags(ctx context.Context, keys *sidebarFlagKeys) (state.SidebarFlags, error) {
+	if s.stateDB == nil || len(keys.sessions) == 0 {
+		return state.SidebarFlags{}, nil
+	}
+	return s.stateDB.SidebarFlags(ctx, keys.sessions, slices.Collect(maps.Keys(keys.projects)))
 }
 
 // Remote execution observations belong to their owner. Display flags belong to

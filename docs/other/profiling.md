@@ -84,6 +84,54 @@ Home taps by 22–25%. The app entry and conversation JavaScript still
 dominate the cold path. The smaller API byte totals on some cases reflect
 the earlier measurement cutoff, not smaller history responses.
 
+## Sidebar flags read by shown row, December 23, 2026
+
+`state.DB.SidebarFlags` read every row of `seen_session`, `archived_session`,
+`pinned_session` and `archived_project` to decorate at most a few hundred rows.
+It ran for each sidebar page, `/api/sessions/notify` read and Web Push snapshot
+with a remote owner or a switched conversation, and for each running count with
+a remote owner. The cost grew with every session ever seen or archived.
+
+Fixes:
+
+- `SidebarSticky` first reads only the pinned and snoozed identities, which
+  owners need before they build a page. Migration v142 appends a partial index
+  on active snoozes, because they share `archived_session` with every archive.
+- `SidebarFlags` now takes the identities of the returned rows and their
+  projects, and seeks each by primary key in one statement. It runs after the
+  owners answer and before the `since` filter, which depends on the flags.
+- The running count reads only the sticky identities; it never used the rest.
+
+Apple M4 Max, production driver, temporary databases, one fake remote owner
+returning 500 rows that all have seen and archive flags. Base and candidate
+binaries ran alternately, five times each at `-benchtime=60x`; other work was
+running on the machine. Medians:
+
+| Read | History (seen / archived) | Before | After |
+|---|---:|---:|---:|
+| 500-row page | 6,054 / 19,451 | 21.7 ms, 12.5 MB, 307k allocs | 9.3 ms, 1.2 MB, 13.6k allocs |
+| 500-row page | none | 1.05 ms, 1,465 allocs | 2.00 ms, 2,083 allocs |
+| Running count | 6,054 / 19,451 | 14.5 ms, 11.7 MB, 306k allocs | 0.020 ms, 6 KB, 95 allocs |
+| Running count | none | 0.029 ms, 140 allocs | 0.020 ms, 95 allocs |
+
+A page over an empty history costs about 1 ms more, for passing 500 keys to
+SQLite. In a CPU profile of the candidate page with history, the flag read was
+12% of samples. `ArchivedSetupIDs`, a separate read that still scans
+`archived_session`, was 48% and is unchanged here. These are read timings with
+no real owner query, not a measured backend CPU reduction.
+
+The cost test failed before the change: with 5,000 seen and 5,000 archived rows,
+a one-row page went from 378 to 120,016 allocations and the running count from
+69 to 119,700. Plan tests require the primary-key seeks and the snooze index,
+with and without planner statistics.
+
+```sh
+go test ./internal/state -run 'TestSidebarFlag|TestSnoozedSessionIndex' -count=1
+go test ./internal/server -run 'TestSidebar(RemoteFlags|RemoteConversation|FlagCost)' -count=1
+go test ./internal/state -run '^$' -bench '^BenchmarkSidebarPreferences$' -benchtime=300x -count=5
+go test ./internal/server -run '^$' -bench '^BenchmarkSidebarRemoteFlags$' -benchtime=60x -count=5
+```
+
 ## Change outbox watermark read and pruning, December 4, 2026
 
 `change_outbox` grew forever and had no index beyond its AUTOINCREMENT

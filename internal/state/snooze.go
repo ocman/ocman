@@ -16,6 +16,18 @@ func migrateSnooze(tx *sql.Tx) error {
 	return addColumnIfMissing(tx, "archived_session", "snoozed_until", "INTEGER NOT NULL DEFAULT 0")
 }
 
+// migrateSnoozedSessionIndex keeps snooze reads proportional to the few active
+// snoozes: they share archived_session with every archive ever made.
+func migrateSnoozedSessionIndex(tx *sql.Tx) error {
+	var exists bool
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='archived_session')`).Scan(&exists); err != nil || !exists {
+		return err
+	}
+	_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS archived_session_snoozed_idx
+		ON archived_session (snoozed_until, platform, session_id) WHERE snoozed_until > 0`)
+	return err
+}
+
 // SnoozeSession hides a conversation until the hub-clock deadline. Activity
 // and opening cannot resurface it early; explicitly archiving it cancels snooze.
 func (d *DB) SnoozeSession(ctx context.Context, platform, sessionID string, until int64) error {

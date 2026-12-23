@@ -56,14 +56,16 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 	if err != nil {
 		return nil, err
 	}
-	var remoteFlags state.SidebarFlags
+	// Owners need the pinned and snoozed identities before they read a page.
+	// The flags themselves are read afterwards, for the returned rows only.
+	var sticky map[state.Key]bool
 	if s.stateDB != nil {
 		load := len(conversations) > 0
 		for _, a := range adapters {
 			load = load || !isLocalAdapter(a)
 		}
 		if load {
-			remoteFlags, err = s.stateDB.SidebarFlags(ctx)
+			sticky, err = s.stateDB.SidebarSticky(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -112,12 +114,11 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 		retired[owner] += b.Retired
 		originalByRoot[b.Root] = b.Original
 		// Owners only know the execution; fetch pinned and snoozed conversations.
-		key := conversations[b.Binding]
-		if remoteFlags.Pinned[key] != 0 || remoteFlags.Snoozed[key] > 0 {
+		if sticky[conversations[b.Binding]] {
 			include[b.Platform] = append(include[b.Platform], b.Binding)
 		}
 	}
-	all := []db.Session{}
+	var localRows []db.Session
 	// Start remote reads before the local query so owner latency overlaps.
 	var wg sync.WaitGroup
 	for i, a := range adapters {
@@ -145,16 +146,7 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 				remotePage.Limit += retired[owner]
 			}
 			remotePage.IncludeIDs = append(remotePage.IncludeIDs, include[string(a.ID())]...)
-			for key := range remoteFlags.Pinned {
-				if key.Platform == statePlatform {
-					remotePage.IncludeIDs = append(remotePage.IncludeIDs, key.SessionID)
-				}
-			}
-			for key, until := range remoteFlags.Snoozed {
-				if until > 0 && key.Platform == statePlatform {
-					remotePage.IncludeIDs = append(remotePage.IncludeIDs, key.SessionID)
-				}
-			}
+			remotePage.IncludeIDs = append(remotePage.IncludeIDs, sessionsOn(sticky, statePlatform)...)
 			// Remote owners add their own watches; these are legacy hub rows.
 			remotePage.StickyIDs = append(slices.Clone(page.StickyIDs), watchedSessions(watches, string(a.ID()), statePlatform)...)
 			results[i], failures[i] = reader.SidebarSessions(ctx, remotePage)
@@ -170,26 +162,20 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 			localPage.IncludeIDs = append(localPage.IncludeIDs, include[source.RoutingKey]...)
 			localPage.StickyIDs = append(localPage.StickyIDs, watchedSessions(watches, source.RoutingKey, s.sessionStatePlatform(source.RoutingKey))...)
 		}
-		rows, err := local.SidebarSessionsFor(ctx, sources, localPage)
+		localRows, err = local.SidebarSessionsFor(ctx, sources, localPage)
 		if err != nil {
 			cancel()
 			wg.Wait()
 			return nil, err
 		}
-		for i := range rows {
-			s.registry.RememberSessions(platforms.ID(rows[i].Platform), rows[i:i+1])
+		for i := range localRows {
+			s.registry.RememberSessions(platforms.ID(localRows[i].Platform), localRows[i:i+1])
 		}
-		applyConversationFlags(rows, conversations, remoteFlags)
-		all = append(all, rows...)
 	}
 	wg.Wait()
-	var remoteRows int
-	for i, rows := range results {
-		if failures[i] == nil {
-			remoteRows += len(rows)
-		}
-	}
-	all = slices.Grow(all, remoteRows)
+	shown := newSidebarFlagKeys(conversations)
+	shown.addConversations(localRows)
+	remoteRows := 0
 	for i, rows := range results {
 		if failures[i] != nil {
 			continue
@@ -199,10 +185,24 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 			rows[j].Platform = string(key)
 		}
 		s.registry.RememberSessions(key, rows)
-		if !isLocalAdapter(adapters[i]) && s.stateDB != nil {
-			applyRemoteSidebarFlags(rows, remoteFlags, s.sessionStatePlatform(string(key)))
+		shown.addRemote(rows, s.sessionStatePlatform(string(key)))
+		remoteRows += len(rows)
+	}
+	flags, err := s.sidebarFlags(ctx, shown)
+	if err != nil {
+		return nil, err
+	}
+	applyConversationFlags(localRows, conversations, flags)
+	all := slices.Grow(append([]db.Session{}, localRows...), remoteRows)
+	for i, rows := range results {
+		if failures[i] != nil {
+			continue
 		}
-		applyConversationFlags(rows, conversations, remoteFlags)
+		if s.stateDB != nil {
+			key, _ := s.registry.KeyFor(adapters[i])
+			applyRemoteSidebarFlags(rows, flags, s.sessionStatePlatform(string(key)))
+		}
+		applyConversationFlags(rows, conversations, flags)
 		if q.Since > 0 {
 			kept := rows[:0]
 			for _, row := range rows {
@@ -282,6 +282,17 @@ func (s *Server) SidebarWatchIDs(ctx context.Context, platform string) ([]string
 		return nil, err
 	}
 	return watchedSessions(watches, platform, s.sessionStatePlatform(platform)), nil
+}
+
+// sessionsOn returns the session IDs stored under one session-state platform.
+func sessionsOn(keys map[state.Key]bool, statePlatform string) []string {
+	var ids []string
+	for key := range keys {
+		if key.Platform == statePlatform {
+			ids = append(ids, key.SessionID)
+		}
+	}
+	return ids
 }
 
 // trimSidebarPage cuts a merged page to its limit. A sticky first page keeps

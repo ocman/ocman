@@ -47,7 +47,7 @@ type stateRow struct {
 // (handleSessions doesn't need it — the dashboard data path goes
 // through the registry's adapters, not s.db) and a fresh on-disk
 // state.db. Tests register a fakePlatform via the returned registry.
-func newSessionsTestServer(t *testing.T) (*Server, *platforms.Registry) {
+func newSessionsTestServer(t testing.TB) (*Server, *platforms.Registry) {
 	t.Helper()
 	stDB := statetest.Open(t, ModuleSchemas()...)
 

@@ -42,7 +42,7 @@ func TestReadsProceedWhileWriteTransactionIsOpen(t *testing.T) {
 	if _, ok, err := database.GetSetting(readCtx, "uncommitted"); err != nil || ok {
 		t.Fatalf("read pool observed an uncommitted write: ok=%v err=%v", ok, err)
 	}
-	flags, err := database.SidebarFlags(readCtx)
+	flags, err := database.SidebarFlags(readCtx, []Key{k("opencode", "pinned")}, nil)
 	if err != nil || flags.Pinned[k("opencode", "pinned")] == 0 {
 		t.Fatalf("SidebarFlags during write transaction = %+v, %v", flags.Pinned, err)
 	}

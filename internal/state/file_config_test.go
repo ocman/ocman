@@ -178,7 +178,7 @@ func TestFileConfigMigrationRetainsBackupAndUsesFile(t *testing.T) {
 	if _, ok, err := db.GetSetting(ctx, "judge_model"); err != nil || ok {
 		t.Fatal("missing file setting fell back to old DB row")
 	}
-	flags, err := db.SidebarFlags(ctx)
+	flags, err := db.SidebarFlags(ctx, nil, nil)
 	if err != nil || flags.Mode != "halt" {
 		t.Fatalf("sidebar used stale DB setting: %s, %v", flags.Mode, err)
 	}
