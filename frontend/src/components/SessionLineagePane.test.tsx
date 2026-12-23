@@ -120,4 +120,24 @@ describe('SessionLineagePane', () => {
     expect(await screen.findByRole('img', { name: 'PR status: Closed' })).toBeVisible();
   });
 
+  it('shows a confirmed merge from another owner while retaining this owner’s link', async () => {
+    const saved = {
+      sessionId: current.id, platform: current.platform, remoteId: 'remote', number: 9,
+      remote: { host: 'github.com', repo: 'Team/App' },
+      pr: { title: 'Remote title', status: 'open', updatedAt: '2026-01-01', url: 'https://github.com/Team/App/pull/9' },
+    } as PRLink;
+    const client = new QueryClient();
+    beginLinkedPRRead(client)([{
+      ...saved, remoteId: 'local', remote: { ...saved.remote, repo: 'team/app' },
+      pr: { ...saved.pr, title: 'Local title', status: 'merged', updatedAt: '2026-02-01' },
+    }]);
+    vi.spyOn(api, 'sessions').mockResolvedValueOnce([]);
+    vi.mocked(prWorkflowApi.background).mockResolvedValue({ pullRequests: [saved] });
+    show(current, [], client);
+    const pr = await screen.findByRole('link', { name: /#9/ });
+    expect(pr).toHaveAttribute('href', saved.pr.url);
+    expect(pr).toHaveAttribute('title', 'Team/App#9 Remote title (merged)');
+    expect(pr).toContainElement(screen.getByRole('img', { name: 'PR status: Merged' }));
+  });
+
 });

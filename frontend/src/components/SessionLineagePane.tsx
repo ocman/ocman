@@ -3,6 +3,7 @@ import { skipToken, useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api, type Session } from '../lib/api';
 import { applyForgePRStatus, forgeStatusKey, type ForgeStatus } from '../lib/forgeItemStatus';
+import { useConfirmedPRMerges } from '../lib/linkedPRState';
 import { prWorkflowApi } from '../lib/prWorkflowApi';
 import { lineageKey, sessionLineage } from '../lib/sessionLineage';
 import { projectRootForDirectory } from '../lib/worktrees';
@@ -72,10 +73,11 @@ function LineageNode({ session, family, currentKey, currentProject, depth }: {
     queryKey: forgeStatusKey('pr', link.remoteId, { ...link.remote, number: link.number }),
     queryFn: skipToken,
   })) });
-  const pullRequests = savedLinks.map((link, index) => ({
-    ...link,
-    pr: applyForgePRStatus(link.pr, statuses[index].data as ForgeStatus | undefined),
-  }));
+  const confirmedMerges = useConfirmedPRMerges(savedLinks);
+  const pullRequests = savedLinks.map((link, index) => {
+    const pr = applyForgePRStatus(link.pr, statuses[index].data as ForgeStatus | undefined);
+    return { ...link, pr: confirmedMerges[index] ? { ...pr, status: 'merged' as const, mergeable: undefined } : pr };
+  });
   const otherProject = !!project && project !== currentProject;
 
   return (

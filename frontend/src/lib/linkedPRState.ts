@@ -37,6 +37,12 @@ export function beginLinkedPRRead(client: QueryClient) {
   };
 }
 
+/** A confirmed merge is terminal across owners, without sharing their metadata. */
+export function useConfirmedPRMerges(links: PRLink[]) {
+  const { data: merged } = useQuery<ReadonlySet<string>>({ queryKey: mergedKey, queryFn: skipToken, gcTime: Infinity });
+  return links.map(link => merged?.has(mergeIdentity(link)) ?? false);
+}
+
 export function useLinkedPRState(links: PRLink[]) {
   const results = useQueries({ queries: links.map(link => ({ queryKey: key(link), queryFn: skipToken })) });
   const statuses = useQueries({
@@ -45,14 +51,14 @@ export function useLinkedPRState(links: PRLink[]) {
       queryFn: skipToken,
     })),
   });
-  const { data: merged } = useQuery<ReadonlySet<string>>({ queryKey: mergedKey, queryFn: skipToken, gcTime: Infinity });
+  const confirmedMerges = useConfirmedPRMerges(links);
   return links.map((link, index) => {
     const cached = (results[index].data as Snapshot | undefined)?.pr;
     const base = cached && link.pr.status === 'merged' && cached.status !== 'merged' ? link.pr : cached;
     const status = statuses[index].data as ForgeStatus | undefined;
     const current = base ?? link.pr;
     const pr = applyForgePRStatus(current, status);
-    if (merged?.has(mergeIdentity(link))) {
+    if (confirmedMerges[index]) {
       return { ...link, pr: { ...pr, status: 'merged' as const, mergeable: undefined } };
     }
     if (!base) return undefined;
