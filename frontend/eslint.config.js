@@ -130,7 +130,7 @@ export default defineConfig([
       react,
     },
     settings: {
-      react: { version: 'detect' },
+      react: { version: '19.3' },
     },
     rules: {
       'react/no-unstable-nested-components': 'warn',

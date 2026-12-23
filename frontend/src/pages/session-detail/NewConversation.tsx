@@ -220,7 +220,7 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
           if (submission.model) saveSessionModel(draftId, submission.model);
           setError('');
           return;
-        } catch (error) { const message = error instanceof Error ? error.message : String(error); setError(message); throw new Error(message); }
+        } catch (error) { const message = error instanceof Error ? error.message : String(error); setError(message); throw new Error(message, { cause: error }); }
       }
     }
     const sourceGeneration = generation.current;
@@ -286,7 +286,7 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
       if (stillCurrent()) setError(message);
       // Creation is non-idempotent: a lost response must never enter the
       // existing Composer's BackendUnavailableError automatic replay loop.
-      throw new Error(message);
+      throw new Error(message, { cause: err });
     } finally {
       unsubscribe();
       if (revision !== null) endConversationStart(draftId);

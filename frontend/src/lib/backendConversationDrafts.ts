@@ -214,7 +214,7 @@ export async function acceptBackendDraft(id: string, request: DurableStartReques
 export async function queueBackendDraft(id: string, request: NonNullable<DurableStartRequest['send']>) {
   // An uncertain queue acknowledgement must not enter Composer's automatic retry loop.
   try { await postJSON<void>(`/api/session-drafts/${encodeURIComponent(id)}/messages`, request, { parseJSON: false }); }
-  catch (error) { throw new Error(error instanceof Error ? error.message : String(error)); }
+  catch (error) { throw new Error(error instanceof Error ? error.message : String(error), { cause: error }); }
 }
 
 /** Retire only pre-launch metadata. The same identity keeps its next composer text. */

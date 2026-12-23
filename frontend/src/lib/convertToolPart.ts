@@ -330,7 +330,7 @@ export function convertToolPart(
   // For edit/write tools, generate a unified diff; the diff is shown as
   // the result so args are dropped. Pass a structured payload so
   // AssistantThread renders it with @pierre/diffs.
-  let resultText = '';
+  let resultText: string;
   const isEdit = toolName === 'edit' || toolName === 'mcp_edit';
   const isWrite = toolName === 'write' || toolName === 'mcp_write' || toolName === 'mcp_Write';
   if (isWrite && inp.content) {

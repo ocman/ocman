@@ -60,7 +60,7 @@ export function useSessionDraft(): SessionDraftHandle {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       setState({ pending: false, error: message });
-      throw new Error(message);
+      throw new Error(message, { cause: error });
     } finally {
       busy.current = false;
     }

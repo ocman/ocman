@@ -119,7 +119,7 @@ export function PaneHeader({
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (!isResizable || resizeAboveIdx === null) return;
     const step = e.key === 'PageUp' || e.key === 'PageDown' ? 0.1 : 0.04;
-    let delta = 0;
+    let delta: number;
     if (e.key === 'ArrowUp' || e.key === 'PageUp') delta = -step;
     else if (e.key === 'ArrowDown' || e.key === 'PageDown') delta = step;
     else return;
