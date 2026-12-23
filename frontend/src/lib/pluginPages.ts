@@ -1,5 +1,6 @@
 import { useQueries } from '@tanstack/react-query';
 import { fetchJSON, postJSON } from './api';
+import { pollingQuery } from './resilientPolling';
 import { useHostCapabilities } from './settingsQueries';
 import type { PluginPaneTree } from './pluginPanes';
 import type { PluginIconDescriptor } from './pluginIcons';
@@ -37,9 +38,8 @@ export function usePluginPages() {
   const hosts = useHostCapabilities();
   const queries = useQueries({ queries: (hosts.data ?? []).filter((host) => host.pluginManagement).map((host) => ({
     queryKey: ['plugin-pages', host.remoteId],
-    queryFn: ({ signal }: { signal: AbortSignal }) => fetchJSON<PluginPage[]>(`/api/plugins/pages?${new URLSearchParams({ ownerId: host.remoteId })}`, signal),
+    ...pollingQuery((signal) => fetchJSON<PluginPage[]>(`/api/plugins/pages?${new URLSearchParams({ ownerId: host.remoteId })}`, signal), 15_000),
     retry: false,
-    refetchInterval: 15_000,
   })) });
   const owners = (hosts.data ?? []).filter((host) => host.pluginManagement).map((host) => host.remoteId);
   return { pages: queries.flatMap((q) => q.isError ? [] : q.data ?? []), loading: hosts.isPending || queries.some((q) => q.isPending), error: hosts.isError || queries.some((q) => q.isError),

@@ -36,3 +36,18 @@ it('does not load on hidden mount, deduplicates focus/resume and cleans up in-fl
   await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
   expect(fetchJSON).toHaveBeenCalledTimes(1);
 });
+
+it('backs off while the setting cannot be read and bounds a stalled read', async () => {
+  vi.mocked(fetchJSON).mockRejectedValue(new Error('overloaded'));
+  const view = render(<BetaFeaturesSync />);
+  // Polls at 0, 10, 30, 70 and 130s.
+  await act(async () => { await vi.advanceTimersByTimeAsync(180_000); });
+  expect(fetchJSON).toHaveBeenCalledTimes(5);
+  vi.mocked(fetchJSON).mockImplementation(() => new Promise(() => {}));
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  const signal = vi.mocked(fetchJSON).mock.lastCall?.[1];
+  expect(signal?.aborted).toBe(false);
+  await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+  expect(signal?.aborted).toBe(true);
+  view.unmount();
+});

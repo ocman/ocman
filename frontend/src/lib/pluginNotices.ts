@@ -1,5 +1,6 @@
 import { useQueries } from '@tanstack/react-query';
 import { fetchJSON } from './api';
+import { pollingQuery } from './resilientPolling';
 import { useHostCapabilities } from './settingsQueries';
 import type { PluginAction, PluginActionRequest } from './plugins';
 
@@ -46,12 +47,9 @@ export function usePluginNotices() {
   const owners = (hosts.data ?? []).filter((host) => host.pluginManagement).map((host) => host.remoteId);
   const queries = useQueries({ queries: owners.map((owner) => ({
     queryKey: ['plugin-notices', owner],
-    queryFn: ({ signal }: { signal: AbortSignal }) => fetchJSON<OwnerNotices>(
-      `/api/plugins/notices?${new URLSearchParams({ ownerId: owner })}`,
-      AbortSignal.any([signal, AbortSignal.timeout(4_000)]),
-    ),
+    ...pollingQuery((signal) => fetchJSON<OwnerNotices>(
+      `/api/plugins/notices?${new URLSearchParams({ ownerId: owner })}`, signal), PLUGIN_NOTICE_POLL_MS, 4_000),
     staleTime: 0,
-    refetchInterval: PLUGIN_NOTICE_POLL_MS,
     networkMode: 'always' as const,
     retry: false,
   })) });

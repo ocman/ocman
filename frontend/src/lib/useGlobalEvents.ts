@@ -10,6 +10,7 @@ import { useBetaFeatures } from './betaFeatures';
 import { queryClient } from './queryClient';
 import { queryEventRefresh } from './queryEventRefresh';
 import { eventRefresh } from './eventRefresh';
+import { retryFailingPolls } from './resilientPolling';
 import { acceptSessionEvent, isCompactSessionSnapshot, resetSessionEventOrder } from './sessionEventOrder';
 import { applyBackendStartProgress, refreshBackendDrafts } from './backendConversationDrafts';
 import { remoteLog } from './remoteLog';
@@ -316,6 +317,8 @@ export function onSseConnect(cb: () => void): () => void {
   return () => connectListeners.delete(cb);
 }
 
+const retryFailures = () => retryFailingPolls(queryClient);
+
 function open(): void {
   if (source) return;
   const next = new EventSource('/api/events');
@@ -336,6 +339,7 @@ function open(): void {
     markBackendReachable();
     // Reconcile consumers after the first open and every replacement stream.
     for (const cb of connectListeners) cb();
+    retryFailures();
   };
   next.addEventListener('ocman.permission.resolved', (e) => {
     handleResolved((e as MessageEvent).data);
@@ -426,6 +430,8 @@ export function useGlobalEvents(): void {
     if (refCount === 1) {
       open();
       unsubscribeResume = onPageResume(recycle);
+      // React Query refetches on tab visibility only, not when a visible window regains focus.
+      window.addEventListener('focus', retryFailures);
     }
     return () => {
       refCount = Math.max(0, refCount - 1);
@@ -437,6 +443,7 @@ export function useGlobalEvents(): void {
 function stop(): void {
   unsubscribeResume?.();
   unsubscribeResume = null;
+  window.removeEventListener('focus', retryFailures);
   close();
 }
 

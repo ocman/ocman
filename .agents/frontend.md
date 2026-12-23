@@ -12,6 +12,13 @@ Do not branch on `session.platform === '...'`. Use `/api/capabilities` and
 Use a justified `eslint-disable-next-line no-restricted-syntax` only for false positives.
 Keep machine differences behind host badges, capabilities and owner-routed APIs.
 
+## Background polling
+
+Always-mounted polls use `pollingQuery` or `pollInterval` from
+`lib/resilientPolling.ts`, which back off while requests fail and retry at once
+on focus or stream reconnect. Do not put a deadline on foreground reads that can
+legitimately be slow.
+
 ## Reuse the UI
 
 Look for shared components before writing markup or CSS:

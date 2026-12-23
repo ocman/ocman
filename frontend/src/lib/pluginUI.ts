@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { fetchJSON, postJSON } from './api';
 import type { PluginAction } from './plugins';
 import { pluginCallResponseError } from './pluginCallError';
+import { pollingQuery } from './resilientPolling';
 import type { PluginIconDescriptor } from './pluginIcons';
 
 /** A hub-local plugin that ships in-app UI (ui.v1), listed without running it. */
@@ -23,9 +24,8 @@ export interface PluginUI {
 export function usePluginUIs() {
   const query = useQuery({
     queryKey: ['plugin-uis'],
-    queryFn: ({ signal }) => fetchJSON<PluginUI[]>('/api/plugins/ui', signal),
+    ...pollingQuery((signal) => fetchJSON<PluginUI[]>('/api/plugins/ui', signal), 15_000),
     retry: false,
-    refetchInterval: 15_000,
   });
   return { uis: query.data ?? [], loading: query.isPending, error: query.isError, refetch: () => query.refetch() };
 }

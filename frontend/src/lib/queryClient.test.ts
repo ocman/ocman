@@ -17,4 +17,12 @@ describe('queryClient retry', () => {
     expect(shouldRetry(0, new DOMException('aborted', 'AbortError'))).toBe(false);
   });
 
+  it('does not retry a timeout', () => {
+    expect(shouldRetry(0, new DOMException('timed out', 'TimeoutError'))).toBe(false);
+  });
+
+  it('retries a server error once', () => {
+    expect(shouldRetry(0, new APIError('overloaded', 500))).toBe(true);
+    expect(shouldRetry(1, new APIError('overloaded', 500))).toBe(false);
+  });
 });

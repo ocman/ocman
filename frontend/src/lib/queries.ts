@@ -16,6 +16,7 @@ import { queryClient as appQueryClient } from './queryClient';
 import { useActivityScope } from './activityScopes';
 import { withDeadline } from './coalescedRefresh';
 import { queryEventRefresh } from './queryEventRefresh';
+import { pollInterval } from './resilientPolling';
 import { readSessionInventory } from './applySessionSnapshot';
 import { snapshotPollingDelay } from './snapshotJSON';
 import { useBetaFeatures } from './betaFeatures';
@@ -61,7 +62,7 @@ export function useInbox(background = false) {
       retireSettledInboxPermissions(startedAt, data.items);
       return data;
     },
-    refetchInterval: 10_000,
+    refetchInterval: pollInterval(10_000),
     refetchIntervalInBackground: background,
     select: (data) => {
       const visible = factory ? data : withoutFactoryInbox(data);

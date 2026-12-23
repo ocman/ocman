@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { fetchJSON } from './api.requests';
+import { pollingQuery } from './resilientPolling';
 
 export interface MachineStats {
   timestamp: number;
@@ -41,9 +42,8 @@ export function machines(signal?: AbortSignal) {
 export function useMachines(visible = true) {
   return useQuery({
     queryKey: ['machines'],
-    queryFn: ({ signal }) => machines(signal),
+    ...pollingQuery(machines, MACHINES_POLL_MS),
     enabled: visible,
-    refetchInterval: MACHINES_POLL_MS,
   });
 }
 

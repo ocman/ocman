@@ -2,6 +2,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { startVisiblePolling } from './visiblePolling';
 
+const stream = vi.hoisted(() => ({ listeners: new Set<() => void>() }));
+vi.mock('./useGlobalEvents', () => ({ onSseConnect: (cb: () => void) => { stream.listeners.add(cb); return () => stream.listeners.delete(cb); } }));
+const reconnect = () => { for (const cb of stream.listeners) cb(); };
+
 let hidden = false;
 let stop: (() => void) | undefined;
 beforeEach(() => {
@@ -51,4 +55,25 @@ it('does not schedule work after disposal during an in-flight read', async () =>
   visibility(true); visibility(false); window.dispatchEvent(new Event('online')); window.dispatchEvent(new Event('focus'));
   await vi.advanceTimersByTimeAsync(20_000);
   expect(load).toHaveBeenCalledTimes(1);
+});
+
+it('stretches the interval after repeated failures, resets it on success and retries at once on focus or reconnect', async () => {
+  const load = vi.fn().mockRejectedValue(new Error('overloaded'));
+  stop = startVisiblePolling(load, 10_000);
+  await settle();
+  // Polls at 0, 10, 30, 70 and 130s.
+  await vi.advanceTimersByTimeAsync(130_000);
+  expect(load).toHaveBeenCalledTimes(5);
+  await vi.advanceTimersByTimeAsync(59_000);
+  expect(load).toHaveBeenCalledTimes(5);
+  window.dispatchEvent(new Event('focus')); await settle();
+  expect(load).toHaveBeenCalledTimes(6);
+  load.mockResolvedValue(undefined);
+  reconnect(); await settle();
+  expect(load).toHaveBeenCalledTimes(7);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(load).toHaveBeenCalledTimes(8);
+  // A healthy poll does not gain a request when the stream reconnects.
+  reconnect(); await settle();
+  expect(load).toHaveBeenCalledTimes(8);
 });

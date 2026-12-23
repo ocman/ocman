@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import { fetchJSON, postJSON } from './api.requests';
+import { withDeadline } from './coalescedRefresh';
+import { POLL_TIMEOUT_MS } from './resilientPolling';
 
 export type BetaFeature = 'factory';
 
@@ -19,7 +21,7 @@ export const useBetaFeatures = create<{
   load: async () => {
     const current = ++revision;
     try {
-      const features = await fetchJSON<{ factory: boolean }>(path);
+      const features = await withDeadline(POLL_TIMEOUT_MS, (signal) => fetchJSON<{ factory: boolean }>(path, signal));
       if (current === revision) set({ factory: features.factory === true, loaded: true, error: false });
     } catch {
       if (current === revision) set({ factory: false, error: true });
