@@ -667,6 +667,22 @@ describe('convertMessages', () => {
     expect(tc!.argsText).toMatch(/^completed\n@time:2000,6500\nsleep 4.5$/);
   });
 
+  it('estimates ordinary tool duration when the recorded end equals its start', () => {
+    const m = makeMessage('m', { role: 'assistant' });
+    const out = convertMessages([m], [
+      makePart('m', {
+        type: 'tool', tool: 'bash', state: {
+          status: 'completed', input: { command: 'sleep 4.5' }, time: { start: 2000, end: 2000 },
+        },
+      } as PartData, 'first', 2000),
+      makePart('m', {
+        type: 'tool', tool: 'bash', state: { status: 'completed', input: { command: 'echo done' } },
+      } as PartData, 'next', 6500),
+    ]);
+    const tc = asContentArray(out[0].content).find((i) => i.type === 'tool-call') as { argsText: string } | undefined;
+    expect(tc!.argsText).toMatch(/^completed\n@time:2000,6500\nsleep 4.5$/);
+  });
+
   it('renders live bash output from OpenCode running-tool metadata', () => {
     const m = makeMessage('m', { role: 'assistant' });
     const out = convertMessages([m], [
