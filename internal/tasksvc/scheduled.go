@@ -19,7 +19,7 @@ import (
 // and must cancel its lifetime before Stop, which joins admitted observations.
 // Descendant subscriptions retain that lifetime after an iteration finishes.
 func (m *Manager) ObserveSchedule(caller context.Context, spec module.Schedule, work func(context.Context) error) error {
-	if work == nil || spec.Name == "" || len(spec.Name) > 119 || spec.Title == "" || len(spec.Title) > 256 || len(spec.Scope) > 512 || spec.Interval <= 0 {
+	if work == nil || spec.Name == "" || len(spec.Name) > 119 || spec.Title == "" || len(spec.Title) > 256 || len(spec.Scope) > 512 || len(spec.Trigger) > 256 || spec.Interval <= 0 {
 		return fmt.Errorf("invalid scheduled task specification")
 	}
 	if !m.Enabled() {
@@ -41,7 +41,7 @@ func (m *Manager) ObserveSchedule(caller context.Context, spec module.Schedule, 
 	now := time.Now().UnixMilli()
 	identity := sha256.Sum256([]byte("ocman.schedule." + spec.Name))
 	task := Task{ID: hex.EncodeToString(identity[:]), Spec: Spec{Kind: "schedule." + spec.Name, Key: spec.Name, Title: spec.Title, Scope: "local"}, OwnerID: "local", Status: Running, CreatedAt: now, StartedAt: now, UpdatedAt: now,
-		Progress: Progress{Phase: "starting", Counters: map[string]int64{}}, Schedule: &ScheduleInfo{IntervalMillis: spec.Interval.Milliseconds(), Runs: 1}}
+		Progress: Progress{Phase: "starting", Counters: map[string]int64{}}, Schedule: &ScheduleInfo{IntervalMillis: spec.Interval.Milliseconds(), Runs: 1, Trigger: spec.Trigger}}
 	if spec.Scope != "" {
 		task.Scope = spec.Scope
 	}

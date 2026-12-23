@@ -44,6 +44,7 @@ func TestScheduledValidationAndAdmission(t *testing.T) {
 		{Name: strings.Repeat("n", 120), Title: "title", Interval: time.Second},
 		{Name: "name", Title: strings.Repeat("t", 257), Interval: time.Second},
 		{Name: "name", Title: "title", Scope: strings.Repeat("s", 513), Interval: time.Second},
+		{Name: "name", Title: "title", Trigger: strings.Repeat("t", 257), Interval: time.Second},
 	} {
 		if err := m.ObserveSchedule(t.Context(), spec, func(context.Context) error { t.Fatal("invalid job ran"); return nil }); err == nil {
 			t.Fatalf("accepted %+v", spec)

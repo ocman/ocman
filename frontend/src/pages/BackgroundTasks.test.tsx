@@ -116,4 +116,16 @@ describe('Background task table', () => {
     expect(details.getByText('Waiting for next run · Last run: Succeeded')).toBeVisible();
   });
 
+  it('describes an on-demand job by its trigger instead of its retry delay', async () => {
+    vi.mocked(backgroundTasks).mockResolvedValue([task('reload', {
+      title: 'Check pending platform reloads', status: 'succeeded',
+      schedule: { intervalMillis: 1_000, runs: 3, trigger: 'when a platform reload is requested' },
+    })]);
+    renderTasks();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check pending platform reloads' }));
+    const schedule = within(screen.getByLabelText('Schedule for Check pending platform reloads'));
+    expect(schedule.getByText('Runs when a platform reload is requested')).toBeVisible();
+    expect(schedule.queryByText(/Recurring|Next check/)).not.toBeInTheDocument();
+  });
+
 });

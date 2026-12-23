@@ -8,10 +8,10 @@ import { formatDuration, formatExactDate } from '../lib/format';
 
 function TaskSchedule({ task }: { task: BackgroundTask }) {
   if (!task.schedule) return null;
-  const { intervalMillis, nextRunAt } = task.schedule;
+  const { intervalMillis, nextRunAt, trigger } = task.schedule;
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return <div className="background-task-counters" aria-label={`Schedule for ${task.title}`}>
-    <span>Recurring · every {formatDuration(intervalMillis)}</span>
+    <span>{trigger ? `Runs ${trigger}` : `Recurring · every ${formatDuration(intervalMillis)}`}</span>
     {nextRunAt !== undefined && nextRunAt > 0 && <span>Next check: <time dateTime={new Date(nextRunAt).toISOString()}>{formatExactDate(nextRunAt)} {timeZone}</time></span>}
   </div>;
 }

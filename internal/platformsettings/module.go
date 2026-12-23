@@ -19,6 +19,7 @@ import (
 
 const Default = "opencode,claudecode"
 const setting = "platforms.enabled"
+const reloadJob = "platform-reload"
 
 type Module struct {
 	store             *state.DB
@@ -80,43 +81,71 @@ func (m *Module) Begin(ctx context.Context) (func(), error) {
 	return func() { m.mu.Lock(); m.inFlight--; m.mu.Unlock() }, nil
 }
 
+// Run attempts a requested reload every second until the platforms are idle.
+// Ticks without a request touch only memory, so an idle ocman does not keep
+// writing receipts to state.db.
 func (m *Module) Run(ctx context.Context) {
-	defer module.StopSchedule(ctx, "platform-reload")
+	defer module.StopSchedule(ctx, reloadJob)
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	attempted := false
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			reloaded := false
-			module.Scheduled(ctx, "platform-reload", time.Second, func(ctx context.Context) { reloaded = m.tryReload(ctx) })
-			if reloaded {
+			if !m.reloadRequested() {
+				if attempted { // the request was withdrawn, so no check follows
+					module.StopSchedule(ctx, reloadJob)
+					attempted = false
+				}
+				continue
+			}
+			attempted = true
+			var admitted uint64
+			ready := false
+			module.OnDemand(ctx, reloadJob, "when a platform reload is requested", time.Second, func(ctx context.Context) { admitted, ready = m.readyToReload(ctx) })
+			// Reloading cancels ctx. Doing that inside the observed work would
+			// record every successful reload as cancelled.
+			if ready && m.reloadIfUnchanged(admitted) {
 				return
 			}
 		}
 	}
 }
 
-// tryReload checks idleness without the lock (sends and Settings need it),
-// then reloads only if nothing was admitted meanwhile.
-func (m *Module) tryReload(ctx context.Context) bool {
+func (m *Module) reloadRequested() bool {
 	m.mu.Lock()
-	if (!m.pending && !m.recoveryPending) || m.reload == nil || m.inFlight != 0 {
+	defer m.mu.Unlock()
+	return m.requestedLocked()
+}
+
+func (m *Module) requestedLocked() bool {
+	return (m.pending || m.recoveryPending) && m.reload != nil
+}
+
+// readyToReload checks idleness without the lock, which sends and Settings
+// need. It returns the admission count to pass to reloadIfUnchanged.
+func (m *Module) readyToReload(ctx context.Context) (uint64, bool) {
+	m.mu.Lock()
+	if !m.requestedLocked() || m.inFlight != 0 {
 		m.mu.Unlock()
-		return false
+		return 0, false
 	}
 	admitted := m.admitted
 	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	idle, err := m.idle(ctx)
-	if err != nil || !idle {
-		return false
-	}
+	return admitted, err == nil && idle
+}
+
+// reloadIfUnchanged reloads only if nothing was admitted since the idle check
+// and the request still stands.
+func (m *Module) reloadIfUnchanged(admitted uint64) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if (!m.pending && !m.recoveryPending) || m.inFlight != 0 || m.admitted != admitted {
+	if !m.requestedLocked() || m.inFlight != 0 || m.admitted != admitted {
 		return false
 	}
 	m.reload()

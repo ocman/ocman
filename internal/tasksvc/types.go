@@ -43,6 +43,8 @@ type ScheduleInfo struct {
 	IntervalMillis int64 `json:"intervalMillis"`
 	NextRunAt      int64 `json:"nextRunAt,omitempty"`
 	Runs           int64 `json:"runs"`
+	// Trigger completes "Runs ..." for on-demand jobs without a fixed cadence.
+	Trigger string `json:"trigger,omitempty"`
 }
 
 type Task struct {

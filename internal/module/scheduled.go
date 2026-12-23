@@ -11,6 +11,9 @@ import (
 type Schedule struct {
 	Name, Title, Scope string
 	Interval           time.Duration
+	// Trigger completes "Runs ..." for a job that only runs once something asks
+	// for it. Interval is then its retry delay, not a standing cadence.
+	Trigger string
 }
 
 // StopSchedule clears a recurring job's next-run hint when its loop exits.
@@ -62,10 +65,20 @@ func AdaptiveScheduled(ctx context.Context, name string, fallback time.Duration,
 
 // Scheduled observes one iteration of an existing timer or event-driven loop.
 func Scheduled(ctx context.Context, name string, interval time.Duration, work func(context.Context)) {
-	RunWithRecover(name, func() {
-		err := RunScheduled(ctx, Schedule{Name: name, Title: ScheduleTitle(name), Interval: interval}, func(ctx context.Context) error { work(ctx); return nil })
+	observe(ctx, Schedule{Name: name, Title: ScheduleTitle(name), Interval: interval}, work)
+}
+
+// OnDemand observes one attempt of a job that runs only after a request and
+// retries until it succeeds. Callers skip it entirely while nothing is requested.
+func OnDemand(ctx context.Context, name, trigger string, retry time.Duration, work func(context.Context)) {
+	observe(ctx, Schedule{Name: name, Title: ScheduleTitle(name), Interval: retry, Trigger: trigger}, work)
+}
+
+func observe(ctx context.Context, schedule Schedule, work func(context.Context)) {
+	RunWithRecover(schedule.Name, func() {
+		err := RunScheduled(ctx, schedule, func(ctx context.Context) error { work(ctx); return nil })
 		if err != nil && ctx.Err() == nil {
-			log.WithError(err).WithField("job", name).Warn("scheduled background task failed")
+			log.WithError(err).WithField("job", schedule.Name).Warn("scheduled background task failed")
 		}
 	})
 }

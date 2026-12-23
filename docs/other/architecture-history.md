@@ -922,6 +922,9 @@ flowchart LR
   one stable owner-local receipt per job. Optional JSON metadata carries cadence,
   run count and a next-check hint through local HTTP and remote gRPC readers.
   Existing timers, domain locks, cancellation and subscriptions remain authoritative.
+  `module.OnDemand` observes jobs that run only after a request, such as platform
+  reloads. Their receipt carries the trigger, and their loops skip observation
+  while nothing is requested, so they write nothing to `state.db`.
   Completed observations never cancel descendant subscriptions. Shutdown joins
   admitted observations after their caller lifetimes are cancelled.
   Receipt-storage failures log separately and run maintenance without a reporter;

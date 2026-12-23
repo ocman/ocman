@@ -26,6 +26,8 @@ export interface BackgroundTask {
     intervalMillis: number;
     nextRunAt?: number;
     runs: number;
+    /** Completes "Runs ..." for on-demand jobs, whose interval is only a retry delay. */
+    trigger?: string;
   };
 }
 

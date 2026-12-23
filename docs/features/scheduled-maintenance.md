@@ -53,6 +53,11 @@ next-check hints until the loops run again. Jobs that stop also clear their hint
 The hint is approximate: slow passes, event-triggered runs and timer alignment can
 change when a check actually starts.
 
+Pending platform reload checks run on demand. They record nothing until a settings
+change or recovery requests a reload, so the row appears with the first attempt and
+later ages out like other finished tasks. Its details say what triggers it instead
+of a cadence.
+
 ## Tracked jobs
 
 | Work | Schedule |
@@ -69,7 +74,8 @@ change when a check actually starts.
 | Web notification candidate checks and delivery | Existing polling interval and delivery wake-ups |
 | Webhook inbox polling and delivery-history cleanup | Per inbox every 15 seconds; history hourly |
 | Plugin conversation/session reconciliation, delivery scans and history pruning | Existing reconciliation, retry and prune intervals |
-| Session-reference recovery and pending platform reload checks | Existing recovery/reload intervals |
+| Session-reference recovery | Existing recovery interval |
+| Pending platform reload checks | Only while a reload is requested, every second until the platforms are idle |
 | Managed runtime health, machine runtime supervision and installed-version checks | Existing health/supervision intervals |
 | Database-size sampling, subscription usage and analytics metrics | Existing sampling intervals, when enabled |
 | Consumed history journal segment pruning | Hourly per journal source |
