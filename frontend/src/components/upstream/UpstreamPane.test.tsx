@@ -187,10 +187,16 @@ describe('UpstreamPane owner-scoped resources', () => {
     render(<UpstreamPane directory="/other" remoteId="other-box" upstreams={upstreams} />);
     expect(screen.getByRole('tab', { name: 'Issues' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('radio', { name: 'all' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Mine' })).not.toBeChecked();
+    const issueMine = screen.getByRole('checkbox', { name: 'Mine' });
+    expect(issueMine).not.toBeChecked();
+    fireEvent.focus(issueMine);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Show issues I authored or am assigned to');
     await user.click(screen.getByRole('tab', { name: 'PRs' }));
     expect(screen.getByRole('radio', { name: 'closed' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Mine' })).toBeChecked();
+    const prMine = screen.getByRole('checkbox', { name: 'Mine' });
+    expect(prMine).toBeChecked();
+    fireEvent.focus(prMine);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Show PRs I authored, am assigned to, or was asked to review');
   });
 
   it('hides unsupported-project controls without forgetting preferences', async () => {

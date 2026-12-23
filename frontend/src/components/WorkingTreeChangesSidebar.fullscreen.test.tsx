@@ -2,10 +2,11 @@
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { useWorkingTreeDiff } from '../lib/useWorkingTreeDiff';
 import { WorkingTreeChangesSidebar } from './WorkingTreeChangesSidebar';
 
 vi.mock('../lib/useWorkingTreeDiff', () => ({
-  useWorkingTreeDiff: () => ({
+  useWorkingTreeDiff: vi.fn(() => ({
     data: {
       repo: '/repo',
       branch: 'main',
@@ -26,7 +27,7 @@ vi.mock('../lib/useWorkingTreeDiff', () => ({
     error: null,
     notRepo: false,
     refresh: vi.fn(),
-  }),
+  })),
 }));
 
 it('passes structured rename paths to the fullscreen browser', async () => {
@@ -48,4 +49,20 @@ it('explains the branch, upstream counts, and working tree status on keyboard fo
   expect(gitStatus).toHaveAttribute('tabindex', '0');
   fireEvent.focus(gitStatus);
   expect(await screen.findByRole('tooltip')).toHaveTextContent(label);
+});
+
+it('does not imply a clean checkout when the net diff is empty', () => {
+  // A staged edit and its unstaged reversal can cancel out in the net diff.
+  vi.mocked(useWorkingTreeDiff).mockReturnValueOnce({
+    data: { repo: '/repo', branch: 'main', ahead: 0, behind: 0, files: [], truncated: false },
+    loading: false,
+    error: null,
+    notRepo: false,
+    refresh: vi.fn(),
+  });
+  render(<WorkingTreeChangesSidebar directory="/repo" />);
+
+  expect(screen.getByText('No file differences shown.')).toBeVisible();
+  expect(screen.getByRole('img', { name: 'Current branch: main' })).toBeVisible();
+  expect(screen.queryByText(/working tree is clean/i)).not.toBeInTheDocument();
 });

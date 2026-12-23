@@ -44,11 +44,11 @@ const FILE_STATUS: Record<WorkingTreeFile['status'], { symbol: string; label: st
   untracked: { symbol: '?', label: 'Untracked file' },
 };
 
-function WorkingTreeGitSummary({ branch, ahead, behind, dirty }: Pick<WorkingTreeDiff, 'branch' | 'ahead' | 'behind'> & { dirty: boolean }) {
+function WorkingTreeGitSummary({ branch, ahead, behind, hasDifferences }: Pick<WorkingTreeDiff, 'branch' | 'ahead' | 'behind'> & { hasDifferences: boolean }) {
   const details = [`Current branch: ${branch}`];
   if (ahead > 0) details.push(`${ahead} commit${ahead === 1 ? '' : 's'} ahead of upstream`);
   if (behind > 0) details.push(`${behind} commit${behind === 1 ? '' : 's'} behind upstream`);
-  details.push(dirty ? 'Uncommitted changes' : 'Working tree is clean');
+  if (hasDifferences) details.push('Uncommitted changes');
   const label = details.join(' · ');
 
   return <Tooltip content={label} contentClassName="oc-working-tree-tooltip" side="bottom">
@@ -100,9 +100,9 @@ export function WorkingTreeChangesSidebar({ directory, remoteId, dirtyTick, ...c
       fullscreenTitle="Working tree"
       fullscreenFiles={fullscreenFiles}
       loadErrorLabel="Failed to load diff"
-      emptyMessage={!notRepo && !error ? 'Working tree is clean.' : null}
+      emptyMessage={!notRepo && !error ? 'No file differences shown.' : null}
       header={data?.branch && (
-        <WorkingTreeGitSummary branch={data.branch} ahead={data.ahead} behind={data.behind} dirty={files.length > 0} />
+        <WorkingTreeGitSummary branch={data.branch} ahead={data.ahead} behind={data.behind} hasDifferences={files.length > 0} />
       )}
       notice={!enabled ? (
         <div className="oc-changes-sidebar-empty">No directory available.</div>
