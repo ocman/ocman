@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -451,7 +452,7 @@ func (s *Server) applyNotifySessionState(ctx context.Context, sessions []db.Sess
 	}
 	flags, err := s.sidebarFlags(ctx, listed)
 	if err != nil {
-		return err
+		return fmt.Errorf("reading notification session flags: %w", err)
 	}
 	for i, key := range listed.sessions {
 		if seenState, ok := flags.Seen[key]; ok {

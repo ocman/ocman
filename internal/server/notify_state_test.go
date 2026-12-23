@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -140,7 +141,9 @@ func TestNotifyStateDecoratesListedSessions(t *testing.T) {
 // A failed flag read must fail the snapshot: an empty result would alert for
 // sessions the user already read or archived.
 func TestPushSnapshotFailsWhenNotifyStateIsUnreadable(t *testing.T) {
-	for _, table := range []string{"seen_session", "archived_session", "archived_project", "session_segment"} {
+	// The error names the failed read, so the snapshot log can be acted on.
+	const flags = "reading notification session flags: "
+	for table, operation := range map[string]string{"seen_session": flags, "archived_session": flags, "archived_project": flags, "session_segment": ""} {
 		t.Run(table, func(t *testing.T) {
 			s := testServer(t)
 			s.registry.Register(&pushTestPlatform{fakePlatform: &fakePlatform{PlatformID: "fake", SessionList: []db.Session{
@@ -149,8 +152,8 @@ func TestPushSnapshotFailsWhenNotifyStateIsUnreadable(t *testing.T) {
 			if _, err := s.stateDB.SQL().Exec(`ALTER TABLE ` + table + ` RENAME TO unreadable`); err != nil {
 				t.Fatal(err)
 			}
-			if rows, err := s.pushSnapshot(t.Context()); err == nil {
-				t.Fatalf("unreadable %s returned %v", table, rows)
+			if rows, err := s.pushSnapshot(t.Context()); err == nil || !strings.Contains(err.Error(), operation) {
+				t.Fatalf("unreadable %s returned %v, %v", table, rows, err)
 			}
 		})
 	}
