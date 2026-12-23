@@ -46,6 +46,16 @@ func Run(buildVersion string, skills map[string][]byte) {
 	run()
 }
 
+// applicationAddrs lists the addresses this process will bind itself. Desktop
+// mode never starts the remote-access listener.
+func applicationAddrs(guiMode bool, http, mcp, remoteListen string) []string {
+	addrs := []string{http, mcp}
+	if !guiMode {
+		addrs = append(addrs, remoteListen)
+	}
+	return addrs
+}
+
 func run() {
 	if antigravity.RunProviderCommand(os.Args[1:]) || codextransport.RunProviderCommand(os.Args[1:]) || claudecode.RunProviderCommand(os.Args[1:]) || claudecode.RunHookCommand(os.Args[1:], os.Stdin) {
 		return
@@ -160,7 +170,7 @@ func run() {
 
 	// Started once per process, so it covers database startup and survives
 	// configuration reloads.
-	profiler, err := profiling.Start(*pprofAddr, httpListenAddr, *mcpAddr, *remoteListen)
+	profiler, err := profiling.Start(*pprofAddr, applicationAddrs(*guiMode, httpListenAddr, *mcpAddr, *remoteListen)...)
 	if err != nil {
 		fatal("%v", err)
 	}

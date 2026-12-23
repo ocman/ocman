@@ -139,6 +139,14 @@ func TestProfilingListener(t *testing.T) {
 	})
 }
 
+func TestApplicationAddrsSkipRemoteInDesktopMode(t *testing.T) {
+	for gui, want := range map[bool]string{false: "http mcp remote", true: "http mcp"} {
+		if got := strings.Join(applicationAddrs(gui, "http", "mcp", "remote"), " "); got != want {
+			t.Errorf("gui=%v: %q, want %q", gui, got, want)
+		}
+	}
+}
+
 // Importing net/http/pprof anywhere in ocman would register handlers, including
 // the command line, on the default mux.
 func TestDefaultMuxHasNoProfiles(t *testing.T) {
