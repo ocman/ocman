@@ -189,11 +189,25 @@ func TestUpgradeKeepsStoredPlatformsOverFlag(t *testing.T) {
 // choice sets up the connections too, with or without the option.
 func TestFreshStartSeedsConfiguredPlatforms(t *testing.T) {
 	for _, selection := range []string{"codex", ""} {
-		core := statetest.Open(t, server.ModuleSchemas()...)
-		if err := core.SetSetting(t.Context(), "platforms.enabled", "claudecode"); err != nil {
+		dir := t.TempDir()
+		dbPath, configPath := filepath.Join(dir, "state.db"), filepath.Join(dir, "config.yaml")
+		if err := os.WriteFile(configPath, []byte("version: 1\nsettings:\n  platforms.enabled: claudecode\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		for _, existed := range []bool{false, true} { // first start, then a restart
+		start := func(wantExisted bool) {
+			t.Helper()
+			existed, err := existingInstallation(dbPath)
+			if err != nil || existed != wantExisted {
+				t.Fatalf("existing installation = %v, %v", existed, err)
+			}
+			core, err := state.Open(dbPath, server.ModuleSchemas()...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer core.Close()
+			if err := core.EnableFileConfig(t.Context(), configPath); err != nil {
+				t.Fatal(err)
+			}
 			store, enabled, err := startupConnections(t.Context(), core, existed, selection, connectionConfigurations())
 			if err != nil || !slices.Equal(enabled, []string{"claudecode"}) {
 				t.Fatalf("%q existed=%v enabled %v, %v", selection, existed, enabled, err)
@@ -203,6 +217,8 @@ func TestFreshStartSeedsConfiguredPlatforms(t *testing.T) {
 				t.Fatalf("%q existed=%v saved %+v, %v", selection, existed, c, err)
 			}
 		}
+		start(false)
+		start(true)
 	}
 }
 
