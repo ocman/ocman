@@ -1,6 +1,7 @@
 package state
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"os"
@@ -19,9 +20,9 @@ func backupBeforeMigration(db *sql.DB, version int) error {
 }
 
 // databasePath returns the main database file, or "" for an in-memory database.
-func databasePath(db *sql.DB) (string, error) {
+func databasePath(ctx context.Context, db *sql.DB) (string, error) {
 	var path string
-	if err := db.QueryRow(`SELECT file FROM pragma_database_list WHERE name = 'main'`).Scan(&path); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT file FROM pragma_database_list WHERE name = 'main'`).Scan(&path); err != nil {
 		return "", fmt.Errorf("finding database path: %w", err)
 	}
 	return path, nil
@@ -31,7 +32,7 @@ func databasePath(db *sql.DB) (string, error) {
 // RotateBackups only deletes labels listed in backupSuffix; extend it when
 // adding one.
 func snapshotBeforeMigration(db *sql.DB, label string) error {
-	path, err := databasePath(db)
+	path, err := databasePath(context.Background(), db)
 	if err != nil || path == "" {
 		return err
 	}

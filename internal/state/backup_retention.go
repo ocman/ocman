@@ -36,7 +36,7 @@ type migrationBackup struct {
 //
 // Call it only once every startup migration has succeeded.
 func (d *DB) RotateBackups(ctx context.Context) error {
-	path, err := databasePath(d.reader())
+	path, err := databasePath(ctx, d.reader())
 	if err != nil || path == "" {
 		return err
 	}
@@ -121,7 +121,7 @@ func (b migrationBackup) verify(ctx context.Context, integrity bool) (int, error
 		return 0, err
 	}
 	defer db.Close()
-	version, err := currentSchemaVersion(db)
+	version, err := schemaVersion(ctx, db)
 	if err != nil {
 		return 0, fmt.Errorf("%s: %w", b.path, err)
 	}

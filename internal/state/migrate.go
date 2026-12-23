@@ -1,6 +1,7 @@
 package state
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"time"
@@ -319,8 +320,12 @@ func ensureSchemaVersionTable(db *sql.DB) error {
 // existed) are detected by checking for the `archived_session` table
 // and treating its presence as "at v1".
 func currentSchemaVersion(db *sql.DB) (int, error) {
+	return schemaVersion(context.Background(), db)
+}
+
+func schemaVersion(ctx context.Context, db *sql.DB) (int, error) {
 	var version int
-	err := db.QueryRow(`SELECT COALESCE(max(version), 0) FROM schema_version`).Scan(&version)
+	err := db.QueryRowContext(ctx, `SELECT COALESCE(max(version), 0) FROM schema_version`).Scan(&version)
 	if err != nil {
 		return 0, fmt.Errorf("reading schema_version: %w", err)
 	}
@@ -331,7 +336,7 @@ func currentSchemaVersion(db *sql.DB) (int, error) {
 	// Fallback: schema_version empty but archived_session already
 	// exists from a pre-schema_version ocman build. Treat as v1.
 	var exists int
-	err = db.QueryRow(
+	err = db.QueryRowContext(ctx,
 		`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='archived_session'`,
 	).Scan(&exists)
 	if err != nil {

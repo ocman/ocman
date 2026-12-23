@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -303,5 +304,30 @@ func TestRotateBackupsStopsWhenCancelledOrUnbacked(t *testing.T) {
 	defer memory.Close()
 	if err := (&DB{db: memory}).RotateBackups(t.Context()); err != nil {
 		t.Errorf("in-memory database: %v", err)
+	}
+}
+
+// Shutdown joins the worker, so a rotation waiting for a pooled connection
+// must stop with its context.
+func TestRotateBackupsCancelsWhileWaitingForConnection(t *testing.T) {
+	d, _ := retentionDB(t)
+	for range d.read.Stats().MaxOpenConnections {
+		conn, err := d.read.Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- d.RotateBackups(ctx) }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("rotation = %v, want deadline exceeded", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("rotation ignored cancellation")
 	}
 }

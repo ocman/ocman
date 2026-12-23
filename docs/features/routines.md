@@ -312,8 +312,14 @@ pre-migration backup beside `state.db`, named
 `state.db.backup-v<old>-to-v128-<unique>.db`; see
 [Configuration](../../configuration/#running-ocman). The old data remains in that
 backup and in any database that has not been upgraded to v128.
-Ocman keeps only the three newest automatic backups, so export the data or rename the
-file before later upgrades replace it.
+
+{{< callout type="warning" >}}
+Ocman keeps only the three newest automatic backups. If newer ones exist, the first
+start of a release with this limit can delete the v128 backup about a minute later,
+even without a migration. Before updating to or starting such a release, export the
+data or copy the backup to a name outside the automatic pattern, such as
+`state.db.before-v128.db`.
+{{< /callout >}}
 
 There are no compatibility APIs. Use SQLite in read-only mode to inspect or
 export the old data from the backup.

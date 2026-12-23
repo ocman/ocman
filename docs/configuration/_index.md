@@ -144,13 +144,16 @@ and then daily, once all migrations have succeeded, it checks the newest backup'
 SQLite integrity and deletes the older ones. This covers the `.backup-v<old>-to-v<new>-`,
 `.backup-v<version>-modules-`, `.backup-canonical-session-keys-` and
 `.backup-feature-session-keys-` files of this database only. If the newest backup fails
-the check, nothing is deleted. An older backup that is open, unreadable or from a newer
-schema than the newest backup is kept.
+the check, nothing is deleted. An older backup is kept if it is unreadable, changes
+during the check, has SQLite sidecar files (`-wal`, `-shm` or `-journal`), or has a newer
+schema than the newest backup. Opening a backup does not reliably protect it, so inspect
+a copy with a different name.
 
 Going back to an older ocman release can need a backup from before that release's
 schema was upgraded. Three backups may span only a few upgrades, so copy or rename any
 backup you want to keep longer, for example to `state.db.before-upgrade.db`. Files with
-other names are never deleted.
+other names are never deleted. Do this before first starting a release with this limit:
+its first cleanup runs about a minute after startup, even without a migration.
 
 ### Conversation history and health
 
