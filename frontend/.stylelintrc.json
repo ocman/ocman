@@ -18,7 +18,6 @@
     "property-no-vendor-prefix": null,
     "media-feature-range-notation": null,
     "number-max-precision": null,
-    "declaration-block-single-line-max-declarations": null,
     "length-zero-no-unit": null,
     "at-rule-empty-line-before": null,
     "declaration-property-value-keyword-no-deprecated": null,
