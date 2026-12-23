@@ -4,7 +4,7 @@ import { useApiStore } from '../../lib/apiStore';
 import { isHistorySyncing } from '../../lib/api.requests';
 import { compareSidebarActivity, filterInactiveChildren, mergeSidebarSessions } from '../../lib/sidebarHelpers';
 import { filterVisibleSessions, hasBackgroundWork, hasPendingPrompt } from '../../lib/sessionVisibility';
-import { onInboxChanged, onSessionActivity, onSessionChanged, onSseConnect } from '../../lib/useGlobalEvents';
+import { onSessionActivity, onSessionChanged, onSseConnect } from '../../lib/useGlobalEvents';
 import { remoteLog } from '../../lib/remoteLog';
 import { eventRefresh } from '../../lib/eventRefresh';
 import { getSidebarSessions, patchSessionLists, setSidebarSessions } from '../../lib/sessionsCache';
@@ -43,9 +43,6 @@ export function useSidebarEvents({ enabled, enabledRef, id, loadRecentSessions,
       if (isHistorySyncing(err)) changedRefresh.schedule();
       else remoteLog.error(message, err);
     };
-    const unsubscribeInbox = onInboxChanged(() => {
-      if (enabledRef.current && !document.hidden) changedRefresh.schedule();
-    });
     const unsubscribeChanged = onSessionChanged((sessionID, session, patch, platform) => {
       if (!enabledRef.current || document.hidden) return;
       if (isCompactSessionSnapshot(session, patch) && session.platform === platform) {
@@ -129,7 +126,6 @@ export function useSidebarEvents({ enabled, enabledRef, id, loadRecentSessions,
       }
     });
     return () => {
-      unsubscribeInbox();
       unsubscribeChanged();
       unsubscribeConnect();
       unsubscribeActivity();

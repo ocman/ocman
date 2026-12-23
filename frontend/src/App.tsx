@@ -40,7 +40,7 @@ import { ActivityModal } from './components/ActivityModal';
 import { MainNav } from './components/MainNav';
 import { ImagePreviewProvider } from './components/ImagePreview';
 import { featureRoutes } from './features';
-import { patchSessionLists } from './lib/sessionsCache';
+import { isSidebarSessionsKey, noteSidebarEvent, patchSessionLists } from './lib/sessionsCache';
 import { isCompactSessionSnapshot } from './lib/sessionEventOrder';
 import { BetaFeaturesSync } from './components/BetaFeaturesSync';
 import { DeferredCommandPalette } from './components/DeferredCommandPalette';
@@ -261,9 +261,12 @@ function PerfDevHandle() {
 // upstream, instead of waiting for the next poll tick. Registered at
 // module scope so it's wired once for the app's lifetime; the
 // EventSource itself is opened by useGlobalEvents() mounted at the root.
-const sessionsEventRefresh = queryEventRefresh(queryClient, ['sessions']);
+// The sidebar list is left out: useSidebarEvents patches its rows in place and
+// schedules its own read for sessions and events it cannot apply.
+const sessionsEventRefresh = queryEventRefresh(queryClient, ['sessions'], (query) => !isSidebarSessionsKey(query.queryKey));
 const compactSessionRefresh = createCompactSessionRefresh(queryClient);
 onSessionChanged((sessionId, session, patch, platform) => {
+  noteSidebarEvent();
   // Archive changes received off-detail must reach the warm cache, even when
   // the hidden sidebar is not listening. Leave navigation to the open detail.
   const archived = patch?.archived;

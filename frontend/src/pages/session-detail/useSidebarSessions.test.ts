@@ -44,13 +44,8 @@ import { visibleSidebarSessions } from '../../lib/sidebarHelpers';
 let sessionChanged: ((sessionId: string, session?: Session, patch?: Partial<Session>, platform?: string) => void) | undefined;
 let sseConnect: (() => void) | undefined;
 let sessionActivity: ((sessionId: string, timeUpdated: number) => void) | undefined;
-let inboxChanged: (() => void) | undefined;
 
 vi.mock('../../lib/useGlobalEvents', () => ({
-  onInboxChanged: (cb: () => void) => {
-    inboxChanged = cb;
-    return () => { inboxChanged = undefined; };
-  },
   onSessionActivity: (cb: typeof sessionActivity) => {
     sessionActivity = cb;
     return () => { sessionActivity = undefined; };
@@ -119,7 +114,7 @@ describe('useSidebarSessions project visibility', () => {
     } finally { view.unmount(); }
   });
 
-  it('reconciles pending permissions when the inbox learns about a prompt', async () => {
+  it('updates pending permissions from the compact row without another list read', async () => {
     vi.useFakeTimers();
     const row = { id: 'background', platform: 'opencode', status: 'busy',
       timeUpdated: Date.now(), pendingPermission: false } as Session;
@@ -131,16 +126,14 @@ describe('useSidebarSessions project visibility', () => {
     try {
       await act(async () => { await view.result.current.loadRecentSessions(); });
       expect(getSessions).toHaveBeenCalledWith(expect.objectContaining({ view: 'sidebar', limit: 500, sticky: 1 }), expect.any(AbortSignal));
-      getSessions.mockResolvedValue([{ ...row, pendingPermission: true }]);
-      act(() => inboxChanged?.());
-      await act(async () => { await vi.advanceTimersByTimeAsync(150); });
-      expect(view.result.current.recentSessions[0].pendingPermission).toBe(true);
-      getSessions.mockResolvedValue([row]);
-      act(() => inboxChanged?.());
-      await act(async () => { await vi.advanceTimersByTimeAsync(150); });
-      expect(view.result.current.recentSessions[0].pendingPermission).toBe(false);
-      view.unmount();
-      expect(inboxChanged).toBeUndefined();
+      getSessions.mockClear();
+      for (const pendingPermission of [true, false]) {
+        const next = { ...row, pendingPermission };
+        act(() => sessionChanged?.(row.id, next, next, row.platform));
+        expect(view.result.current.recentSessions[0].pendingPermission).toBe(pendingPermission);
+      }
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(getSessions).not.toHaveBeenCalled();
     } finally { view.unmount(); vi.useRealTimers(); }
   });
 

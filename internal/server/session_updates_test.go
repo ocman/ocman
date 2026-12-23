@@ -134,6 +134,23 @@ func TestParkedSnapshotCannotOverwriteNewerStatusRevision(t *testing.T) {
 	}
 }
 
+// A partial event that overtook a full row must not swallow what only the row
+// knew, such as a pending prompt: the client is asked to refetch instead.
+func TestParkedPartialEventRequestsReadForOvertakenRow(t *testing.T) {
+	h := newBroadcastHub()
+	sub, stop := h.subscribe()
+	defer stop()
+	for range cap(sub.ch) {
+		h.broadcast("filler", []byte(`{}`))
+	}
+	h.broadcast("ocman.session.changed", []byte(`{"platform":"p","sessionID":"s","revision":10,"patch":{"title":"new"}}`))
+	h.broadcast("ocman.session.changed", []byte(`{"platform":"p","sessionID":"s","revision":5,"session":{"id":"s"},"patch":{"id":"s","pendingPermission":true}}`))
+	events := sub.takeBatch()
+	if got := string(events[len(events)-1].data); got != `{"platform":"p","revision":10,"sessionID":"s"}` {
+		t.Fatal(got)
+	}
+}
+
 // Regression: a switched conversation's pin is stored under its original
 // platform and public ID. The compact row read for its active execution
 // carried none, so every live update moved the pinned row out of Pinned

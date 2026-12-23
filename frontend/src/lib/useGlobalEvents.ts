@@ -10,7 +10,7 @@ import { useBetaFeatures } from './betaFeatures';
 import { queryClient } from './queryClient';
 import { queryEventRefresh } from './queryEventRefresh';
 import { eventRefresh } from './eventRefresh';
-import { acceptSessionEvent, resetSessionEventOrder } from './sessionEventOrder';
+import { acceptSessionEvent, isCompactSessionSnapshot, resetSessionEventOrder } from './sessionEventOrder';
 import { applyBackendStartProgress, refreshBackendDrafts } from './backendConversationDrafts';
 import { remoteLog } from './remoteLog';
 import { attachLiveNavBadges, resetLiveNavBadges } from './liveNavBadges';
@@ -262,9 +262,16 @@ export function onSessionChanged(
 
 function handleSessionChanged(raw: string): void {
   const parsed = parsePayload(raw);
-  if (parsed && !acceptSessionEvent(parsed)) return;
   const sessionId = parsed?.sessionID;
   if (!sessionId) return;
+  if (!acceptSessionEvent(parsed)) {
+    // A partial event overtook this row. Applying it could rewind that event,
+    // but dropping it could lose a pending prompt, so ask for a read instead.
+    if (isCompactSessionSnapshot(parsed.session, parsed.patch)) {
+      for (const cb of sessionChangedListeners) cb(sessionId, undefined, undefined, parsed.platform);
+    }
+    return;
+  }
   for (const cb of sessionChangedListeners) cb(sessionId, parsed?.session, parsed?.patch, parsed?.platform ?? parsed?.session?.platform);
 }
 

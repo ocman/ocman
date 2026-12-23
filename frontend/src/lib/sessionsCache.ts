@@ -27,6 +27,16 @@ export function isSidebarSessionsKey(key: QueryKey): boolean {
   return (key[1] as { view?: string } | undefined)?.view === 'sidebar';
 }
 
+// Set when a session event finds no live sidebar to apply it; a list read that
+// starts later clears it. Query invalidation cannot carry this: any patch to
+// the cached list resets it.
+let sidebarMissedEvents = false;
+export function noteSidebarEvent(): void {
+  if (!queryClient.getQueryCache().find({ queryKey: SIDEBAR_SESSIONS_KEY })?.isActive()) sidebarMissedEvents = true;
+}
+export function setSidebarMissedEvents(missed: boolean): void { sidebarMissedEvents = missed; }
+export function hasSidebarMissedEvents(): boolean { return sidebarMissedEvents; }
+
 export function getSidebarSessions(): Session[] {
   return queryClient.getQueryData<Session[]>(SIDEBAR_SESSIONS_KEY) ?? EMPTY;
 }
