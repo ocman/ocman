@@ -177,6 +177,52 @@ func TestSidebarRemoteConversationFlagsUseDurableKey(t *testing.T) {
 	}
 }
 
+// disconnectingRemote unregisters itself once its page's flag identity has been
+// resolved, like a connection that drops while the hub reads flags.
+type disconnectingRemote struct {
+	*sidebarFlagsRemote
+	disconnect func()
+	read       bool
+}
+
+func (p *disconnectingRemote) SidebarSessions(ctx context.Context, q platforms.SidebarQuery) ([]db.Session, error) {
+	p.read = true
+	return p.sidebarFlagsRemote.SidebarSessions(ctx, q)
+}
+
+func (p *disconnectingRemote) NativeKind() platforms.ID {
+	if p.read {
+		p.disconnect()
+	}
+	return "test"
+}
+
+func TestSidebarRemoteFlagsSurviveDisconnectAfterRead(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	remote := &disconnectingRemote{sidebarFlagsRemote: newSidebarFlagsRemote(
+		db.Session{ID: "archived", RemoteID: "box", Directory: "/repo", TimeUpdated: 5, Status: db.StatusDone},
+		db.Session{ID: "pinned", RemoteID: "box", Directory: "/repo", TimeUpdated: 4, Status: db.StatusDone},
+	)}
+	remote.disconnect = func() { reg.Unregister("r-box:test") }
+	reg.Register(remote)
+	if err := s.stateDB.ArchiveSession(t.Context(), "r-box:test", "archived", 5); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.stateDB.PinSession(t.Context(), "r-box:test", "pinned"); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.sidebarSessionRows(t.Context(), platforms.SidebarQuery{}, true)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("rows = %+v, %v", rows, err)
+	}
+	if _, connected := reg.Get("r-box:test"); connected {
+		t.Fatal("remote did not disconnect during the read")
+	}
+	if !rows[0].Archived || !rows[1].Pinned {
+		t.Fatalf("disconnect dropped flags: archived=%t pinned=%t", rows[0].Archived, rows[1].Pinned)
+	}
+}
+
 // Flag reads must cost what the page shows, not what the hub has retained.
 func TestSidebarFlagCostIgnoresRetainedHistory(t *testing.T) {
 	cost := func(history int) (page, count float64) {

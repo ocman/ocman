@@ -175,6 +175,8 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 	wg.Wait()
 	shown := newSidebarFlagKeys(conversations)
 	shown.addConversations(localRows)
+	// Resolved once per page: an owner may disconnect before its rows are decorated.
+	statePlatforms := make([]string, len(results))
 	remoteRows := 0
 	for i, rows := range results {
 		if failures[i] != nil {
@@ -185,7 +187,8 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 			rows[j].Platform = string(key)
 		}
 		s.registry.RememberSessions(key, rows)
-		shown.addRemote(rows, s.sessionStatePlatform(string(key)))
+		statePlatforms[i] = s.sessionStatePlatform(string(key))
+		shown.addRemote(rows, statePlatforms[i])
 		remoteRows += len(rows)
 	}
 	flags, err := s.sidebarFlags(ctx, shown)
@@ -199,8 +202,7 @@ func (s *Server) sidebarSessionRows(ctx context.Context, q platforms.SidebarQuer
 			continue
 		}
 		if s.stateDB != nil {
-			key, _ := s.registry.KeyFor(adapters[i])
-			applyRemoteSidebarFlags(rows, flags, s.sessionStatePlatform(string(key)))
+			applyRemoteSidebarFlags(rows, flags, statePlatforms[i])
 		}
 		applyConversationFlags(rows, conversations, flags)
 		if q.Since > 0 {
