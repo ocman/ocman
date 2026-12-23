@@ -50,9 +50,11 @@ describe('DiffFullscreenModal', () => {
 
   it('follows a refreshed file list', async () => {
     const { rerender } = render(<DiffFullscreenModal title="Working tree" files={files} onClose={vi.fn()} />);
-    rerender(<DiffFullscreenModal title="Working tree" files={[files[1]]} onClose={vi.fn()} />);
     const t = await tree();
+    expect(await t.findByRole('treeitem', { name: /^one\.ts(,|$)/ })).toBeInTheDocument();
+    rerender(<DiffFullscreenModal title="Working tree" files={[files[1]]} onClose={vi.fn()} />);
     await waitFor(() => expect(t.queryByRole('treeitem', { name: /^one\.ts(,|$)/ })).not.toBeInTheDocument());
+    expect(t.getByRole('treeitem', { name: /^two\.ts(,|$)/ })).toBeInTheDocument();
     expect(screen.getByText('diff-two')).toBeInTheDocument();
   });
 
