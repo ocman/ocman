@@ -83,6 +83,27 @@ func (i *Index) HistorySnapshot(ctx context.Context, id string) (*db.HistorySnap
 	return snapshot, nil
 }
 
+// TranscriptStamp identifies the content of id's transcript by its file
+// fingerprint and modification time in Unix milliseconds. It leaves out the
+// summary index, whose timestamps agy rewrites for untouched conversations. It
+// reports false when there is no readable transcript.
+func (i *Index) TranscriptStamp(id string) (string, int64, bool) {
+	path, err := transcriptPath(id)
+	if err != nil {
+		return "", 0, false
+	}
+	root, err := i.openRoot()
+	if err != nil {
+		return "", 0, false
+	}
+	defer root.Close()
+	fp, err := fileFingerprint(root, path)
+	if err != nil || !fp.present {
+		return "", 0, false
+	}
+	return historyVersion("", fp), time.Unix(0, fp.mtime).UnixMilli(), true
+}
+
 // FirstStepTime reads only the first timestamped record of id's native
 // transcript, returning 0 when the transcript is absent or has no timestamp.
 func (i *Index) FirstStepTime(ctx context.Context, id string) (int64, error) {

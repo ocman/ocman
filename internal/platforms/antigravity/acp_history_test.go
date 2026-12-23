@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,6 +26,16 @@ func TestFakeAntigravityACPReader(t *testing.T) {
 		return
 	}
 	mode := os.Args[len(os.Args)-1]
+	// "flip:<dir>" alternates UpdatedAt on every listing, counts calls in
+	// <dir>, and reads title and message changes from it.
+	control, flip := strings.CutPrefix(mode, "flip:")
+	count := func(name string) int {
+		data, _ := os.ReadFile(filepath.Join(control, name))
+		if err := os.WriteFile(filepath.Join(control, name), append(data, '.'), 0o600); err != nil {
+			os.Exit(1)
+		}
+		return len(data)
+	}
 	if mode == "start-error" {
 		os.Exit(1)
 	}
@@ -67,6 +78,12 @@ func TestFakeAntigravityACPReader(t *testing.T) {
 			}
 			title := "ACP Title"
 			updated := "2026-12-11T15:00:00Z"
+			if flip {
+				updated = []string{"2026-12-08T15:43:26Z", "2026-12-08T15:43:30Z"}[count("lists")%2]
+				if data, err := os.ReadFile(filepath.Join(control, "title")); err == nil {
+					title = string(data)
+				}
+			}
 			reply(acp.ListSessionsResponse{
 				Sessions: []acp.SessionInfo{{SessionId: standaloneID, Cwd: "/workspace", Title: &title, UpdatedAt: &updated}},
 			})
@@ -85,6 +102,14 @@ func TestFakeAntigravityACPReader(t *testing.T) {
 			send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": acp.SessionNotification{
 				SessionId: sid, Update: acp.StartToolCall("t1", "Read", acp.WithStartKind(acp.ToolKindRead), acp.WithStartStatus(acp.ToolCallStatusCompleted)),
 			}})
+			if flip {
+				count("loads")
+				if data, err := os.ReadFile(filepath.Join(control, "message")); err == nil {
+					send(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": acp.SessionNotification{
+						SessionId: sid, Update: acp.UpdateUserMessageText(string(data)),
+					}})
+				}
+			}
 			reply(map[string]any{"sessionId": standaloneID})
 		case "session/close":
 			reply(map[string]any{})
@@ -95,13 +120,13 @@ func TestFakeAntigravityACPReader(t *testing.T) {
 	os.Exit(0)
 }
 
-func fakeACPReaderFactory(t *testing.T, mode string, recordedRoot *string) func(string, string, string) *acpexec.HistoryReader {
+func fakeACPReaderFactory(t *testing.T, mode string, recordedRoot *string) func(string, string, string, historyStamper) *acpexec.HistoryReader {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return func(_ string, standaloneRoot, version string) *acpexec.HistoryReader {
+	return func(_ string, standaloneRoot, version string, stamp historyStamper) *acpexec.HistoryReader {
 		if recordedRoot != nil {
 			*recordedRoot = standaloneRoot
 		}
@@ -109,6 +134,7 @@ func fakeACPReaderFactory(t *testing.T, mode string, recordedRoot *string) func(
 			PlatformID: ID,
 			SourceKey:  standaloneRoot,
 			Name:       "Antigravity",
+			Stamp:      stamp,
 			Options: acpexec.Options{
 				Command: acpexec.Command{
 					Executable: exe,

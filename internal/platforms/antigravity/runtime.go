@@ -56,9 +56,11 @@ type runtime struct {
 	slot         provider.SupervisorSlot
 }
 
+type historyStamper = func(string) (acpexec.HistoryStamp, bool)
+
 // newACPHistoryReader builds the ACP history reader for external sessions.
 // Tests replace it so unit tests never launch a real agy binary.
-var newACPHistoryReader = func(cli, standaloneRoot, version string) *acpexec.HistoryReader {
+var newACPHistoryReader = func(cli, standaloneRoot, version string, stamp historyStamper) *acpexec.HistoryReader {
 	if cli == "" || !filepath.IsAbs(standaloneRoot) {
 		return nil
 	}
@@ -67,6 +69,7 @@ var newACPHistoryReader = func(cli, standaloneRoot, version string) *acpexec.His
 		PlatformID: ID,
 		SourceKey:  clean,
 		Name:       "Antigravity",
+		Stamp:      stamp,
 		Options: acpexec.Options{
 			Command: acpexec.Command{
 				Executable: cli,
@@ -134,7 +137,10 @@ func NewManaged(ctx context.Context, cfg Config) (*Platform, error) {
 		if err != nil {
 			return nil, err
 		}
-		p.acpExternal = newACPHistoryReader(resolvedCLI, externalID.SourceKey, cfg.Version)
+		p.acpExternal = newACPHistoryReader(resolvedCLI, externalID.SourceKey, cfg.Version, func(id string) (acpexec.HistoryStamp, bool) {
+			version, modified, ok := p.external.TranscriptStamp(id)
+			return acpexec.HistoryStamp{Version: version, UpdatedAt: modified}, ok
+		})
 	}
 	rules, err := provider.OpenRules(filepath.Join(stateDir, "rules.json"))
 	if err != nil {

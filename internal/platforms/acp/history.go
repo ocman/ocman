@@ -32,6 +32,16 @@ type HistoryConfig struct {
 	Name        string
 	Options     Options
 	IdleTimeout time.Duration
+	// Stamp optionally identifies a session's content when the agent's listed
+	// UpdatedAt may change without it. Without a stamp, UpdatedAt is used.
+	Stamp func(id string) (HistoryStamp, bool)
+}
+
+// HistoryStamp replaces a listed session's UpdatedAt. Both fields must stay the
+// same until the session's content changes.
+type HistoryStamp struct {
+	Version   string
+	UpdatedAt int64 // Unix milliseconds; also dates the replayed messages
 }
 
 // HistoryReader imports external sessions from any ACP agent that supports
@@ -108,7 +118,7 @@ func (r *HistoryReader) HistoryInventory(ctx context.Context) ([]db.HistoryEntry
 	for _, info := range list {
 		entries = append(entries, db.HistoryEntry{
 			ID:      string(info.SessionId),
-			Version: sessionVersion(info),
+			Version: r.stamp(info).Version,
 		})
 	}
 	return entries, nil
@@ -135,8 +145,9 @@ func (r *HistoryReader) HistorySnapshot(ctx context.Context, id string) (*db.His
 	if !filepath.IsAbs(info.Cwd) {
 		return nil, unavailableError(errors.New("ACP session cwd is not absolute"))
 	}
-	updatedAt := sessionUpdatedAt(info)
-	conv := NewReplayConverter(id, updatedAt)
+	// Stamp before loading, so content written meanwhile is read again.
+	stamp := r.stamp(info)
+	conv := NewReplayConverter(id, stamp.UpdatedAt)
 	r.setLoader(acp.SessionId(id), conv)
 	_, err = c.LoadSession(ctx, acp.LoadSessionRequest{
 		SessionId:  acp.SessionId(id),
@@ -154,10 +165,11 @@ func (r *HistoryReader) HistorySnapshot(ctx context.Context, id string) (*db.His
 	}
 	messages, parts, replayTitle, replayUpdated := conv.Build()
 	session := sessionFromInfo(r.cfg.PlatformID, info)
+	session.TimeCreated, session.TimeUpdated = stamp.UpdatedAt, stamp.UpdatedAt
 	if replayTitle != "" && session.Title == "" {
 		session.Title = replayTitle
 	}
-	if replayUpdated > session.TimeUpdated {
+	if !stamp.stable && replayUpdated > session.TimeUpdated {
 		session.TimeUpdated = replayUpdated
 	}
 	if len(messages) > 0 {
@@ -175,7 +187,7 @@ func (r *HistoryReader) HistorySnapshot(ctx context.Context, id string) (*db.His
 		Partial:            len(messages) == 0,
 		EstimatedCreatedAt: true,
 		ProjectDirectory:   session.Directory,
-		Version:            sessionVersion(info),
+		Version:            stamp.Version,
 	}, nil
 }
 
@@ -358,6 +370,19 @@ func sessionUpdatedAt(info acp.SessionInfo) int64 {
 	return 0
 }
 
-func sessionVersion(info acp.SessionInfo) string {
-	return fmt.Sprintf("acp:%q:%q:%q", derefString(info.UpdatedAt), derefString(info.Title), info.Cwd)
+type sessionStamp struct {
+	HistoryStamp
+	stable bool // from HistoryConfig.Stamp, not the agent's UpdatedAt
+}
+
+// stamp is the only source of versions, so inventory and snapshot agree.
+func (r *HistoryReader) stamp(info acp.SessionInfo) sessionStamp {
+	s := sessionStamp{HistoryStamp: HistoryStamp{Version: derefString(info.UpdatedAt), UpdatedAt: sessionUpdatedAt(info)}}
+	if r.cfg.Stamp != nil {
+		if stable, ok := r.cfg.Stamp(string(info.SessionId)); ok {
+			s = sessionStamp{HistoryStamp: stable, stable: true}
+		}
+	}
+	s.Version = fmt.Sprintf("acp:%q:%q:%q", s.Version, derefString(info.Title), info.Cwd)
+	return s
 }
