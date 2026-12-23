@@ -62,6 +62,8 @@ func scanIndex(path, projects string, saved *indexCursor) (*entry, *indexCursor,
 	}
 	prefix := s
 	conv := &Converter{SessionID: e.ID}
+	var handbackID string
+	var handedBack bool
 	tools := map[string][]string{}
 	usages := map[string]usage{}
 	duplicateReplay := false
@@ -125,6 +127,7 @@ func scanIndex(path, projects string, saved *indexCursor) (*entry, *indexCursor,
 			s.Current, s.LastFinish, s.LastErr, s.LastClosed = "", "", false, false
 		}
 		if kind != continueGroup {
+			handbackID, handedBack = "", false
 			e.offsets = append(e.offsets, start)
 			e.Messages++
 			role := l.Type
@@ -132,6 +135,13 @@ func scanIndex(path, projects string, saved *indexCursor) (*entry, *indexCursor,
 				role = "assistant"
 			}
 			e.LatestID, e.LatestRole, e.LatestCreated = groupID(&l), role, ts
+		}
+		if l.Type == "user" && handbackID != "" {
+			for _, b := range l.blocks() {
+				if b.Type == "tool_result" && b.ToolUseID == handbackID {
+					handedBack = successfulHandback(b)
+				}
+			}
 		}
 		if l.Type != "assistant" {
 			continue
@@ -144,8 +154,14 @@ func scanIndex(path, projects string, saved *indexCursor) (*entry, *indexCursor,
 		e.Input += l.Message.Usage.Input - previous.Input
 		e.Output += l.Message.Usage.Output - previous.Output
 		for _, b := range l.blocks() {
-			if b.Type == "tool_use" && isTaskTool(b.Name) {
+			if b.Type != "tool_use" {
+				continue
+			}
+			if isTaskTool(b.Name) {
 				e.tasks = append(e.tasks, b.ID)
+			}
+			if e.ID != e.RootID && b.Name == "SubagentHandback" {
+				handbackID, handedBack = b.ID, false
 			}
 		}
 	}
@@ -159,7 +175,12 @@ func scanIndex(path, projects string, saved *indexCursor) (*entry, *indexCursor,
 	if e.Created == 0 {
 		e.Created = e.Updated
 	}
-	e.Inferred = string(inferStatus(e.LatestRole, s.LastFinish, s.LastErr, s.LastClosed))
+	inferred := inferStatus(e.LatestRole, s.LastFinish, s.LastErr, s.LastClosed)
+	// Claude can end a subagent with a report delivery instead of an end_turn.
+	if handedBack && inferred == db.StatusBusy {
+		inferred = db.StatusDone
+	}
+	e.Inferred = string(inferred)
 	// Hash continuity before the final stat, so concurrent edits invalidate
 	// both the converted tail and the checkpoint instead of blessing a mixed view.
 	prefix.Entry.offsets, prefix.Entry.tasks, prefix.Entry.usage = nil, nil, nil
@@ -173,4 +194,15 @@ func scanIndex(path, projects string, saved *indexCursor) (*entry, *indexCursor,
 		return nil, nil, false, db.ErrHistoryChanged
 	}
 	return e, cursor, delta, nil
+}
+
+func successfulHandback(b block) bool {
+	if b.IsError {
+		return false
+	}
+	output, _ := toolResultContent(b.Content)
+	var result struct {
+		Success bool `json:"success"`
+	}
+	return json.Unmarshal([]byte(output), &result) == nil && result.Success
 }

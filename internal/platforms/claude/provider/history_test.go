@@ -59,6 +59,52 @@ func TestHistoryInventoryIncludesCompletedChildren(t *testing.T) {
 	}
 }
 
+func TestHistorySubagentHandback(t *testing.T) {
+	const call = `{"type":"assistant","message":{"id":"msg_handback","stop_reason":"tool_use","content":[{"type":"tool_use","id":"handoff","name":"SubagentHandback","input":{}}]}}` + "\n"
+	const success = `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"handoff","content":[{"type":"text","text":"{\"success\":true,\"message\":\"Report delivered to your caller.\"}"}]}]}}` + "\n"
+	const later = `{"type":"assistant","message":{"id":"msg_later","stop_reason":"tool_use","content":[{"type":"tool_use","id":"shell","name":"Bash","input":{}}]}}` + "\n"
+
+	for _, tt := range []struct {
+		name, tail string
+		want       db.SessionStatus
+	}{
+		{"delivered", success, db.StatusDone},
+		{"missing result", "", db.StatusInterrupted},
+		{"failed result", strings.Replace(success, `true`, `false`, 1), db.StatusInterrupted},
+		{"tool error", strings.Replace(success, `"type":"tool_result"`, `"type":"tool_result","is_error":true`, 1), db.StatusInterrupted},
+		{"unrelated result", strings.Replace(success, `handoff`, `other`, 1), db.StatusInterrupted},
+		{"later work", success + later, db.StatusInterrupted},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			config := fixture(t)
+			project := filepath.Join(config, "projects")
+			matches, err := filepath.Glob(filepath.Join(project, "*", mainID, "subagents", childID+".jsonl"))
+			if err != nil || len(matches) != 1 {
+				t.Fatalf("find child transcript: %v, %v", matches, err)
+			}
+			path := matches[0]
+			if err := os.WriteFile(path, []byte(call), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			index := openSynced(t, config)
+			if err := os.WriteFile(path, []byte(call+tt.tail), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := index.Sync(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			history := &HistoryReader{index: index}
+			child, err := history.Snapshot(t.Context(), childID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := child.Session.Status; got != tt.want {
+				t.Fatalf("session status = %q, want %q (inferred %q)", got, tt.want, child.InferredStatus)
+			}
+		})
+	}
+}
+
 func TestHistoryScansUninitializedInventoryAndCancelsBlockedReads(t *testing.T) {
 	index, err := OpenIndex(filepath.Join(t.TempDir(), "index.db"), fixture(t))
 	if err != nil {

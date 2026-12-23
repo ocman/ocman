@@ -52,7 +52,7 @@ func (h *HistoryReader) Inventory(ctx context.Context) ([]db.HistoryEntry, error
 // historyProjection is the revision of the Claude conversion. Bump it when
 // converted history changes for an unchanged transcript: the new source version
 // and the invalidated resume cursors make ingestion re-read every session in full.
-const historyProjection = 2
+const historyProjection = 3
 
 func historyVersion(e *entry) string { return transcriptVersion(e.Mtime, e.Size) }
 
