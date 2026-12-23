@@ -52,7 +52,7 @@
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
     "remark-rehype": "^11.1.2",
-    "three": "0.187.0",
+    "three": "0.188.0",
     "unified": "^11.0.5",
     "zustand": "^5.1.1"
   },
@@ -68,7 +68,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/subset-font": "^2.3.0",
-    "@types/three": "0.187.0",
+    "@types/three": "0.188.0",
     "@vitejs/plugin-react": "^6.4.0",
     "@vitest/coverage-v8": "^4.1.12",
     "babel-plugin-react-compiler": "^1.0.0",
