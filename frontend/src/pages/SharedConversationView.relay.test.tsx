@@ -59,13 +59,15 @@ describe('SharedConversationView (relay)', () => {
     vi.useFakeTimers();
     readRelayShare.mockResolvedValueOnce({ chunks: [chunk({ session: { id: 's1', title: 'Retained' } as never })], last: 0 })
       .mockReturnValueOnce(new Promise(() => {}))
-      .mockResolvedValue({ chunks: [], last: -1 });
+      // The deadline and the next poll fall on the same tick, in either order.
+      // A slow read keeps the error visible until that poll settles.
+      .mockImplementation(() => new Promise((resolve) => { setTimeout(() => resolve({ chunks: [], last: -1 }), 1000); }));
     const view = renderRelayView();
     try {
       await act(async () => {});
       await act(async () => { await vi.advanceTimersByTimeAsync(18_000); });
       expect(screen.getByTestId('shared-error')).toBeInTheDocument();
-      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Retained');
       expect(readRelayShare).toHaveBeenLastCalledWith('share-1', 'the-key', 1, expect.any(AbortSignal));
     } finally { view.unmount(); }
