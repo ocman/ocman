@@ -7,7 +7,7 @@ import { filterVisibleSessions, hasBackgroundWork, hasPendingPrompt } from '../.
 import { onSessionActivity, onSessionChanged, onSseConnect } from '../../lib/useGlobalEvents';
 import { remoteLog } from '../../lib/remoteLog';
 import { eventRefresh } from '../../lib/eventRefresh';
-import { getSidebarSessions, patchSessionLists, setSidebarSessions } from '../../lib/sessionsCache';
+import { getSidebarSessions, isSidebarStale, patchSessionLists, setSidebarSessions, setSidebarStale } from '../../lib/sessionsCache';
 import { isCompactSessionSnapshot } from '../../lib/sessionEventOrder';
 import { markCompactSidebarUpdate } from '../../lib/compactSidebarRows';
 
@@ -37,10 +37,21 @@ export function useSidebarEvents({ enabled, enabledRef, id, loadRecentSessions,
       if (subscribed) await refresh();
     };
     const changedRefresh = eventRefresh(refreshAfterCurrent);
+    const requestRead = () => {
+      setSidebarStale(true);
+      changedRefresh.schedule();
+    };
+    // Catch up on events missed, or reads dropped, while not listening. Other
+    // effects may start that read first, so check once they have run.
+    if (isSidebarStale()) {
+      void Promise.resolve(recentRequest.current?.promise).catch(() => {}).then(() => {
+        if (subscribed && isSidebarStale()) return refresh();
+      });
+    }
     const handlePeekFailure = (message: string, err: unknown) => {
       if (!subscribed) return;
       // The sidebar only needs the durable row, not the in-flight conversation.
-      if (isHistorySyncing(err)) changedRefresh.schedule();
+      if (isHistorySyncing(err)) requestRead();
       else remoteLog.error(message, err);
     };
     const unsubscribeChanged = onSessionChanged((sessionID, session, patch, platform) => {
@@ -81,7 +92,7 @@ export function useSidebarEvents({ enabled, enabledRef, id, loadRecentSessions,
         }).catch((err) => handlePeekFailure('Failed to refresh completed session', err));
         return;
       }
-      changedRefresh.schedule();
+      requestRead();
     });
     const unsubscribeConnect = onSseConnect(() => { void refreshAfterCurrent(); });
     const pendingActivity = new Map<string, number>();
@@ -100,7 +111,7 @@ export function useSidebarEvents({ enabled, enabledRef, id, loadRecentSessions,
         peekSession(sessionID, abortSignalRef.current?.signal).then(({ session: row }) => {
           if (!subscribed) return;
           if (archiveRevision !== archiveRevisionRef.current) {
-            changedRefresh.schedule();
+            requestRead();
             return;
           }
           const candidates = filterInactiveChildren([row], id);

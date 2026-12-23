@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import './App'; // Registers the app-wide session list refresh under test.
 import { api, type Session } from './lib/api';
 import { queryClient } from './lib/queryClient';
-import { SIDEBAR_SESSIONS_KEY, getSidebarSessions, patchSessionLists, setSidebarMissedEvents } from './lib/sessionsCache';
+import { SIDEBAR_SESSIONS_KEY, getSidebarSessions, patchSessionLists, setSidebarStale } from './lib/sessionsCache';
 import { __resetForTests, useGlobalEvents } from './lib/useGlobalEvents';
 import { useSidebarSessions } from './pages/session-detail/useSidebarSessions';
 
@@ -42,7 +42,7 @@ beforeEach(() => {
 afterEach(() => {
   __resetForTests();
   queryClient.clear();
-  setSidebarMissedEvents(false);
+  setSidebarStale(false);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
@@ -118,6 +118,41 @@ it('reads the list when a newer partial event overtook a pending row', async () 
   expect(listed()?.pendingPermission).toBe(true);
 });
 
+it('reads the list when a newer partial event overtook a failed row read', async () => {
+  mountSidebar();
+  await settle();
+  sessions.mockClear();
+  served = [{ ...row, pendingPermission: true }];
+  await change({ revision: 4, patch: { title: 'renamed' } });
+  await change({ revision: 3 });
+  await settle();
+  expect(sessions).toHaveBeenCalledOnce();
+  expect(listed()?.pendingPermission).toBe(true);
+});
+
+it('keeps a queued read when the drawer closes and reopens during an older read', async () => {
+  const view = renderHook(({ enabled }) => {
+    useGlobalEvents();
+    return useSidebarSessions({ ...options, enabled });
+  }, { initialProps: { enabled: true } });
+  await settle();
+  sessions.mockClear();
+  let finish!: (rows: Session[]) => void;
+  sessions.mockImplementationOnce(() => new Promise<Session[]>((resolve) => { finish = resolve; }));
+  await act(async () => { void view.result.current.loadRecentSessions(); });
+  await change({ patch: null }); // Needs a read that starts after this event.
+  view.rerender({ enabled: false });
+  await settle();
+  view.rerender({ enabled: true });
+  await settle();
+  expect(sessions).toHaveBeenCalledOnce();
+  served = [{ ...row, pendingQuestion: true }];
+  await act(async () => finish([row]));
+  await settle();
+  expect(sessions).toHaveBeenCalledTimes(2);
+  expect(listed()?.pendingQuestion).toBe(true);
+});
+
 it('catches up on events missed while the sidebar was not shown', async () => {
   const events = renderHook(() => useGlobalEvents()); // The app shell keeps listening.
   const first = mountSidebar();
@@ -132,8 +167,9 @@ it('catches up on events missed while the sidebar was not shown', async () => {
   await change({ patch: { status: 'busy' } });
   patchSessionLists(row.id, { title: 'patched by another page' }, row.platform);
   sessions.mockRejectedValueOnce(new Error('offline'));
-  mountSidebar().unmount();
+  const failing = mountSidebar();
   await settle();
+  failing.unmount();
   expect(listed()?.status).toBe('waiting');
   sessions.mockClear();
   mountSidebar(); // The failed read did not settle the missed event.

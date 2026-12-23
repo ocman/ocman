@@ -17,7 +17,7 @@ import { useDocumentVisible } from '../../lib/usePanelVisible';
 import { withDeadline } from '../../lib/coalescedRefresh';
 import { useSidebarEvents } from './useSidebarEvents';
 import { snapshotPollingDelay } from '../../lib/snapshotJSON';
-import { SIDEBAR_SESSIONS_KEY, getSidebarSessions, hasSidebarMissedEvents, patchSessionLists, setSidebarMissedEvents, setSidebarSessions, useSidebarSessionList } from '../../lib/sessionsCache';
+import { SIDEBAR_SESSIONS_KEY, getSidebarSessions, isSidebarStale, patchSessionLists, setSidebarSessions, setSidebarStale, useSidebarSessionList } from '../../lib/sessionsCache';
 
 /**
  * Reconciliation backstop for events missed while disconnected. Normal
@@ -135,9 +135,9 @@ export function useSidebarSessions({
       const archiveRevision = archiveRevisionRef.current;
       const requestStart = getSidebarSessions();
       const compactRead = beginCompactSidebarRead(signal);
-      const missedEvents = hasSidebarMissedEvents();
+      const wasStale = isSidebarStale();
       let applied = false;
-      setSidebarMissedEvents(false);
+      setSidebarStale(false);
       const startedStatusRevisions = useApiStore.getState().recentStatusRevisions;
       const pendingReads = useApiStore.getState().pendingInterruptionReads;
       try {
@@ -196,7 +196,7 @@ export function useSidebarSessions({
         throw e;
       } finally {
         finishCompactSidebarRead(compactRead);
-        if (missedEvents && !applied) setSidebarMissedEvents(true);
+        if (wasStale && !applied) setSidebarStale(true);
       }
     }, signal);
     const request = { key, signal, force, promise };
@@ -254,9 +254,7 @@ export function useSidebarSessions({
     initialData: getSidebarSessions,
     enabled: enabled && visible,
     staleTime: 0,
-    // The session-change effect owns the first load. A cached list is only
-    // read again when events arrived while the sidebar was not listening.
-    refetchOnMount: () => getSidebarSessions().length > 0 && hasSidebarMissedEvents(),
+    refetchOnMount: false, // The session-change effect owns the first load.
     refetchOnWindowFocus: 'always',
     refetchInterval: () => snapshotPollingDelay('/api/sessions', { sinceHours: sidebarRecentHoursRef.current, ...SIDEBAR_PAGE, view: 'sidebar' }, SIDEBAR_REFRESH_MS),
     retry: false,

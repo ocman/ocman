@@ -265,9 +265,10 @@ function handleSessionChanged(raw: string): void {
   const sessionId = parsed?.sessionID;
   if (!sessionId) return;
   if (!acceptSessionEvent(parsed)) {
-    // A partial event overtook this row. Applying it could rewind that event,
-    // but dropping it could lose a pending prompt, so ask for a read instead.
-    if (isCompactSessionSnapshot(parsed.session, parsed.patch)) {
+    // A partial event overtook this row, or the read request sent when the row
+    // could not be loaded. Applying the row could rewind that event, but dropping
+    // either could lose a pending prompt, so ask for a read instead.
+    if (parsed.platform && (!parsed.patch || isCompactSessionSnapshot(parsed.session, parsed.patch))) {
       for (const cb of sessionChangedListeners) cb(sessionId, undefined, undefined, parsed.platform);
     }
     return;

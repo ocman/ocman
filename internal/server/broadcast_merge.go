@@ -55,8 +55,10 @@ func mergeSessionChanges(older, newer broadcastEvent) broadcastEvent {
 		return newer
 	}
 	if sessionChangeRevision(older.change) > sessionChangeRevision(newer.change) {
-		if newer.change.fields["session"] != nil && older.change.fields["session"] == nil {
-			// Dropping the overtaken row could lose a pending prompt; ask for a refetch.
+		overtaken := newer.change.fields["session"] != nil || newer.change.patch == nil
+		if overtaken && older.change.fields["session"] == nil {
+			// Dropping the overtaken row, or the refetch request sent when it could
+			// not be read, could lose a pending prompt; ask for a refetch.
 			older.change, older.data = &sessionChange{fields: older.change.fields}, nil
 		}
 		return older

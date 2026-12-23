@@ -62,8 +62,10 @@ vi.mock('../../lib/useGlobalEvents', () => ({
 
 import { useSidebarSessions } from './useSidebarSessions';
 import { useSidebarEvents } from './useSidebarEvents';
-import { SIDEBAR_SESSIONS_KEY, getSidebarSessions, patchSessionLists } from '../../lib/sessionsCache';
+import { SIDEBAR_SESSIONS_KEY, getSidebarSessions, patchSessionLists, setSidebarStale } from '../../lib/sessionsCache';
 import { queryClient } from '../../lib/queryClient';
+
+beforeEach(() => setSidebarStale(false));
 
 describe('useSidebarSessions project visibility', () => {
   it('retries the durable list without logging a syncing completion peek', async () => {

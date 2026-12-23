@@ -41,8 +41,11 @@ sequenceDiagram
     S->>S: sessionupdates coalesces bounded compact-row reads
     S->>E: ocman.session.changed (id, platform, revision, compact row)
     E-->>B: apply compact row without another sidebar/session read
-    opt legacy owner or failed compact read
-        B->>S: reconcile sidebar or owner-qualified session
+    opt partial patch (status, title, archive)
+        E-->>B: patch the listed row; re-read other session lists
+    end
+    opt unknown session, legacy owner, failed or overtaken compact read
+        B->>S: one coalesced sidebar read, or owner-qualified session
     end
     B->>B: sort by completion; animate moved rows
     D-->>S: settled bash part containing git commit/push
@@ -237,6 +240,13 @@ sequenceDiagram
   three-minute sidebar recovery poll remains. Complete compact events bypass
   sidebar list invalidation and the terminal-session peek; accounting and other
   server-backed lists retain their normal invalidation.
+- Partial patches update a listed sidebar row in place and invalidate only the
+  other session lists. The sidebar reads its list for unknown sessions,
+  ambiguous owners and identity-only events, not for Inbox changes: prompt flags
+  arrive as compact rows. When a newer partial event overtakes a compact row or
+  the identity-only event of a failed row read, the browser and the parked-event
+  merge drop its data but keep the request for a list read. That request also
+  survives closing or unmounting the sidebar, until a later read starts.
 - Owner-local sidebar/count readers share an immutable observation snapshot
   published only after successful checkpoint commits. Sparse reads bind its
   cached tuple encoding instead of reading observation/lease tables. Counts
