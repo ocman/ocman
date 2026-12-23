@@ -191,11 +191,11 @@ func TestInFlightPendingHandoffMatchesBeforeDelivered(t *testing.T) {
 		t.Fatalf("expected pending handoff without digest: %+v %v", active, err)
 	}
 	brief := active.Pending + "continue here"
-	if !f.s.handoffModule().IsHandoff(ctx, active.Binding, brief) {
-		t.Fatal("IsHandoff did not match pending handoff brief")
+	if seq, ok := f.s.handoffModule().MatchHandoff(ctx, active.Binding, brief); !ok || seq != active.Seq {
+		t.Fatalf("MatchHandoff = (%d, %v), want (%d, true)", seq, ok, active.Seq)
 	}
-	if f.s.handoffModule().IsHandoff(ctx, active.Binding, "plain user message") {
-		t.Fatal("IsHandoff matched plain user message")
+	if _, ok := f.s.handoffModule().MatchHandoff(ctx, active.Binding, "plain user message"); ok {
+		t.Fatal("MatchHandoff matched plain user message")
 	}
 	partData, _ := json.Marshal(map[string]string{"type": "text", "text": brief})
 	detail := &platforms.SessionDetail{

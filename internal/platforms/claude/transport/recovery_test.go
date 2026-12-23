@@ -98,6 +98,52 @@ func TestDashboardReplacesPreCompanionFilterSupervisor(t *testing.T) {
 	})
 }
 
+func TestDashboardReplacesPreCompactionMarkerSupervisor(t *testing.T) {
+	t.Setenv("FAKE_CLAUDE_FIXTURE", turnsFixture(t, 1))
+	e := newRecoveryEnv(t)
+	p, stop := e.start(t, "127.0.0.1:47311")
+	t.Cleanup(stop)
+	runtime := p.projects.mgr.Runtime
+	oldIdentity := strings.Replace(runtime.Identity(), "\x00stream-compaction-marker/v1", "", 1)
+	if oldIdentity == runtime.Identity() {
+		t.Fatal("stream-compaction-marker/v1 missing from Claude launch identity")
+	}
+	runtime.Identity = func() string { return oldIdentity }
+	created, err := p.CreateSession(t.Context(), platforms.CreateSessionRequest{Directory: e.repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldEndpoint := e.endpoint(t)
+	if oldEndpoint == "" {
+		t.Fatal("pre-compaction supervisor was not launched")
+	}
+	stop()
+
+	updated, stopUpdated := e.start(t, "127.0.0.1:47311")
+	defer stopUpdated()
+	eventually(t, "pre-compaction supervisor replaced and attached", func() bool {
+		ep := e.endpoint(t)
+		if ep == "" || ep == oldEndpoint {
+			return false
+		}
+		updated.projects.mu.Lock()
+		proj := updated.projects.roots[e.repo]
+		updated.projects.mu.Unlock()
+		return proj != nil && proj.endpoint == ep
+	})
+	newEndpoint := e.endpoint(t)
+	if err := updated.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: created.ID, Message: "next"}); err != nil {
+		t.Fatalf("send on replaced supervisor: %v", err)
+	}
+	eventually(t, "turn finished on replaced supervisor", func() bool {
+		s := updated.LiveStatus(created.ID)
+		return s != nil && s.Status == "done"
+	})
+	if e.endpoint(t) != newEndpoint || e.endpoint(t) == oldEndpoint {
+		t.Fatalf("endpoint after send = %q, want %q (not %q)", e.endpoint(t), newEndpoint, oldEndpoint)
+	}
+}
+
 // turnsFixture answers n turns on one child, each echoed and completed.
 func turnsFixture(t *testing.T, n int) string {
 	t.Helper()

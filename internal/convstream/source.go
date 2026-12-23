@@ -155,29 +155,29 @@ func (k *sessionSink) Emit(ev convevents.Event, meta Meta) {
 	if pa, ok := ev.(convevents.PromptAsked); ok && !k.s.routes(pa.Prompt.SessionID) {
 		return
 	}
-	handoff := false
+	handoffSeq, handoff := 0, false
 	if pu, ok := ev.(convevents.PartUpserted); ok {
-		handoff = k.s.isHandoffPart(pu.Part)
+		handoffSeq, handoff = k.s.matchHandoffPart(pu.Part)
 	}
 	k.s.mu.Lock()
 	defer k.s.mu.Unlock()
 	if k.staleLocked() {
 		return
 	}
-	k.s.handleEventLocked(ev, meta.Replayed, handoff)
+	k.s.handleEventLocked(ev, meta.Replayed, handoff, handoffSeq)
 }
 
-func (s *session) isHandoffPart(p convevents.Part) bool {
-	fn := s.hub.opts.IsHandoff
+func (s *session) matchHandoffPart(p convevents.Part) (int, bool) {
+	fn := s.hub.opts.MatchHandoff
 	if fn == nil || p.MessageID == "" || len(p.Data) == 0 {
-		return false
+		return 0, false
 	}
 	var part struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
 	}
 	if json.Unmarshal(p.Data, &part) != nil || part.Type != "text" || part.Text == "" {
-		return false
+		return 0, false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()

@@ -166,10 +166,10 @@ func (s *session) endTurnLocked(outcome, latest string, replayed bool) {
 
 // handleLocked folds ev into the live state and publishes what follows.
 func (s *session) handleLocked(ev convevents.Event, replayed bool) {
-	s.handleEventLocked(ev, replayed, false)
+	s.handleEventLocked(ev, replayed, false, 0)
 }
 
-func (s *session) handleEventLocked(ev convevents.Event, replayed, handoff bool) {
+func (s *session) handleEventLocked(ev convevents.Event, replayed, handoff bool, handoffSeq int) {
 	if s.detached {
 		return
 	}
@@ -185,14 +185,37 @@ func (s *session) handleEventLocked(ev convevents.Event, replayed, handoff bool)
 			ev = e
 		}
 		s.ledger.apply(ev, s.hub.opts.Now())
+		s.publishLocked(ev, replayed)
+		if pending := s.pendingHandoff[e.Message.ID]; len(pending) > 0 {
+			delete(s.pendingHandoff, e.Message.ID)
+			now := s.hub.opts.Now()
+			for _, item := range pending {
+				s.ledger.apply(item.ev, now)
+				s.publishLocked(item.ev, item.replayed)
+			}
+		}
+		return
 	case convevents.PartUpserted:
 		if handoff {
-			if msg, updated := s.ledger.markHandoff(e.Part.MessageID); updated {
-				s.publishLocked(convevents.MessageUpserted{Message: msg}, replayed)
+			msg, matched, hasHeader, updated := s.ledger.claimHandoff(handoffSeq, e.Part.MessageID)
+			if matched {
+				if !hasHeader {
+					if s.pendingHandoff == nil {
+						s.pendingHandoff = map[string][]pendingHandoffPart{}
+					}
+					s.pendingHandoff[e.Part.MessageID] = append(s.pendingHandoff[e.Part.MessageID], pendingHandoffPart{ev: e, replayed: replayed})
+					return
+				}
+				if updated {
+					s.publishLocked(convevents.MessageUpserted{Message: msg}, replayed)
+				}
 			}
 		}
 		s.ledger.apply(ev, s.hub.opts.Now())
-	case convevents.PartDelta, convevents.MessageRemoved, convevents.PartRemoved, convevents.HistoryRewritten:
+	case convevents.MessageRemoved:
+		delete(s.pendingHandoff, e.MessageID)
+		s.ledger.apply(ev, s.hub.opts.Now())
+	case convevents.PartDelta, convevents.PartRemoved, convevents.HistoryRewritten:
 		s.ledger.apply(ev, s.hub.opts.Now())
 	case convevents.PromptAsked:
 		if !s.ov.ask(e.Prompt) {

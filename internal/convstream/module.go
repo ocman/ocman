@@ -22,9 +22,9 @@ type Deps struct {
 	WithSessionAdapter func(http.ResponseWriter, *http.Request, func(http.ResponseWriter, *http.Request, string, platforms.Platform))
 	// Proxy runs the owner's v1 stream for a session (see ProxyFunc).
 	Proxy      ProxyFunc
-	Descendant func(ctx context.Context, root Key, child string) bool
-	Queue      func(ctx context.Context, key Key) ([]convevents.QueuedMessage, error)
-	IsHandoff  func(ctx context.Context, key Key, text string) bool
+	Descendant   func(ctx context.Context, root Key, child string) bool
+	Queue        func(ctx context.Context, key Key) ([]convevents.QueuedMessage, error)
+	MatchHandoff func(ctx context.Context, key Key, text string) (int, bool)
 	Keepalive  func() time.Duration
 	// CaptureDir, when set, records raw source frames (CaptureEnv).
 	CaptureDir string
@@ -43,7 +43,7 @@ type Module struct {
 
 func NewModule(d Deps) *Module {
 	m := &Module{d: d, connectGrace: defaultConnectGrace}
-	m.hub = NewHub(Options{Workers: &m.workers, Descendant: d.Descendant, Queue: d.Queue, IsHandoff: d.IsHandoff, BeginHealthTurn: d.BeginHealthTurn})
+	m.hub = NewHub(Options{Workers: &m.workers, Descendant: d.Descendant, Queue: d.Queue, MatchHandoff: d.MatchHandoff, BeginHealthTurn: d.BeginHealthTurn})
 	return m
 }
 

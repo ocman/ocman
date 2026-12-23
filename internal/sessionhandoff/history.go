@@ -45,18 +45,23 @@ func matchesDelivery(text string, s Segment) bool {
 	return s.Pending != "" && strings.HasPrefix(text, s.Pending)
 }
 
-// IsHandoff reports whether text matches the active switched segment's
-// handoff prompt for binding. It checks the static prefix first so normal
-// live parts never query the database.
-func (m *Module) IsHandoff(ctx context.Context, binding, text string) bool {
+// MatchHandoff reports whether text matches the active switched segment's
+// handoff prompt for binding, returning the activation sequence number so live
+// streams can scope the handoff flag to a single delivery message per
+// activation. It checks the static prefix first so normal live parts never
+// query the database.
+func (m *Module) MatchHandoff(ctx context.Context, binding, text string) (int, bool) {
 	if m == nil || m.Store == nil || !strings.HasPrefix(text, prefix) {
-		return false
+		return 0, false
 	}
 	a, err := m.ActiveCommitted(ctx, binding)
 	if err != nil || a.Root == "" || a.Binding != binding {
-		return false
+		return 0, false
 	}
-	return matchesDelivery(text, a)
+	if !matchesDelivery(text, a) {
+		return 0, false
+	}
+	return a.Seq, true
 }
 
 // Only the first message of a segment can carry its acknowledged handoff.

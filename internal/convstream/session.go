@@ -39,9 +39,18 @@ type session struct {
 	queueReading bool
 	settlement   settlementState
 	health       *healthTurn
+	// pendingHandoff holds matched handoff parts that arrived before their
+	// message header so clients never render the raw brief under an unmarked
+	// placeholder.
+	pendingHandoff map[string][]pendingHandoffPart
 
 	descMu sync.Mutex
 	desc   map[string]descendant
+}
+
+type pendingHandoffPart struct {
+	ev       convevents.PartUpserted
+	replayed bool
 }
 
 type descendant struct {

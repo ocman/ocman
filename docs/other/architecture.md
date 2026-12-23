@@ -672,7 +672,13 @@ flowchart LR
   to a previous platform includes the segments since its last confirmed delivery.
   History reads precede any stop. The last active page is refreshed afterward.
   Each new segment blocks follow-ups until the initiating prompt or an explicit
-  retry succeeds, even when there is no history to transfer.
+  retry succeeds, even when there is no history to transfer. While that prompt
+  streams, `convstream` checks `sessionhandoff.MatchHandoff` against the active
+  segment's pending or acknowledged delivery in committed state, marks at most
+  one delivery message per activation, emits `message.upserted` with
+  `handoff: true` before its part (buffering the part if it arrives ahead of the
+  header), and history reads annotate the same delivery message on
+  `GET /api/session/{id}`.
 - Open conversation streams close on their next keepalive after a switch and
   reconnect to the active platform. MCP sends to the conversation ID reach the
   active platform on the same machine and carry any pending context. Hub-queued
