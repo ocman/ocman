@@ -39,8 +39,10 @@ a fake runtime, not rely on isolation to make launching a real agent safe.
   PR. A fix without the failing-first check is incomplete.
 - Coverage must not drop. CI allows only 0.1% slack on total Go or frontend line
   coverage. Never lower the baseline to make a change pass.
-- Before committing, run `make coverage-check BASELINE_DIR=<baseline>` for the
-  touched side. At minimum, run `go test -cover ./...` for Go or
+- Before committing, run `make coverage-local SUITE=go` or `SUITE=frontend` for
+  the touched side. It collects coverage, fetches the baseline from `gh-pages`
+  and compares them; the pre-push hooks run the same command. If the output says
+  the baseline is missing, nothing was compared. At minimum, run `go test -cover ./...` for Go or
   `pnpm test -- --coverage` in `frontend/`. Confirm a nonnegative coverage delta;
   add tests if coverage drops.
 
@@ -54,10 +56,10 @@ make test-race        # go test -race ./internal/...
 make test-fuzz        # every Fuzz* target for 10 seconds
 make test-e2e         # build frontend, then Playwright
 make test-all-fast    # backend, frontend and e2e in parallel; each stops at its first failure
-make coverage SUITE=go
-make coverage SUITE=frontend
-make coverage-check SUITE=go BASELINE_DIR=<baseline>
-make coverage-check SUITE=frontend BASELINE_DIR=<baseline>
+make coverage-local SUITE=go        # collect, fetch the baseline and compare
+make coverage-local SUITE=frontend
+make coverage SUITE=go              # collect only
+make coverage-check SUITE=go BASELINE_DIR=<baseline>   # compare only
 make lint
 ```
 
@@ -71,9 +73,11 @@ See `.golangci.yml` and `spec/ci-coverage-ratchet/` for the configuration.
 
 ## CI
 
-The authoritative workflow is `.forgejo/workflows/ci.yml`. Keep workflows there,
-not in `.github/workflows/`, so the GitHub mirror does not run them. Preserve
-Forgejo-aware setup and `FORGEJO_API_URL` handling.
+The authoritative workflow is `.forgejo/workflows/ci.yml`. Keep workflows in
+`.forgejo/workflows/` so the GitHub mirror does not run them. The one exception
+is `.github/workflows/release.yml`, which publishes nightly and stable releases
+from the mirror; see `docs/other/releases.md`. Preserve Forgejo-aware setup and
+`FORGEJO_API_URL` handling.
 
 - Frontend checks ESLint, `pnpm exec tsrs -b`, guard scripts,
   Vitest coverage and the coverage baseline.

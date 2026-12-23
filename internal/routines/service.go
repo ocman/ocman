@@ -1,3 +1,5 @@
+// Package routines owns scheduled and triggered agent runs: definitions, the
+// scheduler, session launch and run settlement.
 package routines
 
 import (

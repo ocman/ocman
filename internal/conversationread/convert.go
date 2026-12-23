@@ -1,3 +1,5 @@
+// Package conversationread converts stored statev2 conversations and summaries
+// into the v1 session shapes served to clients.
 package conversationread
 
 import (

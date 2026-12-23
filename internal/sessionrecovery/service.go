@@ -1,3 +1,5 @@
+// Package sessionrecovery records interruption history and fences OpenCode
+// runtime replacement on the owning machine. It owns no workers or caches.
 package sessionrecovery
 
 import (

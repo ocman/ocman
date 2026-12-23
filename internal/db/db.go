@@ -1,3 +1,5 @@
+// Package db holds read-only OpenCode database queries, analytics queries and
+// the shared session row types and status rules.
 package db
 
 import (

@@ -1,3 +1,5 @@
+// Package mcp builds the MCP server: the core session, file and model tools plus
+// the tools contributed by feature modules.
 package mcp
 
 import (

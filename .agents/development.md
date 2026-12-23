@@ -25,6 +25,23 @@ tests. Startup may migrate automatically, so inspect resolved paths first.
 - Keep databases and credentials out of version control. Only migrate a live or
   shared target when the user explicitly requests that specific deployment.
 
+## Dev ports are shared across checkouts
+
+Database isolation does not isolate ports. The dev targets use fixed ports, and
+`:8228` is also the default port of an installed ocman.
+
+- `make dev`, `make dev-remote` and `make kill-dev` run `kill -9` on whatever
+  listens on 8228, 8229, 8230 and the relay port (8231), and stop every `air`
+  process on the machine, whichever checkout started it.
+- `make dev-prod` and `make dev-prod-watch` skip that at startup, but on exit
+  they also kill the listeners on 8228, 8229 and 8230.
+
+Before running any of them, check the ports with
+`lsof -nP -iTCP:8228-8231 -sTCP:LISTEN` and look for other runs with
+`pgrep -lx air`. If either shows a process you did not start, ask the user
+first. To run beside it, start a built binary with free `-addr` and `-mcp-addr`
+ports and the isolated database paths described above.
+
 ## Tooling and commands
 
 `mise.toml` pins the development tools, including `air`, `node`, `pnpm`,
@@ -42,7 +59,8 @@ full rebuild, so do not switch the watcher back without measuring it.
 
 `scripts/dev.sh` runs each job in its own session and process group and stops
 the groups on exit. `scripts/dev-reap.sh`, run at every start and by
-`make kill-dev`, stops what a killed run left behind in the same checkout.
+`make kill-dev`, stops what a killed run left behind in the same checkout. The
+port and `air` cleanup around it is not limited to the checkout; see above.
 
 ```sh
 make dev              # Air backend :8229 and Vite frontend :8228, with HMR
@@ -51,7 +69,7 @@ make dev-prod-watch   # Air and Vite preview, automatic frontend rebuild
 make dev-backend      # Air only
 make dev-frontend     # Vite only
 make dev-remote       # backend plus remote gRPC listener :8230
-make kill-dev         # stop this checkout's leftover dev jobs, free the dev ports
+make kill-dev         # stop leftover dev jobs, every air process and all dev-port listeners
 make build-desktop    # Wails desktop app in build/bin/
 make proto            # regenerate gRPC stubs, requires protoc
 make install-hooks    # pre-commit and pre-push hooks

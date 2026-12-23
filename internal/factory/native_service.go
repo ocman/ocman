@@ -1,3 +1,5 @@
+// Package factory implements the Factory domain: Work Epics, Issues, Formulas,
+// planning, dispatch and delivery. Its tables live in internal/state.
 package factory
 
 import (

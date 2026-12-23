@@ -2,7 +2,8 @@
 
 ## Terminology and adapters
 
-- A platform is the tool producing a session: OpenCode, Claude Code or Codex.
+- A platform is the tool producing a session: OpenCode, Claude Code, Codex
+  or Antigravity.
 - A backend serves a platform through the internal socket protocol.
 - A model provider is an LLM service, such as Anthropic or OpenAI.
 - An agent is a composer-level role, such as `build`, `plan` or a user subagent.
@@ -11,8 +12,8 @@ Preserve legacy provider names in commands, packages, wire fields and databases.
 `Hello.PlatformID` and `BackendRuntime.PlatformID` identify the platform.
 Adding a platform means a new `platforms.Integration` (execution, live
 observation, `HistoryReader` ingestion and `SessionIdentityProbe`) composed by
-  `owned.BuildCore`, with historical cutover in `owned.PrepareBuiltCore` before
-  session admission. Integrations never serve browsing reads; the canonical
+`owned.BuildCore`, with historical cutover in `owned.PrepareBuiltCore` before
+session admission. Integrations never serve browsing reads; the canonical
 adapter serves those from statev2.
 See `spec/multi-agent-support/architecture.md`.
 
@@ -114,6 +115,17 @@ through codex-acp's `_session/goal`. Tests use
 `codextest` fakes and the recorded fixtures under
 `codex/provider/testdata/<version>` plus `codex/acptest`, never real agents; re-record with the
 `codexrecord`-tagged recorder. Codex is opt-in: `-platforms` defaults exclude it.
+
+## Antigravity
+
+`internal/platforms/antigravity` is opt-in, with one connection per machine.
+`antigravity/history` indexes the native `agy` store read-only, without starting
+the CLI. One owner-local tmux supervisor runs `antigravity/backend`, which drives
+`agy acp` through the `internal/platforms/acp` transport it shares with Codex.
+Only sessions ocman creates in its private store can be resumed; standalone
+conversations stay read-only. It uses the machine user's current `agy` sign-in
+and cannot pin or isolate an account.
+See `docs/platforms/antigravity.md`.
 
 ## OpenCode v2
 

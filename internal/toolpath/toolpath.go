@@ -1,3 +1,5 @@
+// Package toolpath merges the login shell PATH into the process PATH at startup
+// so tools are found when ocman is started by launchd.
 package toolpath
 
 import (

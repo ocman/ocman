@@ -1,3 +1,5 @@
+// Package state is the writable ocman database (state.db): its core schema,
+// migrations and queries, including tables used by feature modules.
 package state
 
 import (

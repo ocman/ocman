@@ -1,13 +1,15 @@
 # Project instructions
 
 Ocman is a Go backend and React/TypeScript dashboard for OpenCode and Claude
-Code sessions. It supports local and remote machines through shared adapters.
+Code sessions, with opt-in Codex and Antigravity support. It supports local and
+remote machines through shared adapters.
 
 ## Rules for every task
 
 - Use the forge CLI that matches the `origin` remote, `tea` for Forgejo or `gh`
   for GitHub, for issues and pull requests. Let it detect the repository from
-  `origin`; do not hard-code a repository.
+  `origin`; do not hard-code a repository. Track engineering plans in Factory
+  instead, as described in [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md).
 - Keep Git history linear. Fetch and rebase instead of merging. Never create
   merge commits, use `git pull` without `--rebase`, use `--rebase-merges`, or
   force-push without explicit permission. Integrate PRs by squash, rebase or
@@ -17,6 +19,8 @@ Code sessions. It supports local and remote machines through shared adapters.
   branch, verify the effective paths before startup, and use temporary databases
   in tests. A different port is not database isolation. Read the development
   guide before starting any process that can write data or apply migrations.
+- `make dev*` targets can kill processes outside your checkout, including the
+  user's running ocman. Read the port warning in the development guide first.
 - Use `pnpm` for Node commands, not `npm`. Versions are pinned in `mise.toml`
   and `frontend/package.json`.
 - Keep changes small and consistent with surrounding code. New behavior needs
@@ -54,15 +58,17 @@ do not load the whole folder. Markdown links do not automatically load files.
 | --- | --- |
 | Setup, dev servers, builds, database isolation, forge operations | [.agents/development.md](.agents/development.md) |
 | Tests, coverage, CI or verification | [.agents/testing.md](.agents/testing.md) |
-| Finding package ownership or architecture documentation | [.agents/repository.md](.agents/repository.md) |
+| Finding where code lives, data ownership or architecture documentation | [.agents/repository.md](.agents/repository.md) |
 | Go modules, routes, workers, events or persistence | [.agents/backend.md](.agents/backend.md) |
 | React, UI, routing, settings or browser state | [.agents/frontend.md](.agents/frontend.md) |
 | Adding or changing a page's layout, actions or UX | [.agents/page-design.md](.agents/page-design.md) |
-| Platform adapters, Claude, OpenCode compatibility or runtimes | [.agents/platforms.md](.agents/platforms.md) |
+| Platform adapters (OpenCode, Claude, Codex, Antigravity) or runtimes | [.agents/platforms.md](.agents/platforms.md) |
 | Session creation, drafts, worktrees, permissions, status or queues | [.agents/sessions.md](.agents/sessions.md) |
 | Remote ownership, projects, PRs or issues | [.agents/remotes-and-forges.md](.agents/remotes-and-forges.md) |
 | Plugin protocol, SDK, panes or conversation delivery | [.agents/plugins.md](.agents/plugins.md) |
 | MCP, routines, webhooks, artifacts, sharing or security | [.agents/integrations.md](.agents/integrations.md) |
+| Product copy, terminology or UI labels | [GLOSSARY.md](GLOSSARY.md) |
+| Factory, permission or plugin concepts and design decisions | [CONTEXT.md](CONTEXT.md) and the relevant records in [docs/adr/](docs/adr/) |
 
 ## Maintaining these instructions
 

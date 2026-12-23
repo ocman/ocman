@@ -1,3 +1,5 @@
+// Package server serves the web UI and API, wires platforms and hosts, and
+// registers the feature modules.
 package server
 
 import (
