@@ -85,7 +85,7 @@ type fixture struct {
 	now   time.Time
 }
 
-func newFixture(t *testing.T, schemas ...state.ModuleSchema) *fixture {
+func newFixture(t testing.TB, schemas ...state.ModuleSchema) *fixture {
 	t.Helper()
 	store, err := state.Open(statetest.Path(t), append([]state.ModuleSchema{Schema}, schemas...)...)
 	if err != nil {
@@ -152,7 +152,7 @@ func TestNamedConnectionCheckoutAdmission(t *testing.T) {
 		})
 	}
 }
-func (f *fixture) archive(t *testing.T, id string, at time.Time) {
+func (f *fixture) archive(t testing.TB, id string, at time.Time) {
 	t.Helper()
 	if err := f.store.ArchiveSession(t.Context(), "fake", id, 100); err != nil {
 		t.Fatal(err)

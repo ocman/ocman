@@ -124,6 +124,11 @@ fence. `internal/hostsvc/local` performs owner-side filesystem and terminal
 checks through `internal/git`. Dedicated authenticated gRPC operations preserve
 that boundary for remote owners and fail closed on older versions.
 
+Each sweep reads the archive history once and groups sessions by checkout, so
+ineligible checkouts are rejected without holding the mutation fence. That
+snapshot never authorizes a removal. Every remaining checkout repeats all
+eligibility checks with current archive state under the fence.
+
 Directory admission writes one owner-scoped activity watermark instead of loading
 session inventories or accounting summaries. Nested managed paths renew the whole
 checkout. Both the sweep and the owner's final removal check read that watermark

@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -43,6 +44,24 @@ func TestWorktreeMaintenanceLeaseAndArchiveRecords(t *testing.T) {
 			t.Fatalf("bad archive: %+v", row)
 		}
 	}
+	for _, tc := range []struct {
+		keys []Key
+		want int
+	}{
+		{nil, 0},
+		{[]Key{{"fake", "s"}, {"fake", "absent"}, {"other", "s"}}, 1},
+		{[]Key{{"fake", "s"}, {"fake", "snooze"}}, 2},
+	} {
+		some, err := d.ArchivedSessionRecordsFor(ctx, tc.keys)
+		if err != nil || len(some) != tc.want {
+			t.Fatalf("records for %v: %+v %v", tc.keys, some, err)
+		}
+		for _, row := range some {
+			if !slices.Contains(rows, row) {
+				t.Fatalf("keyed record %+v differs from the full read %+v", row, rows)
+			}
+		}
+	}
 	started, acquired := make(chan struct{}), make(chan struct{})
 	go func() {
 		close(started)
@@ -76,5 +95,8 @@ func TestWorktreeMaintenanceLeaseAndArchiveRecords(t *testing.T) {
 	}
 	if _, err := d.ArchivedSessionRecords(context.Background()); err == nil {
 		t.Fatal("ignored database read failure")
+	}
+	if _, err := d.ArchivedSessionRecordsFor(context.Background(), []Key{{"fake", "s"}}); err == nil {
+		t.Fatal("ignored keyed database read failure")
 	}
 }

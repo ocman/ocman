@@ -24,7 +24,11 @@ type session struct {
 }
 
 func within(root, path string) bool {
-	return path != "" && root != "" && (filepath.Clean(path) == filepath.Clean(root) || strings.HasPrefix(filepath.Clean(path), filepath.Clean(root)+string(filepath.Separator)))
+	if path == "" || root == "" {
+		return false
+	}
+	path, root = filepath.Clean(path), filepath.Clean(root)
+	return path == root || strings.HasPrefix(path, root+string(filepath.Separator))
 }
 
 type inventoryBlocker struct {
@@ -63,19 +67,43 @@ func (m *Module) inventory(ctx context.Context) (map[string][]session, map[strin
 	return owners, failed
 }
 
-func (m *Module) archives(ctx context.Context) (map[state.Key]state.ArchivedSession, error) {
-	rows, err := m.d.Store.ArchivedSessionRecords(ctx)
+type archiveIndex map[state.Key]state.ArchivedSession
+
+func indexArchives(rows []state.ArchivedSession, err error) (archiveIndex, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := map[state.Key]state.ArchivedSession{}
+	out := make(archiveIndex, len(rows))
 	for _, row := range rows {
 		out[row.Key] = row
 	}
 	return out, nil
 }
 
-func archiveFor(s session, rows []session, archives map[state.Key]state.ArchivedSession) (state.ArchivedSession, bool) {
+// currentArchives reads the archive state of one checkout's sessions. Parents
+// that can pass on eligibility share the checkout, so they are included.
+func (m *Module) currentArchives(ctx context.Context, rows []session) (archiveIndex, error) {
+	keys := make([]state.Key, len(rows))
+	for i, s := range rows {
+		keys[i] = s.key
+	}
+	return indexArchives(m.d.Store.ArchivedSessionRecordsFor(ctx, keys))
+}
+
+type parentKey struct{ route, id, directory string }
+
+func indexParents(rows []session) map[parentKey]session {
+	out := make(map[parentKey]session, len(rows))
+	for _, s := range rows {
+		key := parentKey{s.route, s.ID, s.Directory}
+		if _, ok := out[key]; !ok {
+			out[key] = s
+		}
+	}
+	return out
+}
+
+func archiveFor(s session, parents map[parentKey]session, archives archiveIndex) (state.ArchivedSession, bool) {
 	visited := map[state.Key]bool{}
 	for !visited[s.key] {
 		visited[s.key] = true
@@ -87,24 +115,18 @@ func archiveFor(s session, rows []session, archives map[state.Key]state.Archived
 		if s.ParentID == "" || !s.SourceChild {
 			break
 		}
-		found := false
-		for _, parent := range rows {
-			if parent.route == s.route && parent.ID == s.ParentID && parent.Directory == s.Directory {
-				s = parent
-				found = true
-				break
-			}
-		}
+		parent, found := parents[parentKey{s.route, s.ParentID, s.Directory}]
 		if !found {
 			break
 		}
+		s = parent
 	}
 	return state.ArchivedSession{}, false
 }
 
 // eligible requires every session in the checkout or a nested directory to
 // be archived and quiet. A single unarchived sibling retains the whole tree.
-func (m *Module) eligible(ctx context.Context, owner, path string, rows []session) ([]hostsvc.WorktreeSessionCheck, error) {
+func (m *Module) eligible(ctx context.Context, owner, path string, rows []session, archives archiveIndex) ([]hostsvc.WorktreeSessionCheck, error) {
 	directoryAt, err := m.directoryActivity(ctx, owner, path)
 	if err != nil {
 		return nil, err
@@ -112,16 +134,13 @@ func (m *Module) eligible(ctx context.Context, owner, path string, rows []sessio
 	if directoryAt+retention.Milliseconds() > m.now().UnixMilli() {
 		return nil, cleanupError("directory_grace_period", fmt.Errorf("checkout is within its seven-day activity grace period"))
 	}
-	archives, err := m.archives(ctx)
-	if err != nil {
-		return nil, err
-	}
+	parents := indexParents(rows)
 	var checks []hostsvc.WorktreeSessionCheck
 	for _, s := range rows {
 		if !within(path, s.Directory) {
 			continue
 		}
-		a, ok := archiveFor(s, rows, archives)
+		a, ok := archiveFor(s, parents, archives)
 		if !ok {
 			return nil, cleanupError("session_not_archived", fmt.Errorf("session %s is not archived", s.ID))
 		}
@@ -182,11 +201,25 @@ func (m *Module) Sweep(ctx context.Context) (err error) {
 	report.targets, report.counts["unavailable-owners"] = total, unavailable
 	progress := module.Progress{Phase: "Checking checkout safety", Total: &total, Unit: "checkouts", Counters: report.counts}
 	_ = module.ReportProgress(ctx, progress)
+	if len(targets) == 0 {
+		return ctx.Err()
+	}
+	archives, err := indexArchives(m.d.Store.ArchivedSessionRecords(ctx))
+	if err != nil {
+		return fmt.Errorf("reading archived sessions: %w", err)
+	}
 	for _, target := range targets {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		removed, err := m.clean(ctx, target.host, target.maintenance, target.owner, target.path, target.rows)
+		// Reject most checkouts without blocking archive and session mutations.
+		// The snapshot only rules checkouts out: clean repeats every check with
+		// current archive state under the maintenance lease.
+		removed := false
+		_, err := m.eligible(ctx, target.owner, target.path, target.rows, archives)
+		if err == nil {
+			removed, err = m.clean(ctx, target.host, target.maintenance, target.owner, target.path, target.rows)
+		}
 		report.checkout(target.owner, target.path, removed, err)
 		progress.Completed = report.checked
 		_ = module.ReportProgress(ctx, progress)
@@ -196,7 +229,7 @@ func (m *Module) Sweep(ctx context.Context) (err error) {
 
 type sweepTarget struct {
 	owner, path string
-	rows        []session
+	rows        []session // only those in the checkout, in inventory order
 	host        hostsvc.Host
 	maintenance hostsvc.WorktreeMaintenance
 }
@@ -227,14 +260,29 @@ func (m *Module) sweepTargets(owners map[string][]session, failed map[string][]i
 			unavailableOwner(entry, owner, "cleanup_unsupported")
 			continue
 		}
-		paths := map[string]bool{}
+		paths := map[string][]session{}
 		for _, s := range rows {
 			// The owning host performs the authoritative filesystem validation.
 			if path := managedCheckout(s.Directory); path != "" {
-				paths[path] = true
+				paths[path] = nil
 			}
 		}
-		for path := range paths {
+		// Match on every ancestor, so nested and uncleaned directories group
+		// exactly as within would.
+		for _, s := range rows {
+			if s.Directory == "" {
+				continue
+			}
+			for dir := filepath.Clean(s.Directory); ; dir = filepath.Dir(dir) {
+				if _, ok := paths[dir]; ok {
+					paths[dir] = append(paths[dir], s)
+				}
+				if dir == filepath.Dir(dir) {
+					break
+				}
+			}
+		}
+		for path, rows := range paths {
 			targets = append(targets, sweepTarget{owner: owner, path: path, rows: rows, host: host, maintenance: maintenance})
 		}
 	}
@@ -259,7 +307,11 @@ func (m *Module) clean(ctx context.Context, host hostsvc.Host, maintenance hosts
 	defer cancel()
 	ctx, release := m.d.Store.WorktreeMaintenance(ctx)
 	defer release()
-	checks, err := m.eligible(ctx, owner, path, rows)
+	archives, err := m.currentArchives(ctx, rows)
+	if err != nil {
+		return false, err
+	}
+	checks, err := m.eligible(ctx, owner, path, rows, archives)
 	if err != nil {
 		return false, err
 	}
