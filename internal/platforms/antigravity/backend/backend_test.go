@@ -125,8 +125,8 @@ func TestFakeAgent(t *testing.T) {
 					return nil, acp.NewInternalError(nil)
 				}
 				q := json.RawMessage(`{"mode":"form","sessionId":"` + fakeID + `","message":"Choose","requestedSchema":{"type":"object","properties":{"confirm":{"type":"boolean"}},"required":["confirm"]}}`)
-				answer, err := acp.SendRequest[acp.UnstableCreateElicitationResponse](c, ctx, acp.ClientMethodElicitationCreate, q)
-				if err != nil || answer.Accept == nil || answer.Accept.Content["confirm"] != true {
+				answer, err := acp.SendRequest[acp.CreateElicitationResponse](c, ctx, acp.ClientMethodElicitationCreate, q)
+				if err != nil || answer.Accept == nil || answer.Accept.Content["confirm"].Boolean == nil || !*answer.Accept.Content["confirm"].Boolean {
 					return nil, acp.NewInternalError(nil)
 				}
 			}

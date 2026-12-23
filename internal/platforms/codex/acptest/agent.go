@@ -202,7 +202,7 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, *acp.Re
 	a.mu.Unlock()
 	update := func(text string) {
 		u := acp.UpdateAgentMessageText(text)
-		u.AgentMessageChunk.MessageId = &reply
+		u.AgentMessageChunk.MessageId = (*acp.MessageId)(&reply)
 		_ = a.conn.SendNotification(ctx, "session/update", acp.SessionNotification{SessionId: req.SessionId, Update: u})
 	}
 	message := a.config.Reply
@@ -216,9 +216,8 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, *acp.Re
 	}
 	stop := "end_turn"
 	if a.config.Permission {
-		kind := acp.ToolKindExecute
 		result, err := acp.SendRequest[acp.RequestPermissionResponse](a.conn, ctx, "session/request_permission", acp.RequestPermissionRequest{
-			SessionId: req.SessionId, ToolCall: acp.ToolCallUpdate{ToolCallId: "command", Kind: &kind, RawInput: map[string]any{"command": "ls"}},
+			SessionId: req.SessionId, ToolCall: acp.ToolCallUpdate{ToolCallId: "command", Kind: acp.PatchSet(acp.ToolKindExecute), RawInput: acp.PatchSet(json.RawMessage(`{"command":"ls"}`))},
 			Options: []acp.PermissionOption{{OptionId: "allow", Kind: acp.PermissionOptionKindAllowOnce, Name: "Allow"}, {OptionId: "reject", Kind: acp.PermissionOptionKindRejectOnce, Name: "Reject"}},
 		})
 		if err != nil || result.Outcome.Cancelled != nil || result.Outcome.Selected.OptionId == "reject" {
@@ -233,7 +232,7 @@ func (a *agent) prompt(ctx context.Context, req acp.PromptRequest) (any, *acp.Re
 		stop = "cancelled"
 	}
 	if a.config.Question {
-		result, err := acp.SendRequest[acp.UnstableCreateElicitationResponse](a.conn, ctx, "elicitation/create", map[string]any{
+		result, err := acp.SendRequest[acp.CreateElicitationResponse](a.conn, ctx, "elicitation/create", map[string]any{
 			"mode": "form", "sessionId": req.SessionId, "toolCallId": "question-tool", "message": "Pick one",
 			"requestedSchema": map[string]any{"type": "object", "properties": map[string]any{"choice": map[string]any{
 				"type": "string", "title": "Which choice?", "oneOf": []any{map[string]any{"const": "a", "title": "A"}, map[string]any{"const": "b", "title": "B"}},

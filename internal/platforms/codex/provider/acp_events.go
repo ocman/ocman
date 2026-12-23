@@ -160,8 +160,9 @@ func acpToolItem(tool acp.SessionUpdateToolCall, entry *acpItem) codexappserver.
 		}
 	}
 	text := strings.Join(output, "\n")
-	if raw, ok := tool.RawOutput.(string); ok {
-		text = raw
+	var rawText *string
+	if json.Unmarshal(tool.RawOutput, &rawText) == nil && rawText != nil {
+		text = *rawText
 	}
 	it.AggregatedOutput = &text
 	it.Result, _ = json.Marshal(map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}})

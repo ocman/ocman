@@ -21,7 +21,7 @@ func TestElicitationKeepsFormContext(t *testing.T) {
 		"label":{"type":"string","title":"Release label","description":"Name this release"},
 		"target":{"type":"string","oneOf":[{"const":"dev","title":"Development"},{"const":"prod"}]}}}`)
 	form.Message = "Configure the release."
-	answer := startCallback(t, func() (acp.UnstableCreateElicitationResponse, error) {
+	answer := startCallback(t, func() (acp.CreateElicitationResponse, error) {
 		return b.elicit(s.turn.ctx, s, acpexec.ElicitationRequest{SessionID: fakeID, Form: form})
 	})
 	id := waitPrompt(t, b, true)["id"].(string)
@@ -61,7 +61,7 @@ func TestElicitationKeepsFormContext(t *testing.T) {
 	call(t, b, http.MethodPost, path, `{"Answers":[["main"],["v1"],["staging"]]}`, 400, nil)
 	call(t, b, http.MethodPost, path, `{"Answers":[[],["v1"],["prod"]]}`, 400, nil)
 	call(t, b, http.MethodPost, path, `{"Answers":[["next"],[],[]]}`, 204, nil)
-	if got := answer(); got.Accept == nil || !maps.Equal(got.Accept.Content, map[string]any{"branch": "next"}) {
+	if got := answer(); got.Accept == nil || !maps.Equal(acceptedContent(t, got.Accept), map[string]any{"branch": "next"}) {
 		t.Fatalf("native form result = %+v", got.Accept)
 	}
 }

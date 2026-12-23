@@ -29,7 +29,7 @@ func optionLabels(q pendingQuestion, i int) []string {
 func TestElicitationKeepsFreeTextNamedLikeSkip(t *testing.T) {
 	b, s := testInteractionTurn(t)
 	form := testForm(`{"properties":{"label":{"type":"string"},"note":{"type":"string"}}}`)
-	answer := startCallback(t, func() (acp.UnstableCreateElicitationResponse, error) {
+	answer := startCallback(t, func() (acp.CreateElicitationResponse, error) {
 		return b.elicit(s.turn.ctx, s, acpexec.ElicitationRequest{SessionID: fakeID, Form: form})
 	})
 	id := waitPrompt(t, b, true)["id"].(string)
@@ -41,7 +41,7 @@ func TestElicitationKeepsFreeTextNamedLikeSkip(t *testing.T) {
 		}
 	}
 	call(t, b, http.MethodPost, "/questions/"+id+"/reply", `{"Answers":[["Leave unset"],[]]}`, 204, nil)
-	if got := answer(); got.Accept == nil || !maps.Equal(got.Accept.Content, map[string]any{"label": "Leave unset"}) {
+	if got := answer(); got.Accept == nil || !maps.Equal(acceptedContent(t, got.Accept), map[string]any{"label": "Leave unset"}) {
 		t.Fatalf("native form result = %+v", got.Accept)
 	}
 }
@@ -51,7 +51,7 @@ func TestElicitationKeepsFreeTextNamedLikeSkip(t *testing.T) {
 func TestElicitationKeepsChoiceNamedLikeSkip(t *testing.T) {
 	b, s := testInteractionTurn(t)
 	form := testForm(`{"properties":{"choice":{"type":"string","enum":["Leave unset","other"]}}}`)
-	answer := startCallback(t, func() (acp.UnstableCreateElicitationResponse, error) {
+	answer := startCallback(t, func() (acp.CreateElicitationResponse, error) {
 		return b.elicit(s.turn.ctx, s, acpexec.ElicitationRequest{SessionID: fakeID, Form: form})
 	})
 	id := waitPrompt(t, b, true)["id"].(string)
@@ -64,7 +64,7 @@ func TestElicitationKeepsChoiceNamedLikeSkip(t *testing.T) {
 	path := "/questions/" + id + "/reply"
 	call(t, b, http.MethodPost, path, `{"Answers":[["free text"]]}`, 400, nil)
 	call(t, b, http.MethodPost, path, `{"Answers":[["Leave unset"]]}`, 204, nil)
-	if got := answer(); got.Accept == nil || !maps.Equal(got.Accept.Content, map[string]any{"choice": "Leave unset"}) {
+	if got := answer(); got.Accept == nil || !maps.Equal(acceptedContent(t, got.Accept), map[string]any{"choice": "Leave unset"}) {
 		t.Fatalf("native form result = %+v", got.Accept)
 	}
 }
@@ -73,7 +73,7 @@ func TestElicitationKeepsChoiceNamedLikeSkip(t *testing.T) {
 func TestElicitationEmptyAnswerOmitsClosedField(t *testing.T) {
 	b, s := testInteractionTurn(t)
 	form := testForm(`{"properties":{"choice":{"type":"string","enum":["one","other"]}}}`)
-	answer := startCallback(t, func() (acp.UnstableCreateElicitationResponse, error) {
+	answer := startCallback(t, func() (acp.CreateElicitationResponse, error) {
 		return b.elicit(s.turn.ctx, s, acpexec.ElicitationRequest{SessionID: fakeID, Form: form})
 	})
 	id := waitPrompt(t, b, true)["id"].(string)

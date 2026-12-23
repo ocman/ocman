@@ -60,23 +60,23 @@ type session struct {
 	defaultModel string
 	activeModel  string // last model configured on current client, guarded by backend.mu
 	created      int64
-	updated      int64 // last activity timestamp in ms, guarded by backend.mu
-	op          sync.Mutex      // serializes admission, load and abort
-	ack         sync.Mutex      // fences acknowledgments against publishing idle
-	deferredAck uint64          // refused acknowledgment to complete once released, guarded by ack
-	client      *acpexec.Client // assignment holds op and mu once published; shutdown reads under mu
-	used        time.Time       // last observed activity of client, guarded by backend.mu
-	freshUntil  time.Time       // fixed first-send protection deadline, guarded by backend.mu
-	opHeld      bool            // atomic mirror of op ownership, guarded by backend.mu
-	opReaping   chan struct{}   // non-nil while stopIdle owns op; closed after unlock, guarded by backend.mu
-	turn        *turn           // guarded by backend.mu
-	status      db.SessionStatus
-	view        []messageView
-	latest      messageView
-	fresh       bool // true only for a native allocation in this process
-	retained    []settledTurn
-	receipt     providerprotocol.HistoryConfirmation
-	cost        snapshotCost // guarded by backend.mu
+	updated      int64           // last activity timestamp in ms, guarded by backend.mu
+	op           sync.Mutex      // serializes admission, load and abort
+	ack          sync.Mutex      // fences acknowledgments against publishing idle
+	deferredAck  uint64          // refused acknowledgment to complete once released, guarded by ack
+	client       *acpexec.Client // assignment holds op and mu once published; shutdown reads under mu
+	used         time.Time       // last observed activity of client, guarded by backend.mu
+	freshUntil   time.Time       // fixed first-send protection deadline, guarded by backend.mu
+	opHeld       bool            // atomic mirror of op ownership, guarded by backend.mu
+	opReaping    chan struct{}   // non-nil while stopIdle owns op; closed after unlock, guarded by backend.mu
+	turn         *turn           // guarded by backend.mu
+	status       db.SessionStatus
+	view         []messageView
+	latest       messageView
+	fresh        bool // true only for a native allocation in this process
+	retained     []settledTurn
+	receipt      providerprotocol.HistoryConfirmation
+	cost         snapshotCost // guarded by backend.mu
 }
 
 // Run serves a private Unix socket until ctx is cancelled. Listing and probing
@@ -229,7 +229,7 @@ func (b *backend) launch(ctx context.Context, s *session) (*acpexec.Client, erro
 		Permission: func(ctx context.Context, p acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
 			return b.permission(ctx, s, p)
 		},
-		Elicitation: func(ctx context.Context, p acpexec.ElicitationRequest) (acp.UnstableCreateElicitationResponse, error) {
+		Elicitation: func(ctx context.Context, p acpexec.ElicitationRequest) (acp.CreateElicitationResponse, error) {
 			return b.elicit(ctx, s, p)
 		},
 	})

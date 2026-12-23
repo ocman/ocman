@@ -52,21 +52,21 @@ func (c *ReplayConverter) Apply(u acp.SessionUpdate) {
 		if text == "" {
 			return
 		}
-		m := c.ensureMessage("user", derefString(u.UserMessageChunk.MessageId))
+		m := c.ensureMessage("user", derefString((*string)(u.UserMessageChunk.MessageId)))
 		c.appendTextPart(m, "text", text)
 	case u.AgentMessageChunk != nil:
 		text := contentBlockText(u.AgentMessageChunk.Content)
 		if text == "" {
 			return
 		}
-		m := c.ensureMessage("assistant", derefString(u.AgentMessageChunk.MessageId))
+		m := c.ensureMessage("assistant", derefString((*string)(u.AgentMessageChunk.MessageId)))
 		c.appendTextPart(m, "text", text)
 	case u.AgentThoughtChunk != nil:
 		text := contentBlockText(u.AgentThoughtChunk.Content)
 		if text == "" {
 			return
 		}
-		m := c.ensureMessage("assistant", derefString(u.AgentThoughtChunk.MessageId))
+		m := c.ensureMessage("assistant", derefString((*string)(u.AgentThoughtChunk.MessageId)))
 		c.appendTextPart(m, "reasoning", text)
 	case u.ToolCall != nil:
 		tc := *u.ToolCall
@@ -93,11 +93,11 @@ func (c *ReplayConverter) Apply(u acp.SessionUpdate) {
 		}
 		MergeToolCall(&p.tool, upd)
 	case u.SessionInfoUpdate != nil:
-		if u.SessionInfoUpdate.Title != nil && *u.SessionInfoUpdate.Title != "" {
-			c.title = *u.SessionInfoUpdate.Title
+		if title, _ := u.SessionInfoUpdate.Title.Value(); title != "" {
+			c.title = title
 		}
-		if u.SessionInfoUpdate.UpdatedAt != nil && *u.SessionInfoUpdate.UpdatedAt != "" {
-			if ts, ok := parseACPTime(*u.SessionInfoUpdate.UpdatedAt); ok {
+		if updatedAt, _ := u.SessionInfoUpdate.UpdatedAt.Value(); updatedAt != "" {
+			if ts, ok := parseACPTime(updatedAt); ok {
 				c.updatedAt = ts
 			}
 		}
@@ -218,36 +218,37 @@ func (c *ReplayConverter) Build() ([]db.Message, []db.Part, string, int64) {
 	return messages, parts, c.title, c.updatedAt
 }
 
-// MergeToolCall applies an ACP SessionToolCallUpdate to tool in place.
+// MergeToolCall applies an ACP SessionToolCallUpdate to tool in place. A null
+// member leaves the stored value unchanged, as ACP v1 specifies.
 func MergeToolCall(tool *acp.SessionUpdateToolCall, update *acp.SessionToolCallUpdate) {
-	if update.Title != nil {
-		tool.Title = *update.Title
+	if v, ok := update.Title.Value(); ok {
+		tool.Title = v
 	}
-	if update.Kind != nil {
-		tool.Kind = *update.Kind
+	if v, ok := update.Kind.Value(); ok {
+		tool.Kind = v
 	}
-	if update.Status != nil {
-		tool.Status = *update.Status
+	if v, ok := update.Status.Value(); ok {
+		tool.Status = v
 	}
-	if update.RawInput != nil {
-		tool.RawInput = update.RawInput
+	if v, ok := update.RawInput.Value(); ok {
+		tool.RawInput = v
 	}
-	if update.RawOutput != nil {
-		tool.RawOutput = update.RawOutput
+	if v, ok := update.RawOutput.Value(); ok {
+		tool.RawOutput = v
 	}
-	if update.Content != nil {
-		tool.Content = update.Content
+	if v, ok := update.Content.Value(); ok {
+		tool.Content = v
 	}
-	if update.Locations != nil {
-		tool.Locations = update.Locations
+	if v, ok := update.Locations.Value(); ok {
+		tool.Locations = v
 	}
 }
 
 // ToolCallPart converts an ACP tool call into Ocman's v1 tool part payload.
 func ToolCallPart(tool acp.SessionUpdateToolCall, callID string, ts int64) map[string]any {
 	name := mapToolKind(tool.Kind)
-	input := normalizeToolInput(tool.RawInput, tool.Locations)
-	output := extractToolOutput(tool.Content, tool.RawOutput)
+	input := normalizeToolInput(decodeRaw(tool.RawInput), tool.Locations)
+	output := extractToolOutput(tool.Content, decodeRaw(tool.RawOutput))
 	title := tool.Title
 	state := map[string]any{
 		"input":    input,
@@ -332,6 +333,13 @@ func normalizeToolInput(raw any, locations []acp.ToolCallLocation) map[string]an
 		}
 	}
 	return out
+}
+
+// decodeRaw decodes a free-form ACP value; an absent value is nil.
+func decodeRaw(raw json.RawMessage) any {
+	var v any
+	_ = json.Unmarshal(raw, &v)
+	return v
 }
 
 func decodeMaybeJSON(v any) any {

@@ -149,7 +149,7 @@ func initResolved(ctx context.Context, endpoint, version string) (ShutdownFunc, 
 	// Auto-collect Go runtime metrics (heap, goroutines, GC pauses).
 	// Best-effort: a runtime-instrumentation failure shouldn't tank
 	// the whole telemetry init.
-	if err := runtime.Start(runtime.WithMeterProvider(mp), runtime.WithMinimumReadMemStatsInterval(15*time.Second)); err != nil {
+	if err := runtime.Start(runtime.WithMeterProvider(mp), runtime.WithMinimumRefreshInterval(15*time.Second)); err != nil {
 		log.WithError(err).Warn("OTel runtime instrumentation failed to start")
 	}
 

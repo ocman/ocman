@@ -2,7 +2,6 @@ package codexprovider
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 
 	acp "github.com/coder/acp-go-sdk"
@@ -11,8 +10,8 @@ import (
 	"github.com/ocman/ocman/internal/providersupervisor"
 )
 
-func (a *acpExecution) question(ctx context.Context, req acpexec.ElicitationRequest) (acp.UnstableCreateElicitationResponse, error) {
-	cancelled := acp.UnstableCreateElicitationResponse{Cancel: &acp.UnstableCreateElicitationCancel{}}
+func (a *acpExecution) question(ctx context.Context, req acpexec.ElicitationRequest) (acp.CreateElicitationResponse, error) {
+	cancelled := acp.CreateElicitationResponse{Cancel: &acp.CreateElicitationCancel{}}
 	sessionID, active := a.interactionSession(ctx, string(req.SessionID))
 	if !active || req.Form == nil {
 		return cancelled, nil
@@ -27,7 +26,7 @@ func (a *acpExecution) question(ctx context.Context, req acpexec.ElicitationRequ
 		"questions": acpexec.ElicitationV1Questions(fields, req.Form.Message, false),
 		"tool":      map[string]any{"callID": req.ToolCallID},
 	}
-	responses := make(chan acp.UnstableCreateElicitationResponse, 1)
+	responses := make(chan acp.CreateElicitationResponse, 1)
 	pr := &providersupervisor.Prompt{
 		ID: id, SessionID: sessionID, Question: true, Props: props, Meta: fields, Resolved: make(chan struct{}),
 		Deliver: func(value any) error {
@@ -43,9 +42,8 @@ func (a *acpExecution) question(ctx context.Context, req acpexec.ElicitationRequ
 				if err != nil {
 					return err
 				}
-				raw, _ := json.Marshal(map[string]any{"action": "accept", "content": content})
-				var accepted acp.UnstableCreateElicitationResponse
-				if err := json.Unmarshal(raw, &accepted); err != nil {
+				accepted, err := acpexec.AcceptElicitation(content)
+				if err != nil {
 					return err
 				}
 				result = accepted

@@ -12,7 +12,7 @@ import (
 
 // PublishUsage records an optional ACP snapshot in the supervisor's ordered spool.
 func PublishUsage(id string, update *acp.SessionUsageUpdate, publish func(providerprotocol.Event, func()) error) error {
-	usage := sessionusage.ReportedUsage{Used: int64(update.Used), Size: int64(update.Size), ObservedAt: time.Now().UnixNano()}
+	usage := sessionusage.ReportedUsage{Used: update.Used, Size: update.Size, ObservedAt: time.Now().UnixNano()}
 	if update.Cost != nil {
 		cost := sessionusage.ReportedCost{Amount: update.Cost.Amount, Currency: strings.TrimSpace(update.Cost.Currency)}
 		if cost.Valid() {

@@ -75,9 +75,8 @@ func TestPermissionDecisionsFailClosed(t *testing.T) {
 			b, s := testInteractionTurn(t)
 			ctx, cancel := context.WithCancel(s.turn.ctx)
 			defer cancel()
-			kind := acp.ToolKindExecute
 			req := acp.RequestPermissionRequest{SessionId: fakeID, Options: tc.options, ToolCall: acp.ToolCallUpdate{
-				ToolCallId: "tool-1", Kind: &kind, RawInput: map[string]any{"command": 42, "ocmanPreflight": true},
+				ToolCallId: "tool-1", Kind: acp.PatchSet(acp.ToolKindExecute), RawInput: acp.PatchSet(json.RawMessage(`{"command":42,"ocmanPreflight":true}`)),
 			}}
 			answer := startCallback(t, func() (acp.RequestPermissionResponse, error) { return b.permission(ctx, s, req) })
 			id := waitPrompt(t, b, false)["id"].(string)
@@ -192,15 +191,14 @@ func replay(t *testing.T, b *backend) []providerprotocol.Event {
 
 func TestElicitationMapsOrderedAnswersAndDeclines(t *testing.T) {
 	b, s := testInteractionTurn(t)
-	req := acpexec.ElicitationRequest{SessionID: fakeID, ToolCallID: "form-tool", Form: &acp.UnstableCreateElicitationForm{
-		RequestedSchema: acp.UnstableElicitationSchema{Required: []string{"branch", "label", "target"}, Properties: map[string]any{
-			"target": map[string]any{"type": "string", "oneOf": []map[string]string{{"const": "dev", "title": "Development"}, {"const": "prod"}}},
-			"branch": map[string]any{"type": "string", "enum": []string{"main", "next"}},
-			"label":  map[string]any{"type": "string", "title": "Release label", "description": "Name this release"},
-			"notes":  map[string]any{"type": "string"},
-		}},
+	req := acpexec.ElicitationRequest{SessionID: fakeID, ToolCallID: "form-tool", Form: &acpexec.ElicitationForm{
+		RequestedSchema: json.RawMessage(`{"required":["branch","label","target"],"properties":{
+			"target":{"type":"string","oneOf":[{"const":"dev","title":"Development"},{"const":"prod"}]},
+			"branch":{"type":"string","enum":["main","next"]},
+			"label":{"type":"string","title":"Release label","description":"Name this release"},
+			"notes":{"type":"string"}}}`),
 	}}
-	answer := startCallback(t, func() (acp.UnstableCreateElicitationResponse, error) { return b.elicit(s.turn.ctx, s, req) })
+	answer := startCallback(t, func() (acp.CreateElicitationResponse, error) { return b.elicit(s.turn.ctx, s, req) })
 	id := waitPrompt(t, b, true)["id"].(string)
 	var pending []struct {
 		Questions []struct {
@@ -225,12 +223,12 @@ func TestElicitationMapsOrderedAnswersAndDeclines(t *testing.T) {
 	call(t, b, http.MethodPost, path+"/reply", `{"Answers":[["main"]]}`, 400, nil)
 	call(t, b, http.MethodPost, path+"/reply", `{"Answers":[["main","next"],["v1"],[],["Development"]]}`, 400, nil)
 	call(t, b, http.MethodPost, path+"/reply", `{"Answers":[["next"],["v1"],[],["Development"]]}`, 204, nil)
-	if got := answer(); got.Accept == nil || !maps.Equal(got.Accept.Content, map[string]any{"branch": "next", "label": "v1", "target": "dev"}) {
+	if got := answer(); got.Accept == nil || !maps.Equal(acceptedContent(t, got.Accept), map[string]any{"branch": "next", "label": "v1", "target": "dev"}) {
 		t.Fatalf("native form result = %+v", got.Accept)
 	}
 	assertPromptResolved(t, b, true, id, "question.replied", "")
 
-	answer = startCallback(t, func() (acp.UnstableCreateElicitationResponse, error) { return b.elicit(s.turn.ctx, s, req) })
+	answer = startCallback(t, func() (acp.CreateElicitationResponse, error) { return b.elicit(s.turn.ctx, s, req) })
 	id = waitPrompt(t, b, true)["id"].(string)
 	path = "/questions/" + id + "/reject"
 	call(t, b, http.MethodPost, path, `{`, 400, nil)
@@ -245,7 +243,7 @@ func TestElicitationCancelsUnsupportedSchemasAndForeignSessions(t *testing.T) {
 	b, s := testInteractionTurn(t)
 	for _, tc := range []struct {
 		name, id string
-		form     *acp.UnstableCreateElicitationForm
+		form     *acpexec.ElicitationForm
 	}{
 		{"no form", fakeID, nil},
 		{"no fields", fakeID, testForm(`{"properties":{}}`)},
@@ -273,10 +271,20 @@ func TestElicitationCancelsUnsupportedSchemasAndForeignSessions(t *testing.T) {
 	}
 }
 
-func testForm(schemaJSON string) *acp.UnstableCreateElicitationForm {
-	form := &acp.UnstableCreateElicitationForm{}
-	if err := json.NewDecoder(strings.NewReader(schemaJSON)).Decode(&form.RequestedSchema); err != nil {
-		panic(err)
+func testForm(schemaJSON string) *acpexec.ElicitationForm {
+	return &acpexec.ElicitationForm{RequestedSchema: json.RawMessage(schemaJSON)}
+}
+
+// acceptedContent returns the accepted form values as plain JSON values.
+func acceptedContent(t *testing.T, accept *acp.CreateElicitationAccept) map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(accept.Content)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return form
+	var content map[string]any
+	if err := json.Unmarshal(raw, &content); err != nil {
+		t.Fatal(err)
+	}
+	return content
 }

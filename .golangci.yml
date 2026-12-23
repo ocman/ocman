@@ -39,6 +39,11 @@ linters:
       - linters: [forbidigo]
         path: '^internal/tmuxmod/module\.go$'
         source: 'Runner\.ListClients'
+      # Relay inbox keys are X25519 on the wire and in stored state. Moving to
+      # age's post-quantum hybrid keys is a protocol change, not a rename.
+      - linters: [staticcheck]
+        path: '^internal/(relay|share|webhook)/'
+        text: 'SA1019: age\.\w*X25519\w* is deprecated'
       # Best-effort resource cleanup — deliberately unchecked so we
       # don't litter `_ =` on every defer / t.Cleanup.
       - linters: [errcheck]

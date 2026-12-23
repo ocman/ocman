@@ -11,15 +11,11 @@ import (
 )
 
 func TestParseAndResolveElicitationSchema(t *testing.T) {
-	var schema acp.UnstableElicitationSchema
-	raw := `{"type":"object","required":["env"],"properties":{
+	schema := json.RawMessage(`{"type":"object","required":["env"],"properties":{
 		"env":{"type":"string","title":"Environment","description":"Target env","oneOf":[{"const":"prod","title":"Production"},{"const":"dev"}]},
 		"confirm":{"type":"boolean","title":"Confirm"},
 		"note":{"type":"string","title":"Note"}
-	}}`
-	if err := json.Unmarshal([]byte(raw), &schema); err != nil {
-		t.Fatal(err)
-	}
+	}}`)
 
 	// Strict mode (Antigravity).
 	fields, err := ParseElicitationSchema(schema, ElicitationParseOptions{StrictConstraints: true, MaxFields: 20})
@@ -52,28 +48,26 @@ func TestParseAndResolveElicitationSchema(t *testing.T) {
 	}
 
 	// Strict rejects unknown constraints.
-	var constrained acp.UnstableElicitationSchema
-	_ = json.Unmarshal([]byte(`{"type":"object","properties":{"x":{"type":"string","minLength":3}}}`), &constrained)
-	if _, err := ParseElicitationSchema(constrained, ElicitationParseOptions{StrictConstraints: true, MaxFields: 20}); !errors.Is(err, platforms.ErrUnsupported) {
-		t.Fatalf("expected ErrUnsupported for unknown constraint, got %v", err)
+	for _, constraint := range []string{`"minLength":3`, `"x-future":true`} {
+		constrained := json.RawMessage(`{"type":"object","properties":{"x":{"type":"string",` + constraint + `}}}`)
+		if _, err := ParseElicitationSchema(constrained, ElicitationParseOptions{StrictConstraints: true, MaxFields: 20}); !errors.Is(err, platforms.ErrUnsupported) {
+			t.Fatalf("expected ErrUnsupported for %s, got %v", constraint, err)
+		}
 	}
 
 	// Codex mode rejects secret fields.
-	var secret acp.UnstableElicitationSchema
-	_ = json.Unmarshal([]byte(`{"type":"object","properties":{"tok":{"type":"string","_meta":{"codex":{"isSecret":true}}}}}`), &secret)
+	secret := json.RawMessage(`{"type":"object","properties":{"tok":{"type":"string","_meta":{"codex":{"isSecret":true}}}}}`)
 	if _, err := ParseElicitationSchema(secret, ElicitationParseOptions{RejectCodexSecret: true}); !errors.Is(err, platforms.ErrUnsupported) {
 		t.Fatalf("expected ErrUnsupported for secret field, got %v", err)
 	}
 }
 
 func TestPermissionPropertiesAndSelection(t *testing.T) {
-	execKind := acp.ToolKindExecute
-	editKind := acp.ToolKindEdit
 	req := acp.RequestPermissionRequest{
 		ToolCall: acp.ToolCallUpdate{
 			ToolCallId: "call-1",
-			Kind:       &execKind,
-			RawInput:   map[string]any{"command": "echo hi", "ocmanPreflight": true},
+			Kind:       acp.PatchSet(acp.ToolKindExecute),
+			RawInput:   acp.PatchSet(json.RawMessage(`{"command":"echo hi","ocmanPreflight":true}`)),
 		},
 		Options: []acp.PermissionOption{
 			{OptionId: "allow", Kind: acp.PermissionOptionKindAllowOnce},
@@ -95,8 +89,8 @@ func TestPermissionPropertiesAndSelection(t *testing.T) {
 	editReq := acp.RequestPermissionRequest{
 		ToolCall: acp.ToolCallUpdate{
 			ToolCallId: "call-2",
-			Kind:       &editKind,
-			Locations:  []acp.ToolCallLocation{{Path: "/repo/a.go"}},
+			Kind:       acp.PatchSet(acp.ToolKindEdit),
+			Locations:  acp.PatchSet([]acp.ToolCallLocation{{Path: "/repo/a.go"}}),
 		},
 	}
 	codexProps := PermissionProperties(editReq, PermissionPropsOptions{MergeRawInput: true, AllowEditLocations: true, FallbackToCallID: true})
@@ -122,12 +116,12 @@ func TestMergeToolCallUpdateAndTextChunk(t *testing.T) {
 	title := "Run tests"
 	status := acp.ToolCallStatusCompleted
 	tool := acp.SessionUpdateToolCall{ToolCallId: "tc1"}
-	MergeToolCallUpdate(&tool, &acp.SessionToolCallUpdate{Title: &title, Status: &status})
+	MergeToolCallUpdate(&tool, &acp.SessionToolCallUpdate{Title: acp.PatchSet(title), Status: acp.PatchSet(status)})
 	if tool.Title != title || tool.Status != status {
 		t.Fatalf("merged tool=%+v", tool)
 	}
 
-	mid := "m1"
+	mid := acp.MessageId("m1")
 	text, id, thought, ok := TextChunk(acp.SessionUpdate{
 		AgentThoughtChunk: &acp.SessionUpdateAgentThoughtChunk{
 			MessageId: &mid,
@@ -143,12 +137,11 @@ func TestMergeToolCallUpdateAndTextChunk(t *testing.T) {
 }
 
 func TestPermissionPropertiesCommandLine(t *testing.T) {
-	execKind := acp.ToolKindExecute
 	req := acp.RequestPermissionRequest{
 		ToolCall: acp.ToolCallUpdate{
 			ToolCallId: "call-cmd",
-			Kind:       &execKind,
-			RawInput:   map[string]any{"CommandLine": "go test ./...", "ocmanPreflight": true},
+			Kind:       acp.PatchSet(acp.ToolKindExecute),
+			RawInput:   acp.PatchSet(json.RawMessage(`{"CommandLine":"go test ./...","ocmanPreflight":true}`)),
 		},
 	}
 	props := PermissionProperties(req, PermissionPropsOptions{})

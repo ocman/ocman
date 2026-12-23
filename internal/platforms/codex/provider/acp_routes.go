@@ -2,7 +2,6 @@ package codexprovider
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -93,15 +92,7 @@ func (a *acpExecution) fork(ctx context.Context, id, messageID, caller string) (
 	a.b.mu.Lock()
 	dir := a.b.sessionLocked(id).dir
 	a.b.mu.Unlock()
-	var servers []acp.UnstableMcpServer
-	raw, err := json.Marshal(a.b.opts.MCP.Servers(caller))
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(raw, &servers); err != nil {
-		return nil, err
-	}
-	response, err := c.ForkSession(ctx, acp.UnstableForkSessionRequest{SessionId: acp.SessionId(id), Cwd: dir, McpServers: servers})
+	response, err := c.ForkSession(ctx, acp.UnstableForkSessionRequest{SessionId: acp.SessionId(id), Cwd: dir, McpServers: a.b.opts.MCP.Servers(caller)})
 	if err != nil {
 		return nil, err
 	}

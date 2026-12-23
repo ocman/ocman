@@ -17,7 +17,7 @@ import (
 type Handlers struct {
 	Update      func(context.Context, acp.SessionNotification) error
 	Permission  func(context.Context, acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error)
-	Elicitation func(context.Context, ElicitationRequest) (acp.UnstableCreateElicitationResponse, error)
+	Elicitation func(context.Context, ElicitationRequest) (acp.CreateElicitationResponse, error)
 	Subagent    func(context.Context, SubagentNotification) error
 	Notice      func(NoticeNotification)
 	Plan        func(context.Context, providerprotocol.SessionPlanEvent) error

@@ -12,16 +12,20 @@ import (
 
 func TestWireScopedElicitation(t *testing.T) {
 	var received ElicitationRequest
-	w := &wire{callbacks: callbacks{handlers: Handlers{Elicitation: func(_ context.Context, p ElicitationRequest) (acp.UnstableCreateElicitationResponse, error) {
+	w := &wire{callbacks: callbacks{handlers: Handlers{Elicitation: func(_ context.Context, p ElicitationRequest) (acp.CreateElicitationResponse, error) {
 		received = p
-		return acp.UnstableCreateElicitationResponse{Cancel: &acp.UnstableCreateElicitationCancel{}}, nil
+		return acp.CreateElicitationResponse{Cancel: &acp.CreateElicitationCancel{}}, nil
 	}}}}
-	raw := []byte(`{"mode":"form","sessionId":"session-b","toolCallId":"tool-b","message":"Question","requestedSchema":{"type":"object","properties":{}}}`)
+	raw := []byte(`{"mode":"form","sessionId":"session-b","toolCallId":"tool-b","message":"Question","requestedSchema":{"type":"object","properties":{"x":{"type":"string","x-future":true}}}}`)
 	if _, err := w.handle(t.Context(), acp.ClientMethodElicitationCreate, raw); err != nil {
 		t.Fatal(err)
 	}
 	if received.SessionID != "session-b" || received.ToolCallID != "tool-b" || received.Form.Message != "Question" {
 		t.Fatalf("scope lost: %+v", received)
+	}
+	// Members the SDK does not know must survive so strict parsing refuses them.
+	if _, err := ParseElicitationSchema(received.Form.RequestedSchema, ElicitationParseOptions{StrictConstraints: true}); !errors.Is(err, platforms.ErrUnsupported) {
+		t.Fatalf("unknown constraint was hidden: %v", err)
 	}
 	for _, raw := range []string{
 		`{broken`,

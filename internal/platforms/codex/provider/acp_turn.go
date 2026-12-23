@@ -253,8 +253,10 @@ func (a *acpExecution) configure(ctx context.Context, c *acpexec.Client, id stri
 }
 
 func (a *acpExecution) steer(ctx context.Context, c *acpexec.Client, id string, input []acp.ContentBlock) error {
-	meta, _ := c.Info().Meta["steering"].(map[string]any)
-	if meta["supported"] != true {
+	var steering struct {
+		Supported bool `json:"supported"`
+	}
+	if err := c.Info().Meta.Get("steering", &steering); err != nil || !steering.Supported {
 		return platforms.ErrBusy
 	}
 	raw, err := c.CallExtension(ctx, "_session/steering", map[string]any{

@@ -12,13 +12,19 @@ import (
 	acp "github.com/coder/acp-go-sdk"
 )
 
-// ElicitationRequest supplements the SDK's form type with the session/tool
-// routing fields used by current ACP agents. The SDK's generated form union
-// omits those fields; dropping them would misroute concurrent session questions.
+// ElicitationRequest is a form question scoped to a session.
 type ElicitationRequest struct {
 	SessionID  acp.SessionId
 	ToolCallID acp.ToolCallId
-	Form       *acp.UnstableCreateElicitationForm
+	Form       *ElicitationForm
+}
+
+// ElicitationForm keeps the requested schema as the agent sent it. The SDK's
+// typed schema drops members it does not know, which would hide unsupported
+// constraints from ParseElicitationSchema instead of refusing them.
+type ElicitationForm struct {
+	Message         string          `json:"message"`
+	RequestedSchema json.RawMessage `json:"requestedSchema"`
 }
 
 type wire struct {
@@ -84,18 +90,16 @@ func (w *wire) handle(ctx context.Context, method string, raw json.RawMessage) (
 		if w.callbacks.handlers.Elicitation == nil {
 			return nil, acp.NewMethodNotFound(method)
 		}
-		var p acp.UnstableCreateElicitationRequest
-		if err := decodeACP(raw, &p); err != nil {
-			return nil, err
-		}
-		var scope struct {
+		var p struct {
+			Mode       string         `json:"mode"`
 			SessionID  acp.SessionId  `json:"sessionId"`
 			ToolCallID acp.ToolCallId `json:"toolCallId"`
+			ElicitationForm
 		}
-		if err := json.Unmarshal(raw, &scope); err != nil || scope.SessionID == "" || p.Form == nil {
+		if err := json.Unmarshal(raw, &p); err != nil || p.Mode != "form" || p.SessionID == "" || len(p.RequestedSchema) == 0 {
 			return nil, acp.NewInvalidParams(map[string]any{"error": "session-scoped form required"})
 		}
-		result, err = w.callbacks.handlers.Elicitation(ctx, ElicitationRequest{SessionID: scope.SessionID, ToolCallID: scope.ToolCallID, Form: p.Form})
+		result, err = w.callbacks.handlers.Elicitation(ctx, ElicitationRequest{SessionID: p.SessionID, ToolCallID: p.ToolCallID, Form: &p.ElicitationForm})
 	default:
 		return nil, acp.NewMethodNotFound(method)
 	}

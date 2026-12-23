@@ -39,9 +39,9 @@ type acpExecution struct {
 	fresh        map[string]bool
 	generation   uint64
 	turns        map[string]*acpTurn
-	children     map[string]acpChild        // ACP ID to proven native identity
-	proofQueues  map[string]*rootProofQueue // per-root FIFO queues when a child's native proof is pending
-	childChanged chan struct{}              // wakes interactions queued behind native identity proof
+	children     map[string]acpChild           // ACP ID to proven native identity
+	proofQueues  map[string]*rootProofQueue    // per-root FIFO queues when a child's native proof is pending
+	childChanged chan struct{}                 // wakes interactions queued behind native identity proof
 	commands     map[string]advertisedCommands // latest commands by ACP root session
 	commandSeq   uint64
 	configured   map[string]sessionConfig // last-applied config per loaded session
@@ -151,9 +151,9 @@ func (a *acpExecution) conn(ctx context.Context) (*acpexec.Client, error) {
 			}
 			return a.permission(ctx, p)
 		},
-		Elicitation: func(ctx context.Context, p acpexec.ElicitationRequest) (acp.UnstableCreateElicitationResponse, error) {
+		Elicitation: func(ctx context.Context, p acpexec.ElicitationRequest) (acp.CreateElicitationResponse, error) {
 			if !current() {
-				return acp.UnstableCreateElicitationResponse{Cancel: &acp.UnstableCreateElicitationCancel{}}, nil
+				return acp.CreateElicitationResponse{Cancel: &acp.CreateElicitationCancel{}}, nil
 			}
 			return a.question(ctx, p)
 		},

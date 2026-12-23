@@ -31,16 +31,12 @@ type ElicitationParseOptions struct {
 	RejectCodexSecret bool
 }
 
-func ParseElicitationSchema(schema acp.UnstableElicitationSchema, opts ElicitationParseOptions) ([]ElicitationField, error) {
-	raw, err := json.Marshal(schema)
-	if err != nil {
-		return nil, err
-	}
+func ParseElicitationSchema(schema json.RawMessage, opts ElicitationParseOptions) ([]ElicitationField, error) {
 	var object struct {
 		Properties map[string]json.RawMessage `json:"properties"`
 		Required   []string                   `json:"required"`
 	}
-	if err := json.Unmarshal(raw, &object); err != nil {
+	if err := json.Unmarshal(schema, &object); err != nil {
 		return nil, err
 	}
 	if opts.MaxFields > 0 && (len(object.Properties) == 0 || len(object.Properties) > opts.MaxFields) {
@@ -184,6 +180,17 @@ func ResolveElicitationContent(fields []ElicitationField, answerFor func(int, El
 	return content, nil
 }
 
+// AcceptElicitation returns the accept response carrying content.
+func AcceptElicitation(content map[string]any) (acp.CreateElicitationResponse, error) {
+	raw, err := json.Marshal(map[string]any{"action": "accept", "content": content})
+	if err != nil {
+		return acp.CreateElicitationResponse{}, err
+	}
+	var accepted acp.CreateElicitationResponse
+	err = json.Unmarshal(raw, &accepted)
+	return accepted, err
+}
+
 type PermissionPropsOptions struct {
 	MergeRawInput, AllowEditLocations, FallbackToCallID bool
 }
@@ -200,24 +207,27 @@ func PermissionProperties(req acp.RequestPermissionRequest, opts PermissionProps
 	}
 	metadata["acpToolCall"], metadata["acpOptions"] = req.ToolCall, req.Options
 	kind, patterns := "acp_tool", []string{}
+	toolKind, _ := req.ToolCall.Kind.Value()
+	locations, _ := req.ToolCall.Locations.Value()
 	if opts.MergeRawInput {
 		if command := extractCommand(metadata); command != "" {
 			kind, patterns = "bash", []string{providerprotocol.ExactPattern(command)}
-		} else if opts.AllowEditLocations && req.ToolCall.Kind != nil && *req.ToolCall.Kind == acp.ToolKindEdit {
+		} else if opts.AllowEditLocations && toolKind == acp.ToolKindEdit {
 			kind = "edit"
-			for _, loc := range req.ToolCall.Locations {
+			for _, loc := range locations {
 				patterns = append(patterns, providerprotocol.ExactPattern(loc.Path))
 			}
 		}
-	} else if req.ToolCall.Kind != nil && *req.ToolCall.Kind == acp.ToolKindExecute {
-		if input, _ := req.ToolCall.RawInput.(map[string]any); input != nil {
+	} else if toolKind == acp.ToolKindExecute {
+		rawInput, _ := req.ToolCall.RawInput.Value()
+		if input, _ := decodeRaw(rawInput).(map[string]any); input != nil {
 			if command := extractCommand(input); command != "" {
 				kind, patterns, metadata["command"] = "bash", []string{providerprotocol.ExactPattern(command)}, command
 			}
 		}
-	} else if opts.AllowEditLocations && req.ToolCall.Kind != nil && *req.ToolCall.Kind == acp.ToolKindEdit {
+	} else if opts.AllowEditLocations && toolKind == acp.ToolKindEdit {
 		kind = "edit"
-		for _, loc := range req.ToolCall.Locations {
+		for _, loc := range locations {
 			if loc.Path != "" {
 				patterns = append(patterns, providerprotocol.ExactPattern(loc.Path))
 			}
@@ -263,9 +273,9 @@ func MergeToolCallUpdate(tool *acp.SessionUpdateToolCall, u *acp.SessionToolCall
 func TextChunk(u acp.SessionUpdate) (text string, messageID *string, thought, ok bool) {
 	switch {
 	case u.AgentMessageChunk != nil && u.AgentMessageChunk.Content.Text != nil:
-		return u.AgentMessageChunk.Content.Text.Text, u.AgentMessageChunk.MessageId, false, true
+		return u.AgentMessageChunk.Content.Text.Text, (*string)(u.AgentMessageChunk.MessageId), false, true
 	case u.AgentThoughtChunk != nil && u.AgentThoughtChunk.Content.Text != nil:
-		return u.AgentThoughtChunk.Content.Text.Text, u.AgentThoughtChunk.MessageId, true, true
+		return u.AgentThoughtChunk.Content.Text.Text, (*string)(u.AgentThoughtChunk.MessageId), true, true
 	default:
 		return "", nil, false, false
 	}

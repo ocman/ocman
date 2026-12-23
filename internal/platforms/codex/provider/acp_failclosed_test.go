@@ -27,7 +27,7 @@ func TestACPPermissionOptionsAndCancellation(t *testing.T) {
 			scopedTurn(h)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			req := acp.RequestPermissionRequest{SessionId: "thr", ToolCall: acp.ToolCallUpdate{ToolCallId: "opaque", Kind: &kind, Locations: []acp.ToolCallLocation{{Path: "/repo/x"}}},
+			req := acp.RequestPermissionRequest{SessionId: "thr", ToolCall: acp.ToolCallUpdate{ToolCallId: "opaque", Kind: acp.PatchSet(kind), Locations: acp.PatchSet([]acp.ToolCallLocation{{Path: "/repo/x"}})},
 				Options: []acp.PermissionOption{{OptionId: "reject", Kind: acp.PermissionOptionKindRejectOnce, Name: "Reject"}}}
 			result := make(chan acp.RequestPermissionResponse, 1)
 			go func() { response, _ := h.b.acp.permission(ctx, req); result <- response }()
@@ -77,18 +77,14 @@ func TestACPPermissionOptionsAndCancellation(t *testing.T) {
 
 func formRequest(t *testing.T, schema string) acpexec.ElicitationRequest {
 	t.Helper()
-	var value acp.UnstableElicitationSchema
-	if err := json.Unmarshal([]byte(schema), &value); err != nil {
-		t.Fatal(err)
-	}
-	return acpexec.ElicitationRequest{SessionID: "thr", ToolCallID: "question", Form: &acp.UnstableCreateElicitationForm{Mode: "form", Message: "Question", RequestedSchema: value}}
+	return acpexec.ElicitationRequest{SessionID: "thr", ToolCallID: "question", Form: &acpexec.ElicitationForm{Message: "Question", RequestedSchema: json.RawMessage(schema)}}
 }
 
 func TestACPQuestionValidationAndTypedAnswers(t *testing.T) {
 	h, _ := acpHarness(t)
 	scopedTurn(h)
 	req := formRequest(t, `{"type":"object","properties":{"a":{"type":"string","oneOf":[{"const":"one"}]},"b":{"type":"boolean"},"c":{"type":"string"},"d":{"type":"string"}}}`)
-	result := make(chan acp.UnstableCreateElicitationResponse, 1)
+	result := make(chan acp.CreateElicitationResponse, 1)
 	go func() { response, _ := h.b.acp.question(t.Context(), req); result <- response }()
 	asked := h.next("question.asked", nil)
 	id := asked["id"].(string)
@@ -209,7 +205,7 @@ func TestACPAdmissionAndConfigurationFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Info().Meta["steering"] = map[string]any{"supported": false}
+	c.Info().Meta["steering"] = json.RawMessage(`{"supported":false}`)
 	if err := h.b.acp.steer(t.Context(), c, "thr", []acp.ContentBlock{acp.TextBlock("hi")}); !errors.Is(err, platforms.ErrBusy) {
 		t.Fatal(err)
 	}

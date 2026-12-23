@@ -7,8 +7,8 @@ import (
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 )
 
-func (b *backend) elicit(ctx context.Context, s *session, req acpexec.ElicitationRequest) (acp.UnstableCreateElicitationResponse, error) {
-	cancelled := acp.UnstableCreateElicitationResponse{Cancel: &acp.UnstableCreateElicitationCancel{Action: "cancel"}}
+func (b *backend) elicit(ctx context.Context, s *session, req acpexec.ElicitationRequest) (acp.CreateElicitationResponse, error) {
+	cancelled := acp.CreateElicitationResponse{Cancel: &acp.CreateElicitationCancel{Action: "cancel"}}
 	if req.Form == nil {
 		return cancelled, nil
 	}
@@ -22,7 +22,7 @@ func (b *backend) elicit(ctx context.Context, s *session, req acpexec.Elicitatio
 	p := &interaction{kind: "question", props: map[string]any{"questions": questions, "tool": map[string]any{"callID": req.ToolCallID}}}
 	p.resolve = func(decision string, answers [][]string) (any, error) {
 		if decision == "reject" {
-			return acp.UnstableCreateElicitationResponse{Decline: &acp.UnstableCreateElicitationDecline{Action: "decline"}}, nil
+			return acp.CreateElicitationResponse{Decline: &acp.CreateElicitationDecline{Action: "decline"}}, nil
 		}
 		if len(answers) != len(fields) {
 			return nil, badRequest("invalid number of answers")
@@ -33,11 +33,11 @@ func (b *backend) elicit(ctx context.Context, s *session, req acpexec.Elicitatio
 		if err != nil {
 			return nil, badRequest(err.Error())
 		}
-		return acp.UnstableCreateElicitationResponse{Accept: &acp.UnstableCreateElicitationAccept{Action: "accept", Content: content}}, nil
+		return acpexec.AcceptElicitation(content)
 	}
 	response, err := b.ask(ctx, s, req.SessionID, p)
 	if response == nil {
 		return cancelled, err
 	}
-	return response.(acp.UnstableCreateElicitationResponse), err
+	return response.(acp.CreateElicitationResponse), err
 }

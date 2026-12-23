@@ -16,8 +16,8 @@ func TestSubagentNegotiationAndNotification(t *testing.T) {
 			notifications = append(notifications, p)
 			return nil
 		},
-		Elicitation: func(context.Context, ElicitationRequest) (acp.UnstableCreateElicitationResponse, error) {
-			return acp.UnstableCreateElicitationResponse{}, nil
+		Elicitation: func(context.Context, ElicitationRequest) (acp.CreateElicitationResponse, error) {
+			return acp.CreateElicitationResponse{}, nil
 		},
 	})
 	if _, err := c.Prompt(testContext(t), acp.PromptRequest{SessionId: "native-session", Prompt: []acp.ContentBlock{acp.TextBlock("subagent")}}); err != nil {
@@ -27,7 +27,7 @@ func TestSubagentNegotiationAndNotification(t *testing.T) {
 		t.Fatalf("lost subagent notification: %+v", notifications)
 	}
 	w := &wire{callbacks: callbacks{handlers: Handlers{Subagent: func(context.Context, SubagentNotification) error { return nil }}}}
-	if _, err := w.Initialize(t.Context(), acp.InitializeRequest{Meta: map[string]any{"invalid": make(chan struct{})}}); err == nil {
+	if _, err := w.Initialize(t.Context(), acp.InitializeRequest{Meta: acp.Meta{"invalid": json.RawMessage("{")}}); err == nil {
 		t.Fatal("accepted unencodable initialization metadata")
 	}
 }

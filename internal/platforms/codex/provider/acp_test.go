@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	acp "github.com/coder/acp-go-sdk"
 	"github.com/ocman/ocman/internal/platforms"
 	acpexec "github.com/ocman/ocman/internal/platforms/acp"
 	"github.com/ocman/ocman/internal/platforms/codex/acptest"
@@ -305,19 +304,12 @@ func TestACPQuestionSchemasFailClosed(t *testing.T) {
 		`{"type":"object","properties":{"x":{"type":"boolean"}}}`,
 		`{"type":"object","properties":{"x":{"type":"string","enum":["a","b"]}}}`,
 	} {
-		var schema acp.UnstableElicitationSchema
-		if err := json.Unmarshal([]byte(raw), &schema); err != nil {
-			t.Fatal(err)
-		}
-		fields, err := acpexec.ParseElicitationSchema(schema, acpexec.ElicitationParseOptions{RejectCodexSecret: true})
+		fields, err := acpexec.ParseElicitationSchema(json.RawMessage(raw), acpexec.ElicitationParseOptions{RejectCodexSecret: true})
 		if err != nil || len(fields) != 1 {
 			t.Fatalf("%+v %v", fields, err)
 		}
 	}
-	var secret acp.UnstableElicitationSchema
-	if err := json.Unmarshal([]byte(`{"type":"object","properties":{"password":{"type":"string","_meta":{"codex":{"isSecret":true}}}}}`), &secret); err != nil {
-		t.Fatal(err)
-	}
+	secret := json.RawMessage(`{"type":"object","properties":{"password":{"type":"string","_meta":{"codex":{"isSecret":true}}}}}`)
 	if _, err := acpexec.ParseElicitationSchema(secret, acpexec.ElicitationParseOptions{RejectCodexSecret: true}); !errors.Is(err, platforms.ErrUnsupported) {
 		t.Fatal(err)
 	}
