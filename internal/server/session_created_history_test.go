@@ -43,7 +43,7 @@ func TestCreatedSessionHistoryHintReachesOnlyItsOwner(t *testing.T) {
 	eventConnection(t, reg, "cnx_sibling", "local", "sibling")
 	id := eventCatalogueRow(t, s, "local", "source")
 	owner := &readRecorder{source: "source", ids: []string{id}, read: make(chan string, 64)}
-	sibling := &readRecorder{source: "sibling", ids: []string{id, "marker"}, read: make(chan string, 64)}
+	sibling := &readRecorder{source: "sibling", ids: []string{id, "marker", "remote-session"}, read: make(chan string, 64)}
 	s.historyIngest = conversationingest.NewModule(conversationingest.Deps{Store: statev2test.Open(t), OwnerID: "local",
 		PollInterval: time.Hour, Debounce: time.Millisecond, BackfillDutyPercent: 100,
 		Sources: []conversationingest.Source{{AdapterID: "cnx_work", Reader: owner}, {AdapterID: "cnx_sibling", Reader: sibling}}})
@@ -60,7 +60,7 @@ func TestCreatedSessionHistoryHintReachesOnlyItsOwner(t *testing.T) {
 		}
 	}
 	// Initial imports.
-	for _, r := range []*readRecorder{owner, sibling, sibling} {
+	for _, r := range []*readRecorder{owner, sibling, sibling, sibling} {
 		if _, err := next(r); err != nil {
 			t.Fatal(err)
 		}
@@ -69,6 +69,8 @@ func TestCreatedSessionHistoryHintReachesOnlyItsOwner(t *testing.T) {
 	if got, err := next(owner); err != nil || got != id {
 		t.Fatalf("owner read %q %v", got, err)
 	}
+	// A session created on a remote may have no catalogue row here.
+	s.broadcastSessionCreated(sessionsvc.CreatedSession{ID: "remote-session", Platform: "r-remote:cnx_work"})
 	// Two later passes flush any hint the sibling received before them.
 	for range 2 {
 		s.historyIngest.Observe("cnx_sibling", "marker")

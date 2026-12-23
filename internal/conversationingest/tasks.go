@@ -54,6 +54,9 @@ func (w *sourceWorker) runPrepared(ctx context.Context, p pass) error {
 			}
 			return nil
 		}
+		if w.feed != nil && sessionConfined(err) {
+			return err // drainFeed records it, comparing each session's cause
+		}
 		return w.recordTaskFailure(ctx, spec, err, w.last)
 	}
 	err := w.module.deps.Tasks.Do(ctx, spec, func(ctx context.Context, reporter *tasksvc.Reporter) error {

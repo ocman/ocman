@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 
@@ -90,15 +91,19 @@ func (s *Server) observeHistoryChange(event string, data []byte) {
 	var change struct {
 		Platform  string `json:"platform"`
 		SessionID string `json:"sessionID"`
+		Session   struct {
+			Platform string `json:"platform"`
+		} `json:"session"`
 	}
 	if json.Unmarshal(data, &change) != nil {
 		return
 	}
-	platform := change.Platform
+	// A creation event names its platform only in the session it carries.
+	platform := cmp.Or(change.Platform, change.Session.Platform)
 	if _, ok := s.registry.Get(platforms.ID(platform)); !ok {
-		// Workers are per connection. Events may name only the kind, or like a
-		// session's creation nothing; an unrouted hint reaches every source, and
-		// the ones that do not own the session fail to read it.
+		// Workers are per connection, and events may name only the kind. A hint
+		// left without a platform reaches every source, and those that do not
+		// own the session fail to read it.
 		platform = s.sessionRoute(platform, change.SessionID)
 	}
 	s.historyIngest.Observe(platform, change.SessionID)

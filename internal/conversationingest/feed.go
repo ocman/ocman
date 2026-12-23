@@ -243,6 +243,10 @@ func (w *sourceWorker) drainFeed(ctx context.Context) bool {
 			w.serveFeedRequests(ctx, pending, dirty)
 		}
 		err = w.catchUpFeed(ctx, dirty, pending)
+	} else if err == nil {
+		// Requested reads bypass session backoff, including when all that is
+		// queued belongs to sessions applyChanges skips.
+		w.serveFeedRequests(ctx, pending, dirty)
 	}
 	sourceOK := err == nil || sessionConfined(err)
 	if sourceOK {
@@ -379,14 +383,13 @@ func (w *sourceWorker) catchUpFeed(ctx context.Context, dirty map[string]bool, p
 	}
 	if sessionConfined(passErr) {
 		// Every other listed session was compared and read, so the failed ones
-		// retry alone. Failed reads withdrew their receipts: a plain hint suffices.
+		// retry alone. The feed does not replay what this read was to recover, so
+		// force a full read: a later event names only its own messages.
 		for _, entry := range p.reads {
 			if _, failed := w.failing[entry.ID]; !failed {
 				continue
 			}
-			if _, queued := dirty[entry.ID]; !queued {
-				dirty[entry.ID] = false
-			}
+			dirty[entry.ID] = true
 			w.backOffSession(entry.ID, retries[entry.ID])
 		}
 	}

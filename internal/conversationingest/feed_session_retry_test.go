@@ -300,3 +300,84 @@ func TestSourceFailureStillRequestsCatchUp(t *testing.T) {
 		t.Fatalf("source failure: catchUp=%v pending=%v", w.feedState.catchUp, w.feedState.pending)
 	}
 }
+
+// A requested read bypasses its session's backoff, even when that session's
+// own hint is the only queued work.
+func TestRequestedReadBypassesSessionBackoff(t *testing.T) {
+	f := newFlakyFeed("a")
+	w, _ := flakyWorker(t, f)
+	w.drainFeed(t.Context())
+	f.set("a", errors.New("transcript locked"))
+	w.module.Notify("feed", "a")
+	w.drainFeed(t.Context())
+	w.sessionRetries["a"] = retryBackoff{next: time.Now().Add(time.Hour), delay: time.Second}
+	f.set("a", nil)
+	ticket := w.module.nextReadTicket("feed", "a")
+	w.module.requestRead("feed", "a")
+	w.drainFeed(t.Context())
+	if got := w.module.readValidated[[2]string{"feed", "a"}]; got != ticket {
+		t.Fatalf("requested read waited for the backoff: validated %d, want %d", got, ticket)
+	}
+	if w.lastFailure != "" || len(w.sessionRetries) != 0 {
+		t.Fatalf("served session still failing: %q %v", w.lastFailure, w.sessionRetries)
+	}
+}
+
+// The feed does not replay downtime. After a failed catch-up read, an event
+// naming only a newer message must not acknowledge the messages missed before.
+func TestFailedCatchUpReadStaysFullAfterNamedEvent(t *testing.T) {
+	f := newFlakyFeed("a")
+	w, store := flakyWorker(t, f)
+	w.drainFeed(t.Context())
+	f.reply("a", "missed", 2) // no event: the feed was down
+	f.set("a", errors.New("transcript locked"))
+	w.feedState.catchUp = true
+	w.drainFeed(t.Context())
+	f.set("a", nil)
+	w.enqueue(f.reply("a", "named", 3))
+	expireSessionRetries(w)
+	w.drainFeed(t.Context())
+	page, err := store.ReadConversation(t.Context(), statev2.Key{InstanceID: w.instance.ID, SessionID: "a"}, 30, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, m := range page.Messages {
+		ids = append(ids, m.ID)
+	}
+	if len(ids) != 3 || ids[1] != "missed" || ids[2] != "named" {
+		t.Fatalf("messages after recovery = %v", ids)
+	}
+	if _, ready := w.module.ReadyInstances(); !ready {
+		t.Fatal("recovered source is not ready")
+	}
+}
+
+// Sessions that failed one by one and then together in a scheduled catch-up,
+// for the same reasons, are not a new failure.
+func TestScheduledCatchUpDoesNotRecordKnownFailures(t *testing.T) {
+	f := newFlakyFeed("a", "b")
+	w, _ := flakyWorker(t, f)
+	tasks := taskManager(t, w.module)
+	w.drainFeed(t.Context())
+	w.feedState.connected = true
+	for _, id := range []string{"a", "b"} {
+		f.set(id, errors.New(id+" locked"))
+		f.mu.Lock()
+		f.sequences[id] = 2
+		f.mu.Unlock()
+		w.enqueue(platforms.HistoryChange{SessionID: id, Seq: 2, Resync: true})
+		w.drainFeed(t.Context())
+	}
+	want := len(listTasks(t, tasks, tasksvc.Failed, ""))
+	scans := f.scans()
+	w.deferredRetry.next = time.Now().Add(-time.Second)
+	w.feedTick()
+	w.drainFeed(t.Context())
+	if f.scans() == scans {
+		t.Fatal("scheduled catch-up did not run")
+	}
+	if got := len(listTasks(t, tasks, tasksvc.Failed, "")); want == 0 || got != want {
+		t.Fatalf("failure receipts %d -> %d", want, got)
+	}
+}
