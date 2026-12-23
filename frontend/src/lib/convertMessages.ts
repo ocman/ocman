@@ -264,6 +264,44 @@ function buildPartsByMsg(parts: Part[]): Record<string, Part[]> {
   return partsByMsg;
 }
 
+function guardianReview(part: PartData): boolean {
+  return part.type === 'tool' && part.callID?.startsWith('guardian_assessment:') === true;
+}
+
+function timelinePartStart(part: Part): number {
+  const data = parsePart(part);
+  return data.state?.time?.start ?? data.time?.start ?? part.timeCreated ?? 0;
+}
+
+// Codex streams reviews separately from its stored tool calls. The merged
+// parts can have reviews at the end even when the reviewed action is earlier.
+function placeGuardianReviews(parts: Part[]): Part[] {
+  const before = new Map<number, Part[]>();
+  const moved = new Set<number>();
+  for (const [index, part] of parts.entries()) {
+    const data = parsePart(part);
+    if (!guardianReview(data)) continue;
+    const target = data.state?.input?.targetItemId;
+    let anchor = typeof target === 'string' && target
+      ? parts.findIndex((candidate) => {
+        const tool = parsePart(candidate);
+        return tool.type === 'tool' && tool.callID === target && !guardianReview(tool);
+      })
+      : -1;
+    const start = timelinePartStart(part);
+    if (anchor < 0 && start > 0) {
+      anchor = parts.findIndex((candidate) => !guardianReview(parsePart(candidate)) && timelinePartStart(candidate) > start);
+    }
+    if (anchor < 0) continue;
+    const reviews = before.get(anchor);
+    if (reviews) reviews.push(part);
+    else before.set(anchor, [part]);
+    moved.add(index);
+  }
+  if (moved.size === 0) return parts;
+  return parts.flatMap((part, index) => moved.has(index) ? [] : [...(before.get(index) ?? []), part]);
+}
+
 /**
  * Shallow element-wise equality for Part arrays. Returns true when both
  * arrays have the same length and every element is the same reference.
@@ -516,7 +554,7 @@ export function createConvertMessages(): ConvertMessagesFn {
     // on every call even when the underlying Part objects are stable.
     const modelChangedTo = modelChangedById[m.id] || '';
     const timelineAt = timelineById[m.id] || 0;
-    const msgPartsRaw = partsByMsg[m.id] || EMPTY_PARTS;
+    const msgPartsRaw = placeGuardianReviews(partsByMsg[m.id] || EMPTY_PARTS);
     const taskOutputs = msgPartsRaw.flatMap((part) => {
       const data = parsePart(part);
       const id = data.type === 'tool' && isTaskTool(data.tool) ? extractTaskId(data.state) : '';

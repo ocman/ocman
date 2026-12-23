@@ -52,7 +52,8 @@ export type QuestionTiming = { startedAt?: number; answeredAt?: number };
 // part's own timeCreated; `completedAt` is the next part's
 // timeCreated (or the message's time.completed for the last tool).
 function toolCompletedAt(ctx: ToolPartContext, partIdx: number): number {
-  const currentEnd = ctx.msgParts[partIdx]?.time?.end || 0;
+  const part = ctx.msgParts[partIdx];
+  const currentEnd = part?.state?.time?.end || part?.time?.end || 0;
   if (currentEnd) return currentEnd;
   // Walk forward to find the next tool part's timeCreated.
   for (let j = partIdx + 1; j < ctx.msgPartsRaw.length; j++) {
@@ -66,7 +67,8 @@ function toolCompletedAt(ctx: ToolPartContext, partIdx: number): number {
 }
 
 function toolTimeSuffix(ctx: ToolPartContext, partIdx: number): string {
-  const started = ctx.msgPartsRaw[partIdx]?.timeCreated || ctx.msgParts[partIdx]?.time?.start || 0;
+  const part = ctx.msgParts[partIdx];
+  const started = part?.state?.time?.start || ctx.msgPartsRaw[partIdx]?.timeCreated || part?.time?.start || 0;
   if (!started) return '';
   const ended = toolCompletedAt(ctx, partIdx);
   return `\n@time:${started},${ended || 0}`;

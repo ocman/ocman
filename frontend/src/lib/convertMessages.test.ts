@@ -68,6 +68,33 @@ it('keeps assistant tool calls and their images between the surrounding text', (
   ]);
 });
 
+it('places Guardian reviews in the turn after a history refresh appends them', () => {
+  const message = makeMessage('reviewed', { role: 'assistant', finish: 'stop' });
+  const shell = (id: string, start: number) => makePart(message.id, {
+    type: 'tool', tool: 'bash', callID: id, state: { status: 'completed', time: { start } },
+  }, id);
+  const review = (id: string, start?: number, targetItemId?: string) => makePart(message.id, {
+    type: 'tool', tool: 'Guardian Review', callID: `guardian_assessment:${id}`,
+    state: { status: 'completed', input: { targetItemId }, time: { start, end: start === undefined ? undefined : start + 40 } },
+  }, id);
+  const parts = [
+    shell('first-command', 100),
+    shell('reviewed-command', 300),
+    makePart(message.id, { type: 'text', text: 'Done.', time: { start: 500 } }, 'answer'),
+    review('linked', 350, 'reviewed-command'),
+    review('timed', 400, 'missing-command'),
+    review('undated'),
+  ];
+  expect(asContentArray(convertMessages([message], parts)[0].content)).toMatchObject([
+    { toolCallId: 'first-command' },
+    { toolCallId: 'guardian_assessment:linked', argsText: expect.stringContaining('@time:350,390') },
+    { toolCallId: 'reviewed-command' },
+    { toolCallId: 'guardian_assessment:timed' },
+    { type: 'text', text: 'Done.' },
+    { toolCallId: 'guardian_assessment:undated' },
+  ]);
+});
+
 describe('message throughput metadata', () => {
   it('passes tool-adjusted throughput through message metadata', () => {
     const message = makeMessage('tps', {
