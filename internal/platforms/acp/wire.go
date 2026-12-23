@@ -96,7 +96,7 @@ func (w *wire) handle(ctx context.Context, method string, raw json.RawMessage) (
 			ToolCallID acp.ToolCallId `json:"toolCallId"`
 			ElicitationForm
 		}
-		if err := json.Unmarshal(raw, &p); err != nil || p.Mode != "form" || p.SessionID == "" || len(p.RequestedSchema) == 0 {
+		if err := json.Unmarshal(raw, &p); err != nil || p.Mode != "form" || p.SessionID == "" || !bytes.HasPrefix(p.RequestedSchema, []byte("{")) {
 			return nil, acp.NewInvalidParams(map[string]any{"error": "session-scoped form required"})
 		}
 		result, err = w.callbacks.handlers.Elicitation(ctx, ElicitationRequest{SessionID: p.SessionID, ToolCallID: p.ToolCallID, Form: &p.ElicitationForm})

@@ -30,9 +30,13 @@ func TestWireScopedElicitation(t *testing.T) {
 	for _, raw := range []string{
 		`{broken`,
 		`{"mode":"form","message":"Q","requestedSchema":{"type":"object","properties":{}}}`,
+		`{"mode":"form","sessionId":"s","message":"Q"}`,
+		`{"mode":"form","sessionId":"s","message":"Q","requestedSchema":null}`,
+		`{"mode":"form","sessionId":"s","message":"Q","requestedSchema":[]}`,
 		`{"mode":"url","sessionId":"s","message":"Q","url":"https://example.com","elicitationId":"e"}`,
 	} {
-		if _, err := w.handle(t.Context(), acp.ClientMethodElicitationCreate, []byte(raw)); err == nil {
+		received = ElicitationRequest{}
+		if _, err := w.handle(t.Context(), acp.ClientMethodElicitationCreate, []byte(raw)); err == nil || received.Form != nil {
 			t.Fatalf("accepted unscoped/unsupported form: %s", raw)
 		}
 	}

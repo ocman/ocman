@@ -120,6 +120,20 @@ func TestMergeToolCallUpdateAndTextChunk(t *testing.T) {
 	if tool.Title != title || tool.Status != status {
 		t.Fatalf("merged tool=%+v", tool)
 	}
+	tool.Locations = []acp.ToolCallLocation{{Path: "/repo/a.go"}}
+	for _, tc := range []struct {
+		fields    string
+		locations int
+	}{{``, 1}, {`,"title":null,"status":null,"locations":null`, 1}, {`,"locations":[]`, 0}} {
+		var update acp.SessionToolCallUpdate
+		if err := json.Unmarshal([]byte(`{"sessionUpdate":"tool_call_update","toolCallId":"tc1"`+tc.fields+`}`), &update); err != nil {
+			t.Fatal(err)
+		}
+		MergeToolCallUpdate(&tool, &update)
+		if tool.Title != title || tool.Status != status || len(tool.Locations) != tc.locations {
+			t.Fatalf("update %q merged tool=%+v", tc.fields, tool)
+		}
+	}
 
 	mid := acp.MessageId("m1")
 	text, id, thought, ok := TextChunk(acp.SessionUpdate{
