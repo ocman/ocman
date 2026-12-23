@@ -49,8 +49,9 @@ Read `internal/sessionlifecycle` for prepare/start and first delivery, and
   `seedConversationDraft`: one transaction that refuses existing identities.
   It never starts or sends; the user submits from the composer.
 - `composerDraft` and `newConversationDrafts` keep synchronous snapshots hydrated
-  before render in `main.tsx`, which stops waiting after two seconds and lets
-  hydration finish in the background. BroadcastChannel triggers re-reads across tabs.
+  before render in `main.tsx`, which stops waiting after two seconds. Until
+  `lib/draftHydration` settles an empty snapshot means unknown: put draft editors
+  behind `DraftHydrationGate` and await `pendingDraftHydration()` in other writers. BroadcastChannel triggers re-reads across tabs.
   Text revisions only grow and reject stale autosaves. Attachment snapshots use
   Zustand so pending image reads survive reopening. Tests use fresh fake
   IndexedDB per case through `vitest.setup.ts`.

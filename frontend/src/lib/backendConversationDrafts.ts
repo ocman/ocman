@@ -6,6 +6,7 @@ import { forgetConversationDraft, getConversationDraft, rememberConversationDraf
 import { newSessionPath } from './newSessionPath';
 import { discardDraft, getDraft, saveDraft, subscribeDraftTexts } from './composerDraft';
 import { publishDraftChange, transact } from './draftDb';
+import { pendingDraftHydration } from './draftHydration';
 import { remoteLog } from './remoteLog';
 import type { StartSteps } from '../pages/session-detail/LaunchSetup';
 
@@ -39,7 +40,9 @@ const syncDeferred = new Set<string>();
 export function refreshBackendDrafts(): Promise<void> {
   if (reading) return reading;
   const started = useBackendConversationDrafts.getState().drafts;
-  return reading = fetchJSON<BackendConversationDraft[]>('/api/session-drafts').then((drafts) => {
+  const load = () => fetchJSON<BackendConversationDraft[]>('/api/session-drafts');
+  // Importing server drafts before the local ones are known would overwrite them.
+  return reading = (pendingDraftHydration()?.then(load) ?? load()).then((drafts) => {
     syncing = true;
     try {
       const previous = useBackendConversationDrafts.getState().drafts;

@@ -4,6 +4,7 @@ import type { MessageBookmark } from './messageBookmarks';
 import type { SessionIdentity } from './sessionIdentity';
 import { lookupSessionIdentity } from './sessionIdentity';
 import { transact } from './draftDb';
+import { pendingDraftHydration } from './draftHydration';
 import type { DraftStart } from './draftStartClaims';
 import { SESSION_IDENTITY_RECEIPT_PREFIX } from './sessionIdentityReceipts';
 
@@ -83,6 +84,7 @@ async function migrate(identity: SessionIdentity, receipt: string) {
   }
   // Reuse the existing atomic text relocation. Never discard a different text
   // already stored under the canonical ID, or replay a first-delivery receipt.
+  await pendingDraftHydration();
   if (getDraft(from) && !getDraft(to) && !await migrateDraft(from, to)) {
     throw new Error('The existing composer text could not be migrated');
   }

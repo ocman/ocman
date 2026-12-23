@@ -17,6 +17,7 @@ import { registerServiceWorker } from './lib/registerServiceWorker'
 import { installDesktopShell } from './lib/desktopShell'
 import { installExternalLinks, isIOS } from './lib/externalLinks'
 import { installPreloadRecovery } from './lib/preloadRecovery'
+import { trackDraftHydration } from './lib/draftHydration'
 import { settleWithin } from './lib/settleWithin'
 
 const DRAFT_HYDRATION_TIMEOUT_MS = 2_000
@@ -58,9 +59,9 @@ warmDirectSessionRoute(window.location.pathname)
 // edit typed before that would otherwise overwrite stored text. A failed or
 // blocked database still starts the app; drafts then live in memory only and
 // session starts fail closed. WebKit can also leave the transaction pending for
-// minutes after an app switch (bug 315804), so stop waiting: hydration carries
-// on in the background and applies the stored drafts when it completes.
-const hydration = hydrateDrafts().catch((error) => remoteLog.warn('Could not load saved drafts', error))
+// minutes after an app switch (bug 315804), so show the app without them:
+// DraftHydrationGate keeps draft editors closed until hydration settles.
+const hydration = trackDraftHydration(hydrateDrafts().catch((error) => remoteLog.warn('Could not load saved drafts', error)))
 void settleWithin(hydration, DRAFT_HYDRATION_TIMEOUT_MS).then((settled) => {
   if (!settled) remoteLog.warn('Starting before saved drafts loaded')
   createRoot(document.getElementById('root')!).render(

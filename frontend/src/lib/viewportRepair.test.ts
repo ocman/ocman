@@ -45,6 +45,14 @@ it('resets a visual viewport left offset when the keyboard closes', () => {
   expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
 });
 
+it('resets an offset that predates installation', () => {
+  uninstall();
+  vi.stubGlobal('scrollY', 180);
+  uninstall = installViewportRepair(ipad);
+  vi.advanceTimersByTime(VIEWPORT_SETTLE_MS);
+  expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
+});
+
 it('leaves an aligned page alone', () => {
   resume();
   expect(scrollTo).not.toHaveBeenCalled();

@@ -35,6 +35,8 @@ export function installViewportRepair(nav?: Parameters<typeof isIOS>[0]): () => 
   document.addEventListener('focusout', schedule);
   window.addEventListener('pageshow', schedule);
   viewport.addEventListener('resize', schedule);
+  // This module loads late: the page may already be offset.
+  schedule();
   return () => {
     clearTimeout(timer);
     document.removeEventListener('visibilitychange', schedule);

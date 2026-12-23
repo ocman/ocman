@@ -37,6 +37,7 @@ import { durableStartRequest, resolveStartPlatform, resolveTarget, type Ready, t
 import { useDurableConversation } from './useDurableConversation';
 import { archiveBackendDraft, discardBackendDraft, isBackendDraft, shouldArchiveBackendDraft, useBackendConversationDrafts } from '../../lib/backendConversationDrafts';
 import { DurableDraftRecovery } from './DurableDraftRecovery';
+import { DraftHydrationGate } from '../../components/DraftHydrationGate';
 import { DraftSaveError } from './DraftSaveError';
 import { DraftPermissionMode } from '../../components/PermissionModeLock';
 import { PERMISSION_MODES } from '../../lib/permissionModes';
@@ -55,11 +56,11 @@ export function NewConversation({ params, showActions = true, composerRef, navig
   const recovered = useBackendConversationDrafts((state) => state.recovered[params.draftId ?? ''] ?? 0);
   return <>
     {showActions && params.directory && <SessionActionBar key={JSON.stringify([params.directory, params.remoteId])} directory={params.directory} remoteId={params.remoteId || 'local'} />}
-    {isBackendDraft(params.draftId)
+    <DraftHydrationGate>{isBackendDraft(params.draftId)
       ? <DurableDraftRecovery key={params.draftId} params={params}><PreparedConversation key={recovered} params={params} composerRef={composerRef} navigate={navigate} navigateToSession={navigateToSession} /></DurableDraftRecovery>
       : <PreparedDraftLifecycle key={params.draftId || NEW_SESSION_ID} params={params} navigate={navigate} navigateToSession={navigateToSession}>
         <PreparedConversation key={params.draftId || NEW_SESSION_ID} params={params} composerRef={composerRef} navigate={navigate} navigateToSession={navigateToSession} />
-      </PreparedDraftLifecycle>}
+      </PreparedDraftLifecycle>}</DraftHydrationGate>
   </>;
 }
 

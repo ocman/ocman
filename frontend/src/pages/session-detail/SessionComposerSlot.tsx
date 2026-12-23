@@ -3,6 +3,7 @@ import { Composer } from '../../components/assistant/Composer';
 import { PermissionPrompt } from '../../components/session/PermissionPrompt';
 import { QuestionPrompt } from '../../components/session/QuestionPrompt';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
+import { DraftHydrationGate } from '../../components/DraftHydrationGate';
 import { FirstSubmissionNotice } from './FirstSubmissionNotice';
 import { LaunchProgressCard } from '../../components/LaunchProgressCard';
 import { useSessionFirstSubmission } from './firstSubmission';
@@ -67,12 +68,12 @@ export function SessionComposerSlot({
       {/* Keep the composer mounted so incoming prompts cannot destroy open dialogs. */}
       <LaunchProgressCard directory={directory} remoteId={remoteId} />
       {props ? (
-        <>
+        <DraftHydrationGate>
           <FirstSubmissionNotice sessionId={sessionId} />
           {/* Platform-keyed page boundaries still remount this; SessionModelComposer hands a failed switching send's retry to the next mount. */}
           {switchable ? <SessionModelComposer key={sessionId} sessionId={sessionId} platform={platformId}
             directory={directory} owner={remoteId || 'local'} composer={props} onAdoptPlatform={onAdoptPlatform} /> : <Composer {...props} />}
-        </>
+        </DraftHydrationGate>
       ) : null}
     </ErrorBoundary>
   );
