@@ -10,7 +10,12 @@ export function loadSessionDetail() {
   });
 }
 
+/** Best effort: the route retries the load and reports errors when it opens. */
+export function preloadSessionDetail() {
+  loadSessionDetail().catch(() => {});
+}
+
 /** Load code only; AuthGate still owns all authenticated route work. */
 export function warmDirectSessionRoute(pathname: string) {
-  if (matchPath('/session/:id', pathname)) void loadSessionDetail().catch(() => { /* the route reports load errors */ });
+  if (matchPath('/session/:id', pathname)) preloadSessionDetail();
 }

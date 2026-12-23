@@ -7,7 +7,7 @@ import { isTerminalStatus } from '../lib/sessionStatus';
 import { useIsPhone } from '../lib/useIsPhone';
 import { useHoverPrefetch } from '../pages/session-detail/sessionPrefetch';
 import { useSessionSwipe } from '../lib/useSessionSwipe';
-import { loadSessionDetail } from '../pages/loadSessionDetail';
+import { preloadSessionDetail } from '../pages/loadSessionDetail';
 import { StatusBadge } from './StatusBadge';
 import { PhoneSessionMeta } from './PhoneSessionMeta';
 import { ShortPath } from './SessionTableDetails';
@@ -35,7 +35,7 @@ export function SessionTableRow({ session, depth, showProject, archiving, onArch
   const title = cleanTitle(session.title) || 'Untitled';
   const prefetch = useHoverPrefetch(session.id, session.platform);
   const warmSession = () => {
-    void loadSessionDetail();
+    preloadSessionDetail();
     prefetch.onPointerEnter();
   };
   const swipe = useSessionSwipe({ disabled: archiving || snoozeOpen || snoozing,
@@ -45,7 +45,7 @@ export function SessionTableRow({ session, depth, showProject, archiving, onArch
     className={`session-swipe-row ${session.liveConnection ? '' : 'no-port'}${depth > 0 ? ' session-row-child' : ''}`}
     onPointerEnter={warmSession}
     onPointerLeave={prefetch.onPointerLeave}
-    onFocus={() => { void loadSessionDetail(); prefetch.onFocus(); }}
+    onFocus={() => { preloadSessionDetail(); prefetch.onFocus(); }}
     onBlur={prefetch.onBlur}
     onClick={() => navigate(`/session/${session.id}`)}>
     <td>
