@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/state"
 )
 
 const defaultAgentKey = "session.default_agent"
@@ -41,6 +43,38 @@ func knownAgentOptions(ctx context.Context, adapters []platforms.Platform, direc
 	return agents
 }
 
+// Reading a directory's agent catalog can make the runtime load that whole
+// location, including its MCP servers, and keep it loaded for an hour. Global
+// suggestions must not do that for every directory that ever held a session.
+const maxAgentCatalogDirectories = 10
+
+// agentCatalogDirectories picks the most recently used existing projects from
+// stored directories, which are ordered by recency. Worktrees count as their
+// project. Private plugin workspaces are not inputs to global suggestions, even
+// after the plugin removes its source.
+func agentCatalogDirectories(stored []string, pluginRoot string) []string {
+	directories := make([]string, 0, maxAgentCatalogDirectories)
+	for _, directory := range stored {
+		if len(directories) == maxAgentCatalogDirectories {
+			break
+		}
+		if pluginRoot != "" {
+			if rel, err := filepath.Rel(pluginRoot, directory); err == nil && filepath.IsLocal(rel) {
+				continue
+			}
+		}
+		project := state.ProjectRootForDirectory(directory)
+		if slices.Contains(directories, project) {
+			continue
+		}
+		if info, err := os.Stat(project); err != nil || !info.IsDir() {
+			continue
+		}
+		directories = append(directories, project)
+	}
+	return directories
+}
+
 func (s *Server) defaultAgent(ctx context.Context) (string, error) {
 	value, _, err := s.stateDB.GetSetting(ctx, defaultAgentKey)
 	if value == "" {
@@ -62,15 +96,7 @@ func (s *Server) defaultAgentSetting() httpx.SettingRoute[defaultAgentBody] {
 			if err != nil {
 				return nil, err
 			}
-			directories := s.storedDirectories(ctx)
-			// Stored sessions include private plugin workspaces, even after the
-			// plugin removes its source. They are not inputs to global suggestions.
-			if root := s.stateDB.PluginDataRoot(); root != "" {
-				directories = slices.DeleteFunc(directories, func(directory string) bool {
-					rel, err := filepath.Rel(root, directory)
-					return err == nil && filepath.IsLocal(rel)
-				})
-			}
+			directories := agentCatalogDirectories(s.storedDirectories(ctx), s.stateDB.PluginDataRoot())
 			var adapters []platforms.Platform
 			if s.registry != nil {
 				adapters = s.registry.Platforms()

@@ -2123,8 +2123,10 @@ flowchart LR
 - **New-conversation settings.** Settings → Sessions → Default agent starts at
   `build` and uses the shared searchable agent picker. Options come from agent-only
   reads of running local instances, scoped to their discovered directories and
-  known local session directories. This includes project-defined agents on v2's
-  single machine server without launching an instance. Hidden helpers and
+  the ten most recently used local projects that still exist. Worktrees count as
+  their project. This includes project-defined agents on v2's single machine
+  server without launching an instance. The limit matters because each read can
+  make that server load the directory and its MCP servers for an hour. Hidden helpers and
   subagent-only agents are excluded. With no reachable instance, `build`, `plan`,
   and the saved preference remain selectable; remote-only catalogs are not read.
   Catalog discovery uses up to eight concurrent waiters within a five-second overall

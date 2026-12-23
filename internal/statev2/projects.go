@@ -88,12 +88,14 @@ func (d *DB) ProjectDirectory(ctx context.Context, owner, project string) (strin
 	return directory, rows.Err()
 }
 
+// Directories lists the owner's session directories, most recently used first.
 func (d *DB) Directories(ctx context.Context, owner string) ([]string, error) {
 	if owner == "" {
 		return nil, fmt.Errorf("statev2: directory owner is required")
 	}
-	rows, err := d.reader().QueryContext(ctx, `SELECT DISTINCT s.directory FROM session s JOIN instance i ON i.id=s.instance_id
-		WHERE i.owner_id=? AND s.source_deleted=0 AND s.directory!='' ORDER BY s.directory`, owner)
+	rows, err := d.reader().QueryContext(ctx, `SELECT s.directory FROM session s JOIN instance i ON i.id=s.instance_id
+		WHERE i.owner_id=? AND s.source_deleted=0 AND s.directory!=''
+		GROUP BY s.directory ORDER BY max(s.updated_at) DESC,s.directory`, owner)
 	if err != nil {
 		return nil, err
 	}

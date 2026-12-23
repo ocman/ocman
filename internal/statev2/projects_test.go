@@ -45,6 +45,20 @@ func TestStoredProjectsScopeTotalsAndDirectoryEvidence(t *testing.T) {
 	}
 }
 
+func TestDirectoriesOrdersByMostRecentSession(t *testing.T) {
+	d := openTestDB(t)
+	register(t, d, "first")
+	for id, row := range map[string]struct {
+		dir     string
+		updated int64
+	}{"a": {"/a", 20}, "b-old": {"/b", 10}, "b-new": {"/b", 30}, "c": {"/c", 20}} {
+		commit(t, d, Batch{Session: Session{Key: Key{InstanceID: "first", SessionID: id}, Directory: row.dir, UpdatedAt: row.updated}})
+	}
+	if dirs, err := d.Directories(t.Context(), "owner"); err != nil || !reflect.DeepEqual(dirs, []string{"/b", "/a", "/c"}) {
+		t.Fatalf("%v %v", dirs, err)
+	}
+}
+
 func TestStoredProjectQueriesValidateScopeAndFailClosed(t *testing.T) {
 	d := openTestDB(t)
 	if version, err := d.ProjectVersion(t.Context(), "owner"); err != nil || version != 0 {

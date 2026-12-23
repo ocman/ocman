@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -40,10 +41,21 @@ func TestDefaultAgentOptionsIncludeStoredDirectories(t *testing.T) {
 		t.Fatal(err)
 	}
 	similarProject := filepath.Dir(data) + "-other/project"
-	want := []string{"/alpha", "/beta", similarProject}
-	slices.Sort(want)
-	for _, dir := range slices.Concat(want, []string{active, filepath.Join(workspace, "source-2449874274")}) {
-		if _, err := history.Commit(t.Context(), statev2.Batch{Session: statev2.Session{Key: statev2.Key{InstanceID: "options", SessionID: dir}, Directory: dir}}); err != nil {
+	root := t.TempDir()
+	recent, older := filepath.Join(root, "recent"), filepath.Join(root, "older")
+	for _, dir := range []string{similarProject, recent, older} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{recent, older, similarProject}
+	stored := slices.Concat([]string{
+		active, filepath.Join(workspace, "source-2449874274"),
+		filepath.Join(root, ".worktrees/recent/a"), filepath.Join(root, ".worktrees/recent/b"),
+		filepath.Join(root, "deleted"),
+	}, want)
+	for i, dir := range stored {
+		if _, err := history.Commit(t.Context(), statev2.Batch{Session: statev2.Session{Key: statev2.Key{InstanceID: "options", SessionID: dir}, Directory: dir, UpdatedAt: int64(len(stored) - i)}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -73,6 +85,26 @@ func TestDefaultAgentOptionsIncludeStoredDirectories(t *testing.T) {
 	serveSetting(srv.defaultAgentSetting()).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"agents":["build","plan"]`) {
 		t.Fatal(rec.Body)
+	}
+}
+
+func TestAgentCatalogDirectoriesAreBounded(t *testing.T) {
+	root := t.TempDir()
+	var stored, want []string
+	for i := range 3 * maxAgentCatalogDirectories {
+		project := fmt.Sprintf("project-%02d", i)
+		if err := os.Mkdir(filepath.Join(root, project), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for slug := range 5 {
+			stored = append(stored, filepath.Join(root, ".worktrees", project, fmt.Sprint(slug)))
+		}
+		if i < maxAgentCatalogDirectories {
+			want = append(want, filepath.Join(root, project))
+		}
+	}
+	if got := agentCatalogDirectories(stored, ""); !slices.Equal(got, want) {
+		t.Fatalf("agent lookup directories = %v, want the most recent projects %v", got, want)
 	}
 }
 
