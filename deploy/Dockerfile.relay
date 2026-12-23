@@ -3,9 +3,10 @@
 # Build context is the repo root:
 #   docker build -f deploy/Dockerfile.relay -t ocman-relay .
 
-FROM node:25-alpine AS frontend
+FROM node:26-alpine AS frontend
 WORKDIR /src/frontend
-RUN corepack enable && corepack prepare pnpm@10.11.1 --activate
+# Node 25 and newer images no longer ship Corepack.
+RUN npm install -g pnpm@10.11.1
 COPY frontend/package.json frontend/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY frontend/ ./

@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: ${{ steps.versions.outputs.node }}
       # Forgejo Actions can't fetch pnpm/action-setup from GitHub, and
-      # Node 25 no longer ships Corepack. Install pnpm directly to
+      # Node 25 and newer no longer ship Corepack. Install pnpm directly to
       # match the version pinned via packageManager.
       - name: Install pnpm
         run: npm install -g "pnpm@${{ steps.versions.outputs.pnpm }}"
