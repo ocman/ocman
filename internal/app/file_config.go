@@ -110,6 +110,7 @@ var startupEnvironment = map[string]string{
 	"gui":              "OCMAN_GUI",
 	"mcp-addr":         "OCMAN_MCP_ADDR",
 	"platforms":        "OCMAN_PLATFORMS",
+	"pprof-addr":       "OCMAN_PPROF_ADDR",
 	"public-base-url":  "OCMAN_PUBLIC_BASE_URL",
 	"relay-url":        "OCMAN_RELAY_URL",
 	"conversations-db": "OCMAN_CONVERSATIONS_DB",

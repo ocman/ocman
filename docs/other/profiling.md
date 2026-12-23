@@ -3,6 +3,63 @@ title: Profiling
 weight: 8
 ---
 
+## Capture Go profiles from a running backend
+
+macOS `sample` loses most Go call stacks. To see which ocman functions use CPU
+or memory, start ocman with a loopback profile listener. It is off by default:
+
+```sh
+ocman -pprof-addr 127.0.0.1:6060
+# or, for example with a dev target or a login item:
+OCMAN_PPROF_ADDR=127.0.0.1:6060 ocman
+```
+
+`startup.pprof-addr` in the [configuration file](../configuration/file.md) works
+too. The setting is read at startup, so enabling it needs a restart. The log then
+shows `Go profile listener started`. If the port is in use, ocman logs a warning
+and runs without profiling.
+
+For an idle CPU profile, close dashboards and let ingestion settle first. Then
+record at least a minute, because an idle process yields few samples:
+
+```sh
+curl -fsS -o idle-cpu.pprof 'http://127.0.0.1:6060/debug/pprof/profile?seconds=60'
+go tool pprof -top idle-cpu.pprof         # functions by their own CPU
+go tool pprof -top -cum idle-cpu.pprof    # functions including their callees
+go tool pprof -peek 'pread|Pread' idle-cpu.pprof  # callers of file reads
+go tool pprof -http=127.0.0.1:0 idle-cpu.pprof    # flame graph in a browser
+```
+
+The `Total samples` percentage in the header is the average use of one core.
+`go tool pprof` can also fetch a profile itself:
+
+```sh
+go tool pprof -top 'http://127.0.0.1:6060/debug/pprof/profile?seconds=60'
+```
+
+| Path under `/debug/pprof/` | Contents |
+|---|---|
+| `profile?seconds=N` | CPU, 30 seconds by default and 300 at most. One capture at a time. |
+| `heap` | Live memory as of the last garbage collection. |
+| `allocs` | All allocations since startup. |
+| `goroutine` | Goroutine stacks; add `?debug=2` for readable text. |
+
+To see what an idle process allocates, take two snapshots and compare them:
+
+```sh
+curl -fsS -o before.pprof http://127.0.0.1:6060/debug/pprof/allocs
+sleep 60
+curl -fsS -o after.pprof http://127.0.0.1:6060/debug/pprof/allocs
+go tool pprof -top -sample_index=alloc_space -base before.pprof after.pprof
+```
+
+The listener accepts only loopback addresses and is separate from the dashboard,
+MCP and remote-access listeners. It rejects requests made by web pages and
+unknown `Host` names. It has no password, so any user on the machine can read
+profiles, which reveal function names and build paths. Turn it off when you are
+done and do not put a proxy in front of it. The command line and environment are
+not served. Mutex and block profiling stay off because they slow every lock.
+
 ## Mobile conversation open
 
 Run the dedicated cold-open benchmark against the regular production build,
@@ -740,8 +797,8 @@ after and attribute all differences to this change.
 
 The remaining measured candidates are repeated sidebar/display-flag reads and
 ingestion bursts. Reproduce their costs independently before changing them.
-If OS stacks cannot separate them, add opt-in, loopback-only Go profiling for
-a future instrumented run. No profiling HTTP endpoint is introduced here.
+If OS stacks cannot separate them, use the opt-in, loopback-only
+[Go profile listener](#capture-go-profiles-from-a-running-backend).
 
 ## Earlier backend CPU investigation, November 2026
 
@@ -1254,15 +1311,11 @@ those calls.
   pushes real-time updates to any connected SessionDetail.
 - Effort: 1 h.
 
-### B7: add backend pprof endpoint (only if needed after B1-B6)
+### B7: add backend pprof endpoint
 
-If post-B1 measurements still show unexplained Go-side latency, add
-`net/http/pprof` behind a build flag or a dev-only env var so we can
-profile lock contention, GC, or syscalls.
-
-- File: `internal/server/server.go`.
-- Risk: zero (gated, off by default in production).
-- Effort: 15 min.
+Done. See
+[Capture Go profiles from a running backend](#capture-go-profiles-from-a-running-backend).
+Lock contention profiling is not included.
 
 ## Frontend cleanup (lower priority)
 

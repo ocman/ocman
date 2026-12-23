@@ -1545,6 +1545,10 @@ flowchart TD
   installed entry references that file through `{file:...}`; the Claude and
   Codex supervisors and `ocman hook` read it themselves, so the token never
   appears in argv, URLs or `opencode.json`.
+- **internal/profiling.** The opt-in `-pprof-addr` listener serves Go CPU and
+  memory profiles on loopback only. `internal/app` starts it once per process,
+  outside the server composition, so it has no route on the dashboard, MCP or
+  remote listeners. See [profiling](profiling.md#capture-go-profiles-from-a-running-backend).
 - **Inbox.** The `inbox` MCP tool is deliberately limited to `help`, `send`, and
   `recall`. Sends write the owning host's `state.db`; remote sends and recalls
   cross the owner-routed gRPC seam. The browser alone lists, reads, and

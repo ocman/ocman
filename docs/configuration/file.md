@@ -83,6 +83,7 @@ Environment overrides currently supported by the file loader are:
 | `OCMAN_GUI` | `gui` |
 | `OCMAN_MCP_ADDR` | `mcp-addr` |
 | `OCMAN_PLATFORMS` | `platforms` |
+| `OCMAN_PPROF_ADDR` | `pprof-addr` |
 | `OCMAN_PUBLIC_BASE_URL` | `public-base-url` |
 | `OCMAN_RELAY_URL` | `relay-url` |
 | `OCMAN_CONVERSATIONS_DB` | `conversations-db` |

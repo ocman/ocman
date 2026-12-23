@@ -39,6 +39,10 @@ tool inventory in instructions. Feature modules register through `Deps.Tools`.
   per-install bearer token from `internal/mcpauth` (sealed in state.db,
   published 0600 as `<state dir>/mcp-token`). Never accept the peer alone and
   never put the token in argv or a URL. Refuse non-loopback `-mcp-addr`.
+- The opt-in `-pprof-addr` listener (`internal/profiling`) is the only place Go
+  profiles are served. Keep it loopback-only and off by default. Do not import
+  `net/http/pprof`: it registers handlers, including the command line, on
+  `http.DefaultServeMux`.
 - `McpConfigPrompt` polls config once per load and offers installation through
   `internal/opencodeconfig`. Back up first and write atomically. Refuse JSONC or
   commented JSON that cannot round-trip losslessly. Respect XDG and explicit

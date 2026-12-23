@@ -27,6 +27,7 @@ import (
 	"github.com/ocman/ocman/internal/platforms/opencode/api"
 	opencodeplatform "github.com/ocman/ocman/internal/platforms/opencode/provider"
 	"github.com/ocman/ocman/internal/pricing"
+	"github.com/ocman/ocman/internal/profiling"
 	"github.com/ocman/ocman/internal/providerprotocol"
 	"github.com/ocman/ocman/internal/remote"
 	"github.com/ocman/ocman/internal/server"
@@ -85,6 +86,7 @@ func run() {
 	otelEndpoint := flag.String("otel", "", "OTLP/HTTP endpoint URL (e.g. http://localhost:4318). Empty disables telemetry. Falls back to OTEL_EXPORTER_OTLP_ENDPOINT.")
 	autoApprove := flag.Bool("auto-approve", false, "default new sessions to auto-approve mode (uses OpenCode's running instance as the LLM judge)")
 	mcpAddr := flag.String("mcp-addr", "127.0.0.1:8227", "loopback listen address for the MCP endpoint; local clients authenticate with the bearer token in <state dir>/mcp-token, and it must be a loopback address. Empty disables the dedicated listener (/mcp then only lives on -addr, behind auth).")
+	pprofAddr := flag.String("pprof-addr", "", "loopback listen address for Go CPU, heap, allocs and goroutine profiles (e.g. 127.0.0.1:6060; also OCMAN_PPROF_ADDR). Unauthenticated: any local user can read them. Empty disables it.")
 	publicBaseURL := flag.String("public-base-url", "", "externally reachable base URL for share links (e.g. https://ocman.example.com); falls back to "+publicBaseURLEnv+" env, then the request Host")
 	relayURL := flag.String("relay-url", "", "base URL of the share relay for cross-machine sharing (e.g. https://share.example.com); falls back to "+share.RelayURLEnv+" env, then the built-in default")
 	remoteListen := flag.String("remote-listen", "", "bind address for the remote-access gRPC server (e.g. 0.0.0.0:8230); empty disables it (multi-remote support)")
@@ -155,6 +157,14 @@ func run() {
 		log.WithFields(log.Fields{"url": resolvedRelayURL, "source": relaySource}).
 			Info("share relay configured")
 	}
+
+	// Started once per process, so it covers database startup and survives
+	// configuration reloads.
+	profiler, err := profiling.Start(*pprofAddr)
+	if err != nil {
+		fatal("%v", err)
+	}
+	defer profiler.Stop()
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
