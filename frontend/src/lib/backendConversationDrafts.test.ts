@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { applyBackendStartProgress, archiveBackendDraft, discardBackendDraft, fetchBackendDraft, loadBackendDraftConflict, recoverLinkedDraft, resolveBackendDraftConflict, persistBackendDraft, queueBackendDraft, refreshBackendDrafts, retireBackendDraft, subscribeBackendDraftSync, useBackendConversationDrafts } from './backendConversationDrafts';
-import { APIError, fetchJSON, postJSON } from './api.requests';
+import { APIError, BackendUnavailableError, fetchJSON, postJSON } from './api.requests';
 import { rememberConversationDraft, useNewConversationDrafts } from './newConversationDrafts';
 import { getDraft, getDraftVersion, saveDraft, type TextRecord } from './composerDraft';
 import { transact } from './draftDb';
@@ -256,8 +256,11 @@ it('does not discard local recovery until backend discard succeeds', async () =>
 });
 
 it('keeps uncertain queue failures out of automatic backend retries', async () => {
-  vi.mocked(postJSON).mockRejectedValueOnce(new Error('lost acknowledgement'));
-  await expect(queueBackendDraft(id, { message: 'next' })).rejects.toThrow('lost acknowledgement');
+  const cause = new BackendUnavailableError('lost acknowledgement');
+  vi.mocked(postJSON).mockRejectedValueOnce(cause);
+  const error = await queueBackendDraft(id, { message: 'next' }).catch((err: unknown) => err);
+  expect(error).toMatchObject({ message: 'lost acknowledgement', cause });
+  expect(error).not.toBeInstanceOf(BackendUnavailableError);
   expect(postJSON).toHaveBeenCalledTimes(1);
 });
 

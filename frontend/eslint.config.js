@@ -1,4 +1,5 @@
 import js from '@eslint/js'
+import { version as reactVersion } from 'react'
 import globals from 'globals'
 import react from 'eslint-plugin-react'
 import reactHooks from 'eslint-plugin-react-hooks'
@@ -130,7 +131,7 @@ export default defineConfig([
       react,
     },
     settings: {
-      react: { version: '19.3' },
+      react: { version: reactVersion },
     },
     rules: {
       'react/no-unstable-nested-components': 'warn',
