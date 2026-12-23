@@ -40,7 +40,7 @@
     "bootstrap-icons": "^1.13.2",
     "chart.js": "^4.6.3",
     "highlight.js": "^11.13.0",
-    "mermaid": "^11.17.2",
+    "mermaid": "^13.0.0",
     "react": "^19.3.1",
     "react-chartjs-2": "^5.3.1",
     "react-dom": "^19.3.1",
