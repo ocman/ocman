@@ -7,7 +7,11 @@ import { disablePush } from './pushNotifications';
 import { postJSON } from './api.requests';
 
 vi.mock('./api.requests', () => ({ fetchJSON: vi.fn(), postJSON: vi.fn() }));
-beforeEach(() => { vi.mocked(postJSON).mockResolvedValue({ active: true }); });
+beforeEach(() => {
+  vi.mocked(postJSON).mockResolvedValue({ active: true });
+  // A focused page suppresses notifications.
+  vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+});
 
 vi.mock('./useNotifyBaseline', () => ({
   notifyStateKey: () => 'prompt',
