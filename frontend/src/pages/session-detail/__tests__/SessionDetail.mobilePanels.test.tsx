@@ -217,7 +217,7 @@ describe('SessionDetail — phone overlay panels', () => {
       await userEvent.click(fullscreen);
       const dialog = screen.getByRole('dialog', { name: 'Session changes' });
       const tree = within((await within(dialog).findByTestId('changed-files-tree')).shadowRoot as unknown as HTMLElement);
-      const second = tree.getByRole('treeitem', { name: 'second.ts' });
+      const second = tree.getByRole('treeitem', { name: /^second\.ts(,|$)/ });
       await userEvent.click(second);
       expect(second).toHaveAttribute('aria-selected', 'true');
       act(() => { hidden = true; document.dispatchEvent(new Event('visibilitychange')); });

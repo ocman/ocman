@@ -30,29 +30,29 @@ describe('DiffFullscreenModal', () => {
     await user.click(screen.getByRole('button', { name: 'src/one.test.ts' }));
     expect(screen.getByText('diff for src/one.test.ts')).toBeVisible();
     const fileTree = await tree();
-    await waitFor(() => expect(fileTree.getByRole('treeitem', { name: 'one.test.ts' })).toHaveAttribute('aria-selected', 'true'));
+    await waitFor(() => expect(fileTree.getByRole('treeitem', { name: /^one\.test\.ts(,|$)/ })).toHaveAttribute('aria-selected', 'true'));
   });
 
   it('nests files under their directories with change counts', async () => {
     render(<DiffFullscreenModal title="Working tree" files={files} onClose={vi.fn()} />);
     const t = await tree();
-    expect(t.getByRole('treeitem', { name: 'src' })).toBeInTheDocument();
-    expect(t.getByRole('treeitem', { name: 'deep' })).toBeInTheDocument();
-    expect(t.getByRole('treeitem', { name: 'one.ts' })).toHaveTextContent('+3');
-    expect(t.getByRole('treeitem', { name: 'two.ts' })).toHaveTextContent('-5');
+    expect(t.getByRole('treeitem', { name: /^src(,|$)/ })).toBeInTheDocument();
+    expect(t.getByRole('treeitem', { name: /^deep(,|$)/ })).toBeInTheDocument();
+    expect(t.getByRole('treeitem', { name: /^one\.ts(,|$)/ })).toHaveTextContent('+3');
+    expect(t.getByRole('treeitem', { name: /^two\.ts(,|$)/ })).toHaveTextContent('-5');
   });
 
   it('does not treat an arrow in a filename as a rename', async () => {
     const arrowFile = [{ ...files[0], path: 'src/a → b.ts', label: 'src/a → b.ts' }];
     render(<DiffFullscreenModal title="Working tree" files={arrowFile} onClose={vi.fn()} />);
-    expect((await tree()).getByRole('treeitem', { name: 'a → b.ts' })).toBeInTheDocument();
+    expect((await tree()).getByRole('treeitem', { name: /^a → b\.ts(,|$)/ })).toBeInTheDocument();
   });
 
   it('follows a refreshed file list', async () => {
     const { rerender } = render(<DiffFullscreenModal title="Working tree" files={files} onClose={vi.fn()} />);
     rerender(<DiffFullscreenModal title="Working tree" files={[files[1]]} onClose={vi.fn()} />);
     const t = await tree();
-    await waitFor(() => expect(t.queryByRole('treeitem', { name: 'one.ts' })).not.toBeInTheDocument());
+    await waitFor(() => expect(t.queryByRole('treeitem', { name: /^one\.ts(,|$)/ })).not.toBeInTheDocument());
     expect(screen.getByText('diff-two')).toBeInTheDocument();
   });
 

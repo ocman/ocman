@@ -38,7 +38,7 @@ it('passes structured rename paths to the fullscreen browser', async () => {
 
   const dialog = screen.getByRole('dialog', { name: 'Working tree' });
   const tree = within((await within(dialog).findByTestId('changed-files-tree')).shadowRoot as unknown as HTMLElement);
-  expect(tree.getByRole('treeitem', { name: 'b.ts' })).toBeInTheDocument();
+  expect(tree.getByRole('treeitem', { name: /^b\.ts(,|$)/ })).toBeInTheDocument();
 });
 
 it('explains the branch, upstream counts, and working tree status on keyboard focus', async () => {
