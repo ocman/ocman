@@ -54,7 +54,9 @@ export type QuestionTiming = { startedAt?: number; answeredAt?: number };
 function toolCompletedAt(ctx: ToolPartContext, partIdx: number): number {
   const part = ctx.msgParts[partIdx];
   const review = part?.callID?.startsWith('guardian_assessment:') === true;
-  const currentEnd = (review ? part?.state?.time?.end : part?.time?.end) || 0;
+  const nestedStart = part?.state?.time?.start || 0;
+  const nestedEnd = part?.state?.time?.end || 0;
+  const currentEnd = (review || nestedEnd > nestedStart ? nestedEnd : part?.time?.end) || 0;
   if (currentEnd) return currentEnd;
   // Walk forward to find the next tool part's timeCreated.
   for (let j = partIdx + 1; j < ctx.msgPartsRaw.length; j++) {
