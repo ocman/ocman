@@ -60,8 +60,25 @@ func TestHandleDoctorMixedResults(t *testing.T) {
 			t.Errorf("failing check %s has no hint", c.ID)
 		}
 	}
-	if !got.Checks[0].Required {
-		t.Error("opencode-db must be required")
+	if got.Checks[0].Required {
+		t.Error("opencode-db must not block the dashboard")
+	}
+}
+
+func TestDoctorMissingOnlyOpenCodeDatabaseIsOptional(t *testing.T) {
+	srv, _ := newSessionsTestServer(t)
+	srv.WithStartupIssues(StartupIssue{ID: IssueOpenCodeDBMissing, Message: "OpenCode database not found at /isolated/opencode.db"})
+	srv.hostRouter = hostsvc.NewRouter(doctorHost{})
+	rr := httptest.NewRecorder()
+	srv.handleDoctor(rr, httptest.NewRequest(http.MethodGet, "/api/doctor", nil))
+	var got struct {
+		Checks []hostsvc.DoctorCheck `json:"checks"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Checks) == 0 || got.Checks[0].ID != "opencode-db" || got.Checks[0].OK || got.Checks[0].Required {
+		t.Fatalf("missing OpenCode must be reported without blocking: %+v", got.Checks)
 	}
 }
 

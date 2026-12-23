@@ -89,6 +89,15 @@ func openTestDB(t *testing.T) *DB {
 	return &DB{db: sqlDB}
 }
 
+func TestHasOpenCodeSchemaLegacy(t *testing.T) {
+	database := openTestDB(t)
+	defer database.Close()
+	ready, err := database.HasOpenCodeSchema(t.Context())
+	if err != nil || !ready {
+		t.Fatalf("legacy schema readiness = %v, %v", ready, err)
+	}
+}
+
 func insertSession(t *testing.T, db *DB, id, title, dir string, created, updated int64) {
 	t.Helper()
 	_, err := db.db.Exec(

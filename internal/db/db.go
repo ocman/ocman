@@ -198,6 +198,18 @@ func (d *DB) V2() bool {
 	return ok
 }
 
+// HasOpenCodeSchema reports whether the source has either supported physical
+// history schema. A SQLite file can open successfully before OpenCode has
+// created any tables; it must not be registered as a usable platform then.
+func (d *DB) HasOpenCodeSchema(ctx context.Context) (bool, error) {
+	var legacy, current int
+	err := d.db.QueryRowContext(ctx, `SELECT
+		count(*) FILTER (WHERE name IN ('session', 'message', 'part')),
+		count(*) FILTER (WHERE name IN ('session_v2', 'session_message'))
+		FROM main.sqlite_master WHERE type = 'table'`).Scan(&legacy, &current)
+	return legacy == 3 || current == 2, err
+}
+
 // OpenReadWrite opens the database in read-write mode. This is intended for
 // test setup where schema creation must happen before read-only access.
 func OpenReadWrite(path string) (*DB, error) {

@@ -22,8 +22,8 @@ func (s *Server) handleDoctor(w http.ResponseWriter, r *http.Request) {
 	if c, ok := s.openCodeVersionCheck(); ok {
 		checks = append(checks, c)
 	} else if db := s.openCodeDBCheck(); s.connections == nil && (s.openCodeEnabled() || db.Hint != "") {
-		// OpenCode's database is a prerequisite only when OpenCode was asked
-		// for: a Claude-only ocman must not be blocked on it (FR-1).
+		// Show the database issue when OpenCode was requested. It affects
+		// OpenCode operations, but does not prevent using the dashboard.
 		// Named connections own their databases; s.db is only the legacy handle.
 		checks = append(checks, db)
 	}
@@ -36,8 +36,7 @@ func (s *Server) handleDoctor(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) openCodeDBCheck() hostsvc.DoctorCheck {
-	// A registered platform lets the app run even when OpenCode was skipped.
-	c := hostsvc.DoctorCheck{ID: "opencode-db", Label: "OpenCode database", Required: s.openCodeEnabled() || len(s.registry.Platforms()) == 0}
+	c := hostsvc.DoctorCheck{ID: "opencode-db", Label: "OpenCode database"}
 	if issue, ok := s.startupIssue(IssueOpenCodeDBMissing); ok {
 		c.Detail, c.Hint = issue.Message, "Run OpenCode once so it creates its database, then restart ocman"
 		return c

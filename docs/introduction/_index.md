@@ -21,10 +21,10 @@ hides only the feature it unlocks.
 
 Required:
 
-- **OpenCode, Claude Code, Codex or Antigravity**. For OpenCode, install https://opencode.ai and
-  run it once to create its database. For Claude Code, install the `claude`
-  CLI and log in. OpenCode and Claude Code are enabled by default; a missing
-  OpenCode database does not prevent using Claude. For Codex, install the
+- **OpenCode, Claude Code, Codex or Antigravity** for their respective actions.
+  For OpenCode, install https://opencode.ai and run it once to create its
+  database. For Claude Code, install the `claude` CLI and log in. OpenCode and
+  Claude Code are enabled by default. For Codex, install the
   `codex` CLI, Node.js 22+ and `codex-acp`, sign in, and enable it in
   Settings → Platform connections. Settings shows the adapter install command, and setup
   checks these prerequisites only when Codex is enabled. See
@@ -37,6 +37,11 @@ Optional:
 | Tool | Unlocks | Hint |
 |------|---------|------|
 | tmux | launching managed OpenCode, Claude or Codex sessions, /wt worktree sessions and browser terminals | `brew install tmux` |
+| OpenCode database | OpenCode history import and live actions | Run OpenCode once to create its database, then restart ocman. |
+
+A missing or empty OpenCode database does not prevent using the dashboard,
+even when OpenCode is the only selected platform. OpenCode actions stay
+unavailable until its database has a usable schema and ocman is restarted.
 
 Apps launched from Finder get a minimal PATH. Ocman merges in your login
 shell's PATH at startup; when that fails (the shell exits with an error or

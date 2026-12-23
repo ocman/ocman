@@ -14,6 +14,7 @@ const PATH_CHECK = 'login-shell-path';
 // What each optional check unlocks. Keep in sync with the Requirements
 // section of docs/introduction/_index.md.
 const UNLOCKS: Record<string, string> = {
+  'opencode-db': 'OpenCode history import and live actions',
   tmux: 'launching managed sessions, /wt worktree sessions and browser terminals',
   'mcp-listener': 'the dedicated MCP endpoint',
 };

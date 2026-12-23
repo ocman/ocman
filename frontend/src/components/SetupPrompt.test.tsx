@@ -89,6 +89,17 @@ describe('SetupPrompt', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('keeps the dashboard available when only OpenCode lacks a database', async () => {
+    mocks.getDoctor.mockResolvedValue(report(check('opencode-db', {
+      ok: false, label: 'OpenCode database', detail: 'OpenCode database has no OpenCode schema', hint: 'Run OpenCode once',
+    })));
+    renderPrompt();
+    const chip = await screen.findByRole('button', { name: 'Optional setup: 1 check needs attention' });
+    expect(screen.queryByTestId('setup-panel')).toBeNull();
+    fireEvent.click(chip);
+    expect(screen.getByRole('dialog', { name: 'Optional setup' }).textContent).toContain('OpenCode history import and live actions');
+  });
+
   it('labels a single check in the singular', async () => {
     mocks.getDoctor.mockResolvedValue(report(check('mcp-listener', { ok: false, label: 'MCP listener' })));
     renderPrompt();

@@ -95,6 +95,9 @@ func TestOpenV2ViewsReadV2Schema(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
+	if ready, err := d.HasOpenCodeSchema(t.Context()); err != nil || !ready {
+		t.Fatalf("v2 schema readiness = %v, %v", ready, err)
+	}
 	if !d.V2() {
 		t.Fatal("V2() = false, want true")
 	}

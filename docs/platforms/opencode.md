@@ -11,6 +11,10 @@ Ocman enables OpenCode by default. You can browse saved conversations and search
 2. Run `opencode` once to create its database. Install tmux if you want ocman to launch its own server.
 3. Start ocman and create a session with OpenCode in the composer.
 
+If the database is absent or has no OpenCode schema, ocman still opens its
+dashboard and reports the problem in the Setup chip. OpenCode actions remain
+unavailable until you run OpenCode once and restart ocman.
+
 ## Which sessions can I control?
 
 Ocman uses OpenCode's registered background service when available on the default database. Otherwise, it starts a managed server. Sessions you start in ocman support live interaction.
