@@ -147,6 +147,43 @@ func TestSweepRechecksArchivesImmediatelyBeforeRemoval(t *testing.T) {
 	}
 }
 
+// A subagent whose own archive is cleared mid-sweep falls back to its parent's
+// older archive, which must start a grace period for its later activity.
+func TestStaleSnapshotDoesNotRecordActivity(t *testing.T) {
+	f := newFixture(t)
+	f.addCheckouts(1)
+	f.archive(t, "extra-0", f.now.Add(-retention-time.Hour))
+	for _, parent := range []string{"s1", "extra-0"} {
+		child, dir := parent+"-child", testPath
+		if parent != "s1" {
+			dir = "/projects/.worktrees/repo/" + parent
+		}
+		f.p.SessionList = append(f.p.SessionList, db.Session{ID: child, ParentID: parent, SourceChild: true, Directory: dir, TimeUpdated: 150, Status: db.StatusDone})
+		f.archive(t, child, f.now.Add(-retention-time.Hour))
+		execFixtureSQL(t, f, "UPDATE archived_session SET session_time_updated = 200 WHERE session_id = '"+child+"'")
+	}
+	listed := &relistingHost{cleanupHost: f.h, entries: f.h.entries}
+	router := hostsvc.NewRouter(listed)
+	f.m.d.Router = func() *hostsvc.Router { return router }
+	f.h.beforeRemove = func(ctx context.Context, req hostsvc.CleanupWorktreeRequest) error {
+		other := "s1-child"
+		if req.Path == testPath {
+			other = "extra-0-child"
+		}
+		return f.store.UnarchiveSession(ctx, "fake", other)
+	}
+	f.sweep(t, 1)
+}
+
+func TestRetainedCheckoutsStillRecordActivityWhenSeen(t *testing.T) {
+	f := newFixture(t)
+	f.p.SessionList[0].Status, f.p.SessionList[0].TimeUpdated = db.StatusWaiting, 150
+	f.sweep(t, 0)
+	f.now = f.now.Add(retention)
+	f.p.SessionList[0].Status = db.StatusDone
+	f.sweep(t, 1) // the grace period ran from the first sweep, not from this one
+}
+
 // relistingHost keeps reporting every checkout after a removal.
 type relistingHost struct {
 	*cleanupHost

@@ -126,7 +126,8 @@ func archiveFor(s session, parents map[parentKey]session, archives archiveIndex)
 
 // eligible requires every session in the checkout or a nested directory to
 // be archived and quiet. A single unarchived sibling retains the whole tree.
-func (m *Module) eligible(ctx context.Context, owner, path string, rows []session, archives archiveIndex) ([]hostsvc.WorktreeSessionCheck, error) {
+// Pass observe only with current archives under the maintenance lease.
+func (m *Module) eligible(ctx context.Context, owner, path string, rows []session, archives archiveIndex, activity activityFunc) ([]hostsvc.WorktreeSessionCheck, error) {
 	directoryAt, err := m.directoryActivity(ctx, owner, path)
 	if err != nil {
 		return nil, err
@@ -144,7 +145,7 @@ func (m *Module) eligible(ctx context.Context, owner, path string, rows []sessio
 		if !ok {
 			return nil, cleanupError("session_not_archived", fmt.Errorf("session %s is not archived", s.ID))
 		}
-		at, err := m.observe(ctx, s.key, activityStamp(s.Session), a.TimeUpdated)
+		at, err := activity(ctx, s.key, activityStamp(s.Session), a.TimeUpdated)
 		if err != nil {
 			return nil, err
 		}
@@ -213,11 +214,11 @@ func (m *Module) Sweep(ctx context.Context) (err error) {
 			return ctx.Err()
 		}
 		// Reject most checkouts without blocking archive and session mutations.
-		// The snapshot only rules checkouts out: clean repeats every check with
-		// current archive state under the maintenance lease.
+		// The snapshot only rules checkouts out and records nothing: clean
+		// repeats every check with current archives under the maintenance lease.
 		removed := false
-		_, err := m.eligible(ctx, target.owner, target.path, target.rows, archives)
-		if err == nil {
+		_, err := m.eligible(ctx, target.owner, target.path, target.rows, archives, m.observed)
+		if err == nil || errors.Is(err, errUnobserved) {
 			removed, err = m.clean(ctx, target.host, target.maintenance, target.owner, target.path, target.rows)
 		}
 		report.checkout(target.owner, target.path, removed, err)
@@ -311,7 +312,7 @@ func (m *Module) clean(ctx context.Context, host hostsvc.Host, maintenance hosts
 	if err != nil {
 		return false, err
 	}
-	checks, err := m.eligible(ctx, owner, path, rows, archives)
+	checks, err := m.eligible(ctx, owner, path, rows, archives, m.observe)
 	if err != nil {
 		return false, err
 	}

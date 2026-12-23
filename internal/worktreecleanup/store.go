@@ -3,6 +3,7 @@ package worktreecleanup
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/ocman/ocman/internal/hostsvc"
@@ -95,6 +96,22 @@ func (m *Module) observe(ctx context.Context, key state.Key, updated, archiveUpd
 	}
 	var at int64
 	err = m.d.Store.SQL().QueryRowContext(ctx, `SELECT activity_at FROM worktree_cleanup_activity WHERE platform = ? AND session_id = ?`, key.Platform, key.SessionID).Scan(&at)
+	return at, err
+}
+
+type activityFunc func(ctx context.Context, key state.Key, updated, archiveUpdated int64) (int64, error)
+
+var errUnobserved = errors.New("session activity has not been observed")
+
+// observed reads the activity that observe would return, without recording it.
+// It fails with errUnobserved when observe would first have to record a change.
+func (m *Module) observed(ctx context.Context, key state.Key, updated, _ int64) (int64, error) {
+	var at, seen int64
+	err := m.d.Store.ReadOnlySQL().QueryRowContext(ctx, `SELECT activity_at, observed_updated FROM worktree_cleanup_activity
+		WHERE platform = ? AND session_id = ?`, key.Platform, key.SessionID).Scan(&at, &seen)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && seen != updated {
+		return 0, errUnobserved
+	}
 	return at, err
 }
 

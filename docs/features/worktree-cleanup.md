@@ -126,8 +126,9 @@ that boundary for remote owners and fail closed on older versions.
 
 Each sweep reads the archive history once and groups sessions by checkout, so
 ineligible checkouts are rejected without holding the mutation fence. That
-snapshot never authorizes a removal. Every remaining checkout repeats all
-eligibility checks with current archive state under the fence.
+snapshot never authorizes a removal or records activity. Every remaining
+checkout, and any with activity not yet recorded, repeats all eligibility checks
+with current archive state under the fence.
 
 Directory admission writes one owner-scoped activity watermark instead of loading
 session inventories or accounting summaries. Nested managed paths renew the whole
