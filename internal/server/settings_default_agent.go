@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -12,6 +11,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/httpx"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state"
@@ -52,7 +52,7 @@ const maxAgentCatalogDirectories = 10
 // stored directories, which are ordered by recency. Worktrees count as their
 // project. Private plugin workspaces are not inputs to global suggestions, even
 // after the plugin removes its source.
-func agentCatalogDirectories(stored []string, pluginRoot string) []string {
+func agentCatalogDirectories(stored []string, pluginRoot string, exists func(string) bool) []string {
 	directories := make([]string, 0, maxAgentCatalogDirectories)
 	for _, directory := range stored {
 		if len(directories) == maxAgentCatalogDirectories {
@@ -64,10 +64,7 @@ func agentCatalogDirectories(stored []string, pluginRoot string) []string {
 			}
 		}
 		project := state.ProjectRootForDirectory(directory)
-		if slices.Contains(directories, project) {
-			continue
-		}
-		if info, err := os.Stat(project); err != nil || !info.IsDir() {
+		if slices.Contains(directories, project) || !exists(project) {
 			continue
 		}
 		directories = append(directories, project)
@@ -96,7 +93,11 @@ func (s *Server) defaultAgentSetting() httpx.SettingRoute[defaultAgentBody] {
 			if err != nil {
 				return nil, err
 			}
-			directories := agentCatalogDirectories(s.storedDirectories(ctx), s.stateDB.PluginDataRoot())
+			var directories []string
+			if host, ok := s.router().Local().(hostsvc.DirectoryChecker); ok {
+				directories = agentCatalogDirectories(s.storedDirectories(ctx), s.stateDB.PluginDataRoot(),
+					func(directory string) bool { return host.DirectoryExists(ctx, directory) })
+			}
 			var adapters []platforms.Platform
 			if s.registry != nil {
 				adapters = s.registry.Platforms()

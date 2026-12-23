@@ -89,21 +89,18 @@ func TestDefaultAgentOptionsIncludeStoredDirectories(t *testing.T) {
 }
 
 func TestAgentCatalogDirectoriesAreBounded(t *testing.T) {
-	root := t.TempDir()
 	var stored, want []string
 	for i := range 3 * maxAgentCatalogDirectories {
 		project := fmt.Sprintf("project-%02d", i)
-		if err := os.Mkdir(filepath.Join(root, project), 0o700); err != nil {
-			t.Fatal(err)
-		}
 		for slug := range 5 {
-			stored = append(stored, filepath.Join(root, ".worktrees", project, fmt.Sprint(slug)))
+			stored = append(stored, fmt.Sprintf("/src/.worktrees/%s/%d", project, slug))
 		}
-		if i < maxAgentCatalogDirectories {
-			want = append(want, filepath.Join(root, project))
+		if i > 0 && len(want) < maxAgentCatalogDirectories {
+			want = append(want, "/src/"+project)
 		}
 	}
-	if got := agentCatalogDirectories(stored, ""); !slices.Equal(got, want) {
+	exists := func(directory string) bool { return directory != "/src/project-00" }
+	if got := agentCatalogDirectories(stored, "", exists); !slices.Equal(got, want) {
 		t.Fatalf("agent lookup directories = %v, want the most recent projects %v", got, want)
 	}
 }
