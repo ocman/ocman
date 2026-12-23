@@ -79,6 +79,30 @@ func TestBusyPortDisablesProfiling(t *testing.T) {
 	}
 }
 
+func TestYieldsToApplicationPorts(t *testing.T) {
+	for _, tc := range []struct {
+		addr, other string
+		want        bool
+	}{
+		{"127.0.0.1:6060", "127.0.0.1:6060", true},
+		{"127.0.0.1:6060", "0.0.0.0:6060", true},
+		{"localhost:6060", ":6060", true},
+		{"127.0.0.1:80", "127.0.0.1:http", true},
+		{"127.0.0.1:6060", "127.0.0.1:8227", false},
+		{"127.0.0.1:0", "127.0.0.1:0", false},
+		{"127.0.0.1:6060", "", false},
+	} {
+		_, port, _ := net.SplitHostPort(tc.addr)
+		if got := samePort(port, tc.other); got != tc.want {
+			t.Errorf("samePort(%q, %q) = %v", tc.addr, tc.other, got)
+		}
+	}
+	if s, err := Start("127.0.0.1:6060", "", "127.0.0.1:8228", "0.0.0.0:6060"); s != nil || err != nil {
+		s.Stop()
+		t.Fatalf("reserved port: %v, %v", s, err)
+	}
+}
+
 func TestServesProfiles(t *testing.T) {
 	s := start(t)
 	for _, name := range []string{"heap", "allocs", "goroutine"} {

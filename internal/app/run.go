@@ -160,7 +160,7 @@ func run() {
 
 	// Started once per process, so it covers database startup and survives
 	// configuration reloads.
-	profiler, err := profiling.Start(*pprofAddr)
+	profiler, err := profiling.Start(*pprofAddr, httpListenAddr, *mcpAddr, *remoteListen)
 	if err != nil {
 		fatal("%v", err)
 	}

@@ -16,8 +16,9 @@ OCMAN_PPROF_ADDR=127.0.0.1:6060 ocman
 
 `startup.pprof-addr` in the [configuration file](../configuration/file.md) works
 too. The setting is read at startup, so enabling it needs a restart. The log then
-shows `Go profile listener started`. If the port is in use, ocman logs a warning
-and runs without profiling.
+shows `Go profile listener started`. If the port is in use, or
+is the one configured for the dashboard, MCP or remote access, ocman logs a
+warning and runs without profiling.
 
 For an idle CPU profile, close dashboards and let ingestion settle first. Then
 record at least a minute, because an idle process yields few samples:

@@ -783,6 +783,7 @@ flowchart TD
     Skills[internal/mcpskills<br/>bundled MCP skills] --> Main
     App --> Server
     App --> Registry
+    App -.->|opt-in -pprof-addr| Profiling[internal/profiling<br/>loopback-only Go profile listener]
     Server[internal/server<br/>HTTP, SSE, handlers] --> Registry[platforms.Registry<br/>session seam]
     Server --> Router[hostsvc.Router<br/>host/dir + runtime seam]
     Server --> AutoApprove[internal/autoapprove<br/>session rules, safe-command cache + Judge seam]

@@ -34,17 +34,24 @@ type Server struct {
 
 // Start serves profiles on addr, or returns nil when addr is empty. An address
 // that is not loopback is an error, so callers can refuse to start. A failed
-// bind only logs: a busy diagnostic port must not keep ocman down.
-func Start(addr string) (*Server, error) {
+// bind only logs: a busy diagnostic port must not keep ocman down. For the same
+// reason it yields to reserved, the addresses ocman's own listeners bind later.
+func Start(addr string, reserved ...string) (*Server, error) {
 	if addr == "" {
 		return nil, nil
 	}
-	host, _, err := net.SplitHostPort(addr)
+	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, fmt.Errorf("invalid -pprof-addr %q: %w", addr, err)
 	}
 	if !isLoopbackHost(host) {
 		return nil, fmt.Errorf("refusing -pprof-addr %q: Go profiles may only be served on a loopback address such as 127.0.0.1:6060", addr)
+	}
+	for _, other := range reserved {
+		if samePort(port, other) {
+			log.WithFields(log.Fields{"addr": addr, "conflict": other}).Warn("profiling: -pprof-addr uses the port of another ocman listener, Go profiling disabled")
+			return nil, nil
+		}
 	}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -173,6 +180,18 @@ func serveSnapshot(w http.ResponseWriter, r *http.Request, name string) {
 	if err := pprof.Lookup(name).WriteTo(w, debug); err != nil {
 		log.WithError(err).WithField("profile", name).Debug("profiling: writing profile")
 	}
+}
+
+// samePort ignores the hosts, since a wildcard or "localhost" bind can overlap
+// any loopback address. Port 0 never conflicts: the system picks a free one.
+func samePort(port, addr string) bool {
+	_, other, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	a, errA := net.LookupPort("tcp", port)
+	b, errB := net.LookupPort("tcp", other)
+	return errA == nil && errB == nil && a != 0 && a == b
 }
 
 func isLoopbackHost(host string) bool {

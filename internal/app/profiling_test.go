@@ -57,6 +57,15 @@ func fetch(url string) (int, string, error) {
 	return resp.StatusCode, string(body), err
 }
 
+func waitReady(addr string) bool {
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if _, body, err := fetch("http://" + addr + "/api/startup"); err == nil && strings.Contains(body, `"ready"`) {
+			return true
+		}
+	}
+	return false
+}
+
 func TestProfilingListener(t *testing.T) {
 	if addr := os.Getenv("OCMAN_TEST_PROFILING_ADDR"); addr != "" {
 		flag.CommandLine = flag.NewFlagSet("ocman", flag.ExitOnError)
@@ -79,11 +88,7 @@ func TestProfilingListener(t *testing.T) {
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
-			ready := false
-			for deadline := time.Now().Add(30 * time.Second); !ready && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-				_, body, err := fetch("http://" + addr + "/api/startup")
-				ready = err == nil && strings.Contains(body, `"ready"`)
-			}
+			ready := waitReady(addr)
 			if ready {
 				// The main server answers profile paths like any unknown path.
 				wantCode, want, _ := fetch("http://" + addr + "/debug/unknown")
@@ -111,6 +116,19 @@ func TestProfilingListener(t *testing.T) {
 			}
 		})
 	}
+	t.Run("application ports win", func(t *testing.T) {
+		addr := freeAddr(t)
+		cmd, out := profilingChild(t, addr, "OCMAN_PPROF_ADDR="+addr)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		ready := waitReady(addr)
+		_ = cmd.Process.Signal(syscall.SIGTERM)
+		err := cmd.Wait()
+		if !ready || err != nil || strings.Contains(out.String(), profilerStarted) {
+			t.Fatalf("ready=%v, exit %v:\n%s", ready, err, out)
+		}
+	})
 	t.Run("non-loopback address", func(t *testing.T) {
 		cmd, out := profilingChild(t, freeAddr(t), "OCMAN_PPROF_ADDR=0.0.0.0:0")
 		err := cmd.Run()

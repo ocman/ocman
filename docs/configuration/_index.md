@@ -304,7 +304,7 @@ locality must not be used to justify `-auth-trust-localhost`.
 | `OCMAN_CONVERSATIONS_DB` | Retained conversation database path, unless `-conversations-db` is supplied. `OCMAN_STATEV2_DB` is a deprecated fallback alias. |
 | `OCMAN_RELAY_URL` | Share relay base URL, unless `-relay-url` is supplied. |
 | `OCMAN_PUBLIC_BASE_URL` | Externally reachable base URL (same as `-public-base-url`, which takes precedence). Set it whenever something other than your own browser follows ocman's links — a shared session, or a [conversation plugin](../features/plugins/) posting attention notices into a chat thread. |
-| `OCMAN_PPROF_ADDR` | Loopback address for Go profiles, unless `-pprof-addr` is supplied. Unset or empty keeps profiling off. |
+| `OCMAN_PPROF_ADDR` | Loopback address for Go profiles, unless `-pprof-addr` is supplied. Unset falls back to `startup.pprof-addr` in the configuration file; an explicit empty value turns profiling off. |
 | `OCMAN_AUTH_TRUST_LOCALHOST` | Truthy value enables the loopback auth bypass. |
 | `OCMAN_INSECURE_NO_AUTH` | Truthy value allows a non-loopback listen address with no password configured. |
 | `OPENCODE_SERVER_PASSWORD` | Password for managed OpenCode servers and all ocman-to-OpenCode HTTP/SSE traffic. |
