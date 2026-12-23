@@ -331,6 +331,7 @@ function isStlEmbedLink(child: ReactNode, owner: string): child is ReactElement<
   const { href, title } = child.props;
   if (title !== 'model/stl' || !href) return false;
   if (/^(?:https?:)?\/\//i.test(href)) {
+    if (!URL.canParse(href, window.location.href)) return false;
     const url = new URL(href, window.location.href);
     const legacy = ['localhost', '127.0.0.1'].includes(url.hostname) && url.port === '8228';
     if (url.origin !== window.location.origin && !legacy) return false;

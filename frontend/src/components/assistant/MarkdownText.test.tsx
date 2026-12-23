@@ -212,6 +212,12 @@ describe('MarkdownText', () => {
     expect(container.querySelector('p div')).toBeNull();
   });
 
+  it('keeps the message visible when an STL link has a malformed URL', () => {
+    render(<MarkdownContent stlPreviews text={'[Malformed](http://% "model/stl") and [Still here](/ok)'} />);
+    expect(screen.getByRole('link', { name: 'Still here' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Preview 3D' })).not.toBeInTheDocument();
+  });
+
   it('shows the source when Mermaid cannot render it', async () => {
     renderDiagram.mockRejectedValueOnce(new Error('invalid diagram'));
     render(<MarkdownText text={'```mermaid\nnot a diagram\n```'} />);
