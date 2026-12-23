@@ -109,16 +109,17 @@ for (const { name, shared } of viewCases) {
     await expect(thread.getByText('Final answer marker')).toBeVisible();
 
     const worked = thread.getByText(/^Worked for /);
+    const command = thread.getByText('echo working');
     const reasoning = thread.getByText('Shared reasoning marker');
     const metadata = thread.locator('.oc-msg-meta');
+    await expect(worked).toBeVisible();
+    await expect(command).toBeHidden();
+    await worked.click();
+    await expect(command).toBeVisible();
     if (shared) {
-      await expect(worked).toHaveCount(0);
       await expect(reasoning).toBeAttached();
       await expect(metadata.first()).toBeVisible();
     } else {
-      await expect(worked).toBeVisible();
-      await worked.click();
-      await expect(thread.getByText('echo working')).toBeVisible();
       await expect(reasoning).toHaveCount(0);
       await expect(metadata).toHaveCount(0);
     }

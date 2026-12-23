@@ -13,7 +13,11 @@ vi.mock('../components/OcmanRuntimeProvider', () => ({
 vi.mock('../components/AssistantThread', () => ({
   AssistantThread: function TestThread() {
     const showTools = useConversationViewSetting('showToolDetails');
-    return <div data-testid="thread">{showTools ? 'Tools visible' : 'Tools hidden'}</div>;
+    const collapseActivity = useConversationViewSetting('collapseAgentActivity');
+    return <div data-testid="thread">
+      {showTools ? 'Tools visible' : 'Tools hidden'}
+      {collapseActivity ? 'Activity collapsed' : 'Activity expanded'}
+    </div>;
   },
 }));
 
@@ -107,6 +111,15 @@ describe('SharedConversationView (relay)', () => {
 
     expect(await screen.findByTestId('shared-error')).toHaveTextContent('Missing share decryption key');
     expect(readRelayShare).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, false, true])('collapses agent activity with a saved preference of %s', async (collapseAgentActivity) => {
+    const view = collapseAgentActivity === undefined ? undefined : { collapseAgentActivity };
+    readRelayShare.mockResolvedValue({ chunks: [chunk({ view })], last: 0 });
+
+    renderRelayView();
+
+    expect(await screen.findByTestId('thread')).toHaveTextContent('Activity collapsed');
   });
 
   it('polls from the next sequence and merges later turns in', async () => {

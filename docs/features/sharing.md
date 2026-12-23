@@ -35,10 +35,10 @@ flowchart LR
 - The first chunks contain the snapshot; subsequent chunks carry completed
   turns. The viewer merges messages and parts by ID.
 - New links capture the sharer's conversation display settings when the link is
-  created, including tool detail visibility, compact tool calls, collapsed agent
-  activity, reasoning, and message metadata. These settings are encrypted in
-  the first chunk and stay the same as new turns arrive. They change how the
-  conversation opens, not what the link shares. Older links keep their usual view.
+  created, including tool detail visibility, compact tool calls, reasoning, and
+  message metadata. These settings are encrypted in the first chunk and stay
+  the same as new turns arrive. Agent activity starts collapsed on all
+  conversation shares. Readers can expand each **Worked for** section.
   The full link preview card setting is not carried over, and the relay viewer
   cannot load previews, so links that showed as cards may appear as plain links.
 - A share remembers the last completed reply it published and appends every

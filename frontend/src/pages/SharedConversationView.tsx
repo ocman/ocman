@@ -86,11 +86,12 @@ function useShareView(state: LoadState, relay: boolean, collapseTools: boolean) 
   const sharedView = relay && state.status === 'ready' ? state.data.view : undefined;
   const isPrinting = useIsPrinting();
   return useMemo(() => {
+    const view = { ...sharedView, collapseAgentActivity: true };
     // The reader can include tool output in print without changing the on-screen view.
     if (isPrinting && !collapseTools && sharedView?.showToolDetails === false) {
-      return { ...sharedView, showToolDetails: true };
+      return { ...view, showToolDetails: true };
     }
-    return sharedView;
+    return view;
   }, [isPrinting, collapseTools, sharedView]);
 }
 
