@@ -1586,7 +1586,8 @@ flowchart TD
   An existing database is backed up once per `Open` before anything changes:
   module migrations reuse the core batch's backup when it ran and take their
   own only when the core schema was already current. A fresh database gets
-  none.
+  none. The daily `internal/statebackups` worker starts after every migration
+  has succeeded and keeps the newest three backups through `RotateBackups`.
 - **forge and integrations.** Forge-agnostic types in `internal/forge`, per-forge
   HTTP clients in `internal/forge/{github,forgejo}`. PR/Issue handlers obtain repository
   identity from the owner Host, then use the hub clients for metadata.

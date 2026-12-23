@@ -65,6 +65,7 @@ of a cadence.
 | Archived worktree cleanup | Startup and hourly |
 | Auto-archive | Daily, with shorter retries while session preparation is pending |
 | Expired composer attachments | Startup and daily |
+| Old automatic `state.db` backups | One minute after startup and daily |
 | Snoozed session wake-ups | Startup and every minute |
 | Project index and connected remote project inventories | Existing refresh intervals |
 | Watched pull requests and scheduled routines | Existing watch/check intervals |

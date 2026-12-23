@@ -8,6 +8,7 @@ func ScheduleTitle(name string) string {
 		"worktree-cleanup":              "Clean archived worktrees",
 		"auto-archive":                  "Archive inactive sessions and projects",
 		"composer-attachment-sweep":     "Remove expired composer attachments",
+		"state-backup-retention":        "Remove old database backups",
 		"snooze":                        "Wake snoozed sessions",
 		"projects-index":                "Refresh the project index",
 		"pr-watch":                      "Check watched pull requests",

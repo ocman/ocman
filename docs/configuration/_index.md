@@ -136,9 +136,21 @@ committed WAL data and has owner-only permissions (`0600`). One backup covers th
 entire migration batch, which runs in a single transaction. Startup logs the backup
 path and refuses to migrate if the backup cannot be created or synced to disk.
 Fresh databases, in-memory databases, and databases already at the current version
-do not need a backup. Backups are retained, including after a failed migration;
-remove unneeded copies manually. They cover the state database only, not external
-artifact files or OpenCode's database. Ocman never restores a backup automatically.
+do not need a backup. Backups cover the state database only, not external artifact
+files or OpenCode's database. Ocman never restores a backup automatically.
+
+Ocman keeps the three most recently written automatic backups. Shortly after startup
+and then daily, once all migrations have succeeded, it checks the newest backup's
+SQLite integrity and deletes the older ones. This covers the `.backup-v<old>-to-v<new>-`,
+`.backup-v<version>-modules-`, `.backup-canonical-session-keys-` and
+`.backup-feature-session-keys-` files of this database only. If the newest backup fails
+the check, nothing is deleted. An older backup that is open, unreadable or from a newer
+schema than the newest backup is kept.
+
+Going back to an older ocman release can need a backup from before that release's
+schema was upgraded. Three backups may span only a few upgrades, so copy or rename any
+backup you want to keep longer, for example to `state.db.before-upgrade.db`. Files with
+other names are never deleted.
 
 ### Conversation history and health
 

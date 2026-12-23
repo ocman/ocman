@@ -36,6 +36,7 @@ import (
 	"github.com/ocman/ocman/internal/sharing"
 	"github.com/ocman/ocman/internal/sourcecontrol"
 	"github.com/ocman/ocman/internal/state"
+	"github.com/ocman/ocman/internal/statebackups"
 	"github.com/ocman/ocman/internal/tasksvc"
 	"github.com/ocman/ocman/internal/termmod"
 	"github.com/ocman/ocman/internal/tmuxmod"
@@ -82,7 +83,7 @@ func (s *Server) modules() []module.Module {
 	if m := s.sharingModule(); m != nil {
 		mods = append(mods, m)
 	}
-	mods = append(mods, s.notificationsModule(), s.snoozeModule(), s.autoArchiveModule(), composerattachments.NewSweeper(), s.platformSettingsModule(), s.favoritesModule(), s.sessionModelsModule(), s.projectsModule())
+	mods = append(mods, s.notificationsModule(), s.snoozeModule(), s.autoArchiveModule(), composerattachments.NewSweeper(), statebackups.New(s.stateDB), s.platformSettingsModule(), s.favoritesModule(), s.sessionModelsModule(), s.projectsModule())
 	if recovery := s.sessionRecoveryModule(); recovery != nil {
 		mods = append(mods, recovery)
 	}
