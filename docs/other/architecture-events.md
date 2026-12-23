@@ -74,6 +74,7 @@ sequenceDiagram
     B->>S: GET /api/events on connect or reconnect
     S->>E: subscribe before sending Inbox reconciliation hint
     E-->>B: SSE (ocman.inbox.changed) on connect and changes
+    B->>S: on stream open or window focus: retry failing visible polls
     B->>S: GET /api/inbox with If-None-Match when available; 10 s polling fallback
     S->>I: read current local state or owner-routed remote RPC
     S-->>B: current categorized JSON or 304 (reuse previous body)
@@ -300,6 +301,13 @@ sequenceDiagram
   stream's open runs the usual reconnect reconciliation and skips any
   pending backoff. The hub maps platform bytes into the conversation stream
   only as whole SSE frames, so synthetic events never land inside one.
+- Always-mounted polls (plugin notices, UI and pages, machines, badge settings,
+  inbox) use `resilientPolling.ts`: a request deadline, and an interval that
+  doubles while requests fail, up to 60 seconds. When the global stream opens
+  or the window regains focus, the mounted polls that are failing read again at
+  once. A read in flight settles first and is repeated only if it fails. Hidden
+  tabs wait until shown. Beta features poll through `startVisiblePolling`,
+  outside the query cache, with the same backoff and recovery.
 - The global stream has admission control: `/api/events` rejects a new
   subscriber with 503 while the hub already holds `maxBroadcastSubscribers`
   (64) subscriptions, so a reconnect storm cannot grow the per-publication

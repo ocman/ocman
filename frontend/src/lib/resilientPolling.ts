@@ -51,7 +51,10 @@ export function retryFailingPolls(client: QueryClient): void {
   const failing = (query: Query) => lastSuccess.has(query) && consecutiveFailures(query) > 0;
   for (const query of client.getQueryCache().findAll({ type: 'active', predicate: failing })) {
     // A request already in flight may be stuck in the outage: let it settle first.
-    void Promise.resolve(query.promise).catch(() => {}).then(() => client.refetchQueries(
-      { queryKey: query.queryKey, exact: true, type: 'active', predicate: failing }, { cancelRefetch: false }));
+    void Promise.resolve(query.promise).catch(() => {}).then(() => {
+      if (document.hidden) return;
+      return client.refetchQueries(
+        { queryKey: query.queryKey, exact: true, type: 'active', predicate: failing }, { cancelRefetch: false });
+    });
   }
 }

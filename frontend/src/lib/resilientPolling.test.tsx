@@ -163,6 +163,15 @@ describe('recovery of a backed-off poll', () => {
     expect(starts).toHaveLength(7);
   });
 
+  it('drops a queued retry when the tab is hidden before the request settles', async () => {
+    mode = 'hang';
+    await advance(56_000);
+    await act(async () => { FakeEventSource.last.onopen?.(); });
+    await setHidden(true);
+    await advance(31_000);
+    expect(starts).toHaveLength(6);
+  });
+
   it('stays paused while hidden and refetches when shown', async () => {
     await setHidden(true);
     await act(async () => { FakeEventSource.last.onopen?.(); });

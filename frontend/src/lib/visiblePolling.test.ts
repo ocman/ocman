@@ -77,3 +77,20 @@ it('stretches the interval after repeated failures, resets it on success and ret
   reconnect(); await settle();
   expect(load).toHaveBeenCalledTimes(8);
 });
+
+it.each([['focus', () => window.dispatchEvent(new Event('focus'))], ['reconnect', () => reconnect()]])('retries once when a failing read is in flight on %s', async (_, signal) => {
+  let settleRead!: (ok: boolean) => void;
+  const load = vi.fn().mockRejectedValueOnce(new Error('overloaded'))
+    .mockImplementation(() => new Promise<void>((resolve, reject) => { settleRead = (ok) => ok ? resolve() : reject(new Error('timeout')); }));
+  stop = startVisiblePolling(load, 10_000);
+  await settle();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(load).toHaveBeenCalledTimes(2);
+  signal(); signal();
+  expect(load).toHaveBeenCalledTimes(2);
+  settleRead(false); await settle();
+  expect(load).toHaveBeenCalledTimes(3);
+  // A read that succeeds needs no follow-up.
+  signal(); settleRead(true); await settle();
+  expect(load).toHaveBeenCalledTimes(3);
+});

@@ -11,17 +11,19 @@ export function startVisiblePolling(load: () => Promise<unknown>, interval: numb
   let running = false;
   let reconcile = false;
   let failures = 0;
+  let retry = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const clear = () => { clearTimeout(timer); timer = undefined; };
   const refresh = () => {
     if (!active || document.hidden || running) return;
     clear();
     reconcile = false;
+    retry = false;
     running = true;
     void load().then(() => { failures = 0; }, () => { failures += 1; /* Callers own error reporting. */ }).finally(() => {
       running = false;
       if (!active || document.hidden) return;
-      if (reconcile) { reconcile = false; refresh(); }
+      if (reconcile || (retry && failures > 0)) refresh();
       else timer = setTimeout(refresh, backoffDelay(interval, failures));
     });
   };
@@ -33,14 +35,17 @@ export function startVisiblePolling(load: () => Promise<unknown>, interval: numb
     else refresh();
   };
   document.addEventListener('visibilitychange', visibility);
-  window.addEventListener('focus', refresh);
-  const stopResume = onPageResume(refresh);
-  const stopConnect = onSseConnect(() => {
-    if (failures === 0) return;
-    // A read in flight may be stuck in the outage: follow it with a fresh one.
-    if (running) reconcile = true;
+  // A failing read in flight may be stuck in the outage: if it fails too,
+  // follow it with a fresh one instead of waiting out the backoff.
+  const recover = () => {
+    if (running) retry = failures > 0;
     else refresh();
-  });
+  };
+  const reconnected = () => { if (failures > 0) recover(); };
+  window.addEventListener('focus', recover);
+  // Not `recover`: a read's own network failure fires this and would loop.
+  const stopResume = onPageResume(refresh);
+  const stopConnect = onSseConnect(reconnected);
   refresh();
   return () => {
     active = false;
@@ -48,6 +53,6 @@ export function startVisiblePolling(load: () => Promise<unknown>, interval: numb
     stopResume();
     stopConnect();
     document.removeEventListener('visibilitychange', visibility);
-    window.removeEventListener('focus', refresh);
+    window.removeEventListener('focus', recover);
   };
 }

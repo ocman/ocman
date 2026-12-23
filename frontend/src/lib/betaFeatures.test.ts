@@ -47,3 +47,16 @@ it('does not let a stale load overwrite a saved opt-in', async () => {
   await loading;
   expect(useBetaFeatures.getState().factory).toBe(true);
 });
+
+it('puts no deadline on a manual load', async () => {
+  vi.useFakeTimers();
+  let finish!: (value: { factory: boolean }) => void;
+  vi.mocked(fetchJSON).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+  const loading = useBetaFeatures.getState().load();
+  await vi.advanceTimersByTimeAsync(120_000);
+  vi.useRealTimers();
+  expect(useBetaFeatures.getState().error).toBe(false);
+  finish({ factory: true });
+  await loading;
+  expect(useBetaFeatures.getState()).toMatchObject({ factory: true, error: false });
+});
