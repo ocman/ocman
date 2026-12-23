@@ -63,6 +63,6 @@ export function DiffFullscreenModal({ title, files, initialKey, onClose }: DiffF
   );
 }
 
-export function FullscreenButton({ onClick, disabled = false }: { onClick: () => void; disabled?: boolean }) {
-  return <IconButton icon="bi-arrows-fullscreen" label="Fullscreen" size="compact" variant="ghost" onClick={onClick} disabled={disabled} />;
+export function FullscreenButton({ label, onClick, disabled = false }: { label: string; onClick: () => void; disabled?: boolean }) {
+  return <IconButton icon="bi-arrows-fullscreen" label={label} size="compact" variant="ghost" onClick={onClick} disabled={disabled} />;
 }

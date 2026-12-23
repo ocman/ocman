@@ -293,6 +293,7 @@ function UpstreamTabContent({
   return (
     <div className="oc-upstream-tab-content">
       <UpstreamFilters
+        kind={kind}
         state={state}
         onStateChange={onStateChange}
         mine={mine}

@@ -64,11 +64,14 @@ it('keeps header controls interactive without starting a resize', () => {
   vi.stubGlobal('PointerEvent', MouseEvent);
   const p = props();
   render(<PaneHeader {...p} openTabs={[...p.openTabs]} />);
-  const refresh = screen.getByRole('button', { name: 'Refresh' });
+  const refresh = screen.getByRole('button', { name: 'Refresh Items' });
+  expect(refresh).toHaveAttribute('title', 'Refresh Items');
   fireEvent.pointerDown(refresh, { clientY: 100 });
   expect(document.body).not.toHaveClass('oc-sidebar-resizing');
   fireEvent.click(refresh);
-  fireEvent.click(screen.getByRole('button', { name: 'Fullscreen' }));
+  const fullscreen = screen.getByRole('button', { name: 'Open Items in fullscreen' });
+  expect(fullscreen).toHaveAttribute('title', 'Open Items in fullscreen');
+  fireEvent.click(fullscreen);
   expect(p.onRefreshClick).toHaveBeenCalledOnce();
   expect(p.onFullscreenClick).toHaveBeenCalledOnce();
   expect(p.onResize).not.toHaveBeenCalled();

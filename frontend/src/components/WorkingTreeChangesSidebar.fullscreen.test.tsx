@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { WorkingTreeChangesSidebar } from './WorkingTreeChangesSidebar';
 
@@ -9,8 +9,8 @@ vi.mock('../lib/useWorkingTreeDiff', () => ({
     data: {
       repo: '/repo',
       branch: 'main',
-      ahead: 0,
-      behind: 0,
+      ahead: 1,
+      behind: 8,
       truncated: false,
       files: [{
         path: 'src/b.ts',
@@ -38,4 +38,14 @@ it('passes structured rename paths to the fullscreen browser', async () => {
   const dialog = screen.getByRole('dialog', { name: 'Working tree' });
   const tree = within((await within(dialog).findByTestId('changed-files-tree')).shadowRoot as unknown as HTMLElement);
   expect(tree.getByRole('treeitem', { name: 'b.ts' })).toBeInTheDocument();
+});
+
+it('explains the branch, upstream counts, and working tree status on keyboard focus', async () => {
+  render(<WorkingTreeChangesSidebar directory="/repo" />);
+  const label = 'Current branch: main · 1 commit ahead of upstream · 8 commits behind upstream · Uncommitted changes';
+  const gitStatus = screen.getByRole('img', { name: label });
+  expect(screen.getByTitle('Renamed file')).toHaveTextContent('R');
+  expect(gitStatus).toHaveAttribute('tabindex', '0');
+  fireEvent.focus(gitStatus);
+  expect(await screen.findByRole('tooltip')).toHaveTextContent(label);
 });

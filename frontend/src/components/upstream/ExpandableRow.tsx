@@ -64,7 +64,8 @@ export function ExpandableRow({
   const rowId = `${type}-row-${number}`;
   const rowRef = useRef<HTMLLIElement>(null);
   const descriptionId = useId();
-  const forgeLink = <OpenInBrowser url={url} host={host} testId={`${rowId}-open`} />;
+  const forgeLabel = `Open ${type === 'pr' ? 'PR' : 'issue'} #${number} on ${host} in a new tab`;
+  const forgeLink = <OpenInBrowser url={url} label={forgeLabel} testId={`${rowId}-open`} />;
 
   useEffect(() => {
     const el = rowRef.current;
@@ -98,7 +99,7 @@ export function ExpandableRow({
         >
           {summaryPrefix}
           <span className="oc-upstream-row-number">#{number}</span>
-          <span className="oc-upstream-row-title">{title}</span>
+          <span className="oc-upstream-row-title" title={title}>{title}</span>
         </button>
         {summaryDescription && <span id={descriptionId} hidden>{summaryDescription}</span>}
         {type === 'issue' && forgeLink}

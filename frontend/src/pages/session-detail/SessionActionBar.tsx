@@ -29,7 +29,7 @@ export function SessionActionBar({ directory, remoteId = 'local', inert, ...menu
     <>
       <div className={styles.bar} data-conversation-actions="" role="group" aria-label="Conversation actions" inert={inert}>
         <div className={styles.buttons} data-testid="conversation-action-buttons">
-          {directory && <Button type="button" size="small" className={styles.action} aria-haspopup="dialog" onClick={openExplore}>
+          {directory && <Button type="button" size="small" className={styles.action} title="Browse files in this checkout" aria-haspopup="dialog" onClick={openExplore}>
             <i className="bi bi-folder2-open" aria-hidden="true" /> Explore
           </Button>}
           {menuProps.sessionId !== undefined

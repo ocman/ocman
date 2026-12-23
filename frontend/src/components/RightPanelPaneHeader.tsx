@@ -174,9 +174,9 @@ export function PaneHeader({
         )}
       </span>
       <span className="oc-right-panel-pane-actions">
-        {hasFullscreen && <FullscreenButton onClick={onFullscreenClick} disabled={summary.files === 0} />}
+        {hasFullscreen && <FullscreenButton label={`Open ${tabLabels[tab]} in fullscreen`} onClick={onFullscreenClick} disabled={summary.files === 0} />}
         {hasRefresh && (
-          <RefreshButton onClick={onRefreshClick} loading={loading} />
+          <RefreshButton label={`Refresh ${tabLabels[tab]}`} onClick={onRefreshClick} loading={loading} />
         )}
       </span>
     </div>

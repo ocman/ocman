@@ -81,9 +81,9 @@ it('opens the working tree on the clicked image and keeps the rename diff and ba
   render(<WorkingTreeChangesSidebar directory="/repo/subdir" remoteId="remote-box" />);
   const renamed = screen.getByRole('button', { name: 'Rsrc/old.ts → src/new.ts+3-2' });
   const binary = screen.getByRole('button', { name: '?image.png' });
-  expect(within(renamed).getByTitle('renamed')).toHaveTextContent('R');
+  expect(within(renamed).getByTitle('Renamed file')).toHaveTextContent('R');
   expect(within(renamed).getByTitle('src/new.ts')).toHaveTextContent('src/old.ts → src/new.ts');
-  expect(within(binary).getByTitle('untracked')).toHaveTextContent('?');
+  expect(within(binary).getByTitle('Untracked file')).toHaveTextContent('?');
   expect(screen.queryByText('working patch')).not.toBeInTheDocument();
   expect(api.repoFile).not.toHaveBeenCalled();
 

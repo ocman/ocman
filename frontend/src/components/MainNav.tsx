@@ -71,6 +71,7 @@ export function MainNav({
         <button
           type="button"
           className="main-nav-logo"
+          title={toggleLabel}
           aria-label={toggleLabel}
           aria-expanded={mobileOpen || !collapsed}
           aria-controls="main-navigation"

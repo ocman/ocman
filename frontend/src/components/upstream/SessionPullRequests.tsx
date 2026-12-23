@@ -175,7 +175,7 @@ function SessionLinks({ sessionId, platform, linksVersion, refreshVersion = 0, o
     const { host, repo, type } = link.remote;
     const remoteLabel = `${host}/${repo}`;
     return <article className={`oc-session-pr${merged ? ' oc-session-pr-compact' : ''}`} key={linkKey(link)}>
-      <a href={link.pr.url} target="_blank" rel="noreferrer noopener">#{link.number} {link.pr.title}</a>
+      <a title={`#${link.number} ${link.pr.title}`} href={link.pr.url} target="_blank" rel="noreferrer noopener">#{link.number} {link.pr.title}</a>
       <div className="oc-session-pr-repo">
       {type === 'github' ? <Tooltip content={remoteLabel} contentClassName="oc-session-pr-remote-tooltip" contentTestId="linked-pr-remote-tooltip">
         <p className="oc-session-pr-meta" tabIndex={0}><i className="bi bi-github" role="img" aria-label={host} /> {repo}</p>

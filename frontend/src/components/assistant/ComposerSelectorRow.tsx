@@ -32,7 +32,7 @@ export function TargetSelector({
     <div className="oc-composer-selectors" data-testid="composer-target-selector">
       <div className="oc-composer-selectors-left">
         <span className="oc-selector-icon" aria-hidden="true"><i className="bi bi-folder" /></span>
-        <SearchSelect className="oc-bar-search" ariaLabel="Session target" title="Where to start this conversation"
+        <SearchSelect className="oc-bar-search" ariaLabel="Session target" title="Choose the checkout for this conversation"
           placeholder="Current checkout" searchLabel="Search worktrees" options={options}
           disabled={disabled} value={worktreesSupported ? target : 'current'}
           onChange={(value) => onTargetChange?.(value as SessionTarget)} />

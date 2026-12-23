@@ -212,7 +212,7 @@ describe('SessionDetail — phone overlay panels', () => {
     const files: FileChange[] = ['first.ts', 'second.ts'].map((path) => ({ path, displayPath: path, additions: 1, deletions: 0, editCount: 1, firstEditAt: 0, lastEditAt: 0, before: '', after: 'hello\n', edits: [] }));
     const { result } = renderSessionPage({ sessionId: 'sess_1', sessionChanges: { sessionId: 'sess_1', supported: true, totalAdditions: 2, totalDeletions: 0, filesChanged: 2, files } });
     try {
-      const fullscreen = await screen.findByRole('button', { name: 'Fullscreen' });
+      const fullscreen = await screen.findByRole('button', { name: 'Open Session changes in fullscreen' });
       await waitFor(() => expect(fullscreen).toBeEnabled());
       await userEvent.click(fullscreen);
       const dialog = screen.getByRole('dialog', { name: 'Session changes' });

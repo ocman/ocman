@@ -29,7 +29,7 @@ it('keeps typed text and reports a failed autosave in the mounted composer', asy
 it('does not keep a submitted prompt as a draft when the composer unmounts mid-send', () => {
   const onSend = vi.fn(() => new Promise<void>(() => {}));
   const view = render(<Composer isRunning={false} directory="/repo" newConversation draftKey="new" onSend={onSend} />);
-  const input = screen.getByRole('textbox');
+  const input = screen.getByRole('textbox', { name: 'Message' });
   fireEvent.input(input, { target: { value: 'ship it' } });
   fireEvent.keyDown(input, { key: 'Enter' });
   expect(onSend).toHaveBeenCalled();

@@ -45,7 +45,7 @@ function DraftRows({ drafts, searchQuery }: { drafts: ConversationDraft[]; searc
   return <>
     {visible.map((draft) => {
       const title = draft.title || `New session ${useNewConversationDrafts.getState().drafts.findIndex((entry) => entry.draftId === draft.draftId) + 1}`;
-      return <SidebarRow key={draft.draftId} data-testid="conversation-draft" active={draft.draftId === activeId} aria-label={title}
+      return <SidebarRow key={draft.draftId} data-testid="conversation-draft" active={draft.draftId === activeId} aria-label={title} title={title}
       flat className="session-sidebar-draft" aria-current={draft.draftId === activeId ? 'page' : undefined}
       onClick={() => navigate(newSessionPath(draft))}
       onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}

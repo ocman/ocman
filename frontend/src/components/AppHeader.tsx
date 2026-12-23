@@ -66,6 +66,7 @@ export function AppHeader({ onOpenNav }: { onOpenNav: () => void }) {
         <button
           type="button"
           className="mobile-nav-toggle"
+          title="Open navigation"
           aria-label="Open navigation"
           onClick={onOpenNav}
         >

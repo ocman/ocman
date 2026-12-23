@@ -50,7 +50,7 @@ export function SidebarHeader({
           type="search"
           className="session-sidebar-search-input"
           aria-label="Search sessions"
-          placeholder="Search"
+          placeholder="Search sessions"
           value={searchQuery}
           onChange={(event) => setSearchQuery(event.target.value)}
           onKeyDown={(event) => {

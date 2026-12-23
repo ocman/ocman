@@ -151,8 +151,26 @@ body.oc-sidebar-resizing .oc-changes-sidebar {
   flex-shrink: 0;
 }
 
+.oc-changes-sidebar-branch:focus-visible {
+  outline-offset: -2px;
+}
+
+.oc-changes-sidebar-branch-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .oc-changes-sidebar-branch-ab {
+  flex-shrink: 0;
+  white-space: nowrap;
   color: var(--accent);
+}
+
+.oc-working-tree-tooltip {
+  max-width: min(24rem, calc(100vw - 16px));
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Status badge — mirrors `git status -s` short codes (M/A/D/R/?). */

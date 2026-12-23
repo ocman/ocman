@@ -31,7 +31,7 @@ export function GitStatusLine({ info, icon, pending }: {
   const dirtyCls = info.dirty ? ' git-status-dirty' : '';
   const iconCls = icon === 'worktree' ? 'bi bi-diagram-2' : 'bi bi-git';
   return <span className={`git-status${dirtyCls}`}>
-    <i className={`${iconCls} git-status-icon`} aria-hidden="true" />
+    <i className={`${iconCls} git-status-icon`} title={icon === 'worktree' ? 'Worktree branch' : 'Checkout branch'} aria-hidden="true" />
     <span className="git-status-branch" title={`Current branch: ${info.branch}`}>{info.branch}</span>
     {!pending && info.ahead > 0 && <span className="git-status-ahead" title={`${info.ahead} commit${info.ahead === 1 ? '' : 's'} ahead of upstream (not yet pushed)`}>&uarr;{info.ahead}</span>}
     {info.behind > 0 && <span className="git-status-behind" title={`${info.behind} commit${info.behind === 1 ? '' : 's'} behind upstream (not yet pulled)`}>&darr;{info.behind}</span>}

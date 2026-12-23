@@ -3,8 +3,8 @@ import './OpenInBrowser.css';
 interface OpenInBrowserProps {
   /** Destination URL (PR or Issue web page on the forge). */
   url: string;
-  /** Host shown in the tooltip, e.g. "github.com". */
-  host: string;
+  /** Describes the destination of the link. */
+  label: string;
   /** Stable test id, e.g. `pr-row-42-open`. */
   testId: string;
 }
@@ -12,15 +12,15 @@ interface OpenInBrowserProps {
 /**
  * Opens the PR or issue on the forge in a new tab without expanding the row.
  */
-export function OpenInBrowser({ url, host, testId }: OpenInBrowserProps) {
+export function OpenInBrowser({ url, label, testId }: OpenInBrowserProps) {
   return (
     <a
       className="oc-upstream-row-open"
       href={url}
       target="_blank"
       rel="noreferrer noopener"
-      title={`Open on ${host}`}
-      aria-label={`Open on ${host}`}
+      title={label}
+      aria-label={label}
       data-testid={testId}
       onClick={(e) => e.stopPropagation()}
     >

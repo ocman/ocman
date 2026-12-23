@@ -51,7 +51,7 @@ export function ComposerMachineSelector({ directory, remoteId = 'local', source,
       <SearchSelect
         className="oc-bar-search"
         ariaLabel="Session machine"
-        title="Start a new conversation on this machine"
+        title="Choose the machine for a new conversation"
         placeholder="Machine"
         searchLabel="Search machines"
         value={remoteId}

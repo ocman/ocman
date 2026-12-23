@@ -273,6 +273,7 @@ function TerminalDock({ tmuxAvailable, directory, remoteId, fullscreen = false }
           className={`oc-term-dock-tab${open ? ' active' : ''}`}
           onClick={() => setOpen((v) => !v)}
           title={open ? 'Hide terminal' : 'Show terminal'}
+          aria-expanded={open}
         >
           <i className="bi bi-terminal" aria-hidden="true" />
           <span>Terminal</span>
@@ -297,7 +298,7 @@ function TerminalDock({ tmuxAvailable, directory, remoteId, fullscreen = false }
               type="button"
               className="oc-term-dock-tabclose"
               onClick={() => { void handleClose(win.name); }}
-              title="Close terminal"
+              title={`Close terminal ${tabLabel(win)}`}
               aria-label={`Close terminal ${tabLabel(win)}`}
             >
               <i className="bi bi-x" aria-hidden="true" />

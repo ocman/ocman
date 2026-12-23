@@ -356,7 +356,7 @@ function SortableStripIcon({
       type="button"
       className={`oc-changes-strip-icon${active ? ' active' : ''}${isDragging ? ' dragging' : ''}`}
       onClick={onToggle}
-      title={label}
+      title={`${active ? 'Hide' : 'Show'} ${label}`}
       style={style}
       {...attributes}
       {...listeners}

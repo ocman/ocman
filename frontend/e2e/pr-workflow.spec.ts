@@ -129,13 +129,13 @@ for (const width of [1440, 390]) {
     expect(linkedRefreshRequested).toBe(false);
     expect(listRefreshRequested).toBe(false);
     checksGreen = true;
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await page.getByRole('button', { name: 'Refresh PRs & Issues', exact: true }).click();
     await expect.poll(() => linkedRefreshRequested).toBe(true);
     expect(listRefreshRequested).toBe(false);
     const prTab = page.getByRole('tab', { name: 'PRs', exact: true });
     await prTab.click();
     await expect(linked).toHaveCount(0);
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await page.getByRole('button', { name: 'Refresh PRs & Issues', exact: true }).click();
     await expect.poll(() => listRefreshRequested).toBe(true);
     await linkedTab.click();
     const merge = linked.getByRole('button', { name: 'Merge', exact: true });

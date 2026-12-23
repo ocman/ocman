@@ -361,7 +361,7 @@ export function Composer({
                 aria-label={`Remove attached file ${file.name}, attachment ${i + 1}`} onClick={() => attachments.removeFile(i)}>{'\u00D7'}</button>
             </div>)}
           </div>}
-          <textarea ref={inputRef} className="oc-composer-input" rows={1} disabled={uiDisabled}
+          <textarea ref={inputRef} className="oc-composer-input" aria-label="Message" rows={1} disabled={uiDisabled}
             placeholder={disabled ? (disabledHint || 'No live connection to the agent') : undefined}
             autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} {...slash.inputAria}
             onBlur={slash.close} onKeyDown={handleInputKeyDown} onInput={handleInput} onPaste={attachments.handlePaste}

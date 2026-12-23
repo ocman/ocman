@@ -48,6 +48,7 @@ export function MobileHeaderControls({
           <Link
             to="/sessions"
             className="mobile-sessions-back"
+            title="Back to sessions"
             aria-label="Back to sessions"
           >
             <i className="bi bi-chevron-left" aria-hidden="true" />

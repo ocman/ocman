@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { api, type WorkingTreeFile } from '../lib/api';
+import { api, type WorkingTreeDiff, type WorkingTreeFile } from '../lib/api';
 import { useWorkingTreeDiff } from '../lib/useWorkingTreeDiff';
 import { lazyComponent } from './lazyComponent';
 import type { FullscreenDiffFile } from './DiffFullscreenModal';
@@ -7,6 +7,7 @@ import { groupWorkingTreeFiles } from './groupWorkingTreeFiles';
 import { ChangedFileRow } from './ChangedFileRow';
 import { ChangesListPane, type ChangesPaneCallbacks } from './ChangesListPane';
 import { FilePreview } from './FilePreview';
+import { Tooltip } from './Tooltip';
 
 // @pierre/diffs (with Shiki) loads with the first diff on screen.
 const RawDiffView = lazyComponent(() => import('./RawDiffView').then((m) => m.RawDiffView), 'Loading diff…');
@@ -35,13 +36,34 @@ interface WorkingTreeChangesSidebarProps extends ChangesPaneCallbacks {
   dirtyTick?: number;
 }
 
-const STATUS_LABELS: Record<WorkingTreeFile['status'], string> = {
-  modified: 'M',
-  added: 'A',
-  deleted: 'D',
-  renamed: 'R',
-  untracked: '?',
+const FILE_STATUS: Record<WorkingTreeFile['status'], { symbol: string; label: string }> = {
+  modified: { symbol: 'M', label: 'Modified file' },
+  added: { symbol: 'A', label: 'Added file' },
+  deleted: { symbol: 'D', label: 'Deleted file' },
+  renamed: { symbol: 'R', label: 'Renamed file' },
+  untracked: { symbol: '?', label: 'Untracked file' },
 };
+
+function WorkingTreeGitSummary({ branch, ahead, behind, dirty }: Pick<WorkingTreeDiff, 'branch' | 'ahead' | 'behind'> & { dirty: boolean }) {
+  const details = [`Current branch: ${branch}`];
+  if (ahead > 0) details.push(`${ahead} commit${ahead === 1 ? '' : 's'} ahead of upstream`);
+  if (behind > 0) details.push(`${behind} commit${behind === 1 ? '' : 's'} behind upstream`);
+  details.push(dirty ? 'Uncommitted changes' : 'Working tree is clean');
+  const label = details.join(' · ');
+
+  return <Tooltip content={label} contentClassName="oc-working-tree-tooltip" side="bottom">
+    <div className="oc-changes-sidebar-branch" role="img" aria-label={label} tabIndex={0}>
+      <i className="bi bi-git" aria-hidden="true" />
+      <span className="oc-changes-sidebar-branch-name">{branch}</span>
+      {(ahead > 0 || behind > 0) && (
+        <span className="oc-changes-sidebar-branch-ab" aria-hidden="true">
+          {ahead > 0 && <> ↑{ahead}</>}
+          {behind > 0 && <> ↓{behind}</>}
+        </span>
+      )}
+    </div>
+  </Tooltip>;
+}
 
 export function WorkingTreeChangesSidebar({ directory, remoteId, dirtyTick, ...callbacks }: WorkingTreeChangesSidebarProps) {
   const enabled = !!directory;
@@ -79,16 +101,8 @@ export function WorkingTreeChangesSidebar({ directory, remoteId, dirtyTick, ...c
       fullscreenFiles={fullscreenFiles}
       loadErrorLabel="Failed to load diff"
       emptyMessage={!notRepo && !error ? 'Working tree is clean.' : null}
-      header={data && data.branch && (
-        <div className="oc-changes-sidebar-branch">
-          <i className="bi bi-git" aria-hidden="true" /> {data.branch}
-          {(data.ahead > 0 || data.behind > 0) && (
-            <span className="oc-changes-sidebar-branch-ab">
-              {data.ahead > 0 && <> ↑{data.ahead}</>}
-              {data.behind > 0 && <> ↓{data.behind}</>}
-            </span>
-          )}
-        </div>
+      header={data?.branch && (
+        <WorkingTreeGitSummary branch={data.branch} ahead={data.ahead} behind={data.behind} dirty={files.length > 0} />
       )}
       notice={!enabled ? (
         <div className="oc-changes-sidebar-empty">No directory available.</div>
@@ -135,7 +149,7 @@ function toFullscreenFiles(files: WorkingTreeFile[], directory: string | undefin
     oldPath: f.oldPath && f.status === 'renamed' ? f.oldPath : undefined,
     label: f.oldPath && f.status === 'renamed' ? `${f.oldPath} → ${f.path}` : f.path,
     status: f.status,
-    statusLabel: STATUS_LABELS[f.status],
+    statusLabel: FILE_STATUS[f.status].symbol,
     additions: f.additions,
     deletions: f.deletions,
     body: workingTreeFileBody(f, directory, remoteId, dirtyTick),
@@ -161,6 +175,7 @@ interface WorkingTreeFileRowProps {
 // counts, reading like `git status -s`. Clicking opens the fullscreen
 // diff browser on this file.
 function WorkingTreeFileRow({ file, onOpen }: WorkingTreeFileRowProps) {
+  const status = FILE_STATUS[file.status];
   return (
     <ChangedFileRow
       path={file.path}
@@ -171,9 +186,9 @@ function WorkingTreeFileRow({ file, onOpen }: WorkingTreeFileRowProps) {
       statusBadge={
         <span
           className={`oc-change-group-status oc-change-group-status-${file.status}`}
-          title={file.status}
+          title={status.label}
         >
-          {STATUS_LABELS[file.status]}
+          {status.symbol}
         </span>
       }
     />

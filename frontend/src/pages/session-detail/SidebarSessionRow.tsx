@@ -143,7 +143,7 @@ export const SidebarSessionRow = memo(function SidebarSessionRow({
             </span>
           </span>
         )}
-        <span className="session-sidebar-title">
+        <span className="session-sidebar-title" title={title}>
           {title}
         </span>
         {flat && (

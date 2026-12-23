@@ -43,10 +43,12 @@ it('reads only after opening, refreshes, and aborts a read when closed', async (
   });
   renderPanel();
   const tab = await screen.findByRole('tab', { name: 'Tree' });
+  expect(tab).toHaveAttribute('title', 'Show Tree');
   expect(reads).toBe(0);
   await userEvent.click(tab);
+  expect(await screen.findByRole('tab', { name: 'Tree', selected: true })).toHaveAttribute('title', 'Hide Tree');
   expect(await screen.findByText('item-1')).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh Tree' }));
   await waitFor(() => expect(reads).toBe(2));
   await userEvent.click(screen.getByRole('tab', { name: 'Tree' }));
   await waitFor(() => expect(pendingSignal?.aborted).toBe(true));

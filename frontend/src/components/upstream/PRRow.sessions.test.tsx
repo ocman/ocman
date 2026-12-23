@@ -25,7 +25,9 @@ describe('PR sidebar linked sessions', () => {
   it('opens the owner-qualified session without expanding the PR', () => {
     mount([{ platform: 'r-box:claude', sessionId: 'session /one' }]);
     const link = screen.getByRole('link', { name: 'Open session' });
-    const forge = screen.getByRole('link', { name: 'Open on code.example' });
+    const forge = screen.getByRole('link', { name: 'Open PR #42 on code.example in a new tab' });
+    expect(forge).toHaveAttribute('title', 'Open PR #42 on code.example in a new tab');
+    expect(screen.getByText('Improve setup')).toHaveAttribute('title', 'Improve setup');
     const time = screen.getByText(/ago$/);
     expect(link.nextElementSibling).toBe(time);
     expect(time).toContainElement(forge);
