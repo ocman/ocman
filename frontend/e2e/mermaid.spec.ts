@@ -18,5 +18,7 @@ test('renders diagrams and shows only the source of an invalid one', async ({ mo
   for (const label of ['Start here', 'next step', 'All done']) await expect(diagram.getByText(label)).toBeVisible();
   await expect(page.locator('pre', { hasText: 'A[Unclosed' })).toBeVisible();
   // Mermaid used to leave its own error graphic at the end of the page.
-  await expect(page.getByText('Syntax error in text')).toHaveCount(0);
+  // Everything it renders carries the id we pass in.
+  await expect(diagram.locator('svg[id^="oc-mermaid-"]')).toHaveCount(1);
+  await expect(page.locator('[id*="oc-mermaid-"]:not(.oc-mermaid *)')).toHaveCount(0);
 });
