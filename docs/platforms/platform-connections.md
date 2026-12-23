@@ -10,7 +10,7 @@ can use the same tool and project without sharing execution state.
 
 ## Add a connection
 
-On a new installation, select **Set up a platform** on the welcome screen
+If ocman shows the welcome screen, select **Set up a platform**
 and start at step 2 below. Your first enabled connection becomes the default
 automatically. Once it’s ready, select
 **Choose a project** to start working or **Take a quick tour** to see how to
@@ -126,9 +126,9 @@ history/session identities, enabled intent and default preference are preserved.
 
 The `-platforms` flag is deprecated. On the first start, before any connections
 are saved, it creates and enables a connection to the existing configuration of
-each listed platform and skips onboarding, which suits headless installs. When
-you upgrade an installation that already selected platforms in Settings, that
-selection wins. After the first start, even one that saved no connections, ocman
+each listed platform and skips onboarding, which suits headless installs. A
+selection already saved in Settings or the configuration file wins, and creates
+the connections instead. After the first start, even one that saved no connections, ocman
 ignores the flag and logs a warning; it no longer selects platforms for one
 launch. The same applies to `OCMAN_PLATFORMS` and `startup.platforms`. Enable or
 disable connections in Settings and remove the option.

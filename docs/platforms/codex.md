@@ -42,8 +42,8 @@ reads, stores or refreshes your Codex credentials.
    run `pnpm setup`, reopen your terminal and ensure `PNPM_HOME` is on Ocman's
    PATH. Restart Ocman if its PATH changed, then click **Check again**. Nothing
    is installed without clicking **Install**.
-3. Add a Codex connection. On first launch, choose **Set up a platform** on the
-   welcome screen; otherwise use **Settings → Platform connections**.
+3. Add a Codex connection. If the welcome screen is shown, choose **Set up a
+   platform**; otherwise use **Settings → Platform connections**.
 
    Codex is not enabled by default. Without an enabled OpenCode connection,
    ocman does not need OpenCode, its binary or its database.

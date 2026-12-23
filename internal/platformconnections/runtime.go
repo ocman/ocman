@@ -75,6 +75,32 @@ func (s *RuntimeStore) UpsertManagedProvider(ctx context.Context, platform, root
 	return err
 }
 
+// TakeOverManagedOpencode moves the server that ocman recorded for root before
+// connections existed, if its runtime kind matches. It reports whether a record
+// moved. The move is atomic, so the server never has two records or none.
+func (s *RuntimeStore) TakeOverManagedOpencode(ctx context.Context, root, runtimeKind string) (bool, error) {
+	if err := s.check("opencode"); err != nil {
+		return false, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := tx.ExecContext(ctx, `INSERT INTO platform_connection_runtime(connection_id,platform,repo_root,endpoint,kind,runtime_id,pid,launched_at)
+		SELECT ?,?,repo_root,endpoint,kind,runtime_id,pid,launched_at FROM managed_opencode WHERE repo_root=? AND kind=?`, s.id, s.kind, root, runtimeKind)
+	if err != nil {
+		return false, err
+	}
+	if moved, err := result.RowsAffected(); err != nil || moved == 0 {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM managed_opencode WHERE repo_root=?`, root); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
 func (s *RuntimeStore) DeleteManagedProvider(ctx context.Context, platform, root string) error {
 	if err := s.check(platform); err != nil {
 		return err

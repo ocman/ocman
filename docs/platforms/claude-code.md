@@ -24,9 +24,8 @@ reads, stores, copies or refreshes your Claude credentials.
    an installed CLI to drive sessions, but automatic Claude updates are not
    blocked by an exact version pin. Recorded protocol fixtures use **2.1.220**;
    browsing transcripts also works when the CLI is absent.
-2. Start ocman and add Claude Code. On first launch, choose **Set up a
-   platform** on the welcome screen; otherwise use **Settings → Platform
-   connections**.
+2. Start ocman and add Claude Code. If the welcome screen is shown, choose
+   **Set up a platform**; otherwise use **Settings → Platform connections**.
 
    Without an enabled OpenCode connection ocman does not need OpenCode, its binary or
    its database, and never runs or looks for it. OpenCode-only features are

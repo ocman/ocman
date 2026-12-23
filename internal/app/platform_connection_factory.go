@@ -241,17 +241,9 @@ func (f connectionFactory) inheritManagedOpenCode(ctx context.Context, store *pl
 		}
 	}
 	for _, root := range roots[1:] {
-		inst, found, err := f.state.GetManagedOpencode(ctx, root)
-		if err != nil {
-			return "", err
+		if moved, err := store.TakeOverManagedOpencode(ctx, root, ocruntime.KindNativeTmux); err != nil || moved {
+			return root, err
 		}
-		if !found || inst.Kind != ocruntime.KindNativeTmux {
-			continue
-		}
-		if err := managed.Upsert(ctx, root, local.ManagedInstance(inst)); err != nil {
-			return "", err
-		}
-		return root, f.state.DeleteManagedOpencode(ctx, root)
 	}
 	return cfg.RuntimeDir, nil
 }

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/ocman/ocman/internal/autoapprove"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/hostsvc"
 	"github.com/ocman/ocman/internal/module"
@@ -90,6 +91,49 @@ func TestIdleDrainsOlderKindQueueBeforeConnectionQueue(t *testing.T) {
 				t.Fatalf("dead letter lost: %d, %v", n, err)
 			}
 		})
+	}
+}
+
+// Older messages under the kind change only which queue drains: a parked retry
+// belongs to the connection and continues before any held message.
+func TestParkedRetryContinuesBeforeOlderKindQueue(t *testing.T) {
+	s, reg := newSessionsTestServer(t)
+	p := eventConnection(t, reg, "cnx_expected", "local", "exact")
+	id := eventCatalogueRow(t, s, "local", "exact")
+	if err := s.stateDB.SetProjectSettings(t.Context(), "/src/foo", state.ProjectSettings{Models: []string{"a/x", "b/y"}}); err != nil {
+		t.Fatal(err)
+	}
+	last := runningAssistant
+	aborts := 0
+	var sent, models []string
+	p.AbortFn = func(platforms.AbortRequest) error { aborts++; return nil }
+	p.SendMessageFn = func(req platforms.SendMessageRequest) error {
+		sent, models = append(sent, req.Message), append(models, req.Model)
+		return nil
+	}
+	p.SessionFn = func(id string) (*platforms.SessionDetail, error) {
+		return &platforms.SessionDetail{Session: &db.Session{ID: id, Directory: "/src/foo", Status: db.StatusDone},
+			Messages: []db.Message{{ID: "m1", Data: []byte(last)}}}, nil
+	}
+	reg.Register(&fakePlatform{PlatformID: "claudecode", SendMessageFn: p.SendMessageFn, SessionFn: p.SessionFn})
+	if err := s.stateDB.EnqueueMessage(t.Context(), state.QueuedMessage{ID: "older", Platform: "claudecode", SessionID: id, Text: "older"}); err != nil {
+		t.Fatal(err)
+	}
+
+	s.onSessionRetry("claudecode", id, autoapprove.SessionStatus{Type: "retry", ActionReason: "free_tier_limit"})
+	if aborts != 1 {
+		t.Fatalf("aborts = %d", aborts)
+	}
+	last = `{"role":"assistant","providerID":"a","error":{"name":"MessageAbortedError","data":{}}}`
+	s.onSessionIdle("claudecode", id)
+	if err := s.queueFlushWorker().Drain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(sent, []string{continuationPrompt}) || !slices.Equal(models, []string{"b/y"}) {
+		t.Fatalf("sent %q on %v", sent, models)
+	}
+	if n, err := s.stateDB.CountQueuedMessages(t.Context(), "claudecode", id); err != nil || n != 1 {
+		t.Fatalf("held message left the queue: %d, %v", n, err)
 	}
 }
 

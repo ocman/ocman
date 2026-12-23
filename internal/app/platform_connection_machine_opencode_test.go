@@ -97,6 +97,48 @@ func TestMachineOpenCodeInheritsServerFromBeforeConnections(t *testing.T) {
 	}
 }
 
+// An interrupted takeover leaves the server recorded once, so a later start can
+// still take it over.
+func TestMachineOpenCodeTakeoverIsAtomic(t *testing.T) {
+	isolateMachineHome(t)
+	path := filepath.Join(t.TempDir(), "opencode.db")
+	createOpenCodeDB(t, path)
+	runtime := &inheritedRuntime{existing: "old-server"}
+	f, c := machineOpenCode(t, path, runtime)
+	root := local.OpenCodeMachineRoot(path)
+	if err := f.state.UpsertManagedOpencode(t.Context(), root, state.ManagedInstance{Endpoint: "http://127.0.0.1:48392", Kind: ocruntime.KindNativeTmux, RuntimeID: "old-server"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.state.SQL().Exec(`CREATE TRIGGER interrupt BEFORE DELETE ON managed_opencode BEGIN SELECT RAISE(ABORT, 'interrupted'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.openCode(t.Context(), c); err == nil {
+		t.Fatal("interrupted takeover succeeded")
+	}
+	store, err := platformconnections.NewRuntimeStore(t.Context(), f.state, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if roots, err := store.ListManagedProviders(t.Context(), "opencode"); err != nil || len(roots) != 0 {
+		t.Fatalf("server recorded twice: %v %v", roots, err)
+	}
+	if _, found, err := f.state.GetManagedOpencode(t.Context(), root); err != nil || !found {
+		t.Fatalf("server record lost: %v %v", found, err)
+	}
+	if _, err := f.state.SQL().Exec(`DROP TRIGGER interrupt`); err != nil {
+		t.Fatal(err)
+	}
+	p, err := f.openCode(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.(*openCodeConnection).Close()
+	inst, found, err := store.GetManagedProvider(t.Context(), "opencode", root)
+	if err != nil || !found || inst.RuntimeID != "old-server" || inst.Endpoint != "http://127.0.0.1:48392" || len(runtime.events) != 0 {
+		t.Fatalf("retry: %+v %v %v, events %v", inst, found, err, runtime.events)
+	}
+}
+
 func TestMachineOpenCodeRejectsUnusableDatabaseBeforeSideEffects(t *testing.T) {
 	isolateMachineHome(t)
 	empty := filepath.Join(t.TempDir(), "opencode.db")

@@ -35,6 +35,10 @@ type Deps struct {
 	PrepareSend    func(context.Context, string, platforms.SendMessageRequest) (func(context.Context) error, error)
 	Broadcast      func(string, []byte)
 	SessionChanged func(platformID, sessionID string)
+	// FlushScope picks the platform scope whose held messages an idle edge
+	// drains; nil means the edge's own. Cooldowns and continuations always
+	// belong to the edge's platform.
+	FlushScope func(ctx context.Context, platformID, sessionID string) string
 }
 
 type Module struct {

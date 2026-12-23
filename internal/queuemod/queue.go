@@ -50,7 +50,11 @@ func (s *Module) queueFlushWorker() *worker.Worker[queueFlush] {
 				if s.continueSession(ctx, item.platformID, item.sessionID, item.cooled) {
 					return
 				}
-				s.queue.Flush(ctx, item.platformID, item.sessionID)
+				scope := item.platformID
+				if s.d.FlushScope != nil {
+					scope = s.d.FlushScope(ctx, item.platformID, item.sessionID)
+				}
+				s.queue.Flush(ctx, scope, item.sessionID)
 			})
 		}, func(item queueFlush) string { return item.platformID + "\x00" + item.sessionID })
 	})

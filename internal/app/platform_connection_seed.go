@@ -95,9 +95,10 @@ func startupConnections(ctx context.Context, db *state.DB, existed bool, selecti
 	switch {
 	case saved:
 		if flagged {
-			log.Warn("ignoring deprecated -platforms (OCMAN_PLATFORMS, startup.platforms): keeping the platforms selected in Settings; remove the option")
+			log.Warn("ignoring deprecated -platforms (OCMAN_PLATFORMS, startup.platforms): keeping the platforms already selected in Settings or the configuration file; remove the option")
 		}
-		selection = strings.Join(stored, ",")
+		// On a fresh database the choice comes from the configuration file.
+		selection, existed = strings.Join(stored, ","), true
 	case flagged:
 		log.Warn("-platforms (OCMAN_PLATFORMS, startup.platforms) is deprecated: using it once to create the initial platform connections; remove the option after this start")
 		existed = true

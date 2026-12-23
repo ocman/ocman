@@ -185,6 +185,27 @@ func TestUpgradeKeepsStoredPlatformsOverFlag(t *testing.T) {
 	}
 }
 
+// A configuration file can select platforms before the database exists. That
+// choice sets up the connections too, with or without the option.
+func TestFreshStartSeedsConfiguredPlatforms(t *testing.T) {
+	for _, selection := range []string{"codex", ""} {
+		core := statetest.Open(t, server.ModuleSchemas()...)
+		if err := core.SetSetting(t.Context(), "platforms.enabled", "claudecode"); err != nil {
+			t.Fatal(err)
+		}
+		for _, existed := range []bool{false, true} { // first start, then a restart
+			store, enabled, err := startupConnections(t.Context(), core, existed, selection, connectionConfigurations())
+			if err != nil || !slices.Equal(enabled, []string{"claudecode"}) {
+				t.Fatalf("%q existed=%v enabled %v, %v", selection, existed, enabled, err)
+			}
+			c, err := store.Read(t.Context())
+			if err != nil || !c.OnboardingComplete || len(c.Connections) != 1 || c.Connections[0].Kind != "claudecode" || !c.Connections[0].Enabled {
+				t.Fatalf("%q existed=%v saved %+v, %v", selection, existed, c, err)
+			}
+		}
+	}
+}
+
 func TestStartupWithoutPlatformsFlag(t *testing.T) {
 	core := statetest.Open(t, server.ModuleSchemas()...)
 	store, _, err := startupConnections(t.Context(), core, false, " ", connectionConfigurations())
