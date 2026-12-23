@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/ocman/ocman/internal/conversationingest"
+	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/state"
 	"github.com/ocman/ocman/internal/statev2"
 	"github.com/ocman/ocman/internal/testutil"
@@ -138,6 +141,10 @@ func TestUnstableACPTimestampsDoNotReimportUnchangedHistory(t *testing.T) {
 	appendFile(t, filepath.Join(control, "message"), "a new message")
 	appendFile(t, transcript, `{"step_index":1,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-08T15:44:00Z","content":"a new message"}`+"\n")
 	next("the new message", func() bool { return session().Revision > first })
+	stored, err := store.RecentUserMessages(t.Context(), "owner", ID, standaloneID, 10)
+	if err != nil || !slices.Contains(stored, "a new message") {
+		t.Fatalf("stored user messages = %q, %v", stored, err)
+	}
 	second := session().Revision
 
 	appendFile(t, filepath.Join(control, "title"), "Renamed")
@@ -156,6 +163,60 @@ func TestUnstableACPTimestampsDoNotReimportUnchangedHistory(t *testing.T) {
 	}
 	if last := snap.Messages[len(snap.Messages)-1]; !bytes.Contains(snap.Parts[len(snap.Parts)-1].Data, []byte("a new message")) || last.TimeCreated > snap.Session.TimeUpdated {
 		t.Fatalf("last message = %+v, updated %d", last, snap.Session.TimeUpdated)
+	}
+}
+
+// The version no longer moves with the summary index, so a snapshot that could
+// not read the index must be retried, and its dates must not leak into it.
+func TestACPSnapshotNativeMetadataIsRetriedAndStable(t *testing.T) {
+	root := testutil.ShortTempDir(t, "agmeta-")
+	seedStandaloneWithParent(t, root, standaloneID, "parent-conv-1")
+	transcript := filepath.Join(root, "brain", standaloneID, ".system_generated", "logs", "transcript.jsonl")
+	if err := os.MkdirAll(filepath.Dir(transcript), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	appendFile(t, transcript, `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-08T15:43:23Z","content":"hello"}`+"\n")
+	p, err := New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.Close)
+	p.acpExternal = fakeACPReaderFactory(t, "ok", nil)("", root, "test", nil)
+	t.Cleanup(func() { _ = p.acpExternal.Close() })
+
+	journal := filepath.Join(root, "conversation_summaries.db-journal")
+	appendFile(t, journal, "busy")
+	if snap, err := p.HistorySnapshot(t.Context(), standaloneID); !errors.Is(err, db.ErrHistoryChanged) {
+		t.Fatalf("snapshot while the index is being written = %+v, %v; want ErrHistoryChanged", snap, err)
+	}
+	if err := os.Remove(journal); err != nil {
+		t.Fatal(err)
+	}
+	native, err := sql.Open("sqlite", filepath.Join(root, "conversation_summaries.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = native.Close() })
+	want := time.Date(2026, 12, 8, 15, 43, 23, 0, time.UTC).UnixMilli()
+	for _, stamp := range []string{"2026-12-08 15:43:10+00:00", "2026-12-08 15:43:14+00:00"} {
+		if _, err := native.Exec(`UPDATE conversation_summaries SET last_modified_time = ?, last_user_input_time = ?`, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+		snap, err := p.HistorySnapshot(t.Context(), standaloneID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if snap.Session.ParentID != "parent-conv-1" || snap.Session.TimeCreated != want {
+			t.Errorf("index date %s: parent %q, created %d; want parent-conv-1, %d", stamp, snap.Session.ParentID, snap.Session.TimeCreated, want)
+		}
+	}
+
+	// A conversation the index does not list yet still imports.
+	if _, err := native.Exec(`DELETE FROM conversation_summaries`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.HistorySnapshot(t.Context(), standaloneID); err != nil {
+		t.Fatalf("snapshot without an index row: %v", err)
 	}
 }
 

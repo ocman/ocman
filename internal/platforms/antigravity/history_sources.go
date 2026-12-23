@@ -311,7 +311,9 @@ func (p *Platform) HistorySnapshot(ctx context.Context, id string) (*db.HistoryS
 					acpCommittedKey(resolved):             "1",
 				}
 			}
-			enrichWithNativeMetadata(ctx, p.external, id, snap)
+			if err := enrichWithNativeMetadata(ctx, p.external, id, snap); err != nil {
+				return nil, err
+			}
 			return snap, nil
 		}
 		if p.runtime == nil || !p.runtime.canFallbackToNative(ctx, resolved, err) {
@@ -325,18 +327,23 @@ func (p *Platform) HistorySnapshot(ctx context.Context, id string) (*db.HistoryS
 
 // enrichWithNativeMetadata preserves authoritative fields from Antigravity's
 // native store (ParentID, LastUserPromptAt, earliest transcript creation time,
-// and fallback Title) that ACP's SessionInfo does not carry.
-func enrichWithNativeMetadata(ctx context.Context, index *antigravityhistory.Index, id string, snap *db.HistorySnapshot) {
+// and fallback Title) that ACP's SessionInfo does not carry. It fails only when
+// the index is being written: the version does not cover the index, so a
+// snapshot imported without these fields would not be read again.
+func enrichWithNativeMetadata(ctx context.Context, index *antigravityhistory.Index, id string, snap *db.HistorySnapshot) error {
 	if index == nil || snap == nil {
-		return
+		return nil
 	}
 	if firstAt, err := index.FirstStepTime(ctx, id); err == nil && firstAt > 0 {
 		snap.Session.TimeCreated = firstAt
 		snap.EstimatedCreatedAt = false
 	}
 	native, err := index.SessionIdentityMetadata(ctx, id)
+	if errors.Is(err, db.ErrHistoryChanged) {
+		return err
+	}
 	if err != nil || native == nil {
-		return
+		return nil
 	}
 	if snap.Session.ParentID == "" && native.ParentID != "" {
 		snap.Session.ParentID = native.ParentID
@@ -347,10 +354,14 @@ func enrichWithNativeMetadata(ctx context.Context, index *antigravityhistory.Ind
 	if snap.Session.Title == "" && native.Title != "" {
 		snap.Session.Title = native.Title
 	}
+	if !snap.EstimatedCreatedAt {
+		return nil // the first step's own time, unlike the index dates, is stable
+	}
 	if native.LastUserPromptAt != 0 && (snap.Session.TimeCreated == 0 || native.LastUserPromptAt < snap.Session.TimeCreated) {
 		snap.Session.TimeCreated = native.LastUserPromptAt
 	}
 	if native.TimeUpdated != 0 && (snap.Session.TimeCreated == 0 || native.TimeUpdated < snap.Session.TimeCreated) {
 		snap.Session.TimeCreated = native.TimeUpdated
 	}
+	return nil
 }
