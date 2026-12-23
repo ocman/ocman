@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sync"
 	"time"
 
@@ -18,10 +19,11 @@ import (
 const (
 	sequencePrefix = "seq/"
 	feedDebounce   = 100 * time.Millisecond
-	// A catch-up deferred only by creations in progress retries on this
-	// schedule, checked every poll interval. Creations normally settle in
-	// seconds and their later events arrive live; the owning adapter stops
-	// deferring creations stuck configuring for a day, without failing them.
+	// A catch-up deferred only by creations in progress, or needed only to
+	// settle sessions that keep failing, retries on this schedule, checked every
+	// poll interval. Creations normally settle in seconds and their later events
+	// arrive live; the owning adapter stops deferring creations stuck configuring
+	// for a day, without failing them.
 	deferredCatchUpFirst = 30 * time.Second
 	deferredCatchUpLimit = 15 * time.Minute
 )
@@ -54,16 +56,19 @@ func (w *sourceWorker) runFeed(ctx context.Context) {
 	defer watcher.Wait()
 	ticker := time.NewTicker(w.module.deps.PollInterval)
 	defer ticker.Stop()
-	w.drainFeed(ctx)
-	var retry retryBackoff
-	if w.lastFailure != "" {
+	var retry retryBackoff // the source as a whole; sessions back off separately
+	if !w.drainFeed(ctx) {
 		retry.fail()
 	}
 	for {
 		var retryC <-chan time.Time
 		var retryTimer *time.Timer
-		if !retry.next.IsZero() {
-			retryTimer = time.NewTimer(max(0, time.Until(retry.next)))
+		next := retry.next
+		if next.IsZero() {
+			next = w.nextSessionRetry()
+		}
+		if !next.IsZero() {
+			retryTimer = time.NewTimer(max(0, time.Until(next)))
 			retryC = retryTimer.C
 		}
 		select {
@@ -98,11 +103,10 @@ func (w *sourceWorker) runFeed(ctx context.Context) {
 		if !retry.due() {
 			continue
 		}
-		w.drainFeed(ctx)
-		if w.lastFailure != "" {
-			retry.fail()
-		} else {
+		if w.drainFeed(ctx) {
 			retry = retryBackoff{}
+		} else {
+			retry.fail()
 		}
 	}
 }
@@ -159,7 +163,12 @@ func (w *sourceWorker) watchFeed(ctx context.Context) {
 func (w *sourceWorker) enqueue(c platforms.HistoryChange) {
 	w.feedState.mu.Lock()
 	defer w.feedState.mu.Unlock()
-	defer w.signal()
+	w.merge(c)
+	w.signal()
+}
+
+// merge requires feedState.mu.
+func (w *sourceWorker) merge(c platforms.HistoryChange) {
 	if w.feedState.overflow {
 		return
 	}
@@ -204,7 +213,10 @@ func (w *sourceWorker) signal() {
 	}
 }
 
-func (w *sourceWorker) drainFeed(ctx context.Context) {
+// drainFeed applies the queued changes. It returns false when the source as a
+// whole failed, which the caller retries with a full catch-up. A failure of
+// individual sessions keeps only their changes queued; see feed_retry.go.
+func (w *sourceWorker) drainFeed(ctx context.Context) bool {
 	finish := telemetry.ConversationWork(ctx, telemetry.ConversationDrain)
 	w.feedState.mu.Lock()
 	catchUp, pending := w.feedState.catchUp, w.feedState.pending
@@ -217,11 +229,12 @@ func (w *sourceWorker) drainFeed(ctx context.Context) {
 	w.mu.Unlock()
 	items := int64(len(pending) + len(dirty))
 	w.last.Counters = nil
+	previous, causes := w.lastFailure, maps.Clone(w.failing)
 	err := w.ensureInstance(ctx)
 	defer func() { finish(err, items) }()
 	catchingUp := err == nil && (catchUp || dirty[""])
-	w.identityDeferrals = 0
 	if catchingUp {
+		w.identityDeferrals = 0
 		w.readiness(false)
 		// Catch-up inventories the whole source before its first backfill
 		// yield. Serve queued reads first when they can look up a single
@@ -231,54 +244,52 @@ func (w *sourceWorker) drainFeed(ctx context.Context) {
 		}
 		err = w.catchUpFeed(ctx, dirty, pending)
 	}
-	if err == nil {
-		err = w.applyChanges(ctx, pending, dirty)
+	sourceOK := err == nil || sessionConfined(err)
+	if sourceOK {
+		delete(dirty, "") // the catch-up satisfied any source-wide repair
+		err = errors.Join(err, w.applyChanges(ctx, pending, dirty))
+		w.pruneSessionRetries(pending, dirty)
 	}
-	if err == nil && w.last.Counters["deferred"] > 0 {
-		err = errDeferred
-	}
-	if err == nil && (catchUp || dirty[""]) {
+	behind := len(w.sessionRetries) > 0
+	if err == nil && !behind && w.identityDeferrals == 0 {
 		err = w.completeInitialImport(ctx)
+		sourceOK = err == nil
 	}
 	if ctx.Err() != nil {
-		return
+		return true
 	}
-	if err != nil {
-		// The catch-up's only shortfall is identities whose creation is still
-		// in progress: everything readable was read. Retrying it with the
-		// failure backoff would re-inventory the whole source twice a minute
-		// for as long as a creation stays unresolved, so it waits instead.
-		identityOnly := catchingUp && errors.Is(err, errDeferred) && w.identityDeferrals > 0 &&
-			w.last.Counters["deferred"] == int64(w.identityDeferrals)
-		if identityOnly {
-			delete(dirty, "") // a repair request is satisfied by the deferred catch-up
-		}
-		// A sequence may not move on an explicit repair. Keep invalidations
-		// independently of sequence checkpoints, including deferred reads.
-		w.mu.Lock()
-		for id := range dirty {
-			w.dirty[id] = w.dirty[id] || dirty[id]
-		}
-		w.mu.Unlock()
-		for _, change := range pending {
-			w.enqueue(*change)
-		}
-		if identityOnly {
-			w.deferredRetry.failWithin(deferredCatchUpFirst, deferredCatchUpLimit)
-		} else {
-			w.feedState.mu.Lock()
-			w.feedState.catchUp = true
-			w.feedState.mu.Unlock()
-		}
+	w.requeue(pending, dirty, !sourceOK)
+	switch {
+	case !sourceOK:
 		w.readiness(false)
 		_ = w.recordFailure(ctx, err, w.last)
-		return
+		return false
+	case err != nil || behind:
+		w.readiness(false)
+		// Identities whose creation is in progress, and sessions that keep
+		// failing, wait for a catch-up on a slow schedule: only an inventory can
+		// settle an identity the source turns out not to have. Repeating it with
+		// the failure backoff would scan the whole source twice a minute.
+		if catchingUp || w.deferredRetry.next.IsZero() {
+			w.deferredRetry.failWithin(deferredCatchUpFirst, deferredCatchUpLimit)
+		}
+		if behind && previous != "" && !w.newSessionFailure(causes) {
+			w.lastFailure = previous // retries of known failures record nothing
+		} else {
+			_ = w.recordFailure(ctx, err, w.last)
+		}
+	default:
+		w.lastFailure = ""
+		if w.identityDeferrals == 0 {
+			w.deferredRetry = retryBackoff{}
+			// The last catch-up compared every session, and those it or a live
+			// change left behind have now been applied.
+			if catchingUp || previous != "" {
+				w.readiness(true)
+			}
+		}
 	}
-	w.lastFailure = ""
-	if catchingUp {
-		w.deferredRetry = retryBackoff{}
-		w.readiness(true)
-	}
+	return true
 }
 
 // catchUpFeed reads only sessions whose durable sequence differs from the one
@@ -341,6 +352,8 @@ func (w *sourceWorker) catchUpFeed(ctx context.Context, dirty map[string]bool, p
 			delete(w.failing, id)
 		}
 	}
+	retries := w.sessionRetries
+	w.sessionRetries = nil // the inventory settles every retry but the failures below
 	var passErr error
 	if len(p.reads) > 0 || len(p.deletions) > 0 || p.deferred > 0 {
 		passErr = w.requireComplete(w.runPrepared(ctx, p))
@@ -363,6 +376,19 @@ func (w *sourceWorker) catchUpFeed(ctx context.Context, dirty map[string]bool, p
 			}
 		}
 		w.resolveAbsent(ctx, present, tickets, stored)
+	}
+	if sessionConfined(passErr) {
+		// Every other listed session was compared and read, so the failed ones
+		// retry alone. Failed reads withdrew their receipts: a plain hint suffices.
+		for _, entry := range p.reads {
+			if _, failed := w.failing[entry.ID]; !failed {
+				continue
+			}
+			if _, queued := dirty[entry.ID]; !queued {
+				dirty[entry.ID] = false
+			}
+			w.backOffSession(entry.ID, retries[entry.ID])
+		}
 	}
 	return passErr
 }

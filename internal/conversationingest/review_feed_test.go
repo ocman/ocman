@@ -27,6 +27,7 @@ func TestFeedRetainsFailedAndDeferredExplicitRepairs(t *testing.T) {
 				t.Fatal("failed repair reported ready")
 			}
 			f.snapshotErr = nil
+			expireSessionRetries(w)
 			w.drainFeed(t.Context())
 			if text, _ := importText(t, store, feedKey(w)); text != "repaired" {
 				t.Fatalf("unchanged sequence lost repair: %q", text)

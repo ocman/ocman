@@ -144,9 +144,8 @@ func TestDeferredCatchUpKeepsRetryingLiveChanges(t *testing.T) {
 	f.mu.Unlock()
 	waitFor("failed live read was not retried", receipt("seq:4"))
 
-	// A failed drain requests one catch-up, as it always has; the deferred
-	// identity must not turn that into repeated full inventories.
-	if inventories, _, reads := counts(); inventories != settled+1 || reads < 2 {
+	// Neither the failed read nor the deferred identity inventories the source.
+	if inventories, _, reads := counts(); inventories != settled || reads < 2 {
 		t.Fatalf("live retry: inventories %d -> %d, live reads %d", settled, inventories, reads)
 	}
 	if _, ready := m.ReadyInstances(); ready {

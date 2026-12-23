@@ -53,6 +53,9 @@ func TestFeedRetiresDirtyDeletedSession(t *testing.T) {
 	f.entries = nil
 	delete(f.sequences, "session")
 	f.snapshotErr = errors.New("not found")
+	// A lasting failure earns a catch-up, whose inventory proves the deletion.
+	w.deferredRetry.next = time.Now()
+	w.feedTick()
 	w.drainFeed(t.Context())
 	s, err := store.SessionState(t.Context(), feedKey(w))
 	_, ready := w.module.ReadyInstances()

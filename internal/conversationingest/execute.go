@@ -135,7 +135,7 @@ func (w *sourceWorker) execute(ctx context.Context, p pass, report func(tasksvc.
 		}
 	}
 	if failed > 0 {
-		return fmt.Errorf("%d sessions failed; history was not fully verified", failed)
+		return fmt.Errorf("%d %w", failed, errSessionsFailed)
 	}
 	if (p.verify || p.checkpoint != nil) && progress.Counters["deferred"] > 0 {
 		return errDeferred

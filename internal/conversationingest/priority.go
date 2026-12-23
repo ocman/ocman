@@ -47,6 +47,7 @@ func (w *sourceWorker) servePriority(ctx context.Context) string {
 		}
 		return ""
 	}
+	delete(w.sessionRetries, id)
 	return id
 }
 

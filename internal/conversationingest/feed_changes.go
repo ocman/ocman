@@ -11,8 +11,9 @@ import (
 	"github.com/ocman/ocman/internal/statev2"
 )
 
-// Successful events leave the detached batch immediately. Only failed events
-// are requeued, with their deletion flags, sequence and message IDs intact.
+// Successful events leave the detached batch immediately. Failed events and
+// those of sessions still backing off stay in the batch for requeueing, with
+// their deletion flags, sequence and message IDs intact.
 func (w *sourceWorker) applyChanges(ctx context.Context, pending map[string]*platforms.HistoryChange, dirty map[string]bool) error {
 	ids := make([]string, 0, len(pending))
 	for id := range pending {
@@ -28,15 +29,20 @@ func (w *sourceWorker) applyChanges(ctx context.Context, pending map[string]*pla
 		if pending[id] == nil {
 			continue // a complete priority read already covered this event
 		}
+		if w.sessionBackedOff(id) {
+			continue
+		}
 		if err := w.applyPendingChange(ctx, *pending[id], dirty[id]); err != nil {
+			w.sessionFailed(id, err)
 			failures = append(failures, err)
 			continue
 		}
+		w.sessionApplied(id)
 		delete(pending, id)
 		delete(dirty, id)
 	}
 	for id := range dirty {
-		if id == "" || pending[id] != nil {
+		if id == "" || pending[id] != nil || w.sessionBackedOff(id) {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
@@ -47,9 +53,11 @@ func (w *sourceWorker) applyChanges(ctx context.Context, pending map[string]*pla
 			continue
 		}
 		if err := w.refreshFeedSession(ctx, id, dirty[id]); err != nil {
+			w.sessionFailed(id, err)
 			failures = append(failures, err)
 			continue
 		}
+		w.sessionApplied(id)
 		delete(dirty, id)
 	}
 	return errors.Join(failures...)

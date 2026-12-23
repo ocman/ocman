@@ -95,8 +95,10 @@ func (s *Server) observeHistoryChange(event string, data []byte) {
 		return
 	}
 	platform := change.Platform
-	if _, ok := s.registry.Get(platforms.ID(platform)); !ok && platform != "" {
-		// Workers are per connection, and events may only name the kind.
+	if _, ok := s.registry.Get(platforms.ID(platform)); !ok {
+		// Workers are per connection. Events may name only the kind, or like a
+		// session's creation nothing; an unrouted hint reaches every source, and
+		// the ones that do not own the session fail to read it.
 		platform = s.sessionRoute(platform, change.SessionID)
 	}
 	s.historyIngest.Observe(platform, change.SessionID)

@@ -97,6 +97,7 @@ func TestFeedPendingRepairFailureDoesNotAcknowledgeRefresh(t *testing.T) {
 		t.Fatal("failed full repair was not retained for retry")
 	}
 	f.snapshotErr = nil
+	expireSessionRetries(w)
 	w.drainFeed(t.Context())
 	if text, _ := importText(t, store, feedKey(w)); text != "completed response" {
 		t.Fatalf("retry left completed response missing: %q", text)

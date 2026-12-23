@@ -7,6 +7,10 @@ import (
 
 var errDeferred = errors.New("history snapshot is still changing; retry required")
 
+// errSessionsFailed reports a pass that ran to its end: the failed sessions are
+// in w.failing and everything else was applied.
+var errSessionsFailed = errors.New("sessions failed; history was not fully verified")
+
 func (w *sourceWorker) requireComplete(err error) error {
 	if err == nil && w.last.Counters["deferred"] > 0 {
 		return errDeferred

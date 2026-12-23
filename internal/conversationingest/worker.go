@@ -32,9 +32,13 @@ type sourceWorker struct {
 	explicit  bool            // a forced request arrived since the journal loop last woke
 	// identityDeferrals counts identities the last feed catch-up deferred while
 	// their creation was in progress; deferredRetry schedules the catch-up that
-	// retries them, instead of the failure retry re-reading the inventory.
+	// settles them and lasting session failures, instead of the failure retry
+	// re-reading the inventory.
 	identityDeferrals int
 	deferredRetry     retryBackoff
+	// sessionRetries is the backoff of each feed session whose last read failed.
+	// Its change and invalidation stay queued meanwhile; see feed_retry.go.
+	sessionRetries map[string]retryBackoff
 	// versions holds the source version hint of each stored session. It is
 	// persisted, so a restart reads only sessions that changed meanwhile.
 	versions      map[string]string

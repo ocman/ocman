@@ -186,15 +186,16 @@ func TestFeedResyncDeletionAndFailureRepair(t *testing.T) {
 	if text, _ := importText(t, store, feedKey(w)); text != "rewritten by revert" || f.reads != 2 {
 		t.Fatalf("resync = %q after %d reads", text, f.reads)
 	}
-	// A failed change leaves the source unready and repairs by catch-up.
+	// A failed change leaves the source unready and retries that session.
 	f.messageErr = errors.New("database busy")
 	f.sequences["session"] = 7
 	w.enqueue(platforms.HistoryChange{SessionID: "session", Seq: 7, MessageIDs: []string{"message"}})
 	w.drainFeed(t.Context())
-	if _, ready := w.module.ReadyInstances(); ready || !w.feedState.catchUp {
-		t.Fatal("failed live change left the source ready without repair")
+	if _, ready := w.module.ReadyInstances(); ready || w.feedState.pending["session"] == nil || w.feedState.catchUp {
+		t.Fatal("failed live change left the source ready, was dropped or requested a full catch-up")
 	}
 	f.messageErr = nil
+	expireSessionRetries(w)
 	w.drainFeed(t.Context())
 	if got := receipt(t, store, w); got != "seq:7" {
 		t.Fatalf("repair receipt = %q", got)

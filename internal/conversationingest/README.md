@@ -147,7 +147,16 @@ source-deletion markers or complete-history verification. A feed catch-up
 whose only shortfall is such deferred identities does not repeat on the
 failure backoff: live events and failed reads still retry promptly, while the
 next source-wide catch-up waits from 30 seconds up to 15 minutes, checked on
-the poll interval. Ordinary source errors still reject the inventory entirely. Project browsing uses committed
+the poll interval.
+
+A feed read that fails for individual sessions, live or during a catch-up,
+retries only those sessions, each with its own backoff from 100 ms to 30
+seconds. Their changes and repair hints stay queued and other sessions keep
+ingesting, but the source is not reported ready until all are applied. A failure
+that lasts also requests a catch-up on the 30-second to 15-minute schedule
+above, because only an inventory can prove that a session is not in the source.
+(Re)connection, queue overflow, source-wide repair requests and source-level
+errors still cause a full catch-up. Ordinary source errors still reject the inventory entirely. Project browsing uses committed
 history immediately. Analytics also uses committed projections from initialized
 local sources during incomplete or failing imports, without native fallbacks.
 Its partial-data response header is diagnostic only; users inspect sync health
