@@ -157,7 +157,7 @@ it.each([false, true])('shows session details before loading linked PRs (unsent 
   }) as PRLink);
   resolve({ pullRequests });
   expect(await card.findByText('#42 PR title 42')).toBeVisible();
-  expect(card.getByText('Linked pull requests (last known)')).toBeVisible();
+  expect(await card.findByText('Linked pull requests (last known)')).toBeVisible();
   const items = card.getAllByRole('listitem');
   // Sorted by status with merged last; linked order holds within a status.
   expect(items.map(item => within(item).getByText(/^#\d+/).textContent)).toEqual(

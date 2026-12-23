@@ -535,6 +535,8 @@ describe('SessionDetail — regression: user message appears immediately and sta
       }
       await waitFor(() => expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1));
       expect(screen.getAllByText('retry my saved prompt', { selector: 'span' })).toHaveLength(1);
+      // The restored bubble can render before the session is connected.
+      await waitFor(() => expect(handle.result.container.querySelector('textarea')).toBeEnabled());
       fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
       await waitFor(() => expect(handle.store.sendMessage).toHaveBeenCalledWith(
         sessionId, 'retry my saved prompt', images, 'p/m', 'plan', 'high', 'opencode',
