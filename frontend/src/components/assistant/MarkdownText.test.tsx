@@ -174,10 +174,11 @@ describe('MarkdownText', () => {
     const fetchPreview = vi.fn();
     vi.stubGlobal('fetch', fetchPreview);
     try {
-      render(<MarkdownContent text={'[Bracket](/api/file/L3Yu.sig "model/stl")'} />);
+      render(<MarkdownContent stlPreviews text={'[Bracket](/api/file/L3Yu.sig "model/stl")'} />);
       const link = screen.getByRole('link', { name: 'Bracket' });
       const preview = screen.getByRole('button', { name: 'Preview 3D' });
       expect(link).toHaveAttribute('href', '/api/file/L3Yu.sig');
+      expect(link).toHaveAttribute('target', '_blank');
       expect(screen.queryByRole('region', { name: '3D preview of Bracket' })).not.toBeInTheDocument();
       expect(fetchPreview).not.toHaveBeenCalled();
       await waitFor(() => expect(link).toHaveAttribute('href', '/api/file/L3Yu.4102444800.fresh'));
@@ -192,12 +193,23 @@ describe('MarkdownText', () => {
   });
 
   it('routes remote STL previews to the owner and leaves external model links as links', async () => {
-    render(<PreviewOwnerContext.Provider value="box"><MarkdownContent text={'[Remote](/api/file/L3Yu.4102444800.mac "model/stl") [External](https://example.com/model.stl "model/stl")'} /></PreviewOwnerContext.Provider>);
+    render(<PreviewOwnerContext.Provider value="box"><MarkdownContent stlPreviews text={'[Remote](/api/file/L3Yu.4102444800.mac "model/stl") [External](https://example.com/model.stl "model/stl")'} /></PreviewOwnerContext.Provider>);
     expect(screen.getByRole('link', { name: 'Remote' })).toHaveAttribute('href', '/api/remote-resources/box/api/file/L3Yu.4102444800.mac');
     expect(screen.getByRole('button', { name: 'Preview 3D' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'External' })).toHaveAttribute('href', 'https://example.com/model.stl');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Preview 3D' }));
     expect(await screen.findByRole('region', { name: '3D preview of Remote' })).toHaveAttribute('data-url', expect.stringMatching(/^\/api\/remote-resources\/box\/api\/file\/L3Yu\.4102444800\.mac\?t=\d+$/));
+  });
+
+  it('keeps formatted and nested STL links valid while only previewing direct eligible links', () => {
+    const { container } = render(<MarkdownContent stlPreviews text={'[**Bracket**](/api/file/L3Yu.4102444800.mac "model/stl")\n\n*See [Nested](/api/file/L3Yu.4102444800.mac "model/stl")*\n\n[External](https://example.com/model.stl "model/stl")'} />);
+    const bracket = screen.getByRole('link', { name: 'Bracket' });
+    expect(bracket.querySelector('strong')).toHaveTextContent('Bracket');
+    expect(bracket).toHaveAttribute('target', '_blank');
+    expect(screen.getAllByRole('button', { name: 'Preview 3D' })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Nested' }).closest('p')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'External' }).closest('p')).toBeInTheDocument();
+    expect(container.querySelector('p div')).toBeNull();
   });
 
   it('shows the source when Mermaid cannot render it', async () => {

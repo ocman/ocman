@@ -121,8 +121,9 @@ download the original. Public share pages offer download without the 3D preview.
 STL files embedded with `embed_file` also offer **Preview 3D** in the
 conversation. The original file link remains beside the preview control.
 
-The browser fetches the STL through the existing owner-routed artifact file
-endpoint only after the click. It loads a separate Three.js viewer chunk and
+The browser fetches artifact previews through the owner-routed artifact file
+endpoint and conversation embeds through the owner-routed signed-file endpoint,
+only after the click. It loads a separate Three.js viewer chunk and
 parses geometry in a dedicated worker. Closing the preview releases the worker
 and graphics resources. No CAD tools are required on the machine storing the file.
 

@@ -1,12 +1,12 @@
 // Markdown rendering for assistant text parts and tool output:
 // react-markdown wired with stable plugin/component references plus a
 // copy-button code block. Extracted from AssistantThread.tsx.
-import { Children, cloneElement, Fragment, isValidElement, memo, useContext, useEffect, useId, useState } from 'react';
+import { Children, cloneElement, createContext, Fragment, isValidElement, memo, useContext, useEffect, useId, useState } from 'react';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import type { ExtraProps, UrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
-import type { ComponentProps, FC, ReactNode } from 'react';
+import type { ComponentProps, FC, ReactElement, ReactNode } from 'react';
 import { Link, useInRouterContext, useLocation } from 'react-router-dom';
 import { LinkPreviewStrip } from '../GitHubLinkPreview';
 import { MarkdownPreviewLink } from '../MarkdownPreviewLink';
@@ -39,6 +39,7 @@ import './Reasoning.css';
 
 // react-zoom-pan-pinch loads when a diagram is expanded.
 const ZoomableGraphicModal = lazyComponent(() => import('../ZoomableGraphicModal').then((m) => m.ZoomableGraphicModal), 'Loading diagram…');
+const StlEmbedsContext = createContext(false);
 
 let mermaidPromise: Promise<typeof import('mermaid')['default']> | undefined;
 function loadMermaid() {
@@ -190,9 +191,6 @@ function MarkdownLink(props: any) {
   const routed = useInRouterContext();
   const factoryEnabled = useBetaFeatures((s) => s.factory);
   const path = fileLinkPath(originalHref ?? '', exploreLinks);
-  if (props.title === 'model/stl' && href && /^(?:\/api\/remote-resources\/[^/]+)?\/api\/file\/[^/?#]+(?:[?#]|$)/.test(href)) {
-    return <StlPreview url={href} fileHref={href} name={nodeText(children) || 'STL file'} />;
-  }
   const id = href?.startsWith('/session/') ? href.slice('/session/'.length) : '';
   const canonicalSession = isOcmanSessionId(id);
   if (canonicalSession && sessionLinks && routed && referenceId === id) return <SessionReference id={id}>{children}</SessionReference>;
@@ -328,14 +326,32 @@ function containsFactoryCard(children: ReactNode): boolean {
   });
 }
 
-function containsStlEmbed(children: ReactNode): boolean {
-  return Children.toArray(children).some((child) =>
-    isValidElement<{ title?: string }>(child) && child.props.title === 'model/stl');
+function isStlEmbedLink(child: ReactNode, owner: string): child is ReactElement<ComponentProps<'a'>> {
+  if (!isValidElement<ComponentProps<'a'>>(child) || (child.type !== MarkdownLink && child.type !== ProseMarkdownLink)) return false;
+  const { href, title } = child.props;
+  if (title !== 'model/stl' || !href) return false;
+  if (/^(?:https?:)?\/\//i.test(href)) {
+    const url = new URL(href, window.location.href);
+    const legacy = ['localhost', '127.0.0.1'].includes(url.hostname) && url.port === '8228';
+    if (url.origin !== window.location.origin && !legacy) return false;
+  }
+  return /^(?:\/api\/remote-resources\/[^/]+)?\/api\/file\/[^/?#]+(?:[?#]|$)/.test(relativeFileURL(href, owner) ?? '');
+}
+
+function MarkdownStlEmbed({ link }: { link: ReactElement<ComponentProps<'a'>> }) {
+  const owner = useContext(PreviewOwnerContext);
+  const url = useFreshFileURL(relativeFileURL(link.props.href, owner));
+  if (!url) return link;
+  return <StlPreview url={url} name={nodeText(link.props.children) || 'STL file'} fileLink={link} />;
 }
 
 // Cards and 3D previews contain block content; a paragraph cannot contain them.
 function MarkdownParagraph({ children, node: _node, ...props }: ComponentProps<'p'> & ExtraProps) {
-  return containsFactoryCard(children) || containsStlEmbed(children) ? <div {...props}>{children}</div> : <p {...props}>{children}</p>;
+  const stlEmbeds = useContext(StlEmbedsContext);
+  const owner = useContext(PreviewOwnerContext);
+  const directEmbed = stlEmbeds && Children.toArray(children).some(child => isStlEmbedLink(child, owner));
+  if (!containsFactoryCard(children) && !directEmbed) return <p {...props}>{children}</p>;
+  return <div {...props}>{Children.map(children, child => stlEmbeds && isStlEmbedLink(child, owner) ? <MarkdownStlEmbed link={child} /> : child)}</div>;
 }
 
 const MARKDOWN_COMPONENTS = { p: MarkdownParagraph, pre: CodeBlockPre, a: MarkdownLink, img: MarkdownImage, table: MarkdownTable, blockquote: MarkdownQuote };
@@ -345,7 +361,7 @@ function ProseMarkdownLink(props: ComponentProps<'a'> & ExtraProps) {
 }
 
 const PROSE_COMPONENTS = { ...MARKDOWN_COMPONENTS, a: ProseMarkdownLink };
-type MarkdownContentProps = { text: string; preserveLineBreaks?: boolean; factoryCards?: boolean; streaming?: boolean };
+type MarkdownContentProps = { text: string; preserveLineBreaks?: boolean; factoryCards?: boolean; streaming?: boolean; stlPreviews?: boolean };
 
 // One independently parsed chunk. memo: while an answer streams only the
 // last chunk's text changes, so earlier chunks skip re-parsing.
@@ -354,11 +370,13 @@ const MarkdownBlock = memo(function MarkdownBlock({
   preserveLineBreaks,
   factoryCards,
   deferHighlight,
+  stlPreviews,
 }: {
   text: string;
   preserveLineBreaks: boolean;
   factoryCards: boolean;
   deferHighlight: boolean;
+  stlPreviews: boolean;
 }) {
   const exploreLinks = useContext(ExploreLinksContext);
   const sessionLinks = useContext(PreviewSessionContext);
@@ -371,18 +389,18 @@ const MarkdownBlock = memo(function MarkdownBlock({
   const loadedHighlight = useLazyModule(highlightPlugins, wantHighlight);
   const rehypePlugins = wantHighlight ? (loadedHighlight ?? NO_REHYPE_PLUGINS) : NO_REHYPE_PLUGINS;
   return (
-    <ReactMarkdown
+    <StlEmbedsContext.Provider value={stlPreviews}><ReactMarkdown
       urlTransform={exploreLinks ? exploreUrlTransform : undefined}
       remarkPlugins={plugins}
       rehypePlugins={rehypePlugins}
       components={factoryCards ? MARKDOWN_COMPONENTS : PROSE_COMPONENTS}
     >
       {text}
-    </ReactMarkdown>
+    </ReactMarkdown></StlEmbedsContext.Provider>
   );
 });
 
-export const MarkdownContent: FC<MarkdownContentProps> = ({ text, preserveLineBreaks = false, factoryCards = true, streaming = false }) => {
+export const MarkdownContent: FC<MarkdownContentProps> = ({ text, preserveLineBreaks = false, factoryCards = true, streaming = false, stlPreviews = false }) => {
   if (!text.trim()) return null;
   // The '\n' between chunks is the whitespace node a single parse emits
   // between top-level blocks, so the DOM is identical.
@@ -395,11 +413,12 @@ export const MarkdownContent: FC<MarkdownContentProps> = ({ text, preserveLineBr
         preserveLineBreaks={preserveLineBreaks}
         factoryCards={factoryCards}
         deferHighlight={streaming && i === blocks.length - 1 && hasUnclosedCodeFence(block)}
+        stlPreviews={stlPreviews}
       />
     </Fragment>
   ));
 };
 
 export const MarkdownText: FC<{ text: string; status?: { type: string } }> = ({ text, status }) => text.trim() ? (
-  <LinkPreviewStrip text={text}><MarkdownContent text={text} streaming={status?.type === 'running'} /></LinkPreviewStrip>
+  <LinkPreviewStrip text={text}><MarkdownContent stlPreviews text={text} streaming={status?.type === 'running'} /></LinkPreviewStrip>
 ) : null;
