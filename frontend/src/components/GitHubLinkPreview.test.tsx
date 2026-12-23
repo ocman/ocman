@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi, afterEach, beforeEach } from 'vitest';
 import type { PreviewResult } from '../lib/previews';
+import type { Issue, PR } from '../lib/upstreamApi';
 
 function jsonResponse(body: unknown, ok = true, status = 200) {
   return { ok, status, json: async () => body } as Response;
@@ -137,6 +139,38 @@ it('refreshes a merged preview on demand without refreshing other PRs', async ()
   const requests = resolveCalls().slice(1).flatMap(([, { body }]) => JSON.parse(body).requests ?? [JSON.parse(body)]);
   expect(requests).toContainEqual({ text: pr.url, refresh: true });
   expect(requests.every((request) => request.text === pr.url)).toBe(true);
+});
+
+it.each(['pr', 'issue'] as const)('shares a conversation refresh with the upstream %s row', async (kind) => {
+  const url = `https://github.com/o/r/${kind === 'pr' ? 'pull' : 'issues'}/1`;
+  const preview: PreviewResult = { ...pr, kind, url, status: 'Open' };
+  const item = { host: 'github.com', repo: 'O/R', number: 1, title: 'Upstream item', url, status: 'open', updatedAt: '2026-01-01' } as const;
+  const originalFetch = fetchMock.getMockImplementation() as (url: string) => Promise<Response>;
+  fetchMock.mockImplementation((path: string, init?: { body?: string }) => {
+    if (!path.startsWith('/api/previews/resolve')) return originalFetch(path);
+    const body = JSON.parse(init?.body ?? '{}');
+    const resolve = (request: typeof body) => ({ previews: request.prStatus
+      ? [{ state: 'ok', prStatus: { mergeable: null } }]
+      : [{ ...preview, status: request.refresh ? 'Closed' : 'Open', updatedAt: '2026-02-01' }] });
+    return Promise.resolve(jsonResponse(body.requests ? { results: body.requests.map(resolve) } : resolve(body)));
+  });
+  const { MarkdownContent } = await import('./assistant/MarkdownText');
+  const { PRRow } = await import('./upstream/PRRow');
+  const { IssueRow } = await import('./upstream/IssueRow');
+  render(<MemoryRouter>
+    <MarkdownContent text={`[Conversation link](${url})`} />
+    <section aria-label="Upstream item">
+      {kind === 'pr' ? <PRRow pr={item as PR} directory={undefined} remoteId="local" remote="origin" />
+        : <IssueRow issue={item as Issue} directory={undefined} remoteId="local" remote="origin" />}
+    </section>
+  </MemoryRouter>);
+  fireEvent.mouseEnter(screen.getByRole('link', { name: 'Conversation link' }));
+  const popover = await screen.findByRole('dialog', { name: 'Link preview' });
+  fireEvent.click(await within(popover).findByRole('button', { name: 'Refresh preview' }));
+  await waitFor(() => expect(screen.getByTestId('provider-preview-card')).toHaveTextContent('Closed'));
+  const upstream = within(screen.getByRole('region', { name: 'Upstream item' }));
+  if (kind === 'pr') expect(await upstream.findByRole('img', { name: /^PR status: Closed/ })).toBeVisible();
+  else expect(await upstream.findByText('closed', { exact: true })).toBeVisible();
 });
 
 it('updates a manually refreshed open PR when live checks and review status settle', async () => {

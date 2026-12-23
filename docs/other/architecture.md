@@ -1864,8 +1864,8 @@ flowchart LR
   by connection and session ID, and keeps native links visible if the catalog
   lookup fails. Older catalog-only relatives may not appear. Each visible row
   reads its saved PR links with `pull-requests?background=true`, which skips
-  forge lookups, and names the project only when it differs from the active
-  conversation's project.
+  forge lookups. The row uses shared PR status when available and names the
+  project only when it differs from the active conversation's project.
 
 Session list/detail responses carry `factoryAttemptId` from a single state.db
 attempt lookup. The sidebar filters these tagged rows and their descendants
@@ -1941,7 +1941,7 @@ flowchart TD
     Pages -->|pending prompt, before HTTP acknowledgment| Comp
     Stores --> Persistence[Browser persistence<br/>IndexedDB drafts, text + receipts]
     Stores -->|beta opt-in: route gates, navigation + Factory analytics| Shell
-    Comp -->|owner-scoped PR queries + repository/SHA checks persistence| Stores
+    Comp -->|shared forge item status + repository/SHA checks persistence| Stores
     Comp -->|plugin Settings + palette actions: explicit ownerId| API
     Comp -->|delayed markdown hover: provider or Open Graph card, proxied image| API
     Comp -->|first execution: resolve workspace, then dispatch on same owner| API
@@ -1977,6 +1977,12 @@ flowchart TD
   Settled checks retain the bounded repository/SHA localStorage cache. Project
   settings use owner/project/generation query keys, so invalidation cannot let
   an older in-flight read restore stale settings.
+- **Forge item status.** A successful conversation popover refresh publishes
+  the status by owner, forge host, repository, item kind and number. Upstream
+  rows and linked PR views use that observation with their existing list or
+  link data. Linked PR metadata reads also publish PR status. A popover refresh
+  updates rendered rows immediately, with list membership and pagination still
+  supplied by the upstream list reads.
 - **Keyboard bindings.** `internal/keybindings` serves the hub-owned catalog at
   authenticated `GET /api/keybindings`. `defaults.json` is embedded in the binary;
   reading an external user config file is not implemented yet. The browser loads

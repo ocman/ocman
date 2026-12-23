@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { beginForgeStatusRead, publishForgeStatus } from '../lib/forgeItemStatus';
 import { fetchPreviewChecks, fetchPreviewPRStatus, reloadPreview } from '../lib/previews';
 import type { PreviewResult } from '../lib/previews';
 import { beginPreviewRead, previewChecksKeys, previewPRContext, previewReadIsCurrent, publishPreview } from '../lib/sharedPreviews';
+import { queryClient } from '../lib/queryClient';
 import { seedPRChecks } from '../lib/usePRChecks';
 import { seedPRMergeability } from '../lib/usePRMergeability';
 import { SubmitButton } from './Control';
@@ -28,6 +30,7 @@ export function PreviewRefreshButton({ preview, owner }: { preview: PreviewResul
     active.current = request;
     const { signal } = request;
     const read = beginPreviewRead();
+    const forgeRead = beginForgeStatusRead();
     setFailed(false);
     try {
       const results = await reloadPreview(preview.url, owner, signal, preview.provider === 'opengraph');
@@ -38,6 +41,7 @@ export function PreviewRefreshButton({ preview, owner }: { preview: PreviewResul
       if (next.state === 'ok' && next.workspace !== preview.workspace) throw new Error('Preview workspace changed');
       const snapshot = { ...next, url: preview.url, workspace: preview.workspace };
       publishPreview(owner, snapshot, read);
+      publishRefreshedStatus(next, url, owner, forgeRead);
       if (next.state === 'ok' && next.kind === 'pr' && (next.provider === 'github' || next.provider.startsWith('forgejo:'))) {
         const details = await refreshPRDetails(snapshot, url, owner, signal);
         if (signal.aborted || !previewReadIsCurrent(read)) return;
@@ -60,4 +64,15 @@ export function PreviewRefreshButton({ preview, owner }: { preview: PreviewResul
     <i className={`bi ${failed ? 'bi-exclamation-circle' : 'bi-arrow-clockwise'}`} aria-hidden="true" />
     {failed && <span className="gh-preview__refresh-status" role="status">Preview refresh failed</span>}
   </SubmitButton>;
+}
+
+function publishRefreshedStatus(preview: PreviewResult, url: string, owner: string, read: number) {
+  const { kind, status, state, provider } = preview;
+  if (state !== 'ok' || (provider !== 'github' && !provider.startsWith('forgejo:'))) return;
+  if (kind !== 'pr' && kind !== 'issue') return;
+  if (status !== 'Open' && status !== 'Closed' && (kind !== 'pr' || (status !== 'Draft' && status !== 'Merged'))) return;
+  const item = previewPRContext(preview, url);
+  if (item.repo && Number.isSafeInteger(item.number) && item.number > 0) {
+    publishForgeStatus(queryClient, kind, owner, item, read);
+  }
 }

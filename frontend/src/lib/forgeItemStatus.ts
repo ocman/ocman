@@ -1,0 +1,56 @@
+import { skipToken, useQuery, type QueryClient } from '@tanstack/react-query';
+import { queryClient } from './queryClient';
+import type { Issue, PR } from './upstreamApi';
+
+type Kind = 'pr' | 'issue';
+type Identity = Pick<PR, 'host' | 'repo' | 'number'>;
+export type ForgeStatus = Pick<PR, 'status' | 'updatedAt' | 'headSha' | 'mergeable'>;
+type Observation = ForgeStatus & { read: number };
+
+let order = 0;
+export const beginForgeStatusRead = () => ++order;
+
+export function forgeStatusKey(kind: Kind, owner: string, { host, repo, number }: Identity) {
+  host = host.toLowerCase();
+  return ['forge-item-status', kind, owner, host, host === 'github.com' ? repo.toLowerCase() : repo, number] as const;
+}
+
+function compareStatus(next: ForgeStatus, previous: ForgeStatus) {
+  if (next.status !== previous.status) {
+    if (next.status === 'merged') return 1;
+    if (previous.status === 'merged') return -1;
+  }
+  return Date.parse(next.updatedAt) - Date.parse(previous.updatedAt) || 0;
+}
+
+export function publishForgeStatus(client: QueryClient, kind: Kind, owner: string, item: Identity & ForgeStatus, read: number) {
+  const { status, updatedAt, headSha, mergeable } = item;
+  const next = { status, updatedAt, headSha, mergeable, read };
+  client.setQueryData<Observation>(forgeStatusKey(kind, owner, item), previous => {
+    if (!previous) return next;
+    const comparison = compareStatus(next, previous);
+    return comparison > 0 || (comparison === 0 && read >= previous.read) ? next : undefined;
+  });
+}
+
+export function useForgeStatus(kind: Kind, owner: string, item: Identity) {
+  return useQuery<Observation>({ queryKey: forgeStatusKey(kind, owner, item), queryFn: skipToken }, queryClient).data;
+}
+
+export function applyForgePRStatus(pr: PR, current?: ForgeStatus): PR {
+  if (!current || compareStatus(current, pr) < 0) return pr;
+  const headSha = current.headSha ?? pr.headSha;
+  const sameRevision = headSha === pr.headSha && current.status === pr.status;
+  return {
+    ...pr,
+    status: current.status,
+    updatedAt: current.updatedAt || pr.updatedAt,
+    headSha,
+    mergeable: current.mergeable === undefined && sameRevision ? pr.mergeable : current.mergeable,
+  };
+}
+
+export function applyForgeIssueStatus(issue: Issue, current?: ForgeStatus): Issue {
+  if (!current || (current.status !== 'open' && current.status !== 'closed') || compareStatus(current, issue) < 0) return issue;
+  return { ...issue, status: current.status, updatedAt: current.updatedAt || issue.updatedAt };
+}

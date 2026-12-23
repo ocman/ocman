@@ -4,13 +4,13 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, type Session } from '../lib/api';
+import { beginLinkedPRRead } from '../lib/linkedPRState';
 import { prWorkflowApi, type PRLink } from '../lib/prWorkflowApi';
 import { SessionLineagePane } from './SessionLineagePane';
 
 const current = { id: 'current', platform: 'test', title: 'Current task', status: 'busy', timeCreated: 1 } as Session;
 
-function show(session?: Session, sessionTree?: Session[]) {
-  const client = new QueryClient();
+function show(session?: Session, sessionTree?: Session[], client = new QueryClient()) {
   return render(<QueryClientProvider client={client}><MemoryRouter>
     <SessionLineagePane session={session} sessionTree={sessionTree} />
   </MemoryRouter></QueryClientProvider>);
@@ -67,6 +67,25 @@ describe('SessionLineagePane', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Could not load PRs for Current task. Retry' }));
     expect(await screen.findByRole('link', { name: /#9/ })).toBeVisible();
     expect(screen.queryByRole('button', { name: /Could not load PRs/ })).not.toBeInTheDocument();
+  });
+
+  it('updates a saved PR status when another view refreshes the same PR', async () => {
+    const saved = {
+      sessionId: current.id, platform: current.platform, remoteId: 'local', number: 9,
+      remote: { host: 'forge.example', repo: 'acme/app' },
+      pr: { title: 'Fix', status: 'open', url: 'https://forge.example/acme/app/pulls/9' },
+    } as PRLink;
+    vi.spyOn(api, 'sessions').mockResolvedValueOnce([]);
+    const background = vi.mocked(prWorkflowApi.background).mockResolvedValue({ pullRequests: [saved] });
+    const client = new QueryClient();
+    show(current, [], client);
+    expect(await screen.findByRole('img', { name: 'PR status: Open' })).toBeVisible();
+
+    beginLinkedPRRead(client)([{ ...saved, sessionId: 'another-session', pr: { ...saved.pr, status: 'closed' } }]);
+
+    const status = await screen.findByRole('img', { name: 'PR status: Closed' });
+    expect(screen.getByRole('link', { name: /#9/ })).toContainElement(status);
+    expect(background).toHaveBeenCalledOnce();
   });
 
 });

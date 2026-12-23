@@ -1,4 +1,5 @@
 import type { Issue } from '../../lib/upstreamApi';
+import { applyForgeIssueStatus, useForgeStatus } from '../../lib/forgeItemStatus';
 import { ExpandableRow } from './ExpandableRow';
 
 interface IssueRowProps {
@@ -8,7 +9,8 @@ interface IssueRowProps {
   remote: string;
 }
 
-export function IssueRow({ issue, directory, remoteId, remote }: IssueRowProps) {
+export function IssueRow({ issue: snapshot, directory, remoteId, remote }: IssueRowProps) {
+  const issue = applyForgeIssueStatus(snapshot, useForgeStatus('issue', remoteId, snapshot));
   return (
     <ExpandableRow
       type="issue"

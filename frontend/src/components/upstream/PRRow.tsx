@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { PR } from '../../lib/upstreamApi';
 import { fetchPRChecks } from '../../lib/upstreamApi';
+import { applyForgePRStatus, useForgeStatus } from '../../lib/forgeItemStatus';
 import { prChecksCacheKey } from '../../lib/prChecksCache';
 import { usePRChecks } from '../../lib/usePRChecks';
 import { usePRMergeability } from '../../lib/usePRMergeability';
@@ -40,7 +41,8 @@ interface PRRowProps {
  * doesn't enforce single-expansion in v1 (matches the "best-effort"
  * note in FR-7; can be tightened later).
  */
-export function PRRow({ pr, directory, checksDirectory = directory ?? '', remoteId, remote, currentBranch }: PRRowProps) {
+export function PRRow({ pr: snapshot, directory, checksDirectory = directory ?? '', remoteId, remote, currentBranch }: PRRowProps) {
+  const pr = applyForgePRStatus(snapshot, useForgeStatus('pr', remoteId, snapshot));
   const [visible, setVisible] = useState(false);
   const sha = pr.headSha ?? '';
   const loadChecks = (signal: AbortSignal, refresh: boolean) => fetchPRChecks({ dir: checksDirectory, remoteId, remote, sha, signal, refresh });

@@ -2,6 +2,7 @@ import { useMemo, useState, type CSSProperties } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api, type Session } from '../lib/api';
+import { useLinkedPRState } from '../lib/linkedPRState';
 import { prWorkflowApi } from '../lib/prWorkflowApi';
 import { lineageKey, sessionLineage } from '../lib/sessionLineage';
 import { projectRootForDirectory } from '../lib/worktrees';
@@ -66,7 +67,9 @@ function LineageNode({ session, family, currentKey, currentProject, depth }: {
     staleTime: 60_000,
     retry: false,
   });
-  const pullRequests = prQuery.data ?? [];
+  const savedLinks = prQuery.data ?? [];
+  const sharedLinks = useLinkedPRState(savedLinks);
+  const pullRequests = savedLinks.map((link, index) => sharedLinks[index] ?? link);
   const otherProject = !!project && project !== currentProject;
 
   return (
