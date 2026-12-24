@@ -228,7 +228,7 @@ it('keeps selection pinned through polling and does not select a replacement wit
   expect(within(screen.getByRole('table')).getAllByRole('row')[1]).toHaveTextContent('ocman');
   vi.mocked(resources).mockResolvedValue({ ...snapshot, history: [], processes: [{ ...snapshot.processes[0], name: 'replacement' }] });
   await act(() => client.refetchQueries({ queryKey: ['resources', 'local'] }));
-  expect(screen.getByText('Selected process is no longer available')).toBeVisible();
+  expect(await screen.findByText('Selected process is no longer available')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Select replacement, PID 1' })).toHaveAttribute('aria-pressed', 'false');
   fireEvent.click(screen.getByRole('button', { name: 'Show all processes' }));
   expect(screen.queryByRole('button', { name: 'CPU: replacement, PID 1' })).not.toBeInTheDocument();
