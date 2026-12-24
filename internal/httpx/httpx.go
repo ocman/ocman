@@ -89,6 +89,11 @@ func ClearBodyReadDeadline(w http.ResponseWriter) {
 func ReadJSON(w http.ResponseWriter, r *http.Request, maxBytes int64, dst any) bool {
 	SetBodyReadDeadline(w, BodyReadTimeout)
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxBytes+1))
+	var overflow *http.MaxBytesError // the caller bounded the body itself
+	if errors.As(err, &overflow) {
+		http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+		return false
+	}
 	if err != nil {
 		// Deliberately leave the (expired) deadline in place: clearing
 		// it here would make net/http block forever draining the body

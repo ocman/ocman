@@ -1,5 +1,5 @@
 import { apiFetch, raiseForUnauthorized } from '../../lib/api.requests';
-import { MessageTooLargeError, REFUSED_HEADER, SendRefusedError } from '../../lib/sendRefused';
+import { messageBody, MessageTooLargeError, REFUSED_HEADER, SendRefusedError } from '../../lib/sendRefused';
 import type { AttachedImage } from '../../components/assistant/Composer';
 
 // The wire contract for a send that switches platforms. Keep every field name
@@ -65,11 +65,12 @@ function parseConfirmation(body: string): SwitchConfirmation | null {
 /** Send a message that switches the conversation to another platform first. */
 export async function sendWithSwitch(request: SwitchSendRequest): Promise<SwitchSendResult> {
   const { sessionId, platform, switchTo, confirm, message, images, model, agent, reasoning, shareAsides } = request;
+  const body = messageBody({ message, images, model, agent, reasoning, switchTo, shareAsides, ...(request.queue ? { queue: true } : {}), ...(confirm ? { confirm } : {}) });
   let resp: Response;
   try {
     resp = await apiFetch(`/api/session/${encodeURIComponent(sessionId)}/message?platform=${encodeURIComponent(platform)}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message, images, model, agent, reasoning, switchTo, shareAsides, ...(request.queue ? { queue: true } : {}), ...(confirm ? { confirm } : {}) }),
+      body,
     });
   } catch (reason) {
     // Not a BackendUnavailableError: the composer must not silently retry a switch.
@@ -78,13 +79,13 @@ export async function sendWithSwitch(request: SwitchSendRequest): Promise<Switch
   if (resp.status === 202) return { kind: 'queued' };
   if (resp.ok) return { kind: 'sent' };
   await raiseForUnauthorized(resp);
-  const body = (await resp.text().catch(() => '')).trim();
+  const reply = (await resp.text().catch(() => '')).trim();
   if (resp.status === 409) {
-    const confirmation = parseConfirmation(body);
+    const confirmation = parseConfirmation(reply);
     if (confirmation) return { kind: 'confirm', confirmation };
   }
   const switched = resp.headers.get(SWITCHED_HEADER) ?? undefined;
   if (!switched && resp.status === 413) throw new MessageTooLargeError();
-  if (!switched && resp.headers.has(REFUSED_HEADER)) throw new SendRefusedError(body || `HTTP ${resp.status}`);
-  throw new SwitchSendError(body || `HTTP ${resp.status}`, switched);
+  if (!switched && resp.headers.has(REFUSED_HEADER)) throw new SendRefusedError(reply || `HTTP ${resp.status}`);
+  throw new SwitchSendError(reply || `HTTP ${resp.status}`, switched);
 }

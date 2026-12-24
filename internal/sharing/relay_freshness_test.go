@@ -94,7 +94,7 @@ func TestCreateRelayShareKeepsViewInEncryptedSnapshot(t *testing.T) {
 		{"current view", `{"view":` + view + `}`, view, http.StatusCreated},
 		{"bodyless client", "", "null", http.StatusCreated},
 		{"malformed view", `{"view":{"showReasoning":"false"}}`, "", http.StatusBadRequest},
-		{"oversized body", `{}` + strings.Repeat(" ", 4096), "", http.StatusBadRequest},
+		{"oversized body", `{}` + strings.Repeat(" ", 4096), "", http.StatusRequestEntityTooLarge},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()

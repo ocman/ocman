@@ -92,8 +92,9 @@ Read `internal/sessionlifecycle` for prepare/start and first delivery, and
   while running or failed and collapsed when complete, including after reload.
 - A message with its inline images is bounded by `httpx.MaxSendMessageBody`,
   mirrored by `MAX_MESSAGE_BYTES` in `lib/sendRefused.ts` and allowed through by
-  the remote gRPC limit. Change them together. The composer refuses an oversized
-  message before upload; a 413 is final and never offers Retry.
+  the remote gRPC limit. Change them together. Senders serialize
+  with `messageBody`, which refuses an oversized request before upload; a size
+  refusal is final, so never queue, replay or offer Retry for it.
 - Failed first sends retain the whole payload in shared in-memory `failedSends`.
   The capped localStorage copy is best-effort; quota errors cannot erase live
   recovery. Non-image attachments remain browser Files until creation, then

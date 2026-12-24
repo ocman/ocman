@@ -5,6 +5,7 @@ import { useDurableConversation } from './useDurableConversation';
 import { fetchBackendDraft, retireBackendDraft, useBackendConversationDrafts } from '../../lib/backendConversationDrafts';
 import { useApiStore } from '../../lib/apiStore';
 import { APIError, postJSON } from '../../lib/api.requests';
+import { MAX_MESSAGE_BYTES, MessageTooLargeError } from '../../lib/sendRefused';
 import { getDraft, saveDraft } from '../../lib/composerDraft';
 
 vi.mock('../../lib/backendConversationDrafts', async (original) => ({
@@ -83,7 +84,7 @@ it('admits a new first payload after a definitive rejection', async () => {
   const { result } = renderHook(() => useDurableConversation(params, vi.fn()));
   await act(async () => { await expect(result.current.send({ directory: '/repo', send: { message: 'bad' } })).rejects.toThrow('invalid'); });
   await act(async () => { await result.current.send({ directory: '/repo', send: { message: 'fixed' } }); });
-  expect(postJSON).toHaveBeenLastCalledWith(`/api/session-drafts/${id}/start`, expect.objectContaining({ send: { message: 'fixed' } }));
+  expect(postJSON).toHaveBeenLastCalledWith(`/api/session-drafts/${id}/start`, expect.objectContaining({ send: { message: 'fixed' } }), { message: true });
 });
 
 it('releases an uncertain initial payload when replay receives a definitive rejection', async () => {
@@ -95,7 +96,7 @@ it('releases an uncertain initial payload when replay receives a definitive reje
   await act(async () => { await expect(result.current.send(corrected)).rejects.toThrow('too large'); });
   await act(async () => { await result.current.send(corrected); });
   expect(vi.mocked(postJSON).mock.calls.map(([, body]) => body)).toEqual([original, original, corrected]);
-  expect(postJSON).toHaveBeenLastCalledWith(`/api/session-drafts/${id}/start`, corrected);
+  expect(postJSON).toHaveBeenLastCalledWith(`/api/session-drafts/${id}/start`, corrected, { message: true });
 });
 
 it('retires a restored first prompt when polling confirms its uncertain admission completed', async () => {
@@ -124,4 +125,23 @@ it('clears the accepted first prompt when reopening a draft before setup finishe
     request: { directory: '/repo', prompt: 'accepted prompt' }, createdAt: 1, steps: {} } } });
   renderHook(() => useDurableConversation(params, vi.fn()));
   expect(getDraft(id)).toBe('');
+});
+
+it('does not replay an initial message refused for its size', async () => {
+  vi.mocked(postJSON).mockRejectedValueOnce(new MessageTooLargeError()).mockResolvedValueOnce({ id, metadata: params, phase: 'starting', createdAt: 1, steps: {} });
+  const { result } = renderHook(() => useDurableConversation(params, vi.fn()));
+  const small = { directory: '/repo', send: { message: 'small' } };
+  await act(async () => { await expect(result.current.send({ directory: '/repo', send: { message: 'large' } })).rejects.toBeInstanceOf(MessageTooLargeError); });
+  await act(async () => { await result.current.send(small); });
+  expect(vi.mocked(postJSON).mock.calls.map((call) => call[1])).toEqual([expect.anything(), small]);
+});
+
+it.each(['draft', 'starting'] as const)('refuses an oversized message before uploading its files (%s)', async (phase) => {
+  const fetchMock = vi.spyOn(globalThis, 'fetch');
+  useBackendConversationDrafts.setState({ drafts: { [id]: { id, metadata: params, phase, createdAt: 1, steps: {} } } });
+  const { result } = renderHook(() => useDurableConversation(params, vi.fn()));
+  const request = { directory: '/repo', send: { message: 'a'.repeat(MAX_MESSAGE_BYTES) } };
+  await act(async () => { await expect(result.current.send(request, [new File(['x'], 'x.txt')])).rejects.toBeInstanceOf(MessageTooLargeError); });
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(postJSON).not.toHaveBeenCalled();
 });

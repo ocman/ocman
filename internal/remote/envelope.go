@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 )
@@ -12,11 +13,14 @@ import (
 
 // marshalJSON serialises v to JSON bytes for a JsonResp/JsonReq payload.
 func marshalJSON(v any) ([]byte, error) {
-	b, err := json.Marshal(v)
-	if err != nil {
+	// No HTML escaping: it would grow markup up to sixfold, past the size limit.
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
 		return nil, fmt.Errorf("remote: marshalling payload: %w", err)
 	}
-	return b, nil
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
 }
 
 // unmarshalJSON deserialises a JsonResp/JsonReq payload into v. An empty

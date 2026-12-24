@@ -1,5 +1,5 @@
 import { apiFetch, BackendUnavailableError, fetchJSON, postJSON, queryString, raiseForUnauthorized, readJSON } from './api.requests';
-import { MessageTooLargeError, REFUSED_HEADER, SendRefusedError } from './sendRefused';
+import { messageBody, MessageTooLargeError, REFUSED_HEADER, SendRefusedError } from './sendRefused';
 import type { AgentInfo, NewSessionTarget, PrepareSessionResponse, StartSessionRequest, StartSessionResponse,
   ResolveTargetsResponse, Session, NotifyEntry, SessionDetail, SessionChanges, SessionInfo, TaskSessionData,
   SessionModelsResponse, PermissionRule, SlashCommand, ShareLink, GlobalShareLink,
@@ -59,7 +59,7 @@ export const sessionApi = {
     postJSON<ResolveTargetsResponse>('/api/sessions/resolve-targets', { dir, ...(remoteId ? { remoteId } : {}) }),
   prepareSession: (target: NewSessionTarget & { selectedOnly?: boolean; pendingClone?: boolean }, signal?: AbortSignal) =>
     postJSON<PrepareSessionResponse>('/api/sessions/prepare', target, { signal }),
-  startSession: (req: StartSessionRequest) => postJSON<StartSessionResponse>('/api/sessions/start', req),
+  startSession: (req: StartSessionRequest) => postJSON<StartSessionResponse>('/api/sessions/start', req, { message: true }),
   createSession: async (directory: string, platform?: string, title?: string) => {
     const resp = await apiFetch('/api/sessions', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -89,7 +89,7 @@ export const sessionApi = {
     const query = platform ? `?platform=${encodeURIComponent(platform)}` : '';
     const resp = await apiFetch(`/api/session/${encodeURIComponent(sessionId)}/message${query}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message, images, model, agent, reasoning, queue, shareAsides }),
+      body: messageBody({ message, images, model, agent, reasoning, queue, shareAsides }),
     });
     if (resp.status === 204) return;
     if (resp.status === 413) throw new MessageTooLargeError();

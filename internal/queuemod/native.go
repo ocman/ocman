@@ -133,7 +133,8 @@ func (s *Module) EnqueueFollowUp(ctx context.Context, platformID string, send pl
 			// prompt twice, so it is surfaced instead.
 			if !errors.Is(err, platforms.ErrUnsupported) {
 				var upstream *platforms.UpstreamError
-				if !errors.As(err, &upstream) {
+				// A size refusal is definite too: nothing was admitted.
+				if !errors.As(err, &upstream) && !errors.Is(err, platforms.ErrMessageTooLarge) {
 					// HTTP 5xx is automatically replayed by the composer. A
 					// lost response after native admission has an unknown
 					// outcome, so use the non-replayable upstream-error path

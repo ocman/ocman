@@ -1,3 +1,4 @@
+import { MAX_MESSAGE_BYTES, MessageTooLargeError } from './sendRefused';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { api, AuthError, BackendUnavailableError, fetchJSON, postJSON, registerAuthErrorHandler } from './api';
 import { reportConnectionDrop } from './pageResume';
@@ -63,6 +64,19 @@ describe('api.sendMessage', () => {
     stubFetch(() => new Response('<html>nginx</html>', { status: 413 }));
 
     await expect(api.sendMessage('s1', 'hello')).rejects.toMatchObject({ name: 'MessageTooLargeError', message: expect.stringMatching(/too large to send.*images/) });
+  });
+
+  it.each([
+    ['send', (text: string) => api.sendMessage('s1', text)],
+    ['start', (text: string) => api.startSession({ directory: '/r', platform: 'p', send: { message: text } } as never)],
+  ])('refuses an oversized %s before uploading it', async (_name, send) => {
+    const captured: string[] = [];
+    stubFetch((url) => { captured.push(url); return new Response('{}', { status: 413 }); });
+
+    await expect(send('a'.repeat(MAX_MESSAGE_BYTES))).rejects.toBeInstanceOf(MessageTooLargeError);
+    expect(captured).toEqual([]);
+    await expect(send('small')).rejects.toBeInstanceOf(MessageTooLargeError);
+    expect(captured).toHaveLength(1);
   });
 
   it('classifies a transient server failure as retryable', async () => {

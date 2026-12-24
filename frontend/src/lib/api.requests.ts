@@ -1,6 +1,7 @@
 import { record as recordPerf, templatePath } from './perfRing';
 import { markBackendReachable, markBackendUnreachable, reportNetworkFailure } from './backendStatus';
 import { reportConnectionDrop } from './pageResume';
+import { messageBody, MessageTooLargeError } from './sendRefused';
 
 export class AuthError extends Error {
   constructor(message = 'unauthorized') {
@@ -133,19 +134,22 @@ export async function fetchJSON<T>(url: string, signal?: AbortSignal): Promise<T
 
 export async function postJSON<TResp, TReq = unknown>(
   url: string, body: TReq,
-  opts?: { signal?: AbortSignal; parseJSON?: boolean; method?: 'POST' | 'PATCH' | 'PUT' | 'DELETE'; headers?: Record<string, string>; acceptStatus?: number; responseError?: (response: Response) => Promise<Error> },
+  // message: the body carries a message with inline images, which has a size limit.
+  opts?: { message?: boolean; signal?: AbortSignal; parseJSON?: boolean; method?: 'POST' | 'PATCH' | 'PUT' | 'DELETE'; headers?: Record<string, string>; acceptStatus?: number; responseError?: (response: Response) => Promise<Error> },
 ): Promise<TResp> {
   const method = opts?.method ?? 'POST';
   const startedAt = performance.now();
   let status = 0;
   try {
     const hasBody = body !== undefined;
+    const serialize = opts?.message ? messageBody : JSON.stringify;
     const resp = await apiFetch(url, {
       method, headers: { ...(hasBody ? { 'Content-Type': 'application/json' } : {}), ...opts?.headers },
-      body: hasBody ? JSON.stringify(body) : undefined, signal: opts?.signal,
+      body: hasBody ? serialize(body) : undefined, signal: opts?.signal,
     });
     status = resp.status;
     if (!resp.ok && resp.status !== opts?.acceptStatus) {
+      if (resp.status === 413 && opts?.message) throw new MessageTooLargeError();
       if (resp.status !== 401 && opts?.responseError) throw await opts.responseError(resp);
       await throwForStatus(resp);
     }

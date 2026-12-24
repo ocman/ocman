@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,7 +15,7 @@ import (
 
 // A message the hub accepts must also fit the remote's gRPC server, whose
 // default limit is 4 MiB.
-func TestRemoteSendMessage_AcceptsHubSizedImages(t *testing.T) {
+func TestRemoteSendMessage_AcceptsHubSizedMessages(t *testing.T) {
 	fake := &fakePlatform{id: "opencode"}
 	registry := platforms.NewRegistry()
 	registry.Register(fake)
@@ -35,12 +36,20 @@ func TestRemoteSendMessage_AcceptsHubSizedImages(t *testing.T) {
 	rp := newRemotePlatform(conn, "opencode", func() string { return "Owner" })
 
 	image := "data:image/png;base64," + strings.Repeat("A", httpx.MaxSendMessageBody-1024)
-	err = rp.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: testSessionID, Images: []platforms.ImageAttachment{{URL: image, Mime: "image/png"}}})
-	if err != nil {
-		t.Fatalf("SendMessage: %v", err)
-	}
-	if fake.sent == nil || len(fake.sent.Images) != 1 || len(fake.sent.Images[0].URL) != len(image) {
-		t.Fatal("remote did not receive the whole image")
+	for name, req := range map[string]platforms.SendMessageRequest{
+		"image": {Images: []platforms.ImageAttachment{{URL: image, Mime: "image/png"}}},
+		// HTML escaping would turn each of these into six bytes on the wire.
+		"markup": {Message: strings.Repeat("<", httpx.MaxSendMessageBody-1024)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			req.SessionID = testSessionID
+			if err := rp.SendMessage(t.Context(), req); err != nil {
+				t.Fatalf("SendMessage: %v", err)
+			}
+			if fake.sent == nil || fake.sent.Message != req.Message || !slices.Equal(fake.sent.Images, req.Images) {
+				t.Fatal("remote did not receive the whole message")
+			}
+		})
 	}
 }
 

@@ -22,12 +22,15 @@ export class MessageTooLargeError extends SendRefusedError {
 }
 
 /**
- * Refuses an oversized message before uploading it: a server that stops reading
- * early looks like a lost connection, which the composer would keep retrying.
+ * Serializes a message request, refusing one the backend would. Checked before
+ * uploading: a server that stops reading early looks like a lost connection,
+ * which the composer would keep retrying.
  */
-export function assertMessageFits(message: string, images: { url: string; mime: string }[] = []) {
-  // Data URLs are ASCII, so their length is their size. The slack covers the other fields.
-  const bytes = new Blob([JSON.stringify(message)]).size + 4096
-    + images.reduce((total, image) => total + image.url.length + image.mime.length + 32, 0);
+export function messageBody(request: unknown): string {
+  const body = JSON.stringify(request);
+  // UTF-8 needs at most three bytes per UTF-16 unit, so most messages skip the count.
+  if (body.length * 3 <= MAX_MESSAGE_BYTES) return body;
+  const bytes = new Blob([body]).size;
   if (bytes > MAX_MESSAGE_BYTES) throw new MessageTooLargeError(bytes);
+  return body;
 }

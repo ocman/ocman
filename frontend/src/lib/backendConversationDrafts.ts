@@ -210,7 +210,7 @@ export function shouldArchiveBackendDraft(record?: BackendConversationDraft) {
 
 export async function acceptBackendDraft(id: string, request: DurableStartRequest) {
   // Admission stores the complete payload independently of draft autosaves.
-  const draft = await postJSON<BackendConversationDraft>(`/api/session-drafts/${encodeURIComponent(id)}/start`, request);
+  const draft = await postJSON<BackendConversationDraft>(`/api/session-drafts/${encodeURIComponent(id)}/start`, request, { message: true });
   useBackendConversationDrafts.setState((state) => {
     const saveErrors = { ...state.saveErrors }; delete saveErrors[id];
     const conflicts = { ...state.conflicts }; delete conflicts[id];
@@ -220,7 +220,7 @@ export async function acceptBackendDraft(id: string, request: DurableStartReques
 
 export async function queueBackendDraft(id: string, request: NonNullable<DurableStartRequest['send']>) {
   // An uncertain queue acknowledgement must not enter Composer's automatic retry loop.
-  try { await postJSON<void>(`/api/session-drafts/${encodeURIComponent(id)}/messages`, request, { parseJSON: false }); }
+  try { await postJSON<void>(`/api/session-drafts/${encodeURIComponent(id)}/messages`, request, { message: true, parseJSON: false }); }
   catch (error) { throw new Error(error instanceof Error ? error.message : String(error), { cause: error }); }
 }
 

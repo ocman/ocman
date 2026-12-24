@@ -25,7 +25,7 @@ import { isPromptBusy } from '../../lib/promptBusy';
 import { InlineAlert } from '../InlineAlert';
 import { asideName, parseAsideDraft, useAsidesContext, type AsideDraft } from '../../lib/asides';
 import { asideNames, asideReferences, shareProblem } from '../../lib/asideShares';
-import { assertMessageFits, SendRefusedError } from '../../lib/sendRefused';
+import { SendRefusedError } from '../../lib/sendRefused';
 import { LoadingState } from '../LoadingState';
 
 export type { AttachedImage } from './useComposerAttachments';
@@ -290,11 +290,8 @@ export function Composer({
         const problem = asides && shareProblem(numbers, asides);
         return problem && !(queue && problem.waiting) ? problem.message : '';
       };
-      const send = () => {
-        assertMessageFits(withFileReferences(text), images);
-        return onSend?.(withFileReferences(text), images.length > 0 ? images : undefined, queue,
-          attachments.deferredFiles.length > 0 ? attachments.deferredFiles : undefined);
-      };
+      const send = () => onSend?.(withFileReferences(text), images.length > 0 ? images : undefined, queue,
+        attachments.deferredFiles.length > 0 ? attachments.deferredFiles : undefined);
       void runSubmit(blocking(knownAsides) ? async () => {
         // This list can be behind. Read it again; if that fails, the server decides.
         const reason = blocking(await refreshAsides?.());

@@ -300,3 +300,19 @@ func TestQueueFlush_JoinsNativeQueueBehindOlderItems(t *testing.T) {
 		t.Fatalf("ocman queue = %d, want drained", n)
 	}
 }
+
+// A size refusal is definite: nothing was accepted and it cannot fit later, so
+// the user must see it, and ocman's own queue must not hold the message either.
+func TestEnqueueFollowUp_NativeSizeRefusalIsFinal(t *testing.T) {
+	srv, reg := newSessionsTestServer(t)
+	p := newNativeQueuePlatform()
+	p.SendMessageFn = func(platforms.SendMessageRequest) error { return platforms.ErrMessageTooLarge }
+	reg.Register(p)
+	rr := postMessage(t, srv, "s1", `{"message":"later","queue":true}`)
+	if rr.Code != http.StatusRequestEntityTooLarge || rr.Header().Get(RefusedHeader) == "" {
+		t.Fatalf("status = %d, headers %v; want a refused 413", rr.Code, rr.Header())
+	}
+	if n := ocmanQueued(t, srv); n != 0 {
+		t.Fatalf("ocman queue = %d, want 0", n)
+	}
+}

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BackendUnavailableError } from '../../lib/api';
-import { MessageTooLargeError, SendRefusedError } from '../../lib/sendRefused';
+import { MAX_MESSAGE_BYTES, MessageTooLargeError, SendRefusedError } from '../../lib/sendRefused';
 import { sendWithSwitch, SwitchSendError } from './platformSwitchSend';
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -43,4 +43,9 @@ it('says a message is too large, but reports a switch that already happened', as
   fetchMock.mockResolvedValueOnce(tooLarge()).mockResolvedValueOnce(tooLarge({ 'X-Ocman-Switched': 'second' }));
   await expect(sendWithSwitch(request)).rejects.toBeInstanceOf(MessageTooLargeError);
   await expect(sendWithSwitch(request)).rejects.toMatchObject({ name: 'SwitchSendError', switched: 'second' });
+});
+
+it('refuses an oversized message before asking for a switch', async () => {
+  await expect(sendWithSwitch({ ...request, message: 'a'.repeat(MAX_MESSAGE_BYTES) })).rejects.toBeInstanceOf(MessageTooLargeError);
+  expect(fetchMock).not.toHaveBeenCalled();
 });
