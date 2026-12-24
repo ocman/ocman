@@ -12,10 +12,10 @@ it.each<[string, number[]]>([
   ['btw, btw-1 and @btw', []], ['me@btw-1', []], ['@btw-1.example.com', []], ['@btw-1x @btw-1-2 @btw-1_a', []],
   ['@btw-0 @btw-01 @btw-', []], ['é@btw-1 @btw-1é', []], ['@btw-12345678901234567890', []], ['@btw-@btw-5', []], ['@BTW-1', []],
   ['https://x.dev/@btw-1', []], ['https://x.dev/?u=@btw-1&v', []], ['x.dev/#@btw-1 a+@btw-1', []], ['[@btw-1](https://x.dev)', [1]],
-  ['https://x.dev/a,@btw-1', []], ['(HTTPS://x.dev/(@btw-1)', []], ['www.x.dev/a;@btw-1', []], ['[a](/b,@btw-1)', []], ['https://x.dev/a, @btw-1', [1]],
+  ['https://x.dev/a,@btw-1', []], ['(HTTPS://x.dev/(@btw-1)', []], ['www.x.dev/a;@btw-1', []], ['[a](/b,@btw-1)', []], ['https://x.dev(@btw-1 for details)', [1]], ['https://x.dev/a_(@btw-1)', []], ['https://x.dev/((@btw-1)', [1]], ['https://x.dev/((@btw-1))', []], ['https://x.dev/a, @btw-1', [1]],
   ['[docs](https://x.dev)@btw-1', [1]], ['[docs](https://x.dev/a_(b)),@btw-1', [1]], ['(https://x.dev)@btw-1', [1]], ["(https://x.dev),@btw-1", [1]], ["(https://x.dev/a_(b))@btw-1", [1]], ["'https://x.dev'@btw-1", [1]], ["`https://x.dev`@btw-1", [1]],
   ['<https://x.dev/a]@btw-1>', []], ['<https://x.dev/a)@btw-1>', []], ['[a](<https://x.dev/b)@btw-1>)', []], ['[a](/b]@btw-1)', []], ['[a](/b\\)@btw-1)', []], ['https://x.dev/a]@btw-1', []], ['[a](<https://x.dev/b>)@btw-1', [1]], ['https://x.dev<@btw-1', [1]],
-  ['<https://x.dev>@btw-1', [1]], ['[https://x.dev](/a)@btw-1', []], ['[https://x.dev](/a,@btw-1)', []], ['[a](/b)[c](/d,@btw-1)', []], ['https://x.dev/a_(b),@btw-1', []],
+  ['<https://x.dev>@btw-1', [1]], ['[https://x.dev](/a)@btw-1', [1]], ['[https://x.dev/p](/a)@btw-1', [1]], ['[https://x.dev/p](https://y.dev/q)@btw-1', [1]], ['[https://x.dev/p](https://y.dev/q,@btw-1)', []], ['[https://x.dev](/a,@btw-1)', []], ['[a](/b)[c](/d,@btw-1)', []], ['https://x.dev/a_(b),@btw-1', []],
 ])('finds the references in %j', (text, want) => {
   expect(asideReferences(text)).toEqual(want);
   // What is shared must show as a chip, never as part of a link the transcript draws.

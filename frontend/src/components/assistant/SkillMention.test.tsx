@@ -13,6 +13,11 @@ it('preserves balanced parentheses inside a URL and leaves surrounding punctuati
   expect(container).toHaveTextContent(`Read (${href}), then continue.`);
 });
 
+it('links the label and the target of a Markdown link separately', () => {
+  render(<SkillMentionText text="See [https://x.dev/a](https://y.dev/b), then continue." />);
+  expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['https://x.dev/a', 'https://y.dev/b']);
+});
+
 vi.mock('../../lib/api.skillFiles', () => ({ sessionSkillFiles: vi.fn() }));
 vi.mock('@pierre/diffs/react', () => ({
   File: ({ file }: { file: { contents: string } }) => <pre>{file.contents}</pre>,

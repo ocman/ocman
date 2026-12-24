@@ -10,9 +10,9 @@ const SUFFIX = 'End of Ocman side questions.';
 const TOKEN = /(?<![\w\-\u0080-\uffff/=?&#%.+~:])@btw-([1-9]\d{0,8})(?![\w\-\u0080-\uffff]|\.[\w\-\u0080-\uffff])/g;
 
 /** Whether a web link is still open at index, with the boundaries the transcript renders (conversationURLs):
- *  a bare link runs to a space, quote, angle bracket or unmatched closing parenthesis, one in angle
- *  brackets to `>`, a Markdown target to its closing parenthesis. */
-function inLink(text: string, index: number) {
+ *  a bare link runs to a space, quote, angle bracket or unmatched closing parenthesis or the target it
+ *  labels, one in angle brackets to `>`, a Markdown target to its closing parenthesis. */
+function inLink(text: string, index: number, end: number) {
   let start = index;
   while (start > 0 && !' \t\r\n'.includes(text[start - 1])) start--;
   const word = text.slice(start, index).toLowerCase();
@@ -20,7 +20,7 @@ function inLink(text: string, index: number) {
   let depth = 0;
   for (let i = 0; i < word.length; i++) {
     const starts = (prefix: string) => word.startsWith(prefix, i);
-    if (link === 'bare' && '<>"\'`'.includes(word[i])) link = null; // `<` can start the next one
+    if (link === 'bare' && ('<>"\'`'.includes(word[i]) || starts(']('))) link = null; // `<` and `](` can start the next one
     if (!link) {
       if (starts('](<')) { link = 'angle'; i += 2; }
       else if (starts('](')) { link = 'target'; depth = 0; i++; }
@@ -31,7 +31,13 @@ function inLink(text: string, index: number) {
     else if (starts('(')) depth++;
     else if (starts(')') && --depth < 0) link = null;
   }
-  return link !== null;
+  if (link !== 'bare' || !depth) return link !== null;
+  // It stops before a parenthesis it never closes, which only the rest of it tells.
+  for (const [part] of text.slice(end).match(/^(?:(?!\]\()[^\s<>"'`])*/)![0].matchAll(/[()]/g)) {
+    depth += part === '(' ? 1 : -1;
+    if (!depth) return true;
+  }
+  return false;
 }
 
 /** Splits text into plain strings and the numbers of the asides it references. */
@@ -39,7 +45,7 @@ export function splitAsideReferences(text: string): (string | number)[] {
   const parts: (string | number)[] = [];
   let end = 0;
   for (const match of text.matchAll(TOKEN)) {
-    if (inLink(text, match.index)) continue;
+    if (inLink(text, match.index, match.index + match[0].length)) continue;
     parts.push(text.slice(end, match.index), Number(match[1]));
     end = match.index + match[0].length;
   }

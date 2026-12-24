@@ -54,7 +54,7 @@ func references(text string, limit int) []int {
 			end++
 		}
 		digits := text[at:end]
-		if inLink(text[:start]) || start > 0 && (isWord(text[start-1]) || strings.IndexByte(linkBytes, text[start-1]) >= 0) || end < len(text) && isWord(text[end]) ||
+		if inLink(text[:start], text[end:]) || start > 0 && (isWord(text[start-1]) || strings.IndexByte(linkBytes, text[start-1]) >= 0) || end < len(text) && isWord(text[end]) ||
 			end+1 < len(text) && text[end] == '.' && isWord(text[end+1]) || strings.HasPrefix(digits, "0") {
 			continue
 		}
@@ -71,17 +71,18 @@ var autolink = regexp.MustCompile(`^<[a-z][a-z0-9+.-]*:`)
 
 // inLink reports whether a web link is still open where before ends, with the
 // boundaries the transcript renders (conversationURLs in the frontend): a bare
-// link runs to a space, quote, angle bracket or unmatched closing parenthesis,
-// one in angle brackets to ">", and a Markdown target to its closing parenthesis.
-// linkBytes alone does not tell, because any punctuation is legal in one.
-func inLink(before string) bool {
+// link runs to a space, quote, angle bracket, unmatched closing parenthesis or the
+// target it labels, one in angle brackets to ">", and a Markdown target to its closing parenthesis.
+// A bare link also stops before a parenthesis it never closes, which only after
+// tells. linkBytes alone does not tell, because any punctuation is legal in one.
+func inLink(before, after string) bool {
 	word := strings.ToLower(before[strings.LastIndexAny(before, " \t\r\n")+1:])
 	const none, bare, angle, target = 0, 1, 2, 3
 	in, depth := none, 0
 	for i := 0; i < len(word); i++ {
 		rest := word[i:]
-		if in == bare && strings.IndexByte("<>\"'`", rest[0]) >= 0 {
-			in = none // "<" can start the next one
+		if in == bare && (strings.IndexByte("<>\"'`", rest[0]) >= 0 || strings.HasPrefix(rest, "](")) {
+			in = none // "<" and "](" can start the next one
 		}
 		switch {
 		case in == none && strings.HasPrefix(rest, "](<"):
@@ -104,7 +105,20 @@ func inLink(before string) bool {
 			}
 		}
 	}
-	return in != none
+	if in != bare || depth == 0 {
+		return in != none
+	}
+	for i := 0; i < len(after) && strings.IndexByte(" \t\r\n<>\"'`", after[i]) < 0 && !strings.HasPrefix(after[i:], "]("); i++ {
+		switch after[i] {
+		case '(':
+			depth++
+		case ')':
+			if depth--; depth == 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // linkBytes before a token mean it is part of a link or address.

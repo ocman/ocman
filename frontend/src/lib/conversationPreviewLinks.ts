@@ -16,9 +16,10 @@ export function previewLinkKey(href: string, forgeHosts: ReadonlySet<string>) {
   return `${url.origin}${path}`;
 }
 
-// User messages are plain text. Keep delimiters outside the clickable URL.
+// User messages are plain text. Keep delimiters outside the clickable URL, and
+// end one that labels a Markdown link before the link's target.
 export function* conversationURLs(text: string) {
-  for (const match of text.matchAll(/https?:\/\/[^\s<>"'`]+/g)) {
+  for (const match of text.matchAll(/https?:\/\/(?:(?!\]\()[^\s<>"'`])+/g)) {
     const opens: number[] = [];
     let end = match[0].length;
     for (let i = 0; i < end; i++) {
