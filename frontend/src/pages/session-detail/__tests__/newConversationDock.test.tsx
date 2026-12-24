@@ -115,4 +115,11 @@ it('restores terminal visibility separately for sessions sharing a directory', a
   await switchTo(first.id);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Terminal' })).toHaveAttribute('aria-expanded', 'false'));
   expect(term.createWindow).not.toHaveBeenCalled();
+
+  await switchTo(second.id);
+  term.listWindows.mockResolvedValue({ windows: [{ name: 'replacement', title: 'Replacement shell' }] });
+  await switchTo(first.id);
+  await screen.findByRole('tab', { name: 'Replacement shell' });
+  expect(screen.getByRole('button', { name: 'Terminal' })).toHaveAttribute('aria-expanded', 'false');
+  expect(term.createWindow).not.toHaveBeenCalled();
 });
