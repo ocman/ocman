@@ -42,11 +42,13 @@ fake before enabling it.
   title, and add the filter to any new native read.
 - Claude runs one `claude -p` with every tool denied, no hooks, MCP servers or
   saved session, in a neutral directory. The run is discarded unless its init
-  event lists zero tools.
+  event lists zero tools. It leads its own process group; stopping and cleanup end
+  the whole group, and the slot stays taken until it is gone.
 - Codex and Antigravity have no switch that removes every tool, so they don't
   implement it.
 - `owned.Adapter` records helper usage through `statev2.RecordHelperUsage`,
-  attributed to the conversation. It adds tokens and cost, never a session.
+  attributed to the conversation. It adds tokens and cost, never a session, a
+  request, latency or an outcome.
 
 ## Internal backend protocol and Claude
 

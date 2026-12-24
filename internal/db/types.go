@@ -336,6 +336,7 @@ type HourlyActivity struct {
 // the LLM metrics scanner. It contains only the fields needed to emit OTel
 // counters and histograms — no raw JSON, no session metadata.
 type LLMMessageRow struct {
+	Helper           bool // side question usage: tokens and cost, not a request
 	TimeCreated      int64
 	SessionID        string // owning session, for per-session metric scoping
 	Model            string // "provider/model"

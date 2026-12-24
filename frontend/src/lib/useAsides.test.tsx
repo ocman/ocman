@@ -21,10 +21,10 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-function mount(platform = 'one') {
+function mount(platform = 'one', remote = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
-  return renderHook((props: { platform: string }) => useAsides('s1', props.platform, true), { wrapper, initialProps: { platform } });
+  return renderHook((props: { platform: string }) => useAsides('s1', props.platform, true, remote), { wrapper, initialProps: { platform } });
 }
 
 it('asks and replies on the aside routes only', async () => {
@@ -51,6 +51,15 @@ it('polls while an answer is pending, then stops', async () => {
   const settled = requests.length;
   await act(() => vi.advanceTimersByTimeAsync(10_000));
   expect(requests).toHaveLength(settled);
+});
+
+it('sees what another machine did to a settled card', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  responses = [[aside('answered', 'one')], [aside('answered', 'two')]];
+  const { result } = mount('one', true);
+  await waitFor(() => expect(result.current.asides?.[0].exchanges[0].answer).toBe('one'));
+  await act(() => vi.advanceTimersByTimeAsync(15_100));
+  await waitFor(() => expect(result.current.asides?.[0].exchanges[0].answer).toBe('two'));
 });
 
 it('refetches on its own change event and keeps cards across a platform switch', async () => {

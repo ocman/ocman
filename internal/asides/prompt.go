@@ -46,14 +46,15 @@ func buildPrompt(snapshot Snapshot, asides []Aside, number int, question string)
 }
 
 // quoted lists an aside's answered exchanges; there is nothing to learn from
-// failed or unfinished ones. limit bounds each question and answer.
+// failed or unfinished ones. limit bounds each question and
+// answer as encoded, so text full of escapes cannot outgrow a budget.
 func quoted(a Aside, limit int) []string {
 	var lines []string
 	for _, e := range a.Exchanges {
 		if e.Status != Answered {
 			continue
 		}
-		line, _ := json.Marshal([3]string{a.Reference(), transcriptbrief.Shorten(e.Question, limit), transcriptbrief.Shorten(e.Answer, limit)})
+		line, _ := json.Marshal([3]string{a.Reference(), transcriptbrief.ShortenJSON(e.Question, limit), transcriptbrief.ShortenJSON(e.Answer, limit)})
 		lines = append(lines, string(line)+"\n")
 	}
 	return lines
@@ -71,10 +72,10 @@ func newest(lines []string, budget int) int {
 
 // section writes the newest lines that fit in budget.
 func section(b *strings.Builder, title string, lines []string, budget int) {
-	first := newest(lines, budget)
-	if first == len(lines) {
+	if len(lines) == 0 {
 		return
 	}
+	first := newest(lines, budget)
 	b.WriteString("\n" + title + "\n")
 	if first > 0 {
 		b.WriteString("Earlier entries omitted.\n")

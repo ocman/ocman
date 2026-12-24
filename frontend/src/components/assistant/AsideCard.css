@@ -88,3 +88,6 @@
   /* 16px stops iOS from zooming in on focus. */
   .oc-aside-reply .oc-field { font-size: 16px; }
 }
+@media print {
+  .oc-aside-shared { max-height: none; overflow: visible; }
+}

@@ -6,8 +6,6 @@ import (
 	"math"
 	"sort"
 	"time"
-
-	"github.com/ocman/ocman/internal/analyticsdata"
 )
 
 type historyBucket struct {
@@ -18,7 +16,8 @@ type historyBucket struct {
 }
 
 // historyBuckets combines full UTC-hour summaries with exact boundary facts.
-// Without helpers it leaves out side questions, which cost tokens but aren't activity.
+// Without helpers it leaves out side questions, which cost tokens but aren't
+// activity; with them only their tokens count.
 // Local calendar buckets that split a UTC hour (e.g. Asia/Kathmandu) also read
 // only their boundary facts. No persisted timezone or rounded cutoff is used.
 func (d *DB) historyBuckets(ctx context.Context, since int64, role, dir, machine, format string, valid, helpers bool) ([]historyBucket, error) {
@@ -41,13 +40,13 @@ func (d *DB) historyBuckets(ctx context.Context, since int64, role, dir, machine
 		filters += ` AND s.is_subagent=0`
 	}
 	if !helpers {
-		filters += ` AND s.instance_id NOT IN (SELECT id FROM instance WHERE platform='` + analyticsdata.HelperPlatform + `')`
+		filters += ` AND s.instance_id NOT IN ` + helperInstances
 	}
 	dirClause, dirArgs := sessionScopeWhere(dir, machine)
 	if dirClause != "" {
 		filters += ` AND ` + dirClause
 	}
-	query := `SELECT h.bucket,h.provider,h.model,sum(h.messages),sum(h.input_tokens),sum(h.output_tokens),sum(h.cache_read),sum(h.cache_write),min(h.first_at)
+	query := `SELECT h.bucket,h.provider,h.model,sum(CASE WHEN h.instance_id IN ` + helperInstances + ` THEN 0 ELSE h.messages END),sum(h.input_tokens),sum(h.output_tokens),sum(h.cache_read),sum(h.cache_write),min(h.first_at)
 		FROM history_hour h JOIN session s ON s.instance_id=h.instance_id AND s.id=h.session_id
 		WHERE h.role=? AND h.bucket>=?` + filters + ` GROUP BY h.bucket,h.provider,h.model`
 	args := []any{role, floor}
@@ -101,7 +100,7 @@ func (d *DB) historyBuckets(ctx context.Context, since int64, role, dir, machine
 			buckets = append(buckets, bucket)
 		}
 		raw, _ := json.Marshal(buckets)
-		query = `SELECT f.time_created,f.provider,f.model,f.input_tokens,f.output_tokens,f.cache_read,f.cache_write
+		query = `SELECT f.instance_id NOT IN ` + helperInstances + `,f.time_created,f.provider,f.model,f.input_tokens,f.output_tokens,f.cache_read,f.cache_write
 			FROM json_each(?) boundary CROSS JOIN history_fact f JOIN session s ON s.instance_id=f.instance_id AND s.id=f.session_id
 			WHERE f.role=? AND f.time_created>=max(?,boundary.value) AND f.time_created<boundary.value+3600000`
 		if valid {
@@ -111,7 +110,7 @@ func (d *DB) historyBuckets(ctx context.Context, since int64, role, dir, machine
 			query += ` AND s.is_subagent=0`
 		}
 		if !helpers {
-			query += ` AND s.instance_id NOT IN (SELECT id FROM instance WHERE platform='` + analyticsdata.HelperPlatform + `')`
+			query += ` AND s.instance_id NOT IN ` + helperInstances
 		}
 		if dirClause != "" {
 			query += ` AND ` + dirClause
@@ -125,8 +124,7 @@ func (d *DB) historyBuckets(ctx context.Context, since int64, role, dir, machine
 		defer rows.Close()
 		for rows.Next() {
 			var b historyBucket
-			b.messages = 1
-			if err := rows.Scan(&b.first, &b.provider, &b.model, &b.input, &b.output, &b.read, &b.write); err != nil {
+			if err := rows.Scan(&b.messages, &b.first, &b.provider, &b.model, &b.input, &b.output, &b.read, &b.write); err != nil {
 				return nil, err
 			}
 			b.label = historyCalendarLabel(b.first, format)

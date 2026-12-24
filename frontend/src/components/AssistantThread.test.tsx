@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 
@@ -489,29 +489,6 @@ describe('AssistantThread pagination', () => {
     render(<AssistantThread hasMore onLoadMore={onLoadMore} />);
 
     expect(onLoadMore).toHaveBeenCalledTimes(1);
-  });
-
-  it('pages back to a side question while that helps, then leaves it to the user', async () => {
-    const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 5)));
-    const onLoadMore = vi.fn();
-    const target = { number: 1 };
-    const ui = (oldest: string, loadingMore = false) => <AssistantThread hasMore loadingMore={loadingMore} oldestMessageId={oldest} onLoadMore={onLoadMore} scrollToAside={target} asideNotLoaded />;
-    const { rerender } = render(ui('m9'));
-    await settle();
-    expect(onLoadMore).toHaveBeenCalledTimes(1);
-    rerender(ui('m9', true));
-    rerender(ui('m5'));
-    await settle();
-    expect(onLoadMore).toHaveBeenCalledTimes(2);
-    rerender(ui('m5', true));
-    expect(screen.queryByText(/btw-1 is out of view/)).toBeNull();
-    rerender(ui('m5')); // that page failed or was empty
-    await settle();
-    expect(onLoadMore).toHaveBeenCalledTimes(2);
-    expect(screen.getByText(/btw-1 is out of view/)).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await settle();
-    expect(onLoadMore).toHaveBeenCalledTimes(3);
   });
 });
 

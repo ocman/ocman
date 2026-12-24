@@ -2,6 +2,7 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"net/http"
 	"strings"
 
@@ -77,13 +78,19 @@ func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 	// it to finish. Both paths validate message-or-images.
 	platform := httpx.PlatformHint(r)
 	ctx := r.Context()
+	shared := func(context.Context) {}
+	expanded := ""
 	if req.Queue || req.SwitchTo != "" {
 		// Refuse a bad reference while the user can still fix it, and before a
 		// switch stops work. A queued message may wait for its answer.
 		root := cmp.Or(sessionhandoff.Current(ctx).Root, sessionID)
-		if _, _, err := s.expandAsides(ctx, platform, root, send); err != nil && (!req.Queue || !waitsForAside(err)) {
+		message, record, err := s.expandAsides(ctx, platform, root, send)
+		if err != nil && (!req.Queue || !waitsForAside(err)) {
 			writeSessionSvcError(w, "reading side questions", err)
 			return
+		}
+		if !req.Queue {
+			expanded, shared = message, record
 		}
 	}
 	if req.SwitchTo != "" {
@@ -109,6 +116,11 @@ func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 			platform, sessionID, send.SessionID = next.Platform, next.Binding, next.Binding
 		}
 	}
+	if !req.Queue && req.SwitchTo != "" {
+		// The switch may have stopped work for this message, so send what was
+		// quoted before it: a reply started since must not refuse it now.
+		send.Message, send.ExpandAsides = expanded, false
+	}
 	var err error
 	if req.Queue {
 		if sessionhandoff.Current(r.Context()).AwaitingDelivery() {
@@ -123,6 +135,7 @@ func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 		writeSessionSvcError(w, "sending message", err)
 		return
 	}
+	shared(context.WithoutCancel(ctx))
 	s.resurfaceAfterUserMessage(platform, sessionID)
 	w.WriteHeader(http.StatusNoContent)
 }

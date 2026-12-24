@@ -21,6 +21,9 @@ func (h Item) Line() string {
 	return string(data) + "\n"
 }
 
+// size is len(h.Line()) without building it.
+func (h Item) size() int { return len(`["",""]`) + 1 + jsonLen(h.Role) + jsonLen(h.Text) }
+
 // Excerpt preserves both ends of oversized text, on rune boundaries, and
 // accounts for JSON escaping. It returns "" when nothing useful fits in room.
 func (h Item) Excerpt(room int) string {
@@ -42,6 +45,49 @@ func Shorten(text string, limit int) string {
 		return text
 	}
 	return ends(text, limit/2, limit/2)
+}
+
+// ShortenJSON keeps both ends of text whose JSON encoding is longer than limit bytes.
+func ShortenJSON(text string, limit int) string {
+	if jsonLen(text) <= limit {
+		return text
+	}
+	for n := min(limit, len(text)) / 2; n > 0; n = n * 3 / 4 {
+		if short := ends(text, n, n); jsonLen(short) <= limit {
+			return short
+		}
+	}
+	return ""
+}
+
+// jsonLen is the size of text inside the quotes json.Marshal gives it.
+func jsonLen(text string) int {
+	n := 0
+	for i := 0; i < len(text); {
+		c := text[i]
+		if c < utf8.RuneSelf {
+			i++
+			switch {
+			case c == '"' || c == '\\' || c == '\b' || c == '\f' || c == '\n' || c == '\r' || c == '\t':
+				n += 2
+			case c < ' ' || c == '<' || c == '>' || c == '&':
+				n += 6
+			default:
+				n++
+			}
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(text[i:])
+		i += size
+		switch {
+		case r == utf8.RuneError:
+			size = 3 // an invalid byte becomes U+FFFD
+		case r == '\u2028' || r == '\u2029':
+			size = 6
+		}
+		n += size
+	}
+	return n
 }
 
 func ends(text string, head, tail int) string {
@@ -189,7 +235,6 @@ func Render(items []Item, budget int, notes []string, prefix, separator string) 
 		footer.WriteString(line)
 	}
 	room -= footer.Len()
-	lines := make([]string, len(items))
 	first := -1
 	for i, item := range items {
 		if item.Role == "user" {
@@ -198,17 +243,26 @@ func Render(items []Item, budget int, notes []string, prefix, separator string) 
 		}
 	}
 	// Reserve space for the coverage notice only when the full set won't fit.
+	// Measure first: most of a long history is dropped, so don't encode it.
 	used := 0
+	sizes := make([]int, len(items))
 	for i, item := range items {
-		lines[i] = item.Line()
-		used += len(lines[i])
+		sizes[i] = item.size()
+		used += sizes[i]
 	}
-	if used > room {
+	lines := make([]string, len(items))
+	if used <= room {
+		for i, item := range items {
+			lines[i] = item.Line()
+		}
+	} else {
 		room -= 48
 		// Only the first request and latest message may be excerpted.
 		if first >= 0 && first < len(items)-1 {
-			if len(lines[first]) > room/2 {
+			if sizes[first] > room/2 {
 				lines[first] = items[first].Excerpt(room / 2)
+			} else {
+				lines[first] = items[first].Line()
 			}
 			room -= len(lines[first])
 		} else {
@@ -219,11 +273,10 @@ func Render(items []Item, budget int, notes []string, prefix, separator string) 
 			if i == first && lines[i] != "" {
 				continue
 			}
-			if len(lines[i]) > room {
-				lines[i] = ""
-				if i == len(lines)-1 {
-					lines[i] = items[i].Excerpt(room)
-				}
+			if sizes[i] <= room {
+				lines[i] = items[i].Line()
+			} else if i == len(lines)-1 {
+				lines[i] = items[i].Excerpt(room)
 			}
 			if lines[i] == "" {
 				omitted++

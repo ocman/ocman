@@ -52,7 +52,7 @@ export interface UseSessionResult extends SessionView {
   loadMore: () => Promise<void>;
   loadReadingGap?: () => Promise<void>;
   readingGapError: boolean;
-  seekReadingPosition: (messageId: string, signal: AbortSignal) => Promise<ReadingSeekResult>;
+  seekReadingPosition: (target: string | { at: number }, signal: AbortSignal) => Promise<ReadingSeekResult>;
   /** `storedIds` names the messages that are stored history, for paging. */
   hydrateHistory: (messages: Message[], parts: Part[], storedIds: readonly string[]) => void;
   oldestStoredAt?: number;
@@ -234,11 +234,11 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
   const loadMore = useCallback(() => loadHistory(false), [loadHistory]);
   const loadReadingGap = useCallback(() => loadHistory(true), [loadHistory]);
 
-  const seekReadingPosition = useCallback(async (messageId: string, signal: AbortSignal): Promise<ReadingSeekResult> => {
+  const seekReadingPosition = useCallback(async (target: string | { at: number }, signal: AbortSignal): Promise<ReadingSeekResult> => {
     const superseded = () => signal.aborted || historyGenerationRef.current !== historyGeneration;
     if (!sessionId || !historyReady || superseded()) return 'aborted';
     const before = viewRef.current;
-    const page = await readHistoryPage(messageId, pageSize, signal, (limit, offset) =>
+    const page = await readHistoryPage(target, pageSize, signal, (limit, offset) =>
       fetchSession(sessionId, limit, offset, signal, routedPlatform, true));
     const current = viewRef.current;
     if (superseded() || current.sessionId !== sessionId || current.session?.platform !== before.session?.platform) return 'aborted';

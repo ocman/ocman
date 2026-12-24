@@ -88,7 +88,9 @@ func (m *llmMetrics) record(ctx context.Context, row db.LLMMessageRow, pt *prici
 		attribute.String("session_id", row.SessionID),
 	)
 
-	m.requests.Add(ctx, 1, reqAttrs)
+	if !row.Helper {
+		m.requests.Add(ctx, 1, reqAttrs)
+	}
 	m.tokensInput.Add(ctx, row.InputTokens, attrs)
 	m.tokensOutput.Add(ctx, row.OutputTokens, attrs)
 	m.cacheRead.Add(ctx, row.CacheReadTokens, attrs)
@@ -100,7 +102,7 @@ func (m *llmMetrics) record(ctx context.Context, row db.LLMMessageRow, pt *prici
 			m.calcCost.Add(ctx, cc, attrs)
 		}
 	}
-	if row.DurationMs > 0 {
+	if row.DurationMs > 0 && !row.Helper {
 		m.duration.Record(ctx, float64(row.DurationMs)/1000.0, attrs)
 	}
 }
@@ -138,7 +140,13 @@ func (m *Module) runStoredLLMMetricsTick(ctx context.Context, metrics *llmMetric
 		return
 	}
 	var next int64
-	err := m.withStoredAnalytics(ctx, func(reader *db.DB) error { var err error; next, err = reader.GetMaxMessageTime(ctx); return err })
+	var helpers int64
+	err := m.withStoredAnalytics(ctx, func(reader *db.DB) (err error) {
+		if next, err = reader.GetMaxMessageTime(ctx); err == nil {
+			helpers, err = reader.GetHelperUsageCursor(ctx)
+		}
+		return err
+	})
 	if err != nil {
 		if ctx.Err() == nil {
 			module.ReportError(ctx, err)
@@ -151,17 +159,25 @@ func (m *Module) runStoredLLMMetricsTick(ctx context.Context, metrics *llmMetric
 		}
 		return
 	}
-	*hwm = next
+	*hwm, m.helperCursor = next, helpers
 	*seeded = true
 }
 
 func (m *Module) runLLMMetricsTick(ctx context.Context, metrics *llmMetrics, hwm *int64) {
 	// Telemetry must keep collecting when no ocman metrics page is visible;
 	// external dashboards do not hold browser activity leases.
-	getMessages := m.getNewAssistantMessages
+	getMessages, helperCursor := m.getNewAssistantMessages, m.helperCursor
 	if getMessages == nil {
 		getMessages = func(ctx context.Context, since int64) (rows []db.LLMMessageRow, next int64, err error) {
-			err = m.withStoredAnalytics(ctx, func(reader *db.DB) error { rows, next, err = reader.GetNewAssistantMessages(ctx, since); return err })
+			err = m.withStoredAnalytics(ctx, func(reader *db.DB) error {
+				var helpers []db.LLMMessageRow
+				if rows, next, err = reader.GetNewAssistantMessages(ctx, since); err != nil {
+					return err
+				}
+				helpers, helperCursor, err = reader.GetNewHelperUsage(ctx, helperCursor)
+				rows = append(rows, helpers...)
+				return err
+			})
 			return rows, next, err
 		}
 	}
@@ -177,5 +193,5 @@ func (m *Module) runLLMMetricsTick(ctx context.Context, metrics *llmMetrics, hwm
 			metrics.record(ctx, row, pt)
 		}
 	}
-	*hwm = newHWM
+	*hwm, m.helperCursor = newHWM, helperCursor
 }

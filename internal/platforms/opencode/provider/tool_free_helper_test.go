@@ -354,3 +354,26 @@ func watchHelperEvents(t *testing.T, port string, out io.Writer) {
 		}
 	})
 }
+
+// Stopping can hang while the stored usage is still readable.
+func TestStoppedToolFreeHelperReportsItsUsage(t *testing.T) {
+	s, f := startHelperServer(t, platformtest.HelperHangs)
+	s.stuck = true
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		for ctx.Err() == nil {
+			s.mu.Lock()
+			asked := len(s.prompts) > 0
+			s.mu.Unlock()
+			if asked {
+				cancel()
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+	result, err := portHelper{legacyHTTP(), f.Port()}.RunToolFreeHelper(ctx, platforms.ToolFreeHelperRequest{ID: platforms.NewHelperID(), Prompt: "q"})
+	if !errors.Is(err, context.Canceled) || result == nil || result.Text != "" || len(result.Usage) != 1 || result.Usage[0].TokensInput != 11 || result.Usage[0].Cost != 0.25 {
+		t.Fatalf("result = %+v, %v", result, err)
+	}
+}

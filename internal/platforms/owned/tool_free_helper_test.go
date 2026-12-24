@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/sessioncatalog"
 	"github.com/ocman/ocman/internal/statev2"
 )
 
@@ -16,6 +17,8 @@ type helperNative struct {
 	*nativePlatform
 	err     error
 	cleaned string
+	runs    int
+	stop    context.CancelFunc
 }
 
 func (p *helperNative) Capabilities() platforms.Capabilities { return platforms.Capabilities{} }
@@ -26,6 +29,10 @@ type plainNative struct{ *nativePlatform }
 func (plainNative) Capabilities() platforms.Capabilities { return platforms.Capabilities{Asides: true} }
 
 func (p *helperNative) RunToolFreeHelper(context.Context, platforms.ToolFreeHelperRequest) (*platforms.ToolFreeHelperResult, error) {
+	p.runs++
+	if p.stop != nil {
+		p.stop()
+	}
 	text := "answer"
 	if p.err != nil {
 		text = ""
@@ -67,7 +74,7 @@ func TestToolFreeHelperRecordsUsageForTheConversation(t *testing.T) {
 		p.err = failure
 		ctx, cancel := context.WithCancel(t.Context())
 		if failure != nil {
-			cancel()
+			p.stop = cancel
 		}
 		req := platforms.ToolFreeHelperRequest{ID: platforms.NewHelperID(), SessionID: rows[0].ID, Directory: "/repo"}
 		if _, err := a.RunToolFreeHelper(ctx, req); !errors.Is(err, failure) {
@@ -104,5 +111,24 @@ func TestToolFreeHelperRecordsUsageForTheConversation(t *testing.T) {
 	after, err := a.Sessions(t.Context(), "", 0)
 	if err != nil || len(after) != len(rows) {
 		t.Fatalf("listing changed: %+v, %v", after, err)
+	}
+}
+
+// After an account or server was replaced its conversations stay readable, but
+// the new one must not be sent them.
+func TestToolFreeHelperRefusesARetainedConversation(t *testing.T) {
+	a, native, _ := fixture(t)
+	publish(t, a, native.rows...)
+	if _, err := a.store.Reconcile(t.Context(), sessioncatalog.Source{OwnerID: "owner", Platform: "test", SourceKey: "previous"}, []sessioncatalog.NativeSession{{ID: "native", Directory: "/repo"}}); err != nil {
+		t.Fatal(err)
+	}
+	retained, err := a.store.FindBinding(t.Context(), sessioncatalog.Binding{OwnerID: "owner", Platform: "test", SourceKey: "previous", NativeID: "native"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &helperNative{nativePlatform: native}
+	a.native = p
+	if _, err := a.RunToolFreeHelper(t.Context(), platforms.ToolFreeHelperRequest{ID: platforms.NewHelperID(), SessionID: retained.ID}); !errors.Is(err, platforms.ErrHistoryUnavailable) || p.runs != 0 {
+		t.Fatalf("ran %d times, %v", p.runs, err)
 	}
 }

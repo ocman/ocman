@@ -11,7 +11,22 @@ func migrateQueueSwitch(tx *sql.Tx) error {
 }
 
 func migrateQueueExpandAsides(tx *sql.Tx) error {
-	return addQueueColumn(tx, "expand_asides", "INTEGER NOT NULL DEFAULT 0")
+	if err := addQueueColumn(tx, "expand_asides", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	return redactQueueErrors(tx)
+}
+
+// redactQueueErrors drops raw send errors: the queue now shows them to clients.
+// Reasons Ocman worded itself stay.
+func redactQueueErrors(tx *sql.Tx) error {
+	var exists bool
+	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM pragma_table_info('queued_message') WHERE name='last_error')`).Scan(&exists); err != nil || !exists {
+		return err
+	}
+	_, err := tx.Exec(`UPDATE queued_message SET last_error='The message could not be delivered.' WHERE last_error<>''
+ AND last_error NOT LIKE 'Switch committed. %' AND last_error NOT LIKE 'Native cancellation unconfirmed. %'`)
+	return err
 }
 
 func addQueueColumn(tx *sql.Tx, column, definition string) error {

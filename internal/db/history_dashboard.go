@@ -13,6 +13,10 @@ import (
 
 const dashboardHour = int64(3600000)
 
+// helperInstances lists the sources of side question usage. Those rows cost
+// tokens and money but are not requests, sessions or agent activity.
+const helperInstances = `(SELECT id FROM instance WHERE platform='` + analyticsdata.HelperPlatform + `')`
+
 // dashboardHourAggregates mirrors statev2's analytics_hour aggregates so exact
 // boundary facts fold into the same shape as maintained hour rows.
 const dashboardHourAggregates = `min(time_created),max(time_created),count(*),
@@ -29,6 +33,7 @@ const dashboardHourAggregates = `min(time_created),max(time_created),count(*),
 // calendar label, agent, model and stop reason. Pricing and session identity
 // are applied when assembling a response, so groups are safe to share.
 type dashboardGroup struct {
+	helper                               bool // side question: only its tokens and cost count
 	instance, session, title, directory  string
 	label                                string
 	rawAgent, provider, rawModel, finish string
@@ -152,7 +157,7 @@ func (d *DB) loadDashboardWindow(ctx context.Context, opts MetricsDashboardOptio
 	if dirClause != "" {
 		dirFilter = ` AND ` + dirClause
 	}
-	query := `SELECT h.instance_id,h.session_id,s.title,s.directory,h.bucket,h.agent,h.provider,h.model,h.finish,
+	query := `SELECT h.instance_id IN ` + helperInstances + `,h.instance_id,h.session_id,s.title,s.directory,h.bucket,h.agent,h.provider,h.model,h.finish,
 		h.first_at,h.last_at,h.messages,h.input_tokens,h.output_tokens,h.cache_read,h.cache_write,h.cost,
 		h.completed,h.errors,h.successes,h.duration_ms,h.timed,h.agent_ms,h.tool_ms,h.unknown_ms,
 		h.tokens_per_second,h.throughput,h.cache_efficiency,h.priced_cost,h.unpriced_input,h.unpriced_output,h.unpriced_read,h.unpriced_write
@@ -173,7 +178,7 @@ func (d *DB) loadDashboardWindow(ctx context.Context, opts MetricsDashboardOptio
 	for rows.Next() {
 		var g dashboardGroup
 		var bucket int64
-		if err := rows.Scan(append([]any{&g.instance, &g.session, &g.title, &g.directory, &bucket, &g.rawAgent, &g.provider, &g.rawModel, &g.finish}, g.sums()...)...); err != nil {
+		if err := rows.Scan(append([]any{&g.helper, &g.instance, &g.session, &g.title, &g.directory, &bucket, &g.rawAgent, &g.provider, &g.rawModel, &g.finish}, g.sums()...)...); err != nil {
 			return nil, err
 		}
 		g.label = calendarLabel(bucket, layout)
@@ -217,7 +222,7 @@ func (d *DB) loadDashboardWindow(ctx context.Context, opts MetricsDashboardOptio
 	if err != nil {
 		return nil, err
 	}
-	query = `SELECT instance_id,session_id,title,directory,k,agent,provider,model,finish,` + dashboardHourAggregates + `
+	query = `SELECT instance_id IN ` + helperInstances + `,instance_id,session_id,title,directory,k,agent,provider,model,finish,` + dashboardHourAggregates + `
 		FROM (SELECT f.*,s.title,s.directory,json_extract(r.value,'$[2]') AS k
 			FROM json_each(?) r CROSS JOIN history_fact f JOIN session s ON s.instance_id=f.instance_id AND s.id=f.session_id
 			WHERE f.role='assistant' AND f.valid=1 AND f.time_created>=json_extract(r.value,'$[0]') AND f.time_created<json_extract(r.value,'$[1]')` + dirFilter + `)
@@ -229,7 +234,7 @@ func (d *DB) loadDashboardWindow(ctx context.Context, opts MetricsDashboardOptio
 	defer rows.Close()
 	for rows.Next() {
 		var g dashboardGroup
-		if err := rows.Scan(append([]any{&g.instance, &g.session, &g.title, &g.directory, &g.label, &g.rawAgent, &g.provider, &g.rawModel, &g.finish}, g.sums()...)...); err != nil {
+		if err := rows.Scan(append([]any{&g.helper, &g.instance, &g.session, &g.title, &g.directory, &g.label, &g.rawAgent, &g.provider, &g.rawModel, &g.finish}, g.sums()...)...); err != nil {
 			return nil, err
 		}
 		w.add(g)
@@ -238,6 +243,11 @@ func (d *DB) loadDashboardWindow(ctx context.Context, opts MetricsDashboardOptio
 }
 
 func (w *dashboardWindow) add(g dashboardGroup) {
+	if g.helper {
+		g.messages, g.completed, g.errors, g.successes = 0, 0, 0, 0
+		g.duration, g.timed, g.agentMs, g.toolMs, g.unknownMs = 0, 0, 0, 0, 0
+		g.tps, g.throughput, g.cacheEfficiency = 0, 0, 0
+	}
 	g.agent = strings.TrimSpace(g.rawAgent)
 	g.model = analyticsdata.ModelKey(g.provider, strings.TrimSpace(g.rawModel))
 	if g.agent != "" {
@@ -312,7 +322,7 @@ func (d *DB) durationPercentiles(ctx context.Context, w *dashboardWindow, opts M
 	}
 	rows, err := d.reads().QueryContext(ctx, `WITH r AS (SELECT json_extract(value,'$[0]') lo,json_extract(value,'$[1]') hi,json_extract(value,'$[2]') k FROM json_each(?)),
 		d AS (SELECT r.k k,f.duration_ms v FROM r CROSS JOIN history_fact f JOIN session s ON s.instance_id=f.instance_id AND s.id=f.session_id
-			WHERE f.role='assistant' AND f.valid=1 AND f.duration_ms>0 AND f.time_created>=r.lo AND f.time_created<r.hi`+filter+`),
+			WHERE f.role='assistant' AND f.valid=1 AND f.duration_ms>0 AND f.instance_id NOT IN `+helperInstances+` AND f.time_created>=r.lo AND f.time_created<r.hi`+filter+`),
 		o AS (SELECT k,v,row_number() OVER (PARTITION BY k ORDER BY v) rn,count(*) OVER (PARTITION BY k) n,
 			row_number() OVER (ORDER BY v) arn,count(*) OVER () an FROM d)
 		SELECT k,v,rn=(n*50+99)/100,rn=(n*95+99)/100,arn=(an*50+99)/100,arn=(an*95+99)/100 FROM o
@@ -355,6 +365,7 @@ func aggregateGroups(dashboard *MetricsDashboard, groups []dashboardGroup, overa
 	stopCounts := make(map[string]int)
 	validDurationCount, validThroughputCount := 0, 0
 	agents := make(map[string]*AgentMetrics)
+	requestCost := 0.0
 	s := &dashboard.Summary
 	for i := range groups {
 		g := &groups[i]
@@ -384,7 +395,10 @@ func aggregateGroups(dashboard *MetricsDashboard, groups []dashboardGroup, overa
 		if reason == "" {
 			reason = "none"
 		}
-		stopCounts[reason] += g.messages
+		if !g.helper {
+			stopCounts[reason] += g.messages
+			requestCost += p.effective
+		}
 
 		b, ok := buckets[g.label]
 		if !ok {
@@ -411,6 +425,9 @@ func aggregateGroups(dashboard *MetricsDashboard, groups []dashboardGroup, overa
 		b.estimatedCostByModel[g.model] += p.calc
 		b.count += g.messages
 
+		if g.helper {
+			continue // no agent asked it
+		}
 		agent := agents[g.agent]
 		if agent == nil {
 			agent = &AgentMetrics{Agent: g.agent}
@@ -446,7 +463,7 @@ func aggregateGroups(dashboard *MetricsDashboard, groups []dashboardGroup, overa
 		s.ErrorRate = float64(s.ErrorRequests) / float64(outcomes)
 	}
 	if s.SuccessfulRequests > 0 {
-		s.CostPerSuccessfulRequest = s.TotalEffectiveCost / float64(s.SuccessfulRequests)
+		s.CostPerSuccessfulRequest = requestCost / float64(s.SuccessfulRequests)
 	}
 	dashboard.Agents = make([]AgentMetrics, 0, len(agents))
 	for _, agent := range agents {
@@ -492,8 +509,13 @@ func groupLogs(ctx context.Context, groups []dashboardGroup, opts MetricsDashboa
 	ids := map[[2]string]string{}
 	var order []string
 	accs := make(map[string]*logAcc)
-	for i := range groups {
-		g := &groups[i]
+	// Helpers last: they add to a session or project that has requests, but
+	// never put one in the log.
+	for i := range 2 * len(groups) {
+		g := &groups[i%len(groups)]
+		if g.helper != (i >= len(groups)) {
+			continue
+		}
 		native := [2]string{g.instance, g.session}
 		id, ok := ids[native]
 		if !ok {
@@ -508,6 +530,9 @@ func groupLogs(ctx context.Context, groups []dashboardGroup, opts MetricsDashboa
 		}
 		k := key(g, id)
 		acc, ok := accs[k]
+		if !ok && g.helper {
+			continue
+		}
 		if !ok {
 			acc = &logAcc{title: g.title, directory: g.directory, first: g.first, last: g.last,
 				agents: map[string]struct{}{}, models: map[string]struct{}{}, sessions: map[string]struct{}{}}
@@ -524,6 +549,9 @@ func groupLogs(ctx context.Context, groups []dashboardGroup, opts MetricsDashboa
 		acc.cost += g.cost
 		acc.calcCost += p.calc
 		acc.effectiveCost += p.effective
+		if g.helper {
+			continue
+		}
 		acc.tokPerSec += g.tps
 		acc.durationCount += g.throughput
 		acc.first = min(acc.first, g.first)

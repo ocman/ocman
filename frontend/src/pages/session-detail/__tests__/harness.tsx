@@ -258,6 +258,11 @@ vi.mock('../../../lib/useTmux', () => ({
   }),
 }));
 
+vi.mock('../../../lib/asides', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../lib/asides')>();
+  return { ...actual, asidesAPI: { ...actual.asidesAPI, list: async () => [] } };
+});
+
 vi.mock('../../../lib/useGitInfo', () => ({
   useGitInfo: () => ({ infos: {}, loading: false, error: null }),
   useCheckoutGitInfos: () => ({}),

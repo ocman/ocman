@@ -80,9 +80,9 @@ it again to pass on the rest.
 
 When a side question turns into work, choose **Continue as session**. Ocman
 opens a normal session in the same directory, on the same machine, platform and
-model. It starts with the side question and a shortened copy of the main
-conversation, sums up where you are, and waits for your next message. It has its
-usual tools and permissions.
+model. Its first message holds the side question and a shortened copy of the main
+conversation, and asks the agent to sum up where you are and wait for your next
+message. It has its usual tools and permissions.
 
 The main conversation carries on unchanged, and so does the side question. After
 five replies, the card suggests this. On a phone the action is under **More**.

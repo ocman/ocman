@@ -9,11 +9,19 @@ const SUFFIX = 'End of Ocman side questions.';
 // Same rule as References in reference.go: never part of a word, link, address or longer name.
 const TOKEN = /(?<![\w\-\u0080-\uffff/=?&#%.+~:])@btw-([1-9]\d{0,8})(?![\w\-\u0080-\uffff]|\.[\w\-\u0080-\uffff])/g;
 
+/** Whether the word that ends at index is a web link so far. Commas and brackets are legal in one. */
+function inLink(text: string, index: number) {
+  let start = index;
+  while (start > 0 && !' \t\r\n'.includes(text[start - 1])) start--;
+  return /:\/\/|\]\(|www\./i.test(text.slice(start, index));
+}
+
 /** Splits text into plain strings and the numbers of the asides it references. */
 export function splitAsideReferences(text: string): (string | number)[] {
   const parts: (string | number)[] = [];
   let end = 0;
   for (const match of text.matchAll(TOKEN)) {
+    if (inLink(text, match.index)) continue;
     parts.push(text.slice(end, match.index), Number(match[1]));
     end = match.index + match[0].length;
   }
@@ -84,15 +92,13 @@ export const answeredThrough = (aside: Aside) => aside.exchanges.findLast(exchan
 const andList = new Intl.ListFormat('en', { type: 'conjunction' });
 export const asideNames = (numbers: number[]) => andList.format(numbers.map(asideName));
 
-/** Why these references cannot be shared yet. The list can leave out older asides, so those are left to the server. */
+/** Why these references cannot be shared yet. The list can leave asides out, so only the server can say that one doesn't exist. */
 export function shareProblem(numbers: number[], asides: ReadonlyMap<number, Aside>): { message: string; waiting: boolean } | null {
-  const newest = asides.size ? Math.max(...asides.keys()) : Infinity;
   let waiting: { message: string; waiting: boolean } | null = null;
   for (const number of numbers) {
     const aside = asides.get(number);
-    if (!aside) {
-      if (number > newest) return { message: `${asideName(number)} doesn't exist in this conversation.`, waiting: false };
-    } else if (isAnswering(aside)) {
+    if (!aside) continue;
+    if (isAnswering(aside)) {
       waiting ??= { message: `${asideName(number)} is still being answered. Wait for it, or queue this message.`, waiting: true };
     } else if (!answeredThrough(aside)) return { message: `${asideName(number)} has no answer to share. Retry it first.`, waiting: false };
   }

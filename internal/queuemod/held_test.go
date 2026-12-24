@@ -76,7 +76,11 @@ func TestMessageHeldHereNeverJoinsTheNativeQueue(t *testing.T) {
 	if err := send("plain"); err != nil || prepared[0] != "plainqueue" {
 		t.Fatalf("plain = %v, prepared %q", err, prepared)
 	}
-	adapter.held = nil
+	adapter.held, adapter.err = nil, errors.New("unreachable")
+	if err := send("ours"); !errors.Is(err, queuesvc.ErrDeferred) || len(prepared) != 1 {
+		t.Fatalf("behind an unreadable native queue = %v, prepared %q", err, prepared)
+	}
+	adapter.err = nil
 	if err := send("ours"); err != nil || prepared[1] != "ours" {
 		t.Fatalf("after the native queue = %v, prepared %q", err, prepared)
 	}

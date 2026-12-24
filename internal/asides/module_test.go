@@ -182,6 +182,18 @@ func TestQuotedDataCannotPoseAsTheQuestion(t *testing.T) {
 	}
 }
 
+// Escapes grow text up to six times. That may shorten an exchange, not drop it.
+func TestEscapesDoNotDropTheThread(t *testing.T) {
+	text := strings.Repeat("<", exchangeBytes)
+	prompt := buildPrompt(Snapshot{}, []Aside{
+		{Number: 1, Exchanges: []Exchange{{ID: 1, Question: text, Answer: text, Status: Answered}}},
+		{Number: 2, Exchanges: []Exchange{{ID: 1, Question: text, Answer: text, Status: Answered}}},
+	}, 1, "q")
+	if !strings.Contains(prompt, `["btw-1","\u003c`) || !strings.Contains(prompt, `["btw-2","\u003c`) || len(prompt) > threadBytes+recentBytes+2000 {
+		t.Fatalf("prompt has %d bytes: %.300s", len(prompt), prompt)
+	}
+}
+
 func TestRecentAsidesAreBounded(t *testing.T) {
 	var asides []Aside
 	for i := range 40 {

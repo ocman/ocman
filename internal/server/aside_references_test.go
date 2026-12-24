@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"github.com/ocman/ocman/internal/asides"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessionhandoff"
+	"github.com/ocman/ocman/internal/sessionsvc"
 	"github.com/ocman/ocman/internal/state"
 )
 
@@ -211,5 +213,43 @@ func TestQueuedSwitchWaitsForItsAside(t *testing.T) {
 	if len(f.sent) != 1 || !strings.Contains(f.sent[0].Message, `"because"`) || !strings.Contains(f.sent[0].Message, "earlier question") ||
 		created != 1 || sharedThrough(t, f.s, sendSwitchRoot, 1) != 1 {
 		t.Fatalf("sent = %+v", f.sent)
+	}
+}
+
+// The switch stops the old turn for this message, so a reply that starts
+// meanwhile must not refuse it afterwards.
+func TestSwitchSendsTheQuoteItChecked(t *testing.T) {
+	f := newSwitchSendFixture(t)
+	storeAside(t, f.s, sendSwitchRoot, 1, asides.Answered, "because")
+	create := f.s.handoffModule().Create
+	f.s.handoffModule().Create = func(w http.ResponseWriter, r *http.Request, p string, req platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
+		if _, err := f.s.stateDB.SQL().Exec(`INSERT INTO aside_exchange(root,number,id,question,answer,status,helper_id,asked_at) VALUES(?,1,2,'more?','','answering','h2',2)`, sendSwitchRoot); err != nil {
+			t.Fatal(err)
+		}
+		if got := sharedThrough(t, f.s, sendSwitchRoot, 1); got != 0 {
+			t.Fatalf("shared through %d before delivery", got)
+		}
+		return create(w, r, p, req)
+	}
+	if rr := f.post(`{"message":"use @btw-1","switchTo":"test","shareAsides":true}`); rr.Code != http.StatusNoContent {
+		t.Fatal(rr.Code, rr.Body)
+	}
+	if len(f.sent) != 1 || strings.Count(f.sent[0].Message, `["btw-1","why?","because"]`) != 1 || sharedThrough(t, f.s, sendSwitchRoot, 1) != 1 {
+		t.Fatalf("sent = %+v", f.sent)
+	}
+}
+
+func TestQueuedSendReasonsAreSafeToShow(t *testing.T) {
+	invalid := sessionsvc.ValidateSendContent(platforms.SendMessageRequest{})
+	for want, err := range map[string]error{
+		"btw-1 is gone":                   &asides.Refusal{Message: "btw-1 is gone"},
+		"":                                &platforms.UpstreamError{Status: 500, Message: "token abc"},
+		"The agent could not be reached.": fmt.Errorf("dial 10.0.0.1: %w", platforms.ErrPlatformUnreachable),
+		sessionsvc.ErrNoPlatformAvailable.Error(): sessionsvc.ErrNoPlatformAvailable,
+		invalid.Error(): invalid,
+	} {
+		if got := queuedSendReason(err); got != want {
+			t.Errorf("reason for %v = %q, want %q", err, got, want)
+		}
 	}
 }

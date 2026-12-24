@@ -237,6 +237,24 @@ func (s *Server) knowsForgejo(host string) bool {
 // RefusedHeader marks a message that was definitely not sent or queued.
 const RefusedHeader = "X-Ocman-Refused"
 
+// queuedSendReason says what the queue shows about a failed send. Like a direct
+// send it only passes on text worded for the user.
+func queuedSendReason(err error) string {
+	var invalid *sessionsvc.ValidationError
+	var refusal *asides.Refusal
+	switch {
+	case errors.As(err, &invalid):
+		return invalid.Error()
+	case errors.As(err, &refusal):
+		return refusal.Message
+	case errors.Is(err, queuesvc.ErrEmptyMessage), errors.Is(err, queuesvc.ErrModelPlatform), errors.Is(err, sessionsvc.ErrNoPlatformAvailable):
+		return err.Error()
+	case errors.Is(err, platforms.ErrPlatformUnreachable), errors.Is(err, platforms.ErrRemoteOffline):
+		return "The agent could not be reached."
+	}
+	return ""
+}
+
 // writeSessionSvcError maps a sessionsvc error to an HTTP response.
 func writeSessionSvcError(w http.ResponseWriter, msg string, err error) {
 	var ve *sessionsvc.ValidationError

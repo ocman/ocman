@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { SharedAsidesContext } from '../../lib/asideShares';
 import { SkillMentionText } from './SkillMention';
@@ -13,4 +13,12 @@ it('marks only shared references and opens what was shared', () => {
   fireEvent.click(chip);
   expect(chip).toHaveAttribute('aria-expanded', 'true');
   expect(screen.getByText('because')).toBeVisible();
+});
+
+it('prints what was shared without opening it', () => {
+  render(<SharedAsidesContext value={new Map([[1, [{ question: 'why?', answer: 'because' }]]])}><SkillMentionText text="do @btw-1" /></SharedAsidesContext>);
+  act(() => { window.dispatchEvent(new Event('beforeprint')); });
+  expect(screen.getByText('because')).toBeVisible();
+  act(() => { window.dispatchEvent(new Event('afterprint')); });
+  expect(screen.queryByText('because')).toBeNull();
 });

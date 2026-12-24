@@ -55,6 +55,7 @@ type Module struct {
 	subscriptionCache subscriptionUsageCache
 
 	// Test seams; nil means the database.
+	helperCursor            int64 // side question usage already counted; used only by the LLM metrics loop
 	getNewAssistantMessages func(context.Context, int64) ([]db.LLMMessageRow, int64, error)
 	getStats                func(context.Context) (*db.Stats, error)
 	statsRefreshEvery       time.Duration

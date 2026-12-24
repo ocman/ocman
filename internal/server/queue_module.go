@@ -38,6 +38,7 @@ func (s *Server) queueModule() *queuemod.Module {
 		s.queueMod.Service().WithStartGate(func(ctx context.Context, id string) bool { return s.sessionLifecycleModule().QueueBlocked(ctx, id) })
 		s.queueMod.Service().WithDeliveryFence(s.fenceQueueDelivery)
 		s.queueMod.Service().WithSwitchSender(s.sendQueuedSwitch)
+		s.queueMod.Service().WithFailureReason(queuedSendReason)
 		s.queueMod.Service().WithAdmission(func(ctx context.Context, id string) (func(), error) { return s.beginConfigTurn(ctx, platforms.ID(id)) })
 	})
 	return s.queueMod

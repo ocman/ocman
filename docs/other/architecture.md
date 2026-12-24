@@ -1746,11 +1746,13 @@ temporary native session that the platform itself keeps from using tools.
   ID is dropped where events, history changes, status and database rows enter
   ocman.
 - Claude runs one process with every tool denied, outside the supervisor, and
-  discards the run unless its first event lists no tools.
+  discards the run unless its first event lists no tools. The process has its own
+  process group, and keeps its helper slot until that whole group is gone.
 - Codex and Antigravity can't guarantee this, so they don't offer it.
 - `owned.Adapter` stores the helper's tokens and cost, but not how it ended, in
   `statev2` under a separate source, linked to the conversation that asked.
-  Analytics adds that usage without counting a session.
+  Analytics adds that usage to tokens and spend only, never to sessions, requests,
+  latency or outcomes.
 - A run whose session can't be removed returns `ErrHelperNotCleaned`, with its
   answer if there is one. The caller keeps the helper ID and cleans up later.
 
@@ -1762,8 +1764,9 @@ stores the question, runs the helper and stores the answer in `state.db` under
 the conversation's root ID. Nothing passes through sending, the queue or the
 conversation lock. Remote sessions use the `Asides` RPC, which carries the
 transcript snapshot and fails when the owner is disconnected or too old. The
-owner publishes `ocman.asides.changed`; browsers refetch on it and poll while an
-answer is pending, which also covers remote owners. Helpers are recorded before
+owner publishes `ocman.asides.changed`; browsers refetch on it, poll while an
+answer is pending, and poll slowly for sessions on another machine, whose events
+don't reach them. Helpers are recorded before
 they start and removed after success, failure, stop or the next start. The owner
 bounds waiting and running questions per conversation and per machine, and the
 size of the list it returns.

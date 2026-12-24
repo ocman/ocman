@@ -36,6 +36,12 @@ func TestReferences(t *testing.T) {
 		"https://x.dev/?u=@btw-1&v":    nil,
 		"x.dev/#@btw-1 a+@btw-1":       nil,
 		"[@btw-1](https://x.dev)":      {1},
+		"https://x.dev/a,@btw-1":       nil,
+		"(HTTPS://x.dev/(@btw-1)":      nil,
+		"www.x.dev/a;@btw-1":           nil,
+		"[a](/b,@btw-1)":               nil,
+		"https://x.dev/a, @btw-1":      {1},
+		"https://x.dev\n@btw-1":        {1},
 	} {
 		if got := References(text); !slices.Equal(got, want) {
 			t.Errorf("References(%q) = %v, want %v", text, got, want)
@@ -151,6 +157,19 @@ func TestExpandShortensLongThreads(t *testing.T) {
 	got, _, err := f.expand("@btw-1")
 	if err != nil || len(got) > shareBytes+1000 || strings.Count(got, `["btw-1"`) != 6 || !strings.Contains(got, "[excerpt]") {
 		t.Fatalf("expanded %d bytes, %v", len(got), err)
+	}
+	// By now the list leaves out the opening question, which must still be shared.
+	for range 10 {
+		f.post("/1/reply", `{"question":"again"}`, http.StatusOK)
+		f.settled()
+	}
+	if a := f.asides()[0]; a.Exchanges[0].ID == 1 {
+		t.Fatal("the list still has the opening question")
+	}
+	got, _, err = f.expand("@btw-1")
+	if err != nil || len(got) > shareBytes+1000 || strings.Count(got, `["btw-1","opening"`) != 1 ||
+		!strings.Contains(got, `["btw-1","again"`) || strings.Index(got, "Earlier entries omitted.") < strings.Index(got, `["btw-1","opening"`) {
+		t.Fatalf("lost the opening question: %d bytes, %v", len(got), err)
 	}
 	// Escaped text grows six times, yet each aside keeps its newest answer.
 	for range 9 {

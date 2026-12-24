@@ -24,7 +24,8 @@ describe('QueuedMessages', () => {
 
   it('says why a message was not sent', () => {
     render(<QueuedMessages messages={[{ id: 'a', text: 'use @btw-1', hasImages: false, error: 'btw-1 has no answer to share.' }]} />);
-    expect(screen.getByText('Not sent: btw-1 has no answer to share.')).toBeTruthy();
+    // Outside the button, whose text is cut off after three lines.
+    expect(screen.getByText('Not sent: btw-1 has no answer to share.').closest('button')).toBeNull();
   });
 
   it('forwards remove and move intents with the right id and direction', () => {

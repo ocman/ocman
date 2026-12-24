@@ -322,3 +322,24 @@ func TestAsidesWithoutStateDB(t *testing.T) {
 		t.Fatal("answered without a database")
 	}
 }
+
+// A switched conversation whose earlier part can't be read right now must not
+// be answered from the rest as if that were everything.
+func TestAsideSnapshotRefusesAPartialTranscript(t *testing.T) {
+	srv, reg := newSessionsTestServer(t)
+	m, p := message("two", "user", "continue here")
+	reg.Register(newAsideFake(t, "old", asideRoot, nil, nil)) // its message is missing
+	reg.Register(newAsideFake(t, "test", asideBinding, []db.Message{m}, []db.Part{p}))
+	if _, err := srv.stateDB.SQL().Exec(`INSERT INTO session_segment(root,seq,binding,platform,start_count,end_count) VALUES(?,0,?,'old',0,1),(?,1,?,'test',0,NULL)`, asideRoot, asideRoot, asideRoot, asideBinding); err != nil {
+		t.Fatal(err)
+	}
+	a, err := srv.handoffModule().Active(t.Context(), asideRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = srv.asideSnapshot(sessionhandoff.WithSegment(t.Context(), a), asides.Conversation{Root: asideRoot, Binding: asideBinding, Platform: "test"})
+	var refusal *asides.Refusal
+	if !errors.As(err, &refusal) || refusal.Status != http.StatusServiceUnavailable {
+		t.Fatalf("snapshot = %v", err)
+	}
+}

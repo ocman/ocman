@@ -22,12 +22,14 @@ func (a *Adapter) SupportsToolFreeHelper() bool {
 // RunToolFreeHelper runs the integration's helper and records what it cost,
 // also when it failed or was stopped.
 func (a *Adapter) RunToolFreeHelper(ctx context.Context, req platforms.ToolFreeHelperRequest) (*platforms.ToolFreeHelperResult, error) {
-	if err := a.checkSource(ctx); err != nil {
-		return nil, err
-	}
 	helper, ok := a.native.(platforms.ToolFreeHelper)
 	if !ok {
 		return nil, platforms.ErrUnsupported
+	}
+	// Retained history stays readable after its account or server was replaced,
+	// but only the source that holds the conversation may get to see it.
+	if _, err := a.nativeID(ctx, req.SessionID); err != nil {
+		return nil, err
 	}
 	started := time.Now()
 	result, err := helper.RunToolFreeHelper(ctx, req)

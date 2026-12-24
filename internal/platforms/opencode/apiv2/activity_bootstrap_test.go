@@ -95,3 +95,29 @@ func TestBackgroundExitBetweenReconnectSnapshots(t *testing.T) {
 		t.Fatalf("shell exit changed foreground status to %q, idle edge = %v", state, idle)
 	}
 }
+
+// A stream that opens while a helper runs reads the helper's activity in its
+// first snapshot, before any event names it.
+func TestStreamBootstrapSkipsAnActiveHelper(t *testing.T) {
+	helper := HelperSessionPrefix + "0001"
+	f := fakeServer(t)
+	f.json("GET /api/debug/location", http.StatusOK, `[]`)
+	f.json("GET /api/session/active", http.StatusOK, `{"data":{"ses_user":{},"`+helper+`":{}}}`)
+	f.json("GET /api/session/ses_user", http.StatusOK, `{"data":{"id":"ses_user"}}`)
+	client := &http.Client{Transport: Wrap(http.DefaultTransport), Timeout: 5 * time.Second}
+	resp, err := client.Get(f.URL + "/global/event")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), helper) {
+		t.Fatalf("the stream names the helper: %s", body)
+	}
+	if len(f.find("GET /api/session/ses_user")) == 0 || len(f.find("GET /api/session/"+helper)) != 0 {
+		t.Fatalf("bootstrap read %q", f.keys())
+	}
+}

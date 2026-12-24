@@ -95,7 +95,7 @@
 }
 .oc-composer-share { padding: 4px 12px; color: var(--mauve); font-size: 12px; }
 .oc-composer-share-problem { color: var(--yellow); }
-.oc-queued-error { display: block; color: var(--danger); }
+.oc-queued-error { order: 1; flex: 1 0 100%; padding-left: 17px; color: var(--danger); overflow-wrap: anywhere; }
 .oc-bar-aside { min-width: 0; color: var(--teal); white-space: normal; }
 .oc-composer-aside .oc-composer-bar-left > .oc-bar-aside { flex-shrink: 1; }
 .oc-button.oc-bar-ask { border-color: transparent; background: var(--teal); color: var(--crust); font-weight: 700; }
@@ -143,6 +143,7 @@
 }
 .oc-queued-message {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 6px;
   padding: 3px 6px;

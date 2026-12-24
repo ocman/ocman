@@ -1,6 +1,7 @@
 package queuesvc
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
@@ -18,6 +19,9 @@ type completionState struct {
 	completed bool
 	ok        bool
 }
+
+// failedSend is what clients see about an error nobody worded for them.
+const failedSend = "The message could not be delivered."
 
 // Flush sends the single oldest queued message on an authoritative idle edge.
 // Exactly one message is sent per call. On a send error the head stays queued
@@ -148,7 +152,13 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 		}
 		// Count failures so an unsendable head cannot block every later
 		// message forever. The head remains queued for retry until set aside.
-		blocked, recErr := s.store.RecordQueuedMessageFailure(ctx, head.ID, err.Error())
+		// Clients see the reason; the log keeps the error, which can quote an
+		// upstream response.
+		reason := failedSend
+		if s.reason != nil {
+			reason = cmp.Or(s.reason(err), failedSend)
+		}
+		blocked, recErr := s.store.RecordQueuedMessageFailure(ctx, head.ID, reason)
 		if recErr != nil {
 			log.WithError(recErr).WithField("messageID", head.ID).
 				Warn("queuesvc: recording send failure")
@@ -160,7 +170,7 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 		} else {
 			entry.Warn("queuesvc: sending queued message")
 		}
-		if blocked || head.LastError != err.Error() {
+		if blocked || head.LastError != reason {
 			s.fireNotify(ctx, key) // the queue shows the reason
 		}
 		return

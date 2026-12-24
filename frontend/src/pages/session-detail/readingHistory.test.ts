@@ -36,3 +36,15 @@ it('finds the first older anchor when a full page ends with a notice', async () 
   const older = await readAdjacentHistory('30', 30, false, { id: '30', offset: 0 }, signal, fetchPage);
   expect(older?.offset).toBe(0);
 });
+
+it.each([[450, 450], [5_000, 570], [-1, 0]])('finds the page that was current at %d', async (at, first) => {
+  const rows = Array.from({ length: 600 }, (_, i) => ({ id: String(i), timeCreated: i, data: { role: 'user' } }));
+  const fetchPage = vi.fn(async (limit: number, offset: number) => {
+    const end = rows.length - offset;
+    return { messages: rows.slice(Math.max(0, end - limit), end), totalMessages: rows.length } as SessionDetail;
+  });
+  const found = await readHistoryPage({ at }, 30, new AbortController().signal, fetchPage);
+  if (typeof found === 'string') throw new Error(found);
+  expect(found.detail.messages.map(m => Number(m.id))).toEqual(Array.from({ length: 30 }, (_, i) => first + i));
+  expect(fetchPage.mock.calls.every(([limit]) => limit === 30)).toBe(true);
+});

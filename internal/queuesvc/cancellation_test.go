@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ocman/ocman/internal/platforms"
@@ -98,7 +99,7 @@ func TestAdmittedDeliveryFinishesItsReceipt(t *testing.T) {
 				t.Fatal(err)
 			}
 			if fail {
-				if len(rows) != 1 || rows[0].Attempts != 1 || rows[0].LastError != sendErr.Error() {
+				if len(rows) != 1 || rows[0].Attempts != 1 || rows[0].LastError != failedSend {
 					t.Fatalf("failure receipt missing: %+v", rows)
 				}
 			} else if len(rows) != 0 {
@@ -117,7 +118,14 @@ func (f *failingSender) SendNow(context.Context, string, platforms.SendMessageRe
 // The queue shows why a message wasn't sent, so a new reason must reach it.
 func TestNotifyTellsWhyAMessageWasNotSent(t *testing.T) {
 	rec, sender := &notifyRec{}, &failingSender{err: errors.New("btw-1 has no answer")}
-	svc := New(&memStore{}, sender, statusStub{ok: true}, rec.fn())
+	store := &memStore{}
+	svc := New(store, sender, statusStub{ok: true}, rec.fn())
+	svc.WithFailureReason(func(err error) string {
+		if strings.HasPrefix(err.Error(), "upstream") {
+			return ""
+		}
+		return err.Error()
+	})
 	_ = svc.Enqueue(t.Context(), "opencode", true, platforms.SendMessageRequest{SessionID: "s1", Message: "hi"})
 	notified := func(reason string) int {
 		before := rec.count()
@@ -127,5 +135,10 @@ func TestNotifyTellsWhyAMessageWasNotSent(t *testing.T) {
 	}
 	if got := []int{notified("btw-1 has no answer"), notified("btw-1 has no answer"), notified("offline")}; !slices.Equal(got, []int{1, 0, 1}) {
 		t.Fatalf("notified %v times, want once per reason", got)
+	}
+	// An error nobody worded for the user can quote an upstream response.
+	notified("upstream said: token abc")
+	if rows, err := svc.List(t.Context(), "opencode", "s1"); err != nil || rows[0].LastError != failedSend {
+		t.Fatalf("queue shows %+v, %v", rows, err)
 	}
 }

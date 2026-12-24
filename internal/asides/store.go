@@ -79,6 +79,19 @@ func (s store) list(ctx context.Context, root string, limit, include int) ([]Asi
 	return out, rows.Err()
 }
 
+// opening returns a's first answered exchange, and whether a lacks it.
+func (s store) opening(ctx context.Context, root string, a Aside) (e Exchange, cut bool, err error) {
+	if a.Exchanges[0].ID == 1 {
+		return e, false, nil
+	}
+	err = s.db.ReadOnlySQL().QueryRowContext(ctx, `SELECT id,question,answer,status,asked_at,finished_at FROM aside_exchange
+ WHERE root=? AND number=? AND status='answered' ORDER BY id LIMIT 1`, root, a.Number).Scan(&e.ID, &e.Question, &e.Answer, &e.Status, &e.AskedAt, &e.FinishedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return e, false, nil
+	}
+	return e, err == nil && e.ID < a.Exchanges[0].ID, err
+}
+
 // begin records an unfinished exchange and its helper before the helper runs.
 // number 0 starts a new aside; retry replaces the latest failed exchange.
 func (s store) begin(ctx context.Context, root string, number int, question, helper, platform string, retry bool, maxRunning int, now int64) (k key, asked string, err error) {

@@ -35,7 +35,13 @@ func helper(scenario, prompt string) {
 		tools = []string{"mcp__files__read"}
 	}
 	emit(map[string]any{"type": "system", "subtype": "hook_started"})
-	emit(map[string]any{"type": "system", "subtype": "init", "tools": tools, "mcp_servers": []any{}})
+	switch scenario {
+	case "no-init":
+	case "no-tool-list":
+		emit(map[string]any{"type": "system", "subtype": "init", "mcp_servers": []any{}})
+	default:
+		emit(map[string]any{"type": "system", "subtype": "init", "tools": tools, "mcp_servers": []any{}})
+	}
 	message := func(content ...map[string]any) {
 		emit(map[string]any{"type": "assistant", "message": map[string]any{"id": "msg_1", "model": "claude-test", "content": content,
 			"usage": map[string]any{"input_tokens": 11, "output_tokens": 3}}})

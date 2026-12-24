@@ -35,9 +35,10 @@ export async function readAdjacentHistory(
   return page;
 }
 
-/** Search bounded pages without mounting or retaining intermediate messages. */
+/** Search bounded pages without mounting or retaining intermediate messages. A
+ *  time finds the page that was current then, or the oldest one. */
 export async function readHistoryPage(
-  messageId: string, limit: number, signal: AbortSignal,
+  target: string | { at: number }, limit: number, signal: AbortSignal,
   fetchPage: (limit: number, offset: number) => Promise<SessionDetail>,
 ): Promise<Exclude<ReadingSeekResult, 'found'> | { detail: SessionDetail; nextOffset: number; anchorOffset: number | null }> {
   let offset = 0;
@@ -49,14 +50,16 @@ export async function readHistoryPage(
       if (signal.aborted) break;
       const ids = nativeHistoryIds(detail);
       // The first visible row can be a persisted notice with no native offset.
-      if (storedMessageIds(detail).includes(messageId)) {
+      const total = detail.totalMessages || detail.session.messageCount;
+      const messageId = typeof target === 'string' ? target
+        : detail.messages.find(m => m.id === ids[0] && (m.timeCreated <= target.at || offset + ids.length >= total))?.id;
+      if (messageId && storedMessageIds(detail).includes(messageId)) {
         const index = ids.indexOf(messageId);
         return { detail, nextOffset: offset + ids.length, anchorOffset: index < 0 ? null : offset + ids.length - 1 - index };
       }
       if (!ids.length) return 'missing';
       if (ids[0] === previousFirst) return 'failed';
       offset += ids.length;
-      const total = detail.totalMessages || detail.session.messageCount;
       if (total && offset >= total) return 'missing';
       previousFirst = ids[0];
     }

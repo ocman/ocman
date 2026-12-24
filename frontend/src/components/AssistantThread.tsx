@@ -48,8 +48,6 @@ import { ModelChangeDivider, PlanModeDivider } from './assistant/ConversationDiv
 import { CompactionBlock, CompactionSummary, CompactionTimelineEntry } from './assistant/CompactionTimelineEntry';
 import type { SessionCompaction } from '../lib/api.types';
 import { AsideCard } from './assistant/AsideCard';
-import { asideName } from '../lib/asides';
-import { InlineAlert } from './InlineAlert';
 import { revealAside } from './assistant/revealAside';
 import { TurnSpeechContext } from '../lib/turnSpeech';
 import { TimelineMarker } from './assistant/TimelineMarker';
@@ -590,25 +588,13 @@ export function AssistantThread({
   }, [scrollToToolCall]);
 
   const shownAside = useRef<typeof scrollToAside>(null);
-  // The page last asked for to reach that side question. If it brought nothing,
-  // stop and let the user retry.
-  const [asidePage, setAsidePage] = useState<{ target: typeof scrollToAside; oldest?: string } | null>(null);
-  const asideStalled = !!scrollToAside && !!asideNotLoaded && !!hasMore && !loadingMore && asidePage?.target === scrollToAside && asidePage.oldest === oldestMessageId;
   useEffect(() => {
     const viewport = viewportRef.current;
-    if (!scrollToAside || !viewport || shownAside.current === scrollToAside) return;
-    if (asideNotLoaded) {
-      if (!hasMore || loadingMore || asideStalled) return;
-      const timer = setTimeout(() => {
-        setAsidePage({ target: scrollToAside, oldest: oldestMessageId });
-        void onLoadMore?.();
-      });
-      return () => clearTimeout(timer);
-    }
+    if (!scrollToAside || asideNotLoaded || !viewport || shownAside.current === scrollToAside) return;
     return revealAside(viewport, scrollToAside.number,
       (top) => scrollToHistory(Math.max(0, viewport.scrollTop + top - threadJumpTop(viewport) - 12)),
       () => { shownAside.current = scrollToAside; }); // later paging must not jump back
-  }, [scrollToAside, asideNotLoaded, asideStalled, oldestMessageId, hasMore, loadingMore, onLoadMore, scrollToHistory]);
+  }, [scrollToAside, asideNotLoaded, scrollToHistory]);
 
   // Track the composer height so the scroll-to-bottom button
   // (positioned absolute inside .oc-thread) can float just above it.
@@ -688,7 +674,6 @@ export function AssistantThread({
         </ThreadPrimitive.Viewport>
         <div ref={footerRef} className="oc-viewport-footer" data-testid="conversation-composer">
           {readingGap && <Button type="button" size="small" disabled={loadingMore} onClick={readingGap}>{readingGapError ? 'Retry loading newer messages' : 'Load skipped newer messages'}</Button>}
-          {asideStalled && <InlineAlert compact tone="warning" onRetry={() => setAsidePage(null)}>Older messages could not be loaded, so {asideName(scrollToAside.number)} is out of view.</InlineAlert>}
           {composer}
         </div>
         {/* Our own affordance rather than ThreadPrimitive.ScrollToBottom:

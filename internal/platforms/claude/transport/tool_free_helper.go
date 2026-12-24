@@ -14,6 +14,6 @@ func (p *claudePlatform) RunToolFreeHelper(ctx context.Context, req platforms.To
 	return claudeprovider.ToolFreeHelper(ctx, p.slots, p.cli, req)
 }
 
-// CleanToolFreeHelper has nothing to remove: the helper process ends with its
-// caller and never saves a session.
-func (p *claudePlatform) CleanToolFreeHelper(context.Context, string) error { return nil }
+func (p *claudePlatform) CleanToolFreeHelper(_ context.Context, id string) error {
+	return claudeprovider.CleanToolFreeHelper(id)
+}

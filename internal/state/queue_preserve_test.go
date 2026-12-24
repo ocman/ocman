@@ -1,6 +1,9 @@
 package state
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestQueuePreserveSelectionsMigrationAndReads(t *testing.T) {
 	d := openTestStateDB(t)
@@ -47,7 +50,8 @@ func TestQueueExpandAsidesMigrationAndReads(t *testing.T) {
 	if _, err := d.SQL().Exec(`ALTER TABLE queued_message DROP COLUMN expand_asides`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.SQL().Exec(`INSERT INTO queued_message(id,platform,session_id,position,created_at) VALUES ('legacy','opencode','s',1,1)`); err != nil {
+	if _, err := d.SQL().Exec(`INSERT INTO queued_message(id,platform,session_id,position,created_at,last_error) VALUES ('legacy','opencode','s',1,1,'upstream: token abc'),
+ ('switched','opencode','other',1,1,'Switch committed. Check delivery before resending.')`); err != nil {
 		t.Fatal(err)
 	}
 	tx, err := d.SQL().Begin()
@@ -67,5 +71,10 @@ func TestQueueExpandAsidesMigrationAndReads(t *testing.T) {
 	rows, err := d.ListQueuedMessages(t.Context(), "opencode", "s")
 	if err != nil || len(rows) != 2 || rows[0].ExpandAsides || !rows[1].ExpandAsides {
 		t.Fatalf("rows = %+v %v", rows, err)
+	}
+	// Clients now see why a send failed, so old raw errors must not reach them.
+	other, err := d.ListQueuedMessages(t.Context(), "opencode", "other")
+	if err != nil || strings.Contains(rows[0].LastError, "token") || rows[0].LastError == "" || !strings.HasPrefix(other[0].LastError, "Switch committed") {
+		t.Fatalf("reasons = %q %+v %v", rows[0].LastError, other, err)
 	}
 }

@@ -16,6 +16,9 @@ type SwitchDelivery struct {
 	Release func()
 }
 
+// WithFailureReason words send errors for clients; "" keeps the general text.
+func (s *Service) WithFailureReason(reason func(error) string) { s.reason = reason }
+
 func (s *Service) WithSwitchSender(send SwitchSender) { s.switchSend = send }
 
 // EnqueueSwitch runs under the conversation switch fence. Never fast-path

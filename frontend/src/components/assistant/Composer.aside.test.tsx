@@ -98,7 +98,7 @@ it('says what a normal message shares, and nothing for the plain word', async ()
   await waitFor(() => expect(handlers.onSend).toHaveBeenCalledWith('do what @btw-1 says', undefined, false, undefined));
 });
 
-it.each([['@btw-3 please', false, /btw-3 has no answer/], ['@btw-9 please', true, /btw-9 doesn't exist/], ['@btw-2 please', false, /btw-2 is still being answered/]])(
+it.each([['@btw-3 please', false, /btw-3 has no answer/], ['@btw-3 please', true, /btw-3 has no answer/], ['@btw-2 please', false, /btw-2 is still being answered/]])(
   'keeps %j and explains why it cannot be sent', async (text, ctrlKey, reason) => {
     const refresh = vi.fn(async () => known);
     render(withAsides(<Composer sessionId="aside" isRunning {...handlers} />, refresh));
@@ -115,6 +115,16 @@ it('queues a message whose side question is still being answered', async () => {
   render(withAsides(<Composer sessionId="aside" isRunning {...handlers} />));
   fireEvent.keyDown(type('then @btw-2'), { key: 'Enter', ctrlKey: true });
   await waitFor(() => expect(handlers.onSend).toHaveBeenCalledWith('then @btw-2', undefined, true, undefined));
+});
+
+it('leaves a side question that is not in the list to the owner', async () => {
+  handlers.onSend.mockRejectedValueOnce(new SendRefusedError("btw-9 doesn't exist in this conversation."));
+  render(withAsides(<Composer sessionId="aside" isRunning={false} {...handlers} />, async () => known));
+  const input = type('@btw-9 please');
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(await screen.findByRole('alert')).toHaveTextContent("btw-9 doesn't exist");
+  expect(handlers.onSend).toHaveBeenCalledOnce();
+  expect(input).toHaveValue('@btw-9 please');
 });
 
 it('adds a reference to the end of the draft', () => {

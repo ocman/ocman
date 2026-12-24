@@ -80,11 +80,14 @@ func (h *httpState) RunToolFreeHelper(ctx context.Context, port string, req plat
 	}
 	_, askErr := h.postJSONReturningLLM(ctx, port, path+"/message"+query, payload)
 	// Read the session even after a failure or a stop: its tokens were spent.
+	// The stop has its own deadline, so a stuck one still leaves time to read.
+	if askErr != nil {
+		stop, cancelStop := context.WithTimeout(context.WithoutCancel(ctx), helperCleanupTimeout)
+		_ = h.postJSON(stop, port, path+"/abort", nil)
+		cancelStop()
+	}
 	read, cancel := context.WithTimeout(context.WithoutCancel(ctx), helperCleanupTimeout)
 	defer cancel()
-	if askErr != nil {
-		_ = h.postJSON(read, port, path+"/abort", nil)
-	}
 	raw, err := h.getJSON(read, port, path+"/message"+query)
 	if err != nil {
 		return nil, errors.Join(askErr, fmt.Errorf("reading helper session: %w", err))

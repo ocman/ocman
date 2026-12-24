@@ -43,7 +43,7 @@ func (d *DB) GetNewAssistantMessages(ctx context.Context, since int64) ([]LLMMes
 	rows, err := d.reads().QueryContext(ctx, `SELECT m.time_created,m.session_id,m.provider,m.model,m.cost,
 		m.input_tokens,m.output_tokens,m.cache_read,m.cache_write,m.finish,m.duration_ms
 		FROM history_fact m JOIN session s ON s.instance_id=m.instance_id AND s.id=m.session_id
-		WHERE m.role='assistant' AND m.valid=1 AND m.time_created>? ORDER BY m.time_created,m.id`, since)
+		WHERE m.role='assistant' AND m.valid=1 AND m.instance_id NOT IN `+helperInstances+` AND m.time_created>? ORDER BY m.time_created,m.id`, since)
 	if err != nil {
 		return nil, since, err
 	}
@@ -75,6 +75,43 @@ func (d *DB) GetNewAssistantMessages(ctx context.Context, since int64) ([]LLMMes
 func (d *DB) GetMaxMessageTime(ctx context.Context) (int64, error) {
 	var maxTime int64
 	err := d.reads().QueryRowContext(ctx, `SELECT COALESCE(MAX(m.time_created), 0)
-		FROM history_fact m JOIN session s ON s.instance_id=m.instance_id AND s.id=m.session_id`).Scan(&maxTime)
+		FROM history_fact m JOIN session s ON s.instance_id=m.instance_id AND s.id=m.session_id WHERE m.instance_id NOT IN `+helperInstances).Scan(&maxTime)
 	return maxTime, err
+}
+
+// GetNewHelperUsage returns side question usage stored after cursor. Helpers
+// overlap, so one that started earlier can be stored later: the cursor follows
+// the order rows were stored in, not their times. A row is never updated.
+func (d *DB) GetNewHelperUsage(ctx context.Context, cursor int64) ([]LLMMessageRow, int64, error) {
+	rows, err := d.reads().QueryContext(ctx, `SELECT m.rowid,f.time_created,s.parent_id,f.provider,f.model,f.cost,
+		f.input_tokens,f.output_tokens,f.cache_read,f.cache_write
+		FROM main.message m JOIN main.session s ON s.instance_id=m.instance_id AND s.id=m.session_id
+		JOIN history_fact f ON f.instance_id=m.instance_id AND f.session_id=m.session_id AND f.id=m.id
+		WHERE m.instance_id IN `+helperInstances+` AND m.rowid>? ORDER BY m.rowid`, cursor)
+	if err != nil {
+		return nil, cursor, err
+	}
+	defer rows.Close()
+	var out []LLMMessageRow
+	next := cursor
+	for rows.Next() {
+		row := LLMMessageRow{Helper: true}
+		var provider, model string
+		if err := rows.Scan(&next, &row.TimeCreated, &row.SessionID, &provider, &model, &row.Cost,
+			&row.InputTokens, &row.OutputTokens, &row.CacheReadTokens, &row.CacheWriteTokens); err != nil {
+			return nil, cursor, err
+		}
+		row.Model = analyticsdata.ModelKey(provider, model)
+		out = append(out, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, cursor, err
+	}
+	return out, next, nil
+}
+
+// GetHelperUsageCursor starts GetNewHelperUsage after what is already stored.
+func (d *DB) GetHelperUsageCursor(ctx context.Context) (cursor int64, err error) {
+	err = d.reads().QueryRowContext(ctx, `SELECT COALESCE(max(rowid),0) FROM main.message WHERE instance_id IN `+helperInstances).Scan(&cursor)
+	return cursor, err
 }

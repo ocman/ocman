@@ -53,8 +53,9 @@ function QueuedMessagesImpl({
               {m.hasImages && <i className="bi bi-image oc-queued-image" aria-hidden="true" />}
               {m.blocked ? 'Not queued. Check delivery before resending: ' : m.switchTo ? `Switch to ${m.switchTo}: ` : ''}
               {m.text || (m.hasImages ? '(image)' : '')}
-              {m.error && <span className="oc-queued-error">Not sent: {m.error}</span>}
             </button>
+            {/* Outside the clamped text, so a long prompt cannot hide it. */}
+            {m.error && <span className="oc-queued-error">Not sent: {m.error}</span>}
             <span className="oc-queued-actions">
               <button
                 type="button"

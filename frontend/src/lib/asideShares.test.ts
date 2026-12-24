@@ -11,6 +11,7 @@ it.each<[string, number[]]>([
   ['btw, btw-1 and @btw', []], ['me@btw-1', []], ['@btw-1.example.com', []], ['@btw-1x @btw-1-2 @btw-1_a', []],
   ['@btw-0 @btw-01 @btw-', []], ['é@btw-1 @btw-1é', []], ['@btw-12345678901234567890', []], ['@btw-@btw-5', []], ['@BTW-1', []],
   ['https://x.dev/@btw-1', []], ['https://x.dev/?u=@btw-1&v', []], ['x.dev/#@btw-1 a+@btw-1', []], ['[@btw-1](https://x.dev)', [1]],
+  ['https://x.dev/a,@btw-1', []], ['(HTTPS://x.dev/(@btw-1)', []], ['www.x.dev/a;@btw-1', []], ['[a](/b,@btw-1)', []], ['https://x.dev/a, @btw-1', [1]],
 ])('finds the references in %j', (text, want) => { expect(asideReferences(text)).toEqual(want); });
 
 describe('foldSharedAsides', () => {
@@ -37,7 +38,7 @@ it('explains what cannot be shared yet', () => {
   const asides = new Map([aside(1, 'answered'), aside(5, 'answered', 'failed'), aside(6, 'answered', 'answering'), aside(7, 'failed')]);
   expect(shareProblem([5], asides)).toBeNull();
   expect(shareProblem([2], asides)).toBeNull(); // may be left out of the list: the server knows
-  expect(shareProblem([9], asides)).toEqual({ message: "btw-9 doesn't exist in this conversation.", waiting: false });
+  expect(shareProblem([9], asides)).toBeNull(); // the busiest list can leave out the newest too
   expect(shareProblem([1], new Map())).toBeNull(); // nothing loaded: the server knows
   expect(shareProblem([6], asides)).toMatchObject({ waiting: true });
   expect(shareProblem([6, 7], asides)).toMatchObject({ message: 'btw-7 has no answer to share. Retry it first.', waiting: false });

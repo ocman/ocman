@@ -93,6 +93,7 @@ import { continueAside } from '../../lib/continueAside';
 import { asideName, AsidesContext, type AsideDraft } from '../../lib/asides';
 import { InlineAlert } from '../../components/InlineAlert';
 import { platformMessageCount, useSession } from './useSession';
+import { useAsideSeek } from './useAsideSeek';
 import { usePendingSend } from './usePendingSend';
 import { StartProgress } from './StartProgress';
 import { useStartHandoff } from './startHandoffs';
@@ -566,7 +567,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
   const { queue: queuedMessages, refresh: refreshMessageQueue, remove: removeQueuedMessage, move: moveQueuedMessage } =
     useMessageQueue(session?.id, session?.platform);
 
-  const asides = useAsides(session?.id, session?.platform, !!caps.asides);
+  const asides = useAsides(session?.id, session?.platform, !!caps.asides, !!session?.remoteId);
   const [asideTarget, setAsideTarget] = useState<{ thread: string; number: number } | null>(null);
   const asideThread = `${session?.platform}:${session?.id}`;
   // Numbers repeat between conversations, so a target only counts in its own.
@@ -584,8 +585,9 @@ export function SessionDetail({ id }: SessionDetailProps) {
       navigateToSession(started.sessionId, false, started.platform);
     } : undefined }), [asides.context, caps.composer, session, id, navigateToSession]);
   // A reply can target a card from before the loaded history.
-  const asideNotLoaded = view.oldestStoredAt !== undefined &&
-    (asides.context.byNumber.get(asideScroll?.number ?? 0)?.askedAt ?? Infinity) < view.oldestStoredAt;
+  const asideAskedAt = asides.context.byNumber.get(asideScroll?.number ?? 0)?.askedAt;
+  const asideNotLoaded = asideAskedAt !== undefined && view.oldestStoredAt !== undefined && asideAskedAt < view.oldestStoredAt;
+  const asideSeek = useAsideSeek(asideScroll, asideAskedAt, !asideNotLoaded, view.historyReady ? view.seekReadingPosition : undefined);
   const handleAside = async (draft: AsideDraft) => {
     const number = await asides.ask(draft);
     if (number) setAsideTarget({ thread: asideThread, number });
@@ -930,7 +932,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
                           onRetryNow={sseRetryNow}
                         />
                       )}
-                      {asides.failed && caps.asides && <InlineAlert compact tone="warning" onRetry={() => { void asides.reload(); }}>Side questions could not be loaded.</InlineAlert>}
+                      {asideSeek.failed && asideScroll && <InlineAlert compact tone="warning" onRetry={asideSeek.retry}>Older messages could not be loaded, so {asideName(asideScroll.number)} is out of view.</InlineAlert>}
+                      {asides.failed && <InlineAlert compact tone="warning" onRetry={() => { void asides.reload(); }}>Side questions could not be loaded.</InlineAlert>}
                       {session.notice && (
                         <RateLimitBanner
                           key={session.id}

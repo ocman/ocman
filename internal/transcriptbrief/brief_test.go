@@ -73,3 +73,36 @@ func TestRenderQuotesAndBounds(t *testing.T) {
 		t.Fatal("excerpt without room")
 	}
 }
+
+func FuzzEncodedSize(f *testing.F) {
+	for _, text := range []string{"", "plain", "<a href=\"x\">&\\", "\b\f\n\r\t\x00\x1f\x7f", "é…🙂\u2028\u2029", "\xff\xc3(", "\ufffd"} {
+		f.Add(text, 40)
+	}
+	f.Fuzz(func(t *testing.T, text string, limit int) {
+		if item := (Item{"user", text}); item.size() != len(item.Line()) {
+			t.Fatalf("size(%q) = %d, want %d", text, item.size(), len(item.Line()))
+		}
+		if short := ShortenJSON(text, limit); limit > 0 && jsonLen(short) > limit {
+			t.Fatalf("ShortenJSON(%q, %d) = %q", text, limit, short)
+		}
+	})
+}
+
+// A brief drops most of a long history, so it must not encode all of it first.
+func TestRenderDoesNotEncodeWhatItDrops(t *testing.T) {
+	items := []Item{{"user", "task"}}
+	for range 100 {
+		items = append(items, Item{"assistant", strings.Repeat("x", 100_000)})
+	}
+	items = append(items, Item{"user", "latest"})
+	allocated := testing.Benchmark(func(b *testing.B) {
+		for b.Loop() {
+			if out := Render(items, 32_000, nil, "", ""); !strings.Contains(out, "task") || !strings.Contains(out, "latest") {
+				b.Fatal(out)
+			}
+		}
+	}).AllocedBytesPerOp()
+	if allocated > 500_000 {
+		t.Fatalf("allocated %d bytes for a 32 KB brief", allocated)
+	}
+}

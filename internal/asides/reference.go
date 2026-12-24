@@ -53,7 +53,7 @@ func references(text string, limit int) []int {
 			end++
 		}
 		digits := text[at:end]
-		if start > 0 && (isWord(text[start-1]) || strings.IndexByte(linkBytes, text[start-1]) >= 0) || end < len(text) && isWord(text[end]) ||
+		if inLink(text[:start]) || start > 0 && (isWord(text[start-1]) || strings.IndexByte(linkBytes, text[start-1]) >= 0) || end < len(text) && isWord(text[end]) ||
 			end+1 < len(text) && text[end] == '.' && isWord(text[end+1]) || strings.HasPrefix(digits, "0") {
 			continue
 		}
@@ -63,6 +63,13 @@ func references(text string, limit int) []int {
 			}
 		}
 	}
+}
+
+// inLink reports whether the word before ends with is a web link so far. Commas
+// and brackets are legal in one, so linkBytes alone does not tell.
+func inLink(before string) bool {
+	word := before[strings.LastIndexAny(before, " \t\r\n")+1:]
+	return strings.Contains(word, "://") || strings.Contains(word, "](") || strings.Contains(strings.ToLower(word), "www.")
 }
 
 // linkBytes before a token mean it is part of a link or address.
@@ -93,6 +100,15 @@ func (m *Module) quote(ctx context.Context, root string, numbers []int) (string,
 			return "", nil, refuse(http.StatusNotFound, "btw-%d doesn't exist in this conversation.", n)
 		}
 		a := asides[0]
+		// A long aside is listed without its oldest text. Its opening question
+		// says what the rest is about, so read that on its own.
+		opening, cut, err := m.store.opening(ctx, root, a)
+		if err != nil {
+			return "", nil, err
+		}
+		if cut {
+			a.Exchanges = append([]Exchange{opening}, a.Exchanges...)
+		}
 		if a.latest().Status == Answering {
 			if waiting == nil {
 				waiting = &Refusal{Status: http.StatusConflict, Waiting: true, Message: a.Reference() + " is still being answered. Wait for it, or stop it first."}
@@ -118,10 +134,9 @@ func (m *Module) quote(ctx context.Context, root string, numbers []int) (string,
 			lines = quoted(a, limit)
 			first = newest(lines, budget)
 		}
-		if first > 0 {
-			// The opening question says what the rest is about, so keep it if a
-			// newer entry still fits.
-			if rest := newest(lines, budget-len(lines[0])); rest < len(lines) {
+		if first > 0 || cut {
+			// Keep the opening question if a newer entry still fits.
+			if rest := max(1, newest(lines, budget-len(lines[0]))); rest < len(lines) {
 				b.WriteString(lines[0])
 				first = rest
 			}

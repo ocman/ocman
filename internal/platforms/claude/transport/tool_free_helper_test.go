@@ -2,6 +2,7 @@ package claudecode
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -143,6 +144,10 @@ func TestToolFreeHelperFreesItsSlotWhenAChildKeepsStdoutOpen(t *testing.T) {
 	if err != nil || result.Text != platformtest.HelperAnswer || time.Since(started) > 20*time.Second {
 		t.Fatalf("after %s: %+v, %v", time.Since(started), result, err)
 	}
+	data, _ := os.ReadFile(filepath.Join(dir, "child"))
+	if pid, _ := strconv.Atoi(string(data)); pid <= 0 || !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+		t.Fatalf("child %d outlived its helper", pid)
+	}
 	slots, err := filepath.Glob(filepath.Join(p.slots, "aside-*"))
 	if err != nil || len(slots) == 0 {
 		t.Fatalf("slots = %v, %v", slots, err)
@@ -170,5 +175,16 @@ func TestToolFreeHelperFailureReasons(t *testing.T) {
 	p := &claudePlatform{cli: filepath.Join(t.TempDir(), "missing"), slots: filepath.Join(t.TempDir(), "slots"), connectionAccount: true}
 	if _, err := p.RunToolFreeHelper(t.Context(), platforms.ToolFreeHelperRequest{ID: platforms.NewHelperID()}); err == nil {
 		t.Fatal("missing CLI accepted")
+	}
+}
+
+// No tool list and no init event both leave the restriction unproven.
+func TestToolFreeHelperNeedsProofThatToolsAreOff(t *testing.T) {
+	for _, scenario := range []string{"no-tool-list", "no-init"} {
+		p, _ := helperPlatform(t, scenario)
+		result, err := p.RunToolFreeHelper(t.Context(), platforms.ToolFreeHelperRequest{ID: platforms.NewHelperID(), Prompt: "q"})
+		if !errors.Is(err, platforms.ErrHelperToolAccess) || result != nil && result.Text != "" {
+			t.Fatalf("%s: %+v, %v", scenario, result, err)
+		}
 	}
 }

@@ -6,9 +6,11 @@ import { onAsidesChanged, onSseConnect } from './useGlobalEvents';
 
 /** Events cover this machine; polling while something runs also covers remote owners. */
 const ANSWERING_POLL_MS = 2_000;
+/** Another machine can share or reply on its own, which this one gets no event for. */
+const REMOTE_POLL_MS = 15_000;
 
 /** The conversation's side questions. They live on its owner and never touch the main thread. */
-export function useAsides(id: string | undefined, platform: string | undefined, canAsk: boolean) {
+export function useAsides(id: string | undefined, platform: string | undefined, canAsk: boolean, remote = false) {
   const client = useQueryClient();
   const queryKey = useMemo(() => ['asides', id, platform], [id, platform]);
   const polling = pollingQuery((signal) => asidesAPI.list(id!, platform!, signal), ANSWERING_POLL_MS);
@@ -16,7 +18,8 @@ export function useAsides(id: string | undefined, platform: string | undefined, 
     queryKey,
     enabled: !!id && !!platform,
     queryFn: polling.queryFn,
-    refetchInterval: (current) => current.state.data?.some(isAnswering) ? polling.refetchInterval(current) : false,
+    refetchInterval: (current) => current.state.data?.some(isAnswering) ? polling.refetchInterval(current)
+      : remote && current.state.data?.length ? REMOTE_POLL_MS : false,
     // A platform switch keeps the conversation, so keep its cards on screen.
     placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === id ? previous : undefined,
   });

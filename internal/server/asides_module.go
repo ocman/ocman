@@ -145,6 +145,9 @@ func (s *Server) composedConversation(ctx context.Context, adapter platforms.Pla
 		if err := s.handoffModule().MergeComposed(ctx, segment, detail, limit, offset, stored); err != nil {
 			return composedPage{}, err
 		}
+		if detail.HistoryRetryOffset != nil { // an earlier platform's part is missing for now
+			return composedPage{}, &asides.Refusal{Status: http.StatusServiceUnavailable, Message: "Earlier messages of this conversation could not be read. Try again."}
+		}
 	}
 	return out, nil
 }

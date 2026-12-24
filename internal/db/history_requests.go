@@ -127,14 +127,14 @@ func groupCombos(groups []dashboardGroup) [][3]string {
 func (d *DB) GetStats(ctx context.Context) (*Stats, error) {
 	r := &Stats{}
 	// Helper usage counts as tokens and cost, never as a session.
-	err := d.reads().QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE instance_id NOT IN (SELECT id FROM instance WHERE platform='`+analyticsdata.HelperPlatform+`')),COALESCE(sum(instr(title,'@')>0),0),count(DISTINCT directory),
+	err := d.reads().QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE instance_id NOT IN `+helperInstances+`),COALESCE(sum(instr(title,'@')>0),0),count(DISTINCT directory),
 		COALESCE(sum(user_messages),0),COALESCE(sum(input_tokens),0),COALESCE(sum(output_tokens),0),COALESCE(sum(cost),0) FROM session`).
 		Scan(&r.TotalSessions, &r.SubagentSessions, &r.TotalProjects, &r.TotalMessages, &r.TotalTokensIn, &r.TotalTokensOut, &r.TotalCost)
 	return r, err
 }
 
 func requestWhere(opts MetricsDashboardOptions, groups []dashboardGroup) (string, []any, error) {
-	query := `WHERE m.role='assistant' AND m.valid=1`
+	query := `WHERE m.role='assistant' AND m.valid=1 AND m.instance_id NOT IN ` + helperInstances
 	var args []any
 	if opts.Machine != "" {
 		query += ` AND m.instance_id IN (SELECT id FROM instance WHERE owner_id=?)`

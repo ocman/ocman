@@ -54,7 +54,7 @@ func TestStoppedOrLateWhileWaitingNeverStarts(t *testing.T) {
 		end        func(*fixture)
 	}{
 		{"stopped", stopped, func(f *fixture) { f.post("/1/stop", "", http.StatusOK) }},
-		{"timed out", "too long", func(f *fixture) { time.Sleep(60 * time.Millisecond) }},
+		{"timed out", "too long", func(f *fixture) { f.settled() }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t, answers("ok"))

@@ -129,6 +129,49 @@ test('loads older history to show a reply to an earlier side question', async ({
   await expect(card(page, 1)).toBeInViewport();
 });
 
+test('shows a reply to a side question from far before the loaded history', async ({ mockedPage: page }) => {
+  const total = 600;
+  const start = Date.now() - 3_600_000;
+  const at = start + 40_500;
+  await mockAsides(page, [{ number: 1, askedAt: at, exchanges: [{ id: 1, question: 'old?', answer: 'yes', status: 'answered', askedAt: at, finishedAt: at }] }]);
+  const rows = Array.from({ length: total }, (_, i) => ({ id: `m${i}`, sessionId: MOCK_SESSION.id, timeCreated: start + i * 1_000, data: { role: i % 2 ? 'assistant' : 'user', time: { created: start + i * 1_000 } } }));
+  let broken = true;
+  const reads: { limit: number; offset: number }[] = [];
+  await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}(\\?|$)`), (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const [limit, offset] = [Number(query.get('limit') || 30), Number(query.get('offset'))];
+    if (offset) reads.push({ limit, offset });
+    if (offset && broken) return route.fulfill({ status: 500, body: 'offline' });
+    const messages = rows.slice(Math.max(0, total - offset - limit), total - offset);
+    return route.fulfill({ json: { session: { ...mockSessionWithLiveConnection(), status: 'idle' }, totalMessages: total, messages,
+      parts: messages.map((row) => ({ id: `p-${row.id}`, messageId: row.id, sessionId: row.sessionId, data: { type: 'text', text: `text ${row.id}.` } })) } });
+  });
+  await page.reload();
+  await expect(page.getByText('text m599.')).toBeVisible();
+  const composer = page.getByRole('textbox', { name: 'Message' });
+  await composer.fill('/btw @btw-1 and now?');
+  await composer.press('Enter');
+  const failed = page.getByText('Older messages could not be loaded, so btw-1 is out of view.');
+  await expect(failed).toBeVisible();
+  const afterFailure = reads.length;
+  await page.waitForTimeout(500);
+  expect(reads).toHaveLength(afterFailure);
+  broken = false;
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(card(page, 1)).toContainText('Answer to: and now?');
+  await expect(card(page, 1)).toBeInViewport();
+  await expect(failed).toHaveCount(0);
+  expect(reads.length - afterFailure).toBeLessThanOrEqual(total / 30 + 2);
+  expect(Math.max(...reads.map((read) => read.limit))).toBeLessThanOrEqual(31);
+});
+
+test('says that side questions could not be loaded where asking is not offered', async ({ mockedPage: page }) => {
+  await mockAsides(page, [], false);
+  await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}/asides`), (route) => route.fulfill({ status: 500, body: 'offline' }));
+  await page.reload();
+  await expect(page.getByText('Side questions could not be loaded.')).toBeVisible({ timeout: 20_000 });
+});
+
 test('does not carry a reply over to another session', async ({ mockedPage: page }) => {
   const at = Date.now() - 3_600_000;
   await mockAsides(page, [{ number: 1, askedAt: at, exchanges: [{ id: 1, question: 'old?', answer: 'yes', status: 'answered', askedAt: at, finishedAt: at }] }]);

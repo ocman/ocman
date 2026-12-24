@@ -45,13 +45,16 @@ func (s *Module) sendHeld(ctx context.Context, platformID string, req platforms.
 
 // PrepareSend completes ordering and shared sender discovery before admission.
 func (s *Module) PrepareSend(ctx context.Context, platformID string, req platforms.SendMessageRequest) (func(context.Context) error, error) {
-	native := len(s.nativeQueuedViews(ctx, platformID, req.SessionID)) > 0
-	if native {
+	views, err := s.nativeQueued(ctx, platformID, req.SessionID)
+	native := len(views) > 0
+	if native || err != nil {
 		// The platform could still drop it from its own queue after ocman
-		// recorded what it shares. Wait until nothing is ahead of it.
+		// recorded what it shares. Wait until it is known that nothing is ahead of it.
 		if s.d.HoldHere != nil && s.d.HoldHere(req) {
 			return nil, queuesvc.ErrDeferred
 		}
+	}
+	if native {
 		req.Delivery = "queue"
 	}
 	send, err := s.prepareDirect(ctx, platformID, req)
@@ -148,28 +151,35 @@ func (s *Module) nativeQueue(ctx context.Context, platformID, sessionID string) 
 	return nq
 }
 
-// nativeQueuedViews lists platform-held follow-ups; nil when there are
-// none or the platform keeps no queue.
+// nativeQueuedViews lists platform-held follow-ups; nil when there are none,
+// they can't be read or the platform keeps no queue.
 func (s *Module) nativeQueuedViews(ctx context.Context, platformID, sessionID string) []queuedMessageView {
+	views, _ := s.nativeQueued(ctx, platformID, sessionID)
+	return views
+}
+
+// nativeQueued fails when the platform keeps a queue that could not be read.
+func (s *Module) nativeQueued(ctx context.Context, platformID, sessionID string) ([]queuedMessageView, error) {
 	nq := s.nativeQueue(ctx, platformID, sessionID)
 	if nq == nil {
-		return nil
+		return nil, nil
 	}
 	// Runs inside queue notifications, under the session's queue lock.
 	ctx, cancel := context.WithTimeout(ctx, nativeQueueTimeout)
 	defer cancel()
 	msgs, err := nq.NativeQueued(ctx, sessionID)
+	if errors.Is(err, platforms.ErrUnsupported) {
+		return nil, nil
+	}
 	if err != nil {
-		if !errors.Is(err, platforms.ErrUnsupported) {
-			log.WithError(err).WithField("session", sessionID).Debug("listing native follow-ups")
-		}
-		return nil
+		log.WithError(err).WithField("session", sessionID).Debug("listing native follow-ups")
+		return nil, err
 	}
 	out := make([]queuedMessageView, 0, len(msgs))
 	for _, m := range msgs {
 		out = append(out, queuedMessageView{ID: m.ID, Text: m.Text, HasImages: m.HasImages, CreatedAt: m.CreatedAt})
 	}
-	return out
+	return out, nil
 }
 
 // cancelNativeQueued drops a platform-held follow-up. handled is false

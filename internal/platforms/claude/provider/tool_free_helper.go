@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ocman/ocman/internal/platforms"
@@ -38,12 +39,17 @@ func AccountToolFreeHelper(ctx context.Context, slots, cli, config string, req p
 	return toolFreeHelper(ctx, slots, cli, req, []string{"--setting-sources", "user"}, func(dir string) []string { return claudecli.AccountEnvironment(config, dir) })
 }
 
-func toolFreeHelper(ctx context.Context, slots, cli string, req platforms.ToolFreeHelperRequest, extra []string, environment func(string) []string) (*platforms.ToolFreeHelperResult, error) {
+func toolFreeHelper(ctx context.Context, slots, cli string, req platforms.ToolFreeHelperRequest, extra []string, environment func(string) []string) (_ *platforms.ToolFreeHelperResult, err error) {
 	release, err := waitSlot(ctx, slots, "aside", toolFreeProcs)
 	if err != nil {
 		return nil, err
 	}
-	defer release()
+	keepSlot := false
+	defer func() {
+		if !keepSlot {
+			release()
+		}
+	}()
 	// A neutral directory: project settings, memory and hooks stay out, and an
 	// @path in quoted data has no project file to resolve to.
 	dir, err := os.MkdirTemp("", "ocman-aside-")
@@ -63,6 +69,8 @@ func toolFreeHelper(ctx context.Context, slots, cli string, req platforms.ToolFr
 	defer cancel()
 	cmd := exec.CommandContext(ctx, cli, args...)
 	cmd.WaitDelay = 2 * time.Second
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.Dir = dir
 	cmd.Env = environment(dir)
 	cmd.Stdin = strings.NewReader(withoutMentions(req.Prompt))
@@ -85,6 +93,13 @@ func toolFreeHelper(ctx context.Context, slots, cli string, req platforms.ToolFr
 		read <- err
 	}()
 	waitErr := cmd.Wait()
+	if !endGroup(cmd.Process.Pid) {
+		// Something it started is still there: keep the slot and report it, so
+		// the caller asks again later.
+		keepSlot = true
+		lingering.add(req.ID, cmd.Process.Pid, release)
+		defer func() { err = errors.Join(err, platforms.ErrHelperNotCleaned) }()
+	}
 	_ = output.Close()
 	readErr := <-read
 	result := &platforms.ToolFreeHelperResult{Usage: run.usage()}
