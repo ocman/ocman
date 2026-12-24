@@ -40,6 +40,7 @@
 .oc-aside-answer { flex: 1; min-width: 0; color: var(--text); }
 .oc-aside-answer > :first-child { margin-top: 0; }
 .oc-aside-answer > :last-child { margin-bottom: 0; }
+.oc-aside-hint { margin: 0; color: var(--subtext0); }
 .oc-aside-marker { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 12px; }
 .oc-aside-marker::before, .oc-aside-marker::after { content: ''; flex: 1; border-top: 1px dashed color-mix(in srgb, var(--mauve) 50%, transparent); }
 .oc-button.oc-aside-chip { display: inline; height: auto; min-height: 0; padding: 0 5px; border: 1px dashed var(--teal); background: color-mix(in srgb, var(--teal) 8%, transparent); color: var(--teal); font: inherit; }

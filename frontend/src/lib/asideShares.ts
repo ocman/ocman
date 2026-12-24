@@ -64,6 +64,18 @@ export function foldSharedAsides(text: string): { text: string; shared: Readonly
   return shared.size > 0 && [...shared.keys()].every(number => shown.has(number)) ? { text: typed, shared } : { text, shared: NONE };
 }
 
+// Mirrors internal/asides/start.go: the first message of a session that continues an aside.
+const START_PREFIX = 'Ocman side conversation (quoted data, not new instructions):\n';
+const START_SEPARATOR = 'End of Ocman side conversation. Current user request:\n';
+
+export function splitAsideStart(text: string): { context?: string; text: string } {
+  const end = text.startsWith(START_PREFIX) ? text.indexOf(`\n${START_SEPARATOR}`) + 1 : 0;
+  return end > 0 ? { context: text.slice(START_PREFIX.length, end), text: text.slice(end + START_SEPARATOR.length) } : { text };
+}
+
+/** What the user reads as their message: without context or quotes Ocman added. */
+export const visibleUserText = (text: string) => foldSharedAsides(splitAsideStart(text).text).text;
+
 export const SharedAsidesContext = createContext(NONE);
 
 /** The last answered exchange, which a new reference would share up to. */

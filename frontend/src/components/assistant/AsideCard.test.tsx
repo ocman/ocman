@@ -143,11 +143,28 @@ it('offers an answered aside to the main thread', () => {
 
 it('keeps secondary actions under More on a phone', async () => {
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
-  show([exchange(1)], {}, { onUse: vi.fn() });
+  const onContinue = vi.fn(async () => {});
+  show([exchange(1)], {}, { onUse: () => '', onContinue });
   expect(screen.getByRole('button', { name: 'Use btw-1 in main thread' })).toHaveTextContent('Use in main');
   expect(screen.queryByRole('button', { name: 'Dismiss btw-1' })).toBeNull();
   fireEvent.keyDown(screen.getByRole('button', { name: 'More actions for btw-1' }), { key: 'Enter' });
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Dismiss' }));
   await waitFor(() => expect(operate).toHaveBeenCalledWith(1, 'dismiss', undefined));
+  fireEvent.keyDown(screen.getByRole('button', { name: 'More actions for btw-1' }), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Continue as session' }));
+  expect(onContinue).toHaveBeenCalledWith(1);
   vi.unstubAllGlobals();
+});
+
+it('continues as a session, and suggests it once a thread gets long', async () => {
+  const onContinue = vi.fn().mockRejectedValue(new Error('The session\'s machine is not connected.'));
+  const thread = [1, 2, 3, 4, 5].map((id) => exchange(id));
+  const { update } = show(thread, {}, { onContinue });
+  expect(screen.queryByText(/getting long/)).toBeNull();
+  update({ exchanges: [...thread, exchange(6)] });
+  expect(screen.getByText(/getting long/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Continue btw-1 as session' }));
+  expect(onContinue).toHaveBeenCalledWith(1);
+  expect(await screen.findByRole('alert')).toHaveTextContent('is not connected');
+  expect(operate).not.toHaveBeenCalled();
 });

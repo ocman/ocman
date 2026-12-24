@@ -119,6 +119,12 @@ func (m *Module) quote(ctx context.Context, root string, numbers []int) (string,
 			first = newest(lines, budget)
 		}
 		if first > 0 {
+			// The opening question says what the rest is about, so keep it if a
+			// newer entry still fits.
+			if rest := newest(lines, budget-len(lines[0])); rest < len(lines) {
+				b.WriteString(lines[0])
+				first = rest
+			}
 			b.WriteString("Earlier entries omitted.\n")
 		}
 		for _, line := range lines[first:] {

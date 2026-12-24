@@ -10,7 +10,7 @@
 // `useSession`; the page is mostly props plumbing from there to the
 // individual UI surfaces.
 
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { flushSync } from 'react-dom';
 import { useStickyNavigate } from '../../lib/useStickyNavigate';
@@ -89,6 +89,7 @@ import { useSessionActions } from './useSessionActions';
 import { useCommitSourceJump, useCommitSourceState } from './useCommitSourceJump';
 import { useMessageQueue } from '../../lib/useMessageQueue';
 import { useAsides } from '../../lib/useAsides';
+import { continueAside } from '../../lib/continueAside';
 import { asideName, AsidesContext, type AsideDraft } from '../../lib/asides';
 import { InlineAlert } from '../../components/InlineAlert';
 import { platformMessageCount, useSession } from './useSession';
@@ -570,8 +571,18 @@ export function SessionDetail({ id }: SessionDetailProps) {
   const asideThread = `${session?.platform}:${session?.id}`;
   // Numbers repeat between conversations, so a target only counts in its own.
   const asideScroll = asideTarget?.thread === asideThread ? asideTarget : null;
+  const shownIdRef = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    shownIdRef.current = id;
+    return () => { shownIdRef.current = undefined; };
+  }, [id]);
   const asidesContext = useMemo(() => ({ ...asides.context,
-    onUse: caps.composer ? (number: number) => composerRef.current?.appendText?.(`@${asideName(number)} `) ?? 'The message box is not available right now.' : undefined }), [asides.context, caps.composer]);
+    onUse: caps.composer ? (number: number) => composerRef.current?.appendText?.(`@${asideName(number)} `) ?? 'The message box is not available right now.' : undefined,
+    onContinue: caps.composer && session ? async (number: number) => {
+      const started = await continueAside(session, number);
+      if (shownIdRef.current !== id) return; // the user went elsewhere; it waits in the sidebar
+      navigateToSession(started.sessionId, false, started.platform);
+    } : undefined }), [asides.context, caps.composer, session, id, navigateToSession]);
   // A reply can target a card from before the loaded history.
   const asideNotLoaded = view.oldestStoredAt !== undefined &&
     (asides.context.byNumber.get(asideScroll?.number ?? 0)?.askedAt ?? Infinity) < view.oldestStoredAt;

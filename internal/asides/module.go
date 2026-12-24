@@ -425,6 +425,10 @@ func (m *Module) handleOperation(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errUnknown)
 		return
 	}
+	if r.PathValue("operation") == "continue" {
+		m.handleContinue(w, r, number)
+		return
+	}
 	req := Request{Operation: Operation(r.PathValue("operation")), Number: number}
 	switch req.Operation {
 	case Reply:

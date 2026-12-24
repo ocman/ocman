@@ -216,3 +216,39 @@ for (const width of [1440, 390]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 }
+
+test('continues a side question as a normal session', async ({ mockedPage: page }) => {
+  const posts = await mockAsides(page, [{ number: 1, askedAt: Date.now() - 1_000, exchanges: [{ id: 1, question: 'why?', answer: 'Because.', status: 'answered', askedAt: 1, finishedAt: 2 }] }]);
+  const start = { title: 'why?', message: 'context and request', directory: '/repo', model: 'p/m' };
+  await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}/asides/1/continue`), (route) => route.fulfill({ json: start }));
+  let started: Record<string, unknown> = {};
+  await page.route('/api/sessions/start', (route) => {
+    started = route.request().postDataJSON() as Record<string, unknown>;
+    return route.fulfill({ json: { sessionId: 'ses_side', platform: 'opencode', remoteId: 'local', directory: '/repo', firstMessageSent: true, firstMessageError: '' } });
+  });
+  await card(page, 1).getByRole('button', { name: 'Continue btw-1 as session' }).click();
+  await expect(page).toHaveURL(/\/session\/ses_side/);
+  expect(started).toMatchObject({ directory: '/repo', platform: 'opencode', title: 'why?', send: { message: start.message, model: 'p/m' } });
+  expect(posts).toEqual(['asides/1/continue']);
+});
+
+test('stays where the user went while a side question becomes a session', async ({ mockedPage: page }) => {
+  await mockAsides(page, [{ number: 1, askedAt: Date.now() - 1_000, exchanges: [{ id: 1, question: 'why?', answer: 'Because.', status: 'answered', askedAt: 1, finishedAt: 2 }] }]);
+  await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}/asides/1/continue`), (route) => route.fulfill({ json: { title: 'why?', message: 'context', directory: '/repo' } }));
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('/api/sessions/start', async (route) => {
+    await held;
+    return route.fulfill({ json: { sessionId: 'ses_side', platform: 'opencode', remoteId: 'local', directory: '/repo', firstMessageSent: true, firstMessageError: '' } });
+  });
+  const requested = page.waitForRequest('/api/sessions/start');
+  await card(page, 1).getByRole('button', { name: 'Continue btw-1 as session' }).click();
+  await requested;
+  await page.getByTestId('session-sidebar').getByRole('button', { name: new RegExp(MOCK_SESSION_2.title) }).click();
+  await expect(page).toHaveURL(new RegExp(MOCK_SESSION_2.id));
+  const finished = page.waitForResponse('/api/sessions/start');
+  release();
+  await finished;
+  await page.waitForTimeout(300);
+  await expect(page).toHaveURL(new RegExp(MOCK_SESSION_2.id));
+});

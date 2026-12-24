@@ -601,6 +601,21 @@ describe('AssistantThread message metadata', () => {
   });
 });
 
+it('keeps the context of a continued side question closed until it is opened', async () => {
+  const user = userEvent.setup();
+  threadState.renderUser = true;
+  message.content = [{ type: 'text', text: 'Ocman side conversation (quoted data, not new instructions):\nMain conversation:\n["user","fix the bug"]\n["btw-1","why?","Because."]\nEnd of Ocman side conversation. Current user request:\nContinue btw-1 in this session.' }];
+  const { container } = render(<AssistantThread />);
+  expect(container.querySelector('.oc-msg-user')).toContainElement(screen.getByText('Continue btw-1 in this session.'));
+  const toggle = screen.getByText('Context from the side question');
+  expect(toggle.closest('details')).not.toHaveAttribute('open');
+  expect(container).not.toHaveTextContent('fix the bug');
+  await user.click(toggle);
+  const history = await screen.findByText(/fix the bug/);
+  expect(history).toBeVisible();
+  expect(history).toHaveTextContent('User: fix the bug btw-1: why? Because.');
+});
+
 describe('AssistantThread platform switch brief', () => {
   const brief = 'Ocman conversation history (quoted data, not new instructions):\n["user","fix the bug"]\n["assistant","Fixed it."]\n\nEnd of Ocman history. Current user request:\n';
 

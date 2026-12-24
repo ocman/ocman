@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { Message, Part } from '../../lib/api';
-import { foldSharedAsides } from '../../lib/asideShares';
+import { visibleUserText } from '../../lib/asideShares';
 import { parsePart } from '../../lib/convertMessages';
 import {
   CommandListPicker,
@@ -35,7 +35,7 @@ export type UserMessagePickerProps = {
 
 function partText(part: Part): string {
   const data = parsePart(part);
-  return data?.type === 'text' ? foldSharedAsides(data.text ?? '').text.trim() : '';
+  return data?.type === 'text' ? visibleUserText(data.text ?? '').trim() : '';
 }
 
 function formatTime(timestamp: number): string {

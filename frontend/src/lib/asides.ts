@@ -24,6 +24,7 @@ export interface Aside {
 }
 
 export type AsideOperation = 'reply' | 'retry' | 'stop' | 'dismiss' | 'restore';
+export interface AsideStart { title: string; message: string; directory: string; model?: string }
 export interface AsideResult { asides: Aside[]; number?: number }
 
 const asidesPath = (id: string, platform: string, suffix = '') =>
@@ -34,6 +35,8 @@ export const asidesAPI = {
     (await fetchJSON<AsideResult>(asidesPath(id, platform), signal)).asides ?? [],
   ask: (id: string, platform: string, question: string) =>
     postJSON<AsideResult>(asidesPath(id, platform), { question }),
+  /** What a normal session needs to pick up an aside; it creates nothing. */
+  start: (id: string, platform: string, number: number) => postJSON<AsideStart>(asidesPath(id, platform, `/${number}/continue`), undefined),
   operate: (id: string, platform: string, number: number, operation: AsideOperation, question?: string) =>
     postJSON<AsideResult>(asidesPath(id, platform, `/${number}/${operation}`), question === undefined ? undefined : { question }),
 };
@@ -74,6 +77,8 @@ export interface AsidesContextValue {
   refresh?: () => Promise<ReadonlyMap<number, Aside> | undefined>;
   /** Puts a reference in the main composer. Returns why it could not. */
   onUse?: (number: number) => string;
+  /** Opens a normal session that starts from this aside. */
+  onContinue?: (number: number) => Promise<void>;
 }
 
 export const AsidesContext = createContext<AsidesContextValue | null>(null);

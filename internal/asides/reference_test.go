@@ -142,7 +142,7 @@ func TestExpandRefusesWhatItCannotShare(t *testing.T) {
 
 func TestExpandShortensLongThreads(t *testing.T) {
 	f := newFixture(t, answers(strings.Repeat("<long> ", 14_000)))
-	f.post("", `{"question":"q0"}`, http.StatusOK)
+	f.post("", `{"question":"opening"}`, http.StatusOK)
 	f.settled()
 	for range 5 {
 		f.post("/1/reply", `{"question":"again"}`, http.StatusOK)
@@ -160,6 +160,10 @@ func TestExpandShortensLongThreads(t *testing.T) {
 	got, _, err = f.expand("@btw-1 @btw-2 @btw-3 @btw-4 @btw-5 @btw-6 @btw-7 @btw-8 @btw-9 @btw-10")
 	if err != nil || len(got) > shareBytes+1000 || !strings.Contains(got, "Earlier entries omitted.") {
 		t.Fatalf("expanded %d bytes, %v", len(got), err)
+	}
+	// What was left out sits between the opening question and the newest entries.
+	if opening, omitted, newest := strings.Index(got, `["btw-1","opening"`), strings.Index(got, "Earlier entries omitted."), strings.Index(got, `["btw-1","again"`); opening < 0 || omitted < opening || newest < omitted {
+		t.Fatalf("opening at %d, notice at %d, newest at %d", opening, omitted, newest)
 	}
 	for _, name := range []string{`["btw-1"`, `["btw-10"`} {
 		if !strings.Contains(got, name) {

@@ -4,11 +4,12 @@ import styles from './HandoffBrief.module.css';
 
 const ROLES: Record<string, string> = { user: 'User', assistant: 'Assistant' };
 
-function HandoffHistory({ history }: { history: string }) {
+export function HandoffHistory({ history }: { history: string }) {
   const lines = history.split('\n').filter(Boolean).map((line) => {
     try {
-      const [role, body] = JSON.parse(line) as [string, string];
-      return `${ROLES[role] ?? role}: ${body}`;
+      // [role, text], or [name, question, answer] for a side question.
+      const [role, body, answer] = JSON.parse(line) as [string, string, string?];
+      return `${ROLES[role] ?? role}: ${body}${answer === undefined ? '' : `\n${answer}`}`;
     } catch {
       return line;
     }

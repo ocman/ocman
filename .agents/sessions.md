@@ -203,6 +203,8 @@ stored-message guesses.
   typed: on the message route the composer asks for it with `shareAsides`. Stored
   queue rows keep the token. Such messages skip the platform's own queue, which
   couldn't expand them.
+- Continue as session only composes a first message (`internal/asides/start.go`).
+  The browser creates the session through `/api/sessions/start`, like any other.
 - `internal/asides/reference.go` and `frontend/src/lib/asideShares.ts` share the
   token rule and the quoted block. Change both, and their matching test cases.
 - Transcript text goes into the prompt as JSON-quoted data, never as

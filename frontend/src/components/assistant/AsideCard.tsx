@@ -9,6 +9,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { InlineAlert } from '../InlineAlert';
 import { MarkdownContent } from './MarkdownText';
 
+/** Replies after which a session of its own is the better place. */
+const LONG_THREAD = 5;
+
 /** A side question in the transcript. Teal and dashed means aside; words say it too. */
 export function AsideCard({ number }: { number: number }) {
   const context = useAsidesContext();
@@ -34,12 +37,13 @@ function Card({ context, aside }: { context: AsidesContextValue; aside: Aside })
     root.current?.focus({ preventScroll: true });
   });
 
-  const run = async (operation: AsideOperation, question?: string) => {
+  const run = (operation: AsideOperation, question?: string) => act(() => context.operate(aside.number, operation, question));
+  const act = async (request: () => Promise<unknown>) => {
     if (busy) return false;
     setBusy(true);
     setError('');
     try {
-      await context.operate(aside.number, operation, question);
+      await request();
       refocus.current = true;
       return true;
     } catch (reason) {
@@ -60,6 +64,9 @@ function Card({ context, aside }: { context: AsidesContextValue; aside: Aside })
   const latest = aside.exchanges.at(-1);
   const replies = aside.exchanges.length - 1;
   const answered = answeredThrough(aside);
+  const { onContinue } = context;
+  const canContinue = answered > 0 && !!onContinue;
+  const continueAsSession = () => { if (onContinue) void act(() => onContinue(aside.number)); };
   const dismiss = () => { void run('dismiss'); };
   return <section ref={root} tabIndex={-1} className="oc-aside" data-aside={aside.number} aria-label={`${name}, side question`}>
     <header className="oc-aside-header">
@@ -82,6 +89,7 @@ function Card({ context, aside }: { context: AsidesContextValue; aside: Aside })
         {replying && latest?.status === 'answered' && <ReplyForm name={name} draftKey={draftKey} busy={busy}
           onClose={() => { setReplying(false); refocus.current = true; }}
           onSend={async (question) => { if (await run('reply', question)) { keepReplyDraft(draftKey, ''); setReplying(false); } }} />}
+        {replies >= LONG_THREAD && canContinue && latest?.status === 'answered' && <p className="oc-aside-hint">This side question is getting long. Continue it as a session to give it tools and its own conversation.</p>}
         <div className="oc-aside-actions">
           {latest?.status === 'answering' && <Button type="button" size="small" className="oc-aside-end" disabled={busy} aria-label={`Stop ${name}`} onClick={() => { void run('stop'); }}>
             <i className="bi bi-stop-fill" aria-hidden="true" /> Stop
@@ -96,9 +104,12 @@ function Card({ context, aside }: { context: AsidesContextValue; aside: Aside })
             {answered > 0 && context.onUse && <Button type="button" size="small" className="oc-aside-use" aria-label={`Use ${name} in main thread`} onClick={() => setError(context.onUse?.(aside.number) ?? '')}>
               <i className="bi bi-at" aria-hidden="true" /> {phone ? 'Use in main' : 'Use in main thread'}
             </Button>}
+            {!phone && canContinue && <Button type="button" size="small" disabled={busy} aria-label={`Continue ${name} as session`} onClick={continueAsSession}>
+              <i className="bi bi-box-arrow-up-right" aria-hidden="true" /> Continue as session
+            </Button>}
             {phone ? <DropdownMenu>
               <DropdownMenuTrigger asChild><Button type="button" size="small" className="oc-aside-end" disabled={busy} aria-label={`More actions for ${name}`}><i className="bi bi-three-dots" aria-hidden="true" /> More</Button></DropdownMenuTrigger>
-              <DropdownMenuContent><DropdownMenuItem onSelect={dismiss}>Dismiss</DropdownMenuItem></DropdownMenuContent>
+              <DropdownMenuContent>{canContinue && <DropdownMenuItem onSelect={continueAsSession}>Continue as session</DropdownMenuItem>}<DropdownMenuItem onSelect={dismiss}>Dismiss</DropdownMenuItem></DropdownMenuContent>
             </DropdownMenu> : <Button type="button" size="small" className="oc-aside-end" disabled={busy} aria-label={`Dismiss ${name}`} onClick={dismiss}>Dismiss</Button>}
           </>}
         </div>

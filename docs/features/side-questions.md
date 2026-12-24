@@ -53,7 +53,8 @@ main agent**. The plain word "btw" never shares anything.
 
 When the message is sent, Ocman adds the whole side question to it as quoted
 text: every answered question and reply. Long text is shortened, and when it is
-still too much, the oldest questions and replies are left out. A message can
+still too much, the replies after the first question are left out, oldest first.
+A message can
 share up to ten. In the conversation the message shows `@btw-1` as a chip. Open
 the chip to see exactly what the main agent received.
 
@@ -75,6 +76,17 @@ it again to pass on the rest.
 - Side questions can't be shared in a slash command that prompts the agent.
 - Sharing also works on platforms where you can't ask new side questions.
 
+## Continue one as a session
+
+When a side question turns into work, choose **Continue as session**. Ocman
+opens a normal session in the same directory, on the same machine, platform and
+model. It starts with the side question and a shortened copy of the main
+conversation, sums up where you are, and waits for your next message. It has its
+usual tools and permissions.
+
+The main conversation carries on unchanged, and so does the side question. After
+five replies, the card suggests this. On a phone the action is under **More**.
+
 ## Where it works
 
 | Platform | Side questions |
@@ -84,8 +96,8 @@ it again to pass on the rest.
 | Codex, Antigravity | No. These platforms have no way to switch off every tool. |
 
 `/btw` is hidden where it isn't available, and Ocman refuses it if you type it
-anyway. After you switch a conversation to such a platform, you can still read and
-share earlier side questions.
+anyway. After you switch a conversation to such a platform, you can still read,
+share and continue earlier side questions.
 
 For a session on another machine, the question is answered and stored there. The
 machine must be connected and run a version of Ocman with side questions.

@@ -1774,6 +1774,24 @@ it to the message, and records what was shared once delivery succeeds. Queued
 rows keep the token and wait while the answer is pending. Text from other senders
 is never expanded. The browser folds the block back into a chip.
 
+**Continue as session** returns the aside and the bounded conversation as a first
+message. The browser starts an ordinary session with it through
+`/api/sessions/start`; the main session isn't involved.
+
+```mermaid
+sequenceDiagram
+    participant Browser
+    participant Hub as internal/asides on the hub
+    participant Owner as internal/asides on the owner
+    participant Lifecycle as internal/sessionlifecycle
+    Browser->>Hub: POST asides/N/continue
+    Hub->>Owner: quote btw-N (local, or Asides RPC)
+    Hub->>Hub: read the conversation
+    Hub-->>Browser: title, first message, directory, model
+    Browser->>Lifecycle: POST /api/sessions/start
+    Lifecycle-->>Browser: new session
+```
+
 ```mermaid
 flowchart LR
     Card[Card and composer] -->|/asides| Hub[internal/asides on the hub]
