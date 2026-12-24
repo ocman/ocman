@@ -67,6 +67,13 @@ func TestReferences(t *testing.T) {
 		"https://x.dev/a_(@btw-1)":                  nil,
 		"https://x.dev/((@btw-1)":                   {1},
 		"https://x.dev/((@btw-1))":                  nil,
+		"https://x.dev/a](b,@btw-1)":                nil,
+		"[a] https://x.dev/a](b,@btw-1)":            nil,
+		"[see https://x.dev/p](/a)@btw-1":           {1},
+		"[https://x.dev/[a](b,@btw-1)":              nil,
+		"https://x.dev/(@btw-1,\u00a0x)":            {1},
+		"https://x.dev/(a\u00a0(@btw-1)":            {1},
+		"[a](/b\u3000(@btw-1)":                      {1},
 		"https://x.dev/a, @btw-1":                   {1},
 		"https://x.dev\n@btw-1":                     {1},
 	} {

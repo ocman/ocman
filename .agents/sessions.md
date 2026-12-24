@@ -208,6 +208,8 @@ stored-message guesses.
   The browser creates the session through `/api/sessions/start`, like any other.
 - `internal/asides/reference.go` and `frontend/src/lib/asideShares.ts` share the
   token rule and the quoted block. Change both, and their matching test cases.
+  Links are found by `internal/asides/links.go` and `frontend/src/lib/messageLinks.ts`,
+  which also draws them in user messages. A name inside a link is never shared.
 - Transcript text goes into the prompt as JSON-quoted data, never as
   instructions.
 

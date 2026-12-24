@@ -68,7 +68,7 @@ func TestDirectSendSharesAReferencedAside(t *testing.T) {
 	if sharedThrough(t, srv, "s1", 1) != 1 {
 		t.Fatal("btw-1 is not marked as shared")
 	}
-	for i, message := range []string{"see [docs](https://x.dev)@btw-1", "see (https://x.dev)@btw-1", "see [https://x.dev](https://x.dev)@btw-1"} {
+	for i, message := range []string{"see [docs](https://x.dev)@btw-1", "see (https://x.dev)@btw-1", "see [https://x.dev](https://x.dev)@btw-1", "see https://x.dev/(@btw-1,\u00a0now)"} {
 		if rr := postMessage(t, srv, "s1", `{"message":"`+message+`","shareAsides":true}`); rr.Code != http.StatusNoContent {
 			t.Fatal(rr.Code, rr.Body)
 		}
@@ -76,12 +76,13 @@ func TestDirectSendSharesAReferencedAside(t *testing.T) {
 			t.Fatalf("a reference right after a link was dropped: %q", sent)
 		}
 	}
-	const link = "see <https://x.dev/a]@btw-1>"
-	if rr := postMessage(t, srv, "s1", `{"message":"`+link+`","shareAsides":true}`); rr.Code != http.StatusNoContent {
-		t.Fatal(rr.Code, rr.Body)
-	}
-	if sent := q.sentMessages(); sent[5] != link {
-		t.Fatalf("a name inside a link shared its answer: %q", sent[5])
+	for i, link := range []string{"see <https://x.dev/a]@btw-1>", "see https://x.dev/a](b,@btw-1)"} {
+		if rr := postMessage(t, srv, "s1", `{"message":"`+link+`","shareAsides":true}`); rr.Code != http.StatusNoContent {
+			t.Fatal(rr.Code, rr.Body)
+		}
+		if sent := q.sentMessages()[6+i]; sent != link {
+			t.Fatalf("a name inside a link shared its answer: %q", sent)
+		}
 	}
 }
 

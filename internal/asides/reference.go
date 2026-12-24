@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,6 +41,10 @@ func HasReference(text string) bool { return len(references(text, 1)) > 0 }
 func references(text string, limit int) []int {
 	const token = "@btw-"
 	var out []int
+	var links [][2]int
+	if strings.Contains(text, token) {
+		links = linkSpans(text)
+	}
 	for at := 0; ; {
 		i := strings.Index(text[at:], token)
 		if i < 0 {
@@ -54,7 +57,7 @@ func references(text string, limit int) []int {
 			end++
 		}
 		digits := text[at:end]
-		if inLink(text[:start], text[end:]) || start > 0 && (isWord(text[start-1]) || strings.IndexByte(linkBytes, text[start-1]) >= 0) || end < len(text) && isWord(text[end]) ||
+		if slices.ContainsFunc(links, func(link [2]int) bool { return link[0] <= start && start < link[1] }) || start > 0 && (isWord(text[start-1]) || strings.IndexByte(linkBytes, text[start-1]) >= 0) || end < len(text) && isWord(text[end]) ||
 			end+1 < len(text) && text[end] == '.' && isWord(text[end+1]) || strings.HasPrefix(digits, "0") {
 			continue
 		}
@@ -64,61 +67,6 @@ func references(text string, limit int) []int {
 			}
 		}
 	}
-}
-
-// autolink is the start of a link in angle brackets.
-var autolink = regexp.MustCompile(`^<[a-z][a-z0-9+.-]*:`)
-
-// inLink reports whether a web link is still open where before ends, with the
-// boundaries the transcript renders (conversationURLs in the frontend): a bare
-// link runs to a space, quote, angle bracket, unmatched closing parenthesis or the
-// target it labels, one in angle brackets to ">", and a Markdown target to its closing parenthesis.
-// A bare link also stops before a parenthesis it never closes, which only after
-// tells. linkBytes alone does not tell, because any punctuation is legal in one.
-func inLink(before, after string) bool {
-	word := strings.ToLower(before[strings.LastIndexAny(before, " \t\r\n")+1:])
-	const none, bare, angle, target = 0, 1, 2, 3
-	in, depth := none, 0
-	for i := 0; i < len(word); i++ {
-		rest := word[i:]
-		if in == bare && (strings.IndexByte("<>\"'`", rest[0]) >= 0 || strings.HasPrefix(rest, "](")) {
-			in = none // "<" and "](" can start the next one
-		}
-		switch {
-		case in == none && strings.HasPrefix(rest, "](<"):
-			in, i = angle, i+2
-		case in == none && strings.HasPrefix(rest, "]("):
-			in, depth, i = target, 0, i+1
-		case in == none && autolink.MatchString(rest):
-			in = angle
-		case in == none && (strings.HasPrefix(rest, "://") || strings.HasPrefix(rest, "www.")):
-			in, depth = bare, 0
-		case (in == angle || in == target) && rest[0] == '\\':
-			i++ // an escaped character closes nothing
-		case in == angle && rest[0] == '>':
-			in = none
-		case (in == bare || in == target) && rest[0] == '(':
-			depth++
-		case (in == bare || in == target) && rest[0] == ')':
-			if depth--; depth < 0 {
-				in = none
-			}
-		}
-	}
-	if in != bare || depth == 0 {
-		return in != none
-	}
-	for i := 0; i < len(after) && strings.IndexByte(" \t\r\n<>\"'`", after[i]) < 0 && !strings.HasPrefix(after[i:], "]("); i++ {
-		switch after[i] {
-		case '(':
-			depth++
-		case ')':
-			if depth--; depth == 0 {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // linkBytes before a token mean it is part of a link or address.

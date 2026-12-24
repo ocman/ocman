@@ -18,6 +18,12 @@ it('links the label and the target of a Markdown link separately', () => {
   expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['https://x.dev/a', 'https://y.dev/b']);
 });
 
+it('keeps a plain URL whole when its path contains the same characters', () => {
+  const href = 'https://x.dev/a](b)';
+  render(<SkillMentionText text={`See ${href}, then continue.`} />);
+  expect(screen.getByRole('link')).toHaveAttribute('href', href);
+});
+
 vi.mock('../../lib/api.skillFiles', () => ({ sessionSkillFiles: vi.fn() }));
 vi.mock('@pierre/diffs/react', () => ({
   File: ({ file }: { file: { contents: string } }) => <pre>{file.contents}</pre>,

@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import type { SlashCommand } from '../../lib/api.types';
-import { conversationURLs } from '../../lib/conversationPreviewLinks';
+import { conversationURLs } from '../../lib/messageLinks';
 import { PreviewSessionContext } from '../../lib/previews';
 import { Button } from '../Control';
 import { MarkdownPreviewLink } from '../MarkdownPreviewLink';
