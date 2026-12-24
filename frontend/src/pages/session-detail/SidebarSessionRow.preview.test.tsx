@@ -51,6 +51,21 @@ it('copies the canonical session ID from the details popover', async () => {
   expect(screen.getByTestId('sidebar-session-preview')).toBeVisible();
 });
 
+it('stays open while a slow copy from the details popover is pending', async () => {
+  const user = userEvent.setup();
+  let finish!: () => void;
+  vi.spyOn(navigator.clipboard, 'writeText').mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  const row = renderRow({ id: 'ocm_00000000-0000-4000-8000-000000000001' });
+  act(() => row.focus());
+  const copy = within(screen.getByTestId('sidebar-session-preview')).getByRole('button', { name: 'Copy session ID' });
+  await user.click(copy);
+  // Losing focus is reported asynchronously, so give it time to close the card.
+  await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+  expect(screen.getByTestId('sidebar-session-preview')).toBeVisible();
+  await act(async () => finish());
+  expect(copy).toHaveAttribute('data-copy-state', 'copied');
+});
+
 it('hands off an open preview instantly and restores the dwell after dismissal', () => {
   vi.useFakeTimers();
   const session = { timeCreated: created } as Session;

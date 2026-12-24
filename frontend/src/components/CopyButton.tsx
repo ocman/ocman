@@ -34,11 +34,13 @@ export function CopyButton({ text, label = 'Copy', iconOnly = false, disabled, c
     ...props,
     type,
     className: `oc-copy-button ${className}`,
-    disabled: disabled || status === 'copying',
+    disabled,
+    // Not `disabled`: that drops focus and closes a surrounding popover.
+    'aria-disabled': status === 'copying' || undefined,
     'aria-busy': status === 'copying',
     'data-copy-state': status,
     title: message || label,
-    onClick: () => { void copy(); },
+    onClick: () => { if (status !== 'copying') void copy(); },
   };
 
   return <>

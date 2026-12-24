@@ -14,8 +14,12 @@ it('blocks repeat copies while pending and clears successful feedback after two 
   const submit = vi.fn((event) => event.preventDefault());
   render(<form onSubmit={submit}><CopyButton text="https://example.test/inbox" label="Copy URL" /></form>);
   const button = screen.getByRole('button', { name: 'Copy URL' });
+  button.focus();
   fireEvent.click(button);
-  expect(button).toBeDisabled();
+  expect(button).toHaveAttribute('aria-disabled', 'true');
+  // A natively disabled button drops focus, which closes a surrounding popover.
+  expect(button).toBeEnabled();
+  expect(button).toHaveFocus();
   expect(button).toHaveAttribute('aria-busy', 'true');
   expect(screen.getByRole('status')).toBeEmptyDOMElement();
   fireEvent.click(button);
@@ -24,7 +28,7 @@ it('blocks repeat copies while pending and clears successful feedback after two 
   await act(async () => finish(true));
   expect(button).toHaveTextContent('Copied!');
   expect(screen.getByRole('status')).toHaveTextContent('Copied!');
-  expect(button).toBeEnabled();
+  expect(button).not.toHaveAttribute('aria-disabled', 'true');
   act(() => vi.advanceTimersByTime(2000));
   expect(button).toHaveTextContent('Copy URL');
   expect(screen.getByRole('status')).toBeEmptyDOMElement();
