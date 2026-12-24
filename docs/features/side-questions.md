@@ -67,7 +67,9 @@ it again to pass on the rest.
 
 - Only messages you write in the composer can share a side question. The same
   text in a message from a pull request, a webhook or another agent stays plain
-  text, and so does a name inside a link.
+  text, and so does a name that is part of a link or attached to one. If the
+  composer doesn't say **Shares btw-1 with the main agent**, put a space before
+  the name.
 - A queued message is filled in when it is sent. If its side question is still
   being answered, the message waits for the answer.
 - If a side question doesn't exist, failed, or is still being answered, a message
