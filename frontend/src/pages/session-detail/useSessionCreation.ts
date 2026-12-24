@@ -5,7 +5,6 @@ import { projectRootForDirectory } from '../../lib/worktrees';
 import { remoteLog } from '../../lib/remoteLog';
 import type { SessionMetadata } from '../../lib/sessionReducer';
 import { createChildDraft } from '../../lib/backendConversationDrafts';
-import { useSyncRef } from '../../lib/useSyncRef';
 import { useCallback, useEffect, useRef } from 'react';
 import type { NewSessionParams } from '../../lib/newSessionPath';
 
@@ -101,14 +100,18 @@ export function useSessionCreation({
 
   // The server stores the parent with the draft, so it survives reloads and
   // machine switches. Opening it reuses the saved-draft link route.
-  const currentSessionId = useSyncRef(session?.id);
-  // Keyed by parent: this hook outlives a switch to another session.
-  const creatingChild = useRef(new Set<string>());
+  // A visit ends when the open session changes, so a late response is ignored
+  // even after returning to the same parent.
+  const sessionId = session?.id;
+  const visit = useRef(0);
+  useEffect(() => () => { visit.current += 1; }, [sessionId]);
+  const creatingChildFor = useRef<number | undefined>(undefined);
   const handleNewChildSession = async () => {
     const resolved = checkout.current;
-    if (!session || !resolved || creatingChild.current.has(session.id)) return;
-    const stale = () => resolved.controller.signal.aborted || currentSessionId.current !== session.id;
-    creatingChild.current.add(session.id);
+    const started = visit.current;
+    if (!session || !resolved || creatingChildFor.current === started) return;
+    const stale = () => resolved.controller.signal.aborted || visit.current !== started;
+    creatingChildFor.current = started;
     try {
       const directory = await resolved.directory;
       if (stale()) return;
@@ -118,7 +121,7 @@ export function useSessionCreation({
       remoteLog.error('Failed to create child session draft', e);
       if (!stale()) onError?.(`Could not create child session: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
-      creatingChild.current.delete(session.id);
+      if (creatingChildFor.current === started) creatingChildFor.current = undefined;
     }
   };
 

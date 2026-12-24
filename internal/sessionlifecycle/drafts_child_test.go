@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ocman/ocman/internal/hostsvc"
 	internalmcp "github.com/ocman/ocman/internal/mcp"
 	"github.com/ocman/ocman/internal/module/moduletest"
 	"github.com/ocman/ocman/internal/platforms"
@@ -22,6 +23,7 @@ func TestChildDraftKeepsParentThroughEditsAndDelivery(t *testing.T) {
 	store := statetest.Open(t, Schema)
 	var linked []DraftParent
 	m := NewModule(Deps{DB: store.SQL(), InvestigationParent: resolveTestInvestigationParent,
+		Owner: func(http.ResponseWriter, string, string) (hostsvc.Host, bool) { return &startHost{}, true },
 		RecordDraftCreator: func(_ context.Context, _, _ string, parent DraftParent) error {
 			linked = append(linked, parent)
 			return nil
@@ -57,7 +59,14 @@ func TestChildDraftKeepsParentThroughEditsAndDelivery(t *testing.T) {
 func TestChildDraftRejectsInvalidRequestsWithoutSaving(t *testing.T) {
 	store := statetest.Open(t, Schema)
 	record := func(context.Context, string, string, DraftParent) error { return nil }
-	full := Deps{DB: store.SQL(), InvestigationParent: resolveTestInvestigationParent, RecordDraftCreator: record}
+	owner := func(w http.ResponseWriter, _, remoteID string) (hostsvc.Host, bool) {
+		if remoteID == "gone" {
+			http.Error(w, "remote gone is not connected", http.StatusServiceUnavailable)
+			return nil, false
+		}
+		return &startHost{}, true
+	}
+	full := Deps{DB: store.SQL(), Owner: owner, InvestigationParent: resolveTestInvestigationParent, RecordDraftCreator: record}
 	failing := func(err error) Deps {
 		d := full
 		d.InvestigationParent = func(context.Context, string, string, *internalmcp.SessionCaller) (DraftParent, error) {
@@ -79,6 +88,7 @@ func TestChildDraftRejectsInvalidRequestsWithoutSaving(t *testing.T) {
 		{"native parent", childDraftBody("ses_native"), full, http.StatusBadRequest},
 		{"unknown parent", childDraftBody("ocm_00000000-0000-4000-8000-000000000000"), full, http.StatusNotFound},
 		{"parent not found", childDraftBody(investigationParentID), failing(platforms.ErrNotFound), http.StatusNotFound},
+		{"destination offline", `{"directory":"/repo","remoteId":"gone","parentSessionId":"` + investigationParentID + `"}`, full, http.StatusServiceUnavailable},
 		{"owner unreachable", childDraftBody(investigationParentID), failing(platforms.ErrPlatformUnreachable), http.StatusServiceUnavailable},
 		{"owner offline", childDraftBody(investigationParentID), failing(platforms.ErrRemoteOffline), http.StatusServiceUnavailable},
 	} {

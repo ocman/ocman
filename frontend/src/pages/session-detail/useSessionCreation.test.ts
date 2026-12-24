@@ -113,6 +113,34 @@ describe('useSessionCreation', () => {
     expect(o.navigate).toHaveBeenCalledExactlyOnceWith('/session/ocm_second?openDraft=1');
   });
 
+  it('ignores a late response after leaving the parent and coming back', async () => {
+    let finishFirst!: (draft: { id: string }) => void;
+    let failSecond!: (error: Error) => void;
+    createChildDraft.mockReturnValueOnce(new Promise((resolve) => { finishFirst = resolve; }))
+      .mockReturnValueOnce(new Promise((_, reject) => { failSecond = reject; }))
+      .mockResolvedValueOnce({ id: 'ocm_third' });
+    const o = opts({ onError: vi.fn() });
+    const { result, rerender } = renderHook((props: UseSessionCreationOptions) => useSessionCreation(props), { initialProps: o });
+    const leaveAndReturn = () => {
+      rerender({ ...o, session: { ...session, id: 's2' } });
+      rerender(o);
+    };
+    let first!: Promise<void>;
+    let second!: Promise<void>;
+    await act(async () => { first = result.current.handleNewChildSession(); });
+    await vi.waitFor(() => expect(createChildDraft).toHaveBeenCalledTimes(1));
+    leaveAndReturn();
+    // The abandoned request must not block a new press on the same parent.
+    await act(async () => { second = result.current.handleNewChildSession(); });
+    await vi.waitFor(() => expect(createChildDraft).toHaveBeenCalledTimes(2));
+    leaveAndReturn();
+    await act(async () => { finishFirst({ id: 'ocm_first' }); failSecond(new Error('offline')); await Promise.all([first, second]); });
+    expect(o.navigate).not.toHaveBeenCalled();
+    expect(o.onError).not.toHaveBeenCalled();
+    await act(() => result.current.handleNewChildSession());
+    expect(o.navigate).toHaveBeenCalledExactlyOnceWith('/session/ocm_third?openDraft=1');
+  });
+
   it('does not navigate when another session in the same checkout was opened meanwhile', async () => {
     let created!: (draft: { id: string }) => void;
     createChildDraft.mockReturnValueOnce(new Promise((resolve) => { created = resolve; }));

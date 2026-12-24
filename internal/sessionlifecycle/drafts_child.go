@@ -33,6 +33,10 @@ func (m *Module) createChildDraft(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "session lineage unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	// Fail before saving: a draft for a disconnected machine could not start.
+	if _, ok := m.d.Owner(w, req.Directory, req.RemoteID); !ok {
+		return
+	}
 	logger := log.WithContext(r.Context()).WithField("parent_session_id", req.ParentSessionID)
 	parent, err := m.d.InvestigationParent(r.Context(), req.ParentSessionID, req.Directory, nil)
 	if err != nil || parent.Platform == "" || parent.SessionID == "" {
