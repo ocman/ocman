@@ -223,6 +223,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
     patchSession,
     movedTo,
   } = view;
+  const dockSessionId = session?.id ?? newConversation?.draftId;
   // Old links to a platform session that joined a conversation open the conversation.
   useEffect(() => {
     if (!movedTo) return;
@@ -1061,8 +1062,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
           {(session ?? newConversation) && (
             <SessionTerminalDock
               // Scope visibility to the conversation and terminal calls to its host and directory.
-              key={`terminal:${session?.id ?? ''}:${session?.remoteId ?? newConversation?.remoteId ?? 'local'}:${session?.directory ?? newConversation?.directory}`}
-              sessionId={session?.id}
+              key={`terminal:${dockSessionId ?? ''}:${session?.remoteId ?? newConversation?.remoteId ?? 'local'}:${session?.directory ?? newConversation?.directory}`}
+              sessionId={dockSessionId}
               tmuxAvailable={tmux.available}
               directory={session?.directory ?? newConversation?.directory}
               remoteId={session?.remoteId ?? newConversation?.remoteId}

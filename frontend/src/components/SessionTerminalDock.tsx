@@ -21,7 +21,7 @@ const TITLE_POLL_MS = 3000;
 const sessionsWithOpenDock = new Set<string>();
 
 interface SessionTerminalDockProps {
-  /** Ocman session ID for remembering desktop dock visibility. */
+  /** Ocman session or prepared draft ID for remembering desktop dock visibility. */
   sessionId?: string;
   /** Whether tmux is available on the host. */
   tmuxAvailable: boolean;
@@ -81,12 +81,13 @@ function TerminalDock({ sessionId, tmuxAvailable, directory, remoteId, fullscree
     if (fullscreen) return 'open';
     return sessionId && sessionsWithOpenDock.has(sessionId) ? 'restoring' : 'closed';
   });
-  const open = openMode !== 'closed';
+  const open = openMode === 'open';
+  const keepDiscovering = openMode !== 'closed';
   useEffect(() => {
     if (!sessionId || fullscreen) return;
-    if (open) sessionsWithOpenDock.add(sessionId);
+    if (keepDiscovering) sessionsWithOpenDock.add(sessionId);
     else sessionsWithOpenDock.delete(sessionId);
-  }, [fullscreen, open, sessionId]);
+  }, [fullscreen, keepDiscovering, sessionId]);
 
   const [height, setHeight] = useState(readStoredHeight);
   const dragRef = useRef<{ startY: number; startHeight: number } | null>(null);
@@ -129,7 +130,10 @@ function TerminalDock({ sessionId, tmuxAvailable, directory, remoteId, fullscree
       try {
         const { windows: live } = await withDeadline(15_000, (signal) => api.term.listWindows(directory, remoteId, signal), readController.signal);
         if (cancelled || current !== request || document.hidden) return;
-        if (live.length === 0) setOpenMode((mode) => mode === 'restoring' ? 'closed' : mode);
+        setOpenMode((mode) => {
+          if (mode !== 'restoring') return mode;
+          return live.length > 0 ? 'open' : 'closed';
+        });
         setWindows((previous) => {
           if (previous.length > 0 && live.length === 0) setOpenMode('closed');
           return live;
@@ -145,9 +149,8 @@ function TerminalDock({ sessionId, tmuxAvailable, directory, remoteId, fullscree
       }
     };
     void refresh();
-    // Poll for live titles only while the panel is open (avoids work
-    // when the terminal isn't visible).
-    const id = open ? window.setInterval(refresh, TITLE_POLL_MS) : undefined;
+    // Retry a pending restore and keep titles current for an open panel.
+    const id = keepDiscovering ? window.setInterval(refresh, TITLE_POLL_MS) : undefined;
     const onVisibility = () => {
       if (document.hidden) { request += 1; controller?.abort(); setDiscoveredGeneration(null); }
       else void refresh();
@@ -160,7 +163,7 @@ function TerminalDock({ sessionId, tmuxAvailable, directory, remoteId, fullscree
       discoveryGeneration.current += 1;
       if (id !== undefined) window.clearInterval(id);
     };
-  }, [directory, open, remoteId, tmuxAvailable]);
+  }, [directory, keepDiscovering, remoteId, tmuxAvailable]);
 
   // Opening the panel with no terminals yet creates the first one. The
   // in-flight guard is a ref, not `busy`: depending on `busy` re-ran this

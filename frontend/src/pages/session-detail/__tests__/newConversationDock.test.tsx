@@ -48,6 +48,29 @@ it('drops a pending terminal from the previous machine after a machine switch', 
   expect(screen.queryByTestId('terminal-pane')).not.toBeInTheDocument();
 });
 
+it('remembers each prepared draft dock separately in the same directory', async () => {
+  const first = 'ocm_01234567-89ab-4cde-8fab-0123456789ab';
+  const second = 'ocm_12345678-9abc-4def-8abc-123456789abc';
+  const draftRoute = (id: string) => `${id}?dir=%2Frepo&draftId=${id}`;
+  const term = {
+    listWindows: vi.fn().mockResolvedValue({ windows: [{ name: 'shell', title: 'Shell' }] }),
+    createWindow: vi.fn(),
+    killWindow: vi.fn(),
+  };
+  const page = renderSessionPage({ sessionId: draftRoute(first), sessions: [], tmuxAvailable: true, apiOverrides: { term } });
+
+  fireEvent.click(await screen.findByRole('tab', { name: 'Shell' }));
+  expect(await screen.findByTestId('terminal-pane')).toBeInTheDocument();
+
+  await act(async () => page.navigate(`/session/${draftRoute(second)}`));
+  await screen.findByRole('tab', { name: 'Shell' });
+  expect(screen.getByRole('button', { name: 'Terminal' })).toHaveAttribute('aria-expanded', 'false');
+
+  await act(async () => page.navigate(`/session/${draftRoute(first)}`));
+  expect(await screen.findByTestId('terminal-pane')).toBeInTheDocument();
+  expect(term.createWindow).not.toHaveBeenCalled();
+});
+
 it('restores terminal visibility separately for sessions sharing a directory', async () => {
   const first = makeSession({ id: 'sess_terminal_first', directory: '/repo' });
   const second = makeSession({ id: 'sess_terminal_second', directory: '/repo' });
@@ -73,7 +96,11 @@ it('restores terminal visibility separately for sessions sharing a directory', a
   expect(await screen.findByTestId('terminal-pane')).toHaveTextContent('shell@');
   await switchTo(second.id);
   expect(screen.getByRole('button', { name: 'Terminal' })).toHaveAttribute('aria-expanded', 'false');
+  let finishDiscovery!: (value: { windows: { name: string; title: string }[] }) => void;
+  term.listWindows.mockReturnValueOnce(new Promise((resolve) => { finishDiscovery = resolve; }));
   await switchTo(first.id);
+  expect(screen.getByRole('button', { name: 'Terminal' })).toHaveAttribute('aria-expanded', 'false');
+  await act(async () => finishDiscovery({ windows: [{ name: 'shell', title: 'Shell' }] }));
   expect(await screen.findByTestId('terminal-pane')).toHaveTextContent('shell@');
   expect(term.createWindow).not.toHaveBeenCalled();
 
