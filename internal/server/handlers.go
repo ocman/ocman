@@ -96,9 +96,6 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		newSessionTarget
 		Title string `json:"title"`
-		// ParentSessionID seeds the new session with that session's
-		// permission posture, as create-and-launch does for a new worktree.
-		ParentSessionID string `json:"parentSessionId"`
 	}
 	if !httpx.ReadJSON(w, r, httpx.MaxRequestBody, &req) {
 		return
@@ -130,8 +127,6 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		writeSessionSvcError(w, "creating session", err)
 		return
 	}
-	// Soft-fail like create-and-launch: inheritance never turns a created session into an error.
-	s.applyInheritedPermissions(r, s.buildInheritedPermissions(r, req.Platform, req.ParentSessionID), resp.ID)
 	httpx.WriteJSON(w, resp)
 }
 

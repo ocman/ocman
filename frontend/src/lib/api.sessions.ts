@@ -59,12 +59,10 @@ export const sessionApi = {
   prepareSession: (target: NewSessionTarget & { selectedOnly?: boolean; pendingClone?: boolean }, signal?: AbortSignal) =>
     postJSON<PrepareSessionResponse>('/api/sessions/prepare', target, { signal }),
   startSession: (req: StartSessionRequest) => postJSON<StartSessionResponse>('/api/sessions/start', req),
-  /** parentSessionId seeds the child's permission posture. */
-  createSession: async (directory: string, platform?: string, title?: string, parentSessionId?: string) => {
+  createSession: async (directory: string, platform?: string, title?: string) => {
     const resp = await apiFetch('/api/sessions', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ directory, ...(platform ? { platform } : {}), ...(title ? { title } : {}),
-        ...(parentSessionId ? { parentSessionId } : {}) }),
+      body: JSON.stringify({ directory, ...(platform ? { platform } : {}), ...(title ? { title } : {}) }),
     });
     if (!resp.ok) {
       await raiseForUnauthorized(resp);

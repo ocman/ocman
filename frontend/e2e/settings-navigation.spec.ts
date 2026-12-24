@@ -44,7 +44,7 @@ test('settings categories contain named sections and keep legacy links working',
   await expect(navigation.getByRole('button')).toHaveText([
     'App & notifications', 'Sessions', 'Agents & models', 'Permissions', 'Connections', 'Relay', 'Privacy & usage', 'Plugins', 'System',
   ]);
-  for (const name of ['Auto-approve', 'AI reviewer', 'Worktrees']) {
+  for (const name of ['Auto-approve', 'AI reviewer']) {
     await expect(page.getByRole('heading', { name, level: 3, exact: true })).toBeVisible();
   }
   await page.screenshot({ path: test.info().outputPath('settings-desktop.png'), fullPage: true, animations: 'disabled' });
@@ -57,9 +57,8 @@ test('settings categories contain named sections and keep legacy links working',
   await page.getByRole('button', { name: /Model fallthrough patience/ }).click();
   await expect(page.getByRole('heading', { name: 'Agents & models', level: 2 })).toBeVisible();
   await expect(page.getByRole('spinbutton', { name: 'Model fallthrough patience in minutes' })).toBeVisible();
-  await search.fill('Worktree sessions inherit parent permissions');
-  await page.getByRole('button', { name: /Worktree sessions inherit parent permissions/ }).click();
-  await expect(page.getByRole('checkbox', { name: 'Worktree sessions inherit parent permissions' })).toBeVisible();
+  await navigation.getByRole('button', { name: 'Permissions', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Auto-approve', level: 3, exact: true })).toBeVisible();
   await search.focus();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('combobox', { name: 'Settings group', exact: true })).toHaveValue('permissions');

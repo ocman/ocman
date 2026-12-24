@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/autoapprove"
-	"github.com/ocman/ocman/internal/permissions"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/provider"
 	"github.com/ocman/ocman/internal/providerprotocol"
@@ -71,38 +70,6 @@ func TestAllowAlwaysWithWildcardCharactersIsExact(t *testing.T) {
 				t.Fatal(err)
 			}
 			waitFor(t, "different call asked", func() bool { return len(got.props("permission.asked")) == 2 })
-
-			// A worktree child inherits the approval with the same scope.
-			rules, _, err := permissions.BuildInheritedRules(t.Context(), st, PlatformID, parent)
-			if err != nil || len(rules) != 1 {
-				t.Fatalf("inherited = %+v %v", rules, err)
-			}
-			child := h.create(t)
-			if err := h.adapter.SetPermissionRules(t.Context(), platforms.SetPermissionRulesRequest{SessionID: child, Rules: rules}); err != nil {
-				t.Fatal(err)
-			}
-			if err := h.adapter.SendMessage(t.Context(), platforms.SendMessageRequest{SessionID: child, Message: "go"}); err != nil {
-				t.Fatal(err)
-			}
-			waitFor(t, "child asked for the different call", func() bool {
-				for _, p := range got.props("permission.asked") {
-					if p["sessionID"] == child {
-						return true
-					}
-				}
-				return false
-			})
-			t.Setenv("FAKE_CLAUDE_FIXTURE", askFixture(t, c.tool, c.approved))
-			other := h.create(t)
-			if err := h.adapter.SetPermissionRules(t.Context(), platforms.SetPermissionRulesRequest{SessionID: other, Rules: rules}); err != nil {
-				t.Fatal(err)
-			}
-			h.turn(t, other, 1)
-			for _, p := range got.props("permission.asked") {
-				if p["sessionID"] == other {
-					t.Fatalf("the inherited exact approval did not allow the approved call")
-				}
-			}
 		})
 	}
 }

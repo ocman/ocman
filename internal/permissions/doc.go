@@ -1,10 +1,10 @@
-// Package permissions also owns ocman's single permission-rule evaluator,
+// Package permissions owns ocman's single permission-rule evaluator,
 // RuleSet.Decide. The provider adapter's rule store, autoapprove's manual
 // session rules and its session-rules sweep all evaluate through it, so a
 // rule set never denies in one place and allows in another.
 //
 // A RuleSet has two tiers: configured rules (a session's ruleset, YOLO and
-// custom modes, inherited rules, manual session rules) and approved rules
+// custom modes, manual session rules) and approved rules
 // (the session's "Allow always" replies). For each prompt pattern:
 //
 //   - Within a tier the last matching rule wins. A rule matches when both

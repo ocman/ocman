@@ -442,15 +442,6 @@ func TestFileConfigValidationAndMissingFiles(t *testing.T) {
 	if err := db.EnableFileConfig(t.Context(), path); err != nil {
 		t.Fatal(err)
 	}
-	f := &configfile.File{Path: path}
-	for _, enabled := range []bool{false, true} {
-		if err := f.Update(func(d *configfile.Document) error { return d.Set("settings", "worktree.inherit_permissions", enabled) }); err != nil {
-			t.Fatal(err)
-		}
-		if value, err := db.GetWorktreeInheritPermissions(t.Context()); err != nil || value != enabled {
-			t.Fatalf("boolean inheritance = %v, %v", value, err)
-		}
-	}
 	if err := os.WriteFile(path, []byte("version: 1\nsettings: {unknown: x}"), 0600); err != nil {
 		t.Fatal(err)
 	}

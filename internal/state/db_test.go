@@ -326,25 +326,3 @@ func TestPinSession(t *testing.T) {
 }
 
 // --- Setting tests (schema v12) ---
-
-func TestWorktreeInheritPermissions(t *testing.T) {
-	db := openTestStateDB(t)
-
-	// An absent setting defaults to on; each write then round-trips.
-	for _, set := range []*bool{nil, new(false), new(true)} {
-		want := true
-		if set != nil {
-			want = *set
-			if err := db.SetWorktreeInheritPermissions(t.Context(), want); err != nil {
-				t.Fatalf("SetWorktreeInheritPermissions(%v): %v", want, err)
-			}
-		}
-		on, err := db.GetWorktreeInheritPermissions(t.Context())
-		if err != nil {
-			t.Fatalf("GetWorktreeInheritPermissions: %v", err)
-		}
-		if on != want {
-			t.Errorf("GetWorktreeInheritPermissions = %v, want %v", on, want)
-		}
-	}
-}

@@ -99,13 +99,6 @@ func newHarness(guards module.Guards) *harness {
 		ResolvePlatform: func(*http.Request, hostsvc.Host, string, string, string) (string, string, error) {
 			return "r-rem1:opencode", "opencode", nil
 		},
-		InheritPermissions: func(_ *http.Request, _, parent string) func(string) (int, string) {
-			h.steps = append(h.steps, "build:"+parent)
-			return func(child string) (int, string) {
-				h.steps = append(h.steps, "apply:"+child)
-				return 2, ""
-			}
-		},
 		SendNow: func(_ context.Context, platform string, req platforms.SendMessageRequest) error {
 			h.steps = append(h.steps, "send")
 			h.sendTo = platform
@@ -251,9 +244,7 @@ func TestDefaultBaseRefPassesFullyQualifiedRef(t *testing.T) {
 	}
 }
 
-// Inherited permissions reach the child before its first message, so the
-// first turn already runs under the parent's posture.
-func TestCreateAndLaunchAppliesPermissionsBeforeFirstSend(t *testing.T) {
+func TestCreateAndLaunchDeliversFirstMessage(t *testing.T) {
 	h := newHarness(module.Guards{Auth: pass, Localhost: pass})
 	rr := h.serve(http.MethodPost, "/api/worktree/create-and-launch",
 		`{"projectDir":"/r","autoName":true,"prompt":"fix it","remoteId":"rem1","parentSessionId":"parent",
@@ -261,7 +252,7 @@ func TestCreateAndLaunchAppliesPermissionsBeforeFirstSend(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", rr.Code, rr.Body)
 	}
-	if got := strings.Join(h.steps, ","); got != "build:parent,apply:child,send" {
+	if got := strings.Join(h.steps, ","); got != "send" {
 		t.Fatalf("steps = %s", got)
 	}
 	if !h.host.created.AutoName || h.host.created.Prompt != "fix it" {
@@ -276,8 +267,7 @@ func TestCreateAndLaunchAppliesPermissionsBeforeFirstSend(t *testing.T) {
 	}
 	for k, want := range map[string]any{
 		"sessionId": "child", "platform": "r-rem1:opencode", "remoteId": "rem1", "firstMessageSent": true,
-		"firstMessageError": "", "worktreePath": "/r/.wt/x", "branch": "x", "permissionsInherited": true,
-		"permissionsInheritedCount": float64(2), "permissionsInheritError": "",
+		"firstMessageError": "", "worktreePath": "/r/.wt/x", "branch": "x",
 	} {
 		if body[k] != want {
 			t.Errorf("%s = %v, want %v", k, body[k], want)

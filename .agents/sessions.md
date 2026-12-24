@@ -111,20 +111,13 @@ runtime sharing and `spec/worktree-sessions/` for design history.
   into `git branch -m`; keep the path. Failure preserves the provisional name.
   Keep the session's default title for native first-message naming, not the
   branch name. Hide the helper session titled `(worktree-name subagent)`.
-- API callers may pass `parentSessionId` to create-and-launch to inherit its
-  permissions. The UI never does.
+- `parentSessionId` on create-and-launch only selects the parent's platform.
+  Never copy approvals, rules or permission modes to worktree or child sessions.
 - Option/Alt+Shift+C creates a child draft through `POST /api/session-drafts`.
   Its parent lives in server-owned columns outside editable metadata and becomes
   a `creator` link before first delivery. It never grants permissions.
 - Record AI and user approval provenance, including one-time decisions and
-  original metadata, for command footnotes. Only user `always` and judge-safe
-  approvals contribute to inheritance; user `once` is audit-only.
-- `permissions.BuildInheritedRulesWithLive` merges accumulated approvals and the
-  parent's live `Platform.PermissionRules`, with live rules last. This preserves
-  YOLO/custom modes that are not stored as approvals. Apply the child rules
-  before first send. Inheritance snapshots at split, defaults on through
-  `worktree.inherit_permissions`, and soft-fails without blocking launch.
-  Context-bound judge approvals are audit-only and never become inherited rules.
+  original metadata, for command footnotes.
 - Nested permission/question prompts resolve to the top-level ancestor through
   recursive `db.GetSessionParentIDs`, including native or deeply nested subagents,
   so the visible session row remains actionable.

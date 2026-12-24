@@ -169,16 +169,14 @@ the instance ocman starts, not the original terminal.
 Sessions ocman starts use Claude's `default` permission mode unless native Auto
 is enabled. Tool calls the CLI still wants approved are asked of ocman. Ocman decides them the same way
 as for OpenCode: the session's permission mode (Default, Plan only, Auto-accept
-edits, YOLO or custom rules), rules a worktree session inherited from its parent,
-"Allow always" replies, then the auto-approve judge or you. Rulesets are stored by
+edits, YOLO or custom rules), "Allow always" replies, then the auto-approve judge or you. Rulesets are stored by
 ocman in `~/.local/share/ocman/claude-rules.json`; nothing is written to your
 Claude settings. `AskUserQuestion` appears as an ocman question, and prompts from
 Claude subagents appear on the session that started them. "Allow always"
 approves that exact command, path or URL, not a wider pattern: a `*` or `?` in
 it is a literal character (shown as `\*` or `\?` in the prompt), and in your
 own custom rules a backslash before `*`, `?` or `\` makes it literal too.
-Worktree sessions inherit it with the same scope, including approvals of MCP
-tools. Approvals saved by earlier ocman builds, and prompts from a Claude
+Approvals saved by earlier ocman builds, and prompts from a Claude
 supervisor started by one, are upgraded to exact approvals automatically. The judge sees your recent messages
 in the session. Prompts and their answers arrive on the session's event stream,
 so nothing polls for them.

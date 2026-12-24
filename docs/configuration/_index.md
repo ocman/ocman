@@ -105,8 +105,7 @@ Endpoint failures leave the permission for human review. Jev judgments are never
 reused from the command cache or a parent's cache. Policy and user context are
 checked again before applying an in-flight approval. A digest of all retained user
 prose also invalidates approval when omitted messages change. New Jev approvals remain
-visible in the audit history but cannot become inherited allow rules in child
-sessions. Other reviewers' cached safe
+visible in the audit history but never become standing allow rules. Other reviewers' cached safe
 judgments remain scoped to the endpoint configuration that produced them,
 including the model and probability threshold.
 Choose **OpenCode** and save to return to the existing reviewer. Direct provider
@@ -269,11 +268,9 @@ uses a per-session safe-command cache and a hard denylist. These are guardrails,
 not a replacement for authentication or human review, and the judge denies when
 it is uncertain.
 
-When worktree permission inheritance is enabled, worktree sessions launched
-through the API with a parent session can receive the
-parent's approved permissions, custom permission rules, or YOLO permission
-posture. Review a parent's permissions before launching them, especially
-when the parent or its content is not fully trusted.
+Worktree and child sessions do not copy a parent's permissions. They start with the
+permission mode chosen in the composer, or the project's defaults, whatever the
+parent was allowed to do.
 
 Do not treat a same-host reverse proxy as a credential. Requests forwarded by a
 local proxy may appear to come from loopback even when the client is remote or

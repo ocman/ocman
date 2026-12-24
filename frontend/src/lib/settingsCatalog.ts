@@ -160,13 +160,6 @@ export const SETTINGS = {
     keywords: 'speech tts rate',
     requires: 'Shown only in browsers that support speech playback.',
   },
-  'worktree-inherit-permissions': {
-    group: 'permissions',
-    title: 'Worktree sessions inherit parent permissions',
-    description: 'When a worktree session is launched through the API with a parent session, seed it with the permissions already approved with "Allow always" in the parent. Child sessions started from the composer use its permission mode instead.',
-    example: 'You allowed "go test ./..." always in the parent; a worktree session launched with that parent runs it without asking again.',
-    keywords: 'split allow always yolo',
-  },
   'auto-archive': {
     group: 'sessions',
     title: 'Automatically archive inactive sessions and projects',

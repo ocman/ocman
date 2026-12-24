@@ -11,11 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/hostsvc"
 	hostlocal "github.com/ocman/ocman/internal/hostsvc/local"
 	"github.com/ocman/ocman/internal/platforms"
-	"github.com/ocman/ocman/internal/state"
 )
 
 // initWorktreeTestRepo seeds a fresh git repo in a temp dir with one
@@ -343,142 +341,5 @@ func TestHandleWorktreeCreateAndLaunch_HappyPath(t *testing.T) {
 	}
 	if createCalls != 2 {
 		t.Errorf("CreateSession calls = %d; want 2 (one per /wt)", createCalls)
-	}
-}
-
-// worktreeInheritTestServer wires a server with a real git repo, a fake
-// host that returns a canned worktree session, and a fake "opencode"
-// platform capturing SetPermissionRules — the seam issue #101 uses to
-// seed the new worktree session with the parent's approvals.
-func worktreeInheritTestServer(t *testing.T, capture *[]platforms.SetPermissionRulesRequest) (*Server, string) {
-	t.Helper()
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not available")
-	}
-	repo := initWorktreeTestRepo(t)
-
-	srv, reg := newSessionsTestServer(t)
-	fake := &fakePlatform{
-		PlatformID:  "opencode",
-		SessionList: []db.Session{mkSession("opencode", "ses_wt_inh", "t", 1000), mkSession("opencode", "parent-wt", "parent", 1000)},
-		SetPermissionRulesFn: func(req platforms.SetPermissionRulesRequest) error {
-			*capture = append(*capture, req)
-			return nil
-		},
-	}
-	reg.Register(fake)
-
-	srv.hostRouter = hostsvc.NewRouter(hostlocal.New(hostlocal.Deps{
-		Runtime: fakeRuntime{endpoint: "http://127.0.0.1:5599"},
-		CreateSession: func(_ context.Context, _ platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
-			return &platforms.CreateSessionResponse{ID: "ses_wt_inh"}, nil
-		},
-	}))
-	return srv, repo
-}
-
-func TestHandleWorktreeCreateAndLaunch_InheritsParentPermissions(t *testing.T) {
-	for _, tc := range []struct {
-		name       string
-		inheritOff bool
-		parent     string
-		want       int
-	}{
-		{name: "inherits approved rules", parent: "parent-wt", want: 1},
-		{name: "no parent", parent: ""},
-		{name: "setting off", inheritOff: true, parent: "parent-wt"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var captured []platforms.SetPermissionRulesRequest
-			srv, repo := worktreeInheritTestServer(t, &captured)
-			if tc.inheritOff {
-				if err := srv.stateDB.SetWorktreeInheritPermissions(t.Context(), false); err != nil {
-					t.Fatalf("SetWorktreeInheritPermissions: %v", err)
-				}
-			}
-			if err := srv.stateDB.RecordApprovedPermission(t.Context(), "opencode", "parent-wt", state.ApprovedPermission{
-				PermissionID: "perm-1", PermissionText: "bash", Patterns: []string{"git *"}, ApprovedAt: 1000,
-			}); err != nil {
-				t.Fatalf("RecordApprovedPermission: %v", err)
-			}
-
-			body := `{"projectDir":"` + repo + `","branch":"feature/inh","newBranch":true,"baseRef":"main","parentSessionId":"` + tc.parent + `"}`
-			rr := httptest.NewRecorder()
-			srv.handleWorktreeCreateAndLaunch(rr, httptest.NewRequest(http.MethodPost, "/api/worktree/create-and-launch", strings.NewReader(body)))
-			if rr.Code != http.StatusOK {
-				t.Fatalf("status = %d; body = %q", rr.Code, rr.Body.String())
-			}
-			var resp struct {
-				PermissionsInherited      bool   `json:"permissionsInherited"`
-				PermissionsInheritedCount int    `json:"permissionsInheritedCount"`
-				PermissionsInheritError   string `json:"permissionsInheritError"`
-			}
-			if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
-				t.Fatalf("decode: %v", err)
-			}
-			if resp.PermissionsInherited != (tc.want == 1) || resp.PermissionsInheritedCount != tc.want || resp.PermissionsInheritError != "" {
-				t.Fatalf("result = %+v, want %d inherited and no error", resp, tc.want)
-			}
-			if len(captured) != tc.want {
-				t.Fatalf("SetPermissionRules calls = %d, want %d", len(captured), tc.want)
-			}
-			if tc.want == 1 && (captured[0].SessionID != "ses_wt_inh" || len(captured[0].Rules) != 1 ||
-				captured[0].Rules[0].Permission != "bash" || captured[0].Rules[0].Pattern != "git *") {
-				t.Fatalf("unexpected applied rules: %+v", captured[0])
-			}
-		})
-	}
-}
-
-// A session started in an existing worktree via POST /api/sessions must
-// carry the parent's live posture (here a restrictive deny), like /wt.
-func TestHandleCreateSession_InheritsParentPermissions(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		inherit bool
-		parent  string
-		want    int
-	}{
-		{name: "inherits live rules", inherit: true, parent: "parent-wt", want: 1},
-		{name: "setting off", inherit: false, parent: "parent-wt", want: 0},
-		{name: "no parent", inherit: true, parent: "", want: 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			srv, reg := newSessionsTestServer(t)
-			var captured []platforms.SetPermissionRulesRequest
-			deny := platforms.PermissionRule{Permission: "bash", Pattern: "*", Action: "deny"}
-			reg.Register(&fakePlatform{
-				PlatformID: "opencode",
-				CreateSessionFn: func(platforms.CreateSessionRequest) (*platforms.CreateSessionResponse, error) {
-					return &platforms.CreateSessionResponse{ID: "ses_child"}, nil
-				},
-				PermissionRulesFn: func(id string) ([]platforms.PermissionRule, error) {
-					if id != "parent-wt" {
-						t.Errorf("live rules read for %q; want parent-wt", id)
-					}
-					return []platforms.PermissionRule{deny}, nil
-				},
-				SetPermissionRulesFn: func(req platforms.SetPermissionRulesRequest) error {
-					captured = append(captured, req)
-					return nil
-				},
-			})
-			if err := srv.stateDB.SetWorktreeInheritPermissions(t.Context(), tc.inherit); err != nil {
-				t.Fatalf("SetWorktreeInheritPermissions: %v", err)
-			}
-
-			body := `{"platform":"opencode","directory":"/repo/feat","parentSessionId":"` + tc.parent + `"}`
-			rr := httptest.NewRecorder()
-			srv.handleCreateSession(rr, httptest.NewRequest(http.MethodPost, "/api/sessions", strings.NewReader(body)))
-			if rr.Code != http.StatusOK {
-				t.Fatalf("status = %d; body = %q", rr.Code, rr.Body.String())
-			}
-			if len(captured) != tc.want {
-				t.Fatalf("SetPermissionRules calls = %d, want %d", len(captured), tc.want)
-			}
-			if tc.want == 1 && (captured[0].SessionID != "ses_child" || len(captured[0].Rules) != 1 || captured[0].Rules[0] != deny) {
-				t.Fatalf("unexpected applied rules: %+v", captured[0])
-			}
-		})
 	}
 }

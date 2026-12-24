@@ -406,8 +406,8 @@ flowchart LR
   ingestion refresh receipt. A full-history digest detects changes outside the
   submitted window; missing ingestion or refresh failure cannot reuse
   retained consent. Other endpoint verdicts retain their configuration-scoped cache.
-  Jev approval records are context-bound, so worktree inheritance does not turn
-  them into standing allow rules. Existing approvals retain their previous behavior.
+  Jev approval records are context-bound, so they never become
+  standing allow rules. Existing approvals retain their previous behavior.
 
   ```mermaid
   flowchart LR
@@ -971,7 +971,7 @@ flowchart TD
   app access through `Deps.Access`), git and worktrees
   (`internal/gitmod`: status, branches, checkout, diffs and worktree
   list/base ref/remove/create-and-launch through the owner's `hostsvc.Host`;
-  permission inheritance and the first send are injected server paths) each own
+  the first send is an injected server path) each own
   their routes, background loops, MCP tools and event subscriptions. The
   server lists them once in `modules()` and hands each narrow `Deps` (store,
   guards, lookups); modules never import the server or each other. Webhooks
@@ -1203,7 +1203,7 @@ flowchart TD
   A final reply check serializes with saves so an older judge cannot bypass a
   newly saved ask/deny. Remote platform adapters forward policy reads and writes
   to the owner over `SessionPermissionPolicy` RPC. Rules and rule-based replies
-  never enter native agent settings or worktree permission inheritance.
+  never enter native agent settings or other sessions.
 - **Session summary reads.** Pinned sessions outside the recent window use
   `platforms.SummaryReader`, served from the statev2 list projection. Remotes
   return the owner-local row through `SessionSummary` and stamp its compound

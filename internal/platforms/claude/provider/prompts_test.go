@@ -16,7 +16,6 @@ import (
 
 	"github.com/ocman/ocman/internal/autoapprove"
 	"github.com/ocman/ocman/internal/conversationingest"
-	"github.com/ocman/ocman/internal/permissions"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/claude/provider/claudetest"
 	"github.com/ocman/ocman/internal/platforms/provider"
@@ -136,40 +135,23 @@ func TestRuleAllowedPromptNeverReachesBrowser(t *testing.T) {
 	}
 }
 
-// liveReader reads a parent's live ruleset, as the worktree launch does.
-type liveReader struct {
-	ctx     context.Context
-	adapter *provider.Adapter
-}
-
-func (r liveReader) PermissionRules(_, id string) ([]platforms.PermissionRule, error) {
-	return r.adapter.PermissionRules(r.ctx, id)
-}
-
-// A YOLO parent's worktree child inherits YOLO and runs unprompted.
-func TestYOLOParentChildIsNotPrompted(t *testing.T) {
+// A YOLO session runs unprompted.
+func TestYOLOSessionIsNotPrompted(t *testing.T) {
 	h, got := promptHarness(t, claudetest.Fixture("permission.jsonl"), nil)
-	parent, child := h.create(t), h.create(t)
+	session := h.create(t)
 	yolo := []platforms.PermissionRule{{Permission: "*", Pattern: "*", Action: "allow"}}
-	if err := h.adapter.SetPermissionRules(t.Context(), platforms.SetPermissionRulesRequest{SessionID: parent, Rules: yolo}); err != nil {
+	if err := h.adapter.SetPermissionRules(t.Context(), platforms.SetPermissionRulesRequest{SessionID: session, Rules: yolo}); err != nil {
 		t.Fatal(err)
 	}
-	rules, _, err := permissions.BuildInheritedRulesWithLive(t.Context(), nil, liveReader{t.Context(), h.adapter}, PlatformID, parent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := h.adapter.SetPermissionRules(t.Context(), platforms.SetPermissionRulesRequest{SessionID: child, Rules: rules}); err != nil {
-		t.Fatal(err)
-	}
-	h.turn(t, child, 1)
+	h.turn(t, session, 1)
 	if asked := got.props("permission.asked"); len(asked) != 0 {
-		t.Fatalf("YOLO child was prompted: %+v", asked)
+		t.Fatalf("YOLO session was prompted: %+v", asked)
 	}
 }
 
-// A user's Allow-always reply is recorded with user provenance, allows the
-// same call in that session, and a worktree child inherits it.
-func TestAllowAlwaysIsRecordedAndInherited(t *testing.T) {
+// A user's Allow-always reply is recorded with user provenance and
+// allows the same call in that session.
+func TestAllowAlwaysIsRecorded(t *testing.T) {
 	st, err := state.Open(filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -205,19 +187,6 @@ func TestAllowAlwaysIsRecordedAndInherited(t *testing.T) {
 	h.turn(t, parent, 2)
 	if n := len(got.props("permission.asked")); n != 1 {
 		t.Fatalf("parent asked %d times", n)
-	}
-
-	child := h.create(t)
-	rules, _, err := permissions.BuildInheritedRules(t.Context(), st, PlatformID, parent)
-	if err != nil || len(rules) != 1 || rules[0].Pattern != markerCommand {
-		t.Fatalf("inherited = %+v %v", rules, err)
-	}
-	if err := h.adapter.SetPermissionRules(t.Context(), platforms.SetPermissionRulesRequest{SessionID: child, Rules: rules}); err != nil {
-		t.Fatal(err)
-	}
-	h.turn(t, child, 1)
-	if n := len(got.props("permission.asked")); n != 1 {
-		t.Fatalf("child was prompted despite the inherited approval")
 	}
 }
 

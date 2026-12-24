@@ -124,7 +124,7 @@ app, then retry. Ocman never deletes Codex's writer-lock files.
 Codex's own approval policy and sandbox, from your `config.toml` and project
 trust, decide which actions Codex asks about; ocman does not override them.
 Each request Codex makes is decided by ocman like any other platform's: the
-session's permission mode, inherited rules, "Allow always" replies, then the
+session's permission mode, "Allow always" replies, then the
 auto-approve reviewer or you. Command approvals match the exact command and
 file approvals the exact paths. Rulesets live in
 `~/.local/share/ocman/codex-rules.json`; nothing is written to Codex's

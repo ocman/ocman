@@ -13,7 +13,6 @@ var fileSettingKeys = map[string]bool{
 	"platform.default":              true,
 	"session.default_agent":         true,
 	"session.archive_resurface":     true,
-	"worktree.inherit_permissions":  true,
 	"judge_model":                   true,
 	AutoApproveDefaultSettingKey:    true,
 	"judge_endpoint":                true,
@@ -34,6 +33,12 @@ var fileSettingKeys = map[string]bool{
 	"webhook.relay_url":             true,
 	"webhook.enrollment_token":      true,
 	"webhook.enrollment_relay_url":  true,
+}
+
+// retiredFileSettingKeys no longer do anything. They stay accepted so that an
+// existing config file does not stop ocman from starting after an upgrade.
+var retiredFileSettingKeys = map[string]bool{
+	"worktree.inherit_permissions": true,
 }
 
 func isFileSetting(key string) bool {

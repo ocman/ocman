@@ -100,9 +100,9 @@ it('names the parent of a child draft until its first prompt is submitted', asyn
   render(<MemoryRouter><NewConversation params={{ directory: '/repo', draftId: id }} composerRef={null} navigate={vi.fn()} navigateToSession={vi.fn()} /></MemoryRouter>);
   expect(await screen.findByText('Child of another session')).toBeVisible();
   act(() => setSidebarSessions([{ id: 'ocm_parent', platform: 'opencode', title: 'Fix login', directory: '/repo' } as Session]));
-  expect(screen.getByText('Child of Fix login')).toBeVisible();
+  expect(await screen.findByText('Child of Fix login')).toBeVisible();
   act(() => useBackendConversationDrafts.setState({ drafts: { [id]: { ...record, phase: 'starting' } } }));
-  expect(screen.queryByText('Child of Fix login')).toBeNull();
+  await waitFor(() => expect(screen.queryByText('Child of Fix login')).toBeNull());
 });
 
 it.each([false, true])('restores the admitted model as the draft becomes a session (later pick: %s)', async (laterPick) => {

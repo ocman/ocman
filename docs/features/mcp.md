@@ -587,7 +587,7 @@ machine scope. The link is saved before the first prompt and remains if prompt
 delivery fails. Failure to save the link stops prompt delivery and returns the
 created session's identity. Unbound external requests without caller identity have no creator
 link. This provenance is separate from native subagent ancestry and does not
-change session grouping, lifecycle, or permission inheritance. Older launches
+change session grouping, lifecycle, or permissions. Older launches
 are not backfilled.
 
 ```mermaid

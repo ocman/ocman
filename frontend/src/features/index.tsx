@@ -37,7 +37,6 @@ const NewSessionSettings = lazyComponent<SectionProps>(() => coreSettingsSection
 const RemoteSection = lazyComponent<SectionProps>(() => coreSettingsSections().then((m) => m.RemoteSection));
 const LinkPreviewSection = lazyComponent<SectionProps>(() => coreSettingsSections().then((m) => m.LinkPreviewSection));
 const ModelFallbackSettings = lazyComponent<SectionProps>(() => sessionAgentSettings().then((m) => m.ModelFallbackSettings));
-const WorktreePermissionSettings = lazyComponent<SectionProps>(() => sessionAgentSettings().then((m) => m.WorktreePermissionSettings));
 const BetaFeaturesSettings = lazyComponent<SectionProps>(() => import('../components/BetaFeaturesSettings').then((m) => m.BetaFeaturesSettings));
 const SpeechSettings = lazyComponent<SectionProps>(() => import('../components/SpeechSettings').then((m) => m.SpeechSettings));
 const PlatformSettings = lazyComponent<SectionProps>(() => import('../components/PlatformConnectionSettings').then((m) => m.PlatformConnectionSettings));
@@ -144,7 +143,6 @@ export const FEATURES: Feature[] = [
   { id: 'hooks', settings: { id: 'hooks', category: 'agents', label: 'Hooks', mount: 'active', Section: HookPluginSettings, ownSections: true } },
   { id: 'model-fallback', settings: { id: 'model-fallback', category: 'agents', label: 'Model fallback', mount: 'active', Section: ModelFallbackSettings } },
   { id: 'auto-approve', settings: { id: 'auto-approve', category: 'permissions', label: 'Auto-approve', mount: 'always', Section: AutoApproveSection, ownSections: true } },
-  { id: 'worktrees', settings: { id: 'worktrees', category: 'permissions', label: 'Worktrees', mount: 'active', Section: WorktreePermissionSettings } },
   { id: 'remotes', settings: { id: 'remotes', category: 'connections', label: 'Remotes', mount: 'always', Section: RemoteSection } },
   { id: 'source-control', settings: { id: 'source-control', category: 'connections', label: 'Source control', mount: 'active', Section: SourceControlSettings } },
   { id: 'plugins', settings: { id: 'plugins', category: 'plugins', label: 'Plugins', mount: 'active', Section: PluginSettings, ownSections: true } },

@@ -34,7 +34,7 @@ vi.mock('../../components/IdleProjectSettings', () => ({ IdleProjectSettings: ()
 vi.mock('../../components/ApplicationHealthSettings', () => ({ ApplicationHealthSettings: () => <p>Application health controls</p> }));
 vi.mock('../../components/SpeechSettings', () => ({ SpeechSettings: () => null }));
 vi.mock('../../components/DefaultAgentSetting', () => ({ DefaultAgentSetting: () => null }));
-vi.mock('./SessionAgentSettings', () => ({ ModelFallbackSettings: () => null, WorktreePermissionSettings: () => null }));
+vi.mock('./SessionAgentSettings', () => ({ ModelFallbackSettings: () => null }));
 vi.mock('./SettingsSections', () => ({
   NotificationsSection: () => null,
   SessionsSection: () => null,

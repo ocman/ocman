@@ -44,7 +44,6 @@ startup:
 
 settings:
   session.default_agent: build
-  worktree.inherit_permissions: false
   judge_model: "provider/model"
   judge_delay: 5000
   judge_endpoint:
@@ -62,7 +61,9 @@ settings:
 `startup` keys use the existing flag names, without the leading dash. Values
 must be scalars. `config` itself cannot be specified inside the file. Unknown
 startup options, unknown settings, duplicate keys, multiple YAML documents,
-anchors, aliases and unsupported schema versions are rejected. The file has a
+anchors, aliases and unsupported schema versions are rejected. The removed
+`worktree.inherit_permissions` setting is still accepted but ignored, so older
+files keep loading; you can delete it. The file has a
 4 MiB size limit.
 
 Free-text settings, including forge prompt templates, remain literal strings
@@ -153,7 +154,7 @@ headlessly but cannot be changed through the UI. Config symlinks are readable bu
 UI writes to them are refused rather than replacing the symlink.
 
 This first migration covers the shared settings API: platform selection and
-defaults, session defaults and resurfacing, worktree permission inheritance,
+defaults, session defaults and resurfacing,
 reviewer configuration and prompt sections, archive settings, model fallthrough,
 notification badges, idle timeout, sharing, Factory's beta toggle, forge prompt
 templates, link-preview rules, saved preview application bundles, webhook relay

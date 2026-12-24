@@ -29,10 +29,6 @@ export function settingsApi(get: typeof fetchJSON, post: typeof postJSON) {
       post<{ pending: boolean; settings?: WebhookRelaySettings }>('/api/settings/webhook-relay/connect/poll', {}),
     cancelWebhookRelayConnect: () =>
       post<void>('/api/settings/webhook-relay/connect', undefined, { method: 'DELETE', parseJSON: false }),
-    getWorktreeInheritPermissions: (signal?: AbortSignal) =>
-      get<{ enabled: boolean }>('/api/settings/worktree-inherit-permissions', signal),
-    setWorktreeInheritPermissions: (enabled: boolean) =>
-      post<{ enabled: boolean }>('/api/settings/worktree-inherit-permissions', { enabled }),
     getAutoArchiveSettings: (signal?: AbortSignal) =>
       get<{ enabled: boolean; ttlDays: number }>('/api/settings/auto-archive', signal),
     setAutoArchiveSettings: (settings: { enabled: boolean; ttlDays: number }) =>

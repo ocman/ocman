@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/ocman/ocman/internal/autoapprove"
-	"github.com/ocman/ocman/internal/permissions"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/claude/provider/claudetest"
 	"github.com/ocman/ocman/internal/platforms/platformtest"
@@ -128,10 +127,6 @@ func TestDelayedAIApprovalKeepsProvenance(t *testing.T) {
 			}
 			if path == "cache" && rows[len(rows)-1].Reasoning[:7] != "cached:" {
 				t.Fatalf("the second approval did not come from the cache: %+v", rows[len(rows)-1])
-			}
-			inherited, _, err := permissions.BuildInheritedRules(t.Context(), st, PlatformID, session)
-			if err != nil || len(inherited) != 1 || inherited[0].Permission != "bash" {
-				t.Fatalf("judge-safe approval not inherited: %+v %v", inherited, err)
 			}
 		})
 	}

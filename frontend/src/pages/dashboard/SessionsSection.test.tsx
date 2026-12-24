@@ -16,10 +16,10 @@ vi.hoisted(() => {
 });
 
 import { SessionsSection as HistorySection, ConversationSection } from './SettingsSections';
-import { WorktreePermissionSettings, ModelFallbackSettings } from './SessionAgentSettings';
+import { ModelFallbackSettings } from './SessionAgentSettings';
 
 function SessionsSection() {
-  return <><HistorySection /><ConversationSection /><WorktreePermissionSettings /><ModelFallbackSettings /></>;
+  return <><HistorySection /><ConversationSection /><ModelFallbackSettings /></>;
 }
 import { useUiStore } from '../../lib/uiStore';
 
@@ -29,8 +29,6 @@ vi.mock('../../lib/api', () => ({
   fetchJSON: vi.fn().mockResolvedValue({ defaultAgent: 'build' }),
   postJSON: vi.fn(),
   api: {
-    getWorktreeInheritPermissions: vi.fn(),
-    setWorktreeInheritPermissions: vi.fn(),
     getAutoArchiveSettings: vi.fn(),
     setAutoArchiveSettings: vi.fn(),
     getModelFallthroughSettings: vi.fn(),
@@ -50,7 +48,6 @@ afterEach(() => {
 
 function mockDefaults() {
   m.getArchiveResurface.mockResolvedValue({ mode: 'halt' });
-  m.getWorktreeInheritPermissions.mockResolvedValue({ enabled: true });
   m.getAutoArchiveSettings.mockResolvedValue({ enabled: true, ttlDays: 7 });
   m.getModelFallthroughSettings.mockResolvedValue({ patienceMinutes: 5, fallbackMinutes: 15 });
 }
@@ -68,37 +65,6 @@ describe('Archived session resurfacing', () => {
     fireEvent.click(screen.getByRole('option', { name: 'Any activity' }));
     await waitFor(() => expect(m.setArchiveResurface).toHaveBeenCalledWith('activity'));
     await waitFor(() => expect(select).toHaveTextContent('Any activity'));
-  });
-});
-
-describe('SessionsSection worktree inherit toggle (#101)', () => {
-
-  it('persists the toggle when switched off', async () => {
-    mockDefaults();
-    m.getWorktreeInheritPermissions.mockResolvedValue({ enabled: true });
-    m.setWorktreeInheritPermissions.mockResolvedValue({ enabled: false });
-    renderWithQuery(<SessionsSection />);
-    const toggle = await screen.findByTestId('worktree-inherit-toggle');
-    await waitFor(() => expect((toggle as HTMLInputElement).checked).toBe(true));
-
-    await act(async () => {
-      fireEvent.click(toggle);
-    });
-    await waitFor(() => expect(m.setWorktreeInheritPermissions).toHaveBeenCalledWith(false));
-  });
-
-  it('reverts the toggle when the save fails', async () => {
-    mockDefaults();
-    m.getWorktreeInheritPermissions.mockResolvedValue({ enabled: true });
-    m.setWorktreeInheritPermissions.mockRejectedValue(new Error('boom'));
-    renderWithQuery(<SessionsSection />);
-    const toggle = await screen.findByTestId('worktree-inherit-toggle');
-    await waitFor(() => expect((toggle as HTMLInputElement).checked).toBe(true));
-
-    await act(async () => {
-      fireEvent.click(toggle);
-    });
-    await waitFor(() => expect((toggle as HTMLInputElement).checked).toBe(true));
   });
 });
 

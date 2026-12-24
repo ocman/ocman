@@ -71,6 +71,9 @@ func (d *DB) EnableFileConfig(ctx context.Context, path string) error {
 
 func validateFileSettings(doc *configfile.Document) error {
 	for _, key := range doc.Keys("settings") {
+		if retiredFileSettingKeys[key] {
+			continue
+		}
 		if !isFileSetting(key) {
 			return errors.New("unknown configuration setting")
 		}
@@ -120,15 +123,6 @@ func (f *fileConfig) get(ctx context.Context, key string) (string, bool, error) 
 	}
 	if err != nil || !ok || value == "" {
 		return value, ok, err
-	}
-	if key == settingWorktreeInheritPermissions {
-		// The legacy interface uses "0"/"1"; YAML users may use booleans.
-		switch value {
-		case "false":
-			value = "0"
-		case "true":
-			value = "1"
-		}
 	}
 	if isFileSecret(key) {
 		value, err = f.resolver.Resolve(ctx, value)

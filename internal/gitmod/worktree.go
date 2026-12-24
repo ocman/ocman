@@ -205,9 +205,8 @@ func (m *Module) handleWorktreeCreateAndLaunch(w http.ResponseWriter, r *http.Re
 		// remote host (FR-10/AD-16b). Empty / "local" = this machine.
 		RemoteID string `json:"remoteId"`
 		Platform string `json:"platform"`
-		// ParentSessionID, when set + the worktree.inherit_permissions
-		// setting is on, seeds the new session with the parent's
-		// accumulated always-allow permissions (issue #101).
+		// ParentSessionID, when set without a platform or model, launches on
+		// that session's platform. It grants no permissions.
 		ParentSessionID string `json:"parentSessionId"`
 		// Send, when set, is delivered to the new session before the
 		// response returns, saving the client a second round trip on the
@@ -277,7 +276,6 @@ func (m *Module) handleWorktreeCreateAndLaunch(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	// Parent permission reads don't depend on the worktree; overlap them.
 	var model string
 	if req.Send != nil {
 		model = req.Send.Model
@@ -287,8 +285,6 @@ func (m *Module) handleWorktreeCreateAndLaunch(w http.ResponseWriter, r *http.Re
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	inherited := make(chan func(string) (int, string), 1)
-	go func() { inherited <- m.InheritPermissions(r, platform, req.ParentSessionID) }()
 	res, err := host.CreateWorktreeSession(r.Context(), hostsvc.WorktreeSessionRequest{
 		Platform:   base,
 		ProjectDir: req.ProjectDir,
@@ -303,14 +299,6 @@ func (m *Module) handleWorktreeCreateAndLaunch(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	// Seed the new worktree session with the parent's accumulated
-	// always-allow permissions (issue #101). Soft-fail: never turn a
-	// successful worktree launch into an error; surface any problem via
-	// the response fields instead.
-	inheritedCount, inheritErr := (<-inherited)(res.SessionID)
-
-	// Permissions first, then the prompt, so the first turn already runs
-	// under the inherited posture.
 	sent, sendErr := false, ""
 	if req.Send != nil {
 		images := make([]platforms.ImageAttachment, 0, len(req.Send.Images))
@@ -329,18 +317,15 @@ func (m *Module) handleWorktreeCreateAndLaunch(w http.ResponseWriter, r *http.Re
 	}
 
 	httpx.WriteJSON(w, map[string]interface{}{
-		"sessionId":                 res.SessionID,
-		"platform":                  platform,
-		"firstMessageSent":          sent,
-		"firstMessageError":         sendErr,
-		"remoteId":                  host.RemoteID(),
-		"worktreePath":              res.WorktreePath,
-		"branch":                    res.Branch,
-		"reused":                    res.Reused,
-		"branchExisted":             res.BranchExisted,
-		"permissionsInherited":      inheritedCount > 0,
-		"permissionsInheritedCount": inheritedCount,
-		"permissionsInheritError":   inheritErr,
+		"sessionId":         res.SessionID,
+		"platform":          platform,
+		"firstMessageSent":  sent,
+		"firstMessageError": sendErr,
+		"remoteId":          host.RemoteID(),
+		"worktreePath":      res.WorktreePath,
+		"branch":            res.Branch,
+		"reused":            res.Reused,
+		"branchExisted":     res.BranchExisted,
 	})
 }
 
