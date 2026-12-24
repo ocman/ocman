@@ -37,6 +37,8 @@ export interface FailedSend {
   model?: string;
   agent?: string;
   reasoning?: string;
+  /** The user was told its @btw-N references are shared; otherwise they are text. */
+  shareAsides?: boolean;
   /** Error message surfaced to the user. */
   error: string;
   /** Wall-clock ms; used purely for ordering / display. */

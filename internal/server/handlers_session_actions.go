@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"net/http"
 	"strings"
 
@@ -44,6 +45,10 @@ func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 		// the work inventory the user agreed to stop or move.
 		SwitchTo string `json:"switchTo"`
 		Confirm  string `json:"confirm"`
+		// ShareAsides says the user typed the message in the composer, which
+		// told them its @btw-N references are shared. Other senders on this
+		// route, such as interactive UI replies, stay literal.
+		ShareAsides bool `json:"shareAsides"`
 	}
 	if !httpx.ReadJSON(w, r, httpx.MaxSendMessageBody, &req) {
 		return
@@ -63,6 +68,8 @@ func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 		Model:     req.Model,
 		Agent:     req.Agent,
 		Reasoning: req.Reasoning,
+
+		ExpandAsides: req.ShareAsides,
 	}
 	// Queue explicitly requested (#58): hold for the next idle edge.
 	// Otherwise deliver now — mid-turn included, so a plain Enter
@@ -70,6 +77,15 @@ func (s *Server) handleSessionMessage(w http.ResponseWriter, r *http.Request) {
 	// it to finish. Both paths validate message-or-images.
 	platform := httpx.PlatformHint(r)
 	ctx := r.Context()
+	if req.Queue || req.SwitchTo != "" {
+		// Refuse a bad reference while the user can still fix it, and before a
+		// switch stops work. A queued message may wait for its answer.
+		root := cmp.Or(sessionhandoff.Current(ctx).Root, sessionID)
+		if _, _, err := s.expandAsides(ctx, platform, root, send); err != nil && (!req.Queue || !waitsForAside(err)) {
+			writeSessionSvcError(w, "reading side questions", err)
+			return
+		}
+	}
 	if req.SwitchTo != "" {
 		if !s.isPrivilegedRequest(r) {
 			http.Error(w, "forbidden", http.StatusForbidden)

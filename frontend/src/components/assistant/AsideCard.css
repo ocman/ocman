@@ -21,6 +21,7 @@
 }
 .oc-aside-tag { padding: 1px 7px; background: var(--teal); color: var(--crust); font-weight: 700; }
 .oc-aside-isolation { color: var(--teal); }
+.oc-aside-is-shared, .oc-aside-marker { color: var(--mauve); }
 .oc-aside-end { margin-left: auto; }
 .oc-aside-header > .oc-aside-end { display: inline-flex; align-items: center; gap: 10px; }
 .oc-aside-status { display: inline-flex; align-items: center; gap: 6px; }
@@ -39,6 +40,10 @@
 .oc-aside-answer { flex: 1; min-width: 0; color: var(--text); }
 .oc-aside-answer > :first-child { margin-top: 0; }
 .oc-aside-answer > :last-child { margin-bottom: 0; }
+.oc-aside-marker { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 12px; }
+.oc-aside-marker::before, .oc-aside-marker::after { content: ''; flex: 1; border-top: 1px dashed color-mix(in srgb, var(--mauve) 50%, transparent); }
+.oc-button.oc-aside-chip { display: inline; height: auto; min-height: 0; padding: 0 5px; border: 1px dashed var(--teal); background: color-mix(in srgb, var(--teal) 8%, transparent); color: var(--teal); font: inherit; }
+.oc-aside-shared { display: flex; flex-direction: column; gap: 10px; max-height: 320px; margin: 6px 0; padding: 10px 12px; overflow: auto; border: 1px dashed color-mix(in srgb, var(--teal) 60%, transparent); background: color-mix(in srgb, var(--teal) 5%, var(--mantle)); }
 .oc-aside-error, .oc-aside-missing { margin: 0; }
 .oc-aside-missing { color: var(--subtext0); font-size: 12px; }
 .oc-aside-earlier { align-self: flex-start; font-size: 12px; }
@@ -46,6 +51,7 @@
 .oc-aside-actions .oc-button { border-color: transparent; background: transparent; color: var(--subtext0); }
 .oc-aside-actions .oc-button:hover:not(:disabled) { color: var(--text); background: var(--bg-hover); }
 .oc-aside-actions .oc-aside-primary { margin-left: -8px; color: var(--teal); }
+.oc-aside-actions .oc-aside-use { color: var(--teal); }
 .oc-aside-actions .oc-aside-end { margin-right: -8px; }
 /* The margin clears the floating conversation actions. */
 .oc-aside-reply { scroll-margin: 64px 0 12px; display: flex; flex-wrap: wrap; align-items: stretch; border: 1px solid var(--teal); background: var(--bg); }

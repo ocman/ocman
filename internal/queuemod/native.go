@@ -47,6 +47,11 @@ func (s *Module) sendHeld(ctx context.Context, platformID string, req platforms.
 func (s *Module) PrepareSend(ctx context.Context, platformID string, req platforms.SendMessageRequest) (func(context.Context) error, error) {
 	native := len(s.nativeQueuedViews(ctx, platformID, req.SessionID)) > 0
 	if native {
+		// The platform could still drop it from its own queue after ocman
+		// recorded what it shares. Wait until nothing is ahead of it.
+		if s.d.HoldHere != nil && s.d.HoldHere(req) {
+			return nil, queuesvc.ErrDeferred
+		}
 		req.Delivery = "queue"
 	}
 	send, err := s.prepareDirect(ctx, platformID, req)
@@ -96,6 +101,9 @@ func (s *Module) EnqueueFollowUp(ctx context.Context, platformID string, send pl
 	// Messages already held by ocman (queued while the platform was
 	// unreachable) go first: a native follow-up would overtake them.
 	if held, err := s.queue.List(ctx, platformID, send.SessionID); err == nil && len(held) > 0 {
+		return s.queue.Enqueue(ctx, platformID, true, send)
+	}
+	if s.d.HoldHere != nil && s.d.HoldHere(send) {
 		return s.queue.Enqueue(ctx, platformID, true, send)
 	}
 	if nq := s.nativeQueue(ctx, platformID, send.SessionID); nq != nil {

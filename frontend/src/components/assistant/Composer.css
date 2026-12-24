@@ -93,6 +93,9 @@
   padding-top: 8px;
   border-top: 1px dashed color-mix(in srgb, var(--teal) 35%, transparent);
 }
+.oc-composer-share { padding: 4px 12px; color: var(--mauve); font-size: 12px; }
+.oc-composer-share-problem { color: var(--yellow); }
+.oc-queued-error { display: block; color: var(--danger); }
 .oc-bar-aside { min-width: 0; color: var(--teal); white-space: normal; }
 .oc-composer-aside .oc-composer-bar-left > .oc-bar-aside { flex-shrink: 1; }
 .oc-button.oc-bar-ask { border-color: transparent; background: var(--teal); color: var(--crust); font-weight: 700; }

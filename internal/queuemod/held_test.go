@@ -7,6 +7,7 @@ import (
 
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/platforms/platformtest"
+	"github.com/ocman/ocman/internal/queuesvc"
 	"github.com/ocman/ocman/internal/state/statetest"
 )
 
@@ -48,5 +49,35 @@ func TestHeldFailsClosedOnUncertainNativeQueue(t *testing.T) {
 				t.Fatalf("Held = %v, %v", held, err)
 			}
 		})
+	}
+}
+
+// The platform may drop a message from its own queue, after ocman recorded what
+// it shares. So a message only ocman can complete waits for that queue to empty.
+func TestMessageHeldHereNeverJoinsTheNativeQueue(t *testing.T) {
+	adapter := &nativeQueueFake{Fake: &platformtest.Fake{}, held: []platforms.NativeQueuedMessage{{ID: "msg_1"}}}
+	var prepared []string
+	m := NewModule(Deps{
+		Store:    statetest.Open(t),
+		Adapter:  func(context.Context, string, string) (platforms.Platform, bool) { return adapter, true },
+		HoldHere: func(req platforms.SendMessageRequest) bool { return req.Message == "ours" },
+		PrepareSend: func(_ context.Context, _ string, req platforms.SendMessageRequest) (func(context.Context) error, error) {
+			prepared = append(prepared, req.Message+req.Delivery)
+			return func(context.Context) error { return nil }, nil
+		},
+	})
+	send := func(message string) error {
+		_, err := m.PrepareSend(t.Context(), "opencode", platforms.SendMessageRequest{SessionID: "s1", Message: message})
+		return err
+	}
+	if err := send("ours"); !errors.Is(err, queuesvc.ErrDeferred) || len(prepared) != 0 {
+		t.Fatalf("behind a native queue = %v, prepared %q", err, prepared)
+	}
+	if err := send("plain"); err != nil || prepared[0] != "plainqueue" {
+		t.Fatalf("plain = %v, prepared %q", err, prepared)
+	}
+	adapter.held = nil
+	if err := send("ours"); err != nil || prepared[1] != "ours" {
+		t.Fatalf("after the native queue = %v, prepared %q", err, prepared)
 	}
 }

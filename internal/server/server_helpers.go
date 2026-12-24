@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/ocman/ocman/internal/asides"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/forge"
 	"github.com/ocman/ocman/internal/httpx"
@@ -233,11 +234,20 @@ func (s *Server) knowsForgejo(host string) bool {
 	return s.sourceControlModule().Knows(host)
 }
 
+// RefusedHeader marks a message that was definitely not sent or queued.
+const RefusedHeader = "X-Ocman-Refused"
+
 // writeSessionSvcError maps a sessionsvc error to an HTTP response.
 func writeSessionSvcError(w http.ResponseWriter, msg string, err error) {
 	var ve *sessionsvc.ValidationError
 	if errors.As(err, &ve) {
 		http.Error(w, ve.Error(), http.StatusBadRequest)
+		return
+	}
+	var refusal *asides.Refusal
+	if errors.As(err, &refusal) {
+		w.Header().Set(RefusedHeader, "1") // nothing was accepted, so the client can say why
+		http.Error(w, refusal.Message, refusal.Status)
 		return
 	}
 	if errors.Is(err, queuesvc.ErrEmptyMessage) || errors.Is(err, queuesvc.ErrModelPlatform) {

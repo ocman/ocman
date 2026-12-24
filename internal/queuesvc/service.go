@@ -223,6 +223,7 @@ func (s *Service) Enqueue(ctx context.Context, platformID string, forceQueue boo
 		Agent:              req.Agent,
 		Reasoning:          req.Reasoning,
 		PreserveSelections: req.PreserveSelections,
+		ExpandAsides:       req.ExpandAsides,
 		CreatedAt:          nowMillis(),
 	}
 

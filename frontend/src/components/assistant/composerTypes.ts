@@ -7,6 +7,8 @@ import type { ModelPickerContext } from './ModelPicker';
 import type { AsideDraft } from '../../lib/asides';
 
 export interface ComposerHandle {
+  /** Adds text at the end of a message draft and focuses it. Returns why it could not, or ''. */
+  appendText?: (text: string) => string;
   openModelPicker: (query?: string) => void;
   openAgentPicker: (query?: string) => void;
   getText?: () => string;

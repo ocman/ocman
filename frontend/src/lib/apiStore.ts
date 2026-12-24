@@ -70,7 +70,7 @@ type ApiStore = {
   /** Reads a session without opening it, so it is not unarchived. */
   peekSession: (id: string, signal?: AbortSignal, platform?: string) => Promise<SessionDetail>;
   markSessionSeen: (platform: string, sessionId: string, timeUpdated: number, interrupted?: boolean) => Promise<{ ok: boolean }>;
-  sendMessage: (sessionId: string, message: string, images?: { url: string; mime: string }[], model?: string, agent?: string, reasoning?: string, platform?: string, queue?: boolean) => Promise<void>;
+  sendMessage: (sessionId: string, message: string, images?: { url: string; mime: string }[], model?: string, agent?: string, reasoning?: string, platform?: string, queue?: boolean, shareAsides?: boolean) => Promise<void>;
 };
 
 export const useApiStore = create<ApiStore>((set, get) => ({
@@ -193,13 +193,13 @@ export const useApiStore = create<ApiStore>((set, get) => ({
       });
     }
   },
-  sendMessage: (sessionId, message, images, model, agent, reasoning, platform, queue) => {
+  sendMessage: (sessionId, message, images, model, agent, reasoning, platform, queue, shareAsides) => {
     if (model) saveSessionModel(sessionId, model);
     const owns = (s: Session) => s.id === sessionId && (!platform || s.platform === platform);
     const previous = getSidebarSessions().find(owns)?.timeUpdated;
     const now = Math.max(Date.now(), previous ?? 0);
     if (!queue) patchSessionLists(sessionId, { timeUpdated: now }, platform);
-    return api.sendMessage(sessionId, message, images, model, agent, reasoning, platform, queue).catch((error) => {
+    return api.sendMessage(sessionId, message, images, model, agent, reasoning, platform, queue, shareAsides).catch((error) => {
       // Don't undo activity that arrived through SSE while the request ran.
       if (!queue && previous !== undefined &&
           getSidebarSessions().find(owns)?.timeUpdated === now) {

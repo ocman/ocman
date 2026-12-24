@@ -91,3 +91,12 @@ it('keeps both changes when two replies arrive in the wrong order', async () => 
   await waitFor(() => expect(result.current.asides?.map((entry) => entry.dismissed)).toEqual([true, true]));
   expect(reads).toBeGreaterThan(1);
 });
+
+it('reads again on request, and says so when it cannot', async () => {
+  responses = [[aside('answering')], [aside('answered', 'because')]];
+  const { result } = mount();
+  await waitFor(() => expect(result.current.asides).toHaveLength(1));
+  await act(async () => { expect((await result.current.context.refresh?.())?.get(1)?.exchanges[0].status).toBe('answered'); });
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('gone', { status: 500 })));
+  await act(async () => { expect(await result.current.context.refresh?.()).toBeUndefined(); });
+});

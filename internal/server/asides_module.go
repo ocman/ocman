@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/ocman/ocman/internal/convstream"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/queuesvc"
 	"github.com/ocman/ocman/internal/sessionhandoff"
 	"github.com/ocman/ocman/internal/transcriptbrief"
 )
@@ -182,4 +184,38 @@ func asideItems(d *platforms.SessionDetail) []transcriptbrief.Item {
 		}
 		return text
 	}})
+}
+
+// expandAsides quotes the side questions a user's message references. shared
+// records them once the message is delivered.
+func (s *Server) expandAsides(ctx context.Context, platform, root string, req platforms.SendMessageRequest) (message string, shared func(context.Context), err error) {
+	if !referencesAsides(req) {
+		return req.Message, func(context.Context) {}, nil
+	}
+	m := s.asidesModule()
+	if m == nil {
+		return "", nil, platforms.ErrUnsupported
+	}
+	if _, key, ok := s.resolveSessionAdapter(ctx, platform, req.SessionID); ok {
+		platform = key
+	}
+	return m.Expand(ctx, asides.Conversation{Root: root, Binding: req.SessionID, Platform: platform}, req.Message)
+}
+
+func referencesAsides(req platforms.SendMessageRequest) bool {
+	return req.ExpandAsides && asides.HasReference(req.Message)
+}
+
+func waitsForAside(err error) bool {
+	var refusal *asides.Refusal
+	return errors.As(err, &refusal) && refusal.Waiting
+}
+
+// deferWaitingAside keeps a queued message until the side question it shares is
+// answered. Other refusals count as failed sends, which the queue shows.
+func deferWaitingAside(err error) error {
+	if waitsForAside(err) {
+		return queuesvc.ErrDeferred
+	}
+	return err
 }

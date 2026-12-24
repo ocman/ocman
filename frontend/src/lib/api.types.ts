@@ -1540,6 +1540,8 @@ export interface AgentInfo {
 export interface QueuedMessage {
   switchTo?: string;
   blocked?: boolean;
+  /** Why the last attempt to send it failed. */
+  error?: string;
   id: string;
   text: string;
   hasImages: boolean;

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/ocman/ocman/internal/asides"
@@ -40,7 +41,7 @@ func asideOwner(t *testing.T, handler AsidesHandler) (*remotePlatform, *RemoteCo
 func TestRemoteAsidesRoundTrip(t *testing.T) {
 	want := asides.Request{Operation: asides.Ask, Root: testSessionID, Binding: testSessionID, Question: "why?", Snapshot: asides.Snapshot{History: "h", Model: "m", Directory: "/d"}}
 	adapter, conn := asideOwner(t, func(_ context.Context, platform string, req asides.Request) (asides.Result, error) {
-		if platform != "opencode" || req != want {
+		if platform != "opencode" || !reflect.DeepEqual(req, want) {
 			t.Errorf("owner got %s %+v", platform, req)
 		}
 		return asides.Result{Number: 2, Refused: &asides.Refusal{Status: 409, Message: "busy"}}, nil

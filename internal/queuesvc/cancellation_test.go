@@ -3,6 +3,7 @@ package queuesvc
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/ocman/ocman/internal/platforms"
@@ -104,5 +105,27 @@ func TestAdmittedDeliveryFinishesItsReceipt(t *testing.T) {
 				t.Fatalf("delivery still replayable: %+v", rows)
 			}
 		})
+	}
+}
+
+type failingSender struct{ err error }
+
+func (f *failingSender) SendNow(context.Context, string, platforms.SendMessageRequest) error {
+	return f.err
+}
+
+// The queue shows why a message wasn't sent, so a new reason must reach it.
+func TestNotifyTellsWhyAMessageWasNotSent(t *testing.T) {
+	rec, sender := &notifyRec{}, &failingSender{err: errors.New("btw-1 has no answer")}
+	svc := New(&memStore{}, sender, statusStub{ok: true}, rec.fn())
+	_ = svc.Enqueue(t.Context(), "opencode", true, platforms.SendMessageRequest{SessionID: "s1", Message: "hi"})
+	notified := func(reason string) int {
+		before := rec.count()
+		sender.err = errors.New(reason)
+		svc.Flush(t.Context(), "opencode", "s1")
+		return rec.count() - before
+	}
+	if got := []int{notified("btw-1 has no answer"), notified("btw-1 has no answer"), notified("offline")}; !slices.Equal(got, []int{1, 0, 1}) {
+		t.Fatalf("notified %v times, want once per reason", got)
 	}
 }

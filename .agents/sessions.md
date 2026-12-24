@@ -198,6 +198,13 @@ stored-message guesses.
 - Reserve a run before its row is visible, so Stop and the cleanup sweep always see
   it. Record a helper before starting it and forget it only after its platform
   confirms cleanup, so a restart can finish the job.
+- `prepareSendNow` expands `@btw-N`, for direct, queued and switching sends, and
+  only when `SendMessageRequest.ExpandAsides` is set. Set it only for text a user
+  typed: on the message route the composer asks for it with `shareAsides`. Stored
+  queue rows keep the token. Such messages skip the platform's own queue, which
+  couldn't expand them.
+- `internal/asides/reference.go` and `frontend/src/lib/asideShares.ts` share the
+  token rule and the quoted block. Change both, and their matching test cases.
 - Transcript text goes into the prompt as JSON-quoted data, never as
   instructions.
 

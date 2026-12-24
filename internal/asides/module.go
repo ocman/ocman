@@ -125,16 +125,24 @@ func (m *Module) helper(platform string) (platforms.ToolFreeHelper, bool) {
 // Do runs one operation on this machine's asides; platform is owner-local.
 // Expected refusals are in Result, so they survive the remote boundary.
 func (m *Module) Do(ctx context.Context, platform string, req Request) (Result, error) {
+	if req.Operation == Quote {
+		text, shares, err := m.quote(ctx, req.Root, req.Numbers)
+		return settle(Result{Quote: text, Shares: shares}, err)
+	}
 	number, err := m.do(ctx, platform, req)
+	if err != nil {
+		return settle(Result{}, err)
+	}
+	asides, err := m.store.list(ctx, req.Root, maxListed, req.Number)
+	return Result{Asides: asides, Number: number}, err
+}
+
+func settle(result Result, err error) (Result, error) {
 	var refusal *Refusal
 	if errors.As(err, &refusal) {
 		return Result{Refused: refusal}, nil
 	}
-	if err != nil {
-		return Result{}, err
-	}
-	asides, err := m.store.list(ctx, req.Root, maxListed, req.Number)
-	return Result{Asides: asides, Number: number}, err
+	return result, err
 }
 
 func (m *Module) do(ctx context.Context, platform string, req Request) (int, error) {
@@ -156,6 +164,10 @@ func (m *Module) do(ctx context.Context, platform string, req Request) (int, err
 		m.cancel(k.helper)
 	case Dismiss, Restore:
 		if err := m.store.dismiss(ctx, req.Root, req.Number, req.Operation == Dismiss); err != nil {
+			return 0, err
+		}
+	case Shared:
+		if err := m.store.share(ctx, req.Root, req.Shares); err != nil {
 			return 0, err
 		}
 	default:

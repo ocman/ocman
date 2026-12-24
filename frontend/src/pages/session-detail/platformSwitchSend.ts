@@ -1,4 +1,5 @@
 import { apiFetch, raiseForUnauthorized } from '../../lib/api.requests';
+import { REFUSED_HEADER, SendRefusedError } from '../../lib/sendRefused';
 import type { AttachedImage } from '../../components/assistant/Composer';
 
 // The wire contract for a send that switches platforms. Keep every field name
@@ -30,6 +31,8 @@ export interface SwitchSendRequest {
   model?: string;
   agent?: string;
   reasoning?: string;
+  /** The user was told the message's @btw-N references are shared. */
+  shareAsides?: boolean;
   /** The token from a confirmation the user accepted. */
   confirm?: string;
 }
@@ -61,12 +64,12 @@ function parseConfirmation(body: string): SwitchConfirmation | null {
 
 /** Send a message that switches the conversation to another platform first. */
 export async function sendWithSwitch(request: SwitchSendRequest): Promise<SwitchSendResult> {
-  const { sessionId, platform, switchTo, confirm, message, images, model, agent, reasoning } = request;
+  const { sessionId, platform, switchTo, confirm, message, images, model, agent, reasoning, shareAsides } = request;
   let resp: Response;
   try {
     resp = await apiFetch(`/api/session/${encodeURIComponent(sessionId)}/message?platform=${encodeURIComponent(platform)}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message, images, model, agent, reasoning, switchTo, ...(request.queue ? { queue: true } : {}), ...(confirm ? { confirm } : {}) }),
+      body: JSON.stringify({ message, images, model, agent, reasoning, switchTo, shareAsides, ...(request.queue ? { queue: true } : {}), ...(confirm ? { confirm } : {}) }),
     });
   } catch (reason) {
     // Not a BackendUnavailableError: the composer must not silently retry a switch.
@@ -80,5 +83,7 @@ export async function sendWithSwitch(request: SwitchSendRequest): Promise<Switch
     const confirmation = parseConfirmation(body);
     if (confirmation) return { kind: 'confirm', confirmation };
   }
-  throw new SwitchSendError(body || `HTTP ${resp.status}`, resp.headers.get(SWITCHED_HEADER) ?? undefined);
+  const switched = resp.headers.get(SWITCHED_HEADER) ?? undefined;
+  if (!switched && resp.headers.has(REFUSED_HEADER)) throw new SendRefusedError(body || `HTTP ${resp.status}`);
+  throw new SwitchSendError(body || `HTTP ${resp.status}`, switched);
 }

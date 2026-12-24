@@ -54,10 +54,10 @@ const ts: Record<keyof typeof goDtos.dtos, Record<string, boolean>> = {
   HostCapabilities: flags<HostCapabilities>()({
     gitDiff: false, worktrees: false, tmux: false, projects: false, sessionLaunch: false, judgeModel: false, mcpConfig: false,
   }),
-  Aside: flags<Aside>()({ number: false, askedAt: false, dismissed: true, exchanges: false }),
+  Aside: flags<Aside>()({ number: false, askedAt: false, dismissed: true, sharedThrough: true, exchanges: false }),
   AsideExchange: flags<AsideExchange>()({ id: false, question: false, answer: true, status: false, error: true, askedAt: false, finishedAt: true }),
   QueuedMessage: flags<QueuedMessage>()({
-    switchTo: true, blocked: true,
+    switchTo: true, blocked: true, error: true,
     id: false, text: false, hasImages: false, model: true, agent: true, reasoning: true, createdAt: false,
   }),
 

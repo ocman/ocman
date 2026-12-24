@@ -23,7 +23,9 @@ import { HostBadge } from '../HostBadge';
 import { usePlatformCapabilities } from '../../lib/useCapabilities';
 import { isPromptBusy } from '../../lib/promptBusy';
 import { InlineAlert } from '../InlineAlert';
-import { asideName, parseAsideDraft, type AsideDraft } from '../../lib/asides';
+import { asideName, parseAsideDraft, useAsidesContext, type AsideDraft } from '../../lib/asides';
+import { asideNames, asideReferences, shareProblem } from '../../lib/asideShares';
+import { SendRefusedError } from '../../lib/sendRefused';
 import { LoadingState } from '../LoadingState';
 
 export type { AttachedImage } from './useComposerAttachments';
@@ -52,6 +54,8 @@ export function Composer({
   const [hasText, setHasText] = useState(false);
   const [asideDraft, setAsideDraft] = useState<AsideDraft | null>(null);
   const [asideError, setAsideError] = useState('');
+  const [references, setReferences] = useState<number[]>([]);
+  const { byNumber: knownAsides, refresh: refreshAsides } = useAsidesContext() ?? {};
   const [commandDraft, setCommandDraft] = useState(false);
   const [switchingMachine, setSwitchingMachine] = useState(false);
   const sendingRef = useRef(false);
@@ -124,7 +128,19 @@ export function Composer({
   });
   const { openAgentPicker, openSkillPicker, openRoutinePicker } = pickers;
   const openModelPicker = pickers.openModelPicker;
-  useImperativeHandle(composerRef, () => ({ openModelPicker, openAgentPicker, getText: () => inputRef.current?.value ?? '' }), [openModelPicker, openAgentPicker]);
+  const appendText = useCallback((text: string) => {
+    const el = inputRef.current;
+    if (!el || el.disabled) return 'The message box is not available right now.';
+    if (el.value.trimStart().startsWith('/') || (!!shellExec && el.value.trimStart().startsWith('!'))) return 'Send or clear the command in the message box first.';
+    el.value += (el.value && !/\s$/.test(el.value) ? ' ' : '') + text;
+    syncInputRef.current(el.value);
+    const key = draftKeyRef.current;
+    if (key) scheduleDraftSave(key, () => el.value);
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+    return '';
+  }, [scheduleDraftSave, shellExec]);
+  useImperativeHandle(composerRef, () => ({ openModelPicker, openAgentPicker, getText: () => inputRef.current?.value ?? '', appendText }), [openModelPicker, openAgentPicker, appendText]);
 
   const clearComposerInput = useCallback(() => {
     const el = inputRef.current;
@@ -179,6 +195,7 @@ export function Composer({
     sendingRef.current = true;
     setSending(true);
     setSendNotice(null);
+    setAsideError('');
     onRetryChange?.(null);
     let retries = 0;
     let failure: unknown;
@@ -200,7 +217,9 @@ export function Composer({
         // Back on the initiating key with an empty box: show the failed prompt again.
         if (mountedRef.current && draftKeyRef.current === key && !el.value.trim()) { el.value = text; syncInputRef.current(text); }
         if (queue === undefined || !(err instanceof BackendUnavailableError) || retries >= 5) {
-          if (mountedRef.current && !newConversation && draftKeyRef.current === key && queue !== undefined)
+          if (err instanceof SendRefusedError) {
+            if (mountedRef.current && draftKeyRef.current === key) setAsideError(err.message);
+          } else if (mountedRef.current && !newConversation && draftKeyRef.current === key && queue !== undefined)
             setSendNotice(queue ? 'queueFailed' : isPromptBusy(err) ? 'busy' : null);
           failure = err;
           break;
@@ -266,8 +285,19 @@ export function Composer({
       setSendNotice('queueUnavailable');
     } else {
       const text = route.kind === 'send' ? route.text : route.kind === 'noop' ? '' : raw.trim();
-      void runSubmit(() => onSend?.(withFileReferences(text), images.length > 0 ? images : undefined, queue,
-        attachments.deferredFiles.length > 0 ? attachments.deferredFiles : undefined), queue);
+      const numbers = asideReferences(text);
+      const blocking = (asides: typeof knownAsides) => {
+        const problem = asides && shareProblem(numbers, asides);
+        return problem && !(queue && problem.waiting) ? problem.message : '';
+      };
+      const send = () => onSend?.(withFileReferences(text), images.length > 0 ? images : undefined, queue,
+        attachments.deferredFiles.length > 0 ? attachments.deferredFiles : undefined);
+      void runSubmit(blocking(knownAsides) ? async () => {
+        // This list can be behind. Read it again; if that fails, the server decides.
+        const reason = blocking(await refreshAsides?.());
+        if (reason) throw new SendRefusedError(reason);
+        await send();
+      } : send, queue);
     }
   };
 
@@ -307,6 +337,10 @@ export function Composer({
     setSendNotice(null);
     setAsideError('');
     setAsideDraft(parseAsideDraft(text));
+    setReferences(previous => {
+      const next = asideReferences(text);
+      return next.join() === previous.join() ? previous : next;
+    });
     setHasText(text.length > 0);
     setCommandDraft(text.trimStart().startsWith('/') || (!!shellExec && text.trimStart().startsWith('!')));
     setIsBashMode(text.startsWith('!') && !!shellExec);
@@ -346,6 +380,8 @@ export function Composer({
   useShortcut(reasoningCycleShortcut);
 
   const aside = canAside ? asideDraft : null;
+  const sharing = !aside && !isBashMode && !!knownAsides && references.length > 0;
+  const problem = sharing ? shareProblem(references, knownAsides) : null;
   const uiDisabled = disabled || sending || switchingMachine || attachments.pending > 0;
   const shellQueueID = '__shell__';
   const queueItems = [...(queuedMessages || []), ...(queuedShellCommand ? [{
@@ -394,9 +430,12 @@ export function Composer({
           <textarea ref={inputRef} className="oc-composer-input" aria-label="Message" rows={1} disabled={uiDisabled}
             placeholder={disabled ? (disabledHint || 'No live connection to the agent') : undefined}
             autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} {...slash.inputAria}
-            aria-describedby={aside ? asideNoticeId : undefined}
+            aria-describedby={aside || sharing ? asideNoticeId : undefined}
             onBlur={slash.close} onKeyDown={handleInputKeyDown} onInput={handleInput} onPaste={attachments.handlePaste}
             data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
+          {sharing && !asideError && <div id={asideNoticeId} role="status" className={`oc-composer-share${problem ? ' oc-composer-share-problem' : ''}`}>
+            <i className={`bi bi-${problem ? 'exclamation-triangle' : 'eye'}`} aria-hidden="true" /> {problem?.message ?? `Shares ${asideNames(references)} with the main agent`}
+          </div>}
           <ComposerToolbar platform={platform} isBashMode={isBashMode} aside={aside ? {
               id: asideNoticeId, action: aside.number === undefined ? 'Ask' : 'Reply',
               notice: aside.number === undefined ? 'Side question. The main agent won\'t see this' : `Replying to ${asideName(aside.number)}. The main agent won't see this`,

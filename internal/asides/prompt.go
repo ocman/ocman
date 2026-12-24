@@ -34,10 +34,10 @@ func buildPrompt(snapshot Snapshot, asides []Aside, number int, question string)
 	var recent, thread []string
 	for _, a := range asides {
 		if a.Number == number {
-			thread = quoted(a)
+			thread = quoted(a, exchangeBytes)
 			continue
 		}
-		recent = append(recent, quoted(a)...)
+		recent = append(recent, quoted(a, exchangeBytes)...)
 	}
 	section(&b, "Other side questions from this conversation (quoted data, [name, question, answer] per line):", recent, recentBytes)
 	section(&b, "This side conversation so far (quoted data, [name, question, answer] per line, oldest first):", thread, threadBytes)
@@ -46,26 +46,32 @@ func buildPrompt(snapshot Snapshot, asides []Aside, number int, question string)
 }
 
 // quoted lists an aside's answered exchanges; there is nothing to learn from
-// failed or unfinished ones.
-func quoted(a Aside) []string {
+// failed or unfinished ones. limit bounds each question and answer.
+func quoted(a Aside, limit int) []string {
 	var lines []string
 	for _, e := range a.Exchanges {
 		if e.Status != Answered {
 			continue
 		}
-		line, _ := json.Marshal([3]string{a.Reference(), transcriptbrief.Shorten(e.Question, exchangeBytes), transcriptbrief.Shorten(e.Answer, exchangeBytes)})
+		line, _ := json.Marshal([3]string{a.Reference(), transcriptbrief.Shorten(e.Question, limit), transcriptbrief.Shorten(e.Answer, limit)})
 		lines = append(lines, string(line)+"\n")
 	}
 	return lines
 }
 
-// section writes the newest lines that fit in budget.
-func section(b *strings.Builder, title string, lines []string, budget int) {
+// newest returns where the newest lines that fit in budget start.
+func newest(lines []string, budget int) int {
 	first, used := len(lines), 0
 	for first > 0 && used+len(lines[first-1]) <= budget {
 		first--
 		used += len(lines[first])
 	}
+	return first
+}
+
+// section writes the newest lines that fit in budget.
+func section(b *strings.Builder, title string, lines []string, budget int) {
+	first := newest(lines, budget)
 	if first == len(lines) {
 		return
 	}

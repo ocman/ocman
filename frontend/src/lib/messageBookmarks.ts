@@ -1,3 +1,4 @@
+import { foldSharedAsides } from './asideShares';
 // Message bookmarks: types, localStorage persistence, preview
 // building, and project grouping. The stateful side lives in
 // pages/session-detail/useMessageBookmarks.ts.
@@ -58,7 +59,7 @@ function partData(part: Part): PartData | null {
 function summarizePart(part: Part) {
   const data = partData(part);
   if (!data) return '';
-  if (typeof data.text === 'string' && data.text.trim()) return data.text.trim();
+  if (typeof data.text === 'string' && data.text.trim()) return foldSharedAsides(data.text).text.trim();
   if (data.type === 'tool' && data.tool) return `[tool: ${data.tool}]`;
   if (data.type === 'file' && data.filename) return `[file: ${data.filename}]`;
   return '';

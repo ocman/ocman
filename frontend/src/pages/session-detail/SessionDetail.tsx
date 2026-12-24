@@ -89,7 +89,7 @@ import { useSessionActions } from './useSessionActions';
 import { useCommitSourceJump, useCommitSourceState } from './useCommitSourceJump';
 import { useMessageQueue } from '../../lib/useMessageQueue';
 import { useAsides } from '../../lib/useAsides';
-import { AsidesContext, type AsideDraft } from '../../lib/asides';
+import { asideName, AsidesContext, type AsideDraft } from '../../lib/asides';
 import { InlineAlert } from '../../components/InlineAlert';
 import { platformMessageCount, useSession } from './useSession';
 import { usePendingSend } from './usePendingSend';
@@ -570,6 +570,8 @@ export function SessionDetail({ id }: SessionDetailProps) {
   const asideThread = `${session?.platform}:${session?.id}`;
   // Numbers repeat between conversations, so a target only counts in its own.
   const asideScroll = asideTarget?.thread === asideThread ? asideTarget : null;
+  const asidesContext = useMemo(() => ({ ...asides.context,
+    onUse: caps.composer ? (number: number) => composerRef.current?.appendText?.(`@${asideName(number)} `) ?? 'The message box is not available right now.' : undefined }), [asides.context, caps.composer]);
   // A reply can target a card from before the loaded history.
   const asideNotLoaded = view.oldestStoredAt !== undefined &&
     (asides.context.byNumber.get(asideScroll?.number ?? 0)?.askedAt ?? Infinity) < view.oldestStoredAt;
@@ -879,7 +881,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                 <SkillMentions key={`${session.platform}:${session.id}`} sessionId={session.id} platform={session.platform} commands={commands}>
                 <ConversationLaunchContext.Provider value={launchTimeline?.context ?? null}>
                 <ConversationViewContext.Provider value={sessionConversationView}>
-                <AsidesContext.Provider value={asides.context}>
+                <AsidesContext.Provider value={asidesContext}>
                 <AssistantThread
                   scrollToAside={asideScroll}
                   asideNotLoaded={asideNotLoaded}

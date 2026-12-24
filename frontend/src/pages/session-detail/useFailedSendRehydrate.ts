@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import type { Message, Part } from '../../lib/api';
+import { foldSharedAsides } from '../../lib/asideShares';
 import { parsePart } from '../../lib/convertMessages';
 import { listFailedSends, subscribeFailedSends, type FailedSend } from '../../lib/failedSends';
 import type { UsePendingSendResult } from './usePendingSend';
@@ -66,7 +67,7 @@ export function useFailedSendRehydrate({
             .filter((p) => p.messageId === m.id)
             .map((p) => {
               const pd = parsePart(p);
-              return pd?.type === 'text' ? (pd.text || '') : '';
+              return pd?.type === 'text' ? foldSharedAsides(pd.text || '').text : '';
             })
             .filter(Boolean),
         ),

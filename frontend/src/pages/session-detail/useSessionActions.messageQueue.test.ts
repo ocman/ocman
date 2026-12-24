@@ -15,6 +15,7 @@ import type { MutableRefObject } from 'react';
 import type { Session } from '../../lib/api';
 import { useSessionActions, type UseSessionActionsOptions } from './useSessionActions';
 import { BackendUnavailableError } from '../../lib/api';
+import { SendRefusedError } from '../../lib/sendRefused';
 
 const sendMessage = vi.fn().mockResolvedValue(undefined);
 
@@ -145,7 +146,7 @@ describe('useSessionActions — handleSend queue behaviour (#58)', () => {
     expect(begin).not.toHaveBeenCalled(); // no thread bubble; it's held
     // queue=true (last arg) tells the server to hold it for the next idle edge.
     expect(sendMessage).toHaveBeenCalledWith(
-      'sess-1', 'follow up', undefined, 'anthropic/x', 'build', undefined, 'opencode', true,
+      'sess-1', 'follow up', undefined, 'anthropic/x', 'build', undefined, 'opencode', true, undefined,
     );
   });
 
@@ -160,9 +161,9 @@ describe('useSessionActions — handleSend queue behaviour (#58)', () => {
     });
 
     expect(begin).toHaveBeenCalledTimes(1);
-    // performSend omits the queue flag entirely — the server sends now.
+    // No queue flag — the server sends now.
     expect(sendMessage).toHaveBeenCalledWith(
-      'sess-1', 'interleave me', undefined, 'anthropic/x', 'build', undefined, 'opencode',
+      'sess-1', 'interleave me', undefined, 'anthropic/x', 'build', undefined, 'opencode', undefined, undefined,
     );
   });
 
@@ -175,6 +176,47 @@ describe('useSessionActions — handleSend queue behaviour (#58)', () => {
 
     expect(options.pending.fail).not.toHaveBeenCalled();
     expect(options.setFailedSends).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('says a message shares side questions, only when it names one (queue %s)', async (queue) => {
+    const { result } = renderHook(() => useSessionActions(makeOptions({ current: true })));
+    await act(async () => { await result.current.handleSend('use @btw-1', undefined, queue); });
+    expect(sendMessage.mock.lastCall?.[8]).toBe(true);
+    await act(async () => { await result.current.handleSend('btw, go on', undefined, queue); });
+    expect(sendMessage.mock.lastCall?.[8]).toBeUndefined();
+  });
+
+  it('leaves a refused message to the composer, but keeps a refused retry', async () => {
+    const refusal = new SendRefusedError('btw-1 has no answer');
+    sendMessage.mockRejectedValueOnce(refusal).mockRejectedValueOnce(refusal);
+    const options = makeOptions({ current: false });
+    options.failedSends = [{ id: 'old', text: 'use @btw-1', shareAsides: true, error: 'x', failedAt: 1 }];
+    const { result } = renderHook(() => useSessionActions(options));
+    await expect(act(async () => result.current.handleSend('use @btw-1'))).rejects.toBe(refusal);
+    expect(options.pending.clear).toHaveBeenCalled();
+    expect(options.pending.fail).not.toHaveBeenCalled();
+    expect(options.setFailedSends).not.toHaveBeenCalled();
+    await act(async () => { result.current.handleRetrySend('old'); });
+    expect(options.pending.fail).toHaveBeenCalledWith('btw-1 has no answer');
+  });
+
+  it('retries a message the way it was first sent', async () => {
+    const options = makeOptions({ current: false });
+    options.failedSends = [true, undefined].map((shareAsides, id) => ({ id: String(id), text: 'use @btw-1', shareAsides, error: 'x', failedAt: 1 }));
+    const { result } = renderHook(() => useSessionActions(options));
+    for (const [id, want] of [['0', true], ['1', undefined]] as const) {
+      await act(async () => { result.current.handleRetrySend(id); });
+      expect(sendMessage.mock.lastCall?.[8]).toBe(want);
+    }
+  });
+
+  it('refuses references in prompts a slash command sends, not in ones ocman runs itself', async () => {
+    const options = makeOptions({ current: false });
+    const { result } = renderHook(() => useSessionActions(options));
+    await expect(act(async () => result.current.handleCommand('review', '@btw-1'))).rejects.toBeInstanceOf(SendRefusedError);
+    expect(begin).not.toHaveBeenCalled();
+    await act(async () => { await result.current.handleCommand('new', 'about @btw-1'); });
+    expect(options.handleNewSession).toHaveBeenCalledWith('about @btw-1');
   });
 
   it('propagates queue failures so the composer keeps the message', async () => {

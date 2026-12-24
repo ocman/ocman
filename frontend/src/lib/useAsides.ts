@@ -49,9 +49,15 @@ export function useAsides(id: string | undefined, platform: string | undefined, 
     ? settle(asidesAPI.ask(id!, platform!, draft.question))
     : operate(draft.number, 'reply', draft.question), [settle, operate, id, platform]);
 
+  const { refetch } = query;
+  const refresh = useCallback(async () => {
+    const { data, isError } = await refetch();
+    return isError || !data ? undefined : new Map(data.map((aside) => [aside.number, aside]));
+  }, [refetch]);
+
   const asides = query.data;
   const context = useMemo<AsidesContextValue>(() => ({
-    byNumber: new Map(asides?.map((aside) => [aside.number, aside])), canAsk, scope: id ?? '', operate,
-  }), [asides, canAsk, id, operate]);
+    byNumber: new Map(asides?.map((aside) => [aside.number, aside])), canAsk, scope: id ?? '', operate, refresh,
+  }), [asides, canAsk, id, operate, refresh]);
   return { asides, context, ask, failed: query.isError && !asides, reload: query.refetch };
 }

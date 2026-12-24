@@ -93,6 +93,7 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 		Agent:              head.Agent,
 		Reasoning:          head.Reasoning,
 		PreserveSelections: head.PreserveSelections,
+		ExpandAsides:       head.ExpandAsides,
 	}
 	send := func(ctx context.Context) error { return s.sender.SendNow(ctx, head.Platform, req) }
 	var prepareErr error
@@ -156,9 +157,11 @@ func (s *Service) drainHead(ctx context.Context, key sessionKey, trustIdle bool,
 		if blocked {
 			entry.WithField("messageID", head.ID).
 				Error("queuesvc: queued message set aside after repeated send failures")
-			s.fireNotify(ctx, key)
 		} else {
 			entry.Warn("queuesvc: sending queued message")
+		}
+		if blocked || head.LastError != err.Error() {
+			s.fireNotify(ctx, key) // the queue shows the reason
 		}
 		return
 	}

@@ -28,7 +28,7 @@ func (s *Service) EnqueueSwitch(ctx context.Context, source, target string, req 
 		}
 		defer finish()
 	}
-	row := state.QueuedMessage{ID: newID(), Platform: source, SessionID: req.SessionID, SwitchTo: target, Text: req.Message, ImagesJSON: encodeImages(req.Images), Model: req.Model, Agent: req.Agent, Reasoning: req.Reasoning, CreatedAt: nowMillis()}
+	row := state.QueuedMessage{ID: newID(), Platform: source, SessionID: req.SessionID, SwitchTo: target, Text: req.Message, ImagesJSON: encodeImages(req.Images), Model: req.Model, Agent: req.Agent, Reasoning: req.Reasoning, ExpandAsides: req.ExpandAsides, CreatedAt: nowMillis()}
 	if err := s.store.EnqueueMessage(ctx, row); err != nil {
 		return err
 	}

@@ -29,6 +29,7 @@ import { parseTaskNotification } from '../lib/taskNotification';
 import { parseAgentMessage } from '../lib/agentMessage';
 import { parseSkillInstructions } from '../lib/skillInstructions';
 import { findHandoffHistory, userPartText } from '../lib/handoffBrief';
+import { foldSharedAsides, SharedAsidesContext } from '../lib/asideShares';
 import { HandoffBrief } from './session/HandoffBrief';
 import { TaskNotification } from './assistant/TaskNotification';
 import { parseV2Notification } from '../lib/v2Notification';
@@ -339,7 +340,8 @@ function TurnActions({ messageId }: { messageId: string }) {
 // references stable across renders.
 function UserMessageText({ text }: { text: string }) {
   const handoff = useMessage(m => m.metadata?.custom?.handoff === true);
-  return <UserTextPart text={userPartText(text, handoff)} />;
+  const message = React.useMemo(() => foldSharedAsides(userPartText(text, handoff)), [text, handoff]);
+  return <SharedAsidesContext value={message.shared}><UserTextPart text={message.text} /></SharedAsidesContext>;
 }
 
 const USER_PART_COMPONENTS = { Text: UserMessageText, Image: ImageDisplay };

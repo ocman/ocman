@@ -53,6 +53,12 @@ describe('api.sendMessage', () => {
     expect(captured).toEqual(['/api/session/s1/message?platform=r-box%3Aopencode']);
   });
 
+  it('does not retry a refusal, whatever its status', async () => {
+    stubFetch(() => new Response('btw-1 is on a machine that is not connected.\n', { status: 503, headers: { 'X-Ocman-Refused': '1' } }));
+
+    await expect(api.sendMessage('s1', 'use @btw-1')).rejects.toMatchObject({ name: 'SendRefusedError', message: 'btw-1 is on a machine that is not connected.' });
+  });
+
   it('classifies a transient server failure as retryable', async () => {
     stubFetch(() => new Response('bad gateway', { status: 502 }));
 

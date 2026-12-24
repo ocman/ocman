@@ -45,6 +45,36 @@ You can have eight unanswered side questions per conversation, and 32 on one
 machine. A conversation shows its 200 most recently used side questions, or fewer
 when their text is very long.
 
+## Share one with the main agent
+
+Choose **Use in main thread** on a card, or type its name with an `@`, such as
+`@btw-1`, in a normal message. The composer then says **Shares btw-1 with the
+main agent**. The plain word "btw" never shares anything.
+
+When the message is sent, Ocman adds the whole side question to it as quoted
+text: every answered question and reply. Long text is shortened, and when it is
+still too much, the oldest questions and replies are left out. A message can
+share up to ten. In the conversation the message shows `@btw-1` as a chip. Open
+the chip to see exactly what the main agent received.
+
+**Use in main thread** needs a normal message. If you are writing a command or
+another side question, send or clear that first.
+
+The card then says **Shared with the main agent**. If you continue the side
+question afterwards, **Shared up to here** marks what the main agent has. Share
+it again to pass on the rest.
+
+- Only messages you write in the composer can share a side question. The same
+  text in a message from a pull request, a webhook or another agent stays plain
+  text, and so does a name inside a link.
+- A queued message is filled in when it is sent. If its side question is still
+  being answered, the message waits for the answer.
+- If a side question doesn't exist, failed, or is still being answered, a message
+  sent directly isn't sent, and you see why. A queued message stays in the
+  queue with the reason.
+- Side questions can't be shared in a slash command that prompts the agent.
+- Sharing also works on platforms where you can't ask new side questions.
+
 ## Where it works
 
 | Platform | Side questions |
@@ -54,11 +84,12 @@ when their text is very long.
 | Codex, Antigravity | No. These platforms have no way to switch off every tool. |
 
 `/btw` is hidden where it isn't available, and Ocman refuses it if you type it
-anyway. After you switch a conversation to
-such a platform, earlier side questions stay readable.
+anyway. After you switch a conversation to such a platform, you can still read and
+share earlier side questions.
 
 For a session on another machine, the question is answered and stored there. The
 machine must be connected and run a version of Ocman with side questions.
 
-Side questions count toward usage and cost. They aren't included in exports, printouts,
-shared conversations, or the brief that a new platform receives after a switch.
+Side questions count toward usage and cost. They aren't included in exports,
+printouts, shared conversations, or the brief that a new platform receives after a
+switch, unless you shared them with the main agent.

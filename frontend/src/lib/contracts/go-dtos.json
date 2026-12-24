@@ -42,6 +42,10 @@
       {
         "name": "number",
         "omitempty": false
+      },
+      {
+        "name": "sharedThrough",
+        "omitempty": true
       }
     ],
     "AsideExchange": [
@@ -1288,6 +1292,10 @@
       {
         "name": "createdAt",
         "omitempty": false
+      },
+      {
+        "name": "error",
+        "omitempty": true
       },
       {
         "name": "hasImages",

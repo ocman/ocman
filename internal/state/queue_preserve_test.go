@@ -40,3 +40,32 @@ func TestQueuePreserveSelectionsMigrationAndReads(t *testing.T) {
 		}
 	}
 }
+
+// Only the browser's own messages expand side question references.
+func TestQueueExpandAsidesMigrationAndReads(t *testing.T) {
+	d := openTestStateDB(t)
+	if _, err := d.SQL().Exec(`ALTER TABLE queued_message DROP COLUMN expand_asides`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.SQL().Exec(`INSERT INTO queued_message(id,platform,session_id,position,created_at) VALUES ('legacy','opencode','s',1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := d.SQL().Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := migrateQueueExpandAsides(tx); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.EnqueueMessage(t.Context(), QueuedMessage{ID: "user", Platform: "opencode", SessionID: "s", Text: "@btw-1", ExpandAsides: true}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := d.ListQueuedMessages(t.Context(), "opencode", "s")
+	if err != nil || len(rows) != 2 || rows[0].ExpandAsides || !rows[1].ExpandAsides {
+		t.Fatalf("rows = %+v %v", rows, err)
+	}
+}

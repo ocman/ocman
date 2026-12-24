@@ -40,7 +40,7 @@ func (s *Server) prepareQueuedSend(ctx context.Context, id string, req platforms
 		return nil, queuesvc.ErrDeferred
 	}
 	if err != nil {
-		return nil, err
+		return nil, deferWaitingAside(err)
 	}
 	return func(delivery context.Context) error { return send(platformsettings.DrainContext(delivery)) }, nil
 }

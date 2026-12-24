@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -26,6 +27,7 @@ func (s *Server) sendNow(ctx context.Context, platformID string, req platforms.S
 // delivery may use an uncancelled receipt context once a queue admits it.
 func (s *Server) prepareSendNow(ctx context.Context, platformID string, req platforms.SendMessageRequest) (func(context.Context) error, error) {
 	a := sessionhandoff.Current(ctx)
+	root := cmp.Or(a.Root, req.SessionID)
 	if a.Root == "" && s.stateDB != nil && identity.IsSessionID(req.SessionID) {
 		// Every send dispatches here, including queue drains, so a stale entry
 		// or caller cannot reach an execution the conversation left.
@@ -41,7 +43,29 @@ func (s *Server) prepareSendNow(ctx context.Context, platformID string, req plat
 		if m.Switching(req.SessionID) || active.Root != "" && m.Switching(active.Root) {
 			return nil, sessionhandoff.ErrSwitching
 		}
+		root = cmp.Or(active.Root, root)
 	}
+	message, shared, err := s.expandAsides(ctx, platformID, root, req)
+	if err != nil {
+		return nil, err
+	}
+	req.Message, req.ExpandAsides = message, false
+	send, err := s.prepareHandoffSend(ctx, platformID, a, req)
+	if err != nil {
+		return nil, err
+	}
+	return func(delivery context.Context) error {
+		if err := send(delivery); err != nil {
+			return err
+		}
+		shared(context.WithoutCancel(delivery))
+		return nil
+	}, nil
+}
+
+// prepareHandoffSend adds the pending switch brief to the first message after
+// a platform switch.
+func (s *Server) prepareHandoffSend(ctx context.Context, platformID string, a sessionhandoff.Segment, req platforms.SendMessageRequest) (func(context.Context) error, error) {
 	if message, ok := a.Enrich(req.SessionID, req.Message, len(req.Images)); ok {
 		req.Message = message
 		send, err := s.prepareBoundSend(ctx, platformID, req)

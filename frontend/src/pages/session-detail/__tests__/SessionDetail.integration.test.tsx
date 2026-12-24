@@ -539,7 +539,7 @@ describe('SessionDetail — regression: user message appears immediately and sta
       await waitFor(() => expect(handle.result.container.querySelector('textarea')).toBeEnabled());
       fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
       await waitFor(() => expect(handle.store.sendMessage).toHaveBeenCalledWith(
-        sessionId, 'retry my saved prompt', images, 'p/m', 'plan', 'high', 'opencode',
+        sessionId, 'retry my saved prompt', images, 'p/m', 'plan', 'high', 'opencode', undefined, undefined,
       ));
       expect(screen.getAllByText('retry my saved prompt', { selector: 'span' })).toHaveLength(1);
     } finally {

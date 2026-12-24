@@ -14,6 +14,8 @@ import { useApiStore } from '../../lib/apiStore';
 import { openVSCode } from '../../lib/shortcuts';
 import type { UsePendingSendResult } from './usePendingSend';
 import { remoteLog } from '../../lib/remoteLog';
+import { asideReferences } from '../../lib/asideShares';
+import { SendRefusedError } from '../../lib/sendRefused';
 import { runSlashCommand, type CommandContext } from './slashCommands';
 
 // Narrowed session shape — only the fields needed by these handlers.
@@ -203,6 +205,8 @@ export function useSessionActions({
     model: string | undefined,
     agent: string | undefined,
     reasoning: string | undefined,
+    shareAsides: boolean | undefined,
+    retrying = false,
   ) => {
     if (!session) return;
     if (!portAvailable) throw new BackendUnavailableError();
@@ -211,7 +215,7 @@ export function useSessionActions({
     setAwaitingAssistantResponse(true);
 
     try {
-      await sendMessage(session.id, text, images, model, agent, reasoning, session.platform);
+      await sendMessage(session.id, text, images, model, agent, reasoning, session.platform, undefined, shareAsides);
       // Success — drop any prior failed entry for this id.
       // The pending slot auto-clears when SSE delivers the real
       // user message via `observeMessages`.
@@ -223,6 +227,11 @@ export function useSessionActions({
       if (isPromptBusy(e)) {
         pending.clear();
         void reconcileThread?.();
+        throw e;
+      }
+      if (e instanceof SendRefusedError && !retrying) {
+        // The composer keeps the text and says why.
+        pending.clear();
         throw e;
       }
       remoteLog.error('Failed to send message', e);
@@ -244,6 +253,7 @@ export function useSessionActions({
         model,
         agent,
         reasoning,
+        shareAsides,
         error: msg || 'Unknown error',
         failedAt: Date.now(),
       };
@@ -264,6 +274,7 @@ export function useSessionActions({
     if (routeSessionId !== undefined && session.id !== routeSessionId) return;
     if (!portAvailable) throw new BackendUnavailableError();
     if (pendingPermission || pendingQuestion) return;
+    const shareAsides = asideReferences(text).length > 0 || undefined;
     // Explicit queue gesture (Ctrl/Cmd+Enter): the server holds this for
     // the next session.idle edge (#58). Do NOT show an optimistic thread
     // bubble — the message isn't going anywhere yet, and the compact
@@ -280,6 +291,7 @@ export function useSessionActions({
         selectedReasoning || undefined,
         session.platform,
         true, // queue: hold for the next idle edge
+        shareAsides,
       ).catch((e) => {
         remoteLog.error('Failed to queue message', e);
         throw e;
@@ -303,6 +315,7 @@ export function useSessionActions({
       selectedModel || undefined,
       selectedAgent || activeAgent || undefined,
       selectedReasoning || undefined,
+      shareAsides,
     );
   }, [activeAgent, pendingPermission, pendingQuestion, performSend, portAvailable, refreshMessageQueue, routeSessionId, selectedAgent, selectedModel, selectedReasoning, sendMessage, session, pending]);
 
@@ -332,6 +345,8 @@ export function useSessionActions({
       entry.model,
       entry.agent,
       entry.reasoning,
+      entry.shareAsides,
+      true,
     ).catch(() => undefined);
   }, [failedSends, performSend, routeSessionId, session, pending]);
 
@@ -444,6 +459,8 @@ export function useSessionActions({
       refreshThread,
     }, command, args);
     if (handled || !portAvailable) return;
+    // Only prompts are expanded. Commands handled above, such as /rename, take any text.
+    if (asideReferences(args).length > 0) throw new SendRefusedError('Side questions can\'t be shared in a slash command. Use a normal message.');
 
     // Generic slash-command — surface the user's typed command via
     // the pending slot so the user sees something in the thread

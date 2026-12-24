@@ -172,3 +172,47 @@ test('hides /btw where tools cannot be switched off, but keeps earlier answers r
   await expect(page.getByRole('alert')).toContainText('Side questions are not available on this platform.');
   expect(posts).toEqual([]);
 });
+
+for (const width of [1440, 390]) {
+  test(`shares a side question only when it is referenced at ${width}px`, async ({ mockedPage: page }, testInfo) => {
+    await page.setViewportSize({ width, height: 844 });
+    const aside: Aside & { sharedThrough?: number } = { number: 1, askedAt: Date.now() - 1_000, exchanges: [{ id: 1, question: 'why two caches?', answer: 'For remote sessions.', status: 'answered', askedAt: 1, finishedAt: 2 }] };
+    const failed: Aside = { number: 2, askedAt: Date.now() - 900, exchanges: [{ id: 1, question: 'ttl?', error: 'Overloaded.', status: 'failed', askedAt: 1, finishedAt: 2 }] };
+    const posts = await mockAsides(page, [aside, failed]);
+    const sent: string[] = [];
+    await page.route(new RegExp(`/api/session/${MOCK_SESSION.id}/message`), (route) => {
+      const { message, shareAsides } = route.request().postDataJSON() as { message: string; shareAsides?: boolean };
+      sent.push(shareAsides ? message : `literal: ${message}`);
+      return route.fulfill({ status: 204 });
+    });
+    const composer = page.getByRole('textbox', { name: 'Message' });
+    await composer.fill('use @btw-2');
+    await composer.press('Enter');
+    await expect(page.getByRole('alert')).toContainText('btw-2 has no answer to share.');
+    await expect(composer).toHaveValue('use @btw-2');
+    expect(sent).toEqual([]);
+
+    await composer.fill('/btw half a question');
+    await card(page, 1).getByRole('button', { name: 'Use btw-1 in main thread' }).click();
+    await expect(card(page, 1).getByRole('alert')).toContainText('Send or clear the command');
+    await expect(composer).toHaveValue('/btw half a question');
+
+    await composer.fill('do what');
+    await card(page, 1).getByRole('button', { name: 'Use btw-1 in main thread' }).click();
+    await expect(composer).toHaveValue('do what @btw-1 ');
+    await expect(composer).toBeFocused();
+    await expect(page.getByText('Shares btw-1 with the main agent')).toBeVisible();
+    await page.locator('[data-perf="composer"]').screenshot({ path: testInfo.outputPath('sharing.png') });
+    await composer.press('Enter');
+    await expect.poll(() => sent).toEqual(['do what @btw-1']);
+    expect(posts.filter((path) => path.startsWith('message'))).toHaveLength(1);
+    aside.sharedThrough = 1;
+    await card(page, 1).getByRole('button', { name: 'Reply to btw-1' }).click();
+    await page.getByRole('textbox', { name: 'Reply to btw-1' }).fill('and mobile?');
+    await page.getByRole('textbox', { name: 'Reply to btw-1' }).press('Enter');
+    await expect(card(page, 1)).toContainText('Partly shared with the main agent');
+    if (width === 390) await card(page, 1).getByRole('button', { name: 'Show 2 earlier messages' }).click();
+    await expect(card(page, 1)).toContainText('Shared up to here');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+}

@@ -1,3 +1,5 @@
+import { asideReferences } from '../../lib/asideShares';
+import { SendRefusedError } from '../../lib/sendRefused';
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Composer, type AttachedImage } from '../../components/assistant/Composer';
@@ -132,7 +134,7 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
       let confirm: string | undefined;
       for (;;) {
         const result = await sendWithSwitch({ sessionId, platform, switchTo: next.platform, confirm, message: text,
-          images, queue, model: next.model, reasoning: next.reasoning || undefined });
+          images, queue, model: next.model, reasoning: next.reasoning || undefined, shareAsides: asideReferences(text).length > 0 || undefined });
         if (result.kind === 'queued') {
           queueSessionModel(sessionId, next.platform, next.model);
           dropRetry(sessionId);
@@ -158,7 +160,7 @@ export function SessionModelComposer({ sessionId, platform, directory, owner, co
       if (switched || !mounted.current) keepRetry(sessionId, { platform: switched || platform, error: message,
         attachments: attachments.current, ...(apart ? { apart: { text: plain } } : {}) }, mounted.current);
       if (switched) adopt(next, switched);
-      if (message) setError(message);
+      if (message && !(reason instanceof SendRefusedError)) setError(message); // the composer shows a refusal
       throw reason;
     } finally {
       setSending(false);

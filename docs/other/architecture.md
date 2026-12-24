@@ -1768,6 +1768,12 @@ they start and removed after success, failure, stop or the next start. The owner
 bounds waiting and running questions per conversation and per machine, and the
 size of the list it returns.
 
+`@btw-N` in a message the user typed is the one way into the main thread.
+`prepareSendNow` asks the owner for the quoted block just before delivery, adds
+it to the message, and records what was shared once delivery succeeds. Queued
+rows keep the token and wait while the answer is pending. Text from other senders
+is never expanded. The browser folds the block back into a chip.
+
 ```mermaid
 flowchart LR
     Card[Card and composer] -->|/asides| Hub[internal/asides on the hub]
@@ -1777,6 +1783,7 @@ flowchart LR
     Owner --> Helper[Tool-free helper]
     Owner -->|ocman.asides.changed, same machine only| Card
     Card -->|poll while answering, also remote| Hub
+    Send[prepareSendNow] -->|quote @btw-N, then mark shared| Hub
 ```
 
 - Platform-specific packages live under `internal/platforms/claude`,

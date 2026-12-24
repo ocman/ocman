@@ -62,6 +62,13 @@ func (s *Server) sendQueuedSwitch(ctx context.Context, row state.QueuedMessage, 
 		}
 		return plan, switchPreparationError(err)
 	}
+	// Quote before the switch: it creates a session and stops work, which a
+	// side question that isn't answered yet must not cause.
+	message, shared, err := s.expandAsides(ctx, row.Platform, root, send)
+	if err != nil {
+		return plan, switchPreparationError(err)
+	}
+	send.Message, send.ExpandAsides = message, false
 	r, err := http.NewRequestWithContext(ctx, http.MethodPost, "/api/session/"+root+"/message", nil)
 	if err != nil {
 		return plan, err
@@ -82,6 +89,7 @@ func (s *Server) sendQueuedSwitch(ctx context.Context, row state.QueuedMessage, 
 			if err := prepared(sessionhandoff.WithSegment(delivery, next)); err != nil {
 				return err
 			}
+			shared(context.WithoutCancel(delivery))
 			s.resurfaceAfterUserMessage(next.Platform, next.Binding)
 			return nil
 		}
@@ -104,5 +112,5 @@ func switchPreparationError(err error) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return queuesvc.ErrDeferred
 	}
-	return err
+	return deferWaitingAside(err)
 }

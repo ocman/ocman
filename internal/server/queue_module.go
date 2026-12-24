@@ -27,6 +27,7 @@ func (s *Server) queueModule() *queuemod.Module {
 				return s.sendNow(platformsettings.DrainContext(ctx), id, req)
 			},
 			PrepareSend: s.prepareQueuedSend,
+			HoldHere:    referencesAsides,
 			FlushScope:  s.idleQueueScope,
 			Broadcast:   s.broadcastGlobalEvent, SessionChanged: s.broadcastSessionChanged,
 		}

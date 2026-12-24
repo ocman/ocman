@@ -47,6 +47,11 @@ type SendMessageRequest struct {
 	// PreserveSelections retains the runtime's current model, agent and variant,
 	// bypassing project defaults and provider fallthrough. Overrides must be empty.
 	PreserveSelections bool `json:",omitempty"`
+	// ExpandAsides quotes the side questions a user references as @btw-N.
+	// Only messages written by the user set it: text from other agents,
+	// webhooks or pull requests must not pull in an aside. The shared send
+	// path expands the message and clears it.
+	ExpandAsides bool `json:",omitempty"`
 }
 
 // NativeQueue is implemented by adapters whose platform can hold

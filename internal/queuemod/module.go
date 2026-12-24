@@ -28,11 +28,14 @@ type Store interface {
 }
 
 type Deps struct {
-	Store          Store
-	Sessions       func() Sessions
-	Adapter        func(context.Context, string, string) (platforms.Platform, bool)
-	SendNow        func(context.Context, string, platforms.SendMessageRequest) error
-	PrepareSend    func(context.Context, string, platforms.SendMessageRequest) (func(context.Context) error, error)
+	Store       Store
+	Sessions    func() Sessions
+	Adapter     func(context.Context, string, string) (platforms.Platform, bool)
+	SendNow     func(context.Context, string, platforms.SendMessageRequest) error
+	PrepareSend func(context.Context, string, platforms.SendMessageRequest) (func(context.Context) error, error)
+	// HoldHere reports a message only ocman can complete when it is sent, so a
+	// platform's own queue must not take it early.
+	HoldHere       func(platforms.SendMessageRequest) bool
 	Broadcast      func(string, []byte)
 	SessionChanged func(platformID, sessionID string)
 	// FlushScope picks the platform scope whose held messages an idle edge

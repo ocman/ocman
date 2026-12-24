@@ -6,6 +6,7 @@ import "github.com/ocman/ocman/internal/db"
 type QueuedMessage struct {
 	SwitchTo  string `json:"switchTo,omitempty"`
 	Blocked   bool   `json:"blocked,omitempty"`
+	Error     string `json:"error,omitempty"`
 	ID        string `json:"id"`
 	Text      string `json:"text"`
 	HasImages bool   `json:"hasImages"`

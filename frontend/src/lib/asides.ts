@@ -18,6 +18,8 @@ export interface Aside {
   number: number;
   askedAt: number;
   dismissed?: boolean;
+  /** The last exchange the main agent was given. */
+  sharedThrough?: number;
   exchanges: AsideExchange[];
 }
 
@@ -68,6 +70,10 @@ export interface AsidesContextValue {
   /** Scopes unsent replies, which outlive their card. */
   scope: string;
   operate: (number: number, operation: AsideOperation, question?: string) => Promise<unknown>;
+  /** Reads the side questions again; undefined when that fails. */
+  refresh?: () => Promise<ReadonlyMap<number, Aside> | undefined>;
+  /** Puts a reference in the main composer. Returns why it could not. */
+  onUse?: (number: number) => string;
 }
 
 export const AsidesContext = createContext<AsidesContextValue | null>(null);

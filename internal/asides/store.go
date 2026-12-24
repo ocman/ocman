@@ -21,6 +21,9 @@ var Schema = state.ModuleSchema{Module: "asides", Tables: []string{"aside", "asi
  CREATE INDEX aside_exchange_answering ON aside_exchange(status) WHERE status='answering';
  CREATE TABLE aside_helper (id TEXT PRIMARY KEY NOT NULL, platform TEXT NOT NULL) WITHOUT ROWID`)
 	return err
+}, func(tx *sql.Tx) error {
+	_, err := tx.Exec(`ALTER TABLE aside ADD COLUMN shared_through INTEGER NOT NULL DEFAULT 0`)
+	return err
 }}}
 
 const (
@@ -41,16 +44,16 @@ type key struct {
 }
 
 // list returns the limit most recently used asides plus include, in the order they
-// were asked. A reply makes an old aside recent
-// again, so its card stays while it runs and after. Past maxListBytes it drops
-// the least recent text first, but never an exchange that is still running.
+// were asked. A reply makes an old aside recent again, so its card stays while it
+// runs and after. Past maxListBytes it drops the least recent text first, but
+// never an exchange that is still running.
 // Exchange IDs count from 1, so a first ID above 1 tells how many are missing.
 func (s store) list(ctx context.Context, root string, limit, include int) ([]Aside, error) {
 	rows, err := s.db.ReadOnlySQL().QueryContext(ctx, `WITH recent AS (
  SELECT number,row_number() OVER (ORDER BY number=?2,max(status='answering') DESC,max(asked_at) DESC,number DESC) AS place
  FROM aside_exchange WHERE root=?1 GROUP BY number)
- SELECT number,aside_asked_at,dismissed,id,question,answer,status,error,asked_at,finished_at FROM (
- SELECT a.number,a.asked_at AS aside_asked_at,a.dismissed,e.id,e.question,e.answer,e.status,e.error,e.asked_at,e.finished_at,
+ SELECT number,aside_asked_at,dismissed,shared_through,id,question,answer,status,error,asked_at,finished_at FROM (
+ SELECT a.number,a.asked_at AS aside_asked_at,a.dismissed,a.shared_through,e.id,e.question,e.answer,e.status,e.error,e.asked_at,e.finished_at,
  sum(200+length(CAST(e.question AS BLOB))+length(CAST(e.answer AS BLOB)))
   OVER (ORDER BY e.status='answering' DESC,a.number=?2 DESC,r.place,e.id DESC) AS used
  FROM recent r JOIN aside a ON a.root=?1 AND a.number=r.number JOIN aside_exchange e ON e.root=a.root AND e.number=a.number
@@ -64,7 +67,7 @@ func (s store) list(ctx context.Context, root string, limit, include int) ([]Asi
 	for rows.Next() {
 		var a Aside
 		var e Exchange
-		if err := rows.Scan(&a.Number, &a.AskedAt, &a.Dismissed, &e.ID, &e.Question, &e.Answer, &e.Status, &e.Error, &e.AskedAt, &e.FinishedAt); err != nil {
+		if err := rows.Scan(&a.Number, &a.AskedAt, &a.Dismissed, &a.SharedThrough, &e.ID, &e.Question, &e.Answer, &e.Status, &e.Error, &e.AskedAt, &e.FinishedAt); err != nil {
 			return nil, err
 		}
 		if n := len(out); n == 0 || out[n-1].Number != a.Number {
@@ -165,6 +168,18 @@ func (s store) dismiss(ctx context.Context, root string, number int, dismissed b
 		return err
 	}
 	return errUnknown
+}
+
+// share records what the main agent was given. It never moves backwards.
+func (s store) share(ctx context.Context, root string, shares []Share) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		for _, share := range shares {
+			if _, err := tx.ExecContext(ctx, `UPDATE aside SET shared_through=max(shared_through,?) WHERE root=? AND number=?`, share.Through, root, share.Number); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // interrupt fails every run a previous process left unfinished.

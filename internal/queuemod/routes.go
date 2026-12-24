@@ -15,6 +15,7 @@ import (
 type MessageView struct {
 	SwitchTo  string `json:"switchTo,omitempty"`
 	Blocked   bool   `json:"blocked,omitempty"`
+	Error     string `json:"error,omitempty"` // why the last attempt to send it failed
 	ID        string `json:"id"`
 	Text      string `json:"text"`
 	HasImages bool   `json:"hasImages"`
@@ -157,6 +158,7 @@ func toQueuedMessageView(m state.QueuedMessage) queuedMessageView {
 		HasImages: m.ImagesJSON != "",
 		SwitchTo:  m.SwitchTo,
 		Blocked:   m.Blocked,
+		Error:     m.LastError,
 		Model:     m.Model,
 		Agent:     m.Agent,
 		Reasoning: m.Reasoning,

@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import './AsideCard.css';
 import { asideName, keepReplyDraft, replyDraft, useAsidesContext, type Aside, type AsideExchange, type AsideOperation, type AsidesContextValue } from '../../lib/asides';
+import { answeredThrough } from '../../lib/asideShares';
 import { formatCount, formatExactDate } from '../../lib/format';
 import { useIsPhone } from '../../lib/useIsPhone';
 import { Button, TextareaField } from '../Control';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../DropdownMenu';
 import { InlineAlert } from '../InlineAlert';
 import { MarkdownContent } from './MarkdownText';
 
@@ -23,6 +25,7 @@ function Card({ context, aside }: { context: AsidesContextValue; aside: Aside })
   const [error, setError] = useState('');
   const root = useRef<HTMLElement>(null);
   const bodyId = useId();
+  const phone = useIsPhone();
   // The control that was used can disappear with its state; keep focus on the card.
   const refocus = useRef(false);
   useEffect(() => {
@@ -56,11 +59,13 @@ function Card({ context, aside }: { context: AsidesContextValue; aside: Aside })
 
   const latest = aside.exchanges.at(-1);
   const replies = aside.exchanges.length - 1;
+  const answered = answeredThrough(aside);
+  const dismiss = () => { void run('dismiss'); };
   return <section ref={root} tabIndex={-1} className="oc-aside" data-aside={aside.number} aria-label={`${name}, side question`}>
     <header className="oc-aside-header">
       <span className="oc-aside-tag">{name}</span>
       <span className="oc-aside-kind">Side question</span>
-      <span className="oc-aside-isolation"><i className="bi bi-eye-slash" aria-hidden="true" /> Not seen by the main agent</span>
+      <Visibility shared={aside.sharedThrough ?? 0} answered={answered} />
       <span className="oc-aside-end">
         {collapsed && replies > 0 && <span>{formatCount(replies, 'reply', 'replies')}</span>}
         <AsideStatus exchange={latest} />
@@ -72,7 +77,7 @@ function Card({ context, aside }: { context: AsidesContextValue; aside: Aside })
     </header>
     <div id={bodyId} className="oc-aside-body">
       {collapsed ? <Question text={aside.exchanges[0]?.question ?? ''} /> : <>
-        <Thread exchanges={aside.exchanges} />
+        <Thread exchanges={aside.exchanges} sharedThrough={aside.sharedThrough} />
         {problem}
         {replying && latest?.status === 'answered' && <ReplyForm name={name} draftKey={draftKey} busy={busy}
           onClose={() => { setReplying(false); refocus.current = true; }}
@@ -87,11 +92,24 @@ function Card({ context, aside }: { context: AsidesContextValue; aside: Aside })
           {latest?.status === 'failed' && context.canAsk && <Button type="button" size="small" className="oc-aside-primary" disabled={busy} aria-label={`Retry ${name}`} onClick={() => { void run('retry'); }}>
             <i className="bi bi-arrow-clockwise" aria-hidden="true" /> Retry
           </Button>}
-          {latest?.status !== 'answering' && <Button type="button" size="small" className="oc-aside-end" disabled={busy} aria-label={`Dismiss ${name}`} onClick={() => { void run('dismiss'); }}>Dismiss</Button>}
+          {latest?.status !== 'answering' && <>
+            {answered > 0 && context.onUse && <Button type="button" size="small" className="oc-aside-use" aria-label={`Use ${name} in main thread`} onClick={() => setError(context.onUse?.(aside.number) ?? '')}>
+              <i className="bi bi-at" aria-hidden="true" /> {phone ? 'Use in main' : 'Use in main thread'}
+            </Button>}
+            {phone ? <DropdownMenu>
+              <DropdownMenuTrigger asChild><Button type="button" size="small" className="oc-aside-end" disabled={busy} aria-label={`More actions for ${name}`}><i className="bi bi-three-dots" aria-hidden="true" /> More</Button></DropdownMenuTrigger>
+              <DropdownMenuContent><DropdownMenuItem onSelect={dismiss}>Dismiss</DropdownMenuItem></DropdownMenuContent>
+            </DropdownMenu> : <Button type="button" size="small" className="oc-aside-end" disabled={busy} aria-label={`Dismiss ${name}`} onClick={dismiss}>Dismiss</Button>}
+          </>}
         </div>
       </>}
     </div>
   </section>;
+}
+
+function Visibility({ shared, answered }: { shared: number; answered: number }) {
+  if (!shared) return <span className="oc-aside-isolation"><i className="bi bi-eye-slash" aria-hidden="true" /> Not seen by the main agent</span>;
+  return <span className="oc-aside-isolation oc-aside-is-shared"><i className="bi bi-check2" aria-hidden="true" /> {shared < answered ? 'Partly shared with the main agent' : 'Shared with the main agent'}</span>;
 }
 
 function AsideStatus({ exchange }: { exchange: AsideExchange | undefined }) {
@@ -109,7 +127,7 @@ function Question({ text }: { text: string }) {
   return <div className="oc-aside-row"><span className="oc-aside-who">You</span><div className="oc-aside-question">{text}</div></div>;
 }
 
-function Thread({ exchanges }: { exchanges: AsideExchange[] }) {
+function Thread({ exchanges, sharedThrough }: { exchanges: AsideExchange[]; sharedThrough?: number }) {
   const [showAll, setShowAll] = useState(false);
   const recent = useIsPhone() ? 1 : 2;
   const hidden = showAll ? 0 : Math.max(0, exchanges.length - recent);
@@ -123,6 +141,7 @@ function Thread({ exchanges }: { exchanges: AsideExchange[] }) {
       {exchange.answer && <div className="oc-aside-row"><span className="oc-aside-who">btw</span>
         <div className="oc-aside-answer oc-md"><MarkdownContent text={exchange.answer} factoryCards={false} /></div></div>}
       {exchange.status === 'failed' && <p className="oc-aside-error">{exchange.error || 'This side question was not answered.'}</p>}
+      {exchange.id === sharedThrough && exchange.id !== exchanges.at(-1)?.id && <p className="oc-aside-marker">Shared up to here</p>}
     </div>)}
   </>;
 }

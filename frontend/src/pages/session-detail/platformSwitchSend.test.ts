@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BackendUnavailableError } from '../../lib/api';
+import { SendRefusedError } from '../../lib/sendRefused';
 import { sendWithSwitch, SwitchSendError } from './platformSwitchSend';
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -27,4 +28,12 @@ it('reports an unreachable server without the composer\'s automatic retry', asyn
   const failure = await sendWithSwitch(request).catch((reason: unknown) => reason);
   expect(failure).toBeInstanceOf(SwitchSendError);
   expect(failure).not.toBeInstanceOf(BackendUnavailableError);
+});
+
+it('tells a refusal, which changed nothing, from a failed delivery after the switch', async () => {
+  const refused = (headers: Record<string, string>) => new Response('btw-1 has no answer', { status: 409, headers: { 'X-Ocman-Refused': '1', ...headers } });
+  fetchMock.mockResolvedValueOnce(refused({})).mockResolvedValueOnce(refused({ 'X-Ocman-Switched': 'second' }));
+  await expect(sendWithSwitch({ ...request, shareAsides: true })).rejects.toBeInstanceOf(SendRefusedError);
+  expect(JSON.parse(String(fetchMock.mock.lastCall?.[1]?.body))).toMatchObject({ shareAsides: true });
+  await expect(sendWithSwitch(request)).rejects.toMatchObject({ name: 'SwitchSendError', switched: 'second' });
 });

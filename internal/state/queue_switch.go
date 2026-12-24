@@ -7,12 +7,20 @@ import (
 )
 
 func migrateQueueSwitch(tx *sql.Tx) error {
+	return addQueueColumn(tx, "switch_to", "TEXT NOT NULL DEFAULT ''")
+}
+
+func migrateQueueExpandAsides(tx *sql.Tx) error {
+	return addQueueColumn(tx, "expand_asides", "INTEGER NOT NULL DEFAULT 0")
+}
+
+func addQueueColumn(tx *sql.Tx, column, definition string) error {
 	// Partial legacy databases may omit the queue entirely.
 	var exists bool
 	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name='queued_message')`).Scan(&exists); err != nil || !exists {
 		return err
 	}
-	return addColumnIfMissing(tx, "queued_message", "switch_to", "TEXT NOT NULL DEFAULT ''")
+	return addColumnIfMissing(tx, "queued_message", column, definition)
 }
 
 // Reuse only an exact staged copy. If the user removed the uncertain row,

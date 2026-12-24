@@ -22,6 +22,11 @@ describe('QueuedMessages', () => {
     expect(textBtn.getAttribute('aria-expanded')).toBe('false');
   });
 
+  it('says why a message was not sent', () => {
+    render(<QueuedMessages messages={[{ id: 'a', text: 'use @btw-1', hasImages: false, error: 'btw-1 has no answer to share.' }]} />);
+    expect(screen.getByText('Not sent: btw-1 has no answer to share.')).toBeTruthy();
+  });
+
   it('forwards remove and move intents with the right id and direction', () => {
     const onRemove = vi.fn();
     const onMove = vi.fn();

@@ -116,3 +116,38 @@ it('stays readable where the platform cannot answer', () => {
   expect(screen.getByText('answer 1')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Reply to btw-1' })).toBeNull();
 });
+
+it('shows what the main agent was given, and where that stops', () => {
+  const { update } = show([exchange(1), exchange(2)], { sharedThrough: 2 });
+  const card = screen.getByRole('region');
+  expect(card).toHaveTextContent('Shared with the main agent');
+  expect(card).not.toHaveTextContent(/Not seen|Shared up to here/);
+  update({ sharedThrough: 1 });
+  expect(card).toHaveTextContent('Partly shared with the main agent');
+  expect(screen.getByText('Shared up to here')).toBeVisible();
+});
+
+it('offers an answered aside to the main thread', () => {
+  const onUse = vi.fn(() => '');
+  const { unmount } = show([exchange(1)], {}, { onUse, canAsk: false });
+  fireEvent.click(screen.getByRole('button', { name: 'Use btw-1 in main thread' }));
+  expect(onUse).toHaveBeenCalledWith(1);
+  expect(screen.queryByRole('alert')).toBeNull();
+  onUse.mockReturnValue('Send or clear the command in the message box first.');
+  fireEvent.click(screen.getByRole('button', { name: 'Use btw-1 in main thread' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('Send or clear the command');
+  unmount();
+  show([exchange(1, { status: 'failed', answer: undefined })], {}, { onUse });
+  expect(screen.queryByRole('button', { name: /Use btw-1/ })).toBeNull();
+});
+
+it('keeps secondary actions under More on a phone', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  show([exchange(1)], {}, { onUse: vi.fn() });
+  expect(screen.getByRole('button', { name: 'Use btw-1 in main thread' })).toHaveTextContent('Use in main');
+  expect(screen.queryByRole('button', { name: 'Dismiss btw-1' })).toBeNull();
+  fireEvent.keyDown(screen.getByRole('button', { name: 'More actions for btw-1' }), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Dismiss' }));
+  await waitFor(() => expect(operate).toHaveBeenCalledWith(1, 'dismiss', undefined));
+  vi.unstubAllGlobals();
+});

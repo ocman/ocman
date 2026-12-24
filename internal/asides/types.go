@@ -32,10 +32,12 @@ type Exchange struct {
 
 // Aside is a side conversation, numbered within its conversation.
 type Aside struct {
-	Number    int        `json:"number"`
-	AskedAt   int64      `json:"askedAt"`
-	Dismissed bool       `json:"dismissed,omitempty"`
-	Exchanges []Exchange `json:"exchanges"`
+	Number    int   `json:"number"`
+	AskedAt   int64 `json:"askedAt"`
+	Dismissed bool  `json:"dismissed,omitempty"`
+	// SharedThrough is the last exchange the main agent was given, 0 for none.
+	SharedThrough int        `json:"sharedThrough,omitempty"`
+	Exchanges     []Exchange `json:"exchanges"`
 }
 
 // Reference is how a user names the aside, without the leading @.
@@ -65,6 +67,9 @@ const (
 	Stop    Operation = "stop"
 	Dismiss Operation = "dismiss"
 	Restore Operation = "restore"
+	// Quote and Shared serve main-thread sends, never a browser.
+	Quote  Operation = "quote"
+	Shared Operation = "shared"
 )
 
 // asks reports the operations that start a helper and need a Snapshot.
@@ -79,6 +84,8 @@ type Request struct {
 	Number    int       `json:"number,omitempty"`
 	Question  string    `json:"question,omitempty"`
 	Snapshot  Snapshot  `json:"snapshot,omitzero"`
+	Numbers   []int     `json:"numbers,omitempty"` // Quote
+	Shares    []Share   `json:"shares,omitempty"`  // Shared
 }
 
 // Result lists the conversation's asides after the operation.
@@ -87,6 +94,8 @@ type Result struct {
 	Number int     `json:"number,omitempty"` // the aside the operation touched
 	// Refused explains a request that changed nothing, in the user's terms.
 	Refused *Refusal `json:"refused,omitempty"`
+	Quote   string   `json:"quote,omitempty"`
+	Shares  []Share  `json:"shares,omitempty"`
 }
 
 // Refusal is an expected error with its HTTP status. It crosses the remote
@@ -94,6 +103,7 @@ type Result struct {
 type Refusal struct {
 	Status  int    `json:"status"`
 	Message string `json:"message"`
+	Waiting bool   `json:"waiting,omitempty"` // an answer under way will clear it
 }
 
 func (r *Refusal) Error() string { return r.Message }

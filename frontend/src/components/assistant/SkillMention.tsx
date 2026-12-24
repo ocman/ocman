@@ -5,6 +5,8 @@ import { PreviewSessionContext } from '../../lib/previews';
 import { Button } from '../Control';
 import { MarkdownPreviewLink } from '../MarkdownPreviewLink';
 import { lazyComponent } from '../lazyComponent';
+import { splitAsideReferences } from '../../lib/asideShares';
+import { AsideReference } from './AsideReference';
 import { SessionReferenceText } from './SessionReference';
 
 const SkillExplorer = lazyComponent(() => import('./SkillExplorer').then(m => m.SkillExplorer), 'Loading skill files…');
@@ -41,9 +43,15 @@ function linkedText(text: string, sessionLinks: boolean): ReactNode {
   const parts: ReactNode[] = [];
   let end = 0;
   for (const { href, index } of conversationURLs(text)) {
-    parts.push(<SessionReferenceText key={`text-${end}`} text={text.slice(end, index)} enabled={sessionLinks} />,
+    parts.push(<PlainText key={`text-${end}`} text={text.slice(end, index)} sessionLinks={sessionLinks} />,
       <MarkdownPreviewLink key={index} href={href} target="_blank" rel="noopener noreferrer">{href}</MarkdownPreviewLink>);
     end = index + href.length;
   }
-  return [...parts, <SessionReferenceText key={`text-${end}`} text={text.slice(end)} enabled={sessionLinks} />];
+  return [...parts, <PlainText key={`text-${end}`} text={text.slice(end)} sessionLinks={sessionLinks} />];
+}
+
+function PlainText({ text, sessionLinks }: { text: string; sessionLinks: boolean }) {
+  return splitAsideReferences(text).map((part, index) => typeof part === 'number'
+    ? <AsideReference key={index} number={part} />
+    : <SessionReferenceText key={index} text={part} enabled={sessionLinks} />);
 }

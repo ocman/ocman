@@ -624,15 +624,15 @@ func TestNotify_FiresForEveryQueueMutation(t *testing.T) {
 		}
 	})
 
-	t.Run("failed send does not fire (message stays queued)", func(t *testing.T) {
+	t.Run("failed send fires once (message stays queued with its reason)", func(t *testing.T) {
 		rec := &notifyRec{}
 		store := &memStore{}
 		_ = store.EnqueueMessage(t.Context(), state.QueuedMessage{ID: "x", Platform: "opencode", SessionID: "s1", Text: "hi"})
-		// Sender fails once → drainHead leaves the head, no delete, no notify.
+		// Sender fails once → drainHead leaves the head and records why.
 		svc := New(store, &recSender{failOnce: true}, statusStub{running: false, ok: true}, rec.fn())
 		svc.Flush(context.Background(), "opencode", "s1")
-		if rec.count() != 0 {
-			t.Fatalf("failed-send notify count = %d, want 0 (no state change)", rec.count())
+		if rec.count() != 1 {
+			t.Fatalf("failed-send notify count = %d, want 1", rec.count())
 		}
 	})
 }

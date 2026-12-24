@@ -496,7 +496,7 @@ describe('new-conversation submission lifecycle', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('upstream failed');
     fireEvent.click(screen.getByRole('button', { name: 'Retry message' }));
     await waitFor(() => expect(api.sendMessage).toHaveBeenCalledWith('child', '',
-      [expect.objectContaining({ mime: 'image/png' })], 'p/m', 'build', undefined, 'opencode', undefined));
+      [expect.objectContaining({ mime: 'image/png' })], 'p/m', 'build', undefined, 'opencode', undefined, undefined));
     await waitFor(() => expect(listFailedSends('child')).toEqual([]));
   });
 
