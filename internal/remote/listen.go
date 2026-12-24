@@ -10,8 +10,13 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
+	"github.com/ocman/ocman/internal/httpx"
 	pb "github.com/ocman/ocman/internal/remote/proto"
 )
+
+// maxServerRecvBytes lifts gRPC's 4 MiB default so a message the hub accepts
+// also reaches the remote. The slack covers the RPC envelope and JSON escapes.
+const maxServerRecvBytes = httpx.MaxSendMessageBody + 4<<20
 
 // ListenConfig configures the remote-side gRPC server.
 type ListenConfig struct {
@@ -81,6 +86,7 @@ func NewListener(cfg ListenConfig, srv *Server) (*Listener, error) {
 		grpc.ChainUnaryInterceptor(lu, unary, ru),
 		grpc.ChainStreamInterceptor(ls, stream, rs),
 		grpc.WaitForHandlers(true),
+		grpc.MaxRecvMsgSize(maxServerRecvBytes),
 	}
 
 	useTLS := hasCert

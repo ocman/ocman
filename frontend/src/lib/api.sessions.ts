@@ -1,5 +1,5 @@
 import { apiFetch, BackendUnavailableError, fetchJSON, postJSON, queryString, raiseForUnauthorized, readJSON } from './api.requests';
-import { REFUSED_HEADER, SendRefusedError } from './sendRefused';
+import { MessageTooLargeError, REFUSED_HEADER, SendRefusedError } from './sendRefused';
 import type { AgentInfo, NewSessionTarget, PrepareSessionResponse, StartSessionRequest, StartSessionResponse,
   ResolveTargetsResponse, Session, NotifyEntry, SessionDetail, SessionChanges, SessionInfo, TaskSessionData,
   SessionModelsResponse, PermissionRule, SlashCommand, ShareLink, GlobalShareLink,
@@ -92,6 +92,7 @@ export const sessionApi = {
       body: JSON.stringify({ message, images, model, agent, reasoning, queue, shareAsides }),
     });
     if (resp.status === 204) return;
+    if (resp.status === 413) throw new MessageTooLargeError();
     // Before the status: a refusal is final, so it must not be retried as an outage.
     if (resp.headers.has(REFUSED_HEADER)) throw new SendRefusedError((await resp.text()).trim() || `HTTP ${resp.status}`);
     if (resp.ok || [500, 502, 503, 504].includes(resp.status)) throw new BackendUnavailableError();

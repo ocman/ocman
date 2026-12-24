@@ -1,5 +1,5 @@
 import { apiFetch, raiseForUnauthorized } from '../../lib/api.requests';
-import { REFUSED_HEADER, SendRefusedError } from '../../lib/sendRefused';
+import { MessageTooLargeError, REFUSED_HEADER, SendRefusedError } from '../../lib/sendRefused';
 import type { AttachedImage } from '../../components/assistant/Composer';
 
 // The wire contract for a send that switches platforms. Keep every field name
@@ -84,6 +84,7 @@ export async function sendWithSwitch(request: SwitchSendRequest): Promise<Switch
     if (confirmation) return { kind: 'confirm', confirmation };
   }
   const switched = resp.headers.get(SWITCHED_HEADER) ?? undefined;
+  if (!switched && resp.status === 413) throw new MessageTooLargeError();
   if (!switched && resp.headers.has(REFUSED_HEADER)) throw new SendRefusedError(body || `HTTP ${resp.status}`);
   throw new SwitchSendError(body || `HTTP ${resp.status}`, switched);
 }

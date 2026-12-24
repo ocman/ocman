@@ -225,11 +225,11 @@ const UserMessage: FC = () => {
             )}
           </span>
           <span className="oc-msg-failed-actions">
-            <button
+            {!failedSendsCtx.byId[id]?.final && <button
               type="button"
               className="oc-msg-failed-btn oc-msg-failed-retry"
               onClick={() => failedSendsCtx.retry(id)}
-            >Retry</button>
+            >Retry</button>}
             <button
               type="button"
               className="oc-msg-failed-btn oc-msg-failed-dismiss"

@@ -296,7 +296,16 @@ func (p *remotePlatform) PermissionRules(ctx context.Context, sessionID string) 
 // --- mutations ---
 
 func (p *remotePlatform) SendMessage(ctx context.Context, req platforms.SendMessageRequest) error {
-	return p.mutate(ctx, "SendMessage", req)
+	return sendMessageError(p.mutate(ctx, "SendMessage", req))
+}
+
+// sendMessageError recognizes a remote whose gRPC limit is below the hub's
+// message limit, as in releases before maxServerRecvBytes.
+func sendMessageError(err error) error {
+	if status.Code(err) == codes.ResourceExhausted {
+		return platforms.ErrMessageTooLarge // shown to the user as is
+	}
+	return err
 }
 
 func (p *remotePlatform) ExecuteCommand(ctx context.Context, req platforms.ExecuteCommandRequest) error {

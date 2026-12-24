@@ -15,7 +15,7 @@ import { openVSCode } from '../../lib/shortcuts';
 import type { UsePendingSendResult } from './usePendingSend';
 import { remoteLog } from '../../lib/remoteLog';
 import { asideReferences } from '../../lib/asideShares';
-import { SendRefusedError } from '../../lib/sendRefused';
+import { MessageTooLargeError, SendRefusedError } from '../../lib/sendRefused';
 import { runSlashCommand, type CommandContext } from './slashCommands';
 
 // Narrowed session shape — only the fields needed by these handlers.
@@ -254,6 +254,7 @@ export function useSessionActions({
         agent,
         reasoning,
         shareAsides,
+        final: e instanceof MessageTooLargeError || undefined,
         error: msg || 'Unknown error',
         failedAt: Date.now(),
       };

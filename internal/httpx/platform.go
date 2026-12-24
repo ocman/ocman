@@ -27,6 +27,10 @@ func WritePlatformError(w http.ResponseWriter, msg string, err error) {
 		http.Error(w, "session not found", http.StatusNotFound)
 		return
 	}
+	if errors.Is(err, platforms.ErrMessageTooLarge) {
+		http.Error(w, platforms.ErrMessageTooLarge.Error(), http.StatusRequestEntityTooLarge)
+		return
+	}
 	if errors.Is(err, platforms.ErrHistorySyncing) {
 		w.Header().Set(ConversationErrorHeader, HistorySyncingCode)
 		http.Error(w, platforms.ErrHistorySyncing.Error(), http.StatusServiceUnavailable)

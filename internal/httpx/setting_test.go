@@ -69,7 +69,7 @@ func TestSettingRoute(t *testing.T) {
 
 	route.Reread, route.MaxBody = true, 4
 	mount(route)
-	if code, body := serve("POST", `{"n":5}`); code != 400 || body != "invalid JSON" {
+	if code, body := serve("POST", `{"n":5}`); code != 413 || body != "request body too large" {
 		t.Fatalf("max body: %d %q", code, body)
 	}
 	if code, body := serve("POST", `5`); code != 400 || body != "invalid JSON" {

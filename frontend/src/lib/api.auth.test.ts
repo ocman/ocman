@@ -59,6 +59,12 @@ describe('api.sendMessage', () => {
     await expect(api.sendMessage('s1', 'use @btw-1')).rejects.toMatchObject({ name: 'SendRefusedError', message: 'btw-1 is on a machine that is not connected.' });
   });
 
+  it('explains a 413 instead of repeating a proxy page or retrying', async () => {
+    stubFetch(() => new Response('<html>nginx</html>', { status: 413 }));
+
+    await expect(api.sendMessage('s1', 'hello')).rejects.toMatchObject({ name: 'MessageTooLargeError', message: expect.stringMatching(/too large to send.*images/) });
+  });
+
   it('classifies a transient server failure as retryable', async () => {
     stubFetch(() => new Response('bad gateway', { status: 502 }));
 

@@ -15,7 +15,7 @@ import type { MutableRefObject } from 'react';
 import type { Session } from '../../lib/api';
 import { useSessionActions, type UseSessionActionsOptions } from './useSessionActions';
 import { BackendUnavailableError } from '../../lib/api';
-import { SendRefusedError } from '../../lib/sendRefused';
+import { MessageTooLargeError, SendRefusedError } from '../../lib/sendRefused';
 
 const sendMessage = vi.fn().mockResolvedValue(undefined);
 
@@ -198,6 +198,16 @@ describe('useSessionActions — handleSend queue behaviour (#58)', () => {
     expect(options.setFailedSends).not.toHaveBeenCalled();
     await act(async () => { result.current.handleRetrySend('old'); });
     expect(options.pending.fail).toHaveBeenCalledWith('btw-1 has no answer');
+  });
+
+  it('marks a retry that is too large as final', async () => {
+    sendMessage.mockRejectedValueOnce(new MessageTooLargeError());
+    const options = makeOptions({ current: false });
+    options.failedSends = [{ id: 'old', text: 'look', error: 'x', failedAt: 1 }];
+    const { result } = renderHook(() => useSessionActions(options));
+    await act(async () => { result.current.handleRetrySend('old'); });
+    const update = vi.mocked(options.setFailedSends).mock.lastCall![0] as (list: typeof options.failedSends) => typeof options.failedSends;
+    expect(update(options.failedSends)).toMatchObject([{ id: 'old', final: true }]);
   });
 
   it('retries a message the way it was first sent', async () => {

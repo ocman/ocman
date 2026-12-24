@@ -249,6 +249,8 @@ func queuedSendReason(err error) string {
 		return refusal.Message
 	case errors.Is(err, queuesvc.ErrEmptyMessage), errors.Is(err, queuesvc.ErrModelPlatform), errors.Is(err, sessionsvc.ErrNoPlatformAvailable):
 		return err.Error()
+	case errors.Is(err, platforms.ErrMessageTooLarge):
+		return platforms.ErrMessageTooLarge.Error()
 	case errors.Is(err, platforms.ErrPlatformUnreachable), errors.Is(err, platforms.ErrRemoteOffline):
 		return "The agent could not be reached."
 	}
@@ -275,6 +277,9 @@ func writeSessionSvcError(w http.ResponseWriter, msg string, err error) {
 	if errors.Is(err, sessionsvc.ErrNoPlatformAvailable) {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
+	}
+	if errors.Is(err, platforms.ErrMessageTooLarge) {
+		w.Header().Set(RefusedHeader, "1")
 	}
 	httpx.WritePlatformError(w, msg, err)
 }

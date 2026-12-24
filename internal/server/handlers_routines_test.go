@@ -155,7 +155,7 @@ func TestRoutineHTTPValidationConflictAndMissing(t *testing.T) {
 	if rec := doRoutineRequest(t, handler, http.MethodPost, "/api/routines", overflow); rec.Code != http.StatusBadRequest {
 		t.Fatalf("overflow: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := doRoutineRequest(t, handler, http.MethodPost, "/api/routines", strings.Repeat(" ", httpx.MaxRequestBody+1)); rec.Code != http.StatusBadRequest {
+	if rec := doRoutineRequest(t, handler, http.MethodPost, "/api/routines", strings.Repeat(" ", httpx.MaxRequestBody+1)); rec.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("oversized body: %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := doRoutineRequest(t, handler, http.MethodPost, "/api/routines", validRoutineBody); rec.Code != http.StatusCreated {

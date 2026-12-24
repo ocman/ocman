@@ -97,6 +97,7 @@ vi.mock(import('../lib/turnStats'), async (importOriginal) => ({
 import { AssistantThread, ImageDisplay } from './AssistantThread';
 import { createConvertMessages } from '../lib/convertMessages';
 import { formatTimelineMarker } from '../lib/conversationTimeline';
+import { FailedSendsContext } from '../lib/failedSendsContext';
 import { useUiStore } from '../lib/uiStore';
 import { TurnSpeechContext } from '../lib/turnSpeech';
 
@@ -645,4 +646,15 @@ describe('AssistantThread platform switch brief', () => {
     expect(screen.queryByRole('region', { name: 'Session switched' })).not.toBeInTheDocument();
     expect(container.textContent).toContain('Ocman conversation history');
   });
+});
+
+it.each([[undefined, 1], [true, 0]])('offers Retry on a failed send only when it can succeed (final %s)', (final, retries) => {
+  threadState.renderUser = true;
+  message.content = [{ type: 'text', text: 'Look at these' }];
+  message.metadata.custom = { failed: { error: 'too large' } };
+  const entry = { id: message.id, text: 'Look at these', error: 'too large', failedAt: 1, final };
+  render(<FailedSendsContext.Provider value={{ byId: { [message.id]: entry }, retry: vi.fn(), dismiss: vi.fn() }}><AssistantThread /></FailedSendsContext.Provider>);
+  expect(screen.getByRole('alert')).toHaveTextContent('Failed to send: too large');
+  expect(screen.queryAllByRole('button', { name: 'Retry' })).toHaveLength(retries);
+  expect(screen.getByRole('button', { name: 'Dismiss failed message' })).toBeVisible();
 });

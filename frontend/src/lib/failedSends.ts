@@ -39,6 +39,8 @@ export interface FailedSend {
   reasoning?: string;
   /** The user was told its @btw-N references are shared; otherwise they are text. */
   shareAsides?: boolean;
+  /** Sending it again can never succeed, so no Retry is offered. */
+  final?: boolean;
   /** Error message surfaced to the user. */
   error: string;
   /** Wall-clock ms; used purely for ordering / display. */

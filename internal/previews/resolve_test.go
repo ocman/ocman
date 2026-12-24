@@ -94,7 +94,7 @@ func TestPreviewResolve_MachineGrantsWithRuleFallback(t *testing.T) {
 func TestPreviewResolve_RejectsOversizedAndRemote(t *testing.T) {
 	s := previewServer(t, newMockOAuth(t), "")
 	b := newBrowser()
-	if rr := b.do(t, s, http.MethodPost, "/api/previews/resolve", `{"text":"`+strings.Repeat("a", maxPreviewResolveBody)+`"}`); rr.Code != http.StatusBadRequest {
+	if rr := b.do(t, s, http.MethodPost, "/api/previews/resolve", `{"text":"`+strings.Repeat("a", maxPreviewResolveBody)+`"}`); rr.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("oversized = %d", rr.Code)
 	}
 	if rr := b.do(t, s, http.MethodPost, "/api/previews/resolve?remoteId=elsewhere", `{"text":"x"}`); rr.Code != http.StatusServiceUnavailable {

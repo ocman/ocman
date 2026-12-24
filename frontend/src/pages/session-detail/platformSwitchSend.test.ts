@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BackendUnavailableError } from '../../lib/api';
-import { SendRefusedError } from '../../lib/sendRefused';
+import { MessageTooLargeError, SendRefusedError } from '../../lib/sendRefused';
 import { sendWithSwitch, SwitchSendError } from './platformSwitchSend';
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -35,5 +35,12 @@ it('tells a refusal, which changed nothing, from a failed delivery after the swi
   fetchMock.mockResolvedValueOnce(refused({})).mockResolvedValueOnce(refused({ 'X-Ocman-Switched': 'second' }));
   await expect(sendWithSwitch({ ...request, shareAsides: true })).rejects.toBeInstanceOf(SendRefusedError);
   expect(JSON.parse(String(fetchMock.mock.lastCall?.[1]?.body))).toMatchObject({ shareAsides: true });
+  await expect(sendWithSwitch(request)).rejects.toMatchObject({ name: 'SwitchSendError', switched: 'second' });
+});
+
+it('says a message is too large, but reports a switch that already happened', async () => {
+  const tooLarge = (headers?: Record<string, string>) => new Response('too large', { status: 413, headers });
+  fetchMock.mockResolvedValueOnce(tooLarge()).mockResolvedValueOnce(tooLarge({ 'X-Ocman-Switched': 'second' }));
+  await expect(sendWithSwitch(request)).rejects.toBeInstanceOf(MessageTooLargeError);
   await expect(sendWithSwitch(request)).rejects.toMatchObject({ name: 'SwitchSendError', switched: 'second' });
 });

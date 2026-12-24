@@ -90,6 +90,10 @@ Read `internal/sessionlifecycle` for prepare/start and first delivery, and
 - Keep one sidebar row keyed by the Ocman ID through draft, setup and native
   binding. Render timestamp, prompt, Setup, then conversation. Setup is expanded
   while running or failed and collapsed when complete, including after reload.
+- A message with its inline images is bounded by `httpx.MaxSendMessageBody`,
+  mirrored by `MAX_MESSAGE_BYTES` in `lib/sendRefused.ts` and allowed through by
+  the remote gRPC limit. Change them together. The composer refuses an oversized
+  message before upload; a 413 is final and never offers Retry.
 - Failed first sends retain the whole payload in shared in-memory `failedSends`.
   The capped localStorage copy is best-effort; quota errors cannot erase live
   recovery. Non-image attachments remain browser Files until creation, then

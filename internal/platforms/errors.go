@@ -76,6 +76,11 @@ var ErrReplyUnrecorded = errors.New("platforms: the agent received the reply; re
 // no error span).
 var ErrSSEIdleTimeout = errors.New("platforms: SSE idle timeout")
 
+// ErrMessageTooLarge is returned when a message and its inline images exceed
+// what the owner accepts. Sending the same message again cannot succeed.
+// Handlers translate this into HTTP 413 Content Too Large.
+var ErrMessageTooLarge = errors.New("message is too large to send; remove or shrink some images and try again")
+
 // ErrUpstreamRejected is returned when a live platform process *did*
 // reach us but refused the request with a 4xx response (e.g.
 // OpenCode rejecting a SendMessage with `ProviderModelNotFoundError`
