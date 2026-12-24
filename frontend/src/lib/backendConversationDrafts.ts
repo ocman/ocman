@@ -1,3 +1,4 @@
+import { SendRefusedError } from './sendRefused';
 import { create } from 'zustand';
 import { APIError, fetchJSON, postJSON } from './api.requests';
 import type { StartSessionResponse } from './api.types';
@@ -221,7 +222,10 @@ export async function acceptBackendDraft(id: string, request: DurableStartReques
 export async function queueBackendDraft(id: string, request: NonNullable<DurableStartRequest['send']>) {
   // An uncertain queue acknowledgement must not enter Composer's automatic retry loop.
   try { await postJSON<void>(`/api/session-drafts/${encodeURIComponent(id)}/messages`, request, { message: true, parseJSON: false }); }
-  catch (error) { throw new Error(error instanceof Error ? error.message : String(error), { cause: error }); }
+  catch (error) {
+    if (error instanceof SendRefusedError) throw error; // definitely not queued
+    throw new Error(error instanceof Error ? error.message : String(error), { cause: error });
+  }
 }
 
 /** Retire only pre-launch metadata. The same identity keeps its next composer text. */

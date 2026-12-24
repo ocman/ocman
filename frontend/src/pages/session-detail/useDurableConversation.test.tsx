@@ -136,11 +136,15 @@ it('does not replay an initial message refused for its size', async () => {
   expect(vi.mocked(postJSON).mock.calls.map((call) => call[1])).toEqual([expect.anything(), small]);
 });
 
-it.each(['draft', 'starting'] as const)('refuses an oversized message before uploading its files (%s)', async (phase) => {
+it.each([
+  ['draft', MAX_MESSAGE_BYTES], ['starting', MAX_MESSAGE_BYTES],
+  // Only the references added after the upload would cross the limit.
+  ['draft', MAX_MESSAGE_BYTES - 1024], ['starting', MAX_MESSAGE_BYTES - 1024],
+] as const)('refuses an oversized message before uploading its files (%s, %d bytes)', async (phase, size) => {
   const fetchMock = vi.spyOn(globalThis, 'fetch');
   useBackendConversationDrafts.setState({ drafts: { [id]: { id, metadata: params, phase, createdAt: 1, steps: {} } } });
   const { result } = renderHook(() => useDurableConversation(params, vi.fn()));
-  const request = { directory: '/repo', send: { message: 'a'.repeat(MAX_MESSAGE_BYTES) } };
+  const request = { directory: '/repo', send: { message: 'a'.repeat(size) } };
   await act(async () => { await expect(result.current.send(request, [new File(['x'], 'x.txt')])).rejects.toBeInstanceOf(MessageTooLargeError); });
   expect(fetchMock).not.toHaveBeenCalled();
   expect(postJSON).not.toHaveBeenCalled();

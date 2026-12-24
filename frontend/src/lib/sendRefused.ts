@@ -24,13 +24,16 @@ export class MessageTooLargeError extends SendRefusedError {
 /**
  * Serializes a message request, refusing one the backend would. Checked before
  * uploading: a server that stops reading early looks like a lost connection,
- * which the composer would keep retrying.
+ * which the composer would keep retrying. Files not uploaded yet count for the
+ * reference the message gains once their path is known.
  */
-export function messageBody(request: unknown): string {
+export function messageBody(request: unknown, files: File[] = []): string {
+  // A path is at most 4 KiB; the rest covers JSON escapes and the text around it.
+  const references = files.reduce((total, file) => total + 8192 + file.type.length, 0);
   const body = JSON.stringify(request);
   // UTF-8 needs at most three bytes per UTF-16 unit, so most messages skip the count.
-  if (body.length * 3 <= MAX_MESSAGE_BYTES) return body;
-  const bytes = new Blob([body]).size;
+  if (body.length * 3 + references <= MAX_MESSAGE_BYTES) return body;
+  const bytes = new Blob([body]).size + references;
   if (bytes > MAX_MESSAGE_BYTES) throw new MessageTooLargeError(bytes);
   return body;
 }

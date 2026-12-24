@@ -292,3 +292,18 @@ it.each(['failure before admission', 'failure after admission', 'success after a
   expect(screen.getByTestId('pending-prompt')).toHaveTextContent('Send this anyway');
   expect(screen.queryByText(/Draft not saved on the backend/)).toBeNull();
 });
+
+it('says a follow-up during setup is too large without calling its delivery uncertain', async () => {
+  record = { ...record, phase: 'starting', submittedAt: Date.now(), request: { directory: '/repo', prompt: 'first', send: { message: 'first' } } };
+  render(<NewConversation params={record.metadata} composerRef={null} navigate={vi.fn()} navigateToSession={vi.fn()} />);
+  await screen.findByText('Setup ocman session');
+  const original = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async (url, options) => String(url).endsWith('/messages') ? new Response('too large', { status: 413 }) : original(url, options));
+  const input = screen.getByRole('textbox');
+  await waitFor(() => expect(input).not.toBeDisabled());
+  fireEvent.input(input, { target: { value: 'too big' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await waitFor(() => expect(screen.getAllByText(/too large to send/)).toHaveLength(1));
+  expect(screen.queryByText(/Could not confirm delivery/)).toBeNull();
+  expect(input).toHaveValue('too big');
+});

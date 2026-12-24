@@ -98,12 +98,12 @@ export function useDurableConversation(params: NewConversationProps['params'], n
         if (request.command || request.shell) throw new Error('Commands can run after setup completes. Messages can be queued now.');
         if (!request.send) throw new Error('Only messages can be queued during setup.');
         const send = request.send;
-        if (files?.length) messageBody(send); // refuse before uploading files
+        if (files?.length) messageBody(send, files); // refuse before uploading files
         await queueBackendDraft(id, files?.length ? { ...send, message: await uploadDraftFiles(id, send.message, files) } : send);
         queue.refresh();
         return;
       }
-      if (files?.length) messageBody(request);
+      if (files?.length) messageBody(request, files);
       if (files?.length && request.send) request = { ...request, send: { ...request.send, message: await uploadDraftFiles(id, request.send.message, files, request) } };
       // The response means persisted, not setup complete. Composer can clear now.
       pendingInitial.current = { request, original };

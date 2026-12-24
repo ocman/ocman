@@ -6,6 +6,7 @@ import { beginConversationStart, completeConversationStart, endConversationStart
 import { useSidebarSessionList } from '../../lib/sessionsCache';
 import { cleanTitle } from '../../lib/format';
 import { recordFailedSend } from '../../lib/failedSends';
+import { SendRefusedError } from '../../lib/sendRefused';
 import { NEW_SESSION_ID, newSessionPath, type NewSessionParams } from '../../lib/newSessionPath';
 import { getProjectModel, saveProjectModel } from '../../lib/projectModel';
 import { saveSessionModel } from '../../lib/sessionModel';
@@ -221,7 +222,12 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
           if (submission.model) saveSessionModel(draftId, submission.model);
           setError('');
           return;
-        } catch (error) { const message = error instanceof Error ? error.message : String(error); setError(message); throw new Error(message, { cause: error }); }
+        } catch (error) {
+          if (error instanceof SendRefusedError) { setError(''); throw error; } // the composer shows a refusal
+          const message = error instanceof Error ? error.message : String(error);
+          setError(message);
+          throw new Error(message, { cause: error });
+        }
       }
     }
     const sourceGeneration = generation.current;

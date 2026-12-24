@@ -1,11 +1,14 @@
 import { api, type StartSessionRequest } from '../../lib/api';
-import { messageBody } from '../../lib/sendRefused';
+import { saveDraft } from '../../lib/composerDraft';
+import { recordFailedSend } from '../../lib/failedSends';
+import { randomId } from '../../lib/randomId';
+import { messageBody, MessageTooLargeError } from '../../lib/sendRefused';
 import type { AttachedFileRef } from '../../components/assistant/useComposerAttachments';
 
 // Successful uploads survive a failed upload/send retry. The closure owns
 // browser Files until delivery, so a route change cannot drop them.
 export function sendFirstFiles(send: NonNullable<StartSessionRequest['send']>, files: File[]) {
-  messageBody(send); // refuse before a session is created and files are uploaded
+  messageBody(send, files); // refuse before a session is created and files are uploaded
   const uploaded: AttachedFileRef[] = [];
   return async (sessionId: string, platform: string) => {
     for (let i = uploaded.length; i < files.length; i++) {
@@ -14,7 +17,16 @@ export function sendFirstFiles(send: NonNullable<StartSessionRequest['send']>, f
       uploaded.push({ path: saved.path, name: saved.name || file.name, mime: saved.mime || file.type || 'application/octet-stream' });
     }
     const references = `Attached files saved on disk:\n${uploaded.map((file) => `- ${file.path} (${file.mime})`).join('\n')}`;
-    await api.sendMessage(sessionId, [send.message, references].filter(Boolean).join('\n\n'), send.images,
-      send.model, send.agent, send.reasoning, platform);
+    const text = [send.message, references].filter(Boolean).join('\n\n');
+    try {
+      await api.sendMessage(sessionId, text, send.images, send.model, send.agent, send.reasoning, platform);
+    } catch (error) {
+      if (!(error instanceof MessageTooLargeError)) throw error;
+      // A server or proxy with a lower limit: retrying the same payload cannot
+      // work, so end the first delivery and hand the text back to edit.
+      recordFailedSend(sessionId, { id: randomId(), text, images: send.images, model: send.model, agent: send.agent,
+        reasoning: send.reasoning, final: true, error: error.message, failedAt: Date.now() });
+      saveDraft(sessionId, text, undefined, '');
+    }
   };
 }

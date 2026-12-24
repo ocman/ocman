@@ -1,3 +1,4 @@
+import { MessageTooLargeError } from './sendRefused';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { applyBackendStartProgress, archiveBackendDraft, discardBackendDraft, fetchBackendDraft, loadBackendDraftConflict, recoverLinkedDraft, resolveBackendDraftConflict, persistBackendDraft, queueBackendDraft, refreshBackendDrafts, retireBackendDraft, subscribeBackendDraftSync, useBackendConversationDrafts } from './backendConversationDrafts';
 import { APIError, BackendUnavailableError, fetchJSON, postJSON } from './api.requests';
@@ -262,6 +263,12 @@ it('keeps uncertain queue failures out of automatic backend retries', async () =
   expect(error).toMatchObject({ message: 'lost acknowledgement', cause });
   expect(error).not.toBeInstanceOf(BackendUnavailableError);
   expect(postJSON).toHaveBeenCalledTimes(1);
+});
+
+it('keeps a size refusal distinct from an uncertain queue failure', async () => {
+  const refusal = new MessageTooLargeError();
+  vi.mocked(postJSON).mockRejectedValueOnce(refusal);
+  await expect(queueBackendDraft(id, { message: 'next' })).rejects.toBe(refusal);
 });
 
 it('applies live steps only to the matching known draft', async () => {
