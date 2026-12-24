@@ -43,7 +43,7 @@ func (d *DB) GetDailyActivity(ctx context.Context, since int64, model, dir, mach
 		}
 	}
 	for _, role := range []string{"assistant", "user"} {
-		rows, err := d.historyBuckets(ctx, cutoff, role, dir, machine, "%Y-%m-%d", role == "assistant" && model != "")
+		rows, err := d.historyBuckets(ctx, cutoff, role, dir, machine, "%Y-%m-%d", role == "assistant" && model != "", false) // helpers are not activity
 		if err != nil {
 			return nil, err
 		}
@@ -73,7 +73,7 @@ func (d *DB) GetDailyActivity(ctx context.Context, since int64, model, dir, mach
 
 // GetModelUsage aggregates retained usage, scoped by time and directory.
 func (d *DB) GetModelUsage(ctx context.Context, since int64, dir string) ([]ModelUsage, error) {
-	rows, err := d.historyBuckets(ctx, since, "assistant", dir, "", "", true)
+	rows, err := d.historyBuckets(ctx, since, "assistant", dir, "", "", true, true)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +113,7 @@ func (d *DB) GetHourlyTokensByModel(ctx context.Context, window int, since int64
 		window = 7
 	}
 	cutoff := max(since, time.Now().AddDate(0, 0, -window).UnixMilli())
-	rows, err := d.historyBuckets(ctx, cutoff, "assistant", dir, "", "%Y-%m-%d %H", true)
+	rows, err := d.historyBuckets(ctx, cutoff, "assistant", dir, "", "%Y-%m-%d %H", true, true)
 	if err != nil {
 		return nil, err
 	}

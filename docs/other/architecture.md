@@ -1724,6 +1724,36 @@ flowchart LR
     API --> V2[opencode/apiv2]
 ```
 
+**Tool-free helpers.**
+
+```mermaid
+flowchart LR
+    Caller[Owner-local caller] --> Owned[owned.Adapter]
+    Owned --> OpenCode[opencode/provider]
+    OpenCode -->|deny-all session, then delete| Server[OpenCode server]
+    Owned --> ClaudeT[claude/transport]
+    ClaudeT --> Helper[claude/provider ToolFreeHelper]
+    Helper -->|one process, no supervisor| CLI[claude CLI]
+    Owned -->|tokens and cost only| Store[(statev2 helper usage)]
+    Store --> Analytics[analytics]
+```
+
+`platforms.ToolFreeHelper` answers one question in a
+temporary native session that the platform itself keeps from using tools.
+
+- OpenCode denies every permission when it creates the session. The prompt is
+  sent only after the server returns that rule as stored. The session's marked
+  ID is dropped where events, history changes, status and database rows enter
+  ocman.
+- Claude runs one process with every tool denied, outside the supervisor, and
+  discards the run unless its first event lists no tools.
+- Codex and Antigravity can't guarantee this, so they don't offer it.
+- `owned.Adapter` stores the helper's tokens and cost, but not how it ended, in
+  `statev2` under a separate source, linked to the conversation that asked.
+  Analytics adds that usage without counting a session.
+- A run whose session can't be removed returns `ErrHelperNotCleaned`, with its
+  answer if there is one. The caller keeps the helper ID and cleans up later.
+
 - Platform-specific packages live under `internal/platforms/claude`,
   `internal/platforms/codex`, `internal/platforms/opencode` or
   `internal/platforms/antigravity`. The platform IDs are `claudecode`, `codex`,

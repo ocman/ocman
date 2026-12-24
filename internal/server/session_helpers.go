@@ -84,14 +84,18 @@ func (s *Server) BackgroundTaskReader() tasksvc.Reader { return s.taskManager() 
 
 func (s *Server) historySessionPublicID(ctx context.Context, instance, reference string) (string, error) {
 	canonical := s.registry != nil && s.registry.CanonicalSessionIDs()
-	if canonical && !identity.IsSessionID(reference) {
+	helper := s.historyAnalytics != nil && instance != "" && instance == s.historyAnalytics.Helpers
+	if canonical && !helper && !identity.IsSessionID(reference) {
 		return "", platforms.ErrHistoryUnavailable
 	}
-	if !canonical {
+	if !canonical && !helper {
 		return reference, nil
 	}
 	if s.historyAnalytics == nil || s.historyAnalytics.Store == nil {
 		return "", platforms.ErrHistoryUnavailable
+	}
+	if helper {
+		return s.historyAnalytics.Store.HelperUsageSession(ctx, s.historyOwner, reference)
 	}
 	catalogue, err := sessioncatalog.New(s.stateDB)
 	if err != nil {

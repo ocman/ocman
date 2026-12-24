@@ -61,11 +61,15 @@ func (l *live) takeSlotLocked() (release func(), ok bool, err error) {
 // dir: unbounded) until ctx ends; the caller runs its claude call, then
 // releases. A slot directory that cannot be used is an error, not a wait.
 func HelperSlot(ctx context.Context, dir string) (release func(), err error) {
+	return waitSlot(ctx, dir, "helper", HelperProcs)
+}
+
+func waitSlot(ctx context.Context, dir, prefix string, n int) (release func(), err error) {
 	if dir == "" {
 		return func() {}, nil
 	}
 	for {
-		release, ok, err := trySlot(dir, "helper", HelperProcs)
+		release, ok, err := trySlot(dir, prefix, n)
 		if err != nil || ok {
 			return release, err
 		}

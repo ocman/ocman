@@ -1,6 +1,10 @@
 package db
 
-import "context"
+import (
+	"context"
+
+	"github.com/ocman/ocman/internal/analyticsdata"
+)
 
 // GetHourlyActivity returns session counts per hour of day.
 func (d *DB) GetHourlyActivity(ctx context.Context, since int64, dir string) ([]HourlyActivity, error) {
@@ -12,8 +16,8 @@ func (d *DB) HourlyWindow(ctx context.Context, since, until int64, dir string) (
 }
 func (d *DB) HourlyOrigins(ctx context.Context, since, until int64, dir string, resolve func(context.Context, [][3]string) (map[[3]string]string, error)) ([]HourlyActivity, error) {
 	query := `SELECT cast(strftime('%H', s.time_created / 1000, 'unixepoch', 'localtime') as integer), s.is_subagent,i.owner_id,i.platform,s.id
-		FROM session s JOIN instance i ON i.id=s.instance_id WHERE (? <= 0 OR s.time_created >= ?)`
-	args := []interface{}{since, since}
+		FROM session s JOIN instance i ON i.id=s.instance_id WHERE i.platform<>? AND (? <= 0 OR s.time_created >= ?)`
+	args := []interface{}{analyticsdata.HelperPlatform, since, since}
 	if until > 0 {
 		query += ` AND s.time_created<?`
 		args = append(args, until)

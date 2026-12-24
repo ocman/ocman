@@ -20,6 +20,8 @@
 //	                     --no-session-persistence reads its prompt from stdin,
 //	                     prints this text and exits without a fixture
 //	FAKE_CLAUDE_PRINT_LOG optional file receiving that call's argv and prompt
+//	FAKE_CLAUDE_HELPER   a one-shot stream-json run instead (helper.go), whose
+//	                     prompts and process IDs go to FAKE_CLAUDE_HELPER_DIR
 //	FAKE_CLAUDE_PLUGIN_LOG optional file receiving each `plugin` call's argv;
 //	                     install/uninstall toggle enabledPlugins in
 //	                     $CLAUDE_CONFIG_DIR/settings.json like the real CLI
@@ -102,6 +104,10 @@ func main() {
 		if path := os.Getenv("FAKE_CLAUDE_PRINT_LOG"); path != "" {
 			data, _ := json.Marshal(map[string]any{"args": os.Args[1:], "prompt": string(prompt)})
 			_ = os.WriteFile(path, data, 0o600)
+		}
+		if scenario := os.Getenv("FAKE_CLAUDE_HELPER"); scenario != "" {
+			helper(scenario, string(prompt))
+			return
 		}
 		fmt.Print(os.Getenv("FAKE_CLAUDE_PRINT"))
 		return

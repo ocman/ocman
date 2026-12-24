@@ -23,6 +23,8 @@ import (
 var capturedFrames = []string{
 	`{"type":"server.connected","data":{}}`,
 	`{"type":"session.created","durable":{"aggregateID":"ses_a","seq":0,"version":1},"data":{"sessionID":"ses_a"}}`,
+	`{"type":"session.created","durable":{"aggregateID":"ses_ocmhelper01","seq":0,"version":1},"data":{"sessionID":"ses_ocmhelper01"}}`,
+	`{"type":"session.deleted","durable":{"aggregateID":"ses_ocmhelper01","seq":1,"version":1},"data":{"sessionID":"ses_ocmhelper01"}}`,
 	`{"type":"provider.updated","data":{}}`,
 	`{"type":"session.inbox.delivered","durable":{"aggregateID":"ses_a","seq":4,"version":1},"data":{"sessionID":"ses_a","inboxID":"msg_user"}}`,
 	`{"type":"session.text.delta","durable":null,"data":{"sessionID":"ses_a","assistantMessageID":"msg_reply","delta":"Hel"}}`,

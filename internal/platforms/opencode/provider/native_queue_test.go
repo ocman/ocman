@@ -1,6 +1,7 @@
 package opencode
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -46,6 +47,7 @@ func newV2FakeWithListener(t *testing.T, v2 bool, handle func(w http.ResponseWri
 		hit := v2Hit{method: r.Method, path: r.URL.Path}
 		if b, _ := io.ReadAll(r.Body); len(b) > 0 {
 			_ = json.Unmarshal(b, &hit.body)
+			r.Body = io.NopCloser(bytes.NewReader(b))
 		}
 		f.mu.Lock()
 		f.hits = append(f.hits, hit)

@@ -28,6 +28,26 @@ enabled connection or launching its wrapper. Use the connection's native skill
 location. Put codebase-only skills in `.agents/skills/` and never install them
 into a native runtime. Keep local `.opencode/` config out of Git.
 
+## Tool-free helpers
+
+`platforms.ToolFreeHelper` answers one question outside the user's sessions.
+Implement it only where the platform itself enforces that no tool can run,
+including MCP tools and tools allowed without a prompt. An instruction in the
+prompt is not enforcement. Pass `platformtest.ToolFreeHelperConformance` with a
+fake before enabling it.
+
+- OpenCode creates a `ses_ocmhelper…` session with every permission denied and
+  refuses servers that don't confirm the rules. That ID prefix is the marker:
+  events, status and database views drop it on entry. Never hide a helper by
+  title, and add the filter to any new native read.
+- Claude runs one `claude -p` with every tool denied, no hooks, MCP servers or
+  saved session, in a neutral directory. The run is discarded unless its init
+  event lists zero tools.
+- Codex and Antigravity have no switch that removes every tool, so they don't
+  implement it.
+- `owned.Adapter` records helper usage through `statev2.RecordHelperUsage`,
+  attributed to the conversation. It adds tokens and cost, never a session.
+
 ## Internal backend protocol and Claude
 
 Read `internal/providerprotocol/README.md` and
@@ -54,7 +74,8 @@ and capabilities, and OpenCode v1 event shapes plus `limited` with `resetsAt`.
   in `managed_provider`. Children run in their session worktrees.
 - Machine-wide flock slots cap children at 20 under `<data>/claude-slots`.
   Helpers for probes, judging and naming have a separate cap of two through
-  `claudeprovider.HelperSlot`. Slot-store I/O errors fail the turn, not wait.
+  `claudeprovider.HelperSlot`; tool-free helpers have their own cap of four, so
+  a long answer never delays a judge. Slot-store I/O errors fail the turn, not wait.
 - `claude-sessions.json` ownership uses a shared file lock. Sessions record their
   launching `CLAUDE_CONFIG_DIR` and are read-only under another configuration.
 - Restart re-probes persisted endpoints and replays unacknowledged turns and

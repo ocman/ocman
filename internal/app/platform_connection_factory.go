@@ -336,3 +336,19 @@ func (p *openCodeConnection) WorktreeName(ctx context.Context, dir, prompt strin
 	}
 	return p.Adapter.WorktreeName(ctx, runtime.Port(), dir, prompt)
 }
+
+func (p *openCodeConnection) RunToolFreeHelper(ctx context.Context, req platforms.ToolFreeHelperRequest) (*platforms.ToolFreeHelperResult, error) {
+	runtime, err := p.EnsureRuntime(ctx, req.Directory)
+	if err != nil {
+		return nil, err
+	}
+	return p.Adapter.RunToolFreeHelper(ctx, runtime.Port(), req)
+}
+
+func (p *openCodeConnection) CleanToolFreeHelper(ctx context.Context, id string) error {
+	runtime, err := p.EnsureRuntime(ctx, "")
+	if err != nil {
+		return err
+	}
+	return p.Adapter.CleanToolFreeHelper(ctx, runtime.Port(), id)
+}

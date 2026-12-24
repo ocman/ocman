@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/autoapprove"
+	"github.com/ocman/ocman/internal/platforms"
 )
 
 func TestNamedClaudeHelpersUseSelectedAccount(t *testing.T) {
@@ -14,7 +15,7 @@ func TestNamedClaudeHelpersUseSelectedAccount(t *testing.T) {
 	logPath := filepath.Join(dir, "env")
 	cli := filepath.Join(dir, "claude")
 	// A tool-free helper fixture. Never run the installed agent.
-	script := "#!/bin/sh\n/usr/bin/env > \"$HELPER_ENV_LOG\"\nprintf '%s' \"$*\" > \"$HELPER_ARGS_LOG\"\ncat >/dev/null\ncase \"$*\" in *--system-prompt*) echo '{\"title\":\"Selected account\"}';; *) echo 'Selected account';; esac\n"
+	script := "#!/bin/sh\n/usr/bin/env > \"$HELPER_ENV_LOG\"\nprintf '%s' \"$*\" > \"$HELPER_ARGS_LOG\"\ncat >/dev/null\ncase \"$*\" in *stream-json*) echo '{\"type\":\"system\",\"subtype\":\"init\",\"tools\":[]}'; echo '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"Selected account\"}';; *--system-prompt*) echo '{\"title\":\"Selected account\"}';; *) echo 'Selected account';; esac\n"
 	if err := os.WriteFile(cli, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -46,6 +47,16 @@ func TestNamedClaudeHelpersUseSelectedAccount(t *testing.T) {
 	check()
 	if _, err := p.GenerateSessionTitle(t.Context(), dir, "title this"); err != nil {
 		t.Fatal(err)
+	}
+	check()
+	// The calls above left the same evidence behind; this one must write its own.
+	for _, path := range []string{logPath, filepath.Join(dir, "args")} {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if result, err := p.RunToolFreeHelper(t.Context(), platforms.ToolFreeHelperRequest{ID: platforms.NewHelperID(), Prompt: "ask"}); err != nil || result.Text != "Selected account" {
+		t.Fatalf("result = %+v, %v", result, err)
 	}
 	check()
 	judge, ok := p.PermissionJudge().(autoapprove.ClaudeJudge)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/platforms"
+	"github.com/ocman/ocman/internal/platforms/opencode/apiv2"
 )
 
 // HistorySequences implements platforms.HistoryFeed for OpenCode v2. Older
@@ -119,7 +120,8 @@ func (a *Adapter) WatchHistory(ctx context.Context, connected func(), change fun
 }
 
 // historyChange classifies one /api/event frame. Only durable session events
-// change history; ephemeral deltas and instance notices are ignored.
+// change history; ephemeral deltas, instance notices and ocman's own helper
+// sessions are ignored.
 func historyChange(raw []byte) (platforms.HistoryChange, bool) {
 	var event struct {
 		Type    string `json:"type"`
@@ -129,7 +131,8 @@ func historyChange(raw []byte) (platforms.HistoryChange, bool) {
 		} `json:"durable"`
 		Data map[string]json.RawMessage `json:"data"`
 	}
-	if json.Unmarshal(raw, &event) != nil || event.Durable == nil || !strings.HasPrefix(event.Durable.AggregateID, "ses") {
+	if json.Unmarshal(raw, &event) != nil || event.Durable == nil || !strings.HasPrefix(event.Durable.AggregateID, "ses") ||
+		ocv2.IsHelperSession(event.Durable.AggregateID) {
 		return platforms.HistoryChange{}, false
 	}
 	c := platforms.HistoryChange{SessionID: event.Durable.AggregateID, Seq: event.Durable.Seq}

@@ -126,7 +126,8 @@ func groupCombos(groups []dashboardGroup) [][3]string {
 // GetStats returns aggregate statistics from retained history.
 func (d *DB) GetStats(ctx context.Context) (*Stats, error) {
 	r := &Stats{}
-	err := d.reads().QueryRowContext(ctx, `SELECT count(*),COALESCE(sum(instr(title,'@')>0),0),count(DISTINCT directory),
+	// Helper usage counts as tokens and cost, never as a session.
+	err := d.reads().QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE instance_id NOT IN (SELECT id FROM instance WHERE platform='`+analyticsdata.HelperPlatform+`')),COALESCE(sum(instr(title,'@')>0),0),count(DISTINCT directory),
 		COALESCE(sum(user_messages),0),COALESCE(sum(input_tokens),0),COALESCE(sum(output_tokens),0),COALESCE(sum(cost),0) FROM session`).
 		Scan(&r.TotalSessions, &r.SubagentSessions, &r.TotalProjects, &r.TotalMessages, &r.TotalTokensIn, &r.TotalTokensOut, &r.TotalCost)
 	return r, err

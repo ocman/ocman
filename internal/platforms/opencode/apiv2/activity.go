@@ -75,9 +75,11 @@ func (c *compat) activity(ctx context.Context, directory string) (*activity, err
 	if err := c.call(ctx, http.MethodGet, "/api/session/active", nil, nil, &foreground); err != nil {
 		return nil, err
 	}
-	a := &activity{foreground: foreground.Data, shells: map[string]string{}}
-	if a.foreground == nil {
-		a.foreground = map[string]any{}
+	a := &activity{foreground: map[string]any{}, shells: map[string]string{}}
+	for id, state := range foreground.Data {
+		if !IsHelperSession(id) {
+			a.foreground[id] = state
+		}
 	}
 	// Only inspect already-loaded locations. Asking for historical session
 	// directories would activate plugins and retain new location instances.
@@ -118,7 +120,9 @@ func getStatus(c *compat, r *http.Request, _ []string) (*http.Response, error) {
 	}
 	out := map[string]any{}
 	for id := range foreground.Data {
-		out[id] = map[string]any{"type": "busy"}
+		if !IsHelperSession(id) {
+			out[id] = map[string]any{"type": "busy"}
+		}
 	}
 	return reply(r, http.StatusOK, out), nil
 }

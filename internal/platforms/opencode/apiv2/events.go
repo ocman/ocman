@@ -159,6 +159,9 @@ func (t *translator) emit(sessionID, dir, typ string, props map[string]any) erro
 func (t *translator) handle(ev v2Event) error {
 	d := ev.Data
 	sessionID := str(d, "sessionID")
+	if IsHelperSession(sessionID) {
+		return nil
+	}
 	dir := str(ev.Location, "directory")
 	// One v2 server serves the whole machine: skip other directories
 	// before doing any work (fetches, projections), not just on output.

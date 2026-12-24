@@ -32,6 +32,9 @@ func (h *HistoryAnalytics) projection(ctx context.Context) (*db.DB, func(), stri
 		return nil, nil, "import-incomplete"
 	}
 	ids = append([]string(nil), ids...)
+	if h.Helpers != "" {
+		ids = append(ids, h.Helpers)
+	}
 	sort.Strings(ids)
 	raw, _ := json.Marshal(ids)
 	key := string(raw)

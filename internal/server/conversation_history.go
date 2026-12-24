@@ -58,7 +58,7 @@ func (s *Server) WithConversationHistory(store *statev2.DB, ownerID string) *Ser
 			})
 		}
 	}
-	s.historyAnalytics = &analytics.HistoryAnalytics{Store: store, CheckedAt: s.historyIngest.LastCheckedAt, Instances: func() ([]string, bool) {
+	s.historyAnalytics = &analytics.HistoryAnalytics{Store: store, Helpers: statev2.HelperInstanceID(ownerID), CheckedAt: s.historyIngest.LastCheckedAt, Instances: func() ([]string, bool) {
 		ids, complete := s.historyIngest.AnalyticsInstances()
 		// Only local adapters contribute to owner-local history. Remote
 		// discovery must not invalidate an otherwise completed local import.

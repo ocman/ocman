@@ -27,7 +27,7 @@ func (d *DB) HistorySequences(ctx context.Context) (map[string]int64, error) {
 	if v2, err := d.historyV2(ctx); err != nil || !v2 {
 		return nil, unsupported(err)
 	}
-	rows, err := d.db.QueryContext(ctx, `SELECT aggregate_id,seq FROM main.event_sequence WHERE aggregate_id LIKE 'ses%'`)
+	rows, err := d.db.QueryContext(ctx, `SELECT aggregate_id,seq FROM main.event_sequence WHERE aggregate_id LIKE 'ses%' AND aggregate_id`+notHelper)
 	if err != nil {
 		return nil, err
 	}

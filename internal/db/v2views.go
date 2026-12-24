@@ -33,20 +33,23 @@ var v2DSNs sync.Map // DSN -> true for databases opened with v2 views
 
 const v2Visible = `('user','synthetic','assistant','shell','compaction')`
 
+// notHelper hides ocman's temporary tool-free sessions from every reader.
+const notHelper = ` NOT GLOB '` + ocv2.HelperSessionPrefix + `*'`
+
 var v2ViewDDL = []string{
 	`CREATE TEMP VIEW IF NOT EXISTS session AS SELECT id, project_id, workspace_id, parent_id, slug,
 		directory, path, coalesce(title, '') AS title, version, share_url, summary_additions,
 		summary_deletions, summary_files, summary_diffs, metadata, cost, tokens_input, tokens_output,
 		tokens_reasoning, tokens_cache_read, tokens_cache_write, revert, permission, agent, model,
 		time_created, time_updated, time_compacting, time_archived
-		FROM main.session_v2`,
+		FROM main.session_v2 WHERE id` + notHelper,
 	`CREATE TEMP VIEW IF NOT EXISTS message AS SELECT m.id, m.session_id, m.time_created, m.time_updated,
 		ocman_v1_message(m.id, m.session_id, m.type, m.data) AS data
-		FROM main.session_message m WHERE m.type IN ` + v2Visible,
+		FROM main.session_message m WHERE m.type IN ` + v2Visible + ` AND m.session_id` + notHelper,
 	`CREATE TEMP VIEW IF NOT EXISTS part AS SELECT json_extract(j.value, '$.id') AS id, m.id AS message_id,
 		m.session_id, m.time_created, m.time_updated, j.value AS data
 		FROM main.session_message m, json_each(ocman_v1_parts(m.id, m.session_id, m.type, m.data)) j
-		WHERE m.type IN ` + v2Visible,
+		WHERE m.type IN ` + v2Visible + ` AND m.session_id` + notHelper,
 }
 
 // convMemo caches converted rows by a hash of the function and its
