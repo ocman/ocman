@@ -38,7 +38,7 @@ it.each(['discarded', 'missing'])('does not open a composer for a %s investigati
   if (state === 'discarded') vi.mocked(fetchJSON).mockResolvedValueOnce({ id, phase: 'discarded' });
   else vi.mocked(fetchJSON).mockRejectedValueOnce(new APIError('not found', 404));
   openLink();
-  expect(await screen.findByRole('alert')).toHaveTextContent('This investigation draft is no longer available.');
+  expect(await screen.findByRole('alert')).toHaveTextContent('This draft is no longer available.');
   expect(screen.queryByTestId('editor')).not.toBeInTheDocument();
 });
 
@@ -46,7 +46,7 @@ it('allows retrying a failed draft lookup without opening the editor automatical
   vi.mocked(fetchJSON).mockRejectedValueOnce(new Error('offline'))
     .mockResolvedValueOnce({ id, phase: 'draft', metadata: { directory: '/repo' } });
   openLink();
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the investigation draft.');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the draft.');
   expect(screen.queryByTestId('editor')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByTestId('editor')).toHaveTextContent(`?dir=%2Frepo&draftId=${id}`);

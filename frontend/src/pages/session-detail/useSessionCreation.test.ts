@@ -9,6 +9,8 @@ vi.mock('../../lib/randomId', () => ({ randomId: () => '11111111-1111-4111-8111-
 vi.mock('../../lib/api', () => ({
   api: { compactSession: vi.fn().mockResolvedValue(undefined), worktree: { list: (...args: unknown[]) => listWorktrees(...args) } },
 }));
+const createChildDraft = vi.hoisted(() => vi.fn());
+vi.mock('../../lib/backendConversationDrafts', () => ({ createChildDraft }));
 vi.mock('../../lib/remoteLog', () => ({ remoteLog: { error: vi.fn(), warn: vi.fn() } }));
 
 import { api } from '../../lib/api';
@@ -68,6 +70,45 @@ describe('useSessionCreation', () => {
     const { result: r2 } = renderHook(() => useSessionCreation(none));
     await act(() => r2.current.handleNewSession());
     expect(none.navigate).not.toHaveBeenCalled();
+  });
+
+  it('opens a draft linked to the open session, once per press', async () => {
+    listWorktrees.mockResolvedValue({ worktrees: [{ main: true, path: '/repo/main' }] });
+    createChildDraft.mockResolvedValue({ id: 'ocm_child' });
+    const o = opts();
+    const { result } = renderHook(() => useSessionCreation(o));
+    await act(async () => { await Promise.all([result.current.handleNewChildSession(), result.current.handleNewChildSession()]); });
+    expect(createChildDraft).toHaveBeenCalledExactlyOnceWith({ directory: '/repo/main', remoteId: 'r-x', platform: 'r-x:opencode', parentSessionId: 's1' });
+    expect(o.navigate).toHaveBeenCalledExactlyOnceWith('/session/ocm_child?openDraft=1');
+
+    const draft = opts({ session: null, newConversation: { directory: '/repo' } });
+    const { result: r2 } = renderHook(() => useSessionCreation(draft));
+    await act(() => r2.current.handleNewChildSession());
+    expect(createChildDraft).toHaveBeenCalledOnce();
+  });
+
+  it('reports a failed child draft and allows another attempt', async () => {
+    createChildDraft.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ id: 'ocm_child' });
+    const o = opts({ onError: vi.fn() });
+    const { result } = renderHook(() => useSessionCreation(o));
+    await act(() => result.current.handleNewChildSession());
+    expect(o.onError).toHaveBeenCalledWith('Could not create child session: offline');
+    expect(o.navigate).not.toHaveBeenCalled();
+    await act(() => result.current.handleNewChildSession());
+    expect(o.navigate).toHaveBeenCalledOnce();
+  });
+
+  it('does not navigate when another session in the same checkout was opened meanwhile', async () => {
+    let created!: (draft: { id: string }) => void;
+    createChildDraft.mockReturnValueOnce(new Promise((resolve) => { created = resolve; }));
+    const o = opts();
+    const { result, rerender } = renderHook((props: UseSessionCreationOptions) => useSessionCreation(props), { initialProps: o });
+    let pending!: Promise<void>;
+    await act(async () => { pending = result.current.handleNewChildSession(); });
+    await vi.waitFor(() => expect(createChildDraft).toHaveBeenCalled());
+    rerender({ ...o, session: { ...session, id: 's2' } });
+    await act(async () => { created({ id: 'ocm_child' }); await pending; });
+    expect(o.navigate).not.toHaveBeenCalled();
   });
 
   it('compacts with the selected model and restores the agent', async () => {

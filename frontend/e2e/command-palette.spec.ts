@@ -154,20 +154,16 @@ test('session search keeps its selection when a later result ranks above it', as
 // Filtering
 // ---------------------------------------------------------------------------
 
-test('selecting wt opens the worktree form modal', async ({ mockedPage: page }) => {
+test('the Worktrees view opens the worktree form modal', async ({ mockedPage: page }) => {
   await page.route('**/api/worktree/default-base-ref?**', (route) => route.fulfill({ json: { baseRef: 'main' } }));
   let submissions = 0;
   await page.route('**/api/worktree/create-and-launch', (route) => {
     submissions++;
     return route.fulfill({ status: 409, json: { error: 'Test submission' } });
   });
-  await page.goto('/sessions');
-  await expect(page.getByRole('searchbox', { name: 'Search sessions' })).toBeVisible();
-  await page.getByRole('button', { name: 'Collapse navigation' }).focus();
-  await page.keyboard.press('Alt+Space');
-  const input = page.getByRole('combobox', { name: 'Search commands and sessions' });
-  await input.fill('>wt');
-  await input.press('Enter');
+  await page.route('**/api/worktree/list*', (route) => route.fulfill({ json: { worktrees: [] } }));
+  await page.goto('/project/%2Fhome%2Fuser%2Fprojects%2Fother/worktrees');
+  await page.getByRole('button', { name: 'New worktree session', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'New worktree session', exact: true });
   await expect(dialog).toBeVisible();
   await expect.poll(() => dialog.evaluate(element => element.contains(document.activeElement))).toBe(true);

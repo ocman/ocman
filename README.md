@@ -101,7 +101,7 @@ xattr -dr com.apple.quarantine /Applications/ocman.app
 ```
 
 The easiest way to get interactive sessions (composer, permission replies, abort) is to launch
-them from ocman itself, using the command palette (`/wt` for worktrees) or the per-project
+them from ocman itself, using the new-session composer (with a **New worktree** target) or the per-project
 Worktrees view. Ocman requires OpenCode v2 or later. The default OpenCode
 configuration shares a server across projects on the same machine and can reuse
 OpenCode's registered background service. A separate platform connection can use

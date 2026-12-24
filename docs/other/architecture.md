@@ -2200,6 +2200,9 @@ flowchart LR
   gate, then loads the full model inventory independently. Optional failures
   cannot block submission, and late inventory only enriches the picker, never
   replaces the prepared defaults. Changing owner or directory cancels both reads.
+  `POST /api/session-drafts` creates a child draft for Option/Alt+Shift+C. The
+  parent is stored apart from editable metadata, so autosaves and machine switches
+  keep it, and it becomes a `creator` link before the first prompt is delivered.
   `POST /api/session-drafts/{id}/start` stores the first prompt and its chosen
   target together. It creates the draft record if autosave never succeeded and
   does not wait for an autosave or draft revision check. Initial file uploads

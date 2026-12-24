@@ -22,6 +22,7 @@
   "session.nav-prev": [{ "code": "KeyK", "alt": true }],
   "session.open-vscode": [{ "code": "KeyV", "alt": true }],
   "session.new-session": [{ "code": "KeyC", "alt": true }, { "code": "KeyT", "alt": true }],
+  "session.new-child-session": [{ "code": "KeyC", "alt": true, "shift": true }],
   "session.change-model": [{ "code": "KeyM", "alt": true }],
   "session.jump-to-message": [{ "code": "KeyG", "alt": true }],
   "session.prev-user-message": [{ "code": "KeyH", "alt": true }],

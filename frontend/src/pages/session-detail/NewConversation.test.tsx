@@ -563,11 +563,9 @@ describe('NewConversation', () => {
     expect(navigate).toHaveBeenCalledWith('/session/new', { replace: true });
   });
 
-  it('keeps ocman built-ins out of the first submission and opens the worktree form for /wt', async () => {
+  it('keeps ocman built-ins out of the first submission ', async () => {
     mount();
     await ready();
-    await act(() => composer.onCommand!('wt', 'feature-x'));
-    expect(mocks.openWorktreeForm).toHaveBeenCalledWith({ projectDir: '/repo', branch: 'feature-x', remoteId: 'machine' });
     await act(() => composer.onCommand!('rename', 'x'));
     expect(mocks.start).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent('/rename needs an existing conversation');

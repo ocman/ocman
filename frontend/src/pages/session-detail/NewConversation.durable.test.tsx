@@ -4,7 +4,8 @@ import { StrictMode } from 'react';
 import { MemoryRouter, Route, Routes, useSearchParams } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { NewConversation } from './NewConversation';
-import { api, fetchJSON } from '../../lib/api';
+import { api, fetchJSON, type Session } from '../../lib/api';
+import { setSidebarSessions } from '../../lib/sessionsCache';
 import { persistBackendDraft, subscribeBackendDraftSync, useBackendConversationDrafts, type BackendConversationDraft } from '../../lib/backendConversationDrafts';
 import { getConversationDraft, seedConversationDraft, useNewConversationDrafts } from '../../lib/newConversationDrafts';
 import { resetDraftTextsForTests } from '../../lib/composerDraft';
@@ -92,6 +93,16 @@ it.each([true, false])('requires a choice before opening mismatched investigatio
     expect(getConversationDraft(id)?.platform).toBe(useServer ? 'opencode' : 'old-connection');
     expect(record.metadata.text).toBe(text);
   } finally { stop(); }
+});
+
+it('names the parent of a child draft until its first prompt is submitted', async () => {
+  record = { ...record, parentSessionId: 'ocm_parent' };
+  render(<MemoryRouter><NewConversation params={{ directory: '/repo', draftId: id }} composerRef={null} navigate={vi.fn()} navigateToSession={vi.fn()} /></MemoryRouter>);
+  expect(await screen.findByText('Child of another session')).toBeVisible();
+  act(() => setSidebarSessions([{ id: 'ocm_parent', platform: 'opencode', title: 'Fix login', directory: '/repo' } as Session]));
+  expect(screen.getByText('Child of Fix login')).toBeVisible();
+  act(() => useBackendConversationDrafts.setState({ drafts: { [id]: { ...record, phase: 'starting' } } }));
+  expect(screen.queryByText('Child of Fix login')).toBeNull();
 });
 
 it.each([false, true])('restores the admitted model as the draft becomes a session (later pick: %s)', async (laterPick) => {

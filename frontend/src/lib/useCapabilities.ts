@@ -164,7 +164,7 @@ export function useHostCapability(flag: HostCapabilityFlag, remoteId?: string): 
 
 /**
  * Returns true when the host can launch a session into a new worktree
- * (git plus a usable managed runtime). Launch affordances (/wt, worktree
+ * (git plus a usable managed runtime). Launch affordances (worktree
  * launch, the worktrees view) gate on this; the tmux-session UI keeps
  * gating on tmux (AD-8, #393).
  */

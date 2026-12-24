@@ -27,8 +27,8 @@ func TestCatalog(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &catalog); err != nil {
 		t.Fatal(err)
 	}
-	if len(catalog) != 21 {
-		t.Fatalf("catalog has %d actions, want 21", len(catalog))
+	if len(catalog) != 22 {
+		t.Fatalf("catalog has %d actions, want 22", len(catalog))
 	}
 	for id, bindings := range catalog {
 		if len(bindings) == 0 {
@@ -45,6 +45,9 @@ func TestCatalog(t *testing.T) {
 	}
 	if got := catalog["session.new-session"]; len(got) != 2 || got[0].Code != "KeyC" || got[1].Code != "KeyT" {
 		t.Fatalf("new-session alternatives = %+v", got)
+	}
+	if got := catalog["session.new-child-session"]; len(got) != 1 || got[0].Code != "KeyC" || !got[0].Alt || !got[0].Shift {
+		t.Fatalf("new-child-session = %+v", got)
 	}
 	if len(catalog["site.toggle-shortcuts"]) != 4 || len(catalog["inbox.archive"]) != 2 {
 		t.Fatal("missing layout or archive alternatives")

@@ -383,7 +383,6 @@ export function SessionDetail({ id }: SessionDetailProps) {
 
   // Tmux state.
   const tmux = useTmux();
-  const openWorktreeForm = useUiStore((s) => s.openWorktreeForm);
   const toasts = useSessionToasts();
   const { setShowRenameToast, setRestartToastMessage, setSendRetryDelaySeconds } = toasts.setters;
   // A failed OpenCode launch surfaces via the restart toast, so the user
@@ -527,7 +526,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
     setSelectedReasoning,
   });
 
-  const { handleNewSession, handleCompact } = useSessionCreation({
+  const { handleNewSession, handleNewChildSession, handleCompact } = useSessionCreation({
     session,
     newConversation,
     portAvailable,
@@ -538,6 +537,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
     activeAgent,
     setSelectedAgent,
     navigate,
+    onError: setRestartToastMessage,
   });
 
   // Kept in sync with `isRunning` (computed below) so handleShell can
@@ -595,7 +595,6 @@ export function SessionDetail({ id }: SessionDetailProps) {
     pending,
     navigate,
     navigateToSession,
-    openWorktreeForm,
     handleCompact,
     handleNewSession,
     handleTmuxShortcut,
@@ -647,6 +646,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
     jumpToSession,
     handleVSCodeShortcut,
     handleNewSession,
+    handleNewChildSession,
     openModelPicker,
     openMessageJumpPicker: () => {
       setOpenModal('jump');

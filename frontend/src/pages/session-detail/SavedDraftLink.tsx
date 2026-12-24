@@ -30,8 +30,8 @@ export function SavedDraftLink({ id }: { id: string }) {
     return () => request.abort();
   }, [id, attempt, navigate]);
   if (conflict) return <DraftConflict id={id} initialServer={conflict} navigate={navigate} onClose={() => { setConflict(undefined); setError('cancelled'); }} />;
-  if (error === 'missing') return <PageState error title="This investigation draft is no longer available." />;
-  if (error) return <PageState error={error === 'unavailable'} title={error === 'unavailable' ? 'Could not load the investigation draft.' : 'Draft conflict not resolved'}
+  if (error === 'missing') return <PageState error title="This draft is no longer available." />;
+  if (error) return <PageState error={error === 'unavailable'} title={error === 'unavailable' ? 'Could not load the draft.' : 'Draft conflict not resolved'}
     onRetry={() => { setError(undefined); setAttempt((n) => n + 1); }} />;
   return <SkeletonLines rows={10} label="Recovering saved conversation" testId="thread-skeleton" />;
 }

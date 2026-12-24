@@ -25,6 +25,8 @@ export interface BackendConversationDraft {
   errorVersion?: number;
   errorAcknowledged?: boolean;
   setupRetryable?: boolean;
+  /** Session this one was opened from; set at creation and never editable. */
+  parentSessionId?: string;
 }
 
 export const useBackendConversationDrafts = create<{
@@ -98,6 +100,11 @@ async function writeBackendDraft(id: string, snapshot: ConversationDraft & { tex
     });
     throw error;
   }
+}
+
+/** Save an empty draft linked to its parent. The browser imports it when opened. */
+export function createChildDraft(target: { directory: string; remoteId: string; platform: string; parentSessionId: string }) {
+  return postJSON<BackendConversationDraft>('/api/session-drafts', target);
 }
 
 /** Inspect without adopting the peer revision or mutating the local editor. */

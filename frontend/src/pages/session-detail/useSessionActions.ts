@@ -37,7 +37,7 @@ interface QueuedShell {
 // Handlers and refs handed straight through to the slash commands.
 type CommandOptions = Pick<CommandContext,
   | 'recentSessionsRef' | 'loadNavigationSessions' | 'messagesRef' | 'partsRef'
-  | 'navigate' | 'navigateToSession' | 'openWorktreeForm' | 'handleCompact'
+  | 'navigate' | 'navigateToSession' | 'handleCompact'
   | 'handleNewSession' | 'handleTmuxShortcut' | 'openModal' | 'setShowRenameToast'
   | 'setShowDisconnectedToast' | 'setRestartToastMessage' | 'setCopyToastMessage'
   | 'reloadCapabilities' | 'refreshThread'>;
@@ -148,7 +148,6 @@ export function useSessionActions({
   pending,
   navigate,
   navigateToSession,
-  openWorktreeForm,
   handleCompact,
   handleNewSession,
   handleTmuxShortcut,
@@ -432,7 +431,6 @@ export function useSessionActions({
       archiveSession,
       navigate,
       navigateToSession,
-      openWorktreeForm,
       handleCompact,
       handleNewSession,
       handleTmuxShortcut,
@@ -468,7 +466,7 @@ export function useSessionActions({
       remoteLog.error('Failed to execute command', e);
       pending.fail(e instanceof Error ? e.message : 'Unknown error');
     }
-  }, [activeAgent, archiveSession, caps, handleCompact, handleNewSession, handleTmuxShortcut, handleVSCodeShortcut, navigate, navigateToSession, openWorktreeForm, portAvailable, recentSessionsRef, loadNavigationSessions, messagesRef, partsRef, refreshThread, selectedAgent, selectedModel, session, openModal, setShowDisconnectedToast, setShowRenameToast, setRestartToastMessage, reloadCapabilities, setCopyToastMessage, pending, routeSessionId, scope]);
+  }, [activeAgent, archiveSession, caps, handleCompact, handleNewSession, handleTmuxShortcut, handleVSCodeShortcut, navigate, navigateToSession, portAvailable, recentSessionsRef, loadNavigationSessions, messagesRef, partsRef, refreshThread, selectedAgent, selectedModel, session, openModal, setShowDisconnectedToast, setShowRenameToast, setRestartToastMessage, reloadCapabilities, setCopyToastMessage, pending, routeSessionId, scope]);
 
   return {
     awaitingAssistantResponse,

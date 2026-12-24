@@ -3,6 +3,8 @@ import { api, postJSON } from '../../lib/api';
 import { useApiStore } from '../../lib/apiStore';
 import { BUILTIN_COMMANDS } from '../../lib/commands/builtinCommands';
 import { beginConversationStart, completeConversationStart, endConversationStart, failConversationStart, forgetConversationDraft, getConversationDraft, retryConversationDraftSave, routeKeyOf, selectionsKey, useNewConversationDrafts } from '../../lib/newConversationDrafts';
+import { useSidebarSessionList } from '../../lib/sessionsCache';
+import { cleanTitle } from '../../lib/format';
 import { recordFailedSend } from '../../lib/failedSends';
 import { NEW_SESSION_ID, newSessionPath, type NewSessionParams } from '../../lib/newSessionPath';
 import { getProjectModel, saveProjectModel } from '../../lib/projectModel';
@@ -10,12 +12,10 @@ import { saveSessionModel } from '../../lib/sessionModel';
 import { useSettingsRevision } from '../../lib/projectSettingsCache';
 import { remoteLog } from '../../lib/remoteLog';
 import { agentModelRef, formatModelRef } from '../../lib/sessionStatus';
-import { useUiStore } from '../../lib/uiStore';
 import { useWorktreeLaunch, usePlatformCapabilities } from '../../lib/useCapabilities';
 import { basePlatform, qualifyModelRef, refPlatformOrDefault, splitModelRef } from '../../lib/modelRef';
 import { useConnectionSelection } from './useConnectionSelection';
 import { onSessionStartProgress } from '../../lib/useGlobalEvents';
-import { projectRootForDirectory } from '../../lib/worktrees';
 import { randomId } from '../../lib/randomId';
 import { draftDefaultModel } from './draftCatalog';
 import { useDraftCatalog } from './useDraftCatalog';
@@ -70,6 +70,8 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
   const { directory, title } = params;
   const draftId = params.draftId || NEW_SESSION_ID;
   const durable = useDurableConversation(params, navigate);
+  const parentId = durable.submitted ? undefined : durable.record?.parentSessionId;
+  const parentTitle = useSidebarSessionList().find((session) => session.id === parentId)?.title;
   const draftStart = useNewConversationDrafts((state) => state.starts[draftId]);
   const saveError = useNewConversationDrafts((state) => state.saveErrors[draftId]);
   const [openedWhilePending] = useState(() => !!draftStart && !draftStart.error && !draftStart.sessionId);
@@ -90,7 +92,6 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
   }, [draftId, remoteId, directory]);
   const savedSelections = saved && (saved.remoteId || 'local') === remoteId ? saved : undefined;
   const seedNewSession = useApiStore((state) => state.seedNewSession);
-  const openWorktreeForm = useUiStore((state) => state.openWorktreeForm);
   const worktreesCapable = useWorktreeLaunch(remoteId);
   const { selectedModel, setSelectedModel, selectedAgent, setSelectedAgent, selectedReasoning, setSelectedReasoning,
     targetPick, setTarget, permissionMode, setPermissionMode } = useConversationSelections(params, savedSelections);
@@ -317,10 +318,6 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
         throw error;
       });
     }
-    if (command === 'wt' || command === 'worktree') {
-      openWorktreeForm({ projectDir: projectRootForDirectory(directory), branch: args.trim() || undefined, remoteId });
-      return;
-    }
     if (BUILTIN_COMMANDS.some((entry) => entry.name === command)) {
       setError(`/${command} needs an existing conversation.`);
       return;
@@ -346,6 +343,7 @@ function PreparedConversation({ params, composerRef, navigate }: NewConversation
         {pending?.key !== routeKey && draftStart && !draftStart.sessionId && !draftStart.error && <StartProgress platform={platform} prompt={draftStart.text} images={attachmentPayload.images} steps={{}} />}
       </div>
       <div className="oc-viewport-footer" data-testid="conversation-composer">
+        {parentId && <p role="status">Child of {parentTitle ? cleanTitle(parentTitle) : 'another session'}</p>}
         {cloneURL && <p role="status">On first submission, clone {cloneURL} into {directory} on the selected machine. Local changes will not transfer.</p>}
         {eligibility.error && <InlineAlert onRetry={eligibility.retry}>{eligibility.error}</InlineAlert>}
         {catalogError && <InlineAlert onRetry={() => setCatalogAttempt((value) => value + 1)}>{catalogError}</InlineAlert>}

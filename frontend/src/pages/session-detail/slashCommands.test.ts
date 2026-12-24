@@ -26,7 +26,6 @@ function ctx(over: Partial<CommandContext> = {}): CommandContext {
     archiveSession: vi.fn(),
     navigate: vi.fn(),
     navigateToSession: vi.fn(),
-    openWorktreeForm: vi.fn(),
     handleCompact: vi.fn(async () => undefined),
     handleNewSession: vi.fn(async () => undefined),
     handleTmuxShortcut: vi.fn(),
@@ -112,10 +111,9 @@ describe('runSlashCommand', () => {
     expect(await runSlashCommand(ctx(), 'unknown', '')).toBe(false);
   });
 
-  it('/wt creates the worktree on the session owner, not by path', async () => {
-    const c = ctx({ session: { id: 's1', platform: 'r-B:opencode', remoteId: 'B', directory: '/repo', timeUpdated: 1 } });
-    await runSlashCommand(c, 'wt', '');
-    expect(c.openWorktreeForm).toHaveBeenCalledWith(expect.objectContaining({ projectDir: '/repo', remoteId: 'B' }));
+  it('no longer handles /wt; new sessions choose their worktree in the composer', async () => {
+    expect(await runSlashCommand(ctx(), 'wt', 'feat/x')).toBe(false);
+    expect(await runSlashCommand(ctx(), 'worktree', '')).toBe(false);
   });
 
   it('silently swallows live commands when the port is down', async () => {
@@ -130,8 +128,6 @@ describe('runSlashCommand', () => {
     await runSlashCommand(c, 'move', '');
     expect(c.openModal).toHaveBeenCalledExactlyOnceWith('fork');
 
-    await runSlashCommand(c, 'wt', ' feat/x ');
-    expect(c.openWorktreeForm).toHaveBeenCalledWith({ projectDir: '/repo', branch: 'feat/x', parentSessionId: 's1', remoteId: 'local' });
     expect(SLASH_COMMANDS.resume).toBe(SLASH_COMMANDS.sessions);
     expect(SLASH_COMMANDS.redo).toBe(SLASH_COMMANDS.undo);
   });

@@ -1272,7 +1272,7 @@ export interface CapabilitiesResponse {
    */
   hosts?: HostCapabilityEntry[];
   /**
-   * Server-wide flag for the /wt (worktree-sessions) feature. True
+   * Server-wide flag for the worktree-sessions feature. True
    * when (a) at least one OpenCode adapter is registered AND (b) git,
    * tmux, and opencode are all on the host's PATH. False otherwise —
    * the frontend uses this to hide the palette command, the project-

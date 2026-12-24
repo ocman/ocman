@@ -155,7 +155,7 @@ func (s *Server) hostCaps() hostsvc.HostCaps {
 		// Launch availability is opencode-on-PATH plus the native runtime's
 		// prerequisite (tmux) today; a future container runtime drops the
 		// tmux dependency. Gated separately from Tmux (#390 / AD-8).
-		// The frontend gates every managed-launch affordance (/wt, worktrees
+		// The frontend gates every managed-launch affordance (worktrees
 		// view) on this flag, so a provider runtime sets it too.
 		SessionLaunch: launch,
 		JudgeModel:    enabled,

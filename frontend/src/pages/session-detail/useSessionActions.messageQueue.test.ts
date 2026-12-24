@@ -67,7 +67,6 @@ function makeOptions(isRunningRef: MutableRefObject<boolean>): UseSessionActions
     } as unknown as UseSessionActionsOptions['pending'],
     navigate: vi.fn(),
     navigateToSession: vi.fn(),
-    openWorktreeForm: vi.fn(),
     handleCompact: vi.fn().mockResolvedValue(undefined),
     handleNewSession: vi.fn().mockResolvedValue(undefined),
     handleTmuxShortcut: vi.fn(),

@@ -4,6 +4,8 @@ import { newSessionPath } from '../../lib/newSessionPath';
 import { projectRootForDirectory } from '../../lib/worktrees';
 import { remoteLog } from '../../lib/remoteLog';
 import type { SessionMetadata } from '../../lib/sessionReducer';
+import { createChildDraft } from '../../lib/backendConversationDrafts';
+import { useSyncRef } from '../../lib/useSyncRef';
 import { useCallback, useEffect, useRef } from 'react';
 import type { NewSessionParams } from '../../lib/newSessionPath';
 
@@ -18,6 +20,7 @@ export interface UseSessionCreationOptions {
   activeAgent: string;
   setSelectedAgent: (agent: string) => void;
   navigate: (path: string) => void;
+  onError?: (message: string) => void;
 }
 
 /**
@@ -48,6 +51,7 @@ export function useSessionCreation({
   activeAgent,
   setSelectedAgent,
   navigate,
+  onError,
 }: UseSessionCreationOptions) {
   // A new conversation is a route, not a session: nothing is created until
   // its first prompt, so the machine and target can still change freely.
@@ -95,6 +99,28 @@ export function useSessionCreation({
     handleNewSessionInDirectory(directory, sessionRemoteId, sessionPlatform, title);
   };
 
+  // The server stores the parent with the draft, so it survives reloads and
+  // machine switches. Opening it reuses the saved-draft link route.
+  const currentSessionId = useSyncRef(session?.id);
+  const creatingChild = useRef(false);
+  const handleNewChildSession = async () => {
+    const resolved = checkout.current;
+    if (!session || !resolved || creatingChild.current) return;
+    const stale = () => resolved.controller.signal.aborted || currentSessionId.current !== session.id;
+    creatingChild.current = true;
+    try {
+      const directory = await resolved.directory;
+      if (stale()) return;
+      const draft = await createChildDraft({ directory, remoteId: session.remoteId || 'local', platform: session.platform, parentSessionId: session.id });
+      if (!stale()) navigate(`/session/${draft.id}?openDraft=1`);
+    } catch (e) {
+      remoteLog.error('Failed to create child session draft', e);
+      if (!stale()) onError?.(`Could not create child session: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      creatingChild.current = false;
+    }
+  };
+
   const handleCompact = async () => {
     if (!session || !portAvailable || !caps.compact) return;
     const model = selectedModel || activeModel || '';
@@ -111,5 +137,5 @@ export function useSessionCreation({
     }
   };
 
-  return { handleNewSessionInDirectory, handleNewSession, handleCompact };
+  return { handleNewSessionInDirectory, handleNewSession, handleNewChildSession, handleCompact };
 }

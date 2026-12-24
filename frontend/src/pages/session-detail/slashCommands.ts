@@ -39,7 +39,6 @@ export interface CommandContext {
   archiveSession: (platform: string, id: string, timeUpdated: number, archive: boolean) => Promise<unknown>;
   navigate: (to: string) => void;
   navigateToSession: (id: string) => void;
-  openWorktreeForm: (opts: { projectDir: string; branch?: string; parentSessionId?: string; remoteId?: string }) => void;
   handleCompact: () => Promise<void>;
   handleNewSession: (title?: string) => Promise<void>;
   handleTmuxShortcut: () => void;
@@ -97,19 +96,6 @@ const archive: SlashCommand = {
         navigate('/session/new');
       });
     }
-  },
-};
-
-const worktree: SlashCommand = {
-  run: ({ session, openWorktreeForm }, args) => {
-    openWorktreeForm({
-      projectDir: session.directory,
-      branch: args.trim() || undefined,
-      // Inherit this session's always-allow permissions (#101).
-      parentSessionId: session.id,
-      // Create on the session's own machine, not whichever host shares its path.
-      remoteId: session.remoteId || 'local',
-    });
   },
 };
 
@@ -321,8 +307,6 @@ const rename: SlashCommand = {
 export const SLASH_COMMANDS: Readonly<Record<string, SlashCommand>> = {
   permissions: { run: () => { window.dispatchEvent(new Event('oc-session-permissions-open')); } },
   archive,
-  worktree,
-  wt: worktree,
   'restart-opencode': restartOpencode,
   'reload-opencode': reloadOpencode,
   details,

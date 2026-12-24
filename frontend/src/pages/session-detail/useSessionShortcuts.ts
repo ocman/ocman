@@ -13,6 +13,8 @@ export interface UseSessionShortcutsOptions {
   handleVSCodeShortcut: () => void;
   /** Create a new session in the current project. */
   handleNewSession: (title?: string) => Promise<void>;
+  /** Open a draft linked to the current session as its parent. */
+  handleNewChildSession: () => Promise<void>;
   /** Open the user-message jump picker. */
   openMessageJumpPicker: () => void;
   /** Open the model picker owned by the composer. */
@@ -29,6 +31,7 @@ export function useSessionShortcuts({
   jumpToSession,
   handleVSCodeShortcut,
   handleNewSession,
+  handleNewChildSession,
   openMessageJumpPicker,
   openModelPicker,
 }: UseSessionShortcutsOptions) {
@@ -37,6 +40,7 @@ export function useSessionShortcuts({
   // on every render of the page.
   const handleVSCodeShortcutRef = useSyncRef(handleVSCodeShortcut);
   const handleNewSessionRef = useSyncRef(handleNewSession);
+  const handleNewChildSessionRef = useSyncRef(handleNewChildSession);
   const openMessageJumpPickerRef = useSyncRef(openMessageJumpPicker);
   const openModelPickerRef = useSyncRef(openModelPicker);
   const sessionRef = useSyncRef(session);
@@ -76,8 +80,17 @@ export function useSessionShortcuts({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), []);
 
+  const newChildSessionShortcut = useMemo(() => ({
+    id: 'session.new-child-session',
+    scope: 'session' as const,
+    description: 'Create child session of current session',
+    enabled: () => !!sessionRef.current,
+    handler: () => handleNewChildSessionRef.current(),
+  }), [sessionRef, handleNewChildSessionRef]);
+
   useShortcut(openVscodeShortcut);
   useShortcut(newSessionShortcut);
+  useShortcut(newChildSessionShortcut);
 
   const changeModelShortcut = useMemo(() => ({
     id: 'session.change-model',

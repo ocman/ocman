@@ -16,7 +16,7 @@ import (
 )
 
 // SessionsAvailable reports whether all preconditions for the
-// /wt feature are met:
+// worktree-session feature are met:
 //   - tmux on PATH (existing tmux integration)
 //   - git on PATH
 //   - opencode on PATH (the agent we launch into the worktree)
@@ -234,7 +234,7 @@ func (m *Module) handleWorktreeCreateAndLaunch(w http.ResponseWriter, r *http.Re
 	//
 	// tmux is NOT gated up-front: worktree sessions now run in-app on the
 	// project's single opencode instance (#268). When that instance is
-	// already running, /wt needs no tmux at all. tmux is only required to
+	// already running, a worktree session needs no tmux at all. tmux is only required to
 	// *launch* an instance — EnsureProjectOpencode surfaces a clear error
 	// (HTTP 502) in that case if tmux is missing.
 	local := req.RemoteID == "" || req.RemoteID == "local"

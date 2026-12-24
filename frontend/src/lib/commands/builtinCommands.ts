@@ -56,7 +56,6 @@ export const BUILTIN_COMMANDS: SlashCommand[] = [
   { name: 'tmux', description: 'Switch to the tmux session for this project' },
   { name: 'undo', description: 'Revert the last message and its file changes' },
   { name: 'variants', description: 'Switch the current model reasoning variant (opens a picker)' },
-  { name: 'wt', description: 'Create a worktree session for this project (optionally prefill the branch)' },
   { name: 'vscode', description: 'Open the project directory in VS Code' },
 ];
 

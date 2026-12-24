@@ -38,8 +38,8 @@ reads, stores, copies or refreshes your Claude credentials.
    OpenCode, so existing references keep working. Without a model the
    conversation starts on OpenCode when it is enabled, otherwise on a platform
    the machine runs. Routines, Factory models, plugin conversations (`model`)
-   and MCP `sessions create` (`model`) take the same references; `/wt` from a
-   session, PR/Issue launches and MCP `sessions create` from a session use that
+   and MCP `sessions create` (`model`) take the same references; child
+   sessions, PR/Issue launches and MCP `sessions create` from a session use that
    session's platform. Project pickers list directories from both platforms.
 
 Ocman reads transcripts from `~/.claude/projects`, or from

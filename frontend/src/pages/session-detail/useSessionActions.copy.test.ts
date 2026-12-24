@@ -53,7 +53,6 @@ function makeOptions(over: Partial<UseSessionActionsOptions> = {}): UseSessionAc
     pending: pending as unknown as UseSessionActionsOptions['pending'],
     navigate: vi.fn(),
     navigateToSession: vi.fn(),
-    openWorktreeForm: vi.fn(),
     handleCompact: vi.fn(),
     handleNewSession: vi.fn(),
     handleTmuxShortcut: vi.fn(),

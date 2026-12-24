@@ -163,9 +163,9 @@ export const SETTINGS = {
   'worktree-inherit-permissions': {
     group: 'permissions',
     title: 'Worktree sessions inherit parent permissions',
-    description: 'When you split a session into a worktree, seed the new session with the permissions you already approved with "Allow always" in the parent, so it does not re-prompt for them.',
-    example: 'You allowed "go test ./..." always in the parent; the /wt child runs it without asking again.',
-    keywords: 'wt split allow always yolo',
+    description: 'When a worktree session is launched through the API with a parent session, seed it with the permissions already approved with "Allow always" in the parent. Child sessions started from the composer use its permission mode instead.',
+    example: 'You allowed "go test ./..." always in the parent; a worktree session launched with that parent runs it without asking again.',
+    keywords: 'split allow always yolo',
   },
   'auto-archive': {
     group: 'sessions',

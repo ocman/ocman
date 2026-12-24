@@ -20,6 +20,7 @@ import (
 
 func (m *Module) draftRoutes(r module.Router) {
 	r.Local("GET /api/session-drafts", m.listDrafts)
+	r.Local("POST /api/session-drafts", m.createChildDraft)
 	r.Local("GET /api/session-drafts/{id}", m.getDraft)
 	r.Local("PUT /api/session-drafts/{id}", m.saveDraft)
 	r.Local("DELETE /api/session-drafts/{id}", m.deleteDraft)

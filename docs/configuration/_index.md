@@ -269,9 +269,10 @@ uses a per-session safe-command cache and a hard denylist. These are guardrails,
 not a replacement for authentication or human review, and the judge denies when
 it is uncertain.
 
-When worktree permission inheritance is enabled, child sessions can receive the
+When worktree permission inheritance is enabled, worktree sessions launched
+through the API with a parent session can receive the
 parent's approved permissions, custom permission rules, or YOLO permission
-posture. Review a parent's permissions before starting child sessions, especially
+posture. Review a parent's permissions before launching them, especially
 when the parent or its content is not fully trusted.
 
 Do not treat a same-host reverse proxy as a credential. Requests forwarded by a

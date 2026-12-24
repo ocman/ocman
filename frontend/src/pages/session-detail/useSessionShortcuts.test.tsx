@@ -2,6 +2,7 @@
 
 import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Session } from '../../lib/api';
 import { useShortcutRegistry } from '../../lib/shortcutRegistry';
 import { useSessionShortcuts } from './useSessionShortcuts';
 
@@ -12,7 +13,7 @@ describe('useSessionShortcuts', () => {
     const create = vi.fn();
     renderHook(() => useSessionShortcuts({
       session: null, jumpToSession: vi.fn(),
-      handleVSCodeShortcut: vi.fn(), handleNewSession: create,
+      handleVSCodeShortcut: vi.fn(), handleNewSession: create, handleNewChildSession: vi.fn(),
       openMessageJumpPicker: vi.fn(), openModelPicker: vi.fn(),
     }));
     const shortcut = useShortcutRegistry.getState().shortcuts.get('session.new-session');
@@ -27,6 +28,7 @@ describe('useSessionShortcuts', () => {
       jumpToSession: vi.fn(),
       handleVSCodeShortcut: vi.fn(),
       handleNewSession: vi.fn(),
+      handleNewChildSession: vi.fn(),
       openMessageJumpPicker: vi.fn(),
       openModelPicker,
     }));
@@ -35,4 +37,16 @@ describe('useSessionShortcuts', () => {
     expect(openModelPicker).toHaveBeenCalledOnce();
   });
 
+  it('creates a child only from an existing session', () => {
+    const create = vi.fn();
+    const options = { session: null, jumpToSession: vi.fn(), handleVSCodeShortcut: vi.fn(), handleNewSession: vi.fn(),
+      handleNewChildSession: create, openMessageJumpPicker: vi.fn(), openModelPicker: vi.fn() };
+    const { rerender } = renderHook((session: Session | null) => useSessionShortcuts({ ...options, session }), { initialProps: null as Session | null });
+    const shortcut = () => useShortcutRegistry.getState().shortcuts.get('session.new-child-session');
+    expect(shortcut()?.enabled?.()).toBe(false);
+    rerender({ id: 's1' } as Session);
+    expect(shortcut()?.enabled?.()).toBe(true);
+    shortcut()?.handler(new KeyboardEvent('keydown'));
+    expect(create).toHaveBeenCalledOnce();
+  });
 });

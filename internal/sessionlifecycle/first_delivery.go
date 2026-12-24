@@ -44,8 +44,8 @@ func (m *Module) recordDraftCreator(ctx context.Context, platform, sessionID str
 		err = m.d.RecordDraftCreator(write, platform, sessionID, parent)
 	}
 	if err != nil {
-		log.WithContext(ctx).WithFields(log.Fields{"session_id": sessionID, "platform": platform}).WithError(err).Error("recording investigation session lineage")
-		return errors.New("could not record investigation session lineage; retry first delivery")
+		log.WithContext(ctx).WithFields(log.Fields{"session_id": sessionID, "platform": platform}).WithError(err).Error("recording session lineage")
+		return errors.New("could not record session lineage; retry first delivery")
 	}
 	return nil
 }

@@ -3,7 +3,6 @@ import './CommandPalette.css';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useProjects, useSessions } from '../lib/queries';
 import { useUiStore } from '../lib/uiStore';
-import { useWorktreeLaunch } from '../lib/useCapabilities';
 import { cleanTitle, formatProjectActivity, fuzzyMatch, fuzzyRank, fuzzyScore, relativeTime, shortPath } from '../lib/format';
 import { isTerminalStatus } from '../lib/sessionStatus';
 import type { Session, Project, DirectoryBrowseEntry, DirectorySearchEntry } from '../lib/api';
@@ -84,16 +83,6 @@ const STATIC_COMMANDS: CommandItem[] = [
   { kind: 'command', id: 'cmd.shortcuts', label: 'shortcuts', description: 'Open keyboard shortcuts' },
 ];
 
-// `cmd.worktree` is the /wt palette entry. Listed separately so it can
-// be filtered out by useWorktreeLaunch() without mutating
-// STATIC_COMMANDS in place.
-const WORKTREE_COMMAND: CommandItem = {
-  kind: 'command',
-  id: 'cmd.worktree',
-  label: 'wt',
-  description: 'New worktree session',
-};
-
 const SCOPED_COMMANDS: ScopedItem[] = [
   { kind: 'scoped', id: 'scoped.model', label: 'model', description: 'Change model (session-scoped)' },
   { kind: 'scoped', id: 'scoped.agent', label: 'agent', description: 'Switch agent (session-scoped)' },
@@ -172,8 +161,6 @@ export function CommandPalette() {
   const location = useLocation();
   const browseDirectories = api.browseDirectories;
   const searchDirectories = api.searchDirectories;
-  const launchAllowed = useWorktreeLaunch();
-  const openWorktreeForm = useUiStore((s) => s.openWorktreeForm);
   const paletteOpen = useUiStore((s) => s.paletteOpen);
   const { inputRef, focusInput, restoreFocus } = usePaletteFocus();
   const paletteMode = useUiStore((s) => s.paletteMode);
@@ -190,12 +177,10 @@ export function CommandPalette() {
   const sessions = useSessions({ limit: 100, excludePluginSessions: mode === 'search' && !includePluginSessions ? 1 : undefined }, { enabled: paletteOpen && mode === 'search' }).data ?? null;
   const { matches: contentMatches, status: contentSearchStatus } = usePaletteContentSearch(paletteOpen && mode === 'search', query, includePluginSessions);
   const [actionInvocation, setActionInvocation] = useState<{ label: string; request: PluginActionRequest } | null>(null);
-  const [worktreeError, setWorktreeError] = useState<string | null>(null);
-  const worktreeLookup = useRef<AbortController | null>(null);
-  useEffect(() => () => { worktreeLookup.current?.abort(); }, [location.key, paletteOpen]);
+  const [projectStartError, setProjectStartError] = useState<string | null>(null);
 
   const projectQuery = useProjects({ enabled: paletteOpen && mode === 'project-session' });
-  const { projects: projectList, start: startProjectSession } = useOneOffProjects(projectQuery.data, projectSessionInitialRemoteId || new URLSearchParams(location.search).get('remoteId') || 'local', setWorktreeError);
+  const { projects: projectList, start: startProjectSession } = useOneOffProjects(projectQuery.data, projectSessionInitialRemoteId || new URLSearchParams(location.search).get('remoteId') || 'local', setProjectStartError);
   const projectListError = projectList ? null : projectQuery.error ? projectQuery.error.message || 'Failed to load projects' : null;
   // The requested project is preselected once per open; later refetches keep the user's selection.
   const [preselectedFor, setPreselectedFor] = useState<string | null>(null);
@@ -213,11 +198,11 @@ export function CommandPalette() {
   }, []);
 
   const closePalette = useCallback((dismiss = false) => {
-    setWorktreeError(null);
+    setProjectStartError(null);
     resetProjectBrowser();
     rawClosePalette();
     if (dismiss) restoreFocus();
-  }, [rawClosePalette, resetProjectBrowser, restoreFocus, setWorktreeError]);
+  }, [rawClosePalette, resetProjectBrowser, restoreFocus, setProjectStartError]);
 
   const openProjectBrowser = useCallback((directory?: string, opts?: { query?: string }) => {
     projectBrowserAbortRef.current?.abort();
@@ -272,8 +257,8 @@ export function CommandPalette() {
       });
   }, [browseDirectories, inputRef]);
 
-  // Best-effort project inference for `cmd.worktree` so invoking /wt
-  // from a project page or session page pre-fills the project field.
+  // Best-effort project inference, so plugin actions invoked from a
+  // project or session page get that project as context.
   // Falls back to undefined on global pages.
   const inferredProjectDir = useMemo(() => {
     const path = location.pathname;
@@ -307,7 +292,6 @@ export function CommandPalette() {
   const contributions = usePluginActions(inferredProjectDir, paletteOpen && mode === 'command');
   const staticCommands: CommandItem[] = useMemo(() => [
     ...STATIC_COMMANDS,
-    ...(launchAllowed ? [WORKTREE_COMMAND] : []),
     ...contributions.actions.map((item): CommandItem => ({
       kind: 'command',
       id: `action:${item.ownerId}:${item.pluginId}:${item.action.id}`,
@@ -326,7 +310,7 @@ export function CommandPalette() {
         },
       }),
     })),
-  ], [launchAllowed, contributions.actions, contributions.context, setActionInvocation]);
+  ], [contributions.actions, contributions.context, setActionInvocation]);
 
   useEffect(() => {
     if (!paletteOpen) return;
@@ -583,27 +567,6 @@ export function CommandPalette() {
       closePalette();
       useUiStore.getState().dispatchCommand({ kind: 'scoped', id: item.id, label: item.label, description: item.description });
     } else if (item.kind === 'command') {
-      if (item.id === 'cmd.worktree') {
-        worktreeLookup.current?.abort();
-        const controller = new AbortController();
-        worktreeLookup.current = controller;
-        setWorktreeError(null);
-        const params = new URLSearchParams(location.search);
-        const routeID = location.pathname.startsWith('/session/') ? location.pathname.split('/')[2] : undefined;
-        try {
-          const session = routeID && routeID !== 'new'
-            ? sessions?.find((s) => s.id === routeID && (!params.get('platform') || s.platform === params.get('platform')))
-              ?? (await api.session(routeID, 1, 0, controller.signal, params.get('platform') ?? undefined)).session : undefined;
-          if (routeID && routeID !== 'new' && !session) throw new Error('Session unavailable');
-          if (controller.signal.aborted) return;
-          closePalette();
-          openWorktreeForm({ projectDir: session?.directory ?? (routeID === 'new' ? params.get('dir') ?? undefined : inferredProjectDir),
-            remoteId: session?.remoteId ?? params.get('remoteId') ?? 'local' });
-        } catch {
-          if (!controller.signal.aborted) setWorktreeError('Could not resolve worktree project. Try again.');
-        }
-        return;
-      }
       closePalette();
       if (item.run) {
         item.run();
@@ -684,7 +647,7 @@ export function CommandPalette() {
           {mode === 'search' ? <PaletteSearchOptions checked={includePluginSessions} onChange={setIncludePluginSessions} inputRef={inputRef} /> : <kbd className="oc-cmd-kbd">ESC</kbd>}
         </div>
         {contributions.unavailable && <p role="status">Some plugin actions are unavailable.</p>}
-        {worktreeError && <InlineAlert>{worktreeError}</InlineAlert>}
+        {projectStartError && <InlineAlert>{projectStartError}</InlineAlert>}
         {mode === 'project-session' && projectResolutionError && <InlineAlert>{projectResolutionError}</InlineAlert>}
         {mode === 'project' && projectBrowser.open && (
           <div className="oc-cmd-browser-bar">

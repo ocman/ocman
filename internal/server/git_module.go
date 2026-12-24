@@ -25,8 +25,8 @@ func (s *Server) gitModule() *gitmod.Module {
 	})
 }
 
-// worktreePlatform resolves a worktree session's platform. /wt from a
-// session splits onto the parent's platform, not the default.
+// worktreePlatform resolves a worktree session's platform. A
+// launch naming a parent session splits onto the parent's platform, not the default.
 func (s *Server) worktreePlatform(r *http.Request, host hostsvc.Host, requested, model, parentSessionID string) (string, string, error) {
 	if requested == "" {
 		requested = httpx.PlatformHint(r)

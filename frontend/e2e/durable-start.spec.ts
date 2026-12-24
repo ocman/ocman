@@ -59,6 +59,33 @@ test('recovers server-only text and selections before allowing draft autosave', 
   expect(writes).toEqual(expect.arrayContaining([expect.objectContaining({ text: 'Server-only prompt', title: 'Saved title', agent: 'plan' })]));
 });
 
+test('Alt+Shift+C opens a draft linked to the current session', async ({ mockedPage: page }) => {
+  const id = 'ocm_11234567-89ab-4cde-8fab-0123456789ab';
+  let draft: (BackendConversationDraft & { parentSessionId: string }) | undefined;
+  let created: unknown;
+  await page.route('**/api/sessions/prepare', (route) => route.fulfill({ json: {
+    platform: 'opencode', agents: [], commands: [], models: { hasProviders: true, models: [] }, liveConnection: true,
+  } }));
+  await page.route('**/api/git/info*', (route) => route.fulfill({ json: {} }));
+  await page.route('**/api/worktree/list*', (route) => route.fulfill({ json: { worktrees: [] } }));
+  await page.route('**/api/session-drafts**', (route) => {
+    const request = route.request();
+    const list = new URL(request.url()).pathname.endsWith('/session-drafts');
+    if (list && request.method() === 'POST') {
+      created = request.postDataJSON();
+      draft = { id, metadata: { draftId: id, directory: MOCK_SESSION.directory, platform: 'opencode', remoteId: 'local' },
+        phase: 'draft', createdAt: Date.now(), steps: {}, parentSessionId: MOCK_SESSION.id };
+    } else if (draft && request.method() === 'PUT') draft = { ...draft, metadata: request.postDataJSON() };
+    return route.fulfill({ json: list && request.method() === 'GET' ? (draft ? [draft] : []) : draft });
+  });
+  await page.goto(`/session/${MOCK_SESSION.id}`);
+  await expect(page.getByTestId('conversation-composer').or(page.getByRole('textbox', { name: /message/i })).first()).toBeVisible();
+  await page.keyboard.press('Alt+Shift+KeyC');
+  await expect(page).toHaveURL(new RegExp(`/session/${id}\\?dir=`));
+  await expect(page.getByText(/^Child of /)).toBeVisible();
+  expect(created).toMatchObject({ directory: MOCK_SESSION.directory, parentSessionId: MOCK_SESSION.id });
+});
+
 test('persists first input, keeps the sidebar ID and queues follow-ups during setup', async ({ mockedPage: page }) => {
   const id = 'ocm_01234567-89ab-4cde-8fab-0123456789ab';
   let draft: BackendConversationDraft = { id, metadata: { draftId: id, directory: MOCK_SESSION.directory, platform: 'opencode' },

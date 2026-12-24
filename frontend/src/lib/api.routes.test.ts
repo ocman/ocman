@@ -147,7 +147,6 @@ const rows: Array<[string, () => Promise<unknown>, string, string, unknown?]> = 
   ['routines.remove', () => api.routines.remove('r'), 'DELETE', '/api/routines/r'],
   ['routines.run', () => api.routines.run('r'), 'POST', '/api/routines/r/run'],
   ['routines.history', () => api.routines.history('r', { limit: 5, before: { createdAt: 9, id: 'x' } }), 'GET', '/api/routines/r/history?limit=5&beforeCreatedAt=9&beforeId=x'],
-  ['approvedPermissions', () => api.approvedPermissions('s'), 'GET', '/api/session/s/approved-permissions'],
   ['getPromptSections', () => api.getPromptSections(), 'GET', '/api/settings/prompt-sections'],
   ['setPromptSections', () => api.setPromptSections([{ title: 't', content: 'c' }]), 'POST', '/api/settings/prompt-sections', [{ title: 't', content: 'c' }]],
   ['getSharingEnabled', () => api.getSharingEnabled(), 'GET', '/api/settings/sharing'],

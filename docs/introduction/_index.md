@@ -36,7 +36,7 @@ Optional:
 
 | Tool | Unlocks | Hint |
 |------|---------|------|
-| tmux | launching managed OpenCode, Claude or Codex sessions, /wt worktree sessions and browser terminals | `brew install tmux` |
+| tmux | launching managed OpenCode, Claude or Codex sessions, worktree sessions and browser terminals | `brew install tmux` |
 | OpenCode database | OpenCode history import and live actions | Run OpenCode once to create its database, then restart ocman. |
 
 A missing or empty OpenCode database does not prevent using the dashboard,
@@ -101,9 +101,9 @@ for active conversations by default. Use the filters to include plugin,
 routine, or Factory sessions. To get an *interactive* session (composer,
 permission replies, abort), let ocman launch it:
 
-1. Press <kbd>⌘K</kbd> to open the command palette.
-2. Run `/wt` to create a git worktree session, or use the project's
-   **Worktrees** view.
+1. Press <kbd>Option/Alt+N</kbd> and pick a project.
+2. Keep **New worktree** as the target to work in a separate git worktree, or
+   choose the current checkout, then send your first prompt.
 
 Ocman requires OpenCode v2 or later. It runs one managed OpenCode server for
 the whole machine and connects to it automatically, so parallel worktree

@@ -116,8 +116,14 @@ characters in stored prompts and replies on this machine, even in older sessions
 Matching conversations show an excerpt. Sessions on remote machines still match
 by title or directory only. Plugin sessions are hidden by default. To find them,
 open **Search options** on the right of the search bar and check **Include plugin sessions**.
-`/new [title]`, `/clear` and `/wt` cover the common actions, and renaming is
+`/new [title]` and `/clear` cover the common actions, and renaming is
 keyboard-driven.
+
+**Child sessions.** <kbd>Option/Alt+C</kbd> opens an independent new session in
+the current project. <kbd>Option/Alt+Shift+C</kbd> opens one linked to the current
+session, so the sidebar nests it under its parent. The composer shows the parent
+until you send the first prompt. The link affects display only: a child starts
+without the parent's conversation or permissions, and archives separately.
 
 When OpenCode shows a file-backed skill command as a mention such as `@review-pr`,
 click it to open `SKILL.md` and browse the skill's supporting files. The explorer
@@ -226,13 +232,13 @@ results when the window is resized. Inbox uses a list-to-reader layout on phones
 
 ## Worktrees and parallel work
 
-`/wt` creates a git worktree under `<repo-parent>/.worktrees/<repo>/<slug>/`
-and runs the session in it. Worktrees give parallel sessions separate files and
+The **New worktree** target in the new-session composer creates a git worktree
+under `<repo-parent>/.worktrees/<repo>/<slug>/` and runs the session in it. To name
+the branch or pick a base ref, use the project's **Worktrees** view. Worktrees give parallel sessions separate files and
 staging areas without requiring separate agent runtimes. By default, OpenCode
 shares one server across projects on the machine; a separate platform connection
-can have its own server. Child sessions inherit the parent's
-"Allow always" permissions and its live permission mode, so a YOLO parent
-doesn't spawn children that stall on prompts.
+can have its own server. New sessions use the permission mode chosen in the
+composer.
 
 ## Forge integration
 

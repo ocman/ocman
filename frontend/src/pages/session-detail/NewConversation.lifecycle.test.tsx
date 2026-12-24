@@ -100,7 +100,7 @@ function Child() {
     portAvailable: true, caps: {} as UseSessionActionsOptions['caps'], pendingPermission: null, pendingQuestion: null,
     selectedModel: '', selectedAgent: '', selectedReasoning: '', activeAgent: '',
     recentSessionsRef: useRef([]), messagesRef: useRef([]), partsRef: useRef([]), isRunningRef: busy,
-    failedSends, setFailedSends, pending, navigate: noop, navigateToSession: noop, openWorktreeForm: noop,
+    failedSends, setFailedSends, pending, navigate: noop, navigateToSession: noop,
     handleCompact: async () => {}, handleNewSession: async () => {}, handleTmuxShortcut: noop,
     openModal: noop, setShowRenameToast: noop,
     setShowDisconnectedToast: noop, setRestartToastMessage: noop, setCopyToastMessage: noop,

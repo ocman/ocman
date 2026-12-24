@@ -101,7 +101,7 @@ Read `internal/sessionlifecycle` for prepare/start and first delivery, and
 
 ## Worktrees and permissions
 
-`/wt` and the project Worktrees view use `<repo-parent>/.worktrees/<repo>/<slug>/`.
+The composer's New worktree target and the project Worktrees view use `<repo-parent>/.worktrees/<repo>/<slug>/`.
 Do not create a per-worktree tmux instance. See [platforms.md](platforms.md) for
 runtime sharing and `spec/worktree-sessions/` for design history.
 
@@ -111,8 +111,11 @@ runtime sharing and `spec/worktree-sessions/` for design history.
   into `git branch -m`; keep the path. Failure preserves the provisional name.
   Keep the session's default title for native first-message naming, not the
   branch name. Hide the helper session titled `(worktree-name subagent)`.
-- `/wt` from an existing session passes `parentSessionId` to create-and-launch.
-  New conversations have no parent to inherit from.
+- API callers may pass `parentSessionId` to create-and-launch to inherit its
+  permissions. The UI never does.
+- Option/Alt+Shift+C creates a child draft through `POST /api/session-drafts`.
+  Its parent lives in server-owned columns outside editable metadata and becomes
+  a `creator` link before first delivery. It never grants permissions.
 - Record AI and user approval provenance, including one-time decisions and
   original metadata, for command footnotes. Only user `always` and judge-safe
   approvals contribute to inheritance; user `once` is audit-only.

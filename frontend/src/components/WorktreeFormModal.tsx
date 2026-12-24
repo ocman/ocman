@@ -48,8 +48,6 @@ export function WorktreeFormModal() {
   const open = useUiStore((s) => s.worktreeFormOpen);
   const gen = useUiStore((s) => s.worktreeFormGen);
   const initialProject = useUiStore((s) => s.worktreeFormProject);
-  const initialBranch = useUiStore((s) => s.worktreeFormBranch);
-  const parentSessionId = useUiStore((s) => s.worktreeFormParentSessionId);
   const remoteId = useUiStore((s) => s.worktreeFormRemoteId);
   const close = useUiStore((s) => s.closeWorktreeForm);
   const allowed = useWorktreeLaunch(remoteId);
@@ -69,7 +67,7 @@ export function WorktreeFormModal() {
         <ModalHeader title="Worktree sessions unavailable" onClose={close} closeLabel="Close unavailable worktree dialog" />
         <div className={styles.body}>
           <p>
-            The /wt feature requires git, tmux, and opencode on PATH,
+            Worktree sessions require git, tmux, and opencode on PATH,
             plus an OpenCode platform adapter registered.
           </p>
         </div>
@@ -85,8 +83,6 @@ export function WorktreeFormModal() {
     <WorktreeForm
       key={gen}
       initialProject={initialProject}
-      initialBranch={initialBranch}
-      parentSessionId={parentSessionId}
       remoteId={remoteId}
       close={close}
     />
@@ -99,14 +95,12 @@ export function WorktreeFormModal() {
 
 interface WorktreeFormProps {
   initialProject: string | undefined;
-  initialBranch: string | undefined;
-  parentSessionId: string | undefined;
   /** Owning machine of the project; undefined lets the backend infer it. */
   remoteId: string | undefined;
   close: () => void;
 }
 
-function WorktreeForm({ initialProject, initialBranch, parentSessionId, remoteId, close }: WorktreeFormProps) {
+function WorktreeForm({ initialProject, remoteId, close }: WorktreeFormProps) {
   const seedNewSession = useApiStore((s) => s.seedNewSession);
   const navigate = useNavigate();
 
@@ -114,18 +108,14 @@ function WorktreeForm({ initialProject, initialBranch, parentSessionId, remoteId
   // transition thanks to the `key` prop on this component).
   const [projectDir, setProjectDir] = useState<string>(initialProject ?? '');
   const projectList = useProjects().data ?? [];
-  const [branch, setBranch] = useState(initialBranch ?? '');
+  const [branch, setBranch] = useState('');
   const [newBranch, setNewBranch] = useState(true);
   const [baseRef, setBaseRef] = useState('');
-  // Empty = the owner's default; a /wt from a session uses the session's.
   const [refError, setRefError] = useState<string | null>(null);
   const [refRevision, setRefRevision] = useState(0);
   const [stage, setStage] = useState<SubmitStage>('idle');
   const [error, setError] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
-  // Number of always-allow permissions the child would inherit from the
-  // parent session (#101). null = unknown/not applicable (hint hidden).
-  const [inheritCount, setInheritCount] = useState<number | null>(null);
   const branchInputRef = useRef<HTMLInputElement>(null);
 
   const submitting = stage !== 'idle';
@@ -157,29 +147,6 @@ function WorktreeForm({ initialProject, initialBranch, parentSessionId, remoteId
     return () => ctrl.abort();
   }, [projectDir, owner, refRevision]);
 
-  // When launched from a session, look up how many always-allow
-  // permissions would be inherited (#101) so the form can show a hint.
-  // Hidden when the inherit setting is off or the count is 0.
-  useEffect(() => {
-    if (!parentSessionId) return;
-    const ctrl = new AbortController();
-    (async () => {
-      try {
-        const { enabled } = await api.getWorktreeInheritPermissions(ctrl.signal);
-        if (!enabled) {
-          setInheritCount(null);
-          return;
-        }
-        const perms = await api.approvedPermissions(parentSessionId);
-        setInheritCount(perms.length);
-      } catch {
-        // Non-fatal: the hint just won't show.
-        setInheritCount(null);
-      }
-    })();
-    return () => ctrl.abort();
-  }, [parentSessionId]);
-
   const handleClose = useCallback(() => {
     if (submitting) return; // refuse to close mid-submit
     close();
@@ -209,7 +176,6 @@ function WorktreeForm({ initialProject, initialBranch, parentSessionId, remoteId
         branch: branch.trim(),
         newBranch,
         baseRef: newBranch ? baseRef.trim() : undefined,
-        parentSessionId,
         remoteId: owner,
       });
     } catch (err) {
@@ -300,13 +266,6 @@ function WorktreeForm({ initialProject, initialBranch, parentSessionId, remoteId
           )}
 
           {newBranch && refError && <InlineAlert onRetry={() => setRefRevision((revision) => revision + 1)}>{refError}</InlineAlert>}
-
-          {inheritCount !== null && inheritCount > 0 && (
-            <div className={styles.hint} data-testid="worktree-inherit-hint">
-              Will inherit {inheritCount} approved{' '}
-              {inheritCount === 1 ? 'permission' : 'permissions'} from the current session.
-            </div>
-          )}
 
           {error && <InlineAlert><span className={styles.message}>{error}</span></InlineAlert>}
           {warning && (

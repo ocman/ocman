@@ -57,6 +57,7 @@ type ConversationDraft struct {
 	ErrorVersion      int64             `json:"errorVersion"`
 	ErrorAcknowledged bool              `json:"errorAcknowledged"`
 	SetupRetryable    bool              `json:"setupRetryable"`
+	ParentSessionID   string            `json:"parentSessionId,omitempty"`
 	updatedAt         int64
 }
 
@@ -66,7 +67,7 @@ var errDraftSubmissionConflict = errors.New("the first submission is already per
 
 func scanDraft(scan func(...any) error) (d ConversationDraft, err error) {
 	var meta, request, result, steps string
-	err = scan(&d.ID, &meta, &d.Phase, &request, &result, &steps, &d.Error, &d.CreatedAt, &d.SubmittedAt, &d.Archived, &d.ErrorVersion, &d.ErrorAcknowledged, &d.updatedAt)
+	err = scan(&d.ID, &meta, &d.Phase, &request, &result, &steps, &d.Error, &d.CreatedAt, &d.SubmittedAt, &d.Archived, &d.ErrorVersion, &d.ErrorAcknowledged, &d.updatedAt, &d.ParentSessionID)
 	d.Metadata = json.RawMessage(meta)
 	d.Revision = draftVersion(d.Metadata)
 	if request != "" {
@@ -86,7 +87,7 @@ func scanDraft(scan func(...any) error) (d ConversationDraft, err error) {
 
 // Ocman draft IDs are globally allocated, before an owner/native binding exists.
 const draftColumns = `id,metadata,phase,request,result,steps,error,created_at,submitted_at,
-	conversation_draft.id IN (SELECT session_id FROM archived_session), error_version, error_version<=archived_error_version, updated_at`
+	conversation_draft.id IN (SELECT session_id FROM archived_session), error_version, error_version<=archived_error_version, updated_at, parent_session_id`
 
 func (s draftStore) get(ctx context.Context, id string) (ConversationDraft, error) {
 	return scanDraft(s.db.QueryRowContext(ctx, `SELECT `+draftColumns+` FROM conversation_draft WHERE id=?`, id).Scan)
