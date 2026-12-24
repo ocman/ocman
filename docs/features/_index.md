@@ -317,6 +317,8 @@ Authorization and other permanent client errors wait for an explicit refresh.
   still stops them there; sessions launched on your default tmux server by
   older versions must be stopped manually before ocman relaunches them.
 - **Terminals.** In-app browser terminals backed by tmux.
+  The desktop terminal dock remembers which conversations had it open while
+  you switch between them in the same browser tab.
   They use a separate server, `tmux -L ocman-term`, so they do not appear in
   your default server's session list. To attach outside ocman, run
   `tmux -L ocman-term attach-session -t ocman-term` on the owning machine.

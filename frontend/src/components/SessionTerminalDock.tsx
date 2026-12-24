@@ -18,8 +18,11 @@ const MAX_HEIGHT = 700;
 const DEFAULT_HEIGHT = 280;
 const HEIGHT_STORAGE_KEY = 'ocman.terminalDock.height';
 const TITLE_POLL_MS = 3000;
+const sessionsWithOpenDock = new Set<string>();
 
 interface SessionTerminalDockProps {
+  /** Ocman session ID for remembering desktop dock visibility. */
+  sessionId?: string;
   /** Whether tmux is available on the host. */
   tmuxAvailable: boolean;
   /**
@@ -63,8 +66,8 @@ function readStoredHeight(): number {
  * session's directory — plus a "+" to add terminals. Each tab attaches
  * an xterm.js terminal to its window; closing a tab kills the window.
  *
- * Windows are rediscovered from tmux on open, so reloading restores the
- * terminals that are still running.
+ * The desktop dock remembers visibility between visits to a session.
+ * Windows are rediscovered from tmux when the dock mounts.
  */
 export function SessionTerminalDock(props: SessionTerminalDockProps) {
   const phone = useIsPhone();
@@ -73,8 +76,18 @@ export function SessionTerminalDock(props: SessionTerminalDockProps) {
   return <PhoneTerminalAccess><TerminalDock {...props} fullscreen /></PhoneTerminalAccess>;
 }
 
-function TerminalDock({ tmuxAvailable, directory, remoteId, fullscreen = false }: SessionTerminalDockProps & { fullscreen?: boolean }) {
-  const [open, setOpen] = useState(fullscreen);
+function TerminalDock({ sessionId, tmuxAvailable, directory, remoteId, fullscreen = false }: SessionTerminalDockProps & { fullscreen?: boolean }) {
+  const [openMode, setOpenMode] = useState<'closed' | 'open' | 'restoring'>(() => {
+    if (fullscreen) return 'open';
+    return sessionId && sessionsWithOpenDock.has(sessionId) ? 'restoring' : 'closed';
+  });
+  const open = openMode !== 'closed';
+  useEffect(() => {
+    if (!sessionId || fullscreen) return;
+    if (open) sessionsWithOpenDock.add(sessionId);
+    else sessionsWithOpenDock.delete(sessionId);
+  }, [fullscreen, open, sessionId]);
+
   const [height, setHeight] = useState(readStoredHeight);
   const dragRef = useRef<{ startY: number; startHeight: number } | null>(null);
 
@@ -116,8 +129,9 @@ function TerminalDock({ tmuxAvailable, directory, remoteId, fullscreen = false }
       try {
         const { windows: live } = await withDeadline(15_000, (signal) => api.term.listWindows(directory, remoteId, signal), readController.signal);
         if (cancelled || current !== request || document.hidden) return;
+        if (live.length === 0) setOpenMode((mode) => mode === 'restoring' ? 'closed' : mode);
         setWindows((previous) => {
-          if (previous.length > 0 && live.length === 0) setOpen(false);
+          if (previous.length > 0 && live.length === 0) setOpenMode('closed');
           return live;
         });
         setDiscoveredGeneration(generation);
@@ -154,7 +168,7 @@ function TerminalDock({ tmuxAvailable, directory, remoteId, fullscreen = false }
   // the panel stuck on "Loading…".
   const creatingRef = useRef(false);
   useEffect(() => {
-    if (!open || document.hidden || !directory || !tmuxAvailable || discoveredGeneration !== discoveryGeneration.current || windows.length > 0 || creatingRef.current) return;
+    if (openMode !== 'open' || document.hidden || !directory || !tmuxAvailable || discoveredGeneration !== discoveryGeneration.current || windows.length > 0 || creatingRef.current) return;
     let cancelled = false;
     (async () => {
       creatingRef.current = true;
@@ -172,7 +186,7 @@ function TerminalDock({ tmuxAvailable, directory, remoteId, fullscreen = false }
       }
     })();
     return () => { cancelled = true; };
-  }, [open, directory, windows.length, remoteId, tmuxAvailable, discoveredGeneration]);
+  }, [openMode, directory, windows.length, remoteId, tmuxAvailable, discoveredGeneration]);
 
   const handleAdd = useCallback(async () => {
     if (!directory || busy) return;
@@ -183,7 +197,7 @@ function TerminalDock({ tmuxAvailable, directory, remoteId, fullscreen = false }
         prev.some((w) => w.name === window) ? prev : [...prev, { name: window, title: '' }],
       );
       setActive(window);
-      setOpen(true);
+      setOpenMode('open');
     } catch (e) {
       remoteLog.error('terminal: create window failed', e);
     } finally {
@@ -194,7 +208,7 @@ function TerminalDock({ tmuxAvailable, directory, remoteId, fullscreen = false }
   // Clicking a tab selects it and ensures the panel is open.
   const handleSelect = useCallback((window: string) => {
     setActive(window);
-    setOpen(true);
+    setOpenMode('open');
   }, []);
 
   const handleClose = useCallback(async (window: string) => {
@@ -202,7 +216,7 @@ function TerminalDock({ tmuxAvailable, directory, remoteId, fullscreen = false }
     // Optimistically drop the tab; restore on failure.
     setWindows((prev) => {
       const next = prev.filter((w) => w.name !== window);
-      if (next.length === 0) setOpen(false);
+      if (next.length === 0) setOpenMode('closed');
       setActive((cur) => (cur === window ? next[next.length - 1]?.name ?? null : cur));
       return next;
     });
@@ -271,7 +285,7 @@ function TerminalDock({ tmuxAvailable, directory, remoteId, fullscreen = false }
         {!fullscreen && <button
           type="button"
           className={`oc-term-dock-tab${open ? ' active' : ''}`}
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => setOpenMode(open ? 'closed' : 'open')}
           title={open ? 'Hide terminal' : 'Show terminal'}
           aria-expanded={open}
         >

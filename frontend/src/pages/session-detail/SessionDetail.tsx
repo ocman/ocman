@@ -1060,10 +1060,9 @@ export function SessionDetail({ id }: SessionDetailProps) {
           )}
           {(session ?? newConversation) && (
             <SessionTerminalDock
-              // Remount per owner + directory so tabs and in-flight
-              // terminal calls never leak onto another machine's shells.
-              // Prefixed: NewConversation is a sibling keyed by owner:dir.
-              key={`terminal:${session?.remoteId ?? newConversation?.remoteId ?? 'local'}:${session?.directory ?? newConversation?.directory}`}
+              // Scope visibility to the conversation and terminal calls to its host and directory.
+              key={`terminal:${session?.id ?? ''}:${session?.remoteId ?? newConversation?.remoteId ?? 'local'}:${session?.directory ?? newConversation?.directory}`}
+              sessionId={session?.id}
               tmuxAvailable={tmux.available}
               directory={session?.directory ?? newConversation?.directory}
               remoteId={session?.remoteId ?? newConversation?.remoteId}

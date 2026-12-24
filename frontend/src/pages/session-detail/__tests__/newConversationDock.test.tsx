@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { flushPromises, renderSessionPage } from './harness';
+import { flushPromises, makeSession, makeSessionDetail, renderSessionPage } from './harness';
 
 vi.mock('../NewConversation', () => ({ NewConversation: () => <div data-testid="new-conversation" /> }));
 vi.mock('../../../components/TerminalPane', () => ({
@@ -46,4 +46,46 @@ it('drops a pending terminal from the previous machine after a machine switch', 
   const terminals = within(screen.getByRole('tablist', { name: 'Terminals' }));
   expect(terminals.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['m2 shell']);
   expect(screen.queryByTestId('terminal-pane')).not.toBeInTheDocument();
+});
+
+it('restores terminal visibility separately for sessions sharing a directory', async () => {
+  const first = makeSession({ id: 'sess_terminal_first', directory: '/repo' });
+  const second = makeSession({ id: 'sess_terminal_second', directory: '/repo' });
+  const term = {
+    listWindows: vi.fn().mockResolvedValue({ windows: [{ name: 'shell', title: 'Shell' }] }),
+    createWindow: vi.fn(),
+    killWindow: vi.fn(),
+  };
+  const page = renderSessionPage({
+    sessionId: first.id,
+    detail: makeSessionDetail(first),
+    sessions: [first, second],
+    tmuxAvailable: true,
+    apiOverrides: { term },
+    storeOverrides: { getSession: vi.fn(async (id: string) => makeSessionDetail(id === first.id ? first : second)) },
+  });
+  const switchTo = async (id: string) => {
+    await act(async () => page.navigate(`/session/${id}`));
+    await screen.findByRole('button', { name: 'Terminal' });
+  };
+
+  fireEvent.click(await screen.findByRole('tab', { name: 'Shell' }));
+  expect(await screen.findByTestId('terminal-pane')).toHaveTextContent('shell@');
+  await switchTo(second.id);
+  expect(screen.getByRole('button', { name: 'Terminal' })).toHaveAttribute('aria-expanded', 'false');
+  await switchTo(first.id);
+  expect(await screen.findByTestId('terminal-pane')).toHaveTextContent('shell@');
+  expect(term.createWindow).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Terminal' }));
+  await switchTo(second.id);
+  await switchTo(first.id);
+  expect(screen.getByRole('button', { name: 'Terminal' })).toHaveAttribute('aria-expanded', 'false');
+
+  fireEvent.click(await screen.findByRole('tab', { name: 'Shell' }));
+  await switchTo(second.id);
+  term.listWindows.mockResolvedValue({ windows: [] });
+  await switchTo(first.id);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Terminal' })).toHaveAttribute('aria-expanded', 'false'));
+  expect(term.createWindow).not.toHaveBeenCalled();
 });
