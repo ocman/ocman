@@ -79,10 +79,10 @@ func jsonLen(text string) int {
 		}
 		r, size := utf8.DecodeRuneInString(text[i:])
 		i += size
-		switch {
-		case r == utf8.RuneError:
+		switch r {
+		case utf8.RuneError:
 			size = 3 // an invalid byte becomes U+FFFD
-		case r == '\u2028' || r == '\u2029':
+		case '\u2028', '\u2029':
 			size = 6
 		}
 		n += size
