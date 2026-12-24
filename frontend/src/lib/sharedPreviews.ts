@@ -56,10 +56,19 @@ export function publishPreview(owner: string, preview: PreviewResult, read: numb
   });
 }
 
+/** The identity a linked PR has for the same pull request. */
+function linkedPRIdentity(preview: PreviewResult) {
+  const { kind, provider, url, status } = preview;
+  const forgejo = provider.startsWith('forgejo:');
+  if (kind !== 'pr' || !url || !status || (provider !== 'github' && !forgejo)) return undefined;
+  const { host, repo, number } = previewPRContext(preview, url);
+  // URL parsing drops an explicit default port, which linked PRs keep.
+  return { host: forgejo ? provider.slice('forgejo:'.length) : host, repo, number };
+}
+
 export function useSharedPreview(owner: string, preview: PreviewResult) {
   const { data } = useQuery<Snapshot>({ queryKey: previewKey(owner, preview), queryFn: skipToken, subscribed: !!preview.url }, queryClient);
   const current = data?.preview ?? preview;
-  const isForgePR = current.kind === 'pr' && !!current.url && !!current.status && (current.provider === 'github' || current.provider.startsWith('forgejo:'));
-  const [merged] = useConfirmedMerges(queryClient, [isForgePR ? previewPRContext(current, current.url!) : undefined]);
+  const [merged] = useConfirmedMerges(queryClient, [linkedPRIdentity(current)]);
   return merged && current.status !== 'Merged' ? { ...current, status: 'Merged' } : current;
 }
