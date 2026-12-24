@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -76,8 +77,8 @@ func TestDirectSendSharesAReferencedAside(t *testing.T) {
 			t.Fatalf("a reference right after a link was dropped: %q", sent)
 		}
 	}
-	for i, link := range []string{"see <https://x.dev/a]@btw-1>", "see https://x.dev/a](b,@btw-1)"} {
-		if rr := postMessage(t, srv, "s1", `{"message":"`+link+`","shareAsides":true}`); rr.Code != http.StatusNoContent {
+	for i, link := range []string{"see <https://x.dev/a]@btw-1>", "see https://x.dev/a](b,@btw-1)", `see \[a https://x.dev/a](b),@btw-1`} {
+		if rr := postMessage(t, srv, "s1", `{"message":`+strconv.Quote(link)+`,"shareAsides":true}`); rr.Code != http.StatusNoContent {
 			t.Fatal(rr.Code, rr.Body)
 		}
 		if sent := q.sentMessages()[6+i]; sent != link {

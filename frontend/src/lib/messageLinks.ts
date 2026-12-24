@@ -2,15 +2,38 @@
 // mirrors this: what a message shares must match what the transcript draws.
 
 const STOP = /[\s<>"'`]/;
+const AUTOLINK = /^<[a-z][a-z0-9+.-]*:/i;
 
-/** Whether a `[` before index on its line is still open, so that `](` can end a link's label. */
+/** Whether a `[` before index on its line is still open, so that `](` can end a link's
+ *  label. As in Markdown, escaped ones, inline code and `<…>` links don't count. */
 function inLabel(text: string, index: number) {
-  let closed = 0;
-  for (let i = index - 1; i >= 0 && text[i] !== '\n'; i--) {
-    if (text[i] === ']') closed++;
-    else if (text[i] === '[' && closed-- === 0) return true;
+  let depth = 0;
+  for (let i = text.lastIndexOf('\n', index - 1) + 1; i < index; i++) {
+    const char = text[i];
+    if (char === '\\') i++;
+    else if (char === '[') depth++;
+    else if (char === ']') depth = Math.max(0, depth - 1);
+    else if (char === '<' && AUTOLINK.test(text.slice(i, index))) {
+      const end = delimitedEnd(text, i, '>');
+      if (text[end] === '>') i = end;
+    } else if (char === '`') {
+      const run = /^`+/.exec(text.slice(i, index))![0].length;
+      i = codeEnd(text, i + run, run) - 1;
+    }
   }
-  return false;
+  return depth > 0;
+}
+
+/** The end of inline code that opened with this many backticks, or from when nothing on the line closes it. */
+function codeEnd(text: string, from: number, run: number) {
+  for (let i = from; i < text.length && text[i] !== '\n'; i++) {
+    if (text[i] !== '`') continue;
+    const start = i;
+    while (text[i] === '`') i++;
+    if (i - start === run) return i;
+    i--;
+  }
+  return from;
 }
 
 /** The end of a bare URL. Brackets it opened belong to it; a parenthesis it never closes does not. */
@@ -25,7 +48,7 @@ function bareEnd(text: string, start: number) {
     else if (char === '[') brackets++;
     else if (char === ']') {
       if (brackets) brackets--;
-      else if (text[end + 1] === '(' && inLabel(text, start)) break;
+      else if (text[end + 1] === '(' && text[end - 1] !== '\\' && inLabel(text, start)) break;
     }
   }
   return opens[0] ?? end;

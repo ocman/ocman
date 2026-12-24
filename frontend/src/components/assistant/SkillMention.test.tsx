@@ -18,9 +18,9 @@ it('links the label and the target of a Markdown link separately', () => {
   expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['https://x.dev/a', 'https://y.dev/b']);
 });
 
-it('keeps a plain URL whole when its path contains the same characters', () => {
+it.each(['See ', 'See \\[a ', 'See `[` '])('keeps a plain URL whole after %j when its path contains the same characters', (before) => {
   const href = 'https://x.dev/a](b)';
-  render(<SkillMentionText text={`See ${href}, then continue.`} />);
+  render(<SkillMentionText text={`${before}${href}, then continue.`} />);
   expect(screen.getByRole('link')).toHaveAttribute('href', href);
 });
 

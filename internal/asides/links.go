@@ -11,6 +11,8 @@ import (
 
 var linkStart = regexp.MustCompile(`\]\(<|\]\(|<[A-Za-z][A-Za-z0-9+.-]*:|://|[Ww][Ww][Ww]\.`)
 
+var autolink = regexp.MustCompile(`^<[A-Za-z][A-Za-z0-9+.-]*:`)
+
 // linkSpans finds everything that is part of a link: bare ones, links in angle
 // brackets and Markdown targets.
 func linkSpans(text string) [][2]int {
@@ -37,21 +39,51 @@ func linkSpans(text string) [][2]int {
 }
 
 // inLabel reports whether a "[" before index on its line is still open, so that
-// "](" can end a link's label.
+// "](" can end a link's label. As in Markdown, escaped ones, inline code and <…>
+// links don't count.
 func inLabel(text string, index int) bool {
-	closed := 0
-	for i := index - 1; i >= 0 && text[i] != '\n'; i-- {
+	depth := 0
+	for i := strings.LastIndexByte(text[:index], '\n') + 1; i < index; i++ {
 		switch text[i] {
-		case ']':
-			closed++
+		case '\\':
+			i++
 		case '[':
-			if closed == 0 {
-				return true
+			depth++
+		case ']':
+			depth = max(0, depth-1)
+		case '<':
+			if autolink.MatchString(text[i:index]) {
+				if end := delimitedEnd(text, i, '>'); end < len(text) && text[end] == '>' {
+					i = end
+				}
 			}
-			closed--
+		case '`':
+			run := 0
+			for i+run < index && text[i+run] == '`' {
+				run++
+			}
+			i = codeEnd(text, i+run, run) - 1
 		}
 	}
-	return false
+	return depth > 0
+}
+
+// codeEnd returns the end of inline code that opened with run backticks, or from
+// when nothing on the line closes it.
+func codeEnd(text string, from, run int) int {
+	for i := from; i < len(text) && text[i] != '\n'; i++ {
+		start := i
+		for i < len(text) && text[i] == '`' {
+			i++
+		}
+		if i-start == run {
+			return i
+		}
+		if i > start {
+			i--
+		}
+	}
+	return from
 }
 
 // bareEnd returns the end of a bare URL. Brackets it opened belong to it; a
@@ -74,7 +106,7 @@ scan:
 		case ']':
 			if brackets > 0 {
 				brackets--
-			} else if strings.HasPrefix(text[end:], "](") && inLabel(text, start) {
+			} else if strings.HasPrefix(text[end:], "](") && text[end-1] != '\\' && inLabel(text, start) {
 				break scan
 			}
 		}

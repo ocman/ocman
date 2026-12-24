@@ -13,6 +13,7 @@ it.each<[string, number[]]>([
   ['@btw-0 @btw-01 @btw-', []], ['é@btw-1 @btw-1é', []], ['@btw-12345678901234567890', []], ['@btw-@btw-5', []], ['@BTW-1', []],
   ['https://x.dev/@btw-1', []], ['https://x.dev/?u=@btw-1&v', []], ['x.dev/#@btw-1 a+@btw-1', []], ['[@btw-1](https://x.dev)', [1]],
   ['https://x.dev/a,@btw-1', []], ['(HTTPS://x.dev/(@btw-1)', []], ['www.x.dev/a;@btw-1', []], ['[a](/b,@btw-1)', []], ['https://x.dev(@btw-1 for details)', [1]], ['https://x.dev/a_(@btw-1)', []], ['https://x.dev/((@btw-1)', [1]], ['https://x.dev/((@btw-1))', []], ['https://x.dev/a, @btw-1', [1]],
+  ['\\[a https://x.dev/a](b),@btw-1', []], ['\\\\[a https://x.dev/a](b),@btw-1', [1]], ['[a\\] https://x.dev/a](b),@btw-1', [1]], ['[a https://x.dev/a\\](b),@btw-1', []], ['`[` https://x.dev/a](b),@btw-1', []], ['``[ ` `` https://x.dev/a](b),@btw-1', []], ['` [ https://x.dev/a](b),@btw-1', [1]], ['<https://y.dev/[> https://x.dev/a](b),@btw-1', []],
   ['https://x.dev/a](b,@btw-1)', []], ['[a] https://x.dev/a](b,@btw-1)', []], ['[see https://x.dev/p](/a)@btw-1', [1]], ['[https://x.dev/[a](b,@btw-1)', []],
   ['https://x.dev/(@btw-1,\u00a0x)', [1]], ['https://x.dev/(a\u00a0(@btw-1)', [1]], ['[a](/b\u3000(@btw-1)', [1]],
   ['[docs](https://x.dev)@btw-1', [1]], ['[docs](https://x.dev/a_(b)),@btw-1', [1]], ['(https://x.dev)@btw-1', [1]], ["(https://x.dev),@btw-1", [1]], ["(https://x.dev/a_(b))@btw-1", [1]], ["'https://x.dev'@btw-1", [1]], ["`https://x.dev`@btw-1", [1]],
