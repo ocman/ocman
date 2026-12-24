@@ -11,6 +11,8 @@ import (
 
 var linkStart = regexp.MustCompile(`\]\(<|\]\(|<[A-Za-z][A-Za-z0-9+.-]*:|://|[Ww][Ww][Ww]\.`)
 
+var maybeLiteral = regexp.MustCompile("[`<\\\\]|~~~|(?:^|\n)(?: {4}| {0,3}\t)")
+
 // linkSpans finds everything that is part of a link: bare ones, links in angle
 // brackets and Markdown targets.
 func linkSpans(text string) [][2]int {
@@ -37,11 +39,12 @@ func linkSpans(text string) [][2]int {
 }
 
 // isLabel reports whether the URL around index is a link's label, as in
-// [https://…](…). Only a "[" right before it counts: guessing from the rest of
-// the line could cut a plain URL short and share a name inside it.
+// [https://…](…). Only a "[" right before it counts, and not after code, an
+// escape or a tag, where it can be literal. When in doubt the URL stays whole:
+// cutting a plain one short could share a name inside it.
 func isLabel(text string, index int) bool {
 	before := strings.TrimRight(text[:index], "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+.-")
-	return strings.HasSuffix(before, "[") && !strings.HasSuffix(before, `\[`)
+	return strings.HasSuffix(before, "[") && !maybeLiteral.MatchString(before)
 }
 
 // bareEnd returns the end of a bare URL. Brackets it opened belong to it; a
@@ -83,10 +86,10 @@ func delimitedEnd(text string, start int, closing byte) int {
 		switch {
 		case isSpace(text[i:]):
 			return i
-		case text[i] == '\\':
-			i++ // an escaped character closes nothing
 		case closing == ')' && text[i] == '(':
-			depth++
+			depth++ // even escaped: the URL in it is drawn past its pair
+		case text[i] == '\\' && i+1 < len(text) && text[i+1] == closing:
+			i++ // an escaped one closes nothing
 		case text[i] == closing:
 			if depth == 0 {
 				return i

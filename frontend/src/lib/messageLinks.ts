@@ -2,13 +2,15 @@
 // mirrors this: what a message shares must match what the transcript draws.
 
 const STOP = /[\s<>"'`]/;
+const MAYBE_LITERAL = /[`<\\]|~~~|(?:^|\n)(?: {4}| {0,3}\t)/;
 
 /** Whether the URL around index is a link's label, as in `[https://…](…)`. Only a `[` right before it
- *  counts: guessing from the rest of the line could cut a plain URL short and share a name inside it. */
+ *  counts, and not after code, an escape or a tag, where it can be literal. When in doubt the URL stays
+ *  whole: cutting a plain one short could share a name inside it. */
 function isLabel(text: string, index: number) {
   let start = index;
   while (start > 0 && /[a-z0-9+.-]/i.test(text[start - 1])) start--;
-  return text[start - 1] === '[' && text[start - 2] !== '\\';
+  return text[start - 1] === '[' && !MAYBE_LITERAL.test(text.slice(0, start));
 }
 
 /** The end of a bare URL. Brackets it opened belong to it; a parenthesis it never closes does not. */
@@ -34,8 +36,8 @@ function delimitedEnd(text: string, start: number, close: '>' | ')') {
   let depth = 0;
   for (let i = start; i < text.length; i++) {
     if (/\s/.test(text[i])) return i;
-    if (text[i] === '\\') i++; // an escaped character closes nothing
-    else if (close === ')' && text[i] === '(') depth++;
+    if (close === ')' && text[i] === '(') depth++; // even escaped: the URL in it is drawn past its pair
+    else if (text[i] === '\\' && text[i + 1] === close) i++; // an escaped one closes nothing
     else if (text[i] === close && depth-- === 0) return i;
   }
   return text.length;
