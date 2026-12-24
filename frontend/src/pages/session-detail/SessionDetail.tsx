@@ -88,6 +88,9 @@ import { useSidebarHintFocus } from './useSidebarHintFocus';
 import { useSessionActions } from './useSessionActions';
 import { useCommitSourceJump, useCommitSourceState } from './useCommitSourceJump';
 import { useMessageQueue } from '../../lib/useMessageQueue';
+import { useAsides } from '../../lib/useAsides';
+import { AsidesContext, type AsideDraft } from '../../lib/asides';
+import { InlineAlert } from '../../components/InlineAlert';
 import { platformMessageCount, useSession } from './useSession';
 import { usePendingSend } from './usePendingSend';
 import { StartProgress } from './StartProgress';
@@ -562,6 +565,19 @@ export function SessionDetail({ id }: SessionDetailProps) {
   const { queue: queuedMessages, refresh: refreshMessageQueue, remove: removeQueuedMessage, move: moveQueuedMessage } =
     useMessageQueue(session?.id, session?.platform);
 
+  const asides = useAsides(session?.id, session?.platform, !!caps.asides);
+  const [asideTarget, setAsideTarget] = useState<{ thread: string; number: number } | null>(null);
+  const asideThread = `${session?.platform}:${session?.id}`;
+  // Numbers repeat between conversations, so a target only counts in its own.
+  const asideScroll = asideTarget?.thread === asideThread ? asideTarget : null;
+  // A reply can target a card from before the loaded history.
+  const asideNotLoaded = view.oldestStoredAt !== undefined &&
+    (asides.context.byNumber.get(asideScroll?.number ?? 0)?.askedAt ?? Infinity) < view.oldestStoredAt;
+  const handleAside = async (draft: AsideDraft) => {
+    const number = await asides.ask(draft);
+    if (number) setAsideTarget({ thread: asideThread, number });
+  };
+
   const {
     awaitingAssistantResponse,
     setAwaitingAssistantResponse,
@@ -823,6 +839,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
             <OcmanRuntimeProvider
               key={`${session.platform}:${session.id}`}
               compactions={view.compactions}
+              asides={asides.asides}
               oldestStoredAt={view.oldestStoredAt}
               messages={messages}
               parts={parts}
@@ -862,7 +879,10 @@ export function SessionDetail({ id }: SessionDetailProps) {
                 <SkillMentions key={`${session.platform}:${session.id}`} sessionId={session.id} platform={session.platform} commands={commands}>
                 <ConversationLaunchContext.Provider value={launchTimeline?.context ?? null}>
                 <ConversationViewContext.Provider value={sessionConversationView}>
+                <AsidesContext.Provider value={asides.context}>
                 <AssistantThread
+                  scrollToAside={asideScroll}
+                  asideNotLoaded={asideNotLoaded}
                   actionBar={actionBar}
                   readingKey={`${session.platform}:${session.id}`}
                   activityPromptAliases={pending.acknowledgedIds}
@@ -897,6 +917,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                           onRetryNow={sseRetryNow}
                         />
                       )}
+                      {asides.failed && caps.asides && <InlineAlert compact tone="warning" onRetry={() => { void asides.reload(); }}>Side questions could not be loaded.</InlineAlert>}
                       {session.notice && (
                         <RateLimitBanner
                           key={session.id}
@@ -923,6 +944,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                         composerRef,
                         onSend: handleSend,
                         onRetryChange: setSendRetryDelaySeconds,
+                        onAside: handleAside,
                         onCommand: handleCommand,
                         onShell: handleShell,
                         shellExec: caps.shellExec,
@@ -1025,6 +1047,7 @@ export function SessionDetail({ id }: SessionDetailProps) {
                     </>
                   ) : undefined}
                 />
+                </AsidesContext.Provider>
                 </ConversationViewContext.Provider>
                 </ConversationLaunchContext.Provider>
                 </SkillMentions>

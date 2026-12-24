@@ -31,6 +31,7 @@ export const BUILTIN_COMMANDS: SlashCommand[] = [
   { name: 'agent', description: 'Change the active agent (opens a picker)' },
   { name: 'agents', description: 'Change the active agent (alias for /agent)' },
   { name: 'archive', description: 'Archive this session and open the most recent one' },
+  { name: 'btw', description: "Ask a side question the main agent won't see" },
   { name: 'clear', description: 'Archive this session and start a new one in the same project directory' },
   { name: 'compact', description: 'Summarize conversation history to free up context window' },
   { name: 'copy', description: 'Copy the session transcript to the clipboard' },

@@ -292,6 +292,9 @@ export async function installDefaultRoutes(page: Page, factoryBeta = false) {
     if (url.includes('/auto-approve')) {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ enabled: false, overridden: false }) });
     }
+    if (url.includes('/asides')) {
+      return route.fulfill({ json: { asides: [] } });
+    }
     if (url.includes('/queue')) {
       // Follow-up message queue (#58) — empty by default.
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) });

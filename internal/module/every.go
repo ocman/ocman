@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"fmt"
 	"runtime/debug"
 	"time"
 
@@ -16,7 +17,7 @@ func RunWithRecover(name string, body func()) {
 		if r := recover(); r != nil {
 			log.WithFields(log.Fields{
 				"loop":  name,
-				"panic": r,
+				"type":  fmt.Sprintf("%T", r), // never the value: it can hold user input
 				"stack": string(debug.Stack()),
 			}).Error("background loop panicked, continuing on next tick")
 		}

@@ -9,6 +9,7 @@ import (
 	"github.com/ocman/ocman/internal/agentui"
 	"github.com/ocman/ocman/internal/analytics"
 	"github.com/ocman/ocman/internal/artifacts"
+	"github.com/ocman/ocman/internal/asides"
 	"github.com/ocman/ocman/internal/composerattachments"
 	"github.com/ocman/ocman/internal/connectionsmod"
 	"github.com/ocman/ocman/internal/db"
@@ -59,6 +60,9 @@ func (s *Server) modules() []module.Module {
 	mods = append(mods, &keybindings.Module{}, s.sourceControlModule(), s.prWorkflowModule(), connectionsmod.NewModule(connectionsmod.Deps{ResolveOwner: s.resolveConnectionOwner, Privileged: s.isPrivilegedRequest}))
 	mods = append(mods, s.worktreeCleanupModule())
 	mods = append(mods, s.handoffModule())
+	if m := s.asidesModule(); m != nil {
+		mods = append(mods, m)
+	}
 	mods = append(mods, s.usageCollectionModule(), &otelsettings.Module{Store: s.stateDB})
 	mods = append(mods, s.sidebarModules()...)
 	mods = append(mods, s.sessionUpdatesModule())
@@ -129,7 +133,7 @@ func (s *Server) remotesModule() *remotesmod.Module {
 // them to state.Open, which migrates them in this order. A module that adds
 // a table declares a state.ModuleSchema in its package and appends it here.
 func ModuleSchemas() []state.ModuleSchema {
-	return []state.ModuleSchema{notifications.Schema, pluginsmod.Schema, analytics.Schema, usagecollection.Schema, tasksvc.Schema, sessioncatalog.Schema, owned.ReferenceSchema, sourcecontrol.Schema, prworkflow.Schema, worktreecleanup.Schema, sessionlifecycle.Schema, platformconnections.Schema, sessionhandoff.Schema}
+	return []state.ModuleSchema{notifications.Schema, pluginsmod.Schema, analytics.Schema, usagecollection.Schema, tasksvc.Schema, sessioncatalog.Schema, owned.ReferenceSchema, sourcecontrol.Schema, prworkflow.Schema, worktreecleanup.Schema, sessionlifecycle.Schema, platformconnections.Schema, sessionhandoff.Schema, asides.Schema}
 }
 
 // projectForgeModule exists without a state DB too: templates then serve

@@ -64,6 +64,8 @@ See [Pull requests](docs/features/pull-requests.md), [Explore files](docs/featur
 | Ocman session ID / native session ID | The Ocman ID identifies the application record and stays stable when execution is bound. The native ID is issued by the underlying platform and needs owner and source-connection context for routing. |
 | Prompt / message / turn | A prompt is user input asking the agent to do work; a message is an entry in the conversation. A turn is one unit of agent execution, which may produce multiple messages or tool calls. Say *permission prompt* or *question* when the agent is asking the user. |
 | Composer / session message queue | The composer edits and sends messages and attachments. The session message queue holds follow-ups for later delivery. It does not schedule Factory Issues or routine runs. |
+| Side question | A question asked with `/btw` about a conversation, answered without tools in a card the main agent never sees. Its name is `btw-1`, `btw-2` and so on. *Aside* is the internal name; don't use it in product copy. |
+| Main agent / main thread | The agent working in the session and its conversation, when contrasting them with a side question. |
 | Session controls | Use **abort** for stopping the active turn, **compact** for reducing the agent's context, and **restart** with an explicit object when restarting a runtime. A browser reload does not restart an agent. |
 | Command palette / slash command | The palette finds sessions and actions by name. A slash command invokes an action with `/`, such as `/permissions`. A keyboard shortcut opens a view or invokes an action without typing a command. |
 | Read answers aloud | Browser speech synthesis for the final answer of a completed turn. It reads output; it does not capture voice input. |
@@ -71,7 +73,7 @@ See [Pull requests](docs/features/pull-requests.md), [Explore files](docs/featur
 | Archive / snooze / pin | Archive removes an item from the default list without deleting it. Snooze hides a session until its wake time or manual unsnooze. Pin gives it a prominent position; it is not an execution state. Qualify the object, such as *pinned session*, *pinned Inbox message*, or Factory *Pinned Issue*. |
 | Read state / session status | Read state tells whether the user has seen an update. Session status describes execution or whether input is needed. Opening a session is not the same as completing a turn or resolving a prompt. |
 
-See [Session features](docs/features/_index.md#sessions), [One-off sessions](docs/features/one-off-sessions.md), and [Session identity and history](docs/other/architecture-history.md).
+See [Session features](docs/features/_index.md#sessions), [Side questions](docs/features/side-questions.md), [One-off sessions](docs/features/one-off-sessions.md), and [Session identity and history](docs/other/architecture-history.md).
 
 ## Permissions and attention
 

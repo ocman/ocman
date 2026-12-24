@@ -18,6 +18,7 @@ import (
 	"github.com/ocman/ocman/internal/usagecollection"
 
 	"github.com/ocman/ocman/internal/artifacts"
+	"github.com/ocman/ocman/internal/asides"
 	"github.com/ocman/ocman/internal/autoapprove"
 	"github.com/ocman/ocman/internal/conversationingest"
 	"github.com/ocman/ocman/internal/convstream"
@@ -178,6 +179,7 @@ type Server struct {
 	sessionTitles    lazy[*sessiontitles.Module]
 	sessionLifecycle lazy[*sessionlifecycle.Module]
 	sessionHandoff   lazy[*sessionhandoff.Module]
+	asidesMod        lazy[*asides.Module]
 	lifetimeMu       sync.Mutex
 	lifetimeCtx      context.Context // guarded by lifetimeMu
 	// deferredArchives holds busy local sessions to archive on their next

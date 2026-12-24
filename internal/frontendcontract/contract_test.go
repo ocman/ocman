@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/ocman/ocman/internal/analytics"
+	"github.com/ocman/ocman/internal/asides"
 	"github.com/ocman/ocman/internal/convevents"
 	"github.com/ocman/ocman/internal/db"
 	"github.com/ocman/ocman/internal/hostsvc"
@@ -49,6 +50,8 @@ var dtos = map[string]any{
 	"Part":                 db.Part{},
 	"PlatformCapabilities": platforms.Capabilities{},
 	"HostCapabilities":     hostsvc.HostCaps{},
+	"Aside":                asides.Aside{},
+	"AsideExchange":        asides.Exchange{},
 	"QueuedMessage":        convevents.QueuedMessage{},
 
 	// REST responses (frontend/src/lib/api.types.ts).

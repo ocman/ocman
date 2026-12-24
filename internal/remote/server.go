@@ -38,6 +38,7 @@ type Server struct {
 	plugins                        PluginHandler
 	permissionPolicy               PermissionPolicyHandler
 	autoApprove                    AutoApproveHandler
+	asides                         AsidesHandler
 	managedSettings                ManagedSettingsStore
 	pullRequests                   PullRequestHandler
 	sidebarWatches                 SidebarWatchReader

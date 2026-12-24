@@ -97,6 +97,7 @@ type dirArg struct {
 
 // callHandlers is the closed set of unary operations served by Call.
 var callHandlers = map[string]callHandler{
+	"Asides":                  (*Server).Asides,
 	"AutoApproveCompare":      (*Server).SessionAutoApprove,
 	"ConnectionPlatforms":     (*Server).ConnectionPlatforms,
 	"PlatformConnections":     (*Server).PlatformConnections,

@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useImperativeHandle } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useImperativeHandle, useId } from 'react';
 import './Composer.css';
 import { useComposerDrafts } from './useComposerDrafts';
 import { clearDraft, getDraft, getDraftVersion, saveDraft, useDraftWriteError } from '../../lib/composerDraft';
@@ -23,6 +23,7 @@ import { HostBadge } from '../HostBadge';
 import { usePlatformCapabilities } from '../../lib/useCapabilities';
 import { isPromptBusy } from '../../lib/promptBusy';
 import { InlineAlert } from '../InlineAlert';
+import { asideName, parseAsideDraft, type AsideDraft } from '../../lib/asides';
 import { LoadingState } from '../LoadingState';
 
 export type { AttachedImage } from './useComposerAttachments';
@@ -31,7 +32,7 @@ export type { ComposerHandle } from './composerTypes';
 const ComposerDialogs = lazyComponent(() => import('./ComposerDialogs').then(m => m.ComposerDialogs), 'Loading picker…', 'composer-picker');
 
 export function Composer({
-  onSend, onRetryChange, queueUnavailable, onCommand, onShell, shellExec, queuedShellCommand,
+  onSend, onRetryChange, queueUnavailable, onAside, onCommand, onShell, shellExec, queuedShellCommand,
   onCancelQueuedShell, queuedMessages, onRemoveQueuedMessage, onMoveQueuedMessage,
   onAbort, isRunning, disabled, models, modelEntries, modelPicker,
   selectedModel, onModelChange, onToggleFavorite, onRefreshModels, activeAgent,
@@ -43,11 +44,14 @@ export function Composer({
   remoteId, remoteName, remoteStale, onMachineChange, machineSource,
 }: ComposerProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
+  const asideNoticeId = useId();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [sending, setSending] = useState(false);
   const [sendNotice, setSendNotice] = useState<'busy' | 'queueFailed' | 'queueUnavailable' | null>(null);
   const [hasText, setHasText] = useState(false);
+  const [asideDraft, setAsideDraft] = useState<AsideDraft | null>(null);
+  const [asideError, setAsideError] = useState('');
   const [commandDraft, setCommandDraft] = useState(false);
   const [switchingMachine, setSwitchingMachine] = useState(false);
   const sendingRef = useRef(false);
@@ -101,7 +105,8 @@ export function Composer({
   }, [disabled]);
 
   const [isBashMode, setIsBashMode] = useState(false);
-  const { revert, runtimeRestart, agentCatalog } = usePlatformCapabilities(platform);
+  const { revert, runtimeRestart, agentCatalog, asides } = usePlatformCapabilities(platform);
+  const canAside = !!asides && !!onAside;
   const agentSelection = agentCatalog !== false;
   const hasModels = !!(sessionPicker || modelPicker || (models && models.length > 0) || (modelEntries && modelEntries.length > 0));
   const hasAgents = agentSelection && !!(agents && agents.length > 0);
@@ -111,7 +116,7 @@ export function Composer({
   const agentOptions = agentSelection ? Array.from(new Set([activeAgent, ...cyclableAgents].filter((a): a is string => !!a))) : [];
   const effectiveAgent = agentSelection ? selectedAgent || activeAgent || '' : '';
   const hasVariants = modelHasVariants(selectedModel, modelEntries);
-  const slash = useSlashMenu(sessionId, { hasModels, hasAgents, activeAgent: agentSelection ? activeAgent : undefined, hasVariants, revert, runtimeRestart }, commands, platform);
+  const slash = useSlashMenu(sessionId, { hasModels, hasAgents, activeAgent: agentSelection ? activeAgent : undefined, hasVariants, revert, runtimeRestart, asides: canAside }, commands, platform);
   const pickers = useComposerPickers({
     inputRef, sessionIdRef: draftKeyRef, scheduleDraftSave, models, agents, agentOptions, agentSelection,
     onModelChange, onAgentChange, onRefreshModels,
@@ -176,6 +181,7 @@ export function Composer({
     setSendNotice(null);
     onRetryChange?.(null);
     let retries = 0;
+    let failure: unknown;
     while (mountedRef.current) {
       try {
         const submitted = execute();
@@ -196,6 +202,7 @@ export function Composer({
         if (queue === undefined || !(err instanceof BackendUnavailableError) || retries >= 5) {
           if (mountedRef.current && !newConversation && draftKeyRef.current === key && queue !== undefined)
             setSendNotice(queue ? 'queueFailed' : isPromptBusy(err) ? 'busy' : null);
+          failure = err;
           break;
         }
         retries += 1;
@@ -211,6 +218,7 @@ export function Composer({
       restoreFocusAfterSendRef.current = hadFocus;
       setSending(false);
     }
+    return failure;
   };
 
   const openClientCommand = (command: string, args: string) => {
@@ -227,8 +235,25 @@ export function Composer({
     return true;
   };
 
+  // A side question goes around sending and queueing: neither may see it.
+  const submitAside = async (draft: AsideDraft, ask: NonNullable<typeof onAside>) => {
+    if (!draft.question) { setAsideError('Enter a side question after /btw.'); return; }
+    if (images.length > 0 || files.length > 0) { setAsideError('Side questions can\'t include attachments. Remove them first.'); return; }
+    const key = draftKeyRef.current;
+    const failure = await runSubmit(async () => { await ask(draft); });
+    if (failure && mountedRef.current && draftKeyRef.current === key)
+      setAsideError(failure instanceof Error && failure.message ? failure.message : 'Could not ask the side question.');
+  };
+
   const submit = (queue: boolean) => {
     const raw = inputRef.current?.value ?? '';
+    const aside = parseAsideDraft(raw);
+    if (aside) {
+      // Never fall through: unsupported or not, /btw must not reach the main agent.
+      if (canAside && onAside) void submitAside(aside, onAside);
+      else setAsideError(asides ? 'Start the conversation before asking a side question.' : 'Side questions are not available on this platform.');
+      return;
+    }
     const route = routeComposerSubmit(raw, { shellExec: !!shellExec });
     if (route.kind === 'noop' && images.length === 0 && files.length === 0) return;
     const withFileReferences = (text: string) => [text, attachments.fileReferenceText].filter(Boolean).join('\n\n');
@@ -259,7 +284,8 @@ export function Composer({
     if (slash.open && !hasArg && e.key === 'Enter' && !e.shiftKey) {
       const cmd = slash.filtered[slash.index];
       if (cmd) { e.preventDefault(); selectSlashCommand(cmd); }
-      return;
+      // An unavailable /btw has no menu entry; submit says why.
+      if (cmd || !parseAsideDraft(el.value)) return;
     }
     if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey && agentOptions.length > 0 && onAgentChange) {
       e.preventDefault();
@@ -279,6 +305,8 @@ export function Composer({
 
   const syncInput = (text: string) => {
     setSendNotice(null);
+    setAsideError('');
+    setAsideDraft(parseAsideDraft(text));
     setHasText(text.length > 0);
     setCommandDraft(text.trimStart().startsWith('/') || (!!shellExec && text.trimStart().startsWith('!')));
     setIsBashMode(text.startsWith('!') && !!shellExec);
@@ -317,6 +345,7 @@ export function Composer({
   }), [reasoningOptions, disabled, onReasoningChange, selectedReasoning]);
   useShortcut(reasoningCycleShortcut);
 
+  const aside = canAside ? asideDraft : null;
   const uiDisabled = disabled || sending || switchingMachine || attachments.pending > 0;
   const shellQueueID = '__shell__';
   const queueItems = [...(queuedMessages || []), ...(queuedShellCommand ? [{
@@ -333,6 +362,7 @@ export function Composer({
         {draftWriteError && <InlineAlert compact>Draft not saved: {draftWriteError}. Your text is retained in this tab; editing retries the save.</InlineAlert>}
         {attachments.pending > 0 && <LoadingState className="oc-composer-attachment-status">Preparing attachments…</LoadingState>}
         {attachments.imageDropFailed && <InlineAlert compact>Could not attach the image from the browser. Save it first, then drop the saved file here.</InlineAlert>}
+        {asideError && <InlineAlert compact>{asideError}</InlineAlert>}
         {sendNotice === 'busy' && <InlineAlert compact tone="warning" retryLabel="Queue message" retrying={uiDisabled} onRetry={() => submit(true)}>
           The agent is still working. Queue this message to send when it finishes.
         </InlineAlert>}
@@ -347,7 +377,7 @@ export function Composer({
           listboxId={slash.listboxId} optionId={slash.optionId} onSelect={selectSlashCommand} onHover={slash.setIndex} />}
         {!disabled && <QueuedMessages messages={queueItems}
           onRemove={(id) => id === shellQueueID ? onCancelQueuedShell?.() : onRemoveQueuedMessage?.(id)} onMove={onMoveQueuedMessage} />}
-        <div className="oc-composer" style={isBashMode ? { borderLeftColor: '#f38ba8' }
+        <div className={`oc-composer${aside ? ' oc-composer-aside' : ''}`} style={aside ? undefined : isBashMode ? { borderLeftColor: '#f38ba8' }
           : !disabled && effectiveAgent && agentsLoaded ? { borderLeftColor: agentColor(effectiveAgent, agents) } : undefined}>
           {(images.length > 0 || files.length > 0) && <div className="oc-composer-images">
             {images.map((img, i) => <div key={i} className="oc-composer-image-thumb">
@@ -364,9 +394,13 @@ export function Composer({
           <textarea ref={inputRef} className="oc-composer-input" aria-label="Message" rows={1} disabled={uiDisabled}
             placeholder={disabled ? (disabledHint || 'No live connection to the agent') : undefined}
             autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} {...slash.inputAria}
+            aria-describedby={aside ? asideNoticeId : undefined}
             onBlur={slash.close} onKeyDown={handleInputKeyDown} onInput={handleInput} onPaste={attachments.handlePaste}
             data-1p-ignore data-lpignore="true" data-bwignore data-form-type="other" />
-          <ComposerToolbar platform={platform} isBashMode={isBashMode} uiDisabled={uiDisabled} disabled={disabled} disabledHint={disabledHint} disabledLabel={disabledLabel}
+          <ComposerToolbar platform={platform} isBashMode={isBashMode} aside={aside ? {
+              id: asideNoticeId, action: aside.number === undefined ? 'Ask' : 'Reply',
+              notice: aside.number === undefined ? 'Side question. The main agent won\'t see this' : `Replying to ${asideName(aside.number)}. The main agent won't see this`,
+            } : undefined} uiDisabled={uiDisabled} disabled={disabled} disabledHint={disabledHint} disabledLabel={disabledLabel}
             machineControl={newConversation && directory && onMachineChange ? (
               <ComposerMachineSelector
                 key={`${sessionId}:${directory}:${remoteId}`}

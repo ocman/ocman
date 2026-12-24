@@ -789,7 +789,7 @@ flowchart TD
     Server --> AutoApprove[internal/autoapprove<br/>session rules, safe-command cache + Judge seam]
     Browser -->|/permissions: session policy + request history| AutoApprove
     AutoApprove -->|per-permission backend selection| Judge[OpenCode judge, else<br/>claude -p haiku judge]
-    Server -->|"modules(): routes, Start, Launch, Run, Close, Finalize, tools, Bus"| Modules[feature modules<br/>autoapprove, queuemod, factorymod, pluginsmod, routines, sessiontitles, webhook, artifacts, inbox, sharing, notifications, snooze, favorites, sessionmodels, projectsmod, autoarchive, tmuxmod, filesystem, projectforge, previews, analytics, termmod, gitmod, remotesmod, platformsettings]
+    Server -->|"modules(): routes, Start, Launch, Run, Close, Finalize, tools, Bus"| Modules[feature modules<br/>autoapprove, queuemod, asides, factorymod, pluginsmod, routines, sessiontitles, webhook, artifacts, inbox, sharing, notifications, snooze, favorites, sessionmodels, projectsmod, autoarchive, tmuxmod, filesystem, projectforge, previews, analytics, termmod, gitmod, remotesmod, platformsettings]
     Modules --> Lifecycle[internal/sessionlifecycle<br/>prepare, start + direct actions]
     Lifecycle -->|mutations + first delivery callback| Sessions[internal/sessionsvc<br/>shared agent mutations]
     Modules -->|"queuemod: bounded preparation, then admitted delivery"| Sessions
@@ -1753,6 +1753,31 @@ temporary native session that the platform itself keeps from using tools.
   Analytics adds that usage without counting a session.
 - A run whose session can't be removed returns `ErrHelperNotCleaned`, with its
   answer if there is one. The caller keeps the helper ID and cleans up later.
+
+**Side questions.** `internal/asides` answers `/btw` with a tool-free helper. The
+server reads the conversation the way the browser sees it, across platform
+switches and with live output, and `internal/transcriptbrief` shortens it to a
+byte budget (shared with `internal/sessionhandoff`). The owner of the session
+stores the question, runs the helper and stores the answer in `state.db` under
+the conversation's root ID. Nothing passes through sending, the queue or the
+conversation lock. Remote sessions use the `Asides` RPC, which carries the
+transcript snapshot and fails when the owner is disconnected or too old. The
+owner publishes `ocman.asides.changed`; browsers refetch on it and poll while an
+answer is pending, which also covers remote owners. Helpers are recorded before
+they start and removed after success, failure, stop or the next start. The owner
+bounds waiting and running questions per conversation and per machine, and the
+size of the list it returns.
+
+```mermaid
+flowchart LR
+    Card[Card and composer] -->|/asides| Hub[internal/asides on the hub]
+    Hub -->|read only| History[Conversation + live output]
+    Hub -->|local, or Asides RPC| Owner[internal/asides on the owner]
+    Owner --> Store[(state.db asides)]
+    Owner --> Helper[Tool-free helper]
+    Owner -->|ocman.asides.changed, same machine only| Card
+    Card -->|poll while answering, also remote| Hub
+```
 
 - Platform-specific packages live under `internal/platforms/claude`,
   `internal/platforms/codex`, `internal/platforms/opencode` or

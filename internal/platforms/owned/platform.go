@@ -30,6 +30,7 @@ func (a *Adapter) Capabilities() platforms.Capabilities {
 	if _, ok := a.native.(platforms.StoredDetailProjector); !ok {
 		caps.FileChanges, caps.SessionInfo = false, false
 	}
+	caps.Asides = a.SupportsToolFreeHelper()
 	return caps
 }
 

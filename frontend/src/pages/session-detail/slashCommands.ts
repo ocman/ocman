@@ -30,7 +30,7 @@ export interface CommandSession {
 export interface CommandContext {
   session: CommandSession;
   portAvailable: boolean;
-  caps: Pick<PlatformCapabilities, 'fork' | 'move' | 'revert' | 'runtimeRestart'>;
+  caps: Pick<PlatformCapabilities, 'fork' | 'move' | 'revert' | 'runtimeRestart' | 'asides'>;
   pending: UsePendingSendResult;
   recentSessionsRef: MutableRefObject<Session[]>;
   loadNavigationSessions?: () => Promise<void>;
@@ -57,7 +57,7 @@ export interface SlashCommand {
   /** Requires `portAvailable`; skipped silently when the port is down. */
   live?: boolean;
   /** Platform capability the command needs; refused visibly without it. */
-  requires?: 'revert' | 'runtimeRestart';
+  requires?: 'revert' | 'runtimeRestart' | 'asides';
   run: (ctx: CommandContext, args: string, command: string) => Promise<void> | void;
 }
 
@@ -304,6 +304,12 @@ const rename: SlashCommand = {
   },
 };
 
+// The composer asks the question itself; this only refuses it where it cannot.
+const btw: SlashCommand = {
+  requires: 'asides',
+  run: ({ pending }) => { pending.fail('Enter a side question after /btw'); },
+};
+
 export const SLASH_COMMANDS: Readonly<Record<string, SlashCommand>> = {
   permissions: { run: () => { window.dispatchEvent(new Event('oc-session-permissions-open')); } },
   archive,
@@ -324,6 +330,7 @@ export const SLASH_COMMANDS: Readonly<Record<string, SlashCommand>> = {
   move,
   new: newSession,
   clear,
+  btw,
   tmux,
   vscode,
   rename,

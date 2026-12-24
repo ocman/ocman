@@ -277,6 +277,19 @@ function handleSessionChanged(raw: string): void {
   for (const cb of sessionChangedListeners) cb(sessionId, parsed?.session, parsed?.patch, parsed?.platform ?? parsed?.session?.platform);
 }
 
+const asidesChangedListeners = new Set<(sessionId: string) => void>();
+
+/** Register a callback fired when a conversation's side questions change. */
+export function onAsidesChanged(cb: (sessionId: string) => void): () => void {
+  asidesChangedListeners.add(cb);
+  return () => asidesChangedListeners.delete(cb);
+}
+
+function handleAsidesChanged(raw: string): void {
+  const sessionId = parsePayload(raw)?.sessionID;
+  if (sessionId) for (const cb of asidesChangedListeners) cb(sessionId);
+}
+
 // queueUpdatedListeners: the composer's queue view registers here so a
 // follow-up-queue change broadcast (ocman.queue.updated) updates the list
 // live — from any client, not just the one that mutated it (#58). The
@@ -382,6 +395,9 @@ function open(): void {
   next.addEventListener('ocman.queue.updated', (e) => {
     handleQueueUpdated((e as MessageEvent).data);
   });
+  next.addEventListener('ocman.asides.changed', (e) => {
+    handleAsidesChanged((e as MessageEvent).data);
+  });
   next.onerror = () => {
     if (source !== next) return;
     stopWatch();
@@ -480,4 +496,9 @@ export function __handleProjectsChangedForTests(): void {
 /** Test-only: dispatch a raw queue.updated payload. */
 export function __handleQueueUpdatedForTests(raw: string): void {
   handleQueueUpdated(raw);
+}
+
+/** Test-only: dispatch a raw asides.changed payload. */
+export function __handleAsidesChangedForTests(raw: string): void {
+  handleAsidesChanged(raw);
 }

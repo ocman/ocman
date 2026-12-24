@@ -142,8 +142,48 @@ export function useStickyBottom(
       el.scrollTo({ top: el.scrollHeight, behavior: 'auto' });
     };
 
+    // Writing in an inline field marked data-hold-scroll pins that field:
+    // nothing that streams above or below may move it. The browser's own
+    // anchoring is off meanwhile, because it would correct the same shift twice.
+    let held: { field: HTMLElement; top: number } | null = null;
+    const topOf = (field: HTMLElement) => field.getBoundingClientRect().top;
+    const onFocusIn = (event: FocusEvent) => {
+      const field = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-hold-scroll]') : null;
+      if (!field || held?.field === field) return;
+      held = { field, top: topOf(field) };
+      stickyRef.current = false;
+      el.style.overflowAnchor = 'none';
+    };
+    const release = () => {
+      if (!held) return;
+      held = null;
+      el.style.overflowAnchor = '';
+      // Still at the tail: an answer to what was written lands in view.
+      stickyRef.current = isNearBottom(metrics(), threshold);
+    };
+    const onFocusOut = (event: FocusEvent) => {
+      if (held && !(event.relatedTarget instanceof Node && held.field.contains(event.relatedTarget))) release();
+    };
+    const keepHeldInPlace = () => {
+      if (!held) return;
+      // Removing a focused field fires no focusout in every browser.
+      if (!held.field.isConnected) { release(); return; }
+      const shift = topOf(held.field) - held.top;
+      if (Math.abs(shift) >= 1) el.scrollTop += shift;
+      held.top = topOf(held.field);
+    };
+    const onResize = () => {
+      // A phone keyboard opened or closed: keep the field above it instead.
+      if (held) {
+        held.field.scrollIntoView({ block: 'nearest' });
+        held.top = topOf(held.field);
+      }
+      scheduleContentCheck();
+    };
+
     const onScroll = () => {
       const m = metrics();
+      if (held) held.top = topOf(held.field);
       // Small upward steps can stay inside the near-bottom band for many frames.
       const movingDown = m.scrollTop > lastTop;
       lastTop = m.scrollTop;
@@ -153,7 +193,7 @@ export function useStickyBottom(
       // The jump's own scroll event is not a request to resume following.
       if (m.scrollTop !== historyLandingTop.current) {
         historyLandingTop.current = null;
-        if (movingDown && isNearBottom(m, threshold)) stickyRef.current = true;
+        if (!held && movingDown && isNearBottom(m, threshold)) stickyRef.current = true;
       }
       const distance = distanceFromBottom(m);
       setShowScrollToBottom((visible) => nextPillVisible(visible, distance));
@@ -271,6 +311,8 @@ export function useStickyBottom(
     el.addEventListener('touchmove', onTouchMove, { passive: true });
     el.addEventListener('pointerdown', onPointerDown, { passive: true });
     el.addEventListener('keydown', onKeyDown);
+    el.addEventListener('focusin', onFocusIn);
+    el.addEventListener('focusout', onFocusOut);
 
     // Observe both DOM mutations (new messages, streaming chunks) and
     // size changes (images decoding, code blocks reflowing, composer
@@ -278,7 +320,7 @@ export function useStickyBottom(
     // we react to the same events at the same time — just with a
     // looser at-bottom check, and rAF-coalesced so we read layout at
     // most once per paint.
-    const resizeObserver = new ResizeObserver(scheduleContentCheck);
+    const resizeObserver = new ResizeObserver(onResize);
     resizeObserver.observe(el);
 
     const mutationObserver = new MutationObserver((mutations) => {
@@ -289,7 +331,11 @@ export function useStickyBottom(
       const hasRelevantMutation = mutations.some(
         (m) => m.type !== 'attributes' || m.attributeName !== 'style',
       );
-      if (hasRelevantMutation) scheduleContentCheck();
+      if (!hasRelevantMutation) return;
+      // Now rather than next frame: streamed text can render inside a frame,
+      // and a field that jumps for one paint is hard to type in.
+      keepHeldInPlace();
+      scheduleContentCheck();
     });
     mutationObserver.observe(el, {
       childList: true,
@@ -305,6 +351,9 @@ export function useStickyBottom(
       el.removeEventListener('touchmove', onTouchMove);
       el.removeEventListener('pointerdown', onPointerDown);
       el.removeEventListener('keydown', onKeyDown);
+      el.removeEventListener('focusin', onFocusIn);
+      el.removeEventListener('focusout', onFocusOut);
+      el.style.overflowAnchor = '';
       resizeObserver.disconnect();
       mutationObserver.disconnect();
       if (rafHandle !== null) cancelAnimationFrame(rafHandle);

@@ -7,6 +7,7 @@ import type {
   QueuedMessage, RemoteStatus, ReportedUsage, Session, SessionChanges, SessionCompaction, SessionNotice, SessionStatus, SessionWarning, StopReasonCount,
   TargetCandidate, TermWindow,
 } from '../api.types';
+import type { Aside, AsideExchange } from '../asides';
 import type { QuestionItem } from '../questions';
 import type { BackgroundTask } from '../sessionBackgroundTasks';
 import type * as Oce from '../conversation/events';
@@ -48,11 +49,13 @@ const ts: Record<keyof typeof goDtos.dtos, Record<string, boolean>> = {
     composer: false, respondPermission: false, respondQuestion: false, abort: false, backgroundTaskStop: true, backgroundTaskLifecycle: true, compact: false, fork: false,
     forkAtMessage: true, move: false, events: false, agentCatalog: false, modelCatalog: false, slashCommands: false,
     shellExec: false, fileChanges: false, sessionInfo: false, liveConnectionHint: true, autoApprove: false,
-    permissionRules: false, nativeAutoPermission: true, exactPatterns: true, revert: true, runtimeRestart: true, pushPrompts: true, autoTitle: true,
+    permissionRules: false, nativeAutoPermission: true, exactPatterns: true, revert: true, runtimeRestart: true, pushPrompts: true, autoTitle: true, asides: true,
   }),
   HostCapabilities: flags<HostCapabilities>()({
     gitDiff: false, worktrees: false, tmux: false, projects: false, sessionLaunch: false, judgeModel: false, mcpConfig: false,
   }),
+  Aside: flags<Aside>()({ number: false, askedAt: false, dismissed: true, exchanges: false }),
+  AsideExchange: flags<AsideExchange>()({ id: false, question: false, answer: true, status: false, error: true, askedAt: false, finishedAt: true }),
   QueuedMessage: flags<QueuedMessage>()({
     switchTo: true, blocked: true,
     id: false, text: false, hasImages: false, model: true, agent: true, reasoning: true, createdAt: false,

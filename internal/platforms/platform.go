@@ -156,6 +156,10 @@ type Capabilities struct {
 	PushPrompts bool `json:"pushPrompts"`
 	// AutoTitle supports a guarded, background-generated session title.
 	AutoTitle bool `json:"autoTitle"`
+	// Asides reports that /btw side questions can run in a helper that is
+	// guaranteed to have no tools (ToolFreeHelper). The canonical adapter
+	// derives it; integrations do not set it.
+	Asides bool `json:"asides"`
 }
 
 // LiveState captures in-memory live status for a session, updated by

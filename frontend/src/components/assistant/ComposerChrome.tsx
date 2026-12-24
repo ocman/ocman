@@ -185,6 +185,8 @@ interface ComposerToolbarProps {
   agentSelection?: boolean;
   selectorsLoading?: boolean;
   isBashMode: boolean;
+  /** The draft is a side question: say so and name the action. */
+  aside?: { id: string; notice: string; action: string };
   uiDisabled: boolean;
   disabled?: boolean;
   disabledHint?: string;
@@ -214,7 +216,7 @@ interface ComposerToolbarProps {
 }
 
 export function ComposerToolbar({
-  isBashMode, uiDisabled, disabled, disabledHint, disabledLabel, effectiveAgent, agentsLoaded,
+  isBashMode, aside, uiDisabled, disabled, disabledHint, disabledLabel, effectiveAgent, agentsLoaded,
   agents, openAgentPicker, hasModels, modelUnavailable, openModelPicker,
   modelButtonLabel, effectiveModel, hasReasoning,
   selectedReasoning, permissionControl, onLaunchRequest, launching, fileInputRef,
@@ -224,9 +226,11 @@ export function ComposerToolbar({
   return (
     <div className="oc-composer-bar">
       <div className="oc-composer-bar-left">
-        {machineControl}
-        {platform && <PlatformBadge platform={platform} variant="icon" alwaysShow />}
-        {isBashMode ? (
+        {!aside && machineControl}
+        {!aside && platform && <PlatformBadge platform={platform} variant="icon" alwaysShow />}
+        {aside ? (
+          <span id={aside.id} role="status" className="oc-bar-aside"><i className="bi bi-eye-slash" aria-hidden="true" /> {aside.notice}</span>
+        ) : isBashMode ? (
           <span className="oc-bar-shell">shell</span>
         ) : selectorsLoading ? (
           <span className="oc-composer-bar-left oc-bar-model" role="status" aria-label="Loading agents and models" aria-busy="true">
@@ -275,12 +279,16 @@ export function ComposerToolbar({
             <i className="bi bi-hourglass-split" aria-hidden="true" /> Queue
           </Button>
         )}
-        <button type="button" className="oc-bar-action" onClick={() => fileInputRef.current?.click()} disabled={uiDisabled} title="Attach file" aria-label="Attach file"><i className="bi bi-paperclip" aria-hidden="true" /></button>
+        {!aside && <button type="button" className="oc-bar-action" onClick={() => fileInputRef.current?.click()} disabled={uiDisabled} title="Attach file" aria-label="Attach file"><i className="bi bi-paperclip" aria-hidden="true" /></button>}
         <input ref={fileInputRef} type="file" multiple style={{ display: 'none' }} onChange={(event) => {
           addFiles(Array.from(event.target.files || []));
           event.target.value = '';
         }} />
-        {isRunning && !hasContent && !sending ? (
+        {aside ? (
+          <Button type="button" size="small" className="oc-bar-ask" disabled={uiDisabled} aria-busy={sending} onClick={() => submit(false)}>
+            <i className="bi bi-arrow-return-left" aria-hidden="true" /> {aside.action}
+          </Button>
+        ) : isRunning && !hasContent && !sending ? (
           <button type="button" className="oc-bar-send oc-bar-send-stop" onClick={onAbort} title="Stop generation (Esc)" aria-label="Stop generation">
             <svg width="12" height="12" viewBox="0 0 10 10" aria-hidden="true"><rect x="1" y="1" width="8" height="8" rx="1.5" fill="currentColor" /></svg>
           </button>

@@ -1211,6 +1211,8 @@ export interface PlatformCapabilities {
   pushPrompts?: boolean;
   /** The platform generates a guarded background title (server-side only). */
   autoTitle?: boolean;
+  /** The platform can answer /btw side questions with tools guaranteed off. */
+  asides?: boolean;
 }
 
 /**

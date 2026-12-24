@@ -18,7 +18,7 @@ function ctx(over: Partial<CommandContext> = {}): CommandContext {
   return {
     session: { id: 's1', platform: 'opencode', directory: '/repo', timeUpdated: 1 },
     portAvailable: true,
-    caps: { fork: true, move: false, revert: true, runtimeRestart: true },
+    caps: { fork: true, move: false, revert: true, runtimeRestart: true, asides: true },
     pending: { pending: null, acknowledgedIds: new Map(), begin: vi.fn().mockReturnValue('command-id'), fail: vi.fn(), clear: vi.fn(), observeMessages: vi.fn() },
     recentSessionsRef: { current: [] },
     messagesRef: { current: [] },
@@ -133,8 +133,8 @@ describe('runSlashCommand', () => {
   });
 
   it('refuses commands the platform does not support, visibly', async () => {
-    const c = ctx({ caps: { fork: true, move: false, revert: false, runtimeRestart: false } });
-    for (const command of ['undo', 'redo', 'restart-opencode']) {
+    const c = ctx({ caps: { fork: true, move: false, revert: false, runtimeRestart: false, asides: false } });
+    for (const command of ['undo', 'redo', 'restart-opencode', 'btw']) {
       expect(await runSlashCommand(c, command, '')).toBe(true);
       expect(c.pending.fail).toHaveBeenLastCalledWith(`/${command} is not available for this session`);
     }

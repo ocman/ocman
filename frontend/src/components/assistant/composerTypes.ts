@@ -4,6 +4,7 @@ import type { AttachedImage, AttachedFileRef } from './useComposerAttachments';
 import type { SessionTarget, TargetWorktree } from './ComposerSelectorRow';
 import type { TargetCandidate } from '../../lib/api.types';
 import type { ModelPickerContext } from './ModelPicker';
+import type { AsideDraft } from '../../lib/asides';
 
 export interface ComposerHandle {
   openModelPicker: (query?: string) => void;
@@ -17,6 +18,8 @@ export interface ComposerProps {
   onRetryChange?: (delaySeconds: number | null) => void;
   /** Why Ctrl/Cmd+Enter cannot queue right now; set, it keeps the draft and shows this instead of sending. */
   queueUnavailable?: string;
+  /** Asks a /btw side question. Absent where there is no conversation to ask about. */
+  onAside?: (draft: AsideDraft) => Promise<unknown>;
   onCommand?: (command: string, args: string) => void | Promise<void>;
   /** Shell commands arrive with the leading ! removed. */
   onShell?: (command: string) => void | Promise<void>;

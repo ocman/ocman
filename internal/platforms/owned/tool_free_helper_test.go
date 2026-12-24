@@ -18,6 +18,13 @@ type helperNative struct {
 	cleaned string
 }
 
+func (p *helperNative) Capabilities() platforms.Capabilities { return platforms.Capabilities{} }
+
+// plainNative can't run a helper, whatever it claims.
+type plainNative struct{ *nativePlatform }
+
+func (plainNative) Capabilities() platforms.Capabilities { return platforms.Capabilities{Asides: true} }
+
 func (p *helperNative) RunToolFreeHelper(context.Context, platforms.ToolFreeHelperRequest) (*platforms.ToolFreeHelperResult, error) {
 	text := "answer"
 	if p.err != nil {
@@ -38,7 +45,8 @@ func TestToolFreeHelperRecordsUsageForTheConversation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.RunToolFreeHelper(t.Context(), platforms.ToolFreeHelperRequest{}); !errors.Is(err, platforms.ErrUnsupported) || a.SupportsToolFreeHelper() {
+	a.native = plainNative{native}
+	if _, err := a.RunToolFreeHelper(t.Context(), platforms.ToolFreeHelperRequest{}); !errors.Is(err, platforms.ErrUnsupported) || a.SupportsToolFreeHelper() || a.Capabilities().Asides {
 		t.Fatalf("platform without the guarantee ran a helper: %v", err)
 	}
 	if err := a.CleanToolFreeHelper(t.Context(), ""); !errors.Is(err, platforms.ErrUnsupported) {
@@ -46,7 +54,7 @@ func TestToolFreeHelperRecordsUsageForTheConversation(t *testing.T) {
 	}
 	p := &helperNative{nativePlatform: native}
 	a.native = p
-	if !a.SupportsToolFreeHelper() {
+	if !a.SupportsToolFreeHelper() || !a.Capabilities().Asides {
 		t.Fatal("support not reported")
 	}
 	raw, err := sql.Open("sqlite", a.history.FilePath())

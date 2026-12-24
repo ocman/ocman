@@ -13,6 +13,9 @@
   [data-conversation-actions],
   .oc-term-dock,
   .oc-viewport-footer,
+  /* Side questions are not part of the conversation, so no export has them. */
+  .oc-aside,
+  .oc-aside-dismissed,
   .oc-scroll-btn {
     display: none !important;
   }

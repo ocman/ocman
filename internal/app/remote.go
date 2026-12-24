@@ -83,7 +83,7 @@ func startRemoteServer(ctx context.Context, srv *server.Server, stateDB *state.D
 		UsePullRequests(srv.RemotePullRequestOperation).UseSidebarWatches(srv.SidebarWatchIDs).UseBackgroundTasks(srv.BackgroundTaskReader()).
 		UseSessionEnricher(srv.EnrichRemoteSessionDetail).UseEventProxy(srv.ProxyRemoteSessionEvents).
 		UsePermissionNotificationDeferrer(srv.PermissionNotificationDeferred).UsePermissionPolicy(srv.SessionPermissionPolicy).
-		UseAutoApprove(srv.SessionAutoApprove).UseManagedSettings(stateDB).
+		UseAutoApprove(srv.SessionAutoApprove).UseAsides(srv.RemoteAsides).UseManagedSettings(stateDB).
 		UsePublishedResources(srv.ServePublishedResource).UseSessionChanges(srv.StreamRemoteSessionChanges)
 	ln, err := remote.NewListener(remote.ListenConfig{Context: ctx, Ready: srv.SessionsReady, Addr: listenAddr, Token: ident.RemoteToken, TLSCertFile: tlsCert, TLSKeyFile: tlsKey, TrustedOverlay: trustedOverlay}, rsrv)
 	if err != nil {

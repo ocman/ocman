@@ -301,7 +301,7 @@ export function useSession(sessionId: string | undefined, options: UseSessionOpt
   // Stored history can trail a live turn. Keep the warning for when it settles.
   const liveTurn = lifecycle.status === 'live' && view._statusFresh && liveStatus === 'busy';
   const refreshError = liveTurn && lifecycle.refreshError === HISTORY_SYNC_STALLED ? null : lifecycle.refreshError;
-  const stored = view.compactions?.length ? view.messages.filter(m => storedIds.has(m.id)) : [];
+  const stored = view.messages.filter(m => storedIds.has(m.id));
   const oldestStoredAt = window?.gap || stored.length < totalMessages ? stored[0]?.timeCreated ?? Infinity : undefined;
   return { ...view, ...lifecycle, refreshError, oldestStoredAt, loadMore, loadReadingGap: window?.gap ? loadReadingGap : undefined, readingGapError, seekReadingPosition, hydrateHistory, loadingMore, totalMessages,
     clearPrompt, setPendingPermission, setPendingQuestion, patchSession, dispatch };

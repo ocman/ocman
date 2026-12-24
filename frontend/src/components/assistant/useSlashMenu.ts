@@ -12,6 +12,8 @@ export interface SlashMenuVisibility {
   revert?: boolean;
   /** Platform can restart its managed instance (/restart-opencode). */
   runtimeRestart?: boolean;
+  /** The composer can ask side questions here (/btw). */
+  asides?: boolean;
 }
 
 export function reloadSlashCommands(sessionId: string, platform?: string) {
@@ -68,7 +70,7 @@ export function useSlashMenu(sessionId: string | undefined, vis: SlashMenuVisibi
   // their descriptions and source, to match the command dispatch path.
   const platformCommands = provided ?? fetched;
   const commands = [
-    ...BUILTIN_COMMANDS,
+    ...BUILTIN_COMMANDS.filter((command) => command.name !== 'btw' || vis.asides),
     ...platformCommands.filter((f) => !BUILTIN_COMMANDS.some((b) => b.name === f.name)),
   ];
 

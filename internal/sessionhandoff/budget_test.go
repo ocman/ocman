@@ -82,7 +82,7 @@ func TestHistoryBudgetEscapingAndSensitiveTools(t *testing.T) {
 		t.Fatal(got)
 	}
 	text := "start" + strings.Repeat("🔬<&\n", 200) + "end"
-	items := []historyItem{{"user", text}, {"assistant", "middle"}, {"user", text}}
+	items := []historyItem{{Role: "user", Text: text}, {Role: "assistant", Text: "middle"}, {Role: "user", Text: text}}
 	brief := renderBrief(items, 512, []string{"note"})
 	if !utf8.ValidString(brief) || strings.ContainsRune(brief, utf8.RuneError) || len(brief) > 512 || strings.Count(brief, "[excerpt]") != 2 || strings.Count(brief, "start") != 2 || strings.Count(brief, "end") != 2 {
 		t.Fatal(brief)

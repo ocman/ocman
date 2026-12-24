@@ -83,6 +83,19 @@
 }
 .oc-composer-input::placeholder { color: var(--overlay0); }
 .oc-composer:not(:has(.oc-composer-input:focus)) { background-color: color-mix(in srgb, var(--bg-card) 60%, var(--bg)); }
+/* A side question never looks like a message to the main agent. */
+.oc-composer.oc-composer-aside {
+  border: 1px dashed var(--teal);
+  background: color-mix(in srgb, var(--teal) 6%, var(--mantle));
+}
+.oc-composer-aside .oc-composer-bar {
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed color-mix(in srgb, var(--teal) 35%, transparent);
+}
+.oc-bar-aside { min-width: 0; color: var(--teal); white-space: normal; }
+.oc-composer-aside .oc-composer-bar-left > .oc-bar-aside { flex-shrink: 1; }
+.oc-button.oc-bar-ask { border-color: transparent; background: var(--teal); color: var(--crust); font-weight: 700; }
 @media (forced-colors: active) {
   .oc-composer-input:focus-visible { outline: 2px solid highlight; outline-offset: -2px; }
 }

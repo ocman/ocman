@@ -26,6 +26,54 @@
         "omitempty": false
       }
     ],
+    "Aside": [
+      {
+        "name": "askedAt",
+        "omitempty": false
+      },
+      {
+        "name": "dismissed",
+        "omitempty": true
+      },
+      {
+        "name": "exchanges",
+        "omitempty": false
+      },
+      {
+        "name": "number",
+        "omitempty": false
+      }
+    ],
+    "AsideExchange": [
+      {
+        "name": "answer",
+        "omitempty": true
+      },
+      {
+        "name": "askedAt",
+        "omitempty": false
+      },
+      {
+        "name": "error",
+        "omitempty": true
+      },
+      {
+        "name": "finishedAt",
+        "omitempty": true
+      },
+      {
+        "name": "id",
+        "omitempty": false
+      },
+      {
+        "name": "question",
+        "omitempty": false
+      },
+      {
+        "name": "status",
+        "omitempty": false
+      }
+    ],
     "BackgroundChanged": [
       {
         "name": "count",
@@ -1021,6 +1069,10 @@
       },
       {
         "name": "agentCatalog",
+        "omitempty": false
+      },
+      {
+        "name": "asides",
         "omitempty": false
       },
       {

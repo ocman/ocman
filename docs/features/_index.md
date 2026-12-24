@@ -110,6 +110,10 @@ expandable line such as `Explored: 2 searches 4 files`. Grep and Glob count
 as searches; Read counts as a file. The label changes to `Exploring` while
 a call is pending or running. Click the line to see the individual calls.
 
+**Side questions.** Type `/btw` and a question to ask about the conversation
+without the main agent seeing it, also while it is busy. See
+[Side questions](side-questions).
+
 **Command palette and slash commands.** <kbd>⌘K</kbd> jumps between sessions,
 settings and actions. Global session search also finds phrases of three or more
 characters in stored prompts and replies on this machine, even in older sessions.

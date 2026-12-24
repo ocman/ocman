@@ -323,4 +323,49 @@ describe('useStickyBottom — rAF coalescing', () => {
     expect(fv.scrollToCalls).toBe(3);
   });
 
+  it('pins an inline reply field while content streams above and below it', () => {
+    const fv = makeFakeViewport({ scrollTop: 1000, scrollHeight: 2000, clientHeight: 1000 });
+    const form = document.createElement('form');
+    form.dataset.holdScroll = '';
+    const input = form.appendChild(document.createElement('textarea'));
+    fv.el.appendChild(form);
+    let contentTop = 1500;
+    let top = 1000;
+    Object.defineProperty(fv.el, 'scrollTop', { configurable: true, get: () => top, set: (value: number) => { top = value; } });
+    form.getBoundingClientRect = () => ({ top: contentTop - top }) as DOMRect;
+    form.scrollIntoView = vi.fn();
+    renderHook(() => useStickyBottom(useRef<HTMLElement | null>(fv.el) as RefObject<HTMLElement | null>));
+    const stream = () => act(() => { mutationCbs[0]?.([{ type: 'childList' }]); vi.advanceTimersByTime(20); });
+
+    act(() => input.focus());
+    expect(fv.el.style.overflowAnchor).toBe('none');
+    fv.setScrollHeight(2300);
+    contentTop += 300; // the main agent wrote 300px above the card
+    stream();
+    expect(top).toBe(1300);
+    fv.setScrollHeight(2900); // and 600px below it
+    stream();
+    expect(top).toBe(1300);
+    expect(fv.scrollToCalls).toBe(0);
+
+    act(() => { resizeCbs[0]?.(); vi.advanceTimersByTime(20); });
+    expect(form.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+
+    // Away from the tail afterwards, so following stays off.
+    act(() => input.blur());
+    expect(fv.el.style.overflowAnchor).toBe('');
+    stream();
+    expect(fv.scrollToCalls).toBe(0);
+  });
+
+  it('follows the tail again when the reply was written there', () => {
+    const fv = makeFakeViewport({ scrollTop: 1000, scrollHeight: 2000, clientHeight: 1000 });
+    const input = fv.el.appendChild(document.createElement('textarea'));
+    input.dataset.holdScroll = '';
+    renderHook(() => useStickyBottom(useRef<HTMLElement | null>(fv.el) as RefObject<HTMLElement | null>));
+    act(() => { input.focus(); input.remove(); fv.setScrollHeight(2050); });
+    act(() => { mutationCbs[0]?.([{ type: 'childList' }]); vi.advanceTimersByTime(20); });
+    act(() => { mutationCbs[0]?.([{ type: 'childList' }]); vi.advanceTimersByTime(20); });
+    expect(fv.scrollToCalls).toBeGreaterThan(0);
+  });
 });

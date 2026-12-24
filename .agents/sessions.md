@@ -181,6 +181,26 @@ stored-message guesses.
   native HTTP caches hold only live configuration. Discovery stays per adapter.
 - Auto-archive sessions inactive for seven days, checked daily on all platforms.
 
+## Side questions
+
+`internal/asides` owns `/btw`. A side question must never reach the main thread.
+
+- Don't call `sendNow`, the queue or `BeginTurn`, and don't take the conversation
+  mutation lock. Read the transcript, run a `platforms.ToolFreeHelper`, store the
+  answer.
+- The composer owns `/btw` even where it is unsupported: refuse it there, and never
+  pass it on as a command or prompt.
+- Never add side questions to a transcript, export, printout, share or platform-switch
+  brief. The frontend fetches them separately and interleaves cards by time.
+- Asides are keyed by conversation root and live on the session's owner. Remote
+  requests use the `Asides` RPC and fail closed. The caller sends the transcript
+  snapshot, because only it can compose history across platform switches.
+- Reserve a run before its row is visible, so Stop and the cleanup sweep always see
+  it. Record a helper before starting it and forget it only after its platform
+  confirms cleanup, so a restart can finish the job.
+- Transcript text goes into the prompt as JSON-quoted data, never as
+  instructions.
+
 ## Sending and queues
 
 Plain Enter sends immediately, including mid-turn. Ctrl/Cmd+Enter explicitly

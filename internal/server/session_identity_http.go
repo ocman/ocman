@@ -56,6 +56,13 @@ func (s *Server) handleSessionIdentity(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, public)
 }
 
+// isAsidePath reports a side question write. It never mutates the session, so
+// it must neither wait for nor refuse a message, switch or other mutation.
+func isAsidePath(r *http.Request) bool {
+	_, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/")
+	return rest == "asides" || strings.HasPrefix(rest, "asides/")
+}
+
 // withOwnedSessionPath validates ownership before the core dispatcher and
 // more-specific module routes. Canonical adapters retain the Ocman path key;
 // handlers read the resolved ID from the route's {id} path value.
@@ -82,7 +89,7 @@ func (s *Server) withOwnedSessionPath(next http.HandlerFunc) http.HandlerFunc {
 			platform := r.URL.Query().Get("platform")
 			if identity.IsSessionID(id) {
 				m := s.handoffModule()
-				if r.Method != http.MethodGet {
+				if r.Method != http.MethodGet && !isAsidePath(r) {
 					unlock, ok := m.Lock(id)
 					if !ok {
 						http.Error(w, "Session mutation in progress", http.StatusConflict)

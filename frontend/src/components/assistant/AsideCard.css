@@ -1,0 +1,83 @@
+/* Asides: teal and dashed. Solid borders belong to the main thread. */
+.oc-aside {
+  margin: 8px 0 8px 36px;
+  border: 1px dashed color-mix(in srgb, var(--teal) 60%, transparent);
+  background: color-mix(in srgb, var(--teal) 5%, var(--mantle));
+  font-family: var(--font-conversation-mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.oc-aside:focus, .oc-aside-dismissed:focus { outline: none; }
+.oc-aside:focus-visible, .oc-aside-dismissed:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.oc-aside-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 6px 14px;
+  border-bottom: 1px dashed color-mix(in srgb, var(--teal) 35%, transparent);
+  color: var(--subtext0);
+  font-size: 12px;
+}
+.oc-aside-tag { padding: 1px 7px; background: var(--teal); color: var(--crust); font-weight: 700; }
+.oc-aside-isolation { color: var(--teal); }
+.oc-aside-end { margin-left: auto; }
+.oc-aside-header > .oc-aside-end { display: inline-flex; align-items: center; gap: 10px; }
+.oc-aside-status { display: inline-flex; align-items: center; gap: 6px; }
+.oc-aside-status-answering { color: var(--yellow); }
+.oc-aside-status-failed, .oc-aside-error { color: var(--danger); }
+.oc-aside-status .oc-spinner { width: 10px; height: 10px; }
+.oc-aside-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.oc-button.oc-aside-toggle { min-width: 24px; border-color: transparent; background: none; color: inherit; }
+.oc-button.oc-aside-toggle:hover { color: var(--text); }
+.oc-button.oc-aside-link { padding: 0; color: var(--teal); }
+.oc-aside-body { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; }
+.oc-aside-exchange { display: flex; flex-direction: column; gap: 6px; }
+.oc-aside-row { display: flex; gap: 12px; line-height: 1.6; }
+.oc-aside-who { flex: 0 0 32px; color: var(--subtext0); }
+.oc-aside-question { min-width: 0; color: var(--subtext1); font-weight: 600; white-space: pre-wrap; }
+.oc-aside-answer { flex: 1; min-width: 0; color: var(--text); }
+.oc-aside-answer > :first-child { margin-top: 0; }
+.oc-aside-answer > :last-child { margin-bottom: 0; }
+.oc-aside-error, .oc-aside-missing { margin: 0; }
+.oc-aside-missing { color: var(--subtext0); font-size: 12px; }
+.oc-aside-earlier { align-self: flex-start; font-size: 12px; }
+.oc-aside-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.oc-aside-actions .oc-button { border-color: transparent; background: transparent; color: var(--subtext0); }
+.oc-aside-actions .oc-button:hover:not(:disabled) { color: var(--text); background: var(--bg-hover); }
+.oc-aside-actions .oc-aside-primary { margin-left: -8px; color: var(--teal); }
+.oc-aside-actions .oc-aside-end { margin-right: -8px; }
+/* The margin clears the floating conversation actions. */
+.oc-aside-reply { scroll-margin: 64px 0 12px; display: flex; flex-wrap: wrap; align-items: stretch; border: 1px solid var(--teal); background: var(--bg); }
+.oc-aside-reply .oc-field {
+  /* In a narrow pane the button takes its own line instead of the text's room. */
+  flex: 1 1 200px;
+  min-height: 36px;
+  max-height: 160px;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  resize: none;
+  field-sizing: content;
+}
+.oc-aside-reply .oc-field:focus-visible { outline: none; }
+.oc-aside-reply:focus-within { outline: 1px solid var(--teal); }
+.oc-aside-reply .oc-button { flex: 0 1 auto; height: auto; min-height: 36px; margin-left: auto; border: 0; background: var(--teal); color: var(--crust); font-weight: 700; }
+.oc-aside-dismissed {
+  margin: 8px 0 8px 36px;
+  padding: 2px 12px;
+  border-left: 3px dashed var(--teal);
+  color: var(--subtext0);
+  font-family: var(--font-conversation-mono);
+  font-size: 13px;
+}
+@media (max-width: 640px) {
+  .oc-aside, .oc-aside-dismissed { margin-left: 12px; }
+  .oc-aside-kind { display: none; }
+  /* The isolation text gets its own line, so it never truncates. */
+  .oc-aside-isolation { order: 1; flex-basis: 100%; }
+  .oc-aside-body { padding: 10px 12px; }
+  .oc-aside-actions .oc-button { min-height: 36px; }
+  /* 16px stops iOS from zooming in on focus. */
+  .oc-aside-reply .oc-field { font-size: 16px; }
+}

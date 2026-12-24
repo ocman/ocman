@@ -10,6 +10,7 @@ import (
 
 	log "github.com/sirupsen/logrus"
 
+	"github.com/ocman/ocman/internal/asides"
 	"github.com/ocman/ocman/internal/httpx"
 )
 
@@ -64,6 +65,7 @@ var coalescingEvents = map[string]bool{
 	"ocman.projects.changed": true,
 	"ocman.inbox.changed":    true,
 	"ocman.session.models":   true,
+	asides.Event:             true,
 }
 
 // broadcastSub is one connected /api/events client. Non-coalescing events

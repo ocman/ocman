@@ -3,6 +3,7 @@
 package statetest
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -48,13 +49,12 @@ func At(tb testing.TB, path string, schemas ...state.ModuleSchema) string {
 }
 
 // templateName keys a template by its ordered module schemas, since
-// state.Open migrates them in list order.
+// state.Open migrates them in list order. The list is hashed: spelled out it
+// outgrows the 255 bytes a file name may have.
 func templateName(schemas []state.ModuleSchema) string {
 	var b strings.Builder
-	b.WriteString("state")
 	for _, schema := range schemas {
 		fmt.Fprintf(&b, "+%s.%d", schema.Module, len(schema.Migrations))
 	}
-	b.WriteString(".db")
-	return b.String()
+	return fmt.Sprintf("state-%x.db", sha256.Sum256([]byte(b.String())))
 }

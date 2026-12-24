@@ -24,6 +24,7 @@ or browser/backend data flows.
 | Backend protocol, managed runtimes | `internal/providerprotocol`, `internal/providersupervisor`, `internal/ocruntime` | [platforms.md](platforms.md) |
 | Host, git, terminals, remotes | `internal/hostsvc`, `internal/remote`, `internal/gitexec`, `internal/term` | [remotes-and-forges.md](remotes-and-forges.md) |
 | Session creation, sending, queues | `internal/sessionlifecycle`, `internal/sessionsvc`, `internal/queuesvc`, `internal/queuemod` | [sessions.md](sessions.md) |
+| Side questions (`/btw`) | `internal/asides`, `internal/server/asides_module.go`, `internal/transcriptbrief` | [sessions.md](sessions.md) |
 | Session identity, history, live events | `internal/sessioncatalog`, `internal/statev2`, `internal/conversationingest`, `internal/convstream`, `internal/sidebar` | [sessions.md](sessions.md) |
 | Permissions and auto-approval | `internal/permissions`, `internal/autoapprove` | [sessions.md](sessions.md) |
 | Projects, PRs and issues | `internal/projectsmod`, `internal/projectforge`, `internal/forge`, `internal/prworkflow` | [remotes-and-forges.md](remotes-and-forges.md) |
