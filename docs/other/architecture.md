@@ -2215,11 +2215,13 @@ flowchart LR
 
   ```mermaid
   flowchart LR
+      Child["Option/Alt+Shift+C: POST child draft with parent"] --> Composer
       Composer --> Selected[Selected catalog + project settings]
       Selected --> Ready[Submission ready]
        Ready --> Admit[Persist first prompt and target]
        Admit --> Create[Owner-local configured creation]
        Create --> Prompt[Live selection check + first prompt]
+       Create -->|Child draft| Link[Save creator link] --> Prompt
        Create -->|Proven pre-allocation failure| Saved[Saved message + explicit retry]
        Saved -->|retry-setup, same ID and payload| Create
        Create -->|Archive during setup| Archive[Stable session archive marker]

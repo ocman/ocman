@@ -72,7 +72,8 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('plugin command contributions', () => {
-  it('offers no worktree command', async () => {
+  it('offers no worktree command, even where worktrees can launch', async () => {
+    mocks.launchAllowed = true;
     renderPalette();
     fireEvent.change(screen.getByRole('combobox'), { target: { value: '>' } });
     await screen.findByRole('option', { name: /shortcuts/ });

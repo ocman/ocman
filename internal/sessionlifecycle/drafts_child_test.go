@@ -3,10 +3,12 @@ package sessionlifecycle
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
+	internalmcp "github.com/ocman/ocman/internal/mcp"
 	"github.com/ocman/ocman/internal/module/moduletest"
 	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/state/statetest"
@@ -56,6 +58,13 @@ func TestChildDraftRejectsInvalidRequestsWithoutSaving(t *testing.T) {
 	store := statetest.Open(t, Schema)
 	record := func(context.Context, string, string, DraftParent) error { return nil }
 	full := Deps{DB: store.SQL(), InvestigationParent: resolveTestInvestigationParent, RecordDraftCreator: record}
+	failing := func(err error) Deps {
+		d := full
+		d.InvestigationParent = func(context.Context, string, string, *internalmcp.SessionCaller) (DraftParent, error) {
+			return DraftParent{}, fmt.Errorf("resolving parent: %w", err)
+		}
+		return d
+	}
 	for _, tc := range []struct {
 		name, body string
 		deps       Deps
@@ -69,6 +78,9 @@ func TestChildDraftRejectsInvalidRequestsWithoutSaving(t *testing.T) {
 		{"missing parent", childDraftBody(""), full, http.StatusBadRequest},
 		{"native parent", childDraftBody("ses_native"), full, http.StatusBadRequest},
 		{"unknown parent", childDraftBody("ocm_00000000-0000-4000-8000-000000000000"), full, http.StatusNotFound},
+		{"parent not found", childDraftBody(investigationParentID), failing(platforms.ErrNotFound), http.StatusNotFound},
+		{"owner unreachable", childDraftBody(investigationParentID), failing(platforms.ErrPlatformUnreachable), http.StatusServiceUnavailable},
+		{"owner offline", childDraftBody(investigationParentID), failing(platforms.ErrRemoteOffline), http.StatusServiceUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if w := moduletest.Do(moduletest.Mount(NewModule(tc.deps)), http.MethodPost, "/api/session-drafts", tc.body, ""); w.Code != tc.want {

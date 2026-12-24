@@ -268,9 +268,12 @@ uses a per-session safe-command cache and a hard denylist. These are guardrails,
 not a replacement for authentication or human review, and the judge denies when
 it is uncertain.
 
-Worktree and child sessions do not copy a parent's permissions. They start with the
-permission mode chosen in the composer, or the project's defaults, whatever the
-parent was allowed to do.
+Worktree and child sessions do not copy a parent's permissions, whatever the parent
+was allowed to do. Sessions started from the composer use the permission mode chosen
+there, or the project's defaults. The project's **Worktrees** view does not apply a
+permission mode or the project's defaults: those sessions start with the platform's
+own configuration. To restrict a worktree session, for example to **Plan only**, start
+it from the composer.
 
 Do not treat a same-host reverse proxy as a credential. Requests forwarded by a
 local proxy may appear to come from loopback even when the client is remote or

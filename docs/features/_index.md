@@ -237,8 +237,9 @@ under `<repo-parent>/.worktrees/<repo>/<slug>/` and runs the session in it. To n
 the branch or pick a base ref, use the project's **Worktrees** view. Worktrees give parallel sessions separate files and
 staging areas without requiring separate agent runtimes. By default, OpenCode
 shares one server across projects on the machine; a separate platform connection
-can have its own server. New sessions use the permission mode chosen in the
-composer.
+can have its own server. Sessions started from the composer use the permission mode
+chosen there. Sessions started from the **Worktrees** view use the platform's own
+configuration, without the project's permission defaults.
 
 ## Forge integration
 

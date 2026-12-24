@@ -98,6 +98,21 @@ describe('useSessionCreation', () => {
     expect(o.navigate).toHaveBeenCalledOnce();
   });
 
+  it('opens a child of the current session while another parent is still pending', async () => {
+    let finishFirst!: (draft: { id: string }) => void;
+    createChildDraft.mockReturnValueOnce(new Promise((resolve) => { finishFirst = resolve; })).mockResolvedValueOnce({ id: 'ocm_second' });
+    const o = opts();
+    const { result, rerender } = renderHook((props: UseSessionCreationOptions) => useSessionCreation(props), { initialProps: o });
+    let first!: Promise<void>;
+    await act(async () => { first = result.current.handleNewChildSession(); });
+    await vi.waitFor(() => expect(createChildDraft).toHaveBeenCalledOnce());
+    rerender({ ...o, session: { ...session, id: 's2' } });
+    await act(() => result.current.handleNewChildSession());
+    expect(createChildDraft).toHaveBeenLastCalledWith(expect.objectContaining({ parentSessionId: 's2' }));
+    await act(async () => { finishFirst({ id: 'ocm_first' }); await first; });
+    expect(o.navigate).toHaveBeenCalledExactlyOnceWith('/session/ocm_second?openDraft=1');
+  });
+
   it('does not navigate when another session in the same checkout was opened meanwhile', async () => {
     let created!: (draft: { id: string }) => void;
     createChildDraft.mockReturnValueOnce(new Promise((resolve) => { created = resolve; }));

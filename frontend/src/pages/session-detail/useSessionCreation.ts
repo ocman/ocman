@@ -102,12 +102,13 @@ export function useSessionCreation({
   // The server stores the parent with the draft, so it survives reloads and
   // machine switches. Opening it reuses the saved-draft link route.
   const currentSessionId = useSyncRef(session?.id);
-  const creatingChild = useRef(false);
+  // Keyed by parent: this hook outlives a switch to another session.
+  const creatingChild = useRef(new Set<string>());
   const handleNewChildSession = async () => {
     const resolved = checkout.current;
-    if (!session || !resolved || creatingChild.current) return;
+    if (!session || !resolved || creatingChild.current.has(session.id)) return;
     const stale = () => resolved.controller.signal.aborted || currentSessionId.current !== session.id;
-    creatingChild.current = true;
+    creatingChild.current.add(session.id);
     try {
       const directory = await resolved.directory;
       if (stale()) return;
@@ -117,7 +118,7 @@ export function useSessionCreation({
       remoteLog.error('Failed to create child session draft', e);
       if (!stale()) onError?.(`Could not create child session: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
-      creatingChild.current = false;
+      creatingChild.current.delete(session.id);
     }
   };
 

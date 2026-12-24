@@ -2,9 +2,11 @@ package sessionlifecycle
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/ocman/ocman/internal/httpx"
+	"github.com/ocman/ocman/internal/platforms"
 	"github.com/ocman/ocman/internal/sessioncatalog"
 	log "github.com/sirupsen/logrus"
 )
@@ -35,6 +37,10 @@ func (m *Module) createChildDraft(w http.ResponseWriter, r *http.Request) {
 	parent, err := m.d.InvestigationParent(r.Context(), req.ParentSessionID, req.Directory, nil)
 	if err != nil || parent.Platform == "" || parent.SessionID == "" {
 		logger.WithError(err).Warn("resolving child draft parent")
+		if errors.Is(err, platforms.ErrPlatformUnreachable) || errors.Is(err, platforms.ErrRemoteOffline) {
+			http.Error(w, "the parent session's machine or platform is unavailable; reconnect it and retry", http.StatusServiceUnavailable)
+			return
+		}
 		http.Error(w, "parent session could not be resolved", http.StatusNotFound)
 		return
 	}

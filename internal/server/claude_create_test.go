@@ -202,8 +202,8 @@ func TestClaudeWorktreeCreateAndLaunch(t *testing.T) {
 	})
 }
 
-// /wt from a Claude session splits onto Claude even when the default
-// platform is another one.
+// Naming a Claude parent launches on Claude even when the default platform is
+// another one, without giving the child the parent's permissions.
 func TestClaudeWorktreeFromParentSession(t *testing.T) {
 	srv, adapter, _ := newClaudeServer(t)
 	repo := claudeRepo(t)
@@ -211,18 +211,31 @@ func TestClaudeWorktreeFromParentSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	grant := []platforms.PermissionRule{{Permission: "bash", Pattern: "parent-only *", Action: "allow"}}
+	if err := adapter.SetPermissionRules(t.Context(), platforms.SetPermissionRulesRequest{SessionID: parent.ID, Rules: grant}); err != nil {
+		t.Fatal(err)
+	}
+	if rules, err := adapter.PermissionRules(t.Context(), parent.ID); err != nil || len(rules) != 1 {
+		t.Fatalf("parent rules = %+v (%v)", rules, err)
+	}
 	if err := srv.stateDB.SetSetting(t.Context(), state.DefaultPlatformSetting, "opencode"); err != nil {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
 	srv.handleWorktreeCreateAndLaunch(w, httptest.NewRequest(http.MethodPost, "/api/worktree/create-and-launch",
-		strings.NewReader(`{"projectDir":"`+repo+`","branch":"split","newBranch":true,"baseRef":"main","parentSessionId":"`+parent.ID+`"}`)))
-	var res struct{ SessionID, Platform, WorktreePath string }
+		strings.NewReader(`{"projectDir":"`+repo+`","branch":"split","newBranch":true,"baseRef":"main","parentSessionId":"`+parent.ID+`","send":{"message":"go"}}`)))
+	var res struct {
+		SessionID, Platform, WorktreePath string
+		FirstMessageSent                  bool
+	}
 	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil || w.Code != http.StatusOK {
 		t.Fatalf("create = %d %s", w.Code, w.Body.String())
 	}
-	if res.Platform != "claudecode" || claudeSessionDir(t, adapter, res.SessionID) != res.WorktreePath {
+	if res.Platform != "claudecode" || !res.FirstMessageSent || claudeSessionDir(t, adapter, res.SessionID) != res.WorktreePath {
 		t.Fatalf("result = %+v", res)
+	}
+	if rules, err := adapter.PermissionRules(t.Context(), res.SessionID); err != nil || len(rules) != 0 {
+		t.Fatalf("child rules = %+v (%v), want none from the parent", rules, err)
 	}
 }
 
